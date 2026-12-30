@@ -58,7 +58,7 @@ theorem Inside.subscripts_owned (I : Inside d pre post e) : ∀ p ∈ e.places, 
   rintro p hp x ⟨s, hs, plain, i, hi, y, found⟩
   have names := RowOwners.evs_check _ I.named d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
   have offset : i ∈ s.offsets := by
-    cases s <;> first | exact hi | exact absurd rfl (plain _)
+    cases s <;> first | exact hi | exact absurd rfl (plain _).1 | exact absurd rfl (plain _).2
   have mem : i ∈ e.offsets := List.mem_append_left _ (List.mem_flatMap.mpr
     ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨s, hs, offset⟩⟩)
   have found : d.b.syms.find? (·.1 == i) = some (y, x) := found
@@ -114,8 +114,8 @@ theorem Usable.captured_holds (R : ReadsBinding d acc x h) (cap : Captured d.con
 /-- A read of the resolution of the place finds an owned value, or a reference
 that the analysis holds valid before the event and that the place goes through
 or a subscript of it is read from. -/
-theorem Usable.reads_named (R : ReadsBinding d acc x h) (T : Tries d acc value sa)
-    (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p) :
+theorem Usable.direct_named (R : ReadsBinding d acc x h) (T : Tries d acc value sa)
+    (mem : sa ∈ directAccesses d.widths d.context (d.after pre) p) :
     h.targets = none ∨ FirstEvent.Valid (d.after pre).holders x ∧
       (Through d.context p x ∨ SubscriptOf d.context p x) := by
   cases targets : h.targets with
@@ -134,18 +134,43 @@ theorem Usable.reads_named (R : ReadsBinding d acc x h) (T : Tries d acc value s
       rw [targets] at none_
       cases none_
 
-/-- The same where no subscript of the place is read from a reference
-variable. -/
+/-- Classify the actual supplier, including a selector's final value read. -/
+theorem Usable.reads_named (R : ReadsBinding d acc x h) (T : Tries d acc value sa)
+    (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p)
+    (inside : sa ∈ accs d pre e) (beside : ∀ g ∈ K, g.covers acc.place = false)
+    (inner : ∀ q ∈ p.innerPlaces d.b, Usable I b gone taken K q) :
+    h.targets = none ∨ FirstEvent.Valid (d.after pre).holders x ∧
+      ∃ q ∈ p :: p.innerPlaces d.b, Through d.context q x ∨ SubscriptOf d.context q x := by
+  rcases (OffsetReads.resolution d.widths d.context (d.after pre) p).mem mem with direct | ⟨q, hq, src⟩
+  · exact (U.direct_named R T direct).imp_right fun v => ⟨v.1, p, .head _, v.2⟩
+  rcases List.mem_append.mp src with direct | val
+  · exact ((inner q hq).direct_named R T direct).imp_right fun v => ⟨v.1, q, .tail _ hq, v.2⟩
+  obtain rfl := valueRead_mem val
+  exact .inl ((inner q hq).reads_owned R inside T beside)
+
+/-- No simple offset of either the place or a nested operand names a reference. -/
 theorem Usable.reads_through (R : ReadsBinding d acc x h) (T : Tries d acc value sa)
-    (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p) (owned : SubscriptsOwned d.context p) :
-    h.targets = none ∨ Through d.context p x := by
-  rcases U.reads_named R T mem with none_ | ⟨valid, through | sub⟩
+    (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p) (owned : SubscriptsOwned d.context p)
+    (hp : p ∈ e.places) (inside : sa ∈ accs d pre e) (beside : ∀ g ∈ K, g.covers acc.place = false)
+    (inner : ∀ q ∈ p.innerPlaces d.b, Usable I b gone taken K q) :
+    h.targets = none ∨ UsesHolder d.context p x := by
+  rcases U.reads_named R T mem inside beside inner with none_ | ⟨valid, q, hq, through | sub⟩
   · exact .inl none_
-  · exact .inr through
-  · obtain ⟨g, found, _⟩ := valid
+  · exact .inr ⟨q, hq, through⟩
+  · have no : d.b.isRef x = false := by
+      rcases List.mem_cons.mp hq with rfl | hq
+      · exact owned x sub
+      obtain ⟨s, hs, plain, i, hi, y, found⟩ := sub
+      have offset : i ∈ s.offsets := by
+        cases s <;> first | exact hi | exact absurd rfl (plain _).1 | exact absurd rfl (plain _).2
+      have named := (I.judged.named p hp).inner q hq
+      have ref := List.all_eq_true.mp (Bool.and_eq_true_iff.mp named).2 i (List.mem_flatMap.mpr ⟨s, hs, offset⟩)
+      rw [found, Option.all_some, Bool.not_eq_true'] at ref
+      exact ref
+    obtain ⟨g, found, _⟩ := valid
     have ref := I.inv.declared g (List.mem_of_find?_eq_some found)
     have name : g.name = x := by simpa using List.find?_some found
-    rw [name, owned x sub] at ref
+    rw [name, no] at ref
     cases ref
 
 end Places
@@ -164,14 +189,17 @@ theorem ReadsBinding.handles (R : ReadsBinding d acc x h) (I : Inside d pre post
   operands := by
     intro xs rest right' made clean places inside
     obtain ⟨l, y, r, left', p, hx, before, reads, hp, at_⟩ := attempted_operand inside
-    obtain ⟨b, U, _⟩ := operand_usable I made clean places eq count hx before reads hp
+    obtain ⟨b, U, inner⟩ := operand_usable I made clean places eq count hx before reads hp
     rcases at_ with res | ⟨kind, _, rfl⟩
-    · exact (U.reads_through R T res (owned p (places y (by rw [hx]; simp) p hp))).imp_right fun through =>
+    · have member := places y (by rw [hx]; simp) p hp
+      exact (U.reads_through R T res (owned p member) member (by rw [eq]; simp) (by simp)
+        (U.nested inner)).imp_right fun through =>
         operand_valid I clean places eq count hx before reads hp through
     · exact .inl (U.reads_owned R (by rw [eq]; simp) T (by simp))
-  resolves := fun _ ready parts named reads mem =>
-    ((bare_usable I eq count reads ready parts named).reads_named R T mem).imp_right fun valid =>
-      bare_valid I eq count reads valid.1
+  resolves := fun _ ready parts named reads mem => by
+    have U := bare_usable I eq count reads ready parts named
+    exact (U.reads_named R T mem (by rw [eq]; simp) (by simp)
+      (U.nested (bare_inner U.operands named))).imp_right fun valid => bare_valid I eq count reads valid.1
   takes := by
     rintro p kind mark _ ready parts named reads rfl
     exact .inl ((bare_usable I eq count reads ready parts named).reads_owned R (by rw [eq]; simp) T (by simp))
@@ -187,7 +215,7 @@ theorem assign_valid {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
     (eq : accs d pre (.assign p s) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {left' : List (SAccess Ty)}
     (before : left = (s.leaves.map Arg.own).flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
-    (reads : ∀ s ∈ left', s.kind = .read) (through : Through d.context p x) :
+    (reads : ∀ s ∈ left', s.kind = .read) (through : UsesHolder d.context p x) :
     refValid (logged d d.events) (.binding d.f.act x) = true := by
   obtain ⟨clean, places, after, _⟩ := assign_operands I.judged
   have accepted := d.clean I.split
@@ -201,9 +229,7 @@ theorem assign_valid {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
   have valid : FirstEvent.Valid
       (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1.holders x := by
     rw [← after]
-    rcases through with holder | key
-    · exact (RowOwners.assign_after accepted).1 x holder
-    · exact assign_keys accepted x key
+    exact through.valid (RowOwners.assign_after accepted).1 (assign_check accepted)
   obtain ⟨g, found, ok⟩ := valid
   have mem := List.mem_of_find?_eq_some found
   obtain rfl : g.name = x := by simpa using List.find?_some found
@@ -304,7 +330,16 @@ theorem assign_reads {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
       cases r <;> cases steps <;> simp [RPlace.wholeBinding] at whole
       simp [resolveAccesses, resolveWith, writtenSteps, holderOf] at res
     | displaces =>
-      exact ((usable judged reads).reads_through R T res (owned p List.mem_cons_self)).imp_right fun through =>
+      have U := usable judged reads
+      rw [List.append_nil] at U
+      have check : keyRejection d.context
+          (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1 p = none := by
+        rw [← after]
+        exact assign_check accepted
+      have inner := I.judged.inner_after (lead := []) U.operands (by rw [List.nil_append]; exact made oneRead 0)
+        List.mem_cons_self check (fun sb hsb => List.mem_append_left _ hsb)
+      exact (U.reads_through R T res (owned p List.mem_cons_self) List.mem_cons_self mem (by simp)
+        (U.nested inner)).imp_right fun through =>
         assign_valid I eq count before reads through
   · obtain ⟨rfl, rfl, judged⟩ := first _ _ _ _ last kind
     refine .inl ((usable judged fun t ht => ?_).reads_owned R mem T (by simp))
@@ -328,17 +363,19 @@ theorem update_reads {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List
   · exact done
   obtain ⟨l, y, r, left', q, hx, before, reads, hq, at_⟩ := argument_split before₁ rest
   have mem : sa ∈ accs d pre (.update p f args ws) := by rw [eq]; simp
-  obtain ⟨b, K, U, beside⟩ : ∃ b K, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) K q ∧
+  obtain ⟨b, K, U, inner, beside⟩ : ∃ b K, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) K q ∧
+      (∀ u ∈ q.innerPlaces d.b, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) K u) ∧
       ∀ g ∈ K, g.covers acc.place = false := by
     by_cases take : targetConsumed d.context p = true
-    · obtain ⟨b, a, U, _, _, apart⟩ := taken_left I take eq count hx before reads hq at_ T
-      refine ⟨b, [a.place], U, fun g hg => ?_⟩
+    · obtain ⟨b, a, U, inner, _, apart⟩ := taken_left I take eq count hx before reads hq at_ T
+      refine ⟨b, [a.place], U, inner, fun g hg => ?_⟩
       rw [List.mem_singleton.mp hg]
       exact (Bool.or_eq_false_iff.mp apart).1
-    · obtain ⟨b, U, _⟩ := read_left I take eq count hx before reads hq
-      exact ⟨b, [], U, by simp⟩
+    · obtain ⟨b, U, inner⟩ := read_left I take eq count hx before reads hq
+      exact ⟨b, [], U, U.nested inner, by simp⟩
   rcases at_ with res | ⟨kind, _, rfl⟩
-  · exact (U.reads_through R T res (owned q ((update_judged I.judged).1 y (by rw [hx]; simp) q hq))).imp_right fun through =>
+  · have member := (update_judged I.judged).1 y (by rw [hx]; simp) q hq
+    exact (U.reads_through R T res (owned q member) member mem beside inner).imp_right fun through =>
       update_valid I eq count hx before reads hq through
   · exact .inl (U.reads_owned R mem T beside)
 

@@ -225,7 +225,7 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
     (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d.context (d.after pre) p]) ++
       (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left'))
     (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q) {y : String}
-    (through : Through d.context q y) : refValid (logged d d.events) (.binding d.f.act y) = true := by
+    (through : UsesHolder d.context q y) : refValid (logged d d.events) (.binding d.f.act y) = true := by
   obtain ⟨_, clean, rooted⟩ := update_judged I.judged
   obtain ⟨_, _, struck, _⟩ := argument_state I.judged hx hq d.widths
   have rooted : ∀ y ∈ l, Rooted y := fun y hy => rooted y (by rw [hx]; exact List.mem_append_left _ hy)

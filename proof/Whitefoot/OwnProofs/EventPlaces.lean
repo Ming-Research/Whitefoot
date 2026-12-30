@@ -1228,7 +1228,7 @@ theorem Names.source {outer : RPlace Ty} (h : Names kw c a outer sa) :
       rw [empty, List.append_nil] at at_
       have read := OffsetReads.direct at_
       rw [only] at read
-      exact yes (by rw [List.mem_singleton.mp read]; rfl)
+      exact yes (by rw [List.mem_singleton.mp read])
 
 /-- What an event did in the accesses `left` before one of the place `p`: it
 took operands in the bindings `gone`; or it took the place `q` first, a target

@@ -235,9 +235,8 @@ theorem values_apart (va : ViewsAgree tc pr bodies prog states vm) (limit : coar
     updateValuesApart (ctxAt tc (pr fn) b j) st e = true := by
   cases e with
   | update p g args ws =>
-    unfold updateValuesApart
-    split
-    · rename_i take
+    by_cases take : targetConsumed (ctxAt tc (pr fn) b j) p = true
+    · simp only [updateValuesApart, take, ↓reduceIte]
       have made : (Ev.update p g args ws).madeCall (ctxAt tc (pr fn) b j) =
           some (g, .own (.use p .move) :: args, 1) := by simp [Ev.madeCall, take]
       obtain ⟨f, v, n, o, site, callee, ca, offsets⟩ := call_at arg made
@@ -272,14 +271,14 @@ theorem values_apart (va : ViewsAgree tc pr bodies prog states vm) (limit : coar
             have src := List.all_eq_true.mp off u (List.mem_filter.mp hu).1
             obtain ⟨z, hz, rz⟩ := List.any_eq_true.mp (List.all_eq_true.mp src m hm)
             have d := effects_apart whole (place_accesses hx hw) (offset_accesses hy hz)
-              (Nat.zero_ne_add_one i) rfl (plain w (value_path hx (List.mem_append_left _ hw)))
+              (by simp) rfl (plain w (value_path hx (List.mem_append_left _ hw)))
               (plain z (value_path hy (List.mem_append_right _ hz)))
             have apart := locations_apart (o := o.withRow f.boundary) d rw' (beq_iff_eq.mp rz)
             have cells : (o.withRow f.boundary).tc = tc := at'.cells
             rw [cells] at apart
             rw [Bool.not_eq_true', show (ctxAt tc (pr fn) b j).proves = (o.withRow f.boundary).pr from at'.proves]
             exact apart
-    · rfl
+    · simp [updateValuesApart, take]
   | _ => rfl
 
 /-- An argument that consumes its place is apart from every other argument's
