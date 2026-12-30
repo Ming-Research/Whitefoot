@@ -273,6 +273,26 @@ private def byteHeld (place : Place) (n : Nat) (key : List (Fin 256) := [97, 255
     (stackRootTy L.prog { node := some } st.frames now) f.act [] { kind := .read, place }
     ⟨.read, [], false, none, some (.key ⟨"k", 5, some n⟩)⟩
 
+/-- The same store, but the bracket names the slice of bytes directly.
+Removing its capture must not silently select the saved range in k. -/
+private def directHits : Option (List Bool) := do
+  let L := keyed .form 1 3
+  let (m, f, _) ← stepAt L (0, 4)
+  let (st, _) ← rootFrame m
+  let (c, _, _) ← nodeAt? cells L.prog L.pr 0 4
+  let q := at_ "bytes" [.range "Array<u8>" 1 3]
+  let body := { c.body with syms := [], directKeys := [(5, q)] }
+  let v : Valuation := fun i => if i == 5 then Sparse.index [97, 255] else i.own
+  let check (b : Body T) (n : Nat) (p : Place) :=
+    accessHeld { c with body := b } v m.store m.store
+      (stackRootTy L.prog { node := some } st.frames m.store) f.act [] { kind := .read, place := p }
+      ⟨.read, [], false, none, some (.key ⟨"bytes", 5, some n⟩)⟩
+  return [check body 0 (element 1), check body 1 (element 2), check body 1 (element 1),
+    check { body with directKeys := [] } 0 (element 1)]
+
+#eval expectEq "a direct key checks the captured slice and each byte position"
+  directHits (some [true, true, false, false])
+
 private def renamedBytes : Option (List Bool) := do
   let L := keyed .form 1 3
   let (m, f, _) ← stepAt L (0, 4)
