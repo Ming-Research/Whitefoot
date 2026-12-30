@@ -1,5 +1,7 @@
 import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.Others.Edges
+import Whitefoot.DescribeProof.Forms.Formals
+import Whitefoot.DescribeProof.KnownReferents.Proved
+import Whitefoot.DescribeProof.Others.Roots
 import Whitefoot.DescribeProof.PointEdges
 import Whitefoot.DescribeProof.Returns.Binding
 
@@ -89,9 +91,7 @@ theorem binding_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
       (FromCall (st.applyAll before) info a1 a2 held args) out)
     {u : SValuation} (hu : out u)
     (cov : CoversUnder (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) b u)
-    (ordinary : ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first).formal? r = none)
-    (binding : referentBinding r = none) :
-    WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b
+    : WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b
       (.write r path kind ver) := by
   have runs := h.runsAt free (newest_reached past.execution)
   have noTail := EntryRows.noTransfer_before runs.toLandsAt covered past
@@ -106,7 +106,38 @@ theorem binding_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
   rw [cut] at closed
   have shut : Opening.Closed first := fun act mem => closed act (List.mem_append_left _ mem)
   have placed := closed_places taken shut (same.2.1.trans at_.place) ⟨u, hu, cov⟩
+  obtain ⟨ordinary, binding⟩ := direct_binding h.accepts h.reads h.laws at_ cut formed.1
   exact binding_writeback reaches outside (fun x => .inl (congrFun placed x)) h.laws cov
     (formed_rooted written.1 rfl) ordinary binding path kind ver
+
+/-- At an arbitrary cut the only remaining case is a value written
+through a reference. The choice of result is still unrestricted. -/
+theorem writeback_at_cut {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed}
+    (frames : FramesAgree) (reach : ParametersReachStorage) (covered : StepStaysCovered)
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (past : DescribedSoFar (R := R) src env start received made earlier)
+    (ready : Ready made s g)
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    (same : a1.sameBut a2) {held : Held} {first rest : List (Act (R.setting src))}
+    {act : Act (R.setting src)}
+    (cut : after = first ++ act :: rest) {out : SValuation → Prop}
+    (taken : ActsTaken (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) first a2 b
+      (FromCall (st.applyAll before) info a1 a2 held args) out)
+    {u : SValuation} (hu : out u)
+    (cov : CoversUnder (R.setting src) ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) b u)
+    (through : ∀ ref path x ver, act = .through ref path (.value x) ver →
+      KnownReferents.WrittenStem ver →
+      WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b
+        (.through ref path (.value x) ver)) :
+    WriteBackApart ((callContinuation (R.setting src) (st.applyAll before) info).applyAll first) u b act := by
+  cases act with
+  | write => exact binding_at_cut frames reach covered h free past ready at_ same cut taken hu cov
+  | through ref path kind ver =>
+    have mem : Act.through ref path kind ver ∈ after := by rw [cut]; exact List.mem_append_right _ List.mem_cons_self
+    obtain ⟨stem, x, rfl⟩ := through_value h.accepts h.reads h.laws at_ mem
+    exact through ref path x ver rfl stem
+  | _ => exact True.intro
 
 end Kernel.DescribeProof.Returns
