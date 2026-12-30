@@ -1,4 +1,5 @@
 import Whitefoot.ConcurrencyProof.ReplayControl
+import Whitefoot.ConcurrencyProof.ReplayWindows
 import Whitefoot.ConcurrencyProof.ReplayPlaces
 import Whitefoot.ConcurrencyProof.ReplaySides
 import Whitefoot.ConcurrencyProof.JoinAvailable
@@ -157,11 +158,15 @@ theorem recordAt
 
 /-- No frame below the member at the cut runs in its subtree. The only
 live activation there is the top frame's, and the stack has no repeats. -/
-theorem suffixApart
+theorem cutSeparation
     (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
-    {u w : Machine P} (pos : ReplayAt c env b z varied v q current rest u w) :
-    ∀ g ∈ rest, ¬ z <+: g.origin := by
+    (entry : ∀ a : ActId, z <+: a.1 → a ∈ q.store.acts → a = (z, 0)) :
+    (∀ g ∈ rest, ¬ z <+: g.origin) ∧
+      ∀ x ∈ current.windows, ¬ z <+: x.1.1 := by
   obtain ⟨_, birth, path, _⟩ := ReplaySides.starterPath given (.refl q)
+  have rows : ∀ w, StepsAlone c env.solo y (fun _ => True) start w → SoloRow c env w y :=
+    fun w past => (ReplaySides.soloFacts given.facts birth given.ready.live past).rows
+  have keys := ReplayWindows.waiting birth path rows (s := current)
   obtain ⟨_, src, reached, step, _⟩ := birth
   have launch : Reaches c env (Machine.start c) start :=
     ReplayControl.reachesAppend reached (.step _ _ _ (.strand src) step (.refl _))
@@ -177,14 +182,29 @@ theorem suffixApart
   obtain ⟨under, origin⟩ := record.origins f (by rw [single]; exact List.mem_singleton_self _)
   have live : ∀ h ∈ current.frames, h.act ∈ q.store.acts := fun h mem =>
     held.live h.act (List.mem_append_left _ (List.mem_map.mpr ⟨h, mem, rfl⟩))
-  have head := pos.entry f.act (live f (by rw [frames]; exact List.mem_cons_self))
+  have head := entry f.act (live f (by rw [frames]; exact List.mem_cons_self))
     (by rw [origin]; exact under)
   have unique := (List.nodup_append.mp held.nodup).1
   rw [frames, List.map_cons] at unique
-  intro g mem inside
-  have member : g ∈ current.frames := by rw [frames]; exact List.mem_cons_of_mem _ mem
-  have same := pos.entry g.act (live g member) (by rw [home g member]; exact inside)
-  exact (List.nodup_cons.mp unique).1 (List.mem_map.mpr ⟨g, mem, same.trans head.symm⟩)
+  have apart : ∀ g ∈ rest, ¬ z <+: g.origin := by
+    intro g mem inside
+    have member : g ∈ current.frames := by rw [frames]; exact List.mem_cons_of_mem _ mem
+    have same := entry g.act (live g member) (by rw [home g member]; exact inside)
+    exact (List.nodup_cons.mp unique).1 (List.mem_map.mpr ⟨g, mem, same.trans head.symm⟩)
+  refine ⟨apart, ?_⟩
+  intro x mem inside
+  obtain ⟨g, below, key⟩ := ReplayWindows.receiver (keys look x mem)
+  rw [frames, List.tail_cons] at below
+  have member : g ∈ current.frames := by rw [frames]; exact List.mem_cons_of_mem _ below
+  apply apart g below
+  rw [key, home g member] at inside
+  exact inside
+
+theorem suffixApart
+    (given : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)
+    {u w : Machine P} (pos : ReplayAt c env b z varied v q current rest u w) :
+    ∀ g ∈ rest, ¬ z <+: g.origin :=
+  (cutSeparation given pos.entry).1
 
 /-- The two window invariants after a return with at least one member
 frame remaining. They concern the real starter strand, including any
