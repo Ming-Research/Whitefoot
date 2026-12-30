@@ -167,6 +167,23 @@ variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Launch.Entries SourcePt}
   {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
 
+/-- The starter has no enclosing member or inherited copies. Even when
+the launch installs new redirects, a relocated destination remains live. -/
+theorem firstCreation {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {t : Store} {events : List RowEvent}
+    {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : SourcePt}
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
+    (formed : SitesFormed (R.code src))
+    (outer : g.point.inside = none) (plain : st.redirect = [])
+    (lookup : (ms (j+1)).strand? y = some child) (frames : child.frames = [f])
+    (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+      (ms (j+1)).store (.finish (.create kind walk value dest next)) t events) :
+    CutOperands R src child f t (.finish (.create kind walk value dest next)) := by
+  apply MemberEntry.launchDestination L batch formed lookup frames path (objectTarget path)
+  · simp [outer]
+  · simp [plain]
+
 theorem creationAtFinish {R : Reader} {src : SourceProgram} {start : EntryStart}
     {received : start.Formed} {t : Store} {events : List RowEvent}
     {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : SourcePt}
