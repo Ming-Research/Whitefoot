@@ -162,6 +162,25 @@ example {sig : EntrySig input.chapterSetting} {a : ArrivalAt input.chapterSettin
         some ((entryFrame input.chapterSetting sig a).roots.map fun p => Prelude.actualType p.ty) :=
   ChapterInput.entry_operand_types met read
 
+-- The consuming case has no retained window. Check the empty list
+-- and the result separately from the optional rowExecuted test.
+example {c : Prelude.LinkedSites} {inputs : Inputs} {apps : List Prelude.Application}
+    {i : Nat} {app : Prelude.Application} {sel : Prelude.Specialization}
+    (linked : Prelude.sourceDefinitions input.inv inputs apps = some c.definitions)
+    (index : apps[i]? = some app)
+    (chosen : Prelude.specializationOf app.name app.types app.consts input.inv = some sel)
+    (free : sel.fn.name = "free_empty")
+    {act : ActId} {reach : StrandReach} {s t : Store} {es : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow reach (Code.rowAt c (Prelude.suppliedPt i) act) s [] = .ok t es ctl)
+    {d : DeclaredFn input.chapterSetting} {a : ArrivalAt input.chapterSetting}
+    (decl : sel.declared input.chapterSetting some = some d)
+    (met : EntryMeets input.chapterSetting (d.sig app.id) a)
+    (bindings : ∀ e ∈ (entryFrame input.chapterSetting (d.sig app.id) a).roots,
+      s.get? ((Place.binding act e.name).redirectBy reach.redirect) = some e.held) :
+    storeGives input.chapterSetting "free_empty" a.entry
+      (entryFrame input.chapterSetting (d.sig app.id) a).roots = some ([], .unit) :=
+  (ChapterInput.linked_free_stored linked index chosen free ran decl met bindings).1
+
 -- What it says of the elements and the words of a real window.
 def spared (op x : String) (w : MT × Owned) : List Int × List String := WindowLaws.spared table op x w.1 w.2
 #guard spared "place_back" "window" (win ringT [7, 8] 4 3) == ([0, 1], ["cap", "head"])
