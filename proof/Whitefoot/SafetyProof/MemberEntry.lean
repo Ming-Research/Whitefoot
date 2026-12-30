@@ -42,6 +42,26 @@ theorem prefixes (K : Machine P → Prop)
     have le := StrandSteps.taken_le (hu.tail step) rest
     exact ih u hu (by omega)
 
+/-- A machine may have several histories. Keep the numbered witnesses
+for all of them beside the facts that depend on the machine alone. -/
+def Completed (c : C) (env : Env) (K : Machine P → Prop)
+    (X : (Nat → Machine P) → Nat → Prop) (u : Machine P) : Prop :=
+  K u ∧ ∀ ms n, RunTo c env ms n → ms n = u → X ms n
+
+/-- Compute the local result before completing the destination. Only
+strict predecessors supply complete facts, even on a different final
+edge or after the first taken site. -/
+theorem localBeforeCompletion (K L : Machine P → Prop) (X : (Nat → Machine P) → Nat → Prop)
+    (localStep : ∀ u, Reaches c env (Machine.start c) u →
+      PrefixInduction.Before c env (Completed c env K X) u → L u)
+    (complete : ∀ u, Reaches c env (Machine.start c) u →
+      PrefixInduction.Before c env (Completed c env K X) u → L u → Completed c env K X u)
+    (reach : Reaches c env (Machine.start c) m) : L m := by
+  apply localStep m reach
+  intro u _ _ hu _ _
+  exact prefixes (Completed c env K X)
+    (fun v hv past => complete v hv past (localStep v hv past)) hu
+
 /-- Pin a local predicate to the *same* launch. At a nested launch K must
 already give the starter's current frame and its inherited permissions,
 their denotations at each saved launch, and the actual store and resource
