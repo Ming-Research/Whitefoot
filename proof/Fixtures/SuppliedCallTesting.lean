@@ -157,7 +157,12 @@ private def backMeasures (put : Bool) (byte : Owned) (captured := true) :
     let ty ← types x
     let w ← contentValue memo x
     cycle.setting.measure ty "len" w
-  (measure "before", measure "after", measure "after")
+  let d : BackExit :=
+    { target := { target := { cond := [], root := "w", ver := "old", path := [] }
+                  src := { root := "w", ref := "reference", projection := none }, before := "old" }
+      postVersion := "new", entryName := "before", exitName := "after", result := "result"
+      placed := if put then some "placed" else none }
+  (measure "before", measure "after", d.read cycle.setting (contentIn memo) types)
 
 #guard backMeasures true seven == (some 0, some 1, some 1)
 #guard backMeasures false seven == (some 1, some 0, some 0)

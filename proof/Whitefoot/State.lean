@@ -66,6 +66,18 @@ def FactSource.text : FactSource → String
   | .call => "a call"
   | .invariant => "a local invariant"
 
+/-- The exit length occurrence of a one-window back row. The target
+records the original version and capture. The two mapped window names
+are values, distinct from the versions used to justify their selection. -/
+structure BackExit where
+  target : TableTarget
+  postVersion : String
+  entryName : String
+  exitName : String
+  result : String
+  placed : Option String
+  deriving DecidableEq
+
 -- spec STATE-1 59f4085a10290ab4
 /-- A fact: a relation of chapter 10 over the names of the state's values,
 the condition over the branches taken under which it holds, and the row of
@@ -1056,6 +1068,79 @@ def typedHeld (σ : StateSetting) (h : Held) (ty : σ.Ty) : Bool :=
     match h with
     | .owned w => σ.typed w ty
     | _ => (σ.referent ty).isSome
+
+namespace BackExit
+
+/-- Only these values are consulted after the call. Version links
+identify the producer and are never resolved against a later store. -/
+def names (d : BackExit) : List String :=
+  d.target.src.ref :: d.entryName :: d.exitName :: d.result :: d.placed.toList
+
+private def owned (σ : StateSetting) (get : String → Option Held)
+    (types : String → Option σ.Ty) (x : String) : Option (σ.Ty × Owned) := do
+  let some (.owned w) := get x | none
+  let ty ← types x
+  guard (typedHeld σ (.owned w) ty)
+  return (ty, w)
+
+/-- The captured reference and all named operands must be present.
+Check the unique written window and the result of the same evaluation. -/
+def agrees (σ : StateSetting) (get : String → Option Held) (types : String → Option σ.Ty)
+    (d : BackExit) : Bool := Id.run do
+  let some (.ref p ks) := get d.target.src.ref | return false
+  let some refTy := types d.target.src.ref | return false
+  let some ty := σ.referent refTy | return false
+  if !typedHeld σ (.ref p ks) refTy then return false
+  let some a := owned σ get types d.entryName | return false
+  let some b := owned σ get types d.exitName | return false
+  let some r := owned σ get types d.result | return false
+  if !(σ.sameTy ty a.1 && σ.sameTy ty b.1) then return false
+  let value := d.placed.bind (owned σ get types)
+  match d.placed with
+  | none => return decide (σ.rowStored "take_back" [a] = some ([b.2], r.2))
+  | some _ =>
+    let some value := value | return false
+    return decide (σ.rowStored "place_back" [a, value] = some ([b.2], r.2))
+
+/-- Protect only the exit occurrence. A failed check supplies no length,
+even if the descriptor on its own is readable. -/
+def read (σ : StateSetting) (get : String → Option Held) (types : String → Option σ.Ty)
+    (d : BackExit) : Option Int := do
+  guard (d.agrees σ get types)
+  let some (.owned w) := get d.exitName | none
+  let ty ← types d.exitName
+  σ.measure ty "len" w
+
+theorem read_of_exit {σ : StateSetting} {get : String → Option Held} {types : String → Option σ.Ty}
+    {d : BackExit} {w : Owned} {ty : σ.Ty}
+    (exit : get d.exitName = some (.owned w)) (typed : types d.exitName = some ty) :
+    d.read σ get types = if d.agrees σ get types then σ.measure ty "len" w else none := by
+  cases eq : d.agrees σ get types <;> simp [read, eq, exit, typed, guard]
+
+/-- Extension and branch transport require agreement only at the frozen
+names. In particular the valuation's current root places may change. -/
+theorem read_congr {σ : StateSetting} {get get' : String → Option Held}
+    {types types' : String → Option σ.Ty} {d : BackExit}
+    (values : ∀ x ∈ d.names, get x = get' x)
+    (tys : ∀ x ∈ d.names, types x = types' x) :
+    d.read σ get types = d.read σ get' types' := by
+  have same : ∀ x ∈ d.names, owned σ get types x = owned σ get' types' x := by
+    intro x hx
+    unfold owned
+    rw [values x hx, tys x hx]
+  have arg : d.placed.bind (owned σ get types) = d.placed.bind (owned σ get' types') := by
+    cases h : d.placed with
+    | none => rfl
+    | some x => exact same x (by simp [names, h])
+  have op : d.agrees σ get types = d.agrees σ get' types' := by
+    unfold agrees
+    rw [values d.target.src.ref (by simp [names]), tys d.target.src.ref (by simp [names]),
+      same d.entryName (by simp [names]), same d.exitName (by simp [names]),
+      same d.result (by simp [names]), arg]
+  unfold read
+  rw [op, values d.exitName (by simp [names]), tys d.exitName (by simp [names])]
+
+end BackExit
 
 /-- The content the frame of a state's values binds a value with no content
 to: the least value of its type's range, or a value holding its type's first
