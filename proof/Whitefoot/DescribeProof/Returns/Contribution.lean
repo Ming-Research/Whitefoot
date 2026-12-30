@@ -17,10 +17,11 @@ private theorem capture_choice (st : State σ) (fuel : Nat) (t : RefTarget) :
   | zero => exact ⟨none, List.mem_singleton_self _⟩
   | succ n ih =>
     have below (ref : String) (steps : List RStep) :
-        ∃ step, step ∈ (match (st.targetsOf st.nodes.length ref).filter
+        ∃ step : Option (List RStep), step ∈ (match (st.targetsOf st.nodes.length ref).filter
           (fun u => u.root == t.root && u.path == t.path) with
           | [] => [none]
-          | us => us.flatMap fun u => (st.captureSteps n u).map (·.map (· ++ steps))) := by
+          | us => us.flatMap fun u =>
+              (st.captureSteps n u).map (Option.map (fun xs : List RStep => xs ++ steps))) := by
       cases (st.targetsOf st.nodes.length ref).filter (fun u => u.root == t.root && u.path == t.path) with
       | nil => exact ⟨none, List.mem_singleton_self _⟩
       | cons u us =>
@@ -128,6 +129,7 @@ unresolved suffix below the static prefix. -/
 def DeclaredAt (boundary : Boundary T K) (site : OverlapAt T) : Prop :=
   ∀ e ∈ boundary.row, ∃ ts, site.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam e.root, ts⟩)
 
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- EFF-2 retains the contributing parameter even when the static
 prefix is empty. Result placement also uses the precise cut. -/
 theorem declared_contribution {y : PathAccess} {param : String}

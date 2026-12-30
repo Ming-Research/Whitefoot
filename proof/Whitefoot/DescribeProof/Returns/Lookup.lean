@@ -18,9 +18,9 @@ prefix needs to stand, even when the observed offset is outside the window. -/
 theorem formal_lookup_cover (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
     (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
-    (since : ∀ e ∈ D, ∃ z, Placed self o val s act z e) {p : Place}
+    (since : ∀ e ∈ D, ∃ z, StateProof.UnderRow.Placed self o val s act z e) {p : Place}
     (writable : CallWritable tc rt a.store p) {y : String} (ne : y ≠ d.parameter)
-    (source : Placed self o val s act y p)
+    (source : StateProof.UnderRow.Placed self o val s act y p)
     {part : ObservedPart} {z : Place}
     (member : part ∈ observed S d (a.inputs d) a.entry ty (captureContents a.store h))
     (physical : placeOf h part.path = some z) {i : Int} {bit : Bool} (lookup : part.lookup = some (i, bit))
@@ -49,9 +49,9 @@ being compared may differ from the store where the path stands. -/
 theorem formal_lookup_agreement (lawful : LawfulCells tc) (cells : o.tc = tc) {D : List Place}
     (wrote : Wrote tc rt s D a.store) (F : FormalAt σ tc rt val self o s act S a d ty t u h x)
     (whole : RowApartOn (fun _ => True) self o val s act) (below : RowRangesApartOn self o val s act)
-    (since : ∀ e ∈ D, ∃ z, Placed self o val s act z e) {p : Place}
+    (since : ∀ e ∈ D, ∃ z, StateProof.UnderRow.Placed self o val s act z e) {p : Place}
     (writable : CallWritable tc rt a.store p) {y : String} (ne : y ≠ d.parameter)
-    (source : Placed self o val s act y p)
+    (source : StateProof.UnderRow.Placed self o val s act y p)
     {part : ObservedPart} {z : Place}
     (member : part ∈ observed S d (a.inputs d) a.entry ty (captureContents a.store h))
     (physical : placeOf h part.path = some z) {i : Int} {bit : Bool} (lookup : part.lookup = some (i, bit))

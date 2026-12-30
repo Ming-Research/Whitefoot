@@ -384,7 +384,8 @@ example (x : Sel) (u : T) (tail : List (StepR T))
     False := by
   have plain := (lookup_path (xs := [.measure Layout.len]) (rest := tail)
     (r := .index "Slots<u64>" (.at 100)) path).1
-  exact Bool.true_ne_false (plain _ (List.Mem.head _))
+  have impossible : true = false := plain _ (List.Mem.head _)
+  cases impossible
 
 /-- The same comparison applies to the offset stored in a lookup,
 including a negative offset that selects no element in either store. -/
