@@ -191,7 +191,7 @@ private def root (x : String) (pos : SPos) : Root := .binding ([], 1) (binderNam
 /-- The point the root context is about to run. -/
 private def at_ (m : Machine SourcePt) : Option SourcePt := ((m.strand? []).bind (·.frames.head?)).map (·.point)
 
-private def ending (ms : List (Machine SourcePt)) : Option Held := ms.getLast?.bind (·.ended)
+private def ending (ms : List (Machine SourcePt)) : Option (List Held) := ms.getLast?.bind (·.ended)
 
 /-- The length of a selection of `n` entries of the map by the set at `keys`. -/
 private def lengthOf (n : Nat) (keys : String) : Held := .ref (table.below [Layout.lengths, n]) [lent keys]
@@ -201,6 +201,11 @@ private def shown : Option Held → String
   | none => "nothing"
   | some (.owned (.int _ _ n)) => toString n
   | some h => s!"{reprStr (h.targets.getD [])} by {reprStr h.selectors}"
+
+private def shownEnding : Option (List Held) → String
+  | some [h] => shown (some h)
+  | some hs => s!"{hs.length} results"
+  | none => "nothing"
 
 /-! ## The case's `walk` -/
 
@@ -302,7 +307,7 @@ private def mainRun (text : String) (store : SPos) : List String :=
   | some l =>
     match Kernel.run l.code (CallForms.answering [(([], 0), statusV 7)]) 4000 with
     | .ended h m => [if CallForms.wrongStatus m.trace.toList then "the host is passed another status"
-        else s!"ended with {reprStr (statusOf h)}"]
+        else s!"ended with {reprStr (resultStatus h)}"]
     | .outOfFuel _ => ["out of fuel"]
     | .stopped stops m => stops.map fun (s, why) =>
         let place := match ((m.strand? s).bind (·.frames.head?)).map (·.point) with
@@ -369,7 +374,7 @@ private def calls (k : KeyOffset) : RowParams := { rows with key := fun src s =>
 #eval show IO Unit from do
   let (_, walk, _) ← loaded
   let ms := runOf walk
-  OwnFixture.expectEq "the two rounds and the end, and the result" (readings ms, shown (ending ms)) (expected, "2")
+  OwnFixture.expectEq "the two rounds and the end, and the result" (readings ms, shownEnding (ending ms)) (expected, "2")
 
 #eval show IO Unit from do
   let (_, walk, _) ← loaded
@@ -533,7 +538,7 @@ private def arguments (first : Prelude.KeySet) : Option (List Bool × String × 
   let selected := (Sel.entries table first).capture [lent "two"]
   return ([received ms "es" == [selected], received ms "word" == [lengthOf first.keys.length "two"],
       received ms "run" == [.range (lent "raw").run ([0, 1].map fun i => (lent "raw").below [Layout.slots, i]) []]],
-    shown (ending ms), coverProblems { source := src, params := rows } (spec src) ms)
+    shownEnding (ending ms), coverProblems { source := src, params := rows } (spec src) ms)
 
 #eval OwnFixture.expectEq "a selection, a word and a run as arguments"
   ([{}, MapMeasures.oneKey, MapMeasures.twoKeys].map arguments)

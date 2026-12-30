@@ -160,7 +160,7 @@ def knownInside (m : Machine Pt) (z : StrandId) (o : ObjId) : Bool :=
   (handlePlaces m o).all (fun p => ownRootB z p.root || coveredFrom m z Access.writes p) &&
     m.strands.all (fun st => z.isPrefixOf st.id ||
       !(st.holding.contains o || st.mode.begun o || st.result.any fun h => h.handleList.contains o)) &&
-    !m.ended.any fun h => h.handleList.contains o
+    !m.ended.any fun hs => (hs.flatMap Held.handleList).contains o
 
 /-- `ok` of each taken member that has not completed and each live shared
 object it holds a handle of or created. -/

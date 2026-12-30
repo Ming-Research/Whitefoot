@@ -72,13 +72,15 @@ theorem values_change (laws : StateLaws σ) (well : st.WellFormed = true)
     obtain ⟨p, placement, _, _, _, _, kept, _⟩ := taken
     refine AtFormals.binding (values_off laws cover before ?_) laws well formed rfl output
     intro r mem q placed z below
-    apply kept
-    have off := List.all_eq_true.mp (show st.roots.all _ = true from placement.2) r mem
-    have first := (Bool.and_eq_true_iff.mp off).1
-    rw [placed] at first
-    have ne : (q.root != p.root) = true := first
-    rw [(covers_iff.mp below).1]
-    simpa using ne
+    by_cases eq : z.root = p.root
+    · rcases placement.2.2 with apart | same
+      · have off := List.all_eq_true.mp (show st.roots.all _ = true from apart) r mem
+        have first := (Bool.and_eq_true_iff.mp off).1
+        rw [placed] at first
+        have ne : (q.root != p.root) = true := first
+        exact absurd ((covers_iff.mp below).1.symm.trans eq) (bne_iff_ne.mp ne)
+      · exact StateProof.get?_of_same_root z (by rw [eq]; exact same)
+    · exact kept z eq
   | write root path wk ver =>
     have ctx := context rfl
     obtain ⟨known, own⟩ := ctx.filled

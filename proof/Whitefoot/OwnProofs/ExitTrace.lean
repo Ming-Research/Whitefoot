@@ -496,7 +496,7 @@ private theorem Kept.control (h : Kept m) {env : Env} {st : Strand P} {f : Frame
     split at hc
     · cases hc
     · cases hc
-      have ended : Kept ({ m with ended := some status } : Machine P) := h
+      have ended : Kept ({ m with ended := some [status] } : Machine P) := h
       exact (ended.emit _ _ (by simp)).counted _ _
   all_goals simp [Control.realizable, Control.concurrent] at ok
 

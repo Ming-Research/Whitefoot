@@ -125,7 +125,7 @@ theorem index_found {b : T} {t u : σ.Ty} (alike : SlotsAlike σ tc Fit b t u) (
   have value : a.at? (Layout.slotPath ((tc.subscript b).slot d c i)) =
       ownedAt st (p.below (Layout.slotPath ((tc.subscript b).slot d c i))) := (owned_below ha _).symm
   rw [observe_index idx _ o base t u a alike.element, hk]
-  simp only [slot_at alike, value]
+  simp only [slot_at alike.toWindowAlike, value]
 
 /-- What a selector of slots observes, where each part is typed: each slot it
 names, whole. -/
@@ -260,7 +260,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     fun p i => ownedAt_suffix st p [i]
   -- the end at a group of slots, `ks` those the state's selector names
   have ends : ∀ {t u : σ.Ty} {b : T} {p : Place} {a : Owned} {sel : SRowSelection} {base : Path} {d c j : Nat},
-      SlotsAlike σ tc Fit b t u → ownedAt st p = some a → (∀ lo hi, sel ≠ .interval lo hi) →
+      WindowAlike σ tc Fit b t u → ownedAt st p = some a → (∀ lo hi, sel ≠ .interval lo hi) →
       (∀ x ∈ observePath σ idx [.group sel] base t (some a) false, x.typed = true) →
       (∀ ks, σ.rowSlots t a sel idx = some ks → (tc.subscript b).slot d c j ∈ ks) →
       (∀ x ∈ observePath σ idx [.group sel] base t (some a) false, x.backed = true) ∧
@@ -406,7 +406,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
     obtain ⟨a, ha⟩ := Option.isSome_iff_exists.1 (above p _ (List.cons_ne_nil _ _) hc)
     obtain ⟨wn, wh, wc⟩ := words_of ha hd
     rw [ha] at typed ⊢
-    refine ends he ha (fun _ _ e => by cases e) typed fun ks hks => ?_
+    refine ends he.toWindowAlike ha (fun _ _ e => by cases e) typed fun ks hks => ?_
     obtain ⟨_, rfl⟩ := he.page plain a n d c (fits.1 p b a rfl rfl ha) wn wh wc y idx (val s) ks hs hks
     exact List.mem_map.2 ⟨j, hj, rfl⟩
   | @segment t u y b s o runs hs he =>
@@ -459,7 +459,7 @@ theorem seen_covers {t : σ.Ty} {o : ObservationPath} {ts : List (StepR T)} (ali
             rw [wordAt_eq ha, wn] at bound'
             exact of_decide_eq_true bound'
           rw [ha] at typed
-          refine ends he ha (fun _ _ e => by cases e) typed fun ks hks => ?_
+          refine ends he.toWindowAlike ha (fun _ _ e => by cases e) typed fun ks hks => ?_
           rcases he.segment runs a n d c (fits.1 p b a rfl rfl ha) wn wh wc y idx (val s) ks hs hks with
             ⟨past, _⟩ | ⟨_, lo, hi, ext, _, _, rfl⟩
           · omega
