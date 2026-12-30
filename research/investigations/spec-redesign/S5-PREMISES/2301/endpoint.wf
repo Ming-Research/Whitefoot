@@ -17,7 +17,8 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   let addr = std::net::socket_address_v4(a: 127_u8, b: 0_u8, c: 0_u8, d: 1_u8, port: 0_u16);
   match std::net::tcp_listen(factory: &factory, address: &addr) {
     Ok(value: listener) => {
-      let flag = shared_new::<Bool>(value: False());
+      let initial = False();
+      let flag = shared_new::<Bool>(value: initial);
       atomic x = &flag when reported(listener: &listener) {
         set x^ = True();
       }
