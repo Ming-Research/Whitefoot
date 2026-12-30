@@ -207,6 +207,46 @@ theorem atomicChoice_holds {os : List ObjId} {k : Nat} {o : ObjId}
     fun i => (Atomic.mem_held (h := h) (o := o) (i := i)).trans (selected_or_beside selected i).symm
   exact ⟨h.held_nodup o, same, fun i mem => Atomic.effect_mem ((same i).mpr mem)⟩
 
+/-- A successful guard emits the target point, the other objects without
+another point, and the guard accesses in the same machine transition. -/
+theorem atomicGuard_effect {P : Type} (m : Machine P) (st : Strand P) (o : ObjId) (h : Atomic)
+    (seen : List (Held × Nat)) (next : P) (reads : List Access)
+    (doneWords : h.words[seen.length]? = none)
+    (free : ((h.held o).any fun i => m.strands.any fun x =>
+      x.id != st.id && x.holding.contains i) = false)
+    (passed : evalTest (h.held o) (h.test (seen.map (·.1))) m.store [] = .ok (true, reads)) :
+    atomicStep m st o h seen next =
+      .next ((m.emit st.id ((EvKind.atomicEffect o true ::
+        (freshObjects [o] h.beside).map (EvKind.atomicEffect · false)) ++
+          reads.map EvKind.access)).setStrand
+        (Strand.goto { st with mode := .run, holding := h.held o, readOnly := h.readOnly } next))
+        [.shared] := by
+  simp only [atomicStep, doneWords, free, Bool.false_eq_true, if_false, passed, Atomic.effects]
+
+/-- On successful completion the control clears the holding list and
+appends exactly one end per distinct object named by the row. -/
+theorem atomicChoice_ends {P : Type} {os : List ObjId} {k : Nat} {o : ObjId}
+    (selected : os[k]? = some o) (header : Atomic) (m after : Machine P) (st : Strand P)
+    (held : st.holding = ({ header with beside := os.eraseIdx k } : Atomic).held o)
+    (pend : List Pending) (finished : completeStatement m st.id st.holding = .ok (after, pend))
+    (env : Env) (f : Frame P) (callers : List (Frame P)) (next : P)
+    (accs : List Access) (eff : List Effect) :
+    applyControl env m st f callers (.atomicEnd next) accs eff =
+      .next (after.setStrand { st with holding := [], readOnly := false,
+        frames := { f with point := next } :: callers, pending := pend ++ st.pending })
+        (eff ++ st.holding.map Effect.handleEnd) ∧
+    (st.holding.map Effect.handleEnd).Nodup ∧
+    ∀ i, Effect.handleEnd i ∈ st.holding.map Effect.handleEnd ↔ i ∈ os := by
+  refine ⟨by simp only [applyControl, finished], ?_⟩
+  rw [held]
+  obtain ⟨distinct, same, _⟩ := atomicChoice_holds selected header
+  constructor
+  · rw [List.Nodup, List.pairwise_map]
+    exact List.Pairwise.imp_of_mem (fun {_ _} _ _ ne eq => ne (Effect.handleEnd.inj eq)) distinct
+  · intro i
+    rw [← same i]
+    simp
+
 /-- Symbolic declarations retain written order and multiplicity. In
 particular a duplicate object still gets two state roots on the edge. -/
 theorem stateBinds_order {σ : StateSetting} (sp : SourceStateParams σ) (rd : ActReads σ)
