@@ -1,3 +1,4 @@
+import Whitefoot.HandBack
 import Whitefoot.TypingStatements
 import Whitefoot.StopStatements
 
