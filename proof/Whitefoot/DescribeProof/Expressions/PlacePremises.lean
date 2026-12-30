@@ -294,6 +294,11 @@ def BoundSlice {σ : StateSetting} (st : State σ) (a : ArrivalAt σ)
       contentIn (evalAll σ v st) (st.canon ref) = some (.range b es ks) →
         ∃ t ∈ st.targetsOf st.nodes.length ref, t.capture.isRun = true
 
+/-- Slices still awaiting paths must divide a temporary reference. -/
+def SliceRemainder {σ : StateSetting} (st : State σ) (act : Act σ) : Prop :=
+  ∀ name len parent mode lo hi ty e, act = .slice name len parent mode lo hi ty e →
+    st.holdersOf parent = []
+
 /-- At production only, the version of the selected root and a typed path
 from one of its spots to each element. GivenCut carries the actual row.
 Bound intervals and slices are proved in the caller. #2272 supplies the remaining
@@ -304,6 +309,7 @@ def SpotStarts : Prop :=
       placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧
       mainName act = some ref ∧ ¬ BoundInterval (st0.applyAll init) act ∧
       ¬ BoundSlice (st0.applyAll init) a inputs act ∧
+      SliceRemainder (st0.applyAll init) act ∧
       ActsTaken (R.setting src) st0 init b a held inputs ∧
       OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
       ActsTaken (R.setting src) (st0.applyAll init) [act] a c inputs out ∧
@@ -490,6 +496,7 @@ theorem GivenCut.producer (given : OperandPremises env start received m prior s 
     {w : SValuation} (holds : out w) :
     ∃ name fuel init act st0 b held a inputs,
       placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧ mainName act = some ref ∧
+      OnEdge R src m prior s f ((init ++ [act]) ++ (after ++ later)) st0 b held ∧
       NamesPlaced rd.names f.readAct st0 b held ∧
       ActsTaken (R.setting src) st0 init b a held inputs ∧
       OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
@@ -499,13 +506,14 @@ theorem GivenCut.producer (given : OperandPremises env start received m prior s 
   obtain ⟨_, _, prem⟩ := given.premises
   obtain ⟨name, fuel, init, act, found, main, st0, b, held, edge, placed, taken, same⟩ := cut.last
   obtain ⟨a, inputs, before, last⟩ := taken_split init taken
+  have full := edge
   rw [List.append_assoc] at edge
   have here := onEdge_after edge before
   obtain ⟨wf, formed⟩ := here.formed prem.accepts prem.reads prem.laws
   change (st0.applyAll init).actsFormed (act :: (after ++ later)) = true at formed
   rw [State.actsFormed, Bool.and_eq_true] at formed
   rw [State.applyAll_append] at same
-  exact ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, placed, before, here,
+  exact ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, full, placed, before, here,
     wf, formed.1, last, from_one last w holds, same⟩
 
 /-- A cut where a place was found is one where the reference it goes through has been given. -/

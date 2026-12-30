@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.RunParent
 import Whitefoot.DescribeProof.Expressions.RunOperands
 import Whitefoot.DescribeProof.Expressions.PlacePremises
 import Whitefoot.DescribeProof.HeldReferences.Spots
@@ -194,6 +195,7 @@ theorem number_read_of (P : ThroughPremises R src m prior s f fn rd q written)
 /-- Dispatch on the actual final act before asking for the origins
 of other producers. The entry evidence belongs to the same transfer. -/
 private theorem starts_at (given : OperandPremises env start received m prior s f K fn rd q written)
+    (runTargets : RunTargets R src m prior s f fn rd q written)
     (starts : SpotStarts R src m prior s f fn rd q written)
     (cut : GivenCut R src m prior s f fn rd q written p at_ ref after later st c out)
     (v : SValuation) (holds : out v) (covers : CoversUnder (R.setting src) st c v)
@@ -204,7 +206,8 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
     (t : RefTarget) (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v st)) = [t]) :
     ∀ x ∈ h.typedPlaces ty, ∃ ver base, st.rootVer t.root = some ver ∧ st.tyOf ver = some base ∧
       ∃ u ∈ rootSpots (R.setting src) st v c t.root, LedFrom (R.setting src) c.store u.1 u.2 x.1 x.2 := by
-  obtain ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, _, prefixTaken, edge, wf, formed, last, made, eq⟩ :=
+  obtain ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, full, placed, prefixTaken,
+      edge, wf, formed, last, made, eq⟩ :=
     cut.producer given holds
   by_cases direct : BoundInterval (st0.applyAll init) act
   · obtain ⟨x, len, root, path, result, mode, lo, hi, parent, e, rfl, bound⟩ := direct
@@ -278,11 +281,13 @@ private theorem starts_at (given : OperandPremises env start received m prior s 
         obtain ⟨_, parentType, parentRef⟩ := Option.bind_eq_some_iff.1 typed
         exact RunOrigins.held prem.laws wf ready.plain valid holders checks.1.2 value parentType parentRef selected current
     · exact starts cut ⟨name, fuel, init, act, st0, b, held, a, inputs, found, main, direct, slice,
-        prefixTaken, edge, last, eq⟩ v holds covers h tr ty content type refers ordinary t one
+        cut.slice_remainder given runTargets found main full placed prefixTaken slice, prefixTaken, edge, last, eq⟩
+        v holds covers h tr ty content type refers ordinary t one
 
 /-- What a reference was found to be where it was given it still is, where storage it refers
 to is still there, or where no step follows it and it is to no number of selected entries. -/
 theorem through_known (given : OperandPremises env start received m prior s f K fn rd q written)
+    (runTargets : RunTargets R src m prior s f fn rd q written)
     (P : ThroughPremises R src m prior s f fn rd q written)
     (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) (holds : out v)
     (covers : CoversUnder (R.setting src) st c v)
@@ -297,7 +302,7 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     obtain ⟨selected, kept⟩ := P.live.selected gcut v holds covers h refTy ty content type refers
     exact ⟨P.live.valid cut v holds covers, P.live.typed cut v holds covers h refTy ty content type refers, selected, kept,
       fun _ t one x hx => by
-        obtain ⟨_, _, _, _, path⟩ := starts_at given P.starts gcut v holds covers h refTy ty content type refers
+        obtain ⟨_, _, _, _, path⟩ := starts_at given runTargets P.starts gcut v holds covers h refTy ty content type refers
           (fun _ => nonNumber) t one x hx
         exact path,
       fun _ one other => (whole_target P gcut empty holds covers content type refers nonNumber one other).1⟩
@@ -328,7 +333,7 @@ theorem through_known (given : OperandPremises env start received m prior s f K 
     intro unheld t one x hx
     rw [filter_carried A.carried known has_] at one
     obtain ⟨ver, base, hv, hb, u, hu, led⟩ :=
-      starts_at given P.starts gcut v1 holds1 covers1 h refTy ty content1 type1 refers
+      starts_at given runTargets P.starts gcut v1 holds1 covers1 h refTy ty content1 type1 refers
         (fun nil => absurd nil empty) t one x hx
     have present := spot_present there_ x hx
     obtain ⟨y, hy, link⟩ := P.links (between := between) gcut cut taken v1 v holds1 covers1 holds covers A
@@ -384,6 +389,7 @@ theorem through_alike (P : ThroughPremises R src m prior s f fn rd q written)
 /-- The reference leads to a place the walk went by, at the steps up to it, where the place
 has steps. -/
 theorem through_named (given : OperandPremises env start received m prior s f K fn rd q written)
+    (runTargets : RunTargets R src m prior s f fn rd q written)
     (P : ThroughPremises R src m prior s f fn rd q written)
     (cut : ThroughCut R src m prior s f fn rd q written p at_ ref after later st c out) {front more : SPath}
     (split_ : at_.path = front ++ more) (steps : at_.path ≠ []) (holds : out v)
@@ -395,7 +401,7 @@ theorem through_named (given : OperandPremises env start received m prior s f K 
     RefKnown (R.setting src) st c v ref h ty ∧
       ({ root := none, through := some ref, path := front } : PlaceAt).Is st c v e := by
   obtain ⟨_, _, prem⟩ := given.premises
-  have K0 := through_known given P cut holds covers content type refers (selected_among selected got) fun nowhere =>
+  have K0 := through_known given runTargets P cut holds covers content type refers (selected_among selected got) fun nowhere =>
     absurd nowhere steps
   have wf := (cut.stands.edge.formed prem.accepts prem.reads prem.laws).1
   refine ⟨K0, ⟨fun r root => absurd (show none = some r from root) (by simp), fun ref' goes => ?_⟩⟩
@@ -464,6 +470,7 @@ theorem RefFound.stands (F : RefFound R src m prior s f fn rd q written p at_ re
 /-- The judgments of a place below a reference that a later act goes to by the reference
 read the value the walk found there. -/
 theorem through_judged (given : OperandPremises env start received m prior s f K fn rd q written)
+    (runTargets : RunTargets R src m prior s f fn rd q written)
     (P : ThroughPremises R src m prior s f fn rd q written)
     (F : RefFound R src m prior s f fn rd q written p at_ ref name fuel acts later st0 T b c held out v h refTy ty)
     {front more : SPath} (split_ : at_.path = front ++ more) (steps : at_.path ≠ [])
@@ -506,7 +513,7 @@ theorem through_judged (given : OperandPremises env start received m prior s f K
     exact (A.carried.type has_).symm.trans type
   have selected1 := selected_back A cut.known selected
   have got1 := owned_filled A.store got
-  obtain ⟨K1, is1⟩ := through_named given P thr split_ steps holds1 covers1 content1 type1 F.refers selected1 got1
+  obtain ⟨K1, is1⟩ := through_named given runTargets P thr split_ steps holds1 covers1 content1 type1 F.refers selected1 got1
   -- The state knows the reference's places, as the act that goes to the place is formed.
   have known : S.placesKnown ref = true := by
     obtain ⟨l1, act, l2, more', same, place⟩ := cut.use
@@ -711,6 +718,7 @@ theorem root_judged (given : OperandPremises env start received m prior s f K fn
 /-- What acceptance settled of a step of a place through a reference holds of the value the
 walk took the step of. -/
 theorem ref_step (given : OperandPremises env start received m prior s f K fn rd q written)
+    (runTargets : RunTargets R src m prior s f fn rd q written)
     (settles : PayloadsSettled R src f rd)
     (P : ThroughPremises R src m prior s f fn rd q written)
     (F : RefFound R src m prior s f fn rd q written p at_ ref name fuel acts later st0 T b c held out v h refTy ty)
@@ -735,7 +743,7 @@ theorem ref_step (given : OperandPremises env start received m prior s f K fn rd
       have goes := by_ref ref' rfl
       rw [F.goes] at goes
       cases goes
-      exact through_judged given P F split_ some_ cut selected got leads
+      exact through_judged given runTargets P F split_ some_ cut selected got leads
     | root r =>
       have root := by_root r rfl
       cases formal : T.formal? r with

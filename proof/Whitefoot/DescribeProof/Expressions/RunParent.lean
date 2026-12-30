@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.ElementsKnown
 import Whitefoot.DescribeProof.Expressions.PlacesJoined
+import Whitefoot.DescribeProof.HeldReferences.Access
 
 /-! # The parent of a subrange after both endpoints (#2272)
 
@@ -140,6 +141,142 @@ theorem BoundSlice.of_parts (given : OperandPremises env start received m prior 
   obtain ⟨cut, empties⟩ := parts.parent_cut given is borrowed mem origin edge placed base through
   subst form
   exact BoundSlice.of_made given targets (later := later) cut ends empties heldRef
+
+/-- Once the producer has given its name, freshness prevents any
+suffix of this transfer from giving it again. -/
+private theorem producer_prefix {S : State σ} {init tail : List (Act σ)} {act : Act σ}
+    (laws : StateLaws σ) (wf : S.WellFormed = true)
+    (formed : S.actsFormed ((init ++ [act]) ++ tail) = true)
+    (main : mainName act = some name) :
+    evaluating [name] ((init ++ [act]) ++ tail) = init ++ [act] := by
+  rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  have made : ActsMake (init ++ [act]) name := ⟨act, List.mem_append_right _ List.mem_cons_self, main⟩
+  apply evaluating_append
+  · exact List.any_eq_true.2 ⟨name, List.mem_cons_self, main_gives main⟩
+  intro b mem x hx
+  obtain rfl := List.mem_singleton.mp hx
+  exact not_given laws (acts_wellFormed laws wf formed.1) formed.2 (made.known laws wf formed.1) b mem
+
+/-- A freshly projected value cannot already be held. The projection
+does not bind a root, and every value mentioned by an old version was
+already present before the fresh name was added. -/
+private theorem projected_unheld {S : State σ} {path : SPath} {ty : σ.Ty}
+    (wf : S.WellFormed = true) (formed : (Act.refPart name ref path ty).formedIn S = true) :
+    (S.perform (.refPart name ref path ty)).holdersOf name = [] := by
+  have source := (KnownReferents.FixedSource.part formed).1
+  have fresh : S.has name = false := by
+    simp only [Act.formedIn, Bool.and_eq_true] at formed
+    exact (fresh_name formed.1.1.1.1.1).new
+  apply Classical.byContradiction
+  intro held
+  obtain ⟨⟨r, ver⟩, mem⟩ := List.exists_mem_of_ne_nil _ held
+  obtain ⟨root, kinds⟩ := HeldReferences.holder_kind mem
+  rw [source.canon] at kinds
+  rcases kinds with ⟨n, node, kind⟩ | ⟨n, node, kind⟩
+  · rw [source.node] at node
+    cases node
+    cases kind
+  · simp only [State.perform, State.refPart, addValue_roots] at root
+    have ne : ver ≠ name := by
+      intro same
+      have old : S.has ver = true := has_of_isVer (wf_rootVer wf (r, ver) root)
+      rw [same, fresh] at old
+      cases old
+    simp only [State.perform, State.refPart, addValue_node?_ne _ _ _ _ ne] at node
+    have read : name ∈ n.reads := by
+      rcases kind with value | ⟨old, write⟩
+      · unfold SNode.reads
+        rw [value]
+        exact List.mem_cons_self
+      · unfold SNode.reads
+        rw [write]
+        exact List.mem_cons_of_mem _ (List.mem_append_right _ List.mem_cons_self)
+    have old := (wellFormed_iff.1 wf).reads (node?_mem node).1 name read
+    rw [fresh] at old
+    cases old
+
+/-- Align the cut with the range step of the place, even if later
+subscripts of the place evaluate other slices. Split the taken prefix
+at the base and both endpoints, before asking for the run target. -/
+theorem GivenCut.slice_remainder (given : OperandPremises env start received m prior s f K fn rd q written)
+    (targets : RunTargets R src m prior s f fn rd q written)
+    {p : Tree} {at_ : PlaceAt} {fuel : Nat} {init after later : List (Act (R.setting src))}
+    {act : Act (R.setting src)} {S T : State (R.setting src)} {b a c : ArrivalAt (R.setting src)}
+    {held inputs out : SValuation → Prop}
+    (cut : GivenCut R src m prior s f fn rd q written p at_ ref after later T c out)
+    (found : placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_))
+    (main : mainName act = some ref)
+    (edge : Kernel.OnEdge R src m prior s f ((init ++ [act]) ++ (after ++ later)) S b held)
+    (placed : NamesPlaced rd.names f.readAct S b held)
+    (taken : ActsTaken (R.setting src) S init b a held inputs)
+    (missing : ¬ BoundSlice (S.applyAll init) a inputs act) :
+    SliceRemainder (S.applyAll init) act := by
+  intro result len parent mode lower upper ty extent isSlice
+  apply Classical.byContradiction
+  intro holders
+  subst act
+  have same : result = ref := Option.some.inj main
+  subst result
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨wf, formed⟩ := edge.formed prem.accepts prem.reads prem.laws
+  rw [← List.append_assoc, FormsProof.actsFormed_append, Bool.and_eq_true] at formed
+  have align : ∀ pre last tail,
+      (init ++ [Act.slice ref len parent mode lower upper ty extent]) ++ after = (pre ++ [last]) ++ tail →
+      mainName last = some ref → init = pre ∧ Act.slice ref len parent mode lower upper ty extent = last := by
+    intro pre last tail eq gives
+    have left := producer_prefix prem.laws wf formed.1 main
+    rw [eq] at left
+    have ok := formed.1
+    rw [eq] at ok
+    have right := producer_prefix prem.laws wf ok gives
+    obtain ⟨first, final⟩ := List.append_inj' (left.symm.trans right) rfl
+    exact ⟨first, (List.cons.inj final).1⟩
+  cases fuel with
+  | zero => unfold placeActs at found; cases found
+  | succ fuel =>
+    obtain ⟨x, r, steps, kids, _, ways⟩ := place_cases found
+    have through := cut.cut.through
+    rcases ways with ⟨_, _, _, none_, _⟩ | ⟨_, _, _, tail, _, _, _, eq, _, goes, _⟩ |
+      ⟨above, step, rest, run, acts, made, tail, split_, plain, range, borrowed, ran, _, eq, _, goes, _⟩
+    · cases through.symm.trans none_
+    · have bad := (align [] (.read (name ++ " reference") r []) tail eq (goes.symm.trans through)).2
+      cases bad
+    have named : name ++ " run" = ref := Option.some.inj (goes.symm.trans through)
+    rw [named] at ran
+    have mem := (walkedOn_steps given cut.cut.is cut.cut.walked kids).2 above step rest split_ plain range
+    have origin := origin_range cut.cut.walked.2 cut.cut.is (by rw [kids, split_])
+      (x := x) (above := above) (step := step) (rest := rest)
+    cases fuel with
+    | zero => unfold runActs at ran; cases ran
+    | succ fuel =>
+      obtain ⟨bs, at1, ls, lo', us, hi', tr, form, parts, rfl⟩ := run_cases ran
+      have forms := parts.forms
+      cases forms with
+      | known root path place =>
+        have bad := (align (bs ++ ls ++ us) _ tail eq rfl).2
+        cases bad
+      | below par baseTy _ _ _ _ =>
+        have regroup : ∀ (ys : List (Act (R.setting src))) u v,
+            ys ++ [u, v] = (ys ++ [u]) ++ [v] := fun ys u v => (List.append_assoc ys [u] [v]).symm
+        rw [regroup (bs ++ ls ++ us)] at eq
+        obtain ⟨first, final⟩ := align _ _ tail eq rfl
+        cases final
+        subst init
+        rw [State.applyAll_append] at holders
+        obtain ⟨pre, _⟩ := RootTypes.formed_append (RootTypes.formed_append formed.1).1
+        obtain ⟨before, part⟩ := RootTypes.formed_append pre
+        exact holders (projected_unheld (acts_wellFormed prem.laws wf before) (RootTypes.formed_cons part).1)
+      | part par _ source _ =>
+        obtain ⟨first, final⟩ := align (bs ++ ls ++ us) _ tail eq rfl
+        cases final
+        subst init
+        rw [List.append_assoc bs ls us] at taken missing holders
+        obtain ⟨c0, out0, base, ends⟩ := taken_split bs taken
+        rw [State.applyAll_append] at missing holders
+        apply missing
+        refine BoundSlice.of_parts given targets parts rfl borrowed mem origin (later := after ++ later)
+          ?_ placed base ends source rfl holders
+        simpa only [List.append_assoc] using edge
 
 /-- Recover the same parent, including its base and keys, for every
 covered valuation at the endpoint cut. Only the run-target clause of
