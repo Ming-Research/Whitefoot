@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ClauseReads.RootsLeft
 import Whitefoot.DescribeProof.InPlaceWay
 import Whitefoot.DescribeProof.ClauseReads.Return
 import Whitefoot.DescribeProof.InPlaceSteps
@@ -155,6 +156,47 @@ private theorem operation_read (h : Here R src m prior s f strand fn s0 st input
   rw [← same] at declared op
   cases declared.symm.trans (CallEdges.declared_of decl)
   exact ⟨stmt, scope, fuel, expr, dc, targs, u, own, r, read, item, decl, inside, op, typed⟩
+
+open RootsLive ReadyArrivalsProof in
+/-- An arrival in the activation of this call excludes an immediate
+return and a self-tail transfer. The strand can have run other rows
+between these machines, so use retirement through the entire suffix. -/
+theorem continuing_control {w : Witness R} {permits : HostPermits} {env : Env}
+    {start : EntryStart} {received : start.Formed} (h : LandsAt w permits src env start received m)
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
+    {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events ctl) :
+    (∀ rs, ctl ≠ .ret rs) ∧ ∀ entry args rel, ctl ≠ .tail entry args rel := by
+  obtain ⟨n, sub, step, _, changed⟩ := left_by h ex ready arrives row
+  have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
+  have from_ := RootsLive.step_from (R := w.realized src env start received) (h.suffix ex sub).landed reach row.running step
+  have own : g.act = f.act :=
+    ((Others.read_ready (h.earlier ex row.before).toLandsAt row.ready).symm.trans row.own).trans
+      (Others.read_ready h ready)
+  have acts : Acts m s g.act := by
+    obtain ⟨_, now, at_, _, _, mode, callers, top⟩ := ready
+    exact ⟨now, f, callers, at_, mode, top, own.symm⟩
+  have live := ready.1
+  have alive : ¬ Retired n s g.act := fun gone =>
+    Retired.apart (R := w.realized src env start received) h.landed.arrived (newest_reached ex)
+      (Retired.since (R := w.realized src env start received) gone prior m ex h.landed sub live) acts
+  obtain ⟨_, old, found, _, pending, mode, callers, frames⟩ := id row.ready
+  have same := Option.some.inj (row.running.symm.trans found)
+  subst old
+  have numbered : FrameStep.Allocated n g.act := by
+    refine allocated_step (R := w.realized src env start received) (from_ := .strand s) reach step
+      ((FrameStep.inv_reaches reach (FrameStep.inv_start (R.started src start received))).acts _ ?_)
+    exact frameActivationsExist _ _ (R.started src start received) env made s strand reach row.running g
+      (by rw [frames]; exact List.mem_cons_self)
+  have res : (w.realized src env start received).result made strand g = .ok store events ctl := row.row
+  constructor
+  · rintro rs rfl
+    exact alive ((LeftNode.row_returns from_ pending mode frames res changed).imp_right
+      fun gone => ⟨numbered, .inl gone⟩)
+  · rintro entry args rel rfl
+    exact alive (.inr ⟨numbered, .inr (LeftNode.row_tails from_ pending mode frames res)⟩)
 
 /-- Read the actual result before choosing a continuing branch. The
 witness of PassesCall is used only for the arguments. The chosen edge
