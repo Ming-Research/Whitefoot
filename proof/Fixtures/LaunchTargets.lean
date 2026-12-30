@@ -32,6 +32,15 @@ example {σ : StateSetting} {s : State σ}
     rowProblem s o = some s :=
   LaunchQuotient.unchanged plain o
 
+/-- Both rounds take the family from the original state. No selected
+fact or post-selection model is supplied by the caller. -/
+example {σ : StateSetting} {s u : State σ} {o : Obligation}
+    {fr : RelFrame σ.toRelSetting} {v : SValuation}
+    (model : ModelsUnder σ s fr v) (formed : LaunchQuotient.Families s.facts)
+    (chosen : rowProblem s o = some u) :
+    ModelsUnder σ u fr v :=
+  LaunchQuotient.problemModel model formed chosen
+
 /-- Both projections of the reading must use the ledger for this turn. -/
 example {c : Started SiteCode} {e : Env} {ms : Nat → Machine SourcePt} {src : Nat → StepSource}
     {n : Nat} {history : Machine SourcePt → Ledger} (h : Ledger.OnPrefix c e ms src n history)
