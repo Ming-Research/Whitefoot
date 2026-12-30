@@ -194,6 +194,46 @@ fn graph_check_without_entry_retains_module_verdicts() {
     std::fs::remove_dir_all(&root).expect("remove graph check directory");
 }
 
+#[test]
+fn same_named_bundles_in_one_cache_validate_the_object_contents() {
+    let root = scratch("same-named-bundles");
+    let cache = root.join("cache");
+    let executable = root.join("program");
+    let sources = [3, 7].map(|code| {
+        let directory = root.join(code.to_string());
+        std::fs::create_dir(&directory).expect("create source directory");
+        let source = directory.join("entry.wf");
+        std::fs::write(&source, format!(
+            "fn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: {code}_u8);\n}}\n"
+        )).expect("write entry with a distinct result");
+        (source, code)
+    });
+    for (step, index) in [0, 1, 0, 1, 1].into_iter().enumerate() {
+        let (source, code) = &sources[index];
+        let output = output_within(
+            Command::new(crate::compiler_under_test())
+                .arg("--cache")
+                .arg(&cache)
+                .arg("--report")
+                .arg(source)
+                .arg("-o")
+                .arg(&executable),
+            Duration::from_secs(60),
+        )
+        .expect("build bundle");
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(exit_code(&executable), Some(*code));
+        assert_eq!(records(&cache, "program-objects").len(), 1);
+        let report = String::from_utf8(output.stdout).expect("build report");
+        if step == 4 {
+            assert!(report.contains("\"objects_compiled\":0,"), "{report}");
+        } else if step != 0 {
+            assert!(report.contains("\"objects_compiled\":1,"), "{report}");
+        }
+    }
+    std::fs::remove_dir_all(&root).expect("remove bundle check directory");
+}
+
 #[cfg(target_os = "linux")]
 fn relocated_cold_builds_match(options: &[&str]) {
     let root = scratch(options.last().copied().unwrap_or("plain").trim_start_matches('-'));
