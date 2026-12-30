@@ -134,7 +134,7 @@ private theorem grown_formRef (st : State σ) (name root : String) (path : SPath
   split
   · dsimp only
     split
-    · exact (((grown_addValue _ _ _ _).trans (grown_readPlace _ _ _ _)).trans (grown_measureRead _ _ _ _)).trans
+    · exact (((grown_addValue _ _ _ _).trans (grown_readPlace _ _ _ _)).trans (grown_measureRead _ _ _ _ true)).trans
         (grown_addFact _ _ _ _ (by decide))
     · exact grown_addValue _ _ _ _
   · exact .refl _
@@ -204,6 +204,9 @@ theorem act_roots {act : Act σ} (rootless : DescribeProof.Formed.rooting act = 
   | formRange name len root path ty sel e => exact .grown (grown_formRange _ _ _ _ _ _ _ _)
   | refPart name ref path ty => exact .grown (grown_addValue _ _ _ _)
   | slice name len ref mode lo hi ty e =>
+    exact .grown (((grown_addValue _ _ _ _).trans (grown_addValue _ _ _ _)).trans
+      (grown_addFact _ _ _ _ (by decide)))
+  | entries name len map set ty e =>
     exact .grown (((grown_addValue _ _ _ _).trans (grown_addValue _ _ _ _)).trans
       (grown_addFact _ _ _ _ (by decide)))
   | write root place w ver => exact roots_write _ _ _ _ _

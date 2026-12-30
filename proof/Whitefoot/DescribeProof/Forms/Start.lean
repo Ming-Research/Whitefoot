@@ -183,7 +183,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits sr
   have ready : Ready m s f := ⟨running, strand, at_, live, owes, mode, callers, frames⟩
   refine ⟨strand, fn, s0, st0, inputs, {
     ready, at_, mem, named, caller, stands, state, traced, follows, slots, started
-    plain := ((reached_strands h.source.1 h.reaches).2.2 strand
+    plain := ((reached_strands h.source.1 h.source.2.2.1).2.2 strand
       (List.mem_of_find?_eq_some at_)).redirect
     fn_ := by rw [named]; exact Formed.found_fn h.reads mem
     own := (SourcePt.reading_plain caller).1 f.act
@@ -280,6 +280,14 @@ theorem ordinary (h : Here R src m prior s f strand fn s0 st0 inputs)
   change execRow strand.reach (Code.rowAt (R.started src entryStart received) f.point f.act) m.store [] =
     .ok t evs (.goto q) at ran
   exact next s { f with point := q } (goto_ready h.ready h.at_ ran step)
+
+theorem later (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (first : f.point.phase ≠ 0) (header : f.point.phase ≠ 2) :
+    Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act := by
+  rcases h.shape with source | ⟨phase, _⟩ | ⟨phase, _⟩
+  · exact source
+  · exact absurd phase first
+  · exact absurd phase header
 
 theorem reach_plain (h : Here R src m prior s f strand fn s0 st0 inputs) : strand.reach.redirect = [] := by
   unfold Strand.reach

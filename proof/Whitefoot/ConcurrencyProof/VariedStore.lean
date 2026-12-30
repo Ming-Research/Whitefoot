@@ -623,6 +623,12 @@ theorem walk [Code C P] (c : C) (env : Env) (s : StrandId) (x : Machine P) :
 
 end Goes
 
+/-- A step's accesses miss every varied part, including those below
+the same root as an access. -/
+def QuietAt (varies : Place → Prop) (b : Nat) (m : Machine P) : Prop :=
+  ∀ e ∈ m.trace.toList.drop b, ∀ a, e.kind = .access a →
+    ∀ p, varies p → p.overlaps a.place = false
+
 /-- No access since event `b` is of a place under `V`. -/
 def Quiet (V : Root → Bool) (b : Nat) (m : Machine P) : Prop :=
   ∀ e ∈ m.trace.toList.drop b, ∀ a, e.kind = .access a → V a.place.root = false

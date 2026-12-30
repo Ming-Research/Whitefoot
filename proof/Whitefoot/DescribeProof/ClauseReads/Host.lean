@@ -30,7 +30,7 @@ theorem hostReadsValues {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   obtain ⟨tok, _, target⟩ := Option.bind_eq_some_iff.1 found
   obtain ⟨sig, ty, written, d, _, declared, agrees⟩ := h.declarations _ _ _ target
   obtain ⟨same, close, _, _, none_⟩ := agrees.host fn ws ends kind
-  obtain ⟨_, decl, contract, ctx⟩ := continuation_declared h.reads into
+  obtain ⟨_, decl, contract, ctx, -⟩ := continuation_declared h.reads into
   rw [← same, name] at declared
   cases decl.symm.trans declared
   have eq : info.contract = sig.contract := by

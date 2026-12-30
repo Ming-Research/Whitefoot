@@ -106,6 +106,40 @@ theorem PlaceShape.measure {prm : RowParams} {src : Source} {p q m} (h : PlaceSh
         exact shorter steps
       · cases read
 
+theorem PlaceShape.selection {key : Tree → Option KeyOffset} {p m q} (h : PlaceShape p)
+    (read : entriesBorrow? key p = some (m, q)) :
+    PlaceShape m ∧ m.tokens.length ≤ p.tokens.length ∧
+    PlaceShape q ∧ q.tokens.length ≤ p.tokens.length := by
+  cases h with
+  | base x ss steps =>
+    rcases List.eq_nil_or_concat ss with rfl | ⟨before, z, rfl⟩
+    · cases read
+    · rw [List.concat_eq_append] at steps read ⊢
+      obtain ⟨base, bound⟩ := shorter steps
+      have last := steps z (by simp)
+      simp only [entriesBorrow?, placedLast?, Tree.kids, Tree.prod, ← List.cons_append,
+        List.getLast?_concat, List.dropLast_concat] at read
+      cases last with
+      | index l r a =>
+        cases a with
+        | read place =>
+          cases place with
+          | base y tail valid =>
+            simp only [Option.bind_some] at read
+            split at read
+            · cases read
+              refine ⟨base, bound, .base y tail valid, ?_⟩
+              simp only [Tree.tokens, Tree.tokensList_append, Tree.tokensList, List.length_append,
+                List.length_cons, List.length_nil]
+              omega
+            · cases read
+        | _ => cases read
+      | range _ _ _ lo _ =>
+        cases lo with
+        | read place => cases place; cases read
+        | _ => cases read
+      | _ => cases read
+
 structure RunShape (r : RunBorrow) (n : Nat) : Prop where
   base : PlaceShape (r.holder.getD r.base)
   lower : AtomShape r.lo

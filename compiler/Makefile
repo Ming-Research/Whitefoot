@@ -755,27 +755,34 @@ $(eval $(call driver-service-native-image,driver-service-native-tsan,bridge-defa
 # diagnostic. A watchdog, unavailable ring or sanitizer error is not evidence
 # that omitting replacement progress trips the terminal-publication assertion.
 define driver-service-native-run
-	$(NO_CORE_DUMPS) status=0; env -u WF_IO_NO_NATIVE_RING $(NATIVE_REQUIREMENT) WF_IO_HELPERS=0 $(2) "$(COMPLETION_TMP)/$(1)" || status=$$?; \
+	$(NO_CORE_DUMPS) status=0; env -u WF_IO_NO_NATIVE_RING $(NATIVE_REQUIREMENT) WF_IO_HELPERS=0 $(2) "$(COMPLETION_TMP)/$(1)" $(3) || status=$$?; \
 		if [ $$status -eq 77 ] && [ "$(REQUIRE_NATIVE)" != 1 ] && [ "$${WF_REQUIRE_LINUX_IO_URING:-0}" != 1 ]; then \
 			echo "driver service io_uring: unavailable on this host (not native evidence)"; \
 		else exit $$status; fi
 endef
-.PHONY: driver-service-native-test driver-service-native-sanitize driver-service-native-tsan
-driver-service-native-test: $(COMPLETION_TMP)/driver-service-native-test $(COMPLETION_TMP)/driver-service-native-no-reap
-	@$(call driver-service-native-run,driver-service-native-test,)
-	@$(NO_CORE_DUMPS) status=0; env -u WF_IO_NO_NATIVE_RING $(NATIVE_REQUIREMENT) WF_IO_HELPERS=0 \
-		"$(COMPLETION_TMP)/driver-service-native-no-reap" > "$(COMPLETION_TMP)/driver-service-native-no-reap.out" 2> "$(COMPLETION_TMP)/driver-service-native-no-reap.err" || status=$$?; \
+define driver-service-native-control
+	$(NO_CORE_DUMPS) status=0; env -u WF_IO_NO_NATIVE_RING $(NATIVE_REQUIREMENT) WF_IO_HELPERS=0 \
+		"$(COMPLETION_TMP)/driver-service-native-no-reap" $(1) > "$(COMPLETION_TMP)/driver-service-native-no-reap.out" 2> "$(COMPLETION_TMP)/driver-service-native-no-reap.err" || status=$$?; \
 		if [ $$status -eq 77 ] && [ "$(REQUIRE_NATIVE)" != 1 ] && [ "$${WF_REQUIRE_LINUX_IO_URING:-0}" != 1 ]; then \
 			cat "$(COMPLETION_TMP)/driver-service-native-no-reap.err"; \
 		else \
 			cat "$(COMPLETION_TMP)/driver-service-native-no-reap.err"; \
 			test $$status = 1 && test ! -s "$(COMPLETION_TMP)/driver-service-native-no-reap.out" && \
-			grep -Ex 'driver-service-native-test:[0-9]+: wf_bridge_record_state\(record\) == WF_COMPLETION_DONE' "$(COMPLETION_TMP)/driver-service-native-no-reap.err" > /dev/null; \
+			grep -Ex 'driver-service-native-test:[0-9]+: $(2)' "$(COMPLETION_TMP)/driver-service-native-no-reap.err" > /dev/null; \
 		fi
+endef
+.PHONY: driver-service-native-test driver-service-native-sanitize driver-service-native-tsan
+driver-service-native-test: $(COMPLETION_TMP)/driver-service-native-test $(COMPLETION_TMP)/driver-service-native-no-reap
+	@$(call driver-service-native-run,driver-service-native-test,)
+	@$(call driver-service-native-run,driver-service-native-test,,ready-at-takeover)
+	@$(call driver-service-native-control,,wf_bridge_record_state\(record\) == WF_COMPLETION_DONE)
+	@$(call driver-service-native-control,ready-at-takeover,takeover_state == WF_COMPLETION_DONE)
 driver-service-native-sanitize: $(COMPLETION_TMP)/driver-service-native-sanitize
 	@$(call driver-service-native-run,driver-service-native-sanitize,ASAN_OPTIONS=detect_leaks=0)
+	@$(call driver-service-native-run,driver-service-native-sanitize,ASAN_OPTIONS=detect_leaks=0,ready-at-takeover)
 driver-service-native-tsan: $(COMPLETION_TMP)/driver-service-native-tsan
 	@$(call driver-service-native-run,driver-service-native-tsan,TSAN_OPTIONS=halt_on_error=1)
+	@$(call driver-service-native-run,driver-service-native-tsan,TSAN_OPTIONS=halt_on_error=1,ready-at-takeover)
 driver-service-sanitize: driver-service-native-sanitize
 driver-service-tsan: driver-service-native-tsan
 

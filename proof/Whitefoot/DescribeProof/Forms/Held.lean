@@ -1,9 +1,7 @@
 import Whitefoot.DescribeProof.Forms.Acts
 import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.StateProof.Edges
+import Whitefoot.StateProof.Compose
 import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.Values
-import Whitefoot.StateProof.ValuesFor
 import Whitefoot.StateProof.Writes
 
 /-!
@@ -29,13 +27,12 @@ theorem act_covered (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = 
     (formed : act.formedIn st = true) {a b : ArrivalAt σ} {v : SValuation} (covers : CoversUnder σ st a v)
     (taken : ActTaken σ st v a b act) :
     ∃ w, CoversUnder σ (st.perform act) b w ∧ ActOutput st act v w := by
-  have facts : SourceFactsHold := sourceFactsHold_of_pieces (ValueActs.valueActsCovered transfersExtend)
-    (edgeActsCovered_of transfersExtend valuesForCovered)
   cases act with
   | write root place w ver => exact (writeKeepsCovered σ st a b v root place w ver laws wf covers).1 formed taken
   | through ref place w ver => exact (writeKeepsCovered σ st a b v ref place w ver laws wf covers).2 formed taken
   | _ =>
-    exact facts σ st a b v _ laws wf formed covers (by intro _ _ _ _ e; cases e) (by intro _ _ _ _ e; cases e) taken
+    exact sourceFactsHold σ st a b v _ laws wf formed covers
+      (by intro _ _ _ _ e; cases e) (by intro _ _ _ _ e; cases e) taken
 
 /-- Where the run admits a valuation before the acts, it admits one after them,
 and the state after them is well formed. -/
@@ -52,6 +49,13 @@ theorem acts_covered (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)
     obtain ⟨w, covered, output⟩ := act_covered laws wf formed.1 (coversUnder_supply batch fresh covers) one
     exact ih ((transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1).2 formed.2
       ⟨w, ⟨v, batch, holds, covers, fresh, one, output⟩, covered⟩
+  | known st act acts a a' a'' prior x h out value here rest ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨v, holds, covers⟩ := some_
+    obtain ⟨batch, fresh, one, content⟩ := here v holds covers
+    obtain ⟨w, covered, output⟩ := act_covered laws wf formed.1 (coversUnder_supply batch fresh covers) one
+    exact ih ((transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1).2 formed.2
+      ⟨w, ⟨⟨v, batch, holds, covers, fresh, one, output⟩, (output.2 x value).symm.trans content⟩, covered⟩
 
 theorem acts_keep (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
     {prior out : SValuation → Prop} (taken : ActsTaken σ st acts a b prior out) (wf : st.WellFormed = true)
@@ -67,6 +71,16 @@ theorem acts_keep (laws : StateLaws σ) {st : State σ} {acts : List (Act σ)} {
     obtain ⟨entry, took, place⟩ := act_keeps one
     obtain ⟨entry', took', place'⟩ := ih ((transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1).2
       formed.2 ⟨w, ⟨v, batch, holds, covers, fresh, one, output⟩, covered⟩
+    exact ⟨entry'.trans entry, took'.trans took, fun r off => (place' r fun x mem => off x (List.mem_cons_of_mem _ mem)).trans
+      (place r (off act List.mem_cons_self))⟩
+  | known st act acts a a' a'' prior x h out value here rest ih =>
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    obtain ⟨v, holds, covers⟩ := some_
+    obtain ⟨batch, fresh, one, content⟩ := here v holds covers
+    obtain ⟨w, covered, output⟩ := act_covered laws wf formed.1 (coversUnder_supply batch fresh covers) one
+    obtain ⟨entry, took, place⟩ := act_keeps one
+    obtain ⟨entry', took', place'⟩ := ih ((transfersExtend σ (fun _ _ => false) laws).2.1 st act wf formed.1).2
+      formed.2 ⟨w, ⟨⟨v, batch, holds, covers, fresh, one, output⟩, (output.2 x value).symm.trans content⟩, covered⟩
     exact ⟨entry'.trans entry, took'.trans took, fun r off => (place' r fun x mem => off x (List.mem_cons_of_mem _ mem)).trans
       (place r (off act List.mem_cons_self))⟩
 
