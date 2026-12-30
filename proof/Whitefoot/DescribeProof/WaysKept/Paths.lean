@@ -9,7 +9,7 @@ A target can lead to a place above the one selected, or to a range's
 base, even when the range is empty. At all the strict ancestors of
 such a place the history keeps the head. At a base it keeps the head
 too. This leaves only the slot lookups along the path and the presence
-of values at the selected places for `target_moves_from`.
+of values at the selected places for `target_moves`.
 -/
 
 namespace Kernel.WaysKept
@@ -24,6 +24,15 @@ def HeadsKept (s t : Store) (h : Held) : Prop :=
   ∀ z d : Place, d.covers z = true → (z ∈ heldPlaces h ∧ d ≠ z) ∨ z ∈ h.support.places →
     RowKept.SameHead (s.get? d) (t.get? d)
 
+theorem HeadsKept.along (heads : HeadsKept s t h) {q d : Place} (along : LiesAlong h q)
+    (above : d.covers q = true) (off : d ∉ heldPlaces h ∨ d ≠ q) :
+    RowKept.SameHead (s.get? d) (t.get? d) := by
+  rcases along with ⟨z, mem, over⟩ | ⟨b, es, ks, rfl, over⟩
+  · refine heads z d (ov_covers_trans above over) (.inl ⟨mem, ?_⟩)
+    rintro rfl
+    exact off.elim (fun no => no mem) (fun ne => ne (covers_antisymm above over))
+  · exact heads b.toPlace d (ov_covers_trans above over) (.inr (List.mem_append_left _ List.mem_cons_self))
+
 /-- In particular, every tag the type steps read on the way is unchanged. -/
 theorem HeadsKept.tags (heads : HeadsKept s t h) (z : Place) (mem : z ∈ heldPlaces h)
     (d : Place) (above : d.covers z = true) (ne : d ≠ z) : tagAt t d = tagAt s d :=
@@ -34,15 +43,6 @@ and the tags above it are preserved. -/
 theorem HeadsKept.support_tags (heads : HeadsKept s t h) (z : Place) (mem : z ∈ h.support.places)
     (d : Place) (above : d.covers z = true) : tagAt t d = tagAt s d :=
   StepHeads.head_tag (heads z d above (.inr mem))
-
-theorem HeadsKept.along (heads : HeadsKept s t h) {q d : Place} (along : LiesAlong h q)
-    (above : d.covers q = true) (off : d ∉ heldPlaces h ∨ d ≠ q) :
-    RowKept.SameHead (s.get? d) (t.get? d) := by
-  rcases along with ⟨z, mem, over⟩ | ⟨b, es, ks, rfl, over⟩
-  · refine heads z d (ov_covers_trans above over) (.inl ⟨mem, ?_⟩)
-    rintro rfl
-    exact off.elim (fun no => no mem) (fun ne => ne (covers_antisymm above over))
-  · exact heads b.toPlace d (ov_covers_trans above over) (.inr (List.mem_append_left _ List.mem_cons_self))
 
 /-- What the two walks compare at each place before taking a step. -/
 theorem head_eq {d : Place} (same : RowKept.SameHead (s.get? d) (t.get? d)) :
@@ -67,24 +67,30 @@ theorem HeadsKept.above (heads : HeadsKept s t h) {p : Place} {r : Path} {a b : 
   unfold Place.below at eq
   rwa [ownedAt_suffix, ownedAt_suffix, here, there, Option.bind_some, Option.bind_some] at eq
 
+/-- A place along the reference holds a value where it did, given that each
+place the reference names does. -/
+theorem HeadsKept.holds (heads : HeadsKept s t h)
+    (present : ∀ q ∈ heldPlaces h, (ownedAt s q).isSome = true → (ownedAt t q).isSome = true)
+    (q : Place) (along : LiesAlong h q) (old : (ownedAt s q).isSome = true) : (ownedAt t q).isSome = true := by
+  by_cases mem : q ∈ heldPlaces h
+  · exact present q mem old
+  have eq := congrArg Option.isSome (head_eq (heads.along along (ov_covers_refl q) (.inl mem)))
+  simpa only [Option.isSome_map, old] using eq
+
 /-- For a nonempty walk the initial value and each intermediate value
 are strict ancestors. Only the final place may itself have been written. -/
 theorem HeadsKept.target_from (heads : HeadsKept s t h) {st : State σ} {v : SValuation} {tg : RefTarget} {ty : σ.Ty}
     (present : ∀ q ∈ heldPlaces h, (ownedAt s q).isSome = true → (ownedAt t q).isSome = true)
     (slots : ∀ (p : Place) (a b : Owned) (el tp : σ.Ty) (path : SPath) (r : Path),
-      WalkOrigin st v tg p el path → ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
+      WalkOrigin st v tg p el path → path ≠ [] → AboveAnchor h (p.below r) → ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
       walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r)
-    (ordinary : tg.entriesLength = false)
-    (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
-  have holds : ∀ q, LiesAlong h q → (ownedAt s q).isSome = true → (ownedAt t q).isSome = true := by
-    intro q along old
-    by_cases mem : q ∈ heldPlaces h
-    · exact present q mem old
-    have eq := congrArg Option.isSome (head_eq (heads.along along (ov_covers_refl q) (.inl mem)))
-    simpa only [Option.isSome_map, old] using eq
-  refine target_moves_from (fun baseTy parent full _ source found along => selected_same_from found ?_) holds ordinary at_
+    (noLength : tg.entriesLength = false) (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
+  have holds := heads.holds present
+  refine target_moves_from (fun baseTy parent full _ source found anchor => selected_same_from found ?_)
+    (fun b above => holds b above.along) noLength at_
   intro p el tp tail a r start here walk eq nonempty
   subst eq
+  have along := anchor.along
   have diff : p ≠ p.below r := by
     intro same
     have paths : p.path = p.path ++ r := congrArg Place.path same
@@ -93,10 +99,39 @@ theorem HeadsKept.target_from (heads : HeadsKept s t h) {st : State σ} {v : SVa
   rw [here, Option.map_some] at keep
   obtain ⟨b, there, _⟩ := Option.map_eq_some_iff.mp keep
   refine ⟨b, there, walk_same tail a b el tp r (heads.above along here there)
-    (slots p a b el tp tail r ⟨baseTy, parent, full, source, start⟩ here there along walk) (fun old => .inl ?_) walk⟩
+    (slots p a b el tp tail r ⟨baseTy, parent, full, source, start⟩ nonempty anchor here there along walk) (fun old => .inl ?_) walk⟩
   have full := holds (p.below r) along
   unfold Place.below at full
   rw [ownedAt_suffix, ownedAt_suffix, here, there, Option.bind_some, Option.bind_some] at full
   exact full old
+
+/-- The unrestricted slot comparison is sufficient too. -/
+theorem HeadsKept.target (heads : HeadsKept s t h) {st : State σ} {v : SValuation} {tg : RefTarget} {ty : σ.Ty}
+    (present : ∀ q ∈ heldPlaces h, (ownedAt s q).isSome = true → (ownedAt t q).isSome = true)
+    (slots : ∀ (p : Place) (a b : Owned) (el tp : σ.Ty) (path : SPath) (r : Path),
+      ownedAt s p = some a → ownedAt t p = some b → LiesAlong h (p.below r) →
+      walkPath σ (contentIndex (evalAll σ v st)) a el path = some (r, tp) → SlotsAbove σ el a b r)
+    (noLength : tg.entriesLength = false) (at_ : targetAt σ st v s tg h ty = true) : targetAt σ st v t tg h ty = true := by
+  exact heads.target_from present (fun p a b el tp path r _ _ _ => slots p a b el tp path r) noLength at_
+
+/-- It suffices to keep the type at each selected place. The order and
+distinctness of a range belong to the capture itself. -/
+theorem referent_moves {ty : σ.Ty}
+    (keep : ∀ q el, (q, el) ∈ h.typedPlaces ty → ∀ a, ownedAt s q = some a → typedHeld σ (.owned a) el = true →
+      ∃ b, ownedAt t q = some b ∧ typedHeld σ (.owned b) el = true)
+    (there : ReferentThere σ s ty h) : ReferentThere σ t ty h := by
+  obtain ⟨w, at_, typed⟩ := there
+  cases h with
+  | owned => cases at_
+  | ref q ks =>
+    obtain ⟨b, found, fits⟩ := keep q ty List.mem_cons_self w at_ typed
+    exact ⟨b, found, fits⟩
+  | range base es ks =>
+    obtain ⟨unique, below, el, element, values⟩ := typed
+    refine ⟨projectRange t es, rfl, unique, below, el, element, fun q mem => ?_⟩
+    obtain ⟨a, ha, fa⟩ := values q mem
+    refine keep q el ?_ a ha fa
+    simp only [Held.typedPlaces, element, Option.toList_some, List.flatMap_singleton]
+    exact List.mem_map.mpr ⟨q, mem, rfl⟩
 
 end Kernel.WaysKept

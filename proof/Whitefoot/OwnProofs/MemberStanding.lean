@@ -210,8 +210,8 @@ private theorem tighten {new : ActId → Prop} {ctl : Control P} {f : Frame P} {
     (homes : ∀ g ∈ gs, g.act.1 = g.origin) (move : CallProof.RowMove new ctl f fs gs md) :
     CallProof.RowMove (fun a => new a ∧ a.1 = f.origin) ctl f fs gs md := by
   cases move with
-  | next mem => exact .next mem
-  | enter mem goes a b place => exact .enter mem goes a b place
+  | next mem kids => exact .next mem kids
+  | enter mem goes a b place kids => exact .enter mem goes a b place kids
   | call eq opened => exact .call eq ⟨opened, homes _ List.mem_cons_self⟩
   | inOrder eq => exact absurd eq (noGroup _ _ _)
   | ret eq => exact .ret eq
@@ -448,7 +448,7 @@ theorem stood_of {last : Machine P} (entry : ∀ a, PointReading.act (Code.entry
                   obtain ⟨_, inProg, _, _, rfl⟩ := nodeAt?_some inBody
                   refine standing_queue queue inProg (fun g hg => ?_) (List.nodup_append.mp apart).1 first stand.tail
                   rcases List.mem_append.mp hg with hg | hg
-                  · obtain ⟨_, _, _, j, act⟩ := CallProof.inOrder_points _ _ _ _ _ g hg
+                  · obtain ⟨_, _, _, _, j, act⟩ := CallProof.inOrder_points _ _ _ _ _ g hg
                     refine .inr ?_
                     rw [act]
                     refine ⟨rfl, fun eq => ?_⟩
