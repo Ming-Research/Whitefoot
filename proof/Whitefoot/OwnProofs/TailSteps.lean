@@ -433,6 +433,31 @@ theorem free (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.frames = d.f 
   rw [h.strandId] at all
   exact ⟨all.1, all.2.2.1⟩
 
+/-- A self-tail transfer has no waiting copy of the old top frame.
+Use the actual arguments of its replacement to recover both bindings. -/
+theorem inherited_tail (step : d.R.StepFrom d.m d.strand d.st m')
+    (stack : d.st.frames = d.f :: callers) (ctl : d.ctl = .tail entry bindings rel)
+    {b : Body Ty} {original formal : String} {ty : Ty} {z : Sel} {h : Held}
+    (body : d.R.prog[0]? = some b) (read : b.inRow original = true)
+    (old : EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) original d.m.store
+      (d.R.rootTy d.st.frames d.m.store) ty z)
+    (param : (formal, ty, BindMode.ref) ∈ d.b.params) (arg : (formal, h) ∈ bindings)
+    (sel : h.sel? = some z) :
+    ∃ st, m'.strand? d.strand = some st ∧ st.frames = next d entry :: callers ∧
+      EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) original m'.store
+        (d.R.rootTy st.frames m'.store) ty z ∧
+      EntriesTyped.FrozenBinding d.R.tc m'.store (d.R.rootTy st.frames m'.store) (fresh d) formal ty ∧
+      EntriesTyped.FrozenBinding d.R.tc m'.store (d.R.rootTy st.frames m'.store) (fresh d) (entryName formal) ty := by
+  have ran := d.ran
+  rw [ctl] at ran
+  obtain ⟨stored, _, st, strands, id, _, _, frames⟩ :=
+    step.tailControl d.running.2.2.2.1 d.running.2.2.2.2.1 stack ran
+  have found := SharesKept.own_strand step strands id
+  have typed := EntryKeys.inherited_bind (d := d) step found frames stored body read old
+  have bind := entry_bindings ctl (free step stack).2
+  exact ⟨st, found, frames, typed, EntryKeys.inherited_copies typed stored bind param arg sel
+    (d.tailRanges ctl (formal, h) arg)⟩
+
 theorem ranges (ctl : d.ctl = .tail entry bindings rel) :
     rangesWellFormed (bindArgs d.store act bindings) = true := by
   refine List.all_eq_true.mpr fun z hz => ?_

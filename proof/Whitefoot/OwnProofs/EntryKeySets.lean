@@ -1252,6 +1252,113 @@ theorem inherited_at_boundary (d : RowContext C P Ty) {b : Body Ty} {name : Stri
     EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name u (d.R.rootTy d.st.frames u) ty z :=
   row_selection d.toInput (stack_scope d entry) read old cut
 
+/-- Both call controls install their arguments in a new activation.
+The successor stack excludes the caller's reserved activation even when
+the transfer has discarded the frame that supplied the arguments. -/
+theorem inherited_bind {d : RowDone C P Ty} {out : Machine P} {next : Strand P}
+    {g : Frame P} {rest : List (Frame P)} {args : List (String × Held)}
+    (step : d.R.StepFrom d.m d.strand d.st out)
+    (found : out.strand? d.strand = some next) (frames : next.frames = g :: rest)
+    (stored : out.store = bindArgs d.store g.act args)
+    {b : Body Ty} {name : String} {ty : Ty} {z : Sel}
+    (entry : d.R.prog[0]? = some b) (read : b.inRow name = true)
+    (old : EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name d.m.store
+      (d.R.rootTy d.st.frames d.m.store) ty z) :
+    EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name out.store
+      (d.R.rootTy next.frames out.store) ty z := by
+  have row := inherited_at_boundary d.toRowContext entry read old d.toRowContext.finalBoundary
+  have mem := List.mem_of_find?_eq_some found
+  have top : g ∈ next.frames := by rw [frames]; exact List.mem_cons_self
+  refine row.moved (.of_all ?_) ?_
+  · intro o
+    rw [stored]
+    exact RootKept.bindArgs_same d.store g.act args (r := .frozen o) (by intro y eq; cases eq)
+  intro q k a src _ head
+  obtain ⟨y, v, arg, root, _⟩ := src.caller
+  have same : out.store.root? q.root = d.store.root? q.root := by
+    rw [stored]
+    refine RootKept.bindArgs_same d.store g.act args (r := q.root) ?_
+    intro x eq
+    exact StackOrder.callerAct_apart step.next_reached mem top
+      ⟨(Root.binding.inj (eq.symm.trans root)).1, fun empty => by rw [empty] at arg; cases arg⟩
+  have decl : d.R.rootTy next.frames out.store q.root = d.R.rootTy d.st.frames d.store q.root := by
+    rw [root]
+    exact (caller_type step.next_reached mem arg out.store).trans
+      (caller_type d.reached (List.mem_of_find?_eq_some d.running.2.2.1) arg d.store).symm
+  exact ⟨RowOperands.get_congr same, (RowEdit.handleHead_root same decl).trans head⟩
+
+omit [Code C P] [DecidableEq Ty] in
+/-- Project an inherited selection onto the actual formal and its saved
+copy. The original formal controls protection even after a rename.
+This projects physical types only. The origin and permission to use each
+copy are separate obligations. -/
+theorem inherited_copies {tc : TypeCells Ty} {start : EntryStart} {b callee : Body Ty}
+    {original formal : String} {ty : Ty} {z : Sel} {rt : Root → Option Ty}
+    {u t : Store} {act : ActId} {args : List (String × Held)} {h : Held}
+    (typed : EntryAnchors.TypedSelection tc b start original t rt ty z)
+    {checked : ActId} (installed : t = bindArgs u act args) (bind : EntryBindings callee u checked args)
+    (param : (formal, ty, BindMode.ref) ∈ callee.params)
+    (arg : (formal, h) ∈ args) (sel : h.sel? = some z) (range : ∀ r, rangeHeldOk (r, h) = true) :
+    EntriesTyped.FrozenBinding tc t rt act formal ty ∧
+      EntriesTyped.FrozenBinding tc t rt act (entryName formal) ty := by
+  subst t
+  obtain ⟨v, actual, copy, _⟩ := entry_pair bind.names bind.copies param
+  have shape : z.wellFormed = true := by
+    cases h with
+    | owned => cases sel
+    | ref => cases sel; rfl
+    | range base es selectors => cases sel; exact range base.root
+  have names : (args.map Prod.fst).Nodup := bind.names.symm ▸ bind.distinct
+  have lookup := bindArgs_lookup u act args names arg
+  obtain rfl := Option.some.inj ((bindArgs_lookup u act args names actual).symm.trans lookup)
+  exact ⟨typed.binding lookup sel shape, typed.binding (bindArgs_lookup u act args names copy) sel shape⟩
+
+theorem inherited_call {d : RowDone C P Ty} {out : Machine P} {target resume : P}
+    {args : List (String × Held)} {dests : List Place} {rest : List (Frame P)}
+    (step : d.R.StepFrom d.m d.strand d.st out) (stack : d.st.frames = d.f :: rest)
+    (ctl : d.ctl = .call target args dests resume)
+    {b : Body Ty} {name : String} {ty : Ty} {z : Sel}
+    (entry : d.R.prog[0]? = some b) (read : b.inRow name = true)
+    (old : EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name d.m.store
+      (d.R.rootTy d.st.frames d.m.store) ty z) :
+    ∃ next g, out.strand? d.strand = some next ∧
+      next.frames = g :: { d.f with point := resume } :: rest ∧ g.point = target ∧
+      out.store = bindArgs d.store g.act args ∧
+      EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name out.store
+        (d.R.rootTy next.frames out.store) ty z := by
+  have ran := d.ran
+  rw [ctl] at ran
+  obtain ⟨_, stored, _, next, found, frames⟩ :=
+    step.callControl d.running.2.2.2.1 d.running.2.2.2.2.1 stack ran
+  exact ⟨next, _, found, frames, rfl, stored, inherited_bind (d := d) step found frames stored entry read old⟩
+
+/-- Reuse the checked call's argument pairing and range layout for both
+copies in the installed frame, including a range with no elements. -/
+theorem inherited_call_bindings {d : RowDone C P Ty} {out : Machine P} {target resume : P}
+    {args : List (String × Held)} {dests : List Place} {rest : List (Frame P)}
+    (step : d.R.StepFrom d.m d.strand d.st out) (stack : d.st.frames = d.f :: rest)
+    (ctl : d.ctl = .call target args dests resume)
+    {b cb : Body Ty} {name formal : String} {ty : Ty} {z : Sel} {h : Held}
+    (entry : d.R.prog[0]? = some b) (read : b.inRow name = true)
+    (old : EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name d.m.store
+      (d.R.rootTy d.st.frames d.m.store) ty z)
+    {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
+    (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
+    (body : d.R.prog[fa]? = some cb) (param : (formal, ty, BindMode.ref) ∈ cb.params)
+    (arg : (formal, h) ∈ args) (sel : h.sel? = some z) :
+    ∃ st g, out.strand? d.strand = some st ∧ st.frames = g :: { d.f with point := resume } :: rest ∧
+      EntryAnchors.TypedSelection d.R.tc b (Code.entryStart d.R.code) name out.store
+        (d.R.rootTy st.frames out.store) ty z ∧
+      EntriesTyped.FrozenBinding d.R.tc out.store (d.R.rootTy st.frames out.store) g.act formal ty ∧
+      EntriesTyped.FrozenBinding d.R.tc out.store (d.R.rootTy st.frames out.store) g.act (entryName formal) ty := by
+  obtain ⟨st, g, found, frames, _, stored, typed⟩ := inherited_call (d := d) step stack ctl entry read old
+  obtain ⟨⟨_, bind⟩, call⟩ := d.checkedCall ctl last callee body
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
+  have ranges := (Bool.and_eq_true_iff.mp (rowHeldWellFormed C P Ty d.toRowContext)).2
+  refine ⟨st, g, found, frames, typed, inherited_copies typed stored bind param arg sel ?_⟩
+  exact call.passed bind (Q := fun v => ∀ r : Root, rangeHeldOk (r, v) = true) (fun _ _ => rfl)
+    (fun _ _ _ _ _ _ actual _ _ selected r => call.argumentRange law ranges actual selected r) formal h arg
+
 /-- At the original activation, recover the write scope from the
 entry frame and project the saved binding at an arbitrary event cut. -/
 theorem saved_at_boundary (d : RowInput C P Ty) {val : Valuation} {initial : Store}
