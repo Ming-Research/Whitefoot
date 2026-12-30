@@ -663,3 +663,86 @@ theorem statementCellName {code : Started SiteCode} {env : Env} {ms : Nat → Ma
 #print axioms statementCellName
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+/-- A run indexes the static statement by the same number as the launch,
+including when its entry saves the caller for operand evaluation. -/
+theorem statementSolo {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (run : site.form = .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn) :
+    site.solo[if site.form == .run then k.index else 0]? =
+      some (.statement site.first f.point.pos) ∧
+    f.point.pos ∈ (SoloMember.statement site.first f.point.pos).positions fn := by
+  obtain ⟨actual, m, source, selected, _, group | loop⟩ := indexedEntry L batch lookup top atSite
+  · obtain ⟨pos, _, shape, _, made⟩ := group
+    have eq := Option.some.inj (source.symm.trans found)
+    subst actual
+    obtain ⟨pi, info, entry⟩ := RowReasons.siteMember_entry made
+    have same : f.point.pos = pos := by
+      rcases entry with ⟨_, _, point⟩ | point
+      · exact congrArg SourcePt.pos point
+      · change f.point = _ at point
+        rw [point]
+        unfold MemberAt.next
+        split <;> rfl
+    rw [same]
+    exact ⟨selected.trans (congrArg some shape), List.mem_filter.mpr
+      ⟨mem_bodyPositions_of_info info, List.isPrefixOf_iff_prefix.mpr (List.prefix_refl _)⟩⟩
+  · exact (loop.1 run).elim
+
+private theorem markScope {c : MemberCtx} {pos : SPos} {root : String} {w : Owned}
+    (assigned : (c.stmt? pos).bind (c.markAt pos) = some (root, w)) :
+    ∃ name, (scopeAt c.f pos).lookup name = some root := by
+  obtain ⟨n, _, mark⟩ := Option.bind_eq_some_iff.mp assigned
+  unfold MemberCtx.markAt at mark
+  obtain ⟨⟨name, e⟩, _, named⟩ := Option.bind_eq_some_iff.mp mark
+  obtain ⟨r, scope, typed⟩ := Option.bind_eq_some_iff.mp named
+  obtain ⟨_, _, value⟩ := Option.bind_eq_some_iff.mp typed
+  obtain ⟨_, _, pair⟩ := Option.map_eq_some_iff.mp value
+  exact ⟨name, scope.trans (congrArg some (Prod.mk.inj pair).1)⟩
+
+theorem statementMark {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (run : site.form = .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {member : MemberAt} (inside : f.point.inside = some member)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    (plain : isReference fn ((fnPositions fn).length + 1) x.root = false)
+    {v w : Owned} (how : x.how = .mark v)
+    (assigned : let c := MemberCtx.of code.code.base.params code.code.base.source fn site.outer
+                  (.statement site.first f.point.pos)
+                (c.stmt? f.point.pos).bind (c.markAt f.point.pos) = some (x.root, w))
+    {next : Row SourcePt} {s : Store} {events : List RowEvent}
+    (path : RowPrefix child.reach (Code.rowAt code f.point f.act) (ms (j+1)).store
+      (.write (Place.binding (member.home f.act x.root) x.root) (.owned w) next) s events) :
+    w = v ∧ code.code.marking.base.params.displaced code.code.base.source f.point f.act = some .vacant ∧
+    (ms (j+1)).store.get? (copyPlace (y,0) i) = none ∧
+    ({kind := .write, place := copyPlace (y,0) i} : Access).defined s child.writes = true ∧
+    s.takesAt (copyPlace (y,0) i) w = true := by
+  obtain ⟨selected, here⟩ := statementSolo L batch lookup top atSite run found
+  obtain ⟨name, scope⟩ := markScope (c := MemberCtx.of code.code.base.params code.code.base.source
+    fn site.outer (.statement site.first f.point.pos)) (pos := f.point.pos) assigned
+  have localName : (scopeAt fn f.point.pos).lookup name = some x.root := scope
+  obtain ⟨seen, shared⟩ := statementCellName L batch lookup top atSite run found inside localName plain
+  obtain ⟨home, hit⟩ := launchedCellHome L batch lookup top atSite inside listed seen shared
+  rw [home] at path hit
+  obtain ⟨eq, displaced, vacant, defined, fits⟩ :=
+    indexedMark L batch lookup top atSite found selected here listed how assigned path
+  rw [hit] at vacant defined fits
+  exact ⟨eq, displaced, vacant, defined, fits⟩
+
+#print axioms statementSolo
+#print axioms statementMark
+
+end Kernel.MemberEntry
