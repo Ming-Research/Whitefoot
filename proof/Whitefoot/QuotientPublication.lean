@@ -1,0 +1,124 @@
+import Whitefoot.QuotientProof
+import Whitefoot.OpMeaning
+
+/-! # Publishing the unsigned division family [OP-17]
+
+The recognizer sees the shape at zero. The table proves the implication
+at every natural number. Use the latter at the integer bound by the clause,
+including on the selected payload of a checked result. -/
+
+namespace Kernel.QuotientProof
+
+def division (j : Nat) : ResultFact :=
+  .whenG (rLe (.sub (tOpd 0) (.mul (tK ((j : Int) + 1)) (tOpd 1))) (tK (-1)))
+    (.plain (rLe tR (tK j)))
+
+private def idx : String := "%quotient bound"
+
+def clause (a b q : Term) : RangeClause :=
+  { name := "", binders := [⟨idx, tK 0, tK (2 ^ 64)⟩],
+    guards := [rLe (.sub a (.mul (.add (.name idx) (tK 1)) b)) (tK (-1))],
+    concl := [rLe q (.name idx)] }
+
+/-- Forms produced by termOf and result selection, with the temporary
+binder excluded from all names. -/
+inductive Argument : Term → Prop where
+  | literal (w : Nat) (s : Bool) (z : Int) : Argument (.lit w s z)
+  | named {x : String} : x ≠ "%quotient bound" → Argument (.name x)
+  | payload {x : String} : x ≠ "%quotient bound" → Argument (.payload (.name x) "Ok" "value")
+
+variable {ρ : RelSetting} {fr : RelFrame ρ} {a b q : Term}
+
+private theorem outside {x : String} (fresh : x ≠ "%quotient bound") (z : Int) :
+    List.lookup x [(idx, z)] = none := by
+  simp [List.lookup, idx, beq_iff_eq, fresh]
+
+private theorem unchanged {t : Term} (arg : Argument t) (z : Int) :
+    evalVal ρ (fr.bind idx z) t = evalVal ρ fr t := by
+  cases arg with
+  | literal => rfl
+  | named fresh => exact cert_evalVal_name_out (outside fresh z)
+  | @payload x fresh =>
+    change evalVal ρ (certFrame fr [(idx, z)]) (.payload (.name x) "Ok" "value") = _
+    rw [evalVal, evalVal, cert_readAt_name_out (f := fr) false (outside fresh z)]
+
+private theorem admissible {t : Term} (arg : Argument t) : CertSubstOk [idx] t := by
+  cases arg with
+  | literal | named => trivial
+  | payload fresh => exact ⟨trivial, by simpa [Term.isBoundIn, idx] using fresh⟩
+
+theorem clause_ok (ha : Argument a) (hb : Argument b) (hq : Argument q) :
+    ∀ r ∈ (clause a b q).guards ++ (clause a b q).concl, CertRelOk ["%quotient bound"] r := by
+  intro r hr
+  simp only [clause, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil,
+    or_false] at hr
+  rcases hr with rfl | rfl
+  · exact ⟨⟨admissible ha, ⟨⟨trivial, trivial⟩, admissible hb⟩⟩, trivial⟩
+  · exact ⟨admissible hq, trivial⟩
+
+variable {inv : Inventory} {ctx : List Bound} {lay : Layouts} {env : FactEnv}
+
+theorem division_holds (table : ResultFact.Holds inv ctx lay (.family division) env)
+    (ha : Argument a) (hb : Argument b) (hq : Argument q)
+    (va : evalVal ρ fr a = evalVal _ (factFrame inv ctx lay env) (tOpd 0))
+    (vb : evalVal ρ fr b = evalVal _ (factFrame inv ctx lay env) (tOpd 1))
+    (vq : evalVal ρ fr q = evalVal _ (factFrame inv ctx lay env) tR) :
+    holdsRange ρ fr (clause a b q) := by
+  refine ⟨0, (2 : Int) ^ 64, rfl, rfl, ?_⟩
+  intro z lower _ r hr
+  obtain rfl := List.mem_singleton.mp hr
+  intro _ guards
+  have guard := guards _ List.mem_cons_self
+  have value : evalVal ρ (fr.bind idx z) (.name idx) = some (.int z) :=
+    cert_evalVal_name_in (pre := [(idx, z)]) (f := fr) (by simp [List.lookup])
+  have next : evalVal ρ (fr.bind idx z) (.add (.name idx) (tK 1)) =
+      some (.int (z + 1)) := by
+    rw [evalVal, value]
+    rfl
+  have nat : (z.toNat : Int) = z := Int.toNat_of_nonneg lower
+  have premise : relHolds inv ctx lay env
+      (rLe (.sub (tOpd 0) (.mul (tK ((z.toNat : Int) + 1)) (tOpd 1))) (tK (-1))) := by
+    change evalRel ρ (fr.bind idx z)
+      (.cmp .le (.sub a (.mul (.add (.name idx) (tK 1)) b)) (tK (-1))) = some true at guard
+    rw [evalRel, evalVal, evalVal, next, unchanged ha z, unchanged hb z, va, vb] at guard
+    rw [nat]
+    exact guard
+  have result : relHolds inv ctx lay env (rLe tR (tK z.toNat)) := table z.toNat premise
+  rw [nat] at result
+  change evalRel ρ (fr.bind idx z) (.cmp .le q (.name idx)) = some true
+  rw [evalRel, unchanged hq z, vq, value]
+  exact result
+
+variable {occ : Occurrence} {v : String} {c : RangeClause}
+
+theorem checked_publication {z : Owned}
+    (table : ResultFact.Holds inv ctx lay (.onOk (.family division)) env)
+    (route : (List.lookup "r" env).map (·.1) = some (okValue z))
+    (ha : Argument a) (hb : Argument b) (fresh : v ≠ "%quotient bound")
+    (va : evalVal ρ fr a = evalVal _ (factFrame inv ctx lay (okEnv env z)) (tOpd 0))
+    (vb : evalVal ρ fr b = evalVal _ (factFrame inv ctx lay (okEnv env z)) (tOpd 1))
+    (vq : evalVal ρ fr (.payload (.name v) "Ok" "value") =
+      evalVal _ (factFrame inv ctx lay (okEnv env z)) tR)
+    (published : (Stated.range c, some (v, "Ok")) ∈
+      resultClauses occ v [a, b] [] false (.onOk (.family division))) :
+    holdsRange ρ fr c := by
+  change (Stated.range c, some (v, "Ok")) ∈
+    [(Stated.range (clause a b (.payload (.name v) "Ok" "value")), some (v, "Ok"))] at published
+  obtain rfl := Stated.range.inj (Prod.mk.inj (List.mem_singleton.mp published)).1
+  exact division_holds (table z route) ha hb (.payload fresh) va vb vq
+
+theorem plain_publication
+    (table : ResultFact.Holds inv ctx lay (.family division) env)
+    (ha : Argument a) (hb : Argument b) (fresh : v ≠ "%quotient bound")
+    (va : evalVal ρ fr a = evalVal _ (factFrame inv ctx lay env) (tOpd 0))
+    (vb : evalVal ρ fr b = evalVal _ (factFrame inv ctx lay env) (tOpd 1))
+    (vq : evalVal ρ fr (.name v) = evalVal _ (factFrame inv ctx lay env) tR)
+    (published : (Stated.range c, none) ∈
+      resultClauses occ v [a, b] [] false (.family division)) :
+    holdsRange ρ fr c := by
+  change (Stated.range c, (none : Option (String × String))) ∈
+    [(Stated.range (clause a b (.name v)), none)] at published
+  obtain rfl := Stated.range.inj (Prod.mk.inj (List.mem_singleton.mp published)).1
+  exact division_holds table ha hb (.named fresh) va vb vq
+
+end Kernel.QuotientProof
