@@ -1,7 +1,7 @@
 import Fixtures.Interface
 import Whitefoot.LaunchSteps
 import Whitefoot.OpMeaning
-import Whitefoot.QuotientPublication
+import Whitefoot.QuotientRows
 
 /-! # A quotient instance needs the original range [DER-1] -/
 

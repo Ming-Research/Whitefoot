@@ -1,0 +1,203 @@
+import Whitefoot.QuotientPublication
+
+/-! # The actual producers of quotient clauses [OP-17]
+
+Follow the scalar row's facts and the extra facts from singleton
+operands separately. Recover the whole original family, including the
+substitution performed by a remainder or shift before publication. -/
+
+namespace Kernel.QuotientProof
+
+private def familyFlag : ResultFact → Bool
+  | .plain _ => false
+  | .family _ => true
+  | .whenC _ f | .whenG _ f | .onOk f => familyFlag f
+
+private theorem flagged {fact : ResultFact} {ok out : Bool} {make : Nat → ResultFact}
+    (path : FamilyAt fact ok make out) : familyFlag fact = true := by
+  induction path with
+  | leaf => rfl
+  | enabled _ ih | guarded _ _ ih | success _ _ ih => exact ih
+
+private theorem flag_subst (m : List (String × Term)) (f : ResultFact) :
+    familyFlag (f.substMany m) = familyFlag f := by
+  induction f <;> simp only [ResultFact.substMany, familyFlag] <;> assumption
+
+private theorem no_interval {t : IntTy} {lo hi : Int} {f : ResultFact}
+    (mem : f ∈ itvFacts t lo hi) : familyFlag f = false := by
+  unfold itvFacts at mem
+  split at mem
+  · rcases List.mem_cons.mp mem with rfl | rest
+    · rfl
+    · obtain rfl := List.mem_singleton.mp rest
+      rfl
+  · cases mem
+
+private theorem no_hull {t : IntTy} {itv : Option Itv} {f : ResultFact}
+    (mem : f ∈ hullFacts t itv) : familyFlag f = false := by
+  cases itv with
+  | none => cases mem
+  | some i => exact no_interval (t := t) (lo := i.lo) (hi := i.hi) mem
+
+private theorem no_value {v : Owned} {f : ResultFact} (mem : f ∈ valueFacts v) :
+    familyFlag f = false := by
+  unfold valueFacts at mem
+  split at mem
+  · split at mem
+    · split at mem
+      · exact no_interval mem
+      · cases mem
+    · cases mem
+  · cases mem
+
+private theorem no_single {row : ScalarRow} {op : Op} {ctx : FactCtx} {f : ResultFact}
+    (mem : f ∈ row.singleFacts op ctx) : familyFlag f = false := by
+  unfold ScalarRow.singleFacts at mem
+  cases h : ctx.singlesFrom 0 ctx.tys with
+  | none => rw [h] at mem; cases mem
+  | some vs =>
+    rw [h] at mem
+    cases eval : row.eval op ctx.targs vs with
+    | none => simp [eval] at mem
+    | some v =>
+      simp only [eval, Option.map_some, Option.getD_some] at mem
+      unfold resultFacts at mem
+      split at mem
+      · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp mem
+        exact no_value hg
+      · exact no_value mem
+
+private theorem original {row : ScalarRow} {op : Op} {ctx : FactCtx} {occ : Occurrence}
+    {v : String} {args : List Term} {c : RangeClause} {route : Option (String × String)}
+    (mem : (Stated.range c, route) ∈ (row.stepFacts op ctx).flatMap
+      (resultClauses occ v args [] false)) (bound : c.binders ≠ []) :
+    ∃ f ∈ row.facts op ctx, familyFlag f = true ∧
+      (Stated.range c, route) ∈ resultClauses occ v args [] false f := by
+  obtain ⟨f, inList, hit⟩ := List.mem_flatMap.mp mem
+  obtain ⟨_, _, path, _⟩ := result_origin occ v args [] false f hit bound
+  have yes := flagged path
+  rcases List.mem_append.mp inList with fact | extra
+  · exact ⟨f, fact, yes, hit⟩
+  · cases yes.symm.trans (no_single extra)
+
+private theorem from_div {ctx : FactCtx} {f : ResultFact} (mem : f ∈ divFacts ctx)
+    (yes : familyFlag f = true) : f = .family division := by
+  unfold divFacts at mem
+  rcases List.mem_cons.mp mem with rfl | rest
+  · cases yes
+  unfold atIntTy at rest
+  split at rest
+  · rcases List.mem_append.mp rest with hull | body
+    · cases yes.symm.trans (no_hull hull)
+    split at body
+    · cases body
+    rcases List.mem_append.mp body with main | const
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at main
+      rcases main with rfl | rfl | rfl
+      · cases yes
+      · cases yes
+      · rfl
+    split at const
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at const
+      rcases const with rfl | rfl <;> cases yes
+    · cases const
+  · cases rest
+
+private def remFamily : ResultFact :=
+  (ResultFact.family division).substMany [("r", quotient (tOpd 0) (tOpd 1))]
+
+private theorem from_rem {ctx : FactCtx} {f : ResultFact} (mem : f ∈ remFacts ctx)
+    (yes : familyFlag f = true) : f = remFamily := by
+  unfold remFacts at mem
+  rcases List.mem_append.mp mem with guards | rest
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at guards
+    rcases guards with rfl | rfl | rfl <;> cases yes
+  unfold atIntTy at rest
+  split at rest
+  · rcases List.mem_append.mp rest with interval | body
+    · cases yes.symm.trans (no_interval interval)
+    split at body
+    · rcases List.mem_cons.mp body with rfl | facts
+      · cases yes
+      obtain ⟨g, hg, rfl⟩ := List.mem_map.mp facts
+      rw [flag_subst] at yes
+      rw [from_div hg yes]
+      rfl
+    · cases body
+  · cases rest
+
+private theorem no_left_shift {ctx : FactCtx} {f : ResultFact}
+    (mem : f ∈ shlFacts ctx) : familyFlag f = false := by
+  unfold shlFacts atIntTy at mem
+  split at mem
+  · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp mem
+    exact no_hull hg
+  · cases mem
+
+private def shiftFamily (t : IntTy) : ResultFact :=
+  (ResultFact.family division).substMany
+    [("r", quotient (tOpd 0) (power t (tOpd 1))), ("b", power t (tOpd 1))]
+
+private theorem from_shift {ctx : FactCtx} {f : ResultFact} (mem : f ∈ shrFacts ctx)
+    (yes : familyFlag f = true) :
+    ∃ t, ctx.intTy? = some t ∧ t.signed = false ∧ f = shiftFamily t := by
+  unfold shrFacts at mem
+  rcases List.mem_cons.mp mem with rfl | rest
+  · cases yes
+  unfold atIntTy at rest
+  cases ty : ctx.intTy? with
+  | none => rw [ty] at rest; cases rest
+  | some t =>
+    rw [ty] at rest
+    rcases List.mem_append.mp rest with hull | body
+    · cases yes.symm.trans (no_hull hull)
+    split at body
+    · cases body
+    rename_i unsigned
+    rcases List.mem_cons.mp body with rfl | more
+    · cases yes
+    rcases List.mem_append.mp more with divisionFacts | powerFacts
+    · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp divisionFacts
+      rw [flag_subst] at yes
+      refine ⟨t, rfl, by simpa using unsigned, ?_⟩
+      rw [from_div hg yes]
+      rfl
+    · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp powerFacts
+      rw [flag_subst, no_left_shift hg] at yes
+      cases yes
+
+private theorem from_checked {op : Op} {ctx : FactCtx} {f : ResultFact}
+    (mem : f ∈ checkedFacts op ctx) (yes : familyFlag f = true) :
+    ∃ g ∈ exactFacts ctx op.exactOf, familyFlag g = true ∧ f = .onOk g := by
+  rcases List.mem_cons.mp mem with rfl | more
+  · cases yes
+  obtain ⟨g, hg, rfl⟩ := List.mem_map.mp more
+  exact ⟨g, hg, yes, rfl⟩
+
+variable {c : RangeClause} {route : Option (String × String)}
+
+theorem checked_remainder (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
+    (mem : (Stated.range c, route) ∈ (rowCheckedDiv.stepFacts .remChecked ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    c = clause a b (quotient a b) ∧ route = some (v, "Ok") := by
+  obtain ⟨f, hf, yes, hit⟩ := original mem bound
+  obtain ⟨g, hg, flag, rfl⟩ := from_checked (op := .remChecked) (ctx := ctx) hf yes
+  rw [from_rem (ctx := ctx) hg flag] at hit
+  change (Stated.range c, route) ∈ [(Stated.range (clause a b (quotient a b)), some (v, "Ok"))] at hit
+  simpa using List.mem_singleton.mp hit
+
+theorem shifted (occ : Occurrence) (ctx : FactCtx) (v : String) (a b : Term)
+    (mem : (Stated.range c, route) ∈ (rowIshr.stepFacts .ishr ctx).flatMap
+      (resultClauses occ v [a, b] [] false)) (bound : c.binders ≠ []) :
+    ∃ t, ctx.intTy? = some t ∧ t.signed = false ∧
+      c = clause a (power t b) (quotient a (power t b)) ∧ route = none := by
+  obtain ⟨f, hf, yes, hit⟩ := original mem bound
+  obtain ⟨t, ty, unsigned, rfl⟩ := from_shift (ctx := ctx) hf yes
+  unfold shiftFamily at hit
+  rw [shift_clauses] at hit
+  exact ⟨t, ty, unsigned, by simpa using List.mem_singleton.mp hit⟩
+
+#print axioms checked_remainder
+#print axioms shifted
+
+end Kernel.QuotientProof
