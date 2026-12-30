@@ -19,7 +19,7 @@ for the statements of `RowCover.lean`.
 namespace Kernel
 namespace CallProof
 
-open Joins RowComparison RowTail StrandLocal
+open Joins RowComparison RowOperands StrandLocal
 
 variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val v w : Valuation} {st s S E : Store} {d : Place}
 
@@ -595,6 +595,90 @@ theorem StepsAlike.take {Tch : Place → Prop} {start : Option Sel} {ss : List (
     rw [List.getElem?_take_of_lt lt] at hk
     rw [List.take_take, Nat.min_eq_left (Nat.le_of_lt lt)] at hw
     exact h.alike k step w hk hw
+
+omit [DecidableEq T] in
+private theorem before_last {ss : List (StepR T)} {k : Nat}
+    (part : ∀ s ∈ ss.dropLast, ∀ t w, s ≠ .part t w) (lt : k < ss.length) :
+    stepsDuringCall (ss.take k) = ss.take k := by
+  have sub : ss.take k <+: ss.dropLast := by
+    rw [List.dropLast_eq_take]
+    exact List.take_prefix_take_left (by omega)
+  rcases during_cases (ss.take k) with ⟨eq, e⟩ | ⟨as, a, eq, e⟩
+  · exact e.trans eq.symm
+  have mem : a ∈ ss.dropLast := sub.subset (by rw [eq]; simp)
+  rw [e, eq]
+  cases a with
+  | part t w => exact (part _ mem t w rfl).elim
+  | _ => rfl
+
+/-- Read a hit back through a sequence of stores, even across writes covering
+`d`. At a transition with such a write, it suffices to protect the bases over
+`d` selected by the same cut at launch and on both sides of the transition.
+Only parts and pages also need their length protected there. -/
+theorem StepsAlike.backToLaunch {stores : Nat → Store} {touch : Nat → Place → Prop}
+    {start : Option Sel} {ss : List (StepR T)} {n : Nat} {y : Sel} {write : Bool}
+    (alike : ∀ i < n, StepsAlike tc val (stores i) (stores (i + 1)) (touch i) start ss)
+    (stable : ∀ i < n, (∃ z, touch i z ∧ z.covers d = true) →
+      ∀ (k : Nat) (step : StepR T) (w : Place), ss[k]? = some step → w.covers d = true →
+        (ss.take k).foldl (ovStep tc val (stores 0)) start = some (.one w) →
+        (ss.take k).foldl (ovStep tc val (stores i)) start = some (.one w) →
+        (ss.take k).foldl (ovStep tc val (stores (i + 1))) start = some (.one w) →
+        ¬ touch i w ∧ (((∃ t j, step = .page t j) ∨ (∃ t p, step = .part t p)) →
+          wordAt (stores i) w Layout.len = wordAt (stores (i + 1)) w Layout.len))
+    (wide : stepsDuringCall ss = ss)
+    (sel : ss.foldl (ovStep tc val (stores n)) start = some y)
+    (hit : ∃ z ∈ y.accessed write, z.covers d = true) :
+    ∃ x, ss.foldl (ovStep tc val (stores 0)) start = some x ∧
+      (∃ z ∈ x.accessed write, z.covers d = true) ∧ (∀ w, y = .one w → x = .one w) := by
+  induction n generalizing ss y with
+  | zero => exact ⟨y, sel, hit, fun _ e => e⟩
+  | succ n ih =>
+    have h := alike n (Nat.lt_succ_self n)
+    have back : ∃ x, ss.foldl (ovStep tc val (stores n)) start = some x ∧
+        (∃ z ∈ x.accessed write, z.covers d = true) ∧ (∀ w, y = .one w → x = .one w) := by
+      by_cases touched : ∃ z, touch n z ∧ z.covers d = true
+      · refine ⟨y, ?_, hit, fun _ e => e⟩
+        apply Classical.byContradiction
+        intro diff
+        obtain ⟨k, step, w, here, now, old, cause⟩ := h.changed sel diff
+        have lt := (List.getElem?_eq_some_iff.mp here).1
+        have cov : w.covers d = true := by
+          have tail := sel
+          rw [← List.take_append_drop k ss, List.foldl_append, now] at tail
+          obtain ⟨q, hq, under⟩ := over_start (fun m => h.plain (List.mem_of_mem_drop m)) tail (over_accessed hit)
+          obtain rfl := List.mem_singleton.mp (show q ∈ [w] from hq)
+          exact under
+        have wh : ∃ z ∈ (Sel.one w).accessed write, z.covers d = true :=
+          ⟨w, by cases write <;> exact List.mem_singleton.mpr rfl, cov⟩
+        obtain ⟨x, first, _, same⟩ := ih (ss := ss.take k)
+          (fun i hi => (alike i (by omega)).take k) (by
+            intro i hi got j b q hj
+            have small : j < k := by
+              have := (List.getElem?_eq_some_iff.mp hj).1
+              rw [List.length_take] at this
+              omega
+            rw [List.getElem?_take_of_lt small] at hj
+            rw [List.take_take, Nat.min_eq_left (Nat.le_of_lt small)]
+            exact stable i (by omega) got j b q hj)
+          (before_last h.part lt) old wh
+        obtain rfl := same w rfl
+        obtain ⟨spared, len⟩ := stable n (Nat.lt_succ_self n) touched k step w here cov first old now
+        rcases cause with base | ⟨part, changed⟩
+        · exact spared base
+        · exact changed (len part)
+      · have clear : ∀ z, touch n z → z.covers d = false :=
+          fun z hz => Bool.eq_false_iff.mpr fun e => touched ⟨z, hz, e⟩
+        cases start with
+        | none =>
+          rw [walk_sees.foldl_none] at sel
+          cases sel
+        | some a =>
+          have got := walk_sees clear ss a a y h.plain h.part (sees_refl a) sel h.alike hit
+          rwa [wide] at got
+    obtain ⟨x, prev, hx, keep⟩ := back
+    obtain ⟨z, first, hz, keeps⟩ := ih (fun i hi => alike i (by omega))
+      (fun i hi => stable i (by omega)) wide prev hx
+    exact ⟨z, first, hz, fun w hw => keeps w (keep w hw)⟩
 
 /-- A cover of a place in a store is one in an earlier store, where the storage
 the path steps through selects alike there and nothing touched since covers the

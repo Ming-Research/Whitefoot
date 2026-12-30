@@ -30,13 +30,13 @@ open RowKept StoreEdits RowEdits CallWrites
 open WaitingWrites (Foot)
 open StateHeld (Opened)
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P} {s : StrandId}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId}
   {st : Strand P} {f g : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent}
 
 /-! ## The bindings of the frames that wait -/
 
 /-- The binding `x` of the frame `g` is not live at the node it resumes at. -/
-private def NotLive (R : Realized C P Ty) (g : Frame P) (x : String) : Prop :=
+private def NotLive (R : SeqRun C P Ty) (g : Frame P) (x : String) : Prop :=
   ∀ fn r b a, R.nodeOf g.point = some (fn, r) → R.prog[fn]? = some b → R.stateAt fn r = some a → x ∉ a.live
 
 /-- A name that may hold a reference is not live. -/
@@ -61,12 +61,10 @@ private theorem ref_dead (reach : R.Reached m) {fn r : Nat} {b : Body Ty} (point
       | ref => simp [Body.isOwn, decl] at own
       | own => exact ⟨t, rfl⟩
   have user := Creation.declared_name reach.1.2.2.2.2.2.2.2.2.1 body decl
-  rcases ref with ⟨u, other⟩ | ⟨y, rfl⟩ | ⟨i, rfl⟩
+  rcases ref with ⟨u, other⟩ | ⟨y, rfl⟩
   · rw [decl] at other
     cases other
   · rw [Creation.entry_machine] at user
-    cases user
-  · rw [Creation.argument_machine] at user
     cases user
 
 /-- A place under one the frame above may write, or in a root no frame below it
@@ -97,7 +95,7 @@ private theorem holding_opened {o : ObjId} : ∀ (gs : List (Frame P)) (objs : L
     cases mem
   | g :: rest, objs, holds, mem => by
     obtain ⟨fn, j, b, point, body, cases'⟩ := HoldingChanges.stackHolding_cons holds
-    rcases cases' with ⟨_, below⟩ | ⟨_, _, below⟩ | ⟨x, _, _, label, _⟩
+    rcases cases' with ⟨_, below⟩ | ⟨_, _, below⟩ | ⟨x, _, label, _⟩
     · obtain ⟨x, hx, opened⟩ := holding_opened rest objs below mem
       exact ⟨x, List.mem_cons_of_mem _ hx, opened⟩
     · obtain ⟨x, hx, opened⟩ := holding_opened rest objs below mem
@@ -109,22 +107,22 @@ private theorem typed_standing (reach : R.Reached m) (found : m.strand? s = some
     (suf : gs <:+ st.frames) {r : Root} {T : Ty} (type : R.rootTy gs m.store r = some T) : Standing r m.store := by
   intro a x eq
   subst eq
-  simp only [Realized.rootTy, stackRootTy] at type
+  simp only [SeqRun.rootTy, stackRootTy] at type
   cases hf : gs.find? (·.act == a) with
   | some g =>
     have act : g.act = a := by simpa using List.find?_some hf
     rw [← act]
-    exact StrandOrigins.frameLive reach.2.2.1 found (suf.subset (List.mem_of_find?_eq_some hf))
+    exact reach.2.2.1.frameLive found (suf.subset (List.mem_of_find?_eq_some hf))
   | none =>
     simp only [hf] at type
-    exact (FrameReach.lends_reaches reach.2.2.1 (StackOrder.callerAct_of_typed reach type)).2.1
+    exact ReturnPlaces.caller_live reach (allAgree_of_agreeing returnAgrees R m reach) (StackOrder.callerAct_of_typed reach type)
 
 /-- So does a root that holds something. -/
 private theorem present_standing (reach : R.Reached m) {r : Root} {v : Held} (there : m.store.root? r = some v) :
     Standing r m.store := by
   intro a x eq
   subst eq
-  exact (FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)).bound a x (by rw [there]; rfl)
+  exact reach.2.2.1.inv.bound a x (by rw [there]; rfl)
 
 /-- The root of a live key set holds something. -/
 private theorem backed_present {t : Store} {y : Place} (back : EntryKeys.Backed t y) :
@@ -175,7 +173,7 @@ private theorem protects_names {c z : Place} {v : Held} (held : protectHeld [v] 
 
 /-- What the frame above may write covers no key set an argument of the waiting
 frame `g` was passed with. -/
-private theorem entry_key_off (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+private theorem entry_key_off (reach : R.Reached m) (live : m.ended = none) (found : m.strand? s = some st) (mode : st.mode = .run)
     {rest : List (Frame P)} {above : Frame P} (suf : (g :: rest) <:+ st.frames)
     (order : WaitingWrites.Order R (g :: rest))
     {fn r : Nat} {b : Body Ty} {a : AState Ty} (waits : WaitingWrites.Waits R m g above fn r b a) {y c : Place}
@@ -201,7 +199,7 @@ private theorem entry_key_off (reach : R.Reached m) (run : RunningFrame R.code R
         | owned o => simp [Held.selectors] at he
         | ref | range => exact ⟨_, rfl⟩
       obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt reach _ e ts' saved targets
-      obtain ⟨u, hu, opened⟩ := WaitingWrites.named_open reach run suf (o := o)
+      obtain ⟨u, hu, opened⟩ := WaitingWrites.named_open_at reach live found mode suf (o := o)
         (.inl ⟨x'.1, k, ts', e.support, last, .inr ⟨y, he, wroot.trans hr⟩⟩)
       exact (List.pairwise_cons.mp order.opened).1 u hu ⟨fn, r, b, n, waits.point, waits.body, label⟩ opened
     | constant c => simp [hr] at own
@@ -212,7 +210,7 @@ private theorem entry_key_off (reach : R.Reached m) (run : RunningFrame R.code R
       rw [wroot, hr] at foot
       exact foot
   · obtain ⟨q, hq, over⟩ := List.any_eq_true.mp under
-    obtain ⟨e, he, writes, selected⟩ := WaitingKept.written_entry waits.unprepared hq
+    obtain ⟨e, he, writes, selected⟩ := WaitingKept.written_entry hq
     have no := clear e he writes q selected
     rw [ov_covers_trans over top] at no
     cases no
@@ -222,7 +220,7 @@ private theorem entry_key_off (reach : R.Reached m) (run : RunningFrame R.code R
 /-- **A call's start.** At the machine after a calling step the call is under way,
 and each reference the state after the calling node holds valid is one the call
 keeps. -/
-theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
+theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: callers) {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (hr : R.result m st f = .ok store evs (.call entry args dests resume)) {fn j : Nat} {b : Body Ty} {o : AState Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (out : R.outAt fn j = some o)
@@ -232,7 +230,6 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
       w.below = { f with point := resume } :: callers ∧ Fixed w (.binding f.act z.name) v ts ∧
       Tracked w S (.binding f.act z.name) v m' := by
   have reach := h.1
-  have reach' := h.next_reached
   have run := SharesKept.running_of h hp hm hs
   have ended := h.callEnded hp hm hs hr
   have history := h.2.2.2.2.2.1
@@ -241,23 +238,21 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (here.point.symm.trans point))
   obtain rfl := Option.some.inj (here.body.symm.trans body)
   obtain rfl := Option.some.inj (here.left.symm.trans out)
-  obtain ⟨node₁, _, _, atNode, ordinary, _⟩ :=
-    ExitOthers.row_node reach run hr (fun _ no => by cases no) here.point here.body
-  obtain rfl := Option.some.inj (atNode.symm.trans here.atNode)
+  have atNode := here.atNode
   obtain ⟨fn₁, j₁, b₁, node₁, _, k, _, fa, e, ws, point₁, body₁, atNode₁, _, again, _, _, enter, last, called, _⟩ :=
     h.callResume rowEventsAgreeShared hp hm hs hr
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point₁.symm.trans point))
   obtain rfl := Option.some.inj (body₁.symm.trans body)
   obtain rfl := Option.some.inj (atNode₁.symm.trans atNode)
-  let D : RowDone C P Ty := SharesKept.contextOf reach history run hs hr here ordinary
+  let D : RowDone C P Ty := SharesKept.contextOf reach history run hs hr here
   have quiet : node₁.beginsAtomic = false := here.no_begin fun _ _ _ no => by cases no
-  have after := SharesKept.after_row reach history run hs hr here ordinary fun begins => by
+  have after := SharesKept.after_row reach history run hs hr here fun begins => by
     rw [quiet] at begins
     cases begins
   -- The machine it enters.
   obtain ⟨⟨_, y, found, still, going, frames⟩, stored, traced, _⟩ := h.callControl hp hm hs hr
   simp only [Machine.afterRow_counts] at stored traced frames
-  obtain ⟨cb, pos, callee, at₀⟩ := calling_at run point hr body atNode last called h.2.2.2.1 reach' hs
+  obtain ⟨cb, pos, callee, at₀⟩ := calling_at run point hr body atNode last called h.2.2.2.2.2.2.2 reach' hs
   obtain ⟨fn₂, j₂, b₂, o₂, fa₂, cb₂, point₂, body₂, out₂, enter₂, callee₂, agree, spares⟩ := callSpares h hp hm hs hr
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point₂.symm.trans point))
   obtain rfl := Option.some.inj (body₂.symm.trans body)
@@ -265,9 +260,6 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
   obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (enter.symm.trans enter₂))
   obtain rfl := Option.some.inj (callee.symm.trans callee₂)
   obtain ⟨apart, clear⟩ := spares z mem valid v root
-  have run' : RunningFrame R.code R.env m' s y
-      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } :=
-    ⟨reach'.2.2.1, ended, found, still, going, _, frames⟩
   have holding : y.holding = st.holding := by
     obtain ⟨n, _, control, eq⟩ := rowStep_of_stepFrom h hp hm hs hr
     have strands := Strands.call_strands control
@@ -290,21 +282,17 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
   let act : ActId := (f.origin, (m.counts f.origin).acts)
   let caller : Frame P := { f with point := resume }
   let w : Ongoing R :=
-    { call := ⟨s, st.frames.length, act, fa, .inl pos⟩, body := cb
+    { call := ⟨s, st.frames.length, act, fa⟩, positive := .inl pos, body := cb
       chosen := fun c => c ∈ writeEntryPlaces m'.store cb act, held := st.holding, below := caller :: callers }
   let S : Place → Prop := fun c => c ∈ writeEntryPlaces m'.store (cb.structuralRow R.tc) act
   have writes : ∀ c, w.chosen c → WaitingWrites.Writes R m' id
       { point := entry, act, dests, origin := f.origin } c := fun c hc => ⟨fa, 0, cb, enter, callee, hc⟩
   have dead : ∀ c, w.chosen c → ∀ g ∈ w.below, ∀ x, NotLive R g x → c.root ≠ .binding g.act x := fun c hc =>
     writes_dead reach' _ _ _ waiting order.tail (.inl ⟨c, writes c hc, ov_covers_refl c⟩)
-  have within : ∀ {part : Body Ty}, CallScope.Part R.tc cb part →
-      CallScope.Within (fun c => c ∈ writeEntryPlaces m'.store part act) part act m'.store :=
-    fun of e he hw x slot held at' q hq => ⟨q, (writeEntry_iff of (reached_rows reach') (List.mem_of_getElem? callee)
-      (reached_names reach' (List.mem_of_getElem? callee))).mpr ⟨e, he, hw, x, slot, held, at', hq⟩, ov_covers_refl q⟩
   have during : w.At m' := by
     obtain ⟨y₀, _, _, there, _, _, _, kept, _⟩ := at₀.stack
     obtain rfl := Option.some.inj (found.symm.trans there)
-    exact ⟨callee, ⟨within .whole, at₀.live.2⟩, at₀.depth, y, [], _, found, frames, rfl,
+    exact ⟨callee, ⟨within_writes, at₀.live.2⟩, at₀.depth, y, [], _, found, frames, rfl,
       (fun _ hk => by cases hk), kept, fun k d ws p v mode => by
         rw [going] at mode
         cases mode⟩
@@ -319,7 +307,7 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
       rw [hs]
       exact stackRootTy_point (prog := R.prog) point again
     rw [low, stored]
-    exact (BelowView.bind store act args).rootTy_eq (R := R) older r
+    exact (BelowView.bind (rank := R.order.rank) store act args).rootTy_eq (R := R) older r
   have off : ∀ r, Foot R (caller :: callers) r → ∀ x, r ≠ .binding act x := by
     rintro r foot x rfl
     obtain ⟨g, hg, _, le⟩ := foot
@@ -364,7 +352,7 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
       rw [lone _ he rfl] at called
       cases called
   have states := states z mem valid v W.targets root targets
-  have selected : ∀ q, Names v q → ExitFacts.accessible f.act q.root ∧ ExitFacts.stateHeld st.holding q.root := by
+  have selected : ∀ q, Names v q → ExitFacts.accessible R.order f.act q.root ∧ ExitFacts.stateHeld st.holding q.root := by
     rintro q (hq | ⟨y', hy, rfl⟩)
     · rw [targets] at hq
       exact ⟨access.1 q hq, states.1 q hq⟩
@@ -376,7 +364,8 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
     | binding a x =>
       rw [eq] at near
       have lt := lower caller List.mem_cons_self
-      exact ⟨⟨near.1.trans lt.1, Nat.lt_of_le_of_lt near.2 lt.2⟩, caller, List.mem_cons_self, near.1, near.2⟩
+      have le := ExitFacts.accessible.le near
+      exact ⟨⟨near.1.trans lt.1, Nat.lt_of_le_of_lt le lt.2⟩, caller, List.mem_cons_self, near.1, le⟩
     | state ob =>
       rw [eq] at state
       exact ⟨⟨state, opened ob state⟩, opened ob state⟩
@@ -430,7 +419,7 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
         · refine ⟨?_, .inl fun c hc => protected_slots ?_⟩
           · obtain ⟨u, there⟩ := backed_present back
             exact present_standing (r := y'.root) reach' ((view _ (off _ foot)).trans there)
-          · exact entry_key_off reach' run' suffix order.tail waits ⟨x, hx, e', (entrySame x.1).trans at', he⟩
+          · exact entry_key_off reach' ended found going suffix order.tail waits ⟨x, hx, e', (entrySame x.1).trans at', he⟩
               (SharesKept.apart_same entrySame entries) foot (writes c hc)
         · obtain ⟨t, typed, key⟩ := RowKeyEdits.reads_typed (KeySets.reads_iff.mp reads)
           exact formed (.inr (.inr (.inl ⟨y', t, rfl, typed, key, back⟩)))
@@ -444,7 +433,7 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
     obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready d hd
     unfold pendingPosition at position
     have typed := (Bool.and_eq_true_iff.mp position).1
-    have foot := WaitingWrites.dest_foot reach' run' whole hd typed
+    have foot := WaitingWrites.dest_foot_at reach' ended found going whole hd typed
     have nc : ∀ c, d.root ≠ .constant c := by
       intro c eq
       rcases dest_origin D (show d ∈ D.ctl.pendingDest from hd) with
@@ -460,9 +449,9 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
     · intro at'
       obtain ⟨T, type, _⟩ := RowHeldFit.typed_parts nc typed
       rw [at'] at type
-      simp [Realized.rootTy, stackRootTy, again, body, declared] at type
+      simp [SeqRun.rootTy, stackRootTy, again, body, declared] at type
     · have address : RowEdit.addressTy R.tc store (R.rootTy st.frames store) d = some t :=
-        (RowTail.addressTy_congr (view _ (off _ foot)).symm (types _).symm).trans (CallFill.address_of_typed nc typed)
+        (RowOperands.addressTy_congr (view _ (off _ foot)).symm (types _).symm).trans (CallFill.address_of_typed nc typed)
       obtain ⟨above, base, _⟩ := UpdateReturn.clear_targets after.ranges known address
         (by rw [same]; exact (clear d hd).1)
       rintro q (hq | ⟨y', hy, rfl⟩)
@@ -472,7 +461,7 @@ theorem call_begins (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.m
         · obtain ⟨ob, hob, rfl⟩ := List.mem_map.mp hy
           exact base ob (by rw [same]; exact Option.mem_toList.mp hob)
         · exact protected_slots ((clear d hd).2 y' hy)
-  refine ⟨w, S, W.targets, rfl, rfl, rfl, fixed, during, within .structural, root', ?_, fun q named =>
+  refine ⟨w, S, W.targets, rfl, rfl, rfl, fixed, during, within_writes, root', ?_, fun q named =>
     (places q named).1, fun q named => (places q named).2, fun y₁ there up shape k₁ hk d hd => ?_,
     fun y₁ there k₁ d ws p u mode => ?_⟩
   · rw [traced]

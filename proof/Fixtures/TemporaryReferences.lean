@@ -14,19 +14,6 @@ namespace TemporaryReferences
 
 open Kernel Fixture DeclaredPlaces StatementInstances ArrivalMoments SelectedReferences
 
-/-- One act, taken as `takeAct` does, and the forming of a run, which that has
-no case for, where the machine selects the run its operands name (`rangeAt`). -/
-def takeOne {σ : StateSetting} [DecidableEq σ.Ty] (history : HistoryOf σ) (later : SValuation) (st : State σ)
-    (act : Act σ) (a : ArrivalAt σ) (v : SValuation) : Option (ArrivalAt σ × SValuation) :=
-  match act with
-  | .formRange name _ root path ty selector extent =>
-    let batch := supplied st act later
-    let u := v.supply batch
-    if (st.nodes.all fun n => (batch.lookup n.name).isNone) && newNodesB st u act &&
-        rangeAt σ st u a name root path ty selector (st.canonTerm extent)
-    then some (a, placed u a) else none
-  | _ => takeActsWith history later st [act] a v
-
 /-- An act that uses a reference, by its kind and the reference. -/
 def useOf {σ : StateSetting} : Act σ → Option (String × String)
   | .through ref .. => some ("write", ref)
@@ -40,7 +27,7 @@ def usesOn {σ : StateSetting} [DecidableEq σ.Ty] (history : HistoryOf σ) (lat
     Nat → State σ → List (Act σ) → ArrivalAt σ → SValuation → List (String × String) × Option Nat
   | _, _, [], _, _ => ([], none)
   | i, st, act :: acts, a, v =>
-    match takeOne history later st act a v with
+    match takeActsWith history later st [act] a v with
     | none => ([], some i)
     | some (b, w) =>
       let (uses, stop) := usesOn history later (i + 1) (st.perform act) acts b w

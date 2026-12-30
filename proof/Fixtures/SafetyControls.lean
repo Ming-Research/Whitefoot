@@ -1,6 +1,8 @@
 import Whitefoot.CoverCheck
 import Whitefoot.Safety
+import Whitefoot.SuppliedConditions
 import Whitefoot.SafetyMachine
+import Whitefoot.StateReadingProof
 import Whitefoot.SecondCaseBodies
 import Whitefoot.FirstCaseSafety
 import Whitefoot.FirstCaseProof.FactsClosure
@@ -41,6 +43,10 @@ the answer is known.
   judgment accepts it.
 - `wrongOutcome_not_hostMeets`: a host that answers a call with a value of
   another type than its declaration's fails the trusted base's condition.
+- `filling_hostMeets` and `wrongLast_not_hostMeets`: a host that writes through
+  an argument that selects a range meets the condition with no element, a
+  shorter answer, a full one and one too long, and fails it with a value of
+  another type at the last element.
 -/
 
 namespace Kernel.SafetyControls
@@ -200,7 +206,9 @@ theorem firstCase_meets (env : Env) :
   refine ⟨?_, ?_, ?_⟩
   · intro m reach s why stuck
     exact (safe m (reaches_nil reach)).1 s why ((stepStrand_nil m s).symm.trans stuck)
-  · intro ms ex _ x hx
+  · intro ms ex _ x hx _
+    have plain : Machine.asStatements ((reader firstCaseCode).code program) = id := rfl
+    rw [plain, List.map_id] at hx
     exact firstCaseArrivalsCovered env ms (execution_unordered ms ((executionFrom_start ms).mp ex)) x hx
   · intro m reach
     exact (safe m (reaches_nil reach)).2
@@ -585,6 +593,22 @@ def lendingSetting : StateSetting :=
     rowPaths := fun _ _ => []
     rowWrites := fun fn => if fn == "main" then [("r", { path := [] })] else [] }
 
+/-- A free name in an abstract invariant can be captured when the state
+binder is renamed or when the result is bound. The stored constant stays
+four throughout. A resolved constant name avoids both bindings. -/
+private def closeConstant (x binder : String) (v : Owned) : Option Int :=
+  let σ := { firstCaseRelSetting.withOwnership with
+    constant := fun y => if y == x then some (.owned (.int 8 false), some 4) else none }
+  let store : Store := { roots := [(.constant x, .owned (.int 8 false 4))] }
+  evalInt σ { entry := store, now := store, history := #[],
+              roots := [⟨binder, .binding ([], 0) binder, .owned v, MT.owned (.int 8 false)⟩] } (.name x)
+
+#guard closeConstant "closed state" "m" (.int 8 false 6) == some 4
+#guard closeConstant "closed state" "closed state" (.int 8 false 6) == some 6
+#guard closeConstant "result" "closed state" (.int 8 false 6) == some 4
+#guard closeConstant "result" "result" (.agg false 0 .nil) == none
+#guard closeConstant "@result" "result" (.agg false 0 .nil) == some 4
+
 /-- What its entry's condition reads of the source. -/
 def lendingStates (src : Source) : SourceStateParams lendingSetting where
   entry f := some { fn := f.name, params := firstCaseParamTys src f.name,
@@ -609,6 +633,23 @@ def lendingStart (held : Held) : EntryStart :=
 
 /-- The place of the caller's binding. -/
 def lentPlace : Place := ⟨.binding ([], 0) "k", []⟩
+
+/-- A control for the three signature conditions alone. The supplied selector
+is deliberately invalid for this u8. No claim about StartTyped is made. -/
+def writesSelector := lendingStart (.ref lentPlace [lentPlace])
+
+example : ∃ sig, lendingReader.entrySig lendingProgram = some sig ∧
+    Receives sig.params writesSelector.args ∧
+    EntryMeets lendingSetting sig (arrivalOf lendingReader lendingProgram writesSelector) ∧
+    WritesNoFrozen lendingSetting sig (arrivalOf lendingReader lendingProgram writesSelector) :=
+  entry_of_checked (R := lendingReader) (by decide +kernel)
+
+example : ¬ entryKeysApart { roots := writesSelector.roots }
+    ({ params := [("r", "u8", .ref)], row := [⟨.writes, ⟨"r", []⟩⟩] } : Body String) writesSelector.act := by
+  intro clear
+  have miss := (clear lentPlace ⟨("r", "u8", .ref), by simp, .ref lentPlace [lentPlace], rfl,
+    List.mem_singleton_self _⟩).2 ⟨.writes, ⟨"r", []⟩⟩ (by simp) rfl lentPlace (by decide +kernel)
+  exact Bool.false_ne_true miss.symm
 
 /-- A reference to a place it may reach. -/
 theorem lendingStart_formed {q : Place} (reached : (lendingStart (.ref q)).admits q.root) :
@@ -657,6 +698,30 @@ theorem lending_trusted :
     lendingReader.TrustedBase (fun _ => True) lendingProgram firstCaseEnv (lendingStart (.ref lentPlace)) :=
   trusted (by decide +kernel) (lending_startFormed ⟨rfl, by decide⟩)
 
+/-- The access bound in SuppliedMeets compares writes by place. At one
+and the same permitted place, taking and then replacing a byte ends the
+reference, even though its binding and the final value can be identical. -/
+private def lentAccess (kind : AccessKind) : Option Bool := do
+  let start := lendingStart (.ref lentPlace)
+  let raw ← lendingReader.entrySig lendingProgram
+  let post : Ensures := { route := none, body := .rel (.cmp .eq (.deref (.name "r")) (.lit 8 false 4)) }
+  let sig := { raw with contract := { raw.contract with ensures := [post] } }
+  let a := arrivalOf lendingReader lendingProgram start
+  let params := (entryFrame lendingSetting sig a).roots
+  let parts ← comparisonParts lendingSetting sig a.entry params
+  let access : Access := { kind, place := lentPlace }
+  guard (comparedApart lendingSetting sig a.entry params && access.writes &&
+    parts.any fun p => p.writes && p.place.covers access.place)
+  let r := Root.binding start.act (entryName "r")
+  let history := (lendingReader.startOf lendingProgram start).trace
+  let after := (history.push ⟨[], .access access, [], false⟩).push
+    ⟨[], .access { kind := .write, place := lentPlace }, [], false⟩
+  guard (refValid history r && decide (lastBind after r = lastBind history r))
+  return refValid after r
+
+#guard lentAccess .write == some true
+#guard lentAccess .consume == some false
+
 /-- The trusted base refuses a value in the place of the reference. -/
 theorem value_not_trusted (permits : HostPermits) (env : Env) :
     ¬ lendingReader.TrustedBase permits lendingProgram env (lendingStart (.owned (.int 8 false 4))) := by
@@ -675,7 +740,7 @@ theorem value_not_trusted (permits : HostPermits) (env : Env) :
 def frozenCells : TypeCells String :=
   { secondCaseCells with
     handle := fun t => t == "Frozen"
-    content := fun t => if t == "Frozen" then some (.frozen, "u8") else none }
+    object := fun t => if t == "Frozen" then some (.frozen, "u8") else none }
 
 /-- The reader of the same program over those cells. -/
 def frozenReader : Reader := { lendingReader with cells := fun _ => frozenCells }
@@ -827,7 +892,7 @@ theorem carriedType_byte {ty : MT} {s : String} (h : carriedType ty = some s) : 
 def sharedCells : TypeCells String :=
   { secondCaseCells with
     handle := fun t => t == "Shared"
-    state := fun t => if t == "Shared" then some "u8" else none }
+    object := fun t => if t == "Shared" then some (.shared, "u8") else none }
 
 /-- The entry's caller holds the handle of an object whose state is `n`. -/
 def sharedStart (n : Int) : EntryStart :=
@@ -894,10 +959,9 @@ example : ¬ StartFormed sharedCells none (sharedStart 5) (sharedMeets 5) := by
   have names := startValue_shared (typed.caller "k" _ List.mem_cons_self).1
     (x := ⟨.shared, 1, .int 8 false 5, releaseWalk sharedCells "u8"⟩) rfl rfl
   have type : objectTy 0 = "u8" := by
-    have names : (if callerTy "k" == "Shared" then some "u8" else none) = some (objectTy 0) := names
-    split at names
-    · exact (Option.some.inj names).symm
-    · cases names
+    by_cases shared : callerTy "k" = "Shared"
+    · simpa [TypeCells.state, sharedCells, shared] using names.symm
+    · simp [TypeCells.state, sharedCells, shared] at names
   have meets : StatesMeet (σ := carryingSetting) carriedType #[] {} (sharedStart 5) objectTy := meets
   have same : carriedType (MT.owned (.int 8 false)) = some (objectTy 0) := congrArg some type.symm
   exact absurd (holds_rel ((meets 0 _ rfl rfl (MT.owned (.int 8 false)) same).2 () List.mem_cons_self))
@@ -921,7 +985,7 @@ example : StartFormed sharedCells none (sharedStart 5) where
 
 /-- Cells that take any scalar at any type, so the state of a shared `u8` may
 be a wider integer. The condition on the states still refuses it, for it is no
-value of the type an atomic statement reads it at (`OthersKeep.guarded`). -/
+value of the type an atomic statement reads it at (`GuardedStates`). -/
 def looseCells : TypeCells String := { sharedCells with scalar := fun _ _ => true }
 
 #guard startValue looseCells [] (fun _ => "u8") "u8" (.int 16 false 4)
@@ -993,8 +1057,50 @@ theorem sharedType_byte {ty : MT} (h : sharedType carriedType ty = some "u8") : 
     · cases h
   · exact carriedType_byte h
 
+/-- A type that map gives `Shared<u8>`'s type is a handle's: a value of it is a
+handle, and every handle is one. -/
+theorem sharedType_shared {ty : MT} (h : sharedType carriedType ty = some "Shared") (w : Owned) :
+    typedHeld carryingSetting (.owned w) ty = mtTyped w sharedByte := by
+  unfold sharedType at h
+  split at h
+  · rename_i u state
+    unfold firstCaseStateOf at state
+    split at state
+    · cases w
+      case agg heap tag parts =>
+        have none_ : ∀ t c f, mtTyped (.agg heap tag parts) (.owned (.named (.prelude "Shared") t c f)) = false :=
+          fun t c f => Bool.eq_false_iff.mpr fun h => by
+            obtain ⟨o, handle⟩ := mtTyped_shared h
+            cases handle
+        show (_ && mtTyped (.agg heap tag parts) (.owned (.named (.prelude "Shared") _ _ _))) = _
+        rw [none_, Bool.and_false]
+        exact (none_ _ _ _).symm
+      all_goals rfl
+    · cases state
+  · rename_i none_
+    have byte := carriedType_byte h
+    subst byte
+    exact absurd (Option.some.inj h) (by decide +kernel)
+
+/-- The map gives a type `u8`'s or `Shared<u8>`'s. -/
+theorem sharedType_two {ty : MT} {s : String} (h : sharedType carriedType ty = some s) : s = "u8" ∨ s = "Shared" := by
+  unfold sharedType at h
+  split at h
+  · split at h
+    · exact .inr (Option.some.inj h).symm
+    · cases h
+  · have byte := carriedType_byte h
+    subst byte
+    exact .inl (Option.some.inj h).symm
+
 /-- The premise holds of the right map. -/
 theorem rightTypes_match : TypesMatch carryingStates sharedCells (sharedType carriedType) where
+  state_injective := by
+    intro h s t u state ht hu
+    have eq : "u8" = s := by
+      by_cases handle : h = "Shared" <;> simp [TypeCells.state, sharedCells, handle] at state <;> exact state
+    subst s
+    exact (sharedType_byte ht).trans (sharedType_byte hu).symm
   invariants := by
     intro t u s ht hu history store root w met c mem
     have byte : u = .owned (.int 8 false) := carrying_byte mem
@@ -1004,6 +1110,15 @@ theorem rightTypes_match : TypesMatch carryingStates sharedCells (sharedType car
     have byte : t = .owned (.int 8 false) := sharedType_byte ht
     subst byte
     exact met c mem
+  typed := by
+    intro t u s ht hu w has
+    rcases sharedType_two ht with rfl | rfl
+    · rw [sharedType_byte hu]
+      rw [sharedType_byte ht] at has
+      exact has
+    · rw [sharedType_shared hu]
+      rw [sharedType_shared ht] at has
+      exact has
   states := by
     intro t u h ht state
     have state : firstCaseStateOf t = some u := state
@@ -1052,6 +1167,22 @@ theorem mergedTypes_refused :
       have same : MT.owned (.int 8 true) = MT.owned (.int 8 false) := carrying_byte mem
       simp at same)
   exact absurd (holds_rel (met () List.mem_cons_self)) (by decide +kernel)
+
+/-- The shared state type alone also rules out merging the two bytes. -/
+theorem mergedStates_refused {map : MT → Option String} (signed : map (.owned (.int 8 true)) = some "u8")
+    (unsigned : map (.owned (.int 8 false)) = some "u8") : ¬ TypesMatch carryingStates sharedCells map := by
+  intro right
+  have eq := right.state_injective "Shared" "u8" _ _ rfl signed unsigned
+  cases eq
+
+/-- With no invariants on either type, the same map still fails the
+condition on values alone. The unsigned byte 200 is no signed byte. -/
+theorem mergedTypes_values :
+    ¬ TypedValuesMatch lendingSetting
+      (sharedType fun | .owned (.int w _) => if w == 8 then some "u8" else none | _ => none) := by
+  intro same
+  exact absurd (same (MT.owned (.int 8 false)) (MT.owned (.int 8 true)) "u8" rfl rfl (.int 8 false 200)
+    (by decide +kernel)) (by decide +kernel)
 
 /-- A map that gives the state of a handle's object no type is refused, though
 that state's type carries an invariant the trusted base then does not ask. -/
@@ -1190,5 +1321,116 @@ theorem wrongOutcome_not_hostMeets (permits : HostPermits)
 -- other.
 #guard typedHeld firstCaseStateSetting (.owned (.int 64 false 3)) (MT.owned (.int 64 false))
 #guard !typedHeld firstCaseStateSetting (.owned .unit) (MT.owned (.int 64 false))
+
+/-! ## A host that writes through a range -/
+
+/-- The first case's setting with references to runs of bytes, and a row that
+writes through the parameter `dest`. -/
+def rangeSetting : StateSetting :=
+  { firstCaseStateSetting with
+    referent := fun
+      | .ref (.one t) => some (MT.owned t)
+      | .ref (.run paged t) => some (MT.owned (.run paged t))
+      | _ => none
+    element := fun
+      | .owned (.run _ t) => some (MT.owned t)
+      | _ => none
+    rowWrites := fun _ => [("dest", { path := [] })] }
+
+/-- The `n` bytes the call's argument selects. -/
+def filled (n : Nat) : List Place := (List.range n).map fun i => (Place.binding ([], 0) "bytes").below [i]
+
+/-- A code whose one row calls a host function that writes the `n` bytes. -/
+structure FillCall where
+  n : Nat
+
+instance : Code FillCall Nat where
+  entry _ := 0
+  rowAt c _ act := .finish (.host "fill" [] true (Place.binding act "x") (filled c.n) 1)
+
+def fillSignature : EntrySig rangeSetting :=
+  let ty := MT.ref (.run false (.int 8 false))
+  { fn := "fill", params := [("dest", ty, true)], ranges := [("dest", .contiguous)]
+    ctx := { params := [("dest", ty)], written := ["dest"], supplied := true }
+    contract := { params := ["dest"], result := "result", requires := [], ensures := [] } }
+
+/-- No fixed list of types can give the type of each written byte. -/
+def fillDeclaration (_ : String) : Option (EntrySig rangeSetting × MT × List MT) :=
+  some (fillSignature, MT.owned .unit, [])
+
+/-- What the call's argument holds. -/
+def fillParams (n : Nat) : List (RootEntry rangeSetting.toRelSetting) :=
+  [{ name := "dest", root := .binding ([], 0) "bytes"
+     held := .range (Place.binding ([], 0) "bytes").run (filled n) [], ty := MT.ref (.run false (.int 8 false)) }]
+
+/-- The actual control and the reader agree on every selected byte.
+The reader names the formal, while the actual names the array. -/
+theorem fill_targets (n : Nat) :
+    ∃ targets, HostPassed rangeSetting fillSignature [] (filled n) (fillParams n) targets ∧
+      hostTargets? rangeSetting ((fillParams n).map fun e => { e with root := .binding ([], 0) "dest" })
+        ["dest"] = some targets := by
+  refine ⟨(filled n).map (·, MT.owned (.int 8 false)), ⟨rfl, ?_, rfl, ?_, ?_⟩, ?_⟩
+  · intro e mem
+    obtain rfl := List.mem_singleton.mp mem
+    rfl
+  · change some (((filled n).map (·, MT.owned (.int 8 false))) ++ []) = _
+    rw [List.append_nil]
+    rfl
+  · simp [List.map_map, Function.comp_def]
+  · change some (((filled n).map (·, MT.owned (.int 8 false))) ++ []) = _
+    rw [List.append_nil]
+    rfl
+
+/-- The environment whose host writes `values` at every call. -/
+def filling (values : List Held) : Env :=
+  { inputs := { hostOutcome := fun _ _ => .owned .unit, hostWrites := fun _ _ => values } }
+
+/-- Whether the values fit the bytes they go to. -/
+def fillFits (n : Nat) (values : List Held) : Bool :=
+  (hostTargets? rangeSetting (fillParams n) ["dest"]).all fun targets => hostWritesFit rangeSetting targets values
+
+theorem filling_hostMeets {n : Nat} {values : List Held} (fits : fillFits n values = true) :
+    HostMeets (fun _ => True) rangeSetting ValidityDigest.ofTrace fillDeclaration (fun _ _ _ => fillParams n)
+      (fun _ => none) (FillCall.mk n) (filling values) (Machine.start (FillCall.mk n)) := by
+  refine { histories := fun _ _ => trivial, outcomes := ?_, inputs := ?_, status := ?_ }
+  · intro m s st f store evs fn args waits dest writes next sig ty written _ _ declared
+    cases declared
+    refine ⟨fun targets selected => ?_, ⟨_, rfl⟩, rfl, fun e he => by cases he⟩
+    have selected : hostTargets? rangeSetting (fillParams n) ["dest"] = some targets := selected
+    unfold fillFits at fits
+    rw [selected] at fits
+    exact fits
+  · intro m s st f store evs dest next ty _ row
+    exact absurd row (by simp [Code.rowAt, execRow])
+  · intro n h e
+    cases e
+
+theorem fits_of_hostMeets {permits : HostPermits} {n : Nat} {values : List Held} {inputTy : Nat → Option MT}
+    (h : HostMeets permits rangeSetting ValidityDigest.ofTrace fillDeclaration (fun _ _ _ => fillParams n) inputTy
+      (FillCall.mk n) (filling values) (Machine.start (FillCall.mk n))) : fillFits n values = true := by
+  have met := (h.outcomes (Machine.start (FillCall.mk n)) [] _ _ _ _ "fill" [] true _ (filled n) 1 _ _ _
+    ⟨.refl _, rfl, rfl, rfl, rfl, [], rfl⟩ rfl rfl).1
+  unfold fillFits
+  cases selected : hostTargets? rangeSetting (fillParams n) ["dest"] with
+  | none => rfl
+  | some targets => exact met targets selected
+
+private def byte (z : Int) : Held := .owned (.int 8 false z)
+
+-- The argument selects each of its bytes, and none where the range is empty.
+#guard (hostTargets? rangeSetting (fillParams 3) ["dest"]).map (·.map Prod.fst) == some (filled 3)
+#guard (hostTargets? rangeSetting (fillParams 0) ["dest"]).map (·.map Prod.fst) == some []
+
+-- An empty range, no answer, a shorter one, a full one and one too long.
+#guard [(0, []), (3, []), (3, [byte 1]), (3, [byte 1, byte 2, byte 3]), (3, [byte 1, byte 2, byte 3, .owned .unit])].all
+  fun (n, values) => fillFits n values
+
+/-- A value of another type at the last of three bytes, after two of the right
+one, fails the host's condition, whatever histories the host is permitted. -/
+theorem wrongLast_not_hostMeets (permits : HostPermits) (inputTy : Nat → Option MT) :
+    ¬ HostMeets permits rangeSetting ValidityDigest.ofTrace fillDeclaration (fun _ _ _ => fillParams 3) inputTy
+      (FillCall.mk 3) (filling [.owned (.int 8 false 1), .owned (.int 8 false 2), .owned .unit])
+      (Machine.start (FillCall.mk 3)) := fun h =>
+  absurd (fits_of_hostMeets h) (by decide +kernel)
 
 end Kernel.SafetyControls

@@ -694,7 +694,7 @@ theorem closedFacts_covered (hS : closedFacts F note c ({} : Env).unordered node
     (h2 : ∀ m t, fix { m with trace := t } = { fix m with trace := t })
     (h3 : ∀ env m, Reaches c env (Machine.start c) m → fix m = m) (env : Env) :
     CoveredRuns σ F.sym c env.unordered F.derives F.hist F.sym.joinOf F.sym.preds F.sym.opens F.referent SPt.of := by
-  intro ms ex x hx
+  intro ms ex x hx _
   obtain ⟨i, m, s, f, hm, hr, rfl⟩ := mem_readyArrivals_of hx
   have hend : m.ended = none := by
     cases h : m.ended with

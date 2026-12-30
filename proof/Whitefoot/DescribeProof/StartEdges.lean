@@ -68,7 +68,8 @@ structure StartRow (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
     (e : SymEdge σ) (before : List (Act σ)) (info : CallInfo σ) : Prop where
   acts : ∃ leaves : List String, e.acts = before ++ leaves.map Act.leave
   call : e.call = none
-  read : ∃ rd fuel t launch result site, startCall prm sp src rd fuel t launch result site = some (before, info)
+  read : ∃ caller rd fuel t launch result site,
+    startCall prm sp src caller rd fuel t launch result site = some (before, info)
   first : pt.phase = 0
   form : valueForm? s = none ∧ (s.prod = "let_stmt" ∨ s.prod = "expr_stmt")
 
@@ -116,7 +117,7 @@ theorem stmtEdges_starts (prm : RowParams) (sp : SourceStateParams σ) (src : So
   unfold stmtEdges
   extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
     armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding
+    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts call owns, Startless (edge k q acts call owns) :=
     fun _ _ _ _ _ => startless_mk
@@ -171,7 +172,7 @@ theorem stmtEdges_starts (prm : RowParams) (sp : SourceStateParams σ) (src : So
       obtain ⟨e0, mem, rfl⟩ := List.mem_map.1 he
       obtain ⟨alone, call, leaves, acts⟩ := mk_alone (f := f) (pt := pt) mem
       cases some_
-      refine ⟨?_, ⟨leaves, acts⟩, call, ⟨_, _, _, _, _, _, made⟩, zero, kind⟩
+      refine ⟨?_, ⟨leaves, acts⟩, call, ⟨_, _, _, _, _, _, _, made⟩, zero, kind⟩
       show (mkEdge f pt [] 0 q before none []).map _ = _
       rw [alone]
       rfl
@@ -188,7 +189,7 @@ theorem stmtEdges_starts (prm : RowParams) (sp : SourceStateParams σ) (src : So
         | (dsimp only)
     · cases h
   clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding
+    startEdge edge apart site listed discarding alone
   by_cases leaving : leavePhase 0 ≤ pt.phase
   · rw [ite_eq_left leaving]
     exact starts_of (hEdge _ _ _ _ _)
@@ -230,6 +231,9 @@ theorem listEdges_startless (prm : RowParams) (sp : SourceStateParams σ) (src :
     intro rd e leaves
     simp only [value]
     split
+    · split
+      · exact startless_mk
+      · exact startless_nil
     · split
       · exact startless_map (fun _ => rfl) startless_mk
       · exact startless_nil
@@ -309,7 +313,8 @@ structure StartEdge (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
   alone : symEdgesOf prm sp src f pt = [e]
   acts : ∃ leaves : List String, e.acts = before ++ leaves.map Act.leave
   call : e.call = none
-  read : ∃ rd fuel t launch result site, startCall prm sp src rd fuel t launch result site = some (before, info)
+  read : ∃ caller rd fuel t launch result site,
+    startCall prm sp src caller rd fuel t launch result site = some (before, info)
   less : Blockless f.body pt.pos.dropLast (pt.pos.getLast?.getD 0)
   split : pt.pos = pt.pos.dropLast ++ [pt.pos.getLast?.getD 0]
   phase : pt.phase = 0 ∨ (pt.phase = afterPartMove ∧
@@ -410,9 +415,9 @@ theorem start_edge {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
 
 /-- Each argument a start passes is of a parameter whose type refers to
 nothing. -/
-theorem start_values {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}
-    {t : Tree} {launch : String → String} {result site : String} {before : List (Act σ)} {info : CallInfo σ}
-    (h : startCall prm sp src rd fuel t launch result site = some (before, info)) {y x : String}
+theorem start_values {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {caller : String} {rd : ActReads σ}
+    {fuel : Nat} {t : Tree} {launch : String → String} {result site : String} {before : List (Act σ)} {info : CallInfo σ}
+    (h : startCall prm sp src caller rd fuel t launch result site = some (before, info)) {y x : String}
     (mem : (y, x) ∈ info.values) : ∃ ty, (y, ty) ∈ info.ctx.params ∧ (σ.referent ty).isSome = false := by
   unfold startCall at h
   obtain ⟨⟨g, args⟩, _, h⟩ := Option.bind_eq_some_iff.1 h

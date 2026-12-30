@@ -6,8 +6,8 @@ import Fixtures.ScopeExitResearch
 An executable reading of `StateRootsHeld` (`OwnProofs/ExitStacks.lean`) over
 every interleaving of a program. At each machine, for every frame of every
 strand, the frame's saved destinations, the actual selection of each holder
-the analysis still holds valid at the frame's point, and the entry copy and
-prepared argument of each reference parameter select, with their range base
+the analysis still holds valid at the frame's point, and the entry copy of
+each reference parameter select, with their range base
 even when no element is selected, only state objects that the strand holds.
 The analysis state read at a point is the state on entry to its node, as the
 statement reads it.
@@ -54,9 +54,9 @@ def frameHeldB (b : Body T) (a : AState T) (validOnly : Bool) (store : Store)
   let held := selectionHeldB store objects f.act
   f.dests.all (fun d => stateHeldB objects d.root) &&
   a.holders.all (fun h => (validOnly && h.invalid.isSome) || held h.name) &&
-  b.params.zipIdx.all fun (p, i) =>
+  b.params.all fun p =>
     match p with
-    | (x, _, .ref) => (!b.inRow x || held (entryName x)) && held (tempName "arg" i)
+    | (x, _, .ref) => !b.inRow x || held (entryName x)
     | _ => true
 
 /-- The analysis states on entry to each function's nodes. -/
@@ -96,8 +96,7 @@ reading, which skips it, passes, and the reading that does not skip it fails. -/
 /-! ## A state reference passed to a callee
 
 The caller's statement holds the object while the callee runs, so the
-callee's entry copy and prepared argument and the caller's waiting frame select
-a held state. -/
+callee's entry copy and the caller's waiting frame select a held state. -/
 
 def reader : Body T :=
   { params := [("p", "u64", .ref)], row := [rowReads "p"],
@@ -108,7 +107,7 @@ def passState (viaHolder : Bool) : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "u64", .ref), ("r", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.formRef "r" (via "v")] [3],
       nd [.call 1 [.ref (via (if viaHolder then "r" else "v"))] [] [] false] [4],
       nd [.atomicEnd "v"] [5],
@@ -134,14 +133,14 @@ def tampered (L : Lowered) (pt : Pt) (change : Strand Pt → Strand Pt) : Bool :
 
 /-! ## A self transfer that passes a state reference on -/
 
-/-- The callee passes its reference parameter on in a self tail call, so a
-prepared argument and the entry copy select the state of the caller's
+/-- The callee passes its reference parameter on in a self-tail call, so the
+entry copies of both its activations select the state of the caller's
 statement. -/
 def selfPass : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "u64", .ref), ("total", "u64", .own)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.call 1 [.own (lit (bool true)), .ref (via "v")] [] ["total"] false] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
@@ -150,12 +149,11 @@ def selfPass : Lowered := { prog := [
   { params := [("more", "bool", .own), ("p", "u64", .ref)],
     locals := [("seen", "u64", .own)], results := ["u64"], row := [rowReads "p"],
     nodes := [
-      nd [.branch (B "more")] [1, 3],
+      nd [.branch (B "more")] [1, 2],
       nd [.call 1 [.own (lit (bool false)), .ref (via "p")] [] [] true,
-        .scopeExit [["more", "p"]]] [2],
-      nd [.transfer 1 2] [],
-      nd [.init "seen" (.leaf (bare (via "p")))] [4],
-      nd [.scopeExit [["more", "p"]]] [5],
+        .scopeExit [["more", "p"]]] [],
+      nd [.init "seen" (.leaf (bare (via "p")))] [3],
+      nd [.scopeExit [["more", "p"]]] [4],
       nd [.ret [.leaf (bare (B "seen"))] none] []] }] }
 
 #guard statics cells selfPass && realized cells selfPass
@@ -170,7 +168,7 @@ def emptyRange : Lowered :=
         ("view", "Range<u64>", .ref)],
       nodes := [
         nd [.share "h" (.leaf (lit (full [u 1, u 2]))) "Slots<u64>"] [1],
-        nd [.atomicBegin "v" (B "h") []] [2],
+        nd [.atomicBegin "v" (B "h") {}] [2],
         nd [.formRange "view" (via "v") 0 0] [3],
         nd [.atomicEnd "v"] [4],
         nd [.scopeExit [["v"]]] [5],
@@ -201,7 +199,7 @@ def extraTarget : Lowered := { prog := [{
     nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
     nd [.init "x" (.leaf (lit (u 1))), .formRef "r" (B "x")] [5],
     nd [.share "h" (.leaf (lit (u 0))) "u64"] [3],
-    nd [.atomicBegin "v" (B "h") []] [4],
+    nd [.atomicBegin "v" (B "h") {}] [4],
     nd [.init "x" (.leaf (lit (u 1))), .formRef "r" (via "v")] [5],
     nd [.scopeExit [["r", "x", "h"]]] [6],
     nd [retStatus 0] []] }] }
@@ -221,8 +219,8 @@ def extraTarget : Lowered := { prog := [{
 
 /-! ## Where a frame's state selections come from (#1628)
 
-The third part of the proof shows that each state a frame's valid holder or
-argument temporary selects is the state of the statement open at the frame's
+The third part of the proof shows that each state a frame's valid holder
+selects is the state of the statement open at the frame's
 node, which the strand holds, or a state the last recorded binding of one of
 the frame's entry targets selects (`FrameStateOrigins` of
 `OwnProofs/StateOrigins.lean`, which `originsB` reads as `ExitFacts.originsAt`).
@@ -274,8 +272,7 @@ def originsB (b : Body T) (a : AState T) (j : Nat) (store : Store) (trace : Hist
     | _ => false
   let entry := if useEntry then entryStates trace f.act b else []
   let origin := fun o => (isOpen && holding.contains o) || entry.contains o
-  (a.holders.all fun h => (validOnly && h.invalid.isSome) || (bindingStates store f.act h.name).all origin) &&
-  (List.range b.params.length).all fun i => (bindingStates store f.act (tempName "arg" i)).all origin
+  a.holders.all fun h => (validOnly && h.invalid.isSome) || (bindingStates store f.act h.name).all origin
 
 def originsAt (L : Lowered) (ins : List (List (Option (AState T)))) (useLabel useEntry validOnly : Bool)
     (m : Machine Pt) : Bool :=
@@ -293,16 +290,12 @@ def originsEverywhere (tc : TypeCells T) (L : Lowered)
 
 /-- What the induction keeps at a frame of a running or waiting-at-begin
 strand (`ExitFacts.trackedAt`): a state selection not from an entry target is
-held and reached through a target rooted at the binding `binder` names, the
-state an argument temporary selects is the open statement's or an entry
-target's, and a valid statement binding stands where its statement is open. -/
+held and reached through a target rooted at the binding `binder` names, and a
+valid statement binding stands where its statement is open. -/
 def trackedB (b : Body T) (a : AState T) (j : Nat) (store : Store) (trace : History)
     (holding : List ObjId) (f : Frame Pt) (binder : ObjId → Option String)
     (bindingRoot : String → SRoot := .state) : Bool :=
   let entry := entryStates trace f.act b
-  let opened := match labelAt b j with
-    | some (some _) => true
-    | _ => false
   (a.holders.all fun h => h.invalid.isSome ||
     (bindingStates store f.act h.name).all fun o =>
       entry.contains o ||
@@ -310,9 +303,6 @@ def trackedB (b : Body T) (a : AState T) (j : Nat) (store : Store) (trace : Hist
         | some x => holding.contains o &&
             (h.targets.any (·.root == .state x) || h.dependencies.any (·.selector.root == .state x))
         | none => false) &&
-  (List.range b.params.length).all (fun i =>
-    (bindingStates store f.act (tempName "arg" i)).all fun o =>
-      (opened && holding.contains o) || entry.contains o) &&
   b.atomicBinders.all fun x =>
     a.holders.all fun h => h.name != x || h.invalid.isSome ||
       (labelAt b j == some (some x) && h.targets.any (·.root == bindingRoot x))
@@ -380,11 +370,11 @@ def twoStatements : Lowered := { prog := [{
     ("q", "u64", .ref)],
   nodes := [
     nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-    nd [.atomicBegin "v" (B "h") []] [2],
+    nd [.atomicBegin "v" (B "h") {}] [2],
     nd [.formRef "r" (via "v")] [3],
     nd [.atomicEnd "v"] [4],
     nd [.scopeExit [["v"]]] [5],
-    nd [.atomicBegin "w" (B "h") []] [6],
+    nd [.atomicBegin "w" (B "h") {}] [6],
     nd [.formRef "q" (via "w")] [7],
     nd [.atomicEnd "w"] [8],
     nd [.scopeExit [["w"]]] [9],
@@ -461,7 +451,7 @@ def joinInCallee (one : Bool) : Lowered := { prog := [
   { locals := [("h", "Shared", .own), ("v", "u64", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (u 0))) "u64"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.call 1 [.ref (via "v")] [] [] false] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],
@@ -524,7 +514,7 @@ def updateState : Lowered := { prog := [
   { locals := [("h", "Shared<Outer>", .own), ("v", "Outer", .ref)],
     nodes := [
       nd [.share "h" (.leaf (lit (strct [strct [u 1], u 2]))) "Outer"] [1],
-      nd [.atomicBegin "v" (B "h") []] [2],
+      nd [.atomicBegin "v" (B "h") {}] [2],
       nd [.update (via "v" [.field 0]) 1 [] []] [3],
       nd [.atomicEnd "v"] [4],
       nd [.scopeExit [["v"]]] [5],

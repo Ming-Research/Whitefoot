@@ -19,13 +19,10 @@ namespace Kernel
 variable {kw : ReadWidths}
 
 /-- The bindings an event writes a reference to: the reference variables it
-binds and an atomic statement's binding, which its begin binds to the
-object's state [SHARE-2]. -/
+binds and an atomic statement's bindings, each of which its begin binds to
+its object's state [SHARE-2]. -/
 def refWrites {Ty : Type} (e : Ev Ty) : List String :=
-  e.boundRefs ++
-    match e with
-    | .atomicBegin x _ _ => [x]
-    | _ => []
+  e.boundRefs ++ e.begun
 
 section
 variable {P : Type}
@@ -946,20 +943,13 @@ theorem RowWhole.stepChecks (d : RowWhole C P Ty) :
   obtain ⟨rfl, rfl, rfl⟩ := atNode
   exact ⟨acts, leaves⟩
 
-/-- The check of the selections the node's events were given. -/
-theorem RowWhole.savedSelections (d : RowWhole C P Ty) :
-    (!d.node.evs.any Ev.checksSavedSelections ||
-      eventSelectionsMatch d.context (d.R.val d.m d.f) d.f.act d.snapshot (RowEvent.accesses d.events)
-        d.input 0 0 d.node.evs) = true :=
-  (stepLeaves_parts d.stepChecks.2).eventSelections
-
 /-- The analysis's state after the row's node. -/
 theorem RowWhole.out (d : RowWhole C P Ty) : d.R.outAt d.fn d.j = some d.output := by
   obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
   have hj := (List.getElem?_eq_some_iff.mp d.atNode).1
   have eqi := Option.some.inj (Option.some.inj
     ((pass.atNode hj).before.symm.trans (Realized.ins_of_stateAt d.body d.state)))
-  have left := Realized.outAt_of (R := d.R) d.body (pass.atNode hj).after
+  have left := SeqRun.outAt_of (R := d.R) d.body (pass.atNode hj).after
   rw [left, d.output_after]
   simp only [Joins.output, eqi, d.atNode, Option.getD_some]
   exact congrArg some (Joins.passEvents_fst _ _ _)
@@ -1042,7 +1032,7 @@ private theorem StepRow.output_after :
   have hj := (List.getElem?_eq_some_iff.mp s.atNode).1
   have eqi := Option.some.inj (Option.some.inj
     ((pass.atNode hj).before.symm.trans (Realized.ins_of_stateAt s.body s.state)))
-  have eqo := Option.some.inj (s.out.symm.trans (Realized.outAt_of (R := s.R) s.body (pass.atNode hj).after))
+  have eqo := Option.some.inj (s.out.symm.trans (SeqRun.outAt_of (R := s.R) s.body (pass.atNode hj).after))
   have eq : s.output = (passEvents (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) s.input s.node.evs).1 := by
     simpa only [Joins.output, eqi, s.atNode, Option.getD_some] using eqo
   exact eq.trans (Joins.passEvents_fst _ _ _)
@@ -1057,12 +1047,9 @@ private theorem StepRow.compared :
     (stepLeaves_parts s.checks.2).writesMatchSources⟩
 
 private theorem StepRow.records :
-    atomicBindingRecorded s.f.act s.node.evs s.events = true ∧
+    atomicBindingRecorded s.f.act s.node.evs s.store s.events = true ∧
     matchRefRecords s.R.tc (s.R.val s.m s.f) s.m.store s.f.act
-      (fun r ts support =>
-        transferBindMatches (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) (s.R.val s.m s.f) s.m.store s.store s.f.act s.input
-          s.node.evs (RowEvent.accesses s.events) r ts support ||
-        atomicBindMatches s.f.act s.node.evs r ts support)
+      (atomicBindMatches s.f.act s.node.evs)
       (nodeCaptures (ctxAt s.R.tc (s.R.pr s.fn) s.b s.j) (s.R.val s.m s.f) s.f.act
         (rowStoreBefore s.R.code s.m s.st s.f) s.input s.node.evs) s.events = true := by
   have h := (stepLeaves_parts s.checks.2).refBindsMatch
@@ -1101,14 +1088,12 @@ private theorem StepRow.claims (a : Access) (value : Option Held) (mem : RowEven
   body := s.body
   atWhole := s.atNode
   within := List.prefix_refl _
-  ordinary := s.ordinary
   state := s.state
   leaves := s.output_after
   result := s.result
   compared := s.compared
   records := s.records
   claims := s.claims
-  prepared := fun _ _ _ _ => (stepLeaves_parts s.checks.2).eventSelections
   begun := fun _ => ⟨rfl, rfl⟩
   full := rfl
   starts := rfl
@@ -1291,29 +1276,29 @@ theorem rowSelected_at_finish (entry : RowEntryHolder) (bound : RowLastBinding)
 
 end
 
-/-- The complete row conclusion, from the thirteen statements of block D
+/-- The complete row conclusion, from the twelve statements of block D
 it takes, some of them still to prove. In particular, no invariant of all reached machines
 is assumed: the running frame's map of its target identities is a
 hypothesis of the statement, as are both invariants at the machines before
-the row, and `Realized.StepFrom` supplies them. The typed
+the row, and `SeqRun.StepFrom` supplies them. The typed
 position of each valid holder at the row's end is `RowSelected`'s, and the
 shape of what it selects `RowHeldFit`'s. -/
 theorem rowEventsAgree_of_obligations (live : RowLiveFit) (entries : RowEntryTargetsFit)
-    (temps : RowTemporariesFit) (owners : RowOwnersLive) (apart : RowEntriesApart)
+    (owners : RowOwnersLive) (apart : RowEntriesApart)
     (typed : RowEntriesTyped) (wellFormed : RowHeldWellFormed)
     (entry : RowEntryHolder) (bound : RowLastBinding)
     (sound : RowInvalidationSound) (keysApart : RowSelectorsApart) (kept : RowSelectionKept)
     (heldFit : RowHeldFit) :
     RowEventsAgreeShared := by
   intro C P Ty _ _ R m s st f fn j b node a o store evs ctl
-    hr hrun hp hb hn ht ha ho hag hsh hist hok
+    hr hrun hp hb hn ha ho hag hsh hist hok
   let given : StepRowContext C P Ty :=
-    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr.bare, hrun, hp, hb, hn, ht, ha, ho, hok⟩, hr,
+    ⟨⟨R, m, s, st, f, fn, j, b, node, a, o, store, evs, ctl, hr.bare, hrun, hp, hb, hn, ha, ho, hok⟩, hr,
       hag, hsh, hist⟩
   let d : RowDone C P Ty := given.done
   have fit : fitsIn R.tc store b f.act ctl.pendingDest o = true := by
     simp only [fitsIn, Bool.and_eq_true]
-    exact ⟨⟨live C P Ty d, entries C P Ty d⟩, temps C P Ty d⟩
+    exact ⟨live C P Ty d, entries C P Ty d⟩
   have selected := rowSelected_at_finish entry bound sound keysApart kept d
   unfold frameAgrees refsTyped
   simp only [Bool.and_eq_true, List.all_eq_true]

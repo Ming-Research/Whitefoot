@@ -3,33 +3,30 @@ import Fixtures.OwnershipCounterexamples
 /-!
 # The selections of a self-call's reference arguments
 
-`RowTailSelections`, part L4's block D, part 4d: at a self-tail call, each
-reference argument's resolution before the call, at its operand and after
-the operands is the selection its argument temporary holds, in the store the
-operands leave and in the store the row leaves. `rowFindings` reports the
-statement at every row it checks (`tailSelectionsHold`), so every run
-`checkRebuild` checks also checks it at each self-tail call it reaches.
+A self-tail call resolves each argument in turn: a reference argument is formed
+in the state its operand leaves, after the consumptions of the arguments before
+it, and the transfer binds it in the next activation, to the parameter and to
+its entry copy. `callArgsMatch` compares each with what the argument selects,
+and `RowDone.tailValues` proves what the next activation finds there.
 
 The runs here put a consumed box between two reference arguments, so one
 argument is resolved before the consumption and the other after it, and
 rebind the first argument's reference variable in the call's node. They do
 so over a plain reference, an empty range and a range with one element. A
-temporary written with what the old binding or the other parameter selects
-fails the statement's check, as it fails realization.
+transfer that passes what the old binding or the other parameter selects
+fails the comparison, and with it realization.
 -/
 
 namespace OwnTail
 
 open Kernel OwnFixture OwnCounter
 
-/-- The statement's check at the first step at point `pt`. -/
-def tailSelectionsAt (L : Lowered) (pt : Pt) : Option Bool := do
-  let (m, f, res) ← stepAt L pt
-  let .ok store _ ctl := res | none
-  let (st, _) ← rootFrame m
-  let b ← L.prog[pt.1]?
-  let input ← ((analyzeBody cells (L.pr pt.1) b).pass.ins[pt.2]?).bind id
-  return tailSelectionsHold cells L Sym.own m st f b input store ctl
+/-- Whether the first step at point `pt` passes what its node's call does
+(`callArgsMatch`). -/
+def argsMatchAt (L : Lowered) (pt : Pt) : Option Bool := do
+  let (_, f, .ok store es ctl) ← stepAt L pt | none
+  let (c, a, node) ← nodeAt? cells L.prog L.pr pt.1 pt.2
+  return callArgsMatch c L.prog Sym.own store f.act a node.evs es ctl
 
 /-- The argument kinds: a plain reference to a `u64`, an empty range and a
 range with one element. -/
@@ -78,19 +75,18 @@ def moveBetween (k : ArgKind) : Lowered :=
     { params := [("p", t, .ref), ("bx", "Box<u64>", .own), ("q", t, .ref), ("more", "bool", .own)],
       locals := [("r", t, .ref), ("s", t, .ref)],
       nodes := [
-        nd [.branch (B "more")] [1, 6],
+        nd [.branch (B "more")] [1, 5],
         nd [.formRef "r" (via "p"), .branch (B "more")] [2, 3],
         nd [.formRef "s" (via "q")] [4],
         nd [.formRef "s" (via "p")] [4],
         nd [.formRef "r" (via "s"),
           .call 1 [.ref (via "r"), .own (mv (B "bx")), .ref (via "q"), .own (lit (bool false))] [] [] true,
-          .scopeExit [["p", "bx", "q", "r", "s", "more"]]] [5],
-        nd [.transfer 1 4] [],
-        nd [.scopeExit [["p", "bx", "q", "more"]]] [7],
+          .scopeExit [["r", "s"], ["p", "bx", "q", "more"]]] [],
+        nd [.scopeExit [["p", "bx", "q", "more"]]] [6],
         nd [retUnit] []] }],
     facts := k.facts }
 
-/-- What a temporary holds that selects the entry's binding `x`: the
+/-- What a reference holds that selects the entry's binding `x`: the
 binding, or a range of no elements at it. -/
 def ArgKind.stale (k : ArgKind) (x : String) : Held :=
   let q := Place.binding ([], 0) x
@@ -98,35 +94,33 @@ def ArgKind.stale (k : ArgKind) (x : String) : Held :=
   | .plain => .ref q
   | _ => .range q.run []
 
-/-- The run with argument temporary `i` written with what `x` selects. -/
-def staleTemp (k : ArgKind) (i : Nat) (x : String) : Lowered :=
-  { moveBetween k with patch := [((1, 4), patchRow (fun q v =>
-      match q with
-      | ⟨.binding _ n, []⟩ => if n == tempName "arg" i then k.stale x else v
-      | _ => v) id)] }
+/-- The run whose transfer passes what `y` selects as parameter `x`. -/
+def staleArg (k : ArgKind) (x y : String) : Lowered :=
+  { moveBetween k with patch := [((1, 4), patchRow (fun _ v => v) (tailBinds fun name v =>
+      if name == x || name == entryName x then k.stale y else v))] }
 
 #eval checkRebuild "a box consumed between two plain references" (moveBetween .plain) []
 #eval checkRebuild "a box consumed between two empty ranges" (moveBetween .empty) []
 #eval checkRebuild "a box consumed between two ranges of one element" (moveBetween .one) []
-#eval expectEq "the statement at the plain references' call" (tailSelectionsAt (moveBetween .plain) (1, 4)) (some true)
-#eval expectEq "the statement at the empty ranges' call" (tailSelectionsAt (moveBetween .empty) (1, 4)) (some true)
-#eval expectEq "the statement at the one-element ranges' call" (tailSelectionsAt (moveBetween .one) (1, 4)) (some true)
+#eval expectEq "what the plain references' call passes" (argsMatchAt (moveBetween .plain) (1, 4)) (some true)
+#eval expectEq "what the empty ranges' call passes" (argsMatchAt (moveBetween .empty) (1, 4)) (some true)
+#eval expectEq "what the one-element ranges' call passes" (argsMatchAt (moveBetween .one) (1, 4)) (some true)
 
--- The rebound `r` names `q`'s target, `b`: a temporary that names `a` there,
--- before the consumption, or for `q`, after it, fails the statement.
-#eval expectEq "a plain reference's stale temporary before the consumption"
-  (tailSelectionsAt (staleTemp .plain 0 "a") (1, 4)) (some false)
-#eval expectEq "a plain reference's stale temporary after the consumption"
-  (tailSelectionsAt (staleTemp .plain 2 "a") (1, 4)) (some false)
+-- The rebound `r` names `q`'s target, `b`: a transfer that passes `a` there,
+-- before the consumption, or for `q`, after it, passes another selection.
+#eval expectEq "a plain reference's stale argument before the consumption"
+  (argsMatchAt (staleArg .plain "p" "a") (1, 4)) (some false)
+#eval expectEq "a plain reference's stale argument after the consumption"
+  (argsMatchAt (staleArg .plain "q" "a") (1, 4)) (some false)
 #eval expectEq "an empty range's other base before the consumption"
-  (tailSelectionsAt (staleTemp .empty 0 "a") (1, 4)) (some false)
+  (argsMatchAt (staleArg .empty "p" "a") (1, 4)) (some false)
 #eval expectEq "an empty range's other base after the consumption"
-  (tailSelectionsAt (staleTemp .empty 2 "a") (1, 4)) (some false)
+  (argsMatchAt (staleArg .empty "q" "a") (1, 4)) (some false)
 #eval expectEq "a one-element range's other base before the consumption"
-  (tailSelectionsAt (staleTemp .one 0 "a") (1, 4)) (some false)
+  (argsMatchAt (staleArg .one "p" "a") (1, 4)) (some false)
 #eval expectEq "a one-element range's other base after the consumption"
-  (tailSelectionsAt (staleTemp .one 2 "a") (1, 4)) (some false)
-#eval expectEq "a stale temporary does not realize its node"
-  (firstUnrealized (staleTemp .plain 2 "a")) (some "function 1 node 4: what it leaves")
+  (argsMatchAt (staleArg .one "q" "a") (1, 4)) (some false)
+#eval expectEq "a stale argument does not realize its node"
+  (firstUnrealized (staleArg .plain "q" "a")) (some "function 1 node 4: what it leaves")
 
 end OwnTail

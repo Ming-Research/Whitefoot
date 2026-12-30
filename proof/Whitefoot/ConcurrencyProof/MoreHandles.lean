@@ -369,7 +369,7 @@ theorem withStore (h : Fewer g T V a b) {t : Store} (kept : goneRoots g.root t =
     Fewer g T V { a with store := t.without g.root } { b with store := t } :=
   ⟨h.fits, rfl, kept.trans h.kept, h.obj, h.strands, h.core, h.trace, h.kinds⟩
 
-theorem finish (h : Fewer g T V a b) (v : Held) :
+theorem finish (h : Fewer g T V a b) (v : List Held) :
     Fewer g T V { a with ended := some v } { b with ended := some v } :=
   ⟨h.fits, h.store, h.kept, h.obj, h.strands, h.view fun m => ({ m with ended := some v } : Machine P), h.trace,
     h.kinds⟩
@@ -846,7 +846,7 @@ theorem life (h : Fewer g T V a b) (s : StrandId) {o : ObjId} {r : Option Place}
           · exact .error _ _
           · rename_i state _
             simp only [setRoot_without _ root, put_without _ dest]
-            cases put : Store.put _ d (some state) with
+            cases put : Store.put _ d (some state.received) with
             | none => exact .error _ _
             | some t =>
               exact .ok ⟨(he.withStore ((goneRoots_put dest put).trans (goneRoots_setRoot root _))).emit _ _, rfl⟩

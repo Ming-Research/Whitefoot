@@ -392,10 +392,8 @@ pub(crate) struct CapturedRange {
 
 impl CapturedRange {
     /// The step of one formation of `s.all` [REF-4], written at `carrier` with
-    /// the selector `suffix`. The formation captured its two bounds, so the
-    /// step is the same step wherever that reference is used [OWN-7]. No
-    /// relation names the bounds, so nothing separates the run from another
-    /// formation, a range or a segment.
+    /// the selector `suffix`. Keep both captures for this formation even
+    /// though [OWN-7] identifies the selector independently of its bounds.
     pub(crate) fn every_element(
         carrier: NodeId,
         suffix: NodeId,
@@ -410,6 +408,13 @@ impl CapturedRange {
             end: bound(carrier)?,
             all: true,
         })
+    }
+
+    /// [OWN-7] Every `all` uses segment order. An ordinary range's
+    /// positions are relative to its captured bounds.
+    fn same_selector(self, other: Self) -> bool {
+        self.all == other.all
+            && (self.all || self.start.provably_same(other.start) && self.end.provably_same(other.end))
     }
 
     /// The identity this range carries inside a goal datum [STATE-1]. A range
@@ -1087,9 +1092,7 @@ fn steps_provably_same(left: PlaceStep, right: PlaceStep) -> bool {
         (PlaceStep::Index(left), PlaceStep::Index(right))
         | (PlaceStep::Entries(left), PlaceStep::Entries(right))
         | (PlaceStep::Page(left), PlaceStep::Page(right)) => left.provably_same(right),
-        (PlaceStep::Range(left), PlaceStep::Range(right)) => {
-            left.start.provably_same(right.start) && left.end.provably_same(right.end)
-        }
+        (PlaceStep::Range(left), PlaceStep::Range(right)) => left.same_selector(right),
         (PlaceStep::Part(left), PlaceStep::Part(right)) => left == right,
         (PlaceStep::Measure(left), PlaceStep::Measure(right)) => left == right,
         _ => false,
@@ -1210,9 +1213,11 @@ fn separation(
         // the walk: unequal subscripts below two different range steps never
         // establish separation by themselves.
         (PlaceStep::Range(left), PlaceStep::Range(right)) => {
-            if left.literally_disjoint(right) || oracle.ranges_disjoint(left, right) {
+            if !left.all && !right.all
+                && (left.literally_disjoint(right) || oracle.ranges_disjoint(left, right))
+            {
                 StepSeparation::Separate
-            } else if left.start.provably_same(right.start) && left.end.provably_same(right.end) {
+            } else if left.same_selector(right) {
                 StepSeparation::Same
             } else {
                 StepSeparation::Overlapping
@@ -2936,12 +2941,11 @@ mod tests {
         }
     }
 
-    /// [REF-4, OWN-7] one formation of `s.all` is one step wherever its
-    /// reference is used, so the steps below it still tell two places apart.
-    /// Another formation, a range and a segment stay unseparated from it, and
-    /// a term spells the run without its formation.
+    /// [REF-4, OWN-7] Two formations of `s.all` select the same run, so the
+    /// steps below them can separate elements. A segment or an ordinary
+    /// range does not share that coordinate system.
     #[test]
-    fn one_formation_of_all_is_one_step() {
+    fn separate_formations_of_all_select_the_same_run() {
         let node = |index| NodeId::from_index(index).expect("a small node");
         let formed = |carrier, suffix| {
             PlaceStep::Range(
@@ -2957,7 +2961,13 @@ mod tests {
         assert!(!places_overlap(&DENIED, &last, &length));
         assert!(places_overlap(&DENIED, &last, &window));
         assert!(!places_overlap(&DENIED, &at(one, 0), &at(one, 1)));
-        assert!(places_overlap(&DENIED, &at(one, 0), &at(other, 1)));
+        assert!(places_overlap(&DENIED, &at(one, 0), &at(other, 0)));
+        let ordinary = PlaceStep::Range(CapturedRange {
+            start: opaque(5),
+            end: opaque(6),
+            all: false,
+        });
+        assert!(places_overlap(&DENIED, &at(one, 0), &at(ordinary, 1)));
         assert!(places_overlap(
             &DENIED,
             &at(one, 0),
@@ -2965,6 +2975,8 @@ mod tests {
         ));
         assert_eq!(at(one, 0).term_identity(), at(other, 0).term_identity());
         assert!(!window.is_exact_path());
+        assert!(!places_overlap(&DENIED, &at(one, 0), &at(other, 1)));
+        assert!(window.same_storage_while(&at(other, 0), false));
     }
 
     /// [REF-1, STATE-1] after its binding is written, an index a path captured

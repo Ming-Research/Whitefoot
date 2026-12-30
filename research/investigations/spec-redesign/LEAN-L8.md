@@ -492,8 +492,9 @@ Their premises on the derivation, statement by statement:
 - `StoresFold a`, that the arrival's stores hold each named constant as
   folded: `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
   `ExitDerivedGivesReturn` and `ExitDerivedGivesInvariants`, and a header's
-  edges in `HeaderArrival` and `SymRun`. The exits also take `ExitSources`,
-  and the header's edges `ReadSources` for both batches.
+  edges in `HeaderArrival` and `SymRun`. The header's edges take `ReadSources` for
+  both batches. At exits [#2189](S5-PREMISES/2189.md) proves `ExitSources`
+  using the parameter versions saved at entry.
 - `DerivesSound σ derives` (including the read premise above):
   `ContradictoryHasNoArrival`, `LocalInvariantHolds`,
   `HeaderCoversEveryIteration`, `StepStaysCovered`, `DescribedRunsCovered`
@@ -2689,7 +2690,9 @@ definitions before this change it fails in each of these parts
 ([run 51476609588](https://github.com/Ming-Research/Whitefoot/actions/runs/51476609588)).
 Two instances changed with the overlay: the steps of `VacatedSlot` fail
 `UnwrittenKept` already where each is compared with the content just before,
-and the header of `StoredReference` covers its arrival under every valuation.
+and the header of `StoredReference` covered its arrival under every valuation.
+Since #2161 a reference is a content of reference types alone, and the state on
+entering that loop does not cover the arrival either.
 
 **The header version's definition in L9 (item 1939).** Both theorems speak of
 paths of parts in the stored content, not of the reads a source program writes. A
@@ -2768,9 +2771,9 @@ section in `Fixtures/StateCounterexamples.lean` that asserts the corrected
 result beside the nearest instance that is formed or covered.
 
 - **A stored reference and a write below it** (`StoredReference`). A root of
-  a struct type may hold a reference, `typedHeld` holding of a reference at
-  a type with neither a range nor variants, and the loop may write one of
-  its fields. A header version was an overlay of owned contents or no content
+  a struct type could hold a reference, `typedHeld` holding of a reference at
+  a type with neither a range nor variants until #2161, and the loop may write
+  one of its fields. A header version was an overlay of owned contents or no content
   at all, so no valuation gave it the reference. `nodeContent` now gives the
   entering content where that content or the header's own value is no owned
   one, unless the loop changes the whole root. This is the fault that item 901 had read from the definitions and not
@@ -3142,7 +3145,7 @@ program with a symbolic code that makes a waiting host call. The model has
 none yet.
 
 **What an assembly owes.** An assembly that proves `ArrivalsDescribedIn`
-of a program's executions owes two things. The first is `OthersAndAtomic` (#2021, open), which
+of a program's executions owes two things. The first is `OthersAndAtomic` (#2021, proved), which
 also says it of a strand waiting at a guard, and the second is part of
 `EntriesAndReturns` (see [Body return](LEAN-L8/BodyReturn.md)):
 
@@ -3161,7 +3164,7 @@ object's creation and from each edge that leaves a block on it, where
 acceptance derived them (`typeInvariantRejections`). Of an object the
 execution starts with, it carries it from the start. There the trusted base
 gives it for the type chapter 7 gives the object (`StatesMeet`), and that the
-state is a value of that type (`OthersKeep.guarded`, #2011), both read through
+state is a value of that type (`GuardedStatesTyped`, #2011), both read through
 the reader's map between the two views' types (`Reader.ownType`). That this is
 the type an atomic statement on the object reads takes the map to be right,
 which `DescribePremises.types` and `.bindings` say
@@ -3222,8 +3225,8 @@ activations a strand's frames read. A strand runs its own origin and that of
 each member it began in order, no other strand runs one of them, and the
 activation that reached a site waits below its members on the same stack
 (`SiteFramesStand`, proved in `DescribeProof/SiteFrames.lean`, #2024).
-`OthersAndAtomic` is proved once from it, for every execution in which no
-site's permission is taken (#2021). Two statements, one of the executions that
+`OthersAndAtomic` is one statement, for every execution in which no site's
+permission is taken (#2021). Two statements, one of the executions that
 reach no site and one of the others, were not kept: a machine keeps its
 members, so the first says nothing of any machine after a site, and the second
 would have proved it all again.
@@ -3308,7 +3311,10 @@ that the root has a version. `ActTaken`'s
 new version holding what the store holds there, the store unchanged under
 every other root, the invariants holding) with the branch's
 `ConstantsKept`, `NewNodesTaken` and `StoreTyped`. Its decidable
-`AtomicPlacement` requires the new root's place and `StoreRootApart`.
+`AtomicPlacement` requires the new root's place, no formal's capture under
+the object's store root (`ReferentsApart`), and either `StoreRootApart` or an
+unchanged store there. The last case is of two names of one statement for one
+object that settles once [SHARE-2] ([2123.md](S5-PREMISES/2123.md)).
 `.leave` changes only which references the history counts as valid: it ends
 those into the root's binding (`historyLeft`, [1999.md](LEAN-L8/1999.md)), or,
 of the state an atomic statement opened, those into the object's state
@@ -3525,7 +3531,7 @@ when that root is itself a formal referent.
 | Statement (block) | Places and choices are the arrival's | Chooses among each join's remaining inputs | Current agreement by root kind | Each content meets `typedHeld` | Entry content and `typedHeld` at each entry version | The facts the state had | The facts the transfer adds | `WellFormed` of the new state |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `WriteKeepsCovered` (2b) | prem `CoversUnder`; prem `ActTaken` (`sameBut`) | prem `CoversUnder`; a write adds no join (`addNode_joins`, `setRoot_joins`) | the written root: prem `Act.formedIn` (typed version), `ActTaken` (`placeUnder`, `WriteGives`, the store's `put`, and for a through write `referenceValid` and the unique `RefTarget.selected` target checked by `throughPlace` and used by `Ver.cond`); `version_written` gives the version's content and `Rewrite.agreement` its agreement with the store. For other roots `ActTaken` (`PlaceApart`), prem `Act.formedIn` (`State.formalsRooted`) and `readsKept_put`, and `content_sub` under `ActsExtend` | prem `ActTaken` (`StoreTyped`) | prem `CoversUnder`, `ActTaken` (`sameBut`); `content_sub`; prem `Act.formedIn` (the new version is no entry version) | prem `CoversUnder`; stable transport under `ActsExtend` with constants preserved by the write | none (`addNode_facts`, `setRoot_facts`) | none: `actsExtend` and `storeChange` are proved |
-| `EdgeActsCovered` (2a) | prem `CoversUnder`; prem `ActTaken` gives the new root's place and preserves other places and choices, for a binding and for an atomic statement's entry. Apply the `placementFresh` argument above to both, and for an atomic entry `StoreRootApart`, which keeps every old root's place and capture off the object's store root. A scope end and the other cases have `a' = a` | prem `CoversUnder`; `addNode_joins`, `setRoot_joins`, `addFact_joins`; a scope end keeps `joins` | a binding: prem `ActTaken` (the store's `put` of the bound value's content, `FreshPlacement`); an atomic entry: prem `ActTaken` (the store at the root's place holds the new version's content and is unchanged under every other store root, and `StoreRootApart` puts every old root and capture under such another store root); a scope end: the root leaves `roots` and the others keep their versions; the others: `a' = a`; `content_sub` under `TransfersExtend` | a binding and an atomic entry: prem `ActTaken` (`StoreTyped`); the others: prem `CoversUnder`, `addFact_tyOf` | prem `CoversUnder`; `content_sub`; prem `Act.formedIn` | prem `CoversUnder`; stable transport with constant agreement (`ConstantsKept` in `ActTaken`) for a binding and an atomic entry, otherwise `holds_sub`, under `TransfersExtend` | a branch: `nodeKinds` gives value operands for the expanded row, prem `ActTaken` (the condition holds its truth and has the truth type), laws `row_cmp`, `row_truth`, `row_query`, `truth_variants`; an arm: prem `ActTaken` (its facts hold), `holds_sub`; a counted binder's edge uses `ActTaken` (`HeldAt` for the binder and upper bound), `ValuesForCovered` for the type facts and `ActTaken` for the comparison; an atomic entry: `Act.formedIn` supplies `atomicInvariant?` for each clause, prem `ActTaken` (the invariants it adds hold; `NewNodesTaken` for its read's content), `typeFacts_hold` for that read's type facts; a scope end: none | `TransfersExtend` |
+| `EdgeActsCovered` (2a) | prem `CoversUnder`; prem `ActTaken` gives the new root's place and preserves other places and choices, for a binding and for an atomic statement's entry. Apply the `placementFresh` argument above to both, and for an atomic entry `AtomicPlacement`, which keeps every old capture off the object's store root, and every old root's place too unless the store there is unchanged. A scope end and the other cases have `a' = a` | prem `CoversUnder`; `addNode_joins`, `setRoot_joins`, `addFact_joins`; a scope end keeps `joins` | a binding: prem `ActTaken` (the store's `put` of the bound value's content, `FreshPlacement`); an atomic entry: prem `ActTaken` (the store at the root's place holds the new version's content and is unchanged under every other store root, and `AtomicPlacement` puts every old root and capture under such another store root, or says that the object's is unchanged too); a scope end: the root leaves `roots` and the others keep their versions; the others: `a' = a`; `content_sub` under `TransfersExtend` | a binding and an atomic entry: prem `ActTaken` (`StoreTyped`); the others: prem `CoversUnder`, `addFact_tyOf` | prem `CoversUnder`; `content_sub`; prem `Act.formedIn` | prem `CoversUnder`; stable transport with constant agreement (`ConstantsKept` in `ActTaken`) for a binding and an atomic entry, otherwise `holds_sub`, under `TransfersExtend` | a branch: `nodeKinds` gives value operands for the expanded row, prem `ActTaken` (the condition holds its truth and has the truth type), laws `row_cmp`, `row_truth`, `row_query`, `truth_variants`; an arm: prem `ActTaken` (its facts hold), `holds_sub`; a counted binder's edge uses `ActTaken` (`HeldAt` for the binder and upper bound), `ValuesForCovered` for the type facts and `ActTaken` for the comparison; an atomic entry: `Act.formedIn` supplies `atomicInvariant?` for each clause, prem `ActTaken` (the invariants it adds hold; `NewNodesTaken` for its read's content), `typeFacts_hold` for that read's type facts; a scope end: none | `TransfersExtend` |
 | `ValueActsCovered` (1) | prem `CoversUnder`; prem `ActTaken` (`a' = a`) | prem `CoversUnder`; `addNode_joins`, `addFact_joins` | `nodeKinds` puts every existing root version among the old nodes (`MissingAllocation`), prem `CoversUnder` (`a' = a`; `addValue_roots`, `addFact_roots`. For a constant use `constantFormed` and the placed `base` in `ActTaken` as in `ConstantRoot`); `content_sub` under `TransfersExtend` | prem `CoversUnder`; `addValue_rootVer`, `addFact_tyOf`, `tyOf_of_mem`. For a constant use the typed declaration content in `ActTaken` | prem `CoversUnder`; `content_sub`; prem `Act.formedIn` | prem `CoversUnder`; `holds_sub` under `TransfersExtend` | a value's type uses prem `ActTaken` (`NewNodesTaken` supplies its content), `inTypeRange_of_typed`, `typeFacts_hold` and law `parts`; a row's: `NewNodesTaken` (its value defined), law `row_facts`; a measure's: law `measures`; a constant's: prem `ActTaken` (the stored content agrees with the folded integer), law `const_bounds`; formation and payload reads use `CoversUnder`, the resolved target type, validity and `NewNodesTaken`; a read through a reference uses prem `ActTaken` (`referenceValid`, the one selected target, `throughPlace` and the stored content) and `NewNodesTaken` for a new `refRead` value, and where it reuses an older one, that value's type facts. For extents combine `extentAt` with `referencePath`, `readVer`, `nodeKinds` and law `same_ty` before applying `measures`, or use `independentRead` (`ReusedExtent`, `IndependentExtent`, `FormalExtent`); a formal's version read gives the store's content by `version_read` or `slot_read`. For a subrange `rangeAt` uses `validReferenceSource`, REF-2 validity and `sameHeld` on the stored capture or the last temporary range binding (`ParentValidity`, `TemporaryCapture`) | `TransfersExtend` |
 | `SourceFactsHold` (1, from the pieces' statements) | `ValueActsCovered` or `EdgeActsCovered`, by the act's case (`sourceFactsHold_of_pieces`) | as before | as before | as before | as before | as before | as before | `TransfersExtend` |
 | `EntryCovered` (5) | the valuation the piece builds: the arrival's places and choices, the parameter values and projected referent snapshots (prem `EntryArrival`) | the entry state names no join (`addNode_joins`, `addFact_joins`; `ValuesForCovered` for its reads) | prem `EntryArrival` (placed parameters, exact captures and available selected contents) | prem `EntryArrival` (typed parameters and present referent projections) | prem `EntryArrival` (`a.entry = a.store`) | none: the entry state is the first | requirements: prem `EntryArrival` (they hold in `entryFrame` and `EntrySig.formed` supplies formation), `ReadMapMeans`, `ValuesForCovered`; REL-3's invariants: the same as the requirements, over the clause with its binder replaced (prem `InvariantsAtEntry` in `entryFrame`); type facts use `ValuesForCovered` with `HeldAt` from `EntryArrival` for parameters and actual selections; constants: prem `EntryArrival` (`ConstantsInStore`) | not concluded; `TransfersExtend` gives it to the composition |

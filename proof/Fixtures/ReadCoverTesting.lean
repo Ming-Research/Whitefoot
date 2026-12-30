@@ -156,7 +156,7 @@ says `es.len` or `es` [EFF-1]. -/
 def guardedCapacity : ViewsFixture.Both :=
   let x := ReadCover.guardedElement elementRead
   let swapped : Ev T → Ev T := fun
-    | .atomicBegin v h _ => .atomicBegin v h [via "v", via "r" [.measure Layout.cap]]
+    | .atomicBegin v h _ => .atomicBegin v h { guard := [via "v", via "r" [.measure Layout.cap]] }
     | e => e
   { x with low := { x.low with prog := x.low.prog.map fun b =>
       { b with nodes := b.nodes.map fun n => { n with evs := n.evs.map swapped } } } }

@@ -281,6 +281,88 @@ fn what_is_tried_grows_with_the_square_of_the_open_cases() {
     }
 }
 
+fn open_premises(n: u32, first_bound: i128) -> Problem {
+    Problem {
+        atoms: vec![AtomKind::Plain; 2 * n as usize + 1],
+        given: given((0..n).map(|index| Literal::unequal(&x(index), &c(0))).collect()),
+        rules: (0..n)
+            .map(|index| Rule {
+                condition: Vec::new(),
+                under: None,
+                guards: vec![Literal::at_most(&x(n + index), &c(0))],
+                conclusions: vec![Literal::at_most(&x(2 * n), &c(first_bound + i128::from(index)))],
+            })
+            .collect(),
+        ..Problem::default()
+    }
+}
+
+#[test]
+fn an_integer_point_for_all_rules_skips_case_trials() {
+    // Moving each atom named by a disequality away from zero leaves every
+    // guard and conclusion true at zero for the remaining atoms.
+    let (refuted, work) = open_premises(3, 0).contradictory();
+    assert!(!refuted);
+    assert_eq!(work.trials, 0, "{work:?}");
+}
+
+#[test]
+fn a_root_witness_checks_givens_and_entire_alternatives() {
+    let zero = Literal::equal(&x(0), &c(0));
+    let one = Literal::equal(&x(0), &c(1));
+    let point = Point::default();
+    let mut problem = Problem {
+        atoms: plain(1),
+        given: given(vec![zero.clone()]),
+        choices: vec![join_choice(0, 0, vec![0], vec![vec![zero.clone()], vec![one.clone()]])],
+        ..Problem::default()
+    };
+    assert!(problem.holds_at(&point));
+    problem.given = given(vec![one.clone()]);
+    assert!(!problem.holds_at(&point));
+    problem.given = given(vec![zero.clone()]);
+    // A true literal in an otherwise false case cannot witness the choice.
+    problem.choices[0].alternatives[0] = vec![zero, one];
+    assert!(!problem.holds_at(&point));
+}
+
+#[test]
+fn a_root_witness_checks_guarded_conclusions_and_read_congruence() {
+    let zero = Literal::equal(&x(0), &c(0));
+    let one = Literal::equal(&x(0), &c(1));
+    let domain = Literal::domain(4, [x(0)], true);
+    let mut point = Point::default();
+    point.set(2, n(1));
+    let mut problem = Problem {
+        atoms: vec![
+            AtomKind::Plain,
+            AtomKind::Read { base: 0, subscripts: vec![x(0)] },
+            AtomKind::Read { base: 0, subscripts: vec![c(1)] },
+        ],
+        rules: vec![Rule {
+            condition: vec![one.clone()],
+            under: None,
+            guards: vec![one.clone()],
+            conclusions: vec![zero.clone(), one.clone()],
+        }],
+        ..Problem::default()
+    };
+    assert!(problem.holds_at(&point));
+    problem.rules[0].guards = vec![zero.clone()];
+    assert!(!problem.holds_at(&point));
+    problem.rules[0].guards = vec![domain.clone()];
+    assert!(!problem.holds_at(&point));
+    problem.rules[0].conclusions = vec![domain];
+    assert!(!problem.holds_at(&point));
+    problem.rules[0].conclusions = vec![zero];
+    assert!(problem.holds_at(&point));
+    point.set(0, n(1));
+    problem.rules[0].conclusions = vec![one];
+    assert!(!problem.holds_at(&point));
+    point.set(1, n(1));
+    assert!(problem.holds_at(&point));
+}
+
 /// [DER-1] step 4 asks each side of every premise again whenever a literal is
 /// added. Those still open are answered by points kept from before: a row of
 /// `n` open premises beside `n` disequalities asks the theory step in
@@ -288,21 +370,12 @@ fn what_is_tried_grows_with_the_square_of_the_open_cases() {
 #[test]
 fn premises_that_stay_open_are_asked_once() {
     for n in [8_u32, 16, 32] {
-        let problem = Problem {
-            atoms: vec![AtomKind::Plain; 2 * n as usize + 1],
-            given: given((0..n).map(|index| Literal::unequal(&x(index), &c(0))).collect()),
-            rules: (0..n)
-                .map(|index| Rule {
-                    condition: Vec::new(),
-                    under: None,
-                    guards: vec![Literal::at_most(&x(n + index), &c(0))],
-                    conclusions: vec![Literal::at_most(&x(2 * n), &c(i128::from(index)))],
-                })
-                .collect(),
-            ..Problem::default()
-        };
+        // The root points leave the conclusion's atom at zero, which
+        // violates the first implication. At -1 all conclusions hold.
+        let problem = open_premises(n, -1);
         let (refuted, work) = problem.contradictory();
         assert!(!refuted);
+        assert!(work.trials > 0, "{n}: {work:?}");
         assert!(work.theory.calls <= 8 * n as usize, "{n}: {work:?}");
     }
 }

@@ -1,0 +1,19 @@
+import Whitefoot.DescribeProof.CalleeEnds.Joined
+
+/-! # What a returning frame guarantees its caller (#2189) -/
+
+namespace Kernel
+
+open DescribeProof.CalleeEnds
+
+theorem calleesGuarantee : CalleesGuarantee := by
+  intro joins returned supplied entered closed inPlace writes covered formed typed others rows ways references reads
+    R w permits src env start received pr free m prior so
+  exact ⟨body_gives returned supplied entered closed inPlace writes covered formed typed others rows ways references
+    reads R w permits src env start received pr free m prior so,
+    joined_gives joins returned supplied entered closed inPlace writes covered formed typed others rows ways references
+      reads R w permits src env start received pr free m prior so⟩
+
+#print axioms calleesGuarantee
+
+end Kernel

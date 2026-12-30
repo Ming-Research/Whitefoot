@@ -21,20 +21,6 @@ open Others OtherSteps
 
 /-! ## Validity after reads -/
 
-/-- An event that changes no store, binds nothing and completes no atomic
-statement leaves each reference as valid as it was. -/
-theorem valid_after_quiet {t : History} {r : Root} {e : Event} (none_ : invEvOf (fun _ => none) e = none)
-    (quiet : Unbinding e) (stays : ∀ o, e.kind ≠ .atomicEnd o) : refValid (t.push e) r = refValid t r := by
-  have same : lastBind (t.push e) r = lastBind t r := last_unbinding quiet
-  rw [Bool.eq_iff_iff]
-  constructor
-  · exact valid_before same
-  · intro valid
-    obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
-    refine Creation.valid_push last valid e same (fun ev h => ?_) (Creation.completes_none stays)
-    rw [none_] at h
-    cases h
-
 /-- The record is that of a read. -/
 def _root_.Kernel.RowEvent.IsRead : RowEvent → Prop
   | .access a _ => a.kind = .read
@@ -47,7 +33,7 @@ theorem valid_after_reads (s o : StrandId) (r : Root) : ∀ (evs : List RowEvent
     have kind : a.kind = .read := reads _ List.mem_cons_self
     rw [List.map_cons, Creation.append_cons,
       valid_after_reads s o r rest _ fun e h => reads e (List.mem_cons_of_mem _ h)]
-    exact valid_after_quiet (by simp [RowEvent.toEvKind, invEvOf, kind]) (fun _ _ _ h => nomatch h)
+    exact valid_after_quiet (fun _ _ _ h => nomatch h) (by simp [RowEvent.toEvKind, invEvOf, kind])
       fun _ h => nomatch h
   | .refBind _ _ _ :: _, _, reads => (reads _ List.mem_cons_self).elim
 
@@ -96,16 +82,22 @@ end Emitted
 
 /-! ## The walk of a read at the arrival -/
 
-/-- The walk that reads a place gives the value there, or the place holds none
-or does not admit the read, a fault of chapter 7's. -/
+/-- The walk that reads a place that exists gives the value there, or the place holds
+none or does not admit the read, a fault of chapter 7's. -/
 theorem walks_read {P : Type} (r : StrandReach) (t : Store) (p : Place) :
-    (∃ held, t.get? (p.redirectBy r.redirect) = some held ∧ Walks (Q := P) r t (fun k => .read p k)
+    (∃ held, t.get? (p.redirectBy r.redirect) = some held ∧ t.placeExists (p.redirectBy r.redirect) = true ∧
+        Walks (Q := P) r t (fun k => .read p k)
         (.gives t [.access { kind := .read, place := p.redirectBy r.redirect } none] held)) ∨
       ∃ why, stuckOwner why = some .ownership ∧ Walks (Q := P) r t (fun k => .read p k) (.stops why) := by
   cases defined : ({ kind := .read, place := p.redirectBy r.redirect } : Access).defined t r.holding with
   | true =>
     cases there : t.get? (p.redirectBy r.redirect) with
-    | some held => exact .inl ⟨held, rfl, fun k acc => by simp [execRow, defined, there]⟩
+    | some held =>
+      have exists_ : t.placeExists (p.redirectBy r.redirect) = true := by
+        have parts := defined
+        unfold Access.defined at parts
+        exact (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp parts).1).1
+      exact .inl ⟨held, rfl, exists_, fun k acc => by simp [execRow, defined, there]⟩
     | none =>
       exact .inr ⟨"a read of a place that does not exist, holds no value or does not admit it", by decide +kernel,
         fun k acc => by simp [execRow, defined, there]⟩
@@ -138,7 +130,8 @@ theorem walks_consume {P : Type} (r : StrandReach) (t : Store) (p : Place) :
 
 /-! ## The row beside the arrival -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R} {permits : HostPermits}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
+    {permits : HostPermits}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
   {acc : List RowEvent} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {E : Prop}
 
@@ -173,15 +166,15 @@ theorem alike_at {u t : Store} (keeps : KeepsComplete u t) (same : E → t = u) 
   same := fun e => by rw [same e, row] at there; exact (Option.some.inj there).symm
 
 /-- After a read the row goes on with a value like the one the arrival has. -/
-theorem RowAt.read (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m) (ready : Ready m s f)
+theorem RowAt.read (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (ready : Ready m s f)
     (found : m.strand? s = some strand) {p : Place} {k : Held → Row SourcePt}
     (at_ : RowAt R src m s f strand E (.read p k) acc st a) :
     ∃ y, (∀ x, a.store.get? (p.redirectBy strand.reach.redirect) = some x → Alike E x y) ∧
       RowAt R src m s f strand E (k y)
         (acc ++ [.access { kind := .read, place := p.redirectBy strand.reach.redirect } none]) st a := by
   obtain ⟨u, path, keeps, same⟩ := at_.stands
-  obtain ⟨y, there, next⟩ := row_reads h free reach ready found path
+  obtain ⟨y, there, next⟩ := row_reads h tries ready found path
   refine ⟨y, fun x here => alike_at keeps same there here, ⟨u, next, keeps, same⟩, ?_⟩
   refine (validWith_reads fun e mem => ?_).mpr at_.valid
   rw [List.mem_singleton] at mem

@@ -145,8 +145,8 @@ theorem found_fit (I : Inside d pre post e) {n : Nat} {v : Held}
     (lt : (nodeAccesses d.widths d.context d.input pre).length + n < d.made)
     (found : foundAt (CutRow.snap d) (RowEvent.accesses d.events)
       ((nodeAccesses d.widths d.context d.input pre).length + n) = some v)
-    {p : RPlace Ty} {kind : AccessKind} {mark : Bool} {key : Option KeyRead}
-    (at_ : (accs d pre e)[n]? = some ⟨kind, resolve (d.after pre) p, mark, some p, key⟩)
+    {p : RPlace Ty} {kind : AccessKind} {mark : Bool}
+    (at_ : (accs d pre e)[n]? = some ⟨kind, resolve (d.after pre) p, mark, some p, none⟩)
     (usable : ∀ {row : Row P} {s : Store} {acc : List RowEvent}
       (path : RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc),
       (RowEvent.accesses acc).length = (nodeAccesses d.widths d.context d.input pre).length + n →
@@ -155,7 +155,7 @@ theorem found_fit (I : Inside d pre post e) {n : Nat} {v : Held}
       fitsTy d.R.tc t w = true) := by
   obtain ⟨row₁, s₁, acc₁, a, added, next, t, rest, path₁, move, size, eq⟩ := CutRow.cut_at d.path lt
   have made := (CutRow.access_made move eq).1
-  obtain ⟨_, sa, index, matched, held, _⟩ := CutRow.access_at d path₁ move
+  obtain ⟨sa, _, index, matched, held, _⟩ := CutRow.access_at d path₁ move
   rw [size] at made index
   have here : (accs d pre e)[n]? = some sa := by
     rw [← node_at I.split (List.getElem?_eq_some_iff.mp at_).1]
@@ -212,7 +212,7 @@ theorem part_entry (I : Inside d pre post e) {p : RPlace Ty}
   · rcases origin with ⟨x, at_⟩ | ⟨x, _, at_⟩ | ⟨x, z, through, hz, q, hq, at_⟩
     · cases at_.symm.trans root
     · cases at_.symm.trans root
-    · obtain ⟨_, src⟩ := state_src I.ordinary I.path₁ I.S I.B refs (valid x through) hz hq
+    · obtain ⟨_, src⟩ := state_src I.path₁ I.S I.B refs (valid x through) hz hq
       obtain ⟨g, _, src⟩ := src o (at_.symm.trans root)
       exact ⟨g.targets, src⟩
 
@@ -221,11 +221,11 @@ variable {I : Inside d pre post e} {b : AState Ty} {gone left' : List String} {K
 
 /-- What the access that writes the place itself matches: the type at its
 address is the place's. -/
-theorem address (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool} {key : Option KeyRead}
-    (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, key⟩) :
+theorem address (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool}
+    (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, none⟩) :
     (∀ i, p.steps.getLast? ≠ some (.measure i)) ∧ ∃ t, d.b.placeTy d.R.tc p = some t ∧
       RowEdit.addressTy d.R.tc d.store (d.R.rootTy d.st.frames d.store) acc.place = some t := by
-  obtain ⟨kind, l, hl, _⟩ := RowOwners.match_loc T.matched
+  obtain ⟨kind, l, hl, _⟩ := RowOwners.match_loc T.matched rfl
   have nm := RowEditEvents.nonmeasure_of_kept kept hl
   refine ⟨nm, ?_⟩
   have held := T.held
@@ -247,19 +247,19 @@ boundary left them and what it writes is an owned value an entry of the place's
 type can hold. -/
 theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.b.isRef y = false)
     (same : ∀ R, Off d left' R → d.store.root? R = I.s₁.root? R)
-    (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool} {key : Option KeyRead}
-    (inside : (⟨.write, resolve (d.after pre) p, mark, some p, key⟩ : SAccess Ty) ∈ accs d pre e)
-    (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, key⟩)
+    (kept : RowEditEvents.Kept d.context (d.after pre) p) {mark : Bool}
+    (inside : (⟨.write, resolve (d.after pre) p, mark, some p, none⟩ : SAccess Ty) ∈ accs d pre e)
+    (T : Tries d acc value ⟨.write, resolve (d.after pre) p, mark, some p, none⟩)
     (fits : ∀ t, d.b.placeTy d.R.tc p = some t → ∀ v, value = some v → ∃ w, v = .owned w ∧
       (ReturnWrites.Entry d.R.tc t → ∀ i, ∃ qs, Sparse.pack false i (some w) = some qs)) : GoesOn d acc := by
-  have kind : acc.kind = .write := (RowOwners.match_loc T.matched).1
-  obtain ⟨l, hl, stores⟩ := match_stored T.matched (by simp [kind])
+  have kind : acc.kind = .write := (matched_kind T.matched).1
+  obtain ⟨l, hl, stores⟩ := match_stored T.matched rfl (by simp [kind])
   have under : ∀ l ∈ resolve (d.after pre) p, underRow d.R.tc (d.R.pr d.fn d.j) d.b.row true l = true :=
     I.under inside
   obtain ⟨⟨origin, there, _⟩, full, _⟩ := U.itself (I.under inside) T.matched T.held (by simp)
   obtain ⟨_, t, ty, address⟩ := address kept T
   have direct := Usable.plain T.held
-  refine advance T.starts T.plain there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
+  refine advance T.starts (T.plain rfl) there (fun no => absurd kind no) (fun rd => ?_) (fun _ => ?_) fun _ v hv => ?_
   · rw [kind] at rd
     cases rd
   · exact U.writes (by simp) under (I.writable inside (by simp)) T.matched T.held origin
@@ -279,10 +279,10 @@ theorem place_goes (U : Usable I b gone left' [] p) (plain : ∀ y ∈ left', d.
     (fun y hy => U.operands.restricts.live y (U.ready.2 y hy)) hl (U.located hl direct).2 direct (under l hl) stores origin
     ?_ ?_ deep ?_
   · rw [← address]
-    exact RowTail.addressTy_congr root.symm (congrFun types.symm _)
+    exact RowOperands.addressTy_congr root.symm (congrFun types.symm _)
   · obtain ⟨w, get⟩ := full
-    exact ⟨w, (RowTail.get_congr root.symm).trans get⟩
-  · exact (RowTail.get_congr (p := ⟨acc.place.root, acc.place.path.dropLast⟩) root.symm).trans parent
+    exact ⟨w, (RowOperands.get_congr root.symm).trans get⟩
+  · exact (RowOperands.get_congr (p := ⟨acc.place.root, acc.place.path.dropLast⟩) root.symm).trans parent
 
 end Usable
 
@@ -293,7 +293,7 @@ theorem temp_undeclared (I : Inside d pre post e) (kind : String) (k : Nat) : d.
   cases found : d.b.decl? (tempName kind k) with
   | none => rfl
   | some m =>
-    have no := RowTail.decl_not_machine I.S.row.toRowRun found
+    have no := RowOperands.decl_not_machine I.S.row.toRowRun found
     rw [RowEditEvents.machine_tempName] at no
     cases no
 
@@ -301,12 +301,12 @@ theorem temp_undeclared (I : Inside d pre post e) (kind : String) (k : Nat) : d.
 but for the bindings those took and the undeclared ones written since. -/
 theorem after_usable (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : ReadWidths → Nat → List (SAccess Ty)}
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
-      xs.flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++ rest kw k)
+      xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places)
     (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {left' : List (SAccess Ty)}
-    (before : left = xs.flatMap (RowTail.argAccesses d.widths d.context (d.after pre)) ++ left') {more : List String}
+    (before : left = xs.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left') {more : List String}
     (writes : ∀ s ∈ left', s.kind ≠ .read → ∃ y ∈ more, Strikes s y) (undeclared : ∀ y ∈ more, d.b.decl? y = none)
     {p : RPlace Ty} (mem : p ∈ e.places)
     (ready : FirstEvent.Ready d.context (RowEditEvents.argsFrom d.context xs (d.after pre) []).1 p)
@@ -413,7 +413,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
     rcases leaves_split s.leaves _ made ok places eq H with go | ⟨l, before, tail⟩
     · exact go
     have made' : ∀ kw k, evAccesses kw d.context (d.after pre) k (.assign p s) =
-        (s.leaves.map Arg.own).flatMap (RowTail.argAccesses kw d.context (d.after pre)) ++
+        (s.leaves.map Arg.own).flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++
           (resolveAccesses kw d.context (d.after pre) p ++
             [⟨.read, resolve (d.after pre) p, false, some p, none⟩,
               ⟨.write, [bindingLoc (tempName "old" k)], false, none, none⟩,
@@ -549,7 +549,7 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
                   (resolveAccesses d.widths d.context (d.after pre) q).length) = some v := by
               rw [← value]
               exact gives
-            obtain ⟨w, rfl, fit⟩ := found_fit (p := q) (kind := kind) (mark := false) (key := none) I
+            obtain ⟨w, rfl, fit⟩ := found_fit (p := q) (kind := kind) (mark := false) I
               (n := (resolveAccesses d.widths d.context (d.after pre) q).length) (v := v) (by
                 rw [count, before]
                 simp only [Src.leaves, List.flatMap_cons, List.flatMap_nil, List.append_nil, List.length_append, length]

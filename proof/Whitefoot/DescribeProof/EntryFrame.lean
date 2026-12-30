@@ -239,12 +239,14 @@ structure Read (σ : StateSetting) : Prop where
   unmeasured : ∀ (bits : Nat) (signed : Bool) (m : String) (w : Owned), σ.measure (σ.int bits signed) m w = none
 
 /-- The callee's signature `sig` at its entry, as the call `info` has it: the
-parameters and the contract are the same, and the call owes each type invariant
-the entry takes. -/
+parameters and the requirements are the same, and the call owes each type
+invariant the entry takes. The postconditions may differ: a caller of a close
+reads the invariants of the state it hands back beside the declared ones. -/
 structure Entered (sig : EntrySig σ) (info : CallInfo σ) : Prop where
   formed : sig.formed = true
   params : sig.params.map (fun p => (p.1, p.2.1)) = info.ctx.params
-  contract : info.contract = sig.contract
+  named : info.contract.params = sig.contract.params
+  requires : info.contract.requires = sig.contract.requires
   required : ∀ x c, (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting sig.ctx →
     (x, c, PlaceKind.requirement) ∈ invariantPositions σ.toRelSetting info.ctx
 
@@ -263,7 +265,7 @@ theorem Entered.owes {sig : EntrySig σ} (h : Entered sig info) :
   rcases List.mem_append.1 hs with hs | hs
   · refine List.mem_append_left _ ?_
     show s ∈ info.contract.requires
-    rw [h.contract]
+    rw [h.requires]
     exact hs
   · refine List.mem_append_right _ ?_
     unfold entryInvariants at hs ⊢
@@ -346,7 +348,7 @@ theorem handed_holds (laws : StateLaws σ) (read : Read σ) {derives : State σ 
       cases hx
   obtain ⟨k, i, owed⟩ := clause_owed (args := args) (entered.owes s hs)
   have over := entryClause_over entered.formed s hs
-  rw [← entered.contract] at over
+  rw [← entered.named] at over
   have rooted := entry_rooted laws read.constants entered.formed s hs
   have carries : ClauseRoots.Carries (EntryName σ sig) (EntryReference σ sig)
       (ReadsName (viewFrame σ st V v a' (fun _ => root) bs))

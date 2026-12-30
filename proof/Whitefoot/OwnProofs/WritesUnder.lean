@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.FrameStep
 import Whitefoot.OwnProofs.FitEdit
+import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # What writes under chosen places leave of the others (#2030)
@@ -63,6 +64,17 @@ theorem holds_above (ed : Edits (Under chosen) r s t) (root : z.root = r) (spare
     rw [value]
     exact ih
 
+/-- A place no chosen place covers holds a value of the same shape. -/
+theorem shape_after {q : Place} (ed : Edits (Under chosen) r s t) (root : q.root = r)
+    (out : ∀ c, chosen c → c.covers q ≠ true) : (t.get? q).map Held.shape = (s.get? q).map Held.shape := by
+  induction ed with
+  | refl => rfl
+  | put _ under _ put ih =>
+    obtain ⟨c, hc, over⟩ := under
+    exact (PlaceFrame.put_held put fun hit => out c hc (ov_covers_trans over hit)).trans ih
+  | same _ eq ih =>
+    exact (congrArg (Option.map Held.shape) (get?_of_root (by rw [root]; exact eq))).trans ih
+
 /-- The typed position reads the root's own value only. -/
 theorem typedAt_same [DecidableEq Ty] {ty : Ty} (same : t.root? z.root = s.root? z.root) :
     typedAt tc t rt ty z = typedAt tc s rt ty z := by
@@ -87,7 +99,7 @@ theorem address_after (ed : Edits (Under chosen) r s t) (root : z.root = r)
   | @put _ _ p _ _ under _ put ih =>
     refine (RowEdit.addressTy_put put fun over => Nat.le_of_not_lt fun lt => ?_).trans ih
     exact spared.write under p over lt (ov_covers_refl p)
-  | same _ eq ih => exact (RowTail.addressTy_congr (by rw [root]; exact eq) rfl).trans ih
+  | same _ eq ih => exact (RowOperands.addressTy_congr (by rw [root]; exact eq) rfl).trans ih
 
 /-- A storage of which the place is a part keeps its type. -/
 theorem storage_after (ed : Edits (Under chosen) r s t) {i : Nat} {l : Path} (root : z.root = r)
@@ -207,7 +219,7 @@ private theorem filled_after (h : Holes tc rt chosen r holes s t) (fixed : ∀ c
     refine Eq.trans ?_ ih
     have there : u.root? w.root = t₁.root? w.root := by rw [root]; exact eq
     apply EntryOccupancy.slotFilled_same
-    · exact RowTail.storageAt_congr there rfl
+    · exact RowOperands.storageAt_congr there rfl
     · intro _ _
       have words : ∀ i, wordAt u w i = wordAt t₁ w i := fun i => by
         unfold wordAt

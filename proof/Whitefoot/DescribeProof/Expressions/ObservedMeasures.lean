@@ -436,10 +436,11 @@ theorem measure_walk {idx i : String → Option Int} {o : ObservationPath} {m : 
   rw [Option.bind_some, Option.bind_some, value] at alike
   exact ⟨V, x, there, walkV, partV, alike.symm⟩
 
-/-- The version of each root has a content of its type where it has one, and that of a
-range parameter's referent a list of values of the element type. -/
-def VersionsTyped (st : State σ) (v : SValuation) : Prop :=
-  ∀ root ver ty, st.rootVer root = some ver → st.tyOf ver = some ty →
+/-- The version of the root has a content of its type where it has one, and that of a
+range parameter's referent a list of values of the element type. A parameter that ended
+can have a version of another type, so this is asked of the one root read. -/
+def VersionTyped (st : State σ) (v : SValuation) (root : String) : Prop :=
+  ∀ ver ty, st.rootVer root = some ver → st.tyOf ver = some ty →
     ReadBase σ ty (contentValue (evalAll σ v st) ver) (st.projectionOf root).isSome
 
 /-- `version_at` for a place whose measure alone the state knows: the version has at the
@@ -490,7 +491,7 @@ theorem measure_version_slot (laws : StateLaws σ) {st : State σ} (well : st.We
     (selected : selectedPlace σ S (contentIndex (evalAll σ v st)) base parent path = some q)
     (owned : ownedAt S q = some u) (pathType : pathTy σ base path = some ty) (value : σ.measure ty m u = some z) :
     ∃ V r x, contentValue (evalAll σ v st) ver = some V ∧
-      (⟨root, d.capture, some d.capture⟩ : RangeSource).address σ (contentIndex (evalAll σ v st)) at0 (some parent)
+      (⟨root, d.capture, some d.capture, []⟩ : RangeSource).address σ (contentIndex (evalAll σ v st)) at0 (some parent)
         (some parent) refTy (some V) path = some (q, r) ∧ V.at? r = some x ∧ σ.typed x ty = true ∧
       σ.measure ty m x = some z := by
   obtain ⟨keyed, es, ks, el, V, content', _, element, there, alike⟩ := versionOf_projected holds formal mode typed

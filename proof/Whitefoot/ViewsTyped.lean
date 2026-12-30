@@ -124,7 +124,6 @@ def Ev.readCall (ty : Ty → T) (tc : TypeCells T) (bodies : OwnProgram T) (b : 
     | .start _ args dest =>
       TypedCall ty tc b cb.params (args.map .own) ∧ (∀ d, dest = some d → ∃ r, cb.results = [r] ∧ BoundResult ty b d r) ∧
         StartsStrand tc dest cb.results
-    | .transfer _ n => NamedCall (cb.params.map (·.1)) n
     | _ => True
 
 /-- Each call of chapter 7's program is a written call [GRAM-8], [TYPE-5],
@@ -195,7 +194,7 @@ def otherTyped (tc : TypeCells T) (bodies : OwnProgram T) (fn : Nat) (b : Body T
   | .call _ args .. => args.all (Arg.formed tc b)
   | .update p _ args _ => argumentLayoutTyped tc b p && args.all (Arg.formed tc b)
   | .ret ss _ => (ss.zip b.results).all fun (s, t) => srcTyped tc b t s
-  | .start .. | .transfer .. => true
+  | .start .. => true
   | .formRef _ p => slotRootTyped b p
   | .formRange _ base lo hi => (b.placeTy tc base).all fun t => stepsTyped tc b (base.extend [.range t lo hi])
   | .selectRef p _ bs => fieldBindersFormed bs && slotRootTyped b p

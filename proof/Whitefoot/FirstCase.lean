@@ -147,7 +147,10 @@ def firstCaseCells : TypeCells String where
     (t == "u64" && v.isInt 64 false) || (t == "u8" && v.isInt 8 false) || (t == "unit" && v.isUnit)
   releaseAction t := t == "Shared<u64>" || t == "Shared<u8>"
   word := "u64"
-  state t := if t == "Shared<u64>" then some "u64" else if t == "Shared<u8>" then some "u8" else none
+  size _ := none
+  noValue _ := false
+  object t :=
+    if t == "Shared<u64>" then some (.shared, "u64") else if t == "Shared<u8>" then some (.shared, "u8") else none
 
 /-- The derived release's walk of a `u64`, which is the walk of every type of
 `firstCaseCells` without owned parts (`firstCaseWalk_of`). -/
@@ -437,7 +440,7 @@ def FirstCaseEnds : Prop :=
   ∀ (env : Env) (m : Machine SourcePt),
     Reaches firstCaseCode env.unordered (Machine.start firstCaseCode) m →
       Final firstCaseCode env.unordered m → m.endedByHost = false →
-        m.ended = some (.owned (exitStatusValue 0)) ∧ lifeEndsBeforeEnd m.trace.toList = true
+        m.ended = some [(.owned (exitStatusValue 0))] ∧ lifeEndsBeforeEnd m.trace.toList = true
 
 /-- Every fair execution of the first case with every order of its inputs
 open and no exhaustion (`env.unordered`) passes a machine whose shared
@@ -454,7 +457,7 @@ def FirstCaseProgress : Prop :=
     (∀ n, (ms n).endedByHost = false) →
     ∃ (i j n : Nat) (o : ObjId), i < j ∧ j < n ∧
       StateHolds (ms i) o 1 ∧ StateHolds (ms j) o 2 ∧
-      (ms n).ended = some (.owned (exitStatusValue 0)) ∧
+      (ms n).ended = some [(.owned (exitStatusValue 0))] ∧
       eventsInOrder (ms n).trace.toList firstCaseOrder = true
 
 /-- The value of the guard of strand `s`'s begun atomic statement at `m`: its

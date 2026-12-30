@@ -3,7 +3,7 @@ import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.Forms.Simple
 import Whitefoot.DescribeProof.Transfers
 import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.OwnProofs.RowTailSelections
+import Whitefoot.OwnProofs.RowOperands
 import Whitefoot.RowActsStatements
 import Whitefoot.SafetyProof
 import Whitefoot.StateProof.CallWrites.Roots
@@ -61,17 +61,35 @@ structure NodeRow (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machin
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
 
-theorem nodeRow_of (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
-    {m : Machine SourcePt} {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
-    (inOrder : NoneTaken m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
+/-- What chapter 9 says of a running row's places in the store of `m`: those its
+function's row holds apart are apart, as are the ranges below them and the entries
+of one parameter that EFF-5 compares. It is a premise beside the evidence of a
+prefix, and only what the row of `m` does next asks it: no arrival does. -/
+structure RowsApart (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
+    (received : start.Formed) (m : Machine SourcePt) : Prop where
+  apart : letI := R.bodyTypes src
+    RowApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+  ranges : letI := R.bodyTypes src
+    RowRangesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+  own : letI := R.bodyTypes src
+    OwnEntriesApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+
+theorem _root_.Kernel.DescribePremises.rowsApart (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} (inOrder : NoneTaken m) :
+    RowsApart w src env start received m :=
+  ⟨h.apart free m inOrder, h.ranges free m inOrder, h.own free m inOrder⟩
+
+theorem nodeRow_of {m : Machine SourcePt} (h : RunsAt w permits src env start received m)
+    (apart : RowsApart w src env start received m) {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
     ∃ i j body fn b n o, NodeRow R w src m f i j body fn b n o := by
   letI := R.bodyTypes src
-  have reach := newest_reached ex
+  have reach := h.reaches
   obtain ⟨st, running⟩ : ∃ st, RunningFrame (R.started src start received) env m s st f := by
     obtain ⟨live, st, found, _, pend, mode, rest⟩ := ready
     exact ⟨st, reach, live, found, pend, mode, rest⟩
   obtain ⟨i, j, body, _, node, point, hb, _, hn⟩ :=
-    stateAt_running (R := w.realized src env start received) (codeRealizes h.accepts h.ownership free) running
+    stateAt_running (R := (w.realized src env start received).run)
+      h.source.1 (Realized.run_running.mpr running) (fun _ => .inr ⟨trivial, rfl⟩)
   have point : w.nodeOf f.point = some (i, j) := point
   have hb : (R.bodies src)[i]? = some body := hb
   have views := h.ownership.views.agree
@@ -104,10 +122,12 @@ theorem nodeRow_of (h : DescribePremises w permits src env start received) (free
     of_decide_eq_true (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp sig).1).2
   have eff2 : eff2Check (R.functions src) fn.boundary b = none :=
     (ViewsProof.accepted_function h.accepts.calls (ViewsProof.fn_name hf).1 hv).2.2
-  obtain ⟨_, _, _, _, _, _, _, _, lawful⟩ := h.ownership.realizes free
-  exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful,
-    h.apart free m inOrder s st f _ _ fn running site hf, h.ranges free m inOrder s st f _ _ fn running site hf,
-    h.own free m inOrder s st f _ _ fn running site hf, params, eff2, at_.bound⟩
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, lawful⟩ := h.source.1
+  have parted := apart.apart s st f _ _ fn running site hf
+  have ranges := apart.ranges s st f _ _ fn running site hf
+  have entries := apart.own s st f _ _ fn running site hf
+  rw [Others.read_ready h.toLandsAt ready] at parted ranges entries
+  exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful, parted, ranges, entries, params, eff2, at_.bound⟩
 
 /-- A reference parameter of chapter 7's body is one of chapter 9's boundary. -/
 theorem refParam_of {T K : Type} {b : Boundary T K} {y : String} {t : T} (h : (y, t, BindMode.ref) ∈ b.bodyParams) :
@@ -132,7 +152,8 @@ structure RowFacts (R : Reader) (w : Witness R) (permits : HostPermits) (src : S
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) (s : StrandId) (f : Frame SourcePt) (i j : Nat)
     (body : Body R.BodyTy) (fn : Fn R.BodyTy R.Clause) (b : BodyView R.BodyTy) (n : Nat) (o : OverlapAt R.BodyTy)
     (rt : Root → Option R.BodyTy) : Prop where
-  premises : DescribePremises w permits src env start received
+  premises : RunsAt w permits src env start received m
+  attempts : (w.realized src env start received).run.RowsAttemptTheirNode
   known : RunsKnown R src
   node : NodeRow R w src m f i j body fn b n o
   reach : ParametersReach R w src m prior s f body fn b n o rt
@@ -379,19 +400,6 @@ theorem written_root (laws : StateLaws σ) (wf : S.WellFormed = true) {v : SValu
   obtain ⟨u, old, _, p0, _, _, _, cover', W⟩ := written_wrote laws wf cover formed at_ into put
   exact ⟨old, p0, mem_of_lookup _ W.rootVer, W.rootVer, W.place, wrote_root laws W cover'⟩
 
-theorem selected_val {u v : SValuation} (holds : u.holds = v.holds) (memo : List (String × Option Held)) (t : RefTarget) :
-    t.selected u memo = t.selected v memo := by
-  unfold RefTarget.selected
-  rw [holds]
-
-theorem throughPlace_val {u v : SValuation} (place : u.place = v.place) (holds : u.holds = v.holds)
-    (same : evalAll σ u S = evalAll σ v S) (s : Store) (ref : String) (t : RefTarget) (path : SPath) :
-    throughPlace σ S u s ref t path = throughPlace σ S v s ref t path := by
-  unfold throughPlace
-  dsimp only
-  rw [same, selected_val holds]
-  simp only [Writes.placeAtPath_val place same, Writes.rangeAddress_val place same]
-
 /-- A write that a run takes with inputs of its own: the place and the content are
 those the valuation before them gives, and the write is attributed to the row. -/
 theorem taken_write {v : SValuation} {batch : List (String × Option Held)}
@@ -411,9 +419,9 @@ theorem taken_write {v : SValuation} {batch : List (String × Option Held)}
     obtain ⟨t, p, c, _, _, only, _, goes, gives, put, _, attributed, _⟩ := one
     rw [same] at gives only
     have alike : RefTarget.selected (v.supply batch) (evalAll σ v S) = RefTarget.selected v (evalAll σ v S) :=
-      funext (selected_val rfl _)
+      funext (Writes.selected_val rfl _)
     rw [alike] at only
-    rw [throughPlace_val (u := v.supply batch) (v := v) rfl rfl same] at goes
+    rw [Writes.throughPlace_val (u := v.supply batch) (v := v) rfl rfl same] at goes
     exact ⟨t.root, p, c, ⟨t, only, rfl⟩, ⟨⟨t, only, goes⟩, gives⟩, put, attributed⟩
   | _ => cases own
 
@@ -454,7 +462,7 @@ theorem older (laws : StateLaws σ) (wf : S.WellFormed = true) {act : Act σ} (f
       exact absurd rfl ne
     · exact ⟨u, (List.mem_filter.1 old).1⟩
   | atomic root ver ty site =>
-    obtain ⟨hknown, hroots⟩ := atomic_from S root ver ty site
+    obtain ⟨hknown, hroots, _⟩ := atomic_from S root ver ty site
     have gone : (S.known.filter (·.1 != root)).lookup root = none :=
       lookup_off _ fun e mem => by simpa using (List.mem_filter.1 mem).2
     have ne : r ≠ root := by
@@ -478,16 +486,16 @@ theorem older (laws : StateLaws σ) (wf : S.WellFormed = true) {act : Act σ} (f
     exact ⟨fun e => (by cases e), ⟨u, (List.mem_filter.1 mem).1⟩, hd⟩
   | _ => exact (keeps rfl).elim
 
-/-- A root an act places is apart from every root of the state before it. -/
+/-- A root an act places is apart from every parameter's referent in the state before it. -/
 theorem placed_off {v : SValuation} {act : Act σ} {b : ArrivalAt σ} (taken : ActTaken σ S v a b act) {root : String}
     (put : FormsProof.placed act = some root) :
     ∃ p, b.place root = some p ∧ (∀ q, q ≠ p.root → b.store.root? q = a.store.root? q) ∧
-      ∀ z, HasRoot S z → ∀ q, a.place z = some q → q.root ≠ p.root := by
+      ∀ z, HasRoot S z → (S.formal? z).isSome = true → ∀ q, a.place z = some q → q.root ≠ p.root := by
   cases act with
   | declare x r y ver =>
     cases put
-    obtain ⟨p, place, stored, _, _, _, _, fresh, _, _, whole⟩ := taken
-    refine ⟨p, place, fun q ne => ?_, fun z ⟨u, mem⟩ q hq same => ?_⟩
+    obtain ⟨p, place, stored, _, _, _, _, fresh, _, _, whole, _⟩ := taken
+    refine ⟨p, place, fun q ne => ?_, fun z ⟨u, mem⟩ _ q hq same => ?_⟩
     · obtain ⟨g, eq, _⟩ := SerialJoins.put_like rfl stored
       rw [eq, Store.root?_setRoot_other _ _ ne]
     · have under : p.covers q = true := covers_iff.2 ⟨same, by rw [whole]; exact List.nil_prefix⟩
@@ -496,13 +504,8 @@ theorem placed_off {v : SValuation} {act : Act σ} {b : ArrivalAt σ} (taken : A
       exact Bool.false_ne_true ((Bool.or_eq_false_iff.1 apart).1.symm.trans under)
   | atomic r ver ty site =>
     cases put
-    obtain ⟨p, ⟨place, apart⟩, _, _, _, _, kept, _⟩ := taken
-    refine ⟨p, place, fun q ne => ?_, fun z ⟨u, mem⟩ q hq => ?_⟩
-    · exact kept ⟨q, []⟩ ne
-    · have one := List.all_eq_true.1 (show S.roots.all _ = true from apart) (z, u) mem
-      dsimp only at one
-      rw [hq, Bool.and_eq_true] at one
-      simpa using one.1
+    obtain ⟨p, ⟨place, apart, _⟩, _, _, _, _, kept, _⟩ := taken
+    exact ⟨p, place, fun q ne => kept ⟨q, []⟩ ne, fun _ has formal _ hq => referent_off apart has formal hq⟩
   | _ => cases put
 
 end Goes
@@ -587,7 +590,7 @@ theorem written_placed (K : RowFacts R w permits src env start received m prior 
   obtain ⟨ty, _, _, c0, _, hty, F, content, _⟩ := formal_at K on cover rooted mem hd same
   have typed : (RowEdit.addressTy (R.cells src) t rt p).isSome = true := by
     have alike : RowEdit.addressTy (R.cells src) t rt p = RowEdit.addressTy (R.cells src) a.store rt p :=
-      RowTail.addressTy_congr (by rw [root]; exact same p0 place) rfl
+      RowOperands.addressTy_congr (by rw [root]; exact same p0 place) rfl
     rw [alike]
     exact K.reach.placed act st a held on v hv cover p c at_
   refine ⟨typed, placed_of_attributed (step := true) K.node.lawful K.node.cells T.wrote F K.node.whole K.node.below T.since hd hver
@@ -613,7 +616,7 @@ theorem trail_act (K : RowFacts R w permits src env start received m prior s f i
     intro root put
     obtain ⟨p, _, store, off⟩ := placed_off one put
     exact ⟨_, _, _, T.beside laws wf formed place (· = p.root) (fun r ne => store r ne)
-      fun r d q has _ hq => off r has q hq⟩
+      fun r d q has hd hq => off r has (by rw [hd]; rfl) q hq⟩
   have writing : act.writes = true →
       ∃ t D O, Trail R w src m f fn.boundary o rt (st.perform act) a' t D O := by
     intro own
@@ -666,22 +669,26 @@ theorem trail_along (K : RowFacts R w permits src env start received m prior s f
       (∃ t D O, Trail R w src m f fn.boundary o rt S a t D O) →
       Separate (S.applyAll acts) c ∧ ∃ t D O, Trail R w src m f fn.boundary o rt (S.applyAll acts) c t D O := by
   have laws := K.premises.laws
-  induction taken with
-  | nil => exact fun _ _ _ _ _ _ _ _ sep trail => ⟨sep, trail⟩
-  | cons S act acts a a1 a2 before out here rest ih =>
+  induction acts generalizing S a before with
+  | nil =>
+    cases taken
+    exact fun _ _ _ _ _ _ _ _ sep trail => ⟨sep, trail⟩
+  | cons act acts ih =>
+    obtain ⟨_, _, head, rest⟩ := FormsProof.taken_split [act] taken
     intro done post eq edge came wf formed ⟨v, hv⟩ sep ⟨t, D, O, T⟩
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     have wf' := (Identities.perform_ok laws wf formed.1).2
-    obtain ⟨_, ⟨u, batch, hu, cover, fresh, one, _⟩, _⟩ := Identities.acts_keep laws rest wf' formed.2 v hv
+    obtain ⟨u', admitted, _⟩ := Identities.acts_keep laws rest wf' formed.2 v hv
+    obtain ⟨u, batch, hu, cover, fresh, one, _⟩ := FormsProof.from_one head u' admitted
     have on : OnEdge R src m prior s f [act] S a before :=
       ⟨st0, a0, done, acts ++ post, inputs, by simpa using edge, eq, from_, came⟩
     have grown : S.perform act = st0.applyAll (done ++ [act]) := by
       rw [State.applyAll_append, ← eq]
       rfl
-    refine ih (done ++ [act]) post grown (by simpa using edge) (came.append ?_) wf' formed.2 ⟨v, hv⟩
+    refine ih rest (done ++ [act]) post grown (by simpa using edge) (came.append ?_) wf' formed.2 ⟨v, hv⟩
       (act_apart laws wf formed.1 one sep) (trail_act K on hu cover fresh one wf formed.1 sep T)
     rw [← eq]
-    exact .cons S act [] a a1 a1 before _ here (.nil _ _ _)
+    exact head
 
 /-- The trail where the acts of an edge begin (`EdgeFrom`). After a call that the row
 makes in place it is that of the acts that evaluate the call's arguments: the arrival
@@ -795,12 +802,12 @@ theorem value_state (reach : ParametersReach R w src m prior s f body fn b n o r
   · exact own_apart out
 
 /-- Two roots of the function's own, at neither of which the state observes a
-referent, are apart. -/
+referent, are apart where no two opened states are at the second's place. -/
 theorem ordinary_apart (reach : ParametersReach R w src m prior s f body fn b n o rt)
     (outside : EntryRecords.OutsideRefs (R.reading src m prior s f).entry f.readAct)
-    (placed : RootsPlaced R src m prior s f a) (sep : Separate st a) {r r' : String} (has : HasRoot st r)
-    (has' : HasRoot st r') (none_ : st.known.lookup r = none) (none' : st.known.lookup r' = none) (ne : r ≠ r')
-    {q q' : Place} (hq : a.place r = some q) (hq' : a.place r' = some q') : q.root ≠ q'.root := by
+    (placed : RootsPlaced R src m prior s f a) {r r' : String} (has : HasRoot st r)
+    (has' : HasRoot st r') (none_ : st.formal? r = none) (none' : st.formal? r' = none) (ne : r ≠ r')
+    {q q' : Place} (once : OpenedOnce st a q'.root) (hq : a.place r = some q) (hq' : a.place r' = some q') : q.root ≠ q'.root := by
   cases ref : referentBinding r with
   | none =>
     cases ref' : referentBinding r' with
@@ -815,7 +822,10 @@ theorem ordinary_apart (reach : ParametersReach R w src m prior s f body fn b n 
     cases ref' : referentBinding r' with
     | none => exact (value_state reach outside placed ref' ref hq' hq).symm
     | some x' =>
-      exact sep.opened r r' has has' none_ none' (by rw [ref]; simp) (by rw [ref']; simp) ne q q' hq hq'
+      obtain ⟨u, mem⟩ := has
+      obtain ⟨u', mem'⟩ := has'
+      exact fun same => ne (once (r, u) mem (r', u') mem' none_ none' (by rw [ref]; simp) (by rw [ref']; simp) q q'
+        hq hq' same rfl)
 
 /-! ## The write -/
 
@@ -855,8 +865,9 @@ theorem write_apart (K : RowFacts R w permits src env start received m prior s f
         rw [root]
         cases hd0 : st.formal? r0 with
         | none =>
-          exact ordinary_apart K.reach outside placed sep ⟨ver, mem⟩ ⟨ver0, mem0⟩ unknown
-            ((Iterations.formal?_known wf r0).symm.trans hd0) same hq hp0
+          have once := K.reach.writtenOnce act st a held on v hv cover p c at_
+          rw [root] at once
+          exact ordinary_apart K.reach outside placed ⟨ver, mem⟩ ⟨ver0, mem0⟩ hd hd0 same once hq hp0
         | some d0 =>
           exact sep.roots r ⟨ver, mem⟩ unknown q hq r0 ⟨ver0, mem0⟩
             (by rw [← Iterations.formal?_known wf, hd0]; rfl) p0 hp0

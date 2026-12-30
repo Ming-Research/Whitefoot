@@ -294,7 +294,7 @@ def Terms.size : Terms → Nat
 end
 
 mutual
--- spec MSR-3 dec83c7aabca3485
+-- spec MSR-3 4453b32a20e27e4c
 /-- The term in the form formation gives it, with the entry former moved to
 the root of each read it encloses: the steps inside the former apply before
 those after it and the whole read is at its entry version, so

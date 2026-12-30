@@ -19,7 +19,7 @@ def noAnswer : Query T → Bool := fun _ => false
 /-- The fixtures' cells with a struct of three `Top`s and a handle of a `Top`. -/
 def wide : TypeCells T := { cells with
   fields := fun t => if t == "Trio" then ["Top", "Top", "Top"] else cells.fields t
-  state := fun t => if t == "Shared<Top>" then some "Top" else cells.state t
+  object := fun t => if t == "Shared<Top>" then some (.shared, "Top") else cells.object t
   handle := fun t => t == "Shared<Top>" || cells.handle t
   releaseAction := fun t => t == "Shared<Top>" || cells.releaseAction t }
 
@@ -107,7 +107,7 @@ def stateCursor : Lowered := { prog := [{
   nodes := [
     nd [.share "h" (.leaf (lit twoWindows)) "Top"] [1],
     nd [.init "again" (.leaf (lit (bool true)))] [2],
-    nd [.atomicBegin "v" (B "h") []] [3],
+    nd [.atomicBegin "v" (B "h") {}] [3],
     nd [.formRef "cur" (via "v" [.field 0])] [4],
     nd [.branch (B "again")] [5, 8],
     nd [.assign (via "cur") (.leaf (lit (empty 1))), .scopeExit []] [6],

@@ -33,6 +33,21 @@ that showed each one needed.
 
 namespace Kernel
 
+/-- Every handle delivered at execution end, once per occurrence in result order. -/
+def returnedHandles (ending : Option (List Held)) : List ObjId :=
+  (ending.getD []).flatMap Held.handleList
+
+@[simp] theorem returnedHandles_none : returnedHandles none = [] := rfl
+
+theorem returnedHandles_owned (vs : List Owned) :
+    returnedHandles (some (vs.map Held.owned)) = vs.flatMap Owned.handles := by
+  induction vs with
+  | nil => rfl
+  | cons v vs ih =>
+    simp only [returnedHandles, Option.getD_some, List.map_cons, List.flatMap_cons,
+      Held.handleList] at ih ⊢
+    rw [ih]
+
 /-- The environment that overlaps nothing, with everything else of `env`. -/
 def Env.inOrder (env : Env) : Env :=
   { env with overlap := fun _ _ => false }
@@ -386,6 +401,11 @@ theorem SiteView.unbarred {Q : Type} (v : SiteView Q) (J : Judges Q) {n i : Nat}
       Judges.pairPermits] at pair
     simpa [member, List.getD, h] using pair.1.1
 
+theorem Held.received_handleList (h : Held) : h.received.handleList = h.handleList := by
+  cases h with
+  | owned v => simp [Held.received, Held.handleList, Owned.handles, Parts.handles]
+  | ref | range => rfl
+
 /-- Follow handles back to the objects containing them. Each nonempty
 round adds at least one new object root, even when states form a cycle. -/
 def Store.handleContainers (s : Store) (o : ObjId) : List ObjId :=
@@ -416,7 +436,7 @@ def Machine.handlesConfined {P : Type} (m : Machine P) (y : StrandId) (os : List
       | .constant _ => false) &&
     (m.strands.all fun st => y.isPrefixOf st.id ||
       !(st.reach.holding.contains o || st.mode.begun o || st.result.any fun h => h.handleList.contains o)) &&
-    (m.endedByHost || !(m.ended.any fun h => h.handleList.contains o))
+    (m.endedByHost || !(m.ended.any fun hs => (hs.flatMap Held.handleList).contains o))
 
 /-- A callee can decide a fresh cell without a cell in its signature.
 The creating origin alone does not confine a handle in shared state:
@@ -498,18 +518,23 @@ def LaunchesFitIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q)
         u.use.cell? = some i →
         ∃ q, u.place = some q ∧ cl.NamedBy (den f.origin (m₀.counts f.origin).sites) k q
 
+/-- A waiting row below a member is marked at that member's index,
+including a member run in order [PAR-1, WAIT-1]. -/
+def WaitingRowsIn {C P Q : Type} [Code C P] (c : C) (V : Views Q) (env : Env) (m : Machine P) : Prop :=
+  ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
+      (accs : List RowEvent) (ctl : Control P) (y : StrandId) (k : MemberKey),
+    PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
+    st.frames = f :: callers →
+    execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs ctl → ctl.waits = true →
+    (y, k) ∈ m₀.members → y <+: f.origin → ((V k.origin k.site).member k.index).mayWait = true
+
 /-- What the rows and the calls below a member give of its waits, at every
 machine that the execution reaching `m` passes. A waiting step requires a view
 that contains one [PAR-1, WAIT-1], and each external word read or claim requires a
 call boundary reaching a one-word cell. -/
 def WaitsInViewIn {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views Q) (env : Env)
     (m : Machine P) : Prop :=
-  (∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
-      (accs : List RowEvent) (ctl : Control P) (y : StrandId) (k : MemberKey),
-    PassesThrough c env m m₀ → st ∈ m₀.strands → st.mode = .run → st.pending = [] →
-    st.frames = f :: callers →
-    execRow st.reach (Code.rowAt c f.point f.act) m₀.store [] = .ok s' accs ctl → ctl.waits = true →
-    (y, k) ∈ m₀.members → y <+: f.origin → ((V k.origin k.site).member k.index).mayWait = true) ∧
+  WaitingRowsIn c V env m ∧
   ∀ n, PassesThrough c env m n → wordCallsIn J V n = true
 
 /-- What chapter 12's statements take of the sites besides the effect cover
@@ -592,6 +617,20 @@ def LocalTo (stores : List Store) (act : ActId) (redirect : List (CellPlaces × 
       ∃ s ∈ stores, ∃ (name : String) (h : Held), s.root? (.binding act name) = some h ∧
         ∃ t ∈ h.places, t.covers p = true
 
+/-- Whether place `p` is one a frame of activation `act` may name, its
+references read in `stores` (`LocalTo`): a binding's place of the
+activation, one under a member's copy, or one under a place that what a
+binding of the activation holds selects. -/
+def localB (stores : List Store) (act : ActId) (redirect : List (CellPlaces × Place)) (p : Place) : Bool :=
+  match p.root with
+  | .binding a _ =>
+    a == act || redirect.any (fun x => x.2.covers p) ||
+      stores.any fun s => s.roots.any fun (r, _) =>
+        match r with
+        | .binding a' _ => a' == act && (s.root? r).any fun h => h.places.any (·.covers p)
+        | _ => false
+  | _ => true
+
 /-- A host supplies values, both as its outcome and through its arguments
 [HOST-3, REF-3]. Only the entries paired with actual destinations reach the
 store, as in `applyControl` and `produceStep`. -/
@@ -608,11 +647,15 @@ def Control.receivesValue {P : Type} (env : Env) (m : Machine P) (o : StrandId) 
   | .create .word _ v _ _ => v.handles.isEmpty
   | _ => true
 
-/-- A reference binding belongs to this activation [REF-3]. A claim can
-leave the word alone or update its verdict. It cannot publish a reference
-or handle for a later claim to recover [SHARE-3]. -/
-def RowEvent.validOrigin (act : ActId) : RowEvent → Bool
-  | .refBind (.binding a _) _ _ => a == act
+/-- A row puts a reference in a binding of its activation, or, as a member of
+an overlap site does with a reference variable of the statement around it, in
+one of another activation `a`, where every place the reference names is one
+`a` could name in the store `s` before the row: so it names nothing that ends
+before `a` does [REF-3, PAR-1]. A claim can leave the word alone or update its
+verdict. It cannot publish a reference or handle for a later claim to recover
+[SHARE-3]. -/
+def RowEvent.validOrigin (s : Store) (act : ActId) : RowEvent → Bool
+  | .refBind (.binding a _) ts b => a == act || (ts ++ b.places).all (localB [s] a [])
   | .refBind _ _ _ => false
   | .access a value => !a.claim || match a.place.root, value with
     | .word _, none => true
@@ -714,7 +757,7 @@ reference forwarded within the row still names a place under an original
 selection. Its own write cannot justify that selection [REF-1, WAIT-3]. -/
 def RowSources {P : Type} (env : Env) (m : Machine P) (st : Strand P) (f : Frame P)
     (evs : List RowEvent) (ctl : Control P) : Prop :=
-  ctl.receivesValue env m f.origin = true ∧ evs.all (RowEvent.validOrigin f.act) = true ∧
+  ctl.receivesValue env m f.origin = true ∧ evs.all (RowEvent.validOrigin m.store f.act) = true ∧
   HandleSources m st f (RowEvent.accesses evs) ctl.guardWords ∧
   ctl.handleSelected m (SelectsHandle m.store st f (ReadIn (RowEvent.accesses evs))) ∧
   ∀ p ∈ RowEvent.places evs ++ ctl.places ++
@@ -769,14 +812,14 @@ def Machine.joinsLater {P : Type} (m : Machine P) (s : StrandId) : Bool :=
   m.strands.any fun x => x.mode.joins s || x.frames.any fun f => f.children.contains s
 
 /-- The machine holds the handles of `o` in its store, in unjoined results
-and in the status a context delivers. Each unfinished atomic statement on
+and in all results a context delivers. Each unfinished atomic statement on
 `o` also holds one [EXEC-2]. A host termination supplies an external status
 [HOST-2] and leaves all these holders in place. -/
 def handlesHeld {P : Type} (m : Machine P) (o : ObjId) : Nat :=
   (m.store.roots.flatMap fun x => x.2.handleList).count o +
     ((m.strands.filter fun st => m.joinsLater st.id).flatMap fun st =>
       st.result.toList.flatMap Held.handleList).count o +
-    (if m.endedByHost then 0 else (m.ended.toList.flatMap Held.handleList).count o) +
+    (if m.endedByHost then 0 else (returnedHandles m.ended).count o) +
     (m.strands.filter fun st => st.holding.contains o || st.mode.begun o).length
 
 /-- Each live object's count of handles is the handles of it the machine
@@ -1094,20 +1137,37 @@ def ObligationsSound {C P Q : Type} [Code C P] (c : C) (J : Judges Q) (V : Views
       ∀ (i : Nat) (e : Event) (a : Access), n.trace[i]? = some e → y <+: e.origin →
         e.kind = .access a → n.objectReleaseAt i = false → EnclosingCover V den n y a
 
+/-- The record installed at offset k of the new members, before any
+later launch can extend the list. -/
+def OrderedMember {P : Type} (m after : Machine P) (o y : StrandId) (k : Nat) : Prop :=
+  after.members[m.members.length + k]? = some (y, ⟨o, (m.counts o).sites, k, false⟩)
+
+/-- Until the first turn of this frame, earlier members may run and leave
+cleanup pending. No step starting with this frame ready belongs to the prefix,
+even if the step emits no event and leaves the point unchanged. -/
+inductive BeforeMember {C P : Type} [Code C P] (c : C) (env : Env) (s : StrandId)
+    (stack : List (Frame P)) : Machine P → Machine P → Prop where
+  | here (m : Machine P) (st : Strand P) : m.strand? s = some st → st.frames = stack →
+      st.pending = [] → st.mode = .run → BeforeMember c env s stack m m
+  | earlier (m u n : Machine P) (src : StepSource) (st : Strand P) (above : List (Frame P)) :
+      m.strand? s = some st → st.frames = above ++ stack → (above ≠ [] ∨ st.pending ≠ []) →
+      stepAt c env m src = some u → BeforeMember c env s stack u n → BeforeMember c env s stack m n
+
 /-- What part L2 gives of each cell a site lists, from the construct table's
 dataflow [PAR-4], with `T` the values of each cell's type: a write of the
 cell is the row applied to the value read from it and to a value that reads
 no cell the members accumulate, or the one mark, and a read of the cell
 reaches only those writes. Stated of the machine: in an execution that
-overlaps nothing, member `k` of a site, from before its first event until it
+overlaps nothing, member `k` of a site, from its first turn until it
 returns, executed alone once with the cell holding `w₁` and once with it
 holding `w₂`, any two values its copy may start from (`Family.Starts`), makes
 the same events, leaves every place apart from the cell the same, and leaves
 the cell as its family says (`Family.Leaves`). Of a family of cells it varies
 one cell at a time. It is a fact of the code, not
 of one execution: it runs a member apart from the execution that reaches its
-site. For `SiteCode`, `siteCode_cellsAccumulate` proves this because its
-sites list no cells. -/
+site. For `SiteCode` it is owed (#2152): `siteCode_touchesAccumulate` gives
+which statements touch a listed cell, and `follow_runs` compares the runs once
+each step is known to be one of those or to touch none. -/
 def CellsAccumulate {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop) : Prop :=
   ∀ (env : Env) (m m₀ m₁ m₂ : Machine P) (st st₁ : Strand P) (f g : Frame P)
       (callers rest : List (Frame P)) (s' : Store) (accs : List RowEvent)
@@ -1116,7 +1176,9 @@ def CellsAccumulate {C P : Type} [Code C P] (c : C) (T : Place → Owned → Pro
     Reaches c env.inOrder (Machine.start c) m → m.strand? st.id = some st → st.mode = .run →
     st.pending = [] → st.frames = f :: callers →
     execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s' accs (.overlap members cells next) →
-    stepBy c env.inOrder m st.id = some m₀ → Reaches c env.inOrder m₀ m₁ →
+    stepBy c env.inOrder m st.id = some m₀ →
+    OrderedMember m m₀ f.origin g.origin k →
+    BeforeMember c env.inOrder st.id (g :: rest) m₀ m₁ →
     m₁.strand? st.id = some st₁ → st₁.frames = g :: rest →
     g.origin = f.origin ++ [(m.counts f.origin).started + k] → g.act = (g.origin, 0) →
     (∀ e ∈ m₁.trace.toList, ¬ g.origin <+: e.origin) →
@@ -1196,8 +1258,8 @@ reaching `m` passes, is of a lawful family at its type's values and holds, as
 the strand that reaches the site reaches it, a value of that type (part L3). An
 element of a family may hold nothing: the row need not know which elements an
 array has (`MemberSite.Uses`).
-`siteCode_cellsLawfulIn` proves this for every `SiteCode` by the absence
-of listed cells. -/
+For `SiteCode` it is owed (#2186); the laws of each listed cell's family are
+proved (`Varied.family_lawful`). -/
 def CellsLawfulIn {C P : Type} [Code C P] (c : C) (T : Place → Owned → Prop) (env : Env)
     (m : Machine P) : Prop :=
   ∀ (m₀ : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store)
@@ -1315,7 +1377,7 @@ theorem MemberSite.targets_none {b : MemberSite P} (none_ : b.cells = []) {c : C
 
 /-- Change only the initial copies. Include the actual launch verbatim:
 rewriting an unchanged binding can reorder the store's roots. A family's copy
-keeps the place of each element's value, which the member may write. -/
+keeps each element's payload slot. A map entry can exist but refuse a scalar write. -/
 def MemberSite.CopyStarts (b : MemberSite P) (T : Place → Owned → Prop) (y : StrandId)
     (s : Store) : Prop :=
   (s = b.start.store ∨ ∃ init : Nat → Option Held,
@@ -1324,7 +1386,7 @@ def MemberSite.CopyStarts (b : MemberSite P) (T : Place → Owned → Prop) (y :
   ∀ x : CellPart, x.In b.cells →
     let w := s.get? (x.copy (y, 0))
     x.family.Starts (T x.cell) w ∧ (w = none ∨ ∃ v, w = some (.owned v) ∧ T x.cell v) ∧
-      (x.sub = [] ∨ s.placeExists (x.copy (y, 0)) = true)
+      (x.sub = [] ∨ s.placeExists (x.copy (y, 0)) = true ∧ s.selectsEntry (x.copy (y, 0)) = none)
 
 /-- A child leaves the starter's target alone. For an access under its
 own copy, putting the suffix back on the original cell and then reaching
@@ -1806,11 +1868,11 @@ def TerminatedFollowsInOrder : Prop :=
     HostTerminated m →
     ∃ (u : Machine P) (status : Held) (env' : Env) (m' n : Machine P) (late merged : List Event),
       Reaches c env (Machine.start c) u ∧ ¬ HostTerminated u ∧ stepAt c env u .terminate = some m ∧
-      m.ended = some status ∧ history m.trace = history u.trace ++ [Event.termination status] ∧
+      m.ended = some [status] ∧ history m.trace = history u.trace ++ [Event.termination status] ∧
       MemberReordering u env env' ∧
       Reaches c (env'.inOrder.terminatedAt m'.hostDone status) (Machine.start c) m' ∧
       stepAt c (env'.inOrder.terminatedAt m'.hostDone status) m' .terminate = some n ∧
-      n.ended = some status ∧ history n.trace = history m'.trace ++ [Event.termination status] ∧
+      n.ended = some [status] ∧ history n.trace = history m'.trace ++ [Event.termination status] ∧
       (∀ e ∈ late, AfterIncomplete u e.origin) ∧ Merge (history m'.trace) late merged ∧
       HostOrderAdmits u merged (history u.trace)
 

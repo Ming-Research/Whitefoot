@@ -68,8 +68,9 @@ private theorem unkeyed {store : Store} {act : ActId} {val v : Valuation} {offse
 /-- Independent of the interpretation of the obligation: use only the
 operands and the last conjunct of the test, evaluated on the actual machine. -/
 theorem direct (env : Env) :
-    ProvesHolds secondCaseLowered env secondCaseCells secondCasePr { node := some } valuation := by
+    FrameAnswersThroughout secondCaseLowered env secondCaseCells secondCasePr { node := some } valuation := by
   intro m s strand f fn j run point v keys q yes
+  apply Query.answer_of_holds
   have hp : f.point = (fn, j) := Option.some.inj point
   obtain ⟨prior, ex⟩ := ReadyArrivalsProof.execution_of_reaches run.1
   obtain ⟨st, a, _, _, h⟩ := arrival run ex
@@ -83,8 +84,9 @@ theorem direct (env : Env) :
     cases q with
     | ltLen offset base =>
       simp only [boundOperands, Bool.and_eq_true] at read
-      obtain ⟨hi, hl⟩ := unkeyed (store := m.store) (act := f.act) read.2 keys
-      simpa only [Query.holds, hi, hl] using holds
+      obtain ⟨hi, hl⟩ := unkeyed (store := m.store) (act := f.readAct) read.2 keys
+      simp only [Query.holds, hi, hl]
+      exact holds
     | _ => simp [boundOperands] at read
 
 private theorem bound_eq (h : isBound o = true) :
@@ -156,7 +158,8 @@ theorem agrees (env : Env) :
       secondCasePr secondCaseCells valuation := by
   intro m s strand f run prior ex fn j st a aligned b q o hb yes ho holds v keys
   obtain ⟨rfl, offset, base, rfl, hi, hlen, names⟩ := operands run ex aligned hb yes ho
-  obtain ⟨sameOffset, sameLength⟩ := unkeyed (store := m.store) (act := f.act) names keys
+  obtain ⟨sameOffset, sameLength⟩ := unkeyed (store := m.store) (act := f.readAct) names keys
+  have hlen : lenOf secondCaseCells (valuation m f) m.store f.readAct base = some 4 := hlen
   have cmp : Holds secondCaseRelSetting (a.frameOf st)
       (.rel (.cmp .lt (.name "i") (.lit 64 false 4))) := holds (by simp)
   have lt : Int.ofNat (valuation m f offset) < 4 :=
@@ -166,10 +169,16 @@ theorem agrees (env : Env) :
   exact lt
 
 theorem answers (env : Env) :
-    ProvesHolds secondCaseLowered env secondCaseCells secondCasePr { node := some } valuation :=
+    FrameAnswersThroughout secondCaseLowered env secondCaseCells secondCasePr { node := some } valuation :=
   provesHoldsOfCover Lowered Pt String secondCaseStateSetting reading secondCaseLowered env
     secondCaseCells secondCaseProg secondCaseDerives noHeads secondCaseStateAt some valuation secondCasePr
     secondCase_fromState (covered env) (sound env) (agrees env)
     (localValuesSound_noHeads _ _ _ _ _ _ _) (headersAgree_noHeads _ _ _ _ _ _ _ _ _)
+
+/-- In particular, the same program meets the premise for executions
+up to their first overlap. -/
+theorem answersInOrder (env : Env) :
+    ProvesHolds secondCaseLowered env secondCaseCells secondCasePr { node := some } valuation :=
+  fun m _ => answers env m
 
 end SecondCaseRuns.LoweredWalk
