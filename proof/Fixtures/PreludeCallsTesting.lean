@@ -506,6 +506,39 @@ private def starterClear (overlap copied : Bool) : Option (Bool × Bool) := do
 #guard starterClear true false == some (false, true)
 #guard starterClear true true == some (true, true)
 
+/-- The entry's argument reaches the older caller's window. Only the
+entry has a frame. Clearing the window ends the entry's empty capture
+without leaving a notification for the storage owner. -/
+private def entryMemberClear (parallel : Bool) : Option Bool := do
+  let w := here "w"
+  let initial := window 2 0 []
+  let entry : EntryStart := { caller := [("w", initial)], args := [("p", .ref w)] }
+  let param := Place.binding entry.act "p"
+  let old := Place.binding entry.act "old"
+  let env : Env := { overlap := fun _ _ => parallel }
+  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+      [{ id := "clear", name := "clear", types := [slotsTy 2, u8] }] fun ds i act =>
+    match ds, i with
+    | _, 0 => .write old (.range w.run []) <|
+        .finish (.overlap [(.source 1, [])] [] (.source 3))
+    | [d], 1 =>
+      let arg : Actual PC := ⟨.ref [⟨.binding "p", []⟩], fun k => .read param k⟩
+      d.invoke [arg] (Place.binding act "result") (.source 2)
+    | _, _ => .finish (.ret [.unit])
+  let start := Machine.startAt (Code.entry c) [] entry
+  let launched ← stepBy c env start []
+  let s : StrandId := if parallel then [0] else []
+  let entered ← stepBy c env launched s
+  let cleared ← stepBy c env entered s
+  let [b] := boundaries cleared.trace | none
+  guard (entered.liveWindows s [] == [entry.act] && refValid entered.trace old.root)
+  guard (b.direct && b.operation == some .clear && b.operands == [w] && b.receivers.isEmpty)
+  return cleared.memberWindows.isEmpty && !refValid cleared.trace old.root &&
+    cleared.store.get? w == own initial && cleared.store.get? param == some (.ref w)
+
+#guard entryMemberClear false == some true
+#guard entryMemberClear true == some true
+
 /-- A helper takes the only slot. The starter waits through consumption
 and sees the final length when the helper returns to the member. -/
 private def starterTake (overlap : Bool) : Option (Bool × Bool) := do

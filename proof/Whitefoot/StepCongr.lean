@@ -104,19 +104,6 @@ theorem StoreLike.windows [Code C P] (h : StoreLike s t) {u v : Store} (post : S
     simp only [windowChange, extents]
   cases fs <;> simp only [windowBoundary, windowApplication, operands, changes, h.windowStarter, funext h.windowHolders]
 
-theorem StoreLike.liveWindows (h : StoreLike s t) : s.liveWindows = t.liveWindows := by
-  funext o
-  let top := fun (xs : List ActId) =>
-    xs.foldr (fun a n => if a.1 == o then max a.2 n else n) 0
-  have le (k : Nat) : top s.acts ≤ k ↔ top t.acts ≤ k := by
-    simp only [top, top_le, h.acts]
-  have eq : top s.acts = top t.acts := Nat.le_antisymm ((le _).mpr (Nat.le_refl _)) ((le _).mp (Nat.le_refl _))
-  have mem : s.acts.contains = t.acts.contains := by
-    funext a
-    rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem, h.acts]
-  dsimp only [top] at eq
-  simp only [Store.liveWindows, eq, mem]
-
 theorem StoreLike.holds (h : StoreLike s t) (p : Place) : s.holds p = t.holds p := by
   simp only [Store.holds, h.get]
 
@@ -346,6 +333,14 @@ theorem Congr.like (h : R a b) : StoreLike a.store b.store := c.stores.like (c.s
 theorem Congr.origin (h : R a b) (x : StrandId) : a.originOf x = b.originOf x := by
   unfold Machine.originOf
   rcases (c.lookup h x).out with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb⟩ <;> rw [ha, hb] <;> rfl
+
+theorem Congr.liveWindows (h : R a b) (y : StrandId) : a.liveWindows y = b.liveWindows y := by
+  have stacks : a.windowStack y = b.windowStack y := by
+    funext t
+    unfold Machine.windowStack
+    rcases (c.lookup h t).out with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb⟩ <;> rw [ha, hb] <;> rfl
+  funext o
+  simp only [Machine.liveWindows, stacks]
 
 theorem Congr.emitEnd (h : R a b) (act : ActId) :
     R (a.emit s (activationEnd a act)) (b.emit s (activationEnd b act)) := by
@@ -906,7 +901,7 @@ theorem Congr.row [Code C P] (h : R a b) (code : C) (env : Env) (st : Strand P) 
       have stamped : rowStamp code a u { st with steps := k } f callers ctl =
           rowStamp code b v st f callers ctl := by
         unfold rowStamp
-        rw [hb, c.windowMember h, c.memberWindows h, (c.like h).liveWindows, funext (c.like h).windowHolders]
+        rw [hb, c.windowMember h, c.memberWindows h, c.liveWindows h st.id, funext (c.like h).windowHolders]
         have updated : windowChange u { st with steps := k } = windowChange v st := change
         rw [updated]
       rw [hb, stamped]

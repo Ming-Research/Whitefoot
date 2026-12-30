@@ -1019,9 +1019,21 @@ def launchCallers (member : StrandId → Bool) (live : StrandId → List ActId) 
     | a :: [] => (a :: same, outer, receivers)
     | a :: rest => ([a], rest ++ same ++ outer, rest ++ receivers)
 
-def Store.liveWindows (s : Store) (o : StrandId) : List ActId :=
-  let top := s.acts.foldr (fun a n => if a.1 == o then max a.2 n else n) 0
-  ((List.range (top + 1)).reverse.map fun i => (o, i)).filter s.acts.contains
+/-- The entry's caller can own storage without having a frame. Look up
+the actual frames on the running strand and its joining ancestors. In-order
+siblings share a stack, so select only frames of the requested origin. -/
+def Machine.windowStack (m : Machine P) (s t : StrandId) : List (Frame P) :=
+  match m.strand? t with
+  | none => []
+  | some x =>
+    if t == s then x.frames else
+    match x.mode with
+    | .joining .. => x.frames
+    | _ => []
+
+def Machine.liveWindows (m : Machine P) (s o : StrandId) : List ActId :=
+  (List.range (s.length + 1)).flatMap fun i =>
+    ((m.windowStack s (s.take i)).filter fun f => f.origin == o).map Frame.act
 
 def Machine.windowMember (m : Machine P) (o : StrandId) : Bool :=
   m.members.any fun x => x.1 == o
@@ -1052,6 +1064,7 @@ def publishedWindow (member : StrandId → Bool) (live : StrandId → List ActId
     let later := (if waiting.isEmpty then [] else same) ++ outer
     let changes := mergeExtents b.changes (due.filterMap extent)
     let event := { b with
+      caller := g.act
       holders := (g.act :: now).flatMap holders
       changes
       receivers := if waiting.isEmpty then receivers else []
@@ -1061,7 +1074,7 @@ def publishedWindow (member : StrandId → Bool) (live : StrandId → List ActId
 def rowStamp [Code C P] (c : C) (m : Machine P) (after : Store) (st : Strand P)
     (f : Frame P) (fs : List (Frame P)) (ctl : Control P) : WindowStamp :=
   let raw := windowBoundary c m.store after st f fs ctl
-  let event := publishedWindow m.windowMember m.store.liveWindows m.store.windowHolders m.memberWindows
+  let event := publishedWindow m.windowMember (m.liveWindows st.id) m.store.windowHolders m.memberWindows
     (windowChange after st) f.origin fs ctl raw
   { event with localBoundary := raw }
 
