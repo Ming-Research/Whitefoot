@@ -34,13 +34,13 @@ theorem OperandPremises.run_operands_at (given : OperandPremises env start recei
   rw [List.append_assoc, List.cons_append] at listed
   have was : OperandsAt S b priorVals := by
     cases origin with
-    | point _ _ state stands => exact run_operands h hg (standing_run stands) name _ state
+    | point _ _ state stands => exact ReferentVersions.run_operands h hg (standing_run stands) name _ state
     | called _ before _ info initial _ _ _ _ _ _ into state stands first _ _ _ =>
       obtain ⟨call, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads into state
       have well := Formed.accepted_wellFormed R src h.accepts h.reads h.laws _ _ state
       have ok := transfers_formed R src h.accepts h.reads _ initial before transfer
       have grown := (Identities.acts_ok h.laws before initial well ok).2
-      have point := run_operands h hg (standing_run stands) name _ state
+      have point := ReferentVersions.run_operands h hg (standing_run stands) name _ state
       intro w from_ took place _
       obtain ⟨u, hu, cov, keeps⟩ := from_.1
       have old := (transfer_operands h hg name transfer first point u hu cov.1 cov.2.1 cov.2.2.1).1
@@ -123,7 +123,8 @@ theorem RunOrigins.bound_parent (laws : StateLaws σ) (wf : st.WellFormed = true
   simp only [Bool.and_eq_true] at selector
   obtain ⟨⟨⟨some_, known⟩, same⟩, each⟩ := selector
   have type := sameTy_some laws same
-  have reads : st.readsVal ref = true := List.all_eq_true.1 checks.1.1.2 ref List.mem_cons_self
+  have reads : st.readsVal ref = true :=
+    List.all_eq_true.1 checks.1.1.2 ref (List.mem_append_right _ List.mem_cons_self)
   have atRef := ready.divided laws (wellFormed_iff.mp wf) kept
     (ref := ref) List.mem_cons_self reads known (by rw [type, Option.bind_some, refers]; rfl)
   have canon := canon_of_has wf (has_of_tyOf type)
