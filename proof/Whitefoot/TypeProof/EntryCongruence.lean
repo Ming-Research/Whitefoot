@@ -554,7 +554,7 @@ private theorem jumpEq (i : Nat) (label : Option String) (site : Site) :
 
 private theorem matchEq (i : Nat) (block : List Nat) (e : ExprW) (arms : List ArmW) :
     matchTy (inContext es cx) i block e arms = matchTy cx i block e arms := by
-  simp only [matchTy, armNameTy, exprEq, cxInv, cxScope, lookupEq]
+  simp only [matchTy, armNameTy, exprEq, cxInv, cxBounds, cxScope, lookupEq]
 
 private theorem destrEq (i : Nat) (block : List Nat) (site : Site) (q : Modules.Path)
     (binds : List (String × String)) (rest : Bool) (src : PlaceW) :
@@ -592,7 +592,7 @@ private theorem operandFaultsEq (pt : Point) : operandFaults (inContext es cx) p
 
 private theorem statementFaultsEq (pt : Point) (s : StmtW) :
     statementFaults (inContext es cx) pt s = statementFaults cx pt s := by
-  simp only [statementFaults, exprMTEq, cxScope, cxInv, scDecl, tyEq]
+  simp only [statementFaults, exprMTEq, cxScope, cxInv, cxBounds, scDecl, tyEq]
 
 private theorem offsetLiteralsEq (pt : Point) (s : StmtW) :
     checkOffsetLiterals (inContext es cx) pt s = checkOffsetLiterals cx pt s := by

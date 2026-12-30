@@ -1767,7 +1767,7 @@ def matchTy (cx : TCtx) (i : Nat) (scope : List Nat) (e : ExprW) (arms : List Ar
   match st.bind (selection cx.inv e) with
   | some (t, through) =>
     let enumDecl := enumOf cx.inv t
-    if enumDecl.isNone && !t.isInteger then
+    if enumDecl.isNone && !isIntegerTy cx.bounds t then
       emit .semantic (condRej "TYPE-5" 4 e.site ["an enum or an integer type", t.text])
     for a in arms do
       match a.head with
@@ -1896,9 +1896,9 @@ def operandFaults (cx : TCtx) (pt : Point) : ExprW → List Rejection
     | _ => []
 
 /-- A reference scrutinee that selects nothing. -/
-def scrutineeFault (inv : Inventory) (e : ExprW) (m : MT) : Option Rejection :=
+def scrutineeFault (inv : Inventory) (bounds : List Bound) (e : ExprW) (m : MT) : Option Rejection :=
   if (selection inv e m).isSome then none
-  else referenceFault e (fun t => (enumOf inv t).isSome || t.isInteger) (some "an enum or an integer type") m
+  else referenceFault e (fun t => (enumOf inv t).isSome || isIntegerTy bounds t) (some "an enum or an integer type") m
 
 /-- Whether a type is the enum whose value a forwarding construct takes. -/
 def isResult : Ty → Bool
@@ -1913,7 +1913,7 @@ def statementFaults (cx : TCtx) (pt : Point) (s : StmtW) : List Rejection :=
   match s.kind with
   | .ifS e _ _ => ((exprMT cx pt e).bind (referenceFault e (· == Ty.bool) none)).toList
   | .letProp _ e => ((exprMT cx pt e).bind (referenceFault e isResult none)).toList
-  | .matchS e _ => ((exprMT cx pt e).bind (scrutineeFault cx.inv e)).toList
+  | .matchS e _ => ((exprMT cx pt e).bind (scrutineeFault cx.inv cx.bounds e)).toList
   | .ret es =>
     (es.zip cx.sc.d.header.results).flatMap fun x =>
       let returned (u : Ty) : Bool :=

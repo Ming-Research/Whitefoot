@@ -1362,7 +1362,7 @@ theorem matchEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals
   unfold matchTy
   rw [exprEq R L E]
   refine bind_congr' (exprKnown R L E) fun st kst => ?_
-  simp only [lift_inv, selectionEq A kst, armNameTy, lift_sc, R.singleMk]
+  simp only [lift_inv, lift_bounds, selectionEq A kst, armNameTy, lift_sc, R.singleMk]
   cases sel : st.bind (selection cx.inv e) with
   | none => rfl
   | some x =>
@@ -1803,8 +1803,8 @@ theorem operandFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key c
       · rfl
     · rfl
 
-theorem scrutineeFault_eq {ib : Inventory} (A : Agree key ia ib) {e : ExprW} {m : MT} (h : KnownMT key m) :
-    scrutineeFault ia e m = scrutineeFault ib e m := by
+theorem scrutineeFault_eq {ib : Inventory} {bounds : List Bound} (A : Agree key ia ib) {e : ExprW} {m : MT} (h : KnownMT key m) :
+    scrutineeFault ia bounds e m = scrutineeFault ib bounds e m := by
   unfold scrutineeFault
   rw [selection_eq A h]
   rcases m with u | (u | ⟨p, u⟩) | r
@@ -1824,7 +1824,7 @@ theorem statementFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key
   case ifS e inner other => simp only [exprMTEq R L (E e List.mem_cons_self)]
   case letProp x e => simp only [exprMTEq R L (E e List.mem_cons_self)]
   case matchS e arms =>
-    simp only [exprMTEq R L (E e List.mem_cons_self), lift_inv]
+    simp only [exprMTEq R L (E e List.mem_cons_self), lift_inv, lift_bounds]
     have known := exprMTKnown R L (E e List.mem_cons_self)
     generalize exprMT cx (some i) e = m at known ⊢
     cases m with
