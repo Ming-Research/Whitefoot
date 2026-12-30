@@ -131,6 +131,26 @@ example {σ : StateSetting} (st : State σ) (t : RefTarget) (mode : RangeMode) (
       [([.range at_ at_], true)] := by
   rfl
 
+-- The same bare host effect needs distinct treatment for an interval
+-- and a saved prefix, even when both physical argument lists are empty.
+example {σ : StateSetting} (st : State σ) (t : RefTarget) (mode : RangeMode)
+    (at_ : String) (loc : HeaderLoc) :
+    HostCalls.RootWrite st { t with path := [], capture := .interval mode at_ at_ none } { path := [] } ∧
+    ¬ HostCalls.RootWrite st { t with path := [], capture := .saved loc } { path := [] } := by
+  constructor
+  · exact ⟨[.range at_ at_], true, List.mem_cons_self, by intro steps _; rfl⟩
+  rintro ⟨known, whole, mem, force⟩
+  change (known, whole) ∈ [(([] : List RStep), false)] at mem
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+  exact Bool.false_ne_true (force [] rfl)
+
+-- Keep the element ordinal when the original capture has repeated places.
+example {rows : List RowEntry} {e : RowEntry} {d : FormalReads} (b : RunBase) (q : Place)
+    (entry : e ∈ rows) (write : e.cat = .writes) (param : e.path.param = d.parameter)
+    (whole : e.path.steps = []) :
+    ReferentVersions.BelowCut rows d (.range b [q, q] []) (q.below [2]) [1, 2] :=
+  HostCalls.below_whole entry write param whole rfl
+
 -- With no elements the very same cut obligation can hold for an empty row.
 example (d : FormalReads) (h : Held) (root : String) (b : RunBase) (ks : List Place) :
     (∀ p ∈ heldPlaces (.range b [] ks), ∃ path, ReferentVersions.BelowCut [] d h p path) ∧

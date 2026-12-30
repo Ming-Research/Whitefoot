@@ -19,7 +19,8 @@ theorem named_write {σ : StateSetting} {st : State σ} {a : ArrivalAt σ}
     (ref : info.refs.lookup w.1 = some r) (typed : st.tyOf x.1 = some tr)
     (refer : σ.referent tr = some ty) (content : contentIn (evalAll σ v st) x.1 = some g)
     (only : chosenTargets st v x = [t]) (named : NamedValue st v a (st.canon r)) :
-    (∀ q ∈ heldPlaces g, ∃ d ∈ st.locationsOf t x.1, d.root = t.root) ∧
+    (∀ q ∈ heldPlaces g, ∃ d ∈ st.locationsOf t x.1, d.root = t.root ∧
+      ∃ path, pathOf st v t.root x.1 q = some path) ∧
       heldWithin σ st v t x.1 = true := by
   obtain ⟨_, lookup, eq⟩ := actual_ref (st := st) act
   rw [Option.some.inj (lookup.symm.trans ref)] at eq
@@ -37,8 +38,8 @@ theorem named_write {σ : StateSetting} {st : State σ} {a : ArrivalAt σ}
   constructor
   · obtain ⟨_, _, each⟩ := names
     intro q hq
-    obtain ⟨d, hd, root, _⟩ := each q hq
-    exact ⟨d, hd, root⟩
+    obtain ⟨d, hd, root, _, path, _, _, _, placed, _⟩ := each q hq
+    exact ⟨d, hd, root, path, placed⟩
   · refine NamedReference.heldWithin (a := a) (g := g) laws ?_ ?_ (written_ordinary formed mem only)
     · rw [canon]
       exact names
