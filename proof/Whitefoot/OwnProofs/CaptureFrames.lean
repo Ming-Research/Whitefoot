@@ -119,4 +119,134 @@ theorem Account.after_return {m1 : Machine P} {g h : Frame P} {rest : List (Fram
     have both := Paths.account (R := R) (m := m) renewed free after found mem point body state operands frame.update
     exact ⟨_, both.1, both.2, fun _ w => (waits w).elim⟩
 
+
+/-- The running frame cannot also occur lower on any stack or as
+the head of a strand waiting for a host outcome. -/
+theorem running_active {rest : List (Frame P)}
+    (free : R.toRealized.MemberFree) (reach : Reaches R.code R.env (Machine.start R.code) m)
+    (look : m.strand? s = some st) (running : st.mode = .run) (stack : st.frames = f :: rest) :
+    f.act ∉ waitingActs m := by
+  intro waits
+  have top : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
+  obtain ⟨y, mem, atY⟩ := List.mem_flatMap.mp waits
+  have found := strand?_of_nodup (distinct_of_reaches reach).strands mem
+  have plain := free.stack reach found
+  rw [speakers_plain plain] at atY
+  have one (g : Frame P) (hg : g ∈ y.frames) (same : g.readAct = f.act) : st = y :=
+    (same_frame reach look found top hg (same.symm.trans (plain g hg))).1
+  rcases List.mem_append.mp atY with below | host
+  · obtain ⟨g, hg, same⟩ := List.mem_map.mp below
+    have eq := one g (List.mem_of_mem_drop hg) same
+    subst y
+    have nd : (st.frames.map Frame.act).Nodup :=
+      (List.nodup_append.mp (StrandOrigins.everyone reach _ _ look).nodup).1
+    have act := (plain g (List.mem_of_mem_drop hg)).symm.trans same
+    rw [stack, List.map_cons, List.nodup_cons] at nd
+    rw [stack, List.drop_succ_cons, List.drop_zero] at hg
+    exact nd.1 (List.mem_map.mpr ⟨g, hg, act⟩)
+  · cases mode : y.mode <;> simp only [mode, List.not_mem_nil] at host
+    all_goals try contradiction
+    obtain ⟨g, hg, same⟩ := List.mem_map.mp host
+    have head : y.frames.head? = some g := by simpa using hg
+    have eq := one g (List.mem_of_mem_head? (Option.mem_def.mpr head)) same
+    subst y
+    rw [running] at mode
+    contradiction
+
+/-- The two stack changes that take the caller directly from the
+row-end store or add a fresh frame and its arguments there. -/
+inductive Continued (d : RowDone C P Ty) (n : Machine P) (dest : Strand P)
+    (p : P) (rest : List (Frame P)) : Prop where
+  | moved (frames : dest.frames = { d.f with point := p } :: rest) (store : n.store = d.store)
+  | called {callee : Frame P} {entry : P} {args : List (String × Held)} {ds : List Place}
+      (call : d.ctl = .call entry args ds p)
+      (frames : dest.frames = callee :: { d.f with point := p } :: rest)
+      (act : callee.act = (d.f.origin, (d.m.counts d.f.origin).acts))
+      (store : n.store = bindArgs d.store callee.act args)
+
+/-- Supply the actual incoming choices to the row, then transfer the
+very same converted paths to the continuation's stack. In the call
+case the caller is already at its resume point when waiting starts. -/
+theorem Account.continue_row (d : RowDone C P Ty) {rest : List (Frame P)}
+    {dest : Strand P} {p : P} {previous : List (Nat × Nat)}
+    (account : Account d.R.toRealized d.m d.f.act tracks previous (d.R.val d.m d.f))
+    (free : d.R.toRealized.MemberFree)
+    (before : Reaches d.R.code d.R.env (Machine.start d.R.code) d.m)
+    (after : Reaches d.R.code d.R.env (Machine.start d.R.code) n)
+    (step : d.R.Goes d.m (.strand d.strand) n)
+    (stack : d.st.frames = d.f :: rest) (found : n.strand? d.strand = some dest)
+    (move : Continued d n dest p rest) (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p)
+    (shape : CaptureFresh.sourceShape d.b = true)
+    (fresh : ∀ k, d.R.nodeOf p = some (d.fn, k) → ∀ i z, (i, z) ∈ reads → CaptureFresh.freshAt d.b k i = true)
+    (same : ∀ i z w, (i, z) ∈ reads → (i, w) ∈ reads → z = w) :
+    ∃ k G next, d.R.nodeOf p = some (d.fn, k) ∧
+      Account d.R.toRealized n d.f.act (Arrived d k G tracks next) reads next ∧
+      Advances d.R.toRealized d.m n d.f.act (d.R.val d.m d.f) next ∧
+      (d.f.act ∈ waitingActs d.m → d.f.act ∈ waitingActs n → next = d.R.val d.m d.f) := by
+  have top : d.f ∈ d.st.frames := by rw [stack]; exact List.mem_cons_self
+  obtain ⟨G, paths⟩ := account.at_frame (R := d.R) free before d.running.2.2.1 top d.point d.body d.state
+  obtain ⟨k, a, point, edge, state, _⟩ := HostSites.onward d goes
+  obtain ⟨next, frame, _, _, operands, out⟩ :=
+    selected_row_values d edge state shape (fresh k point) same paths.choices
+  let caller := { d.f with point := p }
+  have landed : caller ∈ dest.frames ∧
+      Paths (Arrived d k G tracks next) d.R.tc next n.store (d.R.rootTy dest.frames n.store)
+        d.f.act (TargetIdentities.renew k d.store d.f.act G) d.b a := by
+    cases move with
+    | moved frames store =>
+      rw [frames, store]
+      refine ⟨List.mem_cons_self, ?_⟩
+      unfold SeqRun.rootTy
+      rw [stackRootTy_point d.point point, ← stack]
+      exact out
+    | called _ frames act store =>
+      exact ⟨by rw [frames]; exact List.mem_cons_of_mem _ List.mem_cons_self,
+        Paths.pushed d stack step (List.mem_of_find?_eq_some found) frames act store point top out⟩
+  have both := Paths.account (R := d.R) (m := d.m) (f := caller) landed.2 free after found
+    landed.1 point d.body state operands frame.update
+  have active := running_active (R := d.R) free before d.running.2.2.1 d.running.2.2.2.2.1 stack
+  exact ⟨k, G, next, point, both.1, both.2, fun wait => (active wait).elim⟩
+
+/-- A new callee has no predecessor frame of its activation. Its
+ordinary reads are installed once, using the actual argument bindings. -/
+theorem callee_account (d : RowDone C P Ty) {entry resume : P} {args : List (String × Held)}
+    {ds : List Place} {rest : List (Frame P)} {dest : Strand P} {callee : Frame P}
+    (free : d.R.toRealized.MemberFree)
+    (before : Reaches d.R.code d.R.env (Machine.start d.R.code) d.m)
+    (after : Reaches d.R.code d.R.env (Machine.start d.R.code) n)
+    (ctl : d.ctl = .call entry args ds resume)
+    (stack : d.st.frames = d.f :: rest) (step : d.R.Goes d.m (.strand d.strand) n)
+    (found : n.strand? d.strand = some dest)
+    (frames : dest.frames = callee :: { d.f with point := resume } :: rest)
+    (act : callee.act = (d.f.origin, (d.m.counts d.f.origin).acts))
+    (start : callee.point = entry) (mode : dest.mode = .run)
+    (stored : n.store = bindArgs d.store callee.act args)
+    (starts : ∀ i c, d.R.nodeOf entry = some (i, 0) → d.R.prog[i]? = some c → 0 < c.nodes.length)
+    (same : ∀ i z w, (i, z) ∈ reads → (i, w) ∈ reads → z = w) (prior : Valuation) :
+    ∃ i c next, d.R.nodeOf entry = some (i, 0) ∧ d.R.prog[i]? = some c ∧
+      Account d.R.toRealized n callee.act (FromArgument c n.store callee.act) reads next ∧
+      Advances d.R.toRealized d.m n callee.act prior next ∧
+      (callee.act ∈ waitingActs d.m → callee.act ∈ waitingActs n → next = prior) := by
+  let next := CaptureFresh.renew 0 (fun _ => (none : Option (Loc Ty))) reads prior
+  obtain ⟨i, c, a, point, body, state, paths⟩ :=
+    call_paths d ctl stack step (List.mem_of_find?_eq_some found) frames act stored starts next
+  have comp : CaptureFresh.compatible c 0 reads = true :=
+    CaptureFresh.compatible_of_reads (fun _ _ _ => rfl) same
+  have operands : ∀ x z, (x, z) ∈ reads → next (.at x) = z :=
+    fun _ _ hit => CaptureFresh.formed comp (fun _ => none) prior hit
+  have mem : callee ∈ dest.frames := by rw [frames]; exact List.mem_cons_self
+  have atEntry : d.R.nodeOf callee.point = some (i, 0) := by rw [start]; exact point
+  have account := (Paths.account (R := d.R) (m := d.m) (old := next) paths free after found mem
+    atEntry body state operands (.inl rfl)).1
+  have absent (y : Strand P) (hy : y ∈ d.m.strands) (g : Frame P) (hg : g ∈ y.frames) :
+      g.readAct ≠ callee.act := by
+    rw [free.acts _ before y hy g hg, act]
+    exact Hold.act_ne_called d.reached hy hg _
+  refine ⟨i, c, next, point, body, account, ?_, ?_⟩
+  · intro t y g look member eq
+    rw [speakers_plain (free.stack before look)] at member
+    exact (absent y (List.mem_of_find?_eq_some look) g member eq).elim
+  · intro _ waits
+    exact (running_active (R := d.R) free after found mode frames waits).elim
+
 end Kernel.CaptureArrival
