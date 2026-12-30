@@ -151,4 +151,55 @@ theorem RowStart.returned_range {base : RunBase} {es keys : List Place} {alive :
   rw [same]
   exact slots z hz
 
+/-- If no write through this root covers the slot, an overlapping
+write is strictly below it. The returned parent then still holds
+an aggregate or a keyed value, even if the slot's children changed. -/
+theorem returned_observed_edit {base : RunBase} {es keys : List Place} {el : σ.Ty}
+    {z : Place} (ret : CallReturned σ st info v a b params result)
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (mode : d.mode.isSome = true) (whole : [] ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false)
+    (elem : σ.element ty = some el) (hz : z ∈ es)
+    {p : Place} (listed : (r, p) ∈ callPlaces σ st info v a.store) (hit : p.overlaps z = true)
+    (covered : ∀ q, (r, q) ∈ callPlaces σ st info v a.store → q.covers z = true →
+      (ownedAt b.store z).isSome = true) :
+    ∃ w, ownedAt b.store z = some w ∧ typedHeld σ (.owned w) el = true := by
+  have occupied : (ownedAt b.store z).isSome = true := by
+    by_cases over : ∃ q, (r, q) ∈ callPlaces σ st info v a.store ∧ q.covers z = true
+    · obtain ⟨q, mem, covers⟩ := over
+      exact covered q mem covers
+    have noneOver : ∀ q, (r, q) ∈ callPlaces σ st info v a.store → q.covers z = false :=
+      fun q mem => Bool.eq_false_iff.mpr fun covers => over ⟨q, mem, covers⟩
+    have below : z.covers p = true := by
+      simpa only [Place.overlaps, noneOver p listed, Bool.false_or] using hit
+    have strict : z ≠ p := by
+      intro eq
+      exact over ⟨p, listed, by rw [eq, covers_self]⟩
+    rcases (returned_of (u := v) rfl rfl rfl ret).own r p listed z below strict noneOver with
+      ⟨_, _, _, _, _, found, _⟩ | ⟨_, _, _, found, _⟩
+    · exact Option.isSome_iff_exists.mpr ⟨_, found⟩
+    · exact Option.isSome_iff_exists.mpr ⟨_, found⟩
+  obtain ⟨w, found⟩ := Option.isSome_iff_exists.mp occupied
+  exact ⟨w, found, returned_observed_slot ret formal cap root type mode whole elem hz found⟩
+
+/-- Apply the whole observation to the changed version. Only writes
+covering a slot need a separate occupancy argument. -/
+theorem RowStart.returned_observed_range {base : RunBase} {es keys : List Place} {alive : String → Prop}
+    (S : RowStart known body act st a) (laws : StateLaws σ)
+    (selected : RowsSelected σ st body.row) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (ret : CallReturned σ st info v a b params result)
+    (before : AtFormals st v (ValueAt σ body.row alive a.store))
+    (formal : st.formal? r = some d) (cap : a.capture d = some (.range base es keys))
+    (root : st.rootVer r = some old) (type : st.tyOf old = some ty)
+    (next : (callWritten σ st info).rootVer r = some new)
+    (changed : contentIn (evalAll σ (v.supply (newInputs st (callWritten σ st info) (rootContent st b)))
+      (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old)
+    (mode : d.mode.isSome = true) (whole : [] ∈ d.regions σ (frozenIndex st a.entry (a.inputs d) d) false)
+    (covered : ∀ z ∈ es, ∀ q, (r, q) ∈ callPlaces σ st info v a.store → q.covers z = true →
+      (ownedAt b.store z).isSome = true) :
+    ReferentThere σ b.store ty (.range base es keys) := by
+  refine S.returned_range laws selected formed cover ret before formal cap root type next changed ?_
+  intro el elem z hz p listed hit
+  exact returned_observed_edit ret formal cap root type mode whole elem hz listed hit (covered z hz)
+
 end Kernel.ReferentVersions
