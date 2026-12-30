@@ -119,6 +119,18 @@ example {rows : List RowEntry} {d : FormalReads} {h : Held} {q : Place}
     ReferentVersions.Tracked rows (fun _ => False) root d :=
   HostCalls.tracked_of_places (arg := .ref q ks) (by simp [heldPlaces]) cuts
 
+-- A saved location still contributes one prefix. An empty prefix
+-- here does not assert that the entire root is written.
+example {σ : StateSetting} (st : State σ) (t : RefTarget) (loc : HeaderLoc) :
+    st.targetSteps { t with path := [], capture := .saved loc } [] = [([], false)] := by
+  rfl
+
+-- Equal bounds retain a complete interval path even with no elements.
+example {σ : StateSetting} (st : State σ) (t : RefTarget) (mode : RangeMode) (at_ : String) :
+    st.targetSteps { t with path := [], capture := .interval mode at_ at_ none } [] =
+      [([.range at_ at_], true)] := by
+  rfl
+
 -- With no elements the very same cut obligation can hold for an empty row.
 example (d : FormalReads) (h : Held) (root : String) (b : RunBase) (ks : List Place) :
     (∀ p ∈ heldPlaces (.range b [] ks), ∃ path, ReferentVersions.BelowCut [] d h p path) ∧

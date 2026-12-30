@@ -167,7 +167,6 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
       ∀ e ∈ params, ∀ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee →
       ∀ x, info.actualWrite state.canon (e.name, region) = some x →
       ∀ t, chosenTargets state v x = [t] → ∀ d, state.formal? t.root = some d →
-        (heldPlaces e.held = [] → ∃ region, region ∈ d.writes) ∧
         ∀ p ∈ heldPlaces e.held, attributedWrite state a1 t.root p = true) :
     HostWriteSources (R := R) (src := src) st pre (R.reading src made earlier s g) inputs info a1 out params := by
   obtain ⟨formed, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
@@ -178,9 +177,14 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
   intro state v hv cov e he region listed x actual _ _ t only _
   refine ⟨fun _ => namesAtStart, ?_⟩
   intro d formal
-  obtain ⟨empty, attr⟩ := writers v hv cov e he region listed x actual t only d formal
+  have attr := writers v hv cov e he region listed x actual t only d formal
+  have write : x ∈ callWrites (R.setting src) info (st.applyAll pre).canon :=
+    List.mem_filterMap.mpr ⟨_, listed, actual⟩
+  have chosen : t ∈ chosenTargets (st.applyAll pre) v x := by rw [only]; exact List.mem_cons_self
+  have empty := host_writer h covered free (soFar_before so row.before) row.ready at_ write
+    (List.mem_filter.mp chosen).1 formal
   exact formal_source_at_host h covered free (soFar_before so row.before) filled cuts edge
-    (CallWriteApart.formed_roots formed) hv cov formal empty attr
+    (CallWriteApart.formed_roots formed) hv cov formal (fun _ => empty) attr
 
 /-- Replay before deriving separation, lookup preservation and formal
 observations. The latter use the caller's trace and the same replayed

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
 import Whitefoot.DescribeProof.Returns.FormalWrites
 import Whitefoot.DescribeProof.CallWriteApart
 
@@ -10,6 +11,78 @@ open StateProof ReferentVersions
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
   {start : EntryStart} {received : start.Formed} {earlier : List (Machine SourcePt)}
   {s : StrandId} {made : Machine SourcePt} {g : Frame SourcePt}
+
+/-- Even a saved target or a capture with no matching parent contributes
+a prefix. An empty physical range does not erase that prefix. -/
+theorem capture_step {σ : StateSetting} (st : State σ) (n : Nat) (t : RefTarget) :
+    ∃ x, x ∈ st.captureSteps n t := by
+  induction n generalizing t with
+  | zero => exact ⟨none, List.mem_cons_self⟩
+  | succ n ih =>
+    have below (xs : List RefTarget) (steps : List RStep) :
+        ∃ x : Option (List RStep), x ∈ (match xs with
+          | [] => [none]
+          | us => us.flatMap fun u => (st.captureSteps n u).map (fun path => Option.map (· ++ steps) path)) := by
+      cases xs with
+      | nil => exact ⟨none, List.mem_cons_self⟩
+      | cons u us =>
+        obtain ⟨x, hx⟩ := ih u
+        exact ⟨_, List.mem_flatMap.mpr ⟨u, List.mem_cons_self, List.mem_map_of_mem hx⟩⟩
+    rw [State.captureSteps]
+    split <;> first | exact ⟨_, List.mem_cons_self⟩ | exact below _ _
+
+/-- A formal selected by a host write contributes a caller write even
+when its capture has no elements. Use the static path of the actual node
+before resolving any physical writes. -/
+theorem host_writer (h : DescribePremises w permits src env start received)
+    (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received made earlier)
+    (ready : Ready made s g)
+    {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (at_ : ArgumentsAt R src made earlier s g q pre info post st inputs a1 out)
+    {x : String × RowRegion} {t : RefTarget} {d : FormalReads}
+    (write : x ∈ callWrites (R.setting src) info (st.applyAll pre).canon)
+    (target : t ∈ (st.applyAll pre).targetsOf (st.applyAll pre).nodes.length x.1)
+    (formal : (st.applyAll pre).formal? t.root = some d) :
+    ∃ region, region ∈ d.writes := by
+  letI := R.bodyTypes src
+  have origin : Origin R src made earlier s g.readAct (SPt.of g.point) st
+      (R.reading src made earlier s g) inputs :=
+    .inr ⟨g, rfl, rfl, .point st inputs at_.state ⟨_, at_.traced, .inl rfl⟩⟩
+  obtain ⟨caller, hg, name, _⟩ := origin_row h covered free so origin
+  have runs := h.runsAt free (newest_reached so.execution)
+  obtain ⟨i, j, body, fn, b, n, o, node⟩ :=
+    OwnWriteApart.nodeRow_of runs (h.rowsApart free so.inOrder) ready
+  have key := (h.callees.functions g.point i j node.node).source caller hg name
+  have boundary : boundaryOf (R.functions src) caller.name = some fn.boundary := by
+    rw [key, boundaryOf, (ViewsProof.viewAt_some node.view).1]
+    rfl
+  have listed := continuation_listed at_.into at_.state
+  have all := h.callWrites _ _ _ listed g.point rfl i j node.node
+  unfold contributedPaths at all
+  rw [node.view] at all
+  obtain ⟨ref, region⟩ := x
+  have per := List.all_eq_true.mp all (ref, region) write
+  have each := List.all_eq_true.mp per t target
+  simp only [formal, Option.any_eq_true, List.all_eq_true] at each
+  obtain ⟨_, _, paths⟩ := each
+  let state := st.applyAll pre
+  obtain ⟨part, member⟩ := capture_step state (state.nodes.length + 1) t
+  have present : ∃ z, z ∈ state.targetSteps t [] := ⟨_, List.mem_map_of_mem member⟩
+  obtain ⟨⟨known, whole⟩, mem⟩ := present
+  obtain ⟨path, hp, aligned⟩ := List.any_eq_true.mp (paths (known, whole) mem)
+  obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hp
+  obtain ⟨contributes, writes⟩ := List.mem_filter.mp hy
+  have root : y.path.root = .refParam d.parameter := beq_iff_eq.mp (Bool.and_eq_true_iff.mp aligned).1
+  obtain ⟨a, ha, category, cuts⟩ :=
+    ViewsProof.exhibited_cut (self := fn.boundary) node.bound contributes root
+  obtain ⟨e, he, stated, len, path⟩ := ViewsProof.entry_states node.eff2 ha
+  have param : e.root = d.parameter := SRoot.refParam.inj
+    ((congrArg CodePath.root (path.symm.trans (cuts e.steps.length len).2)).trans root)
+  obtain ⟨r, hr, _⟩ := region_of_entry h.static hg name at_.into at_.state formal
+    (caller := fn) boundary he (stated (category.trans writes)) param
+  exact ⟨r, hr⟩
 
 /-- Recover the version path from the actual row selection and the suffix
 of the physical place. This does not use resolution of the host write. -/
