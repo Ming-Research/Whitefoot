@@ -140,4 +140,6 @@ example {a : AState T} {h : Holder T} {l : Loc T}
 #print axioms Kernel.CaptureArrival.callee_account
 #print axioms Kernel.CaptureArrival.Account.suspended
 
+#print axioms Kernel.CaptureArrival.tracked_prefix
+
 end NestedCaptures
