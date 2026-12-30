@@ -263,7 +263,8 @@ def LaunchEnd (t : Store) (events : List RowEvent) (c : Control SourcePt) : Prop
 
 theorem does_start (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (argued : Argued rd fuel nm as ps)
-    (inside : ∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn)
+    (inside : ∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn ∧
+      RowOrigin R src f fn rd f.point.pos written (atomExpr z.2))
     (unborrowed : ∀ z ∈ as, borrowedOutright (atomExpr z.2) = none)
     {a : ArrivalAt (R.setting src)} (along : Along R src m prior s f st0 inputs [] a held)
     (edge : OnEdge R src f st0 (argumentActs ps)) {k : List Held → Row SourcePt}
@@ -445,7 +446,7 @@ theorem launch_goes {w : Witness R} {permits : HostPermits} (h : DescribePremise
         (e := leaving f.point gone (launchEdge (opening f.point) q (argumentActs ps) info)) rfl taken
         (fun _ => ends.last refs) (spent_left h H spent free reach ran ends formed places) h.validity gives H.fn_ edge_
         rfl rfl (rootless.within.opens (roots := gone) rfl) H.started (fun root mem => ?_) ?_ rfl
-        (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) (fun v _ => ?_) found on
+        (((SourcePt.reading_plain rfl).1 f.act).trans H.own.symm) (fun v _ _ => ?_) found on
       · exact nomatch rootless.plain _ mem
       · refine along_follows h.laws writes H.ready H.wellFormed H.formed H.follows along onEdge
           (fun act mem => closed_no_effect (Opening.closed_rootless rootless act mem))

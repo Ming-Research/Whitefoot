@@ -194,17 +194,20 @@ def local_ : Act σ := .declare "k" "k" "w" "k1"
 
 /-! ## What a run is taken of -/
 
-/-- Whether a run of `p` is formed, where `p` reads a version of the type `ty` joined from
-these values. -/
-def ofJoined (ty : T) (inputs : List String) : Bool :=
+/-- Whether a run is formed of a reference `p` that reads a version of the type `ty`: by
+the root's path (`.formRange`), and by the value of `p` (`.slice`). -/
+def ofVersion (ty : T) (version : Ver) : Bool × Bool :=
   let st := start.applyAll (literals [5, 6] ++ [run])
-  let st := (st.addNode "J" (.ver (.joined "J" inputs)) ty).addNode "p" (.val (.read "J" [])) ty
-  st.actsFormed [.formRange "s" "count" "x^" [] arrTy (.interval .contiguous "i" "j" (some "p")) (lit 1)]
+  let st := (st.addNode "J" (.ver version) ty).addNode "p" (.val (.read "J" [])) ty
+  (st.actsFormed [.formRange "s" "count" "x^" [] arrTy (.interval .contiguous "i" "j" (some "p")) (lit 1)],
+    st.actsFormed [.slice "s" "count" "p" .contiguous "i" "j" arrTy (lit 1)])
 
-#guard ofJoined arrTy ["run"]
+#guard ofVersion arrTy (.value "run") == (true, true)
+-- A run of a reference that a join chose is taken by its value only.
+#guard ofVersion arrTy (.joined "J" ["run"]) == (false, true)
 -- One of the inputs has no known place, or the run it is taken of has another type.
-#guard !ofJoined arrTy ["run", "w"]
-#guard !ofJoined (T.ref u64) ["run"]
+#guard ofVersion arrTy (.joined "J" ["run", "w"]) == (false, false)
+#guard ofVersion (T.ref u64) (.value "run") == (false, false)
 
 /-! ## What a loop is entered with -/
 

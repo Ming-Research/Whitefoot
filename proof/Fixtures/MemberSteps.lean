@@ -23,7 +23,7 @@ open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyC
 
 section
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {m n : Machine P} {y : StrandId} {k : MemberKey}
+  {den : Denotes Q} {T : CellDomain} {m n : Machine P} {y : StrandId} {k : MemberKey}
   {st : Strand P}
 
 -- Each transfer must still give its original step result before the turn test.

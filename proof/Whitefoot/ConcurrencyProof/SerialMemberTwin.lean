@@ -238,7 +238,7 @@ theorem row_kind {store : Store} {evs : List RowEvent} {ctl : Control P} {m₂ :
 end solo
 
 section twins
-variable {C P : Type} [Code C P] {c : C} {env : Env} {T : Place → Owned → Prop} {n a a₁ v : Machine P}
+variable {C P : Type} [Code C P] {c : C} {env : Env} {T : CellDomain} {n a a₁ v : Machine P}
   {b : MemberSite P} {z : StrandId} {k : MemberKey} {copies : Store}
 
 /-- A step of a member's run alone from its launch is one of the run compared
@@ -300,7 +300,7 @@ end twins
 /-! ## The running member's step -/
 
 section running
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n n' a₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st t : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 
