@@ -56,7 +56,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
     HasEntry T ∧ TypedAt T v a ∧ t.entriesLength = false ∧
       ((∀ d, T.formal? t.root = some d →
         (d.writes ≠ [] ∧ formalValid T a t.root = true ∧ T.passedKept t.root = true) ∨
-        (WholeCopy T d t ∧ ((heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ []) ∨
+        (WholeCopy d t ∧ ((heldReferenceValid T a v ref = true ∧ T.holdersOf ref ≠ []) ∨
           T.canon ref ∈ madeAfter S [] pre))) →
       (∀ x ∈ g.typedPlaces ty, ∃ u ∈ rootPlaces T a t.root,
         LedFrom (R.setting src) a.store u.1 u.2 x.1 x.2) ∧
@@ -89,7 +89,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   have was := names.1
   refine ⟨entry, was, ordinary, ?_⟩
   intro casesAt
-  refine paths_from_target h.laws entry cover al was settled.at_ ?_ ordinary ?_
+  refine paths_from_target h.laws entry cover al was settled.at_ ?_ ordinary (StateProof.CallWrites.call_rooted called) ?_
   · intro x hx
     rcases settled.places x hx with place | word
     · exact .inl (reached_mem place)
