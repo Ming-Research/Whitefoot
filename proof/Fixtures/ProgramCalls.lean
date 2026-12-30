@@ -1069,3 +1069,44 @@ def directSelection (src : SourceProgram) (tail : Bool) : Option Bool := do
 #guard callVerdicts incomingEntries == some []
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.ReadProgram.Fixtures
+
+/-- [EFF-5] The key-set reference joins before the Entries view is formed.
+Only one incoming edge can supply the set written by fill. -/
+private def joinedKey (conflict : Bool) := bundle
+  ("fn fill(entries: &Entries<u8>, keys: &KeySet) -> result: u64 reads(entries), writes(keys) {\n" ++
+   "  let names = array_filled::<u8, 2>(value: 97_u8);\n" ++
+   "  key_set_insert(keys: keys, key: &names[0_u64..1_u64]);\n  return entries^.len;\n}\n" ++
+   "fn call(m: &ConcurrentHashMap<u8>, first: &KeySet, second: &KeySet, third: &KeySet, pick: Bool) " ++
+   "-> result: u64 reads(m), reads(first), " ++
+   (if conflict then "" else "reads(third), ") ++ "writes(second) {\n" ++
+   "  let which = first;\n  if pick { set which = " ++ (if conflict then "second" else "third") ++
+   "; }\n  return fill(entries: &m^[which^], keys: second);\n}\n" ++
+   "fn main() -> result: unit pure { return unit; }\n")
+
+private def expectComparison (src : SourceProgram) (expected : List String) : IO Unit :=
+  let got := callVerdicts src
+  let errors := typingRefusals src
+  Kernel.Modules.Fixtures.Forms.demand <|
+    if errors.isEmpty && got == some expected then []
+    else [s!"typing {errors}, calls {reprStr got}, expected {expected}"]
+
+#eval expectComparison (joinedKey false) []
+#eval expectComparison (joinedKey true) ["EFF-5 fill(entries: &m^[which^], keys: second);"]
+
+/-- [FN-2, EFF-5] The same call span occurs twice. Only the instance with
+first = 1 compares a read and a write of the same element. -/
+private def twoOffsets (other : Nat) : SourceProgram :=
+  let source := include_str "../../tests/conformance/cases/eff5-neg-one-argument-index-positions.wf"
+  processBundle (((source.splitOn "fn main").headD "") ++
+    "fn run<const first: u64>() -> result: unit pure {\n" ++
+    "  let values = array_filled::<u8, 4>(value: 1_u8);\n" ++
+    "  copy_within(values: &values, i: first, j: 1_u64);\n  return unit;\n}\n" ++
+    "fn main() -> status: ExitStatus pure {\n  run::<0>();\n  run::<" ++ toString other ++
+    ">();\n  return exit_status(code: 0_u8);\n}\n")
+
+#eval expectComparison (twoOffsets 2) []
+#eval expectComparison (twoOffsets 1) ["EFF-5 copy_within(values: &values, i: first, j: 1_u64);"]
+
+end Kernel.ReadProgram.Fixtures
