@@ -133,6 +133,38 @@ private def nine : Owned := .int 8 false 9
 -- All logical elements are present, with an extra occupied physical slot.
 #guard ((WindowLayout.machine true).view (physical 2 3 2 [some nine, some nine, some seven])).isNone
 
+/-- The two ordinary measures in the back-row contracts. Keep the
+descriptor words fixed when substituting a different byte. -/
+private def backMeasures (put : Bool) (byte : Owned) (captured := true) :
+    Option Int × Option Int × Option Int :=
+  let empty := physical 0 1 0 [none]
+  let full := physical 1 1 0 [some seven]
+  let before := if put then empty else full
+  let after := if put then physical 1 1 0 [some byte] else empty
+  let result := if put then Owned.unit else byte
+  let memo : List (String × Option Held) :=
+    [("before", some (.owned before)), ("after", some (.owned after)),
+     ("reference", if captured then some (.ref ⟨.binding ([], 0) "w", []⟩ []) else none),
+     ("placed", some (.owned seven)), ("result", some (.owned result))]
+  let types : String → Option MT := fun name =>
+    match name with
+    | "before" | "after" => some (.owned slots1)
+    | "reference" => some (.ref (.one slots1))
+    | "placed" => some (.owned u8)
+    | "result" => some (.owned (if put then .unit else u8))
+    | _ => none
+  let measure := fun x => do
+    let ty ← types x
+    let w ← contentValue memo x
+    cycle.setting.measure ty "len" w
+  (measure "before", measure "after", measure "after")
+
+#guard backMeasures true seven == (some 0, some 1, some 1)
+#guard backMeasures false seven == (some 1, some 0, some 0)
+#guard backMeasures true nine == (some 0, some 1, none)
+#guard backMeasures false nine == (some 1, some 0, none)
+#guard backMeasures false seven false == (some 1, some 0, none)
+
 /-- A missing capture alone prevents reading the operand. The independent
 valuation fallback is a property of nodeContent, not a machine arrival. -/
 private theorem uncaptured (σ : StateSetting) (target : TableTarget) (ty : σ.Ty)
