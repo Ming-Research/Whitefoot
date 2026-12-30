@@ -635,3 +635,67 @@ fn nominal_work_within_the_limit() {
         );
     }
 }
+
+/// The concrete leaf checks frozen content or takes a lock over the same
+/// repeated type. No repeated type is written out in the generated input.
+fn repeated_leaf(depth: usize, seed: &str, body: &str) -> String {
+    let mut source = "struct Pair<A: drop, B: drop> {\n  left: A;\n  right: B;\n}\n\nstruct State<T: drop> {\n  byte: u8;\n}\n\n".to_owned();
+    for level in 0..depth {
+        source.push_str(&format!(
+            "fn level{level}<T: drop>() -> result: u8 pure waits {{\n  return level{}::<Pair<T, T>>();\n}}\n\n",
+            level + 1
+        ));
+    }
+    source.push_str(&format!(
+        "fn level{depth}<T: drop>() -> result: u8 pure waits {{\n{body}  return 7_u8;\n}}\n\nfn main() -> status: std::process::ExitStatus pure waits {{\n  let value = level0::<{seed}>();\n  return std::process::exit_status(code: value);\n}}\n"
+    ));
+    source
+}
+
+#[test]
+fn repeated_state_order_ledger_and_receipts_stay_shared() {
+    use crate::semantic::instance_work;
+    let body = "  let initial = State<T>(byte: 0_u8);\n  let cell = shared_new::<State<T>>(value: initial);\n  atomic s = &cell {\n    set s^.byte = 1_u8;\n  }\n";
+    let [small, large] = [5, 10].map(|depth| {
+        let source = repeated_leaf(depth, "u8", body);
+        let kept = super::nested_subscripts::Kept::default();
+        instance_work::take();
+        kept.check(&source).0.expect("the state checks");
+        let work = instance_work::take();
+        let (again, reused) = kept.check(&source);
+        again.expect("the repeated check accepts");
+        assert!(reused > 0 && kept.missed.lock().unwrap().is_empty());
+        work
+    });
+    for (before, after) in [
+        (small.atomic_nodes, large.atomic_nodes),
+        (small.atomic_bytes, large.atomic_bytes),
+        (small.ledger_bytes, large.ledger_bytes),
+        (small.receipt_bytes, large.receipt_bytes),
+    ] {
+        assert!(before > 0 && after > 0 && after <= 3 * before, "{small:?} {large:?}");
+    }
+}
+
+#[test]
+fn repeated_frozen_content_reports_only_the_first_forbidden_path() {
+    use crate::semantic::instance_work;
+    let body = "  let empty = None<Frozen<T>>();\n";
+    let [small, large] = [5, 10].map(|depth| {
+        instance_work::take();
+        judge(&repeated_leaf(depth, "u8", body)).expect("immutable content");
+        let accepted = instance_work::take();
+        assert!(accepted.frozen_visits > 0 && accepted.path_bytes == 0);
+        let source = repeated_leaf(depth, "Shared<u8>", body);
+        let (failure, cited) = rejected(&source);
+        let refused = instance_work::take();
+        assert_eq!(failure.rule_id(), Some("SHARE-1"), "{failure}");
+        assert_eq!(cited, "T");
+        let text = failure.to_string();
+        assert!(text.contains("Pair<") && text.contains(&".left".repeat(depth)), "{text}");
+        [accepted.frozen_visits, refused.frozen_visits, refused.path_bytes, text.len()]
+    });
+    for (before, after) in small.into_iter().zip(large) {
+        assert!(before > 0 && after > 0 && after <= 3 * before, "{small:?} {large:?}");
+    }
+}

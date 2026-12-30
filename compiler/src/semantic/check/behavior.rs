@@ -1869,6 +1869,10 @@ pub(crate) mod counted {
         pub(crate) layout_revisits: usize,
         pub(crate) frozen_visits: usize,
         pub(crate) path_bytes: usize,
+        pub(crate) atomic_nodes: usize,
+        pub(crate) atomic_bytes: usize,
+        pub(crate) ledger_bytes: usize,
+        pub(crate) receipt_bytes: usize,
 
     }
 

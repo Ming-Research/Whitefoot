@@ -238,7 +238,12 @@ impl Checker<'_, '_> {
                 lock_order: self.types.atomic_type_order(state)?,
                 node_path,
                 ledger_name: declaration.spelling().to_owned(),
-                ledger_state: self.types.checked_type_name(state)?,
+                ledger_state: {
+                    let name = self.types.checked_type_name(state)?;
+                    #[cfg(test)]
+                    crate::semantic::instance_work::add(|c| c.ledger_bytes += name.len());
+                    name
+                },
                 binding,
                 handle: Box::new(target.expression),
                 kept_by_place: false,

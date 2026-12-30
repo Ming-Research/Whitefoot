@@ -1967,6 +1967,11 @@ impl<'unit> TypeContext<'unit> {
             return Ok(key.clone());
         }
         let key = Arc::new(self.build_atomic_order(ty)?);
+        #[cfg(test)]
+        super::instance_work::add(|c| {
+            c.atomic_nodes += 1;
+            c.atomic_bytes += key.local.iter().map(String::len).sum::<usize>();
+        });
         self.identities.atomic.borrow_mut().insert(ty, key.clone());
         Ok(key)
     }
