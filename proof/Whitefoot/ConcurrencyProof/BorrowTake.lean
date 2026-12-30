@@ -81,6 +81,57 @@ theorem LaterTake.classify {j : Nat} {s : StepSource}
         fun _ _ low hd used => join_then t joins old home low hd used⟩)
     | _ => simp [r] at root
 
+/-- A delayed take of a state holder can fail to follow the leading
+use only in a sibling of the very same atomic statement. The state
+itself need not have been read in the use turn. Keep the real writer
+and its release classification for the permission comparison. -/
+theorem LaterTake.state_sibling {j : Nat} {s src : StepSource} {u : ObjId} {x : Strand P}
+    (take : LaterTake c env ms a j o p s)
+    (run : RunTo c env ms n) (good : Good c env J V den (ms n)) (lt : j < n)
+    (lead : LeadingUse (ms a) (ms (a+1)) i)
+    (move : stepAt c env (ms a) src = some (ms (a+1)))
+    (look : (ms a).strand? src.concerns = some x) (active : x.completed = false)
+    (holds : u ∈ x.reach.holding) (root : p.root = .state u)
+    (bad : ¬ Comes (ms j) (ms (j+1)) i) :
+    ∃ t z e l d w, t < (ms a).trace.size ∧
+      StateOrder.InStatement (ms (j+1)) u t i z e ∧
+      StateOrder.InStatement (ms (j+1)) u t l z d ∧
+      (ms j).trace.size ≤ l ∧ d.kind = .access w ∧ w.writes = true ∧
+      w.place.covers p = true ∧ (ms (j+1)).objectReleaseAt l = false ∧
+      Apart (ms (j+1)) e.origin d.origin := by
+  obtain ⟨e, old, use, ⟨l, d, w, low, hd, kind, write, covers, unordered⟩ |
+    ⟨_, _, _, binding, _⟩⟩ := take.classify run good lt lead bad
+  · have aj := take.later
+    have on : StepOn c env (ms (j+1)) (ms a) (ms (a+1)) src :=
+      ⟨run.started (by omega), move, run.reaches (by omega) lt⟩
+    obtain ⟨t, z, early, all⟩ := StateOrder.held_uses on look active holds
+    obtain ⟨start, b, hb, used, _, first⟩ := lead
+    have one := all i b start hb used fun q y lo less hq r => (first q y lo less hq r).2
+    have turn := (good.back (run.started lt) (run.reaches lt (Nat.le_refl _))).turn
+      (run.started (Nat.le_of_lt lt)) take.step
+    have eq := Option.some.inj (one.here.symm.trans (at_longer turn.pre old))
+    subst b
+    have state := (covers_root covers).symm.trans root
+    have story := StateOrder.history turn u
+    have strands := StateOrder.strandsAt turn.next
+    have less := Nat.lt_of_lt_of_le (StrandTrace.inside old) low
+    have later := StateOrder.classified turn.next hd kind state
+    have access := use_of_access kind
+    apply Classical.byContradiction
+    intro no
+    apply unordered
+    refine StateOrder.statement_then strands story one use hd less access later ?_
+    intro t' z' two apart
+    by_cases same : t = t'
+    · subst t'
+      have eq := Option.some.inj (two.effect.symm.trans one.effect)
+      subst z'
+      exact no ⟨t, z, e, l, d, w, early, one, two, low, kind, write, covers,
+        two.no_release story kind state, apart⟩
+    · exact unordered (StateOrder.between strands story one two same less use access)
+  · rw [root] at binding
+    cases binding
+
 /-- Reduce failure of the lifetime argument to the first intervening
 take on this very history. No later lookup can erase that take. -/
 theorem borrow_cut (run : RunTo c env ms n) (good : Good c env J V den (ms n))
