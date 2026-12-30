@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.RowWalks
 import Whitefoot.CallProof.RangeElements
 import Whitefoot.DescribeProof.Returns.Typed
 
@@ -127,6 +128,48 @@ theorem removal_excludes_index {T K : Type} [DecidableEq T] [TypeSys T] [Contrac
   · intro eq
     have size := congrArg (fun p : Place => p.path.length) eq
     simp [Place.below, path, Layout.slotPath] at size
+
+/-- A terminal range can extend beyond the window. Its visible positions
+are still compared with every slot a removing body could reach. -/
+theorem removal_excludes_range {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {ok : String → Prop} {self : Boundary T K} {o : OverlapAt T} {val : Valuation}
+    {s : Store} {act : ActId} {v : Bool} {x y : String} {xs ys : List (StepR T)}
+    {t : T} {part : WinPart} {w : Place} {lo hi : Sym} {i n head cap : Nat}
+    (apart : CoversApart ok self o val s act)
+    (cx : o.CoverAt self v x (xs ++ [.range t lo hi]))
+    (cy : o.CoverAt self true y (ys ++ [.part t part]))
+    (ne : x ≠ y) (kx : ok x) (ky : ok y) (last : part.holdsLast = true)
+    (left : (⟨.refParam x, xs⟩ : RPlace T).Stands o.tc val s act (.one w))
+    (right : (⟨.refParam y, ys⟩ : RPlace T).Stands o.tc val s act (.one w))
+    (storage : o.tc.segmented t = false) (desc : descriptor s w = some (n, head, cap))
+    (fit : n ≤ cap) (lower : val lo ≤ i) (upper : i < val hi) : n ≤ i := by
+  apply Nat.le_of_not_gt
+  intro inside
+  let slots := slotPlaces (o.tc.subscript t) w head cap
+  let clipped := Sel.elems w.run (slots (offsets (val lo) (min (val hi) n)))
+  let filled := Sel.elems w.run (slots (offsets 0 n))
+  have visible : (⟨.refParam x, xs ++ [.range t lo hi]⟩ : RPlace T).Present o.tc val s act clipped := by
+    refine .inr ⟨xs, t, lo, hi, .one w, rfl, left, ?_⟩
+    simp [Sel.rangeBelow, desc, storage, fit, clipped, slots]
+  have formed : formationStep o.tc val s (.one w) (.part t .filled) = some filled := by
+    simp [formationStep, Sel.stepBound, Sel.stepShaped, Sel.lenShaped, desc, fit, storage,
+      selStep, partOffsets, filled, slots]
+  obtain ⟨nd, z, root, steps⟩ := CallProof.steps_of_stands right
+  have tailStep : stepsFrom o.tc val s (.one w) [.part t .filled] = some filled :=
+    CallProof.cons_from formed rfl
+  have no : StepR.deref ∉ ys ++ [.part t .filled] := by simp [nd]
+  have stands := CallProof.stands_of_steps (act := act) no root (CallProof.append_from steps tailStep)
+  have during : StepsReached (ys ++ [.part t part]) (ys ++ [.part t .filled]) := by
+    right
+    rw [CallProof.during_append (List.cons_ne_nil _ [])]
+    cases part <;> first | rfl | cases last
+  have sep := (apart.reached v true x y _ _ _ _ cx cy (.inl rfl) during ne kx ky
+    (by simp) filled (.inl stands)).1 clipped visible
+  let p := w.below (Layout.slotPath ((o.tc.subscript t).slot head cap i))
+  have found (l h : Nat) (lo' : l ≤ i) (hi' : i < h) : p ∈ slots (offsets l h) :=
+    List.mem_map.mpr ⟨i, mem_offsets.mpr ⟨lo', hi'⟩, rfl⟩
+  have overlap := sep.beside.1 p (found _ _ lower (lt_min upper inside)) p (found 0 n (Nat.zero_le _) inside)
+  exact Bool.false_ne_true (overlap.symm.trans (meets (ov_covers_refl p) (ov_covers_refl p)))
 
 /-- The two paths are compared in the running frame. The argument
 store need only have the same length there. An unchanged length needs
