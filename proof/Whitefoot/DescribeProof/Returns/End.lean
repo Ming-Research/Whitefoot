@@ -175,7 +175,7 @@ private theorem last_return (h : DescribePremises w permits src env start receiv
     omega)
   have past : (x :: n :: later) <:+ prior := by
     rcases List.suffix_cons_iff.mp next with eq | suffix
-    · exact (size (by rw [(List.cons.inj eq).2])).elim
+    · exact (size (Nat.le_of_eq (congrArg List.length (List.cons.inj eq).2.symm))).elim
     · exact suffix
   have live : x.ended = none := by
     obtain ⟨_, _, _, move⟩ := next_machine _ x (n :: later) so.execution next (by
@@ -192,9 +192,10 @@ private theorem last_return (h : DescribePremises w permits src env start receiv
   obtain rfl := Option.some.inj (ret.running.symm.trans found)
   obtain ⟨_, _, ran, _⟩ := ret.row
   have exposed := (popped (R := w.realized src env start received) own live ret.running due mode stack ran).2
-  refine row.last x _ past (Nat.lt_trans lt (Nat.lt_succ_self _)) below ?_ exposed
-  rw [read_ready (h.lands free (soFar_before so past).execution) exposed, caller, ← row.own,
-    read_ready (h.lands free (soFar_before so row.before).execution) row.ready]
+  exact False.elim (row.last x _ past (Nat.lt_trans lt (Nat.lt_succ_self _)) below
+    ((read_ready (h.lands free (soFar_before so past).execution) exposed).trans
+      (caller.trans ((read_ready (h.lands free (soFar_before so row.before).execution) row.ready).symm.trans row.own)))
+    exposed)
 
 /-- Two witnesses for the same call agree on the returning frame, results
 and machine after its row, before the result destinations are filled. -/
