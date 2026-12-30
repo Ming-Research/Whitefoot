@@ -1,4 +1,5 @@
 import Whitefoot.Safety
+import Whitefoot.RetainedHandles
 import Whitefoot.SourceHandles
 import Whitefoot.ConcurrencyProof.HandleBridges
 import Whitefoot.ConcurrencyProof.StarterPlaces
@@ -207,6 +208,110 @@ theorem caller_frozen_address
     · simp only [RowEdit.addressTy, decl, Option.bind_some]
       exact CallFill.walk_route path (walk.trans ty)
     · simpa [atPath, ty, startHandle, get, kind] using check
+
+/-- A retained caller handle supplies a typed path at entry. The same
+derivation can be replayed with another stack typing when that very head
+is still typed and its frozen parents have been preserved. -/
+theorem kept_occurrence (typed : StartTyped tc entry start callerTy objectTy)
+    {s : Store} {rt : Root → Option T} {written : List Place} {o : ObjId}
+    (roots : ∀ r h, start.Holds r h → s.root? r = some h)
+    (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
+    (kept : HandleKept start written o) :
+    ∀ i z, o = ([], i) → start.objects[i]? = some z → z.kind = .frozen →
+    ∃ q k, EntryAnchors.Source start written q k ∧ EntryAnchors.Live s q k ⟨.frozen o, []⟩ ∧
+      RowEdit.handleHead tc s rt q = some (k, objectTy k.2) ∧
+      ∀ t rt', Anchors.ValuesKept s t →
+        RowEdit.handleHead tc t rt' q = some (k, objectTy k.2) →
+        RowEdit.FrozenOccurrence tc t rt' o (objectTy i) := by
+  induction kept with
+  | @caller x v path o mem atPath free =>
+    rintro i z rfl get kind
+    let q : Place := ⟨.binding ([], 0) x, path⟩
+    have here : s.get? ⟨.binding ([], 0) x, []⟩ = some (.owned v) := roots _ _ (.caller mem)
+    have read : s.get? q = some (.owned (.handle ([], i))) := by
+      have h := ov_get_path here path
+      rw [atPath] at h
+      exact h
+    obtain ⟨e, addr, obj⟩ := caller_frozen_address typed mem atPath get kind (decl x v mem)
+      (RowKept.walk_owned here tc (callerTy x) path)
+    have fit := startValue_fits (typed.caller x v mem).1
+    obtain ⟨u, ty, handle⟩ := fit_path fit (by intro p h; cases h) atPath
+    have address : RowEdit.addressTy tc s rt q = some u := by
+      simp only [q, RowEdit.addressTy, decl x v mem, Option.bind_some]
+      exact CallFill.walk_route path ((RowKept.walk_owned here tc (callerTy x) path).trans ty)
+    obtain rfl := Option.some.inj (addr.symm.trans address)
+    refine ⟨q, ([], i), ⟨⟨x, v, mem, rfl, atPath⟩, free⟩,
+      ⟨read, [], ([], i), rfl, .last (Anchors.handle_in read)⟩, ?_, fun _ _ _ head => .head head⟩
+    simp [RowEdit.handleHead, read, address, TypeCells.frozenType, obj, handle]
+  | @frozen j parent o _ found frozen member ih =>
+    rintro i z rfl get kind
+    obtain ⟨q, k, src, live, head, replay⟩ := ih j parent rfl found frozen
+    have root := roots _ _ (.object found)
+    rw [frozen] at root
+    have inner : HandleIn s ⟨.frozen ([], j), []⟩ ([], i) := ⟨parent.value, root, member⟩
+    refine ⟨q, k, src, live.forward (.inr ⟨[], ([], i), rfl, .last inner⟩), head, ?_⟩
+    intro t rt' same current
+    obtain ⟨l, atPath⟩ := HandlePlaces.owned_path parent.value member
+    have checked := (typed.objects j parent found).1
+    obtain ⟨e, ty, handle⟩ := fit_path (startValue_fits checked) (by intro p h; cases h) atPath
+    have test := List.all_eq_true.mp (Bool.and_eq_true_iff.mp checked).2 l
+      (HandleTypes.mem_paths l parent.value atPath)
+    have obj : tc.object e = some (.frozen, objectTy i) := by
+      simpa [atPath, ty, startHandle, get, kind] using test
+    exact .nested (replay t rt' same current) (same _ _ root (live.held rfl)) atPath ty
+      (by simp [TypeCells.frozenType, obj, handle])
+
+/-- The root of an inherited selection and the head that keeps it are
+different addresses. Replaying the initial derivation needs the original
+head and the same frozen values, even for a range without elements. -/
+theorem frozen_position {b : Body T} {s : Store} {rt : Root → Option T}
+    (formed : start.Formed) (typed : StartTyped tc (some b) start callerTy objectTy)
+    (kept : FrozenKept b start)
+    (roots : ∀ r h, start.Holds r h → s.root? r = some h)
+    (decl : ∀ x v, (x, v) ∈ start.caller → rt (.binding ([], 0) x) = some (callerTy x))
+    {x : String} {t : T} {h : Held} {z : Sel} {o : ObjId}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, h) ∈ start.args)
+    (selected : h.sel? = some z) (root : z.storage.root = .frozen o) :
+    ∃ q k, EntryAnchors.Source start (if b.inRow x then startWrites b start else []) q k ∧
+      EntryAnchors.Live s q k z.storage ∧ RowEdit.handleHead tc s rt q = some (k, objectTy k.2) ∧
+      ∀ u rt', Anchors.ValuesKept s u →
+        RowEdit.handleHead tc u rt' q = some (k, objectTy k.2) →
+        EntriesTyped.SupportedPosition tc u rt' t z := by
+  have part : z.storage ∈ h.targets.getD [] ∨ z.storage ∈ h.support.places := by
+    cases h with
+    | owned => cases selected
+    | ref => cases selected; exact .inl List.mem_cons_self
+    | range => cases selected; exact .inr List.mem_cons_self
+  have admitted := formed.refs _ arg _ part
+  rw [root] at admitted
+  obtain ⟨i, obj, rfl, get, kind⟩ := admitted
+  obtain ⟨q, k, src, live, head, replay⟩ := kept_occurrence typed roots decl
+    (kept x t h param arg _ part _ root) i obj rfl get kind
+  refine ⟨q, k, src, live.forward (.inl ?_), head, ?_⟩
+  · simp [Place.covers, root]
+  intro u rt' same current
+  have occurrence := replay u rt' same current
+  let initial : Store := { roots := start.roots }
+  have checked := (Bool.and_eq_true_iff.mp (typed.refs b rfl x t param h arg)).1
+  have placed : RowEdit.selectionPlaced tc initial (startRootTy callerTy objectTy) t z = true := by
+    have test : argSelection tc initial (startRootTy callerTy objectTy) b x t z = true := by
+      rw [selected] at checked
+      cases z <;> simp only [Sel.storage] at root <;> simpa [initial, root] using checked
+    rcases Bool.or_eq_true_iff.mp test with direct | word
+    · simp only [RowEdit.selectionPlaced, direct, Bool.true_or]
+    · exact (Bool.and_eq_true_iff.mp word).2
+  have held := roots _ _ (.object get)
+  have old : initial.root? (obj.kind.root ([], i)) = some (.owned obj.value) :=
+    Store.root?_of_mem formed.nodup_roots (EntryStart.mem_of_holds (.object get))
+  rw [kind] at held old
+  have unchanged := (same _ _ held (live.held rfl)).trans old.symm
+  refine EntriesTyped.SupportedPosition.of_addresses ?_ placed
+  intro p eq a address
+  have atRoot := eq.trans root
+  simp only [RowEdit.addressTy, atRoot, startRootTy, Option.bind_some] at address
+  refine ⟨objectTy i, .inr ⟨_, atRoot, occurrence⟩, ?_⟩
+  rw [atRoot]
+  exact (RowOperands.route_congr unchanged _ _ _ rfl).trans address
 
 /-- Check each occurrence, even if another path also names this object. -/
 theorem start_occurrence (formed : start.Formed)

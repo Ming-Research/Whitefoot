@@ -261,27 +261,38 @@ def SupportedPosition (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty)
   | .elems base es => ∃ a e, SupportedRoute tc s rt base a ∧ tc.elem a = some e ∧
       tc.rangeElem? t = some e ∧ ∀ q ∈ es, SupportedRoute tc s rt q e
 
-theorem SupportedPosition.of_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
-    {hs : List Place} {t : Ty} {z : Sel}
-    (placed : RowEdit.selectionPlaced tc s (RowEdit.reachTy tc s rt hs) t z = true) :
+theorem SupportedPosition.of_addresses {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {fromStore : Store} {source : Root → Option Ty} {t : Ty} {z : Sel}
+    (project : ∀ q : Place, q.root = z.storage.root →
+      ∀ a, RowEdit.addressTy tc fromStore source q = some a → SupportedRoute tc s rt q a)
+    (placed : RowEdit.selectionPlaced tc fromStore source t z = true) :
     SupportedPosition tc s rt t z := by
   cases z with
   | one q =>
-    simp only [RowEdit.selectionPlaced, RowEdit.selectionTyped, Bool.or_eq_true,
+    simp only [RowEdit.selectionPlaced, RowEdit.selectionTyped, RowEdit.wordPos, Bool.or_eq_true,
       Bool.and_eq_true, beq_iff_eq] at placed
     rcases placed with addr | ⟨word, parent⟩
-    · exact .inl (.of_lookup addr)
+    · exact .inl (project q rfl _ addr)
     obtain ⟨n, mem, found⟩ := List.any_eq_true.mp parent
-    cases addr : RowEdit.addressTy tc s (RowEdit.reachTy tc s rt hs) ⟨q.root, q.path.take n⟩ with
+    cases addr : RowEdit.addressTy tc fromStore source ⟨q.root, q.path.take n⟩ with
     | none => simp [addr] at found
     | some u =>
-      exact .inr ⟨word, n, u, List.mem_range.mp mem, .of_lookup addr, by simpa [addr] using found⟩
+      exact .inr ⟨word, n, u, List.mem_range.mp mem, project ⟨q.root, q.path.take n⟩ rfl _ addr, by simpa [addr] using found⟩
   | elems base es =>
-    have typed : RowEdit.selectionTyped tc s (RowEdit.reachTy tc s rt hs) t (.elems base es) = true := by
+    have typed : RowEdit.selectionTyped tc fromStore source t (.elems base es) = true := by
       simpa only [RowEdit.selectionPlaced, Bool.or_false] using placed
     obtain ⟨a, e, storage, elem, decl, _, slots⟩ := RowEdit.range_types typed
-    exact ⟨a, e, .of_lookup (RowEdit.storage_facts storage).1, elem, decl,
-      fun q mem => .of_lookup (slots q mem)⟩
+    have positions := (ov_range_ok (Bool.and_eq_true_iff.mp typed).2).1
+    refine ⟨a, e, project base rfl _ (RowEdit.storage_facts storage).1, elem, decl,
+      fun q mem => project q ?_ _ (slots q mem)⟩
+    obtain ⟨_, eq⟩ := positions q mem
+    exact congrArg Place.root eq
+
+theorem SupportedPosition.of_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
+    {hs : List Place} {t : Ty} {z : Sel}
+    (placed : RowEdit.selectionPlaced tc s (RowEdit.reachTy tc s rt hs) t z = true) :
+    SupportedPosition tc s rt t z :=
+  .of_addresses (fun _ _ _ addr => .of_lookup addr) placed
 
 /-- What `bindingTyped` asks of an entry binding, read from its selection. -/
 private def selTyped (tc : TypeCells Ty) (s : Store) (rt : Root → Option Ty) (t : Ty) : Option Sel → Bool
