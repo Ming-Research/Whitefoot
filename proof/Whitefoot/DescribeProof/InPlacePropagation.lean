@@ -155,17 +155,6 @@ theorem propagation_edges (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (f
         List.flatMap_nil, List.append_nil, Bool.false_eq_true, ↓reduceIte]
     all_goals rfl
 
-/-- Keep the actual destination chosen by completion and the leaves which
-`mkEdge` appends to the continuation, on either continuing branch. -/
-private theorem continuing_call {k : Nat} {q : Arrival} {acts : List (Act σ)} {info : CallInfo σ}
-    {after : List (Act σ)} {applies : Option String} :
-    ∃ ed ∈ mkEdge fn pt [] k (some q) acts (some { info, after, applies }) [], ∃ c : SymCall σ,
-      ed.call = some c ∧ c.info = info ∧ ed.exit = none ∧ ed.acts = acts := by
-  simp only [mkEdge, Option.map_some, Option.toList_some, List.map_cons, List.map_nil]
-  generalize throughCompletion fn.body pt.pos pt.phase q = dest
-  obtain ⟨⟨pos, ph⟩, passed⟩ := dest
-  exact ⟨_, List.mem_cons_self .., _, rfl, rfl, rfl, rfl⟩
-
 theorem success_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (form : formOf s = none)
     (noValue : valueForm? s = none) (passed : propagated? s = some e) {x : String} (binds : bindsAfter s = [x])
     (decl : declaredCall? prm sp src fn.name e = some dc) (inside : dc.endsRow = false)
@@ -303,29 +292,6 @@ theorem settled_continues (each : ReleasesEach prm) (named : pt.fn = fn.name) (p
       | none =>
         exact False.elim (own_execRow_finishes (Q := fun _ => False) reach
           (.write _ _ _ (.outside _)) ran)
-
-/-- Replay the same operation at a continuation selected by its row.
-This does not require a successor machine, so the direct exit uses it too. -/
-theorem operation_continuation {R : Reader} {source : SourceProgram} {m : Machine SourcePt}
-    {sid : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {store : Store}
-    {events : List RowEvent} {ctl : Control SourcePt} {scope : List (String × String)}
-    {resume : Held → Row SourcePt} (found : m.strand? sid = some strand)
-    (row : execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok store events ctl)
-    (resolved : (R.source source).fn? f.point.fn = some fn)
-    (read : statementRead (R.params source) (R.source source) fn f.point = some (s, scope, fuel))
-    (item : (rowExprs s).head? = some e)
-    (shape : Code.rowAt (R.code source) f.point f.act =
-      withExpr (R.params source) (R.source source) f.readAct scope fuel e resume)
-    {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
-    (called : CalledInPlace R source m sid f callee targs u own r) :
-    execRow strand.reach (resume (.owned r)) u own = .ok store events ctl := by
-  obtain ⟨_, _, _, _, _, _, _, found', resolved', read', item', _, _, walk⟩ := called
-  cases found.symm.trans found'
-  cases resolved.symm.trans resolved'
-  cases read.symm.trans read'
-  cases item.symm.trans item'
-  rw [shape, walk _ [], List.nil_append] at row
-  exact row
 
 /-- Replay the actual argument walk at the propagation continuation.
 The row ends with exactly the call's store and event prefix. -/

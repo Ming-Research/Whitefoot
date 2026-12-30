@@ -211,6 +211,29 @@ theorem direct_ends (h : Here R src m prior s f strand fn s0 st inputs)
     exact (Grows.measures laws good).holds (fun _ _ => rfl)
       (value v holds (StateProof.Extend.measured_covers laws good covers))
 
+/-- Replay the same operation at a continuation selected by its row.
+This does not require a successor machine, so the direct exit uses it too. -/
+theorem operation_continuation {stmt e : Tree} {fuel : Nat}
+    {store : Store}
+    {events : List RowEvent} {ctl : Control SourcePt} {scope : List (String × String)}
+    {resume : Held → Row SourcePt} (found : m.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl)
+    (resolved : (R.source src).fn? f.point.fn = some fn)
+    (read : statementRead (R.params src) (R.source src) fn f.point = some (stmt, scope, fuel))
+    (item : (rowExprs stmt).head? = some e)
+    (shape : Code.rowAt (R.code src) f.point f.act =
+      withExpr (R.params src) (R.source src) f.readAct scope fuel e resume)
+    {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
+    (called : CalledInPlace R src m s f callee targs u own r) :
+    execRow strand.reach (resume (.owned r)) u own = .ok store events ctl := by
+  obtain ⟨_, _, _, _, _, _, _, found', resolved', read', item', _, _, walk⟩ := called
+  cases found.symm.trans found'
+  cases resolved.symm.trans resolved'
+  cases read.symm.trans read'
+  cases item.symm.trans item'
+  rw [shape, walk _ [], List.nil_append] at row
+  exact row
+
 /-- If the continuation returns the operation's value immediately, the
 operation's events and store already account for the whole row. -/
 theorem single_walk {store : Store} {events : List RowEvent} {rs : List Owned}
@@ -225,13 +248,10 @@ theorem single_walk {store : Store} {events : List RowEvent} {rs : List Owned}
     (returns : ∀ r, k (.owned r) = .finish (.ret [r])) :
     ∀ callee targs u own r, CalledInPlace R src m s f callee targs u own r →
       u = store ∧ own = events ∧ rs = [r] := by
-  rintro callee targs u own r ⟨_, _, _, _, _, _, _, found', named', read', item', _, _, walk⟩
-  cases found.symm.trans found'
-  cases named.symm.trans named'
-  cases read.symm.trans read'
-  cases item.symm.trans item'
-  rw [shape, walk k [], List.nil_append, returns, execRow] at row
-  cases row
+  intro callee targs u own r called
+  have done := operation_continuation found row named read item shape called
+  rw [returns, execRow] at done
+  cases done
   exact ⟨rfl, rfl, rfl⟩
 
 /-- A sole returned operation with no cleanup. Reading measures at the

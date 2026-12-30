@@ -136,7 +136,8 @@ theorem single_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
     match leavesVia prm fn stmt pt (takenAt prm src fn.name fn.body stmt pt.pos pt.phase) with
     | none => ∃ e ∈ stmtEdges prm sp src fn pt stmt rd fuel, ∃ x c,
         e.exit = some x ∧ e.call = some c ∧ c.after = [] ∧ x.value = c.info.result
-    | some p => ∃ acts info, stmtEdges prm sp src fn pt stmt rd fuel =
+    | some p => ∃ (acts : List (Act σ)) (info : CallInfo σ), info.result = s!"{pt.pos}.0 {"result"}" ∧
+        info.resultTy = dc.decl.resultTy ∧ stmtEdges prm sp src fn pt stmt rd fuel =
         mkEdge fn pt [] 0 (some ((pt.pos, p), [])) acts
           (some { info, after := returnRest σ prm fn pt stmt p, applies := dc.applies }) [] := by
   obtain ⟨name, pos, ph, caller⟩ := pt
@@ -156,11 +157,7 @@ theorem single_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
       obtain ⟨acts, info⟩ := pair
       simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
         Bool.false_eq_true, ↓reduceIte, Option.toList_none, List.map_nil, List.isEmpty_nil, built] at mem
-      have result : info.result = s!"{pos}.0 {"result"}" := by
-        unfold callInfoOf callInfoBy at built
-        obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 built
-        cases eq
-        rfl
+      have result := (RootTypes.info_result built).1
       have same := List.mem_singleton.1 mem
       subst e
       exact ⟨_, _, rfl, rfl, rfl, result.symm⟩
@@ -174,11 +171,45 @@ theorem single_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
         List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil, built, List.append_nil]
     | some pair =>
       obtain ⟨acts, info⟩ := pair
-      refine ⟨acts, info, ?_⟩
+      refine ⟨acts, info, (RootTypes.info_result built).1, (RootTypes.info_result built).2, ?_⟩
       simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
         Bool.false_eq_true, ↓reduceIte, Option.toList_some, List.map_cons, List.map_nil,
         List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil, built, List.append_nil, List.nil_append]
       <;> rfl
+
+/-- Keep the actual destination chosen by completion and the leaves which
+`mkEdge` appends to the continuation, on either continuing branch. -/
+theorem continuing_call {k : Nat} {q : Arrival} {acts : List (Act σ)} {info : CallInfo σ}
+    {after : List (Act σ)} {applies : Option String} :
+    ∃ ed ∈ mkEdge fn pt [] k (some q) acts (some { info, after, applies }) [], ∃ c : SymCall σ,
+      ed.call = some c ∧ c.info = info ∧ ed.exit = none ∧ ed.acts = acts := by
+  simp only [mkEdge, Option.map_some, Option.toList_some, List.map_cons, List.map_nil]
+  generalize throughCompletion fn.body pt.pos pt.phase q = dest
+  obtain ⟨⟨pos, ph⟩, passed⟩ := dest
+  exact ⟨_, List.mem_cons_self .., _, rfl, rfl, rfl, rfl⟩
+
+/-- In a delayed return the exit will read the name given by this call.
+Keep that name when selecting the edge through cleanup. -/
+theorem deferred_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
+    (one : stmt.kids.filter (·.prod == "expr") = [expr])
+    (decl : declaredCall? prm sp src fn.name expr = some dc) (inside : dc.endsRow = false)
+    (nonempty : stmtEdges prm sp src fn pt stmt rd fuel ≠ [])
+    {p : Nat} (via : leavesVia prm fn stmt pt (takenAt prm src fn.name fn.body stmt pt.pos pt.phase) = some p) :
+    ∃ ed ∈ stmtEdges prm sp src fn pt stmt rd fuel, ∃ c : SymCall σ,
+      ed.call = some c ∧ ed.exit = none ∧ c.info.result = s!"{pt.pos}.0 {"result"}" ∧
+      c.info.resultTy = dc.decl.resultTy ∧
+      ed ∈ mkEdge fn pt [] 0 (some ((pt.pos, p), [])) ed.acts
+        (some { info := c.info, after := returnRest σ prm fn pt stmt p, applies := dc.applies }) [] := by
+  have selected := single_edge phase kind one decl inside nonempty
+  rw [via] at selected
+  obtain ⟨acts, info, name, typed, edges⟩ := selected
+  rw [edges]
+  obtain ⟨ed, mem, c, call, same, live, built⟩ := continuing_call (fn := fn) (pt := pt) (k := 0)
+    (q := ((pt.pos, p), [])) (acts := acts) (info := info) (applies := dc.applies)
+    (after := returnRest σ prm fn pt stmt p)
+  subst info
+  subst acts
+  exact ⟨ed, mem, c, call, live, name, typed, mem⟩
 
 /-- When no further row is needed, the source return supplies both
 the last call and the exit bearing its result name. -/
