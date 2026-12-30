@@ -9,7 +9,7 @@ a place but leaves that path intact. -/
 
 namespace Kernel.LaunchFrame
 
-private def Named (c : MemberCtx) (a : FootAccess SitePlace) : Prop :=
+private def NamedAccess (c : MemberCtx) (a : FootAccess SitePlace) : Prop :=
   ∀ p, a.place = some p → p.path.take p.depth = c.outer ∧ p.withheld = c.withheld
 
 private theorem best (outer : List SoloMember) (xs : List (List SoloMember))
@@ -20,6 +20,7 @@ private theorem best (outer : List SoloMember) (xs : List (List SoloMember))
   | nil => exact init
   | cons x xs ih =>
     apply ih (fun y hy => ok y (List.mem_cons_of_mem _ hy))
+    dsimp only
     split
     · exact ok x (by simp)
     · exact init
@@ -27,7 +28,7 @@ private theorem best (outer : List SoloMember) (xs : List (List SoloMember))
 variable {c : MemberCtx}
 
 private theorem accessNamed (inner : ∀ path ∈ c.within, path.take c.outer.length = c.outer)
-    (at_ : SPos) (u : Use) (q : ResolvedPlace) : Named c (c.access at_ u q) := by
+    (at_ : SPos) (u : Use) (q : ResolvedPlace) : NamedAccess c (c.access at_ u q) := by
   have path : (c.pathAt at_).take c.outer.length = c.outer := by
     unfold MemberCtx.pathAt
     apply best _ _ (fun x hx => inner x (List.mem_filter.mp hx).1)
@@ -36,9 +37,9 @@ private theorem accessNamed (inner : ∀ path ∈ c.within, path.take c.outer.le
   unfold MemberCtx.access at eq
   cases h : c.cellOf q <;> rw [h] at eq <;> cases eq <;> exact ⟨path, rfl⟩
 
-private theorem accumulated {xs : List (FootAccess SitePlace)} (h : EachAccess (Named c) xs) :
+private theorem accumulated {xs : List (FootAccess SitePlace)} (h : EachAccess (NamedAccess c) xs) :
     ∀ changes : List MemberCtx.Accumulation,
-      EachAccess (Named c) (changes.foldl (fun l x => l.map x.tell) xs)
+      EachAccess (NamedAccess c) (changes.foldl (fun l x => l.map x.tell) xs)
   | [] => h
   | x :: rest => by
     apply accumulated (xs := xs.map x.tell) _ rest
@@ -49,12 +50,12 @@ private theorem accumulated {xs : List (FootAccess SitePlace)} (h : EachAccess (
     exact h b hb p eq
 
 private theorem viewNamed (inner : ∀ path ∈ c.within, path.take c.outer.length = c.outer) :
-    EachAccess (Named c) c.view.accesses := by
-  have holds : EachAccess.Holds c (Named c) :=
+    EachAccess (NamedAccess c) c.view.accesses := by
+  have holds : EachAccess.Holds c (NamedAccess c) :=
     ⟨fun _ _ absent _ eq => by rw [absent] at eq; cases eq,
      fun p u q _ _ => accessNamed inner p u q,
      fun p u q _ _ _ _ _ => accessNamed inner p u q⟩
-  have other (r : String) : Named c (c.otherRead r) :=
+  have other (r : String) : NamedAccess c (c.otherRead r) :=
     accessNamed inner c.member.region .read (c.cellPlace r)
   refine EachAccess.append ?_ ?_
   · unfold MemberCtx.accesses

@@ -1,3 +1,4 @@
+import Whitefoot.LaunchViewsProof
 import Whitefoot.ReferenceLedger
 import Whitefoot.SafetyProof.SelectedPrefix
 
@@ -68,6 +69,34 @@ theorem OnPrefix.extend (h : OnPrefix c env ms src n history)
     · exact next
   obtain ⟨later, ext⟩ := onPrefix h.start steps
   exact ⟨later, ext, fun i hi => ((ext.cut (Nat.le_succ n)).recorded i hi).trans (h.recorded i hi).symm⟩
+
+/-- The selected source runs the launching frame. In an ordered outer
+group its activation can have a different origin from this strand.
+Every fresh child receives both functions from the same pre-binding
+record. In particular, this preserves inherited offsets at all keys. -/
+theorem OnPrefix.handoff (h : OnPrefix c env ms src (n + 1) history)
+    (child : ActId) (fresh : child ∉ (ms n).store.acts)
+    (born : firstAmong ((ms (n + 1)).members.drop (ms n).members.length) child = true) :
+    ∃ (st : Strand SourcePt) (f : Frame SourcePt) members cells next,
+      src n = .strand st.id ∧ AtSite c (ms n) st f members cells next ∧
+      rowFrame? (ms n) (src n) = some f ∧
+      ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
+        let L := (history (ms n)).atLaunch c.code.base.params c.code.base.source f
+        (history (ms (n + 1))).refs child = L.refs f.act ∧
+        (history (ms (n + 1))).headers child = L.headers f.act := by
+  rcases LaunchViews.stepAt_launches (h.taken n (Nat.lt_succ_self _)) with
+    ⟨_, _, same⟩ | ⟨st, f, members, cells, next, source, site, _⟩
+  · simp [same, firstAmong] at born
+  have row : rowFrame? (ms n) (src n) = some f := by
+    obtain ⟨rest, frames⟩ := site.2.2.2.1
+    rw [source]
+    simp only [rowFrame?, site.1, Option.bind_some, site.2.1, site.2.2.1, frames, List.head?_cons]
+  refine ⟨st, f, members, cells, next, source, site, row, ?_⟩
+  intro w flow
+  rw [h.recorded _ (Nat.le_refl _), along, ← h.recorded n (Nat.le_succ n)]
+  constructor <;> funext key <;> simp only [step, stepIn, row, atLaunch, flow, fresh, born, ↓reduceIte]
+
+#print axioms OnPrefix.handoff
 
 /-- A repeated header with no new binding keeps the old entry. A fresh
 entry records the incoming binding, before the row executes. -/
