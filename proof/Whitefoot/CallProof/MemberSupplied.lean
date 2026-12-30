@@ -81,6 +81,23 @@ theorem RowPremises.supplied_source (R : RowPremises prog c r env ms p)
 
 variable {Q : Type} {J : Judges Q} {view : LaunchReading SourcePt Q T}
 
+/-- Local correspondence for a binding crossing a call member's boundary.
+The owner predates this launch. Its name occurs in the source region and
+the launch view contains the write at the same member index. -/
+def ReceiverListing (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt) (p j t n : Nat)
+    (g : Frame SourcePt) (y : StrandId) (index : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
+  ReturnEvent c r env ms t n s x a →
+  ∀ d name, a.place = Place.binding d name → ¬ BegunFrom c env ms p (y, 0) d →
+    ∃ z fr w f outside, RunningFrame c env (ms t) s z fr ∧ fr.act = x ∧
+      fr.point.caller = some (.member w) ∧ fr.point.phase = memberReturnPhase ∧
+      c.code.hasMember w = true ∧ c.code.base.source.fn? w.fn = some f ∧
+      w.bound = boundRefs f w.region outside ∧ name ∈ w.bound ∧ w.owner x name = d ∧
+      FrameStep.Allocated (ms j) (w.owner x name) ∧
+      ∃ u ∈ ((view.views g.point).member index).accesses, u.own = false ∧ u.use.writes = true ∧
+        (u.place = none ∨ ∃ q dest, u.place = some q ∧ launchDenotes view (ms j) g index q dest ∧
+          dest.covers (Place.binding (w.owner x name) name) = true)
+
 /-- The call induction step for a place passed to the member. Neither
 the ordinary body nor the supplied definition assumes the row claim
 of the current access in order to establish its read witness. -/
@@ -100,18 +117,36 @@ theorem MemberInputs.passed_step (I : MemberInputs c env r J view ms p)
     (readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →
       fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
       NodeReadings prog r view ms j q u g fr k.index fn i b (if q = u then a.writes else false) a.place)
+    (returns : ReceiverListing c env r view ms p j t n g y k.index s x a)
     (join : JoinReduces (ms t) s a.place → x ≠ (y, 0))
     (guarded : ∀ z o h seen next, (ms t).strand? s = some z → z.mode = .atomic o h seen next → x ≠ (y, 0))
     (summary : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
       AtNode prog r fr.point fn i f b → SummaryOperand prog c r (ms t) z fr fn i b n a) :
     ReadLayer view (ms p) (ms j) g y k a ∧
       (Reading prog c r env ms p t n s x a → ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a) := by
-  apply I.source_step R cut end_ tails lt made named history L jt ys fresh outer passed free
-    calls frames keeps readings
   have above := end_.actor R.run L jt lt ys made
+  have ordinary := I.source_step R cut end_ tails lt made named history L jt ys fresh outer passed free
+    calls frames keeps readings
   by_cases supplied : SuppliedRun r ms p x
-  · exact R.supplied_source L lt made named fresh above passed supplied
-  · exact R.ordinary_source L lt made named jt ys fresh above passed supplied join guarded summary
+  · exact ordinary (R.supplied_source L lt made named fresh above passed supplied)
+  rcases R.ordinary_source L lt made named jt ys fresh above passed supplied join guarded summary with
+    source | transfer
+  · exact ordinary source
+  obtain ⟨d, name, place, outside⟩ := transfer.receiver passed
+  obtain ⟨_, _, w, _, _, _, _, _, _, _, _, _, _, owner, old, u, mem, external, writes, target⟩ :=
+    returns transfer d name place outside
+  rw [← owner] at place
+  have listed : ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
+    refine .inr ⟨?_, ?_⟩
+    · intro v l member origin site
+      rw [place]
+      exact (L.group R.run member origin site).not_old old name
+    · rw [if_neg (show a.place.root.immutableB ≠ true by rw [place]; exact Bool.false_ne_true)]
+      refine ⟨u, mem, external, fun _ => writes, ?_⟩
+      rcases target with unresolved | ⟨q, dest, resolved, selected, covers⟩
+      · exact .inl unresolved
+      · exact .inr (.inl ⟨q, dest, resolved, selected, by rw [place]; exact covers⟩)
+  exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
 
 #print axioms RowPremises.supplied_source
 #print axioms MemberInputs.passed_step
