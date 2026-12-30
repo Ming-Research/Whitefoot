@@ -326,6 +326,23 @@ def withheldWrite (src : Source) : Option Bool := do
   let got := withheldWrite writeThrough
   unless got == some true do throw <| IO.userError s!"expected a write without posts, got {reprStr got}"
 
+/-- After withdrawing a guarantee, reconsider the remaining obligations
+in the transformed states, including the written reference. -/
+private def stableWrite : Option Bool := do
+  let l ← (certifiedOf writeThrough).head?
+  let c := soloCode secondCaseParams writeThrough l.f l.path
+  let w := (l.alone secondCaseParams writeThrough).withheld
+  let next := (SoloMember.iteration l.loop).refuses writeThrough l.f.name c w
+  return !w.calls.isEmpty && next.rows.isEmpty && next.calls.isEmpty
+
+#guard stableWrite == some true
+
+example {src : Source} (m : SoloMember) (fn : String) (c : SrcCode (siteStateSetting src))
+    (noStarts : c.starts = []) :
+    let more := m.refuses src fn c (m.withheld src fn c)
+    more.rows = [] ∧ more.calls = [] :=
+  SiteWithdrawal.stable m fn c noStarts
+
 def ambiguous : Source :=
   typedLimit [byType] (clause := ["  requires forall small(j in 0_u64..4_u64): j < mark;"])
 
