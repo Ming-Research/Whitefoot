@@ -1,6 +1,6 @@
 import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.HostDelivery
-import Whitefoot.DescribeProof.HostOrder
+import Whitefoot.DescribeProof.HostTargets
 import Whitefoot.DescribeProof.Returns.Shown
 import Whitefoot.DescribeProof.Returns.Ancestors
 
@@ -32,22 +32,6 @@ private theorem prefix_edits : ∀ (ps : List Place) (vs : List Held) {a b : Sto
     refine FrameStep.Edits.trans (FrameStep.Edits.of_put put ?_ r)
       (prefix_edits ps vs rest (fun q hq => listed q (List.mem_cons_of_mem _ hq)) r trivial)
     exact ⟨p, listed p List.mem_cons_self, ov_covers_refl p⟩
-
-theorem separate_targets
-    (apart : (ws.map Prod.snd).Pairwise (fun p q => p.overlaps q = false)) :
-    ∀ w ∈ ws, ∀ v ∈ ws, v.2.covers w.2 = true → v.1 = w.1 := by
-  induction ws with
-  | nil => simp
-  | cons x xs ih =>
-    rw [List.map_cons, List.pairwise_cons] at apart
-    intro w hw v hv cover
-    rcases List.mem_cons.mp hw with rfl | hw <;> rcases List.mem_cons.mp hv with rfl | hv
-    · rfl
-    · have away := apart.1 v.2 (List.mem_map_of_mem hv)
-      simp [Place.overlaps, cover] at away
-    · have away := apart.1 w.2 (List.mem_map_of_mem hw)
-      simp [Place.overlaps, cover] at away
-    · exact ih apart.2 w hw v hv cover
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
   {start : EntryStart} {received : start.Formed} {prior earlier : List (Machine SourcePt)}
@@ -113,12 +97,15 @@ theorem taken_after_writes (h : DescribePremises w permits src env start receive
     exact Returns.above_present (p := z.2) (s := a1.store) (a := v) (by simp [ownedAt, value]) i hi
 
 open StateProof.CallWrites (chosenTargets)
+open StateProof
 
 /-- Discharge the store component from the resolution and replacement
 proofs for each covered valuation. In particular, the replacement proof
 receives separation and lookup preservation only after replay. -/
 theorem written_kept (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
+    (reachRows : ParametersReachAtRows) (led : EveryDescribed CallLed)
+    (selects : EveryDescribed SelectsReferences)
     {m : Machine SourcePt} {f : Frame SourcePt}
     (so : DescribedSoFar (R := R) src env start received m prior)
     (apart : CallWriteApart R src env start m prior)
@@ -127,7 +114,9 @@ theorem written_kept (h : DescribePremises w permits src env start received)
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g q pre info post st inputs a1 out)
-    (initially : ArgumentStoresAgree a1.store store events (.host fn args waits dest writes next))
+    (five : (SPt.of g.point).phase ≠ 5)
+    (arguments : ArgumentsGiven R src made s g st pre info (R.reading src made earlier s g) inputs store events
+      (.host fn args waits dest writes next) a1 out)
     {params : List (RootEntry (R.setting src).toRelSetting)}
     (ended : CallEnds R src (m :: prior) s made earlier g store events params atEnd (.host fn args waits dest writes next))
     {values : List Held} (kept : SameOn (Readable id s strand.holding) store before)
@@ -136,7 +125,11 @@ theorem written_kept (h : DescribePremises w permits src env start received)
     {t : CallTarget} {d : DeclaredFn (R.setting src)} {names : List String}
     (kind : t.kind = .host fn names false) (agree : DeclarationAgrees R src t sig ty written d)
     (callee : info.callee = t.name) (contract : info.contract = d.contract)
-    (ctx : info.ctx = d.ctx) (supplied : d.ctx.supplied = true)
+    (ctx : info.ctx = d.ctx)
+    {targets : List (Place × (R.setting src).Ty)}
+    (passed : HostPassed (R.setting src) sig args writes params targets)
+    (fit : hostWritesFit (R.setting src) targets values = true)
+    (captures : EntryArguments.Captures sig a1.store params)
     (places : writes = ((R.setting src).rowWrites info.callee).flatMap fun p => selectedBy params p.1)
     (given : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
       ReturnArgs (R.setting src) (st.applyAll pre) info v params)
@@ -145,17 +138,25 @@ theorem written_kept (h : DescribePremises w permits src env start received)
     let state := st.applyAll pre
     let a2 := { a1 with store := hostWritten a1.store (writes.zip values), history := R.history src atEnd.trace }
     (∀ v, out v → CoversUnder (R.setting src) state a1 v →
-      ∀ x ∈ callWrites (R.setting src) info state.canon, ∃ target ps, chosenTargets state v x = [target] ∧
-        rowPlaces (R.setting src) state v a1.store x.1 target x.2 = some ps) →
+      ∀ x ∈ callWrites (R.setting src) info state.canon, x.2 = { path := [] } →
+      ∀ e ∈ params, ∀ region, (e.name, region) ∈ (R.setting src).rowWrites info.callee →
+        info.actualWrite state.canon (e.name, region) = some x →
+        ∀ t ty p actual, (R.setting src).referent e.ty = some ty →
+        chosenTargets state v x = [t] → targetAt (R.setting src) state v a1.store t e.held ty = true →
+        contentIn (evalAll (R.setting src) v state) (state.rangeSource t.root x.1).ref = some e.held →
+        (state.tyOf (state.rangeSource t.root x.1).ref).bind (R.setting src).referent = some ty →
+        captureTyped (R.setting src) ty (sig.ranges.lookup e.name) a1.store p e.held = true →
+        captureContents a1.store e.held = some actual →
+        Returns.ResolveParts state v a1.store x t e.held ty actual) →
     (∀ v, out v → CoversUnder (R.setting src) state a1 v →
       let ws := callPlaces (R.setting src) state info v a1.store
       TakenAfter R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
         ws a1 a2 params atEnd →
       (∀ z ∈ ws, PlaceApart state a2 z.1 z.2 true) → lookupsKept state a1 a2 ws = true →
-      StoreTyped (R.setting src) state a2 ∧ Returns.PartialObservations state v a1 a2 ws) →
+      Returns.PartialObservations state v a1 a2 ws) →
     StoreKept R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
       state info a1 out a2 params result atEnd := by
-  intro state a2 one replace
+  intro state a2 resolve observe
   obtain ⟨formed, transfer⟩ := CallWriteApart.call_formed h.accepts h.reads at_.into at_.state
   obtain ⟨well, folds, u, hu, cu⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound
     (post := []) (by rw [List.append_nil]; exact transfer) at_.state (traced_run at_.traced) at_.taken
@@ -163,21 +164,41 @@ theorem written_kept (h : DescribePremises w permits src env start received)
   have same : info.contract = sig.contract := by
     rw [contract, agree.contract, ordinary]
     simp [Contract.promising]
-  have noReads := host_no_reads (info := info) (by rw [ctx]; exact supplied) same plain
+  have noReads := host_no_reads (info := info) (by rw [ctx]; exact agree.supplied) same plain
   have reach := newest_reached (soFar_before so row.before).execution
+  have initially := arguments.2.2.2.2.1
+  have whole : ∀ w ∈ (R.setting src).rowWrites info.callee, w.2 = { path := [] } := by
+    rw [callee]
+    exact bare
+  have one : ∀ v, out v → CoversUnder (R.setting src) state a1 v →
+      ∀ x ∈ callWrites (R.setting src) info state.canon, ∃ target ps, chosenTargets state v x = [target] ∧
+        rowPlaces (R.setting src) state v a1.store x.1 target x.2 = some ps := by
+    intro v hv cov x hx
+    obtain ⟨e, he, region, listed, act, target, ty, p, refers, only, selected, content, type, cap, _⟩ :=
+      target_at_host h free covered led selects so row at_ five well hv cov passed
+        (given v hv cov) captures arguments hx
+    refine ⟨target, _, only, resolve_whole h.laws formed whole hx cov only selected content type cap ?_⟩
+    intro a here bareRow
+    exact resolve v hv cov x hx bareRow e he region listed act target ty p a refers only selected content type cap here
+  have order : ∀ v, out v → CoversUnder (R.setting src) state a1 v →
+      (callPlaces (R.setting src) state info v a1.store).map Prod.snd = writes :=
+    fun v hv cov => (ordered_places well formed (given v hv cov) whole (one v hv cov)).trans places.symm
   have taken : ∀ v, out v → CoversUnder (R.setting src) state a1 v →
       TakenAfter R src (m :: prior) s made earlier g store events (.host fn args waits dest writes next)
         (callPlaces (R.setting src) state info v a1.store) a1 a2 params atEnd := by
     intro v hv cov
-    have order := ordered_places well formed (given v hv cov) (by rw [callee]; exact bare) (one v hv cov)
-    exact taken_after_writes h free reach row initially ended (order.trans places.symm) kept actual
+    exact taken_after_writes h free reach row initially ended (order v hv cov) kept actual
   refine ⟨(taken u hu cu).same, given, ?_, ended, rfl, fun e _ read => (noReads e.name read).elim,
     fun v hv cov => (taken v hv cov).taken⟩
   intro v hv cov available
   have here := taken v hv cov
   obtain ⟨last, lookups, _⟩ := (apart s f ready arrived made earlier g strand store events _ row q pre info post
     st inputs a1 out at_ v hv cov).2 a2 params atEnd here
-  obtain ⟨typed, observations⟩ := replace v hv cov here last lookups
+  have puts := (replay_writes h free reach row initially kept actual).1
+  have typed := typed_after_host h free covered reachRows led selects so row at_ five well hv cov passed
+    (given v hv cov) captures arguments (a2 := a2) (callee.trans agree.name.symm) fit puts
+    (order v hv cov) here last lookups
+  have observations := observe v hv cov here last lookups
   refine Returns.returned apart ready arrived row at_ hv cov ?_ here (checked v) (one v hv cov)
     (Returns.shown_alike h.laws cov (CallWriteApart.formed_roots formed) observations) typed
     (fun x ty z hz => (folds x ty z hz).1) ?_ available
