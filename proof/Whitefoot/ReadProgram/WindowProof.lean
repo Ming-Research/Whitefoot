@@ -205,6 +205,16 @@ private theorem apart {g : Given} {src : SourceProgram} {i : Modules.Inst} {n : 
       contradiction
     · contradiction
 
+/-- A supplied application has an instance name and cannot be a source callable. -/
+theorem applicationOrigin {g : Given} {p : SourceProgram} {fn : String}
+    {a : Prelude.Application} {s : Prelude.Specialization}
+    (found : (outerOf (builtOf g p)).app? fn = some (a, s)) :
+    (∃ i, fn = (partsOf g p).name i) ∧ (builtOf g p).callable? fn = none := by
+  obtain ⟨i, pre, eq⟩ := (origin found).1
+  have h : a.id = fn := by simpa using List.find?_some found
+  rw [← h, eq]
+  exact ⟨⟨i, rfl⟩, apart pre⟩
+
 private theorem distinct (b : Parts) (i : Modules.Inst) (op : WinOp) : b.name i ≠ op.spelling := by
   have other : ReadRecords.instanceName i ≠ op.spelling :=
     ReadRecords.instanceName_apart i (by cases op <;> decide +kernel)
