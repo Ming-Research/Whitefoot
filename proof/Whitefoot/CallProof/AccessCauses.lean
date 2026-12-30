@@ -628,7 +628,9 @@ def accessesOf (es : List Event) : List Access := es.filterMap fun e => access? 
 theorem accesses_row (w : WindowStamp) (evs : List RowEvent) :
     (w.kinds evs).filterMap access? = (RowEvent.accesses evs).map w.access := by
   induction evs with
-  | nil => cases h : w.boundary <;> simp [WindowStamp.kinds, h, access?, RowEvent.accesses]
+  | nil =>
+    unfold WindowStamp.kinds
+    cases w.boundary <;> rfl
   | cons e es ih =>
     cases e with
     | access a _ => exact congrArg (List.cons (w.access a)) ih
