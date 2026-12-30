@@ -157,7 +157,7 @@ theorem saved_selection (carried : OperandKept S T v w)
 
 /-- EFF-2 shortens the node's contribution to the declared prefix.
 The root survives both cuts, including an empty static prefix. -/
-theorem declared_result {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+theorem declared_result {T K : Type}
     {prog : Prog T K} {self : Boundary T K} {view : BodyView T} {n : Nat}
     {p : CodePath} {param : String} {places : CodePath → List Place} {dest : Place}
     (eff : eff2Check prog self view = none) (bound : n < view.nodes.length)

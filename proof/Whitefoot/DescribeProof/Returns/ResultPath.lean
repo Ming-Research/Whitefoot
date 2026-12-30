@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.ObjectEnd
 import Whitefoot.DescribeProof.Returns.Turns
 import Whitefoot.DescribeProof.Entries
 import Whitefoot.CallProof.RowComposes
@@ -52,6 +53,23 @@ theorem singleton_destination {T : Type} {view : BodyView T} {n : Nat} {act : Ac
       rw [List.mem_singleton.mp mem]
       exact each (dest, x) List.mem_cons_self
 
+private theorem single_result {T K P : Type} {prog : Prog T K} {places : CodePath → List Place}
+    {act : ActId} {site : CallSite} {count : Nat} {xs : List PathAccess} {ctl : Control P} {dest : Place}
+    (single : SingleDestination dest ctl)
+    (named : CallControlRealized prog places act (.call site count) xs ctl) :
+    ResultsTo places act xs [dest] := by
+  cases ctl with
+  | call entry passed ds resume =>
+    change ds = [dest] at single
+    subst ds
+    exact (show _ ∧ _ from named).1
+  | host name passed waits d writes next =>
+    change d = dest at single
+    subst d
+    exact (show _ ∧ _ from named).1
+  | _ => cases single
+
+set_option maxHeartbeats 800000 in
 theorem result_path {R : Reader} {w : Witness R} {permits : HostPermits}
     {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {made : Machine SourcePt} {earlier prior : List (Machine SourcePt)} {s : StrandId} {g : Frame SourcePt}
@@ -66,31 +84,20 @@ theorem result_path {R : Reader} {w : Witness R} {permits : HostPermits}
     (single : SingleDestination dest ctl) (written : p ∈ view.written n) :
     dest ∈ (w.realization src).placesAt made g (w.views.name i) n p := by
   letI := R.bodyTypes src
-  obtain ⟨live, _, found, _, pending, mode, rest, stack⟩ := row.ready
-  obtain rfl := Option.some.inj (row.running.symm.trans found)
-  have run : RunningFrame (R.started src start received) env made s strand g :=
-    ⟨newest_reached past.execution, live, row.running, pending, mode, rest, stack⟩
+  have run := (FormsProof.ready_running (R := R) (src := src) (newest_reached past.execution)
+    row.ready row.running).1
   obtain ⟨hf, hb, hn, _⟩ := ViewsProof.viewAt_some node.view
   subst n
   have site := h.runs.1 g.point i j node.node
   have realizes := h.calls.realizes free
-  have named := realizes.2.1 made s strand g _ _ fn view store events ctl run site hf hb row.row
+  have named := realizes.2.1 made s strand g (w.views.name i) (w.views.node i j) fn view store events ctl run site hf hb row.row
   have member := single_member single
   obtain ⟨_, _, _, call, _⟩ :=
     CallProof.node_of_control_write (fr := g) h.accepts.calls realizes.1 site hf hb row.row member
   rw [call] at named
-  refine singleton_destination (act := g.readAct) written ?_
-  cases ctl with
-  | call entry passed ds resume =>
-    change ds = [dest] at single
-    subst ds
-    exact (show _ ∧ _ from named).1
-  | host name passed waits d writes next =>
-    change d = dest at single
-    subst d
-    exact (show _ ∧ _ from named).1
-  | _ => cases single
+  exact singleton_destination written (single_result single named)
 
+set_option maxHeartbeats 800000 in
 /-- Keep one and the same path for the parameter, the saved place
 and every anchored cut. The caller is strictly before the newest turn. -/
 theorem selected_result_cuts {R : Reader} {w : Witness R} {permits : HostPermits}
@@ -130,10 +137,8 @@ theorem selected_result_cuts {R : Reader} {w : Witness R} {permits : HostPermits
   have lt : earlier.length < prior.length := row.before.length_le
   have targets := (h.callRuns free _ _ (turn_run so.execution) ordered).stored earlier.length lt
   rw [turn_eq (row.before.trans (List.suffix_cons m prior))] at targets
-  obtain ⟨live, _, found, _, pending, mode, restFrames, stack⟩ := row.ready
-  obtain rfl := Option.some.inj (row.running.symm.trans found)
-  have run : RunningFrame (R.started src start received) env made s strand g :=
-    ⟨newest_reached past.execution, live, row.running, pending, mode, restFrames, stack⟩
+  have run := (FormsProof.ready_running (R := R) (src := src) (newest_reached past.execution)
+    row.ready row.running).1
   obtain ⟨hf, hb, hn, _⟩ := ViewsProof.viewAt_some node.view
   subst n
   have site := h.runs.1 g.point i j node.node

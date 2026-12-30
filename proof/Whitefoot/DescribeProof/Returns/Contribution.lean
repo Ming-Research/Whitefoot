@@ -119,7 +119,7 @@ theorem continuation_contribution {R : Reader} {w : Witness R} {permits : HostPe
 
 section Authority
 
-variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+variable {T K : Type} [TypeSys T] [ContractReads K]
   {prog : Prog T K} {self : Boundary T K} {view : BodyView T} {n : Nat}
   {o : OverlapAt T} {tc : TypeCells T} {d : FormalReads} {ty : σ.Ty} {base : T}
   {ref : String} {v : SValuation} {t : RefTarget}
@@ -129,7 +129,7 @@ unresolved suffix below the static prefix. -/
 def DeclaredAt (boundary : Boundary T K) (site : OverlapAt T) : Prop :=
   ∀ e ∈ boundary.row, ∃ ts, site.resolve ⟨.refParam e.root, e.steps⟩ = some (.path ⟨.refParam e.root, ts⟩)
 
-omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+omit [TypeSys T] [ContractReads K] in
 /-- EFF-2 retains the contributing parameter even when the static
 prefix is empty. Result placement also uses the precise cut. -/
 theorem declared_contribution {y : PathAccess} {param : String}

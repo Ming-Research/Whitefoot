@@ -233,7 +233,8 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   obtain ⟨tr, type, refers⟩ := Option.bind_eq_some_iff.mp typed
   have canon := canon_of_has entry.1 (has_of_tyOf type)
   obtain ⟨tg, only, settled⟩ := tracked_name canon tracked content type refers known
-  obtain rfl := (List.cons.inj (only.symm.trans one)).1
+  have targetEq := (List.cons.inj (only.symm.trans one)).1
+  subst tg
   obtain ⟨ordinary, row, actual⟩ := call_target_row called mem passed canon one
   have canonical : ((S.applyAll pre).targetsOf (S.applyAll pre).nodes.length ((S.applyAll pre).canon ref)).filter
       (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll pre))) = [t] := by
