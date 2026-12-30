@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.BoundRoots
 import Whitefoot.DescribeProof.InPlaceWay
 import Whitefoot.DescribeProof.Forms.Narrowing
 import Whitefoot.DescribeProof.Forms.Closed
@@ -94,11 +95,14 @@ theorem operation_cleanup {env : Env} {start : EntryStart} {received : start.For
     (going : GoingFrom R src m prior s f S args (some a) strand.reach d store events ctl
       first own extra roots aside b out)
     (fromRow : ∀ r ∈ (S.applyAll first).roots, referentBinding r.1 = none ∨ ∃ y ∈ st.roots, y.1 = r.1)
-    (present : ∀ x ∈ roots, ∃ ver, (x, ver) ∈ (S.applyAll first).roots) :
+    (present : ∀ x ∈ roots, ∃ ver, (x, ver) ∈ (S.applyAll first).roots)
+    (held : List String)
+    (spent : ∀ x ∈ held, referentBinding x = none ∧
+      Unselected (m.emit s (events.map RowEvent.toEvKind)).trace (.binding f.readAct x)) :
     let owed := leftOwed strand.reach (S.applyAll d.acts) f.readAct ctl
     OwnPlaces f.readAct (S.applyAll first) b ∧
     Reader.holdsAt (S.applyAll first) (rowStore store owed) b = true ∧
-    ∀ rest, List.Perm rest ((extra ++ roots).map Act.leave) → ∃ last,
+    ∀ rest, List.Perm rest ((extra ++ roots ++ held).map Act.leave) → ∃ last,
       LeavesIn f.readAct (rowTrace m s store events owed) ((own ++ roots).map (Root.binding f.readAct))
         (S.applyAll first) rest b last := by
   have places := end_places here kept fromRow going.places
@@ -118,8 +122,18 @@ theorem operation_cleanup {env : Env} {start : EntryStart} {received : start.For
       · exact only.reserved
       · exact no
     exact away_unreferred logged (hidden no) there q sel
-  · refine going_leaves h.validity recording going rfl ?_ whole logged
-      (fun x mem => owed_unreferred quiet (hidden (going.extras x mem).reserved))
+  · have saved : ∀ x ∈ held, referentBinding x = none ∧
+        Unselected (rowTrace m s store events (leftOwed strand.reach (S.applyAll d.acts) f.readAct ctl))
+          (.binding f.readAct x) := by
+      intro x mem
+      refine ⟨(spent x mem).1, ?_⟩
+      rw [rowTrace, afterRow_events]
+      refine unselected_records m s _ (spent x mem).2 ?_
+      intro q ts base bind
+      obtain ⟨_, impossible⟩ := quiet _ bind
+      cases impossible
+    refine going_leaves_with h.validity recording going rfl ?_ whole logged
+      (fun x mem => owed_unreferred quiet (hidden (going.extras x mem).reserved)) held saved
     intro x mem off
     rcases List.mem_append.1 mem with hiddenName | leaves
     · rcases going.hidden x hiddenName with ⟨no, _⟩ | ⟨⟨y, hy, eq⟩, _⟩
@@ -281,22 +295,22 @@ theorem finish_scopes (laws : StateLaws (R.setting src)) (wf : S.WellFormed = tr
 name retained bindings whose versions must survive at the destination. -/
 theorem finish_walk (laws : StateLaws (R.setting src))
     {e : SymEdge (R.setting src)} {acts first taken late : List (Act (R.setting src))}
-    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} {own extra roots : List String}
+    {a : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} {own names roots : List String}
     (split : walkLeaves e acts = (late, first ++ taken))
-    (whole : taken ++ late = (extra ++ roots).map Act.leave)
+    (whole : taken ++ late = names.map Act.leave)
     (walk : ActsTaken (R.setting src) S first a b inputs out) (kept : a.sameBut b)
     (wf : (S.applyAll first).WellFormed = true)
-    (formal : ∀ x ∈ extra ++ roots, (S.applyAll first).formal? x = none)
+    (formal : ∀ x ∈ names, (S.applyAll first).formal? x = none)
     (follow : ∀ v, out v → CoversUnder (R.setting src) (S.applyAll first) b v →
       versionsFollow (R.setting src) (S.applyAll first) v b = true)
     (survive : ∀ U, R.stateAt src (SPt.of f.point) = some U →
-      ∀ x ∈ own ++ roots, ∀ y ∈ (S.applyAll (first ++ (extra ++ roots).map Act.leave)).roots,
+      ∀ x ∈ own ++ roots, ∀ y ∈ (S.applyAll (first ++ names.map Act.leave)).roots,
         y.1 = x → (U.rootVer x).isSome = true)
     (moment : R.Moment src m prior s f t ((own ++ roots).map (Root.binding f.readAct)))
-    (leaves : ∀ rest, List.Perm rest ((extra ++ roots).map Act.leave) → ∃ last,
+    (leaves : ∀ rest, List.Perm rest (names.map Act.leave) → ∃ last,
       LeavesIn f.readAct t.trace ((own ++ roots).map (Root.binding f.readAct)) (S.applyAll first) rest b last)
     (holds : Reader.holdsAt (S.applyAll first) t.store b = true)
-    (same : SameOn (ReadUnder ((S.applyAll first).applyAll ((extra ++ roots).map Act.leave)) b) b.store m.store)
+    (same : SameOn (ReadUnder ((S.applyAll first).applyAll (names.map Act.leave)) b) b.store m.store)
     (slots : SlotsAfterLeaves R src m prior s f (S.applyAll first) taken b out) :
     let T := (S.applyAll (walkLeaves e acts).2).readMeasures
     ∃ last vs view gone, ActsTaken (R.setting src) S (walkLeaves e acts).2 a last inputs vs ∧
@@ -313,7 +327,7 @@ theorem finish_walk (laws : StateLaws (R.setting src))
   have together := scopes_together split (fun act mem => all act (List.mem_append_left _ mem))
   rw [← whole] at leaves same
   obtain ⟨last, vs, more, eq, landed⟩ := finish_scopes (prior := prior) laws wf together leaves holds same
-    (fun v hv cover => by rw [whole]; exact leaves_follow (extra ++ roots) formal (follow v hv cover)) slots
+    (fun v hv cover => by rw [whole]; exact leaves_follow names formal (follow v hv cover)) slots
   rw [split]
   dsimp only
   rw [State.applyAll_append]

@@ -120,6 +120,52 @@ structure Closes (m1 : Machine SourcePt) (owed : List RowEvent) : Prop where
 
 variable {fn : SourceFn}
 
+/-- The second row appends symbolic leaves for its consumed operands.
+These names are separate from the roots ended by the control. -/
+theorem going_leaves_with (reads : ReadsTrace (R.setting src) (R.history src)) (recording : m.record = true)
+    {origin : Option (ArrivalAt (R.setting src))} {r : StrandReach}
+    (going : GoingFrom R src m prior s f st0 inputs origin r e t events c made own extra roots aside a out)
+    {owed : List RowEvent} (owes : leftOwed r (st0.applyAll e.acts) f.readAct c = owed)
+    (rooted : ∀ x ∈ own ++ roots, (∀ y ∈ (st0.applyAll made).roots, y.1 ≠ x) →
+      Unreferred (rowTrace m s t events owed) (.binding f.readAct x))
+    (whole : ∀ r ∈ (st0.applyAll made).roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
+      held.targets.isNone = false → q = .binding f.readAct r.1)
+    (logged : ExitHistory.Logged t (m.afterRow s t events).trace)
+    (extras : ∀ x ∈ extra, Unreferred (rowTrace m s t events owed) (.binding f.readAct x))
+    (held : List String)
+    (spent : ∀ x ∈ held, referentBinding x = none ∧
+      Unselected (rowTrace m s t events owed) (.binding f.readAct x)) :
+    ∀ rest, List.Perm rest ((extra ++ roots ++ held).map Act.leave) → ∃ last,
+      LeavesIn f.readAct (rowTrace m s t events owed) ((own ++ roots).map (Root.binding f.readAct))
+        (st0.applyAll made) rest a last := by
+  subst owes
+  have left := going.left
+  have quiet := owed_unbound r (st0.applyAll e.acts) f.readAct c
+  have refs := end_refs (t' := t) recording logged left quiet whole
+  have valid : Reader.validAt (st0.applyAll made) f.readAct
+      (rowTrace m s t events (leftOwed r (st0.applyAll e.acts) f.readAct c))
+      ((own ++ roots).map (Root.binding f.readAct)) a = true := by
+    refine end_valid left fun x there => ?_
+    obtain ⟨mem, off⟩ := mem_ended.1 there
+    obtain ⟨n, hn, rfl⟩ := List.mem_map.1 mem
+    exact rooted n hn fun y hy eq => off y hy (by rw [eq])
+  have ofGone : ∀ x ∈ (extra ++ roots ++ held).map (Act.leave (σ := R.setting src)), ∃ root, x = .leave root ∧
+      a.place root = some (.binding f.readAct root) ∧ (Root.binding f.readAct root ∈
+        (own ++ roots).map (Root.binding f.readAct) ∨
+          Unselected (rowTrace m s t events (leftOwed r (st0.applyAll e.acts) f.readAct c))
+            (.binding f.readAct root)) := by
+    intro x mem
+    obtain ⟨root, hr, rfl⟩ := List.mem_map.1 mem
+    rcases List.mem_append.1 hr with hr | saved
+    · refine ⟨root, rfl, (going.places root).trans (reading_place (going.bound root hr)), ?_⟩
+      rcases List.mem_append.1 hr with hr | hr
+      · exact .inr (extras root hr).unselected
+      · exact .inl (List.mem_map_of_mem (List.mem_append_right _ hr))
+    · obtain ⟨plain, off⟩ := spent root saved
+      exact ⟨root, rfl, (going.places root).trans (reading_place plain), .inr off⟩
+  intro rest perm
+  exact leaves_chain reads rest valid refs fun x mem => ofGone x (perm.mem_iff.1 mem)
+
 /-- A row can discharge its scope ends in any order. The argument uses the
 arrival just before cleanup, so it also applies after a call has returned. -/
 theorem going_leaves (reads : ReadsTrace (R.setting src) (R.history src)) (recording : m.record = true)
@@ -135,30 +181,8 @@ theorem going_leaves (reads : ReadsTrace (R.setting src) (R.history src)) (recor
     ∀ rest, List.Perm rest ((extra ++ roots).map Act.leave) → ∃ last,
       LeavesIn f.readAct (rowTrace m s t events owed) ((own ++ roots).map (Root.binding f.readAct))
         (st0.applyAll made) rest a last := by
-  subst owes
-  have left := going.left
-  have quiet := owed_unbound r (st0.applyAll e.acts) f.readAct c
-  have refs := end_refs (t' := t) recording logged left quiet whole
-  have valid : Reader.validAt (st0.applyAll made) f.readAct
-      (rowTrace m s t events (leftOwed r (st0.applyAll e.acts) f.readAct c))
-      ((own ++ roots).map (Root.binding f.readAct)) a = true := by
-    refine end_valid left fun x there => ?_
-    obtain ⟨mem, off⟩ := mem_ended.1 there
-    obtain ⟨n, hn, rfl⟩ := List.mem_map.1 mem
-    exact rooted n hn fun y hy eq => off y hy (by rw [eq])
-  have ofGone : ∀ x ∈ (extra ++ roots).map (Act.leave (σ := R.setting src)), ∃ root, x = .leave root ∧
-      a.place root = some (.binding f.readAct root) ∧ (Root.binding f.readAct root ∈
-        (own ++ roots).map (Root.binding f.readAct) ∨
-          Unselected (rowTrace m s t events (leftOwed r (st0.applyAll e.acts) f.readAct c))
-            (.binding f.readAct root)) := by
-    intro x mem
-    obtain ⟨root, hr, rfl⟩ := List.mem_map.1 mem
-    refine ⟨root, rfl, (going.places root).trans (reading_place (going.bound root hr)), ?_⟩
-    rcases List.mem_append.1 hr with hr | hr
-    · exact .inr (extras root hr).unselected
-    · exact .inl (List.mem_map_of_mem (List.mem_append_right _ hr))
-  intro rest perm
-  exact leaves_chain reads rest valid refs fun x mem => ofGone x (perm.mem_iff.1 mem)
+  simpa only [List.append_nil] using
+    going_leaves_with reads recording going owes rooted whole logged extras [] (fun _ mem => by cases mem)
 
 /-- The strand that executed a row which went on by the edge `e` took that edge
 to the point it goes to, for the moment `v` that the row's trace and store give
