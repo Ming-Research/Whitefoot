@@ -5,41 +5,23 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use whitefoot::{
-    Architecture, BuildCache, COMPLETION_BRIDGE_HEADER, COMPLETION_BRIDGE_SOURCE,
-    COMPLETION_CONTRACT_HEADER, COMPLETION_FILE_ADAPTER_HEADER, COMPLETION_FILE_ADAPTER_SOURCE,
-    COMPLETION_FILE_POSIX_HEADER, COMPLETION_LINUX_IO_URING_HEADER, COMPLETION_RUNTIME_SOURCE,
-    COMPLETION_SOCKET_ADDRESS_HEADER, COMPLETION_STOP_SIGNALS_SOURCE,
-    COMPLETION_WINDOWS_IOCP_HEADER, CONCURRENT_MAP_HEADER, CONCURRENT_MAP_SOURCE, CallGrain,
-    CheckOutcome, CheckVerdict, CompilationFailure, CompilerLimits, DISPATCH_LEDGER_PREFIX,
-    DiagnosticFormat, FLOOR_STACK_BYTES, FormatGrammar,
-    FormattedFile, FragmentGranularity, HOST_OPTIMIZATION_ARGUMENTS, KEYED_TABLE_SOURCE,
-    LOCK_LEDGER_PREFIX, ModuleEntry, ModuleProgramFailure, ORDINARY_VALUES_HEADER,
-    ORDINARY_VALUES_LLVM, ORDINARY_VALUES_SOURCE, OverlapLowering,
-    RecursionBudget, SCHED_CORE_HEADER, SCHED_CORE_SOURCE,
-    SCHED_ENTRY_HEADER, SCHED_ENTRY_SOURCE, SCHED_PRIM_HEADER, Sanitizer, SourceInput, WINDOWS_RUNTIME_HEADER,
-    RedundantDeletion, build_module_entry_for_emission, canonical_format, check, check_module_program,
-    check_module_program_with_cache, check_with_cache, compile_for_emission, content_digest, delete_redundant_in_program, delete_redundant_sources, discover_module_sources, entry_verdict,
-    form_module_program_graph, format_module_program, module_program_identity, module_verdict,
-    prepare_toolchain, render_driver_failure, render_driver_note, render_module_interface,
-    resolved_toolchain, running_compiler_identity, source_bundle_identity, split_module_named,
-    stack_ledger, toolchain_facts_report, toolchain_probe_note,
+    Architecture, BuildCache, CallGrain, CheckOutcome, CheckVerdict, CompilationFailure,
+    CompilerLimits, DISPATCH_LEDGER_PREFIX, DiagnosticFormat, FLOOR_STACK_BYTES, FormatGrammar,
+    FormattedFile, FragmentGranularity, HOST_OPTIMIZATION_ARGUMENTS, LOCK_LEDGER_PREFIX,
+    ModuleEntry, ModuleProgramFailure, OverlapLowering, RecursionBudget, Sanitizer, SourceInput,
+    RedundantDeletion, build_module_entry_for_emission, canonical_format, check,
+    check_module_program, check_module_program_with_cache, check_with_cache,
+    compile_for_emission, content_digest, delete_redundant_in_program, delete_redundant_sources,
+    discover_module_sources, entry_verdict, form_module_program_graph, format_module_program,
+    module_program_identity, module_verdict, prepare_toolchain, render_driver_failure,
+    render_driver_note, render_module_interface, resolved_toolchain, running_compiler_identity,
+    source_bundle_identity, split_module_named, stack_ledger, toolchain_facts_report,
+    toolchain_probe_note, RuntimeUnit, RUNTIME_COMPILE_ARGUMENTS as TARGET_COMPILE_ARGUMENTS,
+    runtime_include_arguments, runtime_unit_language,
 };
 
-// `HOST_LINK_LIBRARIES` is here rather than above because its one reader is
-// this platform's `TARGET_LINK_LIBRARIES`: Windows names no library of its
-// own, so an unconditional import of it is an unused import there, and that
-// is a clippy error on the host that would find it last.
 #[cfg(not(target_os = "windows"))]
-use whitefoot::{
-    COMPLETION_FILE_POSIX_SOURCE, COMPLETION_LINUX_IO_URING_SOURCE, COMPLETION_WAIT_HOST_SOURCE,
-    FLOOR_RUNTIME_SOURCE, HOST_LINK_LIBRARIES, SCHED_PRIM_HOST_SOURCE,
-};
-
-#[cfg(target_os = "windows")]
-use whitefoot::{
-    COMPLETION_FILE_WINDOWS_SOURCE, COMPLETION_WAIT_WINDOWS_SOURCE, COMPLETION_WINDOWS_IOCP_SOURCE,
-    FLOOR_WINDOWS_RUNTIME_SOURCE, SCHED_PRIM_WINDOWS_SOURCE, WINDOWS_RUNTIME_SOURCE,
-};
+use whitefoot::HOST_LINK_LIBRARIES;
 
 const USAGE: &str = "usage: whitefootc [--emit-llvm] [--par] [--par-call-grain auto|off] [--par-sequential-refusal] [--par-recursive-frontier auto|N|off] [--no-overlap] [--par-ledger] \
 [--stack-ledger] [--dispatch-ledger] [--lock-ledger] [--diagnostic-format text|json] [--check | --format | --delete-redundant] [--cache DIR [--fragments module|function] | --full-lto] [--sanitize address|thread] [--report] [-o OUTPUT] (SOURCE... | --graph modules.wfg [--entry NAME | --function pkg::module::name | --check-module pkg::module | --check-interface pkg::module | --check-modules | --render-interface pkg::module | --compare-interface pkg::module --against OTHER/modules.wfg])";
@@ -50,157 +32,6 @@ const USAGE: &str = "usage: whitefootc [--emit-llvm] [--par] [--par-call-grain a
 // same source compiles on the other hosts. Own the driver thread's stack so a
 // source program's acceptance does not depend on the host executable format.
 const COMPILER_DRIVER_STACK_BYTES: usize = 8 * 1024 * 1024;
-
-/// One compiler-owned runtime file and the path its quoted includes expect it
-/// to have below the driver's private staging root.
-///
-/// The sources deliberately keep the repository's `backend/` topology:
-/// `completion/bridge.c` reaches the scheduler core as `../sched/core.h` and
-/// the Windows host runtime as `../windows_runtime.h`, so flattening these
-/// bytes into one directory would change the meaning of those includes even
-/// though every required file was written.
-#[derive(Clone, Copy)]
-struct RuntimeUnit {
-    relative_path: &'static str,
-    source: &'static str,
-}
-
-const fn unit(relative_path: &'static str, source: &'static str) -> RuntimeUnit {
-    RuntimeUnit {
-        relative_path,
-        source,
-    }
-}
-
-/// One rule holds for all six lists below, and it is what makes the staged
-/// tree the same shape on every platform: *every header of a group is shared*,
-/// and only the group's `.c` files and its clang input list are this
-/// platform's.
-///
-/// A header is inert -- it is never a clang input, and it reaches the compiler
-/// only when a compiled unit includes it -- so staging one a link will not
-/// open costs a write and nothing else. Staging one a link *does* open is not
-/// optional, and the two are not distinguishable by platform: `bridge.c` is
-/// one shared unit whose `#if` arms name `windows_iocp.h` and
-/// `../windows_runtime.h` in text that a POSIX build never compiles but that
-/// any reader, and `runtime_staging_closes_every_quoted_include`, still walks.
-/// Splitting headers by platform would make that walk answer differently on
-/// two hosts for one set of bytes.
-///
-/// The units every program links, whatever it does: the resource-exhaustion
-/// floor, and on Windows the host runtime whose bootstrap the emitted module
-/// names.
-const FLOOR_SHARED_UNITS: &[RuntimeUnit] = &[unit("windows_runtime.h", WINDOWS_RUNTIME_HEADER)];
-
-#[cfg(not(target_os = "windows"))]
-const FLOOR_PLATFORM_UNITS: &[RuntimeUnit] = &[unit("wf_floor.c", FLOOR_RUNTIME_SOURCE)];
-#[cfg(not(target_os = "windows"))]
-const FLOOR_COMPILE_UNITS: &[&str] = &["wf_floor.c"];
-
-#[cfg(target_os = "windows")]
-const FLOOR_PLATFORM_UNITS: &[RuntimeUnit] = &[
-    unit("wf_floor_windows.c", FLOOR_WINDOWS_RUNTIME_SOURCE),
-    unit("windows_runtime.c", WINDOWS_RUNTIME_SOURCE),
-];
-#[cfg(target_os = "windows")]
-const FLOOR_COMPILE_UNITS: &[&str] = &["wf_floor_windows.c", "windows_runtime.c"];
-
-/// The scheduler core and the platform layer over it. One core, one entry, and
-/// one leaf per platform holding the seven primitives
-/// (`research/investigations/io-model/PARK-ON-MISS.md` section 7.1).
-const CORE_SHARED_UNITS: &[RuntimeUnit] = &[
-    unit("sched/core.h", SCHED_CORE_HEADER),
-    unit("sched/prim.h", SCHED_PRIM_HEADER),
-    unit("sched/entry.h", SCHED_ENTRY_HEADER),
-    unit("sched/core.c", SCHED_CORE_SOURCE),
-    unit("sched/entry.c", SCHED_ENTRY_SOURCE),
-];
-
-#[cfg(not(target_os = "windows"))]
-const CORE_PLATFORM_UNITS: &[RuntimeUnit] = &[unit("sched/prim_host.c", SCHED_PRIM_HOST_SOURCE)];
-#[cfg(not(target_os = "windows"))]
-const CORE_COMPILE_UNITS: &[&str] = &["sched/core.c", "sched/prim_host.c", "sched/entry.c"];
-
-#[cfg(target_os = "windows")]
-const CORE_PLATFORM_UNITS: &[RuntimeUnit] =
-    &[unit("sched/prim_windows.c", SCHED_PRIM_WINDOWS_SOURCE)];
-#[cfg(target_os = "windows")]
-const CORE_COMPILE_UNITS: &[&str] = &["sched/core.c", "sched/prim_windows.c", "sched/entry.c"];
-
-/// The completion runtime: one wake epoch, one bridge, one file adapter, every
-/// platform's header, and per platform the wait set, the host leaf of the
-/// adapter, and the kernel completion ring.
-const COMPLETION_SHARED_UNITS: &[RuntimeUnit] = &[
-    unit("completion/contract.h", COMPLETION_CONTRACT_HEADER),
-    unit("completion/file_adapter.h", COMPLETION_FILE_ADAPTER_HEADER),
-    unit("completion/bridge.h", COMPLETION_BRIDGE_HEADER),
-    unit(
-        "concurrent_map_layout.h",
-        whitefoot::CONCURRENT_MAP_LAYOUT_HEADER,
-    ),
-    unit("completion/file_posix.h", COMPLETION_FILE_POSIX_HEADER),
-    unit(
-        "completion/socket_address.h",
-        COMPLETION_SOCKET_ADDRESS_HEADER,
-    ),
-    unit(
-        "completion/linux_io_uring.h",
-        COMPLETION_LINUX_IO_URING_HEADER,
-    ),
-    unit("completion/windows_iocp.h", COMPLETION_WINDOWS_IOCP_HEADER),
-    unit("completion/runtime.c", COMPLETION_RUNTIME_SOURCE),
-    unit("completion/file_adapter.c", COMPLETION_FILE_ADAPTER_SOURCE),
-    unit("completion/bridge.c", COMPLETION_BRIDGE_SOURCE),
-    unit("completion/stop_signals.c", COMPLETION_STOP_SIGNALS_SOURCE),
-    unit("concurrent_map.h", CONCURRENT_MAP_HEADER),
-    unit("concurrent_map.c", CONCURRENT_MAP_SOURCE),
-    unit("keyed_table.c", KEYED_TABLE_SOURCE),
-];
-
-#[cfg(not(target_os = "windows"))]
-const COMPLETION_PLATFORM_UNITS: &[RuntimeUnit] = &[
-    unit("completion/wait_host.c", COMPLETION_WAIT_HOST_SOURCE),
-    unit("completion/file_posix.c", COMPLETION_FILE_POSIX_SOURCE),
-    unit(
-        "completion/linux_io_uring.c",
-        COMPLETION_LINUX_IO_URING_SOURCE,
-    ),
-];
-#[cfg(not(target_os = "windows"))]
-const COMPLETION_COMPILE_UNITS: &[&str] = &[
-    "completion/runtime.c",
-    "completion/wait_host.c",
-    "completion/file_adapter.c",
-    "completion/file_posix.c",
-    "completion/bridge.c",
-    "completion/stop_signals.c",
-    "completion/linux_io_uring.c",
-    "keyed_table.c",
-];
-
-#[cfg(target_os = "windows")]
-const COMPLETION_PLATFORM_UNITS: &[RuntimeUnit] = &[
-    unit("completion/wait_windows.c", COMPLETION_WAIT_WINDOWS_SOURCE),
-    unit("completion/file_windows.c", COMPLETION_FILE_WINDOWS_SOURCE),
-    unit("completion/windows_iocp.c", COMPLETION_WINDOWS_IOCP_SOURCE),
-];
-#[cfg(target_os = "windows")]
-const COMPLETION_COMPILE_UNITS: &[&str] = &[
-    "completion/runtime.c",
-    "completion/wait_windows.c",
-    "completion/file_adapter.c",
-    "completion/file_windows.c",
-    "completion/bridge.c",
-    "completion/stop_signals.c",
-    "completion/windows_iocp.c",
-    "keyed_table.c",
-];
-
-/// The arguments this host's link needs beside the dialect and the inputs.
-#[cfg(not(target_os = "windows"))]
-const TARGET_COMPILE_ARGUMENTS: &[&str] = &["-pthread"];
-#[cfg(target_os = "windows")]
-const TARGET_COMPILE_ARGUMENTS: &[&str] = &[];
 
 /// The linker a link-time-optimized link runs on this host, and the
 /// argument prefix naming the directory where a ThinLTO link of fragments
@@ -1229,32 +1060,7 @@ fn print_stack_ledger(llvm: &str) -> Result<Vec<String>, String> {
 /// with this platform's leaves. Only emitted heap references add the separate
 /// allocator unit; ordinary source-call classifications select no units.
 fn runtime_units(llvm: &str) -> (Vec<RuntimeUnit>, Vec<&'static str>) {
-    let mut staged: Vec<RuntimeUnit> = FLOOR_SHARED_UNITS.to_vec();
-    staged.extend([
-        unit("heap.c", whitefoot::HEAP_SOURCE),
-        unit("ordinary_values.h", ORDINARY_VALUES_HEADER),
-        unit("ordinary_values.c", ORDINARY_VALUES_SOURCE),
-        unit("ordinary_values.ll", ORDINARY_VALUES_LLVM),
-    ]);
-    staged.extend_from_slice(FLOOR_PLATFORM_UNITS);
-    let mut compiled: Vec<&'static str> = FLOOR_COMPILE_UNITS.to_vec();
-    compiled.extend(["ordinary_values.c", "ordinary_values.ll"]);
-    // The allocator unit is a dependency of emitted storage alone. The
-    // reading and all counter storage stay in the unconditional library.
-    if whitefoot::module_requires_heap_runtime(llvm) {
-        compiled.push("heap.c");
-    }
-    {
-        staged.extend_from_slice(CORE_SHARED_UNITS);
-        staged.extend_from_slice(CORE_PLATFORM_UNITS);
-        compiled.extend_from_slice(CORE_COMPILE_UNITS);
-    }
-    {
-        staged.extend_from_slice(COMPLETION_SHARED_UNITS);
-        staged.extend_from_slice(COMPLETION_PLATFORM_UNITS);
-        compiled.extend_from_slice(COMPLETION_COMPILE_UNITS);
-    }
-    (staged, compiled)
+    whitefoot::runtime_build_files(whitefoot::module_requires_heap_runtime(llvm))
 }
 
 /// The build cache of one program: its whole-program objects are kept one to
@@ -1328,7 +1134,7 @@ fn compile_executable(
         for relative_path in &compiled {
             command
                 .arg("-x")
-                .arg(unit_language(relative_path))
+                .arg(runtime_unit_language(relative_path))
                 .arg(relative_path);
         }
         if full_lto {
@@ -1359,26 +1165,14 @@ fn unit_arguments(
     command
         .arg("-std=c11")
         .args(TARGET_COMPILE_ARGUMENTS)
-        .arg("-I")
-        .arg(".")
-        .arg("-I")
-        .arg("completion")
         .args(sanitizer_arguments(sanitizer))
         .args(probe);
+    runtime_include_arguments(command, Path::new("."));
 }
 
 /// The arguments a sanitized build adds to every compile and its link.
 fn sanitizer_arguments(sanitizer: Option<Sanitizer>) -> &'static [&'static str] {
     sanitizer.map_or(&[], Sanitizer::clang_arguments)
-}
-
-/// The clang input language of one runtime unit.
-fn unit_language(relative_path: &str) -> &'static str {
-    if relative_path.ends_with(".ll") {
-        "ir"
-    } else {
-        "c"
-    }
 }
 
 /// The same link over objects: each runtime unit and the emitted module
@@ -1441,7 +1235,7 @@ fn link_cached_objects(
             (None, material.as_slice()),
             &object,
             |command| {
-                if unit_language(relative_path) == "ir" {
+                if runtime_unit_language(relative_path) == "ir" {
                     command
                         .args(TARGET_COMPILE_ARGUMENTS)
                         .args(sanitizing)
@@ -1452,7 +1246,7 @@ fn link_cached_objects(
                 command
                     .args(thin)
                     .arg("-x")
-                    .arg(unit_language(relative_path))
+                    .arg(runtime_unit_language(relative_path))
                     .arg(relative_path);
                 Ok(())
             },

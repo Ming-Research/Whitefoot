@@ -113,20 +113,15 @@ use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    COMPLETION_BRIDGE_HEADER, COMPLETION_BRIDGE_SOURCE,
-    COMPLETION_CONTRACT_HEADER, COMPLETION_FILE_ADAPTER_HEADER, COMPLETION_FILE_ADAPTER_SOURCE,
-    COMPLETION_FILE_POSIX_HEADER, COMPLETION_FILE_POSIX_SOURCE, COMPLETION_LINUX_IO_URING_HEADER,
-    COMPLETION_LINUX_IO_URING_SOURCE, COMPLETION_RUNTIME_SOURCE, COMPLETION_SOCKET_ADDRESS_HEADER,
-    COMPLETION_WAIT_HOST_SOURCE, COMPLETION_WINDOWS_IOCP_HEADER, CanonicalLimits, CanonicalOutcome,
-    FLOOR_RUNTIME_SOURCE, FinalizeLimits, FinalizeOutcome, HOST_LINK_LIBRARIES,
-    HOST_OPTIMIZATION_ARGUMENTS, ORDINARY_VALUES_HEADER, ORDINARY_VALUES_LLVM,
-    ORDINARY_VALUES_SOURCE, OverlapLowering, ParseLimits, ParseOutcome, ResolutionOutcome,
-    SCHED_CORE_HEADER, SCHED_CORE_SOURCE, SCHED_ENTRY_HEADER, SCHED_ENTRY_SOURCE,
-    SCHED_PRIM_HEADER, SCHED_PRIM_HOST_SOURCE, SemanticOutcome, SourceBundle, SourceInput,
-    SourceLimits, TerminalLimits, TerminalOutcome, WINDOWS_RUNTIME_HEADER, audit_canonical,
+    CanonicalLimits, CanonicalOutcome,
+    FinalizeLimits, FinalizeOutcome, HOST_LINK_LIBRARIES,
+    HOST_OPTIMIZATION_ARGUMENTS, OverlapLowering, ParseLimits, ParseOutcome, ResolutionOutcome,
+    SemanticOutcome, SourceBundle, SourceInput,
+    SourceLimits, TerminalLimits, TerminalOutcome, audit_canonical,
     check_semantics_arithmetic_obligations, check_semantics_division_obligations,
     classify_terminals, compile as compile_program, emit_llvm, finalize, lower_checked,
     module_requires_parallel_runtime, parse, resolve,
+    RUNTIME_COMPILE_ARGUMENTS, runtime_include_arguments, runtime_unit_language,
 };
 
 /// Runs a program these tests compiled as `Command::output` does, but as an
@@ -548,18 +543,15 @@ fn compile_scripted_runtime_object(
     for define in defines {
         command.arg(format!("-D{define}"));
     }
+    runtime_include_arguments(&mut command, directory);
     #[allow(
         clippy::disallowed_methods,
         reason = "host toolchain, not a test program"
     )]
     let output = command
-        .arg("-pthread")
-        .arg("-I")
-        .arg(directory)
-        .arg("-I")
-        .arg(directory.join("completion"))
+        .args(RUNTIME_COMPILE_ARGUMENTS)
         .arg("-x")
-        .arg(if name.ends_with(".ll") { "ir" } else { "c" })
+        .arg(runtime_unit_language(name))
         .arg(directory.join(name))
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         .arg("-c")
@@ -586,74 +578,22 @@ fn append_runtime_units_with_library_defines(
     static OBJECTS: LazyLock<ScriptedRuntimeObjects> =
         LazyLock::new(ScriptedRuntimeObjects::default);
 
-    let units = [
-        ("heap.c", crate::HEAP_SOURCE),
-        ("ordinary_values.h", ORDINARY_VALUES_HEADER),
-        ("ordinary_values.c", ORDINARY_VALUES_SOURCE),
-        ("ordinary_values.ll", ORDINARY_VALUES_LLVM),
-        ("sched/core.h", SCHED_CORE_HEADER),
-        ("sched/prim.h", SCHED_PRIM_HEADER),
-        ("sched/entry.h", SCHED_ENTRY_HEADER),
-        ("sched/core.c", SCHED_CORE_SOURCE),
-        ("sched/prim_host.c", SCHED_PRIM_HOST_SOURCE),
-        ("sched/entry.c", SCHED_ENTRY_SOURCE),
-        ("completion/contract.h", COMPLETION_CONTRACT_HEADER),
-        ("completion/file_adapter.h", COMPLETION_FILE_ADAPTER_HEADER),
-        ("completion/bridge.h", COMPLETION_BRIDGE_HEADER),
-        ("completion/file_posix.h", COMPLETION_FILE_POSIX_HEADER),
-        (
-            "completion/socket_address.h",
-            COMPLETION_SOCKET_ADDRESS_HEADER,
-        ),
-        (
-            "completion/linux_io_uring.h",
-            COMPLETION_LINUX_IO_URING_HEADER,
-        ),
-        ("completion/windows_iocp.h", COMPLETION_WINDOWS_IOCP_HEADER),
-        ("windows_runtime.h", WINDOWS_RUNTIME_HEADER),
-        ("completion/completion_runtime.c", COMPLETION_RUNTIME_SOURCE),
-        ("completion/wait_host.c", COMPLETION_WAIT_HOST_SOURCE),
-        ("completion/file_adapter.c", COMPLETION_FILE_ADAPTER_SOURCE),
-        ("completion/file_posix.c", COMPLETION_FILE_POSIX_SOURCE),
-        ("completion/completion_bridge.c", COMPLETION_BRIDGE_SOURCE),
-        (
-            "completion/stop_signals.c",
-            crate::COMPLETION_STOP_SIGNALS_SOURCE,
-        ),
-        (
-            "completion/linux_io_uring.c",
-            COMPLETION_LINUX_IO_URING_SOURCE,
-        ),
-        ("concurrent_map.h", crate::CONCURRENT_MAP_HEADER),
-        ("concurrent_map_layout.h", crate::CONCURRENT_MAP_LAYOUT_HEADER),
-        ("concurrent_map.c", crate::CONCURRENT_MAP_SOURCE),
-        ("keyed_table.c", crate::KEYED_TABLE_SOURCE),
-    ];
-    std::fs::create_dir_all(directory.join("completion")).expect("stage completion directory");
-    std::fs::create_dir_all(directory.join("sched")).expect("stage scheduler directory");
-    for (name, source) in units {
-        let fixture_source = (name == "ordinary_values.c" && !library_fixture.is_empty())
-            .then(|| format!("{source}\n{library_fixture}\n"));
-        std::fs::write(directory.join(name), fixture_source.as_deref().unwrap_or(source))
+    let (units, compiled) = crate::runtime_build_files(needs_heap);
+    let mut artifacts = Vec::new();
+    for unit in units {
+        let path = directory.join(unit.relative_path);
+        std::fs::create_dir_all(path.parent().expect("runtime source directory"))
+            .expect("stage native source directory");
+        let fixture_source = (unit.relative_path == "ordinary_values.c" && !library_fixture.is_empty())
+            .then(|| format!("{}\n{library_fixture}\n", unit.source));
+        std::fs::write(&path, fixture_source.as_deref().unwrap_or(unit.source))
             .expect("write ordinary library unit");
+        artifacts.push(path);
     }
     let custom_library = !library_defines.is_empty() || !library_fixture.is_empty();
-    let mut artifacts: Vec<_> = units
-        .into_iter()
-        .map(|(name, _)| directory.join(name))
-        .collect();
-    command
-        .arg("-I")
-        .arg(directory)
-        .arg("-I")
-        .arg(directory.join("completion"));
-    for (name, _) in units {
-        // `keyed_table.c` compiles the concurrent map in, as its host.
-        if name.ends_with(".h")
-            || name == "concurrent_map.c"
-            || (name == "heap.c" && !needs_heap)
-            || (name == "ordinary_values.c" && custom_library)
-        {
+    runtime_include_arguments(command, directory);
+    for name in compiled {
+        if name == "ordinary_values.c" && custom_library {
             continue;
         }
         let object = directory.join(format!("{name}.o"));
@@ -819,10 +759,6 @@ fn build_linked_executable_inner(
         staged_units.extend(sources);
         staged_units.extend(objects);
     } else {
-        let floor_unit = directory.join("wf_floor.c");
-        std::fs::write(&floor_unit, FLOOR_RUNTIME_SOURCE).expect("write the floor runtime");
-        command.arg("-x").arg("c").arg(&floor_unit);
-        staged_units.push(floor_unit);
         staged_units.extend(append_runtime_units_with_library_defines(
             &mut command,
             directory,

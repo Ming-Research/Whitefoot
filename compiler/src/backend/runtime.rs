@@ -1,6 +1,56 @@
 //! Native runtime source assets used by the build driver.
 //! These files are linked implementations, with no source-checking metadata.
 
+/// One embedded file, with the path quoted includes use from the staging root.
+#[derive(Clone, Copy)]
+pub struct RuntimeUnit {
+    /// Location relative to the private staging directory.
+    pub relative_path: &'static str,
+    /// Embedded contents of the file.
+    pub source: &'static str,
+}
+
+/// Common host arguments for native C and LLVM compilation.
+#[cfg(not(target_os = "windows"))]
+pub const RUNTIME_COMPILE_ARGUMENTS: &[&str] = &["-pthread"];
+/// Common host arguments for native C and LLVM compilation.
+#[cfg(target_os = "windows")]
+pub const RUNTIME_COMPILE_ARGUMENTS: &[&str] = &[];
+
+/// Include roots shared by runtime C translation units and their native callers.
+pub fn runtime_include_arguments(command: &mut std::process::Command, root: &std::path::Path) {
+    command.arg("-I").arg(root).arg("-I").arg(root.join("completion"));
+}
+
+/// Clang's explicit input language for a runtime translation unit.
+pub fn runtime_unit_language(name: &str) -> &'static str {
+    if name.ends_with(".ll") { "ir" } else { "c" }
+}
+
+#[derive(Clone, Copy)]
+enum RuntimeRole {
+    Compile,
+    Heap,
+    Stage,
+}
+
+include!(concat!(env!("OUT_DIR"), "/runtime_units.rs"));
+
+/// Files to stage and the ordered translation units for the host link.
+pub fn runtime_build_files(needs_heap: bool) -> (Vec<RuntimeUnit>, Vec<&'static str>) {
+    let mut staged = Vec::new();
+    let mut compiled = Vec::new();
+    for &(unit, posix, windows, role) in RUNTIME_FILES {
+        if if cfg!(target_os = "windows") { windows } else { posix } {
+            staged.push(unit);
+            if matches!(role, RuntimeRole::Compile) || needs_heap && matches!(role, RuntimeRole::Heap) {
+                compiled.push(unit.relative_path);
+            }
+        }
+    }
+    (staged, compiled)
+}
+
 /// The C representation of the ordinary prelude library and launcher values.
 pub const ORDINARY_VALUES_HEADER: &str = include_str!("ordinary_values.h");
 /// Ordinary native function definitions linked through the regular call ABI.
@@ -141,57 +191,7 @@ mod tests {
     /// its descriptor registry's separate host-heap API.
     #[test]
     fn runtime_allocator_calls_are_confined_to_counted_entry_points() {
-        let units = [
-            ("heap.c", HEAP_SOURCE),
-            ("ordinary_values.h", ORDINARY_VALUES_HEADER),
-            ("ordinary_values.c", ORDINARY_VALUES_SOURCE),
-            ("ordinary_values.ll", ORDINARY_VALUES_LLVM),
-            ("completion/contract.h", COMPLETION_CONTRACT_HEADER),
-            ("completion/file_adapter.h", COMPLETION_FILE_ADAPTER_HEADER),
-            ("completion/bridge.h", COMPLETION_BRIDGE_HEADER),
-            (
-                "completion/linux_io_uring.h",
-                COMPLETION_LINUX_IO_URING_HEADER,
-            ),
-            ("completion/windows_iocp.h", COMPLETION_WINDOWS_IOCP_HEADER),
-            ("completion/file_posix.h", COMPLETION_FILE_POSIX_HEADER),
-            (
-                "completion/socket_address.h",
-                COMPLETION_SOCKET_ADDRESS_HEADER,
-            ),
-            ("completion/runtime.c", COMPLETION_RUNTIME_SOURCE),
-            ("completion/wait_host.c", COMPLETION_WAIT_HOST_SOURCE),
-            ("completion/wait_windows.c", COMPLETION_WAIT_WINDOWS_SOURCE),
-            ("completion/file_adapter.c", COMPLETION_FILE_ADAPTER_SOURCE),
-            ("completion/file_posix.c", COMPLETION_FILE_POSIX_SOURCE),
-            ("completion/file_windows.c", COMPLETION_FILE_WINDOWS_SOURCE),
-            ("completion/bridge.c", COMPLETION_BRIDGE_SOURCE),
-            ("completion/stop_signals.c", COMPLETION_STOP_SIGNALS_SOURCE),
-            (
-                "completion/linux_io_uring.c",
-                COMPLETION_LINUX_IO_URING_SOURCE,
-            ),
-            ("completion/windows_iocp.c", COMPLETION_WINDOWS_IOCP_SOURCE),
-            ("sched/core.h", SCHED_CORE_HEADER),
-            ("sched/core.c", SCHED_CORE_SOURCE),
-            ("sched/prim.h", SCHED_PRIM_HEADER),
-            ("sched/prim_host.c", SCHED_PRIM_HOST_SOURCE),
-            ("sched/prim_windows.c", SCHED_PRIM_WINDOWS_SOURCE),
-            ("sched/entry.h", SCHED_ENTRY_HEADER),
-            ("sched/entry.c", SCHED_ENTRY_SOURCE),
-            ("windows_runtime.h", WINDOWS_RUNTIME_HEADER),
-            ("windows_runtime.c", WINDOWS_RUNTIME_SOURCE),
-            ("concurrent_map.h", CONCURRENT_MAP_HEADER),
-            ("concurrent_map_layout.h", CONCURRENT_MAP_LAYOUT_HEADER),
-            ("concurrent_map.c", CONCURRENT_MAP_SOURCE),
-            ("keyed_table.c", KEYED_TABLE_SOURCE),
-            ("wf_floor.c", super::super::emitter::FLOOR_RUNTIME_SOURCE),
-            (
-                "wf_floor_windows.c",
-                super::super::emitter::FLOOR_WINDOWS_RUNTIME_SOURCE,
-            ),
-        ];
-        for (name, source) in units {
+        for &(RuntimeUnit { relative_path: name, source }, _, _, _) in RUNTIME_FILES {
             let remaining;
             let source = if name == "heap.c" {
                 remaining = without_heap_entry_points(source);
