@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.StartedCalls
 import Whitefoot.HeaderPaths
+import Whitefoot.OwnProofs.RowPart
 import Whitefoot.ViewsProof.Covered
 
 /-! # Loop writes, including changes contributed by other branches [STATE-5, EFF-2] -/
@@ -186,6 +187,47 @@ theorem targetsAtWrite_invalidate [DecidableEq T] (st : AState T) (c : Ctx T)
       cases h : g.name == r <;> simp [h, ih]
 
 end AState
+
+namespace SummaryWrites
+
+variable {T : Type} [DecidableEq T] (c : Ctx T) (st : AState T)
+  (before after : List (Ev T))
+
+/-- Structural writes do not need a symbolic edge. At an assignment
+the source leaves have already been used when the destination resolves. -/
+theorem assignment (p : RPlace T) (src : Src T) :
+    let prior := before.foldl (fun s e => (evStep c s e).1) st
+    let atWrite := (useLeaves c prior src.leaves).1
+    (⟨.write, resolve atWrite p, false, some p, none⟩ : SAccess T) ∈
+      nodeAccesses oneRead c st (before ++ .assign p src :: after) := by
+  unfold nodeAccesses
+  rw [nodeAccessesFrom_append, nodeAccessesFrom]
+  exact List.mem_append_right _ (List.mem_append_left _
+    (List.mem_append_right _ (List.mem_singleton.mpr rfl)))
+
+/-- The two writes of an exchange use the same pre-exchange state. -/
+theorem exchange (p q : RPlace T) :
+    let prior := before.foldl (fun s e => (evStep c s e).1) st
+    ∀ r ∈ [p, q], (⟨.write, resolve prior r, false, some r, none⟩ : SAccess T) ∈
+      nodeAccesses oneRead c st (before ++ .swap p q :: after) := by
+  dsimp only
+  intro r mem
+  unfold nodeAccesses
+  rw [nodeAccessesFrom_append, nodeAccessesFrom]
+  refine List.mem_append_right _ (List.mem_append_left _ ?_)
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl <;> simp [evAccesses]
+
+/-- A target for an indirect write must belong to the current lookup
+after the prefix and the assignment's source evaluations. -/
+theorem indirect (x : String) (tail : List (StepR T)) (src : Src T) (l : Loc T)
+    (held : l ∈ (useLeaves c (before.foldl (fun s e => (evStep c s e).1) st)
+      src.leaves).1.targetsAtWrite x) :
+    ∃ a ∈ nodeAccesses oneRead c st (before ++ .assign ⟨.binding x, .deref :: tail⟩ src :: after),
+      (a.kind != .read) = true ∧ l.extend tail ∈ a.locs :=
+  ⟨_, assignment c st before after ⟨.binding x, .deref :: tail⟩ src, rfl, AState.resolve_target held⟩
+
+end SummaryWrites
 
 namespace ViewsProof
 
