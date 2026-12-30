@@ -183,4 +183,91 @@ theorem WaitingOn.resume_stack (wait : WaitingOn d p ms ss start i y)
     exact ⟨_, _, kept.lower (prefixRun.accounts i (Nat.le_refl _) g.act) free now reach agree
       (stepStrand_next_shape actual).1 step look found paused frames act moved below⟩
 
+omit [PointReading P] in
+private theorem Paused.replaced {m n : Machine P} (wait : Paused d p y)
+    (look : m.strand? d.strand = some y)
+    (step : stepBy d.R.code d.R.env m d.strand = some n) :
+    ∃ w, n.strands = Strands.setL m.strands w ∧ w.id = d.strand := by
+  obtain ⟨f, rest, frames, _, _, _⟩ := wait.stack
+  obtain ⟨u, e, taken, rfl⟩ := ConsumeKeeps.stepBy_commit step
+  obtain ⟨live, ⟨st, found, running⟩, unspent⟩ := stepStrand_next_shape taken
+  obtain rfl := Option.some.inj (look.symm.trans found)
+  cases wait.mode with
+  | guard _ mode =>
+    obtain ⟨w, set, id, _⟩ :=
+      Strands.atomic_record live look running unspent wait.empty mode frames taken
+    exact ⟨w, set, id.trans (ExitOthers.strand_id look)⟩
+  | all _ mode | one _ _ _ _ mode =>
+    obtain ⟨w, set, id, _⟩ :=
+      Strands.joining_strands live look running unspent wait.empty mode frames taken
+    exact ⟨w, set, id.trans (ExitOthers.strand_id look)⟩
+
+/-- Resume the waiting stack and install every activation at the same
+cut. A different strand may supply the next row's operand readings. -/
+theorem WaitingOn.extend (wait : WaitingOn d p ms ss start i y)
+    (prefixRun : Chosen d.R.toRealized ms ss tracks reads i vs)
+    (source : d.R.val d.m d.f = vs start d.f.act)
+    (sameValue : vs start d.f.act = vs i d.f.act)
+    (sameOrigin : tracks start d.f.act = tracks i d.f.act)
+    (free : d.R.toRealized.MemberFree)
+    (before : Reaches d.R.code d.R.env (Machine.start d.R.code) d.m)
+    (now : Reaches d.R.code d.R.env (Machine.start d.R.code) (ms i))
+    (past : ∀ j, start < j → j < i → d.R.Reached (ms j) ∧ d.R.Arrival (ms j) ∧
+      (ms j).ended = none ∧ d.R.Goes (ms j) (ss j) (ms (j+1)))
+    (reach : d.R.Reached (ms i)) (arrival : d.R.Arrival (ms i))
+    (silent : ∀ act ∈ waitingActs (ms (i+1)), reads (i+1) act = [])
+    (turn : ss i = .strand d.strand)
+    (step : stepAt d.R.code d.R.env (ms i) (ss i) = some (ms (i+1)))
+    (found : (ms (i+1)).strand? d.strand = some z) (run : z.mode = .run)
+    (goes : d.R.Goes (ms i) (ss i) (ms (i+1)))
+    (shape : ∀ fn b, d.R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (same : ∀ act a v w, (a, v) ∈ reads (i+1) act → (a, w) ∈ reads (i+1) act → v = w)
+    (present : ∀ act, reads (i+1) act ≠ [] → ∃ t ∈ (ms (i+1)).strands, ∃ h ∈ t.frames, h.act = act)
+    (reading : ∀ t ∈ (ms (i+1)).strands, ∀ h ∈ t.frames, reads (i+1) h.act ≠ [] →
+      (∃ rest, t.frames = h :: rest) ∧ t.mode = .run ∧
+      ∀ fn j b, d.R.nodeOf h.point = some (fn, j) → d.R.prog[fn]? = some b →
+        ∀ a v, (a, v) ∈ reads (i+1) h.act → CaptureFresh.freshAt b j a = true)
+    (history : ∀ j < i, ∀ a, TurnOrigin d.R.toRealized ms ss j a (vs j a) (vs (j+1) a)
+      (tracks j a) (tracks (j+1) a)) :
+    ∃ origins ws, Chosen d.R.toRealized ms ss origins reads (i+1) ws ∧
+      (∀ j ≤ i, origins j = tracks j ∧ ws j = vs j) ∧
+      ∀ j < i+1, ∀ a, TurnOrigin d.R.toRealized ms ss j a (ws j a) (ws (j+1) a)
+        (origins j a) (origins (j+1) a) := by
+  obtain ⟨_, _, _, look, paused⟩ := wait.current
+  have taken : stepBy d.R.code d.R.env (ms i) d.strand = some (ms (i+1)) := by
+    rw [turn] at step
+    exact step
+  obtain ⟨w, set, id⟩ := paused.replaced look taken
+  obtain ⟨_, _, actual⟩ := stepBy_next taken
+  have live := (stepStrand_next_shape actual).1
+  apply prefixRun.extend_turn history step
+  refine turn_cases (R := d.R) (prefixRun.accounts i (Nat.le_refl _)) free now reach arrival live
+    step goes shape same present reading
+    (fun a => ∃ v tr, TurnLanding d.R.toRealized ms ss i a (vs i a) (tracks i a) (reads (i+1) a) v tr)
+    (fun _ _ _ land => ⟨_, _, land.at_turn⟩) ?_ ?_
+  · intro t hit
+    rw [turn] at hit
+    have eq : t = z := Option.some.inj (hit.symm.trans found)
+    subst t
+    refine wait.resume_stack prefixRun source sameValue sameOrigin free before now past reach
+      arrival.agreed silent turn step found run (shape _ _ d.body) ?_ (same _)
+    intro k point a v mem
+    obtain ⟨u, hu, result⟩ := paused.turn look taken
+    have eq : u = z := Option.some.inj (hu.symm.trans found)
+    subst u
+    rcases result with ⟨again, _, _⟩ | ⟨_, f, rest, _, frames, act, _⟩
+    · cases again.mode with
+      | all _ h | one _ _ _ _ h | guard _ h => rw [run] at h; contradiction
+    have top : { f with point := p } ∈ z.frames := by rw [frames]; exact List.mem_cons_self
+    rw [← act] at mem
+    exact (reading z (List.mem_of_find?_eq_some found) _ top
+      (List.ne_nil_of_mem mem)).2.2 _ _ _ point d.body a v mem
+  · intro t ht missing
+    have hit := strand?_of_nodup (strandIds_nodup (now.tail step)) ht
+    rcases strand_after set id hit with ⟨eq, _⟩ | ⟨_, prior⟩
+    · rw [eq, look] at missing
+      contradiction
+    · rw [prior] at missing
+      contradiction
+
 end Kernel.CaptureArrival
