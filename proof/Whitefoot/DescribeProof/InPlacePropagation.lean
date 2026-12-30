@@ -155,6 +155,34 @@ theorem propagation_edges (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (f
         List.flatMap_nil, List.append_nil, Bool.false_eq_true, ↓reduceIte]
     all_goals rfl
 
+/-- Keep the actual destination chosen by completion and the leaves which
+`mkEdge` appends to the continuation, on either continuing branch. -/
+private theorem continuing_call {k : Nat} {q : Arrival} {acts : List (Act σ)} {info : CallInfo σ}
+    {after : List (Act σ)} {applies : Option String} :
+    ∃ ed ∈ mkEdge fn pt [] k (some q) acts (some { info, after, applies }) [], ∃ c : SymCall σ,
+      ed.call = some c ∧ c.info = info ∧ ed.exit = none ∧ ed.acts = acts := by
+  simp only [mkEdge, Option.map_some, Option.toList_some, List.map_cons, List.map_nil]
+  generalize throughCompletion fn.body pt.pos pt.phase q = dest
+  obtain ⟨⟨pos, ph⟩, passed⟩ := dest
+  exact ⟨_, List.mem_cons_self .., _, rfl, rfl, rfl, rfl⟩
+
+theorem success_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (form : formOf s = none)
+    (noValue : valueForm? s = none) (passed : propagated? s = some e) {x : String} (binds : bindsAfter s = [x])
+    (decl : declaredCall? prm sp src fn.name e = some dc) (inside : dc.endsRow = false)
+    (nonempty : stmtEdges prm sp src fn pt s rd fuel ≠ [])
+    {q : Arrival} (next : followingWith fn.body pt.pos = some q) :
+    ∃ ed ∈ stmtEdges prm sp src fn pt s rd fuel, ∃ c : SymCall σ,
+      ed.call = some c ∧ c.info.resultTy = dc.decl.resultTy ∧ ed.exit = none ∧
+      ed ∈ mkEdge fn pt [] 0 (followingWith fn.body pt.pos) ed.acts
+        (some { info := c.info, after := succeeding pt.pos 0 x c.info.result, applies := dc.applies }) [] := by
+  obtain ⟨acts, info, typed, edges⟩ := propagation_edges phase kind form noValue passed binds decl inside nonempty
+  rw [edges, next]
+  obtain ⟨ed, mem, c, call, same, live, built⟩ := continuing_call (fn := fn) (pt := pt) (k := 0)
+    (q := q) (acts := acts) (info := info) (after := succeeding pt.pos 0 x info.result) (applies := dc.applies)
+  subst info
+  subst acts
+  exact ⟨ed, List.mem_append_left _ mem, c, call, typed, live, mem⟩
+
 /-- The propagated exit uses the enclosing result type and its Err tag.
 The payload acts are the entire continuation when no cleanup is due. -/
 theorem failure_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (form : formOf s = none)
@@ -326,6 +354,44 @@ theorem returned_failure {R : Reader} {source : SourceProgram} {w : Witness R} {
   exact ⟨direct, dc, targs, r, failed, decl, inside, op,
     propagation_outcome pr.reads h.mem (h.listed pr.accepts pr.reads).2.2 h.stands kind passed decl typed,
     decoded, result⟩
+
+/-- On success the payload used by the write is exactly the field named
+by the source reading, even when it is not the first field. -/
+theorem decoded_success {ty : σ.Ty} {result : Option σ.Ty} {r value : Owned}
+    (read : OutcomeRead σ prm src ty result r) (decoded : prm.outcome src r = .ok (true, value)) :
+    ∃ vs tag parts k, σ.variants ty = some vs ∧ r = .agg false tag parts ∧
+      indexIn "Ok" vs = some tag ∧ (σ.payloadField ty "Ok" "value").map (·.1) = some k ∧
+      parts.get? k = some (some value) := by
+  obtain ⟨vs, tag, parts, variants, shape, cases_⟩ := read
+  rcases cases_ with ⟨index, k, y, field, pay, ok⟩ | ⟨_, _, _, _, _, _, _, _, _, _, _, bad⟩
+  · cases decoded.symm.trans ok
+    exact ⟨vs, tag, parts, k, variants, shape, index, field, pay⟩
+  · cases decoded.symm.trans bad
+
+/-- A deferred failure constructs the enclosing error before the return
+cleanup and the scope ends selected by completion. -/
+theorem delayed_failure_edge (phase : pt.phase = 0) (kind : s.prod = "let_stmt") (form : formOf s = none)
+    (noValue : valueForm? s = none) (passed : propagated? s = some e) {x : String} (binds : bindsAfter s = [x])
+    (decl : declaredCall? prm sp src fn.name e = some dc) (inside : dc.endsRow = false)
+    (nonempty : stmtEdges prm sp src fn pt s rd fuel ≠ [])
+    {p : Nat} (via : leavesVia prm fn s pt (takenAt prm src fn.name fn.body s pt.pos pt.phase) = some p)
+    {r failed : Owned} (read : OutcomeRead σ prm src dc.decl.resultTy ((sp.declared fn.name).map (·.resultTy)) r)
+    (decoded : prm.outcome src r = .ok (false, failed)) :
+    ∃ ed ∈ stmtEdges prm sp src fn pt s rd fuel, ∃ c : SymCall σ, ∃ ty tag y,
+      ed.call = some c ∧ c.info.resultTy = dc.decl.resultTy ∧ ed.exit = none ∧
+      ed ∈ mkEdge fn pt [] 1 (some ((pt.pos, p), [])) ed.acts
+        (some { info := c.info, after := failing pt.pos 0 (some (ty, tag)) c.info.result ++ returnRest σ prm fn pt s p,
+          applies := dc.applies }) [] ∧
+      failed = .agg false tag (Parts.ofList [some y]) ∧ σ.typed failed ty = true := by
+  obtain ⟨_, _, _, _, y, ty, tag, _, _, _, _, _, result, index, _, value, typed⟩ := decoded_failure read decoded
+  obtain ⟨acts, info, type, edges⟩ := propagation_edges phase kind form noValue passed binds decl inside nonempty
+  simp only [edges, failureEdges, via, failureOf_some result index]
+  obtain ⟨ed, mem, c, call, same, live, built⟩ := continuing_call (fn := fn) (pt := pt) (k := 1)
+    (q := ((pt.pos, p), [])) (acts := acts) (info := info) (applies := dc.applies)
+    (after := failing pt.pos 0 (some (ty, tag)) info.result ++ returnRest σ prm fn pt s p)
+  subst info
+  subst acts
+  exact ⟨ed, List.mem_append_right _ mem, c, ty, tag, y, call, type, live, mem, value, typed⟩
 
 /-- The decoder rules out the success alternative. The input payload
 and the enclosing error can have different tags and field indices. -/
