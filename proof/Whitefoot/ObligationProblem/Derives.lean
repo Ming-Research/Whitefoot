@@ -95,6 +95,59 @@ def derivesWith (st : State σ) (hs ps : List Stated) (g : Stated) (asked : List
 def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
   derivesWith st hs ps g ((hs ++ ps ++ [g]).flatMap Stated.readUses)
 
+/-- Compare all subscripts of a single path. Keep the base and each
+non-index step fixed. A separate comparison is built for each candidate. -/
+def pathCondition : Term → Term → Option Rel
+  | .deref x, .deref y =>
+    if x.beq y then some (.cmp .eq (.lit 64 false 0) (.lit 64 false 0)) else none
+  | .index a i, .index b j => (pathCondition a b).map fun r => .truth2 .band r (.cmp .eq i j)
+  | .field a x, .field b y | .measure a x, .measure b y =>
+    if x == y then pathCondition a b else none
+  | .payload a v x, .payload b w y =>
+    if v == w && x == y then pathCondition a b else none
+  | _, _ => none
+
+/-- A comparison may introduce an entry parameter that the goal does
+not mention. Only a read of its current version with an unconditional
+type fact witnesses the presence of that name. -/
+def positionSource (st : State σ) (us : List ReadUse) (u : ReadUse) : Bool :=
+  u.selection.isNone && (us.any (fun a => a.root == u.root && a.selection.isNone) ||
+    ((st.names.lookup u.root).bind st.rootVer).any fun ver =>
+      st.nodes.any fun n => st.readPlain n.name && match n.kind with
+        | .val (.read v []) => v == ver
+        | _ => false)
+
+def pathChoices (st : State σ) (u : ReadUse) : List (ReadUse × Rel) :=
+  if u.scope.isEmpty && u.selection == some false && u.term.belowSlot then
+    st.known.flatMap fun (_, d) => (d.requirements ++ d.postconditions).filterMap fun w => do
+      guard (w.root == u.root && w.selection == some false && w.scope.isEmpty && w.term.belowSlot)
+      let r ← pathCondition u.term w.term
+      return (w, r)
+  else []
+
+def onePath : List (ReadUse × Rel) → Option Rel
+  | [] => none
+  | (_, r) :: rest => some (match onePath rest with
+    | none => r
+    | some s => .truth2 .bor r s)
+
+/-- Ask only the original state about scalar positions. The comparison
+cannot appeal to the goal or recursively request the same selection.
+The ordinary version check still tests every candidate for activation,
+frozen dependencies, capture and observation by this formal. -/
+def pathRequests (st : State σ) (us : List ReadUse) (u : ReadUse) : List ReadUse :=
+  let choices := pathChoices st u
+  match onePath choices with
+  | some r => if (r.readUses []).all (positionSource st us) && derivesStated st [] [] (.rel r)
+    then choices.map Prod.fst else [u]
+  | none => [u]
+
+def derivesSelected (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
+  let us := (ps ++ [g]).flatMap Stated.readUses
+  st.WellFormed && us.any (fun u => u.selection == some false && u.term.belowSlot) &&
+    let asked := us.flatMap (pathRequests st us)
+    !(State.listSame ReadUse.same us asked) && derivesWith st [] ps g asked
+
 /-- Whether a read is the whole of a range the state resolves a reference to.
 A range is no value, so no comparison states that one is defined: the
 reference is valid wherever the obligation is asked (`frameReads`). -/
@@ -310,11 +363,11 @@ def heldIn (st : State σ) (us : List ReadUse) (ask : List Stated → List State
 /-- Whether a clause is derived from premises, with what is known of its reads
 through a reference parameter. -/
 def derivesHeld (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
-  derivesStated st [] ps g ||
+  derivesStated st [] ps g || (derivesSelected st ps g ||
     let us := (ps ++ [g]).flatMap Stated.readUses
     us.any (fun u => u.selection.any fun a => (heldReferent false st us u.root a).isSome ||
         (heldReferent true st us u.root a).isSome) &&
-      derivesFrom st us ps ((ps ++ [g]).foldl (heldIn st us fun hs ks => asks st us ps (hs ++ ks)) []) g
+      derivesFrom st us ps ((ps ++ [g]).foldl (heldIn st us fun hs ks => asks st us ps (hs ++ ks)) []) g)
 
 /-- The one derivation of an obligation in a state. A read is defined where it
 has a value, which the comparison of it with itself asks, or which the

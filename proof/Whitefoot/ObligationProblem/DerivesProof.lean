@@ -507,6 +507,225 @@ theorem asks_sound (laws : StateLaws σ) {st : State σ} {us : List ReadUse} {ps
   exact derivesFrom_sound laws h.2 hm hsrc hfold hpu
     (fun u hu => sourced_ok laws hm hsrc (List.all_eq_true.1 h.1 u hu)) hps hhs
 
+section Paths
+
+variable {f : RelFrame σ.toRelSetting} {st : State σ} {v : SValuation} {us : List ReadUse}
+
+private theorem position_available (hw : st.WellFormed = true) (hm : ModelsUnder σ st f v)
+    (src : FrameSources σ st v f us) {u : ReadUse} (source : positionSource st us u = true) :
+    u.selection = none ∧ u.available σ f := by
+  rw [positionSource, Bool.and_eq_true, Option.isNone_iff_eq_none, Bool.or_eq_true] at source
+  obtain ⟨sel, original | added⟩ := source
+  · obtain ⟨w, mem, h⟩ := List.any_eq_true.1 original
+    obtain ⟨same, plain⟩ := Bool.and_eq_true.1 h
+    have available := (src.2 w mem).1
+    unfold ReadUse.available at available ⊢
+    rw [Option.isNone_iff_eq_none.1 plain, beq_iff_eq.1 same] at available
+    exact ⟨sel, by rw [sel]; exact available⟩
+  · refine ⟨sel, ?_⟩
+    obtain ⟨ver, hv, found⟩ := (Option.any_eq_true _ _).1 added
+    obtain ⟨root, name, version⟩ := Option.bind_eq_some_iff.1 hv
+    obtain ⟨n, mem, prop⟩ := List.any_eq_true.1 found
+    obtain ⟨plain, kind⟩ := Bool.and_eq_true.1 prop
+    have read : n.kind = .val (.read ver []) := by
+      split at kind
+      · rw [← beq_iff_eq.1 kind]
+        assumption
+      · cases kind
+    obtain ⟨fact, inside, props⟩ := List.any_eq_true.1 plain
+    simp only [Bool.and_eq_true, Fact.plain, List.isEmpty_iff] at props
+    have active : v.holds fact.cond = true := by rw [props.1.2.1]; rfl
+    have present := (hm.2.2.2.2.2.2 fact inside active).2 (beq_iff_eq.1 props.1.1)
+      n.name (List.contains_iff_mem.1 props.2) (isVal_of_node (wf_parts hw).1 mem read)
+    obtain ⟨h, held⟩ := Option.isSome_iff_exists.1 present
+    have eq := fold_content v st.tyOf st.nodes (wf_parts hw).1 (wf_parts hw).2.1 n mem
+    change contentIn (evalAll σ v st) n.name = evalNode σ v (evalAll σ v st) st.tyOf n at eq
+    rw [held, evalNode, read] at eq
+    have content := (Option.filter_eq_some_iff.1 eq.symm).1
+    rw [nodeContent, read] at content
+    change contentIn (evalAll σ v st) ver = some h at content
+    obtain ⟨e, entry, named⟩ := hm.2.2.2.2.1 u.root root ver h name version content
+    have lookup : ∃ e, f.lookup u.root = some e := by
+      cases hx : f.lookup u.root with
+      | some e => exact ⟨e, rfl⟩
+      | none =>
+        unfold RelFrame.lookup at hx
+        have := List.find?_eq_none.1 hx e entry
+        simp [named] at this
+    obtain ⟨e', lookup⟩ := lookup
+    unfold ReadUse.available
+    simp only [sel]
+    refine ⟨by simp [readHolds, readAt, hm.2.1, lookup], ?_⟩
+    intro item hit noRef
+    have typed := hm.2.2.2.1 item (List.mem_of_find?_eq_some hit)
+    cases hh : item.held with
+    | owned w => exact ⟨w, rfl⟩
+    | _ => simp [typedHeld, hh, noRef] at typed
+
+private theorem same_index {i j : Term}
+    (eq : evalRel σ.toRelSetting f (.cmp .eq i j) = some true) :
+    Frozen.posE (σ := σ) f i = Frozen.posE (σ := σ) f j := by
+  unfold Frozen.posE evalInt
+  rw [evalRel] at eq
+  split at eq
+  · rename_i x y first second
+    have same : x = y := by simpa [Cmp.eval] using eq
+    rw [first, second, same]
+  · rename_i _ _ first second
+    rw [first, second]
+    rfl
+  · cases eq
+
+private theorem same_path (a b : Term) {r : Rel} (made : pathCondition a b = some r)
+    (yes : evalRel σ.toRelSetting f r = some true) :
+    a.observation (Frozen.posE (σ := σ) f) = b.observation (Frozen.posE (σ := σ) f) := by
+  cases a <;> cases b <;> simp only [pathCondition, reduceCtorEq] at made
+  case deref.deref => rfl
+  case index.index t i u j =>
+    obtain ⟨q, built, rfl⟩ := Option.map_eq_some_iff.1 made
+    rw [evalRel] at yes
+    split at yes
+    · rename_i _ _ first second
+      simp only [Option.some.injEq, Bool.and_eq_true] at yes
+      rw [yes.1] at first
+      rw [yes.2] at second
+      simp only [Term.observation, same_path t u built first, same_index second]
+    · cases yes
+  all_goals
+    split at made
+    · rename_i eq
+      simp only [Bool.and_eq_true, beq_iff_eq] at eq
+      try obtain ⟨rfl, rfl⟩ := eq
+      try subst_vars
+      simp only [Term.observation, same_path _ _ made yes]
+    · cases made
+termination_by sizeOf a
+
+private theorem one_witness (xs : List (ReadUse × Rel)) {r : Rel} (made : onePath xs = some r)
+    (yes : evalRel σ.toRelSetting f r = some true) :
+    ∃ w q, (w, q) ∈ xs ∧ evalRel σ.toRelSetting f q = some true := by
+  induction xs generalizing r with
+  | nil => cases made
+  | cons x xs ih =>
+    obtain ⟨w, q⟩ := x
+    rw [onePath] at made
+    cases tail : onePath xs with
+    | none =>
+      simp only [tail, Option.some.injEq] at made
+      subst r
+      exact ⟨w, q, List.mem_cons_self, yes⟩
+    | some p =>
+      simp only [tail, Option.some.injEq] at made
+      subst r
+      rw [evalRel] at yes
+      split at yes
+      · rename_i _ _ left right
+        simp only [Option.some.injEq, Bool.or_eq_true] at yes
+        rcases yes with h | h
+        · exact ⟨w, q, List.mem_cons_self, left.trans (congrArg some h)⟩
+        · obtain ⟨u, t, mem, true_⟩ := ih tail (right.trans (congrArg some h))
+          exact ⟨u, t, List.mem_cons_of_mem _ mem, true_⟩
+      · cases yes
+
+private theorem choice_info {u w : ReadUse} {q : Rel} (mem : (w, q) ∈ pathChoices st u) :
+    u.scope = [] ∧ u.selection = some false ∧ w.root = u.root ∧ w.selection = some false ∧
+    w.scope = [] ∧ w.term.belowSlot = true ∧ pathCondition u.term w.term = some q := by
+  unfold pathChoices at mem
+  split at mem
+  · rename_i source
+    obtain ⟨⟨_, d⟩, _, inside⟩ := List.mem_flatMap.1 mem
+    obtain ⟨candidate, _, built⟩ := List.mem_filterMap.1 inside
+    simp only [guard, Option.bind_eq_bind] at built
+    split at built
+    · rename_i check
+      simp only [Option.pure_def, Option.bind_some, Option.bind_eq_some_iff, Option.some.injEq,
+        Prod.mk.injEq] at built
+      obtain ⟨_, condition, rfl, rfl⟩ := built
+      simp only [Bool.and_eq_true, List.isEmpty_iff, beq_iff_eq] at source check
+      exact ⟨source.1.1, source.1.2, check.1.1.1, check.1.1.2, check.1.2, check.2, condition⟩
+    · cases built
+  · cases mem
+
+/-- Replacing a read never changes the root, store, or need for a slot. -/
+private theorem request_shape {u w : ReadUse} (mem : w ∈ pathRequests st us u) :
+    w.root = u.root ∧ w.selection = u.selection ∧
+      ((∃ t, w.term = .measure (.deref t) "len") → ∃ t, u.term = .measure (.deref t) "len") := by
+  unfold pathRequests at mem
+  dsimp only at mem
+  split at mem
+  · split at mem
+    · obtain ⟨⟨a, q⟩, inside, rfl⟩ := List.mem_map.1 mem
+      obtain ⟨_, sel, root, other, _, slot, _⟩ := choice_info inside
+      refine ⟨root, other.trans sel.symm, ?_⟩
+      rintro ⟨t, eq⟩
+      rw [eq] at slot
+      cases slot
+    · rw [List.mem_singleton.1 mem]
+      exact ⟨rfl, rfl, id⟩
+  · rw [List.mem_singleton.1 mem]
+    exact ⟨rfl, rfl, id⟩
+
+private theorem request_witness (laws : StateLaws σ) (hw : st.WellFormed = true)
+    (hm : ModelsUnder σ st f v) (src : FrameSources σ st v f us) (fold : ConstantsInStore σ.toRelSetting f)
+    (u : ReadUse) :
+    ∃ w ∈ pathRequests st us u, u = w ∨ (u.scope = [] ∧ w.scope = [] ∧
+      u.term.observation (Frozen.posE (σ := σ) f) = w.term.observation (Frozen.posE (σ := σ) f)) := by
+  unfold pathRequests
+  dsimp only
+  split
+  · rename_i r made
+    split
+    · rename_i test
+      obtain ⟨ready, proved⟩ := Bool.and_eq_true.1 test
+      have yes : evalRel σ.toRelSetting f r = some true := by
+        refine derivesStated_sound laws proved hm ⟨src.1, ?_⟩ fold (fun _ h => nomatch h) (fun _ h => nomatch h)
+        intro a ha
+        have mem : a ∈ r.readUses [] := by simpa [Stated.readUses] using ha
+        obtain ⟨sel, avail⟩ := position_available hw hm src (List.all_eq_true.1 ready a mem)
+        exact ⟨avail, fun _ h => by rw [sel] at h; cases h⟩
+      obtain ⟨w, q, mem, holds⟩ := one_witness made yes
+      obtain ⟨scope, _, _, _, other, _, condition⟩ := choice_info mem
+      exact ⟨w, List.mem_map.2 ⟨(w, q), mem, rfl⟩, .inr ⟨scope, other, same_path _ _ condition holds⟩⟩
+    · exact ⟨u, List.mem_cons_self, .inl rfl⟩
+  · exact ⟨u, List.mem_cons_self, .inl rfl⟩
+
+private theorem selection_cover (laws : StateLaws σ) (hw : st.WellFormed = true)
+    (hm : ModelsUnder σ st f v) (src : FrameSources σ st v f us) (fold : ConstantsInStore σ.toRelSetting f) :
+    PointValues.RequestCover (σ := σ) f us (us.flatMap (pathRequests st us)) := by
+  have forward : ∀ x b u, u ∈ reqs us x b → ∀ w ∈ pathRequests st us u,
+      w ∈ reqs (us.flatMap (pathRequests st us)) x b := by
+    intro x b u hu w hw
+    obtain ⟨mem, root, sel⟩ := mem_reqs.1 hu
+    obtain ⟨h1, h2, _⟩ := request_shape hw
+    exact mem_reqs.2 ⟨List.mem_flatMap.2 ⟨u, mem, hw⟩, h1.trans root, h2.trans sel⟩
+  constructor
+  · intro x b
+    constructor
+    · intro empty
+      apply List.eq_nil_iff_forall_not_mem.2
+      intro w h
+      obtain ⟨mem, root, sel⟩ := mem_reqs.1 h
+      obtain ⟨u, hu, hw⟩ := List.mem_flatMap.1 mem
+      obtain ⟨r, a, _⟩ := request_shape hw
+      have h := mem_reqs.2 ⟨hu, r.symm.trans root, a.symm.trans sel⟩
+      rw [empty] at h
+      cases h
+    · intro empty
+      apply List.eq_nil_iff_forall_not_mem.2
+      intro u hu
+      obtain ⟨w, mem, _⟩ := request_witness laws hw hm src fold u
+      have h := forward x b u hu w mem
+      rw [empty] at h
+      cases h
+  · intro x b all u hu
+    obtain ⟨w, mem, _⟩ := request_witness laws hw hm src fold u
+    exact (request_shape mem).2.2 (all w (forward x b u hu w mem))
+  · intro x u hu
+    obtain ⟨w, mem, same⟩ := request_witness laws hw hm src fold u
+    exact ⟨w, forward x false u hu w mem, same⟩
+
+end Paths
+
 theorem derivesHeld_sound (laws : StateLaws σ) {st : State σ} {ps : List Stated} {g : Stated}
     (h : derivesHeld st ps g = true) {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v)
     (hsrc : FrameSources σ st v f ((ps ++ [g]).flatMap Stated.readUses)) (hfold : ConstantsInStore σ.toRelSetting f)
@@ -515,6 +734,13 @@ theorem derivesHeld_sound (laws : StateLaws σ) {st : State σ} {ps : List State
   rw [Bool.or_eq_true] at h
   rcases h with h | h
   · exact derivesStated_sound laws h hm hsrc hfold (fun _ h => by cases h) hps
+  rw [Bool.or_eq_true] at h
+  rcases h with h | h
+  · unfold derivesSelected at h
+    dsimp only at h
+    obtain ⟨ready, checked⟩ := Bool.and_eq_true.1 h
+    have cover := selection_cover laws (Bool.and_eq_true.1 ready).1 hm hsrc hfold
+    exact derivesWith_sound laws (Bool.and_eq_true.1 checked).2 hm hsrc hfold cover (fun _ h => nomatch h) hps
   · dsimp only at h
     rw [Bool.and_eq_true] at h
     have hpu : ∀ u ∈ ps.flatMap Stated.readUses, u ∈ (ps ++ [g]).flatMap Stated.readUses := by
