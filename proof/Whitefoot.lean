@@ -2148,6 +2148,7 @@ import Whitefoot.DescribeProof.RootsOnce
 import Whitefoot.DescribeProof.FormalsApart
 import Whitefoot.DescribeProof.OwnWriteApart
 import Whitefoot.DescribeProof.CallWriteApart
+import Whitefoot.DescribeProof.WindowComparisons
 import Whitefoot.DescribeProof.OwnWriteHistory
 import Whitefoot.DescribeProof.OwnWriteTaken
 import Whitefoot.DescribeProof.OwnWriteTyped

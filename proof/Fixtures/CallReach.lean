@@ -1,6 +1,7 @@
 import Fixtures.ArgumentRuns
 import Fixtures.States
 import Whitefoot.EntryReturnStatements
+import Whitefoot.DescribeProof.WindowComparisons
 import Whitefoot.PathStands
 import Whitefoot.RegionReads
 import Whitefoot.StateProof.Edges
