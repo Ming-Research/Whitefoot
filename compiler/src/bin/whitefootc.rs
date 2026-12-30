@@ -18,7 +18,7 @@ use whitefoot::{
     RecursionBudget, SCHED_CORE_HEADER, SCHED_CORE_SOURCE,
     SCHED_ENTRY_HEADER, SCHED_ENTRY_SOURCE, SCHED_PRIM_HEADER, Sanitizer, SourceInput, WINDOWS_RUNTIME_HEADER,
     RedundantDeletion, build_module_entry_for_emission, canonical_format, check, check_module_program,
-    check_with_cache, compile_for_emission, content_digest, delete_redundant_in_program, delete_redundant_sources, discover_module_sources, entry_verdict,
+    check_module_program_with_cache, check_with_cache, compile_for_emission, content_digest, delete_redundant_in_program, delete_redundant_sources, discover_module_sources, entry_verdict,
     form_module_program_graph, format_module_program, module_program_identity, module_verdict,
     prepare_toolchain, render_driver_failure, render_driver_note, render_module_interface,
     resolved_toolchain, running_compiler_identity, source_bundle_identity, split_module_named,
@@ -765,7 +765,11 @@ fn run_module_program(
                     &[("entry", verdict.map_err(Stop::Compilation)?, analyses)],
                 )?;
             }
-            None => check_module_program(&graph, &inputs, limits).map_err(Stop::Compilation)?,
+            None => match cache {
+                Some(cache) => check_module_program_with_cache(&graph, &inputs, limits, cache),
+                None => check_module_program(&graph, &inputs, limits),
+            }
+            .map_err(Stop::Compilation)?,
         }
         return Ok(None);
     }

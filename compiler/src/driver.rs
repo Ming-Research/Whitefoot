@@ -1034,9 +1034,7 @@ pub fn check_module_program(
     inputs: &[SourceInput<'_>],
     limits: CompilerLimits,
 ) -> Result<(), CompilationFailure> {
-    let inputs = &with_library_records(graph, inputs);
-    let modules = graph.program_modules().collect::<Vec<_>>();
-    require_module_verdicts(graph, inputs, &modules, limits, None)
+    check_module_program_using(graph, inputs, limits, None)
 }
 
 /// Checks a module program through the same DIAG-1 program-wide syntax gate
@@ -1053,9 +1051,18 @@ pub fn check_module_program_with_cache(
     limits: CompilerLimits,
     cache: &BuildCache,
 ) -> Result<(), CompilationFailure> {
+    check_module_program_using(graph, inputs, limits, Some(cache))
+}
+
+fn check_module_program_using(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    cache: Option<&BuildCache>,
+) -> Result<(), CompilationFailure> {
     let inputs = &with_library_records(graph, inputs);
     let modules = graph.program_modules().collect::<Vec<_>>();
-    require_module_verdicts(graph, inputs, &modules, limits, Some(cache))
+    require_module_verdicts(graph, inputs, &modules, limits, cache)
 }
 
 /// Checks one module against the interfaces it may name [MOD-8]: the
