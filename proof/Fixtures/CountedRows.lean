@@ -82,6 +82,18 @@ def rowCounted (R : Realized C P Ty) (m : Machine P) (st : Strand P) (f : Frame 
 
 variable {R : Realized C P Ty} {m : Machine P}
 
+/-- The private return must transfer the same handles even when there
+is no source node. A missing handle contradicts the row premise alone. -/
+example {s : StrandId} {st : Strand P} {f : Frame P} {out : Store} {events : List RowEvent}
+    {values : List Owned} {o : ObjId} (run : R.run.Running m s st f)
+    (ran : R.result m st f = .ok out events (.ret values))
+    (lost : o ∈ storeHandles m.store) (gone : o ∉ storeHandles out)
+    (missing : o ∉ (Control.ret values : Control P).carriedHandles) :
+    ¬ R.run.RowsKeepHandlesAt m := by
+  intro keeps
+  have perm := (keeps s st f out events (.ret values) run ran).1
+  exact missing ((List.mem_append.mp (perm.mem_iff.mpr lost)).resolve_left gone)
+
 theorem evidence_of_exits {walks : P → Bool} {look : Nat → Nat → Option (Ctx Ty × AState Ty × Node Ty)}
     (looks : look = nodeAt? R.tc R.prog R.pr) (reached : R.run.Reached m) (agreed : R.run.AgreedRun m)
     (same : ∀ (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent) (ctl : Control P)
