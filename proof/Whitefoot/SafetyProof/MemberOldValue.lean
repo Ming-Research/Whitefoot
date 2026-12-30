@@ -719,3 +719,91 @@ theorem indexedMark {code : Started SiteCode} {env : Env} {ms : Nat → Machine 
 #print axioms indexedMark
 
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+/-- A scope exit filters by name. Even if the table contains duplicate
+names, filtering cannot uncover a different value of the same name. -/
+private theorem heldFilter (keep : String → Bool) (x : String) (σ : HeldState) :
+    (σ.filter (fun a => keep a.1)).held x = if keep x then σ.held x else .clean := by
+  induction σ with
+  | nil => simp [HeldState.held]
+  | cons a rest ih =>
+    obtain ⟨y,v⟩ := a
+    by_cases same : x = y
+    · subst y
+      cases test : keep x with
+      | false => simpa [test] using ih
+      | true => simp [test, HeldState.held, List.lookup]
+    · have skip : ∀ l : HeldState, ((y,v) :: l).held x = l.held x :=
+        fun _ => congrArg (fun o : Option CellValue => o.getD .clean) (RelSubst.lookup_cons_ne same)
+      rw [skip rest, List.filter_cons]
+      split
+      · rw [skip]; exact ih
+      · exact ih
+
+private theorem staleStep {c : MemberCtx} {i : Nat} {states : HeldStates} {x : String}
+    (checked : c.holdsAlong i states = true) (temp : x ∈ c.kept)
+    {p q : SPos}
+    (start : ∃ σ, states.lookup p = some σ ∧ σ.held x ≠ .old ∧ ∀ how, σ.held x ≠ .result how)
+    (step : (∀ e, (c.stmt? p).bind (c.assigned? p) ≠ some (.binding x,e)) ∧
+      ∃ t ∈ c.goesTo p, c.reaches t = some (some q)) :
+    ∃ τ, states.lookup q = some τ ∧ τ.held x ≠ .old ∧ ∀ how, τ.held x ≠ .result how := by
+  obtain ⟨σ, atP, old, result⟩ := start
+  obtain ⟨other, edge, go, arrive⟩ := step
+  cases written : c.writesCell i p with
+  | true => exact spoiledAtNext checked atP written temp other go arrive
+  | false =>
+    have unchanged : (c.after i false p σ).held x =
+        (σ.filter fun a => !(declaredBy c.f p).contains a.1).held x := by
+      simp only [MemberCtx.after, Bool.false_eq_true, ↓reduceIte]
+      split
+      · rename_i y e assigned
+        have ne : x ≠ y := by rintro rfl; exact other e assigned
+        split
+        · unfold HeldState.put
+          split
+          · unfold HeldState.held
+            rw [RelSubst.lookup_filter_ne ne]
+          · unfold HeldState.held
+            rw [RelSubst.lookup_cons_ne ne, RelSubst.lookup_filter_ne ne]
+        · rfl
+      · rfl
+    unfold MemberCtx.holdsAlong at checked
+    have fromP := List.all_eq_true.mp (Bool.and_eq_true_iff.mp checked).2 (p,σ)
+      (DescribeProof.Opening.mem_of_lookup atP)
+    simp only [atP, bne_self_eq_false, Bool.false_or] at fromP
+    have next := List.all_eq_true.mp fromP edge go
+    simp only [arrive, Option.bind_some, written] at next
+    obtain ⟨τ,found,kept⟩ := (Option.any_eq_true _ _).mp next
+    refine ⟨τ,found,?_⟩
+    have status := List.all_eq_true.mp kept x temp
+    simp only [Bool.or_eq_true, beq_iff_eq] at status
+    rcases status with eq | eq
+    · rw [eq, unchanged, heldFilter (fun y => !(declaredBy c.f p).contains y)]
+      split
+      · exact ⟨old, result⟩
+      · simp
+    · simp [eq]
+
+/-- A checked path can revisit a position. Starting with a write to
+the cell, no successor can recover the old value or its result through
+the same temporary without a new assignment to it. -/
+theorem spoiledAlong {c : MemberCtx} {i : Nat} {p q r : SPos} {states : HeldStates} {σ : HeldState}
+    {x : String} {edge : Option (SPos × Nat)}
+    (checked : c.holdsAlong i states = true) (atP : states.lookup p = some σ)
+    (written : c.writesCell i p = true) (temp : x ∈ c.kept)
+    (other : ∀ e, (c.stmt? p).bind (c.assigned? p) ≠ some (.binding x,e))
+    (go : edge ∈ c.goesTo p) (arrive : c.reaches edge = some (some q))
+    (later : Relation.TransGen (fun a b =>
+      (∀ e, (c.stmt? a).bind (c.assigned? a) ≠ some (.binding x,e)) ∧
+      ∃ t ∈ c.goesTo a, c.reaches t = some (some b)) q r) :
+    ∃ τ, states.lookup r = some τ ∧ τ.held x ≠ .old ∧ ∀ how, τ.held x ≠ .result how := by
+  have initial := spoiledAtNext checked atP written temp other go arrive
+  induction later with
+  | single step => exact staleStep checked temp initial step
+  | tail _ step ih => exact staleStep checked temp ih step
+
+#print axioms spoiledAlong
+
+end Kernel.MemberEntry
