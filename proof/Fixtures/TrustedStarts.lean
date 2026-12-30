@@ -1161,15 +1161,23 @@ private def paths : OverlapAt Ty :=
 #guard eff2Check [] boundary view == none
 #guard paths.sameRow boundary.row body.row
 
-private def sig : EntrySig program.setting :=
-  { fn := "main", params := [("cell", .ref (.one ty), true)], ctx := {},
-    contract := { params := ["cell"], result := "result", requires := [], ensures := [] } }
+private def declaration (active : Bool) : ConstItem :=
+  { name := "found", ty, value := if active then
+      .construct ty (some "Some") ["value"] [.num 7 .u64]
+    else .construct ty (some "None") [] [] }
+
+-- A named source argument that writes found is refused by CONST-2.
+-- The external entry is checked separately below.
+#guard [false, true].all fun active =>
+  let items := [declaration active]
+  (judgeConst2 (Inventory.of []) { items }).accepts &&
+    !(judgeConst2 (Inventory.of []) { items, writes := ["found"] }).accepts
 
 private def named : Place := ⟨.constant "found", []⟩
 
 -- Use the actual initial store and entry events. The constant is supplied
 -- to startAt, outside the caller's bindings and the object registry.
-private def check (q : Place) (active : Bool) := do
+private def check (q : Place) (active : Bool) : Option (Bool × List Place) := do
   let v : Owned := if active then .agg false 1 (.full (OwnFixture.u 7) .nil) else .agg false 0 .nil
   let args := passes "cell" q
   let start : EntryStart := if q == frozenValue then
@@ -1179,8 +1187,13 @@ private def check (q : Place) (active : Bool) := do
     else { args, caller := [("x", v)] }
   let ct := fun _ : String => if q == frozenValue then Ty.prelude "Frozen" [ty] else ty
   guard (startCheck actual body start ct (fun _ => ty))
-  let m := Machine.startAt ({ fn := "main", pos := [] } : SourcePt)
-    (if q == named then [("found", v)] else []) start
+  let items := if q == named then [declaration active] else []
+  let consts := (evalConsts (Inventory.of []) [] items).map fun x => (x.1, x.2.2)
+  let l ← program.linked
+  let (params, contract, _) ← program.written l.src "main"
+  let sig : EntrySig program.setting := { fn := "main", params, contract, ctx := {} }
+  let initial := Machine.startAt (Code.entry l.code) consts start
+  let m := machineOf initial
   let st ← m.strand? []
   let f ← st.frames.head?
   let a := arrivalRead program.setting ValidityDigest.ofTrace referentBinding none [] f m
@@ -1191,7 +1204,15 @@ private def check (q : Place) (active : Bool) := do
   let tag ← observations.head?
   guard (tag.support && tag.path.isEmpty && tag.number == some (if active then 1 else 0))
   let ps ← comparisonParts program.setting sig a.entry (entryFrame program.setting sig a).roots
-  return (SafetyControls.writesChecked sig a, (ps.filter (·.writes)).map (·.place))
+  let allowed := SafetyControls.writesChecked sig a
+  if allowed then
+    let last ← (walk l.code program.env initial 64 ⟨initial, .refl _⟩).getLast?
+    guard (last.val.ended == some [.owned (OwnFixture.u (if active then 11 else 0))])
+    if active then
+      guard (last.val.store.get? (q.below [0]) == some (.owned (OwnFixture.u 41)))
+    else
+      guard (last.val.store.get? q == some (.owned v))
+  return (allowed, (ps.filter (·.writes)).map (·.place))
 
 #guard [frozenValue, named, lent "x"].all fun q => check q false == some (true, [])
 #guard [frozenValue, named].all fun q => check q true == some (false, [q.below [0]])
