@@ -1018,3 +1018,32 @@ example {src : Source} (m : SoloMember) (fn : String) (c : SrcCode (siteStateSet
     inside owed retained lookup
 
 end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- The statement launch reads its first entrance on the outer path.
+A later statement's own rewritten input does not supply this lookup. -/
+example (prm : RowParams) (src : Source) (pair : SitePair) {first here : SPos}
+    (head : pair.first.head? = some (.statement first here)) :
+    let code := soloCode prm src pair.f pair.outer
+    let states := siteStatesOf code (siteDerivationFor src code)
+    pair.launch prm src = (states.lookup { fn := pair.f.name, pos := first }).map (·, none) := by
+  unfold SitePair.launch
+  rw [head]
+  simp only [SoloTable.slice_eq]
+
+/-- The loop uses the header of the independently entered iteration. -/
+example (prm : RowParams) (src : Source) (pair : SitePair) (q : SPos)
+    (head : pair.first.head? = some (.iteration q)) :
+    let code := soloCode prm src pair.f (pair.outer ++ [.iteration q])
+    let p : SPt := { fn := pair.f.name, pos := q, tag := "header" }
+    pair.launch prm src =
+      match (siteStatesOf code (siteDerivationFor src code)).lookup p, code.table.lookup p with
+      | some st, some (.header _ _ h) => h.counted.map fun b => (st, some (b.value, b.ver))
+      | _, _ => none := by
+  unfold SitePair.launch
+  rw [head]
+  simp only [SoloTable.slice_eq]
+
+end SiteCertificates
