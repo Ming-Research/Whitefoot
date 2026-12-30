@@ -105,7 +105,10 @@ theorem PartialOutputs.observed {old actual out : Owned} {part : ObservedPart}
           · rw [eq]
             exact identical_part _ _
           by_cases inside : i < cap
-          · exact kept i tail path eq ((origins i inside).resolve_left eq)
+          · have retained := (origins i inside).resolve_left eq
+            have read := kept i tail path eq retained
+            rw [← retained] at read
+            exact read
           · exact (eq ((past_slot zs i (by omega)).trans (past_slot ys i (by omega)).symm)).elim
     · have eq : (windowNode next cap head zs).at? [j] = (windowNode next cap head ys).at? [j] := by
         match j with
@@ -116,5 +119,56 @@ theorem PartialOutputs.observed {old actual out : Owned} {part : ObservedPart}
         ((windowNode next cap head ys).at? [j]) {part with path := rest} = true
       rw [eq]
       exact identical_part _ _
+
+/-- If the two outputs differ, only a formal can hide the difference.
+For each physical observation distinguish a read above the window,
+a whole aggregate read, and a read below a retained slot. -/
+theorem PartialOutputs.window_alike {σ : StateSetting} {st : State σ} {a a' : ArrivalAt σ}
+    {written : List (String × Place)} {root : String} {p : Place} {old actual out : Owned}
+    (outputs : PartialOutputs old actual out) (ready : WindowRoot st a written root)
+    (ordinary : st.formal? root = none → out = actual)
+    (reads : out ≠ actual → ∀ d h ty, st.formal? root = some d → a.capture d = some h →
+      (st.rootVer root).bind st.tyOf = some ty →
+      ∀ part ∈ observed st d (a.inputs d) a.entry ty (captureContents a'.store h),
+      ∀ z, physicalObservation h part = some z →
+      (z.covers p = true → part.prefixOnly = true) ∧
+      (p.covers z = true →
+        let q := z.path.drop p.path.length
+        ((q = [] ∨ q = [Layout.slots]) → part.lookup = none → part.prefixOnly = true) ∧
+        ∀ i tail, q = Layout.slots :: i :: tail →
+          out.at? [Layout.slots, i] ≠ actual.at? [Layout.slots, i] →
+          out.at? [Layout.slots, i] = old.at? [Layout.slots, i] →
+          partAlike (old.at? [Layout.slots, i]) (actual.at? [Layout.slots, i])
+            {part with path := tail} = true)) :
+    windowAlike σ st a a' written root p out actual = true := by
+  have shapes : out.shape.isSome = true ∧ out.shape = actual.shape := by
+    obtain ⟨_, _, _, _, _, _, _, _, rfl, rfl, _⟩ := outputs
+    exact ⟨rfl, rfl⟩
+  by_cases same : out = actual
+  · subst actual
+    exact ready.identical a' p shapes.1
+  unfold windowAlike
+  rw [ready.listed, shapes.1, shapes.2, beq_self_eq_true]
+  simp only [Bool.true_and]
+  cases formal : st.formal? root with
+  | none => exact (same (ordinary formal)).elim
+  | some d =>
+    obtain ⟨h, ty, capture, typed⟩ := ready.formal d formal
+    simp only [capture, typed]
+    apply List.all_eq_true.mpr
+    intro part member
+    rw [Option.all_eq_true]
+    intro z found
+    obtain ⟨above, inside⟩ := reads same d h ty formal capture typed part member z found
+    split
+    · rename_i covered
+      obtain ⟨aggregate, slots⟩ := inside covered
+      apply outputs.observed
+      · intro path none full
+        exact (Bool.noConfusion ((aggregate path none).symm.trans full))
+      · exact slots
+    · cases covers : z.covers p with
+      | false => rfl
+      | true => simp [above covers]
 
 end Kernel.DescribeProof.Returns
