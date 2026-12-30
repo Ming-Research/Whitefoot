@@ -2254,3 +2254,65 @@ pub(in crate::semantic) mod judged {
         JUDGED.with(|judged| std::mem::take(&mut *judged.borrow_mut()))
     }
 }
+
+/// The source interner would give duplicate declarations the same id.
+/// Exercise the family comparison with independently numbered graphs.
+#[cfg(test)]
+#[test]
+fn aliases_keep_the_first_match_for_each_release_policy() {
+    crate::semantic::tests::with_resolved_semantics(
+        b"fn sample() -> result: unit pure {\n  return unit;\n}\n",
+        |resolved, _| {
+            let declarations = DeclarationInventory::new(resolved).ok().expect("declarations");
+            let mut types = TypeContext::new(&declarations, crate::VerdictScope::Bundle);
+            let cell = |content| CheckedNominalKind::Box { content, region: None };
+            let field = |name: &str, ty| CheckedField { name: name.into(), ty, readonly: false };
+            let nominal = |id| CheckedType::Nominal(NominalId(id));
+            let mut add = |kind, source| {
+                let id = NominalId(u32::try_from(types.nominals.len()).unwrap());
+                types.source_nominal_instances.push(source);
+                types.prelude_types.push(None);
+                types.push_nominal(CheckedNominal {
+                    id, name: "Node".into(), kind, linear: false, nocopy: true, result_list: false,
+                });
+            };
+            add(cell(CellContent::owned(CheckedType::Bool)), None);
+            add(cell(CellContent::frozen(CheckedType::Bool)), None);
+            add(cell(CellContent::frozen(CheckedType::Bool)), None);
+            // The worklist reaches the back edge first, then the cell
+            // release difference, then the scalar that can rule out both.
+            for (root, payload, tail) in [
+                (3, 0, CheckedType::Bool),
+                (5, 1, CheckedType::Bool),
+                (7, 1, CheckedType::Unit),
+                (9, 2, CheckedType::Bool),
+            ] {
+                add(CheckedNominalKind::Struct {
+                    fields: vec![
+                        field("tail", tail),
+                        field("payload", nominal(payload)),
+                        field("next", nominal(root + 1)),
+                    ],
+                }, Some((0, GenericSubstitution::default())));
+                add(cell(CellContent::owned(nominal(root))), None);
+            }
+            let (lowering, physical) = types.nominal_aliases().ok().expect("complete graphs");
+            assert_eq!(lowering, [0, 1, 1, 3, 4, 5, 6, 7, 8, 5, 6].map(NominalId));
+            assert_eq!(physical, [0, 0, 0, 3, 4, 3, 4, 7, 8, 3, 4].map(NominalId));
+            for (index, current) in types.nominals.iter().enumerate() {
+                let mut first = current.id;
+                let mut exact = current.id;
+                for other in types.nominals[..index].iter().rev() {
+                    let relation = types.nominal_family(current.id, other.id).ok().expect("pair");
+                    if relation != Family::Different {
+                        first = other.id;
+                    }
+                    if relation == Family::Both {
+                        exact = other.id;
+                    }
+                }
+                assert_eq!((physical[index], lowering[index]), (first, exact));
+            }
+        },
+    );
+}
