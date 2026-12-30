@@ -30,7 +30,7 @@ def firstReadsAgree (env : Env) (m n m' : Machine Pt) (s : StrandId) : Bool :=
         match r with
         | .binding a _ => a == act
         | _ => false).all fun (r, _) => heldSame (n.store.root? r) (m.store.root? r)
-  heldSame n.ended m.ended && n.record == m.record && strandOptSame (n.strand? s) (m.strand? s) &&
+  (n.ended == m.ended) && n.record == m.record && strandOptSame (n.strand? s) (m.strand? s) &&
     Probe.Determinism.countsSame (n.counts (m.originOf s)) (m.counts (m.originOf s)) &&
     (match m.strand? s with
      | some st =>
@@ -475,7 +475,7 @@ where it saw 1, and a map with no entry, whose every key reads as `None`,
 where it saw 0. It then writes a `u8` at part 0. -/
 def entryApart : Script := sharedBranch [
   fun a => .consume (v a "c") fun h => .write ⟨.binding ([], 0) "x", []⟩
-    (.owned (if isOne h then .agg false 0 (.full (.agg false 0 .nil) .nil) else .keyed .nil))
+    (.owned (if isOne h then .agg false 0 (.full (.agg false 0 .nil) .nil) else .keyed (.nil false)))
     (.finish (.goto (2, 5))),
   fun _ => .write ⟨.binding ([], 0) "x", [0]⟩ (.owned (u8 5)) (.finish (.goto (2, 6))),
   fun _ => .finish (.ret []) ]

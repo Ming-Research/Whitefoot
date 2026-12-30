@@ -1,0 +1,19 @@
+const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];
+
+fn need(i: u64) -> r: unit pure contract {
+  define low = iand(i, table[0_u64]);
+  requires low <= 1_u64;
+} {
+  return unit;
+}
+
+fn probe(i: u64) -> r: unit pure contract {
+  requires iand(i, table[0_u64]) <= 2_u64;
+} {
+  need(i: i);
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

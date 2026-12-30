@@ -52,6 +52,10 @@ private theorem Agree.origin (h : Agree T U a b) (s : StrandId) : a.originOf s =
   unfold Machine.originOf
   rcases (h.lookup s).out with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb⟩ <;> rw [ha, hb] <;> rfl
 
+private theorem Agree.noteLaunch (h : Agree T U a b) (o : StrandId) (site : Nat) (pt : P) :
+    Agree T U (a.noteLaunch o site pt) (b.noteLaunch o site pt) :=
+  ⟨h.view (fun m : Machine P => m.noteLaunch o site pt), h.2⟩
+
 private theorem Agree.push (h : Agree T U a b) (st : Strand P) :
     Agree T U { a with strands := a.strands ++ [st] } { b with strands := b.strands ++ [st] } := by
   have he := h.view (fun m => ({ m with strands := m.strands ++ [st.unstep] } : Machine P))
@@ -134,6 +138,7 @@ private theorem forgetCongr (T U : Array Event) (s : StrandId) :
   newObj h o v w := ⟨h.view (fun m => ({ m with objects := m.objects ++ [(o, v)],
                                                 walks := m.walks ++ [(o, w)] } : Machine P)), h.2⟩
   setCounts h x c := ⟨h.view (fun m : Machine P => m.setCounts x c), h.2⟩
+  note h o site pt := ⟨h.view (fun m : Machine P => m.noteLaunch o site pt), h.2⟩
   push h := h.push
   key h x := ⟨h.view (fun m => ({ m with members := m.members ++ [x] } : Machine P)), h.2⟩
   set {_ _} h {_ _} hs _ := h.set (by obtain ⟨_, rfl, _⟩ := hs; rfl)
@@ -181,16 +186,25 @@ theorem stepBy_forget {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P
   rcases (agree_forget m).by c env s hx with ⟨ha, hb⟩ | ⟨_, _, hm, ha, hb⟩ <;> rw [ha, hb]
   exact congrArg some hm.1
 
+/-- From two machines alike up to forgetting a strand's step adds the same
+events to the trace of each. -/
+theorem stepBy_alike_events {C P : Type} [Code C P] {c : C} {env : Env} {a b n : Machine P} {s : StrandId}
+    (alike : a.forget = b.forget) (hx : ∀ x k, env.exhaust x k = false) (hs : stepBy c env b s = some n) :
+    ∃ x, stepBy c env a s = some x ∧ x.forget = n.forget ∧
+      ∃ es : Array Event, x.trace = a.trace ++ es ∧ n.trace = b.trace ++ es := by
+  have agree : Agree a.trace b.trace a b := ⟨alike, #[], by simp, by simp⟩
+  rcases agree.by c env s hx with ⟨_, hb⟩ | ⟨x, y, h, ha, hb⟩
+  · cases hb.symm.trans hs
+  · cases hb.symm.trans hs
+    exact ⟨x, ha, h.1, h.2⟩
+
 /-- The step from the projection also adds the events the step itself adds:
 both traces are the ones the steps began with, followed by the same
 events. -/
 theorem stepBy_forget_events {C P : Type} [Code C P] {c : C} {env : Env} {m n : Machine P} {s : StrandId}
     (hx : ∀ x k, env.exhaust x k = false) (hs : stepBy c env m s = some n) :
     ∃ x, stepBy c env m.forget s = some x ∧ x.forget = n.forget ∧
-      ∃ es : Array Event, x.trace = m.forget.trace ++ es ∧ n.trace = m.trace ++ es := by
-  rcases (agree_forget m).by c env s hx with ⟨_, hb⟩ | ⟨x, y, h, ha, hb⟩
-  · cases hb.symm.trans hs
-  · cases hb.symm.trans hs
-    exact ⟨x, ha, h.1, h.2⟩
+      ∃ es : Array Event, x.trace = m.forget.trace ++ es ∧ n.trace = m.trace ++ es :=
+  stepBy_alike_events m.forget_forget hx hs
 
 end Kernel

@@ -54,7 +54,7 @@ theorem setCounts (h : Pair Z A T o a b ks m n) (k : Counts) :
   h.silent (h.agree.setCounts k) rfl rfl
 
 /-- The execution ends with one status. -/
-theorem ends (h : Pair Z A T o a b ks m n) (v : Held) :
+theorem ends (h : Pair Z A T o a b ks m n) (v : List Held) :
     Pair Z A T o a b ks { m with ended := some v } { n with ended := some v } :=
   h.silent ⟨h.agree.recordL, h.agree.recordR, rfl, h.agree.counts, h.agree.strands, h.agree.places, fun act ha =>
     ⟨(h.agree.acts act ha).live, (h.agree.acts act ha).roots, (h.agree.acts act ha).ended⟩⟩ rfl rfl
@@ -219,7 +219,7 @@ theorem retAlike {results : List Owned} (h : Pair Z A (· = st.id) f.origin a b 
     Alike Z A a b ks env n st f callers (.ret results) accs eff m m₁ e := by
   have sa := h.agree.acts _ ha
   have held := heldAlike sa um un
-  have ending : ∀ v : Held, applyControl env n st f callers (.ret results) accs eff =
+  have ending : ∀ v : List Held, applyControl env n st f callers (.ret results) accs eff =
         .next (({ n with ended := some v } : Machine P).emit st.id [.ended]) e →
       Alike Z A a b ks env n st f callers (.ret results) accs eff m
         (({ m with ended := some v } : Machine P).emit st.id [.ended]) e := by
@@ -329,6 +329,7 @@ theorem hostAlike {fn : HostFn} {args : List Owned} {waits : Bool} {dest : Place
     cases ok
     refine ⟨[.hostCall fn args (m.counts f.origin).hostCalls], _, ?_,
       (g.emit (y := st.id) rfl _).setStrand { st with
+        frames := { f with point := next } :: callers
         mode := .host (m.counts f.origin).hostCalls dest writes next none } rfl
         (here_of (Machine.emit_strands _ _ _) here), emit_members _ _ _, emit_members _ _ _, fun k hk => ?_⟩
     · simp only [applyControl]
@@ -431,14 +432,14 @@ theorem controlAlike {ctl : Control P} (h : Pair Z A (· = st.id) f.origin a b k
       rw [← same]
       simp only [okn]
     · cases ok
-  | endExecution fn args status =>
+  | endExecution fn args status dest =>
     simp only [applyControl] at ok
     split at ok
     · cases ok
     rename_i cm
     cases ok
     refine ⟨[.hostCall fn args (m.counts f.origin).hostCalls, .ended], _, ?_,
-      ((h.ends status).emit (y := st.id) rfl _).setCounts
+      ((h.ends [status]).emit (y := st.id) rfl _).setCounts
         { m.counts f.origin with hostCalls := (m.counts f.origin).hostCalls + 1 },
       emit_members _ _ _, emit_members _ _ _, fun k hk => ?_⟩
     · simp only [applyControl]
@@ -466,7 +467,7 @@ theorem ret_leaves {results : List Owned} (here : (m.strand? st.id).isSome = tru
     obtain ⟨z, hz⟩ := Option.isSome_iff_exists.mp (here_of str here)
     rw [strand?_setStrand_self u hx hz]
     simp [none]
-  have over : ∀ v : Held, ((({ m with ended := some v } : Machine P).emit st.id [.ended]).ended.isNone) = false := by
+  have over : ∀ v : List Held, ((({ m with ended := some v } : Machine P).emit st.id [.ended]).ended.isNone) = false := by
     intro v
     unfold Machine.emit
     split <;> rfl
@@ -848,16 +849,16 @@ theorem terminateRepeats (rm : Framed m)
   have e := (Option.some.inj step).symm
   subst e
   obtain ⟨tl, evl⟩ := terminated_events (x := m) (status := status) im.record (x' := commit { m with
-      ended := some status
+      ended := some [status]
       endedByHost := true
       trace := if m.record then m.trace.push (terminated status) else m.trace } [.host, .ending]) rfl
   obtain ⟨tr, evr⟩ := terminated_events (x := n) (status := status) inn.record (x' := commit { n with
-      ended := some status
+      ended := some [status]
       endedByHost := true
       trace := if n.record then n.trace.push (terminated status) else n.trace } [.host, .ending]) rfl
   have come := ag.terminates 0 (by
     show 0 < ((stepEvents m (commit { m with
-      ended := some status
+      ended := some [status]
       endedByHost := true
       trace := if m.record then m.trace.push (terminated status) else m.trace } [.host, .ending])).filter
         Event.host).length
@@ -867,11 +868,11 @@ theorem terminateRepeats (rm : Framed m)
   have p := (Pair.start im inn ag).agree
   refine Pair.repeats (s := []) (T := (· = [])) (added := []) (o := m.originOf []) (ks := [.hostTermination status])
     (m₁ := { m with
-      ended := some status
+      ended := some [status]
       endedByHost := true
       trace := if m.record then m.trace.push (terminated status) else m.trace })
     (n₁ := { n with
-      ended := some status
+      ended := some [status]
       endedByHost := true
       trace := if n.record then n.trace.push (terminated status) else n.trace })
     ⟨⟨p.recordL, p.recordR, rfl, p.counts, p.strands, p.places, fun act ha =>

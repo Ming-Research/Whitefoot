@@ -42,7 +42,9 @@ inductive Mode (P : Type) where
   /-- At a host call, the `call`-th of its running activation's origin,
   outstanding until the host produces its outcome (`produced`), which the
   strand takes at its resume and writes to `dest` [HOST-2]. `writes` are the
-  places the host may write through the call's arguments. -/
+  places the host may write through the call's arguments. The running frame
+  already stands at `next`, as a caller stands at its resume point while the
+  function it called runs. -/
   | host (call : Nat) (dest : Place) (writes : List Place) (next : P) (produced : Option Held)
   /-- At an atomic statement on `target` that has begun: its guard's reads of
   one-word cells so far, each value with the count of claims of its cell when
@@ -52,7 +54,7 @@ inductive Mode (P : Type) where
 /-- Whether a strand's mode is an atomic statement on `o` that has begun and
 not yet taken effect. -/
 def Mode.begun {P : Type} (o : ObjId) : Mode P → Bool
-  | .atomic t _ _ _ => t == o
+  | .atomic t h _ _ => (h.held t).contains o
   | _ => false
 
 /-- A step a strand owes before its next row: a release [EXEC-6], with the
@@ -115,10 +117,10 @@ structure Strand (P : Type) where
   frames : List (Frame P)
   mode : Mode P := .run
   pending : List Pending := []
-  /-- The object its atomic statement holds, from the step at which the
-  statement takes effect until it completes. -/
+  /-- The objects its atomic statement holds, the statement's target first,
+  from the step at which the statement takes effect until it completes. -/
   holding : List ObjId := []
-  /-- Whether that statement's handle is read-only. -/
+  /-- Whether the handle of that statement's target is read-only. -/
   readOnly : Bool := false
   completed : Bool := false
   /-- Whether it is a member of an overlap site. -/
@@ -128,13 +130,14 @@ structure Strand (P : Type) where
   /-- For a member, each cell it accumulates with the copy that stands for
   it [WAIT-2], then its starter's: a cell of an enclosing site that this
   site does not accumulate reaches the starter's copy. -/
-  redirect : List (Place × Place) := []
-  /-- For a member, the object its starter's atomic statement holds, through
-  which the member reaches that object's state as the statement's block does
-  [SHARE-3]; the member does not hold it, so no other statement is kept
-  waiting by it, and the starter holds it until after the join. -/
+  redirect : List (CellPlaces × Place) := []
+  /-- For a member, the objects its starter's atomic statement holds, the
+  target first, through which the member reaches their states as the
+  statement's block does [SHARE-3]; the member does not hold them, so it keeps
+  no other statement waiting, and the starter holds them until after the
+  join. -/
   within : List ObjId := []
-  /-- Whether that statement's handle is read-only. -/
+  /-- Whether the handle of that statement's target is read-only. -/
   withinReadOnly : Bool := false
   /-- For a context a binding statement started, the binding of its starter
   that receives its result at the join [WAIT-3]. -/
@@ -153,8 +156,8 @@ def Strand.origin {P : Type} (st : Strand P) : StrandId :=
   | f :: _ => f.origin
   | [] => st.id
 
-/-- What the strand's next step reaches: the object its own atomic statement
-holds, or, for a member, the one its starter's statement holds, and the
+/-- What the strand's next step reaches: the objects its own atomic statement
+holds, or, for a member, those its starter's statement holds, and the
 copies of the cells it accumulates. A member executed in order reaches the
 same, as frames of its starter's strand. -/
 def Strand.reach {P : Type} (st : Strand P) : StrandReach :=

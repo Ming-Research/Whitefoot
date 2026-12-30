@@ -179,7 +179,7 @@ impl State<'_> {
     /// Whether a problem holds an atom for `value` itself.
     fn is_atom(&self, value: ValueId) -> bool {
         match self.node(value) {
-            Node::Constant(_) | Node::Sum { .. } | Node::InIteration { .. } => false,
+            Node::Constant(_) | Node::Identity { .. } | Node::Sum { .. } | Node::InIteration { .. } => false,
             Node::Operation { operands, .. } => !operands.is_empty(),
             _ => true,
         }

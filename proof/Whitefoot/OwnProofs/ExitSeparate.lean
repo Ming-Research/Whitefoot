@@ -36,7 +36,7 @@ theorem writeHolding_mem {st : Strand P} (hw : st.within = []) {o : ObjId}
     unfold StrandReach.writeHolding at h
     split at h
     · cases h
-    · exact h
+    · exact List.mem_of_mem_take h
 
 /-! ## A row writes only roots a strand does not read -/
 
@@ -162,17 +162,17 @@ theorem afterRow_new (m : Machine P) (y : StrandId) (store : Store) (evs : List 
 
 /-- Every write a row makes lies outside the roots another
 strand `t`, which holds none of the objects the stepping strand holds, reads. -/
-theorem exit_writes_apart {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty}
+theorem exit_writes_apart {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {evs : List RowEvent} {ctl : Control P} {t : StrandId} {held : List ObjId}
-    (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok store evs ctl)
     (agrees : ∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
       R.stateAt fn j = some a ∧
       frameAgrees R.tc (R.val m f) m.store m.trace (R.rootTy st.frames m.store) b f.act [] [] a = true)
-    (fid : f.act.1 = s) (within : st.within = []) (hne : t ≠ s)
+    (fid : R.order.home f.act.1 = s) (within : st.within = []) (hne : t ≠ s)
     (hex : ∀ o ∈ st.holding, o ∉ held) :
-    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → ¬ Readable t held a.place.root := by
+    ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read → ¬ Readable R.order.home t held a.place.root := by
   intro a ha hk
   have res' : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl := res
   have hadm := row_admitted res' a ha hk
@@ -189,8 +189,8 @@ theorem exit_writes_apart {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realize
   | frozen o => exact fun hz => hz
   | word o => exact fun hz => hz
   | binding a' x =>
-    have own : a'.1 = s → ¬ Readable t held (.binding a' x) :=
-      fun h (hz : a'.1 = t) => hne (hz.symm.trans h)
+    have own : R.order.home a'.1 = s → ¬ Readable R.order.home t held (.binding a' x) :=
+      fun h (hz : R.order.home a'.1 = t) => hne (hz.symm.trans h)
     by_cases hact : a' = f.act
     · exact own (by rw [hact]; exact fid)
     · have hw : a.writes = true := by
@@ -218,8 +218,8 @@ theorem exit_writes_apart {C Ty : Type} [Code C P] [DecidableEq Ty] {R : Realize
           have hcov : a.place.root = x0.root := (ov_covers_iff.mp hqc).1
           have e1 : x0.root = .binding a' x := hcov.symm.trans hr
           rw [e1] at acc'
-          have acc'' : a'.1 = f.act.1 ∧ a'.2 ≤ f.act.2 := acc'
-          exact own (acc''.1.trans fid)
+          have near : R.order.home a'.1 = R.order.home f.act.1 := acc'.1
+          exact own (near.trans fid)
 
 end ExitSeparate
 end Kernel

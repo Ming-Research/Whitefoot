@@ -2,9 +2,9 @@ import Whitefoot.Judgments
 import Whitefoot.LayoutSearch
 
 /-!
-# Tests of part L3 against chapter 6 of the draft and its conformance cases
+# Tests of part L3 against chapter 6 of the specification and its conformance cases
 
-Each `#guard` states what a sentence of `spec/next/kernel-spec.md` gives, or
+Each `#guard` states what a sentence of `spec/kernel-spec.md` gives, or
 the verdict that the conformance case it names has in
 `tests/conformance/manifest.jsonl`, and the build fails where the model gives
 another answer. A case is written out as the facts the judgment reads, a

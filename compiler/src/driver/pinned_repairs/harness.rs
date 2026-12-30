@@ -1,17 +1,15 @@
 //! Executes repair pairs and checks the harness's contradictory-state boundary.
 
 use std::collections::BTreeSet;
-use std::io::Write as _;
 use std::sync::OnceLock;
 
 use super::super::{
-    CompilationFailureKind, CompilerLimits, FrontEnd, check, compile, draft_rules,
-    with_checked_program_using,
+    CompilationFailureKind, CompilerLimits, check, compile, with_checked_program_using,
 };
-use super::super::diagnostic::{DRAFT_ONLY_KINDS, relation_refusal_labels};
+use super::super::diagnostic::relation_refusal_labels;
 use super::RepairPair;
 use super::module_pairs::{MODULE_PAIRS, ModulePair, check_module_pair};
-use crate::{CompilationStage, RelationRefusal, RuleSet, SourceInput};
+use crate::{CompilationStage, RelationRefusal, SourceInput};
 
 /// Every function a source declares, by the name its `fn` introduces.
 pub(super) fn declared_functions(source: &[u8]) -> Vec<String> {
@@ -31,23 +29,13 @@ pub(super) fn declared_functions(source: &[u8]) -> Vec<String> {
 /// The judgments in `source` that succeed only in a contradictory state, or
 /// the rejection that stops it.
 pub(super) fn contradictory_successes(name: &str, source: &[u8]) -> Result<Vec<String>, String> {
-    contradictory_successes_under(name, source, RuleSet::Active)
-}
-
-/// [`contradictory_successes`] with `source` formed and judged under
-/// `rule_set`.
-pub(super) fn contradictory_successes_under(
-    name: &str,
-    source: &[u8],
-    rule_set: RuleSet,
-) -> Result<Vec<String>, String> {
     let functions = declared_functions(source);
     with_checked_program_using(
         &[SourceInput::new(name, source)],
         None,
         CompilerLimits::default(),
-        FrontEnd::under(rule_set),
-        crate::VerdictScope::BUNDLE,
+        None,
+        crate::VerdictScope::Bundle,
         |program, _| Ok(program.contradictory_successes(&functions)),
     )
     .map_err(|failure| failure.to_string())
@@ -83,7 +71,6 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::enum_routed_ensures::ENUM_ROUTED_ENSURES)
         .chain(super::entry_formers::ENTRY_FORMERS)
         .chain(super::collisions_and_killed_facts::COLLISIONS_AND_KILLED_FACTS)
-        .chain(super::unavailable_summaries::UNAVAILABLE_SUMMARIES)
         .chain(super::redundant_conditions::REDUNDANT_CONDITIONS)
         .chain(super::clause_requirements::CLAUSE_REQUIREMENTS)
         .chain(super::writer_operations::WRITER_OPERATIONS)
@@ -93,6 +80,22 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::common_syntax::COMMON_SYNTAX)
         .chain(super::reserved_names::RESERVED_NAMES)
         .chain(super::place_separations::SEPARATIONS)
+        .chain(std::iter::once(&super::common_syntax::SUFFIXED_CONST_ARGUMENT))
+        .chain(super::shared_state::SHARED_STATE)
+        .chain(super::relations::RELATIONS)
+        .chain(super::oversized::OVERSIZED)
+        .chain(super::sources::SOURCES)
+        .chain(super::place_separations::ELEMENT_SEPARATIONS)
+        .chain(super::carried_limit::CARRIED_LIMIT)
+        .chain(super::bindings::BINDINGS)
+        .chain(super::equalities::EQUALITIES)
+        .chain(super::contradictory_contracts::CONTRADICTORY_CONTRACTS)
+        .chain(super::certificates::CERTIFICATES)
+        .chain(super::types::TYPES)
+        .chain(super::type_invariants::TYPE_INVARIANTS)
+        .chain(super::loop_headers::LOOP_HEADERS)
+        .chain([super::sources::over_ceiling(), super::sources::past_the_bounded_parts()])
+        .chain(super::expansion::expansion())
 }
 
 /// What a pinned rejection must show [DIAG-1]: a source rejection under the
@@ -159,21 +162,17 @@ pub(super) struct Printed {
     pub(super) text: String,
 }
 
-/// Checks one pair [DIAG-1] under `rule_set` and returns what its rejection
+/// Checks one pair [DIAG-1] and returns what its rejection
 /// prints, or why the pair fails: the source is rejected under the
 /// pinned rule, the rendering carries every pinned sentence and every repair
 /// line it prints is pinned whole, its words are sound, and each alternative
 /// is accepted with its construct running in a state that is not
-/// contradictory. Under the draft's rules each alternative also compiles, or
-/// stops in lowering at a shape only those rules form.
-fn check_pair(pair: &RepairPair, rule_set: RuleSet) -> Result<Printed, String> {
+/// contradictory. Each alternative also compiles, or stops in lowering at a
+/// shape it does not support.
+fn check_pair(pair: &RepairPair) -> Result<Printed, String> {
     let name = pair.name;
     let inputs = [SourceInput::new(pair.name, pair.rejected)];
-    let compiled = match rule_set {
-        RuleSet::Active => compile(&inputs, CompilerLimits::default()),
-        RuleSet::Draft => draft_rules::compile_under(&inputs, CompilerLimits::default(), rule_set),
-    };
-    let failure = match compiled {
+    let failure = match compile(&inputs, CompilerLimits::default()) {
         Ok(_) => return Err(format!("{name}: the pinned source is accepted")),
         Err(failure) => failure,
     };
@@ -213,7 +212,7 @@ fn check_pair(pair: &RepairPair, rule_set: RuleSet) -> Result<Printed, String> {
         return Err(format!("{name}: the pair has no accepted program"));
     }
     for (alternative, source) in pair.repaired.iter().enumerate() {
-        match contradictory_successes_under(pair.name, source, rule_set) {
+        match contradictory_successes(pair.name, source) {
             Ok(contradictions) if contradictions.is_empty() => {}
             Ok(contradictions) => {
                 return Err(format!(
@@ -226,39 +225,15 @@ fn check_pair(pair: &RepairPair, rule_set: RuleSet) -> Result<Printed, String> {
                 ));
             }
         }
-        if rule_set == RuleSet::Draft {
-            let inputs = [SourceInput::new(pair.name, source)];
-            match draft_rules::compile_under(&inputs, CompilerLimits::default(), rule_set) {
-                Ok(_) => {}
-                Err(stop)
-                    if stop.kind() == CompilationFailureKind::Unsupported
-                        && stop.stage() == CompilationStage::Lowering => {}
-                // The backend exports snapshots only on
-                // `x86_64-unknown-linux-gnu` (`emit_module` in
-                // `src/backend/emitter.rs`): elsewhere the compile is
-                // skipped, and said past libtest's capture.
-                Err(stop)
-                    if !cfg!(all(
-                        target_os = "linux",
-                        target_arch = "x86_64",
-                        target_env = "gnu"
-                    )) && stop.kind() == CompilationFailureKind::Unsupported
-                        && stop.stage() == CompilationStage::Backend
-                        && stop
-                            .detail()
-                            .contains("snapshot export requires Linux x86-64 with glibc") =>
-                {
-                    writeln!(
-                        std::io::stderr(),
-                        "repair pairs: {name}: alternative {alternative} compile skipped: snapshot export requires Linux x86-64 with glibc"
-                    )
-                    .expect("report the skipped compile");
-                }
-                Err(failure) => {
-                    return Err(format!(
-                        "{name}: alternative {alternative} does not compile:\n{failure}"
-                    ));
-                }
+        match compile(&[SourceInput::new(pair.name, source)], CompilerLimits::default()) {
+            Ok(_) => {}
+            Err(stop)
+                if stop.kind() == CompilationFailureKind::Unsupported
+                    && stop.stage() == CompilationStage::Lowering => {}
+            Err(failure) => {
+                return Err(format!(
+                    "{name}: alternative {alternative} does not compile:\n{failure}"
+                ));
             }
         }
     }
@@ -309,16 +284,14 @@ fn collected(results: Vec<Result<String, String>>) -> Run {
     run
 }
 
-/// Checks `pairs` under `rule_set`, keeping the rendering of each that
-/// passes.
+/// Checks `pairs`, keeping the rendering of each that passes.
 fn checked<'pairs>(
     pairs: impl Iterator<Item = &'pairs RepairPair>,
-    rule_set: RuleSet,
     printed: &mut Vec<String>,
 ) -> Vec<Result<String, String>> {
     pairs
         .map(|pair| {
-            guarded(pair.name, || check_pair(pair, rule_set)).map(|reached| {
+            guarded(pair.name, || check_pair(pair)).map(|reached| {
                 printed.push(reached.text);
                 reached.kind
             })
@@ -358,14 +331,14 @@ fn module_pair_checks_report_failures_and_keep_later_results() {
     );
 }
 
-/// Checks every pinned pair under the active rules once for the whole test
+/// Checks every pinned pair once for the whole test
 /// binary: each pair compiles several programs, and two tests read its
 /// result.
 pub(super) fn run() -> &'static Run {
     static RUN: OnceLock<Run> = OnceLock::new();
     RUN.get_or_init(|| {
         let mut printed = Vec::new();
-        let mut results = checked(all_pairs(), RuleSet::Active, &mut printed);
+        let mut results = checked(all_pairs(), &mut printed);
         let module_pairs: Vec<_> = MODULE_PAIRS
             .iter()
             .chain(super::module_kind_pairs::MODULE_KIND_PAIRS)
@@ -383,59 +356,6 @@ pub(super) fn run() -> &'static Run {
     })
 }
 
-/// Every pair only the draft's rules carry out: those of its shared-state
-/// rules, of its relation formation, of the new checker's answers, of its
-/// limits on carried invariants and on generic expansion, of the carried
-/// invariants themselves, of separation certificates, of a type that contains
-/// itself and of the references a loop header describes.
-fn draft_pairs() -> impl Iterator<Item = &'static RepairPair> {
-    super::draft_shared_state::DRAFT_SHARED_STATE
-        .iter()
-        .chain(super::draft_relations::DRAFT_RELATIONS)
-        .chain(super::draft_sources::DRAFT_SOURCES)
-        .chain(super::place_separations::DRAFT_SEPARATIONS)
-        .chain(super::draft_carried_limit::DRAFT_CARRIED_LIMIT)
-        .chain(super::draft_certificates::DRAFT_CERTIFICATES)
-        .chain(super::draft_types::DRAFT_TYPES)
-        .chain(super::draft_type_invariants::DRAFT_TYPE_INVARIANTS)
-        .chain(super::draft_loop_headers::DRAFT_LOOP_HEADERS)
-        .chain([super::draft_sources::over_ceiling(), super::draft_sources::past_the_bounded_parts()])
-        .chain(super::draft_expansion::draft_expansion())
-}
-
-/// Checks the draft's pairs [`draft_pairs`], one pair of the grammar both rule
-/// sets share and those of two places that both give, under the draft's rules
-/// once for the whole test binary.
-pub(super) fn draft_run() -> &'static Run {
-    static RUN: OnceLock<Run> = OnceLock::new();
-    RUN.get_or_init(|| {
-        let mut printed = Vec::new();
-        let pairs = draft_pairs()
-            .chain(std::iter::once(
-                &super::common_syntax::SUFFIXED_CONST_ARGUMENT,
-            ))
-            .chain(super::place_separations::SEPARATIONS);
-        let results = checked(pairs, RuleSet::Draft, &mut printed);
-        Run {
-            printed,
-            ..collected(results)
-        }
-    })
-}
-
-/// Each draft pair is carried out by its programs under the draft's rules
-/// [DIAG-1], as [`assert_pairs_carry_out_their_repairs`] says of the active
-/// pairs under the active rules.
-pub(super) fn assert_draft_pairs_carry_out_their_repairs() {
-    let run = draft_run();
-    assert!(
-        run.failures.is_empty(),
-        "{} draft repair pairs fail:\n{}",
-        run.failures.len(),
-        run.failures.join("\n\n")
-    );
-}
-
 /// Each pinned repair is carried out by its programs [DIAG-1]: each
 /// alternative is accepted, and its construct runs in a state that is not
 /// contradictory. Every failing pair is reported together.
@@ -449,74 +369,21 @@ pub(super) fn assert_pairs_carry_out_their_repairs() {
     );
 }
 
-/// The kind coverage of the pinned pairs.
-pub(super) struct Coverage {
-    /// The kinds either run reaches that `listed` does not name, and the
-    /// kinds `draft_only` names that `listed` does not.
-    pub(super) unlisted: Vec<String>,
-    /// The kinds `listed` names that their run does not reach: a kind
-    /// `draft_only` names by the draft run, any other by the active run.
-    pub(super) missing: Vec<String>,
-    /// The kinds `draft_only` names that the active run reaches.
-    pub(super) active_draft_only: Vec<String>,
-}
-
-/// The kind coverage of the pinned pairs. The active rules are the
-/// acceptance path, so a kind they print is covered only by an active pair,
-/// and a kind only a draft pair reaches is still missing; a kind the draft's
-/// rules alone print (`draft_only`) is covered by a draft pair, and the
-/// active rules never print it.
-pub(super) fn kind_coverage(
-    listed: &[&str],
-    draft_only: &[&str],
-    active: &Run,
-    draft: &Run,
-) -> Coverage {
-    let reached = active.reached.union(&draft.reached).cloned().collect();
-    let mut unlisted = unlisted_kinds(listed, &reached);
-    unlisted.extend(
-        draft_only
-            .iter()
-            .filter(|kind| !listed.contains(kind))
-            .map(|kind| (*kind).to_owned()),
-    );
-    let (only, shared): (Vec<&str>, Vec<&str>) =
-        listed.iter().copied().partition(|kind| draft_only.contains(kind));
-    let mut missing = missing_kinds(&shared, &active.reached);
-    missing.extend(missing_kinds(&only, &draft.reached));
-    Coverage {
-        unlisted,
-        missing,
-        active_draft_only: draft_only
-            .iter()
-            .filter(|kind| active.reached.contains(**kind))
-            .map(|kind| (*kind).to_owned())
-            .collect(),
-    }
-}
-
 /// Every rejection kind the compiler can print has a pinned pair that
-/// reaches it under the rules that print it, no pair under either rule set
-/// reaches a kind the compiler does not list, and no active pair reaches a
-/// kind only the draft's rules print.
+/// reaches it, and no pair reaches a kind the compiler does not list.
 pub(super) fn assert_every_kind_has_a_pair() {
     let listed = crate::rejection_kinds();
-    let coverage = kind_coverage(&listed, DRAFT_ONLY_KINDS, run(), draft_run());
+    let run = run();
+    let unlisted = unlisted_kinds(&listed, &run.reached);
     assert!(
-        coverage.unlisted.is_empty(),
-        "pairs reach kinds the compiler does not list: {:?}",
-        coverage.unlisted
+        unlisted.is_empty(),
+        "pairs reach kinds the compiler does not list: {unlisted:?}"
     );
+    let missing = missing_kinds(&listed, &run.reached);
     assert!(
-        coverage.active_draft_only.is_empty(),
-        "the active rules print kinds only the draft's rules print: {:?}",
-        coverage.active_draft_only
-    );
-    assert!(
-        coverage.missing.is_empty(),
-        "{} rejection kinds have no repair pair: {:?}",
-        coverage.missing.len(),
-        coverage.missing
+        missing.is_empty(),
+        "{} rejection kinds have no repair pair: {missing:?}",
+        missing.len()
     );
 }
 
@@ -538,6 +405,7 @@ const fn reason_label(reason: RelationRefusal) -> &'static str {
         RelationRefusal::NoTwoVersions => "NoTwoVersions",
         RelationRefusal::NotAVariant => "NotAVariant",
         RelationRefusal::NotAnEqualityType => "NotAnEqualityType",
+        RelationRefusal::BinderOperand => "BinderOperand",
         RelationRefusal::BinderUnread => "BinderUnread",
         RelationRefusal::ManyBinders => "ManyBinders",
         RelationRefusal::ConflictingVariants => "ConflictingVariants",
@@ -562,17 +430,17 @@ pub(super) fn unreached_reasons(printed: &[String]) -> Vec<&'static str> {
         .collect()
 }
 
-/// Every reason a relation is not formed [REL-5] is printed by a draft pair
+/// Every reason a relation is not formed [REL-5] is printed by a pair
 /// that carries out its repair or pins that it has none, with the condition
 /// it fails; the reasons checked are every reason the payload can print.
 pub(super) fn assert_every_relation_reason_has_a_pair() {
     let labels: Vec<&str> = RelationRefusal::ALL.iter().map(|reason| reason_label(*reason)).collect();
     assert_eq!(labels, relation_refusal_labels(), "the reasons checked are the reasons printed");
-    let run = draft_run();
+    let run = run();
     let unreached = unreached_reasons(&run.printed);
     assert!(
         unreached.is_empty(),
-        "no draft pair prints these reasons a relation is not formed: {unreached:?}; failing draft pairs:\n{}",
+        "no pair prints these reasons a relation is not formed: {unreached:?}; failing pairs:\n{}",
         run.failures.join("\n\n")
     );
 }
@@ -677,14 +545,14 @@ fn type9_pair(
 }
 
 const TYPE9_BOX_SWAP: &[u8] =
-    include_bytes!("../../../../tests/conformance/cases/type9-pos-runtime-box-swap.wf");
+    include_bytes!("../../../../tests/conformance/cases/type9-pos-runtime-box-swap-test-undecided.wf");
 
 /// A pair that pins another field of its rejection and not the repair line
 /// the rejection prints leaves that repair unchecked, so it fails.
 #[test]
 fn a_pair_that_leaves_a_printed_repair_line_unpinned_fails() {
     let pair = type9_pair(&["]: InvalidRestrictedTypePlacement\n"], &[TYPE9_BOX_SWAP]);
-    let why = check_pair(&pair, RuleSet::Active).expect_err("the repair line is not pinned");
+    let why = check_pair(&pair).expect_err("the repair line is not pinned");
     assert!(why.contains("not pinned whole"), "{why}");
 }
 
@@ -698,7 +566,7 @@ fn a_pair_with_no_accepted_program_fails() {
         ],
         &[],
     );
-    let why = check_pair(&pair, RuleSet::Active).expect_err("the pair has no program");
+    let why = check_pair(&pair).expect_err("the pair has no program");
     assert!(why.contains("no accepted program"), "{why}");
 }
 
@@ -714,64 +582,9 @@ fn a_complete_pair_passes_and_names_its_kind() {
         &[TYPE9_BOX_SWAP],
     );
     assert_eq!(
-        check_pair(&pair, RuleSet::Active).map(|printed| printed.kind),
+        check_pair(&pair).map(|printed| printed.kind),
         Ok("InvalidRestrictedTypePlacement".to_owned())
     );
-}
-
-/// Every draft pair fails under the active rules: each pins a rejection or a
-/// repair line only the draft's rules give, so a draft table judged by the
-/// active run would show nothing carried out.
-#[test]
-fn a_draft_pair_judged_under_the_active_rules_fails() {
-    let mut carried_out = Vec::new();
-    for pair in draft_pairs() {
-        match check_pair(pair, RuleSet::Active) {
-            Ok(_) => carried_out.push(pair.name),
-            Err(why) => assert!(why.starts_with(pair.name), "{why}"),
-        }
-    }
-    assert!(carried_out.is_empty(), "the active rules carry out {carried_out:?}");
-}
-
-/// A run whose pairs reach `kinds`.
-fn reaching(kinds: &[&str]) -> Run {
-    Run {
-        reached: kinds.iter().map(|kind| (*kind).to_owned()).collect(),
-        printed: Vec::new(),
-        failures: Vec::new(),
-    }
-}
-
-/// A kind the active rules print that only a draft pair reaches is still
-/// missing from the coverage, and a kind a draft pair reaches that the
-/// compiler does not list is unlisted.
-#[test]
-fn a_kind_only_the_draft_run_reaches_is_still_missing() {
-    let listed = ["Listed", "Shared"];
-    let coverage = kind_coverage(&listed, &[], &reaching(&["Listed"]), &reaching(&["Shared"]));
-    assert!(coverage.unlisted.is_empty(), "{:?}", coverage.unlisted);
-    assert_eq!(coverage.missing, ["Shared"]);
-    let coverage = kind_coverage(&listed, &[], &reaching(&["Listed", "Shared"]), &reaching(&["Stray"]));
-    assert_eq!(coverage.unlisted, ["Stray"]);
-}
-
-/// A kind only the draft's rules print is covered by a draft pair alone: with
-/// no draft pair it is missing, whatever the active run reaches, and an
-/// active pair that reaches it is reported. A draft-only kind the compiler
-/// does not list is unlisted.
-#[test]
-fn a_draft_only_kind_is_covered_by_the_draft_run_alone() {
-    let listed = ["Listed", "DraftOnly"];
-    let draft_only = ["DraftOnly"];
-    let coverage = kind_coverage(&listed, &draft_only, &reaching(&["Listed"]), &reaching(&["DraftOnly"]));
-    assert!(coverage.missing.is_empty(), "{:?}", coverage.missing);
-    assert!(coverage.active_draft_only.is_empty(), "{:?}", coverage.active_draft_only);
-    let coverage = kind_coverage(&listed, &draft_only, &reaching(&["Listed", "DraftOnly"]), &reaching(&[]));
-    assert_eq!(coverage.missing, ["DraftOnly"]);
-    assert_eq!(coverage.active_draft_only, ["DraftOnly"]);
-    let coverage = kind_coverage(&listed, &["Unlisted"], &reaching(&["Listed"]), &reaching(&["DraftOnly"]));
-    assert_eq!(coverage.unlisted, ["Unlisted"]);
 }
 
 /// A reason is reached only by a rendering that prints it under REL-5 with
@@ -785,5 +598,5 @@ fn a_reason_is_reached_only_with_its_rule_and_condition() {
     };
     assert!(!unreached_reasons(&[printed("REL-5", 5)]).contains(&"ManyBinders"));
     assert!(unreached_reasons(&[printed("REL-5", 1)]).contains(&"ManyBinders"));
-    assert!(unreached_reasons(&[printed("RANGE-1", 5)]).contains(&"ManyBinders"));
+    assert!(unreached_reasons(&[printed("REL-1", 5)]).contains(&"ManyBinders"));
 }

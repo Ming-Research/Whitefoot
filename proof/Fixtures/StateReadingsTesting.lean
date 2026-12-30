@@ -5,8 +5,8 @@ import Fixtures.StateReadings
 
 Each reading or setting here is one the library proves true
 (`StateReadingProof.lean`) with one part changed, or a small program's of its
-own that a parameter is misread of, and the condition on that part
-(`RowsRead`) refuses it.
+own that a parameter is misread of or that writes a call no rule admits, and
+the condition on that part (`RowsRead`, `ArgumentsWritten`) refuses it.
 -/
 
 namespace StateReadingsTesting
@@ -55,7 +55,7 @@ theorem postulated_not_reading (bound : List (String × Owned)) :
     (exitStatusValue 0)
     [{ name := "code", root := .constant "code", held := .owned (.int 8 false 0), ty := MT.owned (.int 8 false) }]
     { name := "result", root := .constant "result", held := .owned (exitStatusValue 0), ty := MT.owned exitStatusTy }
-    {} () rfl rfl rfl
+    {} [] rfl rfl rfl
     (fun e he => by
       cases List.mem_singleton.mp he
       show typedHeld firstCaseStateSetting (.owned (.int 8 false 0)) (MT.owned (.int 8 false)) = true
@@ -269,6 +269,228 @@ theorem unranged_not_reading (bound : List (String × Owned)) :
     ¬ StateReading runSource firstCaseParams (stateParamsOf firstCaseParams runSource) bound := by
   intro reading
   have all := ranges_of_rows reading.rows
+  revert all
+  decide +kernel
+
+/-! ## A measure a contract names
+
+`held` states its contract over `a^.len`. The tree writes a measure as it writes
+a field, so a reading that keeps the field reads nothing of an array: the
+signature tells the two apart [TYPE-12]. `below` compares with the length of a
+named constant. -/
+
+def heldLines : List String := [
+  "const table: Array<u64, 4> =[2_u64, 5_u64, 9_u64, 12_u64];",
+  "",
+  "fn held(a: &Array<u64, 3>) -> made: u64 reads(a.len) contract {",
+  "  requires a^.len > 0_u64;",
+  "  ensures made == a^.len;",
+  "} {",
+  "  let n = a^.len;",
+  "  return n;",
+  "}",
+  "",
+  "fn below(i: u64) -> made: u64 pure contract {",
+  "  requires i < table.len;",
+  "} {",
+  "  return i;",
+  "}",
+  "",
+  "fn main() -> status: std::process::ExitStatus pure {",
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"
+]
+
+/-- The items of its derivation tree, as a literal. -/
+def heldItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes heldLines))
+
+/-- Its source. -/
+def heldSource : Source := readSource (.node "program" (CTree.toTreeList heldItems))
+
+/-- The last side of a clause that compares. -/
+def lastSide : Stated → Option Term
+  | .rel (.cmp _ _ b) => some b
+  | _ => none
+
+/-- The first side of it. -/
+def firstSide : Stated → Option Term
+  | .rel (.cmp _ a _) => some a
+  | _ => none
+
+/-- What `held`'s clauses compare: the requirement's first side and the
+postcondition's last. -/
+def compared (c : Contract) : List (Option Term) :=
+  c.requires.map firstSide ++ c.ensures.map fun e => lastSide e.body
+
+local instance : BEq Term := ⟨Term.beq⟩
+
+/-- Whether each of those is a measure. -/
+def measuresAll (c : Contract) : Bool :=
+  (compared c).all fun
+    | some (.measure ..) => true
+    | _ => false
+
+def heldRef : Term := .deref (.name "a")
+def heldLen : List (Option Term) := [some (.measure heldRef "len"), some (.measure heldRef "len")]
+def heldField : List (Option Term) := [some (.field heldRef "len"), some (.field heldRef "len")]
+
+def heldReading : SourceStateParams secondCaseStateSetting := secondCaseStateParams heldSource
+
+/-- The same with each contract as the tree writes it. -/
+def unmeasured : SourceStateParams secondCaseStateSetting :=
+  { heldReading with
+    entry := fun f => (heldReading.entry f).map fun sig =>
+      { sig with contract := ((secondCaseDecl heldSource f.name).bind writtenContract).getD sig.contract } }
+
+/-- What the contract of the function of this name compares in a reading, and
+in what the reading's types make of the declaration. -/
+def contracts (sp : SourceStateParams secondCaseStateSetting) (name : String) :
+    Option (List (Option Term)) × Option (List (Option Term)) :=
+  match secondCaseDecl heldSource name with
+  | some d => ((sp.entry (readFn d)).map fun sig => compared sig.contract, (readContract sp d).map compared)
+  | none => (none, none)
+
+#guard contracts heldReading "held" == (some heldLen, some heldLen)
+#guard contracts unmeasured "held" == (some heldField, some heldLen)
+
+/-- The reading that keeps the field is not true of the program. -/
+theorem unmeasured_not_reading (bound : List (String × Owned)) :
+    ¬ StateReading heldSource secondCaseParams unmeasured bound := by
+  intro reading
+  have found : (heldSource.decls.any fun d => d.prod == "fn_decl" && (readFn d).results.length == 1 &&
+      !(((unmeasured.entry (readFn d)).map (·.contract)).map measuresAll ==
+        (readContract unmeasured d).map measuresAll)) = true := by
+    decide +kernel
+  obtain ⟨d, hd, h⟩ := List.any_eq_true.mp found
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  obtain ⟨⟨hp, hr⟩, h⟩ := h
+  rw [(reading.contract d hd hp hr).1] at h
+  simp at h
+
+/-- The second case's types with a named constant `table`, an array. -/
+def tabled : RelSetting :=
+  { secondCaseRelSetting with
+    constant := fun x => if x == "table" then some (MT.owned (arrayTy (.int 64 false) 4), none) else none }
+
+/-- What `below` compares its parameter with, its names typed in `σ`. -/
+def belowSide (σ : RelSetting) (params : List (String × σ.Ty)) : Option Term :=
+  ((secondCaseDecl heldSource "below").bind writtenContract).bind fun c =>
+    (c.measures σ params none).requires.head?.bind lastSide
+
+#guard belowSide tabled [("i", MT.owned (.int 64 false))] == some (.measure (.name "table") "len")
+-- Where no constant has a type, the length is taken for a field.
+#guard belowSide secondCaseRelSetting [("i", MT.owned (.int 64 false))] == some (.field (.name "table") "len")
+
+/-- A setting in which the one type has these measures and a field `top`, and a
+value of it a payload field `kept` of its own type in the variant `Full`. -/
+def measured (names : List String) : RelSetting :=
+  { secondCaseRelSetting with
+    field := fun _ f => if f == "top" then some (0, MT.owned (.int 64 false)) else none
+    payloadField := fun _ v f => if v == "Full" && f == "kept" then some (0, MT.owned Ty.bool) else none
+    hasMeasure := fun t m => MT.agrees t (MT.owned Ty.bool) && names.contains m }
+
+/-- How `x` with these last steps reads, where `x` has the type. -/
+def named (names : List String) (steps : List String) : Term :=
+  Term.measures (measured names) (fun x => if x == "x" then some (MT.owned Ty.bool) else none)
+    (steps.foldl Term.field (Term.name "x"))
+
+-- A ring's measures, a key set's, and a paged window's page count [MSR-1].
+#guard ["len", "cap", "head"].all fun m => named ["len", "cap", "head"] [m] == .measure (.name "x") m
+#guard ["len", "bytes"].all fun m => named ["len", "bytes"] [m] == .measure (.name "x") m
+#guard named ["len", "cap", "pages.len"] ["pages", "len"] == .measure (.name "x") "pages.len"
+-- A name that is no measure of the type stays a field.
+#guard named ["len"] ["cap"] == .field (.name "x") "cap" && named ["len"] ["top"] == .field (.name "x") "top"
+#guard named ["len"] ["pages", "len"] == .field (.field (.name "x") "pages") "len"
+
+/-- What a contract's one postcondition compares last, the result `made` having
+the type. -/
+def promised (route : Option Route) (body : Term) : Option Term :=
+  (((({ params := [], result := "made", requires := [],
+        ensures := [{ route, body := .rel (.cmp .eq (.lit 64 false 0) body) }] } : Contract).measures
+      (measured ["len"]) [] (some (MT.owned Ty.bool))).ensures.head?).map (·.body)).bind lastSide
+
+#guard promised none (.field (.name "made") "len") == some (.measure (.name "made") "len")
+-- What a route binds has the type of its payload field.
+#guard promised (some { result := none, variant := "Full", binds := [{ field := "kept", bound := "k" }] })
+  (.field (.name "k") "len") == some (.measure (.name "k") "len")
+#guard promised (some { result := none, variant := "Empty", binds := [{ field := "kept", bound := "k" }] })
+  (.field (.name "k") "len") == some (.field (.name "k") "len")
+
+/-! ## A start whose arguments are not its function's parameters
+
+`spawnOf` pairs the arguments a call writes with the parameters of its
+function. One argument more would be left out of the pairs, and one less leaves a
+parameter with none; a call writes one for each parameter [GRAM-8]. -/
+
+/-- A program that starts a function of two parameters by the statement `start`. -/
+def startLines (start : String) : List String := [
+  "fn first(a: u64, b: u64) -> r: u64 pure {",
+  "  return a;",
+  "}",
+  "",
+  "fn main() -> status: std::process::ExitStatus pure waits {",
+  "  " ++ start,
+  "  return std::process::exit_status(code: 0_u8);",
+  "}"
+]
+
+def pairedItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes
+  (startLines "let r = spawn first(a: 1_u64, b: 2_u64);")))
+def longerItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes
+  (startLines "let r = spawn first(a: 1_u64, b: 2_u64, c: 3_u64);")))
+def shorterItems : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes
+  (startLines "let r = spawn first(a: 1_u64);")))
+
+def sourceOf (items : List CTree) : Source := readSource (.node "program" (CTree.toTreeList items))
+
+/-- Whether each call of a function a row of the source evaluates writes an
+argument for each parameter, as `ReadingFacts` decides it. -/
+def argumentsPaired (src : Source) : Bool :=
+  src.fns.all fun f => (statementsOf f).all fun x => (rowExprs x.2.stmt).all (argumentsRead firstCaseParams src)
+
+/-- The functions the source's rows start, with the number of arguments. -/
+def started (src : Source) : List (String × Nat) :=
+  src.fns.flatMap fun f => (statementsOf f).flatMap fun x => (rowExprs x.2.stmt).filterMap fun e =>
+    (spawnOf firstCaseParams src e).map fun (g, args) => (g.name, args.length)
+
+/-- What the condition asks is what is decided. -/
+theorem paired_of_reading {sp : SourceStateParams firstCaseStateSetting} {src : Source}
+    {bound : List (String × Owned)} (reading : StateReading src firstCaseParams sp bound) :
+    argumentsPaired src = true := by
+  refine List.all_eq_true.mpr fun f hf => List.all_eq_true.mpr fun x hx => List.all_eq_true.mpr fun e he => ?_
+  unfold argumentsRead
+  split
+  · rename_i ck kids
+    split
+    · rename_i name callee
+      cases found : src.fn? name with
+      | none => rfl
+      | some g => exact beq_iff_eq.mpr (reading.arguments f hf x hx e he ck kids name g callee found)
+    · rfl
+  · rfl
+
+/-- The start with an argument for each parameter is as the condition asks, and
+starts the function with both. -/
+theorem paired_arguments :
+    argumentsPaired (sourceOf pairedItems) = true ∧ started (sourceOf pairedItems) = [("first", 2)] := by
+  constructor <;> decide +kernel
+
+/-- The start with one argument more starts the function too, its last argument
+left out: no true reading of any program has it. -/
+theorem longer_not_reading (sp : SourceStateParams firstCaseStateSetting) (bound : List (String × Owned)) :
+    started (sourceOf longerItems) = [("first", 2)] ∧
+      ¬ StateReading (sourceOf longerItems) firstCaseParams sp bound := by
+  refine ⟨by decide +kernel, fun reading => ?_⟩
+  have all := paired_of_reading reading
+  revert all
+  decide +kernel
+
+/-- Nor has one the start with one argument less, which leaves a parameter with none. -/
+theorem shorter_not_reading (sp : SourceStateParams firstCaseStateSetting) (bound : List (String × Owned)) :
+    started (sourceOf shorterItems) = [("first", 1)] ∧
+      ¬ StateReading (sourceOf shorterItems) firstCaseParams sp bound := by
+  refine ⟨by decide +kernel, fun reading => ?_⟩
+  have all := paired_of_reading reading
   revert all
   decide +kernel
 

@@ -172,7 +172,8 @@ fn run_boxes(first: Box<u64>, second: Box<u64>, replacement: Box<u64>, inserted:
       return 22_u8;
     }
   }
-  if states[1_u64] == 2_u64 {
+  let state_probe = opaque_u64(value: states[1_u64]);
+  if state_probe == 2_u64 {
   } else {
     return 30_u8;
   }
@@ -436,4 +437,8 @@ fn main() -> status: ExitStatus pure {
     return exit_status(code: code);
   }
   return exit_status(code: 0_u8);
+}
+
+fn opaque_u64(value: u64) -> result: u64 pure {
+  return value;
 }

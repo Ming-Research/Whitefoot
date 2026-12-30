@@ -61,6 +61,15 @@ theorem acts_keep (hl : StateLaws σ) {st : State σ} {acts : List (Act σ)} {a 
     have h1 := hout.1 n hn
     rw [evalAll_supply v st batch hfresh] at h1
     exact h1.trans (keeps_down hw hw' hs hk n hn)
+  | known st act acts a a' a'' prior y g out _ _ _ ih =>
+    intro hw hf w ho
+    simp only [State.actsFormed, Bool.and_eq_true] at hf
+    obtain ⟨hs, hw'⟩ := perform_ok hl hw hf.1
+    obtain ⟨u, ⟨⟨v, batch, hv, _, hfresh, _, hout⟩, _⟩, hk⟩ := ih hw' hf.2 w ho
+    refine ⟨v, hv, fun n hn => ?_⟩
+    have h1 := hout.1 n hn
+    rw [evalAll_supply v st batch hfresh] at h1
+    exact h1.trans (keeps_down hw hw' hs hk n hn)
 
 theorem keeps_atJoin {st : State σ} {j : String} (hj : st.namesJoin j = false) (v : SValuation) (a : ArrivalAt σ)
     (i : Nat) : KeepsInputs st v (v.atJoin st a j i) := by
@@ -109,7 +118,7 @@ theorem identityVal_keeps {s : State σ} {v w : SValuation} (h : KeepsInputs s v
     rw [Option.bind_some, Option.bind_some, he]
 
 theorem headIdentitiesKept : HeadIdentitiesKept := by
-  intro C P σ _ _ c derives q a inputs hl hf covered hrun
+  intro C P σ _ _ c derives q a inputs hl hf hrun
   have pack : ∀ {p : P} {b : ArrivalAt σ} {prior : SValuation → Prop} {s : State σ} {v w : SValuation},
       SymRun σ c derives p b prior → prior v → ComesFrom σ c derives q p s → KeepsInputs s v w →
       ∃ p b prior s v, SymRun σ c derives p b prior ∧ prior v ∧ ComesFrom σ c derives q p s ∧
@@ -130,7 +139,7 @@ theorem headIdentitiesKept : HeadIdentitiesKept := by
     exact pack hr hv (.edge p st (by rw [hinto]; exact List.mem_singleton.2 rfl) hst) hk
   | join _ j fork ins i p acts st b b' prior out hinto hi hst hr hacts =>
     refine Or.inr fun w hw => ?_
-    obtain ⟨u, hu, rfl⟩ := hw
+    obtain ⟨u, hu, _, rfl⟩ := hw
     have hm := List.mem_of_getElem? hi
     obtain ⟨h1, h2⟩ := hf.join _ _ _ _ _ _ _ hinto hm hst
     obtain ⟨hs, hw'⟩ := acts_ok hl acts st (formed hr hst) h1
@@ -148,8 +157,8 @@ theorem headIdentitiesKept : HeadIdentitiesKept := by
   | headerNext _ p e acts eacts h st est prev b _ last prior out hinto _ hest _ hprev _ _ _ _ _ _ _ hsum =>
     refine Or.inr fun w hw => ?_
     obtain ⟨v, hv, hcov, hk, _⟩ := hw
-    obtain ⟨u, hu, hcu⟩ := covered _ _ _ _ _ _ _ hinto hest hprev
-    exact pack hprev hu (.again e eacts h est hinto hest) (keeps_trans ((hsum v hv hcov).2 u hu hcu) hk)
+    obtain ⟨_, u, hu, _, hkeep⟩ := hsum v hv hcov
+    exact pack hprev hu (.again e eacts h est hinto hest) (keeps_trans hkeep hk)
   | continuation _ p before after info st b a1 a2 _ prior args out params result hinto hst hr hb _ _ _ _ hafter =>
     refine Or.inr fun w hw => ?_
     obtain ⟨h1, h2, h3⟩ := hf.call _ _ _ _ _ _ hinto hst
@@ -232,12 +241,23 @@ theorem headIdentitiesReadAlike : HeadIdentitiesReadAlike := by
 
 /-! ## The target a head's summary selects -/
 
-theorem summary_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : ArrivalAt σ}
+theorem selected_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : ArrivalAt σ}
     (hs : SummaryHolds σ st h w a) {r : String} {ls : List HeaderLoc} (hp : (r, ls) ∈ h.summaries) {p : Place}
     (hpl : a.place r = some p) (hlive : σ.refValid a.history p.root = true) :
     ∃ x t ty, a.store.get? p = some x ∧
       t ∈ (headerSummaries st h).targetsOf (headerSummaries st h).nodes.length (h.summaryName r) ∧
-      targetAt σ (headerSummaries st h) w a.store t x ty = true := by
+      targetAt σ (headerSummaries st h) w a.store t x ty = true ∧
+      ((headerSummaries st h).targetsOf (headerSummaries st h).nodes.length (h.summaryName r)).filter
+        (RefTarget.selected w (evalAll σ w (headerSummaries st h))) = [t] ∧
+      (∃ key, t.choice = some key ∧ contentIn (evalAll σ w (headerSummaries st h)) key = some x) ∧
+      (t.path.subscripts.all fun y =>
+        match contentIn (evalAll σ w (headerSummaries st h)) y with
+        | some (.owned (.int 64 false z)) => typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false)
+        | _ => false) = true ∧
+      ∃ refTy, (headerSummaries st h).tyOf (h.summaryName r) = some refTy ∧ σ.referent refTy = some ty ∧
+        (t.capture = .plain → sameHeld (some x)
+          (nodeContent σ w (evalAll σ w (headerSummaries st h)) (headerSummaries st h).tyOf
+            ⟨h.summaryName r, .val (.ref [t]), refTy⟩) = true) := by
   unfold SummaryHolds summaryAgreement at hs
   have h1 := List.all_eq_true.1 hs (r, ls) hp
   dsimp only [Id.run, pure, bind] at h1
@@ -258,7 +278,7 @@ theorem summary_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : Ar
       t ∈ (headerSummaries st h).targetsOf (headerSummaries st h).nodes.length (h.summaryName r) :=
     fun t ht => (List.mem_filter.1 ht).1
   generalize ((headerSummaries st h).targetsOf (headerSummaries st h).nodes.length
-      (h.summaryName r)).filter (RefTarget.selected w (evalAll σ w (headerSummaries st h))) = sel at h1 hmem
+      (h.summaryName r)).filter (RefTarget.selected w (evalAll σ w (headerSummaries st h))) = sel at h1 hmem ⊢
   rcases sel with _ | ⟨t, _ | ⟨t', rest⟩⟩
   · simp [hpl, hst, hty, hrf, hsame, hlive] at h1
   · cases hch : t.choice with
@@ -271,14 +291,35 @@ theorem summary_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : Ar
     | false => simp [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hsx] at h1
     | true =>
     obtain rfl := Held.same_eq hsx
-    refine ⟨saved, t, ty, rfl, hmem t List.mem_cons_self, ?_⟩
-    cases hat : targetAt σ (headerSummaries st h) w a.store t saved ty with
-    | true => rfl
-    | false =>
-      simp only [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hsx, hat, Bool.not_true, Bool.not_false,
-        Bool.false_eq_true, ite_false, ite_true] at h1
-      split at h1 <;> cases h1
+    refine ⟨saved, t, ty, rfl, hmem t List.mem_cons_self, ?_, rfl, ⟨key, hch, hsv⟩, ?_,
+      refTy, rfl, hrf, ?_⟩ <;>
+      simp only [hpl, hst, hty, hrf, hsame, hlive, hch, hsv, hsx, Bool.not_true,
+        Bool.false_eq_true, ite_false] at h1
+    · split at h1
+      · contradiction
+      · split at h1
+        · contradiction
+        · next ok => simpa only [Bool.not_eq_true, Bool.not_eq_false'] using! ok
+    · split at h1
+      · contradiction
+      · next ok => simpa only [Bool.not_eq_true, Bool.not_eq_false'] using! ok
+    · intro plain
+      simp only [plain, bne_self_eq_false, Bool.false_eq_true, ite_false] at h1
+      split at h1
+      · contradiction
+      · split at h1
+        · contradiction
+        · exact h1
   · simp [hpl, hst, hty, hrf, hsame, hlive] at h1
+
+theorem summary_target {st : State σ} {h : HeaderInfo} {w : SValuation} {a : ArrivalAt σ}
+    (hs : SummaryHolds σ st h w a) {r : String} {ls : List HeaderLoc} (hp : (r, ls) ∈ h.summaries) {p : Place}
+    (hpl : a.place r = some p) (hlive : σ.refValid a.history p.root = true) :
+    ∃ x t ty, a.store.get? p = some x ∧
+      t ∈ (headerSummaries st h).targetsOf (headerSummaries st h).nodes.length (h.summaryName r) ∧
+      targetAt σ (headerSummaries st h) w a.store t x ty = true := by
+  obtain ⟨x, t, ty, hx, ht, hat, _⟩ := selected_target hs hp hpl hlive
+  exact ⟨x, t, ty, hx, ht, hat⟩
 
 /-- The location that describes the selected target holds what the variable
 holds. -/
@@ -296,7 +337,7 @@ theorem target_held [DecidableEq T] {tc : TypeCells T} {heads : Nat → Option S
   cases x with
   | owned w => exact hsrc.elim
   | ref q ks =>
-    rcases hsrc with ⟨_, _, parent, hpar, hsel⟩ | ⟨hsaved, _⟩ | ⟨par, below, _, _, hcap, _⟩
+    rcases hsrc with ⟨_, _, parent, hpar, hsel⟩ | ⟨hsaved, _⟩ | ⟨_, hn, _⟩ | ⟨par, below, _, _, hcap, _⟩
     · have hparent : (match st.projectionOf t.root with
           | none => some (.ref p)
           | some c => contentIn (evalAll σ v st) c) = some parent := by
@@ -316,6 +357,7 @@ theorem target_held [DecidableEq T] {tc : TypeCells T} {heads : Nat → Option S
       simp [Sel.matchesCapture, Held.base]
     · rw [hplain] at hsaved
       cases hsaved
+    · exact absurd hplain hn
     · rw [hplain] at hcap
       cases hcap
   | range b es ks =>

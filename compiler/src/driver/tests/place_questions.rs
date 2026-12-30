@@ -1,7 +1,6 @@
-//! The new checker's own answers to the questions about places [EFF-5,
-//! REF-2, OP-11], one accepted and one rejected source for each form a
-//! question has, read from the records and not from the verdict: a rejected
-//! source's verdict may be another rule's, or the active checker's.
+//! The checker's own answers to the questions about places [EFF-5, REF-2, OP-11], one accepted and
+//! one rejected source for each form a question has, read from the records and not from the
+//! verdict: a rejected source's verdict may be another rule's.
 
 use std::path::Path;
 
@@ -12,8 +11,8 @@ use crate::semantic::kernel::sources::Slot;
 use crate::semantic::kernel::state::recording::Recording;
 use crate::{CompilerLimits, SourceInput};
 
-/// Each question of `kind` in `source`, by whether the new checker proves
-/// it, `None` where it is not answered, and the active checker's refusal.
+/// Each question of `kind` in `source`, by whether the checker proves it, `None` where it is not
+/// answered, and the front end's rejection.
 pub(super) fn answers(name: &str, source: &[u8], kind: &str) -> (Vec<Option<bool>>, Option<String>) {
     let relations = Relations::start();
     let recording = Recording::judging_sources();
@@ -60,8 +59,8 @@ const EXCHANGE: &str = "ExchangeSeparation";
 /// whether they are proved.
 const CASES: &[(&str, &str, bool)] = &[
     // Two arguments of a call.
-    ("next/cases/own7-pos-inner-pair-below-unrelated-outer-indices", CALL, true),
-    ("next/cases/own7-neg-inner-pair-not-proved-below-unrelated-outer-indices", CALL, false),
+    ("cases/own7-pos-inner-pair-below-unrelated-outer-indices", CALL, true),
+    ("cases/own7-neg-inner-pair-not-proved-below-unrelated-outer-indices", CALL, false),
     ("cases/eff5-pos-paged-distinct-pages", CALL, true),
     // Two positions of one selection of a map's entries.
     ("cases/eff5-pos-one-selection-of-entries-passed-twice", CALL, true),
@@ -81,29 +80,29 @@ const CASES: &[(&str, &str, bool)] = &[
     // A reference a loop binds again.
     ("cases/ref2-neg-loop-rebound-index-alias-read-after-write", REFERENCE, false),
     ("cases/ref2-neg-bystander-loop-backedge", REFERENCE, false),
-    ("next/cases/ref2-neg-loop-cover-may-select-a-named-element", REFERENCE, false),
+    ("cases/ref2-neg-loop-cover-may-select-a-named-element", REFERENCE, false),
     // An element, a range or a page after a call that changes its window.
-    ("cases/ref2-pos-slot-reference-after-user-length-ensures", REFERENCE, true),
-    ("cases/ref2-neg-slot-reference-after-user-without-length-ensures", REFERENCE, false),
-    ("cases/ref2-pos-range-reference-after-user-length-ensures", REFERENCE, true),
+    ("cases/ref2-pos-slot-reference-after-user-length-ensures-in-order", REFERENCE, true),
+    ("cases/ref2-neg-slot-reference-after-user-without-length-ensures-in-order", REFERENCE, false),
+    ("cases/ref2-pos-range-reference-after-user-length-ensures-in-order", REFERENCE, true),
     ("cases/ref2-neg-range-reference-after-user-pop", REFERENCE, false),
-    ("cases/ref2-pos-page-reference-after-user-length-ensures", REFERENCE, true),
+    ("cases/ref2-pos-page-reference-after-user-length-ensures-in-order", REFERENCE, true),
     ("cases/ref2-neg-page-reference-after-user-shrink", REFERENCE, false),
     ("cases/ref2-neg-second-page-reference-after-user-shrink", REFERENCE, false),
-    ("next/cases/ref2-pos-page-reference-from-two-formations-after-a-replacement", REFERENCE, true),
+    ("cases/ref2-pos-page-reference-from-two-formations-after-a-replacement", REFERENCE, true),
     ("cases/ref2-neg-page-reference-from-two-formations-after-shrink", REFERENCE, false),
     // The entries of a map after a write of a key set.
     ("cases/ref2-pos-entries-after-another-key-set-of-the-window-is-written", REFERENCE, true),
     ("cases/ref2-neg-entries-after-a-key-set-at-an-unproved-position-is-written", REFERENCE, false),
     ("cases/ref2-neg-entries-kept-from-the-round-before-while-this-rounds-index-differs", REFERENCE, false),
-    ("next/cases/ref2-pos-entries-formed-again-each-round-beside-another-key-set", REFERENCE, true),
+    ("cases/ref2-pos-entries-formed-again-each-round-beside-another-key-set", REFERENCE, true),
     ("cases/ref2-neg-entries-formed-again-each-round-beside-an-unproved-key-set", REFERENCE, false),
     // The two places of an exchange.
     ("cases/op11-pos-proved-separated-ancestors", EXCHANGE, true),
 ];
 
 #[test]
-fn each_form_of_question_is_answered_by_the_new_checker() {
+fn each_form_of_question_is_answered() {
     let suite = Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("the compiler package lives directly under the repository root")
@@ -191,23 +190,3 @@ fn a_copy_or_a_second_use_after_an_event_waits_on_the_events_judgment() {
     }
 }
 
-/// [OWN-7] the active checker still refuses two places whose indices are read
-/// from elements, whether or not they are proved distinct: only the draft
-/// compares them.
-#[test]
-fn the_active_checker_keeps_its_verdict_on_indices_read_from_elements() {
-    let suite = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("the compiler package lives directly under the repository root")
-        .join("tests/conformance/next/cases");
-    for case in [
-        "eff5-pos-elements-selected-by-distinct-elements",
-        "eff5-neg-elements-selected-by-elements-not-proved-distinct",
-        "eff5-neg-joined-argument-with-one-index-from-an-element",
-    ] {
-        let source = std::fs::read(suite.join(format!("{case}.wf"))).unwrap_or_else(|error| panic!("{case}: {error}"));
-        let failure = check(&[SourceInput::new(case, &source)], CompilerLimits::default())
-            .expect_err("the active checker refuses the case");
-        assert_eq!(failure.rule_id(), Some("EFF-5"), "{case}: {failure}");
-    }
-}

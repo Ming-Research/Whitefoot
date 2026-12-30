@@ -115,7 +115,7 @@ def secondFirst' : Env := endsBy [[1], [0]] [[0]]
 -- execution that overlaps nothing ends alike with the same store.
 #guard everyFinal nestedRelease secondFirst' fun m =>
   everyFinal nestedRelease (endsBy [[0], [1]] [[1]]).inOrder fun n =>
-    n.ended.isSome && heldSame m.ended n.ended && sameStoreTest m.store n.store &&
+    n.ended.isSome && (m.ended == n.ended) && sameStoreTest m.store n.store &&
       (history m.trace).map Event.proj == (history n.trace).map Event.proj
 
 /-! ## A state released by a cleanup that moved (`NonCompletingIteration`) -/
@@ -181,8 +181,8 @@ def hostArgs (m : Machine Pt) : List (List String) :=
     | .hostNow _ args _ _ _ _ => some (args.map renderOwned)
     | _ => none
 
-/-- The first close gave the state and the second did not. -/
-def firstOnly : List (List String) := [[renderOwned (u8 7), renderOwned (u8 0)]]
+/-- The first close gave the state, as `Some` of it, and the second did not. -/
+def firstOnly : List (List String) := [[renderOwned (.agg false 1 (.full (u8 7) .nil)), renderOwned (u8 0)]]
 
 -- Taken, the host sees the first object's state and not the second's. No
 -- execution that overlaps nothing shows that, whatever its orders: the first
@@ -315,7 +315,7 @@ final of the latter ends alike, holds the state of every shared object no late
 step touched, and has the history without the effects of late origins. -/
 def cutMatched (c : Script) (env : Env) (m : Machine Pt) : Bool :=
   (finalsOf c env.unordered.inOrder).any fun n =>
-    heldSame n.ended m.ended &&
+    (n.ended == m.ended) &&
       (m.objects.map (·.1)).all (fun o =>
         !untouchedLateB m o || heldSame (n.store.root? (.state o)) (m.store.root? (.state o))) &&
       (history n.trace).map Event.proj ==
@@ -353,7 +353,7 @@ def cutBeforeFirstEnv : Env :=
           if l.isEmpty then none else (stepAt cutBeforeFirst u u₂ s).map fun m₂ => (u₂, m₂)
         !late.isEmpty && late.all fun (u₂, m₂) =>
           let moved := (m₂.trace.back?.map fun e => { e with origin := [0, 1] }).toList
-          endsAlikeB u₁ m₁ u₂ m₂ && !endsAlikeB u₁ m₁ u₂ { m₂ with ended := some (.owned (u8 9)) } &&
+          endsAlikeB u₁ m₁ u₂ m₂ && !endsAlikeB u₁ m₁ u₂ { m₂ with ended := some [(.owned (u8 9))] } &&
             !endsAlikeB u₁ m₁ u₂ { m₂ with trace := m₂.trace.pop ++ moved }
       | _, _ => false
 
@@ -390,7 +390,7 @@ def cutEnv (outerEnds : List StrandId) : Env :=
     membersCompleteTest m && completedB m [0, 1] && !(m.strand? [0]).any fun st => joiningMode st.mode
   !ms.isEmpty && ms.all fun m =>
     (finalsOf cutBeforeJoin (cutEnv []).unordered.inOrder).any fun n =>
-      sameStoreTest m.store n.store && heldSame n.ended m.ended
+      sameStoreTest m.store n.store && (n.ended == m.ended)
 
 /-- Context `[0]` gives each of two members a handle of one frozen object. -/
 def cutInCleanup : Script := endsBeside [

@@ -39,3 +39,7 @@ A selected segment or page is a direct base for its length read and for element 
 The referent `r^` of a range reference is admitted only as the base of an element subscript, a range step or its `len`; any other use, `&r^` included, is refused with repairs.
 - rejected: an agent proposed forming a second range reference from `&r^`; the owner rejected it, because it adds a second spelling of `let q = r;`.
 - rejected: an agent proposed giving `&r^` the first element; the owner rejected it, because nothing in the spelling selects the first element.
+
+### decision all-selectors-are-identical-steps
+Two `all` selectors are identical path steps across formations, and each reference captures its own length.
+- rejected: an agent proposed comparing indices only under a shared formation of `all`; the owner rejected it, because separate selections use the same element order and would lose both calls on distinct windows and preservation of references to other elements.

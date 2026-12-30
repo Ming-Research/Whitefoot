@@ -20,12 +20,6 @@ open RelSubst
 
 /-! ## The form -/
 
-/-- The name a term is, under its entry formers alone. -/
-def bareName : Term → Option String
-  | .name x => some x
-  | .entry t => bareName t
-  | _ => none
-
 mutual
 /-- Each entry former of the term encloses a read, and no referent selection
 begins at one of the bound variables `V`. -/
@@ -350,23 +344,6 @@ theorem bareName_map {φ : String → Term} :
   | .add .., _, h => by simp [mapT, bareName] at h
   | .sub .., _, h => by simp [mapT, bareName] at h
   | .mul .., _, h => by simp [mapT, bareName] at h
-
-theorem bareName_occ : ∀ (t : Term) (x : String), bareName t = some x → x ∈ Frames.occ t
-  | .name y, x, h => by
-    have hy : y = x := Option.some.inj h
-    simp [Frames.occ, hy]
-  | .entry t, x, h => bareName_occ t x h
-  | .field .., _, h => by simp [bareName] at h
-  | .payload .., _, h => by simp [bareName] at h
-  | .deref _, _, h => by simp [bareName] at h
-  | .index .., _, h => by simp [bareName] at h
-  | .measure .., _, h => by simp [bareName] at h
-  | .lit .., _, h => by simp [bareName] at h
-  | .flt .., _, h => by simp [bareName] at h
-  | .row .., _, h => by simp [bareName] at h
-  | .add .., _, h => by simp [bareName] at h
-  | .sub .., _, h => by simp [bareName] at h
-  | .mul .., _, h => by simp [bareName] at h
 
 /-- The image of a name is a read of the form with the bound variables `V'`,
 and is none of these where the name is none of `V`. -/

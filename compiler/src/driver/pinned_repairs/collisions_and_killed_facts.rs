@@ -100,7 +100,7 @@ fn main() -> status: ExitStatus pure {
         ],
     },
     // -------------------------------------------------------------------
-    // [OP-4, ENT-5] a bound whose facts a call's covering row removed: the
+    // [OP-4, STATE-3] a bound whose facts a call's covering row removed: the
     // call is named, and narrowing its row, stating the length unchanged in
     // its `ensures`, or a guard each discharge it.
     // -------------------------------------------------------------------

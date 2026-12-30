@@ -1,0 +1,30 @@
+fn f(root: &Shared<ConcurrentHashMap<u64>>, key: &[u8]) -> r: u64 reads(root), reads(key) waits {
+  doc "Another holder may write the entry between the statements.";
+  let known = 0_u64;
+  atomic t = &root^ {
+    match t^[key] {
+      Some(value: first) => {
+        set known = first^;
+      }
+      None() => {
+      }
+    }
+  }
+  let out = 0_u64;
+  if known == 2_u64 {
+    atomic t = &root^ {
+      match t^[key] {
+        Some(value: found) => {
+          set out = 10_u64 / found^;
+        }
+        None() => {
+        }
+      }
+    }
+  }
+  return out;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

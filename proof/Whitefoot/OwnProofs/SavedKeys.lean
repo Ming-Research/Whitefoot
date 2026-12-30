@@ -23,7 +23,7 @@ namespace SavedKeys
 
 open ExitFacts BinderSet Strands ControlSame Hold StrandLocal OpenStates
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
 
 /-! ## The references an activation holds -/
 
@@ -44,7 +44,7 @@ theorem RefsFrom.bind {s : Store} {a fresh : ActId} (ne : a ≠ fresh) (args : L
 
 /-- A row installs no reference in a binding of another activation. -/
 theorem RefsFrom.row {s : StrandId} {st : Strand P} {f : Frame P} {t : Store} {evs : List RowEvent}
-    {ctl : Control P} (reach : R.Reached m) (run : RunningFrame R.code R.env m s st f)
+    {ctl : Control P} (reach : R.Reached m) (run : R.Running m s st f)
     (res : R.result m st f = .ok t evs ctl) {a : ActId} (ne : a ≠ f.act) : RefsFrom m.store t a := by
   intro x w ts hr ht
   rcases CallScope.row_reference reach run res hr ht with prior | ⟨⟨_, eq⟩, _⟩
@@ -54,13 +54,13 @@ theorem RefsFrom.row {s : StrandId} {st : Strand P} {f : Frame P} {t : Store} {e
 /-! ## The key sets of a stack -/
 
 /-- A valid reference of frame `g`'s state depends on key set `q`. -/
-def RefKey (R : Realized C P Ty) (s : Store) (g : Frame P) (q : Place) : Prop :=
+def RefKey (R : SeqRun C P Ty) (s : Store) (g : Frame P) (q : Place) : Prop :=
   ∃ fn j b a z e, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     z ∈ a.holders ∧ z.invalid = none ∧ s.root? (.binding g.act z.name) = some e ∧ q ∈ e.selectors
 
 /-- No place a frame of the stack writes on its return covers a key set of a
 frame below it. -/
-def Clear (R : Realized C P Ty) (s : Store) (gs : List (Frame P)) : Prop :=
+def Clear (R : SeqRun C P Ty) (s : Store) (gs : List (Frame P)) : Prop :=
   gs.Pairwise fun above g => ∀ q, RefKey R s g q → ∀ d ∈ above.dests, d.covers q = false
 
 theorem selectors_targets {e : Held} {q : Place} (h : q ∈ e.selectors) : ∃ ts, e.targets = some ts := by
@@ -100,7 +100,7 @@ theorem waiting_live {frames : List (Frame P)} : ∀ (rest : List (Frame P)) (ho
       EntryKeys.Backed m.store q
   | [], _, _, _ => fun g hg => by cases hg
   | h :: rest, holes, above, agree => by
-    simp only [Realized.SuspendedAgree] at agree
+    simp only [SeqRun.SuspendedAgree] at agree
     obtain ⟨⟨fn, j, b, a, point, body, state, held⟩, _, _, below⟩ := agree
     intro g hg q key
     rcases List.mem_cons.mp hg with rfl | hg
@@ -130,33 +130,29 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
 /-- A place a row's control saves for a call's result, or writes itself, is a
 binding of the running activation or covers no live key set. -/
-theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : RunningFrame R.code R.env m s st f)
+theorem dest_quiet (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs ctl) {dest : Place}
     (hd : dest ∈ ctl.pendingDest) :
     (∃ y, dest = Place.binding f.act y) ∨ ∀ q, EntryKeys.Backed u q → dest.covers q = false := by
   obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
-  cases kind : node.transfers with
-  | true =>
-    obtain ⟨_, ⟨n, rfl⟩, _⟩ := Suspended.transfer_row reach running res rf.point rf.body rf.hn kind
-    simp [Control.pendingDest] at hd
-  | false =>
-    obtain ⟨⟨fn', j', b', a, point, body, state, agree⟩, _⟩ := running_agrees run running stack
-    rw [rf.point] at point
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
-    rw [rf.body] at body
-    obtain rfl := Option.some.inj body
-    have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
-    let d : RowDone C P Ty := StepRowContext.done
-      { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
-        store := u, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
-        atNode := rf.hn, ordinary := kind, state
-        out := Realized.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
-        agrees := agree, shared := Realized.shares_of_running run.share running rf.point rf.body state
-        history := run }
-    exact EntryKeys.dest_quiet d hd
+  obtain ⟨⟨fn', j', b', a, point, body, state, agree⟩, _⟩ := running_agrees run running stack
+  rw [rf.point] at point
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point)
+  rw [rf.body] at body
+  obtain rfl := Option.some.inj body
+  have pass := (Joins.final_pass reach.1.1 reach.1.2.1 rf.body).choose_spec
+  let d : RowDone C P Ty := StepRowContext.done
+    { R, m, strand := s, st, f, fn, j, b, node, input := a, output := _
+      store := u, events := evs, ctl, reached := reach, running, point := rf.point, body := rf.body
+      atNode := rf.hn, state
+      out := SeqRun.outAt_of (R := R) rf.body (pass.atNode (List.getElem?_eq_some_iff.mp rf.hn).1).after, result := res
+      agrees := agree, shared := SeqRun.shares_of_running run.share running rf.point rf.body state
+      history := run }
+  exact EntryKeys.dest_quiet d hd
 
 /-- No control installs a reference in a binding of a frame there was. -/
 theorem control_refs (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+    (vals : HostCalls.supplied env M1 f.origin ctl)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) {y : Strand P} (hy : y ∈ m.strands) {g : Frame P} (hg : g ∈ y.frames) :
     RefsFrom u m₂.store g.act := by
@@ -178,12 +174,19 @@ theorem control_refs (reach : R.Reached m) (S : Hold.RowStep R m st f callers u 
   | call entry args dests resume =>
     rw [call_store hss, S.hM1]
     exact RefsFrom.bind (by rw [S.hM1c]; exact act_ne_called reach hy hg _) args
+  | tail entry args rel =>
+    rw [tail_store hss, S.hM1]
+    exact RefsFrom.bind (by rw [S.hM1c]; exact act_ne_called reach hy hg _) args
   | start entry args dest n walk =>
     rw [start_store hss, S.hM1]
     exact RefsFrom.bind (by rw [S.hM1c]; exact act_ne_started reach hy hg _) args
   | ret r => exact plain (StackOrder.ret_store .refl hss)
   | share o dest n => exact plain (StatementBindings.share_plain hss)
+  | close handle dest n => exact plain (close_ctl_plain hss)
   | create kind w v dest n => exact plain (StatementBindings.create_plain hss)
+  | input dest n => exact plain (StackOrder.Plain.input .refl vals hss)
+  | host name args waits dest writes n => exact plain (StackOrder.Plain.host .refl vals hss)
+  | endExecution name args status dest => exact equal (StackOrder.end_store hss)
   | _ => exact False.elim S.rf.edge
 
 omit [Code C P] in
@@ -209,19 +212,21 @@ theorem set_clear_one {st' : Strand P} (hs : m₂.strands = setL m.strands st') 
 /-- A row and its control keep the saved places clear. -/
 theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Reached (commit m₂ e))
     (agree : R.AllAgree (commit m₂ e)) (ended : m₂.ended = none) (old : ∀ y ∈ m.strands, Clear R m.store y.frames)
-    (running : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: callers)
+    (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok u evs ctl) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+    (vals : HostCalls.supplied env M1 f.origin ctl)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) : ∀ y ∈ m₂.strands, Clear R m₂.store y.frames := by
   have top : f ∈ st.frames := by
     rw [stack]
     exact List.mem_cons_self
   have back : ∀ y ∈ m.strands, ∀ g ∈ y.frames, g.act ≠ f.act → RefsFrom m.store m₂.store g.act :=
-    fun y hy g hg ne => (RefsFrom.row reach running res ne).trans (control_refs reach S hss hy hg)
+    fun y hy g hg ne => (RefsFrom.row reach running res ne).trans (control_refs reach S vals hss hy hg)
   have others : ∀ y ∈ m.strands, y.id ≠ st.id → Clear R m₂.store y.frames := fun y hy ne =>
     (old y hy).keep fun g hg => back y hy g (List.mem_of_mem_tail hg) fun same => ne
       ((ExitHistory.frame_ids reach running.2.1 hy g (List.mem_of_mem_tail hg)).symm.trans
-        ((congrArg Prod.fst same).trans (ExitHistory.frame_ids reach running.2.1 S.hmem f top)))
+        ((congrArg (fun a : ActId => R.order.home a.1) same).trans
+          (ExitHistory.frame_ids reach running.2.1 S.hmem f top)))
   have low : Clear R m₂.store (f :: callers) := by
     have h := old st S.hmem
     rw [stack] at h
@@ -243,6 +248,10 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
     exact set_clear_one (st := st) h2 rfl others (low.head (f' := { f with point := n }) rfl)
   | share o dest n =>
     have h2 := ctlShare_strands hss
+    rw [S.hM1s] at h2
+    exact set_clear_one (st := st) h2 rfl others (low.head (f' := { f with point := n }) rfl)
+  | close handle dest n =>
+    obtain ⟨_, _, _, _, h2⟩ := ctlClose_strands hss
     rw [S.hM1s] at h2
     exact set_clear_one (st := st) h2 rfl others (low.head (f' := { f with point := n }) rfl)
   | join n =>
@@ -280,24 +289,35 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
           { f with point := resume } :: callers } := by
       show strandAt m₂.strands st.id = some _
       rw [h2]
-      exact strandAt_setL_self (EntryKeys.strand_of reach S.hmem) rfl
+      exact strandAt_setL_self (OtherRoots.strand_of reach S.hmem) rfl
     have mem' := List.mem_of_find?_eq_some stands
-    have waits : R.SuspendedAgree (commit m₂ e) _ [] _ ({ f with point := resume } :: callers) :=
-      (agree.2 ended _ _ stands).2
+    have waits : R.SuspendedAgree (commit m₂ e)
+        ({ point := entry, act := (f.origin, (M1.counts f.origin).acts), dests, origin := f.origin } ::
+          { f with point := resume } :: callers) []
+        { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests, origin := f.origin }
+        ({ f with point := resume } :: callers) := by
+      have both := agree.2 ended _ _ stands
+      have idle : ({ st with
+          steps := st.steps + 1
+          frames := { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests, origin := f.origin } ::
+            { f with point := resume } :: callers } : Strand P).awaited = [] := Strand.awaited_run running.2.2.2.2.1
+      rw [idle] at both
+      exact both.2
     have live : EntryKeys.Backed m₂.store q := waiting_live _ _ _ waits g hg q key
     have hd : dest ∈ dests := hd
     refine Bool.eq_false_iff.mpr fun cover => ?_
     rcases dest_quiet reach run running stack res (dest := dest) hd with ⟨y, rfl⟩ | quiet
     · obtain ⟨w, value, work⟩ := UpdateReturn.selector_work live cover
-      simp only [Realized.SuspendedAgree] at waits
+      simp only [SeqRun.SuspendedAgree] at waits
       obtain ⟨⟨_, _, _, _, _, _, _, held⟩, _⟩ := waits
       have none := UpdateReturn.hole_owned (x := y) held (List.mem_append_right [] hd) rfl value
       rw [work] at none
       cases none
     · have root : q.root = dest.root := (ov_covers_iff.mp cover).1
       have same : m₂.store.root? q.root = M1.store.root? q.root := call_same hss fun x => by
-        rw [root]
-        exact (StackOrder.destsBelow reach' mem' _ List.mem_cons_self dest hd).2 x
+        intro eq
+        exact Nat.lt_irrefl _
+          ((StackOrder.destsBelow reach' mem' _ List.mem_cons_self dest hd).2 _ x (root.symm.trans eq))
       have before : EntryKeys.Backed M1.store q := live.same same.symm
       rw [S.hM1] at before
       rw [quiet q before] at cover
@@ -319,6 +339,29 @@ theorem control_clear (reach : R.Reached m) (run : R.AgreedRun m) (reach' : R.Re
     · rw [S.hM1s] at h2
       rw [eq] at low
       exact set_clear_one (st := st) h2 rfl others (List.pairwise_cons.mp low).2
+  | input dest n =>
+    have h2 := ctlInput_strands hss
+    rw [S.hM1s] at h2
+    exact set_clear_one (st := st) h2 rfl others (low.head (f' := { f with point := n }) rfl)
+  | host name args waits dest writes n =>
+    obtain ⟨mode, h2, _⟩ := ctlHost_strands hss
+    rw [S.hM1s] at h2
+    exact set_clear_one (st := st) h2 rfl others (low.head (f' := { f with point := n }) rfl)
+  | endExecution name args status dest =>
+    have h2 := ctlEnd_strands hss
+    rw [S.hM1s] at h2
+    intro y hy
+    rw [h2] at hy
+    by_cases same : y.id = st.id
+    · obtain rfl := strand_eq_of_id reach hy S.hmem same
+      rw [stack]
+      exact low
+    · exact others y hy same
+  | tail entry args rel =>
+    have h2 := tail_strands hss
+    rw [S.hM1s] at h2
+    exact set_clear_one (st := st) h2 rfl others (low.head (f' :=
+      { point := entry, act := (f.origin, (M1.counts f.origin).acts), dests := f.dests, origin := f.origin }) rfl)
   | _ => exact False.elim S.rf.edge
 
 end Controls
@@ -362,8 +405,7 @@ theorem pending_clear (reach : R.Reached m) (old : ∀ y ∈ m.strands, Clear R 
         rw [setStrand_store]
         exact StackOrder.Plain.release .refl hr) fun h => h
   | endOfLife o recv =>
-    obtain rfl : recv = none := origin
-    cases hr : endOfLife m st.id o none with
+    cases hr : endOfLife m st.id o recv with
     | error err => simp [pendingStep, hr] at hss
     | ok res =>
       obtain ⟨m₃, pend⟩ := res
@@ -408,7 +450,7 @@ theorem step_clear (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId} {m
     exact pending_clear reach old hend hs hp hss
   | nil =>
     rcases shape.mode with hmode | ⟨g, rest, ids, next, hfr, hmode, _⟩ |
-        ⟨g, rest, o, hd, seen, next, hfr, hmode, _, _⟩
+        ⟨g, rest, o, hd, seen, next, hfr, hmode, _, _⟩ | ⟨g, rest, k, dest, writes, produced, hfr, hmode⟩
     · rw [stepStrand_row hend hs hcomp hexh hp hmode] at hss
       have hreach : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
       unfold rowStep at hss
@@ -416,11 +458,11 @@ theorem step_clear (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId} {m
       cases hfr : st.frames with
       | nil => simp [hfr] at hss
       | cons f callers =>
-        have running : RunningFrame R.code R.env m s st f :=
-          ⟨reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
         cases hex : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
+          have running : R.Running m s st f :=
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
@@ -435,7 +477,8 @@ theorem step_clear (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId} {m
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
             ⟨mem, hfr, hmode, shape.redirect, hp, rf,
               fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
-          exact control_clear reach run reach' agree ended old running hfr res S hss
+          exact control_clear reach run reach' agree ended old running hfr res S
+            (HostCalls.supplied_counts (funext hM1c) (HostCalls.supplied_at reach.1 running hcomp hex)) hss
     · obtain ⟨st', hstr, hid, _, _, _, hfr', _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       refine still_clear (st := st) old mem hstr hid
         (StackOrder.joining_store hend hs hcomp hexh hp hmode .refl (StackOrder.result_plain reach) hss) fun held => ?_
@@ -443,7 +486,8 @@ theorem step_clear (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId} {m
       rw [hfr']
       exact held.head (f' := { g with point := next }) rfl
     · have store : m₂.store = m.store := StackOrder.atomic_store hend hs hcomp hexh hp hmode hss
-      obtain ⟨st', hstr, hid, _, hcase⟩ := atomic_out hend hs hcomp hexh hp hmode hfr hss
+      obtain ⟨st', hstr, hid, _, hcase⟩ :=
+        atomic_out hend hs hcomp hexh hp hmode hfr hss
       refine still_clear (st := st) old mem hstr hid (by rw [store]; exact .refl) fun held => ?_
       rcases hcase with ⟨_, hfr', _⟩ | ⟨_, _, hfr', _⟩
       · rw [hfr']
@@ -451,6 +495,9 @@ theorem step_clear (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId} {m
       · rw [hfr] at held
         rw [hfr']
         exact held.head (f' := { g with point := next }) rfl
+    · obtain ⟨vals, given⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 mem hmode
+      exact still_clear (st := st) old mem (resumed_strands hend hs hcomp hexh hp hfr hmode hss) rfl
+        (.resume .refl hend hs hcomp hexh hp hmode vals given hss) fun held => held
 
 /-- At every machine of an agreed run no place a frame writes on its return
 covers a key set that a valid reference of a frame below it depends on. -/
@@ -459,13 +506,27 @@ theorem savedClear (reach : R.Reached m) (run : R.AgreedRun m) :
   induction run with
   | start _ _ =>
     intro _ y hy
-    simp only [Machine.start, List.mem_singleton] at hy
+    simp only [Machine.start, Machine.startAt, List.mem_singleton] at hy
     subst hy
     exact List.pairwise_singleton _ _
-  | @step m m' src run step agree _ old =>
+  | @step m m' src run step agree _ _ old =>
     intro ended
     have here : R.Reached m := reach.before (reaches_of_agreed run) step
+    have goes := step
     have there := reach
+    cases here.2.2.1.steps goes with
+    | shift sh =>
+      have old := old here sh.live
+      have kept : ∀ y ∈ m.strands, Clear R m'.store y.frames := fun y hy =>
+        (old y hy).keep fun g hg x w ts saved _ => by
+          rwa [sh.bindings here.2.2.1 hy (List.mem_of_mem_tail hg) x] at saved
+      intro y hy
+      rcases sh.mem hy with rfl | ⟨before, _⟩
+      · have own := kept sh.st (List.mem_of_find?_eq_some sh.found)
+        rw [sh.frames] at own
+        exact own.head (f' := { sh.f with point := sh.pt, origin := sh.origin }) rfl
+      · exact kept y before
+    | honest step => ?_
     cases src with
     | strand s =>
       have taken : stepBy R.code R.env m s = some m' := step
@@ -481,7 +542,11 @@ theorem savedClear (reach : R.Reached m) (run : R.AgreedRun m) :
       have live : m.ended = none := (stepStrand_next_shape hu).1
       have kept := step_clear (m₂ := u) here run there agree ended (old here live) hu
       exact kept
-    | host s => exact (StrandsShape.no_production (reached_strands here.1 here.2.2.1) step).elim
+    | host s =>
+      obtain ⟨st, k, dest, writes, next, live, _, mem, _, _, _, strands⟩ := HostCalls.produced_strands step
+      exact still_clear (st := st) (old here live) mem strands rfl
+        (.production .refl step fun x k d ws n hx mode =>
+          (HostCalls.supplied_waiting here.1 here.2.2.1 (List.mem_of_find?_eq_some hx) mode).1) fun held => held
     | terminate =>
       obtain ⟨_, over, _⟩ := stepAt_terminate step
       rw [over] at ended

@@ -29,17 +29,17 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- While the frame holds a reference in the binding of an atomic statement
 of its function, no frame of `rest` has a statement open. -/
-def Below (R : Realized C P Ty) (u : Store) (g : Frame P) (rest : List (Frame P)) : Prop :=
+def Below (R : SeqRun C P Ty) (u : Store) (g : Frame P) (rest : List (Frame P)) : Prop :=
   ∀ fn j b, R.nodeOf g.point = some (fn, j) → R.prog[fn]? = some b → ∀ y ∈ b.atomicBinders,
     (∃ r, RootPoints u g.act y r) → ∀ x ∈ rest, StateRuns.Closed R x
 
-variable {R : Realized C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
+variable {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P}
   {callers : List (Frame P)} {u : Store} {es : List RowEvent} {ctl : Control P}
 
 /-- What a row leaves in the bindings of its function's statements: a
 reference it held before, or that of a statement it begins, where the strand
 holds nothing. -/
-private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u es ctl)
     (idle : ∀ o hd n, ctl = .atomicBegin o hd n → st.holding = []) (input : Below R m.store f callers)
     {fn j : Nat} {b : Body Ty} {node : Node Ty} (rf : Hold.RowFacts R f u ctl fn j b node) :
@@ -52,9 +52,11 @@ private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (
     have untyped : ∀ s', R.rootTy st.frames s' (.binding f.act y) = none := fun s' =>
       BinderSet.rootTy_none reach ⟨f, b, y, ⟨st, mem, here, fn, j, rf.point, rf.body, hy⟩, rfl⟩ mem s'
     have same : u.root? (.binding f.act y) = m.store.root? (.binding f.act y) :=
-      BinderSet.row_keeps reach run res rf.point rf.body rf.hn untyped
+      BinderSet.row_keeps reach run res rf.point rf.body rf.hn untyped (fun _ eq => nomatch eq)
         (fun z eq => (Root.binding.inj eq).2 ▸ hy)
-        (fun z _ e he h g => (rf.plain plain).1 e he z h g)
+        (fun z _ e he begun => by
+          obtain ⟨x, p, g, _, eq, _⟩ := Ev.begin_of_begun begun
+          exact (rf.plain plain).1 e he x p g eq)
     exact input fn j b rf.point rf.body y hy ⟨r, held, ts, same ▸ get, ht, sel⟩
   have edge := rf.edge
   cases ctl
@@ -66,24 +68,64 @@ private theorem row_below {K : Machine P → Prop} (reach : R.ReachedWith K m) (
   case atomicEnd n =>
     intro y _ _ x hx
     exact (StateHeld.row_leaves atomicStackHolds reach run stack res).ends n rfl x hx
-  case create kind walk value dest n =>
-    cases kind
-    · exact old edge.1
-    all_goals exact edge.elim
+  case create kind walk value dest n => exact old edge.1
+  case endExecution => exact old edge
+  case tail entry args rel => exact old (rf.tail entry args rel rfl).1
   all_goals first
     | exact old edge.1
     | exact edge.elim
 
+/-- A new activation holds no reference in the binding of a statement of its
+function: its references are its parameters' and their entry copies'. -/
+private theorem entered_below {K : Machine P → Prop} (reach : R.ReachedWith K m)
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) {entry : P}
+    {args : List (String × Held)} {dests : List Place} {rest : List (Frame P)}
+    (refs : ∃ callee cb, R.prog[callee]? = some cb ∧ R.nodeOf entry = some (callee, 0) ∧
+      (args.map Prod.fst).Nodup ∧ cb.boundNames.Nodup ∧
+      ∀ x h, (x, h) ∈ args → h.targets.isSome = true →
+        (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ y, x = entryName y) :
+    Below R (bindArgs u (f.origin, (m.counts f.origin).acts) args)
+      { point := entry, act := (f.origin, (m.counts f.origin).acts), dests, origin := f.origin } rest := by
+  rintro fn j b pt hb y hy ⟨r, point⟩
+  exfalso
+  obtain ⟨callee, cb, hcb, hentry, nodup, _, refs⟩ := refs
+  change R.nodeOf entry = some (fn, j) at pt
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hentry.symm.trans pt))
+  obtain rfl : cb = b := Option.some.inj (hcb.symm.trans hb)
+  by_cases hx : y ∈ args.map Prod.fst
+  · obtain ⟨⟨z, w⟩, hw, hz⟩ := List.mem_map.mp hx
+    change z = y at hz
+    subst hz
+    obtain ⟨held, ts, get, ht, _⟩ := point
+    change (bindArgs u (f.origin, (m.counts f.origin).acts) args).root?
+      (.binding (f.origin, (m.counts f.origin).acts) z) = some held at get
+    rw [Kernel.bindArgs_root nodup hw] at get
+    cases get
+    rcases refs z w hw (by rw [ht]; rfl) with ⟨t, par⟩ | ⟨x, eq⟩
+    · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp par
+      exact Guards.binder_not_param (Guards.atomicsFormed_of_form reach.1.2.1 hcb) hy i t .ref hi
+    · have user := Guards.binder_not_machine reach.1.2.2.2.2.2.2.2.2.1 hcb hy
+      rw [eq, Creation.entry_machine] at user
+      cases user
+  · have top := top_frame reach run
+    have ne : ((f.origin, (m.counts f.origin).acts) : ActId) ≠ f.act := by
+      intro eq
+      have lt := top.2.1
+      rw [← eq] at lt
+      exact Nat.lt_irrefl _ lt
+    exact unbound reach run res ne (fresh_call reach f.origin) hx point
+
 /-- The fact as one of the induction over a run. It reads the store, and the
 points of the frames. -/
-def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tracking R K where
+def belowTracking {K : Machine P → Prop} (R : SeqRun C P Ty) : FrameSteps.Tracking R K where
   At u _ _ g rest := Below R u g rest
   Wait _ _ _ _ _ := True
   Closed _ := True
-  keep hk _ k := fun fn j b pt hb y hy ⟨r, p⟩ => k fn j b pt hb y hy ⟨r, (hk _ List.mem_cons_self).1 y r p⟩
+  keep hk k := fun fn j b pt hb y hy ⟨r, p⟩ => k fn j b pt hb y hy ⟨r, (hk _ List.mem_cons_self).1 y r p⟩
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial
+  move _ _ at_ here k := fun fn' j' b' pt hb => k fn' j' b' (at_.trans (here.symm.trans pt)) hb
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial _ := fun _ _ _ _ _ _ _ _ _ hx => absurd hx List.not_mem_nil
@@ -99,59 +141,34 @@ def belowTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tr
       fun ⟨k, hk, _⟩ => go _ ⟨k, hk⟩
     have edge := rf.edge
     cases ctl
-    case goto n =>
-      rcases edge.2 with ⟨_, _, _, hn⟩ | next
-      · exact go n ⟨0, hn⟩
-      · exact to next
+    case goto => exact to edge.2
     case scopeExit => exact to edge.2
     case call => exact to edge.2.2
     case ret => exact True.intro
-    case create kind walk value dest n =>
-      cases kind
-      · exact to edge.2
-      all_goals exact edge.elim
+    case tail => exact True.intro
+    case create kind walk value dest n => exact to edge.2
     case start => exact to edge.2.2
     case join => exact ⟨to edge.2, trivial⟩
     case joinOne => exact ⟨to edge.2, trivial⟩
     case share => exact to edge.2
+    case close => exact to edge.2
     case atomicBegin => exact ⟨to edge.1, trivial⟩
     case atomicEnd => exact to edge.1
+    case input => exact to edge.2
+    case host => exact to edge.2
+    case endExecution => exact True.intro
     all_goals exact edge.elim
-  call {m s st f callers u es entry n args dests N} reach run stack res _ _ hN _ := by
+  call {m s st f callers u es entry n args dests N} reach run _ res _ _ hN _ _ := by
     rw [hN]
-    rintro fn j b pt hb y hy ⟨r, point⟩
-    exfalso
-    obtain ⟨callee, cb, hcb, hentry, nodup, _, refs⟩ := ReferenceNames.call_refs reach run res
-    change R.nodeOf entry = some (fn, j) at pt
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hentry.symm.trans pt))
-    obtain rfl : cb = b := Option.some.inj (hcb.symm.trans hb)
-    by_cases hx : y ∈ args.map Prod.fst
-    · obtain ⟨⟨z, w⟩, hw, hz⟩ := List.mem_map.mp hx
-      change z = y at hz
-      subst hz
-      obtain ⟨held, ts, get, ht, _⟩ := point
-      change (bindArgs u (f.origin, (m.counts f.origin).acts) args).root?
-        (.binding (f.origin, (m.counts f.origin).acts) z) = some held at get
-      rw [Kernel.bindArgs_root nodup hw] at get
-      cases get
-      rcases refs z w hw (by rw [ht]; rfl) with ⟨t, par⟩ | ⟨x, eq⟩
-      · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp par
-        exact Guards.binder_not_param (Guards.atomicsFormed_of_form reach.1.2.1 hcb) hy i t .ref hi
-      · have user := Guards.binder_not_machine reach.1.2.2.2.2.2.2.2.2.1 hcb hy
-        rw [eq, Creation.entry_machine] at user
-        cases user
-    · have top := top_frame reach run
-      have ne : ((f.origin, (m.counts f.origin).acts) : ActId) ≠ f.act := by
-        intro eq
-        have lt := top.2.2
-        rw [← eq] at lt
-        exact Nat.lt_irrefl _ lt
-      exact unbound reach run res ne (fresh_call reach f.origin) hx point
+    exact entered_below reach run res (ReferenceNames.call_refs reach run res)
+  tail {m s st f callers u es entry args rel N} reach run _ res _ _ hN _ _ := by
+    rw [hN]
+    exact entered_below reach run res (ReferenceNames.tail_refs reach run res)
   start _ _ _ _ _ _ _ _ := fun _ _ _ _ _ _ _ _ _ hx => absurd hx List.not_mem_nil
 
 /-- While a running frame holds a reference in the binding of an atomic
 statement of its function, no caller has a statement open. -/
-theorem callers_closed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+theorem callers_closed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (stack : st.frames = f :: callers) {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j))
     (body : R.prog[fn]? = some b) {y : String} (hy : y ∈ b.atomicBinders) {r : Root}
     (sel : RootPoints m.store f.act y r) : ∀ x ∈ callers, ¬ StateHeld.Opened R x := by
@@ -166,7 +183,7 @@ theorem callers_closed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run
 /-- No state a statement binding of the running frame selects is one the
 frame names: a frame below one that names a state has a statement open
 (`StateHeld.NamesHeld`). -/
-theorem binder_unnamed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f) {fn j : Nat} {b : Body Ty}
+theorem binder_unnamed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f) {fn j : Nat} {b : Body Ty}
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) {y : String} (hy : y ∈ b.atomicBinders)
     {o : ObjId} (sel : RootPoints m.store f.act y (.state o)) : ¬ StateHeld.Names m.trace f o := by
   intro named
@@ -181,21 +198,22 @@ theorem binder_unnamed {K : Machine P → Prop} (reach : R.ReachedWith K m) (run
 
 /-- A state the running frame's entry bindings name is one no statement binding
 of the frame names. -/
-theorem entry_apart {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+theorem entry_apart {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     {fn j : Nat} {b : Body Ty} (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b)
     {x : String} {v : Held} {q : Place} {o : ObjId} (saved : m.store.root? (.binding f.act (entryName x)) = some v)
-    (uses : (q ∈ v.targets.getD [] ∨ v.base = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
+    (uses : (q ∈ v.targets.getD [] ∨ v.basePlace = some q) ∨ q ∈ v.selectors) (root : q.root = .state o) :
     b.stateApart f.act m.store o = true := by
   obtain ⟨ts, targets⟩ : ∃ ts, v.targets = some ts := by
     cases v with
-    | owned w => simp [Held.targets, Held.base, Held.selectors] at uses
+    | owned w => simp [Held.targets, Held.basePlace, Held.base, Held.selectors] at uses
     | ref p ks => exact ⟨_, rfl⟩
     | range b es ks => exact ⟨_, rfl⟩
   have used : ExitFacts.UsesState ts v.support o := by
     rw [targets, Option.getD_some] at uses
     rcases uses with (mem | base) | key
     · exact .inl (.inl ⟨q, mem, root⟩)
-    · exact .inl (.inr ⟨q, base, root⟩)
+    · obtain ⟨b, held, rfl⟩ := Option.map_eq_some_iff.mp base
+      exact .inl (.inr ⟨b, held, root⟩)
     · exact .inr ⟨q, key, root⟩
   obtain ⟨k, _, last, _⟩ := ExitHistory.recordedAt reach _ v ts saved targets
   have named : StateHeld.Names m.trace f o := .inl ⟨x, k, ts, v.support, last, used⟩
@@ -210,16 +228,17 @@ theorem entry_apart {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : 
   · rfl
 
 /-- Two paths are answered apart where whatever they select lies apart. -/
-private theorem query_of_beside {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
+private theorem query_of_selections {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation}
     {s : Store} {act : ActId} {p q : RPlace Ty}
-    (h : ∀ x y, concretize tc val s act p = some x → concretize tc val s act q = some y → x.beside y) :
+    (h : ∀ x y, concretize tc val s act p = some x → concretize tc val s act q = some y →
+      x.Apart y) :
     (Query.apart p q).holds tc val s act = true := by
   cases hp : concretize tc val s act p with
   | none => simp [Query.holds, hp]
   | some x =>
     cases hq : concretize tc val s act q with
     | none => simp [Query.holds, hp, hq]
-    | some y => exact RowComparison.apart_of_beside hp hq (h x y hp hq)
+    | some y => exact RowComparison.query_of_apart hp hq (h x y hp hq)
 
 end OpenBelow
 
@@ -230,7 +249,7 @@ theorem parameterStateApart : ParameterStateApart := by
     unfold Body.isRefParam
     exact List.any_eq_true.mpr ⟨_, param, by simp⟩
   have isBinder : d.b.atomicBinders.contains binder = true := by simpa using bound
-  have opened : StatesOpened d.b d.m.store d.m.store d.f.act := by
+  have opened : ParametersOpened d.b d.m.store d.m.store d.f.act := by
     intro name t binder o ks v z param hb here saved target root
     have apart := OpenBelow.entry_apart d.runs d.running d.point d.body saved (.inl target) root
     unfold Body.stateApart at apart
@@ -243,18 +262,14 @@ theorem parameterStateApart : ParameterStateApart := by
     cases r with
     | refParam n => simp only [formationStore, rootSel, Store.root?_setRoot_self]
     | _ => rfl
-  have beside : ∀ x y, concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act p = some x →
-      concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act q = some y → x.beside y := by
+  have apart : ∀ x y, concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act p = some x →
+      concretize d.R.tc (d.R.val d.m d.f) d.m.store d.f.act q = some y → x.Apart y := by
     intro x y hx hy
     obtain ⟨u, hu, ux⟩ := under_root np hx
     obtain ⟨v, hv, vy⟩ := under_root nq hy
     rw [hp] at hu
     rw [hq] at hv
-    have ne := roots u v ((restored _).trans hu) ((restored _).trans hv)
-    exact beside_under ⟨fun a ha b hb => ov_overlaps_of_root (ne a (.inl ha) b (.inl hb)),
-      fun a ha b hb => (ov_no_prefix_of_apart (ov_overlaps_of_root (ne a (.inl ha) b (.inr hb)))).2,
-      fun b hb a ha => (ov_no_prefix_of_apart
-        (ov_overlaps_of_root (Ne.symm (ne a (.inr ha) b (.inl hb))))).2⟩ ux vy
-  exact ⟨query_of_beside beside, query_of_beside fun y x hy hx => RowComparison.swap (beside x y hx hy)⟩
+    exact apart_under (apart_of_roots (roots u v ((restored _).trans hu) ((restored _).trans hv))) ux vy
+  exact ⟨query_of_selections apart, query_of_selections fun y x hy hx => (apart x y hx hy).swap⟩
 
 end Kernel

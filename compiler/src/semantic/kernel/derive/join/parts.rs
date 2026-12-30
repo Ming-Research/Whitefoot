@@ -155,7 +155,7 @@ fn based(node: &Node, value: ValueId) -> Option<(Base, Path)> {
         Node::OverCeiling(Unread::Element { window, taken, below }) => {
             (Base::Element(Box::new((window.clone(), *taken))), below.clone())
         }
-        Node::Opaque(_) | Node::Operation { .. } | Node::NamedConst(_) => (Base::Value(value), Vec::new()),
+        Node::Opaque(_) | Node::Operation { .. } | Node::Product(_) | Node::NamedConst(_) => (Base::Value(value), Vec::new()),
         _ => return None,
     })
 }
@@ -564,8 +564,10 @@ impl Said {
             (
                 Node::Constant(_)
                 | Node::ConstGeneric(_)
+                | Node::Identity { .. }
                 | Node::DerivedConst(_)
                 | Node::Sum { .. }
+                | Node::Product(_)
                 | Node::Iteration(_)
                 | Node::InIteration { .. }
                 | Node::Binder(_),

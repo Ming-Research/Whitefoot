@@ -10,8 +10,7 @@ source; where a view needs a fact of a part not built yet, such as the
 derivation's verdict on a pair of places or a type's cells, the record states
 the fact the case's documentation gives. `lake exe runs` (`Runs.lean`)
 computes each record's verdict and checks it, and the record's kind and rule,
-against the manifest, the verdict ledger of `tests/conformance/next/` and the
-rule map of `spec/next/rules/`.
+against the manifest.
 -/
 
 namespace Probe.Cases
@@ -265,8 +264,7 @@ def waitingCallInBlock : Case :=
                                    waitingCalls := ["pause"] }] }
 
 /-- `return std::time::sleep_until(…);`, a waiting host call, in the block of
-`atomic current = &sequence^ {`, which names no `current` either: a case the
-redesign adds, in the verdict ledger alone. -/
+`atomic current = &sequence^ {`, which names no `current` either. -/
 def waitingHostCallInBlock : Case :=
   { id := "share2-neg-waiting-host-call-in-atomic", kind := .reject, rule := "SHARE-2",
     views := [.atomic guardTypes { location := "atomic current = &sequence^", handles := [{ kind := .shared, namesBinding := false }],

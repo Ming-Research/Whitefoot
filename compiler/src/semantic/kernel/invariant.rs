@@ -1,8 +1,9 @@
-//! C7, the invariants [INV-1, INV-2, STATE-5]: the invariants a type
+//! C7, the invariants [REL-3, INV-2, STATE-5]: the invariants a type
 //! carries, each lifted to the path of steps that reaches the part whose
 //! type declares it, and the walk's three invariant sources: a type's
 //! invariants at a function's boundary and at a formation ([`boundary`]),
 //! a loop header's batches ([`header`]) and a local invariant ([`local`]).
+//! A constant's declaration owes them outside any walk ([`constant`]).
 //!
 //! A type invariant is formed once, over its binder `Root::Parameter(0)`
 //! [REL-3]. Each use re-roots it at the value its site gives, through the
@@ -10,6 +11,7 @@
 //! contract's relation.
 
 pub(crate) mod boundary;
+pub(crate) mod constant;
 pub(crate) mod header;
 pub(crate) mod identity;
 pub(crate) mod limit;
@@ -21,7 +23,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::relation::{
-    Application, DomainSide, Formed, Linear, RangeClause, Read, Root, Shared, Step, Version,
+    Application, DomainSide, Formed, Linear, RangeClause, Read, Relation, Root, Shared, Step, Version,
 };
 use super::sources::contracts::Contract;
 use super::state::Types;
@@ -180,16 +182,28 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
     // INV-2 conditions the whole invariant on the carrying path. Reading
     // the binder itself keeps that path even when no term survived.
     let path_reads = vec![part(carried, subject)];
+    // What a combination of comparisons depends on is what it writes
+    // [REL-4]; a comparison depends on its own reads.
+    let written = |relation: &Relation<Read>| match relation {
+        Relation::Atom(_) => Vec::new(),
+        _ => carried
+            .invariant
+            .reads
+            .iter()
+            .filter(|(read, _)| read.steps.iter().any(|step| matches!(step, Step::Index(_) | Step::Payload { .. })))
+            .map(|(read, _)| lifting.read(read))
+            .collect(),
+    };
     Ok(Formed::Forall(match lifted {
         Formed::Plain(relation) => RangeClause {
             binders: path_binders.collect(),
             endpoints: Vec::new(),
             path_reads,
             guards: Vec::new(),
+            conclusion_reads: vec![written(&relation)],
             conclusions: vec![relation],
             written: Default::default(),
             guard_reads: Vec::new(),
-            conclusion_reads: vec![Vec::new()],
         },
         Formed::Forall(mut own) => {
             for endpoint in &mut own.endpoints {
@@ -202,6 +216,37 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
             }
         }
     }))
+}
+
+/// `invariant`, a type's, as a requirement of a function whose one parameter is
+/// its binder [REL-3].
+pub(crate) fn of_parameter(invariant: Contract) -> Contract {
+    let subject = Subject {
+        root: Root::Parameter(0),
+        version: Version::Entry,
+        referent: false,
+    };
+    let lifting = Lifting {
+        subject: &subject,
+        path: &[],
+        shift: 0,
+        clause: false,
+        offsets: RefCell::default(),
+        applications: RefCell::default(),
+    };
+    let mut contract = invariant;
+    contract.formed = contract.formed.map(|formed| formed.map_keys(&mut |read| Linear::term(lifting.read(read))));
+    for (read, _) in &mut contract.reads {
+        *read = lifting.read(read);
+    }
+    for subscript in &mut contract.subscripts {
+        subscript.base = lifting.read(&subscript.base);
+        subscript.offset = lifting.linear(&subscript.offset);
+    }
+    for payload in &mut contract.payloads {
+        payload.base = lifting.read(&payload.base);
+    }
+    contract
 }
 
 /// The read of the part `carried`'s path reaches below `subject`, holding

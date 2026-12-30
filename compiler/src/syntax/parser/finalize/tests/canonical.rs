@@ -36,7 +36,7 @@ fn exact_empty_and_nonempty_source_forests_publish_canonical_syntax() {
     }
 }
 
-/// [GRAM-5, RANGE-1, FORM-2] Bool variant guards and comparison guards share
+/// [GRAM-5, REL-1, FORM-2] Bool variant guards and comparison guards share
 /// the comma-separated guard list; the colon still begins relation conclusions.
 #[test]
 fn range_bool_variant_guards_round_trip_with_comparison_guards() {
@@ -50,7 +50,7 @@ fn range_bool_variant_guards_round_trip_with_comparison_guards() {
     });
 }
 
-/// [GRAM-5, RANGE-1, FORM-2] a variant relation, plain and negated, is a
+/// [GRAM-5, REL-1, FORM-2] a variant relation, plain and negated, is a
 /// guard and a conclusion: `is` and `not` are spaced words before the
 /// variant's TYPEID, beside comparison guards.
 #[test]
@@ -638,9 +638,9 @@ fn a_counted_header_without_an_invariant_stays_on_one_line() {
 
 #[test]
 fn local_invariant_certificates_render_their_header_and_steps_canonically() {
-    let canonical = b"fn probe(left: i32, right: i32) -> result: unit pure {\n  invariant ordered: left + 1_i32 <= right + 1_i32 {\n    use 2 times (left <= right);\n    use earlier;\n  }\n  return unit;\n}\n";
+    let canonical = b"fn probe(left: i32, right: i32) -> result: unit pure {\n  invariant ordered: left + 1_i32 <= right + 1_i32 {\n    use left times (left <= right);\n    use earlier(left);\n  }\n  return unit;\n}\n";
     only_these_trivia_bytes_render(canonical);
-    let sloppy = b"fn probe(left:i32,right:i32)->result:unit pure{ invariant ordered : left+1_i32 <= right+1_i32 { use 2 times ( left <= right ); use earlier; } return unit; }";
+    let sloppy = b"fn probe(left:i32,right:i32)->result:unit pure{ invariant ordered : left+1_i32 <= right+1_i32 { use left times ( left <= right ); use earlier( left ); } return unit; }";
     assert_eq!(
         rendered_bytes(sloppy).as_deref(),
         Some(canonical.as_slice())
@@ -692,8 +692,8 @@ fn ordinary_loop_header_invariants_use_the_same_multiline_layout() {
 /// operators and assignment retain their ordinary spaces [FORM-2].
 #[test]
 fn caret_attaches_to_places_without_absorbing_the_following_operator() {
-    let canonical = b"fn probe(p: &u64, q: &u64) -> result: unit writes(p), reads(q) {\n  let sum = p^ +wrap q^;\n  let greater = p^ > q^;\n  set p^ = q^;\n  return unit;\n}\n";
-    let spaced = b"fn probe(p: &u64, q: &u64) -> result: unit writes(p), reads(q) {\n  let sum = p ^+wrap q ^;\n  let greater = p ^>q ^;\n  set p ^=q ^;\n  return unit;\n}\n";
+    let canonical = b"fn probe(p: &u64, q: &u64) -> result: unit reads(q), writes(p) {\n  let sum = p^ +wrap q^;\n  let greater = p^ > q^;\n  set p^ = q^;\n  return unit;\n}\n";
+    let spaced = b"fn probe(p: &u64, q: &u64) -> result: unit reads(q), writes(p) {\n  let sum = p ^+wrap q ^;\n  let greater = p ^>q ^;\n  set p ^=q ^;\n  return unit;\n}\n";
     assert!(reaches_canonical_syntax(canonical));
     assert!(!reaches_canonical_syntax(spaced));
     assert_eq!(

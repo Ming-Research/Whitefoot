@@ -1,3 +1,4 @@
+import Fixtures.EntryArguments
 import Fixtures.RaceParts
 
 /-!
@@ -75,7 +76,7 @@ open Kernel Probe Probe.Concurrency Probe.ConcurrencyPremises Probe.ConcurrencyC
 
 /-- Whether every execution of a script ends, in at least one end, with every
 object's life ended. -/
-def endsClean (c : Script) (env : Env) : Bool :=
+def endsClean {C : Type} [Code C Pt] (c : C) (env : Env) : Bool :=
   (explore c env 80 (Machine.start c)).any fun ms =>
     !ms.isEmpty && ms.all fun m => m.ended.isSome && m.objects.all fun (_, ob) => !ob.live
 
@@ -86,6 +87,17 @@ def endsClean (c : Script) (env : Env) : Bool :=
 #guard localPremisesHold nestedFrozen {}
 #guard everyStep allHold nestedFrozen {}
 #guard endsClean nestedFrozen {}
+
+-- The same objects, where the entry receives the outer one's handle. No step
+-- put that handle where the start holds it, so the statement on creations is
+-- about those a step made; the orders hold of the start's all the same.
+def brought : Started Script :=
+  ⟨broughtNested, broughtStart, OwnFixture.EntryArguments.formed_of_check (by decide +kernel)⟩
+
+#guard localPremisesHold brought {}
+#guard everyStep allHold brought {}
+#guard !everyStep (creationsSettledFrom 0) brought {}
+#guard endsClean brought {}
 
 #guard localPremisesHold handleReturned {}
 #guard everyStep allHold handleReturned {}
@@ -137,15 +149,15 @@ def failsAlong (p : Step Pt → Bool) (c : Script) (env : Env) (sched : List Str
 
 -- Without the statements' ends, nothing orders the creation of the frozen
 -- object or the root's write of the state before what the context does.
-#guard !everyStep (handlesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ => true | _ => false))
+#guard !everyStep (handlesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ _ => true | _ => false))
   frozenThroughState {}
-#guard !everyStep (statesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ => true | _ => false))
+#guard !everyStep (statesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ _ => true | _ => false))
   frozenThroughState {}
 
 -- The same trace has lost the order of the handle's way through the state.
-#guard !everyStep (statementUsesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ => true | _ => false))
+#guard !everyStep (statementUsesOrdered ∘ without (fun | .atomicEnd _ | .atomicEffect _ _ => true | _ => false))
   frozenThroughState {}
-#guard !everyStep (creationsSettled ∘ without (fun | .atomicEnd _ | .atomicEffect _ => true | _ => false))
+#guard !everyStep (creationsSettled ∘ without (fun | .atomicEnd _ | .atomicEffect _ _ => true | _ => false))
   frozenThroughState {}
 
 -- Without the ends alone, a claim still orders the two accesses to the state
