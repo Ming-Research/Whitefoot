@@ -201,3 +201,89 @@ theorem bindBorrow {roots : List String} {pt : SourcePt} {e : Tree} {dest : Stri
 
 end Keeps
 end Kernel.ReferenceRoots
+
+namespace Kernel.ReferenceRoots
+
+/-- Check the resolved binding, including the temporary used when
+an assignment displaces a previous value. -/
+def outsideOutputs (code : SiteCode) (name : String) : Bool :=
+  code.sites.all fun s => (code.base.source.fn? s.fn).all fun fn =>
+    s.solo.all fun member =>
+      !((FnReads.of code.base.params code.base.source fn).outputs member).contains name
+
+theorem outsideOutputs.absent {code : SiteCode} {name : String}
+    (test : outsideOutputs code name = true) : ¬ Output code name := by
+  rintro ⟨s, hs, fn, found, m, hm, mem⟩
+  have all := List.all_eq_true.mp test s hs
+  rw [found, Option.all_some] at all
+  have absent := List.all_eq_true.mp all m hm
+  simp [mem] at absent
+
+def wholeName (scope : List (String × String)) (p : Tree) : Option String :=
+  match p.kids with
+  | [.node "pbase" [.leaf x]] => scope.lookup x.text
+  | _ => none
+
+namespace Keeps
+
+variable {code : SiteCode} {inside : Option MemberAt} {a : ActId} {dest : String}
+  {prm : RowParams} {src : Source} {scope : List (String × String)} {fuel : Nat}
+
+theorem whole {p : Tree} {k : KeyedPlace → Row SourcePt}
+    (name : wholeName scope p = some dest)
+    (rest : Keeps code inside a (k { place := Place.binding a dest })) :
+    Keeps code inside a (withPlace prm src a scope fuel p k) := by
+  unfold wholeName at name
+  split at name
+  · rename_i x shape
+    cases fuel with
+    | zero => exact outside _
+    | succ fuel =>
+      simp only [withPlace, shape, name]
+      cases fuel with
+      | zero => exact outside _
+      | succ => exact rest
+  · cases name
+
+theorem edgeKeeps {fn : SourceFn} {pos : SPos} {phase : Nat} {names : List String}
+    {target : Option Arrival} {first : List (Place × (Owned → List ObjId))} {own : List String} :
+    Keeps code inside a (edge (fun q _ => q) prm posInfo fn a pos phase names target first own) := by
+  unfold edge
+  repeat' first
+    | exact outside _
+    | exact finish _
+    | dsimp only
+    | split
+
+/-- Both branches of the displacement policy write the new binding.
+The old value can be arbitrary because its temporary cannot be an output. -/
+theorem assign {h : Held} {old : Option TargetValue}
+    {go : List (Place × (Owned → List ObjId)) → Row SourcePt}
+    (temp : outsideOutputs code displacedName = true)
+    (safe : Output code dest → External (match inside with
+      | none => h
+      | some v => v.held a h))
+    (rest : ∀ rel, Keeps code inside a (go rel)) :
+    Keeps code inside a (match old with
+      | none => .outside "whether an assignment's target holds a value waits for part L4"
+      | some .vacant => .write (.binding a dest) h (go [])
+      | some (.held walk) =>
+        let saved := Place.binding a displacedName
+        .read (.binding a dest) fun value =>
+          .write saved value (.write (.binding a dest) h (go [(saved, walk)]))) := by
+  cases old with
+  | none => exact outside _
+  | some policy =>
+    cases policy with
+    | vacant => exact write safe (rest [])
+    | held walk =>
+      apply read
+      intro value
+      exact write (fun out => (outsideOutputs.absent temp out).elim) (write safe (rest _))
+
+#print axioms whole
+#print axioms edgeKeeps
+#print axioms assign
+
+end Keeps
+end Kernel.ReferenceRoots
