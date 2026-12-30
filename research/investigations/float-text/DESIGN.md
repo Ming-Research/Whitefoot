@@ -1367,3 +1367,76 @@ bound on `value` therefore does not admit this return shape. The element
 amendment leaves that boundary unchanged. The module spelling and its expected
 program results remain unchanged; widening the returned-datum judgment needs
 a separate language decision.
+
+## Normalization obligations under the current checker
+
+These are proof obligations from the reader and digit selectors. The
+reductions below are source sketches, with no observed verdict under the
+current checker. Earlier diagnostic numbers in this investigation describe
+the versions that produced them.
+
+For a nonzero decimal let `p` be its point and `f` its first digit. Then
+`1 <= f <= 9`. A change of one point dominates any opposite change of
+the digit in `10p + f`. In the downward loop division by at least eight
+either reduces the point or divides a first digit of at least eight to
+one. In the upward loop multiplication by at least two either increases
+the point or increases the first digit. Thus the downward loop cannot
+increase `exponent + 60(10p + f)` and the upward loop cannot decrease it.
+The initial extrema for the two loops use `p <= 309` and `p >= -324`
+respectively, with a nonnegative exponent at entry to the second loop.
+These are bounds on arithmetic in the loops, not cutoffs for rounding.
+
+A full subnormal step adds 60 to the exponent and loses at most 19
+decimal places. A shorter step finishes at exponent −1022. The last
+scaling multiplies by 2^53, below 10^16. Its carry adds at most 16
+digits, so an incoming point at most two suffices for the 18-place
+integer rounding contract.
+
+### A nonzero leading quotient
+
+The first quotient in `decimal_right` uses the following implication.
+The zero case of the quotient would leave no leading digit to preserve.
+
+```whitefoot
+fn first_quotient(prefix: u64, divisor: u64) -> result: u64 pure contract {
+  requires 1_u64 <= divisor;
+  requires divisor <= prefix;
+  ensures 1_u64 <= result;
+} {
+  doc "Return the leading quotient once the prefix covers the divisor.";
+  return prefix / divisor;
+}
+```
+
+The smaller arithmetic question is whether `d <= x` and `1 <= d`
+prove `1 <= x / d` for unsigned operands. OP-17 gives a variable
+divisor's quotient upper bounds and a product bound. Those inequalities
+alone permit zero. The interval lower bound can also be zero when the
+least possible dividend is below the greatest possible divisor. This
+does not establish a rejection. Check the actual leading quotient before
+attributing a failure to that fact.
+
+### A shift selected by decimal depth
+
+The [positive table selection](witnesses/w5b_selected_positive_table.wf)
+isolates the first part of `read_decimal_shift`. A second obligation
+concerns the scale selected by the same depth. For example the scale at
+depths one through three cannot exceed 1000. The caller needs the
+implication after the helper has returned, even though deeper entries
+use larger shifts.
+
+```whitefoot
+fn scale(amount: u32) -> factor: u64 pure contract {
+  requires amount <= 60_u32;
+  ensures bor(9_u32 < amount, factor <= 1000_u64);
+} {
+  doc "A shift of at most nine gives at most 512.";
+  return ishl(1_u64, amount);
+}
+```
+
+OP-18 computes the operand interval at the operation. The broad range
+0 through 60 gives an upper endpoint of 2^60. The question is whether
+the conditional postcondition follows from the facts available at the
+return. The separate table obligation should be checked independently
+of this one.
