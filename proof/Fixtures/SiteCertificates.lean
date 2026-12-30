@@ -1179,19 +1179,17 @@ example {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSet
     {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {inv : HeaderInvariant} {k : Nat}
     (order : c.order = before ++ p :: after)
     (edge : SymCode.into c p = .header e acts h)
-    (listed : (p, Into.header e acts h) ∈ c.table)
     (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
     (kept : (p, k) ∉ undrawn src fn m c (innerInvariants fn m c + 1) old) :
     let final := undrawn src fn m c (innerInvariants fn m c + 1) old
     ((headerWalk src fn m c final before).1.lookup e).isSome = true ∧
       ∀ pair ∈ (c.nexts.lookup p).getD [],
         ((headerWalk src fn m c final c.order).1.lookup pair.1).isSome = true := by
-  have checked := kept
-  rw [← SiteWithdrawal.headers_stable src fn m c old] at checked
-  obtain ⟨_, base, _⟩ := SiteWithdrawal.base_checked order edge mine candidate checked
+  obtain ⟨⟨_, base, _⟩, backs⟩ :=
+    SiteWithdrawal.stable_batches order edge mine candidate kept
   refine ⟨by simp [base], ?_⟩
   rintro ⟨q, back⟩ next
-  obtain ⟨_, found, _⟩ := SiteWithdrawal.next_checked listed mine candidate checked next
+  obtain ⟨_, found, _⟩ := backs q back next
   simp [found]
 
 end SiteCertificates
