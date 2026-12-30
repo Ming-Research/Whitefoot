@@ -364,16 +364,15 @@ theorem UnusedAt.ordinary {c : Started SiteCode} {env : Env} {m : Machine Source
   have quiet := FnReads.copyStable.step stable pos w.names (w.nodeAt f.point).2
   have unchanged : w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r =
       w.leaves (w.nodeAt f.point) (L.now w.reads f.act) r := by
-    unfold RefFlow.binds
     cases formed : (w.reads.stepAt w.names (w.nodeAt f.point)).forms with
-    | none => rfl
+    | none => simp only [RefFlow.binds, formed]
     | some pair =>
       obtain ⟨name, value⟩ := pair
       have other : name ≠ r := by
         intro same
         subst name
         exact quiet.1 value formed
-      simp [other]
+      simp only [RefFlow.binds, formed, ite_eq_right other]
   have header : (w.reads.stepAt w.names (w.nodeAt f.point)).header = none := quiet.2
   change (if f.act = f.act then some (w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r)
     else L.refs f.act r) = _
@@ -450,5 +449,52 @@ theorem memberEdge {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     (listed.inputs past run calls ends flow closed present (fun _ => unused)) (edge w flow)
 
 #print axioms memberEdge
+
+end Kernel.RefersAsListed
+
+namespace Kernel.RefersAsListed
+
+/-- The machine hides an outgoing edge at hand-back. Inside the region
+the original edge still determines the listing of the next frame. -/
+theorem memberNext {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
+    {L : Ledger} {t : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {v : MemberAt} {q : SourcePt}
+    (listed : RefersAsListed c env m L) (past : Followed c env m L)
+    (run : Launch.Running c env m t f fs store evs ctl)
+    (step : stepBy c env m t.id = some n) (live : n.ended = none)
+    (away : c.code.siteAt f.point = none) (role : f.point.caller = some (.member v))
+    (ordinary : f.point.phase ≠ memberReturnPhase)
+    (transfer : ctl = .goto (v.next q) ∨ ∃ ends rel, ctl = .scopeExit ends rel (v.next q))
+    (plain : q.caller = none)
+    (edge : ∀ w, flowOf c.code.base.params c.code.base.source f.point = some w →
+      w.nodeAt q ∈ w.reads.flowEdges (w.nodeAt f.point))
+    (stays : v.region.isPrefixOf q.pos = true → ∀ w,
+      flowOf c.code.base.params c.code.base.source f.point = some w →
+      ∀ r, UnusedAt c env m L f.act f.point w r → q.pos = f.point.pos) :
+    RefersAsListed c env n (L.step c.code m (.strand t.id) n) := by
+  have facing : f ∈ t.facing := by
+    unfold Strand.facing
+    rw [run.mode, run.frames]
+    exact List.mem_cons_self
+  have fn := (listed t (List.mem_of_find?_eq_some run.lookup) f facing).1.1 v
+    (by simp [SourcePt.inside, role])
+  have after : ListedFrame c env n (L.step c.code m (.strand t.id) n) f.act (v.next q) := by
+    unfold MemberAt.next
+    split
+    · rename_i inside
+      rw [plain]
+      refine listed.memberEdge (q := { q with fn := v.fn, caller := some (.member v) })
+        past run step live away role ordinary ?_ fn
+        (fun w flow => edge w flow) (fun w flow r unused => ⟨stays inside w flow r unused, role.symm⟩)
+      simp [SourcePt.Rooted, SourcePt.inside]
+    · refine ⟨?_, fun _ ends => (ends v rfl rfl).elim⟩
+      simp [SourcePt.Rooted, SourcePt.inside]
+  have ends : ∀ x, f.point.caller = some (.member x) → f.point.phase ≠ memberReturnPhase :=
+    fun _ _ => ordinary
+  rcases transfer with rfl | ⟨gone, rel, rfl⟩
+  · exact listed.continuation past run step live ends (.inl ⟨_, rfl⟩) after
+  · exact listed.continuation past run step live ends (.inr (.inr ⟨_, _, _, rfl⟩)) after
+
+#print axioms memberNext
 
 end Kernel.RefersAsListed
