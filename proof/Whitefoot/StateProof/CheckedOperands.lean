@@ -1,3 +1,4 @@
+import Whitefoot.ContractMeasures
 import Whitefoot.StateProof.CheckedReads
 
 /-!
@@ -18,6 +19,8 @@ theorem privateNode_spec (laws : StateLaws σ) (st : State σ) (hint : String) (
     (fresh : NameFree st (st.unused hint)) :
     let (s, y) := st.privateNode hint kind ty
     Grow st s ∧ s.facts = st.facts ∧ (⟨y, kind, ty⟩ : SNode σ) ∈ s.nodes := by
+  change Grow st (st.privateNode hint kind ty).1 ∧ (st.privateNode hint kind ty).1.facts = st.facts ∧
+    (⟨(st.privateNode hint kind ty).2, kind, ty⟩ : SNode σ) ∈ (st.privateNode hint kind ty).1.nodes
   unfold State.privateNode
   split
   · next n h =>
@@ -74,7 +77,7 @@ theorem checkedBase_spec (laws : StateLaws σ) {st s : State σ} {versions : Str
   obtain ⟨⟨ty, sv⟩, source, made⟩ := Option.bind_eq_some_iff.1 made
   obtain ⟨base, actualTy, made⟩ := Option.bind_eq_some_iff.1 made
   obtain ⟨part, pathTy', made⟩ := Option.bind_eq_some_iff.1 made
-  obtain ⟨_, same, made⟩ := Option.bind_eq_some_iff.1 made
+  obtain ⟨_, same, result⟩ := Option.bind_eq_some_iff.1 made
   have eq := laws.same_ty _ _ (of_guard_some same)
   subst part
   let path := suffix.canonical st.canon
@@ -99,7 +102,7 @@ theorem checkedBase_spec (laws : StateLaws σ) {st s : State σ} {versions : Str
     rw [String.append_assoc, String.append_assoc]
     exact nameFree_prefix _ "checked " _ (by decide)
   obtain ⟨h, more, hk⟩ := privateNode_spec laws sel.1 _ (.val (.checkedMeasure obs.2 sel.2 m)) ty fresh
-  have output : out = (s, k) := Option.some.inj made
+  have output : out = (s, k) := Option.some.inj result
   rw [← (Prod.mk.inj (show (out.1, out.2) = (s, k) from output)).1,
     ← (Prod.mk.inj (show (out.1, out.2) = (s, k) from output)).2]
   exact ⟨observed.1.trans (g.trans h), more.trans (facts.trans observed.2.1),
@@ -156,3 +159,51 @@ theorem checkedBase_keeps (laws : StateLaws σ) {st s t : State σ} {versions : 
     checked_part_keeps laws later (more.mem _ checked) (more.mem _ operand) absent got fits value held same⟩, fits⟩
 
 end Kernel.StateProof
+
+namespace Kernel.ContractMeasures
+
+variable {τ : RelSetting} {f : RelFrame τ} {bs : List Binding}
+
+/-- The occurrence check includes undefined reads, so it can be used in
+either direction for a goal or a hypothesis. -/
+def Agrees (f : RelFrame τ) (bs : List Binding) : Prop :=
+  ∀ b ∈ bs, evalVal τ f (.measure (.name b.checked) b.label) =
+    evalVal τ f (.measure b.base b.label)
+
+theorem number_agrees (ok : Agrees f bs) : ∀ t, evalVal τ f (number bs t) = evalVal τ f t
+  | .measure t m => by
+    rw [number, lookup]
+    cases found : bs.find? (fun b => b.label == m && b.base.beq t) with
+    | none => rfl
+    | some b =>
+      have matches' := List.find?_some found
+      obtain ⟨label, term⟩ := Bool.and_eq_true_iff.1 matches'
+      have eq := rel_term_beq_eq b.base t term
+      have same := ok b (List.mem_of_find?_eq_some found)
+      rw [eq, eq_of_beq label] at same
+      exact same
+  | .add a b => by simp only [number, evalVal, number_agrees ok a, number_agrees ok b]
+  | .sub a b => by simp only [number, evalVal, number_agrees ok a, number_agrees ok b]
+  | .mul a b => by simp only [number, evalVal, number_agrees ok a, number_agrees ok b]
+  | .lit .. => rfl
+  | .flt .. => rfl
+  | .name .. => rfl
+  | .entry .. => rfl
+  | .field .. => rfl
+  | .payload .. => rfl
+  | .index .. => rfl
+  | .deref .. => rfl
+  | .row .. => rfl
+
+theorem relation_agrees (ok : Agrees f bs) :
+    ∀ r, evalRel τ f (relation bs r) = evalRel τ f r
+  | .truth1 k a => by cases k <;> simp [relation, evalRel, relation_agrees ok a]
+  | .truth2 k a b => by cases k <;> simp [relation, evalRel, relation_agrees ok a, relation_agrees ok b]
+  | .cmp k a b => by simp only [relation, evalRel, number_agrees ok]
+  | .paired a b => by simp only [relation, evalRel, number_agrees ok]
+  | .defined .. => rfl
+  | .isV .. => rfl
+  | .unchanged .. => rfl
+  | .bare .. => rfl
+
+end Kernel.ContractMeasures

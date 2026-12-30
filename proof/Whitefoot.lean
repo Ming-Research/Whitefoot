@@ -127,6 +127,7 @@ import Whitefoot.StateSetting
 import Whitefoot.State
 import Whitefoot.TypeSteps
 import Whitefoot.StateSources
+import Whitefoot.ContractMeasures
 import Whitefoot.StateJoin
 import Whitefoot.StateCall
 import Whitefoot.StateListed

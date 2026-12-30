@@ -648,6 +648,31 @@ eligible {okD} {okC}
 direct only {repr onlyDirect}
 checked only {repr onlyChecked}")
 
+private def mappedTake (p : SuppliedCallStates.Prog) : Option Bool := do
+  let l ← p.linked
+  let c := p.sym l
+  let (pt, acts, info) ← c.owedCalls.find? fun (pt, _, info) => pt.fn == "f" && info.callee == "take_back#0"
+  let before := (← Kernel.stateAt c p.derives pt).applyAll acts
+  let (st, m) := callReadMap p.setting before info
+  let [(body, none)] := info.returnClauses | none
+  let .rel post ← body.checkedValues p.setting m [] | none
+  let (t, bindings) := ContractMeasures.prepare st m before.rootVer body.readUses
+  let (again, repeated) := ContractMeasures.prepare t m before.rootVer body.readUses
+  let .rel direct ← body.checkedValues p.setting { m with
+    deref := fun _ => (bindings.find? fun b => match b.base with
+      | .name x => m.inputs.any fun i => !i.atEntry && i.name == x
+      | _ => false).map (·.checked)
+    entryDeref := fun _ => (bindings.find? fun b => match b.base with
+      | .name x => m.inputs.any fun i => i.atEntry && i.name == x
+      | _ => false).map (·.checked) } [] | none
+  let rewritten := ContractMeasures.relation bindings post
+  return t.WellFormed && bindings.length == 2 && t.nodes.length == again.nodes.length &&
+    rewritten.same direct && rewritten.same (ContractMeasures.relation repeated post)
+
+#eval show IO Unit from do
+  unless mappedTake takingStates == some true do
+    throw (IO.userError "repeated mapped take did not keep its two checked measures")
+
 -- Inspect the stored clause from the production continuation independently
 -- of the hand-selected map in the two controls.
 #eval show IO Unit from do
