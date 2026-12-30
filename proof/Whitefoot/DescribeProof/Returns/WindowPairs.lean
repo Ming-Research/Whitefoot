@@ -48,15 +48,15 @@ theorem write (pair : WindowPair I t s a b)
     (put : L.store a { v with elems := xs } = some x)
     (stored : R.store b { u with elems := ys } = some y)
     (compare : v.elems.length = u.elems.length →
-      xs.length = ys.length ∧ ElementOrigins v.elems xs ys) :
+      xs.length = ys.length ∧ ElementOrigins v.elems xs ys ∧ ElementOrigins u.elems ys xs) :
     PartialOutputs a y x := by
   obtain ⟨la, va⟩ := viewOf_some left
   obtain ⟨lb, vb⟩ := viewOf_some right
   rw [layout_of la pair.shape] at va put
   rw [layout_of lb pair.shape] at vb stored
-  obtain ⟨size, origins⟩ := compare (pair.reads.views va vb).1
+  obtain ⟨size, origins, reverse⟩ := compare (pair.reads.views va vb).1
   exact partial_outputs (window_cells pair.shape pair.element) pair.version pair.actual
-    pair.reads va vb put stored size origins
+    pair.reads va vb put stored size origins reverse
 
 theorem append_tail (pair : WindowPair I t s a b)
     (left : viewOf Layouts.machine t a = some (L, v))
@@ -66,7 +66,8 @@ theorem append_tail (pair : WindowPair I t s a b)
     PartialOutputs a y x := by
   apply pair.write left right put stored
   intro size
-  exact ⟨by rw [List.length_append, List.length_append, size], append_origins xs size⟩
+  exact ⟨by rw [List.length_append, List.length_append, size], append_origins xs size,
+    append_origins xs size.symm⟩
 
 theorem same_elements (pair : WindowPair I t s a b)
     (left : viewOf Layouts.machine t a = some (L, v))

@@ -72,7 +72,7 @@ theorem PartialOutputs.observed {old actual out : Owned} {part : ObservedPart}
       partAlike (old.at? [Layout.slots, i]) (actual.at? [Layout.slots, i])
         {part with path := tail} = true) :
     partAlike (some out) (some actual) part = true := by
-  obtain ⟨len, next, cap, head, xs, ys, zs, rfl, rfl, rfl, _, sy, sz, origins⟩ := outputs
+  obtain ⟨len, next, cap, head, xs, ys, zs, rfl, rfl, rfl, _, sy, sz, origins, _⟩ := outputs
   by_cases same : zs = ys
   · subst zs
     exact identical_part _ _

@@ -29,7 +29,8 @@ theorem take_back (pair : WindowPair I t s a b)
   cases args'
   refine ⟨p, q, hx, hy, pair.write va vb put stored ?_⟩
   intro size
-  exact ⟨by rw [List.length_dropLast, List.length_dropLast, size], dropLast_origins size⟩
+  exact ⟨by rw [List.length_dropLast, List.length_dropLast, size], dropLast_origins size,
+    dropLast_origins size.symm⟩
 
 theorem clear (pair : WindowPair I t s a b)
     (left : winClear.eval Layouts.machine [t] [a] = some x)
