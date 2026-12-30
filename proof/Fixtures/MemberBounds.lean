@@ -209,8 +209,11 @@ example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
       exact ordinary i (Root.binding.inj (target.symm.trans eq)).2
     · intro below
       exact begun_after run begins (Nat.lt_trans first lt) below (running_allocated begins.running)
+  obtain ⟨u, hu, put⟩ := passed_return here shape trace hit passed
+  obtain rfl := Option.some.inj (hu.symm.trans hnow)
   obtain ⟨q, z, g, fn, i, f, b, _, earlier, same, node, exec, _⟩ :=
-    source s st fr name owner names store evs n a now here marked shape trace hit hnow passed
+    source n s fr.act a ⟨st, fr, name, owner, names, store, evs, _, here, rfl,
+      marked, shape, trace, hit, hu, put⟩ passed
   rcases exec with rfl | ⟨less, ⟨B, starts, below⟩ | ⟨_, idle⟩⟩
   · obtain ⟨_, _, found, _, _, _, frames⟩ := here
     obtain ⟨_, _, found', _, _, _, frames'⟩ := earlier

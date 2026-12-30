@@ -137,12 +137,14 @@ theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
     exact ⟨z, hz, fr, hf, .self⟩
   rcases R.base_cause lt made named begins hp no (passed.under above) with
       (⟨z, fr, fn, i, f, b, run, rfl, mine, at_⟩ |
-       ⟨q, z, fr, fn, i, f, b, qt, run, rfl, at_, _, full⟩) | ⟨res, _⟩ | ⟨_, dest⟩ |
+       transfer) | ⟨res, _⟩ | ⟨_, dest⟩ |
       ⟨red, now, q, s', z, fr, fn, i, _, b, qt, run, rfl, at_, e, he, _, cov⟩ |
       ⟨q, z, fr, fn, i, f, b, qt, run, rfl, at_, _, ⟨w, o, h', seen, next, look, mode⟩, now, path⟩
   · exact R.running_source L lt made early ys fresh run mine at_ above passed
       (fun first => summary z fr fn i f b run first at_)
-  · by_cases first : fr.act = (y, 0)
+  · obtain ⟨q, z, fr, fn, i, f, b, qt, run, rfl, at_, _, full⟩ :=
+      R.handBack t lt n s x a transfer (passed.under above)
+    by_cases first : fr.act = (y, 0)
     · exact .inl ⟨q, s, z, fr, fn, i, f, b, qt, run, first, at_, full.recalled⟩
     exact .inr ⟨first, q, fr.act, qt, above, use (running_has run), first,
       R.current_entry (Nat.le_refl q) run at_

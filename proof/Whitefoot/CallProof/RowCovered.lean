@@ -74,9 +74,7 @@ def BaseCause (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (ms : Nat → Machine P) (p t n j : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
   ((∃ z fr fn i f b, RunningFrame c env (ms t) s z fr ∧ fr.act = x ∧
     stepBy c env (ms t) s = some (ms (t + 1)) ∧ AtNode prog r fr.point fn i f b) ∨
-   (∃ q z fr fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s z fr ∧ fr.act = x ∧
-     AtNode prog r fr.point fn i f b ∧ Executing c env ms p x q s z fr t s x ∧
-     FullNode prog r (ms q) fr (ms q).store fn i b a.writes a.place)) ∨
+   ReturnEvent c r env ms t n s x a) ∨
   (InResult (ms (j + 1)) x a.place ∧ Leaves c env ms t n x) ∨
   ((∀ z fr, ¬ RunningFrame c env (ms t) s z fr) ∧ NamedAt Control.callWrites c env ms t x a.place) ∨
   (JoinReduces (ms t) s a.place ∧ (ms t).hasFrame x ∧
@@ -122,11 +120,10 @@ theorem RowPremises.base_cause (R : RowPremises prog c r env ms p)
     rcases at_row R.run R.laid R.paths le row.1 (same ▸ no) with ⟨_, _, _, _, at_, _⟩ | last
     · exact own same row.1 at_
     · obtain ⟨⟨name, owner, names, marked, shape, trace⟩, _⟩ := last _ _ _ ran.row
-      obtain ⟨less, _⟩ := List.getElem?_eq_some_iff.mp here
-      obtain ⟨now, hnow⟩ := prefix_store (point := f.point) ran.row less
       subst same
-      exact .inl (.inr (R.handBack t tp s y f name owner names store evs n a now
-        row.1 marked shape trace here hnow passed))
+      obtain ⟨now, hnow, put⟩ := passed_return row.1 shape trace here passed
+      exact .inl (.inr ⟨y, f, name, owner, names, store, evs, now,
+        row.1, rfl, marked, shape, trace, here, hnow, put⟩)
   | @control f fs store evs ctl ran made since =>
     have same := headed ran.owes ran.frames
     have row : RowAt c env (ms t) s y f ctl := con ▸ ran_row reach step (con.symm ▸ look) ran
@@ -217,13 +214,15 @@ theorem Reading.base (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀ :
   have tp := F.lt
   rcases R.base_cause tp F.made F.named begins lt no passed with
       (⟨_, f, _, _, _, _, run, rfl, mine, at_⟩ |
-       ⟨q, _, _, _, _, _, _, leq, run, rfl, at_, exec, reaches⟩) | res | ⟨idle, named⟩ |
+       transfer) | res | ⟨idle, named⟩ |
       ⟨red, now, q, s₁, st, fr, fn, i, _, b, leq, run, rfl, at_, e, he, wr, cov⟩ |
       ⟨q, _, _, _, _, _, _, leq, run, rfl, at_, exec, mode, has, path⟩
   · rcases R.node_here tp run mine at_ begins lt n s f.act a F.made passed with res | h
     · exact ⟨.inl res, .inl res.1⟩
     · exact F.at_node begins lt .self passed (Nat.le_refl t) (Nat.le_refl t) run at_ (.inl rfl) (.inl rfl) (running_has run) h
-  · obtain ⟨bound, path, mem, root, writes, cuts, _⟩ := reaches
+  · obtain ⟨q, _, _, _, _, _, _, leq, run, rfl, at_, exec, reaches⟩ :=
+      R.handBack t tp n s x a transfer passed
+    obtain ⟨bound, path, mem, root, writes, cuts, _⟩ := reaches
     exact F.at_node begins lt .self passed (Nat.le_refl q) leq run at_ exec (.inl rfl) (running_has run)
       ⟨bound, path, mem, root, writes, cuts⟩
   · exact ⟨.inl res, .inl res.1⟩
