@@ -302,13 +302,16 @@ structure Paths (_asked : Coverage tc prog heads pr fn j st) (a : ArrivalAt σ)
   history : Nat → Option (VisitAt σ T)
   reading : ∀ l cut, history l = some cut → ∀ b, prog[fn]? = some b →
     HeaderPaths.Reading tc cut.own b (pr fn) l (heads fn) cut.entering cut.input cut.info cut.ownerState
-  fixed : ∀ b (s : Site b j), s.recorded tc (pr fn) → ∀ (k : Nat) n, s.op.offsets[k]? = some (Sym.at n) →
+  fixed : ∀ b (s : Site b j) q, prog[fn]? = some b → s.asks tc (pr fn) q →
+    ∀ (k : Nat) n, s.op.offsets[k]? = some (Sym.at n) →
     OffsetAt b j st (.at n) ∧ ∀ r, b.syms.lookup (.at n) = some r → st.formal? r = none
-  indices : ∀ b (s : Site b j), s.recorded tc (pr fn) → ∀ (k : Nat) l g root path e,
+  indices : ∀ b (s : Site b j) q, prog[fn]? = some b → s.asks tc (pr fn) q →
+    ∀ (k : Nat) l g root path e,
     s.op.offsets[k]? = some (Sym.header l g root path e) →
     (identityIn (heads fn) st (.header l g root path e)).isSome = true →
     ∃ cut, history l = some cut ∧ Nonempty (Published tc cut act st u (heads fn) val l g root path e)
-  ranges : ∀ b (s : Site b j), s.recorded tc (pr fn) → ∀ x, s.operands = .bound x → ∀ p, p = x.place.take x.atStep →
+  ranges : ∀ b (s : Site b j) q, prog[fn]? = some b → s.asks tc (pr fn) q →
+    ∀ x, s.operands = .bound x → ∀ p, p = x.place.take x.atStep →
     ∀ t l g root path l' g' root' path' head,
       p.steps.getLast? = some (.range t (.header l g root path 0) (.header l' g' root' path' 1)) →
       heads fn l = some head → (rangeLength (heads fn) st p).isSome = true →
@@ -322,7 +325,6 @@ theorem inputs (pt : AtPoint st a u)
   intro b q clause hb yes none_ tr v keys
   obtain ⟨s, ask⟩ := coverage.covers b q clause hb yes none_ tr
   obtain ⟨ns, _, order, base⟩ := Site.origins ask
-  have used := ask.1
   constructor
   · intro i hi x name
     have mem := List.mem_map_of_mem (f := some) hi
@@ -331,11 +333,11 @@ theorem inputs (pt : AtPoint st a u)
     refine ⟨(val i : Int), ?_, Int.natCast_nonneg _, ?_⟩
     · cases i with
       | «at» n =>
-        obtain ⟨typed, plain⟩ := paths.fixed b s used k n pos
+        obtain ⟨typed, plain⟩ := paths.fixed b s q hb ask k n pos
         exact ordinary pt (reads _ hb) typed plain name
       | header l g root path e =>
         change identityIn (heads fn) st (.header l g root path e) = some x at name
-        obtain ⟨_, _, ⟨r⟩⟩ := paths.indices b s used k _ _ _ _ _ pos (by rw [name]; rfl)
+        obtain ⟨_, _, ⟨r⟩⟩ := paths.indices b s q hb ask k _ _ _ _ _ pos (by rw [name]; rfl)
         exact published r name
     · suffices i.keyed = false by simpa using keys i this
       cases i with
@@ -355,7 +357,7 @@ theorem inputs (pt : AtPoint st a u)
       · split at lookup
         · cases lookup
         · next head known =>
-          obtain ⟨_, _, ⟨r⟩⟩ := paths.ranges b s used slot which p prefixEq _ _ _ _ _ _ _ _ _ _ last known present
+          obtain ⟨_, _, ⟨r⟩⟩ := paths.ranges b s q hb ask slot which p prefixEq _ _ _ _ _ _ _ _ _ _ last known present
           split at lookup
           · split at lookup
             · exact count pt.wf r keys lookup

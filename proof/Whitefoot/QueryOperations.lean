@@ -160,8 +160,65 @@ def Site.recorded (s : Site b j) (tc : TypeCells T) (pr : Nat → Query T → Bo
     | .bound x => s.bound c prior x
     | .distinct x y | .disjoint x y | .outside x y => s.pair c prior x y
 
+/-- A previously recorded write can be compared with a length subject
+when a formation checks its bounds across the preceding writes. -/
+private def writtenAt (p : RPlace T) : BoundWrite T → Prop
+  | .write ws => ∃ w ∈ ws, w.known = p
+  | .exchange l r => ∃ w ∈ l.subjects ++ r.subjects, w.1.known = p
+
+private def formationChanged (c off : Ctx T) (st : AState T) (p : RPlace T) : Prop :=
+  rangeRejection c st p ≠ rangeRejection off st p ∨
+  indexAtFormationRejection c st p ≠ indexAtFormationRejection off st p
+
+/-- Check the role of each path. A new write encounters a live holder,
+or a bound on a newly formed place crosses an earlier write. -/
+private def Site.encounter (s : Site b j) (c off : Ctx T) (st : AState T)
+    (x y : RPlace T) : Prop :=
+  let out := (evStep c st s.event).1
+  let changed := (evStep off st s.event).1
+  (∃ ws, out.boundWrites = ws ++ st.boundWrites ∧ (∃ w ∈ ws, writtenAt x w) ∧
+    ∃ h ∈ st.holders, h.invalid = none ∧ (∃ t ∈ h.targets, t.known = y) ∧
+      out.holders.find? (fun r => r.name == h.name) ≠
+        changed.holders.find? (fun r => r.name == h.name)) ∨
+  (∃ w ∈ st.boundWrites, writtenAt x w ∧
+    ∃ p ∈ s.event.formedPlaces c, formationChanged c off st p ∧
+      ∃ n, n < p.steps.length ∧ ∃ subj ∈ lengthSubjects st (p.take n), subj.1.known = y)
+
+/-- The path judgment must reach this step. In particular identical
+steps bypass the separation primitives even for an empty interval. -/
+private def Site.comparison (s : Site b j) (c off : Ctx T) (st : AState T)
+    (x y : Position T) : Prop :=
+  let base := x.place.take x.atStep
+  x.step ≠ y.step ∧ x.place.root = y.place.root ∧ x.atStep = y.atStep ∧
+  judge c.tc c.proves base (y.place.take y.atStep) ∈ [.same, .sameOrDisjoint] ∧
+  stepJudge c.tc c.proves base x.step y.step ≠ stepJudge c.tc off.proves base x.step y.step ∧
+  (s.encounter c off st x.place y.place ∨ s.encounter c off st y.place x.place)
+
+/-- Check the primitive at the event split, keeping the original state
+fixed while withdrawing the answer. An order test is on the written
+range itself. A bound can instead be on its resolved length subject. -/
+def Site.generates (s : Site b j) (tc : TypeCells T) (pr : Nat → Query T → Bool)
+    (q : Query T) : Prop :=
+  ∃ entry, (analyzeBody tc pr b).pass.ins[j]?.join = some entry ∧
+    let c := ctxAt tc pr b j
+    let off := { c with pr := fun n r => if n = j ∧ r = q then false else pr n r }
+    let st := (passEvents c entry s.before).1
+    match s.operands with
+    | .ordered x =>
+      x.place ∈ s.event.formedPlaces c ∧ (writtenSteps c x.place).1 ≤ x.atStep ∧
+      rangeRejection c st x.place ≠ rangeRejection off st x.place
+    | .bound x =>
+      (q.compared.2 = some (x.place.take x.atStep) ∧
+        ((x.place ∈ writtenOperands s.event ∧ directBound s.before s.event q = true ∧
+          beforeWrites tc pr b j s.before = true) ∨
+         ∃ p ∈ s.event.formedPlaces c, formationChanged c off st p ∧
+           ∃ n, p.steps[n]? = some x.step ∧
+             ∃ loc, (loc, x.place.take x.atStep) ∈ lengthSubjects st (p.take n))) ∨
+      ∃ y : Position T, (∃ t w, y.step = .part t w) ∧ s.comparison c off st x y
+    | .distinct x y | .disjoint x y | .outside x y => s.comparison c off st x y
+
 def Site.asks (s : Site b j) (tc : TypeCells T) (pr : Nat → Query T → Bool) (q : Query T) : Prop :=
-  s.recorded tc pr ∧ s.op.tests q = true ∧
+  s.recorded tc pr ∧ s.generates tc pr q ∧ s.op.tests q = true ∧
     ((directBound s.before s.event q && beforeWrites tc pr b j s.before) ||
       usedAt tc pr b j s.before s.event q) = true
 
@@ -193,9 +250,9 @@ theorem Site.origins {s : Site b j} {tc : TypeCells T} {pr : Nat → Query T →
     {q : Query T} (ask : s.asks tc pr q) :
     ∃ ns ∈ s.op.orders, ns.map (fun k => s.op.offsets[k]?) = q.compared.1.map some ∧
       ∀ p, q.compared.2 = some p → ∃ x, s.operands = .bound x ∧ p = x.place.take x.atStep := by
-  obtain ⟨ns, allowed, order⟩ := (positions ask.2.1).1
+  obtain ⟨ns, allowed, order⟩ := (positions ask.2.2.1).1
   refine ⟨ns, allowed, order, ?_⟩
-  exact fun _ length => boundSource s.source ask.2.1 length
+  exact fun _ length => boundSource s.source ask.2.2.1 length
 
 /-- Coverage locates an event. It supplies no predicate interpreting
 the event's operands and no state or machine value equations. -/

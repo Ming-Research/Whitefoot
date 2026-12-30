@@ -147,8 +147,9 @@ private def orderAt (root : SRoot) : Site rangeBody 0 :=
     source := rfl }
 
 example : (orderAt (.binding "xs")).asks rangeCells yes (.le 0 1) := by
-  refine ⟨⟨_, rfl, ?_⟩, rfl, by decide +kernel⟩
-  exact List.mem_cons_self
+  refine ⟨⟨_, rfl, ?_⟩, ⟨_, rfl, ?_⟩, rfl, by decide +kernel⟩
+  · exact List.mem_cons_self
+  · exact ⟨List.mem_cons_self, by decide +kernel, by decide +kernel⟩
 
 example : (orderAt (.binding "ys")).op.tests (.le 0 1) = true ∧
     ¬ (orderAt (.binding "ys")).recorded rangeCells yes := by
@@ -213,11 +214,18 @@ private def duplicated : Site single 0 :=
   { actualOrder with operands := .disjoint emptySlot emptySlot, op := .disjoint 0 0 0 0, source := rfl }
 
 example : actualOrder.asks rangeCells yes (.le 0 0) := by
-  refine ⟨⟨_, rfl, ?_⟩, rfl, by decide +kernel⟩
-  exact List.mem_cons_self
+  refine ⟨⟨_, rfl, ?_⟩, ⟨_, rfl, ?_⟩, rfl, by decide +kernel⟩
+  · exact List.mem_cons_self
+  · exact ⟨List.mem_cons_self, by decide +kernel, by decide +kernel⟩
 
-example : duplicated.asks rangeCells yes (.le 0 0) := by
-  refine ⟨⟨_, rfl, ?_⟩, rfl, by decide +kernel⟩
-  exact ⟨rfl, rfl, Or.inl ⟨List.mem_cons_self, Or.inl List.mem_cons_self⟩⟩
+-- The isolated primitive and both occurrences still match. The event
+-- only checks the order, and stepJudge skips identical steps.
+example : duplicated.op.tests (.le 0 0) = true ∧ duplicated.recorded rangeCells yes ∧
+    ¬ duplicated.asks rangeCells yes (.le 0 0) := by
+  refine ⟨rfl, ⟨_, rfl, ?_⟩, ?_⟩
+  · exact ⟨rfl, rfl, Or.inl ⟨List.mem_cons_self, Or.inl List.mem_cons_self⟩⟩
+  · intro ask
+    obtain ⟨_, _, pair⟩ := ask.2.1
+    exact pair.1 rfl
 
 end Kernel.ArrivalValues.QueryOrigins
