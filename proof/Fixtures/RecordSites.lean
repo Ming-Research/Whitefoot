@@ -88,6 +88,10 @@ def decl (d : DeclView) : DeclView :=
     members := d.members.map fun m => { m with site := s m.site }
     entries := d.entries.map fun e => { e with site := s e.site, qualifierSite := e.qualifierSite.map s }
     clientNames := d.clientNames.map fun (u, f) => (use s u, f)
+    selections := d.selections.map fun a =>
+      { a with site := s a.site, steps := a.steps.map fun
+          | .field v x f => .field v x (s f)
+          | k => k }
     rawArgSites := d.rawArgSites.map fun (i, x) => (i, s x)
     rawQualifierSites := d.rawQualifierSites.map fun (i, x) => (i, s x)
     argumentSites := d.argumentSites.map fun (k, a) => (k, arguments s a)
@@ -106,7 +110,7 @@ def required (r : RecordView) : RecordView :=
       | .aliasItem a => .aliasItem { a with pathSite := none }
       | .decl d =>
         .decl { d with
-          argumentSites := [], rawArgSites := [], rawQualifierSites := [], clientNames := []
+          argumentSites := [], rawArgSites := [], rawQualifierSites := [], clientNames := [], selections := []
           entries := d.entries.map fun e => { e with qualifierSite := none }
           header := { d.header with generics := d.header.generics.map fun g => { g with groupSite := none, site := none } }
           stmts := d.stmts.map fun x => { x with kind := match x.kind with
@@ -152,6 +156,7 @@ def differences (written read : RecordView) : List String :=
     [(w.argumentSites.all r.argumentSites.contains, "a type argument's sites"),
      (w.rawArgSites.all r.rawArgSites.contains, "a function argument's site"),
      (w.rawQualifierSites.all r.rawQualifierSites.contains, "a function argument's qualifier site"),
+     (w.selections.isEmpty || w.selections == r.selections, "annotation selections"),
      (w.clientNames == r.clientNames || w.clientNames.isEmpty && !w.isPublic, "the names a client reads"),
      ((w.entries.zip r.entries).all fun (a, b) => keeps a.qualifierSite b.qualifierSite, "an entry's qualifier site"),
      ((w.header.generics.zip r.header.generics).all fun (a, b) => keeps a.groupSite b.groupSite && keeps a.site b.site,
@@ -197,6 +202,9 @@ def textFaults (text : Bytes) (r : RecordView) : List String :=
       | none => some s!"{d.name}: a site for no argument at {k}") ++
     (d.rawArgSites.filterMap fun (k, x) =>
       if (bytesOf "fn ").isPrefixOf (slice text x) then none else some s!"{d.name}: the site of function argument {k}") ++
+    (d.selections.flatMap fun a => a.steps.filterMap fun
+      | .field _ x f => if slice text f == bytesOf x then none else some s!"{d.name}: the site of field {x}"
+      | _ => none) ++
     (d.clientNames.filterMap fun (u, _) => if use u then none else some s!"{d.name}: the site of the client's name {reprStr u}")
 
 end Kernel.Modules.Records

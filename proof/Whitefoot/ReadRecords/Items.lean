@@ -1,5 +1,5 @@
 import Whitefoot.ReadRecords.Bodies
-import Whitefoot.ReadRecords.Headers
+import Whitefoot.ReadRecords.Selections
 import Whitefoot.ReadRecords.Values
 import Whitefoot.Modules.Written
 
@@ -223,7 +223,7 @@ def itemOf (f : FileId) (item : Tree) : Got ItemView :=
     else if n.prod == "heap_decl" then (.heap (nodeSpan f n), {})
     else
       let r := readDecl w n
-      ((r.1.map fun d => .decl { d with isPublic := writes item "public" }).getD none', r.2)
+      ((r.1.map fun d => .decl { d with isPublic := writes item "public", selections := selectionsOf w n d }).getD none', r.2)
   | _ => (none', unreadNode w item)
 
 def readItem (f : FileId) (item : Tree) : ItemView × List Use :=

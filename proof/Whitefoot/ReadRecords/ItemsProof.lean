@@ -590,8 +590,9 @@ theorem readAlias_ok {w : Where} {n : Tree} (h : Good n) (hq : n.prod = "alias_d
 /-! ## Items -/
 
 /-- The spans a declaration carries are no part of its form. -/
-theorem DeclOk.sites {f : FileId} {res : Got DeclView} (h : DeclOk f res) (m : Met) (b : Bool) :
-    DeclOk f ({ withSites res.1 m with isPublic := b }, res.2) := by
+theorem DeclOk.sites {f : FileId} {res : Got DeclView} (h : DeclOk f res) (m : Met) (b : Bool)
+    (sels : List Modules.SelectionW) :
+    DeclOk f ({ withSites res.1 m with isPublic := b, selections := sels }, res.2) := by
   refine ⟨h.fine, ⟨h.shape.generics, h.shape.signature, h.shape.members, h.shape.fields, h.shape.const, h.shape.binding,
     h.shape.binds, h.shape.entries, h.shape.stmts⟩, h.kinds, fun r hr => ?_, h.untyped⟩
   have c := h.covers r hr
@@ -687,7 +688,7 @@ theorem itemOf_ok {f : FileId} {item : Tree} (h : ItemSyntax item) :
         simp only [declProductions, List.mem_cons, List.not_mem_nil, or_false] at hq
         rcases hq with hq | hq | hq | hq | hq | hq <;> rw [hq] <;> decide
       simp only [a.1, a.2, Bool.false_eq_true, ↓reduceIte, e]
-      exact ⟨ok.fine, .inr (.inr ⟨_, rfl, ok.sites m (writes item "public")⟩)⟩
+      exact ⟨ok.fine, .inr (.inr ⟨_, rfl, ok.sites m (writes item "public") _⟩)⟩
 
 /-- Every item's record is in the source format, whatever the item writes. -/
 theorem readItem_format (f : FileId) (n : Tree) (h : ItemSyntax n) : ItemFormat f (readItem f n) := by

@@ -743,6 +743,30 @@ structure DeclTyping where
   uses : List Use := []
   deriving Repr, BEq, DecidableEq, Inhabited
 
+/-- A proof or row root at its written occurrence. Locals refer to their
+declaring statement and block, even in a proof at the end of that block. -/
+inductive SelectionBase where
+  | parameter (p : Param)
+  | localAt (i : Nat) (scope : List Nat)
+  | invariantSelf
+  | constant
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+inductive SelectionStep where
+  | field (variant : Option String) (name : String) (site : Site)
+  | deref
+  | index
+  | range
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+structure SelectionW where
+  role : Role
+  base : SelectionBase
+  name : String
+  site : Site
+  steps : List SelectionStep
+  deriving Repr, BEq, DecidableEq, Inhabited
+
 /-- A top-level declaration other than an alias. -/
 structure DeclView where
   kind : DeclKind
@@ -760,6 +784,7 @@ structure DeclView where
   formals of a function, the type of a field or the type of a const write,
   each with the field it belongs to when it is a field's type. -/
   clientNames : List (Use × Option (Option String × String)) := []
+  selections : List SelectionW := []
   typing : List (ModId × DeclTyping) := []
   /-- A struct's or enum's capability modifier, and whether a struct is
   `opaque` [TYPE-2]. -/
