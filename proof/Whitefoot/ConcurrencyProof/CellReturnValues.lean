@@ -1,5 +1,6 @@
 import Whitefoot.ConcurrencyProof.CellPrefixValues
 import Whitefoot.ConcurrencyProof.ReplayEffects
+import Whitefoot.DescribeProof.Since
 
 /-! # The result that reaches a copy, and later pending actions [FN-1, WAIT-2] -/
 
@@ -124,6 +125,31 @@ theorem pendingKept {action : Pending} {rest : List Pending} {a : ActId} {name :
       rw [Machine.emit_store]
       exact root?_drop_other _ _ (fun _ eq => ne (Root.binding.inj (binding.symm.trans eq)).1)
 
+/-- For a release the step's first record supplies the consumption.
+Non-consumption at the target therefore proves separation without
+assuming the queued place was already known to be disjoint. -/
+theorem releaseKept {p : Place} {walk : Owned → List ObjId} {rest : List Pending}
+    (reach : Reaches c env (Machine.start c) m)
+    (step : stepBy c env m y = some n) (look : m.strand? y = some st)
+    (owed : st.pending = .release p walk :: rest)
+    (exactPart : ∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
+      a.place.overlaps q = true → a.place = q ∧ a.kind ≠ .consume) :
+    n.store.get? q = m.store.get? q := by
+  obtain ⟨u, effects, ran, rfl⟩ := pendingNext step look owed
+  simp only [pendingStep] at ran
+  split at ran
+  · rename_i v ps done
+    cases ran
+    obtain ⟨e, more, log, kind, _⟩ := DescribeProof.release_events done
+      (inv_reaches reach (inv_start c)).record
+    have mem : e ∈ v.trace.toList.drop m.trace.size := by
+      rw [log, trace_toList_append, ← Array.length_toList, List.drop_left]
+      exact List.mem_cons_self
+    apply get?_put_apart (StackOrder.release_put done)
+    exact Bool.eq_false_iff.mpr fun hit => (exactPart e mem _ kind rfl hit).2 rfl
+  · cases ran
+
+#print axioms releaseKept
 #print axioms returnPuts
 #print axioms returnValue
 #print axioms pendingKept
