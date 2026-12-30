@@ -230,4 +230,62 @@ theorem call_authority {info : CallInfo σ} {row : RowRegion}
 
 end Authority
 
+section AtTransfer
+
+variable {R : Reader} {w : Witness R} {permits : HostPermits}
+  {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+  {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+  {i j n : Nat} {body : Body R.BodyTy} {fn : Fn R.BodyTy R.Clause} {view : BodyView R.BodyTy}
+  {o : OverlapAt R.BodyTy} {S : State (R.setting src)} {a : ArrivalAt (R.setting src)}
+  {v : SValuation} {ref ver : String} {t : RefTarget} {d : FormalReads} {ty : (R.setting src).Ty}
+
+theorem edge_authority_at (h : DescribePremises w permits src env start received)
+    (node : OwnWriteApart.NodeRow R w src m f i j body fn view n o)
+    (reached : n ∈ reachableVertices view) {path kind written held}
+    (edge : OnEdge R src m prior s f [.through ref path kind written] S a held)
+    (only : (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll (R.setting src) v S)) = [t])
+    (formal : S.formal? t.root = some d) (mem : (t.root, ver) ∈ S.roots) (typed : S.tyOf ver = some ty) :
+    d.writes ≠ [] := by
+  letI := R.bodyTypes src
+  obtain ⟨initial, _, pre, post, _, transfer, rfl, _, _⟩ := edge
+  rw [List.append_assoc, List.cons_append, List.nil_append] at transfer
+  obtain ⟨_, _, _, _, listed⟩ := h.writes _ _ _ transfer f.point rfl i j node.node
+  unfold writtenPaths at listed
+  rw [node.view] at listed
+  have one := listed_at_cut pre listed
+  rw [Act.writeListed, Bool.and_eq_true] at one
+  obtain ⟨_, _, regions⟩ := h.regions _ initial pre _ transfer f.point rfl i j node.node body fn view n o
+    node.code node.view t.root ver d ty mem formal typed (h.ends _ initial pre _ transfer t.root d formal)
+  exact edge_authority node.eff2 node.bound regions one.2 only formal (node_declarations h node reached)
+
+theorem call_authority_at (h : DescribePremises w permits src env start received)
+    (node : OwnWriteApart.NodeRow R w src m f i j body fn view n o)
+    (reached : n ∈ reachableVertices view) {q before info after inputs args row}
+    (at_ : ArgumentsAt R src m prior s f q before info after S inputs a args)
+    (actual : (ref, row) ∈ callWrites (R.setting src) info (S.applyAll before).canon)
+    (only : ((S.applyAll before).targetsOf (S.applyAll before).nodes.length ref).filter
+      (RefTarget.selected v (evalAll (R.setting src) v (S.applyAll before))) = [t])
+    (formal : (S.applyAll before).formal? t.root = some d)
+    (mem : (t.root, ver) ∈ (S.applyAll before).roots) (typed : (S.applyAll before).tyOf ver = some ty) :
+    d.writes ≠ [] := by
+  letI := R.bodyTypes src
+  have transfer : (SPt.of f.point, some S, before ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
+    rw [List.append_nil]
+    exact (CallWriteApart.call_formed h.accepts h.reads at_.into at_.state).2
+  have call : (SPt.of f.point, some (S.applyAll before), info) ∈ (R.symbolic src).calls (R.derives src) := by
+    have found : (statesOf (R.symbolic src) (R.derives src)).lookup (SPt.of f.point) = some S := at_.state
+    unfold SrcCode.calls
+    refine List.mem_filterMap.mpr ⟨_, HeaderCounters.into_mem at_.into (fun e => by cases e), ?_⟩
+    dsimp only
+    rw [found]
+    rfl
+  have listed := h.callWrites _ _ _ call f.point rfl i j node.node
+  unfold contributedPaths at listed
+  rw [node.view] at listed
+  obtain ⟨_, _, regions⟩ := h.regions _ S before [] transfer f.point rfl i j node.node body fn view n o
+    node.code node.view t.root ver d ty mem formal typed (h.ends _ S before [] transfer t.root d formal)
+  exact call_authority node.eff2 node.bound regions listed actual only formal (node_declarations h node reached)
+
+end AtTransfer
+
 end Kernel.DescribeProof.Returns
