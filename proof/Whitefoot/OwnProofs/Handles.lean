@@ -982,7 +982,7 @@ theorem of_reaches (hWF : SeqRun.MachinesWellFormed) {C Ty : Type} [Code C P] [D
               simp only [hfr, hex] at hss
               have hb : bounded m := (hWF _ _ _ R m hrm).2.2.2.2.1
               obtain ⟨ht, hb'⟩ := after_row hm hb st.id store evs
-                (rowStamp R.code m.store store st f callers ctl)
+                (rowStamp R.code m store st f callers ctl)
               exact control_ok ht hb' (stepRealizes_controls hrz) hss
         · exact joining_ok hm hend hs hcomp hexh hp hmode hss
         · simp only [stepStrand, hend, hs, hcomp, hexh, hp, hmode, Bool.false_eq_true, ↓reduceIte] at hss

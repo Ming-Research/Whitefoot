@@ -1117,7 +1117,7 @@ theorem rows (w : StepWalk c env s R Q) (h : R a a) (ok : rowStep c env a st = .
         simp only [Machine.originOf, hs, Strand.origin, e]
       let b := windowBoundary c a.store store st f callers ctl
       exact w.controls (st := windowStrand st callers ctl b)
-        (w.row (stamp := windowStamp a.store callers b) h hrow ⟨x, hs, hr⟩) hs e ok hid hp hfr ho hsteps running same
+        (w.row (stamp := rowStamp c a store st f callers ctl) h hrow ⟨x, hs, hr⟩) hs e ok hid hp hfr ho hsteps running same
         (fun _ hall => own_execRow_finishes _ hall hrow) live hr hh
         (fun y => by rw [Strands.noteClaims_counts, counts_emit] <;> rfl) owed before redirect
 

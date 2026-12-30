@@ -1119,9 +1119,9 @@ private theorem rowInv {st : Strand P} {eff : List Effect} (h : Inv d m)
     split at step <;> try contradiction
     next store evs ctl row =>
       have save := allow.2 st f rest store evs ctl found run empty stack row
-      let stamp := rowStamp c m.store store st f rest ctl
+      let stamp := rowStamp c m store st f rest ctl
       obtain ⟨a, _⟩ := afterRow (s := st.id) m store evs (stamp.kinds evs)
-      exact controlInv (st := windowStrand { st with steps := st.steps + 1 } rest ctl stamp.boundary)
+      exact controlInv (st := windowStrand { st with steps := st.steps + 1 } rest ctl stamp.localBoundary)
         (a.keep h b allow.1) (a.bound b) allow.1
         (fun k hk tk => h.flags st ht k (a.keys b k hk) tk) empty stack fs save step
 
@@ -2264,8 +2264,8 @@ private def RowRun (c : C) (env : Env) (m n : Machine P) (t : Strand P) : Prop :
     RowSources env m t f evs ctl ∧ Operands t.reach evs ∧
     (∀ x, n.strand? t.id = some x → x.mode = .run) ∧
     (f.act.1 = f.origin → OutsideActs f.origin m.store n.store) ∧
-    n.trace.toList = m.trace.toList ++ stamped t.id t.origin ((rowStamp c m.store store t f fs ctl).kinds evs ++ ks) ∧
-    Clean ((rowStamp c m.store store t f fs ctl).kinds evs ++ ks) ∧
+    n.trace.toList = m.trace.toList ++ stamped t.id t.origin ((rowStamp c m store t f fs ctl).kinds evs ++ ks) ∧
+    Clean ((rowStamp c m store t f fs ctl).kinds evs ++ ks) ∧
     ∀ a, EvKind.access a ∈ ks →
       ControlAccess t f ctl (f.origin, (m.counts f.origin).creations) ks a
 
@@ -2283,7 +2283,7 @@ private theorem rowRun {t : Strand P} {eff : List Effect}
       obtain ⟨now, src, _, atomic⟩ := solo t f fs store evs ctl found run empty stack row
       obtain ⟨acts, operands⟩ := rowOperands (r := t.reach) (es := [])
         (by simp [Operands, RowEvent.accesses]) row
-      let stamp := rowStamp c m.store store t f fs ctl
+      let stamp := rowStamp c m store t f fs ctl
       let ks := stamp.kinds evs
       let v := ({ m with store } : Machine P).emit t.id ks
       let u := v.noteClaims (RowEvent.accesses evs)
@@ -2302,7 +2302,7 @@ private theorem rowRun {t : Strand P} {eff : List Effect}
         cases hx
         exact run
       obtain ⟨mode, changed, tail, trace, clean, source⟩ :=
-        controlOutput (st := windowStrand { t with steps := t.steps + 1 } fs ctl stamp.boundary) (f := f) (fs := fs)
+        controlOutput (st := windowStrand { t with steps := t.steps + 1 } fs ctl stamp.localBoundary) (f := f) (fs := fs)
           (env := env) (m := u) running run member now atomic step
       refine ⟨f, fs, store, evs, ctl, tail, stack, row, src, operands, mode, ?_, ?_, ?_, ?_⟩
       · intro eq i out
@@ -2585,7 +2585,7 @@ theorem soloStepEvents {b : MemberSite P} {y : StrandId} {k : MemberKey} {v : Ma
         rowRun (n := w) (eff := eff) inv.record found run hp member (rows n path)
           (by simpa only [hp] using move)
       have org : n.originOf t.id = t.origin := by simp [Machine.originOf, found]
-      exact ⟨(rowStamp c n.store store t f fs ctl).kinds evs ++ ks, by rw [org]; exact trace⟩
+      exact ⟨(rowStamp c n store t f fs ctl).kinds evs ++ ks, by rw [org]; exact trace⟩
     | cons p rest =>
       cases p with
       | release p walk =>
@@ -2666,7 +2666,7 @@ private theorem sourceRow {start next : Machine P} {k : MemberKey} {st t : Stran
       LocalTo [m.store] f.act t.reach.redirect p :=
     moveLocal bind ctl.1 stack (src.2.2.2.2 _ (List.mem_append_left _ mem))
   have events := cleanEvents trace
-  let stamp := rowStamp c n.store store t f fs control
+  let stamp := rowStamp c n store t f fs control
   have inTrace (k : EvKind) (hk : k ∈ stamp.kinds evs ++ ks) :
       ∃ e ∈ stepEvents n next, e.kind = k := by
     rw [events]

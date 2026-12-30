@@ -186,12 +186,12 @@ theorem row_events (inv : FrameStep.Inv u) (step : stepBy c env.solo u z = some 
     (look : u.strand? z = some t) (active : t.completed = false) (hp : t.pending = [])
     (modeT : t.mode = .run) (hfr : t.frames = f :: fs) :
     ∃ store evs ctl m₂ e, execRow t.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl ∧
-      applyControl env.solo (u.afterStampedRow t.id store evs (rowStamp c u.store store t f fs ctl))
+      applyControl env.solo (u.afterStampedRow t.id store evs (rowStamp c u store t f fs ctl))
         (windowStrand { t with steps := t.steps + 1 } fs ctl (windowBoundary c u.store store t f fs ctl))
         f fs ctl (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
         .next m₂ e ∧ u' = commit m₂ e ∧
       ∀ y ∈ RowEvent.accesses evs, ∃ i ev, u.trace.size ≤ i ∧ u'.trace[i]? = some ev ∧
-        ev.kind = .access ((rowStamp c u.store store t f fs ctl).access y) := by
+        ev.kind = .access ((rowStamp c u store t f fs ctl).access y) := by
   obtain ⟨store, evs, ctl, m₂, e, rowT, ctlT, eqU⟩ := ReplaySteps.rowNext step look hp modeT hfr
   exact ⟨store, evs, ctl, m₂, e, rowT, ctlT, eqU, ReplayAccess.rowSeen inv step look active hp modeT hfr rowT⟩
 
@@ -200,7 +200,7 @@ step leaves. -/
 theorem row_kind {stamp : WindowStamp} {store : Store} {evs : List RowEvent} {ctl : Control P} {m₂ : Machine P} {accs : List Access}
     {eff e : List Effect} {y : Strand P} (look : u.strand? z = some t) (ne : z ≠ [])
     (member : t.member = true) (modeT : t.mode = .run) (hfr : t.frames = f :: fs)
-    (raw : applyControl env.solo (u.afterStampedRow t.id store evs stamp) (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.boundary) f fs
+    (raw : applyControl env.solo (u.afterStampedRow t.id store evs stamp) (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.localBoundary) f fs
       ctl accs eff = .next m₂ e) (done : u' = commit m₂ e) (now : u'.strand? z = some y) :
     ctl.serialKind = SerialControl.kindOf u u' f.origin (fs.length + 1) y := by
   have tid : t.id = z := ReplaySteps.foundId look
@@ -216,7 +216,7 @@ theorem row_kind {stamp : WindowStamp} {store : Store} {evs : List RowEvent} {ct
     rw [done] at now
     rw [tid]
     exact now
-  have read := SerialControl.kind_read (env := env.solo) (st := (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.boundary))
+  have read := SerialControl.kind_read (env := env.solo) (st := (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.localBoundary))
     (fun _ _ => rfl) here member named modeT hfr raw after
   refine read.trans (SerialControl.kind_same (ReplaySteps.stamped_counts _ _ _ _ _ _) ?_)
   rw [done]
@@ -515,10 +515,10 @@ theorem row_touches {stamp other : WindowStamp} (h : Runner c env J T L n os o x
     (frames : x.frames = f :: fs) {above storeA : Store} {evs : List RowEvent} {ctl : Control P}
     {accs accs' : List Access} {eff eff' e eA : List Effect} {mA : Machine P}
     (up : applyControl (env.below (L + 1)) (n.afterStampedRow x.id above evs other)
-      (windowStrand { x with steps := x.steps + 1 } fs ctl other.boundary) f fs ctl accs eff = .next n' e)
+      (windowStrand { x with steps := x.steps + 1 } fs ctl other.localBoundary) f fs ctl accs eff = .next n' e)
     (lookA : o.actual.strand? x.id = some t) (control : MemberControl n o.actual x t)
     (ctlA : applyControl (env.below (L + 1)).solo (o.actual.afterStampedRow t.id storeA evs stamp)
-      (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.boundary) f fs ctl accs' eff' = .next mA eA)
+      (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.localBoundary) f fs ctl accs' eff' = .next mA eA)
     (now : ctl.waits = false) (notEnd : ∀ i, ctl ≠ .atomicEnd i) :
     ∀ ev ∈ stepEvents o.actual (commit mA eA), ∀ a, ev.kind = .access a → a.place ∈ n'.touches := by
   obtain ⟨_, _, mf⟩ := SerialMemberStart.facts h
@@ -551,20 +551,20 @@ theorem row_touches {stamp other : WindowStamp} (h : Runner c env J T L n os o x
       (n.afterStampedRow x.id above evs other).counts f.origin := by
     rw [ReplaySteps.stamped_counts, ReplaySteps.stamped_counts]
     exact (h.position.counts _ origin).symm
-  have reached : ((windowStrand { t with steps := t.steps + 1 } fs ctl stamp.boundary) : Strand P).reached =
-      ((windowStrand { x with steps := x.steps + 1 } fs ctl other.boundary) : Strand P).reached :=
+  have reached : ((windowStrand { t with steps := t.steps + 1 } fs ctl stamp.localBoundary) : Strand P).reached =
+      ((windowStrand { x with steps := x.steps + 1 } fs ctl other.localBoundary) : Strand P).reached :=
     funext fun p => congrArg (fun r : StrandReach => p.redirectBy r.redirect) reach.symm
   have shown := MemberTakes.control_shown recordR now up
-  have fits : ∀ p ∈ MemberTakes.written (env.below (L + 1)).solo f fs ((windowStrand { t with steps := t.steps + 1 } fs ctl stamp.boundary) : Strand P).reached
+  have fits : ∀ p ∈ MemberTakes.written (env.below (L + 1)).solo f fs ((windowStrand { t with steps := t.steps + 1 } fs ctl stamp.localBoundary) : Strand P).reached
       ((o.actual.afterStampedRow t.id storeA evs stamp).counts f.origin) ctl,
       MemberTakes.Seen (n.afterStampedRow x.id above evs other) n' p := by
     rw [reached, counts]
     intro p mem
     rcases shown p mem with ⟨_, seen⟩ | ⟨seen, _⟩ <;> exact seen
-  have log := MemberTakes.control_log (s := (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.boundary))
+  have log := MemberTakes.control_log (s := (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.localBoundary))
     (W := MemberTakes.Seen (n.afterStampedRow x.id above evs other) n')
     (fun _ _ => rfl) now notEnd memberT toT named fits ctlA
-  obtain ⟨ys, eq, _⟩ := MemberTakes.control_log (s := (windowStrand { x with steps := x.steps + 1 } fs ctl other.boundary)) (W := fun _ => True)
+  obtain ⟨ys, eq, _⟩ := MemberTakes.control_log (s := (windowStrand { x with steps := x.steps + 1 } fs ctl other.localBoundary)) (W := fun _ => True)
     (fun _ _ => rfl) now notEnd memberX toX namedX (fun _ _ => trivial) up
   have follows := MemberTakes.one_follows (e := eA) (e₂ := e) recordA recordN log ⟨ys, eq.symm⟩
   intro ev he a kind

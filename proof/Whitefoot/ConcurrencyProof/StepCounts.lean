@@ -898,7 +898,7 @@ theorem strandTally {C : Type} [Code C P] {c : C} {env : Env} {s : StrandId} (hr
         split at ok
         · cases ok
         · rename_i store evs ctl hrow
-          have row := rowTally hr store x.id evs (rowStamp c a.store store x f callers ctl)
+          have row := rowTally hr store x.id evs (rowStamp c a store x f callers ctl)
           obtain ⟨more, rfl, t⟩ := controls (row.record.trans hr) ok
           exact row.trans ((Machine.noteClaims_strands _ _).trans (Machine.emit_strands _ _ _)) t
     case joining ids cells next =>

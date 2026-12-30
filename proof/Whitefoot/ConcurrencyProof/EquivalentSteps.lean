@@ -124,6 +124,7 @@ theorem like (h : Machine.AlikeButCleanup a b) (da : a.Distinct) (db : b.Distinc
     Like (fun _ _ => True) a.trace.toList b.trace.toList a b where
   store := (like_of da db h.store h.acts h.objects).1
   bindingEnds := h.bindingEnds
+  memberWindows := h.memberWindows
   objects := h.objects
   listed := (like_of da db h.store h.acts h.objects).2
   walks := h.walks
@@ -353,7 +354,7 @@ theorem taken (premises : CleanupPremises c env) (reach : Reaches c env.unordere
   have readX := StepReadings.after_events drains.good.recorded invX drains.good.lives stepX open_
     (clear_source drains.clear src) trX
   have same : Machine.AlikeButCleanup d₁ x₁ :=
-    { store := after.store.root?, acts := after.store.acts, bindingEnds := after.bindingEnds,
+    { store := after.store.root?, acts := after.store.acts, bindingEnds := after.bindingEnds, memberWindows := after.memberWindows,
       objects := after.objects, walks := after.walks,
       strands := fun s => by
         rcases (after.strands s).out with ⟨hd, hx⟩ | ⟨_, _, _, hd, hx⟩ <;> rw [hd, hx]

@@ -83,8 +83,7 @@ def rowChoiceKey (c : C) (m : Machine P) (st : Strand P) : Option (StrandId × N
   | f :: fs =>
     match execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
     | .ok store evs (.overlap ms cells next) =>
-      let b := windowBoundary c m.store store st f fs (.overlap ms cells next)
-      let m1 := (({ m with store } : Machine P).emit st.id ((windowStamp m.store fs b).kinds evs)).noteClaims
+      let m1 := (({ m with store } : Machine P).emit st.id ((rowStamp c m store st f fs (.overlap ms cells next)).kinds evs)).noteClaims
         (RowEvent.accesses evs)
       some (f.origin, (m1.counts f.origin).sites)
     | _ => none
@@ -125,8 +124,7 @@ theorem rowStep_choice {e₁ e₂ : Env} {m : Machine P} {st : Strand P}
         cases ctl with
         | overlap ms cells next =>
           have hkey := hk (f.origin, (((({ m with store } : Machine P).emit st.id
-            ((windowStamp m.store callers (windowBoundary c m.store store st f callers
-              (.overlap ms cells next))).kinds evs)).noteClaims (RowEvent.accesses evs)).counts f.origin).sites)
+            ((rowStamp c m store st f callers (.overlap ms cells next)).kinds evs)).noteClaims (RowEvent.accesses evs)).counts f.origin).sites)
             (by simp only [rowChoiceKey, hf, hr] <;> rfl)
           exact applyControl_overlap hkey
         | host _ _ _ _ _ _ => simp [rowReadsInputs, hf, hr, Control.readsInputs] at hin

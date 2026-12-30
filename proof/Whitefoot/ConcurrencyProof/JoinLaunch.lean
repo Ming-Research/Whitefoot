@@ -1320,7 +1320,7 @@ def tick (t : Strand P) := {t with steps := t.steps + 1}
 private theorem rowEquation {store : Store} {evs : List RowEvent}
     (frames : t.frames = f :: fs)
     (row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl) :
-    rowStep c env m (tick t) = applyControl env (m.afterStampedRow t.id store evs (rowStamp c m.store store t f fs ctl))
+    rowStep c env m (tick t) = applyControl env (m.afterStampedRow t.id store evs (rowStamp c m store t f fs ctl))
       (windowStrand (tick t) fs ctl (windowBoundary c m.store store t f fs ctl)) f fs ctl
       (RowEvent.accesses evs) (effects evs) := by
   rw [Machine.afterStampedRow_eq]
@@ -1332,7 +1332,7 @@ private theorem running {store : Store} {evs : List RowEvent}
     (room : m.exhausted env = false) (empty : t.pending = []) (mode : t.mode = .run)
     (frames : t.frames = f :: fs)
     (row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl) :
-    stepStrand c env m s = applyControl env (m.afterStampedRow t.id store evs (rowStamp c m.store store t f fs ctl))
+    stepStrand c env m s = applyControl env (m.afterStampedRow t.id store evs (rowStamp c m store t f fs ctl))
       (windowStrand (tick t) fs ctl (windowBoundary c m.store store t f fs ctl)) f fs ctl
       (RowEvent.accesses evs) (effects evs) := by
   exact (stepStrand_row live lookup active room empty mode).trans (rowEquation frames row)
@@ -1354,7 +1354,7 @@ private theorem fromRow (ok : Valid m) (lookup : m.strand? s = some t)
     | ok store evs ctl =>
       have id := strand?_id lookup
       have ht := ok.strands t (List.mem_of_find?_eq_some lookup)
-      have before := afterRow ok row t.id (rowStamp c m.store store t f fs ctl)
+      have before := afterRow ok row t.id (rowStamp c m store t f fs ctl)
       rw [rowEquation frames row] at raw
       have facts := control before.valid (Thread.later (t := windowStrand (tick t) fs ctl (windowBoundary c m.store store t f fs ctl)) ht before.up) frames raw
       refine ⟨facts.valid.commit e, ?_, ?_, ?_⟩
@@ -1593,16 +1593,16 @@ private theorem soloTurn (env : Env) (m : Machine P) (s : StrandId) (eff : List 
 private theorem rowEvents {evs : List RowEvent} {store : Store} {a : Access}
     (ok : Valid m) (row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
     (ht : Thread m t) (frames : t.frames = f :: fs)
-    (run : applyControl env.solo (m.afterStampedRow t.id store evs (rowStamp c m.store store t f fs ctl))
+    (run : applyControl env.solo (m.afterStampedRow t.id store evs (rowStamp c m store t f fs ctl))
       (windowStrand (tick t) fs ctl (windowBoundary c m.store store t f fs ctl)) f fs ctl
       (RowEvent.accesses evs) (effects evs) = .next n e)
     (mem : a ∈ RowEvent.accesses evs) :
-    ∃ event ∈ stepEvents m (commit n e), event.kind = .access ((rowStamp c m.store store t f fs ctl).access a) := by
-  have before := afterRow ok row t.id (rowStamp c m.store store t f fs ctl)
+    ∃ event ∈ stepEvents m (commit n e), event.kind = .access ((rowStamp c m store t f fs ctl).access a) := by
+  have before := afterRow ok row t.id (rowStamp c m store t f fs ctl)
   have ctrl := control before.valid (Thread.later (t := windowStrand (tick t) fs ctl (windowBoundary c m.store store t f fs ctl)) ht before.up) frames run
   let v : Machine P := {m with store}
   rw [Machine.afterStampedRow_eq] at ctrl
-  let stamp := rowStamp c m.store store t f fs ctl
+  let stamp := rowStamp c m store t f fs ctl
   let ks := stamp.kinds evs
   have emitted := ((Keeps.refl ok).store store (ok.roots.row row)
     (by rw [(rowFacts row).1]; exact ok.acts)).emit t.id ks
@@ -1614,7 +1614,7 @@ private theorem rowEvents {evs : List RowEvent} {store : Store} {a : Access}
     have record : v.record = true := ok.record
     simp [Machine.emit, record, show v.trace = m.trace from rfl]
   rw [events, List.append_assoc] at trace
-  change ∃ event ∈ n.trace.toList.drop m.trace.size, event.kind = .access ((rowStamp c m.store store t f fs ctl).access a)
+  change ∃ event ∈ n.trace.toList.drop m.trace.size, event.kind = .access ((rowStamp c m store t f fs ctl).access a)
   rw [← trace, show m.trace.size = m.trace.toList.length by simp, List.drop_left]
   have present : EvKind.access (stamp.access a) ∈ ks := stamp.mem.mpr ⟨a, mem, rfl⟩
   exact ⟨_, List.mem_append_left _ (List.mem_map_of_mem present), rfl⟩
@@ -1892,7 +1892,7 @@ theorem Running.apart (ok : Valid m) (run : Running c env m t f fs store evs ctl
 
 private theorem Running.result (run : Running c env m t f fs store evs ctl)
     (step : stepBy c env m t.id = some n)
-    (result : applyControl env (m.afterStampedRow t.id store evs (rowStamp c m.store store t f fs ctl))
+    (result : applyControl env (m.afterStampedRow t.id store evs (rowStamp c m store t f fs ctl))
       (windowStrand (tick t) fs ctl (windowBoundary c m.store store t f fs ctl)) f fs ctl
       (RowEvent.accesses evs) (effects evs) = .next u (effects evs)) :
     n = commit u (effects evs) := by

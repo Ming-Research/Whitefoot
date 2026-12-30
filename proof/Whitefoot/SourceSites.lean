@@ -737,7 +737,7 @@ theorem rowStep_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt 
   have boundary : windowBoundary c₁ = windowBoundary c₂ := by
     funext before after running f callers ctl
     cases ctl <;> simp only [windowBoundary, app]
-  unfold rowStep
+  unfold rowStep rowStamp
   rw [hr, boundary]
 
 theorem stepStrand_of_rows {c₁ : C₁} {c₂ : C₂} (h : ∀ pt act, Code.rowAt c₁ pt act = Code.rowAt c₂ pt act)

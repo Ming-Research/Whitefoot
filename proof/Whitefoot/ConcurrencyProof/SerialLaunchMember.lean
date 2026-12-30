@@ -452,12 +452,12 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
   have invM : FrameStep.Inv (rowMachine m y.id below (evs'.map (RowEvent.onStack o.site x.id))) :=
     by
       have inv := FrameStep.inv_reaches run.pair.inside.reaches (FrameStep.inv_start c)
-      have rel := FrameStep.Rel.row (stamp := ⟨none, []⟩) (y := y.id) (FrameStep.Rel.refl (s := y.id) inv) rowM
+      have rel := FrameStep.Rel.row (stamp := ⟨none, [], none⟩) (y := y.id) (FrameStep.Rel.refl (s := y.id) inv) rowM
       rw [WindowStamp.kinds_none] at rel
       exact rel.now
   have invR : FrameStep.Inv (rowMachine o.varied v.id alone evs') :=
     by
-      have rel := FrameStep.Rel.row (stamp := ⟨none, []⟩) (y := v.id) (FrameStep.Rel.refl (s := v.id) invV) rowV
+      have rel := FrameStep.Rel.row (stamp := ⟨none, [], none⟩) (y := v.id) (FrameStep.Rel.refl (s := v.id) invV) rowV
       rw [WindowStamp.kinds_none] at rel
       exact rel.now
   have placed := beside_order (site := ((rowMachine o.varied v.id alone evs').counts f.origin).sites) under es' 0

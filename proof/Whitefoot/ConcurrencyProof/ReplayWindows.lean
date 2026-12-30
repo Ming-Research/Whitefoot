@@ -66,7 +66,7 @@ private theorem advance {m m' : Machine P} (rows : SoloRow c env m y)
             (fun _ h => by cases h) (fun a ha _ => waiting a ha) x
             (by rw [List.append_nil]; exact hx) List.nil_prefix
       · obtain ⟨E, shape⟩ := ReplayEffects.controlEffect_some f
-          ((m.afterStampedRow s.id store evs (rowStamp c m.store store s f fs ctl)).counts f.origin)
+          ((m.afterStampedRow s.id store evs (rowStamp c m store s f fs ctl)).counts f.origin)
           now notEnd (fun r eq => returned ⟨r, eq⟩)
         obtain ⟨eq, _⟩ := ReplayEffects.local_moves (env := env.solo) (fun _ _ => rfl) shape control
         rw [ReplaySteps.stamped_strands] at eq

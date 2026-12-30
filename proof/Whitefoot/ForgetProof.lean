@@ -130,6 +130,8 @@ private theorem forgetCongr (T U : Array Event) (s : StrandId) :
   shared h := h.view Machine.shared
   hostDone h := h.view Machine.hostDone
   ends h := h.view Machine.ends
+  windowMember h := h.view Machine.windowMember
+  memberWindows h := h.view Machine.memberWindows
   withStore {_ _ s _} h e := by
     subst e
     exact ⟨h.view (fun m => ({ m with store := s } : Machine P)), h.2⟩

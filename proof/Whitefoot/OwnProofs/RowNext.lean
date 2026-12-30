@@ -253,7 +253,7 @@ theorem rowStep_of_stepFrom {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandId
     (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hfr : st.frames = f :: callers) (hres : R.result m st f = .ok store evs ctl) :
     ∃ m'' e, applyControl R.env
-        (m.afterStampedRow s store evs (rowStamp R.code m.store store st f callers ctl))
+        (m.afterStampedRow s store evs (rowStamp R.code m store st f callers ctl))
         (windowStrand { st with steps := st.steps + 1, frames := f :: callers } callers ctl
           (windowBoundary R.code m.store store st f callers ctl))
         f callers ctl (RowEvent.accesses evs)

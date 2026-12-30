@@ -256,14 +256,14 @@ theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
   obtain ⟨store, u₁, w₁, uc, wc, e₁, e₂, stepA, stepV, ctlA, eqU, ctlV, eqW, tw⟩ := twins
   subst eqU eqW
   let rest := fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
-  let stampA := rowStamp c o.actual.store store v f fs ctl
-  let stampV := rowStamp c o.varied.store alone v f fs ctl'
-  let stampN := rowStamp c n.store above x f fs ctl
-  let stampM := rowStamp c m.store below y f rest ctl'
-  let nextA := windowStrand { v with steps := v.steps + 1 } fs ctl stampA.boundary
-  let nextV := windowStrand { v with steps := v.steps + 1 } fs ctl' stampV.boundary
-  let nextN := windowStrand { x with steps := x.steps + 1 } fs ctl stampN.boundary
-  let nextM := windowStrand { y with steps := y.steps + 1 } rest ctl' stampM.boundary
+  let stampA := rowStamp c o.actual store v f fs ctl
+  let stampV := rowStamp c o.varied alone v f fs ctl'
+  let stampN := rowStamp c n above x f fs ctl
+  let stampM := rowStamp c m below y f rest ctl'
+  let nextA := windowStrand { v with steps := v.steps + 1 } fs ctl stampA.localBoundary
+  let nextV := windowStrand { v with steps := v.steps + 1 } fs ctl' stampV.localBoundary
+  let nextN := windowStrand { x with steps := x.steps + 1 } fs ctl stampN.localBoundary
+  let nextM := windowStrand { y with steps := y.steps + 1 } rest ctl' stampM.localBoundary
   have reads := row_touches h framesX up lookA control ctlA quiet stays
   obtain ⟨_, _, _, access, invV, _⟩ := twin_step h run.first stepA
   have solo := ReplaySides.soloFacts mf h.position.birth h.stage.live h.position.alone

@@ -561,7 +561,7 @@ of the row `t` runs at `x`. -/
 abbrev Made (c : C) (x : Machine P) (t : Strand P) (k : EvKind) : Prop :=
   quiet k = true ∨ ∃ a f fs store evs ctl, t.pending = [] ∧ t.frames = f :: fs ∧
     execRow t.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
-    k = .access ((rowStamp c x.store store t f fs ctl).access a) ∧ a ∈ RowEvent.accesses evs
+    k = .access ((rowStamp c x store t f fs ctl).access a) ∧ a ∈ RowEvent.accesses evs
 
 /-- A step of a strand that runs rows, at a machine where its rows have
 `SoloRow`, appends a row's accesses and quiet events: its control does not
@@ -602,10 +602,10 @@ theorem stepKinds {env env' : Env} {x x' : Machine P} {s : StrandId}
         rw [stuck] at raw
         cases raw
       | ok store evs ctl =>
-        let stamp := rowStamp c x.store store t f fs ctl
+        let stamp := rowStamp c x store t f fs ctl
         let middle := (({ x with store } : Machine P).emit t.id (stamp.kinds evs)).noteClaims (RowEvent.accesses evs)
         have eqn : rowStep c env' x { t with steps := t.steps + 1 } =
-            applyControl env' middle (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.boundary)
+            applyControl env' middle (windowStrand { t with steps := t.steps + 1 } fs ctl stamp.localBoundary)
               f fs ctl (RowEvent.accesses evs)
               (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
           simp only [rowStep, frames, Strand.reach] at row ⊢

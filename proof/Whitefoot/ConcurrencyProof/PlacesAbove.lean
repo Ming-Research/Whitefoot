@@ -1037,7 +1037,7 @@ theorem strandStep (rows : RowsStayLocalIn c env last) (old : Places m) {x : Str
     have fit := ok.head frames
     have org : st.origin = f.origin := by rw [Strand.origin, frames]
     have safe : Redirects f.origin x.reach.redirect := by rw [← org]; exact ok.safe
-    obtain ⟨ops, q⟩ := rowQuiet (N := N) (rowStamp c m.store store x f fs ctl) old.roots fit.home safe row src
+    obtain ⟨ops, q⟩ := rowQuiet (N := N) (rowStamp c m store x f fs ctl) old.roots fit.home safe row src
     rw [org]
     exact Row.control ⟨here, old.roots, q, ok, frames, pending, mode, active, ops,
       fun len y h => anew len y (by rw [origin, org]; exact h)⟩ run

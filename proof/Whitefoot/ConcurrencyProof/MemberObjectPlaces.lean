@@ -115,7 +115,7 @@ def RowUse [Code C P] (c : C) (m n : Machine P) (s : StrandId) (r : Root) : Prop
   ∃ t f fs store evs ctl a, m.strand? s = some t ∧ t.mode = .run ∧ t.pending = [] ∧
     t.frames = f :: fs ∧ execRow t.reach (Code.rowAt c f.point f.act) m.store [] =
       .ok store evs ctl ∧ a ∈ RowEvent.accesses evs ∧ a.place.root = r ∧
-    ∀ b ∈ RowEvent.accesses evs, Seen m n ((rowStamp c m.store store t f fs ctl).access b)
+    ∀ b ∈ RowEvent.accesses evs, Seen m n ((rowStamp c m store t f fs ctl).access b)
 
 /-- What a step of strand `s` does to the record and the root of an object,
 apart from the machine it leaves being valid. -/
@@ -1052,7 +1052,7 @@ theorem RowUse.shared [Code C P] {c : C} {s : StrandId} {o : ObjId}
     (h : RowUse c m n s (.word o)) :
     ∃ a, Seen m n a ∧ a.place.root = .word o ∧ a.shared = true := by
   obtain ⟨t, f, fs, store, evs, ctl, a, lookup, run, pending, frames, row, access, root, seen⟩ := h
-  exact ⟨(rowStamp c m.store store t f fs ctl).access a, seen a access, root,
+  exact ⟨(rowStamp c m store t f fs ctl).access a, seen a access, root,
     rowShared _ _ row (by intro x hx; simp [RowEvent.accesses] at hx) a access root⟩
 
 private theorem noted (accs : List Access) :
@@ -1940,10 +1940,10 @@ private theorem rowMove [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame
     (lookup : m.strand? t.id = some t) (run : t.mode = .run) (empty : t.pending = [])
     (frames : t.frames = f :: fs)
     (row : execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl)
-    (move : applyControl env (m.afterStampedRow t.id store evs (rowStamp c m.store store t f fs ctl))
+    (move : applyControl env (m.afterStampedRow t.id store evs (rowStamp c m store t f fs ctl))
       (windowStrand {t with steps := t.steps + 1} fs ctl (windowBoundary c m.store store t f fs ctl))
       f fs ctl accs eff = .next n e) : ChangeAny c o r m n t.id := by
-  let stamp := rowStamp c m.store store t f fs ctl
+  let stamp := rowStamp c m store t f fs ctl
   let running := windowStrand {t with steps := t.steps + 1} fs ctl (windowBoundary c m.store store t f fs ctl)
   let u := m.afterStampedRow t.id store evs stamp
   obtain ⟨valid, live, root, count, orig, members, trace⟩ := rowState ok t.id store evs stamp
@@ -2048,11 +2048,11 @@ that had a record, unless the step leaves the object dead. -/
 theorem rowLeaves [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame P} {fs : List (Frame P)} {store : Store}
     {evs : List RowEvent} {ctl : Control P} {accs : List Access} {eff e : List Effect} (ok : Valid o r m)
     (lookup : m.strand? t.id = some t) (frames : t.frames = f :: fs)
-    (move : applyControl env (m.afterStampedRow t.id store evs (rowStamp c m.store store t f fs ctl))
+    (move : applyControl env (m.afterStampedRow t.id store evs (rowStamp c m store t f fs ctl))
       (windowStrand {t with steps := t.steps + 1} fs ctl (windowBoundary c m.store store t f fs ctl))
       f fs ctl accs eff = .next n e) (there : life m o ≠ none) (alive : life n o ≠ some false) :
     n.store.root? r = store.root? r := by
-  let stamp := rowStamp c m.store store t f fs ctl
+  let stamp := rowStamp c m store t f fs ctl
   let running := windowStrand {t with steps := t.steps + 1} fs ctl (windowBoundary c m.store store t f fs ctl)
   let u := m.afterStampedRow t.id store evs stamp
   obtain ⟨valid, live, root, _, orig, _⟩ := rowState ok.toValidAny t.id store evs stamp
@@ -2089,7 +2089,7 @@ private theorem runRow [Code C P] {c : C} {env : Env} {t : Strand P} {e : List E
       simp only [frames, row] at move
       rw [← frames] at move
       rw [← Machine.afterStampedRow_eq m t.id store evs
-        (windowStamp m.store fs (windowBoundary c m.store store {t with steps := t.steps + 1} f fs ctl))] at move
+        (rowStamp c m store {t with steps := t.steps + 1} f fs ctl)] at move
       exact rowMove ok abs lookup run empty frames row move
 
 /-- A launch step creates no object and no creation count: its row, then its
@@ -2140,7 +2140,7 @@ theorem launchStep [Code C P] {c : C} {env : Env} {t : Strand P} {f : Frame P}
   rw [reach] at move
   simp only [frames, row] at move
   rw [← frames] at move
-  simp only [windowBoundary, windowStamp, WindowStamp.kinds_none] at move
+  simp only [rowStamp_overlap, windowBoundary, WindowStamp.kinds_none] at move
   have h := launchLife (_c := c) (store := store) (evs := evs) ok.toValidAny (Target.abs ok.target)
     lookup frames move
   exact h
@@ -2603,7 +2603,7 @@ private theorem byHandle (law : StepLaw c) (facts : MemberFacts c env J V den T 
     (lookup : n.strand? y = some t) (frames : t.frames = f :: fs)
     (pending : t.pending = []) (move : stepBy c env.solo n y = some next)
     (row : execRow t.reach (Code.rowAt c f.point f.act) n.store [] = .ok store evs ctl)
-    (seen : ∀ a ∈ prior, Seen n next ((rowStamp c n.store store t f fs ctl).access a))
+    (seen : ∀ a ∈ prior, Seen n next ((rowStamp c n store t f fs ctl).access a))
     (included : ∀ a ∈ prior, a ∈ RowEvent.accesses evs)
     (sel : SelectsHandle n.store t f (ReadIn prior) o)
     (live : n.liveRoot o p.root = true) :

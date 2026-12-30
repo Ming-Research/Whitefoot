@@ -457,6 +457,7 @@ theorem _root_.Kernel.stepsCommute : StepsCommute := by
     store := al.store
     acts := al.acts
     bindingEnds := al.bindingEnds
+    memberWindows := al.memberWindows
     objects := al.objects
     walks := al.walks
     strands := strands

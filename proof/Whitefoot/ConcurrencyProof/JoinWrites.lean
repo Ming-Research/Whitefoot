@@ -1042,7 +1042,7 @@ theorem stepMoves [Code C P] {c : C} {env : Env} {u v : Machine P} {s : StrandId
             · next store evs ctl row =>
               obtain ⟨checked, now⟩ := facts.rows f fs store evs ctl hm hp stack' row
               let boundary := windowBoundary c u.store store t f fs ctl
-              let stamp := windowStamp u.store fs boundary
+              let stamp := rowStamp c u store t f fs ctl
               have log : Log (Fits R z t.reach) u.trace
                   ((({ u with store } : Machine P).emit t.id
                     (stamp.kinds evs)).noteClaims (RowEvent.accesses evs)).trace := by

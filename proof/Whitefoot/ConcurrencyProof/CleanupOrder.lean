@@ -48,6 +48,7 @@ each strand owes and the events of the cleanup. -/
 structure Machine.SameBesideCleanup (m n : Machine P) : Prop where
   acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
   bindingEnds : ∀ r, r ∈ m.endedBindings ↔ r ∈ n.endedBindings
+  memberWindows : m.memberWindows = n.memberWindows
   strands : ∀ s, (m.strand? s).map m.ownRecord = (n.strand? s).map n.ownRecord
   counts : ∀ o, m.counts o = n.counts o
   members : ∀ x, x ∈ m.members ↔ x ∈ n.members
@@ -70,17 +71,17 @@ structure Machine.SameButOwners (m n : Machine P) : Prop extends Machine.SameBes
   cleanups : ∀ k, m.cleanupEvents.count k = n.cleanupEvents.count k
 
 theorem Machine.SameBesideCleanup.refl (m : Machine P) : m.SameBesideCleanup m :=
-  ⟨fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl,
+  ⟨fun _ => Iff.rfl, fun _ => Iff.rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl,
     fun _ => EventsAlike.refl _⟩
 
 theorem Machine.SameBesideCleanup.symm {m n : Machine P} (h : m.SameBesideCleanup n) : n.SameBesideCleanup m :=
-  ⟨fun a => (h.acts a).symm, fun r => (h.bindingEnds r).symm, fun s => (h.strands s).symm,
+  ⟨fun a => (h.acts a).symm, fun r => (h.bindingEnds r).symm, h.memberWindows.symm, fun s => (h.strands s).symm,
     fun o => (h.counts o).symm, fun x => (h.members x).symm, h.record.symm, h.ended.symm, h.shared.symm,
     h.hostDone.symm, h.ends.symm, fun s => (h.events s).symm⟩
 
 theorem Machine.SameBesideCleanup.trans {m n k : Machine P} (h : m.SameBesideCleanup n)
     (g : n.SameBesideCleanup k) : m.SameBesideCleanup k :=
-  ⟨fun a => (h.acts a).trans (g.acts a), fun r => (h.bindingEnds r).trans (g.bindingEnds r),
+  ⟨fun a => (h.acts a).trans (g.acts a), fun r => (h.bindingEnds r).trans (g.bindingEnds r), h.memberWindows.trans g.memberWindows,
     fun s => (h.strands s).trans (g.strands s), fun o => (h.counts o).trans (g.counts o),
     fun x => (h.members x).trans (g.members x), h.record.trans g.record, h.ended.trans g.ended,
     h.shared.trans g.shared, h.hostDone.trans g.hostDone, h.ends.trans g.ends,
@@ -758,13 +759,13 @@ theorem note_quiet : ∀ (ks : List EvKind) (l : List Root), (∀ k ∈ ks, ∀ 
     exact note_quiet ks l fun k' hk => h k' (List.mem_cons_of_mem _ hk)
 
 theorem emit_quiet {m : Machine P} (rec : m.record = true) (s : StrandId) (ks : List EvKind)
-    (quiet : ∀ k ∈ ks, ∀ l, Machine.noteBindingEvent l k = l) :
+    (quiet : ∀ k ∈ ks, ∀ l, Machine.noteBindingEvent l k = l)
+    (windows : ks.foldl Machine.noteMemberWindow m.memberWindows = m.memberWindows) :
     m.emit s ks = { m with trace := m.trace ++ (ks.map (event s (m.originOf s))).toArray } := by
   unfold Machine.emit
   rw [ite_eq_left rec]
-  exact congrArg (fun l => ({ m with
-    trace := m.trace ++ (ks.map (event s (m.originOf s))).toArray, endedBindings := l } : Machine P))
-    (note_quiet ks _ quiet)
+  simp only [Machine.noteBindings, note_quiet ks _ quiet, windows]
+  rfl
 
 theorem endOne {n : Machine P} {o : ObjId} {ob : Obj} (rec : n.record = true) (s : StrandId)
     (ho : n.obj? o = some ob) (pos : ob.handles ≠ 0) :
@@ -773,7 +774,7 @@ theorem endOne {n : Machine P} {o : ObjId} {ob : Obj} (rec : n.record = true) (s
       trace := n.trace ++ ([EvKind.handleEnd o].map (event s (n.originOf s))).toArray },
       if ob.handles - 1 = 0 then [.endOfLife o none] else []) := by
   have out := emit_quiet (m := n.setObj o (less ob 1)) rec s [.handleEnd o]
-    (by intro k hk l; rw [List.mem_singleton.mp hk]; rfl)
+    (by intro k hk l; rw [List.mem_singleton.mp hk]; rfl) rfl
   have more : ¬ (ob.handles == 0) = true := by simpa using pos
   unfold endHandle
   rw [ho]
@@ -923,7 +924,7 @@ theorem lifeMakes {n : Machine P} {o : ObjId} {ob : Obj} {walk : Owned → List 
       trace := n.trace ++ ([EvKind.endOfLife o false].map (event s (n.originOf s))).toArray },
       [.release ⟨ob.kind.root o, []⟩ walk]) := by
   have out := emit_quiet (m := n.setObj o { ob with live := false }) rec s [.endOfLife o false]
-    (by intro k hk l; rw [List.mem_singleton.mp hk]; rfl)
+    (by intro k hk l; rw [List.mem_singleton.mp hk]; rfl) rfl
   have found : ((n.setObj o { ob with live := false }).emit s [.endOfLife o false]).walk? o = some walk := by
     rw [ReplayOwed.emit_walk]
     exact hw
@@ -939,7 +940,7 @@ theorem releaseMakes {n : Machine P} {r : Root} {walk : Owned → List ObjId} {h
         ((.access { kind := .consume, place := ⟨r, []⟩ } :: freed h).map (event s (n.originOf s))) ∧
       Gone { n with trace := t₀ } s (ReplayOwed.walked walk h) objs tr pend := by
   have one := emit_quiet (m := ({ n with store := n.store.setRoot r none } : Machine P)) rec s
-    [.access { kind := .consume, place := ⟨r, []⟩ }] (by intro k hk l; rw [List.mem_singleton.mp hk]; rfl)
+    [.access { kind := .consume, place := ⟨r, []⟩ }] (by intro k hk l; rw [List.mem_singleton.mp hk]; rfl) rfl
   have nothing : ∀ t₀ : Array Event, Gone ({ n with trace := t₀ } : Machine P) s [] n.objects t₀ [] := by
     intro t₀
     refine ⟨by simp, rfl, fun x => ?_, by simp, fun x => by simp [Lasts]⟩
@@ -982,7 +983,7 @@ theorem releaseMakes {n : Machine P} {r : Root} {walk : Owned → List ObjId} {h
         store := n.store.setRoot r none
         trace := n.trace ++ ([EvKind.access { kind := .consume, place := ⟨r, []⟩ }].map
           (event s (n.originOf s))).toArray } : Machine P)) rec s
-        [.free v.allocations] (by intro k hk l; rw [List.mem_singleton.mp hk]; rfl)
+        [.free v.allocations] (by intro k hk l; rw [List.mem_singleton.mp hk]; rfl) rfl
       obtain ⟨objs, tr, pend, ran, g⟩ := endMany s (walk v) ({ n with
         store := n.store.setRoot r none
         trace := (n.trace ++ ([EvKind.access { kind := .consume, place := ⟨r, []⟩ }].map
@@ -1995,11 +1996,13 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
     by rw [← hnew]; exact looked, entry, fun q hq => h.entries q hq, h.brings, h.ids⟩
   · -- What the comparison reads beside the view.
     have rest := h.shape
-    refine ⟨fun a => ?_, fun r => ?_, fun s => ?_, fun y => ?_, fun y => ?_, ?_, ?_, ?_, ?_, ?_, fun s => ?_⟩
+    refine ⟨fun a => ?_, fun r => ?_, ?_, fun s => ?_, fun y => ?_, fun y => ?_, ?_, ?_, ?_, ?_, ?_, fun s => ?_⟩
     · show a ∈ n.store.acts ↔ a ∈ n₀.store.acts
       rw [h.acts]
     · show r ∈ n.endedBindings ↔ r ∈ n₀.endedBindings
       rw [show n₀.endedBindings = n.endedBindings from by rw [rest]]
+    · show n.memberWindows = n₀.memberWindows
+      rw [rest]
     · rw [looked]
       cases found : n.strand? s with
       | none => rfl
@@ -2450,7 +2453,7 @@ theorem alike_of {m n : Machine P} (same : m.SameBesideCleanup n) (viewed : view
       have all : st.pending.filter (fun x => !k.cleanupEntry x) = st.pending :=
         List.filter_eq_self.mpr fun x hx => by simp [ck st (List.mem_of_find?_eq_some found) x hx]
       simp only [Option.map_some, Machine.ownRecord, all, Strand.untimed]
-  exact ⟨fun r => congrFun (congrArg View.root viewed) r, same.acts, same.bindingEnds,
+  exact ⟨fun r => congrFun (congrArg View.root viewed) r, same.acts, same.bindingEnds, same.memberWindows,
     fun o => congrFun (congrArg View.obj viewed) o, fun o => congrFun (congrArg View.walk viewed) o,
     fun s => (whole m cm s).symm.trans ((same.strands s).trans (whole n cn s)), same.counts, same.members,
     same.record, same.ended, same.shared, same.hostDone, same.ends, same.events,
@@ -2510,7 +2513,7 @@ theorem owners_of_alike {m n : Machine P} (gm : m.Cleanable) (gn : n.Cleanable) 
       have h := congrArg Strand.pending eq
       exact h
     exact mem_owedAll.mpr ⟨st', List.mem_of_find?_eq_some look, by rw [queue]; exact mem⟩
-  refine { acts := h.acts, bindingEnds := h.bindingEnds, strands := fun s => ?_, counts := h.counts,
+  refine { acts := h.acts, bindingEnds := h.bindingEnds, memberWindows := h.memberWindows, strands := fun s => ?_, counts := h.counts,
            members := h.members, record := h.record, ended := h.ended, shared := h.shared, hostDone := h.hostDone,
            ends := h.ends, events := h.events, store := h.store, objects := h.objects, walks := h.walks,
            owed := fun x => ?_, cleanups := h.cleanups }

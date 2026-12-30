@@ -155,10 +155,10 @@ theorem advanced (facts : MemberFacts c env J V den T m)
 theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
     (pos : MemberPosition c env m y k st start n) (inv : OtherStep.Inv n)
     (both : Both c m n y st t f fs a' b' evs ctl) {accs : List Access} {eff : List Effect}
-    (ctlS : applyControl env.solo (m.afterStampedRow st.id a' evs (rowStamp c m.store a' st f fs ctl))
+    (ctlS : applyControl env.solo (m.afterStampedRow st.id a' evs (rowStamp c m a' st f fs ctl))
       (windowStrand { st with steps := st.steps + 1 } fs ctl (windowBoundary c m.store a' st f fs ctl)) f fs ctl
       accs eff = .next u₂ e)
-    (ctlT : applyControl env.solo (n.afterStampedRow t.id b' evs (rowStamp c n.store b' t f fs ctl))
+    (ctlT : applyControl env.solo (n.afterStampedRow t.id b' evs (rowStamp c n b' t f fs ctl))
       (windowStrand { t with steps := t.steps + 1 } fs ctl (windowBoundary c n.store b' t f fs ctl)) f fs ctl
       accs eff = .next v₂ e₂)
     (stepM : stepBy c env m y = some (commit u₂ e))
@@ -168,7 +168,7 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
   have reach : st.reach = t.reach := both.control.2.2.1
   have doneS : st.completed = t.completed := both.control.2.1
   have countsRow : ∀ o, y <+: o →
-      (m.afterStampedRow st.id a' evs (rowStamp c m.store a' st f fs ctl)).counts o = (n.afterStampedRow t.id b' evs (rowStamp c n.store b' t f fs ctl)).counts o := by
+      (m.afterStampedRow st.id a' evs (rowStamp c m a' st f fs ctl)).counts o = (n.afterStampedRow t.id b' evs (rowStamp c n b' t f fs ctl)).counts o := by
     intro o under
     rw [ReplaySteps.stamped_counts, ReplaySteps.stamped_counts]
     exact both.counts o under
@@ -219,8 +219,8 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
         rw [countsS o, countsT o]
         exact countsRow o under
   · obtain ⟨E, shapeS⟩ := ReplayEffects.controlEffect_some f
-      ((m.afterStampedRow st.id a' evs (rowStamp c m.store a' st f fs ctl)).counts f.origin) both.now both.notEnd (fun r h => isRet ⟨r, h⟩)
-    have shapeT : ReplayEffects.controlEffect f ((n.afterStampedRow t.id b' evs (rowStamp c n.store b' t f fs ctl)).counts f.origin) ctl =
+      ((m.afterStampedRow st.id a' evs (rowStamp c m a' st f fs ctl)).counts f.origin) both.now both.notEnd (fun r h => isRet ⟨r, h⟩)
+    have shapeT : ReplayEffects.controlEffect f ((n.afterStampedRow t.id b' evs (rowStamp c n b' t f fs ctl)).counts f.origin) ctl =
         some E := by
       rw [← countsRow f.origin both.under]
       exact shapeS
@@ -237,7 +237,7 @@ theorem goesOn (facts : MemberFacts c env J V den T m) (live : m.ended = none)
       have path := Ordinary.onPath facts (Ordinary.advances facts live)
       obtain ⟨ob, found, alive⟩ := (path.point m ⟨facts.reached, .refl _⟩).live st
         (List.mem_of_find?_eq_some both.lookS) both.active o (ReplayPlaces.writesHeld held)
-      obtain ⟨ob', found', same, _⟩ := rowObject (s := st.id) (store := a') (evs := evs) (rowStamp c m.store a' st f fs ctl) found
+      obtain ⟨ob', found', same, _⟩ := rowObject (s := st.id) (store := a') (evs := evs) (rowStamp c m a' st f fs ctl) found
       refine ⟨ob', ?_, same.trans alive⟩
       show (u₂.objects.find? (·.1 == o)).map (·.2) = some ob'
       rw [objects (List.ne_nil_of_mem hx)]
@@ -351,7 +351,7 @@ theorem rowThen (live : m.ended = none) (look : m.strand? y = some st) (active :
     (room : m.exhausted env = false) (empty : st.pending = []) (mode : st.mode = .run)
     (frames : st.frames = f :: fs)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok a' evs ctl) :
-    stepStrand c env m y = applyControl env (m.afterStampedRow st.id a' evs (rowStamp c m.store a' st f fs ctl))
+    stepStrand c env m y = applyControl env (m.afterStampedRow st.id a' evs (rowStamp c m a' st f fs ctl))
       (windowStrand { st with steps := st.steps + 1 } fs ctl (windowBoundary c m.store a' st f fs ctl))
       f fs ctl (RowEvent.accesses evs)
       (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
@@ -433,8 +433,8 @@ theorem rowTransfer (facts : MemberFacts c env J V den T m) (empty : st.pending 
     obtain ⟨b, ids', waits⟩ := launched facts running pos both choice stepM look'
     exact ⟨_, .inr ⟨b, ids', waits⟩⟩
   -- The two sides of the control.
-  let stampS := rowStamp c m.store a' st f fs ctl
-  let stampT := rowStamp c n.store b' t f fs ctl
+  let stampS := rowStamp c m a' st f fs ctl
+  let stampT := rowStamp c n b' t f fs ctl
   have storeS := ReplaySteps.stamped_store m st.id a' evs stampS
   have storeT := ReplaySteps.stamped_store n t.id b' evs stampT
   have invM := FrameStep.inv_reaches facts.reached (FrameStep.inv_start c)
@@ -446,8 +446,8 @@ theorem rowTransfer (facts : MemberFacts c env J V den T m) (empty : st.pending 
       (n.afterStampedRow t.id b' evs stampT).store x.place :=
     fun x hx => edits.place _ (agree _ (needs x hx)).1
   have sides : Sides m n (m.afterStampedRow st.id a' evs stampS) (n.afterStampedRow t.id b' evs stampT) y
-      (windowStrand { st with steps := st.steps + 1 } fs ctl stampS.boundary)
-      (windowStrand { t with steps := t.steps + 1 } fs ctl stampT.boundary) f := by
+      (windowStrand { st with steps := st.steps + 1 } fs ctl stampS.localBoundary)
+      (windowStrand { t with steps := t.steps + 1 } fs ctl stampT.localBoundary) f := by
     refine
       { relU := by
           rw [Machine.afterStampedRow_eq]
@@ -481,7 +481,7 @@ theorem rowTransfer (facts : MemberFacts c env J V den T m) (empty : st.pending 
     obtain ⟨ob, found, _, counted⟩ := ObjectPlaces.coverReads (ObjectPlaces.stepLaw c) facts hist pos
       (fun p need _ => place p need) lookT sources.2.2.1 (fun p read _ => needs _ read)
       (fun _ h => h) sources.2.2.2.1
-    obtain ⟨ob', found', _, same⟩ := rowObject (s := st.id) (store := a') (evs := evs) (rowStamp c m.store a' st f fs (.share o dest next)) found
+    obtain ⟨ob', found', _, same⟩ := rowObject (s := st.id) (store := a') (evs := evs) (rowStamp c m a' st f fs (.share o dest next)) found
     exact ⟨ob', found', by rw [same]; exact counted⟩
   have shown : ∀ p,
       Shown (n.afterStampedRow t.id b' evs stampT) v₂ t.writes p →
@@ -497,7 +497,7 @@ theorem rowTransfer (facts : MemberFacts c env J V den T m) (empty : st.pending 
   obtain ⟨u₂, e, ctlS, edited⟩ := MemberRowControl.controlRuns sides (fun _ _ => rfl) now notEnd shares
     shown ctlT
   have here := MemberRowControl.asOrdered (env := env) (u := m.afterStampedRow st.id a' evs stampS)
-    (s := (windowStrand { st with steps := st.steps + 1 } fs ctl stampS.boundary)) (f := f) (fs := fs) (ctl := ctl)
+    (s := (windowStrand { st with steps := st.steps + 1 } fs ctl stampS.localBoundary)) (f := f) (fs := fs) (ctl := ctl)
     (accs := RowEvent.accesses evs)
     (eff := ((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
     (fun members cells next eq => by

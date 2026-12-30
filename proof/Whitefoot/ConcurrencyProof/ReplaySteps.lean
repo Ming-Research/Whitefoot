@@ -395,7 +395,7 @@ theorem rowRaw [Code C P] {c : C} {env : Env} {x n : Machine P} {s : StrandId} {
     (look : x.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
     (frames : st.frames = f :: fs) :
     ∃ store evs ctl, execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
-      applyControl env (x.afterStampedRow st.id store evs (rowStamp c x.store store st f fs ctl))
+      applyControl env (x.afterStampedRow st.id store evs (rowStamp c x store st f fs ctl))
         (windowStrand { st with steps := st.steps + 1 } fs ctl (windowBoundary c x.store store st f fs ctl))
         f fs ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
@@ -425,7 +425,7 @@ theorem rowNext [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandId}
     (look : x.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
     (frames : st.frames = f :: fs) :
     ∃ store evs ctl m₂ e, execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl ∧
-      applyControl env (x.afterStampedRow st.id store evs (rowStamp c x.store store st f fs ctl))
+      applyControl env (x.afterStampedRow st.id store evs (rowStamp c x store st f fs ctl))
         (windowStrand { st with steps := st.steps + 1 } fs ctl (windowBoundary c x.store store st f fs ctl))
         f fs ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
@@ -440,7 +440,7 @@ theorem rowNextOf [Code C P] {c : C} {env : Env} {x x' : Machine P} {s : StrandI
     (step : stepBy c env x s = some x') (look : x.strand? s = some st) (empty : st.pending = [])
     (mode : st.mode = .run) (frames : st.frames = f :: fs)
     (row : execRow st.reach (Code.rowAt c f.point f.act) x.store [] = .ok store evs ctl) :
-    ∃ m₂ e, applyControl env (x.afterStampedRow st.id store evs (rowStamp c x.store store st f fs ctl))
+    ∃ m₂ e, applyControl env (x.afterStampedRow st.id store evs (rowStamp c x store st f fs ctl))
         (windowStrand { st with steps := st.steps + 1 } fs ctl (windowBoundary c x.store store st f fs ctl))
         f fs ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =

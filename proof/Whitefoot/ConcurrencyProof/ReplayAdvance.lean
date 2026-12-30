@@ -687,11 +687,11 @@ theorem advanceRow (kept : FrozenRootKept) (held : SoloHeldObjectsLive) (access 
     have notRet : ∀ r, ctl ≠ .ret r := fun r h => isRet ⟨r, h⟩
     obtain ⟨E, hE⟩ := ReplayEffects.controlEffect_some f (u.counts f.origin) now notEnd notRet
     have shapeU : ReplayEffects.controlEffect f
-        ((u.afterStampedRow t.id store evs (rowStamp c u.store store t f fs ctl)).counts f.origin) ctl = some E := by
+        ((u.afterStampedRow t.id store evs (rowStamp c u store t f fs ctl)).counts f.origin) ctl = some E := by
       rw [ReplaySteps.stamped_counts]
       exact hE
     have shapeW : ReplayEffects.controlEffect f
-        ((w₁.afterStampedRow s₁.id store' evs' (rowStamp c w₁.store store' s₁ f (fs ++ rest) ctl)).counts f.origin) ctl = some E := by
+        ((w₁.afterStampedRow s₁.id store' evs' (rowStamp c w₁ store' s₁ f (fs ++ rest) ctl)).counts f.origin) ctl = some E := by
       rw [ReplaySteps.stamped_counts, sameCount]
       exact hE
     obtain ⟨strandsU, countsU, actsU, _, childrenU⟩ :=

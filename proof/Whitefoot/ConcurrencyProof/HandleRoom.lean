@@ -549,9 +549,9 @@ theorem row_events {s : StrandId} (reach : Reaches c env (Machine.start c) u) (s
     {x : Strand P} {f : Frame P} {fs : List (Frame P)} {t : Store} {evs : List RowEvent} {ctl : Control P}
     (look : u.strand? s = some x) (empty : x.pending = []) (mode : x.mode = .run) (frames : x.frames = f :: fs)
     (run : execRow x.reach (Code.rowAt c f.point f.act) u.store [] = .ok t evs ctl) {y : Access}
-    (hy : y ∈ RowEvent.accesses evs) : ∃ e ∈ stepEvents u u', e.kind = .access ((rowStamp c u.store t x f fs ctl).access y) := by
-  let stamp := rowStamp c u.store t x f fs ctl
-  let running := windowStrand { x with steps := x.steps + 1 } fs ctl stamp.boundary
+    (hy : y ∈ RowEvent.accesses evs) : ∃ e ∈ stepEvents u u', e.kind = .access ((rowStamp c u t x f fs ctl).access y) := by
+  let stamp := rowStamp c u t x f fs ctl
+  let running := windowStrand { x with steps := x.steps + 1 } fs ctl stamp.localBoundary
   have record := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   obtain ⟨k, es, act, rfl⟩ := ReplaySteps.rowNextOf step look empty mode frames run
   have base := Guards.emit_kinds ({ u with store := t } : Machine P) x.id (stamp.kinds evs) record

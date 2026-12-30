@@ -479,7 +479,7 @@ theorem drain_of_owesNothing {m : Machine P} (h : m.OwesNothing) : m.drain = m :
 
 theorem Machine.AlikeButCleanup.symm {m n : Machine P} (h : Machine.AlikeButCleanup m n) :
     Machine.AlikeButCleanup n m :=
-  ⟨fun r => (h.store r).symm, fun a => (h.acts a).symm, fun r => (h.bindingEnds r).symm,
+  ⟨fun r => (h.store r).symm, fun a => (h.acts a).symm, fun r => (h.bindingEnds r).symm, h.memberWindows.symm,
     fun o => (h.objects o).symm, fun o => (h.walks o).symm, fun s => (h.strands s).symm,
     fun o => (h.counts o).symm, fun x => (h.members x).symm, h.record.symm, h.ended.symm, h.shared.symm,
     h.hostDone.symm, h.ends.symm, fun s => (h.events s).symm, fun k => (h.cleanups k).symm⟩

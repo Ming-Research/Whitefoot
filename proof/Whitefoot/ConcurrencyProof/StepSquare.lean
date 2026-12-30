@@ -915,6 +915,7 @@ structure AlikeBut (E : Option (Strand P) → Option (Strand P) → Prop) (m n :
   store : SameStore m.store n.store
   acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
   bindingEnds : ∀ r, r ∈ m.endedBindings ↔ r ∈ n.endedBindings
+  memberWindows : m.memberWindows = n.memberWindows
   objects : ∀ o, m.obj? o = n.obj? o
   walks : ∀ o, m.walk? o = n.walk? o
   strands : ∀ s, E (m.strand? s) (n.strand? s)
@@ -1015,7 +1016,7 @@ theorem commute (frame : FrameRepeats) (stay : EventsStayWithTheirStrand)
         exact absurd k' (by simp [EvKind.objectUse]))
     (fun o ob _ => folds (fun e he e' he' x => after_comm (use e he e' he' o) x) ob) spB spA
   exact ⟨mab, mba, B.stepN, A.stepN, B.label, A.label,
-    ⟨al.store, al.acts, al.bindingEnds, al.objects, al.walks, al.strands, al.counts, al.members, al.record,
+    ⟨al.store, al.acts, al.bindingEnds, al.memberWindows, al.objects, al.walks, al.strands, al.counts, al.members, al.record,
       al.ended, al.shared, al.hostDone, al.ends, al.events⟩⟩
 
 end Kernel.StepSquare

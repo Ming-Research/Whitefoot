@@ -793,7 +793,7 @@ private theorem call_applied {R : SeqRun C P Ty} {m m' : Machine P} {s : StrandI
     (hres : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl)
     (hstep : stepBy R.code R.env m s = some m') :
     ∃ callers m'' e, st.frames = f :: callers ∧ m' = commit m'' e ∧
-      applyControl R.env (m.afterStampedRow s store evs (rowStamp R.code m.store store st f callers ctl))
+      applyControl R.env (m.afterStampedRow s store evs (rowStamp R.code m store st f callers ctl))
         (windowStrand { st with steps := st.steps + 1, frames := f :: callers } callers ctl
           (windowBoundary R.code m.store store st f callers ctl)) f callers ctl (RowEvent.accesses evs)
         (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) = .next m'' e := by

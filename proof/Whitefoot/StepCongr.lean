@@ -104,9 +104,18 @@ theorem StoreLike.windows [Code C P] (h : StoreLike s t) {u v : Store} (post : S
     simp only [windowChange, extents]
   cases fs <;> simp only [windowBoundary, windowApplication, operands, changes, h.windowStarter, funext h.windowHolders]
 
-theorem StoreLike.stamp (h : StoreLike s t) (fs : List (Frame P)) (b : Option WindowBoundary) :
-    windowStamp s fs b = windowStamp t fs b := by
-  simp only [windowStamp, funext h.windowHolders]
+theorem StoreLike.liveWindows (h : StoreLike s t) : s.liveWindows = t.liveWindows := by
+  funext o
+  let top := fun (xs : List ActId) =>
+    xs.foldr (fun a n => if a.1 == o then max a.2 n else n) 0
+  have le (k : Nat) : top s.acts ≤ k ↔ top t.acts ≤ k := by
+    simp only [top, top_le, h.acts]
+  have eq : top s.acts = top t.acts := Nat.le_antisymm ((le _).mpr (Nat.le_refl _)) ((le _).mp (Nat.le_refl _))
+  have mem : s.acts.contains = t.acts.contains := by
+    funext a
+    rw [Bool.eq_iff_iff, List.contains_iff_mem, List.contains_iff_mem, h.acts]
+  dsimp only [top] at eq
+  simp only [Store.liveWindows, eq, mem]
 
 theorem StoreLike.holds (h : StoreLike s t) (p : Place) : s.holds p = t.holds p := by
   simp only [Store.holds, h.get]
@@ -304,6 +313,8 @@ structure Congr (s : StrandId) (R : Machine P → Machine P → Prop) (T : Store
   shared : ∀ {a b : Machine P}, R a b → a.shared = b.shared
   hostDone : ∀ {a b : Machine P}, R a b → a.hostDone = b.hostDone
   ends : ∀ {a b : Machine P}, R a b → a.ends = b.ends
+  windowMember : ∀ {a b : Machine P}, R a b → a.windowMember = b.windowMember
+  memberWindows : ∀ {a b : Machine P}, R a b → a.memberWindows = b.memberWindows
   withStore : ∀ {a b : Machine P} {t u : Store}, R a b → T t u →
     R { a with store := t } { b with store := u }
   finish : ∀ {a b : Machine P}, R a b → ∀ v : List Held, R { a with ended := some v } { b with ended := some v }
@@ -889,9 +900,18 @@ theorem Congr.row [Code C P] (h : R a b) (code : C) (env : Env) (st : Strand P) 
     · have hb : windowBoundary code a.store u { st with steps := k } f callers ctl =
           windowBoundary code b.store v st f callers ctl :=
         (c.like h).windows (c.stores.like hT) code st f callers ctl
-      rw [hb, (c.like h).stamp]
+      have change : windowChange u st = windowChange v st := by
+        funext p
+        simp only [windowChange, Store.windowExtent, (c.stores.like hT).get]
+      have stamped : rowStamp code a u { st with steps := k } f callers ctl =
+          rowStamp code b v st f callers ctl := by
+        unfold rowStamp
+        rw [hb, c.windowMember h, c.memberWindows h, (c.like h).liveWindows, funext (c.like h).windowHolders]
+        have updated : windowChange u { st with steps := k } = windowChange v st := change
+        rw [updated]
+      rw [hb, stamped]
       let bnd := windowBoundary code b.store v st f callers ctl
-      exact c.control (c.claims (c.emit (c.withStore h hT) ((windowStamp b.store callers bnd).kinds evs))
+      exact c.control (c.claims (c.emit (c.withStore h hT) ((rowStamp code b v st f callers ctl).kinds evs))
         (RowEvent.accesses evs)) env (windowStrand st callers ctl bnd) rfl k hk f callers ctl _ _
 
 theorem Congr.pending (h : R a b) (st : Strand P) (hid : st.id = s) (k : Nat) (hk : ok k st.steps)

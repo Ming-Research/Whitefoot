@@ -583,7 +583,7 @@ theorem ownStep [Code C P] {c : C} {env : Env} {u u' : Machine P} {s : StrandId}
             ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun rec => by
                 rw [(claims_log _ _).1, (claims_log _ _).2]
-                have log := emit_log (m := { u with store := store }) rec x.id ((rowStamp c u.store store x f' fs' ctl).kinds evs)
+                have log := emit_log (m := { u with store := store }) rec x.id ((rowStamp c u store x f' fs' ctl).kinds evs)
                 exact ⟨log.1, _, log.2⟩,
               fun o => by simp only [handles_noteClaims, obj?_emit] <;> rfl, raw⟩
           cases ctl with

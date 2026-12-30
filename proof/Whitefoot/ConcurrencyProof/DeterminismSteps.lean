@@ -125,6 +125,8 @@ theorem selfCongr (s : StrandId) (a : Machine P) :
   shared h := congrArg Machine.shared h.1
   hostDone h := congrArg Machine.hostDone h.1
   ends h := congrArg Machine.ends h.1
+  windowMember h := congrArg Machine.windowMember h.1
+  memberWindows h := congrArg Machine.memberWindows h.1
   withStore {m n t u} h hT := by
     obtain ⟨rfl, g⟩ := h
     subst hT

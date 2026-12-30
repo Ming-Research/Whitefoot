@@ -1293,14 +1293,21 @@ private theorem emptyBoundary (c : C) (before after : Store) (st : Strand P)
 
 private theorem plainRow (m : Machine P) (st : Strand P) (store : Store) (es : List RowEvent)
     (f : Frame P) (fs : List (Frame P)) (ctl : Control P)
-    (none_ : windowBoundary c m.store store st f fs ctl = none) :
-    m.afterStampedRow st.id store es (rowStamp c m.store store st f fs ctl) =
+    (none_ : windowBoundary c m.store store st f fs ctl = none)
+    (apart : ∀ g ∈ fs, f.origin ≠ g.origin) :
+    m.afterStampedRow st.id store es (rowStamp c m store st f fs ctl) =
       ReplaySteps.rowMachine m st.id store es ∧
     windowStrand { st with steps := st.steps + 1 } fs ctl
       (windowBoundary c m.store store st f fs ctl) = { st with steps := st.steps + 1 } := by
   unfold rowStamp
   rw [none_]
-  exact ⟨rfl, by cases ctl <;> cases fs <;> rfl⟩
+  constructor
+  · cases fs with
+    | nil => cases ctl <;> rfl
+    | cons g rest =>
+      have diff := apart g List.mem_cons_self
+      cases ctl <;> first | rfl | simp [publishedWindow, diff, Machine.afterStampedRow, ReplaySteps.rowMachine, Machine.afterRow]
+  · cases ctl <;> cases fs <;> rfl
 
 /-- Where the running member returns from its last function, its starter's step
 below returns to the first frame of the next member, or to the starter's own
@@ -1353,9 +1360,9 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
   have lookA' : o.actual.strand? v.id = some v := by rw [idV, ← tv]; exact lookA
   -- Neither isolated run has a receiver. In the serial execution the
   -- remaining frames are siblings or the waiting starter, never callers.
-  have plainA := plainRow o.actual v storeA evs f [] (.ret r) (emptyBoundary c _ _ _ _ _)
-  have plainV := plainRow o.varied v alone evs' f [] ctl' (emptyBoundary c _ _ _ _ _)
-  have plainN := plainRow n x above evs f [] (.ret r) (emptyBoundary c _ _ _ _ _)
+  have plainA := plainRow o.actual v storeA evs f [] (.ret r) (emptyBoundary c _ _ _ _ _) (by simp)
+  have plainV := plainRow o.varied v alone evs' f [] ctl' (emptyBoundary c _ _ _ _ _) (by simp)
+  have plainN := plainRow n x above evs f [] (.ret r) (emptyBoundary c _ _ _ _ _) (by simp)
   rw [plainA.1, plainA.2] at ctlA
   rw [plainV.1, plainV.2] at ctlV
   rw [plainN.1, plainN.2] at up
@@ -1371,6 +1378,7 @@ theorem member_returned (faithful : ChoiceFaithful (P := P) c env J T) (run : m.
       apply apart g (show g ∈ rest by rw [eq]; exact List.mem_cons_self)
       exact same ▸ under
   have plainM := plainRow m y below (evs'.map (RowEvent.onStack o.site x.id)) f rest ctl' separate
+    (fun g mem eq => apart g mem (eq ▸ under))
   rw [plainM.1, plainM.2] at down
   -- The run `varied` returns too: its record completes as that of the run from the launch does.
   obtain ⟨resA, strandA⟩ := last_strand (t := { v with steps := v.steps + 1 }) memberT namedV ctlA

@@ -228,6 +228,7 @@ theorem sameOwners (premises : CleanupPremises c env) (reachX : Reaches c env.un
   exact {
     acts := h.acts
     bindingEnds := h.bindingEnds
+    memberWindows := h.memberWindows
     strands := fun s => by
       have both : (x.strand? s).map (strip O) = (y.strand? s).map (strip O) := h.strands s
       have own : ∀ st, y.ownRecord st = x.ownRecord st := fun st => by

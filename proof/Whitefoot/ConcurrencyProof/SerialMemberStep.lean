@@ -75,10 +75,10 @@ def RowTwins (c : C) (env : Env) (z : StrandId) (u w : Machine P) (t : Strand P)
     (fs : List (Frame P)) (alone : Store) (evs evs' : List RowEvent) (ctl ctl' : Control P) : Prop :=
   ∃ (store : Store) (u₁ w₁ uc wc : Machine P) (e e' : List Effect),
     stepBy c env u z = some u₁ ∧ stepBy c env w z = some w₁ ∧
-    applyControl env (u.afterStampedRow t.id store evs (rowStamp c u.store store t f fs ctl))
+    applyControl env (u.afterStampedRow t.id store evs (rowStamp c u store t f fs ctl))
       (windowStrand { t with steps := t.steps + 1 } fs ctl (windowBoundary c u.store store t f fs ctl)) f fs ctl
       (RowEvent.accesses evs) (SerialEffects.ofRow evs) = .next uc e ∧ u₁ = commit uc e ∧
-    applyControl env (w.afterStampedRow t.id alone evs' (rowStamp c w.store alone t f fs ctl'))
+    applyControl env (w.afterStampedRow t.id alone evs' (rowStamp c w alone t f fs ctl'))
       (windowStrand { t with steps := t.steps + 1 } fs ctl' (windowBoundary c w.store alone t f fs ctl')) f fs ctl'
       (RowEvent.accesses evs') (SerialEffects.ofRow evs') = .next wc e' ∧ w₁ = commit wc e' ∧
     Twin z u₁ w₁
@@ -133,8 +133,8 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
     row_events invV stepV lookV active emptyT modeT framesT
   have checkedV := names t f fs storeV evsV ctlV lookV modeT emptyT framesT rowV
   have checkedA := solo.names t f fs storeA evsA ctlA lookA modeT emptyT framesT rowA
-  have facts : ∀ {S S' : Store} {es : List RowEvent} {ct : Control P},
-      execRow t.reach (Code.rowAt c f.point f.act) S [] = .ok S' es ct →
+  have facts : ∀ {S : Machine P} {S' : Store} {es : List RowEvent} {ct : Control P},
+      execRow t.reach (Code.rowAt c f.point f.act) S.store [] = .ok S' es ct →
       (∀ a ∈ RowEvent.accesses es, ∃ i ev, o.actual.trace.size ≤ i ∧ a₁.trace[i]? = some ev ∧
         ev.kind = .access ((rowStamp c S S' t f fs ct).access a)) → ∀ a ∈ RowEvent.accesses es,
       ReplayKeep.OnSite o.site (o.site.Uses c (env.below (L + 1))) x.id a.place ∧ Ordinary.Local n x.id a.place ∧
@@ -146,8 +146,8 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
     have shape := kind_shape defined
     exact event_facts h frames lookA control step access rowA needs le found kind shape.1 shape.2
       fun j root => by rw [reach]; exact SerialSites.row_held ran a ha j root
-  have knownA := facts rowA seenA
-  have knownV := facts rowV fun a ha => by
+  have knownA := facts (S := o.actual) rowA seenA
+  have knownV := facts (S := o.varied) rowV fun a ha => by
     obtain ⟨i, ev, le, found, kind⟩ := seenV a ha
     exact ⟨i, ev, by rw [← h.twin.trace]; exact le, by rw [← tw.trace]; exact found, kind⟩
   obtain ⟨ctlN, evsN⟩ := row_same o.site checkedA (by rw [← reach]; exact row) fun a ha =>

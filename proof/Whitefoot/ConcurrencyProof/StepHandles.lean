@@ -386,8 +386,8 @@ theorem rise [Code C P] {c : C} {env : Env} {src : StepSource} {b b' : Obj}
           simp [rowStep, frames] at raw
         | cons f fs =>
           obtain ⟨s, evs, ctl, m₂, e', row, ctlStep, done⟩ := ReplaySteps.rowNext whole look hp hm frames
-          let stamp := rowStamp c u.store s x f fs ctl
-          let running := windowStrand { x with steps := x.steps + 1 } fs ctl stamp.boundary
+          let stamp := rowStamp c u s x f fs ctl
+          let running := windowStrand { x with steps := x.steps + 1 } fs ctl stamp.localBoundary
           have rowLook : (u.afterStampedRow x.id s evs stamp).strand? y = some x := by
             unfold Machine.strand?
             rw [ReplaySteps.stamped_strands]

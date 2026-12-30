@@ -292,7 +292,7 @@ theorem row_event {x : Strand P} {f : Frame P} {fs : List (Frame P)} {store : St
     (pending : x.pending = []) (frames : x.frames = f :: fs)
     (row : execRow x.reach (Code.rowAt c f.point f.act) u.store [] = .ok store evs ctl) :
     ∀ a ∈ RowEvent.accesses evs, ∃ (i : Nat) (e : Event),
-      u.trace.size ≤ i ∧ v.trace[i]? = some e ∧ e.kind = .access ((rowStamp c u.store store x f fs ctl).access a) := by
+      u.trace.size ≤ i ∧ v.trace[i]? = some e ∧ e.kind = .access ((rowStamp c u store x f fs ctl).access a) := by
   exact ReplayAccess.rowSeen (FrameStep.inv_reaches reach (FrameStep.inv_start c))
     step look active pending mode frames row
 

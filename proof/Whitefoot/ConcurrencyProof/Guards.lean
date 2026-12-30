@@ -943,7 +943,7 @@ theorem strandLog [Code C P] {c : C} {s : StrandId} (fine : ∀ y ∈ m.strands,
         split at h
         · cases h
         · rename_i t evs ctl run
-          let stamp := rowStamp c m.store t x f fs ctl
+          let stamp := rowStamp c m t x f fs ctl
           refine .inl ((rowLog x.id stamp run).trans ((controlLog (by first | exact hm | rfl)
             (by exact fx.held) (by exact frames) h).mono
             fun k adds => ⟨x, f, fs, t, evs, ctl, look, hp, hm, frames, run, adds⟩))

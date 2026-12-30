@@ -132,7 +132,7 @@ theorem row_of (ok : stepStrand c env m s = .next m' e) (live : m.ended = none) 
     (active : y.completed = false) (room : m.exhausted env = false) (owed : y.pending = []) (mode : y.mode = .run)
     (frames : y.frames = f :: fs) :
     ∃ store evs ctl, execRow y.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl ∧
-      applyControl env (m.afterStampedRow y.id store evs (rowStamp c m.store store y f fs ctl))
+      applyControl env (m.afterStampedRow y.id store evs (rowStamp c m store y f fs ctl))
         (windowStrand { y with steps := y.steps + 1 } fs ctl (windowBoundary c m.store store y f fs ctl))
         f fs ctl
         (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =

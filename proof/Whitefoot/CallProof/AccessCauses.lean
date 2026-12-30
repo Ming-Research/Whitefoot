@@ -616,7 +616,7 @@ host for it. -/
 inductive Cause (c : C) (m : Machine P) (x : Strand P) (k : Nat) (a : Access) : Prop
   | row {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
       (ran : StepUses.Ran c m x f callers store evs ctl)
-      (here : ((RowEvent.accesses evs)[k]?).map (rowStamp c m.store store x f callers ctl).access = some a)
+      (here : ((RowEvent.accesses evs)[k]?).map (rowStamp c m store x f callers ctl).access = some a)
   | control {f : Frame P} {callers : List (Frame P)} {store : Store} {evs : List RowEvent} {ctl : Control P}
       (ran : StepUses.Ran c m x f callers store evs ctl) (made : ByControl m x f ctl a)
       (after : (RowEvent.accesses evs).length ≤ k)
@@ -690,7 +690,7 @@ theorem row_cause {es : List Effect} (recs : m.record = true) (owes : x.pending 
   rename_i store evs ctl row
   have ran : StepUses.Ran c m x f callers store evs ctl := ⟨owes, mode, frames, row⟩
   dsimp only at raw
-  let w := rowStamp c m.store store x f callers ctl
+  let w := rowStamp c m store x f callers ctl
   obtain ⟨es₁, tr₁, kinds⟩ := stamped_lists recs x.id store evs w
   have counts : ∀ o, (((({ m with store } : Machine P).emit x.id (w.kinds evs)).noteClaims
       (RowEvent.accesses evs)).counts o) = m.counts o := fun o => by
@@ -827,7 +827,7 @@ theorem cause (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m
 theorem row_batch (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some n)
     (look : m.strand? s = some x) {f : Frame P} {fs : List (Frame P)} {store : Store} {evs : List RowEvent}
     {ctl : Control P} (ran : StepUses.Ran c m x f fs store evs ctl) :
-    ∃ later, stepEvents m n = ((rowStamp c m.store store x f fs ctl).kinds evs).map
+    ∃ later, stepEvents m n = ((rowStamp c m store x f fs ctl).kinds evs).map
       (fun k => ({ strand := x.id, origin := m.originOf x.id, kind := k } : Event)) ++ later := by
   have recs := (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record
   obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf step look ran.owes ran.mode ran.frames ran.row
@@ -844,9 +844,9 @@ must still check the operation field to distinguish a forwarded summary. -/
 theorem row_boundary_at (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some n)
     (look : m.strand? s = some x) {f : Frame P} {fs : List (Frame P)} {store : Store}
     {evs : List RowEvent} {ctl : Control P} (ran : StepUses.Ran c m x f fs store evs ctl)
-    {boundary : WindowBoundary} (record : windowBoundary c m.store store x f fs ctl = some boundary)
+    {boundary : WindowBoundary} (record : (rowStamp c m store x f fs ctl).boundary = some boundary)
     (here : (RowEvent.accesses evs)[k]? = some a) :
-    (stepAccesses m n)[k]? = some (s, (rowStamp c m.store store x f fs ctl).access a) ∧
+    (stepAccesses m n)[k]? = some (s, (rowStamp c m store x f fs ctl).access a) ∧
     (stepEvents m n)[evs.length]? = some { strand := s, origin := m.originOf s, kind := .window boundary } := by
   obtain ⟨later, batch⟩ := row_batch reach step look ran
   have found := stampedRowAt (b := boundary) batch record here
@@ -857,7 +857,7 @@ theorem row_boundary_at (reach : Reaches c env (Machine.start c) m) (step : step
 theorem row_listed (reach : Reaches c env (Machine.start c) m) (step : stepBy c env m s = some n)
     (look : m.strand? s = some x) {f : Frame P} {fs : List (Frame P)} {store : Store} {evs : List RowEvent}
     {ctl : Control P} (ran : StepUses.Ran c m x f fs store evs ctl) (here : (RowEvent.accesses evs)[k]? = some a) :
-    (stepAccesses m n)[k]? = some (s, (rowStamp c m.store store x f fs ctl).access a) := by
+    (stepAccesses m n)[k]? = some (s, (rowStamp c m store x f fs ctl).access a) := by
   obtain ⟨later, batch⟩ := row_batch reach step look ran
   have found := stampedAccessAt batch here
   rw [StepWalk.found_id look] at found

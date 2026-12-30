@@ -704,14 +704,14 @@ theorem member_called (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
     rw [frames] at own
     exact own
   let rest := fs ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
-  let stampM := rowStamp c m.store below y f rest ctl'
-  let stampN := rowStamp c n.store above x f fs ctl
-  let stampV := rowStamp c o.varied.store alone v f fs ctl'
-  let stampA := rowStamp c o.actual.store storeA v f fs ctl
-  let nextM := windowStrand { y with steps := y.steps + 1 } rest ctl' stampM.boundary
-  let nextN := windowStrand { x with steps := x.steps + 1 } fs ctl stampN.boundary
-  let nextA := windowStrand { v with steps := v.steps + 1 } fs ctl stampA.boundary
-  let nextV := windowStrand { v with steps := v.steps + 1 } fs ctl' stampV.boundary
+  let stampM := rowStamp c m below y f rest ctl'
+  let stampN := rowStamp c n above x f fs ctl
+  let stampV := rowStamp c o.varied alone v f fs ctl'
+  let stampA := rowStamp c o.actual storeA v f fs ctl
+  let nextM := windowStrand { y with steps := y.steps + 1 } rest ctl' stampM.localBoundary
+  let nextN := windowStrand { x with steps := x.steps + 1 } fs ctl stampN.localBoundary
+  let nextA := windowStrand { v with steps := v.steps + 1 } fs ctl stampA.localBoundary
+  let nextV := windowStrand { v with steps := v.steps + 1 } fs ctl' stampV.localBoundary
   have countsM : ∀ s store evs stamp, (m.afterStampedRow s store evs stamp).counts f.origin = n.counts f.origin :=
     fun _ _ _ _ => (ReplaySteps.stamped_counts _ _ _ _ _ _).trans (run.pair.related.shared.counts _)
   have countsN : ∀ s store evs stamp, (n.afterStampedRow s store evs stamp).counts f.origin = n.counts f.origin :=

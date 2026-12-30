@@ -32,14 +32,14 @@ theorem rowStep_launch {f : Frame P} {fs : List (Frame P)} {t : Store} {evs : Li
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs (.overlap es cells next)) :
     rowStep c env m st = applyControl env (afterRow m st.id t evs) st f fs (.overlap es cells next)
       (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
-  simp only [rowStep, frames, row, windowBoundary, windowStamp, WindowStamp.kinds_none]
+  simp only [rowStep, frames, row, rowStamp_overlap, windowBoundary, WindowStamp.kinds_none]
   rfl
 
 theorem rowStep_of {f : Frame P} {fs : List (Frame P)} {t : Store} {evs : List RowEvent} {ctl : Control P}
     (frames : st.frames = f :: fs)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok t evs ctl) :
     rowStep c env m st = applyControl env
-      (m.afterStampedRow st.id t evs (rowStamp c m.store t st f fs ctl))
+      (m.afterStampedRow st.id t evs (rowStamp c m t st f fs ctl))
       (windowStrand st fs ctl (windowBoundary c m.store t st f fs ctl)) f fs ctl (RowEvent.accesses evs)
       (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
   unfold rowStep
@@ -559,7 +559,7 @@ theorem rowBelow {g : Env} {fs : List (Frame P)} {above below : Store} {evs : Li
     (level : ctl.serialKind = .launch → f.origin.length ≠ L ∨
       g.overlap f.origin (n.counts f.origin).sites = false)
     (ok : applyControl (g.below (L + 1))
-      (n.afterStampedRow x.id above evs (rowStamp c n.store above x f fs ctl))
+      (n.afterStampedRow x.id above evs (rowStamp c n above x f fs ctl))
       (windowStrand { x with steps := x.steps + 1 } fs ctl (windowBoundary c n.store above x f fs ctl))
       f fs ctl
       (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
@@ -571,10 +571,10 @@ theorem rowBelow {g : Env} {fs : List (Frame P)} {above below : Store} {evs : Li
   have frame := h.ok.frames f (by rw [frames]; exact List.mem_cons_self)
   have own : Ordinary.Same n x.id f.act.1 := by rw [frame.act]; exact frame.same
   have hf : f ∈ x.frames := by rw [frames]; exact List.mem_cons_self
-  let left := rowStamp c m.store below y f fs ctl
-  let right := rowStamp c n.store above x f fs ctl
-  let lo := windowStrand { y with steps := y.steps + 1 } fs ctl left.boundary
-  let hi := windowStrand { x with steps := x.steps + 1 } fs ctl right.boundary
+  let left := rowStamp c m below y f fs ctl
+  let right := rowStamp c n above x f fs ctl
+  let lo := windowStrand { y with steps := y.steps + 1 } fs ctl left.localBoundary
+  let hi := windowStrand { x with steps := x.steps + 1 } fs ctl right.localBoundary
   have same : lo.bare = hi.bare := by
     change ({ y.bare with windows := lo.windows } : Strand P) = { x.bare with windows := hi.windows }
     have eq : lo.windows = hi.windows :=

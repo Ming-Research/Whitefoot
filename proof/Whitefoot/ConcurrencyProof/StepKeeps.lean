@@ -624,7 +624,7 @@ theorem own [Code C P] {c : C} {env : Env} {es : List Effect} (record : u.record
         split at raw
         · cases raw
         · rename_i store evs ctl _
-          have tally := StepCounts.rowTally record store x.id evs (rowStamp c u.store store x f callers ctl)
+          have tally := StepCounts.rowTally record store x.id evs (rowStamp c u store x f callers ctl)
           obtain ⟨new, tr, _⟩ := tally.events
           exact controls (windows := (windowStrand x callers ctl (windowBoundary c u.store store x f callers ctl)).windows)
             look hp hm frames (by rw [Machine.noteClaims_strands, Machine.emit_strands])

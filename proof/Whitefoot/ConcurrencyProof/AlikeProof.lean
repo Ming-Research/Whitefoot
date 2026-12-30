@@ -170,6 +170,7 @@ strands' counts of steps, which `ok` relates, and have added alike events. -/
 structure Like (ok : Nat → Nat → Prop) (ta tb : List Event) (a b : Machine P) : Prop where
   store : SameLists a.store b.store
   bindingEnds : ∀ r, r ∈ a.endedBindings ↔ r ∈ b.endedBindings
+  memberWindows : a.memberWindows = b.memberWindows
   objects : ∀ o, a.obj? o = b.obj? o
   listed : a.objects.Perm b.objects
   walks : ∀ o, a.walk? o = b.walk? o
@@ -241,10 +242,19 @@ theorem Like.origin (h : Like ok ta tb a b) (x : StrandId) : a.originOf x = b.or
   unfold Machine.originOf
   rcases (h.strands x).out with ⟨ha, hb⟩ | ⟨_, _, _, ha, hb⟩ <;> rw [ha, hb] <;> rfl
 
+private theorem same_memberWindows {ks ks' : List EvKind} (g : KindsAlike ks ks') :
+    ∀ l, ks.foldl Machine.noteMemberWindow l = ks'.foldl Machine.noteMemberWindow l := by
+  induction g with
+  | nil => intro; rfl
+  | same _ _ ih => exact fun _ => ih _
+  | scope _ _ ih => exact fun _ => ih _
+
 theorem Like.emits (h : Like ok ta tb a b) (x : StrandId) {ks ks' : List EvKind} (g : KindsAlike ks ks') :
     Like ok ta tb (a.emit x ks) (b.emit x ks') := by
   have hn : Like ok ta tb (a.noteBindings ks) (b.noteBindings ks') :=
-    { h with bindingEnds := fun r => mem_notes g (h.bindingEnds r) }
+    { h with
+      bindingEnds := fun r => mem_notes g (h.bindingEnds r)
+      memberWindows := by simp only [Machine.noteBindings, h.memberWindows, same_memberWindows g] }
   by_cases ha : a.record = true
   · have hb : b.record = true := h.record.symm.trans ha
     rw [emit_eq a x ks ha, emit_eq b x ks' hb]
@@ -329,6 +339,10 @@ theorem Like.commits (h : Like ok ta tb a b) (es : List Effect) :
 /-- Every read a step makes agrees in two such machines, and every operation
 a step is made of keeps them so. -/
 theorem likeCongr (w : Counting ok) (s : StrandId) : Congr (P := P) s (Like ok ta tb) SameLists ok where
+  memberWindows h := h.memberWindows
+  windowMember h := by
+    funext o
+    simp only [Machine.windowMember, Bool.eq_iff_iff, List.any_eq_true, h.members]
   stores := likeStores
   next := w.next
   store h := h.store
@@ -521,6 +535,7 @@ theorem _root_.Kernel.Machine.Alike.like (h : Machine.Alike m n) (hm : m.Distinc
     Like (fun j k => j = k) m.trace.toList n.trace.toList m n where
   store := (like_of hm hn h.store h.acts h.objects).1
   bindingEnds := h.bindingEnds
+  memberWindows := h.memberWindows
   objects := h.objects
   listed := (like_of hm hn h.store h.acts h.objects).2
   walks := h.walks
@@ -541,7 +556,7 @@ theorem Like.out (h : Machine.Alike a b) (k : Like (fun j k => j = k) a.trace.to
     Machine.Alike m n ∧ EventsAlike (stepEvents a m) (stepEvents b n) ∧
       (history a.trace = history b.trace → history m.trace = history n.trace) := by
   obtain ⟨ea, eb, ht, hu, he⟩ := k.trace
-  refine ⟨⟨k.store.root?, k.store.acts, k.bindingEnds, k.objects, k.walks, fun x => lookup_eq (k.strands x),
+  refine ⟨⟨k.store.root?, k.store.acts, k.bindingEnds, k.memberWindows, k.objects, k.walks, fun x => lookup_eq (k.strands x),
     k.counts, k.members,
     k.record, k.ended, k.shared, k.hostDone, k.ends, fun s => eventsAlike_iff.mpr ?_⟩,
     eventsAlike_iff.mpr ?_, fun same => ?_⟩

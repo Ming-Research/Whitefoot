@@ -1166,10 +1166,10 @@ theorem Standing.own (made : HandlesNotMade c env m) (reach : Reaches c env (Mac
             have pos : 0 < (storeHandles store ++ ctl.handles).count o :=
               List.count_pos_iff.mpr (List.mem_append.mpr has)
             omega
-          let stamp := rowStamp c u.store store x f fs ctl
-          let running := windowStrand { x with steps := x.steps + 1 } fs ctl stamp.boundary
+          let stamp := rowStamp c u store x f fs ctl
+          let running := windowStrand { x with steps := x.steps + 1 } fs ctl stamp.localBoundary
           rw [← Machine.afterStampedRow_eq u x.id store evs
-            (windowStamp u.store fs (windowBoundary c u.store store { x with steps := x.steps + 1 } f fs ctl))] at raw
+            (rowStamp c u store { x with steps := x.steps + 1 } f fs ctl)] at raw
           have counts := ReplaySteps.stamped_counts u x.id store evs stamp
           have objs : ∀ o, ((u.afterStampedRow x.id store evs stamp).obj? o).map Obj.handles =
               (u.obj? o).map Obj.handles := fun o => by

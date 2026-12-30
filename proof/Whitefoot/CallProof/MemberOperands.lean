@@ -145,7 +145,7 @@ def OperandMatch (prog : Prog T K) (c : Started SiteCode) (r : Realization T Sou
     (m : Machine SourcePt) (z : Strand SourcePt) (fr : Frame SourcePt)
     (fn : String) (i : Nat) (b : BodyView T) (n : Nat) (a : Access) : Prop :=
   ∀ store evs ctl, execRow z.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
-    ((RowEvent.accesses evs)[n]?).map (rowStamp c m.store store z fr z.frames.tail ctl).access = some a →
+    ((RowEvent.accesses evs)[n]?).map (rowStamp c m store z fr z.frames.tail ctl).access = some a →
     ∀ S, rowStoreBefore c m z fr n = some S →
     PassedIn (r.states fn i).openedNames S fr.act a.place → ¬ CopyRoot a.place.root →
     (∃ X ∈ nodeContributes prog b i, (∃ y, X.path.root = .refParam y) ∧
@@ -165,7 +165,7 @@ def SummaryOperand (prog : Prog T K) (c : Started SiteCode) (r : Realization T S
     (m : Machine SourcePt) (z : Strand SourcePt) (fr : Frame SourcePt)
     (fn : String) (i : Nat) (b : BodyView T) (n : Nat) (a : Access) : Prop :=
   ∀ store evs ctl, execRow z.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
-    ((RowEvent.accesses evs)[n]?).map (rowStamp c m.store store z fr z.frames.tail ctl).access = some a →
+    ((RowEvent.accesses evs)[n]?).map (rowStamp c m store z fr z.frames.tail ctl).access = some a →
     ∀ S, rowStoreBefore c m z fr n = some S →
       PassedIn (r.states fn i).openedNames S fr.act a.place → ¬ CopyRoot a.place.root →
       (∃ X ∈ nodeContributes prog b i, (∃ y, X.path.root = .refParam y) ∧

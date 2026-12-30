@@ -130,7 +130,7 @@ theorem Turn.row (d : Turn c env last m n st) (localRows : RowsStayLocalIn c env
     have safe := d.ok.safe
     rw [origin] at safe
     let b := windowBoundary c m.store store (running st) f fs control
-    obtain ⟨ops, q⟩ := rowQuiet (N := Any) (windowStamp m.store fs b) d.state.roots act safe row src
+    obtain ⟨ops, q⟩ := rowQuiet (N := Any) (rowStamp c m store (running st) f fs control) d.state.roots act safe row src
     rw [← origin] at q
     refine controls m n _ st f fs control _ _ b
       ⟨d, frames, pending, q, ops, d.contextOfWait sites permitted mode pending frames row, ?_⟩ run
