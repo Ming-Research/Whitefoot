@@ -151,7 +151,6 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
       entering.has (entryVerName b.root) = false →
       (∀ n ∈ T.nodes, b.root ∉ n.placeRoots) →
       (∀ r ∈ entering.roots, ∀ d, a.place r.1 = some d → (ms j).store.rootExists d.root = true) →
-      (∀ z : Int, 0 ≤ z → z < 2^64 → typedHeld σ (.owned (.int 64 false z)) (σ.int 64 false) = true) →
       (es[k.index]'L.index).2.head? = some (b.root, Held.owned (.int 64 false (lower + k.index))) ∧
       c.table.lookup {fn := fn.name, pos := site.first, tag := "header"} = some (.header e acts clean) ∧
       c.nexts.lookup {fn := fn.name, pos := site.first, tag := "header"} = none ∧
