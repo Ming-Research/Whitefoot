@@ -1,4 +1,5 @@
 import Fixtures.OverlapStates
+import Whitefoot.ArgumentPaths
 import Fixtures.ReadBodyRows
 import Whitefoot.ReadBodies.Launches
 import Whitefoot.OwnProofs.NamedAnswers
@@ -496,6 +497,18 @@ def handBackTargets : Bool := Id.run do
     | return false
   unless redirected.place == copy && physical == copy.root &&
     sameHeld (moved.root? dest) (some old) && sameHeld (moved.root? physical) (some kept) do
+    return false
+  -- Both values survive the departure test. Only the empty range
+  -- supplies a reference, even though it records no selected elements.
+  let source := Root.binding own "r"
+  let empty := Held.range (Place.binding parent "b").run []
+  let .ok ranged [.access _ none, .access _ none, .refBind root [] _, .access _ none] (.ret []) :=
+    execRow {} row (t.setRoot source (some empty)) [] | return false
+  unless root == dest && (ranged.dropActivation own).holdsReference dest do return false
+  let scalar := Held.owned (.int 64 false 7)
+  let .ok raw [.access _ none, .access _ none, .access _ none] (.ret []) :=
+    execRow {} row (t.setRoot source (some scalar)) [] | return false
+  unless sameHeld (raw.root? dest) (some scalar) && !(raw.dropActivation own).holdsReference dest do
     return false
   return sameHeld (u.root? (.binding parent "r")) (some kept) &&
     sameHeld (u.root? (.binding parent "q")) (some old) && (u.root? (.binding base "r")).isNone
