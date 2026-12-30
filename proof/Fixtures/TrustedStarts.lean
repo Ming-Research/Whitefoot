@@ -194,7 +194,8 @@ theorem keepsFrozen_not_shared_at_reference :
 
 -- The entry copy has a generated name. It inherits the row use of r.
 example : HandleKept keepsFrozen (startWrites (bodyOf readsAfterRelease) keepsFrozen) ([], 0) := by
-  obtain ⟨y, t, param, _, _, kept⟩ := keepsFrozen_startFormed.frozen_source rfl (by decide +kernel)
+  obtain ⟨_, _, y, t, param, _, _, kept⟩ := keepsFrozen_objects.frozen_argument
+    (b := bodyOf readsAfterRelease) rfl keepsFrozen_startFormed rfl (by decide +kernel)
     (x := entryName "r") (h := .ref frozenValue)
       (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) rfl
       (p := frozenValue) (.inl List.mem_cons_self)
@@ -204,6 +205,28 @@ example : HandleKept keepsFrozen (startWrites (bodyOf readsAfterRelease) keepsFr
   · obtain rfl := (Prod.mk.inj eq).1
     exact kept
   · cases (Prod.mk.inj (List.mem_singleton.mp rest)).2
+
+-- A write to field zero may change the caller's value. The original
+-- handle path in field one must still have the declared frozen type.
+example {s t : Store}
+    (held : s.get? (lent "j") = some (.owned (OwnFixture.strct
+      [OwnFixture.boxed (OwnFixture.u 1), .handle ([], 0)])))
+    (edit : RowKept.Edit s t ((lent "j").below [0])) :
+    ∃ e, RowEdit.addressTy OwnFixture.EntryStartTesting.frozenCells t
+        (startRootTy (fun _ => "BoxHandle") (fun _ => "u64")) ((lent "j").below [1]) = some e ∧
+      OwnFixture.EntryStartTesting.frozenCells.object e = some (.frozen, "u64") := by
+  have check : startCheck OwnFixture.EntryStartTesting.frozenCells
+      (bodyOf (readsAfterField 0 (OwnFixture.boxed (OwnFixture.u 2)))) lendsPart
+      (fun _ => "BoxHandle") (fun _ => "u64") = true := by decide +kernel
+  have typed := (checked_start check (one_walk rfl)).2.2
+  have safe : RowKept.Protected ((lent "j").below [0]) ((lent "j").below [1]) :=
+    RowKept.protect (fun _ => Nat.le_refl 1)
+  have same := edit.walk safe OwnFixture.EntryStartTesting.frozenCells [1] (lent "j") "BoxHandle" rfl
+  exact HandleOrigin.caller_frozen_address typed (x := "j") (path := [1]) (i := 0)
+    (s := t) (rt := startRootTy (fun _ => "BoxHandle") (fun _ => "u64"))
+    (v := OwnFixture.strct [OwnFixture.boxed (OwnFixture.u 1), .handle ([], 0)])
+    (obj := ⟨.frozen, 1, OwnFixture.u 5, releaseWalk OwnFixture.cells "u64"⟩)
+    List.mem_cons_self rfl rfl rfl rfl (same.symm.trans (RowKept.walk_owned held _ _ _))
 
 -- Only q is written. Initial formation of the copy requires no protection
 -- against that write, which covers the caller's sole handle.
@@ -224,6 +247,55 @@ example : HandleKept (lendsBoth []) [] ([], 0) ∧ lent "k" ∈ startWrites writ
     exact kept
   · obtain rfl := (Prod.mk.inj (List.mem_singleton.mp rest)).1
     exact absurd which (by decide +kernel)
+
+namespace FrozenSupport
+
+-- Both dependencies survive an empty element list. The two caller handles
+-- point to different kinds of contents, a byte storage and a key set.
+private def cells : TypeCells String :=
+  { OwnFixture.cells with object := fun t =>
+      if t == "Shared" then some (.frozen, "Slots<u8>")
+      else if t == "Shared<u8>" then some (.frozen, "KeySet") else none }
+
+private def keys : Place := ⟨.frozen ([], 1), []⟩
+private def rangeArg (q : Place) : Held := .range frozenValue.run [] [q]
+private def body : Body String := { params := [("r", "Range<u8>", .ref)], row := [OwnFixture.rowReads "r"] }
+private def input (q : Place) : EntryStart :=
+  { args := [("r", rangeArg q), (entryName "r", rangeArg q)]
+    caller := [("a", .handle ([], 0)), ("b", .handle ([], 1))]
+    objects := [⟨.frozen, 1, OwnFixture.storage 1 1 0 [some (.int 8 false 4)], releaseWalk cells "Slots<u8>"⟩,
+      ⟨.frozen, 1, noKeys (OwnFixture.u 4), releaseWalk cells "KeySet"⟩] }
+
+private def ct (x : String) := if x == "a" then "Shared" else "Shared<u8>"
+private def ot (i : Nat) := if i == 0 then "Slots<u8>" else "KeySet"
+
+#guard !startCheck cells body (input frozenValue) ct ot
+
+private theorem formed : StartFormed cells (some body) (input keys) := by
+  refine startFormed_of_check (callerTy := ct) (objectTy := ot) (by decide +kernel) ?_
+  intro i x get
+  match i with
+  | 0 | 1 => cases get; rfl
+  | _ + 2 => cases get
+
+private theorem supported {p : Place} {o : ObjId} (part : p ∈ (rangeArg keys).support.places)
+    (root : p.root = .frozen o) :
+    HandleKept (input keys) (startWrites body (input keys)) o ∧
+    ∃ obj, (Machine.start (⟨{ prog := [body] }, input keys, formed.formed⟩ : Started OwnFixture.Lowered) :
+      Machine OwnFixture.Pt).obj? o = some obj ∧ obj.kind = .frozen := by
+  have arg : (entryName "r", rangeArg keys) ∈ (input keys).args := List.mem_cons_of_mem _ List.mem_cons_self
+  obtain ⟨y, t, param, _, _, kept⟩ := formed.frozen_source rfl (by decide +kernel) arg rfl (.inr part) root
+  obtain rfl := (Prod.mk.inj (List.mem_singleton.mp param)).1
+  have admits := formed.formed.refs _ arg p (.inr part)
+  rw [root] at admits
+  exact ⟨kept, StackOrder.frozen_at_start admits⟩
+
+example : HandleKept (input keys) (startWrites body (input keys)) ([], 0) ∧
+    HandleKept (input keys) (startWrites body (input keys)) ([], 1) :=
+  ⟨(supported (p := frozenValue) List.mem_cons_self rfl).1,
+    (supported (p := keys) (List.mem_cons_of_mem _ List.mem_cons_self) rfl).1⟩
+
+end FrozenSupport
 
 namespace InitialObjects
 
@@ -454,12 +526,42 @@ private def scalarBalance : Bool := Id.run do
   let some last := ms.getLast? | return false
   let o : ObjId := ([], 0)
   return handlesGiven first.trace o == 1 && handlesEnded first.trace o == 0 &&
-    storeHandles first.store == [o] && last.ended == some (.owned (OwnFixture.u 0)) &&
+    storeHandles first.store == [o] && last.ended == some [.owned (OwnFixture.u 0)] &&
     handlesGiven last.trace o == 1 && handlesEnded last.trace o == 0 &&
     (stateHandles last.store).isEmpty && input.callerHandles last.store == [o] &&
-    OwnFixture.endedOrKept last.trace last.store (last.objects.map Prod.fst) input
+    OwnFixture.endedOrKept last.trace last.store (last.objects.map Prod.fst) input (returnedHandles last.ended)
 
 #guard scalarBalance
+
+namespace ReturnedFrozen
+
+open OwnFixture
+
+-- The caller keeps one handle and passes two more of the same object.
+-- A status precedes both returned handles.
+private def input : EntryStart :=
+  { args := [("a", .owned (.handle ([], 0))), ("b", .owned (.handle ([], 0)))]
+    caller := [("k", .handle ([], 0))]
+    objects := [⟨.frozen, 3, u 7, releaseWalk OwnFixture.cells "u64"⟩] }
+
+private def program : Lowered :=
+  { prog := [{ params := [("a", "Shared", .own), ("b", "Shared", .own)]
+               results := ["Status", "Shared", "Shared"]
+               nodes := [nd [.ret [.leaf (lit (status 0)), .leaf (mv (B "a")), .leaf (mv (B "b"))] none] []] }] }
+
+#guard startCheck EntryStartTesting.frozenCells (bodyOf program) input (fun _ => "Shared") (fun _ => "u64")
+#guard
+  let m := ran program input
+  let o : ObjId := ([], 0)
+  let h := Held.owned (.handle o)
+  let balance := fun vs => endedOrKept m.trace m.store (m.objects.map Prod.fst) input (returnedHandles vs)
+  m.ended == some [.owned (status 0), h, h] && returnedHandles m.ended == [o, o] &&
+    input.callerHandles m.store == [o] && handlesGiven m.trace o == 3 && handlesEnded m.trace o == 0 &&
+    balance m.ended && !balance (some [.owned (status 0), h]) && !balance (some [.owned (status 0), h, h, h])
+
+#guard handlesOf program input == (true, [0, 0])
+
+end ReturnedFrozen
 
 private def handleInput : EntryStart :=
   { args := [("h", .owned (.handle ([], 0)))]

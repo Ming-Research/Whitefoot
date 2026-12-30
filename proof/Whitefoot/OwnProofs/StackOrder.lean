@@ -11,9 +11,9 @@ import Whitefoot.Reachability
 /-!
 # Stack order for the waiting frames of block F
 
-Activations of one origin are ordered by number. A start passes only
-values, so references in a binding can name only bindings of the same
-origin at most as new as that activation, constants, shared state or frozen values
+Activations of one origin are ordered by number. An entry reference can
+name caller storage, a constant or a registered frozen object. A reference
+in a binding can also name shared state opened by an atomic statement
 (`Refs`). Entry copies can name only strictly older bindings. On one strand the frames share an origin and their numbers fall from the top, and each saved
 destination lies strictly below its frame's activation (`Frames`). A row
 forms its references in the snapshot of its row before their first access,
@@ -1922,6 +1922,14 @@ private theorem inv_set [Named] {low : Nat} {m u : Machine P} {xs : List (Strand
   · subst eq'
     exact ⟨_, hz, g, rest, frames, act, mem⟩
 
+/-- The object of an admitted frozen target, range base or selector is
+already in the initial registry, with its actual kind. -/
+theorem frozen_at_start [Code C P] {c : C} {o : ObjId}
+    (admits : (Code.entryStart (P := P) c).admits (.frozen o)) :
+    ∃ obj, (Machine.start c : Machine P).obj? o = some obj ∧ obj.kind = .frozen := by
+  obtain ⟨i, x, rfl, get, kind⟩ := admits
+  exact ⟨_, Machine.start_obj?_of_get get, kind⟩
+
 private theorem inv_start [Named] [Code C P] (law : ord.Lawful) (root : ord.home [] = []) (c : C)
     (registered : ∀ o, (Machine.start c : Machine P).obj? o ≠ none → Named.admits o) :
     Inv (Code.entryStart (P := P) c).act.2 ord (Machine.start c : Machine P) := by
@@ -1949,9 +1957,9 @@ private theorem inv_start [Named] [Code C P] (law : ord.Lawful) (root : ord.home
       | word o => rw [at_] at admits; exact admits.elim
       | frozen o =>
         rw [at_] at admits
-        obtain ⟨i, y, rfl, get, _⟩ := admits
+        obtain ⟨_, present, _⟩ := frozen_at_start admits
         refine ⟨Named.of_admits _ (registered _ ?_), by simp [outsideAct, at_]⟩
-        rw [Machine.start_obj?_of_get get]
+        rw [present]
         exact Option.some_ne_none _
     refine ⟨_, x, rfl, ⟨fun q hq => (older q (.inl hq)).1, fun b hb => (older b (.inr ?_)).1⟩,
       fun q hq => (older q (.inr (List.mem_append_right _ hq))).1,
