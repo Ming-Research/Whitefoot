@@ -21,6 +21,16 @@ archive `spec/kernel-spec-<version>.md` marks a milestone: a copy of the active
 file added by a change that edits no rule. The earlier procedure archived the
 outgoing version with every amendment; git holds the rest of the history.
 
+## 2026-12-27 Atomic guards may use the held states' invariants
+
+Rules: changed STATE-2
+
+Summary: Each state's type invariants now enter when the statement takes hold of the state, before it evaluates the guard. The guard's own relation still enters at block entry. The owner chose this in #2123 because the statement already holds the states during the test, so a guard can index by a field the invariant bounds without repeating the bounds check.
+## 2026-12-28 marks, operand reads, constant domain atoms and appended slots
+
+Rules: changed DER-1, OP-17, MSR-3, WIN-2, PAR-1, PAR-4
+
+Summary: Five statements the text left unclear are written out. PAR-4 admits a member's read of a cell that its members accumulate only as the old value one of that member's accumulating writes takes, so a cell accumulated by a mark, whose writes take no old value, is never read, and a read after an accumulating write that nothing uses is not admitted either; PAR-4 alone says which accesses accumulate a cell, a call's read and write among them for PAR-2's permission, and PAR-1 cites it. DER-1 counts as a read already in the problem one that the operands of a row's value come down to. OP-17's constant domain atom has its value in a fact as in an obligation. WIN-2 says that an effect row's `r.next` stands for every slot successive appends fill, as `r.last` does for removals. MSR-3 cites REL-5, which rejects an entry former outside a postcondition. Selection ground: the compiler's checker already gives no permission to the unused read of a marked cell or after a sum, and an overlapped member's copy of a marked cell holds no value to read; a computed truth value's operands name the reads a range clause is about.
 ## 2026-12-28 Compare steps below separate selections of all
 
 Rules: changed OWN-7

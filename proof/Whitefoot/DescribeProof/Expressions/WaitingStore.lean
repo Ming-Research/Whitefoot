@@ -42,18 +42,18 @@ private theorem next_whole {st : State σ} {v : SValuation} {a b : ArrivalAt σ}
     obtain ⟨_, _, _, _, _, _, _, _, _, _, same, _⟩ := took
     exact .inl (congrFun same.2.1 r)
   | atomic root ver ty site =>
-    obtain ⟨q, ⟨placed, _⟩, _, _, _, other, _, _, _, _, _, _, path⟩ := took
+    obtain ⟨q, ⟨placed, _⟩, _, _, _, other, _, _, _, _, _, _, path, _⟩ := took
     by_cases eq : r = root
     · subst r
       cases Option.some.inj (placed.symm.trans at_)
       exact .inr path
     · exact .inl (other r eq)
   | declare x root val ver =>
-    obtain ⟨q, placed, _, _, _, other, _, _, _, _, path, _⟩ := took
+    obtain ⟨q, placed, _, _, _, other, _, _, _, _, path⟩ := took
     by_cases eq : r = root
     · subst r
       cases Option.some.inj (placed.symm.trans at_)
-      exact .inr path
+      exact .inr path.1
     · exact .inl (other r eq)
   | branch => rw [took.2.2]; exact .inl rfl
   | _ => rw [took.1]; exact .inl rfl
@@ -111,23 +111,23 @@ private theorem one {st : State σ} {v : SValuation} {a b : ArrivalAt σ} {act :
   | branch => rw [took.2.2]; exact ⟨fun _ h => h, fun _ _ => rfl⟩
   | _ => rw [took.1]; exact ⟨fun _ h => h, fun _ _ => rfl⟩
 
-private theorem installed_rest {act : Act σ} {acts : List (Act σ)} (once : ((act :: acts).filterMap installed).Nodup) :
-    (acts.filterMap installed).Nodup := by
+private theorem installed_later {act : Act σ} {acts : List (Act σ)} {r : String}
+    (mem : r ∈ acts.filterMap installed) : r ∈ (act :: acts).filterMap installed := by
+  obtain ⟨y, hy, eq⟩ := List.mem_filterMap.mp mem
+  exact List.mem_filterMap.mpr ⟨y, List.mem_cons_of_mem _ hy, eq⟩
+
+private theorem installed_once {act : Act σ} {acts : List (Act σ)}
+    (once : ((act :: acts).filterMap installed).Nodup) : (acts.filterMap installed).Nodup := by
   cases h : installed act with
   | none => simpa [List.filterMap_cons, h] using once
   | some r =>
     simp [h] at once
     exact once.2
 
-private theorem installed_later {act : Act σ} {acts : List (Act σ)} {r : String} (mem : r ∈ acts.filterMap installed) :
-    r ∈ (act :: acts).filterMap installed := by
-  obtain ⟨y, hy, eq⟩ := List.mem_filterMap.mp mem
-  exact List.mem_filterMap.mpr ⟨y, List.mem_cons_of_mem _ hy, eq⟩
-
-/-- One act more before a prefix that `prefix_store` speaks of. -/
-private theorem prefix_more {st : State σ} {act : Act σ} {acts : List (Act σ)} {a mid b : ArrivalAt σ} {v : SValuation}
-    (took : ActTaken σ st v a mid act) (safe : permitted act) (refs : Referents st) (places : v.place = a.place)
-    (once : ((act :: acts).filterMap installed).Nodup) {q : Place}
+/-- What the later acts keep of a read and of the places, one act earlier. -/
+private theorem extend {st : State σ} {v : SValuation} {act : Act σ} {acts : List (Act σ)} {a mid b : ArrivalAt σ}
+    (took : ActTaken σ st v a mid act) (safe : permitted act) (refs : Referents st)
+    (places : v.place = a.place) (once : ((act :: acts).filterMap installed).Nodup) (q : Place)
     (away : ∀ r ∈ (act :: acts).filterMap installed, ∀ p, b.place r = some p → q.root ≠ p.root)
     (later : Whole mid → (∀ h, b.store.get? q = some h → mid.store.get? q = some h) ∧
       ∀ r, r ∉ acts.filterMap installed → b.place r = mid.place r) (whole : Whole a) :
@@ -159,15 +159,15 @@ theorem prefix_store {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ}
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     obtain ⟨⟨_, v, batch, hv, cover, _, took, _⟩, later⟩ := ih
       (StateProof.Identities.perform_ok laws wf formed.1).2 formed.2 (perform_referents laws wf formed.1 refs)
-      (fun y hy => safe y (List.mem_cons_of_mem _ hy)) (installed_rest once)
+      (fun y hy => safe y (List.mem_cons_of_mem _ hy)) (installed_once once)
       (fun r hr => away r (installed_later hr)) witness
-    exact ⟨⟨v, hv⟩, prefix_more took (safe act List.mem_cons_self) refs cover.2.1 once away later⟩
+    exact ⟨⟨v, hv⟩, extend took (safe act List.mem_cons_self) refs cover.2.1 once q away later⟩
   | known st act acts a mid b inputs _ _ out _ _ _ ih =>
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     obtain ⟨⟨_, ⟨v, batch, hv, cover, _, took, _⟩, _⟩, later⟩ := ih
       (StateProof.Identities.perform_ok laws wf formed.1).2 formed.2 (perform_referents laws wf formed.1 refs)
-      (fun y hy => safe y (List.mem_cons_of_mem _ hy)) (installed_rest once)
+      (fun y hy => safe y (List.mem_cons_of_mem _ hy)) (installed_once once)
       (fun r hr => away r (installed_later hr)) witness
-    exact ⟨⟨v, hv⟩, prefix_more took (safe act List.mem_cons_self) refs cover.2.1 once away later⟩
+    exact ⟨⟨v, hv⟩, extend took (safe act List.mem_cons_self) refs cover.2.1 once q away later⟩
 
 end Kernel.DescribeProof.WaitingCuts

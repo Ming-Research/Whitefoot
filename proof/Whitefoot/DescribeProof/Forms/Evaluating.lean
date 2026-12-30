@@ -522,6 +522,10 @@ theorem place_evaluated {rd : ActReads σ} {fuel : Nat} {name : String} {p : Tre
     (h : placeActs rd name fuel p = some (acts, q)) : Evaluated acts :=
   (walks_evaluated rd fuel).place name p _ h
 
+theorem atom_operands {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree} {acts : List (Act σ)}
+    (h : atomActs rd name fuel a = some (acts, x)) : OperandActs acts :=
+  (operand_walks rd fuel).atom name a _ h
+
 theorem atom_evaluated {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree} {acts : List (Act σ)}
     (h : atomActs rd name fuel a = some (acts, x)) : Evaluated acts :=
   (walks_evaluated rd fuel).atom name a _ h

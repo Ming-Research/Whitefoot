@@ -131,7 +131,8 @@ theorem walks_consume {P : Type} (r : StrandReach) (t : Store) (p : Place) :
 
 /-! ## The row beside the arrival -/
 
-variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R} {permits : HostPermits}
+variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed} {w : Witness R}
+    {permits : HostPermits}
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
   {acc : List RowEvent} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)} {E : Prop}
 

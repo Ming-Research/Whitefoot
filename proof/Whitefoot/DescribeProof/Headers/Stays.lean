@@ -58,7 +58,7 @@ theorem acts_constants {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt �
     obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_
     obtain ⟨_, _, one⟩ := here v holds covers
     exact constantsKept_trans (act_constants one) (ih some_)
-  | known st act acts a a' a'' prior _ _ out _ here rest ih =>
+  | known st act acts a a' a'' prior y h out _ here rest ih =>
     obtain ⟨⟨w, from_, _⟩, _⟩ := acts_back rest some_
     obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_.1
     obtain ⟨_, _, one, _⟩ := here v holds covers
@@ -93,7 +93,7 @@ theorem acts_place {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ} {
     obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_
     obtain ⟨_, _, one⟩ := here v holds covers
     exact ih some_ (fun z mem => off z (List.mem_cons_of_mem _ mem)) (act_place one (off _ List.mem_cons_self) at_)
-  | known st act acts a a' a'' prior _ _ out _ here rest ih =>
+  | known st act acts a a' a'' prior y h out _ here rest ih =>
     obtain ⟨⟨w, from_, _⟩, _⟩ := acts_back rest some_
     obtain ⟨v, holds, covers, _⟩ := fromAct_keeps from_.1
     obtain ⟨_, _, one, _⟩ := here v holds covers

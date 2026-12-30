@@ -171,9 +171,10 @@ theorem row_named {s e : Tree} (mem : e ∈ rowExprs s) : s.prod ≠ "" ∧ s.pr
   simp only [guardNames, List.mem_cons, List.not_mem_nil, or_false] at guard
   rcases guard with guard | guard | guard <;> simp [rowExprs, guard] at mem
 
-/-- A statement of the source, where a `let` binds one name, with an expression of
-its row, has one of the shapes. -/
-theorem row_kids {s e : Tree} (grown : Grown s) (form : s.prod = "let_stmt" → formOf s = none) (mem : e ∈ rowExprs s)
+/-- A statement of the source that binds one name, with an expression of its row,
+has one of the shapes. -/
+theorem row_kids {s e : Tree} (grown : Grown s) (form : s.prod = "let_stmt" → formOf s = none)
+    (mem : e ∈ rowExprs s)
     (single : s.prod = "return_stmt" → s.kids.filter (·.prod == "expr") = [e]) : RowKids e s := by
   have whole : ∀ {p : String}, p ≠ "" → s.prod = p → s = .node p s.kids := fun {p} some_ is => by
     cases s with

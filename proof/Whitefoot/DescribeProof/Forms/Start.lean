@@ -338,6 +338,14 @@ theorem source_or_blocked (h : Here R src m prior s f strand fn s0 st0 inputs)
     · exact fun why ran owner => ((prep _ _).2 why ran owner).elim
   · exact (ph.1 phase).elim
 
+theorem later (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (first : f.point.phase ≠ 0) (header : f.point.phase ≠ 2) :
+    Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act := by
+  rcases h.shape with source | ⟨phase, _⟩ | ⟨phase, _⟩
+  · exact source
+  · exact absurd phase first
+  · exact absurd phase header
+
 theorem reach_plain (h : Here R src m prior s f strand fn s0 st0 inputs) : strand.reach.redirect = [] := by
   unfold Strand.reach
   split <;> exact h.plain

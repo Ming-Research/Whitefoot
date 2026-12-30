@@ -35,7 +35,7 @@ private theorem batch_back {σ : StateSetting} (laws : StateLaws σ) {st : State
     obtain ⟨u, from_, keep, _⟩ := ih next formed.2 w hw
     obtain ⟨v, hv, covers, first⟩ := fromAct_keeps from_
     exact ⟨v, hv, Identities.keeps_trans first (Identities.keeps_down wf next sub keep), fun _ => covers⟩
-  | known st act acts a a' b before _ _ after _ _ _ ih =>
+  | known st act acts a a' b before x h after _ _ _ ih =>
     intro wf formed w hw
     simp only [State.actsFormed, Bool.and_eq_true] at formed
     obtain ⟨sub, next⟩ := Identities.perform_ok laws wf formed.1

@@ -348,11 +348,10 @@ theorem acts_good (laws : StateLaws σ) (parts : PartsOnly cs) {acts : List (Act
     obtain ⟨adds, wt⟩ := perform_addsWF laws wf act one
     exact ih wt more (adds.kept.has hold) (fun x mem => values x (List.mem_cons_of_mem _ mem))
       (act_good laws wf one hold (values act List.mem_cons_self) parts good)
-  | known st act acts a a' a'' prior _ _ out _ _ _ ih =>
+  | known st act acts a a' a'' prior x h out _ _ _ ih =>
     obtain ⟨one, more⟩ := RootTypes.formed_cons formed
     obtain ⟨adds, wt⟩ := perform_addsWF laws wf act one
-    refine ih wt more (adds.kept.has hold) (fun x mem => values x (List.mem_cons_of_mem _ mem)) ?_
-    intro v from_
-    exact act_good (b := a') laws wf one hold (values act List.mem_cons_self) parts good v from_.1
+    exact ih wt more (adds.kept.has hold) (fun y mem => values y (List.mem_cons_of_mem _ mem))
+      (fun v from_ => act_good laws wf one hold (values act List.mem_cons_self) parts good v from_.1)
 
 end Kernel.DescribeProof.Headers

@@ -169,7 +169,7 @@ theorem read_before {st : State σ} (laws : StateLaws σ) (wf : st.WellFormed = 
       whole_named laws wf formed.1 own version covered place here valid
     exact ⟨h, here, valid, rootless_kept laws tail (perform_wf transfersExtend laws wf formed.1).2 formed.2 roots
       (x := name) (h := h) (fun w from_ _ => (named w from_).1) v holds covers⟩
-  | known _ _ _ _ b _ _ y g _ _ _ tail =>
+  | known _ _ _ _ b _ _ _ _ _ _ _ tail =>
     obtain ⟨⟨_, ⟨⟨u, batch, _, first, fresh, one, _⟩, _⟩, _⟩, _⟩ := acts_back tail ⟨v, holds, covers⟩
     obtain ⟨h, here⟩ := stored laws wf formed.1 own version (coversUnder_supply batch fresh first) place one
     obtain ⟨eq, _, _, valid, _⟩ := one

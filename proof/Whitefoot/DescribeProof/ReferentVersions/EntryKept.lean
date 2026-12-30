@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.Taken
 import Whitefoot.DescribeProof.EntryArguments
 import Whitefoot.DescribeProof.KnownReferents.Proved
 import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
@@ -106,12 +107,13 @@ theorem unplaced_kept {st : State σ} {acts : List (Act σ)} {a b : ArrivalAt σ
     (taken : ActsTaken σ st acts a b prior out) (some_ : ∃ v, out v) :
     (∃ v, prior v) ∧ b.entry = a.entry ∧
       ∀ r, (∀ act ∈ acts, FormsProof.placed act ≠ some r) → b.place r = a.place r := by
-  induction taken with
-  | nil => exact ⟨some_, rfl, fun _ _ => rfl⟩
-  | cons st act acts a a' a'' prior out here rest ih =>
-    obtain ⟨⟨w, from_⟩, entry', place'⟩ := ih some_
-    obtain ⟨v, holds, covers, _⟩ := FormsProof.fromAct_keeps from_
-    obtain ⟨batch, _, one⟩ := here v holds covers
+  induction acts generalizing st a prior with
+  | nil => cases taken; exact ⟨some_, rfl, fun _ _ => rfl⟩
+  | cons act acts ih =>
+    obtain ⟨mid, inputs, first, rest⟩ := FormsProof.taken_split [act] (ys := acts) taken
+    obtain ⟨⟨w, from_⟩, entry', place'⟩ := ih rest
+    obtain ⟨v, holds, covers, _⟩ := FormsProof.fromAct_keeps (FormsProof.from_one first w from_)
+    obtain ⟨batch, _, one⟩ := FormsProof.prepare_one first v holds covers
     obtain ⟨entry, _, place⟩ := FormsProof.act_keeps one
     refine ⟨⟨v, holds⟩, entry'.trans entry, fun r none_ => ?_⟩
     exact (place' r fun x hx => none_ x (List.mem_cons_of_mem _ hx)).trans (place r (none_ act List.mem_cons_self))

@@ -149,15 +149,16 @@ theorem FixedUse.back (use : FixedUse (R := R) (src := src) st acts r d) (laws :
       exact live
     | cons act post ih =>
       intro eq c held before _ rest over given
-      obtain ⟨e, mid, first, after⟩ := taken_split [act] (ys := post) over
+      obtain ⟨e, mid, first, after⟩ := FormsProof.taken_split [act] (ys := post) over
       have split : acts = (pre ++ [act]) ++ post := by rw [eq, List.append_assoc]; rfl
       have state : st.applyAll (pre ++ [act]) = (st.applyAll pre).perform act := by
         rw [State.applyAll_append]
         rfl
       obtain ⟨⟨w, from_⟩, _⟩ := unplaced_kept after given
-      have since := ih (pre ++ [act]) split e mid (before.append first) ⟨w, from_⟩ rest
+      have since := ih (pre ++ [act]) split e mid
+        (before.append first) ⟨w, from_⟩ rest
         (by rw [state]; exact after) given
-      obtain ⟨u, batch, holds, cover, fresh, one, _⟩ := from_one first w from_
+      obtain ⟨u, batch, holds, cover, fresh, one, _⟩ := FormsProof.from_one first w from_
       have full := coversUnder_supply batch fresh cover
       obtain ⟨formal, root, plain⟩ := use.roots pre (act :: post) eq
       obtain ⟨_, next, _⟩ := use.roots (pre ++ [act]) post split
