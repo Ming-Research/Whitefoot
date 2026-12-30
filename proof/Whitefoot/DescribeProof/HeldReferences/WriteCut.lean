@@ -212,6 +212,30 @@ private theorem plain_region_head {r : RowRegion} (plain : r.measured = false)
         | cons step tail => cases step <;> simp [RowRegion.region]
       | _ => simp [RowRegion.region]
 
+private theorem whole_of_selected_write {σ : StateSetting} {ty : σ.Ty} {c : Held}
+    {path : RowPath} {r : RowRegion} (plain : r.measured = false)
+    (cut : ReferentVersions.CutSelects σ ty c (r.region (fun _ => none)) path)
+    (front : ∀ q ks, c = .ref q ks → match r.region (fun _ => none) with
+      | .field _ :: _ | .payload _ _ :: _ => False
+      | _ => True) : path.steps = [] := by
+  have noMeasure := plain_region_head plain
+  cases c with
+  | owned => exact False.elim cut
+  | range =>
+    rcases cut with whole | ⟨m, rest, eq⟩
+    · exact whole
+    · exact (noMeasure m rest eq).elim
+  | ref q ks =>
+    specialize front q ks rfl
+    change ReferentVersions.CutAt σ ty (r.region (fun _ => none)) path.steps at cut
+    generalize r.region (fun _ => none) = obs at cut front noMeasure
+    generalize path.steps = steps at cut ⊢
+    cases cut with
+    | stop => rfl
+    | field => exact False.elim front
+    | payload => exact False.elim front
+    | measure => exact (noMeasure _ _ rfl).elim
+
 /-- A projected run needs only a non-measure declaration. For a
 single reference the dynamic selection must precede any field or
 payload to force a cut at the root. -/
