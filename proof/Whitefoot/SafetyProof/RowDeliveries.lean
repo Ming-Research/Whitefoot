@@ -64,18 +64,19 @@ theorem realizedBefore_of_memberFree [PointReading P] {R : Realized C P Ty}
 
 variable {table : TypeTable} {number : Ty → Nat} {valid : Ty → Prop} {decision : Ty}
 
+omit [Code C P] in
 /-- The control identifies the object kind and checks the initial
 value. The last sharing event identifies the content type of that
 same declaration [SHARE-3]. -/
-private theorem wordInitial {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
-    {st : Strand P} {f : Frame P} {store : Store} {es : List RowEvent}
+private theorem wordInitial {tc : TypeCells Ty} {prog : OwnProgram Ty}
+    {nodes : NodeMap P Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat}
+    {val : Valuation} {initial store : Store} {before : Nat → Option Store}
+    {act : ActId} {frames : List (Frame P)} {es : List RowEvent}
     {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : P}
-    (agree : HandleTypeAgreement R.tc table number valid decision)
-    (real : R.RealizesOn (R.UpTo m) (R.Crossed m)) (running : R.Running m s st f)
-    (row : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] =
-      .ok store es (.create .word walk value dest next)) : value.handles.isEmpty = true := by
-  obtain ⟨fn, j, _, hz⟩ := realizes_at real running (fun _ => .inr ⟨trivial, rfl⟩)
-  rw [row] at hz
+    (agree : HandleTypeAgreement tc table number valid decision)
+    (typedCalls : callsTyped tc prog = true)
+    (hz : stepRealizes tc val prog nodes pr fn j initial act before frames
+      (.ok store es (.create .word walk value dest next)) = true) : value.handles.isEmpty = true := by
   obtain ⟨cx, a, node, atNode, acts, _⟩ := stepRealizes_ok hz
   obtain ⟨b, body, _, found, rfl⟩ := nodeAt?_some atNode
   have ctl := (Bool.and_eq_true_iff.mp acts).2
@@ -89,14 +90,14 @@ private theorem wordInitial {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
     obtain ⟨⟨tx, mode⟩, named, kind⟩ := HostCalls.option_any creation.1.1.1.1
     obtain ⟨⟨k, content⟩, obj, isWord⟩ := HostCalls.option_any kind
     change b.decl? x = some (tx, mode) at named
-    change R.tc.object tx = some (k, content) at obj
+    change tc.object tx = some (k, content) at obj
     have same : k = .word := beq_iff_eq.mp isWord
     subst k
-    have typed := (callsTyped_at real.2.2.2.1 body (List.mem_of_getElem? found)
+    have typed := (callsTyped_at typedCalls body (List.mem_of_getElem? found)
       (Ev.mem_of_getLast? lastEvent)).1
     simp only [evTyped, named, obj, Option.map_some, Bool.and_eq_true, beq_iff_eq,
       Option.some.injEq] at typed
-    have fit : fitsTy R.tc t value = true := creation.1.1.2
+    have fit : fitsTy tc t value = true := creation.1.1.2
     have contentType : content = t := typed.2.1
     rw [← contentType, agree.word _ _ obj] at fit
     rw [HandleOrigin.decision_empty agree fit]
@@ -122,7 +123,9 @@ theorem deliveries {R : SeqRun C P Ty} (past : RealizedBefore R z)
         look, pending, mode, callers, frames⟩
     refine receives (HostCalls.supplied_at real running live row (fun _ => .inr ⟨trivial, rfl⟩)) ?_
     rintro walk value dest next rfl
-    exact wordInitial agree real running row
+    obtain ⟨fn, j, _, hz⟩ := realizes_at real running (fun _ => .inr ⟨trivial, rfl⟩)
+    rw [row] at hz
+    exact wordInitial agree real.2.2.2.1 hz
   · intro u v st k dest writes next reach move rest look mode
     obtain ⟨here, real⟩ := past u v _ reach move rest
     exact (HostCalls.supplied_waiting real here (List.mem_of_find?_eq_some look) mode
