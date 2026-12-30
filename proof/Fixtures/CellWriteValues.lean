@@ -16,6 +16,8 @@ def twice : Row Nat :=
 
 def unchanged : Row Nat := .claim target (fun _ => none) (fun _ => .finish (.goto 0))
 
+def changed : Row Nat := .claim target (fun _ => some (value 3)) (fun _ => .finish (.goto 0))
+
 def observe (row : Row Nat) : Option (List (Option Held) × Option Held) :=
   match execRow {} row initial [] with
   | .ok t es _ =>
@@ -26,11 +28,25 @@ def observe (row : Row Nat) : Option (List (Option Held) × Option Held) :=
 
 #guard observe twice == some ([none, none], some (value 2))
 #guard observe unchanged == some ([none], some (value 0))
+#guard observe changed == some ([some (value 3)], some (value 3))
 
 def after (i : Int) : Store := initial.setRoot target.root (some (value i))
 def access : Access := { kind := .write, place := target }
 def record : RowEvent := .access access none
 def second : Row Nat := .write target (value 2) (.finish (.goto 0))
+
+theorem claimPut : ∃ w, Kernel.CellWriteValues.Installs changed initial
+    { access with claim := true } w ∧ initial.put target w = some (after 3) ∧
+    w = some (value 3) := by
+  have move : RowAdvance {} changed initial { access with claim := true }
+      [.access { access with claim := true } (some (value 3))] (.finish (.goto 0)) (after 3) :=
+    .claim (old := value 0) (value := some (value 3)) rfl rfl rfl rfl rfl
+  rcases Kernel.CellWriteValues.effect move with same | ⟨w, installed, put, _⟩
+  · have different : (after 3).get? target ≠ initial.get? target := by decide
+    exact (different (congrArg (fun s : Store => s.get? target) same)).elim
+  · refine ⟨w, installed, put, ?_⟩
+    obtain ⟨_, v, _, eq, hw⟩ := installed
+    exact hw.trans (show some (value 3) = some v from eq).symm
 
 theorem firstEdit : Kernel.CellWriteValues.At {} twice initial (after 2) [record, record]
     (.goto 0) 0 target (some (value 1)) :=

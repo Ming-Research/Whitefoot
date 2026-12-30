@@ -31,10 +31,11 @@ theorem effect (move : RowAdvance r row s a added next t) :
   | read => exact .inl rfl
   | consume ha _ _ put => exact .inr ⟨none, rfl, put, by rw [ha]; rfl, fun _ => by rw [ha]⟩
   | write ha _ put => exact .inr ⟨_, rfl, put, by rw [ha]; rfl, nofun⟩
-  | claim ha _ get update put =>
-    split at put
-    · exact .inl (Option.some.inj put).symm
-    · exact .inr ⟨_, ⟨_, _, get, update, rfl⟩, put, by rw [ha]; rfl, nofun⟩
+  | @claim _ _ _ _ _ old value _ ha _ get update put =>
+    cases value with
+    | none => exact .inl (Option.some.inj put).symm
+    | some v =>
+      exact .inr ⟨some v, ⟨old, v, get, update, rfl⟩, put, by rw [ha]; rfl, nofun⟩
 
 /-- A particular edit in a successful execution. The index in the row's
 records is the length of the prefix, including preceding reference bindings. -/
