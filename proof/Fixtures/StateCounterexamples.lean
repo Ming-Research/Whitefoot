@@ -8674,6 +8674,29 @@ private def relative (k : Nat) : Bool :=
   (fun x => if x == "i" then some 1 else if x == "j" then some 0 else none)
   T.wordStorage (.ref (pl "xs")) (some segments) == some [at' 2]
 
+-- Substitution preserves which dimension the offset selects. Coverage of
+-- successive removals and appends is a separate question [WIN-2].
+private def windowCall : CallInfo cx :=
+  { callee := "edit", values := [("k", "zero")], refs := [("w", "actual")],
+    contract := { params := ["w", "k"], result := "done", requires := [], ensures := [] },
+    result := "out", resultTy := u64, site := "call edit" }
+
+#guard ["last", "filled", "next", "free"].all fun part =>
+  let entry : RowRegion := { path := [], selection := .window part, suffix := [.index "k"] }
+  windowCall.actualWrite id ("w", entry) ==
+    some ("actual", { entry with suffix := [.index "zero"] })
+
+private def firstBelow (part : WinPart) : Option (List Place) := do
+  let cells := { arrayCells with window := fun t => t == gridTy }
+  let store := storeOf [("xs", .owned rows)]
+  let take := selStep cells (fun _ => 0) store
+  let base ← take (.one (pl "xs")) (.part gridTy part)
+  let ty := if part == .last then T.arr u64 else gridTy
+  return (← take base (.index ty 0)).places
+
+#guard firstBelow .last == some [(at' 2).below [Layout.slots, 0]]
+#guard firstBelow .filled == some [at' 0]
+
 end RowStorage
 
 /-! ## EdgeActsCovered: an atomic statement's state placed over another root
