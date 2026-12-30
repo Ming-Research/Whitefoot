@@ -75,26 +75,84 @@ theorem lastInsert {i : Nat} {ts : List Place} {base : RefSupport}
   rw [Array.append_assoc, last] at moved
   exact moved
 
-/-- Keep the original binding or shift the ordinal of the row-local
-bind. Validity on the replayed history is a separate obligation. -/
-theorem Binding.insert {ctx next : Context P} {read : Read} {loan : Loan}
-    {bound : Nat} {es : List RowEvent} (old : Binding ctx read loan bound es)
+private theorem atRight (a b : History) {i : Nat} (ge : a.size ≤ i) :
+    (a ++ b)[i]? = b[i - a.size]? := by
+  rw [← Array.getElem?_toList, Array.toList_append,
+    List.getElem?_append_right (by simpa using ge), Array.length_toList, Array.getElem?_toList]
+
+private theorem atLeft (a b : History) {i : Nat} (lt : i < a.size) :
+    (a ++ b)[i]? = a[i]? := by
+  refine getElem?_of_prefix ?_ lt
+  rw [Array.toList_append]
+  exact ⟨_, rfl⟩
+
+/-- An insertion before a row-local bind cannot end that reference.
+For an earlier bind check every inserted event against the original
+targets, support, scope and state completion. -/
+theorem validInsert {i : Nat} {ts : List Place} {base : RefSupport}
+    (last : lastBind (pre ++ tail) r = some (i, ts, base))
+    (valid : refValid (pre ++ tail) r = true)
+    (away : ∀ e ∈ extra.toList, ∀ us b, e.kind ≠ .refBind r us b)
+    (safe : i < pre.size → ∀ e ∈ extra.toList,
+      OtherSteps.Spares r ts base e ∧ completesState r ts base e = false) :
+    refValid (pre ++ (extra ++ tail)) r = true := by
+  have moved := lastInsert last away
+  simp only [refValid, refValidWith, last, moved, List.all_eq_true, List.mem_filter,
+    List.mem_range, Array.size_append, decide_eq_true_eq] at valid ⊢
+  rintro k ⟨high, low⟩
+  unfold shifted at low
+  by_cases first : k < pre.size
+  · have old := valid k ⟨by omega, by split at low <;> omega⟩
+    rw [atLeft pre tail first] at old
+    rw [atLeft pre (extra ++ tail) first]
+    exact old
+  rw [atRight pre _ (by omega : pre.size ≤ k)]
+  by_cases middle : k - pre.size < extra.size
+  · rw [atLeft extra _ middle]
+    cases found : extra[k - pre.size]? with
+    | none => rfl
+    | some e =>
+      have mem := List.mem_of_getElem? (show extra.toList[k - pre.size]? = some e by
+        rw [Array.getElem?_toList, found])
+      obtain ⟨spares, open_⟩ := safe (by split at low <;> omega) e mem
+      simp only [open_, Bool.not_false, Bool.true_and]
+      cases inv : invEvOf (fun _ => none) e with
+      | none => rfl
+      | some ev =>
+        obtain ⟨targets, support, scope⟩ := spares ev inv
+        rw [targets, support, scope]
+        rfl
+  have old := valid (k - extra.size) ⟨by omega, by split at low <;> omega⟩
+  rw [atRight extra _ (Nat.le_of_not_gt middle),
+    show k - pre.size - extra.size = k - extra.size - pre.size by omega]
+  rw [atRight pre _ (by omega : pre.size ≤ k - extra.size)] at old
+  exact old
+
+/-- The read is repeated in its own prefix store. Only its binding
+root and result, not the whole store, must agree. -/
+theorem Binding.insert {ctx next : Context P} {read replay : Read} {loan : Loan}
+    {bound : Nat} {es es' : List RowEvent} (old : Binding ctx read loan bound es)
     (frame : next.frame.act = ctx.frame.act)
-    (prefix : history next es = pre ++ (extra ++ tail))
+    (place : replay.access.place = read.access.place) (result : replay.result = read.result)
+    (prefix : history next es' = pre ++ (extra ++ tail))
     (original : history ctx es = pre ++ tail)
-    (size : (history next read.prior).size = (history ctx read.prior).size + extra.size)
+    (size : (history next replay.prior).size = (history ctx read.prior).size + extra.size)
     (away : ∀ e ∈ extra.toList, ∀ ts b, e.kind ≠ .refBind read.access.place.root ts b)
-    (valid : refValid (history next es) read.access.place.root = true) :
-    Binding next read loan (shifted pre.size extra.size bound) es := by
-  obtain ⟨⟨name, root⟩, value, ⟨ts, targets, last⟩, low, high, _⟩ := old
-  rw [original] at last
-  refine ⟨⟨name, by rw [frame, root]⟩, value, ⟨ts, targets, ?_⟩, ?_, ?_, valid⟩
-  · rw [prefix]
+    (safe : bound < pre.size → ∀ ts, loan.value.targets = some ts → ∀ e ∈ extra.toList,
+      OtherSteps.Spares read.access.place.root ts loan.value.support e ∧
+        completesState read.access.place.root ts loan.value.support e = false) :
+    Binding next replay loan (shifted pre.size extra.size bound) es' := by
+  obtain ⟨⟨name, root⟩, value, ⟨ts, targets, last⟩, low, high, valid⟩ := old
+  rw [original] at last valid
+  refine ⟨⟨name, by rw [place, frame, root]⟩, result.trans value, ⟨ts, targets, ?_⟩, ?_, ?_, ?_⟩
+  · rw [prefix, place]
     exact lastInsert last away
   · unfold shifted
     split <;> omega
   · rw [size]
     unfold shifted
     split <;> omega
+  · rw [prefix, place]
+    exact validInsert last valid away fun before => safe before ts targets
 
 end Kernel.FrozenBorrow
