@@ -1859,6 +1859,7 @@ pub(crate) mod counted {
         pub(crate) activate: usize,
         pub(crate) concrete: usize,
         pub(crate) ordered: usize,
+        pub(crate) order_expansions: usize,
         pub(crate) written: usize,
         pub(crate) diagnostic: usize,
         pub(crate) display_bytes: usize,

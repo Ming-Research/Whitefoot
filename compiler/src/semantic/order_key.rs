@@ -77,6 +77,8 @@ enum Part<'a, T> {
 
 impl<'a, T> Part<'a, T> {
     fn expand(key: &'a OrderKey<T>, stack: &mut Vec<Self>) {
+        #[cfg(test)]
+        super::instance_work::add(|c| c.order_expansions += 1);
         let mut end = key.local.len();
         for (at, child) in key.children.iter().rev() {
             if *at < end {
@@ -168,5 +170,29 @@ mod tests {
             assert_eq!(shared.cmp(&flat), "xababz".cmp(text));
             assert_eq!(flat.cmp(&shared), text.cmp("xababz"));
         }
+    }
+
+    /// Two inventories can share no addresses yet agree through a repeated
+    /// prefix. The last component still decides the comparison.
+    #[test]
+    fn independent_shared_prefixes_are_compared_once_per_level() {
+        fn key(last: char) -> OrderKey<u8> {
+            let mut node = OrderKey::default();
+            node.push('a');
+            for _ in 0..12 {
+                let child = Arc::new(node);
+                node = OrderKey::default();
+                node.append(child.clone());
+                node.append(child);
+            }
+            node.push(last);
+            node
+        }
+        let left = key('b');
+        let right = key('c');
+        crate::semantic::instance_work::take();
+        assert!(left < right);
+        let work = crate::semantic::instance_work::take();
+        assert!(work.order_expansions <= 2 * 13, "{work:?}");
     }
 }
