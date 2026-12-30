@@ -359,6 +359,59 @@ theorem checked_back_return {st s : State σ} {info : CallInfo σ} {a' : Arrival
     rw [h]
     exact ⟨e.ty, x, operand.content, operand.tyOf wf, ok, actual⟩
 
+/-- What the ordered argument checks must establish for the return proof. -/
+def BackArguments (st : State σ) (info : CallInfo σ) (d : BackExit)
+    (rest : List (RootEntry σ.toRelSetting)) (r : String) (ty : σ.Ty) : Prop :=
+  match d.placed with
+      | none => rest = [] ∧ σ.rowOp info.callee = some "take_back" ∧ σ.backAdmits ty none = true
+      | some name => ∃ e y t, rest = [e] ∧ info.values.lookup e.name = some y ∧ st.canon y = name ∧
+          st.tyOf name = some t ∧ σ.rowOp info.callee = some "place_back" ∧
+          σ.backAdmits ty (some t) = true ∧
+          ∀ q ∈ callWrites σ info st.canon, st.canon q.1 = st.canon r ∧
+            (q.2 = { path := [], selection := .measure "len" } ∨
+             q.2 = { path := [], selection := .window "next" })
+
+theorem back_arguments {st : State σ} {info : CallInfo σ} {d : BackExit}
+    {ref : RootEntry σ.toRelSetting} {rest : List (RootEntry σ.toRelSetting)}
+    (order : (ref :: rest).map (·.name) = info.contract.params)
+    (record : d.recordOk st info ref.name = true)
+    (op : σ.rowOp info.callee = some (if d.placed.isSome then "place_back" else "take_back")) :
+    ∃ r ty, info.refs.lookup ref.name = some r ∧ st.canon r = d.target.src.ref ∧
+      (st.tyOf (st.canon r)).bind σ.referent = some ty ∧ BackArguments st info d rest r ty := by
+  unfold BackExit.recordOk at record
+  obtain ⟨r, source, h⟩ := CallWrites.any_some record
+  obtain ⟨ty, target, checks⟩ := CallWrites.any_some h
+  obtain ⟨both, arg⟩ := Bool.and_eq_true_iff.mp checks
+  obtain ⟨first, writes⟩ := Bool.and_eq_true_iff.mp both
+  refine ⟨r, ty, source, beq_iff_eq.mp (Bool.and_eq_true_iff.mp first).2, target, ?_⟩
+  unfold BackArguments
+  unfold BackExit.argumentsOk at arg
+  rw [← order] at arg
+  cases h : d.placed with
+  | none =>
+    rw [h] at arg op
+    cases rest with
+    | nil => exact ⟨rfl, op, arg⟩
+    | cons e es => cases es <;> cases arg
+  | some name =>
+    rw [h] at arg op writes
+    cases rest with
+    | nil => cases arg
+    | cons e es =>
+      cases es with
+      | cons _ _ => cases arg
+      | nil =>
+        obtain ⟨y, found, valid⟩ := CallWrites.any_some arg
+        obtain ⟨named, type⟩ := Bool.and_eq_true_iff.mp valid
+        obtain ⟨t, ht, admitTy⟩ := CallWrites.any_some type
+        refine ⟨e, y, t, rfl, found, beq_iff_eq.mp named, ht, op, admitTy, ?_⟩
+        intro q hq
+        obtain ⟨same, region⟩ := Bool.and_eq_true_iff.mp (List.all_eq_true.mp writes q hq)
+        refine ⟨beq_iff_eq.mp same, ?_⟩
+        rcases Bool.or_eq_true.mp region with len | slot
+        · exact .inl (beq_iff_eq.mp len)
+        · exact .inr (beq_iff_eq.mp slot)
+
 /-- Interpret a checked written equation with the witnesses from the
 return batch. The reference and the placed operand are read at the
 call. Only their saved contents are used in the extended state. -/
@@ -384,14 +437,7 @@ theorem checked_return_of_mapping {st s : State σ} {info : CallInfo σ} {a' : A
     (ordinary : m.length ref.name = none)
     (clause : Holds σ.toRelSetting (frameOf σ s (evalAll σ w s) a'.entry a'.store a'.history)
       d.lengthClause)
-    (record : match d.placed with
-      | none => rest = [] ∧ σ.rowOp info.callee = some "take_back" ∧ σ.backAdmits ty none = true
-      | some name => ∃ e y t, rest = [e] ∧ info.values.lookup e.name = some y ∧ st.canon y = name ∧
-          st.tyOf name = some t ∧ σ.rowOp info.callee = some "place_back" ∧
-          σ.backAdmits ty (some t) = true ∧
-          ∀ q ∈ callWrites σ info st.canon, st.canon q.1 = st.canon r ∧
-            (q.2 = { path := [], selection := .measure "len" } ∨
-             q.2 = { path := [], selection := .window "next" })) :
+    (record : BackArguments st info d rest r ty) :
     ∃ z, d.read σ (contentIn (evalAll σ w s)) s.tyOf = some z := by
   obtain ⟨lookup, passed, notOwned, capture, reference⟩ :=
     back_reference (a := a) (a' := a') formed args res source wf next sub keep
@@ -424,6 +470,7 @@ theorem checked_return_of_mapping {st s : State σ} {info : CallInfo σ} {a' : A
     exact ⟨z, read⟩
   refine checked_back_return laws next returned held referent before after output capture reference
     valid old new out oldOk newOk outOk clause ?_
+  unfold BackArguments at record
   cases h : d.placed with
   | none => rw [h] at record; exact record
   | some name =>

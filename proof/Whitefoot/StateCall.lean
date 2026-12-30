@@ -247,30 +247,33 @@ def BackExit.operandsOf (c : TableCall) : Option (TableTarget × Option String) 
   | "place_back", [.ref [t], .value x] => some (t, some x)
   | _, _ => none
 
+/-- Check the complete argument list against the declared names. -/
+def BackExit.argumentsOk {σ : StateSetting} (d : BackExit) (st : State σ)
+    (info : CallInfo σ) (ty : σ.Ty) : Bool :=
+  match info.contract.params, d.placed with
+  | [_], none => σ.backAdmits ty none
+  | [_, name], some x =>
+    (info.values.lookup name).any fun source =>
+      st.canon source == x && (st.tyOf x).any fun e => σ.backAdmits ty (some e)
+  | _, _ => false
+
 /-- The declared reference and value must supply exactly the operands
 used for evaluation. Resolve the writes on the same captured reference. -/
 def BackExit.recordOk {σ : StateSetting} (d : BackExit) (st : State σ)
-    (info : CallInfo σ) (p : String) : Bool := Id.run do
-  let some r := info.refs.lookup p | return false
-  if st.canon r != d.target.src.ref then return false
-  let some ty := (st.tyOf (st.canon r)).bind σ.referent | return false
-  let some t := st.singleTarget (st.canon r) | return false
-  if t != d.target.target || t.capture != .plain || t.choice.isSome || !t.cond.isEmpty ||
-      t.projection.isSome || !st.versionRead t.root t.path then return false
-  if σ.rowRefs info.callee != [(p, 0)] then return false
+    (info : CallInfo σ) (p : String) : Bool :=
+  (info.refs.lookup p).any fun r =>
+  ((st.tyOf (st.canon r)).bind σ.referent).any fun ty =>
   let part := if d.placed.isSome then "next" else "last"
   let len : RowRegion := { path := [], selection := .measure "len" }
   let slot : RowRegion := { path := [], selection := .window part }
   let writes := callWrites σ info st.canon
-  if !(writes.all fun q => st.canon q.1 == st.canon r && (q.2 == len || q.2 == slot)) ||
-      !writes.any (fun q => q.2 == len) || !writes.any (fun q => q.2 == slot) then return false
-  match info.contract.params, d.placed with
-  | [_], none => return σ.backAdmits ty none
-  | [_, name], some x =>
-    let some source := info.values.lookup name | return false
-    let some e := st.tyOf x | return false
-    return st.canon source == x && σ.backAdmits ty (some e)
-  | _, _ => return false
+  let t := d.target.target
+  let complete := st.singleTarget (st.canon r) == some t && t.capture == .plain &&
+    t.choice.isNone && t.cond.isEmpty && t.projection.isNone && st.versionRead t.root t.path &&
+    σ.rowRefs info.callee == [(p, 0)] && writes.any (fun q => q.2 == len) && writes.any (fun q => q.2 == slot)
+  complete && st.canon r == d.target.src.ref &&
+    writes.all (fun q => st.canon q.1 == st.canon r && (q.2 == len || q.2 == slot)) &&
+    d.argumentsOk st info ty
 
 /-- Match a written, unrouted return in the state of its mapped reads.
 Both row nodes must refer to this call. The overlay underneath the
