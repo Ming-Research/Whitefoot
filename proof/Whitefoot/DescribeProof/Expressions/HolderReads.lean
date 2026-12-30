@@ -25,6 +25,54 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt} {row : Row SourcePt}
   {u : Store} {acc : List RowEvent} {value : Option Held}
 
+/-- Identify the actual preparation before the first lookup. -/
+theorem preparation_row {c : SiteCode} {pt : SourcePt} {names : List String}
+    (prep : c.preparationNames pt = some names) (act : ActId) :
+    Code.rowAt c pt act = readRefs (homeIn pt.inside act) names [] (fun refs =>
+      .finish (.goto { pt with caller := some (.launch none refs pt.inside) })) := by
+  change c.rowAt pt act = _
+  cases site : c.siteAt pt with
+  | none => simp [SiteCode.preparationNames, site] at prep
+  | some z =>
+    cases fn : c.base.source.fn? z.fn with
+    | none => simp [SiteCode.preparationNames, site, fn] at prep
+    | some f =>
+      cases form : z.form <;> cases ready : z.ready f pt <;>
+        simp [SiteCode.preparationNames, site, fn, form, ready] at prep
+      subst names
+      simp [SiteCode.rowAt, site, siteRow, fn, form, ready]
+
+/-- Every attempted prefix of the preparation contains only reads, even
+if the next holder is missing. -/
+theorem preparation_reads {c : SiteCode} {pt : SourcePt} {names : List String}
+    {act : ActId} {r : StrandReach} {initial : Store}
+    (prep : c.preparationNames pt = some names)
+    (path : RowPrefix r (Code.rowAt c pt act) initial row u acc) :
+    ∀ a ∈ RowEvent.accesses acc, a.kind = .read := by
+  rw [preparation_row prep] at path
+  let next := fun refs => Row.finish (Control.goto
+    { pt with caller := some (.launch none refs pt.inside) })
+  suffices (∃ todo seen, row = readRefs (homeIn pt.inside act) todo seen next) ∧
+      (∀ a ∈ RowEvent.accesses acc, a.kind = .read) from this.2
+  induction path with
+  | entry => exact ⟨⟨names, [], rfl⟩, fun _ h => nomatch h⟩
+  | step _ move ih =>
+    obtain ⟨⟨todo, seen, rfl⟩, reads⟩ := ih
+    cases todo with
+    | nil => simp only [readRefs, next] at move; cases move
+    | cons x xs =>
+      simp only [readRefs] at move
+      cases move with
+      | read eq _ _ =>
+        subst eq
+        refine ⟨⟨xs, _, rfl⟩, fun a ha => ?_⟩
+        rw [RowEvent.accesses, List.filterMap_append] at ha
+        rcases List.mem_append.mp ha with old | last
+        · exact reads a old
+        · simp at last
+          subst a
+          rfl
+
 /-- The frame a ready strand executes is one that part L4's statements speak
 of. -/
 theorem row_runs (h : RunsAt w permits src env start received m) (ready : Ready m s f)

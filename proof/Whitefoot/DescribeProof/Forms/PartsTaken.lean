@@ -715,6 +715,11 @@ theorem operands_apart_row (h : DescribePremises w permits src env entryStart re
       ∀ x v, RowEvent.access x v ∈ acc → x.kind = .write → x.place.path = []) :
     OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store := by
   intro row u acc c added next t path move reads x v made kind part
+  by_cases preparing : ∃ names, (R.code src).preparationNames f.point = some names
+  · obtain ⟨_, prep⟩ := preparing
+    have read := preparation_reads prep path x (List.mem_filterMap.mpr ⟨_, made, rfl⟩)
+    rw [kind] at read
+    cases read
   obtain ⟨good, run⟩ := row_runs (h.runsAt free reach) ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   obtain ⟨value, starts, _⟩ := move.attempted
