@@ -107,24 +107,26 @@ theorem edge_operands (laws : StateLaws σ) (taken : ActsTaken σ S acts a b pri
       (ReadyOperands S v made → ReadyOperands (S.applyAll acts) w (madeAfter S made acts) ∧
         ∀ pre one post name, acts = pre ++ one :: post → one.makesReference? = some name →
           OperandName (S.applyAll acts) w (((S.applyAll pre).perform one).canon name)) := by
-  induction taken generalizing made with
+  induction acts generalizing S a prior made with
   | nil =>
+    cases taken
     refine ⟨w, admits, .inr ⟨rfl, rfl, rfl⟩, fun _ h => h, fun was => ⟨was, ?_⟩⟩
     intro pre one post name eq
     cases pre <;> cases eq
-  | cons S act acts a mid b prior out _ _ ih =>
+  | cons act acts ih =>
+    obtain ⟨mid, _, origin, later⟩ := FormsProof.taken_cons taken
     obtain ⟨head, tail⟩ := Bool.and_eq_true_iff.mp formed
     obtain ⟨first, edge, rest⟩ := kept_head kept
     have after : (S.perform act).known = S.known := known [act] acts rfl
-    obtain ⟨u, from_, covered, move, next_⟩ := ih (perform_addsWF laws wf act head).2 tail rest
-      (fun pre post eq => (known (act :: pre) post (by rw [eq]; rfl)).trans after.symm) admits took place
+    obtain ⟨u, from_, covered, move, next_⟩ := ih later (perform_addsWF laws wf act head).2 tail rest
+      (fun pre post eq => (known (act :: pre) post (by rw [eq]; rfl)).trans after.symm)
     have same : u.took = mid.took ∧ u.place = mid.place := by
       rcases covered with c | ⟨_, eq, same⟩
       · exact ⟨c.1, c.2.1⟩
       · rw [eq, same]
         exact ⟨took, place⟩
     obtain ⟨v, input, cover, step, advance⟩ :=
-      ReadyOperands.advance laws wf head edge first after from_ same.1 same.2
+      ReadyOperands.advance laws wf head edge first after (origin u from_) same.1 same.2
     refine ⟨v, input, .inl cover, fun x old => move x (step x old), ?_⟩
     intro was
     obtain ⟨now, makes⟩ := advance was
