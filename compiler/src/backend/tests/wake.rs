@@ -572,6 +572,10 @@ fn a_first_group_parks_and_asks_again_as_an_acquire_does() {
         "a resumed frame retries the take: {main}"
     );
     assert!(!main.contains("@wf__atomic_group_take("), "{main}");
+    // [SHARE-2] Only read-only cancellation views can form a group.
+    // Its release needs the record and count alone, with no map tag.
+    let release = call_line(main, "wf__atomic_group_release");
+    assert!(release.ends_with(", i64 2)"), "{release}");
     assert!(
         llvm.lines().any(|line| line.starts_with("declare")
             && line.contains("@wf__atomic_group_acquire(ptr")),
