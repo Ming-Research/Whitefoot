@@ -168,7 +168,10 @@ theorem row_known (h : Runner c env J T L n os o x st k) (b : Between c env J T 
     have eq := tw.trace
     rw [doneV, doneA] at eq
     exact eq
-  have effects := SerialEffects.same_rows (st := { t with steps := t.steps + 1 }) (w := mA) (w' := mV) ctlTA ctlTV
+  have effects := SerialEffects.same_rows
+    (st := windowStrand { t with steps := t.steps + 1 } fs ctlA (windowBoundary c o.actual.store storeA t f fs ctlA))
+    (windows := (windowStrand t fs ctlV (windowBoundary c o.varied.store storeV t f fs ctlV)).windows)
+    (w := mA) (w' := mV) ctlTA ctlTV
     solo.frame.record invV.record h.twin.trace after memberT named quiet stays
   rw [ctlN, evsN] at effects ctlTA
   rw [ctlN] at quiet stays
