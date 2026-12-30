@@ -30,7 +30,7 @@ private theorem invocation {hs : List Held} {dest : Place} {shape : Place → Li
     RowFinishes (fun c => HostInvocation w own target shape (w.control own c))
       (enterTarget (fun q _ => q) target hs dest resume) := by
   apply DescribeProof.finishes_enterTarget found
-  · intro _ _ _ _ _ _ _ _ _ eq
+  · intro _ _ _ _ _ _ _ _ _ _ eq
     cases eq
   · intro fn writes xs next kind pass fn' args d ps q eq
     simp only [MemberAt.control, Control.host.injEq] at eq

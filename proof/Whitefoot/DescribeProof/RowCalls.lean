@@ -269,7 +269,7 @@ consumer of the host control has compared its values and write list. -/
 theorem finishes_enterTarget {Q : Control SourcePt → Prop} {t : CallTarget} {ts : List Tree}
     (found : instanceOf? prm src caller none e = some (t, ts)) {hs : List Held} {dest : Place}
     {resume : Option SourcePt}
-    (supplied : ∀ entry args r, Enters prm src caller false e entry args → Q (.call entry args [dest] r))
+    (supplied : ∀ entry args r, resume = some r → Enters prm src caller false e entry args → Q (.call entry args [dest] r))
     (host : ∀ fn writes xs r, t.kind = .host fn writes false → passArgs t.params hs = .ok xs →
       Q (.host fn (hs.filterMap fun | .owned v => some v | _ => none) t.waits dest
         (writes.flatMap fun x => (((boundArgs (referencesOf t.params) xs).lookup x).bind
@@ -285,7 +285,7 @@ theorem finishes_enterTarget {Q : Control SourcePt → Prop} {t : CallTarget} {t
     | some r =>
       cases kind : t.kind with
       | supplied entry =>
-        exact .finish _ (supplied _ _ r (enters_instance found kind ⟨hs, xs, passed, rfl⟩))
+        exact .finish _ (supplied _ _ r rfl (enters_instance found kind ⟨hs, xs, passed, rfl⟩))
       | host fn writes ends =>
         cases ends with
         | false => exact .finish _ (host fn writes xs r kind passed)
@@ -300,7 +300,7 @@ theorem called_enterTarget {t : CallTarget} {ts : List Tree}
     (found : instanceOf? prm src caller none e = some (t, ts)) (at_ : RowCall s e) {hs : List Held} {dest : Place}
     {resume : Option SourcePt} :
     RowFinishes (Called prm src caller ph s) (enterTarget (fun q _ => q) t hs dest resume) :=
-  finishes_enterTarget found (fun _ _ _ h => ⟨e, at_, h⟩)
+  finishes_enterTarget found (fun _ _ _ _ h => ⟨e, at_, h⟩)
     (fun _ writes _ _ kind _ => ⟨e, at_, t, ts, writes, found, kind, fun _ => rfl⟩)
     (fun _ _ _ h => ⟨e, at_, h⟩)
 
@@ -555,8 +555,9 @@ theorem holdRow_quiet {m : PartMove} {second ph : Nat} :
 /-- The row of a result list's stage begins an activation or calls the host
 only by the call its expression is, and starts, joins and transfers nothing. -/
 def ListCalled (prm : RowParams) (src : Source) (caller : String) (scope : List (String × String)) (es : List Tree) (i : Nat)
-    (second : Bool) : Control SourcePt → Prop
-  | .call entry args _ _ => ∃ e, listedExpr scope es i second = some e ∧ Enters prm src caller false e entry args
+    (second : Bool) (act : ActId) (next : SourcePt) : Control SourcePt → Prop
+  | .call entry args dests resume => ∃ e, listedExpr scope es i second = some e ∧
+      Enters prm src caller false e entry args ∧ dests = [listSlot act i] ∧ resume = next
   | .host fn _ waits .. => ∃ e, listedExpr scope es i second = some e ∧ HostRow prm src caller e fn waits false
   | .endExecution fn .. => ∃ e, listedExpr scope es i second = some e ∧ HostRow prm src caller e fn true true
   | .join .. | .atomicBegin .. | .close .. | .input .. | .overlap .. => False
@@ -564,13 +565,14 @@ def ListCalled (prm : RowParams) (src : Source) (caller : String) (scope : List 
   | _ => True
 
 theorem listRow_called {es : List Tree} {i : Nat} {second : Bool} :
-    RowFinishes (ListCalled prm src pt.fn pi.scope es i second) (listRow (fun q _ => q) prm src pt act pi es i second) := by
+    RowFinishes (ListCalled prm src pt.fn pi.scope es i second act { pt with phase := afterListed es.length i })
+      (listRow (fun q _ => q) prm src pt act pi es i second) := by
   unfold listRow
   split
   · exact .outside _
   · rename_i e there
     have value : ∀ (scope : List (String × String)) (e' : Tree) (next : SourcePt),
-        listedExpr pi.scope es i second = some e' → RowFinishes (ListCalled prm src pt.fn pi.scope es i second)
+        listedExpr pi.scope es i second = some e' → RowFinishes (ListCalled prm src pt.fn pi.scope es i second act next)
           (match callOf prm src e' with
           | some (g, as) => callRow (fun q _ => q) prm src act scope pi.fuel g as [listSlot act i] (some next)
           | none =>
@@ -585,11 +587,13 @@ theorem listRow_called {es : List Tree} {i : Nat} {second : Bool} :
       intro scope e' next listed
       split
       · rename_i g as call
-        exact callRow_ends_at fun _ _ _ _ entry _ => ⟨e', listed, enters_call call (by rw [entryOf, entry])⟩
+        exact callRow_ends_at fun _ _ _ _ entry go =>
+          ⟨e', listed, enters_call call (by rw [entryOf, entry]), rfl, (Option.some.inj go).symm⟩
       · split
         · rename_i t as found
           refine RowFinishes.of_withAtoms fun hs => ?_
-          exact finishes_enterTarget found (fun _ _ _ h => ⟨e', listed, h⟩)
+          exact finishes_enterTarget found
+            (fun _ _ _ go h => ⟨e', listed, h, rfl, (Option.some.inj go).symm⟩)
             (fun _ writes _ _ kind _ => ⟨e', listed, t, as, writes, found, kind, fun _ => rfl⟩)
             (fun _ _ _ h => ⟨e', listed, h⟩)
         · split
