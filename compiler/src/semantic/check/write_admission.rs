@@ -197,16 +197,26 @@ impl TypeContext<'_> {
         path: &ResolvedPlace,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
-        if bindings
-            .values()
-            .any(|local| local.read_only_state && path.root == PlaceRoot::Binding(local.binding))
+        if let Some(reason) = bindings.values()
+            .find(|local| path.root == PlaceRoot::Binding(local.binding))
+            .and_then(|local| local.read_only_state)
         {
+            let (spelling, mechanical_fix) = match reason {
+                super::StateRestriction::SharedRead => (
+                    "SharedRead state",
+                    "read this state without writing or consuming it; to update an ordinary shared object, use a target of a mutable Shared handle if one is available; fire cancellation through cancel_fire outside the atomic statement",
+                ),
+                super::StateRestriction::ExternalSettling => (
+                    "settling state outside its declaring module",
+                    "read this state without writing or consuming it; to fire cancellation, call cancel_fire on the source outside the atomic statement",
+                ),
+            };
             return self.declarations.issue_node(
                 SemanticRule::Share2,
                 target,
                 SemanticIssueKind::ReadonlyWriteTarget {
-                    spelling: "SharedRead state".to_owned(),
-                    mechanical_fix: "read this state without writing or consuming it; to update an ordinary shared object, use a target of a mutable Shared handle if one is available; fire cancellation through cancel_fire outside the atomic statement",
+                    spelling: spelling.to_owned(),
+                    mechanical_fix,
                 },
             );
         }
