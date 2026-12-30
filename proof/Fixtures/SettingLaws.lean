@@ -1,3 +1,4 @@
+import Whitefoot.ChapterSettingLaws
 import Fixtures.ReferenceCounterexamples
 import Whitefoot.WholeCaseSettings
 
@@ -88,5 +89,22 @@ def received : Array Event :=
 #guard !refValid received (.binding act0 "n")
 -- Without the entry's bindings no reference it receives is valid.
 #guard !refValid #[] (.binding act0 "r")
+
+/-- The two original measure obligations predate the extra link relations.
+Check the projection to the original facts without assuming a link. -/
+theorem measureNames : ChapterLaw fun σ =>
+    ∀ (ty : σ.Ty) (m : String) (x y : Term), ∀ rel ∈ σ.measureFacts ty m x y,
+      ∀ z ∈ rel.names, z ∈ x.names ∨ z ∈ y.names := by
+  intro I lawful ty m x y r hr
+  exact chapterMeasureFactsNames I lawful ty m x y r (List.mem_append.mpr (.inl hr))
+
+theorem measureStable : ChapterLaw fun σ =>
+    ∀ (ty : σ.Ty) (m : String) (x y : Term),
+      x.stable = true → y.stable = true → ∀ rel ∈ σ.measureFacts ty m x y, rel.stable = true := by
+  intro I lawful ty m x y hx hy r hr
+  exact chapterMeasureFactsStable I lawful ty m x y hx hy r (List.mem_append.mpr (.inl hr))
+
+#print axioms measureNames
+#print axioms measureStable
 
 end SettingLaws
