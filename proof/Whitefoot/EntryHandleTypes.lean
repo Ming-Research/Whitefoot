@@ -596,6 +596,24 @@ theorem StartFormed.frozen_source {tc : TypeCells T} [DecidableEq T] {b : Body T
   obtain ⟨y, t, param, which, direct⟩ := reference_parameter formed.formed names copies owned arg ref
   exact ⟨y, t, param, which, direct, formed.kept b rfl y t h param direct p part o root⟩
 
+/-- A range keeps its base even when it selects no elements. The reference
+check uses the declared object typing, and the retention check uses the
+original parameter's row membership, independently of the element list. -/
+theorem StartTyped.frozen_range {tc : TypeCells T} [DecidableEq T] {b : Body T}
+    {start : EntryStart} {ct : String → T} {ot : Nat → T}
+    (typed : StartTyped tc (some b) start ct ot) (kept : FrozenKept b start)
+    {x : String} {t : T} {base : RunBase} {es ks : List Place} {o : ObjId}
+    (param : (x, t, BindMode.ref) ∈ b.params) (arg : (x, Held.range base es ks) ∈ start.args)
+    (root : base.root = .frozen o) :
+    RowEdit.selectionTyped tc { roots := start.roots } (startRootTy ct ot) t (.elems base es) = true ∧
+    HandleKept start (if b.inRow x then startWrites b start else []) o := by
+  refine ⟨?_, kept x t _ param arg base.toPlace (.inr List.mem_cons_self) o root⟩
+  have selected := (Bool.and_eq_true_iff.mp (typed.refs b rfl x t param _ arg)).1
+  simp only [Held.sel?, Option.any, root, argPlaced, RowEdit.selectionPlaced, Bool.or_false] at selected
+  rcases Bool.or_eq_true_iff.mp selected with direct | readonly
+  · exact direct
+  · exact (Bool.and_eq_true_iff.mp readonly).2
+
 /-- A frozen place of an entry argument has both a registered creation
 and a source at the original parameter. Use the object projection so this
 also applies before building the entry stack invariant. -/

@@ -348,18 +348,30 @@ private theorem formed : StartFormed cells (some body) (input keys) := by
 -- physical observation of that argument can mention a written element.
 private def writing : Body String := { body with row := [OwnFixture.rowWrites "r"] }
 
+private theorem writing_checked : (input keys).Formed ∧ FrozenKept writing (input keys) ∧
+    StartTyped cells (some writing) (input keys) ct ot := by
+  refine checked_start (by decide +kernel) ?_
+  intro i x get
+  match i with
+  | 0 | 1 => cases get; rfl
+  | _ + 2 => cases get
+
 example : StartFormed cells (some writing) (input keys) ∧ writing.writesParam "r" = true ∧
     startWrites writing (input keys) = [] ∧
     (Sel.elems frozenValue.run []).storage.root = .frozen ([], 0) ∧
     ∀ part, physicalObservation (rangeArg keys) part = none := by
-  refine ⟨?_, rfl, rfl, rfl, ?_⟩
-  · refine startFormed_of_check (callerTy := ct) (objectTy := ot) (by decide +kernel) ?_
-    intro i x get
-    match i with
-    | 0 | 1 => cases get; rfl
-    | _ + 2 => cases get
-  · intro part
-    cases path : part.path <;> simp [physicalObservation, rangeArg, path]
+  obtain ⟨form, kept, typed⟩ := writing_checked
+  refine ⟨⟨form, fun _ eq => by cases eq; exact kept, ct, ot, typed, trivial⟩, rfl, rfl, rfl, ?_⟩
+  intro part
+  cases path : part.path <;> simp [physicalObservation, rangeArg, path]
+
+-- Neither fact follows from the empty list of physical observations.
+example : RowEdit.selectionTyped cells { roots := (input keys).roots } (startRootTy ct ot)
+    "Range<u8>" (.elems frozenValue.run []) = true ∧
+    HandleKept (input keys) (startWrites writing (input keys)) ([], 0) := by
+  obtain ⟨_, kept, typed⟩ := writing_checked
+  exact typed.frozen_range kept (x := "r") (t := "Range<u8>") (base := frozenValue.run)
+    (es := []) (ks := [keys]) (o := ([], 0)) List.mem_cons_self List.mem_cons_self rfl
 
 private theorem supported {p : Place} {o : ObjId} (part : p ∈ (rangeArg keys).support.places)
     (root : p.root = .frozen o) :
