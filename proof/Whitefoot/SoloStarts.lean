@@ -372,4 +372,56 @@ theorem compared_from_installation {R : Reader} {src : SourceProgram}
 
 #print axioms compared_from_installation
 
+open DescribeProof.InPlaceCalls in
+/-- A row supplied with owned operands has no reference argument to compare.
+Use the operation's type rule and the history immediately after the row.
+For a linked operation the result must still agree with its table cells. -/
+theorem in_place_without_posts {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {a : ArrivalAt (R.setting src)} {v : SValuation} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {events : List RowEvent}
+    {targs : List String} {ws : List Owned} {r : Owned}
+    (reads : R.Reads src) (laws : StateLaws (R.setting src)) (wf : st.WellFormed = true)
+    (cover : CoversUnder (R.setting src) st a v) (folds : StoresFold a)
+    (formed : info.formedIn st = true) (given : DescribeProof.CallEdges.Given (R.stateParams src) before info)
+    (args : ReturnArgs (R.setting src) st info v params) (helds : params.map (·.held) = ws.map Held.owned)
+    (here : CalledInPlace R src m s f info.callee targs a.store events r)
+    (ran : (R.params src).operation info.callee targs ws = .ok r)
+    (executed : rowExecuted (R.setting src) info.callee params
+      { name := info.contract.result, root := .binding f.readAct info.contract.result,
+        held := .owned r, ty := info.resultTy } a.store a.store = true) :
+    let b := { a with history := R.history src (m.afterRow s a.store events).trace }
+    ∃ w, CoversUnder (R.setting src) (callContinuation (R.setting src) st info.withoutPosts) b w ∧
+      FromCall st info.withoutPosts a b (.owned r) (· = v) w ∧ CallInputs st info b w := by
+  intro b
+  let result : RootEntry (R.setting src).toRelSetting :=
+    { name := info.contract.result, root := .binding f.readAct info.contract.result,
+      held := .owned r, ty := info.resultTy }
+  obtain ⟨_, d, declared, _, typed⟩ := called_gives reads here
+  obtain ⟨_, found, _, ctx, resultTy⟩ := given.contract
+  cases declared.symm.trans found
+  have tys : params.map (·.ty) = d.ctx.params.map (·.2) := by
+    have same := congrArg (List.map Prod.snd) (args.1.trans (by rw [ctx]))
+    rw [List.map_map] at same
+    exact same
+  have entry : ResultEntry (R.setting src) info result := by
+    refine ⟨rfl, rfl, r, rfl, ?_⟩
+    rw [resultTy]
+    refine typed ws r ?_ ran
+    rw [← tys]
+    exact operands_typed helds fun e he => (args.2.2 e he).1
+  have returned : CallReturned (R.setting src) st info.withoutPosts v a b params result := by
+    have projected := projected_formed formed
+    unfold CallInfo.formedIn at projected
+    refine returned_values (info := info.withoutPosts) (history := b.history) laws wf cover folds
+      (Bool.and_eq_true_iff.mp projected).1 (accesses_none given) args (values_owned helds) executed ?_
+    intro clause tag mem
+    rw [info.withoutPosts_clauses] at mem
+    cases mem
+  obtain ⟨w, covered, kept, value, inputs⟩ :=
+    return_without_posts laws wf formed cover returned args entry
+  exact ⟨w, covered, ⟨⟨v, rfl, cover, kept⟩, value, inputs⟩, inputs⟩
+
+#print axioms in_place_without_posts
+
 end Kernel.SiteWithdrawal
