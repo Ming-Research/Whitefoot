@@ -26,7 +26,6 @@ structure SupportWindow (w : Ongoing R) (c : Place) (j : Nat) (b : T) : Prop whe
   off : ∀ q, w.chosen q → q.covers c = false
   elem : ∃ u, R.tc.elem b = some u
   slot : j ≠ Layout.slots
-  len : j ≠ Layout.len
 
 omit [Code C P] [DecidableEq T] in
 /-- Use the activation's own writes, selected once at entry. The
@@ -37,9 +36,8 @@ theorem SupportWindow.of_entries {e f : RowEntry} {q : Place} {i : Nat}
     (read : e ∈ w.body.row) (measured : UnderEntry s w.call.act e (c.below [i]))
     (write : f ∈ w.body.row) (other : e.path.param ≠ f.path.param)
     (foreign : UnderEntry s w.call.act f q) (hit : q.overlaps (c.below [j]) = true)
-    (old : w.Old c.root) (elem : R.tc.elem b = some u) (slot : j ≠ Layout.slots)
-    (len : j ≠ Layout.len) : SupportWindow w c j b := by
-  refine ⟨old, ?_, ⟨u, elem⟩, slot, len⟩
+    (old : w.Old c.root) (elem : R.tc.elem b = some u) (slot : j ≠ Layout.slots) : SupportWindow w c j b := by
+  refine ⟨old, ?_, ⟨u, elem⟩, slot⟩
   intro y selected
   obtain ⟨g, member, places⟩ := List.mem_flatMap.mp (chosen y selected)
   by_cases writes : g.cat = .writes
@@ -104,7 +102,7 @@ theorem SupportWindow.row (d : RowDone C P T) {w : Ongoing d.R} (h : SupportWind
   have full : RowEdit.addressTy d.R.tc d.m.store (RowKept.startTy d.toRowContext.toInput) c = some b :=
     (RowOperands.addressTy_congr rfl types).symm.trans addr
   obtain ⟨_, elem⟩ := h.elem
-  obtain ⟨next, kept, accesses⟩ := support_row d outside off full elem h.slot h.len
+  obtain ⟨next, kept, accesses⟩ := support_row d outside off full elem h.slot
   rw [UpdateReturn.row_types stack later]
   refine ⟨(RowOperands.addressTy_congr rfl types).trans next, kept, next, ?_⟩
   intro a mem

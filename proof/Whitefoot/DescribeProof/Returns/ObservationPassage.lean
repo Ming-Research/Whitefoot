@@ -157,7 +157,7 @@ theorem support_passage (h : DescribePremises w permits src env start received)
   obtain ⟨b, u, addr, elem⟩ := site.address _ binding.1 binding.2
   obtain ⟨read, hr, i, measured, other, ho, ne, y, foreign, hit⟩ := site.selected
   have old : W.Old c.root := by rw [(ov_covers_iff.mp site.below).1]; exact origin.old
-  have window := SupportWindow.of_entries origin.chosen apart hr measured ho ne foreign hit old elem site.slot site.len
+  have window := SupportWindow.of_entries origin.chosen apart hr measured ho ne foreign hit old elem site.slot
   have change := (StateProof.CallWrites.returned_of (u := v) rfl rfl rfl returned).changed
   exact support_end (lands.suffix so.execution history) (execution_suffix _ now prev so.execution history)
     (fun k l seg => direct_before lands covered so k l (seg.trans tail))
