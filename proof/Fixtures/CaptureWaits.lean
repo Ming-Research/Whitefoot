@@ -10,6 +10,7 @@ import Whitefoot.OwnProofs.CaptureHostNow
 import Whitefoot.OwnProofs.CaptureHostTurns
 import Whitefoot.OwnProofs.CaptureJoinResults
 import Whitefoot.OwnProofs.CaptureResume
+import Whitefoot.OwnProofs.CaptureStart
 import Whitefoot.OwnProofs.CaptureTail
 import Whitefoot.OwnProofs.CaptureWaitBindings
 import Whitefoot.OwnProofs.CaptureWaitInput
@@ -143,5 +144,6 @@ private def endsHere : Option Bool := do
 #print axioms Kernel.CaptureArrival.host_now
 #print axioms Kernel.CaptureArrival.host_frames
 #print axioms Kernel.CaptureArrival.tail_frames
+#print axioms Kernel.CaptureArrival.start_landings
 
 end CaptureWaits

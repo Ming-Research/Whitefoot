@@ -91,7 +91,7 @@ open CapturePrefix
 
 /-- A row with no new stack frame converts after the last edit. Every
 caller below it uses the same edits after tracking the row's accesses. -/
-theorem host_frames [PointReading P] {p : P} {y : Strand P}
+theorem edited_frames [PointReading P] {children : List StrandId} {p : P} {y : Strand P}
     {past future : ActId → List (Nat × Nat)} {old : ActId → Valuation}
     {origins : ActId → Holder Ty → Loc Ty → Prop}
     (accounts : ∀ act, Account d.R.toRealized d.m act (origins act) (past act) (old act))
@@ -101,9 +101,15 @@ theorem host_frames [PointReading P] {p : P} {y : Strand P}
     (after : Reaches d.R.code d.R.env (Machine.start d.R.code) n)
     (step : d.R.Goes d.m (.strand d.strand) n)
     (stack : d.st.frames = d.f :: rest) (found : n.strand? d.strand = some y)
-    (frames : y.frames = { d.f with point := p } :: rest)
+    (frames : y.frames = { d.f with point := p, children := children } :: rest)
     (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p)
-    (edits : HostEdits d.R (rowFrames d rest) d.store n.store)
+    (topEdit : ∀ entry G chosen,
+      Delivery d entry G chosen d.store (d.R.rootTy d.st.frames d.store) →
+      Delivery d entry G chosen n.store (d.R.rootTy d.st.frames n.store))
+    (lowerEdit : ∀ g ∈ rest, ∀ fn j b a, d.R.nodeOf g.point = some (fn, j) →
+      d.R.prog[fn]? = some b → d.R.stateAt fn j = some a → ∀ entry G,
+      Paths entry d.R.tc (d.R.val d.m g) d.store (d.R.rootTy d.st.frames d.store) g.act G b a →
+      Paths entry d.R.tc (d.R.val d.m g) n.store (d.R.rootTy d.st.frames n.store) g.act G b a)
     (wf : rangesWellFormed n.store = true)
     (shape : CaptureFresh.sourceShape d.b = true)
     (fresh : ∀ k, d.R.nodeOf p = some (d.fn, k) → ∀ i z, (i, z) ∈ future d.f.act →
@@ -129,9 +135,8 @@ theorem host_frames [PointReading P] {p : P} {y : Strand P}
       d.point d.body d.state
     obtain ⟨chosen, saved⟩ := delivery_of_row d paths.choices
     have delivered : Delivery d (origins d.f.act) G chosen n.store (d.R.rootTy y.frames n.store) := by
-      rw [types]
-      rw [stack] at saved
-      exact edits.delivery (static_row stack) (.inl ⟨rfl, rfl, rfl⟩) saved
+      rw [types, ← stack]
+      exact topEdit _ _ _ saved
     obtain ⟨j, next, point, account, update⟩ := delivered.land (m := d.m) free after found was rfl
       ⟨k, pos, edge⟩ wf shape fresh (same d.f.act)
     have equal := (Prod.mk.inj (Option.some.inj (point.symm.trans pos))).2
@@ -145,18 +150,46 @@ theorem host_frames [PointReading P] {p : P} {y : Strand P}
     obtain ⟨G, paths⟩ := (previous g source).at_frame (R := d.R) free before d.running.2.2.1 source
       site.waits.point site.waits.body site.waits.state
     have out := Paths.through_row d stack below site.waits.point site.waits.body site.waits.state paths
-    rw [stack] at out
     have held : Paths (origins g.act) d.R.tc (old g.act) n.store (d.R.rootTy y.frames n.store) g.act G b a := by
-      rw [types, ← values g source]
-      exact edits.paths d.reached (static_row stack)
-        (.inr ⟨below, fn, j, site.waits.point, site.waits.body, site.waits.state⟩) out
+      rw [types, ← stack, ← values g source]
+      exact lowerEdit g below fn j b a site.waits.point site.waits.body site.waits.state _ _ out
     have plain := free.stack after found
     have waits : g.act ∈ waitingActs n := by
       rw [← plain g was]
-      exact waiting_below (f := { d.f with point := p }) found (by rw [speakers_plain plain, frames]) below
+      exact waiting_below (f := { d.f with point := p, children := children }) found (by rw [speakers_plain plain, frames]) below
     rw [silent _ waits]
     have both := Paths.account (R := d.R) (m := d.m) (old := old g.act) (reads := []) held free after
       found was site.waits.point site.waits.body site.waits.state (by simp) (.inl rfl)
     exact ⟨_, _, both.1, both.2, fun _ _ => rfl, .kept⟩
+
+theorem host_frames [PointReading P] {p : P} {y : Strand P}
+    {past future : ActId → List (Nat × Nat)} {old : ActId → Valuation}
+    {origins : ActId → Holder Ty → Loc Ty → Prop}
+    (accounts : ∀ act, Account d.R.toRealized d.m act (origins act) (past act) (old act))
+    (values : ∀ g ∈ d.st.frames, d.R.val d.m g = old g.act)
+    (free : d.R.toRealized.MemberFree)
+    (before : Reaches d.R.code d.R.env (Machine.start d.R.code) d.m)
+    (after : Reaches d.R.code d.R.env (Machine.start d.R.code) n)
+    (step : d.R.Goes d.m (.strand d.strand) n)
+    (stack : d.st.frames = d.f :: rest) (found : n.strand? d.strand = some y)
+    (frames : y.frames = { d.f with point := p } :: rest)
+    (goes : Strands.EdgeTo d.R.nodeOf d.fn d.node p)
+    (edits : HostEdits d.R (rowFrames d rest) d.store n.store)
+    (wf : rangesWellFormed n.store = true)
+    (shape : CaptureFresh.sourceShape d.b = true)
+    (fresh : ∀ k, d.R.nodeOf p = some (d.fn, k) → ∀ i z, (i, z) ∈ future d.f.act →
+      CaptureFresh.freshAt d.b k i = true)
+    (same : ∀ act i z w, (i, z) ∈ future act → (i, w) ∈ future act → z = w)
+    (silent : ∀ act ∈ waitingActs n, future act = []) :
+    ∀ g ∈ y.frames, ∃ v origin, Landing d.R.toRealized d.m n (.strand d.strand) g.act
+      (old g.act) (origins g.act) (future g.act) v origin := by
+  refine edited_frames (children := d.f.children) accounts values free before after step stack found
+    frames goes ?_ ?_ wf shape fresh same silent
+  · intro entry G chosen saved
+    rw [stack] at saved ⊢
+    exact edits.delivery (static_row stack) (.inl ⟨rfl, rfl, rfl⟩) saved
+  · intro g below fn j b a point body state entry G out
+    rw [stack] at out ⊢
+    exact edits.paths d.reached (static_row stack) (.inr ⟨below, fn, j, point, body, state⟩) out
 
 end Kernel.CaptureArrival
