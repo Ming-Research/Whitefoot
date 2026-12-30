@@ -576,6 +576,23 @@ theorem window_full {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ} {
   rw [hop, Option.all_some] at hrow
   simpa using List.all_eq_true.1 (Bool.and_eq_true_iff.1 hrow).1 (k, t) hx
 
+/-- A successful one-window row fixes both outputs. The singleton
+premises exclude a vacuous comparison by Option.all or a truncated zip. -/
+theorem returned_single_window {callee op : String} {before after : Store}
+    {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    {p : Place} {window value : Owned}
+    (row : σ.rowOp callee = some op)
+    (ran : rowExecuted σ callee params result before after = true)
+    (places : windowPlaces params = [p])
+    (answer : storeGives σ op before params = some ([window], value)) :
+    ownedAt after p = some window ∧ ownedOf (some result.held) = some value := by
+  unfold rowExecuted at ran
+  rw [row, Option.all_some, answer, Option.all_some] at ran
+  dsimp only at ran
+  rw [places, Bool.and_eq_true] at ran
+  have written := List.all_eq_true.mp ran.2 (p, window) List.mem_cons_self
+  exact ⟨of_decide_eq_true written, of_decide_eq_true ran.1⟩
+
 /-- The row gives the returned window and its agreement with the version. -/
 theorem window_stored {st : State σ} {info : CallInfo σ} {a a' : ArrivalAt σ} {u : SValuation}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}

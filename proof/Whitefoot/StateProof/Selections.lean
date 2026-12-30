@@ -4807,6 +4807,35 @@ def Mapped (s : State σ) (w : SValuation) (S : Bool → Store) (m : ReadMap) (p
     LegHolds s w m p target range true (readW S h true) (P true) (m.entryDeref p) ∧
     LengthHolds s w m p h
 
+/-- The two names of a plain reference in the return map denote the
+actual windows when both captures succeeded. This statement is about
+the mapped values, including private observations, not the root version. -/
+theorem Mapped.plain_windows {s : State σ} {w : SValuation} {S : Bool → Store}
+    {m : ReadMap} {p before after : String} {z : Place} {ks : List Place}
+    {ty : σ.Ty} {a b : Owned}
+    (mapped : Mapped s w S m p (.ref z ks) ty (fun _ _ => False))
+    (entry : m.entryDeref p = some before) (current : m.deref p = some after)
+    (old : captureContents (S true) (.ref z ks) = some a)
+    (now : captureContents (S false) (.ref z ks) = some b) :
+    m.length p = none ∧ Holds1 s w before a ty ∧ Holds1 s w after b ty := by
+  obtain ⟨range, kind, post, pre, len⟩ := mapped
+  cases range with
+  | true =>
+    obtain ⟨_, _, _, eq⟩ := kind.mp rfl
+    cases eq
+  | false =>
+    refine ⟨len, ?_, ?_⟩
+    · rcases pre before entry with h | ⟨x, hx, held⟩
+      · cases h.1
+      · have same := hx.resolve_right id
+        simp only [readW, old, Option.getD_some] at same
+        exact same ▸ held
+    · rcases post after current with h | ⟨x, hx, held⟩
+      · cases h.1
+      · have same := hx.resolve_right id
+        simp only [readW, now, Option.getD_some] at same
+        exact same ▸ held
+
 theorem legHolds_requests {s : State σ} {w : SValuation} {m m' : ReadMap} (h : m'.requests = m.requests)
     {p : String} {target : σ.Ty} {range a : Bool} {W : Owned} {P : Owned → Prop} {o : Option String}
     (hh : LegHolds s w m p target range a W P o) : LegHolds s w m' p target range a W P o := by
