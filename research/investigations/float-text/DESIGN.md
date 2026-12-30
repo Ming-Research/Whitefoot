@@ -874,7 +874,7 @@ Its [alternatives](../readonly-field-terms/DESIGN.md#alternatives) table
 kills”. The following discussion (lines 169–172) says that their facts die
 unless a write's index is proved distinct, so they may offer little retained
 precision while adding overlap checks. It explicitly calls their closure-size
-cost unmeasured. The [checks-and-proofs decision](../../../design/language/checks-and-proofs.md)
+cost unmeasured. The [checks-and-proofs decision](https://github.com/Ming-Research/Whitefoot/blob/f8b447906293fb6d64663b8489a81ac5038a847e/design/language/checks-and-proofs.md#L11)
 records that choice against every subscripted integer place. These are
 historical design grounds, not proof that mutable element facts are unsound,
 nor measurements of their cost in float text. The new evidence is a needed
@@ -891,16 +891,16 @@ formal offsets must denote the same selection in the body and in caller
 substitution. The then-current measure implementation lost that identity;
 this was not a proof that publication is inherently unsound.
 
-A different [range-fact decision](../../../design/language/checks-and-proofs/range-facts.md)
+A different [range-fact decision](https://github.com/Ming-Research/Whitefoot/blob/f8b447906293fb6d64663b8489a81ac5038a847e/design/language/checks-and-proofs/range-facts.md#L74)
 rejects moving quantified range facts into ordinary entailment because
 ordinary overlap kills would discard an entire quantified fact and duplicate
-the range judgment's activation and version model. Admitting finitely many
+the range judgment's activation, routing and copy model. Admitting finitely many
 ordinary scalar terms would not move quantifiers into L0. RANGE-1–3 would
 still own quantified facts, their instances and their version definitions.
 
-The [constitution](../../../docs/constitution.md#safety) requires proof of
+The [constitution](../../../design/constitution.md#article-1-safe-safety-is-proved-before-a-program-is-accepted) requires proof of
 partial-operation domains and allows no runtime substitute. Its
-[compatibility clause](../../../docs/constitution.md#compatibility-and-evolution)
+[compatibility clause](../../../design/constitution.md#article-6-evolve-everything-here-may-change-as-the-grounds-change)
 gives no reason here to select a language design by the number of files
 that must change. The alternatives below are compared by semantics, proof
 precision and mechanism boundaries, not migration effort.

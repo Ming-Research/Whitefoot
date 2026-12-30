@@ -4,7 +4,7 @@ public enum NonFinite {
 }
 
 public struct FloatDigits {
-  doc "A finite binary64 value as decimal digits: (-1)^negative times digits times 10^exponent, with digits written in count decimal digits (count is at least the number of digits of digits, leading zeros aside). Only the digit-selecting operations of this module make one, so the fields are readonly. Every finite binary64 value needs at most 17 significant digits, and its exponent lies between -340 and 292, inside the bounds the invariants state.";
+  doc "A finite binary64 value as decimal digits: (-1)^negative times digits times 10^exponent, with digits written in count decimal digits (count is at least the number of digits of digits, leading zeros aside). Only the digit-selecting operations of this module make one, so the fields are readonly. The coefficient has at most 17 digits. Its exponent depends on the selected precision: rounding 1e300 to one significant digit gives coefficient 1 and exponent 300.";
   public readonly negative: Bool;
   public readonly digits: u64;
   public readonly count: u64;
