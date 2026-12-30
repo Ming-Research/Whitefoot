@@ -99,7 +99,7 @@ theorem WaitingOn.older {h : Holder Ty} {G : TargetMap} {w : RowSelection Ty}
 
 /-- The part of the stack below the wait stays in place. Its paths
 already crossed the accesses of the entering row. -/
-theorem WaitingOn.below {rest : List (Frame P)} {g : Frame P} {fn k : Nat}
+theorem WaitingOn.caller_paths {rest : List (Frame P)} {g : Frame P} {fn k : Nat}
     {b : Body Ty} {a : AState Ty} {entry : Holder Ty → Loc Ty → Prop} {G : TargetMap}
     (history : WaitingOn d p ms ss start i y)
     (past : ∀ j, start < j → j < i → d.R.Reached (ms j) ∧ d.R.Arrival (ms j) ∧

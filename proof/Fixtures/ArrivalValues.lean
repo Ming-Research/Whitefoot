@@ -19,7 +19,7 @@ open ReadyArrivalsProof
 
 /-- The ordinal of a turn on a given execution can be recovered from
 its machine. This makes no uniqueness claim about histories. -/
-theorem oneRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
+theorem capturePrefixRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
     (run : RunTo c env ms n) (v : Nat → Frame P → Valuation) :
     ∃ val : Machine P → Frame P → Valuation, ∀ i ≤ n, val (ms i) = v i := by
   let outside : Machine P → Frame P → Valuation := fun _ _ _ => 0
@@ -87,7 +87,7 @@ theorem retained (first : Bool) :
   have path := scheduled first
   have earlier := path.cut (k := 2) (by decide)
   have initial := earlier.cut (k := 0) (by decide)
-  obtain ⟨old, saved⟩ := oneRun earlier.run (fun i _ _ => (turn first i).trace.size)
+  obtain ⟨old, saved⟩ := capturePrefixRun earlier.run (fun i _ _ => (turn first i).trace.size)
   obtain ⟨v, same, last⟩ := extendValues (earlier.extend (path.taken 2 (by decide))) old (fun _ _ => 0)
   have kept := (same 2 (by decide)).trans (saved 2 (by decide))
   have start := (same 0 (by decide)).trans (saved 0 (by decide))

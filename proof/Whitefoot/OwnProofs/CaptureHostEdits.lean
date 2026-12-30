@@ -77,7 +77,7 @@ private theorem pairs (reach : R.Reached m) (static : T.Static R) {dest : Place}
     · cases ok
 
 theorem host_pairs {dest : Place} {writes : List Place} {gives : List Held} {outcome : Held}
-    (reach : R.Reached m) (static : T.Static R) (ready : Ready R T N.store dest writes gives outcome)
+    (reach : R.Reached m) (static : T.Static R) (ready : HostSites.Ready R T N.store dest writes gives outcome)
     (level : Level R T N [dest]) (ok : writePairs N s hs (writes.zip gives) = .ok M) :
     HostEdits R T N.store M.store := by
   obtain ⟨_, _, _, _, _, ps, _, given, lands, apart, aside⟩ := ready.last

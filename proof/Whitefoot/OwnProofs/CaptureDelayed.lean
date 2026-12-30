@@ -17,7 +17,7 @@ the actual source row even though the update starts at the last wait. -/
 inductive TurnOrigin (own : Realized C P Ty) (ms : Nat → Machine P) (ss : Nat → StepSource)
     (i : Nat) (act : ActId) (old next : Valuation) (prior : Holder Ty → Loc Ty → Prop) :
     (Holder Ty → Loc Ty → Prop) → Prop where
-  | ordinary {origin} (source : OriginStep own (ms i) (ms (i+1)) (ss i) act old next prior origin) :
+  | ordinary {origin : Holder Ty → Loc Ty → Prop} (source : OriginStep own (ms i) (ms (i+1)) (ss i) act old next prior origin) :
       TurnOrigin own ms ss i act old next prior origin
   | delayed {d : RowDone C P Ty} {p : P} {y z : Strand P} {start k : Nat}
       {G : TargetMap} {chosen : Holder Ty → Option (RowSelection Ty)}

@@ -37,7 +37,7 @@ theorem HostEdits.append {s t u : Store} (first : HostEdits R T s t)
 
 private theorem complete {s : Store} {dest : Place} {writes : List Place}
     {gives : List Held} {outcome : Held} {m N M U : Machine P} {sid : StrandId} {hs : List ObjId}
-    (ready : Ready R T s dest writes gives outcome) (reach : R.Reached m) (static : T.Static R)
+    (ready : HostSites.Ready R T s dest writes gives outcome) (reach : R.Reached m) (static : T.Static R)
     (wrote : writePairs N sid hs (writes.zip gives) = .ok M) (store : N.store = s)
     (level : Level R T N [dest]) (last : lifecycleWrite M sid hs dest outcome = .ok U) :
     HostEdits R T s U.store ∧ rangesWellFormed U.store = true := by

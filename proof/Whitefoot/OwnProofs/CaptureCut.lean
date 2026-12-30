@@ -85,7 +85,7 @@ theorem Ordinary.landings {old : ActId → Valuation} {origins : ActId → Holde
     (reach : R.Reached m) (arrival : R.Arrival m) (live : m.ended = none) (continues : n.ended = none)
     (step : stepAt R.code R.env m src = some n) (goes : R.Goes m src n)
     (starts : ∀ entry fn b, R.nodeOf entry = some (fn, 0) → R.prog[fn]? = some b → 0 < b.nodes.length)
-    (shape : ∀ fn b, R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (shape : ∀ (fn : Nat) (b : Body Ty), R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
     (next : NextReads R n future) :
     ∀ a, ∃ v tr, Landing R.toRealized m n src a (old a) (origins a) (future a) v tr := by
   cases kind with
@@ -283,7 +283,7 @@ theorem Continuing.install (kind : Continuing R ms ss tracks vs i)
     (step : stepAt R.code R.env (ms i) (ss i) = some (ms (i+1)))
     (goes : R.Goes (ms i) (ss i) (ms (i+1)))
     (starts : ∀ entry fn b, R.nodeOf entry = some (fn, 0) → R.prog[fn]? = some b → 0 < b.nodes.length)
-    (shape : ∀ fn b, R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (shape : ∀ (fn : Nat) (b : Body Ty), R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
     (next : NextReads R (ms (i+1)) (reads (i+1))) :
     Installed R ms ss tracks reads vs i := by
   have after := before.tail step
@@ -352,7 +352,7 @@ theorem Chosen.advance_or_finish
     (free : R.toRealized.MemberFree)
     (live : (ms i).ended = none)
     (step : stepAt R.code R.env (ms i) (ss i) = some (ms (i+1)))
-    (shape : ∀ fn b, R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (shape : ∀ (fn : Nat) (b : Body Ty), R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
     (sources : (ms (i+1)).ended = none →
       R.Reached (ms i) ∧ R.Arrival (ms i) ∧ R.Goes (ms i) (ss i) (ms (i+1)) ∧
       (∀ entry fn b, R.nodeOf entry = some (fn, 0) → R.prog[fn]? = some b → 0 < b.nodes.length) ∧

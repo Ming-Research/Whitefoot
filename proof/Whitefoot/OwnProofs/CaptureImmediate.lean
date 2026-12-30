@@ -154,7 +154,7 @@ theorem Direct.landings [PointReading P]
     (step : stepBy d.R.code d.R.env d.m d.strand = some n) (goes : d.R.Goes d.m (.strand d.strand) n)
     (live : n.ended = none)
     (starts : ∀ entry i c, d.R.nodeOf entry = some (i, 0) → d.R.prog[i]? = some c → 0 < c.nodes.length)
-    (shape : ∀ fn b, d.R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (shape : ∀ (fn : Nat) (b : Body Ty), d.R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
     (same : ∀ act i z w, (i, z) ∈ future act → (i, w) ∈ future act → z = w)
     (silent : ∀ act ∈ waitingActs n, future act = [])
     (present : ∀ act, future act ≠ [] → ∃ t ∈ n.strands, ∃ h ∈ t.frames, h.act = act)

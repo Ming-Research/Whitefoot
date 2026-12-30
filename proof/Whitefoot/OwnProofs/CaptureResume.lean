@@ -72,7 +72,7 @@ theorem WaitingOn.keep_caller {g : Frame P} {rest : List (Frame P)} (wait : Wait
   obtain ⟨G, paths⟩ := initial.at_frame (R := d.R) free before d.running.2.2.1 was
     site.waits.point site.waits.body site.waits.state
   have out := Paths.through_row d stack mem site.waits.point site.waits.body site.waits.state paths
-  have arrived := wait.below past stack mem site.waits.point site.waits.body site.waits.state out
+  have arrived := wait.caller_paths past stack mem site.waits.point site.waits.body site.waits.state out
   obtain ⟨f, tail, frames, _, _, old⟩ := waitNow.stack
   have eq := (List.cons.inj (old.symm.trans stack)).2
   subst tail
@@ -281,7 +281,7 @@ theorem WaitingOn.extend {keep : ActId → Prop} (wait : WaitingOn d p ms ss sta
     (step : stepAt d.R.code d.R.env (ms i) (ss i) = some (ms (i+1)))
     (found : (ms (i+1)).strand? d.strand = some z) (run : z.mode = .run)
     (goes : d.R.Goes (ms i) (ss i) (ms (i+1)))
-    (shape : ∀ fn b, d.R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (shape : ∀ (fn : Nat) (b : Body Ty), d.R.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
     (same : ∀ act a v w, (a, v) ∈ reads (i+1) act → (a, w) ∈ reads (i+1) act → v = w)
     (present : ∀ act, reads (i+1) act ≠ [] → ∃ t ∈ (ms (i+1)).strands, ∃ h ∈ t.frames, h.act = act)
     (reading : ∀ t ∈ (ms (i+1)).strands, ∀ h ∈ t.frames, reads (i+1) h.act ≠ [] →

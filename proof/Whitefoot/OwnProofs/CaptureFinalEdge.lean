@@ -85,7 +85,7 @@ private def FinalAt (own : Realized C P Ty) (m n : Machine P) (act : ActId)
 
 private theorem final_at (free : own.MemberFree)
     (reach : Reaches own.code own.env (Machine.start own.code) m)
-    (shape : ∀ fn b, own.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (shape : ∀ (fn : Nat) (b : Body Ty), own.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
     (accounts : ∀ act, Account own m act (tracks act) (reads act) (old act))
     (act : ActId) :
     ∃ v, FinalAt own m n act (old act) v ∧
@@ -121,7 +121,7 @@ private theorem final_at (free : own.MemberFree)
 The caller installs the final values only at this turn. -/
 theorem final_edge (free : own.MemberFree)
     (reach : Reaches own.code own.env (Machine.start own.code) m)
-    (shape : ∀ fn b, own.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (shape : ∀ (fn : Nat) (b : Body Ty), own.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
     (accounts : ∀ act, Account own m act (tracks act) (reads act) (old act))
     (step : stepAt own.code own.env m src = some n) (live : m.ended = none) (ended : n.ended ≠ none) :
     ∃ next : ActId → Valuation, ∀ val : Machine P → Frame P → Valuation,
@@ -158,7 +158,7 @@ theorem Chosen.finish {ms : Nat → Machine P} {ss : Nat → StepSource} {k : Na
     {operands : Nat → ActId → List (Nat × Nat)} {vs : Nat → ActId → Valuation}
     (chosen : Chosen own ms ss origins operands k vs)
     (run : RunTo own.code own.env ms k) (free : own.MemberFree)
-    (shape : ∀ fn b, own.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
+    (shape : ∀ (fn : Nat) (b : Body Ty), own.prog[fn]? = some b → CaptureFresh.sourceShape b = true)
     (step : stepAt own.code own.env (ms k) (ss k) = some (ms (k+1)))
     (live : (ms k).ended = none) (ended : (ms (k+1)).ended ≠ none)
     (outside : Machine P → Frame P → Valuation) :
