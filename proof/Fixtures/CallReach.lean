@@ -333,6 +333,18 @@ example : ¬ CoversApart (fun _ => True) (boundary .last) point (atIndex 0) shar
     (by intro a ha; obtain rfl := List.mem_singleton.mp ha; rfl)
     ⟨rfl, rfl⟩ rfl (by decide +kernel)
 
+/-- No standing slot is assumed here. Derive it from the captured
+position, the descriptor and the two standing window prefixes. -/
+example (apart : CoversApart (fun _ => True) (boundary .filled) point (atIndex 0) shared act) :
+    2 ≤ atIndex 0 (.at 100) := by
+  exact removal_excludes_index (xs := []) (ys := []) (rest := []) (x := "x") (y := "y")
+    (v := false) (t := "Slots<u64>") (baseTy := "Slots<u64>") (part := .filled) (w := w)
+    (head := 0) (cap := 4) apart
+    ⟨par "x" [.index "i"], List.mem_append_left _ (List.Mem.head _), rfl, rfl⟩
+    ⟨par "y" [.part .filled], List.mem_append_left _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
+    (by decide) trivial trivial rfl ⟨rfl, rfl⟩ ⟨rfl, rfl⟩
+    (by simp [PlainSteps]) rfl rfl rfl (by decide)
+
 example (after : CallWritesApartAfter) (frames : FramesAgree) (reach : ParametersReachStorage)
     (windows : WindowComparisonsAtCalls) : OfEntries CallWriteApartAfter :=
   after frames reach windows
