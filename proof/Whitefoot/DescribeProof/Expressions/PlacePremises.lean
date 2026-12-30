@@ -341,13 +341,17 @@ def BoundSlice {σ : StateSetting} (S : State σ) (init : List (Act σ))
     act = .slice name len ref mode lo hi tr e ∧
     ((S.applyAll init).holdersOf ref ≠ [] ∨ ¬ PendingParent S init a c inputs ref)
 
-/-- The last act before division projected the storage from a held range. -/
-def ProjectedSlice {σ : StateSetting} (S : State σ) (init : List (Act σ)) (act : Act σ)
-    (w : SValuation) : Prop :=
+/-- The last act before division projected the storage from a range.
+A temporary source is traced in the strictly shorter prefix before
+the projection. This quiet act leaves the arrival unchanged. -/
+def ProjectedSlice {σ : StateSetting} (S : State σ) (init : List (Act σ))
+    (a c : ArrivalAt σ) (inputs : SValuation → Prop) (act : Act σ) (w : SValuation) : Prop :=
   ∃ pre parent source path partTy len result mode lo hi resultTy e,
     init = pre ++ [Act.refPart parent source path partTy] ∧
     act = .slice result len parent mode lo hi resultTy e ∧
-    (S.applyAll pre).holdersOf source ≠ [] ∧ HeldReferences.PartOrdinary (S.applyAll pre) source path ∧
+    ((S.applyAll pre).holdersOf source ≠ [] ∨
+      (ActsMake pre source ∧ ¬ PendingParent S pre a c inputs source)) ∧
+    HeldReferences.PartOrdinary (S.applyAll pre) source path ∧
     SelectedRunAt ((S.applyAll init).perform act) w source
 
 /-- At production only, the version of the selected root and a typed path
@@ -361,7 +365,7 @@ def SpotStarts : Prop :=
       placeActs rd name fuel p = some ((init ++ [act]) ++ after, at_) ∧
       mainName act = some ref ∧ ¬ BoundInterval st0 init b a held act ∧
       ¬ BoundSlice st0 init b a held act ∧
-      ¬ ProjectedSlice st0 init act v ∧
+      ¬ ProjectedSlice st0 init b a held act v ∧
       ActsTaken (R.setting src) st0 init b a held inputs ∧
       OnEdge R src m prior s f (act :: (after ++ later)) (st0.applyAll init) a inputs ∧
       ActsTaken (R.setting src) (st0.applyAll init) [act] a c inputs out ∧
