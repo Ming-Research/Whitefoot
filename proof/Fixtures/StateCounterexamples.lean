@@ -3877,6 +3877,28 @@ def readsAll (w : Owned) := both.all (exitReads stSetting rSig.contract (returni
 #guard (owedAtExit rSig.contract (.propagated 0) false (fun _ => some 1)).isEmpty
 #guard (owedAtExit rSig.contract (.propagated 1) false (fun _ => some 1)).length == 1
 
+-- A route can bind a name absent from the contract's context but present
+-- in the setting's constant table. Even an unused binder prevents reading
+-- the selected clause, though the exit derives it (#2189).
+namespace RouteConstant
+
+def clause : Stated := .rel (.cmp .le (lit 0) (lit 1))
+def call (x : String) : CallInfo stSetting :=
+  let rt : Route := { result := none, variant := "Branch", binds := [{ field := "t", bound := x }] }
+  { callee := "f", values := [], result := "ret", resultTy := T.insn, site := "",
+    contract := { rSig.contract with ensures := [{ route := some rt, body := clause }] } }
+def goal : Obligation := .routed 0 1 clause
+def proved (x : String) : Bool :=
+  let sig := { rSig with contract := (call x).contract }
+  (call x).clausesFormed && ObligationProblem.derives (exitState sig StateProbe.OnRoute.atExit "ret" goal) goal
+def reads (x : String) := exitReads stSetting (call x).contract bare goal
+
+#guard proved "bt" && reads "bt"
+#guard proved "N" && !reads "N"
+#guard !{ call "N" with ctx := { consts := ["N"] } }.clausesFormed
+
+end RouteConstant
+
 end RouteReads
 
 /-! ## The type of a parameter's entry version at an exit

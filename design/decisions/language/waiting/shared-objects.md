@@ -80,6 +80,10 @@ An atomic statement counts as one of its object's handles until it completes, so
 An optional `when` guard, a `Bool` expression that writes nothing, makes the statement take effect at a point where the guard holds, and the block may use the guard as a proved fact.
 - rejected: an agent proposed a condition variable the writer signals; the owner rejected it, because blocking pops and subscriptions are waits on the shared state itself, and the block's operations need the guard's condition as their requirement.
 
+### decision guard-uses-state-invariants
+An `atomic` statement's `when` guard may use the type invariants of the states it holds, while the guard's own relation becomes a fact only at the entry of the block [STATE-2].
+- replaced: Giving the state invariants only at block entry was on main; the owner changed it, because the statement already holds the state when it tests the guard, so a guard indexing by a bounded field can use that bound without testing it again.
+
 ### decision guard-reaches-no-self-changing-handle
 A guard reaches no path that is or holds a self-changing host handle, which one PRE-2 table lists: `Clock`, `WallClock`, `MemoryMeter` and `HandleFactory`.
 - rejected: an agent proposed accepting such a guard; the owner rejected it, because a waiting guard wakes only on a write to its targets' states, so a guard the host changes with no write may never wake, and the progress promise does not hold for it.
