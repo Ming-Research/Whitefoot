@@ -1695,4 +1695,24 @@ private def handBackThenPrepare (skip moved : Bool) : Bool := Id.run do
 #guard handBackThenPrepare false true
 #guard handBackThenPrepare true false
 
+/-- With no old outer value, skipping a first transfer leaves the
+next preparation stuck. This is a machine control, with no site
+permission or source acceptance asserted. -/
+private def skippedDeclaration : Bool := Id.run do
+  let outer : ActId := ([], 0)
+  let inner : ActId := ([0], 0)
+  let member : MemberAt := ⟨"main", [], outer, [("r", outer)], [], [], ["r"]⟩
+  let value := Held.ref (Place.binding inner "x")
+  let store : Store := { acts := [inner, outer], roots :=
+    [(.binding inner "r", value), (.binding inner "x", .owned (.int 64 false 0))] }
+  let .ok written [.access a none] (.ret []) := execRow {} (member.handBack inner) store [] | return false
+  let resumed := written.dropActivation inner
+  let next := readRefs (homeIn none outer) ["r"] [] fun refs =>
+    .finish (.goto {fn := "main", pos := [], caller := some (.launch none refs none)})
+  let .stuck _ := execRow {} next resumed [] | return false
+  return a.kind == .read && a.place == Place.binding inner "r" &&
+    (resumed.root? (.binding outer "r")).isNone
+
+#guard skippedDeclaration
+
 end OverlapStatesProbe
