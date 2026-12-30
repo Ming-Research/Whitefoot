@@ -267,6 +267,19 @@ private def suppliedAddresses : Bool := Id.run do
 
 #guard suppliedAddresses
 
+-- Do not assume a second successful link. A change of inputs must
+-- neither repair a missing instance nor remove a valid continuation.
+example (inv : Inventory) (left right : Inputs) (apps : List Prelude.Application) :
+    (sourceDefinitions inv left apps).map (List.map fun d => d.after.isSome) =
+      (sourceDefinitions inv right apps).map (List.map fun d => d.after.isSome) :=
+  linkDefinitions_phases inv left right apps suppliedPt resumePt
+
+example (inv : Inventory) (left right : Inputs) (apps : List Prelude.Application)
+    (prm : RowParams) (src : Source) (calls : List ((String × Nat) × CallName)) :
+    (LinkedSites.ofSource inv left prm src apps calls).map (·.sites.base.source) =
+      (LinkedSites.ofSource inv right prm src apps calls).map (·.sites.base.source) :=
+  LinkedSites.source_independent inv left right prm src apps calls
+
 -- A prior resolution belongs to one caller and token. A new choice
 -- there takes priority, including when its index is missing.
 private def retainedTargets : Bool := Id.run do
