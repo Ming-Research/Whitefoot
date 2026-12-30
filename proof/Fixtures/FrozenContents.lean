@@ -179,6 +179,108 @@ example : ¬ FrozenFits cells declared (temporary unregistered) := by
   rw [missing] at present
   cases present
 
+/-! ## The type of a particular nested crossing
+
+A local store, with no claim that a run creates it. The child occurs
+twice in the same parent. The second field calls it storage, though the
+first calls it a byte. A lookup by object number visits the byte first. -/
+
+namespace NestedTypes
+
+private def tc : TypeCells String :=
+  { cells with
+    fields := fun t => if t == "Pair" then ["Frozen<u8>", "Frozen<Bytes>"] else []
+    elem := fun t => if t == "Bytes" then some "u8" else none
+    handle := fun t => t == "Frozen<Pair>" || t == "Frozen<u8>" || t == "Frozen<Bytes>"
+    object := fun t => match t with
+      | "Frozen<Pair>" => some (.frozen, "Pair")
+      | "Frozen<u8>" => some (.frozen, "u8")
+      | "Frozen<Bytes>" => some (.frozen, "Bytes")
+      | _ => none }
+
+private def pair : Owned := .agg false 0 (.full (.handle child) (.full (.handle child) .nil))
+private def sample : Store :=
+  { acts := [act], roots := [(.binding act "f", .owned (.handle link)),
+      (.frozen link, .owned pair), (.frozen child, .owned (u8 7))] }
+
+private def rt (r : Root) : Option String :=
+  if r = .binding act "f" then some "Frozen<Pair>" else none
+
+private def second : Place := (byte link).below [1]
+
+#guard frozenHandles tc "Pair" pair == [(child, "u8"), (child, "Bytes")]
+#guard RowEdit.reachTy tc sample rt [Place.binding act "f"] (.frozen child) == some "u8"
+#guard RowEdit.handleHead tc sample (RowEdit.reachTy tc sample rt [Place.binding act "f"]) second ==
+  some (child, "Bytes")
+example : selStep tc (fun _ => 0) sample (.one second) .content = some (.one (byte child)) := by rfl
+#guard fitsTy tc "Pair" pair && fitsTy tc "u8" (u8 7) && !fitsTy tc "Bytes" (u8 7)
+
+private theorem onlyHead {q : Place} {x : ObjId} {t : String}
+    (head : RowEdit.handleHead tc sample rt q = some (x, t)) :
+    (x, t) = (link, "Pair") := by
+  obtain ⟨r, path⟩ := q
+  have address : ∃ u, RowEdit.addressTy tc sample rt ⟨r, path⟩ = some u := by
+    have check := head
+    unfold RowEdit.handleHead at check
+    split at check
+    · rename_i _ _ _ typed
+      obtain ⟨u, ok, _⟩ := Option.bind_eq_some_iff.mp typed
+      exact ⟨u, ok⟩
+    · cases check
+  obtain ⟨u, ok⟩ := address
+  by_cases same : r = .binding act "f"
+  · subst r
+    cases path with
+    | nil =>
+      have first : RowEdit.handleHead tc sample rt (Place.binding act "f") = some (link, "Pair") := by
+        decide +kernel
+      exact Option.some.inj (head.symm.trans first)
+    | cons i tail =>
+      have none : RowEdit.addressTy tc sample rt ⟨.binding act "f", i :: tail⟩ = none := by
+        simp [RowEdit.addressTy, rt, RowEdit.route, show tc.handle "Frozen<Pair>" = true by decide +kernel]
+      rw [none] at ok
+      cases ok
+  · have none : RowEdit.addressTy tc sample rt ⟨r, path⟩ = none := by
+      simp [RowEdit.addressTy, rt, same]
+    rw [none] at ok
+    cases ok
+
+-- Even quantifying over all lists of initial places cannot expose
+-- the second field as an independent head under the original root types.
+private theorem sampleFits : FrozenFits tc rt sample := by
+  intro hs o T typed
+  rw [RowEdit.reachTy, contentTy] at typed
+  obtain ⟨_, ⟨x, t⟩, _, parts, hit, _⟩ := List.findSome?_eq_some_iff.mp typed
+  obtain ⟨q, _, head⟩ := List.mem_filterMap.mp (show (x, t) ∈ hs.filterMap
+    (RowEdit.handleHead tc sample rt) by rw [parts]; simp)
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (onlyHead head)
+  dsimp only at hit
+  split at hit
+  · rename_i same
+    obtain rfl := eq_of_beq same
+    obtain rfl := Option.some.inj hit
+    exact ⟨pair, by decide +kernel, by decide +kernel⟩
+  · change contentTy tc sample 2 [(child, "u8"), (child, "Bytes")] o = some T at hit
+    by_cases same : child = o
+    · subst o
+      have first : contentTy tc sample 2 [(child, "u8"), (child, "Bytes")] child = some "u8" := by
+        decide +kernel
+      obtain rfl := Option.some.inj (hit.symm.trans first)
+      exact ⟨u8 7, by decide +kernel, by decide +kernel⟩
+    · have root : sample.root? (.frozen child) = some (.owned (u8 7)) := by decide +kernel
+      have empty (t : String) : frozenHandles tc t (u8 7) = [] := rfl
+      simp [contentTy, List.findSome?, same, root, empty] at hit
+
+example (hs : List Place) : RowEdit.reachTy tc sample rt hs (.frozen child) ≠ some "Bytes" := by
+  intro ty
+  obtain ⟨v, root, fit⟩ := sampleFits hs child "Bytes" ty
+  have actual : sample.root? (.frozen child) = some (.owned (u8 7)) := by decide +kernel
+  have eq : v = u8 7 := Held.owned.inj (Option.some.inj (root.symm.trans actual))
+  subst v
+  exact absurd fit (by decide +kernel)
+
+end NestedTypes
+
 -- Each explicit crossing reads its own prefix. A shortened cursor does
 -- not reread the handle hidden by its target.
 #guard (Loc.path (via "f")).handleReads ==
