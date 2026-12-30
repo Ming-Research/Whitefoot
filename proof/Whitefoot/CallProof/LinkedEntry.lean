@@ -115,7 +115,7 @@ theorem standing (edge : Edge.Eligible c env prog r e) :
 /-- Each saved root has a formal argument at exactly the same index. -/
 theorem reverse (edge : Edge.Eligible c env prog r e) {x : String} {u : Sel}
     (root : rootSel e.next.store e.activation (.refParam x) = some u) :
-    ∃ ps (i : Nat) (a b : BoundaryParam T), d.actual.boundary.params[i]? = some a ∧
+    ∃ (ps : List CodePath) (i : Nat) (a b : BoundaryParam T), d.actual.boundary.params[i]? = some a ∧
       d.formal.params[i]? = some b ∧ a.name = x ∧ (a.mode, a.type) = (b.mode, b.type) ∧
       e.written.args[i]? = some (.ref ps) ∧ d.formal.argument e.written.args b.name = some (.ref ps) := by
   obtain ⟨ps, arg⟩ := (d.standing edge).2.2 x u root
@@ -157,7 +157,7 @@ def WaitingEvent (ctx : Ctx T) (input : AState T) (node : Node T) (formal : Nat)
   (∃ args ws ds, node.evs.getLast? = some (.call formal args ws ds false) ∧
     d.dests = ds.map (Place.binding e.frame.act)) ∨
   (∃ p args ws q v vs l, node.evs.getLast? = some (.update p formal args ws) ∧
-    resolve (stateBeforeLast ctx input node.evs) p = some l ∧
+    l ∈ resolve (stateBeforeLast ctx input node.evs) p ∧
     concretizesB ctx.tc (r.val e.prior e.frame) e.prior.store e.frame.act l q = true ∧
     l.stored ctx.tc (r.val e.prior e.frame) e.prior.store e.frame.act q = true ∧
     e.prior.store.get? q = some v ∧ d.values = v :: vs ∧ d.dests = [q])
@@ -215,6 +215,7 @@ machines. Restriction from a standing proof uses only the prefix. -/
 def Chosen (ms : Nat → Machine Point) (turn : Nat → StepSource) (i : Nat) (e : Edge T K Point) : Prop :=
   ∃ j < i, e.prior = ms j ∧ e.next = ms (j+1) ∧ turn j = .strand e.strand
 
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem at_turn {turn : Nat → StepSource} {claim : Edge T K Point → Prop}
     (run : RunTo c env ms i) (all : On c env prog r (fun e => Reaches c env e.next (ms i)) claim) :
     On c env prog r (Chosen ms turn i) claim := by
@@ -222,6 +223,7 @@ theorem at_turn {turn : Nat → StepSource} {claim : Edge T K Point → Prop}
   rintro edge ⟨j, lt, a, b, _⟩
   exact ⟨j, lt, a, b⟩
 
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 theorem at_arrival {m : Machine Point} {claim : Edge T K Point → Prop}
     (all : On c env prog r (fun e => Reaches c env e.next m) claim) :
     On c env prog r (fun e => e.next = m) claim := by

@@ -12,10 +12,10 @@ namespace CallEntry
 
 open Kernel Kernel.Prelude Fixture CallForms CallFormsTesting SuppliedCallStates
 
-private def byte : Ty := .int 8 false
-private def slots2 := Ty.prelude "Slots" [byte] [.lit 2]
+def byte : Ty := .int 8 false
+def slots2 := Ty.prelude "Slots" [byte] [.lit 2]
 
-private def program (direct member : Bool) : Prog :=
+def program (direct member : Bool) : Prog :=
   let call := if direct then "append(destination: &a, source: &b);" else
     (if member then "ops::" else "") ++ "join(to: &a, from: &b);"
   { what := "two nonempty windows"
