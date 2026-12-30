@@ -22,10 +22,6 @@ variable {c : MemberCtx} {p : SPos} {s target : Tree} {rest : List Tree}
 def setTargets (c : MemberCtx) (p : SPos) (s target : Tree) (rest : List Tree) :=
   c.placesAt p target (!callsOut c.prm c.src (.node "set_stmt" (s :: target :: rest)))
 
-private theorem before_append {α : Type} {xs : List α} {a : α} {i : Nat}
-    (hit : xs[i]? = some a) (ys : List α) : (xs ++ ys)[i]? = some a := by
-  rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hit).1]
-
 /-- A move from a projection consumes its owner. The footprint does
 not resolve that owner by treating the moved field as the target. -/
 theorem move_part_at {entry : Bool} {m : Tok} {t : Tree} {fuel : Nat}
@@ -52,7 +48,7 @@ theorem move_whole_at {entry : Bool} {m : Tok} {t : Tree} {fuel : Nat}
   simp only [show isProofNode "atom" = false from rfl, beq_self_eq_true, Bool.false_eq_true,
     ite_false, ite_true, kind, kindsAt, List.flatMap_cons, List.flatMap_nil, List.append_nil,
     whole, footUse]
-  apply before_append
+  apply access_before_append
   exact atTarget
 
 #print axioms move_part_at
@@ -79,8 +75,8 @@ theorem set_target_at
     show ("set_stmt" == "call") = false from rfl, beq_self_eq_true, Bool.true_and,
     Bool.false_eq_true, ite_false, ite_true, kind, kindsAt, List.flatMap_cons, List.flatMap_nil,
     List.append_nil, footUse]
-  apply before_append
-  apply before_append
+  apply access_before_append
+  apply access_before_append
   exact hit
 
 theorem set_view_at {before after : List SPos}

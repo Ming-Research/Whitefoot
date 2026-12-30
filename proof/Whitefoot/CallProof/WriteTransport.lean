@@ -95,7 +95,7 @@ theorem PositionTyped.keep {tc : TypeCells T} {A : Place → Option Held → Pro
   cases path : q.path with
   | nil =>
     rcases typed.project with part | ⟨_, _, _, _, shape, _⟩
-    · exact .inl ⟨path, Option.some.inj (by simpa only [path, typeAtPath] using part)⟩
+    · exact .inl ⟨rfl, Option.some.inj (by simpa only [path, typeAtPath] using part)⟩
     · simp [path] at shape
   | cons i rest =>
     have owned : ∃ w, U.root? q.root = some (.owned w) := by
@@ -114,7 +114,11 @@ theorem PositionTyped.keep {tc : TypeCells T} {A : Place → Option Held → Pro
         cases head <;> exact ⟨_, rfl⟩
     obtain ⟨w, new⟩ := owned
     have kept := protected_type edits safe held new typed.project
-    exact .inr ⟨w, new, u, rfl, kept.imp_right fun h => ⟨Option.some.inj h.1, h.2⟩⟩
+    rw [path] at kept
+    refine .inr ⟨w, new, u, rfl, ?_⟩
+    rcases kept with part | ⟨word, desc⟩
+    · exact .inl part
+    · exact .inr ⟨Option.some.inj word, desc⟩
 
 /-- The projection of the common induction needed for a particular write.
 Its lower bound remains the launch even after a defining installation. -/

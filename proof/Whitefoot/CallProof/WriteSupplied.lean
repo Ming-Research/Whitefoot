@@ -144,15 +144,8 @@ theorem supplied_syntax
   have effect := linkedWrite_at link part
   obtain ⟨parameter, atParam, paramName⟩ := Option.map_eq_some_iff.mp formal
   have arg : decl.params[j]? = some (name, parameter.mode, parameter.type) := by
-    cases row : projectedRow callee.boundary.row with
-    | none => simp [linkedDecl, row] at link
-    | some effects =>
-      by_cases matchesParams : contract.params == callee.boundary.params.map (·.name)
-      · simp [linkedDecl, row, matchesParams] at link
-        subst decl
-        rw [List.getElem?_map, atParam, ← paramName]
-        rfl
-      · simp [linkedDecl, row, matchesParams] at link
+    rw [(linked_fields link).2, List.getElem?_map, atParam, ← paramName]
+    rfl
   exact .linked resolve inst effect names arg actual operand
 
 #print axioms supplied_syntax

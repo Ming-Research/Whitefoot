@@ -35,19 +35,23 @@ theorem projectedWrite_at {row : EffRow} {effects : List (Bool × String × RowR
     obtain ⟨v, index, projected⟩ := (FormsProof.mapM_at all i).1 e look
     exact index.trans (projected.symm.trans (single_projection single))
 
+theorem linked_fields {fn : Fn Ty RelClause} {contract : Contract} {op : Option String}
+    {consts : List String} {d : LinkedDecl}
+    (link : linkedDecl fn contract op consts = some d) :
+    projectedRow fn.boundary.row = some d.effects ∧
+    d.params = fn.boundary.params.map fun p => (p.name, p.mode, p.type) := by
+  unfold linkedDecl at link
+  obtain ⟨effects, row, checked⟩ := Option.bind_eq_some_iff.mp link
+  obtain ⟨_, _, result⟩ := Option.bind_eq_some_iff.mp checked
+  cases Option.some.inj result
+  exact ⟨row, rfl⟩
+
 theorem linkedWrite_at {fn : Fn Ty RelClause} {contract : Contract} {op : Option String}
     {consts : List String} {d : LinkedDecl} {i : Nat} {name : String} {region : RowRegion}
     (link : linkedDecl fn contract op consts = some d)
     (chosen : projectedWrite fn.boundary.row i name region = true) :
-    d.effects[i]? = some (true, name, region) := by
-  cases row : projectedRow fn.boundary.row with
-  | none => simp [linkedDecl, row] at link
-  | some effects =>
-    by_cases params : contract.params == fn.boundary.params.map (·.name)
-    · simp [linkedDecl, row, params] at link
-      subst d
-      exact projectedWrite_at row chosen
-    · simp [linkedDecl, row, params] at link
+    d.effects[i]? = some (true, name, region) :=
+  projectedWrite_at (linked_fields link).1 chosen
 
 /-- The preceding entries may produce different numbers of accesses. -/
 theorem flattened_at {α β : Type} {l : List α} {a : α} {b : β} {i h : Nat}
@@ -76,6 +80,10 @@ def effectAccesses (c : MemberCtx) (p : SPos) (entry : Bool) (args : List (Strin
     (targets.map fun t => t.bind (c.selectedRegion r)).map
       (regionAccess c p (if writes then .write else .read))
 
+theorem access_before_append {α : Type} {xs : List α} {a : α} {i : Nat}
+    (hit : xs[i]? = some a) (ys : List α) : (xs ++ ys)[i]? = some a := by
+  rwa [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hit).1]
+
 theorem linkedTarget_at {c : MemberCtx} {p : SPos} {entry : Bool} {n arg : Tree}
     {d : LinkedDecl} {i h : Nat} {name : String} {region : RowRegion} {target : Option ResolvedPlace}
     (instanceAtCall : c.linkedAt? n = some d)
@@ -93,7 +101,7 @@ theorem linkedTarget_at {c : MemberCtx} {p : SPos} {entry : Bool} {n arg : Tree}
   unfold MemberCtx.linkedRow
   rw [instanceAtCall]
   dsimp only
-  rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hit).1]
+  apply access_before_append
   exact hit
 
 #print axioms linkedWrite_at
