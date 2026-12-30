@@ -2958,6 +2958,7 @@ import Whitefoot.DescribeProof.HostResultHistory
 import Whitefoot.DescribeProof.HostDelivery
 import Whitefoot.DescribeProof.HostStore
 import Whitefoot.DescribeProof.HostList
+import Whitefoot.DescribeProof.HostFinish
 import Whitefoot.DescribeProof.HostTargets
 import Whitefoot.DescribeProof.HostParts
 import Whitefoot.DescribeProof.HostWriteBack
