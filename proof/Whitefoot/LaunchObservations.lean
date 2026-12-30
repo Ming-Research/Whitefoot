@@ -1,6 +1,6 @@
 import Whitefoot.LaunchPrefix
 import Whitefoot.SoloOffsets
-import Whitefoot.LaunchSteps
+import Whitefoot.LaunchQuotients
 
 /-! # Comparing the two solo observations at a launch [PAR-1, PAR-2]
 
@@ -143,7 +143,7 @@ structure PairModel (src : Source) (p q : SitePlace)
   original : ModelsUnder (siteStateSetting src) st fr sv
   changed : ∀ r, (r = falsumRel ∨ ∃ x, questionRel p q x = some r) →
     ∀ t, rowProblem st (.entails (ask.getD []) (.rel r)) = some t →
-      t ≠ st → FactsHold (siteStateSetting src) t sv fr.entry fr.now fr.history
+      t ≠ st → ∀ fact ∈ t.facts, LaunchQuotient.FromRows st.facts fact
   constants : ConstantsInStore (siteStateSetting src).toRelSetting fr
   steps : ∀ s ∈ ask.getD [], Holds (siteStateSetting src).toRelSetting fr s
   offsets : ∀ n t, offsetTerm p q (.at n) = some t →
@@ -186,7 +186,8 @@ theorem membersFromSolo
     obtain ⟨merged, found, rfl⟩ := Option.map_eq_some_iff.mp eq
     obtain ⟨fr, sv, d⟩ := describes merged found
     refine ⟨fr, sv, fun h used t selected =>
-      CertifiedAt.selectedModel selected d.original (d.changed h used t selected),
+      CertifiedAt.selectedModel selected d.original fun diff =>
+        LaunchQuotient.selectedTruth d.original selected (d.changed h used t selected diff),
       d.constants, d.steps, ?_, fun h used => ⟨(d.available h used).1,
         fun _ selected => CertifiedAt.selectedSources selected (d.available h used).2⟩⟩
     intro s t term

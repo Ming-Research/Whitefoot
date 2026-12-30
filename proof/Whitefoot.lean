@@ -1774,6 +1774,7 @@ import Whitefoot.LaunchTargets
 import Whitefoot.LaunchKeys
 import Whitefoot.LaunchPrefix
 import Whitefoot.LaunchCertificate
+import Whitefoot.LaunchQuotients
 import Whitefoot.LaunchObservations
 import Whitefoot.SafetyPremises
 import Whitefoot.SafetyPremises.Common

@@ -1,4 +1,4 @@
-import Whitefoot.LaunchSteps
+import Whitefoot.LaunchQuotients
 import Whitefoot.SiteViewsFormed
 
 /-! # The judge of a certified launch [PAR-3]
@@ -109,7 +109,7 @@ theorem certifiedAccess {base : SourceCodeK} {pt : SourcePt} {v : CertifiedLoop 
           CertifiedAt.StepInputs l base.params reader st f w s ∧
           (s.heldInstance (l.settingWith base.params base.source reader) st = none →
             ∀ t, rowProblem st (.holds .localInvariant 0 s.derived none) = some t → t ≠ st →
-              FactsHold (siteStateSetting base.source) t w f.entry f.now f.history))
+              ∀ fact ∈ t.facts, LaunchQuotient.FromRows st.facts fact))
     (names : ∀ q ∈ rels, q.scoped = true ∧ ∀ x ∈ q.names,
       f.lookup x = ({ f with roots } : RelFrame (siteStateSetting base.source).toRelSetting).lookup x) :
     ∀ q ∈ rels, Holds (siteStateSetting base.source).toRelSetting { f with roots } q := by
@@ -118,7 +118,11 @@ theorem certifiedAccess {base : SourceCodeK} {pt : SourcePt} {v : CertifiedLoop 
   obtain ⟨model, inputs⟩ := supply l j reader st found judge read entry ok
   exact CertifiedAt.stepsAtAccess f roots
     (CertifiedAt.stepsAtEntry (l := l) (prm := base.params) (R := memberReads base.params base.source)
-      read entry judge ok laws ints model constants inputs) names
+      read entry judge ok laws ints model constants (by
+        intro formed formedAt step member active
+        obtain ⟨data, origin⟩ := inputs formed formedAt step member active
+        exact ⟨data, fun missing t selected diff =>
+          LaunchQuotient.selectedTruth model selected (origin missing t selected diff)⟩)) names
 
 #print axioms certifiedAccess
 #print axioms certifiedSource

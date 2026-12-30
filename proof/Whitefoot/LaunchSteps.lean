@@ -114,7 +114,7 @@ private theorem loop_keeps {α β : Type} {xs : List α} {init out : β}
 
 /-- Selecting quotient instances changes only the facts. In particular the
 frame still reads the same roots and the same reference targets. -/
-private theorem selected_facts {σ : StateSetting} {s t : State σ} {o : Obligation}
+theorem selected_facts {σ : StateSetting} {s t : State σ} {o : Obligation}
     (selected : rowProblem s o = some t) : ∃ fs, t = { s with facts := fs } := by
   unfold rowProblem at selected
   dsimp only at selected
