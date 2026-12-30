@@ -180,6 +180,16 @@ private def takenExit : BackExit :=
   let d := backDescription false
   { d with entryName := "middle", target := { d.target with before := "new" } }
 
+-- The operand order is the declaration order. Filtering an absent
+-- value or picking the first of several reference targets is unsound.
+private def appendOperands (args : List TableOperand) : Bool :=
+  (BackExit.operandsOf ⟨"push", "place_back", args⟩).isSome
+
+#guard appendOperands [.ref [placedExit.target], .value "placed"]
+#guard !appendOperands [.value "placed", .ref [placedExit.target]]
+#guard !appendOperands [.ref [placedExit.target]]
+#guard !appendOperands [.ref [placedExit.target, takenExit.target], .value "placed"]
+
 private def linkedSource (put take : BackExit) (left : Cond := []) (right : Cond := []) : Option String :=
   let st : Kernel.State cycle.setting :=
     { facts := [take.fact "take" right, put.fact "place" left] }
