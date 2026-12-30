@@ -371,9 +371,10 @@ theorem join_since_on {Q : SeqRun C P Ty} (home : Q.order.home = ActOrder.machin
         (none_ y0 before (List.suffix_refl _) far)
     by_cases mine : from_ = .strand s
     · subst mine
+      have fromStep : Q.StepFrom y0 s st1 y :=
+        ⟨owned, agreed.agree, found, step, agreed.share, agreed, after, goes⟩
       obtain ⟨st2, found2, run2, frames2, pend2, holds, open2, same2, more, trace2, apart2⟩ :=
-        join_ends (Q := Q) (s := s) (st := st) (m := y0) (m' := y)
-          ⟨owned, agreed.agree, found, step, agreed.share, agreed, after, goes⟩ pend frames mode (joins_free owned found frames mode all)
+        join_ends fromStep pend frames mode (joins_free owned found frames mode all)
       rw [← home] at same2 apart2
       refine ⟨⟨st2, found2, .inr ⟨run2, frames2, pend2, holds, open2.trans going⟩⟩, same.trans same2, new ++ more, ?_,
         fun e he => ?_⟩
