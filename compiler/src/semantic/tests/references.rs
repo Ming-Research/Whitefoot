@@ -32,6 +32,67 @@ use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 use super::judged::{Owed, accepted_judgment};
 use super::{assert_accepts, assert_rule_at, assert_rule_kind, with_semantics};
 
+#[test]
+fn a_measure_argument_reads_only_its_measure() {
+    let named = include_str!(
+        "../../../../tests/conformance/cases/own7-pos-ring-measures-survive-an-element-write.wf"
+    );
+    assert_accepts(named.as_bytes());
+
+    let direct = named.replace(
+        "  let head = r^.head;\n  let cap = r^.cap;\n  let first = below_two(x: head);\n  let second = below_two(x: cap);",
+        "  let first = below_two(x: r^.head);\n  let second = below_two(x: r^.cap);",
+    );
+    assert_ne!(named, direct);
+    assert_accepts(direct.as_bytes());
+}
+
+#[test]
+fn a_direct_range_element_can_be_borrowed_at_a_call() {
+    let named = br#"fn look(at: &u8) -> result: u8 reads(at) {
+  return at^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let v = array_filled::<u8, 8>(value: 0_u8);
+  let run = &v[2_u64..4_u64];
+  let n = look(at: &run^[1_u64]);
+  return std::process::exit_status(code: n);
+}
+"#;
+    assert_accepts(named);
+
+    let direct = std::str::from_utf8(named).unwrap().replace(
+        "  let run = &v[2_u64..4_u64];\n  let n = look(at: &run^[1_u64]);",
+        "  let n = look(at: &v[2_u64..4_u64][1_u64]);",
+    );
+    assert_ne!(named.as_slice(), direct.as_bytes());
+    assert_accepts(direct.as_bytes());
+}
+
+#[test]
+fn a_direct_range_element_can_be_copied_at_a_call() {
+    let named = br#"fn take(x: u8) -> result: u8 pure {
+  return x;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let v = array_filled::<u8, 8>(value: 0_u8);
+  let run = &v[2_u64..4_u64];
+  let n = take(x: run^[1_u64]);
+  return std::process::exit_status(code: n);
+}
+"#;
+    assert_accepts(named);
+
+    let direct = std::str::from_utf8(named).unwrap().replace(
+        "  let run = &v[2_u64..4_u64];\n  let n = take(x: run^[1_u64]);",
+        "  let n = take(x: v[2_u64..4_u64][1_u64]);",
+    );
+    assert_ne!(named.as_slice(), direct.as_bytes());
+    assert_accepts(direct.as_bytes());
+}
+
 /// Stored formal roots describe the incoming storage, even after the formal
 /// reference holder is rebound. The all-source inventory may widen an alias,
 /// but must not turn two exchanged formals into an unresolved recursive graph.
