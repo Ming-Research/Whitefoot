@@ -177,6 +177,15 @@ private def callStep (inv : Inventory) (t : Ty) (s : RStep) : Option Ty := do
       return subscriptType inv false (x.startsWith "@keys:") t
   l3Step inv t s
 
+/-- OP-4 admits a KeySet selection only at the end of a borrow.
+For a dereferenced key set take its current paths, including any
+dependencies of the holder. A byte-key reference selects one slot. -/
+private def PlaceScope.keySetOffset (sc : PlaceScope) (a : AtomW) : Option ActualPlaces := do
+  let .read ⟨x, [.referent], _⟩ := a | none
+  let (ty, .ref, actual) ← sc.binding x | none
+  guard ((rowOf sc.inv ty).measures.contains .bytesBounded)
+  return actual
+
 /-- The written steps below a binding, with the values of their positions.
 A page selector and its subscript name one step. Its count reads the length
 word [OP-15]. -/
@@ -189,7 +198,11 @@ def PlaceScope.steps (sc : PlaceScope) : Ty → List Modules.PStep → Option (L
     match step with
     | .referent => none
     | .payload v x => next (.payload v x)
-    | .index i => next (.index (← sc.value i))
+    | .index i =>
+      let k ← sc.value i
+      if (rowOf sc.inv t).parts == .entriesOwned && (sc.keySetOffset i).isSome then
+        next (.index ("@keys:" ++ k))
+      else next (.index k)
     | .range lo hi => next (.range (← sc.value lo) (← sc.value hi))
     | .field x =>
       if x == "pages" && hasPages sc.inv t then
@@ -217,9 +230,16 @@ def PlaceScope.read (sc : PlaceScope) : PlaceW → Option ActualPlaces
       | .ref, _ => none
       | .own, _ => sc.steps t ss
     let offsets ← sc.offsets ss
-    return { base with
+    let selectors ← match below.getLast?, ss.getLast? with
+      | some (.index k), some (.index a) => do
+        if !k.startsWith "@keys:" then return base.selectors
+        let keys ← sc.keySetOffset a
+        return base.selectors ++ keys.paths ++ keys.selectors
+      | _, _ => some base.selectors
+    return {
       paths := base.paths.map fun p => { p with steps := p.steps ++ below }
-      offsets := base.offsets ++ offsets }
+      offsets := base.offsets ++ offsets
+      selectors }
 
 def PlaceScope.offsets (sc : PlaceScope) : List Modules.PStep → Option (List CodePath)
   | [] => some []
