@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Expressions.EdgeTypes
+import Whitefoot.DescribeProof.Expressions.ExchangeJoins
 import Whitefoot.DescribeProof.Expressions.LaterReads
 import Whitefoot.DescribeProof.Expressions.LedPlaces
 import Whitefoot.DescribeProof.Expressions.ReadsFound
@@ -81,7 +81,7 @@ theorem exchange_read_at (covered : StepStaysCovered) (formed : AcceptedCodeForm
     (pr : DescribePremises w permits src env start received)
     (params : FrameParametersValid R src m prior s f)
     (versions : ReferentVersionsHeld R src env start m prior)
-    (selects : SelectsReferencesOnEdge R src env start m prior)
+    (ex : Execution (R.started src start received) env (m :: prior))
     {q : PlaceAt} {act : Act (R.setting src)} {rest : List (Act (R.setting src))}
     (reading : q.reading name = some act)
     (row : InRow R src m prior s f acc (act :: rest) st a held)
@@ -102,7 +102,12 @@ theorem exchange_read_at (covered : StepStaysCovered) (formed : AcceptedCodeForm
     rw [State.actsFormed, Bool.and_eq_true] at all
     have places := FormsProof.reading_known reading all.1 noRoot ref through
     obtain ⟨_, valid, resolves⟩ := atPlace.2 ref through
-    exact ⟨used_there pr.laws well cv al types valid resolves places content typed refers,
-      fun holders live => selects s f _ st a held row.1 v given cv ref h t ty content typed refers places live holders⟩
+    refine ⟨used_there pr.laws well cv al types valid resolves places content typed refers, ?_⟩
+    intro holders live
+    have tracked := tracked_ref pr.laws well cv al live holders
+    obtain ⟨target, only, settled⟩ := tracked_name
+      (Growing.canon_of_has well (has_of_tyOf typed)) tracked content typed refers places
+    exact ⟨⟨target, only, settled.at_⟩, exchange_target_kept
+      (FormalsApart.runsKnown covered formed pr.static) pr.accepts ex row.1 given cv ref⟩
 
 end Kernel.DescribeProof
