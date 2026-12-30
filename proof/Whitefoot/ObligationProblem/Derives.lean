@@ -79,15 +79,21 @@ def mappedMade (m : ReadMap) (us : List ReadUse) : List String :=
 premises, is derived in a state: the state is formed, no read is of a name in
 scope that a constant has too, each read of the clauses has a value there, and
 the one derivation derives the clause over those values. -/
-def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
+def derivesWith (st : State σ) (hs ps : List Stated) (g : Stated) (asked : List ReadUse) : Bool :=
   let us := (hs ++ ps ++ [g]).flatMap Stated.readUses
-  let (t, m) := st.valuesFor (us.map (·.root)) (entryVersion st) (some us)
+  let (t, raw) := st.valuesFor (us.map (·.root)) (entryVersion st) (some asked)
+  -- The map may rewrite only the actual reads of the clauses.
+  let m := { raw with requests := some us }
   st.WellFormed && us.all (fun u => (st.names.lookup u.root).isNone || (σ.constant u.root).isNone) &&
     (hs ++ ps ++ [g]).all statedShapedB &&
     match hs.mapM (Stated.checkedValues σ m · []), ps.mapM (Stated.checkedValues σ m · []),
         g.checkedValues σ m [] with
     | some hs', some ps', some g' => derivesValues t (mappedTyped st t m us) ps' g' hs' (mappedMade m us)
     | _, _, _ => false
+
+/-- With no other evidence request the occurrences exactly as written. -/
+def derivesStated (st : State σ) (hs ps : List Stated) (g : Stated) : Bool :=
+  derivesWith st hs ps g ((hs ++ ps ++ [g]).flatMap Stated.readUses)
 
 /-- Whether a read is the whole of a range the state resolves a reference to.
 A range is no value, so no comparison states that one is defined: the
