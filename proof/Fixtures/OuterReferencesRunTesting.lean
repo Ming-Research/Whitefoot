@@ -4,7 +4,7 @@ import Whitefoot.SiteLaunches
 import Whitefoot.ReferenceListing
 import Whitefoot.ReferenceProgress
 import Whitefoot.ReferenceOrigins
-import Whitefoot.ReferenceWrites
+import Whitefoot.ReferenceOuter
 import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-! # Accesses through outer references, on the machine
