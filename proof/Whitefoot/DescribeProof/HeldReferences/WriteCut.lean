@@ -48,7 +48,7 @@ theorem version_start_point (covered : StepStaysCovered) (formed : AcceptedCodeF
     {p : SPt} {acts : List (Act (R.setting src))}
     (listed : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (origin : VersionStart R src m prior p S a held) :
-    ∀ u, held u → CoversUnder (R.setting src) S a u → AtPoint True S u a := by
+    S.WellFormed = true ∧ ∀ u, held u → CoversUnder (R.setting src) S a u → AtPoint True S u a := by
   have know := FormalsApart.runsKnown covered formed h.static
   have keeps := ways R w permits src env start received h free m prior so
   have types : True → TypesStep R src := fun _ => typed_steps know h.accepts
@@ -57,11 +57,12 @@ theorem version_start_point (covered : StepStaysCovered) (formed : AcceptedCodeF
   have typed := typesReferents_of covered formed ways R w permits src env start received h free m prior so
     plain.1 plain.2
   rcases origin with ⟨state, strand, act, stands⟩ | ⟨strand, frame, rfl, edge⟩
-  · exact standing_points h covered free so know keeps plain types returns stands S state
-  · obtain ⟨_, _, _, _, _, _, initial⟩ := edge_origin env start know h.accepts plain h.validity
+  · exact ⟨know.states _ _ state, standing_points h covered free so know keeps plain types returns stands S state⟩
+  · obtain ⟨wf, _, _, _, _, _, initial⟩ := edge_origin env start know h.accepts plain h.validity
       (fun _ _ _ stands U state u hu cv =>
         (standing_points h covered free so know keeps plain types returns stands U state u hu cv).1)
       listed edge
+    refine ⟨wf, ?_⟩
     intro u hu cv
     exact ⟨(initial u hu cv).2.1, fun _ => (initial u hu cv).2.2 typed⟩
 
@@ -77,25 +78,17 @@ theorem edge_write_cut (covered : StepStaysCovered) (formed : AcceptedCodeFormed
     HasEntry S ∧ (Act.through ref path what ver).formedIn S = true ∧
       (∃ A, Alive (R.setting src) S v a A) ∧ TypedAt S v a := by
   have know := FormalsApart.runsKnown covered formed h.static
-  have keeps := ways R w permits src env start received h free m prior so
   have types : True → TypesStep R src := fun _ => typed_steps know h.accepts
-  have returns := return_points h covered formed free so keeps plain types
-    (returning_validity h covered formed free so.execution)
-  have typed := typesReferents_of covered formed ways R w permits src env start received h free m prior so
-    plain.1 plain.2
   obtain ⟨T, b, pre, post, inputs, listed, rfl, origin, taken⟩ := edge
   rw [List.append_assoc] at listed
-  obtain ⟨wf, _, _, _, _, _, initial⟩ := edge_origin env start know h.accepts plain h.validity
-    (fun _ _ _ stands U state u hu cv =>
-      (standing_points h covered free so know keeps plain types returns stands U state u hu cv).1)
-    listed origin
+  obtain ⟨wf, initial⟩ := version_start_point covered formed ways h free so plain listed
+    (.inr ⟨s, f, rfl, origin⟩)
   have entry := transfer_entry know h.accepts (pre := pre) listed
   have ok := transfers_formed R src h.accepts h.reads _ _ _ listed
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at ok
   have write := ok.2
   rw [List.cons_append, State.actsFormed, Bool.and_eq_true] at write
-  obtain ⟨_, _, _, here⟩ := prefix_points know h.accepts plain types (pre := pre) listed wf taken
-    (fun u hu cv => ⟨(initial u hu cv).2.1, fun _ => (initial u hu cv).2.2 typed⟩)
+  obtain ⟨_, _, _, here⟩ := prefix_points know h.accepts plain types (pre := pre) listed wf taken initial
   obtain ⟨alive, was⟩ := here v given cover
   exact ⟨entry, write.1, alive, was trivial⟩
 
@@ -112,17 +105,12 @@ theorem through_filled_at_cut {σ : StateSetting} {T : State σ} {b c : ArrivalA
     ThroughFilled T v b ref path what := by
   intro t p h under gives
   obtain ⟨_, _, actual, _, _, _, valid, _, wrote, _, _, _, _, _, _, resolves, leaves⟩ := taken
-  have same : actual = h := by
+  have supply : actual = h ∧ h.isSome = true := by
     cases what with
-    | value => exact wrote.1.trans gives.1.symm
+    | value => exact ⟨wrote.1.trans gives.1.symm, gives.2⟩
     | effect => exact absurd rfl coded.1
     | consumed => exact absurd rfl coded.2
-  subst actual
-  have present : h.isSome = true := by
-    cases what with
-    | value => exact gives.2
-    | effect => exact absurd rfl coded.1
-    | consumed => exact absurd rfl coded.2
+  obtain ⟨rfl, present⟩ := supply
   obtain ⟨new, found⟩ := Option.isSome_iff_exists.mp present
   obtain ⟨g, tr, ty, content, typed, refers, sel⟩ := through_parts under
   have known : T.placesKnown ref = true := by
@@ -178,8 +166,8 @@ theorem filled_after_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.A
   obtain ⟨lasts, was⟩ := here v given before
   obtain ⟨⟨A, al, _⟩, typed⟩ := typed_supply well before lasts (was trivial) fresh
   obtain ⟨_, kept, _⟩ := transfer_kept know accepts plain listed
-  have next := (actsKept_append (xs := pre) kept).2
-  exact through_filled_at_cut know.laws well next.1 next.2.1 cover al typed.1 write
+  have remaining := (actsKept_append (xs := pre) kept).2
+  exact through_filled_at_cut know.laws well remaining.1 remaining.2.1 cover al typed.1 write
 
 open StateProof StateProof.Extend StateProof.Growing in
 /-- Only a returned continuation outside VersionStart still needs a
@@ -203,7 +191,7 @@ theorem filled_of_return_points (covered : StepStaysCovered) (formed : AcceptedC
       exact ((transfersExtend _ (R.derives src) h.laws).2.2.2.2.1 _ info grown call).2
   refine filled_after_prefix know h.accepts plain listed wf taken ?_ given fresh cov write
   by_cases from_ : VersionStart R src m prior p T b inputs
-  · exact version_start_point covered formed ways h free so plain listed from_
+  · exact (version_start_point covered formed ways h free so plain listed from_).2
   · exact returned _ _ _ _ origin from_
 
 /-- A surviving binding of the original capture, possibly distinct
