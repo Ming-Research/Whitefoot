@@ -559,6 +559,19 @@ private def unrelated : EntryStart :=
 example : unrelated.Formed ∧ EntryStackRoots unrelated :=
   ⟨formed_of_check (by decide +kernel), mixed_stack unrelated rfl⟩
 
+-- Keep the sole handle in the caller and lend the registered value itself.
+-- This checks the start boundary only, without a program or typing claim.
+private def lentFrozen : EntryStart :=
+  { args := passes "r" ⟨.frozen ([], 0), []⟩
+    caller := [("keep", .handle ([], 0))]
+    objects := [{ object "u64" 1 (u 9) with kind := .frozen }] }
+
+example : lentFrozen.Formed ∧ ¬ EntryStackRoots lentFrozen := by
+  refine ⟨formed_of_check (by decide +kernel), ?_⟩
+  intro roots
+  let q : Place := ⟨.frozen ([], 0), []⟩
+  exact roots "r" (.ref q) (List.mem_cons_self) rfl q (.inl List.mem_cons_self) ([], 0) rfl
+
 example : ¬ ∀ (i : Nat) (obj : StartObject), unrelated.objects[i]? = some obj → obj.kind = .shared := by
   intro shared
   have wrong := shared 1 { object "u64" 1 (u 9) with kind := .frozen } rfl

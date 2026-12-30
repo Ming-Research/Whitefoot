@@ -184,7 +184,8 @@ open Kernel Kernel.CallProof
 variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 
 -- A passed access on a member return cannot be attributed to a node
--- executing for the returning activation. This is conditional on PassedTo.
+-- executing for the returning activation. An ordinary binding of a
+-- frame running when the member began already satisfies PassedTo.
 example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
     {env : Env} {ms : Nat → Machine P} {p t n : Nat} {s : StrandId} {a : Access}
     {st : Strand P} {fr : Frame P} {name : String} {owner : String → ActId}
@@ -196,9 +197,18 @@ example {C P : Type} [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
       .ok store evs (.ret []))
     (hit : (RowEvent.accesses evs)[n]? = some a)
     (hnow : rowStoreBefore c (ms t) st fr n = some now)
-    (passed : PassedTo c env r ms p fr.act t a.place) :
+    {j : Nat} {parent : StrandId} {prior : Strand P} {caller : Frame P}
+    (begins : BeginsAt c env (ms j) parent prior caller (ms (j + 1)) fr.act)
+    (first : j < t) {x : String} (target : a.place.root = .binding caller.act x)
+    (ordinary : ∀ i, x ≠ copyName i) :
     ¬ HandBackSource prog c r env ms p t := by
   intro source
+  have passed : PassedTo c env r ms p fr.act t a.place := by
+    refine ⟨?_, .inl ⟨caller.act, x, target, ?_⟩⟩
+    · rintro ⟨d, i, eq⟩
+      exact ordinary i (Root.binding.inj (target.symm.trans eq)).2
+    · intro below
+      exact begun_after run begins (Nat.lt_trans first lt) below (running_allocated begins.running)
   obtain ⟨q, z, g, fn, i, f, b, _, earlier, same, node, exec, _⟩ :=
     source s st fr name owner names store evs n a now here marked shape trace hit hnow passed
   rcases exec with rfl | ⟨less, ⟨B, starts, below⟩ | ⟨_, idle⟩⟩
