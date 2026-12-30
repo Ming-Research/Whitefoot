@@ -112,20 +112,32 @@ class BuilderFault(RuntimeError):
     pass
 
 
-# A failed job is not a verdict when the host could not supply its resources.
-RESOURCE = re.compile(
-    r"cannot fork|failed to (?:fork|spawn (?:a |new )?thread)|resource temporarily unavailable|"
-    r"cannot allocate memory|out of memory|memory allocation .* failed|no space left on device|"
-    r"disk quota exceeded|too many open files|input/output error|no child processes|"
-    r"error: could not (?:read|parse commit) [0-9a-f]{40}", re.I)
 LIVE = threading.local()
 
 
 def shorten(text, size):
     if len(text) <= size:
         return text
+    # A lone diagnostic can sit between megabytes of progress output.
+    # Keep both ends of its line as well as both ends of the log.
+    match = re.search(r"(?m)^error(?:\[\w+\])?:.*", text)
+    edge = size // 4
+    if match and match.start() < len(text) - edge and match.end() > edge:
+        return (clip(text[:match.start()], edge) + clip(match[0], size // 2, " ")
+                + clip(text[match.end():], edge))
+    return clip(text, size)
+
+
+def clip(text, size, sep="\n"):
+    if len(text) <= size:
+        return text
     half = size // 2
-    return text[:half] + f"\n[truncated {len(text)-2*half} characters]\n" + text[-half:]
+    return text[:half] + f"{sep}[truncated {len(text)-2*half} characters]{sep}" + text[-half:]
+
+
+def check_signal(status, program):
+    if status is not None and status < 0:
+        raise BuilderFault(f"{program} stopped by signal {-status}")
 
 
 def bounded(root):
@@ -153,14 +165,13 @@ def stage(args, **kwargs):
         while chunk := proc.stdout.read1(65536):
             log += decode.decode(chunk)
             if len(log) > OUTPUT_LIMIT:
-                log = shorten(log, OUTPUT_LIMIT - 65536)
+                log = shorten(log, OUTPUT_LIMIT // 2)
             if hasattr(LIVE, "logs"):
                 LIVE.logs[LIVE.name] = log
         log += decode.decode(b"", final=True)
         status = proc.wait()
     if status:
-        if status < 0 or RESOURCE.search(log):
-            raise BuilderFault(log or f"{args[0]} stopped by signal {-status}")
+        check_signal(status, args[0])
         raise RuntimeError(f"{args[0]} exited {status}\n{log}")
     return log
 
@@ -169,8 +180,7 @@ def command(args, **kwargs):
     result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             encoding="utf-8", errors="replace", **kwargs)
     if result.returncode:
-        if result.returncode < 0 or RESOURCE.search(result.stdout):
-            raise BuilderFault(result.stdout)
+        check_signal(result.returncode, args[0])
         raise RuntimeError(f"{args[0]} exited {result.returncode}\n{result.stdout}")
     return result.stdout
 
@@ -236,7 +246,9 @@ def landed(q):
     receipt = work / ("landed-" + call)
     if receipt.exists() and receipt.read_text() == commit:
         return
-    ready = json.loads((work / "ready").read_text())
+    # Older ready records predate the comparison with main's submodule.
+    record = work / "ready-v2"
+    ready = json.loads(record.read_text()) if record.exists() else []
     if ready[:2] != [commit, call] or json.loads((work / call).read_text())[0]:
         raise ValueError("no matching completed whole build")
     # A restart can find the exchange done but the receipt still unwritten.
@@ -250,9 +262,9 @@ def landed(q):
 
 def enter_scope(fd, args):
     group = Path("/proc/self/cgroup").read_text().strip().removeprefix("0::/")
-    events = Path("/sys/fs/cgroup") / group / "memory.events"
     i = args.index("--remount-ro")
-    args[i:i] = ["--ro-bind", events, "/memory.events"]
+    for events in ("memory.events", "pids.events"):
+        args[i:i] = ["--ro-bind", Path("/sys/fs/cgroup") / group / events, "/" + events]
     # Only the installed checkout step gets a writable index. Both steps
     # consume their copy of the directory descriptor in Bubblewrap.
     status = subprocess.call(args[:-1] + ["_checkout"], stdout=sys.stderr, pass_fds=(int(fd),))
@@ -337,7 +349,7 @@ def run(q, repo, work, reach=False, whole=False):
         if whole:
             if q["checks"] != ["proof.yml"] or q["tests"]:
                 raise ValueError("whole expects proof.yml only")
-            (work / "ready").unlink(missing_ok=True)
+            (work / "ready-v2").unlink(missing_ok=True)
         if reach and (q["checks"] or q["tests"]):
             raise ValueError("reach takes no names")
         if passed.exists() and (record := passed.read_text()).startswith("{"):
@@ -369,14 +381,16 @@ def run(q, repo, work, reach=False, whole=False):
         if case is None:
             suite = ET.SubElement(reply, "testsuite", name="checks")
             case = ET.SubElement(suite, "testcase", name="proof.yml")
-        if case.find("failure") is None and case.find("skipped") is None:
+        if (failure := case.find("failure")) is not None:
+            failure.text = (failure.text or "") + "\n" + reason
+        elif case.find("skipped") is None:
             ET.SubElement(case, "skipped", message=reason)
     result = 124 if fault else int(failed(reply)), bounded(reply)
     if whole and not result[0]:
         case = reply.find("./testsuite[@name='checks']/testcase[@name='proof.yml']")
         if pending or case is None or case.find("skipped") is not None:
             raise ValueError("incomplete whole result")
-        atomic(work / "ready", json.dumps([q["commit"], q["call"], (work / "tree").stat().st_ino]))
+        atomic(work / "ready-v2", json.dumps([q["commit"], q["call"], (work / "tree").stat().st_ino]))
     atomic(saved, json.dumps(result))
     case = reply.find("./testsuite[@name='checks']/testcase[@name='proof']")
     if case is not None and not failed(case) and case.find("skipped") is None:
@@ -407,12 +421,20 @@ def capture(proc, deadline):
         if not out:
             reason = "timed out" if pipes.get_map() else "stopped"
             raise RuntimeError(f"sandbox {reason}: " + err.decode(errors="replace")[:8192])
-    root = ET.fromstring(out)
-    if time.monotonic() >= deadline:
-        if not failed(root):
+    try:
+        root = ET.fromstring(out)
+    except ET.ParseError:
+        if time.monotonic() >= deadline:
+            raise RuntimeError("sandbox timed out sending its result") from None
+        raise
+    try:
+        status = proc.wait(timeout=max(0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        status = None
+    if status is None or time.monotonic() >= deadline:
+        if root.find("./testsuite[@name='direct']/error") is None:
             error(root, "direct", "sandbox timed out")
-        return root
-    if proc.wait(timeout=max(.01, deadline - time.monotonic())) and not failed(root):
+    elif status and not failed(root):
         error(root, "direct", err.decode(errors="replace")[:8192] or "sandbox failed")
     return root
 
@@ -461,6 +483,14 @@ def build(q, repo, work):
 # Everything below that touches a checkout runs in the new namespaces.
 def git(*args):
     return command(["git", *args]).rstrip("\n")
+
+
+def changed_submodule(seed):
+    changes = git("diff-tree", "--raw", "-r", "--no-renames", "--ignore-submodules=none", seed, "HEAD")
+    for line in changes.splitlines():
+        old, new, rest = line[1:].split(" ", 2)
+        if "160000" in (old, new):
+            return rest.split("\t", 1)[1]
 
 
 def checkout(q):
@@ -638,14 +668,6 @@ def full_proof():
 
 def group(name, q, units):
     print("make check-group GROUP=" + name, file=sys.stderr, flush=True)
-    if name == "static":
-        main = Path("/main/.wf-revision").read_text()
-        if git("ls-tree", main, "design/skill") != git("ls-tree", "HEAD", "design/skill"):
-            raise ValueError("design/skill differs from the installed submodule")
-        command(["rm", "-rf", "design/skill"])
-        command(["cp", "-a", "/main/design/skill", "design/skill"])
-        if not Path("design/skill/test_lint.py").is_file():
-            raise BuilderFault("main was built without design/skill")
     record = f"/tmp/{name}.budget"
     env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR=f"/tmp/{name}.lock",
                WHITEFOOT_TIME_BUDGET_RECORD=record, REVIEW_BASE=q["base"],
@@ -698,16 +720,6 @@ def test_sources(selection):
     return ", ".join(paths) or "compiler/Cargo.toml"
 
 
-def check_resources(status, path):
-    if status:
-        with path.open(errors="replace") as lines:
-            for line in lines:
-                if RESOURCE.search(line):
-                    raise BuilderFault(line)
-        if status < 0:
-            raise BuilderFault(f"test runner stopped by signal {-status}")
-
-
 def tests(q, tmp=Path("/tmp/tests"), state=None):
     # Run main's selector and result reader, including its refusal list for
     # whole walks. Names never become shell text or options to the harness.
@@ -752,7 +764,7 @@ def tests(q, tmp=Path("/tmp/tests"), state=None):
                 listing = subprocess.run([*RUN, "fast/list", *cargo, *selection,
                                 "--", "--list", "--exact", "--include-ignored", *names],
                                stdout=out, stderr=subprocess.STDOUT, env=env)
-            check_resources(listing.returncode, listed)
+            check_signal(listing.returncode, "test runner")
             jobs.append(("fast/tests", names, [*selection, "--no-fail-fast", *times, "--include-ignored"]))
         if cases:
             walk = "conformance::adapter::the_corpus_reaches_its_declared_verdict_through_the_ordinary_compiler_path"
@@ -770,7 +782,7 @@ def tests(q, tmp=Path("/tmp/tests"), state=None):
                 if case:
                     env["WHITEFOOT_CONFORMANCE_CASES"] = " ".join(batch)
                 if state is not None:
-                    if killed():
+                    if resource_fault():
                         return result
                     state["completed"] = result.copy()
                 left = deadline - time.monotonic()
@@ -793,7 +805,7 @@ def tests(q, tmp=Path("/tmp/tests"), state=None):
                             result.append(ET.fromstring(reader["suite"](unit, [(named[0], "stopped", reason)])))
                             continue
                         status = None
-                check_resources(status, log)
+                check_signal(status, "test runner")
                 suites = reader["job_results"](
                     "tests", [] if case else [log], False, [("success" if status == 0 else "failure", "run")],
                     "run", named=named, held=held, cases_log=log if case else None,
@@ -846,8 +858,13 @@ def lean_over_limit(limit, state, proc=Path("/proc")):
             continue  # The process ended.
 
 
-def killed():
-    return re.search(r"^oom_kill [1-9]", Path("/memory.events").read_text(), re.M)
+def resource_fault():
+    # Each request has a fresh systemd scope. A child may hit its task
+    # limit several processes below make and exit with an ordinary status.
+    if re.search(r"^oom_kill [1-9]", Path("/memory.events").read_text(), re.M):
+        return "Linux killed a process"
+    if re.search(r"^max [1-9]", Path("/pids.events").read_text(), re.M):
+        return "Linux refused a new task at the process limit"
 
 
 def inside(q):
@@ -866,8 +883,7 @@ def inside(q):
         if timeout:
             error(root, "direct", timeout)
             log = logs.get(proof_name, "")
-            if proof_name not in results and any(
-                    not RESOURCE.search(line) for line in re.findall(r"(?m)^error: .*?\.lean:\d+:\d+:.*", log)):
+            if proof_name not in results and re.search(r"(?m)^error: .*?\.lean:\d+:\d+:", log):
                 results[proof_name] = time.monotonic() - START, False, log
         if requested:
             suite = ET.SubElement(root, "testsuite", name="checks")
@@ -905,6 +921,13 @@ def inside(q):
     Path("/tmp/cargo").mkdir()
     Path("/tmp/cargo/registry").symlink_to("/registry")
     os.environ["GIT_OPTIONAL_LOCKS"] = "0"
+    if path := changed_submodule(q["seed"]):
+        finish("No verdict: submodule differs from main: " + path)
+    # This work may have been copied before main changed its pin.
+    command(["rm", "-rf", "design/skill"])
+    command(["cp", "-a", "/main/design/skill", "design/skill"])
+    if not Path("design/skill/test_lint.py").is_file():
+        finish("main was built without design/skill")
     if q["reach"]:
         requested = reach_checks(q["base"])
 
@@ -928,18 +951,17 @@ def inside(q):
                 log = group(name, q, units)
             elif name is None:
                 suites = tests(q, state=state)
-                if not killed():
+                if not resource_fault():
                     results[None] = suites
                 return
             else:
                 raise ValueError(f"unknown check {name}")
             results[name] = time.monotonic() - began, True, log
         except Exception as exc:
-            if killed():
+            if resource_fault():
                 return
-            if isinstance(exc, (BuilderFault, OSError, subprocess.SubprocessError)) or RESOURCE.search(str(exc)):
-                cause = next((line for line in str(exc).splitlines() if RESOURCE.search(line)), str(exc))
-                faults.append(f"Builder failed during {name or 'tests'}: {shorten(cause, 1024)}")
+            if isinstance(exc, (BuilderFault, OSError, subprocess.SubprocessError)):
+                faults.append(f"Builder failed during {name or 'tests'}: {shorten(str(exc), 1024)}")
                 return
             if name is None:
                 root = document()
@@ -956,15 +978,15 @@ def inside(q):
             finish(f"Builder could not start a check: {exc}")
     limit = REACH_MEMORY if q["reach"] or q["whole"] else RUN_MEMORY
     for job in jobs:
-        while job.is_alive() and not killed():
+        while job.is_alive() and not resource_fault():
             problem = lean_over_limit(min(LEAN_MEMORY, limit), state)
             if problem:
                 results[proof_name] = time.monotonic() - START, False, problem
                 finish(problem if len(jobs) > 1 else None)
             job.join(.1)
-    if killed():
+    if fault := resource_fault():
         where = state.get("last_lean") or compiling(state)
-        finish(f"Linux killed a process in the {limit} GiB build. Last seen building {where}")
+        finish(f"{fault} in the {limit} GiB build. Last seen building {where}")
     finish("\n".join(faults) or None)
 
 

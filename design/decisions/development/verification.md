@@ -93,7 +93,7 @@ Each sandbox reuses one work's build. Direct proof defers importers. Reach check
 
 ### decision a-batch-keeps-its-own-proof-build
 The whole proof check reuses the batch's build across repairs. Only after landing can the engine promote the completed build of that call and commit to main.
-- rejected: sharing the batch root's direct build would let the next direct request replace the checked files before the engine confirmed landing.
+- rejected: an agent proposed sharing the batch root's direct build; the overseer rejected it for the owner, because it would let the next direct request replace the checked files before the engine confirmed landing.
 
 ### decision fast-builds-reuse-mains-cache
 The fast workflow builds only the programs that hold the named tests, with the crate's ThinLTO off, and restores separate test and lint builds from main.
@@ -127,7 +127,8 @@ The design tree's older change log is frozen in `archive/design-log.md`, and `ma
 - rejected: an agent proposed leaving the file in place and correcting only the comments and header; the architect rejected it for the owner, because the file would stay where agents write and nothing would notice an entry added again.
 
 ### decision branch-checks-share-one-merge-base
-Branch checks share the merge base of origin/main and HEAD; batch dispatches use the verified manifest base and compare the specification at each landing with its predecessor; the gate pins its base.
+The gate pins the shared base (merge base of origin/main and HEAD for branches, verified manifest base for lots and batches) and checks the specification at each merge landing and any final mend.
+- replaced: Requiring every entry to have its recorded head as a second parent was on main; the overseer changed it for the owner, because a batch mend has one parent and still needs its own specification comparison.
 - replaced: Taking the specification archives' and the README translation's merge base with the local branch main was on main; the owner changed it, because a stale local main charged a branch that had merged newer origin/main with archives and log entries it never added.
 - replaced: Comparing the specification's readiness with origin/main's latest commit was on main; the owner changed it, because main's later changes then read as the branch's own and asked it for log entries it did not owe.
 - rejected: an agent proposed taking the local origin/main as it stands and naming the base in the output; the owner rejected it, because a stale origin/main puts the base before the fork point once the branch has merged newer main, so the same false reports stay and the base can differ from CI's.
@@ -228,7 +229,9 @@ Gate and I/O hosts check a ready pull request's openings, reopenings and pushes,
 - rejected: an agent proposed triggering on pull request events alone; the owner rejected it, because GitHub sends no pull request event while it conflicts with its base, so pushes to a conflicting branch would go unchecked.
 
 ### decision main-pushes-reuse-verified-batch-checks
-On a push to main, Gate, I/O hosts and sanitizers reuse prior checks only when they verify a successful `wf-agents check` from the engine's GitHub App on the lot's last commit.
+Main verifies the App's push record, digest, full workflow order and hosted receipts before reuse and accepts a machine result only for declared `proof.yml` on the configured SSH alias.
+- replaced: Requiring publication in an earlier second was on main; the owner changed it, because the engine publishes and pushes in succession and the record still has to match the exact base and tip.
+- replaced: Repeating design readiness on every push was on main; the overseer changed it for the owner, because the verified record already covers the exact tip, including mends.
 - replaced: Recognizing engine merges by a two-parent commit that kept its second parent's tree and a merged work-branch pull request was on main; the architect changed it for the owner, because the App's record ties the push's base and head to the successful workflow attempts used.
 - replaced: Running Gate and I/O hosts for every push to main was on main; the owner changed it, because the engine had already checked the merged commit by hand, and the push repeated the whole check for the same tree.
 
@@ -334,10 +337,14 @@ The backend tests of indexed marks and fields and the conformance walk's accept 
 The organization and Whitefoot limit the Actions cache to 60 GB with a monthly budget of 5 USD.
 - replaced: A 30 GB limit was on main; the owner changed it, because a divided Lean check could lose its starting build before the last job restored it and spend about 50 minutes rebuilding modules (data: `research/investigations/lean-cache-size/README.md`).
 
+### decision verified-proofs-fill-the-hosted-cache
+After a verified hosted or machine proof, a main push selected by `proof.yml` uses one hosted runner to build and keep the model and timings only when the matching formal build is missing.
+- replaced: Running every proof stage and the cleanup test again on a push was on main; the overseer changed it for the owner, because the machine already judged the tip but its build is unavailable to hosted checks.
+
 ### decision lake-traces-files-read-during-elaboration
 Lake includes each fixture's file inputs in that module's build trace. The direct check uses the same list to select the readers of a changed file.
-- replaced: Tracking only Lean sources and imports was on main. The owner changed it because changing a program read by `include_str` left a passing fixture in a kept build even when a fresh build failed.
-- rejected: adding the files to the library's dependencies would rebuild the whole model for a change to one fixture.
+- replaced: Tracking only Lean sources and imports was on main; the overseer changed it for the owner, because changing a program read by `include_str` left a passing fixture in a kept build even when a fresh build failed.
+- rejected: an agent proposed adding the files to the library's dependencies; the overseer rejected it for the owner, because it would rebuild the whole model for a change to one fixture.
 
 ### decision lean-builds-start-from-the-closest-history
 Hosted Lean checks choose the least rebuild from history, else main, using formal passes outside precheck and, for fast checks, each work's newest cold, wide, stopped or resumed build.
