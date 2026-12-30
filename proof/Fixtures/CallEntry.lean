@@ -15,8 +15,9 @@ open Kernel Kernel.Prelude Fixture CallForms CallFormsTesting SuppliedCallStates
 private def byte : Ty := .int 8 false
 private def slots2 := Ty.prelude "Slots" [byte] [.lit 2]
 
-private def program (direct : Bool) : Prog :=
-  let call := if direct then "append(destination: &a, source: &b);" else "join(to: &a, from: &b);"
+private def program (direct member : Bool) : Prog :=
+  let call := if direct then "append(destination: &a, source: &b);" else
+    (if member then "ops::" else "") ++ "join(to: &a, from: &b);"
   { what := "two nonempty windows"
     text := FirstCaseCorners.textOf (mainOf [
       "  let a = slots_new::<u8, 2>();", "  let b = slots_new::<u8, 1>();",
@@ -25,16 +26,16 @@ private def program (direct : Bool) : Prog :=
     picks := [("slots_new", [byte], [.lit 2]), ("slots_new", [byte], [.lit 1]),
       ("place_back", [slots2, byte], []), ("place_back", [slots1, byte], []), ("append", [slots2, slots1], [])]
     typed := fun prm => { prm with callee := fun src path =>
-      if path == ["join"] then .external "append" else prm.callee src path }
+      if path == (if member then ["ops", "join"] else ["join"]) then .external "append" else prm.callee src path }
     env := ends 0 0 }
 
-private def inspect (direct : Bool) : Option (Bool × Bool) := do
-  let p := program direct
+private def inspect (direct : Bool) (member : Bool := false) : Option (Bool × Bool) := do
+  let p := program direct member
   let l ← p.linked
   let layout := CalleeNames.layoutOf l
   let entry ← layout.entry "append#4"
   let main ← l.src.fn? "main"
-  let name := if direct then "append" else "join"
+  let name := if direct then "append" else if member then "ops" else "join"
   let tok ← (Tree.tokensList main.body).find? (·.text == name)
   let target ← l.prm.target main.name tok.start
   guard (target.name == "append#4")
@@ -52,6 +53,12 @@ private def inspect (direct : Bool) : Option (Bool × Bool) := do
   let [f, waiting] := st.frames | none
   guard (f.point == .enter 4 && waiting.act == g.act && waiting.point == resume &&
     f.dests == dests && f.act != g.act)
+  let dest := Place.binding g.act (hiddenName "result" [4])
+  let expected := CallPoint.source { pointOf g.point with phase := 15 }
+  let matchesEdge := fun (at_ : CallPoint SourcePt) (ds : List Place) (to_ : CallPoint SourcePt) =>
+    f.point == at_ && f.dests == ds && waiting.point == to_
+  guard (matchesEdge (linkedAt entry) [dest] expected && !matchesEdge (.resume 4) [dest] expected &&
+    !matchesEdge (linkedAt entry) [] expected && !matchesEdge (linkedAt entry) [dest] g.point)
   let a := Place.binding g.act (binderName "a" [0])
   let b := Place.binding g.act (binderName "b" [1])
   let x ← args.lookup "destination"
@@ -59,7 +66,7 @@ private def inspect (direct : Bool) : Option (Bool × Bool) := do
   guard (x.targets == some [a] && y.targets == some [b])
 
   let saved := fun x place => next.store.root? (.binding f.act (entryName x)) == some (Held.ref place)
-  let site : CallSite := { callee := if direct then target.name else name, args := [
+  let site : CallSite := { callee := if direct then target.name else if member then "ops::join" else name, args := [
     .ref [⟨.binding (binderName "a" [0]), []⟩], .ref [⟨.binding (binderName "b" [1]), []⟩]] }
   -- The exact entry and both saved roots that the call history must account for.
   let installed := layout.entry target.name == some entry && linkedAt entry == f.point &&
@@ -74,6 +81,9 @@ private def inspect (direct : Bool) : Option (Bool × Bool) := do
     !bound (args ++ [(entryName "source", y)]) &&
     !bound (args.take 3 ++ [(entryName "source", x)]) &&
     !bound (boundArgs ["to", "from"] [("to", x), ("from", y)]))
+  let valid := fun (selected : Option CallTarget) (bindings : List (String × Held)) => selected.any fun t =>
+    t.name == exec.callee && t.bindsValues values bindings
+  guard (valid (some target) args && !valid none args && !valid (some target) args.tail)
   let actual := layout.entry exec.callee == some entry && linkedAt entry != .resume 4 &&
     exec.args == site.args && (exec == site) == direct && bound args &&
     args.all fun (n,h) => next.store.root? (.binding f.act n) == some h
@@ -82,5 +92,72 @@ private def inspect (direct : Bool) : Option (Bool × Bool) := do
 #guard inspect true == some (true, true)
 #guard (inspect false).map Prod.fst == some true
 #guard inspect false == some (true, true)
+
+#guard inspect false true == some (true, true)
+
+private def placed : Option Bool := do
+  let p := placing 1
+  let l ← p.linked
+  let (m, g, args, dests, resume) ← (FirstCaseCorners.picked l.code p.env 200 (Machine.start l.code)).findSome? fun m => do
+    let g ← (readyOf m).lookup []
+    let st ← m.strand? []
+    let .ok _ _ (.call (.enter 1) args dests resume) :=
+      execRow st.reach (Code.rowAt l.code g.point g.act) m.store [] | none
+    some (m, g, args, dests, resume)
+  let n ← stepBy l.code p.env m []
+  let st ← n.strand? []
+  let [f, wait] := st.frames | none
+  let w := Place.binding g.act (binderName "w" [0])
+  return f.point == .enter 1 && f.dests == dests && dests == [.binding g.act (hiddenName "result" [1])] &&
+    wait.point == resume && (pointOf resume).phase == 15 && wait.act == g.act &&
+    args == boundArgs ["window"] [("window", .ref w), ("value", .owned (codeV 7))] &&
+    args.all fun (x, v) => n.store.root? (.binding f.act x) == some v
+
+#guard placed == some true
+
+private def started : Option Bool := do
+  let p ← forms.find? (·.what == "a started close")
+  let l ← p.linked
+  let (m, g, args, dest, resume) ← (FirstCaseCorners.picked l.code p.env 200 (Machine.start l.code)).findSome? fun m => do
+    let g ← (readyOf m).lookup []
+    let st ← m.strand? []
+    let .ok _ _ (.start (.enter 1) args dest resume none) :=
+      execRow st.reach (Code.rowAt l.code g.point g.act) m.store [] | none
+    some (m, g, args, dest, resume)
+  let n ← stepBy l.code p.env m []
+  let parent ← (readyOf n).lookup []
+  let id := g.origin ++ [(m.counts g.origin).started]
+  let child ← n.strand? id
+  let [f] := child.frames | none
+  let h ← m.store.get? (.binding g.act (binderName "h" [0]))
+  return f.point == .enter 1 && f.act == (id, 0) && parent.point == resume && parent.act == g.act &&
+    child.resultTo == dest && dest == some (.binding g.act (binderName "r" [1])) &&
+    child.resultRelease.isNone && args == [("shared", h)] && n.store.root? (.binding f.act "shared") == some h
+
+#guard started == some true
+
+/-- A source callee pushes a frame, unlike the host updates in CallForms. -/
+private def updated : Option Bool := do
+  let text := FirstCaseCorners.textOf (["fn keep(value: u8) -> r: u8 pure {", "  return value;", "}", ""] ++
+    mainOf ["  let x = 5_u8;", "  set x = keep(value: x);", exits "x"])
+  let env := ends 0 5
+  let l ← CallForms.link text [] [] env
+  let (m, g, args, dests, resume) ← (FirstCaseCorners.picked l.code env 200 (Machine.start l.code)).findSome? fun m => do
+    let g ← (readyOf m).lookup []
+    let st ← m.strand? []
+    let .ok _ _ (.call (.source q) args dests resume) :=
+      execRow st.reach (Code.rowAt l.code g.point g.act) m.store [] | none
+    guard (q.fn == "keep")
+    some (m, g, args, dests, resume)
+  let n ← stepBy l.code env m []
+  let st ← n.strand? []
+  let [f, wait] := st.frames | none
+  let q := Place.binding g.act (binderName "x" [0])
+  let value ← m.store.get? q
+  return value == .owned (codeV 5) && args.map Prod.snd == [value] && dests == [q] && f.dests == [q] &&
+    wait.point == resume && wait.act == g.act && (pointOf resume).pos == [2] &&
+    args.all fun (x, v) => n.store.root? (.binding f.act x) == some v
+
+#guard updated == some true
 
 end CallEntry
