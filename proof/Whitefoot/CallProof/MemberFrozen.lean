@@ -190,6 +190,33 @@ theorem MemberInputs.result (I : MemberInputs c env r J view ms p)
     MemberResult prog c env r view ms p :=
   I.induct R cut copies (I.callStep R cut end_ tails (I.mixed R cut end_ facts own7 M) copies other inputs) other
 
+/-- Check an indexed write or consumption at its common launch with
+a sibling. The sibling listing may be prospective. The writer's
+listing is physical, including the first redirect for a copy. This
+uses the result of the access induction only after preservation. -/
+theorem MemberResult.physical_write (joint : MemberResult prog c env r view ms p)
+    (I : MemberInputs c env r J view ms p) (run : RunTo c env ms p)
+    {before last} (cut : TraceCut (ms p) before last)
+    (end_ : MemberEndpoint c env J view (ms p))
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (jt : j < t) (lt : t < p) (under : y <+: s)
+    (made : MadeAt ms t n s x a) (writes : a.writes = true) (named : ¬ OwnRelease (ms t) s a) :
+    (CopyRoot a.place.root → CopyOrigin (ms t) y s a) ∧
+    ∀ z l, MemberLaunch c env ms p j st g members cells next z l → l.index ≠ k.index →
+      ∀ d, ListedAt view.views (physical c view.views (launchDenotes view)) (ms p) (ms j) g z l d →
+        d.place.overlaps a.place = false := by
+  have free := L.free_of_descendant run cut lt made under
+  have layer := (joint.accesses t lt n s x a made named).2 _ _ _ _ _ _ _ _ L jt free under
+  refine ⟨layer.origin, ?_⟩
+  intro z l B ne d listed
+  obtain ⟨_, _, turn, kind, strand⟩ := turn_of_made made
+  have W := end_.writer I.redirects run L free (turn.endpoint run lt) kind (by rw [strand]; exact under)
+  have launch : LaunchingAt c env (ms j) g :=
+    ⟨run.started (Nat.le_of_lt L.begins.lt), free, _, _, _, _, L.site⟩
+  exact listed_apart run W (I.grounds _ _ launch) (I.spared _ _ launch) B L ne listed layer.actual writes
+
+#print axioms MemberResult.physical_write
+
 /-- Obligations on a path to the chosen endpoint. The non-call
 branch can use the same induction hypotheses as the call branch. -/
 structure MemberLocals (prog : Prog T K) (c : Started SiteCode) (env : Env)
