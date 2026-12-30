@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
 import Whitefoot.DescribeProof.ReferentVersions.RunCases
+import Whitefoot.DescribeProof.ReferentVersions.Trace
 import Whitefoot.EntryReturnStatements
 import Whitefoot.WindowRecords
 
@@ -109,5 +110,24 @@ example {m : Machine SourcePt} {xs : List (Machine SourcePt)} {f : Frame SourceP
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       WindowCuts body.row (st.applyAll before) info v a1 :=
   row.windowCuts lands.toStaticPremises hg call.traced name call.into call.state call.taken
+
+-- The measured path in #2249 supplies existence. Its version induction
+-- supplies ValuesAt for the selected function, with no live formal required.
+example {m : Machine SourcePt} {xs : List (Machine SourcePt)} {f : Frame SourcePt}
+    (h : StaticPremises w permits src env start received)
+    (row : FnRow R w src g body) (hg : g ∈ (R.source src).fns) (name : (SPt.of f.point).fn = g.name)
+    (call : ArgumentsAt R src m xs s f q before info after st inputs a1 args)
+    (values : ValuesAt body.row (fun _ => False) (R.symbolic src) (R.derives src)
+      (SPt.of f.point) (R.reading src m xs s f) inputs)
+    (support : ActsSupport body.row f.readAct st before (R.reading src m xs s f) inputs) :
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ op, (R.setting src).rowOp info.callee = some op →
+      ∀ t ∈ (tableCall (st.applyAll before) info op).targets, ∀ z path,
+        t.place v (evalAll (R.setting src) v (st.applyAll before)) = some (z, path) →
+        (contentValue (evalAll (R.setting src) v (st.applyAll before)) t.before).bind (·.at? path) =
+          ownedAt a1.store z :=
+  row.windows_agree h hg call.traced name call.into call.state call.taken values support
+
+#print axioms FnRow.windows_agree
 
 end ArgumentCuts
