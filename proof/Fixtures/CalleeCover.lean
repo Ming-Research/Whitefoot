@@ -278,6 +278,28 @@ def checkWrapped (label : String) (taken : Bool) (runs : Runs)
   (if members == expected then [] else [s!"{label}: expected isolated calls {expected}, got {members}"]) ++
     check label runs.full ++ calls.flatMap fun (y, _, _, found) => check s!"{label}, alone {y}" found
 
+def checkNested (label : String) (taken : Bool) (runs : Runs) : List String :=
+  checkWrapped label taken runs fun name found =>
+    (if found.localWrite then [] else [s!"{name}: missing write to the local binding"]) ++
+    (if found.bothFrames then [] else [s!"{name}: missing write under both pair and put"])
+
+/-- Remove one inner member or its expected write while leaving every
+other observation, including the full and outer runs, intact. -/
+def nestedControls (label : String) (runs : Runs) : List String :=
+  runs.solos.flatMap fun (y, pt, i, _) =>
+    if !(pt.any fun p => p.fn == "pair" && p.pos == [1]) then [] else
+    let missing := runs.solos.filter fun (z, _, _, _) => z != y
+    let silent := runs.solos.map fun (z, point, j, found) =>
+      let changed := if z != y then found else if i == 0 then
+          { found with localWrite := false }
+        else { found with bothFrames := false }
+      (z, point, j, changed)
+    let reject := fun (what : String) solos =>
+      if (checkNested label true { runs with solos }).isEmpty then
+        [s!"{label}, alone {y}: accepted missing {what} for pair member {i}"]
+      else []
+    reject "member" missing ++ reject "write" silent
+
 def problems (what : String) (source : Source) (checkIndex : Bool := false) (checkParent : Bool := false)
     (checkOperand : Bool := false) : List String :=
   let c := siteCodeOf (codeOf source)
@@ -289,9 +311,8 @@ def problems (what : String) (source : Source) (checkIndex : Bool := false) (che
         (runs.solos.flatMap fun (y, _, _, found) => errors s!"{label}, alone {y}" found) ++
         (if runs.full.outside == 0 then [s!"{label}: no access of outside storage under a call"] else []) ++
         (if checkOperand && !runs.full.otherRead then [s!"{label}: missing independent operand read"] else []) ++
-        (if checkParent then checkWrapped label taken runs fun name found =>
-          (if found.localWrite then [] else [s!"{name}: missing write to the local binding"]) ++
-          (if found.bothFrames then [] else [s!"{name}: missing write under both pair and put"])
+        (if checkParent then
+          checkNested label taken runs ++ (if taken then nestedControls label runs else [])
         else if checkIndex then checkWrapped label taken runs fun name found =>
           if found.indices.isEmpty || !found.indices.all (· == (some 2, some 0)) then
             [s!"{name}: saved and current indices {reprStr found.indices}"]
