@@ -1,3 +1,4 @@
+import Whitefoot.ReadBodies.AtomicWrites
 import Fixtures.OwnershipCounterexamples
 import Fixtures.OwnershipAtomicRealizes
 import Fixtures.ViewsAgree
@@ -205,6 +206,19 @@ def readsBelow : Lowered := callBelow false
 
 #eval expectNone "a write of a state beside the target"
   (writesBeside "in the block" writesHere (0, 5) ++ writesBeside "by a callee" writesBelow (1, 0))
+
+/-- The first binding writes in all three programs. The second writes
+only in the assignment and the call with a substituted write. -/
+private def writeNodes (L : Lowered) (ordinal : Nat) : Option (List Nat) := do
+  let writes ← ReadBodies.bindingWrites cells L.pr L.prog 0 3 ordinal
+  return writes.map (·.node)
+
+#guard writeNodes writesHere 0 == some [4]
+#guard writeNodes writesHere 1 == some [5]
+#guard writeNodes writesBelow 1 == some [5]
+#guard writeNodes readsBelow 1 == some []
+#guard (writeNodes readsBelow 2).isNone
+#guard (writeNodes { writesBelow with prog := writesBelow.prog.take 1 } 1).isNone
 
 /-! ## The begin names the objects of the bindings -/
 
