@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Forms.ResumedMatch
 import Whitefoot.DescribeProof.Forms.ValueMatched
 import Whitefoot.DescribeProof.InPlacePropagation
 import Whitefoot.DescribeProof.Forms.AsideParts
@@ -20,6 +21,24 @@ open _root_.Kernel.DescribeProof.Formed (early0)
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
   {src : Source} {fn : SourceFn} {name : String} {pos : SPos} {caller : Option SiteCaller}
   {stmt cond : Tree} {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ}
+
+/-- Read the original scrutinee at the operation's declared result
+type. No delivery to a resumed result slot is involved. -/
+theorem operation_arm_table {bound : List (String × Owned)}
+    (reads : StateReading src prm sp bound) (laws : StateLaws σ)
+    (mem : fn ∈ src.fns) (here : pos ∈ fnPositions fn) (stands : stmtAt fn.body pos = some stmt)
+    (is : Matches stmt.stmt cond) (decl : declaredCall? prm sp src fn.name cond = some dc) :
+    testKind? stmt.stmt = some "match_stmt" ∧
+    ArmsRead σ prm src (armsOf stmt.stmt) dc.decl.resultTy ∧
+    ∀ v, σ.typed v dc.decl.resultTy = true → SelectsArm σ prm src (armsOf stmt.stmt) dc.decl.resultTy v := by
+  have inside := FormsProof.dispatched_typed here stands (grown_at reads mem stands) is
+  rw [call_dispatched decl] at inside
+  have ty := ListCalls.declared_expr_type reads mem inside is.prod decl
+  have type : sp.exprTy fn pos (dispatchedExpr cond) = some dc.decl.resultTy := by
+    rw [call_dispatched decl]
+    exact ty
+  exact ⟨is.testKind, arms_read reads mem stands is.self here is.expr type,
+    arms_fit reads mem stands is.self here is.expr type laws⟩
 
 def operationArms (prm : RowParams) (src : Source) (stmt : Tree) (pos : SPos) (v : String) :
     List (List (Act σ) × List String) :=
@@ -198,8 +217,6 @@ theorem operation_arm_reads {R : Reader} {source : SourceProgram}
     (variants : (R.setting source).variants info.resultTy = some names)
     (index : indexIn variant names = some tag)
     (read : VariantRead (R.setting source) info.resultTy variant n fields)
-    (full : ∀ step i, StepsTo (R.setting source) info.resultTy (.agg heap tag parts) step i →
-      ∃ u, (partsOf (.agg heap tag parts))[i]? = some (some u))
     (each : ∀ y ∈ xs, ∃ field ∈ fields, y.step = .payload variant field ∧
       y.index = (fields.findIdx? (· == field)).getD 0 ∧
       y.act = .read y.name (scrutineeName f.point.pos) [y.step])
@@ -228,6 +245,11 @@ theorem operation_arm_reads {R : Reader} {source : SourceProgram}
     temporary_at_call (tmp := "%scrutinee") (by decide +kernel) h known plain here others at_
       operands typed held origin stood
   have edge : FormsProof.OnEdge R source f S acts := ⟨tail, after_listed at_⟩
+  have aggregate : (R.setting source).typed (.agg heap tag parts) info.resultTy = true := by
+    obtain ⟨_, _, _, same, ok⟩ := typed
+    cases held.symm.trans same
+    exact ok
+  have full := value_full h.laws _ aggregate heap tag parts rfl
   refine outcome_parts_from (site := site) (ver := ver) (o := o) (done := [])
     (fun _ on => on.formed_prefix h.accepts h.reads) h.laws wf writes here.ready here.at_ h.validity
     xs edge along pattern ty variants index (fun v hv _ => content v hv) fits (binder_own _ _) loc spare
