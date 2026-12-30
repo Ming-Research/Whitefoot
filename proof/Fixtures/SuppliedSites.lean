@@ -258,6 +258,60 @@ def execution (takeSite : Bool) : Option Bool := do
 #guard execution false == some true
 #guard execution true == some true
 
+private abbrev LinkedMachine := Machine (CallPoint SourcePt)
+
+/-- Keep the call, installed frame and return on one schedule. Both
+orders run the member at origin [0], on different physical strands. -/
+private def appendSteps (c : LinkedCode SourcePt) (env : Env) :
+    Nat → LinkedMachine → Option (StrandId × List LinkedMachine)
+  | 0, _ => none
+  | fuel + 1, m => do
+    let (s, next) ← (strandSteps c env m).head?
+    let st ← next.strand? s
+    if st.frames.head?.any (fun f => f.point == .enter 2) then
+      let returned ← stepBy c env next s
+      return (s, [m, next, returned])
+    else appendSteps c env fuel next
+
+private def appendAt (c : LinkedCode SourcePt) (takeSite : Bool) (s : StrandId)
+    (index : Nat) (r : Place) (history : List LinkedMachine) : Bool := Id.run do
+  let [before, entered, returned] := history | return false
+  let some d := c.definitions[index]? | return false
+  let some caller := before.strand? s | return false
+  let g :: _ := caller.frames | return false
+  let some running := entered.strand? s | return false
+  let f :: saved :: _ := running.frames | return false
+  let some back := (returned.strand? s).bind (·.frames.head?) | return false
+  let .ok _ _ (.call entry _ _ resume) :=
+    execRow caller.reach (Code.rowAt c g.point g.act) before.store [] | return false
+  let .ok out evs (.ret _) :=
+    execRow running.reach (Code.rowAt c f.point f.act) entered.store [] | return false
+  let writes := ((RowEvent.accesses evs).filter (·.kind == .write)).map (·.place)
+  return d.fn.name == "place_back#2" && d.after.isNone &&
+    before.members.any (fun (id, k) => id == g.origin && k.index == 0 && k.taken == takeSite) &&
+    g.origin == [0] && g.act == (g.origin, 0) && running.member == takeSite &&
+    entry == .enter index && f.point == entry && f.origin == g.origin &&
+    f.act == (g.origin, (before.counts g.origin).acts) &&
+    entered.store.get? (.binding f.act "window") == some (.ref r) &&
+    entered.store.get? (.binding f.act "value") == some (.owned (CallForms.codeV 2)) &&
+    beforeAppend entered.store r && writes == [r.below (Layout.slotPath 0), r.below [Layout.len]] &&
+    afterAppend out r && afterAppend returned.store r &&
+    saved.act == g.act && saved.point == resume && back.act == saved.act && back.point == resume
+
+private def appendHistory (takeSite : Bool) : Option Bool := do
+  let env := { CallForms.answering [(([], 0), Fixture.statusV 0)] with overlap := fun _ _ => takeSite }
+  let l ← CallForms.link ringProgram.1 ringProgram.2 [] env
+  let c := l.code.withSites l.src l.prm
+  let (s, history) ← appendSteps c env 200 (Machine.start c)
+  let check := appendAt c takeSite s
+  let r := Place.binding ([], 0) (binderName "r" [0])
+  return check 2 r history && !check 1 r history &&
+    !check 2 (.binding ([], 0) (binderName "b" [3])) history &&
+    !check 2 r (history.take 2) && !check 2 r history.tail
+
+#guard appendHistory true == some true
+#guard appendHistory false == some true
+
 /-- Inspect the parent immediately before it launches the append. With no
 offsets or current targets the valuation and header lookup are unused. -/
 private def appendLaunch (code : LinkedCode SourcePt) (sites : SiteCode) (env : Env) :
