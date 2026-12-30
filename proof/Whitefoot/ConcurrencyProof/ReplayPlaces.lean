@@ -308,6 +308,67 @@ theorem insideAt {w : Machine P} {y z : StrandId} {s t : Strand P} {rest : List 
   simp only [Machine.originOf, look, Strand.origin, frames, top, List.cons_append]
   exact pre
 
+/-- Pending changes owed outside the replayed member's subtree. The
+activation receiving a change determines its owner, even for a change
+to storage that the starter and the member both reach. -/
+def outsideWindow (z : StrandId) (entry : ActId × List WindowExtent) : Bool :=
+  !z.isPrefixOf entry.1.1
+
+private theorem removeInside {z : StrandId} {a : ActId} (inside : z <+: a.1)
+    (xs : List (ActId × List WindowExtent)) :
+    (xs.filter (·.1 != a)).filter (outsideWindow z) = xs.filter (outsideWindow z) := by
+  rw [List.filter_filter]
+  refine List.filter_congr fun x _ => ?_
+  by_cases same : x.1 = a
+  · simp [outsideWindow, same, List.isPrefixOf_iff_prefix.mpr inside]
+  · simp [bne_iff_ne.mpr same]
+
+/-- Discharging a member's return and merging the changes into its
+parent preserve every outside entry in order. At a different origin
+there is no merge and the next frame need not belong to the member. -/
+theorem outsideWindows_step {z : StrandId} (s : Strand P) (ctl : Control P)
+    (receiver : Frame P) (rest : List (Frame P)) (b : WindowBoundary)
+    (inside : z <+: b.caller.1)
+    (parent : ∀ p ps, rest = p :: ps → receiver.origin = p.origin → z <+: p.act.1) :
+    (windowStrand s (receiver :: rest) ctl (some b)).windows.filter (outsideWindow z) =
+      s.windows.filter (outsideWindow z) := by
+  let pending := if b.operation.isNone then s.windows.filter (·.1 != b.caller) else s.windows
+  have keep : pending.filter (outsideWindow z) = s.windows.filter (outsideWindow z) := by
+    unfold pending
+    split
+    · exact removeInside inside _
+    · rfl
+  cases rest with
+  | nil =>
+    cases ctl <;> first | rfl | exact keep
+  | cons p ps =>
+    by_cases stop : (receiver.origin != p.origin || b.changes.isEmpty) = true
+    · cases ctl <;> first | rfl | (simp only [windowStrand, ite_eq_left stop]; exact keep)
+    · have same : receiver.origin = p.origin := by
+        exact Classical.byContradiction fun diff =>
+          stop (Bool.or_eq_true_iff.mpr (.inl (bne_iff_ne.mpr diff)))
+      have localAct := parent p ps rfl same
+      have add (ws : List WindowExtent) :
+          ((p.act, ws) :: pending.filter (·.1 != p.act)).filter (outsideWindow z) =
+            s.windows.filter (outsideWindow z) := by
+        rw [List.filter_cons_of_neg (by simp [outsideWindow, List.isPrefixOf_iff_prefix.mpr localAct]),
+          removeInside localAct, keep]
+      cases ctl <;> first | rfl | (simp only [windowStrand, ite_eq_right stop]; exact add _)
+
+/-- At the last return every temporary entry must have been discharged.
+Together with preservation of the outside entries this recovers the
+starter's entire list, including its order. -/
+theorem outsideWindows_back {z : StrandId} {s current : Strand P}
+    (kept : s.windows.filter (outsideWindow z) = current.windows)
+    (done : ∀ x ∈ s.windows, ¬ z <+: x.1.1) : s.windows = current.windows := by
+  rw [← kept]
+  symm
+  apply List.filter_eq_self.mpr
+  intro x hx
+  have away : z.isPrefixOf x.1.1 = false :=
+    Bool.eq_false_iff.mpr fun h => done x hx (List.isPrefixOf_iff_prefix.mp h)
+  simp [outsideWindow, away]
+
 /-- The starter's record keeps following the child's frames and mode. -/
 theorem stackMove {current s t : Strand P} {rest F tf : List (Frame P)} {tm : Mode P}
     (hs : s = { current with
