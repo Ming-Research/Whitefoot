@@ -2,6 +2,7 @@ import Whitefoot.DescribeProof.CallWriteApart
 import Whitefoot.DescribeProof.HostCuts
 import Whitefoot.DescribeProof.HostDelivery
 import Whitefoot.DescribeProof.HostTargets
+import Whitefoot.DescribeProof.ReferentVersions.Remaining
 import Whitefoot.DescribeProof.Returns.LiveNames
 import Whitefoot.DescribeProof.Returns.NamedWrites
 import Whitefoot.DescribeProof.Returns.WholeWrites
@@ -118,10 +119,31 @@ theorem tracked_of_places {rows : List RowEntry} {alive : String → Prop} {root
     obtain ⟨_, e, mem, cat, param, _⟩ := cuts q (by rw [places]; exact List.mem_cons_self)
     exact tracked_row mem cat param
 
+/-- Version evidence ends at the machine that starts the host row. -/
+structure HostVersionInputs (w : Witness R) (src : SourceProgram) (made : Machine SourcePt)
+    (earlier : List (Machine SourcePt)) (s : StrandId) (g : Frame SourcePt) : Prop where
+  filled : EveryDescribed ThroughWritesFilled
+  cuts : ∀ caller ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src caller body →
+    RunCuts R src s g.readAct caller.name body.row (knownOf R src caller) (UsedIn R src caller.name)
+      (made :: earlier)
+
+theorem host_version_inputs (covered : StepStaysCovered) (roots : SourceRootsTyped)
+    (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
+    (entries : LoopsPassTheirEntry) (headers : LoopHeadersUnderCuts) (calls : CallWritesUnderCuts)
+    (ended : EndedStayEnded) (written : WrittenReferentsThere)
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {m : Machine SourcePt} (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next)) :
+    HostVersionInputs w src made earlier s g where
+  filled := written covered acceptedCodeFormed roots ways selects refs
+  cuts := run_cuts covered roots ways selects refs entries headers calls ended h free
+    (soFar_before so row.before) s g.readAct
+
 /-- Facts at the caller's reading, before later moves clear temporary names. -/
 def HostNameStart {σ : StateSetting} (st : State σ) (pre : List (Act σ))
     (a : ArrivalAt σ) (inputs : SValuation → Prop) : Prop :=
-  HeldReferences.HasEntry st ∧ ∃ made, HeldReferences.ActsKept st made pre ∧
+  ∃ made, HeldReferences.ActsKept st made pre ∧
     ∀ u, inputs u → CoversUnder σ st a u →
       HeldReferences.Lasts σ st u a made ∧ SavedPlaces.SavedWith st u a made
 
@@ -157,10 +179,7 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g q pre info post st inputs a1 out)
-    (reach : ParametersReachAtRows) (filled : EveryDescribed ThroughWritesFilled)
-    (cuts : ∀ caller ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src caller body →
-      RunCuts R src s g.readAct caller.name body.row (knownOf R src caller) (UsedIn R src caller.name)
-        (made :: earlier))
+    (reach : ParametersReachAtRows) (versions : HostVersionInputs w src made earlier s g)
     (namesAtStart : HostNameStart st pre (R.reading src made earlier s g) inputs)
     {params : List (RootEntry (R.setting src).toRelSetting)}
     (returned : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
@@ -187,7 +206,7 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
   have chosen : t ∈ chosenTargets (st.applyAll pre) v x := by rw [only]; exact List.mem_cons_self
   obtain ⟨empty, field, whole⟩ := host_writer h covered free (soFar_before so row.before) row.ready at_ write
     (List.mem_filter.mp chosen).1 formal
-  refine formal_source_at_host (ref := x.1) h covered free so row.before row.ready reach filled cuts edge
+  refine formal_source_at_host (ref := x.1) h covered free so row.before row.ready reach versions.filled versions.cuts edge
     (CallWriteApart.formed_roots formed) (unplaced_kept at_.taken ⟨v, hv⟩).2.1 hv cov formal (fun _ => empty) ?_
   by_cases forced : RootWrite state t x.2
   · exact Or.inl (whole forced)
@@ -297,7 +316,9 @@ theorem written_kept (h : DescribePremises w permits src env start received)
     have call := (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).1
     have fromStart : HostNameStart st pre (R.reading src made earlier s g) inputs →
         SavedPlaces.NamedValue state v a1 (state.canon r) := by
-      rintro ⟨entry, madeNames, ok, startNames⟩
+      rintro ⟨madeNames, ok, startNames⟩
+      have know := FormalsApart.runsKnown covered acceptedCodeFormed h.static
+      have entry := HeldReferences.point_entry know _ _ at_.state
       exact SavedPlaces.live_argument h.laws entry ok call.evaluated.1 startNames at_.taken hv cov live
     have locations := fun need => Returns.named_write (a := a1) h.laws well formed listed act ref
       typed refers value only (fromStart (named need))

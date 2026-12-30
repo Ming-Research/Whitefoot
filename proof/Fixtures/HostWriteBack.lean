@@ -33,6 +33,21 @@ open Kernel Fixture CallForms CallFormsTesting SuppliedCallStates ReturnedWrites
 
 open Kernel.DescribeProof
 
+-- An argument prefix can pass the syntactic check and still fail
+-- ActsKept. This example makes no claim that a host call reaches it.
+private def entryOperand {σ : StateSetting} (ty : σ.Ty) : Act σ :=
+  .entries "x" "length" "map" "set" ty (.name "count")
+
+example {σ : StateSetting} (ty : σ.Ty) :
+    Formed.ArgumentActs [entryOperand (σ := σ) ty] :=
+  Formed.argument_one rfl
+
+example {σ : StateSetting} (st : State σ) (ty : σ.Ty) (a : ArrivalAt σ)
+    (inputs : SValuation → Prop) :
+    ¬ HostCalls.HostNameStart st [entryOperand (σ := σ) ty] a inputs := by
+  rintro ⟨made, kept, _⟩
+  exact kept.2.1
+
 -- With no trailing operands the saved update value still occupies
 -- the first slot. The trailing walk cannot account for that slot.
 example {r : StrandReach} {prm : RowParams} {src : Source} {act : ActId}

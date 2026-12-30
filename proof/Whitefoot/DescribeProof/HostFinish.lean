@@ -520,10 +520,7 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
       ∃ (tyOf : R.BodyTy → (R.setting src).Ty) (o : OverlapAt R.BodyTy), LawfulCells o.tc ∧ SuppliedRegions sig tyOf actual o ∧
         Interpreted (w.realization src) made g fn i site actual sig tyOf o params)
     (sources : (R.setting src).rowWrites c.info.callee ≠ [] →
-      EveryDescribed ThroughWritesFilled ∧
-      (∀ caller ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src caller body →
-        RunCuts R src s g.readAct caller.name body.row (knownOf R src caller) (UsedIn R src caller.name)
-          (made :: earlier)) ∧
+      HostVersionInputs w src made earlier s g ∧
       HostNameStart st e.acts (R.reading src made earlier s g) inputs ∧
       ∀ params, HostArgumentsAt (st.applyAll e.acts) c.info a1 out args writes params →
         ∀ targets, HostPassed (R.setting src) sig args writes params targets →
@@ -563,8 +560,8 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
   have resolve : (R.setting src).rowWrites c.info.callee ≠ [] →
       HostWriteSources (R := R) (src := src) st e.acts (R.reading src made earlier s g) inputs c.info a1 out params := by
     intro nonempty
-    obtain ⟨filled, cuts, namesAtStart, roots⟩ := sources nonempty
-    refine host_sources_of h covered free so row at_ reachRows filled cuts namesAtStart returned ?_
+    obtain ⟨versions, namesAtStart, roots⟩ := sources nonempty
+    refine host_sources_of h covered free so row at_ reachRows versions namesAtStart returned ?_
     intro state u hu cover arg mem region listed x actual t only formal isFormal noRoot noField
     by_cases empty : heldPlaces arg.held = []
     · right
