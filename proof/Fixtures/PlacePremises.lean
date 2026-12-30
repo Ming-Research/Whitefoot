@@ -668,7 +668,7 @@ def copyField := program stockDecl ["  let s = make_stock(first: 7_u64);",
 root and path, and the current version, even when no slot is selected. -/
 def rightTarget {d : TypeDecls} (c : Cut d) (t : RefTarget) : Bool := Id.run do
   let some version := c.st.rootVer t.root | return false
-  if version != t.ver || (c.st.tyOf version).isNone then return false
+  if version != t.ver || (c.st.tyOf version).isNone || t.projection != c.st.projectionOf t.root then return false
   match c.act with
   | .formRange _ _ root path _ sel _ =>
     return root == t.root && path.canonical c.st.canon == t.path && sel.canonical c.st.canon == t.capture
@@ -694,6 +694,18 @@ def trial (src : String) : Except String (List String) := do
         | throw "no unique selected target"
       unless rightTarget c t && !rightTarget c { t with root := t.root ++ "?" } &&
           !rightTarget c { t with ver := t.ver ++ "?" } do throw s!"wrong target at {ref}"
+      let .interval mode lo hi parent := t.capture | throw "missing interval"
+      let wrongParent := if parent.isSome then none else some ref
+      if rightTarget c { t with capture := .interval mode lo hi wrongParent } then
+        throw s!"wrong parent matched at {ref}"
+      let some observed := c.seen | throw "missing machine formation"
+      let altered := fun o => ({ c with seen := some o } : Cut d).namesRun
+      if altered { observed with lo := .owned (.int 64 false (-1)) } ||
+          altered { observed with hi := .owned (.int 64 false (-1)) } then
+        throw s!"wrong endpoint matched at {ref}"
+      if let .range .. := observed.base then
+        if altered { observed with base := Cut.rebase observed.base } then
+          throw s!"wrong parent base matched at {ref}"
       let points := h.typedPlaces ty
       let starts := rootSpots σ st c.next c.a t.root
       let .range base slots keys := h | throw "not a range"
@@ -756,8 +768,19 @@ def sliceSnapshots (text : String) : Except String (List (String × Bool × Bool
     let some ver := c.st.rootVer t.root | throw "slice has no current version"
     let current := contentValue c.memo ver
     let initial := contentValue c.memo (entryVerName t.root)
+    let some formal := c.st.formal? t.root | throw "slice root is not a formal"
+    let some (.ref p _) := c.a.capture formal | throw "no array at entry"
+    unless p.path.isEmpty do throw "projected entry instead of whole array"
+    let some (.owned (.agg heap tag parts)) := c.a.store.get? p | throw "array missing"
+    let changed := c.a.store.setRoot p.root (some (.owned (.agg heap (tag + 1) parts)))
+    let after := c.st.perform c.act
+    let made := contentIn (evalAll (tracedOf d) c.next after) (after.canon name)
+    let some (.range _ (_ :: _) _) := made | throw "no selected element"
+    let agrees := fun a => runInVersion (tracedOf d) c.st c.v a t.root made
+    unless agrees c.a && !agrees { c.a with store := changed } do
+      throw "slice did not distinguish a change of the array tag alone"
     return some (t.root, formalValid c.st c.a t.root, current.isSome && decide (current = initial),
-      runInVersion (tracedOf d) c.st c.next c.a t.root (c.next.own name))
+      agrees c.a)
   return reports.filterMap id
 
 #eval expectRun "copied array snapshots" (· == [("p^", false, true, true)]) (sliceSnapshots copiedArray)
