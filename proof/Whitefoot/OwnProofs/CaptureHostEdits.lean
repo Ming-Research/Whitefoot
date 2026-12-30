@@ -19,12 +19,12 @@ inductive HostEdits (R : SeqRun C P Ty) (T : Frames P Ty) : Store → Store → 
       (fit : fitsTy R.tc ty v = true) (one : lifecycleWrite N s hs q (.owned v) = .ok M)
       (tail : HostEdits R T M.store u) : HostEdits R T N.store u
 
-theorem HostEdits.paths {u w : Store} {g : Frame P} {b : Body Ty} {a : AState Ty}
+theorem HostEdits.paths {v : Valuation} {u w : Store} {g : Frame P} {b : Body Ty} {a : AState Ty}
     {tracks : Holder Ty → Loc Ty → Prop} {G : TargetMap}
     (edits : HostEdits R T u w) (reach : R.Reached m) (static : T.Static R)
     (here : T.At R g b a)
-    (prior : Paths tracks R.tc (T.v g) u (R.rootTy T.all u) g.act G b a) :
-    Paths tracks R.tc (T.v g) w (R.rootTy T.all w) g.act G b a := by
+    (prior : Paths tracks R.tc v u (R.rootTy T.all u) g.act G b a) :
+    Paths tracks R.tc v w (R.rootTy T.all w) g.act G b a := by
   induction edits with
   | done => exact prior
   | more level place fit one _ ih =>

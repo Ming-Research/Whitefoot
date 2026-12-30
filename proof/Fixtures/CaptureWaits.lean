@@ -4,6 +4,7 @@ import Fixtures.OwnershipHostTesting
 import Whitefoot.OwnProofs.CaptureFinalEdge
 import Whitefoot.OwnProofs.CaptureDelayed
 import Whitefoot.OwnProofs.CaptureHostEdits
+import Whitefoot.OwnProofs.CaptureHostTurns
 import Whitefoot.OwnProofs.CaptureWaitTurns
 
 /-! # The turns that deliver the captured paths -/
@@ -96,5 +97,6 @@ private def endsHere : Option Bool := do
 #print axioms Kernel.CaptureArrival.HostEdits.delivery
 #print axioms Kernel.CaptureArrival.host_production
 #print axioms Kernel.CaptureArrival.host_resume
+#print axioms Kernel.CaptureArrival.host_landings
 
 end CaptureWaits
