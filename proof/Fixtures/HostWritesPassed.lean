@@ -1,3 +1,4 @@
+import Fixtures.ArgumentPaths
 import Fixtures.CallPlaces
 import Whitefoot.CallProof.RowComposes
 
@@ -83,6 +84,9 @@ theorem tick_accepted : Accepted progT realT.states := by
   exact Option.isNone_iff_eq_none.mp (List.all_eq_true.mp all f hf)
 
 theorem tick_paths : writtenPathsResolve progT realT.states = true := by decide +kernel
+
+theorem tick_projection : ProjectionAgrees progT realT :=
+  ArgumentPathCases.trivialProjection (by decide +kernel) realT
 
 /-- No path of the program holds a loop-header summary. -/
 theorem tick_targets (m : Machine Pt) : CoverTargetsStoredAt tickCode tickEnv progT realT m := by
@@ -211,7 +215,7 @@ theorem tick_declared : ∃ m st fr store evs ctl, RunningFrame tickCode tickEnv
     obtain ⟨f, _, rfl⟩ := List.mem_map.mp hd
     exact Or.inl ⟨([], 0), "x", rfl, act.symm⟩
   obtain ⟨e, member, write, cuts⟩ :=
-    CallProof.writtenBackCovered tick_accepted tick_realized tick_paths (tick_targets _) [] st fr "upd" 0 updT updBody
+    CallProof.writtenBackCovered tick_accepted tick_realized tick_paths tick_projection (tick_targets _) [] st fr "upd" 0 updT updBody
       store evs ctl run site fnT_upd rfl result d hd passed
   obtain ⟨w, hw, cat, states⟩ := ViewsProof.entry_of_cuts tick_accepted fnT_upd rfl member
     (holds := fun p => ∃ q ∈ realT.placesAt (nthRoot tickCode tickEnv 2) fr "upd" 0 p, q.covers d = true) cuts

@@ -198,15 +198,15 @@ theorem handle_again {W : (KeyedPlace → Row SourcePt) → Row SourcePt} {event
     (got : u.get? p.place = some (.owned (.handle o))) (same : SameOn Z s t)
     (redirect : r'.redirect = r.redirect)
     (reads : ∀ a ∈ RowEvent.accesses events, a.kind = .read ∧ Readable ActOrder.machine.home id [] a.place.root ∧ Z a.place.root)
-    (kept : Z p.place.root) :
-    Walks r' t W (.gives t events p) ∧ t.placeExists p.place = true ∧
+    (kept : Z p.place.root) (near : Readable ActOrder.machine.home id [] p.place.root) :
+    Walks r' t W (.gives t events p) ∧
+      ({kind := .read, place := p.place} : Access).defined t r'.holding = true ∧
       t.get? p.place = some (.owned (.handle o)) := by
   have again := fun k => prefix_again (passes k) same redirect reads
   refine ⟨fun k => (again k).2, ?_⟩
   have eq := (again (fun _ => .outside "")).1
   rw [eq] at defined got
-  have there := (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 defined).1).1
-  exact ⟨(same.placeExists _ kept).trans there, (same.get? _ kept).trans got⟩
+  exact ⟨defined_again (r := r) (r' := r') same near kept defined, (same.get? _ kept).trans got⟩
 
 end Repeat
 
