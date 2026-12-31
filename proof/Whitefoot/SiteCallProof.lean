@@ -11,38 +11,41 @@ namespace Kernel.CallInfo
 
 variable {σ : StateSetting} (info : CallInfo σ)
 
+/-- Withholding preserves the ordered invariant requirements of the parameters. -/
+theorem withoutPosts_requirements : ((invariantPositions σ.toRelSetting info.withoutPosts.ctx).filter
+    (·.2.2 == .requirement)) =
+    ((invariantPositions σ.toRelSetting info.ctx).filter (·.2.2 == .requirement)) := by
+  unfold invariantPositions
+  simp only [withoutPosts, List.filter_append]
+  congr 1
+  have noReq : ∀ ctx : PlaceCtx σ.toRelSetting,
+      (if ctx.supplied then [] else
+        ctx.results.flatMap (fun (x, ty) => (σ.carries ty).map fun c => (x, c, PlaceKind.postcondition)) ++
+        ctx.params.flatMap fun (x, ty) =>
+          if ctx.written.contains x then
+            (((σ.referent ty).map σ.carries).getD []).map fun c => (x, c, PlaceKind.postcondition)
+          else []).filter (·.2.2 == .requirement) = [] := by
+    intro ctx
+    rw [List.filter_eq_nil_iff]
+    intro p hp
+    split at hp
+    · cases hp
+    rcases List.mem_append.mp hp with hp | hp
+    · obtain ⟨⟨x, ty⟩, _, hp⟩ := List.mem_flatMap.mp hp
+      obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
+      intro bad; cases bad
+    · obtain ⟨⟨x, ty⟩, _, hp⟩ := List.mem_flatMap.mp hp
+      dsimp only at hp
+      split at hp
+      · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
+        intro bad; cases bad
+      · cases hp
+  exact (noReq info.withoutPosts.ctx).trans (noReq info.ctx).symm
+
 /-- The projection on a continuation changes no requirement of the call. -/
 theorem withoutPosts_owed (args : List Term) :
     info.withoutPosts.owed args = info.owed args := by
-  have same : ((invariantPositions σ.toRelSetting info.withoutPosts.ctx).filter
-      (·.2.2 == .requirement)) =
-      ((invariantPositions σ.toRelSetting info.ctx).filter (·.2.2 == .requirement)) := by
-    unfold invariantPositions
-    simp only [withoutPosts, List.filter_append]
-    congr 1
-    have noReq : ∀ ctx : PlaceCtx σ.toRelSetting,
-        (if ctx.supplied then [] else
-          ctx.results.flatMap (fun (x, ty) => (σ.carries ty).map fun c => (x, c, PlaceKind.postcondition)) ++
-          ctx.params.flatMap fun (x, ty) =>
-            if ctx.written.contains x then
-              (((σ.referent ty).map σ.carries).getD []).map fun c => (x, c, PlaceKind.postcondition)
-            else []).filter (·.2.2 == .requirement) = [] := by
-      intro ctx
-      rw [List.filter_eq_nil_iff]
-      intro p hp
-      split at hp
-      · cases hp
-      rcases List.mem_append.mp hp with hp | hp
-      · obtain ⟨⟨x, ty⟩, _, hp⟩ := List.mem_flatMap.mp hp
-        obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
-        intro bad; cases bad
-      · obtain ⟨⟨x, ty⟩, _, hp⟩ := List.mem_flatMap.mp hp
-        dsimp only at hp
-        split at hp
-        · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp
-          intro bad; cases bad
-        · cases hp
-    exact (noReq info.withoutPosts.ctx).trans (noReq info.ctx).symm
+  have same := info.withoutPosts_requirements
   unfold owed invariantsOwedAtCall entryInvariants sig
   rw [same]
   rfl

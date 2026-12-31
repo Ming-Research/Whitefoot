@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.LaunchFrames
-public import Whitefoot.ObligationProblem.DerivesProof
+public import Whitefoot.QuotientProof
 
 /-! # Answers from the two members' states [STATE-3, PAR-1, PAR-2]
 
@@ -87,6 +87,31 @@ structure Describes (src : Source) (p q : SitePlace) (ask : Option (List Stated)
     let o := Obligation.entails (ask.getD []) (.rel r)
     frameReads (siteStateSetting src) fr o.rootReads = true ∧
       ∀ t, rowProblem st o = some t → FrameSources (siteStateSetting src) t sv fr o.readUses
+
+/-- Use the same frame for every comparison and for falsum, including
+questions that select different instances of an operation family. -/
+theorem Describes.ofPublished {st : SiteState src}
+    {fr : RelFrame (siteStateSetting src).toRelSetting} {sv : SValuation}
+    (model : ModelsUnder (siteStateSetting src) st fr sv)
+    (published : QuotientProof.Published st.facts)
+    (constants : ConstantsInStore (siteStateSetting src).toRelSetting fr)
+    (steps : ∀ s ∈ ask.getD [], Holds (siteStateSetting src).toRelSetting fr s)
+    (offsets : ∀ i t, offsetTerm p q i = some t →
+      evalVal (siteStateSetting src).toRelSetting fr t = some (.int (v i)))
+    (available : ∀ r, (r = falsumRel ∨ ∃ x, questionRel p q x = some r) →
+      let o := Obligation.entails (ask.getD []) (.rel r)
+      frameReads (siteStateSetting src) fr o.rootReads = true ∧
+        FrameSources (siteStateSetting src) st sv fr o.readUses) :
+    Describes src p q ask v st fr sv where
+  model := fun _ _ _ selected => QuotientProof.selected_model selected published model
+  constants
+  steps
+  offsets
+  available := fun r used =>
+    ⟨(available r used).1, fun _ selected =>
+      QuotientProof.selected_sources selected (available r used).2⟩
+
+#print axioms Describes.ofPublished
 
 def Described (R : SoloReader src) (ask : Option (List Stated)) (p q : SitePlace) (v : Valuation) : Prop :=
   ∃ choice ∈ (pairStates R ask p q).get, ∀ st, choice = some st →

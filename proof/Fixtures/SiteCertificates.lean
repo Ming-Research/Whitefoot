@@ -1,6 +1,8 @@
 import Fixtures.DerivedSites
 import Whitefoot.SiteViewsFormed
 import Fixtures.CertificatePrograms
+import Whitefoot.SoloStarts
+import Whitefoot.SoloTable
 
 /-! # The certificates of whole programs
 
@@ -24,6 +26,104 @@ namespace SiteCertificates
 
 open Kernel
 open DerivedSites (params)
+
+/-- The caller only supplies family bounds before evaluating the arguments. -/
+example {src : Source} {prm : RowParams} {st : SiteState src}
+    {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+    (edges : DescribeProof.CallEdges.Given (siteStateParams src prm) before info)
+    (published : QuotientProof.Published st.facts) :
+    QuotientProof.Published (siteActs st before).facts :=
+  SiteWithdrawal.published_arguments (st := st) edges published
+
+/-- Even after withholding inside nested members, a start cannot introduce
+a new row or change a row's condition or route while evaluating arguments. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (w : Withheld) (p : SPt) (st : SiteState src)
+    {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+    (start : (p, before, info) ∈ (withheldCode prm src f path w).starts)
+    (g : Fact) (mem : g ∈ (siteActs st before).facts) (row : g.source = .row) :
+    g ∈ st.facts :=
+  SiteWithdrawal.start_rows prm src f path w p st start g mem row
+
+/-- A family recognized after argument evaluation matches a FirstRow
+in the withheld table with the same clause and binder. The transfer
+witness need not belong to the start's dependency path. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (w : Withheld) (p : SPt) (st : SiteState src)
+    {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+    (g : Fact) (c : RangeClause) (x : String) (q : Term) :
+    let code := withheldCode prm src f path w
+    (p, before, info) ∈ code.starts →
+    (siteStatesOf code (siteDerivationFor src code)).lookup p = some st →
+    g ∈ (siteActs st before).facts → rowFamily g = some (c, x, q) →
+    ∃ original : Fact, ∃ extra : Cond,
+      QuotientProof.FirstRow code (siteDerivationFor src code) original ∧
+      g = { original with cond := extra ++ original.cond } ∧
+      rowFamily original = some (c, x, q) := by
+  intro code start lookup mem family
+  exact QuotientProof.family_origin code _ lookup
+    (SiteWithdrawal.start_rows prm src f path w p st start) mem family
+
+/-- The structural path ends at this lookup, including when the table
+visits a point repeatedly. It makes no claim about the active arm. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (w : Withheld) (p : SPt) (st : SiteState src)
+    {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
+    (g : Fact) (c : RangeClause) (x : String) (q : Term) :
+    let code := withheldCode prm src f path w
+    (p, before, info) ∈ code.starts →
+    (siteStatesOf code (siteDerivationFor src code)).lookup p = some st →
+    g ∈ (siteActs st before).facts → rowFamily g = some (c, x, q) →
+    ∃ original : Fact, ∃ extra : Cond,
+      QuotientProof.RowPath code (siteDerivationFor src code) code.order p st g original extra ∧
+      rowFamily original = some (c, x, q) := by
+  intro code start lookup mem family
+  exact QuotientProof.family_path code _ lookup
+    (SiteWithdrawal.start_rows prm src f path w p st start) mem family
+
+/-- The name of a value written at once is the name with its tag apart. -/
+private theorem value_name (a : String) : a ++ toString " value" = a ++ toString " " ++ toString "value" := by
+  have parts : toString " value" = toString " " ++ toString "value" := by
+    first | rfl | decide +kernel | simp
+  rw [String.append_assoc, parts]
+
+/-- An infix result follows both operand walks. Its generated name and
+the final row's formation need no independent premises. -/
+example (prm : RowParams) (src : Source) (pt : SourcePt) (rd : ActReads (siteStateSetting src))
+    (fuel : Nat) (e a op b : Tree) (st : SiteState src)
+    (acts : List (Act (siteStateSetting src))) (x : String)
+    (kids : e.kids = [a, .node "infix_tail" [op, b]])
+    (slash : String.join (op.tokens.map (·.text)) = "/")
+    (made : exprActs prm (siteStateParams src prm) src rd (siteStateSetting src).truth fuel
+      s!"{pt.pos}.{pt.phase} value" e = some (acts, x))
+    (laws : StateLaws (siteStateSetting src)) (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true)
+    (free : st.has "%quotient bound" = false)
+    (prior : QuotientProof.Published st.facts) :
+    QuotientProof.Published (siteActs st acts).facts := by
+  rw [value_name] at made
+  refine SiteWithdrawal.published_infix prm src pt "value" rd fuel e a op b st acts x
+    kids ?_ made laws wf formed free prior
+  rw [slash]
+  exact List.mem_cons_self
+
+/-- A shift may publish a nested division. The source client supplies
+neither a decoded row key nor the number or names of its operands. -/
+example (prm : RowParams) (src : Source) (pt : SourcePt) (rd : ActReads (siteStateSetting src))
+    (fuel : Nat) (e : Tree) (ck : List Tree) (st : SiteState src)
+    (acts : List (Act (siteStateSetting src))) (x : String)
+    (kids : e.kids = [.node "call" ck])
+    (target : resolveCall prm src (.node "call" ck) = .operation "ishr")
+    (made : exprActs prm (siteStateParams src prm) src rd (siteStateSetting src).truth fuel
+      s!"{pt.pos}.{pt.phase} value" e = some (acts, x))
+    (laws : StateLaws (siteStateSetting src)) (wf : st.WellFormed = true)
+    (formed : st.actsFormed acts = true)
+    (free : st.has "%quotient bound" = false)
+    (prior : QuotientProof.Published st.facts) :
+    QuotientProof.Published (siteActs st acts).facts := by
+  rw [value_name] at made
+  exact SiteWithdrawal.published_shift prm src pt "value" rd fuel e ck st acts x
+    kids target made laws wf formed free prior
 
 /-- `r` leads to the run of all its elements. -/
 def run : List String := ["  let c = array_filled::<u64, 64>(value: 0_u64);", "  let r = &c[0_u64..64_u64];"]
@@ -259,6 +359,23 @@ def withheldWrite (src : Source) : Option Bool := do
 #eval show IO Unit from do
   let got := withheldWrite writeThrough
   unless got == some true do throw <| IO.userError s!"expected a write without posts, got {reprStr got}"
+
+/-- After withdrawing a guarantee, reconsider the remaining obligations
+in the transformed states, including the written reference. -/
+private def stableWrite : Option Bool := do
+  let l ← (certifiedOf writeThrough).head?
+  let c := soloCode secondCaseParams writeThrough l.f l.path
+  let w := (l.alone secondCaseParams writeThrough).withheld
+  let next := (SoloMember.iteration l.loop).refuses writeThrough l.f.name c w
+  return !w.calls.isEmpty && next.rows.isEmpty && next.calls.isEmpty
+
+#guard stableWrite == some true
+
+example {src : Source} (m : SoloMember) (fn : String) (c : SrcCode (siteStateSetting src))
+    (noStarts : c.starts = []) :
+    let more := m.refuses src fn c (m.withheld src fn c)
+    more.rows = [] ∧ more.calls = [] :=
+  SiteWithdrawal.stable m fn c noStarts
 
 def ambiguous : Source :=
   typedLimit [byType] (clause := ["  requires forall small(j in 0_u64..4_u64): j < mark;"])
@@ -893,5 +1010,347 @@ def checkedQuotient (factor : String) : List String := Id.run do
   let bad := checkedQuotient "5"
   unless good.isEmpty && bad.length == 1 && bad.all (·.startsWith "an obligation at [0, 0, 1, 0, 1]") do
     throw <| IO.userError s!"checked quotient obligations for factors 4 and 5: {good}, {bad}"
+
+end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- Use the surviving call at its real input. A missing lookup cannot
+serve as evidence that the arguments meet the contract. -/
+example {src : Source} (m : SoloMember) (fn : String) (c : SrcCode (siteStateSetting src))
+    (atom : SiteWithdrawal.AtomicStarts c) (p : SPt) (inside : m.holds fn p = true) :
+    let w := m.withheld src fn c
+    let code := c.withholding w
+    let derives := siteDerivationFor src code
+    ∀ before info st, (p, before, info) ∈ code.owedCalls → p ∉ w.calls →
+      (siteStatesOf code derives).lookup p = some st →
+      callRejection derives (some (siteActs st before)) [] info = none := by
+  intro w code derives before info st owed retained lookup
+  exact SiteWithdrawal.retained_call (SiteWithdrawal.stable_of_atoms m fn c atom).2
+    inside owed retained lookup
+
+end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- The statement launch reads its first entrance on the outer path.
+A later statement's own rewritten input does not supply this lookup. -/
+example (prm : RowParams) (src : Source) (pair : SitePair) {first here : SPos}
+    (head : pair.first.head? = some (.statement first here)) :
+    let code := soloCode prm src pair.f pair.outer
+    let states := siteStatesOf code (siteDerivationFor src code)
+    pair.launch prm src = (states.lookup { fn := pair.f.name, pos := first }).map (·, none) := by
+  unfold SitePair.launch
+  rw [head]
+  simp only [SoloTable.slice_eq]
+
+/-- The loop uses the header of the independently entered iteration. -/
+example (prm : RowParams) (src : Source) (pair : SitePair) (q : SPos)
+    (head : pair.first.head? = some (.iteration q)) :
+    let code := soloCode prm src pair.f (pair.outer ++ [.iteration q])
+    let p : SPt := { fn := pair.f.name, pos := q, tag := "header" }
+    pair.launch prm src =
+      match (siteStatesOf code (siteDerivationFor src code)).lookup p, code.table.lookup p with
+      | some st, some (.header _ _ h) => h.counted.map fun b => (st, some (b.value, b.ver))
+      | _, _ => none := by
+  unfold SitePair.launch
+  rw [head]
+  simp only [SoloTable.slice_eq]
+  rfl
+
+end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- Redirection skips earlier siblings even after withdrawal. The empty
+edge still reads measures, and an absent first state remains absent. -/
+example (prm : RowParams) (src : Source) (s : SitePair) (side : Bool)
+    (first here : SPos) (different : first ≠ here)
+    (path : s.path side = [.statement first here])
+    (ordered : SymCode.Ordered (withheldCode prm src s.f (s.outer ++ s.path side) s.withheld))
+    (present : ({ fn := s.f.name, pos := here } : SPt) ∈ (soloCode prm src s.f s.outer).order)
+    (edge : ∃ i, (soloCode prm src s.f s.outer).table.find?
+      (·.1 == ({ fn := s.f.name, pos := here } : SPt)) = some ({ fn := s.f.name, pos := here }, i)) :
+    (s.states prm src side).lookup { fn := s.f.name, pos := here } =
+      ((s.states prm src side).lookup { fn := s.f.name, pos := first }).map State.readMeasures := by
+  unfold SitePair.states
+  rw [path] at ordered ⊢
+  exact SoloTable.later prm src s.f s.outer s.withheld first here different ordered present edge
+
+end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- Starts are permitted on the rewritten path. Their arguments cannot
+keep a refused operation alive after the row has been withdrawn. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember) (m : SoloMember) :
+    let c := soloCode prm src f path
+    let more := m.refuses src f.name c (m.withheld src f.name c)
+    more.rows = [] ∧ more.calls = [] :=
+  SiteWithdrawal.stable_solo prm src f path m
+
+end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- The iteration changes its header and removes its back edges. Even
+with further withdrawals, every transfer still sees earlier inputs. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (q : SPos) (w : Withheld)
+    (order : SymCode.Ordered (siteSym prm src f)) :
+    SymCode.Ordered (withheldCode prm src f [.iteration q] w) :=
+  SoloTable.ordered_path prm src f [.iteration q] w order (by simp [SoloTable.Entrance])
+
+end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- A private counted entry keeps its binder but cannot import a
+previous iteration's invariant, write summary or next input. -/
+example {src : Source} (fn : String) (q : SPos) (c : SrcCode (siteStateSetting src))
+    (w : Withheld) (e : SPt) (acts : List (Act (siteStateSetting src))) (h : HeaderInfo)
+    (found : c.table.find? (·.1 == ({ fn, pos := q, tag := "header" } : SPt)) =
+      some ({ fn, pos := q, tag := "header" }, .header e acts h)) :
+    let p : SPt := { fn, pos := q, tag := "header" }
+    let code := (enterAlone src fn c (.iteration q)).withholding w
+    SymCode.into code p = .header e (acts.map (Act.withholding w.rows))
+      { h with writes := [], summaries := [], invariants := [] } ∧
+    SymCode.nextInputs code p = [] :=
+  SoloTable.iteration_entry c fn q w e acts h found
+
+end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- A surviving index must have an input at the base and on every
+listed back edge, even when the other candidates failed. -/
+example {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSetting src)}
+    {dropped : List (SPt × Nat)} {before after : List SPt} {p e q : SPt}
+    {acts back : List (Act (siteStateSetting src))} {h : HeaderInfo} {inv : HeaderInvariant} {k : Nat}
+    (order : c.order = before ++ p :: after)
+    (edge : SymCode.into c p = .header e acts h)
+    (listed : (p, Into.header e acts h) ∈ c.table)
+    (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
+    (kept : (p, k) ∉ underived src fn m c dropped)
+    (next : (q, back) ∈ (c.nexts.lookup p).getD []) :
+    ((siteHeaderWalk src fn m c dropped before).1.lookup e).isSome = true ∧
+    ((siteHeaderWalk src fn m c dropped c.order).1.lookup q).isSome = true := by
+  obtain ⟨_, base, _⟩ := SiteWithdrawal.base_checked order edge mine candidate kept
+  obtain ⟨_, step, _⟩ := SiteWithdrawal.next_checked listed mine candidate kept next
+  simp [base, step]
+
+end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- Both checks must come from one round, including when the initial
+withdrawals already contain entries left by an earlier call refusal. -/
+example {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSetting src)}
+    {dropped : List (SPt × Nat)} {before after : List SPt} {p e : SPt}
+    {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {inv : HeaderInvariant} {k : Nat}
+    (order : c.order = before ++ p :: after)
+    (edge : SymCode.into c p = .header e acts h)
+    (listed : (p, Into.header e acts h) ∈ c.table)
+    (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
+    (kept : (p, k) ∉ undrawn src fn m c (innerInvariants fn m c + 1) dropped) :
+    ∃ prior, dropped ⊆ prior ∧
+      underived src fn m c prior = undrawn src fn m c (innerInvariants fn m c + 1) dropped ∧
+      ((siteHeaderWalk src fn m c prior before).1.lookup e).isSome = true ∧
+      ∀ pair ∈ (c.nexts.lookup p).getD [],
+        ((siteHeaderWalk src fn m c prior c.order).1.lookup pair.1).isSome = true := by
+  obtain ⟨prior, subset, last, ⟨_, base, _⟩, backs⟩ :=
+    SiteWithdrawal.last_batches order edge listed mine candidate kept
+  refine ⟨prior, subset, last, by simp [base], ?_⟩
+  rintro ⟨q, back⟩ next
+  obtain ⟨_, found, _⟩ := backs q back next
+  simp [found]
+
+end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- No additional header loss can be exposed by running another round
+after the actual budget, including with repeated initial withdrawals. -/
+example (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src))
+    (old : List (SPt × Nat)) :
+    let final := undrawn src fn m c (innerInvariants fn m c + 1) (old ++ old)
+    underived src fn m c final = final :=
+  SiteWithdrawal.headers_stable src fn m c (old ++ old)
+
+/-- In particular, the surviving candidate's base and all its back
+edges can be checked with the final exclusions themselves. -/
+example {src : Source} {fn : String} {m : SoloMember} {c : SrcCode (siteStateSetting src)}
+    {old : List (SPt × Nat)} {before after : List SPt} {p e : SPt}
+    {acts : List (Act (siteStateSetting src))} {h : HeaderInfo} {inv : HeaderInvariant} {k : Nat}
+    (order : c.order = before ++ p :: after)
+    (edge : SymCode.into c p = .header e acts h)
+    (mine : m.holds fn p = true) (candidate : (inv, k) ∈ h.invariants.zipIdx)
+    (kept : (p, k) ∉ undrawn src fn m c (innerInvariants fn m c + 1) old) :
+    let final := undrawn src fn m c (innerInvariants fn m c + 1) old
+    ((siteHeaderWalk src fn m c final before).1.lookup e).isSome = true ∧
+      ∀ pair ∈ (c.nexts.lookup p).getD [],
+        ((siteHeaderWalk src fn m c final c.order).1.lookup pair.1).isSome = true := by
+  obtain ⟨⟨_, base, _⟩, backs⟩ :=
+    SiteWithdrawal.stable_batches order edge mine candidate kept
+  refine ⟨by simp [base], ?_⟩
+  rintro ⟨q, back⟩ next
+  obtain ⟨_, found, _⟩ := backs q back next
+  simp [found]
+
+end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- A withheld call forces rechecking headers on the code with its
+posts removed, retaining the original numbering of the invariants. -/
+example (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src))
+    (p : SPt) (gone : p ∈ (m.withheld src fn c).calls) :
+    let w := m.withheld src fn c
+    underived src fn m (c.withholding { w with headers := [] }) w.headers = w.headers := by
+  rcases SiteWithdrawal.withheld_headers src fn m c with unchanged | stable
+  · rw [unchanged] at gone
+    cases gone
+  · exact stable
+
+end SiteCertificates
+
+namespace SiteCertificates
+open Kernel
+
+/-- On the actual rewritten path, only a retained call can use the
+final round to discharge the check at its argument state. -/
+example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
+    (m : SoloMember) (p : SPt) (inside : m.holds f.name p = true) :
+    let w := m.withheld src f.name (soloCode prm src f path)
+    let code := withheldCode prm src f path w
+    ∀ before info st, (p, before, info) ∈ code.owedCalls → p ∉ w.calls →
+      (siteStatesOf code (siteDerivationFor src code)).lookup p = some st →
+      callRejection (siteDerivationFor src code) (some (siteActs st before)) [] info = none := by
+  intro w code before info st owed retained lookup
+  exact SiteWithdrawal.solo_call_checked prm src f path m inside owed retained lookup
+
+/-- Call requirements and carried parameter invariants use ordinary
+row selection even when the site also checks scaled certificates. -/
+example {src : Source} (c : SrcCode (siteStateSetting src)) (st : State (siteStateSetting src))
+    (info : CallInfo (siteStateSetting src)) (laws : StateLaws (siteStateSetting src))
+    (published : QuotientProof.Published st.facts) :
+    CallViewSound st info (siteDerivationFor src c) :=
+  SiteWithdrawal.site_call_sound c laws published
+
+/-- A value-only row without a table operation needs neither an
+argument comparison nor a return-clause read from the caller. -/
+example {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {a : ArrivalAt (R.setting src)} {v : SValuation} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {events : List RowEvent}
+    {targs : List String} {ws : List Owned} {r : Owned}
+    (reads : R.Reads src) (laws : StateLaws (R.setting src)) (wf : st.WellFormed = true)
+    (cover : CoversUnder (R.setting src) st a v) (folds : StoresFold a)
+    (formed : info.formedIn st = true) (edges : DescribeProof.CallEdges.Given (R.stateParams src) before info)
+    (args : ReturnArgs (R.setting src) st info v params) (helds : params.map (·.held) = ws.map Held.owned)
+    (here : CalledInPlace R src m s f info.callee targs a.store events r)
+    (ran : (R.params src).operation info.callee targs ws = .ok r)
+    (plain : (R.setting src).rowOp info.callee = none) :
+    let b := { a with history := R.history src (m.afterRow s a.store events).trace }
+    ∃ w, CoversUnder (R.setting src) (callContinuation (R.setting src) st info.withoutPosts) b w ∧
+      FromCall st info.withoutPosts a b (.owned r) (· = v) w := by
+  obtain ⟨w, covered, fromCall, _⟩ := SiteWithdrawal.in_place_without_posts reads laws wf cover folds
+    formed edges args helds here ran (by intro op linked; rw [plain] at linked; cases linked)
+  exact ⟨w, covered, fromCall⟩
+
+/-- A linked row with no entry clauses still has to deliver the
+operation's actual value, without a separate rowExecuted premise. -/
+example {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {a : ArrivalAt (R.setting src)} {v : SValuation} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {events : List RowEvent}
+    {targs : List String} {ws : List Owned} {r : Owned}
+    (reads : R.Reads src) (laws : StateLaws (R.setting src)) (wf : st.WellFormed = true)
+    (cover : CoversUnder (R.setting src) st a v) (folds : StoresFold a)
+    (formed : info.formedIn st = true) (edges : DescribeProof.CallEdges.Given (R.stateParams src) before info)
+    (args : ReturnArgs (R.setting src) st info v params) (helds : params.map (·.held) = ws.map Held.owned)
+    (here : CalledInPlace R src m s f info.callee targs a.store events r)
+    (ran : (R.params src).operation info.callee targs ws = .ok r)
+    {op : String} (linked : (R.setting src).rowOp info.callee = some op)
+    (empty : entryClauses (R.setting src) info.sig = []) :
+    let b := { a with history := R.history src (m.afterRow s a.store events).trace }
+    ∃ w, CoversUnder (R.setting src) (callContinuation (R.setting src) st info.withoutPosts) b w ∧
+      FromCall st info.withoutPosts a b (.owned r) (· = v) w := by
+  obtain ⟨w, covered, fromCall, _⟩ := SiteWithdrawal.in_place_without_posts reads laws wf cover folds
+    formed edges args helds here ran (by
+      intro other found clause mem
+      rw [linked] at found
+      cases found
+      rw [empty] at mem
+      cases mem)
+  exact ⟨w, covered, fromCall⟩
+
+/-- Only the callee's installed observations have been checked. The
+projected call must compare the caller's arguments in its own store. -/
+example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.Reads src)
+    {g : SourceFn} (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)}
+    (entry : (R.stateParams src).entry g = some sig)
+    (clauses : ∀ d, (R.stateParams src).declared g.name = some d → ParameterClausesAgree sig d)
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (edges : DescribeProof.CallEdges.Given (R.stateParams src) before info) (callee : info.callee = g.name)
+    {st : State (R.setting src)} {v : SValuation} {params : List (RootEntry (R.setting src).toRelSetting)}
+    {a : ArrivalAt (R.setting src)} (args : ReturnArgs (R.setting src) st info v params)
+    (arrived : EntryFrame.Arrived params sig a) {s : Store}
+    (held : ∀ e ∈ params, FramesAlike.HeldAgree s a.store e.held)
+    (constants : ConstantsKept (R.setting src).toRelSetting s a.store)
+    {parts : List ComparedPart}
+    (located : comparisonParts (R.setting src) sig a.entry (entryFrame (R.setting src) sig a).roots = some parts)
+    (apart : ComparedPart.separated parts = true) :
+    callCompared (R.setting src) st info.withoutPosts v s params = true := by
+  apply SiteWithdrawal.compared_from_installation accepts reads hg entry clauses edges callee args arrived held constants
+  unfold comparedApart
+  exact (Option.any_eq_true _ _).mpr ⟨parts, located, by simpa only [List.append_nil] using apart⟩
+
+/-- The comparison uses the same pre-call store and parameters. The
+caller supplies no correspondence between the two sets of resolved parts. -/
+example {σ : StateSetting} (info : CallInfo σ) {decl : EntrySig σ}
+    (formed : decl.formed = true) (same : info.sig.params = decl.params)
+    (s : Store) (args : List (RootEntry σ.toRelSetting)) (refs : List ComparedPart)
+    (found : comparisonParts σ info.sig s args = some refs) :
+    ∃ kept, comparisonParts σ info.withoutPosts.sig s args = some kept ∧ kept.Sublist refs :=
+  SiteWithdrawal.retained_parts info formed same s args refs found
+
+/-- A retained path uses the same evaluated positions even when
+the parameter carries type invariants of its own. -/
+example {σ : StateSetting} (info : CallInfo σ) (x : String) (eval : Term → Option Int) :
+    ((formalReads σ info.withoutPosts.sig x).regions σ eval true).Sublist
+      ((formalReads σ info.sig x).regions σ eval true) :=
+  SiteWithdrawal.retained_regions info x eval true
+
+/-- Dropping the middle contract observation keeps both surrounding
+parts and the by-value argument. -/
+example (r dropped w arg : ComparedPart)
+    (checked : ComparedPart.separated [r, dropped, w, arg] = true) :
+    ComparedPart.separated [r, w, arg] = true := by
+  have keep : [r, w].Sublist [r, dropped, w] :=
+    .cons_cons r (.cons dropped (List.Sublist.refl [w]))
+  exact SiteWithdrawal.separated_retained keep [arg] checked
+
+/-- Only the projected return is available, with no sources for dropped
+clauses. Each original written region still uses this return store. -/
+example {σ : StateSetting} {st : State σ} {info : CallInfo σ} {a b : ArrivalAt σ}
+    {v : SValuation} {args : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
+    (laws : StateLaws σ) (wf : st.WellFormed = true) (formed : info.formedIn st = true)
+    (cover : CoversUnder σ st a v) (returned : CallReturned σ st info.withoutPosts v a b args result)
+    (passed : ReturnArgs σ st info v args) (typed : ResultEntry σ info result) :
+    ∃ w, CoversUnder σ (callContinuation σ st info.withoutPosts) b w ∧
+      FromCall st info.withoutPosts a b result.held (· = v) w ∧ CallInputs st info b w := by
+  obtain ⟨w, covered, kept, value, inputs⟩ :=
+    SiteWithdrawal.return_without_posts laws wf formed cover returned passed typed
+  exact ⟨w, covered, ⟨⟨v, rfl, cover, kept⟩, value, inputs⟩, inputs⟩
 
 end SiteCertificates

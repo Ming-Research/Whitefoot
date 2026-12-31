@@ -449,11 +449,11 @@ def siteActs {src : Source} (st : SiteState src) (acts : List (Act (siteStateSet
   acts.foldl siteAct st
 
 /-- Evaluate each edge before its join, header, invariant or call. -/
-def siteTransfer {src : Source} (derives : SiteState src → Obligation → Bool)
+def siteTransferRule {src : Source} (derives : SiteState src → Obligation → Bool)
     (lookup : SPt → Option (SiteState src)) (into : Into (siteStateSetting src) SPt) : Option (SiteState src) :=
   let apply (p : SPt) (acts : List (Act (siteStateSetting src))) : Option (SiteState src) :=
     (lookup p).map fun st => siteActs st acts
-  let out : Option (SiteState src) := match into with
+  match into with
     | .entry sig => some (stateAtEntry _ sig)
     | .step p acts => apply p acts
     | .join j f ins => do
@@ -464,7 +464,10 @@ def siteTransfer {src : Source} (derives : SiteState src → Obligation → Bool
     | .continuation p before info after =>
       (apply p before).map fun st => siteActs (callContinuation _ st info) after
     | .invariant p acts inv site => (apply p acts).map fun st => State.localInvariant derives st inv site
-  out.map State.readMeasures
+
+def siteTransfer {src : Source} (derives : SiteState src → Obligation → Bool)
+    (lookup : SPt → Option (SiteState src)) (into : Into (siteStateSetting src) SPt) : Option (SiteState src) :=
+  (siteTransferRule derives lookup into).map State.readMeasures
 
 def siteStatesOf {src : Source} (c : SrcCode (siteStateSetting src)) (derives : SiteState src → Obligation → Bool) :
     List (SPt × SiteState src) :=
@@ -783,6 +786,45 @@ def SrcCode.without {σ : StateSetting} (c : SrcCode σ) (dropped : List (SPt ×
         invariants := (h.invariants.zipIdx.filter fun x => !dropped.contains (p, x.2)).map (·.1) }
     | _ => i) }
 
+abbrev HeaderWalkState (src : Source) :=
+  List (SPt × SiteState src) × List (SPt × HeldProducts) × List (SPt × Nat)
+
+/-- Check the base before any of this header's candidates enter the body. -/
+def headerBase {src : Source} (fn : String) (m : SoloMember)
+    (derives : SiteState src → Obligation → Bool) (states : List (SPt × SiteState src))
+    (failed : List (SPt × Nat)) (p : SPt) (into : Into (siteStateSetting src) SPt) :
+    Into (siteStateSetting src) SPt × List (SPt × Nat) :=
+  match into with
+  | .header e acts h =>
+    if !m.holds fn p || h.invariants.isEmpty then (into, failed)
+    else
+      let base := (states.lookup e).map fun st => baseBatchState (siteActs st acts) h
+      let (kept, lost) := h.invariants.zipIdx.partition fun (inv, k) =>
+        !failed.contains (p, k) && base.any fun st =>
+          let one := { h with invariants := [inv] }
+          one.batch.all (derives st)
+      let h := { h with invariants := kept.map (·.1) }
+      (Into.header e acts h, failed ++ (lost.map fun x => (p, x.2)).filter (!failed.contains ·))
+  | _ => (into, failed)
+
+def headerWalker (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src)) :
+    HeaderWalkState src → SPt → HeaderWalkState src :=
+  let derives := siteDerivationFor src c
+  let track := c.table.any fun x => match x.2 with
+    | .invariant _ _ inv _ => (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false)
+    | _ => false
+  fun (states, available, failed) p =>
+    let (into, failed) := headerBase (src := src) fn m derives states failed p (SymCode.into c p)
+    let made := if track then productsInto src states available into else []
+    match siteTransfer (derivesWith src made) (fun q => states.lookup q) into with
+    | some st => ((p, st) :: states, (p, made) :: available, failed)
+    | none => (states, available, failed)
+
+/-- The same walk on a prefix gives the inputs just before a header. -/
+def siteHeaderWalk (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src))
+    (dropped : List (SPt × Nat)) (order : List SPt) : HeaderWalkState src :=
+  order.foldl (headerWalker src fn m c) ([], [], dropped)
+
 /-- Walk in the order of `statesOf`, testing each candidate at the base
 of its header before publishing any of that batch. A failed base must not
 prevent the others from entering the body, even at a header inside another
@@ -790,29 +832,9 @@ one. Only after this walk can the next-header inputs be judged [PAR-1]. -/
 def underived (src : Source) (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src))
     (dropped : List (SPt × Nat)) : List (SPt × Nat) :=
   let derives := siteDerivationFor src c
-  let initial : List (SPt × State (siteStateSetting src)) := []
-  let track := c.table.any fun x => match x.2 with
-    | .invariant _ _ inv _ => (inv.certificate.getD []).any (fun | .scaled .. => true | _ => false)
-    | _ => false
-  let coverage : List (SPt × HeldProducts) := []
-  let (states, _, failed) := c.order.foldl (init := (initial, coverage, dropped)) fun (states, available, failed) p =>
-    let into := SymCode.into c p
-    let (into, failed) := match into with
-      | .header e acts h =>
-        if !m.holds fn p || h.invariants.isEmpty then (into, failed)
-        else
-          let base := (states.lookup e).map fun st => baseBatchState (siteActs st acts) h
-          let (kept, lost) := h.invariants.zipIdx.partition fun (inv, k) =>
-            !failed.contains (p, k) && base.any fun st =>
-              let one := { h with invariants := [inv] }
-              one.batch.all (derives st)
-          let h := { h with invariants := kept.map (·.1) }
-          (Into.header e acts h, failed ++ (lost.map fun x => (p, x.2)).filter (!failed.contains ·))
-      | _ => (into, failed)
-    let made := if track then productsInto src states available into else []
-    match siteTransfer (derivesWith src made) (fun q => states.lookup q) into with
-    | some st => ((p, st) :: states, (p, made) :: available, failed)
-    | none => (states, available, failed)
+  let walk := siteHeaderWalk src fn m c dropped c.order
+  let states := walk.1
+  let failed := walk.2.2
   failed ++ c.table.flatMap fun (p, i) =>
     match i with
     | .header _ _ h =>

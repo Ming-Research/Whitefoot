@@ -168,6 +168,31 @@ def Ledger.entered (L : Ledger) (flow : SourcePt → Option RefFlow)
     | _, _ => old
   | _ => old
 
+/-- The frame that executes a launch can belong to an in-order member
+on its parent's strand. Transfer its references before binding the row. -/
+def Ledger.stepFrame (flow : SourcePt → Option RefFlow) (m : Machine SourcePt) (f : Frame SourcePt)
+    (n : Machine SourcePt) (L : Ledger) : Ledger :=
+  match flow f.point with
+  | none =>
+    { opened := fun act => if act ∈ m.store.acts then L.opened act else []
+      refs := fun act r => if act ∈ m.store.acts then L.refs act r else none
+      headers := fun act key => if act ∈ m.store.acts then L.headers act key else none }
+  | some w =>
+    let left := L.leave w f
+    { opened := fun act =>
+        if act ∈ m.store.acts then L.opened act
+        else if firstAmong (n.members.drop m.members.length) act then L.opened f.act
+        else []
+      refs := fun act r =>
+        if act ∈ m.store.acts then
+          if act = f.act then some (w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r) else L.refs act r
+        else if firstAmong (n.members.drop m.members.length) act then left.refs f.act r
+        else none
+      headers := fun act key =>
+        if act ∈ m.store.acts then left.headers act key
+        else if firstAmong (n.members.drop m.members.length) act then left.headers f.act key
+        else none }
+
 /-- A ledger after a step of `m` that gives `n`, whose members after those of
 `m` are the ones the step began, where `flow` gives what the references of a
 point's function may refer to. -/
@@ -175,27 +200,25 @@ def Ledger.stepIn (flow : SourcePt → Option RefFlow) (m : Machine SourcePt) (s
     (L : Ledger) : Ledger :=
   match rowFrame? m s with
   | none => { L with opened := L.entered flow m s n }
-  | some f =>
-    match flow f.point with
-    | none =>
-      { opened := fun act => if act ∈ m.store.acts then L.opened act else []
-        refs := fun act r => if act ∈ m.store.acts then L.refs act r else none
-        headers := fun act key => if act ∈ m.store.acts then L.headers act key else none }
-    | some w =>
-      let left := L.leave w f
-      { opened := fun act =>
-          if act ∈ m.store.acts then L.opened act
-          else if firstAmong (n.members.drop m.members.length) act then L.opened f.act
-          else []
-        refs := fun act r =>
-          if act ∈ m.store.acts then
-            if act = f.act then some (w.binds (w.nodeAt f.point) m.store f (L.now w.reads f.act) r) else L.refs act r
-          else if firstAmong (n.members.drop m.members.length) act then left.refs f.act r
-          else none
-        headers := fun act key =>
-          if act ∈ m.store.acts then left.headers act key
-          else if firstAmong (n.members.drop m.members.length) act then left.headers f.act key
-          else none }
+  | some f => L.stepFrame flow m f n
+
+theorem Ledger.stepFrame_eq {flow : SourcePt → Option RefFlow} {m n : Machine SourcePt}
+    {s : StepSource} {f : Frame SourcePt} {L : Ledger} (frame : rowFrame? m s = some f) :
+    L.stepFrame flow m f n = L.stepIn flow m s n := by
+  unfold Ledger.stepIn
+  rw [frame]
+
+theorem Ledger.inherited {flow : SourcePt → Option RefFlow} {m n : Machine SourcePt}
+    {f : Frame SourcePt} {L : Ledger} {w : RefFlow} {act : ActId}
+    (read : flow f.point = some w) (fresh : act ∉ m.store.acts)
+    (child : firstAmong (n.members.drop m.members.length) act = true) :
+    (∀ r, (L.stepFrame flow m f n).refs act r = (L.leave w f).refs f.act r) ∧
+    (∀ key, (L.stepFrame flow m f n).headers act key = (L.leave w f).headers f.act key) := by
+  constructor <;> intro name <;> simp only [Ledger.stepFrame, read, ite_eq_right fresh, child, ↓reduceIte]
+
+/-- The initial record of a member, using the frame in MemberStarts. -/
+def Ledger.handoff (prm : RowParams) (src : Source) (m : Machine SourcePt) (f : Frame SourcePt)
+    (n : Machine SourcePt) (L : Ledger) : Ledger := L.stepFrame (flowOf prm src) m f n
 
 /-- A ledger after a step of a source's code. -/
 def Ledger.step (prm : RowParams) (src : Source) (m : Machine SourcePt) (s : StepSource) (n : Machine SourcePt)

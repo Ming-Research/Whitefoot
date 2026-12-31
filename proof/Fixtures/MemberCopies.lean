@@ -127,8 +127,8 @@ theorem value_of_check {q : SitePlace} {i : Nat} (run : RunTo c env ms p)
   simp only [offsetOK, Bool.and_eq_true, beq_iff_eq] at ok
   obtain ⟨⟨here, reads⟩, values⟩ := ok
   obtain ⟨L', trace⟩ := alone_seen (c := c) (env := env) (y := y) (q := q) (start := ms (j + 1))
-    (initial := (ledgerAt c env (ms j)).step c.code.base.params c.code.base.source (ms j)
-      (.strand g.act.1) (ms (j + 1))) 24 _ _ _ .start
+    (initial := (ledgerAt c env (ms j)).handoff c.code.base.params c.code.base.source (ms j)
+      g (ms (j + 1))) 24 _ _ _ .start
   refine ⟨?_, y, ms (j + 1), _, _, starts', L', trace, here, ?_⟩
   · intro l o get given
     have direct := List.all_eq_true.mp reads o (List.mem_of_getElem? get)

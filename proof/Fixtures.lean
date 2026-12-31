@@ -147,6 +147,7 @@ import Fixtures.MemberResults
 import Fixtures.MemberClauseChecks
 import Fixtures.MemberClauseCases
 import Fixtures.MemberClauses
+import Fixtures.QuotientSelection
 import Fixtures.DerivedSites
 import Fixtures.NestedSites
 import Fixtures.SiteCertificates
@@ -160,6 +161,7 @@ import Fixtures.SiteLaunches
 import Fixtures.LaunchReferences
 import Fixtures.FormedReferences
 import Fixtures.SharedOffsets
+import Fixtures.SoloReadSources
 import Fixtures.ParallelReading
 import Fixtures.ParallelBoundary
 import Fixtures.ParallelEntry

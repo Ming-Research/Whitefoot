@@ -76,7 +76,7 @@ structure Visit (c : Started SiteCode) (env : Env) (m : Machine SourcePt) (f : F
   ledger : Ledger
   begins : MemberStarts c env m f k strand first
   path : OffsetsSeen c env strand p.fn p.offsets first
-    (history.step c.code.base.params c.code.base.source m (.strand f.act.1) first) last seen ledger
+    (history.handoff c.code.base.params c.code.base.source m f first) last seen ledger
   here : standsAt strand p.fn p.here last = true
 
 variable {p : SitePlace} {history : Ledger}
@@ -103,7 +103,7 @@ theorem actual {v : Valuation} (h : SiteValue c env m f k p v) :
 theorem Visit.origin (a : Visit c env m f k p history) {launch : Ledger} {i v : Nat} {o : SiteOffset}
     (hit : p.offsets[i]? = some o) (read : o.isRead = true) (value : a.observed launch i o = some v) :
     ∃ atRead prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
-      (history.step c.code.base.params c.code.base.source m (.strand f.act.1) a.first) atRead prior l ∧
+      (history.handoff c.code.base.params c.code.base.source m f a.first) atRead prior l ∧
       offsetAt a.strand p.fn atRead o = some v ∧
       OffsetsSeen.Unchanged c env a.strand p.fn o atRead l a.last a.ledger := by
   have own : p.localOffset o = true := by

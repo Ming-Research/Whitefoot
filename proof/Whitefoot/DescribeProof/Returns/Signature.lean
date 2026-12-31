@@ -42,6 +42,23 @@ private theorem node_types (ps : List (String × σ.Ty × Bool)) (x : String) :
       simp only [List.flatMap_cons, paramNodes, h, List.cons_append, List.nil_append, List.find?_cons]
     all_goals repeat' first | exact ih | rfl | split
 
+/-- The same declared parameter list fixes the formal bindings and the
+types read by position evaluation even when a call omits guarantees. -/
+theorem comparison_inputs (formed : sig.formed = true) (same : other.params = sig.params) :
+    EntryShape σ other sig.params (entryRoots σ other) ∧
+    frozenIndex (entryRoots σ other) = frozenIndex (entryRoots σ sig) := by
+  have entry := entryRoots_shape formed
+  have call := shape_for formed same
+  have types : (entryRoots σ other).tyOf = (entryRoots σ sig).tyOf := by
+    funext x
+    unfold State.tyOf State.node?
+    rw [call.nodes, entry.nodes]
+    exact node_types _ x
+  refine ⟨call, ?_⟩
+  funext store memo reads t
+  unfold frozenIndex
+  rw [types]
+
 private theorem map_groups {α β γ : Type} (xs : List α) (f g : α → β) (l r : β → Option γ)
     (same : ∀ x ∈ xs, l (f x) = r (g x)) :
     (xs.map f).mapM l = (xs.map g).mapM r := by
@@ -61,12 +78,7 @@ theorem comparison_signature (formed : sig.formed = true) (same : other.params =
     (s : Store) (params : List (RootEntry σ.toRelSetting)) :
     comparisonParts σ other s params = comparisonParts σ sig s params := by
   have entry := entryRoots_shape formed
-  have call := shape_for formed same
-  have types : (entryRoots σ other).tyOf = (entryRoots σ sig).tyOf := by
-    funext x
-    unfold State.tyOf State.node?
-    rw [call.nodes, entry.nodes]
-    exact node_types _ x
+  obtain ⟨call, eval⟩ := comparison_inputs formed same
   unfold comparisonParts
   dsimp only
   congr 1
@@ -95,13 +107,36 @@ theorem comparison_signature (formed : sig.formed = true) (same : other.params =
     exact base
   dsimp only
   rw [d]
-  -- Regions also receive the evaluator as a function, without a term.
-  have eval : frozenIndex (entryRoots σ other) = frozenIndex (entryRoots σ sig) := by
-    funext store memo reads t
-    unfold frozenIndex
-    rw [types]
   rw [eval]
   rfl
+
+/-- Relate the two signatures before considering a particular run. Only
+the clauses of the declaration selected by the call are needed. -/
+theorem declared_comparison {R : Reader} {src : SourceProgram} (reads : R.Reads src)
+    {g : SourceFn} (hg : g ∈ (R.source src).fns) {sig : EntrySig (R.setting src)}
+    (entry : (R.stateParams src).entry g = some sig)
+    (agreement : ∀ d, (R.stateParams src).declared g.name = some d → ParameterClausesAgree sig d)
+    {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (given : CallEdges.Given (R.stateParams src) before info) (callee : info.callee = g.name)
+    (entered : EntryFrame.Entered sig info) (s : Store) (params : List (RootEntry (R.setting src).toRelSetting)) :
+    comparisonParts (R.setting src) info.sig s params = comparisonParts (R.setting src) sig s params := by
+  obtain ⟨_, found, name, _⟩ := reads.entry g hg
+  rw [entry] at found
+  cases found
+  obtain ⟨d, declared, contract, ctx, _⟩ := given.contract
+  rw [callee] at declared
+  obtain ⟨_, entry', _, sameContract, _⟩ := reads.declared g hg d declared
+  rw [entry] at entry'
+  cases entry'
+  have clauses := agreement d declared
+  refine comparison_signature entered.formed entered.same (callee.trans name.symm) (contract.trans sameContract)
+    ?_ s params
+  · rintro ⟨x, ty, ref⟩ mem flag k kind
+    change ref = true at flag
+    subst ref
+    change (invariantPositions _ info.ctx).filterMap (carriedAt _ x k) = _
+    rw [ctx]
+    exact clauses x ty mem k kind
 
 /-- The comparison of a source function at entry also holds with
 the signature the calling row made from the declaration. -/
@@ -119,24 +154,9 @@ theorem compared_from_entry {R : Reader} {w : Witness R} {permits : HostPermits}
     comparedApart (R.setting src) info.sig a.store params = true := by
   have entered := EntryRows.entered_signature h.accepts h.reads hg entry given callee
   have result := compared_at_entry entered args arrived compared
-  obtain ⟨_, found, name, _⟩ := h.reads.entry g hg
-  rw [entry] at found
-  cases found
-  obtain ⟨d, declared, contract, ctx, _⟩ := given.contract
-  rw [callee] at declared
-  obtain ⟨_, entry', _, sameContract, _⟩ := h.reads.declared g hg d declared
-  rw [entry] at entry'
-  cases entry'
-  have clauses := h.parameterClauses g hg sig entry d declared
   unfold comparedApart at result ⊢
-  rw [comparison_signature entered.formed entered.same (callee.trans name.symm) (contract.trans sameContract)]
-  · exact result
-  · rintro ⟨x, ty, ref⟩ mem flag k kind
-    change ref = true at flag
-    subst ref
-    change (invariantPositions _ info.ctx).filterMap (carriedAt _ x k) = _
-    rw [ctx]
-    exact clauses x ty mem k kind
+  rw [declared_comparison h.reads hg entry (h.parameterClauses g hg sig entry) given callee entered]
+  exact result
 
 /-- Transfer the entry comparison to the store left by the calling row.
 The intermediate arrival sees the same arguments as the entry, even

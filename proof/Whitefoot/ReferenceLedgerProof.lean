@@ -1231,7 +1231,7 @@ theorem referencesListed {c : Started SiteCode} (sites : ∀ s ∈ c.code.sites,
       exact h
     · have same : ∀ r, (L.step c.code.base.params c.code.base.source m s n).refs act r = L.refs act r := by
         intro r
-        unfold Ledger.step Ledger.stepIn
+        unfold Ledger.step Ledger.stepIn Ledger.stepFrame
         rw [frame]
         dsimp only
         split
@@ -1257,7 +1257,7 @@ theorem referencesListed {c : Started SiteCode} (sites : ∀ s ∈ c.code.sites,
             (fun act => act ∉ m.store.acts ∧ firstAmong (n.members.drop m.members.length) act = false)
             (fun act => act ∉ m.store.acts ∧ firstAmong (n.members.drop m.members.length) act = true) := by
           refine ⟨known, fun r => ?_, fun act new_ r => ?_, fun act new_ r => ?_⟩
-          · unfold Ledger.step Ledger.stepIn
+          · unfold Ledger.step Ledger.stepIn Ledger.stepFrame
             rw [frame]
             dsimp only
             rw [eq]
@@ -1267,14 +1267,14 @@ theorem referencesListed {c : Started SiteCode} (sites : ∀ s ∈ c.code.sites,
             rw [ite_eq_left alive, ite_eq_left rfl, Option.getD_some, RefFlow.binds_target]
             unfold RefFlow.nodeAt
             rw [reads]
-          · unfold Ledger.step Ledger.stepIn
+          · unfold Ledger.step Ledger.stepIn Ledger.stepFrame
             rw [frame]
             dsimp only
             rw [eq]
             dsimp only
             rw [ite_eq_right new_.1, new_.2]
             rfl
-          · unfold Ledger.step Ledger.stepIn
+          · unfold Ledger.step Ledger.stepIn Ledger.stepFrame
             rw [frame]
             dsimp only
             rw [eq]

@@ -266,11 +266,11 @@ theorem atViews {σ : StateSetting} (laws : StateLaws σ) :
     · subst t
       exact ObligationProblem.derives_sound laws s o fr v proof model reads sources constants
     have facts := valid o t selected same fr v model
-    obtain ⟨fs, rfl⟩ := CertifiedAt.selected_facts selected
+    obtain ⟨fs, rfl⟩ := QuotientProof.selected_facts selected
     obtain ⟨choices, bound, names, typed, roots, agree, _⟩ := model
     exact ObligationProblem.derives_sound laws { s with facts := fs } o fr v proof
       ⟨choices, bound, names, typed, roots, agree, facts⟩ reads
-      (CertifiedAt.sources_facts fs sources) constants
+      (QuotientProof.sources_facts fs sources) constants
   · simp [valid] at yes
 
 theorem siteOccurrence_domain {st : SiteState src} {a : ArrivalAt (siteStateSetting src)} {v : SValuation}

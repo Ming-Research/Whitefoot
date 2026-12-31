@@ -829,14 +829,29 @@ theorem callArgView_views {st : State σ} (hw : st.WellFormed = true) (info : Ca
           · exact (reads t x' ht y hy).mono grows
   exact all info.contract.params passed (callArgView st info) rfl
 
+/-- Soundness only for the obligations of this call in its argument view.
+Binding operands leaves the facts of the caller in that view. -/
+def CallViewSound (st : State σ) (info : CallInfo σ) (derives : State σ → Obligation → Bool) : Prop :=
+  let V := (callArgView st info).1
+  V.facts = st.facts → ∀ o ∈ info.owed (callArgView st info).2,
+    ∀ (f : RelFrame σ.toRelSetting) (v : SValuation),
+      derives V o = true → ModelsUnder σ V f v → frameReads σ f o.rootReads = true →
+      FrameSources σ V v f o.readUses → ConstantsInStore σ.toRelSetting f →
+      ObligationHolds σ.toRelSetting f o
+
+theorem DerivesSound.at_call {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+    {st : State σ} {info : CallInfo σ} : CallViewSound st info derives :=
+  fun _ o _ => sound (callArgView st info).1 o
+
 /-- The requirements a call's judgment does not refuse hold at the call, in
 the frame of its view: each parameter's term holds what the call passes, and a
 bound reference is read at the machine root `root` gives it. What a clause
 reads is taken as there. -/
-theorem required_holds (hl : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+theorem required_holds_at (hl : StateLaws σ) {derives : State σ → Obligation → Bool}
     {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
     (folds : StoresFold a) (info : CallInfo σ) (passed : ∀ x ∈ info.contract.params, ∀ y, info.passed x = some y →
       ∃ h, OperandHolds σ st v y h) (root : String → Root)
+    (sound : CallViewSound st info derives)
     (h : rejectAt (stateDerivation σ derives) (callArgView st info).1 info.site
       (info.owed (callArgView st info).2) = none) :
     ∃ bs, OperandView st (callArgView st info).1 bs ∧
@@ -863,7 +878,24 @@ theorem required_holds (hl : StateLaws σ) {derives : State σ → Obligation �
     unfold rejectAt firstUnderived at h
     have h1 := List.find?_eq_none.1 (Option.map_eq_none_iff.1 h) o ho
     simpa [stateDerivation] using h1
-  exact view_derives hl sound hw hc folds hV typed root hd hr hs
+  have d := view_models hl hw hc folds hV typed root
+  exact sound hV.facts o ho _ _ hd d.models hr hs d.constants
+
+theorem required_holds (hl : StateLaws σ) {derives : State σ → Obligation → Bool} (sound : DerivesSound σ derives)
+    {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ} {v : SValuation} (hc : CoversUnder σ st a v)
+    (folds : StoresFold a) (info : CallInfo σ) (passed : ∀ x ∈ info.contract.params, ∀ y, info.passed x = some y →
+      ∃ h, OperandHolds σ st v y h) (root : String → Root)
+    (h : rejectAt (stateDerivation σ derives) (callArgView st info).1 info.site
+      (info.owed (callArgView st info).2) = none) :
+    ∃ bs, OperandView st (callArgView st info).1 bs ∧
+      (∀ t x, (t, x) ∈ (callArgView st info).2.zip info.contract.params → ∀ y, info.passed x = some y →
+        ReadsValue (callArgView st info).1 bs t (st.canon y)) ∧
+      ∀ o ∈ info.owed (callArgView st info).2,
+        frameReads σ (viewFrame σ st (callArgView st info).1 v a root bs) o.rootReads = true →
+          FrameSources σ (callArgView st info).1 (viewValuation st (callArgView st info).1 v)
+            (viewFrame σ st (callArgView st info).1 v a root bs) o.readUses →
+          ObligationHolds σ.toRelSetting (viewFrame σ st (callArgView st info).1 v a root bs) o := by
+  exact required_holds_at hl hw hc folds info passed root sound.at_call h
 
 /-- The type invariants `judgeCarried` does not refuse of a value hold of it,
 in the frame of the view that binds it. What a clause reads is taken as
