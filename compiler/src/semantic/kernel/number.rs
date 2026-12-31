@@ -84,7 +84,11 @@ impl Num {
     }
 
     pub(crate) fn abs(&self) -> Self {
-        if self.is_negative() { self.neg() } else { self.clone() }
+        if self.is_negative() {
+            self.neg()
+        } else {
+            self.clone()
+        }
     }
 
     pub(crate) fn plus(&self, other: &Self) -> Self {
@@ -146,7 +150,8 @@ impl Num {
             return None;
         }
         if let (Self::Small(left), Self::Small(right)) = (self, divisor)
-            && let (Some(quotient), Some(remainder)) = (left.checked_div(*right), left.checked_rem(*right))
+            && let (Some(quotient), Some(remainder)) =
+                (left.checked_div(*right), left.checked_rem(*right))
         {
             return Some(Self::Small(
                 if remainder != 0 && ((remainder < 0) != (*right < 0)) {
@@ -226,7 +231,13 @@ mod tests {
 
     #[test]
     fn floor_and_ceiling_round_toward_the_two_infinities() {
-        let cases = [(7, 2, 3, 4), (-7, 2, -4, -3), (7, -2, -4, -3), (-7, -2, 3, 4), (6, 3, 2, 2)];
+        let cases = [
+            (7, 2, 3, 4),
+            (-7, 2, -4, -3),
+            (7, -2, -4, -3),
+            (-7, -2, 3, 4),
+            (6, 3, 2, 2),
+        ];
         for (dividend, divisor, floor, ceiling) in cases {
             let (dividend, divisor) = (Num::from(dividend), Num::from(divisor));
             assert_eq!(dividend.div_floor(&divisor), Some(Num::from(floor)));
@@ -236,13 +247,22 @@ mod tests {
         assert_eq!(huge.div_floor(&big(129)), Some(Num::from(2_i128)));
         assert_eq!(huge.neg().div_floor(&big(129)), Some(Num::from(-3_i128)));
         assert_eq!(huge.div_ceil(&big(129).neg()), Some(Num::from(-2_i128)));
-        assert_eq!(Num::from(i128::MIN).div_floor(&Num::from(-1_i128)), Some(big(127)));
+        assert_eq!(
+            Num::from(i128::MIN).div_floor(&Num::from(-1_i128)),
+            Some(big(127))
+        );
     }
 
     #[test]
     fn a_number_past_i128_is_written_in_decimal() {
-        assert_eq!(big(130).to_string(), "1361129467683753853853498429727072845824");
-        assert_eq!(big(130).neg().to_string(), "-1361129467683753853853498429727072845824");
+        assert_eq!(
+            big(130).to_string(),
+            "1361129467683753853853498429727072845824"
+        );
+        assert_eq!(
+            big(130).neg().to_string(),
+            "-1361129467683753853853498429727072845824"
+        );
         let mut power = Num::from(1_i128);
         for _ in 0..40 {
             power = power.times(&Num::from(10_i128));
@@ -254,6 +274,9 @@ mod tests {
     #[test]
     fn the_divisor_of_i128_minimum_and_zero_is_exact() {
         assert_eq!(Num::from(i128::MIN).gcd(&Num::ZERO), big(127));
-        assert_eq!(Num::from(12_i128).gcd(&Num::from(-18_i128)), Num::from(6_i128));
+        assert_eq!(
+            Num::from(12_i128).gcd(&Num::from(-18_i128)),
+            Num::from(6_i128)
+        );
     }
 }

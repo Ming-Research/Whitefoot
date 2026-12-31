@@ -60,7 +60,7 @@ theorem operation_read (H : Known w permits src env start received m prior) (rea
     (reading : (tree, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {stmt e : Tree} {fuel' : Nat} {k : Held → Row SourcePt}
     (stmtRead : statementRead (R.params src) (R.source src) fn f.point = some (stmt, rd.names, fuel'))
@@ -149,7 +149,7 @@ theorem operation_read (H : Known w permits src env start received m prior) (rea
 theorem operation_taken (H : Known w permits src env start received m prior) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (call : RowCall tree e) {dc : DeclaredCall (R.setting src)}
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.point.fn e = some dc)

@@ -1,7 +1,6 @@
 module
 
-public import Whitefoot.Places
-public import Whitefoot.RootNames
+public import Whitefoot.RenamedSelections
 
 /-!
 # Selections under other names [REF-1]
@@ -14,10 +13,6 @@ roots as a value is (`Held.renamed`).
 
 
 namespace Kernel.MemberSelections
-
-def renamed (g : Root → Root) : Sel → Sel
-  | .one p => .one (p.renamed g)
-  | .elems b es => .elems ⟨b.toPlace.renamed g, b.keyed⟩ (es.map (Place.renamed g))
 
 theorem renamed_id (x : Sel) : renamed id x = x := by
   cases x with

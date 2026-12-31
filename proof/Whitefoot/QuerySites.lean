@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.QueryMeasures
 public import Whitefoot.StateProof.HeaderAnswers
+public import Whitefoot.ArrivalValues
 
 /-! # Positive answers at the asking node
 
@@ -20,10 +21,7 @@ variable {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {u : SValuation}
 
 /-- As in Ev.capturesSymbol, a substituted effect is not an operand. -/
 def writtenOperands (e : Ev T) : List (RPlace T) :=
-  match e with
-  | .call f args _ dst tail => (Ev.call f args [] dst tail).places
-  | .update p f args _ => (Ev.update p f args []).places
-  | _ => e.places
+  e.writtenEvent.places
 
 variable [DecidableEq T]
 
@@ -54,7 +52,9 @@ def usedAt (tc : TypeCells T) (pr : Nat → Query T → Bool) (b : Body T) (j : 
   let without : Nat → Query T → Bool := fun n r => if n = j ∧ r = q then false else pr n r
   ((analyzeBody tc pr b).pass.ins[j]?.join).any fun entry =>
     let st := (passEvents c entry before).1
-    decide (evStep c st e ≠ evStep { c with pr := without } st e)
+    let reduced := { c with pr := without }
+    decide (evStep c st e ≠ evStep reduced st e) ||
+      decide (laterArgumentRejections c st e ≠ laterArgumentRejections reduced st e)
 
 /-- The asking event need not be the first event capturing the symbol.
 A page bound at entry uses the written prefix directly. A changed subject

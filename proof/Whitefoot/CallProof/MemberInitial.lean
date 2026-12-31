@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.MemberClimb
 public import Whitefoot.CallProof.MemberWalk
+public import Whitefoot.CallProof.MemberStart
 
 /-! # Parameter selections across the installation of a member [PAR-1] -/
 

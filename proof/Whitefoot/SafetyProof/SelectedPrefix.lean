@@ -84,9 +84,9 @@ theorem index_eq {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machi
 
 /-- The ordinal of a turn on a given execution can be recovered from
 its machine. This makes no uniqueness claim about histories. -/
-theorem oneRun {C P : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
-    (run : RunTo c env ms n) (v : Nat → Frame P → Valuation) :
-    ∃ val : Machine P → Frame P → Valuation, ∀ i ≤ n, val (ms i) = v i := by
+theorem oneRun {C P A : Type} [Code C P] {c : C} {env : Env} {ms : Nat → Machine P} {n : Nat}
+    (run : RunTo c env ms n) (v : Nat → A) :
+    ∃ val : Machine P → A, ∀ i ≤ n, val (ms i) = v i := by
   classical
   refine ⟨fun m => v (Classical.epsilon fun j => j ≤ n ∧ ms j = m), ?_⟩
   intro i hi

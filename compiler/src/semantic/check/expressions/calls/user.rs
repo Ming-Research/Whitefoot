@@ -9,35 +9,37 @@ use crate::{
     SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
 };
 
+use super::super::super::super::SemanticUnsupported;
 use super::super::super::super::goal::{
-    EvaluatedValueOccurrence, GoalDatum, GoalExpression, GoalOperation,
-    GoalProjection,
+    EvaluatedValueOccurrence, GoalDatum, GoalExpression, GoalOperation, GoalProjection,
 };
 use super::super::super::super::model::{
-    BindingId, CheckedCallAccess, CheckedCallContract, CheckedEffectStep, CheckedEffects, CheckedExpression, CheckedMode, CheckedNominalKind,
-    CheckedReferenceEvent, CheckedStatePath, CheckedType,
-};
-use super::super::super::super::places::{
-    CaptureId, CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceStep, Places, ResolvedPlace,
-    WindowPart, overlaps_at_every_position,
+    BindingId, CheckedCallAccess, CheckedCallContract, CheckedEffectStep, CheckedEffects,
+    CheckedExpression, CheckedMode, CheckedNominalKind, CheckedReferenceEvent, CheckedStatePath,
+    CheckedType,
 };
 use super::super::super::super::place_graph::Side;
 use super::super::super::super::places::compare::{
     Comparison, Known, Meeting, separable_by_position,
 };
-use super::super::super::separations::{ComparedEntry, EventSite, OpenPairs, OpenRule, call_comparison};
+use super::super::super::super::places::{
+    CaptureId, CapturedTerm, CapturedValue, Listing, PlaceRoot, PlaceStep, Places, ResolvedPlace,
+    WindowPart, overlaps_at_every_position,
+};
 use super::super::super::boundary_names::{BoundaryNames, Naming};
 use super::super::super::contract_reads::{ContractReadStep, position_goal, row_call_steps};
 use super::super::super::generics::{
     GenericArgument, GenericParameterKey, HEAP_ALLOCATING_PRELUDE_FUNCTIONS,
 };
 use super::super::super::references::InvalidationEvent;
+use super::super::super::separations::{
+    ComparedEntry, EventSite, OpenPairs, OpenRule, call_comparison,
+};
 use super::super::super::write_admission::WriteAdmission;
 use super::super::super::{
     AccessRole, CheckStop, Checker, EffectSet, FunctionSignature, LocalBinding, ParameterSignature,
     TypedExpression,
 };
-use super::super::super::super::SemanticUnsupported;
 
 /// What one entry of a call's substituted row does at its place.
 #[derive(Clone)]
@@ -239,12 +241,8 @@ impl<'unit> Checker<'_, 'unit> {
         let binding_site = self
             .types
             .behavior_binding_site(node, key, &function.substitution)?;
-        let (effective, formal_effects, formal_contract) = self.behavior_call_signature(
-            check_context,
-            binding_site,
-            &formal,
-            &actual,
-        )?;
+        let (effective, formal_effects, formal_contract) =
+            self.behavior_call_signature(check_context, binding_site, &formal, &actual)?;
         self.check_selected_user_call(
             context,
             node,
@@ -371,7 +369,8 @@ impl<'unit> Checker<'_, 'unit> {
                 .first_child_with(field, Production::Atom)?
                 .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
             self.body.enter_atomic_update_argument(&call, ordinal);
-            let mut argument = self.check_call_argument_atom(context, atom, bindings, loop_depth)?;
+            let mut argument =
+                self.check_call_argument_atom(context, atom, bindings, loop_depth)?;
             self.reject_failed_atomic_update_argument(atom)?;
             // [CONST-2, OWN-11, TYPE-2] every possible origin of a written
             // reference argument must be writable. The checked argument
@@ -424,9 +423,8 @@ impl<'unit> Checker<'_, 'unit> {
                             found: self
                                 .types
                                 .checked_value_name(argument.mode, argument.expression.ty())?,
-                            mechanical_fix: self.array_range_argument_repair(
-                                atom, parameter, &argument,
-                            )?,
+                            mechanical_fix: self
+                                .array_range_argument_repair(atom, parameter, &argument)?,
                         },
                     );
                 }
@@ -458,7 +456,8 @@ impl<'unit> Checker<'_, 'unit> {
                         SemanticIssueKind::MissingDereference {
                             mechanical_fix: match &argument.expression {
                                 CheckedExpression::Binding { binding, .. } => {
-                                    match bindings.values().find(|local| local.binding == *binding) {
+                                    match bindings.values().find(|local| local.binding == *binding)
+                                    {
                                         Some(local) => self.reference_payload_repair(
                                             check_context,
                                             local,
@@ -715,8 +714,14 @@ impl<'unit> Checker<'_, 'unit> {
                     }
                     ContractReadStep::Computed(at) => {
                         let mut pending = Vec::new();
-                        let goal = position_goal(at, signature, node, &mut contract_position, &mut pending)
-                            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                        let goal = position_goal(
+                            at,
+                            signature,
+                            node,
+                            &mut contract_position,
+                            &mut pending,
+                        )
+                        .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                         for (capture, template) in pending {
                             let image = self.instantiate_goal_expression(
                                 check_context,
@@ -749,7 +754,10 @@ impl<'unit> Checker<'_, 'unit> {
                     }
                 }
             }
-            if let Some(actual) = actual_paths.get(argument).filter(|actual| !actual.is_empty()) {
+            if let Some(actual) = actual_paths
+                .get(argument)
+                .filter(|actual| !actual.is_empty())
+            {
                 compared.push(SubstitutedEntry {
                     stated: CheckedCallAccess::Below {
                         argument: parameter_position(argument)?,
@@ -828,14 +836,14 @@ impl<'unit> Checker<'_, 'unit> {
         let taken_from = self
             .body
             .taken_update_base(self.types.declarations.tree.path(node)?);
-        self.types.invalidate_call_references(
+        self.types
+            .invalidate_call_references(node, &substituted, taken_from, bindings)?;
+        self.types.invalidate_window_operation_references(
             node,
+            signature,
             &substituted,
-            taken_from,
             bindings,
         )?;
-        self.types
-            .invalidate_window_operation_references(node, signature, &substituted, bindings)?;
         self.project_call_effects(
             FunctionContext {
                 check_context,
@@ -950,7 +958,6 @@ impl<'unit> Checker<'_, 'unit> {
             let ordinal =
                 u32::try_from(ordinal).map_err(|_| SemanticCompilerFailure::CounterOverflow)?;
             places.push(ResolvedPlace {
-                atomic_aliases: Vec::new(),
                 root: PlaceRoot::Binding(BindingId(ordinal)),
                 path: Checker::substitute_effect_steps(signature, formal, &captures)?,
             });
@@ -1120,7 +1127,12 @@ impl<'unit> Checker<'_, 'unit> {
                     continue;
                 }
                 if let Some(stop) = left.stop.as_ref().or(right.stop.as_ref()) {
-                    if left.place.ends(&right.place, &comparison).into_iter().any(met) {
+                    if left
+                        .place
+                        .ends(&right.place, &comparison)
+                        .into_iter()
+                        .any(met)
+                    {
                         unstated.get_or_insert(stop);
                     }
                     continue;
@@ -1300,19 +1312,23 @@ impl<'unit> Checker<'_, 'unit> {
         let below = |place: &ResolvedPlace, parameter: usize| {
             self.reference_parameter(function, place.root, bindings) == Some(parameter)
         };
-        let unnamed = read.place.list(Listing::Rejection).into_iter().find(|place| {
-            below(place, read_below)
-                && self
-                    .naming_of_places(
-                        function,
-                        names,
-                        &self.types.places.one(place),
-                        &read.contract_indices,
-                        bindings,
-                    )
-                    .iter()
-                    .all(|(_, naming)| *naming == Naming::Unnamed)
-        });
+        let unnamed = read
+            .place
+            .list(Listing::Rejection)
+            .into_iter()
+            .find(|place| {
+                below(place, read_below)
+                    && self
+                        .naming_of_places(
+                            function,
+                            names,
+                            &self.types.places.one(place),
+                            &read.contract_indices,
+                            bindings,
+                        )
+                        .iter()
+                        .all(|(_, naming)| *naming == Naming::Unnamed)
+            });
         let written = write
             .place
             .list(Listing::Rejection)
@@ -1717,7 +1733,6 @@ impl<'unit> TypeContext<'unit> {
                 let local = bindings.values().find(|local| local.binding == root)?;
                 (local.reference.is_some() && exactness.exact_path(local).is_none()).then(|| {
                     let mut place = ResolvedPlace {
-                        atomic_aliases: Vec::new(),
                         root: PlaceRoot::Binding(exactness.proof_binding(root)),
                         path: named.steps,
                     };
@@ -1757,11 +1772,7 @@ impl<'unit> TypeContext<'unit> {
                     })
                 }
                 _ => match passed_place {
-                    Some(place) => self.goal_referent_image(
-                        place,
-                        expected_type,
-                        atom,
-                    )?,
+                    Some(place) => self.goal_referent_image(place, expected_type, atom)?,
                     None => GoalExpression::Datum(GoalDatum::EvaluatedValue {
                         function: caller,
                         occurrence: EvaluatedValueOccurrence::CallArgument {
@@ -1777,11 +1788,7 @@ impl<'unit> TypeContext<'unit> {
         }
         if expected_mode != CheckedMode::Own {
             if let Some(place) = passed_place {
-                return self.goal_referent_image(
-                    place,
-                    expected_type,
-                    atom,
-                );
+                return self.goal_referent_image(place, expected_type, atom);
             }
             // FN-1's candidate protects every mutable origin a returned
             // borrow may reach, including when the delivered value is a
@@ -1862,11 +1869,7 @@ impl<'unit> TypeContext<'unit> {
                     element: root.element(),
                     constant: root.type_constant(),
                 },
-                self.goal_referent_image(
-                    &root.proof_place(),
-                    root.ty,
-                    atom,
-                )?,
+                self.goal_referent_image(&root.proof_place(), root.ty, atom)?,
             )),
             CheckedExpression::RangeMeasure { measure, root } => Some((
                 GoalOperation::ContainerMeasure {
@@ -1875,11 +1878,7 @@ impl<'unit> TypeContext<'unit> {
                     element: Some(root.element),
                     constant: None,
                 },
-                self.goal_referent_image(
-                    &root.proof_place(),
-                    root.element_type,
-                    atom,
-                )?,
+                self.goal_referent_image(&root.proof_place(), root.element_type, atom)?,
             )),
             CheckedExpression::RangeElementMeasure { measure, place, .. } => Some((
                 GoalOperation::ContainerMeasure {
@@ -1890,11 +1889,7 @@ impl<'unit> TypeContext<'unit> {
                     element: place.element(),
                     constant: place.type_constant(),
                 },
-                self.goal_referent_image(
-                    &place.proof_place(),
-                    place.ty,
-                    atom,
-                )?,
+                self.goal_referent_image(&place.proof_place(), place.ty, atom)?,
             )),
             _ => None,
         };
@@ -2015,11 +2010,7 @@ impl<'unit> TypeContext<'unit> {
                     if local.reference.is_some() {
                         (
                             match exactness.exact_path(local) {
-                                Some(path) => self.goal_referent_image(
-                                    &path,
-                                    local.ty,
-                                    place,
-                                )?,
+                                Some(path) => self.goal_referent_image(&path, local.ty, place)?,
                                 // [REF-1, STATE-1] a joined reference still
                                 // denotes one selected referent, but no member
                                 // of its possible-target set is its
@@ -2196,11 +2187,8 @@ impl<'unit> TypeContext<'unit> {
             // OP-10 explicitly invalidates selections at these removal
             // operations, even if other facts prove their old bound. A source
             // helper is judged by its own row and published postconditions.
-            let removes_selection = prelude
-                && matches!(
-                    signature.name.as_str(),
-                    "take_back" | "remove_at" | "clear"
-                );
+            let removes_selection =
+                prelude && matches!(signature.name.as_str(), "take_back" | "remove_at" | "clear");
             if shifts_origin || removes_selection {
                 Checker::invalidate_window_references(bindings, &window, shifts_origin);
             } else {

@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Whitefoot.SourceSiblings
 
 /-! # A write beside a call that has entered and not yet accessed [PAR-1, PAR-4]

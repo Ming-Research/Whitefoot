@@ -8,6 +8,7 @@ public import Whitefoot.OwnProofs.ReturnStep
 public import Whitefoot.OwnProofs.RowDests
 public import Whitefoot.OwnProofs.SharesReached
 public import Whitefoot.OwnProofs.WaitingWrites
+public import Whitefoot.OwnProofs.PlaceConditions
 
 /-!
 # What a call writes and consumes, from its start to its return (#2030)
@@ -352,9 +353,9 @@ theorem writes_under {view : Body Ty → Body Ty} {S : Place → Prop}
     intro holes f rest shape _ _ q p writes cover _
     obtain ⟨rfl, rfl⟩ := List.cons.inj shape
     obtain ⟨j, point⟩ := point
-    obtain ⟨fn', j', b', point', body', mem⟩ := writes
-    rw [point] at point'
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+    obtain ⟨fn', b', point', body', mem⟩ := writes
+    simp only [NodeMap.functionAt, point] at point'
+    obtain rfl := Option.some.inj point'
     obtain rfl := Option.some.inj (body.symm.trans body')
     have mem : q ∈ writeEntryPlaces m.store (view w.body) f.act := mem
     obtain ⟨x, hx, hw, held, root, sel⟩ := writeEntry_iff.mp mem
@@ -392,7 +393,7 @@ theorem writes_under {view : Body Ty → Body Ty} {S : Place → Prop}
         | frozen o => rw [hr] at old; exact old
         | word o => rw [hr] at old; exact old
       · obtain ⟨q', hq', over⟩ := List.any_eq_true.mp covered
-        exact ih tail order.tail agrees ⟨fn', r, b', wait.point, wait.body, hq'⟩ (ov_covers_trans over cover) old
+        exact ih tail order.tail agrees ⟨fn', b', (by simp [NodeMap.functionAt, wait.point]), wait.body, hq'⟩ (ov_covers_trans over cover) old
 
 private theorem writes_allowed (reach : R.Reached m) (body : R.prog[w.call.fn]? = some w.body)
     (within : CallScope.Within w.chosen w.body w.call.act m.store) {frames : List (Frame P)} {g : Frame P}
@@ -754,7 +755,7 @@ private theorem step_hosts (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
     have res : R.result m st f = .ok store evs (.host name args true d ws p) := made.row
     obtain ⟨above, g, shape, act, point, _, _⟩ := at'.parts found
     rw [made.frames] at shape
-    obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
+    obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of_outside reach run res
     exact host_allowed (SharesKept.contextOf reach h.2.2.2.2.2.1 run made.frames res here) w made.frames
       ⟨shape, act, point⟩ at'.body at'.live.1 rfl
 
@@ -1292,7 +1293,7 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
         (HostCalls.supplied_at reach.1 run going res)
       by_cases calls : ∃ name args waits d ws next, ctl = .host name args waits d ws next
       · obtain ⟨name, args, waits, d, ws, next, rfl⟩ := calls
-        obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
+        obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of_outside reach run res
         obtain ⟨above', g', shape', act', point, _, _⟩ := at'.parts found
         rw [stack] at shape'
         have allowed := host_allowed (SharesKept.contextOf reach h.2.2.2.2.2.1 run stack res here) w stack
@@ -1598,16 +1599,6 @@ theorem calling_at {m₀ m₁ : Machine P} {st₀ : Strand P} {g₀ : Frame P} {
   exact live
 
 /-! ## The references a call keeps -/
-
-/-- What an event leaves of a reference in root `r` that selects `ts` and depends
-on `base`: it is of none of the kinds that end one [REF-2, PRE-1, SHARE-2]. -/
-structure PreservesRef (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Prop where
-  binds : ∀ q us b, e.kind = .refBind q us b → q ≠ r
-  ends : ∀ rs, e.kind = .scopeEnd rs → ∀ x ∈ rs, x ≠ r ∧ ∀ q ∈ ts ++ base.places, q.root ≠ x
-  completes : ∀ o, e.kind = .atomicEnd o → ∀ q ∈ ts ++ base.places, q.root ≠ .state o
-  written : ∀ a, e.kind = .access a → a.kind ≠ .read →
-    (∀ q ∈ ts, machineRel.properPrefix a.place q = false) ∧ ∀ q ∈ base.places, a.place.covers q = false
-  taken : ∀ a, e.kind = .access a → a.kind = .consume → a.updateTarget = false → ∀ q ∈ ts, a.place.covers q = false
 
 theorem PreservesRef.nothing {e : Event} {r : Root} {ts : List Place} {base : RefSupport} (h : PreservesRef r ts base e) :
     ∀ ev : InvEv Place Root, invEvOf (fun _ => none) e = some ev →

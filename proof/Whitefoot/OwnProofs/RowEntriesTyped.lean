@@ -6,7 +6,6 @@ public import Whitefoot.OwnProofs.ReleaseOwners
 public import Whitefoot.OwnProofs.RowShares
 public import Whitefoot.OwnProofs.RowOperands
 public import Whitefoot.OwnProofs.WrittenRoots
-public import Whitefoot.OwnProofs.ArgumentWords
 
 /-!
 # Part L4, block D, part 4d (#1573): typed positions after a row

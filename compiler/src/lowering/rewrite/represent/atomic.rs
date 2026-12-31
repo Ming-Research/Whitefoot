@@ -1,20 +1,20 @@
 //! Atomic statements in the run phase [SHARE-2, SHARE-3]: each target's
-//! hold made the object and its state, a map target's table and entries, and
+//! hold made the object and its state, a map unit's table and entries, and
 //! each placeholder the expansion left turned into its runtime operation.
 
 use super::{
-    Capture, CaptureSource, ChunkSignature, HelperKind, Output, PendingHelper, Representation, RewriteFailure, lowered,
-    represent,
+    Capture, CaptureSource, ChunkSignature, HelperKind, Output, PendingHelper, Representation,
+    RewriteFailure, lowered, represent,
 };
 use crate::lowering::builder::field_maps;
 use crate::lowering::rewrite::expand::{HeldEntries, Layout};
 use crate::{
-    IrAddressed, IrAtomicStep, IrAtomicUnit, IrConstant, IrDrop, IrDropSubject, IrInstruction, IrNominalId,
-    IrNominalKind, IrOperation, IrRootId, IrShared, IrStep, IrTableTake, IrType,
+    IrAddressed, IrAtomicStep, IrAtomicUnit, IrConstant, IrDrop, IrDropSubject, IrInstruction,
+    IrNominalId, IrNominalKind, IrOperation, IrRootId, IrShared, IrStep, IrTableTake, IrType,
     IrValueId, IrWakeTest,
 };
 
-/// A map target's table as its statement takes it.
+/// A map unit's table as its statement takes it.
 #[derive(Clone)]
 pub(super) struct Table {
     /// The map's nominal.
@@ -37,7 +37,9 @@ impl Representation<'_, '_> {
         kept_by_place: bool,
     ) -> Result<(), RewriteFailure> {
         let IrType::Address(IrAddressed::Nominal(nominal)) = self.value_type(handle)? else {
-            return Err(RewriteFailure::unsupported("a target handle that is not an address"));
+            return Err(RewriteFailure::unsupported(
+                "a target handle that is not an address",
+            ));
         };
         let mut object = self.define(
             out,
@@ -48,11 +50,19 @@ impl Representation<'_, '_> {
             },
         )?;
         if !kept_by_place {
-            object = self.define(out, IrType::Nominal(nominal), IrOperation::SharedRetain { nominal, object })?;
+            object = self.define(
+                out,
+                IrType::Nominal(nominal),
+                IrOperation::SharedRetain { nominal, object },
+            )?;
         }
         self.objects.insert(root, (object, nominal));
         let checked = self.function.analysis.roots[root.index()].ty;
-        let state_type = lowered(IrType::Checked(checked), &self.function.analysis.types, self.context)?;
+        let state_type = lowered(
+            IrType::Checked(checked),
+            &self.function.analysis.types,
+            self.context,
+        )?;
         let referent = IrAddressed::of(state_type).ok_or(RewriteFailure::malformed())?;
         self.states.insert(root, (new_content, referent));
         self.define_as(
@@ -65,7 +75,12 @@ impl Representation<'_, '_> {
 
     /// The entry type of the map `nominal`.
     pub(super) fn map_entry(&self, nominal: IrNominalId) -> Option<IrType> {
-        match self.context.nominals.get(nominal.index()).map(|map| &map.kind) {
+        match self
+            .context
+            .nominals
+            .get(nominal.index())
+            .map(|map| &map.kind)
+        {
             Some(IrNominalKind::Shared {
                 shape: IrShared::Map { entry },
                 ..
@@ -88,7 +103,8 @@ impl Representation<'_, '_> {
         root: IrRootId,
         map: u32,
     ) -> Result<(IrNominalId, IrValueId), RewriteFailure> {
-        let (mut address, mut referent) = *self.states.get(&root).ok_or(RewriteFailure::malformed())?;
+        let (mut address, mut referent) =
+            *self.states.get(&root).ok_or(RewriteFailure::malformed())?;
         let path = field_maps(self.context.nominals, referent.ty())
             .into_iter()
             .nth(map as usize)
@@ -98,14 +114,21 @@ impl Representation<'_, '_> {
             address = self.define(
                 out,
                 IrType::Address(next),
-                IrOperation::ProjectAddress { address, projection },
+                IrOperation::ProjectAddress {
+                    address,
+                    projection,
+                },
             )?;
             referent = next;
         }
         let IrAddressed::Nominal(nominal) = referent else {
             return Err(RewriteFailure::malformed());
         };
-        let table = self.define(out, IrType::Nominal(nominal), IrOperation::Load { address, referent })?;
+        let table = self.define(
+            out,
+            IrType::Nominal(nominal),
+            IrOperation::Load { address, referent },
+        )?;
         Ok((nominal, table))
     }
 
@@ -154,7 +177,11 @@ impl Representation<'_, '_> {
     }
 
     /// One step of an atomic statement, in the run phase.
-    pub(super) fn atomic_step(&mut self, out: &mut Output, step: IrAtomicStep) -> Result<(), RewriteFailure> {
+    pub(super) fn atomic_step(
+        &mut self,
+        out: &mut Output,
+        step: IrAtomicStep,
+    ) -> Result<(), RewriteFailure> {
         const WORD: IrAddressed = IrAddressed::Integer {
             width: 64,
             signed: false,
@@ -230,19 +257,12 @@ impl Representation<'_, '_> {
                     },
                 first,
             } => {
-                for (index, (unit, wrote)) in targets.iter().enumerate() {
+                // The only settling state is CancelState. A definition can
+                // take a writable formal, but appendix B exposes only views
+                // and cancel_fire writes its state alone. Executable groups
+                // therefore need neither a write flag nor a table hold.
+                for (index, (unit, _)) in targets.iter().enumerate() {
                     let (object, _) = self.object(unit.root)?;
-                    // A map member enters the group through its hold.
-                    let hold = match self.table(*unit).cloned() {
-                        Some(table) => {
-                            self.prepare_hold(out, &table)?;
-                            match table.take {
-                                IrTableTake::Hold { record, .. } => Some(record),
-                                IrTableTake::Entry { .. } => return Err(RewriteFailure::malformed()),
-                            }
-                        }
-                        None => None,
-                    };
                     self.define(
                         out,
                         IrType::Unit,
@@ -250,8 +270,6 @@ impl Representation<'_, '_> {
                             record,
                             index: u32::try_from(index).map_err(|_| RewriteFailure::malformed())?,
                             object,
-                            hold,
-                            wrote: *wrote,
                         },
                     )?;
                 }
@@ -292,7 +310,11 @@ impl Representation<'_, '_> {
                         }
                         IrTableTake::Hold { record, .. } => {
                             self.prepare_hold(out, &table)?;
-                            self.define(out, IrType::Unit, IrOperation::TableHoldTake { record, first })?;
+                            self.define(
+                                out,
+                                IrType::Unit,
+                                IrOperation::TableHoldTake { record, first },
+                            )?;
                         }
                     }
                     return Ok(());
@@ -306,19 +328,18 @@ impl Representation<'_, '_> {
                 self.define(out, IrType::Unit, operation)?;
             }
             IrAtomicStep::Release {
-                group: crate::IrAtomicGroup {
-                    record: Some(record),
-                    targets,
-                },
+                group:
+                    crate::IrAtomicGroup {
+                        record: Some(record),
+                        ..
+                    },
                 ..
             } => {
-                // A group of maps gives up its holds through the first's
-                // nominal.
-                let nominal = targets
-                    .first()
-                    .and_then(|(unit, _)| self.table(*unit))
-                    .map(|table| table.map);
-                self.define(out, IrType::Unit, IrOperation::AtomicGroupRelease { record, nominal })?;
+                self.define(
+                    out,
+                    IrType::Unit,
+                    IrOperation::AtomicGroupRelease { record },
+                )?;
             }
             IrAtomicStep::Release { group, watched } => {
                 let [(unit, wrote)] = group.targets.as_slice() else {
@@ -334,7 +355,11 @@ impl Representation<'_, '_> {
                             read,
                             wrote,
                         },
-                        IrTableTake::Hold { record, .. } => IrOperation::TableHoldRelease { nominal, record, wrote },
+                        IrTableTake::Hold { record, .. } => IrOperation::TableHoldRelease {
+                            nominal,
+                            record,
+                            wrote,
+                        },
                     };
                     self.define(out, IrType::Unit, operation)?;
                     return Ok(());
@@ -372,17 +397,17 @@ impl Representation<'_, '_> {
                 };
                 let operation = match record {
                     None => IrOperation::SharedWatch { object, test, site },
-                    Some(record) => IrOperation::WatchObject { record, object, test },
+                    Some(record) => IrOperation::WatchObject {
+                        record,
+                        object,
+                        test,
+                    },
                 };
                 let result = self.define(out, IrType::Unit, operation)?;
                 if let Some(kind) = callback {
                     let node = out.node.ok_or(RewriteFailure::malformed())?;
                     let site = self.node(node)?.clone();
-                    self.helpers.push(PendingHelper {
-                        site,
-                        result,
-                        kind,
-                    });
+                    self.helpers.push(PendingHelper { site, result, kind });
                 }
             }
             IrAtomicStep::WatchBegin { record } => {
@@ -405,7 +430,11 @@ impl Representation<'_, '_> {
             }
             // The table of a map the state holds, read from the state.
             IrAtomicStep::Table {
-                unit: unit @ IrAtomicUnit { root, map: Some(map) },
+                unit:
+                    unit @ IrAtomicUnit {
+                        root,
+                        map: Some(map),
+                    },
                 take,
             } => {
                 let (map, table) = self.state_table(out, root, map)?;
@@ -424,7 +453,10 @@ impl Representation<'_, '_> {
 impl Representation<'_, '_> {
     /// What a place below the reference `value` starts from: the address it
     /// is and what that holds, or the entries it names [SHARE-2].
-    pub(super) fn reference_base(&self, value: IrValueId) -> Result<Option<(IrValueId, IrAddressed)>, RewriteFailure> {
+    pub(super) fn reference_base(
+        &self,
+        value: IrValueId,
+    ) -> Result<Option<(IrValueId, IrAddressed)>, RewriteFailure> {
         Ok(match self.value_type(value)? {
             IrType::Address(referent) => Some((value, referent)),
             IrType::EntriesReference { element } => Some((value, IrAddressed::Entries { element })),
@@ -433,15 +465,23 @@ impl Representation<'_, '_> {
     }
 
     /// The element of the entries a borrow of held entries names.
-    pub(super) fn entries_element(&self, held: HeldEntries) -> Result<crate::IrElement, RewriteFailure> {
+    pub(super) fn entries_element(
+        &self,
+        held: HeldEntries,
+    ) -> Result<crate::IrElement, RewriteFailure> {
         match lowered(held.ty, &self.function.analysis.types, self.context)? {
             IrType::Entries { element } => Ok(element),
-            _ => Err(RewriteFailure::unsupported("the entries of a key set a map holds")),
+            _ => Err(RewriteFailure::unsupported(
+                "the entries of a key set a map holds",
+            )),
         }
     }
 
     /// What one of the entries of element `element` holds.
-    pub(super) fn entry_referent(&self, element: crate::IrElement) -> Result<IrAddressed, RewriteFailure> {
+    pub(super) fn entry_referent(
+        &self,
+        element: crate::IrElement,
+    ) -> Result<IrAddressed, RewriteFailure> {
         self.context
             .elements
             .get(element.index())
@@ -508,7 +548,10 @@ impl Representation<'_, '_> {
             IrStep::Measure(_) => (IrAddressed::KeySet, IrOperation::EntriesSet { entries }),
             _ => return Err(RewriteFailure::malformed()),
         };
-        Ok((self.define(out, IrType::Address(referent), operation)?, referent))
+        Ok((
+            self.define(out, IrType::Address(referent), operation)?,
+            referent,
+        ))
     }
 }
 
@@ -516,7 +559,10 @@ impl Representation<'_, '_> {
     /// `test`, and the callback it names, if any, represented, which the
     /// completing step files among the function's helpers in statement
     /// order and has the test name by its ordinal.
-    fn wake_callback(&mut self, mut test: IrWakeTest) -> Result<(IrWakeTest, Option<HelperKind>), RewriteFailure> {
+    fn wake_callback(
+        &mut self,
+        mut test: IrWakeTest,
+    ) -> Result<(IrWakeTest, Option<HelperKind>), RewriteFailure> {
         let Some(number) = test.callback else {
             return Ok((test, None));
         };
@@ -525,7 +571,10 @@ impl Representation<'_, '_> {
             .get_mut(number as usize)
             .and_then(Option::take)
             .ok_or(RewriteFailure::malformed())?;
-        let (state, locals) = test.values.split_first().ok_or(RewriteFailure::malformed())?;
+        let (state, locals) = test
+            .values
+            .split_first()
+            .ok_or(RewriteFailure::malformed())?;
         if locals.len() != callback.captures.len() {
             return Err(RewriteFailure::malformed());
         }

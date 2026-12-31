@@ -42,13 +42,9 @@ fn main() -> status: std::process::ExitStatus pure {
 fn overlaps(calls: &str) -> bool {
     let source = SOURCE.replace("CALLS", calls);
     let inputs = [SourceInput::new("probe.wf", source.as_bytes())];
-    let module = compile_with_overlap(
-        &inputs,
-        CompilerLimits::default(),
-        OverlapLowering::On,
-    )
-    .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
-    .into_string();
+    let module = compile_with_overlap(&inputs, CompilerLimits::default(), OverlapLowering::On)
+        .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
+        .into_string();
     let offering = module
         .split("\ndefine ")
         .filter(|definition| definition.contains("call ptr @wf__par_acquire_lane("))
@@ -125,19 +121,16 @@ fn main() -> status: std::process::ExitStatus pure waits {
 /// with whether it also selects an entry by the runtime's write path.
 fn handing_out(source: &str) -> Vec<(String, bool)> {
     let inputs = [SourceInput::new("probe.wf", source.as_bytes())];
-    let module = compile_with_overlap(
-        &inputs,
-        CompilerLimits::default(),
-        OverlapLowering::On,
-    )
-    .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
-    .into_string();
+    let module = compile_with_overlap(&inputs, CompilerLimits::default(), OverlapLowering::On)
+        .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
+        .into_string();
     module
         .split("\ndefine ")
         .filter(|definition| definition.contains("call ptr @wf__par_acquire_lane("))
         .filter_map(|definition| {
             let name = definition.split_once('@')?.1.split_once('(')?.0;
-            let writes = definition.contains("@wf__map_own_entry(") || definition.contains("@wf__map_own_entries(");
+            let writes = definition.contains("@wf__map_own_entry(")
+                || definition.contains("@wf__map_own_entries(");
             Some((name.to_owned(), writes))
         })
         .collect()
@@ -171,9 +164,15 @@ fn overlapped_reads_of_an_owned_map_write_nothing_of_it() {
     // The calls themselves may still run at the same time.
     for calls in [two_entries, count_beside, key_set] {
         let found = handing_out(&READS.replace("OWNED", calls).replace("HELD", plain));
-        assert!(found.iter().any(|(name, _)| name.starts_with("wf_owned")), "{calls}: {found:?}");
+        assert!(
+            found.iter().any(|(name, _)| name.starts_with("wf_owned")),
+            "{calls}: {found:?}"
+        );
     }
-    assert!(wrong.is_empty(), "an owned map's reads are formed by the write path beside a handed-out call: {wrong:?}");
+    assert!(
+        wrong.is_empty(),
+        "an owned map's reads are formed by the write path beside a handed-out call: {wrong:?}"
+    );
 }
 
 /// [PAR-1, SHARE-3] the same in a statement that holds the map whole and
@@ -182,12 +181,21 @@ fn overlapped_reads_of_an_owned_map_write_nothing_of_it() {
 #[test]
 fn overlapped_reads_of_a_map_held_whole_write_nothing_of_it() {
     let block = "    let one = weigh(slot: &s^.left[a]);\n    let two = weigh(slot: &s^.left[b]);\n    set s^.total = one +wrap two;\n    map_clear::<u64>(map: &s^.left);\n";
-    let found = handing_out(&READS.replace("OWNED", "  set state^.total = 1_u64;\n").replace("HELD", block));
+    let found = handing_out(
+        &READS
+            .replace("OWNED", "  set state^.total = 1_u64;\n")
+            .replace("HELD", block),
+    );
     assert!(
-        found.iter().any(|(name, _)| name.starts_with("wf_held_whole")),
+        found
+            .iter()
+            .any(|(name, _)| name.starts_with("wf_held_whole")),
         "the two reads may run at the same time: {found:?}"
     );
-    assert!(found.iter().all(|(_, writes)| !writes), "a held map's reads are formed by the write path beside a handed-out call: {found:?}");
+    assert!(
+        found.iter().all(|(_, writes)| !writes),
+        "a held map's reads are formed by the write path beside a handed-out call: {found:?}"
+    );
 }
 
 /// [PAR-1, OP-4] a call given an entry or the entries of a key set of an
@@ -198,7 +206,9 @@ fn overlapped_reads_of_a_map_held_whole_write_nothing_of_it() {
 /// the same time.
 #[test]
 fn a_call_that_writes_a_key_never_runs_beside_the_entries_it_selects() {
-    let source = READS.replace("OWNED", "  set state^.total = 1_u64;\n").replace("HELD", "    set s^.total = 1_u64;\n");
+    let source = READS
+        .replace("OWNED", "  set state^.total = 1_u64;\n")
+        .replace("HELD", "    set s^.total = 1_u64;\n");
     let found = [
         ("writes(keys)", "add_name(keys: keys, key: &names[0_u64..1_u64]);\n  let seen = tally(entries: &state^.left[keys^]);"),
         ("reads(keys), writes(other)", "add_name(keys: other, key: &names[0_u64..1_u64]);\n  let seen = tally(entries: &state^.left[keys^]);"),
@@ -222,8 +232,15 @@ fn a_call_that_writes_a_key_never_runs_beside_the_entries_it_selects() {
 /// while the lowering hands one of them out.
 #[test]
 fn the_clears_of_two_maps_are_handed_out() {
-    let found = handing_out(include_str!("../../../../tests/programs/map_clears_together.wf"));
-    assert!(found.iter().any(|(name, _)| name.starts_with("wf_clear_both")), "{found:?}");
+    let found = handing_out(include_str!(
+        "../../../../tests/programs/map_clears_together.wf"
+    ));
+    assert!(
+        found
+            .iter()
+            .any(|(name, _)| name.starts_with("wf_clear_both")),
+        "{found:?}"
+    );
 }
 
 /// Loops over the entries of one map.
@@ -326,7 +343,16 @@ fn splitting(source: &str) -> Vec<String> {
     let mut names = module
         .split("\ndefine ")
         .filter(|definition| definition.contains("call i64 @wf__par_split_budget("))
-        .filter_map(|definition| Some(definition.split_once("@wf_")?.1.split_once('(')?.0.to_owned()))
+        .filter_map(|definition| {
+            Some(
+                definition
+                    .split_once("@wf_")?
+                    .1
+                    .split_once('(')?
+                    .0
+                    .to_owned(),
+            )
+        })
         .collect::<Vec<_>>();
     names.sort();
     names
@@ -334,7 +360,8 @@ fn splitting(source: &str) -> Vec<String> {
 
 /// Every iteration reads the element at `last`, which no iteration writes: the
 /// checker proves `at` and `last` apart.
-const READS_PAST_THE_RANGE: &str = "fn spread(cells: &[u64], last: u64) -> result: unit writes(cells) contract {
+const READS_PAST_THE_RANGE: &str =
+    "fn spread(cells: &[u64], last: u64) -> result: unit writes(cells) contract {
   requires last < cells^.len;
 } {
   for (at in 0_u64..last) {
@@ -368,7 +395,10 @@ fn a_loop_that_selects_entries_to_write_is_split_only_over_maps_of_its_iteration
             "STORE",
             "  let map = map_new::<u64>(capacity: 1_u64);\n  let store = shared_new::<ConcurrentHashMap<u64>>(value: move map);\n",
         );
-    assert_eq!(splitting(&program), ["formed_before", "own_maps", "read_each_round"]);
+    assert_eq!(
+        splitting(&program),
+        ["formed_before", "own_maps", "read_each_round"]
+    );
 }
 
 /// [PAR-1] a named reference that may make an entry never stands beside a
@@ -376,7 +406,9 @@ fn a_loop_that_selects_entries_to_write_is_split_only_over_maps_of_its_iteration
 /// which forms no reference of its own.
 #[test]
 fn a_reference_formed_beside_a_call_that_reads_the_whole_map_ends_the_group() {
-    let source = READS.replace("OWNED", "  set state^.total = 1_u64;\n").replace("HELD", "    set s^.total = 1_u64;\n");
+    let source = READS
+        .replace("OWNED", "  set state^.total = 1_u64;\n")
+        .replace("HELD", "    set s^.total = 1_u64;\n");
     let found = [
         ("reads(map)", "let made = 0_u64;"),
         ("writes(map)", "let made = &map^[b];"),
@@ -496,7 +528,6 @@ fn held_reads(guard: &str, body: &str) -> String {
         .replace("MAIN", "  let left = map_new::<u64>(capacity: 1_u64);\n  let right = map_new::<u64>(capacity: 1_u64);\n  let numbers = array_filled::<u64, 2>(value: 1_u64);\n  let start = State(left: move left, right: move right, numbers: numbers);\n  let state = shared_new::<State>(value: move start);\n  let sum = read_in_rounds(state: &state);\n")
 }
 
-
 /// A round that reads an entry of the one or the other of two maps.
 const EITHER: &str = "      if at == 0_u64 {
         set v = worth(slot: &s^.left[a]);
@@ -514,7 +545,7 @@ fn overlapped(source: &str) -> String {
 }
 
 /// The numbers of locks `read_in_rounds` takes before the call that runs its
-/// loop in parts: of maps, where those of a group count once, and of objects.
+/// loop in parts: of maps and of objects.
 fn locks_before_the_split(source: &str) -> (usize, usize) {
     let module = overlapped(source);
     let (before, _) = module
@@ -522,9 +553,14 @@ fn locks_before_the_split(source: &str) -> (usize, usize) {
         .filter(|definition| definition.contains("@wf_read_in_rounds("))
         .find_map(|definition| definition.split_once("@wf__par_split_read_in_rounds"))
         .expect("the loop is split");
-    let calls = |entries: &[&str]| entries.iter().map(|entry| before.matches(&format!("@{entry}(")).count()).sum::<usize>();
+    let calls = |entries: &[&str]| {
+        entries
+            .iter()
+            .map(|entry| before.matches(&format!("@{entry}(")).count())
+            .sum::<usize>()
+    };
     (
-        calls(&["wf__table_hold_take", "wf__atomic_group_acquire", "wf__atomic_group_take"]),
+        calls(&["wf__table_hold_take"]),
         calls(&["wf__shared_acquire", "wf__shared_take"]),
     )
 }
@@ -539,19 +575,30 @@ fn a_statement_holds_what_its_split_loop_reads_before_the_loop() {
     let both = "      let w = s^.numbers[at];\n      set v = worth(slot: &s^.left[a]);\n      set v = v +wrap w;\n";
     let found = [
         ("one map", locks_before_the_split(&held_reads("", one))),
-        ("one of two maps", locks_before_the_split(&held_reads("", EITHER))),
+        (
+            "one of two maps",
+            locks_before_the_split(&held_reads("", EITHER)),
+        ),
         ("the rest", locks_before_the_split(&held_reads("", numbers))),
-        ("a map and the rest", locks_before_the_split(&held_reads("", both))),
+        (
+            "a map and the rest",
+            locks_before_the_split(&held_reads("", both)),
+        ),
     ];
     println!("{found:?}");
     let least = [(1, 0), (2, 0), (0, 1), (1, 1)];
     let short = found
         .iter()
         .zip(least)
-        .filter(|((_, (maps, objects)), (map_locks, object_locks))| maps < map_locks || objects < object_locks)
+        .filter(|((_, (maps, objects)), (map_locks, object_locks))| {
+            maps < map_locks || objects < object_locks
+        })
         .map(|(found, _)| found)
         .collect::<Vec<_>>();
-    assert!(short.is_empty(), "a split loop runs without a lock: {short:?} of {found:?}");
+    assert!(
+        short.is_empty(),
+        "a split loop runs without a lock: {short:?} of {found:?}"
+    );
 }
 
 /// [SHARE-3, PAR-2] the lock report says of what only the rounds of a split
@@ -570,19 +617,32 @@ fn the_lock_report_names_a_split_loop_as_the_first_use() {
             .filter_map(|line| line.strip_prefix(crate::LOCK_LEDGER_PREFIX))
             .filter(|line| line.starts_with("LOCK read_in_rounds  "))
             .map(|line| {
-                let (_, lock) = line.split_once("targets(").expect("a line names its target");
+                let (_, lock) = line
+                    .split_once("targets(")
+                    .expect("a line names its target");
                 let (target, _) = lock.split_once(')').expect("a target ends");
-                let when = ["never", "before the guard", "on every path", "on some paths"]
-                    .into_iter()
-                    .find(|when| lock.contains(when))
-                    .expect("a line says when");
-                format!("{target} {when}{}", if lock.contains(&at) { ", the loop" } else { "" })
+                let when = [
+                    "never",
+                    "before the guard",
+                    "on every path",
+                    "on some paths",
+                ]
+                .into_iter()
+                .find(|when| lock.contains(when))
+                .expect("a line says when");
+                format!(
+                    "{target} {when}{}",
+                    if lock.contains(&at) { ", the loop" } else { "" }
+                )
             })
             .collect::<Vec<_>>()
     };
     assert_eq!(
         reported(&held_reads("", EITHER)),
-        ["s^.left on every path, the loop", "s^.right on every path, the loop"]
+        [
+            "s^.left on every path, the loop",
+            "s^.right on every path, the loop"
+        ]
     );
     let guarded = held_reads(
         " when absent(slot: &s^.left[a])",
@@ -590,7 +650,10 @@ fn the_lock_report_names_a_split_loop_as_the_first_use() {
     );
     assert_eq!(
         reported(&guarded),
-        ["s^.left before the guard", "s^.right on every path, the loop"]
+        [
+            "s^.left before the guard",
+            "s^.right on every path, the loop"
+        ]
     );
     let (maps, _) = locks_before_the_split(&guarded);
     assert_eq!(maps, 2, "the guard's map and the loop's");
@@ -603,6 +666,9 @@ fn the_loops_in_a_branch_of_a_statement_are_split() {
     let source = include_str!("../../../../tests/programs/map_split_writes_held.wf");
     let found = splitting(source);
     for name in ["uneven", "write_entries", "write_numbers"] {
-        assert!(found.iter().any(|split| split == name), "{name} of {found:?}");
+        assert!(
+            found.iter().any(|split| split == name),
+            "{name} of {found:?}"
+        );
     }
 }

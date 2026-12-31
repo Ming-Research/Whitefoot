@@ -46,16 +46,6 @@ variable {T K C P Q : Type}
 
 /-! ## The store with a caller's references -/
 
-theorem roots_and {x : Sel} {A B : Root → Prop} (h : x.RootsIn A) (k : x.RootsIn B) :
-    x.RootsIn fun R => A R ∧ B R :=
-  ⟨fun p hp => ⟨h.1 p hp, k.1 p hp⟩, fun b hb => ⟨h.2 b hb, k.2 b hb⟩⟩
-
-theorem recalls_none {before now : Store} {act : ActId} {R : Root} (h : before.holdsReference R = false)
-    (k : now.holdsReference R = false) : before.recalls now act R = false := by
-  cases R with
-  | binding a x => simp [Store.recalls, h, k]
-  | _ => rfl
-
 /-- The references of a store that recalls a frame's are well formed for it. -/
 theorem recall_formed {before now : Store} {act : ActId} (nodup : (now.roots.map (·.1)).Nodup)
     (old : heldWellFormed before act = true) (ranges : rangesWellFormed now = true) :
@@ -217,6 +207,13 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
 def PassedOn (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P)
     (j : Nat) : Prop :=
   ∀ s st g act gn k gf gb site callee, BeginsAt c env (ms j) s st g (ms (j + 1)) act →
+    AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
+    boundaryOf prog site.callee = some callee → PassedPathsStand r (ms j) g gn k callee site.args (ms (j + 1)) act
+
+/-- The call paths on that edge when the selected strand takes it. -/
+def PassedOnSelected (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P)
+    (sources : Nat → StepSource) (j : Nat) : Prop :=
+  ∀ s st g act gn k gf gb site callee, BeginsAt c env (ms j) s st g (ms (j + 1)) act → sources j = .strand s →
     AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
     boundaryOf prog site.callee = some callee → PassedPathsStand r (ms j) g gn k callee site.args (ms (j + 1)) act
 
@@ -981,10 +978,10 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
 /-- The premises of `ArgumentsStillSelect` at turn `p` of an execution. -/
 structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
     (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop extends ArgumentPrefix prog c r env e ms p where
-  launched : ∀ j st g members cells next, j < p → AtSite c (ms j) st g members cells next →
+  launched : ¬ NoneTaken (ms p) → ∀ j st g members cells next, j < p → AtSite c (ms j) st g members cells next →
     env.overlap g.origin ((ms j).counts g.origin).sites = true →
     stepAt c env (ms j) (.strand st.id) = some (ms (j + 1)) → (R.views g.point).permits J = true
-  runs : RunsRead c env prog r J R ms p
+  runs : ¬ NoneTaken (ms p) → RunsRead c env prog r J R ms p
 
 theorem _root_.Kernel.RunsRead.before (h : RunsRead c env prog r J R ms p) {q : Nat} (le : q ≤ p) :
     RunsRead c env prog r J R ms q where
@@ -1005,23 +1002,41 @@ theorem _root_.Kernel.RunsRead.before (h : RunsRead c env prog r J R ms p) {q : 
     h.passes j t s₀ s st₀ st g fr y key fn i f b x a { begins with lt := Nat.lt_of_lt_of_le begins.lt le }
       (Nat.le_trans upto le)
 
-/-- What a member calls has no state open. -/
-theorem Given.shut (G : Given prog c r J R env e ms p) : CalleesOpenNoStateAt c env r ms p :=
-  calleesOpenNoState G.laid G.paths.selfTail G.run G.launched G.runs
+/-- A member of a run whose permission was taken is still listed at a later
+turn, so none began before one that lists none. -/
+theorem none_began {n : Nat} (run : RunTo c env ms n) (ordered : NoneTaken (ms n)) {j : Nat} {s : StrandId} {st : Strand P}
+    {g : Frame P} {y : StrandId} {key : MemberKey} (h : MemberBegins c env ms n j s st g y key) : False := by
+  have no := ordered _ (members_of_reaches (run.started h.lt) (run.reaches h.lt (Nat.le_refl _)) h.listed)
+  exact Bool.noConfusion (no.symm.trans h.taken)
 
-theorem Given.before (G : Given prog c r J R env e ms p) {q : Nat} (le : q ≤ p) : Given prog c r J R env e ms q :=
-  { toArgumentPrefix := G.toArgumentPrefix.before le
-    launched := fun j st g members cells next lt => G.launched j st g members cells next (Nat.lt_of_lt_of_le lt le)
-    runs := G.runs.before le }
+/-- What a member calls has no state open. -/
+theorem Given.shut (G : Given prog c r J R env e ms p) : CalleesOpenNoStateAt c env r ms p := by
+  by_cases ordered : NoneTaken (ms p)
+  · intro j t s₀ s st₀ st g fr y key fn i a began
+    exact (none_began G.run ordered began).elim
+  exact calleesOpenNoState G.laid G.paths.selfTail G.run (G.launched ordered) (G.runs ordered)
+
+theorem Given.before (G : Given prog c r J R env e ms p) {q : Nat} (le : q ≤ p) : Given prog c r J R env e ms q := by
+  have persist : ¬ NoneTaken (ms q) → ¬ NoneTaken (ms p) := fun taken ordered => taken fun x hx =>
+    ordered x (members_of_reaches (G.run.started le) (G.run.reaches le (Nat.le_refl _)) hx)
+  exact {
+    toArgumentPrefix := G.toArgumentPrefix.before le
+    launched := fun taken j st g members cells next lt => G.launched (persist taken) j st g members cells next (Nat.lt_of_lt_of_le lt le)
+    runs := fun taken => (G.runs (persist taken)).before le }
 
 theorem Given.beside (G : Given prog c r J R env e ms n) : SiblingStep prog c r env e ms n := by
   have shut : DescendantStatesAt c env prog r ms n := by
     intro j t s₀ s st₀ st g₀ g y key fn i f b x o begins le run below ne node _ _
     exact G.shut j t s₀ s st₀ st g₀ g y key fn i o begins le run below ne node.site
-  apply G.toArgumentPrefix.beside shut G.runs.passes
+  have passes : MembersPassNoStateAt c env prog r ms n := by
+    by_cases ordered : NoneTaken (ms n)
+    · exact fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ begins => (none_began G.run ordered begins).elim
+    · exact (G.runs ordered).passes
+  apply G.toArgumentPrefix.beside shut passes
   intro H j st g members cells next v v' key key' L R' ne held left right w _ _ _ _ _ _ _ _ writes steps
-  exact H.members_apart G.rows G.runs L R' ne
-    (G.launched _ _ _ _ _ _ L.begins.lt L.site L.choice L.begins.begins.step) held left right writes steps
+  have taken : ¬ NoneTaken (ms n) := fun ordered => none_began G.run ordered L.begins
+  exact H.members_apart G.rows (G.runs taken) L R' ne
+    (G.launched taken _ _ _ _ _ _ L.begins.lt L.site L.choice L.begins.begins.step) held left right writes steps
 
 theorem Given.step {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (old : PathsKept prog c r env e ms n) :
     PathsKept prog c r env e ms (n + 1) :=
@@ -1086,7 +1101,7 @@ theorem argumentsStillSelect : ArgumentsStillSelect := by
     rwa [launch_view run site step lt] at ok
   have G : Given prog c r J R env e ms p :=
     { laid := ⟨accepted, realized.1, structural, members, supplied⟩, consts, paths, cells, written, values, made,
-      run, rows, refs, launched, runs, passed := passedOn run passed, states, changes, formed,
+      run, rows, refs, launched := fun _ => launched, runs := fun _ => runs, passed := passedOn run passed, states, changes, formed,
       nodes := fun i le =>
         let h := nodes _ (run.reaches le (Nat.le_refl _))
         ⟨positionsOn run le h.1, h.2⟩

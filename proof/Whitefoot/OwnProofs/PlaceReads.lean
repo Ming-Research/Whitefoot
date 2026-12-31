@@ -61,10 +61,6 @@ theorem cut_parts (parts : namesPart p = false) (n w : Nat) :
     simp
 
 omit [DecidableEq Ty] in
-theorem written_none (through : holderOf c p = none) : writtenSteps c p = (0, p.steps) := by
-  simp [writtenSteps, through]
-
-omit [DecidableEq Ty] in
 /-- The steps written below a reference variable are steps of the place. -/
 theorem written_sub {x : StepR Ty} (h : x ∈ (writtenSteps c p).2) : x ∈ p.steps := by
   cases through : holderOf c p with
@@ -76,15 +72,6 @@ theorem written_sub {x : StepR Ty} (h : x ∈ (writtenSteps c p).2) : x ∈ p.st
     simp only [writtenSteps, through, hr] at h
     rw [hr]
     exact List.mem_cons_of_mem _ h
-
-omit [DecidableEq Ty] in
-/-- The steps written below a reference variable, as steps of the place. -/
-theorem written_at (n : Nat) : p.steps[(writtenSteps c p).1 + n]? = (writtenSteps c p).2[n]? := by
-  cases through : holderOf c p with
-  | none => simp [written_none through]
-  | some r =>
-    obtain ⟨_, _, rest, hr⟩ := RowOperands.holder_some through
-    simp [writtenSteps, through, hr, Nat.add_comm 1 n]
 
 omit [DecidableEq Ty] in
 /-- A base cut from a place at one of its written steps, with a word step after
@@ -941,7 +928,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
     (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x)
     (beside : ∀ ls m w, sa = wordRead ls (p.take m) w → (∃ e, p.steps[m]? = some e ∧ e.isSlot = true) →
       ∀ g ∈ gone, g.covers acc.place = false)
-    (mem : sa ∈ resolveAccesses kw c a p) (matched : accessMatches c.tc val entry s act dests acc sa = true)
+    (mem : sa ∈ directAccesses kw c a p) (matched : accessMatches c.tc val entry s act dests acc sa = true)
     (held : accessHeld c val entry s rt act prior acc sa = true) :
     There c s act (boundSoFar act prior) p acc.place := by
   have bound : ∀ {x : String}, sa.locs = [bindingLoc x] →
@@ -954,7 +941,7 @@ theorem resolved_there (law : LawfulCells c.tc) {kw : ReadWidths} {val : Valuati
     rintro none_ ⟨_, _, _, eq⟩
     rw [none_] at eq
     cases eq
-  unfold resolveAccesses at mem
+  unfold directAccesses resolveWith at mem
   rcases written : writtenSteps c p with ⟨d, below⟩
   have cut : d = (writtenSteps c p).1 := by rw [written]
   simp only [written] at mem

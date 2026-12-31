@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.CallProof.MemberHolderAccess
+public import Whitefoot.CallProof.MemberLayer
 public import Whitefoot.CallProof.MixedArguments
 
 /-! # Reading a frozen object through an earlier handle [EXEC-2] -/

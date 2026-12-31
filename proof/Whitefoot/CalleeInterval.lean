@@ -179,7 +179,7 @@ theorem During.descendant (during : During m y s a d b t) (shape : Struct m)
     · split at parent
       · rename_i member
         obtain ⟨_, waits, _⟩ := ok _ _ look
-        obtain ⟨_, _, _, _, _, _, _, found, active, _⟩ := waits member live
+        obtain ⟨_, _, _, _, _, _, _, found, active, _⟩ := waits.2 member live
         have org := line_origin shape parent
         rw [act] at org
         have behind : Behind m y a x.starter := ⟨k, g, parent,

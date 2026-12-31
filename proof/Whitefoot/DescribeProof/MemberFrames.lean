@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.StrandStacks
 public import Whitefoot.MemberView
+public import Whitefoot.DescribeProof.SiteRows
 
 /-!
 # The stack of a strand that ran the members of any site in order (part L8)
@@ -413,6 +414,18 @@ private theorem member_leads {w : MemberAt} {own : ActId} {src : Control SourceP
 
 variable {ty : SourceTyping} {env : Env}
 
+/-- A continuation retains the saved names as well as the identity of its member. -/
+def SameRole (q p : SourcePt) : Prop :=
+  q.memberOf = p.memberOf ∧ q.inside = p.inside
+
+theorem outside_of_free {p : SourcePt} (free : p.memberOf = none) : p.inside = none := by
+  unfold SourcePt.memberOf at free
+  split at free
+  · cases free
+  · cases h : p.inside with
+    | none => rfl
+    | some w => rw [h] at free; cases free
+
 /-- Away from a site a fresh function starts outside any member, and
 each continuation retains its frame's member with all it was installed with. -/
 theorem nonSiteMembers {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReach}
@@ -488,6 +501,7 @@ theorem nonSiteMembers {b : Started SiteCode} {f : Frame SourcePt} {r : StrandRe
       rw [site] at good
       exact absurd good.1 (by simp)
 
+/-- What `nonSiteMembers` gives of the member and its saved names. -/
 theorem nonSiteRoles {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReach}
     {before store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
@@ -496,8 +510,8 @@ theorem nonSiteRoles {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReac
     (good : b.code.Good f.point) (site : b.code.siteAt f.point = none)
     (row : execRow r (Code.rowAt b f.point f.act) before [] = .ok store events ctl)
     (settled : ctl.Settled b.code.Good) :
-    ctl.Leads (fun p => p.memberOf = none) (fun p => p.memberOf = f.point.memberOf) :=
-  leads_mono (fun _ h => h) (fun _ h => h.1) (nonSiteMembers accepts texts once good site row settled)
+    ctl.Leads (fun p => p.memberOf = none) (fun p => SameRole p f.point) :=
+  leads_mono (fun _ h => h) (fun _ h => ⟨h.1, h.2.2⟩) (nonSiteMembers accepts texts once good site row settled)
 
 /-- The rows an execution of an accepted source's code runs keep `Linked`. -/
 theorem linked_keeps {b : Started SiteCode} {last : Machine SourcePt}
@@ -530,10 +544,10 @@ theorem linked_keeps {b : Started SiteCode} {last : Machine SourcePt}
       have roles := nonSiteRoles (b := b) (f := f) accepts texts once good site row settled
       refine .inl ?_
       cases ctl <;> first
-        | exact linked_on linked roles
+        | exact linked_on linked roles.1
         | exact linked_free roles
-        | exact ⟨linked_free roles.1, linked_on linked roles.2⟩
-        | exact ⟨roles.1, linked_on linked roles.2⟩
+        | exact ⟨linked_free roles.1, linked_on linked roles.2.1⟩
+        | exact ⟨roles.1, linked_on linked roles.2.1⟩
         | exact True.intro
         | exact roles.elim
 

@@ -36,8 +36,12 @@ fn marks(kept: &KeptForm, state: &mut State<'_>) -> Vec<(Point, ValueId)> {
     for (block, body) in kept.form.blocks.iter().enumerate() {
         for (index, instruction) in body.instructions.iter().enumerate() {
             if let IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. }) = instruction {
-                let value = state.class(call.arguments[0].value).expect("the argument's value");
-                let site = kept.form.analysis.nodes[call.site.0 as usize].components.clone();
+                let value = state
+                    .class(call.arguments[0].value)
+                    .expect("the argument's value");
+                let site = kept.form.analysis.nodes[call.site.0 as usize]
+                    .components
+                    .clone();
                 marks.push((site, (Point::at(block, index).expect("a point"), value)));
             }
         }
@@ -108,9 +112,17 @@ fn a_truth_row_is_the_combination_of_its_operands() {
 #[test]
 fn a_computed_exclusive_or_is_one_value_in_every_association() {
     for count in [4, 8, 16, 32] {
-        let flags = (1..=count).map(|at| format!("flag{at}: Bool")).collect::<Vec<_>>().join(", ");
-        let forward = (2..=count).map(|at| format!("  let a{at} = bxor(a{}, flag{at});\n", at - 1)).collect::<String>();
-        let backward = (1..count).rev().map(|at| format!("  let b{at} = bxor(flag{at}, b{});\n", at + 1)).collect::<String>();
+        let flags = (1..=count)
+            .map(|at| format!("flag{at}: Bool"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let forward = (2..=count)
+            .map(|at| format!("  let a{at} = bxor(a{}, flag{at});\n", at - 1))
+            .collect::<String>();
+        let backward = (1..count)
+            .rev()
+            .map(|at| format!("  let b{at} = bxor(flag{at}, b{});\n", at + 1))
+            .collect::<String>();
         let items = format!(
             "fn probe({flags}) -> result: unit pure {{\n  let a1 = flag1;\n{forward}  let b{count} = flag{count};\n{backward}  if a{count} {{\n    mark(flag: b1);\n  }}\n  return unit;\n}}\n"
         );
@@ -120,7 +132,11 @@ fn a_computed_exclusive_or_is_one_value_in_every_association() {
             };
             let goal = is(state, *value, true);
             let judged = judge_with(state, *point, &[], &goal, Shortcuts::Off).expect("judged");
-            assert_eq!((&judged.outcome, judged.work.trials), (&Outcome::Proved, 0), "{count} truth values");
+            assert_eq!(
+                (&judged.outcome, judged.work.trials),
+                (&Outcome::Proved, 0),
+                "{count} truth values"
+            );
         });
     }
 }
@@ -174,7 +190,15 @@ fn an_enum_s_equality_reads_the_payloads_of_one_variant() {
         &format!(
             "{VALUES}fn probe(a: Slot, b: Slot) -> result: unit pure {{\n  let same = a == b;\n  match a {{\n    Full(value: p) => {{\n      match b {{\n        Full(value: q) => {{\n          let payload = p == q;\n          if same {{\n            mark(flag: payload);\n          }} else {{\n            mark(flag: payload);\n          }}\n          if payload {{\n            mark(flag: same);\n          }}\n          mark(flag: same);\n        }}\n        Empty() => {{\n          mark(flag: same);\n        }}\n      }}\n    }}\n    Empty() => {{\n      match b {{\n        Full(value: size) => {{\n          mark(flag: same);\n        }}\n        Empty() => {{\n          mark(flag: same);\n        }}\n      }}\n    }}\n  }}\n  return unit;\n}}\n"
         ),
-        &[Some(true), Some(false), Some(true), None, Some(false), Some(false), Some(true)],
+        &[
+            Some(true),
+            Some(false),
+            Some(true),
+            None,
+            Some(false),
+            Some(false),
+            Some(true),
+        ],
     );
 }
 
@@ -208,7 +232,10 @@ fn an_edge_gives_the_basis_what_its_value_states() {
         let goals = marks
             .iter()
             .map(|(point, value)| {
-                let goal = match truth::facts(state, *value, true).expect("what it states").as_slice() {
+                let goal = match truth::facts(state, *value, true)
+                    .expect("what it states")
+                    .as_slice()
+                {
                     [Fact::Relation(relation)] => relation.clone(),
                     _ => is(state, *value, true),
                 };
@@ -243,7 +270,8 @@ fn a_truth_value_of_a_loop_is_each_iteration_s_own() {
             .position(|region| matches!(region.kind, IrRegionKind::CountedLoop(_)))
             .and_then(IrRegionId::from_index)
             .expect("a counted loop");
-        let Iterations::Counted(counted) = state.counted_loop(region).expect("the loop forms") else {
+        let Iterations::Counted(counted) = state.counted_loop(region).expect("the loop forms")
+        else {
             panic!("the loop has a backedge");
         };
         let [(point, low)] = marks(&kept, &mut state)[..] else {
@@ -252,7 +280,11 @@ fn a_truth_value_of_a_loop_is_each_iteration_s_own() {
         let tag = state.tag(low).expect("a tag");
         let agree = (Condition::Equal(tag, tag), (1, 2));
         let (outcome, _) = meeting(&mut state, point, Some(&counted), &[], &agree).expect("judged");
-        assert_eq!(outcome == Outcome::Proved, apart, "over 0..{upper}: {outcome:?}");
+        assert_eq!(
+            outcome == Outcome::Proved,
+            apart,
+            "over 0..{upper}: {outcome:?}"
+        );
         assert_ne!(outcome, Outcome::Refuted, "over 0..{upper}");
     }
 }
@@ -276,7 +308,11 @@ fn sizes(items: &str) -> ([usize; 3], [usize; 2]) {
         former.lin(AtomKey::Value(tag)).expect("the goal's atom");
         former.open().expect("the problem opens");
         let problem = &former.problem;
-        let alternatives = problem.choices.iter().map(|choice| choice.alternatives.len()).sum();
+        let alternatives = problem
+            .choices
+            .iter()
+            .map(|choice| choice.alternatives.len())
+            .sum();
         sizes = Some((
             [problem.atoms.len(), problem.choices.len(), alternatives],
             [judged.work.theory.calls, judged.work.theory.literals],
@@ -298,7 +334,10 @@ fn grows_in_step(name: &str, chain: impl Fn(usize) -> String) {
     }
     for (before, after) in [(first, second), (second, third)] {
         assert!(
-            after.iter().zip(before).all(|(after, before)| *after <= 5 * before.max(1)),
+            after
+                .iter()
+                .zip(before)
+                .all(|(after, before)| *after <= 5 * before.max(1)),
             "{name}: calls and literals {first:?}, {second:?}, {third:?}"
         );
     }
@@ -310,7 +349,8 @@ fn grows_in_step(name: &str, chain: impl Fn(usize) -> String) {
 #[test]
 fn a_chain_of_exclusive_ors_grows_in_step_with_its_length() {
     grows_in_step("bxor", |k| {
-        let mut text = "fn probe(x: u64, c: Bool) -> result: unit pure {\n  let t0 = x < 9_u64;\n".to_owned();
+        let mut text =
+            "fn probe(x: u64, c: Bool) -> result: unit pure {\n  let t0 = x < 9_u64;\n".to_owned();
         for row in 1..=k {
             text.push_str(&format!("  let t{row} = bxor(t{}, c);\n", row - 1));
         }

@@ -6,7 +6,9 @@ use std::collections::{HashMap, HashSet};
 
 use super::Storages;
 use crate::lowering::builder::LoweringContext;
-use crate::semantic::{BindingId, CheckedExpression, CheckedFunction, CheckedStatement, FunctionOverlap, Site};
+use crate::semantic::{
+    BindingId, CheckedExpression, CheckedFunction, CheckedStatement, FunctionOverlap, Site,
+};
 use crate::{IrFunction, IrOverlap, IrValueId, NodePath, OverlapLowering};
 
 /// What the groups of a function and of the chunks outlined from it are
@@ -87,7 +89,12 @@ impl<'a> Groups<'a> {
     ///
     /// `function` is a run-phase body of the checked function, whose source
     /// function is `symbol`; each narrowing is noted in `context`'s ledger.
-    pub(crate) fn select(&self, function: &IrFunction, context: &LoweringContext<'_>, symbol: &str) -> Vec<IrOverlap> {
+    pub(crate) fn select(
+        &self,
+        function: &IrFunction,
+        context: &LoweringContext<'_>,
+        symbol: &str,
+    ) -> Vec<IrOverlap> {
         if self.overlap != OverlapLowering::On {
             return Vec::new();
         }
