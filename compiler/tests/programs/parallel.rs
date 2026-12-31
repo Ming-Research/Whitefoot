@@ -527,8 +527,10 @@ const ONE_WRITER_LOOPS: [(&str, u64, &str); 18] = [
 
 /// Loops in which one iteration alone changes which storage a local `Box`
 /// owns: by an exchange, in the body, through a reference variable or in a
-/// function it calls, and by a growth that may move the storage.
-const OWNER_LOOPS: [(&str, u64, &str); 7] = [
+/// function it calls, and by a growth that may move the storage. The owner
+/// may lie in a struct or another `Box`, stand beside a sum, or be read by an
+/// inner loop after the change.
+const OWNER_LOOPS: [(&str, u64, &str); 13] = [
     ("box_swapped", 9, r#"fn box_swapped(n: u64, at: u64) -> result: u64 pure {
   let one = box_new::<u64>(value: 5_u64);
   let two = box_new::<u64>(value: 9_u64);
@@ -619,6 +621,96 @@ fn box_traded(n: u64, at: u64) -> result: u64 pure {
           swap(first: &one, second: &two);
         }
       }
+    }
+  }
+  return one.inner;
+}
+"#),
+    ("swapped_then_read", 18, r#"fn swapped_then_read(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      for (i in 0_u64..8_u64) {
+        set cells[i] = one.inner;
+      }
+    }
+  }
+  return cells[7_u64] +wrap one.inner;
+}
+"#),
+    ("run_swapped_then_read", 9, r#"fn run_swapped_then_read(n: u64, at: u64) -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let two = box_array_filled::<u64>(count: 8_u64, value: 9_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      for (i in 0_u64..8_u64) {
+        if i < one.inner.len {
+          set cells[i] = one.inner[i];
+        }
+      }
+    }
+  }
+  return cells[7_u64];
+}
+"#),
+    ("swapped_beside_a_sum", 4105, r#"fn swapped_beside_a_sum(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let total = 0_u64;
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: &one, second: &two);
+    }
+    set total = total +wrap 1_u64;
+  }
+  return total +wrap one.inner;
+}
+"#),
+    ("swapped_in_a_struct", 9, r#"struct Holder {
+  tag: u64;
+  cell: Box<u64>;
+}
+
+fn swapped_in_a_struct(n: u64, at: u64) -> result: u64 pure {
+  let first = box_new::<u64>(value: 5_u64);
+  let holder = Holder(tag: 1_u64, cell: move first);
+  let two = box_new::<u64>(value: 9_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: &holder.cell, second: &two);
+    }
+  }
+  return holder.cell.inner;
+}
+"#),
+    ("swapped_in_a_box", 9, r#"fn swapped_in_a_box(n: u64, at: u64) -> result: u64 pure {
+  let first = box_new::<u64>(value: 5_u64);
+  let holder = box_new::<Box<u64>>(value: move first);
+  let two = box_new::<u64>(value: 9_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: &holder.inner, second: &two);
+    }
+  }
+  return holder.inner.inner;
+}
+"#),
+    ("swapped_through_either", 9, r#"fn swapped_through_either(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let three = box_new::<u64>(value: 7_u64);
+  let named = &three;
+  if at < n {
+    set named = &one;
+  }
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: named, second: &two);
     }
   }
   return one.inner;
