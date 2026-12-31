@@ -426,23 +426,32 @@ theorem staged_join {sig : EntrySig σ} (entry : sp.entry f = some sig)
   · cases List.mem_singleton.mp tail
 
 /-- The acts after a shared read occur on the representative's own
-walk too. This gives the source position at which to type those acts. -/
-theorem read_input_origin {sig : EntrySig σ} (entry : sp.entry f = some sig)
+walk too, which goes to the same machine point. -/
+theorem read_input_key {sig : EntrySig σ} (entry : sp.entry f = some sig)
     {a} (ha : a ∈ fnReads prm sp src f) :
-    ∃ b ∈ fnReads prm sp src f, readInput (fnReads prm sp src f) a = b.input := by
+    ∃ b ∈ fnReads prm sp src f, b.key.2 = a.key.2 ∧ readInput (fnReads prm sp src f) a = b.input := by
   obtain ⟨e, he, visit⟩ := visit_origin ha
   rcases input_shape entry he (p := a.input.1) (k := some a.key) (acts := a.input.2)
-      (.inr ⟨a, visit, rfl⟩) with ⟨miss, _⟩ | ⟨r, hr, prev, next, _⟩
-  · exact ⟨a, ha, by unfold readInput output; rw [miss]; rfl⟩
+      (.inr ⟨a, visit, rfl⟩) with ⟨miss, _⟩ | ⟨r, hr, prev, next, dst⟩
+  · exact ⟨a, ha, rfl, by unfold readInput output; rw [miss]; rfl⟩
   obtain ⟨u, hu, member⟩ := visit_origin hr
   have follows := shared_next f (sp.localInvariant f) u member rfl
   rw [next] at follows
   rcases follows with eq | ⟨b, hb, eq⟩
   · cases (Prod.mk.inj (Prod.mk.inj eq).2).1
-  refine ⟨b, visit_mem hu hb, ?_⟩
+  refine ⟨b, visit_mem hu hb, ?_, ?_⟩
+  · exact (visit_dst (sp := sp) (f := f) (e := u) hb).trans
+      ((visit_dst member).symm.trans (dst.trans (visit_dst visit).symm))
   unfold readInput output
   rw [prev]
   exact Prod.ext (Prod.mk.inj eq).1 (Prod.mk.inj (Prod.mk.inj eq).2).2
+
+/-- This gives the source position at which to type those acts. -/
+theorem read_input_origin {sig : EntrySig σ} (entry : sp.entry f = some sig)
+    {a} (ha : a ∈ fnReads prm sp src f) :
+    ∃ b ∈ fnReads prm sp src f, readInput (fnReads prm sp src f) a = b.input :=
+  have ⟨b, hb, _, eq⟩ := read_input_key entry ha
+  ⟨b, hb, eq⟩
 
 /-- The headers' records a function's arrivals are made with. -/
 def fnHeaders (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
