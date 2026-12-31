@@ -1396,6 +1396,8 @@ def loopRefused (view : Machine SourcePt → Machine SourcePt) (between : Source
   let ms := inOrder S.code
   let actual := ms.map (Machine.asStatements S.code)
   unless (S.projectionError actual).isNone do throw (IO.userError "wrong projected loop arrivals")
+  unless (S.projectionError ms).isSome do
+    throw (IO.userError "unrenamed loop history passed as statements")
   for phase in [memberReturnPhase, 0] do
     let some j := ms.findIdx? (fun m => ((m.strand? []).bind (·.frames.head?)).any fun f =>
       f.point.phase == phase && f.point.inside.any (·.region == [1, 0])) |

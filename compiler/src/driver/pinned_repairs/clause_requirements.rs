@@ -24,7 +24,8 @@ fn main() -> status: std::process::ExitStatus pure {
             "\n  disposition: Unproved\n",
             "\n  mechanical_fix: move `requires inside;`, with any `define` it needs, ahead of the requirement that reads `rows^[i]`: it already gives `i < rows^.len`\n",
         ],
-        repaired: &[br#"fn inspect(rows: &[Slots<u8, 4>], i: u64) -> result: unit pure contract {
+        repaired: &[
+            br#"fn inspect(rows: &[Slots<u8, 4>], i: u64) -> result: unit pure contract {
   define bound = i < rows^.len;
   define inside = bound;
   requires inside;
@@ -36,7 +37,8 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
     RepairPair {
         name: "clause-bound-constant-later-requirement.wf",

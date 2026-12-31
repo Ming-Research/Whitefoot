@@ -19,10 +19,11 @@ pub(crate) mod number;
 pub(crate) mod validate;
 
 pub(crate) use analysis::{
-    IrAnalysisArgument, IrAnalysisCall, IrAtomicGroup, IrAtomicStep, IrAtomicUnit, IrAnalysisInstruction, IrAnalysisTables, IrCheckedType,
-    IrIndexedRun, IrNewContent, IrNodeId, IrOrigin, IrParameterOf, IrParameterRole, IrPhase, IrPhases, IrPlace,
-    IrPlaceId, IrProbeNeedle, IrProof, IrReference, IrRegion, IrRegionId, IrRegionKind, IrRoot, IrRootId,
-    IrRootKey, IrStep, IrTableTake,
+    IrAnalysisArgument, IrAnalysisCall, IrAnalysisInstruction, IrAnalysisTables, IrAtomicGroup,
+    IrAtomicStep, IrAtomicUnit, IrCheckedType, IrIndexedRun, IrNewContent, IrNodeId, IrOrigin,
+    IrParameterOf, IrParameterRole, IrPhase, IrPhases, IrPlace, IrPlaceId, IrProbeNeedle, IrProof,
+    IrReference, IrRegion, IrRegionId, IrRegionKind, IrRoot, IrRootId, IrRootKey, IrStep,
+    IrTableTake,
 };
 pub(crate) use validate::IrViolation;
 
@@ -481,7 +482,9 @@ impl IrRecord {
 /// What an [`IrRecord`] holds, which fixes its size.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum IrRecordKind {
-    AtomicGroup { count: u32 },
+    AtomicGroup {
+        count: u32,
+    },
     TableEntry,
     TableHold,
     Watch,
@@ -697,7 +700,10 @@ pub enum IrGlobalValue {
     Struct(Vec<IrGlobalValue>),
     /// One enum-typed constant [CONST-2]: the tag of its variant and that
     /// variant's complete payload in declared order.
-    Enum { tag: u32, fields: Vec<IrGlobalValue> },
+    Enum {
+        tag: u32,
+        fields: Vec<IrGlobalValue>,
+    },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -2471,8 +2477,10 @@ impl IrFunction {
                     },
                     Some(node),
                 ) = (instruction, source)
-                    && let (Some(block), Some(path)) =
-                        (IrBlockId::from_index(index), self.analysis.nodes.get(node.index()))
+                    && let (Some(block), Some(path)) = (
+                        IrBlockId::from_index(index),
+                        self.analysis.nodes.get(node.index()),
+                    )
                 {
                     calls.push((block, *result, path));
                 }

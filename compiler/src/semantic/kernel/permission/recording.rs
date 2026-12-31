@@ -19,16 +19,18 @@ use std::sync::{Arc, Mutex, PoisonError};
 use super::super::sources::Names;
 use super::super::sources::contracts::ContractTable;
 use super::super::state::{StateFailure, Types, facts};
-use crate::semantic::analysis_form::AnalysisInputs;
 use super::accumulate::{Answers, Summaries};
 use super::judge::permissions;
 use super::{Bodies, Boundary, Permissions, Program, Read};
 use crate::NodePath;
 use crate::ir::IrFunction;
+use crate::semantic::analysis_form::AnalysisInputs;
 use crate::semantic::calls::EntailmentCallee;
+use crate::semantic::model::{
+    CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst,
+};
 use crate::semantic::overlap::storage::CalleeBoundary;
 use crate::semantic::overlap::{FunctionOverlap, Permitted, ProgramOverlap};
-use crate::semantic::model::{CheckedConstant, CheckedFunction, CheckedNominal, CheckedType, DerivedConst};
 
 /// The source spelling of a node: its module source and its text.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -60,8 +62,13 @@ impl Body {
 }
 
 impl Bodies for BTreeMap<u32, Body> {
-    fn body(&self, function: u32) -> Result<Option<(&CheckedFunction, Cow<'_, IrFunction>)>, StateFailure> {
-        Ok(self.get(&function).map(|body| (&body.function, Cow::Borrowed(&body.form))))
+    fn body(
+        &self,
+        function: u32,
+    ) -> Result<Option<(&CheckedFunction, Cow<'_, IrFunction>)>, StateFailure> {
+        Ok(self
+            .get(&function)
+            .map(|body| (&body.function, Cow::Borrowed(&body.form))))
     }
 }
 
@@ -107,8 +114,15 @@ pub(crate) struct Counts {
 impl Counts {
     /// The counts of this thread so far.
     fn so_far() -> Self {
-        let ([walked, values], [joined, placed, copied]) = (super::alone::counted::so_far(), facts::counted::so_far());
-        Self { walked, values, joined, placed, copied }
+        let ([walked, values], [joined, placed, copied]) =
+            (super::alone::counted::so_far(), facts::counted::so_far());
+        Self {
+            walked,
+            values,
+            joined,
+            placed,
+            copied,
+        }
     }
 
     fn since(self, before: Self) -> Self {
@@ -190,7 +204,8 @@ impl Recording {
 
     /// Every group's functions judged, twice.
     pub(crate) fn finish(self) -> Vec<GroupRecord> {
-        let groups = std::mem::take(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner).groups);
+        let groups =
+            std::mem::take(&mut self.0.lock().unwrap_or_else(PoisonError::into_inner).groups);
         groups.into_iter().map(judge_group).collect()
     }
 }
@@ -253,7 +268,9 @@ pub(crate) fn observe(function: &CheckedFunction, form: &IrFunction, inputs: &An
     let mut recorded = recorded.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(group) = recorded.groups.get_mut(group) {
         // One inventory's functions are analyzed over one table.
-        let contracts = group.contracts.get_or_insert_with(|| Arc::new(inputs.contracts.clone()));
+        let contracts = group
+            .contracts
+            .get_or_insert_with(|| Arc::new(inputs.contracts.clone()));
         let contracts = Arc::clone(contracts);
         group.bodies.insert(
             function.id.0,
@@ -356,11 +373,18 @@ fn judge_group(group: Group) -> GroupRecord {
         bodies: &group.bodies,
         boundaries: &group.boundaries,
         handles: &group.handles,
-        rows: group.lowered.as_ref().map(|(_, rows)| rows.as_slice()).unwrap_or_default(),
+        rows: group
+            .lowered
+            .as_ref()
+            .map(|(_, rows)| rows.as_slice())
+            .unwrap_or_default(),
     };
     let mut functions = Vec::new();
     let (answers, answers_again) = (Answers::default(), Answers::default());
-    let (mut summaries, mut summaries_again) = (Summaries::new(&program, &answers), Summaries::new(&program, &answers_again));
+    let (mut summaries, mut summaries_again) = (
+        Summaries::new(&program, &answers),
+        Summaries::new(&program, &answers_again),
+    );
     for body in group.bodies.values() {
         let read = body.read(&program);
         let before = Counts::so_far();
@@ -369,7 +393,12 @@ fn judge_group(group: Group) -> GroupRecord {
         let again = permissions(&program, read, &mut summaries_again);
         let permissions = agree(first, again);
         let spellings = spelled(body)
-            .filter_map(|node| group.spellings.get(node).map(|spelling| (node.clone(), spelling.clone())))
+            .filter_map(|node| {
+                group
+                    .spellings
+                    .get(node)
+                    .map(|spelling| (node.clone(), spelling.clone()))
+            })
             .collect();
         functions.push(FunctionRecord {
             function: body.function.name.clone(),
@@ -382,7 +411,9 @@ fn judge_group(group: Group) -> GroupRecord {
     if let Some((lowered, rows)) = &group.lowered {
         let mut permitted = vec![Permitted::default(); lowered.len()];
         for (id, record) in group.bodies.keys().zip(&functions) {
-            if let (Some(permitted), Ok(permissions)) = (permitted.get_mut(*id as usize), &record.permissions) {
+            if let (Some(permitted), Ok(permissions)) =
+                (permitted.get_mut(*id as usize), &record.permissions)
+            {
                 *permitted = permissions.permitted();
             }
         }
@@ -391,7 +422,10 @@ fn judge_group(group: Group) -> GroupRecord {
             record.overlap = tables.functions.get(*id as usize).cloned();
         }
     }
-    GroupRecord { concrete: group.lowered.is_some(), functions }
+    GroupRecord {
+        concrete: group.lowered.is_some(),
+        functions,
+    }
 }
 
 #[cfg(test)]
@@ -402,8 +436,12 @@ mod tests {
     fn granted() -> Permissions {
         Permissions {
             pairs: vec![PairPermission {
-                first: NodePath { components: vec![0] },
-                second: NodePath { components: vec![1] },
+                first: NodePath {
+                    components: vec![0],
+                },
+                second: NodePath {
+                    components: vec![1],
+                },
                 verdict: Verdict::Granted,
             }],
             ..Permissions::default()
@@ -435,10 +473,14 @@ mod tests {
 
     #[test]
     fn a_second_judgment_that_fails_fails_the_function_with_its_failure() {
-        let Err(StateFailure(text)) = agree(Ok(Permissions::default()), Err(failure("second"))) else {
+        let Err(StateFailure(text)) = agree(Ok(Permissions::default()), Err(failure("second")))
+        else {
             panic!("a second judgment that fails left the function judged");
         };
-        assert!(text.contains("second"), "the failure names the second judgment's: {text}");
+        assert!(
+            text.contains("second"),
+            "the failure names the second judgment's: {text}"
+        );
     }
 
     #[test]

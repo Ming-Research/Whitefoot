@@ -138,7 +138,7 @@ theorem to_slots {c : SrcCode σ} {row : Row SourcePt}
   rw [List.getElem?_take] at at_
   split at at_
   · next lt =>
-    dsimp only
+    dsimp only [slotContent]
     cases got : a.store.get? (Place.binding act s!"#list{j}") with
     | none => rfl
     | some h =>

@@ -8,8 +8,8 @@ use super::{assert_accepted, rejected};
 use crate::driver::canonical_syntax;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::relation::{
-    CallForm, DomainSide, Env, FormationFailure, Literal, Name, Parts, PendingRead, Refusal, Root, Selected,
-    StepForm, Unanswered, Version, WrittenText, form_with_text,
+    CallForm, DomainSide, Env, FormationFailure, Literal, Name, Parts, PendingRead, Refusal, Root,
+    Selected, StepForm, Unanswered, Version, WrittenText, form_with_text,
 };
 use crate::semantic::model::{CheckedType, IntegerType};
 use crate::syntax::NodeId;
@@ -27,8 +27,11 @@ fn program(doublings: usize, clauses: &str) -> String {
     );
     for at in 1..=doublings {
         let before = at - 1;
-        writeln!(source, "  define d{at} = d{before} + d{before};\n  define e{at} = e{before} + d{before};")
-            .expect("a string takes text");
+        writeln!(
+            source,
+            "  define d{at} = d{before} + d{before};\n  define e{at} = e{before} + d{before};"
+        )
+        .expect("a string takes text");
     }
     source.push_str(clauses);
     source.push_str("} {\n  return unit;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n");
@@ -46,7 +49,10 @@ fn the_rules_form_4096_nodes_and_refuse_4097() {
         let (failure, cited) = rejected(&source);
         assert_eq!(failure.rule_id(), Some("REL-5"), "{clause}: {failure}");
         let text = format!("{failure}\n");
-        assert!(text.contains("\n  condition: 1\n  reason: TooManyNodes\n"), "{text}");
+        assert!(
+            text.contains("\n  condition: 1\n  reason: TooManyNodes\n"),
+            "{text}"
+        );
         assert!(
             text.contains("\n  mechanical_fix: where the value over the limit adds one value to itself, write the sum as one product by a constant, such as `4_u64 * x` for `x + x + x + x`; where it reads only the parameters, take it as a parameter of its own, which the caller computes\n"),
             "{text}"
@@ -68,7 +74,10 @@ fn a_disjunction_over_the_limit_in_an_invariant_prints_no_repair() {
     let (failure, _) = rejected(&source);
     assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
     let text = format!("{failure}\n");
-    assert!(text.contains("\n  place: LocalInvariant\n  condition: 1\n  reason: TooManyNodes\n"), "{text}");
+    assert!(
+        text.contains("\n  place: LocalInvariant\n  condition: 1\n  reason: TooManyNodes\n"),
+        "{text}"
+    );
     assert!(!text.contains("mechanical_fix"), "{text}");
 }
 
@@ -103,7 +112,10 @@ impl Env for Names<'_> {
         None
     }
     fn name(&self, _: NodeId, pbase: NodeId) -> Result<Name, Unanswered> {
-        let name = self.tree.source_spelling(pbase).map_err(|_| Unanswered::Malformed)?;
+        let name = self
+            .tree
+            .source_spelling(pbase)
+            .map_err(|_| Unanswered::Malformed)?;
         if let Some(&expression) = self.definitions.get(&name) {
             return Ok(Name::Define(expression));
         }
@@ -147,19 +159,31 @@ impl Env for Names<'_> {
 fn refusal(doublings: usize, clause: &str) -> Option<Refusal> {
     let source = program(doublings, &format!("  requires {clause};\n"));
     let limits = CompilerLimits::default();
-    let bundle = SourceBundle::with_limits(&[SourceInput::new("nodes.wf", source.as_bytes())], limits.source)
-        .expect("a bundle");
+    let bundle = SourceBundle::with_limits(
+        &[SourceInput::new("nodes.wf", source.as_bytes())],
+        limits.source,
+    )
+    .expect("a bundle");
     let unit = canonical_syntax(&bundle, limits, false).expect("canonical syntax");
     let tree = SyntaxView::new(&unit).expect("a view");
     let mut definitions = BTreeMap::new();
-    for definition in tree.descendants_with(tree.root(), Production::ContractDefine).expect("definitions") {
-        let expression = tree.definition(definition).expect("a definition's relation");
+    for definition in tree
+        .descendants_with(tree.root(), Production::ContractDefine)
+        .expect("definitions")
+    {
+        let expression = tree
+            .definition(definition)
+            .expect("a definition's relation");
         let written = tree.source_spelling(definition).expect("its text");
         let name = written.split_whitespace().nth(1).expect("its name");
         definitions.insert(name.to_owned(), expression);
     }
-    let requirement = tree.descendants_with(tree.root(), Production::RequiresClause).expect("requirements")[0];
-    let relation = tree.children(requirement).expect("a requirement's relation")[0];
+    let requirement = tree
+        .descendants_with(tree.root(), Production::RequiresClause)
+        .expect("requirements")[0];
+    let relation = tree
+        .children(requirement)
+        .expect("a requirement's relation")[0];
     let env = Names { tree, definitions };
     match form_with_text(relation, &env, &mut WrittenText::default()) {
         Ok(_) => None,
@@ -175,7 +199,10 @@ fn refusal(doublings: usize, clause: &str) -> Option<Refusal> {
 fn each_part_of_a_range_clause_is_counted_on_its_own() {
     // `e11` has 4096 nodes and `d11` 4095; a comparison adds one.
     let clause = |start: &str, end: &str, guard: &str, conclusion: &str| {
-        refusal(11, &format!("forall near(q in {start}..{end}) when {guard}: {conclusion}"))
+        refusal(
+            11,
+            &format!("forall near(q in {start}..{end}) when {guard}: {conclusion}"),
+        )
     };
     let (at, over) = ("d10 <= e10", "e10 <= e10");
     assert_eq!(clause("e11", "e11", at, at), None);
@@ -187,8 +214,14 @@ fn each_part_of_a_range_clause_is_counted_on_its_own() {
     ] {
         assert_eq!(refused, Some(Refusal::TooManyNodes));
     }
-    assert_eq!(refusal(12, "forall near(q in 0_u64..d12): q <= i"), Some(Refusal::TooManyNodes));
-    assert_eq!(refusal(12, "forall near(q in e12..i): q <= i"), Some(Refusal::TooManyNodes));
+    assert_eq!(
+        refusal(12, "forall near(q in 0_u64..d12): q <= i"),
+        Some(Refusal::TooManyNodes)
+    );
+    assert_eq!(
+        refusal(12, "forall near(q in e12..i): q <= i"),
+        Some(Refusal::TooManyNodes)
+    );
 }
 
 /// A chain of sixty definitions, each twice the one before it, stands for

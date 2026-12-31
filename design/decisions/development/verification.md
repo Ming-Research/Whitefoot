@@ -395,11 +395,19 @@ Each module of a divided Lean build, formal or fast, is given to one machine; th
 - replaced: Building on each machine all that its targets import, with targets grouped by shared imports, was on main; the owner changed it, because the complete check must end as soon as it can (data: `research/investigations/test-economy/lean-build-once.md`).
 - rejected: an agent proposed tuning only target order and single moves; the architect rejected it for the owner, because moving one target can leave its dependencies on both machines, and the replay showed a gain for grouping (data: `research/investigations/test-economy/lean-formal-load.md`).
 
+### decision divided-lean-builds-follow-measured-speeds
+Each machine of a divided Lean build times the same small modules, and machine 0 divides the modules by these speeds for all; a machine that gets no division fails.
+- replaced: Dividing as if all machines were equally fast was on main; the architect changed it for the owner, because slow machines queued, and the build was forecast at about 1,180 s instead of 1,600 s (data: `research/investigations/test-economy/lean-machine-speeds.md`).
+- rejected: an agent proposed a table of processor models; the architect rejected it for the owner, because machines of one model differ by about 30% and each new model would need an entry (data: `research/investigations/test-economy/lean-machine-speeds.md`).
+- rejected: an agent proposed that each machine works out the division itself; the architect rejected it for the owner, because machines that saw different speeds could then follow two divisions.
+- rejected: an agent proposed only spreading the exchange of products over the build; the architect rejected it for the owner, because it was forecast to save about 30 s and slow machines would still queue (data: `research/investigations/test-economy/lean-machine-speeds.md`).
+
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
-A fast Lean check estimated at 600 s or more that waited under 30 s tries eight machines, six, then three, up to 300 fast jobs, else one, and `proof` judges it.
+A fast Lean check estimated at 600 s or more that waited under 300 s tries eight machines, six, then three, up to 300 fast jobs, else one, and `proof` judges it.
 - replaced: Trying six machines first was on main; the overseer changed it for the owner, because with each module made once three real checks are estimated at 806, 698 and 893 s on eight against 911, 790 and 1,032 s on six.
-- rejected: the overseer proposed twelve machines; the overseer rejected it for the owner, because a run lists 1,000 artifacts, and after 51 pieces each of twelve machines sent one only every 200 s.
-- replaced: A limit of 96 fast jobs was on main; the overseer changed it for the owner, because it left five checks of 11,000 to 20,300 s of work on one machine when fifteen works began at once, while GitHub gave 136 machines at once within 17 s and now allows 500.
+- rejected: an agent proposed twelve machines; the overseer rejected it for the owner, because a run lists 1,000 artifacts, and after 51 pieces each of twelve machines sent one only every 200 s.
+- replaced: A limit of 96 fast jobs was on main; the overseer changed it for the owner, because it left five checks of 11,000 to 20,300 s of work on one machine when fifteen works began at once, while GitHub gave 136 machines at once within 17 s.
+- replaced: Leaving a check that waited 30 s to one machine was on main; the overseer changed it for the owner, because in a six-minute rush with waits of up to 90 s it did so to seven checks, and one machine takes 65 to 76 minutes where eight take 18 to 31.
 - replaced: A limit of 81 fast jobs was on main; the architect changed it for the owner, because in half a day it left 45 of 108 checks longer than 30 minutes on one machine, while the median minute used 77 of 120 machines (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: A limit of 72 fast jobs was on main; the architect changed it for the owner, because it kept 47 long checks on one machine in two hours and the replay at 81 with 84 for the switch divided nine more (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: A limit of 84 for the engine's kernel switch and 81 for the rest was on main; the architect changed it for the owner, because the exception was to end with the switch, which has merged (data: `research/investigations/test-economy/lean-split-fast.md`).

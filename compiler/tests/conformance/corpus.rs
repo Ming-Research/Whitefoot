@@ -239,12 +239,12 @@ impl Case {
     pub fn matches_span(&self, verdict: &Verdict) -> bool {
         self.span.is_none_or(|expected| {
             matches!(verdict, Verdict::Reject(reached)
-                if reached.len() == 1
-                    && reached[0].coordinate == Some(DiagnosticCoordinate {
-                        source_ordinal: 0,
-                        byte_start: expected.start,
-                        byte_end: expected.end,
-                    }))
+            if reached.len() == 1
+                && reached[0].coordinate == Some(DiagnosticCoordinate {
+                    source_ordinal: 0,
+                    byte_start: expected.start,
+                    byte_end: expected.end,
+                }))
         })
     }
 
@@ -421,8 +421,13 @@ pub fn expectation(value: &Value) -> Result<Expectation, String> {
                 .map(diagnostic_expectation)
                 .collect::<Result<Vec<_>, _>>()?;
             if diagnostics.windows(2).any(|pair| {
-                (pair[0].coordinate.source_ordinal, pair[0].coordinate.byte_start)
-                    > (pair[1].coordinate.source_ordinal, pair[1].coordinate.byte_start)
+                (
+                    pair[0].coordinate.source_ordinal,
+                    pair[0].coordinate.byte_start,
+                ) > (
+                    pair[1].coordinate.source_ordinal,
+                    pair[1].coordinate.byte_start,
+                )
             }) {
                 return Err("diagnostics must be in source ordinal and byte order".to_owned());
             }
@@ -449,7 +454,10 @@ fn diagnostic_expectation(value: &Value) -> Result<DiagnosticExpectation, String
         return Err("diagnostic must be an object".to_owned());
     };
     if fields.keys().any(|field| {
-        !matches!(field.as_str(), "rule" | "source_ordinal" | "byte_start" | "byte_end" | "expected")
+        !matches!(
+            field.as_str(),
+            "rule" | "source_ordinal" | "byte_start" | "byte_end" | "expected"
+        )
     }) {
         return Err("diagnostic contains an unknown field".to_owned());
     }
@@ -494,7 +502,9 @@ fn diagnostic_expectation(value: &Value) -> Result<DiagnosticExpectation, String
             terminal.is_empty() || terminals[..position].contains(terminal)
         })
     }) {
-        return Err("diagnostic expected must contain distinct nonempty terminal labels".to_owned());
+        return Err(
+            "diagnostic expected must contain distinct nonempty terminal labels".to_owned(),
+        );
     }
     Ok(DiagnosticExpectation {
         rule,
@@ -553,7 +563,10 @@ fn malformed_diagnostic_manifest_rows_are_rejected() {
         r#"{"kind":"reject","diagnostics":[{"rule":"GRAM-3","source_ordinal":0,"byte_start":3,"byte_end":4},{"rule":"FORM-1","source_ordinal":0,"byte_start":1,"byte_end":2}]}"#,
     ] {
         let value = json::parse(text).expect("structurally valid JSON");
-        assert!(expectation(&value).is_err(), "admitted malformed row {text}");
+        assert!(
+            expectation(&value).is_err(),
+            "admitted malformed row {text}"
+        );
     }
 }
 

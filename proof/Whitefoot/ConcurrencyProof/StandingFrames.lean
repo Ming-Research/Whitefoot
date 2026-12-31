@@ -65,7 +65,7 @@ def LeadsAt (K : ActId → P → Prop) (f : Frame P) (count : Counts)
       a ∉ old → firstAmong added a = true → K a e.1
   | ctl => ctl.LeadsTo (K f.act) (fun _ => False) (fun _ => False)
 
-private theorem leadsAt_of_leadsTo {ctl : Control P} {count : Counts} {old : List ActId}
+theorem leadsAt_of_leadsTo {ctl : Control P} {count : Counts} {old : List ActId}
     {added : List (StrandId × MemberKey)} (h : ctl.LeadsTo (K f.act)
       (fun p => ∀ a, a ∉ old → firstAmong added a = false → K a p)
       (fun p => ∀ a, a ∉ old → firstAmong added a = true → K a p)) :

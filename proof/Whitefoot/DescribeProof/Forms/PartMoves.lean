@@ -343,8 +343,10 @@ theorem base_reads {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams
   exact List.mem_append_left _ List.mem_cons_self
 
 /-- A strand that stands at a row reads a statement of the row there. -/
-theorem Here.atReads (h : Here R src m prior s f strand fn s0 st0 inputs) (ordinary : (R.code src).preparationNames f.point = none) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env entryStart received) (expressions : ExpressionsTake R src env entryStart m prior)
+theorem Here.atReads (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (ordinary : (R.code src).preparationNames f.point = none) {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) {stmt : Tree} {rd : ActReads (R.setting src)} {fuel : Nat}
     {written : Tree → Tree} (reads : (stmt, rd, fuel, f.point.pos, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) :
@@ -368,7 +370,8 @@ theorem Here.atReads (h : Here R src m prior s f strand fn s0 st0 inputs) (ordin
 has. -/
 theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs)
     (ordinary : (R.code src).preparationNames f.point = none) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env entryStart received) (expressions : ExpressionsTake R src env entryStart m prior)
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (borrows : ArgumentBorrowsPresent) (described : R.Described src env entryStart (m :: prior))
@@ -448,7 +451,8 @@ theorem hold_point (h : Here R src m prior s f strand fn s0 st0 inputs)
 /-- The first row of a statement that moves a part goes on by the point's
 edge. -/
 theorem part_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env entryStart received) (expressions : ExpressionsTake R src env entryStart m prior)
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (borrows : ArgumentBorrowsPresent) (described : R.Described src env entryStart (m :: prior))
@@ -610,7 +614,8 @@ theorem stage_edge {σ : StateSetting} {pt : SourcePt} {pi : PosInfo} {ph : Nat}
 /-- The first of the two rows of an expression of a result list that moves a
 part goes on by the point's edge. -/
 theorem stage_first (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
-    (premises : DescribePremises w permits src env entryStart received) (expressions : ExpressionsTake R src env entryStart m prior)
+    (premises : DescribePremises w permits src env entryStart received)
+    (expressions : ExpressionsTake R src env entryStart m prior)
     (writes : WritesTake R src env entryStart m prior) (free : RaceFreeRuns (R.started src entryStart received) env)
     (so : DescribedSoFar (R := R) src env entryStart received m prior)
     (borrows : ArgumentBorrowsPresent) (described : R.Described src env entryStart (m :: prior))

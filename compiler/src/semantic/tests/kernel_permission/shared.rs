@@ -19,12 +19,27 @@ fn scatter(when: &str) -> String {
 /// does.
 #[test]
 fn a_certificate_separates_by_one_position_and_not_by_two_together() {
-    let (apart, shown) = certified(&scatter("row^[p] == row^[q], col^[p] == col^[q]"), "scatter_cells");
-    let Some(Apart::Rejects { overlapping, refuted, .. }) = &apart else {
+    let (apart, shown) = certified(
+        &scatter("row^[p] == row^[q], col^[p] == col^[q]"),
+        "scatter_cells",
+    );
+    let Some(Apart::Rejects {
+        overlapping,
+        refuted,
+        ..
+    }) = &apart
+    else {
         panic!("neither the row nor the column separates alone: {apart:?}: {shown}");
     };
-    assert_eq!((overlapping.disposition, *refuted), (Disposition::Open, false), "{shown}");
-    assert!(overlapping.first.kind.writes() && overlapping.second.kind.writes(), "{shown}");
+    assert_eq!(
+        (overlapping.disposition, *refuted),
+        (Disposition::Open, false),
+        "{shown}"
+    );
+    assert!(
+        overlapping.first.kind.writes() && overlapping.second.kind.writes(),
+        "{shown}"
+    );
     for when in ["row^[p] == row^[q]", "col^[p] == col^[q]"] {
         let (apart, shown) = certified(&scatter(when), "scatter_cells");
         assert_eq!(apart, Some(Apart::Holds), "{when} separates alone: {shown}");
@@ -41,7 +56,9 @@ fn a_certificate_separates_by_one_position_and_not_by_two_together() {
 fn either(steps: &str, body: &str) -> String {
     let arrays = ["a", "s", "x", "b", "t", "y"];
     let parameters = arrays.map(|array| format!(", {array}: &[u64]")).concat();
-    let lengths = arrays.map(|array| format!("  requires {array}^.len == flags^.len;\n")).concat();
+    let lengths = arrays
+        .map(|array| format!("  requires {array}^.len == flags^.len;\n"))
+        .concat();
     let equal = [("a", "s"), ("s", "x"), ("b", "t"), ("t", "y")]
         .map(|(one, other)| format!("  requires forall {one}_{other}(k in 0_u64..{one}^.len): {one}^[k] == {other}^[k];\n"))
         .concat();
@@ -60,10 +77,16 @@ fn a_certificate_whose_steps_name_one_order_holds_through_a_two_way_reference() 
         "        set q^[m] = k;\n",
         "        if m != n {\n          put(cells: q, m: m, n: n);\n        }\n",
     ] {
-        let (apart, shown) = certified(&either("      use one_a(i, j);\n      use cross(j, i);\n", body), "scatter_either");
+        let (apart, shown) = certified(
+            &either("      use one_a(i, j);\n      use cross(j, i);\n", body),
+            "scatter_either",
+        );
         assert_eq!(apart, Some(Apart::Holds), "{body}: {shown}");
         let (apart, shown) = certified(&either("      use one_a(i, j);\n", body), "scatter_either");
-        assert!(matches!(apart, Some(Apart::Rejects { .. })), "{body} without `cross`: {apart:?}: {shown}");
+        assert!(
+            matches!(apart, Some(Apart::Rejects { .. })),
+            "{body} without `cross`: {apart:?}: {shown}"
+        );
     }
 }
 
@@ -79,7 +102,11 @@ fn a_loop_accumulates_through_a_reference_whose_arms_name_one_element() {
         let counted = only_loop(&functions, "total");
         let shown = report(&functions, "total");
         let (granted, cells) = (kind(&counted.verdict) == "granted", counted.cells.len());
-        assert_eq!((granted, cells), (expected == "granted", usize::from(expected == "granted")), "{other}: {shown}");
+        assert_eq!(
+            (granted, cells),
+            (expected == "granted", usize::from(expected == "granted")),
+            "{other}: {shown}"
+        );
     }
 }
 
@@ -89,7 +116,9 @@ fn elements(levels: usize) -> String {
     let ty = (0..=levels).fold("u64".to_owned(), |inner, _| format!("Array<{inner}, 2>"));
     let subscripts = |each: &dyn Fn(usize) -> String| (0..=levels).map(each).collect::<String>();
     let parameters = subscripts(&|level| format!(", x{level}: u64, y{level}: u64"));
-    let bounds = subscripts(&|level| format!("  requires x{level} < 2_u64;\n  requires y{level} < 2_u64;\n"));
+    let bounds = subscripts(&|level| {
+        format!("  requires x{level} < 2_u64;\n  requires y{level} < 2_u64;\n")
+    });
     let steps = (1..=levels)
         .rev()
         .map(|level| {
@@ -97,7 +126,9 @@ fn elements(levels: usize) -> String {
             format!("  let q{below} = &q{level}^[x{level}];\n  if n > {level}_u64 {{\n    set q{below} = &q{level}^[y{level}];\n  }}\n")
         })
         .collect::<String>();
-    format!("fn elements(root: &{ty}, n: u64{parameters}) -> result: unit writes(root) contract {{\n{bounds}}} {{\n  let q{levels} = root;\n{steps}  set q0^[x0] = 5_u64;\n  set q0^[y0] = 6_u64;\n  return unit;\n}}\n")
+    format!(
+        "fn elements(root: &{ty}, n: u64{parameters}) -> result: unit writes(root) contract {{\n{bounds}}} {{\n  let q{levels} = root;\n{steps}  set q0^[x0] = 5_u64;\n  set q0^[y0] = 6_u64;\n  return unit;\n}}\n"
+    )
 }
 
 /// [PAR-1] two statements through one descent of two-way choices are judged
@@ -110,14 +141,27 @@ fn two_statements_through_a_descent_grow_with_its_levels() {
     for levels in [4, 6, 8] {
         let counting = Counting::start();
         let functions = concrete(&elements(levels));
-        let work = (counting.of(Tally::PlacePair), counting.of(Tally::PlaceProblem));
+        let work = (
+            counting.of(Tally::PlacePair),
+            counting.of(Tally::PlaceProblem),
+        );
         let (record, permissions) = function(&functions, "elements");
         let pair = permissions
             .pairs
             .iter()
             .find(|pair| record.spell(&pair.first).contains("set q0^[x0]"))
-            .unwrap_or_else(|| panic!("the two writes are a pair: {}", report(&functions, "elements")));
-        assert_eq!(kind(&pair.verdict), "Open", "{}", report(&functions, "elements"));
+            .unwrap_or_else(|| {
+                panic!(
+                    "the two writes are a pair: {}",
+                    report(&functions, "elements")
+                )
+            });
+        assert_eq!(
+            kind(&pair.verdict),
+            "Open",
+            "{}",
+            report(&functions, "elements")
+        );
         eprintln!("{levels} levels, pairs and problems: {work:?}");
         assert!(work.0 > 0 && work.1 > 0, "{levels} levels: {work:?}");
         if let Some((pairs, problems)) = before {
@@ -139,15 +183,28 @@ fn two_iterations_through_a_descent_grow_with_its_levels() {
     for levels in [4, 6, 8] {
         let source = elements(levels);
         let (head, body) = source.split_once("} {\n").expect("a body");
-        let body = body.strip_suffix("  return unit;\n}\n").expect("the return ends the body");
+        let body = body
+            .strip_suffix("  return unit;\n}\n")
+            .expect("the return ends the body");
         let body = body.replace("= 5_u64", "= k").replace("= 6_u64", "= k");
-        let body = body.lines().map(|line| format!("  {line}\n")).collect::<String>();
-        let looped = format!("{head}}} {{\n  for (k in 0_u64..3_u64) {{\n{body}  }}\n  return unit;\n}}\n");
+        let body = body
+            .lines()
+            .map(|line| format!("  {line}\n"))
+            .collect::<String>();
+        let looped =
+            format!("{head}}} {{\n  for (k in 0_u64..3_u64) {{\n{body}  }}\n  return unit;\n}}\n");
         let counting = Counting::start();
         let functions = concrete(&looped);
-        let work = (counting.of(Tally::PlacePair), counting.of(Tally::PlaceProblem));
+        let work = (
+            counting.of(Tally::PlacePair),
+            counting.of(Tally::PlaceProblem),
+        );
         let shown = report(&functions, "elements");
-        assert_ne!(kind(&only_loop(&functions, "elements").verdict), "granted", "{shown}");
+        assert_ne!(
+            kind(&only_loop(&functions, "elements").verdict),
+            "granted",
+            "{shown}"
+        );
         eprintln!("{levels} levels, pairs and problems: {work:?}");
         assert!(work.0 > 0 && work.1 > 0, "{levels} levels: {work:?}");
         if let Some((pairs, problems)) = before {

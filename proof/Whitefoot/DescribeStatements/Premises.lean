@@ -200,6 +200,12 @@ def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (
   ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
     ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
 
+/-- The body `b` does not declare by reference a binding that keeps a value a
+return at `pos` returns until its activation ends, where the function has
+several results: a function returns owned values only [REF-3]. -/
+def ReturnSlotsOwned {T : Type} (results : List String) (b : Body T) (pos : SPos) : Prop :=
+  results.length ≠ 1 → ∀ i, i < results.length → ∀ t, b.decl? (hiddenName s!"ret{i}" pos) ≠ some (t, .ref)
+
 /-- Which points stand in a function of the source.
 
 - `source`: a point at a node of a body does, and so does a point where a member
@@ -283,6 +289,10 @@ types and bindings the types this part's view does (`Reader.ownType`). The
 body of a function is the one the witness maps the function's points to. An
 object the execution starts with has a type in chapter 7's view alone, and
 its handles reach the atomic statements through the bindings of both.
+`returnSlots` says that no such body declares the slot of a returned value by
+reference (`ReturnSlotsOwned`), which is [REF-3]'s (#2170, as `bindings`). The
+source gives such a slot no type, so `bindings` says nothing of it.
+
 `started` says that the state of each such object is a value of the type the
 witness gives it: the trusted base says so under some typing of the start
 (`StartFormed.typed`), and the handle a statement begins on is typed by the
@@ -301,6 +311,10 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
+  returnSlots : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
+    p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
+      ReturnSlotsOwned f.results b p.pos
+
   started : StartedStatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
     (R.startOf src start).store start w.nodeOf.object
   creationSites : CreationSitesRead w src env start received

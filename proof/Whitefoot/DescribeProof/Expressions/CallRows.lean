@@ -240,7 +240,7 @@ theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
     have place := FormsProof.places_stay taken rootless some_
     refine FormsProof.does_walk walk (fun t' events x' eq => ?_) fun _ eq => by cases eq
     cases eq
-    exact rest b out own x ⟨along.step taken fun _ => place, walk, left.2 valid, entry, took, place, value⟩
+    exact rest b out own x ⟨along.step taken fun _ => place, walk, left.2.1 valid, entry, took, place, value⟩
 
 /-! ## A row that ends right after its arguments -/
 
