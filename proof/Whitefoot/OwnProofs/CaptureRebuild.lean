@@ -80,17 +80,20 @@ theorem row_record (d : RowDone C P Ty) {rest : List (Frame P)} (stack : d.st.fr
     rw [ctl] at control
     have set := Strands.join_strands control
     rw [rows] at set
-    exact .inr ⟨_, id, .inl (sets.trans set), fun _ => ⟨p, .inl rfl⟩⟩
+    refine .inr ⟨_, ?_, .inl (sets.trans set), fun _ => ⟨p, .inl rfl⟩⟩
+    exact id
   | joinOne q p =>
     rw [ctl] at control
     obtain ⟨_, _, _, _, _, set⟩ := Strands.joinOne_strands control
     rw [rows] at set
-    exact .inr ⟨_, id, .inl (sets.trans set), fun _ => ⟨p, .inr (.inl ⟨q, rfl⟩)⟩⟩
+    refine .inr ⟨_, ?_, .inl (sets.trans set), fun _ => ⟨p, .inr (.inl ⟨q, rfl⟩)⟩⟩
+    exact id
   | atomicBegin o hd p =>
     rw [ctl] at control
     have set := (Strands.ctlAtomicBegin_strands control).2
     rw [rows] at set
-    exact .inr ⟨_, id, .inl (sets.trans set), fun _ => ⟨p, .inr (.inr ⟨o, hd, rfl⟩)⟩⟩
+    refine .inr ⟨_, ?_, .inl (sets.trans set), fun _ => ⟨p, .inr (.inr ⟨o, hd, rfl⟩)⟩⟩
+    exact id
   | goto p =>
     rw [← ctl]
     rw [ctl] at control
@@ -134,7 +137,9 @@ theorem row_record (d : RowDone C P Ty) {rest : List (Frame P)} (stack : d.st.fr
     rw [ctl] at control
     obtain ⟨mode, set, kind⟩ := Strands.ctlHost_strands control
     rw [rows] at set
-    refine .inr ⟨_, id, .inl (sets.trans set), fun halted => ?_⟩
+    refine .inr ⟨_, ?_, .inl (sets.trans set), ?_⟩
+    · exact id
+    intro halted
     rcases kind with ⟨_, same⟩ | ⟨_, host⟩
     · exact (halted.not_run (same.trans run)).elim
     · exact (halted.not_host ⟨_, _, _, _, _, host⟩).elim
@@ -142,7 +147,9 @@ theorem row_record (d : RowDone C P Ty) {rest : List (Frame P)} (stack : d.st.fr
     rw [ctl] at control
     obtain ⟨S, set, _, _, mode, _⟩ := Hold.start_out control
     rw [rows] at set
-    exact .inr ⟨_, id, .inr ⟨S, mode, sets.trans set⟩, fun halted => (halted.not_run run).elim⟩
+    refine .inr ⟨_, ?_, .inr ⟨S, mode, sets.trans set⟩, ?_⟩
+    · exact id
+    · exact fun halted => (halted.not_run run).elim
   | ret r =>
     rw [← ctl]
     rw [ctl] at control

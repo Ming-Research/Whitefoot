@@ -947,6 +947,7 @@ public import Whitefoot.OwnProofs.CaptureBound
 public import Whitefoot.OwnProofs.CaptureDelayed
 public import Whitefoot.OwnProofs.CaptureCut
 public import Whitefoot.OwnProofs.CaptureRebuild
+public import Whitefoot.OwnProofs.CaptureInduction
 public import Whitefoot.OwnProofs.CaptureHostEdits
 public import Whitefoot.OwnProofs.CaptureHostNow
 public import Whitefoot.OwnProofs.CaptureHostTurns
