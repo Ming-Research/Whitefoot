@@ -58,8 +58,8 @@ def openings : List (Option Place) :=
     return p
 
 #guard openings.length == 2 && openings.all (·.isSome) && openings[0]? != openings[1]?
--- The copy is formed through the statement's variable. No block entry
--- supplies it, and no formation supplies the opened variable itself.
+-- The copy is formed through the statement's variable, and no block entry
+-- supplies it. The entry itself binds nothing: the row before it did.
 #guard (stepsOf reopened).all fun x => !entering reopened x.before x.after x.source act q
 #guard ((stepsOf reopened).filterMap (·.formed reopened q s)) ==
   [⟨.state (referentName s), []⟩, ⟨.state (referentName s), []⟩]
@@ -72,7 +72,7 @@ def matched : SiteCode :=
   let text := DeclaredPlaces.program DeclaredPlaces.choiceDecl
     ["  let m = choose(count: 6_u64);", "  let r = &m;", "  let k = 0_u64;", "  match r^ {", "    Missing() => {", "    }",
       "    Taken(amount: a, spare: b) => {", "      set k = b^;", "    }", "  }"]
-  ⟨{ source := ((DeclaredPlaces.treeOf text).map readSource).getD { fns := [] }, params := DeclaredPlaces.params }, []⟩
+  ⟨{ source := ((DeclaredPlaces.treeOf text).map readSource).getD { aliases := [], fns := [] }, params := DeclaredPlaces.params }, []⟩
 
 def m := binderName "m" [0]
 def r := binderName "r" [1]
