@@ -128,6 +128,7 @@ theorem arrival_reads (hr : (r, ls) ∈ h.summaries) {l : HeaderLoc} (hl : l ∈
   · have found : ∃ bv, (headerBases E h).rootVer l.root = some bv := by
       have hv := (wellFormed_iff.1 A.wf).rootsVer (l.root, ev) (mem_of_lookup _ hev)
       obtain ⟨n, hn, named⟩ := node_of_has (has_of_isVer hv)
+      have named : n.name = ev := named
       have typed : E.tyOf ev = some n.ty := by
         rw [← named]
         exact Extend.tyOf_of_node? (node?_of_mem (wf_parts A.wf).1 hn)
@@ -338,7 +339,7 @@ theorem free_summary
       exact List.all_eq_true.1 counted y hy
     have leads' : targetAt σ (headerSummaries E h) (h.atArrival E I a v ix) a.store
         (h.target (headerBases E h) r l) g ty = true := by
-      refine (target_moves ?_ rfl ?_ ?_).trans leads
+      refine (target_moves (w := h.atArrival E I a v (h.indexValues I v)) ?_ rfl ?_ ?_).trans leads
       · by_cases shape : l.plain = true
         · exact .inl (by simp [HeaderInfo.target, shape])
         · exact .inr ⟨l, by simp [HeaderInfo.target, shape]⟩
