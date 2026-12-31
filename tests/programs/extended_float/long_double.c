@@ -1,4 +1,4 @@
-/* Answers driver.wf's requests with C's long double, for a comparison on
+/* Answers driver.wf's requests, in the file named, with C's long double, for a comparison on
  * x86-64 Linux, where that type is the x87 80-bit format. The operands are
  * volatile, so every operation runs on the processor. */
 #define _GNU_SOURCE
@@ -128,14 +128,16 @@ static void answer(char *line, size_t length) {
     }
 }
 
-int main(void) {
+int main(int count, char **arguments) {
     char *line = NULL;
     size_t capacity = 0;
     ssize_t length;
-    while ((length = getline(&line, &capacity, stdin)) > 0) {
+    FILE *requests = count == 2 ? fopen(arguments[1], "r") : NULL;
+    if (requests == NULL) return 2;
+    while ((length = getline(&line, &capacity, requests)) > 0) {
         line[--length] = '\0';
         answer(line, (size_t)length);
         printf("\n");
     }
-    return ferror(stdin) || fflush(stdout) != 0;
+    return ferror(requests) || fflush(stdout) != 0;
 }

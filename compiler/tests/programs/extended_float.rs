@@ -141,9 +141,8 @@ fn the_extended_oracle_agrees_with_long_double() {
     for family in compared {
         let family = family.to_str().expect("an ASCII family name");
         let (asked, expected) = requests_and_replies(directory.path(), family);
-        let requests = std::fs::File::open(directory.path().join(family).with_extension("in"))
-            .expect("open the requests");
-        let output = run_command(Command::new(&program).stdin(requests));
+        let requests = directory.path().join(family).with_extension("in");
+        let output = run_command(Command::new(&program).arg(requests));
         assert!(output.status.success(), "{family}: {output:?}");
         let actual = String::from_utf8(output.stdout).expect("the replies are text");
         if let Some(difference) = first_difference(&asked, &expected, &actual) {
