@@ -316,13 +316,13 @@ theorem measureKnown (h : FactsDiffer s t) : t.measureKnown = s.measureKnown := 
   unfold State.measureKnown
   rw [h.formal?, h.pathNames, rows]
 
-theorem refReadAt (h : FactsDiffer s t) : t.refReadAt = s.refReadAt := by
+theorem refReadAt (h : FactsDiffer s t) : @State.refReadAt σ t = @State.refReadAt σ s := by
   funext ty ref suffix origin target m
   unfold State.refReadAt
   rw [h.rootVer, h.isVer, h.isVal, h.versionRead, h.measureKnown, h.tyOf, h.plainSource, h.offsetHeld,
     h.rangeSource]
 
-theorem refReads (h : FactsDiffer s t) : t.refReads = s.refReads := by
+theorem refReads (h : FactsDiffer s t) : @State.refReads σ t = @State.refReads σ s := by
   funext ref suffix m
   unfold State.refReads
   rw [h.canon, h.tyOf, h.readTargets, h.refReadAt]
@@ -352,6 +352,10 @@ theorem alias (h : FactsDiffer s t) (name x : String) : FactsDiffer (s.alias nam
   · exact h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h; exact ⟨F, rfl⟩) rfl rfl
 
 theorem setRoot (h : FactsDiffer s t) (r ver : String) : FactsDiffer (s.setRoot r ver) (t.setRoot r ver) :=
+  h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h; exact ⟨F, rfl⟩) rfl rfl
+
+theorem withNames (h : FactsDiffer s t) (names : List (String × String)) :
+    FactsDiffer { s with names } { t with names } :=
   h.change (by obtain ⟨⟨F, rfl⟩, _⟩ := h; exact ⟨F, rfl⟩) rfl rfl
 
 theorem addTypeFacts (h : FactsDiffer s t) (site value : String) (ty : σ.Ty) :
@@ -455,7 +459,7 @@ theorem constRoot (h : FactsDiffer s t) (c : String) : FactsDiffer (s.constRoot 
 
 theorem constRead (h : FactsDiffer s t) (name c : String) :
     FactsDiffer (s.constRead name c) (t.constRead name c) := by
-  have read := (h.constRoot c).readInto name (constRootName c) []
+  have read := (h.constRoot c).readInto name (State.constRootName c) []
   unfold State.constRead
   dsimp only
   rw [read.canon]
@@ -584,12 +588,11 @@ theorem declare (h : FactsDiffer s t) (x root v ver : String) :
     FactsDiffer (s.declare x root v ver) (t.declare x root v ver) := by
   unfold State.declare
   dsimp only
-  rw [h.canon, h.tyOf]
+  rw [h.canon, h.tyOf, h.names]
   cases s.tyOf (s.canon v) with
   | none => exact h
   | some ty =>
-    have made := (h.addNode ver (.ver (.value (s.canon v))) ty).setRoot root ver
-    exact made.change (by obtain ⟨⟨F, eq⟩, _⟩ := made; exact ⟨F, by rw [eq] <;> rfl⟩) rfl rfl
+    exact ((h.addNode ver (.ver (.value (s.canon v))) ty).setRoot root ver).withNames ((x, root) :: s.names)
 
 theorem write (h : FactsDiffer s t) (root : String) (place : SPath) (w : WriteKind) (ver : String) :
     FactsDiffer (s.write root place w ver) (t.write root place w ver) := by
@@ -603,7 +606,7 @@ theorem write (h : FactsDiffer s t) (root : String) (place : SPath) (w : WriteKi
     | (simp_all; done)
 
 theorem writeThrough (h : FactsDiffer s t) (ref : String) (targets : List RefTarget) (place : SPath)
-    (w : WriteKind) (ver : String) (region : ThroughSource) :
+    (w : WriteKind) (ver : String) (region : State.ThroughSource) :
     FactsDiffer (s.writeThrough ref targets place w ver region) (t.writeThrough ref targets place w ver region) := by
   unfold State.writeThrough
   refine foldl (fun s t a h => ?_) _ h
