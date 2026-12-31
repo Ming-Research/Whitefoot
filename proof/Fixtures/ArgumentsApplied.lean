@@ -413,9 +413,9 @@ theorem supplied (twice : Bool) : SuppliedCodeConfined (code twice) prog real :=
   ⟨fun _ h => (h rfl).elim, (noSupplied (code twice) prog layout (entryIn entries) (by decide +kernel)).2⟩
 
 theorem resolved : PathsResolveByStep prog real := by
-  have h := resolves (prog := prog) (by decide +kernel) (by decide +kernel) (fun _ => 3)
+  have h := resolves (prog := prog) (by decide +kernel) (by decide +kernel) (by decide +kernel) (fun _ => 3)
   exact ⟨fun _ _ _ _ => rfl, h.rooted, h.resolved, h.appended, h.cut, h.covers, h.own, h.call, h.called, h.passed,
-    h.opened, h.selfTail⟩
+    h.opened, h.selfTail, trivialProjection (by decide +kernel) _⟩
 
 theorem lawful : LawfulCells cells := by
   refine ⟨?_, ?_, fun _ _ => rfl, fun _ _ => rfl, ?_, fun _ _ => ⟨rfl, rfl⟩, rfl, fun _ _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
