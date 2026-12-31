@@ -432,6 +432,9 @@ theorem RowRegion.region_window (eval : Term → Option Int) (p : String) :
   rw [RowRegion.tail_window]
   rfl
 
+theorem RowRegion.region_measure (eval : Term → Option Int) (m : String) :
+    ({ path := [], selection := .measure m } : RowRegion).region eval = [.measure m] := rfl
+
 /-- With no step after them, `last` and `next` select at a call that runs a body
 what `filled` and `free` do. -/
 theorem reached_end (eval : Term → Option Int) (path : SPath) (p : String) :

@@ -1158,6 +1158,9 @@ theorem contents_covered (laws : StateLaws σ) {idx : String → Option Int} {S 
 /-- The steps a storage path is observed by. -/
 def pathSteps (ev : Term → Option Int) (P : SPath) : ObservationPath := P.map (SStep.observed ev)
 
+theorem pathSteps_append (ev : Term → Option Int) (P Q : SPath) :
+    pathSteps ev (P ++ Q) = pathSteps ev P ++ pathSteps ev Q := List.map_append
+
 theorem observed_step (ev : Term → Option Int) (s : SStep) : StepOf (s.observed ev) s := by
   cases s with
   | field f => exact rfl
@@ -1248,7 +1251,7 @@ theorem row_covered (laws : StateLaws σ) {idx : String → Option Int} {ev : Te
   cases word with
   | none =>
     rw [← List.append_nil (pathSteps ev (base ++ r.path) ++ r.tail.map (RegionStep.observed ev))] at h
-    exact contents_covered laws (stepsOf_append hpath steps) (fun he => nomatch he) hn hk hb h
+    exact contents_covered laws (stepsOf_append hpath steps) (fun he => List.not_mem_nil he) hn hk hb h
   | some m =>
     obtain ⟨S, eq, hS⟩ := steps
     rw [eq, ← List.append_assoc] at h
@@ -1547,13 +1550,15 @@ theorem below_listed (laws : StateLaws σ) {R T : SPath} {projected : Bool} {o v
 theorem region_nil {ev : Term → Option Int} {base : SPath} {r : RowRegion} {c : ChangedPlace}
     (h : ({ r with path := base ++ r.path } : RowRegion).region ev = []) (hc : r.changed base = some c) :
     c.whole = true := by
-  obtain ⟨path, sel, suffix⟩ := r
-  cases sel with
-  | whole =>
-    simp [RowRegion.region] at h
-    rw [← Option.some.inj hc]
-    simp [ChangedPlace.whole, h]
-  | _ => simp [RowRegion.region] at h
+  unfold RowRegion.region at h
+  obtain ⟨h1, h2⟩ := List.append_eq_nil_iff.1 h
+  have path : base ++ r.path = [] := List.map_eq_nil_iff.1 h1
+  have tail : r.tail = [] := List.map_eq_nil_iff.1 h2
+  unfold RowRegion.changed at hc
+  rw [tail, path] at hc
+  have hc : some ({ path := [] ++ [], word := none } : ChangedPlace) = some c := hc
+  rw [← Option.some.inj hc]
+  rfl
 
 /-- What an entry selects at a path below a prefix, its changed place below
 the prefix covers. -/
@@ -1567,8 +1572,9 @@ theorem tail_covered (laws : StateLaws σ) {idx : String → Option Int} {ev : T
   -- The observation follows the prefix, the tail and then the entry's own steps.
   have parted : ({ r with path := R ++ T ++ base ++ r.path } : RowRegion).region ev =
       pathSteps ev (R ++ T) ++ ({ r with path := base ++ r.path } : RowRegion).region ev := by
-    rw [region_split, region_split, List.append_assoc (R ++ T), pathSteps_append ev (R ++ T)]
-    simp only [List.append_assoc]
+    show pathSteps ev (R ++ T ++ base ++ r.path) ++ r.tail.map (RegionStep.observed ev) =
+      pathSteps ev (R ++ T) ++ (pathSteps ev (base ++ r.path) ++ r.tail.map (RegionStep.observed ev))
+    simp only [pathSteps_append, List.append_assoc]
   rw [parted] at hpart
   have own := region_no_every ev { r with path := base ++ r.path }
   unfold ChangedPlace.belowAny

@@ -237,10 +237,10 @@ end AtNode
 
 /-- The steps of an entry that ends in this selection. -/
 private def code (selection : SRowSelection) : List RStep :=
-  ((RowRegion.code { path := [.field "left"], selection }).getD []).map RStep.duringCall
+  endDuringCall ((RowRegion.code { path := [.field "left"], selection }).getD [])
 
 private def names (steps : List RStep) (selection : SRowSelection) : Bool :=
-  CodePath.isAt ⟨.refParam "v", steps.map RStep.duringCall⟩ (code selection) true
+  CodePath.isAt ⟨.refParam "v", endDuringCall steps⟩ (code selection) true
 
 -- A body's row that names the last element has every filled slot written.
 #guard names [.field "left", .part .last] (.window (reachedPart "last"))

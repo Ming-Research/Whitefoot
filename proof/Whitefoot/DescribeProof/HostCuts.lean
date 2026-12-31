@@ -50,10 +50,44 @@ def RootWrite {σ : StateSetting} (st : State σ) (t : RefTarget) (row : RowRegi
       | [] => whole = true
       | s :: _ => s.isStatic = false
 
-private theorem root_anchor {root : SRoot} {steps known : List RStep} {whole : Bool}
+private theorem end_cons (s : RStep) (rest : List RStep) :
+    ∃ s', endDuringCall (s :: rest) = s' :: endDuringCall rest ∧
+      (s' = s ∨ ∃ w, s = .part w ∧ s' = .part w.duringCall) := by
+  cases s with
+  | part w =>
+    cases rest with
+    | nil => exact ⟨_, rfl, .inr ⟨w, rfl, rfl⟩⟩
+    | cons => exact ⟨_, rfl, .inl rfl⟩
+  | _ => exact ⟨_, rfl, .inl rfl⟩
+
+/-- The part a path ends in is no static step, whichever part it is. -/
+private theorem static_end (steps : List RStep) : staticSteps (endDuringCall steps) = staticSteps steps := by
+  induction steps with
+  | nil => rfl
+  | cons s rest ih =>
+    obtain ⟨s', eq, same⟩ := end_cons s rest
+    rw [eq]
+    rcases same with rfl | ⟨w, rfl, rfl⟩
+    · unfold staticSteps at ih ⊢
+      rw [List.takeWhile_cons, List.takeWhile_cons, ih]
+    · rfl
+
+private theorem end_force {known : List RStep} {whole : Bool}
+    (force : match known with | [] => whole = true | s :: _ => s.isStatic = false) :
+    match endDuringCall known with | [] => whole = true | s :: _ => s.isStatic = false := by
+  cases known with
+  | nil => exact force
+  | cons s rest =>
+    obtain ⟨s', eq, same⟩ := end_cons s rest
+    rw [eq]
+    rcases same with rfl | ⟨w, rfl, rfl⟩
+    · exact force
+    · rfl
+
+private theorem root_anchor {p : CodePath} {known : List RStep} {whole : Bool}
     (force : match known with | [] => whole = true | s :: _ => s.isStatic = false)
-    (aligned : CodePath.isAt ⟨root, steps.map RStep.duringCall⟩ (known.map RStep.duringCall) whole = true) :
-    staticSteps steps = [] := by
+    (aligned : p.isAt known whole = true) : staticSteps p.steps = [] := by
+  obtain ⟨root, steps⟩ := p
   cases steps with
   | nil => rfl
   | cons step tail =>
@@ -61,14 +95,14 @@ private theorem root_anchor {root : SRoot} {steps known : List RStep} {whole : B
     | nil =>
       change whole = true at force
       subst whole
-      cases step <;> first | rfl | simp [CodePath.isAt, anchorSteps, RStep.duringCall, RStep.isBelow] at aligned
+      cases step <;> first | rfl | simp [CodePath.isAt, anchorSteps, RStep.isBelow] at aligned
     | cons s rest =>
       change s.isStatic = false at force
       unfold CodePath.isAt at aligned
       have pairs := (Bool.and_eq_true_iff.mp aligned).1
       cases step <;> first | rfl | (
         cases s <;> simp [RStep.isStatic] at force <;>
-          simp [anchorSteps, RStep.duringCall, RStep.isBelow, RStep.alike, beq_iff_eq] at pairs)
+          simp [anchorSteps, RStep.isBelow, RStep.alike, beq_iff_eq] at pairs)
 
 private theorem static_prefix_nil {steps : List RStep} (empty : staticSteps steps = []) (n : Nat) :
     staticSteps (steps.take n) = [] := by
@@ -107,31 +141,36 @@ theorem below_whole {rows : List RowEntry} {e : RowEntry} {d : FormalReads}
     simp [CutPath, RowPath.below, whole, Place.below]
 
 private theorem static_zip {steps known : List RStep}
-    (pairs : ((anchorSteps (steps.map RStep.duringCall)).zip (known.map RStep.duringCall)).all
-      (fun (s, t) => s.alike t) = true)
-    (len : (anchorSteps (steps.map RStep.duringCall)).length ≤ (known.map RStep.duringCall).length) :
+    (pairs : ((anchorSteps steps).zip known).all (fun (s, t) => s.alike t) = true)
+    (len : (anchorSteps steps).length ≤ known.length) :
     staticSteps steps <+: staticSteps known := by
   induction steps generalizing known with
   | nil => exact List.nil_prefix
   | cons s rest ih =>
     by_cases fixed : s.isStatic = true
-    · have anchor : anchorSteps ((s :: rest).map RStep.duringCall) =
-          s.duringCall :: anchorSteps (rest.map RStep.duringCall) := by
+    · have anchor : anchorSteps (s :: rest) = s :: anchorSteps rest := by
         cases s <;> first | rfl | cases fixed
       rw [anchor] at len pairs
       cases known with
       | nil => cases len
       | cons t tail =>
-        rw [List.map_cons, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at pairs
+        rw [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at pairs
         have same : s = t := by
           have matchStep := pairs.1
           cases s <;> simp [RStep.isStatic] at fixed <;>
-            cases t <;> simp [RStep.duringCall, RStep.alike, beq_iff_eq] at matchStep ⊢ <;> exact matchStep
+            cases t <;> simp [RStep.alike, beq_iff_eq] at matchStep ⊢ <;> exact matchStep
         subst t
         simp only [staticSteps, List.takeWhile_cons_of_pos fixed]
         exact List.cons_prefix_cons.mpr ⟨rfl, ih pairs.2 (Nat.le_of_succ_le_succ len)⟩
     · simp only [staticSteps, List.takeWhile_cons, fixed]
       exact List.nil_prefix
+
+private theorem whole_static {p : CodePath} {known : List RStep} (aligned : p.isAt known true = true) :
+    staticSteps p.steps <+: staticSteps known := by
+  unfold CodePath.isAt at aligned
+  obtain ⟨pairs, bound⟩ := Bool.and_eq_true_iff.mp aligned
+  simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at bound
+  exact static_zip pairs bound.1
 
 /-- A complete path whose static part is already in the argument.
 A page or interval can follow the last field without adding a field. -/
@@ -212,21 +251,22 @@ theorem host_writer (h : DescribePremises w permits src env start received)
     ((congrArg CodePath.root (path.symm.trans (cuts e.steps.length len).2)).trans root)
   obtain ⟨r, hr, written⟩ := region_of_entry h.static hg name at_.into at_.state formal
     (caller := fn) boundary he (stated (category.trans writes)) param
+  have either := Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp aligned).2
   refine ⟨⟨r, hr⟩, ?_, ?_⟩
   · intro no fields
     obtain ⟨rfl, pre⟩ := field no fields
-    have matched : CodePath.isAt ⟨y.path.root, y.path.steps.map RStep.duringCall⟩
-        ((known ++ steps).map RStep.duringCall) true = true := (Bool.and_eq_true_iff.mp aligned).2
-    unfold CodePath.isAt at matched
-    obtain ⟨pairs, bound⟩ := Bool.and_eq_true_iff.mp matched
-    simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at bound
+    have within : staticSteps y.path.steps <+: staticSteps (known ++ steps) := by
+      rcases either with same | ends
+      · exact whole_static same
+      · have ended : staticSteps (endDuringCall y.path.steps) <+: staticSteps (endDuringCall (known ++ steps)) :=
+          whole_static ends
+        rwa [static_end, static_end] at ended
     have prefixPath : e.steps <+: b.rowSteps n y := List.prefix_iff_eq_take.mpr
       (congrArg CodePath.steps (path.symm.trans (cuts e.steps.length len).2))
     have prefixStatic : staticSteps e.steps <+: staticSteps y.path.steps := by
       rw [← ViewsProof.row_static b n y]
       exact ViewsProof.takeWhile_prefix RStep.isStatic prefixPath
-    exact ⟨r, hr, e.steps, written, prefixStatic.trans
-      ((static_zip (steps := y.path.steps) (known := known ++ steps) pairs bound.1).trans pre)⟩
+    exact ⟨r, hr, e.steps, written, prefixStatic.trans (within.trans pre)⟩
   intro force f hf fname callerBody row
   obtain ⟨k, l, other, _, _, overlap, entry, _, view, same⟩ := row
   have entryKey := (h.callees.functions (entryOf f) k l entry).source f hf (Formed.entry_point f).1
@@ -236,9 +276,11 @@ theorem host_writer (h : DescribePremises w permits src env start received)
   rw [eq] at lookup
   have equal := Option.some.inj (lookup.symm.trans (ViewsProof.viewAt_some node.view).1)
   subst other
-  have anchor := root_anchor (root := y.path.root) (steps := y.path.steps)
-    (known := if whole then known ++ steps else known) (whole := whole)
-    (first force) (Bool.and_eq_true_iff.mp aligned).2
+  have anchor : staticSteps y.path.steps = [] := by
+    rcases either with same | ends
+    · exact root_anchor (first force) same
+    · rw [← static_end]
+      exact root_anchor (end_force (first force)) ends
   have empty : staticSteps e.steps = [] := by
     have prefixEq : e.steps = (b.rowSteps n y).take e.steps.length :=
       congrArg CodePath.steps (path.symm.trans (cuts e.steps.length len).2)

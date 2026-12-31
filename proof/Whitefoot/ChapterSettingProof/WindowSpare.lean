@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.ChapterSettingProof.WindowLayout
+public import Whitefoot.RegionSteps
+public import Whitefoot.StateProof.Writes.Observations
 
 /-! # What a window record leaves in place -/
 
@@ -16,7 +18,7 @@ theorem written_length (layout : MachineWindow σ ty)
     (mem : { path := [], selection := .measure "len" : RowRegion } ∈ rows)
     (spare : rowsSpare σ rows ty a [Layout.len] = true) : False := by
   have h := List.all_eq_true.mp spare _ mem
-  simp [RowRegion.parts, RowRegion.region, observePath, layout.len, pathsApart] at h
+  simp [RowRegion.parts, RowRegion.region_measure, observePath, layout.len, pathsApart] at h
 
 theorem written_slot {k : Nat} {ks : List Nat} {el : σ.Ty}
     (mem : { path := [], selection := .window "filled" : RowRegion } ∈ rows)
@@ -24,12 +26,21 @@ theorem written_slot {k : Nat} {ks : List Nat} {el : σ.Ty}
     (slots : σ.rowSlots ty a (.window "filled") (fun _ => none) = some ks) (hk : k ∈ ks)
     (spare : rowsSpare σ rows ty a (σ.toRelSetting.slotPath ty k) = true) : False := by
   have h := List.all_eq_true.mp spare _ mem
-  simp only [RowRegion.parts, RowRegion.region, List.map_nil, List.nil_append, List.append_nil,
-    observePath, Bool.false_eq_true, ↓reduceIte, Option.bind_some, slots, he, List.all_append,
-    Bool.and_eq_true, List.all_cons, List.all_flatMap, List.all_eq_true] at h
-  have step := h.2.2 k hk
-  simp [pathsApart] at step
-  exact Bool.false_ne_true (step.2.symm.trans (List.isPrefixOf_iff_prefix.mpr (List.prefix_refl _)))
+  unfold RowRegion.parts at h
+  rw [RowRegion.region_window, StateProof.Writes.observe_group _ _ _ _ _ _ _ (fun _ _ e => by cases e), slots,
+    show (some ks).bind (pickRun []) = some (ks, none) from rfl] at h
+  have stored : ({ path := [] ++ σ.toRelSetting.slotPath ty k, value := a.at? (σ.toRelSetting.slotPath ty k),
+      typed := (a.at? (σ.toRelSetting.slotPath ty k)).all fun x => typedHeld σ (.owned x) el } : ObservedPart) ∈
+        StateProof.storedParts σ (fun _ => none) [] [] ty (some a) false k := by
+    rw [StateProof.stored_whole _ _ _ _ _ _ _ he, StateProof.observe_nil]
+    exact List.mem_cons_of_mem _ List.mem_cons_self
+  have part := List.all_eq_true.mp h _ (List.mem_append_right _ (List.mem_cons_of_mem _
+    (List.mem_flatMap.mpr ⟨k, hk, stored⟩)))
+  have apart : pathsApart (σ.toRelSetting.slotPath ty k) (σ.toRelSetting.slotPath ty k) = true :=
+    (Bool.and_eq_true_iff.mp part).2
+  unfold pathsApart at apart
+  rw [List.isPrefixOf_iff_prefix.mpr (List.prefix_refl _)] at apart
+  exact Bool.false_ne_true apart
 
 theorem written_filled {I : ChapterInput} {t : Ty} {s : WinShape} {v : View} {z : Int} {k : Nat}
     (cells : WindowCells I t s) (view : (WindowLayout.machine s.isRing).view a = some v)
