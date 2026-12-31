@@ -361,11 +361,6 @@ impl Places {
         self.read(Vec::new(), |kept, id| kept.graph.roots(id))
     }
 
-    /// The first place in the set's order.
-    pub(crate) fn leading(&self) -> Option<ResolvedPlace> {
-        self.covering().into_iter().next()
-    }
-
     /// The distinct steps of the paths.
     pub(crate) fn steps(&self) -> Vec<PlaceStep> {
         self.read(Vec::new(), |kept, id| {
