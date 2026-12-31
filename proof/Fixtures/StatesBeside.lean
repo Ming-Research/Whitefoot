@@ -264,6 +264,14 @@ private def touches (e : Ev T) (name : String) : Option Bool := do
 #guard touches (.update (fired "c") 1 [] []) "c" == some true
 #guard (touches (.swap (via "missing") (via "c")) "c").isNone
 
+-- One swap makes two write groups. Each keeps its written operand.
+private def operandsWritten (e : Ev T) : Option (List (Nat × Option Nat)) := do
+  let (c, st, _) ← nodeAt? cells cancelled.prog cancelled.pr 0 4
+  let ws ← ReadBodies.eventWrites writesBelow.prog c st e
+  return (ws.map fun w => (w.1.ordinal, w.1.argument)).eraseDups
+
+#guard operandsWritten (.swap (via "v") (via "c")) == some [(0, some 0), (1, some 1)]
+
 /-! ## The begin names the objects of the bindings -/
 
 /-- `controlMatches` of the begin at node `j` with its control changed. -/

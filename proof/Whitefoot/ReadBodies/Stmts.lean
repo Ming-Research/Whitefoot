@@ -545,6 +545,21 @@ def beginAtomic (at_ : At Ty) : Rd Ty Unit := do
   let ((q, ph), passed) ← need (enterWith at_.f.body at_.pos 0) noEdge
   goAt q ph passed
 
+/-- Reading a begin establishes that the row at the same point has a
+target. A failed choice leaves the body unread. -/
+theorem beginAtomic_chosen {at_ : At Ty} {m : Made Ty} {r : Unit × Made Ty}
+    (read : (beginAtomic at_).run m = .ok r) :
+    ∃ k ro, atomicChoice at_.inp.prm at_.inp.src { fn := at_.f.name, pos := at_.pos, phase := at_.phase }
+      (atomicTargets at_.stmt).length = .ok (k, ro) := by
+  cases choice : atomicChoice at_.inp.prm at_.inp.src { fn := at_.f.name, pos := at_.pos, phase := at_.phase }
+      (atomicTargets at_.stmt).length with
+  | ok v => exact ⟨v.1, v.2, rfl⟩
+  | error why =>
+    unfold beginAtomic at read
+    dsimp only at read
+    rw [choice] at read
+    cases (show (Except.error (Unread.untyped why) : Except Unread (Unit × Made Ty)) = .ok r from read)
+
 /-- The binding of the target of the atomic statement at a position. -/
 def targetAt (at_ : At Ty) (a : SPos) : Rd Ty String := do
   let s ← need (stmtAt at_.f.body a) (.form "an end of no atomic statement")

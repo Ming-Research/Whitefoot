@@ -179,7 +179,7 @@ private def refused : List (List Said × String) := [
     problem (rootStops o (.stuck why)) s!"{why}: {shown o}"
 
 #guard refused.map (fun x => stuckOwner x.2) ==
-  [some .contexts, some .unmodeled, some .unmodeled, some .unmodeled, some .unmodeled]
+  [some .contexts, some .unmodeled, some .unmodeled]
 
 /-- The conformance case `share2-neg-two-objects-beside-a-cancellation`. -/
 def twoObjectsBesideACancellation : String := textOf [

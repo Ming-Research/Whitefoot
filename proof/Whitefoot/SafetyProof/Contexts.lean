@@ -127,6 +127,17 @@ private theorem collectAnswers {f : Nat → Option Bool} {xs : List Nat}
     obtain ⟨bs, hbs⟩ := ih fun i mem => total i (List.mem_cons_of_mem _ mem)
     exact ⟨b :: bs, by simp [List.mapM_cons, hb, hbs]⟩
 
+private theorem only_head {xs ys : List Nat} {i : Nat} (one : xs.length ≤ 1) (mem : i ∈ xs) :
+    i = (xs ++ ys).headD 0 := by
+  cases xs with
+  | nil => cases mem
+  | cons j rest =>
+    cases rest with
+    | nil => exact List.mem_singleton.mp mem
+    | cons a as =>
+      simp only [List.length_cons] at one
+      omega
+
 /-- The selected bit describes the selected handle. Every other ordinal
 names a settling state, independently of its handle's write authority. -/
 theorem atomicChoice_complete {prm : RowParams} {source : Source} {pt : SourcePt} {n : Nat}
@@ -177,14 +188,7 @@ theorem atomicChoice_complete {prm : RowParams} {source : Source} {pt : SourcePt
     | true => rfl
     | false =>
       have mem : i ∈ changing := List.mem_filter.mpr ⟨List.mem_range.mpr hi, by simp [eq]⟩
-      change changing.length ≤ 1 at one
-      unfold k at ne
-      cases changing with
-      | nil => simp at mem
-      | cons j rest =>
-        cases rest with
-        | nil => exact absurd (List.mem_singleton.mp mem) ne
-        | cons => simp at one
+      exact (ne (only_head one mem)).elim
 
 private theorem selected_or_beside {os : List ObjId} {k : Nat} {o : ObjId}
     (selected : os[k]? = some o) (i : ObjId) :
@@ -227,7 +231,7 @@ theorem atomicGuard_effect {P : Type} (m : Machine P) (st : Strand P) (o : ObjId
           reads.map EvKind.access)).setStrand
         (Strand.goto { st with mode := .run, holding := h.held o, readOnly := h.readOnly } next))
         [.shared] := by
-  simp only [atomicStep, doneWords, free, Bool.false_eq_true, if_false, passed, Atomic.effects]
+  simp only [atomicStep, doneWords, free, Bool.false_eq_true, ite_false, passed, Atomic.effects]
 
 /-- On successful completion the control clears the holding list and
 appends exactly one end per distinct object named by the row. -/
@@ -238,8 +242,9 @@ theorem atomicChoice_ends {P : Type} {os : List ObjId} {k : Nat} {o : ObjId}
     (env : Env) (f : Frame P) (callers : List (Frame P)) (next : P)
     (accs : List Access) (eff : List Effect) :
     applyControl env m st f callers (.atomicEnd next) accs eff =
-      .next (after.setStrand { st with holding := [], readOnly := false,
-        frames := { f with point := next } :: callers, pending := pend ++ st.pending })
+      .next (after.setStrand { st with
+          holding := [], readOnly := false
+          frames := { f with point := next } :: callers, pending := pend ++ st.pending })
         (eff ++ st.holding.map Effect.handleEnd) ∧
     (st.holding.map Effect.handleEnd).Nodup ∧
     ∀ i, Effect.handleEnd i ∈ st.holding.map Effect.handleEnd ↔ i ∈ os := by
@@ -247,8 +252,7 @@ theorem atomicChoice_ends {P : Type} {os : List ObjId} {k : Nat} {o : ObjId}
   rw [held]
   obtain ⟨distinct, same, _⟩ := atomicChoice_holds selected header
   constructor
-  · rw [List.Nodup, List.pairwise_map]
-    exact List.Pairwise.imp_of_mem (fun {_ _} _ _ ne eq => ne (Effect.handleEnd.inj eq)) distinct
+  · exact List.pairwise_map.mpr (distinct.imp fun ne eq => ne (Effect.handleEnd.inj eq))
   · intro i
     rw [← same i]
     simp
