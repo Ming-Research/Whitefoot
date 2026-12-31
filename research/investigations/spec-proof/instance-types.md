@@ -186,3 +186,21 @@ proves any two values of it equal. A `BEq Nat` can return any Boolean. A
 statement unchanged. The reversed Nat decision rejected in the table above
 was therefore harmless. Its rejection only showed that definitional
 equality is narrower than equality.
+
+[52998540390](https://github.com/Ming-Research/Whitefoot/actions/runs/52998540390)
+at `094ca5f0dc` reduced this to a type `Tree` whose one constructor takes a
+`List Tree`. The definitional rule of `816ad4c04f` rejected its written-out
+list decision and the reversed Nat decision. In the same small model, Lean
+proved each equal to the standard one by `Subsingleton.elim`. A candidate
+rule that leaves decisions to their type accepted both. It still rejected
+the numeral, the generic, scoped, unused and projected instances, the
+heterogeneous addition, both comparisons on Bool and the list comparison
+with a replaced element comparison.
+
+[52998541466](https://github.com/Ming-Research/Whitefoot/actions/runs/52998541466)
+at the same commit passed the complete proof check with the candidate rule
+over the same 268463 and 52586 declarations. `StandardAxioms` took 80 s on
+an EPYC 9V74 and 103 s with the definitional rule on an EPYC 7763. Without
+an instance check, on the older and smaller tree of `4dc31cfb43` with
+240635 and 48629 declarations, it took 74 s on a 9V74 and 101 s on a 7763.
+The trees differ, so these times only bound the added cost loosely.
