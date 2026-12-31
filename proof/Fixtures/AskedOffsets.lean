@@ -8,7 +8,7 @@ apart here from one that has not, without the derivation. -/
 
 namespace MemberProbe.CopyCases
 
-open Kernel DerivedSites
+open Kernel
 
 /-- The value of a symbol of two sides, where the side has an offset. -/
 def known_ (m n : Nat) (p q : SitePlace) : Sym → Option Nat
