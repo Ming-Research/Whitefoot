@@ -22,7 +22,7 @@ def context (c : SiteCode) (s : SourceSite) (f : SourceFn) (m : SoloMember) :=
     ((s.cells c.base.params c.base.source).map (·.root)) s.inner
 
 private theorem pair {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember}
-    {m : SoloMember} {cells : List String} {within : List (List SoloMember)} {x : Member SitePlace × Bool}
+    {m : SoloMember} {cells : List String} {within : List InnerSite} {x : Member SitePlace × Bool}
     (h : memberOf prm src f outer m cells within = some x) :
     let ctx := MemberCtx.of prm src f outer m cells within
     x = (ctx.view, ctx.proved) := by

@@ -373,4 +373,228 @@ def Case.wrong (c : Case) : List String := Id.run do
   let bad := cases.flatMap Case.wrong
   unless bad.isEmpty do throw <| IO.userError ("\n".intercalate bad)
 
+/-! ## The reading without the joins
+
+The sites as they were granted before an inner join counted, for the programs
+that lose a layer by it. Each layer is still permitted by what the statements
+access, and with every layer overlapped the machine races. -/
+
+def loopAt (first : SPos) (outer : List SoloMember := []) : SourceSite :=
+  { fn := "main", first, form := .loop, outer }
+
+def runAt (first : SPos) (count : Nat) (outer : List SoloMember := []) : SourceSite :=
+  { fn := "main", first, count, outer }
+
+/-- The site with no join recorded of those inside it. -/
+def unjoined (s : SourceSite) : SourceSite := { s with inner := s.inner.map fun x => { x with joins := [] } }
+
+/-- The sites granted one after another, whether or not they fit. -/
+def Case.granted (c : Case) (bare : List SourceSite) : List SourceSite :=
+  let p := c.program
+  bare.foldl (grant p.code.base.params p.source) []
+
+def iteration : SoloMember := .iteration [1]
+
+/-- The layers of each program without the joins, the outermost first. -/
+def layers : List (Case × List SourceSite) := [
+  (neverAdds, let body := SoloMember.statement [0] [1]
+    [runAt [0] 2, loopAt [1] [body], loopAt [1, 0, 0] [body, iteration]]),
+  (resets, [loopAt [1], loopAt [1, 0, 1] [iteration]]),
+  (besideWrite, [runAt [1, 0, 0] 2, loopAt [1, 0, 1] [.statement [1, 0, 0] [1, 0, 1]]]),
+  (twoLoops, [runAt [1, 0, 0] 2, loopAt [1, 0, 0] [.statement [1, 0, 0] [1, 0, 0]],
+    loopAt [1, 0, 1] [.statement [1, 0, 0] [1, 0, 1]]]),
+  (resetRun, [loopAt [1], runAt [1, 0, 1] 2 [iteration]])]
+
+def Case.unjoinedWrong (c : Case) (bare : List SourceSite) : List String := Id.run do
+  let p := c.program
+  let params := p.code.base.params
+  let granted := c.granted bare
+  let old := granted.map unjoined
+  let mut bad := []
+  unless old.all (sitePermitted params p.source) do bad := bad ++ [s!"{c.name}: a layer refused without the joins"]
+  if granted.all (sitePermitted params p.source) then bad := bad ++ [s!"{c.name}: every layer permitted with the joins"]
+  let started : Started SiteCode := ⟨⟨codeOf p.source, old⟩, {}, EntryStart.formed_empty⟩
+  for (pick, i) in picks.zipIdx do
+    let some steps := traceOf started pick fuel (Machine.start started) | return bad ++ [s!"{c.name}: out of steps"]
+    let some t := steps.getLast? | return bad ++ [s!"{c.name}: no step"]
+    unless races t.post.trace && t.post.members.all (·.2.taken) do
+      bad := bad ++ [s!"{c.name}, schedule {i}: no race without the joins"]
+  return bad
+
+#eval show IO Unit from do
+  let bad := layers.flatMap fun (c, bare) => c.unjoinedWrong bare
+  unless bad.isEmpty do throw <| IO.userError ("\n".intercalate bad)
+
+/-- For a fixed launch, no listed write or read that could cover the access has a
+value in any start of the member. `skipped_listings` says it of one statement's
+accesses, this of any list, as the member's whole view. -/
+theorem skipped_view {c : Started SiteCode} {env : Env} {endpoint pre : Machine SourcePt} {f : Frame SourcePt}
+    {o : StrandId} {n index bound : Nat} {a : Access} {entries : List (FootAccess SitePlace)}
+    (prefixCheck : beforeLaunch c env o n bound (Machine.start c) = some pre)
+    (launch : Launched c env endpoint o n pre f) (skipped : allSkipped c env pre f index a entries = true)
+    {u : FootAccess SitePlace} (mem : u ∈ entries) (external : u.own = false)
+    (writes : a.writes = true → u.use.writes = true) :
+    ∃ q, u.place = some q ∧ ∀ b g, Launched c env endpoint o n b g → ∀ v, ¬ SiteValue c env b g index q v := by
+  unfold allSkipped at skipped
+  have ok := List.all_eq_true.mp skipped u mem
+  rw [ite_eq_left (And.intro external writes)] at ok
+  cases place : u.place with
+  | none => simp [place] at ok
+  | some q =>
+    rw [place] at ok
+    refine ⟨q, rfl, fun b g other v => ?_⟩
+    obtain ⟨rfl, rfl⟩ := launch_unique prefixCheck launch other
+    exact no_value_of_skipsAll (limit := fuel) ok v
+
+#print axioms skipped_view
+
+/-- For each write that a join in a member makes of its copy: whether the whole
+view leaves it uncovered at the launch the prefix check fixes. -/
+def uncovered (c : Started SiteCode) (env : Env) (steps : List Turn) : List Bool :=
+  steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
+    guard (a.kind == .write && !a.place.outsideCopies)
+    let .joining .. := (← t.pre.strand? s).mode | none
+    let k ← t.pre.members.lookup s
+    let (launch, g) ← starts steps s k
+    let view := ((c.code.launchView g.point).member k.index).accesses
+    return (beforeLaunch c env k.origin k.site fuel (Machine.start c)).isSome &&
+      allSkipped c env launch.pre g k.index (t.pre.asCell a) view
+
+/-- Without the joins the outer iteration that adds nothing has no access that
+covers the write its inner join makes. With them each write is covered. -/
+def coverOf (c : Case) (sites : List SourceSite) : Option (List Bool) := do
+  let started : Started SiteCode := ⟨⟨codeOf c.program.source, sites⟩, {}, EntryStart.formed_empty⟩
+  let steps ← traceOf started (fun _ _ => 0) fuel (Machine.start started)
+  return uncovered started taking.unordered steps
+
+#eval show IO Unit from do
+  let sites := oneAdds.program.code.sites
+  let old := coverOf oneAdds (sites.map unjoined)
+  let now := coverOf oneAdds sites
+  unless old == some [false, true] && now == some [false, false] do
+    throw <| IO.userError s!"uncovered writes: without the joins {old}, with them {now}"
+
+/-! ## What is told of a join, and other readings of it -/
+
+/-- What the strand of a member does to the target of each cell of an inner site
+at its join, beside what the reading tells of the join: the kind of each access
+of the target, and whether each told access writes. -/
+def joinsMade (c : SiteCode) (steps : List Turn) : List (Bool × List Bool × List Bool) :=
+  steps.flatMap fun t => (do
+    let st ← t.pre.strand? t.who
+    let .joining ids cls _ := st.mode | none
+    guard (st.pending.isEmpty && !ids.isEmpty)
+    let k ← t.pre.members.lookup ids[0]!
+    let (_, launched) ← t.post.launches.find? (·.1 == (k.origin, k.site))
+    let site ← c.siteAt launched
+    let x ← c.ctxOf? t.pre t.who
+    return (cls.zip (site.cells c.base.params c.base.source)).map fun (cl, d) =>
+      let target := cl.cell.redirectBy st.reach.redirect
+      let made := (stepAccesses t.pre t.post).filterMap fun (s, a) =>
+        if s == t.who && a.place == target then some a.writes else none
+      let told := (x.joinAccesses site.first).filterMap fun a =>
+        if a.place.any (·.place.root == .binding d.root) then some a.use.writes else none
+      (match cl.family with
+        | .op .. => true
+        | .mark _ => false, made, told)).getD []
+
+def Case.joins (c : Case) : Option (List (Bool × List Bool × List Bool)) := do
+  let code := c.program.code
+  let started : Started SiteCode := ⟨code, {}, EntryStart.formed_empty⟩
+  return joinsMade code (← traceOf started (fun _ _ => 0) fuel (Machine.start started))
+
+/-- One read and one write of the target, both told. -/
+def combined : Bool × List Bool × List Bool := (true, [false, true], [false, true])
+
+#eval show IO Unit from do
+  for c in [addsOnce, oneAdds, cancels, ownCell, innerRun] do
+    unless c.joins == some [combined, combined] do throw <| IO.userError s!"{c.name}: joins {c.joins}"
+  -- The one join of `branchHolds` is in the outer iteration that reaches it.
+  unless branchHolds.joins == some [combined] do throw <| IO.userError s!"one branch: joins {branchHolds.joins}"
+  -- The marking statement is told at the launch, and no access is told of the join itself.
+  unless marks.joins == some [(false, [true], []), (false, [], [])] do
+    throw <| IO.userError s!"marks: joins {marks.joins}"
+
+/-- Whether the judgment permits a site with each access its members tell changed. -/
+def Case.permitsAs (c : Case) (s : SourceSite) (change : FootAccess SitePlace → FootAccess SitePlace) :
+    Option Bool := do
+  let p := c.program
+  let params := p.code.base.params
+  let ms := (← s.members params p.source).map fun (m, ok) => ({ m with accesses := m.accesses.map change }, ok)
+  let v ← s.view p.source (ms.map (·.1))
+  return v.permits (judgesOf params p.source ms (s.loops p.source))
+
+def ofRoot (r : String) (a : FootAccess SitePlace) : Bool := a.place.any (·.place.root == .binding r)
+
+-- A join in the binding of the iteration itself is the iteration's own.
+#eval show IO Unit from do
+  let some s := ownCell.program.code.sites.head? | throw <| IO.userError "no outer loop"
+  let r := binderName "s" [1, 0, 0]
+  let shared := fun a : FootAccess SitePlace =>
+    if ofRoot r a && a.place.any (·.here == [1, 0, 1]) then { a with own := false } else a
+  unless ownCell.permitsAs s id == some true && ownCell.permitsAs s shared == some false do
+    throw <| IO.userError "the binding of an iteration read as one shared by all"
+
+-- The inner row does not make the outer iteration's other write an accumulation.
+#eval show IO Unit from do
+  let some s := (resets.granted [loopAt [1], loopAt [1, 0, 1] [iteration]]).head? | throw <| IO.userError "no loop"
+  let some (_, key) := (s.inner.flatMap (·.joins)).head? | throw <| IO.userError "no join recorded"
+  let r := binderName "s" [0]
+  let accumulated := fun a : FootAccess SitePlace =>
+    if ofRoot r a then { a with use := if a.use.writes then .opWrite 0 key true true else .cellRead 0 true } else a
+  unless resets.permitsAs s id == some false && resets.permitsAs s accumulated == some true do
+    throw <| IO.userError "the write beside an inner join read as an accumulation"
+
+-- A run's first member has the run's first statement for its region. The join is
+-- made outside that member.
+#eval show IO Unit from do
+  let code := innerRun.program.code
+  let some x := code.memberCtx? "main" [1, 0] | throw <| IO.userError "no reading of the outer iteration"
+  let paths := (x.joinAccesses [1, 0, 0]).filterMap fun a => a.place.map (·.path)
+  unless paths == [[iteration], [iteration]] &&
+      x.pathAt [1, 0, 0] == [iteration, .statement [1, 0, 0] [1, 0, 0]] do
+    throw <| IO.userError s!"the join of a run is told in {reprStr paths}"
+
+/-- The pairs of accesses of `s` that bar two members of a run, each by whether
+it is a join's. -/
+def barring (c : Case) (s : SourceSite) : Option (List (Bool × Bool)) := do
+  let p := c.program
+  let params := p.code.base.params
+  let ms ← s.members params p.source
+  let [a, b] := ms.map (·.1) | none
+  let J := judgesOf params p.source ms
+  let join := fun x : FootAccess SitePlace => ofRoot (binderName "s" [0]) x && x.place.any fun q =>
+    s.inner.any fun i => i.first == q.here && i.outer == q.path
+  return (a.accesses.flatMap fun x => b.accesses.filterMap fun y =>
+    if pairOk J.separate (fun _ => none) x y then none else some (join x, join y)).eraseDups
+
+#eval show IO Unit from do
+  let find := fun (c : Case) => (layers.find? (·.1.name == c.name)).bind fun (_, bare) => (c.granted bare).head?
+  let some two := find twoLoops | throw <| IO.userError "no run of two loops"
+  let some beside := find besideWrite | throw <| IO.userError "no run beside a write"
+  let some loops := barring twoLoops two | throw <| IO.userError "no view of two loops"
+  let some write := barring besideWrite beside | throw <| IO.userError "no view beside a write"
+  -- Two joins bar each other, and no two statements do.
+  unless loops.contains (true, true) && !loops.contains (false, false) do
+    throw <| IO.userError s!"two loops are barred by {loops}"
+  unless write == [(false, true)] do throw <| IO.userError s!"a write beside a loop is barred by {write}"
+  unless barring twoLoops (unjoined two) == some [] do throw <| IO.userError "two loops barred by their statements"
+
+/-! ## Every reachable launch is permitted -/
+
+-- The check of the listed sites, and what it gives of every execution.
+#eval show IO Unit from do
+  for c in [resets, oneAdds] do
+    unless c.program.code.allPermitted do throw <| IO.userError s!"{c.name}: a listed site is not permitted"
+  let old : SiteCode := ⟨codeOf resets.program.source, resets.granted [loopAt [1], loopAt [1, 0, 1] [iteration]]⟩
+  if old.allPermitted then throw <| IO.userError "both layers beside the other write are permitted"
+
+example (ok : resets.program.code.allPermitted = true) (env : Env) (start : Machine SourcePt) :
+    PermittedLaunches resets.program.code env resets.program.code.judges resets.program.code.launchView start :=
+  SiteCode.permittedLaunches ok env start
+
+example (ok : oneAdds.program.code.allPermitted = true) (env : Env) (start : Machine SourcePt) :
+    PermittedLaunches oneAdds.program.code env oneAdds.program.code.judges oneAdds.program.code.launchView start :=
+  SiteCode.permittedLaunches ok env start
+
 end MemberProbe.InnerJoins

@@ -65,7 +65,8 @@ theorem touchesPart {code : SiteCode} {launch u u' : Machine SourcePt}
     (hit : x.cell.covers (u.standsFor a.place) = true) :
     ∃ q p t, pt = some q ∧ (site.ctx code.base.params code.base.source f m).stmt? p = some t ∧
       ((u.atStatement y v = true ∧ code.touches f q = true ∧
-        ∃ w ∈ (site.ctx code.base.params code.base.source f m).accumulates p t, w.cell = x.index) ∨
+        ((∃ w ∈ (site.ctx code.base.params code.base.source f m).accumulates p t, w.cell = x.index) ∨
+          (site.ctx code.base.params code.base.source f m).JoinsAt p x.index)) ∨
         ∃ b ∈ (site.ctx code.base.params code.base.source f m).statementAccesses p,
           ∃ fn param, b.use = .callWrite x.index fn param) ∧
       ((code.launching? q = none ∧ p = q.pos) ∨

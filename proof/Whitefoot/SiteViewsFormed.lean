@@ -208,6 +208,22 @@ theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree
 
 end EachAccess
 
+/-- What a join's access names: the binding whole, and the cell it is of, if any. -/
+theorem MemberCtx.joinAccess_told (c : MemberCtx) {s : InnerSite} {r key : String} {a : FootAccess SitePlace}
+    (h : a ∈ c.joinAccess s r key) :
+    a.place = some { c.name s.first { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with path := s.outer } ∧
+      a.use.cell? = c.cellOf { place := ⟨.binding r, []⟩ } := by
+  have cell : c.cellOf { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } = c.cellOf { place := ⟨.binding r, []⟩ } := rfl
+  simp only [MemberCtx.joinAccess, cell, List.mem_cons, List.not_mem_nil, or_false] at h
+  rcases h with rfl | rfl <;> refine ⟨rfl, ?_⟩ <;> cases c.cellOf _ <;> rfl
+
+theorem MemberCtx.mem_joinAccesses {c : MemberCtx} {p : SPos} {a : FootAccess SitePlace} (h : a ∈ c.joinAccesses p) :
+    ∃ s ∈ c.within, s.first = p ∧ ∃ d ∈ s.joins, a ∈ c.joinAccess s d.1 d.2 := by
+  obtain ⟨s, hs, h⟩ := List.mem_flatMap.mp h
+  obtain ⟨d, hd, h⟩ := List.mem_flatMap.mp h
+  obtain ⟨mem, at_⟩ := List.mem_filter.mp hs
+  exact ⟨s, mem, beq_iff_eq.mp at_, d, hd, h⟩
+
 namespace CellsTold
 
 variable {cells : List String}
@@ -314,11 +330,21 @@ theorem told_all {l : List (FootAccess SitePlace)} (h : CellsTold cells l) :
   | [] => h
   | x :: xs => told_all (told x h) xs
 
+theorem joinAccesses (bindings : c.through = false) : CellsTold c.cells (c.joinAccesses p) := by
+  intro a ha i hi
+  obtain ⟨s, _, _, d, _, ha⟩ := MemberCtx.mem_joinAccesses ha
+  obtain ⟨place, cell⟩ := c.joinAccess_told ha
+  rw [cell] at hi
+  obtain ⟨r, listed, root⟩ := cellOf_listed c bindings hi
+  have root : SRoot.binding d.1 = .binding r := root
+  cases root
+  exact ⟨d.1, _, listed, place, rfl, rfl, rfl⟩
+
 theorem statementAccesses (bindings : c.through = false) : CellsTold c.cells (c.statementAccesses p) := by
   unfold MemberCtx.statementAccesses
   split
   · exact EachAccess.append (told_all (EachAccess.treeAccesses p (holds c bindings) _ true _) _)
-      (EachAccess.map fun _ => access c c.member.region bindings rfl _)
+      (EachAccess.append (EachAccess.map fun _ => access c c.member.region bindings rfl _) (joinAccesses c p bindings))
   · exact EachAccess.unresolved (holds c bindings)
 
 theorem accesses (bindings : c.through = false) : CellsTold c.cells c.accesses :=
@@ -338,7 +364,7 @@ end CellsTold
 /-- Each access a member's view tells as one of a cell is of the binding given
 under that number. -/
 theorem memberOf_cellsTold {prm : RowParams} {src : Source} {f : SourceFn} {outer : List SoloMember} {m : SoloMember}
-    {cells : List String} {within : List (List SoloMember)} {x : Member SitePlace × Bool} (h : memberOf prm src f outer m cells within = some x) :
+    {cells : List String} {within : List InnerSite} {x : Member SitePlace × Bool} (h : memberOf prm src f outer m cells within = some x) :
     CellsTold cells x.1.accesses := by
   have view : CellsTold cells (MemberCtx.of prm src f outer m cells within).view.accesses :=
     EachAccess.append (CellsTold.accesses (MemberCtx.of prm src f outer m cells within) rfl)
