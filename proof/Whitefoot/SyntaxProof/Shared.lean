@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxStatements
+module
+
+public import Whitefoot.SyntaxStatements
 
 /-!
 # Lemmas more than one piece of part L2's proofs needs
@@ -10,6 +12,9 @@ its range. With them, the proof of `ConditionalFormsNeverCompete`, which the
 kernel evaluates. `research/investigations/spec-redesign/LEAN-L2.md`, "The
 pieces of the proofs", names what each piece proves.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,10 @@
-import Whitefoot.SafetyProof.LaunchBindings
-import Whitefoot.CallProof.MemberStart
+module
+
+public import Whitefoot.SafetyProof.LaunchBindings
+public import Whitefoot.CallProof.MemberStart
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 

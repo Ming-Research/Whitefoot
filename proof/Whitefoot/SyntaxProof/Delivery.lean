@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.DeliveryTrees
+module
+
+public import Whitefoot.SyntaxProof.DeliveryTrees
 
 /-!
 # The proof that GIVE-1's recursion is its path judgment
@@ -13,6 +15,9 @@ module joins the two over the walks of `SyntaxProof/DeliveryWalk.lean`.
 `research/investigations/spec-redesign/LEAN-L2.md`, "The pieces of the
 proofs", names every piece's statements and premises.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

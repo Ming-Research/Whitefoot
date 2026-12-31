@@ -1,15 +1,17 @@
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.OwnProofs.CallCover
-import Whitefoot.OwnProofs.CallEntry
-import Whitefoot.OwnProofs.CreationTrail
-import Whitefoot.OwnProofs.ExitActs
-import Whitefoot.OwnProofs.HandleMoves
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.OwnProofs.StateRuns
-import Whitefoot.OwnProofs.StatementBindingsTyped
-import Whitefoot.OwnProofs.StrandJoins
-import Whitefoot.OwnProofs.TypedHandles
+module
+
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.OwnProofs.CallCover
+public import Whitefoot.OwnProofs.CallEntry
+public import Whitefoot.OwnProofs.CreationTrail
+public import Whitefoot.OwnProofs.ExitActs
+public import Whitefoot.OwnProofs.HandleMoves
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.OwnProofs.StateRuns
+public import Whitefoot.OwnProofs.StatementBindingsTyped
+public import Whitefoot.OwnProofs.StrandJoins
+public import Whitefoot.OwnProofs.TypedHandles
 
 /-!
 # The handles a machine holds name objects of their types
@@ -27,6 +29,9 @@ object reads its state.
 (`HandleMoves.Moves`), and `Typed.passed` gives what the machine before a step
 says at the types of the frames after it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleTypes

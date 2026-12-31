@@ -1,8 +1,13 @@
-import Whitefoot.CallProof.Incoming
-import Whitefoot.DescribeProof.SuppliedEntry
-import Whitefoot.DescribeStatements.SuppliedOperands
+module
+
+public import Whitefoot.CallProof.Incoming
+public import Whitefoot.DescribeProof.SuppliedEntry
+public import Whitefoot.DescribeStatements.SuppliedOperands
 
 /-! # From the operands to the actual entry roots and back -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof.Incoming
 

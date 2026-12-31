@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.FormalsApart
-import Whitefoot.DescribeProof.HeldReferences.Acts
-import Whitefoot.DescribeProof.HeldReferences.Runs
-import Whitefoot.DescribeProof.HeldReferences.Settle
-import Whitefoot.DescribeProof.VersionsKept
+module
+
+public import Whitefoot.DescribeProof.FormalsApart
+public import Whitefoot.DescribeProof.HeldReferences.Acts
+public import Whitefoot.DescribeProof.HeldReferences.Runs
+public import Whitefoot.DescribeProof.HeldReferences.Settle
+public import Whitefoot.DescribeProof.VersionsKept
 
 /-!
 # The edges between two points
@@ -12,6 +14,9 @@ followed by (`actsKept_of`). A point whose state adds values and facts to
 that of the edge keeps each reference its target (`lasts_measured`), and so does a change
 others make while the activation stands at a point (`lasts_settled`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

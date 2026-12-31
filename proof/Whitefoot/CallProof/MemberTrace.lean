@@ -1,8 +1,10 @@
-import Whitefoot.CallProof.Launches
-import Whitefoot.CallProof.AccessCauses
-import Whitefoot.ConcurrencyProof.StrandTrace
-import Whitefoot.ContextParts
-import Whitefoot.ConcurrencyProof.RunningFrames
+module
+
+public import Whitefoot.CallProof.Launches
+public import Whitefoot.CallProof.AccessCauses
+public import Whitefoot.ConcurrencyProof.StrandTrace
+public import Whitefoot.ContextParts
+public import Whitefoot.ConcurrencyProof.RunningFrames
 
 /-!
 # Following the launch chosen for a trace access [PAR-1]
@@ -11,6 +13,9 @@ The last step of the original path can introduce a race. Its accesses all
 belong to one strand. Keep that boundary in the trace when following the
 path chosen by `denotesAt`, even if its last step is a different one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

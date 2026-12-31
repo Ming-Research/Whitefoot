@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.HandleOrder
-import Whitefoot.ConcurrencyProof.MemberCleanup
+module
+
+public import Whitefoot.ConcurrencyProof.HandleOrder
+public import Whitefoot.ConcurrencyProof.MemberCleanup
 
 /-!
 # What a step does with an object, judged at the machine it is taken from (#1958)
@@ -14,6 +16,9 @@ handle, but for two that both owe its cleanup.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberObjects

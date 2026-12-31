@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.ReplayRows
-import Whitefoot.ConcurrencyProof.ReplayEdits
-import Whitefoot.ConcurrencyProof.ReplayCleanup
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.WalkOrder
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayRows
+public import Whitefoot.ConcurrencyProof.ReplayEdits
+public import Whitefoot.ConcurrencyProof.ReplayCleanup
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.WalkOrder
 
 /-! # The storage relation inside one paired step (#1615)
 
@@ -25,6 +27,9 @@ record and walk on both sides. `Stage.start` opens a stage from
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayKeep

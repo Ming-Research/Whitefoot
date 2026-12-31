@@ -1,10 +1,15 @@
-import Whitefoot.CallProof.IncomingPaths
-import Whitefoot.Prelude.LinkedPoints
-import Whitefoot.DescribeStatements.Premises
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.ViewsAgree
+module
+
+public import Whitefoot.CallProof.IncomingPaths
+public import Whitefoot.Prelude.LinkedPoints
+public import Whitefoot.DescribeStatements.Premises
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.ViewsAgree
 
 /-! # One supplied entry for the path, declaration and waiting proofs -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof.Incoming
 

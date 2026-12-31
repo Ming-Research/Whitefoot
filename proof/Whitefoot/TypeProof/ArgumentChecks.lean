@@ -1,6 +1,11 @@
-import Whitefoot.TypeProof.WrittenUses
+module
+
+public import Whitefoot.TypeProof.WrittenUses
 
 /-! # Conditional composition of the FN-2 and FN-3 checks -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

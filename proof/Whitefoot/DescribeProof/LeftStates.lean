@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.Carried
-import Whitefoot.DescribeProof.Expressions.ActsRead
-import Whitefoot.DescribeProof.Forms.Held
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Carried
+public import Whitefoot.DescribeProof.Expressions.ActsRead
+public import Whitefoot.DescribeProof.Forms.Held
 
 /-!
 # The state an atomic statement leaves is judged where it leaves it (#2011)
@@ -11,6 +13,9 @@ and judges the invariants of the state's type of it (`typeInvariantRejections`,
 `left_judged`). So the value the store holds at the root's place at that arrival
 meets those invariants (`left_met`) [SHARE-2, INV-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

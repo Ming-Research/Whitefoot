@@ -1,5 +1,7 @@
-import Whitefoot.ReadRecords.ItemsProof
-import Whitefoot.ReadRecords.GraphsProof
+module
+
+public import Whitefoot.ReadRecords.ItemsProof
+public import Whitefoot.ReadRecords.GraphsProof
 
 /-!
 # The program read from a build's input is in the source format (GRAM-2)
@@ -7,6 +9,9 @@ import Whitefoot.ReadRecords.GraphsProof
 `readProgram_format` has no hypothesis, and `source_unread` says what a
 source record can leave unread.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

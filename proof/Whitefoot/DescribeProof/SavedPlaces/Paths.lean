@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.SavedPlaces.Part
-import Whitefoot.DescribeProof.HeldReferences.Typed
-import Whitefoot.StateProof.Header.Windows
-import Whitefoot.StateProof.Header.WrittenPlaces
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Part
+public import Whitefoot.DescribeProof.HeldReferences.Typed
+public import Whitefoot.StateProof.Header.Windows
+public import Whitefoot.StateProof.Header.WrittenPlaces
 
 /-!
 # One path in the store and in a version [REF-1]
@@ -13,6 +15,9 @@ indices and end at one type (`tags_same`). A walk of a typed value goes through 
 map (`StateLaws.parts_unmapped`), so each index it takes is of a sequence that is
 long enough.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

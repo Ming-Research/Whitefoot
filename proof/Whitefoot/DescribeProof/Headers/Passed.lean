@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.HeaderReads
-import Whitefoot.DescribeProof.Headers.Present
-import Whitefoot.DescribeProof.VersionsKept
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.HeaderReads
+public import Whitefoot.DescribeProof.Headers.Present
+public import Whitefoot.DescribeProof.VersionsKept
 
 /-!
 # A listed version at the states an edge makes (part L8, #2265)
@@ -14,6 +16,9 @@ import Whitefoot.DescribeProof.VersionsKept
   the store that are not all of the root (`header_split`). Over a back edge the
   version on entering is the one the header's last visit had.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

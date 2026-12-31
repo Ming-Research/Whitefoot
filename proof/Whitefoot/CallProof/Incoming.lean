@@ -1,14 +1,19 @@
-import Whitefoot.DescribeProof.EntrySteps
-import Whitefoot.OwnProofs.CallCover
-import Whitefoot.CallProof.Climb
-import Whitefoot.SourceRowsRealize
-import Whitefoot.SuppliedSites
+module
+
+public import Whitefoot.DescribeProof.EntrySteps
+public import Whitefoot.OwnProofs.CallCover
+public import Whitefoot.CallProof.Climb
+public import Whitefoot.SourceRowsRealize
+public import Whitefoot.SuppliedSites
 
 /-! # The incoming edge of a supplied call
 
 Keep the written site for judgment. The caller's token selects the executed
 instance. The same control that installs its arguments gives the destination
 and the point where the caller continues. -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof.Incoming
 

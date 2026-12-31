@@ -1,7 +1,9 @@
-import Whitefoot.ObligationProblem.Translate
-import Whitefoot.ObligationProblem.LeafProof
-import Whitefoot.ObligationProblem.TheoryProof
-import Whitefoot.RelSubstitution
+module
+
+public import Whitefoot.ObligationProblem.Translate
+public import Whitefoot.ObligationProblem.LeafProof
+public import Whitefoot.ObligationProblem.TheoryProof
+public import Whitefoot.RelSubstitution
 
 /-!
 # A term's translation has its value
@@ -12,6 +14,9 @@ holds the integers of the value the frame binds the name to. Under it the
 translation of a term has the term's value wherever it has one, and the
 literals the translation asks for (`Res.need`) give it one (`termTr_den`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

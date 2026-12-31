@@ -1,8 +1,13 @@
-import Whitefoot.SafetyProof.MemberEntry
-import Whitefoot.CallProof.MemberTrace
-import Whitefoot.CallProof.MemberStart
-import Whitefoot.ConcurrencyProof.LaunchAccesses
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.SafetyProof.MemberEntry
+public import Whitefoot.CallProof.MemberTrace
+public import Whitefoot.CallProof.MemberStart
+public import Whitefoot.ConcurrencyProof.LaunchAccesses
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof

@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.MemberJoins
-import Whitefoot.RowPrefix
+module
+
+public import Whitefoot.OwnProofs.MemberJoins
+public import Whitefoot.RowPrefix
 
 /-!
 # The operations before a row's final control
@@ -7,6 +9,9 @@ import Whitefoot.RowPrefix
 The two machines record the same events and count the same claims.
 Only the frames and the numbering of turns differ.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

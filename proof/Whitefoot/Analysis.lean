@@ -1,4 +1,6 @@
-import Whitefoot.Terminals
+module
+
+public import Whitefoot.Terminals
 
 /-!
 # The strong-LL(2) analysis of the grammar (GRAM-1)
@@ -16,6 +18,9 @@ terminal indices: whether it holds the empty string, the mask of its
 one-terminal strings, and for each first terminal the mask of the second
 terminals of its two-terminal strings.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

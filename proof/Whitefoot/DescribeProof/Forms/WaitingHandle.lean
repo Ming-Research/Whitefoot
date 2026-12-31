@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.Began
-import Whitefoot.DescribeProof.Forms.BeginReplay
-import Whitefoot.DescribeProof.Forms.ObjectEnd
-import Whitefoot.DescribeProof.Forms.Waiting
-import Whitefoot.DescribeProof.Others.Begun
+module
+
+public import Whitefoot.DescribeProof.Forms.Began
+public import Whitefoot.DescribeProof.Forms.BeginReplay
+public import Whitefoot.DescribeProof.Forms.ObjectEnd
+public import Whitefoot.DescribeProof.Forms.Waiting
+public import Whitefoot.DescribeProof.Others.Begun
 
 /-!
 # The targets and bindings at the machine that tests a guard (part L8, #2123)
@@ -10,6 +12,9 @@ import Whitefoot.DescribeProof.Others.Begun
 The waiting strand has taken no row since the begin. Other steps
 preserve both the local inputs of each handle and the new references.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

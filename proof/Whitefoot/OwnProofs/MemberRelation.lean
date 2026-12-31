@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.MemberSource
-import Whitefoot.OwnProofs.RunStops
+module
+
+public import Whitefoot.OwnProofs.MemberSource
+public import Whitefoot.OwnProofs.RunStops
 
 /-!
 # The relation read in order gives the relation of the run
@@ -9,6 +11,9 @@ group (`RealizesProgram`). The check the simulation asks of a row
 (`RowsAt`) follows from it, and with it that the run reads the execution
 (`Ordered`). The parts of the relation then pass to the machines of the run.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

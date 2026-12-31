@@ -1,5 +1,7 @@
-import Whitefoot.CarriedLimitPaths
-import Whitefoot.CarriedLimitGraph
+module
+
+public import Whitefoot.CarriedLimitPaths
+public import Whitefoot.CarriedLimitGraph
 
 /-!
 # The graph's paths are INV-2's
@@ -10,6 +12,9 @@ invariants out and changes nothing else (`rootHits_restrict`), and the table
 of the graph without subscript costs counts the ways of the rule
 (`ways_spec`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

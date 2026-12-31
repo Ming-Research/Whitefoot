@@ -1,5 +1,7 @@
-import Whitefoot.StateCallsAgree
-import Whitefoot.Judge
+module
+
+public import Whitefoot.StateCallsAgree
+public import Whitefoot.Judge
 
 /-!
 # An accepted row names the lengths its regions lie by (parts L6 and L8)
@@ -11,6 +13,9 @@ of it, and a write entry of any measure but the length of a window.
 `rowLengths` gives both of the regions the setting has for the function, so
 that EFF-5 compared the length a region lies by with every write of the call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

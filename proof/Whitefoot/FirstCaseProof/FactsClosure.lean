@@ -1,4 +1,6 @@
-import Whitefoot.FirstCaseProof.FactsPart5
+module
+
+public import Whitefoot.FirstCaseProof.FactsPart5
 
 /-! # Coverage checks for the first concurrent case
 
@@ -6,6 +8,9 @@ The kernel checks the ready strands of each normalized machine with its
 arrival records and witnesses, and all its outgoing edges, in parts
 (`FactsParts.lean`) joined here.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.ArrivalReads
-import Whitefoot.DescribeProof.Forms.HeldSlots
-import Whitefoot.DescribeProof.Forms.Made
-import Whitefoot.DescribeProof.Forms.RootNames
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.OwnProofs.ExitHolding
+module
+
+public import Whitefoot.DescribeProof.ArrivalReads
+public import Whitefoot.DescribeProof.Forms.HeldSlots
+public import Whitefoot.DescribeProof.Forms.Made
+public import Whitefoot.DescribeProof.Forms.RootNames
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.OwnProofs.ExitHolding
 
 /-!
 # The end of a row that makes or shares an object (part L8, #2123)
@@ -18,6 +20,9 @@ machine's store differs from the arrival's: the object is new, so no root of the
 state is placed there and no reference names it (`created_taken`). After a share
 the two stores are the same (`shared_taken`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

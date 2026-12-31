@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.InputDeclState
-import Whitefoot.TypeProof.ExpansionReads
+module
+
+public import Whitefoot.TypeProof.InputDeclState
+public import Whitefoot.TypeProof.ExpansionReads
 
 /-! # The argument reports of a module's input (#1660): shared reads
 
@@ -15,6 +17,9 @@ premises of one module (`Prem`) and the two readers that look names up alone,
 * `InputArgumentRefine`: `entryFaults` and `rawArgsOf`.
 
 `InputArgumentCompose` joins the ten. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.CallCover
+module
+
+public import Whitefoot.OwnProofs.CallCover
 
 /-!
 # The structural entries of a row through a call
@@ -10,6 +12,9 @@ range, which gives no place below its elements and is formed from an
 aggregate. The proof of a call and the proof that an activation's entries
 only narrow (`Narrowing.lean`) both rest on it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StructuralRow

@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.OtherRoots
+module
+
+public import Whitefoot.OwnProofs.OtherRoots
 
 /-!
 # What a run leaves of a binding no frame can name (#1890)
@@ -14,6 +16,9 @@ Nothing such an activation holds is therefore released when the member ends.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over part L4's relation and part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace UnnamedRoots

@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialMemberClose
-import Whitefoot.ConcurrencyProof.SerialMemberShared
-import Whitefoot.ConcurrencyProof.SerialRowShared
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberClose
+public import Whitefoot.ConcurrencyProof.SerialMemberShared
+public import Whitefoot.ConcurrencyProof.SerialRowShared
 
 /-!
 # A member's call, return to a caller and tail transfer
@@ -17,6 +19,9 @@ The member's row in `n` may end in another control of the kind than the run
 `varied`'s, since it read its own copies. The two leave the member the same
 frames and owed steps, for the two runs do (`RowTwins`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMemberCalls
 
