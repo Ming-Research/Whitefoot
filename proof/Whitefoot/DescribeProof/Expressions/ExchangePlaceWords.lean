@@ -35,21 +35,92 @@ private theorem ranged {base : Held} {fuel : Nat} {step : Tree} {rest : List Tre
   | owned _ => cases ok
   | ref | range => exact ok
 
-theorem place_ran (keys : rd.key = prm.key src) (atoms : ∀ m < n, AtomWords Q r prm src act rd m)
+private theorem split_steps {front back : List Tree} {depth j : Nat} {name : String}
+    {acts : List (Act (R.setting program))} {path : SPath}
+    (given : stepsActs rd name depth j (front ++ back) = some (acts, path)) :
+    ∃ as bs p q f i, acts = as ++ bs ∧ stepsActs rd name depth j front = some (as, p) ∧
+      stepsActs rd name f i back = some (bs, q) := by
+  induction front generalizing depth j acts path with
+  | nil =>
+    cases depth with
+    | zero => rw [stepsActs] at given; cases given
+    | succ d => exact ⟨[], acts, [], path, _, _, rfl, by rw [stepsActs], given⟩
+  | cons step front ih =>
+    cases depth with
+    | zero => rw [stepsActs] at given; cases given
+    | succ d =>
+      rw [List.cons_append, stepsActs] at given
+      rw [stepsActs]
+      split at given
+      · rename_i o a more kids
+        split at given
+        · rename_i test
+          split at given
+          · cases given
+          · rename_i key
+            split at given
+            · rename_i left x right tail one two
+              cases given
+              obtain ⟨as,bs,p,q,f,i,rfl,h,g⟩ := ih two
+              exact ⟨left ++ as, bs, .index x :: p, q, f, i, (List.append_assoc ..).symm,
+                by rw [ite_eq_left test,one,h], g⟩
+            · cases given
+        · rename_i test
+          split at given
+          · cases given
+          · cases given
+          · rename_i part other wild
+            obtain ⟨⟨as,tail⟩,next,eq⟩ := Option.map_eq_some_iff.1 given
+            cases eq
+            obtain ⟨a,b,p,q,f,i,rfl,h,g⟩ := ih next
+            refine ⟨a,b,part :: p,q,f,i,rfl,?_,g⟩
+            rw [h]
+            split <;> grind
+      · cases given
+
+private theorem keep_step {front rest xs suffix : List Tree} {step : Tree}
+    (eq : front ++ step :: rest = xs ++ suffix) (outside : step ∉ suffix) :
+    ∃ ys, xs = front ++ step :: ys ∧ rest = ys ++ suffix := by
+  rcases List.append_eq_append_iff.mp eq with ⟨mid, left, right⟩ | ⟨mid, left, right⟩
+  · cases mid with
+    | nil => simp at right; exact (outside (by rw [← right]; simp)).elim
+    | cons y ys =>
+      simp only [List.cons_append, List.cons.injEq] at right
+      exact ⟨ys, by rw [left, right.1], right.2⟩
+  · exact (outside (by rw [right]; simp)).elim
+
+theorem place_prefix (keys : rd.key = prm.key src) (atoms : ∀ m < n, AtomWords Q r prm src act rd m)
     {fuel : Nat} (le : fuel ≤ n) {depth : Nat} {name : String} {p : Tree} {at_ : PlaceAt}
     {acts : List (Act (R.setting program))} (found : placeActs rd name depth p = some (acts, at_))
+    {base : Tree} {suffix : List Tree} (cut : p.kids = base.kids ++ suffix)
+    (plainEnd : ∀ step ∈ suffix, hasNode step.kids "range_tail" = false ∧
+      ∀ t, step.kids ≠ [.leaf t])
     {k : KeyedPlace → Row Q}
-    (ok : execRow r (withPlace prm src act rd.names (fuel + 1) p k) s acc = .ok t evs c) :
-    ReachedAt act acts r s t evs c k := by
+    (ok : execRow r (withPlace prm src act rd.names (fuel + 1) base k) s acc = .ok t evs c) :
+    ∃ as bs path f i, acts = as ++ bs ∧ stepsActs rd name f i suffix = some (bs,path) ∧
+      ReachedAt act as r s t evs c k := by
   cases depth with
   | zero => rw [placeActs] at found; cases found
   | succ depth =>
     obtain ⟨x, root, path, kids, scope, ways⟩ := place_cases found
-    rw [withPlace_steps kids scope] at ok
+    obtain ⟨ys,shape,eq⟩ := keep_step (front := []) (step := .node "pbase" [.leaf x])
+      (rest := path) (kids.symm.trans cut) (fun mem => (plainEnd _ mem).2 x rfl)
+    rw [withPlace_steps shape scope] at ok
     rcases ways with ⟨fl, gives, _⟩ | ⟨tok, step, rest, as, rfl, one, gives, rfl, _⟩ |
-      ⟨above, step, rest, run, as, made, tail, rfl, plain, _, borrows, formed, gives, rfl, _⟩
-    · exact steps keys atoms fuel le _ _ _ _ _ _ gives _ _ _ _ ok
-    · exact referent keys atoms le gives one ok
+      ⟨above, step, rest, run, as, made, tail, rfl, plain, rangeStep, borrows, formed, gives, rfl, _⟩
+    · rw [eq] at gives
+      obtain ⟨a,b,_,q,f,i,rfl,g,h⟩ := split_steps gives
+      exact ⟨a,b,q,f,i,rfl,h,steps keys atoms fuel le _ _ _ _ _ _ g _ _ _ _ ok⟩
+    · obtain ⟨more,rfl,rfl⟩ := keep_step (front := []) (step := step) (rest := rest) eq
+        (fun mem => (plainEnd _ mem).2 tok one)
+      obtain ⟨a,b,_,q,f,i,rfl,g,h⟩ := split_steps gives
+      exact ⟨_,b,q,f,i,rfl,h,referent keys atoms le g one ok⟩
+    obtain ⟨more,rfl,rfl⟩ := keep_step eq (fun mem => by
+      have no := (plainEnd _ mem).1
+      rw [rangeStep] at no
+      cases no)
+    obtain ⟨a,b,_,q,f,i,rfl,g,h⟩ := split_steps gives
+    refine ⟨as ++ a,b,q,f,i,(List.append_assoc ..).symm,h,?_⟩
     cases depth with
     | zero => rw [runActs] at formed; cases formed
     | succ depth =>
@@ -80,7 +151,7 @@ theorem place_ran (keys : rd.key = prm.key src) (atoms : ∀ m < n, AtomWords Q 
             rw [range'] at no
             cases no
       rw [withSteps_ranged simple.steps ends] at ok
-      obtain ⟨u, h, left, more, lt, initial, next⟩ := base keys atoms le simple ok
+      obtain ⟨u, h, left, more, lt, initial, next⟩ := ExchangeWords.base keys atoms le simple ok
       have range := ranged (rd := rd) next
       cases left with
       | zero => rw [withRangeStep_zero, execRow] at range; cases range
@@ -91,10 +162,21 @@ theorem place_ran (keys : rd.key = prm.key src) (atoms : ∀ m < n, AtomWords Q 
         cases left with
         | zero => rw [withElement_zero, execRow] at last; cases last
         | succ left =>
-          obtain ⟨w, result, events, final, done⟩ := element keys (fun m hm => atoms m (by omega)) gives last
+          obtain ⟨w, result, events, final, done⟩ := element keys (fun m hm => atoms m (by omega)) g last
           refine ⟨w, result, events, ?_, done⟩
           rw [List.append_assoc bs ls us]
           exact ((initial.append both).append (forming parts.forms)).append final
+
+theorem place_ran (keys : rd.key = prm.key src) (atoms : ∀ m < n, AtomWords Q r prm src act rd m)
+    {fuel : Nat} (le : fuel ≤ n) {depth : Nat} {name : String} {p : Tree} {at_ : PlaceAt}
+    {acts : List (Act (R.setting program))} (found : placeActs rd name depth p = some (acts, at_))
+    {k : KeyedPlace → Row Q}
+    (ok : execRow r (withPlace prm src act rd.names (fuel + 1) p k) s acc = .ok t evs c) :
+    ReachedAt act acts r s t evs c k := by
+  obtain ⟨as,bs,path,f,i,rfl,tail,ran⟩ := place_prefix keys atoms le found
+    (base := p) (suffix := []) (List.append_nil _).symm (by simp) ok
+  cases f <;> rw [stepsActs] at tail <;> cases tail
+  simpa using ran
 
 /-- Evaluate the walk with an immediate return so its end store is
 exactly the store before the two exchange reads. -/

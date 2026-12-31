@@ -55,7 +55,7 @@ def AtomWords (Q : Type) (r : StrandReach) (prm : RowParams) (src : Source)
     ∀ s u es h, Walks (Q := Q) r s (withAtom prm src act rd.names fuel a)
       (.gives u es h) → (∃ z, h = .owned (.int 64 false z)) → ExchangeWords act s u as
 
-private theorem run_ran {sub : Option Subscript} {base : Held} {lo hi : Held} {k : Held → Row Q}
+theorem run_ran {sub : Option Subscript} {base : Held} {lo hi : Held} {k : Held → Row Q}
     (ok : execRow r (withRun sub base lo hi k)
       s acc = .ok t evs c) : ∃ run more, execRow r (k run) s more = .ok t evs c := by
   unfold withRun at ok

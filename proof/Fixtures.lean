@@ -531,6 +531,7 @@ import Fixtures.ExchangeSlots
 import Fixtures.ExchangePrefix
 import Fixtures.ExchangeProjection
 import Fixtures.ExchangeOffsets
+import Fixtures.ExchangeWalks
 import Fixtures.SelectionPlacesTesting
 import Fixtures.SelectionTaken
 import Fixtures.ClauseReadCounterexamples
