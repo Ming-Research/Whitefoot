@@ -58,7 +58,7 @@ theorem visitUntil_value {f : Frame SourcePt} {i : Nat} {v : Valuation}
     (reads : ∀ j o, q.offsets[j]? = some o → q.localOffset o = true →
       o.isRead = true ∧ final[j]?.join = some (v (.at j))) :
     SiteValue c env m f i q v := by
-  let initial := (ledgerAt c env m).step c.code.base.params c.code.base.source m (.strand f.act.1) birth
+  let initial := (ledgerAt c env m).step c.code m (.strand f.act.1) birth
   obtain ⟨here, result, path⟩ := visitUntil_sound (birth := birth) (initial := initial) .start steps
   refine ⟨fixed, y, birth, last, final, born, result, path, here, ?_⟩
   intro j o atIndex localRead
