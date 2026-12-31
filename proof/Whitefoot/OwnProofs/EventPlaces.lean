@@ -931,6 +931,36 @@ theorem target_apart (J : EventJudged c a (.update p f args ws)) (take : targetC
   refine Bool.eq_false_iff.mpr fun yes => ?_
   simp [yes] at here
 
+/-- Taking the target leaves the reads of every later key disjoint from it,
+including reads made to form the operand. -/
+theorem target_key_apart (J : EventJudged c a (.update p f args ws)) (take : targetConsumed c p = true)
+    {x : Arg Ty} (hx : x ∈ args) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q) :
+    ∀ s ∈ laterKeyReads c a q, ∀ l ∈ resolve a p, ∀ r ∈ s.locs,
+      overlapsLoc c.tc c.proves l r = false := by
+  have one := List.all_eq_true.mp (laterArgumentChecks take J.later).2 x hx
+  cases x with
+  | ref t =>
+    simp [FirstEvent.argPlace] at hq
+    subst t
+    simpa using one
+  | own v =>
+    cases v <;> simp [FirstEvent.argPlace, FirstEvent.leafPlace] at hq
+    subst q
+    simpa using one
+
+/-- The same comparison holds for every actual byte and every read
+that forms its operand, even when an occurrence contributes no bytes. -/
+theorem target_origin_apart (J : EventJudged c a (.update p f args ws))
+    (take : targetConsumed c p = true) {x : Arg Ty} (hx : x ∈ args)
+    {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q)
+    {i : Sym} (key : .key i ∈ (writtenSteps c q).2) (kw : ReadWidths) :
+    ∀ s ∈ originAccesses kw c a i, ∀ l ∈ resolve a p, ∀ r ∈ s.locs,
+      overlapsLoc c.tc c.proves l r = false := by
+  intro s hs l hl r hr
+  obtain ⟨t, ht, _, locs, _⟩ := originAccesses_listed (kw := kw) c a i s hs
+  have mem : t ∈ laterKeyReads c a q := List.mem_flatMap.mpr ⟨.key i, key, ht⟩
+  exact target_key_apart J take hx hq t mem l hl r (locs.symm ▸ hr)
+
 /-- A reference a key of an argument is read through is valid before the update,
 and a consumed target is not at or above one of its locations. -/
 theorem key_outlives (J : EventJudged c a (.update p f args ws)) (take : targetConsumed c p = true)
@@ -938,7 +968,7 @@ theorem key_outlives (J : EventJudged c a (.update p f args ws)) (take : targetC
     (ref : KeyRef c q k) : ∀ l ∈ resolve a p, ∀ r ∈ resolve a (keyPlace k),
       mayPrefixOrSelf c.tc c.proves l r = false := by
   have later := J.later
-  simp only [laterArgumentRejections, take, ↓reduceIte] at later
+  have later := (laterArgumentChecks take later).1
   obtain ⟨g, found, valid⟩ := args_keys later x hx q hq k ref
   obtain ⟨before, apart⟩ := RowEditAccess.takes_survive _ _ _ _ _ g found valid
   intro l hl r hr

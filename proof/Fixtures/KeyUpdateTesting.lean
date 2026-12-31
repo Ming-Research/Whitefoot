@@ -59,11 +59,15 @@ private def progress (x : String) :=
    data.overlaps a.place, (after.get? a.place).isSome]
 
 #eval expectEq "the target and later map argument are distinct"
-  (["data", "other"].map checks) (List.replicate 2 (List.replicate 8 true))
+  (["data", "other"].map checks) [[true,true,false,true,true,true,true,false], List.replicate 8 true]
 
 #eval expectEq "the page's length word disappears only under the taken target"
   (["data", "other"].map progress) [[true, true, true, false], [true, true, false, true]]
 
+
+#eval expectEq "a copy target leaves its descriptor readable"
+  (laterArgumentRejections { ctx "data" with tc := { tc with copy := fun _ => true } }
+    live update).isEmpty true
 
 private def take : Access := { kind := .consume, place := data, updateTarget := true }
 -- Start at the cut after evaluating the literal page index.
@@ -127,9 +131,9 @@ private theorem ordinaryNames :
     machineName "old" = false ∧ machineName "seen" = false := by decide +kernel
 
 -- The hypotheses used for later arguments hold at the reached node.
-private theorem judged : EventJudged cx st update := by
-  apply EventJudged.of_node (tc := tc) (pr := pr) (prog := [caller "data", keep])
-    (fn := 0) (j := 0) (b := caller "data") (node := nd [update] [1])
+private theorem judged : EventJudged (ctx "other") st update := by
+  apply EventJudged.of_node (tc := tc) (pr := pr) (prog := [caller "other", keep])
+    (fn := 0) (j := 0) (b := caller "other") (node := nd [update] [1])
     (input := st) (pre := []) (post := []) (e := update) <;> try rfl
   decide +kernel
 
@@ -143,16 +147,15 @@ private theorem targetOverlap : (∀ l ∈ resolve st (B "data"), ∀ r ∈ reso
   exact target_apart (p := B "data") (f := 1) (args := [.own (bare entry)]) (ws := [])
     judged rfl (x := .own (bare entry)) List.mem_cons_self rfl
 
--- Even at a judged update, matching the attempted descriptor read
--- after a marked take does not give separation or progress.
+-- The failed attempt is now excluded by the judgment.
 private theorem missingSeparation :
-    EventJudged cx st update ∧ targetConsumed cx (B "data") = true ∧
+    ¬ EventJudged cx st update ∧ targetConsumed cx (B "data") = true ∧
     RowAdvance {} (prefixRow "data") before take prior (next "data") after ∧
     (trace "data")[1]? = some (extent "data") ∧
     (next "data").attempt {} = .access (acc "data") none ∧
     accessMatches tc val before after act [data] (acc "data") (extent "data") = true ∧
     accessHeld cx val before after rt act prior (acc "data") (extent "data") = true ∧
     data.overlaps (acc "data").place = true ∧ ¬ (next "data").StartsDefined {} after :=
-  ⟨judged, rfl, took _, rfl, rfl, rfl, rfl, targetOverlap.2.2.2, stopped⟩
+  ⟨fun h => by have bad := h.later; contradiction, rfl, took _, rfl, rfl, rfl, rfl, targetOverlap.2.2.2, stopped⟩
 
 end KeyUpdateTesting

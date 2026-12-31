@@ -253,7 +253,8 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
   by_cases take : targetConsumed d.context p = true
   · have later : laterArgumentRejections d.context (d.after pre) (.update p f args ws) = [] :=
       laterArguments_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
-    simp only [laterArgumentRejections, take, ↓reduceIte, callStep] at later
+    have later := (laterArgumentChecks take later).1
+    unfold callStep at later
     have clean := (List.append_eq_nil_iff.mp later).1
     rw [hx] at clean
     obtain ⟨inv, nodup, keys, kept⟩ := taken_state (c := d.context)

@@ -1629,23 +1629,192 @@ OWN-16]. -/
 def targetConsumed (c : Ctx Ty) (p : RPlace Ty) : Bool :=
   !((c.body.placeTy c.tc p).map c.tc.copy).getD false
 
+/-- What an access reads of the key a map's subscript names [OP-4]: the
+binding of the saved reference or one byte of the captured operand.
+A direct slice has no holder, even if its base is itself a reference. -/
+structure KeyRead where
+  var : Option String
+  sym : Sym
+  byte : Option Nat
+  deriving DecidableEq
+
+/-- What a static access with no written place of its own is of, where its
+locations do not say: a read of a map's key, or the one access of the word of
+the one-word cell that the handle at `handle` names, a claim where `claim`
+says so [SHARE-3]. -/
+inductive Subject (Ty : Type) where
+  | key (read : KeyRead)
+  | word (handle : RPlace Ty) (claim : Bool)
+  deriving DecidableEq
+
+/-- One access a node's step makes: its kind and the locations its place may
+be, with the first consumption of an in-place update identified [OP-12], and
+the written place it is at, which the step resolves when it makes the access
+(`accessHeld`); `none` for an access of a whole binding, whose place the
+locations give, for a read of a key's byte and for the access of a cell's
+word, whose places `subject` gives. The word is at no location, since a
+location is a path of the storage a handle is in and no path reaches a word
+[EXEC-2]: what judges an event's locations, an effect row's cover first,
+judges the read of its handle and not the word [SHARE-3]. -/
+structure SAccess (Ty : Type) where
+  kind : AccessKind
+  locs : List (Loc Ty)
+  updateTarget : Bool
+  place : Option (RPlace Ty)
+  subject : Option (Subject Ty)
+
+/-- Whether an access is of a cell's word. -/
+def SAccess.isWord (s : SAccess Ty) : Bool :=
+  match s.subject with
+  | some (.word ..) => true
+  | _ => false
+
+/-- The location of a binding's whole value. -/
+def bindingLoc (x : String) : Loc Ty := .path ⟨.binding x, []⟩
+
+/-- A read of the binding a captured symbol is taken from. -/
+def symRead (b : Body Ty) (i : Sym) : List (SAccess Ty) :=
+  match b.syms.find? (·.1 == i) with
+  | some (_, x) => [⟨.read, [bindingLoc x], false, none, none⟩]
+  | none => []
+
+/-- What a list of accesses holds of the two reads that the source and a step
+count differently: the number of reads each key's bytes take, and whether the
+length a range reference captured (`isCapturedLength`) is read at all. -/
+structure ReadWidths where
+  key : Sym → Nat
+  length : Bool
+
+/-- One read for each key and for each captured length: the list the source
+alone gives, by which an effect row is judged (`rowsCover`). A key that turns
+out empty is listed too. -/
+def oneRead : ReadWidths := ⟨fun _ => 1, true⟩
+
+/-- The reads of the key a map's subscript names [OP-4]: the binding its
+symbol is captured from, then the bytes the reference there names, in order,
+`kw.key i` of them. -/
+def keyAccesses (kw : ReadWidths) (b : Body Ty) (st : AState Ty) (i : Sym) : List (SAccess Ty) :=
+  match b.keyVar? i with
+  | some k =>
+    ⟨.read, [bindingLoc k], false, none, some (.key ⟨some k, i, none⟩)⟩ ::
+      (List.range (kw.key i)).map fun n => ⟨.read, resolve st (keyPlace k), false, none, some (.key ⟨some k, i, some n⟩)⟩
+  | none => []
+
+/-- Whether a location selects a range's elements rather than one place. -/
+def Loc.elems (l : Loc Ty) : Bool :=
+  let last :=
+    match l with
+    | .path p => p.steps.getLast?
+    | .cover a _ suf _ => (a.steps ++ suf).getLast?
+  match last with
+  | some (.keys _) | some (.range ..) | some (.page ..) | some (.segAll _) | some (.segment ..) => true
+  | _ => false
+
+/-- A read of descriptor word `w` of the storage the locations select, the
+storage written place `p` names. -/
+def wordRead (ls : List (Loc Ty)) (p : RPlace Ty) (w : Nat) : SAccess Ty :=
+  ⟨.read, ls.map (·.extend [.measure w]), false, some (p.extend [.measure w]), none⟩
+
+/-- The reads resolving a written place makes, in order: the reference
+variable it reads through, or the atomic statement's binding whose reference
+names the state it is rooted at [SHARE-2], then, step by step, the binding each
+captured symbol is read from, and the descriptor words a subscript, range,
+page or part step reads from the storage before it. A key step takes its reads from `keys`; a segment step reads its index.
+
+A segment index or `all` as the last written step is the formation of the
+reference, for OP-4 admits a run selector only there, below its length and
+below a further subscript, and it then reads what determines the length the
+reference captures [REF-4]. `all` reads the element total, and a segment index
+the run's boundaries (`Layout.bounds`), which are one part of the storage: the
+model has no separate word for `s[i].len`, so this part stands for it. Only a
+write of the whole run changes either, as in the specification. No row names these
+words, a ring's `head` or a segment's boundaries: each is one of
+`Loc.positionReads` of a location the place resolves to
+(`resolveAccesses_position`), so a row that covers a read of the location
+covers them. The `len` a page or a window part reads is not, and a path names
+it. -/
+def resolveWithKeys (keys : Sym → List (SAccess Ty)) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+  let head : List (SAccess Ty) :=
+    match holderOf c p, p.root with
+    | some r, _ => [⟨.read, [bindingLoc r], false, none, none⟩]
+    | none, .state x => [⟨.read, [bindingLoc x], false, none, none⟩]
+    | none, _ => []
+  let (d, written) := writtenSteps c p
+  head ++ (List.range written.length).flatMap fun n =>
+    let base := p.take (d + n)
+    let pre := resolve st base
+    let one := !pre.any Loc.elems
+    let last := n + 1 == written.length
+    let reads := fun (t : Ty) =>
+      if one && (c.tc.subscript t).reads then [wordRead pre base Layout.head, wordRead pre base Layout.cap] else []
+    match written[n]? with
+    | some (.index t i) => symRead c.body i ++ reads t
+    | some (.key i) => keys i
+    | some (.segment _ i) => symRead c.body i ++ (if last then [wordRead pre base Layout.bounds] else [])
+    | some (.segAll _) => if last then [wordRead pre base Layout.cap] else []
+    | some (.range t lo hi) => symRead c.body lo ++ symRead c.body hi ++ reads t
+    | some (.page t k) => symRead c.body k ++ [wordRead pre base Layout.len] ++ reads t
+    | some (.part _ _) =>
+      [wordRead pre base Layout.len, wordRead pre base Layout.head, wordRead pre base Layout.cap]
+    | _ => []
+
+/-- Resolve the operand against the prior captures, then read its
+bytes. The static list uses the same operation at width one. -/
+def directAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty)
+    (prior : Sym → List (SAccess Ty)) (i : Sym) (p : RPlace Ty) : List (SAccess Ty) :=
+  resolveWithKeys prior c st p ++ (List.range (kw.key i)).map fun n =>
+    ⟨.read, resolve st p, false, none, some (.key ⟨none, i, some n⟩)⟩
+
+def originAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : Sym → List (SAccess Ty) :=
+  foldKeyOrigins (directAccesses kw c st) c.body.directKeys (keyAccesses kw c.body st)
+
+/-- A later argument can read a key before reaching its own place.
+One symbolic range covers every byte read from that range. -/
+def laterKeyReads (c : Ctx Ty) (st : AState Ty) (q : RPlace Ty) : List (SAccess Ty) :=
+  (writtenSteps c q).2.flatMap fun
+    | .key i => originAccesses oneRead c st i
+    | _ => []
+
+def laterKeysApart (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) (args : List (Arg Ty)) : Bool :=
+  let free := fun q => (laterKeyReads c st q).all fun a =>
+    (resolve st p).all fun l => a.locs.all fun r => !overlapsLoc c.tc c.proves l r
+  args.all fun
+    | .ref q | .own (.use q _) => free q
+    | .own (.lit _) => true
+
 /-- What an in-place update's later arguments are judged by, in the state
 before the update. Its first argument takes the target before they are
 evaluated [OP-12], so a reference whose path or a prefix of it was taken is
 invalid there [REF-2]: they are judged as a call's arguments after a
 consumption of the target. The callee's result then goes to the target, so no
 place holds no value after the update, and its effect on the state after it is
-a write (`evStep`). A target whose type has copy is only read. A place the
-take emptied and an argument names without a reference is the comparison of
-part L6 [EFF-5], as `evStep` says. -/
+a write (`evStep`). A target whose type has copy is only read. A key can also read a place
+the take emptied without using a saved reference [OWN-17]. Compare the
+locations read to form and use each key against the take [OWN-7]. -/
 def laterArgumentRejections (c : Ctx Ty) (st : AState Ty) : Ev Ty → List OwnRejection
   | .update p _ args _ =>
     if targetConsumed c p then
       let taken := (resolve st p).foldl (fun s l =>
         s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st
-      (callStep c taken args [] []).2
+      let errors := (callStep c taken args [] []).2
+      if errors.isEmpty && !laterKeysApart c st p args then
+        [c.reject "OWN-17" "a later key reads the taken target"]
+      else errors
     else []
   | _ => []
+
+theorem laterArgumentChecks {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    {f : Nat} {args : List (Arg Ty)} {ws}
+    (take : targetConsumed c p = true)
+    (ok : laterArgumentRejections c st (.update p f args ws) = []) :
+    (callStep c ((resolve st p).foldl (fun s l =>
+      s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st)
+      args [] []).2 = [] ∧ laterKeysApart c st p args = true := by
+  simp only [laterArgumentRejections, take, ↓reduceIte] at ok
+  split at ok
+  · contradiction
+  · rename_i h
+    exact ⟨ok, by simpa [ok] using h⟩
 
 /-- The rejections of the later arguments of a body's in-place updates, each
 at the state its event is reached in, over the settled pass. -/
