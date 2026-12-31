@@ -1,7 +1,7 @@
 #!/usr/bin/env perl
-# Stands in for `lean` on one machine of a divided Lean build (proof.yml), so
-# that Lake builds this machine's modules and takes the others' while the build
-# goes on. The plan (`share` of .github/proof-sources.pl) names one machine for
+# Stands in for `lean` on one machine of a divided Lean build (proof.yml and
+# fast.yml), so that Lake builds this machine's modules and takes the others'
+# while the build goes on. The plan (`share` of .github/proof-sources.pl) names one machine for
 # each module to rebuild.
 #
 #   proof-share.pl install DIR LEAN  Puts this script in the place of the program

@@ -780,3 +780,62 @@ theorem call_evaluates {value : String → Tree → Option (List (Act σ) × Str
     exact gives_flat (f := fun y : String × List (Act σ) × String × Bool => y.2.1) memp (all _ memp).2
 
 end Kernel.DescribeProof.Formed
+
+namespace Kernel
+
+namespace DescribeProof
+
+open StateProof.ValueActs StateProof.Extend
+
+namespace BindingKeys
+
+variable {σ : StateSetting}
+
+private theorem rooted_fold {α : Type} {g : State σ → α → State σ} (each : ∀ s x, Rooted s (g s x)) :
+    ∀ (xs : List α) (s : State σ), Rooted s (xs.foldl g s)
+  | [], s => .refl s
+  | x :: xs, s => (each s x).trans (rooted_fold each xs (g s x))
+
+private theorem write_rooted (st : State σ) {act : Act σ} (changes : act.quiet = false)
+    (kept : Formed.rooting act = false) : Rooted st (st.perform act) := by
+  cases act with
+  | write =>
+    rw [State.perform, State.write]
+    split
+    · split
+      · exact (addNode_rooted _ _ _ _).trans (setRoot_rooted _ _ _)
+      · exact .refl _
+    · exact .refl _
+  | through =>
+    rw [State.perform, State.writeThrough]
+    refine rooted_fold (fun s x => ?_) _ _
+    obtain ⟨t, i⟩ := x
+    dsimp only
+    split
+    · split
+      · exact ((addNode_rooted _ _ _ _).trans (addNode_rooted _ _ _ _)).trans (setRoot_rooted _ _ _)
+      · exact .refl _
+    · exact .refl _
+  | _ => simp [Act.quiet, Formed.rooting] at changes kept
+
+theorem formal_after (laws : StateLaws σ) (r : String) : ∀ {acts : List (Act σ)} {st : State σ},
+    st.WellFormed = true → st.actsFormed acts = true → Formed.Rootless acts →
+    (st.applyAll acts).formal? r = st.formal? r
+  | [], _, _, _, _ => rfl
+  | act :: acts, st, wf, formed, roots => by
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    have tail : Formed.Rootless acts := fun x mem => roots x (List.mem_cons_of_mem _ mem)
+    have next := (perform_wf transfersExtend laws wf formed.1).2
+    refine (formal_after laws r next formed.2 tail).trans ?_
+    cases quiet : act.quiet with
+    | true => exact (perform_quiet laws (wellFormed_iff.1 wf) act formed.1 quiet).1.formal? r
+    | false =>
+      have kept := write_rooted st quiet (roots act List.mem_cons_self)
+      unfold State.formal?
+      rw [kept.known, kept.names]
+
+end BindingKeys
+
+end DescribeProof
+
+end Kernel

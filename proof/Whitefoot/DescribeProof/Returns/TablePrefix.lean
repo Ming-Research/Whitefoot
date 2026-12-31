@@ -204,7 +204,9 @@ theorem table_argument_bounds {R : Reader} {src : SourceProgram} {st : State (R.
       TargetKept (R.setting src) (st.applyAll before) v r)
     (one : ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon, ∃ t qs,
       chosenTargets (st.applyAll before) v x = [t] ∧
-      rowPlaces (R.setting src) (st.applyAll before) v finish.store x.1 t x.2 = some qs) :
+      rowPlaces (R.setting src) (st.applyAll before) v finish.store x.1 t x.2 = some qs)
+    (noLength : ∀ e ∈ params, ((R.setting src).referent e.ty).isSome = true →
+      ∀ word : EntriesWord, e.held ≠ word.held) :
     let T := st.applyAll before
     let memo := evalAll (R.setting src) v T
     ∀ op k t, (k, t) ∈ (tableCall T info op).windows → t.target.selected v memo = true →
@@ -213,7 +215,8 @@ theorem table_argument_bounds {R : Reader} {src : SourceProgram} {st : State (R.
   have wf := entries.1
   have well := kept_wf laws wf ok
   refine table_bounds laws well formed args initial one ?_
-  intro e _ r ty lookup refers typed read _ _ _ _ _
+  intro e he r ty lookup refers typed read _ _ _ _ _
+  refine ⟨?_, noLength e he (by rw [refers]; rfl)⟩
   obtain ⟨saved, A, live, follows, extra⟩ := operand_names laws taken entries ok evals
     (fun _ _ _ => False) (fun u hu cu => by
       obtain ⟨⟨A, live, follows⟩, saved⟩ := here u hu cu

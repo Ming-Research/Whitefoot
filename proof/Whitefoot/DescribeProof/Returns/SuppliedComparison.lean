@@ -55,7 +55,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
     (passes : RowPassesArguments R src env start b.made b.earlier)
     (selects : SelectsReferences R src env start b.made b.earlier)
     (entries : EveryDescribed EntryComparedApart)
-    (inst : SuppliedAt R src b.g.point b.entry) :
+    (inst : SuppliedAt R src b.g.point b.entry b.passed) :
     ∃ sig, Signed R src b.entry b.info sig ∧
       comparedApart (R.setting src) sig b.store b.params = true ∧ Nonempty (SuppliedInput b env start sig) := by
   obtain ⟨declared, owed, gives, well, folds, someValue⟩ :=
@@ -70,7 +70,7 @@ theorem supplied_comparison (h : DescribePremises w permits src env start receiv
       b.passed b.st b.before b.info b.inputs b.a1 b.args :=
     ⟨b.row.ready, b.row.running, b.row.row, .inl ⟨b.dests, b.resume, rfl⟩, names, b.at_.state, b.at_.traced,
       owed, declared, b.given, well, folds, someValue⟩
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, outside⟩ := inst
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, outside, _⟩ := inst
   obtain ⟨under, n, later, below, callers, ret, after, frames, waits⟩ := b.ends.returns
   obtain ⟨next, f, sub, ready, point, act, fresh, bound, stays⟩ :=
     returned_entry h free covered so b.row ret after frames waits
@@ -174,12 +174,12 @@ theorem supplied_apart (h : DescribePremises w permits src env start received)
     (selects : SelectsReferences R src env start b.made b.earlier)
     (entries : EveryDescribed EntryComparedApart)
     (contexts : SuppliedContexts R src) (modes : CloseModes R src)
-    (inst : SuppliedAt R src b.g.point b.entry) :
+    (inst : SuppliedAt R src b.g.point b.entry b.passed) :
     (∃ sig, Signed R src b.entry b.info sig ∧ Nonempty (SuppliedInput b env start sig)) ∧
       comparedApart (R.setting src) b.info.sig b.store b.params = true := by
   obtain ⟨sig, signed, compared, input⟩ := supplied_comparison h covered free so b passes selects entries inst
   refine ⟨⟨sig, signed, input⟩, ?_⟩
-  obtain ⟨offset, t, other, ty, written, d, target, kind, _, decl, found, agrees, _, outside⟩ := inst
+  obtain ⟨offset, t, other, ty, written, d, target, kind, _, decl, found, agrees, _, outside, _⟩ := inst
   rcases signed.signature with ⟨fd, mem, eq, _⟩ | ⟨ty', written', _, marked, actual⟩
   · refine absurd ?_ outside
     show ((R.source src).fn? b.entry.fn).isSome = true

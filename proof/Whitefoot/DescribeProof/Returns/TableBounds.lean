@@ -18,7 +18,8 @@ variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuatio
 
 /-- A resolved write has already checked the locations of the reference.
 An operand without such a write uses its own saved places. The latter
-case needs only the version witness, even for a length reference. -/
+case needs the version witness. A saved word of a length has no place in a
+version, so the caller excludes it. -/
 theorem table_bounds (laws : StateLaws σ) (well : st.WellFormed = true)
     (formed : info.formedIn st = true) (args : ReturnArgs σ st info v params)
     (initial : ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → σ.referent e.ty = some ty →
@@ -31,7 +32,7 @@ theorem table_bounds (laws : StateLaws σ) (well : st.WellFormed = true)
       targetAt σ st v a.store t e.held ty = true →
       (st.writeSource (st.locationsOf t) t.root (st.canon r)).locs ≠ [] →
       (¬ ∃ row, (st.canon r, row) ∈ callWrites σ info st.canon) →
-      NamedValue st v a (st.canon r))
+      NamedValue st v a (st.canon r) ∧ ∀ word : EntriesWord, e.held ≠ word.held)
     (op : String) (k : Nat) (t : TableTarget) (member : (k, t) ∈ (tableCall st info op).windows)
     (selected : t.target.selected v (evalAll σ v st) = true) :
     t.src.within σ (v.place t.src.root) (t.src.projection.bind (contentIn (evalAll σ v st)))
@@ -66,8 +67,9 @@ theorem table_bounds (laws : StateLaws σ) (well : st.WellFormed = true)
   have refer : ((st.tyOf (st.canon r)).bind σ.referent).isSome = true := by
     rw [typed, Option.bind_some, refers]
     rfl
-  have value := saved e he r ty lookup refers typed read t.target only actual empty written
-  obtain ⟨ev, found, named⟩ := value known refer t.target only e.held read
+  obtain ⟨value, noLength⟩ := saved e he r ty lookup refers typed read t.target only actual empty written
+  obtain ⟨⟨ev, found, named⟩, _⟩ := (value known refer t.target only e.held read).resolve_right
+    fun ⟨_, _, _, word, same⟩ => noLength word same
   have same := Option.some.inj (found.symm.trans version)
   subst ev
   dsimp only [State.writeSource, State.rangeSource]

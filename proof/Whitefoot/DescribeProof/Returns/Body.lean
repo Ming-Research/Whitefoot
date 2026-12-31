@@ -56,7 +56,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     (ends : CalleeEnds R src prior s g.act earlier k rs atEnd)
     (running : atEnd.strand? s = some under)
     (entries : EveryDescribed EntryComparedApart)
-    (supplied : SuppliedAt R src g.point entry →
+    (supplied : SuppliedAt R src g.point entry passed →
       (∃ sig, R.SignatureOf src entry info.callee sig) ∧
       comparedApart (R.setting src) info.sig store (parameters k.act info passed) = true)
     (frames : FramesAgree) (reach : ParametersReachStorage)
@@ -72,7 +72,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
             ParentsThere (ms (earlier.length + 1)).store d) ∧
             KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
           (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
-    (suppliedEdits : SuppliedAt R src g.point entry →
+    (suppliedEdits : SuppliedAt R src g.point entry passed →
       ∃ D : Place → Prop, (∀ d, D d → KeptRoot s under.holding k.act d.root) ∧
         (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
         CallProof.KeptOutside (KeptRoot s under.holding k.act) D
