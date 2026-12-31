@@ -2,6 +2,8 @@ module
 
 import all Init.Data.String.Defs
 public import Whitefoot.CallProof.Forwarding
+public import Whitefoot.CallProof.FrameMoves
+public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.DescribeProof.RootTypes.Backed
 public import Whitefoot.DescribeProof.RootTypes.Names
 public import Whitefoot.DescribeProof.LoopHeader
@@ -1309,4 +1311,88 @@ theorem launchPredecessor {code : Started SiteCode} {env : Env} {ms : Nat → Ma
   exact (changed (prior.trans (kept.symm.trans now))).elim
 
 #print axioms launchPredecessor
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof ReadyArrivalsProof
+
+/-- A change that leaves this strand ready cannot be a host production.
+An existing strand can resume from a non-running mode on its own turn. -/
+private theorem existingTurn {code : Started SiteCode} {env : Env}
+    {u v : Machine SourcePt} {source : StepSource} {st parent : Strand SourcePt}
+    (reach : Reaches code env (Machine.start code) u)
+    (step : stepAt code env u source = some v) (live : v.ended = none)
+    (old : u.strand? st.id = some parent) (now : v.strand? st.id = some st)
+    (changed : v.strand? st.id ≠ u.strand? st.id) (mode : st.mode = .run) :
+    source = .strand st.id := by
+  have mine : source.concerns = st.id := by
+    apply Classical.byContradiction
+    intro other
+    have absent := ((frameRecords _ _ code env u v source reach step).1 st.id (Ne.symm other) changed).1
+    rw [old] at absent
+    cases absent
+  cases source with
+  | strand s => exact congrArg StepSource.strand mine
+  | terminate =>
+    have ended := terminate_ended step
+    rw [live] at ended
+    cases ended
+  | host s =>
+    have eq : s = st.id := mine
+    subst s
+    simp only [stepAt] at step
+    split at step
+    · exact (produce_mode step now mode).elim
+    · cases step
+
+/-- The last change is the recorded arrival of this exact frame. A new
+strand has a start or overlap control in its parent. For an existing
+strand the actual turn advances the counter and identifies the stack
+transition, including a return from a waiting mode. -/
+theorem launchArrival {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (need : g.point.refs ≠ [] ∨ ∃ site, code.code.siteAt g.point = some site ∧ site.form ≠ .run) :
+    ∃ n : Fin j, (ms n.val).strand? st.id ≠ some st ∧
+      (∀ l, n.val < l → l ≤ j → (ms l).strand? st.id = some st) ∧
+      (∃ a ∈ stepArrivals (ms n.val) (ms (n.val+1)), a.strand = st.id ∧ a.frame = g) ∧
+      ((st.steps = 0 ∧ ∃ source, stepAt code env (ms n.val) source = some (ms (n.val+1)) ∧
+        ∃ x ∈ (ms n.val).strands, Born code (Opens (ms n.val) source x) x.frames st) ∨
+       ∃ parent frame fs, (ms n.val).strand? st.id = some parent ∧ parent.frames = frame :: fs ∧
+         stepBy code env (ms n.val) st.id = some (ms (n.val+1)) ∧ st.steps = parent.steps + 1 ∧
+         Move code (Opens (ms n.val) (.strand st.id) parent) parent.frames parent.mode st.frames st.mode) := by
+  obtain ⟨n,source,step,changed,stable,_⟩ := launchPredecessor run L need
+  have reach := run.started (Nat.le_of_lt (Nat.lt_trans n.isLt L.begins.lt))
+  have now := stable (n.val+1) (Nat.lt_succ_self _) (Nat.succ_le_of_lt n.isLt)
+  have diff : (ms (n.val+1)).strand? st.id ≠ (ms n.val).strand? st.id :=
+    fun eq => changed (eq.symm.trans now)
+  obtain ⟨_,_,_,running⟩ := L.running
+  obtain ⟨_,following⟩ := run.2 (n.val+1) (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt n.isLt) L.begins.lt)
+  have live := running_of_stepAt following
+  have ready : Ready (ms (n.val+1)) st.id g :=
+    ⟨live,st,now,running.active,running.empty,running.mode,_,running.frames⟩
+  refine ⟨n,changed,stable,stepArrives reach step ready diff,?_⟩
+  have unique := strandIds_nodup reach
+  rcases step_moves step st (List.mem_of_find?_eq_some now) with old | ⟨x,mem,moved⟩
+  · exact (changed (strand?_of_nodup unique old)).elim
+  rcases moved with ⟨move,_,same⟩ | born
+  · have old := strand?_of_nodup unique mem
+    rw [← same] at old
+    have own := existingTurn reach step live old now diff running.mode
+    subst source
+    have advance := (ownStep (s := st.id) reach step old now).resolve_left fun eq =>
+      changed (old.trans (congrArg some eq.symm))
+    cases stack : x.frames with
+    | nil =>
+      have empty := advance.2 stack
+      rw [running.frames] at empty
+      cases empty
+    | cons frame fs => exact .inr ⟨x,frame,fs,old,stack,step,advance.1,move⟩
+  · refine .inl ⟨?_,source,step,x,mem,born⟩
+    obtain ⟨_,_,_,_,_,_,⟨_,_,zero⟩,_⟩ := born
+    exact zero
+
+#print axioms launchArrival
 end Kernel.MemberEntry
