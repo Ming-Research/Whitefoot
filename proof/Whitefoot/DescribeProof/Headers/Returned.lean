@@ -119,7 +119,7 @@ theorem unwritten_stay (laws : StateLaws σ) (hc : CoversUnder σ st a u) (hr : 
       rcases written_split r hq with ⟨e, he, x, h, _⟩ | h
       · exact absurd ⟨x, e, he, h⟩ no
       · obtain ⟨root, ne, _, sep⟩ := R.others r q h
-        exact ⟨root, ne, sep⟩) atP
+        exact ⟨root, ne, PhysicalApart.of_place sep⟩) atP
   change RootAgreement st (evalAll σ u st) a.entry a.store r o p at agree
   unfold RootAgreement at agree
   unfold rootContent

@@ -164,10 +164,7 @@ fn fences(lines: &[&str]) -> Vec<Fence> {
                     || prefix.bytes().any(|byte| !byte.is_ascii_whitespace()))
                     && prefix.bytes().all(|byte| {
                         byte.is_ascii_whitespace()
-                            || matches!(
-                                byte,
-                                b'>' | b'-' | b'+' | b'*' | b'.' | b')' | b'0'..=b'9'
-                            )
+                            || matches!(byte, b'>' | b'-' | b'+' | b'*' | b'.' | b')' | b'0'..=b'9')
                     })
                     && let Some((_, _, _, info)) = fence_start(&content[position..])
                     && matches!(
@@ -342,7 +339,9 @@ fn parse_example(info: &str) -> Result<Example, String> {
         return Err("over=previous belongs to a reject group".to_owned());
     }
     if over_previous && root.is_some() {
-        return Err("a group that replaces files keeps the root of the group it replaces".to_owned());
+        return Err(
+            "a group that replaces files keeps the root of the group it replaces".to_owned(),
+        );
     }
     Ok(Example {
         explicit_outcome: expectation.is_some(),
@@ -393,7 +392,8 @@ fn resolve_group(group: &[Fence], base: Option<&Program>) -> Result<Program, Str
     let mut head = None;
     for (position, block) in group.iter().enumerate() {
         let example = parse_example(&block.info)?;
-        if position > 0 && (example.explicit_outcome || example.root.is_some() || example.over_previous)
+        if position > 0
+            && (example.explicit_outcome || example.root.is_some() || example.over_previous)
         {
             return Err(
                 "only the first fence of a group states the outcome, root= and over=previous"
@@ -493,7 +493,8 @@ fn check_program(expectation: &Expectation, program: &Program) -> Vec<String> {
         }
     };
     if let Expectation::Run(status) = expectation {
-        return match loaded.and_then(|program| program.compile("main", limits, OverlapLowering::Off))
+        return match loaded
+            .and_then(|program| program.compile("main", limits, OverlapLowering::Off))
         {
             Ok(module) => run_compiled(module, *status),
             Err(failure) => vec![format!(
@@ -502,7 +503,11 @@ fn check_program(expectation: &Expectation, program: &Program) -> Vec<String> {
             )],
         };
     }
-    judge(expectation, loaded.and_then(|program| program.check(limits)), None)
+    judge(
+        expectation,
+        loaded.and_then(|program| program.check(limits)),
+        None,
+    )
 }
 
 /// Runs a compiled example and compares its exit status with `status`.
@@ -631,7 +636,9 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
                 ));
             }
             if !block.closed {
-                failures.push(format!("{location}: expected closing fence; actual end of file"));
+                failures.push(format!(
+                    "{location}: expected closing fence; actual end of file"
+                ));
             }
             continue;
         }
@@ -639,7 +646,9 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
             continue;
         }
         if !block.closed {
-            failures.push(format!("{location}: expected closing fence; actual end of file"));
+            failures.push(format!(
+                "{location}: expected closing fence; actual end of file"
+            ));
         }
         let example = match parse_example(&block.info) {
             Ok(example) => example,
@@ -712,12 +721,9 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
     failures
 }
 
-fn documentation_files(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> {
-    let mut files = vec![root.join("README.md"), root.join("README.zh-CN.md")];
-    let mut directories = vec![
-        root.join("docs").join("guide"),
-        root.join("docs").join("manual"),
-    ];
+fn documentation_files(directory: PathBuf, failures: &mut Vec<String>) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut directories = vec![directory];
     while let Some(directory) = directories.pop() {
         let entries = match std::fs::read_dir(&directory) {
             Ok(entries) => entries,
@@ -752,13 +758,45 @@ fn documentation_files(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> 
     files
 }
 
-#[test]
-fn documentation_examples() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+fn documentation_root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .expect("compiler package lives directly under the repository root");
+        .expect("compiler package lives directly under the repository root")
+}
+
+#[test]
+fn readme_examples() {
+    let root = documentation_root();
+    check_documentation_paths(
+        root,
+        [root.join("README.md"), root.join("README.zh-CN.md")],
+        Vec::new(),
+    );
+}
+
+#[test]
+fn guide_examples() {
+    check_documentation_directory("docs/guide");
+}
+
+#[test]
+fn manual_examples() {
+    check_documentation_directory("docs/manual");
+}
+
+fn check_documentation_directory(directory: &str) {
+    let root = documentation_root();
     let mut failures = Vec::new();
-    for path in documentation_files(root, &mut failures) {
+    let files = documentation_files(root.join(directory), &mut failures);
+    check_documentation_paths(root, files, failures);
+}
+
+fn check_documentation_paths(
+    root: &Path,
+    files: impl IntoIterator<Item = PathBuf>,
+    mut failures: Vec<String>,
+) {
+    for path in files {
         let relative = path
             .strip_prefix(root)
             .expect("documentation is in the repository");
@@ -988,7 +1026,10 @@ fn resolve(text: &str, base: Option<&Program>) -> Result<Program, String> {
 fn a_group_is_the_part_fences_that_only_blank_lines_separate() {
     let text = format!(
         "{}\nprose\n\n{}",
-        fenced(&[("part=modules.wfg", "pkg: [];\n"), ("part=module.wfm", "\n")]),
+        fenced(&[
+            ("part=modules.wfg", "pkg: [];\n"),
+            ("part=module.wfm", "\n")
+        ]),
         fenced(&[("part=modules.wfg", "pkg::a: [];\n")]),
     );
     let lines = text.split_inclusive('\n').collect::<Vec<_>>();
@@ -1002,7 +1043,11 @@ fn a_group_is_the_part_fences_that_only_blank_lines_separate() {
         fenced(&[("file=other.wf", "fn f() {}\n")]),
     );
     let lines = not_part.split_inclusive('\n').collect::<Vec<_>>();
-    assert_eq!(group_end(&lines, &fences(&lines), 0), 1, "a lone file is no member");
+    assert_eq!(
+        group_end(&lines, &fences(&lines), 0),
+        1,
+        "a lone file is no member"
+    );
 }
 
 #[test]
@@ -1042,7 +1087,10 @@ fn a_group_writes_its_files_and_a_replacing_group_keeps_the_rest() {
 #[test]
 fn a_malformed_group_is_refused_before_any_compiler_run() {
     let base = resolve(
-        &fenced(&[("part=modules.wfg", "pkg: [];\n"), ("part=module.wfm", "one\n")]),
+        &fenced(&[
+            ("part=modules.wfg", "pkg: [];\n"),
+            ("part=module.wfm", "one\n"),
+        ]),
         None,
     )
     .expect("a base group");
@@ -1086,13 +1134,19 @@ fn a_malformed_group_is_refused_before_any_compiler_run() {
         ),
         (
             "an outcome on a later fence",
-            fenced(&[("part=modules.wfg", "a\n"), ("part=module.wfm reject MOD-5", "b\n")]),
+            fenced(&[
+                ("part=modules.wfg", "a\n"),
+                ("part=module.wfm reject MOD-5", "b\n"),
+            ]),
             None,
             "only the first fence of a group states the outcome",
         ),
         (
             "a root on a later fence",
-            fenced(&[("part=modules.wfg", "a\n"), ("part=module.wfm root=x", "b\n")]),
+            fenced(&[
+                ("part=modules.wfg", "a\n"),
+                ("part=module.wfm root=x", "b\n"),
+            ]),
             None,
             "only the first fence of a group states the outcome",
         ),

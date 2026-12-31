@@ -6,13 +6,14 @@
 //! check what is posed, published and carried, never a verdict.
 
 use super::{
-    Scripted, atom, entry_of, forms_of, holds, holds_somehow, instructions, kept, next, proved, return_point, root,
-    storage_root, with_sources_of,
+    Scripted, atom, entry_of, forms_of, holds, holds_somehow, instructions, kept, next, proved,
+    return_point, root, storage_root, with_sources_of,
 };
 use crate::diagnostic_repairs::sources as words;
 use crate::ir::{
-    IrAnalysisCall, IrAnalysisInstruction, IrBlockId, IrConstant, IrFunction, IrInstruction, IrIntegerOperation,
-    IrOperation, IrPlaceId, IrProof, IrRootId, IrRootKey, IrTerminator, IrValueId,
+    IrAnalysisCall, IrAnalysisInstruction, IrBlockId, IrConstant, IrFunction, IrInstruction,
+    IrIntegerOperation, IrOperation, IrPlaceId, IrProof, IrRootId, IrRootKey, IrTerminator,
+    IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::certificate;
@@ -29,7 +30,7 @@ use crate::semantic::kernel::sources::audit::audit;
 use crate::semantic::kernel::sources::derivation::{Derivation, Judged, type_interval};
 use crate::semantic::kernel::sources::obligations::{self, OwnKind, RecordKind};
 use crate::semantic::kernel::sources::payloads::{Disposition, Place, TypeSite};
-use crate::semantic::kernel::sources::{Answer, Claim, OwnGoal, ExitAnswer, Goal, Slot, Sources};
+use crate::semantic::kernel::sources::{Answer, Claim, ExitAnswer, Goal, OwnGoal, Slot, Sources};
 use crate::semantic::kernel::state::facts::{ClauseName, ClauseRoot, Fact, relation_keys};
 use crate::semantic::kernel::state::recording::KeptForm;
 use crate::semantic::kernel::state::values::{Step, ValueId};
@@ -123,7 +124,9 @@ fn calls(form: &IrFunction) -> Vec<(Point, IrValueId, &IrAnalysisCall)> {
     instructions(form)
         .into_iter()
         .filter_map(|(at, instruction)| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) => Some((at, *result, &**call)),
+            IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) => {
+                Some((at, *result, &**call))
+            }
             _ => None,
         })
         .collect()
@@ -133,7 +136,9 @@ fn calls(form: &IrFunction) -> Vec<(Point, IrValueId, &IrAnalysisCall)> {
 fn call_of<'f>(kept: &'f KeptForm, callee: &str) -> (Point, IrValueId, &'f IrAnalysisCall) {
     calls(&kept.form)
         .into_iter()
-        .find(|(_, _, call)| kept.names.functions.get(&call.callee).map(String::as_str) == Some(callee))
+        .find(|(_, _, call)| {
+            kept.names.functions.get(&call.callee).map(String::as_str) == Some(callee)
+        })
         .unwrap_or_else(|| panic!("{} calls {callee}", kept.function.name))
 }
 
@@ -169,11 +174,9 @@ fn record_point(kept: &KeptForm, kind: RecordKind) -> Point {
     instructions(&kept.form)
         .into_iter()
         .find_map(|(at, instruction)| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Obligation { record: placed }))
-                if placed == record =>
-            {
-                Some(at)
-            }
+            IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Obligation {
+                record: placed,
+            })) if placed == record => Some(at),
             _ => None,
         })
         .unwrap_or_else(|| panic!("record {record} has a proof instruction"))
@@ -200,14 +203,20 @@ fn local_root(kept: &KeptForm, statement: usize) -> IrRootId {
     let CheckedStatement::Let { binding, .. } = &body[statement] else {
         panic!("statement {statement} is a let: {:?}", body[statement]);
     };
-    root(&kept.form, IrRootKey::Storage(CheckedPlaceRoot::Binding(*binding)))
+    root(
+        &kept.form,
+        IrRootKey::Storage(CheckedPlaceRoot::Binding(*binding)),
+    )
 }
 
 /// The goals of the carried set that answer no shared record.
 fn unrecorded(sources: &Sources) -> impl Iterator<Item = &OwnGoal> {
-    sources
-        .own_goals()
-        .filter(|own_goal| own_goal.carried.as_ref().is_some_and(|carried| !sources.keys.contains(&carried.key)))
+    sources.own_goals().filter(|own_goal| {
+        own_goal
+            .carried
+            .as_ref()
+            .is_some_and(|carried| !sources.keys.contains(&carried.key))
+    })
 }
 
 /// The claims of the goals of the carried set at `at` that answer no record.
@@ -298,7 +307,9 @@ fn a_part_invariant_is_lifted_through_its_path() {
     let forms = forms_of(&items, &["hold"]);
     let form = kept(&forms, "hold");
     let state = form.state().expect("the state forms");
-    let just = state.variant_tag(nominal(form, "Maybe"), "Just").expect("a Just variant");
+    let just = state
+        .variant_tag(nominal(form, "Maybe"), "Just")
+        .expect("a Just variant");
     drop(state);
     let subject = Subject {
         root: Root::Parameter(0),
@@ -317,7 +328,10 @@ fn a_part_invariant_is_lifted_through_its_path() {
             (carried.path.clone(), binders)
         })
         .collect::<Vec<_>>();
-    let payload = ReadStep::Payload { variant: just, field: 0 };
+    let payload = ReadStep::Payload {
+        variant: just,
+        field: 0,
+    };
     assert_eq!(
         shapes,
         vec![
@@ -325,7 +339,10 @@ fn a_part_invariant_is_lifted_through_its_path() {
             (vec![ReadStep::Field(0), ReadStep::Field(0)], None),
             (vec![ReadStep::Field(1), payload.clone()], Some(0)),
             (vec![ReadStep::Field(2), subscript(0)], Some(1)),
-            (vec![ReadStep::Field(3), subscript(0), subscript(1)], Some(2)),
+            (
+                vec![ReadStep::Field(3), subscript(0), subscript(1)],
+                Some(2)
+            ),
         ],
         "each part's invariant, in INV-2's order"
     );
@@ -335,22 +352,35 @@ fn a_part_invariant_is_lifted_through_its_path() {
         (2, vec![ReadStep::Field(1), payload], true),
         (3, vec![ReadStep::Field(2), subscript(0)], true),
     ] {
-        let read = reads(index).into_iter().next().expect("the invariant reads its part");
+        let read = reads(index)
+            .into_iter()
+            .next()
+            .expect("the invariant reads its part");
         let mut expected = vec![ReadStep::Referent];
         expected.extend(steps);
         expected.push(ReadStep::Field(0));
         assert_eq!(read.root, Root::Parameter(0), "re-rooted at the subject");
         assert_eq!(read.version, Version::Entry, "at the subject's version");
-        assert_eq!(read.steps, expected, "through the subject's referent and the path");
+        assert_eq!(
+            read.steps, expected,
+            "through the subject's referent and the path"
+        );
         if defined {
-            assert_eq!(read.domain, DomainSide::HoldsWhereDefined, "a clause's read holds where defined");
+            assert_eq!(
+                read.domain,
+                DomainSide::HoldsWhereDefined,
+                "a clause's read holds where defined"
+            );
         }
     }
     // The payload's clause binds nothing: only its reads' definedness
     // carries the variant.
     match lift(&found[2], &subject).expect("formed") {
         Formed::Forall(clause) => {
-            assert!(clause.binders.is_empty() && clause.guards.is_empty(), "{clause:?}");
+            assert!(
+                clause.binders.is_empty() && clause.guards.is_empty(),
+                "{clause:?}"
+            );
         }
         Formed::Plain(relation) => panic!("a payload's invariant is a clause: {relation:?}"),
     }
@@ -381,19 +411,34 @@ fn a_range_invariant_is_lifted_within_two_bound_variables() {
     let Formed::Forall(clause) = lift(one, &subject).expect("formed") else {
         panic!("a clause");
     };
-    assert_eq!(clause.binders.len(), 2, "the path's, then the invariant's own");
-    assert_eq!(clause.binders[0], (Linear::constant(0), Linear::constant(1 << 64)), "over the subscript's values");
+    assert_eq!(
+        clause.binders.len(),
+        2,
+        "the path's, then the invariant's own"
+    );
+    assert_eq!(
+        clause.binders[0],
+        (Linear::constant(0), Linear::constant(1 << 64)),
+        "over the subscript's values"
+    );
     let read = reads_of(&Formed::Forall(clause))
         .into_iter()
         .find(|read| read.root == Root::Parameter(0))
         .expect("the element read");
-    assert_eq!(&read.steps[..3], &[ReadStep::Referent, ReadStep::Field(0), subscript(0)], "{read:?}");
+    assert_eq!(
+        &read.steps[..3],
+        &[ReadStep::Referent, ReadStep::Field(0), subscript(0)],
+        "{read:?}"
+    );
     assert_eq!(read.steps.get(3), Some(&ReadStep::Field(0)), "{read:?}");
     let Some(ReadStep::Index(own)) = read.steps.get(4) else {
         panic!("the invariant's own subscript: {read:?}");
     };
     assert_eq!(
-        own.terms.iter().map(|(read, _)| read.root.clone()).collect::<Vec<_>>(),
+        own.terms
+            .iter()
+            .map(|(read, _)| read.root.clone())
+            .collect::<Vec<_>>(),
         vec![Root::Bound(1)],
         "the invariant's own bound variable comes after the path's"
     );
@@ -434,7 +479,10 @@ fn carried_invariants_hold_from_the_entry_after_the_written_requirements() {
                 .unwrap_or_else(|| panic!("{fact:?} holds: {facts:?}"))
         })
         .collect::<Vec<_>>();
-        assert!(order.windows(2).all(|pair| pair[0] < pair[1]), "in REL-3's order: {order:?}");
+        assert!(
+            order.windows(2).all(|pair| pair[0] < pair[1]),
+            "in REL-3's order: {order:?}"
+        );
     });
 }
 
@@ -458,10 +506,18 @@ fn a_call_owes_its_callees_carried_requirements() {
         let top_leaf_v = part(top, &[Step::Field(1), Step::Field(0)]);
         let mid_leaf_v = part(top, &[Step::Field(0), Step::Field(1), Step::Field(0)]);
         let answer = one_answer(kept, sources, RecordKind::CarriedRequirement);
-        assert_eq!(answer.goal.claim, at_most_claim(leaf_v, 9), "the record's invariant over leaf");
+        assert_eq!(
+            answer.goal.claim,
+            at_most_claim(leaf_v, 9),
+            "the record's invariant over leaf"
+        );
         assert_eq!(
             carried_goals(sources, at),
-            vec![at_most_claim(pad, 4), at_most_claim(top_leaf_v, 9), at_most_claim(mid_leaf_v, 9)],
+            vec![
+                at_most_claim(pad, 4),
+                at_most_claim(top_leaf_v, 9),
+                at_most_claim(mid_leaf_v, 9)
+            ],
             "top's parts' invariants, in the carried set's order"
         );
     });
@@ -476,18 +532,26 @@ fn a_formation_and_an_exit_owe_the_carried_set_and_a_call_gives_it() {
     let forms = forms_of(&items, &["fresh", "user"]);
     let form = kept(&forms, "fresh");
     let mut state = form.state().expect("the state forms");
-    let sources = form.sources(&mut state, &mut proved()).expect("the sources form");
+    let sources = form
+        .sources(&mut state, &mut proved())
+        .expect("the sources form");
     let built = instructions(&form.form)
         .into_iter()
         .find_map(|(_, instruction)| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Construct { result, .. }) => Some(*result),
+            IrInstruction::Analysis(IrAnalysisInstruction::Construct { result, .. }) => {
+                Some(*result)
+            }
             _ => None,
         })
         .expect("a formation");
     let built = state.class(built).expect("a class");
     let field = state.sub(built, vec![Step::Field(0)]).expect("its field");
     let formation = one_answer(form, &sources, RecordKind::Construction);
-    assert_eq!(formation.goal.claim, at_most_claim(field, 9), "over the formed value");
+    assert_eq!(
+        formation.goal.claim,
+        at_most_claim(field, 9),
+        "over the formed value"
+    );
     let records = records_of(form, RecordKind::CarriedPostcondition);
     let [record] = records.as_slice() else {
         panic!("one generated postcondition: {records:?}");
@@ -500,7 +564,11 @@ fn a_formation_and_an_exit_owe_the_carried_set_and_a_call_gives_it() {
     };
     let result = returned(form, &mut state);
     let field = state.sub(result, vec![Step::Field(0)]).expect("its field");
-    assert_eq!(answer.goal.claim, at_most_claim(field, 9), "over the returned value");
+    assert_eq!(
+        answer.goal.claim,
+        at_most_claim(field, 9),
+        "over the returned value"
+    );
     assert!(
         unrecorded(&sources).next().is_none(),
         "a record owes each: {:?}",
@@ -509,28 +577,44 @@ fn a_formation_and_an_exit_owe_the_carried_set_and_a_call_gives_it() {
 
     let form = kept(&forms, "user");
     let mut state = form.state().expect("the state forms");
-    form.sources(&mut state, &mut proved()).expect("the sources form");
+    form.sources(&mut state, &mut proved())
+        .expect("the sources form");
     let (at, result, _) = call_of(form, "fresh");
     let result = state.class(result).expect("a class");
     let field = state.sub(result, vec![Step::Field(0)]).expect("its field");
     let facts = state.facts(next(at)).expect("facts");
-    assert!(facts.contains(&at_most(field, 9)), "the result's invariant after the call: {facts:?}");
+    assert!(
+        facts.contains(&at_most(field, 9)),
+        "the result's invariant after the call: {facts:?}"
+    );
 }
 
 /// [INV-2, WAIT-3] The result's carried invariant belongs to its delivery.
 #[test]
 fn a_spawn_delivers_the_carried_set_at_its_await() {
-    let items = format!("{LEAVES}{}", FRESH
-        .replace("pure contract", "pure waits contract")
-        .replace("let got = fresh(seed: seed);", "let got = spawn fresh(seed: seed);\n  let other = seed;"));
+    let items = format!(
+        "{LEAVES}{}",
+        FRESH
+            .replace("pure contract", "pure waits contract")
+            .replace(
+                "let got = fresh(seed: seed);",
+                "let got = spawn fresh(seed: seed);\n  let other = seed;"
+            )
+    );
     let forms = forms_of(&items, &["user"]);
     let form = kept(&forms, "user");
     let mut state = form.state().unwrap();
-    form.sources(&mut state, &mut super::spawn::Relations).unwrap();
-    let (at, result) = instructions(&form.form).into_iter().find_map(|(point, instruction)| match instruction {
-        IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { result, .. }) => Some((point, *result)),
-        _ => None,
-    }).expect("delivery");
+    form.sources(&mut state, &mut super::spawn::Relations)
+        .unwrap();
+    let (at, result) = instructions(&form.form)
+        .into_iter()
+        .find_map(|(point, instruction)| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::ContextAwait { result, .. }) => {
+                Some((point, *result))
+            }
+            _ => None,
+        })
+        .expect("delivery");
     let result = state.class(result).unwrap();
     let field = state.sub(result, vec![Step::Field(0)]).unwrap();
     let fact = at_most(field, 9);
@@ -595,13 +679,17 @@ fn a_generic_instance_carries_its_types_invariants() {
         let ty = form.function.parameters[0].ty;
         let owed = carried(ty, form.types(), &form.contracts).len();
         let mut state = form.state().expect("the state forms");
-        let sources = form.sources(&mut state, &mut proved()).expect("the sources form");
+        let sources = form
+            .sources(&mut state, &mut proved())
+            .expect("the sources form");
         match ty {
             CheckedType::Nominal(_) => assert_eq!(owed, 1, "the instance at Leaf carries Leaf's"),
             _ => {
                 assert_eq!(owed, 0, "a type parameter carries nothing");
                 assert!(
-                    sources.own_goals().all(|own_goal| own_goal.kind != OwnKind::CarriedInvariant),
+                    sources
+                        .own_goals()
+                        .all(|own_goal| own_goal.kind != OwnKind::CarriedInvariant),
                     "{:?}",
                     sources.own_answers
                 );
@@ -610,16 +698,27 @@ fn a_generic_instance_carries_its_types_invariants() {
     }
     let form = kept(&forms, "user");
     let mut state = form.state().expect("the state forms");
-    let sources = form.sources(&mut state, &mut proved()).expect("the sources form");
+    let sources = form
+        .sources(&mut state, &mut proved())
+        .expect("the sources form");
     let (at, result, call) = call_of(form, "same");
     let argument = state.class(call.arguments[0].value).expect("a class");
-    let field = state.sub(argument, vec![Step::Field(0)]).expect("its field");
+    let field = state
+        .sub(argument, vec![Step::Field(0)])
+        .expect("its field");
     let answer = one_answer(form, &sources, RecordKind::CarriedRequirement);
-    assert_eq!(answer.goal.claim, at_most_claim(field, 9), "owed over the argument");
+    assert_eq!(
+        answer.goal.claim,
+        at_most_claim(field, 9),
+        "owed over the argument"
+    );
     let result = state.class(result).expect("a class");
     let field = state.sub(result, vec![Step::Field(0)]).expect("its field");
     let facts = state.facts(next(at)).expect("facts");
-    assert!(facts.contains(&at_most(field, 9)), "given of the result: {facts:?}");
+    assert!(
+        facts.contains(&at_most(field, 9)),
+        "given of the result: {facts:?}"
+    );
 }
 
 /// [CALL-6] a range postcondition that reads a written referent at its
@@ -632,14 +731,22 @@ fn a_range_postcondition_reads_each_version_of_a_written_referent() {
         let (at, _, call) = call_of(kept, "keep_items");
         let after = next(at);
         let (window, path) = state.window(call, 0).expect("a window").expect("one place");
-        let before = state.value_at(at, window, &path).expect("a value").expect("keep holds a value");
-        let exited = state.value_at(after, window, &path).expect("a value").expect("keep holds a value");
+        let before = state
+            .value_at(at, window, &path)
+            .expect("a value")
+            .expect("keep holds a value");
+        let exited = state
+            .value_at(after, window, &path)
+            .expect("a value")
+            .expect("keep holds a value");
         assert_ne!(before, exited, "the call writes keep's marker");
         let facts = state.facts(after).expect("facts");
         let roots = facts
             .iter()
             .find_map(|fact| match fact {
-                Fact::Clause { at: from, roots, .. } if *from == after => Some(roots.clone()),
+                Fact::Clause {
+                    at: from, roots, ..
+                } if *from == after => Some(roots.clone()),
                 _ => None,
             })
             .unwrap_or_else(|| panic!("the postcondition holds after the call: {facts:?}"));
@@ -648,7 +755,11 @@ fn a_range_postcondition_reads_each_version_of_a_written_referent() {
                 .iter()
                 .find(|(root, held, _)| (root, *held) == (&Root::Parameter(0), version))
                 .unwrap_or_else(|| panic!("the clause reads keep at {version:?}: {roots:?}"));
-            assert_eq!(state.read_root(*root, &[], &[]).expect("a read"), Some(value), "{version:?}");
+            assert_eq!(
+                state.read_root(*root, &[], &[]).expect("a read"),
+                Some(value),
+                "{version:?}"
+            );
         }
     });
 }
@@ -660,15 +771,24 @@ fn a_range_requirement_is_a_clause_at_the_call() {
     with_sources_of(CELLS, "ask", &mut proved(), |kept, state, sources| {
         let (at, _, call) = call_of(kept, "need");
         let (window, path) = state.window(call, 0).expect("a window").expect("one place");
-        let before = state.value_at(at, window, &path).expect("a value").expect("cells holds a value");
+        let before = state
+            .value_at(at, window, &path)
+            .expect("a value")
+            .expect("cells holds a value");
         let own_goal = sources
             .own_goals()
             .filter(|own_goal| own_goal.kind == OwnKind::RangeRequirement && own_goal.point == at)
             .collect::<Vec<_>>();
         let [own_goal] = own_goal.as_slice() else {
-            panic!("one range requirement at the call: {:?}", sources.own_answers);
+            panic!(
+                "one range requirement at the call: {:?}",
+                sources.own_answers
+            );
         };
-        let Claim::Clause { roots, at: read_at, .. } = &own_goal.answer.goal.claim else {
+        let Claim::Clause {
+            roots, at: read_at, ..
+        } = &own_goal.answer.goal.claim
+        else {
             panic!("a clause: {:?}", own_goal.answer.goal);
         };
         assert_eq!(*read_at, at, "read before the call");
@@ -680,7 +800,12 @@ fn a_range_requirement_is_a_clause_at_the_call() {
             Some(before),
             "the parameter stands for the referent before the call"
         );
-        assert_eq!(sources.unanswered_own().count(), 0, "{:?}", sources.own_answers);
+        assert_eq!(
+            sources.unanswered_own().count(),
+            0,
+            "{:?}",
+            sources.own_answers
+        );
     });
 }
 
@@ -690,23 +815,47 @@ fn a_range_requirement_is_a_clause_at_the_call() {
 fn a_local_invariant_is_a_fact_only_once_derived() {
     for (outcome, derived) in [
         (Outcome::Proved, true),
-        (Outcome::Open { undecided: Vec::new() }, false),
+        (
+            Outcome::Open {
+                undecided: Vec::new(),
+            },
+            false,
+        ),
         (Outcome::Refuted, false),
     ] {
-        with_sources_of(LOCAL, "local", &mut Scripted::all(outcome), |kept, state, sources| {
-            let t = returned(kept, state);
-            let at = record_point(kept, RecordKind::LocalInvariant);
-            let answer = one_answer(kept, sources, RecordKind::LocalInvariant);
-            assert_eq!(answer.goal.claim, at_most_claim(t, 4), "over t's value at the point");
-            let fact = at_most(t, 4);
-            assert!(!state.facts(at).expect("facts").contains(&fact), "not before its point");
-            assert_eq!(state.facts(next(at)).expect("facts").contains(&fact), derived, "from the next point");
-            assert_eq!(
-                state.facts(return_point(&kept.form)).expect("facts").contains(&fact),
-                derived,
-                "on to the return"
-            );
-        });
+        with_sources_of(
+            LOCAL,
+            "local",
+            &mut Scripted::all(outcome),
+            |kept, state, sources| {
+                let t = returned(kept, state);
+                let at = record_point(kept, RecordKind::LocalInvariant);
+                let answer = one_answer(kept, sources, RecordKind::LocalInvariant);
+                assert_eq!(
+                    answer.goal.claim,
+                    at_most_claim(t, 4),
+                    "over t's value at the point"
+                );
+                let fact = at_most(t, 4);
+                assert!(
+                    !state.facts(at).expect("facts").contains(&fact),
+                    "not before its point"
+                );
+                assert_eq!(
+                    state.facts(next(at)).expect("facts").contains(&fact),
+                    derived,
+                    "from the next point"
+                );
+                assert_eq!(
+                    state
+                        .facts(return_point(&kept.form))
+                        .expect("facts")
+                        .contains(&fact),
+                    derived,
+                    "on to the return"
+                );
+            },
+        );
     }
 }
 
@@ -717,32 +866,49 @@ fn a_local_invariant_is_a_fact_only_once_derived() {
 /// target is not.
 #[test]
 fn a_certificate_is_judged_by_its_steps() {
-    for (outcome, holds) in [(Outcome::Proved, true), (Outcome::Open { undecided: Vec::new() }, false)] {
-        with_sources_of(PROBE, "probe", &mut Scripted::all(outcome), |kept, state, sources| {
-            let records = records_of(kept, RecordKind::LocalInvariant);
-            let [record] = records.as_slice() else {
-                panic!("one local invariant: {records:?}");
-            };
-            let [certified] = sources.certificates.as_slice() else {
-                panic!("one certificate judged: {:?}", sources.certificates);
-            };
-            assert_eq!(certified.name, "bounded");
-            match &certified.verdict {
-                certificate::Outcome::Holds => assert!(holds, "{certified:?}"),
-                certificate::Outcome::TargetNotDerived(_) => assert!(!holds, "{certified:?}"),
-                other => panic!("a verdict of the steps: {other:?}"),
-            }
-            let Slot::One(answer) = &sources.answers[*record as usize] else {
-                panic!("answered: {:?}", sources.answers[*record as usize]);
-            };
-            assert_eq!(answer.outcome == Outcome::Proved, holds, "{answer:?}");
-            let Claim::Relation(relation) = &answer.goal.claim else {
-                panic!("a relation: {answer:?}");
-            };
-            let at = record_point(kept, RecordKind::LocalInvariant);
-            let fact = Fact::Relation(relation.clone());
-            assert_eq!(state.facts(next(at)).expect("facts").contains(&fact), holds, "from the next point");
-        });
+    for (outcome, holds) in [
+        (Outcome::Proved, true),
+        (
+            Outcome::Open {
+                undecided: Vec::new(),
+            },
+            false,
+        ),
+    ] {
+        with_sources_of(
+            PROBE,
+            "probe",
+            &mut Scripted::all(outcome),
+            |kept, state, sources| {
+                let records = records_of(kept, RecordKind::LocalInvariant);
+                let [record] = records.as_slice() else {
+                    panic!("one local invariant: {records:?}");
+                };
+                let [certified] = sources.certificates.as_slice() else {
+                    panic!("one certificate judged: {:?}", sources.certificates);
+                };
+                assert_eq!(certified.name, "bounded");
+                match &certified.verdict {
+                    certificate::Outcome::Holds => assert!(holds, "{certified:?}"),
+                    certificate::Outcome::TargetNotDerived(_) => assert!(!holds, "{certified:?}"),
+                    other => panic!("a verdict of the steps: {other:?}"),
+                }
+                let Slot::One(answer) = &sources.answers[*record as usize] else {
+                    panic!("answered: {:?}", sources.answers[*record as usize]);
+                };
+                assert_eq!(answer.outcome == Outcome::Proved, holds, "{answer:?}");
+                let Claim::Relation(relation) = &answer.goal.claim else {
+                    panic!("a relation: {answer:?}");
+                };
+                let at = record_point(kept, RecordKind::LocalInvariant);
+                let fact = Fact::Relation(relation.clone());
+                assert_eq!(
+                    state.facts(next(at)).expect("facts").contains(&fact),
+                    holds,
+                    "from the next point"
+                );
+            },
+        );
     }
 }
 
@@ -754,22 +920,38 @@ struct Watching {
 }
 
 impl Derivation for Watching {
-    fn interval(&mut self, state: &mut State<'_>, _: Point, value: ValueId) -> Result<Option<(i128, i128)>, StateFailure> {
+    fn interval(
+        &mut self,
+        state: &mut State<'_>,
+        _: Point,
+        value: ValueId,
+    ) -> Result<Option<(i128, i128)>, StateFailure> {
         Ok(type_interval(state, value))
     }
 
-    fn judge(&mut self, state: &mut State<'_>, point: Point, goal: &Goal) -> Result<Option<Judged>, StateFailure> {
+    fn judge(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        goal: &Goal,
+    ) -> Result<Option<Judged>, StateFailure> {
         let facts = state.facts(point)?;
         self.seen.push((point, goal.clone(), facts));
         let outcome = if self.open_at == Some(point) {
-            Outcome::Open { undecided: Vec::new() }
+            Outcome::Open {
+                undecided: Vec::new(),
+            }
         } else {
             Outcome::Proved
         };
         Ok(Some(Judged::whole(outcome, goal)))
     }
 
-    fn contradictory_with_no_case(&mut self, _: &mut State<'_>, _: Point) -> Result<bool, StateFailure> {
+    fn contradictory_with_no_case(
+        &mut self,
+        _: &mut State<'_>,
+        _: Point,
+    ) -> Result<bool, StateFailure> {
         Ok(false)
     }
 
@@ -777,7 +959,12 @@ impl Derivation for Watching {
         Ok(false)
     }
 
-    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, StateFailure> {
+    fn basis(
+        &mut self,
+        _: &mut State<'_>,
+        _: Point,
+        _: &Relation<ValueId>,
+    ) -> Result<bool, StateFailure> {
         Ok(false)
     }
 }
@@ -806,7 +993,11 @@ fn binder_of(kept: &KeptForm, state: &mut State<'_>, header: IrBlockId) -> (Valu
         .instructions
         .iter()
         .find_map(|instruction| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) if *result == current => Some(*place),
+            IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. })
+                if *result == current =>
+            {
+                Some(*place)
+            }
             _ => None,
         })
         .expect("the binder's read");
@@ -834,25 +1025,44 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
     };
     // Both fixtures have a single body whose assignment precedes the
     // shared counter update. Check the input at that assignment's block.
-    let body = instructions(&form.form).into_iter().find_map(|(point, instruction)| match instruction {
-        IrInstruction::Analysis(IrAnalysisInstruction::Write { declares: false, .. })
-            if point.block != back.from => Some(point.block),
-        _ => None,
-    }).expect("a body assignment");
+    let body = instructions(&form.form)
+        .into_iter()
+        .find_map(|(point, instruction)| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Write {
+                declares: false, ..
+            }) if point.block != back.from => Some(point.block),
+            _ => None,
+        })
+        .expect("a body assignment");
     let (base_at, next_at) = (state.end(arm.from), state.end(body));
     drop(state);
-    let at_header = Point { block: header, index: 0 };
+    let at_header = Point {
+        block: header,
+        index: 0,
+    };
     for base_open in [false, true] {
         let mut state = form.state().expect("the state forms");
         let mut watching = Watching {
             open_at: base_open.then_some(base_at),
             seen: Vec::new(),
         };
-        let sources = form.sources(&mut state, &mut watching).expect("the sources form");
+        let sources = form
+            .sources(&mut state, &mut watching)
+            .expect("the sources form");
         let (binder, place) = binder_of(form, &mut state, header);
-        assert_eq!(state.place_value(next_at, place).unwrap(), Some(binder), "the update has not run");
-        let stepped = state.affine(&[(binder, Num::ONE)], &Num::ONE).unwrap().expect("b + 1");
-        assert_ne!(stepped, binder, "the binder is stepped on the next-header input");
+        assert_eq!(
+            state.place_value(next_at, place).unwrap(),
+            Some(binder),
+            "the update has not run"
+        );
+        let stepped = state
+            .affine(&[(binder, Num::ONE)], &Num::ONE)
+            .unwrap()
+            .expect("b + 1");
+        assert_ne!(
+            stepped, binder,
+            "the binder is stepped on the next-header input"
+        );
         let [lo, a, b] = ["lo", "a", "b"].map(|name| entry_of(form, &mut state, name));
         let [x, y] = [0, 1].map(|statement| {
             state
@@ -860,7 +1070,9 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
                 .expect("a value")
                 .expect("the local holds a value")
         });
-        let below = |left: ValueId, right: ValueId| atom(&[(left, 1)], Written::LessEqual, &[(right, 1)], 0);
+        let below = |left: ValueId, right: ValueId| {
+            atom(&[(left, 1)], Written::LessEqual, &[(right, 1)], 0)
+        };
         let base = [below(a, lo), below(b, lo)];
         let stepped = [below(binder, stepped), below(lo, stepped)];
         for (at, batch) in [(base_at, &base), (next_at, &stepped)] {
@@ -868,12 +1080,17 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
                 let (_, goal, facts) = watching
                     .seen
                     .iter()
-                    .find(|(point, goal, _)| *point == at && goal.claim == Claim::Relation(instance.clone()))
-                    .unwrap_or_else(|| panic!("member {member} is judged at {at:?}: {:?}", watching.seen));
+                    .find(|(point, goal, _)| {
+                        *point == at && goal.claim == Claim::Relation(instance.clone())
+                    })
+                    .unwrap_or_else(|| {
+                        panic!("member {member} is judged at {at:?}: {:?}", watching.seen)
+                    });
                 for (mate, other) in batch.iter().enumerate() {
                     let other = Fact::Relation(other.clone());
                     assert!(
-                        mate == member || !(facts.contains(&other) || goal.assuming.contains(&other)),
+                        mate == member
+                            || !(facts.contains(&other) || goal.assuming.contains(&other)),
                         "member {member} is judged without member {mate}"
                     );
                 }
@@ -901,7 +1118,9 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
             .obligations
             .iter()
             .zip(&sources.answers)
-            .filter(|(record, _)| obligations::kind(&form.function, record) == RecordKind::IntegerDomain)
+            .filter(|(record, _)| {
+                obligations::kind(&form.function, record) == RecordKind::IntegerDomain
+            })
             .filter_map(|(_, slot)| match slot {
                 Slot::One(answer) => Some(answer.order),
                 _ => None,
@@ -929,12 +1148,14 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
             "the base batch's answers come before the next-header batch's: {batches:?}"
         );
         assert!(
-            base_orders.windows(2).all(|pair| pair[0] < pair[1]) && next_orders.windows(2).all(|pair| pair[0] < pair[1]),
+            base_orders.windows(2).all(|pair| pair[0] < pair[1])
+                && next_orders.windows(2).all(|pair| pair[0] < pair[1]),
             "each batch is judged in written order: {batches:?}"
         );
         if let Some(body_order) = body_order {
             assert!(
-                base_orders.iter().all(|order| *order < body_order) && next_orders.iter().all(|order| body_order < *order),
+                base_orders.iter().all(|order| *order < body_order)
+                    && next_orders.iter().all(|order| body_order < *order),
                 "the body's goal lies between the base and the next-header batches: {batches:?}, body {body_order}"
             );
         }
@@ -943,7 +1164,10 @@ fn header_invariants_are_judged_as_one_batch_at_each_input() {
 
 /// The texts of a payload that must spell no internal identity.
 fn spelled_as_written(construct: &str, obligation: &str, repairs: &[String]) {
-    for text in [construct, obligation].into_iter().chain(repairs.iter().map(String::as_str)) {
+    for text in [construct, obligation]
+        .into_iter()
+        .chain(repairs.iter().map(String::as_str))
+    {
         assert!(
             !text.contains('?') && !text.contains("ValueId") && !text.contains("Node"),
             "spelled as written: {text}"
@@ -958,67 +1182,105 @@ fn spelled_as_written(construct: &str, obligation: &str, repairs: &[String]) {
 fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition() {
     for outcome in [
         Outcome::Refuted,
-        Outcome::Open { undecided: Vec::new() },
+        Outcome::Open {
+            undecided: Vec::new(),
+        },
         Outcome::OverCeiling(Ceiling::Atoms),
     ] {
-        with_sources_of(LOCAL, "local", &mut Scripted::all(outcome.clone()), |kept, _, sources| {
-            let payload = one_answer(kept, sources, RecordKind::LocalInvariant)
-                .payload
-                .clone()
-                .expect("an unproved goal has a payload");
-            assert_eq!(payload.rule, "REL-6");
-            assert_eq!(payload.place, Some(Place::LocalInvariant));
-            assert_eq!(payload.clause.as_deref(), Some("t <= 4_u64"));
-            assert_eq!(payload.instance.as_deref(), Some("local"));
-            assert_eq!(payload.first_not_derived.as_deref(), Some(payload.obligation.as_str()));
-            match outcome {
-                Outcome::Refuted => {
-                    assert_eq!(payload.disposition, Disposition::Refuted);
-                    assert_eq!(
-                        payload.repairs,
-                        vec![words::change_what_reaches(&payload.construct, &payload.obligation)]
-                    );
+        with_sources_of(
+            LOCAL,
+            "local",
+            &mut Scripted::all(outcome.clone()),
+            |kept, _, sources| {
+                let payload = one_answer(kept, sources, RecordKind::LocalInvariant)
+                    .payload
+                    .clone()
+                    .expect("an unproved goal has a payload");
+                assert_eq!(payload.rule, "REL-6");
+                assert_eq!(payload.place, Some(Place::LocalInvariant));
+                assert_eq!(payload.clause.as_deref(), Some("t <= 4_u64"));
+                assert_eq!(payload.instance.as_deref(), Some("local"));
+                assert_eq!(
+                    payload.first_not_derived.as_deref(),
+                    Some(payload.obligation.as_str())
+                );
+                match outcome {
+                    Outcome::Refuted => {
+                        assert_eq!(payload.disposition, Disposition::Refuted);
+                        assert_eq!(
+                            payload.repairs,
+                            vec![words::change_what_reaches(
+                                &payload.construct,
+                                &payload.obligation
+                            )]
+                        );
+                    }
+                    Outcome::OverCeiling(ceiling) => {
+                        assert_eq!(payload.disposition, Disposition::OverCeiling(ceiling));
+                        // Every unproved route adds a fact, which keeps the
+                        // problem over the ceiling; the one route moves the
+                        // computation out.
+                        assert_eq!(
+                            payload.repairs,
+                            vec![words::move_computation_out(
+                                &payload.construct,
+                                &payload.obligation
+                            )]
+                        );
+                    }
+                    _ => {
+                        assert_eq!(payload.disposition, Disposition::Unproved);
+                        let guard = words::add_guard(
+                            &payload.construct,
+                            &payload.obligation,
+                            &payload.obligation,
+                        );
+                        let requirement = words::add_requirement(&payload.obligation);
+                        assert!(payload.repairs.contains(&guard), "{:?}", payload.repairs);
+                        assert!(
+                            payload.repairs.contains(&requirement),
+                            "t is computed from entry values"
+                        );
+                    }
                 }
-                Outcome::OverCeiling(ceiling) => {
-                    assert_eq!(payload.disposition, Disposition::OverCeiling(ceiling));
-                    // Every unproved route adds a fact, which keeps the
-                    // problem over the ceiling; the one route moves the
-                    // computation out.
-                    assert_eq!(
-                        payload.repairs,
-                        vec![words::move_computation_out(&payload.construct, &payload.obligation)]
-                    );
-                }
-                _ => {
-                    assert_eq!(payload.disposition, Disposition::Unproved);
-                    let guard = words::add_guard(&payload.construct, &payload.obligation, &payload.obligation);
-                    let requirement = words::add_requirement(&payload.obligation);
-                    assert!(payload.repairs.contains(&guard), "{:?}", payload.repairs);
-                    assert!(payload.repairs.contains(&requirement), "t is computed from entry values");
-                }
-            }
-            spelled_as_written(&payload.construct, &payload.obligation, &payload.repairs);
-        });
+                spelled_as_written(&payload.construct, &payload.obligation, &payload.repairs);
+            },
+        );
     }
 
-    let open = || Scripted::all(Outcome::Open { undecided: Vec::new() });
+    let open = || {
+        Scripted::all(Outcome::Open {
+            undecided: Vec::new(),
+        })
+    };
     let items = format!("{LEAVES}{NEED}\n{FRESH}");
     let forms = forms_of(&items, &["caller", "fresh"]);
     let payload_of = |answer: &Answer| answer.payload.clone().expect("an open goal has a payload");
     let form = kept(&forms, "caller");
     let mut state = form.state().expect("the state forms");
-    let sources = form.sources(&mut state, &mut open()).expect("the sources form");
+    let sources = form
+        .sources(&mut state, &mut open())
+        .expect("the sources form");
     let payload = payload_of(one_answer(form, &sources, RecordKind::CarriedRequirement));
     assert_eq!(payload.place, Some(Place::TypeInvariant(TypeSite::Call)));
     assert_eq!(payload.clause.as_deref(), Some("leaf.v <= 9_u64"));
-    assert_eq!(payload.instance.as_deref(), Some("need"), "a requirement is judged of its callee");
+    assert_eq!(
+        payload.instance.as_deref(),
+        Some("need"),
+        "a requirement is judged of its callee"
+    );
     spelled_as_written(&payload.construct, &payload.obligation, &payload.repairs);
 
     let form = kept(&forms, "fresh");
     let mut state = form.state().expect("the state forms");
-    let sources = form.sources(&mut state, &mut open()).expect("the sources form");
+    let sources = form
+        .sources(&mut state, &mut open())
+        .expect("the sources form");
     let payload = payload_of(one_answer(form, &sources, RecordKind::Construction));
-    assert_eq!(payload.place, Some(Place::TypeInvariant(TypeSite::Formation)));
+    assert_eq!(
+        payload.place,
+        Some(Place::TypeInvariant(TypeSite::Formation))
+    );
     assert_eq!(payload.instance.as_deref(), Some("fresh"));
     let records = records_of(form, RecordKind::CarriedPostcondition);
     let exit = records
@@ -1037,7 +1299,9 @@ fn an_invariant_payload_names_its_place_and_its_repair_follows_the_disposition()
     let forms = forms_of(COUNT, &["count"]);
     let form = kept(&forms, "count");
     let mut state = form.state().expect("the state forms");
-    let sources = form.sources(&mut state, &mut open()).expect("the sources form");
+    let sources = form
+        .sources(&mut state, &mut open())
+        .expect("the sources form");
     for record in records_of(form, RecordKind::HeaderInvariant) {
         let Slot::Inputs(inputs) = &sources.answers[record as usize] else {
             panic!("inputs: {:?}", sources.answers[record as usize]);
@@ -1061,24 +1325,38 @@ fn an_atomic_exit_owes_the_held_states_invariants() {
         let [record] = records.as_slice() else {
             panic!("the atomic block's end owes Tally's invariant once: {records:?}");
         };
-        assert!(sources.unanswered.is_empty() && sources.unformed.is_empty(), "{sources:?}");
+        assert!(
+            sources.unanswered.is_empty() && sources.unformed.is_empty(),
+            "{sources:?}"
+        );
         let Slot::One(answer) = &sources.answers[*record as usize] else {
-            panic!("the record's answer: {:?}", sources.answers[*record as usize]);
+            panic!(
+                "the record's answer: {:?}",
+                sources.answers[*record as usize]
+            );
         };
         assert_eq!(answer.outcome, Outcome::Proved);
     });
-    with_sources_of(&format!("{LEAVES}{SHELF}"), "wipe", &mut proved(), |kept, _, sources| {
-        assert!(
-            records_of(kept, RecordKind::AtomicExit).is_empty(),
-            "no record owes Leaf's invariant through Shelf's part"
-        );
-        let owed = sources
-            .own_goals()
-            .filter_map(|goal| goal.carried.as_ref())
-            .map(|carried| (carried.position, carried.key.role.clone()))
-            .collect::<Vec<_>>();
-        assert_eq!(owed, [(Position::Target(0), "carried-atomic:0:f0".to_owned())]);
-    });
+    with_sources_of(
+        &format!("{LEAVES}{SHELF}"),
+        "wipe",
+        &mut proved(),
+        |kept, _, sources| {
+            assert!(
+                records_of(kept, RecordKind::AtomicExit).is_empty(),
+                "no record owes Leaf's invariant through Shelf's part"
+            );
+            let owed = sources
+                .own_goals()
+                .filter_map(|goal| goal.carried.as_ref())
+                .map(|carried| (carried.position, carried.key.role.clone()))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                owed,
+                [(Position::Target(0), "carried-atomic:0:f0".to_owned())]
+            );
+        },
+    );
 }
 
 /// [STATE-5, REL-3] a range header invariant, which no record owes, is a
@@ -1100,27 +1378,40 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
     };
     // Both fixtures have a single body whose assignment precedes the
     // shared counter update. Check the input at that assignment's block.
-    let body = instructions(&form.form).into_iter().find_map(|(point, instruction)| match instruction {
-        IrInstruction::Analysis(IrAnalysisInstruction::Write { declares: false, .. })
-            if point.block != back.from => Some(point.block),
-        _ => None,
-    }).expect("a body assignment");
+    let body = instructions(&form.form)
+        .into_iter()
+        .find_map(|(point, instruction)| match instruction {
+            IrInstruction::Analysis(IrAnalysisInstruction::Write {
+                declares: false, ..
+            }) if point.block != back.from => Some(point.block),
+            _ => None,
+        })
+        .expect("a body assignment");
     let (base_at, next_at) = (state.end(arm.from), state.end(body));
     drop(state);
-    let at_header = Point { block: header, index: 0 };
+    let at_header = Point {
+        block: header,
+        index: 0,
+    };
     for base_open in [false, true] {
         let mut state = form.state().expect("the state forms");
         let mut watching = Watching {
             open_at: base_open.then_some(base_at),
             seen: Vec::new(),
         };
-        let sources = form.sources(&mut state, &mut watching).expect("the sources form");
+        let sources = form
+            .sources(&mut state, &mut watching)
+            .expect("the sources form");
         let points = sources
             .own_goals()
             .filter(|own_goal| own_goal.kind == OwnKind::RangeHeaderInvariant)
             .map(|own_goal| own_goal.point)
             .collect::<Vec<_>>();
-        assert_eq!(points, vec![base_at, next_at], "judged at the base input, then at the next-header one");
+        assert_eq!(
+            points,
+            vec![base_at, next_at],
+            "judged at the base input, then at the next-header one"
+        );
         let mut built = None;
         for at in [base_at, next_at] {
             // The range member is the one clause judged at the input, and
@@ -1137,23 +1428,46 @@ fn a_range_header_invariant_is_a_member_of_its_loops_batch() {
             let ((_, range, range_facts), Some((point, affine, affine_facts))) =
                 (&watching.seen[*index], watching.seen.get(index + 1))
             else {
-                panic!("`capped` is judged after the range member at {at:?}: {:?}", watching.seen);
+                panic!(
+                    "`capped` is judged after the range member at {at:?}: {:?}",
+                    watching.seen
+                );
             };
             assert_eq!(*point, at, "`capped` is judged at the same input");
-            let (Claim::Clause { clause, at: posed, roots }, Claim::Relation(capped)) = (&range.claim, &affine.claim) else {
+            let (
+                Claim::Clause {
+                    clause,
+                    at: posed,
+                    roots,
+                },
+                Claim::Relation(capped),
+            ) = (&range.claim, &affine.claim)
+            else {
                 panic!("the range member, then `capped`, in written order: {range:?} {affine:?}");
             };
             assert_eq!(*posed, at, "the range member is read at its input");
             if at == next_at {
                 let (binder, _) = binder_of(form, &mut state, header);
-                let successor = state.affine(&[(binder, Num::ONE)], &Num::ONE).unwrap().expect("b + 1");
-                assert!(roots.iter().any(|(root, _, value)| matches!(root, Root::Local(_)) && *value == ClauseRoot::Value(successor)),
-                    "the next range endpoint is b + 1: {roots:?}");
+                let successor = state
+                    .affine(&[(binder, Num::ONE)], &Num::ONE)
+                    .unwrap()
+                    .expect("b + 1");
+                assert!(
+                    roots
+                        .iter()
+                        .any(|(root, _, value)| matches!(root, Root::Local(_))
+                            && *value == ClauseRoot::Value(successor)),
+                    "the next range endpoint is b + 1: {roots:?}"
+                );
             }
             built.get_or_insert_with(|| clause.clone());
-            let is_range_instance = |fact: &Fact| matches!(fact, Fact::Clause { at: held, .. } if *held == at);
+            let is_range_instance =
+                |fact: &Fact| matches!(fact, Fact::Clause { at: held, .. } if *held == at);
             assert!(
-                !affine_facts.iter().chain(&affine.assuming).any(is_range_instance),
+                !affine_facts
+                    .iter()
+                    .chain(&affine.assuming)
+                    .any(is_range_instance),
                 "`capped` is judged without the range member's instance at {at:?}"
             );
             let capped = Fact::Relation(capped.clone());
@@ -1194,8 +1508,9 @@ fn next_header_answers_are_in_source_order() {
         let Slot::Inputs(inputs) = &sources.answers[*record as usize] else {
             panic!("inputs: {:?}", sources.answers[*record as usize]);
         };
-        let sets = |block: IrBlockId, bits: u64| {
-            kept.form.blocks[block.index()].instructions.iter().any(|instruction| {
+        let sets =
+            |block: IrBlockId, bits: u64| {
+                kept.form.blocks[block.index()].instructions.iter().any(|instruction| {
                 matches!(
                     instruction,
                     IrInstruction::Define {
@@ -1204,7 +1519,7 @@ fn next_header_answers_are_in_source_order() {
                     } if *set == bits
                 )
             })
-        };
+            };
         let order = inputs
             .iter()
             .skip(1)
@@ -1220,7 +1535,11 @@ fn next_header_answers_are_in_source_order() {
             .collect::<Vec<_>>();
         assert_eq!(
             order,
-            vec!["the first continue", "the second continue", "the body's end"],
+            vec![
+                "the first continue",
+                "the second continue",
+                "the body's end"
+            ],
             "the next-header inputs in source order"
         );
     });
@@ -1250,7 +1569,12 @@ fn the_invariant_fixtures_pass_the_audit() {
         let forms = forms_of(items, names);
         for name in names {
             let form = kept(&forms, name);
-            for outcome in [Outcome::Proved, Outcome::Open { undecided: Vec::new() }] {
+            for outcome in [
+                Outcome::Proved,
+                Outcome::Open {
+                    undecided: Vec::new(),
+                },
+            ] {
                 let mut state = form.state().expect("the state forms");
                 let sources = form
                     .sources(&mut state, &mut Scripted::all(outcome))

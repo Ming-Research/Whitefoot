@@ -28,6 +28,135 @@ namespace Kernel.DescribeProof.Returns
 
 open StateProof.CallWrites (chosenTargets)
 
+/-- Resolve every substituted write in the argument store. The empty list
+is a successful resolution too. No returned store or separation is needed. -/
+theorem resolved_writes {R : Reader} {src : SourceProgram}
+    {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {a a1 : ArrivalAt (R.setting src)} {inputs args : SValuation → Prop} {store : Store}
+    {entry : SourcePt} {passed : List (String × Held)} {sig : EntrySig (R.setting src)}
+    {params : List (RootEntry (R.setting src).toRelSetting)}
+    (laws : StateLaws (R.setting src))
+    (gives : ArgumentsPassed R src st before info a inputs store entry passed a1 args)
+    (well : (st.applyAll before).WellFormed = true) (formed : info.formedIn (st.applyAll before) = true)
+    (signature : R.SignatureOf src entry info.callee sig)
+    (values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ReturnArgs (R.setting src) (st.applyAll before) info v params)
+    (initial : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ e ∈ params, ∀ r ty, info.refs.lookup e.name = some r → (R.setting src).referent e.ty = some ty →
+        SelectedSource (R.setting src) (st.applyAll before) v a1.store r e.held ty ∧
+          TargetKept (R.setting src) (st.applyAll before) v r)
+    (resolve : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
+        ∀ w ∈ (R.setting src).rowWrites info.callee, info.actualWrite (st.applyAll before).canon w = some x →
+        ∀ e ∈ params, e.name = w.1 → ∀ t ty, (R.setting src).referent e.ty = some ty →
+          chosenTargets (st.applyAll before) v x = [t] →
+          targetAt (R.setting src) (st.applyAll before) v a1.store t e.held ty = true →
+          ∀ sig, R.SignatureOf src entry info.callee sig → ∀ p,
+          captureTyped (R.setting src) ty (sig.ranges.lookup e.name) a1.store p e.held = true →
+          ∀ actual, captureContents a1.store e.held = some actual → captureContents store e.held = some actual →
+          ResolveParts (st.applyAll before) v a1.store x t e.held ty actual) :
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
+    ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
+      rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs := by
+  intro v hv cov x hx
+  obtain ⟨w, hw, act, e, he, name, r, ref, eq, t, ty, refers, tp, held, only, target, content, type⟩ :=
+    write_target well formed (values v hv cov) hx (initial v hv cov)
+  rw [eq] at held tp
+  obtain ⟨_, captured, same⟩ := gives.references v hv cov e.name r e.held e.ty ty ref held tp refers
+  obtain ⟨p, typedCapture⟩ := captured sig signature
+  obtain ⟨typedAt, actual, here, there⟩ := write_capture typedCapture same
+  have parts := resolve v hv cov x hx w hw act e he name t ty refers only target sig signature p typedAt
+    actual here there
+  obtain ⟨qs, resolved⟩ := (parts.written laws content cov target typedAt here).resolve
+    (written_ordinary formed hx only) only content type here
+  exact ⟨t, qs, only, resolved⟩
+
+/-- Both kinds of body give one set of edits for all valuations. The
+source case reads the parameters at the first callee turn. The supplied
+case uses its local edit proof at the same resolution of every write. -/
+theorem listed_edits {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
+    {prior earlier : List (Machine SourcePt)} {s : StrandId} {act : ActId} {g k : Frame SourcePt}
+    {strand under : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {entry resume : SourcePt} {passed : List (String × Held)} {dests : List Place}
+    {q : SPt} {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {st : State (R.setting src)} {rs : List Owned} {atEnd : Machine SourcePt}
+    {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (h : DescribePremises w permits src env start received)
+    (rowsPass : RowsPassArguments) (covered : StepStaysCovered) (codeFormed : AcceptedCodeFormed)
+    (rootsTyped : SourceRootsTyped) (others : OthersAndAtomic) (rowsTake : RowTakesActs)
+    (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (so : DescribedSoFar (R := R) src env start received m prior)
+    (row : CallRow R src prior s act made earlier g strand store events (.call entry passed dests resume))
+    (at_ : ArgumentsAt R src made earlier s g q before info after st inputs a1 args)
+    (given : ArgumentsGiven R src made s g st before info (R.reading src made earlier s g) inputs store events
+      (.call entry passed dests resume) a1 args)
+    (declared : CallEdges.Given (R.stateParams src) before info)
+    (gives : ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store entry passed a1 args)
+    (origin : (∃ fn ∈ (R.source src).fns, entry = entryOf fn ∧ info.callee = fn.name) ∨
+      SuppliedAt R src g.point entry passed)
+    (site : ∃ name i, (w.realization src).site k.point = some (name, i))
+    (interval : ∃ y n later next z f, FrameReturns R src prior s y n later k rs atEnd ∧
+      CallInterval R src env start received s made earlier strand store entry passed n later k next z f)
+    (well : (st.applyAll before).WellFormed = true)
+    (formed : info.formedIn (st.applyAll before) = true)
+    (values : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ReturnArgs (R.setting src) (st.applyAll before) info v (parameters k.act info passed))
+    (one : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
+      ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
+        rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs)
+    {last : Nat}
+    (source : letI := R.bodyTypes src
+      let ms := turn m prior
+      (∃ fn i, (w.realization src).site k.point = some (fn, i)) →
+        SourceInterval w src env start received ms prior.length earlier.length last s under k
+          info.callee store passed ∧
+        CallProof.KeptOutside (KeptRoot s under.holding k.act)
+          (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
+            (ms (earlier.length + 1)) k.act d ∧
+            ParentsThere (ms (earlier.length + 1)).store d) ∧
+            KeptRoot s under.holding k.act d.root ∧ ∀ x, d.root ≠ .constant x)
+          (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store)
+    (suppliedEdits : SuppliedAt R src g.point entry passed →
+      ∃ D : Place → Prop, (∀ d, D d → KeptRoot s under.holding k.act d.root) ∧
+        (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
+        CallProof.KeptOutside (KeptRoot s under.holding k.act) D
+          (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store ∧
+        ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+          (∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
+            ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
+              rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs) →
+          ListedAt D (st.applyAll before) info a1 v) :
+    ∃ D : Place → Prop, (∀ d, D d → KeptRoot s under.holding k.act d.root) ∧
+      (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
+      CallProof.KeptOutside (KeptRoot s under.holding k.act) D
+        (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store ∧
+      ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+        ListedAt D (st.applyAll before) info a1 v := by
+  letI := R.bodyTypes src
+  rcases origin with ⟨fn, mem, point, callee⟩ | inst
+  · obtain ⟨I, edits⟩ := source site
+    obtain ⟨entrySig, found, _⟩ := h.reads.entry fn mem
+    refine ⟨_, ?_, ?_, edits, ?_⟩
+    · exact fun _ hd => hd.2.1
+    · exact fun _ hd => hd.2.2
+    intro v hv cov
+    have reads : EntryReadings (R.started src start received) env (R.functions src) (w.realization src)
+        (turn m prior (earlier.length + 1)) k.act entrySig (parameters k.act info passed) := by
+      obtain ⟨_, n, later, next, _, _, ret, actual⟩ := interval
+      have eq : turn m prior (earlier.length + 1) = next :=
+        turn_eq ((actual.prefixOfReturn.trans ret.before).trans (List.suffix_cons m prior))
+      rw [eq]
+      exact entry_readings rowsPass covered codeFormed rootsTyped others rowsTake ways references h free so row at_
+        given ret.before actual mem point callee found
+    exact I.listed h mem point callee found declared gives well formed hv cov
+      (values v hv cov) (one v hv cov) reads
+  obtain ⟨D, inside, mutableRoot, edits, listed⟩ := suppliedEdits inst
+  exact ⟨D, inside, mutableRoot, edits, fun v hv cov => listed v hv cov (one v hv cov)⟩
+
 theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {m made : Machine SourcePt}
     {prior earlier : List (Machine SourcePt)} {s : StrandId} {f g k : Frame SourcePt}
@@ -132,22 +261,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   obtain ⟨accesses, well, folds, ⟨u, hu, cu⟩, sameComparison, initial⟩ :=
     selected_at_call h covered free so passes selects row at_ given values
   have formed := ClauseReads.continuation_formed (acceptedCodeFormed R src h.accepts h.reads) at_.into at_.state
-  have one : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-      ∀ x ∈ callWrites (R.setting src) info (st.applyAll before).canon,
-      ∃ t qs, chosenTargets (st.applyAll before) v x = [t] ∧
-        rowPlaces (R.setting src) (st.applyAll before) v a1.store x.1 t x.2 = some qs := by
-    intro v hv cov x hx
-    obtain ⟨w, hw, act, e, he, name, r, ref, eq, t, ty, refers, tp, held, only, target, content, type⟩ :=
-      write_target well formed (values v hv cov) hx (initial v hv cov)
-    rw [eq] at held tp
-    obtain ⟨_, captured, same⟩ := gives.references v hv cov e.name r e.held e.ty ty ref held tp refers
-    obtain ⟨p, typedCapture⟩ := captured sig signature
-    obtain ⟨typedAt, actual, here, there⟩ := write_capture typedCapture same
-    have parts := resolve v hv cov x hx w hw act e he name t ty refers only target sig signature p typedAt
-      actual here there
-    obtain ⟨qs, resolved⟩ := (parts.written h.laws content cov target typedAt here).resolve
-      (written_ordinary formed hx only) only content type here
-    exact ⟨t, qs, only, resolved⟩
+  have one := resolved_writes h.laws gives well formed signature values initial resolve
   have parents : ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
       ∀ w ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
         KeptRoot s under.holding k.act w.2.root ∧
@@ -183,32 +297,9 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
     have auth := (apart s f ready arrived made earlier g strand store events _ row q before info after st
       inputs a1 args at_ v hv cov).1
     exact covering_at_call (f := f) h frames reach covered free so row at_ hv cov fun z hz => (auth z hz).1
-  have effects : ∃ D : Place → Prop, (∀ d, D d → KeptRoot s under.holding k.act d.root) ∧
-      (∀ d, D d → ∀ x, d.root ≠ .constant x) ∧
-      CallProof.KeptOutside (KeptRoot s under.holding k.act) D
-        (a1.store.emptied ((Control.call entry passed dests resume).vacated store)) atEnd.store ∧
-      ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-        ListedAt D (st.applyAll before) info a1 v := by
-    rcases origin with ⟨fn, mem, point, callee⟩ | inst
-    · obtain ⟨I, edits⟩ := source site
-      obtain ⟨entrySig, found, _⟩ := h.reads.entry fn mem
-      refine ⟨_, ?_, ?_, edits, ?_⟩
-      · exact fun _ hd => hd.2.1
-      · exact fun _ hd => hd.2.2
-      intro v hv cov
-      have reads : EntryReadings (R.started src start received) env (R.functions src) (w.realization src)
-          (turn m prior (earlier.length + 1)) k.act entrySig (parameters k.act info passed) := by
-        obtain ⟨_, n, later, next, _, _, ret, actual⟩ := interval
-        have eq : turn m prior (earlier.length + 1) = next :=
-          turn_eq ((actual.prefixOfReturn.trans ret.before).trans (List.suffix_cons m prior))
-        rw [eq]
-        exact entry_readings rowsPass covered codeFormed rootsTyped others rowsTake ways references h free so row at_
-          given ret.before actual mem point callee found
-      exact I.listed h mem point callee found declared gives well formed hv cov
-        (values v hv cov) (one v hv cov) reads
-    obtain ⟨D, inside, mutableRoot, edits, listed⟩ := suppliedEdits inst
-    exact ⟨D, inside, mutableRoot, edits, fun v hv cov => listed v hv cov (one v hv cov)⟩
-  obtain ⟨D, inside, mutableRoot, edits, listed⟩ := effects
+  obtain ⟨D, inside, mutableRoot, edits, listed⟩ :=
+    listed_edits (under := under) h rowsPass covered codeFormed rootsTyped others rowsTake ways references
+      free so row at_ given declared gives origin site interval well formed values one source suppliedEdits
   obtain ⟨away, a2, restored⟩ := arrival (m := m) (made := made) (events := events) (g := g) (args := args)
     (st := st.applyAll before) (a1 := a1) (info := info) (entry := entry) (resume := resume) (passed := passed)
     (dests := dests) (store := store) ends running inside mutableRoot
@@ -234,9 +325,10 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   have typed : StoreTyped (R.setting src) (st.applyAll before) a2 := by
     obtain ⟨last, lookups, _⟩ := (apart s f ready arrived made earlier g strand store events _ row q before info after
       st inputs a1 args at_ u hu cu).2 a2 _ _ (taken u hu cu)
-    refine restored_typed h covered free so frames reach led row at_ given.2.2.2.2.1 gives ends running
-      (roots under running) well restored hu cu (values u hu cu) (fun x hx => ?_) (listed u hu cu) (separate u hu cu)
-      last lookups
+    refine taken_typed (under := under) h covered free so frames reach led row at_ given.2.2.2.2.1 gives ends
+      (roots under running) well hu cu (taken u hu cu) edits (listed u hu cu) (values u hu cu)
+      (fun x hx => ?_) (separate u hu cu)
+      (fun z hz => StateProof.CallWrites.PhysicalApart.of_place (last z hz)) lookups
     obtain ⟨t, _, only, _⟩ := one u hu cu x hx
     exact ⟨t, only⟩
   have places := read_places h (acceptedCodeFormed R src h.accepts h.reads) free so.execution

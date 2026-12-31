@@ -184,9 +184,9 @@ fn manifest_allows_exclusion(exclusion: Exclusion, expectation: Option<&Expectat
             Some(Expectation::Reject(_) | Expectation::RejectDiagnostics(_)),
         ) => true,
         (Exclusion::Noncanonical, Some(Expectation::Reject(rule))) => rule.starts_with("FORM-"),
-        (Exclusion::Noncanonical, Some(Expectation::RejectDiagnostics(diagnostics))) => {
-            diagnostics.iter().all(|diagnostic| diagnostic.rule.starts_with("FORM-"))
-        }
+        (Exclusion::Noncanonical, Some(Expectation::RejectDiagnostics(diagnostics))) => diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.rule.starts_with("FORM-")),
         _ => false,
     }
 }

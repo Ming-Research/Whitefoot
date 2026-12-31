@@ -237,7 +237,7 @@ theorem Here.atRow (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Wit
     (writes : WritesTake R src env entryStart m prior)
     (read : ReadAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written) :
     AtRow R src env entryStart m prior s f st0 strand fn f.point pi rd fuel written :=
-  { h.atPoint premises.static read with whole := fun first => (read.whole first).2, expressions, writes, reads := read.reads }
+  { h.atPoint premises.static read with opening := fun first => .inl (read.whole first).2, expressions, writes, reads := read.reads }
 
 end Begins
 

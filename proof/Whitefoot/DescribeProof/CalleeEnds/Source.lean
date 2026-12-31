@@ -93,7 +93,7 @@ theorem source_result (covered : StepStaysCovered) (accepts : R.Accepts src) (re
   have initial := endReads.1.trans initialStore
   rw [← initial] at firstSame old
   have code := acceptedCodeFormed R src accepts reads
-  have run := traced_run trace
+  have run := exit_run trace
   obtain ⟨st, w, hs, along, cover, _⟩ := covered _ _ _ _ _ _ laws sound.sound accepts.headers code run
   have content := evaluate st hs w along cover
   have fold : StoresFold a := by

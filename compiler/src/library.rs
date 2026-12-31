@@ -128,7 +128,9 @@ pub(crate) fn modules(offset: usize) -> Vec<crate::ModuleRecord> {
                 path(module),
                 dependencies
                     .iter()
-                    .filter_map(|dependency| MODULES.iter().position(|(other, _)| other == dependency))
+                    .filter_map(|dependency| {
+                        MODULES.iter().position(|(other, _)| other == dependency)
+                    })
                     .filter_map(|index| crate::ModuleId::from_index(offset + index))
                     .collect(),
             )
@@ -242,9 +244,7 @@ pub(crate) fn records(
 /// The host modules [PRE-2], by their paths below the standard library: the
 /// modules whose functions have no Whitefoot definition, the build supplying
 /// each from the runtime units.
-pub(crate) const HOST_MODULES: &[&str] = &[
-    "time", "io", "text", "fs", "net", "process",
-];
+pub(crate) const HOST_MODULES: &[&str] = &["time", "io", "text", "fs", "net", "process"];
 
 /// Reports whether a standard library module at `path` is a host module.
 pub(crate) fn is_host_module(path: &[String]) -> bool {
@@ -304,12 +304,19 @@ mod tests {
         aliases.sort();
         let count = aliases.len();
         aliases.dedup_by(|later, earlier| later.split(' ').nth(1) == earlier.split(' ').nth(1));
-        assert_eq!(aliases.len(), count, "each module's first declaration has its own name");
+        assert_eq!(
+            aliases.len(),
+            count,
+            "each module's first declaration has its own name"
+        );
         let source = format!(
             "{}\nfn main() -> status: std::process::ExitStatus pure {{\n  return std::process::exit_status(code: 0_u8);\n}}\n",
             aliases.concat()
         );
-        let inputs = [crate::SourceInput::new("host-modules.wf", source.as_bytes())];
+        let inputs = [crate::SourceInput::new(
+            "host-modules.wf",
+            source.as_bytes(),
+        )];
         let (records, _) = super::bundle_part(&inputs).expect("a library selection");
         for module in HOST_MODULES {
             let path = format!("std/{module}/module.wfm");
@@ -437,7 +444,10 @@ mod tests {
             .split("\n## B. Host module interfaces\n")
             .nth(1)
             .expect("the specification has appendix B");
-        let rows = section.split("```\n").nth(1).expect("PRE-2 states the graph rows");
+        let rows = section
+            .split("```\n")
+            .nth(1)
+            .expect("PRE-2 states the graph rows");
         assert_eq!(rows.lines().count(), HOST_MODULES.len());
         for row in rows.lines() {
             assert!(

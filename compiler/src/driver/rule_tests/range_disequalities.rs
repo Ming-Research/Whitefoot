@@ -21,14 +21,35 @@ fn program(items: &str, ty: &str, given: &str, call: &str) -> String {
 #[test]
 fn a_range_clause_states_that_two_values_differ() {
     let mut programs: Vec<(String, String, Expected)> = Vec::new();
-    for (name, items, ty) in [("a payload", "", "Option<u32>"), ("two fields", PAIR, "Pair")] {
+    for (name, items, ty) in [
+        ("a payload", "", "Option<u32>"),
+        ("two fields", PAIR, "Pair"),
+    ] {
         let mut case = |what: &str, given: &str, call: &'static str, accepted: bool| {
-            let expected = if accepted { Accepted } else { Rejected("REL-6", call) };
-            programs.push((format!("{name}: {what}"), program(items, ty, given, &format!("  {call};\n")), expected));
+            let expected = if accepted {
+                Accepted
+            } else {
+                Rejected("REL-6", call)
+            };
+            programs.push((
+                format!("{name}: {what}"),
+                program(items, ty, given, &format!("  {call};\n")),
+                expected,
+            ));
         };
         case("used", UNLIKE, "differ(x: a[1_u64], y: b[1_u64])", true);
-        case("used swapped", UNLIKE, "differ(x: b[1_u64], y: a[1_u64])", true);
-        case("used at two elements", UNLIKE, "differ(x: a[1_u64], y: b[2_u64])", false);
+        case(
+            "used swapped",
+            UNLIKE,
+            "differ(x: b[1_u64], y: a[1_u64])",
+            true,
+        );
+        case(
+            "used at two elements",
+            UNLIKE,
+            "differ(x: a[1_u64], y: b[2_u64])",
+            false,
+        );
         case("owed", UNLIKE, "each(a: a, b: b)", true);
         case("owed and swapped", UNLIKE, "each(a: b, b: a)", true);
         case(
@@ -48,7 +69,10 @@ fn a_range_clause_states_that_two_values_differ() {
         ),
         Rejected("REL-6", "never()"),
     ));
-    let programs = programs.iter().map(|(name, items, expected)| (name.as_str(), items.clone(), *expected)).collect::<Vec<_>>();
+    let programs = programs
+        .iter()
+        .map(|(name, items, expected)| (name.as_str(), items.clone(), *expected))
+        .collect::<Vec<_>>();
     assert_verdicts(&programs);
 }
 
@@ -58,22 +82,46 @@ fn a_range_clause_states_that_two_values_differ() {
 fn a_range_clause_s_truth_operation_is_over_a_whole_equality() {
     const EITHER: &str = "requires forall either(k in 0_u64..4_u64): bor(a[k] == b[k], k == 3_u64)";
     let mut programs: Vec<(String, String, Expected)> = Vec::new();
-    for (name, items, ty) in [("a payload", "", "Option<u32>"), ("two fields", PAIR, "Pair")] {
+    for (name, items, ty) in [
+        ("a payload", "", "Option<u32>"),
+        ("two fields", PAIR, "Pair"),
+    ] {
         let mut case = |what: &str, given: &str, call: &'static str, accepted: bool| {
             let items = format!(
                 "{items}fn same(x: {ty}, y: {ty}) -> r: unit pure contract {{\n  requires x == y;\n}} {{\n  return unit;\n}}\n\nfn every(a: Array<{ty}, 4>, b: Array<{ty}, 4>) -> r: unit pure contract {{\n  {EITHER};\n}} {{\n  return unit;\n}}\n\n"
             );
-            let expected = if accepted { Accepted } else { Rejected("REL-6", call) };
-            programs.push((format!("{name}: {what}"), program(&items, ty, given, &format!("  {call};\n")), expected));
+            let expected = if accepted {
+                Accepted
+            } else {
+                Rejected("REL-6", call)
+            };
+            programs.push((
+                format!("{name}: {what}"),
+                program(&items, ty, given, &format!("  {call};\n")),
+                expected,
+            ));
         };
         case("used", EITHER, "same(x: a[1_u64], y: b[1_u64])", true);
-        case("used where the other operand holds", EITHER, "same(x: a[3_u64], y: b[3_u64])", false);
+        case(
+            "used where the other operand holds",
+            EITHER,
+            "same(x: a[3_u64], y: b[3_u64])",
+            false,
+        );
         case("owed", EITHER, "every(a: a, b: b)", true);
         case("owed of unlike values", UNLIKE, "every(a: a, b: b)", false);
         let negated = "requires forall unlike(k in 0_u64..4_u64): bnot(a[k] == b[k])";
         case("negated", negated, "differ(x: a[1_u64], y: b[1_u64])", true);
-        case("negated, the equality owed", negated, "same(x: a[1_u64], y: b[1_u64])", false);
+        case(
+            "negated, the equality owed",
+            negated,
+            "same(x: a[1_u64], y: b[1_u64])",
+            false,
+        );
     }
-    let programs = programs.iter().map(|(name, items, expected)| (name.as_str(), items.clone(), *expected)).collect::<Vec<_>>();
+    let programs = programs
+        .iter()
+        .map(|(name, items, expected)| (name.as_str(), items.clone(), *expected))
+        .collect::<Vec<_>>();
     assert_verdicts(&programs);
 }

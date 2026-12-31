@@ -25,10 +25,16 @@ fn wrong(shapes: &[Shape]) -> Vec<String> {
             }
             Err(failure) => failure,
         };
-        let at = failure.source_coordinate().map(|_| &source[super::span(&failure)]);
-        let named = failure.to_string().contains(&format!("\n  cycle: [{cycle}]\n"));
+        let at = failure
+            .source_coordinate()
+            .map(|_| &source[super::span(&failure)]);
+        let named = failure
+            .to_string()
+            .contains(&format!("\n  cycle: [{cycle}]\n"));
         if failure.rule_id() != Some("TYPE-2") || at != Some(*field) || !named {
-            wrong.push(format!("{items}\n  want TYPE-2 at `{field}`, cycle [{cycle}]; got at {at:?}: {failure}"));
+            wrong.push(format!(
+                "{items}\n  want TYPE-2 at `{field}`, cycle [{cycle}]; got at {at:?}: {failure}"
+            ));
         }
     }
     wrong
@@ -36,7 +42,13 @@ fn wrong(shapes: &[Shape]) -> Vec<String> {
 
 fn assert_refused(shapes: &[Shape]) {
     let wrong = wrong(shapes);
-    assert!(wrong.is_empty(), "{} of {} shapes:\n{}", wrong.len(), shapes.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} of {} shapes:\n{}",
+        wrong.len(),
+        shapes.len(),
+        wrong.join("\n")
+    );
 }
 
 /// The first field in source order that lies on the cycle and names a
@@ -45,8 +57,16 @@ fn assert_refused(shapes: &[Shape]) {
 #[test]
 fn the_field_refused_is_the_first_on_the_cycle_that_names_a_nominal_of_it() {
     assert_refused(&[
-        ("struct Out {\n  inner: S;\n}\n\nstruct S {\n  next: S;\n}\n", "next: S;", "\"S\""),
-        ("struct Tag {\n  v: u8;\n}\n\nstruct S {\n  tag: Tag;\n  next: S;\n}\n", "next: S;", "\"S\""),
+        (
+            "struct Out {\n  inner: S;\n}\n\nstruct S {\n  next: S;\n}\n",
+            "next: S;",
+            "\"S\"",
+        ),
+        (
+            "struct Tag {\n  v: u8;\n}\n\nstruct S {\n  tag: Tag;\n  next: S;\n}\n",
+            "next: S;",
+            "\"S\"",
+        ),
         (
             "struct C {\n  a: A;\n}\n\nstruct A {\n  b: B;\n}\n\nstruct B {\n  c: C;\n}\n",
             "a: A;",
@@ -75,13 +95,41 @@ fn the_field_refused_is_the_first_on_the_cycle_that_names_a_nominal_of_it() {
 #[test]
 fn prelude_enums_and_inline_containers_carry_the_cycle() {
     assert_refused(&[
-        ("struct S {\n  n: Option<S>;\n}\n", "n: Option<S>;", "\"S\", \"Option<S>\""),
-        ("struct S {\n  n: Result<u8, S>;\n}\n", "n: Result<u8, S>;", "\"S\", \"Result<u8, S>\""),
-        ("struct S {\n  n: Array<S, 2>;\n}\n", "n: Array<S, 2>;", "\"S\""),
-        ("struct S {\n  n: Slots<S, 2>;\n}\n", "n: Slots<S, 2>;", "\"S\""),
-        ("struct S {\n  n: Ring<S, 2>;\n}\n", "n: Ring<S, 2>;", "\"S\""),
-        ("struct S {\n  n: Slots<S, 0>;\n}\n", "n: Slots<S, 0>;", "\"S\""),
-        ("struct S {\n  n: Array<Option<Array<S, 0>>, 3>;\n}\n", "n: Array<Option<Array<S, 0>>, 3>;", "\"S\", \"Option<Array<S, 0>>\""),
+        (
+            "struct S {\n  n: Option<S>;\n}\n",
+            "n: Option<S>;",
+            "\"S\", \"Option<S>\"",
+        ),
+        (
+            "struct S {\n  n: Result<u8, S>;\n}\n",
+            "n: Result<u8, S>;",
+            "\"S\", \"Result<u8, S>\"",
+        ),
+        (
+            "struct S {\n  n: Array<S, 2>;\n}\n",
+            "n: Array<S, 2>;",
+            "\"S\"",
+        ),
+        (
+            "struct S {\n  n: Slots<S, 2>;\n}\n",
+            "n: Slots<S, 2>;",
+            "\"S\"",
+        ),
+        (
+            "struct S {\n  n: Ring<S, 2>;\n}\n",
+            "n: Ring<S, 2>;",
+            "\"S\"",
+        ),
+        (
+            "struct S {\n  n: Slots<S, 0>;\n}\n",
+            "n: Slots<S, 0>;",
+            "\"S\"",
+        ),
+        (
+            "struct S {\n  n: Array<Option<Array<S, 0>>, 3>;\n}\n",
+            "n: Array<Option<Array<S, 0>>, 3>;",
+            "\"S\", \"Option<Array<S, 0>>\"",
+        ),
     ]);
 }
 
@@ -90,8 +138,16 @@ fn prelude_enums_and_inline_containers_carry_the_cycle() {
 #[test]
 fn a_generic_nominal_that_holds_itself_is_refused_uninstantiated() {
     assert_refused(&[
-        ("struct G<T: drop> {\n  v: T;\n  n: G<T>;\n}\n", "n: G<T>;", "\"G<T>\""),
-        ("struct G<T: drop> {\n  v: T;\n  n: G<u8>;\n}\n", "n: G<u8>;", "\"G<u8>\""),
+        (
+            "struct G<T: drop> {\n  v: T;\n  n: G<T>;\n}\n",
+            "n: G<T>;",
+            "\"G<T>\"",
+        ),
+        (
+            "struct G<T: drop> {\n  v: T;\n  n: G<u8>;\n}\n",
+            "n: G<u8>;",
+            "\"G<u8>\"",
+        ),
     ]);
 }
 
@@ -100,16 +156,32 @@ fn a_generic_nominal_that_holds_itself_is_refused_uninstantiated() {
 #[test]
 fn a_cycle_that_an_earlier_declaration_boxes_is_refused_at_its_own_field() {
     assert_refused(&[
-        ("struct Outer {\n  b: Box<Bad>;\n}\n\nstruct Bad {\n  next: Bad;\n}\n", "next: Bad;", "\"Bad\""),
-        ("enum Outer {\n  Held(b: Box<Bad>);\n}\n\nstruct Bad {\n  next: Bad;\n}\n", "next: Bad;", "\"Bad\""),
+        (
+            "struct Outer {\n  b: Box<Bad>;\n}\n\nstruct Bad {\n  next: Bad;\n}\n",
+            "next: Bad;",
+            "\"Bad\"",
+        ),
+        (
+            "enum Outer {\n  Held(b: Box<Bad>);\n}\n\nstruct Bad {\n  next: Bad;\n}\n",
+            "next: Bad;",
+            "\"Bad\"",
+        ),
         (
             "struct Outer {\n  v: u8;\n  b: Option<Box<L>>;\n}\n\nstruct L {\n  r: R;\n}\n\nstruct R {\n  l: L;\n}\n",
             "r: R;",
             "\"L\", \"R\"",
         ),
-        ("struct S {\n  up: Box<S>;\n  next: S;\n}\n", "next: S;", "\"S\""),
+        (
+            "struct S {\n  up: Box<S>;\n  next: S;\n}\n",
+            "next: S;",
+            "\"S\"",
+        ),
         // `A`, still being formed when the cycle is met, is a part of `B`.
-        ("struct A {\n  up: Box<B>;\n}\n\nstruct B {\n  a: A;\n  next: B;\n}\n", "next: B;", "\"B\""),
+        (
+            "struct A {\n  up: Box<B>;\n}\n\nstruct B {\n  a: A;\n  next: B;\n}\n",
+            "next: B;",
+            "\"B\"",
+        ),
         (
             "struct Outer<T: drop> {\n  v: T;\n  b: Box<G<T>>;\n}\n\nstruct G<T: drop> {\n  v: T;\n  next: G<T>;\n}\n\nstruct Use {\n  o: Outer<u8>;\n}\n",
             "next: G<T>;",
@@ -180,8 +252,14 @@ fn a_cycle_through_another_module_is_refused_at_that_module_s_field() {
 /// `Box` that holds it, is accepted.
 #[test]
 fn boxing_the_refused_field_repairs_a_cycle_an_earlier_declaration_boxes() {
-    let source = format!("struct Outer {{\n  b: Box<Bad>;\n}}\n\nstruct Bad {{\n  next: Bad;\n}}\n{MAIN}");
+    let source =
+        format!("struct Outer {{\n  b: Box<Bad>;\n}}\n\nstruct Bad {{\n  next: Bad;\n}}\n{MAIN}");
     let (failure, at) = rejected(&source);
-    assert!(failure.to_string().contains("write its type as `next: Box<Bad>`"), "{failure}");
+    assert!(
+        failure
+            .to_string()
+            .contains("write its type as `next: Box<Bad>`"),
+        "{failure}"
+    );
     assert_accepted(&source.replace(at, "next: Box<Bad>;"));
 }
