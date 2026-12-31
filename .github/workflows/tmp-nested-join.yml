@@ -1,0 +1,76 @@
+name: Nested join probe
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  shapes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [main, fixed]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up the host toolchain
+        run: |
+          sh .github/host-toolchain.sh start sanitizers
+          sudo sysctl -w kernel.core_pattern=core
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          sh .github/host-toolchain.sh wait sanitizers
+      - name: Try the fix
+        if: matrix.side == 'fixed'
+        run: git apply .tmp-probe/fix.patch
+      - name: Build the compiler
+        run: perl .github/run-check.pl probe/build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
+      - name: Probe
+        run: |
+          wf="$GITHUB_WORKSPACE/$(find . -path '*gate/whitefootc' -type f | head -1)"
+          cd .tmp-probe
+          TSAN=1 FULL=${{ matrix.side == 'fixed' && 1 || 0 }} WHITEFOOT_CHECK_TIMEOUT=2400 perl ../.github/run-check.pl probe/run sh run.sh "$wf" 30 $(ls *.wf | sed 's/.wf$//')
+  history:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: [453f68b110, 8feeba07a2]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Set up the host toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+      - name: Build
+        run: |
+          git worktree add "$RUNNER_TEMP/old" ${{ matrix.commit }}
+          cd "$RUNNER_TEMP/old"
+          grep -n 'profile' compiler/Cargo.toml || true
+          cargo fetch --locked --manifest-path compiler/Cargo.toml
+          perl "$GITHUB_WORKSPACE/.github/run-check.pl" probe/old cargo build --manifest-path compiler/Cargo.toml --release --locked --offline --bin whitefootc
+      - name: Probe
+        run: |
+          wf="$RUNNER_TEMP/old/$(cd "$RUNNER_TEMP/old" && find . -path '*release/whitefootc' -type f | head -1)"
+          cd .tmp-probe
+          sh run.sh "$wf" 50 rows ordered guarded
+  releases:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up the host toolchain
+        run: |
+          sh .github/host-toolchain.sh start
+          sh .github/host-toolchain.sh wait
+      - name: Probe
+        run: |
+          for t in d837678c6905 af7665be672d 63b7cbb03820 fdb30312b4ce 127a075cb4cc c012c30e51f1; do
+            echo "#### wf-$t"
+            mkdir -p "$RUNNER_TEMP/$t"
+            curl -sSfL "https://github.com/Ming-Research/Whitefoot/releases/download/wf-$t/whitefootc-linux-x86_64.tar.gz" | tar -xz -C "$RUNNER_TEMP/$t"
+            wf=$(find "$RUNNER_TEMP/$t" -name whitefootc -type f | head -1)
+            (cd .tmp-probe && sh run.sh "$wf" 50 rows ordered guarded)
+          done

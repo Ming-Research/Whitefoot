@@ -1,0 +1,23 @@
+fn sums() -> bad: u64 pure {
+  let seed = array_filled::<u64, 1024>(value: 0_u64);
+  let cells = slots_from_array::<u64, 1024>(values: seed);
+  for (i in 0_u64..1024_u64) {
+    for (j in 0_u64..100000_u64) {
+      let x = j *wrap 11400714819323198485_u64;
+      set cells[i] = cells[i] +wrap x;
+    }
+  }
+  let bad = 0_u64;
+  for (i in 0_u64..1024_u64) {
+    if cells[i] != 923015048159958128_u64 {
+      set bad = bad +wrap 1_u64;
+    }
+  }
+  return bad;
+}
+fn main() -> status: std::process::ExitStatus pure {
+  if sums() != 0_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

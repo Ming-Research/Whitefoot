@@ -1,0 +1,22 @@
+fn main() -> status: std::process::ExitStatus pure {
+  let p = box_paged_new::<u64>(capacity: 1024_u64);
+  for (
+    i in 0_u64..1024_u64,
+    invariant length: p.inner.len == i
+  ) {
+    place_back(window: &p.inner, value: 0_u64);
+  }
+  for (i in 0_u64..1024_u64) {
+    for (j in 0_u64..100000_u64) {
+      let x = j *wrap 11400714819323198485_u64;
+      set p.inner[i] = p.inner[i] +wrap x;
+    }
+  }
+  for (i in 0_u64..1024_u64) {
+    let seen = p.inner[i];
+    if seen != 923015048159958128_u64 {
+      return std::process::exit_status(code: 1_u8);
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}
