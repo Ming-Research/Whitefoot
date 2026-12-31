@@ -509,3 +509,28 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   exact ⟨n, changed, stable, turn⟩
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+/-- Locate the arrival even when the prior mode did not run a row.
+A nonzero step count excludes creation at this turn. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (need : g.point.refs ≠ [] ∨ ∃ site, code.code.siteAt g.point = some site ∧ site.form ≠ .run)
+    (advanced : st.steps ≠ 0) :
+    ∃ n : Fin j, ∃ parent frame fs,
+      (ms n.val).strand? st.id = some parent ∧ parent.frames = frame :: fs ∧
+      stepBy code env (ms n.val) st.id = some (ms (n.val+1)) ∧
+      st.steps = parent.steps + 1 ∧
+      (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) ∧
+      ∃ a ∈ stepArrivals (ms n.val) (ms (n.val+1)), a.strand = st.id ∧ a.frame = g := by
+  obtain ⟨n, _, stable, arrival, born | ⟨parent,frame,fs,old,stack,step,count,_⟩⟩ :=
+    launchArrival run L need
+  · exact (advanced born.1).elim
+  exact ⟨n,parent,frame,fs,old,stack,step,count,fun l lt h => stable l lt (Nat.le_of_lt h),arrival⟩
+
+end Probe.MemberArguments
