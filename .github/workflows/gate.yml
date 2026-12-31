@@ -213,6 +213,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           WHITEFOOT_AGENTS_APP_ID: ${{ vars.WF_AGENTS_APP_ID }}
+          WHITEFOOT_PROOF_MACHINE: ${{ vars.WF_AGENTS_PROOF_MACHINE }}
           READY: ${{ github.event.action == 'ready_for_review' }}
         run: |
           if [ ! -f .github/gate-scope.sh ]; then

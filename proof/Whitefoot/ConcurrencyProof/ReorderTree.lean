@@ -46,7 +46,7 @@ theorem late_above {m : Machine P} {x y : StrandId} (h : Late m x) (pre : x <+: 
   obtain ⟨a, b, s, op, below⟩ := h
   exact ⟨a, b, s, op, chain below pre⟩
 
-variable [Code C P] {c : C} {E : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable [Code C P] {c : C} {E : Env} {J : Judges Q} {T : CellDomain}
   {a d l m n : Machine P} {src : StepSource} {s t x y z : StrandId} {k k' : MemberKey}
 
 /-! ## One key for each member -/

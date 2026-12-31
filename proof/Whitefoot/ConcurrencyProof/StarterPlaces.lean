@@ -29,11 +29,11 @@ open OwnedCleanup (recorded_passed kind_of_some kind_unique)
 open RootChanges (KindIs)
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {last m n u v : Machine P} {src : StepSource} {y z s : StrandId} {k : MemberKey}
+  {T : CellDomain} {last m n u v : Machine P} {src : StepSource} {y z s : StrandId} {k : MemberKey}
 
 /-- The premises at one machine, for one pair of views and places. -/
 structure Premised (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) : Prop where
+    (T : CellDomain) (m : Machine P) : Prop where
   facts : MemberFacts c env J V den T m
   tells : ViewsTellHandles c env J V den m
   launch : LaunchValuesCovered c env J V den m

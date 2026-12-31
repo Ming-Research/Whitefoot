@@ -111,7 +111,12 @@ theorem walks_quiet (rd : ActReads σ) (ordinary : Ordinary rd) : ∀ fuel, Walk
             exact gives_bind (selecting_quiet _ _ _ _ _ _ _ h h') fun _ all => gives_some all
           · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
             refine gives_bind (gives_any _) fun _ _ => ?_
-            exact gives_bind (forming_quiet _ _ _ _) fun _ h' => gives_some (quiet_append h (quiet_one h'))
+            dsimp only
+            split
+            · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+              refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+              exact gives_some (quiet_append h (quiet_cons rfl (quiet_one rfl)))
+            · exact gives_bind (forming_quiet _ _ _ _) fun _ h' => gives_some (quiet_append h (quiet_one h'))
       · exact gives_none
       · rename_i o p _
         intro pair made
@@ -228,9 +233,9 @@ theorem expr_quiet {prm : RowParams} {sp : SourceStateParams σ} {src : Source} 
     · exact gives_none
   · exact gives_none
 
-theorem handles_quiet {rd : ActReads σ} (ordinary : Ordinary rd) {fuel : Nat}
+theorem handles_quiet {inner : List (String × String)} {rd : ActReads σ} (ordinary : Ordinary rd) {fuel : Nat}
     {nm : Nat → String → String} {xs : List (Tree × Nat)} {acts : List (Act σ)}
-    (read : handleReads rd fuel nm xs = some acts) : Quiet acts := by
+    (read : handleReads inner rd fuel nm xs = some acts) : Quiet acts := by
   induction xs generalizing acts with
   | nil => cases read; exact quiet_nil
   | cons y xs ih =>
@@ -239,9 +244,11 @@ theorem handles_quiet {rd : ActReads σ} (ordinary : Ordinary rd) {fuel : Nat}
     obtain ⟨⟨as, q⟩, made, read⟩ := Option.bind_eq_some_iff.mp read
     dsimp only at read
     split at read
-    · obtain ⟨rest, more, eq⟩ := Option.bind_eq_some_iff.mp read
+    · obtain ⟨_, hr, restRead⟩ := Option.bind_eq_some_iff.mp read
+      obtain ⟨_, tail, eq⟩ := Option.bind_eq_some_iff.mp restRead
       cases eq
-      exact quiet_append ((walks_quiet rd ordinary fuel).place _ _ _ made) (quiet_cons rfl (ih more))
+      exact quiet_append ((walks_quiet rd ordinary fuel).place _ _ _ made)
+        (quiet_cons (reading_quiet _ _ _ hr) (ih tail))
     · cases read
 
 end Kernel.DescribeProof.WaitingCuts
