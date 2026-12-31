@@ -124,12 +124,12 @@ def claiming (p : Prog) (claim : String) : Prog :=
 def takenOnce : Prog := windowed "a value placed and taken once" [slotsNew, place, take]
   [placeOf "&w" "7_u8", "  let x = take_back(window: &w);"]
 
-/-- Claims a source makes of what it took, each with the point that refuses it where it is wrong. -/
+/-- Claims a source makes of what it took, each with the refusal of the invariant, named by the point before it, where it is wrong. -/
 def claims : List (Prog × String × Option String) := [
-  (takenOnce, "x == 7_u8", none), (takenOnce, "x == 9_u8", some "main at [3]"),
-  (byVariable, "x == 7_u8", none), (byVariable, "x == 9_u8", some "main at [4]"),
-  (cycle, "y == 9_u8", none), (cycle, "y == 7_u8", some "main at [5]"),
-  (twoSlots, "x == 9_u8", none), (twoSlots, "x == 7_u8", some "main at [4]")]
+  (takenOnce, "x == 7_u8", none), (takenOnce, "x == 9_u8", some "main at [2], phase 0, edge 0 invariant 0: refused"),
+  (byVariable, "x == 7_u8", none), (byVariable, "x == 9_u8", some "main at [3], phase 0, edge 0 invariant 0: refused"),
+  (cycle, "y == 9_u8", none), (cycle, "y == 7_u8", some "main at [4], phase 0, edge 0 invariant 0: refused"),
+  (twoSlots, "x == 9_u8", none), (twoSlots, "x == 7_u8", some "main at [3], phase 0, edge 0 invariant 0: refused")]
 
 #eval report "claims of a taken value" (claims.filterMap fun (p, claim, wrong) =>
   if wrong.isNone then some (claiming p claim) else none)

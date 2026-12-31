@@ -107,6 +107,7 @@ structure RowReads (sites : Sites tc b j st answers) (a : ArrivalAt σ) (act : A
   variants : ∀ p k h, ∃ q w, Visit (sites.variantBase p k h).2 a act val (.one q) ∧
     a.store.get? q = some (.owned w)
 
+omit [DecidableEq T] in
 /-- A positive tag test reads the aggregate at the visited place. The
 visit supplies the location and the store supplies the value independently
 of the ordinal the question asks for. -/

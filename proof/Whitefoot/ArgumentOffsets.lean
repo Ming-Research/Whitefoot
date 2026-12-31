@@ -209,7 +209,7 @@ theorem writtenCallAt_source {prm : RowParams} {src : Source} {fn : SourceFn} {p
       exact .inl rfl
     · obtain ⟨⟨es, i, second⟩, stage_, form⟩ := Option.bind_eq_some_iff.mp form
       obtain ⟨e, item, form⟩ := Option.bind_eq_some_iff.mp form
-      dsimp only at item form
+      try dsimp only at form
       split at form
       · cases form
         exact .inr ⟨es, i, second, e, stage_, item, rfl⟩
