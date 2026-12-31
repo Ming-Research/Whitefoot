@@ -134,10 +134,7 @@ theorem row_reference {K : Machine P → Prop} (reach : R.ReachedWith K m) (run 
     (hr : t.root? r = some held) (ht : held.targets = some ts) :
     m.store.root? r = some held ∨
       (∃ x, r = .binding f.act x) ∧ RowEvent.refBind r ts held.support ∈ evs := by
-  obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-  unfold Realized.result at res
-  rw [res] at hz
-  obtain ⟨_, _, _, _, hx, hl⟩ := stepRealizes_ok hz
+  obtain ⟨plain, own⟩ := StackOrder.row_installs reach.1 run res
   have path : ∃ row, RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row t evs := by
     refine execRow_induction _ _ _ _ _ _ res (fun s acc => ∃ row,
       RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row s acc) ⟨_, .entry⟩ ?_
@@ -145,19 +142,12 @@ theorem row_reference {K : Machine P → Prop} (reach : R.ReachedWith K m) (run 
   obtain ⟨row, path⟩ := path
   have claims a value (mem : RowEvent.access a value ∈ evs) (hc : a.claim = true) :
       (value.bind Held.targets).isNone = true := by
-    simp only [stepActs, Bool.and_eq_true] at hx
-    have all := List.all_eq_true.mp hx.1.1.1 _ mem
-    simp only [hc, Bool.not_true, Bool.false_or, Bool.and_eq_true] at all
-    exact all.1
+    cases value with
+    | none => rfl
+    | some w => simp [plain a w mem hc]
   rcases path.reference_origin claims hr ht with prior | bind
   · exact .inl prior
-  refine .inr ⟨?_, bind⟩
-  have recs := (stepLeaves_parts hl).refBindsMatch
-  simp only [refBindsMatch, Bool.and_eq_true] at recs
-  rcases matchRefRecords_origin recs.2 bind with ⟨_, _, eq, _⟩ | other
-  · exact ⟨_, eq⟩
-  obtain ⟨x, _, _, _, eq⟩ := atomicBindMatches_root other
-  exact ⟨x, eq⟩
+  exact .inr ⟨own _ _ _ bind, bind⟩
 
 /-- The store changes of the machine controls install no reference, so one
 held after them was there before. -/

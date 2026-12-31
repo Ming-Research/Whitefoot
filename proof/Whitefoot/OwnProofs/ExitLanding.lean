@@ -217,12 +217,7 @@ theorem other_row {es : List RowEvent} {ctl : Control P}
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) {a : ActId} (ne : a ≠ f.act) :
     ∀ name r, RootPoints u a name r → RootPoints m.store a name r := by
-  obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-  unfold Realized.result at res
-  rw [res] at hz
-  obtain ⟨_, _, _, _, acts, leaves⟩ := stepRealizes_ok hz
-  have recs := (stepLeaves_parts leaves).refBindsMatch
-  simp only [refBindsMatch, Bool.and_eq_true] at recs
+  obtain ⟨plain, own⟩ := StackOrder.row_installs reach.1 run res
   refine execRow_induction st.reach (Code.rowAt R.code f.point f.act) m.store u es ctl res
     (fun t _ => ∀ name r, RootPoints t a name r → RootPoints m.store a name r) (fun _ _ h => h) ?_
   intro row t acc z added next v _ step rest ih name r point
@@ -235,12 +230,10 @@ theorem other_row {es : List RowEvent} {ctl : Control P}
       (value.bind Held.targets).isNone = true := by
     cases value with
     | none => rfl
-    | some w => simp [StackOrder.claims_plain acts k w (mem _ hm) claim]
+    | some w => simp [plain k w (mem _ hm) claim]
   rcases step.reference_origin claims hv ht with prior | record
   · exact ih name r ⟨held, ts, prior, ht, sel⟩
-  rcases matchRefRecords_origin recs.2 (mem _ record) with ⟨_, _, eq, _⟩ | extra
-  · exact (ne (Root.binding.inj eq).1).elim
-  obtain ⟨_, _, _, _, eq⟩ := atomicBindMatches_root extra
+  obtain ⟨_, eq⟩ := own _ _ _ (mem _ record)
   exact (ne (Root.binding.inj eq).1).elim
 
 theorem row_landing {es : List RowEvent} {ctl : Control P}

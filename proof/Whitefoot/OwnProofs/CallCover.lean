@@ -652,7 +652,7 @@ theorem call_entries {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st�
       args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
       ∀ (k : Nat) (x : String) (t : Ty), cb.params[k]? = some (x, t, BindMode.ref) →
         ∃ hx hy, (x, hx) ∈ args ∧ (entryName x, hy) ∈ args ∧ hy.sameRef hx = true := by
-  obtain ⟨fn, j, _, hz⟩ := realizes_at hreal hrun
+  obtain ⟨fn, j, _, hz⟩ := source_of_control hreal hrun hres rfl
   unfold Realized.result at hres
   rw [hres] at hz
   obtain ⟨c, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hz
@@ -739,7 +739,7 @@ theorem tail_entries {R : SeqRun C P Ty} {m₀ : Machine P} {s : StrandId} {st�
       args.map Prod.fst = cb.boundNames ∧ (args.map Prod.fst).Nodup ∧
       ∀ (k : Nat) (x : String) (t : Ty), cb.params[k]? = some (x, t, BindMode.ref) →
         ∃ hx hy, (x, hx) ∈ args ∧ (entryName x, hy) ∈ args ∧ hy.sameRef hx = true := by
-  obtain ⟨fn, j, hnode, hz⟩ := realizes_at hreal hrun
+  obtain ⟨fn, j, hnode, hz⟩ := source_of_control hreal hrun hres rfl
   have hres' := hres
   unfold Realized.result at hres'
   rw [hres'] at hz

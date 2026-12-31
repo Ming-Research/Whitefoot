@@ -473,7 +473,8 @@ of the running activation. -/
 theorem dest_own (reach : R.Reached m) (running : R.Running m s st f)
     (res : R.result m st f = .ok store evs ctl) (other : ctl.sends = false) :
     ∀ q ∈ ctl.pendingDest, ∃ y, q = Place.binding f.act y := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 running
+  rcases row_cases reach.1 running with ⟨fn, j, point, hz⟩ | library
+  case inr => exact library.dests res
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz

@@ -280,7 +280,7 @@ private theorem start_values {entry n : P} {args : List (String × Held)} {dest 
     (res : R.result m st f = .ok u es (.start entry args dest n walk)) :
     ∀ i b, (R.nodeOf entry).map Prod.fst = some i → R.prog[i]? = some b →
       ∀ x ty, (x, ty, BindMode.ref) ∉ b.params := by
-  obtain ⟨fn, j, _, hz⟩ := realizes_at reach.1 run
+  obtain ⟨fn, j, _, hz⟩ := source_of_control reach.1 run res rfl
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨c, a, node, hat, acts, _⟩ := stepRealizes_ok hz
@@ -369,7 +369,7 @@ private theorem tail_lent {entry : P} {args : List (String × Held)} {rel : List
     (h : WritesLent R m.store f.act ((R.nodeOf f.point).map Prod.fst)) :
     WritesLent R (bindArgs u (f.origin, (m.counts f.origin).acts) args) (f.origin, (m.counts f.origin).acts)
       ((R.nodeOf f.point).map Prod.fst) := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+  obtain ⟨fn, j, point, hz⟩ := source_of_control reach.1 run res rfl
   have ok := res
   unfold Realized.result at ok
   rw [ok] at hz

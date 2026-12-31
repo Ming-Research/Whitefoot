@@ -367,6 +367,18 @@ private def readyTurn (R : Realized LC LP Ty) (m : Machine LP) (st : Strand LP) 
     | _, _ => none
   else none
 
+/-- The row keeps to the ownership facts of a library body. A record that
+installs a reference, a call, and places of another activation do not. -/
+private def privateRow (R : Realized LC LP Ty) (m : Machine LP) (st : Strand LP) (f : Frame LP) : Bool :=
+  match R.result m st f with
+  | .ok _ evs ctl =>
+    let other : ActId := (f.act.1, f.act.2 + 1)
+    suppliedRowOk f.act evs ctl &&
+      !suppliedRowOk f.act (.refBind (.binding f.act "x") [] ⟨none, []⟩ :: evs) ctl &&
+      !suppliedRowOk f.act evs (.call f.point [] [] f.point) &&
+      ((ctl.pendingDest ++ ctl.closedPlaces).isEmpty || !suppliedRowOk other evs ctl)
+  | _ => false
+
 private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP)
     (edges : Linked → List (Machine SourcePt) → Bool) : Bool := Id.run do
   let some l := p.linked | return false
@@ -399,7 +411,7 @@ private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP)
         !turnMatches l f.point { a with entry := !a.entry } &&
         !turnMatches l f.point { a with fn := 0 } &&
         !turnMatches l f.point { a with instanceIndex := a.instanceIndex + 1 } &&
-        (readyTurn R m st f).isSome && (readyTurn fake m st f).isNone
+        (readyTurn R m st f).isSome && (readyTurn fake m st f).isNone && privateRow R m st f
 
 #guard linkedTurns (placing 1) [.enter 0, .enter 1]
   (_root_.SuppliedWaiting.windowEditAt (placing 1) none)

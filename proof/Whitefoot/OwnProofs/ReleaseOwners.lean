@@ -2994,7 +2994,7 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
     · rw [eq] at mode
       have at_ : (Mode.host _ dest writes next none : Mode P) = .host k d ws n v := mode
       cases at_
-      obtain ⟨fn, j, hn, _⟩ := realizes_at reached.1 made.running
+      obtain ⟨fn, j, hn, _⟩ := source_of_control reached.1 made.running made.row rfl
       obtain ⟨_, _, _, facts⟩ := row_facts row frames reached made.running hn
         (ih made.running.2.1 st (List.mem_of_find?_eq_some made.running.2.2.1)).stack made.row
       obtain ⟨_, safe⟩ := facts.route

@@ -89,7 +89,7 @@ theorem call_passes {entry resume : P} {args : List (String × Held)} {dests : L
       resolveFormation (ctxAt R.tc (R.pr fn) b j) (R.val m f) u f.act [] p = some sel ∧ h.selects sel = true := by
   have hargs : (args.take cb.params.length)[k]? = some (x, h) := by
     simp [lt, hk]
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+  obtain ⟨fn, j, point, hz⟩ := source_of_control reach.1 run res rfl
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨c, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hz
@@ -193,7 +193,7 @@ theorem tail_refs {entry : P} {args : List (String × Held)} {rel : List (Place 
       cb.boundNames.Nodup ∧
       ∀ x h, (x, h) ∈ args → h.targets.isSome = true →
         (∃ t, (x, t, BindMode.ref) ∈ cb.params) ∨ ∃ y, x = entryName y := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+  obtain ⟨fn, j, point, hz⟩ := source_of_control reach.1 run res rfl
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz

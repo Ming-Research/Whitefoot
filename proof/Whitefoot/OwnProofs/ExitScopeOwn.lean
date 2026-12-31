@@ -91,8 +91,10 @@ theorem exit_places {s : StrandId} {st : Strand P} {f : Frame P} {store : Store}
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok store events ctl) (releases : ctl.exitReleases = some rs) :
     ∀ pw ∈ rs, ∃ x, pw.1.root = .binding f.act x := by
-  obtain ⟨_, _, _, _, _, own⟩ := scope_places_own reach run res releases
-  exact fun pw mem => (own pw mem).imp fun _ both => both.1
+  rcases row_cases reach.1 run with _ | library
+  · obtain ⟨_, _, _, _, _, own⟩ := scope_places_own reach run res releases
+    exact fun pw mem => (own pw mem).imp fun _ both => both.1
+  · exact fun pw mem => (library.exits res releases pw mem).imp fun _ eq => by rw [eq]; rfl
 
 end ScopeOwn
 end Kernel
