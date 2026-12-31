@@ -191,18 +191,19 @@ theorem RowGood.fewer {gone : List String} {e : SymEdge σ} (h : RowGood W gone 
       fun ⟨core, rest, e, plain, all, _⟩ => ⟨core, rest, e, plain, all, fun _ h => absurd h List.not_mem_nil⟩
     exact ⟨fun e => less (h.acts e), h.before, fun c e h1 h2 => less (h.after c e h1 h2), h.exit, h.start⟩
 
-/-- The second row of a part move lets the slots leave, but on an edge to
-where a transfer waits for a join. -/
+/-- An edge of the second row of a part move, from `from_`: the slots `names`
+leave on it, but on an edge to where a transfer waits for a join. -/
+abbrev secondEdge (names : List (String × String)) (from_ : SourcePt) (e : SymEdge σ) : SymEdge σ :=
+  match e.call with
+  | some c => { e with src := from_, call := some { c with after := c.after ++ (names.map fun (_, r) => .leave r : List (Act σ)) } }
+  | none => { e with src := from_, acts := e.acts ++
+      ((if e.dst.phase == 16 then [] else names).map fun (_, r) => .leave r : List (Act σ)) }
+
 theorem EdgeGood.second {e : SymEdge σ} (h : EdgeGood C st e) (sub : ∀ r ty, C r ty → W r ty)
     (names : List (String × String)) (from_ : SourcePt) :
-    RowGood W (if (match e.call with
-      | some c => { e with src := from_, call := some { c with after := c.after ++ names.map fun (_, r) => (Act.leave r : Act σ) } }
-      | none => { e with src := from_, acts := e.acts ++
-          ((if e.dst.phase == 16 then [] else names).map fun (_, r) => (Act.leave r : Act σ)) }).dst.phase == 16 then []
-        else names.map (·.2)) st (match e.call with
-      | some c => { e with src := from_, call := some { c with after := c.after ++ names.map fun (_, r) => (Act.leave r : Act σ) } }
-      | none => { e with src := from_, acts := e.acts ++
-          ((if e.dst.phase == 16 then [] else names).map fun (_, r) => (Act.leave r : Act σ)) }) := by
+    RowGood W (if (secondEdge names from_ e).dst.phase == 16 then [] else names.map (·.2)) st
+      (secondEdge names from_ e) := by
+  unfold secondEdge
   cases called : e.call with
   | none =>
     have acts := (h.acts called).leaving sub (names.map (·.2))
