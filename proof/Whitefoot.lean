@@ -2754,6 +2754,7 @@ public import Whitefoot.DescribeProof.ReferentVersions.StoredWhole
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayCuts
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayPaths
 public import Whitefoot.DescribeProof.ReferentVersions.DeclaredPaths
+public import Whitefoot.DescribeProof.ReferentVersions.ListedPaths
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderRuns
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderChoices
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderContributions
