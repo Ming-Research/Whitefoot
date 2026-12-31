@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.OwnProofs.Resolution
 public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.SafetyProof.BindingRecords
 public import Whitefoot.SafetyProof.LaunchTurn
 public import Whitefoot.SafetyProof.StarterLanded
@@ -18,6 +19,7 @@ waits while another strand steps is outside these results. -/
 
 namespace Kernel.MemberEntry
 open CallProof ExitHistory
+open ReadyArrivalsProof (running_of_stepAt)
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt}
