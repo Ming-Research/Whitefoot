@@ -1,0 +1,50 @@
+struct Row {
+  cells: Array<u8, 4>;
+  tag: u8;
+}
+
+fn differs(got: u64, want: u64) -> result: u8 pure {
+  if got != want {
+    return 1_u8;
+  }
+  return 0_u8;
+}
+
+fn differs8(got: u8, want: u8) -> result: u8 pure {
+  if got != want {
+    return 1_u8;
+  }
+  return 0_u8;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let c = array_filled::<u8, 4>(value: 0_u8);
+  let row = Row(cells: c, tag: 0_u8);
+  let v = array_filled::<Row, 3>(value: row);
+  set v[1_u64..3_u64][1_u64].cells[1_u64..4_u64][2_u64] = 7_u8;
+  set v[0_u64..3_u64][1_u64..3_u64][0_u64].tag = 8_u8;
+  let n = v[1_u64..3_u64][1_u64].cells[1_u64..4_u64].len;
+  let m = v[1_u64..3_u64][1_u64].cells.len;
+  let p = &v[1_u64..3_u64][1_u64].cells[1_u64..4_u64];
+  let code0 = differs8(got: v[2_u64].cells[3_u64], want: 7_u8);
+  if code0 != 0_u8 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let code1 = differs8(got: v[1_u64].tag, want: 8_u8);
+  if code1 != 0_u8 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let code2 = differs8(got: p^[2_u64], want: 7_u8);
+  if code2 != 0_u8 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  let code3 = differs(got: n, want: 3_u64);
+  if code3 != 0_u8 {
+    return std::process::exit_status(code: 4_u8);
+  }
+  let code4 = differs(got: m, want: 4_u64);
+  if code4 != 0_u8 {
+    return std::process::exit_status(code: 5_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

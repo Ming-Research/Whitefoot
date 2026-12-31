@@ -1,4 +1,6 @@
-const t: Array<u8, 8> =[0_u8, 1_u8, 2_u8, 3_u8, 4_u8, 5_u8, 6_u8, 7_u8];
+nocopy struct Token {
+  number: u64;
+}
 
 fn differs(got: u64, want: u64) -> result: u8 pure {
   if got != want {
@@ -15,12 +17,17 @@ fn differs8(got: u8, want: u8) -> result: u8 pure {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let r = &t[2_u64..6_u64];
-  let code0 = differs8(got: r^[1_u64], want: 3_u8);
+  let a = Token(number: 1_u64);
+  let b = Token(number: 2_u64);
+  let v = slots_new::<Token, 4>();
+  place_back(window: &v, value: move a);
+  place_back(window: &v, value: move b);
+  swap(first: &v[0_u64..2_u64][0_u64], second: &v[1_u64..2_u64][0_u64]);
+  let code0 = differs(got: v[0_u64].number, want: 2_u64);
   if code0 != 0_u8 {
     return std::process::exit_status(code: 1_u8);
   }
-  let code1 = differs8(got: r^[1_u64..3_u64][1_u64], want: 4_u8);
+  let code1 = differs(got: v[1_u64].number, want: 1_u64);
   if code1 != 0_u8 {
     return std::process::exit_status(code: 2_u8);
   }

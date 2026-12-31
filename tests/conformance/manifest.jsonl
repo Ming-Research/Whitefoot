@@ -5505,18 +5505,29 @@
 {"id":"eff2-pos-measure-argument-through-formal","rules":["EFF-2","OP-15","FN-5"],"expect":{"kind":"accept"},"status":"runnable","doc":"A measure passed to a function-kind formal contributes the precise head read even though the formal itself is pure."}
 {"id":"der1-pos-second-quotient-bound","rules":["DER-1","OP-17","OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"The first guard selects q <= 3 in round two, proved by n < 4*d."}
 {"id":"der1-neg-third-quotient-bound","rules":["DER-1","OP-17","OP-4"],"expect":{"kind":"reject","rule":"OP-4"},"status":"runnable","doc":"The second guard needs q <= 7. It cannot select an instance in a third round."}
-{"id":"probe-const-read","rules":["OP-4"],"expect":{"kind":"run","exit":0},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-const-named","rules":["OP-4"],"expect":{"kind":"run","exit":0},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-const-set-direct","rules":["OP-4"],"expect":{"kind":"reject","rule":"SET-1"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-const-set-reslice","rules":["OP-4"],"expect":{"kind":"reject","rule":"SET-1"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-const-set-named","rules":["OP-4"],"expect":{"kind":"reject","rule":"SET-1"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-const-write-arg-direct","rules":["OP-4"],"expect":{"kind":"reject","rule":"SET-1"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-const-write-arg-plain","rules":["OP-4"],"expect":{"kind":"reject","rule":"SET-1"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-const-bound","rules":["OP-4"],"expect":{"kind":"reject","rule":"OP-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-scalar-elem","rules":["OP-4"],"expect":{"kind":"reject","rule":"REF-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-scalar-len","rules":["OP-4"],"expect":{"kind":"reject","rule":"REF-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-scalar-named","rules":["OP-4"],"expect":{"kind":"reject","rule":"REF-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-scalar-borrow-elem","rules":["OP-4"],"expect":{"kind":"reject","rule":"REF-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-scalar-reslice","rules":["OP-4"],"expect":{"kind":"reject","rule":"REF-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-elem-named","rules":["OP-4"],"expect":{"kind":"reject","rule":"REF-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
-{"id":"probe-elem-elem","rules":["OP-4"],"expect":{"kind":"reject","rule":"REF-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-affine-read-direct","rules":["OP-4"],"expect":{"kind":"reject","rule":"TYPE-6"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-affine-read-named","rules":["OP-4"],"expect":{"kind":"reject","rule":"TYPE-6"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-affine-move-direct","rules":["OP-4"],"expect":{"kind":"reject","rule":"WIN-3"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-affine-move-named","rules":["OP-4"],"expect":{"kind":"reject","rule":"WIN-3"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-affine-move-reslice","rules":["OP-4"],"expect":{"kind":"reject","rule":"WIN-3"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-affine-set-direct","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-affine-set-named","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-affine-swap-direct","rules":["OP-4"],"expect":{"kind":"run","exit":0},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-affine-swap-overlap","rules":["OP-4"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-affine-swap-overlap-named","rules":["OP-4"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-two-ranges-apart","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-two-ranges-same-offsets-apart","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-two-ranges-partial","rules":["OP-4"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-two-ranges-same-elem","rules":["OP-4"],"expect":{"kind":"reject","rule":"EFF-5"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-two-reslice-apart","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-two-ranges-var-same-bounds","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-run-struct-chain","rules":["OP-4"],"expect":{"kind":"run","exit":0},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-contract-elem","rules":["OP-4"],"expect":{"kind":"reject","rule":"OP-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-contract-len","rules":["OP-4"],"expect":{"kind":"reject","rule":"OP-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-contract-reslice","rules":["OP-4"],"expect":{"kind":"reject","rule":"OP-4"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-par-write-direct","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-par-write-named","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-par-shift-direct","rules":["OP-4"],"expect":{"kind":"reject","rule":"PAR-2"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-par-shift-named","rules":["OP-4"],"expect":{"kind":"reject","rule":"PAR-2"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-par-shift-reslice","rules":["OP-4"],"expect":{"kind":"reject","rule":"PAR-2"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
+{"id":"probe-par-apart-ranges","rules":["OP-4"],"expect":{"kind":"accept"},"status":"runnable","doc":"Temporary adversarial probe for #2114."}
