@@ -210,7 +210,7 @@ theorem entries_taken (laws : StateLaws σ) (well : st.WellFormed = true) {v : S
   obtain ⟨nodes, content, isVal⟩ := run_formed laws well (r := p.keyedBase) (es := keys.keys.map p.entry)
     (ks := ms ++ ss ++ [q]) (e := st.canonTerm (.name count))
     (ts := (st.targetsOf st.nodes.length map).filterMap (st.entriesTarget (st.canon map) (st.canon set)))
-    (t := { t with ver, capture := .entries (st.canon map) (st.canon set), projection := none })
+    (t := { t with ver, capture := .entries (st.canon map) (st.canon set), projection := st.projectionOf t.root })
     rfl formed fresh freshLen (bne_iff_ne.1 apart) refers (found_part (fun x y made => by
       unfold State.entriesTarget at made
       obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made

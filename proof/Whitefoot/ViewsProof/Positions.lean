@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.Interfaces
 public import Whitefoot.OwnProofs.PlaceReads
+public import Whitefoot.OwnProofs.KeyOrigins
 
 /-!
 # The words the positions of a location read
@@ -279,3 +280,20 @@ theorem reads_cut {l w : Loc Ty} (h : l ∈ w.positionReads tc) (n : Nat) :
 
 end ViewsProof
 end Kernel
+
+namespace Kernel.ViewsProof
+
+/-- A descriptor in the expanded resolution comes from a position of
+the outer place or of one of its captured operands. -/
+theorem origin_position {Ty : Type} {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty}
+    {p q : RPlace Ty} {sa : SAccess Ty} {w : Nat}
+    (mem : sa ∈ resolveWithKeys (originAccesses kw c st) c st p)
+    (word : sa.place = some (q.extend [.measure w])) (other : w ≠ Layout.len) :
+    ∃ base, (base = p ∨ ∃ i, (i, base) ∈ c.body.directKeys) ∧
+      ∀ l ∈ sa.locs, ∃ parent ∈ resolve st base, l ∈ parent.positionReads c.tc := by
+  rcases origin_resolution_cases mem with outer | ⟨i, base, captured, inner | ⟨_, _, rfl⟩⟩
+  · exact ⟨p, .inl rfl, resolveAccesses_position outer word other⟩
+  · exact ⟨base, .inr ⟨i, captured⟩, resolveAccesses_position inner word other⟩
+  · cases word
+
+end Kernel.ViewsProof

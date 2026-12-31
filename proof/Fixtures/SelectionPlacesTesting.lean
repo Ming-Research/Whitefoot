@@ -658,3 +658,28 @@ private def underKey (use : String) : String × Option Bool × Bool :=
   ("entries selected outside a borrow", some true, true)
 
 end SelectionPlacesTesting
+
+namespace SelectionPlacesTesting
+
+/-- Inspect the target made by the source act before the next statement.
+The selected entries retain the projection of the map's root. -/
+private def projectedSelection (write : Bool) : Option (Bool × Bool) := do
+  let names := ["tables", "first", "i"]
+  let body := ["let before = &tables^[i][first^];", "let length = &before^.len;"] ++
+    (if write then ["set length^ = 0_u64;"] else []) ++ ["return length^;"]
+  let src ← sourceOf names body
+  let f := spec src
+  let hasProjection ← (f.sym.transfers f.derives).findSome? fun (_, st, acts) => do
+    let start ← st
+    let pre := acts.takeWhile fun a => match a with | .entries .. => false | _ => true
+    let rest := acts.drop pre.length
+    let (act@(.entries x _ _ _ _ _)) :: _ := rest | none
+    let after := (start.applyAll pre).perform act
+    let [tg] := after.targetsOf after.nodes.length x | none
+    return tg.projection.isSome && tg.projection == after.projectionOf tg.root
+  return (hasProjection, (lacks names body).isEmpty)
+
+#eval OwnFixture.expectEq "selection under a run parameter and a write to its readonly count"
+  ([false, true].map projectedSelection) [some (true, true), some (true, false)]
+
+end SelectionPlacesTesting

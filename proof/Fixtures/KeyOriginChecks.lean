@@ -121,3 +121,64 @@ example : keySymbols [zero,one] ≠ keySymbols [one,zero] := by
   cases bad
 
 end KeyOriginChecks
+
+namespace KeyOriginChecks
+open Kernel OwnFixture OwnCounter
+
+private def segmentCtx : Ctx T :=
+  ctxAt cells (fun _ _ => false) {
+    locals := [("data", "Segments<u8>", .own), ("table", "Map", .own)]
+    directKeys := [(5, at_ "data" [.segAll "Segments<u8>"])] } 0
+
+private def dataPlace : RPlace T := at_ "data" []
+private def extentRead := wordRead (resolve {} dataPlace) dataPlace Layout.cap
+
+-- The descriptor belongs to the operand. A theorem about positions
+-- of the outer map alone cannot account for this read.
+example :
+    extentRead ∈ resolveWithKeys (originAccesses ⟨fun _ => 0, false⟩ segmentCtx {})
+      segmentCtx {} target ∧
+    extentRead.place = some (dataPlace.extend [.measure Layout.cap]) ∧
+    Layout.cap ≠ Layout.len ∧
+    ¬ (∀ l ∈ extentRead.locs, ∃ parent ∈ resolve {} target, l ∈ parent.positionReads cells) := by
+  refine ⟨List.mem_cons_self, rfl, by decide, ?_⟩
+  intro all
+  obtain ⟨p, hp, wrong⟩ := all (.path (dataPlace.extend [.measure Layout.cap])) List.mem_cons_self
+  have eq : p = .path target := List.mem_singleton.mp hp
+  rw [eq] at wrong
+  exact List.not_mem_nil wrong
+
+end KeyOriginChecks
+
+namespace KeyOriginChecks
+open Kernel OwnFixture OwnCounter
+
+-- With two owned locals and literal endpoints, the first access of
+-- table[&data[0_u64..1_u64]] reads a byte inside data.
+private def literalSlice := at_ "data" [.range "Array<u8>" 1 2]
+private def localCtx : Ctx T :=
+  ctxAt cells (fun _ _ => false) {
+    locals := [("data", "Array<u8>", .own), ("table", "Map", .own)]
+    directKeys := [(5, literalSlice)] } 0
+private def live : AState T := { live := ["data", "table"] }
+private def byteRead := KeyFormation.byteAccess none 5 (resolve live literalSlice) 0
+
+example :
+    FirstAccess.Fit localCtx live target ∧
+    (resolveWithKeys (originAccesses oneRead localCtx live) localCtx live target).head? = some byteRead ∧
+    ¬ FirstAccess.First localCtx live byteRead := by
+  refine ⟨⟨⟨?_, ?_⟩, rfl, ?_, .inl ⟨"table", rfl⟩, ?_⟩, rfl, ?_⟩
+  · intro x h
+    cases h
+  · intro x h _
+    have eq : some "table" = some x := h
+    cases eq
+    exact List.mem_cons_of_mem _ List.mem_cons_self
+  · intro _ _ h
+    cases List.mem_singleton.mp h
+  · intro _ _ _ _ _ h
+    cases h
+  · intro first
+    cases first
+
+end KeyOriginChecks

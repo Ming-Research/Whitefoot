@@ -1655,6 +1655,7 @@ public import Whitefoot.RowAnswersPrefix
 public import Whitefoot.KeyReplayWidth
 public import Whitefoot.KeyCursor
 public import Whitefoot.ByteProgress
+public import Whitefoot.KeyPrefixReplay
 public import Whitefoot.PrefixExecution
 public import Whitefoot.CodeProgress
 public import Whitefoot.FormedRows
@@ -2094,6 +2095,7 @@ public import Whitefoot.DescribeProof.HeldReferences.Opened
 public import Whitefoot.DescribeProof.HeldReferences.Resolved
 public import Whitefoot.DescribeProof.HeldReferences.Formed
 public import Whitefoot.DescribeProof.HeldReferences.Parts
+public import Whitefoot.DescribeProof.HeldReferences.Selection
 public import Whitefoot.DescribeProof.HeldReferences.Made
 public import Whitefoot.DescribeProof.HeldReferences.Given
 public import Whitefoot.DescribeProof.HeldReferences.Named

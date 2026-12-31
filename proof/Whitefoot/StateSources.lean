@@ -263,7 +263,7 @@ def slice (st : State σ) (name length ref : String) (mode : RangeMode) (lo hi :
 /-- The entries of the map one target `t` of the reference value `map` refers to
 that the set `set` refers to selects, in the version its root holds now. -/
 def entriesTarget (st : State σ) (map set : String) (t : RefTarget) : Option RefTarget :=
-  (st.rootVer t.root).map fun ver => { t with ver, capture := .entries map set, projection := none }
+  (st.rootVer t.root).map fun ver => { t with ver, capture := .entries map set, projection := st.projectionOf t.root }
 
 /-- A reference to the entries that the keys of the set `set` refers to select in
 the map `map` refers to, with their number [PRE-1, REF-1]. The number is a value

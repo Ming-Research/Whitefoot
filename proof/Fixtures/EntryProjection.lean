@@ -23,7 +23,7 @@ private def selected : RefTarget :=
   { table with capture := .entries "table" "set", projection := none }
 
 example (σ : StateSetting) :
-    (parent σ true).entriesTarget "table" "set" table = some selected := rfl
+    (parent σ true).entriesTarget "table" "set" table = some { selected with projection := some "input" } := rfl
 
 example (σ : StateSetting) :
     (parent σ false).entriesTarget "table" "set" { table with projection := none } =

@@ -160,3 +160,94 @@ theorem access_direct_operand {c : Ctx Ty} {st : AState Ty}
   | _ => rfl
 
 end Kernel
+
+namespace Kernel
+variable {T : Type}
+
+/-- Each nested read belongs to the outer resolution, one recorded
+operand's resolution, or a byte of that operand. -/
+theorem origin_resolution_induction {c : Ctx T} {st : AState T} {p : RPlace T}
+    {kw : ReadWidths} {a : SAccess T}
+    (P : RPlace T → Prop) (start : P p)
+    (step : ∀ r i q, P r → .key i ∈ (writtenSteps c r).2 → (i, q) ∈ c.body.directKeys → P q)
+    (mem : a ∈ resolveWithKeys (originAccesses kw c st) c st p) :
+    a ∈ resolveWithKeys (keyAccesses kw c.body st) c st p ∨
+    ∃ i q, (i, q) ∈ c.body.directKeys ∧ P q ∧
+      (a ∈ resolveWithKeys (keyAccesses kw c.body st) c st q ∨
+       ∃ n < kw.key i, a = ⟨.read, resolve st q, false, none, some (.key ⟨none, i, some n⟩)⟩) := by
+  let saved := keyAccesses kw c.body st
+  let extra := ∃ i q, (i, q) ∈ c.body.directKeys ∧ P q ∧
+      (a ∈ resolveWithKeys saved c st q ∨
+       ∃ n < kw.key i, a = ⟨.read, resolve st q, false, none, some (.key ⟨none, i, some n⟩)⟩)
+  let used := fun i => ∃ r, P r ∧ .key i ∈ (writtenSteps c r).2
+  have lift {env : Sym → List (SAccess T)} (h : ∀ i, used i → a ∈ env i → a ∈ saved i ∨ extra)
+      (q : RPlace T) (ok : P q) (hit : a ∈ resolveWithKeys env c st q) :
+      a ∈ resolveWithKeys saved c st q ∨ extra := by
+    by_cases e : extra
+    · exact .inr e
+    left
+    unfold resolveWithKeys at hit ⊢
+    generalize ws : writtenSteps c q = w at hit ⊢
+    obtain ⟨d, ss⟩ := w
+    dsimp only at hit ⊢
+    rcases List.mem_append.mp hit with hit | hit
+    · exact List.mem_append_left _ hit
+    obtain ⟨n, hn, hit⟩ := List.mem_flatMap.mp hit
+    refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨n, hn, ?_⟩)
+    cases eq : ss[n]? with
+    | none => simp [eq] at hit
+    | some s =>
+      cases s with
+      | key i => exact (h i ⟨q, ok, by rw [ws]; exact List.mem_of_getElem? eq⟩ (by simpa only [eq] using hit)).resolve_right e
+      | _ => simpa only [eq] using hit
+  refine lift ?_ p start mem
+  suffices ∀ defs : List (Sym × RPlace T), defs ⊆ c.body.directKeys →
+      ∀ env : Sym → List (SAccess T), (∀ i, used i → a ∈ env i → a ∈ saved i ∨ extra) →
+      ∀ i, used i → a ∈ foldKeyOrigins (directAccesses kw c st) defs env i → a ∈ saved i ∨ extra from
+    this _ (fun _ h => h) saved (fun _ _ h => .inl h)
+  intro defs
+  induction defs with
+  | nil => exact fun _ _ h => h
+  | cons pair rest ih =>
+    obtain ⟨j, q⟩ := pair
+    intro sub env h
+    rw [foldKeyOrigins]
+    apply ih (fun _ m => sub (List.mem_cons_of_mem _ m))
+    intro i has hit
+    split at hit
+    · rename_i same
+      subst i
+      obtain ⟨r, valid, atKey⟩ := has
+      have ok := step r j q valid atKey (sub List.mem_cons_self)
+      right
+      rcases List.mem_append.mp hit with hit | hit
+      · rcases lift h q ok hit with plain | nested
+        · exact ⟨j, q, sub List.mem_cons_self, ok, .inl plain⟩
+        · exact nested
+      · obtain ⟨n, hn, rfl⟩ := List.mem_map.mp hit
+        exact ⟨j, q, sub List.mem_cons_self, ok, .inr ⟨n, List.mem_range.mp hn, rfl⟩⟩
+    · exact h i has hit
+
+theorem origin_resolution_cases {c : Ctx T} {st : AState T} {p : RPlace T}
+    {kw : ReadWidths} {a : SAccess T}
+    (mem : a ∈ resolveWithKeys (originAccesses kw c st) c st p) :
+    a ∈ resolveWithKeys (keyAccesses kw c.body st) c st p ∨
+    ∃ i q, (i, q) ∈ c.body.directKeys ∧
+      (a ∈ resolveWithKeys (keyAccesses kw c.body st) c st q ∨
+       ∃ n < kw.key i, a = ⟨.read, resolve st q, false, none, some (.key ⟨none, i, some n⟩)⟩) := by
+  simpa only [true_and] using
+    origin_resolution_induction (fun _ => True) trivial (fun _ _ _ _ _ _ => trivial) mem
+
+theorem origin_resolution_valid [DecidableEq T] {c : Ctx T} {st : AState T} {p : RPlace T}
+    {kw : ReadWidths} {a : SAccess T}
+    (ordered : directKeysOrdered c.tc c.body [] c.body.directKeys = true)
+    (clean : accessRejection c st p = none)
+    (mem : a ∈ resolveWithKeys (originAccesses kw c st) c st p) :
+    a ∈ resolveWithKeys (keyAccesses kw c.body st) c st p ∨
+    ∃ i q, (i, q) ∈ c.body.directKeys ∧ accessRejection c st q = none ∧
+      (a ∈ resolveWithKeys (keyAccesses kw c.body st) c st q ∨
+       ∃ n < kw.key i, a = ⟨.read, resolve st q, false, none, some (.key ⟨none, i, some n⟩)⟩) :=
+  origin_resolution_induction (fun q => accessRejection c st q = none) clean
+    (fun _ _ _ valid key here => access_direct_operand ordered valid key here) mem
+
+end Kernel

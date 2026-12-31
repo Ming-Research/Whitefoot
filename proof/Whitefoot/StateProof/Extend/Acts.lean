@@ -851,12 +851,14 @@ theorem selectEntries_wf {st : State σ} (w : WF st) {name length map set : Stri
   obtain ⟨ver, hv, rfl⟩ := Option.map_eq_some_iff.1 hm
   have ho := targetsOf_ok w st.nodes.length map t ht
   refine ⟨has_of_isVer (root_isVer w hv), ho.path, fun y hy => ?_⟩
-  have hy' : y ∈ (([st.canon set] ++ [st.canon map]) ++ (none : Option String).toList) ++ choiceReads t.choice := hy
+  have hy' : y ∈ (([st.canon set] ++ [st.canon map]) ++ (st.projectionOf t.root).toList) ++ choiceReads t.choice := hy
   rcases List.mem_append.1 hy' with hy' | hy'
-  · simp only [Option.toList_none, List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hy'
-    rcases hy' with rfl | rfl
-    · exact has_of_isVal hset
-    · exact has_of_isVal hmap
+  · rcases List.mem_append.1 hy' with ys | proj
+    · simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at ys
+      rcases ys with rfl | rfl
+      · exact has_of_isVal hset
+      · exact has_of_isVal hmap
+    · exact has_of_isVal (projectionOf_isVal w (Option.mem_toList.1 proj))
   · exact ho.operands y (List.mem_append_right _ hy')
 
 /-- What a path adds to a target of a reference reads names of the state. -/
