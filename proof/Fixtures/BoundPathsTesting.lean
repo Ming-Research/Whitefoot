@@ -40,6 +40,12 @@ inductive Slot where
   | prepare
   | act (a : Act)
 
+/-- Whether `r` is bound after a node, given whether it was before. -/
+def Slot.after (before : Bool) : Slot → Bool
+  | .act .bind | .act .bindEnded => true
+  | .act .leave => false
+  | .prepare | .act .keep => before
+
 structure Form where
   /-- `r` is a parameter, bound on entry. -/
   param : Bool := false
@@ -61,12 +67,7 @@ def Form.ways (f : Form) : List (Nat × Bool) :=
     (seen ++ seen.flatMap fun (j, bound) =>
       match f.nodes[j]? with
       | none => []
-      | some (s, succ, back) =>
-        let after := match s with
-          | .act .bind | .act .bindEnded => true
-          | .act .leave => false
-          | .prepare | .act .keep => bound
-        (succ ++ back.toList).map (·, after)).eraseDups
+      | some (s, succ, back) => (succ ++ back.toList).map (·, s.after bound)).eraseDups
   (List.range (2 * f.nodes.length)).foldl (fun seen _ => step seen) [(0, f.param)]
 
 /-- The preparations a way reaches with `r` not bound. -/

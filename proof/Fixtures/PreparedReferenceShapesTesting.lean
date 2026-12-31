@@ -28,7 +28,8 @@ def look : String := "fn look(slot: &u64) -> result: unit reads(slot) { let v = 
 def tally : String := "fn tally(part: &[u64]) -> result: unit reads(part) { let n = part^.len; return unit; } "
 
 /-- A source with a run of two statements. `names` are the outer references it
-names, in order, each with the position that declares it, and `launches` the
+names, in order, each with the position that declares it, none for a
+parameter, which keeps its own name, and `launches` the
 targets each launch finds in them, launch by launch. A target is the name of a
 binding of `main` with its position. A run of `calls` alone has its launch
 judged as well as its preparation. -/
@@ -162,7 +163,7 @@ def rowFaults (s : Shape) : List String :=
   | .ok (inp, plain, r) => Id.run do
     let c : SiteCode := ⟨{ source := inp.src, params := plain.params inp.tc inp.prm }, [s.site]⟩
     let nodes : NodeMap SourcePt Ty := { node := c.nodeOf r, memberEnd := c.memberEndNode r }
-    let names := s.names.map fun (x, p) => binderName x p
+    let names := s.names.map fun (x, p) => if p.isEmpty then x else binderName x p
     let ms := schedule c {} (fun _ _ => 0) 400 (Machine.start c)
     let mut held : List ((ActId × Sym) × Nat) := []
     let mut faults : List String := []
