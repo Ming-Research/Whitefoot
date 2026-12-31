@@ -275,6 +275,20 @@ WHITEFOOT_PROOF_BUILD_ONLY=true bash "$script" "$work/logs-fill" > "$work/fill.t
 [ "$(cat "$FAKE_LAKE_LOG")" = 'build --wfail' ] || fail "cache fill ran other stages"
 [ "$(cat "$work/logs-fill/stages")" = 'proof-build-unestimated 0' ] || fail "missing build result for keep"
 
+# What Lake says again of a module it did not build stays in the stage's log. What
+# it says of a module it built, and every fault, is printed.
+said=$(printf '%s\n' 'ℹ [1/4] Replayed Whitefoot.Old' 'info: Old.lean:1:0: old depends on axioms: [propext,' ' Quot.sound]' \
+    '⚠ [2/4] Replayed Whitefoot.Warned' 'warning: Warned.lean:1:0: unused' \
+    'ℹ [3/4] Built Whitefoot.New (1s)' 'info: New.lean:1:0: new' '✖ [4/4] Building Whitefoot.Red' 'error: Red.lean:1:0: unsolved' ' ⊢ False' \
+    | bash -c "$(sed -n '/^without_replayed() {/,/^}/p' .github/proof-check.sh); without_replayed")
+[ "$said" = '⚠ [2/4] Replayed Whitefoot.Warned
+warning: Warned.lean:1:0: unused
+ℹ [3/4] Built Whitefoot.New (1s)
+info: New.lean:1:0: new
+✖ [4/4] Building Whitefoot.Red
+error: Red.lean:1:0: unsolved
+ ⊢ False' ] || fail "the messages of modules Lake did not build are printed, or others are lost: $said"
+
 # WHITEFOOT_CHECK_TIMEOUT is every stage's limit; WHITEFOOT_PROOF_BUILD_TIMEOUT,
 # where set, is the build stage's alone, and with it unset every stage keeps the
 # limit it inherits (proof.yml sets neither, so its stages keep run-check.pl's
