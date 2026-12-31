@@ -38,6 +38,7 @@ def atWindow (r : RowRegion) : Bool :=
 /-- The names of the premises that do not hold of a reading. -/
 def broken (r : Parallel) : List String :=
   letI := r.built.typeSys
+  letI : DecidableEq r.input.chapterSetting.Ty := inferInstanceAs (DecidableEq MT)
   Id.run do
   let tc := r.calls.cells
   let bs := r.calls.points.bodies.prog
