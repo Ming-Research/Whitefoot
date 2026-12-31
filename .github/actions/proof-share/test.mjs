@@ -4,6 +4,7 @@ import assert from 'assert';
 import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
+import { fileURLToPath } from 'url';
 import { exchange, names, pause } from './exchange.mjs';
 
 const directory = process.argv[2];
@@ -50,7 +51,7 @@ fs.writeFileSync(at('machine'), '0');
 fs.mkdirSync(at('out/00000'));
 fs.writeFileSync(at('out/00000/status'), '0');
 process.env.GITHUB_RUN_ATTEMPT = '2';
-const running = exchange(directory, client, 100);
+const running = exchange(directory, client, 95, 100);
 // The first look counts, the second takes, and the third comes after that.
 const late = Date.now() + 30000;
 while ((looks < 3 || stored.length < 3) && Date.now() < late) await new Promise((done) => setTimeout(done, 50));
@@ -64,18 +65,48 @@ assert.deepEqual(fs.readdirSync(at('out')), [], 'a product was not given');
 const gave = stored.slice(2).map(({ name, listed }) => `${names(plan).read(name)?.kind} ${listed?.split('/')[0] ?? ''}`.trim());
 assert.deepEqual(gave, ['piece 00000', 'end'], 'what was given after failed uploads');
 
-// The room of a machine lasts the 95 minutes a part may take, and no pause in
-// the first 30 minutes comes near to the 200 s that follow a spent room.
-for (const room of [79, 118, 158]) {
-  let time = 0;
-  let count = 0;
-  let longest = 0;
-  while (time < 95 * 60000) {
-    const wait = pause(time, room - count, 10000);
-    if (time < 30 * 60000) longest = Math.max(longest, wait);
-    time += wait;
-    count++;
+// The room of a machine lasts the time a part may take, 95 minutes in proof.yml
+// and 155 in fast.yml, and no pause in the first 30 minutes comes near to the
+// 200 s that follow a spent room.
+for (const [minutes, rooms] of [[95, [79, 118, 158]], [155, [3, 6, 8].map((all) => Math.floor(950 / all))]]) {
+  for (const room of rooms) {
+    let time = 0;
+    let count = 0;
+    let longest = 0;
+    let after = 0;
+    while (time < minutes * 60000) {
+      const wait = pause(time, room - count, 10000, minutes * 60000);
+      if (time < 30 * 60000) longest = Math.max(longest, wait);
+      after = Math.max(after, wait);
+      time += wait;
+      count++;
+    }
+    assert.ok(count <= room, `a machine with room for ${room} gave ${count} in ${minutes} minutes`);
+    assert.ok(longest < 120000, `a machine with room for ${room} paused ${longest} ms`);
+    assert.ok(after <= 200000, `a machine with room for ${room} paused ${after} ms late in its build`);
   }
-  assert.ok(count <= room, `a machine with room for ${room} gave ${count}`);
-  assert.ok(longest < 120000, `a machine with room for ${room} paused ${longest} ms`);
 }
+
+// The bundle that the workflows run hands the minutes to the process it leaves
+// behind. That process has no service to reach here, and ends with its directory.
+const bundle = fileURLToPath(new URL('dist/index.js', import.meta.url));
+const left = at('bundle');
+for (const one of ['in', 'out', 'gone']) fs.mkdirSync(path.join(left, one), { recursive: true });
+fs.writeFileSync(path.join(left, 'plan'), plan);
+fs.writeFileSync(path.join(left, 'machine'), '0');
+const start = (minutes) => spawnSync(process.execPath, [bundle],
+  { env: { PATH: process.env.PATH, GITHUB_RUN_ATTEMPT: '1', INPUT_DIRECTORY: left, ...minutes }, encoding: 'utf8' });
+for (const minutes of [{}, ...['', '0', '-5', '1.5', 'long'].map((one) => ({ INPUT_MINUTES: one }))]) {
+  const refused = start(minutes);
+  assert.notEqual(refused.status, 0, `the bundle took ${JSON.stringify(minutes)}`);
+  assert.match(refused.stderr, /not a positive whole number/);
+}
+assert.ok(!fs.existsSync(path.join(left, 'exchange.log')), 'a refused start left a process');
+const begun = start({ INPUT_MINUTES: '155' });
+assert.equal(begun.status, 0, begun.stderr);
+const log = () => fs.readFileSync(path.join(left, 'exchange.log'), 'utf8');
+const until = Date.now() + 30000;
+while (!log().includes('room for') && Date.now() < until) await new Promise((done) => setTimeout(done, 50));
+const said = log();
+fs.rmSync(left, { recursive: true });
+assert.match(said, /room for 475 over 155 minutes/, `the process of the bundle said: ${said}`);

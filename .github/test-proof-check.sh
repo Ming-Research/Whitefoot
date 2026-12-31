@@ -1987,7 +1987,7 @@ expect_room() {
     : > "$FAKE_ROOM/output"
     PATH=$work/room-bin:$PATH RUNNER_TEMP=$work GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=100 GITHUB_JOB=proof-start \
         GITHUB_WORKFLOW_REF=o/r/.github/workflows/fast.yml@refs/heads/main GITHUB_OUTPUT=$FAKE_ROOM/output \
-        bash "$(dirname "$script")/proof-room.sh" "${room_limit:-20}" 30 6 3 > "$work/room.txt" 2>&1 || status=$?
+        bash "$(dirname "$script")/proof-room.sh" "${room_limit:-20}" 30 ${room_sizes:-6 3} > "$work/room.txt" 2>&1 || status=$?
     [ "$status" = "$4" ] && grep -q "$5" "$work/room.txt" || fail "room, $1: status $status: $(cat "$work/room.txt")"
 }
 # expect_machines CASE "RUN ..." HELD MACHINES, one machine where MACHINES is 1.
@@ -2015,6 +2015,11 @@ expect_machines 'one job too many for three' "$fourteen 94:several 95:alone" 18 
 expect_machines 'older runs that are not divided' '90:several 91:several 92:several 93:several 94:several' 15 3
 expect_machines 'a full workflow' '90:six 91:six 92:six 93:six 94:six' 18 1
 [ ! -e "$FAKE_ROOM/asked" ] || ! grep -q '/runs/93/jobs' "$FAKE_ROOM/asked" || fail 'listed jobs after no size fitted'
+# fast.yml tries eight first.
+room_sizes='8 6 3' expect_machines 'room for exactly eight' '90:six 91:six' 12 8
+room_sizes='8 6 3' expect_machines 'one job too many for eight' '90:six 91:six 92:alone' 13 6
+room_sizes='8 6 3' expect_machines 'three where eight was asked' "$fourteen 94:alone" 15 3
+room_sizes='8 6 3' expect_machines 'one where eight was asked' "$fourteen 94:several 95:alone" 18 1
 # Two simultaneous starts each count seven until their parts appear.
 seventy='70:six 71:six 72:six 73:six 74:six 75:six 76:six 77:six 78:six 79:choosing 80:choosing 81:alone 82:alone'
 seventy_five="$seventy 83:several 84:alone 85:alone"
@@ -2630,6 +2635,17 @@ workflow=$(dirname "$script")/workflows/fast.yml
 serial=$(( $(job_minutes proof-start) + $(job_minutes proof-part) + $(job_minutes proof) + $(job_minutes results) ))
 [ "$(wait_limit fast)" = 435 ] && [ "$serial" = 415 ] && [ "$(job_minutes proof-part)" = 160 ] && [ "$(job_minutes proof)" = 240 ] \
     || fail "fast workflow has the wrong wait or serial path ($serial minutes)"
+# The exchange spreads a machine's artifacts over the stage of a part.
+part_step() {
+    sed -n '/^  \(proof-\)\{0,1\}part:$/,/^  [a-z]/p' "$(dirname "$script")/workflows/$1"
+}
+stage=$(part_step fast.yml | sed -n 's/.*WHITEFOOT_PROOF_DEADLINE=.* + \([0-9]*\) \* 60.*/\1/p')
+[ "$stage" = 155 ] && [ "$(part_step fast.yml | sed -n 's/^          minutes: //p')" = "$stage" ] \
+    || fail "the exchange of fast.yml does not last the $stage minutes of its part's stage"
+stage=$(part_step proof.yml | sed -n 's/.*WHITEFOOT_PROOF_DEADLINE=.* + \([0-9]*\) \* 60.*/\1/p')
+[ "$stage" = 95 ] && ! part_step proof.yml | grep -q '^          minutes:' \
+    && [ "$(sed -n "s/^    default: '\([0-9]*\)'$/\1/p" "$(dirname "$script")/actions/proof-share/action.yml")" = "$stage" ] \
+    || fail "the exchange of proof.yml does not last the $stage minutes of its part's stage"
 fast_deadline() {
     sed -n "/^  $1:$/,/^  [a-z]/s/^        run: \(echo .*WHITEFOOT_PROOF_DEADLINE=.*\)$/\1/p" "$workflow" > "$work/set-fast.sh"
     GITHUB_ENV=$work/fast-env bash -e "$work/set-fast.sh"

@@ -16,9 +16,9 @@
 // all jobs again starts with none. So each machine counts at its start what the run has, and an equal
 // share of what is left is its room, about 118 for each of eight machines in a
 // first attempt. It leaves at least 10 s between two pieces, and more as the
-// build goes on (`pause`), so that its room lasts the 95 minutes a part may take
-// and the exchange never comes near to a stop: modules of other machines wait
-// for each piece. An artifact past the
+// build goes on (`pause`), so that its room lasts as long as a part may take (the
+// input `minutes` of action.yml) and the exchange never comes near to a stop:
+// modules of other machines wait for each piece. An artifact past the
 // 1000 may not be listed: its machine is then given up, as below.
 //
 // An upload that fails leaves its products in `out/`, and they go out with the
@@ -32,7 +32,6 @@ import { spawnSync } from 'child_process';
 
 const PAUSE = 2000;
 const SIGN_EVERY = 120000;
-const LASTS = 95 * 60000;
 const AFTER = 200000;
 const GIVE_UP = 300000;
 // What the package lists, what the other jobs of the run upload at most, and what
@@ -59,15 +58,22 @@ export function names(plan) {
 
 // The milliseconds to leave before the next artifact, `elapsed` after the start
 // with room for `left` more. They grow with the time gone by, so that a build of
-// any length has had its pieces about as close together as its length allows.
-export function pause(elapsed, left, least) {
+// any length has had its pieces about as close together as its length allows. The
+// room is to last `lasts` milliseconds from the start.
+export function pause(elapsed, left, least, lasts) {
   const gone = Math.max(elapsed, 60000);
-  if (gone >= LASTS || left <= KEPT) return Math.max(AFTER, least);
+  if (gone >= lasts || left <= KEPT) return Math.max(AFTER, least);
   // A machine is given up after 300 s with nothing from it.
-  return Math.max(least, Math.min(AFTER, gone * Math.log(LASTS / gone) / (left - KEPT)));
+  return Math.max(least, Math.min(AFTER, gone * Math.log(lasts / gone) / (left - KEPT)));
 }
 
-export async function exchange(directory, client, pieceEvery = 10000) {
+// The minutes a part may take, from the action's input.
+export function minutesOf(text) {
+  if (!/^[1-9]\d*$/.test(text ?? '')) throw new Error(`the input minutes is '${text ?? ''}', not a positive whole number`);
+  return Number(text);
+}
+
+export async function exchange(directory, client, minutes, pieceEvery = 10000) {
   const began = Date.now();
   const at = (name) => path.join(directory, name);
   const say = (text) => console.log(`${((Date.now() - began) / 1000).toFixed(1)} s: ${text}`);
@@ -86,7 +92,7 @@ export async function exchange(directory, client, pieceEvery = 10000) {
   let before = attempt > 1 ? LISTED : 0;
   try { before = (await client.listArtifacts()).artifacts.length; } catch (error) { say(`the artifacts of the run were not counted: ${error.message}`); }
   const room = Math.floor((LISTED - OTHERS - before) / all);
-  say(`the run has ${before} artifacts, which leaves this machine room for ${room}`);
+  say(`the run has ${before} artifacts, which leaves this machine room for ${room} over ${minutes} minutes`);
 
   const giving = async () => {
     let count = 0;
@@ -105,7 +111,7 @@ export async function exchange(directory, client, pieceEvery = 10000) {
       const ended = fs.existsSync(at('end'));
       const made = fs.readdirSync(at('out')).sort();
       const now = Date.now();
-      const wait = pause(now - began, room - count, pieceEvery);
+      const wait = pause(now - began, room - count, pieceEvery, minutes * 60000);
       try {
         if (failed && now - last < pieceEvery) {
           // What failed is tried again a turn later, also once the build ended.
