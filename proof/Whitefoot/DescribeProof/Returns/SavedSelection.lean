@@ -17,7 +17,7 @@ public import Whitefoot.DescribeProof.WaysKept.Walks
 
 namespace Kernel.DescribeProof.Returns
 
-open StateProof StateProof.Growing StateProof.Extend FormsProof WaysKept
+open StateProof StateProof.Growing StateProof.Extend FormsProof _root_.Kernel.WaysKept
 
 variable {σ : StateSetting} {S T : State σ} {v w : SValuation} {before after : Store}
   {ref : String} {path : SPath} {ty : σ.Ty} {h : Held} {dest q : Place} {target : RefTarget}

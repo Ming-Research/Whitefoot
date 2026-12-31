@@ -15,7 +15,7 @@ public import Whitefoot.DescribeProof.WaysKept.Paths
 
 namespace Kernel.DescribeProof.Returns
 
-open StateProof StateProof.Writes WaysKept
+open StateProof StateProof.Writes _root_.Kernel.WaysKept
 
 variable {σ : StateSetting} {before after : Store} {dest : Place} {idx : String → Option Int}
   {ty : σ.Ty} {h : Held} {path : SPath}

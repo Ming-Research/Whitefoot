@@ -277,7 +277,7 @@ theorem call_write_cut {R : Reader} {src : SourceProgram} {env : Env} {start : E
   · intro x hx
     rcases settled.places x hx with place | word
     · exact .inl (reached_mem place)
-    · exact .inr ⟨word, settled.word x hx word⟩
+    · exact .inr ⟨word.beside, settled.word x hx word.beside⟩
   · intro d formal nonempty
     have writes := authority d formal
     rcases casesAt d formal nonempty with retained | whole | holder
