@@ -157,26 +157,44 @@ def StorageChangesNamedAt [FrameNaming P] [DecidableEq T] [Code C P] (c : C) (en
 /-- Whether an activation has a frame at a machine. -/
 def Machine.hasFrame (m : Machine P) (act : ActId) : Prop := ∃ y ∈ m.strands, ∃ h ∈ y.frames, h.act = act
 
+/-- Whether a frame of a machine reads what its function was passed from
+activation `act` (`Frame.savedAct`). Where no code is a member's, that is
+whether the activation has a frame (`Machine.hasFrame`). -/
+def Machine.hasSaved [FrameNaming P] (m : Machine P) (act : ActId) : Prop :=
+  ∃ y ∈ m.strands, ∃ h ∈ y.frames, h.savedAct = act
+
 /-- Owed by part L4's frame invariant (#814) and the reading of a program
 (#2170): what the references of an execution's activations are up to its turn
 `p` [REF-1].
 
-- `entries`: while an activation has a frame, each binding that keeps what a
-  reference parameter was passed on entry holds what it held.
+- `entries`: while a frame reads what its function was passed from an
+  activation, each binding that keeps what a reference parameter was passed on
+  entry holds what it held.
 - `referents`: what a parameter refers to lies in no root that ever holds a
   reference, since a reference names a value, and a variable that holds one is
   replaced by the path it names.
 - `members`: a member of an overlapped run has its starter's referents
-  [WAIT-2]. -/
-structure ReferencesKept [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+  [WAIT-2], each read from the activation that keeps them for the frame. -/
+structure ReferencesKept [FrameNaming P] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
     (ms : Nat → Machine P) (p : Nat) : Prop where
-  entries : ∀ q q' act x, q ≤ q' → q' ≤ p → (ms q).hasFrame act → (ms q').hasFrame act →
+  entries : ∀ q q' act x, q ≤ q' → q' ≤ p → (ms q).hasSaved act → (ms q').hasSaved act →
     (ms q').store.root? (.binding act (entryName x)) = (ms q).store.root? (.binding act (entryName x))
-  referents : ∀ q q' act x u, q ≤ p → q' ≤ p → (ms q).hasFrame act →
+  referents : ∀ q q' act x u, q ≤ p → q' ≤ p → (ms q).hasSaved act →
     rootSel (ms q).store act (.refParam x) = some u → u.RootsIn fun R => (ms q').store.holdsReference R = false
-  members : ∀ j s st g act gn k gf gb x u, BeginsAt c env (ms j) s st g (ms (j + 1)) act → j < p →
+  members : ∀ j s st g act gn k gf gb a x u, BeginsAt c env (ms j) s st g (ms (j + 1)) act → j < p →
     AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = none →
-    rootSel (ms (j + 1)).store act (.refParam x) = some u → rootSel (ms j).store g.act (.refParam x) = some u
+    (∃ y ∈ (ms (j + 1)).strands, ∃ h ∈ y.frames, h.act = act ∧ h.savedAct = a) →
+    rootSel (ms (j + 1)).store a (.refParam x) = some u → rootSel (ms j).store g.savedAct (.refParam x) = some u
+
+/-- `ReferencesKept.members` where each frame reads its own activation. -/
+theorem ReferencesKept.launched [Code C P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P}
+    {ms : Nat → Machine P} {p : Nat} (h : ReferencesKept c env prog r ms p) {j : Nat} {s : StrandId} {st : Strand P}
+    {g : Frame P} {act : ActId} {gn : String} {k : Nat} {gf : Fn T K} {gb : BodyView T} {x : String} {u : Sel}
+    (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act) (lt : j < p) (at₀ : AtNode prog r g.point gn k gf gb)
+    (node : (gb.node k).callSite? = none) (hu : rootSel (ms (j + 1)).store act (.refParam x) = some u) :
+    rootSel (ms j).store g.act (.refParam x) = some u := by
+  obtain ⟨y, hy, f, hf, same⟩ := begins.begun
+  exact h.members j s st g act gn k gf gb act x u begins lt at₀ node ⟨y, hy, f, hf, same, same⟩ hu
 
 /-- Owed by #1225 with `ParametersMissOpenedStatesAt`, from the reading of a
 body (#2170) and part L4 [SHARE-2, SHARE-3, WAIT-1]: a state that a reference

@@ -364,7 +364,7 @@ theorem RowPremises.refers_up (R : RowPremises prog c r env ms p) {q t e : Nat} 
     (referent_congr (R.same_entry le lt has begins.begun en.root)).trans hu
   obtain ⟨began, _⟩ := R.known q'p run' at'
   cases node : (gb.node k).callSite? with
-  | none => exact ⟨en.root, u, R.refs.members q s₁ st₁ g fr.act gn k gf gb en.root u begins lt at₀ node hu, ur⟩
+  | none => exact ⟨en.root, u, R.refs.launched begins lt at₀ node hu, ur⟩
   | some site =>
     obtain rfl := Began.callee R.run begins lt at₀ node q'p began
     obtain ⟨⟨ch, passedp, stands⟩, back⟩ := R.passed (ms q) s₁ st₁ g (ms (q + 1)) fr.act gn k gf gb site f.boundary begins
@@ -668,7 +668,7 @@ theorem Reading.rise_member (F : Reading prog c r env ms p t n s x a) {j : Nat} 
   have vals := (R.positions q' q'p s' st' fr gn i gf gb run' at').2.1 (ms q) s₁ st₁ g (ms (q + 1)) k _ _ en.root ts us
     begins (R.run.reaches later q'p) at₀ node (row_cover he) E.whole E₁.whole
   obtain ⟨u, hu, _⟩ := entry_root E cov
-  have own := R.refs.members q s₁ st₁ g fr.act gn k gf gb en.root u begins qp' at₀ node hu
+  have own := R.refs.launched begins qp' at₀ node hu
   have there : rootSel (rootStore (ms q).store (ms (q + 1)).store g.act ⟨.refParam en.root, en.steps⟩) g.act
       (.refParam en.root) = some u := (referent_congr root_store_entry).trans own
   have roots : u.RootsIn fun R' => (ms (q + 1)).store.root? R' =

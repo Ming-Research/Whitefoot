@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.CallProof.Launches
+public import Whitefoot.CallProof.TouchNames
 
 /-!
 # Two members of a taken run leave each other's storage [PAR-1, EFF-5]
@@ -13,6 +14,11 @@ has, or under a parameter of the function (`MemberTouches`). The view of the
 run lists the second (`MembersListedAt`), so a write of one member and a path
 of another that steps through the storage would be two accesses that the
 judgment of the run separated (`Setting.members_apart`).
+
+Each access is read under the names of its frame's code (`FrameNaming`). A name
+a member inherited stands for a binding that was there when the member began,
+so an access under it is external to the member, as one under a parameter is
+(`NameHome.classify`). Only a binding begun from the member is its own.
 -/
 
 @[expose] public section
@@ -122,15 +128,56 @@ theorem LaunchOnly.of_calls (calls : MembersCallAt c env prog r ms n)
   | step _ begins lt at_ node ih =>
     exact absurd node (calls _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ start lt begins ih at_)
 
+/-- A nested member can stand at a node of the launching function,
+whose table includes states opened elsewhere. Restrict the condition
+to a contributed path rooted at an open state. -/
+def DescendantStatesAt (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+    (ms : Nat → Machine P) (n : Nat) : Prop :=
+  ∀ j t s₀ s st₀ st g₀ g y key fn i f b x o, MemberBegins c env ms n j s₀ st₀ g₀ y key →
+    t ≤ n → RunningFrame c env (ms t) s st g → BegunFrom c env ms n (y, 0) g.act → g.act ≠ (y, 0) →
+    AtNode prog r g.point fn i f b → x ∈ nodeContributes prog b i → x.path.root = .state o →
+    (r.states fn i).openedNames.contains o = false
+
+/-! ## Under the names of each frame -/
+
+section
+variable [FrameNaming P]
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- A name of a frame below a member stands for a binding begun from the
+member, or for one that was there when the member began. In the second case
+launches alone lead from the member to the frame. A binding made inside the
+member is of the first kind, even where a deeper launch inherits it. -/
+theorem NameHome.classify {x : String} {owner : ActId} {h : Frame P} (path : NameHome prog r c env ms n x owner h)
+    (run : RunTo c env ms n) {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {a : ActId}
+    (start : BeginsAt c env (ms j) s st g (ms (j + 1)) a) (lt : j < n)
+    (under : BegunFrom c env ms n a h.act) :
+    BegunFrom c env ms n a owner ∨
+      (LaunchOnly prog r c env ms n a h.act ∧ g.home x = owner ∧ FrameStep.Allocated (ms j) owner) := by
+  induction path with
+  | localAt eq _ => exact .inl (eq.symm ▸ under)
+  | member previous edge early node none_ _ ih =>
+    rcases begun_pred run under edge early with eq | before
+    · subst a
+      obtain ⟨rfl, _, rfl⟩ := begins_once run start lt edge early
+      have le := Nat.le_of_lt early
+      exact .inr ⟨.self, previous.lookup, begun_allocated (run.before le)
+        (begun_at run le previous.descends (running_allocated edge.running)) (running_allocated edge.running)⟩
+    · rcases ih before with local_ | ⟨chain, home, old⟩
+      · exact .inl local_
+      · exact .inr ⟨.step chain edge early node none_, home, old⟩
+
+#print axioms NameHome.classify
+
 /-- The occurrence stays at its own node even across nested launches.
-Each edge hands on the same referents in the recalled store. -/
+Each edge hands on the same arguments, wherever each frame keeps them. -/
 theorem LaunchOnly.referents (H : Setting prog c r env e ms n)
     {j s st g y key d gn i gf gb} (start : MemberBegins c env ms n j s st g y key)
     (at₀ : AtNode prog r g.point gn i gf gb) (node : (gb.node i).callSite? = none)
     (h : LaunchOnly prog r c env ms n (y, 0) d) :
     InUse c env ms n d → ∀ t z actor fr fn k f b, t ≤ n → RunningFrame c env (ms t) z actor fr →
       fr.act = d → AtNode prog r fr.point fn k f b →
-      gn = fn ∧ SameReferents f.boundary (ms n).store (ms t).store d (ms j).store g.act := by
+      gn = fn ∧ SameArguments f.boundary (ms n).store (ms t).store fr (ms j).store g := by
   induction h with
   | self =>
     intro used t z actor fr fn k f b le run act at_
@@ -141,7 +188,7 @@ theorem LaunchOnly.referents (H : Setting prog c r env e ms n)
     subst gf
     have eq : gb = b := Option.some.inj (at₀.body.symm.trans at_.body)
     subst gb
-    rw [← act] at used ⊢
+    rw [← act] at used
     exact ⟨rfl, (H.passed.called _ used t z actor fr _ k f b le run rfl at_).2.1 j s st g i begins lt at₀ node⟩
   | @step q s' st' g' next gn' i' gf' gb' _ begins lt at' none_ ih =>
     intro used t z actor fr fn k f b le run act at_
@@ -161,9 +208,9 @@ theorem LaunchOnly.referents (H : Setting prog c r env e ms n)
     exact ⟨first, fun p hp => ⟨(right.1 p hp).1, (left.1 p hp).2⟩,
       fun a ha => ⟨(right.2 a ha).1, (left.2 a ha).2⟩⟩
 
-/-- An access that a node in the launching function of member `y` contributes, under
-parameter `z` of its function, touches the storage at `w` in the store of turn
-`n`. -/
+/-- An access that a node in the launching function of member `y` contributes
+touches the storage at `w` in the store of turn `n`. It is under parameter `z`
+of the function, or under a binding `z` that was not begun from the member. -/
 structure MemberAccess (k : Bool) (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P)
     (n : Nat) (y : StrandId) (w : Place) (t : Nat) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat)
     (f : Fn T K) (b : BodyView T) (x : PathAccess) (z : String) : Prop where
@@ -175,9 +222,9 @@ structure MemberAccess (k : Bool) (prog : Prog T K) (r : Realization T P) (c : C
   bound : i < b.nodes.length
   mem : x ∈ nodeContributes prog b i
   write : k = true → x.write = true
-  root : x.path.root = .refParam z
-  touches : PathTouches k (r.states fn i) (r.val (ms t) fr) ((ms t).store.recall (ms n).store fr.act) fr.act
-    (r.targets (ms t) fr) x.path w
+  root : x.path.root = .refParam z ∨ x.path.root = .binding z ∧ ¬ BegunFrom c env ms n (y, 0) (fr.home z)
+  touches : PathTouches k (r.states fn i) (r.val (ms t) fr) (fr.recalled (ms t).store (ms n).store) fr.act
+    (fr.seenTargets (r.targets (ms t) fr)) x.path (w.renamed fr.rooted)
 
 /-- Member `y`, or what it began, touches the storage at `w`: the storage is of
 one of its bindings, or an access in its launching function touches it. -/
@@ -189,16 +236,6 @@ def MemberTouches (k : Bool) (prog : Prog T K) (r : Realization T P) (c : C) (en
 section
 variable {k : Bool} {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g₀ : Frame P} {y : StrandId} {key : MemberKey}
   {w : Place}
-
-/-- A nested member can stand at a node of the launching function,
-whose table includes states opened elsewhere. Restrict the condition
-to a contributed path rooted at an open state. -/
-def DescendantStatesAt (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
-    (ms : Nat → Machine P) (n : Nat) : Prop :=
-  ∀ j t s₀ s st₀ st g₀ g y key fn i f b x o, MemberBegins c env ms n j s₀ st₀ g₀ y key →
-    t ≤ n → RunningFrame c env (ms t) s st g → BegunFrom c env ms n (y, 0) g.act → g.act ≠ (y, 0) →
-    AtNode prog r g.point fn i f b → x ∈ nodeContributes prog b i → x.path.root = .state o →
-    (r.states fn i).openedNames.contains o = false
 
 /-- An access of a frame that member `y` began touches a storage: the member
 does, where each cover of the frame's function that touches it says so. -/
@@ -212,22 +249,29 @@ theorem Setting.enter (H : Setting prog c r env e ms n) (shut : DescendantStates
     (opened : ∀ o, a.path.root = .state o → (r.states gn i).openedNames.contains o = true)
     (used : InUse c env ms n g.act)
     (above : (¬ LaunchOnly prog r c env ms n (y, 0) g.act) → CoverTouches k gf.boundary (r.states gn i) (r.val (ms t) g)
-      ((ms t).store.recall (ms n).store g.act) g.act w → MemberTouches k prog r c env ms n y w)
-    (touches : PathTouches k (r.states gn i) (r.val (ms t) g) ((ms t).store.recall (ms n).store g.act) g.act
-      (r.targets (ms t) g) a.path w) : MemberTouches k prog r c env ms n y w := by
+      (g.recalled (ms t).store (ms n).store) g.act (w.renamed g.rooted) → MemberTouches k prog r c env ms n y w)
+    (touches : PathTouches k (r.states gn i) (r.val (ms t) g) (g.recalled (ms t).store (ms n).store) g.act
+      (g.seenTargets (r.targets (ms t) g)) a.path (w.renamed g.rooted)) : MemberTouches k prog r c env ms n y w := by
   have reached := (H.known le run at₀).2
   obtain ⟨v, hv, roots⟩ := touch_root (H.paths.rooted gn i a.path) touches
   cases root : a.path.root with
   | binding x =>
     rw [root] at hv
     obtain rfl : Sel.one (Place.binding g.act x) = v := Option.some.inj hv
-    exact .inl ⟨g.act, x, roots (fun R => R = .binding g.act x)
-      ⟨fun q hq => congrArg Place.root (List.mem_singleton.mp hq), fun b hb => by cases hb⟩, from_⟩
+    have own := roots (fun R => R = .binding g.act x)
+      ⟨fun q hq => congrArg Place.root (List.mem_singleton.mp hq), fun b hb => by cases hb⟩
+    have named : w.root = .binding (g.home x) x := (Frame.rooted_back own).trans (g.rooted_act x)
+    rcases ((H.names.homes t le st (running_mem run).1 g (running_mem run).2 x).mono le).classify H.run begins.begins
+      begins.lt from_ with inner | ⟨chain, _, old⟩
+    · exact .inl ⟨g.home x, x, named, inner⟩
+    · exact .inr ⟨t, s, st, g, gn, i, gf, gb, a, x, le, run, chain, used, at₀, bound, mem, write,
+        .inr ⟨root, fun inner => begun_after H.run begins.begins begins.lt inner old⟩, touches⟩
   | constant o =>
     rw [root] at hv
     obtain rfl : Sel.one ⟨.constant o, []⟩ = v := Option.some.inj hv
-    exact absurd (roots (fun R => R = .constant o)
-      ⟨fun q hq => congrArg Place.root (List.mem_singleton.mp hq), fun b hb => by cases hb⟩) (const o)
+    have own := roots (fun R => R = .constant o)
+      ⟨fun q hq => congrArg Place.root (List.mem_singleton.mp hq), fun b hb => by cases hb⟩
+    exact absurd ((Frame.rooted_back own).trans (g.rooted_constant o)) (const o)
   | state o =>
     by_cases own : g.act = (y, 0)
     · exact absurd root (passes j t s₀ s st₀ st g₀ g y key gn i gf gb a o begins le run own at₀ mem)
@@ -236,7 +280,7 @@ theorem Setting.enter (H : Setting prog c r env e ms n) (shut : DescendantStates
       cases no
   | refParam z =>
     by_cases own : LaunchOnly prog r c env ms n (y, 0) g.act
-    · exact .inr ⟨t, s, st, g, gn, i, gf, gb, a, z, le, run, own, used, at₀, bound, mem, write, root, touches⟩
+    · exact .inr ⟨t, s, st, g, gn, i, gf, gb, a, z, le, run, own, used, at₀, bound, mem, write, .inl root, touches⟩
     · refine above own (cover_of_touch (accepted_row H.laid.accepted at₀.fn at₀.body) bound mem write root
         (H.paths.cut gn i) (fun v cv l hc rt res => ?_)
         (H.paths.projection gn gf gb i at₀.fn at₀.body (ms t) g at₀.site a mem z root) touches)
@@ -252,7 +296,8 @@ theorem Setting.climb (H : Setting prog c r env e ms n) (shut : DescendantStates
     InUse c env ms n a → (¬ LaunchOnly prog r c env ms n (y, 0) a) →
     ∀ (t : Nat) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (fd : Fn T K) (bd : BodyView T),
       t ≤ n → RunningFrame c env (ms t) s st fr → fr.act = a → AtNode prog r fr.point fn i fd bd →
-      CoverTouches k fd.boundary (r.states fn i) (r.val (ms t) fr) ((ms t).store.recall (ms n).store a) a w →
+      CoverTouches k fd.boundary (r.states fn i) (r.val (ms t) fr) (fr.recalled (ms t).store (ms n).store) fr.act
+        (w.renamed fr.rooted) →
       MemberTouches k prog r c env ms n y w := by
   induction h with
   | self => exact fun _ no => absurd .self no
@@ -266,12 +311,14 @@ theorem Setting.climb (H : Setting prog c r env e ms n) (shut : DescendantStates
     · exact absurd first (begun_not_first H.run begins' lt)
     · obtain ⟨rfl, rfl, rfl⟩ := begins_once H.run begins' lt begins₁ (Nat.lt_of_lt_of_le lt' le)
       obtain ⟨_, ch, linked⟩ := H.linked begins₁ at₀ reached₀ node lt' le used run at' reached
+      rw [Frame.rooted_plain (H.names.called H.run le run begins₁ lt' at₀ node), Place.renamed_id] at touches
+      have seen := g.naming.touched (fun y => H.names.rooted_next H.run begins₁ lt (entryName y)) touches
       obtain ⟨a, ha, write, ⟨z, paths, arg, start⟩, there⟩ := linked.touch
         (fun w hw => .inl ⟨w, hw, rfl⟩)
         (fun en hen paths arg l l' res res' => H.paths.called gn gf gb k' site fd bd i paths (ch en.root) en l l' at₀.fn
           at₀.body reached₀ node at'.fn at'.body reached hen arg (linked.chosen en.root paths arg) res res')
         (fun x paths l arg res => H.paths.passed gn gf gb k' site paths (ch x) l at₀.fn at₀.body reached₀ node
-          (argument_mem arg) (linked.chosen x paths arg) res) touches
+          (argument_mem arg) (linked.chosen x paths arg) res) seen
       refine H.enter shut passes const begins before (Nat.le_of_lt lt) begins₁.running at₀ (call_bound node)
         (call_contributes node (boundary_of at'.fn) ha) write (fun o root => ?_)
         usedg (fun no cover => ih usedg no j' s' st₁ g gn k' gf gb (Nat.le_of_lt lt) begins₁.running rfl at₀ cover) there
@@ -282,9 +329,10 @@ theorem Setting.climb (H : Setting prog c r env e ms n) (shut : DescendantStates
       obtain rfl : gb = bd := Option.some.inj (at₀.body.symm.trans at'.body)
       have no : ¬ LaunchOnly prog r c env ms n (y, 0) g.act :=
         fun prev => outside (.step prev begins₁ lt at₀ node)
+      obtain ⟨_, entry, same⟩ := arguments_meet
+        ((H.passed.called _ used t s st fr fn i gf gb le run rfl at').2.1 j' s' st₁ g k' begins₁ lt' at₀ node)
       refine ih usedg no j' s' st₁ g fn k' gf gb (Nat.le_of_lt lt) begins₁.running rfl at₀
-        (touch_transfer touches (H.paths.cells _ _ _ _) ?_ (same_referents
-          ((H.passed.called _ used t s st fr fn i gf gb le run rfl at').2.1 j' s' st₁ g k' begins₁ lt' at₀ node)))
+        (touches_back entry (touch_transfer touches (H.paths.cells _ _ _ _) ?_ same))
       intro v cv z ts mem root res
       obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached reached₀ mem root res
       exact ⟨us, res', shapes, ((H.kept _ le).1 s st fr fn i gf gb run at').2.1 _ s'
@@ -306,6 +354,10 @@ theorem Setting.wrote (H : Setting prog c r env e ms n) (shut : DescendantStates
 
 end
 
+end
+
+/-! ## Where each frame reads its own activation -/
+
 /-- The view of a run lists an access of a member's first frame, at a location
 that touches the storage in the launch's frame as the access does in the
 member's. -/
@@ -322,10 +374,15 @@ theorem Setting.at_launch {R : RunReading P Q T} (H : Setting prog c r env e ms 
         (k = true → u.use.writes = true) ∧ u.place = some q ∧ R.loc g.point q = some l ∧
         l.known.root = .refParam z ∧ LocTouches k (r.states gn k₀).tc (r.val (ms j) g)
           ((ms j).store.recall (ms n).store g.act) g.act (r.targets (ms j) g) l w := by
-  obtain ⟨le, run, chain, _, at', bound, mem, write, root, touches⟩ := A
+  obtain ⟨le, run, chain, _, at', bound, mem, write, (root | ⟨_, away⟩), touches⟩ := A
+  rotate_left
+  · exact absurd chain.begun away
+  have touches : PathTouches k (r.states fn i) (r.val (ms t) fr) ((ms t).store.recall (ms n).store fr.act) fr.act
+      (r.targets (ms t) fr) x.path w := touches
   have act := chain.of_calls calls begins
   have after := begun_later H.run begins.begins begins.lt chain.begun le (running_allocated run)
   obtain ⟨rfl, same⟩ := chain.referents H begins at₀ node (by rw [act]; exact used) t s' st' fr fn i f b le run rfl at'
+  have same : SameReferents f.boundary (ms n).store (ms t).store fr.act (ms j).store g.act := same
   obtain rfl : gf = f := Option.some.inj (at₀.fn.symm.trans at'.fn)
   obtain rfl : gb = b := Option.some.inj (at₀.body.symm.trans at'.body)
   obtain ⟨en, he, name, _⟩ := stated_by_row (accepted_row H.laid.accepted at₀.fn at₀.body) bound mem root

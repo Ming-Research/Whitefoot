@@ -1304,7 +1304,7 @@ public import Whitefoot.CallProof.Renamings
 public import Whitefoot.CallProof.TouchNames
 public import Whitefoot.CallProof.FrameHomes
 public import Whitefoot.CallProof.SourceNaming
-public import Whitefoot.CallProof.BindingHomes
+public import Whitefoot.CallProof.HomeContexts
 public import Whitefoot.CallProof.MemberFrozen
 public import Whitefoot.CallProof.MemberBases
 public import Whitefoot.CallProof.OtherAccesses

@@ -167,7 +167,8 @@ theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c e
     nodes := fun q le =>
       let here := upto q le
       ⟨here.positions, missOpened here.states, here.opened⟩
-    answers := fun q lt => (before q lt).judged }
+    answers := fun q lt => (before q lt).judged
+    names := .own }
 
 /-- One turn of an execution. The first turn has no earlier one, and takes the
 entry's paths from the call that starts the execution (`Given.kept`). -/
@@ -358,8 +359,8 @@ theorem SelectedCallArrival.replaceValues
     SelectedCallArrival prog c { r with val := v } J R env e tc pr nodeOf v ms n sources := by
   refine ⟨a.rows, ⟨a.refs.entries, a.refs.referents, ?_⟩, ?_, a.states, a.opened, ?_, a.formed, ?_,
     ?_, a.separates, a.permitted, ?_⟩
-  · intro j s st g act gn k gf gb x u begins lt at_
-    exact a.refs.members j s st g act gn k gf gb x u begins lt ⟨at_.site,at_.fn,at_.body⟩
+  · intro j s st g act gn k gf gb a' x u begins lt at_
+    exact a.refs.members j s st g act gn k gf gb a' x u begins lt ⟨at_.site,at_.fn,at_.body⟩
   · intro j eq s st g act gn k gf gb site callee begins source at_ call boundary
     exact passedAt (same j (by omega))
       (a.passed j eq s st g act gn k gf gb site callee begins source ⟨at_.site,at_.fn,at_.body⟩ call boundary)

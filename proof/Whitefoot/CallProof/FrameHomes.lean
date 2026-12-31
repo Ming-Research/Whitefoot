@@ -87,7 +87,23 @@ theorem Frame.view_root (s : Store) (r : Root) :
   rw [g.view_eq]
   exact s.root?_renamed g.naming.inj r
 
+/-- Whether a root holds a reference does not depend on the names. -/
+theorem Frame.view_holds (s : Store) (r : Root) : (g.view s).holdsReference (g.rooted r) = s.holdsReference r := by
+  unfold Store.holdsReference
+  rw [g.view_root]
+  cases s.root? r with
+  | none => rfl
+  | some h => cases h <;> rfl
+
+theorem Frame.rooted_constant (k : String) : g.rooted (.constant k) = .constant k := g.naming.names.constant k
+
+theorem Frame.rooted_state (o : ObjId) : g.rooted (.state o) = .state o := g.naming.names.state o
+
 variable {g}
+
+theorem Frame.rooted_back {r x : Root} (h : g.rooted r = x) : r = g.rooted x := by
+  rw [← h]
+  exact (g.naming.left r).symm
 
 theorem Frame.rooted_plain (own : ∀ x, g.home x = g.act) : g.rooted = id := by
   rw [g.rooted_eq]
@@ -174,14 +190,14 @@ inductive NameHome [FrameNaming P] [Code C P] (prog : Prog T K) (r : Realization
       NameHome prog r c env ms p x owner h
 
 /-- What the reading of names owes an execution up to turn `p`: each name of a
-running frame has an owner that led to it (`NameHome`), and every frame of one
+frame has an owner that led to it (`NameHome`), and every frame of one
 activation keeps what its function was passed at one place. It says nothing of
 what any name selects, nor of a later access. -/
 structure NamesAlong [FrameNaming P] [Code C P] (prog : Prog T K) (r : Realization T P) (c : C) (env : Env)
     (ms : Nat → Machine P) (p : Nat) : Prop where
-  homes : ∀ t s st fr x, t ≤ p → RunningFrame c env (ms t) s st fr → NameHome prog r c env ms t x (fr.home x) fr
-  steady : ∀ t t', t ≤ p → t' ≤ p → ∀ y ∈ (ms t).strands, ∀ h ∈ y.frames, ∀ y' ∈ (ms t').strands, ∀ h' ∈ y'.frames,
-    h.act = h'.act → h.savedAct = h'.savedAct
+  homes : ∀ t, t ≤ p → ∀ y ∈ (ms t).strands, ∀ h ∈ y.frames, ∀ x, NameHome prog r c env ms t x (h.home x) h
+  steady : ∀ t t', t ≤ p → t' ≤ p → ∀ y ∈ (ms t).strands, ∀ h ∈ y.frames, ∀ y' ∈ (ms t').strands,
+    ∀ h' ∈ y'.frames, h.act = h'.act → h.savedAct = h'.savedAct
 
 section
 variable [Code C P] {prog : Prog T K} {r : Realization T P} {c : C} {env : Env} {ms : Nat → Machine P} {p : Nat}
@@ -195,8 +211,14 @@ variable [FrameNaming P]
 
 theorem NamesAlong.before (N : NamesAlong prog r c env ms p) {q : Nat} (le : q ≤ p) :
     NamesAlong prog r c env ms q where
-  homes t s st fr x ht run := N.homes t s st fr x (Nat.le_trans ht le) run
+  homes t ht := N.homes t (Nat.le_trans ht le)
   steady t t' ht ht' := N.steady t t' (Nat.le_trans ht le) (Nat.le_trans ht' le)
+
+theorem NameHome.mono {x : String} {owner : ActId} {h : Frame P} {q : Nat} (le : p ≤ q)
+    (path : NameHome prog r c env ms p x owner h) : NameHome prog r c env ms q x owner h := by
+  induction path with
+  | localAt eq home => exact .localAt eq home
+  | member _ start lt node none_ home ih => exact .member ih start (Nat.lt_of_lt_of_le lt le) node none_ home
 
 theorem NameHome.lookup {x : String} {owner : ActId} {h : Frame P} (path : NameHome prog r c env ms p x owner h) :
     h.home x = owner := by
@@ -255,22 +277,52 @@ theorem NameHome.within (run : RunTo c env ms p) {x : String} {owner : ActId} {h
 variable (N : NamesAlong prog r c env ms p) (run : RunTo c env ms p)
 include N run
 
+/-- The names of any frame of an activation that a call began are its own. -/
+theorem NamesAlong.called_at {t : Nat} (le : t ≤ p) {y : Strand P} (hy : y ∈ (ms t).strands) {h : Frame P}
+    (hh : h ∈ y.frames) {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {gn : String}
+    {k : Nat} {gf : Fn T K} {gb : BodyView T} {site : CallSite}
+    (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) h.act) (lt : j < t)
+    (at₀ : AtNode prog r g.point gn k gf gb) (node : (gb.node k).callSite? = some site) (x : String) :
+    h.home x = h.act :=
+  (N.homes t le y hy h hh x).called (run.before le) begins lt at₀ node
+
 theorem NamesAlong.called {t : Nat} {s₁ : StrandId} {st₁ : Strand P} {fr : Frame P} (le : t ≤ p)
     (running : RunningFrame c env (ms t) s₁ st₁ fr) {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {gn : String}
     {k : Nat} {gf : Fn T K} {gb : BodyView T} {site : CallSite}
     (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) fr.act) (lt : j < t)
     (at₀ : AtNode prog r g.point gn k gf gb) (node : (gb.node k).callSite? = some site) (x : String) :
     fr.home x = fr.act :=
-  (N.homes t s₁ st₁ fr x le running).called (run.before le) begins lt at₀ node
+  N.called_at run le (running_mem running).1 (running_mem running).2 begins lt at₀ node x
+
+/-- A callee keeps what it was passed from the step that began it on, whether
+or not it has run. -/
+theorem NamesAlong.called_saved {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {gn : String} {k : Nat}
+    {gf : Fn T K} {gb : BodyView T} {site : CallSite} {act : ActId}
+    (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act) (lt : j < p)
+    (at₀ : AtNode prog r g.point gn k gf gb) (node : (gb.node k).callSite? = some site) :
+    (ms (j + 1)).hasSaved act := by
+  obtain ⟨y, hy, h, hh, same⟩ := begins.begun
+  subst same
+  exact ⟨y, hy, h, hh, Frame.saved_plain fun x => N.called_at run lt hy hh begins (Nat.lt_succ_self j) at₀ node x⟩
 
 theorem NamesAlong.first {t : Nat} {s : StrandId} {st : Strand P} {fr : Frame P} (le : t ≤ p)
     (running : RunningFrame c env (ms t) s st fr) (first : fr.act = (startFrame (P := P) c).act) (x : String) :
     fr.home x = fr.act :=
-  (N.homes t s st fr x le running).first (run.before le) first
+  (N.homes t le st (running_mem running).1 fr (running_mem running).2 x).first (run.before le) first
 
 theorem NamesAlong.home_allocated {t : Nat} {s : StrandId} {st : Strand P} {fr : Frame P} (le : t ≤ p)
     (running : RunningFrame c env (ms t) s st fr) (x : String) : FrameStep.Allocated (ms t) (fr.home x) :=
-  begun_allocated (run.before le) (N.homes t s st fr x le running).descends (running_allocated running)
+  begun_allocated (run.before le)
+    (N.homes t le st (running_mem running).1 fr (running_mem running).2 x).descends (running_allocated running)
+
+/-- What is begun from an activation that a call began names nothing older. -/
+theorem NamesAlong.within {t : Nat} {s₁ : StrandId} {st₁ : Strand P} {fr : Frame P} (le : t ≤ p)
+    (running : RunningFrame c env (ms t) s₁ st₁ fr) {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {gn : String}
+    {k : Nat} {gf : Fn T K} {gb : BodyView T} {site : CallSite} {act : ActId}
+    (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act) (lt : j < p)
+    (at₀ : AtNode prog r g.point gn k gf gb) (node : (gb.node k).callSite? = some site)
+    (from_ : BegunFrom c env ms p act fr.act) (x : String) : BegunFrom c env ms p act (fr.home x) :=
+  ((N.homes t le st₁ (running_mem running).1 fr (running_mem running).2 x).mono le).within run begins lt at₀ node from_
 
 /-- The activation a frame begins is none its names stand for. -/
 theorem NamesAlong.rooted_next {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId}
@@ -289,6 +341,11 @@ theorem NamesAlong.rooted_next {j : Nat} {s : StrandId} {st : Strand P} {g : Fra
 end
 
 #print axioms arguments_meet
+
+/-- A storage named by a member's frame, under the names of its starter's. -/
+theorem place_back [FrameNaming P] (fr g : Frame P) (w : Place) :
+    (w.renamed fr.rooted).renamed (g.rooted ∘ fr.rooted) = w.renamed g.rooted :=
+  congrArg (fun R => (⟨g.rooted R, w.path⟩ : Place)) (fr.naming.left w.root)
 
 end CallProof
 end Kernel

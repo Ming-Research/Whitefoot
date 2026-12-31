@@ -193,7 +193,7 @@ theorem MemberInputs.result (I : MemberInputs c env r J view ms p)
     (other : LayerStep false prog c env r view ms p)
     (inputs : CallLocal prog c env r view ms p) :
     MemberResult prog c env r view ms p :=
-  I.induct R cut copies (I.callStep R cut end_ tails (I.mixed R cut end_ facts own7 M) copies other inputs) other
+  I.induct R cut copies (I.callStep R cut end_ tails (M.keeps I.redirects cut end_ facts own7) copies other inputs) other
 
 /-- Check an indexed write or consumption at its common launch with
 a sibling. The sibling listing may be prospective. The writer's

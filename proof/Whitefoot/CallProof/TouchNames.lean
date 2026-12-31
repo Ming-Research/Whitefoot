@@ -43,10 +43,7 @@ theorem Naming.touched {k : Bool} {w : Place} (entry : ∀ x, g (.binding a (ent
     (H : CoverTouches k self o v s a w) : CoverTouches k self o v (s.renamed g) b (w.renamed g) := by
   have root := fun x => N.param (s := s) x (entry x)
   cases k with
-  | true =>
-    obtain ⟨y, ts, cover, ⟨u, hu, there⟩ | ⟨ts', t, p, eq, last, hu⟩⟩ := H
-    · exact ⟨y, ts, cover, .inl ⟨_, (N.stands (root y)).mpr ⟨u, rfl, hu⟩, (N.holds u w).trans there⟩⟩
-    · exact ⟨y, ts, cover, .inr ⟨ts', t, p, eq, last, (N.stands (root y)).mpr ⟨_, rfl, hu⟩⟩⟩
+  | true => exact N.named entry H
   | false =>
     obtain ⟨e, he, ts, res, n, x, plain, hx, meets, side⟩ := H
     exact ⟨e, he, ts, res, n, _, plain, (N.stands (root e.root)).mpr ⟨x, rfl, hx⟩, N.meets meets,
@@ -74,6 +71,18 @@ theorem Naming.locTouches {k : Bool} {w : Place} (root : rootSel (s.renamed g) b
     | false =>
       obtain ⟨plain, meets, side⟩ := how
       exact ⟨plain, N.meets meets, side.imp_right fun no out => no (N.outside_iff.mp out)⟩
+
+omit N in
+/-- What touches a storage where a starter's cover is read under both frames'
+names touches it under the starter's alone. -/
+theorem touches_back {P K : Type} [FrameNaming P] [TypeSys T] [ContractReads K] {self : Boundary T K}
+    {o : OverlapAt T} {k : Bool} {fr g : Frame P} {w : Place}
+    (entry : ∀ x, (fr.rooted ∘ g.rooted) (.binding a (entryName x)) = .binding b (entryName x))
+    (h : CoverTouches k self o v (s.renamed (fr.rooted ∘ g.rooted)) b (w.renamed fr.rooted)) :
+    CoverTouches k self o v s a (w.renamed g.rooted) := by
+  have N := g.naming.after fr.naming
+  have there := N.symm.touched (b := a) (fun x => by rw [← entry x]; exact N.left _) h
+  rwa [N.store, place_back] at there
 
 #print axioms Naming.touched
 #print axioms Naming.locTouches

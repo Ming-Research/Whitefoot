@@ -110,6 +110,32 @@ theorem referent_congr {s t : Store} {a : ActId} {x : String}
     rootSel t a (.refParam x) = rootSel s a (.refParam x) := by
   simp only [rootSel, h]
 
+/-! ## A cover that names a storage, under other names -/
+
+section
+variable [DecidableEq T] [TypeSys T] [ContractReads K] {self : Boundary T K} {o : OverlapAt T}
+  {v : Valuation} {s : Store} {a b : ActId} {w : Place}
+
+theorem Naming.named {g back : Root → Root} (N : Naming g back)
+    (entry : ∀ x, g (.binding a (entryName x)) = .binding b (entryName x)) (h : CoverNames self o v s a w) :
+    CoverNames self o v (s.renamed g) b (w.renamed g) := by
+  have root := fun x => N.param (s := s) x (entry x)
+  obtain ⟨y, ts, cover, ⟨u, hu, there⟩ | ⟨ts', t, p, eq, last, hu⟩⟩ := h
+  · exact ⟨y, ts, cover, .inl ⟨_, (N.stands (root y)).mpr ⟨u, rfl, hu⟩, (N.holds u w).trans there⟩⟩
+  · exact ⟨y, ts, cover, .inr ⟨ts', t, p, eq, last, (N.stands (root y)).mpr ⟨_, rfl, hu⟩⟩⟩
+
+/-- What names a storage where a starter's cover is read under both frames'
+names names it under the starter's alone. -/
+theorem names_back [FrameNaming P] {fr g : Frame P}
+    (entry : ∀ x, (fr.rooted ∘ g.rooted) (.binding a (entryName x)) = .binding b (entryName x))
+    (h : CoverNames self o v (s.renamed (fr.rooted ∘ g.rooted)) b (w.renamed fr.rooted)) :
+    CoverNames self o v s a (w.renamed g.rooted) := by
+  have N := g.naming.after fr.naming
+  have there := N.symm.named (b := a) (fun x => by rw [← entry x]; exact N.left _) h
+  rwa [N.store, place_back] at there
+
+end
+
 /-! ## What had a number before an activation began -/
 
 section
@@ -252,11 +278,13 @@ theorem Began.callee (run : RunTo c env ms p) {j n : Nat} {s : StrandId} {st : S
 has a frame at turn `j`, before which nothing begun from it has a number. What
 was passed for the parameter lies strictly inside the storage at `w`, which is
 of no activation begun from it. The parameter's argument is
-kept up to turn `n` (`ParamKept`). -/
-structure Passing (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) (n j : Nat)
+kept up to turn `n` (`ParamKept`). The activation's own frames name its own
+bindings (`own`), and what is begun from it names nothing older (`within`). -/
+structure Passing [FrameNaming P] (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) (n j : Nat)
     (act : ActId) (f : Fn T K) (x : String) (u : Sel) (w : Place) : Prop where
   le : j ≤ n
   has : (ms j).hasFrame act
+  saved : (ms j).hasSaved act
   known : ∀ t fn, t ≤ n → Began prog r c env ms t act fn → prog.fn? fn = some f
   after : ∀ t b, t ≤ n → BegunFrom c env ms n act b → FrameStep.Allocated (ms t) b → j ≤ t
   cover : ∃ v cv, (v, cv) ∈ comparedCovers f.boundary ∧ cv.root = .refParam x
@@ -265,11 +293,16 @@ structure Passing (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (m
   inside : Inside u w
   old : ∀ d i, w.root = .binding d i → ¬ BegunFrom c env ms n act d
   const : ∀ k, w.root ≠ .constant k
+  own : ∀ t s st g y, t ≤ n → RunningFrame c env (ms t) s st g → g.act = act → g.home y = g.act
+  within : ∀ t s st g y, t ≤ n → RunningFrame c env (ms t) s st g → BegunFrom c env ms n act g.act →
+    BegunFrom c env ms n act (g.home y)
+
+variable [FrameNaming P]
 
 omit [DecidableEq T] in
 /-- The activation a step at a call node at turn `j` began, where the storage
 is of an activation that had a number by then. -/
-theorem Passing.called {n j : Nat} (run : RunTo c env ms n) {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId}
+theorem Passing.called {n j : Nat} (run : RunTo c env ms n) (names : NamesAlong prog r c env ms n) {s : StrandId} {st : Strand P} {g : Frame P} {act : ActId}
     {gn : String} {k : Nat} {gf f : Fn T K} {gb : BodyView T} {site : CallSite} {x : String} {u : Sel} {w : Place}
     (begins : BeginsAt c env (ms j) s st g (ms (j + 1)) act) (lt : j < n) (at₀ : AtNode prog r g.point gn k gf gb)
     (node : (gb.node k).callSite? = some site) (callee : prog.fn? site.callee = some f)
@@ -280,6 +313,7 @@ theorem Passing.called {n j : Nat} (run : RunTo c env ms n) {s : StrandId} {st :
     Passing prog r c env ms n (j + 1) act f x u w where
   le := lt
   has := begins.begun
+  saved := names.called_saved run begins lt at₀ node
   known _ _ le began := by
     rw [began.callee run begins lt at₀ node le]
     exact callee
@@ -290,6 +324,12 @@ theorem Passing.called {n j : Nat} (run : RunTo c env ms n) {s : StrandId} {st :
   inside := inside
   old d i root from_ := begun_after run begins lt from_ (old d i root)
   const := const
+  own t s' st' g' y le run' same := by
+    have begins' : BeginsAt c env (ms j) s st g (ms (j + 1)) g'.act := by
+      rw [same]
+      exact begins
+    exact names.called run le run' begins' (begun_later run begins' lt .self le (running_allocated run')) at₀ node y
+  within _ _ _ _ y le run' from_ := names.within run le run' begins lt at₀ node from_ y
 
 section
 variable {e : EntryCall T} {n j : Nat} {act : ActId} {f : Fn T K} {x : String} {u : Sel} {w : Place}
@@ -304,12 +344,13 @@ theorem Setting.known (H : Setting prog c r env e ms n) {t : Nat} {s : StrandId}
   exact ⟨began, reached⟩
 
 /-- No written cover of a running frame of `a` names the storage, at any turn
-so far. -/
+so far, under the frame's names. -/
 def Spared (prog : Prog T K) (r : Realization T P) (c : C) (env : Env) (ms : Nat → Machine P) (n : Nat) (w : Place)
     (a : ActId) : Prop :=
   ∀ (t : Nat) (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (fd : Fn T K) (bd : BodyView T),
     t ≤ n → RunningFrame c env (ms t) s st fr → fr.act = a → AtNode prog r fr.point fn i fd bd →
-    ¬ CoverNames fd.boundary (r.states fn i) (r.val (ms t) fr) ((ms t).store.recall (ms n).store a) a w
+    ¬ CoverNames fd.boundary (r.states fn i) (r.val (ms t) fr) (fr.recalled (ms t).store (ms n).store) fr.act
+      (w.renamed fr.rooted)
 
 /-- A write at a node of a frame begun from the activation does not name the
 storage, where no cover of the frame's function does. -/
@@ -320,8 +361,8 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
     (run : RunningFrame c env (ms t) s st g) (at₀ : AtNode prog r g.point gn k gf gb) (bound : k < gb.nodes.length)
     (mem : a ∈ nodeContributes prog gb k) (write : a.write = true)
     (opened : ∀ o, a.path.root = .state o → (r.states gn k).openedNames.contains o = true) :
-    ¬ (r.states gn k).ReachesStorage (r.val (ms t) g) ((ms t).store.recall (ms n).store g.act) g.act
-      (r.targets (ms t) g) a.path w := by
+    ¬ (r.states gn k).ReachesStorage (r.val (ms t) g) (g.recalled (ms t).store (ms n).store) g.act
+      (g.seenTargets (r.targets (ms t) g)) a.path (w.renamed g.rooted) := by
   intro reaches
   have reached := (H.known le run at₀).2
   have after : j ≤ t := P'.after t _ le from_ (running_allocated run)
@@ -333,12 +374,13 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
     obtain rfl : Sel.one (Place.binding g.act y) = v := Option.some.inj hv
     have own := roots (fun R => R = .binding g.act y)
       ⟨fun q hq => congrArg Place.root (List.mem_singleton.mp hq), fun b hb => by cases hb⟩
-    exact P'.old _ _ own from_
+    exact P'.old _ _ ((Frame.rooted_back own).trans (g.rooted_act y)) (P'.within t s st g y le run from_)
   | constant k' =>
     rw [root] at hv
     obtain rfl : Sel.one ⟨.constant k', []⟩ = v := Option.some.inj hv
-    exact P'.const k' (roots (fun R => R = .constant k')
-      ⟨fun q hq => congrArg Place.root (List.mem_singleton.mp hq), fun b hb => by cases hb⟩)
+    have own := roots (fun R => R = .constant k')
+      ⟨fun q hq => congrArg Place.root (List.mem_singleton.mp hq), fun b hb => by cases hb⟩
+    exact P'.const k' ((Frame.rooted_back own).trans (g.rooted_constant k'))
   | state o =>
     rw [root] at hv
     have mem' := List.mem_of_find?_eq_some run.2.2.1
@@ -347,7 +389,14 @@ theorem Setting.unnamed (H : Setting prog c r env e ms n) (states : ∀ q, q ≤
       (by rw [frames]; exact List.mem_cons_self) (begun_at H.run le from_ (running_allocated run))).2 s gn k o v run
       at₀.site (opened o root) hv
     have away := inside_root P'.inside apart
-    exact roots (fun R => w.root ≠ R) away rfl
+    simp only [rootSel] at hv
+    split at hv
+    · rename_i o' _ _
+      obtain rfl := Option.some.inj hv
+      have here := roots (fun R => R = .state o')
+        ⟨fun q hq => congrArg Place.root (List.mem_singleton.mp hq), fun b hb => by cases hb⟩
+      exact away.1 _ List.mem_cons_self ((Frame.rooted_back here).trans (g.rooted_state o'))
+    · cases hv
   | refParam y =>
     refine spared t s st g gn k gf gb le run rfl at₀ (cover_of_write (accepted_row H.laid.accepted at₀.fn at₀.body) bound
       mem write root (H.paths.cut gn k) (fun cv l hc rt res => ?_)
@@ -368,13 +417,17 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
     obtain ⟨began, reached⟩ := H.known le run at'
     have after : j ≤ t := P'.after t _ le .self (running_allocated run)
     obtain rfl : fd = f := Option.some.inj (at'.fn.symm.trans (P'.known t fn le began))
+    have own := fun y => P'.own t s st fr y le run rfl
     have apart := H.apart began le used s st fr i fd bd run rfl at' reached
+    rw [Frame.recalled_plain own] at apart names
+    rw [Frame.rooted_plain own, Place.renamed_id] at names
     obtain ⟨v, cv, cover, root⟩ := P'.cover
     obtain ⟨l, hl⟩ := H.paths.covers _ fd bd i v cv at'.fn at'.body reached cover
       (cover_noSummary (written fd (List.mem_of_find?_eq_some at'.fn)) cover)
     obtain ⟨ts, rfl, _⟩ := H.paths.own _ fd bd i v cv x l at'.fn at'.body reached cover root hl
     refine apart.spares (fun w hw => .inl ⟨w, hw, rfl⟩) P'.kept ⟨cv, cover, root, hl⟩ (u := u) ?_ P'.inside names
-    rw [rootSel_recall, referent_congr (refs.entries j t fr.act x after le P'.has (running_has run))]
+    rw [rootSel_recall, referent_congr (refs.entries j t fr.act x after le P'.saved
+      ⟨st, (running_mem run).1, fr, (running_mem run).2, Frame.saved_plain own⟩)]
     exact P'.referent
   | @step j' s' st' g next before begins lt ih =>
     intro used t s st fr fn i fd bd le run same at' names
@@ -386,10 +439,12 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
     · exact begun_not_first H.run begins lt first
     · obtain ⟨rfl, rfl, rfl⟩ := begins_once H.run begins lt begins' (Nat.lt_of_lt_of_le lt' le)
       obtain ⟨_, ch, linked⟩ := H.linked begins' at₀ reached₀ node lt' le used run at' reached
+      rw [Frame.rooted_plain (H.names.called H.run le run begins' lt' at₀ node), Place.renamed_id] at names
+      have seen := g.naming.named (fun y => H.names.rooted_next H.run begins lt (entryName y)) names
       obtain ⟨e', he, write, ⟨y, paths, arg, start⟩, reaches⟩ := linked.names
         (fun w hw => .inl ⟨w, hw, rfl⟩)
         (fun en hen paths arg l l' res res' => H.paths.called gn gf gb k site fd bd i paths (ch en.root) en l l' at₀.fn
-          at₀.body reached₀ node at'.fn at'.body reached hen arg (linked.chosen en.root paths arg) res res') names
+          at₀.body reached₀ node at'.fn at'.body reached hen arg (linked.chosen en.root paths arg) res res') seen
       refine H.unnamed states P' before below (Nat.le_of_lt lt) begins'.running at₀ (call_bound node)
         (call_contributes node (boundary_of at'.fn) he) write (fun o root => ?_) reaches
       exact H.paths.opened gn gf gb k site paths (ch y) o at₀.fn at₀.body reached₀ node (argument_mem arg)
@@ -398,9 +453,10 @@ theorem Setting.spared (H : Setting prog c r env e ms n) (refs : ReferencesKept 
       obtain rfl : gf = fd := Option.some.inj (at₀.fn.symm.trans at'.fn)
       obtain rfl : gb = bd := Option.some.inj (at₀.body.symm.trans at'.body)
       obtain ⟨_, reached₀⟩ := H.known (Nat.le_of_lt lt) begins'.running at₀
+      obtain ⟨_, entry, same⟩ := arguments_meet
+        ((H.passed.called _ used t s st fr fn i gf gb le run rfl at').2.1 j' s' st₀ g k begins' lt' at₀ node)
       refine below j' s' st₀ g fn k gf gb (Nat.le_of_lt lt) begins'.running rfl at₀
-        (names_transfer names (H.paths.cells _ _ _ _) ?_ (same_referents
-          ((H.passed.called _ used t s st fr fn i gf gb le run rfl at').2.1 j' s' st₀ g k begins' lt' at₀ node)))
+        (names_back entry (names_transfer names (H.paths.cells _ _ _ _) ?_ same))
       intro v cv y ts mem root res
       obtain ⟨us, res', shapes⟩ := covers_alike H.paths at₀.fn at₀.body reached reached₀ mem root res
       exact ⟨us, res', shapes, ((H.kept _ le).1 s st fr fn i gf gb run at').2.1 _ s' st₀

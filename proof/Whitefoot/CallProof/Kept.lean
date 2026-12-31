@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.OwnEntries
 public import Whitefoot.CallProof.ClosedStates
+public import Whitefoot.CallProof.HomeContexts
 public import Whitefoot.CallProof.Members
 public import Whitefoot.ConcurrencyProof.Invariants
 public import Whitefoot.ConcurrencyProof.MemberStands
@@ -23,6 +24,10 @@ an overlapped run, whose judgment kept the two members' accesses apart
 (`Given.beside`), or a started context parts the two: then a binding the one names is of no activation of the other, a start
 passing values alone [WAIT-3], and a state is held by one strand at a time
 [SHARE-3].
+
+What is said of `ArgumentPrefix` is said under the names of each frame's code
+(`FrameNaming`), of which the premises give the owners (`NamesAlong`). `Given`
+reads each frame's own activation.
 -/
 
 @[expose] public section
@@ -121,33 +126,6 @@ theorem start_has (run : RunTo c env ms p) : (ms 0).hasFrame (startFrame (P := P
 
 /-! ## Where an activation's strand and its storages stand -/
 
-theorem present_context {x : StrandId} (h : IsContext m x) : Present m x :=
-  let ⟨st, look, _⟩ := h
-  ⟨st, look⟩
-
-/-- The strand a frame is on owns the origin of its activation. -/
-theorem frame_owner (reach : Reaches c env (Machine.start c) m) {s : StrandId} {y : Strand P}
-    (look : m.strand? s = some y) {a : ActId} (ha : a ∈ framed y) : Owner m s a.1 := by
-  obtain ⟨h, hh, rfl⟩ := mem_framed.mp ha
-  have own := StrandOrigins.frameOwner reach look hh
-  rwa [← (FrameReach.struct_reaches reach).org y (List.mem_of_find?_eq_some look) h hh] at own
-
-theorem owner_context {s o x : StrandId} (own : Owner m s o) (here : IsContext m x) : x <+: s ↔ x <+: o :=
-  ⟨fun h => Lineage.chain h own.under, own.longest x (present_context here)⟩
-
-/-- A context that contains what had a number at an earlier turn was one
-then. -/
-theorem context_back (run : RunTo c env ms p) {q : Nat} (le : q ≤ p) {x : StrandId} {d : ActId}
-    (context : IsContext (ms p) x) (al : FrameStep.Allocated (ms q) d) (pre : x <+: d.1) : IsContext (ms q) x := by
-  have path := run.reaches le (Nat.le_refl _)
-  have reach := run.started le
-  have reserved : Reserved (ms q) d.1 := al.2
-  obtain ⟨y, look⟩ := (StrandTrace.growth reach path).old x (reserved.above pre) (present_context context)
-  obtain ⟨z, look', same⟩ := HandleOrder.member_kept reach path x y look
-  obtain ⟨z', look'', no⟩ := context
-  obtain rfl := Option.some.inj (look'.symm.trans look'')
-  exact ⟨y, look, same.symm.trans no⟩
-
 /-- A started context that contains a frame's activation contains those whose
 bindings a parameter of the frame refers to, and no others [WAIT-3]. -/
 theorem referent_context (run : RunTo c env ms p) (values : StartArgsAreValues (P := P) c)
@@ -233,7 +211,7 @@ end
 
 section
 variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
-  {env : Env} {e : EntryCall T} {ms : Nat → Machine P} {p : Nat} {J : Judges Q} {R : RunReading P Q T}
+  {env : Env} {e : EntryCall T} {ms : Nat → Machine P} {p : Nat} [FrameNaming P]
 
 /-- The call paths on the edge from turn j to its successor. -/
 def PassedOn (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P)
@@ -268,16 +246,9 @@ structure ArgumentPrefix (prog : Prog T K) (c : C) (r : Realization T P) (env : 
   nodes : ∀ n, n ≤ p →
     PositionsOn c env prog r ms n ∧ ParametersMissOpenedStatesAt c env prog r (ms n) ∧ OpenedStatesApartAt c env r (ms n)
   answers : ∀ n, n < p → CallsJudgedTrulyAt c env prog r (ms n)
+  names : NamesAlong prog r c env ms p
 
-/-- The premises of `ArgumentsStillSelect` at turn `p` of an execution. -/
-structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
-    (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop extends ArgumentPrefix prog c r env e ms p where
-  launched : ∀ j st g members cells next, j < p → AtSite c (ms j) st g members cells next →
-    env.overlap g.origin ((ms j).counts g.origin).sites = true →
-    stepAt c env (ms j) (.strand st.id) = some (ms (j + 1)) → (R.views g.point).permits J = true
-  runs : RunsRead c env prog r J R ms p
-
-omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+omit [DecidableEq T] [TypeSys T] [ContractReads K] [FrameNaming P] in
 /-- A parameter whose argument is kept up to a turn has it kept up to an
 earlier one, since a machine keeps the members the one before it had. -/
 theorem _root_.Kernel.ParamKept.before {m n : Machine P} (start : Reaches c env (Machine.start c) m)
@@ -297,31 +268,8 @@ theorem _root_.Kernel.ReferencesKept.before (h : ReferencesKept c env prog r ms 
     ReferencesKept c env prog r ms q where
   entries i i' act x less upto := h.entries i i' act x less (Nat.le_trans upto le)
   referents i i' act x u upto upto' := h.referents i i' act x u (Nat.le_trans upto le) (Nat.le_trans upto' le)
-  members j s st g act gn k gf gb x u begins lt :=
-    h.members j s st g act gn k gf gb x u begins (Nat.lt_of_lt_of_le lt le)
-
-theorem _root_.Kernel.RunsRead.before (h : RunsRead c env prog r J R ms p) {q : Nat} (le : q ≤ p) :
-    RunsRead c env prog r J R ms q where
-  viewed j lt := h.viewed j (Nat.lt_of_lt_of_le lt le)
-  separates j s st g members cells next lt := h.separates j s st g members cells next (Nat.lt_of_lt_of_le lt le)
-  judged j lt := h.judged j (Nat.lt_of_lt_of_le lt le)
-  listed j t s₀ s st₀ st g fr y key fn i f b x z l begins less upto :=
-    h.listed j t s₀ s st₀ st g fr y key fn i f b x z l { begins with lt := Nat.lt_of_lt_of_le begins.lt le } less
-      (Nat.le_trans upto le)
-  calls j t s₀ s st₀ st g fr y key act fn i f b begins lt :=
-    h.calls j t s₀ s st₀ st g fr y key act fn i f b { begins with lt := Nat.lt_of_lt_of_le begins.lt le }
-      (Nat.lt_of_lt_of_le lt le)
-  waits j t s₀ s st₀ st g fr y key act fn i f callee b site begins lt :=
-    h.waits j t s₀ s st₀ st g fr y key act fn i f callee b site
-      { begins with lt := Nat.lt_of_lt_of_le begins.lt le } (Nat.lt_of_lt_of_le lt le)
-  opens := h.opens
-  passes j t s₀ s st₀ st g fr y key fn i f b x a begins upto :=
-    h.passes j t s₀ s st₀ st g fr y key fn i f b x a { begins with lt := Nat.lt_of_lt_of_le begins.lt le }
-      (Nat.le_trans upto le)
-
-/-- What a member calls has no state open. -/
-theorem Given.shut (G : Given prog c r J R env e ms p) : CalleesOpenNoStateAt c env r ms p :=
-  calleesOpenNoState G.laid G.paths.selfTail G.run G.launched G.runs
+  members j s st g act gn k gf gb a x u begins lt :=
+    h.members j s st g act gn k gf gb a x u begins (Nat.lt_of_lt_of_le lt le)
 
 theorem ArgumentPrefix.before (G : ArgumentPrefix prog c r env e ms p) {q : Nat} (le : q ≤ p) : ArgumentPrefix prog c r env e ms q := by
   have path := G.run.reaches le (Nat.le_refl _)
@@ -341,69 +289,77 @@ theorem ArgumentPrefix.before (G : ArgumentPrefix prog c r env e ms p) {q : Nat}
     changes := fun i lt => G.changes i (Nat.lt_of_lt_of_le lt le)
     formed := fun i upto => G.formed i (Nat.le_trans upto le)
     nodes := fun n on => G.nodes n (Nat.le_trans on le)
-    answers := fun n lt => G.answers n (Nat.lt_of_lt_of_le lt le) }
-
-theorem Given.before (G : Given prog c r J R env e ms p) {q : Nat} (le : q ≤ p) : Given prog c r J R env e ms q :=
-  { toArgumentPrefix := G.toArgumentPrefix.before le
-    launched := fun j st g members cells next lt => G.launched j st g members cells next (Nat.lt_of_lt_of_le lt le)
-    runs := G.runs.before le }
+    answers := fun n lt => G.answers n (Nat.lt_of_lt_of_le lt le)
+    names := G.names.before le }
 
 /-- The references a frame held as it ran, put back in the store of a later
 turn at which its activation is in use, are well formed for it. -/
 theorem ArgumentPrefix.formed_at (G : ArgumentPrefix prog c r env e ms p) {act : ActId} (used : InUse c env ms p act) {j : Nat}
     (le : j ≤ p) {s : StrandId} {st : Strand P} {g : Frame P} (run : RunningFrame c env (ms j) s st g) :
-    heldWellFormed ((ms j).store.recall (ms p).store g.act) g.act = true := by
-  obtain ⟨_, _, look, _, _, _, frames⟩ := run
+    heldWellFormed (g.recalled (ms j).store (ms p).store) g.act = true := by
   obtain ⟨y, hy, h, hh, _⟩ := used
-  exact recall_formed (FrameReads.roots_nodup (G.run.started (Nat.le_refl _)))
-    (G.formed j le st (List.mem_of_find?_eq_some look) g (by rw [frames]; exact List.mem_cons_self))
-    (Bool.and_eq_true_iff.mp (G.formed p (Nat.le_refl _) y hy h hh)).2
+  have ranges := (Bool.and_eq_true_iff.mp (G.formed p (Nat.le_refl _) y hy h hh)).2
+  rw [h.view_eq, ranges_renamed h.naming] at ranges
+  refine recall_formed ?_ (G.formed j le st (running_mem run).1 g (running_mem run).2) ?_
+  · rw [g.view_eq]
+    exact keys_renamed g.naming (FrameReads.roots_nodup (G.run.started (Nat.le_refl _)))
+  · rw [g.view_eq, ranges_renamed g.naming]
+    exact ranges
 
-/-- What a parameter of an activation refers to holds no reference of its
-caller or of itself, at any turn. -/
-theorem ArgumentPrefix.unrecalled (G : ArgumentPrefix prog c r env e ms p) {q i j : Nat} {act a b : ActId} {x : String} {u : Sel}
-    (has : (ms q).hasFrame act) (hq : q ≤ p) (hi : i ≤ p) (hj : j ≤ p)
-    (hu : rootSel (ms q).store act (.refParam x) = some u) :
-    u.RootsIn fun R => (ms i).store.recalls (ms p).store a R = false ∧
-      (ms j).store.recalls (ms p).store b R = false :=
-  roots_imp (roots_and (G.refs.referents q p act x u hq (Nat.le_refl _) has hu)
-    (roots_and (G.refs.referents q i act x u hq hi has hu) (G.refs.referents q j act x u hq hj has hu)))
-    fun _ h => ⟨recalls_none h.2.1 h.1, recalls_none h.2.2 h.1⟩
+/-- What a parameter refers to holds no reference at any turn. -/
+theorem ArgumentPrefix.unheld (G : ArgumentPrefix prog c r env e ms p) {q i j : Nat} {a : ActId} {x : String} {u : Sel}
+    (saved : (ms q).hasSaved a) (hq : q ≤ p) (hi : i ≤ p) (hj : j ≤ p)
+    (hu : rootSel (ms q).store a (.refParam x) = some u) :
+    u.RootsIn fun R => (ms p).store.holdsReference R = false ∧ (ms i).store.holdsReference R = false ∧
+      (ms j).store.holdsReference R = false :=
+  roots_and (G.refs.referents q p a x u hq (Nat.le_refl _) saved hu)
+    (roots_and (G.refs.referents q i a x u hq hi saved hu) (G.refs.referents q j a x u hq hj saved hu))
 
 /-- What `ArgumentsStillSelectAt` says of a turn, where the paths of each
 activation in use select what was passed. -/
 theorem ArgumentPrefix.select (G : ArgumentPrefix prog c r env e ms p) (old : PathsKept prog c r env e ms p) :
     ArgumentsStillSelectAt c env prog r e ms p := by
   -- What a parameter refers to is what it did as the activation began.
-  have was : ∀ {i q : Nat} {s : StrandId} {st : Strand P} {fr : Frame P} {x : String} {u : Sel}, i ≤ q → q ≤ p →
-      (ms i).hasFrame fr.act → RunningFrame c env (ms q) s st fr →
-      rootSel (ms q).store fr.act (.refParam x) = some u → rootSel (ms i).store fr.act (.refParam x) = some u := by
-    intro i q s st fr x u after le has run hu
-    exact (referent_congr (G.refs.entries i q fr.act x after le has (running_has run))).symm.trans hu
+  have was : ∀ {i q : Nat} {a : ActId} {x : String} {u : Sel}, i ≤ q → q ≤ p → (ms i).hasSaved a → (ms q).hasSaved a →
+      rootSel (ms q).store a (.refParam x) = some u → rootSel (ms i).store a (.refParam x) = some u := by
+    intro i q a x u after le has has' hu
+    exact (referent_congr (G.refs.entries i q a x after le has has')).symm.trans hu
   refine ⟨fun act used q s st fr fn i f b le run same at' => ?_, old.entry⟩
-  · subst same
-    refine ⟨?_, ?_, ?_⟩
-    · intro j s₀ st₀ g gn k gf gb site begins lt at₀ node eq
-      subst eq
-      have lt' := Nat.lt_of_lt_of_le lt le
-      obtain ⟨ch, named, still⟩ := old.called fr.act used j s₀ st₀ g gn k gf gb site f b begins lt' at₀ node at'.fn at'.body
-      refine ⟨G.formed_at used (Nat.le_of_lt lt') begins.running, ch, named, fun w cv x u mem root hu => ?_⟩
-      have hu₁ := was lt le begins.begun run hu
-      exact ⟨(G.passed j lt' s₀ st₀ g fr.act gn k gf gb site f.boundary begins at₀ node (boundary_of at'.fn)).2 x u hu₁,
-        G.unrecalled (running_has run) le le (Nat.le_of_lt lt') hu, still w cv x u mem root hu₁⟩
-    · intro j s₀ st₀ g k begins lt at₀ node w cv x u mem root hu
-      have lt' := Nat.lt_of_lt_of_le lt le
-      exact ⟨G.refs.members j s₀ st₀ g fr.act fn k f b x u begins lt' at₀ node (was lt le begins.begun run hu),
-        G.unrecalled (running_has run) le le (Nat.le_of_lt lt') hu⟩
-    · intro first w cv x u _ _ hu
-      have has : (ms 0).hasFrame fr.act := by
-        rw [first]
-        exact start_has G.run
-      have hu₀ := was (Nat.zero_le _) le has run hu
-      have roots := G.unrecalled (a := fr.act) (b := fr.act) (running_has run) le le (Nat.zero_le p) hu
-      rw [G.run.1] at hu₀ roots
-      rw [← first]
-      exact ⟨hu₀, roots⟩
+  subst same
+  obtain ⟨hst, hfr⟩ := running_mem run
+  refine ⟨?_, ?_, ?_⟩
+  · intro j s₀ st₀ g gn k gf gb site begins lt at₀ node eq
+    subst eq
+    have lt' := Nat.lt_of_lt_of_le lt le
+    have own : (ms q).hasSaved fr.act :=
+      ⟨st, hst, fr, hfr, Frame.saved_plain (G.names.called G.run le run begins lt at₀ node)⟩
+    obtain ⟨ch, named, still⟩ := old.called fr.act used j s₀ st₀ g gn k gf gb site f b begins lt' at₀ node at'.fn at'.body
+    refine ⟨G.formed_at used (Nat.le_of_lt lt') begins.running, ch, named, fun w cv x u mem root hu => ?_⟩
+    have hu₁ := was lt le (G.names.called_saved G.run begins lt' at₀ node) own hu
+    exact ⟨(G.passed j lt' s₀ st₀ g fr.act gn k gf gb site f.boundary begins at₀ node (boundary_of at'.fn)).2 x u hu₁,
+      roots_imp (G.unheld own le le (Nat.le_of_lt lt') hu) fun R h =>
+        ⟨recalls_none h.2.1 h.1, g.recalls_none h.2.2 h.1⟩, still w cv x u mem root hu₁⟩
+  · intro j s₀ st₀ g k begins lt at₀ node w cv x u mem root hu
+    have lt' := Nat.lt_of_lt_of_le lt le
+    have own : (ms q).hasSaved fr.savedAct := ⟨st, hst, fr, hfr, rfl⟩
+    obtain ⟨y, hy, h, hh, eq⟩ := begins.begun
+    have one : h.savedAct = fr.savedAct := G.names.steady (j + 1) q lt' le y hy h hh st hst fr hfr eq
+    have hu₁ := was lt le ⟨y, hy, h, hh, one⟩ own hu
+    exact ⟨G.refs.members j s₀ st₀ g fr.act fn k f b fr.savedAct x u begins lt' at₀ node ⟨y, hy, h, hh, eq, one⟩ hu₁,
+      roots_imp (G.unheld own le le (Nat.le_of_lt lt') hu) fun R h =>
+        ⟨fr.recalls_none h.2.1 h.1, g.recalls_none h.2.2 h.1⟩⟩
+  · intro first w cv x u _ _ hu
+    have own : (ms q).hasSaved fr.act := ⟨st, hst, fr, hfr, Frame.saved_plain (G.names.first G.run le run first)⟩
+    have has : (ms 0).hasSaved fr.act := by
+      rw [first]
+      exact G.names.start_saved G.run
+    have hu₀ := was (Nat.zero_le _) le has own hu
+    have roots := roots_imp (B := fun R => (ms q).store.recalls (ms p).store fr.act R = false ∧
+        (ms 0).store.recalls (ms p).store fr.act R = false)
+      (G.unheld own le le (Nat.zero_le p) hu) fun R h => ⟨recalls_none h.2.1 h.1, recalls_none h.2.2 h.1⟩
+    rw [G.run.1] at hu₀ roots
+    rw [← first]
+    exact ⟨hu₀, roots⟩
 
 theorem ArgumentPrefix.setting (G : ArgumentPrefix prog c r env e ms p) (old : PathsKept prog c r env e ms p) :
     Setting prog c r env e ms p where
@@ -416,6 +372,7 @@ theorem ArgumentPrefix.setting (G : ArgumentPrefix prog c r env e ms p) (old : P
   answers := G.answers
   made := G.made
   passed := G.select old
+  names := G.names
 
 /-- An activation a call node began is the only one its step began on its
 strand. -/
@@ -452,51 +409,64 @@ theorem ArgumentPrefix.alone (G : ArgumentPrefix prog c r env e ms p) {j : Nat} 
     obtain rfl := List.mem_singleton.mp hh'
     exact ne (e₁.symm.trans e₂)
 
-/-- A started context that contains a strand contains the activations whose
-bindings a frame the strand ran names by its paths, and no others. -/
-theorem ArgumentPrefix.named_context (G : ArgumentPrefix prog c r env e ms p) {t : Nat} (le : t ≤ p) {s : StrandId} {st : Strand P}
-    {g : Frame P} (run : RunningFrame c env (ms t) s st g) {fn : String} {i : Nat} {a : CodePath} {w : Place}
-    {now : Store} (reaches : (r.states fn i).ReachesStorage (r.val (ms t) g) ((ms t).store.recall now g.act) g.act
-      (r.targets (ms t) g) a w) {x : StrandId} (ne : x ≠ []) (context : IsContext (ms p) x) {d : ActId} {y : String}
-    (root : w.root = .binding d y) : x <+: s ↔ x <+: d.1 := by
-  obtain ⟨reach, _, look, _, _, _, frames⟩ := run
-  have ha : g.act ∈ framed st := head_framed frames
-  have own := (StrandTrace.growth reach (G.run.reaches le (Nat.le_refl _))).owner (frame_owner reach look ha)
-  refine (owner_context own context).trans ?_
-  obtain ⟨v, hv, roots⟩ := reaches_root (G.paths.rooted fn i a) reaches
-  rw [rootSel_recall] at hv
-  cases start : a.root with
+/-- A started context that contains a frame contains the activations whose
+bindings what a path of the frame starts at is of, by their machine names, and
+no others. -/
+theorem ArgumentPrefix.view_context (G : ArgumentPrefix prog c r env e ms p) {t : Nat} (le : t ≤ p) {s : StrandId}
+    {st : Strand P} {g : Frame P} (run : RunningFrame c env (ms t) s st g) {x : StrandId} (ne : x ≠ [])
+    (context : IsContext (ms p) x) {R : SRoot} {v : Sel} (hv : rootSel (g.view (ms t).store) g.act R = some v) :
+    v.RootsIn fun R' => ∀ d i, g.rooted R' = .binding d i → (x <+: g.act.1 ↔ x <+: d.1) := by
+  obtain ⟨hst, hg⟩ := running_mem run
+  have home := fun z => ((G.names.homes t le st hst g hg z).mono le).context G.laid G.paths G.run context
+  cases R with
   | binding z =>
-    rw [start] at hv
     obtain rfl : Sel.one (Place.binding g.act z) = v := Option.some.inj hv
-    have here := roots (fun R => R = .binding g.act z)
-      ⟨fun q hq => congrArg Place.root (List.mem_singleton.mp hq), fun b hb => by cases hb⟩
-    rw [root] at here
-    obtain ⟨rfl, _⟩ := Root.binding.inj here
-    exact Iff.rfl
+    refine ⟨fun q hq d i eq => ?_, fun b hb => by cases hb⟩
+    obtain rfl := List.mem_singleton.mp hq
+    obtain ⟨rfl, _⟩ := Root.binding.inj ((g.rooted_act z).symm.trans eq)
+    exact home z
   | refParam z =>
-    rw [start] at hv
-    have here := roots _ (referent_context G.run G.values G.rows le ne context (List.mem_of_find?_eq_some look) ha hv)
-    exact here d y root
-  | constant z =>
-    rw [start] at hv
-    obtain rfl : Sel.one ⟨.constant z, []⟩ = v := Option.some.inj hv
-    have here := roots (fun R => R = .constant z)
-      ⟨fun q hq => congrArg Place.root (List.mem_singleton.mp hq), fun b hb => by cases hb⟩
-    rw [root] at here
-    cases here
+    rw [g.view_param] at hv
+    obtain ⟨v₀, was, rfl⟩ := Option.map_eq_some_iff.mp hv
+    obtain ⟨t', le', y', hy', ha, was'⟩ := G.names.saved_before G.refs le hst hg was
+    rw [g.seen_eq]
+    refine roots_renamed (referent_context G.run G.values G.rows (Nat.le_trans le' le) ne context hy' ha was')
+      fun R' old d i eq => ?_
+    rw [g.naming.left] at eq
+    have up := home (entryName z)
+    rw [g.home_saved] at up
+    exact up.trans (old d i eq)
+  | constant k =>
+    obtain rfl : Sel.one ⟨.constant k, []⟩ = v := Option.some.inj hv
+    refine ⟨fun q hq d i eq => ?_, fun b hb => by cases hb⟩
+    obtain rfl := List.mem_singleton.mp hq
+    exact absurd ((g.rooted_constant k).symm.trans eq) fun h => by cases h
   | state z =>
-    rw [start] at hv
     simp only [rootSel] at hv
     split at hv
     · rename_i o _ _
       obtain rfl := Option.some.inj hv
-      have here := roots (fun R => R = .state o)
-        ⟨fun q hq => congrArg Place.root (List.mem_singleton.mp hq), fun b hb => by cases hb⟩
-      rw [root] at here
-      cases here
+      refine ⟨fun q hq d i eq => ?_, fun b hb => by cases hb⟩
+      obtain rfl := List.mem_singleton.mp hq
+      exact absurd ((g.rooted_state o).symm.trans eq) fun h => by cases h
     · cases hv
 
+/-- A started context that contains a strand contains the activations whose
+bindings a frame the strand ran names by its paths, and no others. -/
+theorem ArgumentPrefix.named_context (G : ArgumentPrefix prog c r env e ms p) {t : Nat} (le : t ≤ p) {s : StrandId} {st : Strand P}
+    {g : Frame P} (run : RunningFrame c env (ms t) s st g) {fn : String} {i : Nat} {a : CodePath} {w : Place}
+    {now : Store} (reaches : (r.states fn i).ReachesStorage (r.val (ms t) g) (g.recalled (ms t).store now) g.act
+      (g.seenTargets (r.targets (ms t) g)) a (w.renamed g.rooted)) {x : StrandId} (ne : x ≠ [])
+    (context : IsContext (ms p) x) {d : ActId} {y : String} (root : w.root = .binding d y) : x <+: s ↔ x <+: d.1 := by
+  obtain ⟨reach, _, look, _, _, _, frames⟩ := id run
+  have own := (StrandTrace.growth reach (G.run.reaches le (Nat.le_refl _))).owner
+    (frame_owner reach look (head_framed frames))
+  refine (owner_context own context).trans ?_
+  obtain ⟨v, hv, roots⟩ := reaches_root (G.paths.rooted fn i a) reaches
+  rw [rootSel_recall] at hv
+  exact roots _ (G.view_context le run ne context hv) d y ((g.naming.left w.root).trans root)
+
+omit [FrameNaming P] in
 /-- A point of a supplied definition is of a function with no body. -/
 theorem supplied_bodiless (laid : Laid prog c r) {pt : P} {fn fn' : String} (at_ : At prog r pt fn)
     (supplied : r.supplied pt = some fn') : ∃ f, prog.fn? fn = some f ∧ f.body = none := by
@@ -525,6 +495,7 @@ theorem ArgumentPrefix.unwritten (G : ArgumentPrefix prog c r env e ms n) (old :
   exact H.unnamed G.states P' from_ (H.spared G.refs G.states G.written P' from_ used) le run at₀ bound mem write
     opened reaches
 
+omit [FrameNaming P] in
 /-- An activation of a frame there is, is in use. -/
 theorem framed_used {s : StrandId} {y : Strand P} (look : (ms n).strand? s = some y) {a : ActId} (ha : a ∈ framed y) :
     InUse c env ms n a := by
@@ -609,12 +580,12 @@ structure SiblingStep (prog : Prog T K) (c : C) (r : Realization T P) (env : Env
     {ch : String → CodePath} (chosen : ∀ y paths, f.boundary.argument site.args y = some (.ref paths) → ch y ∈ paths)
     {paths : List CodePath} (arg : f.boundary.argument site.args x = some (.ref paths)) {l : Loc T} {u' : Sel}
     (res : (r.states gn k).resolve (ch x) = some l)
-    (held : l.heldAt (r.states gn k).tc (r.val (ms j) g) ((ms j).store.recall (ms n).store g.act) g.act
-      (r.targets (ms j) g) = true)
-    (target : l.targetHeld (r.states gn k).tc (r.val (ms j) g) ((ms j).store.recall (ms n).store g.act) g.act
-      (r.targets (ms j) g) = true)
-    (sel : l.select (r.states gn k).tc (r.val (ms j) g) ((ms j).store.recall (ms n).store g.act) g.act
-      (r.targets (ms j) g) = some u') (plain : PlainSteps l.allSteps) (inside : Inside u' w)
+    (held : l.heldAt (r.states gn k).tc (r.val (ms j) g) (g.recalled (ms j).store (ms n).store) g.act
+      (g.seenTargets (r.targets (ms j) g)) = true)
+    (target : l.targetHeld (r.states gn k).tc (r.val (ms j) g) (g.recalled (ms j).store (ms n).store) g.act
+      (g.seenTargets (r.targets (ms j) g)) = true)
+    (sel : l.select (r.states gn k).tc (r.val (ms j) g) (g.recalled (ms j).store (ms n).store) g.act
+      (g.seenTargets (r.targets (ms j) g)) = some u') (plain : PlainSteps l.allSteps) (inside : Inside u' (w.renamed g.rooted))
     {y : StrandId} {sty : Strand P} {fr : Frame P} {rest : List (Frame P)} (look : (ms n).strand? y = some sty)
     (frames : sty.frames = fr :: rest) {v v' : StrandId} (ne : v ≠ v') (both : Siblings (ms n) v v')
     (under : v <+: y) {src : StepSource} (taken : stepAt c env (ms n) src = some (ms (n + 1)))
@@ -640,9 +611,10 @@ theorem ArgumentPrefix.beside (G : ArgumentPrefix prog c r env e ms n)
     (compare : Setting prog c r env e ms n → ∀ j st g members cells next v v' key key',
       MemberLaunch c env ms n j st g members cells next v key →
       MemberLaunch c env ms n j st g members cells next v' key' → v ≠ v' →
-      heldWellFormed ((ms j).store.recall (ms n).store g.act) g.act = true →
+      heldWellFormed (g.recalled (ms j).store (ms n).store) g.act = true →
       InUse c env ms n (v, 0) → InUse c env ms n (v', 0) →
       ∀ (w : Place) (tc : TypeCells T) (src : StepSource) (actor : Strand P),
+      (∀ q, q ≤ n → (ms q).store.holdsReference w.root = false) →
       (ms n).strand? src.concerns = some actor → v <+: src.concerns →
       stepAt c env (ms n) src = some (ms (n + 1)) →
       (¬ Store.KeepsStorage tc (ms n).store (ms (n + 1)).store w) →
@@ -669,7 +641,8 @@ theorem ArgumentPrefix.beside (G : ArgumentPrefix prog c r env e ms n)
   obtain ⟨fn₁, k₁, gf₁, gb₁, at₁, _, node₁⟩ := launch.node G.laid G.paths G.run
   refine compare H _ _ _ _ _ _ _ _ _ _ launch launch' ne
     (G.formed_at usedv (Nat.le_of_lt lt₁) launch.begins.begins.running) usedv usedv'
-    w _ src sty look under taken changed ?_ ?_
+    w _ src sty (fun q le => inside_root (ok := fun R => (ms q).store.holdsReference R = false) P'.inside
+      (G.refs.referents (j + 1) q act x u P'.le le P'.saved P'.referent)) look under taken changed ?_ ?_
   · -- What the step takes is of a binding of the first member, or a write under it names it.
     have wrote : ∀ {q : Nat} {st₀ : Strand P} {g : Frame P}, q ≤ n → RunningFrame c env (ms q) src.concerns st₀ g →
         BegunFrom c env ms n (v, 0) g.act → InUse c env ms n g.act → r.WriteNames prog (ms q) g (ms n).store w →
@@ -724,15 +697,6 @@ theorem ArgumentPrefix.beside (G : ArgumentPrefix prog c r env e ms n)
         (chosen x paths arg) (start.symm.trans root)
     · exact H.climb shut passes P'.const launch'.begins before usedg no j s st g gn k gf gb
         (Nat.le_of_lt lt) begins.running rfl at₀ cover
-
-theorem Given.beside (G : Given prog c r J R env e ms n) : SiblingStep prog c r env e ms n := by
-  have shut : DescendantStatesAt c env prog r ms n := by
-    intro j t s₀ s st₀ st g₀ g y key fn i f b x o begins le run below ne node _ _
-    exact G.shut j t s₀ s st₀ st g₀ g y key fn i o begins le run below ne node.site
-  apply G.toArgumentPrefix.beside shut G.runs.passes
-  intro H j st g members cells next v v' key key' L R' ne held left right w _ _ _ _ _ _ _ writes steps
-  exact H.members_apart G.rows G.runs L R' ne
-    (G.launched _ _ _ _ _ _ L.begins.lt L.site L.choice L.begins.begins.step) held left right writes steps
 
 /-- A step of a frame that a started context parts from the callee's strand
 names no storage that an argument's path steps through. -/
@@ -819,26 +783,31 @@ theorem ArgumentPrefix.step_called {n : Nat} (G : ArgumentPrefix prog c r env e 
     (named x paths arg).1 res
   suffices kept : ∀ (l' : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
       ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) → step.readsStorage = true →
-      l'.select (r.states gn k).tc (r.val (ms j) g) ((ms j).store.recall (ms n).store g.act) g.act
-        (r.targets (ms j) g) = some (.one w) →
-      Store.KeepsStorage (r.states gn k).tc ((ms j).store.recall (ms n).store g.act)
-        ((ms j).store.recall (ms (n + 1)).store g.act) w by
+      l'.select (r.states gn k).tc (r.val (ms j) g) (g.recalled (ms j).store (ms n).store) g.act
+        (g.seenTargets (r.targets (ms j) g)) = some (.one w) →
+      Store.KeepsStorage (r.states gn k).tc (g.recalled (ms j).store (ms n).store)
+        (g.recalled (ms j).store (ms (n + 1)).store) w by
     obtain ⟨held', target', x', sel', pre'⟩ :=
       location_keeps plain (by rw [rootSel_recall, rootSel_recall]) kept held target sel
     exact ⟨l, x', res, held', target', sel', prefix_trans pre pre'⟩
-  intro l' step ts w through reads hw
+  intro l' step ts w' through reads hw
+  -- The machine's name for what the path steps through.
+  obtain ⟨w, rfl⟩ : ∃ w : Place, w' = w.renamed g.rooted := ⟨w'.renamed g.rooted, (g.naming.place w').symm⟩
   -- What the path steps through holds what was passed, and is of no reference.
-  obtain ⟨reach₀, _, look₀, _, _, _, frames₀⟩ := id begins.running
   have formed := G'.formed_at usedn (Nat.le_of_lt lt') begins.running
-  have inside' : Inside u' w := inside_location (Bool.and_eq_true_iff.mp formed).2 held target sel through hw
-  have inside : Inside u w := inside'.begins pre
+  have inside' : Inside u' (w.renamed g.rooted) := inside_location (Bool.and_eq_true_iff.mp formed).2 held target sel through hw
+  have inside : Inside u w := g.inside (inside'.begins pre)
+  have saved := G.names.called_saved G.run begins lt at₀ node
   have free : ∀ q, q ≤ n + 1 → (ms q).store.holdsReference w.root = false := fun q le =>
     inside_root (ok := fun R => (ms q).store.holdsReference R = false) inside
-      (G.refs.referents (j + 1) q act x u lt le begins.begun hu)
-  have stays : ∀ q, q ≤ n + 1 → ((ms j).store.recall (ms q).store g.act).root? w.root = (ms q).store.root? w.root :=
-    fun q le => recall_other (recalls_none (free j (Nat.le_of_lt lt)) (free q le))
-  suffices keeps : Store.KeepsStorage (r.states gn k).tc (ms n).store (ms (n + 1)).store w from
-    keeps_congr keeps (stays n less) (stays (n + 1) (Nat.le_refl _))
+      (G.refs.referents (j + 1) q act x u lt le saved hu)
+  have stays : ∀ q, q ≤ n + 1 → (g.recalled (ms j).store (ms q).store).root? (g.rooted w.root) =
+      (g.view (ms q).store).root? (g.rooted w.root) :=
+    fun q le => recall_other (g.recalls_none (free j (Nat.le_of_lt lt)) (free q le))
+  suffices keeps : Store.KeepsStorage (r.states gn k).tc (ms n).store (ms (n + 1)).store w by
+    have seen := g.naming.keeps keeps
+    rw [← g.view_eq, ← g.view_eq] at seen
+    exact keeps_congr seen (stays n less) (stays (n + 1) (Nat.le_refl _))
   rcases G.changes n (Nat.lt_succ_self n) act w used (.inl ⟨j, s, st, g, gn, k, gf, gb, site, paths, ch x, lt', begins,
     at₀, node, argument_mem arg, (named x paths arg).1, l, l', step, ts, res, held, target, through, reads, hw⟩) with
     keeps | ⟨src, y, sty, fr, rest, taken, source, look, _, frames, holds, how⟩
@@ -846,13 +815,11 @@ theorem ArgumentPrefix.step_called {n : Nat} (G : ArgumentPrefix prog c r env e 
   apply Classical.byContradiction
   intro changed
   have P' : Passing prog r c env ms n (j + 1) act f x u w := by
-    refine .called G'.run begins lt' at₀ node hf ⟨w₀, cv, cover, root⟩ kept₀ hu inside ?_ ?_
+    refine .called G'.run G'.names begins lt' at₀ node hf ⟨w₀, cv, cover, root⟩ kept₀ hu inside ?_ ?_
     · obtain ⟨v, hv, roots⟩ := select_roots held target sel
       rw [rootSel_recall] at hv
-      have old_ := inside_root inside' (roots _ (start_old reach₀
-        (MemberRestriction.localRows (G.run.reaches (Nat.le_of_lt lt) (Nat.le_refl _)) G.rows)
-        (List.mem_of_find?_eq_some look₀) (head_framed frames₀) hv))
-      exact old_
+      have old_ := inside_root inside' (roots _ (G.names.view_old G.run G.refs G.rows (Nat.le_of_lt lt) begins.running hv))
+      exact fun d i at_ => old_ d i ((g.naming.left w.root).trans at_)
     · intro k' root'
       rcases holds with ⟨_, _, other⟩ | ⟨_, other, _⟩ <;>
       · rw [root'] at other
@@ -901,7 +868,7 @@ theorem ArgumentPrefix.step_entry {n : Nat} (G : ArgumentPrefix prog c r env e m
     exact hu
   have none_ : ∀ x u, rootSel (Machine.start c : Machine P).store (startFrame (P := P) c).act (.refParam x) = some u →
       ∀ q, q ≤ n + 1 → u.RootsIn fun R => (ms q).store.holdsReference R = false :=
-    fun x u hu q le => G.refs.referents 0 q _ x u (Nat.zero_le _) le (start_has G.run) (refers x u hu)
+    fun x u hu q le => G.refs.referents 0 q _ x u (Nat.zero_le _) le (G.names.start_saved G.run) (refers x u hu)
   refine ⟨formedAt (n + 1) (Nat.le_refl _) used, fun w₀ cv x u cover root hu => ?_⟩
   obtain ⟨⟨paths, arg⟩, _, still⟩ := (old.entry usedn fn f b at₀).2 w₀ cv x u cover root hu
   have first : u.RootsIn fun R => (Machine.start c : Machine P).store.holdsReference R = false := by
@@ -956,7 +923,15 @@ theorem ArgumentPrefix.step_entry {n : Nat} (G : ArgumentPrefix prog c r env e m
         intro k' root'
         rcases holds with ⟨_, _, other⟩ | ⟨_, other, _⟩ <;>
         · rw [root'] at other
-          cases other }
+          cases other
+      saved := G.names.start_saved G.run
+      own := fun _ _ _ _ y le run same => G'.names.first G'.run le run same y
+      within := fun t _ _ _ y le run _ => by
+        obtain ⟨hst, hg⟩ := running_mem run
+        obtain ⟨t', le', y', hy', o, ho, act, _⟩ := (G'.names.homes t le _ hst _ hg y).origin (Nat.le_refl t) hst hg
+        obtain ⟨_, _, began⟩ := (G'.laid.frames_known G'.paths.selfTail G'.run t' (Nat.le_trans le' le) y' hy').1 o ho
+        rw [← act]
+        exact began.from_entry.mono (Nat.le_trans le' le) }
   have body : f.body ≠ none := by
     rw [at₀.body]
     exact Option.some_ne_none _
@@ -992,14 +967,67 @@ theorem ArgumentPrefix.select_at (G : ArgumentPrefix prog c r env e ms p)
     ArgumentsStillSelectAt c env prog r e ms q :=
   (G.before le).select ((G.before le).kept fun n lt => siblings n (Nat.lt_of_lt_of_le lt le))
 
+#print axioms ArgumentPrefix.select_at
+
+end
+
+/-! ## Where each frame reads its own activation -/
+
+section
+variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T K} {c : C} {r : Realization T P}
+  {env : Env} {e : EntryCall T} {ms : Nat → Machine P} {p n : Nat} {J : Judges Q} {R : RunReading P Q T}
+
+/-- The premises of `ArgumentsStillSelect` at turn `p` of an execution. -/
+structure Given (prog : Prog T K) (c : C) (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (env : Env)
+    (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop extends ArgumentPrefix prog c r env e ms p where
+  launched : ∀ j st g members cells next, j < p → AtSite c (ms j) st g members cells next →
+    env.overlap g.origin ((ms j).counts g.origin).sites = true →
+    stepAt c env (ms j) (.strand st.id) = some (ms (j + 1)) → (R.views g.point).permits J = true
+  runs : RunsRead c env prog r J R ms p
+
+theorem _root_.Kernel.RunsRead.before (h : RunsRead c env prog r J R ms p) {q : Nat} (le : q ≤ p) :
+    RunsRead c env prog r J R ms q where
+  viewed j lt := h.viewed j (Nat.lt_of_lt_of_le lt le)
+  separates j s st g members cells next lt := h.separates j s st g members cells next (Nat.lt_of_lt_of_le lt le)
+  judged j lt := h.judged j (Nat.lt_of_lt_of_le lt le)
+  listed j t s₀ s st₀ st g fr y key fn i f b x z l begins less upto :=
+    h.listed j t s₀ s st₀ st g fr y key fn i f b x z l { begins with lt := Nat.lt_of_lt_of_le begins.lt le } less
+      (Nat.le_trans upto le)
+  calls j t s₀ s st₀ st g fr y key act fn i f b begins lt :=
+    h.calls j t s₀ s st₀ st g fr y key act fn i f b { begins with lt := Nat.lt_of_lt_of_le begins.lt le }
+      (Nat.lt_of_lt_of_le lt le)
+  waits j t s₀ s st₀ st g fr y key act fn i f callee b site begins lt :=
+    h.waits j t s₀ s st₀ st g fr y key act fn i f callee b site
+      { begins with lt := Nat.lt_of_lt_of_le begins.lt le } (Nat.lt_of_lt_of_le lt le)
+  opens := h.opens
+  passes j t s₀ s st₀ st g fr y key fn i f b x a begins upto :=
+    h.passes j t s₀ s st₀ st g fr y key fn i f b x a { begins with lt := Nat.lt_of_lt_of_le begins.lt le }
+      (Nat.le_trans upto le)
+
+/-- What a member calls has no state open. -/
+theorem Given.shut (G : Given prog c r J R env e ms p) : CalleesOpenNoStateAt c env r ms p :=
+  calleesOpenNoState G.laid G.paths.selfTail G.run G.launched G.runs
+
+theorem Given.before (G : Given prog c r J R env e ms p) {q : Nat} (le : q ≤ p) : Given prog c r J R env e ms q :=
+  { toArgumentPrefix := G.toArgumentPrefix.before le
+    launched := fun j st g members cells next lt => G.launched j st g members cells next (Nat.lt_of_lt_of_le lt le)
+    runs := G.runs.before le }
+
+theorem Given.beside (G : Given prog c r J R env e ms n) : SiblingStep prog c r env e ms n := by
+  have shut : DescendantStatesAt c env prog r ms n := by
+    intro j t s₀ s st₀ st g₀ g y key fn i f b x o begins le run below ne node _ _
+    exact G.shut j t s₀ s st₀ st g₀ g y key fn i o begins le run below ne node.site
+  apply G.toArgumentPrefix.beside shut G.runs.passes
+  intro H j st g members cells next v v' key key' L R' ne held left right w _ _ _ _ _ _ _ _ writes steps
+  exact H.members_apart G.rows G.runs L R' ne
+    (G.launched _ _ _ _ _ _ L.begins.lt L.site L.choice L.begins.begins.step) held left right writes steps
+
 theorem Given.step {n : Nat} (G : Given prog c r J R env e ms (n + 1)) (old : PathsKept prog c r env e ms n) :
     PathsKept prog c r env e ms (n + 1) :=
   G.toArgumentPrefix.step (G.before (Nat.le_succ n)).beside old
 
 theorem Given.kept (G : Given prog c r J R env e ms p) : PathsKept prog c r env e ms p :=
   G.toArgumentPrefix.kept fun _ lt => (G.before (Nat.le_of_lt lt)).beside
-
-#print axioms ArgumentPrefix.select_at
 
 /-- What a step makes of what `ArgumentsStillSelect` concludes: where the
 paths of each activation in use select what was passed at a turn, they do at
@@ -1024,7 +1052,7 @@ theorem RowsAt.answer {m : Machine P} (h : RowsAt c env prog r m) {s : StrandId}
 theorem Given.rowsAt (G : Given prog c r J R env e ms p) (selected : ArgumentsStillSelectAt c env prog r e ms p)
     (ordered : NoneTaken (ms p)) : RowsAt c env prog r (ms p) := by
   have H : Setting prog c r env e ms p :=
-    ⟨G.run, G.laid, G.consts, G.paths, G.cells, G.nodes, G.answers, G.made, selected⟩
+    ⟨G.run, G.laid, G.consts, G.paths, G.cells, G.nodes, G.answers, G.made, selected, G.names⟩
   exact ⟨H.rows.all ordered, H.ranges ordered, ownEntriesApart H⟩
 
 theorem Given.initialRows (G : Given prog c r J R env e ms 0) (ordered : NoneTaken (ms 0)) :
@@ -1061,7 +1089,8 @@ theorem argumentsStillSelect : ArgumentsStillSelect := by
       nodes := fun i le =>
         let h := nodes _ (run.reaches le (Nat.le_refl _))
         ⟨positionsOn run le h.1, h.2⟩
-      answers := judgmentsOn run answers }
+      answers := judgmentsOn run answers
+      names := .own }
   exact G.select G.kept
 
 end CallProof
