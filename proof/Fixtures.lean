@@ -509,6 +509,7 @@ import Fixtures.SuppliedCallStates
 import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.SuppliedTables
 import Fixtures.TrustedStarts
 import Fixtures.SuppliedFrame
 import Fixtures.SuppliedWaiting

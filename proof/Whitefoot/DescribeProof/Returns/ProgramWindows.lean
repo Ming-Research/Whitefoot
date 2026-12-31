@@ -49,7 +49,7 @@ theorem chapterInput_suppliedRegion {g : Given} {src : SourceProgram} (prm : Row
     exact refs
   have window : (windowRow? a s).isSome = true := by
     have eq : windowRow? a s = windowRows.find? (·.op.spelling == a.name) :=
-      if_neg (by rw [nonempty]; exact Bool.false_ne_true)
+      ite_eq_right (by rw [nonempty]; exact Bool.false_ne_true)
     rw [eq]
     exact row
   simp [operationOf, window]
