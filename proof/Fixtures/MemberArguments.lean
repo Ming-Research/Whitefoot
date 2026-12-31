@@ -467,6 +467,7 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {pi : PosInfo} (info : posInfo fn site.first = some pi)
     {n : Fin j} (starter : (ms n.val).strand? st.id = some parent)
     (frames : parent.frames = frame :: fs)
+    (own : frame.act = g.act)
     (step : stepBy code env (ms n.val) st.id = some (ms (n.val+1)))
     (name : frame.point.fn = site.fn) (pos : frame.point.pos = site.first)
     (phase : frame.point.phase = 2)
@@ -485,7 +486,7 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
         (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) →
         Preparation code env ms j st g) := by
   obtain ⟨input, _, names, prep⟩ :=
-    guardInput atSite loop found info (n := n) starter frames step name pos phase role ran low high
+    guardInput atSite loop found info (n := n) starter frames own step name pos phase role ran low high
   exact ⟨input, names, prep⟩
 
 end Probe.MemberArguments

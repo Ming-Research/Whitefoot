@@ -749,7 +749,7 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
       execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
         .ok (ms n.val).store events (.goto g.point)) := by
   refine ⟨SavedTurn.runPreparation inputs run L atSite, fun loop => ?_⟩
-  obtain ⟨n, parent, frame, fs, events, look, stack, _, _, _, _, name, pos, phase, _, ran⟩ :=
+  obtain ⟨n, parent, frame, fs, events, look, stack, _, _, _, _, _, name, pos, phase, _, ran⟩ :=
     SavedTurn.guardBefore inputs run L atSite loop
   exact ⟨n, parent, frame, fs, events, look, stack, name, pos, phase, ran⟩
 

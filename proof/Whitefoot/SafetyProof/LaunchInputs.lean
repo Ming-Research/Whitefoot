@@ -14,8 +14,8 @@ variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
   {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
 
-/-- One read of the actual preparation, with the home chosen by the
-row. No intervening step of this strand can replace its continuation. -/
+/-- One read of the actual preparation, with the home of the frame
+that launches. No intervening step of this strand can replace its continuation. -/
 def ReadAt (code : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
     (j : Nat) (st : Strand SourcePt) (g : Frame SourcePt) (x : String) (v : Held)
     (n : Nat) (r : Root) : Prop :=
@@ -23,7 +23,7 @@ def ReadAt (code : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt)
     n < j ∧ (ms n).strand? st.id = some parent ∧
     stepBy code env (ms n) st.id = some (ms (n+1)) ∧
     (∀ l, n < l → l < j → (ms l).strand? st.id = some st) ∧
-    parent.frames = frame :: fs ∧
+    parent.frames = frame :: fs ∧ (∀ z, home z = homeIn frame.point.inside g.act z) ∧
     RowPrefix parent.reach (Code.rowAt code frame.point frame.act) (ms n).store
       (readRefs home names [] fun refs => .finish (.goto (next refs))) (ms n).store before ∧
     execRow parent.reach (readRefs home names [] fun refs => .finish (.goto (next refs)))
@@ -36,7 +36,7 @@ theorem ReadAt.lookup {x : String} {v : Held} {n : Nat} {r : Root}
     (read : ReadAt code env ms j st g x v n r) :
     (ms n).store.get? ⟨r, []⟩ = some v ∧
       x.startsWith copyPrefix = false ∧ v.targets.isSome = true := by
-  obtain ⟨parent, frame, fs, home, names, before, after, next, _, _, _, _, _, _, row, caller, homeEq, mem⟩ := read
+  obtain ⟨parent, frame, fs, home, names, before, after, next, _, _, _, _, _, _, _, row, caller, homeEq, mem⟩ := read
   obtain ⟨more, dest, _, reads⟩ := prepared row
   rw [List.nil_append] at dest
   obtain ⟨bounds, inside, saved⟩ := caller more

@@ -546,6 +546,24 @@ private theorem Reads.store {row : Row SourcePt} (h : Reads row) {r : StrandReac
   | outside => intro _ _ _ ran; simp [execRow] at ran
   | finish => intro _ _ _ ran; simp only [execRow] at ran; cases ran; rfl
 
+/-- And it records nothing but reads. -/
+private theorem Reads.events {row : Row SourcePt} (h : Reads row) {r : StrandReach} {s t : Store} :
+    ∀ {before after : List RowEvent} {ctl : Control SourcePt},
+      execRow r row s before = .ok t after ctl → ∀ e ∈ after, e ∈ before ∨ ∃ a v, e = .access a v := by
+  induction h with
+  | read p k _ ih =>
+    intro before after ctl ran e mem
+    simp only [execRow] at ran
+    split at ran
+    · rcases ih _ ran e mem with old | new
+      · rcases List.mem_append.mp old with earlier | here
+        · exact .inl earlier
+        · exact .inr ⟨_, _, List.mem_singleton.mp here⟩
+      · exact .inr new
+    · cases ran
+  | outside => intro _ _ _ ran; simp [execRow] at ran
+  | finish => intro _ _ _ ran e mem; simp only [execRow] at ran; cases ran; exact .inl mem
+
 private theorem reads_refs {home : String → ActId} {k : List (String × Held) → Row SourcePt}
     (rest : ∀ refs, Reads (k refs)) :
     ∀ (names : List String) (seen : List (String × Held)), Reads (readRefs home names seen k)
@@ -605,7 +623,7 @@ theorem savedBy (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
     ∃ n : Fin j, ∃ parent frame fs events,
       (ms n.val).strand? st.id = some parent ∧ parent.frames = frame :: fs ∧
       parent.pending = [] ∧ parent.mode = .run ∧ stepBy code env (ms n.val) st.id = some (ms (n.val+1)) ∧
-      (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) ∧
+      (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) ∧ frame.act = g.act ∧
       code.code.Good frame.point ∧ Turn code.code frame.point (.goto g.point) ∧ Holds g.point ∧
       ∃ store, execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
         .ok store events (.goto g.point) := by
@@ -651,7 +669,7 @@ theorem savedBy (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
     have eq := (List.cons.inj (ready.frames.symm.trans after)).1
     have point : g.point = dest := by rw [eq]
     rw [same, ← point] at ran
-    exact ⟨events, look, stack, idle, mode, step, stable, good frame fs stack, of_row inputs (good frame fs stack) ran,
+    exact ⟨events, look, stack, idle, mode, step, stable, by rw [eq, same], good frame fs stack, of_row inputs (good frame fs stack) ran,
       there, store, ran⟩
 
 /-- A counted launch follows the guard of its own loop. This is the turn
@@ -662,13 +680,13 @@ theorem guardBefore (inputs : CalleeRows.Inputs code ty) (run : RunTo code env m
     ∃ n : Fin j, ∃ parent frame fs events,
       (ms n.val).strand? st.id = some parent ∧ parent.frames = frame :: fs ∧
       parent.pending = [] ∧ parent.mode = .run ∧ stepBy code env (ms n.val) st.id = some (ms (n.val+1)) ∧
-      (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) ∧
+      (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) ∧ frame.act = g.act ∧
       frame.point.fn = site.fn ∧ frame.point.pos = site.first ∧ frame.point.phase = 2 ∧
       (frame.point.caller = none ∨ ∃ w, frame.point.caller = some (.member w) ∧
         code.code.hasMember w = true ∧ w.region.isPrefixOf frame.point.pos = true) ∧
       execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
         .ok (ms n.val).store events (.goto g.point) := by
-  obtain ⟨n, parent, frame, fs, events, look, stack, idle, mode, step, stable, _, turn, ⟨bounds, refs, inside, role⟩,
+  obtain ⟨n, parent, frame, fs, events, look, stack, idle, mode, step, stable, own, _, turn, ⟨bounds, refs, inside, role⟩,
     store, ran⟩ := savedBy inputs run L (.inr ⟨site, atSite, loop⟩)
   have found := List.find?_some atSite
   rcases turn with free | ⟨_, _, _, refs', eq⟩ | ⟨phase, isLoop, place, dest, eq, ranged⟩
@@ -698,8 +716,56 @@ theorem guardBefore (inputs : CalleeRows.Inputs code ty) (run : RunTo code env m
       | none => exact reads_header _ _ _
       | some w => exact reads_member w _ (reads_header _ _ _)
     subst kept
-    exact ⟨n, parent, frame, fs, events, look, stack, idle, mode, step, stable, by rw [← fn, ← found.1.1],
+    exact ⟨n, parent, frame, fs, events, look, stack, idle, mode, step, stable, own, by rw [← fn, ← found.1.1],
       by rw [← pos, ← found.1.2], phase, place, ran⟩
+
+/-- The row that saved the references reads and writes nothing, so it binds
+nothing either. -/
+theorem savedRow (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k) (need : g.point.refs ≠ []) :
+    ∃ n : Fin j, ∃ parent frame fs events,
+      (ms n.val).strand? st.id = some parent ∧ parent.frames = frame :: fs ∧
+      parent.pending = [] ∧ parent.mode = .run ∧ stepBy code env (ms n.val) st.id = some (ms (n.val+1)) ∧
+      (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) ∧ frame.act = g.act ∧
+      execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
+        .ok (ms n.val).store events (.goto g.point) ∧
+      ∀ e ∈ events, ∃ a v, e = .access a v := by
+  obtain ⟨n, parent, frame, fs, events, look, stack, idle, mode, step, stable, own, _, turn,
+    ⟨bounds, refs, inside, role⟩, store, ran⟩ := savedBy inputs run L (.inl need)
+  suffices only : Reads (Code.rowAt code frame.point frame.act : Row SourcePt) by
+    have kept := only.store ran
+    subst kept
+    exact ⟨n, parent, frame, fs, events, look, stack, idle, mode, step, stable, own, ran,
+      fun e mem => (only.events ran e mem).resolve_left List.not_mem_nil⟩
+  rcases turn with free | ⟨s, here, isRun, _, _⟩ | ⟨phase, isLoop, place, dest, eq, ranged⟩
+  · exact (free ⟨bounds, refs, inside, role⟩).elim
+  · have rowEq : (Code.rowAt code frame.point frame.act : Row SourcePt) =
+        siteRow code.code.base.params code.code.base.source s frame.point frame.act := by
+      change code.code.rowAt frame.point frame.act = _
+      simp only [SiteCode.rowAt, here]
+    rw [rowEq] at ran ⊢
+    obtain ⟨names, reads⟩ := site_reads isRun ran
+    rw [reads]
+    exact reads_refs (fun _ => .finish _) _ _
+  · cases eq
+    obtain ⟨fn, _, _⟩ := ranged _ _ _ role
+    obtain ⟨s, here, ⟨f, known, _⟩, _⟩ := sourceLaunchRow L
+    have found := List.find?_some here
+    simp only [Bool.and_eq_true, beq_iff_eq] at found
+    have body : code.code.base.source.fn? frame.point.fn = some f := by
+      rw [← fn, ← found.1.1]
+      exact known
+    have valid : frame.point.caller = none ∨
+        ∃ w, frame.point.caller = some (.member w) ∧ code.code.hasMember w = true := by
+      rcases place with plain | ⟨w, member, has, _⟩
+      · exact .inl plain
+      · exact .inr ⟨w, member, has⟩
+    have row := (DescribeProof.Loop.atHeader (b := code) (g := frame) valid (.inl phase) body isLoop).2
+    rw [ite_eq_left phase] at row
+    rw [row]
+    cases frame.point.inside with
+    | none => exact reads_header _ _ _
+    | some w => exact reads_member w _ (reads_header _ _ _)
 
 /-- The references of a run were read in the row that reached its launch
 point. Without references nothing had to be read. -/
@@ -709,7 +775,7 @@ theorem runPreparation (inputs : CalleeRows.Inputs code ty) (run : RunTo code en
     Preparation code env ms j st g := by
   intro x v mem
   have need : g.point.refs ≠ [] := fun eq => by rw [eq] at mem; cases mem
-  obtain ⟨n, parent, frame, fs, events, look, stack, _, _, step, stable, _, turn, ⟨bounds, refs, inside, role⟩,
+  obtain ⟨n, parent, frame, fs, events, look, stack, _, _, step, stable, own, _, turn, ⟨bounds, refs, inside, role⟩,
     store, ran⟩ := savedBy inputs run L (.inl need)
   rcases turn with free | ⟨s, here, isRun, _, _⟩ | ⟨_, _, _, dest, eq, ranged⟩
   · exact (free ⟨bounds, refs, inside, role⟩).elim
@@ -727,7 +793,7 @@ theorem runPreparation (inputs : CalleeRows.Inputs code ty) (run : RunTo code en
       (homeIn frame.point.inside frame.act x) x
     refine ⟨n.val, .binding a z, parent, frame, fs, homeIn frame.point.inside frame.act, names, [], events,
       fun refs => { frame.point with caller := some (.launch none refs frame.point.inside) },
-      n.isLt, look, step, stable, stack, ?_, ran, fun refs => ⟨none, frame.point.inside, rfl⟩, whole, mem⟩
+      n.isLt, look, step, stable, stack, fun _ => by rw [own], ?_, ran, fun refs => ⟨none, frame.point.inside, rfl⟩, whole, mem⟩
     rw [rowEq, reads]
     exact .entry
   · cases eq
@@ -739,6 +805,7 @@ theorem runPreparation (inputs : CalleeRows.Inputs code ty) (run : RunTo code en
 
 #print axioms clearAt
 #print axioms guardBefore
+#print axioms savedRow
 #print axioms runPreparation
 end Kernel.MemberEntry.SavedTurn
 
@@ -748,6 +815,68 @@ open CallProof
 variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
   {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
   {g : Frame SourcePt} {es : Entries} {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+
+/-- What the row before a loop's launch gives of its header, from the types of
+the rows the starter ran. -/
+theorem starterHeader
+    (w : Witness R) {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs (R.started src start received) ty)
+    (run : RunTo (R.started src start received) env ms p)
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    (tables : SourceTyped w.types (R.code src) (R.cells src) (R.answers src) (R.bodies src) w.nodeOf
+      (R.functions src) (R.layout src).site)
+    (typed : StarterRows w src (R.started src start received) env ms j st) :
+    ∀ s, (R.code src).siteAt g.point = some s → s.form ≠ .run →
+      HeaderInput (R.started src start received) env ms j st g ∧
+        Preparation (R.started src start received) env ms j st g ∧
+        ∀ fn, (R.source src).fn? s.fn = some fn → g.point.refs.map Prod.fst ⊆ usedRefs fn [s.first] := by
+  intro s here loop
+  obtain ⟨s', atSite, ⟨fn, found, made⟩, _⟩ := sourceLaunchRow L
+  have eq := Option.some.inj (atSite.symm.trans here)
+  subst s
+  have pos : ∃ pi, posInfo fn s'.first = some pi := by
+    cases form : s'.form with
+    | run => exact (loop form).elim
+    | loop | certified =>
+      rw [form] at made
+      obtain ⟨pi, info, _⟩ := made
+      exact ⟨pi, info⟩
+  obtain ⟨pi, info⟩ := pos
+  obtain ⟨n, parent, frame, fs, _, look, stack, idle, mode, step, stable, own, name, at_, phase, role, ran⟩ :=
+    SavedTurn.guardBefore inputs run L atSite loop
+  have info' : posInfo fn frame.point.pos = some pi := by rw [at_]; exact info
+  have valid : frame.point.caller = none ∨
+      ∃ w, frame.point.caller = some (.member w) ∧ (R.code src).hasMember w = true := by
+    rcases role with plain | ⟨v, member, has, _⟩
+    · exact .inl plain
+    · exact .inr ⟨v, member, has⟩
+  have body : (R.code src).base.source.fn? frame.point.fn = some fn := by rw [name]; exact found
+  have isLoop : (R.code src).isLoop frame.point.fn frame.point.pos = true :=
+    List.any_eq_true.mpr ⟨s', List.mem_of_find?_eq_some atSite, by simp [name, at_, loop]⟩
+  obtain ⟨_, _, _, _, row⟩ := headerRowAt (code := R.started src start received) info' valid phase body isLoop
+  obtain ⟨low, high⟩ := (typed n.val n.isLt parent frame fs look stack idle mode step).header tables info' valid
+    phase body isLoop row ran
+  rw [at_] at low high
+  obtain ⟨input, _, listed, prep⟩ := guardInput atSite loop found info look stack own step name at_ phase role ran low high
+  refine ⟨input, prep p run L.begins.lt stable, fun fn' known => ?_⟩
+  cases Option.some.inj (found.symm.trans known)
+  exact listed
+
+/-- Each reference saved for the members was read by an earlier row of the
+starter. -/
+theorem starterPreparation
+    (w : Witness R) {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs (R.started src start received) ty)
+    (run : RunTo (R.started src start received) env ms p)
+    (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    (tables : SourceTyped w.types (R.code src) (R.cells src) (R.answers src) (R.bodies src) w.nodeOf
+      (R.functions src) (R.layout src).site)
+    (typed : StarterRows w src (R.started src start received) env ms j st) :
+    Preparation (R.started src start received) env ms j st g := by
+  obtain ⟨s, here, _⟩ := sourceLaunchRow L
+  by_cases form : s.form = .run
+  · exact SavedTurn.runPreparation inputs run L here form
+  · exact (starterHeader w inputs run L tables typed s here form).2.1
 
 /-- The strict history supplies the saved reads and the header. Of
 `StarterHistory` only the types of the starter's earlier rows and what a used
@@ -766,41 +895,7 @@ theorem starterHistory (w : Witness R) {ty : SourceTyping}
         ∀ n r, ReadAt (R.started src start received) env ms j st g x v n r →
           Sourced w src (R.started src start received) env ms root x v ts i n r) :
     StarterHistory w src start received L := by
-  have header : ∀ s, (R.code src).siteAt g.point = some s → s.form ≠ .run →
-      HeaderInput (R.started src start received) env ms j st g ∧
-        Preparation (R.started src start received) env ms j st g ∧
-        ∀ fn, (R.source src).fn? s.fn = some fn → g.point.refs.map Prod.fst ⊆ usedRefs fn [s.first] := by
-    intro s here loop
-    obtain ⟨s', atSite, ⟨fn, found, made⟩, _⟩ := sourceLaunchRow L
-    have eq := Option.some.inj (atSite.symm.trans here)
-    subst s
-    have pos : ∃ pi, posInfo fn s'.first = some pi := by
-      cases form : s'.form with
-      | run => exact (loop form).elim
-      | loop | certified =>
-        rw [form] at made
-        obtain ⟨pi, info, _⟩ := made
-        exact ⟨pi, info⟩
-    obtain ⟨pi, info⟩ := pos
-    obtain ⟨n, parent, frame, fs, _, look, stack, idle, mode, step, stable, name, at_, phase, role, ran⟩ :=
-      SavedTurn.guardBefore inputs run L atSite loop
-    have info' : posInfo fn frame.point.pos = some pi := by rw [at_]; exact info
-    have valid : frame.point.caller = none ∨
-        ∃ w, frame.point.caller = some (.member w) ∧ (R.code src).hasMember w = true := by
-      rcases role with plain | ⟨v, member, has, _⟩
-      · exact .inl plain
-      · exact .inr ⟨v, member, has⟩
-    have body : (R.code src).base.source.fn? frame.point.fn = some fn := by rw [name]; exact found
-    have isLoop : (R.code src).isLoop frame.point.fn frame.point.pos = true :=
-      List.any_eq_true.mpr ⟨s', List.mem_of_find?_eq_some atSite, by simp [name, at_, loop]⟩
-    obtain ⟨_, _, _, _, row⟩ := headerRowAt (code := R.started src start received) info' valid phase body isLoop
-    obtain ⟨low, high⟩ := (typed n.val n.isLt parent frame fs look stack idle mode step).header tables info' valid
-      phase body isLoop row ran
-    rw [at_] at low high
-    obtain ⟨input, _, listed, prep⟩ := guardInput atSite loop found info look stack step name at_ phase role ran low high
-    refine ⟨input, prep p run L.begins.lt stable, fun fn' known => ?_⟩
-    cases Option.some.inj (found.symm.trans known)
-    exact listed
+  have header := starterHeader w inputs run L tables typed
   have fresh : ∀ s, (R.code src).siteAt g.point = some s → s.form ≠ .run →
       ∀ fn pi, (R.source src).fn? s.fn = some fn → posInfo fn s.first = some pi →
         (loopBinder pi.stmt s.first).startsWith copyPrefix = false ∧
@@ -820,11 +915,7 @@ theorem starterHistory (w : Witness R) {ty : SourceTyping}
         exact prod
     exact binderSeparate reads names found info prod g.point.inside g.act ((header s here loop).2.2 fn found)
   refine ⟨fun need => ?_, fun s here loop => (header s here loop).1, fresh, trail⟩
-  have prep : Preparation (R.started src start received) env ms j st g := by
-    obtain ⟨s, here, _⟩ := sourceLaunchRow L
-    by_cases form : s.form = .run
-    · exact SavedTurn.runPreparation inputs run L here form
-    · exact (header s here form).2.1
+  have prep := starterPreparation w inputs run L tables typed
   obtain ⟨⟨x, v⟩, rest, refs⟩ := List.exists_cons_of_ne_nil need
   obtain ⟨n, r, read⟩ := prep x v (by rw [refs]; exact List.mem_cons_self)
   exact ⟨x, v, n, r, read⟩

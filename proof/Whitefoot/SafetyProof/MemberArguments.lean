@@ -1161,6 +1161,7 @@ private theorem headerEvidence {code : Started SiteCode} {env : Env} {ms : Nat �
     (step : stepBy code env (ms n.val) st.id = some (ms (n.val+1)))
     {lower upper home names next leave events}
     (row : Code.rowAt code frame.point frame.act = headerReads lower upper home names next leave)
+    (homes : ∀ z, home z = homeIn frame.point.inside g.act z)
     (ran : execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
       .ok (ms n.val).store events (.goto g.point))
     (distinct : leave ≠ g.point)
@@ -1190,7 +1191,7 @@ private theorem headerEvidence {code : Started SiteCode} {env : Env} {ms : Nat �
       obtain ⟨a,z,whole⟩ := reachedWholeBinding
         (run.started (Nat.le_of_lt (Nat.lt_trans n.isLt lt))) starter (home x) x
       refine ⟨n.val,.binding a z,parent,frame,fs,home,names,_,events,next lo hi,
-        n.isLt,starter,step,stable,frames,second,finish,?_,whole,mem⟩
+        n.isLt,starter,step,stable,frames,homes,second,finish,?_,whole,mem⟩
       exact fun refs => ⟨some (lo,hi), saves lo hi refs⟩
     · simp only [execRow] at finish
       cases finish
@@ -1206,7 +1207,7 @@ theorem guardInput {code : Started SiteCode} {env : Env} {ms : Nat → Machine S
     (loop : site.form ≠ .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
     {pi : PosInfo} (info : posInfo fn site.first = some pi)
     {n : Fin j} (starter : (ms n.val).strand? st.id = some parent)
-    (frames : parent.frames = frame :: fs)
+    (frames : parent.frames = frame :: fs) (own : frame.act = g.act)
     (step : stepBy code env (ms n.val) st.id = some (ms (n.val+1)))
     (name : frame.point.fn = site.fn) (pos : frame.point.pos = site.first)
     (phase : frame.point.phase = 2)
@@ -1260,12 +1261,12 @@ theorem guardInput {code : Started SiteCode} {env : Env} {ms : Nat → Machine S
     · have inside : frame.point.inside = none := by simp [SourcePt.inside, plain]
       rw [inside, DescribeProof.Loop.withinFrame] at row
       rw [inside] at low high
-      exact headerEvidence (n := n) starter frames step row ran
+      exact headerEvidence (n := n) starter frames step row (fun _ => by rw [inside, ← own]; rfl) ran
         (fun eq => plainExit (congrArg SourcePt.caller eq.symm)) (fun _ _ _ => ⟨none,rfl⟩) low high
     · have inside : frame.point.inside = some w := by simp [SourcePt.inside, member]
       rw [inside, DescribeProof.Loop.withinFrame, nestedHeader] at row
       rw [inside] at low high
-      refine headerEvidence (n := n) starter frames step row ran ?_ ?_ ?_ ?_
+      refine headerEvidence (n := n) starter frames step row (fun _ => by rw [inside, ← own]; rfl) ran ?_ ?_ ?_ ?_
       · intro eq
         apply memberExit w
         rw [← eq]

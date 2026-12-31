@@ -20,12 +20,12 @@ theorem prepareFromOne {code : Started SiteCode}
     {x v n r} (first : ReadAt code env ms j st g x v n r) :
     Preparation code env ms j st g := by
   obtain ⟨parent,frame,fs,home,names,before,after,next,earlier,lookup,step,kept,
-    frames,path,exec,caller,_,_⟩ := first
+    frames,homes,path,exec,caller,_,_⟩ := first
   intro name value mem
   obtain ⟨a,z,whole⟩ := reachedWholeBinding (run.started (Nat.le_of_lt (Nat.lt_trans earlier lt)))
     lookup (home name) name
   exact ⟨n,.binding a z,parent,frame,fs,home,names,before,after,next,earlier,lookup,step,kept,
-    frames,path,exec,caller,whole,mem⟩
+    frames,homes,path,exec,caller,whole,mem⟩
 
 /-- Evidence from the starter and its earlier turns. Only a saved
 reference used at the installed node needs its ownership history. -/
