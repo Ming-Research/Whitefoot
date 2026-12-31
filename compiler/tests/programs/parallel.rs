@@ -680,8 +680,9 @@ fn the_write_only_one_iteration_makes_outlives_a_split_loop() {
 
 /// [PAR-1, PAR-2] as the test above, for the owner of a `Box`: a leaf that
 /// holds the owner as a value must not keep the change of it, or the function
-/// goes on with storage it no longer owns. Each runs in a process of its own,
-/// so that one that ends it hides no other.
+/// goes on with storage it no longer owns. Each loop must be split, or it
+/// would run in order and show nothing. Each runs in a process of its own, so
+/// that one that ends it hides no other.
 #[test]
 fn the_box_only_one_iteration_changes_is_the_one_the_function_goes_on_with() {
     let mut wrong = Vec::new();
@@ -698,12 +699,14 @@ fn the_box_only_one_iteration_changes_is_the_one_the_function_goes_on_with() {
                 continue;
             }
         };
-        let split = definition(&module, item.0).contains("@wf__par_split_");
+        if !definition(&module, item.0).contains("@wf__par_split_") {
+            wrong.push(format!("{} is not split", item.0));
+        }
         let program = build_program(&module);
         for workers in ["1", "4"] {
             let output = program.run_with_settings(Some(workers), &[("WF_SPLIT_WORK", "1")]);
             if output.status.code() != Some(0) || !output.stderr.is_empty() {
-                wrong.push(format!("{}, split {split}, workers={workers}: {output:?}", item.0));
+                wrong.push(format!("{}, workers={workers}: {output:?}", item.0));
             }
         }
     }
