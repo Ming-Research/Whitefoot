@@ -1,4 +1,6 @@
-import Whitefoot.OwnStatements
+module
+
+public import Whitefoot.OwnStatements
 
 /-!
 # What part L6 reads of the parts not built yet
@@ -23,6 +25,9 @@ reading and gives both views, with the map between their nodes, and proves
 that they describe one program (`ViewsAgree`, `ViewsAgree.lean`). What L6 reads of the relation language, part L7, is in
 `RelLink.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -422,6 +427,9 @@ structure BodyView (T : Type) where
   vertices : Nat
   succ : Nat → List Nat
   contributes : Nat → List PathAccess
+  /-- At each node, private occurrence names for repeated captures of an
+  entry value and the corresponding formal. Only EFF-2 uses this table. -/
+  aliases : List (Nat × List (String × String)) := []
 
 /-- The node a body numbers `i`. -/
 def BodyView.node {T : Type} (b : BodyView T) (i : Nat) : NodeView T :=

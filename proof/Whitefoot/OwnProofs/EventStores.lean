@@ -1,7 +1,9 @@
-import Whitefoot.EventReads
-import Whitefoot.OwnProofs.CallReplay
-import Whitefoot.OwnProofs.EventPlaces
-import Whitefoot.OwnProofs.RowPrefixWindows
+module
+
+public import Whitefoot.EventReads
+public import Whitefoot.OwnProofs.CallReplay
+public import Whitefoot.OwnProofs.EventPlaces
+public import Whitefoot.OwnProofs.RowPrefixWindows
 
 /-!
 # What the store inside an event keeps of the store before it (part L4)
@@ -26,6 +28,9 @@ the event has there.
 Neither a row's code nor a run occurs here: the facts are those a
 `BoundaryFacts` states of a frame, and the moves an event makes from there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut
@@ -1199,14 +1204,9 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
     obtain ⟨plain, root, through, self, locs⟩ := named_by U names makes place
     exact place_kind En H U good B plain root through self place locs under makes get
   | none =>
-    have unknown : ∀ {k : Subject Ty}, sa.subject = some k → Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
-      intro k key
-      have kind : accessKind d.context d.runs sa = none := by unfold accessKind; rw [place, key]
-      rw [kind]
-      trivial
-    cases key : sa.subject with
-    | some k => exact unknown key
-    | none =>
+    have binding : sa.subject = none ∨ (∃ x i, sa.subject = some (.key ⟨x, i, none⟩)) →
+        Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
+      intro subject
       cases names with
       | itself _ _ _ eq => rw [eq] at place; cases place
       | resolves mem =>
@@ -1215,8 +1215,7 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
           rw [at_binding matched locs] at get
           have kind : accessKind d.context d.runs sa = bindingKind d.b d.runs x := by
             unfold accessKind
-            rw [place, key, locs]
-            rfl
+            rcases subject with key | ⟨_, _, key⟩ <;> rw [place, key, locs] <;> rfl
           rw [kind]
           rcases why with holder | captured | state
           · obtain ⟨g, found, ok⟩ := U.valid x (.inl holder)
@@ -1227,7 +1226,37 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
           · exact absurd state (U.no_state x)
         · rw [eq] at place
           cases place
-        · exact unknown byte
+        · rcases subject with key | ⟨_, _, key⟩ <;> rw [key] at byte <;> cases byte
+    cases key : sa.subject with
+    | none => exact binding (.inl key)
+    | some k =>
+      cases k with
+      | word => unfold accessKind; rw [place, key]; trivial
+      | key r =>
+        obtain ⟨x, i, n⟩ := r
+        cases n with
+        | none => exact binding (.inr ⟨x, i, key⟩)
+        | some n =>
+          unfold accessKind
+          rw [place, key]
+          have held := makes.2.2
+          simp only [accessHeld, place, key, Option.all_some, keyHeld] at held
+          cases fresh : RowEdit.fresh d.context d.val d.entry u (d.types u) d.f.act
+              (boundSoFar d.f.act acc) (keyPlace x) with
+          | none => simp [fresh] at held
+          | some sel =>
+            cases sel with
+            | one => simp [fresh] at held
+            | elems =>
+              simp only [fresh, Option.any_eq_true, Bool.and_eq_true, get] at held
+              obtain ⟨byte, _, _, valid⟩ := held
+              cases h with
+              | owned v =>
+                change (Prelude.KeySet.byte (some v)).isSome = true
+                have eq : Prelude.KeySet.byte (some v) = some byte := eq_of_beq valid
+                rw [eq]
+                rfl
+              | ref | range => cases valid
 
 end Site
 

@@ -1,8 +1,10 @@
-import Whitefoot.CallProof.Kept
-import Whitefoot.CallProof.Arguments
-import Whitefoot.CallProof.KeyAnswers
-import Whitefoot.LaunchFrames
-import Whitefoot.SafetyProof.SelectedPrefix
+module
+
+public import Whitefoot.CallProof.Kept
+public import Whitefoot.CallProof.Arguments
+public import Whitefoot.CallProof.KeyAnswers
+public import Whitefoot.LaunchFrames
+public import Whitefoot.SafetyProof.SelectedPrefix
 
 /-!
 # One turn of an execution, for the calls [EFF-5, REF-1, OWN-7]
@@ -29,6 +31,9 @@ to take the first one. What holds after that is #2118's.
 Each turn's facts are of frames read in their own activations
 (`PointReading.own`), as the paths, the rows and the call judgments are.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 attribute [local instance] PointReading.own
@@ -308,22 +313,6 @@ theorem selectArrival (sources : Nat → StepSource)
     · rintro u t x g v k w cv y ts us begins ⟨j, lt, hu, hv, _⟩
       exact members u t x g v k w cv y ts us begins ⟨j, lt, hu, hv⟩
 
-/-- Only the entry call reads a valuation in the basis. The new two
-readings agree by construction, including away from this execution. -/
-theorem CallBasis.replaceValues (B : CallBasis prog c r e tc pr vm nodeOf val)
-    (entry : v (Machine.start c) = r.val (Machine.start c)) :
-    CallBasis prog c { r with val := v } e tc pr vm nodeOf v := by
-  obtain ⟨accepted, nodes, structural, members, supplied⟩ := B.laid
-  obtain ⟨cells, rooted, resolved, appended, cut, covers, own, call, called, passed, opened, tail⟩ := B.paths
-  refine ⟨⟨accepted, nodes, structural, members, supplied⟩, B.consts,
-    ⟨cells, rooted, resolved, appended, cut, covers, own, call, called, passed, opened, tail⟩,
-    B.cells, B.written, B.values, ?_, B.opens, B.unkeyed,
-    ⟨B.alike.site, B.alike.placed, fun _ _ => rfl, B.alike.cells, B.alike.answers, B.alike.raw⟩⟩
-  intro fn f b at_
-  have made := B.made fn f b ⟨at_.site, at_.fn, at_.body⟩
-  rw [← entry] at made
-  exact made
-
 omit [TypeSys T] [ContractReads K] [Code C P] in
 private theorem writeAt {m : Machine P} {g : Frame P} {store : Store} {w : Place}
     (eq : v m = r.val m) (old : r.WriteNames prog m g store w) :
@@ -407,20 +396,69 @@ theorem SelectedCallArrival.replaceValues
     rw [now]
     exact a.answers
 
-/-- Rebuild all earlier conclusions from the completed turns, with no
-new path, comparison, storage or answer inputs. -/
+/-- Projection agreement in the basis uses valuations even outside the
+completed prefix. Transport the conclusions at their actual turns, where
+the old and new valuations agree. -/
+theorem CallsAt.replaceValues (h : CallsAt prog c r J R env e tc pr nodeOf val ms n)
+    (path : SelectedPrefix c env ms sources n)
+    (same : ∀ i ≤ n, v (ms i) = r.val (ms i)) (now : v (ms n) = val (ms n)) :
+    CallsAt prog c { r with val := v } J R env e tc pr nodeOf v ms n := by
+  have current := same n (Nat.le_refl _)
+  have entry : EntryCallKeptAt c env prog { r with val := v } e ms n := by
+    intro used fn f b at_
+    exact h.paths.entry used fn f b ⟨at_.site, at_.fn, at_.body⟩
+  have answers : AnswersHoldAt c env { r with val := v } (ms n) := by
+    have old := h.ordinary
+    unfold AnswersHoldAt at old
+    rw [← current] at old
+    exact old
+  have arrival := SelectedCallArrival.replaceValues (selectArrival sources h.arrival) path same now
+  refine ⟨arrivalOfSelected path arrival,
+    ⟨?_, entry⟩, ⟨?_, entry⟩, ⟨?_, ?_, ?_⟩, answers, ?_, callsJudgedTruly answers,
+    launchesJudgedTruly answers (fun _ _ _ _ _ _ _ _ => rfl)⟩
+  · intro act used j s st g gn k gf gb site f b begins lt at_ call fn body
+    have old := h.paths.called act used j s st g gn k gf gb site f b begins lt
+      ⟨at_.site, at_.fn, at_.body⟩ call fn body
+    unfold PassedPaths Realization.selectedAt Realization.StillSelects at old
+    rw [← same j (Nat.le_of_lt lt)] at old
+    exact old
+  · intro act used q s st fr fn i f b le run id at_
+    obtain ⟨calls, members, first⟩ := h.selected.called act used q s st fr fn i f b le run id
+      ⟨at_.site, at_.fn, at_.body⟩
+    refine ⟨?_, ?_, first⟩
+    · intro j t x g gn k gf gb site begins lt node call callee
+      have old := calls j t x g gn k gf gb site begins lt ⟨node.site, node.fn, node.body⟩ call callee
+      unfold PassedPaths Realization.selectedAt Realization.StillSelects at old
+      rw [← same j (Nat.le_trans (Nat.le_of_lt lt) le)] at old
+      exact old
+    · intro j t x g k begins lt node
+      exact members j t x g k begins lt ⟨node.site, node.fn, node.body⟩
+  · have old := h.rows.apart
+    unfold RowApartHoldsAt at old
+    rw [← current] at old
+    exact old
+  · have old := h.rows.ranges
+    unfold RowRangesApartHoldsAt at old
+    rw [← current] at old
+    exact old
+  · have old := h.rows.own
+    unfold OwnEntriesApartHoldsAt at old
+    rw [← current] at old
+    exact old
+  · unfold ProvesHoldsAt
+    rw [now]
+    exact h.proves
+
+/-- Keep every completed turn under an extension of the prefix valuation. -/
 theorem callsWithValues (B : CallBasis prog c r e tc pr vm nodeOf val)
-    (path : SelectedPrefix c env ms sources n) (ordered : NoneTaken (ms n))
+    (path : SelectedPrefix c env ms sources n) (_ordered : NoneTaken (ms n))
     (old : ∀ j ≤ n, CallsAt prog c r J R env e tc pr nodeOf val ms j)
     (same : ∀ j ≤ n, v (ms j) = val (ms j)) :
     ∀ j ≤ n, CallsAt prog c { r with val := v } J R env e tc pr nodeOf v ms j := by
   have agree : ∀ j ≤ n, v (ms j) = r.val (ms j) :=
     fun j le => (same j le).trans (funext fun f => (B.alike.values _ f).symm)
-  have start := agree 0 (Nat.zero_le _)
-  rw [path.start] at start
-  exact callsOnSelected (B.replaceValues start) path ordered fun j le _ =>
-    SelectedCallArrival.replaceValues (selectArrival sources (old j le).arrival) (path.cut le)
-      (fun k hk => agree k (Nat.le_trans hk le)) (same j le)
+  exact fun j le => (old j le).replaceValues (path.cut le)
+    (fun k hk => agree k (Nat.le_trans hk le)) (same j le)
 
 theorem callsAfterExtension (B : CallBasis prog c r e tc pr vm nodeOf val)
     (next : SelectedPrefix c env ms sources (n+1)) (ordered : NoneTaken (ms n))

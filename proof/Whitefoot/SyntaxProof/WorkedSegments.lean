@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.WorkedChars
+module
+
+public import Whitefoot.SyntaxProof.WorkedChars
 
 /-!
 # The worked example's diagnostic segments form
@@ -11,6 +13,9 @@ its lines begin with, raw formation of each range of chunks any choice of
 segment starts gives, and, for each choice, that its segments are runs of
 chunks whose tokens are the record's (`LiteralRecord.lean`, `LitFacts`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

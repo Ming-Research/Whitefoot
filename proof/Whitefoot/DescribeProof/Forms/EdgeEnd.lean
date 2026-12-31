@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.RowActsStatements
+module
+
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.RowActsStatements
 
 /-!
 # A row that went on by an edge took it (part L8, #2025)
@@ -15,6 +17,9 @@ order (`leaves_chain`), and the machine after the step holds what the state read
 there (`end_step`, `end_same`, `end_follows`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 namespace FormsProof
@@ -24,19 +29,32 @@ open DescribeProof
 /-! ## The roots that leave, one by one -/
 
 /-- Each of these acts lets a binding leave whose end the row has on this way, or
-of which no valid reference of the trace selects a place. So all are taken, in the order given. -/
-theorem leaves_chain {σ : StateSetting} {act : ActId} {t : History} {ends : List Root} {hist : Array Event → σ.History}
+of which no valid reference of the activation selects a place. So all are taken, in the
+order given. -/
+theorem leaves_chain_own {σ : StateSetting} {act : ActId} {t : History} {ends : List Root} {hist : Array Event → σ.History}
     (reads : ReadsTrace σ hist) : ∀ (gone : List (Act σ)) {st : State σ} {a : ArrivalAt σ},
     Reader.validAt st act t ends a = true → RefsLast st act t a →
     (∀ x ∈ gone, ∃ root, x = .leave root ∧ a.place root = some (.binding act root) ∧
-      (Root.binding act root ∈ ends ∨ Unselected t (.binding act root))) →
+      (Root.binding act root ∈ ends ∨ OwnUnselected t act (.binding act root))) →
     ∃ b, LeavesIn act t ends st gone a b
   | [], st, a, valid, _, _ => ⟨a, .nil st a valid⟩
   | x :: gone, st, a, valid, refs, each => by
     obtain ⟨root, rfl, place, known⟩ := each x List.mem_cons_self
-    obtain ⟨h, left, valid', refs'⟩ := leave_step reads valid refs place known
-    obtain ⟨b, rest⟩ := leaves_chain reads gone valid' refs' fun y hy => each y (List.mem_cons_of_mem _ hy)
+    obtain ⟨h, left, valid', refs'⟩ := leave_step_own reads valid refs place known
+    obtain ⟨b, rest⟩ := leaves_chain_own reads gone valid' refs' fun y hy => each y (List.mem_cons_of_mem _ hy)
     exact ⟨b, .cons st root gone a h b valid left rest⟩
+
+/-- `leaves_chain_own` where no valid reference of any activation selects a place of
+the bindings. -/
+theorem leaves_chain {σ : StateSetting} {act : ActId} {t : History} {ends : List Root} {hist : Array Event → σ.History}
+    (reads : ReadsTrace σ hist) (gone : List (Act σ)) {st : State σ} {a : ArrivalAt σ}
+    (valid : Reader.validAt st act t ends a = true) (refs : RefsLast st act t a)
+    (each : ∀ x ∈ gone, ∃ root, x = .leave root ∧ a.place root = some (.binding act root) ∧
+      (Root.binding act root ∈ ends ∨ Unselected t (.binding act root))) :
+    ∃ b, LeavesIn act t ends st gone a b :=
+  leaves_chain_own reads gone valid refs fun x mem =>
+    let ⟨root, eq, place, known⟩ := each x mem
+    ⟨root, eq, place, known.imp_right fun un => un.own⟩
 
 /-! ## The edge -/
 

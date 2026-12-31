@@ -1,13 +1,15 @@
-import Whitefoot.CallProof.Covers
-import Whitefoot.DescribeProof.ClauseReads.RootsCounter
-import Whitefoot.DescribeProof.EntriesProof
-import Whitefoot.DescribeProof.EntryGiven
-import Whitefoot.DescribeProof.OwnWriteApart
-import Whitefoot.DescribeProof.PassedArguments
-import Whitefoot.DescribeProof.PassedRows
-import Whitefoot.DescribeProof.Returns.Compared
-import Whitefoot.DescribeProof.TakenFrom
-import Whitefoot.StateProof.EntryApart
+module
+
+public import Whitefoot.CallProof.Covers
+public import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+public import Whitefoot.DescribeProof.EntriesProof
+public import Whitefoot.DescribeProof.EntryGiven
+public import Whitefoot.DescribeProof.OwnWriteApart
+public import Whitefoot.DescribeProof.PassedArguments
+public import Whitefoot.DescribeProof.PassedRows
+public import Whitefoot.DescribeProof.Returns.Compared
+public import Whitefoot.DescribeProof.TakenFrom
+public import Whitefoot.StateProof.EntryApart
 
 /-!
 # The arguments a row passes are apart at the entry of the function (part L8, #2165)
@@ -41,6 +43,9 @@ A position of a requirement that a read gives may have no value. The region then
 selects no element, and the requirement says nothing of one [REL-4], so the proof
 takes no premise that the read is defined.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.EntryArguments
@@ -349,7 +354,7 @@ theorem located_effect (paths : DirectPaths r m fr fn i site actual o v ch targe
       (fun h => nomatch clause.symm.trans h), writes⟩, loc, x, y, ss, us, hx, hl, held, pre, nd, shapes, vals,
       resolved, cuts, (fun h => ⟨(wr h).2, writes h⟩), lies⟩
 
-private structure DirectEffect (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
+structure DirectEffect (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
     (site : CallSite) (actual : Boundary T K) (a : ComparedPart) (e : CallEffect) : Prop where
   arg : actual.params.findIdx? (·.name == a.argument) = some e.arg
   member : e ∈ callAccesses actual site.args ∨ e ∈ footprint actual site.args
@@ -1083,9 +1088,10 @@ theorem DescribeProof.entriesAndReturns_of_passed (ways : WaysKept) (references 
     (led : CallPlacesLed) (transfer : Returns.SuppliedTableTransfer) (supplied : Returns.SuppliedCallsKept)
     (resolve : Returns.WrittenPartsResolve) (lengths : Returns.LengthsFollowed)
     (store : ReturnsKeepStore)
-    (guarantees : ReturnsGiveGuarantees) (inPlace : InPlaceCallsDescribed)
+    (guarantees : ReturnsGiveGuarantees) (windows : CallsHoldWindows) (back : CallsWriteBack)
+    (inPlace : InPlaceCallsDescribed)
     (started : StartedCallsPrecede) : EntriesAndReturns :=
   entriesAndReturns ways references passed entryArgumentsApart entered suppliedReads closed entriesDescribed writes frames
-    reach led transfer supplied resolve lengths store guarantees inPlace started
+    reach led transfer supplied resolve lengths store guarantees windows back inPlace started
 
 end Kernel

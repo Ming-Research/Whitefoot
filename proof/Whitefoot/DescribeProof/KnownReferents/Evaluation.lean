@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Inputs
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Inputs
 
 /-!
 # Evaluation keeps fixed references (part L8, #2193)
@@ -8,6 +10,9 @@ the acts, keep track of the roots a place and a run can name. Thus even a
 range that a subscript forms on the way through a place cannot give a
 reference to a fixed binding. No case needs the acts to be formed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 
@@ -114,13 +119,30 @@ theorem atom_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : St
       exact selecting_walks I one map two keys _ made
     · refine gives_bind (ih.place _ _ path) fun ⟨as, q⟩ h => ?_
       refine gives_bind (gives_any _) fun _ _ => ?_
-      unfold PlaceAt.forming
+      dsimp only
       split
-      · next r hr =>
-        exact gives_bind (Q := Calm F) (gives_some (h.2.root rfl r (PlaceAt.formationRoot_known hr))) fun _ c =>
-          gives_some (h.1.append (walks_one c))
-      · exact gives_bind (Q := Calm F) (gives_map (gives_any _) fun _ _ => trivial) fun _ c =>
-          gives_some (h.1.append (walks_one c))
+      · rename_i d _
+        refine gives_bind (Q := fun z => ¬ F.Whole z.1) ?_ fun ⟨root,path⟩ away => ?_
+        · intro z made
+          unfold PlaceAt.storageRoot at made
+          split at made
+          · rename_i r e
+            cases made
+            exact h.2.root rfl r e
+          · obtain ⟨rp,e,made⟩ := Option.bind_eq_some_iff.1 made
+            obtain ⟨_,_,made⟩ := Option.bind_eq_some_iff.1 made
+            cases made
+            exact h.2.place rp e
+        · refine gives_bind (gives_any _) fun ⟨_,_⟩ _ => ?_
+          exact gives_some (h.1.append (.calm trivial (walks_one ⟨away, by cases d.selector <;> trivial⟩)))
+      ·
+        unfold PlaceAt.forming
+        split
+        · next r hr =>
+          exact gives_bind (Q := Calm F) (gives_some (h.2.root rfl r (PlaceAt.formationRoot_known hr))) fun _ c =>
+            gives_some (h.1.append (walks_one c))
+        · exact gives_bind (Q := Calm F) (gives_map (gives_any _) fun _ _ => trivial) fun _ c =>
+            gives_some (h.1.append (walks_one c))
   · exact gives_none
   · next w p hk =>
     refine gives_bind (ih.place _ _ (I.move a w p ok hk)) fun ⟨as, q⟩ h => ?_

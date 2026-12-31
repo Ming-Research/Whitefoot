@@ -1,13 +1,15 @@
-import Whitefoot.CallProof.RangeElements
-import Whitefoot.CallProof.Answers
-import Whitefoot.CallProof.Walks
-import Whitefoot.CallProof.Removals
-import Whitefoot.CallProof.Widened
-import Whitefoot.CallProof.Graph
-import Whitefoot.StateProof.ComparedCalls
-import Whitefoot.ViewsAgree
-import Whitefoot.ViewsProof.Pairs
-import Whitefoot.ViewsProof.Targets
+module
+
+public import Whitefoot.CallProof.RangeElements
+public import Whitefoot.CallProof.Answers
+public import Whitefoot.CallProof.Walks
+public import Whitefoot.CallProof.Removals
+public import Whitefoot.CallProof.Widened
+public import Whitefoot.CallProof.Graph
+public import Whitefoot.StateProof.ComparedCalls
+public import Whitefoot.ViewsAgree
+public import Whitefoot.ViewsProof.Pairs
+public import Whitefoot.ViewsProof.Targets
 
 /-!
 # From a call's verdict to the covers of the activation it begins [EFF-5]
@@ -28,6 +30,9 @@ select apart. `caller_names` says which parameters of the caller the pairs
 start at. `covers_transfer` carries the same from one node of a function
 to another.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof
@@ -1488,15 +1493,15 @@ what the body exhibits, up to where its path is static [EFF-2]. -/
 theorem stated_by_row {self : Boundary T K} {b : BodyView T} {i : Nat} {x : PathAccess} {y : String}
     (exact_ : eff2Check prog self b = none) (lt : i < b.nodes.length) (mem : x ∈ nodeContributes prog b i)
     (root : x.path.root = .refParam y) :
-    ∃ e ∈ self.row, e.root = y ∧ e.steps <+: staticPrefix self.valueParams x.path.steps ∧
+    ∃ e ∈ self.row, e.root = y ∧ e.steps <+: staticPrefix self.valueParams (b.rowSteps i x) ∧
       (x.write = true → e.cat = .writes) := by
   obtain ⟨A, hA⟩ : ∃ A : PathAccess, A = { x with
-      path := { root := .refParam y, steps := staticPrefix self.valueParams x.path.steps } } := ⟨_, rfl⟩
+      path := { root := .refParam y, steps := staticPrefix self.valueParams (b.rowSteps i x) } } := ⟨_, rfl⟩
   have shown : A ∈ exhibited prog self b := by
     unfold exhibited
     refine List.mem_flatMap.mpr ⟨i, List.mem_range.mpr lt, List.mem_filterMap.mpr ⟨x, mem, ?_⟩⟩
     rw [hA]
-    simp only [project, root]
+    simp only [project, BodyView.rowAccess, root]
   have row : ∃ e ∈ self.row, e.states A = true := by
     unfold eff2Check at exact_
     dsimp only at exact_

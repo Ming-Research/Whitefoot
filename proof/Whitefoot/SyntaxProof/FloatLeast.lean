@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.Shared
+module
+
+public import Whitefoot.SyntaxProof.Shared
 
 /-!
 # The least spelling of a nonzero finite float
@@ -8,6 +10,9 @@ the order of coefficients is the byte order. The exact decimal expansion
 gives a bound on the first length with a result. Every other candidate is
 covered at its length or earlier, including the exponent `-0`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FloatLeast

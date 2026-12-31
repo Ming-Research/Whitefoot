@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ExitQueue
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.RowNext
+module
+
+public import Whitefoot.OwnProofs.ExitQueue
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.RowNext
 
 /-!
 # Part L4: a strand's running frame goes on to its next node (#1811)
@@ -18,6 +20,9 @@ leaves (`edgeKeepsAgreement`).
 `before` is where a step of a row starts: the running frame, with the agreement
 of its stack.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StackNext

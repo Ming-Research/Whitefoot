@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.RootTypes.Kept
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.DescribeProof.WaysKept.Heads
+module
+
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.RootTypes.Kept
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.DescribeProof.WaysKept.Heads
 
 /-!
 # What the evaluation of a call's arguments keeps for a reference (#2136)
@@ -12,6 +14,9 @@ is a consumption, which ends every reference to the place it empties or below it
 them, and each value at a place it refers to or above has the head it had
 (`operands_kept`): the variant, and the number of parts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

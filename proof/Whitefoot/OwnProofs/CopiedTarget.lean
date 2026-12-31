@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.CallAccess
-import Whitefoot.OwnProofs.CallReplay
-import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.StructuralRow
+module
+
+public import Whitefoot.OwnProofs.CallAccess
+public import Whitefoot.OwnProofs.CallReplay
+public import Whitefoot.OwnProofs.RowOwners
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.StructuralRow
 
 /-!
 # Where a copied update target lies
@@ -13,6 +15,9 @@ address of the target's type, or at a descriptor word (`CallAccess.copiedRead`).
 The accesses that follow only read or empty places, so the target still holds
 a value at that address when the row ends (`RowOwners.Copied.placed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

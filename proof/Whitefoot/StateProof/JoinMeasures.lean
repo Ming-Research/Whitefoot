@@ -1,10 +1,15 @@
-import Whitefoot.StateProof.WholeMeasures
-import Whitefoot.StateProof.JoinParts
-import Whitefoot.StateProof.Identities
-import Whitefoot.StateProof.SourceMeasures
-import Whitefoot.DescribeProof.Expressions.ObservedMeasures
+module
+
+public import Whitefoot.StateProof.WholeMeasures
+public import Whitefoot.StateProof.JoinParts
+public import Whitefoot.StateProof.Identities
+public import Whitefoot.StateProof.SourceMeasures
+public import Whitefoot.DescribeProof.Expressions.ObservedMeasures
 
 /-! # The input taken at a join, before measure closure -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

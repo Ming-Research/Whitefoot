@@ -1,7 +1,12 @@
-import Whitefoot.FormedRows.BindParts
-import Whitefoot.FormedRows.Returns
+module
+
+public import Whitefoot.FormedRows.BindParts
+public import Whitefoot.FormedRows.Returns
 
 /-! # Rows of the five binding forms -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

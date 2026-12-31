@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.DeclaredCalls
-import Whitefoot.DescribeProof.Formed.Released
-import Whitefoot.DescribeProof.SiteWays
+module
+
+import all Init.Data.Repr
+public import Whitefoot.DescribeProof.DeclaredCalls
+public import Whitefoot.DescribeProof.Formed.Released
+public import Whitefoot.DescribeProof.SiteWays
 
 /-!
 # The edge a member's return takes in the symbolic code (part L8, #2024)
@@ -14,6 +17,9 @@ member's return to that point past transfers that make no act (`return_way`).
 Where the next statement of the site follows, that point is its own
 (`next_continuation`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -637,9 +643,10 @@ theorem release_point (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source
   have listed : listStage? (R.params src) (R.source src) f.name s0.stmt 3 = none := by simp [listStage?, kind]
   obtain ⟨e, he, made, bare⟩ := release_edge (prm := R.params src) (sp := R.stateParams src) (src := R.source src)
     (name := f.name) (rd :=
-      { names := scopeAt f pos, referent := referentAt f pos, place := referentPlaceAt f pos,
+      { names := scopeAt f pos, referent := referentAt f pos, place := selectedReferent ((R.params src).storage (R.source src)) f pos,
         litTy := (R.stateParams src).litTy, exprTy := (R.stateParams src).exprTy f pos,
         measure := measured? (R.params src) (R.source src), key := (R.params src).key (R.source src),
+        storage := (R.params src).storage (R.source src),
         fixed := knownReference f })
     (fuel := s0.stmt.tokens.length * 4 + 8) at_ kind next
   refine ⟨e, ?_, made, bare⟩

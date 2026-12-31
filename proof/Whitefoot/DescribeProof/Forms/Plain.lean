@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.Forms.Grown
-import Whitefoot.DescribeProof.Forms.Scopes
-import Whitefoot.DescribeProof.Forms.Writing
+module
+
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.Forms.Grown
+public import Whitefoot.DescribeProof.Forms.Scopes
+public import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
 # The rows of the plain group (part L8, #2025)
@@ -12,6 +14,9 @@ edges are `stmtEdges`' of one statement, read by one of `rowReads`
 atomic statement, a loop that repeats, or at phase 0 with expressions that
 enter no function and make no object (`plain_phase`, `plain_opening`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -40,8 +45,8 @@ structure ReadAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f
 /-- What the acts of a point read, as `symEdgesOf` gives it. -/
 def actReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (fn : SourceFn) (pt : SourcePt) :
     ActReads σ :=
-  { names := scopeAt fn pt.pos, referent := referentAt fn pt.pos, place := referentPlaceAt fn pt.pos,
-    litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src, key := prm.key src,
+  { names := scopeAt fn pt.pos, referent := referentAt fn pt.pos, place := selectedReferent (prm.storage src) fn pt.pos,
+    litTy := sp.litTy, exprTy := sp.exprTy fn pt.pos, measure := measured? prm src, key := prm.key src, storage := prm.storage src,
     fixed := knownReference fn }
 
 /-- What a position's data are of the statement there. -/

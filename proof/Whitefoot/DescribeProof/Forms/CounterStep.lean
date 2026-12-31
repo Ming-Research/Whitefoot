@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.OperationRow
-import Whitefoot.DescribeProof.Forms.Counted
-import Whitefoot.DescribeProof.Forms.MovedRead
+module
+
+public import Whitefoot.DescribeProof.Expressions.OperationRow
+public import Whitefoot.DescribeProof.Forms.Counted
+public import Whitefoot.DescribeProof.Forms.MovedRead
 
 /-!
 # The update of a counted loop (part L8, #2122)
@@ -11,6 +13,9 @@ machine computes the sum in its own integers, so the row stops nowhere where
 the sum is past the counter's type; there the act of the sum is an undefined
 site, which acceptance excludes (`acceptedOperationsDefined`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

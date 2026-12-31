@@ -1,5 +1,7 @@
-import Whitefoot.Contract
-import Whitefoot.TypeCells
+module
+
+public import Whitefoot.Contract
+public import Whitefoot.TypeCells
 
 /-!
 # What the state is made of, and what it reads from other chapters (part L8)
@@ -14,6 +16,9 @@ program's is `ChapterInput.chapterSetting` (`ChapterSetting.lean`), built from
 those parts' definitions; `research/investigations/spec-redesign/LEAN-L8/1880.md`
 says where each field comes from. A fixture may give a setting of its own.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -736,6 +741,16 @@ structure StateSetting extends RelSetting where
   /-- Physical support of a storage measure, relative to its base (L3).
   The length of a range capture has no such place. -/
   measurePath : Ty → Owned → String → Option Path := fun _ _ _ => none
+  /-- The type of a map's entry, where the type is a map's [TYPE-12] (L3). No
+  symbolic path steps to one, so such a type has no element. A caller may still
+  pass a reference to an entry, which then lies in a slot of the map, its key
+  the slot's number. -/
+  entry : Ty → Option Ty := fun _ => none
+  /-- Whether the path leads from a value of the type to one of its descriptor
+  words, to which a reference that is only read may refer [TYPE-2] (L3). It
+  names those that hold no measure of the setting too, such as the length of
+  selected map entries. -/
+  word : Ty → Path → Bool := fun _ _ => false
   /-- Further descriptors determining a lookup, such as the start
   of a circular buffer. The measured word itself is included by
   layoutPaths, including the length word for an ordinary index. -/

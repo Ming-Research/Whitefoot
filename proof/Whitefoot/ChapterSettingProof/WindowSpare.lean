@@ -1,6 +1,11 @@
-import Whitefoot.ChapterSettingProof.WindowLayout
+module
+
+public import Whitefoot.ChapterSettingProof.WindowLayout
 
 /-! # What a window record leaves in place -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 open WinFacts StateProof.WindowChanges

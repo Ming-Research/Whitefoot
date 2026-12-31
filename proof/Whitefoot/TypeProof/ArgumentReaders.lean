@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.ArgumentItems
+module
+
+public import Whitefoot.TypeProof.ArgumentItems
 
 /-! # Readers available after the binding induction
 
 The induction only supplies declarations reached by binding edges.
 Once it is closed, a token anywhere in the current declaration can
 use its supplier, including inside a type omitted by an atomic head. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 

@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.FirstReads
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.SiteEdges
-import Whitefoot.ConcurrencyProof.PlacesAbove
-import Whitefoot.OwnProofs.CallEntry
+module
+
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.FirstReads
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.SiteEdges
+public import Whitefoot.ConcurrencyProof.PlacesAbove
+public import Whitefoot.OwnProofs.CallEntry
 
 /-!
 # What a site's members keep of the activation that reached it (part L8, #2024)
@@ -18,6 +20,9 @@ is of an origin below that one, so:
 - an arrival whose entry, places and edges taken are those of an earlier one,
   and whose store is kept so, reads what the earlier one read (`kept_reading`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -189,7 +194,7 @@ theorem bind_same {Z : Root → Prop} (s : Store) (a : ActId) (args : List (Stri
     · exact h
 
 /-- Whether an entry of the store stays where activation `a` ends. -/
-private def stays (a : ActId) : Root × Held → Bool
+def stays (a : ActId) : Root × Held → Bool
   | (.binding b _, _) => b != a
   | _ => true
 
@@ -271,30 +276,29 @@ theorem kept_reading {Z : Root → Prop} {a a' : ArrivalAt σ} {inputs : SValuat
 
 end Reading
 
-/-! ## The slots of a row that takes none -/
+/-! ## Slots before a statement returns -/
 
-open FirstReads in
-/-- A row at a phase no value of the statement is kept to, but for a call's
-result, lists no slot of an earlier row where it does not begin by taking
-that result. -/
-theorem no_slots_kept {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ}
-    {row : Row SourcePt} {pt : SourcePt} {act : ActId}
-    (early : pt.phase < 4 ∨ pt.phase = 5 ∨ pt.phase = 7 ∨ pt.phase = 11)
-    (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
-    hiddenSlots prm sp source c row pt act = [] := by
-  unfold hiddenSlots
-  dsimp only
-  have first : (match row with
+/-- At these phases only the first read or move can ask for a slot,
+and that slot holds the whole result of the preceding call. -/
+private theorem slots_kept {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7 ∨ pt.phase = 11) :
+    hiddenSlots prm sp source c row pt act =
+      (match row with
       | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
           [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
       | .consume p _ _ => if p = Place.binding act (hiddenName "result" pt.pos) then
           [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
-      | _ => []) = [] := by
-    cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
+      | _ => []) := by
+  unfold hiddenSlots
+  dsimp only
   have kept : ¬ [4, 9, 12, 13, 14].contains pt.phase = true := by
     simp only [List.contains_iff_mem, List.mem_cons, List.not_mem_nil, or_false]
     omega
-  refine List.append_eq_nil_iff.mpr ⟨List.append_eq_nil_iff.mpr ⟨first, ite_eq_right kept⟩, ?_⟩
+  rw [ite_eq_right kept, List.append_nil]
+  have drop : ∀ xs ys : List (String × String × Option Nat), ys = [] → xs ++ ys = xs := by
+    intro xs ys eq
+    rw [eq, List.append_nil]
+  apply drop
   split
   · split
     · have made : (pt.phase - 20) / 2 = 0 := by omega
@@ -303,13 +307,46 @@ theorem no_slots_kept {σ : StateSetting} {prm : RowParams} {sp : SourceStatePar
     · rfl
   · rfl
 
+/-- At these phases only the first read or move can ask for a slot,
+and that slot holds the whole result of the preceding call. -/
+theorem early_slots {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7) :
+    hiddenSlots prm sp source c row pt act =
+      (match row with
+      | .read p _ => if p = Place.binding act (hiddenName "result" pt.pos) then
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+      | .consume p _ _ => if p = Place.binding act (hiddenName "result" pt.pos) then
+          [(hiddenName "result" pt.pos, s!"{pt.pos}.0 result", (none : Option Nat))] else []
+      | _ => []) :=
+  slots_kept (by omega)
+
 open FirstReads in
-/-- `no_slots_kept` at a phase of a statement's own start or end. -/
+/-- A row at a phase no value of the statement is kept to, but for a call's
+result, lists no slot of an earlier row where it does not begin by taking
+that result. -/
+theorem no_slots_kept {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ pt.phase = 5 ∨ pt.phase = 7 ∨ pt.phase = 11)
+    (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
+    hiddenSlots prm sp source c row pt act = [] := by
+  rw [slots_kept (by omega)]
+  cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
+
+open FirstReads in
+/-- A row at a phase no value of the statement is kept to, but for a call's
+result, lists no slot of an earlier row where it does not begin by taking
+that result. -/
+theorem no_slots_early {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
+    {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7)
+    (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
+    hiddenSlots prm sp source c row pt act = [] := by
+  rw [early_slots early]
+  cases row <;> first | rfl | exact ite_eq_right fun e => begins (congrArg Place.root e)
+
 theorem no_slots {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source} {c : SrcCode σ} {row : Row SourcePt}
     {pt : SourcePt} {act : ActId} (early : pt.phase < 4 ∨ pt.phase = 5 ∨ pt.phase = 7)
-    (begins : Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
+    (begins : FirstReads.Begins (fun r => r ≠ .binding act (hiddenName "result" pt.pos)) row) :
     hiddenSlots prm sp source c row pt act = [] :=
-  no_slots_kept (by omega) begins
+  no_slots_early (by omega) begins
 
 end SitePlaces
 end DescribeProof

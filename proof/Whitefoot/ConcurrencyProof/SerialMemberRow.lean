@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.SerialBeside
+module
+
+public import Whitefoot.ConcurrencyProof.SerialBeside
 
 /-!
 # One row of a member and the starter's beside it, event by event
@@ -15,6 +17,9 @@ through a cell with a path records none on either side.
 where the places the row accesses hold the same before it, they do after it,
 and the row leaves the two stores beside each other.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMemberRow
 

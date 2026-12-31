@@ -1,9 +1,14 @@
-import Whitefoot.ConcurrencyProof.BesideObjects
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.SourceCopies
-import Whitefoot.SourceCellHandles
-import Whitefoot.SourceHandles
+module
+
+public import Whitefoot.ConcurrencyProof.BesideObjects
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.SourceCopies
+public import Whitefoot.SourceCellHandles
+public import Whitefoot.SourceHandles
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open HandleCount StrandCount StrandJoins Strands

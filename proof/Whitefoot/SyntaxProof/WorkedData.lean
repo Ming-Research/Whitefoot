@@ -1,7 +1,12 @@
-import Whitefoot.Literal
-import Whitefoot.Delivery
-import Whitefoot.Example
-import Whitefoot.Embed
+module
+
+public meta import Whitefoot.Analysis
+public meta import Whitefoot.Example
+public meta import Whitefoot.Terminals
+public import Whitefoot.Literal
+public import Whitefoot.Delivery
+public import Whitefoot.Example
+public import Whitefoot.Embed
 
 /-!
 # The worked example as literal data
@@ -24,6 +29,9 @@ it cannot finish on the example's longer texts; `String.ofList` of the
 characters is the text, and `String.toList_ofList` gives the characters back
 without that computation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

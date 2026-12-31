@@ -1,8 +1,10 @@
-import Whitefoot.EntryHandleTypes
-import Whitefoot.RetainedHandles
-import Whitefoot.ConcurrencyProof.HandleRows
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.OwnProofs.RowTyped
+module
+
+public import Whitefoot.EntryHandleTypes
+public import Whitefoot.RetainedHandles
+public import Whitefoot.ConcurrencyProof.HandleRows
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.OwnProofs.RowTyped
 
 /-! # The creation types used at a step
 
@@ -11,6 +13,9 @@ extend it only with fresh creations of the actual kind. The ownership
 proof supplies the typed occurrences, independently of the proof that
 a handle path has a type.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -209,8 +214,9 @@ def ActualCreationFacts (c : C) (env : Env) (last : Machine P) (tc : TypeCells T
 theorem creationsListHandles [DecidableEq T] (law : LawfulCells tc)
     (agree : HandleTypeAgreement tc table number valid decision)
     {meets : (Nat → T) → Prop} {entry : Option (Body T)}
-    (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets)
-    (source : ∃ ct ot H, StartTyped tc entry (Code.entryStart c) ct ot ∧ meets ot ∧
+    {constants : List (String × T × Owned)}
+    (formed : StartFormed tc entry (Code.entryStart (P := P) c) meets constants)
+    (source : ∃ ct ot H, StartTyped tc entry constants (Code.entryStart c) ct ot ∧ meets ot ∧
       EntryCreationTypes (Code.entryStart c) nodes ot H ∧
         EntryHandleTypes tc (Code.entryStart c) H ct ot entry ∧
         (∀ i x, (Code.entryStart c).objects[i]? = some x → x.kind = .frozen →

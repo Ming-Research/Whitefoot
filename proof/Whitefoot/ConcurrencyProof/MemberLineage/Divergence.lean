@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Paths
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Paths
 
 /-! # The first different branch
 
@@ -6,6 +8,9 @@ Compare the protected member's path at birth with the path of the
 strand taking a step. The waiting mode identifies the same list of
 direct children from either side of a fork.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

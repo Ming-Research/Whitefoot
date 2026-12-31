@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.SavedPlaces.Acts
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Acts
 
 /-!
 # Reading a reference and taking its parts [REF-1]
@@ -8,6 +10,9 @@ binding supplies both the held value and the list of targets. A later
 part can use that name even when no binding holds it.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.SavedPlaces
 
 open StateProof StateProof.Growing StateProof.Extend HeldReferences
@@ -16,7 +21,7 @@ variable {σ : StateSetting} {S : State σ} {a b : ArrivalAt σ} {v w : SValuati
   {made : List String} {act : Act σ}
 
 theorem NamedWith.divided (laws : StateLaws σ) (wf : S.WellFormed = true)
-    (kept : ActKept S made act) (lasts : Lasts σ S v a made) (was : NamedWith S v a made)
+    (kept : ActKept S made act) (lasts : NumberLasts S v a made) (was : NamedWith S v a made)
     {ref : String} (source : ref ∈ act.divides) (valid : referenceValid S a v ref = true) :
     NamedValue S v a (S.canon ref) := by
   intro known refer
@@ -27,7 +32,7 @@ theorem NamedWith.divided (laws : StateLaws σ) (wf : S.WellFormed = true)
 
 theorem NamedWith.read (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name root : String} {path : SPath} (formed : (Act.read name root path : Act σ).formedIn S = true)
-    (cover : CoversUnder σ S a v) (lasts : Lasts σ S v a made) (was : NamedWith S v a made)
+    (cover : CoversUnder σ S a v) (lasts : NumberLasts S v a made) (was : NamedWith S v a made)
     (taken : ActTaken σ S v a b (.read name root path)) (output : ActOutput S (.read name root path) v w)
     (after : CoversUnder σ (S.perform (.read name root path)) b w) :
     NamedWith (S.perform (.read name root path)) w b (madeNext S made (.read name root path)) := by
@@ -55,7 +60,7 @@ theorem NamedWith.read (laws : StateLaws σ) (wf : S.WellFormed = true)
   rw [targets] at one
   exact (named root ver (by rw [q.roots]; exact mem)
     (by rw [known_in wf well.wellFormed q.adds.nodes hv]; exact knownV)
-    (by rw [type, Option.bind_some, refers]; rfl) p pos live t one g held).copied
+    (by rw [type, Option.bind_some, refers]; rfl) p pos live t one g held).map fun n => n.copied
     well.wellFormed ht has (typed.trans type.symm) targets
 
 /-- A quiet act that creates no reference has no new location to

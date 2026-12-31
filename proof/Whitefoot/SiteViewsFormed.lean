@@ -1,6 +1,8 @@
-import Whitefoot.PremiseFormsProof
-import Whitefoot.SiteLaunches
-import Whitefoot.SourceSitesFormed
+module
+
+public import Whitefoot.PremiseFormsProof
+public import Whitefoot.SiteLaunches
+public import Whitefoot.SourceSitesFormed
 
 /-!
 # The view of each derived site is one of its form
@@ -12,6 +14,9 @@ certificate where the loop has one, and the judges accumulate in it exactly the
 cells the launch lists. Each access the reading tells as one of a cell names
 that cell's binding, whole (`CellTold`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -149,6 +154,23 @@ theorem declares (h : Holds c K) (k : AccessKind) : EachAccess K (c.declares p k
   · refine map fun r => ?_
     exact h.access p (Kernel.footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } _ (footUse k)
 
+theorem dispatchTag (h : Holds c K) (entry : Bool) (kids : List Tree) : EachAccess K (c.dispatchTag p entry kids) := by
+  unfold MemberCtx.dispatchTag
+  split
+  · exact placeAccess p h entry .read _
+  · exact nil
+
+theorem armWrites (h : Holds c K) (n : Tree) : EachAccess K (c.armWrites p n) := by
+  unfold MemberCtx.armWrites
+  refine flatMap fun a _ => map fun b => ?_
+  exact h.access p .write _ false rfl
+
+private theorem branches {test : Prop} [Decidable test] {yes no : List (FootAccess SitePlace)}
+    (left : EachAccess K yes) (right : EachAccess K no) : EachAccess K (if test then yes else no) := by
+  split
+  · exact left
+  · exact right
+
 theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree), EachAccess K (c.treeAccesses p fuel entry t)
   | 0, _, t => by
     unfold MemberCtx.treeAccesses
@@ -177,6 +199,9 @@ theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree
       | with_reducible exact linkedRow p h _ _
       | with_reducible exact dependencyReads p h _ _ _
       | with_reducible exact declares p h _
+      | with_reducible exact armWrites p h _
+      | with_reducible exact dispatchTag p h _ _
+      | with_reducible refine branches ?_ ?_
       | with_reducible refine append ?_ ?_
       | with_reducible refine kindsAt h fun k => ?_
       | split
@@ -455,7 +480,7 @@ private theorem memberAtIndex {A B : Type} {g : A → Option B} {x : A} :
           exact ⟨b, rfl, one⟩
         | succ i => exact memberAtIndex more (i := i) (by simpa using h)
 
-private theorem SourceSite.view_index {src : Source} {s : SourceSite} {ms : List (Member SitePlace)}
+theorem SourceSite.view_index {src : Source} {s : SourceSite} {ms : List (Member SitePlace)}
     {v : SiteView SitePlace} {i : Nat} {x : Member SitePlace} (view : s.view src ms = some v)
     (atIndex : ms[if s.form = .run then i else 0]? = some x) : v.member i = x := by
   cases form : s.form with

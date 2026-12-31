@@ -1,5 +1,7 @@
-import Whitefoot.Chapter6Statements
-import Whitefoot.TypeProof.RootCycles
+module
+
+public import Whitefoot.Chapter6Statements
+public import Whitefoot.TypeProof.RootCycles
 
 /-! # TYPE-2 condition 4, part 16
 
@@ -10,6 +12,9 @@ obligations. `CycleFields.lean` proves retention from premises,
 reporting; `TypeProof/Composition.lean` supplies the premises of
 retention. The module comparison (#1558) needs only the two agreement
 clauses. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

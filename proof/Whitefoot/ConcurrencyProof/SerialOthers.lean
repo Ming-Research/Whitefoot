@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialLower
-import Whitefoot.ReadyArrivalsProof
+module
+
+public import Whitefoot.ConcurrencyProof.SerialLower
+public import Whitefoot.ReadyArrivalsProof
 
 /-!
 # The host's steps and contexts between two adjacent levels
@@ -16,6 +18,9 @@ site's join. It changes what no site reads (`terminated`), and it is taken
 where the level above takes it, since the two levels have taken the same host
 effects (`terminate_lowers`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

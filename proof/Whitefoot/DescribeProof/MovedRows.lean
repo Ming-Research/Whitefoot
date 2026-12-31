@@ -1,5 +1,8 @@
-import Whitefoot.DescribeProof.RowCalls
-import Whitefoot.DescribeProof.Forms.Evaluating
+module
+
+public import Whitefoot.DescriptorShape
+public import Whitefoot.DescribeProof.RowCalls
+public import Whitefoot.DescribeProof.Forms.Evaluating
 
 /-!
 # A row consumes what its call moves (part L8, #2162)
@@ -12,6 +15,9 @@ argument holds such an atom (`walks_moved`), and a row that evaluates the argume
 consumes the binding or stops (`Moves`). The first argument of an in-place update
 is evaluated as a place whose value the row takes, so `ArgMoves` speaks of both.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.MovedRows
 
@@ -676,7 +682,23 @@ theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (�
             · rename_i holder is
               exact place_taken (holder_reaches (measured_reaches measure there) is) act fuel _
             · exact .outside _
-          · exact place_taken there act fuel _
+          · split
+            · rename_i d desc
+              obtain ⟨s,last,shape⟩ := descriptor_shape desc
+              rcases shape with ⟨_,_,pair,_,b⟩ | ⟨_,a,_,step,e,b⟩
+              · rw [b]
+                exact place_taken (there.shorter last (fun m => m.no_name pair) _) act fuel _
+              · by_cases moves : StepMoves prm src names root s
+                · rw [e]
+                  refine Taken.of_withPlace fun _ => ?_
+                  exact (moves.offset step (by simp [hasNode, Tree.prod])).2.1 act fuel _
+                · have prior := there.shorter last moves p'.prod
+                  rcases b with b | ⟨u,_,_,prev,pair,b⟩
+                  · rw [b]
+                    exact place_taken prior act fuel _
+                  · rw [b]
+                    exact place_taken (prior.shorter (s := u) prev (fun m => m.no_name pair) _) act fuel _
+            · exact place_taken there act fuel _
     · rename_i p' noBorrow noLeaf kids
       have same : p' = p := by
         rcases form with ⟨_, eq⟩ | ⟨o, eq⟩ | eq
@@ -899,8 +921,16 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
                 .inl ⟨o', .node "atom" [set], [.leaf c], kids', atom_moves (ofSet.2.1 m) (.inr (.inr rfl))⟩⟩
           · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
             refine gives_bind (gives_any _) fun _ _ => ?_
-            exact gives_bind (forming_still root _ _ _ _) fun _ h' => gives_some ⟨some_, fun m =>
-              arg_moves (h.2.1 ((moved_append m).resolve_right h')) (.inr (.inl ⟨o, kids⟩))⟩
+            dsimp only
+            split
+            · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+              refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+              exact gives_some (⟨some_, fun m =>
+              arg_moves (h.2.1 ((moved_append m).resolve_right (by
+                rintro ⟨_, mem⟩
+                simp [descriptorActs] at mem))) (.inr (.inl ⟨o, kids⟩))⟩)
+            · exact gives_bind (forming_still root _ _ _ _) fun _ h' => gives_some ⟨some_, fun m =>
+                arg_moves (h.2.1 ((moved_append m).resolve_right h')) (.inr (.inl ⟨o, kids⟩))⟩
       · exact gives_none
       · rename_i o p kids
         refine gives_bind (ih.place _ _) fun ⟨as, q⟩ h => ?_

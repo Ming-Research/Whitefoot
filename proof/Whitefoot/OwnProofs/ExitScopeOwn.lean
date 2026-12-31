@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.ExitQueue
-import Whitefoot.OwnProofs.ExitGuards
-import Whitefoot.OwnProofs.ExitWholeNames
+module
+
+public import Whitefoot.OwnProofs.ExitQueue
+public import Whitefoot.OwnProofs.ExitGuards
+public import Whitefoot.OwnProofs.ExitWholeNames
 
 /-!
 # What a scope exit and a self-tail transfer release (#1584)
@@ -11,6 +13,9 @@ name (`scope_places_own`). The bindings of atomic statements are reference
 variables and no machine names (`Guards.binder_ref`, `Guards.binder_not_machine`),
 so no release is of one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ScopeOwn

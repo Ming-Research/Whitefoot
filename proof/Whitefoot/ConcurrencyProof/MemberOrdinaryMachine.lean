@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.OwnProofs.Overlap
 
 /-! # Ordinary storage along the actual execution
 
@@ -7,6 +9,9 @@ Use the contexts of the endpoint to compare identifiers selected at
 different points on a path. A member, including an in-order frame, stays
 on its starter's side of each context boundary.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Ordinary
 

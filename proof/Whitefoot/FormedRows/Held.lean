@@ -1,4 +1,6 @@
-import Whitefoot.FormedRows.Refill
+module
+
+public import Whitefoot.FormedRows.Refill
 
 /-! # The two rows of an operand that moves a part
 
@@ -6,6 +8,9 @@ An offset saved by the first row becomes a move of two tokens in the
 second. Each original atom has at least one token, so doubling the token
 count also covers a borrow with several saved offsets and endpoints.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 
@@ -35,9 +40,9 @@ private theorem saved_atom {a : Tree} (ha : Operand fuel a) (hh : Saved fuel hel
       cases List.mem_singleton.mp mem
       exact ha
 
-private abbrev Acc := List Tree × List (String × Tree)
+abbrev Acc := List Tree × List (String × Tree)
 
-private def saveStep (scope : List (String × String)) (ended : List String) : Acc → Tree → Acc :=
+def saveStep (scope : List (String × String)) (ended : List String) : Acc → Tree → Acc :=
   fun (done, held) step =>
     match step.kids with
     | bracket :: .node "atom" ks :: rest =>
@@ -49,9 +54,9 @@ private def saveStep (scope : List (String × String)) (ended : List String) : A
       | _ => (done ++ [.node step.prod (bracket :: offset :: rest)], held)
     | _ => (done ++ [step], held)
 
-private abbrev count (ss : List Tree) := (Tree.tokensList ss).length
+abbrev count (ss : List Tree) := (Tree.tokensList ss).length
 
-private def Kept (fuel n : Nat) (acc : Acc) :=
+def Kept (fuel n : Nat) (acc : Acc) :=
   Steps acc.1 ∧ count acc.1 ≤ n ∧ Saved fuel acc.2
 
 private theorem append_step {done : List Tree} {n : Nat} (hd : Steps done) (hh : Saved fuel held)

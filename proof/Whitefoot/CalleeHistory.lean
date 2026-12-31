@@ -1,10 +1,15 @@
-import Whitefoot.CalleeRows
+module
+
+public import Whitefoot.CalleeRows
 
 /-! # The last row of an enclosing activation along a strand's history
 
 Follow an entry backwards. A new strand inherits from the acting strand.
 An existing one follows itself until it reaches a row of this activation.
 An initial table can itself be the result of another history. -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

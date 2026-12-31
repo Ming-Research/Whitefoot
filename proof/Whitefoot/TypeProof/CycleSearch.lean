@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.Cycles
-import Whitefoot.TypeProof.CycleRoutes
-import Whitefoot.TypeProof.ReadCongruence
+module
+
+public import Whitefoot.TypeProof.Cycles
+public import Whitefoot.TypeProof.CycleRoutes
+public import Whitefoot.TypeProof.ReadCongruence
 
 /-! # TYPE-2 condition 4, part 16.3: the layout search
 
@@ -26,6 +28,9 @@ proofs need no measure and the dependent pending argument is erased.
 
 A child that is not nominal has no successors, so it is never on a
 cycle; the proofs set it aside. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.LayoutSearch.CycleSearch
 

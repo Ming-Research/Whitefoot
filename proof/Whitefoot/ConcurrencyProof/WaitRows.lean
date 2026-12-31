@@ -1,10 +1,15 @@
-import Whitefoot.ConcurrencyProof.WaitEntries
+module
+
+public import Whitefoot.ConcurrencyProof.WaitEntries
 
 /-! # Waiting controls of the source's own rows
 
 A waiting call or an atomic entry has a reason in the current statement.
 A whole-function join or a tail transfer needs a returning statement.
 Binding joins are identified separately by the phase invariant. -/
+
+@[expose] public section
+
 
 namespace Kernel.WaitCalls
 
@@ -90,7 +95,7 @@ theorem explained_source {act : ActId} (calls : CallsDeclareWaits prm src = true
     rw [named] at h
     cases ctl with
     | call entry _ _ _ =>
-      obtain ⟨e, listed, enters⟩ := h
+      obtain ⟨e, listed, enters, _⟩ := h
       have why := entry_reason texts at' (own listed) enters
       exact ⟨why.1, fun w => why.2.2 (.inr w)⟩
     | host _ _ waits _ _ _ =>

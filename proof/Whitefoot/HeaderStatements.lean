@@ -1,4 +1,6 @@
-import Whitefoot.DescribeStatements
+module
+
+public import Whitefoot.DescribeStatements
 
 /-!
 # The parts of `JoinsAndHeaders` (part L8)
@@ -19,6 +21,9 @@ and the first takes two statements more.
 `LoopsGoOn` takes `HeaderPartsFollow` (#2128), which the first part has no use
 for.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -113,7 +118,7 @@ reference (`HeaderInfo.describesInput`), which follow what it was taken of
 including below a parameter where that version may differ from the store.
 `HeadersLedAlike` concerns only plain locations.
 `DescribeProof/SavedPlaces/Whole.lean` proves it of a program with
-`Reader.NoLengthReferences` (#2268) and `Reader.NoEntrySelections` (#2257). -/
+`Reader.NoEntrySelections` and preservation of the fixed table at calls. -/
 def SavedPlacesNamed : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →
     EveryDescribed fun R src _ _ m prior => HeaderVisits R src (HeaderPlaced (R.setting src)) (FurtherPlaced R src) m prior

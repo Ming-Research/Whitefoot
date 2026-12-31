@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.PlaceWalks
-import Whitefoot.DescribeProof.Expressions.RunTaken
+module
+
+public import Whitefoot.DescribeProof.Expressions.PlaceWalks
+public import Whitefoot.DescribeProof.Expressions.RunTaken
 
 /-!
 # The acts of a run and where its walk may stop (part L8, #2200)
@@ -10,6 +12,9 @@ no act of its own that is undefined: the act that forms the run uses that place,
 endpoints' acts, which name nothing the place is read by (`Evaluated.bind_late`). What the
 row does where the endpoints are evaluated needs of the forming acts is `RunAsks`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -122,8 +127,9 @@ theorem probe_place (p : ActPath) : (probe p : Act σ).place? = some p := by
 /-- A read's site is none of an operation's. -/
 theorem probe_site {st : State σ} {v : SValuation} (p : ActPath) : ¬ SiteUndefined σ st v (probe p) := by
   obtain ⟨base, path⟩ := p
-  rintro (⟨_, _, _, _, _, is, _⟩ | ⟨_, _, _, _, _, is, _⟩)
+  rintro (⟨_, _, _, _, _, is, _⟩ | past | ⟨_, _, _, _, _, is, _⟩)
   · cases base <;> cases is
+  · cases base <;> cases past
   · cases base <;> cases is
 
 /-- A walk whose place one of the acts `form` uses, after acts `mid` that name nothing the

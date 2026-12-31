@@ -1,12 +1,17 @@
-import Whitefoot.TypeProof.Interfaces
-import Whitefoot.TypeProof.InputInventory
-import Whitefoot.TypeProof.PartTypes
-import Whitefoot.TypeProof.Names
+module
+
+public import Whitefoot.TypeProof.Interfaces
+public import Whitefoot.TypeProof.InputInventory
+public import Whitefoot.TypeProof.PartTypes
+public import Whitefoot.TypeProof.Names
 
 /-! # The shared premises in the form typing reads them (#1560)
 
 The inventory agreement of #1558, the lookup agreement of #1556 at names
 written alone, and the site independence of `elabTy!`. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

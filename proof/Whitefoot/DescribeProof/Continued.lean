@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.FrameMoves
-import Whitefoot.DescribeProof.Since
+module
+
+public import Whitefoot.CallProof.FrameMoves
+public import Whitefoot.DescribeProof.Since
 
 /-!
 # Where an activation's next row stands (part L8, #2123)
@@ -12,6 +14,9 @@ strand that waits names the point it goes on at (`targets`).
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -107,8 +112,8 @@ theorem row_on {f : Frame P} {ctl : Control P} (move : RowMove new ctl f fs gs m
   have below : ∀ g ∈ fs, g.act = f.act → g.point ∈ ctl.continuations := fun g there own =>
     absurd own (others g there)
   cases move with
-  | next mem => exact goes_head (fun _ => mem) below
-  | enter mem goes _ _ _ =>
+  | next mem _ => exact goes_head (fun _ => mem) below
+  | enter mem goes _ _ _ _ =>
     refine goes_head (fun _ => ?_) below
     rw [goes]
     exact mem

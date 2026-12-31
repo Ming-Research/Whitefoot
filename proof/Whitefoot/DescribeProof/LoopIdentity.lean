@@ -1,17 +1,22 @@
-import Whitefoot.DescribeProof.LoopSteps
+module
+
+public import Whitefoot.DescribeProof.LoopSteps
 
 /-! The identity of a member stays at its installed depth until the stack
 first drops below it. Use the saved continuation during waits. -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Loop
 
 open ReadyArrivalsProof MemberStacks
 
-private abbrev Tag := ActId × StrandId × Option MemberAt
+abbrev Tag := ActId × StrandId × Option MemberAt
 
-private def tag (f : Frame SourcePt) : Tag := (f.act, f.origin, f.point.inside)
+def tag (f : Frame SourcePt) : Tag := (f.act, f.origin, f.point.inside)
 
-private def view (mode : Mode SourcePt) (fs : List (Frame SourcePt)) : List Tag :=
+def view (mode : Mode SourcePt) (fs : List (Frame SourcePt)) : List Tag :=
   match mode with
   | .run => fs.map tag
   | .joining _ _ q | .host _ _ _ q _ | .atomic _ _ _ q =>
@@ -23,7 +28,7 @@ private theorem size (mode : Mode SourcePt) (fs : List (Frame SourcePt)) :
     (view mode fs).length = fs.length := by
   cases mode <;> cases fs <;> simp [view]
 
-private def continues (w : MemberAt) : Control SourcePt → Prop
+def continues (w : MemberAt) : Control SourcePt → Prop
   | .tail .. => False
   | .ret _ | .endExecution .. => True
   | .goto q | .call _ _ _ q | .start _ _ _ q _ | .join q | .joinOne _ q
@@ -92,7 +97,7 @@ private theorem keepsInside (placed : b.code.Placed f.point) {t : Store} {events
 
 /-- A step can pop one frame, or suspend the running frame under any
 number of new frames. A member cannot make a self-tail transfer. -/
-private inductive Move : List Tag → List Tag → Prop
+inductive Move : List Tag → List Tag → Prop
   | same (xs) : Move xs xs
   | pop (a xs) : Move (a :: xs) xs
   | push (a b : Tag) (xs pre : List Tag) (keep : ∀ w, a.2.2 = some w → b = a) :
@@ -101,7 +106,7 @@ private inductive Move : List Tag → List Tag → Prop
 private theorem emitEnd (u : Machine SourcePt) (id : StrandId) (ks : List EvKind) :
     (u.emit id ks).ended = u.ended := by unfold Machine.emit; split <;> rfl
 
-private def Changes (before : List Tag) (id : StrandId) (u : Machine SourcePt) :=
+def Changes (before : List Tag) (id : StrandId) (u : Machine SourcePt) :=
   u.ended.isSome = true ∨ ∃ M z, u = Machine.setStrand M z ∧ z.id = id ∧ Move before (view z.mode z.frames)
 
 private theorem rowMove {accs : List Access} {eff : List Effect}
@@ -247,7 +252,7 @@ private theorem stepMove {src : StepSource} (settle : RowsSettle b b.code.Good)
       cases found
       exact .same _
 
-private theorem Move.keeps {u v tail : List Tag} {a : Tag} {w : MemberAt}
+theorem Move.keeps {u v tail : List Tag} {a : Tag} {w : MemberAt}
     (move : Move u v) (member : a.2.2 = some w)
     (sub : a :: tail <:+ u) (deep : tail.length < v.length) : a :: tail <:+ v := by
   cases move with

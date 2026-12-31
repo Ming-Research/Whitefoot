@@ -1,15 +1,17 @@
-import Whitefoot.DescribeProof.EdgeBegins
-import Whitefoot.DescribeProof.FormalsApart
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.RowActsStatements
-import Whitefoot.SafetyProof
-import Whitefoot.StateProof.CallWrites.Roots
-import Whitefoot.StateProof.OwnEntry
-import Whitefoot.StateProof.RowTrail
-import Whitefoot.ViewsProof.Program
+module
+
+public import Whitefoot.DescribeProof.EdgeBegins
+public import Whitefoot.DescribeProof.FormalsApart
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.ConcurrencyProof.SerialJoins
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.RowActsStatements
+public import Whitefoot.SafetyProof
+public import Whitefoot.StateProof.CallWrites.Roots
+public import Whitefoot.StateProof.OwnEntry
+public import Whitefoot.StateProof.RowTrail
+public import Whitefoot.ViewsProof.Program
 
 /-!
 # A row's own write is apart from what the other roots read (part L8, #2010)
@@ -30,6 +32,9 @@ each referent, and `StateProof/RowTrail.lean` reads the parameters there.
   state (`PlaceApart`). It compares nothing made when the call began.
 - `attributed_through`: a write through a reference is attributed to the row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.OwnWriteApart
@@ -57,6 +62,9 @@ structure NodeRow (R : Reader) (w : Witness R) (src : SourceProgram) (m : Machin
   params : body.params = fn.boundary.bodyParams
   eff2 : eff2Check (R.functions src) fn.boundary b = none
   bound : n < b.nodes.length
+  projection : ∀ y ∈ nodeContributes (R.functions src) b n, ∀ x, y.path.root = .refParam x →
+    ∀ k ≤ (anchorSteps y.path.steps).length,
+      ProjectedCut o (w.callVal m f) (y.path.upTo k) ((b.rowAccess n y).path.upTo k)
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed}
@@ -127,7 +135,8 @@ theorem nodeRow_of {m : Machine SourcePt} (h : RunsAt w permits src env start re
   have ranges := apart.ranges s st f _ _ fn running site hf
   have entries := apart.own s st f _ _ fn running site hf
   rw [Others.read_ready h.toLandsAt ready] at parted ranges entries
-  exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful, parted, ranges, entries, params, eff2, at_.bound⟩
+  exact ⟨i, j, body, fn, b, _, _, point, hb, view, at_.cells, lawful, parted, ranges, entries, params, eff2, at_.bound,
+    h.paths.projection _ fn b _ hf hv m f site⟩
 
 /-- A reference parameter of chapter 7's body is one of chapter 9's boundary. -/
 theorem refParam_of {T K : Type} {b : Boundary T K} {y : String} {t : T} (h : (y, t, BindMode.ref) ∈ b.bodyParams) :
@@ -930,15 +939,11 @@ theorem attributed_through (K : RowFacts R w permits src env start received m pr
     obtain ⟨ty, _, _, h, x', hty, F, _, _⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
     rw [F.root] at sel
     cases sel
-    obtain ⟨e, k, entry, res'⟩ := OwnEntry.written_entry K.node.eff2 K.node.bound hy writes param steps res
-    obtain ⟨same, direct, _⟩ := ViewsProof.stepwise_at steps res
-    have root : l.known.root = .refParam d.parameter := by
-      have here : l.known.root = l.root := by cases l <;> rfl
-      rw [here, same, param]
-    refine OwnEntry.written_attributed (k := k) F.listed F.read entry ?_ hd F.held hver hty F.mode F.typed F.sel stands
+    obtain ⟨e, k, us, entry, res', sh, vals⟩ := OwnEntry.written_entry K.node.eff2 K.node.bound hy writes param
+      steps res (w.callVal m f) (K.node.projection y hy _ param)
+    have direct := (ViewsProof.stepwise_at steps res).2.1
+    refine OwnEntry.written_attributed (k := k) F.listed F.read entry res' sh vals hd F.held hver hty F.mode F.typed F.sel stands
       variants fits ?_ plain hz under fun e' l' ne above => ?_
-    · rw [res', ← root]
-      rfl
     · exact CallProof.deref_of.1 direct
     · obtain ⟨more, eq⟩ : ∃ more, p = e'.below (l' ++ more) := by
         obtain ⟨hr, more, hp⟩ := covers_iff.1 above
