@@ -76,7 +76,7 @@ theorem typed_name_move {S T : State σ} (wS : S.WellFormed = true) (wT : T.Well
 The bindings and the earlier temporaries still read the same store. -/
 theorem typed_quiet (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
     {made : List String} {act : Act σ} (formed : act.formedIn S = true) (quiet : act.quiet = true)
-    {a b : ArrivalAt σ} {v w : SValuation} (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    {a b : ArrivalAt σ} {v w : SValuation} {tr : Tracking σ} (lasts : LastsWith tr S v a made) (was : TypedWith S v a made)
     (taken : ActTaken σ S v a b act) (output : ActOutput S act v w)
     (new : ∀ name, act.makesReference? = some name →
       TypedName (S.perform act) w a.store ((S.perform act).canon name)) :
@@ -105,7 +105,7 @@ theorem typed_read (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tru
     {made : List String} {name root : String} {path : SPath}
     (formed : (Act.read name root path : Act σ).formedIn S = true)
     {a b : ArrivalAt σ} {v w : SValuation} (cover : CoversUnder σ S a v)
-    (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    {tr : Tracking σ} (lasts : LastsWith tr S v a made) (was : TypedWith S v a made)
     (taken : ActTaken σ S v a b (.read name root path)) (output : ActOutput S (.read name root path) v w) :
     TypedWith (S.perform (.read name root path)) w b (madeNext S made (.read name root path)) := by
   refine typed_quiet laws wf formed rfl lasts was taken output ?_
@@ -121,7 +121,7 @@ theorem typed_form (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tru
     {made : List String} {name root : String} {path : SPath} {t : σ.Ty} {extent : Option Term}
     (formed : (Act.form name root path t extent : Act σ).formedIn S = true)
     {a b : ArrivalAt σ} {v w : SValuation} (cover : CoversUnder σ S a v)
-    (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    {tr : Tracking σ} (lasts : LastsWith tr S v a made) (was : TypedWith S v a made)
     (taken : ActTaken σ S v a b (.form name root path t extent))
     (output : ActOutput S (.form name root path t extent) v w)
     (coverT : CoversUnder σ (S.perform (.form name root path t extent)) b w) :
@@ -134,12 +134,12 @@ theorem typed_form (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = tru
 
 theorem typed_holder (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true)
     {a : ArrivalAt σ} {v : SValuation} (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop}
-    (al : Alive σ S v a A) (was : TypedAt S v a) {ref : String}
+    {track : String → Prop} (al : AliveWith σ S v a A track) (was : TypedAt S v a) {ref : String}
     (valid : heldReferenceValid S a v ref = true) (held : S.holdersOf ref ≠ []) :
     TypedName S v a.store (S.canon ref) := by
   obtain ⟨⟨r, ver⟩, mem, p, at_, still, same⟩ := heldReferenceValid_source valid held
   dsimp only at at_
-  obtain ⟨root, _, places, types⟩ := holder_link laws wf al mem
+  obtain ⟨root, _, places, types⟩ := holder_link_of_plain laws wf al.plain mem
   intro h t ty content typed ref' known
   rw [types] at typed
   rw [places] at known
@@ -358,11 +358,11 @@ def TypesStep (R : Reader) (src : SourceProgram) : Prop :=
   ∀ p S pre act post, (p, some S, pre ++ act :: post) ∈ (R.symbolic src).transfers (R.derives src) →
     StepAt TypedWith (S.applyAll pre) act
 
-theorem typed_prefixes {R : Reader} {src : SourceProgram} (know : FormalsApart.RunsKnown R src)
+theorem Ordinary.typed_prefixes {R : Reader} {src : SourceProgram} (know : FormalsApart.RunsKnown R src)
     (accepts : R.Accepts src)
     (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (step : TypesStep R src) : TypedPrefixes R src := by
   intro p S pre post mem wf a b inputs out taken start w hw cov
-  obtain ⟨made, kept, unknown, init⟩ := transfer_kept know accepts plain mem
+  obtain ⟨made, kept, unknown, init⟩ := Ordinary.transfer_kept know accepts plain mem
   refine (acts_with know.laws TypedWith taken wf (actsKept_append (xs := pre) kept).1
     ?_ ?_ w hw cov).2.1
   · intro xs act ys eq
