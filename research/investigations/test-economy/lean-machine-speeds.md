@@ -73,34 +73,40 @@ over 60 s after the first in 24 and over 300 s in 2. Machine 0 started over 60 s
 after the first in 11 and over 300 s in none; its longest lag among the 25 runs
 with the widest spread was 269 s.
 
+A division picks its sample by a rule (heaviest first of the modules that import
+only Lean's library, each at most 1.5 s, at most four and 4.5 s together). At
+`c5cdc67507` that gives `Value`, `Confluence`, `Grammar` and `ElementKeys`, 4.3 s
+by the kept times. Three of them were in the sample above. `Grammar` was not run
+four at once there: its one time in the build of the model stands in for it, and
+the sum then predicts the real speeds within 5%, in 4.2 to 6.9 s.
+
 ## Replays
 
-These are forecasts. The module times are those of run 52986134722 divided by
-1.29 on a 7763, 1.0 on a 9V74 and 0.75 on a 9V45. The replay runs a division on
-that run's machines, four modules at once on each, with a module's time off by
-15% and a sample by 6% (one standard deviation). It leaves out `:c.o`,
-`:dynlib` and the machines' different starts, so it reads shorter than a run.
+These are forecasts, calibrated on run 52986134722. The replay runs a division
+with four modules at once on each machine. The module times are those of that run
+over 1.29 on a 7763, 1.0 on a 9V74 and 0.75 on a 9V45, times 1.17, which stands
+for `:c.o`, `:dynlib` and the rest that the division leaves out: today's division
+then ends after 1,607 s against the 1,601 s measured. The division reads the kept
+times scaled so that machines taken as equal give the 905 s that run printed. A
+module's time is off by 15% and a sample by 6% (one standard deviation). Eight
+trials each, median and longest:
 
-| division | pieces sent | median of 6 |
-| --- | --- | ---: |
-| machines taken as equal | as now | 1,374 s |
-| machines taken as equal | spread over 1.25 × the estimate | 1,345 s |
-| by speeds | as now | 1,215 s |
-| by speeds | spread over 1.25 × the estimate | 1,069 s |
+| machines | today | speeds, pieces as now | speeds, over 1.5 × estimate | speeds, by progress |
+| --- | ---: | ---: | ---: | ---: |
+| those of that run | 1,607 / 1,641 s | 1,310 / 1,445 s | 1,196 / 1,247 s | 1,183 / 1,195 s |
+| six 7763, two 9V74 | 1,601 / 1,693 s | 1,631 / 1,665 s | 1,754 / 2,530 s | 1,418 / 1,518 s |
+| eight 7763 | 1,609 / 1,705 s | 1,741 / 1,838 s | 2,043 / 2,761 s | 1,620 / 1,742 s |
+| eight 9V45 | 966 / 1,049 s | 1,033 / 1,095 s | 963 / 1,015 s | 938 / 1,023 s |
+| those of that run, a build three times as long | 5,193 / 5,379 s | 4,575 / 5,331 s | 4,308 / 5,708 s | 3,570 / 3,913 s |
+| eight 7763, a build three times as long | 5,244 / 5,361 s | 5,771 / 6,307 s | 5,839 / 5,954 s | 4,900 / 5,350 s |
 
-How a machine spreads its pieces, with the division by speeds, eight trials.
-`Keep` is the pieces held back for a build that outlasts the span:
+Spreading a machine's pieces over a multiple of the estimate runs out of pieces
+where the build outlasts the estimate, and it does on slow machines, whose speeds
+relative to each other do not show that all are slow. By progress, a machine
+takes its own pace: with the part `d` of the seconds of its modules for others
+given away after `t` seconds, it expects to need `(t + 0.1 E) / (d + 0.1)` seconds,
+where `E` is the estimate. It spreads what is left of its pieces over 1.25 times
+that, with a pause of 5 to 60 s, and pauses 5 s where every module left can have
+a piece of its own.
 
-| span | keep | median | longest | median, estimate 30% low | longest |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 1.0 × the estimate | 15 | 1,045 s | 1,100 s | 2,145 s | 2,436 s |
-| 1.25 × | 15 | 1,069 s | 1,117 s | 1,019 s | 1,576 s |
-| 1.5 × | 15 | 1,110 s | 1,174 s | 1,057 s | 1,129 s |
-| 1.5 × | 30 | 1,148 s | 1,266 s | 1,072 s | 1,143 s |
-| as now | | 1,227 s | 1,379 s | | |
-
-A span of 1.5 × the estimate with 15 kept gives up 4% against 1.25 × and does
-not run out of pieces where the estimate is 30% low.
-
-`FlowRows` alone took 916 s on a 7763. The longest import chain is about 950 s
-on a machine of speed 1.
+`FlowRows` alone took 916 s on a 7763.
