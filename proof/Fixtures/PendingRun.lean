@@ -71,7 +71,7 @@ def keptIn (s : Store) (a : ActId) : Bool :=
 /-- What holds of a frame of machine `t` of the execution. -/
 def frameOk (t : Nat) (m : Machine SourcePt) (h : Frame SourcePt) : Bool :=
   h.point.callAct?.isNone && h.savedAct == savedOf h.act && heldWellFormed (h.view m.store) h.act &&
-    keptIn m.store h.savedAct &&
+    keptIn m.store h.savedAct && keptIn m.store h.act &&
     match h.point.inside with
     | none => true
     | some w => w.base == savedOf h.act && w.seen == seenOf h.act &&
@@ -113,6 +113,7 @@ structure FrameFacts (t : Nat) (h : Frame SourcePt) : Prop where
   saved : h.savedAct = savedOf h.act
   formed : heldWellFormed (h.view (ms t).store) h.act = true
   kept : keptIn (ms t).store h.savedAct = true
+  own : keptIn (ms t).store h.act = true
   inside : ∀ w, h.point.inside = some w → w.base = savedOf h.act ∧ w.seen = seenOf h.act ∧
     ∃ j g, (j, g, h.act) ∈ news ∧ j < t ∧ (j = 0 ∨ j = 9 ∨ j = 11)
 
@@ -124,8 +125,8 @@ theorem frame {t : Nat} (le : t ≤ 16) {y : Strand SourcePt} (hy : y ∈ (ms t)
   have ok := List.all_eq_true.mp (List.all_eq_true.mp all.1.1 y hy) h hh
   unfold frameOk at ok
   simp only [Bool.and_eq_true] at ok
-  obtain ⟨⟨⟨⟨uncalled, saved⟩, formed⟩, kept⟩, inside⟩ := ok
-  refine ⟨Option.isNone_iff_eq_none.mp uncalled, eq_of_beq saved, formed, kept, fun w at_ => ?_⟩
+  obtain ⟨⟨⟨⟨⟨uncalled, saved⟩, formed⟩, kept⟩, own⟩, inside⟩ := ok
+  refine ⟨Option.isNone_iff_eq_none.mp uncalled, eq_of_beq saved, formed, kept, own, fun w at_ => ?_⟩
   rw [at_] at inside
   simp only [Bool.and_eq_true] at inside
   obtain ⟨⟨base, seen⟩, launched⟩ := inside
@@ -162,7 +163,7 @@ theorem kept_root {s : Store} {a : ActId} (h : keptIn s a = true) (x : String) :
       simp at no
     | some e =>
       have same := eq_of_beq (List.all_eq_true.mp there e (List.mem_of_find?_eq_some found))
-      have name : e.1 = .binding a (entryName x) := eq_of_beq (List.find?_some (p := (·.1 == _)) found)
+      have name : e.1 = .binding a (entryName x) := eq_of_beq (List.find?_some (p := fun z : Root × Held => z.1 == .binding a (entryName x)) found)
       rw [name, look] at same
       exact same
   | none =>
@@ -170,7 +171,7 @@ theorem kept_root {s : Store} {a : ActId} (h : keptIn s a = true) (x : String) :
     | none => rfl
     | some e =>
       have same := eq_of_beq (List.all_eq_true.mp there e (List.mem_of_find?_eq_some found))
-      have name : e.1 = .binding a (entryName x) := eq_of_beq (List.find?_some (p := (·.1 == _)) found)
+      have name : e.1 = .binding a (entryName x) := eq_of_beq (List.find?_some (p := fun z : Root × Held => z.1 == .binding a (entryName x)) found)
       rw [name, look] at same
       cases same
 
@@ -184,7 +185,7 @@ theorem refers {s : Store} {a : ActId} (h : keptIn s a = true) {x : String} {u :
     intro v look
     rw [kept_root h x] at look
     obtain ⟨e, found, rfl⟩ := Option.map_eq_some_iff.mp look
-    have name : e.1 = .binding a (entryName x) := eq_of_beq (List.find?_some (p := (·.1 == _)) found)
+    have name : e.1 = .binding a (entryName x) := eq_of_beq (List.find?_some (p := fun z : Root × Held => z.1 == .binding a (entryName x)) found)
     rw [← name]
     exact List.mem_of_find?_eq_some found
   have which : ∀ {v : Held}, (Root.binding a (entryName x), v) ∈ keptOf a →
@@ -240,7 +241,8 @@ theorem head_of {m : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {g 
 theorem begins_at {j : Nat} {s : StrandId} {st : Strand SourcePt} {g : Frame SourcePt} {act : ActId}
     (h : BeginsAt termCode env (ms j) s st g (ms (j + 1)) act) (lt : j < 16) :
     s = who j ∧ (j, g.act, act) ∈ news ∧ head (ms j) (who j) = some g := by
-  have ok := (Bool.and_eq_true_iff.mp (FiniteRun.along_spec (k := 0) taken j (Nat.zero_le _) (by omega)).2).2
+  have ok : beginsOk j (ms j) (ms (j + 1)) = true :=
+    (Bool.and_eq_true_iff.mp (FiniteRun.along_spec (k := 0) taken j (Nat.zero_le _) (by omega)).2).2
   obtain ⟨which, alone⟩ := Bool.and_eq_true_iff.mp ok
   have here : act ∈ acts (ms (j + 1)) := has_act.mp h.begun
   have new : act ∈ (acts (ms (j + 1))).filter fun a => !(acts (ms j)).contains a := by

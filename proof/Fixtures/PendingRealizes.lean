@@ -782,7 +782,7 @@ theorem nodes : CallNodesRealized termCode prog real := by
         dsimp only
         rw [found]
         dsimp only
-        rw [if_neg (by rw [called.1]; exact Bool.false_ne_true)]
+        rw [ite_eq_right (by rw [called.1]; exact Bool.false_ne_true)]
         exact ends
     | _ =>
       rw [hn] at plain
