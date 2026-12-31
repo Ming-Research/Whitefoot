@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Returns.ObservationOrigin
-import Whitefoot.OwnProofs.CallFill
-import Whitefoot.OwnProofs.RowHeldFit
-import Whitefoot.OwnProofs.OpenBelow
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationOrigin
+public import Whitefoot.OwnProofs.CallFill
+public import Whitefoot.OwnProofs.RowHeldFit
+public import Whitefoot.OwnProofs.OpenBelow
 
 /-!
 # Entry addresses of written reference parameters
@@ -11,6 +13,9 @@ target has a typed address, and its contents fit without holes. For
 a target that predates the activation the lower stack gives the same
 root type, including when a waiting frame opened shared state.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

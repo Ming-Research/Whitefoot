@@ -1,7 +1,9 @@
-import Whitefoot.StateProof.Header.JoinedLocations
-import Whitefoot.DescribeProof.ClauseReads.RootsSites
-import Whitefoot.StateProof.Header.Binder
-import Whitefoot.StateProof.Measures
+module
+
+public import Whitefoot.StateProof.Header.JoinedLocations
+public import Whitefoot.DescribeProof.ClauseReads.RootsSites
+public import Whitefoot.StateProof.Header.Binder
+public import Whitefoot.StateProof.Measures
 
 /-!
 # The roots a header's and an invariant's state keep (part L8, #2028)
@@ -16,6 +18,9 @@ were (`header_keeps`, `invariant_quiet`).
 The counter of a loop takes its next value from its own root
 (`counter_next`), which the header's state has with the binder.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.RootsLive

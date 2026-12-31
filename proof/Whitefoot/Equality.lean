@@ -1,6 +1,8 @@
-import Whitefoot.Summaries
-import Whitefoot.Float
-import Whitefoot.Scalars
+module
+
+public import Whitefoot.Summaries
+public import Whitefoot.Float
+public import Whitefoot.Scalars
 
 /-!
 # Value equality (OP-16)
@@ -8,6 +10,9 @@ import Whitefoot.Scalars
 Which values a type has (`HasType`), and the one value equality `==` over the
 equality types.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

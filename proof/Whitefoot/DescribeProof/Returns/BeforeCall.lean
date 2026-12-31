@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.Values
-import Whitefoot.StateProof.CallWrites.Observed
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Values
+public import Whitefoot.StateProof.CallWrites.Observed
 
 /-!
 # What the caller's version agrees on before a call
@@ -9,6 +11,9 @@ strict ancestors of the cut still need shape evidence. For a projected
 parameter the cut is an ordinal in the original capture, even when the
 argument was formed by slicing that capture again.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,6 +1,11 @@
-import Whitefoot.SafetyProof.LaunchResources
-import Whitefoot.CallProof.MemberRedirect
-import Whitefoot.OwnProofs.StrandLocal
+module
+
+public import Whitefoot.SafetyProof.LaunchResources
+public import Whitefoot.CallProof.MemberRedirect
+public import Whitefoot.OwnProofs.StrandLocal
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof

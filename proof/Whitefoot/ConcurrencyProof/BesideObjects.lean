@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.CleanupOwned
-import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
-import Whitefoot.ConcurrencyProof.ObjectRoots
-import Whitefoot.ConcurrencyProof.StepHandles
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupOwned
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
+public import Whitefoot.ConcurrencyProof.ObjectRoots
+public import Whitefoot.ConcurrencyProof.StepHandles
 
 /-! # No other context takes up an object created beside a member
 
@@ -20,6 +22,9 @@ So no strand reaches the state of such an object through a statement
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for `OutsideHandles.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace BesideObjects

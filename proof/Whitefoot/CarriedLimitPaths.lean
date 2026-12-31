@@ -1,4 +1,6 @@
-import Whitefoot.CarriedLimitSearch
+module
+
+public import Whitefoot.CarriedLimitSearch
 
 /-!
 # The pruned paths of the limit on carried invariants
@@ -8,6 +10,9 @@ gives the invariants of all of them (`levels_eq`), `completeC` gives the first
 of those from a prefix (`compl_head`), and `overC` decides whether they are
 more than a number (`over_spec`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

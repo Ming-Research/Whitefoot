@@ -1,8 +1,13 @@
-import Whitefoot.SourceLaunches
-import Whitefoot.OpProof.AccumulateOperands
-import Whitefoot.ConcurrencyProof.HandleDelivery
+module
+
+public import Whitefoot.SourceLaunches
+public import Whitefoot.OpProof.AccumulateOperands
+public import Whitefoot.ConcurrencyProof.HandleDelivery
 
 /-! # Handle origins in reductions read from a source [PAR-4] -/
+
+@[expose] public section
+
 
 namespace Kernel
 

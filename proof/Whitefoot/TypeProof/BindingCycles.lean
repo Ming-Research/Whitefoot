@@ -1,12 +1,17 @@
-import Whitefoot.TypeProof.WrittenCycles
-import Whitefoot.Modules.Acyclic
-import Whitefoot.TypeProof.Names
+module
+
+public import Whitefoot.TypeProof.WrittenCycles
+public import Whitefoot.Modules.Acyclic
+public import Whitefoot.TypeProof.Names
 
 /-! # FN-3 condition 7
 
 A reported cycle starts with an edge, even when it returns immediately.
 Only the direction from a written walk to a report needs to know that
 a walk returning to its module never left it. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3.BindingCycles
@@ -19,7 +24,7 @@ variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m n : ModId} {sc :
 
 /-! ## The written edges -/
 
-private abbrev named (sc : NameScope) (s : Site) (w : TyW) : List DeclRef :=
+abbrev named (sc : NameScope) (s : Site) (w : TyW) : List DeclRef :=
   w.filterMap fun
     | .name q 0 =>
       match lookup sc (groupUse q none s) with
@@ -146,18 +151,18 @@ private theorem walk_along (res : LookupExtendsResolve) (hm : m ∈ p.unitModule
 
 /-! ## The module's search graph -/
 
-private abbrev Rows := List (NameScope × DeclView)
+abbrev Rows := List (NameScope × DeclView)
 
-private abbrev rows (pr : Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Rows :=
+abbrev rows (pr : Params) (l3 : L3Params) (p : Modules.Program) (m : ModId) : Rows :=
   (moduleDecls p m).map fun (f, d) => (NameScope.of pr l3 p m f d, d)
 
-private abbrev refOf (sc : NameScope) (d : DeclView) := DeclRef.decl sc.m d.name
+abbrev refOf (sc : NameScope) (d : DeclView) := DeclRef.decl sc.m d.name
 
-private abbrev deps (ds : Rows) (x : DeclRef) : List DeclRef :=
+abbrev deps (ds : Rows) (x : DeclRef) : List DeclRef :=
   ((ds.find? fun (sc, d) => d.kind == .binding && refOf sc d == x).map
     fun (sc, d) => bindingDeps sc d).getD []
 
-private abbrev keys (ds : Rows) := ds.map fun (sc,d) => refOf sc d
+abbrev keys (ds : Rows) := ds.map fun (sc,d) => refOf sc d
 
 private theorem binding_kind {k : Modules.DeclKind} (h : (k == .binding) = true) :
     k = .binding := by
@@ -217,7 +222,7 @@ private theorem mem_of_step (unique : Modules.InventoryOnce p m) {a : String}
     cases eq
     exact deps_iff.mpr edge
 
-private abbrev Edge (ds : Rows) (x y : DeclRef) := y ∈ deps ds x
+abbrev Edge (ds : Rows) (x y : DeclRef) := y ∈ deps ds x
 
 /-- The first edge and every subsequent edge of a return are visible
 to the search in the module of the start. -/
@@ -245,17 +250,17 @@ private theorem local_return (res : LookupExtendsResolve) (acyclic : Modules.Acc
 
 /-! ## One breadth-first round -/
 
-private abbrev Paths := List (List DeclRef)
+abbrev Paths := List (List DeclRef)
 
-private abbrev extend (ds : Rows) (seen : List DeclRef) (ps : Paths) : Paths :=
+abbrev extend (ds : Rows) (seen : List DeclRef) (ps : Paths) : Paths :=
   ps.flatMap fun path =>
     ((path.head?.map (deps ds)).getD []).filterMap fun z =>
       if seen.contains z then none else some (z :: path)
 
-private abbrev keep (acc : Paths) (path : List DeclRef) : Paths :=
+abbrev keep (acc : Paths) (path : List DeclRef) : Paths :=
   if acc.any (·.head? == path.head?) then acc else acc ++ [path]
 
-private abbrev heads (ps : Paths) := ps.filterMap (·.head?)
+abbrev heads (ps : Paths) := ps.filterMap (·.head?)
 
 variable {ds : Rows} {ps : Paths} {seen path : List DeclRef}
 
@@ -297,7 +302,7 @@ private theorem keep_heads {acc : Paths} (h : x ∈ heads acc ∨ x ∈ heads ps
         · exact List.mem_filterMap.mpr ⟨_, List.mem_append.mpr (.inr List.mem_cons_self), eq⟩
       · exact .inr (List.mem_filterMap.mpr ⟨p, later, eq⟩)
 
-private abbrev fresh (ds : Rows) (seen : List DeclRef) (ps : Paths) :=
+abbrev fresh (ds : Rows) (seen : List DeclRef) (ps : Paths) :=
   (extend ds seen ps).foldl keep []
 
 private theorem discover (hx : x ∈ heads ps) (e : Edge ds x y) (new : y ∉ seen) :
@@ -319,7 +324,7 @@ private theorem snoc {step : DeclRef → DeclRef → Prop}
     exact ⟨e, rfl⟩
   | cons a path ih => exact ⟨h.1, ih h.2⟩
 
-private def Sound (step : DeclRef → DeclRef → Prop) (start : DeclRef) (ps : Paths) : Prop :=
+def Sound (step : DeclRef → DeclRef → Prop) (start : DeclRef) (ps : Paths) : Prop :=
   ∀ p ∈ ps, ∃ x, p.head? = some x ∧ Route step x start p.reverse
 
 private theorem advance (hm : m ∈ p.unitModules)
@@ -365,7 +370,7 @@ private theorem search_sound (hm : m ∈ p.unitModules) (fuel : Nat)
 
 /-! ## A return cannot be missed -/
 
-private abbrev Avoid (step : DeclRef → DeclRef → Prop) (seen : List DeclRef)
+abbrev Avoid (step : DeclRef → DeclRef → Prop) (seen : List DeclRef)
     (x y : DeclRef) := step x y ∧ y ∉ seen
 
 /-- Cut immediately after the last visit to a listed vertex. -/
@@ -393,7 +398,7 @@ private theorem combine {step : DeclRef → DeclRef → Prop} {more : List DeclR
   | next _ _ _ e _ ih =>
     exact .next _ _ _ ⟨e.1.1, fun h => (List.mem_append.mp h).elim e.1.2 e.2⟩ ih
 
-private def unseen (xs seen : List DeclRef) := xs.filter fun r => !seen.contains r
+def unseen (xs seen : List DeclRef) := xs.filter fun r => !seen.contains r
 
 private theorem decrease {more xs : List DeclRef} (mem : y ∈ xs) (old : y ∉ seen)
     (new : y ∈ more) : (unseen xs (seen ++ more)).length < (unseen xs seen).length := by
@@ -455,7 +460,7 @@ private theorem search_complete (last : start ∈ keys ds) (fuel : Nat)
 
 /-! ## Reports in declaration order -/
 
-private abbrev search (ds : Rows) (start : DeclRef) :=
+abbrev search (ds : Rows) (start : DeclRef) :=
   let succ := (deps ds start).eraseDups
   bindingCycle (deps ds) start (ds.length + 1) (succ.map ([·])) succ
 
@@ -478,7 +483,7 @@ private theorem sound (hm : m ∈ p.unitModules)
   obtain ⟨r, hr, rfl⟩ := List.mem_map.mp mem
   exact ⟨r, rfl, step_of_mem hm (List.mem_eraseDups.mp hr), rfl⟩
 
-private abbrev report (ds : Rows) (row : NameScope × DeclView) : Option Staged :=
+abbrev report (ds : Rows) (row : NameScope × DeclView) : Option Staged :=
   let (sc, d) := row
   if d.kind == .binding then
     (search ds (refOf sc d)).map fun cycle =>

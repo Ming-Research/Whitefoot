@@ -1,12 +1,17 @@
-import Whitefoot.DescribeProof.ReferentVersions.PointOperands
-import Whitefoot.DescribeProof.ReferentVersions.RunSupport
-import Whitefoot.DescribeProof.HeldReferences.Steps
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.PointOperands
+public import Whitefoot.DescribeProof.ReferentVersions.RunSupport
+public import Whitefoot.DescribeProof.HeldReferences.Steps
 
 /-! # Reference operands along the symbolic run
 
 The induction uses the place map and join choices, even for a step by
 another strand. A store agreement is used only at a predecessor supplied
 by the definition of the input predicate. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

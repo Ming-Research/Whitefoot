@@ -1,13 +1,18 @@
-import Whitefoot.TypeProof.InstanceChecks
-import Whitefoot.TypeProof.ModuleFields
-import Whitefoot.TypeProof.ModuleReports
-import Whitefoot.TypeProof.PartsWalk
+module
+
+public import Whitefoot.TypeProof.InstanceChecks
+public import Whitefoot.TypeProof.ModuleFields
+public import Whitefoot.TypeProof.ModuleReports
+public import Whitefoot.TypeProof.PartsWalk
 
 /-! # Reading the function instances of an entry (L3, piece 14.4)
 
 The header orders all three kinds of arguments. The key stores the types
 and constants separately from the callbacks, with the types first.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

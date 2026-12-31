@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowControl
-import Whitefoot.OwnProofs.StateHeld
+module
+
+public import Whitefoot.OwnProofs.RowControl
+public import Whitefoot.OwnProofs.StateHeld
 
 /-!
 # Part L4: the steps that join strands and that begin and end an atomic statement (#1799)
@@ -20,6 +22,9 @@ writes the store after its row.
   completion ends the references into the object's state, and none of those the
   strand's frames hold valid is one (`ended_unused`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowControl

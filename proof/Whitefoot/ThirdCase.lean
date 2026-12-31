@@ -1,7 +1,13 @@
-import Whitefoot.FirstCase
+module
+
+public meta import Whitefoot.FirstCase
+public import Whitefoot.FirstCase
 
 /-! The heap program's literal source and parse tree. The case runner compares
 both with the program on disk, including on a restored build. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

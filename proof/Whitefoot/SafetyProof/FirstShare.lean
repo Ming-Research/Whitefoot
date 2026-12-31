@@ -1,7 +1,12 @@
-import Whitefoot.SourceRowsProof
-import Whitefoot.MemberRowsProof
-import Whitefoot.ConcurrencyProof.StepHandles
-import Whitefoot.OwnProofs.CutRow
+module
+
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.MemberRowsProof
+public import Whitefoot.ConcurrencyProof.StepHandles
+public import Whitefoot.OwnProofs.CutRow
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 
@@ -13,14 +18,14 @@ def ObjectTarget (pt : SourcePt) (act : ActId) : Control SourcePt → Prop
 
 namespace ShareRead
 
-private def Needs (home : String → ActId) (has : ObjId → Prop) : Control SourcePt → Prop
+def Needs (home : String → ActId) (has : ObjId → Prop) : Control SourcePt → Prop
   | .share o d _ => has o ∧ ∃ x, d = Place.binding (home x) x
   | .create _ _ _ d _ => ∃ x, d = Place.binding (home x) x
   | _ => True
 
 /-- On a path to a share, operand evaluation may consume but cannot
 install the handle. The selecting read supplies the exact object. -/
-private inductive Before (home : String → ActId) : Row SourcePt → Prop
+inductive Before (home : String → ActId) : Row SourcePt → Prop
   | apart {row} : RowFinishes (Needs home fun _ => False) row → Before home row
   | read (p : Place) (k : Held → Row SourcePt) : (∀ h, Before home (k h)) → Before home (.read p k)
   | consume (p : Place) (k : Held → Row SourcePt) {mark : Bool} :
@@ -49,7 +54,7 @@ private theorem atom {prm : RowParams} {src : Source} {act : ActId} {scope : Lis
     Before (fun _ => act) (withAtom prm src act scope fuel a fun h => op.apply h (Place.binding act x) n) :=
   ((related fun _ => act).operands prm src act scope fuel).1 a _ (fun h => op.apply h (Place.binding act x) n) (fun h => object op h act x n)
 
-private abbrev Quiet (act : ActId) := RowFinishes (Needs (fun _ => act) fun _ => False)
+abbrev Quiet (act : ActId) := RowFinishes (Needs (fun _ => act) fun _ => False)
 
 private theorem hold (mk : SourcePt → List Passed → SourcePt) (prm : RowParams) (src : Source)
     (pt : SourcePt) (act : ActId) (pi : PosInfo) (m : PartMove) (second : Nat) :
@@ -172,7 +177,7 @@ private theorem member (w : MemberAt) (act : ActId) {row : Row SourcePt}
   | select p k ends =>
     exact .select _ _ fun h => w.row_finishes act (relocate w act) (ends h)
 
-private abbrev Located (pt : SourcePt) (act : ActId) (row : Row SourcePt) : Prop :=
+abbrev Located (pt : SourcePt) (act : ActId) (row : Row SourcePt) : Prop :=
   Before (fun _ => act) row ∨ ∃ w : MemberAt, pt.caller = some (.member w) ∧ Before (w.home act) row
 
 private theorem atPoint (c : SiteCode) (pt : SourcePt) (act : ActId) :

@@ -1,7 +1,9 @@
-import Whitefoot.CallProof.StrandTurns
-import Whitefoot.CallProof.Standing
-import Whitefoot.ConcurrencyProof.LateSteps
-import Whitefoot.ConcurrencyProof.MemberStands
+module
+
+public import Whitefoot.CallProof.StrandTurns
+public import Whitefoot.CallProof.Standing
+public import Whitefoot.ConcurrencyProof.LateSteps
+public import Whitefoot.ConcurrencyProof.MemberStands
 
 /-! # Where a strand's later steps write and release was named by an earlier control (#2158)
 
@@ -15,6 +17,9 @@ destinations of an activation that a step begins.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

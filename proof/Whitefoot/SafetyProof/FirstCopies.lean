@@ -1,16 +1,21 @@
-import Whitefoot.ConcurrencyProof.SerialFirst
-import Whitefoot.ConcurrencyProof.MemberBeside
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.SourceLaunches
-import Whitefoot.PremiseFormsProof
-import Whitefoot.ConcurrencyProof.JoinLaunch
+module
+
+public import Whitefoot.ConcurrencyProof.SerialFirst
+public import Whitefoot.ConcurrencyProof.MemberBeside
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.SerialJoins
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.SourceLaunches
+public import Whitefoot.PremiseFormsProof
+public import Whitefoot.ConcurrencyProof.JoinLaunch
 
 /-! An active strand can still use every inherited copy. The member
 that installed it is waiting for this branch or is the strand itself.
 Track that member's first frame without assuming member safety. -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open StrandOrder SerialFirst
@@ -20,11 +25,11 @@ namespace CopyFrame
 variable {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
   {src : StepSource} {s t : StrandId} {x y : Strand SourcePt}
 
-private def OwnerAt (m : Machine SourcePt) (t : StrandId) (p : Place) : Prop :=
+def OwnerAt (m : Machine SourcePt) (t : StrandId) (p : Place) : Prop :=
   ∃ s z k i, p = copyPlace (s, 0) i ∧ Under m s t ∧ m.strand? s = some z ∧
     z.member = true ∧ (s, k) ∈ m.members ∧ bottom z.frames = some (s, 0)
 
-private def Tracked (m : Machine SourcePt) : Prop :=
+def Tracked (m : Machine SourcePt) : Prop :=
   ∀ t z, m.strand? t = some z → z.completed = false → ∀ e ∈ z.redirect, OwnerAt m t e.2
 
 private theorem climb (keep : MemberBeside.Keeps m n) (h : Under m s t) : Under n s t := by

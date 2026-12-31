@@ -1,9 +1,14 @@
-import Whitefoot.SafetyProof.SourceFirst
-import Whitefoot.ConcurrencyProof.Redirects
-import Whitefoot.CallProof.CopyOrigins
-import Whitefoot.OwnProofs.HostLands
-import Whitefoot.OwnProofs.CallFill
-import Whitefoot.OwnProofs.CallWaits
+module
+
+public import Whitefoot.SafetyProof.SourceFirst
+public import Whitefoot.ConcurrencyProof.Redirects
+public import Whitefoot.CallProof.CopyOrigins
+public import Whitefoot.OwnProofs.HostLands
+public import Whitefoot.OwnProofs.CallFill
+public import Whitefoot.OwnProofs.CallWaits
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 

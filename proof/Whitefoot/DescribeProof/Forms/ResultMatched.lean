@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.ValueMatched
+module
+
+public import Whitefoot.DescribeProof.Forms.ValueMatched
 
 /-!
 # A match on a value a call returned (part L8, #2122)
@@ -8,6 +10,9 @@ value out of the slot the return put it in, and dispatches on it as a match on a
 held value does (`value_dispatched`). From there on the row's store has nothing
 in the slot, which no act names.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

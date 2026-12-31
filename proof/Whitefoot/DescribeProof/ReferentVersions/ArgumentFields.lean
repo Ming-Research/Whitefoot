@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
 
 /-! # Static steps of the window's argument (#2263)
 
@@ -6,23 +8,26 @@ The caller may end its write before the first index, and a window part
 contributes no static step. The physical prefix needs field and payload
 offsets only. In particular an empty window needs no element witness. -/
 
+@[expose] public section
+
+
 namespace Kernel.ReferentVersions
 
 open StateProof StateProof.CallWrites StateProof.Extend
 
-private def observedStep : ObservationStep → Option RStep
+def observedStep : ObservationStep → Option RStep
   | .field f => some (.field f)
   | .payload v f => some (.payload v f)
   | .measure m => some (.measure m)
   | _ => none
 
-private def declaredStatic : Option DeclaredStep → Option RStep
+def declaredStatic : Option DeclaredStep → Option RStep
   | some (.inl (.field f)) => some (.field f)
   | some (.inl (.payload v f)) => some (.payload v f)
   | some (.inr (.measure m)) => some (.measure m)
   | _ => none
 
-private def initialSteps : List (Option RStep) → List RStep
+def initialSteps : List (Option RStep) → List RStep
   | some step :: rest => step :: initialSteps rest
   | _ => []
 

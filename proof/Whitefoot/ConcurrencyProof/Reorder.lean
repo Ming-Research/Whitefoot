@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.CleanupSteps
-import Whitefoot.ConcurrencyProof.ReorderOrders
-import Whitefoot.ConcurrencyProof.ReorderRuns
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupSteps
+public import Whitefoot.ConcurrencyProof.ReorderOrders
+public import Whitefoot.ConcurrencyProof.ReorderRuns
 
 /-!
 # An overlapped execution rearranged into a serial one and late steps (#1870)
@@ -24,6 +26,9 @@ of its effects and then what is left of the inputs' (`reordered`).
 `cleanupPremises_of` gives what `CleanupTransfers` takes of an execution from
 what the pieces take (`TakenFaithful`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

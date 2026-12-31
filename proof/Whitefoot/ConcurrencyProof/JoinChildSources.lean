@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.JoinSiblingsApart
-import Whitefoot.ConcurrencyProof.JoinChildWalk
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+public import Whitefoot.ConcurrencyProof.JoinChildWalk
 
 /-! # Where a child's accesses lie over its isolated run (#1595, #1644)
 
@@ -40,6 +42,9 @@ premise of `memberJoinInputs_of` in `JoinInputs.lean` and of
   an object the launch does not have. An object the starter's holding names stays alive over the run,
   so no cleanup releases its state.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

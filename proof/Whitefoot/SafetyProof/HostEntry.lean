@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.EntryRecords
-import Whitefoot.OwnStatements
-import Whitefoot.StartTyped
-import Whitefoot.SafetyProof.SourceBirth
-import Whitefoot.SafetyProof.LaunchInputs
-import Whitefoot.OwnProofs.CallEntry
+module
+
+public import Whitefoot.DescribeProof.EntryRecords
+public import Whitefoot.OwnStatements
+public import Whitefoot.StartTyped
+public import Whitefoot.SafetyProof.SourceBirth
+public import Whitefoot.SafetyProof.LaunchInputs
+public import Whitefoot.OwnProofs.CallEntry
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 
@@ -154,7 +159,7 @@ end Kernel.MemberEntry
 namespace Kernel.MemberEntry
 open CallProof
 
-private def Ranged (args : Launch.Args) : Prop :=
+def Ranged (args : Launch.Args) : Prop :=
   ∀ x ∈ args, ∀ r : Root, rangeHeldOk (r, x.2) = true
 
 private theorem launchArgsRanged {prm : RowParams} {src : Source} {s : SourceSite}

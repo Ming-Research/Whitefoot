@@ -1,8 +1,13 @@
-import Whitefoot.SafetyProof.FirstControl
-import Whitefoot.SafetyProof.LaunchCopies
-import Whitefoot.CallProof.Standing
-import Whitefoot.SourceNames
-import Whitefoot.PremiseFormsProof
+module
+
+public import Whitefoot.SafetyProof.FirstControl
+public import Whitefoot.SafetyProof.LaunchCopies
+public import Whitefoot.CallProof.Standing
+public import Whitefoot.SourceNames
+public import Whitefoot.PremiseFormsProof
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof

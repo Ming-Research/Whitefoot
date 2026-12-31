@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberTracking
-import Whitefoot.DescribeProof.WaysKept.HostEvents
-import Whitefoot.DescribeProof.WaysKept.Written
-import Whitefoot.DescribeProof.HeldReferences.ReturnTags
-import Whitefoot.DescribeProof.HeldReferences.CallVersions
-import Whitefoot.DescribeProof.HeldReferences.Standing
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberTracking
+public import Whitefoot.DescribeProof.WaysKept.HostEvents
+public import Whitefoot.DescribeProof.WaysKept.Written
+public import Whitefoot.DescribeProof.HeldReferences.ReturnTags
+public import Whitefoot.DescribeProof.HeldReferences.CallVersions
+public import Whitefoot.DescribeProof.HeldReferences.Standing
 
 /-!
 # References that survive a call
@@ -12,6 +14,9 @@ Only bindings cross the call. Both lists of acts are transfers of the
 program, but the second starts with the result name alone. The store
 and the valuation for that transfer come from the actual return.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

@@ -1,8 +1,13 @@
-import Whitefoot.ReadProgram.BinaryResult
-import Whitefoot.ReadProgram.Parallel
-import Whitefoot.ReadProgram.ForwardReading
+module
+
+public import Whitefoot.ReadProgram.BinaryResult
+public import Whitefoot.ReadProgram.Parallel
+public import Whitefoot.ReadProgram.ForwardReading
 
 /-! # Reading the rows after the ownership walk has supplied releases -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 local instance releasedDecEq : DecidableEq Ty := Ty.decEq

@@ -1,6 +1,8 @@
-import Whitefoot.Modules.Selection
-import Whitefoot.TypeProof.Interfaces
-import Whitefoot.TypeProof.ReadCongruence
+module
+
+public import Whitefoot.Modules.Selection
+public import Whitefoot.TypeProof.Interfaces
+public import Whitefoot.TypeProof.ReadCongruence
 
 /-!
 # A module's restricted input is a function of its comparison view (#1556)
@@ -11,6 +13,9 @@ lies in the closure scope, whose interface records the view holds. No
 premise on the records is needed: missing records, repeated keys and
 unformed graphs are covered.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

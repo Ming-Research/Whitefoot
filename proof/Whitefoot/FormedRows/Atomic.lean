@@ -1,6 +1,11 @@
-import Whitefoot.FormedRows.Expressions
+module
+
+public import Whitefoot.FormedRows.Expressions
 
 /-! # The target and test of an atomic statement -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

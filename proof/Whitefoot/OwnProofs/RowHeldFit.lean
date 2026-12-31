@@ -1,18 +1,20 @@
-import Whitefoot.OwnProofs.CallFill
-import Whitefoot.OwnProofs.CopiedTarget
-import Whitefoot.OwnProofs.RowEditAccess
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.OwnProofs.RowEstablished
-import Whitefoot.OwnProofs.ValidRootsLive
-import Whitefoot.OwnProofs.ConstantsKept
-import Whitefoot.OwnProofs.RowEntries
-import Whitefoot.OwnProofs.RowEntriesApart
-import Whitefoot.OwnProofs.RowEntriesTyped
-import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.RowEntryHolder
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.OwnProofs.StackOrder
-import Whitefoot.OwnProofs.RowLastBinding
+module
+
+public import Whitefoot.OwnProofs.CallFill
+public import Whitefoot.OwnProofs.CopiedTarget
+public import Whitefoot.OwnProofs.RowEditAccess
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.OwnProofs.RowEstablished
+public import Whitefoot.OwnProofs.ValidRootsLive
+public import Whitefoot.OwnProofs.ConstantsKept
+public import Whitefoot.OwnProofs.RowEntries
+public import Whitefoot.OwnProofs.RowEntriesApart
+public import Whitefoot.OwnProofs.RowEntriesTyped
+public import Whitefoot.OwnProofs.RowOwners
+public import Whitefoot.OwnProofs.RowEntryHolder
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.RowLastBinding
 
 /-!
 # The shape of what a valid reference selects at a row's end (L4, block D, part 6c2d)
@@ -41,6 +43,9 @@ the storage's fit requires its slots component to hold an aggregate, and a
 pending destination is a binding, holds nothing or is a copied update target
 (`RowOwners.dest_holds`), which is at no slots component (`copied_slots`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowHeldFit

@@ -1,8 +1,13 @@
-import Whitefoot.ConcurrencyProof.MemberSharedHandles
-import Whitefoot.ConcurrencyProof.FrameSample
-import Whitefoot.OwnProofs.CallWaits
-import Whitefoot.SafetyProof.SourceBirth
-import Whitefoot.SafetyProof.MemberOccurrence
+module
+
+public import Whitefoot.ConcurrencyProof.MemberSharedHandles
+public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.SafetyProof.SourceBirth
+public import Whitefoot.SafetyProof.MemberOccurrence
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof
@@ -181,7 +186,7 @@ theorem ReadyAt.write {P : Type} {r : StrandReach} {place : Place} {v : Held} {t
 
 /-- The actual prefix keeps bindings in live activations. A successful
 lookup therefore also proves existence below a changed root. -/
-private theorem Edge.placeAt (edge : Edge code env J views m u b s y k)
+theorem Edge.placeAt (edge : Edge code env J views m u b s y k)
     {row : Row SourcePt} {t : Store} {events : List RowEvent}
     (path : RowPrefix child.reach (Code.rowAt code f.point f.act) b.store row t events)
     {dest : Place} {h : Held} (value : t.get? dest = some h) :

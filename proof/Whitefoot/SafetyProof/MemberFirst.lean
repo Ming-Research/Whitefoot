@@ -1,8 +1,13 @@
-import Whitefoot.SafetyProof.MemberEntry
-import Whitefoot.OwnProofs.FirstAccess
-import Whitefoot.OwnProofs.CutRow
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.SerialMemberCalls
+module
+
+public import Whitefoot.SafetyProof.MemberEntry
+public import Whitefoot.OwnProofs.FirstAccess
+public import Whitefoot.OwnProofs.CutRow
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.SerialMemberCalls
+
+@[expose] public section
+
 
 namespace Kernel
 

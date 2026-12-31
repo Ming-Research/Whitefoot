@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.Entries
-import Whitefoot.DescribeProof.Expressions.StaysFound
+module
+
+public import Whitefoot.DescribeProof.Expressions.Entries
+public import Whitefoot.DescribeProof.Expressions.StaysFound
 
 /-!
 # References formed at a place a walk has found (part L8, #2181)
@@ -21,6 +23,9 @@ Each also says the key sets the reference carries, and that the act is taken exa
 where they are those [REF-2] gives: those its root's paths are selected through
 (`rootKeys`), or those of the reference it is formed through.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

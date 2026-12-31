@@ -1,5 +1,10 @@
-import Whitefoot.SafetyProof.HostBindings
-import Whitefoot.MemberRows
+module
+
+public import Whitefoot.SafetyProof.HostBindings
+public import Whitefoot.MemberRows
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry.HostRelocation
 

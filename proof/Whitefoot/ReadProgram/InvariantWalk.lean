@@ -1,8 +1,13 @@
-import Whitefoot.ReadProgram.InvariantConstruction
+module
+
+public import Whitefoot.ReadProgram.InvariantConstruction
 
 /-! Reconstruct the result of rewriting each subtree of a nominal
 declaration. Clause context matters because a whole constant read in an
 ordinary expression can be replaced by a literal. -/
+
+@[expose] public section
+
 namespace Kernel.ReadProgram.Declarations.Transfer
 open ReadRecords DeliveryProof
 

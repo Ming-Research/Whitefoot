@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.InvariantRewrite
-import Whitefoot.DescribeProof.Forms.Params
+module
+
+public import Whitefoot.ReadProgram.InvariantRewrite
+public import Whitefoot.DescribeProof.Forms.Params
 /-! A rewritten type path can become a single type name. Both `type`
 and an interface parameter have an alternative for the shorter spelling. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations.Transfer
 open DeliveryProof ReadRecords Ebnf

@@ -1,6 +1,8 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.LaunchPlaces
-import Whitefoot.ViewsAgree
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.LaunchPlaces
+public import Whitefoot.ViewsAgree
 
 /-!
 # What the members of an overlapped run leave each other [PAR-1, EFF-5]
@@ -19,6 +21,9 @@ in the launch's store as the member's own path does (`Loc.ReadsAs`). What a
 contract reads is no access of the view, so the statement speaks of the
 parameters the callee's row names (`ParamKept`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,10 @@
-import Whitefoot.DescribeProof.PassedEntry
-import Whitefoot.SuppliedConditions
+module
+
+public import Whitefoot.DescribeProof.PassedEntry
+public import Whitefoot.SuppliedConditions
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 
@@ -7,7 +12,7 @@ variable {σ : StateSetting}
 
 /-- The extra entry bindings come after the actual parameters. Keep the
 lookup valid for any such suffix, even when the selected range is empty. -/
-private def BoundRefs (ps : List (String × PassMode)) (xs : List (String × Held))
+def BoundRefs (ps : List (String × PassMode)) (xs : List (String × Held))
     (params : List (RootEntry σ.toRelSetting)) : Prop :=
   ∀ x ∈ referencesOf ps, ∃ e ∈ params, e.name = x ∧ e.held.targets.isSome = true ∧
     params.find? (·.name == x) = some e ∧ ∀ rest, (xs ++ rest).lookup x = some e.held

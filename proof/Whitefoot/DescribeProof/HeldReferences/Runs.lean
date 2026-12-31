@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Runs
+module
+
+public import Whitefoot.DescribeProof.Runs
 
 /-!
 # What a run that reads an execution keeps
@@ -10,6 +12,9 @@ reaches, under each valuation the run admits there that the state covers it unde
 (`standing_keeps`). What the references of an activation select and what they refer to
 are two uses of it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

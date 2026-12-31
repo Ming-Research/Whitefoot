@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.Expressions.InstanceGiven
-import Whitefoot.SafetyProof.HostRelocation
-import Whitefoot.SafetyProof.HostDestinations
+module
+
+public import Whitefoot.DescribeProof.Expressions.InstanceGiven
+public import Whitefoot.SafetyProof.HostRelocation
+public import Whitefoot.SafetyProof.HostDestinations
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof

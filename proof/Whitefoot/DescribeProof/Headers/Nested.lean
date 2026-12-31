@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Headers.Carry
+module
+
+public import Whitefoot.DescribeProof.Headers.Carry
 
 /-!
 # Induction through nested loop visits (part L8, #2265)
@@ -7,6 +9,9 @@ At a point of an inner loop, remember a stretch from its header with the
 induction hypothesis at that visit. This gives the hypothesis needed at an
 inner back edge, without assuming anything about later iterations.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

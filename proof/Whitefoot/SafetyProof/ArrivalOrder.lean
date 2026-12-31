@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.WholeRuns
-import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.SafetyProof.SequentialArrivals
+module
+
+public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.SafetyProof.SequentialArrivals
 
 /-!
 # The order of a step, from the counts had on arrival
@@ -18,6 +20,9 @@ its rows.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L4's relation, part L12's order and part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

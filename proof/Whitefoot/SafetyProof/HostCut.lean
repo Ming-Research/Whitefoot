@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.RowCalls
-import Whitefoot.DescribeProof.Expressions.InstanceGiven
-import Whitefoot.MemberRowsProof
-import Whitefoot.OwnProofs.CutRow
+module
+
+public import Whitefoot.DescribeProof.RowCalls
+public import Whitefoot.DescribeProof.Expressions.InstanceGiven
+public import Whitefoot.MemberRowsProof
+public import Whitefoot.OwnProofs.CutRow
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 
