@@ -1244,7 +1244,7 @@ theorem heldMeasures_true (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hs
   unfold heldMeasures
   dsimp only
   cases walk : measureClosure (heldMeasureVisit σ base) (measureWork σ base (measuresIn ts)) [] (measuresIn ts) with
-  | error _ => exact ⟨InScope.of_all hbs fun _ _ mem => by cases mem, fun _ mem => by cases mem⟩
+  | error _ => exact ⟨InScope.of_all hbs (fun _ _ mem => by cases mem), fun _ mem => by cases mem⟩
   | ok visits =>
     have valid := closure_valued (visit := heldMeasureVisit σ base)
         (fun p => TermKept (Backed f us) (.measure p.1 p.2)) steps _ _ _ _ walk fun p hp => by
@@ -1356,7 +1356,7 @@ theorem heldIn_known (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : 
   | s :: ss, hs, hk, hh => by
     have ks := hk s List.mem_cons_self
     refine heldIn_known laws hm hsrc hask ss _ (fun a ha => hk a (List.mem_cons_of_mem _ ha)) ?_
-    have top : ScopeKept (Backed f us) [] [] := ⟨fun _ h => by cases h, fun _ h => by cases h⟩
+    have top : ScopeKept (Backed f us) [] [] := ⟨(fun _ h => by cases h), fun _ h => by cases h⟩
     cases s with
     | rel r => exact hh.append (heldOf_known laws hm hsrc (hask hs hh) top trivial _ ks.terms)
     | range c =>

@@ -587,7 +587,7 @@ theorem derives_counted_sound (laws : StateLaws σ) : DerivesCountedSound σ der
       have kept : TermKept (Backed f (t.readUses [])) t := termKept_of (sources_kept hs)
       obtain ⟨x, hx⟩ := heldValue_val laws hm hs
         (asks_sound laws hm hs hfold (fun u hu => by cases hu) fun p hp => by cases hp) (bs := []) (gs := [])
-        ⟨fun _ h => by cases h, fun _ h => by cases h⟩ trivial kept h1 fun _ hx => by cases hx
+        ⟨(fun _ h => by cases h), fun _ h => by cases h⟩ trivial kept h1 fun _ hx => by cases hx
       exact defined_of_val hx
   | scopedDefined p i bs t =>
     have h1 := derivesHeld_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h

@@ -767,7 +767,7 @@ theorem lenBelow_kept {ty : σ.Ty} {t : Term} (hs : Solid L t.norm) :
   split
   · next l hl =>
     obtain ⟨b, s, z, rfl⟩ := fixedLen_lit hl
-    exact ⟨fun r hr => by cases hr, lit_kept _ _ _⟩
+    exact ⟨fun _ hr => absurd hr List.not_mem_nil, lit_kept _ _ _⟩
   · exact ⟨fun r hr => by
       rw [List.mem_singleton.1 hr]
       exact paired_kept k k, k⟩
@@ -822,7 +822,8 @@ theorem distinctTerms_mem {t : Term} {ts : List Term} (h : t ∈ distinctTerms t
     | cons a ts ih =>
       intro acc h
       rcases ih _ h with h | h
-      · split at h
+      · dsimp only at h
+        split at h
         · exact Or.inl h
         · rcases List.mem_append.1 h with h | h
           · exact Or.inl h

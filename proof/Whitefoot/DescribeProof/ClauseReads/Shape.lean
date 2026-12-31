@@ -283,7 +283,7 @@ theorem available_elsewhere (laws : StateLaws σ) {f : RelFrame σ.toRelSetting}
   | none =>
     rw [sel] at available
     unfold ReadUse.available
-    simp only [sel]
+    simp only
     refine ⟨?_, available.2⟩
     have read := available.1
     unfold readHolds at read ⊢
@@ -300,17 +300,16 @@ theorem available_elsewhere (laws : StateLaws σ) {f : RelFrame σ.toRelSetting}
   | some early =>
     rw [sel] at available
     obtain ⟨e, ty, w, root, live, ref, content, shape, _⟩ := available
-    have chosen : ({ u with scope, term } : ReadUse).selection = some early := sel
     cases held : e.held with
     | owned =>
       rw [held] at content
       cases content
     | ref p ks =>
       rw [held] at content shape
-      exact available_place (f := { f with history := h }) laws chosen root (keep e root live) ref held content (typed_of_typedHeld shape)
+      exact available_place (f := { f with history := h }) laws rfl root (keep e root live) ref held content (typed_of_typedHeld shape)
     | range b es ks =>
       rw [held] at shape
-      exact available_range (f := { f with history := h }) laws chosen root (keep e root live) ref held shape.1 shape.2.1 shape.2.2.1 shape.2.2.2
+      exact available_range (f := { f with history := h }) laws rfl root (keep e root live) ref held shape.1 shape.2.1 shape.2.2.1 shape.2.2.2
 
 /-- What a valid reference selects does not depend on which history has it
 valid. -/
