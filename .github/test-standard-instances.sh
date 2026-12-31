@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Exercise the actual default checker on isolated, separately compiled roots.
 set -euo pipefail
-root=$(git rev-parse --show-toplevel)
+root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 cp "$root"/proof/{lean-toolchain,StandardAxioms.lean} "$scratch/"
@@ -105,6 +105,7 @@ local instance customEq : Equality := fun a b =>
   match Nat.decEq b a with
   | .isTrue h => .isTrue h.symm
   | .isFalse h => .isFalse (fun k => h k.symm)
+noncomputable def customLt : Decidable ((1 : Nat) < 2) := Classical.propDecidable _
 local instance het : HAdd Box Nat Box := ⟨fun a _ => a⟩
 instance (priority := high) globalBad : BEq Bool := ⟨fun _ _ => false⟩
 instance (priority := low) alsoBad : BEq Bool := ⟨fun _ _ => false⟩
@@ -120,8 +121,13 @@ run_cmd do
 EOF
 reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.generic' \
     'Fixtures Other.indirect' 'Fixtures Other.Wrapped.op' 'Fixtures Other.projected' \
-    'Fixtures Other.nested' 'Fixtures Other.instBEqListString' 'Fixtures Other.customEq' \
-    'Fixtures Other.het HAdd on Nat' 'Fixtures Other.globalBad' 'Fixtures Other.alsoBad' || failed=1
+    'Fixtures Other.nested' 'Fixtures Other.instBEqListString_fixtures BEq on List String' 'Fixtures Other.customEq' \
+    'Fixtures Other.customLt LT.lt on Nat' 'Fixtures Other.het HAdd on Nat' 'Fixtures Other.globalBad' 'Fixtures Other.alsoBad' || failed=1
 grep -F 'restored instance Other.globalBad' result || failed=1
 if grep -F 'registry not restored' result; then exit 1; fi
+echo 'axiom unsupported : False' > Whitefoot.lean
+echo 'def ordinary := (1 : Nat)' > Fixtures.lean
+sed -i.bak '/^run_cmd do/,$d' StandardAxioms.lean
+if build > result 2>&1; then cat result; exit 1; fi
+grep -F 'unsupported depends on [unsupported]' result || { cat result; exit 1; }
 exit "$failed"
