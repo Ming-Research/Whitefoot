@@ -367,7 +367,7 @@ theorem passed_kept {callers : List (Frame P)} {fn' j' : Nat} {store₀ store : 
       refValid (n.afterRow s store evs).trace
         (.binding (g₀.origin, (m₀.counts g₀.origin).acts) (entryName x)) = true := by
   have run₀ := SharesKept.running_of made pending mode stack
-  obtain ⟨fn, i, b₁, n₁, a, out, at'⟩ := SharesKept.at_of made.1 run₀ row
+  obtain ⟨fn, i, b₁, n₁, a, out, at'⟩ := SharesKept.at_of_outside made.1 run₀ row
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans at'.point))
   obtain rfl := Option.some.inj (caller.symm.trans at'.body)
   obtain rfl := Option.some.inj (node.symm.trans at'.atNode)

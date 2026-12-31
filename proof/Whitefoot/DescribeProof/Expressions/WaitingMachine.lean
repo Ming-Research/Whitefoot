@@ -84,7 +84,7 @@ theorem waiting_lookup_at {R : Reader} {w : Witness R} {permits : HostPermits} {
   rw [← code] at path
   have result : (w.realized src env start received).run.result made st f =
       .ok store evs (.atomicBegin o hd next) := ran.row
-  obtain ⟨idx, j, b, node, a, _, at_⟩ := SharesKept.at_of owned run result
+  obtain ⟨idx, j, b, node, a, _, at_⟩ := SharesKept.at_of_outside owned run result
   let d := SharesKept.contextOf owned there.owned.2 run ran.frames result at_
   obtain ⟨_, _, _, last⟩ : ∃ name handle guard, node.evs.getLast? = some (.atomicBegin name handle guard) := by
     have control := at_.control

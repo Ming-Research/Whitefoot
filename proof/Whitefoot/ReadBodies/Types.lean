@@ -60,16 +60,18 @@ def held : MT → Option (Ty × BindMode)
 /-- How a measure is read: the entries a selection reaches are counted by
 their map, a run's elements are its length, and a constant is the type's. The
 page count is no word of the value, and no row reads it. A name that is a
-field of the type is no measure here: its place is the field's [MSR-1]. -/
+field of the type is no measure here: its place is the field's [MSR-1]. Nor is
+a storage's measure where its element type is missing. -/
 def measureOf (I : ChapterInput) (t : Ty) (m : String) : Option MeasureRead :=
   if (I.field (.owned t) m).isSome then none
   else if (I.cells.entryView t).isSome then if m == "len" then some .entries else none
-  else (I.measureCell (.owned t) m).bind fun c =>
+  else if I.measureReady t then (I.measureCell (.owned t) m).bind fun c =>
     match c with
     | .runLen => some .elements
     | .lenConstant | .capConstant => (constCapacityOf t).map .constant
     | .pageCount | .noMeasure => none
     | _ => c.part.map fun i => .word [i]
+  else none
 
 /-- The point and the statement of a declaration's record that a node of its
 body is. -/

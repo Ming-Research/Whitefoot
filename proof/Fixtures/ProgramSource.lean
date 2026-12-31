@@ -262,3 +262,99 @@ def mainText (g : Given) (src : SourceProgram) : Option (List String) :=
   ((unreadSource g entries).map (·.form)) == [.unselectedEntry]
 
 end Kernel.ReadProgram.Fixtures
+
+namespace Kernel.Review2427Third
+
+open ReadProgram ReadProgram.Fixtures
+
+def results (fields vals : String) := bundle ("fn main() -> (" ++ fields ++ ") pure {\n  return " ++ vals ++ ";\n}\n")
+
+end Kernel.Review2427Third
+
+namespace Kernel.DescriptorPrograms
+
+open ReadProgram ReadProgram.Fixtures
+
+def sample (kind expr : String) : SourceProgram := bundle
+  ("fn inspect(s: &" ++ kind ++ "<u64>, i: u64) -> result: unit reads(s) {\n  let r = " ++ expr ++
+   ";\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n")
+
+end Kernel.DescriptorPrograms
+
+namespace Kernel.DescriptorPrograms
+
+open ReadProgram ReadProgram.Fixtures
+
+def programWith (param sel : String) (isPage direct : Bool) := bundle (
+  "fn size(x: " ++ param ++ ") -> result: u64 reads(x) {\n  return x^.len;\n}\n\n" ++
+  "fn main() -> result: u64 pure {\n" ++
+  (if isPage then
+    "  let s = box_paged_new::<u64>(capacity: 2_u64);\n  place_back(window: &s.inner, value: 8_u64);\n"
+   else
+    "  let ns = array_filled::<u64, 2>(value: 3_u64);\n  let s = box_segments_filled::<u64>(lengths: &ns[0_u64..2_u64], value: 7_u64);\n") ++
+  (if direct then "  return size(x: &s.inner" ++ sel ++ ");\n"
+   else "  let r = &s.inner" ++ sel ++ ";\n  return r^.len;\n") ++ "}\n")
+
+def program := programWith "&[u64]"
+
+end Kernel.DescriptorPrograms
+
+namespace Kernel.ReadProgram.Probes
+
+open Fixtures
+
+def small (body : String) := bundle ("fn main() -> result: unit pure {\n  " ++ body ++ "\n  return unit;\n}\n")
+
+def wrapped (v : String) := bundle ("struct Boxed {\n  low: u64;\n}\n\nfn main() -> result: unit pure {\n  let p = Boxed(low: " ++ v ++ ");\n  let Boxed(low: a) = move p;\n  return unit;\n}\n")
+
+def many := bundle "fn main() -> (a: u8, b: u64) pure {\n  return 1_u8, 2_u64;\n}\n"
+
+def segments := bundle "fn inspect(s: &Segments<u64>, i: u64) -> result: unit reads(s) {\n  let r = &s^[i];\n  return unit;\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n"
+
+end Kernel.ReadProgram.Probes
+
+namespace Kernel.Review2424Again
+
+open ReadProgram ReadProgram.Fixtures
+
+def setup (page : Bool) := if page then
+    "  let s = box_paged_new::<u8>(capacity: 5_u64);\n  place_back(window: &s.inner, value: 8_u8);\n  place_back(window: &s.inner, value: 9_u8);\n"
+  else
+    "  let ns = array_filled::<u64, 3>(value: 2_u64);\n  set ns[1_u64] = 0_u64;\n  let s = box_segments_filled::<u8>(lengths: &ns[0_u64..3_u64], value: 7_u8);\n"
+
+def variant (sel : String) (finish : String) (kind := "&[u8]") :=
+  bundle ("fn size(x: " ++ kind ++ ") -> result: u64 reads(x) {\n  return x^.len;\n}\n\nfn main() -> result: u64 pure {\n" ++
+    setup (sel.contains "pages") ++ finish.replace "$" ("&s.inner" ++ sel) ++ "\n}\n")
+
+def vsel := ["[2_u64]",".all",".pages[0_u64]","[1_u64]"]
+
+def direct := "  return size(x: $);"
+
+end Kernel.Review2424Again
+
+namespace Kernel.Review2427Again
+
+open ReadProgram.Fixtures
+
+def generic (ty arg expr : String) := bundle
+  ("fn process<T: Int>(x: T) -> result: T pure {\n  return " ++ expr ++ ";\n}\n\nfn main() -> result: unit pure {\n  let z = process::<" ++ ty ++ ">(x: " ++ arg ++ ");\n  return unit;\n}\n")
+
+end Kernel.Review2427Again
+
+namespace Kernel.Review2427
+
+open ReadProgram.Fixtures
+
+def shadow (first last : String) := bundle ("const x: u8 = 2_u8;\n\nfn main(" ++ first ++ ") -> result: unit pure {\n  " ++ last ++ "\n  return unit;\n}\n")
+
+def canonicalTimes := bundle "fn main() -> result: unit pure {\n  for (i in 2_u64..4_u64) {\n    let x = i * i;\n    let y = i;\n  }\n  return unit;\n}\n"
+
+end Kernel.Review2427
+
+namespace Kernel.Review2427
+
+open ReadProgram ReadProgram.Fixtures
+
+def guarded := bundle "fn main(s: &Segments<u64>, i: u64) -> result: unit reads(s) {\n  if i < s^.len {\n    let r = &s^[i];\n  }\n  return unit;\n}\n"
+
+end Kernel.Review2427

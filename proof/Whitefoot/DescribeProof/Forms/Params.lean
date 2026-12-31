@@ -1,7 +1,7 @@
 module
 
-public import Whitefoot.DescribeProof.Forms.Simple
 public import Whitefoot.ReadTreesProof
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # The names of a function's parameters (part L8, #2025)

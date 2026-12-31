@@ -4,8 +4,8 @@ public import Whitefoot.CallProof.ExecutionEnd
 public import Whitefoot.SafetyProof.SelectedPrefix
 public import Whitefoot.OwnProofs.Arrivals
 public import Whitefoot.OwnProofs.WholeRuns
-public import Whitefoot.DescribeProof.Prefix
 public import Whitefoot.SafetyProof.CallPrefix
+public import Whitefoot.DescribeProof.Others
 
 /-! # The ownership evidence of a Reader execution
 
@@ -216,11 +216,11 @@ theorem carries (free : Q.MemberFree)
 omit [PointReading P] [DecidableEq T] in
 theorem created {o : ObjId} {t : T} (h : (Q.selected ms ss n).CreatedAs u o t) :
     Q.run.CreatedAs u o t := by
-  rcases h with start | ⟨a, b, s, st, f, store, es, kind, w, value, d, point, fn, k, body, node,
-    x, source, run, result, at_, hb, hn, last, obj, edge, rest⟩
+  rcases h with start | ⟨a, b, s, st, f, store, es, kind, w, value, d, point,
+    run, result, origin, obj, edge, rest⟩
   · exact .inl start
-  · exact .inr ⟨a, b, s, st, f, store, es, kind, w, value, d, point, fn, k, body, node,
-      x, source, running path run, result, at_, hb, hn, last, obj, actual path edge, passes path rest⟩
+  · exact .inr ⟨a, b, s, st, f, store, es, kind, w, value, d, point,
+      running path run, result, origin, obj, actual path edge, passes path rest⟩
 
 theorem facts (free : Q.MemberFree) (le : i ≤ n)
     (machine : MachineFacts Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf (ms i))
@@ -303,9 +303,9 @@ theorem evidence (lt : i < n) (arrival : (Q.selected ms ss n).Arrival (ms i)) :
     CountSteps.SourceEvidence (Q.selected ms ss n) (ms i) := by
   have t := h.turns i lt
   refine ⟨h.reached lt, arrival.agreed, ?_, ?_, ?_, ?_⟩
-  · intro s st f fn k store evs ctl r at_ ran
+  · intro s st f store evs ctl r ran
     have run := Selected.running h.path r
-    have both := t.keeps s st f fn k store evs ctl (h.free.ordered run) at_ ran
+    have both := t.keeps s st f store evs ctl (h.free.ordered run) ran
     rw [h.free.own run] at both
     exact both
   · exact fun s st f fn k b node a store evs ctl rel r =>

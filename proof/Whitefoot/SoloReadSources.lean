@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.SoloOffsets
+public import Whitefoot.LaunchHistory
 public import Whitefoot.CallProof.Climb
 public import Whitefoot.ConcurrencyProof.FrameSample
 public import Whitefoot.SafetyProof.SelectedPrefix
@@ -67,7 +68,7 @@ theorem value_source {root : String} {pos : SPos}
     (hit : p.offsets[i]? = some (.value root pos))
     (read : a.observed launch i (.value root pos) = some v) :
     ∃ u prior l, OffsetsSeen c env a.strand p.fn p.offsets a.first
-      (history.handoff c.code.base.params c.code.base.source m f a.first) u prior l ∧
+      (history.handoff c.code m f a.first) u prior l ∧
       OffsetsSeen.Unchanged c env a.strand p.fn (.value root pos) u l a.last a.ledger ∧
       ∃ st g rest z, u.strand? a.strand = some st ∧ st.frames = g :: rest ∧
         st.frames.all (·.point.caller.isSome) = true ∧ g.point.fn = p.fn ∧
@@ -219,11 +220,36 @@ variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {es : List (SourcePt × List (String × Held))} {cs : List Cell} {next : SourcePt}
     {y : StrandId} {k : MemberKey}
 
+/-- One strand runs a frame, so looking for its activation finds that one. -/
+theorem runner_eq {m : Machine SourcePt} {rest : List (Frame SourcePt)}
+    (reach : Reaches c env (Machine.start c) m) (lookup : m.strand? st.id = some st) (frames : st.frames = f :: rest) :
+    m.runner f = st.id := by
+  unfold Machine.runner
+  cases found : m.strands.find? fun st => st.frames.head?.any (·.act == f.act) with
+  | none =>
+    have no := List.find?_eq_none.mp found st (List.mem_of_find?_eq_some lookup)
+    simp [frames] at no
+  | some x =>
+    have on := List.find?_some found
+    cases eq : x.frames with
+    | nil => simp [eq] at on
+    | cons g gs =>
+      have same : g.act = f.act := by simpa [eq] using on
+      exact ((FrameReach.struct_reaches reach).apart x (List.mem_of_find?_eq_some found)
+        st (List.mem_of_find?_eq_some lookup) g.act (List.mem_append_left _ (head_framed eq))).1
+        f.act (List.mem_append_left _ (head_framed frames)) (congrArg Prod.fst same)
+
 theorem handoff_eq (L : MemberLaunch c env ms n j st f es cs next y k) (h : Ledger) :
-    h.handoff c.code.base.params c.code.base.source (ms j) f (ms (j+1)) =
-      h.step c.code.base.params c.code.base.source (ms j) (.strand st.id) (ms (j+1)) := by
+    h.handoff c.code (ms j) f (ms (j+1)) = h.step c.code (ms j) (.strand st.id) (ms (j+1)) := by
+  obtain ⟨lookup, _, _, ⟨_, frames⟩, _⟩ := L.site
+  unfold Ledger.handoff
+  rw [runner_eq L.begins.begins.running.1 lookup frames]
+
+/-- A launch executes the row of its frame, and the execution goes on. -/
+theorem runs (L : MemberLaunch c env ms n j st f es cs next y k) :
+    (ms (j+1)).ended = none ∧ rowFrame? (ms j) (.strand st.id) = some f := by
+  refine ⟨Ledger.launchLive L.site L.begins.begins.step, ?_⟩
   obtain ⟨lookup, pending, mode, ⟨_, frames⟩, _⟩ := L.site
-  apply Ledger.stepFrame_eq
   simp [rowFrame?, lookup, pending, mode, frames]
 
 theorem child_record (L : MemberLaunch c env ms n j st f es cs next y k) :
@@ -242,26 +268,83 @@ theorem child_record (L : MemberLaunch c env ms n j st f es cs next y k) :
 
 theorem inheritsLedger (L : MemberLaunch c env ms n j st f es cs next y k)
     (h : Ledger) {w : RefFlow} (flow : flowOf c.code.base.params c.code.base.source f.point = some w) :
-    let post := h.handoff c.code.base.params c.code.base.source (ms j) f (ms (j+1))
+    let post := h.handoff c.code (ms j) f (ms (j+1))
     post.refs (y, 0) = (h.leave w f).refs f.act ∧
       post.headers (y, 0) = (h.leave w f).headers f.act := by
   obtain ⟨fresh, added⟩ := L.child_record
-  have both := Ledger.inherited (L := h) (flow := flowOf c.code.base.params c.code.base.source)
-    (f := f) (m := ms j) (n := ms (j+1)) flow fresh added
-  exact ⟨funext both.1, funext both.2⟩
+  obtain ⟨live, row⟩ := L.runs
+  dsimp only
+  rw [L.handoff_eq]
+  constructor <;> funext name <;>
+    simp only [Ledger.step, Ledger.stepIn, live, row, flow, fresh, added, ↓reduceIte]
+
+/-- No activation before the launch, and of the new ones only the member's
+own first, has an origin at or below the member's. A sibling's origin ends
+in another number. -/
+theorem below (L : MemberLaunch c env ms n j st f es cs next y k) {b : ActId} (under : y <+: b.1) :
+    b ∉ (ms j).store.acts ∧
+      (firstAmong ((ms (j+1)).members.drop (ms j).members.length) b = true → b = (y, 0)) := by
+  constructor
+  · intro old
+    have known := (FrameStep.inv_reaches L.begins.begins.running.1 (FrameStep.inv_start c)).acts b old
+    have low := known.2 f.origin (((ms j).counts f.origin).started + k.index) (by rw [← L.id]; exact under)
+    omega
+  · intro added
+    obtain ⟨_, store, evs, run⟩ := L.running
+    obtain ⟨_, batch, _, members, _⟩ := (Launch.takenExact run L.choice L.begins.begins.step).batch
+    have base : (Launch.prepare (ms j) st.id f.origin store evs).members = (ms j).members :=
+      FrameSample.afterRow_members _ _ _ _
+    rw [members, batch.members, base, List.drop_left] at added
+    obtain ⟨zero, any⟩ := Bool.and_eq_true_iff.mp added
+    obtain ⟨pair, mem, matchesId⟩ := List.any_eq_true.mp any
+    obtain ⟨i, pos⟩ := List.mem_iff_getElem?.mp mem
+    have bound := (List.getElem?_eq_some_iff.mp pos).1
+    rw [Launch.recordSize] at bound
+    rw [Launch.recordAt _ _ _ _ _ _ _ bound] at pos
+    cases Option.some.inj pos
+    have origin := eq_of_beq matchesId
+    have size : y.length = b.1.length := by
+      rw [← origin, L.id]
+      simp only [List.length_append, List.length_cons, List.length_nil]
+    exact Prod.ext (under.eq_of_length size).symm (eq_of_beq zero)
+
+/-- So what a record of such an activation holds at the start is the
+launcher's, once its row has left the point. -/
+theorem inheritedOnly (L : MemberLaunch c env ms n j st f es cs next y k) (h : Ledger) {b : ActId}
+    (under : y <+: b.1) {name : String} {e : LastBound} :
+    ((h.handoff c.code (ms j) f (ms (j+1))).refs b name = some e →
+      ∃ w, flowOf c.code.base.params c.code.base.source f.point = some w ∧
+        (h.leave w f).refs f.act name = some e) ∧
+    ((h.handoff c.code (ms j) f (ms (j+1))).headers b name = some e →
+      ∃ w, flowOf c.code.base.params c.code.base.source f.point = some w ∧
+        (h.leave w f).headers f.act name = some e) := by
+  obtain ⟨fresh, _⟩ := L.below under
+  obtain ⟨live, row⟩ := L.runs
+  rw [L.handoff_eq]
+  cases flow : flowOf c.code.base.params c.code.base.source f.point with
+  | none =>
+    constructor <;> intro saved <;>
+      simp only [Ledger.step, Ledger.stepIn, live, row, flow, fresh, ↓reduceIte] at saved <;> cases saved
+  | some w =>
+    constructor <;> intro saved <;>
+      simp only [Ledger.step, Ledger.stepIn, live, row, flow, fresh, ↓reduceIte] at saved <;> split at saved <;>
+        first | exact ⟨w, rfl, saved⟩ | cases saved
 
 /-- State roots are snapshots of the last atomic entry. They follow the
 launching activation, independently of the current reference bindings. -/
 theorem inheritsOpened (L : MemberLaunch c env ms n j st f es cs next y k)
     (h : Ledger) {w : RefFlow} (flow : flowOf c.code.base.params c.code.base.source f.point = some w) :
-    (h.handoff c.code.base.params c.code.base.source (ms j) f (ms (j+1))).opened (y, 0) =
+    (h.handoff c.code (ms j) f (ms (j+1))).opened (y, 0) =
       h.opened f.act := by
   obtain ⟨fresh, added⟩ := L.child_record
-  simp only [Ledger.handoff, Ledger.stepFrame, flow, ite_eq_right fresh, added, ↓reduceIte]
+  obtain ⟨live, row⟩ := L.runs
+  rw [L.handoff_eq]
+  simp only [Ledger.step, Ledger.stepIn, live, row, flow, fresh, added, ↓reduceIte]
 
 #print axioms inheritsOpened
 #print axioms handoff_eq
 #print axioms inheritsLedger
+#print axioms inheritedOnly
 
 end Kernel.CallProof.MemberLaunch
 
@@ -277,10 +360,10 @@ theorem recorded_path {c : Started SiteCode} {env : Env} {ms : Nat → Machine S
     (L : MemberLaunch c env ms (j+1) j st f es cs next a.strand key)
     (chosen : ss j = .strand st.id) (first : a.first = ms (j+1))
     (records : Nat → Ledger) (before : h = records j)
-    (extend : records (j+1) = (records j).step c.code.base.params c.code.base.source
+    (extend : records (j+1) = (records j).step c.code
       (ms j) (ss j) (ms (j+1))) :
     OffsetsSeen c env a.strand p.fn p.offsets a.first (records (j+1)) a.last a.seen a.ledger := by
-  have post : records (j+1) = h.handoff c.code.base.params c.code.base.source (ms j) f a.first := by
+  have post : records (j+1) = h.handoff c.code (ms j) f a.first := by
     rw [extend, chosen, ← before, first, L.handoff_eq]
   rw [post]
   exact a.path
@@ -386,7 +469,7 @@ theorem at_extension {st es cs next key} {h post : Ledger}
     (launch : MemberLaunch c env path (j+1) j st f es cs next a.strand key)
     (atCut : path j = ms j) (first : a.first = path (j+1))
     (chosen : choices j = .strand st.id)
-    (step : post = h.step c.code.base.params c.code.base.source (ms j) (choices j) (path (j+1))) :
+    (step : post = h.step c.code (ms j) (choices j) (path (j+1))) :
     OffsetsSeen c env a.strand p.fn p.offsets a.first post a.last a.seen a.ledger := by
   have handoff := launch.handoff_eq h
   rw [atCut] at handoff
@@ -407,12 +490,12 @@ theorem extend_records {st es cs next ka kb}
     (chosen : choices j = .strand st.id) (first : a.first = path (j+1)) (second : b.first = path (j+1)) :
     ∃ later : Machine SourcePt → Ledger,
       (∀ i ≤ j, later (path i) = history (ms i)) ∧
-      later (path (j+1)) = (history (ms j)).step c.code.base.params c.code.base.source
+      later (path (j+1)) = (history (ms j)).step c.code
         (ms j) (choices j) (path (j+1)) ∧
       OffsetsSeen c env a.strand p.fn p.offsets a.first (later (path (j+1))) a.last a.seen a.ledger ∧
       OffsetsSeen c env b.strand q.fn q.offsets b.first (later (path (j+1))) b.last b.seen b.ledger := by
   classical
-  let post := (history (ms j)).step c.code.base.params c.code.base.source (ms j) (choices j) (path (j+1))
+  let post := (history (ms j)).step c.code (ms j) (choices j) (path (j+1))
   let later := fun m => if m = path (j+1) then post else history m
   have step : later (path (j+1)) = post := ite_eq_left rfl
   have atCut := old j (Nat.le_refl _)
@@ -440,12 +523,12 @@ theorem records_agree {c : Started SiteCode} {ms path : Nat → Machine SourcePt
     (old : ∀ i ≤ j, path i = ms i) (selected : ∀ i < j, choices i = ss i)
     (initial : history (ms 0) = {})
     (prior : ∀ i < j, history (ms (i+1)) = (history (ms i)).step
-      c.code.base.params c.code.base.source (ms i) (ss i) (ms (i+1)))
+      c.code (ms i) (ss i) (ms (i+1)))
     (kept : ∀ i ≤ j, later (path i) = history (ms i))
-    (added : later (path (j+1)) = (history (ms j)).step c.code.base.params c.code.base.source
+    (added : later (path (j+1)) = (history (ms j)).step c.code
       (ms j) (choices j) (path (j+1)))
     (records : Nat → Ledger) (zero : records 0 = {})
-    (step : ∀ i < j+1, records (i+1) = (records i).step c.code.base.params c.code.base.source
+    (step : ∀ i < j+1, records (i+1) = (records i).step c.code
       (path i) (choices i) (path (i+1))) :
     ∀ i ≤ j+1, later (path i) = records i := by
   intro i le

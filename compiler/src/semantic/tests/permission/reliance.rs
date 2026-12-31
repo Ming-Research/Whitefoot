@@ -506,9 +506,15 @@ fn main() -> status: std::process::ExitStatus pure {{
     };
     let rests = "is not derived without what the members before establish";
     let pair = line("PAR-1 `let m = check(n: n);`");
-    assert!(pair.contains("not granted: ") && pair.contains(rests), "{pair}");
+    assert!(
+        pair.contains("not granted: ") && pair.contains(rests),
+        "{pair}"
+    );
     let judged = line("PAR-2 `for ( i in 0_u64..k, invariant up");
-    assert!(judged.contains("not granted: ") && judged.contains(rests), "{judged}");
+    assert!(
+        judged.contains("not granted: ") && judged.contains(rests),
+        "{judged}"
+    );
 }
 
 /// [PAR-1] a guarded call that is a member in its own right (one call, a

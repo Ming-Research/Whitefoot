@@ -32,8 +32,15 @@ fn above(value: u64) -> result: u64 pure contract {
 
 /// The body of `alone` with `required` of the caller.
 fn alone(required: &str, body: &str) -> String {
-    let writes = |place: &str| body.contains(&format!("set {place}^")).then(|| format!("writes({place})"));
-    let row = ["cells", "d"].into_iter().filter_map(writes).collect::<Vec<_>>().join(", ");
+    let writes = |place: &str| {
+        body.contains(&format!("set {place}^"))
+            .then(|| format!("writes({place})"))
+    };
+    let row = ["cells", "d"]
+        .into_iter()
+        .filter_map(writes)
+        .collect::<Vec<_>>()
+        .join(", ");
     format!(
         "{CALLEES}fn alone(cells: &[u64], d: &u64, x: u64, y: u64, f: Bool, g: Bool, h: Bool) -> result: unit {row} contract {{\n  requires 10_u64 <= cells^.len;\n{required}}} {{\n{body}  return unit;\n}}\n"
     )
@@ -47,15 +54,26 @@ fn pair(functions: &[FunctionRecord], (first, second): (&str, &str)) -> String {
         .pairs
         .iter()
         .find(|pair| {
-            record.spell(&pair.first).starts_with(&format!("`{first}")) && record.spell(&pair.second).starts_with(&format!("`{second}"))
+            record.spell(&pair.first).starts_with(&format!("`{first}"))
+                && record
+                    .spell(&pair.second)
+                    .starts_with(&format!("`{second}"))
         })
-        .unwrap_or_else(|| panic!("`{first}` and `{second}` are a pair: {}", report(functions, "alone")));
+        .unwrap_or_else(|| {
+            panic!(
+                "`{first}` and `{second}` are a pair: {}",
+                report(functions, "alone")
+            )
+        });
     kind(&pair.verdict)
 }
 
 fn granted<const N: usize>(source: &str, pairs: [(&str, &str); N]) -> ([bool; N], String) {
     let functions = concrete(source);
-    (pairs.map(|statements| pair(&functions, statements) == "granted"), report(&functions, "alone"))
+    (
+        pairs.map(|statements| pair(&functions, statements) == "granted"),
+        report(&functions, "alone"),
+    )
 }
 
 /// The statement that reads `cells` at `at` and conflicts with one that writes
@@ -63,7 +81,12 @@ fn granted<const N: usize>(source: &str, pairs: [(&str, &str); N]) -> ([bool; N]
 fn readers(at: &str) -> [(&'static str, String); 2] {
     [
         ("set d^ = cells", format!("    set d^ = cells^[{at}];\n")),
-        ("if h", format!("    if h {{\n      set d^ = 5_u64;\n      set cells^[{at}] = 6_u64;\n    }}\n")),
+        (
+            "if h",
+            format!(
+                "    if h {{\n      set d^ = 5_u64;\n      set cells^[{at}] = 6_u64;\n    }}\n"
+            ),
+        ),
     ]
 }
 
@@ -87,7 +110,11 @@ fn a_pair_inside_another_and_that_one_do_not_both_rest_on_the_other_s_call() {
         let (both, shown) = granted(&alone("  requires x < 10_u64;\n", &body), pairs);
         assert_eq!(both, [true, true], "{shown}");
     }
-    assert!(wrong.is_empty(), "both are granted:\n{}", wrong.join("\n\n"));
+    assert!(
+        wrong.is_empty(),
+        "both are granted:\n{}",
+        wrong.join("\n\n")
+    );
 }
 
 /// [PAR-1] as above, where the call inside is all that separates the outer
@@ -106,10 +133,17 @@ fn a_pair_inside_another_does_not_take_the_other_s_separation() {
         if outer && inner {
             wrong.push(shown);
         }
-        let (both, shown) = granted(&alone(&format!("{bounds}  requires x < y;\n"), &body), pairs);
+        let (both, shown) = granted(
+            &alone(&format!("{bounds}  requires x < y;\n"), &body),
+            pairs,
+        );
         assert_eq!(both, [true, true], "{shown}");
     }
-    assert!(wrong.is_empty(), "both are granted:\n{}", wrong.join("\n\n"));
+    assert!(
+        wrong.is_empty(),
+        "both are granted:\n{}",
+        wrong.join("\n\n")
+    );
 }
 
 /// [PAR-1] as above, with a third pair inside the second one: any one of the
@@ -118,7 +152,11 @@ fn a_pair_inside_another_does_not_take_the_other_s_separation() {
 #[test]
 fn three_pairs_one_inside_another_do_not_all_rest_on_one_another_s_call() {
     let body = "  set cells^[0_u64] = 1_u64;\n  let one = below(value: x);\n  if g {\n    set d^ = 2_u64;\n    let two = below(value: x);\n    if h {\n      set d^ = 3_u64;\n      let three = below(value: x);\n      set d^ = cells^[x];\n    }\n  }\n";
-    let pairs = [("let one", "if g"), ("let two", "if h"), ("let three", "set d^ = cells")];
+    let pairs = [
+        ("let one", "if g"),
+        ("let two", "if h"),
+        ("let three", "set d^ = cells"),
+    ];
     for (required, expected) in [("", false), ("  requires x < 10_u64;\n", true)] {
         let (found, shown) = granted(&alone(required, body), pairs);
         assert_eq!(found, [true, true, expected], "{shown}");
@@ -165,7 +203,10 @@ fn a_run_inside_a_pair_does_not_rest_on_the_call_before_it() {
     let pairs = [("let one", "if g"), ("set cells^[0", "set cells^[y")];
     let ([outer, inner], shown) = granted(&alone("  requires y < cells^.len;\n", body), pairs);
     assert!(!(outer && inner), "{shown}");
-    let (both, shown) = granted(&alone("  requires y < cells^.len;\n  requires 0_u64 < y;\n", body), pairs);
+    let (both, shown) = granted(
+        &alone("  requires y < cells^.len;\n  requires 0_u64 < y;\n", body),
+        pairs,
+    );
     assert_eq!(both, [true, true], "{shown}");
 }
 
@@ -176,7 +217,11 @@ fn a_run_inside_a_pair_does_not_rest_on_the_call_before_it() {
 fn a_pair_after_the_call_an_outer_pair_rests_on_keeps_its_permission() {
     let body = "  if f {\n    let a = below(value: x);\n    let between = 7_u64;\n    set cells^[x] = 1_u64;\n  }\n  if g {\n    set cells^[y] = 2_u64;\n  }\n";
     let bounds = "  requires x <= 10_u64;\n  requires 10_u64 <= y;\n  requires x < cells^.len;\n  requires y < cells^.len;\n";
-    let pairs = [("if f", "if g"), ("let a", "let between"), ("let between", "set cells")];
+    let pairs = [
+        ("if f", "if g"),
+        ("let a", "let between"),
+        ("let between", "set cells"),
+    ];
     let (found, shown) = granted(&alone(bounds, body), pairs);
     assert_eq!(found, [true, true, true], "{shown}");
 }
@@ -191,7 +236,10 @@ fn a_loop_whose_certificate_the_call_before_proves_is_not_overlapped() {
     let pairs = [("let one", "for (")];
     let (found, shown) = granted(&alone(bounds, body), pairs);
     assert_eq!(found, [false], "{shown}");
-    let (found, shown) = granted(&alone(&format!("{bounds}  requires 4_u64 <= y;\n"), body), pairs);
+    let (found, shown) = granted(
+        &alone(&format!("{bounds}  requires 4_u64 <= y;\n"), body),
+        pairs,
+    );
     assert_eq!(found, [true], "{shown}");
 }
 
@@ -206,7 +254,11 @@ fn a_run_holds_no_statement_that_needs_a_fact_of_its_first() {
         assert_eq!(found, [true, true], "{shown}");
         let functions = concrete(&source);
         let (_, permissions) = function(&functions, "alone");
-        assert_eq!(permissions.runs.iter().map(Vec::len).collect::<Vec<_>>(), [expected], "{shown}");
+        assert_eq!(
+            permissions.runs.iter().map(Vec::len).collect::<Vec<_>>(),
+            [expected],
+            "{shown}"
+        );
     }
 }
 
@@ -215,7 +267,8 @@ fn a_run_holds_no_statement_that_needs_a_fact_of_its_first() {
 #[test]
 fn a_run_holds_the_statements_that_accumulate_one_cell() {
     for (third, expected) in [("d^ +wrap y", 3), ("d^ *wrap y", 2)] {
-        let body = format!("  set d^ = d^ +wrap 1_u64;\n  set d^ = d^ +wrap x;\n  set d^ = {third};\n");
+        let body =
+            format!("  set d^ = d^ +wrap 1_u64;\n  set d^ = d^ +wrap x;\n  set d^ = {third};\n");
         let functions = concrete(&alone("", &body));
         let (_, permissions) = function(&functions, "alone");
         let runs = permissions.runs.iter().map(Vec::len).collect::<Vec<_>>();
@@ -229,17 +282,36 @@ fn a_run_holds_the_statements_that_accumulate_one_cell() {
 /// rest on it.
 #[test]
 fn a_local_invariant_the_call_before_proves_blocks_only_what_needs_it() {
-    let guarded = |then: &str| format!("  let one = below(value: x);\n  if g {{\n    invariant small: x < 10_u64;\n{then}  }}\n");
+    let guarded = |then: &str| {
+        format!(
+            "  let one = below(value: x);\n  if g {{\n    invariant small: x < 10_u64;\n{then}  }}\n"
+        )
+    };
     let cases = [
-        ("", "  let one = below(value: x);\n  invariant small: x < 10_u64;\n  set d^ = 2_u64;\n".to_owned(), "invariant small", true),
+        (
+            "",
+            "  let one = below(value: x);\n  invariant small: x < 10_u64;\n  set d^ = 2_u64;\n"
+                .to_owned(),
+            "invariant small",
+            true,
+        ),
         ("", guarded("    set d^ = 2_u64;\n"), "if g", true),
         ("", guarded("    set cells^[x] = 1_u64;\n"), "if g", false),
-        ("  requires x < 10_u64;\n", guarded("    set cells^[x] = 1_u64;\n"), "if g", true),
+        (
+            "  requires x < 10_u64;\n",
+            guarded("    set cells^[x] = 1_u64;\n"),
+            "if g",
+            true,
+        ),
     ];
     for (required, body, second, expected) in cases {
         let functions = concrete(&alone(required, &body));
         let shown = report(&functions, "alone");
-        assert_eq!(pair(&functions, ("let one", second)) == "granted", expected, "{shown}");
+        assert_eq!(
+            pair(&functions, ("let one", second)) == "granted",
+            expected,
+            "{shown}"
+        );
         if !expected {
             assert!(shown.contains("the bound of a subscript `[x]`"), "{shown}");
         }
@@ -253,16 +325,29 @@ fn a_local_invariant_the_call_before_proves_blocks_only_what_needs_it() {
 #[test]
 fn a_loop_apart_by_a_local_invariant_the_call_before_proves_is_not_overlapped_beside_it() {
     let body = |header: &str| {
-        format!("  let one = above(value: y);\n  if g {{\n    invariant large: 4_u64 <= y;\n    for {header} {{\n      set cells^[k] = k;\n      let far = y + k;\n      set cells^[far] = k;\n    }}\n  }}\n")
+        format!(
+            "  let one = above(value: y);\n  if g {{\n    invariant large: 4_u64 <= y;\n    for {header} {{\n      set cells^[k] = k;\n      let far = y + k;\n      set cells^[far] = k;\n    }}\n  }}\n"
+        )
     };
     let bounds = "  requires y <= 100_u64;\n  requires 200_u64 <= cells^.len;\n";
     let certified = "(\n      k in 0_u64..4_u64,\n      apart(i, j) {\n      }\n    )";
-    for (header, outer, inner) in [(certified, false, true), ("(k in 0_u64..4_u64)", true, false)] {
+    for (header, outer, inner) in [
+        (certified, false, true),
+        ("(k in 0_u64..4_u64)", true, false),
+    ] {
         let functions = concrete(&alone(bounds, &body(header)));
         let shown = report(&functions, "alone");
         let (_, permissions) = function(&functions, "alone");
-        assert_eq!(pair(&functions, ("let one", "if g")) == "granted", outer, "{shown}");
-        assert_eq!(kind(&permissions.loops[0].verdict) == "granted", inner, "{shown}");
+        assert_eq!(
+            pair(&functions, ("let one", "if g")) == "granted",
+            outer,
+            "{shown}"
+        );
+        assert_eq!(
+            kind(&permissions.loops[0].verdict) == "granted",
+            inner,
+            "{shown}"
+        );
     }
 }
 
@@ -285,19 +370,48 @@ fn what_a_member_runs_rests_on_no_local_invariant_the_call_before_proves() {
     let small = "invariant small: x < 10_u64;";
     let write = "set cells^[x] = 1_u64;";
     let cases = [
-        ("a second invariant", format!("    {small}\n    invariant within: x < cells^.len;\n    {write}\n")),
-        ("both arms", format!("    if h {{\n      {small}\n      set d^ = 1_u64;\n    }} else {{\n      invariant low: x < 10_u64;\n      set d^ = 2_u64;\n    }}\n    {write}\n")),
-        ("inside a loop", format!("    for (k in 0_u64..4_u64) {{\n      {small}\n      {write}\n    }}\n")),
-        ("an inner header invariant", format!("    {small}\n    for (\n      k in 0_u64..4_u64,\n      invariant kept: x < 10_u64\n    ) {{\n      set d^ = k;\n    }}\n")),
-        ("a call's requirement", format!("    {small}\n    let got = need(at: x);\n")),
-        ("a range", format!("    {small}\n    let part = &cells^[0_u64..x];\n")),
-        ("an operation", format!("    {small}\n    let far = x + 1_u64;\n")),
+        (
+            "a second invariant",
+            format!("    {small}\n    invariant within: x < cells^.len;\n    {write}\n"),
+        ),
+        (
+            "both arms",
+            format!(
+                "    if h {{\n      {small}\n      set d^ = 1_u64;\n    }} else {{\n      invariant low: x < 10_u64;\n      set d^ = 2_u64;\n    }}\n    {write}\n"
+            ),
+        ),
+        (
+            "inside a loop",
+            format!("    for (k in 0_u64..4_u64) {{\n      {small}\n      {write}\n    }}\n"),
+        ),
+        (
+            "an inner header invariant",
+            format!(
+                "    {small}\n    for (\n      k in 0_u64..4_u64,\n      invariant kept: x < 10_u64\n    ) {{\n      set d^ = k;\n    }}\n"
+            ),
+        ),
+        (
+            "a call's requirement",
+            format!("    {small}\n    let got = need(at: x);\n"),
+        ),
+        (
+            "a range",
+            format!("    {small}\n    let part = &cells^[0_u64..x];\n"),
+        ),
+        (
+            "an operation",
+            format!("    {small}\n    let far = x + 1_u64;\n"),
+        ),
     ];
     let mut wrong = Vec::new();
     for (name, body) in &cases {
-        let body = format!("  let one = below(value: x);\n  if g {{\n{body}    set d^ = 9_u64;\n  }}\n");
+        let body =
+            format!("  let one = below(value: x);\n  if g {{\n{body}    set d^ = 9_u64;\n  }}\n");
         for (required, expected) in [("", false), ("  requires x < 10_u64;\n", true)] {
-            let (found, shown) = granted(&format!("{NEED}{}", alone(required, &body)), [("let one", "if g")]);
+            let (found, shown) = granted(
+                &format!("{NEED}{}", alone(required, &body)),
+                [("let one", "if g")],
+            );
             if found != [expected] {
                 wrong.push(format!("{name}, {required:?}: {shown}"));
             }
@@ -313,8 +427,12 @@ fn a_local_invariant_alone_blocks_nothing_whatever_it_reads() {
     let mut wrong = Vec::new();
     for relation in ["one < 10_u64", "one == x", "x < cells^.len"] {
         for body in [
-            format!("  let one = below(value: x);\n  if g {{\n    invariant said: {relation};\n    set d^ = 2_u64;\n  }}\n"),
-            format!("  let one = below(value: x);\n  if g {{\n    for (k in 0_u64..4_u64) {{\n      invariant said: {relation};\n      set d^ = k;\n    }}\n  }}\n"),
+            format!(
+                "  let one = below(value: x);\n  if g {{\n    invariant said: {relation};\n    set d^ = 2_u64;\n  }}\n"
+            ),
+            format!(
+                "  let one = below(value: x);\n  if g {{\n    for (k in 0_u64..4_u64) {{\n      invariant said: {relation};\n      set d^ = k;\n    }}\n  }}\n"
+            ),
         ] {
             let (found, shown) = granted(&alone("", &body), [("let one", "if g")]);
             if found != [true] {
@@ -367,7 +485,10 @@ fn alone(d: &u64, low: u64, high: u64, scale: u64, g: Bool) -> result: unit writ
 #[test]
 fn a_local_invariant_the_call_before_proves_separates_no_two_statements() {
     let body = "  if f {\n    set cells^[0_u64] = 1_u64;\n    let a = above(value: y);\n  } else {\n    let b = above(value: y);\n  }\n  if g {\n    invariant large: 0_u64 < y;\n    set cells^[y] = 2_u64;\n  }\n";
-    for (required, expected) in [("  requires y < cells^.len;\n", false), ("  requires y < cells^.len;\n  requires 0_u64 < y;\n", true)] {
+    for (required, expected) in [
+        ("  requires y < cells^.len;\n", false),
+        ("  requires y < cells^.len;\n  requires 0_u64 < y;\n", true),
+    ] {
         let (found, shown) = granted(&alone(required, body), [("if f", "if g")]);
         assert_eq!(found, [expected], "{shown}");
     }
@@ -380,12 +501,21 @@ fn a_run_goes_on_over_a_local_invariant_its_first_member_proves() {
     for (last, required, expected) in [
         ("  set d^ = 2_u64;\n", "", true),
         ("  set cells^[x] = 1_u64;\n", "", false),
-        ("  set cells^[x] = 1_u64;\n", "  requires x < 10_u64;\n", true),
+        (
+            "  set cells^[x] = 1_u64;\n",
+            "  requires x < 10_u64;\n",
+            true,
+        ),
     ] {
         let body = format!("  let one = below(value: x);\n  invariant small: x < 10_u64;\n{last}");
         let functions = concrete(&alone(required, &body));
         let (_, permissions) = function(&functions, "alone");
         let longest = permissions.runs.iter().map(Vec::len).max();
-        assert_eq!(longest == Some(3), expected, "{last}{required}: {}", report(&functions, "alone"));
+        assert_eq!(
+            longest == Some(3),
+            expected,
+            "{last}{required}: {}",
+            report(&functions, "alone")
+        );
     }
 }

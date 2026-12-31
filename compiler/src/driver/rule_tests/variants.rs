@@ -506,7 +506,9 @@ fn unselected(name: &str, items: &str) -> Option<String> {
         .map(|(_, decision)| decision)
         .collect::<Vec<_>>();
     let rejected = matches!(probe.as_slice(), [Decision::Decided { accepted: false }])
-        && verdict.as_ref().is_err_and(|failure| failure.kind_name() == Some("NoSelectedNormalExit"));
+        && verdict
+            .as_ref()
+            .is_err_and(|failure| failure.kind_name() == Some("NoSelectedNormalExit"));
     let verdict = match verdict {
         Ok(()) => "accepted".to_owned(),
         Err(failure) => format!("rejected: {failure}"),
@@ -565,7 +567,11 @@ fn a_value_no_path_gives_the_variant_selects_no_postcondition() {
         .iter()
         .filter_map(|(name, items)| unselected(name, items))
         .collect::<Vec<_>>();
-    assert!(missed.is_empty(), "no exit selects the postcondition of a case:\n{}", missed.join("\n"));
+    assert!(
+        missed.is_empty(),
+        "no exit selects the postcondition of a case:\n{}",
+        missed.join("\n")
+    );
 }
 
 /// [REL-5] condition 7 with bounds that hold: the calls bound every `Full`
@@ -620,7 +626,11 @@ fn a_bound_that_holds_of_a_variant_no_exit_returns_is_rejected() {
         .iter()
         .filter_map(|(name, items)| unselected(name, items))
         .collect::<Vec<_>>();
-    assert!(missed.is_empty(), "each case is rejected at REL-5:\n{}", missed.join("\n"));
+    assert!(
+        missed.is_empty(),
+        "each case is rejected at REL-5:\n{}",
+        missed.join("\n")
+    );
 }
 
 /// An exit in each arm of a match on a bounded call, none of which returns
@@ -646,10 +656,17 @@ fn a_postcondition_no_exit_selects_is_cited_at_its_route() {
     let source = format!("{}{MAIN}", at_most_seven("", "pure", NO_FULL));
     let (failure, cited) = rejected(&source);
     assert_eq!(failure.rule_id(), Some("REL-5"), "{failure}");
-    assert_eq!(failure.kind_name(), Some("NoSelectedNormalExit"), "{failure}");
+    assert_eq!(
+        failure.kind_name(),
+        Some("NoSelectedNormalExit"),
+        "{failure}"
+    );
     assert!(cited.contains("Full(value: v)"), "{cited}: {failure}");
     let text = failure.to_string();
-    assert!(text.contains("return such a value on some path, or delete the clause"), "{text}");
+    assert!(
+        text.contains("return such a value on some path, or delete the clause"),
+        "{text}"
+    );
 }
 
 /// [REL-5] condition 7 is judged of a function with a local invariant, a parameter's type invariant
@@ -681,10 +698,18 @@ fn an_invariant_or_a_range_clause_does_not_keep_an_unselected_postcondition() {
         wrong.extend(unselected(name, &none));
         let source = format!("{}{MAIN}", items("  return seven(n: 7_u64);\n"));
         let (verdict, decisions) = decisions(|| judge(&source));
-        let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
-        let expected = matches!(probe.as_slice(), [(_, Decision::Decided { accepted: true })]);
+        let probe = decisions
+            .iter()
+            .filter(|(function, _)| function == "probe")
+            .collect::<Vec<_>>();
+        let expected = matches!(
+            probe.as_slice(),
+            [(_, Decision::Decided { accepted: true })]
+        );
         if verdict.is_err() || !expected {
-            wrong.push(format!("{name}, with an exit that selects it: {verdict:?}; probe: {probe:?}"));
+            wrong.push(format!(
+                "{name}, with an exit that selects it: {verdict:?}; probe: {probe:?}"
+            ));
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
@@ -699,21 +724,41 @@ fn a_contradictory_entry_asks_for_no_selected_exit() {
     for body in [NO_FULL, "  loop {\n  }\n"] {
         let items = at_most_seven("n: u64", "pure", body);
         let (failure, _) = rejected(&format!("{items}{MAIN}"));
-        assert_eq!(failure.kind_name(), Some("NoSelectedNormalExit"), "{failure}");
+        assert_eq!(
+            failure.kind_name(),
+            Some("NoSelectedNormalExit"),
+            "{failure}"
+        );
         let (before, probe) = items.split_once("fn probe(").expect("the function");
-        let probe = probe.replacen("  ensures", "  requires n <= 4_u64;\n  requires n >= 6_u64;\n  ensures", 1);
+        let probe = probe.replacen(
+            "  ensures",
+            "  requires n <= 4_u64;\n  requires n >= 6_u64;\n  ensures",
+            1,
+        );
         let source = format!("{before}fn probe({probe}{MAIN}");
         let (verdict, decisions) = decisions(|| judge(&source));
         assert!(verdict.is_ok(), "{verdict:?}");
-        let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
-        assert!(matches!(probe.as_slice(), [(_, Decision::Decided { accepted: true })]), "{probe:?}");
+        let probe = decisions
+            .iter()
+            .filter(|(function, _)| function == "probe")
+            .collect::<Vec<_>>();
+        assert!(
+            matches!(
+                probe.as_slice(),
+                [(_, Decision::Decided { accepted: true })]
+            ),
+            "{probe:?}"
+        );
     }
 }
 
 /// `items` with `requirements` written before `probe`'s postconditions.
 fn requiring(requirements: &str, items: &str) -> String {
     let (before, probe) = items.split_once("fn probe(").expect("the function");
-    format!("{before}fn probe({}", probe.replacen("  ensures", &format!("{requirements}  ensures"), 1))
+    format!(
+        "{before}fn probe({}",
+        probe.replacen("  ensures", &format!("{requirements}  ensures"), 1)
+    )
 }
 
 /// A struct whose value is below sixteen.
@@ -746,7 +791,10 @@ fn probe(n: u64) -> result: Result<u64, u64> pure contract {
     let propagated = "  let got = propagate fail(n: n);\n  return Ok<u64, u64>(value: got);\n}\n";
     let cases = [
         ("an-error-exit", format!("{fails}{propagated}")),
-        ("an-error-exit-beside-an-invariant", format!("{fails}{invariant}{propagated}")),
+        (
+            "an-error-exit-beside-an-invariant",
+            format!("{fails}{invariant}{propagated}"),
+        ),
         (
             "one-exit-of-a-loop",
             at_most_seven(
@@ -793,13 +841,20 @@ fn probe(n: u64) -> result: Result<u64, u64> pure contract {
     let mut wrong = Vec::new();
     for (name, items) in cases {
         let (verdict, decisions) = decisions(|| judge(&format!("{items}{MAIN}")));
-        let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
+        let probe = decisions
+            .iter()
+            .filter(|(function, _)| function == "probe")
+            .collect::<Vec<_>>();
         println!("{name}: {verdict:?}; {probe:?}");
         if let Err(failure) = verdict {
             wrong.push(format!("{name}: {failure}; {probe:?}"));
         }
     }
-    assert!(wrong.is_empty(), "each case has an exit that selects it:\n{}", wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "each case has an exit that selects it:\n{}",
+        wrong.join("\n")
+    );
 }
 
 /// [REL-5, STATE-1] the entry state holds each requirement and each type
@@ -809,7 +864,13 @@ fn probe(n: u64) -> result: Result<u64, u64> pure contract {
 fn a_contradiction_from_any_entry_fact_asks_for_no_selected_exit() {
     let mut wrong = Vec::new();
     for (name, parameters, effects, met, unmet) in [
-        ("a-type-invariant", "index: Index", "pure", "", "  requires index.value >= 16_u64;\n"),
+        (
+            "a-type-invariant",
+            "index: Index",
+            "pure",
+            "",
+            "  requires index.value >= 16_u64;\n",
+        ),
         (
             "a-type-invariant-of-a-referent",
             "index: &Index",
@@ -954,7 +1015,11 @@ fn probe(n: u64) -> result: Result<u64, u64> pure contract {
         .iter()
         .filter_map(|(name, items)| unselected(name, items))
         .collect::<Vec<_>>();
-    assert!(missed.is_empty(), "no exit selects a postcondition of each case:\n{}", missed.join("\n"));
+    assert!(
+        missed.is_empty(),
+        "no exit selects a postcondition of each case:\n{}",
+        missed.join("\n")
+    );
     let ranges = [
         (
             "a-range-clause-at-an-exit-in-an-arm",
@@ -992,8 +1057,17 @@ fn probe(n: u64) -> result: Result<u64, u64> pure contract {
         let (verdict, decisions) = decisions(|| judge(&format!("{items}{MAIN}")));
         let failure = verdict.expect_err(name);
         assert_eq!(failure.rule_id(), Some("REL-5"), "{name}: {failure}");
-        let probe = decisions.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
-        assert!(matches!(probe.as_slice(), [(_, Decision::Decided { accepted: false })]), "{name}: {probe:?}");
+        let probe = decisions
+            .iter()
+            .filter(|(function, _)| function == "probe")
+            .collect::<Vec<_>>();
+        assert!(
+            matches!(
+                probe.as_slice(),
+                [(_, Decision::Decided { accepted: false })]
+            ),
+            "{name}: {probe:?}"
+        );
     }
 }
 
@@ -1011,5 +1085,11 @@ fn an_exit_of_a_long_chain_of_joined_variants_is_judged() {
         ));
     }
     body.push_str("  return r40;\n");
-    assert_eq!(unselected("a-chain-of-joins", &at_most_seven("flag: Bool", "pure", &body)), None);
+    assert_eq!(
+        unselected(
+            "a-chain-of-joins",
+            &at_most_seven("flag: Bool", "pure", &body)
+        ),
+        None
+    );
 }

@@ -59,7 +59,7 @@ variable {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {f : Frame So
 
 abbrev reads (c : Started SiteCode) := memberReads c.code.base.params c.code.base.source
 
-theorem shared {k k' : Nat} (a : SiteValue c env m f k p v) (b : SiteValue c env m f k' q w)
+theorem shared {history : Machine SourcePt → Ledger} {k k' : Nat} (a : SiteValue c env m f k p v history) (b : SiteValue c env m f k' q w history)
     (desc : Numbered (reads c) p q v w) :
     ∀ i j, (c.code.same p q)[j]? = some (some i) → v (.at i) = w (.at j) := by
   intro i j h

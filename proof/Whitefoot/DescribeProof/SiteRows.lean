@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.DescribeProof.Entries
 public import Whitefoot.ConcurrencyProof.PlainPoints
-public import Whitefoot.SafetyProof
 public import Whitefoot.SourceLaunches
 public import Whitefoot.SourceArguments
 public import Whitefoot.DescribeStatements

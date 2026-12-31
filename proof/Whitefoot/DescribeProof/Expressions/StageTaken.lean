@@ -48,7 +48,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
     (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
     (call : StageCall R src f.point fn rd fuel written e dc before info)
     (state : R.stateAt src (SPt.of f.point) = some st)
-    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
+    (stands : R.StandingWalk src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
     (evaluates : c.evaluatesArguments = true) :
@@ -118,7 +118,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
       · rintro entry args dest next walk rfl
         exact fired
       · rintro fn args waits dest writes next rfl
-        obtain ⟨e', is, host⟩ := fired
+        obtain ⟨e', is, host, _⟩ := fired
         obtain rfl := same is
         exact CallShape.not_hosted kids resolved host.calls
       · rintro fn args status dest rfl

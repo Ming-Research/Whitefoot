@@ -16,20 +16,28 @@ fn a_write_stops_call_result_provenance_through_a_loop_bound() {
         CompilerLimits::default(),
     )
     .expect("the conformance graph forms");
-    let main = include_str!("../../../../tests/conformance/cases/ent5-neg-readonly-field-callee-writes-base/main.wf");
+    let main = include_str!(
+        "../../../../tests/conformance/cases/ent5-neg-readonly-field-callee-writes-base/main.wf"
+    );
     let records: &[(&str, &[u8])] = &[
         ("main.wf", main.as_bytes()),
         (
             "module.wfm",
-            include_bytes!("../../../../tests/conformance/cases/ent5-neg-readonly-field-callee-writes-base/module.wfm"),
+            include_bytes!(
+                "../../../../tests/conformance/cases/ent5-neg-readonly-field-callee-writes-base/module.wfm"
+            ),
         ),
         (
             "kinds/kind.wf",
-            include_bytes!("../../../../tests/conformance/cases/ent5-neg-readonly-field-callee-writes-base/kinds/kind.wf"),
+            include_bytes!(
+                "../../../../tests/conformance/cases/ent5-neg-readonly-field-callee-writes-base/kinds/kind.wf"
+            ),
         ),
         (
             "kinds/module.wfm",
-            include_bytes!("../../../../tests/conformance/cases/ent5-neg-readonly-field-callee-writes-base/kinds/module.wfm"),
+            include_bytes!(
+                "../../../../tests/conformance/cases/ent5-neg-readonly-field-callee-writes-base/kinds/module.wfm"
+            ),
         ),
     ];
     let inputs = module_inputs(&graph, records);

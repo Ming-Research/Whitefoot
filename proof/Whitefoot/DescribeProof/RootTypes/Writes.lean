@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.RootTypes.Rows
+public import Whitefoot.DescribeProof.RootTypes.Names
 
 /-!
 # The types a row's acts give its roots (#2031)
