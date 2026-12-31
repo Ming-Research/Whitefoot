@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.SourceRootTypes
+public import Whitefoot.Safety
 
 /-!
 # What the states say of a reference whose referent the source fixes (part L8)

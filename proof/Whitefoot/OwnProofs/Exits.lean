@@ -41,28 +41,6 @@ open ExitFacts
 section Machines
 variable {P : Type}
 
-private theorem mapped (t : Strand P) (x : StrandId) (xs : List (Strand P)) :
-    (xs.map fun a => if a.id == t.id then t else a).find? (·.id == x) =
-      (xs.find? (·.id == x)).map (fun a => if x = t.id then t else a) := by
-  induction xs with
-  | nil => rfl
-  | cons a xs ih =>
-    rw [List.map_cons, List.find?_cons, List.find?_cons, ih]
-    by_cases same : a.id = t.id
-    · by_cases hit : t.id = x
-      · simp [same, hit]
-      · have miss : (t.id == x) = false := by simp [hit]
-        simp [same, miss]
-    · by_cases hit : a.id = x
-      · subst x; simp [same]
-      · have miss : (a.id == x) = false := by simp [hit]
-        simp [same, miss]
-
-/-- The strand a machine finds by an identity after one strand was replaced. -/
-theorem strand?_commit_set (M : Machine P) (X : Strand P) (e : List Effect) (t : StrandId) :
-    (commit (M.setStrand X) e).strand? t = (M.strand? t).map (fun a => if t = X.id then X else a) :=
-  mapped X t M.strands
-
 theorem commit_setStrand_store (M : Machine P) (X : Strand P) (e : List Effect) :
     (commit (M.setStrand X) e).store = M.store := rfl
 
