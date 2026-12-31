@@ -649,8 +649,8 @@ private def selectionRead (copy : Bool) : Except String (List String × List Str
      t.root == rp.root, t.capture.isRun, sameHeld ((a.place r).bind a.store.get?) expected,
      sameHeld (contentIn memo (T.canon ref)) expected])
 
-#eval [false, true].map fun copy => match selectionRead copy with
-  | .ok result => reprStr (copy, result)
-  | .error reason => reprStr (copy, reason)
+#guard [false, true].all fun copy => match selectionRead copy with
+  | .ok result => result == ([], [], [true, true, true, false, true, true, true, true])
+  | .error _ => false
 
 end SelectionLoop

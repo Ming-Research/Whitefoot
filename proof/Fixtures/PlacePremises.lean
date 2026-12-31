@@ -230,7 +230,8 @@ def cutsAtVisits (text : String) (visits : Option (List RangeVisit)) :
         let bad := match seen with
           | [] => false
           | first :: rest =>
-            (pairRow f i cuts rest).isSome || (pairRow f i cuts (first :: seen)).isSome ||
+            (pairRow f i cuts rest).isSome || (pairRow f i cuts seen.dropLast).isSome ||
+            (pairRow f i cuts (first :: seen)).isSome ||
             (pairRow f i ([] : List (Cut r.d)) seen).isSome ||
             match seen with
             | [.formed .., .length ..] => (pairRow f i cuts seen.reverse).isSome
@@ -743,6 +744,15 @@ def trial (src : String) (visits : Option (List RangeVisit) := none) : Except St
       let points := h.typedPlaces ty
       let starts := rootSpots σ st c.next c.a t.root
       let .range base slots keys := h | throw "not a range"
+      -- The acts give the root and the path here, which lead to the place the run starts in.
+      if let .formRange .. := c.act then
+        let some at_ := c.next.place t.root | throw s!"no root at {ref}"
+        let steps : Option Path := if t.path.isEmpty then some [] else do
+          let w ← contentValue memo t.ver
+          let whole ← st.tyOf t.ver
+          (walkPath σ (contentIndex memo) w whole t.path).map (·.1)
+        unless steps.any (fun q => base.toPlace == at_.below q && base.toPlace != at_.below (q ++ [0])) do
+          throw s!"the run at {ref} starts elsewhere"
       let extent := contentIn memo (ref ++ " length")
       let matchesSize := fun (n : Nat) => sameHeld extent (some (.owned (.int 64 false (Int.ofNat n))))
       unless matchesSize slots.length && !matchesSize (slots.length + 1) do throw s!"wrong extent at {ref}"
@@ -789,6 +799,48 @@ def passedTrace := ["path 0 size 4", "parent size 3", "length 3", "parent size 2
   (some [{ fn := "main", pos := [4], phase := afterPartMove }]))
 #eval expectRun "empty range" (· == ["path 0 size 2", "parent size 0", "length 0"]) (trial emptyPart
   (some [{ fn := "main", pos := [1] }, { fn := "main", pos := [2], count := 2 }]))
+
+/-! ### Parts of an empty run
+
+No element shows where an empty run lies. Its base is compared alone, after a copy, a second
+binding in a branch or a loop, and a call. -/
+
+def emptyParent := program "" ["  let v = array_filled::<u64, 3>(value: 1_u64);",
+  "  let a = &v[1_u64..1_u64];", "  let b = &a^[0_u64..0_u64];", "  let n = b^[0_u64..0_u64].len;"]
+
+def emptyCopy := program "" ["  let v = array_filled::<u64, 3>(value: 1_u64);",
+  "  let a = &v[1_u64..1_u64];", "  let c = a;", "  let b = &c^[0_u64..0_u64];", "  let n = b^.len;"]
+
+def emptyField := program stockDecl ["  let s = make_stock(first: 7_u64);", "  let q = &s.shelf;",
+  "  let a = &q^.items[1_u64..1_u64];", "  let b = &a^[0_u64..0_u64];", "  let n = b^.len;"]
+
+def emptyPassed := program
+  "fn part(p: &[u64]) -> made: u64 reads(p) {\n  let b = &p^[0_u64..0_u64];\n  let n = b^.len;\n  return n;\n}\n\n"
+  ["  let v = array_filled::<u64, 3>(value: 1_u64);", "  let k = part(p: &v[1_u64..1_u64]);"]
+
+def emptyChanged (loop : Bool) := program "" ([
+  "  let v = array_filled::<u64, 4>(value: 1_u64);", "  let r = &v[1_u64..1_u64];"] ++
+  if loop then ["  for (i in 0_u64..2_u64) {", "    let m = r^[0_u64..0_u64].len;",
+    "    set r = &v[2_u64..2_u64];", "  }"]
+  else ["  if v.len == 4_u64 {", "    set r = &v[2_u64..2_u64];", "  }",
+    "  let m = r^[0_u64..0_u64].len;"])
+
+def straight (at_ : List (Nat × Nat)) : Option (List RangeVisit) :=
+  some (at_.map fun (i, count) => { fn := "main", pos := [i], count })
+
+#eval expectRun "part of an empty run" (· == ["path 0 size 0", "parent size 0", "parent size 0", "length 0"])
+  (trial emptyParent (straight [(1, 1), (2, 1), (3, 2)]))
+#eval expectRun "part of a copied empty run" (· == ["path 0 size 0", "parent size 0", "length 0"])
+  (trial emptyCopy (straight [(1, 1), (3, 1), (4, 1)]))
+#eval expectRun "part of an empty run of a field" (· == ["path 2 size 0", "parent size 0", "length 0"])
+  (trial emptyField (straight [(2, 1), (3, 1), (4, 1)]))
+#eval expectRun "part of a passed empty run" (· == ["path 0 size 0", "parent size 0", "length 0"])
+  (trial emptyPassed (some [{ fn := "main", pos := [1] }, { fn := "part", pos := [0] }, { fn := "part", pos := [1] }]))
+#eval expectRun "part of an empty run bound again in a branch"
+  (· == ["path 0 size 0", "path 0 size 0", "slice size 0", "length 0"]) (trial (emptyChanged false))
+#eval expectRun "part of an empty run bound again in a loop"
+  (· == ["path 0 size 0", "slice size 0", "length 0", "path 0 size 0", "slice size 0", "length 0", "path 0 size 0"])
+  (trial (emptyChanged true))
 
 /-- Replacing a parameter and then overwriting the replacement's owner
 leaves a copy referring to the original array. The slice has no projection. -/
@@ -871,14 +923,22 @@ def symbolicChecks (text : String) : List String := Id.run do
 
 #eval [("passed", passed), ("below", below), ("beside", beside), ("empty", emptyPart),
   ("consecutive", consecutive), ("local", field), ("formal", parameter), ("copy", copyField),
-  ("branch", changed false), ("loop", changed true), ("array", copiedArray)].map fun (label, src) =>
+  ("branch", changed false), ("loop", changed true), ("array", copiedArray), ("empty parent", emptyParent),
+  ("empty copy", emptyCopy), ("empty field", emptyField), ("empty passed", emptyPassed),
+  ("empty branch", emptyChanged false), ("empty loop", emptyChanged true)].map fun (label, src) =>
     (label, symbolicChecks src)
 
--- Print exploratory outcomes separately. A stop is not a successful comparison.
-#eval [field, parameter, copyField, changed false, changed true].map fun src =>
-  match trial src with
-  | .ok trace => trace
-  | .error why => [why]
-#eval nested
+-- Runs of a field below a local, a parameter and a copy, and runs whose reference a branch or
+-- a loop binds again.
+#eval expectRun "runs of a field" (· == List.replicate 3 ["path 2 size 2", "length 2"])
+  ([field, parameter, copyField].mapM (trial ·))
+#eval expectRun "a reference bound again in a branch"
+  (· == ["path 0 size 3", "path 0 size 3", "slice size 1", "length 1"]) (trial (changed false))
+#eval expectRun "a reference bound again in a loop"
+  (· == ["path 0 size 3", "slice size 1", "length 1", "path 0 size 3", "slice size 1", "length 1", "path 0 size 3"])
+  (trial (changed true))
+
+-- The row of consecutive ranges stops after the first, so it is compared with nothing.
+#guard nested == some (["root", "root", "length"], ["a run of elements outside a borrow"])
 
 end PlacePremises.Trial
