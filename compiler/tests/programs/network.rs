@@ -161,7 +161,10 @@ fn a_connect_timeout_after_the_handshake_does_not_start_another_connection() {
         0,
         "the admitted connection was abandoned before the timeout was reported"
     );
-    assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
 }
 
 #[cfg(target_os = "linux")]
@@ -173,11 +176,17 @@ fn a_signal_during_the_connect_wait_keeps_the_socket_and_deadline() {
         let mut peer = connect_to_listening_address(listener.local_addr().unwrap());
         let mut accepted = accept_when_ready(&listener);
         assert_eq!(accepted.peer_addr().unwrap(), peer.local_addr().unwrap());
-        peer.write_all(b"same peer").expect("write through the connected socket");
+        peer.write_all(b"same peer")
+            .expect("write through the connected socket");
         let mut received = [0; 9];
-        accepted.read_exact(&mut received).expect("read the connected peer's bytes");
+        accepted
+            .read_exact(&mut received)
+            .expect("read the connected peer's bytes");
         assert_eq!(&received, b"same peer");
-        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        assert_eq!(
+            listener.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
         return;
     }
 
@@ -188,13 +197,19 @@ fn a_signal_during_the_connect_wait_keeps_the_socket_and_deadline() {
     );
     let mut clang = crate::support::clang();
     let compiled = crate::support::run_command(
-        clang.current_dir(directory.path())
-            .args(["-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-pthread"])
+        clang
+            .current_dir(directory.path())
+            .args([
+                "-std=c11", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-pthread",
+            ])
             .arg(source)
             .args(["-ldl", "-o", "tcp_connect_signal.so"]),
     );
     assert!(compiled.status.success(), "{compiled:?}");
-    let module = module_path!().split_once("::").expect("integration test module").1;
+    let module = module_path!()
+        .split_once("::")
+        .expect("integration test module")
+        .1;
     let test = format!("{module}::a_signal_during_the_connect_wait_keeps_the_socket_and_deadline");
     let child = crate::support::run_command(
         std::process::Command::new(std::env::current_exe().expect("test executable"))
@@ -205,10 +220,26 @@ fn a_signal_during_the_connect_wait_keeps_the_socket_and_deadline() {
     );
     assert!(child.status.success(), "{child:?}");
     let trace = String::from_utf8(child.stderr).expect("signal control trace");
-    assert_eq!(trace.lines().filter(|line| *line == "connect signal control: connect").count(), 1, "{trace}");
-    assert!(trace.contains("connect signal control: poll interrupted by signal"), "{trace}");
-    assert!(trace.contains("connect signal control: resumed original socket"), "{trace}");
-    assert!(trace.contains("connect signal control: accept interrupted before dequeue"), "{trace}");
+    assert_eq!(
+        trace
+            .lines()
+            .filter(|line| *line == "connect signal control: connect")
+            .count(),
+        1,
+        "{trace}"
+    );
+    assert!(
+        trace.contains("connect signal control: poll interrupted by signal"),
+        "{trace}"
+    );
+    assert!(
+        trace.contains("connect signal control: resumed original socket"),
+        "{trace}"
+    );
+    assert!(
+        trace.contains("connect signal control: accept interrupted before dequeue"),
+        "{trace}"
+    );
 }
 
 fn bounded_stream(stream: TcpStream) -> TcpStream {
@@ -274,10 +305,14 @@ fn interrupted_accept_keeps_the_original_listener_and_deadline() {
             listener.accept()
         },
         || {},
-    ).expect("admit the original pending peer");
+    )
+    .expect("admit the original pending peer");
     assert_eq!(attempts, 2);
     assert_eq!(accepted.peer_addr().unwrap(), peer.local_addr().unwrap());
-    assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
 
     let mut attempts = 0;
     let result = accept_until::<TcpStream>(
@@ -491,7 +526,10 @@ fn a_listener_reports_the_port_the_host_chose_on_both_routes() {
     let program = build_program(&llvm);
     for native_ring in [true, false] {
         let held = TcpListener::bind("127.0.0.1:0").expect("hold a loopback listener");
-        let held_port = held.local_addr().expect("the held listener's address").port();
+        let held_port = held
+            .local_addr()
+            .expect("the held listener's address")
+            .port();
         let text = held_port.to_string();
         let child = program.spawn_on_route(native_ring, &[text.as_bytes()]);
         let mut report = accept_when_ready(&held);
@@ -545,7 +583,10 @@ fn an_ipv6_listener_reports_the_port_the_host_chose_on_both_routes() {
     let program = build_program(&llvm);
     for native_ring in [true, false] {
         let held = TcpListener::bind("127.0.0.1:0").expect("hold a loopback listener");
-        let held_port = held.local_addr().expect("the held listener's address").port();
+        let held_port = held
+            .local_addr()
+            .expect("the held listener's address")
+            .port();
         let text = held_port.to_string();
         let child = program.spawn_on_route(native_ring, &[text.as_bytes()]);
         let mut report = accept_when_ready(&held);
@@ -756,8 +797,10 @@ fn four_connections_reach_one_listener_on_both_routes() {
 fn the_fanout_loop_waits_and_is_not_overlapped() {
     let ledger = program_permission_ledger("tcp_fanout.wf");
     assert!(
-        ledger.iter().any(|line| line.starts_with("PAR-2 `for ( served in ")
-            && line.ends_with(": not granted: a member may wait")),
+        ledger
+            .iter()
+            .any(|line| line.starts_with("PAR-2 `for ( served in ")
+                && line.ends_with(": not granted: a member may wait")),
         "{ledger:?}"
     );
 }
@@ -793,8 +836,7 @@ fn four_peers_are_served_in_order_under_par_on_both_routes() {
     let llvm = compile_program_with_overlap("tcp_fanout.wf");
     let program = build_program(&llvm);
     for native_ring in [true, false] {
-        let child =
-            program.spawn_on_route_with(native_ring, &[("WF_WORKERS", "3")], &[b"0"]);
+        let child = program.spawn_on_route_with(native_ring, &[("WF_WORKERS", "3")], &[b"0"]);
         let port = reported_port(&child);
         let mut streams = (0..4_u8)
             .map(|_| connect_to_listener(port))
@@ -940,11 +982,8 @@ fn contexts_on_four_drivers_serve_every_peer_and_finish_before_the_entry() {
     let program = build_program(&compile_program("tcp_contexts.wf"));
     for round in 0..6 {
         let count = PEERS.to_string();
-        let child = program.spawn_on_route_with(
-            true,
-            &[("WF_DRIVERS", "4")],
-            &[b"0", count.as_bytes()],
-        );
+        let child =
+            program.spawn_on_route_with(true, &[("WF_DRIVERS", "4")], &[b"0", count.as_bytes()]);
         let port = reported_port(&child);
         let mut streams = (0..PEERS)
             .map(|_| connect_to_listener(port))
@@ -1252,14 +1291,20 @@ fn crossed_ordinary_tcp_halves_keep_the_other_directions_live() {
             let mut child = program.spawn_on_route(native_ring, &[]);
             let mut accept = || {
                 let deadline = Instant::now() + Duration::from_secs(20);
-                let stream = accept_until(deadline, || listener.accept(), || {
-                    assert!(
-                        child.try_wait().expect("check the child").is_none(),
-                        "the program exited before connecting"
-                    );
-                })
+                let stream = accept_until(
+                    deadline,
+                    || listener.accept(),
+                    || {
+                        assert!(
+                            child.try_wait().expect("check the child").is_none(),
+                            "the program exited before connecting"
+                        );
+                    },
+                )
                 .expect("accept an ordinary connection");
-                stream.set_nonblocking(false).expect("blocking accepted socket");
+                stream
+                    .set_nonblocking(false)
+                    .expect("blocking accepted socket");
                 stream
                     .set_read_timeout(Some(Duration::from_secs(20)))
                     .expect("bound peer reads");

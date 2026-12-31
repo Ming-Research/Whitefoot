@@ -22,8 +22,8 @@ use super::{Claim, ExitAnswer, Goal, Slot, Sources};
 use crate::SemanticOutcome;
 use crate::diagnostic_repairs::{described, sources as words};
 use crate::ir::{
-    IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrOperation, IrProof, IrRootId,
-    IrRootKey, IrTerminator, IrType, IrValueId,
+    IrAnalysisInstruction, IrBlockId, IrFunction, IrInstruction, IrIntegerOperation, IrOperation,
+    IrProof, IrRootId, IrRootKey, IrTerminator, IrType, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
 use crate::semantic::kernel::number::Num;
@@ -54,7 +54,8 @@ mod truths;
 
 const MAIN: &str = "\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
 
-const TYPES: &str = "struct Inner {\n  x: u64;\n}\n\nenum Slot {\n  Empty();\n  Full(value: u64);\n}\n\n";
+const TYPES: &str =
+    "struct Inner {\n  x: u64;\n}\n\nenum Slot {\n  Empty();\n  Full(value: u64);\n}\n\n";
 
 /// The analysis-phase forms of the functions named `names` in a program of
 /// `items`, each with the contracts the relation formation formed.
@@ -98,7 +99,9 @@ fn with_sources_of(
     let forms = forms_of(items, &[name]);
     let form = kept(&forms, name);
     let mut state = form.state().expect("the state forms");
-    let sources = form.sources(&mut state, derivation).expect("the sources form");
+    let sources = form
+        .sources(&mut state, derivation)
+        .expect("the sources form");
     run(form, &mut state, &sources);
 }
 
@@ -175,7 +178,12 @@ impl Derivation for Scripted {
         Ok(self.contradictory)
     }
 
-    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+    fn basis(
+        &mut self,
+        _: &mut State<'_>,
+        _: Point,
+        _: &Relation<ValueId>,
+    ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
         Ok(false)
     }
 }
@@ -188,7 +196,9 @@ fn proved() -> TypeRanges {
 
 fn open() -> TypeRanges {
     TypeRanges {
-        outcome: Outcome::Open { undecided: Vec::new() },
+        outcome: Outcome::Open {
+            undecided: Vec::new(),
+        },
     }
 }
 
@@ -207,8 +217,15 @@ impl Derivation for Narrowing {
         point: Point,
         value: ValueId,
     ) -> Result<Option<(i128, i128)>, crate::semantic::kernel::state::StateFailure> {
-        let intervals = if point == self.at { &self.before } else { &self.after };
-        Ok(intervals.get(&value).copied().or_else(|| type_interval(state, value)))
+        let intervals = if point == self.at {
+            &self.before
+        } else {
+            &self.after
+        };
+        Ok(intervals
+            .get(&value)
+            .copied()
+            .or_else(|| type_interval(state, value)))
     }
 
     fn judge(
@@ -236,7 +253,12 @@ impl Derivation for Narrowing {
         Ok(false)
     }
 
-    fn basis(&mut self, _: &mut State<'_>, _: Point, _: &Relation<ValueId>) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+    fn basis(
+        &mut self,
+        _: &mut State<'_>,
+        _: Point,
+        _: &Relation<ValueId>,
+    ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
         Ok(false)
     }
 }
@@ -286,7 +308,12 @@ impl Derivation for Reading {
         Ok(false)
     }
 
-    fn basis(&mut self, state: &mut State<'_>, point: Point, _: &Relation<ValueId>) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
+    fn basis(
+        &mut self,
+        state: &mut State<'_>,
+        point: Point,
+        _: &Relation<ValueId>,
+    ) -> Result<bool, crate::semantic::kernel::state::StateFailure> {
         state.facts(point)?;
         Ok(false)
     }
@@ -323,7 +350,10 @@ fn instructions(form: &IrFunction) -> Vec<(Point, &IrInstruction)> {
 
 /// The point, result and arguments of the first application of the
 /// integer row `operation`.
-fn define_of(form: &IrFunction, operation: IrIntegerOperation) -> (Point, IrValueId, Vec<IrValueId>) {
+fn define_of(
+    form: &IrFunction,
+    operation: IrIntegerOperation,
+) -> (Point, IrValueId, Vec<IrValueId>) {
     instructions(form)
         .into_iter()
         .find_map(|(at, instruction)| match instruction {
@@ -362,7 +392,10 @@ fn root(form: &IrFunction, key: IrRootKey) -> IrRootId {
 }
 
 fn storage_root(kept: &KeptForm, name: &str) -> IrRootId {
-    root(&kept.form, IrRootKey::Storage(CheckedPlaceRoot::Binding(parameter(kept, name))))
+    root(
+        &kept.form,
+        IrRootKey::Storage(CheckedPlaceRoot::Binding(parameter(kept, name))),
+    )
 }
 
 /// The value the parameter `name` held at entry.
@@ -374,11 +407,21 @@ fn entry_of(kept: &KeptForm, state: &mut State<'_>, name: &str) -> ValueId {
 }
 
 /// `left written right + constant`, as a fact.
-fn holds(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Fact {
+fn holds(
+    left: &[(ValueId, i128)],
+    written: Written,
+    right: &[(ValueId, i128)],
+    constant: i128,
+) -> Fact {
     Fact::Relation(relation(&sum(left, 0), written, &sum(right, constant)))
 }
 
-fn atom(left: &[(ValueId, i128)], written: Written, right: &[(ValueId, i128)], constant: i128) -> Relation<ValueId> {
+fn atom(
+    left: &[(ValueId, i128)],
+    written: Written,
+    right: &[(ValueId, i128)],
+    constant: i128,
+) -> Relation<ValueId> {
     relation(&sum(left, 0), written, &sum(right, constant))
 }
 
@@ -425,7 +468,8 @@ fn answer_of<'s>(kept: &KeptForm, sources: &'s Sources, kind: RecordKind) -> &'s
 
 /// A state with values of every integer type the tests apply rows at.
 fn with_row_state(run: impl FnOnce(&mut State<'_>, [ValueId; 6], [IrType; 2])) {
-    let items = "fn rows(a: u64, b: u64, c: i64, d: i64, e: u8, f: u8) -> r: u64 pure {\n  return a;\n}\n";
+    let items =
+        "fn rows(a: u64, b: u64, c: i64, d: i64, e: u8, f: u8) -> r: u64 pure {\n  return a;\n}\n";
     let forms = forms_of(items, &["rows"]);
     let form = kept(&forms, "rows");
     let mut state = form.state().expect("the state forms");
@@ -448,14 +492,16 @@ fn applied(
     operands: &[ValueId],
     intervals: &[Option<(i128, i128)>],
 ) -> (ValueId, Vec<Fact>) {
-    let result = state.apply_row(
-        &IrOperation::Integer {
-            operation,
-            operand_type,
-            arguments: vec![IrValueId(0); operands.len()],
-        },
-        operands.to_vec(),
-    ).expect("the row applies");
+    let result = state
+        .apply_row(
+            &IrOperation::Integer {
+                operation,
+                operand_type,
+                arguments: vec![IrValueId(0); operands.len()],
+            },
+            operands.to_vec(),
+        )
+        .expect("the row applies");
     let facts = integer_facts(
         state,
         &IntegerStep {
@@ -486,30 +532,60 @@ fn operation_rows_publish_the_tables_result_facts() {
         let ab = [Some((2, 10)), Some((1, 4))];
         let cd = [Some((-3, 5)), Some((-2, 6))];
         let nonnegative = |value: ValueId| atom(&[(value, 1)], Written::GreaterEqual, &[], 0);
-        let ordered = |left: ValueId, right: ValueId| atom(&[(left, 1)], LessEqual, &[(right, 1)], 0);
+        let ordered =
+            |left: ValueId, right: ValueId| atom(&[(left, 1)], LessEqual, &[(right, 1)], 0);
         let mut covered = Vec::new();
         let mut check = |operation: Op, facts: &[Fact], expected: Vec<Fact>, whole: bool| {
             covered.push(operation);
             for fact in &expected {
-                assert!(facts.contains(fact), "{operation:?} publishes {fact:?}: {facts:?}");
+                assert!(
+                    facts.contains(fact),
+                    "{operation:?} publishes {fact:?}: {facts:?}"
+                );
             }
             if whole {
-                assert_eq!(facts.len(), expected.len(), "{operation:?} publishes only these: {facts:?}");
+                assert_eq!(
+                    facts.len(),
+                    expected.len(),
+                    "{operation:?} publishes only these: {facts:?}"
+                );
             }
         };
-        let unsigned_row = |state: &mut State<'_>, operation: Op| applied(state, operation, IntegerType::U64, unsigned, &[a, b], &ab);
-        let signed_row = |state: &mut State<'_>, operation: Op| applied(state, operation, IntegerType::I64, signed, &[c, d], &cd);
-        let within = |r: ValueId, lo: i128, hi: i128| vec![holds(&[], LessEqual, &[(r, 1)], -lo), holds(&[(r, 1)], LessEqual, &[], hi)];
+        let unsigned_row = |state: &mut State<'_>, operation: Op| {
+            applied(state, operation, IntegerType::U64, unsigned, &[a, b], &ab)
+        };
+        let signed_row = |state: &mut State<'_>, operation: Op| {
+            applied(state, operation, IntegerType::I64, signed, &[c, d], &cd)
+        };
+        let within = |r: ValueId, lo: i128, hi: i128| {
+            vec![
+                holds(&[], LessEqual, &[(r, 1)], -lo),
+                holds(&[(r, 1)], LessEqual, &[], hi),
+            ]
+        };
 
         let (r, facts) = unsigned_row(state, Op::AddExact);
-        check(Op::AddExact, &facts, vec![holds(&[(r, 1)], Equal, &[(a, 1), (b, 1)], 0)], true);
+        check(
+            Op::AddExact,
+            &facts,
+            vec![holds(&[(r, 1)], Equal, &[(a, 1), (b, 1)], 0)],
+            true,
+        );
         let (r, facts) = unsigned_row(state, Op::SubtractExact);
-        check(Op::SubtractExact, &facts, vec![holds(&[(r, 1)], Equal, &[(a, 1), (b, -1)], 0)], true);
+        check(
+            Op::SubtractExact,
+            &facts,
+            vec![holds(&[(r, 1)], Equal, &[(a, 1), (b, -1)], 0)],
+            true,
+        );
         let (r, facts) = unsigned_row(state, Op::MultiplyExact);
         check(Op::MultiplyExact, &facts, within(r, 2, 40), true);
         let (r, facts) = unsigned_row(state, Op::DivideExact);
         let mut expected = within(r, 0, 10);
-        expected.push(when(vec![nonnegative(a), nonnegative(b)], vec![ordered(r, a)]));
+        expected.push(when(
+            vec![nonnegative(a), nonnegative(b)],
+            vec![ordered(r, a)],
+        ));
         check(Op::DivideExact, &facts, expected, false);
         let (r, facts) = unsigned_row(state, Op::RemainderExact);
         let mut expected = within(r, 0, 3);
@@ -550,20 +626,32 @@ fn operation_rows_publish_the_tables_result_facts() {
         check(Op::MultiplyWrap, &facts, within(r, 2, 40), true);
         let (r, facts) = unsigned_row(state, Op::AddSaturating);
         let mut expected = within(r, 3, 14);
-        expected.push(when(vec![nonnegative(a), nonnegative(b)], vec![ordered(a, r), ordered(b, r)]));
+        expected.push(when(
+            vec![nonnegative(a), nonnegative(b)],
+            vec![ordered(a, r), ordered(b, r)],
+        ));
         check(Op::AddSaturating, &facts, expected, true);
         let (r, facts) = unsigned_row(state, Op::SubtractSaturating);
         let mut expected = within(r, 0, 9);
-        expected.push(when(vec![nonnegative(a), nonnegative(b)], vec![ordered(r, a)]));
+        expected.push(when(
+            vec![nonnegative(a), nonnegative(b)],
+            vec![ordered(r, a)],
+        ));
         check(Op::SubtractSaturating, &facts, expected, true);
         let (r, facts) = unsigned_row(state, Op::MultiplySaturating);
         let mut expected = within(r, 2, 40);
         expected.push(when(
-            vec![nonnegative(a), atom(&[(b, 1)], Written::GreaterEqual, &[], 1)],
+            vec![
+                nonnegative(a),
+                atom(&[(b, 1)], Written::GreaterEqual, &[], 1),
+            ],
             vec![ordered(a, r)],
         ));
         expected.push(when(
-            vec![nonnegative(b), atom(&[(a, 1)], Written::GreaterEqual, &[], 1)],
+            vec![
+                nonnegative(b),
+                atom(&[(a, 1)], Written::GreaterEqual, &[], 1),
+            ],
             vec![ordered(b, r)],
         ));
         check(Op::MultiplySaturating, &facts, expected, true);
@@ -577,7 +665,10 @@ fn operation_rows_publish_the_tables_result_facts() {
         check(Op::Maximum, &facts, expected, true);
         let (r, facts) = unsigned_row(state, Op::MultiplyHigh);
         let mut expected = within(r, 0, 0);
-        expected.push(when(vec![nonnegative(a), nonnegative(b)], vec![ordered(r, a), ordered(r, b)]));
+        expected.push(when(
+            vec![nonnegative(a), nonnegative(b)],
+            vec![ordered(r, a), ordered(r, b)],
+        ));
         check(Op::MultiplyHigh, &facts, expected, true);
         let (r, facts) = unsigned_row(state, Op::BitAnd);
         check(
@@ -587,48 +678,133 @@ fn operation_rows_publish_the_tables_result_facts() {
                 holds(&[], LessEqual, &[(r, 1)], 0),
                 holds(&[(r, 1)], LessEqual, &[], 10),
                 holds(&[(r, 1)], LessEqual, &[], 4),
-                when(vec![nonnegative(a)], vec![atom(&[], LessEqual, &[(r, 1)], 0), ordered(r, a)]),
-                when(vec![nonnegative(b)], vec![atom(&[], LessEqual, &[(r, 1)], 0), ordered(r, b)]),
+                when(
+                    vec![nonnegative(a)],
+                    vec![atom(&[], LessEqual, &[(r, 1)], 0), ordered(r, a)],
+                ),
+                when(
+                    vec![nonnegative(b)],
+                    vec![atom(&[], LessEqual, &[(r, 1)], 0), ordered(r, b)],
+                ),
             ],
             true,
         );
         let (r, facts) = unsigned_row(state, Op::BitOr);
         let mut expected = within(r, 2, 14);
-        expected.push(when(vec![nonnegative(a), nonnegative(b)], vec![ordered(a, r), ordered(b, r)]));
+        expected.push(when(
+            vec![nonnegative(a), nonnegative(b)],
+            vec![ordered(a, r), ordered(b, r)],
+        ));
         check(Op::BitOr, &facts, expected, true);
         let (r, facts) = unsigned_row(state, Op::BitXor);
         check(Op::BitXor, &facts, within(r, 0, 14), true);
-        let (r, facts) = applied(state, Op::BitNot, IntegerType::U64, unsigned, &[a], &ab[..1]);
-        check(Op::BitNot, &facts, vec![holds(&[(r, 1)], Equal, &[(a, -1)], max)], true);
-        let (r, facts) = applied(state, Op::PopulationCount, IntegerType::U64, unsigned, &[a], &ab[..1]);
+        let (r, facts) = applied(
+            state,
+            Op::BitNot,
+            IntegerType::U64,
+            unsigned,
+            &[a],
+            &ab[..1],
+        );
+        check(
+            Op::BitNot,
+            &facts,
+            vec![holds(&[(r, 1)], Equal, &[(a, -1)], max)],
+            true,
+        );
+        let (r, facts) = applied(
+            state,
+            Op::PopulationCount,
+            IntegerType::U64,
+            unsigned,
+            &[a],
+            &ab[..1],
+        );
         check(Op::PopulationCount, &facts, within(r, 1, 4), true);
-        let (r, facts) = applied(state, Op::LeadingZeros, IntegerType::U64, unsigned, &[a], &ab[..1]);
+        let (r, facts) = applied(
+            state,
+            Op::LeadingZeros,
+            IntegerType::U64,
+            unsigned,
+            &[a],
+            &ab[..1],
+        );
         check(Op::LeadingZeros, &facts, within(r, 60, 62), true);
-        let (r, facts) = applied(state, Op::TrailingZeros, IntegerType::U64, unsigned, &[a], &ab[..1]);
+        let (r, facts) = applied(
+            state,
+            Op::TrailingZeros,
+            IntegerType::U64,
+            unsigned,
+            &[a],
+            &ab[..1],
+        );
         check(Op::TrailingZeros, &facts, within(r, 0, 3), true);
         for operation in [Op::RotateLeft, Op::RotateRight] {
             let (_, facts) = unsigned_row(state, operation);
             check(operation, &facts, Vec::new(), true);
         }
-        let (_, facts) = applied(state, Op::ByteSwap, IntegerType::U64, unsigned, &[a], &ab[..1]);
+        let (_, facts) = applied(
+            state,
+            Op::ByteSwap,
+            IntegerType::U64,
+            unsigned,
+            &[a],
+            &ab[..1],
+        );
         check(Op::ByteSwap, &facts, Vec::new(), true);
 
-        let (r, facts) = applied(state, Op::AbsoluteExact, IntegerType::I64, signed, &[c], &cd[..1]);
+        let (r, facts) = applied(
+            state,
+            Op::AbsoluteExact,
+            IntegerType::I64,
+            signed,
+            &[c],
+            &cd[..1],
+        );
         let mut expected = within(r, 0, 5);
         expected.push(Fact::Relation(ordered(c, r)));
         check(Op::AbsoluteExact, &facts, expected, true);
-        let (r, facts) = applied(state, Op::AbsoluteWrap, IntegerType::I64, signed, &[c], &cd[..1]);
+        let (r, facts) = applied(
+            state,
+            Op::AbsoluteWrap,
+            IntegerType::I64,
+            signed,
+            &[c],
+            &cd[..1],
+        );
         let mut expected = within(r, 0, 5);
         expected.push(Fact::Relation(ordered(c, r)));
         check(Op::AbsoluteWrap, &facts, expected, true);
         // The background's `ineg` item: r == -a, beside its hull.
-        let (r, facts) = applied(state, Op::NegateExact, IntegerType::I64, signed, &[c], &cd[..1]);
-        check(Op::NegateExact, &facts, vec![holds(&[(r, 1)], Equal, &[(c, -1)], 0)], true);
-        let (r, facts) = applied(state, Op::NegateWrap, IntegerType::I64, signed, &[c], &cd[..1]);
+        let (r, facts) = applied(
+            state,
+            Op::NegateExact,
+            IntegerType::I64,
+            signed,
+            &[c],
+            &cd[..1],
+        );
+        check(
+            Op::NegateExact,
+            &facts,
+            vec![holds(&[(r, 1)], Equal, &[(c, -1)], 0)],
+            true,
+        );
+        let (r, facts) = applied(
+            state,
+            Op::NegateWrap,
+            IntegerType::I64,
+            signed,
+            &[c],
+            &cd[..1],
+        );
         check(Op::NegateWrap, &facts, within(r, -5, 3), true);
         let (r, facts) = signed_row(state, Op::DivideExact);
         let mut expected = within(r, -5, 5);
-        expected.push(when(vec![nonnegative(c), nonnegative(d)], vec![ordered(r, c)]));
+        expected.push(when(
+            vec![nonnegative(c), nonnegative(d)],
+            vec![ordered(r, c)],
+        ));
         check(Op::DivideExact, &facts, expected, true);
         let (r, facts) = signed_row(state, Op::RemainderExact);
         let mut expected = within(r, -3, 5);
@@ -643,11 +819,17 @@ fn operation_rows_publish_the_tables_result_facts() {
         check(Op::RemainderExact, &facts, expected, true);
         // The background's `inot` item over a signed type: r == M + m - a.
         let (r, facts) = applied(state, Op::BitNot, IntegerType::I64, signed, &[c], &cd[..1]);
-        check(Op::BitNot, &facts, vec![holds(&[(r, 1)], Equal, &[(c, -1)], -1)], true);
+        check(
+            Op::BitNot,
+            &facts,
+            vec![holds(&[(r, 1)], Equal, &[(c, -1)], -1)],
+            true,
+        );
 
         for operation in INTEGER_OPERATIONS {
             let (family, mode) = integer_row(operation);
-            if matches!(mode, Mode::Checked | Mode::Defined) || matches!(family, Family::Compare(_)) {
+            if matches!(mode, Mode::Checked | Mode::Defined) || matches!(family, Family::Compare(_))
+            {
                 let (_, facts) = unsigned_row(state, operation);
                 check(operation, &facts, Vec::new(), true);
             }
@@ -656,7 +838,10 @@ fn operation_rows_publish_the_tables_result_facts() {
             .iter()
             .filter(|operation| !covered.contains(*operation))
             .collect::<Vec<_>>();
-        assert!(missing.is_empty(), "every integer row is covered: {missing:?}");
+        assert!(
+            missing.is_empty(),
+            "every integer row is covered: {missing:?}"
+        );
     });
 }
 
@@ -667,7 +852,10 @@ fn operation_rows_publish_the_tables_result_facts() {
 #[test]
 fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
     with_row_state(|state, [a, _, c, _, _, _], [unsigned, _]| {
-        let four = state.constant(IntegerType::U64, 4).expect("a constant").expect("u64 names 4");
+        let four = state
+            .constant(IntegerType::U64, 4)
+            .expect("a constant")
+            .expect("u64 names 4");
         let (r, facts) = applied(
             state,
             IrIntegerOperation::RemainderExact,
@@ -676,26 +864,35 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
             &[a, four],
             &[Some((2, 10)), Some((4, 4))],
         );
-        let quotient = state.apply_row(
-            &IrOperation::Integer {
-                operation: IrIntegerOperation::DivideExact,
-                operand_type: unsigned,
-                arguments: vec![IrValueId(0); 2],
-            },
-            vec![a, four],
-        ).expect("the row applies");
+        let quotient = state
+            .apply_row(
+                &IrOperation::Integer {
+                    operation: IrIntegerOperation::DivideExact,
+                    operand_type: unsigned,
+                    arguments: vec![IrValueId(0); 2],
+                },
+                vec![a, four],
+            )
+            .expect("the row applies");
         assert!(
-            facts.contains(&holds(&[(r, 1)], Written::Equal, &[(a, 1), (quotient, -4)], 0)),
+            facts.contains(&holds(
+                &[(r, 1)],
+                Written::Equal,
+                &[(a, 1), (quotient, -4)],
+                0
+            )),
             "r == a - 4 * q: {facts:?}"
         );
-        let r = state.apply_row(
-            &IrOperation::Reinterpret {
-                source_type: unsigned,
-                destination_type: unsigned,
-                value: IrValueId(0),
-            },
-            vec![c],
-        ).expect("the row applies");
+        let r = state
+            .apply_row(
+                &IrOperation::Reinterpret {
+                    source_type: unsigned,
+                    destination_type: unsigned,
+                    value: IrValueId(0),
+                },
+                vec![c],
+            )
+            .expect("the row applies");
         let facts = reinterpret_facts(IntegerType::I64, IntegerType::U64, c, r, Some((-3, -1)));
         let modulus = 1_i128 << 64;
         assert!(
@@ -721,11 +918,25 @@ fn remainder_by_a_constant_and_reinterpret_publish_exact_relations() {
 fn a_row_publishes_nothing_over_i128_or_at_a_contradictory_point() {
     with_row_state(|state, [a, b, _, _, _, _], [unsigned, _]| {
         let big = Some((1_i128 << 70, 1_i128 << 71));
-        let (_, facts) = applied(state, IrIntegerOperation::MultiplyExact, IntegerType::U64, unsigned, &[a, b], &[big, big]);
-        assert!(facts.is_empty(), "a product hull beyond i128 publishes nothing: {facts:?}");
+        let (_, facts) = applied(
+            state,
+            IrIntegerOperation::MultiplyExact,
+            IntegerType::U64,
+            unsigned,
+            &[a, b],
+            &[big, big],
+        );
+        assert!(
+            facts.is_empty(),
+            "a product hull beyond i128 publishes nothing: {facts:?}"
+        );
     });
     let items = "fn summed(a: u64, b: u64) -> r: u64 pure {\n  let s = a + b;\n  if a < b {\n    return s;\n  }\n  return a;\n}\n";
-    for (whole, no_split, published) in [(true, true, false), (true, false, true), (false, false, true)] {
+    for (whole, no_split, published) in [
+        (true, true, false),
+        (true, false, true),
+        (false, false, true),
+    ] {
         let mut derivation = Scripted::all(Outcome::Proved);
         derivation.contradictory = whole;
         derivation.no_split = Some(no_split);
@@ -757,7 +968,15 @@ const SUM: &str = "fn sum(a: u64, b: u64) -> r: u64 pure contract {\n  requires 
 /// the record's answer.
 #[test]
 fn a_row_publishes_only_once_its_domain_is_proved() {
-    for (outcome, published) in [(Outcome::Proved, true), (Outcome::Open { undecided: Vec::new() }, false)] {
+    for (outcome, published) in [
+        (Outcome::Proved, true),
+        (
+            Outcome::Open {
+                undecided: Vec::new(),
+            },
+            false,
+        ),
+    ] {
         let mut derivation = Scripted::all(outcome.clone());
         with_sources_of(SUM, "sum", &mut derivation, |kept, state, sources| {
             let (at, result, _) = define_of(&kept.form, IrIntegerOperation::AddExact);
@@ -765,17 +984,31 @@ fn a_row_publishes_only_once_its_domain_is_proved() {
             let (a, b) = (entry_of(kept, state, "a"), entry_of(kept, state, "b"));
             let facts = state.facts(next(at)).expect("facts");
             let sum_fact = holds(&[(result, 1)], Written::Equal, &[(a, 1), (b, 1)], 0);
-            assert_eq!(facts.contains(&sum_fact), published, "under {outcome:?}: {facts:?}");
+            assert_eq!(
+                facts.contains(&sum_fact),
+                published,
+                "under {outcome:?}: {facts:?}"
+            );
             let judged = &answer_of(kept, sources, RecordKind::IntegerDomain).outcome;
             assert_eq!(*judged, outcome);
             if let Outcome::Open { undecided: joins } = judged {
-                assert!(joins.is_empty(), "the test derivation leaves no join undecided");
+                assert!(
+                    joins.is_empty(),
+                    "the test derivation leaves no join undecided"
+                );
             }
         });
         let domains = derivation
             .judged
             .iter()
-            .filter(|(_, goal)| matches!(&goal.claim, Claim::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Domain(_)))))
+            .filter(|(_, goal)| {
+                matches!(
+                    &goal.claim,
+                    Claim::Relation(Relation::Atom(
+                        crate::semantic::kernel::relation::Atom::Domain(_)
+                    ))
+                )
+            })
             .count();
         assert_eq!(domains, 1, "the domain goal is judged once");
     }
@@ -828,7 +1061,10 @@ fn partial_rows_answer_their_domain_records_before_the_step() {
             &[a, b],
             true,
         ));
-        assert_eq!(answer_of(kept, sources, RecordKind::IntegerDomain).goal, expected);
+        assert_eq!(
+            answer_of(kept, sources, RecordKind::IntegerDomain).goal,
+            expected
+        );
         seen = Some((at, expected));
     });
     let (at, expected) = seen.expect("the sources form");
@@ -873,7 +1109,8 @@ fn measure_reads_state_their_cells() {
     for (name, expect) in [("sized", Some(4)), ("filled", None)] {
         let form = kept(&forms, name);
         let mut state = form.state().expect("the state forms");
-        form.sources(&mut state, &mut proved()).expect("the sources form");
+        form.sources(&mut state, &mut proved())
+            .expect("the sources form");
         let (at, result, place) = instructions(&form.form)
             .into_iter()
             .find_map(|(at, instruction)| match instruction {
@@ -899,7 +1136,10 @@ fn measure_reads_state_their_cells() {
                 atom(&[(n, 1)], Written::LessEqual, &[(capacity, 1)], 0)
             }
         };
-        let naming = facts.iter().filter(|fact| fact.values().contains(&n)).collect::<Vec<_>>();
+        let naming = facts
+            .iter()
+            .filter(|fact| fact.values().contains(&n))
+            .collect::<Vec<_>>();
         assert_eq!(naming, [&Fact::Measured { relation }], "{name}: {facts:?}");
     }
 }
@@ -921,7 +1161,9 @@ fn range_formation_states_its_length_after_its_records() {
             let (i, j) = (entry_of(kept, state, "i"), entry_of(kept, state, "j"));
             let facts = state.facts(next(at)).expect("facts");
             let length = facts.iter().any(|fact| match fact {
-                Fact::Relation(Relation::Atom(crate::semantic::kernel::relation::Atom::Compare(compare))) => {
+                Fact::Relation(Relation::Atom(
+                    crate::semantic::kernel::relation::Atom::Compare(compare),
+                )) => {
                     compare.terms().iter().any(|(value, _)| *value == i)
                         && compare.terms().iter().any(|(value, _)| *value == j)
                         && compare.terms().len() == 3
@@ -966,8 +1208,12 @@ fn a_call_that_writes_through_a_range_keeps_its_length_and_renews_its_elements()
             found
                 .iter()
                 .find_map(|(at, instruction)| match instruction {
-                    IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. })
-                        if kept.form.analysis.places[place.index()].steps.last().is_some_and(last) =>
+                    IrInstruction::Analysis(IrAnalysisInstruction::Read {
+                        result, place, ..
+                    }) if kept.form.analysis.places[place.index()]
+                        .steps
+                        .last()
+                        .is_some_and(last) =>
                     {
                         Some((*at, *result, *place))
                     }
@@ -975,7 +1221,8 @@ fn a_call_that_writes_through_a_range_keeps_its_length_and_renews_its_elements()
                 })
                 .expect("the read")
         };
-        let steps = |place: crate::ir::IrPlaceId| kept.form.analysis.places[place.index()].steps.len();
+        let steps =
+            |place: crate::ir::IrPlaceId| kept.form.analysis.places[place.index()].steps.len();
 
         let (length_at, length, place) =
             read(&|step| matches!(step, crate::ir::IrStep::Measure(CheckedMeasure::Length)));
@@ -985,16 +1232,29 @@ fn a_call_that_writes_through_a_range_keeps_its_length_and_renews_its_elements()
             .expect("window names one place");
         path.push(Step::Measure(CheckedMeasure::Length));
         assert!(
-            matches!(path.as_slice(), [Step::Range { .. }, Step::Measure(CheckedMeasure::Length)]),
+            matches!(
+                path.as_slice(),
+                [Step::Range { .. }, Step::Measure(CheckedMeasure::Length)]
+            ),
             "{path:?}"
         );
-        let before = state.value_at(call, root, &path).expect("a value").expect("a's length before the call");
-        let after = state.value_at(length_at, root, &path).expect("a value").expect("a's length after the call");
+        let before = state
+            .value_at(call, root, &path)
+            .expect("a value")
+            .expect("a's length before the call");
+        let after = state
+            .value_at(length_at, root, &path)
+            .expect("a value")
+            .expect("a's length after the call");
         assert_eq!(after, before, "the call keeps the range's len");
         let formed = found
             .iter()
             .find_map(|(at, instruction)| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { result, .. }) if *at == borrow => Some(*result),
+                IrInstruction::Analysis(IrAnalysisInstruction::Borrow { result, .. })
+                    if *at == borrow =>
+                {
+                    Some(*result)
+                }
                 _ => None,
             })
             .expect("the range borrow's result");
@@ -1002,15 +1262,27 @@ fn a_call_that_writes_through_a_range_keeps_its_length_and_renews_its_elements()
             .reference_measure(formed, CheckedMeasure::Length)
             .expect("a value")
             .expect("a range reference has its own len");
-        assert_eq!(state.class(length).expect("a class"), own, "window^.len reads the reference's own len");
+        assert_eq!(
+            state.class(length).expect("a class"),
+            own,
+            "window^.len reads the reference's own len"
+        );
 
-        let (element_at, element, place) = read(&|step| matches!(step, crate::ir::IrStep::Index { .. }));
+        let (element_at, element, place) =
+            read(&|step| matches!(step, crate::ir::IrStep::Index { .. }));
         let (root, path) = state
             .place_path(element_at, place, steps(place))
             .expect("the place resolves")
             .expect("window names one place");
-        let old = state.value_at(call, root, &path).expect("a value").expect("the element before the call");
-        assert_ne!(state.class(element).expect("a class"), old, "the element the call writes is new");
+        let old = state
+            .value_at(call, root, &path)
+            .expect("a value")
+            .expect("the element before the call");
+        assert_ne!(
+            state.class(element).expect("a class"),
+            old,
+            "the element the call writes is new"
+        );
     });
 }
 
@@ -1025,7 +1297,9 @@ fn constant_reads_lie_in_the_declarations_range() {
             .find_map(|(at, instruction)| match instruction {
                 IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. })
                     if matches!(
-                        kept.form.analysis.roots[kept.form.analysis.places[place.index()].base.index()].key,
+                        kept.form.analysis.roots
+                            [kept.form.analysis.places[place.index()].base.index()]
+                        .key,
                         IrRootKey::Storage(CheckedPlaceRoot::Constant(_))
                     ) =>
                 {
@@ -1036,8 +1310,14 @@ fn constant_reads_lie_in_the_declarations_range() {
             .expect("a read of the constant");
         let x = state.class(result).expect("a class");
         let facts = state.facts(next(at)).expect("facts");
-        assert!(facts.contains(&holds(&[], Written::LessEqual, &[(x, 1)], -4)), "4 <= x: {facts:?}");
-        assert!(facts.contains(&holds(&[(x, 1)], Written::LessEqual, &[], 9)), "x <= 9: {facts:?}");
+        assert!(
+            facts.contains(&holds(&[], Written::LessEqual, &[(x, 1)], -4)),
+            "4 <= x: {facts:?}"
+        );
+        assert!(
+            facts.contains(&holds(&[(x, 1)], Written::LessEqual, &[], 9)),
+            "x <= 9: {facts:?}"
+        );
     });
 }
 
@@ -1076,8 +1356,14 @@ fn a_branch_condition_holds_on_its_true_edge_and_its_negation_on_the_false() {
         let skipped = state.facts(point(no, 0)).expect("facts");
         let less = holds(&[(a, 1)], Written::Less, &[(b, 1)], 0);
         let not_less = holds(&[(a, 1)], Written::GreaterEqual, &[(b, 1)], 0);
-        assert!(taken.contains(&less) && !taken.contains(&not_less), "{taken:?}");
-        assert!(skipped.contains(&not_less) && !skipped.contains(&less), "{skipped:?}");
+        assert!(
+            taken.contains(&less) && !taken.contains(&not_less),
+            "{taken:?}"
+        );
+        assert!(
+            skipped.contains(&not_less) && !skipped.contains(&less),
+            "{skipped:?}"
+        );
     });
 }
 
@@ -1091,7 +1377,8 @@ fn an_exit_edge_fact_is_guarded_where_a_break_also_arrives() {
     let forms = forms_of(items, &["early", "add"]);
     let form = kept(&forms, "early");
     let mut state = form.state().expect("the state forms");
-    form.sources(&mut state, &mut proved()).expect("the sources form");
+    form.sources(&mut state, &mut proved())
+        .expect("the sources form");
     let (_, test, arguments) = define_of(&form.form, IrIntegerOperation::Less);
     let (_, exit) = bool_targets(&form.form, Some(test));
     let binder = state.class(arguments[0]).expect("a class");
@@ -1100,21 +1387,30 @@ fn an_exit_edge_fact_is_guarded_where_a_break_also_arrives() {
     // The exit edge's own target holds the fact plainly; the block the
     // loop's exit and the `break` both reach holds it guarded.
     let facts = state.facts(point(exit, 0)).expect("facts");
-    assert!(facts.contains(&left), "the exit edge holds its fact: {facts:?}");
+    assert!(
+        facts.contains(&left),
+        "the exit edge holds its fact: {facts:?}"
+    );
     let after = (0..form.form.blocks.len())
         .map(block_id)
         .find(|block| !state.is_header(*block) && state.arm_sources(*block).len() == 2)
         .expect("the block the exit and the break reach");
     let facts = state.facts(point(after.index(), 0)).expect("facts");
     assert!(
-        facts.iter().any(|fact| matches!(fact, Fact::Guarded { fact, .. } if **fact == left)),
+        facts
+            .iter()
+            .any(|fact| matches!(fact, Fact::Guarded { fact, .. } if **fact == left)),
         "the exit fact is guarded by the break's arm: {facts:?}"
     );
-    assert!(!facts.contains(&left), "the exit fact is not plain: {facts:?}");
+    assert!(
+        !facts.contains(&left),
+        "the exit fact is not plain: {facts:?}"
+    );
 
     let form = kept(&forms, "add");
     let mut state = form.state().expect("the state forms");
-    form.sources(&mut state, &mut proved()).expect("the sources form");
+    form.sources(&mut state, &mut proved())
+        .expect("the sources form");
     let (_, result, _) = define_of(&form.form, IrIntegerOperation::AddChecked);
     let value = state.class(result).expect("a class");
     let ty = state.type_of(value).expect("a type");
@@ -1124,17 +1420,30 @@ fn an_exit_edge_fact_is_guarded_where_a_break_also_arrives() {
         .blocks
         .iter()
         .find_map(|block| match &block.terminator {
-            IrTerminator::Match { scrutinee, targets, .. } if *scrutinee == result => targets
+            IrTerminator::Match {
+                scrutinee, targets, ..
+            } if *scrutinee == result => targets
                 .iter()
                 .find(|target| target.tag() == ok)
                 .map(|target| target.block().index()),
             _ => None,
         })
         .expect("the Ok edge");
-    let (a, b) = (entry_of(form, &mut state, "a"), entry_of(form, &mut state, "b"));
+    let (a, b) = (
+        entry_of(form, &mut state, "a"),
+        entry_of(form, &mut state, "b"),
+    );
     let facts = state.facts(point(target, 0)).expect("facts");
-    let domain = Fact::Relation(domain_atom("+defined", vec![CheckedType::Integer(IntegerType::U64)], &[a, b], true));
-    assert!(holds_somehow(&facts, &domain), "the Ok edge holds the domain: {facts:?}");
+    let domain = Fact::Relation(domain_atom(
+        "+defined",
+        vec![CheckedType::Integer(IntegerType::U64)],
+        &[a, b],
+        true,
+    ));
+    assert!(
+        holds_somehow(&facts, &domain),
+        "the Ok edge holds the domain: {facts:?}"
+    );
 }
 
 /// [STATE-5] a counted loop's binder is at least its lower endpoint at the
@@ -1191,7 +1500,10 @@ fn a_call_requirement_record_is_answered_with_the_arguments_values() {
         let (_, sum, _) = define_of(&kept.form, IrIntegerOperation::AddExact);
         let y = state.class(sum).expect("a class");
         let answer = answer_of(kept, sources, RecordKind::CallRequirement);
-        assert_eq!(answer.goal, Goal::relation(atom(&[(y, 1)], Written::Less, &[], 10)));
+        assert_eq!(
+            answer.goal,
+            Goal::relation(atom(&[(y, 1)], Written::Less, &[], 10))
+        );
         assert_eq!(answer.outcome, Outcome::Proved);
     });
 }
@@ -1207,7 +1519,9 @@ fn a_calls_postconditions_hold_on_its_new_versions() {
         let calls = instructions(&kept.form)
             .into_iter()
             .filter_map(|(at, instruction)| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) => Some((at, *result, call)),
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) => {
+                    Some((at, *result, call))
+                }
                 _ => None,
             })
             .collect::<Vec<_>>();
@@ -1232,13 +1546,25 @@ fn a_calls_postconditions_hold_on_its_new_versions() {
             .expect("a value")
             .expect("s.x holds a value");
         let facts = state.facts(after).expect("facts");
-        assert!(facts.contains(&holds(&[(new_x, 1)], Written::Equal, &[(k, 1)], 0)), "s.x == k: {facts:?}");
-        assert!(facts.contains(&holds(&[(got, 1)], Written::Equal, &[(seed, 1)], 0)), "r == entry x: {facts:?}");
+        assert!(
+            facts.contains(&holds(&[(new_x, 1)], Written::Equal, &[(k, 1)], 0)),
+            "s.x == k: {facts:?}"
+        );
+        assert!(
+            facts.contains(&holds(&[(got, 1)], Written::Equal, &[(seed, 1)], 0)),
+            "r == entry x: {facts:?}"
+        );
         let o = state.class(*o).expect("a class");
         let ty = state.type_of(o).expect("a type");
         let full = state.variant_tag(ty, "Full").expect("a Full variant");
         let payload = state
-            .sub(o, vec![Step::Payload { variant: full, field: 0 }])
+            .sub(
+                o,
+                vec![Step::Payload {
+                    variant: full,
+                    field: 0,
+                }],
+            )
             .expect("a payload");
         let facts = state.facts(next(*bounded_at)).expect("facts");
         let routed = Fact::When {
@@ -1248,7 +1574,10 @@ fn a_calls_postconditions_hold_on_its_new_versions() {
             }),
             fact: Box::new(holds(&[(payload, 1)], Written::LessEqual, &[], 5)),
         };
-        assert!(facts.contains(&routed), "the routed postcondition: {facts:?}");
+        assert!(
+            facts.contains(&routed),
+            "the routed postcondition: {facts:?}"
+        );
         assert!(
             !facts.contains(&holds(&[(payload, 1)], Written::LessEqual, &[], 5)),
             "not unconditionally: {facts:?}"
@@ -1267,7 +1596,9 @@ fn a_result_lists_clauses_read_each_ordinal() {
     let forms = forms_of(items, &["split", "user"]);
     let form = kept(&forms, "split");
     let mut state = form.state().expect("the state forms");
-    let sources = form.sources(&mut state, &mut proved()).expect("the sources form");
+    let sources = form
+        .sources(&mut state, &mut proved())
+        .expect("the sources form");
     let w = entry_of(form, &mut state, "w");
     let bound = Goal::relation(atom(&[(w, 1)], Written::LessEqual, &[], 9));
     for (record, entry) in form.function.obligations.iter().enumerate() {
@@ -1280,17 +1611,23 @@ fn a_result_lists_clauses_read_each_ordinal() {
         let [ExitAnswer::Judged { answer, .. }] = exits.as_slice() else {
             panic!("one judged exit: {exits:?}");
         };
-        assert_eq!(answer.goal.claim, bound.claim, "each clause reads its own result's field");
+        assert_eq!(
+            answer.goal.claim, bound.claim,
+            "each clause reads its own result's field"
+        );
     }
     assert!(sources.unanswered.is_empty(), "{:?}", sources.unanswered);
 
     let form = kept(&forms, "user");
     let mut state = form.state().expect("the state forms");
-    form.sources(&mut state, &mut proved()).expect("the sources form");
+    form.sources(&mut state, &mut proved())
+        .expect("the sources form");
     let (at, result) = instructions(&form.form)
         .into_iter()
         .find_map(|(at, instruction)| match instruction {
-            IrInstruction::Analysis(IrAnalysisInstruction::Call { result, .. }) => Some((at, *result)),
+            IrInstruction::Analysis(IrAnalysisInstruction::Call { result, .. }) => {
+                Some((at, *result))
+            }
             _ => None,
         })
         .expect("the call");
@@ -1302,10 +1639,19 @@ fn a_result_lists_clauses_read_each_ordinal() {
     let ty = state.type_of(tail).expect("a type");
     let full = state.variant_tag(ty, "Full").expect("a Full variant");
     let payload = state
-        .sub(tail, vec![Step::Payload { variant: full, field: 0 }])
+        .sub(
+            tail,
+            vec![Step::Payload {
+                variant: full,
+                field: 0,
+            }],
+        )
         .expect("a payload");
     let facts = state.facts(next(at)).expect("facts");
-    assert!(facts.contains(&holds(&[(head_x, 1)], Written::LessEqual, &[], 9)), "head.x <= 9: {facts:?}");
+    assert!(
+        facts.contains(&holds(&[(head_x, 1)], Written::LessEqual, &[], 9)),
+        "head.x <= 9: {facts:?}"
+    );
     let routed = Fact::When {
         guard: Box::new(Fact::Selection {
             value: tail,
@@ -1313,7 +1659,10 @@ fn a_result_lists_clauses_read_each_ordinal() {
         }),
         fact: Box::new(holds(&[(payload, 1)], Written::LessEqual, &[], 9)),
     };
-    assert!(facts.contains(&routed), "the routed clause, on the tail: {facts:?}");
+    assert!(
+        facts.contains(&routed),
+        "the routed clause, on the tail: {facts:?}"
+    );
 }
 
 /// [STATE-2, REL-6] Halo's `exchange`: the requirement on `saved`'s length
@@ -1327,7 +1676,11 @@ fn an_exchange_exit_goal_names_the_value_the_entry_fact_bounds() {
         let swap = instructions(&kept.form)
             .into_iter()
             .find_map(|(at, instruction)| {
-                matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Call { .. })).then_some(at)
+                matches!(
+                    instruction,
+                    IrInstruction::Analysis(IrAnalysisInstruction::Call { .. })
+                )
+                .then_some(at)
             })
             .expect("the swap");
         let length = [Step::Deref, Step::Measure(CheckedMeasure::Length)];
@@ -1344,7 +1697,14 @@ fn an_exchange_exit_goal_names_the_value_the_entry_fact_bounds() {
         let Slot::Exits(exits) = &sources.answers[record] else {
             panic!("exits: {:?}", sources.answers[record]);
         };
-        let [ExitAnswer::Judged { point: exit, answer, .. }] = exits.as_slice() else {
+        let [
+            ExitAnswer::Judged {
+                point: exit,
+                answer,
+                ..
+            },
+        ] = exits.as_slice()
+        else {
             panic!("one judged exit: {exits:?}");
         };
         let Claim::Relation(goal) = &answer.goal.claim else {
@@ -1352,7 +1712,11 @@ fn an_exchange_exit_goal_names_the_value_the_entry_fact_bounds() {
         };
         let mut named = Vec::new();
         crate::semantic::kernel::state::facts::relation_keys(goal, &mut named);
-        assert_eq!(named, vec![saved], "the exit goal names saved's entry length: {goal:?}");
+        assert_eq!(
+            named,
+            vec![saved],
+            "the exit goal names saved's entry length: {goal:?}"
+        );
         let facts = state.facts(*exit).expect("facts");
         assert!(
             facts.contains(&Fact::Relation(goal.clone())),
@@ -1370,7 +1734,9 @@ fn place_back_then_take_back() {
         let calls = instructions(&kept.form)
             .into_iter()
             .filter_map(|(at, instruction)| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) => Some((at, *result, call)),
+                IrInstruction::Analysis(IrAnalysisInstruction::Call { result, call }) => {
+                    Some((at, *result, call))
+                }
                 _ => None,
             })
             .collect::<Vec<_>>();
@@ -1383,13 +1749,27 @@ fn place_back_then_take_back() {
             Node::Cond { then, .. } => *then,
             _ => taken,
         };
-        assert_eq!(handed, x, "take_back hands over the placed value: {:?}", state.node(taken));
-        let (window_root, window) = state.window(place, 0).expect("a window").expect("one place");
+        assert_eq!(
+            handed,
+            x,
+            "take_back hands over the placed value: {:?}",
+            state.node(taken)
+        );
+        let (window_root, window) = state
+            .window(place, 0)
+            .expect("a window")
+            .expect("one place");
         let mut length = window;
         length.push(Step::Measure(CheckedMeasure::Length));
-        let before = state.value_at(*placed_at, window_root, &length).expect("a value");
-        let between = state.value_at(next(*placed_at), window_root, &length).expect("a value");
-        let after = state.value_at(next(*taken_at), window_root, &length).expect("a value");
+        let before = state
+            .value_at(*placed_at, window_root, &length)
+            .expect("a value");
+        let between = state
+            .value_at(next(*placed_at), window_root, &length)
+            .expect("a value");
+        let after = state
+            .value_at(next(*taken_at), window_root, &length)
+            .expect("a value");
         let (Some(before), Some(between), Some(after)) = (before, between, after) else {
             panic!("the lengths have values");
         };
@@ -1431,7 +1811,9 @@ fn postcondition_records_are_answered_at_each_exit() {
             outcome: Box::new(move |_: &Goal| outcomes.next().unwrap_or(Outcome::Proved)),
             ..Scripted::all(Outcome::Proved)
         };
-        let sources = form.sources(&mut state, &mut derivation).expect("the sources form");
+        let sources = form
+            .sources(&mut state, &mut derivation)
+            .expect("the sources form");
         let record = form
             .function
             .obligations
@@ -1448,11 +1830,16 @@ fn postcondition_records_are_answered_at_each_exit() {
         .iter()
         .map(|exit| match exit {
             ExitAnswer::Judged { answer, .. } => answer.outcome.clone(),
-            ExitAnswer::NotSelected { .. } => panic!("an unrouted clause is selected at every exit"),
+            ExitAnswer::NotSelected { .. } => {
+                panic!("an unrouted clause is selected at every exit")
+            }
         })
         .collect::<Vec<_>>();
     assert_eq!(outcomes.len(), 2, "one answer per exit");
-    assert!(outcomes.contains(&Outcome::Proved) && outcomes.contains(&Outcome::Refuted), "{outcomes:?}");
+    assert!(
+        outcomes.contains(&Outcome::Proved) && outcomes.contains(&Outcome::Refuted),
+        "{outcomes:?}"
+    );
     assert!(
         origin_path(&form.form, exits[0].point()) < origin_path(&form.form, exits[1].point()),
         "in source order"
@@ -1462,11 +1849,17 @@ fn postcondition_records_are_answered_at_each_exit() {
         panic!("exits: {:?}", sources.answers[record]);
     };
     assert!(
-        matches!(exits.as_slice(), [ExitAnswer::Judged { .. }, ExitAnswer::NotSelected { .. }]),
+        matches!(
+            exits.as_slice(),
+            [ExitAnswer::Judged { .. }, ExitAnswer::NotSelected { .. }]
+        ),
         "{exits:?}"
     );
     let (_, sources, record) = exits_of("never", Vec::new());
-    assert_eq!(sources.unselected, vec![u32::try_from(record).expect("a record number")]);
+    assert_eq!(
+        sources.unselected,
+        vec![u32::try_from(record).expect("a record number")]
+    );
 }
 
 /// [REF-4, DIAG-1] Reporting an open bound on a captured length must
@@ -1493,7 +1886,9 @@ fn bounds_and_range_formation_records_are_answered() {
     let form = kept(&forms, "index");
     let mut state = form.state().expect("the state forms");
     let mut derivation = Scripted::all(Outcome::Proved);
-    let sources = form.sources(&mut state, &mut derivation).expect("the sources form");
+    let sources = form
+        .sources(&mut state, &mut derivation)
+        .expect("the sources form");
     let i = entry_of(form, &mut state, "i");
     let answer = answer_of(form, &sources, RecordKind::Bounds);
     let (at, _) = derivation
@@ -1502,18 +1897,33 @@ fn bounds_and_range_formation_records_are_answered() {
         .find(|(_, goal)| *goal == answer.goal)
         .expect("judged");
     let length = state
-        .value_at(*at, storage_root(form, "a"), &[Step::Measure(CheckedMeasure::Length)])
+        .value_at(
+            *at,
+            storage_root(form, "a"),
+            &[Step::Measure(CheckedMeasure::Length)],
+        )
         .expect("a value")
         .expect("a.len holds a value");
-    assert_eq!(answer.goal, Goal::relation(atom(&[(i, 1)], Written::Less, &[(length, 1)], 0)));
+    assert_eq!(
+        answer.goal,
+        Goal::relation(atom(&[(i, 1)], Written::Less, &[(length, 1)], 0))
+    );
 
     let form = kept(&forms, "slice");
     let mut state = form.state().expect("the state forms");
     let mut derivation = Scripted::all(Outcome::Proved);
-    let sources = form.sources(&mut state, &mut derivation).expect("the sources form");
-    let (i, j) = (entry_of(form, &mut state, "i"), entry_of(form, &mut state, "j"));
+    let sources = form
+        .sources(&mut state, &mut derivation)
+        .expect("the sources form");
+    let (i, j) = (
+        entry_of(form, &mut state, "i"),
+        entry_of(form, &mut state, "j"),
+    );
     let low = answer_of(form, &sources, RecordKind::RangeFormation(0));
-    assert_eq!(low.goal, Goal::relation(atom(&[(i, 1)], Written::LessEqual, &[(j, 1)], 0)));
+    assert_eq!(
+        low.goal,
+        Goal::relation(atom(&[(i, 1)], Written::LessEqual, &[(j, 1)], 0))
+    );
     let high = answer_of(form, &sources, RecordKind::RangeFormation(1));
     let (at, _) = derivation
         .judged
@@ -1521,10 +1931,17 @@ fn bounds_and_range_formation_records_are_answered() {
         .find(|(_, goal)| *goal == high.goal)
         .expect("judged");
     let length = state
-        .value_at(*at, storage_root(form, "a"), &[Step::Measure(CheckedMeasure::Length)])
+        .value_at(
+            *at,
+            storage_root(form, "a"),
+            &[Step::Measure(CheckedMeasure::Length)],
+        )
         .expect("a value")
         .expect("a.len holds a value");
-    assert_eq!(high.goal, Goal::relation(atom(&[(j, 1)], Written::LessEqual, &[(length, 1)], 0)));
+    assert_eq!(
+        high.goal,
+        Goal::relation(atom(&[(j, 1)], Written::LessEqual, &[(length, 1)], 0))
+    );
 }
 
 /// [DIAG-2] each record has one key from its rule, site and subject: a
@@ -1539,12 +1956,19 @@ fn keys_follow_the_goal_s_key() {
     for name in ["caller", "index", "capped"] {
         let form = kept(&forms, name);
         let mut state = form.state().expect("the state forms");
-        let sources = form.sources(&mut state, &mut proved()).expect("the sources form");
+        let sources = form
+            .sources(&mut state, &mut proved())
+            .expect("the sources form");
         assert_eq!(sources.keys.len(), form.function.obligations.len());
         for (key, record) in sources.keys.iter().zip(&form.function.obligations) {
-            assert_eq!((key.module.as_str(), key.function.as_str()), (form.names.module.as_str(), name));
+            assert_eq!(
+                (key.module.as_str(), key.function.as_str()),
+                (form.names.module.as_str(), name)
+            );
             match &record.subject {
-                ObligationSubject::Source { conjunct, .. } if super::obligations::kind(&form.function, record) == RecordKind::Bounds => {
+                ObligationSubject::Source { conjunct, .. }
+                    if super::obligations::kind(&form.function, record) == RecordKind::Bounds =>
+                {
                     assert_eq!((key.role.as_str(), key.n), ("OP-4", u32::from(*conjunct)));
                     assert_eq!(key.node, path_text(&record.site));
                 }
@@ -1553,11 +1977,19 @@ fn keys_follow_the_goal_s_key() {
                     subject: None,
                     ..
                 } => {
-                    assert_eq!(key.role, format!("requires:need:{}", path_text(requires_clause)));
-                    assert_eq!((key.node.as_str(), key.n), (path_text(&record.site).as_str(), 0));
+                    assert_eq!(
+                        key.role,
+                        format!("requires:need:{}", path_text(requires_clause))
+                    );
+                    assert_eq!(
+                        (key.node.as_str(), key.n),
+                        (path_text(&record.site).as_str(), 0)
+                    );
                 }
                 ObligationSubject::Postcondition { relation_ordinal } => {
-                    let block = &form.function.postconditions[*relation_ordinal as usize].selector.block;
+                    let block = &form.function.postconditions[*relation_ordinal as usize]
+                        .selector
+                        .block;
                     assert_eq!((key.role.as_str(), key.n), ("ensures", *relation_ordinal));
                     assert_eq!(key.node, path_text(block));
                 }
@@ -1565,7 +1997,10 @@ fn keys_follow_the_goal_s_key() {
             }
         }
         for (position, key) in sources.keys.iter().enumerate() {
-            assert!(!sources.keys[position + 1..].contains(key), "two obligations share {key:?}");
+            assert!(
+                !sources.keys[position + 1..].contains(key),
+                "two obligations share {key:?}"
+            );
         }
     }
 }
@@ -1582,52 +2017,87 @@ const PAIR: &str = "fn need2(x: u64, y: u64) -> r: u64 pure contract {\n  define
 #[test]
 fn payloads_spell_values_as_written() {
     for outcome in [
-        Outcome::Open { undecided: Vec::new() },
+        Outcome::Open {
+            undecided: Vec::new(),
+        },
         Outcome::OverCeiling(Ceiling::Atoms),
         Outcome::OverCeiling(Ceiling::Instances),
         Outcome::Refuted,
     ] {
-        with_sources_of(SUM, "sum", &mut Scripted::all(outcome.clone()), |kept, _, sources| {
-            let payload = answer_of(kept, sources, RecordKind::IntegerDomain)
-                .payload
-                .clone()
-                .expect("an unproved goal has a payload");
-            assert_eq!(payload.rule, "OP-17");
-            assert_eq!(payload.construct, "a + b");
-            assert_eq!(payload.obligation, "a +defined b");
-            assert_eq!(payload.clause, None, "a row's goal is no contract's clause");
-            assert_eq!((payload.instance.clone(), payload.first_not_derived.clone()), (None, None), "OP-17 names neither");
-            match outcome {
-                Outcome::Refuted => {
-                    assert_eq!(payload.disposition, Disposition::Refuted);
-                    assert_eq!(payload.repairs, vec![words::change_what_reaches("a + b", "a +defined b")]);
-                }
-                Outcome::OverCeiling(ceiling) => {
-                    assert_eq!(payload.disposition, Disposition::OverCeiling(ceiling));
-                    // Every unproved route adds a fact, which keeps the
-                    // problem over the ceiling; the one route moves the
-                    // computation out.
-                    assert_eq!(payload.repairs, vec![words::move_computation_out("a + b", "a +defined b")]);
-                }
-                _ => {
-                    assert_eq!(payload.disposition, Disposition::Unproved);
-                    assert!(payload.repairs.contains(&words::add_requirement("a +defined b")), "{:?}", payload.repairs);
-                    assert!(payload.repairs.contains(&words::add_guard("a + b", "a +defined b", "a +defined b")), "{:?}", payload.repairs);
-                }
-            }
-            for text in std::iter::once(&payload.obligation).chain(&payload.repairs) {
-                assert!(
-                    !text.contains('?') && !text.contains("ValueId") && !text.contains("Node"),
-                    "spelled as written: {text}"
+        with_sources_of(
+            SUM,
+            "sum",
+            &mut Scripted::all(outcome.clone()),
+            |kept, _, sources| {
+                let payload = answer_of(kept, sources, RecordKind::IntegerDomain)
+                    .payload
+                    .clone()
+                    .expect("an unproved goal has a payload");
+                assert_eq!(payload.rule, "OP-17");
+                assert_eq!(payload.construct, "a + b");
+                assert_eq!(payload.obligation, "a +defined b");
+                assert_eq!(payload.clause, None, "a row's goal is no contract's clause");
+                assert_eq!(
+                    (payload.instance.clone(), payload.first_not_derived.clone()),
+                    (None, None),
+                    "OP-17 names neither"
                 );
-            }
-        });
+                match outcome {
+                    Outcome::Refuted => {
+                        assert_eq!(payload.disposition, Disposition::Refuted);
+                        assert_eq!(
+                            payload.repairs,
+                            vec![words::change_what_reaches("a + b", "a +defined b")]
+                        );
+                    }
+                    Outcome::OverCeiling(ceiling) => {
+                        assert_eq!(payload.disposition, Disposition::OverCeiling(ceiling));
+                        // Every unproved route adds a fact, which keeps the
+                        // problem over the ceiling; the one route moves the
+                        // computation out.
+                        assert_eq!(
+                            payload.repairs,
+                            vec![words::move_computation_out("a + b", "a +defined b")]
+                        );
+                    }
+                    _ => {
+                        assert_eq!(payload.disposition, Disposition::Unproved);
+                        assert!(
+                            payload
+                                .repairs
+                                .contains(&words::add_requirement("a +defined b")),
+                            "{:?}",
+                            payload.repairs
+                        );
+                        assert!(
+                            payload.repairs.contains(&words::add_guard(
+                                "a + b",
+                                "a +defined b",
+                                "a +defined b"
+                            )),
+                            "{:?}",
+                            payload.repairs
+                        );
+                    }
+                }
+                for text in std::iter::once(&payload.obligation).chain(&payload.repairs) {
+                    assert!(
+                        !text.contains('?') && !text.contains("ValueId") && !text.contains("Node"),
+                        "spelled as written: {text}"
+                    );
+                }
+            },
+        );
     }
     let items = "fn touch(value: &Inner) -> result: unit writes(value.x) {\n  set value^.x = 7_u64;\n  return unit;\n}\n\nfn stale(c: &Inner) -> r: u64 writes(c) {\n  let v = c^.x;\n  set c^.x = 5_u64;\n  set v = 6_u64;\n  return v;\n}\n\nfn renewed(c: &Inner) -> r: u64 writes(c) {\n  touch(value: c);\n  let v = c^.x;\n  return v;\n}\n";
     let forms = forms_of(items, &["stale", "renewed"]);
     for (name, after_write, spelled) in [
         ("stale", false, "c^.x".to_owned()),
-        ("stale", true, described("the value c^.x held before a later write")),
+        (
+            "stale",
+            true,
+            described("the value c^.x held before a later write"),
+        ),
         ("renewed", false, "c^.x".to_owned()),
     ] {
         let form = kept(&forms, name);
@@ -1635,7 +2105,9 @@ fn payloads_spell_values_as_written() {
         let reads = instructions(&form.form)
             .into_iter()
             .filter_map(|(at, instruction)| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, .. }) => Some((at, *result)),
+                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, .. }) => {
+                    Some((at, *result))
+                }
                 _ => None,
             })
             .collect::<Vec<_>>();
@@ -1649,7 +2121,11 @@ fn payloads_spell_values_as_written() {
         let value = state.class(read).expect("a class");
         // At the return of `stale`, `c^.x` and `v` were both written after
         // the read, so no place holds the value it gave.
-        let at = if after_write { return_point(&form.form) } else { next(read_at) };
+        let at = if after_write {
+            return_point(&form.form)
+        } else {
+            next(read_at)
+        };
         let context = super::Context {
             function: &form.function,
             contracts: &form.contracts,
@@ -1658,7 +2134,8 @@ fn payloads_spell_values_as_written() {
             vacuity: super::Vacuity::Unasked,
             alone: None,
         };
-        let text = super::spelling(&mut state, &mut proved(), &context, at, value).expect("a spelling");
+        let text =
+            super::spelling(&mut state, &mut proved(), &context, at, value).expect("a spelling");
         assert_eq!(text, spelled, "{name}");
     }
 
@@ -1666,11 +2143,15 @@ fn payloads_spell_values_as_written() {
     // with only its second atom in the residual.
     let mut derivation = Scripted {
         outcome: Box::new(|goal: &Goal| match &goal.claim {
-            Claim::Relation(Relation::And(_)) => Outcome::Open { undecided: Vec::new() },
+            Claim::Relation(Relation::And(_)) => Outcome::Open {
+                undecided: Vec::new(),
+            },
             _ => Outcome::Proved,
         }),
         residual: Box::new(|goal: &Goal| match &goal.claim {
-            Claim::Relation(Relation::And(parts)) => Some(parts.iter().skip(1).take(1).cloned().collect::<Vec<_>>()),
+            Claim::Relation(Relation::And(parts)) => {
+                Some(parts.iter().skip(1).take(1).cloned().collect::<Vec<_>>())
+            }
             _ => None,
         }),
         ..Scripted::all(Outcome::Proved)
@@ -1722,19 +2203,28 @@ fn payloads_spell_values_as_written() {
         alone: None,
     };
     for (relation, spelled) in [
-        (atom(&[(s, 2)], Written::LessEqual, &[(x, 1)], 0), "2_u64 * (x + 1_u64) <= x"),
+        (
+            atom(&[(s, 2)], Written::LessEqual, &[(x, 1)], 0),
+            "2_u64 * (x + 1_u64) <= x",
+        ),
         (
             atom(&[(x, 3)], Written::LessEqual, &[(s, 2)], 7),
             "3_u64 * x <= 2_u64 * (x + 1_u64) + 7_u64",
         ),
         (negated_first, "(0_u64 - (x + 1_u64)) -defined x"),
         (
-            domain_atom("cvt.defined", vec![u64_type, CheckedType::Integer(IntegerType::U8)], &[s], true),
+            domain_atom(
+                "cvt.defined",
+                vec![u64_type, CheckedType::Integer(IntegerType::U8)],
+                &[s],
+                true,
+            ),
             "cvt.defined::<u64, u8>(x + 1_u64)",
         ),
     ] {
-        let text = super::relation_spelling(&mut state, &mut proved(), &context, next(at), &relation)
-            .expect("a spelling");
+        let text =
+            super::relation_spelling(&mut state, &mut proved(), &context, next(at), &relation)
+                .expect("a spelling");
         assert_eq!(text, spelled, "{relation:?}");
     }
 }
@@ -1759,7 +2249,8 @@ fn a_checked_rows_ok_facts_read_the_intervals_before_its_step() {
         before: HashMap::from([(a, (0, 10)), (b, (0, 3))]),
         after: HashMap::from([(a, (0, 4)), (b, (0, 3))]),
     };
-    form.sources(&mut state, &mut derivation).expect("the sources form");
+    form.sources(&mut state, &mut derivation)
+        .expect("the sources form");
     let value = state.class(result).expect("a class");
     let ty = state.type_of(value).expect("a type");
     let ok = state.variant_tag(ty, "Ok").expect("an Ok variant");
@@ -1770,22 +2261,30 @@ fn a_checked_rows_ok_facts_read_the_intervals_before_its_step() {
         } => *operand_type,
         other => panic!("the checked step: {other:?}"),
     };
-    let exact = state.apply_row(
-        &IrOperation::Integer {
-            operation: IrIntegerOperation::MultiplyExact,
-            operand_type,
-            arguments: vec![IrValueId(0); 2],
-        },
-        vec![a, b],
-    ).expect("the row applies");
+    let exact = state
+        .apply_row(
+            &IrOperation::Integer {
+                operation: IrIntegerOperation::MultiplyExact,
+                operand_type,
+                arguments: vec![IrValueId(0); 2],
+            },
+            vec![a, b],
+        )
+        .expect("the row applies");
     let mut targets = Vec::new();
     for block in &form.form.blocks {
         if let IrTerminator::Match {
-            scrutinee, targets: arms, ..
+            scrutinee,
+            targets: arms,
+            ..
         } = &block.terminator
             && state.class(*scrutinee).expect("a class") == value
         {
-            targets.extend(arms.iter().filter(|arm| arm.tag() == ok).map(|arm| arm.block().index()));
+            targets.extend(
+                arms.iter()
+                    .filter(|arm| arm.tag() == ok)
+                    .map(|arm| arm.block().index()),
+            );
         }
     }
     let [target] = targets.as_slice() else {
@@ -1794,8 +2293,14 @@ fn a_checked_rows_ok_facts_read_the_intervals_before_its_step() {
     let facts = state.facts(point(*target, 0)).expect("facts");
     let before = holds(&[(exact, 1)], Written::LessEqual, &[], 30);
     let narrowed = holds(&[(exact, 1)], Written::LessEqual, &[], 12);
-    assert!(holds_somehow(&facts, &before), "the hull of [0, 10] by [0, 3]: {facts:?}");
-    assert!(!holds_somehow(&facts, &narrowed), "no hull over the tested point's intervals: {facts:?}");
+    assert!(
+        holds_somehow(&facts, &before),
+        "the hull of [0, 10] by [0, 3]: {facts:?}"
+    );
+    assert!(
+        !holds_somehow(&facts, &narrowed),
+        "no hull over the tested point's intervals: {facts:?}"
+    );
 }
 
 /// [FN-5] a call through a function-kind formal is judged by the formal's
@@ -1805,7 +2310,11 @@ fn a_checked_rows_ok_facts_read_the_intervals_before_its_step() {
 fn a_formals_call_is_judged_by_the_formals_contract() {
     let items = "interface Make {\n  fn make(value: u64) -> result: u64 pure contract {\n    ensures result == value;\n  };\n}\n\nfn same(value: u64) -> result: u64 pure contract {\n  ensures result == value;\n} {\n  return value;\n}\n\nbinding Same : Make {\n  make = same;\n}\n\nfn relay<interface Make>(value: u64) -> result: u64 pure {\n  let made = Make::make(value: value);\n  return made;\n}\n\nfn use_relay() -> result: u64 pure {\n  return relay::<Same>(value: 1_u64);\n}\n";
     with_sources_of(items, "relay", &mut proved(), |_, _, sources| {
-        assert!(sources.unformed.is_empty(), "the formal's contract is formed: {:?}", sources.unformed);
+        assert!(
+            sources.unformed.is_empty(),
+            "the formal's contract is formed: {:?}",
+            sources.unformed
+        );
     });
 }
 
@@ -1835,7 +2344,10 @@ fn facts_cross_joins_by_the_state_rule_and_the_walk_is_linear() {
             panic!("two subtractions: {subtractions:?}");
         };
         let (a, b) = (entry_of(kept, state, "a"), entry_of(kept, state, "b"));
-        let (first, second) = (state.class(*first).expect("a class"), state.class(*second).expect("a class"));
+        let (first, second) = (
+            state.class(*first).expect("a class"),
+            state.class(*second).expect("a class"),
+        );
         assert_eq!(first, second, "a - b is one value");
         let fact = holds(&[(first, 1)], Written::Equal, &[(a, 1), (b, -1)], 0);
         assert!(state.facts(next(*first_at)).expect("facts").contains(&fact));
@@ -1849,28 +2361,36 @@ fn facts_cross_joins_by_the_state_rule_and_the_walk_is_linear() {
             .expect("a loop header");
         let join_facts = state.facts(point(header, 0)).expect("facts");
         assert!(
-            join_facts
-                .iter()
-                .any(|held| matches!(held, Fact::Guarded { fact: guarded, .. } if **guarded == fact)),
+            join_facts.iter().any(
+                |held| matches!(held, Fact::Guarded { fact: guarded, .. } if **guarded == fact)
+            ),
             "guarded by the arm that lacks it: {join_facts:?}"
         );
-        assert!(!join_facts.contains(&fact), "not plain at the header: {join_facts:?}");
+        assert!(
+            !join_facts.contains(&fact),
+            "not plain at the header: {join_facts:?}"
+        );
         assert!(
             state.in_loop(second_at.block),
             "the second subtraction is the loop's, whose fact the header does not take"
         );
     });
     let builds = |count: usize| {
-        let mut body = String::from("fn chain(a: u64) -> r: u64 pure contract {\n  requires a <= 1000_u64;\n} {\n  let s = 0_u64;\n");
+        let mut body = String::from(
+            "fn chain(a: u64) -> r: u64 pure contract {\n  requires a <= 1000_u64;\n} {\n  let s = 0_u64;\n",
+        );
         for step in 1..=count {
             // Each arm's exact `+` adds its result facts in its block.
-            body.push_str(&format!("  if a < {step}_u64 {{\n    set s = a + {step}_u64;\n  }}\n"));
+            body.push_str(&format!(
+                "  if a < {step}_u64 {{\n    set s = a + {step}_u64;\n  }}\n"
+            ));
         }
         body.push_str("  return s;\n}\n");
         let forms = forms_of(&body, &["chain"]);
         let form = kept(&forms, "chain");
         let mut state = form.state().expect("the state forms");
-        form.sources(&mut state, &mut Reading).expect("the sources form");
+        form.sources(&mut state, &mut Reading)
+            .expect("the sources form");
         state.entry_builds()
     };
     // Each join's bounds read every fact its arms hold, which grows with
@@ -1878,7 +2398,10 @@ fn facts_cross_joins_by_the_state_rule_and_the_walk_is_linear() {
     // the entries formed, where forming every entry again on each addition
     // quadruples them.
     let (half, whole) = (builds(16), builds(32));
-    assert!(whole * 2 <= half * 5, "{whole} entry builds at 32 ifs against {half} at 16");
+    assert!(
+        whole * 2 <= half * 5,
+        "{whole} entry builds at 32 ifs against {half} at 16"
+    );
 }
 
 /// [REL-3, REL-6] the contract table holds each requirement the entry owes
@@ -1892,12 +2415,24 @@ fn the_contract_table_matches_the_proof_instructions() {
     let requirements = form.contracts.requirements(function.id);
     assert_eq!(requirements.len(), function.requirements.len());
     for (contract, requirement) in requirements.iter().zip(&function.requirements) {
-        assert!(contract.node.components().starts_with(requirement.clause.components()));
+        assert!(
+            contract
+                .node
+                .components()
+                .starts_with(requirement.clause.components())
+        );
     }
     for (_, instruction) in instructions(&form.form) {
-        if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Requirement { ordinal })) = instruction {
+        if let IrInstruction::Analysis(IrAnalysisInstruction::Proof(IrProof::Requirement {
+            ordinal,
+        })) = instruction
+        {
             let clause = &function.requirements[*ordinal as usize].clause;
-            assert!(form.contracts.requirement(function.id, clause).is_some_and(|contract| contract.formed.is_ok()));
+            assert!(
+                form.contracts
+                    .requirement(function.id, clause)
+                    .is_some_and(|contract| contract.formed.is_ok())
+            );
         }
     }
     let postconditions = form.contracts.postconditions(function.id);
@@ -1932,17 +2467,26 @@ fn row_values_named_by_facts_are_the_programs_values() {
 fn a_record_that_reads_a_const_generic_is_answered() {
     let items = "fn under<const n: u64>() -> r: u64 pure contract {\n  ensures r == n;\n} {\n  return n;\n}\n\nfn over<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  return i;\n}\n\nfn caller<const n: u64>(i: u64) -> r: u64 pure contract {\n  requires i < n;\n} {\n  let got = over::<n>(i: i);\n  return got;\n}\n";
     let forms = forms_of(items, &["under", "caller"]);
-    for (name, kind) in [("under", RecordKind::Postcondition), ("caller", RecordKind::CallRequirement)] {
+    for (name, kind) in [
+        ("under", RecordKind::Postcondition),
+        ("caller", RecordKind::CallRequirement),
+    ] {
         let form = kept(&forms, name);
         let mut state = form.state().expect("the state forms");
-        let sources = form.sources(&mut state, &mut proved()).expect("the sources form");
+        let sources = form
+            .sources(&mut state, &mut proved())
+            .expect("the sources form");
         let record = form
             .function
             .obligations
             .iter()
             .position(|record| super::obligations::kind(&form.function, record) == kind)
             .unwrap_or_else(|| panic!("{name} has a {kind:?} record"));
-        assert!(sources.unanswered.is_empty(), "{name}: {:?}", sources.unanswered);
+        assert!(
+            sources.unanswered.is_empty(),
+            "{name}: {:?}",
+            sources.unanswered
+        );
         let proved = match &sources.answers[record] {
             Slot::One(answer) => answer.outcome == Outcome::Proved,
             Slot::Exits(exits) => exits
@@ -1953,4 +2497,3 @@ fn a_record_that_reads_a_const_generic_is_answered() {
         assert!(proved, "{name}: {:?}", sources.answers[record]);
     }
 }
-

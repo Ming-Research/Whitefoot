@@ -160,7 +160,10 @@ macro_rules! operation_operands {
             // operands where the watch registers.
             IrOperation::SharedWatch { object, test, .. }
             | IrOperation::WatchObject { object, test, .. } => std::iter::once($value(object))
-                .chain(test.$iter().flat_map(|test| test.values.$iter().map($value)))
+                .chain(
+                    test.$iter()
+                        .flat_map(|test| test.values.$iter().map($value)),
+                )
                 .collect(),
             IrOperation::ConcurrentHashMapSwap { first, second } => {
                 vec![$value(first), $value(second)]

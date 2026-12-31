@@ -487,13 +487,20 @@ mod formatting_tests {
         directory.write("module.wfm", b"public fn main() -> status: std::process::ExitStatus pure doc \"Runs the program.\";\n");
         directory.write("main.wf", b"fn main() -> status: std::process::ExitStatus {\n  return std::process::exit_status(code: 0_u8);\n}\n");
         let check = || {
-            let (graph, sources) = read_module_program(&graph_path, limits).expect("read registered records");
-            let inputs = sources.iter().map(ModuleSourceFile::input).collect::<Vec<_>>();
+            let (graph, sources) =
+                read_module_program(&graph_path, limits).expect("read registered records");
+            let inputs = sources
+                .iter()
+                .map(ModuleSourceFile::input)
+                .collect::<Vec<_>>();
             crate::check_module_program(&graph, &inputs, limits)
         };
         let failure = check().expect_err("the body has no effect row");
         assert_eq!(failure.stage(), CompilationStage::Parsing);
-        assert_eq!(failure.location().unwrap().path(), directory.0.join("main.wf").to_str().unwrap());
+        assert_eq!(
+            failure.location().unwrap().path(),
+            directory.0.join("main.wf").to_str().unwrap()
+        );
         directory.write("main.wf", b"fn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n");
         check().expect("the program can use its registered host module");
     }
@@ -576,7 +583,10 @@ mod formatting_tests {
                 panic!("the graph record is rejected: {formed:?}");
             };
             let text = failure.to_string();
-            assert!(text.contains(&format!("modules.wfg:{expected}")), "{expected}: {text}");
+            assert!(
+                text.contains(&format!("modules.wfg:{expected}")),
+                "{expected}: {text}"
+            );
         }
     }
 

@@ -32,11 +32,12 @@ pub(crate) struct LoadedProgram {
 
 /// Forms the graph at `root/modules.wfg` and reads every record it registers.
 pub(crate) fn load(root: &Path, limits: CompilerLimits) -> Result<LoadedProgram, LoadFailure> {
-    let (graph, sources) = read_module_program(&root.join("modules.wfg"), limits)
-        .map_err(|failure| match failure {
+    let (graph, sources) = read_module_program(&root.join("modules.wfg"), limits).map_err(
+        |failure| match failure {
             ModuleProgramFailure::Compilation(failure) => LoadFailure::Source(failure),
             ModuleProgramFailure::Discovery(failure) => LoadFailure::Input(failure.to_string()),
-        })?;
+        },
+    )?;
     Ok(LoadedProgram { graph, sources })
 }
 
@@ -54,7 +55,12 @@ impl LoadedProgram {
         let inputs = self.inputs();
         check_module_program(&self.graph, &inputs, limits)?;
         for entry in self.graph.entries() {
-            check_module_entry(&self.graph, &inputs, ModuleEntry::Named(entry.name()), limits)?;
+            check_module_entry(
+                &self.graph,
+                &inputs,
+                ModuleEntry::Named(entry.name()),
+                limits,
+            )?;
         }
         Ok(())
     }
