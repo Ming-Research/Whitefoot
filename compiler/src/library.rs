@@ -91,6 +91,14 @@ pub(crate) const RECORDS: &[(&str, &str)] = &[
         include_str!("../../lib/std/collections/ordered_map/ordered-map.wf"),
     ),
     (
+        "std/extended/module.wfm",
+        include_str!("../../lib/std/extended/module.wfm"),
+    ),
+    (
+        "std/extended/arithmetic.wf",
+        include_str!("../../lib/std/extended/arithmetic.wf"),
+    ),
+    (
         "std/float_text/module.wfm",
         include_str!("../../lib/std/float_text/module.wfm"),
     ),
@@ -101,6 +109,10 @@ pub(crate) const RECORDS: &[(&str, &str)] = &[
     (
         "std/float_text/digits.wf",
         include_str!("../../lib/std/float_text/digits.wf"),
+    ),
+    (
+        "std/float_text/extended.wf",
+        include_str!("../../lib/std/float_text/extended.wf"),
     ),
     (
         "std/float_text/read.wf",
@@ -133,7 +145,8 @@ pub(crate) const MODULES: &[(&str, &[&str])] = &[
     ("collections::hash_map", &[]),
     ("collections::priority_queue", &[]),
     ("collections::ordered_map", &[]),
-    ("float_text", &[]),
+    ("extended", &[]),
+    ("float_text", &["extended"]),
 ];
 
 /// The standard library's modules as registered modules: its graph's rows in

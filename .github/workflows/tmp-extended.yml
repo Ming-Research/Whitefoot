@@ -1,0 +1,26 @@
+# TEMPORARY: checks the two float modules while they are written.
+name: tmp-extended
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the compiler
+        run: perl .github/run-check.pl probe-build cargo build --manifest-path compiler/Cargo.toml --profile gate --locked > build.log 2>&1 || { tail -c 4000 build.log; exit 1; }
+      - name: Check the modules
+        run: |
+          mkdir -p "$RUNNER_TEMP/p/probe"; cd "$RUNNER_TEMP/p"
+          printf 'pkg::probe: [std::float_text, std::extended];\n' > modules.wfg
+          printf '\n' > probe/module.wfm
+          for m in std::extended std::float_text; do
+            status=0
+            timeout 600 "$GITHUB_WORKSPACE/compiler/target/gate/whitefootc" --graph modules.wfg --check-module $m --report --diagnostic-format json > out 2> err || status=$?
+            echo "@@ $m exit $status"
+            jq -c . out | head -c 9000; jq . err | head -c 6000 || head -c 6000 err
+          done
