@@ -252,6 +252,63 @@ inductive Performs : SiteState src → List (Act (siteStateSetting src)) →
       Performs (siteAct s act) acts b c (FromAct s (taken s act) a b prior) out →
       Performs s (act :: acts) a c prior out
 
+/-- What the check of an edge gives of its acts: each is formed in the state
+the site takes it in, and no operation lacks its domain there. No member's
+judgment reads the edges before a launch, so a run takes this of them. -/
+structure EdgeFormed (st : SiteState src) (acts : List (Act (siteStateSetting src))) : Prop where
+  formed : ∀ before act after, acts = before ++ act :: after → act.formedIn (siteActs st before) = true
+  kept : ∀ before name r args ty after, acts = before ++ .row name r args ty :: after →
+    siteRowFaults (siteStateParams src) rowDerives (siteActs st before) r args = []
+
+/-- The first act of such an edge is taken as it is written. -/
+theorem EdgeFormed.ordinary {st : SiteState src} {act : Act (siteStateSetting src)}
+    {acts : List (Act (siteStateSetting src))} (h : EdgeFormed st (act :: acts)) : taken st act = act := by
+  cases act with
+  | row name r args ty =>
+    have clean : siteRowFaults (siteStateParams src) rowDerives st r args = [] :=
+      h.kept [] name r args ty acts rfl
+    have decided : ∀ occ, undecided st r args occ = false := by
+      intro occ
+      unfold undecided
+      rw [clean]
+      simp
+    unfold taken
+    dsimp only
+    split
+    · split
+      · rw [decided]
+        simp
+      · rfl
+    · rfl
+  | _ => rfl
+
+theorem EdgeFormed.tail {st : SiteState src} {act : Act (siteStateSetting src)}
+    {acts : List (Act (siteStateSetting src))} (h : EdgeFormed st (act :: acts)) : EdgeFormed (siteAct st act) acts :=
+  ⟨fun before next after eq => h.formed (act :: before) next after (congrArg (List.cons act) eq),
+    fun before name r args ty after eq => h.kept (act :: before) name r args ty after (congrArg (List.cons act) eq)⟩
+
+/-- On such an edge the caller speaks of the written acts alone. -/
+theorem EdgeFormed.performs {st : SiteState src} {act : Act (siteStateSetting src)}
+    {acts : List (Act (siteStateSetting src))} (h : EdgeFormed st (act :: acts))
+    {a b c : ArrivalAt (siteStateSetting src)} {prior out : SValuation → Prop}
+    (free : st.has "%quotient bound" = false)
+    (one : ∀ v, prior v → CoversUnder _ st a v → ∃ batch : List (String × Option Held),
+      (∀ n ∈ st.nodes, batch.lookup n.name = none) ∧ ActTaken _ st (v.supply batch) a b act)
+    (runs : ∀ v w, CoversUnder _ st a v → KeepsInputs st v w → FromAct st act a b prior w →
+      CoversUnder _ (st.perform act) b w → Runs st act v w)
+    (rest : Performs (siteAct st act) acts b c (FromAct st act a b prior) out) :
+    Performs st (act :: acts) a c prior out := by
+  have same := h.ordinary
+  refine .cons st act acts a b c prior out ?_ free ?_ ?_ ?_
+  · rw [same]
+    exact h.formed [] act acts rfl
+  · rw [same]
+    exact one
+  · rw [same]
+    exact runs
+  · rw [same]
+    exact rest
+
 /-- Every step keeps the arrival covered, and the facts it records beside
 its ordinary act are formed and true. The caller gives the operands' values
 and the result of each operation. -/
