@@ -35,6 +35,8 @@ is the same one that supplied the operand, in its original order. -/
 theorem suppliedAtEdit {i : Nat} {left : Bool} {eval : List Owned → Except String Owned}
     {E : Row Held} {old temp : Place} {u d identity : Owned} {op : Owned → Owned → Owned}
     {mid saved : Store} {es : List RowEvent} {spelling : String}
+    {a : CellDelivery.Assignment}
+    (instruction : a.Matches r start ctl left eval E old q temp)
     (delivery : CellDelivery.Delivery r initial final events left eval E old q temp
       u d op T mid saved es)
     (edit : At r start initial final events ctl i q w)
@@ -43,7 +45,7 @@ theorem suppliedAtEdit {i : Nat} {left : Bool} {eval : List Owned → Except Str
     Supplied (.op identity op) T (saved.get? q) w := by
   subst eval
   exact ⟨u, d, op u d, left, spelling, delivery.unchanged, rule, delivery.result,
-    (delivery.atEdit edit).2.1⟩
+    (delivery.atEdit instruction edit).2.1⟩
 
 def Classifies (r : StrandReach) (start : Row P) (initial : Store)
     (q : Place) (F : Family) (T : Owned → Prop) : Prop :=
@@ -126,6 +128,8 @@ theorem classifyOperation {left : Bool} {eval : List Owned → Except String Own
     {E : Row Held} {old temp : Place} {u d identity : Owned} {op : Owned → Owned → Owned}
     {mid saved : Store} {es : List RowEvent} {spelling : String}
     (run : execRow r start initial [] = .ok final events ctl)
+    {a : CellDelivery.Assignment}
+    (instruction : a.Matches r start ctl left eval E old q temp)
     (delivery : CellDelivery.Delivery r initial final events left eval E old q temp
       u d op T mid saved es)
     (get : initial.get? q = some (.owned u)) (rule : Combines left eval op T)
@@ -134,7 +138,7 @@ theorem classifyOperation {left : Bool} {eval : List Owned → Except String Own
   apply classifyFinal run delivery.finalWrite
   intro i w edit
   rw [get, ← delivery.unchanged]
-  exact suppliedAtEdit delivery edit rule table
+  exact suppliedAtEdit instruction delivery edit rule table
 
 theorem suppliedValue {old : Option Held} (law : F.Lawful T)
     (mark : ∀ v, F = .mark v → T v) (held : F.Holds T old) (src : Supplied F T old w) :
@@ -229,10 +233,14 @@ theorem repeatedStep {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
     (source : Classifies st.reach (Code.rowAt c f.point f.act) m.store q F T) :
     (∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
       a.place.overlaps q = true → a.place = q ∧ a.kind ≠ .consume) ∧
+    (∀ i w, At st.reach (Code.rowAt c f.point f.act) m.store final events ctl i q w →
+      ∃ e a v, (stepEvents m n)[i]? = some e ∧ e.kind = .access a ∧ a.place = q ∧
+        a.writes = true ∧ w = some (.owned v) ∧ T v) ∧
     Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
       (p = q → ∃ u, w = some (.owned u) ∧ T u)) q.root m.store n.store := by
   obtain ⟨store, log, accesses⟩ := CellDelivery.transferStep reach step look idle mode frames run transfer
-  refine ⟨fun e he a ha => exactAccesses run source a (accesses e he a ha), ?_⟩
+  refine ⟨fun e he a ha => exactAccesses run source a (accesses e he a ha),
+    fun _ _ edit => edit.typed log law mark first source, ?_⟩
   rw [store]
   exact repeatedEdits run log law mark first source
 

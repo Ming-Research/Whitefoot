@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.ConcurrencyProof.SerialMemberCalls
+
 public import Whitefoot.ConcurrencyProof.CellPrefixValues
 public import Whitefoot.ConcurrencyProof.ReplayEffects
 public import Whitefoot.DescribeProof.Since
@@ -38,12 +40,20 @@ private theorem pairs {holding : List ObjId} {xs : List (Place × Held)}
       exact ⟨v, List.mem_cons_of_mem _ mem, eq⟩
     · cases ok
 
-/-- A result is identified by its position in the actual return, even
-when two result values happen to agree. -/
+/-- One pair at a common ordinal. This projection alone cannot tell how
+many pairs were written or in which order. Keep ReturnOrder for that. -/
 def Returned (st : Strand P) (f : Frame P) (results : List Owned)
     (p : Place) (w : Option Held) : Prop :=
   ∃ i : Nat, ∃ d v, f.dests[i]? = some d ∧ results[i]? = some v ∧
     p = st.reached d ∧ w = some (.owned v)
+
+/-- The list is fixed before any result is put. Even equal destinations
+retain separate positions. The first put follows activation removal. -/
+def ReturnOrder (st : Strand P) (f : Frame P) (results : List Owned)
+    (s : Store) (writes : List (Place × Held)) (t : Store) : Prop :=
+  writes = (f.dests.map st.reached).zip (results.map Held.owned) ∧
+  (!f.dests.isEmpty && results.length != f.dests.length) = false ∧
+  SerialMemberCalls.Puts (s.dropActivation f.act) writes t
 
 /-- From the row's final store through the drop and result delivery.
 The caller is still on the stack. A live copy cannot be the dropped frame. -/
@@ -51,6 +61,7 @@ theorem returnPuts (step : stepBy c env m y = some n) (look : m.strand? y = some
     (idle : st.pending = []) (mode : st.mode = .run) (frames : st.frames = f :: g :: fs)
     (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store events (.ret results))
     (live : ∀ a name, q.root = .binding a name → a ∈ n.store.acts) :
+    ReturnOrder st f results store ((f.dests.map st.reached).zip (results.map Held.owned)) n.store ∧
     Edits (Returned st f results) q.root store n.store := by
   obtain ⟨next, effects, act, rfl⟩ := rowNextOf step look idle mode frames row
   have apart : ∀ name, q.root ≠ .binding f.act name := by
@@ -63,12 +74,24 @@ theorem returnPuts (step : stepBy c env m y = some n) (look : m.strand? y = some
     exact .same .refl (root?_drop_other _ _ apart)
   simp only [applyControl, List.isEmpty_cons, Bool.and_false, Bool.false_eq_true, ↓reduceIte] at act
   split at act <;> try contradiction
+  have arity : (!f.dests.isEmpty && results.length != f.dests.length) = false := by
+    cases bad : (!f.dests.isEmpty && results.length != f.dests.length)
+    · rfl
+    simp only [bad, ↓reduceIte] at act
+    cases act
   split at act <;> try contradiction
   split at act <;> try contradiction
   split at act <;> try contradiction
   split at act <;> try contradiction
   rename_i out done
   cases act
+  constructor
+  · refine ⟨rfl, arity, ?_⟩
+    have ordered := SerialMemberCalls.puts_writes _ done
+    rw [Machine.dropActivation_store, Machine.emit_store, rowMachine_store] at ordered
+    cases hd : f.dests with
+    | nil => simp [hd] at ordered; exact ordered
+    | cons => simp only [hd, List.isEmpty_cons, Bool.not_false, ↓reduceIte] at ordered; exact ordered
   refine drop.trans ((pairs done q.root).mono ?_)
   rintro p w ⟨h, mem, rfl⟩
   split at mem
@@ -101,13 +124,18 @@ theorem returnStep {F : Family} {T : Owned → Prop}
     (source : Classifies st.reach (Code.rowAt c f.point f.act) m.store q F T)
     (dest : ∀ i : Nat, ∀ d v, f.dests[i]? = some d → results[i]? = some v →
       (st.reached d).overlaps q = true → st.reached d = q ∧ T v) :
+    ReturnOrder st f results store ((f.dests.map st.reached).zip (results.map Held.owned)) n.store ∧
+    (∀ i p w, At st.reach (Code.rowAt c f.point f.act) m.store store events (.ret results) i p w →
+      p.overlaps q = true → p = q ∧ ∃ v, w = some (.owned v) ∧ T v) ∧
     Edits (fun p w =>
       ((∃ i, At st.reach (Code.rowAt c f.point f.act) m.store store events (.ret results) i p w) ∨
         Returned st f results p w) ∧
       (p.overlaps q = true → p = q ∧ ∃ v, w = some (.owned v) ∧ T v))
       q.root m.store n.store := by
+  obtain ⟨order, projection⟩ := returnPuts step look idle mode frames row live
+  refine ⟨order, fun _ _ _ edit => edit.overlap law mark first source, ?_⟩
   refine Edits.trans (t := store) ((edits row q.root).mono ?_)
-    ((returnPuts step look idle mode frames row live).mono ?_)
+    (projection.mono ?_)
   · rintro p w ⟨i, edit⟩
     exact ⟨.inl ⟨i, edit⟩, edit.overlap law mark first source⟩
   · intro p w ret

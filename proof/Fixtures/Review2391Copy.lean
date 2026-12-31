@@ -61,4 +61,14 @@ theorem endLegal : LegalAt marked z n.store := by
   change EvKind.access a = .access acc at kind
   cases kind
   exact ⟨rfl, nofun⟩
+-- The indexed conclusion of transfer cannot hide the first put.
+example : ¬ (∀ i w, At actor.reach steps m.store n.store [.access a none, .access a none]
+    (.goto 0) i q w → ∃ e b v, (stepEvents m n)[i]? = some e ∧ e.kind = .access b ∧
+      b.place = q ∧ b.writes = true ∧ w = some (.owned v) ∧ Varied.sourceDomain marked v) := by
+  intro each
+  obtain ⟨_, _, _, _, _, _, _, eq, ht⟩ := each _ _ first
+  cases eq
+  change Varied.CellTy.Values (.int 64 false) (.int 8 false 7) at ht
+  cases ht
+
 end Review2391.Copy

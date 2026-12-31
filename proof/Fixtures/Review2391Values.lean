@@ -98,8 +98,45 @@ theorem swap : witness alt (b 2) := by
     exact ⟨nofun, nofun, nofun, fun _ => by decide⟩
 
 example : ¬ witness readOther (b 2) := fun h => wrongOperand _ _ h.operand
+def assignment : Assignment := ⟨true, ev, readOther, target, target, temp, id⟩
+
+theorem matchesOriginal : assignment.Matches {} (row readOther) (.goto 0) true ev
+    readOther target target temp :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, rfl⟩
+
+-- The same instruction premise is required by classification and by atEdit.
+theorem wrongInstruction : ¬ assignment.Matches {} (row readOther) (.goto 0) true ev
+    alt target target temp := by
+  intro h
+  apply wrongOperand operandStore [accessAt .read other]
+  rw [show readOther = alt from h.1]
+  exact swap.operand
+
+-- Feeding zero to the old-value continuation distinguishes the rows
+-- even though their actual executions with seven coincide.
+def inspect : Row Nat → Option Held
+  | .read _ k => match k (.owned (b 0)) with
+    | .read _ l => match l (.owned (b 1)) with
+      | .read _ j => match j (.owned (b 0)) with
+        | .write _ _ (.write _ v _) => some v
+        | _ => none
+      | _ => none
+    | _ => none
+  | _ => none
+
+theorem noSubstitution (a : Assignment) : ¬ a.Matches {} (row readOther) (.goto 0) true ev
+    alt target target temp := by
+  rintro ⟨_, _, _, _, _, _, _, eq⟩
+  exact (by decide : some (Held.owned (b 1)) ≠ some (.owned (b 2))) (congrArg inspect eq)
+
+theorem delivered : witness readOther (b 1) := by
+  refine ⟨actualOperand, HasType.int _ _ _ (by decide), rfl, ?_, rfl, rfl, rfl, rfl,
+    rfl, rfl, swap.finalWrite, rfl⟩
+  change U (b 7)
+  exact HasType.int _ _ _ (by decide)
+
 example : Classifies {} (row readOther) operandStore target (.op (b 0) op) U :=
-  classifyOperation (spelling := "imax") originalRun swap rfl rule rfl
+  classifyOperation (spelling := "imax") originalRun matchesOriginal delivered rfl rule rfl
 
 def wlast : Row Nat := .write target (.owned (b 7)) (.finish (.goto 0))
 def wtemp : Row Nat := .write temp (.owned (b 7)) wlast
@@ -122,5 +159,14 @@ theorem originalAt : At {} (row readOther) operandStore afterPut events (.goto 0
     rfl, rfl, rfl, rfl, rfl, nofun⟩
 
 example : some (Held.owned (b 7)) = some (.owned (op (b 7) (b 2))) ∧ U (op (b 7) (b 2)) :=
-  (Delivery.atEdit swap originalAt).2
+  ⟨rfl, swap.resultType⟩
+
+example : execRow {} assignment.operand operandStore [] =
+    .ok operandStore [accessAt .read other] (.goto (.owned (b 1))) :=
+  (Delivery.atEdit delivered matchesOriginal originalAt).2.2.2
+
+example : ¬ ∃ mid es, execRow {} assignment.operand operandStore [] =
+    .ok mid es (.goto (.owned (b 2))) := by
+  rintro ⟨mid, es, run⟩
+  exact wrongOperand mid es run
 end Review2391

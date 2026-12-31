@@ -1,4 +1,7 @@
 import Lean
+import Fixtures.Review2391Copy
+import Fixtures.Review2391Return
+import Fixtures.Review2391Launch
 import Fixtures.CellDomains
 import Fixtures.CellWriteValues
 import Fixtures.CopyStepValues
@@ -20,7 +23,7 @@ open Lean Elab Command
 and `Fixtures` depends on no axiom beyond `propext`,
 `Classical.choice` and `Quot.sound`, and each root contributes at least one
 declaration. -/
-elab "#require_standard_axioms" : command => do
+elab "#check_cell_dependencies" : command => do
   let env ← getEnv
   let standard := [``propext, ``Classical.choice, ``Quot.sound]
   for root in [`Whitefoot, `Fixtures] do
@@ -38,4 +41,4 @@ elab "#require_standard_axioms" : command => do
     else
       logInfo m!"{checked} declarations of {root} depend on no axiom beyond the standard three"
 
-#require_standard_axioms
+#check_cell_dependencies

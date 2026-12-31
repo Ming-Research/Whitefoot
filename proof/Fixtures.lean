@@ -124,6 +124,11 @@ import Fixtures.InheritedCopies
 import Fixtures.JoinCopies
 import Fixtures.CopyStepValues
 import Fixtures.CellWriteValues
+import Fixtures.Review2391Values
+import Fixtures.Review2391Copy
+import Fixtures.Review2391Return
+import Fixtures.Review2391Launch
+import Fixtures.Review2391Axioms
 import Fixtures.CellControls
 import Fixtures.StatementCover
 import Fixtures.CellComparison

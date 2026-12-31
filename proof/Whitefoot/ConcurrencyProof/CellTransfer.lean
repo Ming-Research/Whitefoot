@@ -76,7 +76,7 @@ theorem transferStep (reach : Reaches c env (Machine.start c) m)
     cases eq
     exact List.mem_filterMap.mpr ⟨_, here, rfl⟩
 
-/-- The two fields needed by the copy proof for a transferring row.
+/-- Index the final put before projecting to edits for the copy proof.
 Keep the stronger value predicate until projecting to owned contents. -/
 theorem assignmentStep {T : Owned → Prop} {v : Owned}
     (reach : Reaches c env (Machine.start c) m)
@@ -87,10 +87,16 @@ theorem assignmentStep {T : Owned → Prop} {v : Owned}
     (got : t.get? q = some (.owned v)) (typed : T v) :
     (∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
       a.place.overlaps q = true → a.place = q ∧ a.kind ≠ .consume) ∧
+    (∀ i w, CellWriteValues.At st.reach (Code.rowAt c f.point f.act) m.store t es ctl i q w →
+      ∃ e a, (stepEvents m n)[i]? = some e ∧ e.kind = .access a ∧ a.place = q ∧
+        a.writes = true ∧ w = some (.owned v) ∧ T v) ∧
     FrameStep.Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
       (p = q → ∃ u, w = some (.owned u) ∧ T u)) q.root m.store n.store := by
   obtain ⟨store, log, accesses⟩ := transferStep reach step look idle mode frames row transfer
-  refine ⟨fun e he a ha => one.exact a (accesses e he a ha), ?_⟩
+  refine ⟨fun e he a ha => one.exact a (accesses e he a ha), ?_, ?_⟩
+  · intro i w edit
+    obtain ⟨e, a, found, kind, place, writes, _⟩ := edit.logged log
+    exact ⟨e, a, found, kind, place, writes, (one.installed edit).trans got, typed⟩
   rw [store]
   exact one.typedEdits row got typed _ log
 

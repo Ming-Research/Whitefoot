@@ -43,7 +43,7 @@ theorem returned (lookup : ∀ p : CellPart,
   rw [lookup x]
   exact ⟨prior, id⟩
 
-/-- A single turn may contain many puts. Each has its own typed value.
+/-- Endpoint preservation needs only a chain of typed edits between stores.
 No write at this key means that its previous lookup is preserved. -/
 theorem advance (old : LegalAt x z m.store)
     (exactPart : ∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
@@ -111,6 +111,9 @@ theorem transfer {y : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     (∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
       a.place.overlaps (x.copy (z, 0)) = true →
         a.place = x.copy (z, 0) ∧ a.kind ≠ .consume) ∧
+    (∀ i w, CellWriteValues.At st.reach (Code.rowAt c f.point f.act) m.store final events ctl i (x.copy (z, 0)) w →
+      ∃ e a v, (stepEvents m n)[i]? = some e ∧ e.kind = .access a ∧ a.place = x.copy (z, 0) ∧
+        a.writes = true ∧ w = some (.owned v) ∧ sourceDomain x v) ∧
     Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
       (p = x.copy (z, 0) → ∃ v, w = some (.owned v) ∧ sourceDomain x v))
       (x.copy (z, 0)).root m.store n.store ∧
@@ -123,9 +126,9 @@ theorem transfer {y : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     obtain ⟨ty, hv⟩ := mark v fam
     rwa [sourceDomain_mark fam hv]
   have reach := (occ.1.tail (s := .strand b.starter.id) occ.2.2.2.2.2.2.2.1).trans path
-  obtain ⟨access, edits⟩ := CellWriteValues.repeatedStep reach step look idle mode frames
+  obtain ⟨access, each, edits⟩ := CellWriteValues.repeatedStep reach step look idle mode frames
     run ctlStep law typed (holds old) source
-  exact ⟨access, edits, advance old access edits⟩
+  exact ⟨access, each, edits, advance old access edits⟩
 
 /-- Check the original operand at the first matching layer, including
 an inherited redirect hidden by other entries for different cells. -/
@@ -152,8 +155,8 @@ theorem original {y : StrandId} {a : Access} (origin : CopyOrigin m z y a)
     cases write
 
 /-- On an active edge the writer proof identifies the strand. The source
-classification concerns the unredirected destination. The edit proof
-supplies the value at each put, even when the final lookup is unchanged. -/
+classification concerns the unredirected destination. The edit projection
+only relates endpoints. Use transfer's indexed conclusion for each put. -/
 structure ActiveEdits (x : CellPart) (z : StrandId) (m n : Machine SourcePt) : Prop where
   actors : ∀ e ∈ stepEvents m n, ∀ a, e.kind = .access a → a.writes = true →
     a.place.root = (x.copy (z, 0)).root → z <+: e.strand

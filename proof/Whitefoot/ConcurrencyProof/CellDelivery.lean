@@ -246,12 +246,35 @@ theorem operandUnique {d' : Owned} {mid' : Store} {events' : List RowEvent}
   cases control
   exact ⟨rfl, stores, records⟩
 
+/-- Keep the expression before grafting. Equality of the compiled rows
+alone need not identify the operand of a non-injective operation. -/
+structure Assignment where
+  left : Bool
+  eval : List Owned → Except String Owned
+  operand : Row Held
+  source : Place
+  target : Place
+  temporary : Place
+  hold : Held → Held
+
+def Assignment.Matches (a : Assignment) (r : StrandReach) (start : Row P) (ctl : Control P)
+    (left : Bool) (eval : List Owned → Except String Owned) (E : Row Held)
+    (old q temp : Place) : Prop :=
+  a.operand = E ∧ a.left = left ∧ a.eval = eval ∧
+  a.source.redirectBy r.redirect = old ∧ a.target.redirectBy r.redirect = q ∧
+  a.temporary.redirectBy r.redirect = temp ∧
+  (∀ v, a.hold (.owned v) = .owned v) ∧
+  start = accRow left eval a.source E (displace a.hold a.target a.temporary ctl)
+
 theorem Delivery.atEdit {row : Row P} {i : Nat} {w : Option Held}
     (h : Delivery r s t es left eval E old q temp u d op T mid saved events)
+    {a : Assignment} (instruction : a.Matches r row ctl left eval E old q temp)
     (edit : CellWriteValues.At r row s t es ctl i q w) :
     i = ((operandEvents left old events ++ [accessAt .read q]) ++ [accessAt .write temp]).length ∧
-    w = some (.owned (op u d)) ∧ T (op u d) := by
-  refine ⟨?_, (h.finalWrite.installed edit).trans (StateProof.get?_put_self h.put), h.resultType⟩
+    w = some (.owned (op u d)) ∧ T (op u d) ∧
+    execRow r a.operand s [] = .ok mid events (.goto (.owned d)) := by
+  refine ⟨?_, (h.finalWrite.installed edit).trans (StateProof.get?_put_self h.put), h.resultType,
+    by rw [instruction.1]; exact h.operand⟩
   obtain ⟨prior, log, quiet⟩ := h.finalWrite
   obtain ⟨a, v, seen, place, writes, _⟩ := edit.record
   have lt := (List.getElem?_eq_some_iff.mp seen).1
@@ -335,7 +358,14 @@ theorem memberOperation {c : SiteCode} {w : MemberAt} {pt : SourcePt} {f : Sourc
         a.place.overlaps ((w.place act (.binding act o)).redirectBy r.redirect) = false ∧
         a.place.overlaps q = false)
     (run : execRow r (Code.rowAt c pt act) s [] = .ok t es result) :
-    Transfers result ∧ ∃ d mid beforePut events,
+    Transfers result ∧
+    (Assignment.mk left (c.base.params.operation row []) (c.operandRow pt act pi atom)
+      (w.place act (.binding act o)) (w.place act (.binding act name))
+      (.binding act displacedName) (w.held act)).Matches r (Code.rowAt c pt act) result
+        left (c.base.params.operation row []) (c.operandRow pt act pi atom)
+        ((w.place act (.binding act o)).redirectBy r.redirect) q
+        ((Place.binding act displacedName).redirectBy r.redirect) ∧
+    ∃ d mid beforePut events,
       Delivery r s t es left (c.base.params.operation row []) (c.operandRow pt act pi atom)
         ((w.place act (.binding act o)).redirectBy r.redirect) q
         ((Place.binding act displacedName).redirectBy r.redirect) u d op T mid beforePut events := by
@@ -343,7 +373,9 @@ theorem memberOperation {c : SiteCode} {w : MemberAt} {pt : SourcePt} {f : Sourc
   · exact (dead.no run).elim
   rw [made] at run
   obtain ⟨eq, delivery⟩ := accumulate hit get saved typed law rule (fun _ => rfl) apart free run
-  exact ⟨.inr ⟨_, _, _, eq⟩, delivery⟩
+  refine ⟨.inr ⟨_, _, _, eq⟩, ⟨rfl, rfl, rfl, rfl, hit, rfl, fun _ => rfl, ?_⟩, delivery⟩
+  rw [eq]
+  exact made
 
 #print axioms FinalWrite.installed
 #print axioms FinalWrite.exact
