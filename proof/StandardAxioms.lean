@@ -44,6 +44,11 @@ private def positions (cls : Name) : MetaM (List Nat) := do
     if (← getAllParentStructures cls).any fun p => !(operands p).isEmpty then return [0]
   return own
 
+private def fromLibrary (env : Environment) (n : Name) : Bool :=
+  match env.getModuleIdxFor? n with
+  | some i => [`Init, `Std, `Lean].contains env.header.moduleNames[i]!.getRoot
+  | none => false
+
 -- Every type of Lean's library is built in, so no list has to follow what the
 -- model uses. A type parameter may stand for one. The result of the head must
 -- be a sort, which leaves out functions on types such as id and Prod.fst.
@@ -51,9 +56,7 @@ private def builtIn (carrier : Expr) : MetaM Bool := do
   let head := carrier.getAppFn
   if head.isFVar then return true
   let some n := head.constName? | return false
-  let env ← getEnv
-  let some i := env.getModuleIdxFor? n | return false
-  unless [`Init, `Std, `Lean].contains env.header.moduleNames[i]!.getRoot do return false
+  unless fromLibrary (← getEnv) n do return false
   forallTelescopeReducing (← inferType head) fun _ result => return result.isSort
 
 -- Unfold a carrier one definition at a time up to the first built-in head.
@@ -112,6 +115,121 @@ private def forwards (ci : ConstantInfo) (xs : Array Expr) (c : Candidate) : Met
     let some ref ← synthInstance? c.target | return false
     isDefEq (mkAppN val xs).headBeta ref
 
+private structure Supplied where
+  target : Expr
+  bare : Bool
+
+-- Whether an argument of a class is a type or a type constructor.
+private def isType (e : Expr) : MetaM Bool := do
+  forallTelescopeReducing (← inferType e) fun _ sort => return sort.isSort
+
+-- `operands` protects the classes where even a new meaning on a library type
+-- would mislead a reader. For every other class of the library an instance may
+-- add a meaning, but not replace the one the library supplies. This finds the
+-- instances that could: those with a library type, or a parameter that may
+-- become one, among the types that choose the instance. A project type beside
+-- it changes nothing: `do` blocks read `MonadStateOf TState (StateM TState)`.
+-- A class whose values are proofs has no other meaning, as Decidable has none.
+private def supplied? (ty : Expr) : MetaM (Option Supplied) := do
+  let t ← whnf ty
+  let some cls := t.getAppFn.constName? | return none
+  let env ← getEnv
+  unless isClass env cls && fromLibrary env cls && cls != ``Decidable do return none
+  if ← isProp t then return none
+  let mut args := t.getAppArgs
+  let mut rest := (← instantiateTypeLevelParams (← getConstVal cls) t.getAppFn.constLevels!)
+  let mut library := false
+  let mut bare := false
+  for i in [0:args.size] do
+    let .forallE _ domain body _ ← whnf rest | break
+    let operand := args[i]!
+    rest := body.instantiate1 operand
+    if domain.isOutParam then continue
+    unless ← isType operand do continue
+    if let some carrier ← protected? operand then
+      args := args.set! i carrier
+      if ← lambdaTelescope carrier fun _ b => return b.getAppFn.isConst then library := true
+      else bare := true
+    else
+      -- Prop, a universe and a function type are the library's own.
+      let last ← whnf operand
+      if last.isSort || last.isForall then library := true
+  unless library || bare do return none
+  return some { target := mkAppN t.getAppFn args, bare }
+
+private def conversions : List Name :=
+  [``Coe, ``CoeTC, ``CoeOut, ``CoeOTC, ``CoeHead, ``CoeHTC, ``CoeTail, ``CoeHTCT, ``CoeSort]
+
+private def dependentConversions : List Name := [``CoeDep, ``CoeT]
+
+-- A conversion takes part in a search over all these classes, so the library's
+-- for the same pair is looked for in all of them. The answer is whether the
+-- two give the same value, or none where the library converts no such pair.
+private def convertsAlike? (cls : Name) (target own : Expr) : MetaM (Option Bool) := do
+  let args := target.getAppArgs
+  let compare (source value result mine : Expr) : MetaM (Option Bool) := do
+    let us := [← getLevel source, ← getLevel result]
+    if let some found ← synthInstance? (mkAppN (mkConst ``CoeT us) #[source, value, result]) then
+      return some (← isDefEq mine (← mkProjection found `coe))
+    if result.isSort then
+      if let some found ← synthInstance? (mkAppN (mkConst ``CoeSort us) #[source, result]) then
+        return some (← isDefEq mine (mkApp (← mkProjection found `coe) value))
+    return none
+  if dependentConversions.contains cls then
+    return ← compare args[0]! args[1]! args[2]! (← mkProjection own `coe)
+  if conversions.contains cls then
+    return ← withLocalDeclD `a args[0]! fun a => do
+      compare args[0]! a args[1]! (mkApp (← mkProjection own `coe) a)
+  return none
+
+-- An instance for every type (`Hashable α`) finds no reference, yet takes the
+-- place of the library's at each type that has one. It does so where its form
+-- unifies with a library instance that names a type and applies there. The index still holds the
+-- instances erased from the search, so the candidates are passed over.
+private def covers (ci : ConstantInfo) (cls : Name) (candidates : NameSet) : MetaM Bool := do
+  let own ← mkConstWithFreshMVarLevels ci.name
+  let (_, _, conclusion) ← forallMetaTelescopeReducing (← inferType own)
+  let own ← whnf conclusion
+  let args := own.getAppArgs
+  let targets ←
+    if dependentConversions.contains cls || conversions.contains cls then
+      let result := if dependentConversions.contains cls then args[2]! else args[1]!
+      conversions.mapM fun c => return mkAppN (mkConst c own.getAppFn.constLevels!) #[args[0]!, result]
+    else pure [own]
+  for target in targets do
+    for found in ← (← getGlobalInstancesIndex).getUnify target do
+      let some name := found.val.constName? | continue
+      if candidates.contains name then continue
+      let hit ← withoutModifyingState do
+        let (given, kinds, theirs) ← forallMetaTelescopeReducing (← inferType (← mkConstWithFreshMVarLevels name))
+        let named ← theirs.getAppArgs.anyM fun a => return !a.getAppFn.isMVar && (← isType a)
+        unless named && (← isDefEq theirs target) do return false
+        -- `CoeTail Int R` holds where R has a cast from Int, so not at List Int.
+        for x in given, kind in kinds do
+          if kind.isInstImplicit then
+            let needed ← instantiateMVars (← inferType x)
+            unless needed.hasExprMVar || (← synthInstance? needed).isSome do return false
+        return true
+      if hit then return true
+  return false
+
+-- The declaration's own instance parameters stay in scope here: the library's
+-- `ForIn m (List α) α` needs the `Monad m` of the declaration.
+private def replaces (ci : ConstantInfo) (xs : Array Expr) (s : Supplied) (candidates : NameSet) :
+    MetaM Bool := do
+  let some val := ci.value? | return true
+  let own := (mkAppN val xs).headBeta
+  if let some found ← synthInstance? s.target then
+    if ← isDefEq own found then return false
+    -- A parameter of the declaration is not the library's instance.
+    unless found.getAppFn.isFVar do return true
+  let some cls := s.target.getAppFn.constName? | return false
+  if let some same ← convertsAlike? cls s.target own then return !same
+  unless s.bare do return false
+  -- The library's one `ForIn` for every container names no type for `covers`.
+  if [``ForIn, ``ForIn'].contains cls && s.target.getAppArgs[1]!.getAppFn.isFVar then return true
+  covers ci cls candidates
+
 -- Even unused local instances survive in module data after registration
 -- expires. Inline dictionary expressions (for example letI) need definition
 -- review since they need not have declarations of their own.
@@ -124,9 +242,10 @@ def check (entries : Array (Name × Name)) : CommandElabM Unit := do
         let some ci := original.find? n | throwError "missing declaration {modName} {n}"
         if let .thmInfo _ := ci then continue
         let matchesType ← forallTelescopeReducing ci.type fun _ ty => do
-          return (← candidate? ty).isSome
+          return (← candidate? ty).isSome || (← supplied? ty).isSome
         if matchesType then found := found.push (modName, ci)
       return found
+  let names : NameSet := candidates.foldl (fun s entry => s.insert entry.2.name) {}
   try
     modifyEnv fun env => instanceExtension.modifyState env fun state =>
       candidates.foldl (fun s entry =>
@@ -136,9 +255,13 @@ def check (entries : Array (Name × Name)) : CommandElabM Unit := do
       withTransparency .all do
         for (modName, ci) in candidates do
           forallTelescopeReducing ci.type fun xs ty => do
-            let some c ← candidate? ty | throwError "lost candidate {modName} {ci.name}"
-            unless ← forwards ci xs c do
-              logError m!"prohibited {modName} {ci.name} {c.cls} on {c.carrier} (not a standard instance)"
+            if let some c ← candidate? ty then
+              unless ← forwards ci xs c do
+                logError m!"prohibited {modName} {ci.name} {c.cls} on {c.carrier} (not a standard instance)"
+            else if let some s ← supplied? ty then
+              if ← replaces ci xs s names then
+                logError m!"prohibited {modName} {ci.name} {s.target} (replaces the library's instance)"
+            else throwError "lost candidate {modName} {ci.name}"
   finally
     setEnv original
 
