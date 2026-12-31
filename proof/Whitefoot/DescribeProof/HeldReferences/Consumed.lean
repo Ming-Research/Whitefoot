@@ -874,17 +874,10 @@ namespace Taking
 
 /-- A place that has a range step takes `c.place` where its run does, or a step
 after the run. -/
-<<<<<<< 837a3e0774ad484667f26066fe244432c68aa5c0
 theorem ranged {t s : Tree} {x : Tok} {steps above rest : List Tree} {run : RunBorrow}
     (kids : t.kids = .node "pbase" [.leaf x] :: steps) (whole : steps = above ++ s :: rest)
     (formed : runBorrow? (.node t.prod ((.node "pbase" [.leaf x] :: above) ++ [s])) = some run)
-    (takes : c.Run run ∨ c.Steps rest) (quiet : ∀ u ∈ rest, isReferentStep u ≠ true) : c.Way t := by
-=======
-theorem ranged {t s : Tree} {x : Tok} {steps rest : List Tree} {run : RunBorrow} {f : Tree → Bool}
-    (kids : t.kids = .node "pbase" [.leaf x] :: steps) (dropped : steps.drop (steps.takeWhile f).length = s :: rest)
-    (formed : runBorrow? (.node t.prod (t.kids.take ((steps.takeWhile f).length + 1) ++ [s])) = some run)
     (takes : c.Run run ∨ c.Hit rest) (quiet : ∀ u ∈ rest, isReferentStep u ≠ true) : c.Way t := by
->>>>>>> de7dcff8b2
   obtain ⟨s', last, base, _, range⟩ := run_shape formed
   have last : ((Tree.node "pbase" [.leaf x] :: above) ++ [s]).getLast? = some s' := last
   rw [List.getLast?_concat] at last
@@ -1084,13 +1077,8 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
           obtain ⟨above, step, whole, rfl, _⟩ := placeSuffix_parts kids dropped cut
           refine gives_bind (Q := fun run => runBorrow? _ = some run) (fun _ e => e) fun run formed => ?_
           refine gives_bind (ih.run _ _ _) fun ⟨_, _⟩ inRun => ?_
-<<<<<<< 837a3e0774ad484667f26066fe244432c68aa5c0
-          refine gives_bind (Q := fun y => (Consumes r y.1 → c.Steps tail) ∧
+          refine gives_bind (Q := fun y => (Consumes r y.1 → c.Hit tail) ∧
             stepsActs rd name fuel steps.length tail = some y) (fun y e => ⟨ih.steps _ _ _ y e, e⟩)
-=======
-          refine gives_bind (Q := fun y => (Consumes r y.1 → c.Hit rest) ∧
-            stepsActs rd name fuel steps.length rest = some y) (fun y e => ⟨ih.steps _ _ _ y e, e⟩)
->>>>>>> de7dcff8b2
             fun ⟨_, _⟩ ⟨inRest, after⟩ => ?_
           exact gives_some fun cons => Taking.ranged kids whole formed ((consumes_split cons).imp inRun inRest)
             fun u mem is => steps_referent is tail _ _ _ mem after

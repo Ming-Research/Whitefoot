@@ -301,7 +301,13 @@ theorem runSuffix_parts {pr : String} {priorSteps rest tail : List Tree} {s last
   split at cut
   · unfold laterRun? at cut
     obtain ⟨i, found, cut⟩ := Option.bind_eq_some_iff.1 cut
-    obtain ⟨t, atI, ranged⟩ := (Option.any_eq_true _ _).mp (List.find?_some found)
+    have chosen : (rest[i]?.any fun step => hasNode step.kids "range_tail") = true := by
+      have := List.find?_some found
+      exact this
+    obtain ⟨t, atI, ranged⟩ : ∃ t, rest[i]? = some t ∧ hasNode t.kids "range_tail" = true := by
+      cases h : rest[i]? with
+      | none => rw [h] at chosen; cases chosen
+      | some t => rw [h] at chosen; exact ⟨t, rfl, chosen⟩
     obtain ⟨lt, get⟩ := List.getElem?_eq_some_iff.mp atI
     obtain ⟨_, _, cut⟩ := Option.bind_eq_some_iff.1 cut
     obtain ⟨_, _, cut⟩ := Option.bind_eq_some_iff.1 cut

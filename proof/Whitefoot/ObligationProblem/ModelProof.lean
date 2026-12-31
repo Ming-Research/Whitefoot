@@ -432,18 +432,28 @@ theorem Base.runName (B : Base E v entry now hist) {n : SNode σ} (hn : n ∈ E.
   cases hr : runRead n with
   | none => exact ⟨n, hn, rfl, rfl, rfl⟩
   | some key =>
-    cases hm : E.st.nodes.find? (fun m => runRead m == some key && σ.sameTy n.ty m.ty) with
+    dsimp only
+    generalize hm : E.st.nodes.find? (fun m => runRead m == some key && σ.sameTy n.ty m.ty) = found
+    cases found with
     | none => exact ⟨n, hn, rfl, rfl, rfl⟩
     | some m =>
       have hm' := List.mem_of_find?_eq_some hm
-      obtain ⟨hkey, ht⟩ := Bool.and_eq_true_iff.1 (List.find?_some hm)
+      have both : (runRead m == some key && σ.sameTy n.ty m.ty) = true := by
+        have := List.find?_some hm
+        exact this
+      obtain ⟨hkey, ht⟩ := Bool.and_eq_true_iff.1 both
       have hty : n.ty = m.ty := B.laws.same_ty _ _ ht
       refine ⟨m, hm', rfl, hty.symm, ?_⟩
       rw [Growing.node_content B.wf v hm', Growing.node_content B.wf v hn]
       have hs : runRead m = some key := beq_iff_eq.1 hkey
+      obtain ⟨mn, mk, mt⟩ := m
+      obtain ⟨nn, nk, nt⟩ := n
+      dsimp only at hty
+      subst hty
       unfold runRead at hr hs
+      dsimp only at hr hs ⊢
       split at hr <;> cases hr <;> split at hs <;> cases hs <;>
-        simp_all only [evalNode, nodeContent]
+        simp only [evalNode, nodeContent]
 
 theorem Base.named_sub (B : Base E v entry now hist) {f : RelFrame σ.toRelSetting} {J : Interp}
     (hJ : Below E f v (evalAll σ v E.st) J) {n : SNode σ} (hn : n ∈ E.st.nodes) {w : Owned}

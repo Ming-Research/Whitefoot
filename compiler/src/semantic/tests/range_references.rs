@@ -263,7 +263,10 @@ fn named_range_field_selection() {
     )
     .replace(
         "reads(rows) {",
-        "reads(rows) contract { requires rows^[1_u64].cells[1_u64] == 7_u64; ensures result == 7_u64; } {",
+        "reads(rows) contract {
+  requires rows^[1_u64].cells[1_u64] == 7_u64;
+  ensures result == 7_u64;
+} {",
     );
     assert_accepts(source.as_bytes());
 }
@@ -1740,8 +1743,7 @@ fn an_indexed_effect_keeps_length_and_separated_elements() {
 
 fn need(xs: &Slots<u64, 16>, j: u64) -> result: unit pure contract {{
   requires xs^.len == 9_u64;
-  requires j < xs^.len;
-  {bound}
+  requires j < xs^.len;{bound}
 }} {{
   return unit;
 }}
@@ -1750,8 +1752,7 @@ fn probe(xs: &Slots<u64, 16>, i: u64, j: u64) -> result: unit writes(xs[i]) cont
   requires xs^.len == 9_u64;
   requires i < xs^.len;
   requires j < xs^.len;
-  requires xs^[j] == 5_u64;
-  {separation}
+  requires xs^[j] == 5_u64;{separation}
 }} {{
   put(p: xs, index: i);
   need(xs: xs, j: j);
@@ -1760,8 +1761,8 @@ fn probe(xs: &Slots<u64, 16>, i: u64, j: u64) -> result: unit writes(xs[i]) cont
 "
         )
     };
-    let bound = "requires xs^[j] == 5_u64;";
-    assert_accepts(source("requires i != j;", bound).as_bytes());
+    let bound = "\n  requires xs^[j] == 5_u64;";
+    assert_accepts(source("\n  requires i != j;", bound).as_bytes());
     assert_accepts(source("", "").as_bytes());
     assert_call_goal(
         source("", bound).as_bytes(),
