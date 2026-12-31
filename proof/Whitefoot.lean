@@ -1260,6 +1260,8 @@ public import Whitefoot.CallProof.WriteCopies
 public import Whitefoot.CallProof.WriteVisits
 public import Whitefoot.CallProof.WriteTurns
 public import Whitefoot.CallProof.WriteApplication
+public import Whitefoot.CallProof.WriteCompletion
+public import Whitefoot.CallProof.WriteJoint
 public import Whitefoot.CallProof.WriteAssignments
 public import Whitefoot.CallProof.WriteSupplied
 public import Whitefoot.CallProof.WriteSources

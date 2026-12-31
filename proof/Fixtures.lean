@@ -702,6 +702,7 @@ import Fixtures.WriteAssignments
 import Fixtures.WriteCalls
 import Fixtures.WriteSupplied
 import Fixtures.WriteDefinitions
+import Fixtures.WriteCompletion
 import Fixtures.ActualPlaces
 import Fixtures.LocalRanges
 import Fixtures.ReadRegions

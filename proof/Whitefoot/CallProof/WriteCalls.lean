@@ -39,8 +39,8 @@ theorem substitutedWrite_at {T K : Type} {b : Boundary T K} {args : List CallArg
     (param : b.params.findIdx? (·.name == e.root) = some i)
     (argument : args[i]? = some (.ref ps)) (chosen : ps[h]? = some path) :
     (b.substRow args)[(({ b with row := b.row.take r } : Boundary T K).substRow args).length + h]? =
-      some { arg := i, declared := some e.steps,
-        access := ⟨true, { path with steps := path.steps ++ e.steps.map (substStep b args) }⟩ } := by
+      some ⟨i, ⟨true, { path with steps := path.steps ++ e.steps.map (substStep b args) }⟩,
+        some e.steps⟩ := by
   unfold Boundary.substRow
   apply flattened_at _ row
   simp [param, argument, List.getElem?_map, chosen, write]
@@ -98,14 +98,17 @@ theorem parameterWrite_at {arg : Tree} {h : Nat} {q : Option ResolvedPlace}
     cases q with
     | none => exact ⟨.plain .write, rfl⟩
     | some q =>
+      have ordinary := (target_flags c p (some q)).2
+      dsimp only [regionAccess] at ordinary
       cases cell : c.cellOf q with
       | none =>
-        exact ⟨.access .write q, by simp [MemberCtx.access, cell, Use.writes]⟩
+        simp only [cell, ite_true]
+        exact ⟨.access .write q, ordinary⟩
       | some idx =>
-        dsimp only
+        simp only [cell, ite_true, Bool.true_and]
         split
         · exact ⟨.called .write q idx fn e.param, rfl⟩
-        · exact ⟨.access .write q, by simp [MemberCtx.access, cell, MemberCtx.otherUse, Use.writes]⟩
+        · exact ⟨.access .write q, ordinary⟩
 
 /-- A name lookup is justified at the supplied parameter number only
 when another occurrence of the name cannot shadow the actual. -/
@@ -117,7 +120,9 @@ theorem linkedArgument_at {n arg : Tree} {decl : LinkedDecl} {param : String}
     (linkedArgs decl n).lookup param = some arg := by
   apply StateProof.CallReads.lookup_of_mem names
   apply List.mem_of_getElem? (i := i)
-  rw [linkedArgs, List.getElem?_map, List.getElem?_zip_eq_some.mpr ⟨paramAt, argAt⟩]
+  have pair : (decl.params.zip (callArgs n.kids))[i]? = some ((param, mode, ty), (label, arg)) :=
+    List.getElem?_zip_eq_some.mpr ⟨paramAt, argAt⟩
+  rw [linkedArgs, List.getElem?_map, pair]
   rfl
 
 theorem namedArgument_at {kids : List Tree} {g : SourceFn} {param : String}
@@ -128,7 +133,9 @@ theorem namedArgument_at {kids : List Tree} {g : SourceFn} {param : String}
     (namedArgs g kids).lookup (label.getD param) = some arg := by
   apply StateProof.CallReads.lookup_of_mem names
   apply List.mem_of_getElem? (i := i)
-  rw [namedArgs, List.getElem?_map, List.getElem?_zip_eq_some.mpr ⟨argAt, paramAt⟩]
+  have pair : ((callArgs kids).zip g.params)[i]? = some ((label, arg), param) :=
+    List.getElem?_zip_eq_some.mpr ⟨argAt, paramAt⟩
+  rw [namedArgs, List.getElem?_map, pair]
   rfl
 
 def ownCallEntries (kids : List Tree) :=
@@ -285,9 +292,11 @@ private theorem call_fields {q : Option ResolvedPlace} (writes : e.writes = true
   | none => exact ⟨rfl, rfl⟩
   | some r =>
     cases cell : c.cellOf r with
-    | none => exact ⟨rfl, rfl⟩
+    | none =>
+      simp only [cell, ite_true]
+      exact ⟨rfl, rfl⟩
     | some idx =>
-      dsimp only
+      simp only [cell, ite_true, Bool.true_and]
       split <;> exact ⟨rfl, rfl⟩
 
 theorem WriteSyntax.in_view {before after : List SPos} {stmt : Tree} {q : Option ResolvedPlace}
