@@ -2,7 +2,6 @@ module
 
 public import Whitefoot.DescribeProof.Forms.RowEnd
 public import Whitefoot.DescribeProof.Forms.Simple
-public import Whitefoot.RowActsStatements
 
 /-!
 # A row that went on by an edge took it (part L8, #2025)

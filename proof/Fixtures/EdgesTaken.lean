@@ -1,4 +1,5 @@
 import Fixtures.HiddenSlots
+import Whitefoot.RowActsStatements.Forms
 
 /-!
 # A step of a strand and the edge it takes

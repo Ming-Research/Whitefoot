@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.DescribeStatements
 public import Whitefoot.OwnProofs.OtherSteps
 public import Whitefoot.OwnProofs.RowLastBinding
 

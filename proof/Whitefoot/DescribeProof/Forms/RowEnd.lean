@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Forms.Following
 public import Whitefoot.DescribeProof.Forms.Leaving
 public import Whitefoot.DescribeProof.Since
+public import Whitefoot.RowActsStatements.Forms
 
 /-!
 # What a row's end leaves for its edge (part L8, #2025)

@@ -7,7 +7,7 @@ import Whitefoot.FirstCaseSchedules
 import Whitefoot.ReadyArrivals
 import Whitefoot.RootPlaces
 import Whitefoot.StateAnswers
-import Whitefoot.DescribeStatements
+import Whitefoot.DescribeStatements.Sites
 import Whitefoot.MemberView
 import Fixtures.DerivedSites
 import Fixtures.MemberProbe.Programs

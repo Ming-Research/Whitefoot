@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.HolderReads
 public import Whitefoot.DescribeProof.Forms.Walks
 public import Whitefoot.DescribeProof.History
+public import Whitefoot.RowActsStatements.Writes
 
 /-!
 # A row and its acts go through a read together (part L8, #2033)

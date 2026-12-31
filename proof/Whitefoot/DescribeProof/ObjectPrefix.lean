@@ -4,6 +4,7 @@ public import Whitefoot.ConcurrencyProof.HeldLive
 public import Whitefoot.DescribeProof.ObjectsMade
 public import Whitefoot.DescribeProof.UnheldStates
 public import Whitefoot.OwnProofs.HandleMoves
+public import Whitefoot.DescribeStatements.Others
 
 /-!
 # The states of shared objects along one execution prefix

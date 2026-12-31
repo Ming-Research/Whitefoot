@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.CallProof.Arguments
-public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeStatements.Common
 
 /-!
 # The judgment of a call at one machine

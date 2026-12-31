@@ -3,6 +3,7 @@ module
 public import Whitefoot.RowActsStatements.Arrivals
 public import Whitefoot.DescribeProof.Moments
 public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.DescribeStatements.Composition
 
 /-!
 # The pieces give that symbolic execution describes real execution (part L8)
