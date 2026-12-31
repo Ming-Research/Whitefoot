@@ -6,6 +6,7 @@ public import Whitefoot.SuppliedSites
 public import Whitefoot.StateProof.SuppliedComparison
 public import Whitefoot.CallRuns
 public import Whitefoot.DescribeStatements.SuppliedOperands
+public import Whitefoot.DescribeStatements.SuppliedTables
 public import Whitefoot.Unlaunched
 public import Whitefoot.PartReadsListed
 public import Whitefoot.SafetyPremises.Calls
@@ -62,7 +63,7 @@ structure CreationSitesRead (w : Witness R) (src : SourceProgram) (env : Env)
       ∃ ty, R.SuppliedShare src m s f (f.origin, (m.counts f.origin).creations) ty own
 
 /-- At the handback, the type carried by Some.value is the object's one
-recorded state type. #2303 owes this correspondence for the actual close. -/
+recorded state type. #2301 owes this correspondence for the actual close. -/
 def CloseHandleTyped (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) : Prop :=
   CloseReturns R src env start received fun args first last result ty state =>
@@ -199,6 +200,12 @@ def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (
   ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
     ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
 
+/-- The body `b` does not declare by reference a binding that keeps a value a
+return at `pos` returns until its activation ends, where the function has
+several results: a function returns owned values only [REF-3]. -/
+def ReturnSlotsOwned {T : Type} (results : List String) (b : Body T) (pos : SPos) : Prop :=
+  results.length ≠ 1 → ∀ i, i < results.length → ∀ t, b.decl? (hiddenName s!"ret{i}" pos) ≠ some (t, .ref)
+
 /-- Which points stand in a function of the source.
 
 - `source`: a point at a node of a body does, and so does a point where a member
@@ -271,17 +278,23 @@ chapter 7's, `fitsTy` (#2087). `entryReads` is EFF-5's comparison of the
 entry's own arguments (`EntryReadsApart`), which no call in the program makes.
 It has the limit the calls have (#2018).
 
-The last seven are of the functions with no source body
-(`SuppliedConditions.lean`): `declarations` and `hostArguments`, that a caller's
+The last eight are of the functions with no source body
+(`SuppliedConditions.lean` and `SuppliedTables.lean`): `declarations` and `hostArguments`, that a caller's
 state and the trusted base agree on the declaration, and on the postconditions and the places written with
-the arguments passed (#2169); `tableRows` (#2303), `keeps` and `guards` (#2302), what
-a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2303).
+the arguments passed (#2173); `tableRows`, `keeps` and `guards`, what
+a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2301).
+`suppliedTables` says what the store after a library call takes of the declarations, the linked rows and
+the operation table (#2173 and #2301).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
 body of a function is the one the witness maps the function's points to. An
 object the execution starts with has a type in chapter 7's view alone, and
 its handles reach the atomic statements through the bindings of both.
+`returnSlots` says that no such body declares the slot of a returned value by
+reference (`ReturnSlotsOwned`), which is [REF-3]'s (#2170, as `bindings`). The
+source gives such a slot no type, so `bindings` says nothing of it.
+
 `started` says that the state of each such object is a value of the type the
 witness gives it: the trusted base says so under some typing of the start
 (`StartFormed.typed`), and the handle a statement begins on is typed by the
@@ -300,6 +313,10 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
+  returnSlots : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
+    p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
+      ReturnSlotsOwned f.results b p.pos
+
   started : StartedStatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
     (R.startOf src start).store start w.nodeOf.object
   creationSites : CreationSitesRead w src env start received
@@ -365,6 +382,7 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   declarations : DeclarationsAgree R src
   hostArguments : HostArgumentsAgree R src env start
   tableRows : TableRowsFollowed R src env start
+  suppliedTables : DescribeProof.Returns.SuppliedTables R src env start
   closes : ClosesHandBackState R src env start received
   closeTypes : CloseHandleTyped w src env start received
   keeps : SuppliedKeepsParameters R src env start

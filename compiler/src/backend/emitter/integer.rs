@@ -240,7 +240,10 @@ impl<'program, 'state> FunctionEmitter<'program, 'state> {
                     "  br i1 %{error_condition}, label %{error}, label %{ok}"
                 )?;
                 self.output.open_block(ok);
-                writeln!(self.output, "  %{safe_value} = {opcode} {ty} {left}, {right}")?;
+                writeln!(
+                    self.output,
+                    "  %{safe_value} = {opcode} {ty} {left}, {right}"
+                )?;
                 self.construct_scalar_enum_at(result, 0, &format!("%{safe_value}"))?;
                 writeln!(self.output, "  br label %{done}")?;
                 self.output.open_block(error);

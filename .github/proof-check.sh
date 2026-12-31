@@ -81,6 +81,8 @@
 # A build with nothing restored and no estimate may take as long as a whole
 # model takes, so its stage is given at least 2400 s whatever the workflow's
 # limit (research/investigations/test-economy/ci-check-reporting.md).
+# WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT raises the minimum for any build
+# without an estimate, including restores. The job deadline still applies.
 #
 # The build stage's label, and the row of the budget table it is held to,
 # follow what the build starts from; how much of the model a restored build
@@ -155,7 +157,7 @@
 # proof.yml and fast.yml divide a large rebuild over several machines. On each
 # of them they set WHITEFOOT_PROOF_TARGETS to the modules that machine builds, as
 # Lake's targets, and WHITEFOOT_PROOF_ESTIMATE to their estimated seconds
-# (`split` of .github/proof-sources.pl). The script then runs one stage,
+# (`assign` of .github/proof-sources.pl). The script then runs one stage,
 # `proof-build-part`, which is `lake build --wfail` of those targets, held to a
 # scaled row of its own by that estimate, and leaves no record of the sources:
 # the last machine puts the products together, records what they hold and runs
@@ -283,6 +285,12 @@ else
         echo "proof-check: nothing restored; the build runs as proof-build"
         echo "proof-check: ${cold#*$'\n'}"
     fi
+fi
+# A restore can still need almost a whole build when estimation fails.
+if [ "$build_label" = proof-build-unestimated ] && [ -n "${WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT:-}" ]; then
+    floor=$WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT
+    [[ $floor =~ ^[1-9][0-9]*$ ]] || { echo "proof-check: invalid unestimated build timeout: $floor" >&2; exit 1; }
+    [ "$floor" -le "${build_floor:-0}" ] || build_floor=$floor
 fi
 echo "$build_class" > "$logs/build-class"
 stages=(

@@ -175,7 +175,10 @@ impl FunctionEmitter<'_, '_> {
                             mismatch,
                         )?;
                         let done = format!("eq.{tag_a}.done");
-                        writeln!(self.output, "  switch {tag_ty} %{tag_a}, label %{mismatch} [")?;
+                        writeln!(
+                            self.output,
+                            "  switch {tag_ty} %{tag_a}, label %{mismatch} ["
+                        )?;
                         for variant in &variants {
                             writeln!(
                                 self.output,

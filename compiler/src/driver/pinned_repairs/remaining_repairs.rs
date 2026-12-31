@@ -788,10 +788,7 @@ fn foreign_private_linear_fields_are_not_destructuring_repairs() {
     use crate::{SourceInput, SourceRole};
 
     let graph = crate::form_module_graph(
-        SourceInput::new(
-            "modules.wfg",
-            b"pkg::parts: [];\npkg: [pkg::parts];\n",
-        ),
+        SourceInput::new("modules.wfg", b"pkg::parts: [];\npkg: [pkg::parts];\n"),
         CompilerLimits::default(),
     )
     .expect("the fixture graph is well formed");
@@ -827,7 +824,9 @@ public fn consume(value: Token) -> result: unit pure doc "Consumes the token.";
 }
 "#,
                 rule: "PROV-6",
-                sentences: &["\n  mechanical_fix: move `value` whole into a function that consumes it, or return it\n"],
+                sentences: &[
+                    "\n  mechanical_fix: move `value` whole into a function that consumes it, or return it\n",
+                ],
                 repaired: &[
                     br#"fn finish(value: pkg::parts::Token) -> result: unit pure {
   pkg::parts::consume(value: move value);
@@ -870,7 +869,9 @@ public fn consume(value: Parcel) -> result: unit pure doc "Consumes the parcel."
 }
 "#,
                 rule: "PROV-6",
-                sentences: &["\n  mechanical_fix: move `value` whole into a function that consumes it, or return it\n"],
+                sentences: &[
+                    "\n  mechanical_fix: move `value` whole into a function that consumes it, or return it\n",
+                ],
                 repaired: &[
                     br#"fn finish(value: pkg::parts::Parcel) -> result: unit pure {
   pkg::parts::consume(value: move value);
@@ -908,7 +909,12 @@ public fn consume(value: Parcel) -> result: unit pure doc "Consumes the parcel."
             "{}: {rendered}",
             pair.name
         );
-        assert_eq!(failure.rule_id(), Some(pair.rule), "{}: {rendered}", pair.name);
+        assert_eq!(
+            failure.rule_id(),
+            Some(pair.rule),
+            "{}: {rendered}",
+            pair.name
+        );
         for sentence in pair.sentences {
             assert!(rendered.contains(sentence), "{rendered}");
         }
@@ -923,10 +929,8 @@ public fn consume(value: Parcel) -> result: unit pure doc "Consumes the parcel."
                 CompilerLimits::default(),
                 crate::VerdictScope::Composition,
                 |checked, _| {
-                    Ok(checked.contradictory_successes(&[
-                        "finish".to_owned(),
-                        "consume".to_owned(),
-                    ]))
+                    Ok(checked
+                        .contradictory_successes(&["finish".to_owned(), "consume".to_owned()]))
                 },
             )
             .expect("the repaired composition is accepted");

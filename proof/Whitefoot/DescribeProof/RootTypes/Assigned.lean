@@ -26,6 +26,30 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
   {bound : List (String × Owned)} {f : SourceFn} {pos : SPos} {phase : Nat} {st : State σ}
   {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty}
 
+/-- The last write depends only on the type of the value at the start
+of the target walk. A call starts this walk in its continuation. -/
+theorem assigned_value (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
+    (map : MapRead prm sp src f rootTy pageTy) (w : WF st)
+    (rooted : Rooted (scopeReads prm sp src f pos) (nameTy sp f pos noMove rootTy) st)
+    {p : Tree} (is : p.prod = "place") (place : (pos, placeExpr p) ∈ typedExprs f)
+    {v tag : String} {fuel : Nat} {ws pre before : List (Act σ)} {act : Act σ}
+    (writes : targetActs (scopeReads prm sp src f pos) fuel tag v p = some ws)
+    (formed : st.actsFormed ws = true) (last : before ++ [act] = pre ++ ws)
+    (value : ∀ ty, sp.exprTy f pos (placeExpr p) = some ty → valueTy st v = some ty) :
+    ∃ more, before = pre ++ more ∧ act.WritesTyped (st.applyAll more) := by
+  have walks : WalkReads prm sp src f pos noMove (scopeReads prm sp src f pos) := scope_walks
+  unfold targetActs at writes
+  obtain ⟨⟨as, q⟩, found, h⟩ := Option.bind_eq_some_iff.1 writes
+  dsimp only at h
+  obtain ⟨act', gives, h⟩ := Option.bind_eq_some_iff.1 h
+  cases h
+  rw [← List.append_assoc] at last
+  obtain ⟨rfl, same⟩ := List.append_inj' last rfl
+  cases same
+  refine ⟨as, rfl, target_written laws found gives w formed rooted
+    (written_place reads laws hf map walks.types (written_none rfl) rfl is place) ?_⟩
+  exact fun ty h => (keeps_acts laws w (formed_append formed).1).value (value ty h)
+
 theorem assigned_typed (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
     (map : MapRead prm sp src f rootTy pageTy) (here : pos ∈ fnPositions f) (w : WF st)
     (typed : Typed (Want prm sp src f pos phase) st) {p e : Tree} (is : p.prod = "place")
@@ -38,24 +62,17 @@ theorem assigned_typed (reads : StateReading src prm sp bound) (laws : StateLaws
     (last : before ++ [act] = acts ++ ws) : act.WritesTyped (st.applyAll before) := by
   have rooted := scope_rooted reads hf map here w typed
   have walks : WalkReads prm sp src f pos noMove (scopeReads prm sp src f pos) := scope_walks
-  unfold targetActs at writes
-  obtain ⟨⟨as, q⟩, found, h⟩ := Option.bind_eq_some_iff.1 writes
-  dsimp only at h
-  obtain ⟨act', gives, h⟩ := Option.bind_eq_some_iff.1 h
-  cases h
-  rw [← List.append_assoc] at last
-  obtain ⟨rfl, same⟩ := List.append_inj' last rfl
-  cases same
   obtain ⟨f1, f2⟩ := formed_append formed
-  have w1 := applyAll_wf laws w f1
-  rw [applyAll_append]
-  refine target_written laws found gives w1 f2 (rooted.along laws w f1 (expr_rootless value))
-    (written_place reads laws hf map walks.types (written_none rfl) rfl is place) fun ty h => ?_
   obtain ⟨t, given, own⟩ :=
     walk_typed (m := noMove) reads laws hf map walks.types (by rw [written_none rfl]; exact expr) value w f1 rooted
-  have same : t = ty := Option.some.inj (given.symm.trans (passes ty h))
-  subst t
-  exact (keeps_acts laws w1 (formed_append f2).1).value own
+  obtain ⟨more, eq, fits⟩ := assigned_value reads laws hf map (applyAll_wf laws w f1)
+    (rooted.along laws w f1 (expr_rootless value)) is place writes f2 last (by
+      intro ty h
+      have same : t = ty := Option.some.inj (given.symm.trans (passes ty h))
+      subst t
+      exact own)
+  rw [eq, applyAll_append]
+  exact fits
 
 /-- Where the acts of a target find its place, the source gives the value a type. -/
 theorem assigned_given (reads : StateReading src prm sp bound) (hf : f ∈ src.fns)

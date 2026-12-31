@@ -4,10 +4,10 @@
 use std::collections::HashSet;
 
 use crate::ir::IrBlockId;
+use crate::semantic::kernel::derive::Shortcuts;
 use crate::semantic::kernel::derive::literal::{AtomId, Lin, Literal};
 use crate::semantic::kernel::derive::negated_problem;
 use crate::semantic::kernel::derive::search::{Choice, Given, JoinChoice, Problem};
-use crate::semantic::kernel::derive::Shortcuts;
 use crate::semantic::kernel::number::Num;
 use crate::semantic::kernel::state::{Point, State};
 
@@ -58,10 +58,17 @@ fn a_join_is_bypassed_exactly_where_a_later_one_can_go_round_it() {
                     literal: Literal::equal(&Lin::atom(*selector), &last),
                     reaches: true,
                 });
-                (state.dominates(IrBlockId(join.join), point.block), !skipped.contradictory().0)
+                (
+                    state.dominates(IrBlockId(join.join), point.block),
+                    !skipped.contradictory().0,
+                )
             })
             .collect::<Vec<_>>();
-        assert_eq!(bypassed.iter().filter(|(passed, _)| *passed).count(), 2, "{bypassed:?}");
+        assert_eq!(
+            bypassed.iter().filter(|(passed, _)| *passed).count(),
+            2,
+            "{bypassed:?}"
+        );
         assert_eq!(bypassed.len(), 3, "{bypassed:?}");
         for (passed, bypassed) in bypassed {
             assert_eq!(bypassed, !passed);
@@ -79,20 +86,38 @@ fn a_join_s_choice_names_what_a_range_fact_under_it_does() {
     let mut asked = 0;
     each_problem(items, |_, _, problem| {
         let joins = joins(&problem);
-        let selectors = joins.iter().map(|(selector, ..)| *selector).collect::<HashSet<_>>();
+        let selectors = joins
+            .iter()
+            .map(|(selector, ..)| *selector)
+            .collect::<HashSet<_>>();
         for rule in &problem.rules {
-            let named = rule.guards.iter().chain(&rule.conclusions).flat_map(Literal::atoms).collect::<HashSet<_>>();
+            let named = rule
+                .guards
+                .iter()
+                .chain(&rule.conclusions)
+                .flat_map(Literal::atoms)
+                .collect::<HashSet<_>>();
             for (selector, join, _) in &joins {
                 let under = rule.under.is_some_and(|under| {
-                    problem.conditions[under].iter().flat_map(|(taken, _)| taken.atoms()).any(|atom| atom == *selector)
+                    problem.conditions[under]
+                        .iter()
+                        .flat_map(|(taken, _)| taken.atoms())
+                        .any(|atom| atom == *selector)
                 });
                 if !under || named.iter().any(|atom| selectors.contains(atom)) {
                     continue;
                 }
                 asked += named.len();
-                assert!(named.iter().all(|atom| join.names.contains(atom)), "{named:?} and {:?}", join.names);
+                assert!(
+                    named.iter().all(|atom| join.names.contains(atom)),
+                    "{named:?} and {:?}",
+                    join.names
+                );
             }
         }
     });
-    assert!(asked > 0, "the range fact's instance is a rule under the join's condition");
+    assert!(
+        asked > 0,
+        "the range fact's instance is a rule under the join's condition"
+    );
 }

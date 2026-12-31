@@ -128,6 +128,10 @@ read.
   `forbid(unsafe_code)` lint, never with a Python script that re-implements
   them or a script forked per spec version; Python belongs only to genuinely
   compiler-independent tooling.
+- Format the compiler from the repository root with
+  `cargo fmt --manifest-path compiler/Cargo.toml --all`. `make rust-format`
+  checks the same workspace without writing files. Both use the repository's
+  pinned rustfmt and the Rust 2024 style in `rustfmt.toml`.
 - No active source, build, test or tool depends on `archive/`.
 - `README.zh-CN.md` is the owner's Chinese translation of `README.md`: a
   change to either changes the other in the same change, and `make static`

@@ -50,7 +50,7 @@ theorem ResultName.unnamed {σ : StateSetting} {src : Source} {prm : RowParams} 
   have off : ∀ y : String, y.toList[1]? ≠ some 'r' → y ≠ "#" ++ w := fun y ne e => ne (by
     rw [e, chars]
     rfl)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, rfl⟩ | ⟨v, hv, q, rfl⟩
+  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨v, hv, q, rfl⟩
   · refine word (off _ ?_)
     rw [held_chars]
     simp
@@ -497,7 +497,9 @@ theorem body_takes_result (h : DescribePremises w permits src env start received
     (writes : CallWritesBack R src env start m prior) (reads : ReadsThere R src m prior)
     (so : DescribedSoFar (R := R) src env start received m prior) : BodyTakesResult R src m prior := by
   intro s f ready arrives made earlier g strand store events entry given dests resume row frame fn t e live source c
-    called delivered st inputs a1 args at_ here argued a2 params result atEnd k rs kept post S vs follow
+    called delivered st inputs a1 args at_ here argued a2 params result atEnd k rs kept post
+  unfold ReceivesDelivery
+  intro S vs follow
   have dst : e.dst = resume := by
     rcases delivered.destination here.named here.stands with eq | ⟨_, _, _, init, next, empty, leaves⟩
     · exact eq
