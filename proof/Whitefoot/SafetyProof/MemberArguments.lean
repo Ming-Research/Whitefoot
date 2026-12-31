@@ -3,7 +3,7 @@ module
 import all Init.Data.String.Defs
 public import Whitefoot.DescribeProof.RootTypes.Backed
 public import Whitefoot.DescribeProof.RootTypes.Names
-public import Whitefoot.DescribeProof.LoopRows
+public import Whitefoot.DescribeProof.LoopHeader
 public import Whitefoot.DescribeProof.MemberFrames
 public import Whitefoot.SafetyProof.MemberOldValue
 public import Whitefoot.DescribeProof.Expressions.Borrows
@@ -1105,4 +1105,81 @@ theorem iterationStart {code : Started SiteCode} {env : Env} {ms : Nat → Machi
 
 #print axioms iterationStart
 
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+/-- Recover the header instruction at the strict predecessor. The
+destination's site rules out the exit continuation. The same instruction
+determines which names could have been copied into the launch. -/
+theorem guardInput {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {j : Nat} {st parent : Strand SourcePt} {g frame : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {pi : PosInfo} (info : posInfo fn site.first = some pi)
+    {n : Fin j} (starter : (ms n.val).strand? st.id = some parent)
+    (frames : parent.frames = frame :: fs)
+    (step : stepBy code env (ms n.val) st.id = some (ms (n.val+1)))
+    (name : frame.point.fn = site.fn) (pos : frame.point.pos = site.first)
+    (phase : frame.point.phase = 2)
+    (role : frame.point.caller = none ∨ ∃ w, frame.point.caller = some (.member w) ∧
+      code.code.hasMember w = true ∧ w.region.isPrefixOf frame.point.pos = true)
+    {events : List RowEvent}
+    (ran : execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
+      .ok (ms n.val).store events (.goto g.point))
+    (low : UnsignedAt (ms n.val).store (parent.reached (Place.binding
+      (homeIn frame.point.inside frame.act (loopBinder pi.stmt site.first)) (loopBinder pi.stmt site.first))))
+    (high : UnsignedAt (ms n.val).store (parent.reached (Place.binding
+      (homeIn frame.point.inside frame.act (hiddenName "upper" site.first)) (hiddenName "upper" site.first)))) :
+    HeaderInput code env ms j st g ∧
+      Code.rowAt code frame.point frame.act = DescribeProof.Loop.withinFrame frame.point.inside
+        frame.act (loopHeaderRow fn {frame.point with caller := none} frame.act) ∧
+      g.point.refs.map Prod.fst ⊆ usedRefs fn [site.first] := by
+  have isLoop : code.code.isLoop frame.point.fn frame.point.pos = true := by
+    apply List.any_eq_true.mpr
+    exact ⟨site, List.mem_of_find?_eq_some atSite, by simp [name, pos, loop]⟩
+  have valid : frame.point.caller = none ∨
+      ∃ w, frame.point.caller = some (.member w) ∧ code.code.hasMember w = true := by
+    rcases role with plain | ⟨w, member, has, _⟩
+    · exact .inl plain
+    · exact .inr ⟨w, member, has⟩
+  have body : code.code.base.source.fn? frame.point.fn = some fn := by rw [name]; exact found
+  have row := (DescribeProof.Loop.atHeader (b := code) (g := frame) valid (.inl phase) body isLoop).2
+  rw [if_pos phase] at row
+  have info' : posInfo fn frame.point.pos = some pi := pos.symm ▸ info
+  refine ⟨?_, row, ?_⟩
+  · have caller := List.find?_some atSite
+    have plainExit : g.point.caller ≠ none := by
+      intro eq
+      cases form : site.form <;> simp [form, eq] at caller <;> exact loop form
+    have memberExit : ∀ w, g.point.caller ≠ some (.member w) := by
+      intro w eq
+      cases form : site.form <;> simp [form, eq] at caller <;> exact loop form
+    unfold DescribeProof.Loop.localPoint at row
+    rw [ordinaryHeader fn {frame.point with caller := none} frame.act pi info'] at row
+    rw [← pos] at low high
+    rcases role with plain | ⟨w, member, _, region⟩
+    · have inside : frame.point.inside = none := by simp [SourcePt.inside, plain]
+      rw [inside, DescribeProof.Loop.withinFrame] at row
+      rw [inside] at low high
+      exact ⟨n.val,parent,frame,fs,_,_,_,_,_,events,_,n.isLt,starter,frames,step,row,ran,
+        fun eq => plainExit (congrArg SourcePt.caller eq.symm), fun _ _ _ => ⟨none,rfl⟩,low,high⟩
+    · have inside : frame.point.inside = some w := by simp [SourcePt.inside, member]
+      rw [inside, DescribeProof.Loop.withinFrame, nestedHeader] at row
+      rw [inside] at low high
+      refine ⟨n.val,parent,frame,fs,_,_,_,_,_,events,_,n.isLt,starter,frames,step,row,ran,
+        ?_, ?_, ?_, ?_⟩
+      · intro eq
+        apply memberExit w
+        rw [← eq]
+        simp [MemberAt.next, region]
+      · intro lo hi refs
+        exact ⟨some w, by simp [MemberAt.next, region]⟩
+      · simpa [MemberAt.place, Place.binding, homeIn] using low
+      · simpa [MemberAt.place, Place.binding, homeIn] using high
+  · rw [row] at ran
+    rw [← pos]
+    exact guardNames (pt := frame.point) info' ran
+
+#print axioms guardInput
 end Kernel.MemberEntry
