@@ -80,6 +80,7 @@ public import Whitefoot.Prelude.Records
 public import Whitefoot.Prelude.Boundary
 public import Whitefoot.Prelude.Storage
 public import Whitefoot.Prelude.Supplied
+public import Whitefoot.CreationFlow
 public import Whitefoot.Prelude.LinkedSource
 public import Whitefoot.Prelude.Statements
 public import Whitefoot.Prelude.ReadData
@@ -2471,6 +2472,7 @@ public import Whitefoot.DescribeProof.PointsLaid
 public import Whitefoot.DescribeProof.EntryWay
 public import Whitefoot.DescribeProof.DeclaredCalls
 public import Whitefoot.DescribeProof.InstanceArguments
+public import Whitefoot.SuppliedSites
 public import Whitefoot.DescribeProof.RowCalls
 public import Whitefoot.DescribeProof.MovedRows
 public import Whitefoot.DescribeProof.RangeSources
@@ -2610,6 +2612,7 @@ public import Whitefoot.DescribeProof.CreationTypes
 public import Whitefoot.DescribeProof.ObjectsMade
 public import Whitefoot.DescribeProof.GuardedStates
 public import Whitefoot.DescribeProof.CreatedStates
+public import Whitefoot.DescribeProof.SuppliedBirth
 public import Whitefoot.DescribeProof.ObjectStates
 public import Whitefoot.DescribeProof.Others.Begun
 public import Whitefoot.DescribeProof.Others.Proved

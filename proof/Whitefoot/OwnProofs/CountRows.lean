@@ -254,10 +254,10 @@ theorem argument_names (reach : R.Reached m) (running : R.Running m s st f)
 where the function declares none. -/
 theorem return_length {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reached m)
     (running : R.Running m s st f) (res : R.result m st f = .ok store evs (.ret r))
-    (point : (R.nodeOf f.point).map Prod.fst = some fn) (body : R.prog[fn]? = some b) :
+    (point : R.nodeOf.functionAt f.point = some fn) (body : R.prog[fn]? = some b) :
     r.length = b.results.length ∨ (b.results = [] ∧ r.length ≤ 1) := by
   obtain ⟨fn', j, b', node, a, J⟩ := judged reach running res
-  rw [J.point] at point
+  simp only [NodeMap.functionAt, J.point] at point
   obtain rfl := Option.some.inj point
   obtain rfl := Option.some.inj (J.body.symm.trans body)
   have hc := J.control
@@ -277,10 +277,10 @@ theorem return_length {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reach
 /-- Each value a return carries fits the result it is returned for. -/
 theorem return_fits {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reached m)
     (running : R.Running m s st f)
-    (res : R.result m st f = .ok store evs (.ret r)) (point : (R.nodeOf f.point).map Prod.fst = some fn)
+    (res : R.result m st f = .ok store evs (.ret r)) (point : R.nodeOf.functionAt f.point = some fn)
     (body : R.prog[fn]? = some b) : ∀ x ∈ r.zip b.results, fitsTy R.tc x.2 x.1 = true := by
   obtain ⟨fn', j, b', node, a, J⟩ := judged reach running res
-  rw [J.point] at point
+  simp only [NodeMap.functionAt, J.point] at point
   obtain rfl := Option.some.inj point
   obtain rfl := Option.some.inj (J.body.symm.trans body)
   exact fun x mem => List.all_eq_true.mp J.returns x mem
@@ -288,7 +288,7 @@ theorem return_fits {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reached
 /-- The one value of a function with one result. -/
 theorem return_one {r : List Owned} {fn : Nat} {b : Body Ty} {t : Ty} (reach : R.Reached m)
     (running : R.Running m s st f)
-    (res : R.result m st f = .ok store evs (.ret r)) (point : (R.nodeOf f.point).map Prod.fst = some fn)
+    (res : R.result m st f = .ok store evs (.ret r)) (point : R.nodeOf.functionAt f.point = some fn)
     (body : R.prog[fn]? = some b) (result : b.results = [t]) : ∃ v, r = [v] ∧ fitsTy R.tc t v = true := by
   have len := return_length reach running res point body
   have fits := return_fits reach running res point body
@@ -395,7 +395,7 @@ theorem return_act (reach : R.Reached m) (run : R.AgreedRun m) (running : R.Runn
     {q : Place} (hq : q ∈ f.dests) {a : ActId} {x : String} (root : q.root = .binding a x) :
     a ∈ callers.map Frame.act ∨ CallerAct R a := by
   obtain ⟨_, waiting⟩ := running_agrees run running stack
-  obtain ⟨_, _, _, t, _, _, _, ready⟩ :=
+  obtain ⟨_, _, t, _, _, _, ready⟩ :=
     pending_of_suspended callers [] f waiting [] f g rest (by rw [split]; rfl) q hq
   have typed := (Bool.and_eq_true_iff.mp ready).1
   unfold typedAt at typed

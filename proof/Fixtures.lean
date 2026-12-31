@@ -512,6 +512,8 @@ import Fixtures.TrustedStarts
 import Fixtures.SuppliedFrame
 import Fixtures.SuppliedWaiting
 import Fixtures.SuppliedCreation
+import Fixtures.JoinAppend
+import Fixtures.SuppliedOccurrence
 import Fixtures.SuppliedReturnBoundary
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
