@@ -42,7 +42,7 @@ theorem borrowed_operand {o p : Tree} (atom : o.prod = "atom") (refers : referre
     have shape : cs = [.node "place" [top]] := shape
     subst cs
     cases refers
-    exact absurd (List.cons.inj kids).2 (by simp)
+    exact absurd (List.append_eq_nil_iff.1 (List.cons.inj kids).2.symm).2 (List.cons_ne_nil _ _)
   · cases refers
 
 /-- The acts of a place without a range step go on from its binding, or from what that
@@ -281,7 +281,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
     (roots : ∀ u, KeepsComplete u b.store →
       WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames u) T)
     (rootsLast : WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames last) T)
-    (tags : ∀ u, KeepsComplete u b.store → TagsAbove u last pl) (left : ∀ u, RootTypes.Emptied u c.store → TagsAbove u last pl)
+    (tags : ∀ u, KeepsComplete u b.store → TagsAbove u last pl) (left : ∀ u, Emptied u c.store → TagsAbove u last pl)
     (at_ : RowEdit.selectionPlaced (R.cells src) last
       ((w.realized src env start received).run.rootTy strand.frames last) want (.one pl) = true) :
     Same (R.ownType src) placeTy ty want := by
@@ -352,7 +352,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
           TypedHere (R.setting src) (R.cells src) (R.ownType src) placeTy T last y el by
     obtain ⟨el, elem, each⟩ := each
     exact run_same h.laws h.types tables.within law tables.steps tables.apart rootsLast sel elem reached each
-      (left _ (RootTypes.Emptied.refl _)) at_
+      (left _ (Emptied.refl _)) at_
   -- from what the row reaches the operand from, at the type of the base
   have finish : ∀ {way_ : Bool} {t0 ub : (R.setting src).Ty}, Below above way_ at1.path →
       startTy (B x.text) way_ = some t0 → pathTy (R.setting src) t0 at1.path = some ub → ∀ {g : Held},
@@ -382,7 +382,7 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
       (∀ a t, above = [a] → a.kids ≠ [.leaf t]) →
       ∃ b2 out2 v2 kp, ActsTaken (R.setting src) st bs b b2 held out2 ∧ out2 v2 ∧
         CoversUnder (R.setting src) (st.applyAll bs) b2 v2 ∧ at1.Reads (st.applyAll bs) b2 v2 kp ∧
-          RootTypes.Emptied b2.store c.store ∧ at1.InUse (st.applyAll bs) (((ls ++ us) ++ form) ++ (tail ++ later)) ∧
+          Emptied b2.store c.store ∧ at1.InUse (st.applyAll bs) (((ls ++ us) ++ form) ++ (tail ++ later)) ∧
             RowReach.Reached (.ref kp.place kp.keys) z.path pl := by
     intro how more
     obtain ⟨F, J, u, es₁, kp, n, es₂, q', walkO, one, two, same⟩ :=

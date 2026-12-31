@@ -60,12 +60,12 @@ theorem operand_same (places : PlacesStep) (forms : ReferencesForm) (entries : E
     (roots : ∀ u, KeepsComplete u b.store →
       WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames u) T)
     (rootsLast : WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames last) T)
-    (tags : ∀ u, KeepsComplete u b.store → TagsAbove u last pl) (left : ∀ u, RootTypes.Emptied u c.store → TagsAbove u last pl)
+    (tags : ∀ u, KeepsComplete u b.store → TagsAbove u last pl) (left : ∀ u, Emptied u c.store → TagsAbove u last pl)
     (at_ : RowEdit.selectionPlaced (R.cells src) last
       ((w.realized src env start received).run.rootTy strand.frames last) want (.one pl) = true) :
     Same (R.ownType src) placeTy ty want := by
   have fn_ := given.fn_
-  have tagsLast := left c.store (RootTypes.Emptied.refl _)
+  have tagsLast := left c.store (Emptied.refl _)
   cases depth with
   | zero => unfold placeActs at made; cases made
   | succ depth =>

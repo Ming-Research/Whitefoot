@@ -80,7 +80,7 @@ theorem base_row {above : List Tree} (steps : BaseSteps above) (more : ∀ a t, 
     · have no : ¬ isReferentStep a = true := by
         rw [taken.not_referent]
         decide
-      exact ⟨g - mid.length, fun J => withBase_steps no⟩
+      exact ⟨g - mid.length - 1, fun J => withBase_steps no⟩
 
 /-- An operand below a range step walks the base of the run, and then the rest from the
 place that gave. -/
@@ -128,7 +128,7 @@ theorem operand_base {o p base : Tree} (atom : o.prod = "atom") (refers : referr
       have shape : cs = [.node "place" [top]] := shape
       subst cs
       cases refers
-      exact absurd (List.cons.inj kids).2 (by simp)
+      exact absurd (List.append_eq_nil_iff.1 (List.cons.inj kids).2.symm).2 (List.cons_ne_nil _ _)
     · cases refers
   obtain ⟨g, form⟩ := form
   obtain ⟨m, same⟩ := base_row (Q := Q) (prm := prm) (source := source) (act := act) (names := names) steps more
@@ -177,7 +177,7 @@ theorem ranged_words {R : Reader} {program : SourceProgram} {rd : ActReads (R.se
     (after : stepsActs rd name fs j rest = some (as, path)) {base : Held} {m : Nat} {s t : Store} {es : List RowEvent}
     {q : KeyedPlace}
     (walk : Walks (Q := Q) r s (fun k => withRanged prm src act rd.names run.step rest k (base, m)) (.gives t es q)) :
-    RootTypes.Emptied s t := by
+    Emptied s t := by
   have ok : execRow r (withRanged prm src act rd.names run.step rest (fun _ => .finish (.ret [])) (base, m)) s [] =
       .ok t ([] ++ es) (Control.ret (P := Q) []) := walk (fun _ => .finish (.ret [])) []
   have atoms := fun n => ExchangeWords.atoms (Q := Q) (r := r) (act := act) keys measures plain n
@@ -206,7 +206,7 @@ end RowReach
 
 section Acts
 
-open RootTypes
+open RootTypes StateProof.ValueActs
 
 variable {σ : StateSetting} {rd : ActReads σ}
 
