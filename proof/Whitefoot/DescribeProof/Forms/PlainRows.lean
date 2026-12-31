@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Forms.Landing
 public import Whitefoot.DescribeProof.Forms.RowRead
 public import Whitefoot.DescribeProof.RootTypes.Assigned
 public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
 # The rows of the plain group go on by their edges (part L8, #2025)

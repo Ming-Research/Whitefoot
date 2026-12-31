@@ -167,10 +167,6 @@ theorem mem_of_run {r : StrandReach} {row : Row P} {s s' : Store} {acc added evs
   rw [eq, accesses_append, accesses_append]
   exact List.mem_append_left _ (List.mem_append_right _ here)
 
-theorem defined_exists {x : Access} {s : Store} {hs : List ObjId} (h : x.defined s hs = true) :
-    s.placeExists x.place = true :=
-  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
-
 /-- Two executions of one row: the child's (checked for the reserved copy
 names, as `CopyNamesApart` gives it) and the starter's, whose reach takes each
 place the code names to the place `σ` takes the child's to. `log` holds the

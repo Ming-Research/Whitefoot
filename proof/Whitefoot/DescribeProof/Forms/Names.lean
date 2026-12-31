@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.Forms.Taken
 
 /-!
 # A name keeps its value over later acts (part L8, #2000)

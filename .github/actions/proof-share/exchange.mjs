@@ -14,10 +14,11 @@
 // The package lists at most 1000 artifacts of a run. An attempt that runs only the
 // failed jobs again lists those of the attempts before it too, and one that runs
 // all jobs again starts with none. So each machine counts at its start what the run has, and an equal
-// share of what is left is its room. It leaves 10 s between two pieces until 28
-// of its room are left, and then 200 s, which lasts the 95 minutes a part may
-// take. That is at most about 115 for each of eight machines in a first attempt.
-// With less room it exchanges less often. An artifact past the
+// share of what is left is its room, about 118 for each of eight machines in a
+// first attempt. It leaves at least 10 s between two pieces, and more as the
+// build goes on (`pause`), so that its room lasts the 95 minutes a part may take
+// and the exchange never comes near to a stop: modules of other machines wait
+// for each piece. An artifact past the
 // 1000 may not be listed: its machine is then given up, as below.
 //
 // An upload that fails leaves its products in `out/`, and they go out with the
@@ -31,13 +32,14 @@ import { spawnSync } from 'child_process';
 
 const PAUSE = 2000;
 const SIGN_EVERY = 120000;
-const EVERY_AFTER_MANY = 200000;
+const LASTS = 95 * 60000;
+const AFTER = 200000;
 const GIVE_UP = 300000;
 // What the package lists, what the other jobs of the run upload at most, and what
-// a machine keeps of its room for the slow uploads.
+// a machine keeps of its room for its end and for uploads that fail.
 const LISTED = 1000;
 const OTHERS = 50;
-const SLOW = 28;
+const KEPT = 8;
 
 function sleep(milliseconds) { return new Promise((done) => setTimeout(done, milliseconds)); }
 
@@ -53,6 +55,16 @@ export function names(plan) {
       return found && { kind: found[1], attempt: Number(found[2]), from: found[3] };
     },
   };
+}
+
+// The milliseconds to leave before the next artifact, `elapsed` after the start
+// with room for `left` more. They grow with the time gone by, so that a build of
+// any length has had its pieces about as close together as its length allows.
+export function pause(elapsed, left, least) {
+  const gone = Math.max(elapsed, 60000);
+  if (gone >= LASTS || left <= KEPT) return Math.max(AFTER, least);
+  // A machine is given up after 300 s with nothing from it.
+  return Math.max(least, Math.min(AFTER, gone * Math.log(LASTS / gone) / (left - KEPT)));
 }
 
 export async function exchange(directory, client, pieceEvery = 10000) {
@@ -93,11 +105,11 @@ export async function exchange(directory, client, pieceEvery = 10000) {
       const ended = fs.existsSync(at('end'));
       const made = fs.readdirSync(at('out')).sort();
       const now = Date.now();
-      const many = room - count <= SLOW;
+      const wait = pause(now - began, room - count, pieceEvery);
       try {
         if (failed && now - last < pieceEvery) {
           // What failed is tried again a turn later, also once the build ended.
-        } else if (made.length && (ended || (many ? now - last >= EVERY_AFTER_MANY : now - given >= pieceEvery))) {
+        } else if (made.length && (ended || now - given >= wait)) {
           given = last = now;
           const file = at('piece.tar.zst');
           const packed = spawnSync('tar', ['-C', at('out'), '-I', 'zstd -T0 -1', '-cf', file, ...made]);
@@ -109,7 +121,7 @@ export async function exchange(directory, client, pieceEvery = 10000) {
         } else if (ended && !made.length) {
           say(await give('end', at('machine')));
           return;
-        } else if (!ended && !made.length && now - last >= (many ? EVERY_AFTER_MANY : SIGN_EVERY)) {
+        } else if (!ended && !made.length && now - last >= Math.max(wait, SIGN_EVERY)) {
           await give('sign', at('machine'));
           failed = false;
         }

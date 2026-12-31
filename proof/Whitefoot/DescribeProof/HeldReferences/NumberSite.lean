@@ -1,8 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
-public import Whitefoot.DescribeProof.HeldReferences.NumberAlias
-public import Whitefoot.DescribeProof.HeldReferences.NumberRuns
+public import Whitefoot.DescribeProof.WaysKept.MapNumbers
 
 /-! # Recovering the map named by a number lookup -/
 
