@@ -7,8 +7,8 @@ public import Whitefoot.DescribeProof.HeldReferences.Given
 # The references an act makes
 
 A reference value that an act forms, of a root's path (`named_form`, `named_formRange`) or
-of what another reference refers to (`named_refPart`, `named_slice`), selects one target
-and is settled, where the reference it is taken of is.
+of what another reference refers to (`named_refPart`, `named_slice`,
+`named_entries`), selects one target and is settled, where the reference it is taken of is.
 -/
 
 @[expose] public section
@@ -669,6 +669,66 @@ theorem named_slice (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
       rw [Option.bind_some, refers, Option.bind_some] at elem
       exact run_settled laws cover ks settled elem0 elem below apart (slice_there run content') rfl rfl rfl (fun _ _ => nofun)
         (.inl fun _ _ over => over) rfl settled.fixed.noLength
+
+/-! ## The entries of a map a reference refers to -/
+
+/-- The entries selected in the map that a settled reference holds are settled, in the
+order of the set's keys. The map lies in the store also where there is no key. -/
+theorem named_entries (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name len map set : String}
+    {t : σ.Ty} {e : Term} (formed : (Act.entries name len map set t e : Act σ).formedIn S = true)
+    {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop}
+    (taken : ActTaken σ S u a b (.entries name len map set t e))
+    (output : ActOutput S (.entries name len map set t e) u w)
+    (coverT : CoversUnder σ (S.perform (.entries name len map set t e)) b w)
+    (made : Tracked σ S u a.store A (S.canon map)) :
+    Follows σ (S.perform (.entries name len map set t e)) w a.store (Reached σ a.store A)
+      ((S.perform (.entries name len map set t e)).canon name) := by
+  have wf := wellFormed_iff.1 wS
+  have formed' := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at formed'
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, isMap⟩, isSet⟩, _⟩, _⟩, known⟩, _, types⟩, each⟩ := formed'
+  unfold State.entriesFormed at types
+  obtain ⟨tc, cells, types⟩ := (Option.any_eq_true _ _).1 types
+  obtain ⟨ty0, type0, types⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 types).2
+  obtain ⟨keyed, types⟩ := Bool.and_eq_true_iff.1 types
+  obtain ⟨el, elemMap, types⟩ := (Option.any_eq_true _ _).1 types
+  obtain ⟨el', viewed, same⟩ := (Option.any_eq_true _ _).1 types
+  obtain rfl := laws.same_ty _ _ same
+  obtain ⟨target, refers, viewed⟩ := Option.bind_eq_some_iff.1 viewed
+  obtain ⟨tr, typed0, refers0⟩ := Option.bind_eq_some_iff.1 type0
+  obtain ⟨_, p, ms, q, ss, keys, refers', content, _, _, _, _, captured, own, _⟩ := mapEntriesAt_parts taken.2.2
+  obtain rfl := Option.some.inj (refers.symm.trans refers')
+  have there := mapEntriesAt_there taken.2.2 content
+  simp only [captureTyped, Bool.and_eq_true] at captured
+  obtain ⟨e0, element, _⟩ := (Option.any_eq_true _ _).1 captured.2
+  obtain ⟨entry, _, layout⟩ := laws.entries_viewed tc ty0 target _ e0 cells keyed elemMap viewed element
+  obtain ⟨tg, mem, one, settled⟩ := tracked_target wS isMap known made content typed0 refers0
+  obtain ⟨ver, hr⟩ := Option.isSome_iff_exists.1 (Bool.and_eq_true_iff.1 (List.all_eq_true.1 each tg mem)).2
+  have changed : ∀ x ∈ S.targetsOf S.nodes.length map, ∀ y,
+      S.entriesTarget (S.canon map) (S.canon set) x = some y →
+      y.selected u (evalAll σ u S) = x.selected u (evalAll σ u S) := by
+    intro x _ y eq
+    unfold State.entriesTarget at eq
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 eq
+    rfl
+  have part : S.entriesTarget (S.canon map) (S.canon set) tg = some { tg with
+      ver, capture := .entries (S.canon map) (S.canon set), projection := S.projectionOf tg.root } := by
+    unfold State.entriesTarget
+    rw [hr]
+    rfl
+  have node : (S.perform (.entries name len map set t e)).node? name = some ⟨name, .val (.ref
+      ((S.targetsOf S.nodes.length map).filterMap (S.entriesTarget (S.canon map) (S.canon set)))), t⟩ :=
+    RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
+  refine made_quiet laws wS formed rfl cover taken taken.2.1 output coverT (fresh_name fresh).new (node?_mem node).1
+    (entriesTarget_ok wf isMap isSet)
+    (tg := { tg with
+      ver, capture := .entries (S.canon map) (S.canon set), projection := S.projectionOf tg.root })
+    ?_ fun h ty given ref' => ?_
+  · rw [filter_changed changed, one, List.filterMap_cons_some part]
+    rfl
+  · obtain rfl := given_run rfl own given
+    obtain rfl := Option.some.inj (refers.symm.trans ref')
+    exact entries_settled laws cover settled entry element layout keys captured.1.1.2 there ver _ _
 
 /-! ## A run of the elements of a root's path -/
 

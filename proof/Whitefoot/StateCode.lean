@@ -818,14 +818,15 @@ def sliceAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt 
 /-- Source evidence for the entries a key set selects [PRE-1]: both references are
 valid, and the run is that of the keys the set holds now, in the order of their
 insertion, in the map the other refers to. It depends on the key sets both
-references carry and on the set itself. Each entry has the element type, and the
-extent gives the number of keys, which can be none. -/
+references carry and on the set itself. The store has a value at the map's place,
+also where the set has no key. Each entry has the element type, and the extent
+gives the number of keys, which can be none. -/
 def mapEntriesAt (σ : StateSetting) (st : State σ) (v : SValuation) (a : ArrivalAt σ)
     (name map set : String) (ty : σ.Ty) (extent : Term) : Bool :=
   let memo := evalAll σ v st
   match σ.referent ty, contentIn memo (st.canon map), contentIn memo (st.canon set) with
   | some target, some (.ref p ms), some (.ref q ss) =>
-    ((ownedAt a.store q).bind Prelude.KeySet.ofOwned).any fun keys =>
+    (ownedAt a.store p).isSome && ((ownedAt a.store q).bind Prelude.KeySet.ofOwned).any fun keys =>
       let run := (Sel.entries p keys).capture (ms ++ ss ++ [q])
       referenceValid st a v map && referenceValid st a v set &&
         captureTyped σ target (some .run) a.store p run && sameHeld (v.own name) (some run) &&
@@ -2565,6 +2566,12 @@ structure StateLaws (σ : StateSetting) : Prop where
   This says nothing about which slots are present. -/
   entries_typed : ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.entry ty = some el →
     a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
+  /-- The table's cells and the state's steps give a map one entry type, which is
+  the element type of the entries selected in it, and a map has its entries at
+  the part `Layout.slots` [TYPE-12, PRE-1] (L3). -/
+  entries_viewed : ∀ (tc : TypeCells σ.Ty) (map view el e : σ.Ty), σ.rangeCells = some tc →
+    tc.keyed map = true → tc.elem map = some el → tc.entryView view = some el → σ.element view = some e →
+    σ.entry map = some e ∧ e = el ∧ σ.slotsPath map = [Layout.slots]
   /-- In a value of a type whose subscript selects one element, each offset
   below the measure `len` selects a slot [TYPE-12] (L3). The `len` of a run of
   segments counts segments, each of which may be empty. -/

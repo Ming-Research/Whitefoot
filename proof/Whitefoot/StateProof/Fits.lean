@@ -803,9 +803,23 @@ theorem mapEntriesAt_parts {st : State σ} {v : SValuation} {a : ArrivalAt σ} {
   dsimp only at h
   split at h
   · next target p ms q ss ht hm hs =>
-    obtain ⟨keys, hk, h⟩ := (Option.any_eq_true _ _).1 h
+    obtain ⟨keys, hk, h⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 h).2
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     exact ⟨target, p, ms, q, ss, keys, ht, hm, hs, hk, h.1.1.1.1, h.1.1.1.2, h.1.1.2, sameHeld_eq h.1.2, h.2⟩
+  · cases h
+
+/-- The store has a value at the map's place where entries are selected in it, also
+where the set has no key. -/
+theorem mapEntriesAt_there {st : State σ} {v : SValuation} {a : ArrivalAt σ} {name map set : String} {ty : σ.Ty}
+    {extent : Term} (h : mapEntriesAt σ st v a name map set ty extent = true) {p : Place} {ms : List Place}
+    (content : contentIn (evalAll σ v st) (st.canon map) = some (.ref p ms)) :
+    (ownedAt a.store p).isSome = true := by
+  unfold mapEntriesAt at h
+  dsimp only at h
+  split at h
+  · next hm _ =>
+    obtain ⟨rfl, _⟩ := Held.ref.inj (Option.some.inj (content.symm.trans hm))
+    exact (Bool.and_eq_true_iff.1 h).1
   · cases h
 
 /-- The entries a formation selects are those its target says. -/

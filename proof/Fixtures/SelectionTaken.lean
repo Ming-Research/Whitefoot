@@ -133,7 +133,7 @@ private def parts (st : State σ) (a : ArrivalAt σ) (v : SValuation) (p q : Pla
   [("well formed", st.WellFormed), ("act formed", pick.formedIn st),
    ("entries typed", (σ.referent view).any fun target =>
       captureTyped σ target (some .run) a.store p ((Sel.entries p keys).capture (ms ++ ss ++ [q]))),
-   ("keys", decide ((ownedAt a.store q).bind Prelude.KeySet.ofOwned = some keys)),
+   ("map there", (ownedAt a.store p).isSome), ("keys", decide ((ownedAt a.store q).bind Prelude.KeySet.ofOwned = some keys)),
    ("count typed", σ.typed (.int 64 false (Int.ofNat keys.keys.length)) (σ.int 64 false)),
    ("one map", (NumberChecks.target st v "x map").isSome),
    ("map valid", referenceValid st a v "x map"), ("set valid", referenceValid st a v "x set"),
@@ -150,10 +150,10 @@ theorem taken (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : SVal
       ∀ w, last w → contentIn (evalAll σ w (st.perform pick)) ((st.perform pick).canon "x") =
         some ((Sel.entries p keys).capture (ms ++ ss ++ [q])) := by
   simp only [parts, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, decide_eq_true_eq] at h
-  obtain ⟨well, formed, typed, there, counted, one, validMap, validSet, map, set, count⟩ := h
+  obtain ⟨well, formed, typed, stored, there, counted, one, validMap, validSet, map, set, count⟩ := h
   obtain ⟨target, refers, typed⟩ := (Option.any_eq_true _ _).1 typed
   obtain ⟨t, one⟩ := Option.isSome_iff_exists.1 one
-  exact entries_named laws well formed refers there typed counted fun u is _ => by
+  exact entries_named laws well formed refers stored there typed counted fun u is _ => by
     rw [show u = v from is]
     exact ⟨⟨t, NumberChecks.target_one one⟩, validMap, validSet, map, set, count⟩
 
@@ -239,6 +239,20 @@ private def noPlace := "a read of a place that does not exist, holds no value or
       stopped known (.int 64 false 3) held])
   (List.replicate 2 [("no stop", [true, true, true, true]), (noPlace, [false, true, true, false]),
     (noPlace, [true, false, true, false]), ("the selecting key set is malformed", [true, true, false, false])])
+
+/-- Whether the act that selects is taken where `map` is what the store has at the map's
+place. The set has no key, so nothing is read of the map. -/
+private def pickedIn (known : Bool) (map : Option Owned) : Bool :=
+  let ks : Prelude.KeySet := {}
+  let full := store ks.owned held
+  let s := { full with roots := (full.roots.drop 1) ++ (map.map fun o => (table.root, Held.owned o)).toList }
+  let a := { arrival ks.owned held with store := s, entry := s }
+  mapEntriesAt σ (before known) (values ks.owned held [("x", selection ks)]) a "x" "x map" "x set" view
+    ((before known).canonTerm (.name "x count"))
+
+#eval OwnFixture.expectEq "an empty selection asks for the map"
+  ([true, false].map fun known => (pickedIn known (some (.emptyMap 0)), pickedIn known none))
+  (List.replicate 2 (true, false))
 
 /-! ## A key inserted after the selection -/
 

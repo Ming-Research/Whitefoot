@@ -263,11 +263,11 @@ def EntriesForm : Prop :=
 beside `ReferencesForm`, which gives the two references.
 
 - A reference can be formed of the map's place where the walk finds it
-  (`Store.borrowedThere`). The entries of an empty selection need no value there, so
-  the row does not read it, and what the ownership judgment says of a formed place is
-  said at the end of the row.
+  (`Store.borrowedThere`). The row does not read the map where the selection is empty,
+  and what the ownership judgment says of a formed place is said at the end of the row.
 - In the state in which both references are formed and before the set is read again:
-  `SelectionFacts`, where the store holds a key set at the set's place.
+  `SelectionFacts`, where the store holds a key set at the set's place. They say that
+  the store has the map too, which a borrow of a whole value asks.
 
 Nothing is said of the acts that select, or of what they make. -/
 def SelectionForm : Prop :=

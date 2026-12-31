@@ -1004,6 +1004,7 @@ theorem laws : StateLaws secondCaseStateSetting where
   part_inside := part_inside
   slots_typed := slots_typed
   entries_typed := fun _ _ _ _ _ _ h => nomatch h
+  entries_viewed := fun _ _ _ _ _ h => nomatch h
   slot_inside := slot_inside
   run_slots := fun _ _ h => nomatch h
   slots_aligned := fun ty a b i z p q _ _ _ hp hq => slots_aligned ty a b i z p q hp hq
