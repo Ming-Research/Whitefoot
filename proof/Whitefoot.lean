@@ -775,7 +775,6 @@ public import Whitefoot.DescribeProof.MemberRunSelected
 public import Whitefoot.DescribeProof.MemberRunRecord
 public import Whitefoot.DescribeProof.MemberRunOpening
 public import Whitefoot.DescribeProof.MemberRunPhysical
-public import Whitefoot.DescribeProof.MemberRunPassed
 public import Whitefoot.DescribeProof.MemberRunLower
 public import Whitefoot.DescribeProof.MemberRunOrder
 public import Whitefoot.DescribeProof.MemberRunContext

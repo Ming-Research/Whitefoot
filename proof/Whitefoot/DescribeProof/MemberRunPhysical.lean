@@ -17,6 +17,22 @@ namespace Kernel.DescribeProof.MemberStacks
 
 open Others ViewedArrivals ReadyArrivalsProof
 
+theorem placeNamed {v : Held} {p : Place} (mem : p ∈ v.places) : p.root ∈ v.rootsNamed := by
+  cases v with
+  | owned => cases mem
+  | ref q ks =>
+    change p ∈ q :: ks at mem
+    rcases List.mem_cons.mp mem with rfl | key
+    · exact List.mem_cons_self
+    exact List.mem_cons_of_mem _ (List.mem_map_of_mem key)
+  | range base es ks =>
+    change p ∈ es ++ base.toPlace :: ks at mem
+    rcases List.mem_append.mp mem with element | rest
+    · exact List.mem_cons_of_mem _ (List.mem_append_left _ (List.mem_map_of_mem element))
+    rcases List.mem_cons.mp rest with rfl | key
+    · exact List.mem_cons_self
+    exact List.mem_cons_of_mem _ (List.mem_append_right _ (List.mem_map_of_mem key))
+
 theorem preimageBinding (xs : Members) {r : Root} {a : ActId} {x : String}
     (eq : viewNames xs r = .binding a x) : ∃ b, r = .binding b x := by
   have names := viewNames_rootMap xs

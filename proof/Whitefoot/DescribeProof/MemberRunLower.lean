@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.MemberRunPassed
+public import Whitefoot.DescribeProof.MemberRunPhysical
 
 /-!
 # A lower frame cannot hold a reference into a frame above it

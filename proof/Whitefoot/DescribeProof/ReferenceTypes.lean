@@ -183,7 +183,7 @@ private theorem block_refers (hs : stmtAt f.body pos = some s0)
     rw [← same]
     unfold bindsIn
     dsimp only
-    rw [if_neg (by simpa using plain), if_neg (by simpa using atomic)]
+    rw [ite_eq_right (by simpa using plain), ite_eq_right (by simpa using atomic)]
   rw [binds] at hx
   cases arm : (armsOf s0)[j]? with
   | none =>

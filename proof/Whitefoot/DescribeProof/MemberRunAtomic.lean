@@ -453,7 +453,7 @@ theorem openedState {ty : SourceTyping} {prior : ReadOrigins.History} {r : Arriv
     (once : ty.SettlesAsRows (R.code src).base.params (R.code src).base.source) (reads : R.Reads src)
     (sites : (R.code src).sites.isEmpty = false)
     (ex : Execution (R.started src start received) env (u :: prior))
-    (rows : RowsStayLocalIn (R.started src start received) env u) (ordered : NoneTaken u) (live : u.ended = none)
+    (rows : RowsStayLocalIn (R.started src start received) env u) (ordered : NoneTaken u)
     (record : recordOf R src ((u :: prior).map (Machine.asStatements (R.code src))) s act = some r)
     (found : r.opened.lookup key = some q) : ∃ i, q.root = .state i := by
   obtain ⟨t, m, before, from_, a, old, x, sub, step, arrives, same, prev, opens, selected⟩ :=

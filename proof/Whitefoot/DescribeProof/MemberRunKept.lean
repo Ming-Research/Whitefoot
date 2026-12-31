@@ -193,7 +193,7 @@ theorem runScope (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLa
       · cases empty.symm.trans get
     · -- An opened state is an object's.
       obtain ⟨i, is⟩ := openedState (received := received) typed formed texts once reads sites
-        (PrefixInduction.actual path) rows ordered live record hit
+        (PrefixInduction.actual path) rows ordered record hit
       cases is.symm.trans target
 
 /-- Each step of a run's launch leaves the roots its first statement reads as

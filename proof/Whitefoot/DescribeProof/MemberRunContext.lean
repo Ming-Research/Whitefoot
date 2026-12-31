@@ -122,29 +122,6 @@ private theorem settledLater (reach : Reaches b env (Machine.start b) z)
   | step z t m from_ step _ ih =>
     exact ih (reach.tail step) (FrameReach.gone_stays (FrameReach.struct_reaches reach).inv step old)
 
-/-- Follow the actual argument across an ordinary frame's lifetime.
-Its source slot may have been exchanged at entry and its contents
-may have changed since then. -/
-theorem InScope.freshEntry {src : StepSource} {q : Place} {name : String}
-    (reach : Reaches b env (Machine.start b) u)
-    (step : stepAt b env u src = some z) (path : Reaches b env z m)
-    (here : Located b.code m) (there : Located b.code z)
-    (rows : RowsStayLocalIn b env m) (ordered : NoneTaken m)
-    (ready : Ready m s g) (atEntry : Ready z s f)
-    (same : f.act = g.readAct) (ordinary : g.point.callAct? = none)
-    (plain : f.point.inside = none) (act : f.readAct = f.act)
-    (fresh : ¬ FrameStep.Allocated u f.act)
-    (selected : PhysicalSelection z f.readAct name q) (root : q.root = .binding a n)
-    (fn : SourceFn) (p : SPos) (pi : PosInfo) : InScope m g fn p pi a n := by
-  have before := MemberRestriction.localRows path rows
-  have entry := reach.tail step
-  obtain ⟨ne, d, place, v, eq, bound, target, mem, get, _⟩ :=
-    entrySelection reach step before there atEntry plain act fresh selected root
-  rcases entryPlace entry before (ordered.before entry path) there atEntry get mem target
-      (fun e => fresh (e ▸ bound)) eq with gone | caller
-  · exact InScope.settled here (entry.trans path) rows (settledLater entry path gone) g fn p pi n
-  exact InScope.fromEntry here entry path rows ready atEntry same ordinary caller ne fn p pi n
-
 open ReadyArrivalsProof
 
 /-- A self-reference at a delayed first arrival requires an earlier row
@@ -273,7 +250,6 @@ theorem ordinaryEntry {prior : ReadOrigins.History} {q : Place} {name : String}
 
 #print axioms ordinaryEntry
 #print axioms selfRow
-#print axioms InScope.freshEntry
 #print axioms allContexts
 #print axioms entryPlace
 
