@@ -1,9 +1,14 @@
-import Whitefoot.ChapterSettingProof.Stored
-import Whitefoot.ChapterSettingProof.WindowLayout
-import Whitefoot.OwnProofs.FitEdit
-import Whitefoot.StateProof.JudgedViews
+module
+
+public import Whitefoot.ChapterSettingProof.Stored
+public import Whitefoot.ChapterSettingProof.WindowLayout
+public import Whitefoot.OwnProofs.FitEdit
+public import Whitefoot.StateProof.JudgedViews
 
 /-! # Retained operands and the content of a growing box -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 open WinFacts StateProof.WindowChanges

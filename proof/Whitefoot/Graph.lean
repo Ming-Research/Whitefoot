@@ -1,4 +1,6 @@
-import Whitefoot.Boundary
+module
+
+public import Whitefoot.Boundary
 
 /-!
 # Function completion (FN-11)
@@ -6,6 +8,9 @@ import Whitefoot.Boundary
 A function completes only by an edge to its return sink: on its body's
 structural graph every statement is reachable and the normal exit is not.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

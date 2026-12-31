@@ -1,9 +1,15 @@
-import Whitefoot.BodyPositions
-import Whitefoot.StateRows
-import Whitefoot.DescribeProof.DeclaredCalls
-import Whitefoot.FirstCaseState
-import Whitefoot.SecondCaseState
-import Whitefoot.StateTypesProof
+module
+
+import all Whitefoot.ArrayRows
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.BodyPositions
+public import Whitefoot.StateRows
+public import Whitefoot.DescribeProof.DeclaredCalls
+public import Whitefoot.FirstCaseState
+public import Whitefoot.SecondCaseState
+public import Whitefoot.StateTypesProof
 
 /-!
 # The rows the readings of the two whole programs give are their sources'
@@ -12,6 +18,9 @@ import Whitefoot.StateTypesProof
 types carry no invariant and whose rows name whole places, from what the kernel decides of its declarations and
 statements (`RowReadFacts`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

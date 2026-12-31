@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.FrameSteps
+module
+
+public import Whitefoot.OwnProofs.FrameSteps
 
 /-!
 # The roots tracked at every frame
@@ -11,6 +13,9 @@ local roots, which the exit proofs read, follow. The fact is an instance of
 the induction over a run in `FrameSteps.lean`; it reads no holding, no trace
 and no caller.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ExitHistory
 
@@ -74,7 +79,7 @@ def rootTracking {K : Machine P → Prop} (R : SeqRun C P Ty) : FrameSteps.Track
         simp [outsideAct, root, ne]
       | _ => simp [outsideAct, root]
     exact ⟨List.all_eq_true.mpr fun q hq => away q (.inl hq), List.all_eq_true.mpr fun q hq => away q (.inr hq)⟩
-  landing reach run _ res _ input := lands (row_landing reach run res input).1
+  landing reach run _ res _ input := by exact lands (row_landing reach run res input).1
   call reach run _ res input _ hN _ _ := by
     rw [hN]
     obtain ⟨land, passed⟩ := row_landing reach run res input

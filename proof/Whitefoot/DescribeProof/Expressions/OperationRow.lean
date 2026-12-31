@@ -1,5 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.ActsRead
-import Whitefoot.OpProof.FactsExact
+module
+
+import all Init.Data.String.Defs
+public import Whitefoot.DescribeProof.Expressions.ActsRead
+public import Whitefoot.OpProof.FactsExact
 
 /-!
 # The act of an operation's row is taken (#2122)
@@ -11,6 +14,9 @@ its name stands for that result (`row_named`). `count_applies` and
 `count_domain` are the one row a statement applies with no operation written:
 the `+` by which a counted loop's counter goes on.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

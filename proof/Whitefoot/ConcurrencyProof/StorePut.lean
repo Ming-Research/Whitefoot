@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.OwnProofs.RowEdit
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.OwnProofs.RowEdit
+public import Whitefoot.OpProof.WindowFacts
+public import Whitefoot.StateProof.Basics
 
 /-! # Reading below a place, and two stores under the same write
 
@@ -31,6 +33,9 @@ release reads of the place it consumes.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's store.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StorePut

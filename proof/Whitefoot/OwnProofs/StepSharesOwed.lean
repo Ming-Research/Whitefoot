@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.OwedDelivery
-import Whitefoot.OwnProofs.OwedRetire
-import Whitefoot.OwnProofs.SharesBound
+module
+
+public import Whitefoot.OwnProofs.OwedDelivery
+public import Whitefoot.OwnProofs.OwedRetire
+public import Whitefoot.OwnProofs.SharesBound
 
 /-!
 # The shared targets across the steps a strand owes
@@ -15,6 +17,9 @@ release of a result no binding receives and the retirement of the last
 activation run where the strand has no frame, and change only its own bindings
 (`frameless_keep`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepShares

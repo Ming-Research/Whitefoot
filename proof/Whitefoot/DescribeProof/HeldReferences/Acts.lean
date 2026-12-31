@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Read
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Read
 
 /-!
 # The acts of an edge
@@ -10,6 +12,9 @@ run of one, takes it of a binding that is valid or of the references the acts be
 that is live after some acts (`LiveReference`) is one a valid binding holds or one of those
 (`live_tracked`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

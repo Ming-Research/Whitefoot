@@ -1,6 +1,8 @@
-import Whitefoot.ReadingTables
-import Whitefoot.TypeProof.Rows
-import Whitefoot.TypeProof.TypingState
+module
+
+public import Whitefoot.ReadingTables
+public import Whitefoot.TypeProof.Rows
+public import Whitefoot.TypeProof.TypingState
 
 /-! # Reading a construction at its instance
 
@@ -8,6 +10,9 @@ The type of a construction is a nominal type, even when a type parameter
 occurs in one of its fields. The identity survives substitution. The only
 connection needed to the rewritten tree is the name of a program struct.
 An enum keeps its representation at every variant. -/
+
+@[expose] public section
+
 
 namespace Kernel.RowTypeTables
 open ReadProgram TypingState

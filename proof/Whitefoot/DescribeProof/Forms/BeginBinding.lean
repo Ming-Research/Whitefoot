@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.BeginReads
-import Whitefoot.OwnProofs.RowReads
-import Whitefoot.OwnProofs.RowShares
+module
+
+public import Whitefoot.DescribeProof.Forms.BeginReads
+public import Whitefoot.OwnProofs.RowReads
+public import Whitefoot.OwnProofs.RowShares
 
 /-!
 # The bindings written after the handle reads (part L8, #2123)
@@ -9,6 +11,9 @@ The stack assigns no storage type to an atomic binding. In particular,
 neither a read of a handle itself nor a descriptor word used to find
 it can be at that root.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

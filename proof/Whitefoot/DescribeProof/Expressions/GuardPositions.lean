@@ -1,6 +1,8 @@
-import Whitefoot.SyntaxProof.DeliveryTrees
-import Whitefoot.DescribeProof.Expressions.Guards
-import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
+module
+
+public import Whitefoot.SyntaxProof.DeliveryTrees
+public import Whitefoot.DescribeProof.Expressions.Guards
+public import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
 
 /-!
 # A guard belongs to the inner reading (#2225)
@@ -9,6 +11,9 @@ The first statement in a block shares its position with the enclosing
 guard. Separate occurrences by their source tokens, including when their
 names and expressions have identical spelling.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 namespace GuardTokens

@@ -1,12 +1,17 @@
-import Whitefoot.ReadProgram.BorrowProjection
-import Whitefoot.ReadProgram.Equations
-import Whitefoot.ReadProgram.ListShapes
-import Whitefoot.ReadProgram.Released
-import Whitefoot.ReadProgram.SelectionReading
-import Whitefoot.ReadProgram.PrefixReading
-import Whitefoot.ReadProgram.FormReading
+module
+
+public import Whitefoot.ReadProgram.BorrowProjection
+public import Whitefoot.ReadProgram.Equations
+public import Whitefoot.ReadProgram.ListShapes
+public import Whitefoot.ReadProgram.Released
+public import Whitefoot.ReadProgram.SelectionReading
+public import Whitefoot.ReadProgram.PrefixReading
+public import Whitefoot.ReadProgram.FormReading
 
 /-! # The premises used by the row and expression proofs, on the code with releases -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 local instance evidenceDecEq : DecidableEq Ty := Ty.decEq

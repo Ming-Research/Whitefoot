@@ -1,8 +1,13 @@
-import Whitefoot.StateProof.Header.Slots
-import Whitefoot.StateProof.TypedPath
-import Whitefoot.ChapterSettingProof.Values
+module
+
+public import Whitefoot.StateProof.Header.Slots
+public import Whitefoot.StateProof.TypedPath
+public import Whitefoot.ChapterSettingProof.Values
 
 /-! # Supplying the descriptor at an ordinary indexed base (WIN-1) -/
+
+@[expose] public section
+
 
 namespace Kernel.HeaderPaths
 open StateProof.PlacesAgree

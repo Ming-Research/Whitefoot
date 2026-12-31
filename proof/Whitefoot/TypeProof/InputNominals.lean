@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.InputParams
-import Whitefoot.TypeProof.InputHeaders
-import Whitefoot.TypeProof.InputRecords
-import Whitefoot.TypeProof.ModuleTables
+module
+
+public import Whitefoot.TypeProof.InputParams
+public import Whitefoot.TypeProof.InputHeaders
+public import Whitefoot.TypeProof.InputRecords
+public import Whitefoot.TypeProof.ModuleTables
 
 /-! # The rows of a module's input at its key identities (#1619)
 
@@ -12,6 +14,9 @@ declared in its interface record (TYPE-6 of that module keeps it from being
 declared twice). Each such declaration is retained, so it elaborates alike
 in both programs, and both inventories give it the same row. The rows'
 fields, the interfaces' const items and TYPE-2's starts follow. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

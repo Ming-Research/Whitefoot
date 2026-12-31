@@ -1,11 +1,13 @@
-import Whitefoot.CallProof.FrameMoves
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.DescribeProof.Forms.Came
-import Whitefoot.DescribeProof.Forms.Inside
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.Others.LastBegan
-import Whitefoot.DescribeProof.Others.Stages
-import Whitefoot.OwnProofs.HostCalls
+module
+
+public import Whitefoot.CallProof.FrameMoves
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.DescribeProof.Forms.Came
+public import Whitefoot.DescribeProof.Forms.Inside
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.Others.LastBegan
+public import Whitefoot.DescribeProof.Others.Stages
+public import Whitefoot.OwnProofs.HostCalls
 
 /-!
 # The object a strand holds is the one its open statement began on (part L8, #2021)
@@ -19,6 +21,9 @@ statement holds it still.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

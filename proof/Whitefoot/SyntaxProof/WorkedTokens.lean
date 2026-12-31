@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.WorkedChars
+module
+
+public import Whitefoot.SyntaxProof.WorkedChars
 
 /-!
 # The worked example's tokens pass terminal membership
@@ -8,6 +10,9 @@ is shaped, satisfies a terminal predicate and is legal in value, with the
 literal tables (`WorkedTables.lean`); `LiteralRecord.lean` reads the check
 with the model's tables (`good_tok`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

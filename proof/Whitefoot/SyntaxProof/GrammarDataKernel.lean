@@ -1,4 +1,9 @@
-import Whitefoot.SyntaxProof.Embedded
+module
+
+import all Init.Data.Repr
+import all Init.Data.String.Defs
+public meta import Whitefoot.SyntaxProof.Embedded
+public import Whitefoot.SyntaxProof.Embedded
 
 /-!
 # Finite checks of the lowered grammar data
@@ -8,6 +13,9 @@ the embedded indices. First occurrences and bounds then need only numeric
 comparisons. The overlap check reads the verified token of each fixed atom
 by terminal index. `GrammarData.lean` relates these checks to the model.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.GrammarData
 

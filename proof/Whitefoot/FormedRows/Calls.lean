@@ -1,6 +1,11 @@
-import Whitefoot.FormedRows.Expressions
+module
+
+public import Whitefoot.FormedRows.Expressions
 
 /-! # Arguments and entries selected by a call -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 
@@ -24,7 +29,7 @@ private theorem source_call {ck : List Tree} (shape : CallShape fuel ck) {name :
   obtain ⟨⟨⟨n, arg⟩, p⟩, hit, rfl⟩ := List.mem_map.mp pair
   exact shape.args arg (List.mem_map.mpr ⟨_, (List.of_mem_zip hit).1, rfl⟩)
 
-private theorem Expression.call_shape (h : Expression fuel e) {ck : List Tree}
+theorem Expression.call_shape (h : Expression fuel e) {ck : List Tree}
     (kids : e.kids = [.node "call" ck]) : CallShape fuel ck := by
   cases h with
   | call call => cases kids; exact call

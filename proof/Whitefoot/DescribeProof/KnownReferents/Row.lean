@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.KnownReferents.Destructure
-import Whitefoot.DescribeProof.KnownReferents.Assignments
-import Whitefoot.DescribeProof.KnownReferents.Parts
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Destructure
+public import Whitefoot.DescribeProof.KnownReferents.Assignments
+public import Whitefoot.DescribeProof.KnownReferents.Parts
 
 /-!
 # A row and the statement it comes from (part L8, #2193)
@@ -10,6 +12,9 @@ cases the left side of an assignment is unchanged. Restoring operands
 recovers the original children except for a destructuring, which has
 its own rule for the place and no other initializer.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 
