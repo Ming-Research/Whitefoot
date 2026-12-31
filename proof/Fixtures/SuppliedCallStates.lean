@@ -229,7 +229,10 @@ def Prog.stateParams (p : Prog) (l : Linked) : SourceStateParams p.setting where
   refOf := firstCaseRefOf
   stateOf := firstCaseStateOf
   headerInvariants _ _ := []
-  localInvariant _ _ := none
+  localInvariant f q := (stmtAt f.body q).bind fun s =>
+    if s.stmt.prod == "invariant_stmt" then
+      (RelRead.localInvariant s.stmt).map (·.measures p.input.relSetting fun x => p.tys.lookup x)
+    else none
   separation _ _ := none
   rowReading st r args := (readOccurrence MT.ownedTy? st r args).map (.occurrence (Inventory.of p.own) [])
 

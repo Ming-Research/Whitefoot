@@ -318,32 +318,41 @@ theorem mem_borrowOccurrences {args : List Tree} {i : Nat} {t : Tree} :
     exact List.mem_flatMap.mpr ⟨(a, i), List.mk_mem_zipIdx_iff_getElem?.mpr arg,
       List.mem_map.mpr ⟨t, mem, rfl⟩⟩
 
+/-- What the row at `phase` evaluates before holding: the statement, or a return of the one
+item a list's stage evaluates, with the stage after that item's parts are moved out. -/
+def writtenSource (prm : RowParams) (src : Source) (caller : String) (stmt : Tree) (phase : Nat) :
+    Option (Tree × Option Nat) :=
+  match listStage? prm src caller stmt 0 with
+  | none => some (stmt, none)
+  | some _ => do
+    let (es, i, second) ← listStage? prm src caller stmt phase
+    let e ← es[i]?
+    if phase == (if second then 21 + 2 * i else if i == 0 then 0 else 20 + 2 * i) then
+      some (Tree.node "return_stmt" [e], some (21 + 2 * i))
+    else none
+
+/-- Whether the row at `phase` evaluates `written`, the one expression of `original`, as
+`expr`: unchanged, or with the parts moved out before it held. -/
+def evaluatesWritten (prm : RowParams) (src : Source) (fn : SourceFn) (pos : SPos) (phase : Nat)
+    (expr original : Tree) (stage : Option Nat) (written : Tree) : Bool :=
+  match partMove? (scopeAt fn pos) original with
+  | none => phase != stage.getD afterPartMove && (stage.isSome || phase == 0) && written.same expr
+  | some _ => phase == stage.getD afterPartMove &&
+    ((heldRows prm src fn pos).find? fun row => row.1 == stage).any fun row =>
+      match rowExprs row.2.stmt with
+      | [generated] => generated.same expr && (row.2.written generated).same written
+      | _ => false
+
 /-- The expression before holding, for this exact evaluation row.
 Select a return item before looking for its rewrite. In particular
 phase 17 cannot use a rewrite of the entire return statement. -/
 def writtenCallAt (prm : RowParams) (src : Source) (fn : SourceFn)
     (pos : SPos) (phase : Nat) (expr : Tree) : Option Tree := do
   let s ← stmtAt fn.body pos
-  let scope := scopeAt fn pos
-  let (original, stage) ← match listStage? prm src fn.name s.stmt 0 with
-    | none => some (s.stmt, none)
-    | some _ => do
-      let (es, i, second) ← listStage? prm src fn.name s.stmt phase
-      let e ← es[i]?
-      let first := if i == 0 then 0 else 20 + 2 * i
-      guard (phase == (if second then 21 + 2 * i else first))
-      pure (Tree.node "return_stmt" [e], some (21 + 2 * i))
-  let [written] := rowExprs original | none
-  match partMove? scope original with
-  | none =>
-    guard (phase != stage.getD afterPartMove && (stage.isSome || phase == 0))
-    guard (written.same expr)
-  | some _ =>
-    guard (phase == stage.getD afterPartMove)
-    let (_, m) ← (heldRows prm src fn pos).find? fun row => row.1 == stage
-    let [generated] := rowExprs m.stmt | none
-    guard (generated.same expr && (m.written generated).same written)
-  return written
+  let (original, stage) ← writtenSource prm src fn.name s.stmt phase
+  match rowExprs original with
+  | [written] => if evaluatesWritten prm src fn pos phase expr original stage written then some written else none
+  | _ => none
 
 /-- Use the complete operand list, not the possibly truncated zip in
 callOf. Check the declaration and the argument order before indexing. -/

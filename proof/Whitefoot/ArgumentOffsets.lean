@@ -198,28 +198,22 @@ theorem writtenCallAt_source {prm : RowParams} {src : Source} {fn : SourceFn} {p
   · dsimp only at found
     split at found
     · next w one =>
-      have same : w = written := by
-        split at found
-        · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
-          obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
-          exact Option.some.inj found
-        · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
-          obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
-          try dsimp only at found
-          split at found
-          · obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
-            exact Option.some.inj found
-          · cases found
-      rw [one, same]
+      split at found
+      · cases found
+        exact one
+      · cases found
     · cases found
-  · split at form
+  · unfold writtenSource at form
+    split at form
     · cases form
       exact .inl rfl
     · obtain ⟨⟨es, i, second⟩, stage_, form⟩ := Option.bind_eq_some_iff.mp form
       obtain ⟨e, item, form⟩ := Option.bind_eq_some_iff.mp form
-      obtain ⟨_, _, form⟩ := Option.bind_eq_some_iff.mp form
-      cases form
-      exact .inr ⟨es, i, second, e, stage_, item, rfl⟩
+      dsimp only at item form
+      split at form
+      · cases form
+        exact .inr ⟨es, i, second, e, stage_, item, rfl⟩
+      · cases form
 
 /-- The borrow reads of the call of `callee` that the source writes at a point, from the
 expression `expr` its row at `phase` evaluates. -/

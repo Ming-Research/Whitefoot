@@ -32,8 +32,12 @@ private theorem written_measures {t st batch : State σ} {info : CallInfo σ} {w
     unfold State.publishFact State.addFact
     unfold State.addFact at old
     split
-    · next dup => rw [ite_eq_left dup] at old; exact old
+    · next dup =>
+      have dup : (t.facts.any fun x => x.id == id) = true := dup
+      rw [ite_eq_left dup] at old
+      exact old
     · next fresh =>
+      have fresh : ¬(t.facts.any fun x => x.id == id) = true := fresh
       rw [ite_eq_right fresh] at old
       rintro p ⟨f, hf, plain, r, hr, hm⟩
       rcases List.mem_append.mp hf with prev | added
