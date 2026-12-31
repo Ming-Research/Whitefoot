@@ -27,5 +27,28 @@ jobs:
             jq -c 'del(.. | .tasks?)' out | head -c 1500
             head -c 1500 err
           done
+          for g in value 4_u64; do
+            mkdir -p ../w; cat > ../w/w.wf <<WF
+          alias ExitStatus = std::process::ExitStatus;
+          alias exit_status = std::process::exit_status;
+
+          fn raised(value: u64) -> result: u64 pure contract {
+            requires 1_u64 <= $g;
+            ensures 4_u64 <= result;
+          } {
+            let current = value;
+            if current < 4_u64 {
+              set current = ior(current, 4_u64);
+            }
+            return current;
+          }
+
+          fn main() -> status: ExitStatus pure {
+            let seen = raised(value: 1_u64);
+            return exit_status(code: 0_u8);
+          }
+          WF
+            echo "@@ join witness, requires 1 <= $g"; "$compiler" --check ../w/w.wf 2>&1 | head -c 700
+          done
           cp -r . ../before
           "$compiler" --graph modules.wfg --format && diff -r ../before . | head -c 6000 && echo formatted

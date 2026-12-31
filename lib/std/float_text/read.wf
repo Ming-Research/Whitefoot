@@ -313,23 +313,30 @@ fn binary_normalized(exponent: i64, high: u64, low: u64, beyond: Bool) -> result
   requires 1152921504606846976_u64 <= high;
 } {
   doc "Moves the top bit of the 128 bits up at most three places.";
-  let place = exponent;
-  let upper = high;
-  let lower = low;
-  if upper < 4611686018427387904_u64 {
-    let carried = ishr(lower, 62_u32);
-    let raised = ishl(upper, 2_u32);
-    set upper = ior(raised, carried);
-    set lower = ishl(lower, 2_u32);
-    set place = place - 2_i64;
+  if 9223372036854775808_u64 <= high {
+    return Binary(exponent: exponent, high: high, low: low, beyond: beyond);
   }
-  if upper < 9223372036854775808_u64 {
-    let carried = ishr(lower, 63_u32);
-    let raised = ishl(upper, 1_u32);
-    set upper = ior(raised, carried);
-    set lower = ishl(lower, 1_u32);
-    set place = place - 1_i64;
+  if 4611686018427387904_u64 <= high {
+    let raised = ishl(high, 1_u32);
+    let carried = ishr(low, 63_u32);
+    let upper = ior(raised, carried);
+    let lower = ishl(low, 1_u32);
+    let place = exponent - 1_i64;
+    return Binary(exponent: place, high: upper, low: lower, beyond: beyond);
   }
+  if 2305843009213693952_u64 <= high {
+    let raised = ishl(high, 2_u32);
+    let carried = ishr(low, 62_u32);
+    let upper = ior(raised, carried);
+    let lower = ishl(low, 2_u32);
+    let place = exponent - 2_i64;
+    return Binary(exponent: place, high: upper, low: lower, beyond: beyond);
+  }
+  let raised = ishl(high, 3_u32);
+  let carried = ishr(low, 61_u32);
+  let upper = ior(raised, carried);
+  let lower = ishl(low, 3_u32);
+  let place = exponent - 3_i64;
   return Binary(exponent: place, high: upper, low: lower, beyond: beyond);
 }
 
@@ -383,7 +390,11 @@ fn decimal_binary<const capacity: u64>(decimal: &Decimal<capacity>) -> result: B
     let change = cvt::<u32, i64>(shift);
     set exponent = exponent - change;
   }
+  invariant leading: 1_u8 <= decimal^.digits[0_u64] {
+    use leading_nonzero(0_u64);
+  }
   let first = decimal_multiply::<capacity>(decimal: decimal, multiplier: 1152921504606846976_u64);
+  invariant first_floor: 72057594037927936_u64 <= first;
   let second = decimal_multiply::<capacity>(decimal: decimal, multiplier: 1152921504606846976_u64);
   decimal_trim::<capacity>(decimal: decimal);
   let remains = 0_u64 < decimal^.count;

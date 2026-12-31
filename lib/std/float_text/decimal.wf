@@ -11,6 +11,7 @@ struct Decimal<const capacity: u64> {
 fn decimal_new<const capacity: u64>() -> result: Decimal<capacity> pure contract {
   requires 20_u64 <= capacity;
   ensures result.count == 0_u64;
+  ensures result.point == 0_i64;
 } {
   doc "An empty decimal, which denotes zero.";
   let digits = array_filled::<u8, capacity>(value: 0_u8);

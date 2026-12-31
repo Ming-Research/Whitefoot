@@ -103,61 +103,84 @@ fn extended_round(negative: Bool, exponent: i64, high: u64, low: u64, sticky: Bo
   return small_number(negative: negative, significand: kept);
 }
 
-fn normalized(exponent: i64, high: u64, low: u64) -> (place: i64, upper: u64, lower: u64) pure contract {
+struct Magnitude {
+  doc "A 128-bit magnitude, high and low, whose top bit counts the exponent field place.";
+  place: i64;
+  high: u64;
+  low: u64;
+}
+
+fn normalized(exponent: i64, high: u64, low: u64) -> result: Magnitude pure contract {
   requires -100000_i64 <= exponent;
   requires exponent <= 100000_i64;
   requires 1_u64 <= high;
-  ensures exponent - 63_i64 <= place;
-  ensures place <= exponent;
-  ensures 9223372036854775808_u64 <= upper;
+  ensures exponent - 63_i64 <= result.place;
+  ensures result.place <= exponent;
+  ensures 9223372036854775808_u64 <= result.high;
 } {
   doc "Moves the top bit of a 128-bit magnitude with a nonzero high word to the top, halving the distance left at each step, and lowers the exponent by as many places.";
-  let place = exponent;
-  let upper = high;
-  let lower = low;
-  if upper < 4294967296_u64 {
-    let raised = ishl(upper, 32_u32);
-    let carried = ishr(lower, 32_u32);
-    set upper = ior(raised, carried);
-    set lower = ishl(lower, 32_u32);
-    set place = place - 32_i64;
+  let given = Magnitude(place: exponent, high: high, low: low);
+  let by_32 = if given.high < 4294967296_u64 {
+    let raised = ishl(given.high, 32_u32);
+    let carried = ishr(given.low, 32_u32);
+    let next_high = ior(raised, carried);
+    let next_low = ishl(given.low, 32_u32);
+    let next_place = given.place - 32_i64;
+    give Magnitude(place: next_place, high: next_high, low: next_low);
+  } else {
+    give given;
   }
-  if upper < 281474976710656_u64 {
-    let raised = ishl(upper, 16_u32);
-    let carried = ishr(lower, 48_u32);
-    set upper = ior(raised, carried);
-    set lower = ishl(lower, 16_u32);
-    set place = place - 16_i64;
+  let by_16 = if by_32.high < 281474976710656_u64 {
+    let raised = ishl(by_32.high, 16_u32);
+    let carried = ishr(by_32.low, 48_u32);
+    let next_high = ior(raised, carried);
+    let next_low = ishl(by_32.low, 16_u32);
+    let next_place = by_32.place - 16_i64;
+    give Magnitude(place: next_place, high: next_high, low: next_low);
+  } else {
+    give by_32;
   }
-  if upper < 72057594037927936_u64 {
-    let raised = ishl(upper, 8_u32);
-    let carried = ishr(lower, 56_u32);
-    set upper = ior(raised, carried);
-    set lower = ishl(lower, 8_u32);
-    set place = place - 8_i64;
+  let by_8 = if by_16.high < 72057594037927936_u64 {
+    let raised = ishl(by_16.high, 8_u32);
+    let carried = ishr(by_16.low, 56_u32);
+    let next_high = ior(raised, carried);
+    let next_low = ishl(by_16.low, 8_u32);
+    let next_place = by_16.place - 8_i64;
+    give Magnitude(place: next_place, high: next_high, low: next_low);
+  } else {
+    give by_16;
   }
-  if upper < 1152921504606846976_u64 {
-    let raised = ishl(upper, 4_u32);
-    let carried = ishr(lower, 60_u32);
-    set upper = ior(raised, carried);
-    set lower = ishl(lower, 4_u32);
-    set place = place - 4_i64;
+  let by_4 = if by_8.high < 1152921504606846976_u64 {
+    let raised = ishl(by_8.high, 4_u32);
+    let carried = ishr(by_8.low, 60_u32);
+    let next_high = ior(raised, carried);
+    let next_low = ishl(by_8.low, 4_u32);
+    let next_place = by_8.place - 4_i64;
+    give Magnitude(place: next_place, high: next_high, low: next_low);
+  } else {
+    give by_8;
   }
-  if upper < 4611686018427387904_u64 {
-    let raised = ishl(upper, 2_u32);
-    let carried = ishr(lower, 62_u32);
-    set upper = ior(raised, carried);
-    set lower = ishl(lower, 2_u32);
-    set place = place - 2_i64;
+  let by_2 = if by_4.high < 4611686018427387904_u64 {
+    let raised = ishl(by_4.high, 2_u32);
+    let carried = ishr(by_4.low, 62_u32);
+    let next_high = ior(raised, carried);
+    let next_low = ishl(by_4.low, 2_u32);
+    let next_place = by_4.place - 2_i64;
+    give Magnitude(place: next_place, high: next_high, low: next_low);
+  } else {
+    give by_4;
   }
-  if upper < 9223372036854775808_u64 {
-    let raised = ishl(upper, 1_u32);
-    let carried = ishr(lower, 63_u32);
-    set upper = ior(raised, carried);
-    set lower = ishl(lower, 1_u32);
-    set place = place - 1_i64;
+  let by_1 = if by_2.high < 9223372036854775808_u64 {
+    let raised = ishl(by_2.high, 1_u32);
+    let carried = ishr(by_2.low, 63_u32);
+    let next_high = ior(raised, carried);
+    let next_low = ishl(by_2.low, 1_u32);
+    let next_place = by_2.place - 1_i64;
+    give Magnitude(place: next_place, high: next_high, low: next_low);
+  } else {
+    give by_2;
   }
-  return place, upper, lower;
+  return by_1;
 }
 
 fn leading_form(value: Extended) -> (place: i64, significand: u64) pure contract {
@@ -168,8 +191,8 @@ fn leading_form(value: Extended) -> (place: i64, significand: u64) pure contract
 } {
   doc "A finite nonzero number with the leading bit of its significand set, a subnormal one under the exponent field it would have with no limit on it.";
   if value.exponent == 0_u64 {
-    let (place, upper, unused_lower) = normalized(exponent: 1_i64, high: value.significand, low: 0_u64);
-    return place, upper;
+    let raised = normalized(exponent: 1_i64, high: value.significand, low: 0_u64);
+    return raised.place, raised.high;
   }
   let field = cvt::<u64, i64>(value.exponent);
   return field, value.significand;
@@ -189,8 +212,8 @@ fn extended_from_i64(value: i64) -> result: Extended pure {
   } else {
     give cvt::<i64, u64>(value);
   }
-  let (place, upper, unused_lower) = normalized(exponent: 16446_i64, high: magnitude, low: 0_u64);
-  return normal_number(negative: negative, exponent: place, significand: upper);
+  let raised = normalized(exponent: 16446_i64, high: magnitude, low: 0_u64);
+  return normal_number(negative: negative, exponent: raised.place, significand: raised.high);
 }
 
 fn add_magnitudes(negative: Bool, place: i64, larger: u64, high: u64, low: u64, sticky: Bool) -> result: Extended pure contract {
@@ -215,22 +238,22 @@ fn add_magnitudes(negative: Bool, place: i64, larger: u64, high: u64, low: u64, 
   return extended_round(negative: negative, exponent: place, high: total, low: low, sticky: sticky);
 }
 
-fn rounded_difference(negative: Bool, place: i64, high: u64, low: u64, sticky: Bool) -> result: Extended pure contract {
-  requires -100_i64 <= place;
-  requires place <= 40000_i64;
+fn rounded_magnitude(negative: Bool, place: i64, high: u64, low: u64, sticky: Bool) -> result: Extended pure contract {
+  requires -20000_i64 <= place;
+  requires place <= 50000_i64;
 } {
-  doc "Rounds a difference of magnitudes whose leading bits cancelled, or gives positive zero when all of them did.";
+  doc "Rounds a 128-bit magnitude wherever its top bit is, or gives positive zero when it is zero, as a difference of equal numbers is.";
   if high == 0_u64 {
     if low == 0_u64 {
       let positive = False();
       return extended_zero(negative: positive);
     }
     let lower_place = place - 64_i64;
-    let (moved, upper, lower) = normalized(exponent: lower_place, high: low, low: 0_u64);
-    return extended_round(negative: negative, exponent: moved, high: upper, low: lower, sticky: sticky);
+    let raised = normalized(exponent: lower_place, high: low, low: 0_u64);
+    return extended_round(negative: negative, exponent: raised.place, high: raised.high, low: raised.low, sticky: sticky);
   }
-  let (moved, upper, lower) = normalized(exponent: place, high: high, low: low);
-  return extended_round(negative: negative, exponent: moved, high: upper, low: lower, sticky: sticky);
+  let raised = normalized(exponent: place, high: high, low: low);
+  return extended_round(negative: negative, exponent: raised.place, high: raised.high, low: raised.low, sticky: sticky);
 }
 
 fn add_ordered(negative: Bool, place: i64, larger: u64, distance: i64, smaller: u64, opposite: Bool) -> result: Extended pure contract {
@@ -247,7 +270,7 @@ fn add_ordered(negative: Bool, place: i64, larger: u64, distance: i64, smaller: 
   if distance == 0_i64 {
     if opposite {
       let high = larger - smaller;
-      return rounded_difference(negative: negative, place: place, high: high, low: 0_u64, sticky: clear);
+      return rounded_magnitude(negative: negative, place: place, high: high, low: 0_u64, sticky: clear);
     }
     return add_magnitudes(negative: negative, place: place, larger: larger, high: smaller, low: 0_u64, sticky: clear);
   }
@@ -268,12 +291,12 @@ fn add_ordered(negative: Bool, place: i64, larger: u64, distance: i64, smaller: 
     if opposite {
       let less = larger - high;
       if low == 0_u64 {
-        return rounded_difference(negative: negative, place: place, high: less, low: 0_u64, sticky: clear);
+        return rounded_magnitude(negative: negative, place: place, high: less, low: 0_u64, sticky: clear);
       }
       let borrowed = less - 1_u64;
       let short = low - 1_u64;
       let rest = 18446744073709551615_u64 - short;
-      return rounded_difference(negative: negative, place: place, high: borrowed, low: rest, sticky: clear);
+      return rounded_magnitude(negative: negative, place: place, high: borrowed, low: rest, sticky: clear);
     }
     return add_magnitudes(negative: negative, place: place, larger: larger, high: high, low: low, sticky: clear);
   }
@@ -296,15 +319,15 @@ fn add_ordered(negative: Bool, place: i64, larger: u64, distance: i64, smaller: 
     if sticky {
       let borrowed = larger - 1_u64;
       let rest = 18446744073709551615_u64 - low;
-      return rounded_difference(negative: negative, place: place, high: borrowed, low: rest, sticky: sticky);
+      return rounded_magnitude(negative: negative, place: place, high: borrowed, low: rest, sticky: sticky);
     }
     if low == 0_u64 {
-      return rounded_difference(negative: negative, place: place, high: larger, low: 0_u64, sticky: sticky);
+      return rounded_magnitude(negative: negative, place: place, high: larger, low: 0_u64, sticky: sticky);
     }
     let borrowed = larger - 1_u64;
     let short = low - 1_u64;
     let rest = 18446744073709551615_u64 - short;
-    return rounded_difference(negative: negative, place: place, high: borrowed, low: rest, sticky: sticky);
+    return rounded_magnitude(negative: negative, place: place, high: borrowed, low: rest, sticky: sticky);
   }
   return add_magnitudes(negative: negative, place: place, larger: larger, high: 0_u64, low: low, sticky: sticky);
 }
@@ -397,8 +420,7 @@ fn extended_multiply(left: Extended, right: Extended) -> result: Extended pure {
   let places = left_place + right_place;
   let place = places - 16382_i64;
   let clear = False();
-  let (moved, upper, lower) = normalized(exponent: place, high: high, low: low);
-  return extended_round(negative: negative, exponent: moved, high: upper, low: lower, sticky: clear);
+  return rounded_magnitude(negative: negative, place: place, high: high, low: low, sticky: clear);
 }
 
 fn quotient_bits(dividend: u64, divisor: u64) -> (quotient: u64, rest: u64) pure contract {
