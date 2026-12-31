@@ -962,6 +962,22 @@ jobs:
           echo "Restored $MATCHED"
           echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
 
+      - name: Measure the summary files
+        run: |
+          cd proof; export LEAN_PATH=$PWD/.lake/build/lib/lean; free -m | sed -n 2p; du -sh .lake/build/lib/lean
+          t() { l=$1; shift; /usr/bin/time -f "TIMED $l: %e s, cpu %U+%S, peak %M KB, major faults %F" "$@" > /dev/null; }
+          t "Fixtures as restored" lake env lean -j1 Fixtures.lean
+          free -m | sed -n 2p
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
+          t "Fixtures after dropping the page cache" lake env lean -j1 Fixtures.lean
+          t "Fixtures again" lake env lean -j1 Fixtures.lean
+          t "axioms" lake env lean -j1 StandardAxioms.lean
+          t "axioms again" lake env lean -j1 StandardAxioms.lean
+          sync; echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
+          t "reading every file with 16 readers" bash -c 'find .lake/build/lib/lean -name "*.olean*" -print0 | xargs -0 -P16 -n64 cat'
+          t "Fixtures after that reading" lake env lean -j1 Fixtures.lean
+          exit 1
+
       - name: Put the parts' products together
         id: join
         if: ${{ needs.proof-start.outputs.parts != '[]' }}
