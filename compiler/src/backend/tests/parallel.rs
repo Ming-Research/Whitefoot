@@ -441,7 +441,7 @@ fn fold_module(parallel: bool) -> String {
 /// chunks and thunks, and the module's weak runtime fallbacks — and every
 /// definition of the linked ordinary-values IR starts on a 64-byte boundary,
 /// so a change elsewhere in an image cannot move their code within those lines
-/// (design/compiler/code-alignment.md). Clang applies no such alignment to
+/// (design/decisions/compiler/lowering/code-alignment.md). Clang applies no such alignment to
 /// LLVM input on its own, so a definition without it here is unaligned in
 /// every executable.
 #[test]

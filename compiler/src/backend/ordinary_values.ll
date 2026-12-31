@@ -13,7 +13,7 @@
 ; This file is library implementation, with no compiler operation dispatch.
 ; Every definition starts on a 64-byte boundary, as the emitter's do and as
 ; -falign-functions=64 makes the C runtime's, which that option cannot do
-; for LLVM input (design/compiler/code-alignment.md).
+; for LLVM input (design/decisions/compiler/lowering/code-alignment.md).
 ; A waiting host function [WAIT-1] is defined as two entries, `.start` and
 ; `.finish`, each with the function's own parameters and then the running
 ; context's operation block: the start submits the operation into that block
@@ -21,7 +21,7 @@
 ; operation has already completed, 2 when it is still pending, or 3 when
 ; shared-unit acquisition must be retried after each wake. The finish reads
 ; the completed record or updates and releases the acquired shared unit. The waiting function that calls them
-; suspends between the two (design/compiler/waiting-contexts.md).
+; suspends between the two (design/decisions/runtime/waiting-contexts.md).
 
 declare void @wf__body_host_copy_bytes(ptr, ptr, ptr, i64, i64)
 
@@ -586,7 +586,7 @@ entry:
 declare void @wf__body_socket_address_ip(ptr, ptr)
 
 ; `IpAddress` is a union-laid-out enum, which is memory-only and returns
-; through its destination (design/compiler/payload-enum-layout.md).
+; through its destination (design/decisions/compiler/lowering/enum-layout.md).
 define void @wf_std.net.socket_address_ip(ptr %result, ptr %address) align 64 {
 entry:
   tail call void @wf__body_socket_address_ip(ptr %result, ptr %address)

@@ -1,6 +1,6 @@
 # Compiler releases for the projects outside this repository that are
 # written in Whitefoot, such as Firn-wf, Halo-wf and Snowghost-wf
-# (design/compiler/downstream-releases.md). A downstream pins one release by
+# (design/decisions/development/releases.md). A downstream pins one release by
 # name, `wf-` and the first 12 hex digits of a main commit, and its CI
 # downloads that release's compiler instead of building Whitefoot. A release
 # is made by hand when a downstream needs a main commit:
@@ -74,8 +74,8 @@
 #   whitefoot-language.tar.gz       the commit's spec/kernel-spec.md,
 #                                   spec/kernel-appendix.md where the
 #                                   commit has it,
-#                                   lib/std/modules.wfg and every
-#                                   lib/std/**/module.wfm at their
+#                                   lib/std/modules.wfg and every standard
+#                                   library interface and implementation at their
 #                                   repository paths, and docs/manual/**
 #                                   where the commit has it, which the
 #                                   writers of a project pinning this
@@ -642,10 +642,10 @@ jobs:
           merge-multiple: true
           path: release
 
-      - name: Pack the specification and the standard library interfaces
+      - name: Pack the specification and the standard library sources
         run: |
           set -euo pipefail
-          wanted=$(git ls-files spec/kernel-spec.md spec/kernel-appendix.md lib/std/modules.wfg 'lib/std/**/module.wfm' 'docs/manual/**' | LC_ALL=C sort)
+          wanted=$(git ls-files spec/kernel-spec.md spec/kernel-appendix.md lib/std/modules.wfg 'lib/std/**/module.wfm' 'lib/std/**/*.wf' 'docs/manual/**' | LC_ALL=C sort)
           tr '\n' '\0' <<< "$wanted" |
             tar --null --files-from=- --owner=0 --group=0 --numeric-owner --mtime='1970-01-01' \
               --mode='a+r,u+w,go-w' -cf - |

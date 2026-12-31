@@ -204,6 +204,36 @@ fn individual_module_and_interface_checks_keep_their_record_scope() {
     assert_eq!(failure.rule_id(), Some("GRAM-3"));
 }
 
+#[test]
+fn module_rejection_ordinals_describe_the_selected_inventory() {
+    let graph = graph();
+    let records = records(LEAF_BODY, b"fn second(a: u64) -> r: u64 pure {\n  return missing;\n}\n");
+    let limits = CompilerLimits::default();
+    let directory = CacheDirectory::new("module-local-source-ordinals");
+    let cache = directory.open();
+    for (order, local, caller) in [([0, 1, 2, 3], 2, 3), ([1, 3, 2, 0], 0, 1)] {
+        let reordered = order.map(|index| records[index]);
+        let inputs = module_inputs(&graph, &reordered);
+        let failure = crate::check_module(&graph, &inputs, "pkg", false, limits)
+            .expect_err("the root body reads an unbound name");
+        let coordinate = failure.source_coordinate().unwrap();
+        assert_eq!(coordinate.source().ordinal(), local);
+        assert_eq!(failure.location().unwrap().path(), inputs[caller].display_path());
+        assert_ne!(failure.location().unwrap().path(), inputs[local as usize].display_path());
+        let read = || crate::module_verdict(&graph, &inputs, "pkg", false, limits, Some(&cache))
+            .expect("record the rejecting module");
+        let cold = read();
+        assert!(!cold.reused());
+        let crate::CheckOutcome::Rejected { diagnostics, .. } = cold.outcome() else {
+            panic!("the module must reject");
+        };
+        assert_eq!(diagnostics[0].source_coordinate(), Some(coordinate));
+        let warm = read();
+        assert!(warm.reused());
+        assert_eq!(warm.outcome(), cold.outcome());
+    }
+}
+
 /// A canonical trivia gap spanning lines keeps FORM-2's last-line anchor
 /// when the program gate relocates the retained per-record diagnostic.
 #[test]
