@@ -1,4 +1,5 @@
 import Lake
+import Lake.Build.Module
 open Lake DSL
 
 -- The Lean model of the specification and its proofs. Lean's own library
@@ -10,6 +11,26 @@ package «whitefoot-proof» where
   -- and their products are put together, which needs equal bytes. As many
   -- modules as there are processors are still compiled at once.
   weakLeanArgs := #["-j1"]
+
+-- include_str and #eval read these files while compiling. Library-wide
+-- needs would rebuild the entire model. Extend Lake's normal module trace
+-- with the bytes read by that module, keeping its other dependencies intact.
+@[«module_facet»] def fixtureTrace : ModuleFacetDecl :=
+  .mk Module.presetupFacet <| mkFacetJobConfig (buildable := false) fun mod => do
+    let setup ← Module.presetupFacetConfig.run mod
+    unless (`Fixtures).isPrefixOf mod.name do return setup
+    let mut inputs := #[]
+    for row in (← IO.FS.lines (mod.pkg.dir / "fixture-inputs")) do
+      let path :: readers := row.splitOn " " | continue
+      if readers.contains mod.name.getString! then
+        -- A question mark marks an existence check for an obsolete file.
+        let file := mod.pkg.dir / ".." / (path.dropPrefix "?").toString
+        if path.startsWith "?" && !(← file.pathExists) then continue
+        inputs := inputs.push (← inputBinFile file)
+    if inputs.isEmpty then return setup
+    let files := Job.mixArray inputs
+    discard files.await
+    return setup.map fun s => {s with trace := s.trace.mix files.getTrace}
 
 -- The model shares a precompiled library with the fixtures. Its root lists
 -- every module of the model. Build every fixture, so a failing `#guard` anywhere under `Fixtures/` fails the build.

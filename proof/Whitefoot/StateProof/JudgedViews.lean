@@ -624,7 +624,7 @@ theorem PartsOf.of_domainAtom {α : Type} (P : PartsOf α) {row : ScalarRow} {oc
 
 /-- An occurrence OP-17's judgment does not refuse is not outside its Domain
 at the values its operands hold. -/
-theorem judged_occurrence (hl : StateLaws σ) {derives : State σ → Obligation → Bool}
+theorem judged_occurrence_with (hl : StateLaws σ) {derives : State σ → Obligation → Bool}
     (sound : DerivesSound σ derives) {sp : SourceStateParams σ} {ownTy : σ.Ty → Option Ty}
     (ints : ∀ (t : σ.Ty) (bits : Nat) (signed : Bool) (w : Owned), ownTy t = some (.int bits signed) →
       σ.typed w t = true → ∃ z, w = .int bits signed z)
@@ -632,8 +632,10 @@ theorem judged_occurrence (hl : StateLaws σ) {derives : State σ → Obligation
     {v : SValuation} (hc : CoversUnder σ st a v) (folds : StoresFold a) {r : String} {args : List String}
     {inv : Inventory} {bounds : List Bound} {occ : Occurrence}
     (reading : sp.rowReading st r args = some (.occurrence inv bounds occ))
-    (read : readOccurrence ownTy st r args = some occ) {ws : List Owned} (hlen : args.length = ws.length)
+    {raw : Occurrence} (read : readOccurrence ownTy st r args = some raw) {ws : List Owned} (hlen : args.length = ws.length)
     (holds : ∀ x w, (x, w) ∈ args.zip ws → OperandHolds σ st v x (.owned w))
+    (lift : ∀ {f : RelFrame σ.toRelSetting} {operands : List Term},
+      OperandsRead σ.toRelSetting f raw operands ws → ReadOperands IntervalsRead σ.toRelSetting f occ operands ws)
     (h : judgeRowAct sp derives st r args = []) : occ.op.domainAt occ.targs ws ≠ some false := by
   have has : ∀ p ∈ args.zipIdx, st.has (st.canon p.1) = true := by
     intro p hp
@@ -672,8 +674,8 @@ theorem judged_occurrence (hl : StateLaws σ) {derives : State σ → Obligation
       cases hct; cases ht
       exact typ
     have models := view_models hl hw hc folds hV typed boundRoot
-    have reads := occurrence_reads ints hw read hlen holds (f := viewFrame σ st V v a boundRoot bs) len
-      fun t w htw => (each t w htw).elim fun _ e => e.2.value
+    have reads := lift (occurrence_reads ints hw read hlen holds (f := viewFrame σ st V v a boundRoot bs) len
+      fun t w htw => (each t w htw).elim fun _ e => e.2.value)
     have termReads : ∀ t ∈ operands, ∀ u ∈ t.reads,
         readHolds σ.toRelSetting (viewFrame σ st V v a boundRoot bs) u = true := by
       intro t ht u hu
@@ -696,7 +698,7 @@ theorem judged_occurrence (hl : StateLaws σ) {derives : State σ → Obligation
       · rename_i hv
         exact hv
       · cases h
-    refine judged_domain reads hsel (fun r hover hd => ?_) (fun hf => ?_) accept
+    refine judged_domain_intervals reads hsel (fun r hover hd => ?_) (fun hf => ?_) accept
     · refine derived_holds sound models ?_ (fun u hu => ?_) fun u hu => ?_
       · split at hd
         · assumption
@@ -728,6 +730,21 @@ theorem judged_occurrence (hl : StateLaws σ) {derives : State σ → Obligation
         exact termReads t ht u hu
       · obtain ⟨t, ht, hu⟩ := useParts.of_domainAtom hatom u hu
         exact termUses t ht u hu
+
+/-- Without an interval refinement the raw reading already suffices. -/
+theorem judged_occurrence (hl : StateLaws σ) {derives : State σ → Obligation → Bool}
+    (sound : DerivesSound σ derives) {sp : SourceStateParams σ} {ownTy : σ.Ty → Option Ty}
+    (ints : ∀ (t : σ.Ty) (bits : Nat) (signed : Bool) (w : Owned), ownTy t = some (.int bits signed) →
+      σ.typed w t = true → ∃ z, w = .int bits signed z)
+    (queries : QueriesRead σ.toRelSetting ownTy) {st : State σ} (hw : st.WellFormed = true) {a : ArrivalAt σ}
+    {v : SValuation} (hc : CoversUnder σ st a v) (folds : StoresFold a) {r : String} {args : List String}
+    {inv : Inventory} {bounds : List Bound} {occ : Occurrence}
+    (reading : sp.rowReading st r args = some (.occurrence inv bounds occ))
+    (read : readOccurrence ownTy st r args = some occ) {ws : List Owned} (hlen : args.length = ws.length)
+    (holds : ∀ x w, (x, w) ∈ args.zip ws → OperandHolds σ st v x (.owned w))
+    (h : judgeRowAct sp derives st r args = []) : occ.op.domainAt occ.targs ws ≠ some false :=
+  judged_occurrence_with hl sound ints queries hw hc folds reading read hlen holds
+    (fun R => ⟨R.tys, R.targs, R.numeric, R.shape, R.consts, R.length, R.itvs.mem, R.vals⟩) h
 
 /-! ### Calls and type invariants -/
 

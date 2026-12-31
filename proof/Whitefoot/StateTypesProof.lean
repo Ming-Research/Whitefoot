@@ -52,9 +52,13 @@ theorem gives_of_givesB {l : List (Option σ.Ty × Option σ.Ty)} (h : givesB l 
   exact ⟨t, ht, hx'.2.trans ht⟩
 
 /-- What `TypesRead.borrows` asks of an expression, decided. -/
-def borrowRead (sp : SourceStateParams σ) (f : SourceFn) (x : SPos × Tree) : Bool :=
+def borrowRead (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : SourceFn) (x : SPos × Tree) : Bool :=
   match borrowedOutright x.2, sp.exprTy f x.1 x.2 with
-  | some p, some ty => (σ.referent ty).isSome && decide (sp.exprTy f x.1 (placeExpr p) = σ.referent ty)
+  | some p, some ty => (σ.referent ty).any fun target =>
+    match descriptorBorrow? (prm.storage src) p with
+    | none => decide (sp.exprTy f x.1 (placeExpr p) = some target)
+    | some d => contiguousTarget σ target && (σ.element target).any fun el =>
+      decide (sp.exprTy f x.1 (placeExpr p) = some (match d.selector with | .page _ => target | _ => el))
   | _, _ => true
 
 /-- What `TypesRead.signatures` asks of a declaration, decided. -/
@@ -101,7 +105,7 @@ structure TypingFacts (src : Source) (prm : RowParams) (sp : SourceStateParams �
   pages : PageTypes pageTy
   signatures : (src.decls.all (signatureRead sp typeAt)) = true
   expressions : (src.fns.all fun f => givesB (typeEquations prm sp src f (rootTy f) pageTy)) = true
-  borrows : (src.fns.all fun f => (typedExprs f).all (borrowRead sp f)) = true
+  borrows : (src.fns.all fun f => (typedExprs f).all (borrowRead prm src sp f)) = true
   passed : (src.fns.all fun f => fixesB (passedEquations prm sp src f)) = true
   rows : (src.fns.all fun f => (typedExprs f).all (rowRead known prm sp src f)) = true
   objects : (src.fns.all fun f => (typedExprs f).all (objectRead prm sp src f)) = true
@@ -141,9 +145,14 @@ theorem TypesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStatePar
     have h := List.all_eq_true.mp (List.all_eq_true.mp facts.borrows f hf) x hx
     unfold borrowRead at h
     rw [hp, he] at h
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp h.1
-    exact ⟨t, ht, h.2.trans ht⟩
+    obtain ⟨t, ht, h⟩ := (Option.any_eq_true _ _).mp h
+    refine ⟨t, ht, ?_⟩
+    unfold BorrowTarget
+    cases e : descriptorBorrow? (prm.storage src) p with
+    | none => simp only [e, decide_eq_true_eq] at h ⊢; exact h
+    | some d =>
+      cases sel : d.selector <;>
+        simp only [e, sel, Bool.and_eq_true, Option.any_eq_true, decide_eq_true_eq] at h ⊢ <;> exact h
   entries := by
     intro f hf x hx p m set ty hp chosen
     rw [entriesBorrow?_unkeyed keys] at chosen
