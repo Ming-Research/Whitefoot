@@ -1371,9 +1371,13 @@ a separate language decision.
 ## Normalization obligations under the current checker
 
 These are proof obligations from the reader and digit selectors. The
-reductions below are source sketches, with no observed verdict under the
-current checker. Earlier diagnostic numbers in this investigation describe
-the versions that produced them.
+checker accepts the shipped module at `53899d466d`
+([run 53035881202](https://github.com/Ming-Research/Whitefoot/actions/runs/53035881202)).
+It refused the three reductions below at `7a2ae9b5c5`, each with REL-6
+`UndischargedRelation`, disposition `Unproved`
+([run 53032960824](https://github.com/Ming-Research/Whitefoot/actions/runs/53032960824)).
+Earlier diagnostic numbers in this investigation describe the versions that
+produced them.
 
 For a nonzero decimal let `p` be its point and `f` its first digit. Then
 `1 <= f <= 9`. A change of one point dominates any opposite change of
@@ -1408,13 +1412,35 @@ fn first_quotient(prefix: u64, divisor: u64) -> result: u64 pure contract {
 }
 ```
 
-The smaller arithmetic question is whether `d <= x` and `1 <= d`
-prove `1 <= x / d` for unsigned operands. OP-17 gives a variable
-divisor's quotient upper bounds and a product bound. Those inequalities
-alone permit zero. The interval lower bound can also be zero when the
-least possible dividend is below the greatest possible divisor. This
-does not establish a rejection. Check the actual leading quotient before
-attributing a failure to that fact.
+OP-17 gives the quotient of a variable divisor upper bounds only: `r <= a`,
+the product bound, and `r <= j` when `a < (j + 1) * b`. All of them permit
+zero, and the interval's lower end is zero when the least dividend is below
+the greatest divisor. The true lower bound is therefore not derivable.
+
+`decimal_right` takes the first digit as `(prefix - divisor) / divisor + 1`,
+which is the same number and is positive by its form. The published
+`r <= a` then also bounds the digit by `prefix - divisor + 1`. With a
+divisor of at least two, a first digit divided on its own gets strictly
+smaller. This costs one subtraction and one addition for each right shift,
+with no branch.
+
+### The lesser of two values
+
+`imin` publishes its interval and that it is at most each operand. It does
+not publish that it is one of them.
+
+```whitefoot
+fn least(left: u64, right: u64) -> result: u64 pure contract {
+  ensures bor(result == left, result == right);
+} {
+  doc "Return the lesser operand.";
+  return imin(left, right);
+}
+```
+
+A step of `imin(distance, 60)` therefore cannot show that it either moved
+by 60 or arrived. The module selects the step with an `if`, whose two
+inputs the derivation tries separately.
 
 ### A shift selected by decimal depth
 
@@ -1440,7 +1466,12 @@ fn scale(amount: u32) -> factor: u64 pure contract {
 ```
 
 OP-18 computes the operand interval at the operation. The broad range
-0 through 60 gives an upper endpoint of 2^60. The question is whether
-the conditional postcondition follows from the facts available at the
-return. The separate table obligation should be checked independently
-of this one.
+0 through 60 gives an upper endpoint of 2^60, and no fact relates a smaller
+amount to a smaller factor, so the checker refuses this postcondition.
+
+### Facts across a join
+
+A join bounds integer bindings one form at a time [STATE-4]. It keeps no
+relation between a joined `exponent` and the point and first digit of a
+joined `Decimal`. The upward loop therefore continues from each path, so
+the header's invariants are derived on each path's own facts.

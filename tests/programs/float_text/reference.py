@@ -16,6 +16,7 @@ library under test. Standard library only; run with `python3 -I`.
 driver.wf and the reply line it must print. The line formats are those of
 driver.wf's handle_line.
 """
+import functools
 import math
 import os
 import random
@@ -39,6 +40,7 @@ def decode(d):
     return b >> 63, fraction | (1 << 52), biased - 1075
 
 
+@functools.lru_cache(maxsize=64)
 def interval(d):
     """Exact value x of finite nonzero |d| and its rounding interval.
 
@@ -61,15 +63,22 @@ def inside(v, low, high, inclusive):
     return low <= v <= high if inclusive else low < v < high
 
 
+@functools.lru_cache(maxsize=None)
+def power10(k):
+    return F(10) ** k
+
+
+@functools.lru_cache(maxsize=64)
 def floor_log10(v):
     k = len(str(v.numerator)) - len(str(v.denominator))
-    while F(10) ** k > v:
+    while power10(k) > v:
         k -= 1
-    while F(10) ** (k + 1) <= v:
+    while power10(k + 1) <= v:
         k += 1
     return k
 
 
+@functools.lru_cache(maxsize=None)
 def shortest(d):
     """(c, n, q) for finite nonzero d: least n, then nearest, then even c."""
     x, low, high, inclusive = interval(d)
@@ -77,7 +86,7 @@ def shortest(d):
     for n in range(1, 18):
         best = None
         for q in (k - n, k - n + 1, k - n + 2):
-            p = F(10) ** q
+            p = power10(q)
             first = max(-((-low) // p), 10 ** (n - 1))
             last = min(high // p, 10 ** n - 1)
             for c in range(int(first), int(last) + 1):
@@ -91,14 +100,16 @@ def shortest(d):
     raise AssertionError('no 17-digit candidate')
 
 
+@functools.lru_cache(maxsize=None)
 def significant(d, p):
     """(c, p, q) for finite nonzero d rounded to p significant digits."""
     x = interval(d)[0]
     q = floor_log10(x) - p + 1
-    v = x / F(10) ** q
-    c = int(v)
-    rest = v - c
-    if rest > F(1, 2) or (rest == F(1, 2) and c % 2 == 1):
+    unit = power10(q)
+    # x / 10^q as one integer quotient; doubling the remainder finds the half.
+    divisor = x.denominator * unit.numerator
+    c, rest = divmod(x.numerator * unit.denominator, divisor)
+    if 2 * rest > divisor or (2 * rest == divisor and c % 2 == 1):
         c += 1
     if c == 10 ** p:
         c //= 10

@@ -102,17 +102,22 @@ fn integers_are_written_as_decimal_text_into_the_callers_window() {
 /// with the rest of the corpus; python3 is a gate prerequisite.
 #[test]
 fn reads_and_writes_agree_with_the_exact_rational_oracle() {
-    let llvm = compile_program("float_text/driver.wf");
-    let program = build_program(&llvm);
     let directory = fixture_directory();
-    let generated = Command::new("python3")
-        .arg("-I")
-        .arg("-B")
-        .arg(float_text_directory().join("reference.py"))
-        .arg("generate")
-        .arg(directory.path())
-        .output()
-        .expect("run the oracle");
+    // The oracle and the compiler share nothing, so they run side by side.
+    let (program, generated) = std::thread::scope(|scope| {
+        let oracle = scope.spawn(|| {
+            Command::new("python3")
+                .arg("-I")
+                .arg("-B")
+                .arg(float_text_directory().join("reference.py"))
+                .arg("generate")
+                .arg(directory.path())
+                .output()
+                .expect("run the oracle")
+        });
+        let program = build_program(&compile_program("float_text/driver.wf"));
+        (program, oracle.join().expect("the oracle's thread"))
+    });
     assert!(
         generated.status.success(),
         "{}",
