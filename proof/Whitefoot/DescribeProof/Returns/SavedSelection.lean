@@ -161,12 +161,16 @@ theorem saved_selection (carried : OperandKept S T v w)
   exact Option.some.inj ((selected_through atReturn.1 atReturn.2.1 selected).symm.trans atReturn.2.2)
 
 /-- EFF-2 shortens the node's contribution to the declared prefix.
-The root survives both cuts, including an empty static prefix. -/
+The root survives both cuts, including an empty static prefix. The entry's
+own position names select the places the contribution's names do. -/
 theorem declared_result {T K : Type}
     {prog : Prog T K} {self : Boundary T K} {view : BodyView T} {n : Nat}
     {p : CodePath} {param : String} {places : CodePath → List Place} {dest : Place}
     (eff : eff2Check prog self view = none) (bound : n < view.nodes.length)
     (written : p ∈ view.written n) (root : p.root = .refParam param)
+    (projected : ∀ y ∈ nodeContributes prog view n, y.path.root = .refParam param →
+      ∀ k ≤ (anchorSteps y.path.steps).length,
+        places (y.path.upTo k) = places ((view.rowAccess n y).path.upTo k))
     (cuts : ∀ k ≤ (anchorSteps p.steps).length, ∃ z ∈ places (p.upTo k), z.covers dest = true) :
     ∃ e ∈ self.row, e.cat = .writes ∧ e.root = param ∧
       ∃ z ∈ places ⟨.refParam e.root, e.steps⟩, z.covers dest = true := by
@@ -176,7 +180,7 @@ theorem declared_result {T K : Type}
   have hy : y ∈ nodeContributes prog view n := List.mem_append_left _ own
   obtain ⟨e, mem, cat, param, anchored, cut⟩ := declared_contribution eff bound hy write root
   refine ⟨e, mem, cat, param, ?_⟩
-  rw [cut]
+  rw [cut, ← projected y hy root _ anchored]
   exact cuts _ anchored
 
 /-- The saved result lies under an entry of this parameter at the
@@ -230,7 +234,13 @@ theorem selected_result_entry {R : Reader} {w : Witness R} {permits : HostPermit
     selected_result_cuts h free so row single node at_ cut atCut only formal
   refine ⟨eq, ?_⟩
   rw [eq]
-  exact declared_result (places := (w.realization src).placesAt made g (w.views.name i) n)
-    node.eff2 node.bound written root cuts
+  letI := R.bodyTypes src
+  obtain ⟨hf, hb, hn, _⟩ := ViewsProof.viewAt_some node.view
+  have site := h.runs.1 g.point i j node.node
+  rw [← hn] at site
+  refine declared_result (places := (w.realization src).placesAt made g (w.views.name i) n)
+    node.eff2 node.bound written root (fun y hy param k len => ?_) cuts
+  exact (h.paths.projection _ fn view n hf hb made g site y hy _ param k len).places made.store g.readAct
+    ((w.realization src).targets made g)
 
 end Kernel.DescribeProof.Returns

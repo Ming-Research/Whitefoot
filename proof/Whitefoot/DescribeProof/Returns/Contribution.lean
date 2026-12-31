@@ -136,13 +136,14 @@ def DeclaredAt (boundary : Boundary T K) (site : OverlapAt T) : Prop :=
 
 omit [TypeSys T] [ContractReads K] in
 /-- EFF-2 retains the contributing parameter even when the static
-prefix is empty. Result placement also uses the precise cut. -/
+prefix is empty. Result placement also uses the precise cut, of the
+access projected to the names the row gives its positions. -/
 theorem declared_contribution {y : PathAccess} {param : String}
     (eff : eff2Check prog self view = none) (bound : n < view.nodes.length)
     (hy : y ∈ nodeContributes prog view n) (write : y.write = true) (root : y.path.root = .refParam param) :
     ∃ e ∈ self.row, e.cat = .writes ∧ e.root = param ∧
       e.steps.length ≤ (anchorSteps y.path.steps).length ∧
-      (⟨.refParam e.root, e.steps⟩ : CodePath) = y.path.upTo e.steps.length := by
+      (⟨.refParam e.root, e.steps⟩ : CodePath) = (view.rowAccess n y).path.upTo e.steps.length := by
   obtain ⟨shown, listed, same, shorter⟩ := ViewsProof.exhibited_cut (self := self) bound hy root
   obtain ⟨e, mem, cat, len, path⟩ := ViewsProof.entry_states eff listed
   obtain ⟨anchored, cut⟩ := shorter e.steps.length len

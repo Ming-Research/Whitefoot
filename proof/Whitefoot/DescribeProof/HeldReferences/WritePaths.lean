@@ -333,7 +333,7 @@ theorem projected_copy_paths {S : State σ} {v : SValuation} {a : ArrivalAt σ}
   have reached : Reached σ a.store A x.1 x.2 := by
     rcases settled.places x hx with place | word
     · exact reached_mem place
-    obtain ⟨other, found, empty⟩ := settled.word x hx word
+    obtain ⟨other, found, empty⟩ := settled.word x hx word.beside
     obtain rfl := Option.some.inj (formal.symm.trans found)
     exact False.elim (writes empty)
   have both : ∃ y ∈ parent.typedPlaces base, (∃ z ∈ anchors h, y.1.covers z = true) ∧
