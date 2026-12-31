@@ -279,7 +279,7 @@ end fill
 /-! ## The start of the member's step -/
 
 section start
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 
@@ -326,7 +326,7 @@ theorem near (h : Runner c env J T L n os o x st k) :
 /-- A store the member `z` starts from alone where each of the chosen parts
 holds in its copy what `s` holds at the part: the launch's with other copies of
 `z`'s. -/
-structure StartFrom (T : Place → Owned → Prop) (b : MemberSite P) (parts : List CellPart) (z : StrandId)
+structure StartFrom (T : CellDomain) (b : MemberSite P) (parts : List CellPart) (z : StrandId)
     (s t : Store) : Prop where
   legal : b.CopyStarts T z t
   values : ∀ X ∈ parts, t.get? (X.copy (z, 0)) = s.get? (b.starter.reached X.cell)
@@ -338,9 +338,9 @@ theorem start_from {b : MemberSite P} {V : Views Q} {den : Denotes Q} {z : Stran
     (facts : MemberFacts c env J V den T n) (occ : b.Occurs c env n) (starts : b.Starts z k)
     {parts : List CellPart} (inside : ∀ X ∈ parts, X.In b.cells)
     (whole : ∀ X : CellPart, X.In b.cells → X.sub = [] → X ∈ parts) {s : Store}
-    (values : ∀ X ∈ parts, X.family.Starts (T X.cell) (s.get? (b.starter.reached X.cell)) ∧
+    (values : ∀ X ∈ parts, X.family.Starts (T X) (s.get? (b.starter.reached X.cell)) ∧
       (s.get? (b.starter.reached X.cell) = none ∨
-        ∃ w, s.get? (b.starter.reached X.cell) = some (.owned w) ∧ T X.cell w)) :
+        ∃ w, s.get? (b.starter.reached X.cell) = some (.owned w) ∧ T X w)) :
     ∃ t, StartFrom T b parts z s t := by
   have chosen : ∀ X : CellPart, X.In b.cells → X.sub = [] ∨ X ∈ parts → X ∈ parts := fun X hX how =>
     how.elim (whole X hX) id
@@ -351,7 +351,7 @@ theorem start_from {b : MemberSite P} {V : Views Q} {den : Denotes Q} {z : Stran
     fun X hX how => (values X (chosen X hX how)).2.imp id fun ⟨v, eq, _⟩ => ⟨v, eq⟩
   refine ⟨_, ⟨.inr ⟨init, rfl⟩, fun X hX => ?_⟩, fun X hX => (copies X (inside X hX)).1 (.inr hX),
     fun r off => Segments.copyStore_root_other fun j _ => off j⟩
-  suffices ok : Segments.Legal (T X.cell) X.family
+  suffices ok : Segments.Legal (T X) X.family
       ((Segments.copyStore b.start.store z init b.cells.length).get? (X.copy (z, 0))) from
     ⟨ok.1, ok.2, (copies X hX).2.2.imp id fun there => there (List.contains_iff_mem.mpr (born occ starts).2)⟩
   by_cases how : X.sub = [] ∨ X ∈ parts

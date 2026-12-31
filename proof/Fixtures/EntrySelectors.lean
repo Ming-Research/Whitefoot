@@ -91,7 +91,7 @@ theorem supplied (trial : Trial) :
   · intro b eq x t mem h arg
     cases eq
     have all : body.params.all (fun p => (start trial).args.all fun a =>
-        a.1 != p.1 || startSelects input.cells (start trial) callerTy (fun _ => Ty.u8) body p.1 p.2.1 a.2) = true := by
+        a.1 != p.1 || startSelects input.cells [] (start trial) callerTy (fun _ => Ty.u8) body p.1 p.2.1 a.2) = true := by
       cases trial <;> decide +kernel
     simpa using List.all_eq_true.mp (List.all_eq_true.mp all (x, t, .ref) mem) (x, h) arg
 

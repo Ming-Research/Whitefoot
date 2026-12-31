@@ -228,6 +228,18 @@ theorem operands_same (s : Store) {memo : List (String × Option Held)} {tyOf : 
       rw [held]
     simp only [List.map_cons, List.filterMap_cons, passed, Option.map_some, List.mapM_cons, one, other, rest]
 
+/-- Without a reference argument the table has no window to update. -/
+theorem windows_none (refs : info.refs = []) (st : State σ) (op : String) :
+    (tableCall st info op).windows = [] := by
+  unfold TableCall.windows
+  rw [List.filterMap_eq_nil_iff.2]
+  · rfl
+  · intro o ho
+    obtain ⟨x, _, eq⟩ := List.mem_filterMap.1 ho
+    rw [refs, List.lookup_nil] at eq
+    obtain ⟨y, _, rfl⟩ := Option.map_eq_some_iff.1 eq
+    rfl
+
 /-- The row gives the same at the operands of the state's versions as at the
 store's. -/
 theorem row_agrees (formed : info.argumentsFormed st = true) (args : ReturnArgs σ st info v params)
@@ -249,14 +261,7 @@ theorem row_agrees (formed : info.argumentsFormed st = true) (args : ReturnArgs 
       unfold TableCall.gives storeGives
       rw [operands, same]
       rfl
-    have windows : (tableCall st info op).windows = [] := by
-      unfold TableCall.windows
-      rw [operands, List.filterMap_eq_nil_iff.2]
-      · rfl
-      · intro o ho
-        obtain ⟨x, _, eq⟩ := List.mem_filterMap.1 ho
-        obtain ⟨y, _, rfl⟩ := Option.map_eq_some_iff.1 eq
-        rfl
+    have windows := windows_none refs st op
     dsimp only
     rw [gives, windows]
     cases given : storeGives σ op a.store params with
@@ -498,12 +503,34 @@ theorem edge_stands {f : SourceFn} {e : SymEdge (R.setting src)}
     simp only [stands] at h
     exact absurd h List.not_mem_nil
 
+/-- Argument evaluation places no root. At the join of a started call,
+the arguments were evaluated at launch, so the edge has no such acts. -/
+theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
+    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after) :
+    Rootless before := by
+  obtain ⟨_, _, e, he, _, rfl, c, called, _⟩ := continuation_edge reads into
+  have here := (edge_from he).1
+  obtain ⟨_, stands⟩ := edge_stands here
+  have call : e.call ≠ none := by rw [called]; exact Option.some_ne_none _
+  rcases CallEdges.symEdges_sited stands here (.inl call) with ⟨_, _, empty⟩ | ⟨_, _, _, _, _, ⟨_, measure⟩, _, x, sited, _, same, acts⟩ |
+      ⟨_, _, _, stage⟩
+  · rw [empty]
+    exact rootless_nil
+  · rw [called] at same
+    obtain ⟨c', hc, _⟩ := Option.map_eq_some_iff.1 same
+    rw [← acts call]
+    rcases sited.1 c' hc with ⟨five, _⟩ | ⟨_, dc, making, read⟩
+    · cases five
+    · exact (read.given measure making).rootless
+  · obtain ⟨_, dc, _, _, given⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
+    exact given.rootless
+
 /-- The acts of a continuation evaluate the arguments of a call its point's edge
 makes, but at the join of a started call. -/
 theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
     {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
     (five : p.phase ≠ 5) : ∃ f ∈ (R.source src).fns, p.fn = f.name ∧ ∃ names dc,
-      CallEdges.GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos) (R.stateParams src) dc before
+      CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos) (R.stateParams src) dc before
         info := by
   obtain ⟨f, hf, e, he, at_, acts, c, called, given⟩ := continuation_edge reads into
   obtain ⟨here, named, caller⟩ := edge_from he
@@ -516,7 +543,7 @@ theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (
   · exact absurd joins five
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-    rcases sited.1 c' called' with joins | ⟨_, dc, making, read⟩
+    rcases sited.1 c' called' with ⟨joins, _⟩ | ⟨_, dc, making, read⟩
     · cases joins
     · rw [actsEq (by rw [called]; exact Option.some_ne_none _), infoEq] at read
       have one := read.given measure making
@@ -526,23 +553,6 @@ theorem continuation_by (reads : R.Reads src) {q p : SPt} {before after : List (
   · obtain ⟨_, dc, _, _, one⟩ := (CallEdges.symEdges_stage stands stage here).2.1 c called
     rw [acts, given]
     exact ⟨_, dc, one⟩
-
-/-- A join does not repeat the argument acts. At other calls the
-argument acts neither place a root nor end its scope. -/
-theorem before_rootless (reads : R.Reads src) {q p : SPt} {before after : List (Act (R.setting src))}
-    {info : CallInfo (R.setting src)} (into : SymCode.into (R.symbolic src) q = .continuation p before info after) :
-    Rootless before := by
-  by_cases five : p.phase = 5
-  · obtain ⟨_, _, e, he, at_, acts, _⟩ := continuation_edge reads into
-    obtain ⟨here, _, caller⟩ := edge_from he
-    rw [SPt.of_plain caller] at at_
-    obtain ⟨_, stands⟩ := edge_stands here
-    rw [at_] at five
-    rw [acts, (EntryCalls.symEdges_joined stands five e here).2]
-    exact rootless_nil
-  · obtain ⟨_, _, _, _, _, given⟩ := continuation_by reads into five
-    have h : CallEdges.Given (R.stateParams src) before info := ⟨_, _, _, _, _, given⟩
-    exact h.evaluated.1.operands.rootless
 
 /-- What a call is given at its continuation is its callee's declaration's, and
 the call owes its callee's requirements, but at the join of a started call. -/

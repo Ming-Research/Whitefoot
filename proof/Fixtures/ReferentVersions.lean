@@ -118,6 +118,9 @@ structure Seen where
   /-- The same comparison with the machine before the return writes
   its result. An update's target can still be vacant there. -/
   beforeWriteback : List String := []
+  /-- The call's resolved writes, the formals whose complete contents
+  differ before it, and agreement on the parts seen after it. -/
+  returnedWrites : Option (List (String × Path) × List String × Bool) := none
   /-- The holders read by the remaining acts to reach a place through a reference. -/
   through : List String
   /-- At a read of a holder just before forming a reference to a whole
@@ -231,7 +234,18 @@ def seen (fn text : String) : Except String (List (String × List Seen)) := do
       let (after, _) ← cuts (recorded (d := r.d)) (edge ++ " after return") later next atReturn values c.after
       let first :: more := after | throw s!"{edge}: missing return"
       let raw := seenOf next values { atReturn with store := last.store } c.after
-      return (edge, passed ++ ({ first with beforeWriteback := raw.unlike } :: more))
+      let memo := evalAll (tracedOf r.d) w before
+      let differ := before.roots.filterMap fun (root, ver) => do
+        let d ← before.formal? root
+        let h ← b.capture d
+        guard (contentValue memo ver != captureContents b.store h)
+        return root
+      let checked := shownAlike (tracedOf r.d) before w b atReturn writes
+      let paths := writes.map fun (root, p) => (root, p.path)
+      let returned := { first with
+        beforeWriteback := raw.unlike
+        returnedWrites := some (paths, differ, checked) }
+      return (edge, passed ++ (returned :: more))
     return here ++ along
   return found.flatten
 
@@ -298,6 +312,27 @@ def tagLoop := calling choiceDecl "p: &Choice" "writes(p)"
   ["  let s = choose(count: 6_u64);"] "p: &s"
 
 private def bumpDecl := "fn bump(slot: &u64) -> made: u64 writes(slot) {\n  set slot^ = 9_u64;\n  return 4_u64;\n}\n\n"
+
+/-- The first write changes the store under q without updating q's
+version. The nested call writes the other field, leaving the tag visible. -/
+private def besideCall := calling
+  (pairDecl ++ "struct Outer {\n  inner: Pair;\n  tag: u64;\n}\n\n" ++ bumpDecl)
+  "p: &u64, q: &Outer" "reads(q.tag), writes(p), writes(q.inner.right)"
+  ["set p^ = 7_u64;", "let c = bump(slot: &q^.inner.right);", "let a = q^.tag;", "return q^.inner.right;"]
+  (pair ++ ["  let o = Outer(inner: s, tag: 3_u64);"]) "p: &o.inner.left, q: &o"
+
+/-- Element 1 of the captured range is slot 2 of the caller's array. -/
+private def projectedCall := calling bumpDecl "x: &[u64], i: u64"
+  "writes(x) contract {\n  requires i < x^.len;\n}"
+  ["let a = &x^[i];", "let c = bump(slot: a);", "let e = x^[i];", "return e;"]
+  ["  let v = array_filled::<u64, 3>(value: 1_u64);"] "x: &v[1_u64..3_u64], i: 1_u64"
+
+#eval show IO Unit from do
+  let bad := report "nested call beside a write" "f" besideCall fun ss =>
+    held ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("q^", [0, 1])], ["q^"], true)]
+  let projected := report "nested call through a range" "f" projectedCall fun ss =>
+    held ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("x^", [Layout.slots, 2])], [], true)]
+  unless (bad ++ projected).isEmpty do throw (IO.userError ("nested call:\n" ++ "\n".intercalate (bad ++ projected)))
 
 /-- The referent's part passed to a call, and used after it. -/
 def passed := calling (pairDecl ++ bumpDecl) "p: &Pair" "reads(p.right), writes(p.left)"
@@ -576,7 +611,7 @@ private def linkedCuts (p : SuppliedCallStates.Prog) (fn op : String) (expected 
       let h : SPt := { fn, pos, tag := "header" }
       let .header .. := SymCode.into c h | throw s!"missing header at {pos}"
       let some hs := Kernel.stateAt c p.derives h | throw s!"missing header state at {pos}"
-      let (atHeader, values, _) ← ArrivalMoments.walk history c p.derives (arrival.store, arrival.history)
+      let (atHeader, values, _) ← ArrivalMoments.walk id history c p.derives (arrival.store, arrival.history)
         u arrival.took (SPt.of f.point) a v (edge.passed.length + 2) h
       unless check [seenOf hs values atHeader []] do throw s!"disagreement at header {pos}"
       headers := headers + 1

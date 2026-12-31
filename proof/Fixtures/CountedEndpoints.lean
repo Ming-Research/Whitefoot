@@ -164,6 +164,40 @@ def matched : String := program
 #guard ordered destructured [1] (change := consumedLast) == [false]
 #guard ordered matched [2] (change := consumedLast) == [false]
 
+/-! ## A destructuring that binds nothing
+
+`let Pair(..) = v[i];` evaluates `v[i]` [OWN-13], so its index is judged
+[OP-4]. The state decides an index by the act that reads below it, and with no
+field bound only the read of the whole place does. -/
+
+/-- Whether an act reads below a subscript. -/
+def readsElement {σ : StateSetting} : Act σ → Bool
+  | .read _ _ (.index _ :: _) => true
+  | _ => false
+
+/-- For each edge of a statement of `main`, whether `keep` leaves an act that
+reads below a subscript. -/
+def elementsRead (text : String) (pos : SPos) (keep : ∀ {σ : StateSetting}, Act σ → Bool := fun _ => true) : List Bool :=
+  (treeOf text).toList.flatMap fun tree =>
+    let src := readSource tree
+    ((src.fn? "main").toList.flatMap fun fn =>
+      symEdgesOf DeclaredPlaces.params (declaredParams tree none) src fn { fn := "main", pos, phase := 0 }).map
+        fun e => (e.acts.filter keep).any readsElement
+
+def unbound (fields : String) : String := program pairDecl ["  let p = make_pair(first: 1_u64);",
+  "  let v = array_filled::<Pair, 2>(value: p);", "  let i = 1_u64;", s!"  let Pair({fields}) = v[i];", "  let x = i;"]
+
+/-- Whether an act is not the read of a whole element. -/
+def ofPart {σ : StateSetting} : Act σ → Bool
+  | .read _ _ [.index _] => false
+  | _ => true
+
+#guard elementsRead (unbound "..") [3] == [true]
+#guard elementsRead (unbound "left: a, ..") [3] == [true]
+-- Without the read of the whole place only a bound field has such an act.
+#guard elementsRead (unbound "..") [3] (keep := ofPart) == [false]
+#guard elementsRead (unbound "left: a, ..") [3] (keep := ofPart) == [true]
+
 -- The arm with no binders still consumes the same owner exactly once
 -- [OWN-13]. The order checks above select only edges with binders.
 def armMoves : List (Nat × List String) :=
@@ -178,3 +212,89 @@ def armMoves : List (Nat × List String) :=
 #guard armMoves == [(0, [binderName "o" [0]]), (1, [binderName "o" [0]])]
 
 end CountedEndpoints
+
+namespace PlaceEdgeCheck
+open Kernel Fixture DeclaredPlaces
+
+def text (fields : String) : String := program pairDecl [
+  "  let a = make_pair(first: 1_u64);",
+  "  let v = array_filled::<Pair, 2>(value: a);",
+  "  let i = 1_u64;",
+  "  let p = &v[0_u64..1_u64];",
+  "  if i == 1_u64 {", "    set p = &v[1_u64..2_u64];", "  }",
+  s!"  let Pair({fields}) = p^[i];", "  let x = i;"]
+
+def readBack (fields : String) : Option (List Bool) := do
+  let tree ← treeOf (text fields)
+  let src := readSource tree
+  let f ← src.fn? "main"
+  let pt : SourcePt := { fn := "main", pos := [5] }
+  let s ← stmtAt f.body pt.pos
+  guard ((formOf s.stmt).any (·.2 == "destructure"))
+  let [e] := symEdgesOf DeclaredPlaces.params (declaredParams tree none) src f pt | none
+  let .read r _ [] :: .read i _ [] :: rest := e.acts | none
+  return rest.filterMap fun
+    | .readThrough _ x (.index j :: tail) => if x == r && i == j then some tail.isEmpty else none
+    | _ => none
+
+#guard readBack ".." == some [true]
+#guard readBack "left: a1, .." == some [true, false]
+
+theorem known_on_read {σ : StateSetting} {st : State σ} {n ref i : String}
+    (ok : (Act.readThrough n ref [.index i] : Act σ).formedIn st = true) :
+    st.placesKnown ref = true := by
+  simp only [Act.formedIn, Bool.and_eq_true] at ok
+  exact ok.2
+
+end PlaceEdgeCheck
+
+namespace ProjectedReads
+open Kernel Fixture DeclaredPlaces
+
+-- [MSR-1, OWN-13] Both matches copy the same integer. The second
+-- measurement must follow the rebound reference through the field on both edges.
+private def nested := program "struct Batch {\n  cells: Array<u64, 3>;\n}\n\n" [
+  "  let v = array_filled::<u64, 3>(value: 7_u64);",
+  "  let b = Batch(cells: v);", "  let r = &b;",
+  "  let x = match b.cells.len {", "    3_u64 => {", "      give 1_u64;", "    }",
+  "    else => {", "      give 2_u64;", "    }", "  }",
+  "  let other = Batch(cells: v);", "  set r = &other;",
+  "  let y = match r^.cells.len {", "    3_u64 => {", "      give x;", "    }",
+  "    else => {", "      give 2_u64;", "    }", "  }", "  let z = y;"]
+
+private def routes (pos : SPos) : List (List Bool) :=
+  (treeOf nested).toList.flatMap fun tree =>
+    let src := readSource tree
+    (src.fn? "main").toList.flatMap fun f =>
+      (symEdgesOf DeclaredPlaces.params (declaredParams tree none) src f { fn := "main", pos }).map fun e =>
+        e.acts.filterMap fun
+          | .measureAt _ _ [.field "cells"] "len" => some false
+          | .measureThrough _ _ [.field "cells"] "len" => some true
+          | _ => none
+
+#guard routes [3] == [[false], [false]]
+#guard routes [6] == [[true], [true]]
+#guard endHolds nested "x" [3] 1
+#guard endHolds nested "z" [7] 1
+
+-- [GRAM-8, OWN-13] Copy both fields in declaration order. Distinct values
+-- and reversed alphabetical binder order make transposition observable.
+private def copied := program pairDecl [
+  "  let p = Pair(left: 4_u64, right: 9_u64);",
+  "  let Pair(left: z, right: a) = p;", "  let k = p.right;"]
+
+private def orderedCopy : Bool := (treeOf copied).any fun tree =>
+  let src := readSource tree
+  (src.fn? "main").any fun f =>
+    match symEdgesOf DeclaredPlaces.params (declaredParams tree none) src f { fn := "main", pos := [1] } with
+    | [e] =>
+      match e.acts with
+      | [.read _ p [], .read l q [.field "left"], .read r t [.field "right"],
+         .declare "z" _ u _, .declare "a" _ v _] => p == q && p == t && l == u && r == v && l != r
+      | _ => false
+    | _ => false
+
+#guard endHolds copied "z" [1] 4 && endHolds copied "a" [1] 9 && endHolds copied "k" [2] 9
+#guard orderedCopy
+
+end ProjectedReads

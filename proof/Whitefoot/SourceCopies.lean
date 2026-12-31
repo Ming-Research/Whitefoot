@@ -353,7 +353,20 @@ private theorem closed_operands (cl : WalkClosed G) (prm : RowParams) (src : Sou
               · exact place _ _ fun q hq => cl.read (ref_place hq) fun h hh =>
                   plain_entries cl (fun _ _ hm hks => hk _ (ref_plain_keys hm hks)) hh
               · exact cl.outside _
-            · exact place _ _ fun q hq => hk _ hq
+            · split
+              · rename_i d _
+                refine place _ _ fun q hq => ?_
+                have next (i : Held) : G (withDescriptor d q i k) := by
+                  unfold withDescriptor
+                  repeat' first
+                    | exact cl.outside _
+                    | exact plain_run cl hq hk
+                    | (refine cl.read (Place.open_of_root (p := q.place) rfl (ref_place hq)) ?_; intro _ _)
+                    | split
+                split
+                · exact atom _ _ fun i _ => next i
+                · exact next _
+              · exact place _ _ fun q hq => hk _ hq
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact cl.outside _
@@ -413,6 +426,28 @@ private theorem closed_operands (cl : WalkClosed G) (prm : RowParams) (src : Sou
           | exact steps _ _ _ (keyed_plain (deref_plain (by assumption) hh) (keys_plain hh)) hk
           | (apply atom; intro _ _)
           | split
+
+/-- Before its continuation an operand only reads and consumes. Keep
+the stronger information about consumed places for reserved slots. -/
+inductive OperandPrefix (post : Row P → Prop) : Row P → Prop where
+  | done {row} : post row → OperandPrefix post row
+  | outside (why : String) : OperandPrefix post (.outside why)
+  | read {p : Place} {k : Held → Row P} : p.outsideCopies = true →
+      (∀ h : Held, h.Plain → OperandPrefix post (k h)) → OperandPrefix post (.read p k)
+  | consume {p : Place} {mark : Bool} {k : Held → Row P} : p.Open →
+      (∀ h : Held, h.Plain → OperandPrefix post (k h)) → OperandPrefix post (.consume p k mark)
+
+private theorem prefix_closed {post : Row P → Prop} : WalkClosed (OperandPrefix post) :=
+  ⟨.outside, fun open_ => .read open_.outside, .consume⟩
+
+theorem atom_prefix {post : Row P → Prop} (hs : ScopePlain scope) {n : Tree} {k : Held → Row P}
+    (hk : ∀ h : Held, h.Plain → post (k h)) : OperandPrefix post (withAtom prm src act scope fuel n k) :=
+  (closed_operands prefix_closed prm src act hs fuel).1 n k fun h hh => .done (hk h hh)
+
+theorem place_prefix {post : Row P → Prop} (hs : ScopePlain scope) {n : Tree} {k : KeyedPlace → Row P}
+    (hk : ∀ q : KeyedPlace, q.place.Open → q.borrowed.Plain → post (k q)) :
+    OperandPrefix post (withPlace prm src act scope fuel n k) :=
+  (closed_operands prefix_closed prm src act hs fuel).2.1 n k fun q hq => .done (hk q (ref_place hq) hq)
 
 theorem plain_withAtom (hs : ScopePlain scope) {n : Tree} {k : Held → Row P}
     (hk : ∀ h : Held, h.Plain → RowPlain (k h)) : RowPlain (withAtom prm src act scope fuel n k) :=
@@ -1198,7 +1233,7 @@ private theorem holdRow_plain (rd : ReaderNames prm src) {pt : SourcePt} {pi : P
           (fun is => absurd is (binding_open (binder_open (names (x, a) List.mem_cons_self) _)).kept)
           (ih fun e he => names e (List.mem_cons_of_mem _ he))
 
-private theorem listStage_clean {s : Tree} {ph i : Nat} {es : List Tree} {second : Bool} (h : s.Clean)
+theorem listStage_clean {s : Tree} {ph i : Nat} {es : List Tree} {second : Bool} (h : s.Clean)
     {caller : String} (e : listStage? prm src caller s ph = some (es, i, second)) : ∀ x ∈ es, x.Clean := by
   unfold listStage? at e
   dsimp only at e

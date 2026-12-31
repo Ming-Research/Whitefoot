@@ -24,19 +24,32 @@ open DescribeProof
 /-! ## The roots that leave, one by one -/
 
 /-- Each of these acts lets a binding leave whose end the row has on this way, or
-of which no valid reference of the trace selects a place. So all are taken, in the order given. -/
-theorem leaves_chain {σ : StateSetting} {act : ActId} {t : History} {ends : List Root} {hist : Array Event → σ.History}
+of which no valid reference of the activation selects a place. So all are taken, in the
+order given. -/
+theorem leaves_chain_own {σ : StateSetting} {act : ActId} {t : History} {ends : List Root} {hist : Array Event → σ.History}
     (reads : ReadsTrace σ hist) : ∀ (gone : List (Act σ)) {st : State σ} {a : ArrivalAt σ},
     Reader.validAt st act t ends a = true → RefsLast st act t a →
     (∀ x ∈ gone, ∃ root, x = .leave root ∧ a.place root = some (.binding act root) ∧
-      (Root.binding act root ∈ ends ∨ Unselected t (.binding act root))) →
+      (Root.binding act root ∈ ends ∨ OwnUnselected t act (.binding act root))) →
     ∃ b, LeavesIn act t ends st gone a b
   | [], st, a, valid, _, _ => ⟨a, .nil st a valid⟩
   | x :: gone, st, a, valid, refs, each => by
     obtain ⟨root, rfl, place, known⟩ := each x List.mem_cons_self
-    obtain ⟨h, left, valid', refs'⟩ := leave_step reads valid refs place known
-    obtain ⟨b, rest⟩ := leaves_chain reads gone valid' refs' fun y hy => each y (List.mem_cons_of_mem _ hy)
+    obtain ⟨h, left, valid', refs'⟩ := leave_step_own reads valid refs place known
+    obtain ⟨b, rest⟩ := leaves_chain_own reads gone valid' refs' fun y hy => each y (List.mem_cons_of_mem _ hy)
     exact ⟨b, .cons st root gone a h b valid left rest⟩
+
+/-- `leaves_chain_own` where no valid reference of any activation selects a place of
+the bindings. -/
+theorem leaves_chain {σ : StateSetting} {act : ActId} {t : History} {ends : List Root} {hist : Array Event → σ.History}
+    (reads : ReadsTrace σ hist) (gone : List (Act σ)) {st : State σ} {a : ArrivalAt σ}
+    (valid : Reader.validAt st act t ends a = true) (refs : RefsLast st act t a)
+    (each : ∀ x ∈ gone, ∃ root, x = .leave root ∧ a.place root = some (.binding act root) ∧
+      (Root.binding act root ∈ ends ∨ Unselected t (.binding act root))) :
+    ∃ b, LeavesIn act t ends st gone a b :=
+  leaves_chain_own reads gone valid refs fun x mem =>
+    let ⟨root, eq, place, known⟩ := each x mem
+    ⟨root, eq, place, known.imp_right fun un => un.own⟩
 
 /-! ## The edge -/
 
@@ -56,6 +69,17 @@ abbrev rowTrace (owed : List RowEvent) : History := (m.afterRow s t (events ++ o
 variable (t) in
 /-- The row's store once those consumptions are made. -/
 abbrev rowStore (owed : List RowEvent) : Store := t.emptied ((RowEvent.accesses owed).map (·.place))
+
+/-- The successor reads its slots after the outstanding releases. The
+valuation covers the arrival just before the trailing scope exits, as
+in the last comparison of `Reader.EdgeTakenBy`. -/
+def EdgeSlots (R : Reader) (src : SourceProgram) (s : StrandId) (f : Frame SourcePt)
+    (st0 : State (R.setting src)) (out : SValuation → Prop) (e : SymEdge (R.setting src))
+    (made : List (Act (R.setting src))) (a : ArrivalAt (R.setting src)) (m1 : Machine SourcePt) : Prop :=
+  ∀ st1, m1.strand? s = some st1 → ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
+    slotsAgree (R.setting src) (st0.applyAll e.acts) v { a with store := m1.store.emptied st1.owedPlaces } f.readAct
+      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
+        f.readAct) = true
 
 variable (R src m s f st0 t events e made own extra roots aside a out) in
 /-- What the end of an edge asks besides the row and the acts before the roots
@@ -91,10 +115,7 @@ structure Closes (m1 : Machine SourcePt) (owed : List RowEvent) : Prop where
   follows : ∀ v, out v → CoversUnder (R.setting src) (st0.applyAll made) a v →
     versionsFollow (R.setting src) (st0.applyAll made) v a = true
   next : ∃ T, R.stateAt src (SPt.of e.dst) = some T ∧ ∀ x ∈ T.roots, ∃ y ∈ (st0.applyAll e.acts).roots, y.1 = x.1
-  slots : ∀ st1, m1.strand? s = some st1 → ∀ v, out v →
-    slotsAgree (R.setting src) (st0.applyAll e.acts) v { a with store := m1.store.emptied st1.owedPlaces } f.readAct
-      (hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
-        f.readAct) = true
+  slots : EdgeSlots R src s f st0 out e made a m1
   gives : R.StartGives src m s f (st0.applyAll e.acts) out
 
 variable {fn : SourceFn}
@@ -177,7 +198,7 @@ theorem going_taken (reads : ReadsTrace (R.setting src) (R.history src)) (record
   · have kept := end_follows covers (closes.follows v holds covers) beside
       (fun x mem => List.mem_append_left roots mem) left.apart ended closes.places closes.formal
     rw [← eq] at kept
-    exact ⟨kept, closes.slots _ found v holds⟩
+    exact ⟨kept, closes.slots _ found v holds covers⟩
 
 /-- The consumptions the state at the next point says the strand owes
 (`Reader.leftView`) are those the state after the edge does. -/

@@ -1286,7 +1286,7 @@ private theorem afterRow {row : Row P} {r : StrandReach} {store : Store} {evs : 
 /-! ## Recovering the enclosing launch from the supplied birth -/
 
 variable [Code C P] {c : C} {y : StrandId} {key : MemberKey} {start : Machine P}
-  {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+  {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
 
 structure StepFacts (c : C) (env : Env) (m n : Machine P) (s : StrandId) : Prop where
   valid : Valid n

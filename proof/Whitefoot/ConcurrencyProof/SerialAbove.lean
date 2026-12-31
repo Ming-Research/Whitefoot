@@ -152,7 +152,7 @@ theorem row_of (ok : stepStrand c env m s = .next m' e) (live : m.ended = none) 
 end goes
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m m' m₁ n n' u : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {st x y w : Strand P}
   {later : List (Strand P)} {e : List Effect} {f : Frame P} {fs : List (Frame P)} {below : Store}
   {evs : List RowEvent} {ctl : Control P} {s z : StrandId} {k : MemberKey}

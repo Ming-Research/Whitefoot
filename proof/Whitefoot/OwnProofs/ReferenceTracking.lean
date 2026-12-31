@@ -519,7 +519,7 @@ theorem referencesKinded {C P Ty : Type} [Code C P] [PointReading P] [DecidableE
     let d : RowPart C P Ty := RowPart.ofPrefix reach (Realized.run_attempts free attempts)
       (Realized.run_running.mpr run) point body atNode (Realized.stateAt_of body ins) path
     obtain ⟨h⟩ := standing_at (d := d) (e := e) split ⟨⟨e :: post, split.symm⟩, count⟩
-    have last : EndShaped h.row := by
+    have last : EndShaped h.row.toInput := by
       refine .inl ⟨by simp [boundaryHoles, Control.pendingDest], ?_⟩
       change pre.length < node.evs.length
       rw [split, List.length_append, List.length_cons]
