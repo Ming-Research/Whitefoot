@@ -1,0 +1,409 @@
+module
+
+public import Whitefoot.SafetyProof.SiteNames
+public import Whitefoot.SiteFactForms
+public import Whitefoot.SiteSeparation
+public import Whitefoot.DescribeProof.RootTypes.Entered
+public import Whitefoot.DescribeProof.RootTypes.Proved
+
+/-!
+# The types of the roots in a site's own states [STATE-1, PAR-1]
+
+The states of a site's code (`siteStatesOf`) come of the site's own walk, which
+adds facts about each operation to the ordinary step, and of a code whose
+members' headers ask for less. The walk that types the roots of an accepted
+program's states reads neither the facts nor what a header asks. So the same
+walk over the function's code types the site's states
+(`site_typed`), and the states on the way along each of its edges
+(`edge_typed`, `after_typed`).
+
+`PointsFormed` is what this takes of the site's judgment, for the points that
+`D` holds of: their edges are formed where the site takes them, and so are their
+joins, headers and calls. A member's own judgment gives it for the member's
+points; the edges before the launch are the site's to judge.
+-/
+
+@[expose] public section
+
+
+namespace Kernel.SiteEdges
+
+open StateProof StateProof.SourceEdges StateProof.Extend DescribeProof.Formed SiteSteps
+open DescribeProof.RootTypes (FactsApart TableFrom StateTable EnteredCode Want EntryList)
+
+variable {src : Source}
+
+/-! ## An edge -/
+
+/-- Acts formed where the site takes them are formed along the ordinary steps,
+from a state that differs only in facts, and lead to one that does. -/
+theorem edge_differ {acts : List (Act (siteStateSetting src))} {s t : SiteState src} (h : EdgeFormed t acts)
+    (named : Batch acts) (start : FactsDiffer s t) :
+    s.actsFormed acts = true ∧ FactsDiffer (s.applyAll acts) (siteActs t acts) := by
+  induction acts generalizing s t with
+  | nil => exact ⟨rfl, start⟩
+  | cons act acts ih =>
+    have first : act.formedIn s = true := (start.formedIn act).symm.trans (h.formed [] act acts rfl)
+    have step : FactsDiffer (s.perform act) (siteAct t act) := (start.perform act).trans
+      (siteAct_differ (fun name r args ty eq => h.kept [] name r args ty acts (by rw [eq]; rfl))
+        fun name r args ty eq => by
+          have point := (named act List.mem_cons_self).point
+          rw [eq] at point
+          exact point)
+    obtain ⟨formed, last⟩ := ih h.tail (fun a mem => named a (List.mem_cons_of_mem _ mem)) step
+    refine ⟨?_, last⟩
+    unfold State.actsFormed
+    rw [Bool.and_eq_true]
+    exact ⟨first, formed⟩
+
+/-- The site's steps keep a state well formed. -/
+theorem edge_wf (laws : StateLaws (siteStateSetting src)) {acts : List (Act (siteStateSetting src))}
+    {t : SiteState src} (h : EdgeFormed t acts) (w : WF t) : WF (siteActs t acts) := by
+  induction acts generalizing t with
+  | nil => exact w
+  | cons act acts ih =>
+    have ok : (taken t act).formedIn t = true := by
+      rw [h.ordinary]
+      exact h.formed [] act acts rfl
+    exact ih h.tail (wellFormed_iff.1 (siteAct_wf (Identities.perform_ok laws w.wellFormed ok).2
+      (records_formed laws w.wellFormed ok)))
+
+theorem edge_apart (laws : StateLaws (siteStateSetting src)) {acts : List (Act (siteStateSetting src))}
+    {s : SiteState src} (h : EdgeFormed s acts) (named : Batch acts) (w : WF s) :
+    s.actsFormed acts = true ∧ FactsApart (s.applyAll acts) (siteActs s acts) := by
+  obtain ⟨formed, differ⟩ := edge_differ h named (.refl _)
+  exact ⟨formed, ⟨differ.1, fun _ => edge_wf laws h w⟩⟩
+
+/-! ## A table over the points judged -/
+
+/-- What the judgment of a point gives of the edges into it, where `D` holds of
+the points judged: each comes from one and is formed where the site takes it,
+and so is what the point's form makes. -/
+def PointFormed (look : SPt → Option (SiteState src)) (D : SPt → Prop) : Into (siteStateSetting src) SPt → Prop
+  | .entry sig => sig.formed = true
+  | .step q acts => D q ∧ ∀ s, look q = some s → EdgeFormed s acts
+  | .invariant q acts _ _ => D q ∧ ∀ s, look q = some s → EdgeFormed s acts
+  | .join j fork inputs => (∀ x ∈ inputs, D x.1 ∧ ∀ s, look x.1 = some s → EdgeFormed s x.2) ∧
+      ∀ fs sts, look fork = some fs →
+        inputs.mapM (fun (p, acts) => (look p).map fun st => siteActs st acts) = some sts → joinFormed j fs sts = true
+  | .header q acts h => D q ∧ ∀ s, look q = some s → EdgeFormed s acts ∧
+      ∃ nexts, h.formedIn (siteActs s acts) nexts = true
+  | .continuation q before info after => D q ∧ ∀ s, look q = some s → EdgeFormed s before ∧
+      info.formedIn (siteActs s before) = true ∧ EdgeFormed (callContinuation _ (siteActs s before) info) after
+
+variable (c : SrcCode (siteStateSetting src)) (derive : SiteState src → Obligation → Bool) (D : SPt → Prop)
+
+/-- The points `D` holds of are judged, in a code in order. -/
+structure PointsFormed : Prop where
+  ordered : SymCode.Ordered c
+  each : ∀ p ∈ c.order, D p → PointFormed (fun q => (siteStatesOf c derive).lookup q) D (SymCode.into c p)
+
+open Classical in
+/-- The states of the points judged. -/
+noncomputable def siteTable (p : SPt) : Option (SiteState src) :=
+  if D p then (siteStatesOf c derive).lookup p else none
+
+variable {c derive D}
+
+theorem siteTable_some {p : SPt} {st : SiteState src} :
+    siteTable c derive D p = some st ↔ D p ∧ (siteStatesOf c derive).lookup p = some st := by
+  unfold siteTable
+  split
+  · rename_i d
+    exact ⟨fun h => ⟨d, h⟩, fun h => h.2⟩
+  · rename_i d
+    exact ⟨fun h => (by cases h), fun h => absurd h.1 d⟩
+
+/-- How a judged point's state comes of the states of the table. -/
+theorem transfer_from (laws : StateLaws (siteStateSetting src)) {look S : SPt → Option (SiteState src)}
+    {into : Into (siteStateSetting src) SPt} (acts : TransferActs Shaped into) (formed : PointFormed look D into)
+    (is : ∀ q s, D q → look q = some s → S q = some s) {P : SPt → SiteState src → Prop}
+    (old : ∀ d ∈ into.deps, ∀ s, S d = some s → P d s ∧ WF s) {st : SiteState src}
+    (made : siteTransfer derive look into = some st) : TableFrom S derive P st into := by
+  unfold siteTransfer at made
+  obtain ⟨t, ruled, same⟩ := Option.map_eq_some_iff.1 made
+  clear made
+  subst same
+  unfold siteTransferRule at ruled
+  dsimp only at ruled
+  cases into with
+  | entry sig =>
+    cases ruled
+    exact ⟨formed, (DescribeProof.RootTypes.Measured.refl _).more⟩
+  | step q as =>
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 ruled
+    have here := is q s formed.1 at_
+    obtain ⟨p, w⟩ := old q List.mem_cons_self s here
+    obtain ⟨ok, apart⟩ := edge_apart laws (formed.2 s at_) acts w
+    exact ⟨s, _, here, p, ok, apart, (DescribeProof.RootTypes.Measured.refl _).more⟩
+  | header q as h =>
+    obtain ⟨u, arrived, rfl⟩ := Option.map_eq_some_iff.1 ruled
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 arrived
+    have here := is q s formed.1 at_
+    obtain ⟨p, w⟩ := old q List.mem_cons_self s here
+    obtain ⟨edge, nexts, asked⟩ := formed.2 s at_
+    obtain ⟨ok, apart⟩ := edge_apart laws edge acts w
+    exact ⟨nexts, s, _, h, here, p, ok, apart, rfl, asked, (DescribeProof.RootTypes.Measured.refl _).more⟩
+  | invariant q as inv site =>
+    obtain ⟨u, arrived, rfl⟩ := Option.map_eq_some_iff.1 ruled
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 arrived
+    have here := is q s formed.1 at_
+    obtain ⟨p, w⟩ := old q List.mem_cons_self s here
+    obtain ⟨ok, apart⟩ := edge_apart laws (formed.2 s at_) acts w
+    exact ⟨s, _, here, p, ok, apart, (DescribeProof.RootTypes.Measured.refl _).more⟩
+  | continuation q before info after =>
+    obtain ⟨u, arrived, rfl⟩ := Option.map_eq_some_iff.1 ruled
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 arrived
+    have here := is q s formed.1 at_
+    obtain ⟨p, w⟩ := old q List.mem_cons_self s here
+    have first : Batch before := fun act mem => acts act (List.mem_append_left _ mem)
+    have last : Batch after := fun act mem => acts act (List.mem_append_right _ mem)
+    obtain ⟨edge, asked, rest⟩ := formed.2 s at_
+    obtain ⟨ok, apart⟩ := edge_apart laws edge first w
+    obtain ⟨ok', apart'⟩ := edge_apart laws rest last (callContinuation_quiet laws (edge_wf laws edge w) asked).2
+    exact ⟨s, _, _, here, p, ok, apart, asked, ok', apart', (DescribeProof.RootTypes.Measured.refl _).more⟩
+  | join j fork inputs =>
+    obtain ⟨fs, at_, ruled⟩ := Option.bind_eq_some_iff.1 ruled
+    obtain ⟨sts, arms, ruled⟩ := Option.bind_eq_some_iff.1 ruled
+    cases ruled
+    refine ⟨fs, sts, formed.2 fs sts at_ arms, ?_, (DescribeProof.RootTypes.Measured.refl _).more⟩
+    refine gives_mapM inputs (fun x mem => ?_) sts arms
+    intro u made
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 made
+    obtain ⟨d, edge⟩ := formed.1 x mem
+    have here := is x.1 s d at_
+    obtain ⟨p, w⟩ := old x.1 (List.mem_cons_of_mem _ (List.mem_map_of_mem mem)) s here
+    obtain ⟨ok, apart⟩ := edge_apart laws (edge s at_) (acts x mem) w
+    exact ⟨x, mem, s, here, p, ok, apart⟩
+
+/-- What holds of a point where it holds of those its state is made from holds
+of every point of a code in order. -/
+theorem order_induct (ordered : SymCode.Ordered c) {P : SPt → Prop}
+    (step : ∀ p ∈ c.order, (∀ d ∈ (SymCode.into c p).deps, P d) → P p) : ∀ p ∈ c.order, P p := by
+  have walk : ∀ l post : List SPt, c.order = l.reverse ++ post → ∀ p ∈ l, P p := by
+    intro l
+    induction l with
+    | nil => exact fun _ _ p mem => by cases mem
+    | cons q l ih =>
+      intro post eq p mem
+      have eq : c.order = l.reverse ++ q :: post := by
+        simpa only [List.reverse_cons, List.append_assoc, List.singleton_append] using eq
+      have before := ih (q :: post) eq
+      rcases List.mem_cons.1 mem with same | mem
+      · rw [same]
+        exact step q (by rw [eq]; exact List.mem_append_right _ List.mem_cons_self) fun d dep =>
+          before d (List.mem_reverse.1 (ordered.2.1 _ q post eq d dep))
+      · exact before p mem
+  exact fun p mem => walk c.order.reverse [] (by rw [List.reverse_reverse, List.append_nil]) p (List.mem_reverse.2 mem)
+
+theorem stated_ordered {p : SPt} {st : SiteState src} (h : (siteStatesOf c derive).lookup p = some st) : p ∈ c.order :=
+  SoloTable.prefix_induction c derive (fun p _ => p ∈ c.order)
+    (fun pre p rest eq _ _ _ => by rw [eq]; exact List.mem_append_right _ List.mem_cons_self) h
+
+/-- The states of the points judged are well formed. -/
+theorem siteTable_wf (laws : StateLaws (siteStateSetting src)) (named : NamedCode c) (F : PointsFormed c derive D)
+    {p : SPt} {st : SiteState src} (h : siteTable c derive D p = some st) : WF st := by
+  have all := order_induct F.ordered (P := fun p => ∀ st, siteTable c derive D p = some st → WF st)
+    fun p mem ih st h => by
+      obtain ⟨d, look⟩ := siteTable_some.1 h
+      rw [SoloTable.at_point c derive F.ordered mem] at look
+      exact (transfer_from (S := siteTable c derive D) (P := fun _ s => WF s) laws (named.into p).1 (F.each p mem d)
+        (fun _ _ d look => siteTable_some.2 ⟨d, look⟩) (fun q dep s hs => ⟨ih q dep s hs, ih q dep s hs⟩) look).wf laws
+  exact all p (stated_ordered (siteTable_some.1 h).2) st h
+
+/-- **The states of a site's code are a table over the function's own code**, at
+the points judged. -/
+theorem site_table (laws : StateLaws (siteStateSetting src)) (named : NamedCode c) (F : PointsFormed c derive D)
+    {prm : RowParams} {sp : SourceStateParams (siteStateSetting src)} {f : SourceFn} {settled : List (SPt × HeaderInfo)}
+    {sig : EntrySig (siteStateSetting src)} (entry : sp.entry f = some sig)
+    {N : List (SPt × List (SPt × List (Act (siteStateSetting src))))}
+    {A : List (SPt × List (Act (siteStateSetting src)) × CallInfo (siteStateSetting src))}
+    (E : EnteredCode (buildFn prm sp src f settled).table N A f.name c) :
+    StateTable prm sp src f settled derive (siteTable c derive D) (fun _ _ => True) where
+  wf := fun _ _ h => siteTable_wf laws named F h
+  came := fun x hx st h way => by
+    obtain ⟨d, look⟩ := siteTable_some.1 h
+    have mem := stated_ordered look
+    rw [SoloTable.at_point c derive F.ordered mem] at look
+    have from_ := transfer_from (S := siteTable c derive D) (P := fun _ _ => True) laws (named.into x.1).1
+      (F.each x.1 mem d) (fun _ _ d look => siteTable_some.2 ⟨d, look⟩)
+      (fun _ _ _ hs => ⟨trivial, siteTable_wf laws named F hs⟩) look
+    rwa [E.way (fn_nodup prm sp src f settled entry).1 (DescribeProof.RootTypes.onWay_tagged entry) hx way] at from_
+  induct := fun P each p st h => by
+    have all := order_induct F.ordered (P := fun p => ∀ st, siteTable c derive D p = some st → P p st)
+      fun p mem ih st h => each p st h fun _ => by
+        obtain ⟨d, look⟩ := siteTable_some.1 h
+        rw [SoloTable.at_point c derive F.ordered mem] at look
+        have formed := F.each p mem d
+        have from_ := transfer_from (S := siteTable c derive D) (P := P) laws (named.into p).1 formed
+          (fun _ _ d look => siteTable_some.2 ⟨d, look⟩)
+          (fun q dep s hs => ⟨ih q dep s hs, siteTable_wf laws named F hs⟩) look
+        have kind := E.into F.ordered mem
+        generalize SymCode.into c p = i at look formed from_ kind ih
+        cases kind with
+        | same in_ => exact .inl ⟨_, in_, from_⟩
+        | header in_ count =>
+          obtain ⟨nexts, s, u, h', at_, holds, ok, apart, counts, asked, measured⟩ := from_
+          exact .inl ⟨_, in_, nexts, s, u, h', at_, holds, ok, apart, counts.trans count, asked, measured⟩
+        | redirect here first =>
+          unfold siteTransfer at look
+          obtain ⟨t, ruled, same⟩ := Option.map_eq_some_iff.1 look
+          unfold siteTransferRule at ruled
+          dsimp only at ruled
+          obtain ⟨s, at_, eq⟩ := Option.map_eq_some_iff.1 ruled
+          have hs := siteTable_some.2 ⟨formed.1, at_⟩
+          have a : SPt.of { fn := f.name, pos := first } = { fn := f.name, pos := first } := SPt.of_plain rfl
+          have b : SPt.of { fn := f.name, pos := here } = { fn := f.name, pos := here } := SPt.of_plain rfl
+          refine .inr ⟨{ fn := f.name, pos := first }, { fn := f.name, pos := here }, b.symm, ⟨rfl, rfl, rfl⟩,
+            ⟨rfl, rfl, rfl⟩, trivial, s, by rw [a]; exact hs, by rw [a]; exact ih _ List.mem_cons_self s hs, ?_⟩
+          rw [← same, ← eq]
+          exact (DescribeProof.RootTypes.Measured.refl s).more
+    exact all p (stated_ordered (siteTable_some.1 h).2) st h
+
+/-! ## The types -/
+
+section Typed
+
+variable {prm : RowParams} {bound : List (String × Owned)} {f : SourceFn} {ms : List SoloMember}
+
+/-- The site's states at the points judged, as the walk over the function's
+code types them, and the states on the way along the lists of acts of that code. -/
+theorem site_walked (reads : SiteReads src prm bound) (laws : StateLaws (siteStateSetting src)) (hf : f ∈ src.fns)
+    (starts : ∀ sig, (siteStateParams src prm).entry f = some sig → sig.formed = true)
+    (F : PointsFormed (soloCode prm src f ms) derive D) :
+    ∃ T N A, EnteredCode T N A f.name (soloCode prm src f ms) ∧
+      (∀ p st, siteTable (soloCode prm src f ms) derive D p = some st → p.fn = f.name → p.tag = "" →
+        DescribeProof.RootTypes.At (Want prm (siteSourceParams src prm) src f)
+          (DescribeProof.RootTypes.Reached prm (siteSourceParams src prm) src f) p.pos p.phase st) ∧
+      (∀ t ∈ T, ∀ x, EntryList (siteTable (soloCode prm src f ms) derive D) t.2 x →
+        DescribeProof.RootTypes.Fine f (Want prm (siteSourceParams src prm) src f) x) ∧
+      (∀ n ∈ N, ∀ x ∈ n.2, DescribeProof.RootTypes.Fine f (Want prm (siteSourceParams src prm) src f)
+        (x.1, siteTable (soloCode prm src f ms) derive D x.1, x.2)) ∧
+      ∀ s ∈ A, DescribeProof.RootTypes.Fine f (Want prm (siteSourceParams src prm) src f)
+        (s.1, siteTable (soloCode prm src f ms) derive D s.1, s.2.1) := by
+  obtain ⟨settled, counts, table, nexts, begins⟩ :=
+    DescribeProof.RootTypes.settledFn_counts prm (siteSourceParams src prm) src (stepBound f) f
+  obtain ⟨sameTable, sameNexts, sameStarts⟩ := siteSym_source prm src f
+  obtain ⟨sig, entry, _⟩ := reads.entry f hf
+  have E := DescribeProof.RootTypes.solo_entered (prm := prm) (src := src) (f := f) ms
+    (sameTable.symm.trans table) (sameNexts.symm.trans nexts) (sameStarts.symm.trans begins)
+  have P := site_table laws (solo_named prm src f ms) F entry E
+  obtain ⟨rootTy, pageTy, map⟩ := DescribeProof.RootTypes.map_read reads hf
+  have O := DescribeProof.RootTypes.walk_ok (S := siteTable (soloCode prm src f ms) derive D) (jump := fun _ _ => True)
+    reads laws hf map entry (starts sig entry) counts
+  obtain ⟨inTable, inNexts, inStarts⟩ :=
+    DescribeProof.RootTypes.lists_typed laws P entry O (DescribeProof.RootTypes.lists_ok reads laws hf map)
+  refine ⟨_, _, _, E, fun p st h fn plain => ?_, inTable, inNexts, inStarts⟩
+  refine DescribeProof.RootTypes.arrived_at
+    ((DescribeProof.RootTypes.base_all laws P entry O p st h fn).1 (.inl (by rw [plain]; exact tagClass_empty)) st ?_)
+  rw [← plain]
+  exact h
+
+/-- **The roots of a site's state have the types their names give**, at every
+point judged. -/
+theorem site_typed (reads : SiteReads src prm bound) (laws : StateLaws (siteStateSetting src)) (hf : f ∈ src.fns)
+    (starts : ∀ sig, (siteStateParams src prm).entry f = some sig → sig.formed = true)
+    (F : PointsFormed (soloCode prm src f ms) derive D) {pt : SourcePt} (fn : pt.fn = f.name) (own : pt.caller = none)
+    (judged : D (SPt.of pt)) {st : SiteState src}
+    (look : (siteStatesOf (soloCode prm src f ms) derive).lookup (SPt.of pt) = some st) :
+    DescribeProof.RootTypes.At (Want prm (siteSourceParams src prm) src f)
+      (DescribeProof.RootTypes.Reached prm (siteSourceParams src prm) src f) pt.pos pt.phase st := by
+  obtain ⟨_, _, _, _, points, _⟩ := site_walked reads laws hf starts F
+  have h := siteTable_some.2 ⟨judged, look⟩
+  rw [SPt.of_plain own] at h
+  exact points _ st h fn rfl
+
+/-- Every state on the way along an edge from a point judged has the types that
+may come on the way from the point. The states are the ordinary ones: the
+site's own differ from them only in facts (`edge_apart`). -/
+theorem edge_typed (reads : SiteReads src prm bound) (laws : StateLaws (siteStateSetting src)) (hf : f ∈ src.fns)
+    (starts : ∀ sig, (siteStateParams src prm).entry f = some sig → sig.formed = true)
+    (F : PointsFormed (soloCode prm src f ms) derive D) {p q : SPt} {acts : List (Act (siteStateSetting src))}
+    (inside : q ∈ (soloCode prm src f ms).order)
+    (edge : (p, acts) ∈ (SymCode.into (soloCode prm src f ms) q : Into (siteStateSetting src) SPt).edges ++
+      SymCode.nextInputs (soloCode prm src f ms) q)
+    (judged : D p) {st : SiteState src} (look : (siteStatesOf (soloCode prm src f ms) derive).lookup p = some st)
+    (formed : st.actsFormed acts = true) {pre post : List (Act (siteStateSetting src))} (split_ : acts = pre ++ post) :
+    p.fn = f.name ∧ WF (st.applyAll pre) ∧
+      DescribeProof.RootTypes.Typed (Want prm (siteSourceParams src prm) src f p.pos p.phase) (st.applyAll pre) := by
+  obtain ⟨T, N, A, E, points, inTable, inNexts, _⟩ := site_walked reads laws hf starts F
+  have h := siteTable_some.2 ⟨judged, look⟩
+  have use : DescribeProof.RootTypes.Fine f (Want prm (siteSourceParams src prm) src f)
+      (p, siteTable (soloCode prm src f ms) derive D p, acts) → p.fn = f.name ∧ WF (st.applyAll pre) ∧
+        DescribeProof.RootTypes.Typed (Want prm (siteSourceParams src prm) src f p.pos p.phase) (st.applyAll pre) :=
+    fun fine => ⟨fine.1, fine.2 st h formed pre post split_⟩
+  rcases List.mem_append.1 edge with edge | edge
+  · have kind := E.into F.ordered inside
+    generalize SymCode.into (soloCode prm src f ms) q = i at edge kind
+    cases kind with
+    | same in_ =>
+      refine use (inTable _ in_ _ ?_)
+      cases i with
+      | entry sig => cases edge
+      | join j fork inputs => exact ⟨(p, acts), edge, rfl⟩
+      | continuation d before info after =>
+        cases List.mem_singleton.1 edge
+        exact .inl rfl
+      | step d as =>
+        cases List.mem_singleton.1 edge
+        exact (rfl : _ = _)
+      | header d as h =>
+        cases List.mem_singleton.1 edge
+        exact (rfl : _ = _)
+      | invariant d as inv site =>
+        cases List.mem_singleton.1 edge
+        exact (rfl : _ = _)
+    | header in_ _ =>
+      cases List.mem_singleton.1 edge
+      exact use (inTable _ in_ _ (rfl : _ = _))
+    | redirect here first =>
+      cases List.mem_singleton.1 edge
+      obtain ⟨rfl, _⟩ := List.append_eq_nil_iff.1 split_.symm
+      have at_ := points _ st h rfl rfl
+      exact ⟨rfl, at_.wf, fun r ty has => at_.typed r ty has⟩
+  · have edge : (p, acts) ∈ ((soloCode prm src f ms).nexts.lookup q).getD [] := edge
+    cases found : (soloCode prm src f ms).nexts.lookup q with
+    | none =>
+      rw [found] at edge
+      cases edge
+    | some xs =>
+      rw [found] at edge
+      exact use (inNexts _ (E.nexts _ (mem_of_lookup q xs _ found)) (p, acts) edge)
+
+/-- The same of the acts that take a call's result, from the state the site's
+call leaves. -/
+theorem after_typed (reads : SiteReads src prm bound) (laws : StateLaws (siteStateSetting src)) (hf : f ∈ src.fns)
+    (starts : ∀ sig, (siteStateParams src prm).entry f = some sig → sig.formed = true)
+    (F : PointsFormed (soloCode prm src f ms) derive D) {p q : SPt} {before after : List (Act (siteStateSetting src))}
+    {info : CallInfo (siteStateSetting src)} (inside : q ∈ (soloCode prm src f ms).order)
+    (into : SymCode.into (soloCode prm src f ms) q = Into.continuation p before info after)
+    (judged : D q) {st : SiteState src} (look : (siteStatesOf (soloCode prm src f ms) derive).lookup p = some st)
+    {pre post : List (Act (siteStateSetting src))} (split_ : after = pre ++ post) :
+    p.fn = f.name ∧ WF ((callContinuation _ (siteActs st before) info).applyAll pre) ∧
+      DescribeProof.RootTypes.Typed (Want prm (siteSourceParams src prm) src f p.pos p.phase)
+        ((callContinuation _ (siteActs st before) info).applyAll pre) := by
+  obtain ⟨T, N, A, E, _, inTable, _, _⟩ := site_walked reads laws hf starts F
+  have formed := F.each q inside judged
+  have shaped := ((solo_named prm src f ms).into q).1
+  have kind := E.into F.ordered inside
+  rw [into] at formed shaped kind
+  have h := siteTable_some.2 ⟨formed.1, look⟩
+  have w := siteTable_wf laws (solo_named prm src f ms) F h
+  obtain ⟨edge, asked, rest⟩ := formed.2 st look
+  obtain ⟨ok, apart⟩ := edge_apart laws edge (fun act mem => shaped act (List.mem_append_left _ mem)) w
+  obtain ⟨last, _⟩ := edge_apart laws rest (fun act mem => shaped act (List.mem_append_right _ mem))
+    (callContinuation_quiet laws (edge_wf laws edge w) asked).2
+  cases kind with
+  | same in_ =>
+    have fine := inTable _ in_ (p, some (callContinuation _ (siteActs st before) info), after)
+      (.inr ⟨st, _, h, ok, apart, asked, rfl⟩)
+    exact ⟨fine.1, fine.2 _ rfl last pre post split_⟩
+
+end Typed
+
+#print axioms site_table
+#print axioms site_typed
+#print axioms edge_typed
+#print axioms after_typed
+
+end Kernel.SiteEdges

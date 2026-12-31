@@ -2928,6 +2928,7 @@ public import Whitefoot.StateProof.AddedFacts
 public import Whitefoot.SafetyProof.SiteEdges
 public import Whitefoot.SafetyProof.SiteRows
 public import Whitefoot.SafetyProof.SiteNames
+public import Whitefoot.SafetyProof.SiteTyping
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.DescribeProof.Operations
 public import Whitefoot.DescribeProof.Formed.Inputs
@@ -2981,6 +2982,7 @@ public import Whitefoot.DescribeProof.RootTypes.Assigned
 public import Whitefoot.DescribeProof.RootTypes.Taken
 public import Whitefoot.DescribeProof.RootTypes.Rowed
 public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.DescribeProof.RootTypes.Entered
 public import Whitefoot.DescribeProof.KnownReferents.Targets
 public import Whitefoot.DescribeProof.KnownReferents.Holds
 public import Whitefoot.DescribeProof.KnownReferents.FixedSources
