@@ -43,7 +43,7 @@ structure RedirectRows (c : Started SiteCode) (env : Env) (J : Judges Q)
   permitted : PermittedLaunches c env J r.views (Machine.start c)
   cells : CellsAtLaunch c env r
 
-def RedirectInputs.rows (D : RedirectInputs c env J r) : RedirectRows c env J r :=
+theorem RedirectInputs.rows (D : RedirectInputs c env J r) : RedirectRows c env J r :=
   ⟨D.fits, fun m n src path free step => (D.waits m n src path free step).1,
     D.copies, D.permitted, D.cells⟩
 

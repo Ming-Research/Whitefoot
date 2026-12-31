@@ -20,7 +20,7 @@ variable {C P Q T : Type} [Code C P] {c : C} {env : Env}
 
 /-- The incoming race-free edge, the disputed write and the chosen
 launch may be on three different paths to one endpoint. -/
-theorem memberWrites_of_indexed (I : Inputs c env)
+theorem memberWrites_of_indexed (I : AccessComparison.Inputs c env)
     (live : LiveRootTypes c env rootTy declared)
     (types : MemberDeclarationTypes tc typeOf outside rootTy external listed)
     {H : Machine P → Prop} (ends : AfterRaceFree c env H)

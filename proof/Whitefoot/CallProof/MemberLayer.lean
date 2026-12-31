@@ -430,8 +430,8 @@ theorem MemberInputs.writeLayers (I : MemberInputs c env r J view ms p)
   intro t n s x a lt made write named history
   have origin := words t n s x a lt made write named
   have call : CallStepAt prog c env r view ms p t n s x a := by
-    cases mut : a.place.root.immutableB with
-    | false => exact I.mutable_of_origin R cut end_ tails lt made named history mut origin inputs
+    cases frozen : a.place.root.immutableB with
+    | false => exact I.mutable_of_origin R cut end_ tails lt made named history frozen origin inputs
     | true =>
       intro j st g xs cs pc y k L jt free ys _ _ _ _
       by_cases own : OwnRoot y a.place.root
@@ -440,10 +440,10 @@ theorem MemberInputs.writeLayers (I : MemberInputs c env r J view ms p)
       rcases external_kind_of_origin R lt made named from_ own (origin _ _ _ _ _ _ _ _ L jt free ys)
         with ⟨_, read⟩ | ⟨d, name, eq, _⟩ | ⟨o, eq⟩
       · cases write.symm.trans read
-      · rw [eq] at mut
-        cases mut
-      · rw [eq] at mut
-        cases mut
+      · rw [eq] at frozen
+        cases frozen
+      · rw [eq] at frozen
+        cases frozen
   obtain ⟨outside, finish⟩ := I.stepAtAccess R cut call (copies t n s x a lt made named history)
     (other t n s x a lt made named history) lt made named history
   exact ⟨fun j s st g A begins _ _ => outside j s st g A begins, finish⟩
