@@ -479,6 +479,14 @@ theorem permitted_of_agree {Q : Type} {code : SiteCode} {views : SourcePt → Si
   exact fun u st f members cells next reach site taken =>
     (agree f.point).symm.trans (choice u st f members cells next reach site taken)
 
+/-- What acceptance says of one source record, for any bytes: stated of these
+programs' bytes, the comparison would evaluate them. -/
+theorem recordRead {R : Reader} {src : SourceProgram} {file : Modules.FileId} {bytes : Bytes}
+    (accepted : R.Accepts src) (record : (file, RecordKind.source, bytes) ∈ src.records) :
+    ∃ tree toks, judgeRecord .source bytes = .derived tree toks ∧
+      canonical tree bytes = true ∧ giveFailures tree = [] :=
+  accepted.records _ record
+
 /-- The control uses the source record and the selected entry of one
 reader. Agreement of permissions is required at every reachable taken
 site, including those away from the schedule being replayed. -/
@@ -501,7 +509,7 @@ theorem readerPrefix {R : Reader} {src : SourceProgram} {start : EntryStart}
   have startEq : R.startOf src start = Machine.start (R.started src start base.entry.2.formed) :=
     startWith_started (R.code src) start base.entry.2.formed
   rw [startEq, ← same] at ran
-  exact ⟨accepted.records _ record,
+  exact ⟨recordRead accepted record,
     permitted_of_agree same agree (permittedLaunches_started base.choice),
     replay_sound (c := R.started src start base.entry.2.formed) (schedule := schedule) (fun _ _ => trivial) ran⟩
 
