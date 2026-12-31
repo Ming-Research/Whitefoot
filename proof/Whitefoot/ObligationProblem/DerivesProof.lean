@@ -654,11 +654,11 @@ theorem eachTuple_forall {τ : RelSetting} {α : Type} {P : α → RelFrame τ �
 holds. -/
 theorem derivesWhereRead_sound (laws : StateLaws σ) {st : State σ} {ps : List Stated} {c : RangeClause}
     (h : derivesWhereRead st ps c = true) {f : RelFrame σ.toRelSetting} {v : SValuation} (hm : ModelsUnder σ st f v)
-    (hsrc : FrameSources σ st v f ((ps ++ [.range c]).flatMap Stated.readUses)) (hfold : ConstantsInStore σ.toRelSetting f)
+    (hsrc : FrameSources σ st v f ((ps ++ [Stated.range c]).flatMap Stated.readUses)) (hfold : ConstantsInStore σ.toRelSetting f)
     (hps : ∀ p ∈ ps, Holds σ.toRelSetting f p) : Holds σ.toRelSetting f (.range c) := by
   unfold derivesWhereRead at h
   dsimp only at h
-  generalize hus : (ps ++ [.range c]).flatMap Stated.readUses = us at h hsrc
+  generalize hus : (ps ++ [Stated.range c]).flatMap Stated.readUses = us at h hsrc
   rw [Bool.and_eq_true] at h
   have hne : c.concl ≠ [] := fun he => by
     rw [he] at h

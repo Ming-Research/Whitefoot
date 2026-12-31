@@ -330,7 +330,7 @@ def whereRead (st : State σ) (us : List ReadUse) (ask : List Stated → Stated 
 
 /-- Whether each conclusion of a range clause is derived at those tuples. -/
 def derivesWhereRead (st : State σ) (ps : List Stated) (c : RangeClause) : Bool :=
-  let us := (ps ++ [.range c]).flatMap Stated.readUses
+  let us := (ps ++ [Stated.range c]).flatMap Stated.readUses
   !c.concl.isEmpty && c.concl.all fun r =>
     let g := Stated.range (whereRead st us (asks st us ps) c r)
     g.readUses.all (sourced st us) && derivesHeld st ps g
