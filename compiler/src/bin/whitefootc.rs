@@ -1127,10 +1127,10 @@ fn compile_executable(
 /// Runs a host compiler command in a private staging directory, which keeps
 /// its inputs' names free of the caller's paths. A relative temporary directory
 /// names a place under the caller's working directory, so the child is given it
-/// as an absolute path. `TMP` and `TEMP` are the names Windows reads.
+/// as an absolute path under each of the names LLVM reads one from.
 fn run_in(command: &mut Command, directory: &Path) -> Result<(), String> {
     command.current_dir(directory);
-    for name in ["TMPDIR", "TMP", "TEMP"] {
+    for name in ["TMPDIR", "TMP", "TEMP", "TEMPDIR"] {
         let Some(value) = std::env::var_os(name) else {
             continue;
         };
