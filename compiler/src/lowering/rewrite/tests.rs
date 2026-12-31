@@ -1004,7 +1004,8 @@ fn an_inner_split_takes_a_box_owner_from_where_the_outer_one_has_it() {
         ("read", [&["owner"], &["owner"]]),
         ("run_read", [&["elements"], &["elements"]]),
         ("swapped", [&["owner"], &["slot", "slot"]]),
-        ("run_swapped", [&["elements"], &["slot", "slot"]]),
+        // The small frame also keeps the captures the loop does not use: `two`.
+        ("run_swapped", [&["elements", "elements"], &["slot", "slot"]]),
         ("swapped_inside", [&["slot", "slot"], &["slot", "slot"]]),
     ];
     let captured = |name: &str| {
