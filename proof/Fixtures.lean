@@ -16,6 +16,7 @@ import Fixtures.Review2424Third
 import Fixtures.Review2268Runs
 import Fixtures.Review2268Tables
 import Fixtures.DescriptorBorrows
+import Fixtures.DescriptorPrograms.Programs
 import Fixtures.DescriptorPrograms
 import Fixtures.Provisional
 import Fixtures.Prelude
@@ -127,6 +128,7 @@ import Fixtures.WaitRestoration
 import Fixtures.FirstCaseDivision
 import Fixtures.OverlapCase
 import Fixtures.OverlapArguments
+import Fixtures.MemberProbe.Programs
 import Fixtures.MemberProbe
 import Fixtures.CellDomains
 import Fixtures.RowPlaces

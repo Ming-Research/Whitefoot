@@ -1,8 +1,9 @@
 module
 
-public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeStatements.ClauseReads
+public import Whitefoot.DescribeStatements.Headers
+public import Whitefoot.DescribeStatements.Objects
 public import Whitefoot.OwnProofs.StrandLocal
-public import Whitefoot.RowActsStatements
 public import Whitefoot.WriteBackStatements
 
 /-!

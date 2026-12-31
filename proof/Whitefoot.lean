@@ -378,6 +378,10 @@ public import Whitefoot.SideSymbols
 public import Whitefoot.SourceSitesFormed
 public import Whitefoot.SiteViewsFormed
 public import Whitefoot.SourceSitesFollow
+public import Whitefoot.RowReasons.Defs
+public import Whitefoot.RowReasons.Operands
+public import Whitefoot.RowReasons.Rows
+public import Whitefoot.RowReasons.Sites
 public import Whitefoot.RowReasons
 public import Whitefoot.CopyNames
 public import Whitefoot.BodyPositions
@@ -811,6 +815,7 @@ public import Whitefoot.OverlapCaseProof.Judged
 public import Whitefoot.OverlapCaseProof.Parses
 public import Whitefoot.SourceSitesProof
 public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.SourceCallRows
 public import Whitefoot.SourceRowsRealize
 public import Whitefoot.SourceArguments
@@ -897,6 +902,7 @@ public import Whitefoot.WaitingForm
 public import Whitefoot.FirstCaseBodies
 public import Whitefoot.Interface.Deref
 public import Whitefoot.Interface.Relations
+public import Whitefoot.Interface.PushedEvents
 public import Whitefoot.Interface.Constructs
 public import Whitefoot.OwnStatements
 public import Whitefoot.StatementHeaders
@@ -910,6 +916,7 @@ public import Whitefoot.OwnProofs.Strands
 public import Whitefoot.OwnProofs.ConstantsKept
 public import Whitefoot.OwnProofs.NodeAcceptance
 public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.OwnProofs.StepObligations
 public import Whitefoot.OwnProofs.RowEdit
 public import Whitefoot.OwnProofs.RowEditAccess
 public import Whitefoot.OwnProofs.RowEditFacts
@@ -3364,7 +3371,9 @@ public import Whitefoot.ReadProgram.Apart
 public import Whitefoot.ReadProgram.ParallelAccess
 public import Whitefoot.ReadProgram.ParallelLaws
 public import Whitefoot.ReadProgram.ParallelTransfers
+public import Whitefoot.ReadProgram.Parallel.Defs
 public import Whitefoot.ReadProgram.Parallel
+public import Whitefoot.ReadProgram.Parallel.Entry
 public import Whitefoot.ReadProgram.IndexNames
 public import Whitefoot.ReadProgram.MemberCalls
 public import Whitefoot.SafetyProof.MemberTable
