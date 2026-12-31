@@ -1,0 +1,44 @@
+# Temporary (#2330): build one module of the model from the kept build.
+name: tmp-lean-one
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  one:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: scripts
+        run: echo "tree=$(git rev-parse HEAD:proof)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-${{ steps.scripts.outputs.tree }}
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - id: start
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" fast
+      - working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - if: ${{ steps.start.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: build
+        working-directory: proof
+        run: perl ../.github/run-check.pl tmp-lean-one lake build --wfail Whitefoot.ReadBodies.AtomicPoints
