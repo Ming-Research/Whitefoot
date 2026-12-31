@@ -44,7 +44,9 @@ pub(in crate::semantic::check) fn run_in_relation(run: &str) -> String {
 
 /// [TYPE-7] a relation reads the pages `pages` of a paged window whole.
 pub(in crate::semantic::check) fn pages_in_relation(pages: &str) -> String {
-    format!("read one element of a page, such as `{pages}[k][i]`, or the number of pages `{pages}.len`")
+    format!(
+        "read one element of a page, such as `{pages}[k][i]`, or the number of pages `{pages}.len`"
+    )
 }
 
 /// [TYPE-7] `move name` stands where a copy of the referent is required.

@@ -62,9 +62,15 @@ fn main() -> status: std::process::ExitStatus pure waits {
 /// locks are taken in field order.
 fn lock_ledger_source(metadata_first: bool, guard: &str, body: &str) -> String {
     let (fields, values) = if metadata_first {
-        ("  meta: Meta;\n  keys: ConcurrentHashMap<u8>;", "meta: meta, keys: move keys")
+        (
+            "  meta: Meta;\n  keys: ConcurrentHashMap<u8>;",
+            "meta: meta, keys: move keys",
+        )
     } else {
-        ("  keys: ConcurrentHashMap<u8>;\n  meta: Meta;", "keys: move keys, meta: meta")
+        (
+            "  keys: ConcurrentHashMap<u8>;\n  meta: Meta;",
+            "keys: move keys, meta: meta",
+        )
     };
     LOCK_LEDGER_SOURCE
         .replace("FIELDS", fields)
@@ -168,7 +174,11 @@ fn the_host_text_of_a_program_does_not_depend_on_the_display_path() {
             "one line per target group"
         );
     }
-    assert_ne!(first.as_str(), second.as_str(), "the ledger names the paths");
+    assert_ne!(
+        first.as_str(),
+        second.as_str(),
+        "the ledger names the paths"
+    );
     assert!(
         first.host_text() == second.host_text(),
         "the host text names no display path"
@@ -292,7 +302,10 @@ fn lock_ledger_reports_a_metadata_read_in_both_branches_on_every_path() {
         .iter()
         .find(|line| line.contains("targets(s^): Store but its maps"))
         .expect("the metadata group is reported");
-    assert!(metadata.contains("  on every path; first use "), "{metadata}");
+    assert!(
+        metadata.contains("  on every path; first use "),
+        "{metadata}"
+    );
     assert!(
         metadata.contains(&lock_ledger_position(&source, "let observed")),
         "{metadata}"
@@ -324,7 +337,10 @@ fn assert_detects_read_selection_in_write_position(name: &str, expected: i32) {
             if line.contains("call ptr @wf__map_own_entry(") {
                 let (selection, _) = line.rsplit_once(", i32 ").expect("the selection's access");
                 changes += 1;
-                format!("{}, i32 0)", selection.replace("@wf__map_own_entry(", "@wf__table_held_entry("))
+                format!(
+                    "{}, i32 0)",
+                    selection.replace("@wf__map_own_entry(", "@wf__table_held_entry(")
+                )
             } else {
                 line.to_owned()
             }
@@ -402,9 +418,18 @@ fn entries_witness_detects_selection_of_one_slot_for_every_set_index() {
 #[test]
 fn entries_references_formed_again_take_no_more_stack() {
     for (name, transfers) in [
-        ("share2-pos-entries-reference-kept-across-loop-rounds-one-object", false),
-        ("share2-pos-entries-reference-written-across-loop-rounds-one-object", false),
-        ("share2-pos-entries-reference-through-musttail-call-one-object", true),
+        (
+            "share2-pos-entries-reference-kept-across-loop-rounds-one-object",
+            false,
+        ),
+        (
+            "share2-pos-entries-reference-written-across-loop-rounds-one-object",
+            false,
+        ),
+        (
+            "share2-pos-entries-reference-through-musttail-call-one-object",
+            true,
+        ),
     ] {
         for overlap in [OverlapLowering::Off, OverlapLowering::On] {
             let module = with_mutated_ir_lowering(&corpus_source(name), overlap, |program| {
@@ -800,43 +825,86 @@ fn main() -> status: std::process::ExitStatus pure waits {
         ("wf__table_hold_release", "call void"),
         ("wf__table_hold_release_written", "call void"),
     ] {
-        let calls: Vec<_> = llvm.lines().filter(|line| {
-            line.contains(&format!("{opcode} @{symbol}("))
-        }).collect();
+        let calls: Vec<_> = llvm
+            .lines()
+            .filter(|line| line.contains(&format!("{opcode} @{symbol}(")))
+            .collect();
         assert!(!calls.is_empty(), "{symbol} is exercised");
-        assert!(calls.iter().all(|line| line.contains(", i64 0, i32 1, i64 0")),
-            "{symbol} receives tag offset 0, byte width 1 and None tag 0: {calls:?}");
+        assert!(
+            calls
+                .iter()
+                .all(|line| line.contains(", i64 0, i32 1, i64 0")),
+            "{symbol} receives tag offset 0, byte width 1 and None tag 0: {calls:?}"
+        );
     }
     let option = super::nominal_type("Option<NeighborBytes>");
     let payload = super::nominal_type("NeighborBytes");
-    assert!(llvm.contains(&format!("{option} = type {{ i8, {payload} }}")), "{llvm}");
-    assert!(llvm.contains(&format!("{payload} = type {{ i8, i8, i8 }}")), "{llvm}");
-    assert!(llvm.contains(".tag = load i8, ptr "), "the entry unlock reads one byte: {llvm}");
-    assert!(llvm.contains(".some = icmp ne i8 "), "the entry unlock compares one byte: {llvm}");
-    assert!(llvm.lines().any(|line| line.contains(".present = zext i1 ") && line.ends_with(" to i32"))
-        && llvm.lines().any(|line| line.contains("call void @wf__table_unlock_entry(ptr ")
-            && line.contains(", i32 ")),
-        "the runtime receives its unchanged i32 presence argument: {llvm}");
+    assert!(
+        llvm.contains(&format!("{option} = type {{ i8, {payload} }}")),
+        "{llvm}"
+    );
+    assert!(
+        llvm.contains(&format!("{payload} = type {{ i8, i8, i8 }}")),
+        "{llvm}"
+    );
+    assert!(
+        llvm.contains(".tag = load i8, ptr "),
+        "the entry unlock reads one byte: {llvm}"
+    );
+    assert!(
+        llvm.contains(".some = icmp ne i8 "),
+        "the entry unlock compares one byte: {llvm}"
+    );
+    assert!(
+        llvm.lines()
+            .any(|line| line.contains(".present = zext i1 ") && line.ends_with(" to i32"))
+            && llvm.lines().any(
+                |line| line.contains("call void @wf__table_unlock_entry(ptr ")
+                    && line.contains(", i32 ")
+            ),
+        "the runtime receives its unchanged i32 presence argument: {llvm}"
+    );
     // The two WF calls share one monomorphized row body. Count runtime
     // calls, and trace each one's separate needs pointer within that body.
     let mut bounded_runtime_calls = 0;
     for body in llvm.split("\n}\n") {
-        for call in body.lines().filter(|line| line.contains("call i64 @wf__keyed_table_scan_within(")) {
+        for call in body
+            .lines()
+            .filter(|line| line.contains("call i64 @wf__keyed_table_scan_within("))
+        {
             bounded_runtime_calls += 1;
             let (_, arguments) = call.split_once("@wf__keyed_table_scan_within(").unwrap();
-            let needs = arguments.split(", ").nth(5).and_then(|arg| arg.strip_prefix("ptr "))
+            let needs = arguments
+                .split(", ")
+                .nth(5)
+                .and_then(|arg| arg.strip_prefix("ptr "))
                 .expect("the runtime's sixth argument is its separate needs pointer");
-            assert!(body.contains(&format!("{needs} = alloca i32, align 4")),
-                "the needs output has its unchanged i32 storage: {body}");
-            let loads = body.lines().filter_map(|line| {
-                line.trim().strip_suffix(&format!(" = load i32, ptr {needs}"))
-            }).collect::<Vec<_>>();
-            assert_eq!(loads.len(), 1, "each bounded runtime call reads its i32 needs output once: {body}");
-            assert!(body.contains(&format!(" = icmp eq i32 {}, 0", loads[0])),
-                "the bounded runtime call compares its separate i32 needs result: {body}");
+            assert!(
+                body.contains(&format!("{needs} = alloca i32, align 4")),
+                "the needs output has its unchanged i32 storage: {body}"
+            );
+            let loads = body
+                .lines()
+                .filter_map(|line| {
+                    line.trim()
+                        .strip_suffix(&format!(" = load i32, ptr {needs}"))
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                loads.len(),
+                1,
+                "each bounded runtime call reads its i32 needs output once: {body}"
+            );
+            assert!(
+                body.contains(&format!(" = icmp eq i32 {}, 0", loads[0])),
+                "the bounded runtime call compares its separate i32 needs result: {body}"
+            );
         }
     }
-    assert!(bounded_runtime_calls > 0, "the bounded scan runtime is exercised");
+    assert!(
+        bounded_runtime_calls > 0,
+        "the bounded scan runtime is exercised"
+    );
     // All four bytes belong to the slot. Dirtying the inactive payload of
     // None is semantically unobservable, but a stale four-byte tag reader
     // mistakes those nonzero neighbors for a present entry.
@@ -856,43 +924,69 @@ uint64_t wf_test_narrow_count(void *map, uint64_t offset, uint32_t width, uint64
     return wf__keyed_table_count(map, offset, width, none);
 }
 "#;
-    let observed = llvm.replace("call i64 @wf__keyed_table_count(", "call i64 @wf_test_narrow_count(");
+    let observed = llvm.replace(
+        "call i64 @wf__keyed_table_count(",
+        "call i64 @wf_test_narrow_count(",
+    );
     assert_ne!(observed, llvm);
     let observed = format!("{observed}\ndeclare i64 @wf_test_narrow_count(ptr, i64, i32, i64)\n");
     let output = compile_link_and_run(&observed, Some(observer), &[]);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
-    assert_eq!(output.stdout, b"D;", "the inactive neighboring bytes were dirtied: {output:?}");
+    assert_eq!(
+        output.stdout, b"D;",
+        "the inactive neighboring bytes were dirtied: {output:?}"
+    );
     // A representative wrong width must reach the intended count mismatch,
     // with no out-of-bounds read: this slot has exactly four initialized bytes.
     // The count reads an entry the block wrote by the width its map was made with.
-    let damaged = observed.lines().map(|line| {
-        if line.contains("call ptr @wf__map_new(") {
-            line.replace(", i64 0, i32 1, i64 0)", ", i64 0, i32 4, i64 0)")
-        } else {
-            line.to_owned()
-        }
-    }).collect::<Vec<_>>().join("\n");
+    let damaged = observed
+        .lines()
+        .map(|line| {
+            if line.contains("call ptr @wf__map_new(") {
+                line.replace(", i64 0, i32 1, i64 0)", ", i64 0, i32 4, i64 0)")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     assert_ne!(damaged, observed);
     let output = compile_link_and_run(&damaged, Some(observer), &[]);
-    assert_eq!(output.status.code(), Some(2), "the widened read sees inactive payload bytes: {output:?}");
+    assert_eq!(
+        output.status.code(),
+        Some(2),
+        "the widened read sees inactive payload bytes: {output:?}"
+    );
     assert_eq!(output.stdout, b"D;", "{output:?}");
     // Isolate the bounded scan's entry-width argument. Its runtime reads the
     // same dirty None before this hold is released; count stays correct.
     let mut scans = 0;
-    let damaged = observed.lines().map(|line| {
-        if line.contains("call i64 @wf__keyed_table_scan_within(") {
-            scans += 1;
-            let replacement = line.replace(", i64 0, i32 1, i64 0)", ", i64 0, i32 4, i64 0)");
-            assert_ne!(replacement, line, "the bounded scan's byte width was damaged");
-            replacement
-        } else {
-            line.to_owned()
-        }
-    }).collect::<Vec<_>>().join("\n");
-    assert_eq!(scans, bounded_runtime_calls,
-        "every bounded scan runtime call, shared by both WF call sites, has its entry width damaged");
+    let damaged = observed
+        .lines()
+        .map(|line| {
+            if line.contains("call i64 @wf__keyed_table_scan_within(") {
+                scans += 1;
+                let replacement = line.replace(", i64 0, i32 1, i64 0)", ", i64 0, i32 4, i64 0)");
+                assert_ne!(
+                    replacement, line,
+                    "the bounded scan's byte width was damaged"
+                );
+                replacement
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(
+        scans, bounded_runtime_calls,
+        "every bounded scan runtime call, shared by both WF call sites, has its entry width damaged"
+    );
     let output = compile_link_and_run(&damaged, Some(observer), &[]);
-    assert_eq!(output.status.code(), Some(7),
-        "the widened bounded scan includes the inactive None as a second key: {output:?}");
+    assert_eq!(
+        output.status.code(),
+        Some(7),
+        "the widened bounded scan includes the inactive None as a second key: {output:?}"
+    );
     assert_eq!(output.stdout, b"D;", "{output:?}");
 }

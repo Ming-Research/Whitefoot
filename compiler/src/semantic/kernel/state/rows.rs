@@ -79,7 +79,15 @@ impl StorageRow {
         ];
         const SPLIT: &[MeasureAfter] = &[
             length(0, &[(Term::Argument(1), 1)], 0),
-            length(2, &[(Term::Length(2), 1), (Term::Length(0), 1), (Term::Argument(1), -1)], 0),
+            length(
+                2,
+                &[
+                    (Term::Length(2), 1),
+                    (Term::Length(0), 1),
+                    (Term::Argument(1), -1),
+                ],
+                0,
+            ),
         ];
         const CLEARED: &[MeasureAfter] = &[length(0, &[], 0)];
         const GROWN: &[MeasureAfter] = &[MeasureAfter {
@@ -177,7 +185,11 @@ pub(crate) enum GivenResult {
     /// The element at every index is the argument of this position. Its
     /// storage is a box's content where `boxed`, and an element of segments
     /// takes two subscripts.
-    Filled { argument: usize, boxed: bool, segments: bool },
+    Filled {
+        argument: usize,
+        boxed: bool,
+        segments: bool,
+    },
     /// The `Some` a close of a shared object returns holds the object's state.
     ClosedState,
 }
@@ -229,14 +241,21 @@ impl GivenResult {
         match (self, path) {
             (Self::Content, [Step::Deref, rest @ ..]) => Some(rest),
             (Self::Elements, [Step::Index(_), ..]) => Some(path),
-            (Self::Filled { boxed, segments, .. }, _) => {
+            (
+                Self::Filled {
+                    boxed, segments, ..
+                },
+                _,
+            ) => {
                 let path = match path {
                     [Step::Deref, rest @ ..] if boxed => rest,
                     _ if boxed => return None,
                     _ => path,
                 };
                 match path {
-                    [Step::Index(_) | Step::All, Step::Index(_), rest @ ..] if segments => Some(rest),
+                    [Step::Index(_) | Step::All, Step::Index(_), rest @ ..] if segments => {
+                        Some(rest)
+                    }
                     [Step::Index(_), rest @ ..] if !segments => Some(rest),
                     _ => None,
                 }

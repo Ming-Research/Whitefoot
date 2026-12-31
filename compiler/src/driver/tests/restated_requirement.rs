@@ -334,12 +334,8 @@ fn across_modules(header: &str, sibling: Option<&str>, callee: &str) -> (String,
         ];
         records.extend(sibling.map(|text| ("other.wf", text.as_bytes())));
         let inputs = super::module_inputs(&graph, &records);
-        crate::driver::check_module_program(
-            &graph,
-            &inputs,
-            CompilerLimits::default(),
-        )
-        .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
+        crate::driver::check_module_program(&graph, &inputs, CompilerLimits::default())
+            .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
     };
     let rejection = verdict(&[]);
     assert!(
@@ -430,12 +426,8 @@ fn public_caller(row: &str, body: &str) -> (String, Option<String>) {
             ("main.wf", MAIN.as_bytes()),
         ];
         let inputs = super::module_inputs(&graph, &records);
-        crate::driver::check_module_program(
-            &graph,
-            &inputs,
-            CompilerLimits::default(),
-        )
-        .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
+        crate::driver::check_module_program(&graph, &inputs, CompilerLimits::default())
+            .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
     };
     let rejection = verdict(&[]);
     assert!(
@@ -535,7 +527,12 @@ fn a_restatement_does_not_redeclare_a_result_binder_beside_a_routed_clause() {
 /// lists in that record and in its definition.
 #[track_caller]
 fn public_caller_elsewhere(header: &str, generics: [&str; 2]) -> (String, Option<String>) {
-    public_caller_of(header, generics, [("result: unit", ""); 2], "  return unit;\n")
+    public_caller_of(
+        header,
+        generics,
+        [("result: unit", ""); 2],
+        "  return unit;\n",
+    )
 }
 
 /// [`public_caller_elsewhere`], where `signatures` are the result and the
@@ -591,12 +588,8 @@ fn public_caller_of(
             ("main.wf", MAIN.as_bytes()),
         ];
         let inputs = super::module_inputs(&graph, &records);
-        crate::driver::check_module_program(
-            &graph,
-            &inputs,
-            CompilerLimits::default(),
-        )
-        .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
+        crate::driver::check_module_program(&graph, &inputs, CompilerLimits::default())
+            .map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned())
     };
     let rejection = verdict(&[]);
     assert!(
@@ -655,13 +648,20 @@ fn a_restatement_binding_a_variable_of_a_route_binders_name_is_accepted() {
 /// definition too.
 #[test]
 fn a_restatement_in_a_public_caller_does_not_redeclare_a_route_binder_of_its_interface() {
-    let returns = "  if n < 1_u64 {\n    return Some<u64>(value: 0_u64);\n  }\n  return None<u64>();\n";
+    let returns =
+        "  if n < 1_u64 {\n    return Some<u64>(value: 0_u64);\n  }\n  return None<u64>();\n";
     never_wrong(public_caller_of(
         "",
         ["", ""],
         [
-            ("result: Option<u64>", "ensures when Some(value: d3): d3 < 4_u64;"),
-            ("result: Option<u64>", "ensures when Some(value: w): w < 4_u64;"),
+            (
+                "result: Option<u64>",
+                "ensures when Some(value: d3): d3 < 4_u64;",
+            ),
+            (
+                "result: Option<u64>",
+                "ensures when Some(value: w): w < 4_u64;",
+            ),
         ],
         returns,
     ));
@@ -734,7 +734,10 @@ fn a_field_passed_is_offered_in_no_clause() {
     for callee in [short, sum_callee()] {
         let body = "  need(v: v, n: s.limit);\n";
         let signature = "s: Limits, v: &[u64]) -> result: unit pure";
-        let rejection = said(&format!("{limits}{callee}{}{MAIN}", relay(signature, &[], body)));
+        let rejection = said(&format!(
+            "{limits}{callee}{}{MAIN}",
+            relay(signature, &[], body)
+        ));
         assert!(rejection.contains("REL-6"), "{rejection}");
         assert!(!rejection.contains("add `requires"), "{rejection}");
         assert!(offered(&rejection).is_none(), "{rejection}");

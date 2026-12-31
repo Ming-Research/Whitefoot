@@ -20,10 +20,9 @@
 use super::{IrBlockId, IrValueId};
 use crate::NodePath;
 use crate::semantic::model::{
-    BindingId, CheckedCallContract, CheckedEffects, CheckedLoopId,
-    CheckedMeasure, CheckedMode, CheckedOwnedTakeCleanup, CheckedProjectedDrop,
-    CheckedSourceProof, CheckedTargetDomainObligation, CheckedType, CheckedValue, FunctionId,
-    NominalId,
+    BindingId, CheckedCallContract, CheckedEffects, CheckedLoopId, CheckedMeasure, CheckedMode,
+    CheckedOwnedTakeCleanup, CheckedProjectedDrop, CheckedSourceProof,
+    CheckedTargetDomainObligation, CheckedType, CheckedValue, FunctionId, NominalId,
 };
 use crate::semantic::{CheckedPlaceRoot, CheckedPlaces};
 
@@ -319,10 +318,11 @@ impl IrAnalysisTables {
             .and_then(|block| self.loops.get(&block))
             .and_then(|inputs| inputs.binder);
         match (binder, role.of) {
-            (Some(binder), IrParameterOf::Content(root)) => self
-                .roots
-                .get(root.index())
-                .is_some_and(|root| root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binder))),
+            (Some(binder), IrParameterOf::Content(root)) => {
+                self.roots.get(root.index()).is_some_and(|root| {
+                    root.key == IrRootKey::Storage(CheckedPlaceRoot::Binding(binder))
+                })
+            }
             _ => false,
         }
     }
@@ -395,7 +395,10 @@ pub enum IrProof {
     /// One requirement of the function, holding at entry [REL-3].
     Requirement { ordinal: u32 },
     /// One written invariant of a loop, at its header [REL-3].
-    LoopInvariant { loop_id: CheckedLoopId, ordinal: u32 },
+    LoopInvariant {
+        loop_id: CheckedLoopId,
+        ordinal: u32,
+    },
     /// One local invariant and its `use` steps [REL-3, PRF-1].
     SourceProof(Box<CheckedSourceProof>),
     /// One postcondition relation, owed at this return [REL-6]. The value is
@@ -456,7 +459,10 @@ pub enum IrAnalysisInstruction {
         written_places: CheckedPlaces,
     },
     /// A literal checked value that is not a scalar constant.
-    Literal { result: IrValueId, value: CheckedValue },
+    Literal {
+        result: IrValueId,
+        value: CheckedValue,
+    },
     /// A commit of `value` into a place [SET-1].
     Write {
         place: IrPlaceId,
@@ -585,7 +591,8 @@ pub enum IrAnalysisInstruction {
     /// A range split of a counted loop [PAR-2] in place of the loop, whose
     /// blocks are the synthesized chunk `chunk` of the expanded function: the
     /// chunk runs from `lower` to `upper` over the contents of `captures` and,
-    /// for a reduction, the content of `accumulator`, and keeps the cells of
+    /// for a reduction, the content of `accumulator`. `replaced` are the
+    /// captures whose whole storage the loop may write. It keeps the cells of
     /// the run each of `indexed` names private to each leaf. `result` is the
     /// reduction's value or the map's token; each root the loop carries gets
     /// a new content. Only the expanded phase holds it.
@@ -595,6 +602,7 @@ pub enum IrAnalysisInstruction {
         lower: IrValueId,
         upper: IrValueId,
         captures: Vec<IrRootId>,
+        replaced: Vec<IrRootId>,
         accumulator: Option<IrRootId>,
         new_contents: Vec<IrNewContent>,
         indexed: Vec<IrIndexedRun>,
@@ -664,7 +672,10 @@ pub enum IrAtomicStep {
     Drops { targets: Vec<IrRootId> },
     /// A map unit's table, read from the state its hold gave its root, and
     /// how the statement takes it.
-    Table { unit: IrAtomicUnit, take: IrTableTake },
+    Table {
+        unit: IrAtomicUnit,
+        take: IrTableTake,
+    },
 }
 
 /// How an atomic statement takes a map unit [SHARE-3].
@@ -777,10 +788,12 @@ impl IrAnalysisInstruction {
     /// a release ends are not among them.
     pub(crate) fn written_places(&self) -> impl Iterator<Item = &CheckedPlaces> {
         let (own, call) = match self {
-            Self::Write { written_places, .. } | Self::Take { written_places, .. } => (Some(written_places), None),
-            Self::Call { call, .. } | Self::ContextStart { call, .. } | Self::GuardedCall { call, .. } => {
-                (None, Some(call))
+            Self::Write { written_places, .. } | Self::Take { written_places, .. } => {
+                (Some(written_places), None)
             }
+            Self::Call { call, .. }
+            | Self::ContextStart { call, .. }
+            | Self::GuardedCall { call, .. } => (None, Some(call)),
             _ => (None, None),
         };
         let passed = call
@@ -788,7 +801,9 @@ impl IrAnalysisInstruction {
             .flat_map(|call| &call.arguments)
             .filter_map(|argument| argument.reference.as_ref())
             .map(|reference| &reference.written_places);
-        own.into_iter().chain(passed).filter(|places| !places.is_empty())
+        own.into_iter()
+            .chain(passed)
+            .filter(|places| !places.is_empty())
     }
 
     /// Every value the instruction defines, contents included.
@@ -970,10 +985,14 @@ impl IrAnalysisInstruction {
                 | IrProof::Separation { .. },
             ) => Vec::new(),
             Self::Write { value, .. } | Self::Rebind { value, .. } => vec![value],
-            Self::Call { call, .. } | Self::ContextStart { call, .. } => {
-                call.arguments.iter().map(|argument| &argument.value).collect()
-            }
-            Self::GuardedCall { condition, call, .. } => std::iter::once(condition)
+            Self::Call { call, .. } | Self::ContextStart { call, .. } => call
+                .arguments
+                .iter()
+                .map(|argument| &argument.value)
+                .collect(),
+            Self::GuardedCall {
+                condition, call, ..
+            } => std::iter::once(condition)
                 .chain(call.arguments.iter().map(|argument| &argument.value))
                 .collect(),
             Self::ContextAwait { start, .. } => vec![start],
@@ -1023,8 +1042,14 @@ impl IrAnalysisInstruction {
                 .iter_mut()
                 .map(|argument| &mut argument.value)
                 .collect(),
-            Self::GuardedCall { condition, call, .. } => std::iter::once(condition)
-                .chain(call.arguments.iter_mut().map(|argument| &mut argument.value))
+            Self::GuardedCall {
+                condition, call, ..
+            } => std::iter::once(condition)
+                .chain(
+                    call.arguments
+                        .iter_mut()
+                        .map(|argument| &mut argument.value),
+                )
                 .collect(),
             Self::ContextAwait { start, .. } => vec![start],
             Self::LoopSplit { lower, upper, .. } => vec![lower, upper],

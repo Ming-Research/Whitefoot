@@ -196,13 +196,16 @@ fn assert_split_with_table_slots(module: &str, base: &str, arms: usize, table_sl
         let targets = entries
             .iter()
             .map(|entry| {
-                entry.strip_prefix(&prefix)
+                entry
+                    .strip_prefix(&prefix)
                     .and_then(|arm| arm.parse::<usize>().ok())
                     .expect("every tag slot names an arm of this split")
             })
             .collect::<Vec<_>>();
-        assert!(targets.iter().all(|arm| *arm < arms)
-            && (0..arms).all(|arm| targets.contains(&arm)), "{table}");
+        assert!(
+            targets.iter().all(|arm| *arm < arms) && (0..arms).all(|arm| targets.contains(&arm)),
+            "{table}"
+        );
     }
     assert!(
         dispatch.contains(&format!("musttail call {convention}")),
@@ -1119,13 +1122,20 @@ fn a_two_variant_tag_indexes_the_handler_table_unsigned() {
 fn high_tag_program(high: u32) -> crate::IrProgram {
     super::system::with_ir(PARITY_TABLE.as_bytes(), |original| {
         let mut program = original.clone();
-        let id = program.nominals.iter().find(|n| n.name() == "Parity").unwrap().id();
+        let id = program
+            .nominals
+            .iter()
+            .find(|n| n.name() == "Parity")
+            .unwrap()
+            .id();
         let nominal = &mut program.nominals[id.index()];
         nominal.kind = crate::IrNominalKind::Enum {
-            variants: (0..=high).map(|tag| crate::IrVariant {
-                tag,
-                fields: Vec::new(),
-            }).collect(),
+            variants: (0..=high)
+                .map(|tag| crate::IrVariant {
+                    tag,
+                    fields: Vec::new(),
+                })
+                .collect(),
         };
         // OP-9 remains four bytes for every tag-only enum with >2 variants.
         program.nominal_ceilings[id.index()] = crate::IrLayoutCeiling {
@@ -1137,7 +1147,10 @@ fn high_tag_program(high: u32) -> crate::IrProgram {
             for block in &mut function.blocks {
                 for instruction in &mut block.instructions {
                     if let crate::IrInstruction::Define {
-                        operation: crate::IrOperation::ConstructEnum { nominal, variant, .. },
+                        operation:
+                            crate::IrOperation::ConstructEnum {
+                                nominal, variant, ..
+                            },
                         ..
                     } = instruction
                         && *nominal == id
@@ -1146,17 +1159,21 @@ fn high_tag_program(high: u32) -> crate::IrProgram {
                     }
                 }
                 if let crate::IrTerminator::Match {
-                    enum_type: crate::IrEnumType::Nominal(matched), targets, ..
+                    enum_type: crate::IrEnumType::Nominal(matched),
+                    targets,
+                    ..
                 } = &mut block.terminator
                     && *matched == id
                 {
                     assert_eq!(targets.len(), 2, "the source has two exhaustive arms");
                     let even = targets.iter().find(|t| t.tag == 0).unwrap().block;
                     let odd = targets.iter().find(|t| t.tag == 1).unwrap().block;
-                    *targets = (0..=high).map(|tag| crate::IrMatchTarget {
-                        tag,
-                        block: if tag == high { odd } else { even },
-                    }).collect();
+                    *targets = (0..=high)
+                        .map(|tag| crate::IrMatchTarget {
+                            tag,
+                            block: if tag == high { odd } else { even },
+                        })
+                        .collect();
                 }
             }
         }
@@ -1171,16 +1188,28 @@ fn high_tags_keep_their_bits_through_construction_storage_match_and_dispatch() {
         let mut module = crate::emit_llvm(&program).expect("dense high-tag enums emit");
         // Direct IR emission has the callable ABI; executable builds add
         // their selected entry's launcher after emission.
-        module.append(crate::driver::launcher::render(&program, "main")
-            .expect("the high-tag fixture's main has an executable launcher"))
+        module
+            .append(
+                crate::driver::launcher::render(&program, "main")
+                    .expect("the high-tag fixture's main has an executable launcher"),
+            )
             .expect("the launcher module appends");
         let module = module.into_string();
         let slots = usize::try_from(high).unwrap() + 1;
         assert_split_with_table_slots(&module, "wf_run", 2, slots);
-        let table = module.lines().find(|line| line.starts_with("@wf_run.dispatch.table = "))
+        let table = module
+            .lines()
+            .find(|line| line.starts_with("@wf_run.dispatch.table = "))
             .expect("the high-tag handler table is emitted");
-        assert_eq!(table.matches("ptr @wf_run.arm.0").count(), slots - 1, "{table}");
-        assert!(table.contains("ptr @wf_run.arm.1]"), "the highest tag selects Odd: {table}");
+        assert_eq!(
+            table.matches("ptr @wf_run.arm.0").count(),
+            slots - 1,
+            "{table}"
+        );
+        assert!(
+            table.contains("ptr @wf_run.arm.1]"),
+            "the highest tag selects Odd: {table}"
+        );
         let dispatch = definition(&module, "wf_run.dispatch");
         assert!(dispatch.contains(&format!("zext i{width} ")), "{dispatch}");
         assert!(!dispatch.contains(&format!("sext i{width} ")), "{dispatch}");
@@ -1193,14 +1222,19 @@ fn high_tags_keep_their_bits_through_construction_storage_match_and_dispatch() {
         assert!(kind.contains(&format!("i{width} {high}, label")), "{kind}");
         for (name, predicate) in [("same_parity", "eq"), ("different_parity", "ne")] {
             let body = emitted_body(&module, name);
-            assert!(body.contains(&format!("icmp {predicate} i{width} ")), "{body}");
+            assert!(
+                body.contains(&format!("icmp {predicate} i{width} ")),
+                "{body}"
+            );
         }
         // Only the 129-variant module is sent to clang. The 32769-variant
         // module has emission assertions, avoiding a large native build while
         // detecting truncation and signed table indexing at the i16 boundary.
         if high == 128 {
-            assert!(definition(&module, "wf__main_body").contains("wf_main"),
-                "the executable launcher invokes the mutated fixture's main");
+            assert!(
+                definition(&module, "wf__main_body").contains("wf_main"),
+                "the executable launcher invokes the mutated fixture's main"
+            );
             let output = compile_and_run(&module);
             assert_eq!(output.status.code(), Some(0), "{output:?}");
         }
@@ -1325,7 +1359,9 @@ fn the_host_text_leaves_out_the_dispatch_ledger() {
     .expect("the loop compiles");
     let ledger = super::assert_host_text_omits_only_ledger_lines(&module);
     assert!(
-        module.as_str().contains(&format!("{}wf_run: keeps ", crate::DISPATCH_LEDGER_PREFIX)),
+        module
+            .as_str()
+            .contains(&format!("{}wf_run: keeps ", crate::DISPATCH_LEDGER_PREFIX)),
         "the complete text keeps the dispatch ledger: {}",
         module.as_str()
     );
@@ -1517,35 +1553,34 @@ fn main() -> status: ExitStatus pure {
 }
 "#;
 
-/// Whether any part of a split loop loads a pointer out of a pointer
-/// parameter it receives, as reloading a box's referent does.
+/// Every ordinary load of a Box owner carries its storage-role access tag.
 fn some_part_reloads_a_box(module: &str, base: &str, arms: usize) -> bool {
+    let owner = module
+        .lines()
+        .find_map(|line| {
+            let (id, value) = line.split_once(" = ")?;
+            value.starts_with(r#"!{!"Box owner","#).then_some(id)
+        })
+        .expect("Box owner metadata type");
+    let access = format!("!{{{owner}, {owner}, i64 0}}");
+    let tag = module
+        .lines()
+        .find_map(|line| {
+            let (id, value) = line.split_once(" = ")?;
+            (value == access).then_some(id)
+        })
+        .expect("Box owner metadata access tag");
     let mut symbols = vec![format!("{base}.dispatch")];
     symbols.extend((0..arms).map(|arm| format!("{base}.arm.{arm}")));
     symbols.iter().any(|symbol| {
-        let part = definition(module, symbol);
-        let header = part.lines().next().expect("a definition header");
-        // A reference reaches a part as a parameter or, past the registers,
-        // as a value its prelude loads from the shared frame.
-        let parameters = header
-            .split(", ")
-            .filter(|parameter| parameter.contains("ptr"))
-            .filter_map(|parameter| parameter.rsplit(' ').next())
-            .map(|name| name.trim_end_matches(')').trim_end_matches(" {"));
-        let spilled = part.lines().filter_map(|line| {
-            line.trim()
-                .split_once(" = load ptr, ptr %wf.slot.")
-                .map(|(name, _)| name)
-        });
-        parameters.chain(spilled).any(|name| {
-            let load = format!("load ptr, ptr {name}");
-            part.lines().any(|line| {
-                line.trim()
-                    .split_once(" = ")
-                    .is_some_and(|(_, instruction)| {
-                        instruction.split(", !tbaa !").next() == Some(load.as_str())
-                    })
-            })
+        definition(module, symbol).lines().any(|line| {
+            let Some((_, instruction)) = line.split_once(" = ") else {
+                return false;
+            };
+            instruction.starts_with("load ptr, ptr ")
+                && instruction
+                    .split(", ")
+                    .any(|operand| operand.strip_prefix("!tbaa ") == Some(tag))
         })
     })
 }
@@ -1962,23 +1997,14 @@ fn a_reference_formed_from_a_parameter_before_the_loop_is_projected_once() {
 
 #[test]
 fn a_reference_to_a_local_owner_is_projected_once() {
-    // `owner` lives in the function's frame and `regs` is its address, so no
-    // part receives the reference as a parameter and `some_part_reloads_a_box`
-    // cannot see a load through it. The arms return from inside the loop, where
-    // the function drops `owner`; that drop frees the box and is no reload.
-    // Every ordinary load of the owner's box carries the box-owner tag, so the
-    // arms must hold none: they receive the box's projection the enclosing
-    // function formed.
+    // The reference names the local owner through the shared frame. The
+    // enclosing function projects its Box once, before dispatch.
     let source = LOCAL_REFERENCE.replace("NAME", "owned");
     let module = emit(source.as_bytes());
     assert_split(&module, "wf_owned", 4);
-    let reloads: Vec<&str> = (0..4)
-        .flat_map(|arm| definition(&module, &format!("wf_owned.arm.{arm}")).lines())
-        .filter(|line| line.contains("= load ptr, ptr ") && line.contains("!tbaa"))
-        .collect();
     assert!(
-        reloads.is_empty(),
-        "no arm loads the owner's box again: {reloads:?}\n{module}"
+        !some_part_reloads_a_box(&module, "wf_owned", 4),
+        "no arm loads the owner's box again: {module}"
     );
     let output = compile_and_run(&module);
     assert!(output.status.success(), "{output:?}");
@@ -2019,21 +2045,34 @@ fn a_reference_formed_before_the_loop_is_reloaded_when_an_arm_replaces_its_box()
 fn a_reference_to_a_local_owner_is_reloaded_when_an_arm_replaces_its_box() {
     // The owner is in the function's frame and `regs` is its address; the
     // `Dec` arm replaces the owner's box through `regs`. The arms that read
-    // the length afterwards must load the owner's box again, which an
-    // ordinary load of it (the tag `!tbaa`) shows, and the result must be that
+    // the length afterwards must load the owner's box again, which the Box
+    // owner access tag shows, and the result must be that
     // of the second box.
     let module = emit(replacing_reference(LOCAL_REFERENCE).as_bytes());
     assert_split(&module, "wf_swapped", 4);
-    let reloads = (0..4)
-        .flat_map(|arm| definition(&module, &format!("wf_swapped.arm.{arm}")).lines())
-        .filter(|line| line.contains("= load ptr, ptr ") && line.contains("!tbaa"))
-        .count();
     assert!(
-        reloads > 0,
+        some_part_reloads_a_box(&module, "wf_swapped", 4),
         "an arm loads the owner's box an arm replaces: {module}"
     );
     let output = compile_and_run(&module);
     assert!(output.status.success(), "{output:?}");
+}
+
+#[test]
+fn preserve_none_dispatch_has_no_conflicting_callee_saved_register_contract() {
+    if !cfg!(target_arch = "x86_64") || host_convention().0.is_empty() {
+        return;
+    }
+    let module = emit(replacing_reference(LOCAL_REFERENCE).as_bytes());
+    assert_split(&module, "wf_swapped", 4);
+    assert!(
+        module.contains("musttail call preserve_nonecc "),
+        "the generated dispatch must exercise this convention"
+    );
+    assert!(
+        !module.contains("no_callee_saved_registers"),
+        "the generated dispatch must not combine preserve_none with the former register attribute"
+    );
 }
 
 #[test]
@@ -2501,24 +2540,38 @@ fn handler_words_preserve_copies_replacements_tags_and_four_byte_alignment() {
             .find(|n| n.name() == "Cell")
             .unwrap();
         let layout = crate::target::union_enum_layout(target, selected, cell.id()).unwrap();
-        assert_eq!((layout.size(), layout.handler_offset(), layout.handler_alignment()),
-            (16, Some(8), Some(4)));
+        assert_eq!(
+            (
+                layout.size(),
+                layout.handler_offset(),
+                layout.handler_alignment()
+            ),
+            (16, Some(8), Some(4))
+        );
         // The same shape with exactly two payload variants has OP-9 ceiling
         // 20 rather than 28, and still admits one word in a 16-byte value.
         // This is a layout-only nominal probe; no altered function is emitted.
         let mut halo_two = selected.clone().into_owned();
-        if let crate::IrNominalKind::Enum { variants } = &mut halo_two.nominals[cell.id().index()].kind {
+        if let crate::IrNominalKind::Enum { variants } =
+            &mut halo_two.nominals[cell.id().index()].kind
+        {
             variants.truncate(2);
         }
         halo_two.nominal_ceilings[cell.id().index()] = crate::IrLayoutCeiling {
-            size: crate::IrLayoutMagnitude::Finite(20), align: 4,
+            size: crate::IrLayoutMagnitude::Finite(20),
+            align: 4,
             stride: crate::IrLayoutMagnitude::Finite(20),
         };
         let two = crate::target::union_enum_layout(target, &halo_two, cell.id()).unwrap();
-        assert_eq!((two.size(), two.handler_offset(), two.handler_alignment()),
-            (16, Some(8), Some(4)));
+        assert_eq!(
+            (two.size(), two.handler_offset(), two.handler_alignment()),
+            (16, Some(8), Some(4))
+        );
         assert!(crate::target::threaded_enum_fits(target, &halo_two, cell.id()).unwrap());
-        (format!("wf.t.{}", cell.link_name()), super::payload_enums::enum_layout_probes(selected))
+        (
+            format!("wf.t.{}", cell.link_name()),
+            super::payload_enums::enum_layout_probes(selected),
+        )
     });
     let module = emit(HANDLER_CELLS);
     assert_handler_load(&module, "wf_run", 8, 4);
@@ -2527,7 +2580,14 @@ fn handler_words_preserve_copies_replacements_tags_and_four_byte_alignment() {
         made.contains("store ptr @wf_run.arm.0,") && made.contains(", align 4"),
         "{made}"
     );
-    let fields = [(0, "i8"), (1, "i8"), (2, "i8"), (3, "i8"), (4, "i32"), (8, "ptr")];
+    let fields = [
+        (0, "i8"),
+        (1, "i8"),
+        (2, "i8"),
+        (3, "i8"),
+        (4, "i32"),
+        (8, "ptr"),
+    ];
     // Incoming and local copies preserve every typed interval and handler word.
     let copied = emitted_body(&module, "copy_cell");
     super::layout_transfers::assert_typed_transfer(copied, &fields);
@@ -2586,11 +2646,20 @@ fn handler_words_preserve_copies_replacements_tags_and_four_byte_alignment() {
         "{main}"
     );
     let tag = emitted_body(&module, "tag");
-    assert!(tag.contains("load i8") && tag.contains("switch i8"), "{tag}");
-    assert!(!tag.contains("load ptr"), "an ordinary match reads only the tag: {tag}");
-    assert!(module.contains(&format!(
-        "%{ty} = type {{ i8, [7 x i8], [8 x i8], [0 x i8], [0 x %{ty}.v0] }}"
-    )), "{module}");
+    assert!(
+        tag.contains("load i8") && tag.contains("switch i8"),
+        "{tag}"
+    );
+    assert!(
+        !tag.contains("load ptr"),
+        "an ordinary match reads only the tag: {tag}"
+    );
+    assert!(
+        module.contains(&format!(
+            "%{ty} = type {{ i8, [7 x i8], [8 x i8], [0 x i8], [0 x %{ty}.v0] }}"
+        )),
+        "{module}"
+    );
     // Fixed layout constants plus LLVM DataLayout and the program's result
     // distinguish a coherent wrong layout from the approved representation.
     probes.insert(ty.clone(), (16, 4));

@@ -174,7 +174,7 @@ void *wf__table_held_entry(void *table, const unsigned char *key, uint64_t lengt
 void wf__table_held_entries(void *table, const wf_key_set *set, struct wf_table_selection *out) {
     wf_cmap *map = table;
     if (map->whole_hold == NULL)
-        abort(); /* Mutable selections require the enclosing whole hold. */
+        wf_cmap_refuse("concurrent map entry selections require a whole hold");
     out->base = map->whole_hold;
     out->first = wf_cmap_hold_keys(map->whole_hold, set);
 }
@@ -211,7 +211,7 @@ uint64_t wf__keyed_table_release_reserve(void *table) { return wf_cmap_release_r
 void wf__keyed_table_free(void *table) {
     wf_cmap *map = (wf_cmap *)table;
     if (__atomic_load_n(&map->watch.count, __ATOMIC_RELAXED) != 0u)
-        abort();
+        wf_cmap_refuse("concurrent map freed with a registered watch");
     wf_cmap_destroy(map);
 }
 

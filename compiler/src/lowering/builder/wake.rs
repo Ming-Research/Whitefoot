@@ -184,8 +184,7 @@ fn field_path(
             binding: read,
             consume_root: false,
             ..
-        } if expression.scope != 0 =>
-        {
+        } if expression.scope != 0 => {
             let argument = argument(scopes, expression.scope, *read)?;
             if argument.mode != CheckedMode::Own {
                 return None;
@@ -349,7 +348,9 @@ fn wake_side<'program, 'guard, S: WakeScope<'program> + ?Sized>(
             binding: local,
             consume_root: false,
             ..
-        } if expression.scope == 0 && !targets.contains(local) => scope.captured_scalar(*local, ty)?,
+        } if expression.scope == 0 && !targets.contains(local) => {
+            scope.captured_scalar(*local, ty)?
+        }
         _ => false,
     };
     Ok(if captured {
@@ -426,7 +427,15 @@ fn wake_condition<'program: 'guard, 'guard, S: WakeScope<'program> + ?Sized>(
             if argument.mode != CheckedMode::Own {
                 return Ok(Condition::True);
             }
-            wake_condition(scope, argument.actual, positive, binding, targets, scopes, active)
+            wake_condition(
+                scope,
+                argument.actual,
+                positive,
+                binding,
+                targets,
+                scopes,
+                active,
+            )
         }
         CheckedExpression::UserCall {
             function,
@@ -607,7 +616,11 @@ fn wake_condition<'program: 'guard, 'guard, S: WakeScope<'program> + ?Sized>(
 /// The condition over the object target `binding` among the statement's
 /// `targets` that `guard` implies, with at most the atoms the runtime
 /// checks; `True` when it implies none.
-pub(in crate::lowering) fn guard_condition<'program: 'guard, 'guard, S: WakeScope<'program> + ?Sized>(
+pub(in crate::lowering) fn guard_condition<
+    'program: 'guard,
+    'guard,
+    S: WakeScope<'program> + ?Sized,
+>(
     scope: &S,
     guard: &'guard CheckedExpression,
     binding: BindingId,
@@ -679,12 +692,18 @@ mod tests {
             Condition::Or(vec![atom(2), Condition::True]),
         ]);
         let flat = simplified(nested);
-        assert!(matches!(&flat, Condition::And(parts) if parts.len() == 2), "{flat:?}");
+        assert!(
+            matches!(&flat, Condition::And(parts) if parts.len() == 2),
+            "{flat:?}"
+        );
         assert_eq!(atoms(&flat), 2);
         assert!(matches!(
             simplified(Condition::Or(vec![Condition::True, atom(0)])),
             Condition::True
         ));
-        assert!(matches!(simplified(Condition::And(vec![atom(3)])), Condition::Atom(_)));
+        assert!(matches!(
+            simplified(Condition::And(vec![atom(3)])),
+            Condition::Atom(_)
+        ));
     }
 }

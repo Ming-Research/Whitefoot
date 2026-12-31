@@ -1,5 +1,5 @@
 //! The records of one checked function's mandatory obligations
-//! (`design/compiler/acceptance-records.md`).
+//! (`design/decisions/compiler/checker/acceptance-records.md`).
 //!
 //! The walk reads only what the checker admitted into the function: every
 //! requirement place, statement and expression, each classified by an
@@ -8,13 +8,12 @@
 //! and of its reachability, which is what makes a judgment the engine skips a
 //! rejection instead of an acceptance.
 
-use super::super::obligations::ObligationFamily;
 use super::super::model::{
-    CheckedContainerRoot,
-    CheckedConversionMode, CheckedExpression, CheckedFunction, CheckedLoopId, CheckedLoopInvariant,
-    CheckedPlaceStep, CheckedRangeElementPlace, CheckedRangeSource,
+    CheckedContainerRoot, CheckedConversionMode, CheckedExpression, CheckedFunction, CheckedLoopId,
+    CheckedLoopInvariant, CheckedPlaceStep, CheckedRangeElementPlace, CheckedRangeSource,
     CheckedSeparationOccasion, CheckedSetTarget, CheckedStatement,
 };
+use super::super::obligations::ObligationFamily;
 use super::super::obligations::{ObligationRecord, ObligationSubject};
 use super::{CheckStop, CheckedFunctionInventory};
 use crate::semantic::check::TypeContext;

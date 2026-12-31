@@ -1,6 +1,6 @@
 use crate::semantic::check::CheckContext;
-use crate::semantic::check::FunctionContext;
 use crate::semantic::check::DeclarationInventory;
+use crate::semantic::check::FunctionContext;
 use std::collections::HashMap;
 use std::sync::Arc;
 

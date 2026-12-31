@@ -6,8 +6,8 @@
 
 use super::module_inputs;
 use crate::driver::{
-    ModuleEntry, compile_selected, composition_inputs, entry_selection,
-    require_module_verdicts, with_library_records,
+    ModuleEntry, compile_selected, composition_inputs, entry_selection, require_module_verdicts,
+    with_library_records,
 };
 use crate::{CompilerLimits, LOCK_LEDGER_PREFIX, OverlapLowering, SourceInput};
 
@@ -34,10 +34,17 @@ fn compile_in_a_late_module(source: &str, interface: &str, overlap: OverlapLower
     let front = None;
     require_module_verdicts(&graph, &inputs, &modules, limits, front)
         .unwrap_or_else(|failure| panic!("each module is accepted: {failure}"));
-    compile_selected(&selected, Some(graph.modules()), limits, overlap, &selection, front)
-        .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
-        .module
-        .into_string()
+    compile_selected(
+        &selected,
+        Some(graph.modules()),
+        limits,
+        overlap,
+        &selection,
+        front,
+    )
+    .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
+    .module
+    .into_string()
 }
 
 /// The names of the locks of the statement in `function`, in the order taken,
@@ -54,28 +61,52 @@ fn locks<'text>(text: &'text str, function: &str) -> Vec<&'text str> {
 /// of that slot. State address calculations can occur in a different order.
 fn handle_load<'a>(before: &'a str, parameter: &str) -> (usize, &'a str) {
     let store = format!("store ptr {parameter}, ptr ");
-    let slot = before.lines()
+    let slot = before
+        .lines()
         .find_map(|line| line.trim().strip_prefix(&store))
         .expect("the handle has a backing slot")
-        .split(',').next().unwrap();
-    before.lines().enumerate().find_map(|(position, line)| {
-        let (value, address) = line.trim().split_once(" = load ptr, ptr ")?;
-        (address.split(',').next() == Some(slot)).then_some((position, value))
-    }).unwrap_or_else(|| panic!("no handle read from {slot} in {before}"))
+        .split(',')
+        .next()
+        .unwrap();
+    before
+        .lines()
+        .enumerate()
+        .find_map(|(position, line)| {
+            let (value, address) = line.trim().split_once(" = load ptr, ptr ")?;
+            (address.split(',').next() == Some(slot)).then_some((position, value))
+        })
+        .unwrap_or_else(|| panic!("no handle read from {slot} in {before}"))
 }
 
 fn check_handle_order(text: &str) {
-    let body = text.split("\ndefine ").find(|body| {
-        body.lines().next().is_some_and(|header| header.contains("wait_for_field("))
-    }).expect("wait_for_field definition");
-    let (before, acquire) = body.split_once("@wf__shared_acquire(ptr ").expect("first lock");
+    let body = text
+        .split("\ndefine ")
+        .find(|body| {
+            let header = body.lines().next();
+            header.is_some_and(|header| header.contains("wait_for_field("))
+        })
+        .expect("wait_for_field definition");
+    let (before, acquire) = body
+        .split_once("@wf__shared_acquire(ptr ")
+        .expect("first lock");
     // The waiting entry receives the result and parent before the source parameters.
-    let mut parameters = before.lines().next().unwrap().split_once("wait_for_field(").unwrap().1
-        .split(',').skip(2).map(|arg| arg.split_whitespace().last().unwrap());
+    let header = before.lines().next().unwrap();
+    let (_, parameters) = header.split_once("wait_for_field(").unwrap();
+    let mut parameters = parameters
+        .split(',')
+        .skip(2)
+        .map(|arg| arg.split_whitespace().last().unwrap());
     let (board_at, _) = handle_load(before, parameters.next().expect("board"));
     let (stop_at, stop) = handle_load(before, parameters.next().expect("stop"));
-    assert!(board_at < stop_at, "board must be read before stop: {before}");
-    assert_eq!(acquire.split_once(',').unwrap().0, stop, "stop must be acquired first: {before}");
+    assert!(
+        board_at < stop_at,
+        "board must be read before stop: {before}"
+    );
+    assert_eq!(
+        acquire.split_once(',').unwrap().0,
+        stop,
+        "stop must be acquired first: {before}"
+    );
 }
 
 /// [SHARE-3, WAIT-2] the wakes, the ways out and the loops beside a

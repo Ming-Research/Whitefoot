@@ -18,7 +18,10 @@ struct Stream(u64);
 
 impl Stream {
     fn below(&mut self, below: usize) -> usize {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         ((self.0 >> 33) as usize) % below
     }
 }
@@ -38,7 +41,13 @@ impl Maker {
         format!("n{depth} == {}_u64", self.conditions)
     }
 
-    fn statements(&mut self, random: &mut Stream, depth: usize, within: usize, open: &mut Vec<usize>) {
+    fn statements(
+        &mut self,
+        random: &mut Stream,
+        depth: usize,
+        within: usize,
+        open: &mut Vec<usize>,
+    ) {
         let pad = "  ".repeat(within);
         for _ in 0..1 + random.below(3) {
             let condition = self.condition(depth);
@@ -48,7 +57,11 @@ impl Maker {
                     self.statements(random, depth - 1, within + 1, open);
                     if random.below(2) == 0 {
                         // An `else` of one `if` alone is written `else if` [GRAM-6].
-                        let _ = writeln!(self.text, "{pad}}} else {{\n{pad}  let e{} = n0;", self.conditions);
+                        let _ = writeln!(
+                            self.text,
+                            "{pad}}} else {{\n{pad}  let e{} = n0;",
+                            self.conditions
+                        );
                         self.statements(random, depth - 1, within + 1, open);
                     }
                     let _ = writeln!(self.text, "{pad}}}");
@@ -64,10 +77,17 @@ impl Maker {
                 }
                 4 if !open.is_empty() => {
                     let name = open[random.below(open.len())];
-                    let _ = writeln!(self.text, "{pad}if {condition} {{\n{pad}  break @e{name};\n{pad}}}");
+                    let _ = writeln!(
+                        self.text,
+                        "{pad}if {condition} {{\n{pad}  break @e{name};\n{pad}}}"
+                    );
                 }
                 _ => {
-                    let _ = writeln!(self.text, "{pad}if {condition} {{\n{pad}  let k{} = n0;\n{pad}}}", self.conditions);
+                    let _ = writeln!(
+                        self.text,
+                        "{pad}if {condition} {{\n{pad}  let k{} = n0;\n{pad}}}",
+                        self.conditions
+                    );
                 }
             }
         }
@@ -96,7 +116,12 @@ fn first(listed: &[Listed]) -> Vec<&Fact> {
 fn deepest(state: &State<'_>, facts: &FactChain) -> usize {
     fn depth(state: &State<'_>, condition: ConditionId) -> usize {
         let condition = state.condition(condition).expect("a condition");
-        1 + condition.alternatives.iter().filter_map(|(_, further)| Some(depth(state, (*further)?))).max().unwrap_or(0)
+        1 + condition
+            .alternatives
+            .iter()
+            .filter_map(|(_, further)| Some(depth(state, (*further)?)))
+            .max()
+            .unwrap_or(0)
     }
     let under = facts.iter().filter_map(|fact| match fact {
         Fact::Guarded { condition, .. } => Some(depth(state, *condition)),
@@ -122,7 +147,9 @@ fn the_facts_at_every_point_are_those_whole_lists_give() {
             maker.text
         );
         with_state_of(&items, "lists", |kept, state| {
-            let named = (0..5).map(|at| parameter_value(kept, state, &format!("a{at}"))).collect::<Vec<ValueId>>();
+            let named = (0..5)
+                .map(|at| parameter_value(kept, state, &format!("a{at}")))
+                .collect::<Vec<ValueId>>();
             let blocks = state.order().to_vec();
             if program % 2 == 0 {
                 // The blocks every path to the last one passes.
@@ -148,10 +175,18 @@ fn the_facts_at_every_point_are_those_whole_lists_give() {
                 let block = blocks[random.below(blocks.len())];
                 let edges = state.arm_edges(start(block).block);
                 if step % 3 == 0 && !edges.is_empty() {
-                    state.add_on_edge(edges[random.below(edges.len())], fact).expect("an edge");
+                    state
+                        .add_on_edge(edges[random.below(edges.len())], fact)
+                        .expect("an edge");
                 } else {
                     let index = random.below(end(state, block).index + 1);
-                    state.add(Point { index, ..start(block) }, fact);
+                    state.add(
+                        Point {
+                            index,
+                            ..start(block)
+                        },
+                        fact,
+                    );
                 }
                 if step % 2 == 0 {
                     let block = blocks[random.below(blocks.len())];
@@ -172,9 +207,16 @@ fn the_facts_at_every_point_are_those_whole_lists_give() {
             let mut lists = Lists::new(state);
             for (point, found) in points {
                 let expected = lists.at(point).expect("the lists");
-                let shown = || format!("at {point:?} of\n{items}\nfound {found:#?}\nexpected {expected:#?}");
+                let shown = || {
+                    format!("at {point:?} of\n{items}\nfound {found:#?}\nexpected {expected:#?}")
+                };
                 assert_eq!(found.len(), expected.len(), "{}", shown());
-                assert_eq!(found.iter().collect::<HashSet<_>>(), expected.iter().collect::<HashSet<_>>(), "{}", shown());
+                assert_eq!(
+                    found.iter().collect::<HashSet<_>>(),
+                    expected.iter().collect::<HashSet<_>>(),
+                    "{}",
+                    shown()
+                );
                 assert_eq!(first(&found), first(&expected), "{}", shown());
             }
         });
@@ -190,8 +232,11 @@ fn the_facts_at_every_point_are_those_whole_lists_give() {
 /// joins, and those added in blocks gone through, however often what holds
 /// there is asked.
 fn formed(forks: usize, many: usize) -> [usize; 2] {
-    let body = (1..=forks).map(|fork| format!("  if n == {fork}_u64 {{\n    let k{fork} = n;\n  }}\n")).collect::<String>();
-    let items = format!("fn row(n: u64, a: u64) -> result: unit pure {{\n{body}  return unit;\n}}\n");
+    let body = (1..=forks)
+        .map(|fork| format!("  if n == {fork}_u64 {{\n    let k{fork} = n;\n  }}\n"))
+        .collect::<String>();
+    let items =
+        format!("fn row(n: u64, a: u64) -> result: unit pure {{\n{body}  return unit;\n}}\n");
     let mut work = [0; 2];
     with_state_of(&items, "row", |kept, state| {
         let a = parameter_value(kept, state, "a");
@@ -228,8 +273,15 @@ fn a_join_goes_through_only_what_its_arms_added() {
     let ([few, few_placed], [many, many_placed]) = (formed(8, 5), formed(8, 40));
     eprintln!("joined {few} and {many}, placed {few_placed} and {many_placed}");
     assert!(few > 0, "the arms add facts");
-    assert_eq!(few, many, "the facts gone through at the joins rest on those of the forks' blocks");
-    assert_eq!(many_placed - few_placed, 9 * 35, "each added fact is placed once");
+    assert_eq!(
+        few, many,
+        "the facts gone through at the joins rest on those of the forks' blocks"
+    );
+    assert_eq!(
+        many_placed - few_placed,
+        9 * 35,
+        "each added fact is placed once"
+    );
     let [longer, _] = formed(16, 40);
     assert!(longer <= 3 * many, "{longer} at 16 forks, {many} at 8");
 }

@@ -97,9 +97,29 @@ private theorem selection_at {fn j : Nat} {b : Body String} {nd : Node String}
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at checks
   exact ⟨checks.1.1.1, checks.1.1.2, checks.1.2, checks.2⟩
 
+/-- The three chapter 7 statements at a frame of a realization. The selection
+checks hold for this program independently of the other conjuncts of its
+acceptance judgment. -/
+theorem secondCase_owns {C P : Type} [Code C P] [PointReading P] (holes : NoHoleObserved) (live : ConsumedNotReused)
+    (refs : ValidReferenceExists) {c : C} {env : Env} {nodeOf : NodeMap P String}
+    {val : Machine P → Frame P → Valuation} {m : Machine P} {st : Strand P} {f : Frame P} {fn j : Nat}
+    (runs : (secondCaseRealized c env nodeOf val).runs m st f fn j) :
+    (∀ (b : Body String) (nd : Node String), secondCaseProg[fn]? = some b → b.nodes[j]? = some nd →
+      ∀ e ∈ nd.evs.head?.toList, ∀ p ∈ e.places, ∀ (base : RPlace String) (t : String) (i : Sym),
+        p = base.extend [.index t i] → ∀ sel, resolvePlace secondCaseCells b (val m f) m.store f.readAct p = some sel →
+          ∀ q ∈ sel.places, m.store.holds q = true) ∧
+    (∀ (a : AState String) (x : String), (secondCaseRealized c env nodeOf val).stateAt fn j = some a →
+      x ∈ a.live → m.store.holds (Place.binding f.readAct x) = true) ∧
+    (∀ (an : Analysis String) (r : String), (secondCaseRealized c env nodeOf val).analysis fn = some an →
+      staticValid an j r = true → ∀ q ∈ heldTargets m.store (.binding f.readAct r), m.store.placeExists q = true) := by
+  let R := secondCaseRealized c env nodeOf val
+  refine ⟨?_, live C P String R m st f fn j runs, refs C P String R m st f fn j runs⟩
+  intro b nd hb hn e he p hp base t i hi
+  obtain ⟨bound, variants, typed, parts⟩ := selection_at hb hn he hp
+  exact holes C P String R m st f fn j runs b nd hb hn e he p hp base t i hi bound variants typed parts
+
 /-- Apply the three chapter 7 statements at the frame that supplied the
-answers. The selection checks hold for this program independently of the
-other conjuncts of its acceptance judgment. -/
+answers. -/
 theorem secondCaseOwnership : SecondCaseOwnership := by
   intro C P _ _ _ c env nodeOf val _accepted holes live refs bridge real covered sound agree
   intro m s st f fn j reach none_ passed record clean running point
@@ -107,12 +127,6 @@ theorem secondCaseOwnership : SecondCaseOwnership := by
     secondCaseProg secondCaseDerives noHeads secondCaseStateAt nodeOf val secondCasePr
     secondCase_fromState covered sound agree
       (localValuesSound_noHeads _ _ _ _ _ _ _) (headersAgree_noHeads _ _ _ _ _ _ _ _ _)
-  let R := secondCaseRealized c env nodeOf val
-  have runs : R.runs m st f fn j :=
-    ⟨.of_realizes real (fun u _ => answers u) reach none_ record clean rfl passed, ⟨s, running⟩, point⟩
-  refine ⟨?_, live C P String R m st f fn j runs, refs C P String R m st f fn j runs⟩
-  intro b nd hb hn e he p hp base t i hi
-  obtain ⟨bound, variants, typed, parts⟩ := selection_at hb hn he hp
-  exact holes C P String R m st f fn j runs b nd hb hn e he p hp base t i hi bound variants typed parts
+  exact secondCase_owns holes live refs ⟨.of_realizes real (fun u _ => answers u) reach none_ record clean rfl passed, ⟨s, running⟩, point⟩
 
 end Kernel

@@ -2,7 +2,8 @@
 //! (compiler/waiting-contexts/state-locks): its first group holds
 //! nothing before it, so it waits as a first object's acquire does and a
 //! guard's reservation can refuse it; a later group is taken by a holder of
-//! an earlier object, which a reservation admits. The emitter tests check the group's shared cursor.
+//! an earlier object, which a reservation admits. The emitter tests check the
+//! group's shared cursor.
 
 use super::*;
 use crate::{IrRecord, IrRecordKind};
@@ -132,41 +133,68 @@ fn main() -> status: std::process::ExitStatus pure {
 #[test]
 fn writable_cancellation_formals_keep_separate_roots() {
     with_checked(WRITABLE_CANCELLATION, |checked| {
-        let update = checked.data.functions.iter().find(|f| f.name == "update").unwrap();
-        let crate::semantic::CheckedStatement::Atomic { targets, .. } =
-            &update.body.as_ref().unwrap()[0] else { panic!("expected atomic statement") };
-        assert_eq!(targets.iter().map(|t| t.reads).collect::<Vec<_>>(), [false, true]);
+        let mut functions = checked.data.functions.iter();
+        let update = functions.find(|f| f.name == "update").unwrap();
+        let body = update.body.as_ref().unwrap();
+        let crate::semantic::CheckedStatement::Atomic { targets, .. } = &body[0] else {
+            panic!("expected atomic statement");
+        };
+        let reads = targets.iter().map(|t| t.reads).collect::<Vec<_>>();
+        assert_eq!(reads, [false, true]);
     });
 }
 
 #[test]
 fn unused_update_lowers_a_write_to_the_first_cancellation_state() {
     with_ir(WRITABLE_CANCELLATION, |program| {
-        let instructions = function(program, "update").blocks().iter().flat_map(|b| b.instructions());
-        assert!(instructions.clone().any(|instruction| matches!(instruction,
-            IrInstruction::Define { operation: IrOperation::AtomicGroupAcquire { .. }, .. }
-        )));
-        let first = instructions.clone().find_map(|instruction| match instruction {
-            IrInstruction::Define {
-                operation: IrOperation::AtomicGroupTarget { index: 0, object, .. }, ..
-            } => Some(*object),
-            _ => None,
-        }).expect("the group includes x");
-        let definition = |id| instructions.clone().find_map(|instruction| match instruction {
-            IrInstruction::Define { result, operation, .. } if *result == id => Some(operation),
-            _ => None,
-        });
-        assert!(instructions.clone().any(|instruction| {
-            let IrInstruction::Store { address, referent: IrAddressed::Bool, .. } = instruction else {
-                return false;
-            };
-            let Some(IrOperation::ProjectAddress {
-                address: state,
-                projection: crate::IrPlaceStep::Field { field: 0, .. },
-            }) = definition(*address) else {
-                return false;
-            };
-            matches!(definition(*state), Some(IrOperation::SharedState { object, .. }) if *object == first)
-        }), "update must store into x^.fired");
+        let blocks = function(program, "update").blocks().iter();
+        let instructions = blocks.flat_map(|b| b.instructions());
+        let operations = instructions
+            .clone()
+            .filter_map(|instruction| match instruction {
+                IrInstruction::Define {
+                    result, operation, ..
+                } => Some((*result, operation)),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert!(
+            operations
+                .iter()
+                .any(|(_, operation)| matches!(operation, IrOperation::AtomicGroupAcquire { .. }))
+        );
+        let first = operations
+            .iter()
+            .find_map(|(_, operation)| match operation {
+                IrOperation::AtomicGroupTarget {
+                    index: 0, object, ..
+                } => Some(*object),
+                _ => None,
+            })
+            .expect("the group includes x");
+        let definition = |id| {
+            let mut defined = operations.iter();
+            defined.find_map(|(result, operation)| (*result == id).then_some(*operation))
+        };
+        let written = instructions
+            .filter_map(|instruction| match instruction {
+                IrInstruction::Store {
+                    address,
+                    referent: IrAddressed::Bool,
+                    ..
+                } => definition(*address),
+                _ => None,
+            })
+            .filter_map(|operation| match operation {
+                IrOperation::ProjectAddress {
+                    address,
+                    projection: crate::IrPlaceStep::Field { field: 0, .. },
+                } => definition(*address),
+                _ => None,
+            })
+            .any(|operation| {
+                matches!(operation, IrOperation::SharedState { object, .. } if *object == first)
+            });
+        assert!(written, "update must store into x^.fired");
     });
 }

@@ -434,8 +434,7 @@ impl Places {
                 .arms(id)
                 .into_iter()
                 .position(|arm| {
-                    kept.graph.last(arm).is_none()
-                        && kept.graph.roots(arm).contains(&root)
+                    kept.graph.last(arm).is_none() && kept.graph.roots(arm).contains(&root)
                 })
                 .and_then(|at| u32::try_from(at).ok())
                 .map(|at| vec![at])
@@ -578,7 +577,9 @@ impl Places {
                         .filter_map(|steps| steps.first().copied())
                         .collect::<Vec<_>>();
                     let crossed = kept.graph.covering_below(id, shared.root).into_iter();
-                    let crossed = crossed.map(|path| kept.place(path.root, &path.steps).place).collect();
+                    let crossed = crossed
+                        .map(|path| kept.place(path.root, &path.steps).place)
+                        .collect();
                     Described {
                         path: kept.place(shared.root, &steps).place,
                         whole: shared.whole,

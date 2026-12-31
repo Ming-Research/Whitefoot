@@ -863,7 +863,8 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticRule::Const1,
                 node,
                 SemanticIssueKind::type_mismatch(
-                    self.types.checked_type_name(CheckedType::Integer(parameter))?,
+                    self.types
+                        .checked_type_name(CheckedType::Integer(parameter))?,
                     self.types.checked_type_name(CheckedType::Integer(found))?,
                 ),
             );
@@ -873,8 +874,7 @@ impl<'unit> Checker<'_, 'unit> {
         };
         // Every const value is a nonnegative u64, so only the upper end of
         // the closed range can fail.
-        let unused_high_bits =
-            64 - u32::from(parameter.width()) + u32::from(parameter.signed());
+        let unused_high_bits = 64 - u32::from(parameter.width()) + u32::from(parameter.signed());
         if value <= u64::MAX >> unused_high_bits {
             return Ok(());
         }
@@ -1257,7 +1257,8 @@ impl<'unit> Checker<'_, 'unit> {
                 SemanticIssueKind::InvalidConstValue,
             );
         }
-        let fields = self.parse_const_fields(check_context, node, constructor_name, &declared_fields)?;
+        let fields =
+            self.parse_const_fields(check_context, node, constructor_name, &declared_fields)?;
         Ok(CheckedValue::Struct {
             ty: expected,
             fields,
@@ -1275,16 +1276,19 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<Option<CheckedValue>, CheckStop> {
         let of_enum = match expected {
             CheckedType::Bool => true,
-            CheckedType::Nominal(id) => matches!(self.types.nominal(id)?.kind, CheckedNominalKind::Enum { .. }),
+            CheckedType::Nominal(id) => matches!(
+                self.types.nominal(id)?.kind,
+                CheckedNominalKind::Enum { .. }
+            ),
             _ => false,
         };
         if !of_enum {
             return Ok(None);
         }
-        let usage = self
-            .types
-            .declarations
-            .use_at(check_context, node, LexicalUseRole::Construct)?;
+        let usage =
+            self.types
+                .declarations
+                .use_at(check_context, node, LexicalUseRole::Construct)?;
         let (target, constructor_name) = (usage.target(), usage.spelling().to_owned());
         let constructor = match target {
             ResolvedTarget::Prelude(id @ (BuiltinPreludeId::TRUE | BuiltinPreludeId::FALSE)) => {
@@ -1297,9 +1301,12 @@ impl<'unit> Checker<'_, 'unit> {
             ResolvedTarget::Prelude(id) => {
                 self.prelude_constructor(check_context, node, id, &GenericSubstitution::default())?
             }
-            ResolvedTarget::Source { declaration, .. } => {
-                self.source_constructor(check_context, node, declaration, &GenericSubstitution::default())?
-            }
+            ResolvedTarget::Source { declaration, .. } => self.source_constructor(
+                check_context,
+                node,
+                declaration,
+                &GenericSubstitution::default(),
+            )?,
             _ => return self.invalid_const_value(node),
         };
         let super::Constructor::Enum { nominal, variant } = constructor else {
@@ -1315,8 +1322,15 @@ impl<'unit> Checker<'_, 'unit> {
             .get(variant as usize)
             .cloned()
             .ok_or(SemanticCompilerFailure::InvalidResolution)?;
-        self.reject_const_field_access(check_context, node, nominal, Some(variant as usize), &selected.fields)?;
-        let fields = self.parse_const_fields(check_context, node, constructor_name, &selected.fields)?;
+        self.reject_const_field_access(
+            check_context,
+            node,
+            nominal,
+            Some(variant as usize),
+            &selected.fields,
+        )?;
+        let fields =
+            self.parse_const_fields(check_context, node, constructor_name, &selected.fields)?;
         Ok(Some(CheckedValue::Enum {
             ty: expected,
             variant: selected.tag,
@@ -1325,9 +1339,11 @@ impl<'unit> Checker<'_, 'unit> {
     }
 
     fn invalid_const_value<T>(&self, node: NodeId) -> Result<T, CheckStop> {
-        self.types
-            .declarations
-            .issue_node(SemanticRule::Const2, node, SemanticIssueKind::InvalidConstValue)
+        self.types.declarations.issue_node(
+            SemanticRule::Const2,
+            node,
+            SemanticIssueKind::InvalidConstValue,
+        )
     }
 
     fn reject_const_field_access(
@@ -1350,7 +1366,11 @@ impl<'unit> Checker<'_, 'unit> {
                 &field.name,
                 node,
             )?;
-            if field.readonly && self.types.field_withholds_writes(check_context, owner, field) {
+            if field.readonly
+                && self
+                    .types
+                    .field_withholds_writes(check_context, owner, field)
+            {
                 return self.types.declarations.issue_node(
                     SemanticRule::Mod5,
                     node,
@@ -1543,25 +1563,20 @@ impl<'unit> DeclarationInventory<'unit> {
         else {
             return Err(SemanticCompilerFailure::InvalidResolution.into());
         };
-        // [EFF-1] a root resolving to a local, a result binder, a by-value
-        // parameter, or a non-parameter declaration is a rejection: a
-        // by-value parameter has no effect entry at all, the call site
-        // recording the argument's read or consumption instead [EFF-5].
-        let root_parameter = parameters
+        // Resolution has already scoped the root to the callable's parameters.
+        // A by-value parameter has no effect entry [EFF-1, EFF-5].
+        let parameter = parameters
             .iter()
-            .find(|parameter| parameter.declaration == declaration);
-        let Some(parameter) = root_parameter.filter(|parameter| parameter.mode.is_reference())
-        else {
+            .find(|parameter| parameter.declaration == declaration)
+            .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+        if !parameter.mode.is_reference() {
             return self.issue_node(
                 SemanticRule::Eff1,
                 effect,
                 SemanticIssueKind::InvalidEffectRow {
                     reason: EFF1_NON_PARAMETER_ROOT,
-                    mechanical_fix: root_parameter.map_or_else(
-                        || EFF1_NON_PARAMETER_ROOT_FIX.to_owned(),
-                        |parameter| {
-                            super::repairs::writer_references::by_value_effect_root(&parameter.name)
-                        },
+                    mechanical_fix: super::repairs::writer_references::by_value_effect_root(
+                        &parameter.name,
                     ),
                 },
             );
@@ -1966,11 +1981,22 @@ impl<'unit> TypeContext<'unit> {
         if let CheckedType::Nominal(id) = ty {
             if let Some((template, _)) = &self.source_nominal_instances[id.0 as usize] {
                 let template = &self.nominal_templates[*template];
-                if !matches!(template.name.as_str(),
-                    "Box" | "Shared" | "SharedRead" | "ConcurrentHashMap" |
-                    "Option" | "Result" | "Overflow" | "DivError" | "NarrowError" | "ScanStep")
-                {
-                    let base = self.declarations.module_symbol_base(template.declaration, &template.name);
+                if !matches!(
+                    template.name.as_str(),
+                    "Box"
+                        | "Shared"
+                        | "SharedRead"
+                        | "ConcurrentHashMap"
+                        | "Option"
+                        | "Result"
+                        | "Overflow"
+                        | "DivError"
+                        | "NarrowError"
+                        | "ScanStep"
+                ) {
+                    let base = self
+                        .declarations
+                        .module_symbol_base(template.declaration, &template.name);
                     let (module, name) = base.rsplit_once('.').unwrap_or(("", base.as_str()));
                     return Ok(vec![module.to_owned(), name.to_owned()]);
                 }
@@ -2048,10 +2074,12 @@ impl<'unit> TypeContext<'unit> {
                 );
             }
             previous = Some(ordinal);
-            for (path_node, written_path) in
-                self.effect_paths(check_context, effect, parameters)?
-            {
-                let WrittenEffectPath { path, windows, measure } = written_path;
+            for (path_node, written_path) in self.effect_paths(check_context, effect, parameters)? {
+                let WrittenEffectPath {
+                    path,
+                    windows,
+                    measure,
+                } = written_path;
                 let place = (
                     parameters
                         .iter()
@@ -2075,7 +2103,8 @@ impl<'unit> TypeContext<'unit> {
                     && let Some(measure) = measure
                     && measure != EndMeasure::WindowLength
                 {
-                    return self.written_measure(effect, &path, &place.1, measure, &windows, &entries);
+                    return self
+                        .written_measure(effect, &path, &place.1, measure, &windows, &entries);
                 }
                 // [EFF-1] "A row lists each path at most once per category,
                 // and a repeated entry is an EFF-1 rejection at that
@@ -2181,7 +2210,10 @@ impl<'unit> TypeContext<'unit> {
                     // with another allocation, which writes the `Box` [OP-10].
                     Some((CheckedEffectStep::Deref, cell)) => (
                         cell.to_vec(),
-                        storage_text.strip_suffix(".inner").ok_or(invalid)?.to_owned(),
+                        storage_text
+                            .strip_suffix(".inner")
+                            .ok_or(invalid)?
+                            .to_owned(),
                     ),
                     _ => (holder.to_vec(), holder_text.to_owned()),
                 }
@@ -2199,7 +2231,9 @@ impl<'unit> TypeContext<'unit> {
             .iter()
             .filter(|window| {
                 let at = window.path.steps.len();
-                steps.get(at).is_some_and(|step| path.steps.get(at) == Some(step))
+                steps
+                    .get(at)
+                    .is_some_and(|step| path.steps.get(at) == Some(step))
                     && !names_length(before, &window.path)
             })
             .map(|window| window.text.as_str())
@@ -2518,7 +2552,11 @@ impl<'unit> TypeContext<'unit> {
             text.push_str(&self.declarations.tree.source_spelling(suffix)?);
             ty = next;
         }
-        Ok(WrittenEffectPath { path, windows, measure })
+        Ok(WrittenEffectPath {
+            path,
+            windows,
+            measure,
+        })
     }
     /// Whether an effect path's prefix selects a window [WIN-1]: a value of a
     /// type with a length and a capacity, or of PRE-1's W or X, which a window
@@ -2698,7 +2736,10 @@ impl<'unit> TypeContext<'unit> {
                             .declarations
                             .invalid_effect_row(path_node, EFF1_UNKNOWN_FIELD);
                     }
-                    return Ok((CheckedEffectStep::Deref, SelectedPlaceType::Value(content.read())));
+                    return Ok((
+                        CheckedEffectStep::Deref,
+                        SelectedPlaceType::Value(content.read()),
+                    ));
                 }
                 let CheckedNominalKind::Struct { fields } = &self.nominal(nominal)?.kind else {
                     return self
