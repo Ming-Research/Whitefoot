@@ -15,8 +15,8 @@ attribute [local instance] SourceNaming.naming
 
 /-- Whether the frame that launches a member hands it the names it reads. -/
 def handsOn (e : Nat × ActId × ActId) : Bool :=
-  !(e.1 == 0 || e.1 == 9 || e.1 == 11) || (head (ms e.1) (who e.1)).any fun g =>
-    g.point.callAct?.isNone && savedOf e.2.2 == reaching g.point.inside g.act &&
+  !(e.1 == 0 || e.1 == 9 || e.1 == 11) || (head (ms e.1) (who e.1)).any fun (g : Frame SourcePt) =>
+    g.point.callAct?.isNone && savedOf e.2.2 == Kernel.reaching g.point.inside g.act &&
       seenOf e.2.2 == seenNames g.point.inside g.act ((seenOf e.2.2).map (·.1)) &&
       match real.site g.point with
       | none => false
@@ -27,7 +27,7 @@ theorem hands_on : ∀ e ∈ news, handsOn e = true := by decide +kernel
 /-- What a launching frame gives the member it begins. -/
 structure Hands (g : Frame SourcePt) (act : ActId) : Prop where
   uncalled : g.point.callAct? = none
-  base : savedOf act = reaching g.point.inside g.act
+  base : savedOf act = Kernel.reaching g.point.inside g.act
   seen : seenOf act = seenNames g.point.inside g.act ((seenOf act).map (·.1))
   node : ∃ fn i f b, AtNode prog real g.point fn i f b ∧ (b.node i).callSite? = none
 
@@ -41,7 +41,7 @@ theorem hands {j : Nat} {a act : ActId} {g : Frame SourcePt} (mem : (j, a, act) 
   rcases ok with no | ok
   · exact absurd (member.symm.trans no) (by decide)
   rw [at_] at ok
-  have ok : (g.point.callAct?.isNone && savedOf act == reaching g.point.inside g.act &&
+  have ok : (g.point.callAct?.isNone && savedOf act == Kernel.reaching g.point.inside g.act &&
       seenOf act == seenNames g.point.inside g.act ((seenOf act).map (·.1)) &&
       match real.site g.point with
       | none => false

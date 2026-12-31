@@ -125,6 +125,7 @@ import Fixtures.PendingPaths
 import Fixtures.PendingRealizes
 import Fixtures.PendingRun
 import Fixtures.PendingTerm
+import Fixtures.PendingViews
 import Fixtures.StepwisePaths
 import Fixtures.MemberCopies
 import Fixtures.InheritedCopies
