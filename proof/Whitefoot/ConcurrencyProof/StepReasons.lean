@@ -1,6 +1,8 @@
-import Whitefoot.ReadyArrivals
-import Whitefoot.RowReasons
-import Whitefoot.OwnProofs.Stops
+module
+
+public import Whitefoot.ReadyArrivals
+public import Whitefoot.RowReasons
+public import Whitefoot.OwnProofs.Stops
 
 /-!
 # The reasons of the machine's own steps
@@ -16,6 +18,9 @@ at the guard of an atomic statement, whose own execution gives the reason
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

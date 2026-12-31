@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Syntax
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Syntax
 
 /-!
 # Reading the scrutinee of a match (part L8, #2193)
@@ -7,6 +9,9 @@ A match on a borrow dispatches on a read of the place, but the place
 still satisfies the stronger condition for a borrow. A match through
 a reference has a nonempty path, so cannot read a bare binding either.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

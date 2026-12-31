@@ -1,6 +1,11 @@
-import Whitefoot.ResultProgress
+module
+
+public import Whitefoot.ResultProgress
 
 /-! # Branch conditions, forwarding and updates -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 variable {T : Type} [Journal T] {tc : TypeCells T} {x : SourceTypes T} {prm : RowParams} {src : Source}

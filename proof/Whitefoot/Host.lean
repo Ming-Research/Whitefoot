@@ -1,5 +1,7 @@
-import Whitefoot.Interpreter
-import Whitefoot.Boundary
+module
+
+public import Whitefoot.Interpreter
+public import Whitefoot.Boundary
 
 /-!
 # The host call layer (HOST-2, HOST-3, appendix B)
@@ -15,6 +17,9 @@ safety statement takes the permitted histories (`HostPermits`;
 so each of those holds whatever history the host gives, and so of every host
 that meets the appendix.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

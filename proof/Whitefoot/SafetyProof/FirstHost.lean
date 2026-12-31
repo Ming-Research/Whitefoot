@@ -1,4 +1,9 @@
-import Whitefoot.SafetyProof.FirstControl
+module
+
+public import Whitefoot.SafetyProof.FirstControl
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 

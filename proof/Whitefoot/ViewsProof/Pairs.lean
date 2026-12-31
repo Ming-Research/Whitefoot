@@ -1,4 +1,6 @@
-import Whitefoot.ViewsProof.Program
+module
+
+public import Whitefoot.ViewsProof.Program
 
 /-!
 # What EFF-5 compared of a call
@@ -8,6 +10,9 @@ disjoint, and `eff5Check` is that of a call's own pairs. `effects_apart` and `se
 of different arguments and for a key set beside a write, in the order the
 reader asks; the rest says which effects a call has.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

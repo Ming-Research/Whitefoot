@@ -1,5 +1,10 @@
-import Whitefoot.SafetyProof.MemberFirst
-import Whitefoot.OwnProofs.HostLands
+module
+
+public import Whitefoot.SafetyProof.MemberFirst
+public import Whitefoot.OwnProofs.HostLands
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 

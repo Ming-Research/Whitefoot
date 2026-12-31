@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.MeasureActs
-import Whitefoot.DescribeProof.MeasureCallInputs
-import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
+module
+
+public import Whitefoot.DescribeProof.MeasureActs
+public import Whitefoot.DescribeProof.MeasureCallInputs
+public import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
 
 /-! # Source evidence for the versions used by a measure -/
+
+@[expose] public section
+
 
 namespace Kernel
 

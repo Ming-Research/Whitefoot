@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.PassedLive
-import Whitefoot.DescribeProof.HeldReferences.Returns
+module
+
+public import Whitefoot.DescribeProof.PassedLive
+public import Whitefoot.DescribeProof.HeldReferences.Returns
 
 /-!
 # Sources of call arguments
@@ -8,6 +10,9 @@ The operand facts from #2162 distinguish reading an ordinary binding
 from forming a new reference. A subsequent move may clear the list of
 temporaries without ending the reference.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

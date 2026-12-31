@@ -1,6 +1,8 @@
-import Whitefoot.RowsAlong
-import Whitefoot.SourceSites
-import Whitefoot.Objects
+module
+
+public import Whitefoot.RowsAlong
+public import Whitefoot.SourceSites
+public import Whitefoot.Objects
 
 /-!
 # A machine as the source's statements read it
@@ -21,6 +23,9 @@ source has no such step, so the record of it stays under the member's name,
 where nothing reads it, and what the variable refers to is valid exactly where
 the variable the source declares is. Every event keeps its position.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

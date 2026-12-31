@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Formed.Edges
-import Whitefoot.DescribeProof.Formed.Order
-import Std.Data.String.ToNat
+module
+
+public import Whitefoot.DescribeProof.Formed.Edges
+public import Whitefoot.DescribeProof.Formed.Order
+public import Std.Data.String.ToNat
 
 /-!
 # What a function's points are named by
@@ -9,6 +11,9 @@ The tags of the points a walk passes, and the lists a function's points are
 made from: its positions, its edges and the points it reaches from its first
 one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.HostWaits
-import Whitefoot.OwnProofs.OtherSteps
-import Whitefoot.OwnProofs.RowAgrees
-import Whitefoot.OwnProofs.ShareStep
-import Whitefoot.OwnProofs.StepSharesBinds
-import Whitefoot.OwnProofs.StepSharesWaits
+module
+
+public import Whitefoot.OwnProofs.HostWaits
+public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.OwnProofs.RowAgrees
+public import Whitefoot.OwnProofs.ShareStep
+public import Whitefoot.OwnProofs.StepSharesBinds
+public import Whitefoot.OwnProofs.StepSharesWaits
 
 /-!
 # Part L4, block F, part 1 (#819): the steps of a host call, an input and an end
@@ -23,6 +25,9 @@ its callee in `CallCover.lean` (#1148).
 `research/investigations/spec-redesign/LEAN-L4.md`, "Block F's parts", gives
 what each proves and may take as a premise.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostSteps

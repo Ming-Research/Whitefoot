@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.Dependencies
+module
+
+public import Whitefoot.TypeProof.Dependencies
 
 /-! # Backward paths for FN-6
 
 One search serves both function slots and template vertices. Its invariant
 allows the caller to track any route predicate closed under prepending an
 arc. Only the template search needs to retain the route in a diagnostic. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.WrittenGraph
 
@@ -48,7 +53,7 @@ theorem mem_predecessors {es : List (α × α)} {x y : α} :
     have hm : (y, x) ∈ es.map Prod.swap := List.mem_map.mpr ⟨(x, y), h, rfl⟩
     exact ⟨_, ⟨List.mem_map.mpr ⟨_, hm, rfl⟩, rfl⟩, mem_atKey.mpr hm⟩
 
-private def Has (seen : Paths α) (x : α) := ∃ p, (x, p) ∈ seen
+def Has (seen : Paths α) (x : α) := ∃ p, (x, p) ∈ seen
 
 omit [DecidableEq α] in
 private theorem has_iff {seen : Paths α} {x : α} : Has seen x ↔ x ∈ seen.map Prod.fst := by
@@ -64,7 +69,7 @@ private theorem has_iff {seen : Paths α} {x : α} : Has seen x ↔ x ∈ seen.m
 variable {es : List (α × α)} {q : α} {done : List α} {seen : Paths α}
   {arc : α → α → Prop} {route : α → List α → Prop}
 
-private structure Valid (es : List (α × α)) (q : α) (arc : α → α → Prop)
+structure Valid (es : List (α × α)) (q : α) (arc : α → α → Prop)
     (route : α → List α → Prop) (done : List α) (seen : Paths α) : Prop where
   root : Has seen q
   sound : ∀ x p, (x, p) ∈ seen → Walk arc x q ∧ route x p
@@ -108,7 +113,7 @@ private theorem advance (edges : ∀ x y, (x, y) ∈ es ↔ arc x y)
           ⟨mem_predecessors.mpr ((edges _ _).mpr edge), decide_eq_true known⟩)
     · exact keep _ (h.closed z old x edge)
 
-private def Complete (q : α) (arc : α → α → Prop) (route : α → List α → Prop)
+def Complete (q : α) (arc : α → α → Prop) (route : α → List α → Prop)
     (seen : Paths α) : Prop :=
   (∀ x p, (x, p) ∈ seen → Walk arc x q ∧ route x p) ∧
   ∀ x, Walk arc x q → Has seen x

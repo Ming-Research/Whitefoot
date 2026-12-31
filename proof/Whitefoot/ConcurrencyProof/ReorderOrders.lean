@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.HandleOrder
-import Whitefoot.ConcurrencyProof.MemberObjects
-import Whitefoot.ConcurrencyProof.ReorderPairs
-import Whitefoot.ConcurrencyProof.StepOrders
+module
+
+public import Whitefoot.ConcurrencyProof.HandleOrder
+public import Whitefoot.ConcurrencyProof.MemberObjects
+public import Whitefoot.ConcurrencyProof.ReorderPairs
+public import Whitefoot.ConcurrencyProof.StepOrders
 
 /-!
 # The orders of a rearranged execution (#1870)
@@ -17,6 +19,9 @@ each place its effects take (`stepAt_named`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReorderOrders

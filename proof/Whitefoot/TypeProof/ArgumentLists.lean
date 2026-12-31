@@ -1,9 +1,14 @@
-import Whitefoot.TypeProof.ArgumentInduction
-import Whitefoot.TypeProof.ArgumentSlices
-import Whitefoot.TypeProof.TypingState
-import Whitefoot.TypeProof.ElaboratedShapes
+module
+
+public import Whitefoot.TypeProof.ArgumentInduction
+public import Whitefoot.TypeProof.ArgumentSlices
+public import Whitefoot.TypeProof.TypingState
+public import Whitefoot.TypeProof.ElaboratedShapes
 
 /-! # The argument lists checked as whole items by TYPE-8 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 

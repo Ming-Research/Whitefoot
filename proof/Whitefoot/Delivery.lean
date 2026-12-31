@@ -1,4 +1,6 @@
-import Whitefoot.Render
+module
+
+public import Whitefoot.Render
 
 /-!
 # Delivery (GIVE-1)
@@ -13,6 +15,9 @@ Each recursion here takes fuel; a tree's token count times 128 bounds its
 depth, every chain of single-child nodes being shorter than the grammar's
 production count.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

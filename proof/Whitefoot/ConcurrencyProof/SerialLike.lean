@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.ConcurrencyProof.FrameSample
-import Whitefoot.ConcurrencyProof.MemberEdits
+module
+
+public import Whitefoot.ConcurrencyProof.SerialJoins
+public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.ConcurrencyProof.MemberEdits
 
 /-!
 # The parts of a step, at two adjacent levels
@@ -13,6 +15,9 @@ the places it uses are outside the set (`Both`, `Work`). A write's place may be
 known to be outside only where the write is admitted (`Admits`): a write that is
 not admitted is defined in neither machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialLike
 

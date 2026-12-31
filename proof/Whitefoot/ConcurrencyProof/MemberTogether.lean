@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.HandleEnds
-import Whitefoot.ConcurrencyProof.MemberRepeat
+module
+
+public import Whitefoot.ConcurrencyProof.HandleEnds
+public import Whitefoot.ConcurrencyProof.MemberRepeat
 
 /-!
 # A member's step and a step outside it from one machine (#1958)
@@ -18,6 +20,9 @@ handle is left after both (`Together.leavesShared`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberTogether

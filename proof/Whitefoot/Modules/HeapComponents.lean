@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.ClosureWalk
+module
+
+public import Whitefoot.TypeProof.ClosureWalk
 
 /-!
 # The component that introduces the heap requirement (part L13)
@@ -9,6 +11,9 @@ fewest instances lies in a component no other requiring component is called
 from, so MOD-17's search finds an introducing component, and that component
 contains a user.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules.HeapComponents
 
@@ -76,7 +81,7 @@ variable {next : Inst → List Inst} {insts : List Inst}
 
 /-! ## Reachable instances -/
 
-private def reachStep (next : Inst → List Inst) (insts s : List Inst) : List Inst :=
+def reachStep (next : Inst → List Inst) (insts s : List Inst) : List Inst :=
   dedup (s ++ s.flatMap fun x => (next x).filter insts.contains)
 
 private theorem mem_reachStep {s : List Inst} {j : Inst} :
@@ -131,7 +136,7 @@ theorem component_iff (closed : ∀ i ∈ insts, ∀ j ∈ next i, j ∈ insts) 
 
 /-! ## Requiring instances -/
 
-private def requireStep (next : Inst → List Inst) (insts s : List Inst) : List Inst :=
+def requireStep (next : Inst → List Inst) (insts s : List Inst) : List Inst :=
   dedup (s ++ insts.filter fun i => (next i).any s.contains)
 
 private theorem mem_requireStep {s : List Inst} {j : Inst} :

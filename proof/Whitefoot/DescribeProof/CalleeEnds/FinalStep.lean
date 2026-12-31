@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.CalleeEnds.Following
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Following
 
 /-!
 # The final transfer of an activation (part L8, #2189)
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.CalleeEnds.Following
 The exit table records an ordinary step, either from the statement
 itself or from the continuation of a call made on its final row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

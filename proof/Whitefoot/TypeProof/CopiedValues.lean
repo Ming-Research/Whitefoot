@@ -1,6 +1,8 @@
-import Whitefoot.Realizes
-import Whitefoot.TypeProof.Composition
-import Whitefoot.TypeProof.Values
+module
+
+public import Whitefoot.Realizes
+public import Whitefoot.TypeProof.Composition
+public import Whitefoot.TypeProof.Values
 
 /-! # A copied value has nothing to release
 
@@ -9,19 +11,22 @@ property table whose release has an action of its own is one of a prelude
 struct declared `nocopy`, so no part of a type with copy has such an action,
 and a value of the type owns no heap object, object handle or key set. -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace CopiedValues
 
 variable {inv : Inventory}
 
 /-- Whether a row's release has an action of its own [TYPE-12]. -/
-private def Acts (r : TypeRow) : Bool :=
+def Acts (r : TypeRow) : Bool :=
   match r.release with
   | .partsThenCell | .partsThenPages | .partsThenStorage | .storage | .handle => true
   | _ => false
 
 /-- The prelude structs whose rows' releases have one. -/
-private def owning : List DeclId :=
+def owning : List DeclId :=
   [.prelude "Paged", .prelude "Box", .prelude "Shared", .prelude "SharedRead", .prelude "Frozen",
     .prelude "ConcurrentHashMap", .prelude "KeySet", .prelude "DecisionCell"]
 

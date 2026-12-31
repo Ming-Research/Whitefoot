@@ -1,10 +1,15 @@
-import Whitefoot.SuppliedConditions
-import Whitefoot.SafetyProof.FirstCopies
-import Whitefoot.SafetyProof.FirstDestination
-import Whitefoot.SafetyProof.FirstScope
-import Whitefoot.SafetyProof.FirstShare
-import Whitefoot.SafetyProof.FirstReturn
-import Whitefoot.SafetyProof.SourceValues
+module
+
+public import Whitefoot.SuppliedConditions
+public import Whitefoot.SafetyProof.FirstCopies
+public import Whitefoot.SafetyProof.FirstDestination
+public import Whitefoot.SafetyProof.FirstScope
+public import Whitefoot.SafetyProof.FirstShare
+public import Whitefoot.SafetyProof.FirstReturn
+public import Whitefoot.SafetyProof.SourceValues
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof
@@ -71,7 +76,7 @@ theorem Edge.hostOperands
     declared params targets actual).2
   exact ⟨sig, ty, written, targets, declared, selected, actual.2.2.2.2, slots⟩
 
-private theorem Edge.handleWrite
+theorem Edge.handleWrite
     (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
     (lookup : b.strand? y = some child) {pt : SourcePt} {act : ActId} {dest : Place}
     {t : Store} {o : ObjId}
@@ -91,7 +96,7 @@ private theorem Edge.handleWrite
   rw [eq]
   exact ⟨FirstAccess.binding_there active x, rfl, rfl⟩
 
-private theorem Edge.activeChild
+theorem Edge.activeChild
     (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
     (lookup : b.strand? y = some child) {row : Row SourcePt} {t : Store} {events : List RowEvent}
     (path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
@@ -103,7 +108,7 @@ private theorem Edge.activeChild
   rw [← post] at path
   exact activeAt L batch path
 
-private theorem Edge.frameInputs
+theorem Edge.frameInputs
     (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
     (base : R.TrustedBase permits src env start)
     (roots : ReleaseRoots (R.code src).base.params)

@@ -1,5 +1,7 @@
-import Whitefoot.ReadBodies.Body
-import Whitefoot.SourceSites
+module
+
+public import Whitefoot.ReadBodies.Body
+public import Whitefoot.SourceSites
 
 /-!
 # The nodes that launch overlap sites (PAR-1 to PAR-3, WAIT-2)
@@ -21,6 +23,9 @@ the end of it is moved from the statement's nodes to a node after them.
 members execute at and of one where a member ends, which is at no node. No edge
 of a body leads from a launch past its members: that one is chapter 9's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadBodies
 

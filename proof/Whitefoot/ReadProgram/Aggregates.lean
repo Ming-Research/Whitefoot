@@ -1,8 +1,13 @@
-import Whitefoot.ReadProgram.Admission
-import Whitefoot.ChapterSettingProof.OwnSteps
-import Whitefoot.RowTypeTables
+module
+
+public import Whitefoot.ReadProgram.Admission
+public import Whitefoot.ChapterSettingProof.OwnSteps
+public import Whitefoot.RowTypeTables
 
 /-! # The shared field order of construction, destructuring and result lists -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 open L3

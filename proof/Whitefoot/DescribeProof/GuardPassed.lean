@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Arrivals
-import Whitefoot.DescribeProof.Forms.Began
+module
+
+public import Whitefoot.DescribeProof.Arrivals
+public import Whitefoot.DescribeProof.Forms.Began
 
 /-!
 # The step that lets a waiting strand into a block (part L8, #2026)
@@ -9,6 +11,9 @@ one step, of the machine that tested the guard (`guard_entered`). What the stran
 can read at that machine is what it could at the first of the wait, and the step
 writes nothing.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.Arrivals

@@ -1,7 +1,9 @@
-import Whitefoot.CallStatements
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.ConcurrencyProof.ReplayEffects
-import Whitefoot.OwnProofs.CallEntry
+module
+
+public import Whitefoot.CallStatements
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.ConcurrencyProof.ReplayEffects
+public import Whitefoot.OwnProofs.CallEntry
 
 /-! # What a self-tail transfer leaves (FN-10)
 
@@ -9,6 +11,9 @@ The step that executes a transfer replaces the running frame by one of the
 new activation, whose parameters hold the arguments, above the same callers,
 and queues the remaining releases and the end of the replaced activation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Transfers

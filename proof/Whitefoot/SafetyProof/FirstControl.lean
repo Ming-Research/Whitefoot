@@ -1,11 +1,16 @@
-import Whitefoot.SafetyProof.FirstLaunch
-import Whitefoot.OwnProofs.AtomicEnds
-import Whitefoot.RowReasons
+module
+
+public import Whitefoot.SafetyProof.FirstLaunch
+public import Whitefoot.OwnProofs.AtomicEnds
+public import Whitefoot.RowReasons
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof
 
-private def InitialPhase (n : Nat) : Prop := n ≠ 7 ∧ n ≠ 12 ∧ n ≠ 4 ∧ n ≠ 9
+def InitialPhase (n : Nat) : Prop := n ≠ 7 ∧ n ≠ 12 ∧ n ≠ 4 ∧ n ≠ 9
 
 /-- Entering the body of a counted loop can reach a join, its first
 statement, or the loop continuation if the body has no runnable statement. -/
@@ -126,7 +131,7 @@ private theorem noEnd (c : SiteCode) (pt : SourcePt) (act : ActId) (h : InitialP
     · exact ok
     · exact (bad.elim h.1 h.2.1).elim
 
-private theorem Edge.firstPoint {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
+theorem Edge.firstPoint {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
     {m u b : Machine SourcePt} {s : StrandId}
     (edge : Edge code env J views m u b s y k)
     (formed : SitesFormed code.code)
@@ -195,7 +200,7 @@ theorem Edge.noInput {Q : Type} {J : Judges Q} {views : SourcePt → SiteView Q}
 
 namespace FirstReturn
 
-private def Continues : Control SourcePt → Prop
+def Continues : Control SourcePt → Prop
   | .ret _ => False
   | _ => True
 

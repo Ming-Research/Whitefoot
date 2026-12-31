@@ -1,5 +1,8 @@
-import Whitefoot.Modules.Selection
-import Whitefoot.Modules.Statements
+module
+
+import Std.Data.String.ToNat
+public import Whitefoot.Modules.Selection
+public import Whitefoot.Modules.Statements
 
 /-!
 # Package order, labels, ordinals and written dependency order (part L13)
@@ -9,6 +12,9 @@ the program's own, a label is fresh when it is given, the program's own
 records keep their ordinals whatever the unit selects, and the order in
 which a row writes its dependencies changes nothing the graph means.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules
 open Selection (bind_ok)
@@ -196,7 +202,7 @@ theorem records_of {p : Program} {m : ModId} {rs : List FileId}
   repeat (split at h <;> try contradiction)
   exact (Formed.ok.inj h).symm
 
-private def rootModules (p : Program) (r : DirId) : List ModId :=
+def rootModules (p : Program) (r : DirId) : List ModId :=
   (registeredIn (p.graphAt r)).map fun c => ⟨r, c⟩
 
 private theorem unit_records {p : Program} {u : BoundUnit} {r : DirId} (hm : p.main = .graph r)
@@ -279,7 +285,7 @@ namespace GraphFacts
 /-! ## The written order of dependencies -/
 
 /-- Rows alike but for the order of their dependencies. -/
-private def SameRows : List Row → List Row → Prop
+def SameRows : List Row → List Row → Prop
   | [], [] => True
   | r :: rs, r' :: rs' => (r.path = r'.path ∧ List.Perm r.deps r'.deps) ∧ SameRows rs rs'
   | _, _ => False

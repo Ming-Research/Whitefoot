@@ -1,6 +1,11 @@
-import Whitefoot.SafetyProof.MemberControl
-import Whitefoot.SafetyProof.MemberControlOrder
-import Whitefoot.ConcurrencyProof.StepEvents
+module
+
+public import Whitefoot.SafetyProof.MemberControl
+public import Whitefoot.SafetyProof.MemberControlOrder
+public import Whitefoot.ConcurrencyProof.StepEvents
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open StepUses SerialMemberCalls SerialRowShared CallProof ReplaySides

@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.SelectedCalls
+module
+
+public import Whitefoot.TypeProof.SelectedCalls
 
 /-!
 # Part L3, piece 13d (#1277)
@@ -9,6 +11,9 @@ each function argument. This includes applications nested inside a type
 or another function argument, since substitution can bring one of them
 to the head of a later call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3
@@ -348,13 +353,13 @@ theorem entry_scope {u : BoundUnit} {r : DeclRef}
 
 /-- A declared function belongs to the unit. For each actual function we
 remember the argument list at the supplying site, before substitution. -/
-private structure Traced (pr : Params) (l3 : L3Params) (p : Program)
+structure Traced (pr : Params) (l3 : L3Params) (p : Program)
     (g : DeclRef) (zs : List Argument) : Prop where
   selected : ∀ m name, g = .decl m name → m ∈ p.unitModules
   supplied : ∀ k f ys, actual zs .fn k = some (.function f ys) →
     ∃ owner origin args, Supplies pr l3 p p.unitModules g k owner origin (.function f args)
 
-private structure Covered (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop where
+structure Covered (pr : Params) (l3 : L3Params) (p : Program) (i : Instance) : Prop where
   generated : Generated pr l3 p (.function i.fn i.args)
   trace : ∀ g zs, Subterm (.function i.fn i.args) (.function g zs) → Traced pr l3 p g zs
 
@@ -383,7 +388,7 @@ private theorem entry_covered {u : BoundUnit} {r : DeclRef}
         simp [actual] at h
     | function => rename_i mem _; cases mem
 
-private theorem Covered.head {i : Instance} (h : Covered pr l3 p i) :
+theorem Covered.head {i : Instance} (h : Covered pr l3 p i) :
     Traced pr l3 p i.fn i.args :=
   h.trace _ _ (.self _)
 
@@ -410,7 +415,7 @@ private theorem trace_written {i : Instance} {sc : NameScope} {s : Site} {a : Ar
       exact ⟨owner, origin, bs, .forward i.fn sc s g ys k j owner origin _
         scope (scope_selected scope) written hy supply⟩
 
-private theorem Covered.step {i j : Instance} {s : Site} (h : Covered pr l3 p i)
+theorem Covered.step {i j : Instance} {s : Site} (h : Covered pr l3 p i)
     (request : Requests pr l3 p i j s) :
     Covered pr l3 p j := by
   obtain ⟨sc, a, defined, call, eq⟩ := request

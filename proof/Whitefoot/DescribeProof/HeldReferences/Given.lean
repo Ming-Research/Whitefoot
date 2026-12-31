@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Made
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Made
 
 /-!
 # What a new reference's target gives
@@ -9,6 +11,9 @@ the valuation gives the name (`given_run`). A root's paths start from places the
 reads through (`root_spots`), so a target that names a path of it alone is settled
 (`root_settled`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

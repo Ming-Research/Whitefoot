@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.StateProof.Selections
 
 /-!
 # The observations of an overlay (#1742)
@@ -23,6 +25,9 @@ any rest behind the list. The list of a group does not give its number of
 elements, so a group is divided only where nothing follows it, which is where
 the regions have one (`regions_divide`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

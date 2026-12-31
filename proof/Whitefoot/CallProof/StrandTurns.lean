@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.StepUses
-import Whitefoot.ConcurrencyProof.SerialPending
-import Whitefoot.RowCover
-import Whitefoot.CallProof.FrameMoves
+module
+
+public import Whitefoot.ConcurrencyProof.StepUses
+public import Whitefoot.ConcurrencyProof.SerialPending
+public import Whitefoot.RowCover
+public import Whitefoot.CallProof.FrameMoves
 
 /-! # What a step leaves a strand to write, join and release (#2158)
 
@@ -16,6 +18,9 @@ beside those below (`RowTurn`), and any other step leaves some of what there was
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

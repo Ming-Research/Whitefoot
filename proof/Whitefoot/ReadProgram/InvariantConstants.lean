@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.InvariantPaths
+module
+
+public import Whitefoot.ReadProgram.InvariantPaths
 
 /-! Constant substitution inside a type may replace an identifier with
 digits. In an invariant place the same identifier stays a name. -/
+
+@[expose] public section
+
 namespace Kernel.ReadProgram.Declarations.Transfer
 open ReadRecords DeliveryProof Ebnf
 

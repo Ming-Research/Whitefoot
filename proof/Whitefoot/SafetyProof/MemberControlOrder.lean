@@ -1,10 +1,15 @@
-import Whitefoot.SafetyProof.MemberFirst
-import Whitefoot.CallProof.AccessCauses
-import Whitefoot.ConcurrencyProof.FrameRows
-import Whitefoot.ConcurrencyProof.HolderSteps
-import Whitefoot.ConcurrencyProof.SerialRowStore
-import Whitefoot.ConcurrencyProof.ReplayChildWrites
-import Whitefoot.OwnProofs.RowNext
+module
+
+public import Whitefoot.SafetyProof.MemberFirst
+public import Whitefoot.CallProof.AccessCauses
+public import Whitefoot.ConcurrencyProof.FrameRows
+public import Whitefoot.ConcurrencyProof.HolderSteps
+public import Whitefoot.ConcurrencyProof.SerialRowStore
+public import Whitefoot.ConcurrencyProof.ReplayChildWrites
+public import Whitefoot.OwnProofs.RowNext
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open StepUses SerialMemberCalls SerialRowStore SerialRowShared CallProof

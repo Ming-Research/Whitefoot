@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.Entries
-import Whitefoot.DescribeProof.Expressions.FoundPlaces
-import Whitefoot.DescribeProof.Expressions.ReadRoutes
-import Whitefoot.DescribeProof.Expressions.TargetReads
-import Whitefoot.DescribeProof.Forms.Taken
+module
+
+public import Whitefoot.DescribeProof.Expressions.Entries
+public import Whitefoot.DescribeProof.Expressions.FoundPlaces
+public import Whitefoot.DescribeProof.Expressions.ReadRoutes
+public import Whitefoot.DescribeProof.Expressions.TargetReads
+public import Whitefoot.DescribeProof.Forms.Taken
 
 /-!
 # A read through a reference that resolves (part L8, #2181)
@@ -12,6 +14,9 @@ to, from what is so of the reference: it selects one target, which resolves in t
 store (`SelectedSource`), and the read finds that target (`TargetKept`).
 `place_read` takes the read of a place a walk has found, by either way.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

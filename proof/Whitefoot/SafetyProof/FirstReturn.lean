@@ -1,6 +1,11 @@
-import Whitefoot.SafetyProof.FirstHost
-import Whitefoot.CallProof.CopyOrigins
-import Whitefoot.PremiseFormsProof
+module
+
+public import Whitefoot.SafetyProof.FirstHost
+public import Whitefoot.CallProof.CopyOrigins
+public import Whitefoot.PremiseFormsProof
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof

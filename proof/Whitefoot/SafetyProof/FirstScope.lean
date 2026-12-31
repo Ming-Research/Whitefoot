@@ -1,8 +1,13 @@
-import Whitefoot.ReadBodies.Releases
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.SourceRowsProof
-import Whitefoot.MemberRowsProof
-import Whitefoot.OwnProofs.CutRow
+module
+
+public import Whitefoot.ReadBodies.Releases
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.MemberRowsProof
+public import Whitefoot.OwnProofs.CutRow
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 
@@ -40,10 +45,10 @@ theorem bodyReleases {Ty : Type} [DecidableEq Ty] {prm : RowParams}
 
 namespace Scope
 
-private def Roots (rel : List (Place × (Owned → List ObjId))) : Prop :=
+def Roots (rel : List (Place × (Owned → List ObjId))) : Prop :=
   ∀ e ∈ rel, ∃ a name, e.1.root = .binding a name
 
-private def Check : Control SourcePt → Prop
+def Check : Control SourcePt → Prop
   | .scopeExit _ rel _ => Roots rel
   | _ => True
 

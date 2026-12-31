@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.ReplaySides
-import Whitefoot.ConcurrencyProof.MemberObjectPlaces
-import Whitefoot.ConcurrencyProof.ReplayChildWrites
+module
+
+public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.ConcurrencyProof.MemberObjectPlaces
+public import Whitefoot.ConcurrencyProof.ReplayChildWrites
 
 /-! # The storage at one child's return (#1170)
 
@@ -26,6 +28,9 @@ takes that no such ordinary write exists as its premise `older`, and
 `ChildWrites.olderWrites` (`ReplayChildWrites.lean`) proves it of the child's
 run, so `memberReplayStorage` proves the statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayStorageProof

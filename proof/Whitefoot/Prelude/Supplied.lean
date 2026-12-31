@@ -1,8 +1,10 @@
-import Whitefoot.Prelude.Boundary
-import Whitefoot.Prelude.MapRows
-import Whitefoot.Prelude.Storage
-import Whitefoot.Release
-import Whitefoot.Realize
+module
+
+public import Whitefoot.Prelude.Boundary
+public import Whitefoot.Prelude.MapRows
+public import Whitefoot.Prelude.Storage
+public import Whitefoot.Release
+public import Whitefoot.Realize
 
 /-! # Supplied PRE-1 definitions on the machine
 
@@ -10,6 +12,9 @@ A resolved instance has an entry and, for an operation with a control
 effect, one private continuation. Operands come from the call site. The
 entry runs with the bindings the interpreter installed in the callee.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 
@@ -129,7 +134,7 @@ def resultPlace (a : ActId) := Place.binding a resultName
 
 def ret (v : Owned) : Row P := .finish (.ret [v])
 
-private def number (n : Nat) := Owned.int 64 false (Int.ofNat n)
+def number (n : Nat) := Owned.int 64 false (Int.ofNat n)
 
 def natArg (h : Held) (k : Nat → Row P) : Row P :=
   match h with

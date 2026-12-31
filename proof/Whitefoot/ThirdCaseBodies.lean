@@ -1,9 +1,14 @@
-import Whitefoot.ThirdCaseChecks
-import Whitefoot.CellTypes
+module
+
+public import Whitefoot.ThirdCaseChecks
+public import Whitefoot.CellTypes
 
 /-! Chapter 7 and chapter 9 read the same calls and control flow. Node
 numbers are local to a function. The supplied functions have signatures
 only in these views. Their execution is given by the linked definitions. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HeapCase

@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.RowEntries
-import Whitefoot.OwnProofs.CallProjection
-import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowOperands
+module
+
+public import Whitefoot.OwnProofs.RowEntries
+public import Whitefoot.OwnProofs.CallProjection
+public import Whitefoot.OwnProofs.RowOwners
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # Part L4, block D, part 4d (#1574): reference parameters stay apart after a row
@@ -12,6 +14,9 @@ every entry of another one, below what the two were passed: the entry copies.
 They are those the row started with (`RowPrefixReferences`), so the frame's
 agreement on entry decides them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
