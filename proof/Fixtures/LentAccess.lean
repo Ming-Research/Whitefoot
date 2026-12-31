@@ -189,6 +189,15 @@ def element : Program :=
         "  let b = 0_u64;", "  f(r: &a[1_u64]);", "  return exit_status(code: 0_u8);", "}"])
     watch := [("a", [0], cells [0, 1, 0])], sites := loop "f" [0] }
 
+/-- An iteration inside an iteration writes the elements its function was passed. -/
+def nested : Program :=
+  { name := "a loop inside a loop writes the elements its function was passed"
+    source := given (array "a" 3) "&Array<u64, 3>) -> result: unit writes(r)" (times 2
+      ["    for (j in 0_u64..3_u64) {", "      set r^[j] = 1_u64;", "    }"]) []
+    watch := [("a", [0], cells [1, 1, 1])]
+    sites := some [{ fn := "f", first := [0], count := 1, form := .loop },
+      { fn := "f", first := [0, 0, 0], count := 1, form := .loop }] }
+
 /-- One step: the machines before and after it and the strand that took it. -/
 structure Turn where
   pre : Machine SourcePt
@@ -283,5 +292,29 @@ def main (name : String) (pos : SPos) : Place := Place.binding ([], 0) (binderNa
     let beside := { w.access.place with path := w.access.place.path.dropLast ++ [2] }
     beside != w.access.place && lacksInput steps w && judge steps w w.access.place == some (true, false) &&
       [beside, main "a" [0], main "b" [1]].all fun q => judge steps w q == some (false, true)
+
+/-- Whether the launching frame's reference parameter `r` selects nothing in
+the launch store with each name at the frame's own activation, and place `q`
+with each name, the saved formal included, at its home. -/
+def formal (steps : List Turn) (w : Write) (q : Place) : Option (Bool × Bool) := do
+  let t ← steps[w.launch]?
+  let g ← (← t.pre.strand? t.who).frames.head?
+  let names := swapOwner g.act (homeIn g.point.inside g.act)
+  let moved := (rootSel (t.pre.store.renamed names) g.act (.refParam "r")).map (MemberSelections.renamed names)
+  return ((rootSel t.pre.store g.act (.refParam "r")).isNone,
+    match moved with
+    | some (.one z) => z == q
+    | _ => false)
+
+-- The route of a write by an inner iteration starts at the reference parameter
+-- of the function. The frame that launches it is itself an iteration and has no
+-- saved formal, so only the names at their homes select the array.
+#guard
+  let steps := run nested false
+  let hits := (writes steps).filter fun w => w.access.place.root == (main "a" [0]).root
+  hits.length == 6 && hits.all fun w =>
+    judge steps w w.access.place == some (true, false) &&
+      formal steps w (main "a" [0]) == some (true, true) &&
+      formal steps w (main "b" [1]) == some (true, false)
 
 end LentAccess

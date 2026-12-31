@@ -298,7 +298,7 @@ theorem wrapper_without_entries {Q : Type} {view : LaunchReading SourcePt Q Stri
     (ordinary : ¬ PassedHandBack c r env ms t n s x a)
     (L : MemberLaunch c env ms p j st g xs cs next y k)
     (empty : noEntries (ms (j + 1)).store (y, 0) = true)
-    (route : InstalledRoute c env r view ms j g y k.index (xs[k.index]'L.index) cs a) :
+    (route : InstalledRoute c env r view ms j t g y k.index (xs[k.index]'L.index) cs a) :
     InstalledLayer c r env ms j st g (y, 0) t n s x a :=
   L.wrapper_layer run jt lt ordinary (no_saved empty) route
 

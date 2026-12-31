@@ -447,17 +447,20 @@ theorem WrapperOperands.inputs {ty : SourceTyping} (callee : CalleeRows.Inputs c
 
 #print axioms WrapperOperands.inputs
 
-/-- The launch reading used for the listing gives the same operand. -/
-theorem MemberLaunch.operand {view : LaunchReading SourcePt Q T} {j : Nat} {st : Strand SourcePt}
+/-- The launch reading used for the listing gives the same operand, or the
+binding by which the member borrowed the place. -/
+theorem MemberLaunch.operand {view : LaunchReading SourcePt Q T} {j t : Nat} {st : Strand SourcePt}
     {g : Frame SourcePt} {entries : Launch.Entries SourcePt} {cells : List Cell} {next : SourcePt}
     {y : StrandId} {k : MemberKey} {a : Access}
     (L : MemberLaunch c env ms p j st g entries cells next y k)
-    (route : InstalledRoute c env r view ms j g y k.index (entries[k.index]'L.index) cells a) :
-    InputOperand r ms j g (y, 0) (entries[k.index]'L.index) a := by
-  obtain ⟨_, _, name, d, names, fn, i, raw, role, _, site, steps, l, resolved, apart,
-    bound, _, path, operand⟩ := route
-  obtain ⟨sel, select, q, mem, covers⟩ := operand ((L.argument ("%arg." ++ name) apart).trans bound)
-  exact ⟨name, d, names, fn, i, raw, role, bound, site, steps, l, sel, q, resolved, path, select, mem, covers⟩
+    (route : InstalledRoute c env r view ms j t g y k.index (entries[k.index]'L.index) cells a) :
+    InputOperand r ms j g (y, 0) (entries[k.index]'L.index) a ∨ ∃ key, LentBy ms j (t + 1) (y, 0) key a.place := by
+  obtain ⟨_, _, name, d, names, fn, i, root, whole, l, _, bound, source, site,
+    ⟨raw, steps, shape, resolved, _, path⟩, sel, select, q, mem, covers⟩ := route
+  rcases source with ⟨rfl, role, _⟩ | ⟨_, lent⟩
+  · subst shape
+    exact .inl ⟨name, d, names, fn, i, raw, role, bound, site, steps, l, sel, q, resolved, path, select, mem, covers⟩
+  · exact .inr lent
 
 #print axioms MemberLaunch.operand
 

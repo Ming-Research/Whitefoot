@@ -287,7 +287,7 @@ theorem direct {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
     (resolve : (r.states fn i).resolve ⟨.binding key, []⟩ = some (.path ⟨.binding key, []⟩))
     (listed : ContributionReading view (ms j) g k.index (r.states fn i).tc (r.val (ms j) g) (r.targets (ms j) g)
       (.path ⟨.binding key, []⟩) false) :
-    InstalledRoute c env r view ms j g y k.index (entries[k.index]'L.index) cells a := by
+    InstalledRoute c env r view ms j t g y k.index (entries[k.index]'L.index) cells a := by
   obtain ⟨_, _, role, _, read, place, _, bound, _⟩ := checked ok
   have saved : (entries[k.index]'L.index).1.caller = some (.call g.act) := by
     unfold SourcePt.callAct? at role
@@ -303,8 +303,9 @@ theorem direct {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
     contradiction
   rw [place] at bound
   have mode : a.writes = false := by simp [Access.writes, read]
-  refine ⟨?_, ?_, key, g.act, id, fn, i, [], .inl ⟨saved, rfl, rfl⟩, .self, point, [], .path ⟨.binding key, []⟩, resolve, apart,
-    (L.argument _ apart).symm.trans bound, ?_, .inl rfl, ?_⟩
+  refine ⟨?_, ?_, key, g.act, id, fn, i, .binding key, .path ⟨.binding key, []⟩, .path ⟨.binding key, []⟩, apart,
+    (L.argument _ apart).symm.trans bound, .inl ⟨rfl, .inl ⟨saved, rfl, rfl⟩, .self⟩, point,
+    ⟨[], [], rfl, resolve, ?_, .inl rfl⟩, ?_⟩
   · intro d name root
     rw [place] at root
     exact (Root.binding.inj root).1 ▸ running_allocated L.begins.begins.running
@@ -317,7 +318,7 @@ theorem direct {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
       cases sel <;> simp [MemberSelections.renamed, place]
     rw [Store.renamed_id, identity, mode]
     exact listed
-  · intro _
+  · unfold RouteSelects
     rw [mode, place, Store.renamed_id]
     exact ⟨.one (Place.binding g.act key), rfl, _, List.mem_singleton.mpr rfl, ov_covers_refl _⟩
 
@@ -349,7 +350,7 @@ theorem atRead {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
   obtain ⟨act, _, role, _, read, place, _, _, _, external, plain⟩ := checked ok.2
   obtain ⟨_, _, _, _, _, _, _, _, argsAt⟩ := arguments L.site found form L.index role
-  have route := direct L ok.2 point resolve listed
+  have route := direct (t := t) L ok.2 point resolve listed
   have passed : PassedTo c env r ms p (y, 0) t a.place :=
     ⟨plain, .inl ⟨g.act, key, congrArg Place.root place, fun below =>
       begun_after run L.begins.begins L.begins.lt below (running_allocated L.begins.begins.running)⟩⟩
