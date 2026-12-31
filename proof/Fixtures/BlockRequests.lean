@@ -57,10 +57,10 @@ def openings : List (Option Place) :=
     guard (x.after.store.root? (.binding act s) == some (.ref p))
     return p
 
-#guard openings.length == 2 && openings.all (·.isSome) && openings[0]? == openings[1]?
+#guard openings.length == 2 && openings.all (·.isSome) && openings[0]? != openings[1]?
 -- The copy is formed through the statement's variable, and no block entry
 -- supplies it. The entry itself binds nothing: the row before it did.
-#guard (stepsOf reopened).any fun x => entering reopened x.before x.after x.source act q
+#guard (stepsOf reopened).all fun x => !entering reopened x.before x.after x.source act q
 #guard ((stepsOf reopened).filterMap (·.formed reopened q s)) ==
   [⟨.state (referentName s), []⟩, ⟨.state (referentName s), []⟩]
 #guard (stepsOf reopened).all fun x =>
@@ -86,6 +86,6 @@ def payload (x : String) : List (RPlace String × Option (List Place)) :=
 #guard payload (binderName "a" [3, 1]) ==
   [(⟨.binding m, [.payload 1 0]⟩, some [(Place.binding act m).below [0]])]
 #guard payload (binderName "b" [3, 1]) ==
-  [(⟨.binding m, [.payload 1 0]⟩, some [(Place.binding act m).below [0]])]
+  [(⟨.binding m, [.payload 1 1]⟩, some [(Place.binding act m).below [1]])]
 
 end BlockRequests
