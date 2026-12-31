@@ -214,6 +214,28 @@ private def integerMatch (bound mode operand : String) : String :=
 #guard refusal (integerMatch "Int" "&" "x") == some ("TYPE-7", some "condition 1")
 #guard refusal (integerMatch "copy" "" "x") == some ("TYPE-5", some "condition 4")
 
+/-- The rule a program is refused by, with the text at the rejection. -/
+private def refusedAt (src : String) : Option (String × String) :=
+  match runProbe (programOf src) with
+  | .reject r => some (r.rule, String.ofList (((headText ++ src).toList.drop r.site.start).take (r.site.stop - r.site.start)))
+  | _ => none
+
+private def guarded (ty guard value : String) : String :=
+  s!"fn f(c: Shared<{ty}>) -> result: unit pure waits \{ atomic v = &c when {guard} \{ set v^ = {value}; } return unit; }"
+
+private def branching (ty condition : String) : String :=
+  s!"fn f(x: {ty}) -> result: u8 pure \{ if {condition} \{ return 1_u8; } return 0_u8; }"
+
+-- A guard has the condition judgment of a branch [SHARE-2]: an owned `Bool`
+-- [OP-5], and TYPE-7 alone for a `Bool` read without its referent step.
+#guard accepted (guarded "Bool" "v^" "False()")
+#guard refusedAt (guarded "Bool" "v" "False()") == some ("TYPE-7", "v")
+#guard refusedAt (guarded "Bool" "&v^" "False()") == some ("OP-5", "&v^")
+#guard refusedAt (guarded "u64" "v^" "1_u64") == some ("OP-5", "v^")
+#guard refusedAt (guarded "u64" "v" "1_u64") == some ("OP-5", "v")
+#guard accepted (branching "Bool" "x")
+#guard refusedAt (branching "u64" "x") == some ("OP-5", "x")
+
 /-! ## PRE-1's functions
 
 `Prelude.readFunction` reads the bodyless declarations of the PRE-1 fence for

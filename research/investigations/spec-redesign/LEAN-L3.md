@@ -8507,9 +8507,10 @@ at each correction of the table and pass at each agreement.
 `r + 1_u8` and an integer match on `r` or `&a`, and reported `a = &a` at the
 target. `referenceFault` now judges every such position: a reference binding
 whose referent the position admits is TYPE-7's condition 1, and a borrow or
-another referent is TYPE-5's condition 4, at the expression. A branch's
-condition, a forwarded operand and a returned expression leave the second
-case to OP-5, ERR-3 and FN-1.
+another referent is TYPE-5's condition 4, at the expression. A forwarded
+operand and a returned expression leave the second case to ERR-3 and FN-1.
+At a branch's condition and an `atomic` statement's guard [SHARE-2],
+`conditionFault` gives every mismatch but TYPE-7's to OP-5.
 
 **Matching through a reference** (found in P3). For `let r = &e;` the model
 bound a payload as a value under `match r^`, gave it no type under `match &e`

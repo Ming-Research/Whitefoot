@@ -1852,6 +1852,7 @@ theorem statementFaultsEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key
   unfold Modules.StmtW.exprs at E
   unfold statementFaults
   cases k : s.kind <;> rw [k] at E
+  case guardS e => simp only [exprMTEq R L (E e List.mem_cons_self)]
   case ifS e inner other => simp only [exprMTEq R L (E e List.mem_cons_self)]
   case letProp x e => simp only [exprMTEq R L (E e List.mem_cons_self)]
   case matchS e arms =>
@@ -2029,13 +2030,11 @@ theorem bodyEq (R : Reads key a cx.sc ia cx.inv) (L : KnownLocals key cx.locals)
     intro ls
     rfl
   case guardS e =>
-    refine ⟨?_, ?_⟩
-    · simp only [exprEq R' hL (E e List.mem_cons_self)]
-      repeat' first | rfl | (apply sameBind; intro m) | split
-    · repeat' first
-        | exact returnsPure ⟨hsc, hinv, hL⟩
-        | with_reducible refine returnsAfter (fun _ => ?_)
-        | split
+    refine ⟨?_, returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL⟩⟩
+    simp only [exprEq R' hL (E e List.mem_cons_self)]
+    apply sameBind
+    intro u
+    rfl
   case ifS e inner other =>
     have Ee := E e List.mem_cons_self
     refine ⟨?_, returnsAfter fun _ => returnsPure ⟨hsc, hinv, hL⟩⟩

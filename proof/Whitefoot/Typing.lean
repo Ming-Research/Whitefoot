@@ -1946,13 +1946,20 @@ def isResult : Ty → Bool
   | .named (.prelude "Result") _ _ _ => true
   | _ => false
 
-/-- A statement's own expressions that are references where it requires a
-value: a match's scrutinee, and where OP-5, ERR-3 and FN-1 own any other
-mismatch, a branch's condition, a forwarded operand and a returned
-expression. -/
+/-- The mode and type of a condition, a branch's [OP-5] or an `atomic`
+statement's guard [SHARE-2]: an owned `Bool`. A `Bool` read without its
+referent step is TYPE-7's alone, and every other mismatch is OP-5's. -/
+def conditionFault (e : ExprW) (m : MT) : Option Rejection :=
+  if (MT.owned Ty.bool).agrees m then none
+  else (referenceFault e (· == Ty.bool) none m).or (some (plainRej "OP-5" e.site [m.text]))
+
+/-- The faults of a statement's own expressions: the mode and type of a
+condition, and a reference where a value is required, which is a match's
+scrutinee and, where ERR-3 and FN-1 own any other mismatch, a forwarded
+operand and a returned expression. -/
 def statementFaults (cx : TCtx) (pt : Point) (s : StmtW) : List Rejection :=
   match s.kind with
-  | .ifS e _ _ => ((exprMT cx pt e).bind (referenceFault e (· == Ty.bool) none)).toList
+  | .guardS e | .ifS e _ _ => ((exprMT cx pt e).bind (conditionFault e)).toList
   | .letProp _ e => ((exprMT cx pt e).bind (referenceFault e isResult none)).toList
   | .matchS e _ => ((exprMT cx pt e).bind (scrutineeFault cx.inv cx.bounds e)).toList
   | .ret es =>
@@ -1972,8 +1979,9 @@ def checkOffsetLiterals (cx : TCtx) (pt : Point) (s : StmtW) : TM Unit := do
   for a in s.offsetLiterals do
     discard <| atomTy cx pt a
 
-/-- Reports each reference a statement writes where a value is required and
-no expected type is compared (`expect`), and each literal in an offset that
+/-- Reports each condition that is no owned `Bool`, each reference a statement
+writes where a value is required and no expected type is compared (`expect`),
+and each literal in an offset that
 its suffix refuses (`checkOffsetLiterals`). -/
 def checkReferences (cx : TCtx) (pt : Point) (s : StmtW) : TM Unit := do
   for r in statementFaults cx pt s ++ s.exprs.flatMap (operandFaults cx pt) do
@@ -2070,11 +2078,7 @@ def bodyTy (cx0 : TCtx) : TM TCtx := do
     | .atomicS hs inner =>
       let ls ← atomicTy cx i (s.scope ++ [inner]) hs
       cx := { cx with locals := cx.locals ++ ls }
-    | .guardS e =>
-      match ← exprTy cx pt e with
-      | some m => expect e (.owned Ty.bool) m
-      | none => pure ()
-    | .ifS e _ _ => discard <| exprTy cx pt e
+    | .guardS e | .ifS e _ _ => discard <| exprTy cx pt e
     | .matchS e arms =>
       let ls ← matchTy cx i s.scope e arms
       cx := { cx with locals := cx.locals ++ ls }
