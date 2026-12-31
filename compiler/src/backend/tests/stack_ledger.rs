@@ -276,10 +276,10 @@ fn link_measured_boundary(directory: &std::path::Path, wide: bool) -> std::path:
         let path = scratch.join("floor.c");
         let object = scratch.join("floor.o");
         std::fs::write(&path, source).expect("write small-stack floor variant");
-        #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
         let probe = crate::runtime_stack_probe_arguments().expect("the probe arguments resolve");
         let mut command = super::clang();
         crate::runtime_unit_arguments(&mut command, &scratch, None, probe);
+        #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
         let output = command
             .arg("-c")
             .arg(&path)
