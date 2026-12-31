@@ -990,6 +990,9 @@ jobs:
           done
           # What writes the results is this workflow's too.
           git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/proof-check/junit.py"
+          for script in proof-past.sh proof-past.lean; do
+            git show "$GITHUB_SHA:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
+          done
           echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"
 
       # elan installs the release `proof/lean-toolchain` pins, as in proof.yml.
@@ -1098,7 +1101,11 @@ jobs:
           WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT: 5400
           WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
         run: |
-          bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
+          status=0
+          bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs" || status=$?
+          # A red check also shows the errors of the modules past the failed ones.
+          [ "$status" -eq 0 ] || bash "$PROOF_CHECK/proof-past.sh" "$RUNNER_TEMP/proof-logs" || true
+          exit "$status"
 
       # What is left after the parts is little, but the whole build was broad and
       # is kept as one. The count of modules finished, which a failed build

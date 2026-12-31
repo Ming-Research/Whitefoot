@@ -104,6 +104,8 @@ README.zh-CN.md                                 read        read      -      -  
 .github/proof-cache.pl                          -           -         read   -
 .github/proof-check.sh                          -           -         read   -
 .github/proof-join.sh                           -           -         read   -
+.github/proof-past.lean                         -           -         read   -
+.github/proof-past.sh                           -           -         read   -
 .github/proof-share.pl                          -           -         read   -
 .github/proof-sources.pl                        -           -         read   -
 .github/actions/proof-share                     -           -         read   -
