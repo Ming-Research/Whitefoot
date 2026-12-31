@@ -71,12 +71,20 @@ structure ArgumentsAt (R : Reader) (src : SourceProgram) (made : Machine SourceP
     (inputs : SValuation → Prop) (a1 : ArrivalAt (R.setting src)) (args : SValuation → Prop) : Prop where
   into : SymCode.into (R.symbolic src) start = .continuation (SPt.of g.point) before info after
   state : R.stateAt src (SPt.of g.point) = some st
-  traced : R.Traced src s g.readAct (made :: earlier) (SPt.of g.point) (R.reading src made earlier s g) inputs
+  walked : R.Walked src s g.readAct (made :: earlier) (SPt.of g.point) (R.reading src made earlier s g) inputs
   taken : ActsTaken (R.setting src) st before (R.reading src made earlier s g) a1 inputs args
   entry : a1.entry = (R.reading src made earlier s g).entry
   place : a1.place = (R.reading src made earlier s g).place
   took : a1.took = (R.reading src made earlier s g).took
   started : R.StartedHold src (made :: earlier) s g inputs
+
+theorem ArgumentsAt.traced {R : Reader} {src : SourceProgram} {made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {s : StrandId} {g : Frame SourcePt} {start : SPt}
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    {inputs args : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
+    (h : ArgumentsAt R src made earlier s g start before info after st inputs a1 args) :
+    R.Traced src s g.readAct (made :: earlier) (SPt.of g.point) (R.reading src made earlier s g) inputs :=
+  h.walked.traced
 
 /-- What a call did to the caller's store: `a1` is the arrival its arguments
 are evaluated at, and `a2` the one after it, with the callee's parameters
@@ -303,7 +311,20 @@ def CallWriteApartAfter := CallWriteApartWith (fun _ q => q)
 reach the places written through its parameters. -/
 def CallWritesApartBefore : Prop := FramesAgree → ParametersReachStorage → OfEntries CallWriteApartBefore
 
-def CallWritesApartAfter : Prop := FramesAgree → ParametersReachStorage → OfEntries CallWriteApartAfter
+/-- The comparison at a running frame before its call. A path through
+another parameter may name an index that has no place in the current store,
+so the comparison of selected places alone cannot supply this bound. -/
+def WindowComparisonsAtCalls : Prop :=
+  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed),
+    DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
+      ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)),
+        DescribedSoFar (R := R) src env start received m prior →
+          letI := R.bodyTypes src
+          RowWindowsApartHoldsAt (R.started src start received) env (R.functions src) (w.realization src) m
+
+def CallWritesApartAfter : Prop :=
+  FramesAgree → ParametersReachStorage → WindowComparisonsAtCalls → OfEntries CallWriteApartAfter
 
 def CallWritesApart : Prop := OfEntries CallWriteApart
 
@@ -334,7 +355,7 @@ def CallLed (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
         ReferentThere (R.setting src) a1.store ty c
 
 /-- `CallLed` at each call of an execution whose machines so far are described. The
-way to a reference's target is kept as `ReferencesSelect` keeps it (#2161). #2203
+way to a reference's target is kept as `ReferencesSelect` keeps it (#2161). #2441
 proves it. -/
 def CallPlacesLed : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → ReferencesSelect → EveryDescribed CallLed
@@ -828,7 +849,7 @@ def CallWritesBack (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
           CoversUnder (R.setting src) (callContinuation (R.setting src) (st.applyAll before) info) a2 v →
             WritesBackAt (callContinuation (R.setting src) (st.applyAll before) info) a2 v q act
 
-/-- #2203. What the row located before the call and what the callee's row lets it
+/-- #2441. What the row located before the call and what the callee's row lets it
 write give it of one call, with chapter 7's typing of the storage a reference
 leads to. It speaks of the store at the return and of nothing after it. -/
 def CallsWriteBack : Prop := OfCalls CallWritesBack
