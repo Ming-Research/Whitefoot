@@ -248,8 +248,7 @@ theorem firstStopExcluded (w : Witness R) (accepted : R.Accepts src)
       Layers (R.started src start received) env (R.judges src) (R.views src) ms p i y →
       SourceBatch (R.started src start received) (ms i) (ms (i+1)) st g es cs q →
       LaunchInputs w src start received run L)
-    (answer : (R.judges src).obligations
-      ((viewsAt (R.started src start received) (R.views src) (ms p) k.origin k.site).member k.index) = .proved)
+    (members : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src))
     {given : ReadProgram.Given} {r : ReadProgram.Parallel}
     (read : ReadProgram.readParallel given src = .ok r) (complete : r.unread = [])
     (same : R.code src = r.code)
@@ -270,6 +269,7 @@ theorem firstStopExcluded (w : Witness R) (accepted : R.Accepts src)
     (owner : stuckOwner why = some .operations) : False := by
   obtain ⟨i, st, g, es, cs, q, L, _, layers, batch, values⟩ :=
     selectedLaunch w accepted base names run past listed taken inputs
+  have answer := (layerJudgment run layers L.begins.lt L (Nat.le_refl _) (List.prefix_refl y) formed members).2
   obtain ⟨c, _⟩ := stoppedCut run L batch layers (launchEdge base names run past L) values answer zero stop owner
     (fun child f => keep i child f (launchFresh run L))
   obtain ⟨val, reading, models⟩ := evidence (ms (i+1))
