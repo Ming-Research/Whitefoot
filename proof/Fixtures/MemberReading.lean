@@ -554,3 +554,22 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   exact ⟨by rw [count]; exact Nat.succ_ne_zero _, n,parent,frame,fs,old,stack,turn,stable⟩
 
 end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+/-- Include the finish cut, where the loop body can be empty. -/
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {e : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+    {ctl} (c : FirstCut w src start received e m b y k (.finish ctl))
+    {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : ReadProgram.readParallel given src = .ok r) (complete : r.unread = [])
+    (same : R.code src = r.code)
+    (permission : (R.views src c.g.point).permits (R.judges src) = true →
+      (r.views c.g.point).permits r.judges = true) :
+    ∃ s fn member, ReadProgram.Indexed r.code c.g.point s k.index fn member ∧
+      (context r.code s fn member).proved = true := by
+  obtain ⟨s,fn,member,idx,ok⟩ := c.birthContext read complete same permission
+  exact ⟨s,fn,member,idx,ok⟩
+
+end Probe.MemberReading
