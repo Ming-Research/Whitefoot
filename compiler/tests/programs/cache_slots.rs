@@ -141,7 +141,10 @@ fn edits_of_one_program_replace_its_output_and_object_in_the_cache() {
         match &original {
             None => original = Some(bytes),
             Some(first) if code == 1 => {
-                assert!(&bytes == first, "the executable differs from the cold build's");
+                assert!(
+                    &bytes == first,
+                    "the executable differs from the cold build's"
+                );
             }
             Some(_) => {}
         }
@@ -328,7 +331,10 @@ fn edits_of_a_source_bundle_replace_its_object_in_the_cache() {
         match &original {
             None => original = Some(bytes),
             Some(first) if code == 1 => {
-                assert!(&bytes == first, "the executable differs from the cold build's");
+                assert!(
+                    &bytes == first,
+                    "the executable differs from the cold build's"
+                );
             }
             Some(_) => {}
         }

@@ -348,11 +348,10 @@ fn assert_tag_through(body: &str, address: &str) {
     }
     assert!(
         body.lines().any(|line| {
-            line.split_once("load i8, ptr ")
-                .is_some_and(|(_, source)| {
-                    let pointer = source.split([',', ' ']).next().expect("load pointer");
-                    tags.iter().any(|tag| tag == pointer)
-                })
+            line.split_once("load i8, ptr ").is_some_and(|(_, source)| {
+                let pointer = source.split([',', ' ']).next().expect("load pointer");
+                tags.iter().any(|tag| tag == pointer)
+            })
         }),
         "tag must read through {address}: {body}"
     );
@@ -1494,7 +1493,9 @@ fn main() -> status: std::process::ExitStatus pure {
                 .iter()
                 .map(|target| target.block().index())
                 .collect(),
-            IrTerminator::IntegerMatch { targets, default, .. } => targets
+            IrTerminator::IntegerMatch {
+                targets, default, ..
+            } => targets
                 .iter()
                 .map(|target| target.block().index())
                 .chain(default.iter().map(|target| target.index()))

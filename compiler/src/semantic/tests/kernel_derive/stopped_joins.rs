@@ -44,8 +44,15 @@ pub(super) fn chain(levels: usize, taking: Taking, rest: &str) -> String {
     let mut types = String::new();
     let mut body = format!("  let v{levels} = s;\n");
     for level in 1..=levels {
-        let below = if level == 1 { "u64".to_owned() } else { format!("T{}", level - 1) };
-        let _ = write!(types, "struct T{level} {{\n  a: {below};\n  b: {below};\n  pad: u64;\n}}\n\n");
+        let below = if level == 1 {
+            "u64".to_owned()
+        } else {
+            format!("T{}", level - 1)
+        };
+        let _ = write!(
+            types,
+            "struct T{level} {{\n  a: {below};\n  b: {below};\n  pad: u64;\n}}\n\n"
+        );
     }
     for level in (1..=levels).rev() {
         let to = level - 1;
@@ -87,25 +94,49 @@ pub(super) fn chain(levels: usize, taking: Taking, rest: &str) -> String {
             ),
         });
     }
-    format!("{types}fn probe(s: T{levels}, n: u64, k: u64) -> result: unit pure {{\n{body}{rest}  return unit;\n}}\n")
+    format!(
+        "{types}fn probe(s: T{levels}, n: u64, k: u64) -> result: unit pure {{\n{body}{rest}  return unit;\n}}\n"
+    )
 }
 
 /// Asserts that past a ceiling of 32 atoms each level more adds no more than
 /// the levels before it did, though it doubles the paths to the value.
 fn stops(taking: Taking) {
     // The first join of a chain written below its parts stops at nine levels.
-    let first = if matches!(taking, Taking::WrittenBelow) { 9 } else { 7 };
+    let first = if matches!(taking, Taking::WrittenBelow) {
+        9
+    } else {
+        7
+    };
     let works = [0, 1, 2, 3].map(|more| {
         let levels = first + more;
-        let posed = Posed::of(&chain(levels, taking, "  let x = v0;\n  invariant same: x <= 1_u64;\n"), "probe");
-        let mut state = posed.kept.state().expect("the state forms").tried(32, Trial::default());
+        let posed = Posed::of(
+            &chain(
+                levels,
+                taking,
+                "  let x = v0;\n  invariant same: x <= 1_u64;\n",
+            ),
+            "probe",
+        );
+        let mut state = posed
+            .kept
+            .state()
+            .expect("the state forms")
+            .tried(32, Trial::default());
         let (work, point, goal) = formed_with_work(&posed, &mut state, "same");
-        assert_eq!(judge(&mut state, point, &goal).expect("judged").outcome, OVER, "{taking:?}, {levels} levels");
+        assert_eq!(
+            judge(&mut state, point, &goal).expect("judged").outcome,
+            OVER,
+            "{taking:?}, {levels} levels"
+        );
         assert_eq!(state.validate(), Ok(()), "{taking:?}, {levels} levels");
         work
     });
     let [first, second, third, fourth] = works;
-    assert!(fourth - third <= 2 * (second - first), "{taking:?}: {works:?}");
+    assert!(
+        fourth - third <= 2 * (second - first),
+        "{taking:?}: {works:?}"
+    );
 }
 
 /// [DER-2] a chosen part that is named whole, since parts of it were written
@@ -143,12 +174,19 @@ fn a_joined_value_past_the_ceiling_keeps_the_bound_its_join_records() {
     let rest = "  if v0 > 10_u64 {\n    set v0 = 10_u64;\n  }\n  let x = v0;\n  invariant bounded: x <= 10_u64;\n  let y = x *wrap x;\n  invariant product: y <= 100_u64;\n";
     let posed = Posed::of(&chain(5, Taking::Branch, rest), "probe");
     let found = [4096, 16].map(|ceiling| {
-        let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+        let mut state = posed
+            .kept
+            .state()
+            .expect("the state forms")
+            .tried(ceiling, Trial::default());
         walk(&posed.kept, &mut state, Shortcuts::On);
         ["bounded", "product"].map(|name| {
             let (point, goal) = posed.goal(&mut state, name);
             let range = interval(&mut state, point, only_value(&goal)).expect("an interval");
-            (range, basis(&mut state, point, Some(&goal)).expect("the basis"))
+            (
+                range,
+                basis(&mut state, point, Some(&goal)).expect("the basis"),
+            )
         })
     });
     let within = |most: i128| (Some((Some(Num::from(0)), Some(Num::from(most)))), true);
@@ -164,18 +202,33 @@ fn a_part_past_the_ceiling_keeps_the_bound_its_join_records() {
     let rest = "  if v1.a > 10_u64 {\n    set v1.a = 10_u64;\n  }\n  let x = v1.a;\n  invariant bounded: x <= 10_u64;\n  let y = x *wrap x;\n  invariant product: y <= 100_u64;\n";
     let posed = Posed::of(&chain(5, Taking::Branch, rest), "probe");
     let found = [4096, 8].map(|ceiling| {
-        let mut state = posed.kept.state().expect("the state forms").tried(ceiling, Trial::default());
+        let mut state = posed
+            .kept
+            .state()
+            .expect("the state forms")
+            .tried(ceiling, Trial::default());
         walk(&posed.kept, &mut state, Shortcuts::On);
         let (_, goal) = posed.goal(&mut state, "bounded");
         let over = is_over(&state, only_value(&goal));
         let ranges = ["bounded", "product"].map(|name| {
             let (point, goal) = posed.goal(&mut state, name);
             let range = interval(&mut state, point, only_value(&goal)).expect("an interval");
-            (range, basis(&mut state, point, Some(&goal)).expect("the basis"))
+            (
+                range,
+                basis(&mut state, point, Some(&goal)).expect("the basis"),
+            )
         });
         (over, ranges)
     });
     let within = |most: i128| (Some((Some(Num::from(0)), Some(Num::from(most)))), true);
-    assert_eq!(found[0], (false, [within(10), within(100)]), "within the ceiling");
-    assert_eq!(found[1], (true, [within(10), within(100)]), "past the ceiling");
+    assert_eq!(
+        found[0],
+        (false, [within(10), within(100)]),
+        "within the ceiling"
+    );
+    assert_eq!(
+        found[1],
+        (true, [within(10), within(100)]),
+        "past the ceiling"
+    );
 }

@@ -2,18 +2,32 @@
 //! cells two iterations may share, and whether two statements of a run may be handed out together
 //! for the storage one releases and the other borrows.
 
-use super::{Apart, BOUNDED_APART, FunctionRecord, MAIN, concrete, concrete_of, function, judged, kind, only_loop, report};
+use super::{
+    Apart, BOUNDED_APART, FunctionRecord, MAIN, concrete, concrete_of, function, judged, kind,
+    only_loop, report,
+};
 use crate::OverlapLowering;
-use crate::semantic::overlap::{Permitted, ProgramOverlap, Split};
+use crate::lowering::tests::overlap_storage::{
+    DISPLACED_OWNERS, IGNORED_OWNING_RANGE, OWNING_RANGE_VISIT, SWAPPED_SIBLINGS,
+};
 use crate::lowering::tests::with_checked;
-use crate::lowering::tests::overlap_storage::{DISPLACED_OWNERS, IGNORED_OWNING_RANGE, OWNING_RANGE_VISIT, SWAPPED_SIBLINGS};
+use crate::semantic::overlap::{Permitted, ProgramOverlap, Split};
 
 /// Whether two iterations may share each cell the loop number `at` of `name`
 /// accumulates, in the order of the cells.
 fn shared(functions: &[FunctionRecord], name: &str, at: usize) -> Vec<bool> {
     let counted = &function(functions, name).1.loops[at];
-    assert_eq!(kind(&counted.verdict), "granted", "{}", report(functions, name));
-    counted.cells.iter().map(|cell| counted.shared.iter().any(|write| write.node == cell.node)).collect()
+    assert_eq!(
+        kind(&counted.verdict),
+        "granted",
+        "{}",
+        report(functions, name)
+    );
+    counted
+        .cells
+        .iter()
+        .map(|cell| counted.shared.iter().any(|write| write.node == cell.node))
+        .collect()
 }
 
 /// A cell each iteration has to itself is accumulated in place; one two
@@ -23,8 +37,16 @@ fn shared(functions: &[FunctionRecord], name: &str, at: usize) -> Vec<bool> {
 fn a_cell_is_shared_where_two_iterations_may_meet_in_it() {
     let cases = [
         ("own", "set hist[k] = hist[k] +wrap 1_u64;", vec![false]),
-        ("read", "if x < 8_u64 {\n      set hist[x] = hist[x] +wrap 1_u64;\n    }", vec![true]),
-        ("guarded", "if x == k {\n      set hist[x] = hist[x] +wrap 1_u64;\n    }", vec![false]),
+        (
+            "read",
+            "if x < 8_u64 {\n      set hist[x] = hist[x] +wrap 1_u64;\n    }",
+            vec![true],
+        ),
+        (
+            "guarded",
+            "if x == k {\n      set hist[x] = hist[x] +wrap 1_u64;\n    }",
+            vec![false],
+        ),
         ("scalar", "set total = total +wrap x;", vec![true]),
     ];
     let source = cases
@@ -36,7 +58,12 @@ fn a_cell_is_shared_where_two_iterations_may_meet_in_it() {
         .join("\n");
     let functions = concrete(&source);
     for (name, _, expected) in cases {
-        assert_eq!(shared(&functions, name, 0), expected, "{}", report(&functions, name));
+        assert_eq!(
+            shared(&functions, name, 0),
+            expected,
+            "{}",
+            report(&functions, name)
+        );
         assert!(only_loop(&functions, name).outlives, "{name}");
     }
 }
@@ -56,9 +83,23 @@ fn a_certified_loop_shares_the_cells_its_certificate_does_not_separate() {
             "      set out^[e] = k;\n      if e < sums^.len {\n        set sums^[e] = sums^[e] +wrap k;\n      }\n    }\n    let x = h^[k];\n    if x < hist^.len {\n      set hist^[x] = hist^[x] +wrap 1_u64;\n    }\n",
         );
     // The checker's verdict on it is no concern here.
-    let functions = judged(&format!("{source}{MAIN}")).1.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
-    assert_eq!(only_loop(&functions, "scatter_bounded").apart, Some(Apart::Holds), "{}", report(&functions, "scatter_bounded"));
-    assert_eq!(shared(&functions, "scatter_bounded", 0), [false, true], "{}", report(&functions, "scatter_bounded"));
+    let functions = judged(&format!("{source}{MAIN}"))
+        .1
+        .into_iter()
+        .flat_map(|group| group.functions)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        only_loop(&functions, "scatter_bounded").apart,
+        Some(Apart::Holds),
+        "{}",
+        report(&functions, "scatter_bounded")
+    );
+    assert_eq!(
+        shared(&functions, "scatter_bounded", 0),
+        [false, true],
+        "{}",
+        report(&functions, "scatter_bounded")
+    );
 }
 
 /// [PAR-4] a call may accumulate through two arguments, and each is answered
@@ -73,15 +114,34 @@ fn each_argument_a_call_accumulates_through_is_answered_apart() {
         )
         .replace("return total +wrap hist[0_u64] +wrap sums[0_u64];", "let both = total +wrap hist[0_u64];\n  return both +wrap sums[0_u64];")
     };
-    for (total, arguments, families) in [("&total", vec![Some(0), Some(1)], None), ("&sums[k]", vec![Some(0)], Some(1))] {
+    for (total, arguments, families) in [
+        ("&total", vec![Some(0), Some(1)], None),
+        ("&sums[k]", vec![Some(0)], Some(1)),
+    ] {
         let functions = concrete(&source(total));
         let shown = report(&functions, "count");
         let counted = only_loop(&functions, "count");
         assert_eq!(kind(&counted.verdict), "granted", "{total}: {shown}");
-        assert_eq!(counted.shared.iter().map(|write| write.argument).collect::<Vec<_>>(), arguments, "{total}: {shown}");
-        let table = function(&functions, "count").0.overlap.as_ref().expect("the function's table");
+        assert_eq!(
+            counted
+                .shared
+                .iter()
+                .map(|write| write.argument)
+                .collect::<Vec<_>>(),
+            arguments,
+            "{total}: {shown}"
+        );
+        let table = function(&functions, "count")
+            .0
+            .overlap
+            .as_ref()
+            .expect("the function's table");
         let split = &table.loops[0].split;
-        assert_eq!((*split != Split::Undescribed).then(|| split.indexed().len()), families, "{total}: {split:?}");
+        assert_eq!(
+            (*split != Split::Undescribed).then(|| split.indexed().len()),
+            families,
+            "{total}: {split:?}"
+        );
     }
 }
 
@@ -128,10 +188,22 @@ fn an_answer_rests_on_no_loop_inside_that_is_overlapped_too() {
         )
     };
     for (bound, outer) in [("1000000_u64", true), ("4_u64", false)] {
-        let functions = judged(&source(bound)).1.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+        let functions = judged(&source(bound))
+            .1
+            .into_iter()
+            .flat_map(|group| group.functions)
+            .collect::<Vec<_>>();
         let shown = report(&functions, "spread");
-        assert_eq!(shared(&functions, "spread", 0), [outer], "the outer loop below {bound}:\n{shown}");
-        assert_eq!(shared(&functions, "spread", 1), [true], "the inner loop below {bound}:\n{shown}");
+        assert_eq!(
+            shared(&functions, "spread", 0),
+            [outer],
+            "the outer loop below {bound}:\n{shown}"
+        );
+        assert_eq!(
+            shared(&functions, "spread", 1),
+            [true],
+            "the inner loop below {bound}:\n{shown}"
+        );
     }
 }
 
@@ -148,7 +220,13 @@ fn boundaries(source: &str, name: &str) -> Vec<(String, String, bool)> {
     table
         .storage
         .iter()
-        .map(|pair| (pair.first_name.clone(), pair.second_name.clone(), pair.conflict.is_some()))
+        .map(|pair| {
+            (
+                pair.first_name.clone(),
+                pair.second_name.clone(),
+                pair.conflict.is_some(),
+            )
+        })
         .collect()
 }
 
@@ -158,22 +236,40 @@ fn boundaries(source: &str, name: &str) -> Vec<(String, String, bool)> {
 #[test]
 fn storage_ends_are_apart_where_the_state_shows_it() {
     let found = |source: &str, name: &str| {
-        boundaries(source, name).into_iter().map(|(_, _, conflict)| conflict).collect::<Vec<_>>()
+        boundaries(source, name)
+            .into_iter()
+            .map(|(_, _, conflict)| conflict)
+            .collect::<Vec<_>>()
     };
     // The two recursive calls, and each with the `let` after them.
     assert!(!found(OWNING_RANGE_VISIT, "visit").is_empty());
-    assert!(found(OWNING_RANGE_VISIT, "visit").iter().all(|conflict| !conflict));
+    assert!(
+        found(OWNING_RANGE_VISIT, "visit")
+            .iter()
+            .all(|conflict| !conflict)
+    );
     let last = |source: &str| {
         let pairs = boundaries(source, "pair");
-        let pair = pairs.iter().find(|(first, second, _)| first == "replace" && second == "ignore");
-        pair.unwrap_or_else(|| panic!("the two calls are in one run: {pairs:?}")).2
+        let pair = pairs
+            .iter()
+            .find(|(first, second, _)| first == "replace" && second == "ignore");
+        pair.unwrap_or_else(|| panic!("the two calls are in one run: {pairs:?}"))
+            .2
     };
     assert!(!last(IGNORED_OWNING_RANGE));
-    assert!(last(&IGNORED_OWNING_RANGE.replace("&values^[middle..count]", "&values^[0_u64..middle]")));
+    assert!(last(
+        &IGNORED_OWNING_RANGE.replace("&values^[middle..count]", "&values^[0_u64..middle]")
+    ));
     let displaced = format!("{DISPLACED_OWNERS}{MAIN}");
-    for (name, expected) in [("pair_conflicting", true), ("pair_disjoint", false), ("pair_scalar", false)] {
+    for (name, expected) in [
+        ("pair_conflicting", true),
+        ("pair_disjoint", false),
+        ("pair_scalar", false),
+    ] {
         let pairs = boundaries(&displaced, name);
-        let set = pairs.iter().find(|(_, second, _)| second == "a set statement");
+        let set = pairs
+            .iter()
+            .find(|(_, second, _)| second == "a set statement");
         assert_eq!(set.map(|pair| pair.2), Some(expected), "{name}: {pairs:?}");
     }
     assert_eq!(found(SWAPPED_SIBLINGS, "take").first(), Some(&false));
@@ -187,7 +283,9 @@ fn storage_ends_are_apart_where_the_state_shows_it() {
 /// says the same.
 #[test]
 fn a_storage_end_is_apart_by_no_fact_of_a_member_before() {
-    let (helpers, _) = IGNORED_OWNING_RANGE.split_once("fn pair(").expect("the calls are declared first");
+    let (helpers, _) = IGNORED_OWNING_RANGE
+        .split_once("fn pair(")
+        .expect("the calls are declared first");
     let source = |pair: &str| {
         format!(
             r#"{helpers}enum Arm {{
@@ -253,9 +351,14 @@ fn confirm(middle: u64, low: u64) -> result: u64 pure contract {{
     let inside = straight(
         "  match check(a: &x) {\n    Active() => {\n      let kept = confirm(middle: middle, low: low);\n      ignore(values: &values^[low..count]);\n    }\n    Inactive() => {\n    }\n  }\n",
     );
-    let own = straight("  let kept = confirm(middle: middle, low: low);\n  ignore(values: &values^[low..count]);\n");
+    let own = straight(
+        "  let kept = confirm(middle: middle, low: low);\n  ignore(values: &values^[low..count]);\n",
+    );
     let test = ("if at < 8_u64 {", "if at < 4_u64 {");
-    let requirement = ("  requires middle <= count;\n", "  requires middle <= count;\n  requires middle <= low;\n");
+    let requirement = (
+        "  requires middle <= count;\n",
+        "  requires middle <= count;\n  requires middle <= low;\n",
+    );
     let mut found = Vec::new();
     for (layer, pair, (fact, given), second, loops, runs) in [
         ("around", around, test, "ignore", 1, 1),
@@ -269,16 +372,36 @@ fn confirm(middle: u64, low: u64) -> result: u64 pure contract {{
             let functions = concrete_of(groups);
             let shown = report(&functions, "pair");
             let (_, permissions) = function(&functions, "pair");
-            let granted = permissions.loops.iter().filter(|counted| kind(&counted.verdict) == "granted").count();
-            let calls = |run: &&Vec<_>| permissions.storage.iter().any(|pair| run.contains(&pair.first));
-            assert_eq!((granted, permissions.runs.iter().filter(calls).count()), (loops, runs), "{layer}: {:?}\n{shown}", permissions.runs);
+            let granted = permissions
+                .loops
+                .iter()
+                .filter(|counted| kind(&counted.verdict) == "granted")
+                .count();
+            let calls = |run: &&Vec<_>| {
+                permissions
+                    .storage
+                    .iter()
+                    .any(|pair| run.contains(&pair.first))
+            };
+            assert_eq!(
+                (granted, permissions.runs.iter().filter(calls).count()),
+                (loops, runs),
+                "{layer}: {:?}\n{shown}",
+                permissions.runs
+            );
             assert_eq!(permissions.unplaced, 0, "{layer}");
-            let boundary = permissions.storage.iter().find(|pair| pair.first_name == "replace" && pair.second_name == second);
-            let boundary = boundary.unwrap_or_else(|| panic!("{layer}: {:?}\n{shown}", permissions.storage));
+            let boundary = permissions
+                .storage
+                .iter()
+                .find(|pair| pair.first_name == "replace" && pair.second_name == second);
+            let boundary =
+                boundary.unwrap_or_else(|| panic!("{layer}: {:?}\n{shown}", permissions.storage));
             found.push((layer, boundary.conflict.is_some()));
         }
     }
-    let expected = ["around", "inside", "own"].map(|layer| [(layer, true), (layer, false)]).concat();
+    let expected = ["around", "inside", "own"]
+        .map(|layer| [(layer, true), (layer, false)])
+        .concat();
     assert_eq!(found, expected);
 }
 
@@ -312,10 +435,17 @@ fn last_alone(cases: &[LastAlone]) -> String {
 /// loops gives, or why it does not lower, with how each loop splits.
 fn last_alone_status(cases: &[LastAlone]) -> (Result<Option<i32>, String>, Vec<Split>) {
     let source = last_alone(cases);
-    let functions = judged(&source).1.into_iter().flat_map(|group| group.functions).collect::<Vec<_>>();
+    let functions = judged(&source)
+        .1
+        .into_iter()
+        .flat_map(|group| group.functions)
+        .collect::<Vec<_>>();
     // The active certificate has no place for a write of a field, so the
     // program is lowered without the certificates, which are erased.
-    let plain = source.replace("for (\n    k in 0_u64..count,\n    apart(i, j) {\n    }\n  ) {", "for (k in 0_u64..count) {");
+    let plain = source.replace(
+        "for (\n    k in 0_u64..count,\n    apart(i, j) {\n    }\n  ) {",
+        "for (k in 0_u64..count) {",
+    );
     assert_ne!(plain, source);
     with_checked(plain.as_bytes(), |mut checked| {
         let mut each = vec![Permitted::default(); checked.data.functions.len()];
@@ -324,27 +454,56 @@ fn last_alone_status(cases: &[LastAlone]) -> (Result<Option<i32>, String>, Vec<S
             let counted = only_loop(&functions, name);
             assert_eq!(counted.apart, Some(Apart::Holds), "{name}: {shown}");
             assert_eq!(kind(&counted.verdict), "granted", "{name}: {shown}");
-            assert!(counted.shared.is_empty() && counted.outlives, "{name}: {counted:?}");
-            let id = checked.data.functions.iter().find(|function| function.name == name).expect("the function is checked").id;
+            assert!(
+                counted.shared.is_empty() && counted.outlives,
+                "{name}: {counted:?}"
+            );
+            let id = checked
+                .data
+                .functions
+                .iter()
+                .find(|function| function.name == name)
+                .expect("the function is checked")
+                .id;
             each[id.0 as usize].loops = function(&functions, name).1.permitted().loops;
         }
         let table = ProgramOverlap::of(&checked.data.functions, &checked.data.boundaries, each);
         let splits = cases
             .iter()
             .map(|(name, ..)| {
-                let checked = checked.data.functions.iter().find(|function| function.name == *name).expect("the function is checked");
-                let [counted] = table.function(checked.id).expect("the table has the function").loops.as_slice() else {
+                let checked = checked
+                    .data
+                    .functions
+                    .iter()
+                    .find(|function| function.name == *name)
+                    .expect("the function is checked");
+                let [counted] = table
+                    .function(checked.id)
+                    .expect("the table has the function")
+                    .loops
+                    .as_slice()
+                else {
                     panic!("{name} has one permitted loop");
                 };
                 counted.split.clone()
             })
             .collect();
         checked.data.overlap = table;
-        let status = crate::lowering::lower_checked(checked, OverlapLowering::On).map_err(|failure| format!("{failure:?}")).map(|program| {
-            let mut module = crate::emit_llvm(&program).expect("the loops emit").into_string();
-            module.push_str(&crate::driver::launcher::render(&program, "main").expect("the runner emits").render());
-            crate::backend::tests::compile_and_run_with(&module, &[]).status.code()
-        });
+        let status = crate::lowering::lower_checked(checked, OverlapLowering::On)
+            .map_err(|failure| format!("{failure:?}"))
+            .map(|program| {
+                let mut module = crate::emit_llvm(&program)
+                    .expect("the loops emit")
+                    .into_string();
+                module.push_str(
+                    &crate::driver::launcher::render(&program, "main")
+                        .expect("the runner emits")
+                        .render(),
+                );
+                crate::backend::tests::compile_and_run_with(&module, &[])
+                    .status
+                    .code()
+            });
         (status, splits)
     })
 }
@@ -359,16 +518,56 @@ fn last_alone_status(cases: &[LastAlone]) -> (Result<Option<i32>, String>, Vec<S
 #[test]
 fn a_certified_loop_keeps_what_one_iteration_alone_does() {
     let (status, splits) = last_alone_status(&[
-        ("counted", "reads(out.len)", "set total = total +wrap 1_u64;", "total", 6),
-        ("filled", "writes(out)", "set out^[k] = 8_u64;", "out^[last]", 8),
-        ("read_back", "writes(out)", "set total = total +wrap 1_u64;\n      set out^[k] = total;", "out^[last]", 6),
+        (
+            "counted",
+            "reads(out.len)",
+            "set total = total +wrap 1_u64;",
+            "total",
+            6,
+        ),
+        (
+            "filled",
+            "writes(out)",
+            "set out^[k] = 8_u64;",
+            "out^[last]",
+            8,
+        ),
+        (
+            "read_back",
+            "writes(out)",
+            "set total = total +wrap 1_u64;\n      set out^[k] = total;",
+            "out^[last]",
+            6,
+        ),
         ("field", "reads(out.len)", "set one.x = 7_u64;", "one.x", 7),
         ("reset", "reads(out.len)", "set total = 9_u64;", "total", 9),
-        ("record", "reads(out.len)", "set one = Cell(x: 7_u64, y: 1_u64);", "one.x", 7),
+        (
+            "record",
+            "reads(out.len)",
+            "set one = Cell(x: 7_u64, y: 1_u64);",
+            "one.x",
+            7,
+        ),
         // Written in place through a reference the iteration forms, with no
         // `set` of the binding itself.
-        ("referred", "reads(out.len)", "let named = &total;\n      set named^ = 9_u64;", "total", 9),
-        ("field_referred", "reads(out.len)", "let named = &one.x;\n      set named^ = 7_u64;", "one.x", 7),
+        (
+            "referred",
+            "reads(out.len)",
+            "let named = &total;\n      set named^ = 9_u64;",
+            "total",
+            9,
+        ),
+        (
+            "field_referred",
+            "reads(out.len)",
+            "let named = &one.x;\n      set named^ = 7_u64;",
+            "one.x",
+            7,
+        ),
     ]);
-    assert_eq!(status, Ok(Some(0)), "one bit for each wrong value: {splits:#?}");
+    assert_eq!(
+        status,
+        Ok(Some(0)),
+        "one bit for each wrong value: {splits:#?}"
+    );
 }

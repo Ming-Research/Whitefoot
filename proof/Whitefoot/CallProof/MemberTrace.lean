@@ -137,8 +137,7 @@ theorem TraceCut.earlier {before : Array Event} {s : StrandId} (cut : TraceCut m
     exact ne ((cut.suffix i e a (by omega) first one).trans (cut.suffix j d b (by omega) last two).symm)
   exact (getElem?_of_prefix cut.initial old).symm.trans first
 
-/-- Add one specified step without changing any earlier numbered machine. -/
-theorem appendNumberedStep {u v : Machine P} {src : StepSource} (run : RunTo c env ms p)
+theorem append_step {u v : Machine P} {src : StepSource} (run : RunTo c env ms p)
     (last : ms p = u) (step : stepAt c env u src = some v) :
     ∃ ns, RunTo c env ns (p + 1) ∧ ns (p + 1) = v ∧ ∀ i ≤ p, ns i = ms i := by
   let next := fun i => if i ≤ p then ms i else v
@@ -162,7 +161,7 @@ theorem extend_run (path : Reaches c env m m') (run : RunTo c env ms p) (last : 
   induction path generalizing ms p with
   | refl => exact ⟨ms, p, run, Nat.le_refl _, last, fun _ _ => rfl⟩
   | step u v w src step _ ih =>
-    obtain ⟨next, ran, end_, keep⟩ := appendNumberedStep run last step
+    obtain ⟨next, ran, end_, keep⟩ := append_step run last step
     obtain ⟨ns, q, whole, le, done, same⟩ := ih ran end_
     exact ⟨ns, q, whole, by omega, done, fun i h => (same i (by omega)).trans (keep i h)⟩
 
@@ -173,7 +172,7 @@ theorem path_through {u v : Machine P} {src : StepSource} (reach : Reaches c env
   have start : RunTo c env (fun _ => Machine.start c : Nat → Machine P) 0 :=
     ⟨rfl, fun i h => absurd h (Nat.not_lt_zero i)⟩
   obtain ⟨xs, j, ran, _, end_, _⟩ := extend_run reach start rfl
-  obtain ⟨ys, ran', after, keep⟩ := appendNumberedStep ran end_ step
+  obtain ⟨ys, ran', after, keep⟩ := append_step ran end_ step
   have now := (keep j (Nat.le_refl _)).trans end_
   obtain ⟨ms, p, run, le, done, same⟩ := extend_run rest ran' after
   exact ⟨ms, p, j, run, done, le, (same j (Nat.le_succ _)).trans now, (same _ (Nat.le_refl _)).trans after⟩

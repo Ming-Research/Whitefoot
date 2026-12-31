@@ -84,7 +84,9 @@ pub(super) fn emit_union_declarations(
             .size()
             .checked_sub(offset + bytes)
             .ok_or(BackendFailure::InvalidIr)?;
-        format!("{{ {prefix_ty}, [{payload} x i8], [{bytes} x i8], [{tail} x i8], [0 x %{aligning}] }}")
+        format!(
+            "{{ {prefix_ty}, [{payload} x i8], [{bytes} x i8], [{tail} x i8], [0 x %{aligning}] }}"
+        )
     } else {
         format!("{{ {prefix_ty}, [{payload} x i8], [0 x %{aligning}] }}")
     };

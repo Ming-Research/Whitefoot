@@ -189,7 +189,7 @@ chapters names `ordered` or `noMember`, but what gives a field may.
   from `StatePremises.inOrder`, and `piecesDescribe` gives that from
   `DescribePremises`, whose field `ownership` contains `holds`.
 - `holds` is stated where no execution has a race. `racesExcluded` proves that
-  from `ContextPremises.faithful`, whose part `counted` `reached_of_realizes`
+  from `ContextFacts.faithful`, whose part `counted` `reached_of_realizes`
   gives from `holds`.
 - `ContextPremises.facts` (`LaunchFactsHold`) says that the state's answers
   are true at each launching machine, which takes that no machine before it

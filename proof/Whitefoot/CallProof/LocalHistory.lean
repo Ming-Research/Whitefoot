@@ -36,7 +36,7 @@ def Numbered (c : Started SiteCode) (env : Env) (readRow : Machine SourcePt → 
 theorem push {v : Machine SourcePt} (h : Numbered c env row m now) (src : StepSource)
     (edge : stepAt c env m src = some v) : Numbered c env row v (update row m now src) := by
   obtain ⟨ms, p, run, last, tables, base, done, log⟩ := h
-  obtain ⟨ns, ran, final, keep⟩ := appendNumberedStep run last edge
+  obtain ⟨ns, ran, final, keep⟩ := append_step run last edge
   let next := fun i => if i ≤ p then tables i else update row m now src
   have old : ∀ i ≤ p, next i = tables i := fun i h => ite_eq_left h
   have top : next (p + 1) = update row m now src := ite_eq_right (by omega)
@@ -209,7 +209,7 @@ theorem localOccurrence {ms : Nat → Machine SourcePt} {p t n j : Nat}
   have member := members_of_reaches (run.started L.begins.lt)
     (run.reaches jt (Nat.le_of_lt lt)) L.begins.listed
   obtain ⟨src, step⟩ := run.2 t lt
-  obtain ⟨ns, ran, final, keep⟩ := appendNumberedStep u last step
+  obtain ⟨ns, ran, final, keep⟩ := append_step u last step
   have same := (keep q (Nat.le_refl q)).trans last
   have pre := ran.before (Nat.le_succ q)
   obtain ⟨l, z, f, es, ds, r, R⟩ := member_launched pre (y := y) (key := k)

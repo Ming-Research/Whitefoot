@@ -177,8 +177,7 @@ fn split_loop_chunks_read_through_a_captured_entries_reference() {
     let chunk = function_body(&module, &synthesized(&module, "@wf__par_chunk_"));
     let (signature, body) = chunk.split_once('\n').expect("a definition has a body");
     assert!(
-        signature.contains("@wf__par_chunk_weigh.")
-            && signature.contains("{ ptr, i64, i64, ptr }"),
+        signature.contains("@wf__par_chunk_weigh.") && signature.contains("{ ptr, i64, i64, ptr }"),
         "the chunk captures the reference: {signature}"
     );
     assert!(body.contains("@wf__table_entries_slot("), "{chunk}");
@@ -2634,9 +2633,8 @@ fn a_loop_whose_frame_is_too_wide_declines_and_says_so() {
         "the decline must name the frame it could not fit: {declined}"
     );
     assert!(
-        ledger
-            .iter()
-            .any(|line| line.starts_with("PAR-2 ") && line.contains(": granted; accumulates `set total = ")),
+        ledger.iter().any(|line| line.starts_with("PAR-2 ")
+            && line.contains(": granted; accumulates `set total = ")),
         "the judgment must still permit the loop the lowering declined:\n{ledger:#?}"
     );
 

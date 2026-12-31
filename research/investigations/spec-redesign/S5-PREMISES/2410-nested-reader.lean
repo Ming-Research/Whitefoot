@@ -1,6 +1,6 @@
 /- Research record for #2410, not part of the build. Run as
-`Fixtures/NestedReader.lean` on a trial above #2173's bcea720267 at
-2a0879d9fd, run 53016442686. See 2410.md. -/
+`Fixtures/NestedReader.lean` on a trial above #2173's 2fa9d0d431. 2410.md
+lists the runs. -/
 import Fixtures.ProgramReader
 import Fixtures.StatementCover
 

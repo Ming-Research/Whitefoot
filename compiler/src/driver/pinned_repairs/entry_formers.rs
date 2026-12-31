@@ -76,7 +76,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "REL-5",
         sentences: CURRENT_VALUE,
-        repaired: &[br#"fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) contract {
+        repaired: &[
+            br#"fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) contract {
   requires values^.len <= 4_u64;
 } {
   return values^.len;
@@ -85,7 +86,8 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
     RepairPair {
         name: "entry-in-contract-definition.wf",
@@ -102,7 +104,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "REL-5",
         sentences: CURRENT_VALUE,
-        repaired: &[br#"fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) contract {
+        repaired: &[
+            br#"fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) contract {
   define size = values^.len;
   requires size <= 4_u64;
 } {
@@ -112,7 +115,8 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
     RepairPair {
         name: "entry-in-body-expression.wf",
@@ -130,7 +134,8 @@ fn main() -> status: std::process::ExitStatus pure {
             "]: InvalidEntryFormer\n",
             "\n  mechanical_fix: if this expression should read the current value, replace this `entry(...)` former with the place inside its parentheses; entry-state reads belong only in an ensures clause on a reference parameter whose declared row writes it\n",
         ],
-        repaired: &[br#"fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) {
+        repaired: &[
+            br#"fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) {
   let length = values^.len;
   return length;
 }
@@ -138,7 +143,8 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
     RepairPair {
         name: "entry-in-body-invariant.wf",
@@ -153,7 +159,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "REL-5",
         sentences: CURRENT_VALUE,
-        repaired: &[br#"fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) {
+        repaired: &[
+            br#"fn width(values: &Slots<u64, 4>) -> result: u64 reads(values) {
   invariant bounded: values^.len <= 4_u64;
   return values^.len;
 }
@@ -161,7 +168,8 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
     RepairPair {
         name: "entry-in-interface-requirement.wf",
@@ -190,7 +198,8 @@ fn main() -> status: std::process::ExitStatus pure {
     },
     RepairPair {
         name: "entry-in-function-kind-requirement.wf",
-        rejected: br#"fn apply<fn measure(values: &Slots<u64, 4>) -> result: u64 reads(values) contract {
+        rejected:
+            br#"fn apply<fn measure(values: &Slots<u64, 4>) -> result: u64 reads(values) contract {
   requires entry(values)^.len <= 4_u64;
 }>(values: &Slots<u64, 4>) -> result: u64 reads(values) {
   return measure(values: values);
@@ -202,7 +211,8 @@ fn main() -> status: std::process::ExitStatus pure {
 "#,
         rule: "REL-5",
         sentences: CURRENT_VALUE,
-        repaired: &[br#"fn apply<fn measure(values: &Slots<u64, 4>) -> result: u64 reads(values) contract {
+        repaired: &[
+            br#"fn apply<fn measure(values: &Slots<u64, 4>) -> result: u64 reads(values) contract {
   requires values^.len <= 4_u64;
 }>(values: &Slots<u64, 4>) -> result: u64 reads(values) {
   return measure(values: values);
@@ -211,7 +221,8 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   return std::process::exit_status(code: 0_u8);
 }
-"#],
+"#,
+        ],
     },
 ];
 
