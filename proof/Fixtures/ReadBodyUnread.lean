@@ -85,9 +85,15 @@ private def selectedOrigin (storage selector : String) (keyed : Bool) : Option (
   let .ok bodies := readBodies inp | none
   let some (some part) := bodies.parts.lookup "f" | none
   let [ev] := (part.body.nodes.flatMap (·.evs)).filter (fun
-    | .formRef .. => true
+    | .formRef .. | .formRange .. => true
     | _ => false) | none
-  let .formRef _ p := ev | none
+  -- A standalone slice stores its endpoints on the event.
+  let p ← match ev with
+    | .formRef _ p => pure p
+    | .formRange _ base lo hi => do
+      let t ← part.body.placeTy inp.tc base
+      pure (base.extend [.range t lo hi])
+    | _ => none
   if keyed then
     let [.deref, .key k] := p.steps | none
     let [(i, q)] := part.body.directKeys | none

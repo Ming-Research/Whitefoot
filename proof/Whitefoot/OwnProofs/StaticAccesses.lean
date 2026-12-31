@@ -142,4 +142,44 @@ theorem nodeAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (evs
     Listed (nodeAccesses kw c st evs) (nodeAccesses oneRead c st evs) :=
   nodeAccessesFrom_listed c 0 st evs
 
+
+/-- The lookup used at a byte read agrees with every definition in a
+checked table. Neither a saved variable nor another definition can
+shadow that operand. -/
+theorem directKeysOrdered_lookup {tc : TypeCells Ty} {b : Body Ty}
+    {prior : List Sym} {defs : List (Sym × RPlace Ty)}
+    (ordered : directKeysOrdered tc b prior defs = true) :
+    (defs.map Prod.fst).Nodup ∧
+    ∀ i p, (i, p) ∈ defs →
+      i ∉ prior ∧ b.keyVar? i = none ∧ defs.lookup i = some p := by
+  induction defs generalizing prior with
+  | nil => simp
+  | cons pair rest ih =>
+    obtain ⟨j, q⟩ := pair
+    simp only [directKeysOrdered, Bool.and_eq_true] at ordered
+    obtain ⟨unique, lookup⟩ := ih ordered.2
+    refine ⟨List.nodup_cons.mpr ⟨?_, unique⟩, ?_⟩
+    · intro mem
+      obtain ⟨⟨i, p⟩, here, eq⟩ := List.mem_map.mp mem
+      change i = j at eq
+      subst i
+      exact (lookup j p here).1 List.mem_cons_self
+    intro i p here
+    rcases List.mem_cons.mp here with eq | later
+    · cases eq
+      exact ⟨by simpa using ordered.1.1.1.1,
+        Option.isNone_iff_eq_none.mp ordered.1.1.1.2, by simp⟩
+    · obtain ⟨fresh, saved, found⟩ := lookup i p later
+      have ne : i ≠ j := fun eq => fresh (List.mem_cons.mpr (.inl eq))
+      exact ⟨fun h => fresh (List.mem_cons_of_mem _ h), saved, by
+        simp [List.lookup, beq_eq_false_iff_ne.mpr ne, found]⟩
+
+theorem callsTyped_keyOperand {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
+    {b : Body Ty} (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b)
+    {i : Sym} {p : RPlace Ty} (here : (i, p) ∈ b.directKeys) :
+    b.keyOperand? i = some p := by
+  obtain ⟨_, saved, found⟩ :=
+    (directKeysOrdered_lookup (callsTyped_origins ht hb)).2 i p here
+  simp only [Body.keyOperand?, saved, found]
+
 end Kernel

@@ -466,7 +466,7 @@ theorem assign_handled {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.ass
       have whole := ExitPlaces.reinit_whole judged
       rcases p with ⟨r, steps⟩
       cases r <;> cases steps <;> simp [RPlace.wholeBinding] at whole
-      simp [resolveAccesses, writtenSteps, holderOf] at res
+      simp [resolveAccesses, resolveWithKeys, writtenSteps, holderOf] at res
     | displaces => exact after_ (usable judged reads) (struck reads) (.inl res)
   · obtain ⟨rfl, here, judged⟩ := first _ _ _ _ last kind
     have reads : ∀ t ∈ resolveAccesses d.widths d.context (d.after pre) p ++ [], t.kind = .read := by

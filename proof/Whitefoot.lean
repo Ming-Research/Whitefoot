@@ -988,6 +988,8 @@ public import Whitefoot.OwnProofs.OwedRelease
 public import Whitefoot.OwnProofs.OwedObject
 public import Whitefoot.OwnProofs.OwedRetire
 public import Whitefoot.OwnProofs.StaticAccesses
+public import Whitefoot.OwnProofs.KeyOrigins
+public import Whitefoot.OwnProofs.EntryOverlap
 public import Whitefoot.OwnProofs.Cover
 public import Whitefoot.OwnProofs.CallAccess
 public import Whitefoot.OwnProofs.CallFill
@@ -1633,6 +1635,7 @@ public import Whitefoot.RowStops
 public import Whitefoot.RowPoints
 public import Whitefoot.TypingWalk
 public import Whitefoot.TypingStatements
+public import Whitefoot.KeyTapes
 public import Whitefoot.RowTypeTables
 public import Whitefoot.ReadingTables
 public import Whitefoot.ConstructionReading

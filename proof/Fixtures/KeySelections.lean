@@ -1,9 +1,6 @@
-<<<<<<< HEAD
 import Fixtures.RowPrograms
-=======
-import Fixtures.TypingLimits
+import Whitefoot.RowAnswersPrefix
 import Whitefoot.ConstructionReading
->>>>>>> de7dcff8b2
 import Fixtures.RowActsInstances
 import Fixtures.MapMeasures
 import Fixtures.DeclaredPlaces
@@ -330,7 +327,6 @@ private def replayKey (text : String) (input : Tape OwnFixture.T) (answers : Lis
     replayKey "t^[&names[0_u64..0_u64]]" [some .keyByte] []])
   [none, some (2, 0, 0), some (2, 0, 2), none, some (2, 0, 0), some (2, 0, 2), some (1, 0, 0)]
 
-<<<<<<< HEAD
 /-- A successful read of the run is not yet a successful subscript.
 The direct empty key takes no more inputs, so the count of answers alone
 cannot tell whether the first subscript reached its continuation. -/
@@ -432,9 +428,9 @@ private def afterDivision (divisor : Nat) : Option (Bool × Nat × Nat) := do
 
 #eval OwnFixture.expectEq "a failed division does not form an empty key in its continuation"
   [afterDivision 0, afterDivision 1] [some (false, 0, 0), some (true, 0, 1)]
-=======
-/-- Observe the selected entry in the continuation itself. Replay can
-report an empty key even when the index stops before that continuation. -/
+
+/-- Observe the selected entry in the continuation itself. An index stop
+prevents replay from reaching the empty key. -/
 private def indexedKey (maps : List Place) (upper : Option Nat) :
     Option (Option Place × Nat × List Nat) := do
   let text := if upper.isSome then "maps^[0_u64][&names[0_u64..hi]]"
@@ -462,9 +458,8 @@ private def indexedKey (maps : List Place) (upper : Option Nat) :
 #guard
   (let one := indexedKey [at_ "table"]
    [indexedKey [] none, one none, one (some 0), one (some 2)]) ==
-  [some (none, 1, [0]), some (some ((at_ "table").entry []), 1, [0]),
+  [some (none, 1, []), some (some ((at_ "table").entry []), 1, [0]),
    some (some ((at_ "table").entry []), 2, [0]), some (some ((at_ "table").entry [97, 98]), 4, [2])]
->>>>>>> de7dcff8b2
 
 private def ran (set : Prelude.KeySet) (text : String) : Option (Row Unit × RowResult Unit) := do
   let (src, atom) ← atomOf text
@@ -539,11 +534,7 @@ private def array := Ty.prelude "Array" [Ty.u8] [.lit 2]
 
 end KeySelections
 
-<<<<<<< HEAD
-namespace KeyDispatch
-=======
 namespace Probe.KeyPrefixes
->>>>>>> de7dcff8b2
 open Kernel hiding Cell
 open Probe.TypedRows
 
@@ -557,17 +548,17 @@ private def items : List CTree := lit% CTree.ofTreeList (judgedItems (linesBytes
       "  }",
       "  return 0_u64;",
       "}"]))
-private def code : SiteCode :=
+def code : SiteCode :=
   ⟨{ source := readSource (.node "program" (CTree.toTreeList items))
      params := { prm with
        subscript := Fixture.params.subscript
        key := fun _ s => match s.kids with
          | [_, .node "atom" [.node "borrow_expr" _], _] => some .bytes
          | _ => none } }, []⟩
-private def a : ActId := ([],0)
-private def pt : SourcePt := {fn := "main",pos := [2]}
+def a : ActId := ([],0)
+def pt : SourcePt := {fn := "main",pos := [2]}
 private def mapP := Place.binding a "map"
-private def srcTape : Tape Cell := [some (.run false), some .keyByte, some (.value .byte)]
+def srcTape : Tape Cell := [some (.run false), some .keyByte, some (.value .byte)]
 private def walk := operandWalk types cells code pt
 private def sites := Walk.sites walk srcTape
 private def ret (v : Option Place × Held) : Row SourcePt := .finish (.tail pt [("v",v.2)] [])
@@ -583,22 +574,13 @@ private def inputs (s : Store) := row.keyInputs {} s
 private def widths (s : Store) :=
   (KeySite.formations pt a ((inputs s).map Prod.snd) sites []).map (·.2.places.length)
 
-<<<<<<< HEAD
-=======
-example : TypedRowEnds types cells code pt a srcTape :=
-  typedRowsEnd _ _ _ _ _ _ _ ⟨word_fits,truth_fits,(sound code.base.source).operation,(sound code.base.source).outcome⟩ (Probe.TypingLimits.real_tables _)
->>>>>>> de7dcff8b2
 #guard match Walk.run walk srcTape with
   | .ok (.value .byte, []) => true
   | _ => false
 #guard match execRow {} row (store [] bad) [] with
   | .stuck why => why == "a subscript past the elements of a range reference"
   | _ => false
-<<<<<<< HEAD
 #guard widths (store [] bad) == []
-=======
-#guard widths (store [] bad) == [1]
->>>>>>> de7dcff8b2
 #guard (inputs (store [] bad)).length == 1
 #guard match execRow {} row (store [mapP] bad) [] with
   | .stuck why => why == "a key element must be a byte" && stuckOwner why == some .typing
@@ -607,7 +589,6 @@ example : TypedRowEnds types cells code pt a srcTape :=
 #guard (inputs (store [mapP] bad)).length == 2
 #guard (inputs (store [mapP] good)).length >= 2
 
-<<<<<<< HEAD
 
 /-- Replay just the atom as a control. The index has already supplied
 one answer, so this replay can select a byte even when the index failed. -/
@@ -616,6 +597,17 @@ private def isolated : List KeySite :=
     start := site.stop
     evaluate := fun act => withAtom code.base.params code.base.source act
       [("names", binderName "names" [1])] 60 site.operand fun h => .finish (.goto h) }
+
+-- The site built by the atom-only progress rule is not a prefix of
+-- the journal for this place. They disagree before reading any bytes.
+example : ¬ (isolated <+: sites) := by
+  intro pre
+  have h := pre.map KeySite.start
+  have old : isolated.map KeySite.start = [1] := by kernel_rfl
+  have actual : sites.map KeySite.start = [0] := by kernel_rfl
+  rw [old, actual] at h
+  have bad := h.subset (List.mem_singleton_self _)
+  simp at bad
 
 private def oldWidths :=
   (KeySite.formations pt a ((inputs (store [] bad)).map Prod.snd) isolated []).map (·.2.places.length)
@@ -626,30 +618,12 @@ theorem stoppedWidth : ¬ KeyExpansion pt a isolated (inputs (store [] bad)) src
   intro h
   have one : oldWidths = [1] := by kernel_rfl
   have mem : 1 ∈ oldWidths := by rw [one]; simp
-=======
--- A width of zero would allow the next byte-typed tape slot to be used
--- for the key. The expansion forbids it, even after an earlier bounds stop.
-private def flat : Tape Cell := [some (.run false), some (.value .byte)]
-example : expandBlocks srcTape [0] = some flat := rfl
-theorem stoppedWidth : ¬ KeyExpansion pt a sites (inputs (store [] bad)) srcTape flat [0] := by
-  intro h
-  have one : widths (store [] bad) = [1] := by kernel_rfl
-  have mem : 1 ∈ widths (store [] bad) := by rw [one]; simp
->>>>>>> de7dcff8b2
   obtain ⟨⟨n,b⟩,inList,length⟩ := List.mem_map.mp mem
   have e := h.reached n b inList
   change b.places.length = 1 at length
   rw [length] at e
   cases ix : b.ordinal <;> simp [ix] at e
 
-<<<<<<< HEAD
--- The forced (but never read) extra byte does not make the premises impossible.
-theorem stoppedOK :
-    KeyExpansion pt a isolated (inputs (store [] bad)) srcTape srcTape [1] ∧
-    RowAnswers cells {} row srcTape (store [] bad) := by
-  refine ⟨⟨rfl,?_⟩,?_⟩
-  · let found := KeySite.formations pt a ((inputs (store [] bad)).map Prod.snd) isolated []
-=======
 -- The first bad byte fails the answer premise.
 example : ¬ RowAnswers cells {} row srcTape (store [mapP] bad) := by
   intro h
@@ -665,12 +639,11 @@ example (b : ReadProgram.Built) (o : ReadProgram.Outer) (sel : ReadProgram.Selec
     (ReadProgram.rowInputs b o sel).key b.source s = none := rfl
 
 -- The forced (but never read) extra byte does not make the premises impossible.
-theorem stoppedOK :
-    KeyExpansion pt a sites (inputs (store [] bad)) srcTape srcTape [1] ∧
+theorem isolatedOK :
+    KeyExpansion pt a isolated (inputs (store [] bad)) srcTape srcTape [1] ∧
     RowAnswers cells {} row srcTape (store [] bad) := by
   refine ⟨⟨rfl,?_⟩,?_⟩
-  · let found := KeySite.formations pt a ((inputs (store [] bad)).map Prod.snd) sites []
->>>>>>> de7dcff8b2
+  · let found := KeySite.formations pt a ((inputs (store [] bad)).map Prod.snd) isolated []
     let summary := fun x : Nat × KeyFormation => (x.2.ordinal,x.2.places.length)
     have one : found.map summary = [(0,1)] := by kernel_rfl
     intro n b h
@@ -683,7 +656,6 @@ theorem stoppedOK :
     have e : some (Held.range mapP.run []) = some h := got
     cases e
     exact ⟨⟨rfl,rfl⟩,trivial⟩
-<<<<<<< HEAD
 
 /-- Neither choice of width for an unreached occurrence constrains the
 actual prefix. Once the index succeeds, the selected byte is compulsory. -/
@@ -702,7 +674,15 @@ theorem stoppedPrefix :
     cases e
     exact ⟨⟨rfl,rfl⟩,trivial⟩
 
-end KeyDispatch
-=======
+theorem stoppedOK :
+    KeyExpansion pt a sites (inputs (store [] bad)) srcTape srcTape [1] ∧
+    RowAnswers cells {} row srcTape (store [] bad) := by
+  refine ⟨⟨rfl, ?_⟩, isolatedOK.2⟩
+  have empty : widths (store [] bad) = [] := by kernel_rfl
+  intro n b h
+  have mem : b.places.length ∈ widths (store [] bad) :=
+    List.mem_map.mpr ⟨(n, b), h, rfl⟩
+  rw [empty] at mem
+  cases mem
+
 end Probe.KeyPrefixes
->>>>>>> de7dcff8b2

@@ -31,6 +31,10 @@ theorem Grows.out (why : String) : Grows (T := T) (Walk.outside (α := A) why) :
 theorem Grows.fault : Grows (T := T) (Walk.untyped (α := A)) := fun _ => List.prefix_refl _
 theorem Grows.get : Grows (T := T) (MonadState.get : Walk T (WalkState T)) := fun _ => List.prefix_refl _
 
+theorem Grows.afterOperand (start first) (tail : Walk T A) :
+    Grows (Walk.afterOperand start first tail) :=
+  fun _ => List.prefix_append _ _
+
 theorem Grows.next : Grows (T := T) Walk.next := by
   rintro ⟨rest,off,sites⟩
   match rest with
@@ -60,25 +64,26 @@ local macro "grow " ha:ident hp:ident hs:ident hr:ident ht:ident he:ident : tact
     | with_reducible exact Grows.fault
     | with_reducible exact Grows.next
     | with_reducible exact Grows.skip
+    | with_reducible exact Grows.afterOperand _ _ _
     | with_reducible exact Grows.get
     | with_reducible exact Grows.block _ _ _
     | (with_reducible refine Grows.bind ?_ (fun a => ?_))
     | with_reducible exact $ha _
     | with_reducible exact $hp _
-    | with_reducible exact $hs _
+    | with_reducible exact $hs _ _
     | with_reducible exact $hr _
-    | with_reducible exact $ht _ _ _
-    | with_reducible exact $he _
+    | with_reducible exact $ht _ _ _ _
+    | with_reducible exact $he _ _
     | split))
 
 set_option maxHeartbeats 900000 in
 theorem growsOperands (fuel : Nat) :
     (∀ n, Grows (Walk.atom x tc prm src sc fuel n)) ∧
     (∀ n, Grows (Walk.place x tc prm src sc fuel n)) ∧
-    (∀ ss, Grows (Walk.steps x tc prm src sc fuel ss)) ∧
+    (∀ origin ss, Grows (Walk.steps x tc prm src sc fuel origin ss)) ∧
     (∀ b, Grows (Walk.runOf x tc prm src sc fuel b)) ∧
-    (∀ a s ss, Grows (Walk.rangeStep x tc prm src sc fuel a s ss)) ∧
-    (∀ ss, Grows (Walk.element x tc prm src sc fuel ss)) := by
+    (∀ origin a s ss, Grows (Walk.rangeStep x tc prm src sc fuel origin a s ss)) ∧
+    (∀ origin ss, Grows (Walk.element x tc prm src sc fuel origin ss)) := by
   induction fuel with
   | zero =>
     refine ⟨?_,?_,?_,?_,?_,?_⟩ <;> intros <;>
@@ -90,10 +95,10 @@ theorem growsOperands (fuel : Nat) :
       simp only [Walk.atom,Walk.literal,Walk.keySet,Walk.selected,Walk.wordOf,Walk.count,Walk.descriptor,Walk.slot,Walk.word]
       grow ha hp hs hr ht he
     · intro n; simp only [Walk.place]; grow ha hp hs hr ht he
-    · intro ss; cases ss <;> simp only [Walk.steps,Walk.slot,Walk.word] <;> grow ha hp hs hr ht he
+    · intro origin ss; cases ss <;> simp only [Walk.steps,Walk.slot,Walk.word] <;> grow ha hp hs hr ht he
     · intro b; simp only [Walk.runOf,Walk.between,Walk.slot,Walk.word]; grow ha hp hs hr ht he
-    · intro a s ss; simp only [Walk.rangeStep,Walk.between,Walk.slot,Walk.word]; grow ha hp hs hr ht he
-    · intro ss; cases ss <;> simp only [Walk.element] <;> grow ha hp hs hr ht he
+    · intro origin a s ss; simp only [Walk.rangeStep,Walk.between,Walk.slot,Walk.word]; grow ha hp hs hr ht he
+    · intro origin ss; cases ss <;> simp only [Walk.element] <;> grow ha hp hs hr ht he
 
 theorem growAtom (fuel n) : Grows (Walk.atom x tc prm src sc fuel n) :=
   (growsOperands x tc prm src sc fuel).1 n
@@ -101,14 +106,14 @@ theorem growAtom (fuel n) : Grows (Walk.atom x tc prm src sc fuel n) :=
 theorem growPlace (fuel n) : Grows (Walk.place x tc prm src sc fuel n) :=
   (growsOperands x tc prm src sc fuel).2.1 n
 
-theorem growSteps (fuel n) : Grows (Walk.steps x tc prm src sc fuel n) :=
-  (growsOperands x tc prm src sc fuel).2.2.1 n
+theorem growSteps (fuel origin n) : Grows (Walk.steps x tc prm src sc fuel origin n) :=
+  (growsOperands x tc prm src sc fuel).2.2.1 origin n
 
-theorem growRange (fuel a s ss) : Grows (Walk.rangeStep x tc prm src sc fuel a s ss) :=
-  (growsOperands x tc prm src sc fuel).2.2.2.2.1 a s ss
+theorem growRange (fuel origin a s ss) : Grows (Walk.rangeStep x tc prm src sc fuel origin a s ss) :=
+  (growsOperands x tc prm src sc fuel).2.2.2.2.1 origin a s ss
 
-theorem growElement (fuel ss) : Grows (Walk.element x tc prm src sc fuel ss) :=
-  (growsOperands x tc prm src sc fuel).2.2.2.2.2 ss
+theorem growElement (fuel origin ss) : Grows (Walk.element x tc prm src sc fuel origin ss) :=
+  (growsOperands x tc prm src sc fuel).2.2.2.2.2 origin ss
 
 macro "growWalk" : tactic =>
   `(tactic| (repeat' first
@@ -117,13 +122,14 @@ macro "growWalk" : tactic =>
     | with_reducible exact Grows.fault
     | with_reducible exact Grows.next
     | with_reducible exact Grows.skip
+    | with_reducible exact Grows.afterOperand _ _ _
     | with_reducible exact Grows.get
     | with_reducible exact Grows.block _ _ _
     | with_reducible exact growAtom _ _ _ _ _ _ _
     | with_reducible exact growPlace _ _ _ _ _ _ _
-    | with_reducible exact growSteps _ _ _ _ _ _ _
-    | with_reducible exact growRange _ _ _ _ _ _ _ _ _
-    | with_reducible exact growElement _ _ _ _ _ _ _
+    | with_reducible exact growSteps _ _ _ _ _ _ _ _
+    | with_reducible exact growRange _ _ _ _ _ _ _ _ _ _
+    | with_reducible exact growElement _ _ _ _ _ _ _ _
     | (with_reducible refine Grows.bind ?_ (fun a => ?_))
     | split))
 
@@ -132,7 +138,7 @@ theorem growAtoms (fuel ns) : Grows (Walk.atoms x tc prm src sc fuel ns) := by
   | nil => rw [Walk.atoms]; growWalk
   | cons a ns ih =>
     rw [Walk.atoms]
-    exact Grows.bind (growAtom _ _ _ _ _ _ _) fun _ => Grows.bind ih fun _ => Grows.pure _
+    growWalk
 
 theorem growExpr (fuel e) : Grows (Walk.expr x tc prm src sc fuel e) := by
   simp only [Walk.expr,Walk.operate,Walk.literal]
@@ -143,7 +149,8 @@ theorem growExprs (fuel es) : Grows (Walk.exprs x tc prm src sc fuel es) := by
   | nil => rw [Walk.exprs]; growWalk
   | cons a es ih =>
     rw [Walk.exprs]
-    exact Grows.bind (growExpr x tc prm src sc fuel a) fun _ => Grows.bind ih fun _ => Grows.pure _
+    exact Grows.bind Grows.get fun _ => Grows.bind (growExpr x tc prm src sc fuel a) fun _ =>
+      Grows.bind (Grows.afterOperand _ _ _) fun _ => Grows.pure _
 
 macro "growSuffix" : tactic =>
   `(tactic| (repeat' first

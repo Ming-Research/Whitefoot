@@ -526,6 +526,10 @@ import Fixtures.EntriesBorrow
 import Fixtures.NumberChecks
 import Fixtures.ReferenceKeys
 import Fixtures.KeySelections
+import Fixtures.KeyOccurrences
+import Fixtures.KeyOriginChecks
+import Fixtures.KeySelectors
+import Fixtures.EntryProjection
 import Fixtures.SelectionLoop
 import Fixtures.SelectionPlacesTesting
 import Fixtures.SelectionTaken

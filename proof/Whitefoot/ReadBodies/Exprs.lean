@@ -159,6 +159,27 @@ def capture (at_ : At Ty) (a : Tree) (x : Option String) : Rd Ty Sym := do
                syms := m.syms ++ (x.map (i, ·)).toList }
   return i
 
+/-- Capturing an operand extends the source order by exactly one
+fresh occurrence, even if an earlier atom has identical text. -/
+theorem capture_order (at_ : At Ty) (a : Tree) (x : Option String)
+    {m n : Made Ty} {i : Sym}
+    (prior : m.captures.map Prod.fst = (List.range m.nextSym).map Sym.at)
+    (read : (capture at_ a x).run m = .ok (i, n)) :
+    i ∉ m.captures.map Prod.fst ∧
+    n.captures = m.captures ++ [(i, at_.pos, at_.phase, a)] ∧
+    n.syms = m.syms ++ (x.map (i, ·)).toList ∧
+    n.captures.map Prod.fst = (List.range n.nextSym).map Sym.at := by
+  change Except.ok (α := Sym × Made Ty) (ε := Unread)
+    (Sym.at m.nextSym, { m with
+      nextSym := m.nextSym + 1,
+      captures := m.captures ++ [(Sym.at m.nextSym, at_.pos, at_.phase, a)],
+      syms := m.syms ++ (x.map (Sym.at m.nextSym, ·)).toList }) = _ at read
+  cases read
+  refine ⟨?_, rfl, rfl, ?_⟩
+  · rw [prior]
+    simp
+  · simp only [List.map_append, prior, List.range_succ, List.map_cons, List.map_nil]
+
 /-- An operand: a value, or a reference, by the place it is formed to; a
 reference variable's bare name stands for its referent [REF-1]. -/
 inductive Operand (Ty : Type) where
@@ -318,22 +339,7 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
       | some _ => throw (.form "a range of no endpoint")
       | none =>
         if at_.inp.tc.keyed t then
-<<<<<<< HEAD
           let (k, mode) ← need (at_.types.atom at_.pos (at_.source a)) (.untyped "a key")
-=======
-          let (k, _) ← need (at_.types.atom at_.pos (at_.source a)) (.untyped "a key")
-          let q ← match ← atomOf at_ fuel a with
-            | .ref q => pure q
-            -- OP-4 takes a KeySet place. For keys^ the atom reads a value,
-            -- but the selecting place is still named by the reference keys.
-            | .val (.use q .bare) =>
-              match q.root, q.steps with
-              | .binding _, [.deref] =>
-                if at_.inp.tc.keySet k then pure q else throw .key
-              | _, _ => throw .key
-            | .val _ => throw .key
-          access
->>>>>>> de7dcff8b2
           if at_.inp.tc.keySet k then
             -- As in placedLast?, the set is a place. formEntries resolves
             -- that place and reads it once, without moving its value.

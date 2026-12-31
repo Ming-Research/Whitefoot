@@ -454,6 +454,33 @@ private def savedInner : List (List String × List String × String) :=
   ([[], within "grid^[0_u64]" "table" (again "table^[first^]")].map fun next =>
     (lacks ["grid", "first"] (round ["let length = &grid^.len;"] next)).isEmpty) [true, false]
 
+/-- Observe the two reads through the same saved binding. A result of
+two alone would miss an incorrect place on the first round. -/
+private def mixedReads : Option (List (Place × String)) := do
+  let body := round ["let length = &grid^.len;"]
+    (within "grid^[0_u64]" "table" (again "table^[first^]"))
+  let src ← sourceOf ["grid", "first"] body
+  let ms := runOf src false
+  guard (ending src ms == "2")
+  let m ← last? ms
+  let places := m.trace.toList.filterMap fun e => do
+    let .access a := e.kind | none
+    guard (a.kind == .read && a.place.root == (lent "atlas").root &&
+      a.place.path.dropLast.getLast? == some Layout.lengths)
+    return a.place
+  let values := ms.filterMap fun state => do
+    let frame ← (← state.strand? []).frames.head?
+    guard (frame.point.pos == [2, 0, 1] && frame.point.phase == 0)
+    return shown (state.store.root? (root "seen" [1]))
+  guard (places.length == values.length)
+  return places.zip values
+
+private def gridCount := (lent "atlas").below [Layout.lengths, 1]
+private def nestedCount := innerMap.below [Layout.lengths, 2]
+
+#guard mixedReads == some [(gridCount, "1"), (nestedCount, "2")]
+#guard mixedReads != some [(nestedCount, "1"), (gridCount, "2")]
+
 /-- Lengths of maps below the elements of a parameter, taken of a part of the run that starts past its
 first element, of a selection that a header or a branch joined, beside one of another parameter, and
 read after a write of an element. Each has its results where the flag is false and true. -/

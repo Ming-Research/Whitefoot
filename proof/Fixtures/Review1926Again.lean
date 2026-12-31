@@ -1,6 +1,7 @@
 import Fixtures.ConstructionTables
 import Fixtures.DescriptorPrograms
 import Fixtures.KeySelections
+import Fixtures.TypingLimits
 
 namespace Review1926Again
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures Probe.GenericConstructions
@@ -94,7 +95,7 @@ def checkKeys (n : Nat) : Option (Bool × Nat × List Nat) := do
   let replay := KeySite.formations {fn := f.name, pos := [1]} act (inputs.map Prod.snd) (Walk.sites walk tape) []
   return (selected, inputs.length, replay.map (·.2.places.length))
 
-#guard checkKeys 1 == some (false,1,[2])
+#guard checkKeys 1 == some (false,1,[])
 #guard checkKeys 2 == some (true,3,[2])
 end Review1926Again
 
@@ -111,3 +112,12 @@ def badSlot : Bool := Id.run do
     (walk prm a [some .ref,some .ref,none] |>.isNone)
 #guard badSlot
 end Review1926Again
+
+namespace Probe.KeyPrefixes
+open Kernel hiding Cell
+open Probe.TypedRows
+
+example : TypedRowEnds types cells code pt a srcTape :=
+  typedRowsEnd _ _ _ _ _ _ _ ⟨word_fits,truth_fits,(sound code.base.source).operation,(sound code.base.source).outcome⟩ (Probe.TypingLimits.real_tables _)
+
+end Probe.KeyPrefixes

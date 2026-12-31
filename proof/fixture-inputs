@@ -21,6 +21,8 @@ tests/conformance/cases/eff5-neg-a-rebound-parameter-names-the-other-argument.wf
 tests/conformance/cases/eff5-neg-one-argument-index-positions.wf ProgramCalls
 tests/conformance/cases/eff5-pos-window-operation-through-all.wf ProgramCalls
 tests/conformance/cases/fn10-pos-incoming-key-set-selection.wf ProgramCalls
+tests/conformance/cases/op4-neg-a-map-key-s-bytes-written-between-two-reads.wf KeyOccurrences
+tests/conformance/cases/op4-pos-one-map-entry-read-twice-by-one-byte-key.wf KeyOccurrences
 tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf ProgramCalls
 tests/conformance/cases/own7-pos-index-outside-range-separate.wf ProgramCalls
 tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf StateJudgmentsTesting

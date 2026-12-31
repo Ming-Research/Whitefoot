@@ -331,11 +331,11 @@ theorem shorter_settled {st : State σ} {v : SValuation} {s : Store} {A : Place 
     · exact was.fixed.slots b es' ks0 rfl e (some_.subset mem) el r
         ((past_alike root path (proj.trans own.symm) e).symm.trans here)
 
-/-- A run of slots of the one place a reference refers to is settled. -/
-theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+/-- A run of slots or map entries of the one place a reference refers to is settled. -/
+theorem slots_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ}
     (cover : CoversUnder σ st a v) {s : Store} {A : Place → σ.Ty → Prop} {tg tg' : RefTarget} {b : RunBase}
     {es ks0 : List Place} (ks : List Place) {ty0 ty el : σ.Ty} (was : Settled σ st v s A tg (.ref b.toPlace ks0) ty0)
-    (elem0 : σ.element ty0 = some el) (elem : σ.element ty = some el)
+    (source : σ.element ty0 = some el ∨ σ.entry ty0 = some el) (elem : σ.element ty = some el)
     (slots : ∀ e ∈ es, ∃ k, e = b.toPlace.below (σ.toRelSetting.slotPath ty0 k)) (apart : placesApart es = true)
     (there : (ownedAt s b.toPlace).isSome = true) (root : tg'.root = tg.root) (path : tg'.path = tg.path)
     (isRun : tg'.capture.isRun = true) (notPart : ∀ par way, tg'.capture ≠ .element par way)
@@ -358,7 +358,9 @@ theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : 
     intro e mem
     obtain ⟨k, rfl⟩ := slots e mem
     refine ⟨_, rfl, ?_⟩
-    have one := TypeLeads.cons (tags := tagsAt s b.toPlace) (σ.toRelSetting.slotPath ty0 k) [] el el (.slot k el elem0)
+    have step : TypeStep σ (tagsAt s b.toPlace []) ty0 (σ.toRelSetting.slotPath ty0 k) el :=
+      source.elim (.slot k el) (.entry k el)
+    have one := TypeLeads.cons (tags := tagsAt s b.toPlace) (σ.toRelSetting.slotPath ty0 k) [] el el step
       (.nil _ _)
     rw [List.append_nil] at one
     exact one
@@ -434,6 +436,40 @@ theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : 
       · rw [none_] at here
         cases here
     · exact one
+
+/-- A run of slots of the one place a reference refers to is settled. -/
+theorem run_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (cover : CoversUnder σ st a v) {s : Store} {A : Place → σ.Ty → Prop} {tg tg' : RefTarget} {b : RunBase}
+    {es ks0 : List Place} (ks : List Place) {ty0 ty el : σ.Ty} (was : Settled σ st v s A tg (.ref b.toPlace ks0) ty0)
+    (elem0 : σ.element ty0 = some el) (elem : σ.element ty = some el)
+    (slots : ∀ e ∈ es, ∃ k, e = b.toPlace.below (σ.toRelSetting.slotPath ty0 k)) (apart : placesApart es = true)
+    (there : (ownedAt s b.toPlace).isSome = true) (root : tg'.root = tg.root) (path : tg'.path = tg.path)
+    (isRun : tg'.capture.isRun = true) (notPart : ∀ par way, tg'.capture ≠ .element par way)
+    (leads : (∀ q x, q.covers x = true → tg'.capture.leadsTo q x = true) ∨
+      (tg.capture = .plain ∧ ∀ q, tg'.capture.leadsTo q q = true))
+    (proj : tg'.projection = st.projectionOf tg.root) (noLength : tg'.entriesLength = false) :
+    Settled σ st v s (Reached σ s A) tg' (.range b es ks) ty :=
+  slots_settled laws cover ks was (.inl elem0) elem slots apart there root path isRun notPart leads proj noLength
+
+/-- The key set fixes both the order of the entry places and the
+dependencies of the reference. This includes the empty selection. -/
+theorem entries_settled (laws : StateLaws σ) {st : State σ} {v : SValuation} {a : ArrivalAt σ}
+    (cover : CoversUnder σ st a v) {A : Place → σ.Ty → Prop} {tg : RefTarget}
+    {p q : Place} {ms ss : List Place} {ty0 ty el : σ.Ty}
+    (was : Settled σ st v a.store A tg (.ref p ms) ty0)
+    (entry : σ.entry ty0 = some el) (elem : σ.element ty = some el)
+    (layout : σ.slotsPath ty0 = [Layout.slots])
+    (keys : Prelude.KeySet) (apart : placesApart (keys.keys.map p.entry) = true)
+    (there : (ownedAt a.store p).isSome = true) (ver map set : String) :
+    Settled σ st v a.store (Reached σ a.store A)
+      { tg with ver, capture := .entries map set, projection := st.projectionOf tg.root }
+      (.range p.keyedBase (keys.keys.map p.entry) (ms ++ ss ++ [q])) ty := by
+  refine slots_settled laws cover _ was (.inr entry) elem ?_ apart there rfl rfl rfl
+    (fun _ _ => nofun) (.inl fun _ _ h => h) rfl was.fixed.noLength
+  intro e mem
+  obtain ⟨key, _, rfl⟩ := List.mem_map.mp mem
+  exact ⟨Sparse.index key, by simp only [Place.keyedBase, Place.entry, RelSetting.slotPath, layout, List.cons_append,
+    List.nil_append]⟩
 
 end HeldReferences
 end DescribeProof

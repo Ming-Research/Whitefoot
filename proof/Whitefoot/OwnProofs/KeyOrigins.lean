@@ -1,0 +1,162 @@
+module
+
+public import Whitefoot.OwnProofs.StaticAccesses
+
+/-! # The ordering of captured operands
+
+A dependency of a direct key has the same meaning at its definition
+as at its later use. This holds for ownership checks and access lists.
+-/
+
+@[expose] public section
+
+namespace Kernel
+
+variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {b : Body Ty}
+
+omit [DecidableEq Ty] in
+private theorem fold_absent {α : Type} (make : (Sym → α) → Sym → RPlace Ty → α)
+    (env : Sym → α) (defs : List (Sym × RPlace Ty)) (j : Sym)
+    (absent : j ∉ defs.map Prod.fst) :
+    foldKeyOrigins make defs env j = env j := by
+  induction defs generalizing env with
+  | nil => rfl
+  | cons pair rest ih =>
+    obtain ⟨k, q⟩ := pair
+    simp only [List.map_cons, List.mem_cons, not_or] at absent
+    rw [foldKeyOrigins, ih _ absent.2]
+    exact ite_eq_right absent.1
+
+/-- The source-order interpretation of an operand never has to guess
+what a later definition will contribute. -/
+theorem directKeysOrdered_agree {α : Type} (make : (Sym → α) → Sym → RPlace Ty → α)
+    (env : Sym → α) (before after : List (Sym × RPlace Ty)) (i : Sym) (p : RPlace Ty)
+    (ordered : directKeysOrdered tc b [] (before ++ (i, p) :: after) = true)
+    {j : Sym} (dep : .key j ∈ p.steps) :
+    foldKeyOrigins make before env j =
+      foldKeyOrigins make (before ++ (i, p) :: after) env j := by
+  by_cases early : j ∈ before.map Prod.fst
+  · obtain ⟨⟨k, q⟩, mem, eq⟩ := List.mem_map.mp early
+    change k = j at eq
+    subst k
+    obtain ⟨left, right, rfl⟩ := List.append_of_mem mem
+    rw [List.append_assoc, List.cons_append] at ordered ⊢
+    have first : directKeysOrdered tc b [] (left ++ (j, q) :: right) = true := by
+      suffices ∀ (xs ys : List (Sym × RPlace Ty)) (prior : List Sym),
+          directKeysOrdered tc b prior (xs ++ ys) = true →
+          directKeysOrdered tc b prior xs = true from
+        this _ ((i, p) :: after) [] (by simpa only [List.append_assoc, List.cons_append] using ordered)
+      intro xs
+      induction xs with
+      | nil => intros; rfl
+      | cons pair rest ih =>
+        obtain ⟨k, r⟩ := pair
+        intro ys prior ok
+        simp only [List.cons_append, directKeysOrdered, Bool.and_eq_true] at ok ⊢
+        exact ⟨ok.1, ih ys _ ok.2⟩
+    rw [directKeysOrdered_at make env _ _ _ _ first, directKeysOrdered_at make env _ _ _ _ ordered]
+  · rw [fold_absent make env before j early]
+    refine (fold_absent make env _ j ?_).symm
+    intro later
+    obtain ⟨⟨k, q⟩, mem, eq⟩ := List.mem_map.mp later
+    change k = j at eq
+    subst k
+    have none_ := ((directKeysOrdered_lookup ordered).2 j q mem).2.1
+    have empty : b.syms.filter (·.1 == j) = [] := by
+      unfold Body.keyVar? at none_
+      simp only [Option.map_eq_none_iff, List.find?_eq_none] at none_
+      exact List.filter_eq_nil_iff.mpr none_
+    exact early ((directKeysOrdered_dependencies before after i p ordered dep empty).resolve_left
+      List.not_mem_nil)
+
+omit [DecidableEq Ty] in
+theorem resolveWithKeys_agree {f g : Sym → List (SAccess Ty)} (c : Ctx Ty)
+    (st : AState Ty) (p : RPlace Ty) (same : ∀ j, .key j ∈ p.steps → f j = g j) :
+    resolveWithKeys f c st p = resolveWithKeys g c st p := by
+  have sub : (writtenSteps c p).2 ⊆ p.steps := by
+    unfold writtenSteps
+    split
+    · rename_i _ _ _ _ eq
+      rw [eq]
+      exact fun _ h => List.mem_cons_of_mem _ h
+    · exact List.Subset.refl _
+  unfold resolveWithKeys
+  generalize writtenSteps c p = w at sub ⊢
+  obtain ⟨d, ss⟩ := w
+  dsimp only at sub ⊢
+  congr 1
+  congr 1
+  funext n
+  cases h : ss[n]? with
+  | none => rfl
+  | some step =>
+    cases step with
+    | key i => exact same i (sub (List.mem_of_getElem? h))
+    | _ => rfl
+
+/-- Nested operands can use the same table as the enclosing use.
+The bytes follow all base, index and extent reads of the operand. -/
+theorem originAccesses_direct (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty)
+    (ordered : directKeysOrdered c.tc c.body [] c.body.directKeys = true)
+    {i : Sym} {p : RPlace Ty} (mem : (i, p) ∈ c.body.directKeys) :
+    originAccesses kw c st i =
+      resolveWithKeys (originAccesses kw c st) c st p ++
+        (List.range (kw.key i)).map fun n =>
+          ⟨.read, resolve st p, false, none, some (.key ⟨none, i, some n⟩)⟩ := by
+  obtain ⟨before, after, defs⟩ := List.append_of_mem mem
+  unfold originAccesses
+  rw [defs] at ordered ⊢
+  rw [directKeysOrdered_at _ _ _ _ _ _ ordered, directAccesses]
+  exact congrArg (· ++ _) (resolveWithKeys_agree c st p
+    (fun _ dep => directKeysOrdered_agree _ _ before after i p ordered dep))
+
+theorem originAccesses_saved (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty)
+    (ordered : directKeysOrdered c.tc c.body [] c.body.directKeys = true)
+    {i : Sym} {x : String} (saved : c.body.keyVar? i = some x) :
+    originAccesses kw c st i = keyAccesses kw c.body st i := by
+  apply fold_absent
+  intro mem
+  obtain ⟨⟨j, q⟩, here, eq⟩ := List.mem_map.mp mem
+  change j = i at eq
+  subst j
+  rw [((directKeysOrdered_lookup ordered).2 i q here).2.1] at saved
+  cases saved
+
+/-- A valid access through a direct key checks the entire operand,
+including every key inside it. Reapplying this result gives the same
+check at any depth in the dependency order. -/
+theorem access_direct_operand {c : Ctx Ty} {st : AState Ty}
+    (ordered : directKeysOrdered c.tc c.body [] c.body.directKeys = true)
+    {p q : RPlace Ty} {i : Sym} (clean : accessRejection c st p = none)
+    (step : .key i ∈ (writtenSteps c p).2) (mem : (i, q) ∈ c.body.directKeys) :
+    accessRejection c st q = none := by
+  have valid := (Option.or_eq_none_iff.mp clean).2
+  obtain ⟨_, saved, found⟩ := (directKeysOrdered_lookup ordered).2 i q mem
+  apply Option.or_eq_none_iff.mpr
+  refine ⟨key_operand_valid valid step (by simp only [Body.keyOperand?, saved, found]), ?_⟩
+  have inner := (checkKeySteps_at valid step).2
+  obtain ⟨before, after, defs⟩ := List.append_of_mem mem
+  unfold keyRejection
+  rw [defs] at ordered inner ⊢
+  rw [directKeysOrdered_at _ _ _ _ _ _ ordered] at inner
+  unfold checkKeySteps at inner ⊢
+  apply List.findSome?_eq_none_iff.mpr
+  intro s hs
+  have clear := List.findSome?_eq_none_iff.mp inner s hs
+  cases s with
+  | key j =>
+    have sub : .key j ∈ q.steps := by
+      unfold writtenSteps at hs
+      split at hs
+      · rename_i _ _ _ _ eq
+        rw [eq]
+        exact List.mem_cons_of_mem _ hs
+      · exact hs
+    have eq := directKeysOrdered_agree
+      (fun earlier _ r => checkKeySteps c st earlier r) (fun _ => none) before after i q ordered sub
+    unfold checkKeySteps at eq
+    simp only [eq] at clear
+    exact clear
+  | _ => rfl
+
+end Kernel
