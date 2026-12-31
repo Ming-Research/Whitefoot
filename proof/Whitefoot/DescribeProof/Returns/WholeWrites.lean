@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.LedAlike
-import Whitefoot.DescribeProof.Returns.FormalWrites
-import Whitefoot.DescribeProof.Returns.Projected
+module
+
+public import Whitefoot.DescribeProof.LedAlike
+public import Whitefoot.DescribeProof.Returns.FormalWrites
+public import Whitefoot.DescribeProof.Returns.Projected
 
 /-! # Whole writes from argument evidence alone
 
 A host can use these adapters before constructing the ordered write list.
 The range case obtains its ordinals from the argument's own capture. -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.HeldCalls
-import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
-import Whitefoot.DescribeProof.HostParts
-import Whitefoot.DescribeProof.ListCallsFill
-import Whitefoot.DescribeProof.ReturnSlots
+module
+
+public import Whitefoot.DescribeProof.HeldCalls
+public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
+public import Whitefoot.DescribeProof.HostParts
+public import Whitefoot.DescribeProof.ListCallsFill
+public import Whitefoot.DescribeProof.ReturnSlots
 
 /-! # Tracking references through a host answer and its result write -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

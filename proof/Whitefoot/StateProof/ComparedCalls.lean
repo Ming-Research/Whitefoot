@@ -1,6 +1,8 @@
-import Whitefoot.ComparedCalls
-import Whitefoot.StateRows
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.ComparedCalls
+public import Whitefoot.StateRows
+public import Whitefoot.OwnProofs.Overlap
 
 /-!
 # The places of a call's signature are apart
@@ -18,6 +20,9 @@ with individual path witnesses derived from the declaration and operands.
 `SuppliedComparison.transfer` also handles a wider formal effect, with
 separate layout evidence for internal pairs the formal does not compare.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -224,7 +229,7 @@ structure Selection (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : S
     UnderEffect r m fr fn i e x.place
   place : x.support = false → UnderEffect r m fr fn i e x.place
 
-private structure Chosen (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
+structure Chosen (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
     (site : CallSite) (callee : Boundary T K) (x : ComparedPart) (e : CallEffect) : Prop where
   argument : callee.params.findIdx? (·.name == x.argument) = some e.arg
   writes : x.writes = true → x.support = false ∧ e.access.write = true
@@ -237,7 +242,7 @@ private structure Chosen (r : Realization T P) (m : Machine P) (fr : Frame P) (f
     r.selectedAt m fr fn i e.access.path = some z) ∨ r.belowAt m fr fn i e.access.path = some z) ∧
       ∃ q ∈ z.places, q.covers x.place = true
 
-private theorem Chosen.selection {a : ComparedPart} {e : CallEffect}
+theorem Chosen.selection {a : ComparedPart} {e : CallEffect}
     (h : Chosen r m fr fn i site callee a e) : Selection r m fr fn i a e :=
   ⟨h.writes, fun hs => .inl (h.support hs), h.place⟩
 

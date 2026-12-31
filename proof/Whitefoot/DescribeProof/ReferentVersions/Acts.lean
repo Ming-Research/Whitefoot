@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.Separation
-import Whitefoot.DescribeProof.Forms.Held
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Separation
+public import Whitefoot.DescribeProof.Forms.Held
 
 /-!
 # Parameter values at every cut of a transfer (#2199)
@@ -8,6 +10,9 @@ Binding changes preserve the stored part of the invariant by placement.
 For an edit use the actual selected target, including when a reference
 has several possible targets. Only edits need the source row and typing.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

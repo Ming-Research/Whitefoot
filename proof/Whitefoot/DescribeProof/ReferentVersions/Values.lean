@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.Compared
-import Whitefoot.DescribeProof.ReferentVersions.ObservedEdits
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Compared
+public import Whitefoot.DescribeProof.ReferentVersions.ObservedEdits
 
 /-!
 # Parameter contents through a value write (#2199)
@@ -8,6 +10,9 @@ Keep the comparison at the write entries separate from the observations
 in coverage. The type is of the parameters followed, as the content is. Presence
 and agreement are used for different purposes: a projected walk needs the former even when no write entry names it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

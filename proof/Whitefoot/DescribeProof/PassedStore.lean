@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.ReferenceTracking
-import Whitefoot.OwnProofs.CallCover
-import Whitefoot.OwnProofs.OwnedMoves
-import Whitefoot.OwnProofs.ReferenceNames
-import Whitefoot.OwnProofs.SharesBound
-import Whitefoot.DescribeProof.PassedBase
-import Whitefoot.DescribeProof.PassedEntry
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+module
+
+public import Whitefoot.OwnProofs.ReferenceTracking
+public import Whitefoot.OwnProofs.CallCover
+public import Whitefoot.OwnProofs.OwnedMoves
+public import Whitefoot.OwnProofs.ReferenceNames
+public import Whitefoot.OwnProofs.SharesBound
+public import Whitefoot.DescribeProof.PassedBase
+public import Whitefoot.DescribeProof.PassedEntry
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 
 /-!
 # A passed reference in the store the row leaves (part L8)
@@ -15,6 +17,9 @@ Agreement of the mode with the actual value is used only for the capture.
 A binding the row consumed holds no reference (`moved_owned`), and the one the
 base of a passed range lies in still holds a value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryRows
 

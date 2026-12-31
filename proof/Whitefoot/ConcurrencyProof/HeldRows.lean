@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.HeldRuns
+module
+
+public import Whitefoot.ConcurrencyProof.HeldRuns
 
 /-! # The rows that assign over runs that differ at cells and temporaries
 
@@ -12,6 +14,9 @@ until the statement's release (`Kept.toCell`), and to a temporary in the same wa
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the comparison of runs in part L12 (#2186).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Varied

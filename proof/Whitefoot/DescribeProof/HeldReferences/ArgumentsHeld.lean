@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
-import Whitefoot.DescribeProof.PassedRows
-import Whitefoot.SourceCallRows
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
+public import Whitefoot.DescribeProof.PassedRows
+public import Whitefoot.SourceCallRows
 
 /-!
 # The references a call writes through are live when it is made (#2136)
@@ -15,6 +17,9 @@ live at the end of the evaluation (`passed_spared`), and what a call writes
 through is one of them (`arguments_held`). A call that a row joins, and one a
 row applies in place, passes none.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

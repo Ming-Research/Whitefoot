@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.Forms.Grown
-import Whitefoot.DescribeProof.Forms.Scopes
-import Whitefoot.DescribeProof.Forms.Writing
+module
+
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.Forms.Grown
+public import Whitefoot.DescribeProof.Forms.Scopes
+public import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
 # The rows of the plain group (part L8, #2025)
@@ -12,6 +14,9 @@ edges are `stmtEdges`' of one statement, read by one of `rowReads`
 atomic statement, a loop that repeats, or at phase 0 with expressions that
 enter no function and make no object (`plain_phase`, `plain_opening`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

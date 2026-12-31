@@ -1,15 +1,20 @@
-import Whitefoot.RowActsStatements.HostReferences
-import Whitefoot.OwnProofs.HostSites
-import Whitefoot.DescribeProof.PassedStore
-import Whitefoot.DescribeProof.PassedHost
-import Whitefoot.DescribeProof.PassedCapture
-import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
-import Whitefoot.DescribeProof.HostParts
-import Whitefoot.DescribeProof.HostOrder
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.EntryArguments
+module
+
+public import Whitefoot.RowActsStatements.HostReferences
+public import Whitefoot.OwnProofs.HostSites
+public import Whitefoot.DescribeProof.PassedStore
+public import Whitefoot.DescribeProof.PassedHost
+public import Whitefoot.DescribeProof.PassedCapture
+public import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
+public import Whitefoot.DescribeProof.HostParts
+public import Whitefoot.DescribeProof.HostOrder
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.EntryArguments
 
 /-! # Type paths for host writes at the argument arrival -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

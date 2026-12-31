@@ -1,14 +1,19 @@
-import Whitefoot.StateProof.Header.Observed
-import Whitefoot.DescribeProof.Returns.Physical
-import Whitefoot.DescribeProof.Returns.Statements
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.StateCallsAgree
-import Whitefoot.StateProof.Selections
-import Whitefoot.StateProof.Untouched
-import Whitefoot.StateProof.CallWrites
-import Whitefoot.StateProof.Extend.Call
+module
+
+public import Whitefoot.StateProof.Header.Observed
+public import Whitefoot.DescribeProof.Returns.Physical
+public import Whitefoot.DescribeProof.Returns.Statements
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.StateCallsAgree
+public import Whitefoot.StateProof.Selections
+public import Whitefoot.StateProof.Untouched
+public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.Extend.Call
 
 /-! # Resolution of ordinary writes and conversion to row places -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

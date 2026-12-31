@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Measures
+module
+
+public import Whitefoot.StateProof.Measures
 
 /-!
 # What covers a state with its measures covers the state (part L8, #2124)
@@ -10,6 +12,9 @@ state before has fewer facts and its values keep their contents, and no entry
 version is added (`readMeasures_kept`). So what is known of the acts' own state
 holds at the point they lead to (`measured_covers`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

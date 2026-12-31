@@ -1,13 +1,15 @@
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.HostCuts
-import Whitefoot.DescribeProof.HostDelivery
-import Whitefoot.DescribeProof.HostTargets
-import Whitefoot.DescribeProof.ReferentVersions.Remaining
-import Whitefoot.DescribeProof.Returns.LiveNames
-import Whitefoot.DescribeProof.Returns.NamedWrites
-import Whitefoot.DescribeProof.Returns.WholeWrites
-import Whitefoot.DescribeProof.Returns.ObservationResult
-import Whitefoot.DescribeProof.Returns.Ancestors
+module
+
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.HostCuts
+public import Whitefoot.DescribeProof.HostDelivery
+public import Whitefoot.DescribeProof.HostTargets
+public import Whitefoot.DescribeProof.ReferentVersions.Remaining
+public import Whitefoot.DescribeProof.Returns.LiveNames
+public import Whitefoot.DescribeProof.Returns.NamedWrites
+public import Whitefoot.DescribeProof.Returns.WholeWrites
+public import Whitefoot.DescribeProof.Returns.ObservationResult
+public import Whitefoot.DescribeProof.Returns.Ancestors
 
 /-!
 # The arrival after the host writes its parameters
@@ -15,6 +17,9 @@ import Whitefoot.DescribeProof.Returns.Ancestors
 The host may stop partway through the target list. Replay just the
 actual writes, but compare every target with the machine at delivery.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.JoinEdges
-import Whitefoot.ConcurrencyProof.OwedEdges
+module
+
+public import Whitefoot.DescribeProof.JoinEdges
+public import Whitefoot.ConcurrencyProof.OwedEdges
 
 /-!
 # Where a block's bindings are in scope (part L8, #2187)
@@ -10,11 +12,14 @@ has a statement position of odd length, so it cannot supply that name
 in the scope outside the block.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.BlockBindings
 
 open JoinEdges
 
-private abbrev Scope := List (String × String)
+abbrev Scope := List (String × String)
 
 private theorem kept (keeps : Tree → SPos → Scope) (x : String × String) :
     ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : Scope),

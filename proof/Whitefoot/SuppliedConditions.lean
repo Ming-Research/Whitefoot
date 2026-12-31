@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.CallWrites
-import Whitefoot.RelSubstitution
-import Whitefoot.DescribeStatements.Began
-import Whitefoot.SafetyPremises
-import Whitefoot.Prelude.Boundary
+module
+
+public import Whitefoot.OwnProofs.CallWrites
+public import Whitefoot.RelSubstitution
+public import Whitefoot.DescribeStatements.Began
+public import Whitefoot.SafetyPremises
+public import Whitefoot.Prelude.Boundary
 
 /-!
 # What calls of library and host functions rest on (part L8)
@@ -29,6 +31,9 @@ between the two, and none is part of the trusted base:
 They are stated for the definitions the code runs. `Reader.code` links none yet
 (`whyUnlinked`, #2301), so the last four speak of no step of a program today.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

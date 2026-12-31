@@ -1,6 +1,8 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.OwnStatements
-import Whitefoot.Realize
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.OwnStatements
+public import Whitefoot.Realize
 
 /-!
 # What EFF-5 gives of a call's arguments in the store (parts L6 and L8)
@@ -25,6 +27,9 @@ length, the judgment speaks of the elements below the length
 (`Realization.belowAt`), which are what the states observe of it. Ends in the
 other order leave none (`Fixtures/EntryRanges.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,13 +1,15 @@
-import Whitefoot.DescribeProof.Returns.OrdinaryWrites
-import Whitefoot.StateProof.Header.Observed
-import Whitefoot.DescribeProof.Returns.Physical
-import Whitefoot.DescribeProof.Returns.Statements
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.StateCallsAgree
-import Whitefoot.StateProof.Selections
-import Whitefoot.StateProof.Untouched
-import Whitefoot.StateProof.CallWrites
-import Whitefoot.StateProof.Extend.Call
+module
+
+public import Whitefoot.DescribeProof.Returns.OrdinaryWrites
+public import Whitefoot.StateProof.Header.Observed
+public import Whitefoot.DescribeProof.Returns.Physical
+public import Whitefoot.DescribeProof.Returns.Statements
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.StateCallsAgree
+public import Whitefoot.StateProof.Selections
+public import Whitefoot.StateProof.Untouched
+public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.Extend.Call
 
 /-!
 # From a substituted write back to the argument it writes
@@ -16,6 +18,9 @@ import Whitefoot.StateProof.Extend.Call
 Recover the parameter of the original entry, so a caller passing the
 same value twice still uses the right parameter for each effect.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

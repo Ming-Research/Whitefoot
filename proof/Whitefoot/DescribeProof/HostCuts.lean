@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
-import Whitefoot.DescribeProof.ReferentVersions.ArgumentFields
-import Whitefoot.DescribeProof.Returns.ObservationOrigin
-import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
-import Whitefoot.DescribeProof.Returns.FormalWrites
-import Whitefoot.DescribeProof.CallWriteApart
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
+public import Whitefoot.DescribeProof.ReferentVersions.ArgumentFields
+public import Whitefoot.DescribeProof.Returns.ObservationOrigin
+public import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
+public import Whitefoot.DescribeProof.Returns.FormalWrites
+public import Whitefoot.DescribeProof.CallWriteApart
 
 /-! # Caller versions at host argument evaluation -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.MatchTrees
-import Whitefoot.DescribeProof.Forms.ReferenceMatched
-import Whitefoot.DescribeProof.Forms.ValueMatched
+module
+
+public import Whitefoot.DescribeProof.Forms.MatchTrees
+public import Whitefoot.DescribeProof.Forms.ReferenceMatched
+public import Whitefoot.DescribeProof.Forms.ValueMatched
 
 /-!
 # The rows of a match go on by their edges (part L8, #2122)
@@ -10,6 +12,9 @@ place of its own, read or moved, a measure, or another expression. `match_takes`
 finds which by the grammar of an atom (`atom_kids`) and gives the lemma of that
 case what the case needs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.ReplayKeep
-import Whitefoot.EntryReturnStatements
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.OwnProofs.StepSharesReturns
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayKeep
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.OwnProofs.StepSharesReturns
+public import Whitefoot.StateProof.Basics
 
 /-!
 # Host results in the caller's frame (#2192)
@@ -12,6 +14,9 @@ arrivals can differ from that store. The result and parameters are the
 same roots in both frames, so clauses that read no referent only need
 agreement on constants, even when other strands step during the wait.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

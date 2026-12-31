@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberPart
-import Whitefoot.DescribeProof.HeldReferences.NumberThrough
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberPart
+public import Whitefoot.DescribeProof.HeldReferences.NumberThrough
 
 /-! # Each structural act preserves both kinds of target -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

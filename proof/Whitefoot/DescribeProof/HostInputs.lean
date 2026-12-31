@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Walks
-import Whitefoot.DescribeProof.HostPassed
-import Whitefoot.DescribeProof.InPlaceCalls
-import Whitefoot.DescribeProof.RootTypes.Typed
+module
+
+public import Whitefoot.DescribeProof.Forms.Walks
+public import Whitefoot.DescribeProof.HostPassed
+public import Whitefoot.DescribeProof.InPlaceCalls
+public import Whitefoot.DescribeProof.RootTypes.Typed
 
 /-!
 # Host arguments at a continuation (#2192)
@@ -10,6 +12,9 @@ The control retains the owned arguments and the places selected for
 writing. The distinction between a reference and a range comes from
 the check on the full argument list before the control was made.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

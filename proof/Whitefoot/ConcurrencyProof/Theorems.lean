@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.Observables
+module
+
+public import Whitefoot.ConcurrencyProof.Observables
 
 /-!
 # Block Z of part L12's proofs (#822)

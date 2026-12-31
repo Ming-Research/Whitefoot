@@ -1,7 +1,9 @@
-import Whitefoot.CallProof.NodeEnds
-import Whitefoot.CallStatements
-import Whitefoot.ViewsProof.Written
-import Whitefoot.WrittenPaths
+module
+
+public import Whitefoot.CallProof.NodeEnds
+public import Whitefoot.CallStatements
+public import Whitefoot.ViewsProof.Written
+public import Whitefoot.WrittenPaths
 
 /-!
 # Rows compose
@@ -14,6 +16,9 @@ names a place over it (`written_cuts`). `callRowComposes` puts these places, and
 the accesses of the row, under the caller's declared row: the entry that states
 an exhibited path is one of its cuts (`entry_states`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

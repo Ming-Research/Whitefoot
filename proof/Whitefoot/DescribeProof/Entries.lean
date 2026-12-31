@@ -1,9 +1,11 @@
-import Whitefoot.EntryReturnStatements
-import Whitefoot.DescribeProof.Compose
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
-import Whitefoot.DescribeProof.Returns.Statements
+module
+
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.DescribeProof.Compose
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
+public import Whitefoot.DescribeProof.Returns.Statements
 
 /-!
 # The parts give what entries and returns are (part L8)
@@ -28,6 +30,9 @@ the places the caller had at the call, and the machine reads each root of the
 caller at that place still (`places_kept`), so the last arrival settles into
 the machine's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

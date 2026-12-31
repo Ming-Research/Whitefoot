@@ -1,2 +1,4 @@
-import Whitefoot.DescribeProof.ReferentVersions.Values
-import Whitefoot.StateProof.CallWrites.Observed
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Values
+public import Whitefoot.StateProof.CallWrites.Observed

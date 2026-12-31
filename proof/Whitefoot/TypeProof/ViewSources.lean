@@ -1,14 +1,19 @@
-import Whitefoot.TypeProof.ApplicationChecks
-import Whitefoot.TypeProof.ArgumentComposition
-import Whitefoot.TypeProof.BoundaryTypes
-import Whitefoot.TypeProof.RootFields
-import Whitefoot.TypeProof.Views
+module
+
+public import Whitefoot.TypeProof.ApplicationChecks
+public import Whitefoot.TypeProof.ArgumentComposition
+public import Whitefoot.TypeProof.BoundaryTypes
+public import Whitefoot.TypeProof.RootFields
+public import Whitefoot.TypeProof.Views
 
 /-! # The typed view of one accepted program
 
 The view relates every reachable instance of an accepted program to its
 typed record. Its premises are the module verdict and the application checks
 of the unit's own declarations. Nothing is asked of any other program. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ViewProof
 open Modules (Params DeclRef Site TyW)
@@ -253,12 +258,12 @@ theorem traced_values (passed : ModulesPass pr l3 sel p u)
 
 /-- The argument a marked entry stands for: the one at that position of the
 entries of the one binding its module's inventory declares by that name. -/
-private def Supplies (pr : Params) (l3 : L3Params) (p : Modules.Program) (u : Modules.BoundUnit)
+def Supplies (pr : Params) (l3 : L3Params) (p : Modules.Program) (u : Modules.BoundUnit)
     (k : EntryId) (a : Argument) : Prop :=
   ∃ m ∈ u.modules, ∃ f b es, k.1 = .decl m b.name ∧ (f, b) ∈ moduleDecls p m ∧ b.kind = .binding ∧
     Expands (NameScope.of pr l3 p m f b) none b.site (b.entries.map entryItem) es ∧ es[k.2]? = some a
 
-private theorem Supplies.unique (passed : ModulesPass pr l3 sel p u) (bound : Modules.boundUnit p = .ok v)
+theorem Supplies.unique (passed : ModulesPass pr l3 sel p u) (bound : Modules.boundUnit p = .ok v)
     {k : EntryId} {a b : Argument} (x : Supplies pr l3 p v k a) (y : Supplies pr l3 p v k b) : a = b := by
   obtain ⟨m, hm, f, d, es, ref, mem, kind, read, hit⟩ := x
   obtain ⟨n, _, g, e, zs, ref', mem', kind', read', hit'⟩ := y
@@ -278,7 +283,7 @@ private theorem Supplies.unique (passed : ModulesPass pr l3 sel p u) (bound : Mo
 
 /-- Items a declaration of the unit writes, whose names are therefore among
 the paths its record resolves. -/
-private def WrittenIn (pr : Params) (l3 : L3Params) (p : Modules.Program) (u : Modules.BoundUnit)
+def WrittenIn (pr : Params) (l3 : L3Params) (p : Modules.Program) (u : Modules.BoundUnit)
     (sc : NameScope) (ws : List TyW) : Prop :=
   Selection.InUnit u sc ∧ (sc.pr = pr ∧ sc.l3 = l3 ∧ sc.p = p) ∧ Selection.Written sc.d ws.flatten
 
@@ -313,7 +318,7 @@ variable {O : EntryId → Argument → Prop}
 
 open Classical in
 /-- The projected subtree of each marked entry. -/
-private noncomputable def subtree (O : EntryId → Argument → Prop) (nt : Nat) (k : EntryId) :
+noncomputable def subtree (O : EntryId → Argument → Prop) (nt : Nat) (k : EntryId) :
     Option Modules.FnArg :=
   if h : ∃ a, O k a then (functionRefs nt [h.choose]).head? else none
 

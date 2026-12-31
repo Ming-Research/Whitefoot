@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.PassedLive
-import Whitefoot.DescribeProof.SavedPlaces.Steps
+module
+
+public import Whitefoot.DescribeProof.PassedLive
+public import Whitefoot.DescribeProof.SavedPlaces.Steps
 
 /-! # Names of references during argument evaluation [REF-2]
 
@@ -7,6 +9,9 @@ A move clears the list used to authorize a new binding or division.
 An already evaluated argument can still reach the call. Carry its name
 and type separately through the acts that spare its held value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

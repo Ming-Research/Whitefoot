@@ -1,6 +1,8 @@
-import Whitefoot.ObligationProblem.LeafProof
-import Whitefoot.ObligationProblem.Translate
-import Whitefoot.StateProof.Header.Places
+module
+
+public import Whitefoot.ObligationProblem.LeafProof
+public import Whitefoot.ObligationProblem.Translate
+public import Whitefoot.StateProof.Header.Places
 
 /-!
 # What a change of some places of a value keeps of its integers
@@ -14,6 +16,9 @@ overlay takes are such parts (`parts_hit`, `rooms_hit`), so a header version hol
 entering content's integers along every path the problem's definition of it
 does not list as changed (`overlay_leaf`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

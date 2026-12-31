@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.Forms.ReferencesHome
-import Whitefoot.ConcurrencyProof.JoinStorage
-import Whitefoot.DescribeProof.HostWriteBack
-import Whitefoot.DescribeProof.Returns.Typed
+module
+
+public import Whitefoot.DescribeProof.Forms.ReferencesHome
+public import Whitefoot.ConcurrencyProof.JoinStorage
+public import Whitefoot.DescribeProof.HostWriteBack
+public import Whitefoot.DescribeProof.Returns.Typed
 
 /-! # Typed replacement along a possibly short host answer -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

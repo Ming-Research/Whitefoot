@@ -1,8 +1,10 @@
-import Whitefoot.StateAnswers
-import Whitefoot.StateProof.CallReads
-import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.Measures
-import Whitefoot.StateProof.Writes
+module
+
+public import Whitefoot.StateAnswers
+public import Whitefoot.StateProof.CallReads
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.StateProof.Measures
+public import Whitefoot.StateProof.Writes
 
 /-!
 # What a transfer does to the types of a state's roots (#2031)
@@ -15,6 +17,9 @@ a type it did not have (`rootTyOf_perform`). A call's continuation gives none
 function's entry those of its parameters and of their referents
 (`rootTyOf_entry`). `Headers.lean` says what a loop's header gives.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

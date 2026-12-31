@@ -1,14 +1,19 @@
-import Whitefoot.CallStatements
-import Whitefoot.CallProof.Beginnings
-import Whitefoot.LaunchRows
-import Whitefoot.LaunchAnswers
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.CallStatements
+public import Whitefoot.CallProof.Beginnings
+public import Whitefoot.LaunchRows
+public import Whitefoot.LaunchAnswers
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-! # Launch judgments up to the first taken permission [SAFE-2, PAR-1]
 
 The frame that owns a parameter may be suspended while a member runs in
 order. Its field-only row paths select from the original entry bindings.
 The rest of each path is evaluated in the launch store. -/
+
+@[expose] public section
+
 
 namespace Kernel.LaunchFrame
 

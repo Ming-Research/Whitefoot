@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
-import Whitefoot.DescribeProof.Returns.ObservationRestored
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
+public import Whitefoot.DescribeProof.Returns.ObservationRestored
 
 /-!
 # Agreement at the returned observation
@@ -8,6 +10,9 @@ Use the auxiliary path only as an index into the comparison. It does
 not add an entry to the caller's effect row. The typed window is needed
 only when another parameter can write across that path.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns.ObservationCall
 

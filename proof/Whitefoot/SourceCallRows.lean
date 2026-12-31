@@ -1,5 +1,7 @@
-import Whitefoot.SourceRowsProof
-import Whitefoot.MemberRowsProof
+module
+
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.MemberRowsProof
 
 /-!
 # A row that calls a function writes nothing
@@ -10,6 +12,9 @@ result. So the records of a row that ends with a call are reads and
 consumptions alone (`call_records`), and it puts no reference into a binding of
 its activation [EXEC-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

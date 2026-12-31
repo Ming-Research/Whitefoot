@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.EntryConsts
+module
+
+public import Whitefoot.TypeProof.EntryConsts
 
 /-! # Literal arguments along calls and requests (L3, piece 11, part 7)
 
@@ -13,6 +15,9 @@ definition by `BoundaryConstsQuiet`. A parameter out of range would leave
 a parameter in the result, which `ViewOf`'s closed arguments and full
 requests exclude.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

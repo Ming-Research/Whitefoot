@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Returns.ObservationOverlay
-import Whitefoot.DescribeProof.Returns.ObservationEntry
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationOverlay
+public import Whitefoot.DescribeProof.Returns.ObservationEntry
 
 /-!
 # The window of an auxiliary observation
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.Returns.ObservationEntry
 Recover the address in the entry store. The observation may be of a
 later value. Only the shapes at the parents of the window must persist.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

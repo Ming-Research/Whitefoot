@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.JoinWait
-import Whitefoot.DescribeProof.History
-import Whitefoot.DescribeProof.Forms.Leaving
+module
+
+public import Whitefoot.DescribeProof.JoinWait
+public import Whitefoot.DescribeProof.History
+public import Whitefoot.DescribeProof.Forms.Leaving
 
 /-!
 # Taking the result of one started call (part L8, #2187)
@@ -10,6 +12,9 @@ ends of the child. On the caller's readable roots this is the only change
 to the store. For a reference into those roots the write is also the only
 event that can end its validity.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Arrivals
 

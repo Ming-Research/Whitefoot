@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.LedStarts
-import Whitefoot.DescribeProof.Walks
+module
+
+public import Whitefoot.DescribeProof.LedStarts
+public import Whitefoot.DescribeProof.Walks
 
 /-!
 # One evaluated place on either kind of edge (#2191)
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.Walks
 The walker knows the atoms of this place. It need not supply the types
 of any other offsets in the row, even those whose values already exist.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ReferentVersions.Replacements
-import Whitefoot.DescribeProof.ReferentVersions.Values
-import Whitefoot.StateProof.Header.Written
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Replacements
+public import Whitefoot.DescribeProof.ReferentVersions.Values
+public import Whitefoot.StateProof.Header.Written
 
 /-!
 # Restrict a call or a header to one row cut (#2199, #2240)
@@ -10,6 +12,9 @@ place at index i to the original es[i] even when a layout changes.
 For an ordinary reference the prefix is exactly e.path.below. To take a
 whole window this prefix must end at the window, before its length word.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.BodyWrites
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.Sparse
+module
+
+public import Whitefoot.DescribeProof.BodyWrites
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.OpProof.WindowFacts
+public import Whitefoot.Sparse
 
 /-!
 # Returning to the place of an in-place update (part L8, #2187)
@@ -12,6 +14,9 @@ The caller's version still contains the old value. Overwriting the
 destination in either store gives the same root, even for a part
 nested inside a sparse value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.WriteBack
 

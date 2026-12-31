@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.InPlaceFollowing
+module
+
+public import Whitefoot.DescribeProof.InPlaceFollowing
 
 /-!
 # An operation whose result is discarded (#2192)
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.InPlaceFollowing
 The expression has no destination. Only the scope ends of the following
 edge can remain after the operation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

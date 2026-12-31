@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.Returns.Written
-import Whitefoot.DescribeProof.SavedPlaces.Acts
-import Whitefoot.DescribeProof.HeldReferences.Known
+module
+
+public import Whitefoot.DescribeProof.Returns.Written
+public import Whitefoot.DescribeProof.SavedPlaces.Acts
+public import Whitefoot.DescribeProof.HeldReferences.Known
 
 /-! # Names at a substituted write
 
 Use the actual argument even when the source of a capture is its parent.
 The original parameter lookup fixes which argument produced the write. -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

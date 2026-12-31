@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HostDelivery
-import Whitefoot.DescribeProof.WriteBackStore
-import Whitefoot.DescribeProof.UpdateResult
+module
+
+public import Whitefoot.DescribeProof.HostDelivery
+public import Whitefoot.DescribeProof.WriteBackStore
+public import Whitefoot.DescribeProof.UpdateResult
 
 /-!
 # Writing a host result at the saved destination
@@ -9,6 +11,9 @@ Between the argument arrival and delivery the machine may leave a hole
 at the destination. The host writes the same prefix on both sides of
 this comparison. The final result overwrites the possible hole.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.HeldCalls
-import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
-import Whitefoot.DescribeProof.HostResultHistory
-import Whitefoot.DescribeProof.ListCallsFill
-import Whitefoot.DescribeProof.ReturnSlots
+module
+
+public import Whitefoot.DescribeProof.HeldCalls
+public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
+public import Whitefoot.DescribeProof.HostResultHistory
+public import Whitefoot.DescribeProof.ListCallsFill
+public import Whitefoot.DescribeProof.ReturnSlots
 
 /-! # Receiving a host result as one item of a return list -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

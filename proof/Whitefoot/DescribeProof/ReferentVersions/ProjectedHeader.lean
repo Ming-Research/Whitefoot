@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ReferentVersions.Headers
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Headers
 
 /-!
 # A loop over a projected run (#2199)
@@ -7,6 +9,9 @@ The whole-run write entry compares each captured place at its original
 index. This is enough for all the elements of a mixed version. A path
 outside that capture has no actual element to take from the store.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
-import Whitefoot.DescribeProof.ReferentVersions.Cuts
-import Whitefoot.DescribeProof.Returns.OrdinaryWrites
-import Whitefoot.DescribeProof.ReferentVersions.RunCases
-import Whitefoot.DescribeProof.ReferentVersions.Stored
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
+public import Whitefoot.DescribeProof.ReferentVersions.Cuts
+public import Whitefoot.DescribeProof.Returns.OrdinaryWrites
+public import Whitefoot.DescribeProof.ReferentVersions.RunCases
+public import Whitefoot.DescribeProof.ReferentVersions.Stored
 
 /-! # The comparison at a write before a call (#2258, #2315) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -16,17 +21,17 @@ open StateProof StateProof.Writes
 
 variable {σ : StateSetting} {a b : Option Owned} {path : Path}
 
-private def MatchCut (a b : Option Owned) (path : Path) : Prop :=
+def MatchCut (a b : Option Owned) (path : Path) : Prop :=
   (∀ y : Path, y <+: path → shapeAt a y = shapeAt b y) ∧
   a.bind (·.at? path) = b.bind (·.at? path)
 
-private theorem MatchCut.head (same : MatchCut a b path) :
+theorem MatchCut.head (same : MatchCut a b path) :
     a.isSome = b.isSome ∧ a.bind Owned.tag? = b.bind Owned.tag? := by
   have eq := same.1 [] List.nil_prefix
   cases a <;> cases b <;> simp [shapeAt, Owned.at?] at eq ⊢
   exact (shape_parts eq).1
 
-private theorem MatchCut.child {i : Nat} (same : MatchCut a b (i :: path)) :
+theorem MatchCut.child {i : Nat} (same : MatchCut a b (i :: path)) :
     MatchCut (a.bind (·.at? [i])) (b.bind (·.at? [i])) path := by
   constructor
   · intro y pre
@@ -39,7 +44,7 @@ private theorem MatchCut.child {i : Nat} (same : MatchCut a b (i :: path)) :
   · rw [← at_append, ← at_append b]
     exact same.2
 
-private def destinations (h : Held) (parts : List ObservedPart) : Option (List Place) := do
+def destinations (h : Held) (parts : List ObservedPart) : Option (List Place) := do
   guard (parts.all fun part => part.typed && part.backed)
   (parts.filter fun p => !p.support).mapM (physicalObservation h)
 

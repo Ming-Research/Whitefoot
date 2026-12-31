@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialMemberStart
-import Whitefoot.DescribeProof.OwnWriteTyped
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberStart
+public import Whitefoot.DescribeProof.OwnWriteTyped
 
 /-!
 # Several parts of a store's values are replaced [TYPE-2]
@@ -16,6 +18,9 @@ replaced one after another (`replaced`).
   observe it, so only the parts written through this root are replaced, and the
   observations are carried over to the store after the call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

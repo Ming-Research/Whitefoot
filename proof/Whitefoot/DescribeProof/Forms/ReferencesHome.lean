@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.EdgeRoots
-import Whitefoot.DescribeProof.Forms.Following
-import Whitefoot.DescribeProof.Forms.Made
+module
+
+public import Whitefoot.DescribeProof.Forms.EdgeRoots
+public import Whitefoot.DescribeProof.Forms.Following
+public import Whitefoot.DescribeProof.Forms.Made
 
 /-!
 # Where the references stand once an operand has its value (part L8, #2123)
@@ -11,6 +13,9 @@ before them (`eaten_references`). A reference that a root of the state held at t
 row stood in the whole of the root's own binding, so one does after them
 (`references_home`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

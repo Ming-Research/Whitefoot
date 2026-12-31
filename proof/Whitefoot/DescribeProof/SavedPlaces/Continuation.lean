@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.SavedPlaces.Covered
-import Whitefoot.DescribeProof.SavedPlaces.Rows
-import Whitefoot.DescribeProof.SavedPlaces.Runs
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Covered
+public import Whitefoot.DescribeProof.SavedPlaces.Rows
+public import Whitefoot.DescribeProof.SavedPlaces.Runs
 
 /-!
 # A call and its continuation [STATE-6]
@@ -9,6 +11,9 @@ The argument list and the continuation are separate transfers. Only
 the bindings cross between them. The result starts with no known
 target.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

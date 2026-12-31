@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.RootTypes.Arrive
-import Whitefoot.DescribeProof.CallLanding
-import Whitefoot.DescribeProof.Formed.Targets
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Arrive
+public import Whitefoot.DescribeProof.CallLanding
+public import Whitefoot.DescribeProof.Formed.Targets
 
 /-!
 # A call in one expression of a return list (part L8, #2187)
@@ -9,6 +11,9 @@ At stage i the return writes just slot i. Both readings advance to the
 next expression, or to the row that takes all slots. A preceding part
 move adds only the leaves of its temporary bindings.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallLanding
 

@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.Returns.Physical
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.DescribeProof.Returns.Physical
+public import Whitefoot.StateProof.Selections
 
 /-! # Destinations through a captured range
 
 The leading index is an ordinal in the capture. Retain it when
 recovering the physical place, including for a projected reslice. -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

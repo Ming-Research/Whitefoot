@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.PassedRows
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.DescribeProof.CallPoints
-import Whitefoot.DescribeProof.ClauseReads.Invariants
-import Whitefoot.DescribeProof.ExitReads
-import Whitefoot.StateProof.CallWrites.Roots
+module
+
+public import Whitefoot.DescribeProof.PassedRows
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.DescribeProof.CallPoints
+public import Whitefoot.DescribeProof.ClauseReads.Invariants
+public import Whitefoot.DescribeProof.ExitReads
+public import Whitefoot.StateProof.CallWrites.Roots
 
 /-!
 # What a call that a row makes in place is to its caller (part L8, #1995)
@@ -24,6 +26,9 @@ the invariants hold in the frame of the return (`supplied_holds`).
 `kept` puts the two together at the row: the caller has an arrival after the
 call that is `StoreKept`, with what the call guarantees (`ResultGiven`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

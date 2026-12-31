@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.HostPassed
-import Whitefoot.DescribeProof.Returns.WholeWrites
-import Whitefoot.DescribeProof.Returns.Written
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.StateProof.DomainAtom
+module
+
+public import Whitefoot.DescribeProof.HostPassed
+public import Whitefoot.DescribeProof.Returns.WholeWrites
+public import Whitefoot.DescribeProof.Returns.Written
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.StateProof.DomainAtom
 
 /-!
 # The order of writes through host references
@@ -11,6 +13,9 @@ Each whole reference contributes one group. A projected range contributes
 the physical places in capture order, including the empty list when the
 projection has length zero.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

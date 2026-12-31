@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.ReadMap.Source
+module
+
+public import Whitefoot.StateProof.ReadMap.Source
 
 /-!
 # A clause and its form with each entry former at the root of its read
@@ -8,6 +10,9 @@ the two versions of `P unchanged` as a pair. A clause of the form of `Source.lea
 in both (`evalRel_nf`). `RelReads.lean` gives the direction
 from a term with a value; the form makes each an equality, a term with no value included.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReadMapProof

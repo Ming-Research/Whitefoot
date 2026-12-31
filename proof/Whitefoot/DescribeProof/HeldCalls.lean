@@ -1,7 +1,9 @@
-import Whitefoot.SourceCallRows
-import Whitefoot.DescribeProof.EntryCalls
-import Whitefoot.DescribeProof.Forms.SecondOperands
-import Whitefoot.DescribeProof.KnownReferents.UpdateArgument
+module
+
+public import Whitefoot.SourceCallRows
+public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.Forms.SecondOperands
+public import Whitefoot.DescribeProof.KnownReferents.UpdateArgument
 
 /-!
 # A call's row consumes every held operand (part L8, #2187)
@@ -16,6 +18,9 @@ Its row therefore evaluates each operand that uses a held binding, which
 consumes the binding (`stmtRow_spent`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof
 
 open FormsProof EntryCalls KnownReferents
@@ -29,14 +34,14 @@ section Replaced
 variable {s e n x k : Tree}
 
 /-- What the row of a `let` statement reads its expression from. -/
-private def rowPart (s k : Tree) : Option Tree :=
+def rowPart (s k : Tree) : Option Tree :=
   if k.prod == "call" then some (.node "expr" [k])
   else if letRights.contains k.prod then k.kids.find? (·.prod == "expr")
   else if k.prod == "place" && hasLeaf s.kids "move" then some (.node "expr" [.node "atom" [wordLeaf "move", k]])
   else none
 
 /-- A child of a `let` statement with another expression. -/
-private def letKid (n k : Tree) : Tree :=
+def letKid (n k : Tree) : Tree :=
   if k.prod == "call" then ((([n] : List Tree).flatMap Tree.kids).find? (·.prod == "call")).getD k
   else if letRights.contains k.prod then .node k.prod (refill (·.prod == "expr") k.kids [n])
   else if k.prod == "place" then

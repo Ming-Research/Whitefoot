@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Acts
-import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.StateProof.Selections
 
 /-!
 # Acts that name a value are taken (part L8, #2033)
@@ -13,6 +15,9 @@ a literal (`lit_named`) and for the read of a whole root (`whole_named`): the re
 or a new one, and either holds the version's content, which is what the
 arrival's store holds at the root's place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

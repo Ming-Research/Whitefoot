@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.HeldStatement
-import Whitefoot.DescribeProof.ArgumentVersions
-import Whitefoot.DescribeProof.HostList
-import Whitefoot.DescribeProof.HostStore
-import Whitefoot.DescribeProof.HostComparison
-import Whitefoot.DescribeProof.ReturnFinish
+module
+
+public import Whitefoot.DescribeProof.HeldStatement
+public import Whitefoot.DescribeProof.ArgumentVersions
+public import Whitefoot.DescribeProof.HostList
+public import Whitefoot.DescribeProof.HostStore
+public import Whitefoot.DescribeProof.HostComparison
+public import Whitefoot.DescribeProof.ReturnFinish
 
 /-! # Delivery of a host result to the caller -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

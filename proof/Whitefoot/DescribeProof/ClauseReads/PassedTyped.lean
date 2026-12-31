@@ -1,5 +1,7 @@
-import Whitefoot.ClauseReadStatements
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+module
+
+public import Whitefoot.ClauseReadStatements
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 
 /-!
 # What a return's clauses read is there (part L8)
@@ -19,6 +21,9 @@ which chapter 7 compared with the reference (`FitsAcross.taken`).
 `passed_at_return` puts these together, and `returnsReadThere` is
 `ReturnsReadThere`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.ArgumentColumns
-import Whitefoot.TypeProof.ConstArgs
+module
+
+public import Whitefoot.TypeProof.ArgumentColumns
+public import Whitefoot.TypeProof.ConstArgs
 
 /-! # Reading the concrete instance key
 
@@ -7,6 +9,9 @@ Each function argument is a new instance. Once the kind order is
 known, the type count determines the split of its token lists, and the
 three columns determine the whole argument list.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

@@ -1,13 +1,15 @@
-import Whitefoot.TypeProof.ApplicationChecks
-import Whitefoot.TypeProof.ArgumentFunctionKinds
-import Whitefoot.TypeProof.ArgumentHeaders
-import Whitefoot.TypeProof.BoundaryNames
-import Whitefoot.TypeProof.ConstExpansions
-import Whitefoot.TypeProof.ConstPositions
-import Whitefoot.TypeProof.ConstructionHeaders
-import Whitefoot.TypeProof.InitializerValues
-import Whitefoot.TypeProof.RootFields
-import Whitefoot.TypeProof.ScopeTypes
+module
+
+public import Whitefoot.TypeProof.ApplicationChecks
+public import Whitefoot.TypeProof.ArgumentFunctionKinds
+public import Whitefoot.TypeProof.ArgumentHeaders
+public import Whitefoot.TypeProof.BoundaryNames
+public import Whitefoot.TypeProof.ConstExpansions
+public import Whitefoot.TypeProof.ConstPositions
+public import Whitefoot.TypeProof.ConstructionHeaders
+public import Whitefoot.TypeProof.InitializerValues
+public import Whitefoot.TypeProof.RootFields
+public import Whitefoot.TypeProof.ScopeTypes
 
 /-! # The parameter that receives a const argument (#1385)
 
@@ -20,6 +22,9 @@ The const parameter comes from the kinds of the whole expanded list, which
 FN-2, FN-3, FN-5 and TYPE-5 compare with the header of its head. The
 `_receives` lemmas read it from that comparison for each form of head, and
 `head_place` finds the form of a head from its place in the declaration. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ConstReceivers
 

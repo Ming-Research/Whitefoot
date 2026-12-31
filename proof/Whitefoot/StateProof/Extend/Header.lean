@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.Bounds.Lin
-import Whitefoot.StateProof.Extend.ValuesFor
-import Whitefoot.StateProof.Extend.Writes
+module
+
+public import Whitefoot.StateProof.Bounds.Lin
+public import Whitefoot.StateProof.Extend.ValuesFor
+public import Whitefoot.StateProof.Extend.Writes
 
 /-!
 # A loop's header only adds and keeps the state well formed: `HeaderExtends` (piece 3c, #1710)
@@ -20,6 +22,9 @@ value and the binder's are new where they are added. The endpoints are read
 in between with no request, which leaves the binder's names free
 (`valuesFor_empty`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

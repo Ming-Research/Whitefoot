@@ -1,4 +1,6 @@
-import Whitefoot.RowActsStatements.Forms
+module
+
+public import Whitefoot.RowActsStatements.Forms
 
 /-!
 # What a call leaves in the slots of a returned list (#2192)
@@ -10,6 +12,9 @@ prove those calls give what it wrote. The group of returns takes that as
 `ListCallsFill`. It speaks of one row and of the arrival after it, and of no
 edge, so its proof takes no result of the group.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

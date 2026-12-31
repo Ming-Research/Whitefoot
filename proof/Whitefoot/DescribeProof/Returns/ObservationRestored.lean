@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Returns.ObservationHistory
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationHistory
 
 /-!
 # From entry to the current call's restored store
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.Returns.ObservationHistory
 The current call supplies its list of places and the frame around
 them. No fact about the symbolic result of this call is needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns.ObservationCall
 

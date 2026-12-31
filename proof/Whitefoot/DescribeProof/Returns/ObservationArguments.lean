@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ReferentVersions.RunCases
-import Whitefoot.DescribeProof.Returns.ObservationActs
-import Whitefoot.DescribeProof.Returns.Statements
-import Whitefoot.DescribeProof.Returns.Typed
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.RunCases
+public import Whitefoot.DescribeProof.Returns.ObservationActs
+public import Whitefoot.DescribeProof.Returns.Statements
+public import Whitefoot.DescribeProof.Returns.Typed
 
 /-!
 # The caller's row at the evaluated arguments
@@ -10,6 +12,9 @@ Use the activation that reached the calling point, including its entry
 bindings. The comparison at that point is transported past just the
 argument acts. Attribution only needs the particular listed write.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

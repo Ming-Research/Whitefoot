@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.BodyEdges
-import Whitefoot.DescribeProof.HeldCalls
-import Whitefoot.DescribeProof.ResumedSlots
-import Whitefoot.DescribeProof.TupleArity
-import Whitefoot.DescribeProof.RootTypes.Wants
+module
+
+public import Whitefoot.DescribeProof.BodyEdges
+public import Whitefoot.DescribeProof.HeldCalls
+public import Whitefoot.DescribeProof.ResumedSlots
+public import Whitefoot.DescribeProof.TupleArity
+public import Whitefoot.DescribeProof.RootTypes.Wants
 
 /-! # Held operands consumed by ordinary and host calls -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.UpdateReturn
+module
+
+public import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
 # Part L4, block F, part 3 (#930): a call keeps the frame invariant
@@ -10,6 +12,9 @@ entry both use the settled pass of block E. `CallEntry.lean`,
 `CallHistory.lean`, `CallWaits.lean` and `CallReturn.lean` prove the parts;
 this file joins them for every program. A return is `ReturnStep.lean`'s.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -28,7 +33,7 @@ variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
 /-- The analysis's state after a node of a reached run's function keeps
 every location of a reference variable resolved, and none is the state an
 atomic statement opened under the name of an own-mode binding. -/
-private theorem SeqRun.ReachedOver.goodOut {now : Prop} {fn j : Nat} {b : Body Ty} {node : Node Ty} {o : AState Ty}
+theorem SeqRun.ReachedOver.goodOut {now : Prop} {fn j : Nat} {b : Body Ty} {node : Node Ty} {o : AState Ty}
     {name : String} {t : Ty}
     {K : Machine P → Prop} (h : R.ReachedOver now K m) (hb : R.prog[fn]? = some b) (decl : b.decl? name = some (t, .own))
     (hn : b.nodes[j]? = some node) (ho : R.outAt fn j = some o) :
@@ -45,7 +50,7 @@ private theorem SeqRun.ReachedOver.goodOut {now : Prop} {fn j : Nat} {b : Body T
 /-- Every destination of an ordinary call is a declared binding of the call,
 of the type of the callee's result at its place [FN-1, FN-3]. Discarded results
 have no destination. -/
-private theorem SeqRun.StepFrom.callResultTyped {fn j fa : Nat} {b cb : Body Ty}
+theorem SeqRun.StepFrom.callResultTyped {fn j fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a : AState Ty} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)}
     {names : List String} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (h : R.StepFrom m s st m') (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
@@ -63,7 +68,7 @@ private theorem SeqRun.StepFrom.callResultTyped {fn j fa : Nat} {b cb : Body Ty}
   exact ⟨y, t, List.mem_of_getElem? hy, rfl, decl, result⟩
 
 /-- The destinations of a call are its distinct bindings. -/
-private theorem SeqRun.StepFrom.callResultDistinct {fn j fa : Nat} {b cb : Body Ty}
+theorem SeqRun.StepFrom.callResultDistinct {fn j fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a : AState Ty} {actuals : List (Arg Ty)} {writes : List (RPlace Ty)}
     {names : List String} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (h : R.StepFrom m s st m') (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
@@ -182,7 +187,7 @@ theorem RowDone.updateClear (d : RowDone C P Ty)
 strictly inside a result binding. For a primitive the physical route
 rules this out. For any other result the call's write of the whole
 binding invalidates proper descendants. -/
-private theorem SeqRun.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty}
+theorem SeqRun.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty}
     {node : Node Ty} {o u : AState Ty} {names : List String} {name : String} {t : Ty} {actuals : List (Arg Ty)}
     {writes : List (RPlace Ty)} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (h : R.StepFrom m s st m')
@@ -257,7 +262,7 @@ private theorem SeqRun.StepFrom.callResultClear {fn j k fa : Nat} {b : Body Ty}
 /-- The new waiting link for an ordinary call. At the resume node the
 binding still has its declared type, even before its first value arrives.
 Both obligations quantify over the destinations saved by this call. -/
-private theorem SeqRun.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
+theorem SeqRun.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a o u : AState Ty} {name : List String} {actuals : List (Arg Ty)}
     {writes : List (RPlace Ty)} {entry resume : P} {args : List (String × Held)}
     {dests : List Place}
@@ -300,7 +305,7 @@ private theorem SeqRun.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
 /-- The saved position is checked in the calling store. Binding
 arguments changes only the fresh activation, and a resume point
 has the same declarations as the calling point. -/
-private theorem SeqRun.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body Ty}
+theorem SeqRun.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body Ty}
     {o u : AState Ty} {entry resume : P} {args : List (String × Held)} {dest : Place} {t : Ty}
     (h : R.StepFrom m s st m')
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
@@ -367,7 +372,7 @@ private theorem callee_cases {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
 /-- What the holders an ordinary call passes give at the boundary before its
 event: its destination is a binding of the caller, so no place outside the
 activation waits for the result. -/
-private theorem RowDone.callPassed (d : RowDone C P Ty) (selected : RowBoundarySelected) {fa : Nat}
+theorem RowDone.callPassed (d : RowDone C P Ty) (selected : RowBoundarySelected) {fa : Nat}
     {actuals : List (Arg Ty)} {ws : List (RPlace Ty)} {name : List String} {G : TargetMap}
     {before : Store} {prior : List RowEvent}
     (he : d.node.evs.getLast? = some (.call fa actuals ws name false))
@@ -387,7 +392,7 @@ private theorem RowDone.callPassed (d : RowDone C P Ty) (selected : RowBoundaryS
       (same E.root (outside_root out)))
     (fun H hH out => by rw [inside H hH] at out; cases out)
 
-private theorem RowDone.callOutput (d : RowDone C P Ty) {e : Ev Ty} (last : d.node.evs.getLast? = some e) :
+theorem RowDone.callOutput (d : RowDone C P Ty) {e : Ev Ty} (last : d.node.evs.getLast? = some e) :
     d.output = (evStep d.context (stateBeforeLast d.context d.input d.node.evs) e).1 := by
   rw [d.output_after, Creation.last_event last, List.foldl_append]
   unfold stateBeforeLast
@@ -421,7 +426,7 @@ theorem RowDone.ordinaryOperands (ctx : RowDone C P Ty)
   exact CheckedCall.operandsAtCall (d := ctx) (e := .call fa actuals ws name false) call selected he hc hcb
     cut good shared facts roots
 
-private theorem RowDone.ordinaryValues (ctx : RowDone C P Ty)
+theorem RowDone.ordinaryValues (ctx : RowDone C P Ty)
     (row : RowEventsAgreeShared) (selected : RowBoundarySelected)
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {name : List String}
     {fa : Nat} {actuals : List (Arg Ty)} {ws : List (RPlace Ty)} {cb : Body Ty} {fresh : ActId}
@@ -501,7 +506,7 @@ theorem RowDone.updateOperands (ctx : RowDone C P Ty)
   exact CheckedCall.operandsAtCall (d := ctx) (e := .update p fa actuals ws) call selected he hc hcb
     cut good shared facts roots
 
-private theorem RowDone.updateValues (ctx : RowDone C P Ty)
+theorem RowDone.updateValues (ctx : RowDone C P Ty)
     (row : RowEventsAgreeShared) (selected : RowBoundarySelected)
     {entry resume : P} {args : List (String × Held)} {dest : Place} {p : RPlace Ty}
     (all : ctx.R.AllAgree ctx.m)
@@ -567,7 +572,7 @@ spares what the caller holds valid (`CallSpares`). The
 passed holders' selections come from `RowBoundarySelected` at the
 boundary before the call's event. What the call passes has its parameters'
 types. -/
-private theorem SeqRun.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
+theorem SeqRun.StepFrom.ordinaryCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
     (others : OtherStrandsAgree) (selected : RowBoundarySelected)
     (h : R.StepFrom m s st m')
     {entry resume : P} {args : List (String × Held)} {dests : List Place}
@@ -635,7 +640,7 @@ holds valid (`CallSpares`). The first operand's take or
 read and its old value come from the update's access record, the passed
 holders' selections from `RowBoundarySelected` at the boundary before the
 update's event. What the call passes has its parameters' types. -/
-private theorem SeqRun.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
+theorem SeqRun.StepFrom.updateCall (row : RowEventsAgreeShared) (hw : SuspendedFramesAgree)
     (others : OtherStrandsAgree) (selected : RowBoundarySelected)
     (h : R.StepFrom m s st m')
     {entry resume : P} {args : List (String × Held)} {dests : List Place}

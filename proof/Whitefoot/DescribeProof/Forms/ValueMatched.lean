@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.AsideParts
-import Whitefoot.DescribeProof.Forms.Binding
-import Whitefoot.DescribeProof.Forms.PlaceMatched
+module
+
+public import Whitefoot.DescribeProof.Forms.AsideParts
+public import Whitefoot.DescribeProof.Forms.Binding
+public import Whitefoot.DescribeProof.Forms.PlaceMatched
 
 /-!
 # A match on a value the row holds (part L8, #2122)
@@ -11,6 +13,9 @@ binds. The acts say what the arm's pattern says of the value and, where the arm
 binds, put the value into a binding of their own, `%scrutinee`, read the payloads
 there, declare the binders and let that binding leave (`value_dispatched`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

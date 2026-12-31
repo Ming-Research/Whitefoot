@@ -1,13 +1,15 @@
-import Whitefoot.StateProof.Call
-import Whitefoot.StateProof.CallReads
-import Whitefoot.StateProof.CallWrites
-import Whitefoot.StateProof.ReadMap
-import Whitefoot.StateProof.Extend
-import Whitefoot.DescribeProof.InPlaceSteps
-import Whitefoot.DescribeProof.ListCallsFill
-import Whitefoot.DescribeProof.ArgumentVersions
-import Whitefoot.DescribeProof.CallWay
-import Whitefoot.DescribeProof.Entries
+module
+
+public import Whitefoot.StateProof.Call
+public import Whitefoot.StateProof.CallReads
+public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.ReadMap
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.DescribeProof.InPlaceSteps
+public import Whitefoot.DescribeProof.ListCallsFill
+public import Whitefoot.DescribeProof.ArgumentVersions
+public import Whitefoot.DescribeProof.CallWay
+public import Whitefoot.DescribeProof.Entries
 
 /-!
 # From an operation's arguments to the next arrival (#2192)
@@ -17,6 +19,9 @@ This lets the argument and version proof for a body return apply at
 the cut inside the row. The statement supplies the acts after that
 cut and the moment at its end.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.InPlaceCalls
 

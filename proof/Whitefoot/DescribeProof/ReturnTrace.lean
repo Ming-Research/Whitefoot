@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.ObjectEvents
-import Whitefoot.DescribeProof.JoinStarts
-import Whitefoot.DescribeProof.Moments
-import Whitefoot.DescribeProof.ReturnLeaves
+module
+
+public import Whitefoot.ConcurrencyProof.ObjectEvents
+public import Whitefoot.DescribeProof.JoinStarts
+public import Whitefoot.DescribeProof.Moments
+public import Whitefoot.DescribeProof.ReturnLeaves
 
 /-!
 # The trace from the argument row to the return (part L8, #2187)
@@ -11,6 +13,9 @@ after that step and the one running the last row belong to the same
 execution. Thus the trace of the last row extends the one that consumed
 the operands, including when the callee returns on its first step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

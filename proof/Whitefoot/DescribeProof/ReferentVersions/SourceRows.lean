@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ReferentVersions.CallSeparation
-import Whitefoot.EntryRegions
-import Whitefoot.StateProof.TypedPath
-import Whitefoot.ViewsProof.Covered
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.CallSeparation
+public import Whitefoot.EntryRegions
+public import Whitefoot.StateProof.TypedPath
+public import Whitefoot.ViewsProof.Covered
 
 /-! # The ownership cut of a symbolic write row (#2199)
 
@@ -9,6 +11,9 @@ The stepwise resolution in sameRow gives the static prefix of the
 compared write. A nested call can reach more slots of a window, with
 the same static prefix. A projected length has no physical write.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -165,20 +170,20 @@ theorem row_cut {eval : Term → Option Int} {row : RowRegion} {store : Store} {
 A cut entry ends before every subscript, so the same entry covers the region
 whatever values its offsets have. -/
 
-private def offset : ObservationStep → Bool
+def offset : ObservationStep → Bool
   | .index _ | .missing => true
   | _ => false
 
-private inductive AlikeRegions : ObservationPath → ObservationPath → Prop
+inductive AlikeRegions : ObservationPath → ObservationPath → Prop
   | nil : AlikeRegions [] []
   | same (s) {o o'} : AlikeRegions o o' → AlikeRegions (s :: o) (s :: o')
   | offsets {x y o o'} : offset x = true → offset y = true → AlikeRegions o o' → AlikeRegions (x :: o) (y :: o')
 
-private theorem AlikeRegions.refl : ∀ o, AlikeRegions o o
+theorem AlikeRegions.refl : ∀ o, AlikeRegions o o
   | [] => .nil
   | s :: o => .same s (.refl o)
 
-private theorem AlikeRegions.append {o o' p p' : ObservationPath} (first : AlikeRegions o o')
+theorem AlikeRegions.append {o o' p p' : ObservationPath} (first : AlikeRegions o o')
     (last : AlikeRegions p p') : AlikeRegions (o ++ p) (o' ++ p') := by
   induction first with
   | nil => exact last

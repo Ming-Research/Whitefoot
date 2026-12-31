@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ReturnSlots
+module
+
+public import Whitefoot.DescribeProof.ReturnSlots
 
 /-!
 # What a return leaves of the caller (part L8, #2187)
@@ -9,6 +11,9 @@ writes of the results. The arrival's store has neither. Read once what the
 caller's own roots and references give at both, and let each form say only
 which places the results went to.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

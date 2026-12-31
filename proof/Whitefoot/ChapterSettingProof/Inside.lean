@@ -1,5 +1,7 @@
-import Whitefoot.ChapterSettingProof.Values
-import Whitefoot.ChapterSettingProof.Windows
+module
+
+public import Whitefoot.ChapterSettingProof.Values
+public import Whitefoot.ChapterSettingProof.Windows
 
 /-!
 # Paths to parts of typed values
@@ -7,6 +9,9 @@ import Whitefoot.ChapterSettingProof.Windows
 A field or payload steps into an aggregate. The slots of an indexed
 value are themselves in an aggregate, as the fit of the value requires.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 

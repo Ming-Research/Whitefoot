@@ -1,14 +1,16 @@
-import Whitefoot.DescribeProof.HostEffects
-import Whitefoot.DescribeProof.HostCuts
-import Whitefoot.DescribeProof.HostInputs
-import Whitefoot.OwnProofs.CallReplay
-import Whitefoot.CallProof.Covers
-import Whitefoot.CallProof.RowPaths
-import Whitefoot.ViewsProof.Arguments
-import Whitefoot.DescribeProof.HostTargets
-import Whitefoot.DescribeProof.EntryArguments
-import Whitefoot.DescribeProof.Returns.Signature
-import Whitefoot.SafetyProof.SelectedLanding
+module
+
+public import Whitefoot.DescribeProof.HostEffects
+public import Whitefoot.DescribeProof.HostCuts
+public import Whitefoot.DescribeProof.HostInputs
+public import Whitefoot.OwnProofs.CallReplay
+public import Whitefoot.CallProof.Covers
+public import Whitefoot.CallProof.RowPaths
+public import Whitefoot.ViewsProof.Arguments
+public import Whitefoot.DescribeProof.HostTargets
+public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.DescribeProof.Returns.Signature
+public import Whitefoot.SafetyProof.SelectedLanding
 
 /-! # Comparing host references at the calling turn
 
@@ -16,6 +18,9 @@ The suffix in CallRow identifies the turn even if two machines have
 equal stores. CallsAt uses the activation of the frame itself. On a
 launch-free prefix the source reading uses that same activation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HostCalls
 

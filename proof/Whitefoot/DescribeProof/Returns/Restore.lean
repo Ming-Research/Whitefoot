@@ -1,10 +1,12 @@
-import Whitefoot.CallProof.OutsideKept
-import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.ConcurrencyProof.SerialMemberStart
-import Whitefoot.DescribeStatements
-import Whitefoot.EntryReturnStatements
-import Whitefoot.OwnProofs.FirstAccess
-import Whitefoot.OwnProofs.StrandLocal
+module
+
+public import Whitefoot.CallProof.OutsideKept
+public import Whitefoot.ConcurrencyProof.SerialJoins
+public import Whitefoot.ConcurrencyProof.SerialMemberStart
+public import Whitefoot.DescribeStatements
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.OwnProofs.FirstAccess
+public import Whitefoot.OwnProofs.StrandLocal
 
 /-!
 # Replaying a body call beside a vacated destination [OP-12]
@@ -15,6 +17,9 @@ each write in the former store. Clearing the destinations afterwards gives
 the same root as in the machine. The argument compares shapes at every
 path, so a write to a sibling of a vacated field is allowed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.Interface
-import Whitefoot.ViewsProof.Pairs
-import Whitefoot.StateCallsAgree
+module
+
+public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.ViewsProof.Pairs
+public import Whitefoot.StateCallsAgree
 
 /-! # Recovering a host write at the actual argument index
 
@@ -10,12 +12,15 @@ at every location of the argument. Choosing a shortest one rules out
 obtaining all those effects by extending other locations of that argument.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.HostCalls
 
 def BareWrite (row : List RowEntry) (x : String) : Prop :=
   ∃ item ∈ row, item.cat = .writes ∧ item.path.param = x ∧ item.path.steps = []
 
-private def depth {T : Type} : Loc T → Nat
+def depth {T : Type} : Loc T → Nat
   | .path p => p.steps.length
   | .cover _ _ suffix _ => suffix.length
 
