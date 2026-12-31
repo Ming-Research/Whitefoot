@@ -77,7 +77,7 @@ theorem exchanges_of_found (types : EveryDescribed ExchangeTypesAt)
   subst acts result
   have four : OnEdge R src m prior s f (as ++ bs ++ [i, j, c, d]) st a held :=
     OnEdge.next (later := [.lit name .unit ty]) (by simpa using row.1)
-  obtain ⟨_, _, writesTyped⟩ := exchange_writes_on_edge h.accepts h.reads h.laws fn_ four listed inside kids args left
+  obtain ⟨_, _, _, writesTyped⟩ := exchange_writes_on_edge h.accepts h.reads h.laws fn_ four listed inside kids args left
     right firstActs secondActs ri rj wc wd
   simp only [State.applyAll_append] at writesTyped
   have typedUnit := exchange_result_type h.accepts h.reads h.laws fn_ row.1 listed inside kids swap unit
@@ -87,12 +87,12 @@ theorem exchanges_of_found (types : EveryDescribed ExchangeTypesAt)
         v hv cover valid resolves t only c ty hc hty).2.1
   refine exchange_of_located (h := h) (reach := reach) (free := free) places forms entries selections given listed inside origin kids swap args left right
     firstSingle secondSingle firstActs secondActs ri rj wc wd
-    row stands fun b mid c' out es es' p p' ks ks' _ _ _ _ at_ secondWalk po qo existsP there one two => ?_
+    row stands fun b mid c' out es es' p p' ks ks' _ _ _ _ at_ firstBegins secondBegins po qo existsP there one two => ?_
   obtain ⟨x, y, rfl, rfl, safe⟩ := exchange_places_apart h free reach ready found plain at_.stands po qo
   let site : ExchangeSite R src m prior :=
     ⟨s, f, strand, ready, found, plain, fn, fn_, tree, rd, fuel, q, written, listed, e, inside, origin, ck, kids,
       swap, _, _, _, _, args, _, _, left, right, name, ty, unit, as, bs, l, r, i, j, c, d, firstActs, secondActs,
-      ri, rj, wc, wd, st, a, b, c', held, mid, out, acc, es, es', p, p', ks, ks', _, row, at_, secondWalk, x, y, existsP, po, qo, safe⟩
+      ri, rj, wc, wd, st, a, b, c', held, mid, out, acc, es, es', p, p', ks, ks', _, row, at_, firstBegins, secondBegins, x, y, existsP, po, qo, safe⟩
   obtain ⟨tc, td⟩ := writesTyped (types R w permits src env start received h free m prior so site)
   have inRow : InRow R src m prior s f (acc ++ es ++ es') [i, j, c, d, .lit name .unit ty]
       ((st.applyAll as).applyAll bs) c' out :=

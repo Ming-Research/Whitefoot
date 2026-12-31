@@ -11,7 +11,7 @@ example : ExchangeSourceFacts → ExchangeSecondTarget := exchange_second_of_sou
 example {σ : StateSetting} {s : Store} {act : ActId} {x : String} {z : Int}
     (h : s.root? (.binding act x) = some (.owned (.int 64 false z))) :
     ExchangeWords (σ := σ) act s s [.write x [] .consumed "first", .write x [] .consumed "second"] := by
-  refine ⟨Emptied.refl s, ?_⟩
+  refine ⟨Emptied.refl s, ?_, fun _ _ at_ _ => at_⟩
   intro r k mem
   simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with eq | eq <;> cases eq <;> exact ⟨s,z,Emptied.refl s,h⟩

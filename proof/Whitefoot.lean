@@ -2780,6 +2780,7 @@ public import Whitefoot.DescribeProof.Expressions.AtomShapes
 public import Whitefoot.DescribeProof.Expressions.BindingKeys
 public import Whitefoot.DescribeProof.Expressions.SelectedEntries
 public import Whitefoot.DescribeProof.Expressions.SelectedTypes
+public import Whitefoot.DescribeProof.Expressions.OperandStores
 public import Whitefoot.DescribeProof.Expressions.Borrows
 public import Whitefoot.DescribeProof.Expressions.Formation
 public import Whitefoot.DescribeProof.Expressions.Constructions
@@ -2793,6 +2794,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeKept
 public import Whitefoot.DescribeProof.Expressions.ExchangeLocated
 public import Whitefoot.DescribeProof.Expressions.ExchangeMiddle
 public import Whitefoot.DescribeProof.Expressions.ExchangeOperands
+public import Whitefoot.DescribeProof.Expressions.ExchangeOperandTypes
 public import Whitefoot.DescribeProof.Expressions.ExchangePaths
 public import Whitefoot.DescribeProof.Expressions.ExchangeRange
 public import Whitefoot.DescribeProof.Expressions.ExchangeProved

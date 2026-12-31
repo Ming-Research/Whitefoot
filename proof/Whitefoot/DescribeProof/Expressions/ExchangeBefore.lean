@@ -29,7 +29,7 @@ theorem ExchangeSite.words (u : ExchangeSite R src m prior)
     u.inside u.kids
   rw [u.args] at typed
   exact exchange_operand_words (R := R) (program := src) (reading_key u.listed) (reading_measure u.listed)
-    u.plain (typed u.right (List.mem_cons_of_mem _ List.mem_cons_self)).1 u.arg₂ ordinary u.secondActs u.secondWalk
+    u.plain (typed u.right (List.mem_cons_of_mem _ List.mem_cons_self)).1 u.arg₂ ordinary u.secondActs u.secondBegins.walk
 
 /-- The properties required here precede the second walk. A selector
 inside this activation must be backed by a key set before consumption. -/

@@ -126,7 +126,7 @@ theorem steps (keys : rd.key = prm.key src) {n : Nat}
         rw [stepsActs] at made
         cases made
         rw [withSteps] at ok
-        exact ⟨start, base, before, ⟨Emptied.refl _, fun _ _ mem => by cases mem⟩, ok⟩
+        exact ⟨start, base, before, ⟨Emptied.refl _, fun _ _ mem => by cases mem, fun _ _ at_ _ => at_⟩, ok⟩
       | cons step tail =>
         rcases steps_cons made with
           ⟨o, ak, more, left, x, right, suffix, kids, _, plain, key, one, two, rfl, rfl⟩ |

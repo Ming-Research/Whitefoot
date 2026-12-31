@@ -26,7 +26,7 @@ variable {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting progra
 theorem observed {op : Act (R.setting program)} (quiet : leavesStore op = true)
     (before : ExchangeWords act s t as) : ExchangeWords act s t (as ++ [op]) := by
   apply before.append
-  refine ⟨Emptied.refl _, ?_⟩
+  refine ⟨Emptied.refl _, ?_, fun _ _ at_ _ => at_⟩
   intro x k mem
   have eq := List.mem_singleton.1 mem
   subst op

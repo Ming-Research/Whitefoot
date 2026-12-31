@@ -23,7 +23,7 @@ variable {σ : StateSetting} {rd : ActReads σ} {Q : Type} {r : StrandReach}
 
 theorem reading {as : List (Act σ)} (tail : ExchangeWords act s t as) (x root : String) :
     ExchangeWords act s t (.read x root [] :: as) := by
-  refine ⟨tail.emptied, ?_⟩
+  refine ⟨tail.emptied, ?_, tail.stays⟩
   intro y ver mem
   rcases List.mem_cons.1 mem with eq | later
   · cases eq
@@ -90,7 +90,7 @@ theorem base {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting pr
       | nil =>
         obtain rfl := empty_steps made
         rw [withBase] at ok
-        exact ⟨s, .ref (Place.binding act root) [], fuel, acc, Nat.lt_succ_self _, ⟨Emptied.refl _, fun _ _ mem => by cases mem⟩, ok⟩
+        exact ⟨s, .ref (Place.binding act root) [], fuel, acc, Nat.lt_succ_self _, ⟨Emptied.refl _, fun _ _ mem => by cases mem, fun _ _ at_ _ => at_⟩, ok⟩
       | cons step mid =>
         have no := (steps_shapes made step List.mem_cons_self).not_referent
         rw [withBase_steps (a := step) (by rw [no]; decide)] at ok
@@ -103,7 +103,7 @@ theorem base {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting pr
       | nil =>
         obtain rfl := empty_steps made
         have empty : ExchangeWords act s s ([] : List (Act (R.setting program))) :=
-          ⟨Emptied.refl _, fun _ _ mem => by cases mem⟩
+          ⟨Emptied.refl _, fun _ _ mem => by cases mem, fun _ _ at_ _ => at_⟩
         exact ⟨s, h, leftBelow fuel h, _, Nat.lt_succ_of_le (left_below fuel h), empty.reading _ _, next⟩
       | cons y ys =>
         obtain ⟨u, p, events, words, done⟩ := below keys atoms (Nat.le_of_succ_le le) made (h := h)

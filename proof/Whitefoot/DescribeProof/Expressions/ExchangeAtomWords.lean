@@ -65,7 +65,7 @@ theorem atoms (keys : rd.key = prm.key src) (measures : rd.measure = measured? p
             cases eq
             have same : s = t := by cases ok; rfl
             subst t
-            exact ⟨Emptied.refl _, fun _ _ mem => by simp at mem⟩
+            exact ⟨Emptied.refl _, fun _ _ mem => by simp at mem, fun _ _ at_ _ => at_⟩
         · rename_i amp p kids
           exact absurd (show Borrowing a from ⟨amp, p, kids⟩) (not_borrow (rd := rd) walk)
         · cases made

@@ -24,7 +24,7 @@ variable {R : Reader} {program : SourceProgram} {rd : ActReads (R.setting progra
 theorem forming {name lo hi : String} {run : RunBorrow} {made : RunSource}
     {ty : (R.setting program).Ty} {form : List (Act (R.setting program))}
     (forms : RunForm rd name run made lo hi ty form) : ExchangeWords act s s form := by
-  refine ⟨Emptied.refl _, ?_⟩
+  refine ⟨Emptied.refl _, ?_, fun _ _ at_ _ => at_⟩
   intro x k used
   cases forms <;> simp at used
 

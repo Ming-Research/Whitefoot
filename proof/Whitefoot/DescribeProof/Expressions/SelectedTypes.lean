@@ -341,6 +341,7 @@ theorem rooted_type (laws : StateLaws σ) (types : TypesMatch sp tc ownType)
   obtain ⟨led, v, same⟩ := selected_led types within (e := e) ⟨t, typed, .nil _ _⟩ ⟨known, placedT⟩ sel last tags
   exact placed_type laws cover beside roots led same placed
 
+omit [DecidableEq Ty] in
 /-- Two source types that chapter 7 gives one place's type are one. -/
 theorem same_type (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u) {t u : σ.Ty} {s : Ty}
     (left : Same ownType placeTy t s) (right : Same ownType placeTy u s) : t = u :=

@@ -71,7 +71,7 @@ private theorem held_length {how : MeasureRead}
           rfl
         · cases first
   subst t
-  exact ⟨Emptied.refl _, fun x k mem => by simp at mem⟩
+  exact ⟨Emptied.refl _, fun x k mem => by simp at mem, fun _ _ at_ _ => at_⟩
 
 /-- If the base already selected a range, its last step cannot be
 a bare dereference. Its own element path is evaluated recursively. -/

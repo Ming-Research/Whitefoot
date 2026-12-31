@@ -131,6 +131,26 @@ private theorem range_no_type {run : RunBorrow} (range : runBorrow? p = some run
       | cons _ _ => exact steps
     | cons b bs => exact impossible steps ((last_after _ above sub b bs).symm.trans last)
 
+/-- The type `t` is the one the path of a place reaches in the state: from the type of
+its root, or from what the reference it goes through refers to. -/
+structure PathTyped (S : State σ) (q : PlaceAt) (t : σ.Ty) : Prop where
+  direct : ∀ r, q.through = none → q.root = some r → ∃ b, S.rootTyOf r = some b ∧ pathTy σ b q.path = some t
+  through : ∀ ref u, q.through = some ref →
+    ((valueTy S ref).bind σ.referent).bind (pathTy σ · q.path) = some u → u = t
+
+/-- Acts that place no root leave that type as it was before them. -/
+theorem PathTyped.back (hl : StateLaws σ) (ws : WF S) {later : List (Act σ)} (made : S.actsFormed later = true)
+    (quiet : Rootless later) {t : σ.Ty} (h : PathTyped (S.applyAll later) q t) : PathTyped S q t where
+  direct r none_ root := by
+    obtain ⟨b, base, path⟩ := h.direct r none_ root
+    exact ⟨b, rootTyOf_back hl ws made quiet base, path⟩
+  through ref u some_ dest := by
+    refine h.through ref u some_ ?_
+    obtain ⟨c, start, path⟩ := Option.bind_eq_some_iff.1 dest
+    obtain ⟨b, base, start⟩ := Option.bind_eq_some_iff.1 start
+    rw [(keeps_acts hl ws made).value base, Option.bind_some, start, Option.bind_some]
+    exact path
+
 /-- Read the old value after the other place's offsets, if any. Every
 subsequent write to this place takes a value of this same type. -/
 theorem exchange_operand_type (hl : StateLaws σ)
@@ -139,7 +159,7 @@ theorem exchange_operand_type (hl : StateLaws σ)
     (ws : WF S) (rs : Rooted rd B S)
     {read : Act σ} (reads : q.reading name = some read) (fr : read.formedIn S = true) :
     runBorrow? p = none ∧ (¬ PlaceTyped rd B p none) ∧ ∃ t, o = some t ∧ valueTy (S.perform read) name = some t ∧
-      ∀ later, S.actsFormed later = true → Rootless later → ∀ x ver (write : Act σ),
+      PathTyped S q t ∧ ∀ later, S.actsFormed later = true → Rootless later → ∀ x ver (write : Act σ),
         q.writing x ver = some write → valueTy (S.applyAll later) x = some t →
           write.WritesTyped (S.applyAll later) := by
   have reaches : ¬ PlaceTyped rd B p none := by
@@ -155,7 +175,25 @@ theorem exchange_operand_type (hl : StateLaws σ)
   obtain ⟨t, _, src, same, value⟩ := place_below hl hp w formed rooted ws after rs (more := []) rfl
     (name' := name) (act := read) (by rw [List.append_nil]; exact reads) fr typed
   cases same
-  refine ⟨plain, reaches, t, src, value, ?_⟩
+  have reached : PathTyped S q t := by
+    constructor
+    · intro r through root
+      simp only [PlaceAt.reading, root, Option.some.injEq] at reads
+      subst read
+      obtain ⟨b, _, base, path, val⟩ := value_read hl ws fr
+      cases value.symm.trans val
+      exact ⟨b, base, path⟩
+    · intro ref u through dest
+      cases root : q.root with
+      | some r =>
+        exact Option.some.inj ((known_through_type hl hp w formed rooted typed after root through dest).symm.trans src)
+      | none =>
+        simp only [PlaceAt.reading, root, through, Option.map_some, Option.some.injEq] at reads
+        subst read
+        obtain ⟨_, path, val⟩ := value_readThrough hl ws fr
+        cases value.symm.trans val
+        exact Option.some.inj (dest.symm.trans path)
+  refine ⟨plain, reaches, t, src, value, reached, ?_⟩
   intro later made quiet x ver write writes saved
   have kept := keeps_acts hl ws made
   cases through : q.through with
@@ -211,6 +249,8 @@ theorem exchange_writes_typed (hl : StateLaws σ) {x y v z : String} {l r : Tree
     let before := ((st.applyAll (as ++ bs)).perform a).perform b
     (runBorrow? l = none ∧ ¬ PlaceTyped rd B l none) ∧
       (runBorrow? r = none ∧ ¬ PlaceTyped rd B r none) ∧
+      (∃ t t', valueTy before x = some t ∧ valueTy before y = some t' ∧
+        PathTyped (st.applyAll (as ++ bs)) left t ∧ PathTyped (st.applyAll (as ++ bs)) right t') ∧
       (valueTy before x = valueTy before y → c.WritesTyped before ∧ d.WritesTyped (before.perform c)) := by
   obtain ⟨ab, tail⟩ := formed_append made
   obtain ⟨fa, fb⟩ := formed_append ab
@@ -231,16 +271,17 @@ theorem exchange_writes_typed (hl : StateLaws σ) {x y v z : String} {l r : Tree
     unfold s
     rw [State.applyAll_append]
     exact keeps_acts hl (applyAll_wf hl w fa) fb
-  obtain ⟨singleL, reachL, t, _, ax, firstWrite⟩ := exchange_operand_type hl lp w fa rooted lt keep ws roots ra first.1
+  obtain ⟨singleL, reachL, t, _, ax, pathL, firstWrite⟩ := exchange_operand_type hl lp w fa rooted lt keep ws roots ra first.1
   have next : Keeps ((st.applyAll as).applyAll bs) (s.perform a) := by
     rw [← State.applyAll_append]
     exact keeps_act hl ws first.1
   have one : s.actsFormed [a] = true := Bool.and_eq_true_iff.mpr ⟨first.1, rfl⟩
-  obtain ⟨singleR, reachR, _, _, by_, secondWrite⟩ := exchange_operand_type hl rp (applyAll_wf hl w fa) fb
+  obtain ⟨singleR, reachR, t', _, by_, pathR, secondWrite⟩ := exchange_operand_type hl rp (applyAll_wf hl w fa) fb
     (rooted.along hl w fa (place_rootless lp)) rt next wa (roots.along hl ws one (rootless_one noA)) rb second.1
   have bc : (s.perform a).actsFormed [b, c] = true :=
     Bool.and_eq_true_iff.mpr ⟨second.1, Bool.and_eq_true_iff.mpr ⟨third.1, rfl⟩⟩
-  refine ⟨⟨singleL, reachL⟩, ⟨singleR, reachR⟩, fun same => ?_⟩
+  refine ⟨⟨singleL, reachL⟩, ⟨singleR, reachR⟩, ⟨t, t', (keeps_act hl wa second.1).value ax, by_, pathL,
+    pathR.back hl ws one (rootless_one noA)⟩, fun same => ?_⟩
   cases ((keeps_act hl wa second.1).value ax).symm.trans (same.trans by_)
   exact ⟨firstWrite [a, b] (Bool.and_eq_true_iff.mpr ⟨first.1, Bool.and_eq_true_iff.mpr ⟨second.1, rfl⟩⟩)
       (rootless_cons noA (rootless_one noB)) y v c wc by_,
@@ -496,6 +537,8 @@ theorem exchange_writes_on_edge {R : Reader} {src : SourceProgram} {m : Machine 
       measured? (R.params src) (R.source src) p = none) ∧
     (runBorrow? t = none ∧ ∀ o, r = .node "atom" [.node "borrow_expr" [o, t]] →
       measured? (R.params src) (R.source src) t = none) ∧
+    (∃ t t', valueTy before x = some t ∧ valueTy before y = some t' ∧
+      PathTyped (st.applyAll (as ++ bs)) u t ∧ PathTyped (st.applyAll (as ++ bs)) w t') ∧
     (valueTy before x = valueTy before y → c.WritesTyped before ∧ d.WritesTyped (before.perform c)) := by
   obtain ⟨_, _, _, _, map, walk, rooted, _, typed⟩ :=
     exchange_source accepts reads laws found edge listed mem kids
@@ -505,9 +548,9 @@ theorem exchange_writes_on_edge {R : Reader} {src : SourceProgram} {m : Machine 
   have rt := fun rp => exchange_place_type reads laws hf map walk (typed r (List.mem_cons_of_mem _ List.mem_cons_self))
     right rp second
   obtain ⟨wf, made⟩ := edge.formed accepts reads laws
-  obtain ⟨⟨lp, lh⟩, ⟨rp, rh⟩, writes⟩ :=
+  obtain ⟨⟨lp, lh⟩, ⟨rp, rh⟩, reached, writes⟩ :=
     exchange_writes_typed laws first second ri rj wc wd (wellFormed_iff.1 wf) rooted lt rt made
-  refine ⟨⟨lp, ?_⟩, ⟨rp, ?_⟩, writes⟩
+  refine ⟨⟨lp, ?_⟩, ⟨rp, ?_⟩, reached, writes⟩
   · intro o eq
     have mem := (typed l List.mem_cons_self).2
     rw [eq] at mem

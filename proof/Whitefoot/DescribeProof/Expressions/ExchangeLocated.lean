@@ -57,8 +57,8 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm) (entr
     (finish : ∀ b mid c' out es es' p q ks ks' o₁ o₂ t t',
       Located R src m prior s f strand lz rz as bs [i, j, c, d, .lit result .unit ty] st a b c' held mid out acc
         es es' p q ks ks' (k (.owned .unit)) →
-      Walks (Q := SourcePt) strand.reach b.store
-        (withAtom (R.params src) (R.source src) f.readAct rd.names fuel r) (.gives c'.store es' (.ref q ks')) →
+      OperandBegins R src m s f strand rd.names fuel l acc es st a b.store (.ref p ks) →
+      OperandBegins R src m s f strand rd.names fuel r (acc ++ es) es' (st.applyAll as) b c'.store (.ref q ks') →
       c'.store.get? p = some o₁ → c'.store.get? q = some o₂ → c'.store.placeExists p = true → c'.store.placeExists q = true →
       c'.store.put p (some o₂) = some t → t.put q (some o₁) = some t' →
       WalkTaken ((st.applyAll as).applyAll bs) [i, j, c, d, Act.lit result .unit ty] c' out
@@ -86,7 +86,7 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm) (entr
   rw [← back] at typedL typedR
   have four : OnEdge R src m prior s f (as ++ bs ++ [i, j, c, d]) st a held :=
     OnEdge.next (later := [.lit result .unit ty]) (by simpa using row.1)
-  obtain ⟨singleL, singleR, _, _⟩ := exchange_writes_on_edge h.accepts h.reads h.laws given.fn_ four listed mem kids
+  obtain ⟨singleL, singleR, _⟩ := exchange_writes_on_edge h.accepts h.reads h.laws given.fn_ four listed mem kids
     args left right firstActs secondActs ri rj wc wd
   obtain ⟨wf, formed⟩ := row.1.formed h.accepts h.reads h.laws
   have wf' := wellFormed_iff.1 wf
@@ -145,6 +145,12 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm) (entr
   · obtain ⟨⟨p, ks, rfl⟩, q, ks', rfl⟩ := refs
     obtain rfl := alike.leaf rfl
     obtain rfl := alike'.leaf rfl
+    obtain ⟨r₁, stands₁, cut₁⟩ := start_
+    have begins : ∃ r k, RowAt R src m s f strand False r acc st a ∧
+        Cut r (withAtom (R.params src) (R.source src) f.readAct rd.names fuel l k) := ⟨r₁, _, stands₁, cut₁⟩
+    obtain ⟨r₂, stands₂, cut₂⟩ := next
+    have begins' : ∃ r₀ k, RowAt R src m s f strand False r₀ (acc ++ es) (st.applyAll as) b ∧
+        Cut r₀ (withAtom (R.params src) (R.source src) f.readAct rd.names fuel r k) := ⟨r₂, _, stands₂, cut₂⟩
     obtain ⟨row₀, stands₀, cut⟩ := last
     obtain rfl := cut.at_exchange
     have at_ : Located R src m prior s f strand lz rz as bs five st a b c' held mid out acc es es' p q ks ks'
@@ -156,7 +162,7 @@ theorem exchange_of_located (places : PlacesStep) (forms : ReferencesForm) (entr
     rcases exchange_walk (Q := SourcePt) strand.reach plain c'.store p q with
       ⟨o₁, o₂, t, t', po, qo, here, there, one, two, ends⟩ | ⟨why, owner, ends⟩
     · refine ⟨_, both (e := .gives t' _ (Held.owned .unit)) (lift ends), ?_⟩
-      have rest := finish b mid c' out es es' p q ks ks' o₁ o₂ t t' at_ walk' po qo here there one two
+      have rest := finish b mid c' out es es' p q ks ks' o₁ o₂ t t' at_ ⟨begins, walk⟩ ⟨begins', walk'⟩ po qo here there one two
       have valid := at_.valid
       have whole : st.applyAll (as ++ bs ++ [i, j, c, d, Act.lit result .unit ty]) =
           ((st.applyAll as).applyAll bs).applyAll [i, j, c, d, Act.lit result .unit ty] := by

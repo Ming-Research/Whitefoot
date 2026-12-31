@@ -28,6 +28,8 @@ structure ExchangeWords (act : ActId) (s t : Store) (acts : List (Act σ)) : Pro
   emptied : Emptied s t
   word : ∀ x k, Act.write x [] .consumed k ∈ acts → ∃ u z, Emptied s u ∧
     u.root? (.binding act x) = some (.owned (.int 64 false z))
+  /-- What a root holds is still there after the walk, but where it was a word. -/
+  stays : ∀ r h, s.root? r = some h → (∀ z, h ≠ .owned (.int 64 false z)) → t.root? r = some h
 
 namespace ExchangeWords
 
@@ -35,7 +37,7 @@ variable {s t u : Store} {cs : List (Act σ)}
 
 theorem append (first : ExchangeWords act s t bs) (second : ExchangeWords act t u cs) :
     ExchangeWords act s u (bs ++ cs) := by
-  refine ⟨first.emptied.trans second.emptied, ?_⟩
+  refine ⟨first.emptied.trans second.emptied, ?_, fun r h at_ no => second.stays r h (first.stays r h at_ no) no⟩
   intro x k mem
   rcases List.mem_append.1 mem with left | right
   · exact first.word x k left
@@ -54,7 +56,12 @@ theorem moved {Q : Type} {rd : ActReads σ} {name x : String} {depth fuel : Nat}
   obtain ⟨root, rfl, _, old, put, _⟩ := exchange_moved_atom made plain walk
   have set : s.setRoot (.binding act root) none = t := Option.some.inj put
   subst t
-  refine ⟨Emptied.take _ _, ?_⟩
+  refine ⟨Emptied.take _ _, ?_, fun r h at_ no => ?_⟩
+  case refine_2 =>
+    by_cases here : r = .binding act root
+    · subst here
+      exact absurd (Option.some.inj (at_.symm.trans old)) (no z)
+    · exact (Store.root?_setRoot_other s none here).trans at_
   intro r k mem
   rcases List.mem_cons.1 mem with impossible | rest
   · cases impossible

@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangeTaken
 public import Whitefoot.DescribeProof.Expressions.ExchangeApart
+public import Whitefoot.DescribeProof.Expressions.ExchangeCuts
 public import Whitefoot.DescribeProof.Expressions.CallRows
 
 /-! # The exchange site and the two writes' common input [OP-11] -/
@@ -36,6 +37,17 @@ structure Located (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (pri
   last : EdgeOf R src m prior s f later ((st.applyAll as).applyAll bs) c out
   stands : RowAt R src m s f strand False (Row.exchange p q next) (acc ++ es ++ es')
     ((st.applyAll as).applyAll bs) c
+
+/-- The row comes to the operand `e` with the records `acc` and the arrival `a`, and
+the walk of the operand from there gives `h`. The row may do more than the walk after
+its first reads (`Cut`). -/
+structure OperandBegins (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt)
+    (strand : Strand SourcePt) (names : List (String × String)) (fuel : Nat) (e : Tree) (acc es : List RowEvent)
+    (st : State (R.setting src)) (a : ArrivalAt (R.setting src)) (t : Store) (h : Held) : Prop where
+  row : ∃ r k, RowAt R src m s f strand False r acc st a ∧
+    Cut r (withAtom (R.params src) (R.source src) f.readAct names fuel e k)
+  walk : Walks (Q := SourcePt) strand.reach a.store
+    (withAtom (R.params src) (R.source src) f.readAct names fuel e) (.gives t es h)
 
 /-- One actual exchange, up to the point where both old values are available.
 The two requirements below use the same walks and written operands. -/
@@ -105,8 +117,9 @@ structure ExchangeSite (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   row : InRow R src m prior s f acc (as ++ bs ++ [i, j, c, d, .lit name .unit ty]) st a held
   located : Located R src m prior s f strand l r as bs [i, j, c, d, .lit name .unit ty] st a b endWalk
     held mid out acc es es' p q ks ks' next
-  secondWalk : Walks (Q := SourcePt) strand.reach b.store
-    (withAtom (R.params src) (R.source src) f.readAct rd.names fuel right) (.gives endWalk.store es' (.ref q ks'))
+  firstBegins : OperandBegins R src m s f strand rd.names fuel left acc es st a b.store (.ref p ks)
+  secondBegins : OperandBegins R src m s f strand rd.names fuel right (acc ++ es) es' (st.applyAll as) b endWalk.store
+    (.ref q ks')
   x : Owned
   y : Owned
   existsP : endWalk.store.placeExists p = true
