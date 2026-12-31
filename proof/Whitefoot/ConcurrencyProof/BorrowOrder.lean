@@ -1,6 +1,8 @@
 module
 
-public import Whitefoot.ConcurrencyProof.BorrowEntry
+public import Whitefoot.ConcurrencyProof.BorrowHome
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 public import Whitefoot.ConcurrencyProof.LaunchAccesses
 public import Whitefoot.ConcurrencyProof.ReleasePrefix
@@ -29,45 +31,9 @@ def Listed (V : Views Q) (den : Denotes Q) (m : Machine P) (origin : StrandId) (
   ∀ z k, (z, k) ∈ m.members → k.taken = true → z <+: origin →
     ∃ a, AccessCovered V den m z k a ∧ a.place.covers p = true
 
-variable {bounds : MemberSite P → Frame P → List Place → Prop}
-
-/-- Choose the protection separately at each actual launch. The
-opposing branch is identified before choosing a caller boundary. -/
-def Layers (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
-    (bounds : MemberSite P → Frame P → List Place → Prop)
-    (m : Machine P) (origin : StrandId) (p : Place) : Prop :=
-  ∀ (b : MemberSite P) y z k l, b.Occurs c env m → b.Starts y k → b.Starts z l →
-    k.index ≠ l.index → (y, k) ∈ m.members → (z, l) ∈ m.members → y <+: origin →
-    (∃ a, AccessCovered V den m y k a ∧ a.place.covers p = true) ∨
-      OwnRoot y p.root ∨ Ordinary.CallerLayer bounds m b z p
-
 theorem Listed.layers {origin : StrandId} (h : Listed V den m origin p) :
-    Layers c env V den bounds m origin p :=
+    Layers c env V den m origin p :=
   fun _ y _ k _ _ left _ _ mem _ pre => .inl (h y k mem left.2.2.1 pre)
-
-/-- Restrict the same launch, frame, physical paths and interpretation.
-An earlier writer keeps its original release classification. -/
-theorem Layers.back {origin : StrandId} (h : Layers c env V den bounds n origin p)
-    (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
-    Layers c env V den bounds m origin p := by
-  intro b y z k l site left right ne hy hz pre
-  have sub := members_of_reaches reach path
-  have later : b.Occurs c env n := by
-    obtain ⟨r, look, mode, pending, frame, row, taken, step, tail⟩ := site
-    exact ⟨r, look, mode, pending, frame, row, taken, step, Ordinary.appendPath tail path⟩
-  rcases h b y z k l later left right ne (sub hy) (sub hz) pre with
-    ⟨a, cov, over⟩ | own | caller
-  · refine .inl ⟨a, ?_, over⟩
-    rcases cov with privateRoot | ⟨outside, view⟩
-    · exact .inl privateRoot
-    · exact .inr ⟨fun x key mem => outside x key (sub mem), view⟩
-  · exact .inr (.inl own)
-  · obtain ⟨f, frame, writes, bound, away, contains⟩ := caller.boundary
-    refine .inr (.inr ⟨caller.externalRoot, f, frame, writes, bound, away, ?_⟩)
-    intro j e a he kind write program ancestor root
-    have flag := ChildEvents.releaseAt_reaches reach path (StrandTrace.inside he)
-    exact contains j e a (at_longer (prefix_of_reaches reach path) he) kind write
-      (flag.symm.trans program) ancestor root
 
 structure Facts (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
     (m : Machine P) : Prop where
@@ -81,7 +47,7 @@ structure Facts (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes 
 /-- Compare a real write with a path in a sibling's view. Only the writer
 needs coverage as a trace event. -/
 theorem sibling (f : Facts c env J V den m) {origin : StrandId}
-    (listed : Layers c env V den bounds m origin p) (hd : m.trace[j]? = some d)
+    (listed : Layers c env V den m origin p) (hd : m.trace[j]? = some d)
     (kind : d.kind = .access w) (write : w.writes = true) (program : m.objectReleaseAt j = false)
     (actual : EnclosingCover V den m d.origin w) (apart : Apart m origin d.origin) :
     w.place.covers p = false := by
@@ -102,17 +68,21 @@ theorem sibling (f : Facts c env J V den m) {origin : StrandId}
       have bad := ov_apart_of_covers sep over h
       simp [Place.overlaps, ov_covers_refl] at bad
     · exact (Ordinary.notOtherRoot left right ne.symm writer mem (root ▸ own)).elim
-    · obtain ⟨_, _, _, _, away, contains⟩ := caller.boundary
-      obtain ⟨q, memQ, cover⟩ := contains j d w hd kind write program sub root.symm
-      have bad := away q memQ
-      simp [Place.overlaps, ov_covers_trans cover h] at bad
+    · obtain own | ⟨_, u, listed', out, writes, unknown | ⟨q, x, place, reads, cover⟩⟩ := writer.ofWrite write
+      · exact absurd (root ▸ own) caller.externalRoot
+      · obtain ⟨q, place, _⟩ := caller.apart u listed' out (writes write)
+        exact Option.noConfusion (unknown.symm.trans place)
+      · obtain ⟨q', place', away⟩ := caller.apart u listed' out (writes write)
+        cases Option.some.inj (place.symm.trans place')
+        have bad := away x reads
+        simp [Place.overlaps, ov_covers_trans cover h] at bad
 
 /-- Either order of a placement write and a use is decided by their
 indices once the holder and writer are in the same context and the
 retaining path is covered. -/
 theorem ordered (f : Facts c env J V den m)
     (he : m.trace[i]? = some e) (use : e.kind.isUse = true)
-    (listed : Layers c env V den bounds m e.origin p) (hd : m.trace[j]? = some d)
+    (listed : Layers c env V den m e.origin p) (hd : m.trace[j]? = some d)
     (kind : d.kind = .access w) (write : w.writes = true) (program : m.objectReleaseAt j = false)
     (actual : EnclosingCover V den m d.origin w) (covers : w.place.covers p = true)
     (home : ∀ x, x ≠ [] → IsContext m x → (x <+: e.strand ↔ x <+: d.strand)) :
@@ -138,7 +108,7 @@ judgment, even when the endpoint is not known to be race free. -/
 theorem firstWrite {src : StepSource} (reach : Reaches c env (Machine.start c) m)
     (step : stepAt c env m src = some n) (f : Facts c env J V den n)
     (he : m.trace[i]? = some e) (use : e.kind.isUse = true)
-    (listed : Layers c env V den bounds n e.origin p) (low : m.trace.size ≤ j) (hd : n.trace[j]? = some d)
+    (listed : Layers c env V den n e.origin p) (low : m.trace.size ≤ j) (hd : n.trace[j]? = some d)
     (kind : d.kind = .access w) (write : w.writes = true) (program : n.objectReleaseAt j = false)
     (actual : EnclosingCover V den n d.origin w) (covers : w.place.covers p = true)
     (home : ∀ x, x ≠ [] → IsContext n x → (x <+: e.strand ↔ x <+: d.strand)) :
@@ -159,7 +129,7 @@ theorem layeredBinding {ms : Nat → Machine P} {a n : Nat} {s : StepSource}
     (lead : LeadingUse (ms a) (ms (a+1)) i)
     (lt : j < n) (take : HolderOrder.LaterTake c env ms a j o p s)
     (root : p.root = .binding act name)
-    (listed : ∀ e, (ms j).trace[i]? = some e → Layers c env V den bounds (ms (j+1)) e.origin p)
+    (listed : ∀ e, (ms j).trace[i]? = some e → Layers c env V den (ms (j+1)) e.origin p)
     (context : ∀ e, (ms j).trace[i]? = some e → ∀ l d w,
       (ms j).trace.size ≤ l → (ms (j+1)).trace[l]? = some d → d.kind = .access w →
       w.writes = true → w.place.root = .binding act name →
@@ -201,26 +171,17 @@ theorem Listed.back {origin : StrandId} (listed : Listed V den n origin p)
 /-- The layers of every ordinary holder of a route, for the use `i`. A frozen
 link has its order from the end of its container instead. -/
 def Covers (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
-    (bounds : MemberSite P → Frame P → List Place → Prop) (m : Machine P) (i : Nat)
+(m : Machine P) (i : Nat)
     (ls : List Link) : Prop :=
   ∀ l ∈ ls, ((∃ act x, l.place.root = .binding act x) ∨ ∃ u, l.place.root = .state u) →
-    ∀ e, m.trace[i]? = some e → Layers c env V den bounds m e.origin l.place
+    ∀ e, m.trace[i]? = some e → Layers c env V den m e.origin l.place
 
 /-- An earlier prefix that has the use needs no new layer. -/
-theorem Covers.back {ls : List Link} (covers : Covers c env V den bounds n i ls)
+theorem Covers.back {ls : List Link} (covers : Covers c env V den n i ls)
     (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m n) :
-    Covers c env V den bounds m i ls :=
+    Covers c env V den m i ls :=
   fun l mem base e he =>
-    (covers l mem base e (at_longer (prefix_of_reaches reach path) he)).back reach path
-
-/-- What the turn of the use supplies for a route: its actual holders, the
-states the actor reaches, and the ancestry of the bindings. None of these
-speaks of a later event. -/
-structure Retaining (m : Machine P) (actor : StrandId) (ls : List Link) (o : ObjId) : Prop where
-  path : Anchored m ls o
-  holding : ∀ l ∈ ls, ∀ u, l.place.root = .state u →
-    ∃ x, m.strand? actor = some x ∧ x.completed = false ∧ u ∈ x.reach.holding
-  origin : ∀ l ∈ ls, BindingOrigin m actor l.place
+    MemberRestriction.layersBack (covers l mem base e (at_longer (prefix_of_reaches reach path) he)) ⟨reach, path⟩
 
 /-- The layers of the ordinary holders exclude every first take that would not
 follow the use. The same chain supports both kinds of outside holder. -/
@@ -228,7 +189,7 @@ theorem layeredClear {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {src 
     (run : RunTo c env ms n) (g : HolderOrder.Good c env J V den (ms n))
     (lead : LeadingUse (ms a) (ms (a+1)) i)
     (move : stepAt c env (ms a) src = some (ms (a+1)))
-    (listed : Covers c env V den bounds (ms n) i ls)
+    (listed : Covers c env V den (ms n) i ls)
     (holding : ∀ l ∈ ls, ∀ u, l.place.root = .state u →
       ∃ x, (ms a).strand? src.concerns = some x ∧ x.completed = false ∧ u ∈ x.reach.holding)
     (context : ∀ l ∈ ls, ∀ act name, l.place.root = .binding act name →
@@ -248,11 +209,11 @@ theorem layeredClear {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {src 
   have cover := listed l mem base
   rcases base with ⟨act, name, root⟩ | ⟨u, root⟩
   · apply bad
-    refine layeredBinding (bounds := bounds) run g lead lt take root ?_ (context l mem act name root j lt take.later) ?_
+    refine layeredBinding run g lead lt take root ?_ (context l mem act name root j lt take.later) ?_
     · intro e he
       have pre := prefix_of_reaches (run.started (Nat.le_of_lt lt))
         (run.reaches (Nat.le_of_lt lt) (Nat.le_refl _))
-      exact (cover e (at_longer pre he)).back reach path
+      exact MemberRestriction.layersBack (cover e (at_longer pre he)) ⟨reach, path⟩
     · intro e he z r eq join
       exact home l mem z name (root.trans (by rw [eq])) j lt take.later e he s r take.step join
   · obtain ⟨x, look, active, holds⟩ := holding l mem u root
@@ -263,7 +224,7 @@ theorem layeredClear {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {src 
       ⟨reach, g.sound, after.faithful.positions, after.faithful.sites, g.permitted, after.faithful.names⟩
     have access : EnclosingCover V den (ms (j+1)) y.origin w :=
       fun z k h tk pre => after.faithful.covered r y w z k two.here kind program h tk pre
-    have view := (cover e (at_longer (prefix_of_reaches reach path) one.here)).back reach path
+    have view := MemberRestriction.layersBack (cover e (at_longer (prefix_of_reaches reach path) one.here)) ⟨reach, path⟩
     exact Bool.noConfusion (over.symm.trans (sibling facts view two.here kind write program access apart))
 
 /-- At a binding the source gives context and ancestry once.
@@ -272,7 +233,7 @@ theorem Retaining.clear {ms : Nat → Machine P} {a n : Nat} {ls : List Link} {o
     (held : Retaining (ms a) src.concerns ls o) (run : RunTo c env ms n)
     (g : HolderOrder.Good c env J V den (ms n)) (lead : LeadingUse (ms a) (ms (a+1)) i)
     (move : stepAt c env (ms a) src = some (ms (a+1)))
-    (covers : Covers c env V den bounds (ms n) i ls) : ¬ BaseTake c env ms a n i ls := by
+    (covers : Covers c env V den (ms n) i ls) : ¬ BaseTake c env ms a n i ls := by
   have atCut : ∀ l ∈ ls, ∀ act name, l.place.root = .binding act name →
       ∀ j < n, a < j → ∀ e, (ms j).trace[i]? = some e →
         (ms (j+1)).trace[i]? = some e ∧ e.kind.isUse = true ∧
@@ -305,7 +266,7 @@ theorem Retaining.life {ms : Nat → Machine P} {a n : Nat} {ls : List Link}
     (shorter : HolderOrder.Shorter (P := P) c env J V den (ms n).trace.size)
     (lead : LeadingUse (ms a) (ms (a+1)) i)
     (move : stepAt c env (ms a) src = some (ms (a+1)))
-    (covers : Covers c env V den bounds (ms n) i ls)
+    (covers : Covers c env V den (ms n) i ls)
     (t : Turn c env J V den (ms n) v last)
     (low : (ms n).trace.size ≤ q) (seen : v.trace[q]? = some d)
     (ends : d.kind = .endOfLife o b) : HappensBefore v.trace i q :=
@@ -320,7 +281,7 @@ theorem Retaining.cut {ms : Nat → Machine P} {a n k : Nat} {ls : List Link} {o
     (g : HolderOrder.Good c env J V den (ms n))
     (shorter : HolderOrder.Shorter (P := P) c env J V den (ms n).trace.size) (lead : LeadingUse (ms a) (ms (a+1)) i)
     (move : stepAt c env (ms a) src = some (ms (a+1)))
-    (covers : Covers c env V den bounds (ms n) i ls) (after : a ≤ k) (le : k ≤ n)
+    (covers : Covers c env V den (ms n) i ls) (after : a ≤ k) (le : k ≤ n)
     (running : (ms k).ended = none) :
     ∀ l ∈ ls, (ms k).liveAt l.obj = true →
       (HolderOrder.Untaken ms a k l.obj l.place ∧ (ms k).heldAt l.obj (.place l.place) = true) ∨

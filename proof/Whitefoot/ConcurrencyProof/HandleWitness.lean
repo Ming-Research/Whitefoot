@@ -17,7 +17,7 @@ a place, or seen at it, is or happens before a use of a step that accessed the
 place. The two lemmas here take the event on from the witness to a later
 access. Whoever reads a place comes after what is settled for it
 (`settled_then`), and whoever writes or consumes it comes after what is seen
-at it (`seen_then`). `HandleOrder.lean` proves the orders on handles from them.
+at it (`seen_then`). `HandlesOrdered.lean` proves the orders on handles from them.
 -/
 
 @[expose] public section

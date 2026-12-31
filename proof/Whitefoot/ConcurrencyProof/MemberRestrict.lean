@@ -724,6 +724,37 @@ theorem localRows (suffix : Reaches c env u m) (h : RowsStayLocalIn c env m) :
     h.2.2.2 n x f fs o header seen pt b reads (through suffix path) hx mode frames len eval
   exact ⟨fun step => sources (taken suffix step), localReads⟩
 
+/-- The steps to an earlier machine are among those to a later one. -/
+theorem rowsKeptBy {kept : Machine P → StrandId → ObjId → Prop} (path : Reaches c env u m)
+    (h : RowsKeptBy kept c env m) : RowsKeptBy kept c env u :=
+  ⟨fun m₀ st f callers s' evs ctl step => h.1 m₀ st f callers s' evs ctl (taken path step),
+    fun m₀ st f callers o hd seen next b reads step =>
+      h.2 m₀ st f callers o hd seen next b reads (taken path step)⟩
+
+/-- A shorter horizon has fewer launches and fewer members, so the layers at a
+later one serve it. -/
+theorem layersBack {origin : StrandId} {p : Place}
+    (h : FrozenBorrow.Order.Layers c env V den m origin p) (path : PassesThrough c env m u) :
+    FrozenBorrow.Order.Layers c env V den u origin p := by
+  intro b y z k l site left right ne hy hz pre
+  have sub : u.members ⊆ m.members := (((initial c).path path.1).current.path path.2).members
+  have later : b.Occurs c env m := by
+    obtain ⟨r, look, mode, pending, frame, row, taken, step, tail⟩ := site
+    exact ⟨r, look, mode, pending, frame, row, taken, step, appendPath tail path.2⟩
+  rcases h b y z k l later left right ne (sub hy) (sub hz) pre with ⟨a, cov, over⟩ | rest
+  · refine .inl ⟨a, ?_, over⟩
+    rcases cov with own | ⟨outside, view⟩
+    · exact .inl own
+    · exact .inr ⟨fun x key mem => outside x key (sub mem), view⟩
+  · exact .inr rest
+
+/-- A shorter horizon keeps the route. -/
+theorem supportedBack {actor : StrandId} {n : Machine P} {o : ObjId}
+    (sup : FrozenBorrow.Order.Supported c env V den m n actor o) (path : PassesThrough c env m u) :
+    FrozenBorrow.Order.Supported c env V den u n actor o := by
+  obtain ⟨ls, held, layers⟩ := sup
+  exact ⟨ls, held, fun l mem base => layersBack (layers l mem base) path⟩
+
 /-- The premises on an execution's own steps hold at every machine it passed
 through. -/
 theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V den m) :
@@ -736,6 +767,7 @@ theorem faithful (path : PassesThrough c env m u) (h : StepsFaithful c env J V d
       h.sites.2.1 n x f fs t evs ctl y k (through path.2 hp),
     fun n hp => h.sites.2.2 n (through path.2 hp)⟩
   stayLocal := localRows path.2 h.stayLocal
+  layered := (rowsKeptBy path.2 h.layered).mono fun _ _ _ sup => supportedBack sup path
   counted := fun n hp => h.counted n (through path.2 hp)
   firstFrame := fun n x f fs t evs ctl y k hp => h.firstFrame n x f fs t evs ctl y k (through path.2 hp)
   names := fun n y step => h.names n y (taken path.2 step)

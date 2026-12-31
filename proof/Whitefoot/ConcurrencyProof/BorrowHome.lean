@@ -22,12 +22,6 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
   {V : Views Q} {den : Denotes Q} {m n u v : Machine P} {src s : StepSource}
   {l : Link} {i j : Nat} {e d : Event} {act : ActId} {name : String}
 
-/-- Physical ancestry at the use, including a first activation that
-the current origin started. No statement about future joins is needed. -/
-structure BindingOrigin (m : Machine P) (actor : StrandId) (p : Place) : Prop where
-  localRoot : Ordinary.Local m actor p
-  near : ∀ a name, p.root = .binding a name → ∃ q : Nat, a.1 <+: m.originOf actor ++ [q]
-
 private theorem sameLater {x y : StrandId} (reach : Reaches c env (Machine.start c) m)
     (path : Reaches c env m n) (left : Lineage.Reserved m x) (right : Lineage.Reserved m y)
     (same : Ordinary.Same m x y) : Ordinary.Same n x y := by
@@ -61,7 +55,7 @@ theorem BindingOrigin.atEvent (basis : BindingOrigin m src.concerns l.place)
   have handle : m.heldAt l.obj (.place l.place) = true := decide_eq_true held
   have live := HandleSteps.held_act reach handle root
   exact ⟨sameLater reach (.step _ _ _ _ move path) current (inv.acts act live).2
-    (basis.localRoot act name root), basis.near act name root⟩
+    (basis.localRoot act name root), ⟨0, (basis.near act name root).trans (List.prefix_append _ _)⟩⟩
 
 /-- Only the writer needs isolation, on the already completed cut. -/
 theorem writerContext (g : HolderOrder.Good c env J V den v)

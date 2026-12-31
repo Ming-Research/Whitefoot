@@ -24,7 +24,7 @@ open StrandTrace (inside)
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
   {V : Views Q} {den : Denotes Q} {m n m₀ m₁ : Machine P} {src s : StepSource} {i j k l : Nat}
   {d e : Event} {w : Access} {p : Place} {o u : ObjId} {act : ActId} {name : String}
-  {ls : List Link} {bounds : MemberSite P → Frame P → List Place → Prop}
+  {ls : List Link}
 
 theorem factsOf (t : Turn c env J V den m n src) : Facts c env J V den n :=
   ⟨t.next, t.sound, t.faithful.positions, t.faithful.sites, t.permitted, t.faithful.names⟩
@@ -34,7 +34,7 @@ trace's, and the holder's is its layers. -/
 theorem notApart (t : Turn c env J V den m n src) (hd : n.trace[l]? = some d)
     (kind : d.kind = .access w) (write : w.writes = true) (cov : w.place.covers p = true)
     (program : n.objectReleaseAt l = false)
-    (listed : Layers c env V den bounds n e.origin p) : ¬ Apart n d.origin e.origin := by
+    (listed : Layers c env V den n e.origin p) : ¬ Apart n d.origin e.origin := by
   intro apart
   have actual : EnclosingCover V den n d.origin w :=
     fun z k h tk pre => t.faithful.covered l d w z k hd kind program h tk pre
@@ -48,7 +48,7 @@ theorem writtenBinding (t : Turn c env J V den m n src) (on : StepOn c env m m�
     (write : w.writes = true) (cov : w.place.covers p = true) (root : p.root = .binding act name)
     (lead : LeadingUse m₀ m₁ k) (new : m.trace.size ≤ j) (hj : n.trace[j]? = some e)
     (use : e.kind.isUse = true) (same : Ordinary.Same n e.strand act.1)
-    (listed : Layers c env V den bounds n e.origin p) : HappensBefore n.trace k j := by
+    (listed : Layers c env V den n e.origin p) : HappensBefore n.trace k j := by
   have pre := StepOn.pre (StepOn.next on t.step)
   have hd := at_longer pre hl
   have bind : w.place.root = .binding act name := (covers_root cov).symm.trans root
@@ -74,7 +74,7 @@ theorem writtenState (t : Turn c env J V den m n src) (on : StepOn c env m m₀ 
     (write : w.writes = true) (cov : w.place.covers p = true) (root : p.root = .state u)
     (lead : LeadingUse m₀ m₁ k) (new : m.trace.size ≤ j) {q : Nat} {z : Event}
     (two : StateOrder.InStatement n u q j z e) (use : e.kind.isUse = true)
-    (listed : Layers c env V den bounds n e.origin p) : HappensBefore n.trace k j := by
+    (listed : Layers c env V den n e.origin p) : HappensBefore n.trace k j := by
   have story := StateOrder.history t u
   have strands := StateOrder.strandsAt t.next
   have on' := StepOn.next on t.step
@@ -134,7 +134,7 @@ theorem _root_.Kernel.FrozenBorrow.Chain.created (chain : Chain ls o)
     (∀ l ∈ ls, l.atStore m.store ∧ m.liveAt l.obj = true) →
     (∀ l ∈ ls, ∀ u, l.place.root = .state u →
       ∃ x, m.strand? src.concerns = some x ∧ x.completed = false ∧ u ∈ x.reach.holding) →
-    (∀ l ∈ ls, BindingOrigin m src.concerns l.place) → Covers c env V den bounds n j ls →
+    (∀ l ∈ ls, BindingOrigin m src.concerns l.place) → Covers c env V den n j ls →
     ∀ (i : Nat) (d : Event), m.trace[i]? = some d → d.kind = .create o → HappensBefore n.trace i j := by
   have g : HolderOrder.Good c env J V den m :=
     ⟨t.sound, t.permitted, t.values, t.reach, t.before, t.free, t.order⟩
@@ -185,7 +185,7 @@ theorem _root_.Kernel.FrozenBorrow.Chain.created (chain : Chain ls o)
 object it reaches. No event of the route's holders is an input. -/
 theorem Retaining.created (held : Retaining m src.concerns ls o)
     (t : Turn c env J V den m n src) (new : m.trace.size ≤ j) (hj : n.trace[j]? = some e)
-    (kind : e.kind = .access w) (covers : Covers c env V den bounds n j ls)
+    (kind : e.kind = .access w) (covers : Covers c env V den n j ls)
     (hi : m.trace[i]? = some d) (made : d.kind = .create o) : HappensBefore n.trace i j :=
   held.path.chain.created t new hj (use_of_access kind)
     (StateOrder.access_first t.reach t.step hj kind)

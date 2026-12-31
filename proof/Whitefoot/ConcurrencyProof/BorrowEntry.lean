@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.ConcurrencyProof.BorrowHome
+public import Whitefoot.ConcurrencyProof.BorrowLoan
 public import Whitefoot.ConcurrencyProof.BorrowReplay
 public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
@@ -109,7 +110,7 @@ theorem EntryChain.origin (path : EntryChain entry ws ls o) (mem : l ∈ ls)
     exact same
   · intro act name root
     rw [(path.binding mem root).1]
-    exact ⟨0, ⟨m.originOf actor ++ [0], rfl⟩⟩
+    exact List.nil_prefix
 
 theorem Link.apart {s : Store} {w : Place} (get : l.atStore s)
     (exists_ : s.placeExists w = true) (away : w.covers l.place = false) :
@@ -132,22 +133,19 @@ theorem Link.apart {s : Store} {w : Place} (get : l.atStore s)
     rw [root, StorePut.get?_append s l.place front, get] at child
     cases front <;> cases child
 
-/-- The substituted bound has to enclose the opposing branch. Only
-writes that can reach the entry binding are needed. -/
-theorem EntryChain.callerLayer {bounds : MemberSite P → Frame P → List Place → Prop}
-    {b : MemberSite P} {z : StrandId} {key : MemberKey} {s : Store}
+/-- An entry binding is no member's own storage, and a sibling's view leaves it
+alone where each write it declares is at places apart from the link. -/
+theorem EntryChain.callerLayer {Q : Type} {V : Views Q} {den : Denotes Q}
+    {b : MemberSite P} {z : StrandId} {key : MemberKey}
     (path : EntryChain entry ws ls o) (mem : l ∈ ls)
     {act : ActId} {name : String} (root : l.place.root = .binding act name)
-    (get : l.atStore s) (valid : ∀ w ∈ ws, s.placeExists w = true)
-    (start : b.Starts z key) {f : Frame P} (frame : f ∈ b.starter.frames)
-    (bound : bounds b f ws)
-    (contains : ∀ (i : Nat) (e : Event) (d : Access), m.trace[i]? = some e →
-      e.kind = .access d → d.writes = true → m.objectReleaseAt i = false →
-      z <+: e.origin → d.place.root = l.place.root → ∃ q ∈ ws, q.covers d.place = true) :
-    Ordinary.CallerLayer bounds m b z l.place := by
-  obtain ⟨owner, away⟩ := path.binding mem root
-  refine ⟨?_, f, frame, ws, bound, fun w hw => Link.apart get (valid w hw) (away w hw), contains⟩
-  rw [root, owner]
+    (start : b.Starts z key)
+    (apart : ∀ u ∈ ((V key.origin key.site).member key.index).accesses, u.own = false →
+      u.use.writes = true →
+      ∃ q, u.place = some q ∧ ∀ x, den key.origin key.site key.index q x → x.overlaps l.place = false) :
+    Ordinary.CallerLayer V den z key l.place := by
+  refine ⟨?_, apart⟩
+  rw [root, (path.binding mem root).1]
   intro own
   change z.isPrefixOf [] = true at own
   obtain ⟨rest, eq⟩ := List.isPrefixOf_iff_prefix.mp own

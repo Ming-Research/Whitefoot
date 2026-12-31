@@ -835,13 +835,11 @@ theorem liveRoot_live {x : Machine P} {o : ObjId} {r : Root} (h : x.liveRoot o r
 
 /-- An access of a row with handle sources at a frozen root names a live
 object. -/
-theorem handleLive {x : Machine P} {t : Strand P} {f : Frame P} {accs : List Access}
-    {words : List Place} (h : HandleSources x t f accs words) {a : Access} (mem : a ∈ accs)
+theorem handleLive {kept : ObjId → Prop} {x : Machine P} {t : Strand P} {f : Frame P} {accs : List Access}
+    {words : List Place} (h : HandleSources kept x t f accs words) {a : Access} (mem : a ∈ accs)
     {o : ObjId} (root : a.place.root = .frozen o) : ∃ ob, x.obj? o = some ob ∧ ob.live = true := by
   obtain ⟨prior, after, eq⟩ := List.append_of_mem mem
-  have src := h.1 prior a after eq
-  simp only [HandleSource, root] at src
-  exact liveRoot_live src.2
+  exact liveRoot_live ((h.1 prior a after eq).live (.inl root))
 
 /-- What an event of the child's run after its launch keeps. -/
 structure ChildEvent (z : StrandId) (e : Event) : Prop where

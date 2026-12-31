@@ -641,7 +641,7 @@ def FrozenWordsOrdered : Prop :=
 
 /-! ## The orders a handle carries (#1931)
 
-`ConcurrencyProof/HandleOrder.lean` proves `HandlesOrdered` and
+`ConcurrencyProof/HandlesOrdered.lean` proves `HandlesOrdered` and
 `FrozenWordsOrdered` from the statements below. An object is reached through
 its handles, and a handle moves between bindings, states, frozen values,
 results and atomic statements. `HandlesMove` says how one step moves them, and
@@ -711,10 +711,6 @@ inductive HandleHolder where
   | statement (s : StrandId)
   | status
   deriving DecidableEq
-
-/-- Whether object `o` exists and its life has not ended. -/
-def Machine.liveAt {P : Type} (m : Machine P) (o : ObjId) : Bool :=
-  (m.obj? o).any (·.live)
 
 /-- Whether a holder holds a handle of object `o`. -/
 def Machine.heldAt {P : Type} (m : Machine P) (o : ObjId) : HandleHolder → Bool
@@ -866,8 +862,9 @@ def SeenAt {C P : Type} [Code C P] (c : C) (env : Env) (m : Machine P) (o : ObjI
 /-- At a machine that has not ended, of an execution that meets the premises
 of `ChapterTwelveRaceFree`, whose trace has no race and orders each object's
 uses: for each live object, its creation, where a step made it, is settled for
-every holder of its handles, and each leading use of a step that used it is
-seen at one of them or comes before the end of one of its handles. An object the start brings was
+every holder of its handles, and each leading use of a step that used it has a
+holder left after it or comes before the end of one of its handles. A borrowed
+use reads no holder, so none is said to have seen the use. An object the start brings was
 created before every later event, and no step put its handles where the start
 holds them. -/
 def HoldersKeepOrder : Prop :=
@@ -880,7 +877,7 @@ def HoldersKeepOrder : Prop :=
       e.kind = .create o → ∀ h, m.heldAt o h = true → SettledFor c env m i h) ∧
     ∀ (m₀ m₁ : Machine P) (src : StepSource) (i : Nat), StepOn c env m m₀ m₁ src →
       (∃ e ∈ stepEvents m₀ m₁, e.kind.usesObject o = true) → LeadingUse m₀ m₁ i →
-      (∃ h, m.heldAt o h = true ∧ SeenAt c env m o i h) ∨
+      (∃ h, m.heldAt o h = true) ∨
         ∃ (k : Nat) (e : Event), m.trace[k]? = some e ∧ e.kind = .handleEnd o ∧ AtOrBefore m.trace i k
 
 /-! ## The exchange of two steps -/
@@ -1546,12 +1543,12 @@ def MemberControl (m n : Machine P) (st t : Strand P) : Prop :=
   st.mode = .run ∧ t.mode = .run ∧ st.id = t.id ∧ st.member = true ∧ t.member = true ∧
   st.resultTo = none ∧ t.resultTo = none
 
-/-- Storage the isolated step may need. A frozen access selects its
-handle through the frame, including through other frozen values. -/
+/-- Storage the isolated step may need. The object of a frozen access has a
+handle in the store, whether the frame reads it or a caller keeps it. -/
 def MemberStorage (n : Machine P) (t : Strand P) (p : Place) : Prop :=
   match p.root with
   | .state o => o ∈ t.reach.holding
-  | .frozen o => ∃ f ∈ t.frames, SelectsHandle n.store t f (fun _ => True) o
+  | .frozen o => ∃ q h, n.store.get? q = some h ∧ o ∈ h.handleList
   | .word o => n.privateWord t.id p.root = true ∧ n.liveRoot o p.root = true
   | _ => True
 
@@ -1682,14 +1679,6 @@ def MemberPlaceFrame : Prop :=
     Reaches c env (Machine.start c) u → stepAt c env u src = some v → ¬ InFootprint u v p →
       PlaceAgrees u.store v.store p
 
-/-- A direct child and its index at the launch, even when the launching
-frame itself runs in order on another origin's strand. -/
-def MemberSite.Starts (b : MemberSite P) (z : StrandId) (k : MemberKey) : Prop :=
-  k.origin = b.frame.origin ∧ k.site = (b.before.counts k.origin).sites ∧
-  k.taken = true ∧ k.index < b.entries.length ∧
-  z = k.origin ++ [(b.before.counts k.origin).started + k.index] ∧
-  (z, k) ∉ b.before.members ∧ (z, k) ∈ b.start.members
-
 /-- The starter remains suspended with its frames and their activations.
 The child's redirects include the starter's and reach the member under
 comparison through any intervening launches. -/
@@ -1767,7 +1756,7 @@ def MemberRowPlace (c : C) (m n next : Machine P) (t : Strand P) (a : Access) : 
   ∃ f fs store evs ctl, t.frames = f :: fs ∧ t.pending = [] ∧
     execRow t.reach (Code.rowAt c f.point f.act) n.store [] = .ok store evs ctl ∧
     ((∃ p prior rest, a.place = t.reached p ∧ LocalTo [m.store] f.act t.reach.redirect a.place ∧
-        RowEvent.accesses evs = prior ++ a :: rest ∧ HandleSource n t f prior a.place ∧
+        RowEvent.accesses evs = prior ++ a :: rest ∧ HandleSource (FrozenBorrow.Order.Keeps n t.id) n t f prior a.place ∧
         (∀ r ∈ prior, ∃ e ∈ stepEvents n next, e.kind = .access r)) ∨
      (∃ p ∈ ctl.places, a.place = t.reached p ∧ LocalTo [m.store] f.act t.reach.redirect p ∧
         a.kind = .write ∧ a.claim = false ∧ a.admitted t.writes = true) ∨
@@ -1794,10 +1783,6 @@ def MemberSources (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
 def OutsideFootprint (c : C) (env : Env) (start m : Machine P) (y : StrandId) (p : Place) : Prop :=
   ∀ u v src, Reaches c env start u → stepAt c env u src = some v → Reaches c env v m →
     ¬ y <+: u.originOf src.concerns → ¬ InFootprint u v p
-
-def OrdinaryRoot : Root → Prop
-  | .binding .. | .constant _ | .state _ => True
-  | .frozen _ | .word _ => False
 
 /-- A root that is not ordinary, a frozen value or a word, is no binding. -/
 theorem OrdinaryRoot.not_binding {r : Root} (h : ¬ OrdinaryRoot r) (act : ActId) (name : String) :

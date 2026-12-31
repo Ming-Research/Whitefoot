@@ -39,8 +39,7 @@ private theorem preserves (frame : MemberPlaceFrame) {start m : Machine P} {y : 
 theorem Ordinary.HolderLayers.agrees {Q : Type} {J : Judges Q} {V : Views Q}
     {den : Denotes Q} {T : CellDomain} {start m n : Machine P} {y : StrandId}
     {k : MemberKey} {st : Strand P} {p : Place}
-    {bounds : MemberSite P → Frame P → List Place → Prop}
-    (h : Ordinary.HolderLayers c env V den bounds start m n y st p)
+    (h : Ordinary.HolderLayers c env V den start m n y st p)
     (facts : MemberFacts c env J V den T m) (hist : MemberHistory c env start m y k st)
     (pos : MemberPosition c env m y k st start n) : PlaceAgrees m.store n.store p := by
   obtain ⟨_, starter, path, step, _⟩ := hist.birth

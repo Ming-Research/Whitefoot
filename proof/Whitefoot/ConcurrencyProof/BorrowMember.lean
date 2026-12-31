@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ConcurrencyProof.BorrowCleanup
+public import Whitefoot.ConcurrencyProof.BorrowLoan
 public import Whitefoot.ConcurrencyProof.MemberPlaces
 public import Whitefoot.ConcurrencyProof.ReplayStorage
 
@@ -19,7 +19,6 @@ namespace Kernel.FrozenBorrow
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
   {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {m start n : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
-  {bounds : MemberSite P → Frame P → List Place → Prop}
   {ls : List Link} {o : ObjId}
 
 /-- Project only after fixing the route. The stored handle at return
@@ -60,7 +59,7 @@ theorem Chain.agreement (chain : Chain ls o) (facts : MemberFacts c env J V den 
     (hist : MemberHistory c env start m y k st) (pos : MemberPosition c env m y k st start n)
     (links : ∀ l ∈ ls, l.atStore n.store ∧ n.liveRoot l.obj (.frozen l.obj) = true)
     (layers : ∀ l ∈ ls, OrdinaryRoot l.place.root →
-      Ordinary.HolderLayers c env V den bounds start m n y st l.place) :
+      Ordinary.HolderLayers c env V den start m n y st l.place) :
     ∀ l ∈ ls, l.agreed m n := by
   induction chain with
   | first l base =>
@@ -87,7 +86,7 @@ theorem Chain.field (chain : Chain ls o) (facts : MemberFacts c env J V den T m)
     (hist : MemberHistory c env start m y k st) (pos : MemberPosition c env m y k st start n)
     (links : ∀ l ∈ ls, l.atStore n.store ∧ n.liveRoot l.obj (.frozen l.obj) = true)
     (layers : ∀ l ∈ ls, OrdinaryRoot l.place.root →
-      Ordinary.HolderLayers c env V den bounds start m n y st l.place)
+      Ordinary.HolderLayers c env V den start m n y st l.place)
     {p : Place} (root : p.root = .frozen o) :
     (∀ l ∈ ls, l.agreed m n) ∧ OutsidePreserves c env start m y p ∧
       ObjectRetained m n o ∧ PlaceAgrees m.store n.store p := by
@@ -107,7 +106,7 @@ theorem Source.memberField {ctx : Context P} {es store p route}
     (facts : MemberFacts c env J V den T m) (hist : MemberHistory c env start m y k st)
     (pos : MemberPosition c env m y k st start ctx.machine)
     (layers : ∀ l ∈ route.links o, OrdinaryRoot l.place.root →
-      Ordinary.HolderLayers c env V den bounds start m ctx.machine y st l.place) :
+      Ordinary.HolderLayers c env V den start m ctx.machine y st l.place) :
     (∀ l ∈ route.links o, l.agreed m ctx.machine) ∧ OutsidePreserves c env start m y p ∧
       ObjectRetained m ctx.machine o ∧ PlaceAgrees m.store ctx.machine.store p :=
   source.chain.1.field facts hist pos
@@ -120,7 +119,7 @@ theorem Protected.memberField {store h loan} (safe : Protected n store h loan)
     (facts : MemberFacts c env J V den T m) (hist : MemberHistory c env start m y k st)
     (pos : MemberPosition c env m y k st start n)
     (layers : ∀ l ∈ dep.links, OrdinaryRoot l.place.root →
-      Ordinary.HolderLayers c env V den bounds start m n y st l.place) :
+      Ordinary.HolderLayers c env V den start m n y st l.place) :
     ∃ u, dep.place.root = .frozen u ∧ (∀ l ∈ dep.links, l.agreed m n) ∧
       OutsidePreserves c env start m y dep.place ∧ ObjectRetained m n u ∧
       PlaceAgrees m.store n.store dep.place := by
@@ -137,10 +136,10 @@ theorem Checked.memberLoan {ctx : Context P} {ev : Evaluation} {loan u bound}
     (hist : MemberHistory c env start m y k st)
     (pos : MemberPosition c env m y k st start ctx.machine)
     (selected : ∀ l ∈ ev.route.links o, OrdinaryRoot l.place.root →
-      Ordinary.HolderLayers c env V den bounds start m ctx.machine y st l.place)
+      Ordinary.HolderLayers c env V den start m ctx.machine y st l.place)
     (others : ∀ (idx : Nat) (d : Dependency), loan.others[idx]? = some d →
       ∀ l ∈ d.links, OrdinaryRoot l.place.root →
-        Ordinary.HolderLayers c env V den bounds start m ctx.machine y st l.place) :
+        Ordinary.HolderLayers c env V den start m ctx.machine y st l.place) :
     let h := history ctx ev.use.prior
     loan.formedAt u ∧ loan.since ≤ bound ∧ Retained loan ev.use.store h ∧
       Protected ctx.machine ev.use.store h loan ∧

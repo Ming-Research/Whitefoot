@@ -358,40 +358,10 @@ structure Selected (V : Views Q) (den : Denotes Q) (start m n : Machine P)
   ordinary : OrdinaryRoot a.place.root
   held : ∀ o, a.place.root = .state o → o ∈ st.reach.holding
 
-/-- A caller's outward write paths at a particular launch. The source
-instantiation fixes how the paths are substituted. Containment is
-required for the opposing member, including its descendants, and
-separation is checked on the outward paths themselves. -/
-structure CallerLayer (bounds : MemberSite P → Frame P → List Place → Prop)
-    (m : Machine P) (b : MemberSite P) (w : StrandId) (p : Place) : Prop where
-  externalRoot : ¬ OwnRoot w p.root
-  boundary : ∃ f ∈ b.starter.frames, ∃ writes, bounds b f writes ∧
-    (∀ q ∈ writes, q.overlaps p = false) ∧
-    ∀ (i : Nat) (e : Event) (d : Access), m.trace[i]? = some e → e.kind = .access d → d.writes = true →
-      m.objectReleaseAt i = false → w <+: e.origin → d.place.root = p.root →
-      ∃ q ∈ writes, q.covers d.place = true
-
-/-- The reason for retaining a physical place may differ at every
-enclosing launch. The left cover can be a prefix of the holder.
-It need not occur in the trace. -/
-structure HolderLayers (c : C) (env : Env) (V : Views Q) (den : Denotes Q)
-    (bounds : MemberSite P → Frame P → List Place → Prop)
-    (start m n : Machine P) (y : StrandId) (st : Strand P) (p : Place) : Prop where
-  localRoot : Local m y p
-  ordinary : OrdinaryRoot p.root
-  held : ∀ o, p.root = .state o → o ∈ st.reach.holding
-  layer : ∀ (b : MemberSite P) z w k l, b.Occurs c env m → Reaches c env b.start start →
-    b.Starts z k → b.Starts w l → k.index ≠ l.index →
-    (z, k) ∈ start.members → (w, l) ∈ start.members → z <+: y →
-    (∃ a : Access, a.place.covers p = true ∧ (w, l) ∈ n.members ∧ AccessCovered V den n z k a ∧
-      ((∃ q, a.place.covers (st.reached q) = true) ∨ OwnRoot y a.place.root)) ∨
-      OwnRoot z p.root ∨ CallerLayer bounds m b w p
-
 theorem HolderLayers.protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
-    {st : Strand P} {p : Place}
-    {bounds : MemberSite P → Frame P → List Place → Prop} (facts : MemberFacts c env J V den T m)
+    {st : Strand P} {p : Place} (facts : MemberFacts c env J V den T m)
     (path : OnPath c env m) (hist : MemberHistory c env start m y key st)
-    (sel : HolderLayers c env V den bounds start m n y st p) :
+    (sel : HolderLayers c env V den start m n y st p) :
     OutsideFootprint c env start m y p := by
   obtain ⟨_, s₀, init, first, tail, _⟩ := hist.birth
   have base := init.tail (s := .strand s₀) first
@@ -433,9 +403,13 @@ theorem HolderLayers.protect {start m n : Machine P} {y : StrandId} {key : Membe
           listed (keep _ hz) prospect source actual write
         exact Bool.noConfusion (overlap.symm.trans (ov_apart_of_covers apart (ov_covers_refl _) over))
       · exact notOtherRoot right left ne.symm actual (keep _ hz) (eq.symm ▸ own)
-      · obtain ⟨_, _, _, _, separate, contains⟩ := caller.boundary
-        obtain ⟨q, hq, over⟩ := contains i e d record hd write program (by rw [origin]; exact other) eq
-        exact Bool.noConfusion (overlap.symm.trans (ov_apart_of_covers (separate q hq) over (ov_covers_refl _)))
+      · obtain own | ⟨_, r, entry, out, writes, unknown | ⟨q, x, place, reads, over⟩⟩ := actual.ofWrite write
+        · exact caller.externalRoot (eq ▸ own)
+        · obtain ⟨q, place, _⟩ := caller.apart r entry out (writes write)
+          exact Option.noConfusion (unknown.symm.trans place)
+        · obtain ⟨q', place', separate⟩ := caller.apart r entry out (writes write)
+          cases Option.some.inj (place.symm.trans place')
+          exact Bool.noConfusion (overlap.symm.trans (ov_apart_of_covers (separate x reads) over (ov_covers_refl _)))
   · have changes := move.acts act changed
     rcases div with ⟨x, _, context, cut⟩ |
       ⟨b, z, w, k, l, site, earlier, left, right, ne, hz, hw, above, other⟩
@@ -458,7 +432,7 @@ theorem protect {start m n : Machine P} {y : StrandId} {key : MemberKey}
     (path : OnPath c env m) (hist : MemberHistory c env start m y key st)
     (sel : Selected V den start m n y st a) :
     OutsideFootprint c env start m y a.place := by
-  apply HolderLayers.protect (n := n) (bounds := fun _ _ _ => False) facts path hist
+  apply HolderLayers.protect (n := n) facts path hist
   refine ⟨sel.localRoot, sel.ordinary, sel.held, ?_⟩
   intro b z w k l _ _ left _ _ hz hw above
   exact .inl ⟨a, ov_covers_refl _, sel.listed _ hw,

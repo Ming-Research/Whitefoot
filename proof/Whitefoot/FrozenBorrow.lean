@@ -21,21 +21,6 @@ namespace Kernel.FrozenBorrow
 
 variable {P : Type} {m : Machine P}
 
-/-- A handle occurrence, including the identity reached at this crossing. -/
-structure Link where
-  place : Place
-  obj : ObjId
-  deriving DecidableEq
-
-def Link.atStore (l : Link) (s : Store) : Prop :=
-  s.get? l.place = some (.owned (.handle l.obj))
-
-/-- Innermost first. Every intermediate occurrence has its own path. -/
-inductive Chain : List Link → ObjId → Prop where
-  | first (l : Link) (base : (∃ a n, l.place.root = .binding a n) ∨
-      ∃ o, l.place.root = .state o) : Chain [l] l.obj
-  | inner {ls i} (l : Link) : Chain ls i → l.place.root = .frozen i → Chain (l :: ls) l.obj
-
 /-- Entry formation fixes the exact occurrences, even when another path
 would also witness the object-level retention condition. -/
 inductive EntryChain (s : EntryStart) (writes : List Place) : List Link → ObjId → Prop where
@@ -344,9 +329,6 @@ whole-execution locality or safety premise. -/
 structure Checked (c : Context P) (ev : Evaluation) (o : ObjId) : Prop where
   use : Occurs c ev.use
   source : Source c ev.use.prior ev.use.store ev.use.access.place ev.route o
-
-theorem Chain.last {ls o} (h : Chain ls o) : ∃ l ∈ ls, l.obj = o := by
-  cases h <;> exact ⟨_, List.mem_cons_self, rfl⟩
 
 theorem Source.root {es s p route o} (h : Source c es s p route o) : p.root = .frozen o := by
   cases h with

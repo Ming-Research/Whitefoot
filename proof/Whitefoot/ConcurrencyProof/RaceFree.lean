@@ -24,9 +24,9 @@ that no chain of premises leads back to its start:
 | `StatementUsesOrdered` | #1932, `StateAccesses.lean` | nothing; proved |
 | `StatesOrdered` | #1932, `StateAccesses.lean` | nothing; proved |
 | `HandlesMove` | #1949, `HandleMoves.lean` | nothing; proved |
-| `HoldersKeepOrder` | #1950, `HolderOrder.lean` | nothing; proved |
-| `HandlesOrdered` | #1931, `HandleOrder.lean` | `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder` |
-| `FrozenWordsOrdered` | #1931, `HandleOrder.lean` | `HandlesOrdered` |
+| `HoldersKeepOrder` | #1950, `HandlesOrdered.lean` | nothing; proved |
+| `HandlesOrdered` | #1931, `HandlesOrdered.lean` | `StatementUsesOrdered`, `HandlesMove`, `HoldersKeepOrder` |
+| `FrozenWordsOrdered` | #1931, `HandlesOrdered.lean` | `HandlesOrdered` |
 
 Every statement the theorem check reports as proved may be used as well,
 `StartedStrandIsolated`, `PermissionSeparates` (both in `Separation.lean`) and

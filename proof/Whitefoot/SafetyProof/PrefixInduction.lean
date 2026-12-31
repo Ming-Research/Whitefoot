@@ -4,7 +4,7 @@ public import Whitefoot.ArgumentPaths
 public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.ConcurrencyProof.StrandSteps
 public import Whitefoot.ConcurrencyProof.RaceFree
-public import Whitefoot.ConcurrencyProof.HolderOrder
+public import Whitefoot.ConcurrencyProof.HandlesOrdered
 public import Whitefoot.ConcurrencyProof.StateAccesses
 public import Whitefoot.ConcurrencyProof.StrandOrder
 
