@@ -260,8 +260,9 @@ theorem stack_below (reach : R.Reached m) {frames : List (Frame P)} : ∀ (calle
     obtain ⟨_, held, _, tail⟩ := agree
     obtain ⟨fn, r, b, a, waits⟩ := waits_of reach held
     rcases List.suffix_cons_iff.mp suf with eq | suf
-    · obtain ⟨rfl, eq⟩ := List.cons.inj eq
-      obtain ⟨rfl, rfl⟩ := List.cons.inj eq
+    · obtain ⟨head, more⟩ := List.cons.inj eq
+      obtain ⟨next, last⟩ := List.cons.inj more
+      subst head next last
       exact ⟨⟨fn, r, b, a, waits⟩, place⟩
     · exact stack_below reach callers _ x tail order.tail
         (place.down waits (fun w hw => (waits.allows w hw).1) order.tail) suf
