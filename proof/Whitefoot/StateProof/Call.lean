@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.StateProof.Basics
 
 /-!
 # Piece 9 of part L8's proofs: a call's return (#902)
@@ -17,6 +19,9 @@ values is the same before and after it (`evalAll_of_nodes`), and a state
 that covers an arrival still covers it where the new fact holds in that
 frame whenever its condition and route hold (`coversUnder_addMapped`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

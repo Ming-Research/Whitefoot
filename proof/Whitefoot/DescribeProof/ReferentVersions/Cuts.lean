@@ -1,6 +1,8 @@
-import Whitefoot.RegionReads
-import Whitefoot.DescribeProof.ReferentVersions.Apart
-import Whitefoot.DescribeProof.ReferentVersions.Writes
+module
+
+public import Whitefoot.RegionReads
+public import Whitefoot.DescribeProof.ReferentVersions.Apart
+public import Whitefoot.DescribeProof.ReferentVersions.Writes
 
 /-!
 # A write below an entry of the ownership row (#2199)
@@ -10,6 +12,9 @@ observation can witness a write. In particular the tag inspected before
 a payload is not a write to the enclosing enum. A projected element
 comes from the captured list, independently of the base's layout.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

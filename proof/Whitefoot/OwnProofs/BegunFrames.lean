@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.FrameMoves
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.StateHeld
+module
+
+public import Whitefoot.CallProof.FrameMoves
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.StateHeld
 
 /-!
 # The activations a step begins
@@ -14,6 +16,9 @@ into itself (`begun_outside`): it holds the arguments the row passed, and a row
 passes a call and a transfer places outside the activation it begins, and a
 start only values (`StackOrder.arguments`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.BegunFrames
 

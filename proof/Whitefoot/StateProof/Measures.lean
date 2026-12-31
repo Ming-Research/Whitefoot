@@ -1,5 +1,7 @@
-import Whitefoot.ObligationProblem.MeasureProof
-import Whitefoot.StateProof.Extend.Reads
+module
+
+public import Whitefoot.ObligationProblem.MeasureProof
+public import Whitefoot.StateProof.Extend.Reads
 
 /-!
 # The measures a state's relations read
@@ -13,6 +15,9 @@ has a content. `measuresTypedForward` preserves its typing under the same
 valuation when the cell facts only measure the original source.
 `measuresCoverOfRaw` therefore needs coverage and typing only before the read.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

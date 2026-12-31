@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.Walking
-import Whitefoot.DescribeProof.Forms.Taken
+module
+
+public import Whitefoot.DescribeProof.Expressions.Walking
+public import Whitefoot.DescribeProof.Forms.Taken
 
 /-!
 # What the induction over an evaluation says (part L8, #2033)
@@ -19,6 +21,9 @@ A walk after a walk is evaluated from where the first leaves the walker
 (`Evaluated.bind`, `Evaluated.bind_used`), and the ends are those `WalkTaken`
 asks for (`Evaluated.taken`, and `Evaluated.walkTaken` of a strand's row).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

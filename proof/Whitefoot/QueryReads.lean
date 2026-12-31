@@ -1,7 +1,12 @@
-import Whitefoot.ArrivalValues
-import Whitefoot.DescribeProof.ClauseReads.AtHeader
+module
+
+public import Whitefoot.ArrivalValues
+public import Whitefoot.DescribeProof.ClauseReads.AtHeader
 
 /-! # Reading the comparison of an ownership question at node entry -/
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues
 

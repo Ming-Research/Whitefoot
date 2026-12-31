@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.ListTypes
-import Whitefoot.DescribeProof.Forms.ResumedRows
-import Whitefoot.DescribeProof.Forms.SetAfter
-import Whitefoot.DescribeProof.Forms.SetHistory
-import Whitefoot.DescribeProof.Forms.SetResult
+module
+
+public import Whitefoot.DescribeProof.Forms.ListTypes
+public import Whitefoot.DescribeProof.Forms.ResumedRows
+public import Whitefoot.DescribeProof.Forms.SetAfter
+public import Whitefoot.DescribeProof.Forms.SetHistory
+public import Whitefoot.DescribeProof.Forms.SetResult
 
 /-!
 # An assignment resumed on its value (part L8, #2122)
@@ -13,6 +15,9 @@ returns an owned value, and an operation on an object wrote its handle there
 (`Here.set_owned`). The value has the target's type [TYPE-5]
 (`Here.target_fits`), so the row goes on by its edge (`Here.resumed_set`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

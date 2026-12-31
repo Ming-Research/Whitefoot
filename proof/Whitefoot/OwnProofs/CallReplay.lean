@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.StateProof.Basics
-import Whitefoot.RelProofs
+module
+
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.StateProof.Basics
+public import Whitefoot.RelProofs
 
 /-!
 # Reading a call argument before an earlier consumption (L4, block F, part 3)
@@ -12,6 +14,9 @@ The same argument works for a segment because putting the saved value
 back is also a slot edit. A subscript into a captured range needs no
 descriptor at all.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallReplay
 

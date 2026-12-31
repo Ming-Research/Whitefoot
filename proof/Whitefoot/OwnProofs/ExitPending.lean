@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ExitQueue
-import Whitefoot.OwnProofs.ExitRoots
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.HostCalls
+module
+
+public import Whitefoot.OwnProofs.ExitQueue
+public import Whitefoot.OwnProofs.ExitRoots
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.HostCalls
 
 /-!
 # Sources of pending work throughout an execution
@@ -10,6 +12,9 @@ A running row begins with an empty queue. A pending step removes just
 the first entry. It may prepend work on objects, leaving the suffix
 that was queued at the exit or at the last return unchanged.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ExitHistory
 
@@ -21,17 +26,17 @@ variable {C P Ty : Type} [DecidableEq Ty] {R : SeqRun C P Ty}
 
 theorem Due.nil : Due R s fs [] := by simp [Due]
 
-private theorem Due.cons (first : DueHead R s fs p ps) (rest : Due R s fs ps) :
+theorem Due.cons (first : DueHead R s fs p ps) (rest : Due R s fs ps) :
     Due R s fs (p :: ps) := by
   intro i head tail eq
   cases i with
   | zero => cases eq; exact first
   | succ i => exact rest i head tail eq
 
-private theorem Due.tail (h : Due R s fs (p :: ps)) : Due R s fs ps :=
+theorem Due.tail (h : Due R s fs (p :: ps)) : Due R s fs ps :=
   fun i => h (i+1)
 
-private theorem Due.one (h : Due R s fs ps) {o : ObjId}
+theorem Due.one (h : Due R s fs ps) {o : ObjId}
     (he : endHandle m s o none = .ok (n, qs)) : Due R s fs (qs ++ ps) := by
   simp only [endHandle, ite_self] at he
   repeat' split at he
@@ -40,7 +45,7 @@ private theorem Due.one (h : Due R s fs ps) {o : ObjId}
     | (cases he; exact h)
     | (cases he; exact Due.cons (.inl rfl) h)
 
-private theorem Due.many (h : Due R s fs ps) {os : List ObjId}
+theorem Due.many (h : Due R s fs ps) {os : List ObjId}
     (he : endHandles m s os = .ok (n, qs)) : Due R s fs (qs ++ ps) := by
   induction os generalizing m qs with
   | nil => cases he; exact h
@@ -56,7 +61,7 @@ private theorem Due.many (h : Due R s fs ps) {os : List ObjId}
         rw [List.append_assoc]
         exact (ih hz).one hy
 
-private theorem Due.complete (h : Due R s fs ps) {os : List ObjId}
+theorem Due.complete (h : Due R s fs ps) {os : List ObjId}
     (he : completeStatement m s os = .ok (n, qs)) : Due R s fs (qs ++ ps) := by
   induction os generalizing m qs with
   | nil => cases he; exact h
@@ -72,7 +77,7 @@ private theorem Due.complete (h : Due R s fs ps) {os : List ObjId}
         rw [List.append_assoc]
         exact (ih hz).one hy
 
-private theorem Due.released (h : Due R s fs ps) {q : Place} {walk : Owned → List ObjId}
+theorem Due.released (h : Due R s fs ps) {q : Place} {walk : Owned → List ObjId}
     (he : Kernel.release walk m s q = .ok (n, qs)) : Due R s fs (qs ++ ps) := by
   simp only [Kernel.release] at he
   repeat' split at he
@@ -81,7 +86,7 @@ private theorem Due.released (h : Due R s fs ps) {q : Place} {walk : Owned → L
     | (cases he; exact h)
     | exact h.many he
 
-private theorem Due.ended (h : Due R s fs ps) {o : ObjId}
+theorem Due.ended (h : Due R s fs ps) {o : ObjId}
     (he : endOfLife m s o none = .ok (n, qs)) : Due R s fs (qs ++ ps) := by
   simp only [endOfLife] at he
   repeat' split at he
@@ -98,13 +103,13 @@ private theorem life_delivered {o : ObjId} {d : Place}
     | (cases he; done)
     | (cases he; rfl)
 
-private theorem Due.discarded {a : ActId} {walk : Owned → List ObjId} (id : R.order.home a.1 = s) :
+theorem Due.discarded {a : ActId} {walk : Owned → List ObjId} (id : R.order.home a.1 = s) :
     Due R s [] [.release (discardedResultPlace a) walk, .drop a] :=
   Due.cons (.inr (.inr (.inl ⟨a, rfl, id, rfl, rfl⟩))) (Due.cons ⟨.inl rfl, id, rfl⟩ Due.nil)
 
 /-- What a self-tail transfer owes: the releases of the activation it
 replaced, then that activation's end [FN-10]. -/
-private theorem Due.replaced {a : ActId} (at_ : ExitFacts.replaced R.order fs a) (id : R.order.home a.1 = s) :
+theorem Due.replaced {a : ActId} (at_ : ExitFacts.replaced R.order fs a) (id : R.order.home a.1 = s) :
     ∀ (rs : Releases), (∀ i p w qs, rs.drop i = (p, w) :: qs → ∃ x, p.root = .binding a x ∧
         (∀ y, x ≠ entryName y) ∧ (p.path ≠ [] → ∃ q ∈ qs.map Prod.fst, q.root = p.root) ∧
         ∀ g rest, fs = g :: rest → ∃ fn j b, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧
@@ -119,12 +124,12 @@ private theorem Due.replaced {a : ActId} (at_ : ExitFacts.replaced R.order fs a)
     rw [queued_drop_places]
     exact part proper
 
-private def Queues (R : SeqRun C P Ty) (xs : List (Strand P)) :=
+def Queues (R : SeqRun C P Ty) (xs : List (Strand P)) :=
   ∀ x ∈ xs, Due R x.id x.frames x.pending
 
 variable {xs : List (Strand P)}
 
-private theorem Queues.set (h : Queues R xs) {x : Strand P} (new : Due R x.id x.frames x.pending) :
+theorem Queues.set (h : Queues R xs) {x : Strand P} (new : Due R x.id x.frames x.pending) :
     Queues R (setL xs x) := by
   intro y hy
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hy
@@ -135,11 +140,11 @@ private theorem Queues.set (h : Queues R xs) {x : Strand P} (new : Due R x.id x.
   · exact new
   · exact h z hz
 
-private theorem Queues.empty (h : Queues R xs) {x : Strand P} (none : x.pending = []) :
+theorem Queues.empty (h : Queues R xs) {x : Strand P} (none : x.pending = []) :
     Queues R (setL xs x) :=
   h.set (by rw [none]; exact Due.nil)
 
-private theorem Queues.start (h : Queues R xs) {x : Strand P} (none : x.pending = []) :
+theorem Queues.start (h : Queues R xs) {x : Strand P} (none : x.pending = []) :
     Queues R (xs ++ [x]) := by
   intro y hy
   rcases List.mem_append.mp hy with old | new
@@ -148,7 +153,7 @@ private theorem Queues.start (h : Queues R xs) {x : Strand P} (none : x.pending 
     rw [none]
     exact Due.nil
 
-private theorem Queues.pending (h : Queues R m.strands)
+theorem Queues.pending (h : Queues R m.strands)
     (due : Due R st.id st.frames (p :: st.pending))
     (step : pendingStep m st p = .next n e) : Queues R n.strands := by
   cases p with
@@ -182,7 +187,7 @@ private theorem Queues.pending (h : Queues R m.strands)
       apply h.set
       exact due.tail
 
-private theorem Queues.returned (h : Queues R m.strands) {env : Env} {f : Frame P}
+theorem Queues.returned (h : Queues R m.strands) {env : Env} {f : Frame P}
     {callers : List (Frame P)} {r : List Owned} {accs : List Access} {eff : List Effect}
     (empty : st.pending = []) (own : R.order.home st.id = st.id)
     (hc : applyControl env m st f callers (.ret r) accs eff = .next n e) :
@@ -207,7 +212,7 @@ private theorem Queues.returned (h : Queues R m.strands) {env : Env} {f : Frame 
          apply h.empty
          exact empty)
 
-private theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P}
+theorem Queues.control (h : Queues R m.strands) {env : Env} {f : Frame P}
     {callers : List (Frame P)} {ctl : Control P} {accs : List Access} {eff : List Effect}
     (empty : st.pending = []) (red : st.redirect = []) (own : R.order.home st.id = st.id)
     (ok : (ctl.realizable || ctl.concurrent) = true)
@@ -311,7 +316,7 @@ private theorem tail_names {K : Machine P → Prop} (reach : R.ReachedWith K m) 
   obtain ⟨rfl, _⟩ := List.cons.inj eq
   exact ⟨fn, 0, b, (controlMatches_tail control).2.1, hb, own⟩
 
-private theorem Queues.strand (h : Queues R m.strands) {K : Machine P → Prop} (reach : R.ReachedWith K m)
+theorem Queues.strand (h : Queues R m.strands) {K : Machine P → Prop} (reach : R.ReachedWith K m)
     (step : stepStrand R.code R.env m s = .next n e) : Queues R n.strands := by
   obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape step
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -423,7 +428,7 @@ theorem due_at {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now 
     · cases step
 
 omit [Code C P] in
-private theorem DueBinding.concrete {f : Frame P} {u : Store} {q : Place}
+theorem DueBinding.concrete {f : Frame P} {u : Store} {q : Place}
     (h : DueBinding R f q ps) (tracked : Aligned R u f) :
     ExitFacts.bindingRelease R u f q ps := by
   obtain ⟨x, eq, entry, later, _, safe⟩ := h

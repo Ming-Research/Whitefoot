@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Walks
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.DescribeProof.Walks
+public import Whitefoot.SourceRowsProof
 
 /-!
 # A row's walks end (part L8, #2000)
@@ -13,6 +15,9 @@ before it (`RowPrefix`). The reads and consumptions are those of
 `OperandRelation`, so the proof relates a walk with any rest of the row to the
 same walk with a rest that ends at once in a control naming the value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

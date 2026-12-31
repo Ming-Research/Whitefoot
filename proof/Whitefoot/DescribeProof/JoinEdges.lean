@@ -1,7 +1,11 @@
-import Whitefoot.DescribeProof.RootTypes.Proved
-import Whitefoot.DescribeProof.SiteResume
-import Whitefoot.DescribeProof.StartsPrecede
-import Whitefoot.SourceStarts
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.DescribeProof.SiteResume
+public import Whitefoot.DescribeProof.StartsPrecede
+public import Whitefoot.SourceStarts
 
 /-!
 # The start a join's edge belongs to (part L8, #2187)
@@ -16,6 +20,9 @@ A binding's name has its statement's position in it, and no two positions are
 written alike (`position_injective`), so the place a start's result goes to
 tells which statement started the call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

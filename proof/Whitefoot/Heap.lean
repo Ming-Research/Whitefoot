@@ -1,4 +1,6 @@
-import Whitefoot.Execution
+module
+
+public import Whitefoot.Execution
 
 /-!
 # The one heap and resource exhaustion (STOR-8, SCOPE-3)
@@ -9,6 +11,9 @@ is an ordinary value of a row, and allocation fails in no step. Exhaustion is
 not an input of the execution [EXEC-7]: it is the trusted base's, given to
 the machine as a parameter of its own.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,9 @@
-import Whitefoot.CoverCheck
-import Whitefoot.StateProof.Call
-import Whitefoot.StateProof.CallReads
-import Whitefoot.StateProof.Fits
+module
+
+public import Whitefoot.CoverCheck
+public import Whitefoot.StateProof.Call
+public import Whitefoot.StateProof.CallReads
+public import Whitefoot.StateProof.Fits
 
 /-!
 # Piece 1 of part L8's proofs: the acts that make values (#894)
@@ -27,6 +29,9 @@ The file reads the lemmas of `StateProof/Basics.lean`,
 `research/investigations/spec-redesign/LEAN-L8.md`,
 "The pieces of the proofs", says what the piece may take.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

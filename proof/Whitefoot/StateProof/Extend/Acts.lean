@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Extend.ValuesFor
-import Whitefoot.StateProof.Extend.Writes
+module
+
+public import Whitefoot.StateProof.Extend.ValuesFor
+public import Whitefoot.StateProof.Extend.Writes
 
 /-!
 # Each act keeps a state well formed: `ActsExtend`
@@ -15,6 +17,9 @@ and of no form a transfer gives (`fresh_name`), and each operand stands for a
 value. A fact an act adds is a relation that reads only values of the state
 and follows no reference into a live store (`ValueRel`, over `ValueTerm`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

@@ -1,5 +1,7 @@
-import Whitefoot.StateJudgments
-import Whitefoot.KnownReferents
+module
+
+public import Whitefoot.StateJudgments
+public import Whitefoot.KnownReferents
 
 /-!
 # That the row or the contract names what chooses a slot or a payload
@@ -15,6 +17,9 @@ an execution and a store are no part of it.
 It asks nothing of a subscript that selects the slot of its offset, whose bound
 [OP-4] is enough, nor of a payload of an enum of one variant.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

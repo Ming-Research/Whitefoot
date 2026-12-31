@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.CallWrites
-import Whitefoot.StateProof.DomainAtom
-import Whitefoot.StateProof.Edges
+module
+
+public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.DomainAtom
+public import Whitefoot.StateProof.Edges
 
 /-!
 # The actual inputs and results of window updates
@@ -10,6 +12,9 @@ fail to give an operand, in which case the stored node keeps its previous
 input. The frame comparison follows physical places, including vacancies.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.StateProof
 
 open CallWrites CallReads Growing Extend Writes
@@ -17,7 +22,7 @@ open CallWrites CallReads Growing Extend Writes
 variable {σ : StateSetting} {st : State σ} {info : CallInfo σ} {v : SValuation}
   {a b : ArrivalAt σ} {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}
 
-private def operandFor (st : State σ) (info : CallInfo σ) (x : String) : Option TableOperand :=
+def operandFor (st : State σ) (info : CallInfo σ) (x : String) : Option TableOperand :=
   match info.refs.lookup x with
   | some r =>
     let r := st.canon r
@@ -61,7 +66,7 @@ private theorem target_operand_eq {t : TableTarget} {e : RootEntry σ.toRelSetti
 
 /-- Presence is a separate obligation. An empty target list cannot
 supply a window merely because all its alternatives agree. -/
-private def Located (v : SValuation) (memo : List (String × Option Held)) : TableOperand → Prop
+def Located (v : SValuation) (memo : List (String × Option Held)) : TableOperand → Prop
   | .value _ => True
   | .ref ts => ∃ t ∈ ts, ∃ p q, t.place v memo = some (p, q)
 

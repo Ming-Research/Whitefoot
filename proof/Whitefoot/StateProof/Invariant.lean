@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.JoinStages
+module
+
+public import Whitefoot.StateProof.JoinStages
 
 /-!
 # Piece 11 of part L8's proofs: local invariants, and the states that have no arrival (#904)
@@ -27,6 +29,9 @@ the proofs"). Only the accessor lemmas below and `ValueActs.perform_wf`
 conclusions of `ValuesForCovered` are used only as coverage and
 `ReadMapAgrees`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

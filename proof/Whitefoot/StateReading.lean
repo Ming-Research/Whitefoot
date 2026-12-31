@@ -1,12 +1,14 @@
-import Whitefoot.OperandIntervals
-import Whitefoot.Arrivals
-import Whitefoot.RowExpressions
-import Whitefoot.StateRows
-import Whitefoot.StatePlaces
-import Whitefoot.DeclaredInvariants
-import Whitefoot.Front
-import Whitefoot.StuckOwners
-import Whitefoot.ReadTrees
+module
+
+public import Whitefoot.OperandIntervals
+public import Whitefoot.Arrivals
+public import Whitefoot.RowExpressions
+public import Whitefoot.StateRows
+public import Whitefoot.StatePlaces
+public import Whitefoot.DeclaredInvariants
+public import Whitefoot.Front
+public import Whitefoot.StuckOwners
+public import Whitefoot.ReadTrees
 
 /-!
 # A reading of the records that is true of them
@@ -21,6 +23,9 @@ accept, and `Fixtures/SafetyControls.lean` shows one that does and is unsafe.
 
 `StateReadingProof.lean` proves it of the readings of the two whole programs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

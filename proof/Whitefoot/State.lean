@@ -1,5 +1,7 @@
-import Whitefoot.StateSetting
-import Whitefoot.Places
+module
+
+public import Whitefoot.StateSetting
+public import Whitefoot.Places
 
 /-!
 # The state and its meaning (STATE-1, STATE-3)
@@ -20,6 +22,9 @@ is true in the frame that binds each value's name to its content, or to the
 least value of its type's range where it has none (`frameOf`), read with
 part L7's meaning, a fact of a value's type naming a value with a content.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -1115,7 +1120,7 @@ identify the producer and are never resolved against a later store. -/
 def names (d : BackExit) : List String :=
   d.target.src.ref :: d.entryName :: d.exitName :: d.result :: d.placed.toList
 
-private def owned (σ : StateSetting) (get : String → Option Held)
+def owned (σ : StateSetting) (get : String → Option Held)
     (types : String → Option σ.Ty) (x : String) : Option (σ.Ty × Owned) := do
   let some (.owned w) := get x | none
   let ty ← types x

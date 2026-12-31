@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.CallReads
-import Whitefoot.StateProof.Extend.Acts
+module
+
+public import Whitefoot.StateProof.CallReads
+public import Whitefoot.StateProof.Extend.Acts
 
 /-!
 # A call's continuation keeps a state well formed: `CallExtends`
@@ -18,6 +20,9 @@ join and carried form and leaves the state well formed:
 - the postconditions and the type invariants, each added only where the state
   can read it (`addMapped_wf`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

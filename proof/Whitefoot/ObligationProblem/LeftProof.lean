@@ -1,4 +1,6 @@
-import Whitefoot.ObligationProblem.ClauseProof
+module
+
+public import Whitefoot.ObligationProblem.ClauseProof
 
 /-!
 # A part that versions leave as it was is one value
@@ -11,6 +13,9 @@ the problem states of the two reads holds (`Base.left_holds`). So a clause whose
 reads are taken at those versions holds where the clause does
 (`originSchema_holds`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

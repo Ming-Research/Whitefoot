@@ -1,5 +1,7 @@
-import Whitefoot.OpProof.Common
-import Whitefoot.Sparse
+module
+
+public import Whitefoot.OpProof.Common
+public import Whitefoot.Sparse
 
 /-!
 # The proofs of part L5: the facts of the window rows
@@ -20,6 +22,9 @@ indices (`viewCore_slots`, `count_rot`).
 `research/investigations/spec-redesign/LEAN-L5.md`, "The pieces of the
 proofs", records the piece.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

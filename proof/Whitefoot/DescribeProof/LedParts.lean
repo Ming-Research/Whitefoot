@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedBounds
+module
+
+public import Whitefoot.DescribeProof.LedBounds
 
 /-!
 # What a named part observes (part L8, #2191)
@@ -8,6 +10,9 @@ or a group of elements. A contract can instead observe every position at a
 step. Keep these alternatives separate: only a contract needs the refinement
 of an observation at every position to one at the actual subscript.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace LedAlike

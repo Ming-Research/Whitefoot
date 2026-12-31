@@ -1,9 +1,11 @@
-import Whitefoot.OperandIntervals
-import Whitefoot.SiteTypes
-import Whitefoot.Prelude.Boundary
-import Whitefoot.StateReading
-import Whitefoot.StateJudgments
-import Whitefoot.Certificate
+module
+
+public import Whitefoot.OperandIntervals
+public import Whitefoot.SiteTypes
+public import Whitefoot.Prelude.Boundary
+public import Whitefoot.StateReading
+public import Whitefoot.StateJudgments
+public import Whitefoot.Certificate
 
 /-!
 # The state a member of an overlap site is judged in (PAR-1, PAR-2)
@@ -41,6 +43,9 @@ of [PRF-2] in `SiteJudges.lean`.
 fields and carried clauses. It shares the expression reader with
 `SecondCaseState.lean`. The functions' effect rows come from the source.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -652,9 +657,9 @@ def productHistory {σ : StateSetting} (st : State σ) :=
 multiplication can itself use an earlier proved invariant. Only a scaled
 local step needs this walk. Use the actual code after entering a member and
 withholding its unproved operations. -/
-def siteDerivationFor (src : Source) (c : SrcCode (siteStateSetting src)) :
-    State (siteStateSetting src) → Obligation → Bool :=
-  let products := Thunk.mk fun _ => Id.run do
+def siteProducts (src : Source) (c : SrcCode (siteStateSetting src)) :
+    Thunk (List ((List String × List (String × String) × List String) × HeldProducts)) :=
+  Thunk.mk fun _ => Id.run do
     let mut states : List (SPt × State (siteStateSetting src)) := []
     let mut available : List (SPt × HeldProducts) := []
     let mut atProof := []
@@ -668,6 +673,11 @@ def siteDerivationFor (src : Source) (c : SrcCode (siteStateSetting src)) :
         states := (p, st) :: states
         available := (p, made) :: available
     return atProof
+
+/-- A scaled certificate must work at every matching history in this code. -/
+def siteDerivationFor (src : Source) (c : SrcCode (siteStateSetting src)) :
+    State (siteStateSetting src) → Obligation → Bool :=
+  let products := siteProducts src c
   fun st o =>
     match o with
     | .holds _ _ _ (some steps) =>

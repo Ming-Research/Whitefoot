@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.HostLands
-import Whitefoot.OwnProofs.Stops
-import Whitefoot.OwnProofs.RowFormedStep
+module
+
+public import Whitefoot.OwnProofs.HostLands
+public import Whitefoot.OwnProofs.Stops
+public import Whitefoot.OwnProofs.RowFormedStep
 
 /-!
 # No strand is stuck where a value of the host's goes (part L4)
@@ -12,6 +14,9 @@ at its resume (`HostLands.lean`). So no step of the group of the host is stuck,
 and the host's production for an outstanding call is defined
 (`hostStopsExcluded`) [HOST-2, EXEC-7, OP-12, OWN-17].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostStops

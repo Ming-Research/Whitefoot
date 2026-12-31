@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.OwedEdges
+module
+
+public import Whitefoot.ConcurrencyProof.OwedEdges
 
 /-!
 # The points a statement's row goes on at
@@ -13,6 +15,9 @@ the activation is about to return owes nothing [WAIT-3].
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.OwedJoins
 

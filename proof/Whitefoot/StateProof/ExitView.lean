@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Call
-import Whitefoot.StateProof.Growing
+module
+
+public import Whitefoot.StateProof.Call
+public import Whitefoot.StateProof.Growing
 
 /-!
 # The exit's view describes the frame of the return (#903)
@@ -24,6 +26,9 @@ under that valuation (`view_contents`), its roots agree with the stores as
 they did (`roots_view`), and its facts hold in the frame of the view's
 values (`oldFacts_view`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ExitProof

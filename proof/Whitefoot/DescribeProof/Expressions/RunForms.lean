@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.DescribeProof.Expressions.RunWalks
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.DescribeProof.Expressions.RunWalks
 
 /-!
 # The run a row forms and the run the state selects (part L8, #2200)
@@ -17,6 +19,9 @@ Where the row stops for an operation's reason the forming act is at an undefined
 
 That a value a run is formed of has the words of a storage is the law `range_words`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

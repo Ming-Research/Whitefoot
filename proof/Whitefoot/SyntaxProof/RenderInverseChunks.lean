@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.RenderInverseTree
+module
+
+public import Whitefoot.SyntaxProof.RenderInverseTree
 
 /-!
 # A rendering's chunks and its segments' bounds
@@ -8,6 +10,9 @@ item. The segment starts of GRAM-2 fall only where a chunk begins
 (`startsFrom_chunks`), and the bytes between two chunk starts are the chunks
 of the items between them (`slice_eq`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

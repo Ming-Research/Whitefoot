@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Extend.Base
+module
+
+public import Whitefoot.StateProof.Extend.Base
 
 /-!
 # Reads keep a state well formed and quiet
@@ -18,6 +20,9 @@ otherwise (`readName_of_free`).
 `TargetOk` is what each path of a stored reference value meets: its version,
 its subscripts and its operands are nodes of the state (`targetsOf_ok`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

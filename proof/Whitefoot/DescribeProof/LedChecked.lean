@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedPositions
+module
+
+public import Whitefoot.DescribeProof.LedPositions
 
 /-!
 # The operands of a checked step (part L8, #2191)
@@ -7,6 +9,9 @@ The checking state and the reading state can have different bindings.
 Compare only the nodes of the offsets up to this step and the reads of
 entry versions in the comparison, leaving all later offsets unrestricted.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

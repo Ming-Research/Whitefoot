@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.LedCuts
-import Whitefoot.StateProof.Header.Binder
+module
+
+public import Whitefoot.DescribeProof.LedCuts
+public import Whitefoot.StateProof.Header.Binder
 
 /-!
 # Computed entry positions (part L8, #2191)
@@ -8,6 +10,9 @@ Each leaf of an arithmetic position binds an entry read in a view.
 Keep the interpretation of the leaves in every larger view, including
 the one that finally binds the actual offset.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

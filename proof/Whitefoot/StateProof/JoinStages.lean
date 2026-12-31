@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Values
+module
+
+public import Whitefoot.StateProof.Values
 
 /-!
 # What each stage of a join changes
@@ -25,6 +27,9 @@ unfolding it:
 checks that two facts, relations or descriptors are written alike giving
 that they are equal (`fact_same_eq`, `rel_same_eq`, `formals_same_eq`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

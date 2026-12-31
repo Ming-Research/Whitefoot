@@ -1,5 +1,7 @@
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.StateProof.Header.Observed
+module
+
+public import Whitefoot.OpProof.WindowFacts
+public import Whitefoot.StateProof.Header.Observed
 
 /-!
 # What a growth and a ring's front row change (STATE-3, OP-10, OP-17)
@@ -13,6 +15,9 @@ from the new one (`grow_changes`, `growPaged_changes`, `placeFront_changes`,
 `takeFront_changes`). So a growth keeps the length and every element, and a
 front row keeps the capacity.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

@@ -1,11 +1,13 @@
-import Whitefoot.ClauseReadStatements
-import Whitefoot.EntryReturnStatements
-import Whitefoot.RowActsStatements
-import Whitefoot.DescribeProof.ClauseReads.Entry
-import Whitefoot.ConcurrencyProof.StepReasons
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.SafetyProof
-import Whitefoot.DescribeProof.ClauseReads.PassedTyped
+module
+
+public import Whitefoot.ClauseReadStatements
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.RowActsStatements
+public import Whitefoot.DescribeProof.ClauseReads.Entry
+public import Whitefoot.ConcurrencyProof.StepReasons
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.SafetyProof
+public import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 
 /-!
 # The parts give the statements about rows and reads (part L8)
@@ -15,6 +17,9 @@ import Whitefoot.DescribeProof.ClauseReads.PassedTyped
 return's clauses read (`returnsReadThere` and `SuppliedReturnsReadThere`), and
 `FormsTakeActs` from the step of a row and the way from it to the next arrival.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

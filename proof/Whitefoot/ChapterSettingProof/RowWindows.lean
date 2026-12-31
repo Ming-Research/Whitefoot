@@ -1,7 +1,12 @@
-import Whitefoot.ChapterSettingProof.WindowSpare
-import Whitefoot.ChapterSettingProof.WindowOperands
+module
+
+public import Whitefoot.ChapterSettingProof.WindowSpare
+public import Whitefoot.ChapterSettingProof.WindowOperands
 
 /-! # Preservation at each window operand of the operation table -/
+
+@[expose] public section
+
 
 namespace Kernel.ChapterInput
 open WindowRecords WinFacts StateProof.WindowChanges
@@ -138,7 +143,7 @@ theorem back_rows (I : ChapterInput) : BackRows I.chapterSetting where
       | owned elem => exact stored_takeBack_after_placeBack (I := I) (t := t) (e := elem) put take
 
 /-- Fix the operation before reading the record's operands. -/
-private def Leaves (I : ChapterInput) (op : WinOp) : Prop :=
+def Leaves (I : ChapterInput) (op : WinOp) : Prop :=
   ∀ (x : String) (os : List (MT × Owned)) (ws : List Owned) (r a b : Owned) (k i : Nat) (ty : MT),
     I.rowStored op.spelling os = some (ws, r) → (windowRefs op)[k]? = some (x, i) →
     os[i]? = some (ty, a) → ws[k]? = some b → LeavesAt I.chapterSetting op x a b ty

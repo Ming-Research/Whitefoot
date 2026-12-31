@@ -1,4 +1,6 @@
-import Whitefoot.Concurrency
+module
+
+public import Whitefoot.Concurrency
 
 /-!
 # The view of a site by the place its launch was reached at (part L12)
@@ -23,6 +25,9 @@ one recorded point, which later machines keep; every launch recorded one step
 from a machine with no race has a launching machine with no race; and a site
 of a source keeps its point from the machine at which a frame stands at it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

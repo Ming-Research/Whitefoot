@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Selections
-import Std.Data.String.ToNat
+module
+
+public import Whitefoot.StateProof.Selections
+public import Std.Data.String.ToNat
 
 /-!
 # Piece 9b of part L8's proofs: the reads of a call's continuation (#1681)
@@ -20,6 +22,9 @@ the writes is. `StateProof/Selections.lean` says what a value read from a
 version that agrees with a store holds; this file gives those lemmas the two
 versions of a call and collects what they say over the call's references.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

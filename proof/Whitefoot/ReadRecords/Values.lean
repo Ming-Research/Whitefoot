@@ -1,5 +1,7 @@
-import Whitefoot.ReadRecords.Types
-import Whitefoot.Literals
+module
+
+public import Whitefoot.ReadRecords.Types
+public import Whitefoot.Literals
 
 /-!
 # Written const values (CONST-2)
@@ -7,6 +9,9 @@ import Whitefoot.Literals
 A `cvalue` is read into prefix order. A character literal is the number of its
 scalar value, and a STRING the text its items denote [FORM-5].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

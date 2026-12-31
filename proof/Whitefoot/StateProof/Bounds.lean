@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Bounds.Forms
-import Whitefoot.StateProof.Bounds.Join
+module
+
+public import Whitefoot.StateProof.Bounds.Forms
+public import Whitefoot.StateProof.Bounds.Join
 
 /-!
 # Piece 7 of part L8's proofs: the bounds a join records (#900)
@@ -18,6 +20,9 @@ in place of the joined ones; each joined value has the content of the input's
 (`Arrived.sup`). A state form whose margin is at most 0 is bounded by what it
 comes from (`joinBounds_hold`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

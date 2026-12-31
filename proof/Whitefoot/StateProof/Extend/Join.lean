@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Extend.JoinForms
+module
+
+public import Whitefoot.StateProof.Extend.JoinForms
 
 /-!
 # A join only adds and stays well formed (piece 3d of part L8's proofs, #1711)
@@ -25,6 +27,9 @@ out, extends that input. It follows the stages of `join` (`StateJoin.lean`):
 well-formedness, which is what is proved here, so only its lemmas that do not
 take it are used.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

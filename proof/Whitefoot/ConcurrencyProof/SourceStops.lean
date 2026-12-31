@@ -1,9 +1,11 @@
-import Whitefoot.RowReasons
-import Whitefoot.ConcurrencyProof.FirstFrames
-import Whitefoot.ConcurrencyProof.MembersNeverWait
-import Whitefoot.ConcurrencyProof.RunningFrames
-import Whitefoot.OwnProofs.Stops
-import Whitefoot.Realizes
+module
+
+public import Whitefoot.RowReasons
+public import Whitefoot.ConcurrencyProof.FirstFrames
+public import Whitefoot.ConcurrencyProof.MembersNeverWait
+public import Whitefoot.ConcurrencyProof.RunningFrames
+public import Whitefoot.OwnProofs.Stops
+public import Whitefoot.Realizes
 
 /-!
 # Why a strand of a source's code is stuck
@@ -20,6 +22,9 @@ accepted source.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

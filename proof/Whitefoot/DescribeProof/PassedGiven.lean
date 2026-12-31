@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CallEdges
-import Whitefoot.DescribeProof.PassedParents
-import Whitefoot.DescribeProof.Transfers
+module
+
+public import Whitefoot.DescribeProof.CallEdges
+public import Whitefoot.DescribeProof.PassedParents
+public import Whitefoot.DescribeProof.Transfers
 
 /-!
 # Each reference a call is passed is live (part L8, #2162)
@@ -13,6 +15,9 @@ value and what is read through a reference have no type of references
 where the bindings moved among the arguments end nothing the reference selects or
 depends on, and none of them holds it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.PassedLive
 

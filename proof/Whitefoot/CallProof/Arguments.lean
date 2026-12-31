@@ -1,7 +1,9 @@
-import Whitefoot.CallProof.Covers
-import Whitefoot.CallProof.Points
-import Whitefoot.CallProof.RangeElements
-import Whitefoot.ComparedCalls
+module
+
+public import Whitefoot.CallProof.Covers
+public import Whitefoot.CallProof.Points
+public import Whitefoot.CallProof.RangeElements
+public import Whitefoot.ComparedCalls
 
 /-!
 # A call's arguments do not interfere [EFF-5]
@@ -14,6 +16,9 @@ holds below the length, which that judgment is silent of where the range's end
 is past it, `rangesDoNotInterfere` gives, with the row's judgment of such
 ranges (`RowRangesApartHoldsAt`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

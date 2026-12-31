@@ -1,5 +1,7 @@
-import Whitefoot.DeclaredInvariantStatements
-import Whitefoot.CarriedLimitProofs
+module
+
+public import Whitefoot.DeclaredInvariantStatements
+public import Whitefoot.CarriedLimitProofs
 
 /-!
 # The positions that carry invariants, proved (part L11)
@@ -11,6 +13,9 @@ parameter's type, by that type's referent, or by its result's type. Within one
 type's carried set the places of the path and the invariant's rank give the
 item, because the set is ordered by exactly those (`carriedOrdered`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.State
-import Whitefoot.RelProofs
+module
+
+public import Whitefoot.State
+public import Whitefoot.RelProofs
 
 /-!
 # The cover check decides cover
@@ -19,6 +21,9 @@ reads cover from them.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L8's state.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

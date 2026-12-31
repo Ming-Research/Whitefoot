@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Leaving
-import Whitefoot.DescribeProof.Forms.ObjectEnd
-import Whitefoot.OwnProofs.ExitHoldPend
+module
+
+public import Whitefoot.DescribeProof.Forms.Leaving
+public import Whitefoot.DescribeProof.Forms.ObjectEnd
+public import Whitefoot.OwnProofs.ExitHoldPend
 
 /-!
 # The end of a row that completes an atomic statement (part L8, #2123)
@@ -15,6 +17,9 @@ name just the objects held; two of them may name one object. Where the statement
 handle was the last, the strand still owes the object's end of life, which is the
 release of no place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

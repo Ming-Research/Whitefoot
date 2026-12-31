@@ -1,5 +1,7 @@
-import Whitefoot.ObligationProblem.Translate
-import Whitefoot.StateProof.ReadMap.Source
+module
+
+public import Whitefoot.ObligationProblem.Translate
+public import Whitefoot.StateProof.ReadMap.Source
 
 /-!
 # The derivation of an obligation in a state (parts L8 and L9)
@@ -8,6 +10,9 @@ import Whitefoot.StateProof.ReadMap.Source
 (`State.valuesFor`), as a fact written over such names enters a state, and
 asks `derivesValues` of the clause over those values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 
@@ -121,7 +126,7 @@ def positionSource (st : State σ) (us : List ReadUse) (u : ReadUse) : Bool :=
 to the descriptor at that capture before building the disjunction.
 A stale frozen position would otherwise force mapLeg to reject even
 the other, usable observations in the same request. -/
-private def currentObservations (st : State σ) (x : String) : List ReadUse := Id.run do
+def currentObservations (st : State σ) (x : String) : List ReadUse := Id.run do
   let some root := st.names.lookup x | return []
   let some ver := st.rootVer root | return []
   if !st.isVer ver then return []

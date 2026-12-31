@@ -1,8 +1,10 @@
-import Whitefoot.ChapterSettingProof.RangeWords
-import Whitefoot.ChapterSettingProof.CountWords
-import Whitefoot.ChapterSettingProof.RowWindows
-import Whitefoot.ChapterSettingProof.Rows
-import Whitefoot.CarriedNames
+module
+
+public import Whitefoot.ChapterSettingProof.RangeWords
+public import Whitefoot.ChapterSettingProof.CountWords
+public import Whitefoot.ChapterSettingProof.RowWindows
+public import Whitefoot.ChapterSettingProof.Rows
+public import Whitefoot.CarriedNames
 
 /-! # The chapters' state laws
 
@@ -10,6 +12,9 @@ The operation table laws are proved in `ChapterSettingProof/Rows.lean`.
 The remaining arguments of `ChapterInput.stateLaws` concern types, measures
 and parts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

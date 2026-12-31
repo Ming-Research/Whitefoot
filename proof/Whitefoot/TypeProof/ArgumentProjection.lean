@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.ArgumentResolution
-import Whitefoot.TypeProof.BindingApplications
+module
+
+public import Whitefoot.TypeProof.ArgumentResolution
+public import Whitefoot.TypeProof.BindingApplications
 
 /-! # Every FN-3 expansion gives the checker's projections
 
@@ -8,6 +10,9 @@ function arguments in the declaring scope. A reading that avoids the
 bindings on the path (`Avoids`) bounds these visits by the path length,
 while each raw function consumes a token from its enclosing list.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ExpansionMemo
 
@@ -21,14 +26,14 @@ variable {O : EntryId → Argument → Prop} {H : NameScope → List TyW → Pro
   {w : TyW} {xs es : List Argument} {as : List XArg}
 
 /-- A binding name's argument list as the checker reads it. -/
-private def Binds (O : EntryId → Argument → Prop) (d : Nat) (sc : NameScope) (pt : Point) (s : Site)
+def Binds (O : EntryId → Argument → Prop) (d : Nat) (sc : NameScope) (pt : Point) (s : Site)
     (stack : List BindingKey)
     (ws : List TyW) (xs : List Argument) : Prop :=
   ∀ q r b, ws = [[.name q 0]] → groupTarget sc pt s q = some (.binding r b) →
     ∀ m, Good O sc stack m → ∃ as m', (bindingArgsAt d sc r b).run m = (some as, m') ∧
       Good O sc stack m' ∧ Done O as xs
 
-private def Complete (O : EntryId → Argument → Prop) (stack : List BindingKey) (sc : NameScope) (pt : Point) (s : Site)
+def Complete (O : EntryId → Argument → Prop) (stack : List BindingKey) (sc : NameScope) (pt : Point) (s : Site)
     (ws : List TyW) (xs : List Argument) : Prop :=
   ∀ d, Path sc stack d → Reads O d sc pt s stack ws xs ∧ Binds O d sc pt s stack ws xs
 
@@ -156,7 +161,7 @@ private theorem fn_projects {x : XArg} {a : Argument} (hx : x.kindOf = .fn) (ha 
   cases x <;> cases a <;> first | exact ⟨rfl, rfl, rfl⟩ | (cases hx; done) | (cases ha; done)
 
 /-- The member a binding supplies is at the same place in its resolved list. -/
-private theorem Done.pick {j : Nat} {as : List XArg} {xs : List Argument} {a : Argument}
+theorem Done.pick {j : Nat} {as : List XArg} {xs : List Argument} {a : Argument}
     (h : Done O as xs) (pick : bindingMemberArg b j xs = some a) :
     ∃ x, bindingMemberArg b j as = some x ∧ Done O [x] [a] := by
   have len : as.length = xs.length := by simpa using congrArg List.length h.toProjects.kinds

@@ -1,7 +1,9 @@
-import Whitefoot.ObligationProblem.ModelProof
-import Whitefoot.ObligationProblem.MeasureProof
-import Whitefoot.ObligationProblem.SameProof
-import Whitefoot.StateProof.Values
+module
+
+public import Whitefoot.ObligationProblem.ModelProof
+public import Whitefoot.ObligationProblem.MeasureProof
+public import Whitefoot.ObligationProblem.SameProof
+public import Whitefoot.StateProof.Values
 
 /-!
 # The facts of a problem hold at an arrival
@@ -11,6 +13,9 @@ definitions, of the types and of the measures holds under every
 interpretation that reads the state's values, each under the literals of its
 condition.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

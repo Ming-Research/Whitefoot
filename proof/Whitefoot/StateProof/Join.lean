@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.JoinStages
-import Whitefoot.StateProof.Bounds
+module
+
+public import Whitefoot.StateProof.JoinStages
+public import Whitefoot.StateProof.Bounds
 
 /-!
 # Piece 6 of part L8's proofs: the structure of a join (#899)
@@ -31,6 +33,9 @@ The file reads the lemmas of `StateProof/JoinStages.lean`,
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs", says what the piece may take.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

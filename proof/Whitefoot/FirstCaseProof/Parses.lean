@@ -1,11 +1,13 @@
-import Whitefoot.SyntaxProof.Compose
-import Whitefoot.SyntaxProof.LiteralRecord
-import Whitefoot.FirstCaseProbe
-import Whitefoot.FirstCaseProof.Tokens
-import Whitefoot.FirstCaseProof.Items
-import Whitefoot.FirstCaseProof.Segments
-import Whitefoot.FirstCaseProof.Give
-import Whitefoot.FirstCaseProof.Refused
+module
+
+public import Whitefoot.SyntaxProof.Compose
+public import Whitefoot.SyntaxProof.LiteralRecord
+public import Whitefoot.FirstCaseProbe
+public import Whitefoot.FirstCaseProof.Tokens
+public import Whitefoot.FirstCaseProof.Items
+public import Whitefoot.FirstCaseProof.Segments
+public import Whitefoot.FirstCaseProof.Give
+public import Whitefoot.FirstCaseProof.Refused
 
 /-!
 # The first case parses and is accepted
@@ -21,6 +23,9 @@ The case WAIT-3 refuses derives its literal tree by the same route
 (`Refused.lean`), so that the refusal `refusedCase_views_reject` states is
 of the tree its bytes derive.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.TypingState
+module
+
+public import Whitefoot.TypeProof.TypingState
 
 /-! # Successful operands in a longer typing context
 
 A failed lookup can succeed when a later record supplies a binder. Only
 successful owned operands have to be found again by the operation row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.Scope
 
@@ -63,7 +68,7 @@ private theorem base_append (more : Locals) {found : Found} {start : PlaceTy}
       exact get
 
 /-- The base of a place has a type wherever its name is found. -/
-private def Based (cx : TCtx) (pt : Point) (p : PlaceW) : Prop :=
+def Based (cx : TCtx) (pt : Point) (p : PlaceW) : Prop :=
   ∀ found, lookup cx.sc (placeBaseUse p pt) = .ok found → foundTy cx found ≠ none
 
 set_option maxHeartbeats 1200000 in
@@ -100,7 +105,7 @@ private theorem walk_unbased {p : PlaceW} (none_ : ¬ Based cx pt p) (w : PlaceU
       exact nofun
 
 /-- Whether each offset has a type. -/
-private def AllTyped (offs : List (List (Option MT))) : Bool := offs.all (·.all (·.isSome))
+def AllTyped (offs : List (List (Option MT))) : Bool := offs.all (·.all (·.isSome))
 
 set_option maxHeartbeats 1200000 in
 private theorem walk_missing {p : PlaceW} (w : PlaceUse) {offs : List (List (Option MT))}

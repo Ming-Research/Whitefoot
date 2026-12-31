@@ -1,8 +1,10 @@
-import Whitefoot.ReadBodies.Types
-import Whitefoot.ReadProgram.Instances
-import Whitefoot.ReadProgram.Names
-import Whitefoot.ReadTrees
-import Whitefoot.Rows
+module
+
+public import Whitefoot.ReadBodies.Types
+public import Whitefoot.ReadProgram.Instances
+public import Whitefoot.ReadProgram.Names
+public import Whitefoot.ReadTrees
+public import Whitefoot.Rows
 
 /-!
 # The source the rows run (FN-2, FN-6, GRAM-1)
@@ -26,6 +28,9 @@ labels; the prelude's functions and types, and the operations; and in a type's
 own declaration, its generic list and the names of the groups it uses, which no
 row and no judgment of a state reads.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

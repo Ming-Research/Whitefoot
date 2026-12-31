@@ -1,7 +1,9 @@
-import Whitefoot.DescribeStatements
-import Whitefoot.StateProof.DomainAtom
-import Whitefoot.StateProof.Header.Iterations
-import Whitefoot.StateProof.OperandViews
+module
+
+public import Whitefoot.DescribeStatements
+public import Whitefoot.StateProof.DomainAtom
+public import Whitefoot.StateProof.Header.Iterations
+public import Whitefoot.StateProof.OperandViews
 
 /-!
 # What the judgments that bind operands say of them
@@ -16,6 +18,9 @@ at an arrival the state covers and operands that hold values of their types:
 - of a call and of a type invariant, that the obligations hold in the frame of
   the view (`required_holds`, `carried_holds`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

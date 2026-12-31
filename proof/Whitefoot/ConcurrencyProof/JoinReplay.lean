@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.MemberObjectPlaces
-import Whitefoot.ConcurrencyProof.SoloHeld
+module
+
+public import Whitefoot.ConcurrencyProof.MemberObjectPlaces
+public import Whitefoot.ConcurrencyProof.SoloHeld
 
 /-! # One completed child on the starter's stack (#1130)
 
@@ -19,6 +21,9 @@ each ordinary place the child leaves uncovered (#1164), and the words not
 born in the child's subtree that the replay has not recorded dead (`words`,
 #1602).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

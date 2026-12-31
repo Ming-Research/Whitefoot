@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.JoinFrozen
-import Whitefoot.ConcurrencyProof.MemberScopes
-import Whitefoot.ConcurrencyProof.ObjectEvents
-import Whitefoot.ConcurrencyProof.StepKeeps
+module
+
+public import Whitefoot.ConcurrencyProof.JoinFrozen
+public import Whitefoot.ConcurrencyProof.MemberScopes
+public import Whitefoot.ConcurrencyProof.ObjectEvents
+public import Whitefoot.ConcurrencyProof.StepKeeps
 
 /-! # A member's step leaves what a guard outside the member reads (#1959)
 
@@ -18,6 +20,9 @@ alive, and nothing writes it.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberSpares
 

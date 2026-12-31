@@ -1,4 +1,9 @@
-import Whitefoot.DescriptorBorrow
+module
+
+public import Whitefoot.DescriptorBorrow
+
+@[expose] public section
+
 
 namespace Kernel
 
