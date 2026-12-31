@@ -1870,6 +1870,7 @@ public import Whitefoot.SafetyProof.SelectedPrefix
 public import Whitefoot.SafetyProof.SelectedLanding
 public import Whitefoot.SafetyProof.MemberOwnership
 public import Whitefoot.SafetyProof.MemberEntry
+public import Whitefoot.SafetyProof.MemberJudgments
 public import Whitefoot.SafetyProof.MemberFirst
 public import Whitefoot.SafetyProof.MemberControl
 public import Whitefoot.SafetyProof.MemberControlOrder
