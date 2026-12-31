@@ -23,12 +23,28 @@ structure CallReading where
   functions : Prog Ty RelClause
   readings : List (String × FunctionReading)
   cells : TypeCells Ty
+  /-- The places a row names in a declaration without a source body. -/
+  headers : String → CodePath → Option (Loc Ty)
 
-/-- The default is used only outside a read body. Every numbered
-node receives its own state, including a node without a call. -/
+/-- The places a row of a declaration names: its reference parameters and the
+steps below them, a position being the value parameter it names [EFF-1]. A
+function with a body is read at its nodes and has none here. -/
+def headerPlaces (I : ChapterInput) (prog : Prog Ty RelClause) (name : String) : CodePath → Option (Loc Ty) :=
+  match prog.fn? name with
+  | some ⟨_, d, none, _⟩ =>
+    resolvePath I
+      (fun
+        | .refParam x => (d.params.find? fun p => p.name == x && p.mode != .owned).map (·.type)
+        | _ => none)
+      (fun x => (indexIn x d.valueParams).map Sym.at) (fun _ _ _ => none)
+  | _ => fun _ => none
+
+/-- The default is used only outside a read body, where nothing is proved and
+only the places of a declaration's row are known. Every numbered node receives
+its own state, including a node without a call. -/
 def CallReading.nodeStates (c : CallReading) (name : String) (j : Nat) : OverlapAt Ty :=
   ((c.readings.lookup name).bind fun r => r.states[j]?).getD
-    { tc := c.cells, opened := [], resolve := fun _ => none, pr := fun _ => false }
+    { tc := c.cells, opened := [], resolve := c.headers name, pr := fun _ => false }
 
 def RecordBody.boundaryCalls (r : RecordBody) (i : Nat) (stmt : Modules.StmtW) :
     Option (List Modules.CallW) := do
@@ -292,7 +308,7 @@ def readCallsChecked (b : Built) (o : Outer) (sites : List SourceSite) :
   if !bad.isEmpty then throw bad
   let readings := readingsOf results
   let functions := functionsOf b o fun name => (readings.lookup name).map FunctionReading.view
-  return ⟨ps, functions, readings, I.cells⟩
+  return ⟨ps, functions, readings, I.cells, headerPlaces I functions⟩
 
 theorem viewOrigin {b : Built} {o : Outer} {sites : List SourceSite} {c : CallReading}
     (read : readCallsChecked b o sites = .ok c) {name : String} {f : FunctionReading}
