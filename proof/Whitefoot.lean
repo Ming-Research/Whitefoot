@@ -1974,6 +1974,7 @@ public import Whitefoot.DescribeStatements.Began
 public import Whitefoot.DescribeStatements.Common
 public import Whitefoot.SuppliedSites
 public import Whitefoot.DescribeStatements.SuppliedOperands
+public import Whitefoot.DescribeStatements.SuppliedTables
 public import Whitefoot.DescribeStatements.Premises
 public import Whitefoot.DescribeStatements.Formed
 public import Whitefoot.DescribeStatements.Others
@@ -2603,6 +2604,7 @@ public import Whitefoot.DescribeProof.Returns.TableOperation
 public import Whitefoot.DescribeProof.Returns.ProgramWindows
 public import Whitefoot.DescribeProof.Returns.TablePrefix
 public import Whitefoot.DescribeProof.Returns.TableStores
+public import Whitefoot.DescribeProof.Returns.TableTransfer
 public import Whitefoot.DescribeProof.Returns.WindowOperands
 public import Whitefoot.DescribeProof.Returns.WindowElements
 public import Whitefoot.DescribeProof.Returns.WindowEntry

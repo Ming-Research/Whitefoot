@@ -378,7 +378,7 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
     (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
     (entries : EntriesDescribed) (writes : CallWritesApart)
     (frames : FramesAgree) (reach : ParametersReachStorage)
-    (led : CallPlacesLed) (transfer : Returns.SuppliedTableTransfer) (supplied : Returns.SuppliedCallsKept)
+    (led : CallPlacesLed) (transfer : Returns.SuppliedTableTransfer)
     (resolve : Returns.WrittenPartsResolve) (lengths : Returns.LengthsFollowed)
     (store : ReturnsKeepStore)
     (guarantees : ReturnsGiveGuarantees) (windows : CallsHoldWindows) (back : CallsWriteBack)
@@ -397,7 +397,7 @@ theorem entriesAndReturns (ways : WaysKept) (references : ReferencesSelect) (pas
     (fun n later sub => (rows covered formed typed others R w permits src env start received h free n later (soFar_before so sub)).calls)
     (entries passed apart covered formed typed others rows ways references reads R w permits src env start received h free m prior
       so)
-    (store frames reach led transfer supplied resolve lengths passed apart (entered passed apart) writes covered
+    (store frames reach led transfer resolve lengths passed apart (entered passed apart) writes covered
       formed typed others rows ways references reads R w permits src env start received h free m prior so)
     (guarantees returnedReferencesValid suppliedReads closed inPlace parts windows back writes covered formed typed others rows ways
       references reads R w permits src env start received h free m prior so)

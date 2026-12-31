@@ -6,6 +6,7 @@ public import Whitefoot.SuppliedSites
 public import Whitefoot.StateProof.SuppliedComparison
 public import Whitefoot.CallRuns
 public import Whitefoot.DescribeStatements.SuppliedOperands
+public import Whitefoot.DescribeStatements.SuppliedTables
 public import Whitefoot.Unlaunched
 public import Whitefoot.PartReadsListed
 public import Whitefoot.SafetyPremises.Calls
@@ -276,6 +277,8 @@ The last seven are of the functions with no source body
 state and the trusted base agree on the declaration, and on the postconditions and the places written with
 the arguments passed (#2169); `tableRows` (#2303), `keeps` and `guards` (#2302), what
 a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2303).
+`suppliedTables` says what the store after a library call takes of the declarations, the linked rows and
+the operation table (`SuppliedTables.lean`; #2169, #2301 and #2303).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
@@ -365,6 +368,7 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   declarations : DeclarationsAgree R src
   hostArguments : HostArgumentsAgree R src env start
   tableRows : TableRowsFollowed R src env start
+  suppliedTables : DescribeProof.Returns.SuppliedTables R src env start
   closes : ClosesHandBackState R src env start received
   closeTypes : CloseHandleTyped w src env start received
   keeps : SuppliedKeepsParameters R src env start

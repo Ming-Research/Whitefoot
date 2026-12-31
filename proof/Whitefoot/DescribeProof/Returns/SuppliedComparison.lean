@@ -151,19 +151,6 @@ theorem declared_comparison {t : CallTarget} {sig : EntrySig (R.setting src)}
     rw [ctx]
     exact clauses x ty mem k kind
 
-/-- #2169 reads both contexts from the same declaration. Membership
-of invariant positions alone does not identify the ordered clauses. -/
-def SuppliedContexts (R : Reader) (src : SourceProgram) : Prop :=
-  ∀ caller offset t entry sig ty written d,
-    (R.params src).target caller offset = some t → t.kind = .supplied entry →
-    R.declaration src t.name = some (sig, ty, written) →
-    (R.stateParams src).declared t.name = some d → sig.ctx = d.ctx
-
-/-- #2169 reads the parameter modes of the selected close instance. -/
-def CloseModes (R : Reader) (src : SourceProgram) : Prop :=
-  ∀ caller offset t entry, (R.params src).target caller offset = some t →
-    t.kind = .supplied entry → t.closes = true → ∀ p ∈ t.params, p.2 = .owned
-
 /-- Keep the ordered bindings alongside the comparison of the caller's
 arguments so both parts of the return use the same activation. -/
 theorem supplied_apart (h : DescribePremises w permits src env start received)

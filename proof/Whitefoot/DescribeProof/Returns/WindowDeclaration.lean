@@ -16,9 +16,6 @@ open WindowRecords
 
 variable {σ : StateSetting} {info : CallInfo σ}
 
-def signatureRefs (ps : List (String × σ.Ty × Bool)) (base : Nat) : List (String × Nat) :=
-  (ps.zipIdx base).filterMap fun p => if p.1.2.2 then some (p.1.1, p.2) else none
-
 private theorem context_refs (ps : List (String × σ.Ty)) (base : Nat) :
     (ps.zipIdx base).filterMap (fun p =>
       if (σ.referent p.1.2).isSome then some (p.1.1, p.2) else none) =
@@ -57,19 +54,25 @@ private theorem parameter_names {ps : List (BoundaryParam Ty)} {xs : List (Strin
     cases eq
     simp only [List.map_cons, ih rest]
 
+/-- The caller's typed context has the reference positions of the signature
+it entered with. -/
+theorem context_positions {sig : EntrySig σ} (entered : info.sig.params = sig.params) :
+    info.ctx.params.zipIdx.filterMap (fun p =>
+      if (σ.referent p.1.2).isSome then some (p.1.1, p.2) else none) =
+      signatureRefs (σ := σ) sig.params 0 := by
+  rw [context_refs (σ := σ)]
+  change signatureRefs (σ := σ) info.sig.params 0 = _
+  rw [entered]
+
 /-- The declaration reads one type per boundary parameter. The signature
 zips these types with the actual modes, including interleaved values. -/
 theorem declared_ordinals {app : Prelude.Specialization} {d : DeclaredFn σ}
     {toTy : MT → Option σ.Ty} {sig : EntrySig σ}
     (declared : app.declared σ toTy = some d)
     (signature : sig.params = (app.fn.boundary.params.zip d.ctx.params).map
-      fun (p, x, ty) => (x, ty, p.mode != .owned))
-    (entered : info.sig.params = sig.params) :
-    info.ctx.params.zipIdx.filterMap (fun p =>
-      if (σ.referent p.1.2).isSome then some (p.1.1, p.2) else none) = referenceOrdinals app := by
-  rw [context_refs (σ := σ)]
-  change signatureRefs (σ := σ) info.sig.params 0 = _
-  rw [entered, signature]
+      fun (p, x, ty) => (x, ty, p.mode != .owned)) :
+    signatureRefs (σ := σ) sig.params 0 = referenceOrdinals app := by
+  rw [signature]
   unfold referenceOrdinals
   apply boundary_refs (σ := σ)
   unfold Prelude.Specialization.declared at declared

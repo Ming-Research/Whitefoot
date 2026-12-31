@@ -30,17 +30,7 @@ def Controls (R : Reader) (src : SourceProgram) : Prop :=
     (∃ next, PrivateControl a next ctl ∧ (R.layout src).supplied next = some fn) ∨
       ∃ rs, ctl = .ret rs
 
-/-- The code and point layout use the same instance. Only a definition
-with a second phase has to identify a continuation in the layout. -/
-def RowsFromSupply (R : Reader) (src : SourceProgram) : Prop :=
-  ∀ pt name, (R.layout src).supplied pt = some name →
-    ∃ tc inputs fn types consts entry next d row,
-      supply tc inputs fn types consts entry next = some (d : Definition SourcePt) ∧
-      (row = d.first ∨ d.after = some row) ∧
-      (∀ a, Code.rowAt (R.code src) pt a = row a) ∧
-      (d.after.isSome = true → (R.layout src).supplied next = some name)
-
-theorem RowsFromSupply.controls (rows : RowsFromSupply R src) : Controls R src := by
+theorem _root_.Kernel.DescribeProof.Returns.RowsFromSupply.controls (rows : RowsFromSupply R src) : Controls R src := by
   intro pt name a reach store out events ctl marked ran
   obtain ⟨_, _, _, _, _, _, next, _, _, built, which, same, resume⟩ := rows pt name marked
   rw [same a] at ran

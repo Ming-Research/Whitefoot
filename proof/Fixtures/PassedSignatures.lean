@@ -113,6 +113,25 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
     tableRows := by
       intro _ _ _ f _ _ _ _ _ _ _ _ run
       cases (only.points f.point).symm.trans run.first
+    suppliedTables :=
+      { h.suppliedTables with
+        writes :=
+          { h.suppliedTables.writes with
+            contexts := by
+              intro caller offset _ _ _ _ _ _ target
+              cases (only.targets caller offset).symm.trans target
+            modes := by
+              intro caller offset _ _ target
+              cases (only.targets caller offset).symm.trans target
+            rows := by
+              intro p _ marked
+              cases (only.points p).symm.trans marked }
+        operations := by
+          intro p _ _ _ _ _ marked
+          cases (only.points p).symm.trans marked
+        evaluated := by
+          intro _ _ _ f _ _ _ _ _ _ _ _ run
+          cases (only.points f.point).symm.trans run.first }
     keeps := by
       intro _ _ _ f _ _ _ _ run
       cases (only.points f.point).symm.trans run.first

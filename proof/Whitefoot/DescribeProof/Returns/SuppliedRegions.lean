@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Returns.ComparedWrites
 public import Whitefoot.DescribeProof.Returns.Positions
 public import Whitefoot.DescribeProof.Returns.Written
 public import Whitefoot.ChapterSetting
+public import Whitefoot.DescribeStatements.SuppliedTables
 
 /-! # The caller's physical places for supplied writes -/
 
@@ -14,22 +15,10 @@ namespace Kernel.DescribeProof.Returns
 
 open StateProof StateProof.CallWrites
 
-/-- Selecting a named window part uses the window's own descriptor. -/
-def WindowSlotsFixed (σ : StateSetting) : Prop :=
-  ∀ ty a part i j, σ.rowSlots ty a (.window part) i = σ.rowSlots ty a (.window part) j
-
 theorem chapter_window_slots (I : ChapterInput) : WindowSlotsFixed I.chapterSetting := by
   intro ty a part i j
   change I.rowSlots ty a (.window part) i = I.rowSlots ty a (.window part) j
   cases ty <;> rfl
-
-/-- The shapes of writes in the supplied boundaries. For a single
-slot the operation must have a table row, so it is not widened. -/
-inductive SuppliedRegion (op : Option String) : RowRegion → Prop where
-  | whole : SuppliedRegion op { path := [] }
-  | measure (x : String) : SuppliedRegion op { path := [], selection := .measure x }
-  | window (part : String) (precise : op.isSome = true ∨ reachedPart part = part) :
-      SuppliedRegion op { path := [], selection := .window part }
 
 variable {σ : StateSetting} {info : CallInfo σ} {name r : String} {row region : RowRegion}
 

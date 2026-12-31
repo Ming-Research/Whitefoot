@@ -15,8 +15,9 @@ public import Whitefoot.OwnProofs.CallWrites
 `ReturnsKeepStore` and the statements it takes that no work has proved.
 Each speaks of one call that ran a body and returned (`BodyReturn`).
 
-- `SuppliedCallsKept` and `SuppliedTableTransfer` (#2274): a call of a
-  definition the build supplies.
+- `SuppliedTableTransfer` (#2274): the table row of a call of a definition
+  the build supplies. `suppliedCallsKept` (`SuppliedSteps.lean`) proves the
+  other statement on such a call, `SuppliedCallsKept`.
 - `WrittenPartsResolve`: each entry the call writes selects places in the
   store and in the version, and the two lists are the same.
 - `LengthsFollowed`: a slot that a reference passed goes through is lost
@@ -342,7 +343,7 @@ that executed the return row. The statements before those are what the
 proof takes that no work has proved. -/
 def ReturnsKeepStore : Prop :=
   FramesAgree → ParametersReachStorage → CallPlacesLed →
-  SuppliedTableTransfer → SuppliedCallsKept → WrittenPartsResolve → LengthsFollowed →
+  SuppliedTableTransfer → WrittenPartsResolve → LengthsFollowed →
   RowsPassArguments → EntryArgumentsApart →
     (BeforeReads fun R src env start m _ => SuppliedEntered (R := R) src env start m) →
     OfCalls ReturnKeepsStore

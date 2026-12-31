@@ -16,10 +16,10 @@ open DescribeProof.Returns WindowRecords
 theorem chapterInput_comparison (g : Given) (src : SourceProgram) (prm : RowParams) :
     let b := builtOf g src
     let I := chapterInput b (outerOf b) prm
-    WindowSlotsFixed I.chapterSetting ∧ RecordRows I.chapterSetting ∧
+    WindowSlotsFixed I.chapterSetting ∧ RecordRows I.chapterSetting ∧ WindowResultsShaped I.chapterSetting ∧
       WindowComparisonLaw I.chapterSetting (ChapterOperands I) := by
   intro _ I
-  exact ⟨chapter_window_slots I, chapterInput_records g src prm, chapter_comparison I⟩
+  exact ⟨chapter_window_slots I, chapterInput_records g src prm, (chapter_comparison I).shapes, chapter_comparison I⟩
 
 /-- The same lookup identifies both the region's declaration and
 whether a window selector is evaluated at a table call. -/
@@ -119,6 +119,34 @@ theorem selected_application (g : Given) (src : SourceProgram) (prm : RowParams)
   rw [found]
   rfl
 
+/-- The exact form of `SuppliedTables.operations` at the program reader. -/
+theorem chapterInput_operation (g : Given) (src : SourceProgram) (prm : RowParams) (fn op : String) :
+    let b := builtOf g src
+    let o := outerOf b
+    let I := chapterInput b o prm
+    let σ := I.chapterSetting
+    ∀ (sig : EntrySig σ) (ty : MT) (written : List MT), σ.rowOp fn = some op →
+      declarationOf? b o σ some fn = some (sig, ty, written) → SuppliedOperation σ fn op sig := by
+  intro b o I σ sig ty written selected decl
+  change (o.app? fn).bind (fun (a, s) => operationOf b.relationInput.cells a s) = some op at selected
+  obtain ⟨⟨a, s⟩, found, read⟩ := Option.bind_eq_some_iff.mp selected
+  obtain ⟨outside, ⟨i, key⟩, z, built, same⟩ := suppliedApplication (g := g) (src := src) found
+  have callable : b.callable? fn = none := outside
+  simp only [declarationOf?, callable] at decl
+  obtain ⟨pair, lookup, rest⟩ := Option.bind_eq_some_iff.mp decl
+  obtain rfl := Option.some.inj (lookup.symm.trans found)
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨entry, signed, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨_, _, rest⟩ := Option.bind_eq_some_iff.mp rest
+  obtain ⟨_, _, eq⟩ := Option.bind_eq_some_iff.mp rest
+  cases eq
+  obtain ⟨d, declared, _, params, ranges⟩ := suppliedSignature_parts signed
+  refine supplied_operation (application := a) (app := s) key built same read ?_ declared params ranges
+  change ((o.app? fn).map fun x => windowParams x.2).getD [] = referenceOrdinals s
+  rw [found]
+  rfl
+
+#print axioms chapterInput_operation
 #print axioms selected_application
 #print axioms supplied_context
 #print axioms chapterInput_comparison

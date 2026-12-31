@@ -115,7 +115,7 @@ theorem supplied_kept {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     (selects : SelectsReferences R src env start b.made b.earlier)
     (entries : EveryDescribed EntryComparedApart)
     (contexts : SuppliedContexts R src) (modes : CloseModes R src)
-    (rows : SuppliedInput.RowsFromSupply R src)
+    (rows : RowsFromSupply R src)
     (slots : WindowSlotsFixed (R.setting src))
     (shapes : ∀ pt, (R.layout src).supplied pt = some b.info.callee →
       ∀ x r, (x, r) ∈ (R.setting src).rowWrites b.info.callee →
@@ -129,24 +129,12 @@ theorem supplied_kept {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     fun _ edit => edit.2.1, input.kept h free so rows.controls,
     input.listed h signed.entered.formed slots (shapes _ input.run.first) well⟩
 
-/-- Projections of the static declarations (#2169), linked rows (#2301)
-and chapter setting used by the return proof. None depends on the
-execution prefix, the edit set or a choice of valuation. -/
-structure SuppliedWriteReading (R : Reader) (src : SourceProgram) : Prop where
-  contexts : SuppliedContexts R src
-  modes : CloseModes R src
-  rows : SuppliedInput.RowsFromSupply R src
-  slots : WindowSlotsFixed (R.setting src)
-  regions : ∀ pt name, (R.layout src).supplied pt = some name →
-    ∀ x r, (x, r) ∈ (R.setting src).rowWrites name → SuppliedRegion ((R.setting src).rowOp name) r
-
 /-- Apply the argument and reference proofs at the actual caller, and
 the separation proof at the successor found by the entry inversion. -/
-theorem supplied_kept_at_returns :
-    AtBodyReturns (fun {R src m prior} (b : BodyReturn R src m prior) =>
-      SuppliedWriteReading R src → b.SuppliedKept) := by
+theorem suppliedCallsKept : SuppliedCallsKept := by
   intro _ _ _ passes apart _ _ covered formed typed others rows ways references
-    R w permits src env start received h free m prior so b reading
+    R w permits src env start received h free m prior so b
+  have reading := h.suppliedTables.writes
   have earlier := soFar_before so b.row.before
   exact supplied_kept h covered free so b
     (passes covered formed typed others rows R w permits src env start received h free _ _ earlier)
@@ -154,5 +142,7 @@ theorem supplied_kept_at_returns :
     (apart passes covered formed typed others rows ways references)
     reading.contexts reading.modes reading.rows reading.slots
     (fun pt => reading.regions pt b.info.callee)
+
+#print axioms suppliedCallsKept
 
 end Kernel.DescribeProof.Returns

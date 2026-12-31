@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.StateCode
 public import Whitefoot.ChapterSettingProof.Stored
+public import Whitefoot.DescribeStatements.SuppliedTables
 
 /-! # Evaluation and output count for retained windows -/
 
@@ -9,12 +10,6 @@ public import Whitefoot.ChapterSettingProof.Stored
 
 
 namespace Kernel.DescribeProof.Returns
-
-/-- Additional evidence for a retained-window operation. Use this with
-the original row check at the same entry and return. -/
-def completeWindows (σ : StateSetting) (op : String) (before : Store)
-    (params : List (RootEntry σ.toRelSetting)) : Bool :=
-  (storeGives σ op before params).any fun out => out.1.length == (windowPlaces params).length
 
 theorem window_outputs {σ : StateSetting} {name op : String} {before after : Store}
     {params : List (RootEntry σ.toRelSetting)} {result : RootEntry σ.toRelSetting}

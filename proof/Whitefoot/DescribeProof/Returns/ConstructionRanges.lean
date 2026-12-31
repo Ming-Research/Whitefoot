@@ -87,34 +87,24 @@ private theorem range_binding {p : BoundaryParam Ty} (mode : p.mode = .rangeRef)
 
 /-- Apply the range lookup used by the supplied signature to the
 same boundary and parameter order as the declaration. -/
-theorem construction_ranges {σ : StateSetting} {info : CallInfo σ} {sig : EntrySig σ}
+theorem construction_ranges {σ : StateSetting} {sig : EntrySig σ}
     {name : String} {ts : List Ty} {cs : List CArg} {tc : TypeCells Ty} {result : Ty}
     {run : List Held → Row Unit} {inv : Inventory} {ctx : List Bound} {app : Specialization}
     (built : specializationOf name ts cs inv ctx = some app)
     (found : construction tc name ts cs result = some run)
-    (entered : info.sig.params = sig.params)
-    (positions : info.ctx.params.zipIdx.filterMap (fun p =>
-      if (σ.referent p.1.2).isSome then some (p.1.1, p.2) else none) = referenceOrdinals app)
+    (positions : signatureRefs (σ := σ) sig.params 0 = referenceOrdinals app)
     (ranges : sig.ranges = app.fn.boundary.params.filterMap constructionRangeBinding) :
-    ∀ x ty, (x, ty, true) ∈ sig.params →
-      name = "box_segments_filled" ∧ ∃ mode, sig.ranges.lookup x = some mode := by
-  intro x ty mem
-  rw [← entered] at mem
-  change (x, ty, true) ∈ info.ctx.params.map (fun (n, t) => (n, t, (σ.referent t).isSome)) at mem
-  obtain ⟨⟨y, t⟩, member, eq⟩ := List.mem_map.mp mem
-  simp only [Prod.mk.injEq] at eq
-  obtain ⟨nameEq, typeEq, isRef⟩ := eq
-  subst x ty
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp member
+    ∀ x ty, (x, ty, true) ∈ sig.params → ∃ mode, sig.ranges.lookup x = some mode := by
+  intro y ty mem
+  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp mem
   have ordinal : (y, i) ∈ referenceOrdinals app := by
     rw [← positions]
-    exact List.mem_filterMap.mpr ⟨((y, t), i), List.mk_mem_zipIdx_iff_getElem?.mpr hi, by simp [isRef]⟩
+    exact List.mem_filterMap.mpr ⟨((y, ty, true), i), List.mk_mem_zipIdx_iff_getElem?.mpr hi, rfl⟩
   obtain ⟨⟨p, j⟩, index, hit⟩ := List.mem_filterMap.mp ordinal
   have hp := List.mem_of_getElem? (List.mk_mem_zipIdx_iff_getElem?.mp index)
   have ref : p.mode ≠ .owned := by intro owned; simp [owned] at hit
-  obtain ⟨operation, mode⟩ := construction_modes built (construction_name found) p hp ref
+  obtain ⟨_, mode⟩ := construction_modes built (construction_name found) p hp ref
   have named : p.name = y := by simpa [mode] using congrArg (Option.map Prod.fst) hit
-  refine ⟨operation, ?_⟩
   rw [ranges, ← named]
   apply Option.isSome_iff_exists.mp
   obtain ⟨m, hitMode⟩ := range_binding mode

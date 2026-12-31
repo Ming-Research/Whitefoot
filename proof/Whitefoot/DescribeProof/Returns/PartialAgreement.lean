@@ -69,7 +69,7 @@ private theorem held_positions (formed : info.formedIn st = true)
 
 /-- At an actual call the caller's write cuts identify each selected
 window. The surrounding root can still differ outside those cuts. -/
-theorem retained_agreement (law : WindowComparisonLaw σ related)
+theorem retained_agreement (shaped : WindowResultsShaped σ)
     (selected : σ.rowOp info.callee = some op)
     (found : windowRows.find? (·.op.spelling == op) = some row)
     (values : WindowValues st info op v a.store)
@@ -86,7 +86,7 @@ theorem retained_agreement (law : WindowComparisonLaw σ related)
       ∀ w ∈ ws, w.shape.isSome = true := by
     intro ws x store
     obtain ⟨xs, _, answer⟩ := Option.bind_eq_some_iff.mp store
-    exact law.shapes op row found xs ws x answer
+    exact shaped op row found xs ws x answer
   have complete := (stores.complete op).trans executed
   obtain ⟨well, formed, args, initial, one⟩ := call
   have rooted := CallWriteApart.formed_roots formed
