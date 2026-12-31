@@ -25,7 +25,7 @@ variable {σ : StateSetting} {ty el target : σ.Ty} {s t : Store} {row : List Ro
   {r : String} {d : FormalReads} {e : RowEntry} {old new y : Owned} {z : Place}
   {keys : List Place} {cut tail : Path} {idx : String → Option Int} {path : SPath}
 
-private theorem fits_path (way : TypeLeads σ (tagsIn old) ty tail target)
+theorem fits_path (way : TypeLeads σ (tagsIn old) ty tail target)
     (present : (old.at? tail).isSome = true) (typed : σ.typed y target = true) :
     FitsPart σ ty old tail y := by
   have part := typed
@@ -36,7 +36,7 @@ private theorem fits_path (way : TypeLeads σ (tagsIn old) ty tail target)
     exact absurd (List.append_eq_nil_iff.mp eq.symm).1 (typeStep_ne_nil step)
   | cons => exact ⟨target, way, present, part⟩
 
-private theorem walk_reaches (laws : StateLaws σ) (base : σ.typed old ty = true)
+theorem walk_reaches (laws : StateLaws σ) (base : σ.typed old ty = true)
     (walk : walkPath σ idx old ty path = some (cut, el)) :
     old.unmapped cut = true ∧ Reaches old cut ∧ ∃ x, old.at? cut = some x ∧ σ.typed x el = true := by
   have clear : old.unmapped cut = true := by

@@ -4,6 +4,7 @@ import Whitefoot.DescribeProof.ReferentVersions.HeaderDeclarations
 import Whitefoot.DescribeProof.ReferentVersions.HeaderInputs
 import Whitefoot.DescribeProof.ReferentVersions.HeaderOrigins
 import Whitefoot.DescribeProof.ReferentVersions.HeaderStatements
+import Whitefoot.DescribeProof.ReferentVersions.OverlayPaths
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
 import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
 
@@ -119,6 +120,23 @@ example {T K : Type} {prog : Prog T K} {self : Boundary T K} {b : BodyView T}
 #print axioms AtFormals.stored_whole
 #print axioms HeaderCuts.of_parts
 #print axioms HeaderCuts.of_bare
+#print axioms CutAt.lands
+#print axioms overlay_changes
+
+-- A declared field covers the elements below it, also where the element
+-- is known only by a prefix. A declaration deeper than the listed place
+-- covers nothing, and neither does one that needs a position.
+example : PathAbove [.field "slots"] { path := [.field "slots", .index "*"] } :=
+  ⟨by simp, [.index "*"], rfl⟩
+
+example : PathAbove [.field "slots"] { path := [], above := some [.field "slots", .field "left"] } :=
+  ⟨by simp, [.field "left"], rfl⟩
+
+example : ¬ PathAbove [.field "pair", .field "left"] { path := [.field "pair"] } := fun path =>
+  absurd path.above.length_le (by simp [ChangedPlace.known])
+
+example : ¬ PathAbove [.index "i"] { path := [.index "*"] } := fun path =>
+  path.static "i" List.mem_cons_self
 
 open Kernel.StateProof
 
