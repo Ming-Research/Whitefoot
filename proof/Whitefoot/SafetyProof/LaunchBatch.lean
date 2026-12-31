@@ -133,19 +133,19 @@ end Kernel.MemberEntry
 namespace Kernel.MemberEntry
 open CallProof
 
-private theorem refFree {h : Held} (ref : h.targets.isSome = true) : h.handleList = [] := by
+private theorem refNoWork {h : Held} (ref : h.targets.isSome = true) : h.releaseWork = false := by
   cases h <;> first | rfl | simp [Held.targets] at ref
 
-private theorem argFree {prm : RowParams} {src : Source} {s : SourceSite} {pt : SourcePt}
+theorem argNoWork {prm : RowParams} {src : Source} {s : SourceSite} {pt : SourcePt}
     {act : ActId} {es : Launch.Entries SourcePt} (made : s.Launches prm src pt act es)
     (e : SourcePt × Launch.Args) (mem : e ∈ es) (x : String × Held) (hx : x ∈ e.2) :
-    x.2.handleList = [] := by
+    x.2.releaseWork = false := by
   obtain ⟨f, _, made⟩ := made
   cases form : s.form with
   | run =>
     simp only [form] at made
     obtain ⟨_, _, h⟩ := SourceCopies.mapM_ok_mem made e mem
-    exact refFree (siteMember_refs (SourcePt.refs_isRef _) h x hx)
+    exact refNoWork (siteMember_refs (SourcePt.refs_isRef _) h x hx)
   | loop | certified =>
     simp only [form] at made
     obtain ⟨pi, _, each⟩ := made
@@ -156,7 +156,16 @@ private theorem argFree {prm : RowParams} {src : Source} {s : SourceSite} {pt : 
     rcases List.mem_append.mp hx with hx | hx
     · obtain ⟨_, _, rfl⟩ := List.mem_map.mp hx
       rfl
-    · exact refFree (pt.refs_isRef x hx)
+    · exact refNoWork (pt.refs_isRef x hx)
+
+private theorem refFree {h : Held} (ref : h.targets.isSome = true) : h.handleList = [] :=
+  HandleCount.no_held_handles (refNoWork ref)
+
+private theorem argFree {prm : RowParams} {src : Source} {s : SourceSite} {pt : SourcePt}
+    {act : ActId} {es : Launch.Entries SourcePt} (made : s.Launches prm src pt act es)
+    (e : SourcePt × Launch.Args) (mem : e ∈ es) (x : String × Held) (hx : x ∈ e.2) :
+    x.2.handleList = [] :=
+  HandleCount.no_held_handles (argNoWork made e mem x hx)
 
 variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat}
   {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
