@@ -223,11 +223,7 @@ def Specialization.declared (app : Specialization) (σ : StateSetting)
   let consts := app.consts.flatMap fun a => (constTerm a).names
   return declaredAt σ app.contract app.fn.name b.supplied params resultTy written consts
 
-/-- Project a supplied declaration in written order. The site uses both
-categories, the state transfer just the writes. A selector we cannot read
-leaves the entire requested projection unresolved. -/
-def projectedRow (row : EffRow) : Option (List (Bool × String × RowRegion)) :=
-  row.mapM fun e => do
+def projectedEntry (e : Entry) : Option (Bool × String × RowRegion) := do
     let selection ← match e.steps with
       | [] => some SRowSelection.whole
       | [.measure x] => some (.measure x)
@@ -237,6 +233,42 @@ def projectedRow (row : EffRow) : Option (List (Bool × String × RowRegion)) :=
       | [.part .free] => some (.window "free")
       | _ => none
     return (e.cat == .writes, e.root, { path := [], selection })
+
+/-- Project a supplied declaration in written order. The site uses both
+categories, the state transfer just the writes. A selector we cannot read
+leaves the entire requested projection unresolved. -/
+def projectedRow (row : EffRow) : Option (List (Bool × String × RowRegion)) :=
+  row.mapM projectedEntry
+
+/-- In a projected library declaration, a group cannot supply an indexed
+or ranged continuation. This concerns the declaration before substitution,
+so it places no restriction on the path of an actual operand. -/
+theorem projectedRow_short {row : EffRow} {out : List (Bool × String × RowRegion)}
+    (ok : projectedRow row = some out) {e : Entry} (mem : e ∈ row) : e.steps.length ≤ 1 := by
+  unfold projectedRow at ok
+  induction row generalizing out with
+  | nil => cases mem
+  | cons x xs ih =>
+    rw [List.mapM_cons] at ok
+    cases hx : projectedEntry x with
+    | none => rw [hx] at ok; cases ok
+    | some v =>
+      rcases List.mem_cons.mp mem with eq | tail
+      · subst x
+        cases steps : e.steps with
+        | nil => decide
+        | cons a rest =>
+          cases rest with
+          | nil => simp
+          | cons b more =>
+            unfold projectedEntry at hx
+            rw [steps] at hx
+            cases a
+            case part p => cases p <;> contradiction
+            all_goals contradiction
+      · cases hs : xs.mapM projectedEntry with
+        | none => rw [hx, hs] at ok; cases ok
+        | some ys => exact ih hs tail
 
 def regionsOf (row : EffRow) (keep : Cat → Bool) : Option (List (String × RowRegion)) :=
   (projectedRow (row.filter fun e => keep e.cat)).map (·.map Prod.snd)

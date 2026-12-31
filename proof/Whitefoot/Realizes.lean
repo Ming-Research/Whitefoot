@@ -944,11 +944,14 @@ def namesFormed (prog : OwnProgram Ty) : Bool :=
         b.nodes.flatMap (·.evs.flatMap Ev.names)).all
         fun x => !machineName x
 
-/-- Whether a place's last step forms a range reference [REF-4]: a range, a
-page, a segment or the selector `all`. -/
+/-- Whether a place's last step selects a run of elements whose type is still
+the base's (`stepTy`): a range, a page, a segment or the selector `all`, each of
+which forms a range reference [REF-4], or a window's part `filled` or `free`,
+which only a row names [TYPE-10]. -/
 def RPlace.formsRange (p : RPlace Ty) : Bool :=
   match p.steps.getLast? with
-  | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _) => true
+  | some (.range ..) | some (.page ..) | some (.segment ..) | some (.segAll _)
+  | some (.part _ .filled) | some (.part _ .free) => true
   | _ => false
 
 /-- The element type for a reference holding selected elements [TYPE-7,

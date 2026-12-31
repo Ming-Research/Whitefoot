@@ -8648,6 +8648,55 @@ def at' (i : Nat) : Place := (pl "xs").below [Layout.slots, i]
 #guard places env segments T.wordStorage (.segment "k") == some [at' 2, at' 3]
 #guard places env segments T.wordStorage .all == some [at' 0, at' 1, at' 2, at' 3]
 
+-- A second index is relative to the run. On an array of arrays it selects
+-- a complete row, even though indexing each row would also be well typed.
+private def rows : Owned := .fullArray [arrV [1, 2], arrV [3, 4], arrV [5, 6]]
+private def gridTy := T.arr (T.arr u64)
+private def rowAt : RowRegion :=
+  { path := [], selection := .interval "lo" "hi", suffix := [.index "k"] }
+
+private def relative (k : Nat) : Bool :=
+  let idx := fun (s : String) => match s with
+    | "lo" => some (1 : Int)
+    | "hi" => some 3
+    | "k" => some (Int.ofNat k)
+    | _ => none
+  let observed := RowRegion.places cx rowAt idx gridTy (.ref (pl "xs")) (some rows)
+  let store := storeOf [("xs", .owned rows)]
+  let walk := selStep arrayCells (fun s => if s == 0 then 1 else 3) store (.one (pl "xs")) (.range gridTy 0 1)
+  let selected := walk.bind fun run => selStep arrayCells (fun _ => k) store run (.index gridTy 2)
+  let expected := if k < 2 then [at' (1 + k)] else []
+  observed == some expected && selected.map Sel.places == (if k < 2 then some expected else none)
+
+#guard [0, 1, 2].all relative
+
+#guard RowRegion.places env { path := [], selection := .segment "i", suffix := [.index "j"] }
+  (fun x => if x == "i" then some 1 else if x == "j" then some 0 else none)
+  T.wordStorage (.ref (pl "xs")) (some segments) == some [at' 2]
+
+-- Substitution preserves which dimension the offset selects. Coverage of
+-- successive removals and appends is a separate question [WIN-2].
+private def windowCall : CallInfo cx :=
+  { callee := "edit", values := [("k", "zero")], refs := [("w", "actual")],
+    contract := { params := ["w", "k"], result := "done", requires := [], ensures := [] },
+    result := "out", resultTy := u64, site := "call edit" }
+
+#guard ["last", "filled", "next", "free"].all fun part =>
+  let entry : RowRegion := { path := [], selection := .window part, suffix := [.index "k"] }
+  windowCall.actualWrite id ("w", entry) ==
+    some ("actual", { entry with suffix := [.index "zero"] })
+
+private def firstBelow (part : WinPart) : Option (List Place) := do
+  let cells := { arrayCells with window := fun t => t == gridTy }
+  let store := storeOf [("xs", .owned rows)]
+  let take := selStep cells (fun _ => 0) store
+  let base ← take (.one (pl "xs")) (.part gridTy part)
+  let ty := if part == .last then T.arr u64 else gridTy
+  return (← take base (.index ty 0)).places
+
+#guard firstBelow .last == some [(at' 2).below [Layout.slots, 0]]
+#guard firstBelow .filled == some [at' 0]
+
 end RowStorage
 
 /-! ## EdgeActsCovered: an atomic statement's state placed over another root

@@ -198,6 +198,24 @@ def matchesRecord (e : Example) (refs : List (String × Nat)) (writes : List (St
   read == some (refs, writes)
 
 #guard examples.all fun e => matchesRecord e (windowRefs e.op) (windowWrites e.op)
+
+-- Both transfers write the whole free group at the destination. A
+-- narrower declaration cannot account for that contribution, even at
+-- the same operand number and with the length entry still present.
+private def narrowerDestination (op : WinOp) (suffix : SPath) :=
+  (windowWrites op).map fun (x, r) =>
+    (x, if x == "destination" && r.selection == .window "free" then { r with suffix } else r)
+
+#guard [WinOp.append, .splitOff].all fun op => examples.any fun e =>
+  e.op == op &&
+    !matchesRecord e (windowRefs op) (narrowerDestination op [.index "i"])
+
+#guard [RStep.index "i", .range "lo" "hi"].all fun step =>
+  let whole : Entry := { cat := .writes, root := "destination", steps := [.part .free] }
+  let narrow := { whole with steps := whole.steps ++ [step] }
+  let access : PathAccess := ⟨true, ⟨.refParam whole.root, whole.steps⟩⟩
+  whole.states access && !narrow.states access &&
+    (Prelude.projectedRow [whole]).isSome && (Prelude.projectedRow [narrow]).isNone
 #guard examples.any fun e => e.op == .splitOff &&
   !matchesRecord e [("source", 2), ("destination", 0)] (windowWrites e.op)
 #guard examples.any fun e => e.op == .insertAt &&

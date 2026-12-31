@@ -57,6 +57,93 @@ theorem slots_get {sub : Subscript} {q z : Place} {h c lo hi i : Nat} :
   · rw [List.getElem?_eq_none (by simp; omega)]
     exact ⟨(nomatch ·), fun e => (lt e.1).elim⟩
 
+/-- A filled group's origin stays at zero. A slot lost from the earlier
+group would be one of the crossed slots, hence cannot cover this access. -/
+theorem filled_sees {q : Place} {t : T} {y : Sel}
+    (h : selStep tc val S (.one q) (.part t .filled) = some y)
+    (al : StorageAlike tc E S Tch q (.part t .filled))
+    (nt : ∀ z, Tch z → z.covers d = false) :
+    ∃ y', selStep tc val E (.one q) (.part t .filled) = some y' ∧ Sees d y y' := by
+  simp only [selStep] at h
+  obtain ⟨⟨n, hd, c⟩, hD, hs⟩ := Option.map_eq_some_iff.mp h
+  obtain ⟨n', hE, cross⟩ := al.words t rfl n hd c hD
+  dsimp only at hs
+  subst hs
+  refine ⟨.elems q.run (slotPlaces (tc.subscript t) q hd c (offsets 0 n')), ?_,
+    rfl, (nomatch ·), ?_⟩
+  · simp only [selStep, hE]
+    rfl
+  · intro i z hz cov
+    obtain ⟨lt, rfl⟩ := slots_get.mp hz
+    refine slots_get.mpr ⟨?_, rfl⟩
+    rcases Nat.lt_or_ge i n' with small | past
+    · omega
+    have hit := nt _ (cross (i + 0) (by omega) (by omega))
+    rw [cov] at hit
+    cases hit
+
+/-- Compare the particular free slot used by a continuation. Even when
+the position changes, the physical slot belongs to the earlier group.
+Membership at the adjusted offset does not authorize the declared index. -/
+theorem free_slot_back {q z : Place} {t : T} {n hd c i : Nat}
+    (hD : descriptor S q = some (n, hd, c))
+    (al : StorageAlike tc E S Tch q (.part t .free))
+    (nt : ∀ w, Tch w → w.covers d = false)
+    (hz : (slotPlaces (tc.subscript t) q hd c (offsets n c))[i]? = some z)
+    (cov : z.covers d = true) :
+    ∃ n', descriptor E q = some (n', hd, c) ∧
+      let earlier := slotPlaces (tc.subscript t) q hd c (offsets n' c)
+      earlier[i]? = some z ∨
+        (n ≠ n' ∧ earlier[i]? ≠ some z ∧ n' ≤ i + n ∧ earlier[i + n - n']? = some z) := by
+  obtain ⟨n', hE, cross⟩ := al.words t rfl n hd c hD
+  refine ⟨n', hE, ?_⟩
+  by_cases same : (slotPlaces (tc.subscript t) q hd c (offsets n' c))[i]? = some z
+  · exact .inl same
+  have diff : n ≠ n' := by
+    rintro rfl
+    exact same hz
+  obtain ⟨lt, rfl⟩ := slots_get.mp hz
+  have bound : n' ≤ i + n := by
+    apply Nat.le_of_not_gt
+    intro past
+    have hit := nt _ (cross (i + n) (by omega) (by omega))
+    rw [cov] at hit
+    cases hit
+  refine .inr ⟨diff, same, bound, slots_get.mpr ⟨by omega, ?_⟩⟩
+  rw [Nat.sub_add_cancel bound]
+
+/-- The branch requiring an access origin must identify a specific slot
+over the target, both positions and the failure at the original position.
+An origin change alone does not require this branch. -/
+theorem free_sees_or_displaced {q : Place} {t : T} {y : Sel}
+    (h : selStep tc val S (.one q) (.part t .free) = some y)
+    (al : StorageAlike tc E S Tch q (.part t .free))
+    (nt : ∀ z, Tch z → z.covers d = false) :
+    ∃ y', selStep tc val E (.one q) (.part t .free) = some y' ∧
+      (Sees d y y' ∨ ∃ n n' hd c i z, descriptor S q = some (n, hd, c) ∧
+        descriptor E q = some (n', hd, c) ∧ n ≠ n' ∧ y.places[i]? = some z ∧
+        z.covers d = true ∧ y'.places[i]? ≠ some z ∧ n' ≤ i + n ∧
+        y'.places[i + n - n']? = some z) := by
+  simp only [selStep] at h
+  obtain ⟨⟨n, hd, c⟩, hD, hs⟩ := Option.map_eq_some_iff.mp h
+  obtain ⟨n', hE, _⟩ := al.words t rfl n hd c hD
+  dsimp only at hs
+  subst hs
+  refine ⟨.elems q.run (slotPlaces (tc.subscript t) q hd c (offsets n' c)), ?_, ?_⟩
+  · simp only [selStep, hE]
+    rfl
+  apply Classical.byContradiction
+  intro neither
+  apply neither
+  refine .inl ⟨rfl, (nomatch ·), ?_⟩
+  intro i z hz cov
+  obtain ⟨m, hm, casesAt⟩ := free_slot_back (i := i) hD al nt hz cov
+  rw [hE] at hm
+  cases hm
+  rcases casesAt with same | ⟨diff, miss, bound, shifted⟩
+  · exact same
+  · exact (neither (.inr ⟨_, _, _, _, i, z, hD, hE, diff, hz, cov, miss, bound, shifted⟩)).elim
+
 /-- A step from one storage that selects alike, no part of a window, selects in
 the earlier store what it does in the later one over `d`. -/
 theorem one_sees {q : Place} {a : StepR T} {y : Sel} (h : selStep tc val S (.one q) a = some y) (nd : a ≠ .deref)

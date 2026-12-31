@@ -91,6 +91,24 @@ def linkedDecl (fn : Fn Ty RelClause) (contract : Contract) (operation : Option 
            results := b.results, waits := b.waits, effects, contract, operation, consts,
            hostName := if fn.host then some fn.name else none }
 
+/-- A declaration accounting for a linked operation's contribution can
+extend the operand by at most one step. In particular a write below
+`free` cannot account for the operation's whole-group write. -/
+theorem linkedDecl_prefix {fn : Fn Ty RelClause} {contract : Contract} {op : Option String}
+    {consts : List String} {decl : LinkedDecl} {e : Entry}
+    (linked : linkedDecl fn contract op consts = some decl) (mem : e ∈ fn.boundary.row)
+    (args : List CallArg) {operand path : List RStep}
+    (pre : path <+: operand ++ e.steps.map (substStep fn.boundary args)) :
+    path.length ≤ operand.length + 1 := by
+  cases proj : projectedRow fn.boundary.row with
+  | none =>
+    simp [linkedDecl, proj] at linked
+  | some effects =>
+    have bound := projectedRow_short proj mem
+    have le := pre.length_le
+    rw [List.length_append, List.length_map] at le
+    exact Nat.le_trans le (Nat.add_le_add_left bound _)
+
 /-- The declarations of this linked source by instance name. A host
 contract with clauses needs the original block from its declaration.
 Leaving a declaration out denies its call a site. -/
