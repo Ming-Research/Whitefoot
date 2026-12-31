@@ -141,6 +141,7 @@ The parts of a divided file, and the slow part's place in it:
 | Fixtures/DescriptorPrograms | `Programs`; the slow proof in the file itself |
 | Fixtures/MemberProbe | `Programs`; the two long runs in the file itself |
 | OwnProofs/Interface | the obligations for each kind of step in `OwnProofs/StepObligations` |
+| SourceRowsProof | `Operands`, the lemmas on operands and bindings; the slow proofs about whole rows in the file itself |
 | Joins, RowCreate, ConsumeKeeps, RowLastBinding, OtherSteps, DescribeProof/History | the lemmas on what one more event changes of a history, from all six, in `Interface/PushedEvents` |
 
 Every importer names the part it uses. So do the importers of
@@ -150,17 +151,20 @@ lists. `StateCode`, `OwnStatements`, `RowProgress`, `CutRowChecks`,
 did not use, and the files below them import what they had through it.
 `ValidityDigestProof` used only the lemmas now in `PushedEvents`, and through its
 import of `DescribeProof/History` the chapters' setting depended on the
-obligations of the steps. It no longer does.
+obligations of the steps. It no longer does. `ConcurrencyProof/CalleeEntries`, and
+`FlowRows` through it, now import only the operand lemmas of `SourceRowsProof`.
 
 ### The weights of the parts
 
 No build recorded the parts. Each whole file and each part was compiled alone,
 twice, in one hosted job
-([53011191947](https://github.com/Ming-Research/Whitefoot/actions/runs/53011191947));
+([53011191947](https://github.com/Ming-Research/Whitefoot/actions/runs/53011191947);
+for SourceRowsProof and `PushedEvents`
+[53026824839](https://github.com/Ming-Research/Whitefoot/actions/runs/53026824839));
 the shorter time counts. A part weighs the whole file's recorded seconds times
 its own time over the whole file's. `lean-import-times-divided.txt` holds the
 result, which takes the place of the first file's lines for the same modules.
-`PushedEvents`, 260 lines of quick lemmas, was not timed and weighs the least, 1 s.
+`PushedEvents` comes from six files and weighs what it took alone, 1.0 s.
 
 | File | Recorded (s) | Alone (s) | Parts alone (s) |
 | --- | ---: | ---: | --- |
@@ -169,55 +173,91 @@ result, which takes the place of the first file's lines for the same modules.
 | Fixtures/DescriptorPrograms | 138.6 | 41.2 | Programs 2.8, itself 39.7 |
 | Fixtures/MemberProbe | 120.9 | 45.3 | Programs 2.4, itself 39.4 |
 | OwnProofs/Interface | 5.3 | 3.1 | itself 2.9, StepObligations 0.7 |
+| SourceRowsProof | 51.2 | 30.7 | Operands 3.4, itself 27.8 |
 
 ### The longest chain
 
-It is 701.3 s before, on `56e1eb489a` and on main `d91b06f8f1`, which the divided
-tree contains, and 531.3 s after. It now runs through `RowReasons` and
-`DescriptorPrograms` to `Review2424Third`. Without the division of `MemberProbe`
-the chain would run through `MemberProbe` and `NestedSites`, 541.6 s. The next
-chain ends in `SiteCertificates`, one `#eval`, at 530.4 s, so dividing more
-proofs of the model alone would gain less than 1 s.
+| Tree | Before (s) | After (s) |
+| --- | ---: | ---: |
+| `56e1eb489a`, the tables above | 701.3 | not divided |
+| Main `d91b06f8f1` | 701.3 | 531.3 |
+| Main `0581f0a0f3` | 701.3 | 549.3 |
+
+On `d91b06f8f1` it runs through `RowReasons` and `DescriptorPrograms` to
+`Review2424Third`. Without the division of `MemberProbe` the chain would run
+through `MemberProbe` and `NestedSites`, 541.6 s. The next chain ends in
+`SiteCertificates`, one `#eval`, at 530.4 s, so dividing more proofs of the model
+alone would have gained less than 1 s there.
+
+`0581f0a0f3` has a new line of files on the outer references, 18 of them one
+after the other behind `ConcurrencyProof/FlowRows`, which weighs 334.9 s. The chain
+through them was 594.9 s before `SourceRowsProof`, which stood in front of
+`FlowRows`, was divided. `FlowRows` is mostly one proof by cases, so no move of
+whole declarations shortens it; dividing that proof would.
 
 These are sums of the recorded and scaled seconds above, a lower bound under the
-limits given with the method, not a measured build.
+limits given with the method, not a measured build. A file no build recorded, as
+those 18, weighs the median, 2.2 s.
 
 ### The reach
 
-Before is main `d91b06f8f1`, which has 90 modules more than the tree of the
-tables above.
+Before is main `0581f0a0f3`, 191 modules more than the tree of the tables above.
 
 | Module | Before | After |
 | --- | ---: | ---: |
-| StateCode | 3,056 | 3,060 |
-| Realizes | 3,495 | 3,353 |
-| Rows | 3,168 | 2,596 |
-| State | 3,075 | 3,079 |
-| OwnProofs/StackOrder | 2,251 | 2,215 |
-| OwnProofs/Interface | 2,743 | 2,732, and StepObligations 1,304 |
-| RowReasons | 1,542 | Defs 1,443, Sites 1,419, Operands 1,016, Rows 1,015, itself 1,014 |
+| StateCode | 3,150 | 3,155 |
+| Realizes | 3,596 | 3,454 |
+| Rows | 3,269 | 2,689 |
+| State | 3,169 | 3,174 |
+| OwnProofs/StackOrder | 2,346 | 2,309 |
+| OwnProofs/Interface | 2,843 | 2,831, and StepObligations 1,383 |
+| RowReasons | 1,611 | Defs 1,511, Sites 1,482, Operands 1,077, Rows 1,076, itself 1,075 |
+| SourceRowsProof | 1,808 | Operands 1,726, itself 1,723 |
 | ReadProgram/Parallel | 58 | Defs 60, itself 44, Entry 4 |
 | Fixtures/DescriptorPrograms | 11 | Programs 12, itself 5 |
-| Fixtures/MemberProbe | 41 | Programs 42, itself 3 |
-| DescribeProof/History | 1,196 | 1,093 |
-| DescribeStatements/Headers | 1,446 | 777 |
-| DescribeStatements/StartedCalls | 1,444 | 866 |
-| DescribeStatements/ClauseReads | 1,325 | 738 |
-| DescribeStatements/Entries | 1,324 | 664 |
-| DescribeStatements/Sites | 1,324 | 674 |
-| DescribeStatements/Objects | 1,324 | 719 |
-| RowActsStatements/Storage | 1,268 | 722 |
-| RowActsStatements/Forms | 1,271 | 756 |
-| RowActsStatements/WriteComposition | 1,265 | 160 |
-| SafetyPremises | 11 | 11 |
+| Fixtures/MemberProbe | 42 | Programs 43, itself 3 |
+| DescribeProof/History | 1,245 | 1,141 |
+| DescribeStatements/Headers | 1,495 | 823 |
+| DescribeStatements/StartedCalls | 1,493 | 912 |
+| DescribeStatements/ClauseReads | 1,374 | 784 |
+| DescribeStatements/Entries | 1,373 | 709 |
+| DescribeStatements/Sites | 1,373 | 719 |
+| DescribeStatements/Objects | 1,373 | 765 |
+| RowActsStatements/Storage | 1,314 | 769 |
+| RowActsStatements/Forms | 1,317 | 801 |
+| RowActsStatements/WriteComposition | 1,311 | 175 |
+| SafetyPremises | 14 | 14 |
 
-StateCode and State reach four modules more because the new files count
-separately.
-
-The counts grow with the model. On main `c8e9a648c2`, 43 modules later, Interface
-reaches 2,786 modules before and StepObligations 1,348 after, Headers 1,492
-before and 820 after; the longest chain is the same on both sides.
+StateCode and State reach five modules more because the new files count
+separately. The counts grow with the model: on main `d91b06f8f1`, 101 modules
+fewer, StepObligations reached 1,304 of Interface's 2,743 before, Headers 777 in
+place of 1,446, and Rows 2,596 in place of 3,168.
 
 ### Nothing but the place changed
 
-@CHECK@
+Two comparisons against main `0581f0a0f3` in
+[53026824839](https://github.com/Ming-Research/Whitefoot/actions/runs/53026824839)
+found no difference:
+
+- The lines of source, without module headers, imports, `namespace`, `section`,
+  `open` and `variable` lines, a file's introduction and the word `private`:
+  1,300,584 on both sides.
+- The name, kind, universe parameters and type of every declaration of the two
+  built libraries, and the value of each that is not a theorem: 142,211 on both
+  sides. Names that Lean makes, such as `match_1`, are numbered by file; they are
+  set apart and compared by content where a listed declaration uses them.
+
+`theorems`, `coverage` and `syntax` count the same on both sides there: 917 statements
+of which 795 are proved, 178 covered blocks and 5,476 judged cases.
+
+Five theorems of `RowReasons` are no longer `private`, since another part uses
+them: `placed_source`, `control_placed`, `readRefs_ends`, `siteRow_ends` and
+`ends_edge`. Nothing is renamed.
+
+The comparisons fail where they should. A changed statement
+([53011191903](https://github.com/Ming-Research/Whitefoot/actions/runs/53011191903))
+and a changed value of a definition
+([53011192011](https://github.com/Ming-Research/Whitefoot/actions/runs/53011192011))
+fail both; a removed `#guard`
+([53011192302](https://github.com/Ming-Research/Whitefoot/actions/runs/53011192302)),
+which leaves no declaration, fails the first.
