@@ -1,6 +1,8 @@
-import Whitefoot.LayoutWords
-import Whitefoot.LedPlaces
-import Whitefoot.Realizes
+module
+
+public import Whitefoot.LayoutWords
+public import Whitefoot.LedPlaces
+public import Whitefoot.Realizes
 
 /-!
 # The types of the setting that chapter 7's typed places have
@@ -15,6 +17,9 @@ reference parameters name [REF-4]. No place holds a run, and a run has no storag
 below which its elements lie, so the steps of its type are not those of the cells.
 `placeTy` therefore leaves the runs out, and `PlaceTypes.one` relates the two maps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

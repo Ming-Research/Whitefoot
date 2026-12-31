@@ -1,5 +1,7 @@
-import Whitefoot.ExpansionLimit
-import Whitefoot.TypeProof.Dependencies
+module
+
+public import Whitefoot.ExpansionLimit
+public import Whitefoot.TypeProof.Dependencies
 
 /-! # Statements about the limit on generic expansion
 
@@ -7,6 +9,9 @@ The search decides the limit for any graph. The later statements are about
 one module: what its input generates, what its verdict reads, and how a
 reader of its interface repeats the verdict. The last two join the limit to
 a unit's module checks. No statement bounds a whole program. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

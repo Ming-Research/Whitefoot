@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.Compose
-import Whitefoot.DescribeProof.MeasuredTrace
+module
+
+public import Whitefoot.DescribeProof.Compose
+public import Whitefoot.DescribeProof.MeasuredTrace
 
 /-! # Measured evidence at each ready occurrence in a source view -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 open StateProof ReadyArrivalsProof

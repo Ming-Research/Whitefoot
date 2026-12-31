@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.HandlePlaces
-import Whitefoot.ConcurrencyProof.HandleTurns
-import Whitefoot.ConcurrencyProof.StepKeeps
+module
+
+public import Whitefoot.ConcurrencyProof.HandlePlaces
+public import Whitefoot.ConcurrencyProof.HandleTurns
+public import Whitefoot.ConcurrencyProof.StepKeeps
 
 /-! # What a join takes comes before the uses of its step (#1950)
 
@@ -15,6 +17,9 @@ the witness happens before each of those (`join_then`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HolderOrder

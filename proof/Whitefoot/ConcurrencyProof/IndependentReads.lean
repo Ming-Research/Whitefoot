@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.ConcurrencyProof.StepKeeps
-import Whitefoot.ConcurrencyProof.StepSquare
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.WordAccess
+module
+
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.ConcurrencyProof.StepKeeps
+public import Whitefoot.ConcurrencyProof.StepSquare
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.WordAccess
 
 /-! # A step leaves in agreement what an independent step reads (#832)
 
@@ -30,6 +32,9 @@ step takes no host effect at a place where the host's termination has come
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.IndependentReads
 

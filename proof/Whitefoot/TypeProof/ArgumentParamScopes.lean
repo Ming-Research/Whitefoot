@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.ApplicationDirect
-import Whitefoot.TypeProof.ArgumentKinds
+module
+
+public import Whitefoot.TypeProof.ApplicationDirect
+public import Whitefoot.TypeProof.ArgumentKinds
 
 /-! # Parameters in the arguments a declaration writes
 
@@ -11,6 +13,9 @@ none, since its header is empty. A member read in its interface is
 renamed into the receiver, whose introduction gives one binder for
 each of the interface's parameters. A direct call compares its
 arguments with the callee's direct header. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

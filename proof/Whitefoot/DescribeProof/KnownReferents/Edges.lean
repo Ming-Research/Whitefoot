@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.KnownReferents.Code
-import Whitefoot.DescribeProof.KnownReferents.Destinations
-import Whitefoot.DescribeProof.KnownReferents.Expressions
-import Whitefoot.DescribeProof.KnownReferents.Places
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Code
+public import Whitefoot.DescribeProof.KnownReferents.Destinations
+public import Whitefoot.DescribeProof.KnownReferents.Expressions
+public import Whitefoot.DescribeProof.KnownReferents.Places
 
 /-!
 # The acts of an edge (part L8, #2193)
@@ -10,6 +12,9 @@ Scope exits follow the acts on an ordinary edge and the continuation on
 a call edge. Starts keep their argument acts separately. An edge that
 returns from the function keeps its roots for the postconditions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

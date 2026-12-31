@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.InvariantWalk
-import Whitefoot.ReadProgram.SignatureNames
+module
+
+public import Whitefoot.ReadProgram.InvariantWalk
+public import Whitefoot.ReadProgram.SignatureNames
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations.Transfer
 open ReadRecords DeliveryProof Ebnf

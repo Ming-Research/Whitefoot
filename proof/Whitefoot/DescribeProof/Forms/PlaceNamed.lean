@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.PlaceMatched
-import Whitefoot.DescribeProof.Expressions.EdgeTypes
-import Whitefoot.DescribeProof.RootTypes.Slots
+module
+
+public import Whitefoot.DescribeProof.Forms.PlaceMatched
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.RootTypes.Slots
 
 /-!
 # The type of the place a statement reads whole (part L8, #2122)
@@ -13,6 +15,9 @@ holds at a second row too, whose scrutinee moves a value the first row held: the
 slot has its type from the state (`HeldAt`), though no tree of the source names
 it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

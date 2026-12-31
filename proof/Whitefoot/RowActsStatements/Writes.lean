@@ -1,4 +1,9 @@
-import Whitefoot.RowActsStatements.Common
+module
+
+public import Whitefoot.RowActsStatements.Common
+
+@[expose] public section
+
 
 namespace Kernel
 

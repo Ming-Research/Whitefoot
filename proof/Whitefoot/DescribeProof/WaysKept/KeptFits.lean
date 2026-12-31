@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.DirectRuns
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.DescribeProof.WaysKept.Heads
-import Whitefoot.OwnProofs.PassedFits
+module
+
+public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.DescribeProof.WaysKept.Heads
+public import Whitefoot.OwnProofs.PassedFits
 
 /-!
 # What a call leaves where its caller's reference refers (#2136)
@@ -15,6 +17,9 @@ and none takes its value for good. The writes of the call lie under the targets
 of the references it passed (`Begun.holes`), whose values fit at its end, so the
 place's value fits its type at the end as at the call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WaysKept

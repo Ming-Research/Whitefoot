@@ -1,5 +1,7 @@
-import Whitefoot.SyntaxProof.Lowered
-import Whitefoot.SyntaxProof.TablesBits
+module
+
+public import Whitefoot.SyntaxProof.Lowered
+public import Whitefoot.SyntaxProof.TablesBits
 
 /-!
 # The model's tables below a closed table
@@ -12,6 +14,9 @@ computation settles within `tableFuel` rounds, counting the strings the bound
 holds and the table does not (`research/investigations/spec-redesign/LEAN-L2.md`,
 "The route for GRAM-1's analysis"). Nothing here reads a literal.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.TablesProof
 

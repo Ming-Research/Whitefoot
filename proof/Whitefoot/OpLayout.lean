@@ -1,5 +1,7 @@
-import Whitefoot.Numeric
-import Whitefoot.TypeCells
+module
+
+public import Whitefoot.Numeric
+public import Whitefoot.TypeCells
 
 /-!
 # Where a window keeps its measures and slots (TYPE-12, WIN-1)
@@ -15,6 +17,9 @@ layout; the machine's is part L4's (`Layout` in `Value.lean`), which
 0, 1 and 2, and the slots as its part 3. A paged window's slots are its
 pages' slots in page order, the page-and-offset map being WIN-1's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

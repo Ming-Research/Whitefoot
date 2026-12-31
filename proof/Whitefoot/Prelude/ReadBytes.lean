@@ -1,6 +1,8 @@
-import Whitefoot.SyntaxProof.LiteralRecord
-import Whitefoot.SyntaxProof.WorkedBytes
-import Whitefoot.Prelude.ReadData
+module
+
+public import Whitefoot.SyntaxProof.LiteralRecord
+public import Whitefoot.SyntaxProof.WorkedBytes
+public import Whitefoot.Prelude.ReadData
 
 /-!
 # The function fence's bytes and their tokens
@@ -9,6 +11,9 @@ The kernel checks that the fence's bytes are the literal ones and that raw
 formation of them gives the tokens of the literal items. The checks of the
 fence are in separate modules so that no build holds the memory of all.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 

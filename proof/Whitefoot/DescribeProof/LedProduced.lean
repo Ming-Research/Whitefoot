@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Identities
-import Whitefoot.DescribeProof.LedCounts
+module
+
+public import Whitefoot.StateProof.Identities
+public import Whitefoot.DescribeProof.LedCounts
 
 /-!
 # Types of offsets supplied by the taken prefix (#2191)
@@ -8,6 +10,9 @@ Read the witness at the producing act, before any later writes.
 A new node has the type guaranteed by that act. A read that names an older
 node says itself that the value has its type, and a measure is a count.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

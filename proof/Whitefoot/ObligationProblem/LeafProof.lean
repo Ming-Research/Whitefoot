@@ -1,5 +1,7 @@
-import Whitefoot.ObligationProblem.Leaf
-import Whitefoot.StateProof.Writes.Observations
+module
+
+public import Whitefoot.ObligationProblem.Leaf
+public import Whitefoot.StateProof.Writes.Observations
 
 /-!
 # How a write changes the integers of a value
@@ -11,6 +13,9 @@ neither at or below the place nor above it, it keeps the old ones.
 `walk_reach` ties the symbolic walk of a state's reads and writes
 (`walkPath`) to these paths.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

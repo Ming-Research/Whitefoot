@@ -1,12 +1,17 @@
-import Whitefoot.ConcurrencyProof.SourceDomains
-import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
-import Whitefoot.CallProof.CopyOrigins
-import Whitefoot.CellStatements
+module
+
+public import Whitefoot.ConcurrencyProof.SourceDomains
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+public import Whitefoot.CallProof.CopyOrigins
+public import Whitefoot.CellStatements
 
 /-! # Source targets before and during a join
 
 A pending join obtains its cells from an actual row. This also constrains
 every layer installed in a child, even if the child has since returned. -/
+
+@[expose] public section
+
 
 namespace Kernel.SourceDomains
 
@@ -14,7 +19,7 @@ open JoinProtection
 
 variable {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
 
-private def Pending (m : Machine SourcePt) : Prop :=
+def Pending (m : Machine SourcePt) : Prop :=
   ∀ s st, m.strand? s = some st → ∀ ids cells next,
     st.mode = .joining ids cells next → OnePlaceCells cells
 

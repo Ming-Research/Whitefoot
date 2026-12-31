@@ -1,5 +1,7 @@
-import Whitefoot.ObligationProblem.KeptProof
-import Whitefoot.StateProof.Fits
+module
+
+public import Whitefoot.ObligationProblem.KeptProof
+public import Whitefoot.StateProof.Fits
 
 /-!
 # What a change of some offsets of a container keeps
@@ -10,6 +12,9 @@ below it. A path that touches it by its meaning is one `Zone.hits` finds
 (`run_hit`), and contents that differ at such parts alone hold the same
 integer along every other path (`zone_leaf`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 

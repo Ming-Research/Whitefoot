@@ -1,7 +1,9 @@
-import Whitefoot.MachineKey
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.OwnProofs.WalkOrder
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.MachineKey
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.OwnProofs.WalkOrder
+public import Whitefoot.SourceRowsProof
 
 /-!
 # Reachable machines already have the functions their rows give
@@ -11,6 +13,9 @@ A walk comes from object creation, a scope exit, a self-tail transfer or a
 whole-statement start. When the last handle
 ends, the machine uses the walk saved at creation for the pending release.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -116,7 +121,7 @@ theorem SiteCode.headerAt_source (c : SiteCode) {pt : SourcePt} (none : ∀ w, p
 /-- The launch of a site, a member's call and its return carry no function: a
 code with sites takes each from its source's rows, a member from those of
 `SiteCode.marking`. -/
-private theorem SiteCode.rowsGive_of (c : SiteCode) {V : (Owned → List ObjId) → Prop}
+theorem SiteCode.rowsGive_of (c : SiteCode) {V : (Owned → List ObjId) → Prop}
     (source : ∀ q act, RowFinishes (GivenControl (atomicHeaderAt c.base.params c.base.source) V q act)
       (sourceRowOf c.base.params c.base.source posInfo q act))
     (marking : ∀ q act, RowFinishes (GivenControl (atomicHeaderAt c.marking.base.params c.marking.base.source) V q act)
@@ -217,19 +222,19 @@ open WalkOrder
 variable {hdr : P → ActId → Atomic} {W : Owned → List ObjId} {V : (Owned → List ObjId) → Prop}
   {a m n : Machine P} {s : StrandId} {ps : List Pending}
 
-private def Header (hdr : P → ActId → Atomic) (fs : List (Frame P)) : Mode P → Prop
+def Header (hdr : P → ActId → Atomic) (fs : List (Frame P)) : Mode P → Prop
   | .atomic _ h _ _ => ∃ f rest, fs = f :: rest ∧ h = { hdr f.point f.act with beside := h.beside }
   | _ => True
 
-private def Queue (V : (Owned → List ObjId) → Prop) (ps : List Pending) : Prop :=
+def Queue (V : (Owned → List ObjId) → Prop) (ps : List Pending) : Prop :=
   ∀ p w, Pending.release p w ∈ ps → V w
 
-private def ResultWalk (V : (Owned → List ObjId) → Prop) (walk : Option (Owned → List ObjId)) : Prop :=
+def ResultWalk (V : (Owned → List ObjId) → Prop) (walk : Option (Owned → List ObjId)) : Prop :=
   ∀ w, walk = some w → V w
 
 /-- Each header of a waiting strand is the one `hdr` gives its frame, but for
 the objects beside its target, and `V` holds of each release walk the machine keeps. -/
-private structure Fixed (hdr : P → ActId → Atomic) (V : (Owned → List ObjId) → Prop)
+structure Fixed (hdr : P → ActId → Atomic) (V : (Owned → List ObjId) → Prop)
     (m : Machine P) : Prop where
   walks : ∀ e ∈ m.walks, V e.2
   headers : ∀ x ∈ m.strands, Header hdr x.frames x.mode
@@ -240,7 +245,7 @@ private theorem map_fixed {α : Type} {xs : List α} {f : α → α}
     (h : ∀ a ∈ xs, f a = a) : xs.map f = xs :=
   (List.map_congr_left (g := id) h).trans (List.map_id _)
 
-private theorem Fixed.equal (h : Fixed hdr (· = W) m) : m.fixUp hdr W = m := by
+theorem Fixed.equal (h : Fixed hdr (· = W) m) : m.fixUp hdr W = m := by
   have hs : m.strands.map (strand hdr W) = m.strands := by
     apply map_fixed
     intro x hx
@@ -269,15 +274,15 @@ private theorem Fixed.equal (h : Fixed hdr (· = W) m) : m.fixUp hdr W = m := by
     rw [← show e.2 = W from h.walks e he]
   simp only [Machine.fixUp, hs, hw]
 
-private theorem Fixed.keep (h : Fixed hdr V m) (hs : n.strands = m.strands)
+theorem Fixed.keep (h : Fixed hdr V m) (hs : n.strands = m.strands)
     (hw : n.walks = m.walks) : Fixed hdr V n :=
   ⟨hw.symm ▸ h.walks, hs.symm ▸ h.headers, hs.symm ▸ h.queues, hs.symm ▸ h.resultWalks⟩
 
-private theorem Fixed.emit (h : Fixed hdr V m) (s : StrandId) (ks : List EvKind) :
+theorem Fixed.emit (h : Fixed hdr V m) (s : StrandId) (ks : List EvKind) :
     Fixed hdr V (m.emit s ks) :=
   h.keep (Machine.emit_strands _ _ _) (emit_walks _ _ _)
 
-private theorem Fixed.install (h : Fixed hdr V m) {x : Strand P}
+theorem Fixed.install (h : Fixed hdr V m) {x : Strand P}
     (hm : Header hdr x.frames x.mode) (hp : Queue V x.pending) (hw : ResultWalk V x.resultRelease) :
     Fixed hdr V (m.setStrand x) := by
   refine ⟨h.walks, ?_, ?_, ?_⟩
@@ -292,7 +297,7 @@ private theorem Fixed.install (h : Fixed hdr V m) {x : Strand P}
   · exact hw
   · exact h.resultWalks z hz
 
-private theorem Fixed.append (h : Fixed hdr V m) {x : Strand P}
+theorem Fixed.append (h : Fixed hdr V m) {x : Strand P}
     (hs : n.strands = m.strands ++ [x]) (hw : n.walks = m.walks)
     (run : x.mode = .run) (nil : x.pending = []) (walk : ResultWalk V x.resultRelease) : Fixed hdr V n := by
   refine ⟨hw.symm ▸ h.walks, ?_, ?_, ?_⟩
@@ -306,7 +311,7 @@ private theorem Fixed.append (h : Fixed hdr V m) {x : Strand P}
   · simp [Queue, nil]
   · exact walk
 
-private theorem Fixed.launch (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
+theorem Fixed.launch (s o : StrandId) (site : Nat) (cells : List Cell) (r : StrandReach)
     (entries : List (P × List (String × Held))) (i : Nat) (h : Fixed hdr V m) :
     Fixed hdr V (startMembers m s o site cells r i entries).1 := by
   induction entries generalizing m i with
@@ -319,7 +324,7 @@ private theorem Fixed.launch (s o : StrandId) (site : Nat) (cells : List Cell) (
     apply Fixed.emit
     exact h.append rfl rfl rfl rfl (by simp [ResultWalk])
 
-private theorem Fixed.inOrder (o : StrandId) (site : Nat)
+theorem Fixed.inOrder (o : StrandId) (site : Nat)
     (entries : List (P × List (String × Held))) (i : Nat) (h : Fixed hdr V m) :
     Fixed hdr V (inOrderMembers m o site i entries).1 := by
   induction entries generalizing m i with
@@ -329,7 +334,7 @@ private theorem Fixed.inOrder (o : StrandId) (site : Nat)
     rw [inOrderMembers_cons]
     exact ih _ (h.keep rfl rfl)
 
-private theorem Queue.append {qs : List Pending} (hp : Queue V ps) (hq : Queue V qs) :
+theorem Queue.append {qs : List Pending} (hp : Queue V ps) (hq : Queue V qs) :
     Queue V (ps ++ qs) :=
   fun p w mem => (List.mem_append.mp mem).elim (hp p w) (hq p w)
 
@@ -380,12 +385,12 @@ private theorem released {w : Owned → List ObjId} {p : Place}
     | (cases ok <;> simp [Queue])
     | exact endedAll ok
 
-private theorem Fixed.lookup (h : Fixed hdr V m) {o : ObjId} {w : Owned → List ObjId}
+theorem Fixed.lookup (h : Fixed hdr V m) {o : ObjId} {w : Owned → List ObjId}
     (found : m.walk? o = some w) : V w := by
   obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.mp found
   exact h.walks e (List.mem_of_find?_eq_some he)
 
-private theorem Fixed.life (h : Fixed hdr V m) {o : ObjId} {r : Option Place}
+theorem Fixed.life (h : Fixed hdr V m) {o : ObjId} {r : Option Place}
     (ok : endOfLife m s o r = .ok (n, ps)) : Queue V ps := by
   simp only [endOfLife] at ok
   repeat' split at ok
@@ -398,7 +403,7 @@ private theorem Fixed.life (h : Fixed hdr V m) {o : ObjId} {r : Option Place}
        simpa [Queue] using eq)
 
 
-private theorem Fixed.owed (h : Fixed hdr V m) {x st : Strand P} {p : Pending} {es : List Effect}
+theorem Fixed.owed (h : Fixed hdr V m) {x st : Strand P} {p : Pending} {es : List Effect}
     (hs : m.strand? s = some x) (ok : pendingStep m st p = .next n es)
     (hp : x.pending = p :: st.pending) (hf : st.frames = x.frames) (hm : st.mode = x.mode)
     (hw : st.resultRelease = x.resultRelease) :
@@ -429,7 +434,7 @@ private theorem Fixed.owed (h : Fixed hdr V m) {x st : Strand P} {p : Pending} {
 
 variable [Code C P] {c : C}
 
-private theorem Fixed.set (rows : RowsGive c hdr V) (before : Fixed hdr V a) (h : Fixed hdr V m)
+theorem Fixed.set (rows : RowsGive c hdr V) (before : Fixed hdr V a) (h : Fixed hdr V m)
     {x st : Strand P} (hs : a.strand? s = some x) (src : FunctionsFrom c x st) :
     Fixed hdr V (m.setStrand st) := by
   apply h.install

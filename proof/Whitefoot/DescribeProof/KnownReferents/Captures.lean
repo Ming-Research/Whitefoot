@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Places
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Places
 
 /-!
 # The capture of a whole borrow (part L8, #2193)
@@ -8,6 +10,9 @@ its declaration agree because a parameter writes a type directly. Thus a
 borrow of a whole root, even through a copy, always has a plain capture:
 `borrowsRun` excludes the one case in which it would need a formal one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

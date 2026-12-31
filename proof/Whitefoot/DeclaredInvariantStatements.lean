@@ -1,5 +1,7 @@
-import Whitefoot.DeclaredInvariants
-import Whitefoot.CarriedStatements
+module
+
+public import Whitefoot.DeclaredInvariants
+public import Whitefoot.CarriedStatements
 
 /-!
 # The statements over the positions that carry invariants (part L11)
@@ -10,6 +12,9 @@ that it judges every type REL-3's type invariant row reads an invariant from
 at a function's boundary, and that a position, a path and a declaration's
 place tell the carried invariants there apart.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

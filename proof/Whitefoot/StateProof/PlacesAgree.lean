@@ -1,8 +1,10 @@
-import Whitefoot.PathStands
-import Whitefoot.StateRows
-import Whitefoot.StateProof.Writes.Observations
-import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.StateProof.CallWrites.Places
+module
+
+public import Whitefoot.PathStands
+public import Whitefoot.StateRows
+public import Whitefoot.StateProof.Writes.Observations
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.StateProof.CallWrites.Places
 
 /-!
 # What a state and chapter 9 read of one value
@@ -14,6 +16,9 @@ value's descriptor are, that the words of a layout are only support, the offsets
 of a range and the elements of a reference to one. `PlacesSeen` says from them
 where each part a state observes lies.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

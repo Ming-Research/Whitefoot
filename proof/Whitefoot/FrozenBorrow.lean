@@ -1,9 +1,11 @@
-import Whitefoot.RowPlaceParts
-import Whitefoot.ConcurrencyProof.HandleCells
-import Whitefoot.OwnProofs.Common
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.StartTyped
-import Whitefoot.SafetyProof.SourceBirth
+module
+
+public import Whitefoot.RowPlaceParts
+public import Whitefoot.ConcurrencyProof.HandleCells
+public import Whitefoot.OwnProofs.Common
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.StartTyped
+public import Whitefoot.SafetyProof.SourceBirth
 
 /-! # Frozen reads at an access prefix
 
@@ -11,6 +13,9 @@ The source supplies the evaluation of the particular operand. A row alone
 loses that information when it emits a read of the resulting place. The
 data below are proof inputs only. They add no access to the machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FrozenBorrow
 
