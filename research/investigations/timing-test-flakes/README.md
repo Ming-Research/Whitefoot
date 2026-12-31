@@ -18,3 +18,32 @@ runner under each sanitizer, idle and beside busy loops:
   the variant places every run.
 
 Exploratory: it looks for the cause and accepts no change by itself.
+
+## Results (2026-12-31, hosted `ubuntu-24.04`, 4 processors)
+
+`probe.py`, 200 runs a cell, run
+[53035046508](https://github.com/Ming-Research/Whitefoot/actions/runs/53035046508)
+on 9cc60bc54b (Xeon 6973P-C). Runs of the ready witness at two drivers that
+made a role handoff, idle / 4 / 8 busy loops:
+
+| Witness | asan | tsan |
+|---|---|---|
+| as it is | 200 / 190 / 191 of 200 | 108 / 131 / 136 of 200 |
+| the two computing contexts meet before the waiter is let go | 200 / 200 / 200 | 200 / 200 / 200 |
+
+No run of either exceeded 44 ms. The quota therefore fails under tsan because
+an idle driver often takes the waiter or a computing context first: the
+witness lets the waiter go once both computing contexts have run, not while
+both compute.
+
+No run of the sleeping reader, or of its sleeps or read alone, exceeded 19 ms.
+
+`under-load.py`, run
+[53039655196](https://github.com/Ming-Research/Whitefoot/actions/runs/53039655196)
+on d49e8074dd (Xeon 8573C), asan: 1,124 runs a cell beside three rounds of the
+sanitized corpus programs, at most 18 ms; 84 runs a cell beside 24 busy loops,
+at most 23 ms. The 46 ms run was not reproduced, so its cause is not
+established.
+
+The temporary workflow that ran both scripts is in commits 36cf3908e8 and
+d49e8074dd.
