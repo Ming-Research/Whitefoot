@@ -788,6 +788,7 @@ public import Whitefoot.SiteSteps
 public import Whitefoot.SiteFactForms
 public import Whitefoot.OperandTypes
 public import Whitefoot.SiteResultTruth
+public import Whitefoot.SiteApplications
 public import Whitefoot.QuotientRows
 public import Whitefoot.QuotientValues
 public import Whitefoot.SiteTypes

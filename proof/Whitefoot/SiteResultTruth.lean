@@ -544,7 +544,7 @@ structure Performed (st : SiteState src) (name r : String) (args : List String)
     ((st.perform (.row name r args ty)).canon name) = some (.owned z)
 
 /-- The operands of a loud row are values of its operand types. -/
-private theorem operands_typed {st : SiteState src} {r : String} {args : List String} {occ : Occurrence}
+theorem operands_typed {st : SiteState src} {r : String} {args : List String} {occ : Occurrence}
     {ws : List Owned} {v : SValuation}
     (read : readOccurrence (σ := siteStateSetting src) MT.ownedTy? st r args = some occ)
     (numeric : ∀ t ∈ occ.tys, Numeric t) (count : args.length = ws.length)
