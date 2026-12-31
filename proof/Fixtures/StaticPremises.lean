@@ -98,7 +98,7 @@ def accessDetails (r : Parallel) : List String :=
     if ok then none else
       let v := viewAt fs st vm k j
       some s!"access {vm.name k} {j} events {(((bs[k]?).bind (·.nodes[j]?)).map fun n => n.evs.map kindOf)} at {
-        v.map fun (_, b, n, _) => (nodeKind (b.node n), (nodeContributes fs b n).map fun a => (a.write, shownPath a.path))}"
+        v.map fun (_, (b : BodyView Ty), n, _) => (nodeKind (b.node n), (nodeContributes fs b n).map fun (a : PathAccess) => (a.write, shownPath a.path))}"
   fails.take 3
 
 def contractDetails (r : Parallel) : List String :=
@@ -157,7 +157,7 @@ def broken (r : Parallel) : List String :=
       if q == p then
         if !info.writesListed s (contributedPaths fs st vm i j) then
           out := s!"callWrites {p.fn} {p.pos} {p.phase} {info.callee} paths {(contributedPaths fs st vm i j).map shownPath} targets {
-            (callWrites σ info s.canon).map fun (ref, _) => (s.targetsOf s.nodes.length ref).map fun t => (t.root, reprStr t.path)}" :: out
+            (callWrites σ info s.canon).map fun (ref, _) => (s.targetsOf s.nodes.length ref).map fun (t : RefTarget) => (t.root, reprStr t.path)}" :: out
     if (σ.rowOp info.callee).isSome then
       for (x, i) in info.contract.params.zipIdx do
         let some ref := info.refs.lookup x | continue

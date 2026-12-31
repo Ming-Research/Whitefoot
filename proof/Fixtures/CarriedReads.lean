@@ -65,7 +65,7 @@ def parameters := ["Index", "Holder", "Array<Index, 3>", "[Index]", "Run<Index>"
 
 /-- Whether the boundaries of the program are what its source writes. -/
 def read (p : SourceProgram) : Bool :=
-  (readParallel (Review2428.choose p) p).toOption.any fun r =>
+  (readParallel (Review2428.choose p) p).toOption.any fun (r : Parallel) =>
     letI := r.built.typeSys
     letI : DecidableEq r.input.chapterSetting.Ty := inferInstanceAs (DecidableEq MT)
     callReading r.built.source r.params MT.owned r.calls.functions
