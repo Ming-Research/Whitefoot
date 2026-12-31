@@ -235,10 +235,10 @@ theorem supplied_table {R : Reader} {w : Witness R} {permits : HostPermits} {src
 /-- A table operation has the same name at the symbolic call and
 at the executed target. A source function has no operation row. -/
 theorem table_entry {R : Reader} {src : SourceProgram} {caller entry : SourcePt}
-    {name op : String} {sig : EntrySig (R.setting src)}
+    {passed : List (String × Held)} {name op : String} {sig : EntrySig (R.setting src)}
     (reads : R.Reads src)
     (origin : (∃ fn ∈ (R.source src).fns, entry = entryOf fn ∧ name = fn.name) ∨
-      SuppliedAt R src caller entry)
+      SuppliedAt R src caller entry passed)
     (signature : R.SignatureOf src entry name sig)
     (table : (R.setting src).rowOp name = some op) :
     EntryOf (R.params src) (R.source src) caller.fn entry name ∧ ¬ R.InSource src entry := by
@@ -248,7 +248,7 @@ theorem table_entry {R : Reader} {src : SourceProgram} {caller entry : SourcePt}
     cases table
   rcases origin with ⟨fn, mem, _, eq⟩ | inst
   · exact (noSource fn mem eq).elim
-  obtain ⟨offset, t, _, _, _, _, target, kind, _, _, _, agrees, _, outside⟩ := inst
+  obtain ⟨offset, t, _, _, _, _, target, kind, _, _, _, agrees, _, outside, _⟩ := inst
   rcases signature with ⟨fn, mem, _, eq, _⟩ | ⟨_, _, _, marked, _⟩
   · exact (noSource fn mem eq.symm).elim
   have same := Option.some.inj ((agrees.entered entry kind).2.1.symm.trans marked)

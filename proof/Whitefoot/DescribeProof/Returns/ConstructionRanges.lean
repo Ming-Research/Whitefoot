@@ -1,5 +1,6 @@
 module
 
+import all Init.Data.Repr
 public import Whitefoot.DescribeProof.Returns.WindowDeclaration
 public import Whitefoot.Prelude.Storage
 

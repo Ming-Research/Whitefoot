@@ -1,5 +1,9 @@
 module
 
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Pattern.Basic
 public import Whitefoot.DescribeProof.Returns.SuppliedRegions
 public import Whitefoot.Prelude.Boundary
 public import Whitefoot.OpTable

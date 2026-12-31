@@ -1,5 +1,9 @@
 module
 
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Pattern.Basic
 public import Whitefoot.DescribeProof.Returns.ConstructionRanges
 public import Whitefoot.DescribeProof.Returns.PartialAgreement
 public import Whitefoot.Prelude.Supplied

@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.HeldReferences.NumberTracking
 public import Whitefoot.DescribeProof.HeldReferences.WriteTyped
 public import Whitefoot.DescribeProof.SavedPlaces.Written
 
@@ -35,8 +36,8 @@ theorem table_move (laws : StateLaws σ) (wf : S.WellFormed = true) (params : Fo
     {r ver x : String} {g : Held} {A : Place → σ.Ty → Prop}
     (formed : (Act.write r [] .consumed ver).formedIn S = true)
     (ordinary : S.formal? r = none)
-    (cover : CoversUnder σ S a v) (al : Alive σ S v a A) (types : TypedAt S v a)
-    (caps : Captured S v a) (has : S.has x = true) (tracked : Tracked σ S v a.store A x)
+    (cover : CoversUnder σ S a v) (al : AliveNumbers S v a A) (types : HeldReferences.TypedAt S v a)
+    (caps : Captured S v a) (has : S.has x = true) (tracked : TracksEither S v a.store A x)
     (typed : TypedName S v a.store x) (named : NamedValue S v a x)
     (read : contentIn (evalAll σ v S) x = some g)
     (safe : ∀ ev, (Act.write r [] .consumed ver : Act σ).ends S v a = some ev → g.endedBy ev = false)

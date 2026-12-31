@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Returns.TableArguments
+public import Whitefoot.DescribeProof.HeldReferences.NumberSteps
 public import Whitefoot.DescribeProof.PassedLive
 public import Whitefoot.DescribeProof.Returns.TableMoves
 public import Whitefoot.DescribeProof.SavedPlaces.Steps
@@ -20,12 +21,12 @@ variable {σ : StateSetting} {S : State σ} {v w : SValuation} {a b : ArrivalAt 
 /-- Preserve a single operand through the input batch and the act it supplies. -/
 private theorem operand_step (laws : StateLaws σ) (wf : S.WellFormed = true)
     (params : FormalTypes S) (arg : Formed.argumentAct act = true)
-    (formed : act.formedIn S = true) (coded : Coded S act)
+    (formed : act.formedIn S = true) (coded : NumberCode S act)
     (cover : CoversUnder σ S a v) (was : SavedWith S v a made)
     (one : FromAct S act a b (fun u => u = v) w)
     (after : CoversUnder σ (S.perform act) b w) (caps : Captured (S.perform act) w b)
-    {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
-    {x : String} {g : Held} (has : S.has x = true) (tracked : Tracked σ S v a.store A x)
+    {A : Place → σ.Ty → Prop} (al : AliveNumbers S v a A)
+    {x : String} {g : Held} (has : S.has x = true) (tracked : TracksEither S v a.store A x)
     (typed : TypedName S v a.store x) (named : NamedValue S v a x)
     (read : contentIn (evalAll σ v S) x = some g)
     (safe : ∀ ev, act.ends S v a = some ev → g.endedBy ev = false) :
@@ -39,15 +40,19 @@ private theorem operand_step (laws : StateLaws σ) (wf : S.WellFormed = true)
   have typed' := typed_name_move wf wf (fun _ h => h) keeps has typed
   have supplied := coversUnder_supply batch fresh cover
   rcases PassedLive.argument_act_cases arg with ⟨r, ver, rfl⟩ | ⟨quiet, _⟩
-  · have move := carried_same wf wf (fun _ h => h) rfl (fun _ => rfl) keeps rfl rfl a A
-    have live := alive_same wf wf (fun _ h => h) rfl (fun _ => rfl) keeps rfl rfl cover al
-    have types : TypedAt S (v.supply batch) a := by
-      unfold TypedAt
+  · have move : ∀ y, S.has y = true → TracksEither S v a.store A y →
+        TracksEither S (v.supply batch) a.store A y := fun _ has was =>
+      was.same (a := a) wf wf (fun _ h => h) rfl (fun _ => rfl) keeps rfl rfl has
+    have live : AliveNumbers S (v.supply batch) a A :=
+      aliveWith_same wf wf (fun _ h => h) rfl (fun _ => rfl) keeps rfl rfl cover al
+        (fun _ => Inactive.either) move
+    have types : HeldReferences.TypedAt S (v.supply batch) a := by
+      unfold HeldReferences.TypedAt
       rw [contents]
       exact was.typed.1
     refine table_move laws wf params formed (coded.2 rfl).2 supplied live types
       (was.captured.quiet wf wf (.refl S) keeps) has
-      (move.tracked x has (fun _ _ => trivial) tracked) typed' named' (g := g) ?_ ?_ taken output after caps
+      (move x has tracked) typed' named' (g := g) ?_ ?_ taken output after caps
     · rw [contents]
       exact read
     · intro ev ends
@@ -64,9 +69,9 @@ private theorem operand_step (laws : StateLaws σ) (wf : S.WellFormed = true)
 The additional names are indexed by the event-sensitive saved list. -/
 def OperandNames (S : State σ) (v : SValuation) (a : ArrivalAt σ) (made : List String)
     (saved : SValuation → String → Held → Prop) : Prop :=
-  SavedWith S v a made ∧ ∃ A, Alive σ S v a A ∧ (∀ x ∈ made, Follows σ S v a.store A x) ∧
+  SavedWith S v a made ∧ ∃ A, AliveNumbers S v a A ∧ (∀ x ∈ made, NumberFollows S v a.store A x) ∧
     ∀ x g, saved v x g → contentIn (evalAll σ v S) x = some g →
-      Follows σ S v a.store A x ∧ TypedName S v a.store x ∧ NamedValue S v a x
+      NumberFollows S v a.store A x ∧ TypedName S v a.store x ∧ NamedValue S v a x
 
 /-- Of the nodes a reference operand creates, only the reference
 itself can have known locations. The extra length node is silent. -/
@@ -137,7 +142,7 @@ private theorem new_operand (arg : Formed.argumentAct act = true)
 
 theorem operand_names (laws : StateLaws σ) {acts : List (Act σ)} {prior out : SValuation → Prop}
     (taken : ActsTaken σ S acts a b prior out) (entry : HasEntry S)
-    (ok : ActsKept S made acts) (evals : Formed.ArgumentActs acts)
+    (ok : NumberList S made acts) (evals : Formed.ArgumentActs acts)
     (saved : SValuation → String → Held → Prop)
     (here : ∀ u, prior u → CoversUnder σ S a u → OperandNames S u a made saved) :
     ∀ u, out u → CoversUnder σ (S.applyAll acts) b u →
@@ -152,17 +157,17 @@ theorem operand_names (laws : StateLaws σ) {acts : List (Act σ)} {prior out : 
       HasEntry.acts laws entry (acts := [z]) (Bool.and_eq_true_iff.mpr ⟨formed, rfl⟩)
     refine ih (saved := savedNext S saved z) rest after later
       (fun h mem => evals h (List.mem_cons_of_mem _ mem)) fun u hu cu => ?_
-    have advance := saved_step laws entry (typed_step laws (fun cov => entry.params laws cov) z)
+    have advance := saved_step laws entry (WithNumbers.typed_step laws (fun cov => entry.params laws cov) z)
       (SavedPlaces.act_names laws entry z)
     obtain ⟨v, batch, hv, cv, more⟩ := origin u hu
     have one : FromAct S z a c (fun y => y = v) u := ⟨v, batch, rfl, cv, more⟩
     obtain ⟨was, A, al, follows, extra⟩ := here v hv cv
     have now := advance made wf formed coded kept a c v u cv ⟨A, al, follows⟩ was one cu
-    obtain ⟨y, same, _, contents, step⟩ := act_follows laws wf formed coded kept one cu
+    obtain ⟨y, same, _, contents, step⟩ := number_follows laws (number_act laws z) wf formed coded kept one cu
     change y = v at same
     subst y
     obtain ⟨B, live, stay, makes, fresh⟩ := step A al follows
-    refine ⟨now, B, live, next_follows follows stay makes, ?_⟩
+    refine ⟨now, B, live, number_next follows stay makes, ?_⟩
     intro x g savedHere content
     rcases savedHere with ⟨gives, old, new⟩ | ⟨has, before⟩
     · have well := (perform_addsWF laws (wellFormed_iff.1 wf) z formed).2.wellFormed
@@ -193,9 +198,9 @@ theorem table_argument_bounds {R : Reader} {src : SourceProgram} {st : State (R.
     (laws : StateLaws (R.setting src)) (entries : HasEntry st)
     (gives : ArgumentsPassed R src st before info start inputs store entry passed finish out)
     (taken : ActsTaken (R.setting src) st before start finish inputs out)
-    (ok : ActsKept st made before) (evals : Formed.ArgumentActs before)
+    (ok : NumberList st made before) (evals : Formed.ArgumentActs before)
     (here : ∀ u, inputs u → CoversUnder (R.setting src) st start u →
-      Lasts (R.setting src) st u start made ∧ SavedWith st u start made)
+      NumberLasts st u start made ∧ SavedWith st u start made)
     (hv : out v) (cover : CoversUnder (R.setting src) (st.applyAll before) finish v)
     (formed : info.formedIn (st.applyAll before) = true)
     (args : ReturnArgs (R.setting src) (st.applyAll before) info v params)
@@ -224,7 +229,7 @@ theorem table_argument_bounds {R : Reader} {src : SourceProgram} {st : State (R.
   rcases passed_argument_name (e := e) (made := made) laws well gives hv cover ⟨A, live, follows⟩ saved.named
       lookup refers typed read with named | spared
   · exact named
-  have actsFormed : ∀ {T : State (R.setting src)} {ms zs}, ActsKept T ms zs → T.actsFormed zs = true := by
+  have actsFormed : ∀ {T : State (R.setting src)} {ms zs}, NumberList T ms zs → T.actsFormed zs = true := by
     intro T ms zs kept
     induction zs generalizing ms T with
     | nil => rfl

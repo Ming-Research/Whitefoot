@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.HeldReferences.Continuation
+public import Whitefoot.DescribeProof.HeldReferences.NumberEdge
 public import Whitefoot.DescribeProof.PassedLive
 public import Whitefoot.DescribeProof.Returns.TableBounds
 
@@ -33,7 +33,7 @@ def SparedArgument (made : List String) (S : State σ) (a₀ : ArrivalAt σ) (in
     TakenSparing g ((S.applyAll before).perform act) since c a after out
 
 theorem live_argument_name (laws : StateLaws σ) (well : (S.applyAll acts).WellFormed = true)
-    (lasts : Lasts σ (S.applyAll acts) v a (madeAfter S made acts))
+    (lasts : NumberLasts (S.applyAll acts) v a (madeAfter S made acts))
     (named : NamedWith (S.applyAll acts) v a (madeAfter S made acts))
     (live : LiveReference S a₀ inputs acts a out v ref) {g : Held}
     (read : contentIn (evalAll σ v (S.applyAll acts)) ((S.applyAll acts).canon ref) = some g) :
@@ -61,7 +61,7 @@ theorem passed_argument_name {R : Reader} {src : SourceProgram} {st : State (R.s
     (laws : StateLaws (R.setting src)) (well : (st.applyAll before).WellFormed = true)
     (gives : ArgumentsPassed R src st before info start inputs store entry passed finish out)
     (hv : out v) (cover : CoversUnder (R.setting src) (st.applyAll before) finish v)
-    (lasts : Lasts (R.setting src) (st.applyAll before) v finish (madeAfter st made before))
+    (lasts : NumberLasts (st.applyAll before) v finish (madeAfter st made before))
     (named : NamedWith (st.applyAll before) v finish (madeAfter st made before))
     (lookup : info.refs.lookup e.name = some ref) (refers : (R.setting src).referent e.ty = some ty)
     (typed : (st.applyAll before).tyOf ((st.applyAll before).canon ref) = some e.ty)
@@ -105,7 +105,7 @@ private theorem spared_moves {g : Held} (taken : TakenSparing g S acts a₀ a in
 /-- Recover the saved reference after a move has cleared the temporary
 list, using the actual moves in this argument evaluation. -/
 theorem SparedArgument.saved {g : Held} (arg : SparedArgument made S a₀ inputs acts a out v ref g)
-    (laws : StateLaws σ) (wf : S.WellFormed = true) (ok : ActsKept S made acts)
+    (laws : StateLaws σ) (wf : S.WellFormed = true) (ok : NumberList S made acts)
     (evals : Formed.ArgumentActs acts) (formed : S.actsFormed acts = true)
     (hv : out v) (cover : CoversUnder σ (S.applyAll acts) a v) :
     savedAfter S (fun _ _ _ => False) acts v ((S.applyAll acts).canon ref) g := by
