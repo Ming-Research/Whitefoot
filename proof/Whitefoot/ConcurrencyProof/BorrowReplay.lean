@@ -34,7 +34,7 @@ theorem Intact.ofWrites {events : List Event}
     | consume =>
       have separate := clear (by simp [Access.writes, k])
       cases mark : a.updateTarget <;> simp [Link.survives, invEvOf, kind, k, mark, separate]
-  | scopeEnd rs => simp [Link.survives, invEvOf, kind, scope l hl e he rs kind]
+  | scopeEnd rs => simpa [Link.survives, invEvOf, kind] using scope l hl e he rs kind
   | _ => simp [Link.survives, invEvOf, kind]
 
 theorem Intact.ofFootprint (away : ∀ l ∈ ls, ¬ InFootprint m n l.place)
@@ -78,6 +78,7 @@ theorem KeepsOpening.ofChild {C Q : Type} [Code C P] {c : C} {env : Env}
   have event := ReplaySides.variedEvents facts occ starts live legal run (b.start.trace.size + i) e
     (Nat.le_add_right _ _) found
   rw [beq_eq_false_iff_ne.mpr (event.noEnd u), Bool.and_false]
+  exact Bool.false_ne_true
 
 theorem scopeInsert (old : inScope ls opening since (pre ++ tail) = true)
     (past : since ≤ pre.size) (added : KeepsOpening ls opening extra) :
@@ -103,7 +104,9 @@ theorem scopeInsert (old : inScope ls opening since (pre ++ tail) = true)
       refine ⟨⟨early, ?_⟩, ?_⟩
       · rw [same] at began ⊢
         exact began
-      · have le : a.index + 1 ≤ pre.toList.length := by simpa using lt
+      · have le : a.index + 1 ≤ pre.toList.length := by
+          rw [Array.length_toList]
+          exact lt
         rw [Array.toList_append, List.drop_append_of_le_length le, List.any_append] at unclosed
         rw [Array.toList_append, List.drop_append_of_le_length le, Array.toList_append,
           List.any_append, List.any_append, added l hl u root a rfl]

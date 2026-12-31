@@ -125,8 +125,17 @@ theorem validInsert {i : Nat} {ts : List Place} {base : RefSupport}
       | none => rfl
       | some ev =>
         obtain ⟨targets, support, scope⟩ := spares ev inv
-        rw [targets, support, scope]
-        rfl
+        cases ev with
+        | scopeEnd rs =>
+          have out : rs.contains r = false := scope
+          change (!(ts.any (invalidates machineRel (.scopeEnd rs))) &&
+            !(base.endedBy (.scopeEnd rs)) && !(rs.contains r)) = true
+          rw [targets, support, out]
+          rfl
+        | _ =>
+          change (!(ts.any (invalidates machineRel _)) && !(base.endedBy _) && !false) = true
+          rw [targets, support]
+          rfl
   have old := valid (k - extra.size) ⟨by omega, by split at low <;> omega⟩
   rw [atRight extra _ (Nat.le_of_not_gt middle),
     show k - pre.size - extra.size = k - extra.size - pre.size by omega]
