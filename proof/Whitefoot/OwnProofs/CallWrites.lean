@@ -352,9 +352,9 @@ theorem writes_under {view : Body Ty → Body Ty} {S : Place → Prop}
     intro holes f rest shape _ _ q p writes cover _
     obtain ⟨rfl, rfl⟩ := List.cons.inj shape
     obtain ⟨j, point⟩ := point
-    obtain ⟨fn', j', b', point', body', mem⟩ := writes
-    rw [point] at point'
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+    obtain ⟨fn', b', point', body', mem⟩ := writes
+    simp only [NodeMap.functionAt, point] at point'
+    obtain rfl := Option.some.inj point'
     obtain rfl := Option.some.inj (body.symm.trans body')
     have mem : q ∈ writeEntryPlaces m.store (view w.body) f.act := mem
     obtain ⟨x, hx, hw, held, root, sel⟩ := writeEntry_iff.mp mem
@@ -392,7 +392,7 @@ theorem writes_under {view : Body Ty → Body Ty} {S : Place → Prop}
         | frozen o => rw [hr] at old; exact old
         | word o => rw [hr] at old; exact old
       · obtain ⟨q', hq', over⟩ := List.any_eq_true.mp covered
-        exact ih tail order.tail agrees ⟨fn', r, b', wait.point, wait.body, hq'⟩ (ov_covers_trans over cover) old
+        exact ih tail order.tail agrees ⟨fn', b', (by simp [NodeMap.functionAt, wait.point]), wait.body, hq'⟩ (ov_covers_trans over cover) old
 
 private theorem writes_allowed (reach : R.Reached m) (body : R.prog[w.call.fn]? = some w.body)
     (within : CallScope.Within w.chosen w.body w.call.act m.store) {frames : List (Frame P)} {g : Frame P}
