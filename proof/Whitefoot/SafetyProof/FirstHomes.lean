@@ -45,17 +45,18 @@ theorem FirstCut.bindingWrite {dest : Place} {v : Held} {next : Row SourcePt}
   obtain ⟨_, _, _, ready⟩ := c.launch.running
   have prior := liveRedirects c.launch.begins.begins.running.1 ready.lookup ready.active
   have external : ExternalLive c.t c.child dest := by
-    have batch := c.batch
-    have lookup := c.lookup
-    have path := c.path
-    rw [← c.post] at batch lookup path
+    have batch : SourceBatch (R.started src start received) (c.ms c.j) (c.ms (c.j+1))
+        c.st c.g c.es c.cs c.q := by rw [c.post]; exact c.batch
+    have lookup := (congrArg (fun u => Machine.strand? u y) c.post).trans c.lookup
+    have path : RowPrefix c.child.reach c.initial (c.ms (c.j+1)).store
+        (.write dest v next) c.t c.events := by rw [c.post]; exact c.path
     exact launchDestination c.launch batch formed lookup c.frames path target homes prior
   have whole : ∃ a x, c.child.reached dest = Place.binding a x := by
     rcases target with ⟨x, localEq | ⟨z, _, outerEq⟩⟩
-    · rw [localEq]
-      exact c.edge.wholeBinding c.lookup c.f.act x
-    · rw [outerEq]
-      exact c.edge.wholeBinding c.lookup (z.home c.f.act x) x
+    · obtain ⟨a,n,eq⟩ := c.edge.wholeBinding c.lookup c.f.act x
+      exact ⟨a,n,(congrArg c.child.reached localEq).trans eq⟩
+    · obtain ⟨a,n,eq⟩ := c.edge.wholeBinding c.lookup (z.home c.f.act x) x
+      exact ⟨a,n,(congrArg c.child.reached outerEq).trans eq⟩
   obtain ⟨a,x,eq⟩ := whole
   have live : a ∈ c.t.acts := by
     by_cases own : a = (c.child.id, 0)
