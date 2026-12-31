@@ -16,22 +16,25 @@
 
 use std::sync::PoisonError;
 
-use crate::diagnostic_repairs::DESCRIBED_OPEN;
 use crate::NodePath;
+use crate::diagnostic_repairs::DESCRIBED_OPEN;
 use crate::semantic::analysis_form::self_call::judge_supplied;
 use crate::semantic::analysis_form::{AnalysisInputs, SourceNames, Taken};
+use crate::semantic::calls::EntailmentCallee;
+use crate::semantic::check::analysis_inputs::CheckerNames;
 use crate::semantic::check::contradictory_contracts::declared_parameters;
 use crate::semantic::check::generics::{GenericParameterKey, GenericSubstitution};
-use crate::semantic::check::analysis_inputs::CheckerNames;
 use crate::semantic::check::{CheckStop, FunctionSignature, TypeContext, repairs};
-use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::kernel::derive::Outcome;
 use crate::semantic::kernel::sources::Sources;
-use crate::semantic::kernel::sources::contracts::{ContractTable, DeclaredContract, FormalContractId};
+use crate::semantic::kernel::sources::contracts::{
+    ContractTable, DeclaredContract, FormalContractId,
+};
 use crate::semantic::kernel::sources::obligations::OwnKind;
 use crate::semantic::model::{CheckedFunction, FunctionId};
 use crate::semantic::{
-    RelationPlace, SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature,
+    RelationPlace, SemanticCompilerFailure, SemanticIssueKind, SemanticRule,
+    UnsupportedSemanticFeature,
 };
 use crate::syntax::NodeId;
 
@@ -51,9 +54,14 @@ pub(in crate::semantic::check) struct Bound {
 }
 
 impl Bound {
-    pub(super) fn of(formal: &FunctionSignature, supplied: &FunctionSignature) -> Result<Self, CheckStop> {
+    pub(super) fn of(
+        formal: &FunctionSignature,
+        supplied: &FunctionSignature,
+    ) -> Result<Self, CheckStop> {
         Ok(Self {
-            formal: formal.formal_parameter.ok_or(SemanticCompilerFailure::InvalidResolution)?,
+            formal: formal
+                .formal_parameter
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?,
             substitution: formal.substitution.clone(),
             supplied: supplied.id,
         })
@@ -74,7 +82,8 @@ impl TypeContext<'_> {
     ) -> Result<FormalContractId, CheckStop> {
         // A symbolic template's own parameter stands for whatever is supplied
         // for it, and each binding judges that.
-        let itself = actual.formal_parameter == formal.formal_parameter && actual.substitution == formal.substitution;
+        let itself = actual.formal_parameter == formal.formal_parameter
+            && actual.substitution == formal.substitution;
         if !itself {
             self.judge_binding(formal, actual, node, formed.clone())?;
         }
@@ -93,7 +102,10 @@ impl TypeContext<'_> {
         contract: DeclaredContract,
     ) -> Result<(), CheckStop> {
         let contracts = {
-            let unit = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+            let unit = self
+                .contracts
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             ContractTable::of_binding([
                 (SUPPLIED, unrecorded(unit.declared(actual.id))),
                 (DECLARED, unrecorded(contract)),
@@ -118,7 +130,13 @@ impl TypeContext<'_> {
                 .map(|parameter| parameter.name.clone())
                 .or_else(|| names.node(path))
         };
-        let function = |id: FunctionId| Some(if id == SUPPLIED { actual.name.clone() } else { formal.name.clone() });
+        let function = |id: FunctionId| {
+            Some(if id == SUPPLIED {
+                actual.name.clone()
+            } else {
+                formal.name.clone()
+            })
+        };
         let module = |id: crate::ModuleId| names.module(id);
         let generics = self.generic_names();
         let inputs = AnalysisInputs {
@@ -142,8 +160,13 @@ impl TypeContext<'_> {
                 generics: &generics,
             },
         };
-        let sources = judge_supplied(&declared, SUPPLIED, self.declarations.tree.path(node)?, &inputs)
-            .map_err(|stop| self.form_stop(&stop))?;
+        let sources = judge_supplied(
+            &declared,
+            SUPPLIED,
+            self.declarations.tree.path(node)?,
+            &inputs,
+        )
+        .map_err(|stop| self.form_stop(&stop))?;
         #[cfg(test)]
         judged::note(&formal.name, &actual.name);
         self.binding_verdict(node, formal, actual, &sources)
@@ -177,7 +200,10 @@ impl TypeContext<'_> {
             .own_goals()
             .filter(|own_goal| own_goal.answer.outcome != Outcome::Proved)
             .min_by_key(|own_goal| own_goal.answer.order);
-        let unjudged = || self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node);
+        let unjudged = || {
+            self.declarations
+                .unsupported(UnsupportedSemanticFeature::UnjudgedBinding, node)
+        };
         if !sources.unformed.is_empty() {
             return unjudged();
         }
@@ -217,16 +243,30 @@ impl TypeContext<'_> {
                 by.clause.clone(),
                 read.bound.clone(),
                 if read.of_binder {
-                    repairs::unbounded_range_read(&read.bound, &formal.name, &actual.name, &self.declarations.quoted(&by.clause))
+                    repairs::unbounded_range_read(
+                        &read.bound,
+                        &formal.name,
+                        &actual.name,
+                        &self.declarations.quoted(&by.clause),
+                    )
                 } else {
-                    repairs::unbounded_bound_read(&read.bound, &formal.name, &actual.name, &self.declarations.quoted(&by.clause))
+                    repairs::unbounded_bound_read(
+                        &read.bound,
+                        &formal.name,
+                        &actual.name,
+                        &self.declarations.quoted(&by.clause),
+                    )
                 },
             ),
             OwnKind::SuppliedPostcondition | OwnKind::RangePostcondition => (
                 RelationPlace::Postcondition,
                 by.clause.clone(),
                 self.stated(&by.clause),
-                repairs::unmet_formal_promise(&formal.name, &actual.name, &self.declarations.quoted(&by.clause)),
+                repairs::unmet_formal_promise(
+                    &formal.name,
+                    &actual.name,
+                    &self.declarations.quoted(&by.clause),
+                ),
             ),
             OwnKind::PostconditionReads => (
                 RelationPlace::Postcondition,
@@ -264,25 +304,34 @@ impl TypeContext<'_> {
     /// The relation the `requires` or `ensures` clause at `clause` states, as
     /// written, without its keyword and its route.
     fn stated(&self, clause: &NodePath) -> String {
-        let text = self.declarations.tree.path_spelling(clause).unwrap_or_default();
+        let text = self
+            .declarations
+            .tree
+            .path_spelling(clause)
+            .unwrap_or_default();
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let text = text.strip_prefix("requires ").or_else(|| text.strip_prefix("ensures ")).unwrap_or(&text);
+        let text = text
+            .strip_prefix("requires ")
+            .or_else(|| text.strip_prefix("ensures "))
+            .unwrap_or(&text);
         let text = text.strip_suffix(';').unwrap_or(text);
         // A route ends at the first `:` outside its pattern's parentheses.
         let route = text.strip_prefix("when ").and_then(|routed| {
             let mut depth = 0_u32;
-            routed.char_indices().find_map(|(at, character)| match character {
-                '(' => {
-                    depth += 1;
-                    None
-                }
-                ')' => {
-                    depth = depth.saturating_sub(1);
-                    None
-                }
-                ':' if depth == 0 => Some(&routed[at + 1..]),
-                _ => None,
-            })
+            routed
+                .char_indices()
+                .find_map(|(at, character)| match character {
+                    '(' => {
+                        depth += 1;
+                        None
+                    }
+                    ')' => {
+                        depth = depth.saturating_sub(1);
+                        None
+                    }
+                    ':' if depth == 0 => Some(&routed[at + 1..]),
+                    _ => None,
+                })
         });
         route.unwrap_or(text).trim().to_owned()
     }
@@ -311,7 +360,12 @@ pub(crate) mod judged {
     pub(crate) fn bindings<T>(run: impl FnOnce() -> T) -> (T, Vec<(String, String)>) {
         JUDGED.with(|judged| *judged.borrow_mut() = Some(Vec::new()));
         let result = run();
-        (result, JUDGED.with(|judged| judged.borrow_mut().take()).unwrap_or_default())
+        (
+            result,
+            JUDGED
+                .with(|judged| judged.borrow_mut().take())
+                .unwrap_or_default(),
+        )
     }
 
     pub(super) fn note(formal: &str, supplied: &str) {

@@ -21,9 +21,9 @@ mod storage;
 
 pub(crate) use attach::attach;
 pub(crate) use complete::complete;
-pub(crate) use expand::expand;
 #[cfg(test)]
 pub(crate) use expand::WaitSite;
+pub(crate) use expand::expand;
 pub(crate) use expand::{WaitSiteKind, wait_sites};
 pub(crate) use order::order;
 pub(crate) use overlaps::Groups;
@@ -95,7 +95,14 @@ fn rewrite_function(
     attach(&mut function)?;
     validated(&function)?;
     let storages = Storages::of(&function, checked);
-    let mut layout = expand(&mut function, checked, &storages, &context, overlap, permissions)?;
+    let mut layout = expand(
+        &mut function,
+        checked,
+        &storages,
+        &context,
+        overlap,
+        permissions,
+    )?;
     // Each loop the expanding step outlined is built once, whether
     // completing splits it or puts its blocks back.
     #[cfg(test)]
@@ -145,7 +152,10 @@ fn rewrite_function(
 /// How many loops `chunks` outlined, those nested in them included.
 #[cfg(test)]
 fn outlined(chunks: &[expand::Outlined]) -> usize {
-    chunks.iter().map(|chunk| 1 + outlined(&chunk.layout.chunks)).sum()
+    chunks
+        .iter()
+        .map(|chunk| 1 + outlined(&chunk.layout.chunks))
+        .sum()
 }
 
 /// Checks each outlined chunk against its phase, and the chunks outlined

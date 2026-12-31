@@ -203,9 +203,8 @@ impl<'classified> Parser<'classified> {
                 .windows(2)
                 .rev()
                 .take_while(|pair| {
-                    pair.iter().all(|element| {
-                        matches!(element, DerivationElement::Production { .. })
-                    })
+                    pair.iter()
+                        .all(|element| matches!(element, DerivationElement::Production { .. }))
                 })
                 .find_map(|pair| match pair {
                     [
@@ -493,7 +492,10 @@ impl<'classified> Parser<'classified> {
                 limits: self.limits,
             },
             &mut self.work,
-            self.tasks.iter().rev().filter_map(|task| task.continuation()),
+            self.tasks
+                .iter()
+                .rev()
+                .filter_map(|task| task.continuation()),
         )
         .into()
     }
@@ -571,9 +573,8 @@ impl<'classified> Parser<'classified> {
     /// The generated child sequence is stated at
     /// `grammar::prelude_signature_children`.
     fn begin_prelude_signature(&mut self) -> Result<(), Stop> {
-        let children = crate::syntax::grammar::prelude_signature_children(
-            )
-        .ok_or(Stop::Compiler(ParseCompilerFailure::InvalidGrammarData))?;
+        let children = crate::syntax::grammar::prelude_signature_children()
+            .ok_or(Stop::Compiler(ParseCompilerFailure::InvalidGrammarData))?;
         self.push_frame(Production::FnSig, false)?;
         self.push_task(Task::Finish(Production::FnSig))?;
         for child in children.iter().rev() {
@@ -799,6 +800,9 @@ fn parse_from(
 
 /// Derives a graph segment's complete row sequence, without graph ordering.
 /// This intermediate tree is discarded after diagnostic selection.
-pub(crate) fn parse_graph_segment(classified: ClassifiedBundle, limits: ParseLimits) -> ParseOutcome {
+pub(crate) fn parse_graph_segment(
+    classified: ClassifiedBundle,
+    limits: ParseLimits,
+) -> ParseOutcome {
     parse_from(classified, limits, Production::GraphSegment)
 }

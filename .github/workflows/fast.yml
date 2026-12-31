@@ -174,8 +174,6 @@ jobs:
         run: |
           git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth 1 origin "$GITHUB_SHA"
           sh .github/host-toolchain.sh start
-          rustup show active-toolchain
-          rustup component add clippy rustfmt
           (cd compiler && rustc --version && cargo --version)
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "CARGO_INCREMENTAL=1" >> "$GITHUB_ENV"
@@ -434,10 +432,8 @@ jobs:
       - name: Set up GitHub's machine
         run: |
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
-          rustup show active-toolchain
-          rustup component add clippy rustfmt
           python3 --version
-          (cd compiler && rustc --version && cargo --version && cargo clippy --version)
+          (cd compiler && rustc --version && cargo --version && cargo clippy --version && cargo fmt --version)
 
       - name: Select the design review base
         run: |

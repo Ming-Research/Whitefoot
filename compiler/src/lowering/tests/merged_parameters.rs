@@ -115,8 +115,7 @@ fn assert_parameter_interfaces(function: &IrFunction) {
                     function.name(),
                     target.index()
                 );
-                for (argument, (parameter, ty)) in arguments.iter().zip(target_block.parameters())
-                {
+                for (argument, (parameter, ty)) in arguments.iter().zip(target_block.parameters()) {
                     assert_eq!(
                         function.values[argument.index()],
                         *ty,
@@ -179,7 +178,12 @@ fn describe_parameter(function: &IrFunction, parameter: IrValueId) -> String {
     let blocks = function.blocks();
     let home = blocks
         .iter()
-        .position(|block| block.parameters().iter().any(|(value, _)| *value == parameter))
+        .position(|block| {
+            block
+                .parameters()
+                .iter()
+                .any(|(value, _)| *value == parameter)
+        })
         .expect("a block declares the parameter");
     let mut edges = Vec::new();
     let mut entered_by_match = false;
@@ -223,10 +227,12 @@ fn describe_parameter(function: &IrFunction, parameter: IrValueId) -> String {
 /// block, the block's matches and each edge's argument.
 fn feeders(function: &IrFunction, value: IrValueId, depth: usize) -> String {
     let blocks = function.blocks();
-    let Some(home) = blocks
-        .iter()
-        .position(|block| block.parameters().iter().any(|(parameter, _)| *parameter == value))
-    else {
+    let Some(home) = blocks.iter().position(|block| {
+        block
+            .parameters()
+            .iter()
+            .any(|(parameter, _)| *parameter == value)
+    }) else {
         return format!("{value:?} is no block parameter");
     };
     let position = blocks[home]
@@ -274,7 +280,11 @@ fn assert_lowered_functions_are_well_formed(overlap: OverlapLowering) {
             let message = payload
                 .downcast_ref::<String>()
                 .cloned()
-                .or_else(|| payload.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+                .or_else(|| {
+                    payload
+                        .downcast_ref::<&str>()
+                        .map(|text| (*text).to_owned())
+                })
                 .unwrap_or_default();
             vec![format!("panicked: {message}")]
         });

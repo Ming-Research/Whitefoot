@@ -49,7 +49,8 @@ pub(super) fn probes(
 fn declared(statements: &[CheckedStatement], found: &mut HashSet<BindingId>) {
     for statement in statements {
         match statement {
-            CheckedStatement::Let { binding, .. } | CheckedStatement::PropagateLet { binding, .. } => {
+            CheckedStatement::Let { binding, .. }
+            | CheckedStatement::PropagateLet { binding, .. } => {
                 found.insert(*binding);
             }
             CheckedStatement::DestructuringLet { bindings, .. } => {
@@ -91,9 +92,15 @@ fn declared(statements: &[CheckedStatement], found: &mut HashSet<BindingId>) {
 
 /// The root that holds `binding`'s own value, unless the binding is a
 /// reference variable, whose value is a path.
-fn value_root(function: &IrFunction, binding: BindingId) -> Result<Option<IrRootId>, RewriteFailure> {
+fn value_root(
+    function: &IrFunction,
+    binding: BindingId,
+) -> Result<Option<IrRootId>, RewriteFailure> {
     let roots = &function.analysis.roots;
-    if roots.iter().any(|root| root.key == IrRootKey::Holder(binding)) {
+    if roots
+        .iter()
+        .any(|root| root.key == IrRootKey::Holder(binding))
+    {
         return Ok(None);
     }
     roots
@@ -222,7 +229,10 @@ fn probe(
         })
         .collect::<Vec<_>>();
     let mut roots = HashMap::new();
-    for binding in [walk.induction, walk.bound].into_iter().chain(needle_bindings) {
+    for binding in [walk.induction, walk.bound]
+        .into_iter()
+        .chain(needle_bindings)
+    {
         if slots.contains(&binding) {
             return Ok(None);
         }
@@ -247,18 +257,19 @@ fn probe(
     let u64_type = IrType::Checked(intern(function, CheckedType::Integer(IntegerType::U64))?);
     let bool_type = IrType::Checked(intern(function, CheckedType::Bool)?);
     let mut prefix = Vec::new();
-    let mut read = |function: &mut IrFunction, binding: BindingId| -> Result<IrValueId, RewriteFailure> {
-        let root = roots[&binding];
-        let ty = IrType::Checked(function.analysis.roots[root.index()].ty);
-        let result = fresh(function, ty)?;
-        let place = whole_place(function, root)?;
-        prefix.push(IrInstruction::Analysis(IrAnalysisInstruction::Read {
-            result,
-            place,
-            in_place: false,
-        }));
-        Ok(result)
-    };
+    let mut read =
+        |function: &mut IrFunction, binding: BindingId| -> Result<IrValueId, RewriteFailure> {
+            let root = roots[&binding];
+            let ty = IrType::Checked(function.analysis.roots[root.index()].ty);
+            let result = fresh(function, ty)?;
+            let place = whole_place(function, root)?;
+            prefix.push(IrInstruction::Analysis(IrAnalysisInstruction::Read {
+                result,
+                place,
+                in_place: false,
+            }));
+            Ok(result)
+        };
     let index = read(function, walk.induction)?;
     let limit = read(function, walk.bound)?;
     let mut needles = Vec::with_capacity(walk.needles.len());

@@ -298,8 +298,9 @@ impl GraphIssue {
             | GraphIssueKind::DuplicatePackage { .. }
             | GraphIssueKind::BindingCycle { .. } => "MOD-11",
             // A dependency rooted at a bound name.
-            GraphIssueKind::UnboundPackage { .. }
-            | GraphIssueKind::UnknownBoundModule { .. } => "MOD-16",
+            GraphIssueKind::UnboundPackage { .. } | GraphIssueKind::UnknownBoundModule { .. } => {
+                "MOD-16"
+            }
             // An entry's fresh name and registered module.
             GraphIssueKind::DuplicateEntry { .. }
             | GraphIssueKind::UnregisteredEntryModule { .. } => "MOD-9",

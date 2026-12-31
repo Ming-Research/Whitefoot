@@ -47,12 +47,11 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use whitefoot::{
-    BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind,
-    CompilerLimits, DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, LlvmModule,
-    ModuleEntry, ModuleProgramFailure, OverlapLowering, SourceInput, check,
-    check_module_program_with_cache, check_ordered_receipt_batch, check_receipt_batch, compile,
-    compile_with_overlap, entry_verdict, read_module_program,
-    rejection_kinds, verify_llvm,
+    BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind, CompilerLimits,
+    DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, LlvmModule, ModuleEntry,
+    ModuleProgramFailure, OverlapLowering, SourceInput, check, check_module_program_with_cache,
+    check_ordered_receipt_batch, check_receipt_batch, compile, compile_with_overlap, entry_verdict,
+    read_module_program, rejection_kinds, verify_llvm,
 };
 
 use crate::support::{
@@ -283,10 +282,7 @@ fn reach_generated(case: &Case) -> Reached {
                     return Reached::stopped(&failure);
                 }
                 let outside = NOTHING_TO_BUILD.contains(&case.id.as_str());
-                if generation.built == 0
-                    && generation.failures.is_empty()
-                    && !outside
-                {
+                if generation.built == 0 && generation.failures.is_empty() && !outside {
                     generation
                         .failures
                         .push("no module: the program has no entry to build".to_owned());
@@ -310,7 +306,10 @@ fn reach_generated(case: &Case) -> Reached {
             .map(String::as_str)
             .or_else(|| panic.downcast_ref::<&str>().copied())
             .unwrap_or("no message");
-        Reached::of(Verdict::Stopped(format!("the compiler panicked: {said}")), None)
+        Reached::of(
+            Verdict::Stopped(format!("the compiler panicked: {said}")),
+            None,
+        )
     })
 }
 
@@ -495,9 +494,11 @@ fn link(module: &str, directory: &Path) -> PathBuf {
     command.arg("-x").arg("ir").arg(&assembly);
     command.arg("-pthread");
     let needs_heap = whitefoot::module_requires_heap_runtime(module);
-    let (_sources, objects) =
-        append_runtime_objects(&mut command, directory, None, needs_heap);
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    let (_sources, objects) = append_runtime_objects(&mut command, directory, None, needs_heap);
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let linked = command
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         // One link recipe: a case that reaches a libm entry point links here
@@ -637,7 +638,11 @@ fn run_cases<T: Sync, R: Send + Sync>(
 
     results
         .into_iter()
-        .map(|result| result.into_inner().expect("every selected case was checked"))
+        .map(|result| {
+            result
+                .into_inner()
+                .expect("every selected case was checked")
+        })
         .collect()
 }
 

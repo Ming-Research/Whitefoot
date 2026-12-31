@@ -46,11 +46,23 @@ impl Answers {
         // problem in both orders.
         let posed = match (condition, copies) {
             (Condition::Equal(left, right), (2, 1)) => (Condition::Equal(right, left), (1, 2)),
-            (Condition::RangesMeet { left, right }, (2, 1)) => (Condition::RangesMeet { left: right, right: left }, (1, 2)),
-            (Condition::Equal(left, right), (0, 0)) if right < left => (Condition::Equal(right, left), (0, 0)),
-            (Condition::RangesMeet { left, right }, (0, 0)) if right < left => {
-                (Condition::RangesMeet { left: right, right: left }, (0, 0))
+            (Condition::RangesMeet { left, right }, (2, 1)) => (
+                Condition::RangesMeet {
+                    left: right,
+                    right: left,
+                },
+                (1, 2),
+            ),
+            (Condition::Equal(left, right), (0, 0)) if right < left => {
+                (Condition::Equal(right, left), (0, 0))
             }
+            (Condition::RangesMeet { left, right }, (0, 0)) if right < left => (
+                Condition::RangesMeet {
+                    left: right,
+                    right: left,
+                },
+                (0, 0),
+            ),
             posed => posed,
         };
         let key = (posed, reached.to_vec());
@@ -130,15 +142,55 @@ pub(crate) struct Failing {
 /// nothing to show.
 const fn form(one: Step, other: Step) -> Option<SeparationForm> {
     Some(match (one, other) {
-        (Step::Index(_), Step::Index(_)) | (Step::Page(_), Step::Page(_)) => SeparationForm::DISTINCT_INDICES,
+        (Step::Index(_), Step::Index(_)) | (Step::Page(_), Step::Page(_)) => {
+            SeparationForm::DISTINCT_INDICES
+        }
         (Step::Range { .. }, Step::Range { .. }) => SeparationForm::RANGES,
-        (Step::Index(_), Step::Range { .. }) | (Step::Range { .. }, Step::Index(_)) => SeparationForm::INDEX_OUTSIDE_RANGE,
-        (Step::Index(_), Step::Part { part: WindowPart::Next | WindowPart::Free, .. })
-        | (Step::Part { part: WindowPart::Next | WindowPart::Free, .. }, Step::Index(_)) => SeparationForm::INDEX_AND_WINDOW,
-        (Step::Range { .. }, Step::Part { part: WindowPart::Next | WindowPart::Free, .. })
-        | (Step::Part { part: WindowPart::Next | WindowPart::Free, .. }, Step::Range { .. }) => SeparationForm::RANGE_WITHIN_LENGTH,
-        (Step::Page(_), Step::Part { part: WindowPart::Next | WindowPart::Free, .. })
-        | (Step::Part { part: WindowPart::Next | WindowPart::Free, .. }, Step::Page(_)) => SeparationForm::PAGE_WITHIN_LENGTH,
+        (Step::Index(_), Step::Range { .. }) | (Step::Range { .. }, Step::Index(_)) => {
+            SeparationForm::INDEX_OUTSIDE_RANGE
+        }
+        (
+            Step::Index(_),
+            Step::Part {
+                part: WindowPart::Next | WindowPart::Free,
+                ..
+            },
+        )
+        | (
+            Step::Part {
+                part: WindowPart::Next | WindowPart::Free,
+                ..
+            },
+            Step::Index(_),
+        ) => SeparationForm::INDEX_AND_WINDOW,
+        (
+            Step::Range { .. },
+            Step::Part {
+                part: WindowPart::Next | WindowPart::Free,
+                ..
+            },
+        )
+        | (
+            Step::Part {
+                part: WindowPart::Next | WindowPart::Free,
+                ..
+            },
+            Step::Range { .. },
+        ) => SeparationForm::RANGE_WITHIN_LENGTH,
+        (
+            Step::Page(_),
+            Step::Part {
+                part: WindowPart::Next | WindowPart::Free,
+                ..
+            },
+        )
+        | (
+            Step::Part {
+                part: WindowPart::Next | WindowPart::Free,
+                ..
+            },
+            Step::Page(_),
+        ) => SeparationForm::PAGE_WITHIN_LENGTH,
         _ => return None,
     })
 }
@@ -149,7 +201,10 @@ const fn form(one: Step, other: Step) -> Option<SeparationForm> {
 fn failing(graph: &PlaceGraph<IrRootId, Step>, passed: &[Passed<Standing>]) -> Option<Failing> {
     let first = passed.first()?;
     let root = |node| graph.roots(node).first().copied();
-    let mut places = [(root(first.nodes.0)?, Vec::new()), (root(first.nodes.1)?, Vec::new())];
+    let mut places = [
+        (root(first.nodes.0)?, Vec::new()),
+        (root(first.nodes.1)?, Vec::new()),
+    ];
     let (mut undecided, mut known) = (None, None);
     for (depth, pair) in passed.windows(2).enumerate() {
         let [above, below] = pair else {
@@ -238,10 +293,15 @@ impl Standing {
         match question {
             Question::Overlap => true,
             Question::Exchange => !(self.exchange && self.longer == Longer::Neither),
-            Question::Prefix { include_equal, key_sets } => {
+            Question::Prefix {
+                include_equal,
+                key_sets,
+            } => {
                 // A key set's entries lie one level inside it.
                 if self.cover {
-                    let right_contains = self.same && (self.longer == Longer::Left || self.longer == Longer::Neither && !key_sets);
+                    let right_contains = self.same
+                        && (self.longer == Longer::Left
+                            || self.longer == Longer::Neither && !key_sets);
                     let left_contains = self.same && self.longer != Longer::Left;
                     return !right_contains || include_equal && left_contains;
                 }
@@ -264,7 +324,8 @@ const fn selects(step: Step) -> Selected {
 }
 
 /// How a condition posed in one state is decided.
-pub(crate) type Ask<'a, 'f> = &'a mut dyn FnMut(&mut State<'f>, Condition) -> Result<Answer, StateFailure>;
+pub(crate) type Ask<'a, 'f> =
+    &'a mut dyn FnMut(&mut State<'f>, Condition) -> Result<Answer, StateFailure>;
 
 struct Walked<'w, 's, 'f> {
     state: &'s mut State<'f>,
@@ -342,16 +403,27 @@ impl Inquiry for Walked<'_, '_, '_> {
         })
     }
 
-    fn both(&mut self, above: Standing, left: PlaceId, right: PlaceId) -> Result<Option<Standing>, StateFailure> {
+    fn both(
+        &mut self,
+        above: Standing,
+        left: PlaceId,
+        right: PlaceId,
+    ) -> Result<Option<Standing>, StateFailure> {
         let ((left_above, one), (right_above, other)) = (self.last(left)?, self.last(right)?);
         let mut standing = above;
         let mut same = false;
         if above.on {
-            let one = self.state.part_at(one, [Some(left_above), Some(right_above)], self.at)?;
-            let other = self.state.part_at(other, [Some(right_above), Some(left_above)], self.at)?;
+            let one = self
+                .state
+                .part_at(one, [Some(left_above), Some(right_above)], self.at)?;
+            let other =
+                self.state
+                    .part_at(other, [Some(right_above), Some(left_above)], self.at)?;
             let formed = [self.left.pages.formed(left), self.right.pages.formed(right)];
             let (state, ask) = (&mut *self.state, &mut *self.ask);
-            match position(one, other, formed, &|_| true, |condition, _| ask(state, condition))? {
+            match position(one, other, formed, &|_| true, |condition, _| {
+                ask(state, condition)
+            })? {
                 Position::Apart => return Ok(None),
                 Position::Meet { surely, on, over } => {
                     same = surely && on;
@@ -389,7 +461,11 @@ impl Inquiry for Walked<'_, '_, '_> {
         Ok(Some(standing))
     }
 
-    fn left_on(&mut self, above: Standing, left: PlaceId) -> Result<Option<Standing>, StateFailure> {
+    fn left_on(
+        &mut self,
+        above: Standing,
+        left: PlaceId,
+    ) -> Result<Option<Standing>, StateFailure> {
         let (_, step) = self.last(left)?;
         let mut standing = above;
         match self.question {
@@ -408,7 +484,11 @@ impl Inquiry for Walked<'_, '_, '_> {
         Ok(Some(standing))
     }
 
-    fn right_on(&mut self, above: Standing, right: PlaceId) -> Result<Option<Standing>, StateFailure> {
+    fn right_on(
+        &mut self,
+        above: Standing,
+        right: PlaceId,
+    ) -> Result<Option<Standing>, StateFailure> {
         let (_, step) = self.last(right)?;
         let mut standing = above;
         match self.question {
@@ -429,7 +509,11 @@ impl Inquiry for Walked<'_, '_, '_> {
                 if standing.on && matches!(step, Step::Measure(_)) {
                     return Ok(None);
                 }
-                let answer = if standing.on { self.within(right, length)? } else { Answer::Open };
+                let answer = if standing.on {
+                    self.within(right, length)?
+                } else {
+                    Answer::Open
+                };
                 if answer == Answer::Fails {
                     return Ok(None);
                 }
@@ -454,7 +538,15 @@ pub(crate) fn found<'f>(
     ask: Ask<'_, 'f>,
 ) -> Result<(Found, Option<Failing>), StateFailure> {
     // [REF-2] a store to one primitive value ends no reference.
-    if left.leaf && matches!(question, Question::Prefix { include_equal: false, .. }) {
+    if left.leaf
+        && matches!(
+            question,
+            Question::Prefix {
+                include_equal: false,
+                ..
+            }
+        )
+    {
         return Ok((Found::default(), None));
     }
     let (left_node, right_node) = match question {

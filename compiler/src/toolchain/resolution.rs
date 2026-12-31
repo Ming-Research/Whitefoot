@@ -146,7 +146,10 @@ impl Toolchain {
     pub(super) fn version_line(&self) -> Result<&[u8], String> {
         self.version
             .get_or_init(|| {
-                #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+                #[allow(
+                    clippy::disallowed_methods,
+                    reason = "host toolchain, not a test program"
+                )]
                 let output = Command::new(&self.clang)
                     .arg("--version")
                     .output()
@@ -326,7 +329,10 @@ fn xcrun_path(argument: &str, component: &str) -> Result<PathBuf, String> {
     if argument == "--find" {
         command.arg("ld");
     }
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let output = command.output().map_err(|error| {
         macos_help(format!(
             "cannot discover {component} with {command:?}: {error}"
@@ -472,7 +478,10 @@ mod tests {
         // Bounds a hang, not a verdict: a holder is gone within moments.
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
-            #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+            #[allow(
+                clippy::disallowed_methods,
+                reason = "host toolchain, not a test program"
+            )]
             let started = Command::new(path).arg("--version").output();
             match started {
                 Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
@@ -718,8 +727,7 @@ mod tests {
         if let Some(text) = manifest {
             fs::write(root.0.join("toolchain-manifest.json"), text).expect("manifest");
         }
-        let toolchain =
-            Toolchain::with_prerequisites(&bin, |_, _| Ok(())).expect("fake package");
+        let toolchain = Toolchain::with_prerequisites(&bin, |_, _| Ok(())).expect("fake package");
         (root, log, toolchain)
     }
 
@@ -753,7 +761,10 @@ mod tests {
         let resolved = resolve(&toolchain).expect("resolve the package's facts");
         assert_eq!(resolved.source, FactsSource::Manifest);
         assert_eq!(resolved.probes_run, 0);
-        assert_eq!(resolved.clang_version.as_deref(), Some("clang version 22.1.8"));
+        assert_eq!(
+            resolved.clang_version.as_deref(),
+            Some("clang version 22.1.8")
+        );
         // The record says what this clang's probes would not, so these are the
         // record's answers, not the probes'.
         assert!(!resolved.facts.preserve_none);
@@ -763,10 +774,7 @@ mod tests {
     }
 
     #[cfg(unix)]
-    fn assert_probed_for(
-        manifest: Option<&str>,
-        reason_names: &[&str],
-    ) {
+    fn assert_probed_for(manifest: Option<&str>, reason_names: &[&str]) {
         use super::super::{FactsSource, resolve};
         let (_root, log, toolchain) = recording_package(manifest, true);
         let resolved = resolve(&toolchain).expect("resolve the package's facts");
@@ -784,7 +792,10 @@ mod tests {
         let calls = calls(&log);
         assert_eq!(calls.first().map(String::as_str), Some("--version"));
         assert_eq!(
-            calls.iter().filter(|call| call.starts_with("-x ir")).count(),
+            calls
+                .iter()
+                .filter(|call| call.starts_with("-x ir"))
+                .count(),
             PROBES_ASKED,
             "{calls:?}"
         );
@@ -838,7 +849,10 @@ mod tests {
             "{report:?}"
         );
         assert_eq!(report.probes_run, PROBES_ASKED);
-        assert_eq!(report.clang_version.as_deref(), Some("clang version 22.1.8"));
+        assert_eq!(
+            report.clang_version.as_deref(),
+            Some("clang version 22.1.8")
+        );
         assert_eq!(report.preserve_none, accepts_probes);
         assert_eq!(report.no_capture_attribute, no_capture);
         assert_eq!(report.coro_end_result, coro_end);
@@ -850,7 +864,10 @@ mod tests {
         // The release writes these keys, with these values, into the manifest.
         let mut record = format!(
             "\"clang_version\":\"{}\",\"preserve_none\":{},\"no_capture_attribute\":\"{}\",\"coro_end_result\":\"{}\"",
-            report.clang_version.as_deref().expect("a package reports its clang"),
+            report
+                .clang_version
+                .as_deref()
+                .expect("a package reports its clang"),
             report.preserve_none,
             report.no_capture_attribute,
             report.coro_end_result,
@@ -859,13 +876,17 @@ mod tests {
             use std::fmt::Write as _;
             write!(record, ",\"darwin_stack_probe_helper\":{helper}").expect("write to a string");
         }
-        let manifest = format!("{{\"llvm_version\":\"22.1.8\",\"files\":[],\"clang_facts\":{{{record}}}}}");
+        let manifest =
+            format!("{{\"llvm_version\":\"22.1.8\",\"files\":[],\"clang_facts\":{{{record}}}}}");
         let taken = recorded_facts::recorded(&manifest, "clang version 22.1.8")
             .expect("the record made of the report is read back");
         assert_eq!(taken.preserve_none, accepts_probes);
         assert_eq!(taken.no_capture_attribute, no_capture);
         assert_eq!(taken.coro_end_result, coro_end);
-        assert_eq!(taken.darwin_stack_probe_helper, cfg!(target_os = "macos") && accepts_probes);
+        assert_eq!(
+            taken.darwin_stack_probe_helper,
+            cfg!(target_os = "macos") && accepts_probes
+        );
 
         // The same package, now holding that record, reports it as taken.
         let (_other, log, package) = recording_package(Some(&manifest), !accepts_probes);
@@ -878,7 +899,10 @@ mod tests {
         assert_eq!(report.preserve_none, accepts_probes);
         assert_eq!(report.no_capture_attribute, no_capture);
         assert_eq!(report.coro_end_result, coro_end);
-        assert_eq!(report.darwin_stack_probe_helper, cfg!(target_os = "macos").then_some(accepts_probes));
+        assert_eq!(
+            report.darwin_stack_probe_helper,
+            cfg!(target_os = "macos").then_some(accepts_probes)
+        );
         assert_eq!(calls(&log), ["--version"]);
     }
 

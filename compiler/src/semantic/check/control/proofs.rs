@@ -8,18 +8,23 @@ use crate::{
 };
 
 use super::super::super::constant_conversion::integer_value;
-use super::super::super::model::{
-    CheckedMode, CheckedSourceProof, CheckedStatement, CheckedType, CheckedValue, IntegerType, NominalId,
-};
-use super::super::super::range_facts::CheckedApart;
 use super::super::super::kernel::certificate::Multiplicity;
 use super::super::super::kernel::certificate::written::{
     WrittenCertificate, WrittenPremise, WrittenStep,
 };
 use super::super::super::kernel::relation::Site;
-use super::super::super::kernel::relation::{DomainSide, FormationFailure, Operand, Read, Root, Version};
+use super::super::super::kernel::relation::{
+    DomainSide, FormationFailure, Operand, Read, Root, Version,
+};
+use super::super::super::model::{
+    CheckedMode, CheckedSourceProof, CheckedStatement, CheckedType, CheckedValue, IntegerType,
+    NominalId,
+};
+use super::super::super::range_facts::CheckedApart;
 use super::super::relation_formation::{Relation, RelationSite};
-use super::super::{CheckContext, CheckStop, Checker, EffectSet, FunctionContext, LocalBinding, TypeContext};
+use super::super::{
+    CheckContext, CheckStop, Checker, EffectSet, FunctionContext, LocalBinding, TypeContext,
+};
 use super::StatementResult;
 
 impl Checker<'_, '_> {
@@ -46,7 +51,11 @@ impl Checker<'_, '_> {
             iterations: None,
             binder: None,
         };
-        let steps = self.types.declarations.tree.children_with(node, Production::ProofUse)?;
+        let steps = self
+            .types
+            .declarations
+            .tree
+            .children_with(node, Production::ProofUse)?;
         match self.form_relation(site, node, None)? {
             Relation::Stated { .. } => {
                 for step in steps {
@@ -59,8 +68,15 @@ impl Checker<'_, '_> {
                 self.body.inactive_invariants.insert(declaration);
             }
         }
-        let proof = CheckedSourceProof { node_path, declaration, name };
-        Ok(Checker::continuing_statement(CheckedStatement::Proof(proof), EffectSet::NONE))
+        let proof = CheckedSourceProof {
+            node_path,
+            declaration,
+            name,
+        };
+        Ok(Checker::continuing_statement(
+            CheckedStatement::Proof(proof),
+            EffectSet::NONE,
+        ))
     }
 
     /// Keeps the separation certificate written on the counted loop's
@@ -89,10 +105,17 @@ impl Checker<'_, '_> {
             iterations,
             binder: None,
         };
-        for step in self.types.declarations.tree.children_with(node, Production::ProofUse)? {
+        for step in self
+            .types
+            .declarations
+            .tree
+            .children_with(node, Production::ProofUse)?
+        {
             self.judge_premise_reads(site, step)?;
         }
-        Ok(CheckedApart { node: self.types.declarations.tree.path(node)?.clone() })
+        Ok(CheckedApart {
+            node: self.types.declarations.tree.path(node)?.clone(),
+        })
     }
 
     /// Keeps the certificate written after the local invariant at `node` in the
@@ -129,15 +152,19 @@ impl Checker<'_, '_> {
         let mut steps = Vec::with_capacity(uses.len());
         for step in uses {
             // A step that cannot be read is kept as a gap, so the certificate is still judged as far as it reaches.
-            let written = self.written_step(site, step, bindings).unwrap_or_else(|| WrittenStep {
-                node: tree.path(step).map_or_else(|_| invariant.clone(), Clone::clone),
-                spelling: tree.source_spelling(step).unwrap_or_default(),
-                premise: WrittenPremise::Unread(
-                    "its premise, its name's lookup or its multiplicity does not resolve"
-                        .to_owned(),
-                ),
-                multiplicity: None,
-            });
+            let written = self
+                .written_step(site, step, bindings)
+                .unwrap_or_else(|| WrittenStep {
+                    node: tree
+                        .path(step)
+                        .map_or_else(|_| invariant.clone(), Clone::clone),
+                    spelling: tree.source_spelling(step).unwrap_or_default(),
+                    premise: WrittenPremise::Unread(
+                        "its premise, its name's lookup or its multiplicity does not resolve"
+                            .to_owned(),
+                    ),
+                    multiplicity: None,
+                });
             steps.push(written);
         }
         let certificate = WrittenCertificate {
@@ -171,7 +198,9 @@ impl Checker<'_, '_> {
                 shape: self.written_comparison_in(site, premise),
             }
         } else {
-            let list = tree.first_child_with(premise, Production::AtomList).ok()??;
+            let list = tree
+                .first_child_with(premise, Production::AtomList)
+                .ok()??;
             let identifiers = tree.direct_identifiers(premise).ok()?;
             let name = std::str::from_utf8(tree.token_bytes(*identifiers.first()?).ok()?)
                 .ok()?
@@ -182,17 +211,25 @@ impl Checker<'_, '_> {
             // the first argument's declared type still selects a name.
             // Recover only its type, retaining the original PRF-1 failure.
             let lookup = |operands: &[Operand]| match operands.first() {
-                Some(Operand::Place(_, CheckedType::Nominal(nominal), _)) => {
-                    self.struct_of(*nominal).map(|declaration| (declaration, *nominal))
-                }
+                Some(Operand::Place(_, CheckedType::Nominal(nominal), _)) => self
+                    .struct_of(*nominal)
+                    .map(|declaration| (declaration, *nominal)),
                 _ => None,
             };
             let first_type = match &arguments {
                 Ok(operands) => lookup(&operands.values),
                 Err(FormationFailure::Pending(_)) => {
-                    let context = CheckContext { pending_reads: None, ..*site.check_context };
-                    let type_site = RelationSite { check_context: &context, ..site };
-                    self.form_atoms_in(type_site, atoms.first_chunk::<1>()?).ok().and_then(|first| lookup(&first.values))
+                    let context = CheckContext {
+                        pending_reads: None,
+                        ..*site.check_context
+                    };
+                    let type_site = RelationSite {
+                        check_context: &context,
+                        ..site
+                    };
+                    self.form_atoms_in(type_site, atoms.first_chunk::<1>()?)
+                        .ok()
+                        .and_then(|first| lookup(&first.values))
                 }
                 _ => None,
             };
@@ -226,7 +263,11 @@ impl Checker<'_, '_> {
     /// The node of the range fact a named step's name resolves to in its
     /// scope, the lexical lookup [PRF-2]: a range requirement of the
     /// function or a range invariant of a loop whose body encloses the step.
-    fn lexical_range_fact(&self, site: RelationSite<'_>, premise: NodeId) -> Option<crate::NodePath> {
+    fn lexical_range_fact(
+        &self,
+        site: RelationSite<'_>,
+        premise: NodeId,
+    ) -> Option<crate::NodePath> {
         let declaration = self.lexical_fact(site, premise)?;
         let record = self.types.declarations.resolved.declaration(declaration)?;
         let fact = record.origin().node();
@@ -234,16 +275,25 @@ impl Checker<'_, '_> {
         // enclose, so the range invariants written beside it are not found.
         let tree = &self.types.declarations.tree;
         let mut clause = premise;
-        while !matches!(tree.production(clause).ok()?, Production::ApartClause | Production::InvariantStmt) {
+        while !matches!(
+            tree.production(clause).ok()?,
+            Production::ApartClause | Production::InvariantStmt
+        ) {
             clause = tree.parent(clause).ok()??;
         }
         let beside = tree.production(clause).ok()? == Production::ApartClause
-            && fact.components().starts_with(tree.path(tree.parent(clause).ok()??).ok()?.components());
+            && fact
+                .components()
+                .starts_with(tree.path(tree.parent(clause).ok()??).ok()?.components());
         (record.role() == DeclarationRole::RangeFact && !beside).then(|| fact.clone())
     }
 
     /// The declaration a named step's name resolves to in its scope, if any.
-    pub(in super::super) fn lexical_fact(&self, site: RelationSite<'_>, premise: NodeId) -> Option<DeclarationId> {
+    pub(in super::super) fn lexical_fact(
+        &self,
+        site: RelationSite<'_>,
+        premise: NodeId,
+    ) -> Option<DeclarationId> {
         let usage = self
             .types
             .declarations
@@ -272,21 +322,21 @@ impl Checker<'_, '_> {
         if let Some(read) = declarations.pending_read(site.check_context, step, roles) {
             return Some(Multiplicity::Pending(Box::new(read)));
         }
-        let usage = declarations.use_at_roles(site.check_context, step, roles).ok()?;
+        let usage = declarations
+            .use_at_roles(site.check_context, step, roles)
+            .ok()?;
         match usage.target() {
             ResolvedTarget::Source {
                 declaration,
                 class: DeclarationClass::NamedConst,
-            } => Some(
-                match self.types.integer_const(declaration) {
-                    Some((value, ty)) => Multiplicity::Const {
-                        spelling,
-                        value,
-                        ty: CheckedType::Integer(ty),
-                    },
-                    None => Multiplicity::NotInteger { spelling },
+            } => Some(match self.types.integer_const(declaration) {
+                Some((value, ty)) => Multiplicity::Const {
+                    spelling,
+                    value,
+                    ty: CheckedType::Integer(ty),
                 },
-            ),
+                None => Multiplicity::NotInteger { spelling },
+            }),
             ResolvedTarget::Source {
                 declaration,
                 class: DeclarationClass::Value,
