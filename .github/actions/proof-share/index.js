@@ -120,7 +120,7 @@ async function exchange(directory) {
         const fresh = listed.map((one) => ({ one, name: /^proof-(piece|sign|end)-(\d+)-(\d+)(?:-\d+)?$/.exec(one.name) }))
           .filter(({ one, name }) => name && machines.has(name[3]) && !taken.has(one.name))
           .map(({ one, name }) => ({ one, kind: name[1], old: Number(name[2]) < attempt, from: name[3] }));
-        await Promise.all(fresh.filter(({ kind }) => kind === 'piece').map(async ({ one, old, from }) => {
+        const take = async ({ one, old, from }) => {
           const start = Date.now();
           const into = at(`unpacked-${one.name}`);
           fs.rmSync(into, { recursive: true, force: true });
@@ -139,14 +139,21 @@ async function exchange(directory) {
           fs.rmSync(into, { recursive: true });
           taken.add(one.name);
           say(`took ${one.name} of machine ${from}: ${modules.length} modules, ${one.size} bytes, in ${((Date.now() - start) / 1000).toFixed(1)} s`);
-        }));
+        };
+        // The list may name an artifact before it can be fetched. The next look
+        // tries it again, and until then its machine has not ended.
+        const missing = new Set();
+        await Promise.all(fresh.filter(({ kind }) => kind === 'piece').map((piece) => take(piece).catch((error) => {
+          missing.add(piece.from);
+          say(`${piece.one.name} is not here yet: ${error.message}`);
+        })));
         for (const { one, kind, from } of fresh) {
-          taken.add(one.name);
+          if (kind !== 'piece' && !missing.has(from)) taken.add(one.name);
           if (heard.has(from)) heard.set(from, Date.now());
           if (kind !== 'end') fs.rmSync(at(`gone/${from}`), { force: true });
         }
         // Everything a machine that ended gave was listed with its end.
-        for (const { from } of fresh.filter(({ kind }) => kind === 'end')) {
+        for (const { from } of fresh.filter(({ kind, from }) => kind === 'end' && !missing.has(from))) {
           heard.delete(from);
           fs.writeFileSync(at(`gone/${from}`), 'ended without them');
           say(`machine ${from} ended`);
