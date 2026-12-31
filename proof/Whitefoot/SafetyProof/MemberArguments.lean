@@ -824,7 +824,9 @@ private theorem guardNames {fn : SourceFn} {pt dest : SourcePt} {pi : PosInfo}
       · exact (List.mem_filter.mp mem).1
       · cases mem
 
-theorem iterationCellHome {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+/-- An iteration takes the starter's home for a cell's name, and the
+name's place there reaches the iteration's own copy. -/
+theorem iterationHome {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
     {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
     (L : MemberLaunch code env ms p j st g es cs q y k)
@@ -846,7 +848,8 @@ theorem iterationCellHome {code : Started SiteCode} {env : Env} {ms : Nat → Ma
     {events : List RowEvent}
     (ran : execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
       .ok (ms n.val).store events (.goto g.point)) :
-    child.reached (Place.binding (w.home f.act x.root) x.root) = copyPlace (y,0) i := by
+    w.home f.act x.root = homeIn g.point.inside g.act x.root ∧
+      child.reached (Place.binding (w.home f.act x.root) x.root) = copyPlace (y,0) i := by
   have guardInfo : posInfo fn frame.point.pos = some pi := pos.symm ▸ info
   rw [row] at ran
   have names := guardNames (pt := frame.point) guardInfo ran
@@ -883,7 +886,33 @@ theorem iterationCellHome {code : Started SiteCode} {env : Env} {ms : Nat → Ma
   have shared : w.keeps x.root = false := by
     rw [Option.some.inj point]
     simp only [MemberAt.keeps, loopMember, given, bound, Bool.or_self]
-  exact (launchedCellHome L batch lookup top atSite inside listed seen shared).2
+  exact launchedCellHome L batch lookup top atSite inside listed seen shared
+
+theorem iterationCellHome {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st child : Strand SourcePt} {g f : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (batch : SourceBatch code (ms j) (ms (j+1)) st g es cs q)
+    (lookup : (ms (j+1)).strand? y = some child) (top : child.frames = [f])
+    {site : SourceSite} (atSite : code.code.siteAt g.point = some site)
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : code.code.base.source.fn? site.fn = some fn)
+    {w : MemberAt} (inside : f.point.inside = some w)
+    {i : Nat} {x : SiteCell} (listed : (site.cells code.code.base.params code.code.base.source)[i]? = some x)
+    {pi : PosInfo} (info : posInfo fn site.first = some pi)
+    {name : String} (scope : (scopeAt fn site.first).lookup name = some x.root)
+    (other : x.root ≠ loopBinder pi.stmt site.first)
+    (plain : isReference fn ((fnPositions fn).length + 1) x.root = false)
+    {n : Fin j} {parent : Strand SourcePt} {frame : Frame SourcePt}
+    (_starter : (ms n.val).strand? st.id = some parent) (_head : parent.frames.head? = some frame)
+    (pos : frame.point.pos = site.first)
+    (row : Code.rowAt code frame.point frame.act = DescribeProof.Loop.withinFrame frame.point.inside
+      frame.act (loopHeaderRow fn {frame.point with caller := none} frame.act))
+    {events : List RowEvent}
+    (ran : execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
+      .ok (ms n.val).store events (.goto g.point)) :
+    child.reached (Place.binding (w.home f.act x.root) x.root) = copyPlace (y,0) i :=
+  (iterationHome L batch lookup top atSite loop found inside listed info scope other plain _starter _head pos
+    row ran).2
 
 #print axioms iterationCellHome
 
