@@ -15,12 +15,12 @@ theorem fromBirth {R : Reader} {src : SourceProgram} {start : EntryStart} {recei
     (values : BirthValues w src start received run L)
     {given : ReadProgram.Given} {r : Parallel} (read : readParallel given src = .ok r) (complete : r.unread = [])
     (same : (R.started src start received).code = r.code)
-    (views : R.views src g.point = r.views g.point) (judges : R.judges src = r.judges) :
+    (agreement : (R.views src g.point).permits (R.judges src) = (r.views g.point).permits r.judges) :
     ∃ s f m, Indexed r.code g.point s k.index f m ∧
       ((∀ pos n, (pos, n) ∈ (context r.code s f m).nodes → n.prod ≠ "psuffix") ∨
         m.owesNothing r.code.base.params r.code.base.source f
           (soloCode r.code.base.params r.code.base.source f (s.outer ++ [m])) = true) := by
-  obtain ⟨s,f,m,h⟩ := atBirth values read complete same views judges
+  obtain ⟨s,f,m,h⟩ := atBirth values read complete same agreement
   refine ⟨s,f,m,h.indexed,?_⟩
   rcases h.judged with syntaxOk | checked
   · exact .inl fun _ _ node => MemberCtx.noSuffix syntaxOk.2 node

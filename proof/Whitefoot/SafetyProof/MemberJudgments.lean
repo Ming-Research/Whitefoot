@@ -134,12 +134,13 @@ private theorem inputAt {a : Act (siteStateSetting src)}
   unfold siteInputsFor
   obtain ⟨rest, eq⟩ := trim want before after yes
   rw [eq, List.mem_zipIdx_iff_getElem?]
+  clear eq
   induction before generalizing st with
   | nil => cases rest <;> rfl
   | cons b bs ih =>
     cases bs with
-    | nil => exact ih (siteAct st b)
-    | cons d ds => exact ih (siteAct st b)
+    | nil => exact ih (st := siteAct st b)
+    | cons d ds => exact ih (st := siteAct st b)
 
 theorem rowAt {name r : String} {args : List String} {ty : (siteStateSetting src).Ty}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
@@ -165,7 +166,6 @@ theorem indexAt {act : Act (siteStateSetting src)}
   have h := List.flatMap_eq_nil_iff.mp clean _ (inputAt (before := before) (a := act) (by
     simp [place, sub]))
   have left := (List.append_eq_nil_iff.mp h).1
-  dsimp only at left
   rw [place, List.take_left] at left
   have j : judgeSubscriptsWith (siteDerivationFor src c) siteActs st before
       ⟨base, front ++ .index i :: tl⟩ = [] := by
@@ -245,10 +245,10 @@ those views is exactly the one used by the judgment. -/
 private theorem atViews {σ : StateSetting} (laws : StateLaws σ) :
     ∃ d, DerivesSound σ d ∧ ∀ s, Instances s → d s = rowDerives s := by
   classical
-  refine ⟨fun s => if Instances s then rowDerives s else fun _ => false, ?_, fun s hs => if_pos hs⟩
+  refine ⟨fun s => if Instances s then rowDerives s else fun _ => false, ?_, fun _ hs => ite_eq_left hs⟩
   intro s o fr v yes model reads sources constants
-  split at yes
-  · rename_i valid
+  by_cases valid : Instances s
+  · simp only [valid, ↓reduceIte] at yes
     unfold rowDerives at yes
     obtain ⟨t, selected, proof⟩ := (Option.any_eq_true _ _).mp yes
     by_cases same : t = s
@@ -260,7 +260,7 @@ private theorem atViews {σ : StateSetting} (laws : StateLaws σ) :
     exact ObligationProblem.derives_sound laws { s with facts := fs } o fr v proof
       ⟨choices, bound, names, typed, roots, agree, facts⟩ reads
       (CertifiedAt.sources_facts fs sources) constants
-  · contradiction
+  · simp [valid] at yes
 
 theorem siteOccurrence_domain {st : SiteState src} {a : ArrivalAt (siteStateSetting src)} {v : SValuation}
     {r : String} {args : List String} {raw : Occurrence} {ws : List Owned}
@@ -326,7 +326,7 @@ theorem runBound {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SVa
 arrival. The selector supplies the binding of that base to this view. -/
 def MeasuredInput {σ : StateSetting} (view : State σ) (base : Term) (ty : σ.Ty)
     (obj : Owned) (i : String) (z : Int) : Prop :=
-  ∃ (s : State σ) (a : ArrivalAt σ) v y,
+  ∃ (s : State σ) (a : ArrivalAt σ) (v : SValuation) (y : String),
     s.bindOperand "the base" "the base's version" y = (view, base) ∧
     s.WellFormed = true ∧ CoversUnder σ s a v ∧ StoresFold a ∧
     contentIn (evalAll σ v s) (s.canon y) = some (.owned obj) ∧
@@ -479,10 +479,10 @@ theorem atBirth {R : Reader} {src : SourceProgram} {start : EntryStart} {receive
     (values : BirthValues w src start received run L)
     {given : ReadProgram.Given} {r : Parallel} (read : readParallel given src = .ok r) (complete : r.unread = [])
     (same : (R.started src start received).code = r.code)
-    (views : R.views src g.point = r.views g.point) (judges : R.judges src = r.judges) :
+    (agreement : (R.views src g.point).permits (R.judges src) = (r.views g.point).permits r.judges) :
     ∃ s f m, BirthJudgment r g.point k.index s f m := by
   have permission := values.permitted
-  rw [views, judges] at permission
+  rw [agreement] at permission
   obtain ⟨s,f,m,idx,_,ready,branch⟩ := ReadProgram.atLaunch read complete same L permission
   exact ⟨s,f,m,idx,ready,branch⟩
 
@@ -506,7 +506,8 @@ theorem actionAt (h : BirthJudgment r pt k s f m)
     {i : Into r.input.chapterSetting SPt} {acts : List (Act r.input.chapterSetting)}
     (row : (q,i) ∈ (r.independent s m).table) (edge : (p,acts) ∈ i.edges)
     {n : Nat} {a : Act r.input.chapterSetting} (atIndex : acts[n]? = some a) :
-    ∃ (xs : List (Act (siteStateSetting r.code.base.source))) b, xs[n]? = some b ∧ action id b = action id a ∧
+    ∃ (xs : List (Act (siteStateSetting r.code.base.source))) (b : Act (siteStateSetting r.code.base.source)),
+      xs[n]? = some b ∧ action id b = action id a ∧
       xs.map (action id) = acts.map (action id) ∧
       (p, (states r s f m).lookup p, xs) ∈ siteEdges (code r s f m) (states r s f m) := by
   obtain ⟨j,xs,b,mem,got,pos,eq,all⟩ := indexedAction read complete h.indexed inside row edge atIndex
@@ -552,7 +553,11 @@ theorem rowAt (h : BirthJudgment r pt k s f m)
   refine ⟨pre,post,len,all,?_⟩
   rcases h.judged with shortcut | checked
   · exact .inl (node.total shortcut.2 spelling)
-  have nameEq : f.name = s.fn := eq_of_beq (List.find?_some h.indexed.fn)
+  have nameEq : f.name = s.fn := by
+    have found := h.indexed.fn
+    unfold Source.fn? at found
+    have hit := List.find?_some found
+    exact eq_of_beq hit
   rw [← nameEq] at inside
   rw [lookup] at mem
   exact .inr (SoloMember.rowAt checked inside mem)
@@ -567,7 +572,7 @@ theorem callAt (h : BirthJudgment r pt k s f m)
     (keys : ((code r s f m).table.map (·.1)).Nodup) (ordered : q ∈ (code r s f m).order)
     {st : SiteState r.code.base.source} (lookup : (states r s f m).lookup p = some st) :
     ∃ xs c, (p,xs,c) ∈ (code r s f m).owedCalls ∧
-      xs.map (action id) = before.map (action id) ∧ arguments id c = arguments id info ∧
+      xs.map (action id) = before.map (action id) ∧ ReadProgram.arguments id c = ReadProgram.arguments id info ∧
       ((context r.code s f m).owesNothing = true ∨
         callRejection rowDerives (some (siteActs st xs)) [] c = none) := by
   obtain ⟨xs,c,ys,mem,eq,args,_⟩ := indexedCall read complete h.indexed inside row
@@ -579,7 +584,11 @@ theorem callAt (h : BirthJudgment r pt k s f m)
   refine ⟨xs,c,call,eq,args,?_⟩
   rcases h.judged with shortcut | checked
   · exact .inl shortcut.2
-  have name : f.name = s.fn := eq_of_beq (List.find?_some h.indexed.fn)
+  have name : f.name = s.fn := by
+    have found := h.indexed.fn
+    unfold Source.fn? at found
+    have hit := List.find?_some found
+    exact eq_of_beq hit
   rw [← name] at inside
   exact .inr (SoloMember.callAt checked inside call lookup)
 
