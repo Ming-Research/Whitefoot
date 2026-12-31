@@ -130,7 +130,7 @@ theorem Agree.of_alike (h : Machine.Alike u v) : Agree gone y u v where
   counts o _ := (h.counts o).symm
   roots r _ := (h.store r).symm
   acts act _ := (h.acts act).symm
-  scopes act name _ := (h.bindingEnds _).symm
+  scopes _ _ _ := (h.bindingEnds _).symm
   objects o := (h.objects o).symm
   walks o := (h.walks o).symm
 

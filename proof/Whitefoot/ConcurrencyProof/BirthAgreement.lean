@@ -79,7 +79,7 @@ theorem Clear.of_alike (h : Machine.Alike u v) : Clear y u v where
   strand := (h.strands y).symm
   counts o _ := (h.counts o).symm
   roots r _ := (h.store r).symm
-  under act _ := ⟨(h.acts act).symm, fun name => ⟨(h.store _).symm, (h.bindingEnds _).symm⟩⟩
+  under act _ := ⟨(h.acts act).symm, fun _ => ⟨(h.store _).symm, (h.bindingEnds _).symm⟩⟩
   objects o := (h.objects o).symm
   walks o := (h.walks o).symm
 
