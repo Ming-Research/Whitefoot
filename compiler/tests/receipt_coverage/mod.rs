@@ -265,3 +265,15 @@ fn every_accepted_analysis_is_taken_from_its_receipt_under_other_paths() {
     );
     assert!(reused > 0, "the corpus exercised reuse");
 }
+
+#[test]
+fn cursor_receipt_probe() {
+    let cases = corpus::load();
+    for id in ["ref1-pos-wildcard-range-descent", "ref4-pos-loop-cursor-length-kept-across-a-field-write"] {
+        let case = cases.iter().find(|case| case.id == id).unwrap();
+        let directory = crate::programs::support::fixture_directory();
+        let result = coverage(case, &directory.path().join(id));
+        assert_eq!(result.missed, (0, 0), "{id}");
+        assert!(result.reused > 0);
+    }
+}
