@@ -264,3 +264,46 @@ leaving 15 for gaps under the original engine wait. Stage deadlines
 are 110 and 30 minutes respectively, so builds stop at 105 and 25
 minutes including preparation. Only parts and the single build can
 demonstrate a crossing. A join tests product reuse and the final verdict.
+
+## Cold builds past the old stop
+
+[52979276814](https://github.com/Ming-Research/Whitefoot/actions/runs/52979276814)
+at `816ad4c04f` built the proof tree of `4dc31cfb43` from nothing on
+2026-12-31, with the candidate scripts and one timing file for every job
+(3232 of 3233 modules timed, SHA-256 `394aca50…`). The plan job checked
+the timing file and both divisions. Limit is the START limit under the
+trial's own 110-minute job deadline. Since clock adds the logged setup
+steps after the deadline step to the command's time, rounded to seconds.
+The old stop was 3000 s on that clock for a part and 4500 s for proof.
+
+| Build | CPU | Estimate, s | Limit, s | Command, s | Since clock, s | Past the old stop |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| Three, part 0 | EPYC 9V74 | 2842.197 | 5183 | 4479.11 | 4504 | yes |
+| Three, part 1 | EPYC 7763 | 2842.198 | 6277 | 4749.47 | 4772 | yes |
+| Three, part 2 | EPYC 9V74 | 2841.996 | 5183 | 3582.34 | 3611 | yes |
+| Six, part 0 | EPYC 9V45 | 2245.046 | 3599 | 2431.41 | 2459 | no |
+| Six, part 1 | EPYC 9V74 | 2244.841 | 4168 | 3013.42 | 3044 | yes |
+| Six, part 2 | EPYC 9V45 | 2244.856 | 3599 | 2304.00 | 2331 | no |
+| Six, part 3 | EPYC 9V74 | 2245.052 | 4168 | 2968.15 | 2995 | no |
+| Six, part 4 | EPYC 9V45 | 2245.023 | 3599 | 2156.67 | 2183 | no |
+| Six, part 5 | EPYC 9V45 | 2245.051 | 3599 | 2189.30 | 2217 | no |
+| Single | EPYC 9V74 | 4371.700 | 6265 | 5142.45 | 5176 | yes |
+
+Every command exited 0. Five of the ten builds were still running at the
+old stop and finished between 44 and 1772 s after it. The single build
+also ran coverage before the build and theorems, runs and syntax after it,
+all with exit 0. Its limit was the trial's cap. The former stop would have
+lost a passing verdict in each of these five, so the criterion set above
+is met without inferring a time for any stopped command.
+
+The three-part join on EPYC 7763 and the six-part join on Xeon 8573C each
+received 3222 finished modules, left 11 to build, and passed every stage.
+Their products were in place after 85 and 237 s and the builds took 344.56
+and 315.69 s. Neither join passed the old stop.
+
+By job time the three parts and their join occupied 13541 s, the six and
+theirs 16075 s and the single build 5247 s. The engine recorded no queue
+times for this trial workflow. The parts' deadline steps all ran within
+two seconds of each other. This is one cold sample on mixed processors. It does
+not compare the widths, and it does not show how often a stopped build in
+the replay would have finished.
