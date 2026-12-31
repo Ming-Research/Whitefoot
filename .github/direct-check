@@ -2,10 +2,9 @@
 """Whitefoot's direct checks. Copy this file outside the checkout.
 
 Run from the ssh login directory. WF_DIRECT_ROOT defaults to ~/wf-direct.
-The engine locks the work and sends one line to run, reach, whole, main or remove.
+The engine locks the work and sends one line to run, whole, main or remove. It asks for
+the project's batch item alone.
 A proof handed over is built afterwards by `warm`, which this file starts itself.
-Where WF_DIRECT_ROOT holds a file `batches-only`, run and reach are answered for the
-batch item alone, and every other work's request is handed over at once.
 An operator can also call main REVISION DIRECTORY, with a complete, stopped build
 on the same filesystem, including design/skill and the offline caches.
 """
@@ -26,7 +25,6 @@ import signal
 import selectors
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import xml.etree.ElementTree as ET
@@ -44,11 +42,10 @@ HAND_OVER = 75
 WORK_LIMIT = 1200
 CHAIN_LIMIT = 200
 UNTIMED = 10
-REACH_LIMIT = 1800
 WHOLE_LIMIT = 2400
 WARM_LIMIT = 1800
 RUN_MEMORY = 10
-REACH_MEMORY = 28
+WARM_MEMORY = 28
 WHOLE_MEMORY = 64
 LEAN_MEMORY = 12
 OUTPUT_LIMIT = 8 * 1024**2
@@ -254,11 +251,6 @@ def batch_dir(q):
     return ROOT / "whole" / q["repository"] / q["installation"] / str(q["work"])
 
 
-def for_batches_only(q):
-    # Only the batch item has a whole build here, kept from its first whole check until the item is cancelled.
-    return (ROOT / "batches-only").exists() and not batch_dir(q).exists()
-
-
 def landed(q):
     commit = require(q["commit"], REV, "commit")
     call = require(q["call"], r"[0-9a-f]{32}", "call")
@@ -295,15 +287,15 @@ def enter_scope(fd, args):
     os.execvp(args[0], args)
 
 
-def sandbox(repo, tree, main_fd, reach=False, whole=False, warm=False):
+def sandbox(repo, tree, main_fd, whole=False, warm=False):
     home = Path.home()
     rust = (MAIN / "rust-toolchain.toml").read_text()
     channel = re.search(r'^channel\s*=\s*"([\w.-]+)"', rust, re.M)[1]
     lean = (MAIN / "proof/lean-toolchain").read_text().strip().replace("/", "--").replace(":", "---")
     threads = str(len(os.sched_getaffinity(0)))
     scope = [
-        "systemd-run", "--user", "--scope", "--quiet", "-p", f"CPUWeight={2 if warm else 20 if reach else 100}",
-        "-p", f"MemoryMax={WHOLE_MEMORY if whole else REACH_MEMORY if reach or warm else RUN_MEMORY}G", "-p", "MemorySwapMax=0",
+        "systemd-run", "--user", "--scope", "--quiet", "-p", f"CPUWeight={2 if warm else 100}",
+        "-p", f"MemoryMax={WHOLE_MEMORY if whole else WARM_MEMORY if warm else RUN_MEMORY}G", "-p", "MemorySwapMax=0",
         # Keep the reporter alive after the kernel kills a compiler process.
         "-p", "OOMPolicy=continue",
         "-p", "TasksMax=" + os.environ.get("WF_DIRECT_TASKS", "1024"),
@@ -356,28 +348,24 @@ def collect(repo, current):
                 continue
 
 
-def run(q, repo, work, reach=False, whole=False):
+def run(q, repo, work, whole=False):
     validate(q)
     work.mkdir(parents=True, exist_ok=True)
     os.utime(work)
-    saved = work / (("reach-" if reach else "") + q["call"])
+    saved = work / q["call"]
     if saved.exists():
         return tuple(json.loads(saved.read_text()))
     passed = work / "proof"
-    q = dict(q, reach=reach, whole=whole, since=q["base"], pending=[])
+    q = dict(q, whole=whole, since=q["base"], pending=[])
     try:
         if whole:
             if q["checks"] != ["proof.yml"] or q["tests"]:
                 raise ValueError("whole expects proof.yml only")
             (work / "ready-v2").unlink(missing_ok=True)
-        if reach and (q["checks"] or q["tests"]):
-            raise ValueError("reach takes no names")
         if passed.exists() and (record := passed.read_text()).startswith("{"):
             q.update(json.loads(record))
-        if reach:
-            q.update(since=q["base"], pending=[])
-        limit = WHOLE_LIMIT if whole else REACH_LIMIT if reach else LIMIT
-        if whole or reach:
+        limit = WHOLE_LIMIT if whole else LIMIT
+        if whole:
             limit = min(limit, q["seconds"])
         limit = min(limit, int(os.environ.get("WF_DIRECT_LIMIT", limit)))
         # Stopping many compilers on a busy machine takes seconds, and the reply must still arrive in time.
@@ -390,10 +378,10 @@ def run(q, repo, work, reach=False, whole=False):
         reply.extend(root.findall("testsuite"))
         if root.get("hand-over"):
             print("handed over: " + root.get("hand-over"), file=sys.stderr)
-            if root.get("advance") and not reach:
+            if root.get("advance"):
                 atomic(passed, json.dumps(dict(since=q["commit"], pending=pending)))
             atomic(saved, json.dumps((HAND_OVER, bounded(reply))))
-            if reach or "proof" in q["checks"]:
+            if "proof" in q["checks"]:
                 ask_warm(q, work)
             return HAND_OVER, bounded(reply)
     except Exception as exc:
@@ -437,7 +425,7 @@ def ask_warm(q, work):
     try:
         wanted = ROOT / "warm"
         wanted.mkdir(exist_ok=True)
-        atomic(wanted / f"{work.parent.name}.{work.name}", json.dumps(dict(q, checks=["proof"], tests=[], reach=False, warm=True)))
+        atomic(wanted / f"{work.parent.name}.{work.name}", json.dumps(dict(q, checks=["proof"], tests=[], warm=True)))
         unit = "wf-direct-warm-" + hashlib.sha1(str(ROOT).encode()).hexdigest()[:8]
         # While the service runs its name is taken, and it finds the new file by itself.
         subprocess.run(["systemd-run", "--user", "--quiet", "--collect", "--unit", unit, "--working-directory", Path.cwd(),
@@ -580,7 +568,7 @@ def build(q, repo, work):
             q.update(since=q["base"], pending=[])
         fd = os.open(MAIN, os.O_DIRECTORY)
         fcntl.flock(fd, fcntl.LOCK_SH)
-        args = sandbox(repo, tree, fd, q["reach"], q["whole"])
+        args = sandbox(repo, tree, fd, q["whole"])
     try:
         return sandboxed(q, args, fd)
     finally:
@@ -780,12 +768,12 @@ def proof(q, state):
     paths = [p[6:] for p in git("ls-files", "-z", "proof").split("\0")
              if p.endswith(".lean") and p != "proof/lakefile.lean"]
     config = {"fixture-inputs", "lean-toolchain", "lakefile.lean", "lakefile.toml", "lake-manifest.json"}
-    if q["reach"] or q.get("whole") or files & config:
+    if q.get("whole") or files & config:
         for path in paths:
             module(path)
         log = full_proof()
         state["pending"] = []
-        limit = WHOLE_MEMORY if q.get("whole") else REACH_MEMORY if q["reach"] or q.get("warm") else RUN_MEMORY
+        limit = WHOLE_MEMORY if q.get("whole") else WARM_MEMORY if q.get("warm") else RUN_MEMORY
         return f"Scope memory limit {limit} GiB for all stages together.\n" + log
     # A stopped checkout can leave products for modules absent on both sides.
     command(["perl", HELPERS / "proof-cache.pl"], cwd="proof")
@@ -845,25 +833,6 @@ def outdated(q, checks, main=Path("/main")):
                 "Merge origin/main, commit, and ask again.")
 
 
-def reach_checks(base):
-    # gate-matrix reads the Makefile inventory and change-scope.sh, including
-    # the rule that an unmapped dependency needs every group.
-    matrix = command(["sh", ".github/gate-matrix.sh", '["ubuntu-24.04"]', "--changed", base])
-    selected = next(line[9:] for line in matrix.splitlines() if line.startswith("selected="))
-    groups = json.loads(selected)
-    if "static" not in groups:
-        raise ValueError("gate selection omitted static")
-    # The other comparison is the scope job of proof.yml.
-    paths = ["spec/kernel-spec.md", "spec/kernel-appendix.md", "proof", "tests/conformance",
-             "lib/std/process/module.wfm", "tests/programs/bound_context_block_end.wf", "tests/programs/heap_run.wf",
-             ".github/workflows/proof.yml", ".github/proof-check.sh", ".github/proof-sources.pl",
-             ".github/proof-join.sh", ".github/proof-share.pl", ".github/actions/proof-share", ".github/proof-cache.pl", ".github/proof-cache-modules.lean",
-             ".github/test-proof-cache.sh"]
-    if git("diff", "--name-only", "--no-renames", "-z", base, "HEAD", "--", *paths):
-        groups.append("proof")
-    return groups
-
-
 def full_proof():
     print("proof/.lake full build", file=sys.stderr, flush=True)
     record = "/tmp/proof.budget"
@@ -875,7 +844,7 @@ def full_proof():
                      and not line.startswith("proof-check: no memory limit:"))
 
 
-def group(name, q, units):
+def group(name, q):
     print("make check-group GROUP=" + name, file=sys.stderr, flush=True)
     record = f"/tmp/{name}.budget"
     env = dict(os.environ, WHITEFOOT_CHECK_LOCK_DIR=f"/tmp/{name}.lock",
@@ -885,35 +854,17 @@ def group(name, q, units):
     note = ""
     args = ["make", "check-group", "GROUP=" + name]
     if name == "static":
-        omit = ["test-measure-lock.py"]
-        if not q["reach"]:
-            omit.extend(command(["sh", ".github/direct-static.sh", q["base"]]).split())
+        omit = ["test-measure-lock.py", *command(["sh", ".github/direct-static.sh", q["base"]]).split()]
         env.update(WHITEFOOT_DIRECT="1", DIRECT_OMIT=" ".join(omit))
         note = "Left for the full check: test-proof-check.sh memory groups, " + ", ".join(omit) + "\n"
-    if name in ("unit", "corpus"):
-        args.append("CARGO=cargo --config /main/.github/fast-cargo.toml")
     try:
         log = stage(args, env=env)
     except BuilderFault:
         raise
     except RuntimeError as exc:
-        if name in ("unit", "corpus"):
-            units[name] = compiler_results(name, str(exc), "failure")
         raise RuntimeError(note + str(exc)) from None
-    if name in ("unit", "corpus"):
-        units[name] = compiler_results(name, log, "success")
     command([*RUN, "--budget-verdict", record])
     return note + "\n".join(line for line in log.splitlines() if line.startswith("== END "))
-
-
-def compiler_results(name, log, outcome):
-    # The gate records the tests in each binary as well as the group verdict.
-    reader = runpy.run_path(str(HELPERS / "junit.py"))
-    with tempfile.NamedTemporaryFile(mode="w") as out:
-        out.write(log)
-        out.flush()
-        suites = reader["job_results"](name, [Path(out.name)], False, [(outcome, name)], name)
-    return [ET.fromstring(s) for s in suites]
 
 
 def test_sources(selection):
@@ -1082,7 +1033,6 @@ def inside(q):
     logs = {}
     faults = []
     proof_name = "proof.yml" if q["whole"] else "proof"
-    units = {}
     requested = list(dict.fromkeys(q["checks"]))
 
     def finish(timeout=None, timed_out=False):
@@ -1119,7 +1069,6 @@ def inside(q):
                         ET.SubElement(case, "system-out").text = logs[name]
                 else:
                     ET.SubElement(case, "system-out" if ok else "failure").text = log
-                    root.extend(units.get(name, ()))
         if q["tests"]:
             completed = results.get(None, state.get("completed", []))
             root.extend(completed)
@@ -1151,8 +1100,6 @@ def inside(q):
     command(["cp", "-a", "/main/design/skill", "design/skill"])
     if not Path("design/skill/test_lint.py").is_file():
         finish("main was built without design/skill")
-    if q["reach"]:
-        requested = reach_checks(q["base"])
 
     needed = (q["tests"] or set(requested) - {"proof"}, proof_name in requested)
     for pin, used in zip(PINS, needed):
@@ -1173,8 +1120,8 @@ def inside(q):
                     log += "\nCache cleanup self-test passed."
                 if q["whole"] and git("status", "--porcelain", "-uno", "--ignore-submodules=all"):
                     raise RuntimeError("proof changed tracked files")
-            elif name in ("static", "runtime") or q["reach"]:
-                log = group(name, q, units)
+            elif name in ("static", "runtime"):
+                log = group(name, q)
             elif name is None:
                 suites = tests(q, state=state)
                 if not resource_fault():
@@ -1204,7 +1151,7 @@ def inside(q):
             job.start()
         except RuntimeError as exc:
             finish(f"Builder could not start a check: {exc}")
-    limit = WHOLE_MEMORY if q["whole"] else REACH_MEMORY if q["reach"] or q.get("warm") else RUN_MEMORY
+    limit = WHOLE_MEMORY if q["whole"] else WARM_MEMORY if q.get("warm") else RUN_MEMORY
     for job in jobs:
         while job.is_alive() and not resource_fault() and "wide" not in state:
             problem = lean_over_limit(min(LEAN_MEMORY, limit), state)
@@ -1247,15 +1194,11 @@ def main(request):
     if sys.argv[1:] == ["main"]:
         landed(q)
         return 0
-    if sys.argv[1:] not in (["run"], ["reach"], ["whole"]):
-        raise ValueError("expected run, reach, whole, remove or main")
+    if sys.argv[1:] not in (["run"], ["whole"]):
+        raise ValueError("expected run, whole, remove or main")
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     whole = sys.argv[1] == "whole"
-    if not whole and for_batches_only(q):
-        print("handed over: this machine answers the merge queue alone", file=sys.stderr)
-        print(xml(document(request=q)))
-        return HAND_OVER
-    status, result = run(q, repo, batch_dir(q) if whole else work, sys.argv[1] == "reach", whole)
+    status, result = run(q, repo, batch_dir(q) if whole else work, whole)
     print(result)
     return status
 

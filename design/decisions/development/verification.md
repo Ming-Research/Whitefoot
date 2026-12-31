@@ -91,7 +91,7 @@ Direct proof hands a build too wide by the kept module times, or out of time, to
 - replaced: Giving every direct build the machine until its five minutes were up was on main; the overseer changed it for the owner, because with 40 works asking at once half still stopped there, waited 9 minutes and learned nothing, while 56% of real checks hold 2% of the building.
 
 ### decision direct-checks-reuse-the-build-of-one-work
-Each sandbox reuses one work's build. Direct proof defers importers. Reach checks the change from the base. Whitefoot is public, so works share Git objects and run their own scripts as hosted CI does.
+Each sandbox reuses one work's build. Direct proof defers importers. Whitefoot is public, so works share Git objects and run their own scripts as hosted CI does.
 - replaced: Hosting all fast checks on GitHub was on main; the owner changed it, because sending each edit there lost the work's own build and made the writer wait for every importer.
 - replaced: Running every fast check on the 14900K was on main; the owner changed it, because 14 or more works waited there up to 5 minutes a request while its processor was the limit, at a load of 60 to 72 on 32 threads, and hosted runs of the public repository cost nothing.
 
