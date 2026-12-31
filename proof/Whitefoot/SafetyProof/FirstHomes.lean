@@ -72,3 +72,43 @@ theorem FirstCut.bindingWrite {dest : Place} {v : Held} {next : Row SourcePt}
 
 #print axioms FirstCut.bindingWrite
 end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+/-- The ordinary write itself establishes authority over the root.
+Its installed value supplies the selected part until the next
+overlapping edit, even if the later use is spelled differently. -/
+theorem FirstCut.useAfterWrite {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey} {w : Witness R}
+    {row} (c : FirstCut w src start received env m b y k row)
+    {p x v next s pre a added t h} {d : Path}
+    (useAt : (∃ cont, row = .read p cont) ∨ (∃ cont mark, row = .consume p cont mark))
+    (before : RowPrefix c.child.reach c.initial b.store (.write x v next) s pre)
+    (edit : RowAdvance c.child.reach (.write x v next) s a added next t)
+    (lt : (RowEvent.accesses pre).length < (RowEvent.accesses c.events).length)
+    (dest : c.child.reached p = a.place.below d)
+    (part : StorePut.descend (some v) d = some h)
+    (apart : ∀ u ∈ (RowEvent.accesses c.events).drop ((RowEvent.accesses pre).length + 1),
+      u.writes = true → u.place.overlaps (c.child.reached p) = false) :
+    c.t.get? (c.child.reached p) = some h ∧ CutOperands R src c.child c.f c.t row := by
+  have got : c.t.get? (c.child.reached p) = some h := by
+    rw [dest] at apart ⊢
+    exact (afterWrite before edit c.path lt d apart).trans part
+  have allowed : ({kind := .write, place := c.child.reached p} : Access).admitted c.child.writes = true := by
+    rw [dest]
+    cases edit with
+    | write eq defined _ =>
+      rw [eq] at defined ⊢
+      exact (Bool.and_eq_true_iff.mp defined).2
+  refine ⟨got, ?_⟩
+  rcases useAt with ⟨cont,rfl⟩ | ⟨cont,mark,rfl⟩
+  · refine ⟨⟨h,got⟩, ?_⟩
+    simp only [Access.admitted] at allowed ⊢
+    cases root : (c.child.reached p).root <;> rw [root] at allowed <;> try rfl
+    exact List.contains_iff_mem.mpr (StrandReach.writeHolding_sub (List.contains_iff_mem.mp allowed))
+  · refine ⟨⟨h,got⟩, ?_⟩
+    simp only [Access.admitted] at allowed ⊢
+    cases root : (c.child.reached p).root <;> rw [root] at allowed <;> exact allowed
+
+#print axioms FirstCut.useAfterWrite
+end Kernel.MemberEntry
