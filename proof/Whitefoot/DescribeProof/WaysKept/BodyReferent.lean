@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.WaysKept.BodyTarget
-import Whitefoot.DescribeProof.WaysKept.ReturnedParts
-import Whitefoot.DescribeProof.WaysKept.WordReturned
+module
+
+public import Whitefoot.DescribeProof.WaysKept.BodyTarget
+public import Whitefoot.DescribeProof.WaysKept.ReturnedParts
+public import Whitefoot.DescribeProof.WaysKept.WordReturned
 
 /-!
 # What a caller's reference refers to after a call [REF-2, TYPE-12]
@@ -12,6 +14,9 @@ reference refers to is a part of that value (`ArgumentPlace.below`). Otherwise t
 call changed only parts below it, each of its type (`returned_parts`). So it keeps
 its type (`body_referent`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

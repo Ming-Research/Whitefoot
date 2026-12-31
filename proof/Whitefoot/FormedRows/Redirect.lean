@@ -1,5 +1,7 @@
-import Whitefoot.FormedRows.Launch
-import Whitefoot.MemberRowsProof
+module
+
+public import Whitefoot.FormedRows.Launch
+public import Whitefoot.MemberRowsProof
 
 /-! # Redirecting a row into a member
 
@@ -7,6 +9,9 @@ The no-tail result is needed on the original row, before redirection
 can replace a tail transfer by an outside reason. The entries of callees
 are unchanged, while the member redirects its own continuations.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

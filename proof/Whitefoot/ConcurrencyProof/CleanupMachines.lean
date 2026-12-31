@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.CleanupSteps
-import Whitefoot.Reachability
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupSteps
+public import Whitefoot.Reachability
 
 /-!
 # The parts of the moved cleanup, and how they compose
@@ -20,6 +22,9 @@ they are neighbours among the strand's events, as the strand's own steps make
 them. Were the strand's own next step taken between the two, they would not
 be.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

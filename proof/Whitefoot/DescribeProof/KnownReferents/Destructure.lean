@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Results
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Results
 
 /-!
 # Destructuring a place (part L8, #2193)
@@ -7,6 +9,9 @@ A move has its own operand in the statement's row. It may have been
 replaced by a move of a holding variable. Either way it cannot consume
 a fixed reference, and each field gets a fresh local binding.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

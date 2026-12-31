@@ -1,6 +1,11 @@
-import Whitefoot.CalleeDescendants
+module
+
+public import Whitefoot.CalleeDescendants
 
 /-! # From the call row to any point during the invocation -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

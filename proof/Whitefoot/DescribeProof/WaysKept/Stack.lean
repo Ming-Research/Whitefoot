@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.StrandSteps
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.ClauseReads.RootsLeft
-import Whitefoot.OwnProofs.HostLands
+module
+
+public import Whitefoot.ConcurrencyProof.StrandSteps
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.ClauseReads.RootsLeft
+public import Whitefoot.OwnProofs.HostLands
 
 /-! # The activations below a waiting caller
 
@@ -14,6 +16,9 @@ activation and those below it stay on the stack (`below_kept`). Each activation
 of the strand that is in the store is on its stack or owed its end, so where an
 activation has called one with a body, what was in the store of its strand's
 activations is in it still when the call ends (`called_live`). -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WaysKept
@@ -44,7 +49,7 @@ theorem FramesKept.same {x y : Strand P} (h : y.frames = x.frames) : FramesKept 
 
 /-- A step's result `n` that ends the execution or sets a record of the
 strand of `x` that keeps its stack. -/
-private def Sets (x : Strand P) (n : Machine P) : Prop :=
+def Sets (x : Strand P) (n : Machine P) : Prop :=
   n.ended.isSome = true ∨ ∃ (M : Machine P) (y : Strand P), n = M.setStrand y ∧ y.id = x.id ∧ FramesKept x y
 
 private theorem goto_acts (y : Strand P) (p : P) : (y.goto p).id = y.id ∧ stackActs (y.goto p) = stackActs y := by
@@ -54,7 +59,7 @@ private theorem goto_acts (y : Strand P) (p : P) : (y.goto p).id = y.id ∧ stac
     simp only [eq, List.map_cons, and_self]
   · exact ⟨rfl, rfl⟩
 
-private theorem Sets.goto {x y : Strand P} {M : Machine P} (p : P) (id : y.id = x.id)
+theorem Sets.goto {x y : Strand P} {M : Machine P} (p : P) (id : y.id = x.id)
     (frames : y.frames = x.frames) : Sets x (M.setStrand (y.goto p)) :=
   .inr ⟨M, y.goto p, rfl, (goto_acts y p).1.trans id, by
     refine ⟨?_, fun _ => (goto_acts y p).2.trans (congrArg (List.map Frame.act) frames)⟩

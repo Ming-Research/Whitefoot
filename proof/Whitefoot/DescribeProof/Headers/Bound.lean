@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Headers.Count
-import Whitefoot.StateProof.Bounds.Contents
-import Whitefoot.StateProof.Header.Binder
+module
+
+public import Whitefoot.DescribeProof.Headers.Count
+public import Whitefoot.StateProof.Bounds.Contents
+public import Whitefoot.StateProof.Header.Binder
 
 /-!
 # The upper bound at an iteration's end (part L8, #2265)
@@ -8,6 +10,9 @@ import Whitefoot.StateProof.Header.Binder
 The comparison is a plain fact. Its operands must read the actual integers,
 even if the state names the upper endpoint by a read or folds it to a literal.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

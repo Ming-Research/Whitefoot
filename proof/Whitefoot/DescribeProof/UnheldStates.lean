@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.CleanupOwned
-import Whitefoot.DescribeProof.Others
-import Whitefoot.OwnProofs.UnheldStates
-import Whitefoot.StateProof.ValueFrames
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupOwned
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.OwnProofs.UnheldStates
+public import Whitefoot.StateProof.ValueFrames
 
 /-!
 # The state of an object no strand holds stays of its type (#2011)
@@ -13,6 +15,9 @@ The invariants of a value's type read that value and the constants alone
 (`stateMeets_step`). `stateMeets_kept` takes what the one step left, so an
 argument over an execution prefix needs no premise about other executions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

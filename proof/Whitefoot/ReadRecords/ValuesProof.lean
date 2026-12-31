@@ -1,8 +1,13 @@
-import Whitefoot.ReadRecords.LiteralsProof
+module
+
+public import Whitefoot.ReadRecords.LiteralsProof
 
 /-!
 # Const values meet the source format (CONST-2)
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

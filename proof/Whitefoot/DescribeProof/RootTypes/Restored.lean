@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Referents
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Referents
 
 /-!
 # The statement a part move's second row carries out (#2031)
@@ -11,6 +13,9 @@ statement itself (`restored`), but for the place a destructuring moves, which
 no expression writes. So what a form reads in the second
 row's statement it reads in the source's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 
@@ -353,7 +358,7 @@ theorem inits_written (n : Numbered m.held) : ∀ (is ops : List Tree),
     | cons o ops =>
       have h : m.written o :: ops.map m.written = a :: (is.filterMap fun f => match f.kids with
           | [.leaf n, _, a] => some (some n.text, a)
-          | _ => (none : Option (Option String × Tree))).map (·.2) := by simpa [here] using h
+          | _ => (none : Option (Option String × Tree))).map (·.2) := by simpa [here] using! h
       obtain ⟨h1, h2⟩ := List.cons.inj h
       rw [List.zip_cons_cons, List.map_cons, List.map_cons,
         inits_written n is ops (fun i hi => all i (List.mem_cons_of_mem _ hi)) h2]

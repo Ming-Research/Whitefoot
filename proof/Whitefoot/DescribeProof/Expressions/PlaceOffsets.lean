@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.AtomShapes
-import Whitefoot.DescribeProof.Expressions.OperandTrees
-import Whitefoot.DescribeProof.KnownReferents.Operands
+module
+
+public import Whitefoot.DescribeProof.Expressions.AtomShapes
+public import Whitefoot.DescribeProof.Expressions.OperandTrees
+public import Whitefoot.DescribeProof.KnownReferents.Operands
 
 /-!
 # The offsets and endpoints of a typed place (part L8, #2200)
@@ -11,6 +13,9 @@ the base of a run (`typedTrees`), and in each the steps are nodes of the stateme
 (`steps_own`). So it types each offset (`offset_typed`) and both endpoints of a range
 step (`ends_typed`), of the trees over held values too.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

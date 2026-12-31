@@ -1,8 +1,11 @@
-import Whitefoot.FirstCaseBodies
-import Whitefoot.WalkSafe
-import Whitefoot.WalkSplit
-import Whitefoot.RaceByEvents
-import Whitefoot.WaitingChild
+module
+
+public meta import Whitefoot.WalkSplit
+public import Whitefoot.FirstCaseBodies
+public import Whitefoot.WalkSafe
+public import Whitefoot.WalkSplit
+public import Whitefoot.RaceByEvents
+public import Whitefoot.WaitingChild
 
 /-!
 # What the walk of the first concurrent case tests
@@ -16,6 +19,9 @@ parts and import none of each other, so the build checks them side by side;
 within a file the checks run one after another, so that a process holds one
 part's machines at once.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

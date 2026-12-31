@@ -1,6 +1,11 @@
-import Whitefoot.SiteStates
+module
+
+public import Whitefoot.SiteStates
 
 /-! # Withholding the consequences of an unproved call [PAR-1, CALL-6] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallInfo
 

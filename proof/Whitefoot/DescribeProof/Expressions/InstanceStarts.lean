@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.CallTaken
+module
+
+public import Whitefoot.DescribeProof.Expressions.CallTaken
 
 /-!
 # Starts of source and supplied functions (#2154)
@@ -7,6 +9,9 @@ The symbolic call has no reference parameters and the row checks that
 the values are owned. Both kinds of start therefore use the same proof
 of what the arguments give, including starts with no bound handle.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

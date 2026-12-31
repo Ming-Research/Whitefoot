@@ -1,11 +1,13 @@
-import Whitefoot.LayoutWords
-import Whitefoot.ObligationProblem.Derives
-import Whitefoot.StateRows
-import Whitefoot.StateSourceCode
-import Whitefoot.TypeProof.Segments
-import Whitefoot.Typing
-import Whitefoot.ValidityDigest
-import Whitefoot.WindowRecords
+module
+
+public import Whitefoot.LayoutWords
+public import Whitefoot.ObligationProblem.Derives
+public import Whitefoot.StateRows
+public import Whitefoot.StateSourceCode
+public import Whitefoot.TypeProof.Segments
+public import Whitefoot.Typing
+public import Whitefoot.ValidityDigest
+public import Whitefoot.WindowRecords
 
 /-!
 # The setting the chapters' own definitions give (parts L3 to L9)
@@ -39,6 +41,9 @@ input of `ChapterInput` that another part fills. It mentions no program.
 * **History.** The digest of the trace (`ValidityDigest`), which answers as
   the trace does.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,8 @@
-import Whitefoot.SecondCaseBodies
-import Whitefoot.StateAcceptance
-import Whitefoot.OwnStatements
+module
+
+public import Whitefoot.SecondCaseBodies
+public import Whitefoot.StateAcceptance
+public import Whitefoot.OwnStatements
 
 /-!
 # The second whole program's statements
@@ -15,6 +17,9 @@ arrivals at every running frame. Both codes use the machine array
 layout [WIN-1].
 See `research/investigations/places-and-progress/SECOND-CASE.md`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.NamesKept
-import Whitefoot.DescribeProof.HeaderCounters
-import Whitefoot.StateProof.Header.Binder
-import Whitefoot.StateProof.Measures
+module
+
+public import Whitefoot.DescribeProof.Forms.NamesKept
+public import Whitefoot.DescribeProof.HeaderCounters
+public import Whitefoot.StateProof.Header.Binder
+public import Whitefoot.StateProof.Measures
 
 /-!
 # The roots a transfer leaves (part L8, #2010)
@@ -21,6 +23,9 @@ each root after the transfer.
 - `atomic_from`: the entry of an atomic statement, whose object's state is a
   root and no referent.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.RootsMade

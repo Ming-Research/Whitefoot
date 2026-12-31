@@ -1,7 +1,12 @@
-import Whitefoot.QueryComparison
-import Whitefoot.OwnProofs.CallFill
+module
+
+public import Whitefoot.QueryComparison
+public import Whitefoot.OwnProofs.CallFill
 
 /-! # Storage paths of ownership comparisons -/
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues
 

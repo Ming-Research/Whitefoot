@@ -1,6 +1,8 @@
-import Whitefoot.Walk
-import Whitefoot.Determinism
-import Whitefoot.Concurrency
+module
+
+public import Whitefoot.Walk
+public import Whitefoot.Determinism
+public import Whitefoot.Concurrency
 
 /-!
 # Steps with every order open: `OpenOrdersAllowEveryStep`
@@ -25,6 +27,9 @@ A step whose effects are all inner is in turn under every order
 environment whose trusted base reports no exhaustion (`stepBy_some_of_inner`):
 no order makes a machine with one final.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

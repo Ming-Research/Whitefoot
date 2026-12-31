@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.CleanupMachines
-import Whitefoot.ConcurrencyProof.FrameSites
-import Whitefoot.ConcurrencyProof.MemberLastEnds
-import Whitefoot.ConcurrencyProof.MemberRowPairs
-import Whitefoot.ConcurrencyProof.SerialMember
-import Whitefoot.OwnProofs.OccupiedReleases
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.ConcurrencyProof.FrameSites
+public import Whitefoot.ConcurrencyProof.MemberLastEnds
+public import Whitefoot.ConcurrencyProof.MemberRowPairs
+public import Whitefoot.ConcurrencyProof.SerialMember
+public import Whitefoot.OwnProofs.OccupiedReleases
 
 /-!
 # Steps of two sibling members from one machine (#1958)
@@ -22,6 +24,9 @@ permission separates (`Pair.apart`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberRepeat

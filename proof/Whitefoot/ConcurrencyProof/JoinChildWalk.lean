@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.ReplayChildWrites
-import Whitefoot.ConcurrencyProof.JoinChildLocal
-import Whitefoot.ConcurrencyProof.ChildObjectEvents
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayChildWrites
+public import Whitefoot.ConcurrencyProof.JoinChildLocal
+public import Whitefoot.ConcurrencyProof.ChildObjectEvents
 
 /-! # Where the accesses of a child's isolated run lie (#1644)
 
@@ -38,6 +40,9 @@ of its root (`ChildEvents.pendingRun`), so that release is the object's cleanup
 `ChildEvents.cleanup_life` keeps over later steps). The statement that holds an object the reach holds is some
 strand's, so the object has a handle and stays alive (`liveStep`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ChildWalk

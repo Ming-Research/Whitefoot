@@ -1,12 +1,17 @@
-import Whitefoot.SiteJudges
-import Whitefoot.DescribeProof.Operations
-import Whitefoot.ObligationProblem.DerivesProof
+module
+
+public import Whitefoot.SiteJudges
+public import Whitefoot.DescribeProof.Operations
+public import Whitefoot.ObligationProblem.DerivesProof
 
 /-! # The obligations at one point of a member [PAR-1, PAR-2]
 
 The code and the states of its transfers retain the member's full derivation.
 Only the final queries that carry no proof steps reduce to ordinary entailment.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

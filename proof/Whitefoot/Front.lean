@@ -1,4 +1,6 @@
-import Whitefoot.Segments
+module
+
+public import Whitefoot.Segments
 
 /-!
 # The judgment of a record by the syntactic stages
@@ -7,6 +9,9 @@ Segment judgment judges each diagnostic segment of a record on its own; when
 every segment of every record passes, the complete derivation stage derives
 each whole record [GRAM-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

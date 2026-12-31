@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Acts
-import Whitefoot.DescribeProof.Forms.Destructured
-import Whitefoot.StateProof.Bounds.Contents
+module
+
+public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.DescribeProof.Forms.Destructured
+public import Whitefoot.StateProof.Bounds.Contents
 
 /-!
 # The arm a selection enters (part L8, #2122)
@@ -11,6 +13,9 @@ the variant or equals the literal, or, for the `else` arm, neither of any arm
 before. `PatternSays` is that statement of a value. The arm a row enters says it
 (`selected_says`), so the edge's act is taken there (`taken_selected`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

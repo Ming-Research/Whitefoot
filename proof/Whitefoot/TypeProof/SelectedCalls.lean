@@ -1,12 +1,17 @@
-import Whitefoot.TypeProof.SelectedItems
-import Whitefoot.TypeProof.SelectedNames
-import Whitefoot.Chapter6Statements
+module
+
+public import Whitefoot.TypeProof.SelectedItems
+public import Whitefoot.TypeProof.SelectedNames
+public import Whitefoot.Chapter6Statements
 
 /-! # Every written function target is selected
 
 Expansion follows each binding, interface member and constant into its own
 declaring record. The enclosing scope continues to supply the paths of a
 call's own arguments. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3.Selection

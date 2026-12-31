@@ -1,6 +1,11 @@
-import Whitefoot.CallStatements
+module
+
+public import Whitefoot.CallStatements
 
 /-! The transfer of retained results in EFF-3's call replacement. -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

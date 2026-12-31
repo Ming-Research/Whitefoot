@@ -1,14 +1,16 @@
-import Whitefoot.FirstCaseProof.FactsClosure
-import Whitefoot.FirstCaseProof.DivisionClosure
-import Whitefoot.FirstCaseProof.Parses
-import Whitefoot.FirstCaseProof.Division
-import Whitefoot.FirstCaseSchedules
-import Whitefoot.FirstCaseSafety
-import Whitefoot.FirstCaseProgress
-import Whitefoot.WaitingChildKept
-import Whitefoot.FirstCasePredicted
-import Whitefoot.FirstCaseDivisionStuck
-import Whitefoot.FirstCaseDivisionWalk
+module
+
+public import Whitefoot.FirstCaseProof.FactsClosure
+public import Whitefoot.FirstCaseProof.DivisionClosure
+public import Whitefoot.FirstCaseProof.Parses
+public import Whitefoot.FirstCaseProof.Division
+public import Whitefoot.FirstCaseSchedules
+public import Whitefoot.FirstCaseSafety
+public import Whitefoot.FirstCaseProgress
+public import Whitefoot.WaitingChildKept
+public import Whitefoot.FirstCasePredicted
+public import Whitefoot.FirstCaseDivisionStuck
+public import Whitefoot.FirstCaseDivisionWalk
 
 /-!
 # The first concurrent case, whole (part L14)
@@ -56,6 +58,9 @@ Left out:
 - normalizing a code whose objects end by more than one walk: the facts
   closures compare machines with every walk the one the code gives.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

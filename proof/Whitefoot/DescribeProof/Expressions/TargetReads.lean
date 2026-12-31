@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.ObservedMeasures
-import Whitefoot.DescribeProof.Forms.MovedRead
-import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
-import Whitefoot.StateProof.Selections
-import Whitefoot.StateProof.Writes
+module
+
+public import Whitefoot.DescribeProof.Expressions.ObservedMeasures
+public import Whitefoot.DescribeProof.Forms.MovedRead
+public import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
+public import Whitefoot.StateProof.Selections
+public import Whitefoot.StateProof.Writes
 
 /-!
 # What a version holds where a reference leads (part L8, #2181)
@@ -14,6 +16,9 @@ lead to, where the reference resolves in the store (`targetAt`) and the read is
 one the version answers (`State.refReadAt`). `target_held` says it also of a read that
 only a measure's contract answers, whose version has the measure alone.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
