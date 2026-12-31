@@ -1240,10 +1240,11 @@ fn an_entry_build_is_reused_for_an_unchanged_composition() {
     ));
 }
 
-/// Moving host files reuses emitted code and rebinds its source descriptions
-/// without any frontend or proof work, matching a fresh build at the new path.
+/// Moving host files reuses emitted code without any frontend or proof work,
+/// matching a fresh build at the new path: the lock ledger takes the new host
+/// path, and wait reports keep the module's logical name.
 #[test]
-fn moving_a_source_rebinds_wait_descriptions_without_rechecking_its_proof() {
+fn moving_a_source_keeps_wait_names_and_rebinds_its_ledger_without_rechecking_its_proof() {
     let directory = CacheDirectory::new("wait-site-relocation");
     let cache = directory.open();
     let graph = crate::form_module_graph(
@@ -1307,11 +1308,12 @@ fn moving_a_source_rebinds_wait_descriptions_without_rechecking_its_proof() {
     };
     assert!(
         text.contains(&literal(
-            "waits for the guard of the atomic statement at new/main.wf:3:3\0"
+            "waits for the guard of the atomic statement at pkg/main.wf:3:3\0"
         )),
         "{text}"
     );
     assert!(!text.contains(&literal("old/main.wf")), "{text}");
+    assert!(!text.contains(&literal("new/main.wf")), "{text}");
     assert!(
         text.contains("; lock: "),
         "the fixture retains its lock ledger: {text}"

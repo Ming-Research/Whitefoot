@@ -1277,7 +1277,8 @@ fn main() -> status: std::process::ExitStatus pure {
 pub(super) fn redundant_block_parameters(function: &IrFunction) -> Vec<IrValueId> {
     use std::collections::{HashMap, HashSet};
     let mut incoming: HashMap<IrValueId, Vec<IrValueId>> = HashMap::new();
-    let mut fixed_blocks = HashSet::from([0]);
+    // The entry block's parameters are fixed; a function without a body has none.
+    let mut fixed_blocks: HashSet<usize> = (!function.blocks().is_empty()).then_some(0).into_iter().collect();
     let mut incompatible = HashSet::new();
     for block in function.blocks() {
         match block.terminator() {
