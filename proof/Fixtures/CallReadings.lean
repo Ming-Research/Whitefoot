@@ -238,6 +238,21 @@ def parted (reads : List (String × List RStep)) (writes : List (String × List 
 /-- The region `sel` of a referent. -/
 def region (sel : SRowSelection) : RowRegion := { path := [], selection := sel }
 
+-- EFF-1 gives the page count its own spelling but the length's descriptor word.
+def countRegion : RowRegion := region (.measure "pages.len")
+
+def countBoundary : Boundary Whitefoot.Ty RelClause :=
+  { parted [] with row := [{ cat := .reads, root := "a", steps := [.measure "len"], pageCount := true }] }
+
+#guard countRegion.rowTokens == some [".", "pages", ".", "len"]
+#guard countBoundary.rowEntries .reads == [("a", [".", "pages", ".", "len"])]
+#guard judged (rowText "reads(a.pages.len)") "part" id countBoundary []
+  (some { reads := [("a", countRegion)] }) == some ([], true)
+
+-- Equal supporting words do not permit a different source spelling.
+#guard judged (rowText "reads(a.len)") "part" id countBoundary []
+  (some { reads := [("a", countRegion)] }) == some (["reads"], false)
+
 def lastRows : Rows := { reads := [("a", region (.window "last")), ("a", region (.measure "len"))] }
 
 #guard judged (rowText "reads(a.last), reads(a.len)") "part" id
