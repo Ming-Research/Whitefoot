@@ -1,4 +1,5 @@
 import Fixtures.LedAlike
+import Whitefoot.SafetyProof.WalkPath
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
 
 /-!
@@ -301,6 +302,54 @@ example : ¬ SparesBinding projected atRead atRead (valuation filled) "p" (pl "p
   intro spares
   cases spares.2
 
+namespace Narrow
+open Kernel.StateProof
+
+def track : FormalTracking := ⟨[], Call.st.known, used⟩
+def later : ArrivalAt stSetting := { Call.before with history := ([] : List Root) }
+
+theorem earlier : track.live Call.before "s" := by
+  refine ⟨⟨Call.plain, rfl⟩, ?_⟩
+  intro d found
+  change some Call.plain = some d at found
+  cases found
+  exact ⟨rfl, rfl⟩
+
+theorem endedHere : ¬ track.live later "s" := by
+  intro now
+  have valid := (now.2 Call.plain rfl).2
+  cases valid
+
+example : Tracked [] (track.live Call.before) "s" Call.plain := .inl earlier
+example : ¬ Tracked [] (track.live later) "s" Call.plain := by
+  rintro (live | ⟨_, mem, _⟩)
+  · exact endedHere live
+  · cases mem
+
+example : ¬ Lasting track.known track.used (fun r => track.live Call.before r ∨ track.live later r) later := by
+  intro lasts
+  have valid := (lasts "s" Call.plain (.inl earlier) rfl).2
+  cases valid
+
+example : Tracked Call.row (track.live later) "s" Call.plain :=
+  .inr ⟨⟨.writes, ⟨"p", []⟩⟩, by simp [Call.row], rfl, rfl⟩
+
+/-- The measured invariant and the visit it saved keep their valuations
+when the next edge stops following the formal. -/
+example {c : SrcCode stSetting} {derive : St → Obligation → Bool} {p : SPt}
+    {v : SValuation} {s : St} {visit : Visit stSetting} {prior : SValuation → Prop}
+    (record : StateProof.ArrivalRecord c derive [] (track.live Call.before) [visit] p Call.before prior s v) :
+    StateProof.Extend.MeasuresTyped stSetting s v ∧ visit.Held c derive [] (track.live later) s v := by
+  have back : track.before Call.before later := by
+    intro r d fixed found valid
+    obtain rfl : r = "s" := fixed
+    change some Call.plain = some d at found
+    cases found
+    cases valid
+  have next := record.fewer (track.sub back)
+  exact ⟨next.measured.typed, next.visits visit (by simp)⟩
+
+end Narrow
 end VersionCutsTesting
 
 #print axioms Kernel.ReferentVersions.referentVersionsHeld
