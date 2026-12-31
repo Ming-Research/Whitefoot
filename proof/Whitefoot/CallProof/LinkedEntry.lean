@@ -282,34 +282,6 @@ theorem waiting {vm : ViewMap} {nodes : NodeMap Point T}
 
 end Reading
 
-namespace Edge
-
-variable {target : Point → CallSite → String} {ms : Nat → Machine Point} {i : Nat}
-
-/-- In a selected prefix retain the scheduler choice as well as both
-machines. Restriction from a standing proof uses only the prefix. -/
-def Chosen (ms : Nat → Machine Point) (turn : Nat → StepSource) (i : Nat) (e : Edge T K Point) : Prop :=
-  ∃ j < i, e.prior = ms j ∧ e.next = ms (j+1) ∧ turn j = .strand e.strand
-
-omit [DecidableEq T] [TypeSys T] [ContractReads K] in
-theorem at_turn {turn : Nat → StepSource} {claim : Edge T K Point → Prop}
-    (run : RunTo c env ms i) (all : On c env prog r (fun e => Reaches c env e.next (ms i)) claim) :
-    On c env prog r (Chosen ms turn i) claim := by
-  apply restrict (on_prefix run all)
-  rintro edge ⟨j, lt, a, b, _⟩
-  exact ⟨j, lt, a, b⟩
-
-omit [DecidableEq T] [TypeSys T] [ContractReads K] in
-theorem at_arrival {m : Machine Point} {claim : Edge T K Point → Prop}
-    (all : On c env prog r (fun e => Reaches c env e.next m) claim) :
-    On c env prog r (fun e => e.next = m) claim := by
-  apply restrict all
-  intro edge eq
-  rw [eq]
-  exact .refl _
-
-end Edge
-
 #print axioms Reading.began
 #print axioms Reading.reverse
 #print axioms Reading.waiting

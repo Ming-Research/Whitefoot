@@ -225,6 +225,25 @@ theorem on_prefix {ms : Nat → Machine P} {i : Nat} (run : RunTo c env ms i)
   rw [eq]
   exact run.reaches lt (Nat.le_refl i)
 
+/-- In a selected prefix retain the scheduler choice as well as both
+machines. -/
+def Chosen (ms : Nat → Machine P) (sources : Nat → StepSource) (i : Nat) (e : Edge T K P) : Prop :=
+  ∃ j < i, e.prior = ms j ∧ e.next = ms (j+1) ∧ sources j = .strand e.strand
+
+theorem at_turn {ms : Nat → Machine P} {sources : Nat → StepSource} {i : Nat} (run : RunTo c env ms i)
+    (all : On c env prog r (fun e => Reaches c env e.next (ms i)) claim) :
+    On c env prog r (Chosen ms sources i) claim := by
+  apply restrict (on_prefix run all)
+  rintro edge ⟨j, lt, a, b, _⟩
+  exact ⟨j, lt, a, b⟩
+
+theorem at_arrival (all : On c env prog r (fun e => Reaches c env e.next m) claim) :
+    On c env prog r (fun e => e.next = m) claim := by
+  apply restrict all
+  intro edge eq
+  rw [eq]
+  exact .refl _
+
 variable [DecidableEq T]
 
 def Direct (prog : Prog T K) (r : Realization T P) (e : Edge T K P) : Prop :=
@@ -251,6 +270,22 @@ theorem arriving :
     subst b
     exact all _ _ _ _ _ _ _ _ _ _ _ begins node here lookup
 
+/-- The scoped form is exactly the path evidence that `SelectedCallArrival`
+takes at the turns of the prefix. No other edge into its machines is asked. -/
+theorem chosen {ms : Nat → Machine P} {sources : Nat → StepSource} {i : Nat} :
+    On c env prog r (Chosen ms sources i) (Direct prog r) ↔ ∀ j < i, PassedOnSelected c env prog r ms sources j := by
+  constructor
+  · intro all j lt s st g act gn k gf gb site callee begins source node here lookup
+    exact all ⟨ms j,s,st,g,ms (j+1),act,gn,k,gf,gb,site⟩ ⟨begins,node,here⟩ ⟨j,lt,rfl,rfl,source⟩ callee lookup
+  · rintro all ⟨a,s,st,g,b,act,gn,k,gf,gb,site⟩ ⟨begins,node,here⟩ ⟨j,lt,before,after,source⟩ callee lookup
+    change a = ms j at before
+    change b = ms (j+1) at after
+    subst a
+    subst b
+    exact all j lt s st g act gn k gf gb site callee begins source node here lookup
+
 end Edge
+
+#print axioms Edge.chosen
 
 end Kernel.CallProof.Incoming
