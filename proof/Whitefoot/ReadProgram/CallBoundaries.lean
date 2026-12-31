@@ -594,7 +594,7 @@ private theorem step_names {inv : Inventory} : ∀ (ss : List String) (t : Ty) (
         exact extended (fun u ys p => step_names rest u ys p) (by simp) h
     · cases h
 termination_by ss => ss.length
-decreasing_by all_goals (simp only [List.length_cons]; omega)
+decreasing_by all_goals (simp only [List.length_cons] <;> omega)
 
 private theorem entry_names {inv : Inventory} {ps : List (String × MT)} {w : WrittenEntry} {e : RowEntry}
     (read : readEntry inv ps w = some e) (counts : e.entry.pageCount = true → e.entry.cat = .reads) :
