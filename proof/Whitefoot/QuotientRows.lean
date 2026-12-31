@@ -71,6 +71,7 @@ private theorem no_single {row : ScalarRow} {op : Op} {ctx : FactCtx} {f : Resul
       unfold resultFacts at mem
       split at mem
       · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp mem
+        show familyFlag g = false
         exact no_value hg
       · exact no_value mem
 
@@ -138,6 +139,7 @@ private theorem no_left_shift {ctx : FactCtx} {f : ResultFact}
   unfold shlFacts atIntTy at mem
   split at mem
   · obtain ⟨g, hg, rfl⟩ := List.mem_map.mp mem
+    show familyFlag g = false
     exact no_hull hg
   · cases mem
 
@@ -334,7 +336,8 @@ theorem published_new_binary {src : Source} (st : SiteState src) (name r a b : S
       BinaryPositions (st.termOf a) (st.termOf b) ((st.perform (.row name r [a,b] ty)).canon name) occ.op) :
     Published [f] := by
   intro g mem c x q found
-  obtain rfl := List.mem_singleton.mp mem
+  have same : g = f := List.mem_singleton.mp mem
+  subst g
   obtain ⟨source, shape⟩ := recognized found
   have bound : c.binders ≠ [] := by
     intro empty
@@ -431,7 +434,12 @@ theorem published_formed_binary {src : Source} (st : SiteState src) (name r a b 
 private theorem shift_key (ts : List String) :
     (rowKeyParts (rowKeyOf "ishr" ts)).1 = "ishr" := by
   cases ts with
-  | nil => decide +kernel
+  | nil =>
+    have key : rowKeyOf "ishr" [] = "ishr" := by simp [rowKeyOf]
+    rw [key]
+    unfold rowKeyParts
+    rw [show "ishr".toList = ['i','s','h','r'] by decide]
+    rfl
   | cons t ts =>
     have nonempty (xs : List Char) : splitAtSpaces xs ≠ [] := by
       cases xs with
@@ -442,7 +450,7 @@ private theorem shift_key (ts : List String) :
         | cons w ws =>
           by_cases space : c = ' ' <;> simp [splitAtSpaces, h, space]
     unfold rowKeyParts rowKeyOf
-    simp only [String.intercalate_cons_cons, String.toList_append, List.append_assoc,
+    simp only [String.intercalate_cons_cons, String.toList_append,
       show "ishr".toList = ['i','s','h','r'] by decide, show " ".toList = [' '] by decide,
       List.cons_append, List.nil_append]
     have head (tail : List Char) :

@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.MeasureTransfers
 public import Whitefoot.QuotientPublication
+public import Whitefoot.StateProof.RunConstants
 
 /-! # The steps of a source site keep an arrival covered [STATE-1, OP-17]
 
