@@ -167,9 +167,8 @@ theorem application_reads {σ : StateSetting} {st : State σ} {r : String} {xs :
     ∃ x ∈ xs, ReadsFrom st c x s := by
   unfold resultApplications at mem
   split at mem
-  · rename_i xs _
-    cases List.mem_singleton.1 mem
-    obtain ⟨x, hx, here⟩ := operand_reads xs read
+  · cases List.mem_singleton.1 mem
+    obtain ⟨x, hx, here⟩ := operand_reads _ read
     exact ⟨x, hx, .inl here⟩
   · rename_i x y _
     obtain ⟨⟨d, u⟩, hu, eq⟩ := List.mem_map.1 mem
