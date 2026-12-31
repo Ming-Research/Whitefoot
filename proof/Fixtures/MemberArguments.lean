@@ -420,3 +420,37 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
   formedIterationCut L batch lookup top atSite loop formed cut
 
 end Probe.MemberArguments
+
+namespace Probe.MemberArguments
+open Kernel Kernel.MemberEntry
+
+/-- The type lookup that admitted this numbered cell cannot also
+supply a reference, even when the candidate is in a different member. -/
+example {prm : RowParams} {src : Source} {site : SourceSite}
+    {fn : SourceFn} (found : src.fn? site.fn = some fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells prm src)[i]? = some x)
+    {t : MT} (lookup : (siteBindings src fn prm).lookup x.root = some t) :
+    t.isRef = false := by
+  obtain ⟨u, typed, _, _⟩ := cellCandidate found listed
+  cases Option.some.inj (lookup.symm.trans typed)
+  rfl
+
+/-- For an iteration the source witness belongs to that very loop.
+Its position can be later than the first statement. -/
+example {prm : RowParams} {src : Source} {site : SourceSite}
+    (loop : site.form ≠ .run) {fn : SourceFn} (found : src.fn? site.fn = some fn)
+    {i : Nat} {x : SiteCell} (listed : (site.cells prm src)[i]? = some x) :
+    ∃ p n name, (p,n) ∈ (SoloMember.iteration site.first).statementNodes fn ∧
+      name ∈ (MemberCtx.of prm src fn site.outer (.iteration site.first)).mayCell n ∧
+      (scopeAt fn p).lookup name = some x.root := by
+  obtain ⟨_, _, _, m, member, _, use⟩ := cellCandidate found listed
+  have solo : site.solo = [.iteration site.first] := by
+    unfold SourceSite.solo
+    cases h : site.form
+    · exact (loop h).elim
+    all_goals rfl
+  rw [solo, List.mem_singleton] at member
+  subst m
+  exact use
+
+end Probe.MemberArguments
