@@ -51,17 +51,15 @@ theorem resolution_holder (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirS
         rintro ⟨write, _⟩
         exact absurd ((matched_kind T.matched).1.trans write) read.kind
       operands := by
-        intro xs rest right' made clean places inside
-        obtain ⟨l, y, r, left', q, hx, before, reads, hq, at_⟩ := attempted_operand inside
-        obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before reads hq
-        rcases at_ with res | ⟨kind, _, rfl⟩
-        · exact (U.reads_named read T res).imp_right And.left
-        · exact .inl (U.reads_owned read (by rw [eq]; simp) T (by simp))
-      resolves := fun _ ready parts named reads mem =>
-        ((bare_usable I eq count reads ready parts named).reads_named read T mem).imp_right And.left
-      takes := by
-        rintro q kind mark _ ready parts named reads rfl
-        exact .inl ((bare_usable I eq count reads ready parts named).reads_owned read (by rw [eq]; simp) T (by simp)) }
+        intro xs rest right' made clean offsets places inside
+        obtain ⟨l, y, r, left', q, hx, before, reads, hq, w, reached, at_⟩ := attempted_operand inside
+        obtain ⟨b, U⟩ := operand_usable I made clean offsets places eq count hx before reads hq
+        exact (U w reached).names_valid read T at_ (by rw [eq]; simp) (by simp)
+      resolves := fun _ U parts reads mem =>
+        (bare_usable I eq count reads U.ready parts U.named).names_valid read T (.resolves mem) (by rw [eq]; simp) (by simp)
+      takes := fun _ kind mark nw U parts reads at_ =>
+        (bare_usable I eq count reads U.ready parts U.named).names_valid read T (.itself kind mark nw at_)
+          (by rw [eq]; simp) (by simp) }
   exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
     (fun _ _ h => by cases h) eq cases_
 

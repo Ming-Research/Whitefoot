@@ -185,23 +185,6 @@ theorem args_keep : ∀ (xs : List (Arg Ty)) (a : AState Ty) (rs : List OwnRejec
           · exact mem
           · exact (RowEditAccess.consume_survives c a p g valid mem).1
 
-theorem argsFrom_append (l r : List (Arg Ty)) (a : AState Ty) (rs : List OwnRejection) :
-    RowEditEvents.argsFrom c (l ++ r) a rs =
-      RowEditEvents.argsFrom c r (RowEditEvents.argsFrom c l a rs).1 (RowEditEvents.argsFrom c l a rs).2 := by
-  unfold RowEditEvents.argsFrom
-  rw [List.foldl_append]
-
-/-- The first of some operands none of which is rejected. -/
-theorem first_accepted {x : Arg Ty} {r : List (Arg Ty)} {b : AState Ty} {rs : List OwnRejection}
-    (clean : (RowEditEvents.argsFrom c (x :: r) b rs).2 = []) : (FirstEvent.argStep c (b, []) x).2 = [] := by
-  cases x with
-  | own l =>
-    rw [RowEditEvents.argsFrom_own] at clean
-    exact (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c r _ _ clean)).2
-  | ref p =>
-    rw [RowEditEvents.argsFrom_ref] at clean
-    exact (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c r _ _ clean)).2
-
 end Arguments
 
 /-- No location the analysis holds of the reference `g` is rooted at one of
@@ -218,23 +201,23 @@ theorem apart_from {c : Ctx Ty} {a b : AState Ty} {gone : List String} (O : Oper
   ⟨fun l hl root => (O.dead y hy).2 (O.inv.targets g mem valid l hl y root),
     fun k hk root => (O.dead y hy).2 (live g mem valid k hk y root)⟩
 
-/-- Each reference that an operand after others goes through is one the state
-before them holds valid, and nothing of it lies in the bindings they take. -/
-theorem later_valid {c : Ctx Ty} {a : AState Ty} (inv : RowOwners.RInv c a) (nodup : a.live.Nodup)
-    (live : LiveSelectors.SelectorsLive a) {l r : List (Arg Ty)} {x : Arg Ty} (rooted : ∀ y ∈ l, Rooted y)
-    (clean : (RowEditEvents.argsFrom c (l ++ x :: r) a []).2 = []) {p : RPlace Ty}
-    (hp : FirstEvent.argPlace x = some p) {y : String} (through : Through c p y) :
-    ∃ g ∈ a.holders, g.name = y ∧ g.invalid = none ∧ ApartFrom g (l.flatMap (takes c)) := by
-  rw [argsFrom_append] at clean
-  have accepted := first_accepted clean
-  obtain ⟨O, _⟩ := operands_all l (.start inv nodup) rooted (rs := []) (RowEditEvents.argsFrom_rs c _ _ _ clean)
-  rw [List.nil_append] at O
-  obtain ⟨keys, same⟩ := args_keep (c := c) l a [] live
-  have ready := (operand_ready accepted hp).1
-  have valid : FirstEvent.Valid (RowEditEvents.argsFrom c l a []).1.holders y := by
+/-- Each reference that a place an operand after others is resolved with goes
+through is one the state `st` before them holds valid, and nothing of it lies in
+the bindings they take. -/
+theorem later_valid {c : Ctx Ty} {a st : AState Ty} {e : Ev Ty} (J : EventJudged c a e) (start : Operands c a st [])
+    (live : LiveSelectors.SelectorsLive st) {xs l r : List (Arg Ty)} {x : Arg Ty}
+    (clean : (RowEditEvents.argsFrom c xs st []).2 = []) (offsets : laterOffsetRejections c st xs = [])
+    (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) (hx : xs = l ++ x :: r) {p : RPlace Ty}
+    (hp : FirstEvent.argPlace x = some p) {q : RPlace Ty} (reached : Supplier c.body p q) {y : String}
+    (through : Through c q y) :
+    ∃ g ∈ st.holders, g.name = y ∧ g.invalid = none ∧ ApartFrom g (l.flatMap (takes c)) := by
+  obtain ⟨O, _, _, formed⟩ := J.operand_state start clean offsets places hx hp
+  obtain ⟨keys, same⟩ := args_keep (c := c) l st [] live
+  have F := formed q reached
+  have valid : FirstEvent.Valid (RowEditEvents.argsFrom c l st []).1.holders y := by
     rcases through with holder | key
-    · exact ready.1 y holder
-    · exact operand_keys accepted hp y key
+    · exact F.ready.1 y holder
+    · exact F.clean.valid y key
   obtain ⟨g, found, ok⟩ := valid
   have mem := List.mem_of_find?_eq_some found
   exact ⟨g, same g mem ok, by simpa using List.find?_some found, ok, apart_from O keys mem ok⟩
@@ -391,7 +374,7 @@ theorem operands_strike (I : Inside d pre post e) {xs : List (Arg Ty)}
     rintro y hy q m rfl z hz
     rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz
   rw [hx] at clean rooted
-  obtain ⟨_, _, _, owns, _, _⟩ := operands_at l (.start I.inv I.good.liveNodup)
+  obtain ⟨_, _, _, owns, _⟩ := operands_at l (.start I.inv I.good.liveNodup)
     (fun y hy => rooted y (List.mem_append_left _ hy)) clean
   have hs := I.since eq count low high at_
   rw [before] at hs
@@ -402,25 +385,22 @@ theorem operands_strike (I : Inside d pre post e) {xs : List (Arg Ty)}
     exact ⟨takes_, plain, z, List.mem_flatMap.mpr ⟨u, hu, taken⟩, strikes⟩
   · exact absurd (reads s hs) nonread
 
-/-- Each reference that an operand after others goes through is valid in the
-trace while its accesses are made. -/
+/-- Each reference that a place an operand after others is resolved with goes
+through is valid in the trace while the operand's accesses are made. -/
 theorem operand_valid (I : Inside d pre post e) {xs : List (Arg Ty)}
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
+    (offsets : laterOffsetRejections d.context (d.after pre) xs = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) {left right : List (SAccess Ty)}
     {sa : SAccess Ty} (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
     {x : Arg Ty} (hx : xs = l ++ x :: r) {left' : List (SAccess Ty)}
     (before : left = l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
-    (reads : ∀ s ∈ left', s.kind = .read) {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) {y : String}
-    (through : Through d.context p y) :
+    (reads : ∀ s ∈ left', s.kind = .read) {p : RPlace Ty} (hp : FirstEvent.argPlace x = some p) {q : RPlace Ty}
+    (reached : Supplier d.context.body p q) {y : String} (through : Through d.context q y) :
     refValid (logged d d.events) (.binding d.f.act y) = true := by
   have strikes := operands_strike I clean places eq count hx before reads
-  have rooted : ∀ y ∈ xs, Rooted y := by
-    rintro y hy q m rfl z hz
-    rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz
-  rw [hx] at clean
-  obtain ⟨g, mem, rfl, ok, apart⟩ := later_valid I.inv I.good.liveNodup (selectors_live d I.inside)
-    (fun y hy => rooted y (by rw [hx]; exact List.mem_append_left _ hy)) clean hp through
+  obtain ⟨g, mem, rfl, ok, apart⟩ := later_valid I.judged (.start I.inv I.good.liveNodup) (selectors_live d I.inside) clean
+    offsets places hx hp reached through
   refine valid_since I mem ok apart strikes ?_
   rw [I.count₁, count]
   exact Nat.le_add_right _ _

@@ -106,24 +106,24 @@ theorem operands_at : ∀ (xs : List (Arg Ty)) {b : AState Ty} {gone : List Stri
     ∃ b', Operands c a b' (gone ++ xs.flatMap (takes c)) ∧ (FirstEvent.argStep c (b', []) y).2 = [] ∧
       (∀ x ∈ xs, ∀ p, x = .own (.use p .move) → ∃ z, ownRoot c p = some z) ∧ FirstEvent.Restricts b b' ∧
       (laterOffsetRejections c b (xs ++ y :: ys) = [] → ∀ p, FirstEvent.argPlace y = some p →
-        ∀ r ∈ computedInputs c.body c.body.inlineOffsets p, accessRejection c b' r = none)
+        ∀ r ∈ computedInputs c.body c.body.inlineOffsets p, accessRejection c b' r = none) ∧
+      b' = (RowEditEvents.argsFrom c xs b rs).1
   | [], b, gone, rs, y, ys, h, _, clean => by
-    refine ⟨b, by simpa using h, ?_, fun _ hx => (by cases hx), .refl b, fun ok p hp r hr => ?_⟩
+    refine ⟨b, by simpa using h, ?_, fun _ hx => (by cases hx), .refl b, fun ok p hp r hr => ?_, rfl⟩
     rotate_left
-    · rw [List.nil_append, laterOffsetRejections] at ok
-      have here := (List.append_eq_nil_iff.mp ok).1
+    · rw [List.nil_append] at ok
       cases y with
       | ref q =>
         obtain rfl := Option.some.inj hp
-        dsimp only at here
-        exact List.filterMap_eq_nil_iff.mp here r hr
+        simp only [laterOffsetRejections] at ok
+        exact List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ok).1 r hr
       | own l =>
         cases l with
         | lit v => cases hp
         | use q m =>
           obtain rfl := Option.some.inj hp
-          dsimp only at here
-          exact List.filterMap_eq_nil_iff.mp here r hr
+          simp only [laterOffsetRejections] at ok
+          exact List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp ok).1 r hr
     cases y with
     | own l =>
       rw [List.nil_append, RowEditEvents.argsFrom_own] at clean
@@ -133,26 +133,30 @@ theorem operands_at : ∀ (xs : List (Arg Ty)) {b : AState Ty} {gone : List Stri
       exact (List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c ys _ _ clean)).2
   | x :: xs, b, gone, rs, y, ys, h, rooted, clean => by
     have step : (FirstEvent.argStep c (b, []) x).2 = [] ∧ ∃ rs',
-        (RowEditEvents.argsFrom c (xs ++ y :: ys) (FirstEvent.argStep c (b, []) x).1 rs').2 = [] := by
+        (RowEditEvents.argsFrom c (xs ++ y :: ys) (FirstEvent.argStep c (b, []) x).1 rs').2 = [] ∧
+          RowEditEvents.argsFrom c (x :: xs) b rs =
+            RowEditEvents.argsFrom c xs (FirstEvent.argStep c (b, []) x).1 rs' := by
       cases x with
       | own l =>
         rw [List.cons_append, RowEditEvents.argsFrom_own] at clean
-        exact ⟨(List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c _ _ _ clean)).2, _, clean⟩
+        rw [RowEditEvents.argsFrom_own]
+        exact ⟨(List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c _ _ _ clean)).2, _, clean, rfl⟩
       | ref p =>
         rw [List.cons_append, RowEditEvents.argsFrom_ref] at clean
-        exact ⟨(List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c _ _ _ clean)).2, _, clean⟩
-    obtain ⟨one, rs', rest⟩ := step
+        rw [RowEditEvents.argsFrom_ref]
+        exact ⟨(List.append_eq_nil_iff.mp (RowEditEvents.argsFrom_rs c _ _ _ clean)).2, _, clean, rfl⟩
+    obtain ⟨one, rs', rest, here⟩ := step
     obtain ⟨next, own⟩ := h.next (rooted x List.mem_cons_self) one
-    obtain ⟨b', all, last, owns, narrow, offsets⟩ :=
+    obtain ⟨b', all, last, owns, narrow, offsets, at_⟩ :=
       operands_at xs next (fun z hz => rooted z (List.mem_cons_of_mem _ hz)) rest
     refine ⟨b', by simpa [List.append_assoc] using all, last, fun z hz => ?_,
-      (FirstEvent.argument c (b, []) x).1.trans narrow, fun ok => offsets ?_⟩
+      (FirstEvent.argument c (b, []) x).1.trans narrow, fun ok => offsets ?_, by rw [here]; exact at_⟩
     · rcases List.mem_cons.mp hz with rfl | hz
       · exact own
       · exact owns z hz
-    · rw [List.cons_append, laterOffsetRejections] at ok
-      have ok := (List.append_eq_nil_iff.mp ok).2
-      cases x <;> exact ok
+    · rw [List.cons_append] at ok
+      rcases x with (v | ⟨q, m⟩) | q <;> simp only [laterOffsetRejections] at ok <;>
+        exact (List.append_eq_nil_iff.mp ok).2
 
 /-- All of a list of operands that rejects none. -/
 theorem operands_all : ∀ (xs : List (Arg Ty)) {b : AState Ty} {gone : List String} {rs : List OwnRejection},
@@ -434,6 +438,7 @@ theorem resolve_locs (mem : sa ∈ resolveWithKeys (keyAccesses kw c.body st) c 
     rw [eq]
     exact StateLanding.resolve_extend_step st _ (by simp)
 
+omit [DecidableEq Ty] in
 theorem _root_.Kernel.ReadsAt.plain (h : ReadsAt kw c st p sa) : sa.isWord = false := by
   cases h with
   | step mem => exact OffWord.basic sa mem

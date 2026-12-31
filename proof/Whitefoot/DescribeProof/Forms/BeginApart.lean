@@ -45,7 +45,7 @@ private theorem binder_invalid (d : RowDone C P Ty)
 private theorem key_root (d : RowDone C P Ty) {x : RowAccess d.toRowRun} {sa : SAccess Ty}
     (same : x.before = d.m.store) (refs : boundSoFar d.f.act x.prior = [])
     (at' : x.atEvent [] (.atomicBegin n p guard) sa)
-    {q : RPlace Ty} (mem : sa ∈ resolveAccesses d.widths d.context d.input q) (byte : KeyByte sa)
+    {q : RPlace Ty} (mem : sa ∈ resolveWithKeys (keyAccesses d.widths d.b d.input) d.context d.input q) (byte : KeyByte sa)
     (judged : EventCut.Judges d.context d.input d.input [] q) :
     ∃ t, d.R.rootTy d.st.frames d.m.store x.access.place.root = some t := by
   obtain ⟨k, b, es, ref, _, fresh, inside, _⟩ := byte_place mem byte (x.positions.2 _ _ _ at').2.2.1
@@ -63,6 +63,39 @@ private theorem key_root (d : RowDone C P Ty) {x : RowAccess d.toRowRun} {sa : S
   obtain rfl : sel = .elems b es := Option.some.inj fresh
   exact (each _ inside).2.1.rooted
 
+/-- The element read of a direct key lies at a root that has a type. -/
+private theorem direct_root (d : RowDone C P Ty) {x : RowAccess d.toRowRun} {q : RPlace Ty} {i : Sym} {k : Nat}
+    (same : x.before = d.m.store) (refs : boundSoFar d.f.act x.prior = [])
+    (at' : x.atEvent [] (.atomicBegin n p guard)
+      ⟨.read, resolve d.input q, false, none, some (.key ⟨none, i, some k⟩)⟩)
+    (order : directKeysOrdered d.context.tc d.context.body [] d.context.body.directKeys = true)
+    (defn : (i, q) ∈ d.context.body.directKeys) (judged : EventCut.Judges d.context d.input d.input [] q) :
+    ∃ t, d.R.rootTy d.st.frames d.m.store x.access.place.root = some t := by
+  obtain ⟨b, es, fresh, inside, _⟩ := direct_fresh (c := d.context) order defn (x.positions.2 _ _ _ at').2.2.1
+  rw [same, refs] at fresh
+  have sibs : SibsO (RowOperands.startSel d.context (formationStore d.m.store d.m.store d.f.act q.root) d.f.act [] q) := by
+    have ranges := ExitOthers.rangesWellFormed_of_frameAgrees d.agrees
+    have whole : formationStore d.m.store d.m.store d.f.act q.root = d.m.store := by
+      rcases judged.named.root with ⟨_, h⟩ | ⟨_, h⟩ <;> rw [h] <;> rfl
+    rw [whole, RowOperands.startSel]
+    cases through : holderOf d.context q with
+    | none => exact (ov_root_sibs ranges _).1
+    | some y =>
+      obtain ⟨g, found, valid⟩ := judged.ready.1 y through
+      have name : g.name = y := by simpa using List.find?_some found
+      obtain ⟨_, shared⟩ := d.shared
+      obtain ⟨v, _, sel, _, root, _, chosen, _⟩ :=
+        GuardReads.holder_placed d.agrees shared (List.mem_of_find?_eq_some found) valid
+      rw [name] at root
+      change SibsO ((d.m.store.root? (.binding d.f.act y)).bind Held.sel?)
+      rw [root, Option.bind_some, chosen]
+      cases v with
+      | owned => cases chosen
+      | ref => cases chosen; trivial
+      | range => cases chosen; exact (ov_root_range ranges root).1
+  obtain ⟨_, typed⟩ := direct_address (direct_forms_range order defn) sibs fresh
+  exact RowFormedStep.PlaceAt.rooted (.inl (typed _ inside))
+
 /-- Every read of the handle walks avoids the roots that the row's
 last instructions overwrite, including reads through map keys. -/
 theorem begin_apart (d : RowDone C P Ty)
@@ -79,9 +112,20 @@ theorem begin_apart (d : RowDone C P Ty)
       d.reached.1.2.2.2.2.2.2.2.2.1 named d.body d.toRowWhole.atNode (Realized.ins_of_stateAt d.body d.state) split
   have clean := J.clean
   simp only [evStep, List.append_eq_nil_iff] at clean
-  have judged := J.bare (p := handle.2) (FirstEvent.access (List.filterMap_eq_nil_iff.mp clean.1 handle inside))
-    (J.named handle.2 (List.mem_map.mpr ⟨handle, inside, rfl⟩))
+  have member : handle.2 ∈ (Ev.atomicBegin n p guard).places := List.mem_map.mpr ⟨handle, inside, rfl⟩
+  have plain := J.plain (fun _ _ _ _ h => by cases h) handle.2 member
+  obtain ⟨q, reached, at_place⟩ := supplied res
+  have judged := (J.access_bares member plain (List.filterMap_eq_nil_iff.mp clean.1 handle inside) q reached).1
   have binder := RowShares.binder_mem (d := d.toRowRun) only begun
+  rcases at_place with at_place | ⟨used, _⟩
+  rotate_left
+  · rw [plain] at used
+    cases used
+  rcases at_place with res | ⟨i, k, defn, rfl⟩
+  rotate_left
+  · obtain ⟨_, typed⟩ := direct_root d same refs at' J.inputs.order defn judged
+    rw [root, RowShares.binder_untyped (d := d.toRowRun) binder _] at typed
+    cases typed
   rcases resolve_kinds res with ⟨z, locs, _, why⟩ | ⟨_, _, _, eq, _⟩ | ⟨byte, _⟩
   · have hit := at_binding (x.positions.2 _ _ _ at').2.1 locs
     rw [hit] at root

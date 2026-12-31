@@ -8,8 +8,9 @@ public import Whitefoot.DescribeProof.Expressions.HoldersKept
 An in-place update takes the old value out of its target before it evaluates
 its other arguments. The trace reads that take as a write of the target, which
 ends a reference to a part of it. The judgment refuses an argument that goes
-through a reference the take ends (`laterArgumentRejections`), so each reference
-an argument does go through is valid in the trace while the argument's accesses
+through a reference the take ends (`laterArgumentRejections`), and so are the
+operands of its keys and its computed offsets. So each reference an argument
+does go through is valid in the trace while the argument's accesses
 are made (`update_valid`).
 
 The judgment compares locations. What it says of two locations holds of what
@@ -221,19 +222,19 @@ theorem marked_kept {a : Access} {w : RowSelection Ty} {strand origin : StrandId
     refine List.any_eq_false.mpr fun q hq => ?_
     simp [rangePathEnds, invalidates, rangePathRel, miss q (.inr hq)]
 
-/-- Each reference that an argument of an in-place update goes through is valid
-in the trace while the argument's accesses are made. -/
+/-- Each reference that a place an argument of an in-place update is resolved
+with goes through is valid in the trace while the argument's accesses are made. -/
 theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right : List (SAccess Ty)} {sa : SAccess Ty}
     (eq : accs d pre (.update p f args ws) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {l r : List (Arg Ty)}
     {x : Arg Ty} (hx : args = l ++ x :: r) {left' : List (SAccess Ty)}
     (before : left = (resolveAccesses d.widths d.context (d.after pre) p ++ [targetAccess d.context (d.after pre) p]) ++
       (l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left'))
-    (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q) {y : String}
-    (through : Through d.context q y) : refValid (logged d d.events) (.binding d.f.act y) = true := by
-  obtain ⟨_, clean, rooted⟩ := update_judged I.judged
+    (reads : ∀ s ∈ left', s.kind = .read) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q) {w : RPlace Ty}
+    (reached : Supplier d.context.body q w) {y : String} (through : Through d.context w y) :
+    refValid (logged d d.events) (.binding d.f.act y) = true := by
+  obtain ⟨places, clean, _⟩ := update_judged I.judged
   obtain ⟨_, _, struck, _⟩ := argument_state I.judged hx hq d.widths
-  have rooted : ∀ y ∈ l, Rooted y := fun y hy => rooted y (by rw [hx]; exact List.mem_append_left _ hy)
   have live := selectors_live d I.inside
   have le : (RowEvent.accesses I.acc₁).length ≤ d.made := by
     rw [I.count₁, count]
@@ -250,17 +251,20 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
     obtain ⟨u, _, inside⟩ := List.mem_flatMap.mp hs
     obtain ⟨takes_, plain⟩ := operand_takes inside nonread
     exact ⟨takes_, plain, (struck s hs nonread).2⟩
+  have start : Operands d.context (d.after pre) (d.after pre) [] := .start I.inv I.good.liveNodup
+  have offsets := laterOffsetsJudged I.judged.later
   by_cases take : targetConsumed d.context p = true
-  · have later : laterArgumentRejections d.context (d.after pre) (.update p f args ws) = [] :=
+  · rw [if_pos take] at offsets
+    have later : laterArgumentRejections d.context (d.after pre) (.update p f args ws) = [] :=
       laterArguments_of_accepted d.reached.1.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
     have later := (laterArgumentChecks take later).1
     unfold callStep at later
     have clean := (List.append_eq_nil_iff.mp later).1
-    rw [hx] at clean
-    obtain ⟨inv, nodup, keys, kept⟩ := taken_state (c := d.context)
+    obtain ⟨_, _, keys, kept⟩ := taken_state (c := d.context)
       "the update took its path or a prefix of it before this argument" (resolve (d.after pre) p) (d.after pre) I.inv
       I.good.liveNodup live
-    obtain ⟨g, mem, rfl, ok, apart⟩ := later_valid inv nodup keys rooted clean hq through
+    obtain ⟨g, mem, rfl, ok, apart⟩ := later_valid I.judged (start.taken _ _) keys clean offsets places hx hq reached
+      through
     obtain ⟨mem, missed⟩ := kept g mem ok
     obtain ⟨w, i, root, places, last, old⟩ := held_at I mem ok
     refine (valid_between I.path₁ last old (N := d.made)
@@ -275,8 +279,8 @@ theorem update_valid (I : Inside d pre post (.update p f args ws)) {left right :
       rcases holder_roots (d := d.cut I.path₁) I.S mem ok root places hz at_ with ⟨m, hm, there⟩ | ⟨k, hk, there⟩
       · exact (apart y hy).1 m hm there
       · exact (apart y hy).2 k hk there
-  · rw [hx] at clean
-    obtain ⟨g, mem, rfl, ok, apart⟩ := later_valid I.inv I.good.liveNodup live rooted clean hq through
+  · rw [if_neg take] at offsets
+    obtain ⟨g, mem, rfl, ok, apart⟩ := later_valid I.judged start live clean offsets places hx hq reached through
     refine valid_since I mem ok apart (fun i s low high at_ nonread => ?_) le
     refine (since i s low high at_ nonread).resolve_left fun h => nonread ?_
     rw [h.2]

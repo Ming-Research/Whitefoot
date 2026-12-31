@@ -58,16 +58,24 @@ structure ReadsBinding (d : RowPart C P Ty) (acc : Access) (x : String) (h : Hel
 
 /-! ## Which bindings a read finds a reference in -/
 
+/-- No subscript of a place that one of the event is resolved with is read from
+a reference variable. -/
+abbrev InputsOwned (d : RowPart C P Ty) (e : Ev Ty) : Prop :=
+  ∀ p ∈ e.places, ∀ q, Supplier d.context.body p q → SubscriptsOwned d.context q
+
 /-- A program's form gives an event's subscripts no reference variable. -/
-theorem Inside.subscripts_owned (I : Inside d pre post e) : ∀ p ∈ e.places, SubscriptsOwned d.context p := by
-  rintro p hp x ⟨s, hs, plain, i, hi, y, found⟩
+theorem Inside.subscripts_owned (I : Inside d pre post e) : InputsOwned d e := by
+  rintro p hp q reached x ⟨s, hs, plain, i, hi, y, found⟩
   have names := RowOwners.evs_check _ I.named d.body d.atNode (Realized.ins_of_stateAt d.body d.state) I.split
   have offset : i ∈ s.offsets := by
     cases s <;> first | exact hi | exact absurd rfl (plain _)
-  have mem : i ∈ e.offsets := List.mem_append_left _ (List.mem_flatMap.mpr
-    ⟨p, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨s, hs, offset⟩⟩)
+  have mem : i ∈ e.offsetsIn d.b := by
+    rcases (supplier_input I.judged.inputs.order (List.mem_append_left _ hp) reached).1 with rfl | input
+    · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
+        ⟨q, List.mem_append_left _ hp, List.mem_flatMap.mpr ⟨s, hs, offset⟩⟩))
+    · exact Ev.input_offset input hs offset
   have found : d.b.syms.find? (·.1 == i) = some (y, x) := found
-  have ref := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp names).1).2 i (List.mem_append_left _ mem)
+  have ref := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp names).1).2 i mem
   rw [found, Option.all_some, Bool.not_eq_true'] at ref
   exact ref
 
@@ -116,13 +124,16 @@ theorem Usable.captured_holds (R : ReadsBinding d acc x h) (cap : Captured d.con
   · obtain ⟨g, found, ok⟩ := any_witness valid
     exact .inr ⟨g, found, Option.isNone_iff_eq_none.mp ok⟩
 
-/-- A read of the resolution of the place finds an owned value, or a reference
+/-- A read made at the place while an operand is resolved finds an owned value, or a reference
 that the analysis holds valid before the event and that the place goes through
 or a subscript of it is read from. -/
 theorem Usable.reads_named (R : ReadsBinding d acc x h) (T : Tries d acc value sa)
-    (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p) :
+    (mem : ReadsAt d.widths d.context (d.after pre) p sa) :
     h.targets = none ∨ FirstEvent.Valid (d.after pre).holders x ∧
       (Through d.context p x ∨ SubscriptOf d.context p x) := by
+  rcases mem with mem | ⟨i, n, _, rfl⟩
+  rotate_left
+  · exact .inl (direct_owned T.held (by rw [R.at_]; exact R.holds))
   cases targets : h.targets with
   | none => exact .inl rfl
   | some ts =>
@@ -142,7 +153,7 @@ theorem Usable.reads_named (R : ReadsBinding d acc x h) (T : Tries d acc value s
 /-- The same where no subscript of the place is read from a reference
 variable. -/
 theorem Usable.reads_through (R : ReadsBinding d acc x h) (T : Tries d acc value sa)
-    (mem : sa ∈ resolveAccesses d.widths d.context (d.after pre) p) (owned : SubscriptsOwned d.context p) :
+    (mem : ReadsAt d.widths d.context (d.after pre) p sa) (owned : SubscriptsOwned d.context p) :
     h.targets = none ∨ Through d.context p x := by
   rcases U.reads_named R T mem with none_ | ⟨valid, through | sub⟩
   · exact .inl none_
@@ -153,6 +164,31 @@ theorem Usable.reads_through (R : ReadsBinding d acc x h) (T : Tries d acc value
     rw [name, owned x sub] at ref
     cases ref
 
+/-- An access of the place finds an owned value or a reference that the
+analysis holds valid before the event. -/
+theorem Usable.names_valid (R : ReadsBinding d acc x h) (T : Tries d acc value sa)
+    (at_ : Names d.widths d.context (d.after pre) p sa) (inside : sa ∈ accs d pre e)
+    (beside : ∀ g ∈ K, g.covers acc.place = false) :
+    h.targets = none ∨ FirstEvent.Valid (d.after pre).holders x := by
+  rcases at_ with res | ⟨_, _, _, rfl⟩
+  · exact (U.reads_named R T res).imp_right And.left
+  · exact .inl (U.reads_owned R inside T beside)
+
+/-- The same where no subscript of the place is read from a reference
+variable: the place goes through the reference. -/
+theorem Usable.names_through (R : ReadsBinding d acc x h) (T : Tries d acc value sa)
+    (at_ : Names d.widths d.context (d.after pre) p sa) (inside : sa ∈ accs d pre e) (owned : SubscriptsOwned d.context p)
+    (beside : ∀ g ∈ K, g.covers acc.place = false) : h.targets = none ∨ Through d.context p x := by
+  rcases at_ with res | ⟨_, _, _, rfl⟩
+  · exact U.reads_through R T res owned
+  · exact .inl (U.reads_owned R inside T beside)
+
+/-- A reference the place goes through is valid in the state that judges it. -/
+theorem Usable.through_valid (through : Through d.context p x) : FirstEvent.Valid b.holders x := by
+  rcases through with holder | key
+  · exact U.ready.1 x holder
+  · exact U.keys x key
+
 end Places
 
 /-! ## Each kind of event -/
@@ -160,42 +196,40 @@ end Places
 /-- A read that comes after reads alone, or that is an operand's, finds a valid
 reference. -/
 theorem ReadsBinding.handles (R : ReadsBinding d acc x h) (I : Inside d pre post e)
-    (owned : ∀ p ∈ e.places, SubscriptsOwned d.context p) (eq : accs d pre e = left ++ sa :: right)
+    (owned : InputsOwned d e) (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa) :
     Handles d.widths d.context (d.after pre) e left sa (HoldsValid d x h) where
   writes := by
     rintro ⟨write, _⟩
     exact absurd ((matched_kind T.matched).1.trans write) R.kind
   operands := by
-    intro xs rest right' made clean places inside
-    obtain ⟨l, y, r, left', p, hx, before, reads, hp, at_⟩ := attempted_operand inside
-    obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before reads hp
-    rcases at_ with res | ⟨kind, _, rfl⟩
-    · exact (U.reads_through R T res (owned p (places y (by rw [hx]; simp) p hp))).imp_right fun through =>
-        operand_valid I clean places eq count hx before reads hp through
-    · exact .inl (U.reads_owned R (by rw [eq]; simp) T (by simp))
-  resolves := fun _ ready parts named reads mem =>
-    ((bare_usable I eq count reads ready parts named).reads_named R T mem).imp_right fun valid =>
-      bare_valid I eq count reads valid.1
-  takes := by
-    rintro p kind mark _ ready parts named reads rfl
-    exact .inl ((bare_usable I eq count reads ready parts named).reads_owned R (by rw [eq]; simp) T (by simp))
+    intro xs rest right' made clean offsets places inside
+    obtain ⟨l, y, r, left', p, hx, before, reads, hp, q, reached, at_⟩ := attempted_operand inside
+    obtain ⟨b, U⟩ := operand_usable I made clean offsets places eq count hx before reads hp
+    exact ((U q reached).names_through R T at_ (by rw [eq]; simp) (owned p (places y (by rw [hx]; simp) p hp) q reached)
+      (by simp)).imp_right (operand_valid I clean offsets places eq count hx before reads hp reached)
+  resolves := fun _ U parts reads mem =>
+    ((bare_usable I eq count reads U.ready parts U.named).names_valid R T (.resolves mem) (by rw [eq]; simp)
+      (by simp)).imp_right (bare_valid I eq count reads)
+  takes := fun _ kind mark nw U parts reads at_ =>
+    ((bare_usable I eq count reads U.ready parts U.named).names_valid R T (.itself kind mark nw at_) (by rw [eq]; simp)
+      (by simp)).imp_right (bare_valid I eq count reads)
   words := by
     rintro kind handle claim _ rfl _
     have word := (matched_word T.matched rfl).2.1
     rw [Access.off_binding (act := d.f.act) (x := x) (congrArg Place.root R.at_)] at word
     cases word
 
-/-- Each reference that the target of an assignment goes through is valid in the
-trace after the operands. -/
+/-- Each reference that is valid in the analysis after the operands of an
+assignment is valid in the trace there. -/
 theorem assign_valid {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign p s))
     (eq : accs d pre (.assign p s) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) {left' : List (SAccess Ty)}
     (before : left = (s.leaves.map Arg.own).flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) ++ left')
-    (reads : ∀ s ∈ left', s.kind = .read) (through : Through d.context p x) :
+    (reads : ∀ s ∈ left', s.kind = .read)
+    (valid : FirstEvent.Valid (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1.holders x) :
     refValid (logged d d.events) (.binding d.f.act x) = true := by
-  obtain ⟨clean, places, after, _⟩ := assign_operands I.judged
-  have accepted := d.clean I.split
+  obtain ⟨clean, places, _⟩ := assign_operands I.judged
   have rooted : ∀ y ∈ s.leaves.map Arg.own, Rooted y := by
     rintro y hy q m rfl z hz
     rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz
@@ -203,12 +237,6 @@ theorem assign_valid {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
   rw [List.nil_append] at O
   obtain ⟨keys, same⟩ := args_keep (c := d.context) (s.leaves.map .own) (d.after pre) []
     (selectors_live d I.inside)
-  have valid : FirstEvent.Valid
-      (RowEditEvents.argsFrom d.context (s.leaves.map .own) (d.after pre) []).1.holders x := by
-    rw [← after]
-    rcases through with holder | key
-    · exact (RowOwners.assign_after accepted).1 x holder
-    · exact assign_keys accepted x key
   obtain ⟨g, found, ok⟩ := valid
   have mem := List.mem_of_find?_eq_some found
   obtain rfl : g.name = x := by simpa using List.find?_some found
@@ -272,7 +300,7 @@ theorem assign_shape {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
 
 /-- A read of an assignment finds a valid reference. -/
 theorem assign_reads {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign p s))
-    (owned : ∀ q ∈ (Ev.assign p s).places, SubscriptsOwned d.context q)
+    (owned : InputsOwned d (.assign p s))
     (eq : accs d pre (.assign p s) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (R : ReadsBinding d acc x h) : HoldsValid d x h := by
@@ -280,7 +308,8 @@ theorem assign_reads {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
   obtain ⟨tail, made, first⟩ := assign_shape I
   have accepted := d.clean I.split
   have H := R.handles I owned eq count T
-  rcases args_split (s.leaves.map .own) _ made clean places eq H with done | ⟨l, before, rest⟩
+  have noOffset := I.judged.plain fun _ _ _ _ h => by cases h
+  rcases args_split (s.leaves.map .own) _ made clean places noOffset eq H with done | ⟨l, before, rest⟩
   · exact done
   have parts : namesPart p = false := by
     have typed := I.typed.1
@@ -292,7 +321,7 @@ theorem assign_reads {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
     (after_usable (more := []) I made clean places eq count before
       (fun t ht nonread => absurd (reads t ht) nonread) (by simp) List.mem_cons_self
       (by rw [← after]; exact ⟨valid, fun y hy => RowOwners.displaces_live judged hy⟩)
-      (by rw [← after]; exact assign_keys accepted) parts
+      (by rw [← after]; exact assign_keys accepted) parts (noOffset p List.mem_cons_self)
       (fun sb hsb => List.mem_append_left _ hsb)).1
   have mem : sa ∈ accs d pre (.assign p s) := by rw [eq]; simp
   have kind : sa.kind ≠ .write := fun write => R.kind ((matched_kind T.matched).1.trans write)
@@ -309,17 +338,19 @@ theorem assign_reads {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assig
       cases r <;> cases steps <;> simp [RPlace.wholeBinding] at whole
       simp [resolveAccesses, resolveInputs, resolveWithKeys, writtenSteps, holderOf] at res
     | displaces =>
-      exact ((usable judged reads).reads_through R T res (owned p List.mem_cons_self)).imp_right fun through =>
-        assign_valid I eq count before reads through
+      obtain ⟨q, reached, at_⟩ := resolution_names (kw := d.widths) res
+      have U := usable judged reads q reached
+      exact (U.names_through R T at_ mem (owned p List.mem_cons_self q reached) (by simp)).imp_right fun through =>
+        assign_valid I eq count before reads (U.through_valid through)
   · obtain ⟨rfl, rfl, judged⟩ := first _ _ _ _ last kind
-    refine .inl ((usable judged fun t ht => ?_).reads_owned R mem T (by simp))
+    refine .inl ((usable judged (fun t ht => ?_) p .self).reads_owned R mem T (by simp))
     rw [List.append_nil] at ht
     exact resolveAccesses_read ht
 
 /-- A read of an in-place update finds a valid reference. -/
 theorem update_reads {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List (RPlace Ty)}
     (I : Inside d pre post (.update p f args ws))
-    (owned : ∀ q ∈ (Ev.update p f args ws).places, SubscriptsOwned d.context q)
+    (owned : InputsOwned d (.update p f args ws))
     (eq : accs d pre (.update p f args ws) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (R : ReadsBinding d acc x h) : HoldsValid d x h := by
@@ -328,41 +359,40 @@ theorem update_reads {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List
       args.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre)) = left ++ sa :: right := by
     rw [← eq]
     exact (List.append_assoc _ [targetAccess d.context (d.after pre) p] _).symm
-  rcases take_split (FirstEvent.access ok) (no_part ok) (I.typed.2 p List.mem_cons_self) (l₀ := [])
+  have bares := I.judged.access_bares List.mem_cons_self (List.isEmpty_iff.mp I.judged.inputs.eager) ok
+  rcases take_split bares (l₀ := [])
     (by split <;> simp) rfl (by simp) whole (R.handles I owned eq count T) with done | ⟨l₁, before₁, rest⟩
   · exact done
-  obtain ⟨l, y, r, left', q, hx, before, reads, hq, at_⟩ := argument_split before₁ rest
+  obtain ⟨l, y, r, left', q, hx, before, reads, hq, w, reached, at_⟩ := argument_split before₁ rest
   have mem : sa ∈ accs d pre (.update p f args ws) := by rw [eq]; simp
-  obtain ⟨b, K, U, beside⟩ : ∃ b K, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) K q ∧
+  obtain ⟨b, K, U, beside⟩ : ∃ b K, Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) K w ∧
       ∀ g ∈ K, g.covers acc.place = false := by
     by_cases take : targetConsumed d.context p = true
-    · obtain ⟨b, a, U, _, apart⟩ := taken_left I take eq count hx before reads hq at_ T
+    · obtain ⟨b, a, U, _, apart⟩ := taken_left I take eq count hx before reads hq reached at_ T
       refine ⟨b, [a.place], U, fun g hg => ?_⟩
       rw [List.mem_singleton.mp hg]
       exact (Bool.or_eq_false_iff.mp apart).1
     · obtain ⟨b, U⟩ := read_left I take eq count hx before reads hq
-      exact ⟨b, [], U, by simp⟩
-  rcases at_ with res | ⟨kind, _, rfl⟩
-  · exact (U.reads_through R T res (owned q ((update_judged I.judged).1 y (by rw [hx]; simp) q hq))).imp_right fun through =>
-      update_valid I eq count hx before reads hq through
-  · exact .inl (U.reads_owned R mem T beside)
+      exact ⟨b, [], U w reached, by simp⟩
+  exact (U.names_through R T at_ mem (owned q ((update_judged I.judged).1 y (by rw [hx]; simp) q hq) w reached)
+    beside).imp_right (update_valid I eq count hx before reads hq reached)
 
 /-- A read of an exchange finds a valid reference. -/
 theorem swap_reads {p q : RPlace Ty} (I : Inside d pre post (.swap p q))
-    (owned : ∀ z ∈ (Ev.swap p q).places, SubscriptsOwned d.context z)
+    (owned : InputsOwned d (.swap p q))
     (eq : accs d pre (.swap p q) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (R : ReadsBinding d acc x h) : HoldsValid d x h := by
-  obtain ⟨⟨readyp, partsp, namedp, _⟩, ⟨readyq, partsq, namedq, _⟩, _⟩ := exchange_ready I
+  obtain ⟨baresp, baresq⟩ := swap_bares I.judged
   have H := R.handles I owned eq count T
   have kind : sa.kind ≠ .write := fun write => R.kind ((matched_kind T.matched).1.trans write)
   have whole : resolveAccesses d.widths d.context (d.after pre) p ++
       (resolveAccesses d.widths d.context (d.after pre) q ++
       [itsAccess (d.after pre) .read p, itsAccess (d.after pre) .read q, itsAccess (d.after pre) .write p, itsAccess (d.after pre) .write q]) =
       left ++ sa :: right := (List.append_assoc _ _ _).symm.trans eq
-  rcases resolve_split readyp partsp namedp (l₀ := []) rfl (by simp) whole H with done | ⟨l, before, second⟩
+  rcases resolve_split baresp (l₀ := []) rfl (by simp) whole H with done | ⟨l, before, second⟩
   · exact done
-  rcases resolve_split readyq partsq namedq before (fun s hs => resolveAccesses_read hs) second H with
+  rcases resolve_split baresq before (fun s hs => resolveAccesses_read hs) second H with
     done | ⟨l', rfl, rest⟩
   · exact done
   have quiet : (∀ s ∈ l', s.kind = .read) → ∀ s ∈ left, s.kind = .read := by
@@ -375,9 +405,9 @@ theorem swap_reads {p q : RPlace Ty} (I : Inside d pre post (.swap p q))
     · exact all s hs
   rcases l' with _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | ⟨x4, l'⟩⟩⟩⟩ <;>
     simp only [List.cons_append, List.nil_append, List.cons.injEq] at rest
-  · exact H.takes p .read false (by simp) readyp partsp namedp (quiet (by simp)) rest.1.symm
+  · exact H.takes p .read false (by simp) (baresp p .self).1 (baresp p .self).2 (quiet (by simp)) rest.1.symm
   · obtain ⟨rfl, here, _⟩ := rest
-    exact H.takes q .read false (by simp) readyq partsq namedq (quiet (by simp)) here.symm
+    exact H.takes q .read false (by simp) (baresq q .self).1 (baresq q .self).2 (quiet (by simp)) here.symm
   · obtain ⟨_, _, rfl, _⟩ := rest
     exact absurd rfl kind
   · obtain ⟨_, _, _, rfl, _⟩ := rest
@@ -386,14 +416,15 @@ theorem swap_reads {p q : RPlace Ty} (I : Inside d pre post (.swap p q))
 
 /-- A read of an end take finds a valid reference. -/
 theorem pop_reads {b : RPlace Ty} {y : String} (I : Inside d pre post (.pop b y))
-    (owned : ∀ z ∈ (Ev.pop b y).places, SubscriptsOwned d.context z)
+    (owned : InputsOwned d (.pop b y))
     (eq : accs d pre (.pop b y) = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (R : ReadsBinding d acc x h) : HoldsValid d x h := by
-  obtain ⟨ready, parts, named, t, ty, _⟩ := pop_ready I.judged
+  obtain ⟨bares, t, ty, _⟩ := pop_ready I.judged
+  obtain ⟨⟨_, ready, _, named, _⟩, parts⟩ := bares b .self
   have kind : sa.kind ≠ .write := fun write => R.kind ((matched_kind T.matched).1.trans write)
   have whole := (pop_shape (c := d.context) (a := d.after pre) (x := y) ty d.widths _).symm.trans eq
-  rcases resolve_split ready parts named (l₀ := []) rfl (by simp) whole (R.handles I owned eq count T) with
+  rcases resolve_split bares (l₀ := []) rfl (by simp) whole (R.handles I owned eq count T) with
     done | ⟨l, before, rest⟩
   · exact done
   have quiet : (∀ s ∈ l, s.kind = .read) → ∀ s ∈ left, s.kind = .read := by
@@ -423,7 +454,7 @@ theorem pop_reads {b : RPlace Ty} {y : String} (I : Inside d pre post (.pop b y)
   · simp at rest
 
 /-- A read of an event finds a valid reference. -/
-theorem event_reads (I : Inside d pre post e) (owned : ∀ p ∈ e.places, SubscriptsOwned d.context p)
+theorem event_reads (I : Inside d pre post e) (owned : InputsOwned d e)
     (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (R : ReadsBinding d acc x h) : HoldsValid d x h := by

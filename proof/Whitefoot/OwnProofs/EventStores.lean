@@ -1171,6 +1171,10 @@ theorem named_by (U : Judges d.context a b gone p) {sa : SAccess Ty} (names : Na
       rwa [written_none none_] at plain
     · cases held
   | resolves mem =>
+    rcases mem with mem | ⟨_, _, _, eq⟩
+    rotate_left
+    · rw [eq] at place
+      cases place
     rcases resolve_kinds mem with ⟨_, _, no, _⟩ | ⟨m, w, e, rfl, index, slot, through⟩ | ⟨_, no⟩
     · rw [no] at place
       cases place
@@ -1210,6 +1214,9 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
       cases names with
       | itself _ _ _ eq => rw [eq] at place; cases place
       | resolves mem =>
+        rcases mem with mem | ⟨_, _, _, eq⟩
+        rotate_left
+        · rcases subject with key | ⟨_, _, key⟩ <;> rw [eq] at key <;> cases key
         rcases resolve_kinds mem with ⟨x, locs, _, why⟩ | ⟨m, w, e, eq, _⟩ | ⟨⟨k, i, n, byte⟩, _⟩
         · obtain ⟨_, matched, _⟩ := makes
           rw [at_binding matched locs] at get

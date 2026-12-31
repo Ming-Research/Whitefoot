@@ -47,7 +47,7 @@ structure Meets (f : KeySite → KeySite) (act actor : ActId) : Prop where
     ∃ b' ps' ds', KeySite.replay ((f site).evaluate actor) used = some (.range b' ps' ds') ∧ ps'.length = ps.length
 
 theorem Meets.runBy {caller actor : ActId} : Meets (.runBy caller) caller actor :=
-  ⟨fun _ => rfl, fun _ _ b ps ds h => ⟨b,ps,ds,h,rfl⟩⟩
+  ⟨fun _ => rfl, fun _ _ _ _ _ h => ⟨_,_,_,h,rfl⟩⟩
 
 omit [Journal T] in
 theorem replay_handing (f : Held → Held) (row : Row Held) (hs : List Held) :
@@ -70,12 +70,13 @@ theorem Meets.inMember {w : MemberAt} {act : ActId} : Meets (.inMember w) act ac
 the walk of its source met them. -/
 theorem movedRules {l : List KeySite} {f : KeySite → KeySite} {act : ActId}
     (map : Journal.sites T = l.map f) (meets : Meets f act input.actor) :
-    @Rules T P I ⟨l⟩ tc act (fun s => Ready tc input K (s.moved f)) where
-  read a t o ss used p k ne next := rules.read a t o (ss.map f) used p k ne next
-  consume a t o ss used p mark k ne next := rules.consume a t o (ss.map f) used p mark k ne next
-  write t used p v n h := rules.write (t.moved f) used p v n h
-  outside t used why ne := rules.outside (t.moved f) used why ne
-  key site t ss used base ps ds k found listed next xs prior cur all := by
+    @Rules T P I ⟨l⟩ tc act (fun s => Ready tc input K (s.moved f)) := by
+  refine @Rules.mk T P I ⟨l⟩ tc act _ ?_ ?_ ?_ ?_ ?_
+  · exact fun a t o ss used p k ne next => rules.read a t o (ss.map f) used p k ne next
+  · exact fun a t o ss used p mark k ne next => rules.consume a t o (ss.map f) used p mark k ne next
+  · exact fun t used p v n h => rules.write (t.moved f) used p v n h
+  · exact fun t used why ne => rules.outside (t.moved f) used why ne
+  · intro site t ss used base ps ds k found listed next xs prior cur all
     obtain ⟨b',ps',ds',found',len⟩ := meets.range _ _ _ _ _ found
     have eq : (ss ++ [site]).map f = ss.map f ++ [f site] := by simp
     have listed' : ss.map f ++ [f site] <+: Journal.sites T := by

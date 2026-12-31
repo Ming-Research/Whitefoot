@@ -37,23 +37,25 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPart C P Ty} {pre p
 they took. -/
 theorem Usable.off_left {I : Inside d pre post e} {b : AState Ty} {gone left : List String} {K : List Place}
     {p : RPlace Ty} (U : Usable I b gone left K p) (own : ∀ y ∈ left, d.context.body.isOwn y = true) {sa : SAccess Ty}
-    (at_ : sa ∈ resolveAccesses d.widths d.context (d.after pre) p ∨
-      ∃ kind, kind ≠ .write ∧ sa = ⟨kind, resolve (d.after pre) p, false, some p, none⟩)
+    (at_ : Names d.widths d.context (d.after pre) p sa)
     (inside : sa ∈ accs d pre e) {acc : Access} {value : Option Held} (T : Tries d acc value sa) :
     Off d left acc.place.root := by
   intro y hy root
   obtain ⟨_, l, hl, conc⟩ := RowOwners.match_loc T.matched (by
-    rcases at_ with res | ⟨_, _, rfl⟩
-    · exact OffWord.resolve sa res
+    rcases at_ with res | ⟨_, _, _, rfl⟩
+    · exact res.plain
     · rfl)
   have known := matched_root (d := d) (u := d.store) (I.under inside l hl) conc root
   have placed : Placed d.context left l := by
-    rcases at_ with res | ⟨kind, _, rfl⟩
+    rcases at_ with (res | ⟨i, n, defn, rfl⟩) | ⟨_, _, _, rfl⟩
     · by_cases byte : KeyByte sa
       · obtain ⟨k, _, _, ref, locs, _⟩ := byte_place res byte T.held
         exact U.key_placed ref (locs ▸ hl)
       · exact U.operands.reads_placed I.good U.dead U.ready U.no_state U.named.direct
           (fun x cap => (U.captured x cap).2.1) res byte hl
+    · obtain ⟨_, _, fresh, _⟩ := direct_fresh (c := d.context) I.judged.inputs.order defn T.held
+      have no := RowOperands.fresh_noDeref fresh
+      exact U.located hl fun through => by rwa [written_none through] at no
     · exact U.located hl (Usable.plain T.held)
   exact placed.1 y known (own y hy) hy
 
@@ -79,6 +81,7 @@ theorem operands_apart (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Re
     (made : ∀ kw k, evAccesses kw d.context (d.after pre) k e =
       xs.flatMap (RowOperands.argAccesses kw d.context (d.after pre)) ++ rest kw k)
     (clean : (RowEditEvents.argsFrom d.context xs (d.after pre) []).2 = [])
+    (offsets : laterOffsetRejections d.context (d.after pre) xs = [])
     (places : ∀ x ∈ xs, ∀ p, FirstEvent.argPlace x = some p → p ∈ e.places) {left right right' : List (SAccess Ty)}
     {sa : SAccess Ty} (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length)
@@ -86,8 +89,9 @@ theorem operands_apart (I : Inside d pre post e) {xs : List (Arg Ty)} {rest : Re
     {acc : Access} {value : Option Held} (T : Tries d acc value sa) {i : Nat} {a : Access}
     (low : (RowEvent.accesses I.acc₁).length ≤ i) (at_ : (RowEvent.accesses d.events)[i]? = some a)
     (nonread : a.kind ≠ .read) : a.place.overlaps acc.place = false := by
-  obtain ⟨l, x, r, left', p, hx, before, reads, hp, used⟩ := attempted_operand inside
-  obtain ⟨b, U⟩ := operand_usable I made clean places eq count hx before reads hp
+  obtain ⟨l, x, r, left', p, hx, before, reads, hp, q, reached, used⟩ := attempted_operand inside
+  obtain ⟨b, all⟩ := operand_usable I made clean offsets places eq count hx before reads hp
+  have U := all q reached
   have mem : sa ∈ accs d pre e := by rw [eq]; simp
   have off := U.off_left (fun y hy => (U.operands.dead y hy).1) used mem T
   obtain ⟨y, hy, root⟩ := struck_root (fun s high index nonread =>
@@ -106,13 +110,13 @@ theorem update_apart {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List
     {acc : Access} {value : Option Held} (T : Tries d acc value sa) {i : Nat} {a : Access}
     (low : (RowEvent.accesses I.acc₁).length ≤ i) (made : (RowEvent.accesses d.events)[i]? = some a)
     (nonread : a.kind ≠ .read) : a.place.overlaps acc.place = false := by
-  obtain ⟨l, x, r, left', q, hx, before, reads, hq, at_⟩ := argument_split before₁ rest
+  obtain ⟨l, x, r, left', q, hx, before, reads, hq, w, reached, at_⟩ := argument_split before₁ rest
   obtain ⟨_, _, struck, _⟩ := argument_state I.judged hx hq d.widths
   have mem : sa ∈ accs d pre (.update p f args ws) := by rw [eq]; simp
   rw [I.count₁] at low
   -- an access of an argument before is in a binding that this one is not in
   have others : ∀ {b : AState Ty} {K : List Place},
-      Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) K q →
+      Usable I b (l.flatMap (takes d.context)) (l.flatMap (takes d.context)) K w →
       (∀ s, i < d.made → (nodeAccesses d.widths d.context d.input d.node.evs)[i]? = some s → s.kind ≠ .read →
         s ∈ l.flatMap (RowOperands.argAccesses d.widths d.context (d.after pre))) →
       a.place.overlaps acc.place = false := by
@@ -124,7 +128,7 @@ theorem update_apart {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List
   have where_ := fun s (high : i < d.made) index nonread =>
     update_index (s := s) I eq before reads low (by rw [← count]; exact high) index nonread
   by_cases take : targetConsumed d.context p = true
-  · obtain ⟨b, a', U, made', apart⟩ := taken_left I take eq count hx before reads hq at_ T
+  · obtain ⟨b, a', U, made', apart⟩ := taken_left I take eq count hx before reads hq reached at_ T
     by_cases here : i = (nodeAccesses d.widths d.context d.input pre).length +
         (resolveAccesses d.widths d.context (d.after pre) p).length
     · rw [here, made'] at made
@@ -132,7 +136,7 @@ theorem update_apart {p : RPlace Ty} {f : Nat} {args : List (Arg Ty)} {ws : List
       exact apart
     · exact others U fun s high index nonread => (where_ s high index nonread).resolve_left fun h => here h.1
   · obtain ⟨b, U⟩ := read_left I take eq count hx before reads hq
-    refine others U fun s high index nonread => (where_ s high index nonread).resolve_left fun h => nonread ?_
+    refine others (U w reached) fun s high index nonread => (where_ s high index nonread).resolve_left fun h => nonread ?_
     rw [h.2]
     simp [take]
 

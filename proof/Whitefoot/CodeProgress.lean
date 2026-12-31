@@ -50,7 +50,7 @@ theorem movedTests {l : List KeySite} {f : KeySite → KeySite} {act : ActId}
 from, which lists its own keys. -/
 theorem unmoved {w : Walk T Unit} {f : KeySite → KeySite} {tape : Tape T}
     (h : Check (w.moved f) {rest := tape} (fun _ => Listed)) :
-    @Check T ⟨Walk.sites w tape⟩ Unit w {rest := tape} (fun _ => @Listed T ⟨Walk.sites w tape⟩) := by
+    @Check T Unit ⟨Walk.sites w tape⟩ w {rest := tape} (fun _ => @Listed T ⟨Walk.sites w tape⟩) := by
   have run : (ExceptT.run (w.moved f)).run {rest := tape} =
       (((ExceptT.run w).run {rest := tape}).1,((ExceptT.run w).run {rest := tape}).2.moved f) := rfl
   unfold Check at h ⊢
@@ -110,7 +110,7 @@ theorem code (sound : x.Sound tc c.base.params c.base.source)
       simp only [*,Bool.false_eq_true,↓reduceIte] at h
       split <;> simp only [*,Bool.false_eq_true,↓reduceIte] at h
       · exact .inl (callReady sound law h (last.trans (congrArg (Walk.sites · tape)
-          (by simp only [codeWalk,*,Bool.false_eq_true,↓reduceIte]))))
+          (by simp only [codeWalk, *, Bool.false_eq_true,↓reduceIte]))))
       · exact .inl (source final ends sound law h _ rfl)
     · exact .inl (source final ends sound law h _ rfl)
   · rename_i w _
@@ -123,7 +123,7 @@ theorem code (sound : x.Sound tc c.base.params c.base.source)
       have ml : RowTypeTables x tc c.marking.base.params c.marking.base.source :=
         ⟨law.primitive,law.keys,fun ck tag fs t ts e => law.construction ck tag fs t ts e⟩
       exact .inl (fun _ _ cur all => (memberReady ms ml h (last.trans (congrArg (Walk.sites · tape)
-        (by simp only [codeWalk,*,Bool.false_eq_true,↓reduceIte]))) _ _ cur all).member w input.actor)
+        (by simp only [codeWalk, *, Bool.false_eq_true,↓reduceIte]))) _ _ cur all).member w input.actor)
     · exact .inl (source final ends sound law h _ rfl)
   · exact .inl (source final ends sound law h _ rfl)
 
@@ -188,7 +188,7 @@ theorem typedRowsEnd : TypedRowsEnd := by
             split
             · exact absurd (by assumption) (own _)
             · rfl
-          have walk := checked ok rfl
+          have walk := RowProgress.checked ok rfl
           rw [e] at walk
           exact header sound law walk (testRules (input := input)) (fun _ _ _ _ _ _ _ => .result) seen)
         (fun w role => by
@@ -196,7 +196,7 @@ theorem typedRowsEnd : TypedRowsEnd := by
             unfold headerWalk; rw [role]
           have rules := movedTests (tc := tc) (input := input) (l := Walk.sites (guardWalk x tc c pt) tape)
             (congrArg (Walk.sites · tape) e) .inMember
-          have walk := checked ok rfl
+          have walk := RowProgress.checked ok rfl
           rw [e] at walk
           have walk := unmoved walk
           have test : Guarded tc input {rest := tape} []

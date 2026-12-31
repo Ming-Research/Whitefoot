@@ -266,19 +266,19 @@ theorem originsFormed_fresh {tc : TypeCells T} {b : Body T} (formed : originsFor
   Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp
     (List.all_eq_true.mp (Bool.and_eq_true_iff.mp formed).2 x hx)).1).1
 
-private abbrev Listed (b : Body T) (q : RPlace T) : Prop := ∃ i, (i, q) ∈ b.inlineOffsets
+private abbrev Inline (b : Body T) (q : RPlace T) : Prop := ∃ i, (i, q) ∈ b.inlineOffsets
 
 /-- Every computed offset's place has the form of an event's place. -/
 theorem originsFormed_offset {tc : TypeCells T} {b : Body T} (formed : originsFormed tc b = true)
     (used : r ∈ computedInputs b b.inlineOffsets p) :
     stepsTyped tc b r = true ∧ layoutTyped tc b r = true ∧ keysTyped tc b r = true := by
-  suffices Listed b r by
+  suffices Inline b r by
     obtain ⟨i, mem⟩ := this
     have h := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp formed).2 _ mem)).2
     obtain ⟨h, keys⟩ := Bool.and_eq_true_iff.mp h
     exact ⟨(Bool.and_eq_true_iff.mp h).1, (Bool.and_eq_true_iff.mp h).2, keys⟩
-  have sources : ∀ (ks fs : Sym → List (RPlace T)), (∀ i, ∀ q ∈ ks i, Listed b q) → (∀ i, ∀ q ∈ fs i, Listed b q) →
-      ∀ p, ∀ q ∈ offsetSources ks fs p, Listed b q := by
+  have sources : ∀ (ks fs : Sym → List (RPlace T)), (∀ i, ∀ q ∈ ks i, Inline b q) → (∀ i, ∀ q ∈ fs i, Inline b q) →
+      ∀ p, ∀ q ∈ offsetSources ks fs p, Inline b q := by
     intro ks fs keys offsets p q mem
     obtain ⟨s, _, mem⟩ := List.mem_flatMap.mp mem
     cases s with
@@ -288,8 +288,8 @@ theorem originsFormed_offset {tc : TypeCells T} {b : Body T} (formed : originsFo
       obtain ⟨i, _, mem⟩ := List.mem_flatMap.mp mem
       exact offsets i q mem
   have fold : ∀ (make : (Sym → List (RPlace T)) → Sym → RPlace T → List (RPlace T)) (defs : List (Sym × RPlace T)),
-      (∀ u, (∀ i, ∀ q ∈ u i, Listed b q) → ∀ j p, (j, p) ∈ defs → ∀ q ∈ make u j p, Listed b q) →
-      ∀ u, (∀ i, ∀ q ∈ u i, Listed b q) → ∀ i, ∀ q ∈ foldKeyOrigins make defs u i, Listed b q := by
+      (∀ u, (∀ i, ∀ q ∈ u i, Inline b q) → ∀ j p, (j, p) ∈ defs → ∀ q ∈ make u j p, Inline b q) →
+      ∀ u, (∀ i, ∀ q ∈ u i, Inline b q) → ∀ i, ∀ q ∈ foldKeyOrigins make defs u i, Inline b q := by
     intro make defs
     induction defs with
     | nil => exact fun _ _ h => h
@@ -302,7 +302,7 @@ theorem originsFormed_offset {tc : TypeCells T} {b : Body T} (formed : originsFo
       split
       · exact step u ok j p List.mem_cons_self
       · exact ok i
-  have inputs : ∀ (fs : Sym → List (RPlace T)), (∀ i, ∀ q ∈ fs i, Listed b q) → ∀ p, ∀ q ∈ offsetInputs b fs p, Listed b q := by
+  have inputs : ∀ (fs : Sym → List (RPlace T)), (∀ i, ∀ q ∈ fs i, Inline b q) → ∀ p, ∀ q ∈ offsetInputs b fs p, Inline b q := by
     intro fs offsets p
     unfold offsetInputs
     exact sources _ fs (fold _ _ (fun u ok _ p _ => sources u fs ok offsets p) _ (fun _ _ h => by cases h)) offsets p

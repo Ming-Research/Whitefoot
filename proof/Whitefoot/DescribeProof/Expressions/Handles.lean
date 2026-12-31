@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.GuardSite
 public import Whitefoot.DescribeProof.Expressions.Taken
+public import Whitefoot.OwnProofs.EventPlaces
 
 /-!
 # Finding a handle again while waiting (#2182)
@@ -29,7 +30,7 @@ theorem holder_trace {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Val
   obtain ⟨_, _, _, _, _, _, now, _⟩ := holder_of_frameAgrees agree (List.mem_of_find?_eq_some found) good
   exact now
 
-open PlaceReads in
+open EventCut PlaceReads in
 /-- Resolving any named handle at the waiting node cannot read a
 reference whose binding has ended. This uses the entry state of the
 node, before the guard's additional bindings. -/
@@ -63,36 +64,29 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
           simp [nodeAt?, body, input, atNode, ctxAt]) [] (.atomicBegin x target guard) [] only
     have ok : accessRejection (ctxAt R.tc (R.pr fn) b j) a p = none :=
       List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).1 (binder, p) handle
-    have checked := RowOwners.evs_check _ named body atNode input (pre := []) (post := []) only
-    simp only [Bool.and_eq_true, List.all_eq_true] at checked
-    obtain ⟨⟨⟨roots, captured⟩, _⟩, _⟩ := checked
-    have member : p ∈ (Ev.atomicBegin x target guard).places ++ (Ev.atomicBegin x target guard).guardPlaces :=
-      List.mem_append_left _ (List.mem_map.mpr ⟨(binder, p), handle, rfl⟩)
-    have rooted : (∃ z, p.root = .binding z) ∨ ∃ z, p.root = .constant z := by
-      have root := roots p (List.mem_append_left _ member)
-      split at root
-      · rename_i z hz
-        exact .inl ⟨z, hz⟩
-      · rename_i z hz
-        exact .inr ⟨z, hz⟩
-      · cases root
-    have keyed : ∀ i, .key i ∈ p.steps → ∀ z, b.keyVar? i = some z → KeyTyped (ctxAt R.tc (R.pr fn) b j) z := by
-      intro i hi z var
-      have keys := keysTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
-        (show Ev.atomicBegin x target guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _) member
-      exact keysTyped_saved keys hi var
+    have J : EventJudged (ctxAt R.tc (R.pr fn) b j) a (.atomicBegin x target guard) :=
+      EventJudged.of_node reach.1.1 reach.1.2.1 reach.1.2.2.1 reach.1.2.2.2.1 reach.1.2.2.2.2.2.2.2.2.1 named body atNode
+        input (pre := []) (post := []) only
+    have member : p ∈ (Ev.atomicBegin x target guard).places := List.mem_map.mpr ⟨(binder, p), handle, rfl⟩
+    have plain := J.plain (fun _ _ _ _ h => by cases h) p member
+    obtain ⟨r, reached, at_place⟩ := supplied resolving
+    have U := (J.access_bares member plain ok r reached).1
+    rcases at_place with at_place | ⟨used, _⟩
+    rotate_left
+    · rw [plain] at used
+      cases used
+    rcases at_place with resolving | ⟨_, _, _, rfl⟩
+    rotate_left
+    · rw [direct_owned held get] at targets
+      cases targets
     have names := reference_named (acc := acc) at_ (by rw [← at_, get]; simp) (fun u owned => by
       rw [← at_, get] at owned
       cases owned
-      cases targets) rooted keyed resolving matched held
+      cases targets) U.named.root U.named.keyed resolving matched held
     have valid : FirstEvent.Valid a.holders y := by
       rcases names with through | ⟨e, he, _, i, hi, z, found⟩
-      · exact named_valid ok through
-      have alive := captured i (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
-        ⟨p, member, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩)))
-      have found : b.syms.find? (·.1 == i) = some (z, y) := found
-      rw [found] at alive
-      have alive : a.readable y = true := alive
+      · exact U.valid y through
+      have alive : a.readable y = true := (U.captured y ⟨e, he, i, hi, _, found, rfl⟩).1
       rcases Bool.or_eq_true_iff.mp alive with alive | valid
       · have fits : liveFit R.tc m.store b f.act [] a = true := by
           unfold frameAgrees fitsIn at agree

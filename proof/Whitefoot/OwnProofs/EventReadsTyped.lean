@@ -177,10 +177,11 @@ theorem guard_holds (h : d.Entered) (own : ∀ y ∈ (d.input.bindStates (guard.
         obtain ⟨_, at_, held⟩ := each q hq
         exact ⟨q, w, at_, held, ov_covers_refl q⟩ }
 
-/-- What the judgment says of a place a guard reads. -/
+/-- What the judgment says of each place that one a guard reads is resolved
+with. -/
 theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]) {q : RPlace T} (hq : q ∈ guard.guard) :
     Joins.Good (RowBinding.StateRoot d.b) (d.input.bindStates (guard.named x p)) ∧
-      EventCut.Judges d.context (d.input.bindStates (guard.named x p)) (d.input.bindStates (guard.named x p)) [] q := by
+      EventCut.Bares d.context (d.input.bindStates (guard.named x p)) q := by
   obtain ⟨node, ins⟩ := node_parts h
   have here : Ev.atomicBegin x p guard ∈ d.node.evs := by rw [only]; exact List.mem_singleton_self _
   obtain ⟨start, okEv⟩ := RowOwners.state_facts h.bodies.accepted h.bodies.formed h.bodies.calls h.bodies.names h.body node ins
@@ -198,7 +199,9 @@ theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guar
     List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 q hq
   have named := RowOwners.evs_check _ h.bodies.places h.body node ins (pre := []) (post := []) only
   simp only [Bool.and_eq_true, List.all_eq_true] at named
-  obtain ⟨⟨⟨roots, captured⟩, _⟩, _⟩ := named
+  obtain ⟨⟨⟨roots, _⟩, _⟩, _⟩ := named
+  have before : FirstAccess.KeyInputs d.context d.input (.atomicBegin x p guard) :=
+    FirstAccess.inputs_of h.bodies.places h.bodies.calls h.body node ins (pre := []) (post := []) only
   have begun := (callsTyped_at h.bodies.calls h.body (List.mem_of_getElem? node) here).1
   have typed : stepsTyped d.tc d.b q = true := by
     simp only [evTyped, Bool.and_eq_true, List.all_eq_true] at begun
@@ -229,14 +232,17 @@ theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guar
           · simp [name]
         simp only [AState.bindRef, List.find?_append, same, Option.some_or]
         exact ok
-  have syms : ∀ e ∈ q.steps, ∀ i ∈ e.syms, ∀ y, d.b.syms.find? (·.1 == i) = some y →
-      (d.input.bindStates (guard.named x p)).readable y.2 = true := by
-    intro e he i hi y hy
-    have alive := captured i (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
-      ⟨q, List.mem_append_right _ hq, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩)))
-    rw [hy] at alive
-    exact still y.2 alive
-  refine ⟨good, .start inv good.liveNodup, FirstEvent.access ok, access_keys ok, ⟨no_deref (c := d.context) typed, ?_, syms, ?_⟩, ?_⟩
+  have inputs : FirstAccess.KeyInputs d.context (d.input.bindStates (guard.named x p)) (.atomicBegin x p guard) :=
+    ⟨before.order, before.eager, before.roots, fun i hi y hy => still y.2 (before.syms i hi y hy)⟩
+  have eager : ((Ev.atomicBegin x p guard).places ++ (Ev.atomicBegin x p guard).guardPlaces).all
+      (fun q => (computedInputs d.b d.b.inlineOffsets q).isEmpty) = true := before.eager
+  have mem : q ∈ (Ev.atomicBegin x p guard).places ++ (Ev.atomicBegin x p guard).guardPlaces :=
+    List.mem_append_right _ hq
+  have captures : ∀ s ∈ q.steps, ∀ i ∈ s.syms, i ∈ (Ev.atomicBegin x p guard).capturesIn d.b := fun s hs i hi =>
+    List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨q, mem, List.mem_flatMap.mpr ⟨s, hs, hi⟩⟩))
+  refine ⟨good, EventCut.Formed.bares ⟨Ev.checksInputs_start mem, captures, typed, .access ok, FirstEvent.access ok, no_part ok,
+    no_deref (c := d.context) typed, ?_, fun s hs i hi => inputs.syms i (captures s hs i hi), ?_⟩ inputs
+    (.start inv good.liveNodup) (List.isEmpty_iff.mp (List.all_eq_true.mp eager q mem))⟩
   · have root := roots q (List.mem_append_left _ (List.mem_append_right _ hq))
     split at root
     · rename_i y hy
@@ -248,8 +254,6 @@ theorem guard_judged (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guar
     have keys := keysTyped_at h.bodies.calls h.body (List.mem_of_getElem? node) here
       (p := q) (List.mem_append_right _ hq)
     exact keysTyped_saved keys hi var
-  · rintro y ⟨e, he, i, hi, z, found, rfl⟩
-    exact ⟨syms e he i hi z found, List.not_mem_nil⟩
 
 /-- The second part of `EventReadsTyped`. -/
 theorem guard_read (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard])
@@ -262,11 +266,13 @@ theorem guard_read (h : d.Entered) (only : d.node.evs = [.atomicBegin x p guard]
   obtain ⟨q, hq, mem⟩ := List.mem_flatMap.mp mem
   have mem : sa ∈ resolveAccesses (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) q ++
       valueRead (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) q := mem
-  obtain ⟨good, U⟩ := guard_judged h only hq
-  have names : Names (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) q sa := by
+  obtain ⟨good, bares⟩ := guard_judged h only hq
+  obtain ⟨r, reached, names⟩ : ∃ r, Supplier d.context.body q r ∧
+      Names (keyWidths d.val) d.context (d.input.bindStates (guard.named x p)) r sa := by
     rcases List.mem_append.mp mem with resolving | itself
-    · exact .resolves resolving
-    · exact .itself .read false (by simp) (valueRead_mem itself)
+    · exact resolution_names resolving
+    · exact ⟨q, .self, .itself .read false (by simp) (valueRead_mem itself)⟩
+  have U := (bares r reached).1
   have under : ∀ l ∈ sa.locs, underRow d.tc (d.pr d.fn d.j) d.b.row (sa.kind != .read) l = true := by
     obtain ⟨sb, inside, kind, locs, _⟩ := ((resolveAccesses_listed d.context _ q).append (valueRead_listed d.context _ q)) sa mem
     have rows := h.bodies.rows

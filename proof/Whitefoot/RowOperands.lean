@@ -258,7 +258,7 @@ theorem operands (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTyp
           · exact Gives.fault
         · rename_i a more _ _ _
           split <;> try simp only [*]
-          · exact range _ _ _ (by exact here.pass fun _ => rfl) .ref trivial s ss
+          · exact range _ _ _ (by exact here.pass fun _ => rfl) .ref (by exact trivial) s ss
           · split <;> try simp only [*]
             · apply (atom _ _ here.drop a).bind
               intro b v fit
@@ -266,7 +266,7 @@ theorem operands (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTyp
               · rename_i eq
                 subst b
                 obtain ⟨i,rfl,_⟩ := word sound fit
-                cases sub : prm.subscript src s with
+                cases found : prm.subscript src s with
                 | none => simp only; exact Gives.stop r _ _
                 | some sub =>
                   simp only
@@ -336,12 +336,13 @@ theorem operands (r : Rules tc act R) (sound : x.Sound tc prm src) (law : RowTyp
       simp only [Walk.rangeStep, withRangeStep]
       split <;> try simp only [*]
       · rename_i l u _
-        exact (atom _ _ here.drop l).bind fun _ _ hl =>
+        refine (atom _ _ here.drop l).bind fun _ _ hl =>
           (atom _ _ (by exact Knows.drop (here.and fun _ ran => ran)) u).bind fun _ _ hu =>
-            (Gives.between r sound _ fit hl hu).bind fun _ run _ =>
-              elem _ _ run (by exact here.and₃ fun _ _ _ one two three k ys =>
-                (one (fun lo => withAtom prm src act scope fuel u fun hi => withRun (prm.subscript src s) v lo hi k) _).trans
-                  ((two (fun hi => withRun (prm.subscript src s) v _ hi k) _).trans (three k ys))) ss
+            (Gives.between r sound _ fit hl hu).bind fun _ run _ => elem _ _ run ?_ ss
+        refine here.and₃ ?_
+        intro _ _ _ one two three k ys
+        exact (one (fun lo => withAtom prm src act scope fuel u fun hi => withRun (prm.subscript src s) v lo hi k) _).trans
+          ((two (fun hi => withRun (prm.subscript src s) v _ hi k) _).trans (three k ys))
       · exact Gives.stop r _ _
     · intro Q before v here ss
       cases ss with
