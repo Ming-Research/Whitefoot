@@ -304,8 +304,8 @@ theorem InstalledLayer.not_function {j t n : Nat} {st : Strand P} {g : Frame P}
     (h : InstalledLayer c r env ms j st g A t n s x a)
     (begins : BeginsAt c env (ms j) z st g (ms (j + 1)) A) (lt : j < p) :
     ¬ FunctionAt c env ms p A := by
-  obtain ⟨_, _, empty, members, cells, next, site, choice, i, entry, name, d, at_, act, bound, installed, _⟩ := h
-  exact fun uses => uses ⟨j, z, st, g, members, cells, next, lt, begins, site, choice,
+  obtain ⟨_, _, empty, members, cells, next, site, i, entry, name, d, at_, act, bound, installed, _⟩ := h
+  exact fun uses => uses ⟨j, z, st, g, members, cells, next, lt, begins, site,
     i, entry, name, d, at_, act, bound, installed, empty⟩
 
 omit [TypeSys T] [ContractReads K] in
@@ -315,13 +315,16 @@ theorem InstalledLayer.not_refers {j t n e : Nat} {st : Strand P} {g : Frame P}
     {A x : ActId} {s : StrandId} {a : Access} {root : Root}
     (h : InstalledLayer c r env ms j st g A t n s x a)
     (first : FirstRuns c env ms j A e) : ¬ RefersTo (ms e).store A root := by
-  have eq : e = j + 1 := by
-    obtain ⟨z, u, f, running, same⟩ := h.2.1.runs
-    exact Nat.le_antisymm (Nat.le_of_not_gt fun later =>
-      first.first _ _ _ _ (Nat.lt_succ_self _) later running same) first.after
-  subst e
+  obtain ⟨_, ⟨u, _, other, empty⟩, _⟩ := h
+  have eq : e = u := by
+    obtain ⟨_, _, _, active, act⟩ := first.runs
+    obtain ⟨_, _, _, active', act'⟩ := other.runs
+    exact Nat.le_antisymm
+      (Nat.le_of_not_lt fun lt => first.first u _ _ _ other.after lt active' act')
+      (Nat.le_of_not_lt fun lt => other.first e _ _ _ first.after lt active act)
+  rw [eq]
   rintro ⟨key, sel, selected, _⟩
-  simp [rootSel, h.2.2.1 key] at selected
+  simp [rootSel, empty key] at selected
 
 /-- The row part of the induction result for one program access. -/
 def RowAtAccess (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)

@@ -261,7 +261,7 @@ theorem installed_not_function (L : MemberLaunch c env ms p j st g xs cs next y 
       some (.ref (Place.binding d name)))
     (empty : noEntries (ms (j + 1)).store (y, 0) = true) :
     ¬ FunctionAt c env ms p (y, 0) :=
-  fun h => h ⟨j, st.id, st, g, xs, cs, next, L.begins.lt, L.begins.begins, L.site, L.choice,
+  fun h => h ⟨j, st.id, st, g, xs, cs, next, L.begins.lt, L.begins.begins, L.site,
     k.index, _, name, d, List.getElem?_eq_getElem L.index, congrArg (fun v => (v, 0)) L.id,
     bound, installed, no_saved empty⟩
 

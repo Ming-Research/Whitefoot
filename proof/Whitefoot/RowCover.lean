@@ -205,11 +205,12 @@ def NodeReaches [DecidableEq T] [ContractReads K] (prog : Prog T K) (r : Realiza
     (write = true → x.write = true) ∧ ∀ n ≤ (anchorSteps x.path.steps).length, ∃ z ∈ r.reachedAt m S fr fn i write (x.path.upTo n), z.covers d = true
 
 /-- Separate installed member inputs from function rows. Both ordinary
-iterations and call wrappers can have these inputs. Their source roles
+iterations and call wrappers can have these inputs. Members run in order
+get them from the same step as overlapped ones. Their source roles
 are distinguished at the indexed entry in InstalledRoute. -/
 def FunctionAt [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) (A : ActId) : Prop :=
   ¬ ∃ j s st g members cells next, j < p ∧ BeginsAt c env (ms j) s st g (ms (j + 1)) A ∧
-    AtSite c (ms j) st g members cells next ∧ env.overlap g.origin ((ms j).counts g.origin).sites = true ∧
+    AtSite c (ms j) st g members cells next ∧
     ∃ i : Nat, ∃ entry name d, members[i]? = some entry ∧
       A = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧
       (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
@@ -474,15 +475,16 @@ def ReturnLayer (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine 
 
 /-- This member has no saved function parameters. Its installed reference
 names the starter's operand. Check the actual launch index, access mode
-and the selected place, including the read of a position word. -/
+and the selected place, including the read of a position word. A member
+run in order may wait for its siblings, so its first turn can come after
+the launch. The saved parameters are also absent at that turn. -/
 def InstalledLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
     (ms : Nat → Machine P) (j : Nat) (st : Strand P) (g : Frame P) (A : ActId)
     (t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
   ¬ PassedHandBack c r env ms t n s x a ∧
-  FirstRuns c env ms j A (j + 1) ∧
+  (∃ e ≤ t, FirstRuns c env ms j A e ∧ ∀ key, (ms e).store.root? (.binding A (entryName key)) = none) ∧
   (∀ key, (ms (j + 1)).store.root? (.binding A (entryName key)) = none) ∧
   ∃ members cells next, AtSite c (ms j) st g members cells next ∧
-    env.overlap g.origin ((ms j).counts g.origin).sites = true ∧
     ∃ i : Nat, ∃ entry name d, members[i]? = some entry ∧
       A = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧
       (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
