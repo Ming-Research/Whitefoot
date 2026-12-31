@@ -194,7 +194,7 @@ theorem quiet_contexts (reach : Reached c env m) (step : stepAt c env.unordered 
     | some w =>
       obtain ⟨w', look', same, _⟩ := keeps.records d w there
       obtain rfl := Option.some.inj (look.symm.trans look')
-      exact ⟨w, rfl, same.member.symm.trans plain⟩
+      exact ⟨w, there, same.member.symm.trans plain⟩
     | none =>
       exfalso
       obtain ⟨x, _, hx, _⟩ := (StrandOrigins.moved (inv_reaches reach (inv_start c)) (StrandOrigins.everyone reach)

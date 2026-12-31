@@ -23,10 +23,10 @@ theorem copiedCapture {c : SiteCode} {m n : M} {s : StepSource} {f : Frame Sourc
     capture (L.step c m s n) own q = capture (L.leave w f) f.act q := by
   have offset : ∀ o, launchOffset (L.step c m s n) own o = launchOffset (L.leave w f) f.act o := by
     intro o
-    cases o <;> simp [launchOffset, Ledger.step, Ledger.stepIn, running, row, flow, fresh, child]
+    cases o <;> simp [launchOffset, Ledger.step, Ledger.stepIn, Ledger.stepFrame, running, row, flow, fresh, child]
   apply capture_transferred (fun o _ => offset o) _ (fun _ _ _ _ _ _ o _ => offset o)
   intro t _
-  simp [Ledger.step, Ledger.stepIn, running, row, flow, fresh, child]
+  simp [Ledger.step, Ledger.stepIn, Ledger.stepFrame, running, row, flow, fresh, child]
 
 /-- A newly saved key travels with the record. For a key inherited from
 the launcher, only that key's compatibility is needed. -/
