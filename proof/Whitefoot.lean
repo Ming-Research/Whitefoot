@@ -2289,6 +2289,7 @@ public import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
 public import Whitefoot.DescribeProof.HeldReferences.WritePaths
 public import Whitefoot.DescribeProof.HeldReferences.Proved
 public import Whitefoot.DescribeProof.HeldReferences.WriteCut
+public import Whitefoot.DescribeProof.HeldReferences.EdgePoints
 public import Whitefoot.DescribeProof.HeldReferences.CallCut
 public import Whitefoot.DescribeProof.HeldReferences.Numbers
 public import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
@@ -3046,6 +3047,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeSecond
 public import Whitefoot.DescribeProof.Expressions.ExchangeOrdinary
 public import Whitefoot.DescribeProof.Expressions.ExchangeBefore
 public import Whitefoot.DescribeProof.Expressions.ExchangeComposition
+public import Whitefoot.DescribeProof.Expressions.ExchangePoints
 public import Whitefoot.DescribeProof.Expressions.ExchangeTemporaryRoot
 public import Whitefoot.DescribeProof.Expressions.ExchangeUnbound
 public import Whitefoot.DescribeProof.Expressions.ExchangeMoves
