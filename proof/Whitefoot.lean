@@ -1255,6 +1255,9 @@ public import Whitefoot.CallProof.WriteReductions
 public import Whitefoot.CallProof.WriteCalls
 public import Whitefoot.CallProof.WriteContributions
 public import Whitefoot.CallProof.WriteDefinitions
+public import Whitefoot.CallProof.WriteDeclarations
+public import Whitefoot.CallProof.WriteOrigins
+public import Whitefoot.CallProof.WriteExits
 public import Whitefoot.CallProof.WriteCover
 public import Whitefoot.CallProof.WriteCopies
 public import Whitefoot.CallProof.WriteVisits

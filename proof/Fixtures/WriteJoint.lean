@@ -1,4 +1,4 @@
-import Fixtures.WriteReplay
+import Fixtures.WriteOrigins
 import Whitefoot.CallProof.WriteJoint
 import Whitefoot.ConcurrencyProof.JoinSegments
 
@@ -13,8 +13,8 @@ namespace MemberProbe.CopyCases
 
 open Kernel Kernel.CallProof DerivedSites
 
-/-- The operand of a declared write of the call at a position. -/
-def callTargetAt (c : MemberCtx) (pos : SPos) (number j h : Nat) : Option (Option ResolvedPlace) :=
+/-- The parameter and the operand of a declared write of the call at a position. -/
+def callTargetAt (c : MemberCtx) (pos : SPos) (number j h : Nat) : Option (String × Option ResolvedPlace) :=
   match c.stmt? pos with
   | some (.node prod [.node inner kids, .leaf _]) =>
     if prod = "expr_stmt" ∧ inner = "call" then
@@ -37,15 +37,15 @@ def callTargetAt (c : MemberCtx) (pos : SPos) (number j h : Nat) : Option (Optio
                 | some (label, arg) =>
                   if e.writes = true ∧ e.below = false ∧ ((namedArgs g kids).map (·.1)).Nodup ∧
                       label.getD param = e.param then
-                    (c.referredPlaces pos true arg)[h]?
+                    ((c.referredPlaces pos true arg)[h]?).map fun q => (e.param, q)
                   else none
       | _ => none
     else none
   | _ => none
 
-theorem callTargetAt_sound {c : MemberCtx} {pos : SPos} {number j h : Nat} {q : Option ResolvedPlace}
-    (found : callTargetAt c pos number j h = some q) :
-    ∃ stmt, c.stmt? pos = some stmt ∧ WriteSyntax c pos stmt q := by
+theorem callTargetAt_sound {c : MemberCtx} {pos : SPos} {number j h : Nat} {param : String}
+    {q : Option ResolvedPlace} (found : callTargetAt c pos number j h = some (param, q)) :
+    ∃ stmt, c.stmt? pos = some stmt ∧ WriteSyntax c pos stmt (.passed param) q := by
   unfold callTargetAt at found
   split at found
   · rename_i prod inner kids semi stmt
@@ -71,8 +71,10 @@ theorem callTargetAt_sound {c : MemberCtx} {pos : SPos} {number j h : Nat} {q : 
         rename_i label arg actual
         split at found
         · rename_i ok
+          obtain ⟨q', operand, same⟩ := Option.map_eq_some_iff.mp found
+          cases same
           exact ⟨_, stmt, .ordinary resolve source decl selected ok.1 ok.2.1 ok.2.2.1 formal actual
-            ok.2.2.2 found⟩
+            ok.2.2.2 operand⟩
         · cases found
       · cases found
     · cases found
@@ -119,41 +121,44 @@ theorem selectsPlace_sound {c : Started SiteCode} {env : Env} {m : Machine Sourc
       · rw [store]
         exact result
 
-/-- Every covering write of the interval is at the very place. -/
-def samePlace (ms : Nat → Machine SourcePt) (j t n : Nat) (a : Access) : Bool :=
+/-- The test holds of every covering write of the interval. -/
+def eachCover (ms : Nat → Machine SourcePt) (j t n : Nat) (a : Access)
+    (test : Nat → Nat → StrandId → Access → Bool) : Bool :=
   (List.range (t + 1)).all fun i =>
     if j < i then
-      let events := stepAccesses (ms i) (ms (i + 1))
-      (if i = t then events.take (n + 1) else events).all fun (_, e) =>
-        if e.writes && e.place.covers a.place then decide (e.place = a.place) else true
+      (stepAccesses (ms i) (ms (i + 1))).zipIdx.all fun e =>
+        if e.1.2.writes && e.1.2.place.covers a.place && (decide (i < t) || decide (e.2 ≤ n)) then
+          test i e.2 e.1.1 e.1.2
+        else true
     else true
 
-theorem samePlace_sound {ms : Nat → Machine SourcePt} {d j t n u m : Nat} {y z : StrandId}
-    {v : ActId} {a b : Access} (ok : samePlace ms j t n a = true) (start : j ≤ d)
-    (hit : CoveringWrite ms d t n y a u m z v b) : b.place = a.place := by
+theorem eachCover_sound {ms : Nat → Machine SourcePt} {d j t n u m : Nat} {y z : StrandId}
+    {v : ActId} {a b : Access} {test : Nat → Nat → StrandId → Access → Bool}
+    (ok : eachCover ms j t n a test = true) (start : j ≤ d)
+    (hit : CoveringWrite ms d t n y a u m z v b) : test u m z b = true := by
   have after := hit.after
   have within := hit.within
   have entry := List.all_eq_true.mp ok u (List.mem_range.mpr (by omega))
   rw [ite_eq_left (show j < u by omega)] at entry
-  let events := stepAccesses (ms u) (ms (u + 1))
-  have mem : (z, b) ∈ (if u = t then events.take (n + 1) else events) := by
-    split
-    · apply List.mem_of_getElem? (i := m)
-      rw [List.getElem?_take_of_lt (by omega)]
-      exact hit.made.listed
-    · exact List.mem_of_getElem? hit.made.listed
-  have pass := List.all_eq_true.mp entry (z, b) mem
-  simpa only [hit.write, hit.cover, Bool.and_self, ite_true, decide_eq_true_eq] using pass
+  have mem : ((z, b), m) ∈ (stepAccesses (ms u) (ms (u + 1))).zipIdx :=
+    List.mem_zipIdx_iff_getElem?.mpr hit.made.listed
+  have pass := List.all_eq_true.mp entry _ mem
+  have inTime : (decide (u < t) || decide (m ≤ n)) = true := by
+    simp only [Bool.or_eq_true, decide_eq_true_eq]
+    omega
+  simpa only [hit.write, hit.cover, inTime, Bool.and_self, ite_true] using pass
 
 /-- Everything the application reads of one write of the launched call.
-The operand and its declaration are found by `callTargetAt`. -/
+The operand and its declaration are found by `callTargetAt`, and every
+covering occurrence is made inside the call through its parameter. -/
 def applies (c : Started SiteCode) (env : Env) (ms : Nat → Machine SourcePt) (j t n : Nat)
     (g : Frame SourcePt) (y : StrandId) (k : MemberKey) (x : ActId) (a : Access)
     (w : MemberAt) (ctx : MemberCtx) (pos : SPos) (q : ResolvedPlace) (owner : ActId)
-    (name source : String) (fuel : Nat) : Bool :=
+    (name source param : String) (fuel : Nat) : Bool :=
   let key := ctx.name pos q
-  (checkWriters ms j t n y a && indexedWrite ms t n y x a && samePlace ms j t n a &&
-    decide (a.kind = .write)) &&
+  (checkWriters ms j t n y a && indexedWrite ms t n y x a &&
+    eachCover ms j t n a (fun u m z b => decide (b.place = a.place) &&
+      performedBy c ms g ctx.f.name pos u m z b (.passed param)) && decide (a.kind = .write)) &&
   (decide (a.place = Place.binding owner name) && !name.startsWith copyPrefix &&
     c.code.hasMember w && (List.range (t + 1)).all fun i => decide (owner ∈ (ms i).store.acts)) &&
   (decide ((c.code.launchView g.point).member k.index = ctx.view) &&
@@ -201,11 +206,11 @@ theorem applies_sound {rootTy : Machine SourcePt → Root → Option String}
     {declared : Machine SourcePt → Root → String → Prop} {outside : String → Prop}
     {ext : Machine SourcePt → Root → Prop} {corresponds : Machine SourcePt → SitePlace → Place → Prop}
     {typeOf : SitePlace → Option String} {ty : String} {w : MemberAt} {ctx : MemberCtx} {pos : SPos}
-    {q : ResolvedPlace} {owner : ActId} {name source : String} {fuel number arg operand : Nat}
+    {q : ResolvedPlace} {owner : ActId} {name source param : String} {fuel number arg operand : Nat}
     (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
     (after : j < t) (lt : t < p)
-    (target : callTargetAt ctx pos number arg operand = some (some q))
-    (ok : applies c env ms j t n g y k x a w ctx pos q owner name source fuel = true)
+    (target : callTargetAt ctx pos number arg operand = some (param, some q))
+    (ok : applies c env ms j t n g y k x a w ctx pos q owner name source param fuel = true)
     (names : CellsAtLaunch c env (siteReading c env)) (clear : ¬ Race (ms j).trace)
     (live : LiveRootTypes c env rootTy declared)
     (types : MemberDeclarationTypes siteCells typeOf outside rootTy ext corresponds)
@@ -216,7 +221,7 @@ theorem applies_sound {rootTy : Machine SourcePt → Root → Option String}
       (ms j) (ms t) g k a ty := by
   simp only [applies, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true',
     Option.isNone_iff_eq_none] at ok
-  obtain ⟨⟨⟨⟨⟨⟨history, current⟩, same⟩, kind⟩, ⟨⟨⟨place, plainName⟩, has⟩, stays⟩⟩,
+  obtain ⟨⟨⟨⟨⟨⟨history, current⟩, covers⟩, kind⟩, ⟨⟨⟨place, plainName⟩, has⟩, stays⟩⟩,
     ⟨⟨⟨⟨view, positions⟩, root⟩, external⟩, cell⟩⟩, ⟨⟨noOffsets, selects⟩, visit⟩⟩ := ok
   have writers := checkWriters_sound history
   obtain ⟨made, write⟩ := indexedWrite_sound current
@@ -250,10 +255,12 @@ theorem applies_sound {rootTy : Machine SourcePt → Root → Option String}
     (List.prefix_refl _) writers has names clear live types
     (read t (Nat.le_of_lt after) (Nat.le_refl _)) active ?_
   intro d u m z v b start hit
-  have eq := samePlace_sound same start hit
+  obtain ⟨here, ran⟩ := Bool.and_eq_true_iff.mp (eachCover_sound covers start hit)
+  have eq : b.place = a.place := of_decide_eq_true here
   have lo := hit.after
   have hi := hit.within
-  refine .inr ⟨ctx, pos, [], [], stmt, some q, view, positions, lookup, syntax_, ?_, ?_⟩
+  refine .inr ⟨ctx, pos, [], [], stmt, .passed param, some q, view, positions, lookup, syntax_,
+    .inl (performedBy_sound ran), ?_, ?_⟩
   · intro r x' some_ named
     cases some_
     rw [root] at named
@@ -276,7 +283,7 @@ theorem applies_sound {rootTy : Machine SourcePt → Root → Option String}
 
 #print axioms callTargetAt_sound
 #print axioms selectsPlace_sound
-#print axioms samePlace_sound
+#print axioms eachCover_sound
 #print axioms applies_sound
 
 end
@@ -304,7 +311,7 @@ private def joint (program : Program) (count : Nat) : Option Bool := do
   let main ← c.code.base.source.fn? site.fn
   let member ← site.solo[k.index]?
   let ctx := site.ctx c.code.base.params c.code.base.source main member
-  let some q ← callTargetAt ctx [4] 0 0 0 | none
+  let (param, some q) ← callTargetAt ctx [4] 0 0 0 | none
   -- No other declaration, argument or operand of this call writes.
   guard ((callTargetAt ctx [4] 1 0 0).isNone && (callTargetAt ctx [4] 0 1 0).isNone &&
     (callTargetAt ctx [4] 0 0 1).isNone)
@@ -318,9 +325,13 @@ private def joint (program : Program) (count : Nat) : Option Bool := do
   guard (hits.length == count)
   return hits.all fun (t, n, x, a) =>
     let holds := fun y k name source =>
-      applies c env ms j t n g y k x a w ctx [4] q ([], 0) name source 8
+      applies c env ms j t n g y k x a w ctx [4] q ([], 0) name source param 8
+    let by_ := fun pos how => performedBy c ms g ctx.f.name pos t n y a how
     t < steps.length && holds y k dst dst && !holds sibling k dst dst && !holds y other dst dst &&
-      !holds y k (binderName "y" [2]) dst && !holds y k dst (binderName "y" [2])
+      !holds y k (binderName "y" [2]) dst && !holds y k dst (binderName "y" [2]) &&
+      -- The call at this position made it, and no other statement or parameter.
+      by_ [4] (.passed "s") && !by_ [4] (.passed "v") && !by_ [4] .own && !by_ [5] .own &&
+      !by_ [5] .inside && !by_ [3] .inside && inCallee c ms t n y
 
 #guard joint afterLoop 1 == some true
 #guard joint twice 2 == some true

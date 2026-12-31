@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.WriteDefinitions
 public import Whitefoot.CallProof.WriteCalls
+public import Whitefoot.CallProof.WriteDeclarations
 public import Whitefoot.CallProof.WriteTransport
 public import Whitefoot.CallProof.WriteVisits
 
@@ -68,15 +69,9 @@ theorem MemberLaunch.let_installation [DecidableEq T]
     (writers : CoverWriters ms j t n y a) (fresh : FreshIn ms j t h y b)
     (live : ∀ u, j ≤ u → u ≤ t → b.place.root.inLifetime (ms u))
     (empty : (ms j).store.root? b.place.root = none)
-    {ctx : MemberCtx} {pos : SPos} {name : String} {i : Nat}
-    {before after : List SPos} {x y z : Tok} {kids : List Tree}
+    {ctx : MemberCtx} {pos : SPos} {name : String} {before after : List SPos} {stmt : Tree}
     (positions : ctx.member.positions ctx.f = before ++ pos :: after)
-    (stmt : ctx.stmt? pos = some (.node "let_stmt"
-      [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]))
-    (simple : formOf (.node "let_stmt"
-      [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]) = none)
-    (kind : ownKinds .function (.node "ordinary_let_rhs" kids) = some [.write])
-    (bound : (declaredBy ctx.f pos)[i]? = some name) (outer : ctx.inner.contains name = false)
+    (lookup : ctx.stmt? pos = some stmt) (declares : DeclarationSyntax ctx pos stmt name)
     (member : (view.views g.point).member k.index = ctx.view)
     (owner : b.place = Place.binding g.act name)
     (plain : ¬ CopyRoot b.place.root)
@@ -90,14 +85,14 @@ theorem MemberLaunch.let_installation [DecidableEq T]
       view.place g.point g.act base = Place.binding g.act name) :
     WriteAtLaunch view.views (physical c view.views (launchDenotes view)) tc typeOf
       (ms j) (ms t) g k a ty := by
-  obtain ⟨u, at_, own, _, writes, place⟩ := let_key_at positions stmt simple kind bound outer
+  obtain ⟨u, listed, own, _, writes, place⟩ := declares.in_view positions lookup
   have mem : u ∈ ((view.views g.point).member k.index).accesses := by
     rw [member]
-    exact List.mem_of_getElem? at_
+    exact listed
   have vacant := L.empty_at_installation run lt hit writers fresh live empty
-  obtain ⟨loc, v, sel, base, lookup, value, stands, selected, reached, eq⟩ := selects
+  obtain ⟨loc, v, sel, base, found, value, stands, selected, reached, eq⟩ := selects
   have denotes : launchDenotes view (ms j) g k.index (declaredKey ctx pos name) b.place :=
-    ⟨⟨u, mem, place⟩, loc, v, lookup, value, stands, sel, selected, base, reached,
+    ⟨⟨u, mem, place⟩, loc, v, found, value, stands, sel, selected, base, reached,
       owner.trans eq.symm⟩
   refine ⟨u, mem, own, writes, fun _ => vacant, .inr ⟨_, b.place, place,
     ⟨b.place, denotes, .plain plain⟩, hit.cover, ⟨ty, typed⟩, ?_⟩⟩
@@ -170,11 +165,11 @@ theorem MemberLaunch.ordinary_after [DecidableEq T]
     (shortest : ∀ i h z x e, CoveringWrite ms d t n y a i h z x e →
       b.place.path.length ≤ e.place.path.length)
     {ctx : MemberCtx} {pos : SPos} {before after : List SPos}
-    {stmt : Tree} {q : Option ResolvedPlace}
+    {stmt : Tree} {how : WriteKind} {q : Option ResolvedPlace}
     (member : (view.views g.point).member k.index = ctx.view)
     (positions : ctx.member.positions ctx.f = before ++ pos :: after)
     (lookup : ctx.stmt? pos = some stmt)
-    (source : WriteSyntax ctx pos stmt q)
+    (source : WriteSyntax ctx pos stmt how q)
     (external : ∀ r name, q = some r → r.place.root = .binding name → ctx.inner.contains name = false)
     (names : CellsAtLaunch c env view) (clear : ¬ Race (ms j).trace)
     (resolved : ∀ key, (regionAccess ctx pos .write q).place = some key →

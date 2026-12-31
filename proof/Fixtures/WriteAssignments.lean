@@ -52,8 +52,6 @@ example [DecidableEq T]
     (positions : ctx.member.positions ctx.f = before ++ pos :: after)
     (stmt : ctx.stmt? pos = some (.node "let_stmt"
       [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]))
-    (simple : formOf (.node "let_stmt"
-      [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]) = none)
     (kind : ownKinds .function (.node "ordinary_let_rhs" kids) = some [.write])
     (bound : (declaredBy ctx.f pos)[i]? = some name) (outer : ctx.inner.contains name = false)
     (member : (view.views g.point).member k.index = ctx.view)
@@ -69,7 +67,8 @@ example [DecidableEq T]
       view.place g.point g.act base = Place.binding g.act name) :
     WriteAtLaunch view.views (physical c view.views (launchDenotes view)) tc typeOf
       (ms j) (ms t) g k a ty :=
-  L.let_installation run lt hit writers fresh live empty positions stmt simple kind bound outer
+  L.let_installation run lt hit writers fresh live empty positions stmt
+    (let_declaration kind (List.mem_of_getElem? bound) outer)
     member owner plain typed selects
 
 end WriteAssignments

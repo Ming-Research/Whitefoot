@@ -705,6 +705,7 @@ import Fixtures.WriteDefinitions
 import Fixtures.WriteCompletion
 import Fixtures.WriteJoint
 import Fixtures.WriteOperands
+import Fixtures.WriteOrigins
 import Fixtures.ActualPlaces
 import Fixtures.LocalRanges
 import Fixtures.ReadRegions

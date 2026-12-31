@@ -130,7 +130,7 @@ theorem supplied_syntax
     (formal : (callee.boundary.params[j]?).map (·.name) = some name)
     (actual : (callArgs kids)[j]? = some (label, arg))
     (operand : (ctx.referredPlaces pos true arg)[h]? = some q) :
-    WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi])
+    WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi]) (.passed name)
       (q.bind (ctx.selectedRegion region)) := by
   have inst : ctx.linkedAt? (.node "call" kids) = some decl := by
     cases found : ctx.linkedAt? (.node "call" kids) with

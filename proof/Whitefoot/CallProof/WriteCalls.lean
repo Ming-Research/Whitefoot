@@ -251,8 +251,15 @@ def passesThrough (prod : String) : Bool :=
     !(prod == "ordinary_let_rhs") && !(prod == "value_match") && !(prod == "match_stmt") &&
     !(prod == "value_if") && !(prod == "if_stmt") && !(prod == "for_stmt") && !(prod == "return_stmt")
 
+/-- The nodes which nest statements and whose own children, a condition,
+a scrutinee or a range, the footprint visits in the same position. -/
+def visitsHead (prod : String) : Bool :=
+  prod == "value_match" || prod == "match_stmt" || prod == "value_if" || prod == "if_stmt" ||
+    prod == "for_stmt"
+
 /-- The children whose evaluation adds to the footprint of their parent.
-The target of an assignment is a separate contribution. -/
+The target of an assignment is a separate contribution. The statements a
+node nests are among its children, and `isNested` leaves them out. -/
 def evaluatedChildren (c : MemberCtx) (p : SPos) (prod : String) (kids : List Tree) : List Tree :=
   if passesThrough prod then kids
   else if prod == "ordinary_let_rhs" then kids
@@ -261,6 +268,7 @@ def evaluatedChildren (c : MemberCtx) (p : SPos) (prod : String) (kids : List Tr
     match resolveCall c.prm c.src (.node prod kids) with
     | .function _ => c.evaluatedKids p kids
     | _ => kids
+  else if visitsHead prod then kids
   else []
 
 /-- `leaf` is evaluated `depth` levels below the root. -/
@@ -320,6 +328,17 @@ private theorem child_access {n : Nat} {prod : String} {kids : List Tree} {k : T
     refine List.mem_append_right _ (visited _ ?_)
     cases resolved : resolveCall c.prm c.src (.node "call" kids) <;>
       simp only [resolved] at child ⊢ <;> exact child
+  split at child
+  · rename_i heads
+    simp only [visitsHead, Bool.or_eq_true, beq_iff_eq] at heads
+    have proof : isProofNode prod = false := by
+      rcases heads with (((rfl | rfl) | rfl) | rfl) | rfl <;> rfl
+    rcases heads with (((rfl | rfl) | rfl) | rfl) | rfl <;>
+      (unfold MemberCtx.treeAccesses
+       simp only [proof, String.reduceBEq, Bool.or_false, Bool.or_true, Bool.false_eq_true, ↓reduceIte]
+       first
+       | exact List.mem_append_right _ (visited _ child)
+       | exact visited _ child)
   · exact absurd child List.not_mem_nil
 
 theorem Evaluated.mem {depth n : Nat} {root leaf : Tree} {a : FootAccess SitePlace}
@@ -329,15 +348,26 @@ theorem Evaluated.mem {depth n : Nat} {root leaf : Tree} {a : FootAccess SitePla
   | here => exact id
   | child listed same _ ih => exact fun hit => child_access listed same (ih hit)
 
+/-- How the statement which has a write of the footprint makes it when it
+runs: it writes its own target or bindings, consumes an operand, or passes
+a reference for a declared parameter, or calls a function whose row names
+the write by no parameter. -/
+inductive WriteKind where
+  | own
+  | consumed
+  | passed (param : String)
+  | inside
+  deriving DecidableEq, Repr
+
 /-- The write of one expression node, before its enclosing statement. -/
-inductive TreeWrite (ctx : MemberCtx) (pos : SPos) : Tree → Option ResolvedPlace → Prop
+inductive TreeWrite (ctx : MemberCtx) (pos : SPos) : Tree → WriteKind → Option ResolvedPlace → Prop
   | moved {m : Tok} {t : Tree} {h : Nat} {q : Option ResolvedPlace}
       (kind : ownKinds .function (.node "atom" [.leaf m, t]) = some [.write])
       (whole : t.kids.length = 1) (operand : (ctx.placesAt pos t true)[h]? = some q) :
-      TreeWrite ctx pos (.node "atom" [.leaf m, t]) q
+      TreeWrite ctx pos (.node "atom" [.leaf m, t]) .consumed q
   | part {m : Tok} {t : Tree}
       (kind : ownKinds .function (.node "atom" [.leaf m, t]) = some [.write])
-      (projected : t.kids.length ≠ 1) : TreeWrite ctx pos (.node "atom" [.leaf m, t]) none
+      (projected : t.kids.length ≠ 1) : TreeWrite ctx pos (.node "atom" [.leaf m, t]) .consumed none
   | linked {kids : List Tree} {fn : String} {decl : LinkedDecl} {name : String} {r : RowRegion}
       {number j h : Nat} {arg : Tree} {q : Option ResolvedPlace} {label : Option String}
       {mode : PassMode} {ty : Ty}
@@ -348,7 +378,7 @@ inductive TreeWrite (ctx : MemberCtx) (pos : SPos) : Tree → Option ResolvedPla
       (param : decl.params[j]? = some (name, mode, ty))
       (actual : (callArgs kids)[j]? = some (label, arg))
       (operand : (ctx.referredPlaces pos true arg)[h]? = some q) :
-      TreeWrite ctx pos (.node "call" kids) (q.bind (ctx.selectedRegion r))
+      TreeWrite ctx pos (.node "call" kids) (.passed name) (q.bind (ctx.selectedRegion r))
   | ordinary {kids : List Tree} {fn : String} {g : SourceFn} {d : Tree} {e : EffectEntry}
       {number j h : Nat} {param : String} {label : Option String} {arg : Tree}
       {q : Option ResolvedPlace}
@@ -359,22 +389,33 @@ inductive TreeWrite (ctx : MemberCtx) (pos : SPos) : Tree → Option ResolvedPla
       (formal : g.params[j]? = some param) (actual : (callArgs kids)[j]? = some (label, arg))
       (name : label.getD param = e.param)
       (operand : (ctx.referredPlaces pos true arg)[h]? = some q) :
-      TreeWrite ctx pos (.node "call" kids) q
+      TreeWrite ctx pos (.node "call" kids) (.passed e.param) q
   | unresolved {kids : List Tree} {fn : String} {g : SourceFn} {d : Tree} {e : EffectEntry}
       {number : Nat}
       (resolve : resolveCall ctx.prm ctx.src (.node "call" kids) = .function fn)
       (source : ctx.src.fn? fn = some g) (decl : ctx.src.fnDecl? fn = some d)
       (selected : (rowEntries d)[number]? = some e) (writes : e.writes = true)
-      (below : e.below = true) : TreeWrite ctx pos (.node "call" kids) none
+      (below : e.below = true) : TreeWrite ctx pos (.node "call" kids) .inside none
+  /-- The footprint resolves neither operand of an exchange. -/
+  | exchanged {kids : List Tree} {ks : List AccessKind}
+      (resolve : resolveCall ctx.prm ctx.src (.node "call" kids) = .exchange)
+      (kinds : ownKinds .exchange (.node "call" kids) = some ks) (writes : AccessKind.write ∈ ks) :
+      TreeWrite ctx pos (.node "call" kids) .own none
+  /-- The binders of a result list, of a destructuring and of a propagation
+  have no place in the footprint. -/
+  | unplaced {prod : String} {kids : List Tree} {form : String × String} {ks : List AccessKind}
+      (plain : passesThrough prod = true) (formed : formOf (.node prod kids) = some form)
+      (kinds : ownKinds .function (.node prod kids) = some ks) (writes : AccessKind.write ∈ ks) :
+      TreeWrite ctx pos (.node prod kids) .own none
 
 /-- Source data before footprint construction. A suffix which the
 callee row cannot resolve has its own route and no guessed place. -/
-inductive WriteSyntax (ctx : MemberCtx) (pos : SPos) : Tree → Option ResolvedPlace → Prop
+inductive WriteSyntax (ctx : MemberCtx) (pos : SPos) : Tree → WriteKind → Option ResolvedPlace → Prop
   | assignment {s target : Tree} {rest : List Tree} {h : Nat} {q : Option ResolvedPlace}
       (kind : ownKinds .function (.node "set_stmt" (s :: target :: rest)) = some [.write])
       (operand : (ctx.placesAt pos target
         (!callsOut ctx.prm ctx.src (.node "set_stmt" (s :: target :: rest))))[h]? = some q) :
-      WriteSyntax ctx pos (.node "set_stmt" (s :: target :: rest)) q
+      WriteSyntax ctx pos (.node "set_stmt" (s :: target :: rest)) .own q
   | linked {kids : List Tree} {semi : Tok} {fn : String} {decl : LinkedDecl}
       {name : String} {r : RowRegion} {number j h : Nat} {arg : Tree} {q : Option ResolvedPlace}
       {label : Option String} {mode : PassMode} {ty : Ty}
@@ -385,7 +426,7 @@ inductive WriteSyntax (ctx : MemberCtx) (pos : SPos) : Tree → Option ResolvedP
       (param : decl.params[j]? = some (name, mode, ty))
       (actual : (callArgs kids)[j]? = some (label, arg))
       (operand : (ctx.referredPlaces pos true arg)[h]? = some q) :
-      WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi])
+      WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi]) (.passed name)
         (q.bind (ctx.selectedRegion r))
   | ordinary {kids : List Tree} {semi : Tok} {fn : String} {g : SourceFn}
       {d : Tree} {e : EffectEntry} {number j h : Nat} {param : String} {label : Option String}
@@ -398,17 +439,17 @@ inductive WriteSyntax (ctx : MemberCtx) (pos : SPos) : Tree → Option ResolvedP
       (formal : g.params[j]? = some param) (actual : (callArgs kids)[j]? = some (label, arg))
       (name : label.getD param = e.param)
       (operand : (ctx.referredPlaces pos true arg)[h]? = some q) :
-      WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi]) q
+      WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi]) (.passed e.param) q
   | unresolved {kids : List Tree} {semi : Tok} {fn : String} {g : SourceFn}
       {d : Tree} {e : EffectEntry} {number : Nat}
       (resolve : resolveCall ctx.prm ctx.src (.node "call" kids) = .function fn)
       (source : ctx.src.fn? fn = some g) (decl : ctx.src.fnDecl? fn = some d)
       (selected : (rowEntries d)[number]? = some e) (writes : e.writes = true)
       (below : e.below = true) :
-      WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi]) none
-  | nested {stmt leaf : Tree} {depth : Nat} {q : Option ResolvedPlace}
+      WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi]) .inside none
+  | nested {stmt leaf : Tree} {depth : Nat} {how : WriteKind} {q : Option ResolvedPlace}
       (path : Evaluated ctx pos leaf depth stmt) (bound : depth < (stmt.tokens.length + 1) * 128)
-      (write : TreeWrite ctx pos leaf q) : WriteSyntax ctx pos stmt q
+      (write : TreeWrite ctx pos leaf how q) : WriteSyntax ctx pos stmt how q
 
 private theorem call_fields {q : Option ResolvedPlace} (writes : e.writes = true) :
     (callTarget c p fn args e q).place = (regionAccess c p .write q).place ∧
@@ -426,7 +467,35 @@ private theorem call_fields {q : Option ResolvedPlace} (writes : e.writes = true
       simp only [cell, ite_true, Bool.true_and]
       split <;> exact ⟨rfl, rfl⟩
 
-theorem TreeWrite.mem {leaf : Tree} {q : Option ResolvedPlace} (write : TreeWrite c p leaf q)
+/-- The unresolved entries of a node whose row has a write. -/
+private theorem unplaced_write {ks : List AccessKind} (writes : AccessKind.write ∈ ks) :
+    ({ use := .write, place := none } : FootAccess SitePlace) ∈ kindsAt (some ks) unplaced := by
+  show _ ∈ ks.flatMap unplaced
+  exact List.mem_flatMap.mpr ⟨AccessKind.write, writes, List.mem_singleton.mpr rfl⟩
+
+private theorem exchange_mem {kids : List Tree} {ks : List AccessKind} {fuel : Nat}
+    (resolve : resolveCall c.prm c.src (.node "call" kids) = .exchange)
+    (kinds : ownKinds .exchange (.node "call" kids) = some ks) (writes : AccessKind.write ∈ ks) :
+    ({ use := .write, place := none } : FootAccess SitePlace) ∈ c.treeAccesses p (fuel + 1) entry (.node "call" kids) := by
+  unfold MemberCtx.treeAccesses
+  simp only [show isProofNode "call" = false from rfl, show ("call" == "atom") = false from rfl,
+    beq_self_eq_true, Bool.false_eq_true, ite_false, ite_true, resolve, calleeClass?, kinds]
+  exact List.mem_append_left _ (List.mem_append_left _ (unplaced_write writes))
+
+private theorem unplaced_mem {prod : String} {kids : List Tree} {form : String × String}
+    {ks : List AccessKind} {fuel : Nat} (plain : passesThrough prod = true)
+    (formed : formOf (.node prod kids) = some form)
+    (kinds : ownKinds .function (.node prod kids) = some ks) (writes : AccessKind.write ∈ ks) :
+    ({ use := .write, place := none } : FootAccess SitePlace) ∈ c.treeAccesses p (fuel + 1) entry (.node prod kids) := by
+  simp only [passesThrough, Bool.and_eq_true, Bool.not_eq_true'] at plain
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨proof, atom⟩, call⟩, set⟩, bound⟩, chosen⟩, matched⟩, valueIf⟩, ifs⟩, loop⟩, ret⟩ := plain
+  unfold MemberCtx.treeAccesses
+  simp only [proof, atom, call, set, bound, chosen, matched, valueIf, ifs, loop, ret, formed, kinds,
+    Bool.or_false, Bool.false_eq_true, ite_false]
+  exact List.mem_append_left _ (unplaced_write writes)
+
+theorem TreeWrite.mem {leaf : Tree} {how : WriteKind} {q : Option ResolvedPlace}
+    (write : TreeWrite c p leaf how q)
     (fuel : Nat) : ∃ a ∈ c.treeAccesses p (fuel + 1) true leaf,
       a.place = (regionAccess c p .write q).place ∧ a.own = (regionAccess c p .write q).own ∧
       a.defines = false ∧ a.use.writes = true := by
@@ -447,12 +516,14 @@ theorem TreeWrite.mem {leaf : Tree} {q : Option ResolvedPlace} (write : TreeWrit
   | unresolved resolve source decl selected writes below =>
     exact ⟨_, List.mem_of_getElem? (callTree_at resolve source (belowWrite_at decl selected writes below)),
       rfl, rfl, rfl, rfl⟩
+  | exchanged resolve kinds writes => exact ⟨_, exchange_mem resolve kinds writes, rfl, rfl, rfl, rfl⟩
+  | unplaced plain formed kinds writes => exact ⟨_, unplaced_mem plain formed kinds writes, rfl, rfl, rfl, rfl⟩
 
 /-- The statement's footprint reaches every evaluated expression, so an
 operand moved into the call of an initializer has its own entry. -/
-theorem nestedWrite_at {stmt leaf : Tree} {depth : Nat} {q : Option ResolvedPlace}
+theorem nestedWrite_at {stmt leaf : Tree} {depth : Nat} {how : WriteKind} {q : Option ResolvedPlace}
     (path : Evaluated c p leaf depth stmt) (bound : depth < (stmt.tokens.length + 1) * 128)
-    (write : TreeWrite c p leaf q) :
+    (write : TreeWrite c p leaf how q) :
     ∃ (index : Nat) (a : FootAccess SitePlace), (c.plainAccesses p stmt)[index]? = some a ∧
       a.place = (regionAccess c p .write q).place ∧ a.own = (regionAccess c p .write q).own ∧
       a.defines = false ∧ a.use.writes = true := by
@@ -466,8 +537,8 @@ theorem nestedWrite_at {stmt leaf : Tree} {depth : Nat} {q : Option ResolvedPlac
   obtain ⟨index, hit⟩ := List.getElem?_of_mem raw
   exact ⟨index, a, hit, facts⟩
 
-theorem WriteSyntax.in_view {before after : List SPos} {stmt : Tree} {q : Option ResolvedPlace}
-    (route : WriteSyntax c p stmt q)
+theorem WriteSyntax.in_view {before after : List SPos} {stmt : Tree} {how : WriteKind}
+    {q : Option ResolvedPlace} (route : WriteSyntax c p stmt how q)
     (positions : c.member.positions c.f = before ++ p :: after)
     (lookup : c.stmt? p = some stmt) :
     ∃ index u, c.view.accesses[(before.flatMap c.statementAccesses).length + index]? = some u ∧

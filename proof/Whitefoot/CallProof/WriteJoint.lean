@@ -2,14 +2,18 @@ module
 
 public import Whitefoot.CallProof.WriteApplication
 public import Whitefoot.CallProof.WriteCompletion
+public import Whitefoot.CallProof.WriteOrigins
 
 /-! # The source of a member's write at its launch [PAR-1, PAR-2]
 
 One conditional theorem from an indexed write of a launched member to
-`WriteAtLaunch`. The caller supplies evidence for each occurrence that can
-be selected as the shortest covering write. It says which source
-constructor ran and what its operand selects, not that the member's view
-covers the write. -/
+`WriteAtLaunch`. For each occurrence that can be selected as the shortest
+covering write the caller supplies its source. A source names the turn,
+the ordinal and the strand of that occurrence and holds the execution of
+the statement which made it (WriteOrigins.lean). The write of a callee is
+thus no source for an assignment to the same root that ran in another
+turn. A source also says what the statement's operand selects at the
+launch. None states that the member's view covers the write. -/
 
 @[expose] public section
 
@@ -27,38 +31,40 @@ variable {T : Type} {tc : TypeCells T} {ty : T}
   {outside : T → Prop} {ext : Machine SourcePt → Root → Prop}
   {corresponds : Machine SourcePt → SitePlace → Place → Prop}
 
-/-- The declaration that installed a whole external binding, with the
-place its name selects at the launch. -/
-def LetSource [DecidableEq T] (view : LaunchReading SourcePt SitePlace T) (typeOf : SitePlace → Option T) (ty : T)
-    (m : Machine SourcePt) (g : Frame SourcePt) (k : MemberKey) (b : Access) : Prop :=
-  ∃ (ctx : MemberCtx) (pos : SPos) (name : String) (i : Nat) (before after : List SPos)
-    (x y z : Tok) (kids : List Tree),
-    ctx.member.positions ctx.f = before ++ pos :: after ∧
-    ctx.stmt? pos = some (.node "let_stmt" [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]) ∧
-    formOf (.node "let_stmt" [.leaf x, .leaf y, .leaf z, .node "ordinary_let_rhs" kids]) = none ∧
-    ownKinds .function (.node "ordinary_let_rhs" kids) = some [.write] ∧
-    (declaredBy ctx.f pos)[i]? = some name ∧ ctx.inner.contains name = false ∧
+/-- Access `m` of turn `u`, made by strand `z`, installed a whole external
+binding for the statement that declares it, with the place its name selects
+at the launch. -/
+def LetSource [DecidableEq T] (c : Started SiteCode) (view : LaunchReading SourcePt SitePlace T)
+    (typeOf : SitePlace → Option T) (ty : T) (ms : Nat → Machine SourcePt) (j u m : Nat) (z : StrandId)
+    (g : Frame SourcePt) (k : MemberKey) (b : Access) : Prop :=
+  ∃ (ctx : MemberCtx) (pos : SPos) (stmt : Tree) (name : String) (before after : List SPos),
+    ctx.member.positions ctx.f = before ++ pos :: after ∧ ctx.stmt? pos = some stmt ∧
+    DeclarationSyntax ctx pos stmt name ∧ InstalledAt c ms g ctx pos u m z b ∧
     (view.views g.point).member k.index = ctx.view ∧
     b.place = Place.binding g.act name ∧ ¬ CopyRoot b.place.root ∧
     typeOf (declaredKey ctx pos name) = some ty ∧
     ∃ loc v sel base,
       view.loc g.point (declaredKey ctx pos name) = some loc ∧
-      view.value m g k.index (declaredKey ctx pos name) v ∧
-      view.Stands m g v loc.duringCall ∧
-      loc.duringCall.select (view.cells g.point) v (view.store m g) g.act (view.targets m g) = some sel ∧
+      view.value (ms j) g k.index (declaredKey ctx pos name) v ∧
+      view.Stands (ms j) g v loc.duringCall ∧
+      loc.duringCall.select (view.cells g.point) v (view.store (ms j) g) g.act
+        (view.targets (ms j) g) = some sel ∧
       base ∈ sel.reach ∧ view.place g.point g.act base = Place.binding g.act name
 
-/-- An assignment or call that made the write, with the place its operand
-selects at the launch and the type read at the start of the walk. The walk
-starts after turn `d`, or at the launch where `d` is its turn. -/
-def OrdinarySource [DecidableEq T] (view : LaunchReading SourcePt SitePlace T) (typeOf : SitePlace → Option T)
-    (rootTy : Machine SourcePt → Root → Option T) (corresponds : Machine SourcePt → SitePlace → Place → Prop)
-    (ms : Nat → Machine SourcePt) (j d : Nat) (st : Strand SourcePt) (cells : List Cell)
+/-- The statement whose run made access `m` of turn `u` on strand `z`, in the
+way the footprint lists that write, with the place its operand selects at
+the launch and the type read at the start of the walk. The walk starts
+after turn `d`, or at the launch where `d` is its turn. -/
+def OrdinarySource [DecidableEq T] (c : Started SiteCode) (view : LaunchReading SourcePt SitePlace T)
+    (typeOf : SitePlace → Option T) (rootTy : Machine SourcePt → Root → Option T)
+    (corresponds : Machine SourcePt → SitePlace → Place → Prop)
+    (ms : Nat → Machine SourcePt) (j d u m : Nat) (z : StrandId) (st : Strand SourcePt) (cells : List Cell)
     (g : Frame SourcePt) (k : MemberKey) (b : Access) : Prop :=
-  ∃ (ctx : MemberCtx) (pos : SPos) (before after : List SPos) (stmt : Tree) (q : Option ResolvedPlace),
+  ∃ (ctx : MemberCtx) (pos : SPos) (before after : List SPos) (stmt : Tree) (how : WriteKind)
+    (q : Option ResolvedPlace),
     (view.views g.point).member k.index = ctx.view ∧
     ctx.member.positions ctx.f = before ++ pos :: after ∧ ctx.stmt? pos = some stmt ∧
-    WriteSyntax ctx pos stmt q ∧
+    WriteSyntax ctx pos stmt how q ∧ WroteAt c ms g ctx pos u m z b how q ∧
     (∀ r name, q = some r → r.place.root = .binding name → ctx.inner.contains name = false) ∧
     ∀ key, (regionAccess ctx pos .write q).place = some key →
       ∃ loc v sel base suffix,
@@ -90,12 +96,12 @@ theorem MemberLaunch.write_at_launch [DecidableEq T]
     (read : rootTy (ms t) a.place.root = some ty)
     (active : ∀ i, j ≤ i → i ≤ t → a.place.root.inLifetime (ms i))
     (sources : ∀ d u m z v b, j ≤ d → CoveringWrite ms d t n y a u m z v b →
-      (b.place.path = [] ∧ Completes ms w y u ∧ LetSource view typeOf ty (ms j) g k b ∧
+      (b.place.path = [] ∧ Completes c ms w y u ∧ LetSource c view typeOf ty ms j u m z g k b ∧
         (ms j).store.root? b.place.root = none) ∨
-      OrdinarySource view typeOf rootTy corresponds ms j d st cells g k b) :
+      OrdinarySource c view typeOf rootTy corresponds ms j d u m z st cells g k b) :
     WriteAtLaunch view.views (physical c view.views (launchDenotes view)) tc typeOf
       (ms j) (ms t) g k a ty := by
-  let installs : Nat → Nat → StrandId → ActId → Access → Prop := fun i _ _ _ _ => Completes ms w y i
+  let installs : Nat → Nat → StrandId → ActId → Access → Prop := fun i _ _ _ _ => Completes c ms w y i
   obtain ⟨d, u, m, z, v, b, last, hit, _, shortest, whole, same⟩ :=
     interval_write installs after made write program below
   have root := (ov_covers_iff.mp hit.cover).1
@@ -111,11 +117,12 @@ theorem MemberLaunch.write_at_launch [DecidableEq T]
       · exact eq
       · exact (Completes.once run has earlier last.before (Nat.le_of_lt lt) completes).elim
     subst start
-    obtain ⟨ctx, pos, name, i, before, rest, x', y', z', kids, positions, stmt, simple, kind, bound,
-      outer, member, owner, plain, typed, selects⟩ := source
-    exact L.let_installation run lt hit writers (whole.mpr rfl) alive vacant positions stmt simple kind
-      bound outer member owner plain typed selects
-  · obtain ⟨ctx, pos, before, rest, stmt, q, member, positions, lookup, source, external, resolved⟩ := source
+    obtain ⟨ctx, pos, stmt, name, before, rest, positions, lookup, declares, _, member, owner, plain, typed,
+      selects⟩ := source
+    exact L.let_installation run lt hit writers (whole.mpr rfl) alive vacant positions lookup declares
+      member owner plain typed selects
+  · obtain ⟨ctx, pos, before, rest, stmt, how, q, member, positions, lookup, source, _, external, resolved⟩ :=
+      source
     refine L.ordinary_after run last.start lt live types read hit writers shortest member positions lookup
       source external names clear ?_
     intro key at_

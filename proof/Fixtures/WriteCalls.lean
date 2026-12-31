@@ -77,9 +77,9 @@ namespace WriteCalls
 open Kernel Kernel.CallProof
 
 example {c : MemberCtx} {p : SPos} {before after : List SPos} {stmt : Tree}
-    {q : Option ResolvedPlace}
+    {how : WriteKind} {q : Option ResolvedPlace}
     (positions : c.member.positions c.f = before ++ p :: after)
-    (lookup : c.stmt? p = some stmt) (route : WriteSyntax c p stmt q) :
+    (lookup : c.stmt? p = some stmt) (route : WriteSyntax c p stmt how q) :
     ∃ i u, c.view.accesses[(before.flatMap c.statementAccesses).length + i]? = some u ∧
       u.place = (regionAccess c p .write q).place ∧ u.own = (regionAccess c p .write q).own ∧
       u.defines = false ∧ u.use.writes = true :=

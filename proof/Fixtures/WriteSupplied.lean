@@ -35,7 +35,7 @@ example
     (formal : (callee.boundary.params[j]?).map (·.name) = some name)
     (actual : (callArgs kids)[j]? = some (label, arg))
     (operand : (ctx.referredPlaces pos true arg)[h]? = some q) :
-    WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi])
+    WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi]) (.passed name)
       (q.bind (ctx.selectedRegion region)) :=
   supplied_syntax resolve dispatch instanceName lookup valid link part names formal actual operand
 
