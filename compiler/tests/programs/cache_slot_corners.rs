@@ -370,45 +370,43 @@ fn moved_deadlock_reports_keep_distinct_same_named_inputs_and_reuse_objects() {
     std::fs::remove_dir_all(root).expect("remove moved deadlock fixture");
 }
 
-/// `TMPDIR` names a directory, and POSIX resolves a relative name from the
-/// process's working directory. A build run from the directory that holds it
-/// keeps working however the driver starts the host compiler, with and
-/// without a cache; the oracle is the build under an absolute `TMPDIR`.
+/// Builds [`write_program`] from the directory that holds it, once under an
+/// absolute `TMPDIR` and once under the relative name of the same directory,
+/// which POSIX resolves from the process's working directory.
 #[cfg(unix)]
-#[test]
-fn a_relative_temporary_directory_builds_like_an_absolute_one() {
-    let root = scratch("relative-tmpdir");
-    write_program(&root, 7);
-    std::fs::create_dir_all(root.join("tmp")).expect("create the temporary directory");
-    for (cached, temporary) in [
-        (false, root.join("tmp")),
-        (false, PathBuf::from("tmp")),
-        (true, root.join("tmp")),
-        (true, PathBuf::from("tmp")),
-    ] {
+fn build_under_temporary_directories(name: &str, extra: &[&str]) {
+    for relative in [false, true] {
+        let root = scratch(&format!("{name}-{relative}"));
+        write_program(&root, 7);
+        std::fs::create_dir_all(root.join("tmp")).expect("create the temporary directory");
+        let temporary = if relative {
+            PathBuf::from("tmp")
+        } else {
+            root.join("tmp")
+        };
         let mut command = Command::new(crate::compiler_under_test());
         command
             .current_dir(&root)
             .env("TMPDIR", &temporary)
-            .args(["--graph", "modules.wfg", "--entry", "first", "-o", "out"]);
-        if cached {
-            // A cache of its own, so that each cached build compiles.
-            let cache = if temporary.is_absolute() {
-                "cache-absolute"
-            } else {
-                "cache-relative"
-            };
-            command.args(["--cache", cache]);
-        }
-        let _ = std::fs::remove_file(root.join("out"));
+            .args(["--graph", "modules.wfg", "--entry", "first", "-o", "out"])
+            .args(extra);
         let built = output_within(&mut command, Duration::from_secs(600)).expect("run the build");
-        assert!(
-            built.status.success(),
-            "cached {cached}, TMPDIR {temporary:?}: {built:?}"
-        );
+        assert!(built.status.success(), "TMPDIR {temporary:?}: {built:?}");
         assert_eq!(exit_code(&root.join("out")), Some(7));
+        std::fs::remove_dir_all(root).expect("remove the temporary directory check");
     }
-    std::fs::remove_dir_all(root).expect("remove the relative temporary directory check");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_build_accepts_a_relative_temporary_directory() {
+    build_under_temporary_directories("relative-tmpdir", &[]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_cached_build_accepts_a_relative_temporary_directory() {
+    build_under_temporary_directories("relative-tmpdir-cached", &["--cache", "cache"]);
 }
 
 /// The `"fragments":N` of a build report.
