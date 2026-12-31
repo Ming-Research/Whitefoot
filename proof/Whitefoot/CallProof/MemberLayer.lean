@@ -373,9 +373,9 @@ def InstalledRoute (c : Started SiteCode) (env : Env)
     ContributionReading view (ms j) g index tc val targets whole a.writes
       ((ms j).store.renamed names) (MemberSelections.renamed names) ∧
     (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc) ∧
-    (ms (j + 1)).store.root? (.binding (y, 0) key) = some (.ref (Place.binding d name)) →
+    ((ms (j + 1)).store.root? (.binding (y, 0) key) = some (.ref (Place.binding d name)) →
       ∃ sel, l.duringCall.select tc val ((ms j).store.renamed names) g.act targets = some sel ∧
-        ∃ z ∈ (MemberSelections.renamed names sel).accessed a.writes, z.covers a.place = true
+        ∃ z ∈ (MemberSelections.renamed names sel).accessed a.writes, z.covers a.place = true)
 
 omit [TypeSys T] [ContractReads K] in
 /-- The same operand that gives the launch listing supplies the row
