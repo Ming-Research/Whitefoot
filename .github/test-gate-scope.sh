@@ -703,8 +703,8 @@ mv "$work/only-first" "$artifacts"
 decides 'only the earlier attempt has an artifact' push refs/heads/main "$main_push" '[]'
 expect 'only the earlier attempt has an artifact' true 'without a verified batch check record'
 
-# A batch publishes even with publication off for lots. A hosted fallback
-# keeps version 1. Both kinds of proof need a hosted cache lookup.
+# A batch publishes even with publication off for lots. A lot's record is
+# version 1, all hosted. Both kinds of proof need a hosted cache lookup.
 cp "$work/both-attempts" "$artifacts"
 cat > "$work/project/wf-agents.toml" <<'EOF'
 [pull_request]
@@ -730,8 +730,8 @@ action_is() {
     [ "$result" = "$2" ] || fail "$1: expected '$2', got '$result'"
 }
 cp "$work/hosted" "$FAKE_LOT/check-runs"
-decides 'hosted batch' push refs/heads/main "$main_push" '[]'
-expect 'hosted batch' false 'verified batch check'
+decides 'hosted lot' push refs/heads/main "$main_push" '[]'
+expect 'hosted lot' false 'verified batch check'
 action_is proof.yml build
 cp "$work/mixed" "$FAKE_LOT/check-runs"
 decides 'machine proof with hosted checks' push refs/heads/main "$main_push" '[]'
@@ -761,6 +761,18 @@ for mutation in '.version = 1' '.version = 3' '.version = true' '.sha256 = "bad"
     decides "$mutation" push refs/heads/main "$main_push" '[]'
     expect "$mutation" true 'without a verified batch check record'
 done
+# The machine judges every workflow the declaration gives it, and a hosted run
+# does not take its place.
+sed 's/^workflows = \["proof.yml"\]$/workflows = ["gate.yml", "proof.yml"]/' "$work/project/wf-agents.toml" > "$work/two-whole"
+cp "$work/project/wf-agents.toml" "$work/one-whole"
+cp "$work/two-whole" "$work/project/wf-agents.toml"
+workflow=gate.yml decides 'a hosted gate in place of the machine' push refs/heads/main "$main_push" '[]'
+expect 'a hosted gate in place of the machine' true 'without a verified batch check record'
+jq '.[0].check_runs[0].output.text |= (fromjson | .runs[0] = (.runs[1] | .workflow = "gate.yml") | tojson)' \
+    "$work/mixed" > "$FAKE_LOT/check-runs"
+workflow=gate.yml decides 'the gate on the machine' push refs/heads/main "$main_push" '[]'
+expect 'the gate on the machine' false 'verified batch check'
+cp "$work/one-whole" "$work/project/wf-agents.toml"
 cp "$work/mixed" "$FAKE_LOT/check-runs"
 decides 'wrong push base' push refs/heads/main "$(echo "$main_push" | jq --arg sha "$head_b" '.before = $sha')" '[]'
 expect 'wrong push base' true 'without a verified batch check record'
@@ -783,7 +795,7 @@ with (root / "wf-agents.toml").open("rb") as declaration:
 if workflow != "weekly.yml":
     raise SystemExit(f"expected the periodic workflow to be weekly.yml, found {workflow}")
 text = (root / ".github" / "workflows" / workflow).read_text()
-calls = ["gate.yml", "io-hosts.yml", "sanitizers.yml", "runtime-model.yml"]
+calls = ["gate.yml", "io-hosts.yml", "io-hosts-windows.yml", "sanitizers.yml", "runtime-model.yml"]
 
 def check(text):
     found = re.findall(r"^    uses: \./\.github/workflows/(\S+)$", text, re.M)
