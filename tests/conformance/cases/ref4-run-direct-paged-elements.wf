@@ -15,7 +15,11 @@ fn verify(length: u64, copied: u64, borrowed: u64, first: u64, second: u64) -> r
   return 0_u8;
 }
 
-fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  let std::process::Inputs(drivers: drivers, cwd: directory, handles: factory, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
   let cell = box_paged_new::<u64>(capacity: 1027_u64);
   for (
     i in 0_u64..1027_u64,
@@ -24,7 +28,7 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure {
     place_back(window: &cell.inner, value: i);
   }
   invariant length: cell.inner.len == 1027_u64;
-  let start = if inputs.drivers == 1_u64 {
+  let start = if drivers == 1_u64 {
     give 511_u64;
   } else {
     give 1023_u64;
