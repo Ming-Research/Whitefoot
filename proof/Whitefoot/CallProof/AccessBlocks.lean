@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.CallProof.MemberTrace
+public import Whitefoot.ConcurrencyProof.HandleOrder
 public import Whitefoot.ConcurrencyProof.SilentReplay
 public import Whitefoot.OpenOrders
 

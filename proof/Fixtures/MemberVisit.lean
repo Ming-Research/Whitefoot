@@ -165,14 +165,14 @@ def programs : List Case := [
   unless failures.isEmpty do throw <| IO.userError ("\n".intercalate failures)
 
 /-- A visit takes no value of a deeper activation at the same statement.
-`SiteValue` takes one, and so does an entry that does not ask that the
-launching strand is in the member's own statements. An entry by the region of
+`SiteValue` takes one where the member itself is the recursive call. An entry
+that does not ask that the launching strand is in the member's own statements
+takes one where the call is a member inside the member. An entry by the region of
 the sibling does not reach the statement. -/
 def refused : Except String Unit := do
-  for x in [flat, nested] do
-    let (c, b, os) ← opened x
-    let old := present c x os b
-    unless old.contains [some 1] do throw s!"{x.name}: the member's own run reads {old}"
+  let (c, b, os) ← opened flat
+  let old := present c flat os b
+  unless old.contains [some 1] do throw s!"{flat.name}: the member's own run reads {old}"
   let (c, b, os) ← opened nested
   let loose := arrivals (fun y u => (u.strand? y).isSome) c nested os b.place.nestedRegions b
   unless loose.contains (true, [some 1]) do throw s!"without the test of the launching strand: {loose}"
