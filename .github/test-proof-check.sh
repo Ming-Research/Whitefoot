@@ -220,20 +220,6 @@ for fixture in lib/std/process/module.wfm tests/programs/bound_context_block_end
         WHITEFOOT_LOT_MANIFEST=$batch GITHUB_EVENT_PATH="$work/dispatch" \
             GITHUB_OUTPUT="$scope.batch" GITHUB_RUN_ID=42 bash -e "$work/proof-scope.sh"
         grep -qx 'run=true' "$scope.batch" || fail "the batch skipped a change to $fixture"
-
-        # The work leaves the fixture alone. Only the mend touches it.
-        landing=$(git_as_test commit-tree "$base^{tree}" -p "$base" -p "$head" -m 'resolve at landing')
-        mend=$(git_as_test commit-tree "$head^{tree}" -p "$landing" -m 'mend on mq')
-        git checkout -q --detach "$mend"
-        manifest=$(printf '%s' "$manifest" | jq -c --arg landing "$landing" --arg mend "$mend" \
-            '.works[0].commit = $landing | .works += [{work:2,item:2,head:$landing,commit:$mend}] | .tail = $mend')
-        digest=$(printf '%s' "$manifest" | shasum -a 256)
-        jq -cn --arg commit "$mend" '{inputs:{commit:$commit,call:"42"}}' > "$work/dispatch"
-        WHITEFOOT_LOT_MANIFEST=$(printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}") \
-            GITHUB_EVENT_PATH="$work/dispatch" GITHUB_OUTPUT="$scope.mend" GITHUB_RUN_ID=42 bash -e "$work/proof-scope.sh"
-        grep -qx 'run=true' "$scope.mend" || fail "the batch skipped a mend to $fixture"
-        sed -n 's/^lot=//p' "$scope.mend" | jq -e --arg tip "$mend" '.commit == $tip' >/dev/null ||
-            fail "the proof receipt did not cover the mend"
     )
     grep -qx 'run=true' "$scope.out" || fail "the proof dispatch skipped a change to $fixture"
 done

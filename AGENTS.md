@@ -278,9 +278,9 @@ program execution.
   commit and the recorded work head as its parents. A batch can end with
   one mend whose head and sole parent are the last landing. Reuse requires the push base
   and tip, manifest digest, ordered full workflow list and every hosted
-  attempt's receipt to agree. Version 1 is all hosted. In version 2 a
-  workflow declared in `ci.full.whole.workflows` may run on a machine, when
-  its SSH alias matches the repository variable `WF_AGENTS_PROOF_MACHINE`.
+  attempt's receipt to agree. A lot's record is version 1, all hosted. In a
+  batch's, version 2, every workflow declared in `ci.full.whole.workflows` ran
+  on the machine whose SSH alias matches the repository variable `WF_AGENTS_PROOF_MACHINE`.
   Missing evidence makes the push run the checks.
   `gate.yml`, `io-hosts.yml` and `io-hosts-windows.yml` check a push to `main` without a verified record, a
   push to a branch with an open ready pull request, the opening or reopening
@@ -361,7 +361,8 @@ program execution.
   machines, which are experiments and never a gate; their seconds carry the
   runner's noise. A comparison of a change against its base is a measurement
   the engine runs on the NUC.
-- Every Linux check of a batch runs on the build machine, by its installed
+- Every Linux check of a batch runs on the build machine and never on GitHub,
+  by the machine's installed
   copy of `.github/direct-check` over ssh. Its `whole` runs the workflows of
   `ci.full.whole` with the make targets and choices of their hosted jobs. Its
   `run` answers the agent that mends the batch: named tests, the checks

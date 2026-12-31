@@ -183,8 +183,8 @@ publish_runs = true
 
 # For a batch the builder runs these workflows' jobs, all of them on Linux, in
 # one request that goes on from the build the batch kept. The others need
-# Windows or macOS and run hosted beside it. Hosted runs of these take the
-# builder's place where it gives no verdict.
+# Windows or macOS and run hosted beside it. No hosted run takes the builder's
+# place: where it gives no verdict, the engine waits and asks it again.
 [ci.full.whole]
 workflows = [
   "gate.yml",

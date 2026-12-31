@@ -87,12 +87,9 @@ def checked_run(entry, actor, tail, digest):
         raise ValueError(f"batch artifact for run {run} attempt {attempt} differs from the record")
 
 
-def checked_machine(entry, full):
-    workflow, machine, call = fields(entry, "workflow", "machine", "call").values()
+def checked_machine(entry):
+    _, machine, call = fields(entry, "workflow", "machine", "call").values()
     trusted = os.environ.get("WHITEFOOT_PROOF_MACHINE", "")
-    whole = full.get("whole", {}).get("workflows")
-    if not isinstance(whole, list) or workflow not in whole:
-        raise ValueError(f"{workflow} is not declared as checked on the machine")
     if not trusted.strip() or machine != trusted:
         raise ValueError("the build machine is missing or untrusted")
     if not isinstance(call, str) or not re.fullmatch(r"[0-9a-f]{32}", call):
@@ -137,15 +134,16 @@ def adopted_check(full):
         raise ValueError("the record does not name the declared full workflows in order")
     if len(set(workflows)) != len(workflows):
         raise ValueError("duplicate full workflow")
-    machine = False
+    # A lot's record is version 1, all hosted. A batch's is version 2: the
+    # machine judges every workflow declared for it, and GitHub the others.
+    whole = full.get("whole", {}).get("workflows", []) if version == 2 else []
+    if version == 2 and not set(whole) & set(workflows):
+        raise ValueError("version 2 needs a workflow declared for the machine")
     for run in record["runs"]:
-        if version == 2 and "machine" in run:
-            checked_machine(run, full)
-            machine = True
+        if run["workflow"] in whole:
+            checked_machine(run)
         else:
             checked_run(run, f"{slug}[bot]", tail, digest)
-    if version == 2 and not machine:
-        raise ValueError("version 2 requires a machine entry")
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
     return f"{server}/{os.environ['GITHUB_REPOSITORY']}/runs/{found['id']}"
 

@@ -335,7 +335,7 @@ if [ -n "$real_bwrap" ] && "$real_bwrap" --dev-bind / / -- true 2> /dev/null; th
     test "$seen" = "$root/box/src
 two"
 else
-    echo "test-fast-state: bwrap cannot make a box on this machine, so no real box was checked"
+    echo "test-fast-state: the real box is skipped: bwrap cannot make one on this machine"
 fi
 
 # `select`: the programs whose top modules begin the names, or whose roots

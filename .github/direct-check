@@ -1148,7 +1148,7 @@ def inside(q):
     if manifest := landings(q["base"]):
         os.environ["WHITEFOOT_LOT_MANIFEST"] = manifest
     if path := changed_submodule(q["seed"]):
-        finish("No verdict: submodule differs from main: " + path)
+        finish(f"No verdict: submodule {path} differs from main's. An operator must build main with it")
     # This work may have been copied before main changed its pin.
     command(["rm", "-rf", "design/skill"])
     command(["cp", "-a", "/main/design/skill", "design/skill"])
@@ -1157,7 +1157,7 @@ def inside(q):
 
     for pin, used in zip(PINS, (q["tests"] or set(requested) - set(proofs), proofs)):
         if used and Path(pin).read_bytes() != (Path("/main") / pin).read_bytes():
-            finish(f"{pin} differs from the installed toolchain")
+            finish(f"No verdict: {pin} differs from main's. An operator must build main with it")
 
     def check_proof(name):
         began = time.monotonic()

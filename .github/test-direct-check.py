@@ -215,7 +215,7 @@ print('b'*50000)"""
             self.assertIn("A.lean", ET.fromstring(xml).findtext(".//failure"))
             self.assertIn("timed out building B.lean", xml)
 
-    def test_added_deleted_and_changed_submodules_need_hosted_checks(self):
+    def test_added_deleted_and_changed_submodules_are_not_checked_here(self):
         changed = direct["changed_submodule"]
         for modes in ("000000 160000", "160000 000000", "160000 160000", "100644 100644"):
             diff = Mock(return_value=f":{modes} dbadbb77 3a1dcb00 M\tdesign/skill")

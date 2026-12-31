@@ -100,8 +100,9 @@ The machine reached over ssh runs the checks of the batch item. Every work's own
 - replaced: Answering every work's named and reach checks there was on main; the owner changed it, because one machine cannot carry dozens of works at once, and an answer in a minute or two from GitHub lets more of them run side by side.
 
 ### decision a-batch-is-checked-whole-on-the-build-machine
-Every check of a batch that can run on Linux runs on the build machine, through the make targets and choices of the hosted jobs. Only Windows and macOS jobs stay hosted.
+Every Linux check of a batch runs on the build machine, by the make targets and choices of the hosted jobs. Without its verdict the batch waits. Only Windows and macOS jobs run hosted.
 - replaced: Running only `proof.yml` there and the other workflows on GitHub was on main; the owner changed it, because a repair tried in one environment and judged in another fails again and costs one more round.
+- replaced: Running the hosted workflows where the machine gave no verdict was on main; the owner changed it, because works check on GitHub and a batch on the machine, and a verdict from the other environment fails a repair that passed where it was tried.
 
 ### decision a-batch-item-has-one-build
 The mender's checks and the whole check share one tree and build. A request that runs anything withdraws the last pass, so only the build that passed can be promoted to main.
@@ -241,7 +242,7 @@ Gate and I/O hosts check a ready pull request's openings, reopenings and pushes,
 - rejected: an agent proposed triggering on pull request events alone; the owner rejected it, because GitHub sends no pull request event while it conflicts with its base, so pushes to a conflicting branch would go unchecked.
 
 ### decision main-pushes-reuse-verified-batch-checks
-Main verifies the App's push record, digest, full workflow order and hosted receipts before reuse and accepts a machine result only for a workflow declared in `ci.full.whole` on the configured SSH alias.
+Main verifies the App's push record, digest, full workflow order and hosted receipts before reuse and takes a batch's workflows of `ci.full.whole` only from the configured SSH alias.
 - replaced: Accepting a machine result for `proof.yml` alone was on main; the owner changed it, because a repair tried in one environment and judged in another fails again and costs one more round, so the machine now judges every Linux check of a batch.
 - replaced: Requiring publication in an earlier second was on main; the owner changed it, because the engine publishes and pushes in succession and the record still has to match the exact base and tip.
 - replaced: Repeating design readiness on every push was on main; the overseer changed it for the owner, because the verified record already covers the exact tip, including mends.
