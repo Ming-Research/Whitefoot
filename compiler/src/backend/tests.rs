@@ -607,12 +607,9 @@ fn append_runtime_units_with_library_defines(
         // A scripted linked body interposes this library translation unit's
         // private dependencies. The WF module and native engine stay unchanged.
         let mut library = clang();
-        library
-            .arg("-std=c11")
-            .arg("-c")
-            .arg("-I")
-            .arg(directory)
-            .args(HOST_OPTIMIZATION_ARGUMENTS);
+        let probe = crate::runtime_stack_probe_arguments().expect("the probe arguments resolve");
+        crate::runtime_unit_arguments(&mut library, directory, None, probe);
+        library.arg("-c").args(HOST_OPTIMIZATION_ARGUMENTS);
         for define in library_defines {
             library.arg(format!("-D{define}"));
         }
