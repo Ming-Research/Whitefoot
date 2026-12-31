@@ -232,12 +232,12 @@ def WaitingEvent (ctx : Ctx T) (input : AState T) (node : Node T) (formal : Nat)
 /-- The indices supplied to WaitEdge are read at the caller, the last
 event, and the linked entry respectively. The resume edge is checked only
 at that caller. No waiting or ownership conclusion is assumed. -/
-structure Waiting (d : Reading σ c prog r prm src e) (vm : ViewMap) (nodes : NodeMap Point T) (upper : Nat → Option Nat)
+structure Waiting (d : Reading σ c prog r prm src e) (vm : ViewMap) (nodes : NodeMap Point T)
     (bodies : OwnProgram T) (ctx : Ctx T) (input : AState T) where
   fn : Nat
   node : Nat
   formal : Nat
-  actual : Nat
+  upper : SuppliedPoint T
   back : Nat
   row : Node T
   caller : nodes e.frame.point = some (fn, node)
@@ -247,25 +247,34 @@ structure Waiting (d : Reading σ c prog r prm src e) (vm : ViewMap) (nodes : No
   here : ctx.body.nodes[node]? = some row
   called : vm.name formal = e.written.callee
   declared : bodies[formal]?.isSome = true
-  selected : upper d.index = some actual
-  instanceName : vm.name actual = d.target.name
-  installedNames : (bodies[actual]?).map Body.boundNames = some (d.passed.map Prod.fst)
+  selected : nodes.supplied (.enter d.index) = some upper
+  sourceless : nodes (.enter d.index) = none
+  first : upper.entry = true
+  instanceName : vm.name upper.fn = d.target.name
+  installedNames : (bodies[upper.fn]?).map Body.boundNames = some (d.passed.map Prod.fst)
   event : d.WaitingEvent ctx input row formal
   ordinary : e.written.starts = false
   continuation : nodes d.resume = some (fn, back)
   follows : (row.succ.contains back || row.back == some back) = true
 
-theorem waiting {vm : ViewMap} {nodes : NodeMap Point T} {upper : Nat → Option Nat}
+/-- The edge a waiting caller records for this entry. -/
+def Waiting.edge {d : Reading σ c prog r prm src e} {vm : ViewMap} {nodes : NodeMap Point T}
+    {bodies : OwnProgram T} {ctx : Ctx T} {input : AState T} (w : d.Waiting vm nodes bodies ctx input) : WaitEdge :=
+  ⟨w.node, w.formal, w.upper.fn⟩
+
+theorem waiting {vm : ViewMap} {nodes : NodeMap Point T}
     {bodies : OwnProgram T} {ctx : Ctx T} {input : AState T}
-    (edge : Edge.Eligible c env prog r e) (w : d.Waiting vm nodes upper bodies ctx input) :
-    nodes e.frame.point = some (w.fn, w.node) ∧ vm.name w.formal = e.written.callee ∧
-    upper d.index = some w.actual ∧ nodes d.resume = some (w.fn, w.back) ∧
+    (edge : Edge.Eligible c env prog r e) (w : d.Waiting vm nodes bodies ctx input) :
+    nodes e.frame.point = some (w.fn, w.edge.node) ∧ vm.name w.edge.formal = e.written.callee ∧
+    vm.name w.edge.actual = d.target.name ∧ nodes.functionAt (.enter d.index) = some w.edge.actual ∧
+    nodes d.resume = some (w.fn, w.back) ∧
     (w.row.succ.contains w.back || w.row.back == some w.back) = true ∧
     ∃ callers, e.caller.frames = e.frame :: callers ∧
       e.next.strand? e.strand = some { e.caller with steps := e.caller.steps + 1, frames :=
         { point := .enter d.index, act := e.activation, dests := d.dests, origin := e.frame.origin } ::
           { e.frame with point := d.resume } :: callers } := by
-  refine ⟨w.caller, w.called, w.selected, w.continuation, w.follows, ?_⟩
+  refine ⟨w.caller, w.called, w.instanceName, ?_, w.continuation, w.follows, ?_⟩
+  · simp [NodeMap.functionAt, w.sourceless, w.selected, Waiting.edge]
   rcases d.control with ⟨_, act, ran⟩ | ⟨start, _⟩
   · rw [act]
     exact (push edge.1.running ran edge.1.step).2

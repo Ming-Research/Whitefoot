@@ -1,3 +1,4 @@
+import Whitefoot.CallProof.Incoming
 import Whitefoot.DescribeProof.Returns.Statements
 
 /-! # A supplied return uses the binding at its own call
@@ -72,5 +73,18 @@ theorem other_binding (R : Reader) (src : SourceProgram) (layout : R.source src 
   rw [first_offset _ k token] at found
   obtain rfl := Option.some.inj (first.symm.trans found)
   exact different (kind.trans selected.symm)
+
+/-- Even hiding the path and the selected target cannot make the second
+entry an entry of the first occurrence. -/
+theorem other_entry (prm : RowParams) (a b : CallTarget) (entry : SourcePt)
+    (first : prm.target "joined" 10 = some a) (second : prm.target "joined" 40 = some b)
+    (chosen : b.kind = .supplied entry) (different : a.kind ≠ b.kind) :
+    CallProof.Incoming.Selected prm source (point 1) entry b ∧
+    ¬ ∃ t, CallProof.Incoming.Selected prm source (point 0) entry t := by
+  refine ⟨⟨40, ["join"], (occurrences prm).2, second, chosen⟩, ?_⟩
+  rintro ⟨t, k, _, token, found, kind⟩
+  rw [first_offset prm k token] at found
+  obtain rfl := Option.some.inj (first.symm.trans found)
+  exact different (kind.trans chosen.symm)
 
 end Kernel.DescribeProof.SuppliedOccurrence
