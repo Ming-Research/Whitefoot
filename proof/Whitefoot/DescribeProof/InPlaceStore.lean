@@ -147,7 +147,7 @@ theorem operation_store {own extra : List String} (h : DescribePremises w permit
     (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
     (here : Here R src made earlier s g strand fn s0 initial inputs)
     (kept : OthersKeep R src env made earlier)
-    (going : GoingFrom R src made earlier s g S args (some a) strand.reach d store events ctl
+    (going : GoingCut R src made earlier s g S args (some a) strand.reach d store events ctl
       first own extra roots aside b out)
     (fromRow : ∀ r ∈ (S.applyAll first).roots, referentBinding r.1 = none ∨ ∃ y ∈ initial.roots, y.1 = r.1) :
     f.point = d.dst ∧ (OwnPlaces g.readAct (S.applyAll first) b →
@@ -157,7 +157,7 @@ theorem operation_store {own extra : List String} (h : DescribePremises w permit
   have recording := ExitHistory.recording (h.runsAt free reach).source
   obtain ⟨n, sub, step, _⟩ := left_by (h.lands free ex) ex ready arrives row
   obtain ⟨z, _, found, _, _, _, beside⟩ :=
-    end_step recording row.ready row.running here.reach_plain row.row step going
+    end_step recording row.ready row.running here.reach_plain row.row step going.toGoingFrom
   obtain ⟨dst, same⟩ := operation_since (roots := own ++ roots) h free ex ready arrives row going.leads sub step found
   refine ⟨dst, fun places => ?_⟩
   have ended : ∀ x ∈ goneNames S d own roots,
@@ -165,7 +165,7 @@ theorem operation_store {own extra : List String} (h : DescribePremises w permit
     intro x mem
     rw [← State.applyAll_append]
     have off := (mem_gone.mp mem).2
-    rw [going.acts] at off
+    rw [going.ordered] at off
     exact off
   refine (end_same (extra := extra) (gone := extra ++ roots) beside (fun _ mem => List.mem_append_left _ mem)
     going.left.apart ended places).trans (sameOn_fewer same ?_)
@@ -575,7 +575,7 @@ theorem operation_walk_with {own extra : List String} (h : DescribePremises w pe
     (slots : SlotsAfterLeaves R src m prior s f
       ((callContinuation (R.setting src) (initial.applyAll e.acts) c.info).applyAll first) taken b out) :
     let C := callContinuation (R.setting src) (initial.applyAll e.acts) c.info
-    GoingFrom R src made earlier s g C args (some a) strand.reach d store events ctl
+    GoingCut R src made earlier s g C args (some a) strand.reach d store events ctl
       first own extra roots aside b out →
     Opening.Closed first → a.sameBut b →
     (∀ v, out v → CoversUnder (R.setting src) (C.applyAll first) b v →
@@ -613,7 +613,7 @@ theorem operation_walk_with {own extra : List String} (h : DescribePremises w pe
       y ∈ (C.applyAll d.acts).roots := by
     intro y mem
     rw [List.map_append, ← List.append_assoc] at mem
-    rw [going.acts]
+    rw [going.ordered]
     exact (left_roots mem).1
   obtain ⟨point, saved⟩ := operation_store h free ex ready arrives row here kept going fromRow
   obtain ⟨present, U, state, fewer⟩ := operation_next (roots := extra ++ roots ++ held) h.accepts h.reads known here.mem live source
@@ -637,7 +637,7 @@ theorem operation_walk_with {own extra : List String} (h : DescribePremises w pe
     · exact .inl constant
     rw [← State.applyAll_append] at mem
     have beforeLeaves := priorRoot y mem
-    rw [going.acts, State.applyAll_append] at beforeLeaves
+    rw [going.ordered, State.applyAll_append] at beforeLeaves
     exact .inr ⟨y, beforeLeaves, p, loc, root⟩
 
 /-- Finish the acts of a statement that resumes after an operation, with
@@ -661,7 +661,7 @@ theorem operation_walk {own extra : List String} (h : DescribePremises w permits
     (slots : SlotsAfterLeaves R src m prior s f
       ((callContinuation (R.setting src) (initial.applyAll e.acts) c.info).applyAll first) taken b out) :
     let C := callContinuation (R.setting src) (initial.applyAll e.acts) c.info
-    GoingFrom R src made earlier s g C args (some a) strand.reach d store events ctl
+    GoingCut R src made earlier s g C args (some a) strand.reach d store events ctl
       first own extra roots aside b out →
     Opening.Closed first → a.sameBut b →
     (∀ v, out v → CoversUnder (R.setting src) (C.applyAll first) b v →

@@ -5,6 +5,7 @@ public import Whitefoot.DescribeProof.Forms.RootsApart
 public import Whitefoot.DescribeProof.WaysKept.CallActs
 public import Whitefoot.DescribeProof.Forms.Eaten
 public import Whitefoot.DescribeProof.Forms.Leaving
+public import Whitefoot.DescribeProof.Forms.Returning.Direct
 public import Whitefoot.DescribeProof.Forms.Returning.Later
 public import Whitefoot.DescribeProof.Forms.Returning.Releasing
 public import Whitefoot.DescribeProof.FirstReads
@@ -33,30 +34,6 @@ theorem return_slot_reserved (pos : SPos) : ¬ OpenName (hiddenName s!"ret{0}" p
   show ¬ OpenName (hiddenName (toString "ret" ++ toString (0 : Nat)) pos)
   rw [return_slot_name]
   exact hidden_reserved (w := "#ret") (by decide +kernel) (by decide +kernel) pos
-
-/-- What a return's row does once it has the values `hs`. -/
-def returningRow (prm : RowParams) (src : Source) (fn : SourceFn) (pt : SourcePt) (act : ActId) (s : Tree)
-    (hs : List Held) : Row SourcePt :=
-  if hs.length != ((List.range fn.results.length).map (returnedSlot act pt.pos)).length then
-    .outside "a return of another number of values than its function declares"
-  else routeReturn fn.body pt.pos
-    (fun ph => writeAll (((List.range fn.results.length).map (returnedSlot act pt.pos)).zip hs)
-      ((if pt.phase == 1 then
-          edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase (takenNames prm src pt.fn s pt.pos)
-        else edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase []) (some ((pt.pos, ph), []))))
-    (fun ph => writeAll (((List.range fn.results.length).map (returnedSlot act pt.pos)).zip hs)
-      (.finish (.goto { pt with phase := ph })))
-    (if (prm.release pt act (returnScope posInfo fn s pt.pos pt.phase
-        (takenAt prm src pt.fn fn.body s pt.pos pt.phase))).isEmpty then
-      match ownedAll hs with
-      | some vs => .finish (.ret vs)
-      | none => .outside whyReturnRef
-    else
-      writeAll (((List.range fn.results.length).map (returnedSlot act pt.pos)).zip hs)
-        (.finish (.scopeExit (returnScope posInfo fn s pt.pos pt.phase
-            (takenAt prm src pt.fn fn.body s pt.pos pt.phase))
-          (prm.release pt act (returnScope posInfo fn s pt.pos pt.phase
-            (takenAt prm src pt.fn fn.body s pt.pos pt.phase))) { pt with phase := 4 })))
 
 end Kernel.FormsProof
 
@@ -130,7 +107,7 @@ theorem deferred_delivery {act : ActId} {reach : StrandReach} {u store : Store}
     have one : fn.results.length = 1 := single_count count
     have single : ((List.range 1).map (returnedSlot act pt.pos)).zip [Held.owned v] =
         [(returnedSlot act pt.pos 0, .owned v)] := rfl
-    rw [one, single, routeReturn] at ran
+    rw [one, single] at ran
     split at ran
     · rename_i atomic
       refine ⟨12, by simp only [leavesVia, phase, routeReturn, atomic, ↓reduceIte], ?_⟩
@@ -224,7 +201,7 @@ private theorem deferred_scope {act : ActId} {v : Owned}
     RowFinishes (fun c => ∀ gone rel q, c = .scopeExit gone rel q →
       NamesOf OpenName gone ∧ ∃ at_, rel = prm.release at_ act gone)
       (returningRow prm src fn pt act stmt [.owned v]) := by
-  unfold returningRow routeReturn
+  unfold returningRow
   split
   · exact .outside _
   split
@@ -353,7 +330,7 @@ theorem SlotsAfterLeaves.returned {R : Reader} {source : SourceProgram} {m : Mac
     have zero : i = 0 := by omega
     subst i
     have value := final.holds keeps (values y there (beq_iff_eq.1 name) (beq_iff_eq.1 pos) u held)
-    simp only [↓reduceIte, slot, value, held_itself]
+    simp only [↓reduceIte, slot, slotContent, value, held_itself]
   · split at listed
     · split at listed
       · rw [ite_eq_right (by omega), show f.point.phase - 20 = 0 by omega] at listed
@@ -402,7 +379,7 @@ theorem deferred_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sou
     (dst : d.dst = ed.dst)
     {S : State (R.setting source)} {a b : ArrivalAt (R.setting source)} {args out : SValuation → Prop}
     {first taken : List (Act (R.setting source))} {own extra roots aside : List String}
-    (going : GoingFrom R source made earlier s g S args (some a) strand.reach d store events ctl
+    (going : GoingCut R source made earlier s g S args (some a) strand.reach d store events ctl
       first own extra roots aside b out)
     (wf : (S.applyAll first).WellFormed = true) (formed : (S.applyAll first).actsFormed taken = true)
     (values : ∀ y ∈ (R.symbolic source).exits, y.point.fn = g.point.fn → y.point.pos = g.point.pos →
@@ -412,7 +389,7 @@ theorem deferred_slots {R : Reader} {w : Witness R} {permits : HostPermits} {sou
   obtain ⟨n, sub, step, _⟩ := left_by (h.lands free ex) ex ready arrives row
   have reach := newest_reached (execution_suffix _ made earlier ex (row.before.trans (List.suffix_cons _ _)))
   have recording := ExitHistory.recording (h.runsAt free reach).source
-  obtain ⟨_, _, found, _⟩ := end_step recording row.ready row.running here.reach_plain row.row step going
+  obtain ⟨_, _, found, _⟩ := end_step recording row.ready row.running here.reach_plain row.row step going.toGoingFrom
   obtain ⟨point, written⟩ := deferred_at_ready (roots := own ++ roots) h free ex ready arrives row here
     going.leads sub step found phase ran
   have one : fn.results.length = 1 := by
@@ -528,7 +505,7 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
     (∀ x ∈ temps, ¬ OpenName x) →
     ∃ b out, ActsTaken (R.setting source) (S.applyAll done) acts a b held out ∧
       b.store = a.store.emptied (rel.map Prod.fst) ∧
-      GoingFrom R source m prior s f S inputs (some cut) strand.reach d t events control
+      GoingCut R source m prior s f S inputs (some cut) strand.reach d t events control
         (done ++ acts) scope [] [] aside b out := by
   intro scope rel aside acts shape edge inScope stays away
   have absent : ¬ FormsProof.HasRoot initial (hiddenName s!"ret{0}" f.point.pos) := by
@@ -620,7 +597,9 @@ theorem deferred_consumptions {R : Reader} {source : SourceProgram} {env : Env} 
     obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
     cases eq
   refine ⟨b, out, taken, by rw [mapped]; exact store, {
-    acts := by simp only [shape, List.map_nil, List.append_nil]
+    acts := ⟨[], by simp only [shape, List.map_nil, List.append_nil], .refl _⟩
+    ordered := by simp only [shape, List.map_nil, List.append_nil]
+    only := fun _ h => by cases h
     early := fun root mem => ?_
     leaves := fun pre root post eq => ?_
     bound := fun _ h => by cases h
@@ -825,7 +804,7 @@ theorem immediate_of_finish (each : ReleasesEach prm) (named : pt.fn = fn.name) 
     intro bad
     apply cannot
     intro v
-    unfold returningRow routeReturn
+    unfold returningRow
     split
     · exact .outside _
     next count =>
@@ -849,7 +828,7 @@ theorem immediate_of_finish (each : ReleasesEach prm) (named : pt.fn = fn.name) 
     rw [named, phase] at none_
     simp only [leavesVia, routeReturn, phase, atomic, starts, none_, Bool.false_eq_true, ↓reduceIte]
   · intro r
-    unfold returningRow routeReturn
+    unfold returningRow
     dsimp only [List.length]
     unfold gone at empty
     rw [ite_eq_right count, ite_eq_right atomic, ite_eq_right starts, ite_eq_left empty]

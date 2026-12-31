@@ -302,7 +302,7 @@ theorem binding_returns {w : Witness R} {permits : HostPermits} {env : Env}
   unfold vs at origin admits follow
   rw [← held] at origin admits follow ran stood
   have point := here.atPoint h.static read
-  let post := WentBy R src made earlier s g S (FromCall (st.applyAll ed.acts) info a b result.held args)
+  let post := WentCut R src made earlier s g S (FromCall (st.applyAll ed.acts) info a b result.held args)
     (some b) strand.reach (mkEdge fn g.point [] 0 (followingWith fn.body dest) first none []) first [] []
   have went : post store events ctl := by
     refine (after_binding (Post := post) (result := result) (x := x) (pos := dest) (ver := ver) (tail := taken)

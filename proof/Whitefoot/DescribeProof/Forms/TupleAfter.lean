@@ -559,7 +559,7 @@ theorem tuple_after_takes
       root := by rw [store]; exact Store.root?_setRoot_self _ _ _
       own, now
       typed := typed1
-      valid := valid_of_trace history trace f.readAct _ }
+      valid := (valid_of_trace history trace f.readAct _).1 }
     have beside : Beside f.readAct [hiddenName "result" pos] a.store t0 := (past.leaves free.reserved unnamed).beside
     refine does_listed row.atReads (aside := [resultsName pos, hiddenName "result" pos]) List.mem_cons_self
       (binder_own _ _) zs along1 edgeD (fun r => (congrFun placed r).trans (places0 r)) (fun z mem => ?_)
@@ -607,7 +607,7 @@ theorem tuple_after_takes
         · rw [List.mem_singleton.1 mem, holds2.root] at got
           cases got
           rfl
-      refine forget_cut <| does_edge (hidden := takenNames (R.params src) (R.source src) name pi.stmt pos) (established := [])
+      refine does_edge (hidden := takenNames (R.params src) (R.source src) name pi.stmt pos) (established := [])
         (extra := [resultsName pos]) (aside := [resultsName pos, hiddenName "result" pos]) (first := []) (k := 0)
         (owns := []) (pt := ⟨name, pos, 1, caller⟩) row.named rfl row.released (fun x mem => ?_)
         (fun _ mem => nomatch mem) (fun q ph x mem => (row.bindings q ph x mem).1) (fun x mem => ?_) ?_ places2 along2

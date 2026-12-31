@@ -154,7 +154,7 @@ theorem set_after_takes (row : AtRow R src env entryStart m prior s f st0 strand
           rw [List.map_nil, List.append_nil] at mem
           exact mem)
       rw [List.append_nil] at went
-      exact forget_cut went
+      exact went
     unfold Takes
     have stood := begun.stood
     revert stood

@@ -35,7 +35,7 @@ theorem root_apart_at {σ : StateSetting} {src : Source} {prm : RowParams} {sp :
     r ≠ displacedName ∧ ∀ pos, r ≠ hiddenName key pos := by
   have word : ∀ {x : String} {q pos : SPos}, x ≠ "#" ++ key → binderName x q ≠ hiddenName key pos :=
     fun ne e => ne (binder_name e)
-  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, rfl⟩ | ⟨w, hw, q, rfl⟩
+  rcases known with ⟨n, q, rfl⟩ | bind | ⟨y, _, rfl⟩ | ⟨w, hw, q, rfl⟩
   · refine ⟨binder_ne_displaced _ _, fun pos => word fun e => ?_⟩
     have e := congrArg String.toList e
     rw [held_chars] at e

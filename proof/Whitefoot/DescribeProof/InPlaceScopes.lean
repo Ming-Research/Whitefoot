@@ -97,7 +97,7 @@ theorem operation_cleanup {env : Env} {start : EntryStart} {received : start.For
     {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events ctl)
     {d : SymEdge (R.setting src)} {first : List (Act (R.setting src))} {own extra roots aside : List String}
-    (going : GoingFrom R src m prior s f S args (some a) strand.reach d store events ctl
+    (going : GoingCut R src m prior s f S args (some a) strand.reach d store events ctl
       first own extra roots aside b out)
     (fromRow : ∀ r ∈ (S.applyAll first).roots, referentBinding r.1 = none ∨ ∃ y ∈ st.roots, y.1 = r.1)
     (present : ∀ x ∈ roots, ∃ ver, (x, ver) ∈ (S.applyAll first).roots)
@@ -120,7 +120,7 @@ theorem operation_cleanup {env : Env} {start : EntryStart} {received : start.For
   have hidden : ∀ {x}, ¬ OpenName x → Unreferred (m.afterRow s store events).trace (.binding f.readAct x) :=
     fun no => row_unreferred h.static plain row no
   refine ⟨places, end_holds going.left places
-    (fun x _ mem => end_empty here (h.runsAt free reach) row _ (going.extras x mem)) ?_, ?_⟩
+    (fun x _ mem => end_empty here (h.runsAt free reach) row _ (going.only x mem)) ?_, ?_⟩
   · intro p held there _ q sel x mem
     have no : ¬ OpenName x := by
       rcases going.left.apart x mem with ⟨only, _⟩ | ⟨no, _⟩
@@ -137,13 +137,13 @@ theorem operation_cleanup {env : Env} {start : EntryStart} {received : start.For
       intro q ts base bind
       obtain ⟨_, impossible⟩ := quiet _ bind
       cases impossible
-    refine going_leaves_with h.validity recording going rfl ?_ whole logged
-      (fun x mem => owed_unreferred quiet (hidden (going.extras x mem).reserved)) held saved
+    refine going_leaves_with h.validity recording going.toGoingFrom rfl ?_ whole logged
+      (fun x mem => (owed_unreferred quiet (hidden (going.only x mem).reserved)).unselected) held saved
     intro x mem off
     rcases List.mem_append.1 mem with hiddenName | leaves
     · rcases going.hidden x hiddenName with ⟨no, _⟩ | ⟨⟨y, hy, eq⟩, _⟩
       · exact owed_unreferred quiet (hidden no)
-      · rw [going.acts] at hy
+      · rw [going.ordered] at hy
         exact absurd eq (off y (left_roots hy).1)
     obtain ⟨ver, there⟩ := present x leaves
     exact absurd rfl (off (x, ver) there)
@@ -161,7 +161,7 @@ theorem operation_moment {env : Env} {start : EntryStart} {received : start.Form
     (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
     {d : SymEdge (R.setting src)} {inputs : SValuation → Prop} {a : ArrivalAt (R.setting src)}
     {first : List (Act (R.setting src))} {own extra roots aside : List String}
-    (going : GoingFrom R src made earlier s g S inputs (some a) strand.reach d store events ctl
+    (going : GoingCut R src made earlier s g S inputs (some a) strand.reach d store events ctl
       first own extra roots aside b out)
     (caller : d.dst.caller = g.point.caller) (point : f.point = d.dst)
     {U : State (R.setting src)} (state : R.stateAt src (SPt.of f.point) = some U)

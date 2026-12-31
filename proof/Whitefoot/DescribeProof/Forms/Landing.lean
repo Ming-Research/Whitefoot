@@ -613,17 +613,15 @@ theorem row_begins (reads : R.Reads src) {d : SourcePt} (plain : d.caller = none
         Bool.false_and, Bool.false_eq_true, ↓reduceIte]
       exact own
 
-/-- Reaching a fresh statement has no slot obligation, even when
-another edge of the source statement returns a propagated error. -/
+/-- A successor reached by ordinary statement flow needs no result slot. -/
 theorem came_slots (reads : R.Reads src) {d : SourcePt} (plain : d.caller = none)
-    (fn_ : (R.source src).fn? d.fn = some fn) (came : Came fn.body (d.pos, d.phase)) (act : ActId) :
-    hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src)
-      (Code.rowAt (R.code src) d act) d act = [] := by
+    (fn' : (R.source src).fn? d.fn = some fn) (came : Came fn.body (d.pos, d.phase)) (act : ActId) :
+    hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) d act) d act = [] := by
   have phases : d.phase ≠ 2 ∧ d.phase ≠ runLeavePhase ∧ d.phase ≠ loopLaunchPhase := by
     unfold runLeavePhase loopLaunchPhase
     rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
   refine SitePlaces.no_slots ?_ (row_begins reads plain phases.1 phases.2.1 phases.2.2
-    (fresh_begins (fun g hg => reads_unhashed reads hg) plain (came_fresh fn_ came) act))
+    (fresh_begins (fun g hg => reads_unhashed reads hg) plain (came_fresh fn' came) act))
   rcases came with h | h | h | ⟨h, _⟩ | ⟨h, _⟩ <;> dsimp only at h <;> omega
 
 /-- No hidden slot is listed where an edge of a plain statement goes. -/

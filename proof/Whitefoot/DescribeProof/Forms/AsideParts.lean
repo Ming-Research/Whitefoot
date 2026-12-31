@@ -220,7 +220,7 @@ theorem outcome_parts_from {origin : Option (ArrivalAt (R.setting src))} (formed
   have aside : Aside R src m s f st0 acc (done ++ [.arm v pats k site] ++ [.declare o o v ver])
       b o ver (.agg heap tag parts) ty :=
     ⟨by rw [placed]; exact at_, by rw [store]; exact Store.root?_setRoot_self _ _ _, plain, now, type,
-      valid_of_trace history past f.readAct _⟩
+      (valid_of_trace history past f.readAct _).1⟩
   obtain ⟨last, taken, kept, values⟩ := aside_parts_from formedAt laws wf0 full xs heldAt edge aside each
   exact ⟨b, last, heldAt.step taken fun _ => rfl, placed, store, kept, values⟩
 
@@ -339,7 +339,7 @@ theorem does_declare_from {origin : Option (ArrivalAt (R.setting src))}
     have rest := rest b out _ (acc ++ RowEvent.ofWrite { kind := .write, place := Place.binding f.readAct root }
       (Place.binding f.readAct root) w) (along.step taken fun _ => placed) taken (.step path move)
       (by rw [store]; exact beside') placed store
-      (by rw [State.applyAll_append]; exact valid'.2 valid)
+      (by rw [State.applyAll_append]; exact valid'.2.1 valid)
     refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hp] at eq
     · exact rest.1 t' events c eq
     · exact rest.2 why eq

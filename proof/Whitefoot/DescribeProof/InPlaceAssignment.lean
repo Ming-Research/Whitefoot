@@ -147,18 +147,18 @@ theorem resumed_walk {fn : SourceFn} {pt : SourcePt} {names extra : List String}
     {e : SymEdge (R.setting src)} {c actual : SymCall (R.setting src)}
     (mem : e ∈ mkEdge fn pt names k target before (some c) [])
     (called : e.call = some actual)
-    (went : WentBy R src m prior s f st inputs (some a) r
+    (went : WentCut R src m prior s f st inputs (some a) r
       (mkEdge fn pt names k target c.after none []) first [] extra t events ctl) :
     ∃ (d : SymEdge (R.setting src)) (roots : List String), ∃ aside b out,
       d.dst = e.dst ∧ d.passed = e.passed ∧
       actual.after = first ++ (extra ++ roots).map Act.leave ∧
-      GoingFrom R src m prior s f st inputs (some a) r d t events ctl first [] extra roots aside b out := by
+      GoingCut R src m prior s f st inputs (some a) r d t events ctl first [] extra roots aside b out := by
   obtain ⟨gone, shape, d, _, dst, passed, acts, unique⟩ := resumed_edge mem
   obtain ⟨other, member, _, _, _, own, roots, aside, b, out, empty, going⟩ := went
   obtain rfl := unique other member
   obtain rfl := empty rfl
   cases Option.some.inj (called.symm.trans shape)
-  exact ⟨_, roots, aside, b, out, dst, passed, acts.symm.trans going.acts, going⟩
+  exact ⟨_, roots, aside, b, out, dst, passed, acts.symm.trans going.ordered, going⟩
 
 /-- From the call result through a binding or assignment, the arrival
 keeps the entry, root placements, joins and constants. The written
@@ -237,7 +237,7 @@ theorem assignment_follow {env : Env} {entryStart : EntryStart} {strand : Strand
     (∃ v, out v ∧ CoversUnder (R.setting src) S b v) →
     Stood R src m s f S strand walk own [] b →
     execRow strand.reach walk a.store own = .ok store events ctl →
-    WentBy R src m prior s f S out (some b) strand.reach
+    WentCut R src m prior s f S out (some b) strand.reach
       (mkEdge fn pt [] 0 (followingWith fn.body pt.pos) after none []) after [] [] store events ctl := by
   intro b S out go walk slots fits edgeFrom admits stood ran
   have rootless := Formed.target_rootless writes
@@ -248,7 +248,7 @@ theorem assignment_follow {env : Env} {entryStart : EntryStart} {strand : Strand
     intro d vs along x
     exact ((FormsProof.acts_keep h.laws along.taken wf formed admits).2.2 x
       (FormsProof.unplaced rootless x)).trans (congrFun at_.place x)
-  let post := WentBy R src m prior s f S out (some b) strand.reach
+  let post := WentCut R src m prior s f S out (some b) strand.reach
     (mkEdge fn pt [] 0 (followingWith fn.body pt.pos) after none []) after [] []
   refine (after_assignment (Post := post) h free reach at_ edgeFrom rfl typed writes
     row sourceOrigin insideTarget place slots fits go stood ?_ ?_).1 _ _ _ ran
@@ -310,7 +310,7 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
     ∃ (d : SymEdge (R.setting src)) (roots : List String) (taken late : List (Act (R.setting src))),
       ∃ aside last vs, d.dst = edge.dst ∧ d.passed = edge.passed ∧
         Formed.walkLeaves edge actual.after = (late, after ++ taken) ∧ taken ++ late = roots.map Act.leave ∧
-        GoingFrom R src m prior s f S out (some b) strand.reach d store events ctl after [] [] roots aside last vs ∧
+        GoingCut R src m prior s f S out (some b) strand.reach d store events ctl after [] [] roots aside last vs ∧
         b.sameBut last ∧ ∀ v, vs v → CoversUnder (R.setting src) (S.applyAll after) last v →
           versionsFollow (R.setting src) (S.applyAll after) v last = true := by
   intro b S out edgeFrom admits follow

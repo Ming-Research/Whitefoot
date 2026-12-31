@@ -102,13 +102,13 @@ theorem second_resumed_walk {R : Reader} {src : SourceProgram} {m : Machine Sour
     (mem : e ∈ mkEdge fn (opening f.point) names k target before (some c) [])
     (called : (leaving f.point held e).call = some actual)
     (within_ : Formed.Within first)
-    (went : WentBy R src m prior s f st inputs (some a) r
+    (went : WentCut R src m prior s f st inputs (some a) r
       (mkEdge fn (opening f.point) names k target c.after none []) first [] extra t events ctl) :
     ∃ (d : SymEdge (R.setting src)) (roots : List String), ∃ taken late aside b out,
       d.dst = (leaving f.point held e).dst ∧ d.passed = (leaving f.point held e).passed ∧
       Formed.walkLeaves (leaving f.point held e) actual.after = (late, first ++ taken) ∧
       taken ++ late = (extra ++ roots ++ held).map Act.leave ∧
-      GoingFrom R src m prior s f st inputs (some a) r d t events ctl first [] extra roots aside b out := by
+      GoingCut R src m prior s f st inputs (some a) r d t events ctl first [] extra roots aside b out := by
   obtain ⟨gone, shape, _⟩ := resumed_edge mem
   obtain ⟨d, roots, aside, b, out, dst, passed, suffix, going⟩ := resumed_walk mem shape went
   simp only [leaving, shape, Option.some.injEq] at called
@@ -311,7 +311,7 @@ private theorem quiet_single_slot (slots : List Place) (v : Owned) {next : Row S
 theorem quiet_returning (prm : RowParams) (src : Source) (fn : SourceFn)
     (pt : SourcePt) (act : ActId) (stmt : Tree) (v : Owned) :
     Quiet reach (returningRow prm src fn pt act stmt [.owned v]) := by
-  unfold returningRow routeReturn
+  unfold returningRow
   split
   · exact quiet_outside _
   split
@@ -399,7 +399,7 @@ theorem second_receives {names : List String} {k : Nat} {target : Option Arrival
       (∀ name ∈ move.names g.point.pos,
         Unselected (made.emit s (events.map RowEvent.toEvKind)).trace (.binding g.readAct name.2)) ∧
       ∃ first extra, Formed.Within first ∧ Opening.Closed first ∧
-        WentBy R src made earlier s g S vs (some b) strand.reach
+        WentCut R src made earlier s g S vs (some b) strand.reach
           (mkEdge fn (opening g.point) names k target c.after none []) first [] extra store events ctl) :
     Receives R src m prior s f made earlier g e actual initial a args := by
   have ends : e.src = g.point ∧ e.dst.caller = none := by
@@ -508,12 +508,12 @@ theorem second_binding_receives {x ver : String} {dest : SPos} {expr : Tree} {fu
   unfold vs at origin ⊢
   rw [← held] at origin ran stood ⊢
   let first : List (Act (R.setting src)) := [.declare x (binderName x dest) actual.info.result ver]
-  let post := WentBy R src made earlier s g S (FromCall (initial.applyAll e.acts) actual.info a b result.held args)
+  let post := WentCut R src made earlier s g S (FromCall (initial.applyAll e.acts) actual.info a b result.held args)
     (some b) strand.reach (mkEdge fn (opening g.point) [] 0 (followingWith fn.body dest) first none []) first [] []
   refine (after_binding (Post := post) (result := result) (x := x) (pos := dest) (ver := ver) (tail := taken)
     h.accepts h.reads h.laws writes here.ready here.at_ here.reach_plain atWrite origin rfl typed stood ?_).1 _ _ _ ran
   intro d out es more valid placed
-  exact does_edge (a := d) (pt := opening g.point) (k := 0) (owns := []) (hidden := []) (established := [])
+  exact does_edge_cut (a := d) (pt := opening g.point) (k := 0) (owns := []) (hidden := []) (established := [])
     (extra := []) (first := []) (target := followingWith fn.body dest)
     (prm := R.params src) here.named rfl
     (fun pt gone _ member => h.reads.places.releases.leaving pt g.readAct gone member)
@@ -561,10 +561,10 @@ theorem second_discard_receives {expr : Tree} {fuel : Nat} {scope : List (String
   rw [exec] at ran
   have along := after_call origin (show b.place = _ from at_.place)
   rw [discard]
-  suffices Does strand.reach (WentBy R src made earlier s g S vs (some b) strand.reach
+  suffices Does strand.reach (WentCut R src made earlier s g S vs (some b) strand.reach
       (mkEdge fn (opening g.point) [] 0 (followingWith fn.body g.point.pos) [] none []) [] [] [])
       True (assignmentEdge (R.params src) fn g.point g.readAct []) a.store ev from this.1 _ _ _ ran
-  exact does_edge (a := b) (pt := opening g.point) (k := 0) (owns := []) (hidden := []) (established := [])
+  exact does_edge_cut (a := b) (pt := opening g.point) (k := 0) (owns := []) (hidden := []) (established := [])
     (extra := []) (first := []) (target := followingWith fn.body g.point.pos)
     (prm := R.params src) here.named rfl
     (fun pt gone _ member => h.reads.places.releases.leaving pt g.readAct gone member)

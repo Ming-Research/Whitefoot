@@ -178,7 +178,7 @@ theorem operation_arm_bare {R : Reader} {source : SourceProgram} {m : Machine So
     let first : List (Act (R.setting source)) := [.arm v pats k site]
     let es := mkEdge fn { f.point with phase := ph } established k dest first none []
     Formed.Within first ∧ Opening.Closed first ∧
-      Does strand.reach (WentBy R source m prior s f S vs (some b) strand.reach es first [] [])
+      Does strand.reach (WentCut R source m prior s f S vs (some b) strand.reach es first [] [])
         True row b.store own := by
   intro dest row first es
   have step := selected_after_call (site := site) along wf isVal typed value patterns fits selected
@@ -407,7 +407,7 @@ theorem operation_arm_binds {R : Reader} {source : SourceProgram}
     let first := acts ++ ds
     let es := mkEdge fn { f.point with phase := ph } established k dest (first ++ [.leave o]) none []
     Formed.Within first ∧ Opening.Closed first ∧
-      Does strand.reach (WentBy R source m prior sid f S vs (some b) strand.reach es first [] [o])
+      Does strand.reach (WentCut R source m prior sid f S vs (some b) strand.reach es first [] [o])
         True row b.store own := by
   intro pos o value xs ds acts b S vs dest next row each at_ origin stood first es
   obtain ⟨within_, closed⟩ := arm_payload_prefix (v := info.result) (pats := pats) (site := site)
@@ -415,7 +415,7 @@ theorem operation_arm_binds {R : Reader} {source : SourceProgram}
       obtain ⟨_, _, _, _, read_⟩ := each y hy
       exact read_)
   refine ⟨within_, closed, ?_⟩
-  let Post := WentBy R source m prior sid f S vs (some b) strand.reach es first [] [o]
+  let Post := WentCut R source m prior sid f S vs (some b) strand.reach es first [] [o]
   have finish : ∀ c out store events, AlongFrom R source m prior sid f S vs (some b) (acts ++ ds) c out →
       (∀ r, c.place r = (R.reading source m prior sid f).place r) →
       RowPrefix strand.reach (Code.rowAt (R.code source) f.point f.act) m.store next store events →
@@ -510,14 +510,14 @@ theorem operation_arm_walk {R : Reader} {source : SourceProgram}
     (∃ v, vs v ∧ CoversUnder (R.setting source) S b v) →
     (∀ v, vs v → CoversUnder (R.setting source) S b v → versionsFollow (R.setting source) S v b = true) →
     (Formed.Within first ∧ Opening.Closed first ∧
-      Does r (WentBy R source m prior s f S vs (some b) r
+      Does r (WentCut R source m prior s f S vs (some b) r
         (mkEdge fn { f.point with phase := ph } established k target (first ++ extra.map Act.leave) none []) first [] extra)
         True row b.store own) →
     ∃ (d : SymEdge (R.setting source)), ∃ roots taken late aside last out,
       d.dst = ed.dst ∧
       Formed.walkLeaves ed c.after = (late, first ++ taken) ∧
       taken ++ late = (extra ++ roots ++ saved).map Act.leave ∧
-      GoingFrom R source m prior s f S vs (some b) r d store events ctl first [] extra roots aside last out ∧
+      GoingCut R source m prior s f S vs (some b) r d store events ctl first [] extra roots aside last out ∧
       b.sameBut last ∧ ∀ v, out v → CoversUnder (R.setting source) (S.applyAll first) last v →
         versionsFollow (R.setting source) (S.applyAll first) v last = true := by
   intro row S admits follow walked
@@ -606,7 +606,7 @@ theorem arm_receives {R : Reader} {source : SourceProgram}
   rw [dispatched_arm (P := { f.point with phase := ph }) sel atArm est, List.append_nil] at stood
   suffices ∃ (first : List (Act (R.setting source))) (extra : List String),
       localCall.after = first ++ extra.map Act.leave ∧ Formed.Within first ∧ Opening.Closed first ∧
-      Does strand.reach (WentBy R source m prior sid f S vs (some b) strand.reach
+      Does strand.reach (WentCut R source m prior sid f S vs (some b) strand.reach
         (mkEdge fn { f.point with phase := ph } established k dest (first ++ extra.map Act.leave) none []) first [] extra)
         True actual b.store ev by
     obtain ⟨first, extra, steps, walked⟩ := this

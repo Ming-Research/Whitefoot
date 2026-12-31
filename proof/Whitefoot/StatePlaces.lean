@@ -194,9 +194,10 @@ def bindOf (fb : Tree) : Option (String × String) :=
 def fieldsBound (kids : List Tree) : List (String × String) :=
   ((kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids).filterMap bindOf
 
-/-- What a propagation passes on of a value of a type: a success's payload,
-and a failure whose value is the one a construction of the failure's payload
-makes at the function's result type [ERR-3]. -/
+/-- What a propagation passes on of a value of a type, which is a success or a
+failure: a success's payload, and a failure whose value is the one a
+construction of the failure's payload makes at the function's result type, of
+which type it is [ERR-3]. -/
 def OutcomeRead (σ : StateSetting) (prm : RowParams) (src : Source) (t : σ.Ty) (result : Option σ.Ty) (w : Owned) :
     Prop :=
   ∃ (vs : List String) (tag : Nat) (parts : Parts), σ.variants t = some vs ∧ w = .agg false tag parts ∧

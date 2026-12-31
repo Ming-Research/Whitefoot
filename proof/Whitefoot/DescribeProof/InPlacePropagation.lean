@@ -8,6 +8,7 @@ public import Whitefoot.DescribeProof.InPlaceStore
 public import Whitefoot.DescribeProof.Forms.AsideParts
 public import Whitefoot.DescribeProof.Forms.Returning.Aside
 public import Whitefoot.DescribeProof.Forms.Returning.Packing
+public import Whitefoot.DescribeProof.Forms.Returning.Propagating
 public import Whitefoot.DescribeProof.InPlaceReturn
 public import Whitefoot.DescribeProof.InPlaceFollowing
 public import Whitefoot.DescribeProof.WaysKept.CallActs
@@ -23,7 +24,6 @@ returning or going to the row that completes the return.
 @[expose] public section
 
 
--- Share the continuation, payload acts and exit name with #2124.
 namespace Kernel
 
 namespace FormsProof
@@ -36,18 +36,6 @@ section Edges
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {fn : SourceFn}
   {name : String} {pos : SPos} {caller : Option SiteCaller} {s e : Tree} {rd : ActReads σ} {fuel : Nat}
-
-/-- The binding only the acts have. -/
-abbrev outcomeName (pos : SPos) : String := binderName "%outcome" pos
-
-/-- What the edge of a success does with the outcome `v`: its payload, read
-while the binding `%outcome` holds the outcome, is bound to `x`. -/
-def succeeding (pos : SPos) (phase : Nat) (x v : String) : List (Act σ) :=
-  [.arm v [.variant "Ok", .variant "Err"] 0 s!"{pos}.{phase} {"success"}",
-    .declare (outcomeName pos) (outcomeName pos) v s!"{pos}.{phase} {"outcome"}",
-    .read s!"{pos}.{phase} {"payload"}" (outcomeName pos) [.payload "Ok" "value"],
-    .declare x (binderName x pos) s!"{pos}.{phase} {"payload"}" s!"{pos}.{phase} {"version"}",
-    .leave (outcomeName pos)]
 
 /-- The arm, temporary, payload read and binding always occur at the
 call. The walk may take the temporary's leave at a later header. -/
@@ -70,63 +58,6 @@ theorem success_within (pos : SPos) (x v : String) :
   rw [List.mem_singleton.1 rest]
   rfl
 
-/-- The type a function returns and its failure's tag, where it has one. -/
-def failureOf (sp : SourceStateParams σ) (fn : SourceFn) : Option (σ.Ty × Nat) := do
-  let ty ← (sp.declared fn.name).map (·.resultTy)
-  let k ← indexIn "Err" (← σ.variants ty)
-  return (ty, k)
-
-/-- What the edge of a failure does with the outcome `v`: its payload makes the
-value the function returns. -/
-def failing (pos : SPos) (phase : Nat) (failure : Option (σ.Ty × Nat)) (v : String) : List (Act σ) :=
-  .arm v [.variant "Ok", .variant "Err"] 1 s!"{pos}.{phase} {"failure"}" ::
-    match failure with
-    | some (ty, k) =>
-      [.declare (outcomeName pos) (outcomeName pos) v s!"{pos}.{phase} {"failed outcome"}",
-        .read s!"{pos}.{phase} {"error"}" (outcomeName pos) [.payload "Err" "error"], .leave (outcomeName pos),
-        .construct s!"{pos}.0 {"failed"}" k [(.payload "Err" "error", s!"{pos}.{phase} {"error"}")] ty]
-    | none => []
-
-/-- The temporary ends before constructing the outer error (#2124). -/
-theorem failed_roots {st : State σ} (laws : StateLaws σ) (wf : st.WellFormed = true) {o v ver site pay failed : String}
-    {pats : List ArmPattern} {i k : Nat} {path : SPath} {fields : List (SStep × String)} {ty : σ.Ty}
-    (formed : st.actsFormed [.arm v pats i site, .declare o o v ver, .read pay o path, .leave o,
-      .construct failed k fields ty] = true) (y : String) :
-    HasRoot (st.applyAll [.arm v pats i site, .declare o o v ver, .read pay o path, .leave o,
-      .construct failed k fields ty]) y ↔ y ≠ o ∧ HasRoot st y := by
-  unfold State.actsFormed at formed
-  obtain ⟨arms, formed⟩ := Bool.and_eq_true_iff.1 formed
-  unfold State.actsFormed at formed
-  obtain ⟨declares, formed⟩ := Bool.and_eq_true_iff.1 formed
-  unfold State.actsFormed at formed
-  obtain ⟨reads, formed⟩ := Bool.and_eq_true_iff.1 formed
-  have wf1 := (ValueActs.perform_wf transfersExtend laws wf arms).2
-  have wf2 := (ValueActs.perform_wf transfersExtend laws wf1 declares).2
-  have one : (st.perform (.arm v pats i site)).roots = st.roots := by
-    obtain ⟨facts, shape⟩ := (arm_addsFacts st v pats i site).shape
-    show (st.arm v pats i site).roots = _
-    rw [shape]
-  have three := (Extend.perform_quiet laws (Extend.wellFormed_iff.1 wf2) _ reads rfl).1.roots
-  have five : ∀ S : State σ, (S.perform (.construct failed k fields ty)).roots = S.roots := fun S =>
-    StateProof.addValue_roots _ _ _ _
-  have four : ∀ S : State σ, (S.perform (.leave o)).roots = S.roots.filter (·.1 != o) := fun _ => rfl
-  show HasRoot (((((st.perform (.arm v pats i site)).perform (.declare o o v ver)).perform (.read pay o path)).perform
-    (.leave o)).perform (.construct failed k fields ty)) y ↔ _
-  unfold HasRoot
-  rw [five, four, three]
-  constructor
-  · rintro ⟨r, mem, is⟩
-    obtain ⟨mem, ne⟩ := List.mem_filter.1 mem
-    have ne : r.1 ≠ o := bne_iff_ne.1 ne
-    rcases declare_roots _ _ _ _ _ r mem with new | old
-    · exact absurd new ne
-    · exact ⟨is ▸ ne, r, by rw [← one]; exact old, is⟩
-  · rintro ⟨ne, r, mem, is⟩
-    have before : r ∈ (st.perform (.arm v pats i site)).roots := by rw [one]; exact mem
-    obtain ⟨r', mem', is'⟩ := declare_keeps (y := o) (root := o) (x := v) (ver := ver) before
-    exact ⟨r', List.mem_filter.2 ⟨mem', bne_iff_ne.2 fun same => ne (is.symm.trans (is'.symm.trans same))⟩,
-      is'.trans is⟩
-
 /-- After error construction the outcome binding is the only deleted name. -/
 theorem failing_names {st : State σ} {result : σ.Ty} {tag : Nat} {v : String}
     (laws : StateLaws σ) (wf : st.WellFormed = true)
@@ -136,50 +67,6 @@ theorem failing_names {st : State σ} {result : σ.Ty} {tag : Nat} {v : String}
   rw [List.mem_singleton]
   unfold failing at formed ⊢
   exact failed_roots laws wf formed x
-
-/-- The value a propagation returns: the failure it passes on. -/
-def failedExit (sp : SourceStateParams σ) (fn : SourceFn) (pos : SPos) : Option SymExit :=
-  (failureOf sp fn).map fun (_, k) => { value := s!"{pos}.0 {"failed"}", info := .propagated k }
-
-theorem failureOf_some {ty : σ.Ty} {k : Nat} (result : (sp.declared fn.name).map (·.resultTy) = some ty)
-    (tag : (σ.variants ty).bind (indexIn "Err") = some k) : failureOf sp fn = some (ty, k) := by
-  obtain ⟨vs, variants, index⟩ := Option.bind_eq_some_iff.1 tag
-  unfold failureOf
-  rw [result]
-  show (σ.variants ty >>= fun vs => indexIn "Err" vs >>= fun k => pure (ty, k)) = _
-  rw [variants]
-  show (indexIn "Err" vs >>= fun k => pure (ty, k)) = _
-  rw [index]
-  rfl
-
-/-- What the row does once it has the outcome `h`: it binds a success's payload
-to `x` and goes on at `next`, or returns a failure. -/
-def settling (prm : RowParams) (src : Source) (fn : SourceFn) (pt : SourcePt) (act : ActId) (s : Tree) (x : String)
-    (next : Option Arrival) (h : Held) : Row SourcePt :=
-  propagateCont (prm.outcome src)
-    (fun w => .write (Place.binding act (binderName x pt.pos)) (.owned w)
-      ((if pt.phase == 1 then
-          edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase (takenNames prm src pt.fn s pt.pos)
-        else edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase []) next))
-    (fun h => returningRow prm src fn pt act s [h]) h
-
-theorem propagating_row {act : ActId} {pi : PosInfo} (kind : pi.stmt.prod = "let_stmt")
-    (form : formOf pi.stmt = none) (noValue : valueForm? pi.stmt = none) {k : Tree} {x : Tok} {rest : List Tree}
-    (kids : pi.stmt.kids = k :: .leaf x :: rest) {rhs : Tree}
-    (ordinary : (k :: .leaf x :: rest).find? (·.prod == "ordinary_let_rhs") = none)
-    (right : (k :: .leaf x :: rest).find? (·.prod == "propagate_let_rhs") = some rhs)
-    (expr : rhs.kids.find? (·.prod == "expr") = some e) (call : callOf prm src e = none)
-    (object : objectOf prm src e = none) (library : instanceOf? prm src name none e = none) :
-    stmtRow (fun q _ => q) prm src posInfo ⟨name, pos, 0, caller⟩ act fn pi =
-      withExpr prm src act pi.scope pi.fuel e fun h =>
-        settling prm src fn ⟨name, pos, 0, caller⟩ act pi.stmt x.text pi.next h := by
-  have first : (0 == 1) = false := rfl
-  unfold settling returningRow
-  first
-    | (simp only [stmtRow, early0, kind, form, noValue, kids, ordinary, right, expr, call, object, library, first,
-        beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]; done)
-    | (simp only [stmtRow, early0, kind, form, noValue, kids, ordinary, right, expr, call, object, library, first,
-        beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]; rfl)
 
 end Edges
 
@@ -314,17 +201,6 @@ theorem failed_after_call (accepts : R.Accepts src) (reads : R.Reads src)
   obtain ⟨last, taken, content⟩ := outcome_failed_from laws wf (full.formed_prefix accepts reads)
     read (by rw [placed]; exact at_) spare packed fun w holds covers => (says w holds covers).1
   exact ⟨b, last, taken, placed, store, past, content⟩
-
-/-- The binding of an arrival's store that only the acts have is one more where
-the row's store may differ. -/
-theorem beside_set {act : ActId} {aside : List String} {s t : Store} (h : Beside act aside s t) (o : String)
-    (w : Option Held) : Beside act (o :: aside) (s.setRoot (.binding act o) w) t := by
-  refine ⟨fun r off => ?_, fun n x off => ?_⟩
-  · rw [Store.root?_setRoot_other _ _ (off o List.mem_cons_self)]
-    exact h.root r fun x mem => off x (List.mem_cons_of_mem _ mem)
-  · have acts : (s.setRoot (.binding act o) w).acts = s.acts := by cases w <;> rfl
-    rw [acts]
-    exact h.act n x fun y mem => off y (List.mem_cons_of_mem _ mem)
 
 /-- Write the decoded payload. Only the symbolic outcome binding is
 absent from the row store. Its leave remains with the continuation. -/
@@ -1221,7 +1097,7 @@ theorem operation_success {ph : Nat} (h : DescribePremises w permits source env 
     let es := mkEdge fn { f.point with phase := ph } [] 0 target (succeeding (σ := R.setting source) f.point.pos 0 x info.result) none []
     EdgeFrom R source m prior sid f S b vs →
     Stood R source m sid f S strand (.write dest (.owned value) next) own [] b →
-    Does strand.reach (WentBy R source m prior sid f S vs (some b) strand.reach es first [] [outcomeName f.point.pos])
+    Does strand.reach (WentCut R source m prior sid f S vs (some b) strand.reach es first [] [outcomeName f.point.pos])
       True (.write dest (.owned value) next) b.store own := by
   intro b S vs dest target next first es origin stood
   obtain ⟨wf, along, ty, content, fits, loc, spare⟩ :=
@@ -1233,7 +1109,7 @@ theorem operation_success {ph : Nat} (h : DescribePremises w permits source env 
   refine success_after_call h.accepts h.reads h.laws wf writes here.ready here.at_ h.validity here.reach_plain
     edge along ty variants index found part (fun v hv _ => content v hv) fits loc spare stood.valid stood.path ?_
   intro d out t acc more placed left
-  refine does_edge (pt := { f.point with phase := ph }) (k := 0) (owns := []) (hidden := []) (established := [])
+  refine does_edge_cut (pt := { f.point with phase := ph }) (k := 0) (owns := []) (hidden := []) (established := [])
     (extra := [outcomeName f.point.pos]) (first := []) (target := target) here.named rfl
     (fun pt gone _ member => h.reads.places.releases.leaving pt f.readAct gone member)
     (fun _ mem => by cases mem) (fun _ mem => by cases mem)
@@ -1283,7 +1159,7 @@ theorem success_walk (h : DescribePremises w permits source env start received)
       d.dst = ed.dst ∧ d.passed = ed.passed ∧
       Formed.walkLeaves ed c.after = (late, first ++ taken) ∧
       taken ++ late = (outcomeName f.point.pos :: roots).map Act.leave ∧
-      GoingFrom R source m prior sid f S vs (some b) strand.reach d store events ctl
+      GoingCut R source m prior sid f S vs (some b) strand.reach d store events ctl
         first [] [outcomeName f.point.pos] roots aside last out ∧
       b.sameBut last ∧ ∀ v, out v → CoversUnder (R.setting source) (S.applyAll first) last v →
         versionsFollow (R.setting source) (S.applyAll first) v last = true := by

@@ -3,7 +3,7 @@ module
 public import Whitefoot.DescribeProof.Forms.Landing
 public import Whitefoot.DescribeProof.Forms.Params
 public import Whitefoot.ReadRecords.Derived
-public import Whitefoot.DescribeProof.RootTypes.Roots
+public import Whitefoot.DescribeProof.Forms.Returning.Filled
 
 /-!
 # Reading saved results on the way out (#2124)
@@ -20,33 +20,31 @@ namespace Kernel.FormsProof
 
 open DescribeProof DescribeProof.FirstReads
 
--- Shared with the return rows of #2124 (Values and Direct).
-abbrev returnedSlot (act : ActId) (pos : SPos) (i : Nat) : Place := Place.binding act (hiddenName s!"ret{i}" pos)
-
 /-- Even a function that declares a list of results has a first result.
 Its identifier is the first child, so `readFn` keeps it. -/
 theorem results_present {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {bound : List (String × Owned)} (reads : StateReading source prm sp bound) {fn : SourceFn} (mem : fn ∈ source.fns) :
     fn.results ≠ [] := by
-  obtain ⟨ks, rfl, decl⟩ := fn_derived reads mem
-  obtain ⟨pr, prod, shape⟩ := ReadTrees.shapes_kids (n := "fn_decl") decl.shapes
-  have required : ReadRecords.onRhs "fn_decl" (ReadRecords.needs (fun _ => false)
-      (· == "result_binding")) = true := by decide +kernel
-  rcases ReadRecords.needs_kid shape (ReadRecords.onRhs_of required prod) with
-    ⟨_, _, _, no, _⟩ | ⟨q, fields, inside, eq⟩
-  · cases no
-  obtain rfl : q = "result_binding" := beq_iff_eq.1 eq
-  have binding := ReadTrees.shapes_kid (n := "fn_decl") decl.shapes inside
-  obtain ⟨p, found, form⟩ := ReadTrees.shapes_kids binding
-  have rhs : p.rhs = .seq [.term .ident, .term (.fixed ":"), .ref "rtype"] :=
-    DeliveryProof.rhs_of (n := "result_binding") (by decide +kernel) found
-  rw [rhs] at form
-  obtain ⟨tok, rest, kids, _⟩ := ReadRecords.seq_term form
+  obtain ⟨ks, rfl, readable⟩ := fn_derived reads mem
+  have shapes : Shapes (.ref "fn_decl") [.node "fn_decl" ks] := readable.shapes
+  obtain ⟨p, kids, eq, found, inner⟩ := DeliveryProof.inv_ref shapes
+  obtain rfl : ks = kids := (Tree.node.inj (List.cons.inj eq).1).2
+  obtain ⟨_, _, _, no, _⟩ | ⟨q, cs, inside, same⟩ := ReadRecords.needs_kid inner
+    (ReadRecords.onRhs_of (q := "fn_decl") (test := ReadRecords.needs (fun _ => false) (· == "result_binding"))
+      (by decide +kernel) found)
+  · exact absurd no Bool.false_ne_true
+  obtain rfl : q = "result_binding" := eq_of_beq same
+  obtain ⟨_, _, leaf, _⟩ | ⟨q, us, node, _, binding⟩ := ReadRecords.kid_of inner _ inside
+  · cases leaf
+  obtain ⟨rfl, rfl⟩ := Tree.node.inj node
+  obtain ⟨p, kids, eq, found, inner⟩ := DeliveryProof.inv_ref binding
+  obtain rfl : cs = kids := (Tree.node.inj (List.cons.inj eq).1).2
+  rw [DeliveryProof.rhs_of (n := "result_binding") (e := .seq [.term .ident, .term (.fixed ":"), .ref "rtype"])
+    (by decide +kernel) found] at inner
+  obtain ⟨tok, rest, rfl, _⟩ := ReadRecords.seq_term inner
   apply List.ne_nil_of_mem (a := tok.text)
   apply List.mem_filterMap.2
-  refine ⟨.node "result_binding" fields, List.mem_filter.2 ⟨inside, rfl⟩, ?_⟩
-  rw [kids]
-  rfl
+  exact ⟨_, List.mem_filter.2 ⟨inside, beq_iff_eq.2 rfl⟩, rfl⟩
 
 variable {R : Reader} {src : SourceProgram} {fn : SourceFn} {s0 : Tree} {pt : SourcePt}
 
@@ -61,14 +59,14 @@ private theorem take_saved (prm : RowParams) (fn : SourceFn) (act : ActId) (pos 
     | cons => exact ⟨_, rfl⟩
   have apart : (returnedSlot act pos 0).root ≠ .binding act (hiddenName "result" pos) := by
     intro eq
-    have no : "#" ++ s!"ret{0}" = "#" ++ "result" := RootTypes.binder_name (Root.binding.inj eq).2
-    have left : ("#" ++ s!"ret{0}").toList = '#' :: 'r' :: 'e' :: 't' :: (toString 0).toList := by
-      show ("#" ++ ("ret" ++ toString 0)).toList = _
-      rw [String.toList_append, String.toList_append, show "#".toList = ['#'] by decide,
-        show "ret".toList = ['r', 'e', 't'] by decide] <;> rfl
-    have chars := congrArg String.toList no
-    rw [left, show ("#" ++ "result").toList = ['#', 'r', 'e', 's', 'u', 'l', 't'] by decide +kernel] at chars
-    exact absurd (congrArg (fun l => l[3]?) chars) (by simp)
+    have same : "#" ++ ("ret" ++ toString (0 : Nat)) = "#" ++ "result" :=
+      RootTypes.binder_name (Root.binding.inj eq).2
+    have chars : ("#" ++ ("ret" ++ toString (0 : Nat))).toList[3]? = ("#" ++ "result").toList[3]? := by rw [same]
+    rw [String.toList_append, String.toList_append, String.toList_append, show "#".toList = ['#'] by decide,
+      show "ret".toList = ['r', 'e', 't'] by decide,
+      show "result".toList = ['r', 'e', 's', 'u', 'l', 't'] by decide] at chars
+    change some 't' = some 's' at chars
+    exact absurd chars (by decide)
   rw [count, List.range_succ_eq_map, List.map_cons, List.zip_cons_cons, List.map_cons, takeHeld]
   dsimp only
   cases prm.copyResult fn 0 with
@@ -104,15 +102,15 @@ theorem return_begins (reads : R.Reads src) (plain : pt.caller = none)
   rw [read.row]
   have saved := take_saved (R.params src) fn act pt.pos (results_present reads mem)
   rcases to_ with four | nine | twelve | fourteen
-  · simp only [stmtRow, four, show (leavePhase 0 ≤ 4) = False by decide, ↓reduceIte]
+  · simp only [stmtRow, four, early4, ↓reduceIte]
     exact saved _
-  · simp only [stmtRow, nine, show (leavePhase 0 ≤ 9) = False by decide, ↓reduceIte]
+  · simp only [stmtRow, nine, early9, ↓reduceIte]
     split
     · exact saved _
     · trivial
   · simp only [stmtRow, twelve, show (leavePhase 0 ≤ 12) = False by decide, ↓reduceIte]
     trivial
-  · simp only [stmtRow, fourteen, show (leavePhase 0 ≤ 14) = False by decide, ↓reduceIte]
+  · simp only [stmtRow, fourteen, early14, ↓reduceIte]
     split <;> trivial
 
 end Kernel.FormsProof

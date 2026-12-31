@@ -62,9 +62,13 @@ theorem does_read (plain : strand.reach.redirect = []) {p : Place} {k : Held →
       have move : RowAdvance strand.reach (.read p k) a.store { kind := .read, place := p }
           [.access { kind := .read, place := p } none] (k h) a.store := .read (by rw [same]) hd hg
       have rest := rest h (acc ++ [.access { kind := .read, place := p } none]) hg
-        ⟨.step stood.path move, (DescribeProof.validAs_reads fun e mem => by
-          rw [List.mem_singleton.1 mem]
-          exact rfl).2 stood.valid⟩
+        ⟨.step stood.path move,
+          (DescribeProof.validAs_reads fun e mem => by
+            rw [List.mem_singleton.1 mem]
+            exact rfl).2 stood.valid,
+          (DescribeProof.entriesValidAs_reads fun e mem => by
+            rw [List.mem_singleton.1 mem]
+            exact rfl).2 stood.entries⟩
       refine ⟨fun t' events c eq => ?_, fun why eq => ?_⟩ <;> simp only [execRow, same, hd, hg] at eq
       · exact rest.1 t' events c eq
       · exact rest.2 why eq

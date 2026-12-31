@@ -79,7 +79,7 @@ theorem does_goOn_from {origin : Option (ArrivalAt (R.setting src))}
     (left : RowLeaves m s f.readAct acc t (st0.applyAll done) a extra aside [])
     (made : ∀ e ∈ mkEdge fn P established k (testTarget posInfo fn P.pos P.phase (established ++ taken) stmt i target)
       (done ++ extra.map Act.leave) none owns, e ∈ es) :
-    Does r (WentBy R src m prior s f st0 inputs origin r es done [] extra) Site
+    Does r (WentCut R src m prior s f st0 inputs origin r es done [] extra) Site
       (goOn P (testTarget posInfo fn P.pos P.phase (established ++ taken) stmt i target)) t acc := by
   cases h : testTarget posInfo fn P.pos P.phase (established ++ taken) stmt i target with
   | none => exact does_outside fun owner => absurd owner normalExit_apart
@@ -97,11 +97,13 @@ theorem does_goOn_from {origin : Option (ArrivalAt (R.setting src))}
         (leavingRootsBy posInfo fn P.pos P.phase pos phase established).map Act.leave = _
       simp only [empty, List.append_nil, List.map_nil]
     refine does_finish ⟨e, made e ?_, rfl, rfl, within.opens acts, [], [], aside, a, held, fun _ => rfl, {
-      acts, along, places
+      along, places, only
+      acts := ⟨_, acts, .refl _⟩
+      ordered := acts
       early := fun _ mem => (within.leaves mem).elim
       leaves := fun _ root _ eq => (within.leaves (root := root) (by rw [eq]; simp)).elim
       bound := fun x mem => bound x (by rwa [List.append_nil] at mem)
-      extras := only
+      extras := fun x mem => .inl (only x mem)
       leads := .inl ⟨.inl rfl, rfl⟩
       hidden := fun _ h => by cases h
       left }⟩

@@ -531,11 +531,10 @@ theorem reference_match_takes
   have stood1 : Stood R src m s f st0 strand (.read h.place (dispatched (R.params src) (R.source src) f.readAct fn
       ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next (some h))) acc'
       (as ++ [value, said] ++ (zs.map part).map PartTaken.act) b := by
-    refine ⟨stood'.path, fun r mem => ?_⟩
-    rw [List.append_assoc, State.applyAll_append] at mem
-    obtain ⟨r', mem', is⟩ := rootless_roots rootlessAll _ r mem
-    rw [← is]
-    exact stood'.valid r' mem'
+    refine ⟨stood'.path, fun r mem => ?_, fun r mem => ?_⟩ <;> rw [List.append_assoc, State.applyAll_append] at mem <;>
+      obtain ⟨r', mem', is⟩ := rootless_roots rootlessAll _ r mem <;> rw [← is]
+    · exact stood'.valid r' mem'
+    · exact stood'.entries r' mem'
   show Does _ _ _ (.read h.place _) _ _
   refine does_read row.plain stood1 fun h' acc2 got' stood2 => ?_
   obtain rfl := Option.some.inj (got.symm.trans got')
