@@ -73,7 +73,25 @@ private theorem not_binder (formed : h.formedIn entering nexts = true)
     ∀ b, h.counted = some b → r ≠ b.root :=
   fun b hb => (Extend.headerOk_of formed).binder b hb (r, d) (known_of_formal formal)
 
-private theorem no_write_lookup (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
+/-- A header summarizes bindings, never the referent of a parameter. -/
+theorem formal_unsummarized (formed : h.formedIn entering nexts = true) (formal : entering.formal? r = some d) :
+    h.summaries.any (·.1 == r) = false := by
+  cases found : h.summaries.any (·.1 == r) with
+  | false => rfl
+  | true =>
+    obtain ⟨⟨r', ls⟩, hm, eq⟩ := List.any_eq_true.1 found
+    have eq : r' = r := beq_iff_eq.1 eq
+    subst eq
+    unfold HeaderInfo.formedIn at formed
+    simp only [Bool.and_eq_true] at formed
+    obtain ⟨⟨⟨⟨⟨⟨⟨_, c8⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
+    have one := List.all_eq_true.1 c8 (r', ls) hm
+    simp only [Bool.and_eq_true] at one
+    rw [formal] at one
+    cases one.1.1.2
+
+/-- A referent the header lists no place of keeps the version it entered with. -/
+theorem no_write_lookup (laws : StateLaws σ) (derives : State σ → Obligation → Bool)
     (hE : entering.WellFormed = true) (formed : h.formedIn entering nexts = true)
     (formal : entering.formal? r = some d) (unsummed : h.summaries.any (·.1 == r) = false)
     (empty : patterns h r = []) :
@@ -178,20 +196,7 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
     ((tyOf_cases hE shares.wf values (.inl ent)).symm.trans entryTy),
     (carries.capture r d formal).trans cap, ?_⟩
   have summed := (made.roots r d formalE ver).1 (mem_of_lookup _ found)
-  have unsummarized : h.summaries.any (·.1 == r) = false := by
-    cases found : h.summaries.any (·.1 == r) with
-    | false => rfl
-    | true =>
-      obtain ⟨⟨r', ls⟩, hm, eq⟩ := List.any_eq_true.1 found
-      have eq : r' = r := beq_iff_eq.1 eq
-      subst eq
-      unfold HeaderInfo.formedIn at formed
-      simp only [Bool.and_eq_true] at formed
-      obtain ⟨⟨⟨⟨⟨⟨⟨_, c8⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
-      have one := List.all_eq_true.1 c8 (r', ls) hm
-      simp only [Bool.and_eq_true] at one
-      rw [formalE] at one
-      cases one.1.1.2
+  have unsummarized := formal_unsummarized formed formalE
   rcases root_cases hE parts summed unsummarized with
     ⟨root, unchanged⟩ | ⟨written, ev, partTy, root, typed, named, node⟩
   · -- The loop does not write the referent.
