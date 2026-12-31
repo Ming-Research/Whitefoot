@@ -246,17 +246,19 @@ theorem edges_map {es : List (SymEdge σ)} {g : SymEdge σ → SymEdge σ} (same
   rw [(same e').1, (same e').2]
   exact h e' there
 
-theorem handles {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
-    ∀ {l : List (Tree × Nat)} {acts}, handleReads rd fuel nm l = some acts → Batch acts
+theorem handles {inner : List (String × String)} {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
+    ∀ {l : List (Tree × Nat)} {acts}, handleReads inner rd fuel nm l = some acts → Batch acts
   | [], _, h => by rw [handleReads] at h; cases h; exact batch_nil
   | (_,_) :: rest, _, h => by
     rw [handleReads] at h
     obtain ⟨⟨_,_⟩,p,h⟩ := Option.bind_eq_some_iff.mp h
     dsimp only at h
     split at h
-    · obtain ⟨_,r,h⟩ := Option.bind_eq_some_iff.mp h
-      cases h
-      exact batch_append (of_evaluation (place_evaluated p)) (batch_cons rfl (handles r))
+    · obtain ⟨_, hr, restRead⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨_, tail, eq⟩ := Option.bind_eq_some_iff.mp restRead
+      cases eq
+      have one := of_evaluation (evaluated_one (reading_evaluated _ _ _ hr))
+      exact batch_append (of_evaluation (place_evaluated p)) (batch_cons (one _ List.mem_cons_self) (handles tail))
     · cases h
 
 theorem binds {sp : SourceStateParams σ} {rd : ActReads σ} {tag : Nat → String → String} :

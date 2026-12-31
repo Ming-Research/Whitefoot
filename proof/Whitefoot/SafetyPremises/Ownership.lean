@@ -65,6 +65,9 @@ def CertifiedStepsWritten {Q : Type} {σ : StateSetting} (sp : SourceStateParams
   event (`ExchangesAtTheirEvents`), so that OP-11's judgment of the event, that
   the two are equal or disjoint, is of the places the row writes [OP-11]. The
   construct table's rows owe it beside `attempts` (part L2, #2080).
+- `keys`: the ordered key captures of the body reading and their ranges at
+  each reached prefix agree with the source operands, including empty ranges
+  (part L2, #1225). The separate event proof types each answer.
 - `borrows`: each direct borrow a row has evaluated among a call's or an
   update's arguments, or holds in the first row of a part move, is the one its
   node has at that position, counted from the last argument
@@ -136,6 +139,9 @@ structure OwnershipPremises : Prop where
     (Machine.start (R.started src start received) : Machine SourcePt).store = true
   attempts : RaceFreeRuns (R.started src start received) env → RowsAttemptTheirNode (w.realized src env start received)
   exchanges : RaceFreeRuns (R.started src start received) env → ExchangesAtTheirEvents (w.realized src env start received)
+  keys : RaceFreeRuns (R.started src start received) env →
+    KeysFollowTheirNode (R.started src start received) env (R.cells src) (R.answers src) (R.bodies src)
+      w.nodeOf w.types w.ownVal w.keyOrigins
   borrows : RaceFreeRuns (R.started src start received) env →
     BorrowsFollowTheirNode src (w.realized src env start received)
   headers : RaceFreeRuns (R.started src start received) env → HeadersMatchTheirStatements (w.realized src env start received)

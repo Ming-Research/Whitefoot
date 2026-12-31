@@ -1,7 +1,7 @@
 import Whitefoot.SourceNames
 import Whitefoot.SourceArguments
 import Whitefoot.SourceStarts
-import Whitefoot.SyntaxProof.Compose
+import Whitefoot.ReadTreesProof
 import Whitefoot.DescribeProof.Others
 
 /-!
@@ -14,7 +14,7 @@ binding in scope is a hidden one, since `#` begins no token [FORM-3]. So such
 a row lists no slot, as a site's own row does (`member_begins`).
 
 - `Tree.Every`, of the names that do not begin with `#`, holds of the
-  declarations a record derives (`reads_unhashed`).
+  declarations of a source read truly (`reads_unhashed`).
 - `Begins` says of a row's first access that its root satisfies a condition,
   which the rows that evaluate operands keep (`begins_call`).
 - The row of a point control comes to from another statement, or of a call
@@ -100,15 +100,12 @@ theorem reads_unhashed {σ : StateSetting} {src : Source} {prm : RowParams} {sp 
     {bound : List (String × Owned)} (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
     FnNamesOf Unhashed f := by
   obtain ⟨d, hd, _, rfl⟩ := reads.functions f hf
-  obtain ⟨kind, bs, tree, toks, derived, item, hitem, hmem⟩ := reads.derived d hd
-  have whole : tree.Every Unhashed := by
-    obtain ⟨hall, hflat, hder⟩ := RenderInv.judgeRecord_derived derived
-    obtain ⟨_, htt⟩ := (recognitionExact _ toks).1 (RenderInv.start_isSome kind) tree hder
-    intro x hx
-    refine shaped_unhashed (RenderInv.judged_tokens lexShaped hall x ?_).1
-    rw [hflat, ← htt]
-    exact hx
-  exact SourceNames.readFn_names (SourceNames.kid (SourceNames.kid whole hitem) hmem)
+  refine SourceNames.readFn_names fun x hx => ?_
+  rcases Bool.or_eq_true_iff.1 ((reads.derived d hd).tokens x hx) with h | h
+  · exact shaped_unhashed h
+  · show x.text.toList.head? ≠ some '#'
+    rw [ReadTrees.given_head h]
+    decide
 
 /-! ## The first access of a row -/
 
@@ -182,6 +179,13 @@ private theorem deref_at {h : Held} {sel : DerefSel} {q : Place} (e : derefStep 
   · cases e
 
 private theorem begins_outside (why : String) : Begins (P := P) N (.outside why) := True.intro
+
+private theorem begins_descriptor {d : DescriptorBorrow} {q : KeyedPlace} {i : Held} {k : Held → Row P}
+    (hp : At N q.borrowed) : Begins N (withDescriptor d q i k) := by
+  unfold withDescriptor
+  split
+  · exact begins_outside _
+  · exact show N q.place.root from at_ref hp
 
 private theorem begins_base {held : Bool} {p : KeyedPlace} {k : Held → Row P} (hp : At N p.borrowed)
     (hk : ∀ h : Held, At N h → Begins N (k h)) : Begins N (withRunBase held p k) := by
@@ -266,11 +270,16 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
           | some ends => exact place _ _ fun q _ => place _ _ fun s hs => show N s.place.root from at_ref hs
           | none =>
             dsimp only
-            repeat' first
-              | exact begins_outside _
-              | exact place _ _ fun q hq => hk _ hq
-              | exact place _ _ fun q hq => at_ref hq
-              | split
+            split
+            · split
+              · exact place _ _ fun q hq => at_ref hq
+              · exact begins_outside _
+            · split
+              · refine place _ _ fun q hq => ?_
+                split
+                · exact atom _ _ fun _ _ => begins_descriptor hq
+                · exact begins_descriptor hq
+              · exact place _ _ fun q hq => hk _ hq
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact begins_outside _
