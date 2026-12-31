@@ -644,9 +644,10 @@ theorem release_point (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source
   have listed : listStage? (R.params src) (R.source src) f.name s0.stmt 3 = none := by simp [listStage?, kind]
   obtain ⟨e, he, made, bare⟩ := release_edge (prm := R.params src) (sp := R.stateParams src) (src := R.source src)
     (name := f.name) (rd :=
-      { names := scopeAt f pos, referent := referentAt f pos, place := referentPlaceAt f pos,
+      { names := scopeAt f pos, referent := referentAt f pos, place := selectedReferent ((R.params src).storage (R.source src)) f pos,
         litTy := (R.stateParams src).litTy, exprTy := (R.stateParams src).exprTy f pos,
         measure := measured? (R.params src) (R.source src), key := (R.params src).key (R.source src),
+        storage := (R.params src).storage (R.source src),
         fixed := knownReference f })
     (fuel := s0.stmt.tokens.length * 4 + 8) at_ kind next
   refine ⟨e, ?_, made, bare⟩

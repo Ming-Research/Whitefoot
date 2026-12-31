@@ -833,7 +833,7 @@ and evaluates them by what the point's walks read names by (`rowReads`). -/
 theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed : SymEdge σ}
     (h : ed ∈ symEdgesOf prm sp src f pt) (has : ed.call ≠ none ∨ ed.start ≠ none) :
     (pt.phase = 5 ∧ ed.start = none ∧ ed.acts = []) ∨ (listStage? prm src f.name s0.stmt pt.phase = none ∧
-      ∃ s rd fuel, Rowed f pt s0 s ∧ (rd.place = referentPlaceAt f pt.pos ∧ rd.measure = measured? prm src) ∧
+      ∃ s rd fuel, Rowed f pt s0 s ∧ (rd.place = selectedReferent (prm.storage src) f pt.pos ∧ rd.measure = measured? prm src) ∧
         (∃ written, NamedAt f pt s0 rd written ∧ ((SPt.of pt).phase = pt.phase →
           (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt)) ∧
         ∃ x : SymEdge σ, Sited prm sp src f.name rd fuel s 0 x ∧ x.start = ed.start ∧
@@ -853,10 +853,10 @@ theorem symEdges_sited {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {ed
       · exact absurd started has
   have give : ∀ {s : Tree} {rd : ActReads σ} {fuel : Nat} {x : SymEdge σ} {written : Tree → Tree},
       Sited prm sp src f.name rd fuel s 0 x → Rowed f pt s0 s →
-      rd.place = referentPlaceAt f pt.pos ∧ rd.measure = measured? prm src → NamedAt f pt s0 rd written →
+      rd.place = selectedReferent (prm.storage src) f pt.pos ∧ rd.measure = measured? prm src → NamedAt f pt s0 rd written →
       ((SPt.of pt).phase = pt.phase → (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt) →
       x.start = ed.start ∧ x.call.map (·.info) = ed.call.map (·.info) ∧ (ed.call ≠ none → x.acts = ed.acts) →
-      ∃ s rd fuel, Rowed f pt s0 s ∧ (rd.place = referentPlaceAt f pt.pos ∧ rd.measure = measured? prm src) ∧
+      ∃ s rd fuel, Rowed f pt s0 s ∧ (rd.place = selectedReferent (prm.storage src) f pt.pos ∧ rd.measure = measured? prm src) ∧
         (∃ written, NamedAt f pt s0 rd written ∧ ((SPt.of pt).phase = pt.phase →
           (s, rd, fuel, pt.pos, written) ∈ rowReads prm sp src f pt)) ∧
         ∃ x : SymEdge σ, Sited prm sp src f.name rd fuel s 0 x ∧ x.start = ed.start ∧
@@ -916,7 +916,7 @@ theorem symEdges_stage {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) {es
     (h : ed ∈ symEdgesOf prm sp src f pt) : ed.start = none ∧
       (∀ c, ed.call = some c → ∃ e dc, listedExpr (scopeAt f pt.pos) es i second = some e ∧
         declaredCall? prm sp src f.name e = some dc ∧
-          GivenBy prm src (stageNames (scopeAt f pt.pos) pt.pos es i) (referentPlaceAt f pt.pos) sp dc ed.acts c.info) ∧
+          GivenBy prm src (stageNames (scopeAt f pt.pos) pt.pos es i) (selectedReferent (prm.storage src) f pt.pos) sp dc ed.acts c.info) ∧
       ∀ e name, listedExpr (scopeAt f pt.pos) es i second = some e → Names prm src f.name false e name →
         ed.call ≠ none := by
   unfold symEdgesOf at h
