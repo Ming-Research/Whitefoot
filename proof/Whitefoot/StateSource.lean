@@ -875,7 +875,7 @@ def bindingOwner (storage : Tree → Option SelectorCells) (f : SourceFn) :
 def selectedReferent (storage : Tree → Option SelectorCells) (f : SourceFn) (pos : SPos) (r : String) :
     Option ReferentPlace :=
   (referentPlaceAt f pos r).map fun rp =>
-    match bindingOwner storage f (fnPositions f).length r rp.path with
+    match bindingOwner storage f ((fnPositions f).length + 1) r rp.path with
     | none => rp
     | some (path,elements) => { rp with path := path.val, run := true, elements }
 

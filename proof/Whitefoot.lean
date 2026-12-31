@@ -2919,6 +2919,7 @@ public import Whitefoot.DescribeProof.KnownReferents.Transfers
 public import Whitefoot.DescribeProof.KnownReferents.Code
 public import Whitefoot.DescribeProof.KnownReferents.Source
 public import Whitefoot.DescribeProof.KnownReferents.Declared
+public import Whitefoot.DescribeProof.KnownReferents.Projected
 public import Whitefoot.DescribeProof.KnownReferents.SourceFixes
 public import Whitefoot.DescribeProof.KnownReferents.Places
 public import Whitefoot.DescribeProof.KnownReferents.Typed
