@@ -103,7 +103,7 @@ theorem released_takes {s0 : Tree}
         ({ fn := name, pos, phase := 1 } : SourcePt))) a.store acc := by
     intro walk
     refine does_finish ⟨e, ?_, rfl, rfl, within_nil.opens acts, [], [hiddenName "result" pos], [], [], [], a, held, {
-      acts
+      acts := ⟨_, acts, .refl _⟩
       early := fun _ mem => by cases mem
       leaves := fun _ _ _ eq => by simp at eq
       bound := fun _ h => by simp at h
