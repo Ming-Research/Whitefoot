@@ -244,6 +244,11 @@ theorem let_refers (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) 
       show (if (runBorrow? p).isSome = true then none else some p) = _
       rw [none_] <;> rfl
     obtain ⟨u, hu, hp⟩ := reads.types.borrows f hf _ typed p ty outright hty
+    have noDescriptor : descriptorBorrow? (prm.storage src) p = none := by
+      have suffix : p.kids.getLast? = some l := by rw [hk]; exact last
+      simp [descriptorBorrow?, suffix, one]
+    unfold BorrowTarget at hp
+    rw [noDescriptor] at hp
     have atomOwn := own.kid R List.mem_cons_self (show "atom" ∈ exprNames by decide)
     have borrow := atomOwn.kid R List.mem_cons_self (show "borrow_expr" ∈ exprNames by decide)
     cases p with
