@@ -17,7 +17,7 @@ end of the operand even where no binding holds it.
 
 namespace Kernel.DescribeProof
 
-open StateProof StateProof.Growing FormsProof HeldReferences Formed
+open StateProof StateProof.Growing FormsProof HeldReferences _root_.Kernel.DescribeProof.Formed
 
 section Acts
 variable {σ : StateSetting}
