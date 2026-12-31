@@ -1225,6 +1225,7 @@ public import Whitefoot.CallProof.PropagationExecution
 public import Whitefoot.CallProof.MemberRecall
 public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.ReturnOrigins
+public import Whitefoot.CallProof.FirstWrites
 public import Whitefoot.CallProof.Walks
 public import Whitefoot.CallProof.Removals
 public import Whitefoot.CallProof.KeptPaths

@@ -1,97 +1,21 @@
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.Attempts
-import Whitefoot.MemberView
+import Whitefoot.CallProof.FirstWrites
 
 /-!
-# The formal behind a first write the store refuses
+# What a completed row cannot show of a refused write
 
-A write or take of a constant or a frozen value never completes, so a lemma
-about the accesses of a row that ended says nothing of it. What the row
-attempts gives its location instead (`located`), and one that would be stored
-there starts at a reference parameter (`formal`). An ordered member's names
-do not change which root it is (`named`), and a range with no element holds
-no place to write (`emptyRange`).
+`CallProof.FirstWrites` reads the formal behind a write of a constant or a
+frozen value from the attempt. Here is why the access of a row that ended
+cannot give it: such a place is never `PassedIn` (`notPassed`), and a row whose
+next access writes there does not end (`refused`). The rows below show that the
+refusal comes from the root alone: the same store and the same row end where
+the place is an object's state or where the access reads.
 -/
 
 namespace FirstWrites
 
-open Kernel
+open Kernel Kernel.FirstWrites
 
-def fixed : Root → Bool
-  | .constant _ | .frozen _ => true
-  | _ => false
-
-variable {T : Type} [DecidableEq T] {tc : TypeCells T} {val : Valuation} {entry now : Store}
-  {act : ActId} {l : Loc T}
-
-/-- The location of an attempted write or take, with no premise that the
-store admits it. -/
-theorem located {P : Type} {c : Ctx T} {prog : OwnProgram T} {nodeOf : NodeMap P T} {r : StrandReach}
-    {frames : List (Frame P)} {before : Nat → Option Store} {st0 : AState T} {node : Node T} {row : Row P}
-    {acc : List RowEvent} {a : Access} {value : Option Held}
-    (checked : attemptRealizes c prog nodeOf r frames val entry act before st0 node row now acc = true)
-    (next : row.attempt r = .access a value) (writes : a.kind ≠ .read) (off : a.atWord = false) :
-    ∃ sa, (nodeAccesses (keyWidths val) c st0 node.evs)[(RowEvent.accesses acc).length]? = some sa ∧
-      a.kind = sa.kind ∧ ∃ l ∈ sa.locs,
-        concretizesB c.tc val (formationStore entry now act l.known.root) act l a.place = true ∧
-        l.stored c.tc val (formationStore entry now act l.known.root) act a.place = true := by
-  unfold attemptRealizes at checked
-  simp only [next, Bool.and_eq_true] at checked
-  obtain ⟨sa, found, each⟩ := (Option.any_eq_true _ _).mp checked.2
-  simp only [Bool.and_eq_true] at each
-  have matched := each.1.1.1.2
-  unfold accessMatches at matched
-  simp only [Bool.and_eq_true] at matched
-  obtain ⟨⟨⟨kind, _⟩, _⟩, place⟩ := matched
-  refine ⟨sa, found, beq_iff_eq.mp kind, ?_⟩
-  split at place
-  · simp [off] at place
-  · obtain ⟨l, hl, at_⟩ := List.any_eq_true.mp place
-    simp only [Bool.and_eq_true, Bool.or_eq_true] at at_
-    exact ⟨l, hl, at_.1, at_.2.2.resolve_left fun read => writes (beq_iff_eq.mp read)⟩
-
-/-- A location stored in a value no one may write starts at a reference
-parameter, unless it names a constant itself. -/
-theorem formal {q : Place} (plain : l.known.hasDeref = false) (unnamed : ∀ c, l.known.root ≠ .constant c)
-    (stored : l.stored tc val (formationStore entry now act l.known.root) act q = true)
-    (at_ : fixed q.root = true) : ∃ x, l.known.root = .refParam x := by
-  obtain ⟨r, hr, cover⟩ := storedStart plain stored
-  rw [(ov_covers_iff.mp cover).1] at at_
-  cases root : l.known.root with
-  | refParam x => exact ⟨x, rfl⟩
-  | constant c => exact absurd root (unnamed c)
-  | binding x =>
-    rw [root] at hr
-    have eq : r = Place.binding act x := List.mem_singleton.mp hr
-    rw [eq] at at_
-    cases at_
-  | state x =>
-    rw [root] at hr
-    simp only [formationStore, rootSel] at hr
-    split at hr
-    · have eq := List.mem_singleton.mp hr
-      rw [eq] at at_
-      cases at_
-    · cases hr
-
-/-- The exchanges of the members under way leave such a root as it is. -/
-theorem named (xs : List (ActId × MemberAt)) {r : Root} (at_ : fixed r = true) : viewNames xs r = r := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-    have same : x.2.exchange x.1 r = r := by
-      cases r <;> first | rfl | cases at_
-    change viewNames xs (x.2.exchange x.1 r) = r
-    rw [same]
-    exact ih
-
-omit [DecidableEq T] in
-/-- An interval with no element stores nowhere, whatever its base. -/
-theorem emptyRange {st : Store} {b : RunBase} (sel : concretize tc val st act l.known = some (.elems b [])) (q : Place) :
-    l.stored tc val st act q = false := by
-  simp [Loc.stored, sel, Sel.places]
-
-/-! ## What a completed row cannot show -/
+variable {now : Store} {act : ActId}
 
 /-- The premise under which a completed access is traced leaves these roots out. -/
 theorem notPassed {binders : List String} {s : Store} {q : Place} (at_ : fixed q.root = true) :
@@ -118,10 +42,36 @@ theorem refused {P : Type} {r : StrandReach} {row : Row P} {acc : List RowEvent}
   · exact absurd rfl writes
   all_goals simp [execRow, no]
 
-#print axioms located
-#print axioms formal
-#print axioms named
-#print axioms emptyRange
+/-! ## The same row at each kind of root -/
+
+private def strand : StrandId := []
+private def object : ObjId := (strand, 0)
+private def value : Held := .owned (.int 8 false 7)
+
+/-- A store whose one root is `r`. -/
+private def holding (r : Root) : Store := { roots := [(r, value)], acts := [(strand, 0)] }
+
+private def ends (r : Root) (row : Place → Row Unit) : Bool :=
+  match execRow { holding := [object] } (row ⟨r, []⟩) (holding r) [] with
+  | .ok .. => true
+  | _ => false
+
+private def writing (p : Place) : Row Unit := .write p value (.finish (.goto ()))
+private def reading (p : Place) : Row Unit := .read p fun _ => .finish (.goto ())
+
+#guard ends (.state object) writing && ends (.binding (strand, 0) "x") writing
+#guard !ends (.constant "k") writing && !ends (.frozen object) writing
+#guard ends (.constant "k") reading && ends (.frozen object) reading
+
+/-- The refused write is still what the row attempts. -/
+private def attempted : Bool :=
+  match (writing ⟨.frozen object, []⟩).attempt { holding := [object] } with
+  | .access a _ => a.writes && fixed a.place.root && !a.defined (holding (.frozen object)) [object]
+  | _ => false
+
+#guard attempted
+
+#print axioms notPassed
 #print axioms refused
 
 end FirstWrites
