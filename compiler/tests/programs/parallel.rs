@@ -526,15 +526,42 @@ const ONE_WRITER_LOOPS: [(&str, u64, &str); 18] = [
 ];
 
 /// Loops in which one iteration alone changes which storage a local `Box`
-/// owns: by an exchange, in the body or in a function it calls, and by a
-/// growth that may move the storage.
-const OWNER_LOOPS: [(&str, u64, &str); 5] = [
+/// owns: by an exchange, in the body, through a reference variable or in a
+/// function it calls, and by a growth that may move the storage.
+const OWNER_LOOPS: [(&str, u64, &str); 7] = [
     ("box_swapped", 9, r#"fn box_swapped(n: u64, at: u64) -> result: u64 pure {
   let one = box_new::<u64>(value: 5_u64);
   let two = box_new::<u64>(value: 9_u64);
   for (i in 0_u64..n) {
     if i == at {
       swap(first: &one, second: &two);
+    }
+  }
+  return one.inner;
+}
+"#),
+    ("box_certified", 9, r#"fn box_certified(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  for (
+    i in 0_u64..n,
+    apart(a, b) {
+    }
+  ) {
+    if i == at {
+      swap(first: &one, second: &two);
+    }
+  }
+  return one.inner;
+}
+"#),
+    ("box_aliased", 9, r#"fn box_aliased(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let named = &one;
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: named, second: &two);
     }
   }
   return one.inner;
