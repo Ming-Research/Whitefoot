@@ -368,8 +368,8 @@ theorem addWritten_wf {t : State σ} (w : WF t) (st batch : State σ) (info : Ca
   unfold State.addWritten
   split
   · next d found =>
-    obtain ⟨_, _, reads, scoped, stable, source⟩ := checkedExit_some found
-    exact publishFact_wf w ⟨reads, scoped, rfl, stable, source⟩
+    obtain ⟨_, _, reads, bound, stable, source⟩ := checkedExit_some found
+    exact publishFact_wf w ⟨reads, bound, rfl, stable, source⟩
   · exact addMapped_wf w _ _ _ _ _ (Or.inr rfl)
 
 /-- The promises of the callee only add facts to the state that has the

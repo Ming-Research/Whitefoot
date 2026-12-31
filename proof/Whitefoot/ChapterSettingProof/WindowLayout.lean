@@ -320,10 +320,13 @@ theorem typed_window_view (cells : WindowCells I t s) (typed : I.typed a (.owned
       | none =>
         change (!filled.contains j) = true at check
         simp only [Bool.not_eq_true'] at check
-        simp [check]
+        have out : j ∉ filled := fun mem => by
+          rw [List.contains_iff_mem.mpr mem] at check
+          cases check
+        simp [out]
       | some x =>
         change filled.contains j = true at check
-        simp [check])
+        simp [List.contains_iff_mem.mp check])
   refine ⟨⟨v, ?_⟩, fun out => by
     cases s.isRing <;> exact ⟨_, rfl⟩⟩
   rw [view_split]
