@@ -172,7 +172,7 @@ theorem givenPaths (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c
 theorem given_of (B : CallBasis prog c r e tc pr vm nodeOf val) (run : RunTo c env ms n) (ordered : NoneTaken (ms n))
     (before : ∀ q, q < n → CallsAt prog c r J R env e tc pr nodeOf val ms q runs)
     (A : IncomingCalls prog c r J R env e ms n runs) : Given prog c r J R env e ms n := by
-  refine givenPaths B run ordered ?_ (fun j lt => (before j lt).judged)
+  refine givenPaths (runs := runs) B run ordered ?_ (fun j lt => (before j lt).judged)
   intro q le
   rcases Nat.lt_or_eq_of_le le with lt | rfl
   · exact (before q lt).arrival.toSeparationInputs

@@ -92,7 +92,7 @@ def seen (txt : String) (sites : List SourceSite) (compare : Compare) (events : 
     let some (_, (_, first) :: rest) := pi.stmt.kids.head?.bind fun e => callOf prm src (.node "expr" [e]) | continue
     if (borrowedOutright (atomExpr first)).isNone || !takes pi.scope pi.stmt then continue
     let some (fn, j) := nodes f.point | throw "no node"
-    let some (ctx, state, node) := nodeAt? inp.tc r.prog inRange fn j | throw "no input"
+    let some (ctx, state, node) := nodeAt? inp.tc r.prog Fixtures.inRange fn j | throw "no input"
     let borrowed := fun (s : Store) (act : ActId) => show Option Place from
       let one : Row SourcePt := withAtom prm src act pi.scope pi.fuel first fun h =>
         .finish (.call f.point [("b", h)] [] f.point)
@@ -137,7 +137,7 @@ def borrowsArray (evs : List (Ev Ty)) : List (Ev Ty) := evs.map fun
   | e => e
 
 def arguments (body : String) (sites : List SourceSite) : Except String (List Seen) :=
-  seen (withMain store ("let z = 0_u64; let a = array_filled::<u64, 2>(value: 7_u64); let i = 5_u64; " ++
+  seen (withMain Fixtures.store ("let z = 0_u64; let a = array_filled::<u64, 2>(value: 7_u64); let i = 5_u64; " ++
     "let v = &a[0_u64..2_u64]; " ++ body)) sites argument (·.node.evs) borrowsArray
 
 def check (label : String) (got : Except String (List Seen)) (want : List Seen) : IO Unit :=
