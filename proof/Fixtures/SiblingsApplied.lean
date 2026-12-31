@@ -528,9 +528,9 @@ theorem consts : ConstArgsUnwritten prog :=
   show constArgsUnwritten prog = true by decide +kernel
 
 theorem resolved : PathsResolveByStep prog real := by
-  have h := resolves (prog := prog) (by decide +kernel) (by decide +kernel) (fun _ => 3)
+  have h := resolves (prog := prog) (by decide +kernel) (by decide +kernel) (by decide +kernel) (fun _ => 3)
   exact ⟨fun _ _ _ _ => rfl, h.rooted, h.resolved, h.appended, h.cut, h.covers, h.own, h.call, h.called, h.passed,
-    h.opened, h.selfTail⟩
+    h.opened, h.selfTail, trivialProjection (by decide +kernel) _⟩
 
 theorem no_summary : ∀ f ∈ prog, f.boundary.NamesNoSummary := by
   intro f mem
