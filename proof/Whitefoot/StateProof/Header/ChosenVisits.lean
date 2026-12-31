@@ -290,6 +290,7 @@ structure Asked (tc : TypeCells T) (prog : OwnProgram T) (heads : Nat → Nat �
           concretize tc val a.store act p = some (.elems base es) ∧
           ArrivalValues.QueryOrigins.ExtentFacts S u (headSummary head g) es.length
 
+omit [DecidableEq T] in
 /-- Every header question at the asking node reads the ownership side's
 integers, whichever targets the visits selected. -/
 theorem Carried.inputs (c : Carried (heads fn) S u val hs tracks Known saved) (pt : ArrivalValues.AtPoint S a u)

@@ -118,7 +118,6 @@ theorem Chosen.withVal (chosen : Chosen Q ms ss tracks reads i vs) (val : Machin
     Chosen (Q.withVal val) ms ss tracks reads i vs :=
   ⟨fun j hj a => ⟨(chosen.accounts j hj a).operands, (chosen.accounts j hj a).paths⟩, chosen.edges⟩
 
-omit [PointReading P] in
 theorem OriginStep.withVal {m n : Machine P} {src : StepSource} {act : ActId} {old next : Valuation}
     {prior origin : Holder Ty → Loc Ty → Prop} (h : OriginStep Q m n src act old next prior origin)
     (val : Machine P → Frame P → Valuation) : OriginStep (Q.withVal val) m n src act old next prior origin := by
@@ -128,7 +127,6 @@ theorem OriginStep.withVal {m n : Machine P} {src : StepSource} {act : ActId} {o
   | edge d k G program source turn step same read goes point leaves renews =>
     exact .edge d k G program source turn step same read goes point leaves renews
 
-omit [PointReading P] in
 theorem TurnOrigin.withVal {act : ActId} {old next : Valuation}
     {prior origin : Holder Ty → Loc Ty → Prop} (h : TurnOrigin Q ms ss i act old next prior origin)
     (val : Machine P → Frame P → Valuation) : TurnOrigin (Q.withVal val) ms ss i act old next prior origin := by
@@ -137,7 +135,6 @@ theorem TurnOrigin.withVal {act : ActId} {old next : Valuation}
   | delayed program same value wait turn found run saved point renews =>
     exact .delayed program same value wait turn found run saved point renews
 
-omit [PointReading P] in
 theorem TurnTaken.withVal {act : ActId} {old next : Valuation}
     {prior origin : Holder Ty → Loc Ty → Prop} (h : TurnTaken Q ms ss reads i act old next prior origin)
     (val : Machine P → Frame P → Valuation) : TurnTaken (Q.withVal val) ms ss reads i act old next prior origin :=
