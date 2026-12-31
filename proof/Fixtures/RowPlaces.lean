@@ -1,6 +1,8 @@
 import Fixtures.MemberProbe
 import Fixtures.SiteViews
 import Fixtures.EntryStartTesting
+import Whitefoot.ConcurrencyProof.EntryRoutes
+import Whitefoot.PremiseFormsProof
 import Whitefoot.RowPlaceParts
 
 /-! # Two conditions on a source under which rows name their own places
@@ -162,22 +164,47 @@ theorem reads_alone : ¬ AfterRaceFree program {} fun m : Machine SourcePt =>
     exact ((show (SelectsHandle (fun _ => False) initial.store strand frame (ReadIn [param]) ([], 0) ∨
       False) ∧ initial.liveRoot ([], 0) frozenValue.root = true from source).1.elim missing id)
 
-/-- The caller's binding holds the handle for the whole call. -/
-theorem kept : FrozenBorrow.Order.Keeps initial [] ([], 0) := by
-  refine ⟨[⟨.binding ([], 0) "k", ([], 0)⟩], ⟨.first _ (.inl ⟨_, _, rfl⟩), ?_⟩, ?_, ?_⟩
-  all_goals
-    intro l hl
-    obtain rfl := List.mem_singleton.mp hl
-  · exact ⟨rfl, rfl⟩
-  · intro _ root
-    cases root
-  · refine ⟨?_, ?_⟩
-    · intro _ _ root
-      cases root
-      exact fun _ _ => Iff.rfl
-    · intro _ _ root
-      cases root
-      exact List.nil_prefix
+/-- The start gives the route of the entry's borrow: the caller's binding, which
+the entry's row does not write. -/
+theorem paths : FrozenBorrow.EntryPaths body loan :=
+  FrozenBorrow.entryPaths_of_kept (loan_formed.kept _ rfl)
+
+private def callerRead (e : Event) : Bool :=
+  match e.kind with
+  | .access a => !(a.writes && match a.place.root with | .binding act _ => act == ([], 0) | _ => false)
+  | _ => true
+
+private theorem callerReads {ws : List Place} {es : List Event} (h : es.all callerRead = true) :
+    ∀ e ∈ es, FrozenBorrow.CallerWritesUnder ws e := by
+  intro e he a kind writes x root
+  have ok := List.all_eq_true.mp h e he
+  simp [callerRead, kind, writes, root] at ok
+
+/-- The borrow keeps the frozen object alive at every machine of the call at
+which no step has written the caller's bindings. -/
+theorem kept_at {m : Machine SourcePt} (reach : Reaches program {} initial m)
+    (quiet : (stepEvents initial m).all callerRead = true) (live : storedHandlesLiveB m = true) :
+    FrozenBorrow.Order.Keeps m [] ([], 0) := by
+  obtain ⟨ls, chain⟩ := paths "r" "u64" (.ref frozenValue) List.mem_cons_self List.mem_cons_self
+    frozenValue (.inl List.mem_cons_self) ([], 0) rfl
+  exact ⟨ls, chain.retaining (c := program) reach (callerReads quiet)
+    (storedHandlesLive_of_storedHandlesLiveB live) fun _ _ => Iff.rfl⟩
+
+/-- The caller's binding holds the handle where the call starts. -/
+theorem kept : FrozenBorrow.Order.Keeps initial [] ([], 0) :=
+  kept_at (.refl _) (by decide +kernel) (by decide +kernel)
+
+/-- It still does after the row that reads the frozen number, so the route is
+there for a later read too. -/
+theorem kept_after : ∃ next, stepBy program {} initial [] = some next ∧
+    FrozenBorrow.Order.Keeps next [] ([], 0) := by
+  have all : (stepBy program {} initial []).any (fun m =>
+      (stepEvents initial m).all callerRead && storedHandlesLiveB m) = true := by decide +kernel
+  cases step : stepBy program {} initial [] with
+  | none => rw [step] at all; cases all
+  | some next =>
+    rw [step, Option.any_some, Bool.and_eq_true] at all
+    exact ⟨next, rfl, kept_at (.step _ _ _ (.strand []) step (.refl _)) all.1 all.2⟩
 
 open Kernel.RowPlaces
 

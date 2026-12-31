@@ -712,6 +712,7 @@ public import Whitefoot.ConcurrencyProof.BorrowCleanup
 public import Whitefoot.ConcurrencyProof.BorrowHome
 public import Whitefoot.ConcurrencyProof.BorrowLoan
 public import Whitefoot.ConcurrencyProof.BorrowEntry
+public import Whitefoot.ConcurrencyProof.EntryRoutes
 public import Whitefoot.ConcurrencyProof.BorrowOrder
 public import Whitefoot.ConcurrencyProof.BorrowCreation
 public import Whitefoot.ConcurrencyProof.BorrowLasting
@@ -1941,6 +1942,7 @@ public import Whitefoot.SafetyProof.Composition
 public import Whitefoot.SafetyProof.CallPrefix
 public import Whitefoot.SafetyProof.PrefixInduction
 public import Whitefoot.SafetyProof.FirstLayers
+public import Whitefoot.SafetyProof.EntryRetained
 public import Whitefoot.SafetyProof.RowDeliveries
 public import Whitefoot.SafetyProof.RaceInputs
 public import Whitefoot.SafetyProof.StatePath
