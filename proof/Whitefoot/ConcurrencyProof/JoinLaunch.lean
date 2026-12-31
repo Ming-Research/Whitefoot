@@ -2036,7 +2036,7 @@ theorem orderedHistory
   have frames : out.2 = column (childFrame f.origin) (m.counts f.origin).started es := by
     have eq := (ordered base f.origin site 0 es).2.2
     have count : (base.counts f.origin).started = (m.counts f.origin).started :=
-      congrArg Counts.started (preparedCount m t.id f.origin m.store [])
+      (congrArg Counts.started (preparedCount m t.id f.origin m.store [])).trans rfl
     rw [count] at eq
     exact eq
   refine ⟨out.1.originOf t.id, ?_⟩

@@ -160,9 +160,18 @@ theorem SourceSite.permittedFormation {base : SourceCodeK} {s : SourceSite} {f :
   have kept := (SourceSite.permittedKeeps (base := base) ok form fn p member).1
   unfold FnReads.keepsReferences at kept
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp kept).2 q inside
-  simpa [bind] using one
+  simp [bind] at one
+  exact one
 
 #print axioms SourceSite.permittedFormation
+
+private theorem guard_holds {p : Prop} [Decidable p] {u : Unit}
+    (h : (guard p : Option Unit) = some u) : p := by
+  by_cases hp : p
+  · exact hp
+  · have none_ : (guard p : Option Unit) = none := ite_eq_right hp
+    rw [none_] at h
+    cases h
 
 /-- Invert the actual list used by the wrapper. A delivery can be
 inside the region even though the declaration it delivers to is p. -/
@@ -174,16 +183,11 @@ theorem boundRefs_origin {f : SourceFn} {p : SPos} {names : List String} {x : St
   obtain ⟨listed, test⟩ := List.mem_filter.mp mem
   refine ⟨(Bool.and_eq_true_iff.mp test).2, ?_⟩
   obtain ⟨q, atQ, found⟩ := List.mem_filterMap.mp (List.mem_eraseDups.mp listed)
-  cases prefix : p.isPrefixOf q with
-  | false => simp [prefix] at found
-  | true =>
-    refine ⟨q, List.mem_filter.mpr ⟨atQ, prefix⟩, ?_⟩
-    cases binding : sourceBindingAt f q with
-    | none => simp [prefix, binding] at found
-    | some b =>
-      cases decl : b.declaration.all (· == p) with
-      | false => simp [prefix, binding, decl] at found
-      | true => exact ⟨b, binding, by simpa [prefix, binding, decl] using found, decl⟩
+  obtain ⟨_, below, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨b, binding, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, decl, found⟩ := Option.bind_eq_some_iff.mp found
+  exact ⟨q, List.mem_filter.mpr ⟨atQ, guard_holds below⟩, b, binding,
+    Option.some.inj found, guard_holds decl⟩
 
 /-- The value delivered by a nested give belongs to the declaration
 at the member boundary. A set has no declaration and cannot establish
@@ -206,7 +210,7 @@ theorem runMember_bound_source {fn : String} {f : SourceFn} {inside : Option Mem
     have same : d = p := by simpa [atDecl] using decl
     refine Or.inr ⟨congrArg some same, List.mem_filterMap.mpr
       ⟨q, (List.mem_filter.mp pos).1, ?_⟩⟩
-    simp [binding, atDecl, name]
+    simp [binding, atDecl, name, guard]
 
 #print axioms runMember_bound_source
 
@@ -236,7 +240,7 @@ theorem deliveryTypes_origin {f : SourceFn} {pos : SPos} {stmt : Tree}
       have binding : sourceBindingAt f pos = some ⟨name, some q, some e⟩ := by
         simp [sourceBindingAt, atPos, give, receiver, expr, same]
       refine ⟨q, x, e, receiver, same, binding, ?_, result.trans (congrArg some typed)⟩
-      exact List.mem_filterMap.mpr ⟨pos, listed, by simp [binding]⟩
+      exact List.mem_filterMap.mpr ⟨pos, listed, by simp [binding, guard]⟩
     · exact False.elim (unchanged after)
   · exact False.elim (unchanged after)
 
@@ -261,50 +265,6 @@ theorem readSource_selectedDeclaration (tree : Tree) (name : String) :
 
 #print axioms readSource_selectedDeclaration
 
-private theorem typeLookupMember {y : String} {t : MT} :
-    ∀ {xs : List (String × MT)}, xs.lookup y = some t → (y, t) ∈ xs
-  | [], h => by cases h
-  | (k, u) :: xs, h => by
-    rw [List.lookup_cons] at h
-    split at h
-    · rename_i same
-      cases h
-      have eq : y = k := eq_of_beq same
-      subst k
-      exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (typeLookupMember h)
-
-/-- Filtering the scope for the type reader preserves the source
-lookup when the declaration is typed or its spelling is unambiguous. -/
-private theorem scopedTypeLookup {acc : List (String × MT)} {y n : String} {t : MT}
-    {scope : List (String × String)} (found : scope.lookup y = some n)
-    (typed : (scope.filterMap fun (k, b) => (acc.lookup b).map (k, ·)).lookup y = some t) :
-    acc.lookup n = some t ∨
-      (acc.lookup n = none ∧ ∃ m, (y, m) ∈ scope ∧ m ≠ n ∧ acc.lookup m = some t) := by
-  induction scope with
-  | nil => cases found
-  | cons pair tail ih =>
-    obtain ⟨k, b⟩ := pair
-    by_cases same : y = k
-    · subst k
-      simp at found
-      subst b
-      cases entry : acc.lookup n with
-      | some u =>
-        simp [entry] at typed
-        exact Or.inl (by rw [typed])
-      | none =>
-        obtain ⟨⟨z, m⟩, mem, eq⟩ := List.mem_filterMap.mp (typeLookupMember typed)
-        obtain ⟨u, hit, pair⟩ := Option.map_eq_some_iff.mp eq
-        cases pair
-        exact Or.inr ⟨rfl, m, mem, fun e => by subst m; simp [entry] at hit, hit⟩
-    · simp [List.lookup_cons, same] at found
-      have rest : (tail.filterMap fun (k, b) => (acc.lookup b).map (k, ·)).lookup y = some t := by
-        cases h : acc.lookup b <;> simpa [h, same] using typed
-      rcases ih found rest with eq | ⟨missing, m, mem, ne, eq⟩
-      · exact Or.inl eq
-      · exact Or.inr ⟨missing, m, List.mem_cons_of_mem _ mem, ne, eq⟩
-
 /-- For a match through a reference, each type inserted for an
 arm binder is a reference to the selected field. This applies to both
 the statement and initializer forms. -/
@@ -317,19 +277,25 @@ theorem SiteTypes.throughBinding {d : SiteTypes} {prm : RowParams} {src : Source
     (inserted : (name, t) ∈ d.inside prm src fn env pos s) :
     ∃ u, t = .ref (.one u) := by
   unfold SiteTypes.inside at inserted
-  rw [if_neg (by simpa using stmt)] at inserted
+  rw [ite_eq_right (by simpa using stmt)] at inserted
   dsimp only at inserted
   split at inserted
   · cases inserted
   · obtain ⟨⟨arm, i⟩, _, mem⟩ := List.mem_flatMap.mp inserted
     obtain ⟨⟨field, x⟩, _, hit⟩ := List.mem_filterMap.mp mem
-    simp only [found, Option.bind_some, through, if_true] at hit
+    obtain ⟨e', atE, hit⟩ := Option.bind_eq_some_iff.mp hit
+    have same : e' = e := Option.some.inj (atE.symm.trans found)
+    subst same
     obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
     obtain ⟨_, _, hit⟩ := Option.bind_eq_some_iff.mp hit
     obtain ⟨⟨_, fieldTy⟩, _, hit⟩ := Option.bind_eq_some_iff.mp hit
+    obtain ⟨mode, atMode, hit⟩ := Option.bind_eq_some_iff.mp hit
+    have atMode : firstCaseRefOf fieldTy = some mode := (ite_eq_left through).symm.trans atMode
+    have last : mode = t := congrArg Prod.snd (Option.some.inj hit)
     cases fieldTy with
-    | owned u => exact ⟨u, (congrArg Prod.snd (Option.some.inj hit)).symm⟩
-    | ref _ | unread _ => cases hit
+    | owned u => exact ⟨u, last.symm.trans (Option.some.inj atMode).symm⟩
+    | ref k => exact absurd atMode (by simp [firstCaseRefOf])
+    | unread b => exact absurd atMode (by simp [firstCaseRefOf])
 
 #print axioms SiteTypes.throughBinding
 
@@ -348,8 +314,17 @@ private theorem scopedTypePresent {acc : List (String × MT)} {y n : String} {t 
       simp at found
       subst b
       simp [present]
-    · have rest : tail.lookup y = some n := by simpa [key] using found
-      cases entry : acc.lookup b <;> simpa [entry, key] using ih rest
+    · have miss : (y == k) = false := beq_eq_false_iff_ne.mpr key
+      have rest : tail.lookup y = some n := by
+        rw [List.lookup_cons, miss] at found
+        exact found
+      have last := ih rest
+      cases entry : acc.lookup b with
+      | none => simpa [entry] using last
+      | some u =>
+        simp [entry]
+        rw [List.lookup_cons, miss]
+        simpa using last
 
 /-- A direct alias in an initializer or delivery inherits the selected
 root's type in the fold prefix. This also covers a reference payload
@@ -407,55 +382,6 @@ theorem SiteTypes.deliveredAlias {d : SiteTypes} {prm : RowParams} {src : Source
 
 #print axioms SiteTypes.deliveredAlias
 
-/-- At a let or give, trace an owned type back through the two
-initializer forms admitted by isReference. A borrow cannot produce it.
-An alias must have read that very owned type in the earlier environment. -/
-theorem SiteTypes.ownedReferenceInput {d : SiteTypes} {prm : RowParams} {src : Source}
-    {caller : String} {acc : List (String × MT)} {f : SourceFn} {q : SPos}
-    {fuel : Nat} {e : Tree} {ty : Ty}
-    (input : (match e.kids with
-      | [.node "atom" [.node "borrow_expr" _]] => true
-      | [.node "atom" [.node "place" [.node "pbase" [.leaf y]]]] =>
-        ((scopeAt f q).lookup y.text).any fun n => isReference f fuel n
-      | _ => false) = true)
-    (owned : d.expr prm src caller
-      ((scopeAt f q).filterMap fun (k, b) => (acc.lookup b).map (k, ·)) e = some (.owned ty)) :
-    ∃ y n, (scopeAt f q).lookup y = some n ∧ isReference f fuel n = true ∧
-      (acc.lookup n = some (.owned ty) ∨
-        (acc.lookup n = none ∧ ∃ m, (y, m) ∈ scopeAt f q ∧ m ≠ n ∧ acc.lookup m = some (.owned ty))) := by
-  let env := (scopeAt f q).filterMap fun (k, b) => (acc.lookup b).map (k, ·)
-  have atom : ∀ ks, e.kids = [.node "atom" ks] →
-      atomTyWith d.base.field env (.node "atom" ks) = some (.owned ty) := by
-    intro ks shape
-    simpa only [SiteTypes.expr, instanceOf?, shape, exprTyWith] using owned
-  split at input
-  · rename_i args shape
-    have read := atom _ shape
-    cases args with
-    | nil => cases read
-    | cons a rest =>
-      cases rest with
-      | nil => cases read
-      | cons place tail =>
-        cases tail with
-        | nil =>
-          change ((placeTyWith d.base.field env place).bind fun t =>
-            match t with
-            | .owned u => some (MT.ref (RefKind.ofReferent u))
-            | .ref _ | .unread _ => none) = some (.owned ty) at read
-          cases h : placeTyWith d.base.field env place with
-          | none => rw [h] at read; cases read
-          | some t => rw [h] at read; cases t <;> cases read
-        | cons b more => cases read
-  · rename_i y shape
-    cases atName : (scopeAt f q).lookup y.text with
-    | none => simp [atName] at input
-    | some n =>
-      exact ⟨y.text, n, atName, by simpa [atName] using input, scopedTypeLookup (acc := acc) atName (atom _ shape)⟩
-  · contradiction
-
-#print axioms SiteTypes.ownedReferenceInput
-
 /-- A name on a permitted member's hand-back list that is not
 declared inside must have been classified as owned by the site table.
 This isolates the remaining type agreement obligation. -/
@@ -500,7 +426,7 @@ theorem SourceSite.noOuterRefDelivery {c : SiteCode} {pt : SourcePt} {s : Source
   intro bound
   obtain ⟨_, owned⟩ := SourceSite.outerBoundOwned allowed atSite form fn member bound outer
   rw [typed] at owned
-  contradiction
+  cases owned
 
 #print axioms SourceSite.noOuterRefDelivery
 
