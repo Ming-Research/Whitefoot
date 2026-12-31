@@ -828,15 +828,6 @@ theorem refValid_extend_completion {R : Root} {ts : List Place} {base : RefSuppo
       (Creation.valid_push hl hv e same (fun ev hev => by rw [none'] at hev; cases hev)
         (Creation.completes_away away))
 
-theorem lastBind_of_valid {t : History} {R : Root} (hv : refValid t R = true) :
-    ∃ i ts base, lastBind t R = some (i, ts, base) := by
-  unfold refValid refValidWith at hv
-  cases hb : lastBind t R with
-  | none => simp [hb] at hv
-  | some x =>
-    obtain ⟨i, ts, base⟩ := x
-    exact ⟨i, ts, base, rfl⟩
-
 /-! ## A frame agrees after a root it does not read is consumed -/
 
 section FrameLemma

@@ -886,6 +886,7 @@ public import Whitefoot.WaitingForm
 public import Whitefoot.FirstCaseBodies
 public import Whitefoot.Interface.Deref
 public import Whitefoot.Interface.Relations
+public import Whitefoot.Interface.PushedEvents
 public import Whitefoot.Interface.Constructs
 public import Whitefoot.OwnStatements
 public import Whitefoot.StatementHeaders

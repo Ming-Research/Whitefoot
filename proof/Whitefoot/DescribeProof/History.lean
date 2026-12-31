@@ -36,17 +36,6 @@ section Trace
 
 variable {t : History} {r : Root} {e : Event}
 
-theorem valid_before (same : lastBind (t.push e) r = lastBind t r) (valid : refValid (t.push e) r = true) :
-    refValid t r = true := by
-  obtain ⟨i, ts, base, last⟩ := ConsumeKeeps.lastBind_of_valid valid
-  rw [same] at last
-  simp only [refValid, refValidWith, same, last, List.all_eq_true, List.mem_filter, List.mem_range,
-    Array.size_push] at valid ⊢
-  intro k hk
-  have old := valid k ⟨Nat.lt_succ_of_lt hk.1, hk.2⟩
-  rw [Creation.get_old t e hk.1] at old
-  exact old
-
 /-- A change of the store leaves a reference valid that was and that it does
 not end. -/
 theorem valid_after_change {held : Held} {ev : InvEv Place Root}

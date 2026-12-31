@@ -141,12 +141,16 @@ The parts of a divided file, and the slow part's place in it:
 | Fixtures/DescriptorPrograms | `Programs`; the slow proof in the file itself |
 | Fixtures/MemberProbe | `Programs`; the two long runs in the file itself |
 | OwnProofs/Interface | the obligations for each kind of step in `OwnProofs/StepObligations` |
+| RowCreate, ConsumeKeeps, RowLastBinding, OtherSteps, DescribeProof/History | the lemmas on what one more event changes of a history, from all five, in `Interface/PushedEvents` |
 
 Every importer names the part it uses. So do the importers of
 `DescribeStatements` and `RowActsStatements`; only the root still imports the two
 lists. `StateCode`, `OwnStatements`, `RowProgress`, `CutRowChecks`,
-`Fixtures/EntryArguments` and `Fixtures/ReadingProbe` each lost one import they did not use, and the files
-below them import what they had through it.
+`Fixtures/EntryArguments` and `Fixtures/ReadingProbe` each lost one import they
+did not use, and the files below them import what they had through it.
+`ValidityDigestProof` used only the lemmas now in `PushedEvents`, and through its
+import of `DescribeProof/History` the chapters' setting depended on the
+obligations of the steps. It no longer does.
 
 ### The weights of the parts
 
@@ -156,6 +160,7 @@ twice, in one hosted job
 the shorter time counts. A part weighs the whole file's recorded seconds times
 its own time over the whole file's. `lean-import-times-divided.txt` holds the
 result, which takes the place of the first file's lines for the same modules.
+`PushedEvents`, 200 lines of quick lemmas, was not timed and weighs the least, 1 s.
 
 | File | Recorded (s) | Alone (s) | Parts alone (s) |
 | --- | ---: | ---: | --- |
@@ -167,8 +172,8 @@ result, which takes the place of the first file's lines for the same modules.
 
 ### The longest chain
 
-It is 701.3 s before, on `56e1eb489a` and on the main `ffec8784b2` that the
-division starts from, and 531.3 s after. It now runs through `RowReasons` and
+It is 701.3 s before, on `56e1eb489a` and on main `d91b06f8f1`, which the divided
+tree contains, and 531.3 s after. It now runs through `RowReasons` and
 `DescriptorPrograms` to `Review2424Third`. Without the division of `MemberProbe`
 the chain would run through `MemberProbe` and `NestedSites`, 541.6 s. The next
 chain ends in `SiteCertificates`, one `#eval`, at 530.4 s, so dividing more
@@ -179,32 +184,34 @@ limits given with the method, not a measured build.
 
 ### The reach
 
-Before is main `ffec8784b2`, which has five modules more than the tree of the tables above.
+Before is main `d91b06f8f1`, which has 90 modules more than the tree of the
+tables above.
 
 | Module | Before | After |
 | --- | ---: | ---: |
-| StateCode | 2,971 | 2,976 |
-| Realizes | 3,410 | 3,270 |
-| Rows | 3,084 | 2,513 |
-| State | 2,990 | 2,995 |
-| OwnProofs/StackOrder | 2,166 | 2,158 |
-| OwnProofs/Interface | 2,658 | 2,656, and StepObligations 1,319 |
-| RowReasons | 1,459 | Defs 1,360, Sites 1,336, Operands 946, Rows 945, itself 944 |
+| StateCode | 3,056 | 3,060 |
+| Realizes | 3,495 | 3,353 |
+| Rows | 3,168 | 2,596 |
+| State | 3,075 | 3,079 |
+| OwnProofs/StackOrder | 2,251 | 2,215 |
+| OwnProofs/Interface | 2,743 | 2,732, and StepObligations 1,304 |
+| RowReasons | 1,542 | Defs 1,443, Sites 1,419, Operands 1,016, Rows 1,015, itself 1,014 |
 | ReadProgram/Parallel | 58 | Defs 60, itself 44, Entry 4 |
 | Fixtures/DescriptorPrograms | 11 | Programs 12, itself 5 |
 | Fixtures/MemberProbe | 41 | Programs 42, itself 3 |
-| DescribeStatements/Headers | 1,366 | 711 |
-| DescribeStatements/StartedCalls | 1,364 | 798 |
-| DescribeStatements/ClauseReads | 1,246 | 672 |
-| DescribeStatements/Entries | 1,245 | 598 |
-| DescribeStatements/Sites | 1,245 | 608 |
-| DescribeStatements/Objects | 1,245 | 653 |
-| RowActsStatements/Storage | 1,182 | 656 |
-| RowActsStatements/Forms | 1,182 | 684 |
-| RowActsStatements/WriteComposition | 1,179 | 160 |
+| DescribeProof/History | 1,196 | 1,093 |
+| DescribeStatements/Headers | 1,446 | 777 |
+| DescribeStatements/StartedCalls | 1,444 | 866 |
+| DescribeStatements/ClauseReads | 1,325 | 738 |
+| DescribeStatements/Entries | 1,324 | 664 |
+| DescribeStatements/Sites | 1,324 | 674 |
+| DescribeStatements/Objects | 1,324 | 719 |
+| RowActsStatements/Storage | 1,268 | 722 |
+| RowActsStatements/Forms | 1,271 | 756 |
+| RowActsStatements/WriteComposition | 1,265 | 160 |
 | SafetyPremises | 11 | 11 |
 
-StateCode and State reach five modules more because the divided files count
+StateCode and State reach four modules more because the new files count
 separately.
 
 ### Nothing but the place changed

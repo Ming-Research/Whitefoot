@@ -55,21 +55,11 @@ section Order
 
 variable {t : History} {r : Root} {i : Nat} {ts : List Place} {base : RefSupport} {e : Event}
 
-/-- The event puts no reference into a root. -/
-def Unbinding (e : Event) : Prop := ∀ r ts b, e.kind ≠ .refBind r ts b
-
 /-- The event does not end a reference of root `r` to the places `ts`. -/
 def Spares (r : Root) (ts : List Place) (base : RefSupport) (e : Event) : Prop :=
   ∀ ev, invEvOf (fun _ => none) e = some ev →
     ts.any (invalidates machineRel ev) = false ∧ base.endedBy ev = false ∧
       (match ev with | .scopeEnd rs => rs.contains r | _ => false) = false
-
-theorem last_unbinding (quiet : Unbinding e) : lastBind (t.push e) r = lastBind t r := by
-  rw [Creation.last_push]
-  split
-  · rename_i q us b kind
-    exact (quiet q us b kind).elim
-  · rfl
 
 theorem last_quiet : ∀ (new : List Event) (t : History), (∀ e ∈ new, Unbinding e) →
     lastBind (t ++ new.toArray) r = lastBind t r
