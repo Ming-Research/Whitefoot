@@ -285,7 +285,7 @@ private theorem nextRow {e : Env}
 private theorem savedRow
     (path : FollowedRuns c env (Machine.beginning? y (y, 0)) (fun _ => True)
       (Machine.start c) (fun _ => none) m tab)
-    (b : Begun) (hit : tab s = some b) : CalleeRows.Ran c y (y, 0) b := by
+    (b : Kernel.Begun) (hit : tab s = some b) : CalleeRows.Ran c y (y, 0) b := by
   have h := CalleeRows.saved path s
   rw [hit] at h
   rcases h.witness with ⟨_, bad⟩ | ⟨w, eq, ran, _⟩

@@ -1884,6 +1884,7 @@ public import Whitefoot.ReferenceWrites
 public import Whitefoot.ReferenceOuter
 public import Whitefoot.ReferenceHeaderHistory
 public import Whitefoot.StatementCover
+public import Whitefoot.MemberVisit
 public import Whitefoot.CalleeCover
 public import Whitefoot.CalleeSelection
 public import Whitefoot.IndependentOperand

@@ -91,9 +91,10 @@ theorem through {t star : Tok} {step : Tree} {r : String} {n : Nat}
     | some caller =>
       cases caller with
       | member w =>
-        rw [MemberAt.operand]
-        apply congrArg (Row.read _)
-        funext h
+        show Row.read (w.place act (.binding act r))
+            (fun h => w.operand act (Varied.through (fun p => .read p finish) h)) =
+          Row.read (w.place act (.binding act r)) (Varied.through fun p => .read (w.place act p) finish)
+        refine congrArg (Row.read (w.place act (.binding act r))) (funext fun h => ?_)
         cases h <;> rfl
       | _ => rfl
   rw [row, execRow] at ran
@@ -150,20 +151,46 @@ theorem independent_of_operand (mem : atom ∈ x.operandsAt p t) :
   obtain ⟨i, σ, entry, _, _, _, _, bound, state, acc, _, _, _, _, clean⟩ := operand_source mem
   exact ⟨i, σ, entry, bound, state, acc, clean⟩
 
+/-- An expression that calls no function is tested as a whole, at each
+place it evaluates. -/
+private theorem whole_excludes {i : Nat} {σ : HeldState} {e node : Tree} {d : ResolvedPlace}
+    (whole : ∀ ck name, e = .node "expr" [.node "call" ck] →
+      resolveCall x.prm x.src (.node "call" ck) ≠ .function name)
+    (clean : x.independent i σ p e = true)
+    (atNode : node ∈ ownNodes true ((e.tokens.length + 1) * 128) e)
+    (place : node.prod = "place") (target : some d ∈ x.placesAt p node true) :
+    x.cellOf d ≠ some i := by
+  have single : ∀ test : Tree → Bool, [e].all test = true → test e = true := by
+    intro test h
+    simpa only [List.all_cons, List.all_nil, Bool.and_true] using h
+  have test : (((x.namedIn p e).all fun y => σ.held y == .clean && (x.through || x.cells[i]? != some y)) &&
+      (ownNodes true ((e.tokens.length + 1) * 128) e).all fun n =>
+        n.prod != "place" || (!(x.placesAt p n true).isEmpty &&
+          (x.placesAt p n true).all fun target =>
+            target.any fun q => x.heldBy i σ q.place.root == .clean)) = true := by
+    unfold MemberCtx.independent at clean
+    dsimp only at clean
+    split at clean
+    · split at clean
+      · rename_i call
+        exact absurd call (whole _ _ rfl)
+      · exact single _ clean
+    · exact single _ clean
+  have hit := List.all_eq_true.mp (Bool.and_eq_true_iff.mp test).2 node atNode
+  simp only [place, bne_self_eq_false, Bool.false_or] at hit
+  have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hit).2 (some d) target
+  intro cell
+  have same : x.isCell d.place.root = some i := cell
+  simp [MemberCtx.heldBy, same] at checked
+
 /-- Independence checks every evaluated place of the atom, including
 the places used to compute its subscripts. Preserve the cell index. -/
 theorem excludes_cell {i : Nat} {σ : HeldState} {kids : List Tree} {node : Tree} {d : ResolvedPlace}
     (clean : x.independent i σ p (.node "atom" kids) = true)
     (atNode : node ∈ ownNodes true (((Tree.node "atom" kids).tokens.length + 1) * 128) (.node "atom" kids))
     (place : node.prod = "place") (target : some d ∈ x.placesAt p node true) :
-    x.cellOf d ≠ some i := by
-  simp only [MemberCtx.independent, List.all_cons, List.all_nil, Bool.and_true] at clean
-  have test := List.all_eq_true.mp (Bool.and_eq_true_iff.mp clean).2 node atNode
-  simp only [place, bne_self_eq_false, Bool.false_or] at test
-  have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp test).2 (some d) target
-  intro cell
-  have same : x.isCell d.place.root = some i := cell
-  simp [MemberCtx.heldBy, same] at checked
+    x.cellOf d ≠ some i :=
+  whole_excludes (fun _ _ shape => by simp at shape) clean atNode place target
 
 /-- A misuse contributes a read which no retelling can mark as an
 old value. This uses the derived site's judgment even in source order. -/
@@ -251,30 +278,9 @@ private theorem binary_excludes {i : Nat} {σ : HeldState} {e node : Tree}
     (atNode : node ∈ ownNodes true ((e.tokens.length + 1) * 128) e)
     (place : node.prod = "place") (target : some d ∈ x.placesAt p node true) :
     x.cellOf d ≠ some i := by
-  have whole : (match e with
-      | .node "expr" [.node "call" ck] =>
-        match resolveCall x.prm x.src (.node "call" ck) with
-        | .function _ => x.evaluatedKids p ck
-        | _ => [e]
-      | _ => [e]) = [e] := by
-    split
-    · rename_i ck eq
-      split
-      · rename_i _ call
-        rw [eq] at binary
-        simp only [binaryRow?, Tree.kids, call] at binary
-        cases binary
-      · rfl
-    · rfl
-  unfold MemberCtx.independent at clean
-  rw [whole] at clean
-  have test := List.all_eq_true.mp clean e List.mem_cons_self
-  have hit := List.all_eq_true.mp (Bool.and_eq_true_iff.mp test).2 node atNode
-  simp only [place, bne_self_eq_false, Bool.false_or] at hit
-  have checked := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hit).2 (some d) target
-  intro cell
-  have same : x.isCell d.place.root = some i := cell
-  simp [MemberCtx.heldBy, same] at checked
+  refine whole_excludes (fun ck name shape call => ?_) clean atNode place target
+  rw [shape] at binary
+  simp [binaryRow?, Tree.kids, call] at binary
 
 /-- A selected binary row cannot have been recognized as a mark or
 as a copy of a single atom. The result branch therefore applies to
@@ -406,9 +412,8 @@ private theorem binary_below {node a e : Tree} {z : String × Tree × Tree}
     · cases binary
   · cases binary
 
-open DescribeProof.RootTypes (Each Derived)
-
-private theorem assigned_expr {r : SRoot} {e : Tree} (formed : Each Derived t)
+private theorem assigned_expr {r : SRoot} {e : Tree}
+    (formed : DescribeProof.RootTypes.Each DescribeProof.RootTypes.Derived t)
     (dest : x.assigned? p t = some (r, e)) :
     e.prod = "expr" ∧ e.size ≤ (e.tokens.length + 1) * 128 := by
   have bound : ∀ u, DeliveryProof.Bnd u → u.size ≤ (u.tokens.length + 1) * 128 := by
@@ -418,16 +423,14 @@ private theorem assigned_expr {r : SRoot} {e : Tree} (formed : Each Derived t)
     omega
   unfold MemberCtx.assigned? at dest
   split at dest
-  · rename_i shape
-    rw [shape] at formed
-    obtain ⟨v, found, got⟩ := Option.bind_eq_some_iff.mp dest
+  · obtain ⟨v, found, got⟩ := Option.bind_eq_some_iff.mp dest
     obtain ⟨root, _, eq⟩ := Option.map_eq_some_iff.mp got
     cases eq
-    exact ⟨eq_of_beq (List.find?_some found), bound _ (formed.self.bounded _
+    exact ⟨DescribeProof.RootTypes.found_prod found, bound _ (formed.self.bounded _
       (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_of_find?_eq_some found))))⟩
-  · rename_i rhs last shape
-    rw [shape] at formed
-    have inner : Each Derived (.node "ordinary_let_rhs" [rhs, .leaf last]) :=
+  · rename_i rhs last
+    have inner : DescribeProof.RootTypes.Each DescribeProof.RootTypes.Derived
+        (.node "ordinary_let_rhs" [rhs, .leaf last]) :=
       formed.kid (by simp [Tree.kids])
     split at dest
     · split at dest

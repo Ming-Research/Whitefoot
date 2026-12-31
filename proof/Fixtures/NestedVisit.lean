@@ -238,21 +238,21 @@ theorem Forced.compare {u b d v : Machine SourcePt} {src : StepSource}
 After the launch other strands can interleave freely. -/
 theorem unique_outer {b after d : Machine SourcePt} {st : Strand SourcePt}
     {f g : Frame SourcePt} {entries cells next}
-    (prefix : Forced c env (Machine.start c) b)
+    (lead : Forced c env (Machine.start c) b)
     (site : AtSite c b st f entries cells next)
     (edge : stepAt c env b (.strand st.id) = some after)
     (only : ∀ src w, stepAt c env b src = some w → w = after)
     (origin : f.origin = k.origin) (count : (b.counts k.origin).sites = k.site)
     (launch : Launched c env last k.origin k.site d g) : d = b ∧ g = f := by
   obtain ⟨actor, _, _, _, post, there, issued, _⟩ := launch.passed
-  rcases prefix.compare launch.reached issued with before | laterPath
+  rcases lead.compare launch.reached issued with before | laterPath
   · have le := CallProof.sites_rise before k.origin
     rw [(LaunchViews.launch_recorded there issued).sites, launch.origin, if_pos rfl,
       launch.count, count] at le
     omega
   · cases laterPath with
     | refl =>
-      exact ⟨rfl, (LaunchViews.atSite_unique prefix.reached there site
+      exact ⟨rfl, (LaunchViews.atSite_unique lead.reached there site
         (launch.origin.trans origin.symm)).2⟩
     | step _ u _ src first tail =>
       have le := CallProof.sites_rise tail k.origin
@@ -264,7 +264,7 @@ theorem unique_outer {b after d : Machine SourcePt} {st : Strand SourcePt}
 conclusion still excludes all eligible launches and all ledgers. -/
 theorem closed_of_outer {b after : Machine SourcePt} {st : Strand SourcePt}
     {f : Frame SourcePt} {entries cells next}
-    (prefix : Forced c env (Machine.start c) b)
+    (lead : Forced c env (Machine.start c) b)
     (site : AtSite c b st f entries cells next)
     (edge : stepAt c env b (.strand st.id) = some after)
     (only : ∀ src w, stepAt c env b src = some w → w = after)
@@ -274,7 +274,7 @@ theorem closed_of_outer {b after : Machine SourcePt} {st : Strand SourcePt}
     ClosedBeforePut c env last k := by
   apply closed_of_launches
   intro d g launch actor _ _ _ post _ issued
-  obtain ⟨rfl, rfl⟩ := unique_outer (k := k) prefix site edge only origin count launch
+  obtain ⟨rfl, rfl⟩ := unique_outer (k := k) lead site edge only origin count launch
   rw [only _ _ issued]
   exact ⟨fuel, probe⟩
 
@@ -288,8 +288,8 @@ theorem closed_of_firstBatch {b after : Machine SourcePt} {st : Strand SourcePt}
     (origin : f.origin = k.origin) (count : (b.counts k.origin).sites = k.site)
     (probe : soloProbe c env (f.origin ++ [(b.counts f.origin).started + k.index]) fuel after = some false) :
     ClosedBeforePut c env last k := by
-  obtain ⟨prefix, _, only, _⟩ := firstBatch_sound batch
-  exact closed_of_outer prefix site edge only origin count probe
+  obtain ⟨lead, _, only, _⟩ := firstBatch_sound batch
+  exact closed_of_outer lead site edge only origin count probe
 
 #print axioms closed_of_firstBatch
 #print axioms unique_outer
@@ -416,7 +416,7 @@ structure ChildStart (c : Started SiteCode) (env : Env) (before birth : Machine 
   born : MemberStarts c env before g i z birth
   outer : (y, k) ∈ birth.members
   under : y <+: z
-  prefix : ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) birth initial
+  lead : ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) birth initial
 
 theorem childStart {st : Strand SourcePt} {entries cells next} {child : MemberKey}
     (reach : Reaches c env (Machine.start c) before)
@@ -445,7 +445,7 @@ theorem ChildStart.ordinary (b : ChildStart c env before birth g i y z k initial
     ¬ StatementsCovered c env (launchDenotes (siteReading c env)) := by
   obtain ⟨st, _, _, edge⟩ := b.born.launch
   have reached := b.reach.tail (s := .strand st.id) edge
-  obtain ⟨path, history⟩ := replay_from (c := c) (who := fun _ => True) (fun _ _ => trivial) ran _ _ b.prefix
+  obtain ⟨path, history⟩ := replay_from (c := c) (who := fun _ => True) (fun _ _ => trivial) ran _ _ b.lead
   exact w.run history free (members_of_reaches reached path b.outer) step closed
 
 /-- An isolated continuation is checked with the same starting
@@ -457,7 +457,7 @@ theorem ChildStart.isolated (b : ChildStart c env before birth g i y z k initial
     (step : stepBy c env.solo m z = some post) (closed : ClosedBeforePut c env birth k) :
     ¬ StatementsCovered c env (launchDenotes (siteReading c env)) := by
   have solo := (replay_sound (c := c) (who := (· = z)) allowed ran).2
-  exact w.alone b.reach free b.born b.outer b.under b.prefix solo step closed
+  exact w.alone b.reach free b.born b.outer b.under b.lead solo step closed
 
 #print axioms childStart
 #print axioms ChildStart.ordinary
@@ -596,7 +596,7 @@ def advance (c : Started SiteCode) (env : Env) (y : StrandId) (q : SitePlace) :
   | n + 1, u, seen, L => do
     let v ← stepBy c env.solo u y
     advance c env y q n v (seenAt y q.fn q.offsets v seen)
-      (L.step c.code.base.params c.code.base.source u (.strand y) v)
+      (L.step c.code u (.strand y) v)
 
 theorem advance_sound {birth u : Machine SourcePt} {q : SitePlace}
     {initial L result : Ledger} {seen final : List (Option Nat)}
@@ -623,7 +623,7 @@ theorem returningValue {b birth : Machine SourcePt} {f g : Frame SourcePt}
     {L : Ledger} {st : Strand SourcePt}
     (born : MemberStarts c env b f i y birth)
     (steps : advance c env y q n birth (seenAt y q.fn q.offsets birth [])
-      ((ledgerAt c env b).step c.code.base.params c.code.base.source b (.strand f.act.1) birth) =
+      ((ledgerAt c env b).step c.code b (.strand f.act.1) birth) =
         some (m, seen, L))
     (head : rowFrame? m (.strand y) = some g)
     (fn : g.point.fn = q.fn) (pos : g.point.pos = q.here) (phase : g.point.phase = 0)
@@ -642,7 +642,7 @@ theorem returningIndices {b birth : Machine SourcePt} {f g : Frame SourcePt}
     {i : Nat} {q : SitePlace} {v : Valuation} {seen : List (Option Nat)} {L : Ledger}
     (born : MemberStarts c env b f i y birth)
     (steps : advance c env y q n birth (seenAt y q.fn q.offsets birth [])
-      ((ledgerAt c env b).step c.code.base.params c.code.base.source b (.strand f.act.1) birth) =
+      ((ledgerAt c env b).step c.code b (.strand f.act.1) birth) =
         some (m, seen, L))
     (fn : q.fn = "main") (pos : q.here = later)
     (head : rowFrame? m (.strand y) = some g)
