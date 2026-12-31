@@ -2108,7 +2108,8 @@ platform implementations and the emitter sites that reach it:
 | `wf_floor.c`, `wf_floor_windows.c`, diagnostic calls in `emitter/floor.rs` and `emitter.rs` | Stack/heap exhaustion records and diagnostics carry native counters or byte messages, never a source enum. `malloc`/`free` only allocate/release raw storage; emitted box, array, run and segment initialization owns the live values. |
 | Root `floor_probe.c`, `ordinary_values_probe.c`, `concurrent_map_test.c`; `completion/*probe.c`, `completion/harness.c`, `completion/shared_object_test.c`; `sched/*probe.c`, `sched/smoke.c`, `sched/grant_observer.c`; `backend/tests/*.c` | Test/probe consumers of the preceding ABIs, not additional production value producers. Their independently linked source values use the bodyless-signature boundary; no test name or probe switches layout selection. |
 
-Regression coverage is in `compiler/src/backend/tests/match_dispatch.rs`:
+Regression coverage is in
+`compiler/src/backend/tests/match_dispatch/handler_words.rs`:
 checked addition, checked conversion, checked absolute value and checked
 division each produce successful and failing results consumed by a split
 Result loop, require both arm-address stores, require the handler-word ledger

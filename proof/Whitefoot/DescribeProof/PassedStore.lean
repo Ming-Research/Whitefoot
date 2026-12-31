@@ -194,7 +194,7 @@ theorem passed_store {m : Machine SourcePt} (h : RunsAt w permits src env start 
     Realized.run_running.mpr ⟨h.reaches, live, found, pending, mode, rest, stack⟩
   have row : (w.realized src env start received).run.result m strand f =
       .ok store events (.call pt args dests resume) := ran
-  obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of owned running row
+  obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of_outside owned running row
   let d : RowDone (Started SiteCode) SourcePt R.BodyTy := SharesKept.contextOf owned agreed running stack row at'
   obtain ⟨_, fa, cb, _, _, enter, body, _⟩ := rowCallArguments d rfl
   have eq : fa = i := (Prod.mk.inj (Option.some.inj (enter.symm.trans node))).1

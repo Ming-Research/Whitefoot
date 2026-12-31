@@ -2958,6 +2958,72 @@ done
 cd "$work/checkout"
 }
 
+past_cases() {
+# Past a failed module (.github/proof-past.sh): the errors of a module that imports it
+# are printed, those the check showed and those of a proof that rests on a
+# failed one are not, and the build directory is left as it was.
+PATH=$with_sudo
+if [ "$(uname -s)" = Linux ] && sudo -n true 2>/dev/null; then
+    past=$work/past
+    mkdir -p "$past/real/bin" "$past/bin" "$past/logs" "$past/tmp" "$past/checkout/proof/.lake/build" "$past/checkout/proof/Fixtures"
+    : > "$past/checkout/proof/Fixtures/Case.lean"
+    printf 'proof-build-cached 1\nproof-runs 3\n' > "$past/logs/stages"
+    echo 'error: Whitefoot/Low.lean:1:0: unsolved' > "$past/logs/proof-build-cached.log"
+    printf '#!/bin/sh\necho "%s"\n' "$past/real/bin/lean" > "$past/bin/elan"
+    cat > "$past/real/bin/lean" <<'LEAN'
+#!/usr/bin/env bash
+[ "$1" != --run ] || { echo past > .lake/build/written; exit 0; }
+case $1 in
+    Whitefoot/Low.lean) said=unsolved ;;
+    Whitefoot/High.lean) said='type mismatch' ;;
+    Whitefoot/Axioms.lean) said='High depends on axioms: [sorryAx]' ;;
+    Fixtures/Case.lean) echo '{"severity":"information","data":"fine"}'; exit 0 ;;
+esac
+echo "{\"severity\":\"error\",\"fileName\":\"$1\",\"pos\":{\"line\":4,\"column\":2},\"data\":\"$said\"}"
+exit 1
+LEAN
+    cat > "$past/real/bin/lake" <<'LAKE'
+#!/usr/bin/env bash
+[ "$*" = 'build +Whitefoot:olean +Fixtures.Case:olean' ] || { echo "asked: $*"; exit 2; }
+for file in Whitefoot/Low Whitefoot/High Whitefoot/Axioms Fixtures/Case; do
+    "$(dirname "$0")/lean" $file.lean --setup x > /dev/null || exit 1
+done
+[ -z "${FAKE_PAST_LATE:-}" ] || { setsid bash -c 'sleep 2; echo late > .lake/build/late' & sleep 9; }
+[ -z "${FAKE_PAST_LEFT:-}" ] || { echo "✖ [2/3] Building $FAKE_PAST_LEFT (1s)"; exit 1; }
+LAKE
+    chmod +x "$past/bin/elan" "$past/real/bin/lean" "$past/real/bin/lake"
+    past_failed() {
+        local set=()
+        while [[ "${1:-}" == [A-Z]*=* ]]; do set+=("$1"); shift; done
+        (cd "$past/checkout" && env "${set[@]}" RUNNER_TEMP="$past/tmp" PATH="$past/bin:$PATH" bash "$(dirname "$script")/proof-past.sh" "$past/logs" "$@")
+    }
+    said=$(past_failed A=1) || fail 'going on past a failed module changes the verdict'
+    [ "$said" = '
+proof-past: compiling on past the modules that failed
+proof-past: 1 more errors in 1 modules that import a failed one; some may only follow from the errors above
+error: Whitefoot/High.lean:4:2: type mismatch' ] || fail "the errors past a failed module: $said"
+    [ -z "$(ls "$past/tmp")" ] || fail 'going on past a failed module leaves its files'
+    [ ! -e "$past/checkout/proof/.lake/build/written" ] || fail 'a file written past a failed module is left in the build directory'
+    past_failed FAKE_PAST_LEFT=Whitefoot.Top | grep -qx 'proof-past: not compiled, nor what imports them: Whitefoot.Top' \
+        || fail 'a module that could not be compiled past a failed one is not named'
+    # A build stopped at its limit leaves no process that writes later.
+    past_failed FAKE_PAST_LATE=1 WHITEFOOT_PROOF_PAST_SECONDS=1 | grep -qx 'proof-past: stopped at its time limit; modules it did not reach may have more' \
+        || fail 'going on past a failed module does not say that it was stopped'
+    sleep 1.5
+    [ -z "$(find "$past/checkout/proof/.lake/build" "$past/tmp" -mindepth 1)" ] || fail 'a stopped build past a failed module left a file or a mount'
+    # After a divided build the errors shown are those of the parts' logs.
+    echo 'proof-build-parts 1' > "$past/logs/stages"
+    echo 'error: Whitefoot/High.lean:4:2: type mismatch' > "$past/part.log"
+    past_failed A=1 "$past/logs/proof-build-cached.log" "$past/part.log" "$past/none.log" | grep -qx 'proof-past: no more errors in the modules compiled' \
+        || fail 'errors the parts showed are shown again past a failed module'
+    echo 'proof-theorems 1' > "$past/logs/stages"
+    [ -z "$(past_failed A=1)" ] || fail 'a check whose build passed goes on past a failed module'
+else
+    [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || [ "$(uname -s)" != Linux ] || fail 'a hosted runner cannot mount'
+    echo 'test-proof-check: past a failed module is skipped: the host is not Linux with sudo'
+fi
+}
+
 memory_cases() {
 # The memory limit of each stage. Where the host can give it (Linux with
 # cgroup v2, the memory controller enabled for the root's children and sudo
@@ -3157,7 +3223,7 @@ run_cases() {
 
 pending=
 for cases in join_cases timing_cases stage_cases history_cases sweep_cases restored_cases unfinished_cases \
-             split_cases room_cases cold_cases failure_cases part_cases memory_cases; do
+             split_cases room_cases cold_cases failure_cases part_cases past_cases memory_cases; do
     run_cases "$cases" &
     pending="$pending $!:$cases"
 done

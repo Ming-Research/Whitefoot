@@ -150,9 +150,7 @@ theorem suspendedFramesAgree : SuspendedFramesAgree := by
   have hi := Realized.ins_of_stateAt body state
   have pass := (Joins.final_pass reach.1.1 reach.1.2.1 body).choose_spec
   have inside : j < b.nodes.length := by
-    obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
-    rw [point] at point'
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj point')
+    have hz := realizes_at_node reach.1 run point
     have exec := res
     unfold Realized.result at exec
     rw [exec] at hz

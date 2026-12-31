@@ -487,3 +487,37 @@ fn contradictory_conditions_do_not_remove_structural_ownership_edges() {
         }
     }
 }
+
+/// A description in a type cannot be written in a release call [DIAG-5].
+pub(super) fn long_join() -> &'static RepairPair {
+    static PAIR: std::sync::OnceLock<RepairPair> = std::sync::OnceLock::new();
+    PAIR.get_or_init(|| {
+        let mut ty = "u8".to_owned();
+        for _ in 0..7 {
+            ty = format!("Pair<{ty}, {ty}>");
+        }
+        assert!(ty.len() > 1000);
+        let source = |body: &[u8]| -> &'static [u8] {
+            let body = std::str::from_utf8(body).unwrap().replace("Box<u8>", &format!("Box<{ty}>"));
+            let text = format!("struct Pair<A: copy, B: copy> {{\n  left: A;\n  right: B;\n}}\n\n{body}");
+            Box::leak(text.into_boxed_str()).as_bytes()
+        };
+        let neither = std::str::from_utf8(JOIN_REJECTED).unwrap()
+            .replace("  if flag {\n    let released_pool = move pool;\n  }\n", "");
+        RepairPair {
+            name: "writer-long-join.wf",
+            rejected: source(JOIN_REJECTED),
+            rule: "LIV-1",
+            sentences: &[
+                "\n  live_predecessor: the implicit false edge of this `if` (no `else` is written)\n",
+                "\n  dead_predecessor: the `if` branch\n",
+                "\n  mechanical_fix: every predecessor of a join agrees on a binding's live-or-dead status: consume it on every predecessor, on none, or commit a value back into it before the predecessor that consumed it reaches the join\n",
+            ],
+            repaired: Box::leak(Box::new([
+                source(JOIN_REPAIRED[0]),
+                source(neither.as_bytes()),
+                source(JOIN_REPAIRED[2]),
+            ])),
+        }
+    })
+}

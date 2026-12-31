@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Whitefoot.ConcurrencyProof.SourceStarts
 import Whitefoot.ConcurrencyProof.CellTargetAccess
 import Whitefoot.StateProof.Basics
