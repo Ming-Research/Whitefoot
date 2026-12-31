@@ -47,8 +47,9 @@ theorem locate {R : Reader} {w : Witness R} {src : SourceProgram} {env : Env}
   · obtain ⟨t, look, _, _, _, rest, frames⟩ := ready.2
     have eq := Option.some.inj (look.symm.trans found)
     subst t
+    have arrival := MemberEntry.atArrival (c := R.started src start received) run ready found path
     exact ⟨st, f, rest, found, frames, source st f rest found frames,
-      .inl ⟨ready, out, es, path, MemberEntry.atArrival run ready found path⟩⟩
+      .inl ⟨ready, out, es, path, arrival⟩⟩
   · obtain ⟨f, rest, row, frames, site, prefix_⟩ :=
       waiting (run.started (Nat.le_refl p)) found mode owner path
     exact ⟨st, f, rest, found, frames, source st f rest found frames,
