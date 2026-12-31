@@ -42,10 +42,10 @@ variable {P : Type}
 
 /-! ## Machines that differ in who owes each cleanup -/
 
-/-- A strand's record without its count of steps and without the cleanup of
-frozen and one-word objects it owes. -/
+/-- A strand's record without its count of steps, the window changes it
+carries and the cleanup of frozen and one-word objects it owes. -/
 def Machine.ownRecord (m : Machine P) (st : Strand P) : Strand P :=
-  { st with steps := 0, pending := st.pending.filter fun x => !m.cleanupEntry x }
+  { st with steps := 0, windows := [], pending := st.pending.filter fun x => !m.cleanupEntry x }
 
 /-- What the cleanup of frozen and one-word objects leaves as it is: all that
 `Machine.AlikeButCleanup` compares but the store, the objects, the cleanup
@@ -53,7 +53,6 @@ each strand owes and the events of the cleanup. -/
 structure Machine.SameBesideCleanup (m n : Machine P) : Prop where
   acts : ∀ a, a ∈ m.store.acts ↔ a ∈ n.store.acts
   bindingEnds : ∀ r, r ∈ m.endedBindings ↔ r ∈ n.endedBindings
-  memberWindows : m.memberWindows = n.memberWindows
   strands : ∀ s, (m.strand? s).map m.ownRecord = (n.strand? s).map n.ownRecord
   counts : ∀ o, m.counts o = n.counts o
   members : ∀ x, x ∈ m.members ↔ x ∈ n.members
@@ -76,17 +75,17 @@ structure Machine.SameButOwners (m n : Machine P) : Prop extends Machine.SameBes
   cleanups : ∀ k, m.cleanupEvents.count k = n.cleanupEvents.count k
 
 theorem Machine.SameBesideCleanup.refl (m : Machine P) : m.SameBesideCleanup m :=
-  ⟨fun _ => Iff.rfl, fun _ => Iff.rfl, rfl, fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl,
+  ⟨fun _ => Iff.rfl, fun _ => Iff.rfl, fun _ => rfl, fun _ => rfl, fun _ => Iff.rfl, rfl, rfl, rfl, rfl, rfl,
     fun _ => EventsAlike.refl _⟩
 
 theorem Machine.SameBesideCleanup.symm {m n : Machine P} (h : m.SameBesideCleanup n) : n.SameBesideCleanup m :=
-  ⟨fun a => (h.acts a).symm, fun r => (h.bindingEnds r).symm, h.memberWindows.symm, fun s => (h.strands s).symm,
+  ⟨fun a => (h.acts a).symm, fun r => (h.bindingEnds r).symm, fun s => (h.strands s).symm,
     fun o => (h.counts o).symm, fun x => (h.members x).symm, h.record.symm, h.ended.symm, h.shared.symm,
     h.hostDone.symm, h.ends.symm, fun s => (h.events s).symm⟩
 
 theorem Machine.SameBesideCleanup.trans {m n k : Machine P} (h : m.SameBesideCleanup n)
     (g : n.SameBesideCleanup k) : m.SameBesideCleanup k :=
-  ⟨fun a => (h.acts a).trans (g.acts a), fun r => (h.bindingEnds r).trans (g.bindingEnds r), h.memberWindows.trans g.memberWindows,
+  ⟨fun a => (h.acts a).trans (g.acts a), fun r => (h.bindingEnds r).trans (g.bindingEnds r),
     fun s => (h.strands s).trans (g.strands s), fun o => (h.counts o).trans (g.counts o),
     fun x => (h.members x).trans (g.members x), h.record.trans g.record, h.ended.trans g.ended,
     h.shared.trans g.shared, h.hostDone.trans g.hostDone, h.ends.trans g.ends,
@@ -1108,6 +1107,40 @@ theorem split_append (m : Machine P) : ∀ (es : List Event) (owed : Option (Obj
       rw [List.cons_append, split_cons, split_cons, next]
       simp only [h es', List.cons_append]
 
+/-- The last event of a list, where it is an end of life, stays its last once
+the window records are left out. -/
+theorem last_unrecorded {l : List Event} {o : ObjId} {b : Bool}
+    (last : l.getLast?.map (·.kind) = some (.endOfLife o b)) :
+    (unrecorded l).getLast?.map (·.kind) = some (.endOfLife o b) := by
+  obtain ⟨e, found, kind⟩ := Option.map_eq_some_iff.mp last
+  obtain ⟨init, rfl⟩ := List.getLast?_eq_some_iff.mp found
+  rw [unrecorded_append, unrecorded_cons (congrArg EvKind.records kind), unrecorded_nil, List.getLast?_concat]
+  exact congrArg some (congrArg EvKind.clear kind)
+
+/-- Events a cleanup makes hold no window record. -/
+theorem unrecorded_made {ks : List EvKind} (plain : ∀ k ∈ ks, k.plain = true) (s g : StrandId) :
+    unrecorded (ks.map (event s g)) = ks.map (event s g) := by
+  refine unrecorded_of_plain fun e he => ?_
+  obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
+  exact plain k hk
+
+theorem releaseEvents_plain (p : Place) (walk : Owned → List ObjId) (h : Held) :
+    ∀ k ∈ releaseEvents p walk h, k.plain = true := by
+  intro k hk
+  rcases List.mem_cons.mp hk with rfl | hk
+  · rfl
+  rcases List.mem_append.mp hk with hk | hk
+  · cases h with
+    | owned v =>
+      simp only [freed] at hk
+      split at hk
+      · cases hk
+      · rw [List.mem_singleton.mp hk]
+        rfl
+    | ref | range => cases hk
+  · obtain ⟨x, _, rfl⟩ := List.mem_map.mp hk
+    rfl
+
 /-- An end of life is a cleanup's event after any events. -/
 theorem split_end {m : Machine P} {o : ObjId} (un : m.unshared o = true) (s g : StrandId) (old : List Event) :
     m.splitCleanup none (old ++ [EvKind.endOfLife o false].map (event s g)) =
@@ -1236,10 +1269,10 @@ theorem flat_perm {f : StrandId → List EvKind} (k : EvKind) {T T' : List Stran
 /-- A strand's events of a cleanup add to the cleanups' events by kind. -/
 theorem cleanup_count {n n' : Machine P} {s g : StrandId} {ks : List EvKind} (nonempty : ks ≠ [])
     (h : n'.trace.toList = n.trace.toList ++ ks.map (event s g))
-    (here : (n'.splitCleanup none (strandEvents n'.trace s)).2 =
-      (n.splitCleanup none (strandEvents n.trace s)).2 ++ ks)
-    (other : ∀ x, x ≠ s → (n'.splitCleanup none (strandEvents n'.trace x)).2 =
-      (n.splitCleanup none (strandEvents n.trace x)).2) (k : EvKind) :
+    (here : (n'.splitCleanup none (unrecorded (strandEvents n'.trace s))).2 =
+      (n.splitCleanup none (unrecorded (strandEvents n.trace s))).2 ++ ks)
+    (other : ∀ x, x ≠ s → (n'.splitCleanup none (unrecorded (strandEvents n'.trace x))).2 =
+      (n.splitCleanup none (unrecorded (strandEvents n.trace x))).2) (k : EvKind) :
     n'.cleanupEvents.count k = n.cleanupEvents.count k + ks.count k := by
   unfold Machine.cleanupEvents
   have nodup := fun l : List StrandId => SelectProof.nodup_eraseDups l.length l (Nat.le_refl _)
@@ -1278,9 +1311,9 @@ theorem cleanup_count {n n' : Machine P} {s g : StrandId} {ks : List EvKind} (no
       · split at src <;> cases src
       · exact StepSource.strand.inj src
     rw [flat_perm k same, List.flatMap_cons, List.count_append, here, none,
-      flat_apart (f := fun x => (n.splitCleanup .none (strandEvents n.trace x)).2)
+      flat_apart (f := fun x => (n.splitCleanup .none (unrecorded (strandEvents n.trace x))).2)
         fun x hx => other x fun e => mem (e ▸ hx)]
-    simp only [Machine.splitCleanup, List.nil_append]
+    simp only [unrecorded_nil, Machine.splitCleanup, List.nil_append]
     omega
 
 /-! ## The view of a machine -/
@@ -1396,9 +1429,11 @@ structure Moved (n : Machine P) (st : Strand P) (o : ObjId) (x : Pending) (ks : 
   obj : ∀ y, n₀.obj? y = w.obj y
   walk : ∀ y, n.walk? y = w.walk y
   seen : ∀ k, n.cleanupEvents.count k + ks.count k = w.seen k
-  split : n₀.splitCleanup none (strandEvents n.trace st.id ++ ks.map (event st.id (n.originOf st.id))) =
-    ((n₀.splitCleanup none (strandEvents n.trace st.id)).1,
-      (n₀.splitCleanup none (strandEvents n.trace st.id)).2 ++ ks)
+  plain : ∀ k ∈ ks, k.plain = true
+  split : n₀.splitCleanup none
+      (unrecorded (strandEvents n.trace st.id) ++ ks.map (event st.id (n.originOf st.id))) =
+    ((n₀.splitCleanup none (unrecorded (strandEvents n.trace st.id))).1,
+      (n₀.splitCleanup none (unrecorded (strandEvents n.trace st.id))).2 ++ ks)
   /-- What is owed of each object's cleanup: only what the step brings, or what
   was owed. -/
   owes : ∀ y, n.unshared y = true →
@@ -1484,6 +1519,7 @@ theorem moved_end {n : Machine P} (g : n.Cleanable) {st : Strand P} {o : ObjId} 
     obj := fun y => by rw [obj]; rfl
     walk := fun _ => rfl
     seen := fun _ => rfl
+    plain := fun k hk => by rw [List.mem_singleton.mp hk]; rfl
     split := split_end un₀ _ _ _
     owes := fun y uy => ?_
     entries := fun q hq => ?_
@@ -1594,7 +1630,8 @@ theorem moved_release {n : Machine P} (g : n.Cleanable) {st : Strand P} {o : Obj
     obj := fun y => by rw [obj]; rfl
     walk := fun _ => rfl
     seen := fun _ => rfl
-    split := split_release un₀ clean₀ _ _ _ last
+    plain := releaseEvents_plain _ _ _
+    split := split_release un₀ clean₀ _ _ _ (last_unrecorded last)
     owes := fun y uy => ?_
     entries := fun q hq => ?_
     brings := fun _ _ e => by cases e
@@ -1791,8 +1828,12 @@ theorem Moved.entry (h : Moved n st o x ks pend n₀ w) (g : n.Cleanable) {q : P
 
 /-- Events there were are read as they were. -/
 theorem Moved.old (h : Moved n st o x ks pend n₀ w) (g : n.Cleanable) (s : StrandId) :
-    n₀.splitCleanup none (strandEvents n.trace s) = n.splitCleanup none (strandEvents n.trace s) := by
+    n₀.splitCleanup none (unrecorded (strandEvents n.trace s)) =
+      n.splitCleanup none (unrecorded (strandEvents n.trace s)) := by
   refine split_same h.unshared _ _ (fun e he y b kind => ?_) (by simp)
+  obtain ⟨e, he, rfl⟩ := List.mem_map.mp he
+  have he := (List.mem_filter.mp he).1
+  have kind : e.kind = .endOfLife y b := EvKind.of_clear kind (by simp)
   obtain ⟨ob, found, dead⟩ := g.lives s e he y b kind
   exact h.dead found dead
 
@@ -1935,18 +1976,18 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
       show _ = if n.unshared y = true then (owedAll n).find? (n.cleans y) else .none
       rw [ite_eq_left un]
   have trace₁ : (n₀.setStrand new).trace = n₀.trace := rfl
-  have here : n₀.splitCleanup none (strandEvents n₀.trace st.id) =
-      ((n.splitCleanup none (strandEvents n.trace st.id)).1,
-        (n.splitCleanup none (strandEvents n.trace st.id)).2 ++ ks) := by
-    rw [events_new h.trace, ite_eq_left rfl, h.split, h.old g]
-  have elsewhere : ∀ s, s ≠ st.id → n₀.splitCleanup none (strandEvents n₀.trace s) =
-      n.splitCleanup none (strandEvents n.trace s) := by
+  have here : n₀.splitCleanup none (unrecorded (strandEvents n₀.trace st.id)) =
+      ((n.splitCleanup none (unrecorded (strandEvents n.trace st.id))).1,
+        (n.splitCleanup none (unrecorded (strandEvents n.trace st.id))).2 ++ ks) := by
+    rw [events_new h.trace, ite_eq_left rfl, unrecorded_append, unrecorded_made h.plain, h.split, h.old g]
+  have elsewhere : ∀ s, s ≠ st.id → n₀.splitCleanup none (unrecorded (strandEvents n₀.trace s)) =
+      n.splitCleanup none (unrecorded (strandEvents n.trace s)) := by
     intro s ne
     rw [events_new h.trace, ite_eq_right ne, List.append_nil, h.old g]
   have own : ∀ s, (n₀.setStrand new).ownEvents s = n.ownEvents s := by
     intro s
-    show ((n₀.setStrand new).splitCleanup none (strandEvents n₀.trace s)).1 =
-      (n.splitCleanup none (strandEvents n.trace s)).1
+    show ((n₀.setStrand new).splitCleanup none (unrecorded (strandEvents n₀.trace s))).1 =
+      (n.splitCleanup none (unrecorded (strandEvents n.trace s))).1
     rw [split_set]
     by_cases e : s = st.id
     · rw [e, here]
@@ -2001,13 +2042,11 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
     by rw [← hnew]; exact looked, entry, fun q hq => h.entries q hq, h.brings, h.ids⟩
   · -- What the comparison reads beside the view.
     have rest := h.shape
-    refine ⟨fun a => ?_, fun r => ?_, ?_, fun s => ?_, fun y => ?_, fun y => ?_, ?_, ?_, ?_, ?_, ?_, fun s => ?_⟩
+    refine ⟨fun a => ?_, fun r => ?_, fun s => ?_, fun y => ?_, fun y => ?_, ?_, ?_, ?_, ?_, ?_, fun s => ?_⟩
     · show a ∈ n.store.acts ↔ a ∈ n₀.store.acts
       rw [h.acts]
     · show r ∈ n.endedBindings ↔ r ∈ n₀.endedBindings
       rw [show n₀.endedBindings = n.endedBindings from by rw [rest]]
-    · show n.memberWindows = n₀.memberWindows
-      rw [rest]
     · rw [looked]
       cases found : n.strand? s with
       | none => rfl
@@ -2025,8 +2064,8 @@ theorem Moved.cleaned {n n₀ : Machine P} {st : Strand P} {before after pend : 
               filter_as (f := n.cleanupEntry) (L := before) fun q hq => entry q (queueOwed q (.inl hq)),
               filter_as (f := n.cleanupEntry) (L := after) fun q hq => entry q (queueOwed q (.inr hq))]
             simp [f.entry]
-          show ({ st with steps := 0, pending := st.pending.filter fun q => !n.cleanupEntry q } : Strand P) =
-            { new with steps := 0, pending := new.pending.filter fun q => !(n₀.setStrand new).cleanupEntry q }
+          show ({ st with steps := 0, windows := [], pending := st.pending.filter fun q => !n.cleanupEntry q } : Strand P) =
+            { new with steps := 0, windows := [], pending := new.pending.filter fun q => !(n₀.setStrand new).cleanupEntry q }
           rw [queues]
           generalize new.pending.filter (fun q => !(n₀.setStrand new).cleanupEntry q) = rest'
           rw [hnew] <;> rfl
@@ -2458,7 +2497,7 @@ theorem alike_of {m n : Machine P} (same : m.SameBesideCleanup n) (viewed : view
       have all : st.pending.filter (fun x => !k.cleanupEntry x) = st.pending :=
         List.filter_eq_self.mpr fun x hx => by simp [ck st (List.mem_of_find?_eq_some found) x hx]
       simp only [Option.map_some, Machine.ownRecord, all, Strand.untimed]
-  exact ⟨fun r => congrFun (congrArg View.root viewed) r, same.acts, same.bindingEnds, same.memberWindows,
+  exact ⟨fun r => congrFun (congrArg View.root viewed) r, same.acts, same.bindingEnds,
     fun o => congrFun (congrArg View.obj viewed) o, fun o => congrFun (congrArg View.walk viewed) o,
     fun s => (whole m cm s).symm.trans ((same.strands s).trans (whole n cn s)), same.counts, same.members,
     same.record, same.ended, same.shared, same.hostDone, same.ends, same.events,
@@ -2518,7 +2557,7 @@ theorem owners_of_alike {m n : Machine P} (gm : m.Cleanable) (gn : n.Cleanable) 
       have h := congrArg Strand.pending eq
       exact h
     exact mem_owedAll.mpr ⟨st', List.mem_of_find?_eq_some look, by rw [queue]; exact mem⟩
-  refine { acts := h.acts, bindingEnds := h.bindingEnds, memberWindows := h.memberWindows, strands := fun s => ?_, counts := h.counts,
+  refine { acts := h.acts, bindingEnds := h.bindingEnds, strands := fun s => ?_, counts := h.counts,
            members := h.members, record := h.record, ended := h.ended, shared := h.shared, hostDone := h.hostDone,
            ends := h.ends, events := h.events, store := h.store, objects := h.objects, walks := h.walks,
            owed := fun x => ?_, cleanups := h.cleanups }

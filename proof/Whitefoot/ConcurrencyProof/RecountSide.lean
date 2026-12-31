@@ -36,7 +36,7 @@ def FrameRepeatsRecounted : Prop :=
     ReadsAgree env.unordered (m.recount up down) n m' s.concerns →
     ∃ n', stepAt c env.unordered n s = some n' ∧
       EventsAlike (stepEvents n n') (stepEvents (m.recount up down) m') ∧
-      n'.strand? s.concerns = m'.strand? s.concerns ∧
+      SameStrand (n'.strand? s.concerns) (m'.strand? s.concerns) ∧
       n'.counts (m.originOf s.concerns) = m'.counts (m.originOf s.concerns) ∧
       n'.ended = m'.ended ∧
       (∀ q, (∃ e ∈ stepEvents (m.recount up down) m', ∃ a, e.kind = .access a ∧ a.writes = true ∧
@@ -48,7 +48,7 @@ def FrameRepeatsRecounted : Prop :=
         n'.obj? o = m'.obj? o ∧ n'.walk? o = m'.walk? o) ∧
       (∀ y, (y ∈ m'.members → y ∈ m.members ∨ y ∈ n'.members) ∧
         (y ∈ n'.members → y ∈ n.members ∨ y ∈ m'.members)) ∧
-      ∀ e ∈ stepEvents (m.recount up down) m', ∀ t, e.kind = .start t → n'.strand? t = m'.strand? t
+      ∀ e ∈ stepEvents (m.recount up down) m', ∀ t, e.kind = .start t → SameStrand (n'.strand? t) (m'.strand? t)
 
 namespace RecountSide
 
@@ -64,11 +64,12 @@ def keeps (O : ObjId → Bool) : Pending → Bool
   | _ => true
 
 /-- A strand's record without the ends of life it owes of the objects `O`
-admits. -/
-def strip (O : ObjId → Bool) (st : Strand P) : Strand P := { st with pending := st.pending.filter (keeps O) }
+admits and the window changes it carries. -/
+def strip (O : ObjId → Bool) (st : Strand P) : Strand P :=
+  { st with pending := st.pending.filter (keeps O), windows := [] }
 
 /-- Two records alike but for the ends of life owed of the objects `O`
-admits. -/
+admits and the window changes they carry. -/
 def AlikeOwing (O : ObjId → Bool) (x y : Option (Strand P)) : Prop := x.map (strip O) = y.map (strip O)
 
 theorem strip_apart {O : ObjId → Bool} {up down count ends : ObjId → Nat} {ps qs : List Pending}
@@ -295,32 +296,30 @@ theorem carry (frame : FrameRepeatsRecounted) (premises : HandlePremises c env)
     frame C P c env u w n a up down reachU reachN stepW ag
   rw [evs] at events written created started
   rw [acts] at compared
-  have origin : n.originOf a.concerns = u.originOf a.concerns := by
-    unfold Machine.originOf
-    rw [show n.strand? a.concerns = u.strand? a.concerns from ag.strand]
+  have before : SameStrand (n.strand? a.concerns) (u.strand? a.concerns) := ag.strand
+  have origin : n.originOf a.concerns = u.originOf a.concerns := before.origin
   have counts' := counts.trans (rests.counts _)
   have ended' := ended.trans rests.ended
-  have frames : (n'.strand? a.concerns).map (·.frames) = (u'.strand? a.concerns).map (·.frames) := by
-    rw [strand]
-    exact rests.strand.frames
+  have frames : (n'.strand? a.concerns).map (·.frames) = (u'.strand? a.concerns).map (·.frames) :=
+    (strand.map (·.frames) fun _ => rfl).trans rests.strand.frames
   refine ⟨n', {
-    reach := reachU, reachN := reachN, step := h.step, stepN := stepN, before := ag.strand,
+    reach := reachU, reachN := reachN, step := h.step, stepN := stepN, before := before,
     activations := fun act ha => ag.activations act (by rw [acts]; exact ha)
     claims := fun e he x q k root => (ag.claims e (by rw [evs]; exact he) x q k root).trans (claims q)
     guard := ?_
-    acts := fun act => ⟨StepActs.stepActs_sub reachU reachN h.step stepN ag.strand ag.counts frames counts' ended'
+    acts := fun act => ⟨StepActs.stepActs_sub reachU reachN h.step stepN before ag.counts frames counts' ended'
         act,
-      StepActs.stepActs_sub reachN reachU stepN h.step ag.strand.symm (by rw [origin]; exact ag.counts.symm)
+      StepActs.stepActs_sub reachN reachU stepN h.step before.symm (by rw [origin]; exact ag.counts.symm)
         frames.symm (by rw [origin]; exact counts'.symm) ended'.symm act⟩
     events := events
-    strand := by rw [strand]; exact rests.strand
+    strand := (strand.map (strip O) fun _ => rfl).trans rests.strand
     counts := counts'
     ended := ended'
     written := fun q wq => (written q wq).trans (by rw [rests.store])
     compared := by rw [rests.store, rests.bindings] at compared; exact compared
     created := fun e he o k => ?_
     members := by rw [rests.members] at members; exact members
-    started := fun e he t k ne => (started e he t k).trans (rests.others t ne) }⟩
+    started := fun e he t k ne => (started e he t k).trans (.of_eq (rests.others t ne)) }⟩
   · rintro s rfl
     exact guard_same (m := u.recount up down) stepW ag
   · have no : ¬ Both (stepEvents u u') (stepEvents p p') o := fun both => (use.lives both e he).1 k
@@ -402,24 +401,31 @@ theorem either_order {E : Option (Strand P) → Option (Strand P) → Prop} (A :
   · have mine := use.lives both
     have theirs := use.symm.lives both.symm
     have count : ∀ {l l' : List Event} {p : EvKind → Bool}, (∀ rs, p (.scopeEnd rs) = false) →
+        (∀ k : EvKind, p k.clear = p k) → (∀ b, p (.window b) = false) →
         EventsAlike l l' → (l.map (·.kind)).countP p = (l'.map (·.kind)).countP p := by
-      intro l l' p no al
+      intro l l' p no clear window al
       rw [List.countP_map, List.countP_map]
-      refine alike_count (key_same _ fun e rs k => ?_) al
-      show p (.scopeEnd []) = p e.kind
-      rw [k, no, no]
+      refine alike_count ⟨fun e rs k => ?_, fun e => clear e.kind, fun e some_ => ?_⟩ al
+      · show p (.scopeEnd []) = p e.kind
+        rw [k, no, no]
+      · show p e.kind = false
+        cases k : e.kind with
+        | window b => exact window b
+        | _ => rw [k] at some_; cases some_
+    have endsClear : ∀ k : EvKind, Guards.ends o k.clear = Guards.ends o k := fun k => by cases k <;> rfl
+    have gainsClear : ∀ k : EvKind, Guards.gains o k.clear = Guards.gains o k := fun k => by cases k <;> rfl
     obtain ⟨oa, la, _, ha⟩ := (Guards.stepLog A.reach A.step).2.2 o ob look
     obtain ⟨obb, lb, _, hb⟩ := (Guards.stepLog B.reach B.step).2.2 o ob look
     obtain ⟨x, lx, _, hx⟩ := (Guards.stepLog B.reachN B.stepN).2.2 o oa la
     obtain ⟨y, ly, _, hy⟩ := (Guards.stepLog A.reachN A.stepN).2.2 o obb lb
-    rw [count (p := Guards.ends o) (fun _ => rfl) B.events, count (p := Guards.gains o) (fun _ => rfl) B.events] at hx
-    rw [count (p := Guards.ends o) (fun _ => rfl) A.events, count (p := Guards.gains o) (fun _ => rfl) A.events] at hy
+    rw [count (p := Guards.ends o) (fun _ => rfl) endsClear (fun _ => rfl) B.events, count (p := Guards.gains o) (fun _ => rfl) gainsClear (fun _ => rfl) B.events] at hx
+    rw [count (p := Guards.ends o) (fun _ => rfl) endsClear (fun _ => rfl) A.events, count (p := Guards.gains o) (fun _ => rfl) gainsClear (fun _ => rfl) A.events] at hy
     have ea := ((frameFromEvents C P c _ m ma a A.reach A.step).1 o ob look).1
     have eb := ((frameFromEvents C P c _ m mb b B.reach B.step).1 o ob look).1
     have ex := ((frameFromEvents C P c _ ma mab b B.reachN B.stepN).1 o _ ea).1
     have ey := ((frameFromEvents C P c _ mb mba a A.reachN A.stepN).1 o _ eb).1
-    rw [alike_fold after_alike B.events] at ex
-    rw [alike_fold after_alike A.events] at ey
+    rw [alike_fold after_alike after_skip B.events] at ex
+    rw [alike_fold after_alike after_skip A.events] at ey
     have qx := Option.some.inj (lx.symm.trans ex)
     have qy := Option.some.inj (ly.symm.trans ey)
     rw [← qx, ← qy]

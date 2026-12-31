@@ -803,9 +803,9 @@ theorem reads {a b : StepSource} {p p' u u' : Machine P} (h : Beside c env a b p
     ended := h.flip (·.ended) (h.still.trans (going h.other).symm)
     record := h.flip (·.record) ((inv_reaches reach' (inv_start c)).record.trans
       (inv_reaches h.reach (inv_start c)).record.symm)
-    strand := h.flip (fun m => m.strand? a.concerns) h.strand
+    strand := .of_eq (h.flip (fun m => m.strand? a.concerns) h.strand)
     counts := counts
-    joined := joined
+    joined := fun st hs t ht => .of_eq (joined st hs t ht)
     children := children
     places := fun e he => places e (events ▸ he)
     activations := fun act ha => activations act (acts ▸ ha)

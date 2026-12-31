@@ -194,14 +194,15 @@ theorem walk_kept [Code C P] {c : C} {env : Env} {src : StepSource} (h : Sound a
     ⟨FrameStep.Rel.refl h.frame, FrameReads.Told.refl h.frame.record fun _ _ ho => numbered h ho⟩ step).2
   exact (told.objects o ob found).2
 
-/-- The events `es` of a step that is no cleanup are its strand's own. -/
+/-- The events `es` of a step that is no cleanup, their window records left out,
+are its strand's own. -/
 theorem after_events [Code C P] {c : C} {env : Env} {src : StepSource} (rec : a.record = true)
     (inv : OtherStep.Inv a)
     (lives : ∀ (s : StrandId), ∀ e ∈ strandEvents a.trace s, ∀ (o : ObjId) (toClose : Bool),
       e.kind = .endOfLife o toClose → ∃ ob, a.obj? o = some ob ∧ ob.live = false)
     (step : stepAt c env a src = some n) (open_ : src ≠ .terminate) (head : a.sourceCleans src = false)
     (tr : n.trace.toList = a.trace.toList ++ es) :
-    (∀ s, n.ownEvents s = a.ownEvents s ++ es.filter fun e => e.source == .strand s) ∧
+    (∀ s, n.ownEvents s = a.ownEvents s ++ unrecorded (es.filter fun e => e.source == .strand s)) ∧
       ∀ k, n.cleanupEvents.count k = a.cleanupEvents.count k := by
   obtain ⟨es', tr', first, ends, b, by_⟩ := StepQueue.plain step rec inv open_ head
   obtain rfl : es' = es := List.append_cancel_left (tr'.symm.trans tr)
@@ -252,28 +253,38 @@ theorem after_events [Code C P] {c : C} {env : Env} {src : StepSource} (rec : a.
       · refine .inr (List.filter_eq_nil_iff.mpr fun e he => ?_)
         rw [src' e he]
         simpa using same
-  have reads : ∀ s, n.splitCleanup none (strandEvents n.trace s) =
-      ((a.splitCleanup none (strandEvents a.trace s)).1 ++ es'.filter (fun e => e.source == .strand s),
-        (a.splitCleanup none (strandEvents a.trace s)).2) := by
+  have reads : ∀ s, n.splitCleanup none (unrecorded (strandEvents n.trace s)) =
+      ((a.splitCleanup none (unrecorded (strandEvents a.trace s))).1 ++
+          unrecorded (es'.filter fun e => e.source == .strand s),
+        (a.splitCleanup none (unrecorded (strandEvents a.trace s))).2) := by
     intro s
-    have split : strandEvents n.trace s =
-        strandEvents a.trace s ++ es'.filter fun e => e.source == .strand s := by
+    have split : unrecorded (strandEvents n.trace s) =
+        unrecorded (strandEvents a.trace s) ++ unrecorded (es'.filter fun e => e.source == .strand s) := by
       unfold strandEvents
-      rw [tr', List.filter_append]
-    have opens : ∀ e, (es'.filter fun e => e.source == .strand s).head? = some e → StepQueue.Opens e.kind := by
+      rw [tr', List.filter_append, unrecorded_append]
+    have opens : ∀ e, (unrecorded (es'.filter fun e => e.source == .strand s)).head? = some e →
+        StepQueue.Opens e.kind := by
       intro e he
       rcases cut s with all | none_
       · rw [all] at he
         exact first e he
       · rw [none_] at he
         cases he
-    rw [split, split_more opens (fun e he => shared e (List.mem_filter.mp he).1) _ none (by simp),
-      split_agree _ none (agree s) (by simp)]
+    have ends : ∀ e ∈ unrecorded (es'.filter fun e => e.source == .strand s), ∀ o b,
+        e.kind = .endOfLife o b → n.unshared o = false := by
+      intro e he o r kind
+      obtain ⟨e', he', kind'⟩ := kind_of_unrecorded he kind (by simp)
+      exact shared e' (List.mem_filter.mp he').1 o r kind'
+    have dead : ∀ e ∈ unrecorded (strandEvents a.trace s), ∀ o r, e.kind = .endOfLife o r → Agree n a o := by
+      intro e he o r kind
+      obtain ⟨e', he', kind'⟩ := kind_of_unrecorded he kind (by simp)
+      exact agree s e' he' o r kind'
+    rw [split, split_more opens ends _ none (by simp), split_agree _ none dead (by simp)]
   refine ⟨fun s => ?_, fun k => ?_⟩
   · have h := congrArg Prod.fst (reads s)
     exact h
-  have same : (fun s => (n.splitCleanup none (strandEvents n.trace s)).2) =
-      fun s => (a.splitCleanup none (strandEvents a.trace s)).2 := funext fun s => by
+  have same : (fun s => (n.splitCleanup none (unrecorded (strandEvents n.trace s))).2) =
+      fun s => (a.splitCleanup none (unrecorded (strandEvents a.trace s))).2 := funext fun s => by
     have h := congrArg Prod.snd (reads s)
     exact h
   unfold Machine.cleanupEvents
@@ -283,9 +294,9 @@ theorem after_events [Code C P] {c : C} {env : Env} {src : StepSource} (rec : a.
   · rw [List.mem_eraseDups] at hx ⊢
     rw [tr', List.map_append]
     exact List.mem_append_left _ hx
-  · show (a.splitCleanup none (strandEvents a.trace x)).2 = []
+  · show (a.splitCleanup none (unrecorded (strandEvents a.trace x))).2 = []
     rw [no_events no]
-    simp only [Machine.splitCleanup]
+    simp only [unrecorded_nil, Machine.splitCleanup]
 
 end StepReadings
 end Kernel

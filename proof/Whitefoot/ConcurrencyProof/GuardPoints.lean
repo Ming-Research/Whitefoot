@@ -261,9 +261,9 @@ theorem agrees (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
   ended := G.ended.trans (going step).symm
   record := (FrameStep.inv_reaches (reach.tail step) (FrameStep.inv_start c)).record.trans
     (FrameStep.inv_reaches reach (FrameStep.inv_start c)).record.symm
-  strand := G.others _ ne
+  strand := .of_eq (G.others _ ne)
   counts := G.counts _
-  joined := fun y look t ht => G.others t fun eq => by
+  joined := fun y look t ht => .of_eq <| G.others t fun eq => by
     subst eq
     have owes : y.pending = [] := Classical.byContradiction fun h => by
       have := StepKeeps.owesRuns reach look h

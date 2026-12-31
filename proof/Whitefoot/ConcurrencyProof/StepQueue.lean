@@ -38,18 +38,37 @@ def Opens : EvKind → Prop
 one. -/
 def Fine (k : EvKind) : Prop := Opens k ∧ k.endsLife = false
 
-/-- Machine `m` adds to the events `l` some that end no life and the first of
-which belongs to no cleanup before it, none the host's; at least one, where
-`begun` holds. -/
+theorem opens_clear {k : EvKind} (h : Opens k) : Opens k.clear := by cases k <;> exact h
+
+/-- Any of a list of events made has a kind that belongs to no cleanup before
+it, where each kind is so. -/
+theorem opens_made {ks : List EvKind} (h : ∀ k ∈ ks, Opens k) (s g : StrandId) {e : Event}
+    (he : (unrecorded (ks.map (event s g))).head? = some e) : Opens e.kind := by
+  obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (List.mem_of_head? he)
+  obtain ⟨k, hk, rfl⟩ := List.mem_map.mp (List.mem_filter.mp hx).1
+  exact opens_clear (h k hk)
+
+/-- The first event of two lists, their window records left out, is the
+first's where it has one. -/
+theorem head_old {es es' : List Event} (some_ : unrecorded es ≠ []) :
+    (unrecorded (es ++ es')).head? = (unrecorded es).head? := by
+  rw [unrecorded_append]
+  cases h : unrecorded es with
+  | nil => exact absurd h some_
+  | cons => rfl
+
+/-- Machine `m` adds to the events `l` some that end no life, none the host's.
+The first of them, the window records left out, belongs to no cleanup before
+it, and there is one, where `begun` holds. -/
 structure Since (begun : Prop) (l : Array Event) (m : Machine P) : Prop where
   record : m.record = true
-  events : ∃ es, m.trace.toList = l.toList ++ es ∧ (begun → es ≠ []) ∧
-    (∀ e, es.head? = some e → Opens e.kind) ∧ ∀ e ∈ es, e.kind.endsLife = false ∧ e.byHost = false
+  events : ∃ es, m.trace.toList = l.toList ++ es ∧ (begun → unrecorded es ≠ []) ∧
+    (∀ e, (unrecorded es).head? = some e → Opens e.kind) ∧ ∀ e ∈ es, e.kind.endsLife = false ∧ e.byHost = false
 
 /-- The events a step adds to `a` are no cleanup's, and all or none of them are
 the host's. -/
 def Plain (a n : Machine P) : Prop :=
-  ∃ es, n.trace.toList = a.trace.toList ++ es ∧ (∀ e, es.head? = some e → Opens e.kind) ∧
+  ∃ es, n.trace.toList = a.trace.toList ++ es ∧ (∀ e, (unrecorded es).head? = some e → Opens e.kind) ∧
     (∀ e ∈ es, ∀ o b, e.kind = .endOfLife o b → ∃ ob, a.obj? o = some ob ∧ ob.kind = .shared) ∧
     ∃ b, ∀ e ∈ es, e.byHost = b
 
@@ -171,17 +190,14 @@ theorem emit (h : Since b l m) (y : StrandId) (fine : ∀ k ∈ ks, Fine k) : Si
   obtain ⟨es, tr, some_, head, quiet⟩ := h.events
   refine ⟨(Guards.Log.emit_record _ _ _).trans h.record, es ++ ks.map (event y (m.originOf y)), ?_, ?_, ?_, ?_⟩
   · exact (ChildEvents.emit_trace _ _ _ h.record).trans ((congrArg (· ++ _) tr).trans (List.append_assoc _ _ _))
-  · exact fun hb none => some_ hb (List.append_eq_nil_iff.mp none).1
+  · rw [unrecorded_append]
+    exact fun hb none => some_ hb (List.append_eq_nil_iff.mp none).1
   · intro e he
-    cases es with
-    | nil =>
-      cases ks with
-      | nil => cases he
-      | cons k ks =>
-        have he : some (event y (m.originOf y) k) = some e := he
-        cases he
-        exact (fine k List.mem_cons_self).1
-    | cons e' es => exact head e he
+    by_cases none_ : unrecorded es = []
+    · rw [unrecorded_append, none_, List.nil_append] at he
+      exact opens_made (fun k hk => (fine k hk).1) _ _ he
+    · rw [head_old none_] at he
+      exact head e he
   · intro e he
     rcases List.mem_append.mp he with he | he
     · exact quiet e he
@@ -194,25 +210,31 @@ theorem later (h : Since True l m) (y : StrandId) (quiet : ∀ k ∈ ks, k.endsL
   obtain ⟨es, tr, some_, head, old⟩ := h.events
   refine ⟨(Guards.Log.emit_record _ _ _).trans h.record, es ++ ks.map (event y (m.originOf y)), ?_, ?_, ?_, ?_⟩
   · exact (ChildEvents.emit_trace _ _ _ h.record).trans ((congrArg (· ++ _) tr).trans (List.append_assoc _ _ _))
-  · exact fun hb none => some_ hb (List.append_eq_nil_iff.mp none).1
+  · rw [unrecorded_append]
+    exact fun hb none => some_ hb (List.append_eq_nil_iff.mp none).1
   · intro e he
-    cases es with
-    | nil => exact absurd rfl (some_ True.intro)
-    | cons e' es => exact head e he
+    rw [head_old (some_ True.intro)] at he
+    exact head e he
   · intro e he
     rcases List.mem_append.mp he with he | he
     · exact old e he
     · obtain ⟨k, hk, rfl⟩ := List.mem_map.mp he
       exact ⟨quiet k hk, rfl⟩
 
-theorem first (h : Since b l m) (y : StrandId) (nonempty : ks ≠ []) (fine : ∀ k ∈ ks, Fine k) :
+theorem first (h : Since b l m) (y : StrandId) (real : ∃ k ∈ ks, k.records = false) (fine : ∀ k ∈ ks, Fine k) :
     Since True l (m.emit y ks) := by
   obtain ⟨es, tr, _, head, quiet⟩ := (h.emit y fine).events
   refine ⟨(Guards.Log.emit_record _ _ _).trans h.record, es, tr, fun _ none => ?_, head, quiet⟩
   obtain ⟨es', tr', _⟩ := h.events
-  rw [ChildEvents.emit_trace _ _ _ h.record, tr', none, List.append_assoc] at tr
-  have empty := List.append_cancel_left tr
-  exact nonempty (List.map_eq_nil_iff.mp (List.append_eq_nil_iff.mp empty).2)
+  rw [ChildEvents.emit_trace _ _ _ h.record, tr', List.append_assoc] at tr
+  obtain ⟨k, hk, no⟩ := real
+  have mem : event y (m.originOf y) k ∈ es := by
+    rw [← List.append_cancel_left tr]
+    exact List.mem_append_right _ (List.mem_map_of_mem hk)
+  have there : (event y (m.originOf y) k).clear ∈ unrecorded es :=
+    List.mem_map_of_mem (List.mem_filter.mpr ⟨mem, by rw [show (event y (m.originOf y) k).kind = k from rfl, no]; rfl⟩)
+  rw [none] at there
+  cases there
 
 theorem write (h : Since b l m) {p : Place} {v : Held} (ok : lifecycleWrite m y hs p v = .ok n) : Since b l n := by
   unfold lifecycleWrite at ok
@@ -311,7 +333,7 @@ theorem complete : ∀ {os : List ObjId} {b : Prop} {m n : Machine P} {ps : List
       · contradiction
       · next rest =>
         cases ok
-        have begun := h.first y (List.cons_ne_nil _ _) (fine_one (k := .atomicEnd o) ⟨True.intro, rfl⟩)
+        have begun := h.first y ⟨_, List.mem_cons_self, rfl⟩ (fine_one (k := .atomicEnd o) ⟨True.intro, rfl⟩)
         exact (complete (begun.endHandle one) rest).weak
 
 theorem close (h : Since b l m) {p d : Place} {ps : List Pending}
@@ -319,7 +341,7 @@ theorem close (h : Since b l m) {p d : Place} {ps : List Pending}
   simp only [Kernel.close] at ok
   split at ok
   · rename_i defined _ _ _
-    refine (((h.store _).first y (List.cons_ne_nil _ _) ?_).endHandle ok).weak
+    refine (((h.store _).first y ⟨_, List.mem_cons_self, rfl⟩ ?_).endHandle ok).weak
     intro k hk
     rcases List.mem_cons.mp hk with rfl | hk
     · refine ⟨fun kind o root => ?_, rfl⟩
@@ -336,7 +358,7 @@ theorem release (h : Since b l m) {walk : Owned → List ObjId} {p : Place} {ps 
   split at ok
   · next value store _ _ =>
     have one : Since True l (({ m with store } : Machine P).emit y [.access { kind := .consume, place := p }]) :=
-      (h.store store).first y (List.cons_ne_nil _ _) (fine_one ⟨fun _ => other, rfl⟩)
+      (h.store store).first y ⟨_, List.mem_cons_self, rfl⟩ (fine_one ⟨fun _ => other, rfl⟩)
     cases value with
     | ref => cases ok; exact one.weak
     | range => cases ok; exact one.weak
@@ -425,12 +447,9 @@ theorem mark (h : Since b a.trace m) : Plain a (m.markHost a.trace.size) := by
   obtain ⟨es, tr, _, head, quiet⟩ := h.events
   refine ⟨_, Machine.markHost_append tr, ?_, ?_, true, ?_⟩
   · intro e he
-    cases es with
-    | nil => cases he
-    | cons e' es =>
-      have he : some ({ e' with byHost := true } : Event) = some e := he
-      cases he
-      exact head e' rfl
+    rw [unrecorded_mark, List.head?_map] at he
+    obtain ⟨e', first, rfl⟩ := Option.map_eq_some_iff.mp he
+    exact head e' first
   · intro e he o r kind
     obtain ⟨e', he', rfl⟩ := List.mem_map.mp he
     have no := (quiet e' he').1
@@ -472,7 +491,8 @@ theorem life_plain {y : StrandId} {o : ObjId} {r : Option Place} {ps : List Pend
     split at ok <;> try contradiction
     cases ok
     refine ⟨_, one, fun e he => ?_, fun e he i b kind => ?_, false, fun e he => ?_⟩
-    · cases he
+    · have he : some (event y g (.endOfLife o false)) = some e := he
+      cases he
       exact True.intro
     · rw [List.mem_singleton.mp he] at kind
       exact end_ i b kind

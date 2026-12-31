@@ -340,6 +340,7 @@ public import Whitefoot.Confluence
 public import Whitefoot.Rearrange
 public import Whitefoot.Alike
 public import Whitefoot.StepCongr
+public import Whitefoot.Unrecorded
 public import Whitefoot.Determinism
 public import Whitefoot.FairEnd
 public import Whitefoot.Walk

@@ -341,11 +341,10 @@ theorem _root_.Kernel.endIsKept : EndIsKept := by
       intro u v h
       unfold strandEvents
       rw [h, List.filter_append]
-    show (strandEvents q.trace s).map Event.shape = (strandEvents n.trace s).map Event.shape
-    rw [one (StepSquare.traced A.reachP second), one (StepSquare.traced A.reach A.two), kept, List.map_append,
-      List.map_append]
-    refine congrArg _ (eventsAlike_iff.mp (alike_filter (fun {e e'} h => ?_) events))
-    rw [key_same Event.source (fun e rs k => by simp [Event.source, k]) h]
+    show shapes (strandEvents q.trace s) = shapes (strandEvents n.trace s)
+    rw [one (StepSquare.traced A.reachP second), one (StepSquare.traced A.reach A.two), kept, shapes_append,
+      shapes_append]
+    exact congrArg _ (eventsAlike_iff.mp (events.source (.strand s)))
 
 /-- `InputsDetermineContexts`. -/
 theorem _root_.Kernel.inputsDetermineContexts : InputsDetermineContexts :=

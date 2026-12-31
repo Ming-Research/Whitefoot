@@ -314,45 +314,40 @@ theorem listed (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
 
 /-! ## Alike lists of events -/
 
-theorem ordered_key (x : Effect) (e : Event) : ordered x e.key = ordered x e := by
-  unfold Event.key
-  split
-  · rename_i k
-    cases x <;> simp [ordered, Event.shared, Event.host, k] <;> rfl
-  · rfl
+theorem ordered_clear (x : Effect) (e : Event) : ordered x e.clear = ordered x e := by
+  obtain ⟨_, k, _, _⟩ := e
+  cases x <;> cases k <;> rfl
 
-theorem key_of_ordered {x : Effect} {e : Event} (h : ordered x e = true) : e.key = e := by
-  unfold Event.key
-  split
-  · rename_i k
-    cases x <;> simp [ordered, Event.shared, Event.host, k] at h
-  · rfl
+theorem ordered_window (x : Effect) {e : Event} (h : e.kind.records = true) : ordered x e = false := by
+  obtain ⟨_, k, _, _⟩ := e
+  cases k <;> first | (cases x <;> rfl) | cases h
+
+theorem ordered_scope (x : Effect) {e : Event} {rs : List Root} (h : e.kind = .scopeEnd rs) : ordered x e = false := by
+  cases x <;> simp [ordered, Event.shared, Event.host, h]
+
+theorem clear_of_ordered {x : Effect} {e : Event} (h : ordered x e = true) : e.clear = e := by
+  obtain ⟨_, k, _, _⟩ := e
+  cases k <;> first | rfl | (cases x <;> cases h)
 
 /-- Alike lists of events hold the same ordered effects. -/
 theorem _root_.Kernel.EventsAlike.ordered {l l' : List Event} (h : EventsAlike l l') (x : Effect) :
     l.filter (StepCounts.ordered x) = l'.filter (StepCounts.ordered x) := by
-  have keys := h.1
-  clear h
-  induction l generalizing l' with
-  | nil =>
-    cases l' with
-    | nil => rfl
-    | cons _ _ => simp at keys
-  | cons e l ih =>
-    cases l' with
-    | nil => simp at keys
-    | cons e' l' =>
-      simp only [List.map_cons, List.cons.injEq] at keys
-      have same : StepCounts.ordered x e = StepCounts.ordered x e' := by
-        rw [← ordered_key x e, keys.1, ordered_key]
+  induction h using EventsAlike.induct with
+  | empty => rfl
+  | left some_ ih => rw [List.filter_cons_of_neg (by simp [ordered_window x some_]), ih]
+  | right some_ ih => rw [List.filter_cons_of_neg (by simp [ordered_window x some_]), ih]
+  | @both e e' l l' _ _ shape _ ih =>
+    rcases Event.alike_of_shape shape with same | ⟨rs, rs', k, k', _⟩
+    · have count : StepCounts.ordered x e' = StepCounts.ordered x e := by
+        rw [← ordered_clear x e, ← ordered_clear x e', same]
       cases he : StepCounts.ordered x e with
-      | false =>
-        rw [List.filter_cons_of_neg (by simp [he]), List.filter_cons_of_neg (by simp [← same, he])]
-        exact ih keys.2
+      | false => rw [List.filter_cons_of_neg (by simp [he]), List.filter_cons_of_neg (by simp [count, he]), ih]
       | true =>
-        have he' : StepCounts.ordered x e' = true := same ▸ he
-        have eq : e = e' := by rw [← key_of_ordered he, keys.1, key_of_ordered he']
-        rw [List.filter_cons_of_pos he, List.filter_cons_of_pos he', ih keys.2, eq]
+        have he' := count.trans he
+        have eq : e = e' := (clear_of_ordered he).symm.trans (same.symm.trans (clear_of_ordered he'))
+        rw [List.filter_cons_of_pos he, List.filter_cons_of_pos he', ih, eq]
+    · rw [List.filter_cons_of_neg (by simp [ordered_scope x k]), List.filter_cons_of_neg (by simp [ordered_scope x k']),
+        ih]
 
 end ReorderEvents
 end Kernel
