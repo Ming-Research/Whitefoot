@@ -473,7 +473,7 @@ theorem row_targets (formed : SitesFormed b.code) (texts : ReaderTexts b.code.ba
           rw [fr] at stack
           obtain ⟨_, x, hx, u⟩ := stack.1 (by simp [SourcePt.memberOf, called])
           have hx : x ∈ y.frames := by rw [fr]; exact List.mem_cons_of_mem _ hx
-          refine plainly (callee_forms lib names.source fun fn found pi info => ?_) ran
+          refine plainly (callee_forms names.source fun fn found pi info => ?_) ran
           have name : f.point.fn = fn.name := (by simpa using List.find?_some found : fn.name = f.point.fn).symm
           refine (point_fits store reads (List.mem_of_find?_eq_some found) name info).mono fun n owner => ?_
           obtain ⟨act, fine⟩ := called_fine u called found info owner

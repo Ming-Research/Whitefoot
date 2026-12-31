@@ -208,7 +208,7 @@ theorem marking_fits {pi : PosInfo} {q : SourcePt} (fits : PointFits c.base.para
       (fits.listed ph es i second stage e he).second⟩⟩
 
 /-- A call that is a member evaluates its arguments in the launcher. -/
-theorem callee_forms {caller : ActId} (lib : Supplies (fun q _ => q) c.base.params Y)
+theorem callee_forms {caller : ActId}
     (fns : SourceNames.Fns c.base.source) (fits : ∀ f, c.base.source.fn? pt.fn = some f → ∀ pi,
       posInfo f pt.pos = some pi → PointFits c.base.params c.base.source (R caller) pt pi) :
     Forms Y R (memberCallRow c.base.params c.base.source pt caller) := by

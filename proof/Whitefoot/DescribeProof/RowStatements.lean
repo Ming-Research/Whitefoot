@@ -667,8 +667,7 @@ local macro "tree_clean " neat:term : tactic => `(tactic|
     | exact Neat.value $neat _ _ (by assumption) (by assumption)
     | exact Neat.tuple $neat _ (by assumption)
     | exact Neat.alone $neat _ _ (by assumption)
-    | exact Neat.exprs $neat _ (one_of (by assumption))
-    | (trace_state; sorry))
+    | exact Neat.exprs $neat _ (one_of (by assumption)))
 
 /-- Close that a place a statement's row writes has no opened state's name. -/
 local macro "place_unopened" : tactic => `(tactic|
@@ -677,8 +676,7 @@ local macro "place_unopened" : tactic => `(tactic|
     | with_reducible exact binding_unopened (hidden_unopened _ _)
     | with_reducible exact binding_unopened (binder_unopened _ _)
     | with_reducible exact slot_unopened _
-    | with_reducible exact binding_unopened displaced_unopened
-    | (trace_state; sorry))
+    | with_reducible exact binding_unopened displaced_unopened)
 
 /-- Close that bindings a statement's row writes for a list have none. -/
 local macro "names_unopened" : tactic => `(tactic|
@@ -693,8 +691,7 @@ local macro "places_unopened" : tactic => `(tactic|
   first
     | with_reducible exact no_dests
     | names_unopened
-    | exact one_dest (by place_unopened)
-    | (trace_state; sorry))
+    | exact one_dest (by place_unopened))
 
 /-- Close that a value a statement's row writes is one the row may. -/
 local macro "value_only" : tactic => `(tactic|
@@ -811,26 +808,6 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies
        · exact Fits.exprs fits (by assumption)
        intro _ _)
     | dsimp only
-    | (first
-         | with_reducible refine finishing ?_
-         | with_reducible refine writeAll_forms ?_ ?_
-         | with_reducible refine .write ?_ ?_ ?_
-         | with_reducible refine .read ?_ ?_
-         | with_reducible refine .consume ?_ ?_
-         | with_reducible refine call_forms free ?_ ?_ ?_
-         | with_reducible refine update_forms free ?_ ?_
-         | with_reducible refine targetUpdate_forms free ?_ ?_
-         | with_reducible refine tail_forms free own ?_
-         | with_reducible refine target_forms free ?_ ?_ ?_
-         | with_reducible refine startTarget_forms free ?_ ?_ ?_
-         | with_reducible refine args_forms free ?_ ?_ ?_
-         | with_reducible refine expr_forms free ?_ ?_
-         | with_reducible refine exprs_forms free ?_ ?_
-         | with_reducible refine takeHeld_forms ?_ ?_
-         | with_reducible refine takeOne_forms ?_ ?_
-         | with_reducible refine apply_forms ?_
-       trace_state
-       all_goals sorry)
     | split
 
 theorem hold_forms {pt : SourcePt} {pi : PosInfo} {m : PartMove} (free : ScopeFree pi.scope)

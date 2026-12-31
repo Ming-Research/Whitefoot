@@ -42,8 +42,9 @@ private theorem source_before {u v : Machine SourcePt} {x : Strand SourcePt} {f 
   have mine := role_of (b := b) moving hf
   have there : FrameStep.Allocated u f.act := by
     refine inv.allocated hx (List.mem_append_left _ ?_)
-    rw [← MemberRoles.roleActs (placeOf b.code)]
-    exact List.mem_map_of_mem (f := Prod.fst) mine
+    have acts := List.mem_map_of_mem (f := Prod.fst) mine
+    rw [MemberRoles.roleActs] at acts
+    exact acts
   obtain ⟨z, hz, _, role⟩ := MemberRoles.earlierRole settle keeps reach path live hy
     (role_of (b := b) mode hg) (same ▸ there)
   rw [same] at mine
