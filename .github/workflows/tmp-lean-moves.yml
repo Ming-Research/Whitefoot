@@ -24,8 +24,9 @@ jobs:
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           git fetch -q --depth=1 origin "$BASE"
-          git archive HEAD proof | tar x --one-top-level=../head
-          git archive "$BASE" proof | tar x --one-top-level=../base
+          mkdir ../head ../base
+          git archive HEAD proof | tar x -C ../head
+          git archive "$BASE" proof | tar x -C ../base
           cat > ../dump.lean <<'L'
           import Lean
           open Lean
