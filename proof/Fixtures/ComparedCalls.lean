@@ -414,7 +414,8 @@ private def indexedAccess (ring write : Bool) (word : Nat) : Option Bool := do
       | .slot _ => if ring then [[Layout.head], [Layout.cap], [Layout.bounds]] else []
       | _ => [] }
   let original := sig reads []
-  let entry : EntrySig setting := { fn := original.fn, params := original.params,
+  let entry : EntrySig setting := {
+    fn := original.fn, params := original.params
     contract := original.contract, ctx := original.ctx }
   let parts ← comparisonParts setting entry (store filled) (params reads [] 0 1)
   return parts.any fun p => p.permitsAccess write ((pl "w").below [word])

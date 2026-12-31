@@ -660,8 +660,9 @@ open StrandLocal (SameOn)
 /-- `n` is `m` but for the roots in `W`, the trace, binding ends and member notifications,
 with `m`'s history and activations. -/
 structure Changed (W : Root → Prop) (m n : Machine P) : Prop where
-  rest : n = { m with store := n.store, trace := n.trace, endedBindings := n.endedBindings,
-                    memberWindows := n.memberWindows }
+  rest : n = { m with
+    store := n.store, trace := n.trace, endedBindings := n.endedBindings
+    memberWindows := n.memberWindows }
   history : history n.trace = history m.trace
   acts : n.store.acts = m.store.acts
   roots : ∀ x, ¬ W x → n.store.root? x = m.store.root? x

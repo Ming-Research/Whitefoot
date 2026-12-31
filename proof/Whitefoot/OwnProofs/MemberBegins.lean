@@ -32,7 +32,8 @@ private theorem emit_on (m : Machine Q) (on : m.record = true) (ks : List EvKind
   rfl
 
 private theorem emit_off (m : Machine Q) (off : m.record = false) (ks : List EvKind) :
-    m.emit s ks = { m with endedBindings := ks.foldl Machine.noteBindingEvent m.endedBindings,
+    m.emit s ks = { m with
+      endedBindings := ks.foldl Machine.noteBindingEvent m.endedBindings
       memberWindows := ks.foldl Machine.noteMemberWindow m.memberWindows } := by
   unfold Machine.emit
   rw [ite_eq_right (by rw [off]; exact Bool.false_ne_true)]

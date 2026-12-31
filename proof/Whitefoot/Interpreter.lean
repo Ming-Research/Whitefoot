@@ -1062,8 +1062,7 @@ def publishedWindow (member : StrandId → Bool) (live : StrandId → List ActId
         pending.filterMap fun (a, p) => if a == g.act then some p else none
       else []
     if localEvent.isNone && due.isEmpty then plain else
-    let b := localEvent.getD { caller := g.act, holders := [], operation := none,
-      direct := false, operands := [], changes := [] }
+    let b := localEvent.getD ⟨g.act, [], none, false, [], [], none, [], false⟩
     let (same, outer, receivers) := launchCallers member live origin.length origin
     let now := if waiting.isEmpty then same else []
     let later := (if waiting.isEmpty then [] else same) ++ outer

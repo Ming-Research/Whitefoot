@@ -48,7 +48,7 @@ private theorem antisymm : ∀ x y, before x y = true → before y x = true → 
   | a :: xs, b :: ys, h, k => by
     by_cases eq : a = b
     · subst b
-      simp only [before, if_true] at h k
+      simp only [before, ite_true] at h k
       rw [antisymm xs ys h k]
     · simp [before, eq, Ne.symm eq] at h k
       omega
@@ -62,7 +62,7 @@ private theorem trans : ∀ x y z, before x y = true → before y z = true → b
     · subst b
       by_cases ac : a = c
       · subst c
-        simp only [before, if_true] at h k ⊢
+        simp only [before, ite_true] at h k ⊢
         exact trans xs ys zs h k
       · simpa [before, ac] using k
     · have lt : a < b := by simpa [before, ab] using h
@@ -109,7 +109,7 @@ theorem canonical_eq {xs ys : List Key} (same : ∀ k, k ∈ xs ↔ k ∈ ys) :
   have perm := (List.perm_ext_iff_of_nodup (distinct _ xs (Nat.le_refl _))
     (distinct _ ys (Nat.le_refl _))).mpr (fun k => by rw [List.mem_eraseDups, List.mem_eraseDups, same])
   have sorted := List.pairwise_mergeSort (le := le)
-    (fun a b c => trans (code a) (code b) (code c)) (fun a b => total (code a) (code b))
+    (fun a b c => trans (code a) (code b) (code c)) (fun a b => by rw [Bool.or_eq_true]; exact total (code a) (code b))
   exact unique ((List.mergeSort_perm _ _).trans (perm.trans (List.mergeSort_perm _ _).symm))
     (sorted _) (sorted _)
 
@@ -145,14 +145,18 @@ theorem exchange_of_waiting (u v : WindowBoundary)
     intro k hk
     obtain ⟨r, hr, mem⟩ := List.mem_flatMap.mp hk
     obtain ⟨w, _, eq⟩ := List.mem_filterMap.mp mem
-    dsimp only at eq
-    split at eq
-    · cases eq
-      by_cases d : b.delivered = true
-      · have ne : r ≠ b.caller := fun e => apart d (e ▸ hr)
-        simp [keeps, ne]
-      · simp [keeps, d]
-    · cases eq
+    have shape : ∀ c : Bool, (if c = true then some (r, w.base) else none) = some k → r = k.1 := by
+      intro c h
+      cases c
+      · rw [if_neg Bool.false_ne_true] at h
+        cases h
+      · rw [if_pos rfl] at h
+        exact congrArg Prod.fst (Option.some.inj h)
+    have first : r = k.1 := shape _ eq
+    by_cases d : b.delivered = true
+    · have ne : k.1 ≠ b.caller := fun e => apart d (e ▸ first ▸ hr)
+      simp [keeps, ne]
+    · simp [keeps, d]
   exact exchange u v (safe u v uv) (safe v u vu) keys
 
 end Kernel.Machine.Notices

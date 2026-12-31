@@ -359,9 +359,11 @@ private def noticeOrder (same : Bool) : Bool :=
   let caller : ActId := ([], 0)
   let other : ActId := ([1], 0)
   let target := if same then caller else other
-  let notify : EvKind := .window { caller := ([0], 0), holders := [], operation := some .takeBack,
+  let notify : EvKind := .window {
+    caller := ([0], 0), holders := [], operation := some .takeBack
     direct := true, operands := [here "w"], changes := [⟨here "w", 0, 0, 2⟩], receivers := [target] }
-  let resume : EvKind := .window { caller, holders := [], operation := none,
+  let resume : EvKind := .window {
+    caller, holders := [], operation := none
     direct := false, operands := [], changes := [], delivered := true }
   let initial := [(caller, here "old")]
   let left := [notify, resume].foldl Machine.noteMemberWindow initial
