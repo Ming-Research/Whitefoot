@@ -1,0 +1,42 @@
+struct P {
+  tag: u64;
+  cells: Box<Array<u64>>;
+}
+
+fn add(p: &P, i: u64, x: u64) -> result: unit writes(p.cells.inner[i]) contract {
+  requires i < p^.cells.inner.len;
+} {
+  set p^.cells.inner[i] = p^.cells.inner[i] +wrap x;
+  return unit;
+}
+
+fn work(p: &P) -> result: unit writes(p.cells.inner), writes(p.tag) contract {
+  requires 16_u64 <= p^.cells.inner.len;
+} {
+  for (i in 0_u64..16_u64) {
+    if i == 0_u64 {
+      set p^.tag = 9_u64;
+    }
+    for (j in 0_u64..2000000_u64) {
+      let x = j *wrap 11400714819323198485_u64;
+      add(p: p, i: i, x: x);
+    }
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let cells = box_array_filled::<u64>(count: 1024_u64, value: 0_u64);
+  let p = P(tag: 0_u64, cells: move cells);
+  work(p: &p);
+  if p.tag != 9_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  if p.cells.inner.len != 1024_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  if p.cells.inner[0_u64] != p.cells.inner[15_u64] {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}

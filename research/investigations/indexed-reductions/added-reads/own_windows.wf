@@ -1,0 +1,41 @@
+struct Rec {
+  list: Slots<u64, 64>;
+}
+
+fn sum_into(w: &Slots<u64, 64>, k: u64) -> result: unit writes(w[k]) contract {
+  requires k < w^.len;
+} {
+  for (j in 0_u64..2000000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    set w^[k] = w^[k] +wrap x;
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let t = slots_new::<Rec, 16>();
+  for (
+    k in 0_u64..16_u64,
+    invariant len: t.len == k,
+    invariant cap: t.cap == 16_u64
+  ) {
+    let list = slots_new::<u64, 64>();
+    let made = Rec(list: move list);
+    place_back(window: &t, value: move made);
+  }
+  for (i in 0_u64..16_u64) {
+    if t[i].list.len < t[i].list.cap {
+      place_back(window: &t[i].list, value: 0_u64);
+      sum_into(w: &t[i].list, k: 0_u64);
+    }
+  }
+  for (i in 0_u64..16_u64) {
+    if t[i].list.len != 1_u64 {
+      return std::process::exit_status(code: 2_u8);
+    }
+    if t[i].list[0_u64] != 872910215185663360_u64 {
+      return std::process::exit_status(code: 1_u8);
+    }
+  }
+  return std::process::exit_status(code: 0_u8);
+}
