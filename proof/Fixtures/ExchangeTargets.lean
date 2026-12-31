@@ -3,6 +3,7 @@ import Fixtures.OwnershipProbes
 import Fixtures.Chapter6Testing
 import Whitefoot.Calls
 import Whitefoot.ExchangeOf
+import Whitefoot.StateCode
 import Whitefoot.TypeProof.Storage
 
 /-!
@@ -319,6 +320,44 @@ private def entryExchanged (inside entryFirst : Bool) : List Bool :=
   let (s, formed) := evStep c (entryState c.body) (.formEntries "entries" ⟨.binding "m", []⟩ set 7)
   [formed.isEmpty, evTyped c.tc [c.body] 0 c.body (.swap p q), (evStep c s (.swap p q)).2.isEmpty,
     argumentsApart c s (.swap p q), (judgeOp11 (exchangeOf c false s p q)).accepts]
+
+/-- The two destinations are under different roots. Only the location
+of the selecting key set changes. Test the second operand both before
+and immediately after the first write, independently of the final state. -/
+private def selectorAtExchange (inside : Bool) : List Bool :=
+  let c : Ctx Ty := {
+    tc := groupCells
+    body := {
+      params := [("m", mapTy, .own), ("keys", keySetTy, .own), ("spare", Ty.option groupTy, .own)]
+      locals := [("entries", entriesTy, .ref)] }
+    node := 0
+    pr := fun _ q => match q with
+      | .ltLen .. | .variant .. => true
+      | _ => false }
+  let spare : RPlace Ty := ⟨.binding "spare", []⟩
+  let keys : RPlace Ty := if inside then spare.extend [.payload 1 0, .field 0] else ⟨.binding "keys", []⟩
+  let entry : RPlace Ty := ⟨.binding "entries", [.deref, .index entriesTy 8]⟩
+  let form := Ev.formEntries "entries" ⟨.binding "m", []⟩ keys 7
+  let (s, errors) := evStep c (entryState c.body) form
+  let swap := Ev.swap spare entry
+  let copy := c.tc.copy (Ty.option groupTy)
+  [evTyped c.tc [c.body] 0 c.body form, errors.isEmpty, evTyped c.tc [c.body] 0 c.body swap,
+    (evStep c s swap).2.isEmpty,
+    argumentsApart c s swap, (judgeOp11 (exchangeOf c copy s spare entry)).accepts,
+    (accessRejection c s entry).isNone, (accessRejection c (writeEffect c s spare) entry).isNone]
+
+#guard selectorAtExchange false == List.replicate 8 true
+#guard selectorAtExchange true == List.replicate 7 true ++ [false]
+
+/-- The corresponding history check in isolation. Neither write reaches
+the entry. The second key path lies below the destination of the write. -/
+private def selectorEnds (inside : Bool) : Bool :=
+  let spare := Place.binding ([], 0) "spare"
+  let entry := (Place.binding ([], 0) "m").below [8]
+  let keys := if inside then spare.below [0, 0] else Place.binding ([], 0) "keys"
+  (Held.ref entry [keys]).endedBy (.write spare)
+
+#guard [false, true].map selectorEnds == [false, true]
 
 /-- `entryExchanged`'s five answers for the exchange of two entries of `m`,
 where `many` says of each whether it is an entry of a key set's selection or

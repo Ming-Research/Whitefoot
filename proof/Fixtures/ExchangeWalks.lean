@@ -144,4 +144,37 @@ private def filledBelow (q : Place) : Bool := Id.run do
 #guard !filledBelow ((pl "j").below [0])
 #guard !filledBelow (pl "i")
 
+/-! ## The type equations at the written exchange -/
+
+def argument (x : String) (borrow : Bool) : Tree :=
+  let p := Tree.node "place" [.node "pbase" [wordLeaf x]]
+  .node "atom" [if borrow then .node "borrow_expr" [wordLeaf "&", p] else p]
+
+def call (borrow : Bool) : Tree :=
+  .node "call" [.node "callee" [wordLeaf "swap"],
+    .node "fieldinit_list" [.node "fieldinit" [wordLeaf "first", wordLeaf ":", argument "a" borrow],
+      .node "fieldinit" [wordLeaf "second", wordLeaf ":", argument "b" borrow]]]
+
+/-- Vary only the type read for the second operand. For indexed places
+the two operands differ in their offsets alone. -/
+def passes (c : Tree) (left right : Option T) : Bool :=
+  let f : SourceFn := { name := "test", params := [], results := [], body := [.node "expr_stmt" [c]] }
+  let src : Source := { aliases := [], fns := [f] }
+  let sp : SourceStateParams (OwnWrites.rows [] writes) := {
+    entry := fun _ => none, declared := fun _ => none, litTy := fun _ => none
+    exprTy := fun _ _ e =>
+      let ty := if e.tokens.any (fun t => t.text == "b" || t.text == "j") then right else left
+      if (borrowedOutright e).isSome || (c.tokens.all fun t => t.text != "&")
+        then ty.map T.ref else ty
+    refOf := fun t => some (T.ref t), stateOf := fun _ => none
+    headerInvariants := fun _ _ => [], localInvariant := fun _ _ => none
+    separation := fun _ _ => none, rowReading := fun _ _ _ => none }
+  fixesB (σ := OwnWrites.rows [] writes) (passedEquations Fixture.params sp src f)
+
+def examples : List Tree := [call true, call false] ++ expr.kids
+
+#guard examples.all fun c => passes c (some u64) (some u64)
+#guard examples.all fun c => !passes c (some u64) (some T.bool)
+#guard examples.all fun c => !passes c none (some u64) && !passes c (some u64) none
+
 end ExchangeWalks

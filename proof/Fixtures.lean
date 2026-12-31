@@ -282,6 +282,7 @@ import Fixtures.ReleaseWalkCells
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipTargets
+import Fixtures.ExchangeEvents
 import Fixtures.ExchangeRuns
 import Fixtures.ExchangeTargets
 import Fixtures.OwnershipPayloadWrites
@@ -429,6 +430,7 @@ import Fixtures.HeaderPartsPlaced
 import Fixtures.CallPremises
 import Fixtures.CallValuesTesting
 import Fixtures.CallPremisesTesting
+import Fixtures.ExchangeWalks
 import Fixtures.PartialWrites
 import Fixtures.PartialWritesTesting
 import Fixtures.PartEdges

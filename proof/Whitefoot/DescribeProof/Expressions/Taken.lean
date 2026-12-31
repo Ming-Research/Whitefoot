@@ -67,7 +67,7 @@ def RowExchanges (R : Reader) (src : SourceProgram) (env : Env) (start : EntrySt
   ∀ s f strand, Ready m s f → m.strand? s = some strand → strand.reach.redirect = [] →
     ∀ fn, (R.source src).fn? f.point.fn = some fn → ∀ tree rd fuel q written,
       (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
-    ∀ e, (q, written e) ∈ typedExprs fn → ∀ ck, e.kids = [.node "call" ck] →
+    ∀ e, (q, written e) ∈ typedExprs fn → RowOrigin R src f fn rd q written e → ∀ ck, e.kids = [.node "call" ck] →
       resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange →
     ∀ name acts x,
       exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e = some (acts, x) →
@@ -111,7 +111,7 @@ theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm) (entri
   obtain ⟨_, actual, taken⟩ := expression_taken (k := k) (fuel := fuel) (later := []) given
     (fun n => (operands_taken places forms entries selections given n).2) inside origin gives edge (given.namesPlaced row) stands present
     (fun ck kids swaps => exchange R w permits src env start received h free m prior so s f strand ready found
-      plain fn fn_ tree rd fuel q written reads e inside ck kids swaps name acts x gives st a held acc row k stands takes)
+      plain fn fn_ tree rd fuel q written reads e inside origin ck kids swaps name acts x gives st a held acc row k stands takes)
   rw [Walks.unique walk actual]
   exact taken
 
