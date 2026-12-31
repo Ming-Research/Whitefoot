@@ -358,8 +358,10 @@ def refusals (c : SiteCode) (roots : List String) : List String :=
 
 -- Each group of `ending` fails one condition and meets all the others.
 #eval show IO Unit from do
-  let problems := (within.map (fun x => (x.program, [])) ++
-      [(endingWriter, ["transfers"]), (endingWriterAlone, ["transfers"]), (endingBare, ["visibleResume"])]).filterMap fun (p, expected) =>
+  let whole : List (Program × List String) := within.map fun x => (x.program, [])
+  let one : List (Program × List String) :=
+    [(endingWriter, ["transfers"]), (endingWriterAlone, ["transfers"]), (endingBare, ["visibleResume"])]
+  let problems := (whole ++ one).filterMap fun (p, expected) =>
     let got := refusals p.code roots
     if got == expected then none else some s!"{p.name}: refused by {got}, expected {expected}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
