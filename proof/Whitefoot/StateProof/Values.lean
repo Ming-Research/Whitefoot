@@ -1671,7 +1671,13 @@ theorem form_some_covered (hT : TransfersExtend) (hl : StateLaws σ) {st : State
     rcases addValue_facts_mem st name _ ty hm with h | ⟨_, _, _, h⟩
     · exact Or.inl h
     · exact Or.inr h
-  have hperf := form_some_eq (name := name) (path := path) (ty := ty) (e := e) hv
+  -- The fact carries a proof that mentions the state, so the proof is a variable while the state is generalized.
+  obtain ⟨clause, hperf⟩ : ∃ clause, st.perform (.form name root path ty (some e)) =
+      (((withRef st name root path ty ver).readPlace (st.formationTarget name) root path).measureRead
+        (((withRef st name root path ty ver).readPlace (st.formationTarget name) root path).unused
+          ("length " ++ name)) (st.formationTarget name) "len").addFact s!"{name}:formation" []
+        (.rel (.cmp .eq (.name (((withRef st name root path ty ver).readPlace (st.formationTarget name)
+          root path).unused ("length " ++ name))) e)) .formation none none clause := ⟨_, form_some_eq hv⟩
   refine ⟨v, ?_, ⟨fun _ _ => rfl, fun _ _ => rfl⟩⟩
   have hw' := hwT.2
   have hsub := hwT.1.1.1

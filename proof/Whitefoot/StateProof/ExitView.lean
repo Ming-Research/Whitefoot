@@ -1661,6 +1661,20 @@ theorem onRoute_cons {S : State σ} {r variant site : String} {b : FieldBind} {b
     | simp only [h]
     | (dsimp only; rw [h]; rfl)
 
+/-- `onRoute_cons` with the name's canonical one given: the fact's proof names it too, so it
+cannot be rewritten in the state. -/
+theorem onRoute_cons_at {S : State σ} {r x variant site : String} {b : FieldBind} {bs : List FieldBind} {ty : σ.Ty}
+    (named : S.canon r = x)
+    (h : (S.addFact (S.unused site) [] (.rel (.isV (.name x) false variant)) .call).tyOf x = some ty) :
+    S.onRoute r variant (b :: bs) site =
+      (b :: bs).foldl (routeStep site ((S.addFact (S.unused site) []
+          (.rel (.isV (.name x) false variant)) .call).unused s!"{site} whole {x}") variant)
+        ((S.addFact (S.unused site) [] (.rel (.isV (.name x) false variant)) .call).addNode
+          ((S.addFact (S.unused site) [] (.rel (.isV (.name x) false variant)) .call).unused
+            s!"{site} whole {x}") (.ver (.value x)) ty) := by
+  subst named
+  exact onRoute_cons h
+
 /-- Removing the repetitions of a list keeps its length only where it has
 none. -/
 theorem nodup_of_eraseDups {α : Type} [BEq α] [LawfulBEq α] : ∀ (n : Nat) (xs : List α), xs.length ≤ n →
@@ -1747,9 +1761,9 @@ theorem onRoute_view (hl : StateLaws σ) {sig : EntrySig σ} {st V : State σ} {
     rw [hnil, hcanon]
     exact h1
   | cons b bs =>
-    have htx : (V.addFact (V.unused site) [] (.rel (.isV (.name (V.canon r)) false rt.variant)) .call).tyOf
-        (V.canon r) = some ty := by
-      rw [addFact_tyOf, hcanon]
+    have htx : (V.addFact (V.unused site) [] (.rel (.isV (.name (st.canon r)) false rt.variant)) .call).tyOf
+        (st.canon r) = some ty := by
+      rw [addFact_tyOf]
       obtain ⟨m, hm, hmn, _⟩ := isVal_mem hrv
       have h2 := h1.nr
       rw [addFact_nodes] at h2
@@ -1761,7 +1775,7 @@ theorem onRoute_view (hl : StateLaws σ) {sig : EntrySig σ} {st V : State σ} {
       rw [h3, ← h4]
       exact hty
     rw [hb] at hnb hnf hpf
-    rw [onRoute_cons htx, hcanon]
+    rw [onRoute_cons_at hcanon htx]
     obtain ⟨_, hfW, _⟩ := unused_fresh (V.addFact (V.unused site) []
       (.rel (.isV (.name (st.canon r)) false rt.variant)) .call) s!"{site} whole {st.canon r}" []
     have hWx : ExitName ((V.addFact (V.unused site) []

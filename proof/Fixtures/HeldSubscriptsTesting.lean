@@ -134,7 +134,7 @@ def cases : List (String × (Bool × Bool × Bool × Nat × Nat × Nat)) := [
 /-! ## The binding moved between a run and its part [REF-2] -/
 
 /-- On the edge that moves a binding before it divides a run: whether each use there is of a
-reference that has not ended, the same with `v` in place of each binding moved, and that
+reference that has not ended, the same with the run's binding in place of each binding moved, and that
 again without the acts that divide a run. The last tells a refusal of the division from one
 of the move. -/
 def movedBetween (call : String) : Option (Bool × Bool × Bool) := do
@@ -144,8 +144,11 @@ def movedBetween (call : String) : Option (Bool × Bool × Bool) := do
   let (p, acts) ← (c.table.flatMap (·.2.edges)).find? fun (_, acts) =>
     ((acts.dropWhile (·.makesReference?.isNone)).dropWhile (·.consumes?.isNone)).any fun act => !act.divides.isEmpty
   let st ← states.lookup p
+  let root ← acts.findSome? fun act => match act with
+    | .formRange _ _ root .. => some root
+    | _ => none
   let moved := acts.map fun act => match act with
-    | .write _ [] .consumed ver => .write "v" [] .consumed ver
+    | .write _ [] .consumed ver => .write root [] .consumed ver
     | act => act
   return (st.temporariesKept [] acts, st.temporariesKept [] moved,
     st.temporariesKept [] (moved.filter (·.divides.isEmpty)))

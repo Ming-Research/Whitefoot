@@ -65,6 +65,14 @@ each has the variant. Without either requirement only the invariant is refused. 
 
 private def chosen := include_str "SelectedJoin.wf"
 
+/-- The same with a binding between the branch and the invariant. -/
+private def later := chosen.replace "  invariant present" "  let after = b;\n  invariant present"
+
+#guard later != chosen
+#eval check "the element each arm chooses, a binding later" later 0
+#eval check "a binding later, the second arm's element unknown" (later.replace "  requires v^[k] is Some;\n" "") 1
+#eval check "a binding later, the first arm's element unknown" (later.replace "  requires v^[i] is Some;\n" "") 1
+
 #eval check "the element each arm chooses" chosen 0
 #eval check "the second arm's element unknown" (chosen.replace "  requires v^[k] is Some;\n" "") 1
 #eval check "the first arm's element unknown" (chosen.replace "  requires v^[i] is Some;\n" "") 1
