@@ -480,3 +480,193 @@ fn lock_ledger_counts_an_already_described_function_once() {
         }
     }
 }
+
+/// Declarations whose instances differ in one argument of each kind.
+fn declared_leaves() -> String {
+    format!(
+        "{HEAD}{}{}struct Pair<A: drop, B: drop> {{\n}}\n\nstruct Packet<const n: u64> {{\n}}\n\nstruct Kept<interface Work<T>> {{\n}}\n\nstruct Twin<interface Work<T>> {{\n}}\n\n",
+        chain("B", "same", 3),
+        chain("C", "seven", 3)
+    )
+}
+
+/// [FN-2] two types are one only when their constructors and their ordered
+/// arguments are. Neighbours differ in one of these.
+const LEAVES: [&str; 26] = [
+    "u8",
+    "Bool",
+    "Option<u8>",
+    "Option<Option<u8>>",
+    "Result<u8, u16>",
+    "Result<u16, u8>",
+    "Box<u8>",
+    "Frozen<u8>",
+    "Shared<u8>",
+    "SharedRead<u8>",
+    "Array<u8, 2>",
+    "Array<u8, 3>",
+    "Array<u16, 3>",
+    "Slots<u8, 2>",
+    "Slots<u8, 3>",
+    "Ring<u8, 3>",
+    "Box<Array<u8>>",
+    "Box<Slots<u8>>",
+    "Box<Ring<u8>>",
+    "Packet<2>",
+    "Packet<3>",
+    "Kept<B0>",
+    "Kept<C0>",
+    "Twin<C0>",
+    "Kept<B3>",
+    "Kept<C3>",
+];
+
+/// [FN-2, MOD-8] a digest stands for a long argument, and still each kind of
+/// difference below it gives an instance and a symbol of its own.
+#[test]
+fn every_kind_of_difference_below_a_long_argument_gives_its_own_symbol() {
+    let mut source = declared_leaves();
+    for level in 0..6 {
+        let _ = writeln!(
+            source,
+            "fn step{level}<T: drop>() -> result: u8 pure {{\n  return step{}::<Pair<T, T>>();\n}}\n",
+            level + 1
+        );
+    }
+    source.push_str("fn step6<T: drop>() -> result: u8 pure {\n  return 7_u8;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n");
+    for (index, leaf) in LEAVES.iter().enumerate() {
+        let _ = writeln!(source, "  let value{index} = step0::<{leaf}>();");
+    }
+    source.push_str("  return std::process::exit_status(code: value0);\n}\n");
+    with_semantics(source.as_bytes(), |outcome| {
+        let SemanticOutcome::Complete(checked) = outcome else {
+            panic!("every leaf checks: {outcome:?}");
+        };
+        let symbols = checked
+            .data
+            .executable_functions()
+            .filter(|function| function.name == "step6")
+            .map(|function| function.symbol.clone())
+            .collect::<Vec<_>>();
+        let distinct = symbols.iter().collect::<HashSet<_>>();
+        assert_eq!(
+            (symbols.len(), distinct.len()),
+            (LEAVES.len(), LEAVES.len())
+        );
+        // An ordinal stands where two instances would take one symbol.
+        assert!(
+            symbols.iter().all(|symbol| symbol
+                .rsplit('$')
+                .next()
+                .is_some_and(|suffix| suffix.len() == 16)),
+            "{symbols:?}"
+        );
+    });
+}
+
+/// The cost of an identity follows the shared structure whichever
+/// constructor repeats the argument [FN-2].
+#[test]
+fn every_constructor_that_repeats_an_argument_shares_its_identity() {
+    for repeated in [
+        "Result<T, T>",
+        "Pair<Option<T>, Box<T>>",
+        "Pair<Array<T, 2>, Slots<T, 2>>",
+        "Pair<Frozen<T>, Box<Ring<T>>>",
+    ] {
+        let [short, long] = [5, 10].map(|depth| {
+            let mut source = "struct Pair<A: drop, B: drop> {\n}\n\n".to_owned();
+            for level in 0..depth {
+                let _ = writeln!(
+                    source,
+                    "fn level{level}<T: drop>() -> result: u8 pure {{\n  return level{}::<{repeated}>();\n}}\n",
+                    level + 1
+                );
+            }
+            let _ = write!(
+                source,
+                "fn level{depth}<T: drop>() -> result: u8 pure {{\n  return 7_u8;\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let value = level0::<u8>();\n  return std::process::exit_status(code: value);\n}}\n"
+            );
+            instance_work::take();
+            super::assert_accepts(source.as_bytes());
+            instance_work::take().identity_bytes
+        });
+        assert!(
+            short > 0 && long <= 3 * short,
+            "{repeated}: {short} bytes at 5 levels, {long} at 10"
+        );
+    }
+}
+
+/// [DIAG-1] the digest in a description tells apart two long types that
+/// differ in one argument of any kind, far below the described list.
+#[test]
+fn long_descriptions_tell_every_kind_of_argument_apart() {
+    let described = |leaf: &str| {
+        let mut ty = leaf.to_owned();
+        while ty.len() <= 1_000 {
+            ty = format!("Pair<{ty}, {ty}>");
+        }
+        let source = format!(
+            "{}fn need(one: u8) -> result: u8 pure {{\n  return one;\n}}\n\nfn bad(one: Box<{ty}>) -> result: u8 pure {{\n  return need(one: move one);\n}}\n",
+            declared_leaves()
+        );
+        with_semantics(source.as_bytes(), |outcome| {
+            assert!(
+                matches!(&outcome, SemanticOutcome::SourceIssue { .. }),
+                "{outcome:?}"
+            );
+            let text = format!("{outcome:?}");
+            let (_, rest) = text
+                .split_once("Box<\u{2039}arguments too long to write out, digest ")
+                .unwrap_or_else(|| panic!("{leaf} is described: {text:.2000}"));
+            rest.split_once("\u{203a}>").unwrap().0.to_owned()
+        })
+    };
+    // The leaves of a pair have one length, so they are repeated equally
+    // often and differ in themselves alone.
+    for (left, right) in [
+        ("Result<u8, u16>", "Result<u16, u8>"),
+        ("Array<u8, 2>", "Array<u8, 3>"),
+        ("Slots<u8, 2>", "Array<u8, 2>"),
+        ("Box<Array<u8>>", "Box<Slots<u8>>"),
+        ("Packet<2>", "Packet<3>"),
+        ("Kept<B0>", "Kept<C0>"),
+        ("Kept<C0>", "Twin<C0>"),
+        ("Kept<B3>", "Kept<C3>"),
+    ] {
+        assert_eq!(described(left), described(left));
+        assert_ne!(described(left), described(right), "{left} and {right}");
+    }
+}
+
+/// [DIAG-5, LIV-1] a list that fits still cannot stand in a source edit when
+/// a function argument in it is described, and a type that holds none keeps
+/// the edit.
+#[test]
+fn a_description_inside_a_short_list_stays_out_of_the_release_edit() {
+    let repair = |ty: &str| {
+        let source = format!(
+            "{}fn finish(pool: Box<{ty}>, flag: Bool) -> result: unit pure {{\n  if flag {{\n    let released_pool = move pool;\n  }}\n  return unit;\n}}\n",
+            declared_leaves() + &chain("D", "same", 8)
+        );
+        with_semantics(source.as_bytes(), |outcome| {
+            let SemanticOutcome::SourceIssue { issue } = outcome else {
+                panic!("the owner is left on one edge: {outcome:?}");
+            };
+            assert_eq!(issue.rule_id(), "LIV-1");
+            format!("{:?}", issue.kind())
+        })
+    };
+    let short = repair("Packet<2>");
+    assert!(
+        short.contains("release::<Box<Packet<2>>>(value: move pool);"),
+        "{short}"
+    );
+    let described = repair("Kept<D8>");
+    assert!(
+        described.contains("consume it on every predecessor, on none, or commit a value back"),
+        "{described}"
+    );
+    assert!(!described.contains("release::<"), "{described}");
+}

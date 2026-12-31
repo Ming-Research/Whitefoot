@@ -3097,6 +3097,101 @@ fn target_layout_qualifies_both_the_outer_type_and_its_argument() {
     assert_located_allocation_failure(&failure, "main.wf", 2, 15, &["data.Giant<data.Packet>"]);
 }
 
+/// The message names an argument's declaration with its module, a function's
+/// as a type's: the root's own `same` is another function than `data`'s.
+#[test]
+fn target_layout_qualifies_a_function_argument_by_its_module() {
+    let graph = crate::form_module_graph(
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg::data: [];\npkg: [pkg::data, std::process];\n\nentry app = pkg::main;\n",
+        ),
+        CompilerLimits::default(),
+    )
+    .unwrap();
+    for (run, expected) in [
+        ("same", "data.Giant<u8,fn same>"),
+        ("pkg::data::same", "data.Giant<u8,fn data.same>"),
+    ] {
+        let main = format!(
+            "fn same(value: u8) -> result: u8 pure {{\n  return value;\n}}\n\nbinding Keep : pkg::data::Work<u8> {{\n  run = {run};\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let cells = box_slots_new::<pkg::data::Giant<Keep>>(capacity: 0_u64);\n  free_empty(window: move cells);\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+        );
+        let records: &[(&str, &[u8])] = &[
+            ("data/module.wfm", b"public interface Work<T: copy> {\n  fn run(value: T) -> result: u8 pure;\n}\n\npublic fn same(value: u8) -> result: u8 pure doc \"Returns its argument.\";\n\npublic struct Giant<interface Work<T>> {\n  public words: Array<u64, 1152921504606846976>;\n}\n"),
+            ("data/body.wf", b"fn same(value: u8) -> result: u8 pure {\n  return value;\n}\n"),
+            ("module.wfm", ROOT_INTERFACE),
+            ("main.wf", main.as_bytes()),
+        ];
+        let inputs = module_inputs(&graph, records);
+        let failure = super::compile_module_program(
+            &graph,
+            &inputs,
+            super::ModuleEntry::Named("app"),
+            CompilerLimits::default(),
+            crate::OverlapLowering::Off,
+        )
+        .expect_err("the selected target cannot lay out the element");
+        // Only the space after a comma may differ between spellings.
+        let text = failure
+            .render(super::DiagnosticFormat::Text)
+            .replace(", ", ",");
+        assert!(text.contains(expected), "missing {expected}: {text}");
+    }
+}
+
+/// [MOD-3, MOD-8] equal names of two modules stay two types below an
+/// argument long enough to be named by its digest.
+#[test]
+fn equal_names_of_two_modules_keep_two_symbols_below_a_long_argument() {
+    let graph = crate::form_module_graph(
+        SourceInput::new(
+            "modules.wfg",
+            b"pkg::a: [];\npkg::b: [];\npkg: [pkg::a, pkg::b, std::process];\n\nentry app = pkg::main;\n",
+        ),
+        CompilerLimits::default(),
+    )
+    .unwrap();
+    let mut main = "struct Pair<A: drop, B: drop> {\n}\n\n".to_owned();
+    for level in 0..5 {
+        main.push_str(&format!(
+            "fn step{level}<T: drop>() -> result: u8 pure {{\n  return step{}::<Pair<T, T>>();\n}}\n\n",
+            level + 1
+        ));
+    }
+    main.push_str("fn step5<T: drop>() -> result: u8 pure {\n  return 7_u8;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  let one = step0::<pkg::a::Leaf>();\n  let two = step0::<pkg::b::Leaf>();\n  return std::process::exit_status(code: one);\n}\n");
+    let leaf: &[u8] = b"public struct Leaf {\n  public byte: u8;\n}\n";
+    let records: &[(&str, &[u8])] = &[
+        ("a/module.wfm", leaf),
+        ("b/module.wfm", leaf),
+        ("module.wfm", ROOT_INTERFACE),
+        ("main.wf", main.as_bytes()),
+    ];
+    let inputs = module_inputs(&graph, records);
+    let text = super::compile_module_program(
+        &graph,
+        &inputs,
+        super::ModuleEntry::Named("app"),
+        CompilerLimits::default(),
+        crate::OverlapLowering::Off,
+    )
+    .expect("the program compiles")
+    .into_string();
+    let symbols = text
+        .split("step5$instance$")
+        .skip(1)
+        .map(|rest| {
+            rest.chars()
+                .take_while(|c| c.is_ascii_alphanumeric())
+                .collect()
+        })
+        .collect::<std::collections::BTreeSet<String>>();
+    assert_eq!(symbols.len(), 2, "{symbols:?}");
+    assert!(
+        symbols.iter().all(|suffix| suffix.len() == 16),
+        "{symbols:?}"
+    );
+}
+
 #[test]
 fn representable_u64_heap_payloads_still_compile_on_the_default_target() {
     let source = b"fn main() -> status: std::process::ExitStatus pure {\n  let cell = box_new::<u64>(value: 7_u64);\n  let cells = box_slots_new::<u64>(capacity: 1_u64);\n  place_back(window: &cells.inner, value: 9_u64);\n  return std::process::exit_status(code: 0_u8);\n}\n";
