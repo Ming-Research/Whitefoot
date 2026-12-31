@@ -2,4 +2,3 @@
 # with the key of the status board item that records its split.
 # Format: <repository path> <board key>
 compiler/src/backend/tests/match_dispatch.rs rust-format-split
-compiler/src/lowering/rewrite/represent.rs rust-format-split
