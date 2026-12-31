@@ -679,6 +679,7 @@ import Fixtures.EndedTemporariesTesting
 import Fixtures.HeldSubscriptsTesting
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
+import Fixtures.ReferenceHandBackTesting
 import Fixtures.KnownReferents
 import Fixtures.MeasureJoin
 import Fixtures.MeasuredSelections
