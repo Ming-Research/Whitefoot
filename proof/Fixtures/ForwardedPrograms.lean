@@ -230,7 +230,7 @@ fn holder(t: &Stack) -> made: u64 writes(t.slots.last), writes(t.slots.len) cont
   return x;
 }
 
-fn inner(w: &Slots<Slots<u64, 4>, 2>, j: u64) -> made: u64 reads(w.len), writes(w[j].last), writes(w[j].len) contract {
+fn inner(w: &Slots<Slots<u64, 4>, 2>, j: u64) -> made: u64 writes(w[j].last), writes(w[j].len) contract {
   requires j < w^.len;
   requires w^[j].len > 0_u64;
 } {
@@ -238,7 +238,7 @@ fn inner(w: &Slots<Slots<u64, 4>, 2>, j: u64) -> made: u64 reads(w.len), writes(
   return x;
 }
 
-fn outer(p: &Slots<Slots<u64, 4>, 2>, i: u64) -> made: u64 reads(p.len), writes(p[i].last), writes(p[i].len) contract {
+fn outer(p: &Slots<Slots<u64, 4>, 2>, i: u64) -> made: u64 writes(p[i].last), writes(p[i].len) contract {
   requires i < p^.len;
   requires p^[i].len >= 1_u64;
 } {
@@ -288,6 +288,27 @@ fn main() -> result: unit pure {
 "
 
 
+/-- The caller states the row of its own length again before it forwards the
+window. Both reads are of the version its requirement speaks of. -/
+private def again := "fn least(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires imin(w^.len, 3_u64) < 2_u64;
+} {
+  return w^.len;
+}
+
+fn restated(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires imin(p^.len, 3_u64) < 2_u64;
+} {
+  invariant kept: imin(p^.len, 3_u64) < 2_u64;
+  let n = least(w: p);
+  return n;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
+"
+
 /-- What is not as expected of a text with one line changed. -/
 private def verdict (text old new : String) (expected : List (String × String)) : List String :=
   if !old.isEmpty && (text.splitOn old).length != 2 then [s!"{old}: not one line"] else
@@ -328,6 +349,14 @@ private def nothing := "requires p^.len >= 0_u64;"
     ("requires 1_u64 <= t^.slots.len;", "requires 0_u64 <= t^.slots.len;", "let x = field(s: t);"),
     ("requires p^[i].len >= 1_u64;", "requires p^[i].len >= 0_u64;", "let x = inner(w: p, j: i);")].flatMap
   fun (old, new, line) => verdict references old new [("requirement", line)]
+
+-- The direct read of the row, before the forwarded one.
+#eval demand (verdict again "" "" [])
+#eval demand (verdict again "requires imin(p^.len, 3_u64) < 2_u64;" nothing
+  [("requirement", "let n = least(w: p);"), ("state", "invariant kept: imin(p^.len, 3_u64) < 2_u64;")])
+#eval demand <| [again.replace "  let n = least(w: p);\n  return n;" "  return p^.len;",
+    again.replace "  invariant kept: imin(p^.len, 3_u64) < 2_u64;\n" ""].flatMap fun t =>
+  verdict t "" "" [] ++ verdict (t.replace "reads(p.len)" "reads(p)") "" "" []
 
 /-! ## A step that the basis makes redundant [PRF-1, DER-3] -/
 
@@ -420,5 +449,14 @@ private def quotientCalls (text : String) : List Bool := Id.run do
 
 #eval demand <| [(quotient, [true]), (quotient.replace "x <= 7_u64" "x <= 8_u64", [false])].filterMap fun (text, expected) =>
   if quotientCalls text == expected then none else some s!"quotient: {quotientCalls text}, not {expected}"
+
+#eval show IO Unit from do
+  let alone := (quotient.replace "bor(n <= 3_u64, w^.len == 0_u64)" "n <= 3_u64").replace "bor(x <= 7_u64, p^.len == 0_u64)" "x <= 7_u64"
+  let whole := quotient.replace "reads(p.len)" "reads(p)"
+  let half := quotient.replace "bor(n <= 3_u64, w^.len == 0_u64)" "bor(n <= 3_u64, n == 90_u64)" |>.replace "bor(x <= 7_u64, p^.len == 0_u64)" "x <= 7_u64"
+  let fwd := quotient.replace "bor(x <= 7_u64, p^.len == 0_u64)" "x <= 7_u64"
+  let got := [("partial", quotient), ("whole", whole), ("alone", alone), ("either", half), ("no premise", fwd)].map fun (n, t) =>
+    (n, quotientCalls t, refused (bundle t))
+  throw (IO.userError s!"diagnostic: {got}")
 
 end Kernel.ReadProgram.Fixtures

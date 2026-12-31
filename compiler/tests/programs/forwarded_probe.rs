@@ -17,7 +17,7 @@ fn prints_the_verdicts() {
                 .args(["--check", "p.wf"]),
         );
         let said = String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr);
-        let said = said.replace('\n', " | ").chars().take(420).collect::<String>();
+        let said = said.replace('\n', " | ").chars().take(260).collect::<String>();
         report += &format!("== {name}: {:?} {said}\n", output.status.code());
     };
     let weak = "requires p^.len >= 0_u64;";
@@ -41,11 +41,17 @@ fn prints_the_verdicts() {
         ("references", "requires s^.slots.len >= 1_u64;", "requires s^.slots.len >= 0_u64;"),
         ("references", "requires 1_u64 <= t^.slots.len;", "requires 0_u64 <= t^.slots.len;"),
         ("references", "requires p^[i].len >= 1_u64;", "requires p^[i].len >= 0_u64;"),
+        ("again", "requires imin(p^.len, 3_u64) < 2_u64;", weak),
         ("quotient", "x <= 7_u64", "x <= 8_u64"),
     ] {
         changes.push((name, old.to_owned(), new.to_owned()));
     }
-    for name in ["domains", "windows", "references", "quotient", "step"] {
+    let quotient = text("quotient");
+    let alone = quotient
+        .replace("bor(n <= 3_u64, w^.len == 0_u64)", "n <= 3_u64")
+        .replace("bor(x <= 7_u64, p^.len == 0_u64)", "x <= 7_u64");
+    run("quotient alone", &alone);
+    for name in ["domains", "windows", "references", "quotient", "step", "again"] {
         run(name, &text(name));
     }
     for (name, old, new) in changes {
