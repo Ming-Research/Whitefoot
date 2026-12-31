@@ -1483,7 +1483,10 @@ fn a_write_to_a_generic_state_keeps_the_guards_fact_of_a_cancellation() {
 
 #[test]
 fn a_write_to_a_generic_state_keeps_a_reference_into_a_cancellation() {
-    assert_accepted(&update_beside_a_cancellation("    let flag = &state^.fired;\n", "flag^"));
+    assert_accepted(&update_beside_a_cancellation(
+        "    let flag = &state^.fired;\n",
+        "flag^",
+    ));
 }
 
 /// The write still ends what is known of its own root: the same statement
