@@ -192,8 +192,9 @@ theorem Machine.unrecorded_unrecorded (m : Machine P) : m.unrecorded.unrecorded 
 /-- What a strand's record is, where it is another's with the window records
 left out: that record with some changes carried. -/
 theorem Strand.of_unrecorded {x y : Strand P} (h : x.unrecorded = y.unrecorded) :
-    x = { y with windows := x.windows } :=
-  congrArg (fun z : Strand P => ({ z with windows := x.windows } : Strand P)) h
+    x = { y with windows := x.windows } := by
+  have same := congrArg (fun z : Strand P => ({ z with windows := x.windows } : Strand P)) h
+  exact same
 
 /-- What two machines have for one strand is the same but for the window
 changes it carries to a return: neither has it, or both have one record. -/
@@ -224,7 +225,7 @@ theorem SameStrand.out {x y : Option (Strand P)} (h : SameStrand x y) :
 theorem SameStrand.origin {m n : Machine P} {s : StrandId} (h : SameStrand (n.strand? s) (m.strand? s)) :
     n.originOf s = m.originOf s := by
   unfold Machine.originOf
-  rcases h.out with ⟨hn, hm⟩ | ⟨_, _, hn, hm⟩ <;> rw [hn, hm]
+  rcases h.out with ⟨hn, hm⟩ | ⟨_, _, hn, hm⟩ <;> rw [hn, hm] <;> rfl
 
 /-- What a reading of a strand's record gives, where it leaves its window
 changes out. -/
