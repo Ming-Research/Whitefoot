@@ -677,11 +677,11 @@ def Forming : Act σ → Prop
 /-- An act that forms no reference stores no target. -/
 theorem stores_other {st : State σ} (act : Act σ) (h : ¬ Forming act) : Stores P st (st.perform act) := by
   cases act with
-  | form .. => exact absurd trivial h
-  | formRange .. => exact absurd trivial h
-  | refPart .. => exact absurd trivial h
-  | slice .. => exact absurd trivial h
-  | entries .. => exact absurd trivial h
+  | form => exact absurd trivial h
+  | formRange => exact absurd trivial h
+  | refPart => exact absurd trivial h
+  | slice => exact absurd trivial h
+  | entries => exact absurd trivial h
   | lit name w ty => exact stores_plainValue _ _ _ _
   | read name root path => exact stores_readPlace _ _ _ _
   | readThrough name ref path => exact stores_readThrough _ _ _ _
@@ -928,9 +928,9 @@ theorem stores_join (j : String) {fork : State σ} {inputs : List (State σ)} (s
     ∃ s, Stores P (joinBase j fork inputs (joinRemaining σ inputs) (liveInputs σ inputs) s) (join σ j fork inputs) := by
   obtain ⟨k, s, live, stages⟩ := JoinStages.join_stages (j := j) (fork := fork) some_
   refine ⟨s, Stores.trans (b := joinWhole σ j fork inputs) ?_ (stores_foldl _ _ fun s v _ => stores_verParts fork _ s v)⟩
-  have placed := (stores_joinVersions (P := P) j inputs (joinedRoots (liveInputs σ inputs) s)
-    (joinBase j fork inputs (joinRemaining σ inputs) (liveInputs σ inputs) s)).trans (stores_joinPlaces j fork
-      (joinRemaining σ inputs) (joinedRoots (liveInputs σ inputs) s) _)
+  have placed : Stores P (joinBase j fork inputs (joinRemaining σ inputs) (liveInputs σ inputs) s)
+      (JoinStages.placesOf j fork inputs s).1 :=
+    (stores_joinVersions j inputs _ _).trans (stores_joinPlaces j fork _ _ _)
   rw [stages]
   split
   · exact placed
