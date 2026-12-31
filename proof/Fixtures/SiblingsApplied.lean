@@ -528,9 +528,9 @@ theorem consts : ConstArgsUnwritten prog :=
   show constArgsUnwritten prog = true by decide +kernel
 
 theorem resolved : PathsResolveByStep prog real := by
-  have h := resolves (prog := prog) (by decide +kernel) (by decide +kernel) (fun _ => 3)
+  have h := resolves (prog := prog) (by decide +kernel) (by decide +kernel) (by decide +kernel) (fun _ => 3)
   exact ⟨fun _ _ _ _ => rfl, h.rooted, h.resolved, h.appended, h.cut, h.covers, h.own, h.call, h.called, h.passed,
-    h.opened, h.selfTail⟩
+    h.opened, h.selfTail, trivialProjection (by decide +kernel) _⟩
 
 theorem no_summary : ∀ f ∈ prog, f.boundary.NamesNoSummary := by
   intro f mem
@@ -1041,12 +1041,12 @@ theorem given : CallProof.Given prog code real judge launchReading takeAll entry
   refs := references
   launched _ _ g _ _ _ _ _ _ _ := permits g.point
   runs := runs_read
-  passed := passed_stand _
+  passed := CallProof.passedOn run_to (passed_stand _)
   states := states_held
   changes := changes
   formed := frames_held
-  nodes n _ := ⟨positions_kept n, states_missed n, states_apart n⟩
-  answers n _ _ _ _ := CallProof.callsJudgedTruly (answers n)
+  nodes _ le := ⟨CallProof.positionsOn run_to le (positions_kept _), states_missed _, states_apart _⟩
+  answers n _ := CallProof.callsJudgedTruly (answers (ms n))
 
 theorem siblings : SiblingsKeepArguments code takeAll prog real ms 5 := CallProof.siblingsKeepArguments given
 

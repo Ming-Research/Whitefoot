@@ -22,7 +22,7 @@ alone leave [PAR-4], from the soundness of the member's obligations. A site
 that lists one owes both (#2186). -/
 theorem siteCode_contributions {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
     {m : Machine SourcePt} (sound : ObligationsSound c J V den env m) (sites : SitesFaithfulIn c J V den env m)
-    (permitted : PermittedChoice J V env) (T : Place → Owned → Prop) :
+    (permitted : PermittedChoice J V env) (T : CellDomain) :
     ∀ b : MemberSite SourcePt, b.Occurs c env m → b.cells = [] → b.Targets c env V den T ∧ b.Contributions c env T := by
   intro b occurs bare
   refine ⟨?_, ?_⟩

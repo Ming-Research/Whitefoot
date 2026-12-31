@@ -80,7 +80,7 @@ def EndsOnlyByItsSource : Prop :=
 change: the end's status, the record of launches, the sites' members and how
 many sites each origin reached. -/
 def Machine.kept (m : Machine P) :
-    Option Held × List ((StrandId × Nat) × P) × List (StrandId × MemberKey) × (StrandId → Nat) :=
+    Option (List Held) × List ((StrandId × Nat) × P) × List (StrandId × MemberKey) × (StrandId → Nat) :=
   (m.ended, m.launches, m.members, fun o => (m.counts o).sites)
 
 theorem Machine.ended_of_kept {m n : Machine P} (h : n.kept = m.kept) : n.ended = m.ended := congrArg Prod.fst h

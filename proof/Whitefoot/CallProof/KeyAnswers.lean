@@ -15,9 +15,15 @@ places are the same under each of those valuations and stay apart
 `ordinaryAnswers` and `everyAnswer` join them with the state's answers at the
 same machine (`StateAnswersAt`), through the map between the two chapters'
 nodes (`NodesAlike`).
+
+Like every statement that climbs the stack, these read each frame in its own
+activation (`PointReading.own`).
 -/
 
 namespace Kernel
+attribute [local instance] PointReading.own
+set_option allowUnsafeReducibility true
+attribute [local reducible] Frame.readAct
 
 variable {T K C P : Type}
 

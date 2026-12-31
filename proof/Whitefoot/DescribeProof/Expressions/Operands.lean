@@ -99,6 +99,31 @@ def SelectingSetsWhole : Prop := EveryDescribed KeySetsWhole
 
 /-! ## What a fuel gives -/
 
+/-- The last read before the machine walks the selected slots. A missing
+extent means the selector stopped before it could form a run. -/
+abbrev DescriptorInput := KeyedPlace × Option (Nat × Nat)
+
+def descriptorInputs (prm : RowParams) (src : Source) (act : ActId) (names : List (String × String))
+    (fuel : Nat) (d : DescriptorBorrow) (k : DescriptorInput → Row Q) : Row Q :=
+  withPlace prm src act names fuel d.base fun q =>
+    let finish := fun idx =>
+      match selectorWord idx with
+      | none => Row.outside "a subscript offset that is no u64"
+      | some i => .read (q.place.below [d.selector.word]) fun v => k (q,d.selector.extent i v)
+    match d.index with
+    | some a => withAtom prm src act names fuel a finish
+    | none => finish (.owned (.int 64 false 0))
+
+def descriptorSlots (d : DescriptorBorrow) (input : DescriptorInput) (k : Held → Row Q) : Row Q :=
+  match input.2 with
+  | none => .outside "a run past the elements of the run it is taken of"
+  | some (lo,hi) => withRun (some d.sub) input.1.borrowed (.owned (.int 64 false lo))
+      (.owned (.int 64 false hi)) k
+
+def descriptorRow (prm : RowParams) (src : Source) (act : ActId) (names : List (String × String))
+    (fuel : Nat) (d : DescriptorBorrow) (k : Held → Row Q) : Row Q :=
+  descriptorInputs prm src act names fuel d fun input => descriptorSlots d input k
+
 section Motive
 
 variable (K : Walking (R.setting src) Q f.readAct E) (fn : SourceFn) (rd : ActReads (R.setting src)) (q : SPos)
@@ -128,7 +153,7 @@ def AtomTaken (fuel : Nat) (a : Tree) : Prop :=
 
 /-- Every atom the reading types is taken, walked with the fuel `n` or less. -/
 def AtomsTo (n : Nat) : Prop :=
-  ∀ fuel ≤ n, ∀ a, a.prod = "atom" → (q, written (atomExpr a)) ∈ typedExprs fn → AtomTaken K rd fuel a
+  ∀ fuel ≤ n, ∀ a, a.prod = "atom" → ((q, written (atomExpr a)) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written a) → AtomTaken K rd fuel a
 
 /-- What the same fuel gives of places.
 
@@ -137,10 +162,10 @@ def AtomsTo (n : Nat) : Prop :=
   where the store has one there and the acts `later` still use it, and is found
   with the key sets of the reference it is reached through (`PlaceAt.Keys`).
 - `runs`: a run of elements that a typed expression borrows, or that a place
-  goes on from (`runWithin?`), is what the name given it stands for.
+  goes on from (`runsWithin`), is what the name given it stands for.
 - `reads`: an atom that is a place reads it, or the measure it ends in. -/
 structure PlacesTo (n : Nat) : Prop where
-  places : ∀ fuel ≤ n, ∀ p, p.prod = "place" → Walked fn q written p →
+  places : ∀ fuel ≤ n, ∀ p, p.prod = "place" → Walked fn q written p → RowOrigin R src f fn rd q written p →
     ∀ fuel' name acts at_, placeActs rd name fuel' p = some (acts, at_) →
     ∀ later st b held acc k, K.Edge (acts ++ later) st b held → NamesPlaced rd.names f.readAct st b held →
     K.Stands (withPlace (R.params src) (R.source src) f.readAct rd.names fuel p k) acc st b →
@@ -149,13 +174,27 @@ structure PlacesTo (n : Nat) : Prop where
         (c.store.placeExists place.place = true → at_.InUse st later → at_.Reads st c v place) ∧
           at_.Keys st v place.keys)
       Eq at_.paths acc st b held
-  runs : ∀ fuel ≤ n, ∀ e run, borrowedRun e = some run → (q, written e) ∈ typedExprs fn →
+  runs : ∀ fuel ≤ n, ∀ e run, borrowedRun e = some run → (q, written e) ∈ typedExprs fn → RowOrigin R src f fn rd q written e →
     ∀ fuel' name acts made, runActs rd name fuel' run e = some (acts, made) →
     ∀ later st b held acc k, K.Edge (acts ++ later) st b held → NamesPlaced rd.names f.readAct st b held →
     K.Stands (withRunOf (R.params src) (R.source src) f.readAct rd.names fuel run k) acc st b →
     Evaluated K (withRunOf (R.params src) (R.source src) f.readAct rd.names fuel run) k acts
       (fun st _ v h => StandsFor rd st e name v h) (Alike E) [] acc st b held
-  reads : ∀ fuel ≤ n, ∀ p, p.prod = "place" → (q, written (placeExpr p)) ∈ typedExprs fn →
+  descriptors : ∀ fuel ≤ n, ∀ o p d, runBorrow? p = none → entriesBorrow? rd.key p = none →
+    rd.descriptorFor p = some d →
+    (q, written (atomExpr (.node "atom" [.node "borrow_expr" [o,p]]))) ∈ typedExprs fn →
+    RowOrigin R src f fn rd q written p →
+    ∀ fuel' name as at_ ty root path base i, placeActs rd name fuel' p = some (as,at_) →
+    rd.exprTy (atomExpr (.node "atom" [.node "borrow_expr" [o,p]])) = some ty →
+    at_.storageRoot = some (root,path) → d.selector.target path = some (base,i) →
+    ∀ later st b held acc k, K.Edge ((as ++ descriptorActs name root base ty d.selector i) ++ later) st b held →
+    NamesPlaced rd.names f.readAct st b held →
+    K.Stands (descriptorRow (R.params src) (R.source src) f.readAct rd.names fuel d k) acc st b →
+    Evaluated K (descriptorRow (R.params src) (R.source src) f.readAct rd.names fuel d) k
+      (as ++ descriptorActs name root base ty d.selector i)
+      (fun st _ v h => StandsFor rd st (atomExpr (.node "atom" [.node "borrow_expr" [o,p]])) name v h)
+      (Alike E) [] acc st b held
+  reads : ∀ fuel ≤ n, ∀ p, p.prod = "place" → (q, written (placeExpr p)) ∈ typedExprs fn → RowOrigin R src f fn rd q written p →
     AtomTaken K rd fuel (.node "atom" [p])
 
 end Motive
@@ -184,7 +223,7 @@ def BorrowPresent {σ : StateSetting} {act : ActId} (K : Walking σ Q act E) (e 
 
 /-- One atom, with the continuation that will use its value. -/
 theorem atom_evaluated (atoms : ∀ n, AtomsTo K fn rd q written n)
-    {a : Tree} (is : a.prod = "atom") (typed : (q, written (atomExpr a)) ∈ typedExprs fn)
+    {a : Tree} (is : a.prod = "atom") (typed : (q, written (atomExpr a)) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written a)
     {fuel fuel' : Nat} {name x : String} {acts : List (Act (R.setting src))}
     (gives : atomActs rd name fuel' a = some (acts, x))
     {later : List (Act (R.setting src))} {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
@@ -195,7 +234,7 @@ theorem atom_evaluated (atoms : ∀ n, AtomsTo K fn rd q written n)
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a) b.store) :
     Evaluated K (withAtom (R.params src) (R.source src) f.readAct rd.names fuel a) k acts
       (fun st _ v h => StandsFor rd st (atomExpr a) x v h) (Alike E) [] acc st b held := by
-  refine (atoms fuel fuel (Nat.le_refl _) a is typed fuel' name acts x gives later st b held acc k edge placed
+  refine (atoms fuel fuel (Nat.le_refl _) a is ⟨typed, origin⟩ fuel' name acts x gives later st b held acc k edge placed
     row).resolve_left ?_
   rintro ⟨borrow, t, events, p, keys, walk, missing⟩
   cases missing.symm.trans (present borrow t events p keys walk)
@@ -203,9 +242,10 @@ theorem atom_evaluated (atoms : ∀ n, AtomsTo K fn rd q written n)
 /-- Without fuel every walk stops, for a reason that is none of an
 operation's. -/
 theorem placesTo_zero : PlacesTo K fn rd q written 0 := by
-  refine ⟨fun fuel le p _ _ fuel' name acts at_ _ later st b held acc k _ _ _ => ?_,
-    fun fuel le e run _ _ fuel' name acts made _ later st b held acc k _ _ _ => ?_,
-    fun fuel le p _ _ fuel' name acts x _ later st b held acc k _ _ _ => ?_⟩
+  refine ⟨fun fuel le p _ _ _ fuel' name acts at_ _ later st b held acc k _ _ _ => ?_,
+    fun fuel le e run _ _ _ fuel' name acts made _ later st b held acc k _ _ _ => ?_,
+    fun fuel le _ _ d _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ k _ _ _ => ?_,
+    fun fuel le p _ _ _ fuel' name acts x _ later st b held acc k _ _ _ => ?_⟩
   · obtain rfl := Nat.le_zero.mp le
     have walk : (withPlace (R.params src) (R.source src) f.readAct rd.names 0 p : (KeyedPlace → Row Q) → Row Q) =
         fun _ => .outside "a place nested deeper than its tokens" := by
@@ -218,6 +258,14 @@ theorem placesTo_zero : PlacesTo K fn rd q written 0 := by
         fun _ => .outside "a place nested deeper than its tokens" := by
       funext k
       rw [withRunOf]
+    rw [walk]
+    exact .outside (by decide +kernel)
+  · obtain rfl := Nat.le_zero.mp le
+    have walk : (descriptorRow (R.params src) (R.source src) f.readAct rd.names 0 d : (Held → Row Q) → Row Q) =
+        fun _ => .outside "a place nested deeper than its tokens" := by
+      funext k
+      unfold descriptorRow descriptorInputs
+      rw [withPlace]
     rw [walk]
     exact .outside (by decide +kernel)
   · obtain rfl := Nat.le_zero.mp le

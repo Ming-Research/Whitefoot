@@ -64,7 +64,7 @@ def covers (env : Env) (m : Machine P) : Bool :=
 /-- The code a machine's execution ended with. -/
 def endCode (m : Machine P) : Option Int :=
   match m.ended with
-  | some (.owned (.agg _ _ (.full (.int _ _ c) .nil))) => some c
+  | some [(.owned (.agg _ _ (.full (.int _ _ c) .nil)))] => some c
   | _ => none
 
 /-- Whether some strand of the machine is stuck. -/
@@ -408,7 +408,7 @@ def same (m n : Machine P) : Bool :=
     m.origins.all (fun (o, k) => countsSame (n.counts o) k) &&
     n.origins.all (fun (o, k) => countsSame (m.counts o) k) &&
     m.members.all (fun x => n.members.contains x) && n.members.all (fun x => m.members.contains x) &&
-    m.record == n.record && optHeldSame m.ended n.ended &&
+    m.record == n.record && (m.ended == n.ended) &&
     m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends &&
     history m.trace == history n.trace &&
     ((m.trace.toList ++ n.trace.toList).map (·.strand)).all fun s =>
@@ -493,7 +493,7 @@ def endKeptAt (c : C) (env : Env) (m : Machine P) : Bool :=
        | some ma, some mb =>
          (match endingStep c env mb a with
           | some mba =>
-            history mba.trace == history ma.trace && optHeldSame mba.ended ma.ended &&
+            history mba.trace == history ma.trace && (mba.ended == ma.ended) &&
               sourceEvents mba.trace a == sourceEvents ma.trace a
           | none => false)
        | _, _ => true)
@@ -519,7 +519,7 @@ is at least one such machine. -/
 def agree (c : C) (env : Env) (ms : List (Machine P)) : Bool :=
   let fs := ms.filter fun m => isFinal c env m && covers env m && !meetsExhaustion env m
   !fs.isEmpty && fs.all fun m => fs.all fun n =>
-    history m.trace == history n.trace && optHeldSame m.ended n.ended &&
+    history m.trace == history n.trace && (m.ended == n.ended) &&
       ((m.strands ++ n.strands).map (·.id)).all fun s =>
         !(isContext m s || isContext n s) ||
           let (l, l') := (strandEvents m.trace s, strandEvents n.trace s)

@@ -276,13 +276,13 @@ theorem value_once {β : Type} : ∀ {l : List (String × β)}, (l.map (·.1)).N
     (x, h) ∈ l → (x, h') ∈ l → h = h' := fun once _ _ _ mem mem' =>
   Option.some.inj ((CallReads.lookup_of_mem once mem).symm.trans (CallReads.lookup_of_mem once mem'))
 
-variable {C P Ty : Type} [DecidableEq Ty] [Code C P] {R : Realized C P Ty} {m : Machine P} {s : StrandId}
+variable {C P Ty : Type} [DecidableEq Ty] [Code C P] {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
   {st : Strand P} {f : Frame P} {store : Store} {events : List RowEvent}
 
 /-- A call that binds the arguments `as`, and those of the parameters `refs`
 once more at entry, passes a reference to each of these parameters and an owned
 value to each other. -/
-theorem call_kinds {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+theorem call_kinds {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     {entry resume : P} {refs : List String} {as : List (String × Held)} {dests : List Place}
     (res : R.result m st f = .ok store events (.call entry (boundArgs refs as) dests resume))
     (names : ∀ b ∈ as, machineName b.1 = false) : ∀ b ∈ as, b.2.targets.isSome = refs.contains b.1 := by
@@ -364,6 +364,7 @@ theorem arguments_evaluated (given : OperandPremises env start received m prior 
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {as : List (String × Tree)}
     {ps : List (Part (R.setting src))} (made : PartsOf rd fuel' (as.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
     (typed : ∀ n ∈ as.map (·.2), n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ as.map (·.2), RowOrigin R src f fn rd q written n)
     {later : List (Act (R.setting src))} {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} {acc : List RowEvent} {k : List (String × Held) → Row Q}
     (edge : K.Edge (ps.flatMap (·.2.1) ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
@@ -377,7 +378,7 @@ theorem arguments_evaluated (given : OperandPremises env start received m prior 
   have names : (ps.map fun p => (p.2.1, p.2.2.1)).map (·.2) = ps.map (·.2.2.1) := by
     rw [List.map_map]
     rfl
-  have all := operands_with_borrows given atoms (fuel := fuel) made typed (later := later) (st := st) (b := b)
+  have all := operands_with_borrows given atoms (fuel := fuel) made typed origins (later := later) (st := st) (b := b)
     (held := held) (acc := acc) (k := fun hs : List Held => k ((as.map fun x : String × Tree => x.1).zip hs))
     (by rw [acts]; exact edge) placed row present
   rw [acts, names] at all

@@ -24,6 +24,7 @@ mkdir -p "$work/checkout/proof" "$work/bin"
 ln -s "$(dirname "$script")" "$work/checkout/.github"
 export WHITEFOOT_CHECK_LOCK_DIR=$work/lock
 unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT WHITEFOOT_PROOF_DEADLINE
+unset WHITEFOOT_PROOF_BUILD_ONLY
 cat > "$work/bin/lake" <<'STANDIN'
 #!/usr/bin/env bash
 stage="$*"
@@ -97,6 +98,7 @@ esac
 exit 0
 STANDIN
 chmod +x "$work/bin/lake"
+system_path=$PATH
 export PATH=$work/bin:$PATH FAKE_LAKE_LOG=$work/lake.log
 cd "$work/checkout"
 fail() {
@@ -126,6 +128,14 @@ for workflow in ('proof', 'map-sanitizers'):
     [step] = [step for step in steps if step[0].strip() == '- name: Choose whether to check']
     (Path(sys.argv[1]) / f'{workflow}-scope.sh').write_text(junit['step_run'](step))
     if workflow == 'proof':
+        if "steps.scope.outputs.build_only == 'true' && steps.start.outputs.kept == 'full'" not in header:
+            raise SystemExit('proof: a cache fill must skip an already kept build')
+        if "WHITEFOOT_PROOF_BUILD_ONLY: ${{ needs.scope.outputs.build_only }}" not in text:
+            raise SystemExit('proof: the build step must receive the cache fill decision')
+        for job in ('scope', 'cache'):
+            body = text.split(f'\n  {job}:\n', 1)[1].split('\n  #', 1)[0]
+            if "outputs.build_only != 'true'" not in body:
+                raise SystemExit(f'proof: a cache fill must skip the split and cleanup test ({job})')
         [steps] = junit['results_job_steps'](text, 'scope')
         [step] = [step for step in steps if step[0].strip() == '- name: Divide the build over the machines']
         (Path(sys.argv[1]) / 'proof-divide.sh').write_text(junit['step_run'](step))
@@ -167,11 +177,13 @@ stages = re.findall(r'^    "(proof-[a-z]+|\$build_label) lake (?:exe|build)', Pa
 if [stage.replace('$build_label', 'proof-build') for stage in stages] != list(junit['LEAN_STAGES']):
     raise SystemExit(f"junit.py: LEAN_STAGES are not the stages of proof-check.sh: {stages}")
 PY
-for fixture in tests/programs/bound_context_block_end.wf tests/programs/heap_run.wf; do
+for fixture in lib/std/process/module.wfm tests/programs/bound_context_block_end.wf tests/programs/heap_run.wf; do
     scope="$work/proof-scope-${fixture##*/}"
     mkdir "$scope"
     (
         cd "$scope"
+        # The fixture supplies its own origin/main, even outside Actions.
+        export GITHUB_ACTIONS=true GITHUB_EVENT_NAME=workflow_dispatch COMPARED=true
         git -c init.defaultBranch=main init -q
         git_as_test() {
             git -c user.name=test -c user.email=test@example.invalid -c commit.gpgsign=false "$@"
@@ -208,17 +220,43 @@ for fixture in tests/programs/bound_context_block_end.wf tests/programs/heap_run
         WHITEFOOT_LOT_MANIFEST=$batch GITHUB_EVENT_PATH="$work/dispatch" \
             GITHUB_OUTPUT="$scope.batch" GITHUB_RUN_ID=42 bash -e "$work/proof-scope.sh"
         grep -qx 'run=true' "$scope.batch" || fail "the batch skipped a change to $fixture"
+
+        # The work leaves the fixture alone. Only the mend touches it.
+        landing=$(git_as_test commit-tree "$base^{tree}" -p "$base" -p "$head" -m 'resolve at landing')
+        mend=$(git_as_test commit-tree "$head^{tree}" -p "$landing" -m 'mend on mq')
+        git checkout -q --detach "$mend"
+        manifest=$(printf '%s' "$manifest" | jq -c --arg landing "$landing" --arg mend "$mend" \
+            '.works[0].commit = $landing | .works += [{work:2,item:2,head:$landing,commit:$mend}] | .tail = $mend')
+        digest=$(printf '%s' "$manifest" | shasum -a 256)
+        jq -cn --arg commit "$mend" '{inputs:{commit:$commit,call:"42"}}' > "$work/dispatch"
+        WHITEFOOT_LOT_MANIFEST=$(printf '{"manifest":%s,"sha256":"%s"}' "$manifest" "${digest%% *}") \
+            GITHUB_EVENT_PATH="$work/dispatch" GITHUB_OUTPUT="$scope.mend" GITHUB_RUN_ID=42 bash -e "$work/proof-scope.sh"
+        grep -qx 'run=true' "$scope.mend" || fail "the batch skipped a mend to $fixture"
+        sed -n 's/^lot=//p' "$scope.mend" | jq -e --arg tip "$mend" '.commit == $tip' >/dev/null ||
+            fail "the proof receipt did not cover the mend"
     )
     grep -qx 'run=true' "$scope.out" || fail "the proof dispatch skipped a change to $fixture"
 done
-# A push to main compares nothing: its merge base with main is itself, and the
-# check would be skipped. The scope step runs in main's own commit here.
+# Only a verified push may skip the checks. Use the real scope step with a
+# stand-in for the record reader, exercised separately in test-gate-scope.sh.
 (
     cd "$scope"
     git checkout -q --detach refs/remotes/origin/main
-    COMPARED=false WHITEFOOT_LOT_MANIFEST= GITHUB_OUTPUT="$work/push-scope.out" bash -e "$work/proof-scope.sh" > /dev/null
+    cat > .github/lot-check.py <<'PY'
+import os, sys
+assert sys.argv[1:] == ['proof.yml']
+print(os.environ['ACTION'])
+PY
+    push_scope() {
+        GITHUB_EVENT_NAME=$1 GITHUB_REF=refs/heads/main ACTION=$2 COMPARED=false WHITEFOOT_LOT_MANIFEST= \
+            GITHUB_OUTPUT="$work/push-$1-$2" bash -e "$work/proof-scope.sh" > /dev/null
+        cat "$work/push-$1-$2"
+    }
+    [ "$(push_scope push '')" = run=true ] || fail "an unverified push was not checked"
+    [ "$(push_scope push build)" = "build_only=true
+run=true" ] || fail "a verified pass did not request just a cache fill"
+    [ "$(push_scope workflow_dispatch build)" = run=true ] || fail "a manual check reused a record"
 )
-grep -qx 'run=true' "$work/push-scope.out" || fail "a push to main was not checked"
 
 # The cases up to the memory section check the stage order, the labels, the
 # budget rows, the rebuild classification and the failed-stages line, none of which depends
@@ -229,9 +267,10 @@ grep -qx 'run=true' "$work/push-scope.out" || fail "a push to main was not check
 mkdir -p "$work/nosudo"
 printf '#!/bin/sh\nexit 1\n' > "$work/nosudo/sudo"
 chmod +x "$work/nosudo/sudo"
-with_sudo=$PATH
 PATH=$work/nosudo:$PATH
 
+stage_cases() {
+rm "$work/bin/nproc"
 # Every stage passes: five stages in order, the build one failing on any warning,
 # no failed-stages line, status 0.
 : > "$FAKE_LAKE_LOG"
@@ -244,6 +283,11 @@ proof-theorems 0
 proof-runs 0
 proof-syntax 0" ] || fail "the stages file of a passing check is wrong"
 ! grep -q "proof check failed" "$work/ok.txt" || fail "a passing check printed the failed-stages line"
+
+: > "$FAKE_LAKE_LOG"
+WHITEFOOT_PROOF_BUILD_ONLY=true bash "$script" "$work/logs-fill" > "$work/fill.txt" 2>&1 || fail "cache fill failed"
+[ "$(cat "$FAKE_LAKE_LOG")" = 'build --wfail' ] || fail "cache fill ran other stages"
+[ "$(cat "$work/logs-fill/stages")" = 'proof-build-unestimated 0' ] || fail "missing build result for keep"
 
 # WHITEFOOT_CHECK_TIMEOUT is every stage's limit; WHITEFOOT_PROOF_BUILD_TIMEOUT,
 # where set, is the build stage's alone, and with it unset every stage keeps the
@@ -347,7 +391,8 @@ cached_label=$(sed -n 2p "$work/logs-limit-cached/stages" | cut -d' ' -f1)
 case $cached_label in proof-build-cached | proof-build-unestimated) ;; *) fail "the restored build ran as $cached_label, not under a restored label" ;; esac
 [ "$(limits "$work/limit-cached.txt")" = "proof-coverage=900 $cached_label=1260 proof-theorems=900 proof-runs=900 proof-syntax=900 " ] \
     || fail "the build limit did not follow the restored build's label: $(limits "$work/limit-cached.txt")"
-rm -rf proof/.lake
+deadline_cases
+}
 
 # How much a restored build rebuilds sets its estimate, its budget and its class.
 # A model of nine modules (the arrows are imports, Sub.C and Sub.D are in a directory):
@@ -517,6 +562,7 @@ grep -q '^model name' "$work/fresh.txt" && grep -q 'Test Fast CPU' "$work/fresh.
 test ! -s "$work/fresh-record" || fail "a build within its row left an entry in the budget record: $(cat "$work/fresh-record")"
 cp "$record" "$work/model-sources"
 
+cold_cases() {
 # A passing build leaves the interval of each module it has stamps for, as
 # milliseconds and the module file, in proof/whitefoot-times.
 model
@@ -594,7 +640,9 @@ if [ "$(uname -s)" = Linux ]; then
     ! grep -q 'needs WHITEFOOT_BUDGET_ESTIMATE' "$work/cold-shipped.txt" "$work/cold-shipped-record" 2> /dev/null \
         || fail "the shipped row of the build from nothing was not given the estimate it scales by"
 fi
+}
 
+restored_cases() {
 # Every module took one second to build last time and the stand-in nproc says
 # one processor, so a rebuild's estimate is its modules in seconds, or its longest
 # chain if that is longer. A restored run that changes one module nothing imports
@@ -687,7 +735,10 @@ grep -q '^proof-check: the kept directory has no record of its sources; the buil
 grep -q '^proof-build-unestimated 0$' "$work/logs-norecord/stages" || fail "a restored directory with no record was not labelled proof-build-unestimated"
 [ "$(cat "$work/logs-norecord/build-class")" = wide ] || fail "a restored directory with no record was not classed wide"
 expect_budget norecord proof-build-unestimated 300
+}
 
+unfinished_cases() {
+export WHITEFOOT_PROOF_CACHE=restored FAKE_PROCESSORS=1
 # A failed build leaves in the record what it finished and what it did not have
 # to make, so that its directory can be kept. A change of B, F and I rebuilds
 # six modules. The build finishes F, G and I and begins B and H, and Sub.C, which
@@ -746,7 +797,10 @@ keep_build
 rm -f "$record"
 FAKE_LAKE_FINISHED="F" run_model failed-unknown build
 [ "$(cut -d' ' -f2 "$record")" = F.lean ] || fail "a failed build of a directory with no record recorded more than it finished: $(cut -d' ' -f2 "$record" | tr '\n' ' ')"
+}
 
+timing_cases() {
+export WHITEFOOT_PROOF_CACHE=restored
 # The cases above run every stage through run-check.pl. The timing cases need
 # its real budget and exit handling for the build stage only.
 basic_tree=$tree
@@ -1032,7 +1086,9 @@ keep_build
     bash "$script" "$work/logs-nocpu" > "$work/nocpu.txt" 2>&1 ) || fail "a check without a CPU file failed"
 if grep -q 'model name' "$work/nocpu.txt"; then fail "the check printed a model line with no CPU file"; fi
 unset WHITEFOOT_PROOF_CACHE
+}
 
+failure_cases() {
 # The build and the theorem check fail: the stages after them still run, the
 # line naming the failed stages is the last of the output, and the status is 1.
 : > "$FAKE_LAKE_LOG"
@@ -1074,6 +1130,7 @@ FAKE_LAKE_FAILS= FAKE_LAKE_BUILD_STATUS=124 bash "$script" "$work/logs-deadline"
     || fail "a stage ran after a build stopped at its time limit: $(tr '\n' ',' < "$FAKE_LAKE_LOG")"
 grep -qx 'proof-check: no module was being elaborated when the build was stopped' "$work/deadline.txt" \
     || fail "a stopped build that elaborated nothing did not say so"
+}
 
 # WHITEFOOT_PROOF_DEADLINE cuts every stage's limit, the build's margin over its
 # budget and its floor included, and the build ends 300 s before it.
@@ -1084,6 +1141,7 @@ within() {
 limit_of() {
     sed -n "s/^== START $2 (limit \([0-9]*\)s).*/\1/p" "$1"
 }
+deadline_cases() {
 rm -rf proof/.lake
 : > "$FAKE_LAKE_LOG"
 WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 700 )) WHITEFOOT_TIME_BUDGET_FILE=$work/margin-budgets WHITEFOOT_CPUINFO=$work/margin-cpuinfo \
@@ -1107,7 +1165,9 @@ for case_of in "200 exe_coverage, proof-build-unestimated, proof-theorems, proof
     [ "$(tail -n 1 "$work/late.txt")" = "proof check did not run: $unrun" ] \
         || fail "with $left s to the deadline the check did not name what did not run: $(tail -n 1 "$work/late.txt")"
 done
+}
 
+history_cases() {
 # Which kept build a check starts from (.github/proof-sources.pl select), over a
 # small history. The numbers are the seconds of each module, and Left and Right
 # import Base:
@@ -1210,7 +1270,7 @@ expect_start() {
         || fail "$1: the cost is '$got': $(cat "$work/start.txt")"
     [ $# -lt 4 ] || [ "$got" = "$4" ] || fail "$1: the cost is '$got', not '$4'"
 }
-sources=$(dirname "$script")/proof-sources.pl
+
 start_case() { ( "$@" ) || start_failures=$((start_failures + 1)); }
 start_failures=0
 start_times 20000
@@ -1500,7 +1560,11 @@ entries fast:a1 fast:a3
 FAKE_GH_DELETE_STATUS=1 start_case expect_supersede 'a deletion that fails' a3 a3 ''
 grep -q 'could not be deleted' "$work/supersede.txt" || start_case fail "a failed deletion was not said: $(cat "$work/supersede.txt")"
 [ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice and keeping of kept builds failed"
+}
 
+# Split and join each start from a copy of this same miniature history.
+export GIT_ALLOW_PROTOCOL=file
+sources=$(dirname "$script")/proof-sources.pl
 # How a build is divided over machines (.github/proof-sources.pl split). The
 # numbers are the seconds of each module, and the arrows are imports:
 #
@@ -1540,6 +1604,8 @@ divided_times() {
     printf '%s\n' '10000 Base.lean' '10000 Mid.lean' '20000 Sub/Left.lean' '30000 Sub/Right.lean' '5000 Solo.lean' \
         '40000 Far.lean' '1000 Whitefoot.lean' '1000 Checks.lean' > proof/whitefoot-times
 }
+split_cases() {
+cd "$work/divided"
 divided_times
 # expect_split CASE KEY MACHINES SECONDS PARTS TARGETS ESTIMATES
 expect_split() {
@@ -1759,13 +1825,15 @@ fast_room() {
     if [ -n "$7" ]; then want="asked $7 30 6 3"; fi
     [ "$(grep '^asked ' "$runner/log" || true)" = "$want" ] || fail "$1: expected '$want': $(cat "$runner/log")"
 }
-fast_room 'a large build with room for six' 0 6 '' room=true '[0,1,2,3]' 81
-fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 81
-fast_room 'a large build without room' 1 6 '' '' '[0,1,2,3]' 81
+fast_room 'a large build with room for six' 0 6 '' room=true '[0,1,2,3]' 96
+fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 96
+fast_room 'a large build without room' 1 6 '' '' '[0,1,2,3]' 96
 fast_room 'nothing to divide' 0 6 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
 git reset -q --hard "$before_kinds"
 rm -r .github proof/whitefoot-times
+}
 
+room_cases() {
 # When there is room (.github/proof-room.sh), with a stand-in for `gh`. The run
 # is number 100. Another run is written `ID:KIND`, listed as in progress, or
 # `ID:KIND:queued`; KIND says what its jobs are. Every listing comes in two
@@ -1882,7 +1950,10 @@ expect_room 'a wait at the limit' 30 '' 1 'waited 30 s'
 for listing in jobs-100 rate queued running jobs-90; do
     FAKE_ROOM_FAILS=$listing expect_room "no answer of $listing" 3 '90:alone' 1 'could not be'
 done
+}
 
+join_cases() {
+cd "$work/divided"
 # The machines' products put together (.github/proof-join.sh): the parts
 # above over a build of `far`, or over nothing. Each part's files are packed as
 # the job `part` packs them and come back through the job list and the artifacts
@@ -1895,7 +1966,6 @@ if tar --version 2>/dev/null | grep -q 'GNU tar'; then
 echo "$1" >> "$FAKE_JOIN/sleeps"
 STANDIN
     chmod +x "$work/bin/sleep"
-    mv "$work/bin/lake" "$work/bin/lake-stages"
     cat > "$work/bin/lake" <<'STANDIN'
 #!/bin/sh
 echo "$*" >> "$FAKE_JOIN/asked"
@@ -1903,7 +1973,6 @@ cat "$FAKE_JOIN/answer"
 exit "${FAKE_ANSWER:-3}"
 STANDIN
     chmod +x "$work/bin/lake"
-    mv "$work/bin/gh" "$work/bin/gh-caches"
     cat > "$work/bin/gh" <<'STANDIN'
 #!/usr/bin/env bash
 [ -z "${FAKE_UNLISTED:-}" ] || { echo 'HTTP 503' >&2; exit 1; }
@@ -1983,19 +2052,20 @@ STANDIN
         rm -rf proof/.lake
         divided_times
     }
+    # All the restored cases start from the same build of `far`. Keep its
+    # source hashes and copy its files with their original times.
+    make_products "$work/far" 1700000000 Base Mid Sub/Left Sub/Right Solo Far Whitefoot Checks
+    git ls-tree -r --name-only "$far_tree" | grep 'lean$' | while read -r file; do
+        printf '%s %s\n' "$(git show "$far_tree:$file" | perl -MDigest::SHA=sha1_hex -0777 -ne 'print sha1_hex($_)')" "$file"
+    done > "$work/far/proof/.lake/whitefoot-sources"
     restored_far() {
-        # The build of `far`: what it was made from, and all of its files.
-        make_products . 1700000000 Base Mid Sub/Left Sub/Right Solo Far Whitefoot Checks
-        git ls-tree -r --name-only far_tag -- proof | grep 'lean$' | while read -r file; do
-            printf '%s %s\n' "$(git show "far_tag:$file" | perl -MDigest::SHA=sha1_hex -0777 -ne 'print sha1_hex($_)')" "${file#proof/}"
-        done > proof/.lake/whitefoot-sources
+        cp -Rp "$work/far/proof/.lake" proof/
     }
     listed() {
         # listed NUMBER...: the artifacts the run lists, made after their job began.
         for number in "$@"; do echo "$number"; done | jq -n '[{artifacts: [inputs | {id: (. + 70), name: "proof-part-\(.)", expired: false,
             created_at: "2027-01-15T08:05:00Z"}]}]' > "$FAKE_JOIN/artifacts"
     }
-    git tag far_tag HEAD~1
 
     new_join all
     restored_far
@@ -2241,15 +2311,14 @@ STANDIN
     answered Far Solo Sub.Right
     expect_failed 'a failed build from nothing' cold 'Checks.lean Far.lean Solo.lean Sub/Right.lean Whitefoot.lean ' 0 3 '' \
         'from lake' "${broken[0]}" 'unreached Far.lean' 'unreached Solo.lean' "${broken[@]:1}"
-    rm "$work/bin/sleep"
-    mv "$work/bin/lake-stages" "$work/bin/lake"
-    mv "$work/bin/gh-caches" "$work/bin/gh"
 else
     # The jobs that join parts run on Linux only.
     [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || [ "$(uname -s)" != Linux ] || fail "a hosted Linux runner has no GNU tar"
     echo "test-proof-check: the joining of the parts is skipped: the host has no GNU tar"
 fi
+}
 
+part_cases() {
 # One machine's part: a single stage that builds the targets it is given, held
 # to its scaled row by the estimate it is given, over a restored directory whose
 # files of deleted modules it removes. It leaves the record alone, and ends
@@ -2304,8 +2373,9 @@ wait_limit() {
 }
 [ "$(wait_limit fast)" = 170 ] && [ "$(wait_limit full)" = 215 ] && [ "$serial" -le 205 ] \
     || fail "workflow waits do not leave room for the $serial minute formal path"
-cd "$work/checkout"
+}
 
+memory_cases() {
 # The memory limit of each stage. Where the host can give it (Linux with
 # cgroup v2, the memory controller enabled for the root's children and sudo
 # without a password), each stage runs in a cgroup whose limit
@@ -2331,10 +2401,21 @@ if [ -n "$cgroup_reason" ]; then
         || fail "a hosted runner cannot give the memory limit: $cgroup_reason"
     echo "test-proof-check: the memory limit is skipped: $cgroup_reason"
 else
-    leftover() { find /sys/fs/cgroup -maxdepth 1 -name 'whitefoot-proof-*' | grep . || true; }
+    # proof-check.sh names its cgroups with its own PID. Other checks
+    # can be running on this host throughout the test.
+    memory_check() {
+        bash "$script" "$@" &
+        echo "$!" >> "$work/checked-pids"
+        wait "$!"
+    }
+    leftover() {
+        while read -r pid; do
+            find /sys/fs/cgroup -maxdepth 1 -name "whitefoot-proof-$pid-*"
+        done < "$work/checked-pids"
+    }
     status=0
     : > "$FAKE_LAKE_LOG"
-    WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=512 bash "$script" "$work/logs-hog" > "$work/hog.txt" 2>&1 || status=$?
+    WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=512 memory_check "$work/logs-hog" > "$work/hog.txt" 2>&1 || status=$?
     [ "$status" -eq 1 ] || fail "a build that needs more than its memory limit exited $status, not 1"
     [ "$(cat "$work/logs-hog/stages")" = "proof-coverage 0
 proof-build-unestimated 1
@@ -2360,7 +2441,7 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
         : > "$FAKE_LAKE_LOG"
         status=0
         WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=512 FAKE_LAKE_HOG_STAGE=${2:-build} FAKE_LAKE_FAILS=$1 \
-            bash "$script" "$work/logs-hog" > "$work/hog.txt" 2>&1 || status=$?
+            memory_check "$work/logs-hog" > "$work/hog.txt" 2>&1 || status=$?
         [ "$status" -eq 1 ] || fail "a check over its memory limit ($1) exited $status, not 1"
         tail -n 1 "$work/hog.txt"
     }
@@ -2390,7 +2471,7 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
 
     # A child that fits its limit passes, and its stage says how much it used.
     : > "$FAKE_LAKE_LOG"
-    WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=16 bash "$script" "$work/logs-fits" > "$work/fits.txt" 2>&1 || fail "a build that fits its memory limit failed"
+    WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_HOG=16 memory_check "$work/logs-fits" > "$work/fits.txt" 2>&1 || fail "a build that fits its memory limit failed"
     grep -q '^proof-build-unestimated 0$' "$work/logs-fits/stages" || fail "a build that fits its memory limit did not pass"
     grep -q '^proof-check: proof-build-unestimated used at most [0-9]* MiB of its memory limit of 128 MiB$' "$work/logs-fits/proof-build-unestimated.log" \
         || fail "the build that fits did not say how much it used"
@@ -2409,7 +2490,7 @@ proof-syntax 0" ] || fail "the stages file of a build over its memory limit is w
     : > "$FAKE_LAKE_LOG"
     status=0
     WHITEFOOT_PROOF_CACHE=restored WHITEFOOT_PROOF_MEMORY_MAX=134217728 WHITEFOOT_TIME_BUDGET_FILE=$work/proof-budgets \
-        WHITEFOOT_CPUINFO=$work/proof-cpuinfo FAKE_LAKE_FAILS='exe theorems' bash "$script" "$work/logs-limit-row" > "$work/limit-row.txt" 2>&1 || status=$?
+        WHITEFOOT_CPUINFO=$work/proof-cpuinfo FAKE_LAKE_FAILS='exe theorems' memory_check "$work/logs-limit-row" > "$work/limit-row.txt" 2>&1 || status=$?
     [ "$status" -eq 1 ] || fail "a failed theorem check under the memory limit exited $status, not 1: $(tail -n 5 "$work/limit-row.txt" | tr '\n' '|')"
     grep -q '^proof-check: the kept directory has no record of its sources; the build runs as proof-build-unestimated, held to proof-build-unestimated$' "$work/limit-row.txt" \
         || fail "the restored directory under the memory limit was not the build with no estimate: $(grep '^proof-check:' "$work/limit-row.txt" | tr '\n' '|')"
@@ -2438,7 +2519,7 @@ proof-syntax 0" ] || fail "the stages file of a failed theorem check under the m
         : > "$FAKE_LAKE_LOG"
         status=0
         PATH=$work/nobuildcgroup:$PATH WHITEFOOT_PROOF_MEMORY_MAX=134217728 FAKE_LAKE_FAILS= \
-            bash "$script" "$work/logs-no-cgroup" > "$work/no-cgroup.txt" 2>&1 || status=$?
+            memory_check "$work/logs-no-cgroup" > "$work/no-cgroup.txt" 2>&1 || status=$?
         [ "$status" -eq 1 ] || fail "a build stage with no memory limit ($refused) exited $status, not 1"
         grep -Eq '^proof-check: could not (make the memory limit of proof-build|move the stage into its memory limit)' "$work/no-cgroup.txt" \
             || fail "the build stage was given its memory limit ($refused)"
@@ -2450,7 +2531,7 @@ proof-syntax 0" ] || fail "the stages file of a failed theorem check under the m
     # A setting that is no positive integer stops the check before any stage.
     : > "$FAKE_LAKE_LOG"
     status=0
-    WHITEFOOT_PROOF_MEMORY_MAX=lots bash "$script" "$work/logs-bad-max" > "$work/bad-max.txt" 2>&1 || status=$?
+    WHITEFOOT_PROOF_MEMORY_MAX=lots memory_check "$work/logs-bad-max" > "$work/bad-max.txt" 2>&1 || status=$?
     [ "$status" -eq 1 ] || fail "a memory limit that is no number exited $status, not 1"
     [ ! -s "$FAKE_LAKE_LOG" ] || fail "a memory limit that is no number still ran stages"
     grep -q 'WHITEFOOT_PROOF_MEMORY_MAX' "$work/bad-max.txt" || fail "a memory limit that is no number was not named"
@@ -2466,4 +2547,41 @@ fi
 [ "$(wc -l < "$FAKE_LAKE_LOG")" -eq 5 ] || fail "a check with no memory limit did not run five stages"
 grep -q '^proof-build-unestimated 0$' "$work/logs-nosudo/stages" || fail "a check with no memory limit did not run the build as before"
 ! grep -q 'memory limit of' "$work/logs-nosudo/proof-build-unestimated.log" || fail "a check with no memory limit reported a use of one"
+}
+
+# The cold build above makes the source record once. Each set of cases has
+# its own copy of the inputs, stand-ins, logs, and lock. Keep dependent
+# assertions together and wait for every child even if a sibling fails.
+run_cases() {
+    shared=$work
+    work=$shared/$1
+    mkdir -p "$work/checkout/proof" "$work/tree"
+    cp -R "$shared/bin" "$shared/nosudo" "$shared"/*.sh "$shared"/proof-budgets* \
+        "$shared/proof-cpuinfo" "$shared/model-sources" "$work/"
+    case $1 in
+        split_cases|join_cases) cp -R "$shared/divided" "$work/" ;;
+    esac
+    ln -s "$(dirname "$script")" "$work/checkout/.github"
+    ln -s "$(dirname "$script")" "$work/tree/.github"
+    tree=$work/tree
+    record=$tree/proof/.lake/whitefoot-sources
+    export WHITEFOOT_CHECK_LOCK_DIR=$work/lock FAKE_LAKE_LOG=$work/lake.log
+    with_sudo=$work/bin:$system_path
+    PATH=$work/nosudo:$with_sudo
+    cd "$work/checkout"
+    "$1"
+}
+
+pending=
+for cases in join_cases timing_cases stage_cases history_cases restored_cases unfinished_cases \
+             split_cases room_cases cold_cases failure_cases part_cases memory_cases; do
+    if [ "$cases" = memory_cases ] && [ "${WHITEFOOT_DIRECT:-}" = 1 ]; then continue; fi
+    run_cases "$cases" &
+    pending="$pending $!:$cases"
+done
+failed=
+for job in $pending; do
+    wait "${job%%:*}" || failed="$failed ${job#*:}"
+done
+[ -z "$failed" ] || fail "failed groups:$failed"
 echo "test-proof-check: ok"

@@ -158,7 +158,7 @@ def placeSame (m n : Machine P) (p : Place) : Bool :=
 has one. -/
 def readsAgreeB (env : Env) (m n m' : Machine P) (s : StrandId) : Bool :=
   let evs := stepEvents m m'
-  heldSame n.ended m.ended && n.record == m.record && strandOptSame (n.strand? s) (m.strand? s) &&
+  (n.ended == m.ended) && n.record == m.record && strandOptSame (n.strand? s) (m.strand? s) &&
     Probe.Determinism.countsSame (n.counts (m.originOf s)) (m.counts (m.originOf s)) &&
     (match m.strand? s with
      | some st =>
@@ -209,7 +209,7 @@ def repeatsB (c : C) (u : Env) (m m' n : Machine P) (s : StepSource) : Bool :=
     let evs := stepEvents m m'
     eventsAlikeB (stepEvents n n') evs && strandOptSame (n'.strand? s.concerns) (m'.strand? s.concerns) &&
       Probe.Determinism.countsSame (n'.counts (m.originOf s.concerns)) (m'.counts (m.originOf s.concerns)) &&
-      heldSame n'.ended m'.ended &&
+      (n'.ended == m'.ended) &&
       evs.all (fun e =>
         match e.kind with
         | .access a => !a.writes || heldSame (n'.store.get? a.place) (m'.store.get? a.place)
@@ -403,7 +403,7 @@ def alikeB (m n : Machine P) : Bool :=
     ((m.origins ++ n.origins).map (·.1)).all (fun o =>
       Probe.Determinism.countsSame (m.counts o) (n.counts o)) &&
     m.members.all (n.members.contains ·) && n.members.all (m.members.contains ·) &&
-    m.record == n.record && heldSame m.ended n.ended &&
+    m.record == n.record && (m.ended == n.ended) &&
     m.shared == n.shared && m.hostDone == n.hostDone && m.ends == n.ends &&
     ((m.trace.toList ++ n.trace.toList).map (·.strand)).all fun s =>
       eventsAlikeB (strandEvents m.trace s) (strandEvents n.trace s)
@@ -615,7 +615,7 @@ def endsComparedB (m : Machine P) : Bool := m.ended.isSome || owesNothingB m
 /-- What `Rearranged` compares at every machine: the end, the state of every
 shared object, and the objects a statement holds. -/
 def alwaysMatchesB (m n : Machine P) : Bool :=
-  heldSame m.ended n.ended &&
+  (m.ended == n.ended) &&
     ((m.objects ++ n.objects).map (·.1)).all (fun o =>
       heldSame (m.store.root? (.state o)) (n.store.root? (.state o))) &&
     ((m.strands ++ n.strands).flatMap (·.holding)).all fun o =>
@@ -688,7 +688,7 @@ def rearrangedEnv (env : Env) (m : Machine P) (made : List Event) : Env :=
 `m₁` without the late steps and from `u₂` to `m₂` after them: it ends both
 alike, with like events. -/
 def endsAlikeB (u₁ m₁ u₂ m₂ : Machine P) : Bool :=
-  heldSame m₂.ended m₁.ended && eventsAlikeB (stepEvents u₂ m₂) (stepEvents u₁ m₁)
+  (m₂.ended == m₁.ended) && eventsAlikeB (stepEvents u₂ m₂) (stepEvents u₁ m₁)
 
 /-- The rearrangements piece 2 asks for of the execution of `c` that reached
 `m` under `env`: a serial execution to `m₁` with every order open, and late
@@ -741,7 +741,7 @@ def mergesB (ok : Event → Bool) : List Event → List Event → Bool
 
 /-- Piece 3 (`LateStepsLeave`) for one rearrangement. -/
 def lateLeaveB (m m₁ m₂ : Machine P) : Bool :=
-  heldSame m₂.ended m₁.ended &&
+  (m₂.ended == m₁.ended) &&
     ((m.objects ++ m₁.objects).map (·.1)).all (fun o =>
       !untouchedLateB m o || heldSame (m₂.store.root? (.state o)) (m₁.store.root? (.state o))) &&
     ((m₁.strands ++ m₂.strands).flatMap (·.holding)).all (fun o =>
@@ -758,7 +758,7 @@ def inOrderMachines (c : C) (env : Env) (fuel : Nat) : List (Machine P) :=
 overlap nothing. -/
 def serialMatchB (c : C) (env' : Env) (ins : List (Machine P)) (m₁ : Machine P) : Bool :=
   ins.any fun m' =>
-    (history m₁.trace).map Event.proj == (history m'.trace).map Event.proj && heldSame m'.ended m₁.ended &&
+    (history m₁.trace).map Event.proj == (history m'.trace).map Event.proj && (m'.ended == m₁.ended) &&
       (!noSerialStepB c env' m₁ m₁ ||
         (Probe.Determinism.isFinal c env'.inOrder m' &&
           ((m₁.objects ++ m'.objects).map (·.1)).all (fun o =>
@@ -820,7 +820,7 @@ def simulationAt (c : C) (env : Env) (m : Machine P) (fuel : Nat) : Bool :=
       (pathsBy c env'.inOrder (fun _ _ => true) fuel (Machine.start c)).any fun (_, m') =>
         admitsTo m (history m.trace) ((history m'.trace ++ late).map Event.proj) &&
           (!endsComparedB m ||
-            (Probe.Determinism.isFinal c env'.inOrder m' && heldSame m'.ended m.ended &&
+            (Probe.Determinism.isFinal c env'.inOrder m' && (m'.ended == m.ended) &&
               if settledB m then sameStoreTest m.store m'.store
               else (m.objects.map (·.1)).all fun o =>
                 !untouchedLateB m o || heldSame (m'.store.root? (.state o)) (m.store.root? (.state o))))
@@ -887,7 +887,7 @@ def inOrderMatched (c : C) (env : Env) (fuel : Nat := 40) : Bool :=
       Probe.Determinism.isFinal c env m'
     let rs := ms.filter membersReturnedB
     !rs.isEmpty && rs.all fun m => fs.any fun (_, m') =>
-      sameStoreTest m.store m'.store && heldSame m'.ended m.ended &&
+      sameStoreTest m.store m'.store && (m'.ended == m.ended) &&
         (history m.trace).map Event.proj == (history m'.trace).map Event.proj
   | none => false
 
@@ -988,7 +988,7 @@ def levelMatched (c : C) (env : Env) (L : Nat) (fuel : Nat := 60) : Bool :=
   let his := (pathsBy c hi serialOk fuel (Machine.start c)).map (·.2)
   let los := (pathsBy c lo serialOk fuel (Machine.start c)).map (·.2)
   let shows := fun (m n : Machine P) =>
-    heldSame m.ended n.ended && (history m.trace).map Event.proj == (history n.trace).map Event.proj
+    (m.ended == n.ended) && (history m.trace).map Event.proj == (history n.trace).map Event.proj
   let final := fun (e : Env) (m : Machine P) => Probe.Determinism.isFinal c e m
   his.any (fun m => noSerialStepB c hi m m) &&
     his.all (fun m => los.any fun n => shows m n &&

@@ -25,6 +25,12 @@ namespace DescribeProof
 
 open Others
 
+/-- The continuation in `atomicHeader` after the guard's expression. -/
+def guardResult : Held → Row Bool
+  | .owned (.agg false 1 .nil) => .finish (.goto true)
+  | .owned (.agg false 0 .nil) => .finish (.goto false)
+  | _ => .outside "a guard that is no Bool"
+
 /-! ## How a test's walk ends -/
 
 section Ends
@@ -170,7 +176,7 @@ def guardWalking (check : Test → List Access → Bool) (good : ReadsGood m f o
     Walking (R.setting src) Bool f.readAct E where
   Ends := fun t W e => TestWalks objects t W e
   Stands := fun row _ st a => GuardAt R src m s f objects check row st a
-  Left := fun _ _ _ _ _ _ => True
+  Left := fun _ _ _ a _ a1 => a1 = a
   Edge := EdgeOf R src m prior s f
   where_ := fun p => p
   here := fun _ _ => ⟨rfl, fun _ acc => ⟨acc, rfl⟩⟩
@@ -178,11 +184,11 @@ def guardWalking (check : Test → List Access → Bool) (good : ReadsGood m f o
   bind := TestWalks.bind
   bind_stops := fun walk _ acc => walk _ acc
   stands_kept := fun row roots => ⟨row.checked, row.same, validWith_kept row.valid roots⟩
-  left_kept := fun _ _ => trivial
-  left_after := fun _ _ => trivial
+  left_kept := fun _ _ => rfl
+  left_after := fun first second => second.trans first
   edge_after := EdgeOf.after
   edge_first := EdgeOf.first
-  own := fun _ => rfl
+  stays := fun _ => rfl
   read := by
     intro p k acc st a row
     obtain ⟨reads, all⟩ := row.checked
@@ -194,7 +200,7 @@ def guardWalking (check : Test → List Access → Bool) (good : ReadsGood m f o
       exact (row.same.placeExists p.path trivial).trans
         (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp parts).1).1
     refine .inr ⟨[], x, x, there, exists_, testWalks_read cell (by rw [alike_defined row.same]; exact defined) there, .refl x,
-      ⟨⟨_, next⟩, row.same, row.valid⟩, fun _ _ => trivial, fun root below at_ inside place => ?_⟩
+      ⟨⟨_, next⟩, row.same, row.valid⟩, fun _ _ => rfl, fun root below at_ inside place => ?_⟩
     have at_ : p = ⟨.binding f.readAct root, below⟩ := at_
     subst at_
     unfold holderValid
@@ -228,7 +234,7 @@ theorem Evaluated.testTaken {α : Type} {check : Test → List Access → Bool} 
     (walked : Evaluated (guardWalking (R := R) (src := src) (s := s) (prior := prior) (E := E) check good) W k acts says
       like target acc st a held)
     {fin : WalkEnd α} (walk : TestWalks objects a.store W fin) :
-    WalkTaken st acts a held (fun _ _ => True) (says (st.applyAll acts)) target fin := by
+    WalkTaken st acts a held (fun _ a1 => a1 = a) (says (st.applyAll acts)) target fin := by
   obtain ⟨fin', here, taken⟩ := walked.taken
   have one := TestWalks.unique here walk
   cases fin' with
@@ -236,8 +242,8 @@ theorem Evaluated.testTaken {α : Type} {check : Test → List Access → Bool} 
     cases fin with
     | gives t' es' x' =>
       obtain ⟨rfl, rfl⟩ := one
-      obtain ⟨b, out, acts, store, _, value⟩ := taken
-      exact ⟨b, out, acts, store, trivial, value⟩
+      obtain ⟨b, out, acts, store, left, value⟩ := taken
+      exact ⟨b, out, acts, store, left, value⟩
     | stops why => exact False.elim one
   | stops why =>
     cases fin with
@@ -281,7 +287,7 @@ theorem guard_checked (h : RunsAt w permits src env start received m) (tries : A
     show (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).words[seen.length]? = none
     rw [atomicHeaderBy_words]
     rfl
-  obtain ⟨check, all, each⟩ := GuardReads.attempts_checked good tries.headers h.ownership.named live found
+  obtain ⟨check, all, each⟩ := GuardReads.attempts_checked good tries.headers h.ownership.named live Realized.run_calm found
     idle mode words alone frames
   have test : header.test = (atomicHeaderAt (R.params src) (R.source src) f.point f.readAct).test := by
     have tests := congrArg Atomic.test same

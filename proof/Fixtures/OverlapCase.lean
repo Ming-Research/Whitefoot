@@ -253,7 +253,7 @@ def hostEndsTaken : Env :=
 
 /-- Whether the host has ended the execution with status 7. -/
 def endedByHost7 (m : Machine SourcePt) : Bool :=
-  m.endedByHost && m.ended == some (.owned (exitStatusValue 7))
+  m.endedByHost && m.ended == some [(.owned (exitStatusValue 7))]
 
 #guard anyWithin overlapCaseCode hostEndsTaken.unordered endedByHost7 1 (Machine.start overlapCaseCode)
 #guard anyWithin overlapCaseCode hostEndsTaken.unordered (fun m => endedByHost7 m && !membersCompleteTest m) 20

@@ -76,6 +76,22 @@ theorem run_along (sub? : Option Subscript) (base lo hi : Held) {k l : Held → 
              cases v <;> simp only [Held.renamed])
           | split
 
+theorem descriptor_along (d : DescriptorBorrow) (q : KeyedPlace) (i : Held) {k l : Held → Row P}
+    (hk : ∀ h, Along f C (k h) (l (h.renamed f))) :
+    Along f C (withDescriptor d q i k) (withDescriptor d (q.renamed f) (i.renamed f) l) := by
+  have word (v : Held) : selectorWord (v.renamed f) = selectorWord v := by cases v <;> rfl
+  have extent (n : Nat) (v : Held) : d.selector.extent n (v.renamed f) = d.selector.extent n v := by
+    cases v <;> cases d.selector <;> rfl
+  unfold withDescriptor
+  rw [word]
+  split
+  · exact .outside _
+  · refine .read (q.place.below [d.selector.word]) fun v _ => ?_
+    rw [extent]
+    split
+    · exact .outside _
+    · next lo hi _ => exact run_along _ q.borrowed (.owned (.int 64 false lo)) (.owned (.int 64 false hi)) hk
+
 theorem count_along {k l : Held → Row P} (hk : ∀ h, Along f C (k h) (l (h.renamed f))) (h : Held) :
     Along f C (withCount k h) (withCount l (h.renamed f)) := by
   cases h with
@@ -195,7 +211,12 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
             · split
               · exact place _ _ _ fun q => .read q.place fun h _ => entries_along (fun m ks => hk (.ref m ks)) h
               · exact .outside _
-            · exact place _ _ _ fun q => hk q.borrowed
+            · split
+              · refine place _ _ _ fun q => ?_
+                split
+                · exact atom _ _ _ fun i => descriptor_along _ q i hk
+                · exact descriptor_along _ q (.owned (.int 64 false 0)) hk
+              · exact place _ _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ _ hk
       · repeat' first
           | exact .outside _
@@ -963,7 +984,8 @@ theorem stmt_along (map : RootMap f) (pt : SourcePt) (fn : SourceFn) (pi : PosIn
   have slot : ∀ i, listSlot act' i = (listSlot act i).renamed f := by
     intro i
     simp only [listSlot, own]
-  simp only [stmtRow, own, slot, rd.release names, rd.displaced src pt act act', releases_isEmpty, List.length_map]
+  simp only [stmtRow, routeReturn, own, slot, rd.release names, rd.displaced src pt act act', releases_isEmpty,
+    List.length_map]
   repeat' first
     | with_reducible exact .outside _
     | with_reducible exact .finish (.goto _)

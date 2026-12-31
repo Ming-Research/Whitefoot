@@ -16,18 +16,18 @@ namespace Kernel.ExitHistory
 
 open Strands
 
-variable {C P Ty : Type} [DecidableEq Ty] {R : Realized C P Ty}
+variable {C P Ty : Type} [DecidableEq Ty] {R : SeqRun C P Ty}
   {s : StrandId} {fs : List (Frame P)} {f : Frame P} {xs : List (Strand P)}
   {m n : Machine P} {st : Strand P} {e : List Effect} {u v : Store}
 
 /-- Every frame of a strand belongs to it and is tracked at its point. -/
-def Frames (R : Realized C P Ty) (u : Store) (s : StrandId) (fs : List (Frame P)) :=
-  ∀ g ∈ fs, g.act.1 = s ∧ g.origin = s ∧ RootAligned R u g
+def Frames (R : SeqRun C P Ty) (u : Store) (s : StrandId) (fs : List (Frame P)) :=
+  ∀ g ∈ fs, R.order.home g.act.1 = s ∧ R.order.home g.origin = s ∧ RootAligned R u g
 
 /-- A strand whose row has run is tracked at the point where it goes on:
 its frames while it runs or waits on the host, and the resumed frames while it waits at a join or
 an atomic statement, without queued work. -/
-def Ready (R : Realized C P Ty) (u : Store) (st : Strand P) : Prop :=
+def Ready (R : SeqRun C P Ty) (u : Store) (st : Strand P) : Prop :=
   match st.mode with
   | .run => Frames R u st.id st.frames
   | .joining _ _ p | .atomic _ _ _ p =>
@@ -44,7 +44,7 @@ private theorem lands {t : History} {h : List ObjId} {callers : List (Frame P)} 
 variable [Code C P]
 
 /-- Root tracking as a fact of the induction over a run. -/
-def rootTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tracking R K where
+def rootTracking {K : Machine P → Prop} (R : SeqRun C P Ty) : FrameSteps.Tracking R K where
   At u _ _ g _ := RootAligned R u g
   Wait _ _ _ _ _ := True
   Closed _ := True
@@ -52,6 +52,7 @@ def rootTracking {K : Machine P → Prop} (R : Realized C P Ty) : FrameSteps.Tra
   keepWait _ _ := trivial
   children _ k := k
   childrenWait _ _ := trivial
+  move _ _ at_ here k := fun fn' j' b' a' pt hb ha => k fn' j' b' a' (at_.trans (here.symm.trans pt)) hb ha
   reheld _ _ _ k := k
   closed _ _ _ _ _ _ := trivial
   initial reach := by
@@ -148,9 +149,9 @@ theorem aligned_pending (reach : R.Reached m) (live : m.ended = none)
   fun g hg => (rootAligned_pending reach live mem due g hg).tracks
 
 /-- Every frame of a strand of a machine a realized run reaches is an
-activation of that strand. -/
+activation that strand runs. -/
 theorem frame_ids {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) (live : m.ended = none) (mem : st ∈ m.strands) :
-    ∀ g ∈ st.frames, g.act.1 = st.id :=
+    ∀ g ∈ st.frames, R.order.home g.act.1 = st.id :=
   (ready_at reach live mem).ids
 
 end Kernel.ExitHistory

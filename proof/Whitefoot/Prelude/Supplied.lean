@@ -32,6 +32,9 @@ structure Definition (P : Type) where
   entry : P
   first : ActId → Row P
   after : Option (ActId → Row P) := none
+  /-- Retain the contract with its result binder and routing when the
+  instance is linked. The erased clause footprints cannot recover them. -/
+  selected : Option Specialization := none
 
 def Definition.site (d : Definition P) (xs : List (Actual P)) (starts : Bool) : CallSite :=
   { callee := d.fn.name, args := xs.map (·.arg), starts }
@@ -384,7 +387,7 @@ def LinkedCode.ofInstances (inv : Inventory) (inputs : Inputs) (start : P)
   let definitions ← instances.zipIdx.mapM fun (app, i) => do
     let selected ← specializationOf app.name app.types app.consts inv
     let d ← supply tc inputs selected.fn app.types selected.consts (CallPoint.enter (P := P) i) (.resume i)
-    return { d with fn := { d.fn with name := app.id } }
+    return { d with fn := { d.fn with name := app.id }, selected := some selected }
   return { start, source := source definitions, definitions }
 
 end Kernel.Prelude

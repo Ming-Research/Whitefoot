@@ -157,10 +157,10 @@ theorem leaves_legal {T : Owned → Prop} {f : Family} {w₁ w₂ e₁ e₂ : Op
 /-- What the launch row lists of a mark: its constant is of the cell's type,
 and so is what the target holds. -/
 theorem markTargets {C : Type} [Code C P] {c : C} {env : Env} {b : MemberSite P} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} (targets : b.Targets c env V den T) {cl : CellPart}
+    {den : Denotes Q} {T : CellDomain} (targets : b.Targets c env V den T) {cl : CellPart}
     (mem : b.Uses c env cl) {w : Owned} (hf : cl.family = .mark w) :
-    T cl.cell w ∧ (b.store.get? (b.starter.reached cl.cell) = none ∨
-      ∃ x, b.store.get? (b.starter.reached cl.cell) = some (.owned x) ∧ T cl.cell x) := by
+    T cl w ∧ (b.store.get? (b.starter.reached cl.cell) = none ∨
+      ∃ x, b.store.get? (b.starter.reached cl.cell) = some (.owned x) ∧ T cl x) := by
   have h := (targets.2 cl mem).1
   rw [hf] at h
   exact h
@@ -255,7 +255,8 @@ private theorem oneCopy {s : Store} {cells : List Cell} {z : StrandId}
       ∀ x : CellPart, x.In cells → x.index = i →
         (x.sub = [] ∨ x ∈ used → t.get? (x.copy (z, 0)) = value x) ∧
         (x.sub ≠ [] → x ∉ used → t.get? (x.copy (z, 0)) = x.family.initialCopy) ∧
-        (x.sub = [] ∨ (t.rootExists (copyPlace (z, 0) i).root = true → t.placeExists (x.copy (z, 0)) = true)) := by
+        (x.sub = [] ∨ (t.rootExists (copyPlace (z, 0) i).root = true →
+          t.placeExists (x.copy (z, 0)) = true ∧ t.selectsEntry (x.copy (z, 0)) = none)) := by
   cases at_ : cells[i]? with
   | none =>
     refine ⟨none, fun _ _ x hx index => ?_⟩
@@ -334,7 +335,10 @@ private theorem oneCopy {s : Store} {cells : List Cell} {z : StrandId}
           have parent : t.get? ⟨(copyPlace (z, 0) i).root, [n]⟩ = some (.owned (.agg false 1 ps)) := by
             rw [CopyEntries.get_entry got n, entry]
             rfl
-          exact StorePut.slotExists (l := [n]) (i := 0) live parent room
+          refine ⟨StorePut.slotExists (l := [n]) (i := 0) live parent room, ?_⟩
+          change keyedRead (t.get? ⟨(copyPlace (z, 0) i).root, [n]⟩) = none
+          rw [parent]
+          rfl
 
 /-- A start of a child's copies in which chosen parts hold chosen values and
 every other element of a family reads as at the launch. -/
@@ -349,7 +353,8 @@ theorem vary {s : Store} {cells : List Cell} {z : StrandId}
       (x.sub ≠ [] → x ∉ used →
         (copyStore s z init cells.length).get? (x.copy (z, 0)) = x.family.initialCopy) ∧
       (x.sub = [] ∨ (s.rootExists (copyPlace (z, 0) x.index).root = true →
-        (copyStore s z init cells.length).placeExists (x.copy (z, 0)) = true)) := by
+        (copyStore s z init cells.length).placeExists (x.copy (z, 0)) = true ∧
+        (copyStore s z init cells.length).selectsEntry (x.copy (z, 0)) = none)) := by
   obtain ⟨init, h⟩ := Classical.axiomOfChoice (oneCopy root initial inside owned)
   refine ⟨init, fun x hx => ?_⟩
   have all := h x.index (copyStore s z init cells.length)
@@ -397,7 +402,7 @@ private def accessed (u : Machine P) : List Place :=
 
 section
 variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+  {T : CellDomain} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
   {b : MemberSite P} {ids : List StrandId} {n after : Machine P}
 
 /-- A strand that has completed takes no step. -/
@@ -518,7 +523,7 @@ theorem partExists (occ : b.Occurs c env m) (sound : b.Contributions c env T) {z
     obtain ⟨_, _, run⟩ := sound z key starts.2.2.2.2.2.2 starts.2.2.2.2.2.1
     obtain ⟨_, _, _, _, _, _, _, _, _, clean, _⟩ := run s s from_ from_ u alone
     obtain ⟨n, sub⟩ := CopyEntries.entry_of hx family
-    have before := (from_.2 x hx).2.2.resolve_left family
+    have before := ((from_.2 x hx).2.2.resolve_left family).1
     have first : (z, 0) ∈ s.acts := by
       have live : s.rootExists (x.copy (z, 0)).root = true := by
         simp only [Store.placeExists, Bool.and_eq_true] at before
@@ -547,7 +552,7 @@ theorem partExists (occ : b.Occurs c env m) (sound : b.Contributions c env T) {z
 
 /-- A value of a cell's type may start the copy of a part a join may combine. -/
 theorem legal_sample (facts : MemberFacts c env J V den T m) (occ : b.Occurs c env m) {x : CellPart}
-    (hx : b.Uses c env x) : Legal (T x.cell) x.family (some (.owned (sample x.family))) := by
+    (hx : b.Uses c env x) : Legal (T x) x.family (some (.owned (sample x.family))) := by
   have lawful := (JoinProtection.partLawful facts occ x hx.1).1
   cases hf : x.family with
   | op identity combine =>
@@ -561,7 +566,7 @@ value and every other element of a family reads as at the launch. -/
 theorem varied_start (facts : MemberFacts c env J V den T m) (ready : JoinReady c env m y k st b ids n)
     (launched : JoinLaunch b ids n after) {z : StrandId} {key : MemberKey} (starts : b.Starts z key)
     {value : CellPart → Option Held}
-    (legal : ∀ x : CellPart, b.Uses c env x → Legal (T x.cell) x.family (value x)) :
+    (legal : ∀ x : CellPart, b.Uses c env x → Legal (T x) x.family (value x)) :
     ∃ init : Nat → Option Held, b.CopyStarts T z (copyStore b.start.store z init b.cells.length) ∧
       ∀ x : CellPart, b.Uses c env x →
         (copyStore b.start.store z init b.cells.length).get? (x.copy (z, 0)) = value x := by
@@ -578,7 +583,7 @@ theorem varied_start (facts : MemberFacts c env J V den T m) (ready : JoinReady 
     (fun x mem => (good x mem).1) (fun x hx chosen => (legal x (uses x hx chosen)).2.imp id
       fun ⟨v, eq, _⟩ => ⟨v, eq⟩)
   refine ⟨init, ⟨.inr ⟨init, rfl⟩, fun x hx => ?_⟩, fun x hx => (copies x hx.1).1 (all x hx)⟩
-  suffices ok : Legal (T x.cell) x.family
+  suffices ok : Legal (T x) x.family
       ((copyStore b.start.store z init b.cells.length).get? (x.copy (z, 0))) from
     ⟨ok.1, ok.2, (copies x hx).2.2.imp id fun exists_ =>
       exists_ (List.contains_iff_mem.mpr (startAct launched starts))⟩

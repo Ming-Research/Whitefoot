@@ -167,7 +167,7 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
 
 /-- An access of strand `t` to a binding of `act` puts `act` on the side of
 `t` of what separates `s` and `t`. -/
-theorem side {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+theorem side {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
     (facts : MemberFacts c env J V den T N) (keeps : Keeps m N) (sep : Separated m s t)
     (he : e ∈ N.trace.toList) (es : e.strand = t) (under : t <+: e.origin) (kind : e.kind = .access a)
     {act : ActId} {name : String} (root : a.place.root = .binding act name) :
@@ -271,7 +271,7 @@ theorem context_side {act : StrandId} (context : IsContext m d) (sep : ¬ (d <+:
     · exact B.noContext h context
 
 section
-variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
 
 /-- The strand outside accesses no binding of an activation begun under the
 member. -/
@@ -370,7 +370,7 @@ theorem selects_none {f : Frame P} {source : Place → Prop} {os : List ObjId}
     exact ih ((entry get has listed).2 t (.inr root))
 
 section
-variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
 
 /-- Each word that a step of a strand under the member accesses, other than
 to clean it up, was created under the member. -/
@@ -448,8 +448,7 @@ theorem Beside.wordOutside (B : Beside c env m z k s t) (facts : MemberFacts c e
     simp only [Bool.and_eq_true] at closed
     have stores := List.all_eq_true.mp closed.1.1.2
     have home : f.act.1 = u.originOf t := by
-      have w := StrandOrigins.everyone reach _ _ look
-      rw [w.homed f (by rw [frames]; exact List.mem_cons_self), ← eq]
+      rw [StrandOrigins.homes reach _ _ look f (by rw [frames]; exact List.mem_cons_self), ← eq]
       simp only [Machine.originOf, look, Strand.origin, frames]
     obtain ⟨⟨r, held⟩, stored, here⟩ := List.any_eq_true.mp source'.2
     cases r with

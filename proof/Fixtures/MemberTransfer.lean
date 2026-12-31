@@ -582,7 +582,7 @@ def view : Views Path' := fun _ _ => .run
   [{ accesses := [{ use := .write, place := none }] }, { accesses := [] }]
 def den : Denotes Path' := fun _ _ =>
   { place := fun _ _ _ => False, words := fun _ _ _ => False, found := fun _ _ _ _ => False }
-def types : Place → Owned → Prop := fun _ _ => True
+def types : CellDomain := fun _ _ => True
 
 /-- The only non-private program access by a member is X consuming A.
 Check the trace by index so the final object release needs its actual
