@@ -426,6 +426,26 @@ fn bits(v: i8) -> result: u16 pure {
 }
 ```
 
+## 取余的运算符不带 `wrap`
+
+无符号数除数非零时可用 `%`，需要表达失败时用 `%checked`。
+
+能过：
+
+```whitefoot
+fn remainder() -> result: u32 pure {
+  return 8_u32 % 3_u32;
+}
+```
+
+被拒：给取余写了不存在的环绕形式。
+
+```whitefoot reject GRAM-1
+fn remainder() -> result: u32 pure {
+  return 8_u32 %wrap 3_u32;
+}
+```
+
 ## 接受了也要看
 
 - 静默（结果变了）：`+wrap`、`-wrap`、`*wrap`、`cvt.wrap` 取模，不报错。拿它们去消掉精确运算的拒绝，会让溢出悄悄变成取模，而不是证明它不会发生。`iabs.wrap` 对最小值仍给最小值。

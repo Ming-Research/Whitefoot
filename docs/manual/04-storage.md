@@ -430,6 +430,103 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
+## `free_empty` 只用于窗口
+
+空的 `Slots` 或 `Ring` 可以用 `free_empty` 交出去。
+
+能过：
+
+```whitefoot
+nocopy struct Frame {
+  count: u64;
+}
+
+fn discard() -> result: unit pure {
+  let frame = slots_new::<u64, 4>();
+  free_empty(window: move frame);
+  return unit;
+}
+```
+
+被拒：实参换成了普通结构体。
+
+```whitefoot reject OP-14
+nocopy struct Frame {
+  count: u64;
+}
+
+fn discard() -> result: unit pure {
+  let frame = Frame(count: 4_u64);
+  free_empty(window: move frame);
+  return unit;
+}
+```
+
+## 窗口的下一格用窗口操作填入
+
+`next` 用来描述效果行中的访问范围。用 `place_back` 填入下一格。
+
+能过：
+
+```whitefoot
+fn fill() -> result: unit pure {
+  let r = slots_new::<u64, 4>();
+  place_back(window: &r, value: 5_u64);
+  return unit;
+}
+```
+
+被拒：把效果行里的部分当作赋值目标。
+
+```whitefoot reject TYPE-10
+fn fill() -> result: unit pure {
+  let r = slots_new::<u64, 4>();
+  set r.next = 5_u64;
+  return unit;
+}
+```
+
+## 字段存拥有的存储，不能存 `Run`
+
+`Run` 是区间引用所指的形状。结构体可以拥有装分页存储的 `Box`。
+
+能过：
+
+```whitefoot
+struct Stored {
+  run: Box<Paged<u64>>;
+}
+```
+
+被拒：把字段改成了运行时区间引用所指的形状。
+
+```whitefoot reject TYPE-8
+struct Stored {
+  run: Run<u64>;
+}
+```
+
+## 引用记录的长度能读，不能取引用
+
+直接读取 `len` 得到长度值。
+
+能过：
+
+```whitefoot
+fn length_of(bytes: &[u8]) -> result: u64 reads(bytes.len) {
+  return bytes^.len;
+}
+```
+
+被拒：先对长度取引用再读。
+
+```whitefoot reject MSR-1
+fn length_of(bytes: &[u8]) -> result: u64 reads(bytes.len) {
+  let n = &bytes^.len;
+  return n^;
+}
+```
+
 ## 接受了也要看
 
 - 静默（占栈）：固定容量的窗口把整个容量内联在栈帧或所有者里，`Slots<u8, 65536>` 就占 64 KiB；接受不证明栈够用，用 `whitefootc --stack-ledger` 看。
