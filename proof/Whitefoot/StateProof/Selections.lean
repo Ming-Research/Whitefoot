@@ -3425,13 +3425,16 @@ theorem leg_holds (hl : StateLaws σ) {t t1 s : State σ} (hw : s.WellFormed = t
       intro u hu
       obtain ⟨b, eq⟩ := each u hu
       rw [eq]
+      rfl
     have req : ReadMap.requested { m with inputs := new } x atEntry = some us := requested
     unfold State.mapLeg
     dsimp only
     split
     · exact fun _ h => Or.inl h
-    · rw [req, run, Option.any_some, lengths]
-      exact fun _ h => Or.inl h
+    · rw [req, run, Option.any_some]
+      split
+      · exact fun _ h => Or.inl h
+      · next no => exact absurd lengths no
   rcases hok count with h0 | ⟨S, hin, hsrc⟩
   · rw [mapLeg_unused (m := { m with inputs := new }) h0]
     exact ⟨fun _ h => Or.inl h, fun _ h => nomatch h⟩

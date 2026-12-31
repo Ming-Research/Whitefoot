@@ -342,7 +342,7 @@ theorem count_read (hL : StateLaws σ) (hc : CountsRead cs { f with history := h
   have read : ∀ a, readAt σ.toRelSetting { f with history := h } a (.name x) =
       some (.held e.root (.range b es ks), e.ty, false) := by
     intro a
-    rw [readAt_root (f := ({ f with history := h } : RelFrame σ.toRelSetting)) free root a, held]
+    rw [readAt_root (F := ({ f with history := h } : RelFrame σ.toRelSetting)) free root a, held]
   have sel : ∀ a r, stepDeref σ.toRelSetting { f with history := h } a
       (.held e.root (.range b es ks), e.ty, r) =
         some (.through (if a || r then f.entry else f.now) (.range b es ks), ty, r) := by
@@ -503,7 +503,8 @@ theorem counted_value (hL : StateLaws σ) (hc : CountsRead cs { f with history :
     rw [rel_evalVal_payload, rel_evalVal_payload, rel_readAt_payload, rel_readAt_payload,
       counted_read hL hc t (.payload t v fl) false hn rfl (by simpa only [Term.usesIn] using hu)]
   | .deref t, hn, hu => by
-    have read := counted_deref (a := false) hn rfl hu (counted_read hL hc t (.deref t) false hn rfl)
+    have read := counted_deref (t := t) (whole := .deref t) (a := false) hn rfl hu
+      (counted_read hL hc t (.deref t) false hn rfl)
     simp only [Term.withCounts] at read ⊢
     rw [rel_evalVal_deref, rel_evalVal_deref, read]
   | .index t i, hn, hu => by
@@ -911,7 +912,7 @@ theorem countedUse_of_source {c : Contract} {f : RelFrame σ.toRelSetting} {h : 
     obtain ⟨early, _, _, _, _, _, _, direct, _⟩ := count
     refine Or.inr (Or.inl ⟨early, n, direct, ?_⟩)
     have outside : u.scope.any (·.var == u.root) = false := by
-      simp [List.any_eq_false, fresh]
+      simpa [List.any_eq_false] using fresh
     unfold ArgumentCounts.under
     rw [outside]
     exact value

@@ -173,6 +173,10 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
   have proves : (ctxAt tc (pr fn) b j).proves = (o.withRow f.boundary).pr := at'.proves
   have cells : (o.withRow f.boundary).tc = tc := at'.cells
   have eff := ca.effects _ _ (CallWrites.called_row called body)
+  have plain : ∀ a ∈ callPaths callee site, (o.resolve a).any (Loc.plain o.tc) = true := by
+    intro a ha
+    rw [at'.cells]
+    exact (ca.paths a ha).2
   refine ⟨fun p q => ?_, fun i p a mem ne actual l hl r hr => ?_⟩
   · rw [proves]
     exact rowApart_comm f.boundary o p q
