@@ -138,7 +138,11 @@ fn a_nest_is_judged_at_each_loop() {
         let ledger = ledger_of("nest.wf", nest(second).as_bytes());
         for line in [4, 5] {
             let answer = super::ledger_answer(&ledger, "PAR-2", line);
-            assert_eq!(answer.starts_with("granted; "), granted, "{second}, line {line}: {answer}");
+            assert_eq!(
+                answer.starts_with("granted; "),
+                granted,
+                "{second}, line {line}: {answer}"
+            );
         }
     }
 }

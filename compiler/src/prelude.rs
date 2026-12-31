@@ -537,10 +537,9 @@ pub(crate) const DECLARATIONS: &[Record] = &[
 mod tests {
     #![allow(clippy::panic)]
     use crate::{
-        CanonicalOutcome, CompilerLimits, FinalizeOutcome, LexOutcome,
-        ParseOutcome, ResolutionOutcome, SemanticOutcome, SourceBundle, SourceInput,
-        TerminalOutcome, audit_canonical, check_semantics, classify_terminals, finalize, lex,
-        parse, resolve,
+        CanonicalOutcome, CompilerLimits, FinalizeOutcome, LexOutcome, ParseOutcome,
+        ResolutionOutcome, SemanticOutcome, SourceBundle, SourceInput, TerminalOutcome,
+        audit_canonical, check_semantics, classify_terminals, finalize, lex, parse, resolve,
     };
 
     #[test]

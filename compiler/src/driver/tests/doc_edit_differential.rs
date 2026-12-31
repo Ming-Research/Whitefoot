@@ -114,10 +114,7 @@ impl Program {
             ),
             (
                 "peer/module.wfm",
-                format!(
-                    "public fn spare() -> result: u8 pure doc \"{}\";\n",
-                    d[6]
-                ),
+                format!("public fn spare() -> result: u8 pure doc \"{}\";\n", d[6]),
             ),
             (
                 "peer/spare.wf",
@@ -189,15 +186,69 @@ fn check(graph: &crate::ModuleGraph, program: &Program, cache: &BuildCache) {
 /// Every module's verdict and the entry's, as `--check` reports them, with
 /// the cache or without it.
 fn outcomes(program: &Program, cache: Option<&BuildCache>) -> Vec<(String, CheckOutcome)> {
+    reported_verdicts(program, cache)
+        .into_iter()
+        .map(|(subject, outcome, _)| (subject, outcome))
+        .collect()
+}
+
+fn reported_verdicts(
+    program: &Program,
+    cache: Option<&BuildCache>,
+) -> Vec<(String, CheckOutcome, bool)> {
     let records = program.records();
     let slices: Vec<(&str, &[u8])> = records
         .iter()
         .map(|(path, text)| (*path, text.as_bytes()))
         .collect();
     verdicts(GRAPH, &slices, cache)
-        .into_iter()
-        .map(|(subject, outcome, _)| (subject, outcome))
-        .collect()
+}
+
+#[test]
+fn entry_check_reuses_composition_after_admitting_an_implementation_doc_edit() {
+    let directory = CacheDirectory::new("entry-composition-doc-edit");
+    let cache = directory.open();
+    let plain = Program::plain();
+    let cold = reported_verdicts(&plain, Some(&cache));
+    let entry = |result: &[(String, CheckOutcome, bool)]| {
+        let (_, outcome, reused) = &result[result.len() - 1];
+        assert!(matches!(outcome, CheckOutcome::Accepted { .. }));
+        *reused
+    };
+    assert!(!entry(&cold));
+    assert!(entry(&reported_verdicts(&plain, Some(&cache))));
+
+    for (place, module) in [(3, "pkg::lib"), (0, "pkg::base")] {
+        let edited = plain.with_doc(place, REWORDED);
+        let before = cache.receipt_counts();
+        let checked = reported_verdicts(&edited, Some(&cache));
+        let (_, verdict, reused) = checked.iter().find(|(name, _, _)| name == module).unwrap();
+        assert!(matches!(verdict, CheckOutcome::Accepted { .. }));
+        assert!(!reused, "the edited module still needs its own verdict");
+        assert!(entry(&checked), "the doc edit changed no composition claim");
+        assert_eq!(
+            cache.receipt_counts().1,
+            before.1,
+            "the edit records no new proof"
+        );
+        assert_eq!(outcomes(&edited, Some(&cache)), outcomes(&edited, None));
+    }
+
+    let mut code = plain.with_doc(3, REWORDED);
+    code.arg = 6;
+    assert!(!entry(&reported_verdicts(&code, Some(&cache))));
+    assert_eq!(outcomes(&code, Some(&cache)), outcomes(&code, None));
+
+    let malformed = plain.with_doc(3, "bad \\q escape");
+    let result = reported_verdicts(&malformed, Some(&cache));
+    assert!(matches!(
+        result.last().unwrap().1,
+        CheckOutcome::Rejected { .. }
+    ));
+    assert_eq!(
+        outcomes(&malformed, Some(&cache)),
+        outcomes(&malformed, None)
+    );
 }
 
 /// A `doc` string of each of the places is reworded, one place at a time and
@@ -222,7 +273,10 @@ fn a_doc_edit_in_each_record_of_a_multi_module_program_reuses_the_module() {
             .unwrap_or_else(|failure| panic!("{name}: {failure:?}"));
         assert!(reused, "{name}: a reworded `doc` string reuses the module");
         assert!(text == fresh, "{name}");
-        assert!(text == build(&graph, &edited, None).expect("the edit builds").0, "{name}");
+        assert!(
+            text == build(&graph, &edited, None).expect("the edit builds").0,
+            "{name}"
+        );
     }
     // Every place reworded at once, and then reworded again, and then back.
     let directory = CacheDirectory::new("doc-differential-all");
@@ -289,7 +343,10 @@ fn an_edit_of_code_is_never_taken_for_a_doc_edit() {
             "{label}"
         );
         if text_changes {
-            assert!(text != fresh, "{label}: the code changed what the module holds");
+            assert!(
+                text != fresh,
+                "{label}: the code changed what the module holds"
+            );
         }
         // Only `doc` strings change from here: the module of the edited code
         // stands in.
@@ -299,7 +356,10 @@ fn an_edit_of_code_is_never_taken_for_a_doc_edit() {
         assert!(again == text, "{label}");
         // And the code goes back to what it was: the module is built again.
         let (back, reused) = build(&graph, &plain, Some(&cache)).expect("builds");
-        assert!(!reused, "{label}: the code is the recorded module's no longer");
+        assert!(
+            !reused,
+            "{label}: the code is the recorded module's no longer"
+        );
         assert!(back == fresh, "{label}");
     }
 }
@@ -344,7 +404,10 @@ fn a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_al
         let (text, reused) = build(&graph, &program, Some(&cache))
             .unwrap_or_else(|failure| panic!("step {step}: {failure:?}"));
         let fresh = build(&graph, &program, None).expect("the program builds").0;
-        assert!(text == fresh, "step {step}: the cached build differs from a fresh one");
+        assert!(
+            text == fresh,
+            "step {step}: the cached build differs from a fresh one"
+        );
         let code = (program.div, program.arg);
         assert_eq!(
             reused,
@@ -358,7 +421,10 @@ fn a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_al
             recorded = Some(code);
         }
     }
-    assert!(composed >= 2 && reused_count >= 5, "{composed} composed, {reused_count} reused");
+    assert!(
+        composed >= 2 && reused_count >= 5,
+        "{composed} composed, {reused_count} reused"
+    );
 }
 
 /// `doc` texts, each with whether [FORM-5] and [FORM-7] make it a legal text
@@ -366,7 +432,11 @@ fn a_walk_of_doc_and_code_edits_agrees_with_fresh_builds_and_reuses_over_docs_al
 const TEXTS: &[(&str, bool, bool)] = &[
     ("", true, true),
     ("x", true, false),
-    ("raw ASCII: it's (a) {b} [c] <d> & e / f ~ ! # $ % ^ * + = | : , . ? @ - _ `", true, false),
+    (
+        "raw ASCII: it's (a) {b} [c] <d> & e / f ~ ! # $ % ^ * + = | : , . ? @ - _ `",
+        true,
+        false,
+    ),
     ("escapes \\\" \\\\ \\n \\t \\r", true, true),
     ("\\u{e9}", true, false),
     ("\\u{10ffff}", true, false),
@@ -397,52 +467,92 @@ const TEXTS: &[(&str, bool, bool)] = &[
     ("a\"b", false, false),
 ];
 
-/// Whatever a `doc` string holds, a build with the cache of an earlier build
-/// accepts it or rejects it as a build with no cache does, the verdicts that
-/// `--check` reports are the same, and an accepted one is the module of the
-/// earlier build, reused. The texts [FORM-7] makes illegal are rejected in
-/// every place that a composition reads, and the earlier module stays
-/// recorded.
-#[test]
-fn every_doc_text_gets_the_verdict_a_fresh_build_gives() {
+/// Compare a set of documentation edits against a cold build and retain the
+/// previous module across every rejected spelling.
+fn check_doc_texts(place: usize, variant: &str, texts: &[(&str, bool, bool)]) {
+    let name = PLACES[place];
     let graph = graph();
     let plain = Program::plain();
     let fresh = build(&graph, &plain, None).expect("the program builds").0;
-    for (place, name) in PLACES.iter().enumerate().take(6) {
-        let directory = CacheDirectory::new(&format!("doc-differential-text-{place}"));
-        let cache = directory.open();
-        assert!(!build(&graph, &plain, Some(&cache)).expect("builds").1);
-        for &(text, legal, everywhere) in TEXTS {
-            if place != 3 && !everywhere {
-                continue;
-            }
-            let label = format!("{name} holds {text:?}");
-            let edited = plain.with_doc(place, text);
-            let cached = build(&graph, &edited, Some(&cache));
-            let uncached = build(&graph, &edited, None);
-            assert_eq!(uncached.is_ok(), legal, "{label}: [FORM-5] [FORM-7]");
-            assert_eq!(cached.is_ok(), legal, "{label}: the cached build");
-            assert_eq!(rule(&cached), rule(&uncached), "{label}");
-            if let Ok((module, reused)) = &cached {
-                assert!(*reused, "{label}: a legal `doc` text is reused");
-                assert!(*module == fresh, "{label}");
-            } else {
-                assert!(
-                    rule(&cached).is_some(),
-                    "{label}: a rejection names a rule"
-                );
-            }
-            if place == 3 {
-                let cached = outcomes(&edited, Some(&cache));
-                assert_eq!(cached, outcomes(&edited, None), "{label}: --check");
-                let rejected = cached
-                    .iter()
-                    .any(|(_, outcome)| matches!(outcome, CheckOutcome::Rejected { .. }));
-                assert_eq!(rejected, !legal, "{label}: the verdicts of --check");
-            }
-            // The module the plain program was built to is still recorded.
-            let (module, reused) = build(&graph, &plain, Some(&cache)).expect("builds");
-            assert!(reused && module == fresh, "{label}: the recorded module");
+    let directory = CacheDirectory::new(&format!("doc-differential-text-{place}-{variant}"));
+    let cache = directory.open();
+    assert!(!build(&graph, &plain, Some(&cache)).expect("builds").1);
+    for &(text, legal, everywhere) in texts {
+        if place != 3 && !everywhere {
+            continue;
         }
+        let label = format!("{name} holds {text:?}");
+        let edited = plain.with_doc(place, text);
+        let cached = build(&graph, &edited, Some(&cache));
+        let uncached = build(&graph, &edited, None);
+        assert_eq!(uncached.is_ok(), legal, "{label}: [FORM-5] [FORM-7]");
+        assert_eq!(cached.is_ok(), legal, "{label}: the cached build");
+        assert_eq!(rule(&cached), rule(&uncached), "{label}");
+        if let Ok((module, reused)) = &cached {
+            assert!(*reused, "{label}: a legal `doc` text is reused");
+            assert!(*module == fresh, "{label}");
+        } else {
+            assert!(rule(&cached).is_some(), "{label}: a rejection names a rule");
+        }
+        if place == 3 {
+            let cached = outcomes(&edited, Some(&cache));
+            assert_eq!(cached, outcomes(&edited, None), "{label}: --check");
+            let rejected = cached
+                .iter()
+                .any(|(_, outcome)| matches!(outcome, CheckOutcome::Rejected { .. }));
+            assert_eq!(rejected, !legal, "{label}: the verdicts of --check");
+        }
+        let (module, reused) = build(&graph, &plain, Some(&cache)).expect("builds");
+        assert!(reused && module == fresh, "{label}: the recorded module");
     }
+}
+
+#[test]
+fn dependency_interface_docs_agree_with_fresh_builds() {
+    check_doc_texts(0, "dependency-interface", TEXTS);
+}
+
+#[test]
+fn dependency_body_docs_agree_with_fresh_builds() {
+    check_doc_texts(1, "dependency-body", TEXTS);
+}
+
+#[test]
+fn waiting_interface_docs_agree_with_fresh_builds() {
+    check_doc_texts(2, "waiting-interface", TEXTS);
+}
+
+#[test]
+fn waiting_body_ascii_docs_agree_with_fresh_builds() {
+    check_doc_texts(3, "ascii", &TEXTS[..4]);
+}
+
+#[test]
+fn waiting_body_unicode_and_spacing_docs_agree_with_fresh_builds() {
+    check_doc_texts(3, "unicode-and-spacing", &TEXTS[4..10]);
+}
+
+#[test]
+fn waiting_body_invalid_unicode_docs_agree_with_fresh_builds() {
+    check_doc_texts(3, "invalid-unicode", &TEXTS[10..17]);
+}
+
+#[test]
+fn waiting_body_invalid_scalar_docs_agree_with_fresh_builds() {
+    check_doc_texts(3, "invalid-scalar", &TEXTS[17..24]);
+}
+
+#[test]
+fn waiting_body_invalid_raw_docs_agree_with_fresh_builds() {
+    check_doc_texts(3, "invalid-raw", &TEXTS[24..]);
+}
+
+#[test]
+fn entry_interface_docs_agree_with_fresh_builds() {
+    check_doc_texts(4, "entry-interface", TEXTS);
+}
+
+#[test]
+fn entry_body_docs_agree_with_fresh_builds() {
+    check_doc_texts(5, "entry-body", TEXTS);
 }

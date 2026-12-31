@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.RowActsStatements.ArgumentBorrows
+public import Whitefoot.RowActsStatements.Forms
 
 /-!
 # The second rows of the group that takes values (#2124)

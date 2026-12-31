@@ -1,4 +1,5 @@
 import Fixtures.MemberProbe
+import Fixtures.ReferenceHandBackTesting
 import Whitefoot.SiteLaunches
 
 /-! # Automatically selected runs with reference outputs [PAR-1, REF-1, REF-2]
@@ -100,6 +101,51 @@ def runs : List Program := [
     if resumed c env fuel {} (Machine.start c) then none
     else some s!"{captured.name}: missing launch or wrong slot, table or ledger (overlap {env.overlap [] 0})"
   let problems := sites ++ launches ++ runs.flatMap wrong
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+/-! ## The source conditions of the hand-back proof on these groups
+
+`ReferenceRoots.CheckedRoots` proves the ledger of a code whose groups hand
+references back. Selecting such a group is grounded only where its conditions
+hold, and they speak of the whole code, not of one group. -/
+
+/-- The bindings that the code's outputs borrow directly. -/
+def rootsOf (c : SiteCode) : List String :=
+  let prm := c.base.params
+  let src := c.base.source
+  (src.fns.flatMap fun f => (bodyPositions f.body).flatMap fun p =>
+    ((posInfo f p).bind fun pi => do
+      let b ← sourceBindingAt f p
+      guard (!ReferenceRoots.outsideOutputs c b.name)
+      let rhs := (pi.stmt.kids.find? (·.prod == "ordinary_let_rhs")).getD pi.stmt
+      let e ← rhs.kids.find? (·.prod == "expr")
+      ReferenceRoots.borrowedRoot prm src pi.scope e).toList).eraseDups
+
+/-- The conditions a code fails, with the statements at fault for those that
+judge one statement at a time. -/
+def ungrounded (c : SiteCode) : List String :=
+  let prm := c.base.params
+  let src := c.base.source
+  let roots := rootsOf c
+  let at_ := fun (what : String) (bad : SourceFn → SPos → PosInfo → Bool) =>
+    src.fns.flatMap fun f => (bodyPositions f.body).filterMap fun p =>
+      (posInfo f p).bind fun pi =>
+        if bad f p pi then some s!"{what} at {f.name} {p}: {pi.stmt.prod}" else none
+  ReferenceHandBackTesting.refusals c roots ++
+    at_ "control" (fun f p pi => pi.stmt.prod != "return_stmt" &&
+      !ReferenceControls.statement prm src f.name f p pi) ++
+    at_ "write" (fun _ p pi => pi.stmt.prod != "return_stmt" &&
+      !ReferenceRoots.writesChecked c roots prm src p pi)
+
+def grouped (src : Source) (sites : List Listed) : SiteCode :=
+  ⟨codeOf src, sites.map fun (first, count, form) => { fn := "main", first, count, form }⟩
+
+#eval show IO Unit from do
+  let positive := (runs.map fun p => (p.name, p.source, p.among)) ++
+    expectedRuns.filter fun (_, _, sites) => sites.any (· != lets)
+  let problems := positive.filterMap fun (name, src, sites) =>
+    let why := ungrounded (grouped src sites)
+    if why.isEmpty then none else some s!"{name}: {why}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
 end DerivedReferenceRuns

@@ -1,3 +1,5 @@
+import Whitefoot.DescribeProof.Returns.WindowEvaluation
+import Whitefoot.Prelude.Linked
 import Fixtures.LinkedRegions
 import Fixtures.SuppliedCallStates
 import Whitefoot.SuppliedConditions
@@ -25,6 +27,36 @@ private def owned (xs : List String) (t : Ty) : List (String × MT) := xs.map (�
 def refusedFor (p : Prog) (why : String) : List String :=
   let found := p.refused
   if !found.isEmpty && found.all fun r => (r.splitOn why).length > 1 then [] else [s!"{p.what}: refused for {found}"]
+
+/-! ## The destination of a supplied control
+
+The same result name in the caller is a different place. These are
+controls for the row boundary, not additional linked definitions. -/
+
+private def inputTo (a : ActId) : Control Nat := .input (resultPlace a) 1
+
+private def releaseFrom (a : ActId) : Control Nat :=
+  .scopeExit ["x"] [(Place.binding a "x", fun _ => [])] 1
+
+example : PrivateControl ([], 1) 1 (inputTo ([], 1)) := .input
+example : ¬ PrivateControl ([], 1) 1 (inputTo ([], 0)) := by
+  intro h
+  unfold inputTo resultPlace Place.binding at h
+  cases h
+
+example : PrivateControl ([], 1) 1 (releaseFrom ([], 1)) := by
+  apply PrivateControl.exit
+  intro p hp
+  obtain rfl := List.mem_singleton.mp hp
+  exact ⟨"x", rfl⟩
+
+example : ¬ PrivateControl ([], 1) 1 (releaseFrom ([], 0)) := by
+  intro h
+  unfold releaseFrom at h
+  cases h with
+  | exit own =>
+    obtain ⟨_, eq⟩ := own _ List.mem_cons_self
+    cases eq
 
 /-! ## Requirements at the call -/
 
@@ -206,6 +238,34 @@ def definitionRuns (l : Linked) (ms : List (Machine SourcePt)) (i : Nat) :
       | _ => none
       else none).map fun last => ((m, s, f), last)
 
+/-- Read the moved handle from the start row, then look it up at the
+child's birth. The two controls change just the child or the value. -/
+private def startedArgument : Option (Bool × Bool × Bool) := do
+  let p ← forms.find? (·.text == startedClose)
+  let l ← p.linked
+  let ms := p.run l
+  let births := (ms.zip ms.tail).filterMap fun (m, n) => do
+    let parent ← m.strand? []
+    let caller ← parent.frames.head?
+    let some (.ok _ _ (.start (.enter 1) [("shared", v)] _ _ _)) := rowOf l m [] caller | none
+    let t := caller.origin ++ [(m.counts caller.origin).started]
+    guard ((m.strand? t).isNone && (n.strand? t).isSome)
+    return (m, n, t, v)
+  let [(before, next, child, value)] := births | none
+  let [((first, s, f), _)] := definitionRuns l ms 1 | none
+  guard (s == child && f.act == (child, 0) && first.trace.size == next.trace.size)
+  let .owned (.handle o) := value | none
+  let matchesEntry := fun (t : StrandId) (v : Held) => Id.run do
+    let some st := next.strand? t | return false
+    let [frame] := st.frames | return false
+    let a := arrivalRead p.setting ValidityDigest.ofTrace referentBinding none t frame next
+    return (before.strand? t).isNone && frame.point == f.point && frame.act == f.act &&
+      (a.place "shared").bind next.store.get? == some v
+  return (matchesEntry child value, matchesEntry [] value,
+    matchesEntry child (.owned (.handle (o.1, o.2 + 1))))
+
+#guard startedArgument == some (true, false, false)
+
 /-- What a definition's parameters hold at its entry. -/
 def enteredWith (p : Prog) (l : Linked) (m : Machine SourcePt) (f : Frame SourcePt) (name : String) :
     List (RootEntry p.setting.toRelSetting) :=
@@ -284,7 +344,7 @@ open ComparedCalls (frame pairsApart aroundHolds belowHolds positionsHold argume
 open StateProof.ComparedCalls (chosen comparedApart_of_apart)
 
 /-- All fields of `CallViewsAgree` for these write-only rows. -/
-private def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
+def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
   decide (∀ a ∈ b.params, (a.mode == .rangeRef) = (sig.ranges.lookup a.name).isSome) &&
     decide (sig.params.map (·.1) = b.params.map (·.name)) &&
     decide (∀ q ∈ sig.params, ∀ a ∈ b.params, q.1 = a.name → q.2.2 = (a.mode != .owned)) &&
@@ -296,7 +356,7 @@ private def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundar
     b.regionsRead p.setting sig.fn &&
     decide (∀ a ∈ b.params, a.mode ≠ .owned → ∀ path ∈ sig.contractPaths a.name, path ∈ b.contractPaths a.name)
 
-private theorem windowDeclaration_sound {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
+theorem windowDeclaration_sound {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
     (h : windowDeclaration p sig b = true) :
     CallViewsAgree sig.fn sig MT.owned b ∧
       ∀ a ∈ b.params, (a.mode == .rangeRef) = (sig.ranges.lookup a.name).isSome := by
@@ -310,7 +370,7 @@ private theorem windowDeclaration_sound {p : Prog} {sig : EntrySig p.setting} {b
   rw [empty, none_]
   rfl
 
-private def callerView (p : Prog) : Realization Ty Nat where
+def callerView (p : Prog) : Realization Ty Nat where
   site _ := some ("main", 0)
   entry _ := none
   states _ _ := LinkedRegions.view p.input
@@ -319,14 +379,14 @@ private def callerView (p : Prog) : Realization Ty Nat where
   okTag := 0
   errTag := 1
 
-private def judged (r : Realization Ty Nat) (m : Machine Nat) (site : CallSite) (b : Boundary Ty RelClause)
+def judged (r : Realization Ty Nat) (m : Machine Nat) (site : CallSite) (b : Boundary Ty RelClause)
     (args : List (String × Held)) : Bool :=
   pairsApart false r m site b && aroundHolds r m site b && belowHolds r m site b && positionsHold r m site b args
 
 private def regionCheck (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
   sig.params.all fun (x, _, ref) => !ref ||
     (decide (∃ a ∈ b.params, a.name = x ∧ a.type = slots1) &&
-      LinkedRegions.checks p.input b (formalReads p.setting sig x))
+      LinkedRegions.checks p.input 1 b (formalReads p.setting sig x))
 
 private theorem regions_of_check {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
     (decl : windowDeclaration p sig b = true) (regions : regionCheck p sig b = true) :
@@ -337,7 +397,7 @@ private theorem regions_of_check {p : Prog} {sig : EntrySig p.setting} {b : Boun
   have ok := List.all_eq_true.mp regions (x, ty, true) mem
   simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at ok
   obtain ⟨a, ha, name, same⟩ := ok.1
-  refine ⟨slots1, ⟨a, ha, name, same⟩, ?_, LinkedRegions.listed p.input ok.2⟩
+  refine ⟨slots1, ⟨a, ha, name, same⟩, ?_, LinkedRegions.listed p.input 1 ⟨rfl, rfl, fun _ => rfl⟩ ok.2⟩
   rw [← same]
   exact views.types (x, ty, true) mem a ha name.symm
 
@@ -421,6 +481,16 @@ def rowFollowed (p : Prog) (i : Nat) (name : String) (alter : Store → Store :=
 
 private def windowPlace : Place := Place.binding ([], 0) (binderName "w" [0])
 
+/-- The selected instance writes the append slot. Losing the operation
+classification widens it to every free slot. -/
+private def appendSelection (forget : Bool) : Option RowRegion := do
+  let σ := (placing 1).setting
+  let [(_, _), ("window", part)] := σ.rowWrites "place_back#1" | none
+  return if !forget && (σ.rowOp "place_back#1").isSome then part else part.reached
+
+#guard appendSelection false == some { path := [], selection := .window "next" }
+#guard appendSelection true == some { path := [], selection := .window "free" }
+
 #guard rowFollowed (placing 1) 1 "place_back#1" == some [true]
 -- A definition that places another value, and one that places none.
 #guard rowFollowed (placing 1) 1 "place_back#1" (fun s =>
@@ -430,6 +500,27 @@ private def windowPlace : Place := Place.binding ([], 0) (binderName "w" [0])
 -- The row gives a value at those operands, so the condition asks something.
 #guard (placing 1).linked.any fun l => (definitionRuns l ((placing 1).run l) 1).any fun ((m, _, f), _) =>
   (storeGives (placing 1).setting "place_back" m.store (enteredWith (placing 1) l m f "place_back#1")).isSome
+
+/-- Keep the exact entry, exit and return of one linked execution.
+Change only the evaluator, either failing it or dropping its output. -/
+private def appendEvidence : Option (List (Bool × Bool)) := do
+  let p := placing 1
+  let name := "place_back#1"
+  let l ← p.linked
+  let d ← p.declared l.src name
+  let [((m, _, f), (_, store, rs))] := definitionRuns l (p.run l) 1 | none
+  let params := enteredWith p l m f name
+  guard (p.setting.rowOp name == some "place_back" && (windowPlaces params).length == 1)
+  let check := fun (eval : String → List (p.setting.Ty × Owned) → Option (List Owned × Owned)) =>
+    let σ := { p.setting with rowStored := eval }
+    let followed := rowExecuted σ name params
+      { name := d.contract.result, root := .binding f.act d.contract.result,
+        held := .owned (packResults rs), ty := d.resultTy } m.store store
+    (followed, DescribeProof.Returns.completeWindows σ "place_back" m.store params)
+  return [check p.setting.rowStored, check (fun _ _ => none),
+    check (fun op os => (p.setting.rowStored op os).map fun out => ([], out.2))]
+
+#guard appendEvidence == some [(true, true), (true, false), (true, false)]
 
 /-! ## Actual entries and returns (#2176) -/
 

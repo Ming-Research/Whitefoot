@@ -90,6 +90,8 @@ fn get(b: &[i32], i: u64) -> result: i32 reads(b) {
 }
 ```
 
+无符号整数若证明了 `1 <= d` 和 `n < 4*d`，`q = n / d` 可索引长度为 4 的数组。用 `k = q / 2_u64` 索引长度为 2 的数组时，第一轮证 `k <= 1`，其前提让第二轮证 `q <= 3`。每条事实两轮合计最多取 256 个不同实例。再除一次若需第三轮，要另给中间界。
+
 ## 计数循环的上界不能超过长度
 
 计数循环的变量取遍区间里每个值，每个值都要是合法下标。循环体永远走不到下一次迭代时也一样：变量不会因此被当成第一个值，只对第一个值证得出的下标会被拒。改法是要求 `count` 不超过长度，或者用 `if k < data^.len` 围住读取。
@@ -207,34 +209,6 @@ fn main() -> status: std::process::ExitStatus pure {
 fn main() -> status: std::process::ExitStatus pure {
   let p = box_paged_new::<u64>(capacity: 2_u64);
   insert_at(window: &p.inner, index: 0_u64, value: 1_u64);
-  return std::process::exit_status(code: 0_u8);
-}
-```
-
-## `Ring` 不能取区间引用
-
-环形窗口回绕时是两段，一个 `&[T]` 只有一段，所以按逻辑下标一个一个读，不取区间。
-
-能过：
-
-```whitefoot
-fn main() -> status: std::process::ExitStatus pure {
-  let r = ring_new::<u64, 4>();
-  place_back(window: &r, value: 1_u64);
-  place_back(window: &r, value: 2_u64);
-  let first = r[0_u64];
-  return std::process::exit_status(code: 0_u8);
-}
-```
-
-被拒：
-
-```whitefoot reject REF-4
-fn main() -> status: std::process::ExitStatus pure {
-  let r = ring_new::<u64, 4>();
-  place_back(window: &r, value: 1_u64);
-  place_back(window: &r, value: 2_u64);
-  let part = &r[0_u64..2_u64];
   return std::process::exit_status(code: 0_u8);
 }
 ```
@@ -425,6 +399,103 @@ fn main() -> status: std::process::ExitStatus pure {
   place_back(window: &w, value: 1_u8);
   let b = box_new::<u64>(value: 1_u64);
   return std::process::exit_status(code: 0_u8);
+}
+```
+
+## `free_empty` 只用于窗口
+
+空的 `Slots` 或 `Ring` 可以用 `free_empty` 交出去。
+
+能过：
+
+```whitefoot
+nocopy struct Frame {
+  count: u64;
+}
+
+fn discard() -> result: unit pure {
+  let frame = slots_new::<u64, 4>();
+  free_empty(window: move frame);
+  return unit;
+}
+```
+
+被拒：实参换成了普通结构体。
+
+```whitefoot reject OP-14
+nocopy struct Frame {
+  count: u64;
+}
+
+fn discard() -> result: unit pure {
+  let frame = Frame(count: 4_u64);
+  free_empty(window: move frame);
+  return unit;
+}
+```
+
+## 窗口的下一格用窗口操作填入
+
+`next` 用来描述效果行中的访问范围。用 `place_back` 填入下一格。
+
+能过：
+
+```whitefoot
+fn fill() -> result: unit pure {
+  let r = slots_new::<u64, 4>();
+  place_back(window: &r, value: 5_u64);
+  return unit;
+}
+```
+
+被拒：把效果行里的部分当作赋值目标。
+
+```whitefoot reject TYPE-10
+fn fill() -> result: unit pure {
+  let r = slots_new::<u64, 4>();
+  set r.next = 5_u64;
+  return unit;
+}
+```
+
+## 字段存拥有的存储，不能存 `Run`
+
+`Run` 是区间引用所指的形状。结构体可以拥有装分页存储的 `Box`。
+
+能过：
+
+```whitefoot
+struct Stored {
+  run: Box<Paged<u64>>;
+}
+```
+
+被拒：把字段改成了运行时区间引用所指的形状。
+
+```whitefoot reject TYPE-8
+struct Stored {
+  run: Run<u64>;
+}
+```
+
+## 引用记录的长度能读，不能取引用
+
+直接读取 `len` 得到长度值。
+
+能过：
+
+```whitefoot
+fn length_of(bytes: &[u8]) -> result: u64 reads(bytes.len) {
+  return bytes^.len;
+}
+```
+
+被拒：先对长度取引用再读。
+
+```whitefoot reject MSR-1
+fn length_of(bytes: &[u8]) -> result: u64 reads(bytes.len) {
+  let n = &bytes^.len;
+  return n^;
 }
 ```
 

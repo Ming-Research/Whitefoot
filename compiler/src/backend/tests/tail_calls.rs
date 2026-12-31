@@ -214,7 +214,10 @@ fn ineligible_unmarked_calls_keep_their_ordinary_lowering() {
 fn automatic_tail_selection_cannot_discharge_an_ordinary_requirement() {
     let source = include_str!("../../../../tests/conformance/cases/fn10-neg-requires.wf")
         .replace("musttail ", "");
-    assert_eq!(compile_rejection(source.as_bytes()).rule_id(), Some("REL-6"));
+    assert_eq!(
+        compile_rejection(source.as_bytes()).rule_id(),
+        Some("REL-6")
+    );
 }
 
 #[test]

@@ -321,14 +321,38 @@ def formations (r : String) : List (SPos × Option SitePlace) :=
         | some t => (c.placesAt p t).map fun q => (p, q.map (c.name p))
     | none => []
 
-/-- A write at or below the selected place keeps the reference [REF-2].
-Consumption does not. A cover's known prefix alone cannot prove containment. -/
-def keepsTarget (apart : SitePlace → SitePlace → Bool) (t : SitePlace) (a : FootAccess SitePlace) : Bool :=
+/-- The places the member only gives new values, by assignments and by calls
+of functions of the source. A statement that also consumes a place or calls
+anything else gives none. -/
+def contentWrites : List SitePlace :=
+  (c.member.positions c.f).flatMap fun p =>
+    (c.stmt? p).toList.flatMap fun s =>
+      let nodes := s.own
+      let plain := nodes.all fun n =>
+        !(n.prod == "atom" && hasLeaf n.kids "move") &&
+          (n.prod != "call" || (resolveCall c.prm c.src n matches .function _ | .operation _ | .construction ..))
+      if !plain then [] else
+        let entry := !callsOut c.prm c.src s
+        let set := match s with
+          | .node "set_stmt" (_ :: t :: _) => c.placeAccess p entry .write t
+          | _ => []
+        let called := nodes.flatMap fun n =>
+          match n, resolveCall c.prm c.src n with
+          | .node "call" ck, .function g =>
+            match c.src.fn? g with
+            | some d => (c.calleeRow p entry g (namedArgs d ck)).filter (·.use.writes)
+            | none => []
+          | _, _ => []
+        (set ++ called).filterMap (·.place)
+
+/-- A write at or below the selected place keeps the reference [REF-2] where it
+is one of `content`. A cover's known prefix alone cannot prove containment. -/
+def keepsTarget (content : List SitePlace) (apart : SitePlace → SitePlace → Bool) (t : SitePlace) (a : FootAccess SitePlace) : Bool :=
   !a.use.writes || a.place.any fun w =>
     (match w.place with
       | ⟨.binding r, []⟩ => w.current.isNone && (c.tys.lookup r matches some (.ref _))
       | _ => false) ||
-    (a.content && t.current.isNone && t.place.root == w.place.root &&
+    (content.contains w && t.current.isNone && t.place.root == w.place.root &&
       t.place.steps.isPrefixOf w.place.steps && t.offsets.isPrefixOf w.offsets) ||
     apart t w
 
@@ -350,7 +374,7 @@ def alwaysValid (r : String) : Bool :=
     (match t.place.root with
       | .binding x => scope.any (·.2 == x)
       | _ => true) &&
-    writes.all (body.keepsTarget (separatedBy [] fun _ => false) t)
+    writes.all (body.keepsTarget body.contentWrites (separatedBy [] fun _ => false) t)
 
 /-- The output list the member's return row will use. -/
 def outputs : List String :=
@@ -390,7 +414,7 @@ def SourceSite.keepsHandBacks (prm : RowParams) (src : Source) (s : SourceSite) 
           (match t.place.root with
             | .binding x => !c.inner.contains x && (scopeAt f s.first).any (·.2 == x)
             | _ => true) &&
-          cs.all fun d => d.accesses.all (c.keepsTarget apart t)
+          cs.all fun d => d.accesses.all (c.keepsTarget d.contentWrites apart t)
 
 /-- Read the variables `names`, each in the activation `home` gives, before
 the row that takes their values. A variable in scope holds the reference it was
@@ -866,5 +890,28 @@ theorem SiteCode.stepBy_nil {c : SiteCode} (h : c.sites = []) (env : Env) (m : M
 /-- A code with sites starts where its source's code starts. -/
 theorem SiteCode.start_base (c : SiteCode) : (Machine.start c : Machine SourcePt) = Machine.start c.base :=
   rfl
+
+end Kernel
+
+namespace Kernel
+
+/-- An instance a call names is one the parameters give. -/
+theorem instanceOf?_target {prm : RowParams} {src : Source} {caller : String} {marked : Option String} {e : Tree}
+    {t : CallTarget} {as : List Tree} (h : instanceOf? prm src caller marked e = some (t, as)) :
+    ∃ at_, prm.target caller at_ = some t := by
+  unfold instanceOf? at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (obtain ⟨t', found, eq⟩ := Option.map_eq_some_iff.mp h
+       cases eq
+       obtain ⟨tok, _, found⟩ := Option.bind_eq_some_iff.mp found
+       exact ⟨_, found⟩)
+
+theorem readRefs_finishes {Q : Control SourcePt → Prop} (home : String → ActId)
+    {k : List (String × Held) → Row SourcePt} (rest : ∀ refs, RowFinishes Q (k refs)) :
+    ∀ (names : List String) (read : List (String × Held)), RowFinishes Q (readRefs home names read k)
+  | [], read => rest read
+  | _ :: names, _ => .read _ _ fun _ => readRefs_finishes home rest names _
 
 end Kernel

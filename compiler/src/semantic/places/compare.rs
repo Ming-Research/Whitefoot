@@ -93,8 +93,7 @@ pub(crate) fn position(left: PlaceStep, right: PlaceStep) -> PositionAt {
         {
             PositionAt::Same
         }
-        (PlaceStep::Range(first), PlaceStep::Range(second)) if first.same_selector(second) =>
-        {
+        (PlaceStep::Range(first), PlaceStep::Range(second)) if first.same_selector(second) => {
             PositionAt::Same
         }
         // [SHARE-2] positions below two selections separate nothing, and two
@@ -150,10 +149,7 @@ pub(crate) fn position(left: PlaceStep, right: PlaceStep) -> PositionAt {
 pub(crate) fn separable_by_position(
     left: &ResolvedPlace,
     right: &ResolvedPlace,
-) -> Option<(
-    Vec<CheckedCallSeparationPositions>,
-    Option<ResolvedPlace>,
-)> {
+) -> Option<(Vec<CheckedCallSeparationPositions>, Option<ResolvedPlace>)> {
     let mut candidates = Vec::new();
     let mut window = None;
     for (depth, (one, other)) in left.path.iter().zip(&right.path).enumerate() {
@@ -557,10 +553,19 @@ impl Meets for Reached<'_> {
         roots_overlap(self.aliases, left, right).then_some(Selections::Neither)
     }
 
-    fn next(&self, above: Selections, left: Option<KeptStep>, right: Option<KeptStep>) -> Next<Selections> {
+    fn next(
+        &self,
+        above: Selections,
+        left: Option<KeptStep>,
+        right: Option<KeptStep>,
+    ) -> Next<Selections> {
         let (left, right) = (left.map(|kept| kept.step), right.map(|kept| kept.step));
         if above != Selections::Neither {
-            return if above.length_beside_entry(left, right) { Next::Apart } else { Next::Meet };
+            return if above.length_beside_entry(left, right) {
+                Next::Apart
+            } else {
+                Next::Meet
+            };
         }
         let (Some(left), Some(right)) = (left, right) else {
             return Next::Meet;
@@ -649,11 +654,7 @@ impl Fold for Comparison<'_> {
         if !state.positions.ended {
             match position(one, other) {
                 PositionAt::Same => {}
-                PositionAt::Candidate {
-                    position,
-                    last,
-                    ..
-                } => {
+                PositionAt::Candidate { position, last, .. } => {
                     state.positions.any = true;
                     state.positions.admitted |= (self.admits)(position);
                     state.positions.ended |= last;

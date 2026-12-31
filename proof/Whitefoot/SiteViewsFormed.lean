@@ -67,17 +67,16 @@ variable (c : MemberCtx) (p : SPos)
 /-- `K` holds of each access that names no cell, and of each one the reading
 gives of a resolved place, a write of a cell that a call makes among them. -/
 structure Holds (K : FootAccess SitePlace → Prop) : Prop where
-  plain : ∀ a, a.use.cell? = none → K a
-  access : ∀ (p : SPos) (u : Use) (q : ResolvedPlace) (d content : Bool),
-    u.cell? = none → K { c.access p u q with defines := d, content }
+  plain : ∀ a, a.use.cell? = none → a.place = none → K a
+  access : ∀ (p : SPos) (u : Use) (q : ResolvedPlace) (d : Bool), u.cell? = none → K { c.access p u q with defines := d }
   call : ∀ (p : SPos) (u : Use) (q : ResolvedPlace) (i : Nat) (g x : String), u.cell? = none → c.cellOf q = some i →
     K { c.access p u q with use := .callWrite i g x }
 
 variable {c}
 
-theorem unresolved (h : Holds c K) : EachAccess K [unresolvedWrite] := one (h.plain _ rfl)
+theorem unresolved (h : Holds c K) : EachAccess K [unresolvedWrite] := one (h.plain _ rfl rfl)
 
-theorem unplaced (h : Holds c K) (k : AccessKind) : EachAccess K (Kernel.unplaced k) := one (h.plain _ (footUse k))
+theorem unplaced (h : Holds c K) (k : AccessKind) : EachAccess K (Kernel.unplaced k) := one (h.plain _ (footUse k) rfl)
 
 theorem kindsAt (h : Holds c K) {ks : Option (List AccessKind)} {give : AccessKind → List (FootAccess SitePlace)}
     (each : ∀ k, EachAccess K (give k)) : EachAccess K (Kernel.kindsAt ks give) := by
@@ -86,23 +85,23 @@ theorem kindsAt (h : Holds c K) {ks : Option (List AccessKind)} {give : AccessKi
   · exact flatMap fun k _ => each k
   · exact unresolved h
 
-theorem placeAccess (h : Holds c K) (entry : Bool) (k : AccessKind) (t : Tree) (content : Bool) :
-    EachAccess K (c.placeAccess p entry (Kernel.footUse k) t content) := by
+theorem placeAccess (h : Holds c K) (entry : Bool) (k : AccessKind) (t : Tree) :
+    EachAccess K (c.placeAccess p entry (Kernel.footUse k) t) := by
   unfold MemberCtx.placeAccess
   split
   · exact nil
   refine flatMap fun q _ => ?_
   split
-  · exact one (h.access p (Kernel.footUse k) _ false content (footUse k))
-  · exact append (one (h.plain _ (footUse k))) (one (h.plain _ rfl))
+  · exact one (h.access p (Kernel.footUse k) _ false (footUse k))
+  · exact append (one (h.plain _ (footUse k) rfl)) (one (h.plain _ rfl rfl))
 
 theorem throughRead (h : Holds c K) (t : Tree) : EachAccess K (c.throughRead p t) := by
   unfold MemberCtx.throughRead
   split
   · split
     · split
-      · exact one (h.access p .read _ false false rfl)
-      · exact one (h.plain _ rfl)
+      · exact one (h.access p .read _ false rfl)
+      · exact one (h.plain _ rfl rfl)
     · exact nil
   · exact nil
 
@@ -111,9 +110,9 @@ theorem borrowAccess (h : Holds c K) (entry : Bool) (t : Tree) : EachAccess K (c
   refine flatMap fun q _ => ?_
   split
   · split
-    · exact one (h.access p .read _ false false rfl)
+    · exact one (h.access p .read _ false rfl)
     · exact nil
-  · exact one (h.plain _ rfl)
+  · exact one (h.plain _ rfl rfl)
 
 theorem calleeRow (h : Holds c K) (entry : Bool) (name : String) (args : List (String × Tree)) :
     EachAccess K (c.calleeRow p entry name args) := by
@@ -123,19 +122,19 @@ theorem calleeRow (h : Holds c K) (entry : Bool) (name : String) (args : List (S
   · refine flatMap fun e _ => map fun q => ?_
     have use : (if e.writes = true then Use.write else Use.read).cell? = none := by split <;> rfl
     cases q with
-    | none => exact h.plain _ use
+    | none => exact h.plain _ use rfl
     | some q =>
       dsimp only
       split
       · rename_i i of
         split
         · exact h.call p _ q i _ _ use of
-        · exact h.access p _ q false false use
-      · exact h.access p _ q false e.writes use
+        · exact h.access p _ q false use
+      · exact h.access p _ q false use
 
 theorem dependencyReads (h : Holds c K) (entry : Bool) (g : List String) (args : List (String × Tree)) :
     EachAccess K (c.dependencyReads p entry g args) :=
-  map fun _ => h.plain _ rfl
+  map fun _ => h.plain _ rfl rfl
 
 theorem linkedRow (h : Holds c K) (entry : Bool) (n : Tree) :
     EachAccess K (c.linkedRow p entry n) := by
@@ -145,7 +144,7 @@ theorem linkedRow (h : Holds c K) (entry : Bool) (n : Tree) :
   · refine append (flatMap fun e _ => map fun q => ?_) (dependencyReads p h _ _ _)
     have use : (if e.1 = true then Use.write else Use.read).cell? = none := by split <;> rfl
     cases q with
-    | none => exact h.plain _ use
+    | none => exact h.plain _ use rfl
     | some q => exact h.access p _ q false use
 
 theorem declares (h : Holds c K) (k : AccessKind) : EachAccess K (c.declares p k) := by
@@ -153,7 +152,7 @@ theorem declares (h : Holds c K) (k : AccessKind) : EachAccess K (c.declares p k
   split
   · exact unplaced h k
   · refine map fun r => ?_
-    exact h.access p (Kernel.footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } _ false (footUse k)
+    exact h.access p (Kernel.footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } _ (footUse k)
 
 theorem dispatchTag (h : Holds c K) (entry : Bool) (kids : List Tree) : EachAccess K (c.dispatchTag p entry kids) := by
   unfold MemberCtx.dispatchTag
@@ -193,7 +192,7 @@ theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree
       | with_reducible exact unresolved h
       | with_reducible exact visit _ _
       | with_reducible exact unplaced h _
-      | with_reducible exact placeAccess p h _ _ _ _
+      | with_reducible exact placeAccess p h _ _ _
       | with_reducible exact throughRead p h _
       | with_reducible exact borrowAccess p h _ _
       | with_reducible exact calleeRow p h _ _ _
@@ -270,8 +269,8 @@ theorem access (bindings : c.through = false) {u : Use} (plain : u.cell? = none)
     exact access_place c p bindings of u
 
 theorem holds (bindings : c.through = false) : EachAccess.Holds c (CellTold c.cells) where
-  plain := fun _ h => of_none h
-  access := fun p _ q _ _ plain => access c p bindings plain q
+  plain := fun _ h _ => of_none h
+  access := fun p _ q _ plain => access c p bindings plain q
   call := fun p u q i _ _ _ of j hj => by
     cases hj
     exact access_place c p bindings of u
@@ -503,19 +502,29 @@ theorem SourceSite.view_index {src : Source} {s : SourceSite} {ms : List (Member
       · cases view
     · cases view
 
+/-- Keep the particular member produced by the indexed source lookup.
+All dynamic iterations use the single iteration view. -/
+theorem launchView_memberOf {base : SourceCodeK} {pt : SourcePt} {s : SourceSite}
+    {f : SourceFn} {m : SoloMember} {i : Nat}
+    (here : (siteCodeOf base).siteAt pt = some s) (fn : base.source.fn? s.fn = some f)
+    (atIndex : s.solo[if s.form = .run then i else 0]? = some m) :
+    ∃ x, memberOf base.params base.source f s.outer m ((s.cells base.params base.source).map (·.root))
+      s.inner = some x ∧ ((siteCodeOf base).launchView pt).member i = x.1 := by
+  obtain ⟨ms, v, made, view, read, _⟩ := siteCode_launchView here
+  obtain ⟨g, found, mapped⟩ := SourceSite.members_some made
+  have eq := Option.some.inj (found.symm.trans fn)
+  subst g
+  obtain ⟨x, pos, member⟩ := memberAtIndex mapped atIndex
+  rw [read]
+  exact ⟨x, member, SourceSite.view_index view (by rw [List.getElem?_map, pos]; rfl)⟩
+
 /-- The launch reads the flag of the same source member at each index,
 including every iteration represented by a single loop body. -/
 theorem launchView_tellsWaits (base : SourceCodeK) :
     ViewsTellWaits (siteCodeOf base) (siteCodeOf base).launchView := by
   intro pt s here f fn i m atIndex waits
-  obtain ⟨ms, v, made, view, read, _⟩ := siteCode_launchView here
-  obtain ⟨g, found, mapped⟩ := SourceSite.members_some made
-  change base.source.fn? s.fn = some f at fn
-  have eq := Option.some.inj (found.symm.trans fn)
-  subst g
-  obtain ⟨x, pos, member⟩ := memberAtIndex mapped atIndex
-  have same : v.member i = x.1 := SourceSite.view_index view (by rw [List.getElem?_map, pos]; rfl)
-  rw [read, same, ← (memberOf_control member).1]
+  obtain ⟨x, member, same⟩ := launchView_memberOf here fn (i := i) atIndex
+  rw [same, ← (memberOf_control member).1]
   exact waits
 
 /-- The views a source's derived sites are read by at their launches are of the

@@ -3,7 +3,7 @@ module
 public import Whitefoot.OwnProofs.ExitRoots
 public import Whitefoot.OwnProofs.ExitTrace
 public import Whitefoot.OwnProofs.RowKeySets
-public import Whitefoot.OwnProofs.UpdateEvents
+public import Whitefoot.OwnProofs.EventAccesses
 
 /-!
 # A reference an operand goes through is valid in the trace (part L8, #2033)

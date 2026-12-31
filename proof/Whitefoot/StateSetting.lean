@@ -819,6 +819,12 @@ that gives no cells has no such type. -/
 def StateSetting.selectsElement (σ : StateSetting) (ty : σ.Ty) : Bool :=
   σ.rangeCells.all fun tc => !tc.segmented ty
 
+/-- Whether field and payload steps can account for this node in an equality
+proof. A layout may have hidden storage even when there is no subscript. -/
+def StateSetting.equalityNode (σ : StateSetting) (t : σ.Ty) : Bool :=
+  σ.isEquality t && (σ.element t).isNone &&
+    σ.rangeCells.all fun tc => !tc.handle t && !tc.keySet t && !tc.cell t && (tc.elem t).isNone
+
 -- spec STATE-3 615ddf22e2e33a95
 /-- Whether the results of row `r` at two lists of operands are one value:
 the operands are one in order, or in the other order where the row's two

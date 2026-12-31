@@ -39,7 +39,10 @@ pub(super) const LISTS: Trial = Trial {
     forms_all: false,
 };
 
-const UNMERGED: Trial = Trial { unmerged: true, ..LISTS };
+const UNMERGED: Trial = Trial {
+    unmerged: true,
+    ..LISTS
+};
 
 /// The written programs' types and callees, and those of the generated ones.
 const TYPES: &str = "struct Cell {\n  f: u64;\n  g: u64;\n}\n\nstruct Mid {\n  a: Cell;\n  b: Cell;\n  run: Array<u64, 4>;\n}\n\nstruct Top {\n  l: Mid;\n  r: Mid;\n}\n\nnocopy struct Own {\n  f: u64;\n}\n\nstruct Trio {\n  a: Own;\n  b: Own;\n  c: Own;\n}\n\nenum Slot {\n  Empty();\n  Full(value: u64);\n}\n\nfn bump(value: &u64) -> result: unit writes(value) {\n  set value^ = 9_u64;\n  return unit;\n}\n\nfn first(cell: &Cell) -> result: unit writes(cell.f) {\n  set cell^.f = 9_u64;\n  return unit;\n}\n\n";
@@ -87,7 +90,11 @@ impl<'s, 'f> Choice<'s, 'f> {
     fn chosen(&mut self, mut value: ValueId) -> ValueId {
         loop {
             value = match self.state.node(value).clone() {
-                Node::Cond { conditions, then, otherwise } => {
+                Node::Cond {
+                    conditions,
+                    then,
+                    otherwise,
+                } => {
                     if conditions.iter().all(|condition| self.holds(condition)) {
                         then
                     } else {
@@ -117,13 +124,15 @@ impl<'s, 'f> Choice<'s, 'f> {
         let value = self.chosen(value);
         match self.state.node(value).clone() {
             Node::Constant(number) => number,
-            Node::Sum { terms, constant } => terms
-                .into_iter()
-                .fold(constant.small().expect("a small constant"), |sum, (value, coefficient)| {
+            Node::Sum { terms, constant } => terms.into_iter().fold(
+                constant.small().expect("a small constant"),
+                |sum, (value, coefficient)| {
                     sum + self.number(value) * coefficient.small().expect("a small coefficient")
-                }),
+                },
+            ),
             Node::Operation { row, .. }
-                if let Some(IrOperation::Constant(IrConstant::Integer { bits, .. })) = self.state.operation_row(row) =>
+                if let Some(IrOperation::Constant(IrConstant::Integer { bits, .. })) =
+                    self.state.operation_row(row) =>
             {
                 i128::from(*bits)
             }
@@ -142,14 +151,19 @@ impl<'s, 'f> Choice<'s, 'f> {
         let chosen = self.chosen(value);
         let text = match self.state.node(chosen).clone() {
             Node::Operation { row, operands } => {
-                let operands = operands.into_iter().map(|operand| self.spelled(operand)).collect::<Vec<_>>();
+                let operands = operands
+                    .into_iter()
+                    .map(|operand| self.spelled(operand))
+                    .collect::<Vec<_>>();
                 format!("{:?} of {operands:?}", self.state.operation_row(row))
             }
             // A state orders a sum's terms by its own numbering.
             Node::Sum { terms, constant } => {
                 let mut terms = terms
                     .into_iter()
-                    .map(|(value, coefficient)| format!("{coefficient:?} * {}", self.spelled(value)))
+                    .map(|(value, coefficient)| {
+                        format!("{coefficient:?} * {}", self.spelled(value))
+                    })
                     .collect::<Vec<_>>();
                 terms.sort_unstable();
                 format!("{constant:?} + {terms:?}")
@@ -184,7 +198,11 @@ fn reached(state: &State<'_>, value: ValueId) -> HashSet<ValueId> {
     let mut pending = vec![value];
     while let Some(value) = pending.pop() {
         let below = match state.node(value) {
-            Node::Cond { conditions, then, otherwise } => conditions
+            Node::Cond {
+                conditions,
+                then,
+                otherwise,
+            } => conditions
                 .iter()
                 .flat_map(Condition::operands)
                 .chain([*then, *otherwise])
@@ -203,9 +221,11 @@ fn reached(state: &State<'_>, value: ValueId) -> HashSet<ValueId> {
 }
 
 fn reaches(state: &State<'_>, values: &[ValueId], wanted: impl Fn(&Node) -> bool) -> bool {
-    values
-        .iter()
-        .any(|value| reached(state, *value).iter().any(|value| wanted(state.node(*value))))
+    values.iter().any(|value| {
+        reached(state, *value)
+            .iter()
+            .any(|value| wanted(state.node(*value)))
+    })
 }
 
 fn reads_back(state: &State<'_>, values: &[ValueId]) -> bool {
@@ -226,8 +246,15 @@ fn kind(outcome: &Outcome) -> String {
 
 /// What the function's whole judgment says of each of its obligations.
 fn answers(posed: &Posed, trial: Trial) -> Vec<String> {
-    let mut state = posed.kept.state().expect("the state forms").tried(ATOMS, trial);
-    let (sources, _) = posed.kept.judged(&mut state, Shortcuts::On).expect("the sources form");
+    let mut state = posed
+        .kept
+        .state()
+        .expect("the state forms")
+        .tried(ATOMS, trial);
+    let (sources, _) = posed
+        .kept
+        .judged(&mut state, Shortcuts::On)
+        .expect("the sources form");
     sources
         .answers
         .iter()
@@ -271,7 +298,10 @@ pub(super) struct Compared {
 fn values_read(state: &mut State<'_>, point: Point, relation: &Relation<Read>) -> Vec<ValueId> {
     let mut values = Vec::new();
     let _ = relation.map_keys(&mut |read: &Read| {
-        let value = state.value_of(point, read).expect("a read").expect("the state names it");
+        let value = state
+            .value_of(point, read)
+            .expect("a read")
+            .expect("the state names it");
         values.push(value);
         Linear::term(value)
     });
@@ -289,7 +319,13 @@ fn failed(found: &mut Compared, what: String) {
 /// Compares every value the function's instructions give under `trial` and
 /// `ceiling` with listing.
 pub(super) fn values_compared(posed: &Posed, ceiling: usize, trial: Trial, found: &mut Compared) {
-    let state = |trial| posed.kept.state().expect("the state forms").tried(ceiling, trial);
+    let state = |trial| {
+        posed
+            .kept
+            .state()
+            .expect("the state forms")
+            .tried(ceiling, trial)
+    };
     let (mut listed, mut read, mut unmerged) = (state(LISTS), state(trial), state(UNMERGED));
     let mut results = Vec::new();
     for body in &posed.kept.form.blocks {
@@ -310,7 +346,10 @@ pub(super) fn values_compared(posed: &Posed, ceiling: usize, trial: Trial, found
             let apart = unmerged.class(result).expect("a class");
             let count = reached(&unmerged, apart).len();
             if count <= ceiling {
-                failed(found, format!("{result:?} is over the ceiling and reaches {count} values"));
+                failed(
+                    found,
+                    format!("{result:?} is over the ceiling and reaches {count} values"),
+                );
             }
             continue;
         }
@@ -318,7 +357,10 @@ pub(super) fn values_compared(posed: &Posed, ceiling: usize, trial: Trial, found
             let one = Choice::new(&listed, seed).spelled(one);
             let other = Choice::new(&read, seed).spelled(other);
             if one != other {
-                failed(found, format!("{result:?} is {one} listed and {other} read"));
+                failed(
+                    found,
+                    format!("{result:?} is {one} listed and {other} read"),
+                );
                 break;
             }
         }
@@ -333,8 +375,18 @@ pub(super) fn values_compared(posed: &Posed, ceiling: usize, trial: Trial, found
 /// Compares what the derivation, the basis and the intervals say of the
 /// goals of `posed` and of the values they read under `ceiling` with listing.
 pub(super) fn judgments_compared(posed: &Posed, ceiling: usize, found: &mut Compared) {
-    let state = |ceiling, trial| posed.kept.state().expect("the state forms").tried(ceiling, trial);
-    let (mut listed, mut read, mut unmerged) = (state(ceiling, LISTS), state(ceiling, Trial::default()), state(ceiling, UNMERGED));
+    let state = |ceiling, trial| {
+        posed
+            .kept
+            .state()
+            .expect("the state forms")
+            .tried(ceiling, trial)
+    };
+    let (mut listed, mut read, mut unmerged) = (
+        state(ceiling, LISTS),
+        state(ceiling, Trial::default()),
+        state(ceiling, UNMERGED),
+    );
     // What a judgment misses is proved within the ceiling of the rules: under
     // a lower one the facts beside it can put the problem over.
     let mut whole = state(ATOMS, Trial::default());
@@ -349,7 +401,11 @@ pub(super) fn judgments_compared(posed: &Posed, ceiling: usize, found: &mut Comp
         let (_, full) = posed.goal(&mut whole, name);
         let values = values_read(&mut read, *point, relation);
         let fulls = values_read(&mut whole, *point, relation);
-        for ((one, other), full) in values_read(&mut listed, *point, relation).into_iter().zip(&values).zip(fulls) {
+        for ((one, other), full) in values_read(&mut listed, *point, relation)
+            .into_iter()
+            .zip(&values)
+            .zip(fulls)
+        {
             if matches!(read.type_of(*other), Some(CheckedType::Integer(_))) {
                 integers.push((*point, one, *other, full));
             }
@@ -364,38 +420,68 @@ pub(super) fn judgments_compared(posed: &Posed, ceiling: usize, found: &mut Comp
             || (matches!(answer, Outcome::OverCeiling(_)) && reads_back(&read, &values))
             || (matches!(given, Outcome::OverCeiling(_)) && apart.len() > ceiling);
         if !expected {
-            failed(found, format!("{name} is {answer:?} listed and {given:?} read"));
+            failed(
+                found,
+                format!("{name} is {answer:?} listed and {given:?} read"),
+            );
         }
         for (one, other, full) in [
             (one.clone(), other.clone(), full.clone()),
-            (Relation::Not(Box::new(one)), Relation::Not(Box::new(other)), Relation::Not(Box::new(full))),
+            (
+                Relation::Not(Box::new(one)),
+                Relation::Not(Box::new(other)),
+                Relation::Not(Box::new(full)),
+            ),
         ] {
-            decides_alike((&mut listed, &one), (&mut read, &other), (&mut whole, &full), *point, found);
+            decides_alike(
+                (&mut listed, &one),
+                (&mut read, &other),
+                (&mut whole, &full),
+                *point,
+                found,
+            );
         }
     }
 
     for (at, (point, one, other, full)) in integers.iter().enumerate() {
-        let bounds = |state: &mut State<'_>, value| interval(state, *point, value).expect("an interval");
+        let bounds =
+            |state: &mut State<'_>, value| interval(state, *point, value).expect("an interval");
         let (known, given) = (bounds(&mut listed, *one), bounds(&mut read, *other));
         if known != given {
             // The definition gives the bounds that the interval misses.
             let proved = known.clone().is_some_and(|(least, most)| {
                 [(least, Written::GreaterEqual), (most, Written::LessEqual)]
                     .into_iter()
-                    .filter_map(|(bound, side)| bound.map(|bound: Num| compare(&Sum::term(*full), side, &Sum::constant(bound))))
-                    .all(|bound| judge(&mut whole, *point, &bound).expect("judged").outcome == Outcome::Proved)
+                    .filter_map(|(bound, side)| {
+                        bound.map(|bound: Num| {
+                            compare(&Sum::term(*full), side, &Sum::constant(bound))
+                        })
+                    })
+                    .all(|bound| {
+                        judge(&mut whole, *point, &bound).expect("judged").outcome
+                            == Outcome::Proved
+                    })
             });
             if reads_back(&read, &[*other]) && proved {
                 found.missed += 1;
             } else if !past_ceiling(&read, &[*other]) {
-                failed(found, format!("{other:?} lies in {known:?} listed and {given:?} read"));
+                failed(
+                    found,
+                    format!("{other:?} lies in {known:?} listed and {given:?} read"),
+                );
             }
         }
         for (_, before, beside, first) in &integers[..at] {
             let one = equal(*before, *one);
             let other = equal(*beside, *other);
             let full = equal(*first, *full);
-            decides_alike((&mut listed, &one), (&mut read, &other), (&mut whole, &full), *point, found);
+            decides_alike(
+                (&mut listed, &one),
+                (&mut read, &other),
+                (&mut whole, &full),
+                *point,
+                found,
+            );
         }
     }
     for state in [&mut listed, &mut read, &mut unmerged, &mut whole] {
@@ -424,11 +510,16 @@ fn decides_alike(
         values.push(*value);
         Linear::term(*value)
     });
-    let missed = known && reads_back(read, &values) && judge(whole, point, full).expect("judged").outcome == Outcome::Proved;
+    let missed = known
+        && reads_back(read, &values)
+        && judge(whole, point, full).expect("judged").outcome == Outcome::Proved;
     if missed {
         found.missed += 1;
     } else if !past_ceiling(read, &values) {
-        failed(found, format!("the basis decides {other:?}: {known} listed and {given} read"));
+        failed(
+            found,
+            format!("the basis decides {other:?}: {known} listed and {given} read"),
+        );
     }
 }
 
@@ -441,7 +532,10 @@ impl Draws {
     }
 
     pub(super) fn below(&mut self, bound: u64) -> u64 {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 33) % bound
     }
 
@@ -477,7 +571,9 @@ impl Generated {
             program.step();
         }
         // The root is written whatever the steps were.
-        program.text.push_str("  set root^.l.a.f = 1_u64;\n  return unit;\n}\n");
+        program
+            .text
+            .push_str("  set root^.l.a.f = 1_u64;\n  return unit;\n}\n");
         program.text
     }
 
@@ -492,7 +588,10 @@ impl Generated {
         let _ = writeln!(self.text, "  let {name} = &{one};");
         if self.draws.below(4) != 0 {
             let condition = self.condition();
-            let _ = write!(self.text, "  if {condition} {{\n    set {name} = &{other};\n  }}\n");
+            let _ = write!(
+                self.text,
+                "  if {condition} {{\n    set {name} = &{other};\n  }}\n"
+            );
         }
     }
 
@@ -533,7 +632,10 @@ impl Generated {
             }
             4 => {
                 let condition = self.condition();
-                let _ = write!(self.text, "  if {condition} {{\n    set {through}^ = {value};\n  }}\n");
+                let _ = write!(
+                    self.text,
+                    "  if {condition} {{\n    set {through}^ = {value};\n  }}\n"
+                );
             }
             5 => {
                 let condition = self.condition();
@@ -548,16 +650,27 @@ impl Generated {
             }
             7 => {
                 let step = self.bindings;
-                let _ = write!(self.text, "  for (t{step} in 0_u64..n) {{\n    set {through}^ = t{step};\n  }}\n");
+                let _ = write!(
+                    self.text,
+                    "  for (t{step} in 0_u64..n) {{\n    set {through}^ = t{step};\n  }}\n"
+                );
             }
             _ => {
-                let call = self.draws.one(&["bump(value: q)", "bump(value: r)", "first(cell: qc)", "first(cell: rc)"]);
+                let call = self.draws.one(&[
+                    "bump(value: q)",
+                    "bump(value: r)",
+                    "first(cell: qc)",
+                    "first(cell: rc)",
+                ]);
                 let _ = writeln!(self.text, "  {call};");
             }
         }
         self.read(&format!("{through}^"));
         if self.draws.below(2) == 0 {
-            let other = self.draws.one(&["q^", "r^", "root^.l.a.f", "root^.l.run[i]", "rc^.f"]).to_owned();
+            let other = self
+                .draws
+                .one(&["q^", "r^", "root^.l.a.f", "root^.l.run[i]", "rc^.f"])
+                .to_owned();
             self.read(&other);
         }
     }
@@ -576,7 +689,9 @@ impl Generated {
 /// generated ones do not have.
 fn written() -> Vec<String> {
     let two_way = |parameters: &str, rest: &str, body: &str| {
-        format!("fn probe({parameters}, n: u64, k: u64) -> result: unit {rest} {{\n  let q = a;\n  if n > 1_u64 {{\n    set q = b;\n  }}\n{body}  return unit;\n}}\n")
+        format!(
+            "fn probe({parameters}, n: u64, k: u64) -> result: unit {rest} {{\n  let q = a;\n  if n > 1_u64 {{\n    set q = b;\n  }}\n{body}  return unit;\n}}\n"
+        )
     };
     let windows = "a: &Slots<u64, 4>, b: &Slots<u64, 4>";
     let bounds = "writes(a), writes(b) contract {\n  requires 0_u64 < a^.len;\n  requires a^.len < 3_u64;\n  requires 0_u64 < b^.len;\n  requires b^.len < 3_u64;\n}";
@@ -627,25 +742,48 @@ fn reads_agree_with_reading_every_place_by_itself() {
     let programs = written.into_iter().chain(SEEDS.map(Generated::program));
     for (at, (source, posed)) in programs.map(compared).enumerate() {
         for ceiling in [ATOMS, 8, 2] {
-            let found = if ceiling == ATOMS { &mut full } else { &mut lowered };
+            let found = if ceiling == ATOMS {
+                &mut full
+            } else {
+                &mut lowered
+            };
             values_compared(&posed, ceiling, Trial::default(), found);
             judgments_compared(&posed, ceiling, found);
-            assert!(found.differences.is_empty(), "ceiling {ceiling}: {}\n{source}", found.differences.join("\n"));
+            assert!(
+                found.differences.is_empty(),
+                "ceiling {ceiling}: {}\n{source}",
+                found.differences.join("\n")
+            );
         }
         // The goals are most of a generated program's obligations.
         if at < count {
-            assert_eq!(answers(&posed, LISTS), answers(&posed, Trial::default()), "listed and read\n{source}");
+            assert_eq!(
+                answers(&posed, LISTS),
+                answers(&posed, Trial::default()),
+                "listed and read\n{source}"
+            );
         }
     }
-    eprintln!("{} values read back, {} judgments miss one, {:?}", full.reads_back, full.missed, full.outcomes);
-    eprintln!("under lower ceilings {} values over, {} read back", lowered.over, lowered.reads_back);
+    eprintln!(
+        "{} values read back, {} judgments miss one, {:?}",
+        full.reads_back, full.missed, full.outcomes
+    );
+    eprintln!(
+        "under lower ceilings {} values over, {} read back",
+        lowered.over, lowered.reads_back
+    );
     assert_eq!(full.over, 0);
     assert!(full.reads_back >= 20, "{}", full.reads_back);
     assert!(full.missed > 0, "no judgment misses a value read back");
     for outcome in ["Proved", "Refuted", "Open"] {
         assert!(full.outcomes.contains(outcome), "{:?}", full.outcomes);
     }
-    assert!(lowered.over >= 20 && lowered.reads_back >= 20, "{} over, {} read back", lowered.over, lowered.reads_back);
+    assert!(
+        lowered.over >= 20 && lowered.reads_back >= 20,
+        "{} over, {} read back",
+        lowered.over,
+        lowered.reads_back
+    );
 }
 
 /// The comparison finds both ways a read could be wrong: an arm left out of
@@ -655,13 +793,22 @@ fn reads_agree_with_reading_every_place_by_itself() {
 fn the_comparison_finds_a_read_that_is_wrong() {
     let (_, posed) = compared(Generated::program(EXPOSES));
     for trial in [
-        Trial { leaves_out_open: true, ..Trial::default() },
-        Trial { crosses_open: true, ..Trial::default() },
+        Trial {
+            leaves_out_open: true,
+            ..Trial::default()
+        },
+        Trial {
+            crosses_open: true,
+            ..Trial::default()
+        },
     ] {
         let mut found = Compared::default();
         values_compared(&posed, ATOMS, trial, &mut found);
         assert!(
-            found.differences.iter().any(|difference| difference.contains("listed and")),
+            found
+                .differences
+                .iter()
+                .any(|difference| difference.contains("listed and")),
             "{trial:?} is not found: {:?}",
             found.differences
         );

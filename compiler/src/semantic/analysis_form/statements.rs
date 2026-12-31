@@ -1,18 +1,18 @@
 //! Statements: each checked statement is one region of the statement tree,
 //! built into the current block and the blocks it opens.
 
-use super::super::places::{PlaceStep, Places};
-use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::super::model::{
     BindingId, CheckedDrop, CheckedEnumType, CheckedExpression, CheckedLoopId,
     CheckedLoopInvariant, CheckedMatchArm, CheckedMatchSelection, CheckedMatchType, CheckedMode,
     CheckedSetTarget, CheckedStatement, CheckedTarget, CheckedType,
 };
+use super::super::places::{PlaceStep, Places};
+use super::super::{CheckedPlaceRoot, SemanticCompilerFailure};
 use super::roots::Parts;
 use super::{Builder, LoopFrame};
 use crate::ir::{
-    IrAnalysisInstruction, IrEnumType, IrIntegerMatchTarget, IrMatchTarget, IrNewContent,
-    IrNodeId, IrPlaceId, IrProof, IrRegionKind, IrRootKey, IrStep, IrTerminator, IrValueId,
+    IrAnalysisInstruction, IrEnumType, IrIntegerMatchTarget, IrMatchTarget, IrNewContent, IrNodeId,
+    IrPlaceId, IrProof, IrRegionKind, IrRootKey, IrStep, IrTerminator, IrValueId,
 };
 use crate::{IrConstant, IrIntegerOperation, IrOperation, IrType, NodePath};
 
@@ -61,9 +61,19 @@ impl Builder<'_> {
             }
             let waiting = &self.function.waiting;
             let (node_path, value, binding, drops) = match statement {
-                CheckedStatement::Let { node_path, value, binding } => (node_path, value, Some(*binding), &[][..]),
-                CheckedStatement::Evaluate { node_path, value } => (node_path, value, None, &[][..]),
-                CheckedStatement::DropExpression { node_path, value, drops } => (node_path, value, None, drops.as_slice()),
+                CheckedStatement::Let {
+                    node_path,
+                    value,
+                    binding,
+                } => (node_path, value, Some(*binding), &[][..]),
+                CheckedStatement::Evaluate { node_path, value } => {
+                    (node_path, value, None, &[][..])
+                }
+                CheckedStatement::DropExpression {
+                    node_path,
+                    value,
+                    drops,
+                } => (node_path, value, None, drops.as_slice()),
                 _ => {
                     self.statement(statement)?;
                     continue;
@@ -81,39 +91,65 @@ impl Builder<'_> {
             };
             let call = self.call_parts(value, carrier)?;
             let start = self.value(CheckedType::Unit)?;
-            self.emit(carrier, IrAnalysisInstruction::ContextStart {
-                start,
-                call,
-                bound: binding.is_some(),
-                drops: drops.to_vec(),
-            });
+            self.emit(
+                carrier,
+                IrAnalysisInstruction::ContextStart {
+                    start,
+                    call,
+                    bound: binding.is_some(),
+                    drops: drops.to_vec(),
+                },
+            );
             self.offer(node_path)?;
             if let Some(binding) = binding {
-                let plan = waiting.context_awaits.iter().find(|plan| plan.statement == *node_path).ok_or(self.failure)?;
-                due.entry(plan.proof_index(index, statements)).or_default().push(Delivery {
-                    start,
-                    call: site,
-                    binding,
-                    ty: value.ty(),
-                    node,
-                    region: self.region,
-                });
+                let plan = waiting
+                    .context_awaits
+                    .iter()
+                    .find(|plan| plan.statement == *node_path)
+                    .ok_or(self.failure)?;
+                due.entry(plan.proof_index(index, statements))
+                    .or_default()
+                    .push(Delivery {
+                        start,
+                        call: site,
+                        binding,
+                        ty: value.ty(),
+                        node,
+                        region: self.region,
+                    });
             } else {
                 self.separate_after(site)?;
             }
             self.leave(outer)?;
         }
-        if self.current.is_some() && let Some(deliveries) = due.remove(&statements.len()) {
+        if self.current.is_some()
+            && let Some(deliveries) = due.remove(&statements.len())
+        {
             self.deliver(deliveries)?;
         }
         Ok(())
     }
 
     fn deliver(&mut self, deliveries: Vec<Delivery<'_>>) -> Built<()> {
-        for Delivery { start, call, binding, ty, node, region } in deliveries {
+        for Delivery {
+            start,
+            call,
+            binding,
+            ty,
+            node,
+            region,
+        } in deliveries
+        {
             let outer = std::mem::replace(&mut self.region, region);
             let result = self.value(ty)?;
-            self.emit(node, IrAnalysisInstruction::ContextAwait { result, start, statement: node });
+            self.emit(
+                node,
+                IrAnalysisInstruction::ContextAwait {
+                    result,
+                    start,
+                    statement: node,
+                },
+            );
             self.separate_after(call)?;
             self.bind(binding, result, node)?;
             self.region = outer;
@@ -217,9 +253,10 @@ impl Builder<'_> {
                         CheckedPlaceRoot::Binding(place.binding),
                         place.fields.iter().copied().map(PlaceStep::Field),
                     ),
-                    CheckedSetTarget::RangeIndex(element) => {
-                        self.reached(CheckedPlaceRoot::Binding(element.root.binding), element.place_path())
-                    }
+                    CheckedSetTarget::RangeIndex(element) => self.reached(
+                        CheckedPlaceRoot::Binding(element.root.binding),
+                        element.place_path(),
+                    ),
                     CheckedSetTarget::Storage(root) => self.reached(root.root, root.place_path()),
                 };
                 match target {
@@ -417,7 +454,8 @@ impl Builder<'_> {
                             .push(edge);
                     }
                 } else {
-                    let (header, carried) = (self.loops[frame].header, self.loops[frame].carried.clone());
+                    let (header, carried) =
+                        (self.loops[frame].header, self.loops[frame].carried.clone());
                     self.backedge(header, &carried)?;
                 }
                 self.leave(outer)
@@ -429,7 +467,13 @@ impl Builder<'_> {
                 body,
                 fallthrough_drops,
                 ..
-            } => self.atomic(node_path, targets, guard.as_deref(), body, fallthrough_drops),
+            } => self.atomic(
+                node_path,
+                targets,
+                guard.as_deref(),
+                body,
+                fallthrough_drops,
+            ),
         }
     }
 
@@ -457,7 +501,13 @@ impl Builder<'_> {
     }
 
     /// A reference variable takes the path `value`.
-    fn rebind(&mut self, binding: BindingId, value: IrValueId, node: IrNodeId, declares: bool) -> Built<()> {
+    fn rebind(
+        &mut self,
+        binding: BindingId,
+        value: IrValueId,
+        node: IrNodeId,
+        declares: bool,
+    ) -> Built<()> {
         let root = self.root(IrRootKey::Holder(binding))?;
         if declares {
             self.introduce(root, node);
@@ -534,7 +584,10 @@ impl Builder<'_> {
         node_path: &NodePath,
         binding: BindingId,
         scrutinee: &CheckedExpression,
-        (result_nominal, return_nominal): (super::super::model::NominalId, super::super::model::NominalId),
+        (result_nominal, return_nominal): (
+            super::super::model::NominalId,
+            super::super::model::NominalId,
+        ),
         (ok_type, error_type): (CheckedType, CheckedType),
         error_drops: &[CheckedDrop],
     ) -> Built<()> {
@@ -597,7 +650,11 @@ impl Builder<'_> {
     /// A `match`, an `if`, or a value initializer: the scrutinee, one block
     /// per arm, and the join of the arms that reach the end, or of the
     /// values the initializer's arms give.
-    fn branch(&mut self, branch: &Branch<'_>, initializer: Option<(BindingId, CheckedType)>) -> Built<()> {
+    fn branch(
+        &mut self,
+        branch: &Branch<'_>,
+        initializer: Option<(BindingId, CheckedType)>,
+    ) -> Built<()> {
         let kind = match initializer {
             Some((binding, _)) => IrRegionKind::Initializer(binding),
             None => IrRegionKind::Branch,
@@ -644,7 +701,9 @@ impl Builder<'_> {
                     .iter()
                     .zip(&blocks)
                     .map(|(arm, block)| match arm.selection {
-                        CheckedMatchSelection::Variant(tag) => Ok(IrMatchTarget { tag, block: *block }),
+                        CheckedMatchSelection::Variant(tag) => {
+                            Ok(IrMatchTarget { tag, block: *block })
+                        }
                         CheckedMatchSelection::Integer(_) | CheckedMatchSelection::Else => {
                             Err(self.failure)
                         }
@@ -656,10 +715,12 @@ impl Builder<'_> {
                 let mut default = None;
                 for (arm, block) in branch.arms.iter().zip(&blocks) {
                     match arm.selection {
-                        CheckedMatchSelection::Integer(value) => targets.push(IrIntegerMatchTarget {
-                            value,
-                            block: *block,
-                        }),
+                        CheckedMatchSelection::Integer(value) => {
+                            targets.push(IrIntegerMatchTarget {
+                                value,
+                                block: *block,
+                            })
+                        }
                         CheckedMatchSelection::Else => default = Some(*block),
                         CheckedMatchSelection::Variant(_) => return Err(self.failure),
                     }
@@ -709,8 +770,16 @@ impl Builder<'_> {
                             field: binder.field,
                         });
                         // The dispatch read the whole scrutinee.
-                        let path =
-                            self.borrow(parts, binder.ty, binder_node, true, mode, false, None, Places::default())?;
+                        let path = self.borrow(
+                            parts,
+                            binder.ty,
+                            binder_node,
+                            true,
+                            mode,
+                            false,
+                            None,
+                            Places::default(),
+                        )?;
                         self.bind(binder.binding, path, binder_node)?;
                     }
                     _ => {
@@ -752,7 +821,11 @@ impl Builder<'_> {
     }
 
     /// The invariants a loop owes at its header.
-    fn loop_invariants(&mut self, loop_id: CheckedLoopId, invariants: &[CheckedLoopInvariant]) -> Built<()> {
+    fn loop_invariants(
+        &mut self,
+        loop_id: CheckedLoopId,
+        invariants: &[CheckedLoopInvariant],
+    ) -> Built<()> {
         for (ordinal, invariant) in invariants.iter().enumerate() {
             let site = &invariant.node;
             let node = self.node(site)?;
@@ -844,7 +917,10 @@ impl Builder<'_> {
             scrutinee: test,
             enum_type: IrEnumType::Bool,
             targets: vec![
-                IrMatchTarget { tag: 0, block: exit },
+                IrMatchTarget {
+                    tag: 0,
+                    block: exit,
+                },
                 IrMatchTarget {
                     tag: 1,
                     block: body_block,
@@ -934,7 +1010,9 @@ impl Builder<'_> {
             let target_node = self.node(&target.node_path)?;
             let handle = self.expression(&target.handle, target_node)?;
             self.offer(&target.node_path)?;
-            let root = self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(target.binding)))?;
+            let root = self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(
+                target.binding,
+            )))?;
             self.introduce(root, target_node);
             let new_content = self.content_value(root)?;
             self.emit(

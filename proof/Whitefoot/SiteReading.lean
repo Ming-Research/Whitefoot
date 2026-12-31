@@ -364,10 +364,10 @@ def capturedLength (p : SPos) (t : Tree) : Bool :=
 /-- An access of use `u` of each place a `place` node may name. A place this
 file does not resolve has no place, and the evaluation of its steps, which
 may read, adds a read with no place. -/
-def placeAccess (p : SPos) (entry : Bool) (u : Use) (t : Tree) (content : Bool := false) : List (FootAccess SitePlace) :=
+def placeAccess (p : SPos) (entry : Bool) (u : Use) (t : Tree) : List (FootAccess SitePlace) :=
   if u == .read && c.capturedLength p t then []
   else (c.placesAt p t entry).flatMap fun
-    | some q => [{ c.access p u q with content }]
+    | some q => [c.access p u q]
     | none => [{ use := u, place := none }, { use := .read, place := none }]
 
 /-- The variable a place is reached through, a place of its own that each use
@@ -441,7 +441,7 @@ def calleeRow (p : SPos) (entry : Bool) (name : String) (args : List (String × 
             if e.writes && (args.lookup e.param).any (c.passes p) then
               { c.access p u q with use := .callWrite i name e.param }
             else c.access p u q
-          | none => { c.access p u q with content := e.writes }
+          | none => c.access p u q
         | none => { use := u, place := none }
 
 -- spec PAR-1 6fac68b2e90805a0
@@ -585,7 +585,7 @@ def treeAccesses (p : SPos) : Nat → Bool → Tree → List (FootAccess SitePla
       match kids with
       | s :: t :: rest =>
         let target := entry && !callsOut c.prm c.src n
-        kindsAt (ownKinds .function (.node prod (s :: t :: rest))) (fun k => c.placeAccess p target (footUse k) t true) ++
+        kindsAt (ownKinds .function (.node prod (s :: t :: rest))) (fun k => c.placeAccess p target (footUse k) t) ++
           evaluated target t ++ visit entry rest
       | _ => [unresolvedWrite]
     else if prod == "ordinary_let_rhs" then kindsAt (ownKinds .function n) (c.declares p) ++ visit entry kids

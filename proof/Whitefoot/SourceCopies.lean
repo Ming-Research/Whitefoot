@@ -597,7 +597,7 @@ variable {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} 
   {scope : List (String × String)} {fuel : Nat} {f : SourceFn}
 
 /-- What a call binds: its arguments, and once more each reference it passes. -/
-private theorem boundArgs_plain {refs : List String} {args : List (String × Held)} (h : ArgsPlain args) :
+theorem boundArgs_plain {refs : List String} {args : List (String × Held)} (h : ArgsPlain args) :
     ArgsPlain (boundArgs refs args) := by
   intro a ha
   rcases List.mem_append.mp ha with ha | ha
@@ -605,7 +605,7 @@ private theorem boundArgs_plain {refs : List String} {args : List (String × Hel
   · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
     exact ⟨SourceNames.entry _, (h b (List.mem_filter.mp hb).1).2⟩
 
-private theorem passArgs_plain : ∀ {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)},
+theorem passArgs_plain : ∀ {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)},
     passArgs ps hs = .ok args → (∀ p ∈ ps, PlainName p.1) → (∀ v ∈ hs, v.Plain) → ArgsPlain args
   | [], [], _, h, _, _ => by
     cases h
@@ -1666,15 +1666,22 @@ theorem SiteCode.rowAt_plain {c : SiteCode} (names : ReaderNames c.base.params c
     fun w _ _ => w.row_plain act (plainRow_plain (c := c.marking)
       ⟨names.source, names.target, names.release, names.remaining⟩ _ act)
 
+/-- Locality on the paths through this endpoint suffices for copy names. -/
+theorem siteCode_copiesUnnamedIn {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
+    (names : ReaderNames c.code.base.params c.code.base.source) (caller : c.start.CallerPlain)
+    (rows : RowsStayLocalIn c env m) : CopiesUnnamedIn c env m := by
+  intro n y taken
+  obtain ⟨before, u, next, after⟩ := taken
+  exact copyNamesApart_of_plainRows (c := c) caller
+    (fun pt act => SiteCode.rowAt_plain (c := c.code) names pt act) rows
+    ⟨before, .step _ _ _ (.strand y) next after⟩ y
+
 /-- No step of an execution of a source's code names a member's copy, whatever
 its entry receives, where the caller keeps no binding under such a name. -/
 theorem siteCode_copiesUnnamed {c : Started SiteCode} {env : Env}
     (names : ReaderNames c.code.base.params c.code.base.source) (caller : c.start.CallerPlain)
     (places : RowsNameTheirPlaces (P := SourcePt) c env) : CopiesAreUnnamed (P := SourcePt) c env := by
-  intro m m' src reach free step n y taken
-  obtain ⟨before, u, next, after⟩ := taken
-  exact copyNamesApart_of_plainRows (c := c) caller
-    (fun pt act => SiteCode.rowAt_plain (c := c.code) names pt act) (places m m' src reach free step)
-    ⟨before, .step _ _ _ (.strand y) next after⟩ y
+  intro m m' src reach free step
+  exact siteCode_copiesUnnamedIn (c := c) names caller (places m m' src reach free step)
 
 end Kernel
