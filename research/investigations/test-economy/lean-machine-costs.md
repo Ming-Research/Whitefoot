@@ -109,8 +109,15 @@ Means of the 318 passed parts of the fast checks sampled:
 | measure the speed | 5.6 |
 
 The scripts are five files of the workflow's own commit, for which the step
-fetches that commit whole. In run 53041002556 the fetch took 11.1 s, and 0.46 s
-with `--filter=blob:none`, with 0.02 s to read the files.
+fetches that commit whole. Run 53043281671 checked out an older commit, whose
+copies of four of the five differ or do not exist, and took the files twice each way:
+
+| fetch | fetching, s | reading, s | together, s |
+| --- | ---: | ---: | ---: |
+| whole commit | 9.51, 10.70 | 0.01, 0.01 | 9.5, 10.7 |
+| `--filter=blob:none` | 0.21, 0.44 | 0.46, 0.87 | 0.7, 1.3 |
+
+With the filter the four files are missing after the fetch and `git show` gets them.
 
 ## The jobs around a check on one machine
 
@@ -129,7 +136,24 @@ names need no change there.
 A skipped job whose name is an expression is listed with the expression as its
 name (run 53041002556).
 
+## Finding the commits of kept builds
+
+The deletion of superseded builds runs in the check that kept the new one, and so
+knows its commit. A deletion for several checks at once has to find the commit of
+an entry by its `proof/` tree. The engine deletes the branch of a request after it
+has read the run. In run 53043642984 a dry run looked for the 48 fast entries
+(105 GB) among the commits of all remote branches: 34 were there, 2 had the sources
+of a commit of main and 12 had no commit on a branch. The clone held commits
+for 9 of the 12: seven on the branch of a work, not yet pushed, and two
+on the branch of an earlier request. Later the same afternoon run 53043923232
+found all of the seven on a remote branch. Of 52 commits that fast runs had checked
+over the eight hours before, all were on one (run 53043281671). So a commit
+is out of reach for a while, until its work's next request pushes it again. By
+the rule of today's deletion, one of the 48 entries was superseded. Whether GitHub
+gives a commit that no branch holds by its id was not seen: none was left to try.
+
 ## To repeat it
 
 The workflows that ran the scripts are `.github/workflows/tmp-lean-native.yml` at
-`7691d1e6cf`, `d862141a0a`, `c3b502394b`, `e562b95873` and `255274dad2`.
+`7691d1e6cf`, `d862141a0a`, `c3b502394b`, `e562b95873`, `255274dad2`, `d1df7d1675`,
+`603e26e246` and `cdf6ec94a7`.

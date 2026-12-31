@@ -345,3 +345,12 @@ and `#print axioms` reported none. The check examines none of the classes.
 | `ForIn' m (List Nat) Nat` that does so | the same, with and without `h :`, as `ForIn` of a list comes from it |
 | `MonadStateOf Nat (StateM Nat)` whose `get` gives 7 | `get` run at 1 gives 7 |
 | `MonadState Nat (StateM Nat)` whose `get` gives 9 | `get` run at 1 gives 9 |
+| `MonadLift Option (StateT Nat Option)` that gives `none` | a lifted `some 1` gives `none` |
+| `MonadReaderOf Nat (ReaderT Nat Id)` that gives 7 | `read` run at 1 gives 7 |
+| `ToString Nat`, `Hashable Nat` and `Hashable α` that are constant | `toString 1` and `hash 1` are the constant |
+| `MonadStateOf S (StateM S)` for a project type `S` | `get` run at `⟨1⟩` gives `⟨7⟩` |
+| `ForIn m (List R) R` for a project type `R`, that returns its start | a sum over `[⟨1⟩]` is 0 |
+
+The last two matter most: the model's state and list elements are project types.
+A rule that leaves an instance out as soon as one operand is a project type
+would miss them.
