@@ -21,6 +21,10 @@ jobs:
         env: {GH_TOKEN: "${{ github.token }}"}
         run: python3 -B .github/workflows/tmp-lean-estimate.py snapshot
   finished:
+    strategy:
+      fail-fast: false
+      matrix:
+        runs: [fast.yml fast 1, fast.yml fast 2, proof.yml formal 1]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -28,4 +32,4 @@ jobs:
         with: {fetch-depth: 0}
       - name: The estimate of runs that have finished
         env: {GH_TOKEN: "${{ github.token }}"}
-        run: python3 -B .github/workflows/tmp-lean-estimate.py finished
+        run: python3 -B .github/workflows/tmp-lean-estimate.py finished ${{ matrix.runs }}
