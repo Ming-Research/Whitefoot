@@ -43,7 +43,7 @@ three machines, so that nearly every import comes from another machine:
   a part used at most 534 MiB. This run exchanged through the artifact service
   directly.
 - [The same with GitHub's package](https://github.com/Ming-Research/Whitefoot/actions/runs/52915966824),
-  as it is now. A machine uploads at most every 10 s and looks every 2 s.
+  as it is now but for the names. A machine uploads at most every 10 s and looks every 2 s.
 - [A proof that fails on one machine](https://github.com/Ming-Research/Whitefoot/actions/runs/52914211180).
   The other two reported the same error at the same place, left out what
   imports the module, and built the rest.
@@ -57,8 +57,8 @@ three machines, so that nearly every import comes from another machine:
   GitHub gives the lost job up, or at that job's limit of 100 minutes. It was so
   before this change too.
 
-The package lists at most 1,000 artifacts of a run, which bounds how often a
-machine may upload (`.github/actions/proof-share/index.js`).
+The package lists at most 1,000 artifacts of a run, over all its attempts. This
+bounds how often a machine may upload (`.github/actions/proof-share/exchange.mjs`).
 
 A complete large rebuild was not run for this. The first check that needs one
 gives the measured time:

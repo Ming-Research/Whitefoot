@@ -2011,6 +2011,15 @@ cd "$work/divided"
 # of a stand-in for `gh`. The record then holds all but what no part finished,
 # and what proof-check.sh counts from it is what the last machine builds.
 if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+    # What the machines of a divided build give each other while they build. The
+    # action brings its own Node, and a hosted runner has one.
+    if command -v node > /dev/null; then
+        node "$(dirname "$script")/actions/proof-share/test.mjs" "$work/exchange" > "$work/exchange.txt" 2>&1 \
+            || fail "the exchange between machines: $(cat "$work/exchange.txt")"
+    else
+        [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ] || fail 'a hosted runner has no Node'
+        echo 'test-proof-check: the exchange between machines is skipped: the host has no Node'
+    fi
     join_failures=0
     cat > "$work/bin/sleep" <<'STANDIN'
 #!/bin/sh
