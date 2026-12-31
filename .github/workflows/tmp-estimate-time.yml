@@ -1,0 +1,41 @@
+name: tmp-estimate-time
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  time:
+    strategy:
+      fail-fast: false
+      matrix:
+        one: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: true
+      - name: Time the stage of three commits in turn
+        shell: bash
+        run: |
+          main=101c94f2da75aade73348858f03d9c801edc5feb
+          before=34e714bfcf9fe7b30bdd7a28e127cf93b5ff2d46
+          after=$(git rev-parse HEAD~1)
+          lscpu | grep 'Model name'
+          for name in main before after; do
+            git worktree add -q --detach "../$name" "${!name}"
+            (cd "../$name" && git submodule update -q --init)
+          done
+          TIMEFORMAT='%R %U %S'
+          bad=0
+          for round in 1 2 3; do
+            order='main before after'
+            [ "$round" -ne 2 ] || order='after before main'
+            for name in $order; do
+              cd "../$name"
+              { time make repository-invariants > "$RUNNER_TEMP/$name.log" 2>&1 || { bad=1; echo "FAILED $name"; tail -n 30 "$RUNNER_TEMP/$name.log"; } ; } 2> "$RUNNER_TEMP/time"
+              echo "TIMED $name $round $(tail -n 1 "$RUNNER_TEMP/time")"
+            done
+          done
+          exit $bad
