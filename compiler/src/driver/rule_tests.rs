@@ -1529,6 +1529,8 @@ fn a_call_writes_a_generic_state_and_reads_the_cancellation_beside_it() {
         "fn note<T: drop>(target: &T, stopped: &Bool, value: T) -> result: unit reads(stopped), writes(target) {
   if stopped^ {
     set target^ = move value;
+  } else {
+    release::<T>(value: move value);
   }
   return unit;
 }
