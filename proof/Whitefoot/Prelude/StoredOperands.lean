@@ -268,16 +268,14 @@ theorem linked_window_stored {c : Prelude.LinkedSites} {inputs : Inputs}
   rw [ordered] at types
   have elements := selectable_of_eval (I := I) (List.mem_of_find?_eq_some lookup) admits evaluated legal
   have stored := stored_eval lookup fits types admits elements
-  rw [values, evaluated] at stored
-  refine ⟨os, out, read, ?_, ?_, ?_, ?_, exit⟩
-  · exact values.symm ▸ evaluated
+  subst args values
+  have result : row.eval Layouts.machine (sel.fn.boundary.params.map (·.type)) (os.map Prod.snd) =
+      some out := evaluated
+  refine ⟨os, out, read, result, ?_, ?_, ⟨ws, u, es, reads, steps, got, places, edits⟩, exit⟩
   · unfold storeGives
     rw [read, Option.bind_some]
-    exact stored
+    exact stored.trans (congrArg (Option.map fun out => (out.windows, out.result)) result)
   · rw [places, List.length_map, count]
-  · refine ⟨ws, u, es, reads, ?_⟩
-    rw [values, args]
-    exact ⟨steps, got, places, edits⟩
 
 /-- The consuming entry leaves no retained window. Its release runs
 between the two rows. The return implication applies to any store after
