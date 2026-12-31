@@ -24,7 +24,7 @@ The model and its fixtures share one precompiled Lean library, and each has a ro
 
 ### decision lean-model-files-are-lean-modules
 Every file of the Lean model is a Lean module with its definitions exposed, so what imports it does not depend on its proofs; the fixtures are ordinary files.
-- replaced: Model files outside Lean's module system were on main; the owner changed it, because a change inside one proof rebuilt every file that imports it, 748 s against 21 s (data: `research/investigations/test-economy/lean-rebuilds.md`).
+- replaced: Keeping the model's files outside Lean's module system was on main; the owner changed it, because a change inside one proof rebuilt every file that imports it, 748 s against 21 s (data: `research/investigations/test-economy/lean-rebuilds.md`).
 
 ### decision the-host-layer-is-modeled-once
 The model has one host call layer; appendix B's host functions and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
@@ -116,12 +116,12 @@ The Lean state reads a call's type invariants as postconditions over the result 
 - rejected: an agent proposed only adding premises that leave the failing cases out of the statement; the owner rejected it, because a call that writes a range whose element type has an invariant would stay unproved, and the later correction would redo every proof resting on it.
 
 ### decision lean-forwarded-measures-share-the-direct-read
-Lean shares the direct atom and scalar for a forwarded protected measure on the same version and path when available on every arm. The actual observation supplies type evidence.
+A forwarded protected measure in Lean shares the atom and scalar of the direct read on the same version and path when every arm has them, and the actual observation supplies its type evidence.
 - rejected: an agent proposed linking separate measure reads by derivation equalities; the owner rejected it, because they consume the atom allowance and leave distinct readings at a join.
 
 ### decision lean-forwarded-measures-check-each-observation
-Lean defines each protected contract measure only if the actual and selected readings agree on a number. At return, entry uses the saved version and exit uses the version after writes.
-- rejected: an agent proposed checking agreement only when supplying return observations; the owner rejected it, because later valuations could shift both lengths while preserving their difference. Checking each selected read leaves other observations intact and needs no inactive arm's content.
+Lean defines each protected contract measure only where the observed and selected readings give one number, an entry read selecting the version before the call's writes and an exit read the one after.
+- rejected: an agent proposed checking agreement only when supplying return observations; the owner rejected it, because later valuations could shift both lengths while preserving their difference.
 
 ### decision l8-lookups-take-only-whether-a-length-admits-the-index
 A Lean call comparison takes of the length an element or a segment is looked up by only whether it admits the index, and leaves out no accepted call for a length.
