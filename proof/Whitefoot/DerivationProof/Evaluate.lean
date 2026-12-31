@@ -495,9 +495,6 @@ theorem settle_eq (c : Ctx) (t : Bool) (lower : List Lit → Bool) (ls : List Li
         | some (w :: _) =>
           if _h : c.room (ls ++ w) < c.room ls then c.settle t lower (ls ++ w) else some ls := by
   rw [Ctx.settle]
-  rcases c.clash ls with _ | _
-  · rcases c.pending t lower ls with _ | ⟨_ | ⟨w, rest⟩⟩ <;> rfl
-  · rfl
 
 /-- What an evaluation of a level says: none only where the level and each
 higher one refute the literals, and else a set with the literals that the
@@ -525,7 +522,7 @@ theorem settle_below : ∀ (k : Nat) (ls : List Lit), c.room ls < k →
         have e' : c.settle (trying n) (below c n) ls = some ls := e
         rw [e']
         have st := unheld_settled n (Bool.eq_false_iff.2 hc) (pending_none hx)
-        refine ⟨fun h => by cases h, fun N hN => ?_⟩
+        refine ⟨fun h => (by cases h), fun N hN => ?_⟩
         cases hN
         exact ⟨fun _ hl => hl, refutes_settled st, fun _ _ h => h⟩
       · rw [hx] at e
@@ -584,7 +581,7 @@ theorem tries_says (c : Ctx) : ∀ (n : Nat) (ls : List Lit), Says c n ls (c.tri
       by_cases hc : c.completes N = true
       · rw [ite_eq_left hc] at e'
         rw [e']
-        refine ⟨fun h => by cases h, fun N' hN' => ?_⟩
+        refine ⟨fun h => (by cases h), fun N' hN' => ?_⟩
         cases hN'
         exact ⟨h3, completes_open hc (n + 1), fun m hm => h4 m (Nat.le_of_succ_le hm)⟩
       · rw [ite_eq_right hc] at e'

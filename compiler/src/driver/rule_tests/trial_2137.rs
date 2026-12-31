@@ -17,6 +17,11 @@ struct Plain {
   secret: u64;
 }
 
+fn bump_plain(p: &Plain) -> result: unit writes(p.lo) {
+  set p^.lo = 0_u64;
+  return unit;
+}
+
 fn bump(p: &Pair) -> result: unit writes(p.lo) {
   set p^.lo = 0_u64;
   return unit;
@@ -42,11 +47,15 @@ fn known(name: &str, base: &str, field: &str, bound: u64) -> String {
 
 /// The calls: `ws` is a run of `Pair`.
 fn calls(field: &str, bound: u64, body: &str) -> String {
-    let need = need("need", "[Pair]", field, bound);
+    calls_of("Pair", field, bound, body)
+}
+
+fn calls_of(holder: &str, field: &str, bound: u64, body: &str) -> String {
+    let need = need("need", &format!("[{holder}]"), field, bound);
     let lows = known("lows", "ws", "lo", 5);
     let highs = known("highs", "ws", "hi", 5);
     format!(
-        "{ITEMS}{need}fn probe(ws: &[Pair], i: u64, m: u64, a: u64, b: u64) -> result: unit writes(ws) contract {{
+        "{ITEMS}{need}fn probe(ws: &[{holder}], i: u64, m: u64, a: u64, b: u64) -> result: unit writes(ws) contract {{
   requires i < ws^.len;
   requires m < ws^.len;
 {lows}{highs}}} {{
@@ -69,9 +78,10 @@ fn chosen(second: u64, asked: u64, write: &str, twice: bool, guarded: bool) -> S
             format!("  set {write} = 9_u64;\n")
         }
     };
+    let row = if write.starts_with("ws") { "writes(ws)" } else { "writes(ws), writes(us)" };
     let steps = if twice { step("a") + &step("b") } else { step("a") };
     format!(
-        "{ITEMS}{need}fn probe(ws: &Slots<Plain, 8>, us: &Slots<Plain, 8>, i: u64, m: u64, a: u64, b: u64) -> result: unit writes(ws), writes(us) contract {{
+        "{ITEMS}{need}fn probe(ws: &Slots<Plain, 8>, us: &Slots<Plain, 8>, i: u64, m: u64, a: u64, b: u64) -> result: unit {row} contract {{
   requires i < ws^.len;
   requires i < us^.len;
 {one}{two}}} {{
@@ -116,18 +126,22 @@ fn the_questions_of_2137() {
     let twice = "  if a < 10_u64 {\n    bump(p: &ws^[i]);\n  }\n  if b < 10_u64 {\n    bump(p: &ws^[i]);\n  }\n";
     let set_hi = "  if a < 10_u64 {\n    set ws^[i].hi = 9_u64;\n  }\n";
     let bound = "  let r = &ws^[i];\n  let count = ws^.len;\n  for (q in 0_u64..count) {\n    set r = &ws^[q];\n  }\n";
-    let loops = |calls: usize| bound.to_owned() + &"  bump(p: r);\n".repeat(calls);
-    let third = loops(2) + "  let s = &ws^[m];\n  bump(p: s);\n";
+    let loops = |calls: usize| bound.to_owned() + &"  bump_plain(p: r);\n".repeat(calls);
+    let third = loops(2) + "  let s = &ws^[m];\n  bump_plain(p: s);\n";
     let programs = [
         ("calls lo 5", calls("lo", 5, twice)),
+        ("one call lo 5", calls("lo", 5, "  bump(p: &ws^[i]);\n")),
+        ("two calls in a row lo 5", calls("lo", 5, "  bump(p: &ws^[i]);\n  bump(p: &ws^[i]);\n")),
+        ("one conditional call lo 5", calls("lo", 5, "  if a < 10_u64 {\n    bump(p: &ws^[i]);\n  }\n")),
+        ("two conditional calls, no invariant, hi 5", calls_of("Plain", "hi", 5, &twice.replace("bump(", "bump_plain("))),
         ("calls lo 4", calls("lo", 4, twice)),
         ("calls hi 5", calls("hi", 5, twice)),
         ("calls hi 4", calls("hi", 4, twice)),
         ("hi written, hi 5", calls("hi", 5, set_hi)),
-        ("loop one", calls("hi", 5, &loops(1))),
-        ("loop two", calls("hi", 5, &loops(2))),
-        ("loop two hi 4", calls("hi", 4, &loops(2))),
-        ("loop three", calls("hi", 5, &third)),
+        ("loop one", calls_of("Plain", "hi", 5, &loops(1))),
+        ("loop two", calls_of("Plain", "hi", 5, &loops(2))),
+        ("loop two hi 4", calls_of("Plain", "hi", 4, &loops(2))),
+        ("loop three", calls_of("Plain", "hi", 5, &third)),
         ("143", chosen(5, 5, "ws^[i].lo", true, true)),
         ("145", chosen(6, 6, "ws^[i].lo", true, true)),
         ("145 with 5", chosen(6, 5, "ws^[i].lo", true, true)),
@@ -147,9 +161,12 @@ fn the_questions_of_2137() {
             let (verdict, made) = decisions(|| judge(&source));
             let took = start.elapsed().as_micros();
             let rule = verdict.as_ref().err().and_then(|failure| failure.rule_id().map(str::to_owned));
+            let made = made.iter().filter(|(function, _)| function == "probe").collect::<Vec<_>>();
             println!("CHECK {name}, {round}: {took} us, {made:?}, {rule:?}");
             if round == 0 && let Err(failure) = verdict {
-                println!("{failure}");
+                for line in failure.to_string().lines().filter(|line| ["place:", "atom:", "expected_row"].iter().any(|key| line.trim_start().starts_with(key))) {
+                    println!("{line}");
+                }
             }
         }
     }
