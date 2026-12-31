@@ -1114,6 +1114,7 @@ public import Whitefoot.OwnProofs.HostWaits
 public import Whitefoot.OwnProofs.HostSteps
 public import Whitefoot.OwnProofs.HostLeft
 public import Whitefoot.OwnProofs.OtherRoots
+public import Whitefoot.OwnProofs.SharedStateSteps
 public import Whitefoot.OwnProofs.UnheldStates
 public import Whitefoot.OwnProofs.CountHost
 public import Whitefoot.OwnProofs.OtherSteps
@@ -1124,6 +1125,8 @@ public import Whitefoot.OwnProofs.WordsThere
 public import Whitefoot.OwnProofs.StartAgrees
 public import Whitefoot.OwnProofs.StartStore
 public import Whitefoot.OwnProofs.Arrivals
+public import Whitefoot.OwnProofs.WholeSharedStates
+public import Whitefoot.OwnProofs.SharedStateTrail
 public import Whitefoot.OwnProofs.CountedRuns
 public import Whitefoot.OwnProofs.StepShares
 public import Whitefoot.OwnProofs.StepSharesBinds
