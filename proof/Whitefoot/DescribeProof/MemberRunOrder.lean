@@ -17,7 +17,7 @@ namespace Kernel.DescribeProof.MemberStacks
 
 variable {c : SiteCode}
 
-private theorem nextReads {fn : String} {p : SPos} {base : ActId} {f : Frame SourcePt}
+theorem nextReads {fn : String} {p : SPos} {base : ActId} {f : Frame SourcePt}
     (follows : AfterMember c fn p base f) : f.readAct = base := by
   cases follows with
   | next _ _ _ _ _ _ _ _ of _ => exact readAct_of_some of

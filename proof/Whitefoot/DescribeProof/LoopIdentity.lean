@@ -113,7 +113,7 @@ private theorem plainInside (good : b.code.Good f.point) {t : Store} {events : L
       | launch => simp [SiteCode.Good, role, site] at good
       | member => simp [SourcePt.inside, role] at inside
 
-private theorem keepsInside (placed : b.code.Placed f.point) {t : Store} {events : List RowEvent}
+theorem keepsInside (placed : b.code.Placed f.point) {t : Store} {events : List RowEvent}
     (row : execRow x.reach (Code.rowAt b f.point f.act) m.store [] = .ok t events ctl)
     (w : MemberAt) (inside : f.point.inside = some w) : continues (some w) ctl := by
   refine own_execRow_finishes (Q := continues (some w)) x.reach ?_ row

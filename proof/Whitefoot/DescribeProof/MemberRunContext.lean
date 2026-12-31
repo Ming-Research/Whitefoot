@@ -149,13 +149,16 @@ open ReadyArrivalsProof
 
 /-- A self-reference at a delayed first arrival requires an earlier row
 on this same strand with the activation already on its stack. Pending
-releases after a tail transfer cannot supply it. -/
+releases after a tail transfer cannot supply it. The step that stored the
+reference changed the slot. -/
 theorem selfRow {prior : ReadOrigins.History} {q : Place} {name : String}
     (ex : Execution b env (z :: prior)) (rows : RowsStayLocalIn b env z)
     (ordered : NoneTaken z) (ready : Ready z s f)
     (points : Parameters.PointsTo z.store f.act name q) (root : q.root = .binding f.act n) :
-    ∃ t rest y k, t :: rest <:+ prior ∧ Ready t s k ∧ t.strand? s = some y ∧
-      f.act ∈ y.frames.map Frame.act := by
+    ∃ u t rest src y k, u :: t :: rest <:+ z :: prior ∧ stepAt b env t src = some u ∧ src.concerns = s ∧
+      Ready t s k ∧ t.strand? s = some y ∧ f.act ∈ y.frames.map Frame.act ∧
+      ∃ v, v.places ≠ [] ∧ u.store.root? (.binding f.act name) = some v ∧
+        t.store.root? (.binding f.act name) ≠ some v := by
   obtain ⟨v, ts, get, ref, selected⟩ := points
   have mem : q ∈ v.places := by
     rw [Held.places, ref, Option.getD_some]
@@ -220,12 +223,13 @@ theorem selfRow {prior : ReadOrigins.History} {q : Place} {name : String}
     have held := owned_frame (st := y) (f := k) (by rw [frames]; exact List.mem_cons_self)
     rw [(FrameReach.struct_reaches reach).done y hy done] at held
     cases held
-  exact ⟨t, rest, y, k, before, ⟨running_of_stepAt step, y, found, active, clear, mode, fs, frames⟩,
-    found, keeps⟩
+  exact ⟨u, t, rest, src, y, k, sub, step, own,
+    ⟨running_of_stepAt step, y, found, active, clear, mode, fs, frames⟩, found, keeps,
+    v, (fun e => by rw [e] at mem; cases mem), now, diff⟩
 
 /-- The first ready step need not be the frame installation. Resolve
-an ordinary entry without equating these steps, retaining a prior row
-as a witness only if the parameter selects the frame itself. -/
+an ordinary entry without equating these steps. A parameter that selects
+the frame itself is left to the row that supplied it. -/
 theorem ordinaryEntry {prior : ReadOrigins.History} {q : Place} {name : String}
     (ex : Execution b env (z :: prior)) (path : Reaches b env z m)
     (here : Located b.code m) (there : Located b.code z)
@@ -236,8 +240,7 @@ theorem ordinaryEntry {prior : ReadOrigins.History} {q : Place} {name : String}
     (selected : PhysicalSelection z f.act name q) (root : q.root = .binding a n)
     (fn : SourceFn) (p : SPos) (pi : PosInfo) :
     InScope m g fn p pi a n ∨
-      ∃ t rest y k, t :: rest <:+ prior ∧ Ready t s k ∧ t.strand? s = some y ∧
-        g.readAct ∈ y.frames.map Frame.act := by
+      ∃ r, Parameters.PointsTo z.store f.act name r ∧ r.root = .binding f.act n := by
   have reach := newest_reached ex
   have before := MemberRestriction.localRows path rows
   have order := ordered.before reach path
@@ -254,8 +257,7 @@ theorem ordinaryEntry {prior : ReadOrigins.History} {q : Place} {name : String}
   rw [target] at root
   by_cases eq : d = f.act
   · subst d
-    rw [← same]
-    exact .inr (selfRow ex before order atEntry points target)
+    exact .inr ⟨r, points, target⟩
   left
   have ne : a ≠ f.act := by
     intro e

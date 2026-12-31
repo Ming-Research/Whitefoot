@@ -20,12 +20,13 @@ open FrameReach ReadyArrivalsProof
 
 variable {b : Started SiteCode} {env : Env}
 
-/-- A row of strand `s` in the listed prefix, after which activation `a`
+/-- A step of strand `s` in the listed prefix, after which activation `a`
 waits: `a` took the row, or did not exist before it. -/
 def WaitsFrom (b : Started SiteCode) (env : Env) (ms : ReadOrigins.History) (s : StrandId)
     (a : ActId) : Prop :=
-  ∃ u v rest src k, u :: v :: rest <:+ ms ∧ stepAt b env v src = some u ∧ Kernel.Ready v s k ∧
-    (k.act = a ∨ ¬ FrameStep.Allocated v a)
+  ∃ u v rest src k, u :: v :: rest <:+ ms ∧ stepAt b env v src = some u ∧ src.concerns = s ∧
+    Kernel.Ready v s k ∧ (k.act = a ∨ ¬ FrameStep.Allocated v a) ∧
+      ∃ y ∈ u.strands, y.id = s ∧ a ∈ (stackActs y).tail
 
 theorem waitsFrom : ∀ {prior : ReadOrigins.History} {t : Machine SourcePt},
     Execution b env (t :: prior) → ∀ y ∈ t.strands, ∀ a ∈ (stackActs y).tail,
@@ -69,8 +70,8 @@ theorem waitsFrom : ∀ {prior : ReadOrigins.History} {t : Machine SourcePt},
             rw [moved.id, Lineage.foundId look]
             exact look
           have here : (k.act = a ∨ ¬ FrameStep.Allocated m a) → WaitsFrom b env (t :: m :: before) y.id a :=
-            fun origin => ⟨t, m, before, src, k, List.suffix_refl _, step,
-              ⟨running_of_stepAt step, x, found, moved.live, pending, mode, fs, fr⟩, origin⟩
+            fun origin => ⟨t, m, before, src, k, List.suffix_refl _, step, (moved.id.trans (Lineage.foundId look)).symm,
+              ⟨running_of_stepAt step, x, found, moved.live, pending, mode, fs, fr⟩, origin, y, hy, rfl, mem⟩
           rcases List.mem_append.mp all with added | old
           · obtain ⟨e, he, eq⟩ := List.mem_map.mp added
             rw [← eq]
@@ -103,33 +104,6 @@ theorem waitsFrom : ∀ {prior : ReadOrigins.History} {t : Machine SourcePt},
       rw [show stackActs y = _ from congrArg (List.map Prod.fst) born.keys] at mem
       simp at mem
 
-/-- An entry reference to the frame's own binding was supplied after a row
-that the activation took itself, or after one that began it as a waiting
-member. The row lies before the machine whose store the record keeps. -/
-theorem selfTurn {z : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {n name : String}
-    {q : Place} {prior : ReadOrigins.History}
-    (ex : Execution b env (z :: prior)) (rows : RowsStayLocalIn b env z)
-    (ordered : NoneTaken z) (ready : Kernel.Ready z s f)
-    (points : Parameters.PointsTo z.store f.act name q) (root : q.root = .binding f.act n) :
-    ∃ t rest k, t :: rest <:+ prior ∧ Kernel.Ready t s k ∧ (k.act = f.act ∨ ¬ FrameStep.Allocated t f.act) := by
-  obtain ⟨t, rest, y, k, sub, now, look, mem⟩ := selfRow ex rows ordered ready points root
-  have hy := List.mem_of_find?_eq_some look
-  have id : y.id = s := Lineage.foundId look
-  obtain ⟨_, x, found, _, _, _, fs, head⟩ := now
-  have same : x = y := Option.some.inj (found.symm.trans look)
-  rw [same] at head
-  rw [head, List.map_cons] at mem
-  rcases List.mem_cons.mp mem with top | lower
-  · exact ⟨t, rest, k, sub, now, .inl top.symm⟩
-  have low : f.act ∈ (stackActs y).tail := by
-    rw [stackActs, FrameReach.keys, head, List.map_map]
-    exact lower
-  have earlier := execution_suffix _ _ _ ex (sub.trans (List.suffix_cons _ _))
-  obtain ⟨u, v, more, src, j, inner, _, turn, origin⟩ := waitsFrom earlier y hy f.act low
-  rw [id] at turn
-  exact ⟨v, more, j, ((List.suffix_cons _ _).trans inner).trans sub, turn, origin⟩
-
 #print axioms waitsFrom
-#print axioms selfTurn
 
 end Kernel.DescribeProof.MemberStacks

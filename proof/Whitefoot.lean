@@ -766,7 +766,6 @@ public import Whitefoot.DescribeProof.MemberReleasePrefix
 public import Whitefoot.DescribeProof.MemberReadOrigins
 public import Whitefoot.DescribeProof.MemberReadActs
 public import Whitefoot.DescribeProof.MemberRunTurn
-public import Whitefoot.DescribeProof.MemberRunKept
 public import Whitefoot.DescribeProof.MemberRunNames
 public import Whitefoot.DescribeProof.MemberRunSlots
 public import Whitefoot.DescribeProof.MemberRunRoots
@@ -781,6 +780,8 @@ public import Whitefoot.DescribeProof.MemberRunLower
 public import Whitefoot.DescribeProof.MemberRunOrder
 public import Whitefoot.DescribeProof.MemberRunContext
 public import Whitefoot.DescribeProof.MemberRunWaiting
+public import Whitefoot.DescribeProof.MemberRunBetween
+public import Whitefoot.DescribeProof.MemberRunSelf
 public import Whitefoot.DescribeProof.MemberRunEntry
 public import Whitefoot.DescribeProof.MemberRunBinding
 public import Whitefoot.DescribeProof.MemberInputNames
@@ -795,6 +796,7 @@ public import Whitefoot.DescribeProof.MemberSavedControl
 public import Whitefoot.DescribeProof.MemberSavedRows
 public import Whitefoot.DescribeProof.MemberLoopCopies
 public import Whitefoot.DescribeProof.MemberDepth
+public import Whitefoot.DescribeProof.MemberRoles
 public import Whitefoot.DescribeProof.MemberHeld
 public import Whitefoot.DescribeProof.MemberLaunchTargets
 public import Whitefoot.DescribeProof.MemberTargets
