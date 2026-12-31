@@ -534,3 +534,23 @@ example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : star
   c.useAfterWrite useAt before edit lt dest part apart
 
 end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+/-- A starter carrying a range or saved references must have taken a
+turn. No positive step count or prior mode is given. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (need : g.point.refs ≠ [] ∨ ∃ site, code.code.siteAt g.point = some site ∧ site.form ≠ .run) :
+    st.steps ≠ 0 ∧ ∃ n : Fin j, ∃ parent frame fs,
+      (ms n.val).strand? st.id = some parent ∧ parent.frames = frame :: fs ∧
+      stepBy code env (ms n.val) st.id = some (ms (n.val+1)) ∧
+      (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) := by
+  obtain ⟨n,parent,frame,fs,old,stack,turn,count,stable,_⟩ := starterTurn inputs run L need
+  exact ⟨by rw [count]; exact Nat.succ_ne_zero _, n,parent,frame,fs,old,stack,turn,stable⟩
+
+end Probe.MemberReading
