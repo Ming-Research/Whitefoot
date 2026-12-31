@@ -1,4 +1,4 @@
-fn f(w: &Paged<u64>, k: u64, j: u64) -> result: unit reads(w.len), writes(w.pages[k][j]) {
+fn f(w: &Paged<u64>, k: u64, j: u64) -> result: unit reads(w.len), reads(w.pages[k].len), writes(w.pages[k][j]) {
   for (i in 0_u64..2_u64) {
     if k < w^.pages.len {
       let run = &w^.pages[k];

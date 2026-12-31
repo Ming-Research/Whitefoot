@@ -8,6 +8,12 @@ private def nameOf (b : Built) (fn : String) : Option String :=
     | .decl _ n => n == fn
     | _ => false).map (·.name)
 
+private def declaredParts {σ : StateSetting} (h : HeaderInfo) (entering : State σ) : List Bool :=
+  h.writes.map fun (r, c) => c.whole ||
+    match entering.formal? r with
+    | some d => placesListed (d.writes.filterMap (·.changed [])) [c]
+    | none => true
+
 private def parts (src : SourceProgram) : Option (List String) := do
   let b := builtOf given src
   let o := outerOf b
@@ -23,9 +29,7 @@ private def parts (src : SourceProgram) : Option (List String) := do
     let est ← stateAt c derives e
     let E := est.applyAll acts
     let nexts := (SymCode.nextInputs c q).filterMap fun (p, xs) => (stateAt c derives p).map (·.applyAll xs)
-    let declared := h.writes.map fun (r, c) => c.whole || match E.formal? r with
-      | some d => placesListed (d.writes.filterMap (·.changed [])) [c]
-      | none => true
+    let declared := declaredParts h E
     return some s!"declared {declared}, unformed {unformed.map (·.pos)} at {q.pos}; writes {repr h.writes}; summaries {repr h.summaries}; acts {est.actsFormed acts}, formedIn {h.formedIn E nexts}, kept {h.keptByNexts E nexts}, unlisted {nexts.map (h.unlisted E)}, keptBy {nexts.map (h.keptBy E)}, describes {(E :: nexts).map h.describesInput}, rooted {E.knownRooted}, whole {E.wholeValues}, counts {nexts.map (h.countsIn E)}"
 
 private def why (src : SourceProgram) : List String := Id.run do
@@ -37,9 +41,9 @@ private def why (src : SourceProgram) : List String := Id.run do
   let c := srcCode prm (stateParams b o prm I) b.source
   let derives : State I.chapterSetting → Obligation → Bool := ObligationProblem.derives
   return (callRejections c derives).map fun r => match r.obligation with
-    | .defined _ n t => s!"defined {n} {reprStr t}"
-    | .scopedDefined _ n _ t => s!"scoped {n} {reprStr t}"
-    | .holds _ n (.rel x) _ => s!"holds {n} {reprStr x}"
+    | .defined _ n t => s!"defined {n} {t.key}"
+    | .scopedDefined _ n _ t => s!"scoped {n} {t.key}"
+    | .holds _ n (.rel x) _ => s!"holds {n} {x.writtenKey}"
     | .holds _ n _ _ => s!"holds range {n}"
     | .routed .. => "routed"
     | .entails .. => "entails"

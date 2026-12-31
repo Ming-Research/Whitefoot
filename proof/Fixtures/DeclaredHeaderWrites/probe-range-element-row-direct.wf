@@ -1,4 +1,4 @@
-fn f(w: &Slots<u64, 4>, lo: u64, hi: u64, j: u64) -> result: unit writes(w[lo..hi][j]) contract {
+fn f(w: &Slots<u64, 4>, lo: u64, hi: u64, j: u64) -> result: unit reads(w[lo..hi].len), writes(w[lo..hi][j]) contract {
   requires lo <= hi;
   requires hi <= w^.len;
 } {
