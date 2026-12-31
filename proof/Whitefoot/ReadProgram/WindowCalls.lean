@@ -103,8 +103,10 @@ private theorem applies_window {b : Built} {o : Outer} {prm : RowParams} {I : Ch
     exact ⟨c, call, sig.1, by rw [List.getElem?_map, at_]; rfl, a, s, app, hit⟩
   · rintro ⟨c, call, callee, at_, a, s, app, hit⟩
     rw [List.getElem?_map] at at_
-    obtain ⟨sig, at_, rfl⟩ := Option.map_eq_some_iff.mp at_
-    exact ⟨c, call, (Option.any_eq_true _ _).mpr ⟨sig, at_, (Option.any_eq_true _ _).mpr ⟨(a,s), app, hit⟩⟩⟩
+    obtain ⟨sig, got, rfl⟩ := Option.map_eq_some_iff.mp at_
+    exact ⟨c, call, (Option.any_eq_true _ _).mpr ⟨sig, got, (Option.any_eq_true _ _).mpr ⟨(a,s), app, hit⟩⟩⟩
+
+local instance : DecidableEq Ty := Ty.decEq
 
 private theorem point_rows {b : Built} {o : Outer} {ss : List SourceSite} {ps : Points}
     (read : readPointsChecked b o ss = .ok ps) {fn : String} {part : ReadBody Ty}
