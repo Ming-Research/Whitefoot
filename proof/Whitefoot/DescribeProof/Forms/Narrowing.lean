@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Chain
+module
+
+public import Whitefoot.DescribeProof.Forms.Chain
 
 /-!
 # The roots of a state after a transfer (part L8, #2026)
@@ -9,6 +11,9 @@ An invariant statement keeps exactly the roots (`invariant_same`). A
 join keeps roots that each input has, and a loop's header those of the entering
 state, the counted binder's among them (`Into.formedIn`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,13 +1,18 @@
-import Whitefoot.CalleeHistory
-import Whitefoot.DescribeProof.MemberFrames
-import Whitefoot.SourceCopies
-import Whitefoot.SafetyPremises.Rows
+module
+
+public import Whitefoot.CalleeHistory
+public import Whitefoot.DescribeProof.MemberFrames
+public import Whitefoot.SourceCopies
+public import Whitefoot.SafetyPremises.Rows
 
 /-! # Where each frame gets its reading activation
 
 A continuation keeps the member identity, even over a wait. A function
 entry has none. An overlap creates members of the launching body in both
 execution orders. -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

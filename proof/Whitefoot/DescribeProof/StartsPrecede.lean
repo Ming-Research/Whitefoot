@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.TakenFrom
-import Whitefoot.DescribeProof.StartEdges
-import Whitefoot.DescribeProof.SiteEdges
-import Whitefoot.DescribeProof.RootTypes.Placed
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.Walks
+module
+
+public import Whitefoot.DescribeProof.TakenFrom
+public import Whitefoot.DescribeProof.StartEdges
+public import Whitefoot.DescribeProof.SiteEdges
+public import Whitefoot.DescribeProof.RootTypes.Placed
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.Walks
 
 /-!
 # A start comes before the loops of its reach (part L8, #2063)
@@ -19,6 +21,9 @@ import Whitefoot.DescribeProof.Walks
   start (`header_leads`), so both the state on entering the loop and the one
   that comes back have what the start's acts left.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

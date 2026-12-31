@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ExitStacks
-import Whitefoot.OwnProofs.ExitRoots
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.OwnProofs.RowOperands
+module
+
+public import Whitefoot.OwnProofs.ExitStacks
+public import Whitefoot.OwnProofs.ExitRoots
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # Part L4, block E: where a frame's state selections come from
@@ -24,6 +26,9 @@ fact their proofs share about where a resolved selection's states come from,
 and the check that a call's reference arguments have no referent step left to
 resolve.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ExitFacts

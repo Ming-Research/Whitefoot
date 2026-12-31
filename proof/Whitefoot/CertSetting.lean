@@ -1,4 +1,6 @@
-import Whitefoot.Contract
+module
+
+public import Whitefoot.Contract
 
 /-!
 # What a certificate reads from other chapters (part L10)
@@ -18,6 +20,9 @@ order of failures) is computed in `Certificate.lean` and `NamedStep.lean`
 from these, never taken from them.
 `research/investigations/spec-redesign/LEAN-L10.md` records the hand-offs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,9 @@
-import Whitefoot.SafetyProof.LaunchSelection
+module
+
+public import Whitefoot.SafetyProof.LaunchSelection
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 

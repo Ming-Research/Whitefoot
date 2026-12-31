@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.SerialMemberCalls
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberCalls
 
 /-!
 # The running member's last return
@@ -9,6 +11,9 @@ member runs. `more_cells` gives the reductions with one more member: where each
 part of a cell held what a member started its copy from, the reductions with
 that member's copy leave in the part what the member left there in order.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialJoins
 
@@ -121,7 +126,7 @@ structure More (U : Owned → Prop) (r : StrandReach) (a : ActId) (before : Stor
   takes : ∀ v, U v → before.takesAt (x.cell.redirectBy r.redirect) v = true
   typed : w = none ∨ ∃ v, w = some (.owned v) ∧ U v
 
-private theorem More.entry {U : Owned → Prop} {a : ActId} {s : Store} {was w : Option Held} {x : CellPart}
+theorem More.entry {U : Owned → Prop} {a : ActId} {s : Store} {was w : Option Held} {x : CellPart}
     (h : More U r a s was x w) {v : Owned} (eq : w = some (.owned v)) :
     s.takesAt (x.cell.redirectBy r.redirect) v = true := by
   rcases h.typed with none_ | ⟨v', eq', good⟩

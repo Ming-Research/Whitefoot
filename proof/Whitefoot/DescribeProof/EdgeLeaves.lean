@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Others
-import Whitefoot.OwnProofs.UnheldStates
+module
+
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.OwnProofs.UnheldStates
 
 /-!
 # What one step leaves of what it did not move (part L8)
@@ -15,6 +17,9 @@ speaks of. For a step on or after a launch it is an input, and #2253 owns it.
 `EdgeLeaves.kept` and the field `objects` are what the description and the object
 states read of it, for both kinds of step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.Names
-import Whitefoot.Modules.ClosedWorld
-import Whitefoot.TypeProof.SelectedArguments
+module
+
+public import Whitefoot.TypeProof.Names
+public import Whitefoot.Modules.ClosedWorld
+public import Whitefoot.TypeProof.SelectedArguments
 
 /-! # The record and module of a successful lookup
 
 A scope carries the declaration actually found in its record. In particular
 an argument read through a binding uses that record's alias header. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.Selection
 

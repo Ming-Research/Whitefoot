@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.RowStops
+module
+
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.RowStops
 
 /-!
 # The points an execution's rows are at, and what stops at them
@@ -13,6 +15,9 @@ statement waits at the header a row at its frame's point begins it with
 grammar's is stuck at such a row, or at such a header's guard (`stops_at`):
 no step the machine makes of its own gives one of those reasons.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

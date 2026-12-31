@@ -1,5 +1,7 @@
-import Whitefoot.PlaceTypes
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.PlaceTypes
+public import Whitefoot.StateProof.Basics
 
 /-!
 # Chapter 7's typed places are places steps of a type lead to
@@ -11,6 +13,9 @@ first is one of the second (`StepsCover`), so a place typed by the first is led 
 by the second (`addressTy_led`), and a descriptor word by the first is one by the
 second (`wordPos_word`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

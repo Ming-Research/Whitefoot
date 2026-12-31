@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.WaitingOperands
-import Whitefoot.DescribeProof.RootTypes.Names
-import Whitefoot.DescribeProof.RootTypes.Typed
-import Whitefoot.DescribeProof.Forms.Edges
+module
+
+public import Whitefoot.DescribeProof.Expressions.WaitingOperands
+public import Whitefoot.DescribeProof.RootTypes.Names
+public import Whitefoot.DescribeProof.RootTypes.Typed
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # Bindings installed by an atomic entry
@@ -9,6 +11,9 @@ import Whitefoot.DescribeProof.Forms.Edges
 The edge reads all handles, opens their states, declares the binders,
 then evaluates the guard. Passing a block end adds only leaves.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.WaitingCuts
 

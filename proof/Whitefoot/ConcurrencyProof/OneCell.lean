@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.StateProof.Edges
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.StateProof.Edges
 
 /-!
 # Sites whose cells are one place each
@@ -12,6 +14,9 @@ over the cells themselves (`CellPart.in_one`), so a statement over every part
 is the statement over every cell, and the definitions below that name a copy,
 a redirection or a join's reductions are those of one place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

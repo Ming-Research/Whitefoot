@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Formed
-import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.SourceLaunches
+module
+
+public import Whitefoot.DescribeProof.Formed
+public import Whitefoot.DescribeProof.Forms.Evaluating
+public import Whitefoot.SourceLaunches
 
 /-!
 # The symbolic code at a member's statement (part L8, #2024)
@@ -13,6 +15,9 @@ The statement of an overlap member is a call of a function of the source
 - no join is at a point with a role in a site, which no edge goes to
   (`joinOf_marked`, `joinOf_member`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

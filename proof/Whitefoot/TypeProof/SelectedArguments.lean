@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.Dependencies
+module
+
+public import Whitefoot.TypeProof.Dependencies
 
 /-! # Selection through generic arguments
 
 A function contributes its home and all the functions in its actuals.
 Forwarded parameters introduce no homes. Substitution can only reuse
 those of the term and the supplied arguments. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

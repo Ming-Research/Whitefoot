@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.ArgumentCallables
+module
+
+public import Whitefoot.TypeProof.ArgumentCallables
 
 /-! # Locating a complete item in both chapter 6 traversals
 
 The application checker sees the reconstructed call or binding head.
 The raw function checker sees the stored argument rows. Their prefixes
 and suffixes can be different even for the very same child. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 

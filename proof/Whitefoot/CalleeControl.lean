@@ -1,6 +1,11 @@
-import Whitefoot.CalleeInstall
+module
+
+public import Whitefoot.CalleeInstall
 
 /-! # The stack left by a row's control -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

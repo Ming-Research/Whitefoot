@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.SlotReading
-import Whitefoot.ReadProgram.Equations
-import Whitefoot.ReadProgram.BorrowProjection
-import Whitefoot.ReadProgram.Released
+module
+
+public import Whitefoot.ReadProgram.SlotReading
+public import Whitefoot.ReadProgram.Equations
+public import Whitefoot.ReadProgram.BorrowProjection
+public import Whitefoot.ReadProgram.Released
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 open ReadBodies

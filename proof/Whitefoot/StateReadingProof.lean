@@ -1,14 +1,20 @@
-import Whitefoot.ReadTreesProof
-import Whitefoot.SourceRowsProof
-import Whitefoot.StateReading
-import Whitefoot.StateTypesProof
-import Whitefoot.StatePlacesProof
-import Whitefoot.StateRowsProof
-import Whitefoot.TypeProof.Storage
-import Whitefoot.FirstCaseState
-import Whitefoot.SecondCaseState
-import Whitefoot.FirstCaseProof.Parses
-import Whitefoot.SecondCaseProof.Parses
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+import all Whitefoot.ArrayRows
+public import Whitefoot.ReadTreesProof
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.StateReading
+public import Whitefoot.StateTypesProof
+public import Whitefoot.StatePlacesProof
+public import Whitefoot.StateRowsProof
+public import Whitefoot.TypeProof.Storage
+public import Whitefoot.FirstCaseState
+public import Whitefoot.SecondCaseState
+public import Whitefoot.FirstCaseProof.Parses
+public import Whitefoot.SecondCaseProof.Parses
 
 /-!
 # The readings of the two whole programs are true of them
@@ -22,6 +28,9 @@ are `StateTypesProof.lean`'s, the places `StatePlacesProof.lean`'s and the rows
 constant and neither has a range parameter, so those conjuncts say that the
 readings give none.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

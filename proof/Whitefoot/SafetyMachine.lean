@@ -1,6 +1,8 @@
-import Whitefoot.OpenOrders
-import Whitefoot.Statements
-import Whitefoot.ConcurrencyProof.StepWalk
+module
+
+public import Whitefoot.OpenOrders
+public import Whitefoot.Statements
+public import Whitefoot.ConcurrencyProof.StepWalk
 
 /-!
 # What the machine gives the safety statement (part L14)
@@ -14,6 +16,9 @@ context's end event [EFF-4] (`EndsOnlyByItsSource`). Each operation of a step ke
 execution's end, the record of launches, the sites' members and each origin's
 count of sites (`Machine.kept`), which only an overlap site changes otherwise.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

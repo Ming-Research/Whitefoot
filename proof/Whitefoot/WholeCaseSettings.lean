@@ -1,5 +1,7 @@
-import Whitefoot.ChapterSettingProof.Parts
-import Whitefoot.SecondCaseState
+module
+
+public import Whitefoot.ChapterSettingProof.Parts
+public import Whitefoot.SecondCaseState
 
 /-!
 # The two whole programs' settings read references, types and arrays exactly
@@ -10,6 +12,9 @@ them. These are the laws of `StateLaws` and `ReadsTrace` they have to meet for
 what the walks prove to be about valid references [REF-2] and about one type
 at a time; `Fixtures/SettingLaws.lean` holds the forms that fail them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

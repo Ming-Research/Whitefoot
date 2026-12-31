@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.Storage
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.TypeProof.Storage
+public import Whitefoot.OpProof.WindowFacts
+public import Whitefoot.OwnProofs.Overlap
 
 /-! # Construction and readback of a run of segments (#1068)
 
@@ -13,6 +15,9 @@ store reads the count as the run's `len`, the total as the `len` of `all` and
 each length as the `len` of its segment (`segmentReadback`). The proof uses
 no other piece's statement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

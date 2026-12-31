@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.FrameReads
-import Whitefoot.ConcurrencyProof.Guards
-import Whitefoot.ConcurrencyProof.MoreHandles
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReads
+public import Whitefoot.ConcurrencyProof.Guards
+public import Whitefoot.ConcurrencyProof.MoreHandles
 
 /-! # Two stores apart from some bindings
 
@@ -25,6 +27,9 @@ Nothing here formalizes a sentence of the specification: it is proof machinery
 over part L1's machine for #2186, which proves of a derived site what
 `CellsAccumulate` and `MemberSite.Contributions` ask.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Varied

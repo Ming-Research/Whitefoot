@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Code
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Code
 
 /-!
 # The variant of a constructed return value (part L8, #2189)
@@ -7,6 +9,9 @@ The last act of a construction either names the literal without fields
 or names a value constructed from the fields. Both node definitions fix
 the tag of any content they give, through later acts and joins.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

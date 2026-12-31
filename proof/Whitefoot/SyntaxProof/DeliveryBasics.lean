@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.Shared
+module
+
+public import Whitefoot.SyntaxProof.Shared
 
 /-!
 # What the proof of GIVE-1's two judgments reads of trees
@@ -8,6 +10,9 @@ children, sums of deliveries, and the unfolding of GIVE-1's functions at a
 node of each production they distinguish. `SyntaxProof/DeliveryCore.lean`
 proves the two judgments agree from these.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
