@@ -54,8 +54,8 @@ theorem returned_entry {R : Reader} {w : Witness R} {permits : HostPermits} {src
     ClauseReads.call_sides h.static owned run running stack row.row
   have nextOwned := (h.runsAt free (newest_reached ex)).source
   have lastOwned := (h.runsAt free (newest_reached here.execution)).source
-  have from_ : (w.realized src env start received).StepFrom made s strand next :=
-    ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 step⟩
+  have from_ : (w.realized src env start received).run.StepFrom made s strand next :=
+    ⟨owned, run.agree, row.running, step, run.share, run, nextOwned.edge owned.2.2.1 (src := .strand s) step, step⟩
   obtain ⟨_, begun, _⟩ := CallWrites.call_checked_with_destinations from_ nextOwned pending mode stack
     row.row point body atNode last called calleeBody
   let f : Frame SourcePt := { point := entry, act := (g.origin, (made.counts g.origin).acts), dests, origin := g.origin }
@@ -67,7 +67,7 @@ theorem returned_entry {R : Reader} {w : Witness R} {permits : HostPermits} {src
   have absent : f.act ∉ made.store.acts := fun mem =>
     fresh ((FrameStep.inv_reaches reach (FrameStep.inv_start _)).acts _ mem)
   have bound : Bound next store f.act passed :=
-    ⟨begun.stored, begun.distinct, StatementBindings.fresh_root (R := w.realized src env start received)
+    ⟨begun.stored, begun.distinct, StatementBindings.fresh_root (R := (w.realized src env start received).run)
       owned row.row absent, begun.valid⟩
   obtain ⟨alive, _, hy, _, noPending, mode', tailFrames⟩ := returns.ready
   obtain rfl := Option.some.inj (returns.running.symm.trans hy)
@@ -92,7 +92,7 @@ theorem returned_entry {R : Reader} {w : Witness R} {permits : HostPermits} {src
     intro u l sub t st count transfer
     obtain ⟨_, _, fr, out, evs, pt, args, rel, _, actEq, runs, ran⟩ := transfer
     obtain ⟨upto, turn⟩ := at_ u l sub
-    obtain ⟨hs, hf⟩ := CallProof.running_mem runs
+    obtain ⟨hs, hf⟩ := CallProof.running_mem (Realized.run_running.mp runs)
     have placed := through _ upto st (by rw [turn]; exact hs) fr hf actEq
     obtain ⟨_, _, _, _, node, _⟩ := laid.transfers h.paths.selfTail placed
       (e := pt) (args := args) (rel := rel) ⟨st.reach, u.store, out, evs, ran⟩

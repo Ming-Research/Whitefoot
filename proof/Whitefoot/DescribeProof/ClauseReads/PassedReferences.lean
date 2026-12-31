@@ -78,7 +78,7 @@ theorem passed_selection {m : Machine SourcePt} (h : LandsAt w permits src env s
   have before := segment.starts.trans returns.before
   have owned₁ := (h.earlier ex before).source
   have from_ : (w.realized src env start received).run.StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge reach₀ (src := .strand s) step, step⟩
+    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge owned₀.2.2.1 (src := .strand s) step, step⟩
   obtain ⟨_, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready

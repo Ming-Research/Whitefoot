@@ -26,7 +26,7 @@ open StateProof StateProof.Growing StateProof.ValueActs
 open StateProof.Extend hiding Plain
 open _root_.Kernel.DescribeProof.Formed (liveEdges Good symEdges_fine same_of_nodup_map tagClass_empty entryLoop
   prodAt stmtAt_length)
-open RootTypes (Gives AllWanted Does At EdgeKeeps WalkOk Want Clean Reached goneAt leaving rootTyOf_leaving base_all
+open RootTypes (Gives AllWanted Does At EdgeKeeps WalkOk Want Clean Reached goneOn leaving rootTyOf_leaving base_all
   part_placed walk_ok entry_formed)
 open Opening (opening Closed)
 
@@ -212,7 +212,7 @@ root is in the state. -/
 theorem open_walk (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns) (flat : Flat f.body)
     (entry : sp.entry f = some sig) (formed : sig.formed = true)
     (O : WalkOk prm sp src f settled sig c derives (Want prm sp src f) (Want prm sp src f) (fun _ => Clean prm sp src f)
-      (Reached prm sp src f) (fun e => goneAt prm src f e.src.pos e.src.phase))
+      (Reached prm sp src f) (fun e => goneOn prm src f e e.src.pos e.src.phase))
     (known : ∀ e ∈ liveEdges prm sp src f, ∀ st, stateAt c derives (SPt.of e.src) = some st →
       At (Want prm sp src f) (Reached prm sp src f) e.src.pos e.src.phase st) :
     WalkOk prm sp src f settled sig c derives (fun pos phase r _ => OnlyWhere f (Open f.body · pos phase) r)

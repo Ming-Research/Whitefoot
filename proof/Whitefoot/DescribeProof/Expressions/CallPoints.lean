@@ -378,7 +378,7 @@ theorem joined_shut {σ : StateSetting} {prm : RowParams} {sp : SourceStateParam
     {p : SourcePt} {s0 : Tree} (stands : stmtAt f.body p.pos = some s0) (joined : p.phase = 16) :
     CallCloses.Shut (symEdgesOf prm sp source f p) := by
   intro x hx
-  have has := symEdges_ended stands joined x hx
+  have has := (symEdges_ended stands joined x hx).1
   rcases symEdges_sited stands hx (.inl has) with tail | ⟨five, _⟩ | ⟨_, _, _, _, rowed, _⟩ | ⟨es, i, second, stage⟩
   · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, read⟩ := tail
     exact SiteEdges.closed_rootless (SiteEdges.call_rootless read)

@@ -886,7 +886,7 @@ theorem Awaiting.next {m m0 : Machine SourcePt} {before : List (Machine SourcePt
     refine .inl ⟨r, record, ?_, ?_⟩
     · rw [entry]
       exact fun z p at_ => ⟨points z p at_, fun v get =>
-        pointed_owned h.landed.arrived running top (points z p at_) get⟩
+        pointed_owned h.landed.arrived (Realized.run_running.mpr running) top (points z p at_) get⟩
     · rw [entry]
       exact fun o v at_ => StackOrder.object_owned h.landed.arrived (k := .shared) (o := o) at_
   exact .inr ⟨top, empty, mode, active, actor, still_absent ex mem empty actor wait.absent,

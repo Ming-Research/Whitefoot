@@ -88,62 +88,6 @@ theorem symEdges_joined {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (f
         exact absurd eleven (by decide)
       · exact stmtEdges_joined five ed h
 
-set_option maxHeartbeats 4000000 in
-/-- Each edge past the join of the function's calls has the call its row
-transfers to. -/
-theorem stmtEdges_ended {s : Tree} {rd : ActReads σ} {fuel : Nat} (joined : pt.phase = 16) :
-    ∀ ed ∈ stmtEdges prm sp src f pt s rd fuel, ed.call ≠ none := by
-  unfold stmtEdges
-  extract_lets nm nm0 next resume edge again expr? callEdgeWith callEdge taken onEdge branches
-    armPattern armSteps held armEdges returned outcome outcomeArms succeeded resultTy failure failed
-    exitValue ending returning returningCall objectEdge startEdge names list listed b site discarding alone
-    form i moved fields apart values
-  have hNil : ∀ ed ∈ ([] : List (SymEdge σ)), ed.call ≠ none := fun _ h => by cases h
-  have hCall : ∀ (k : Nat) (dc : DeclaredCall σ) after, dc.endsRow = true →
-      ∀ ed ∈ returningCall k dc after, ed.call ≠ none := by
-    intro k dc after ends ed mem
-    simp only [returningCall, ends, Bool.true_or, ↓reduceIte] at mem
-    split at mem
-    · simp only [ending] at mem
-      obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
-      exact Option.some_ne_none _
-    · cases mem
-  clear_value callEdgeWith callEdge onEdge branches armEdges ending returning returningCall objectEdge
-    startEdge edge apart site listed discarding alone
-  rw [ite_eq_right (show ¬ leavePhase 0 ≤ pt.phase by rw [joined]; decide)]
-  split
-  all_goals first
-    | with_reducible exact hNil
-    | (exfalso
-       omega)
-    | (repeat' first
-         | with_reducible exact hNil
-         | with_reducible exact hCall _ _ _ (declared_tail_ends (by assumption))
-         | split
-         | dsimp only)
-
-theorem symEdges_ended {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (joined : pt.phase = 16) :
-    ∀ ed ∈ symEdgesOf prm sp src f pt, ed.call ≠ none := by
-  intro ed h
-  unfold symEdgesOf at h
-  simp only [stands, stage_joined joined] at h
-  cases moved : partMove? (scopeAt f pt.pos) s0.stmt with
-  | none =>
-    simp only [moved] at h
-    exact stmtEdges_ended joined ed h
-  | some m =>
-    simp only [moved] at h
-    split at h
-    · rename_i zero
-      have zero := eq_of_beq zero
-      omega
-    · split at h
-      · rename_i eleven
-        have eleven := eq_of_beq eleven
-        rw [joined] at eleven
-        exact absurd eleven (by decide)
-      · exact stmtEdges_ended joined ed h
-
 end Joined
 
 section Source
@@ -174,7 +118,7 @@ theorem transfer_passes (accepts : R.Accepts src) (reads : R.Reads src) {p : Sou
     PassesCall (R.symbolic src) (SPt.of p) := by
   obtain ⟨g, hg, _, s1, stands, e0, he0, at0⟩ := point_edge accepts reads caller state
   rw [← at0] at stands joined
-  have passes := edge_continues accepts reads hg he0 (symEdges_ended stands joined _ (edge_from he0).1)
+  have passes := edge_continues accepts reads hg he0 ((symEdges_ended stands joined _ (edge_from he0).1).1)
   rw [at0] at passes
   exact passes
 
