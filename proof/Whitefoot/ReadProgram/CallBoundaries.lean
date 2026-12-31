@@ -564,34 +564,36 @@ private theorem step_names {inv : Inventory} : ∀ (ss : List String) (t : Ty) (
     obtain ⟨rfl, rfl⟩ := h
     exact ⟨List.not_mem_nil, fun no => by cases no⟩
   | s :: rest, t, xs, n, h => by
+    have all (ss : List String) (lt : ss.length ≤ rest.length) (u : Ty) (ys : List RStep) (p : Bool)
+        (got : entrySteps inv u ss = some (ys, p)) : Ended ys p := step_names ss u ys p got
     unfold entrySteps at h
     dsimp only at h
     split at h
-    · exact extended (fun u ys p => step_names rest u ys p) (by simp) h
-    · exact extended (fun u ys p => step_names rest u ys p) (by simp) h
-    · exact extended (fun u ys p => step_names rest u ys p) (by simp) h
+    · exact extended (all rest (Nat.le_refl _)) (by simp) h
+    · exact extended (all rest (Nat.le_refl _)) (by simp) h
+    · exact extended (all rest (Nat.le_refl _)) (by simp) h
     · rename_i m eq
       have free : '.' ∉ m.toList := name_free (s := s) (by rw [eq]; exact List.mem_singleton_self m)
       split at h
-      · refine extended (fun u ys p => step_names rest u ys p) (fun e => free ?_) h
+      · refine extended (all rest (Nat.le_refl _)) (fun e => free ?_) h
         rw [RStep.measure.inj e]
         decide +kernel
       split at h
-      · exact extended (fun u ys p => step_names rest u ys p) (by simp) h
+      · exact extended (all rest (Nat.le_refl _)) (by simp) h
       split at h
       · cases rest with
         | nil => cases h
         | cons s' rest' =>
           dsimp only at h
           split at h
-          · exact extended (fun u ys p => step_names rest' u ys p) (by simp) h
+          · exact extended (all rest' (Nat.le_succ _)) (by simp) h
           · split at h
             · cases h
               exact ⟨by simp, fun _ => rfl⟩
             · cases h
           · cases h
       · obtain ⟨w, _, h⟩ := Option.bind_eq_some_iff.mp h
-        exact extended (fun u ys p => step_names rest u ys p) (by simp) h
+        exact extended (all rest (Nat.le_refl _)) (by simp) h
     · cases h
 termination_by ss => ss.length
 decreasing_by all_goals (simp only [List.length_cons] <;> omega)
