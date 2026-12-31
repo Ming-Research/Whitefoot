@@ -21,7 +21,7 @@ example : EveryRun fun R src s id fn row known used history =>
   headers_of_bare
 
 #print axioms headers_of_bare
-#print axioms headers_of_paths
+#print axioms headers_of_shared
 #print axioms PassedEntry.enter
 #print axioms PassedEntry.extend
 
@@ -41,6 +41,8 @@ example : EveryRun fun R src s id fn row known used history =>
 #print axioms declared_overlay
 #print axioms HeaderCuts.of_declared
 #print axioms listed_entry
+#print axioms listed_above
+#print axioms FnRow.parts_declared
 #print axioms kept_declared
 #print axioms FnRow.listed_declared
 

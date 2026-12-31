@@ -67,13 +67,15 @@ theorem headers_of_bare :
     rw [state]
     rfl
 
-/-- No header of the function lists the word of a measure of a parameter that it
-overlays in part. -/
-def PathsListed (R : Reader) (src : SourceProgram) (fn : String) : Prop :=
+/-- For the parameters a header of the function overlays: no header lists the word
+of a measure of a range, and each write entry of an ordinary referent that ends at
+a measure has another entry above it. -/
+def SharedMeasures (R : Reader) (src : SourceProgram) (fn : String) (row : List RowEntry) : Prop :=
   ∀ (q : SPt) e eacts h est, q.fn = fn →
     SymCode.into (R.symbolic src) q = .header e eacts h → R.stateAt src e = some est →
     ∀ r d, (est.applyAll eacts).formal? r = some d → r ∈ h.overlayRoots →
-      ∀ change ∈ h.placesOf r, change.word = none
+      (d.mode.isSome = true → ∀ change ∈ h.placesOf r, change.word = none) ∧
+      (d.mode.isSome = false → MeasuresShared row d)
 
 /-- The first part of `HeaderCuts`, at each edge into a loop header. -/
 def HeadersStored (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId) (fn : String)
@@ -90,13 +92,13 @@ def HeadersStored (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId)
         contentIn (evalAll (R.setting src) u (st.applyAll acts)) d.capture = some c →
         Tracked row alive r d → ReferentThere (R.setting src) mid.store ty c
 
-/-- The cuts of every header that lists parts by their paths alone. The declared
+/-- The cuts of every header where no write entry ends at a measure alone. The declared
 path above each listed part comes from the formation of the header. -/
-theorem headers_of_paths :
+theorem headers_of_shared :
     EveryRun fun R src s id fn row known used history =>
-      PathsListed R src fn → HeadersStored R src s id fn row known used history →
+      SharedMeasures R src fn row → HeadersStored R src s id fn row known used history →
         HeadersUnderCuts R src s id fn row known used history := by
-  intro _ formed _ _ _ _ R w permits src env start received H _ m prior _ s id g hg body row paths stored
+  intro _ formed _ _ _ _ R w permits src env start received H _ m prior _ s id g hg body row shared stored
     L ms p a inputs within traced name st state acts mid out taken q e eacts h est into enter edge
     alive lasting values v given cover entered
   have listed := RootsLive.into_listed H.reads into (by intro eq; cases eq)
@@ -147,7 +149,8 @@ theorem headers_of_paths :
     (stored L ms p a inputs within traced name st state acts mid out taken q e eacts h est into enter edge
       alive lasting values v given cover) ?_
   intro r d formal written part ev ty store z c root type held
+  have both := shared q e eacts h est (same.symm.trans name) into enter r d formal written
   exact row.parts_declared H.static hg (own.trans (same.symm.trans name)) into enter formal root type held
-    atHeader.2.2 written part (paths q e eacts h est (same.symm.trans name) into enter r d formal written)
+    atHeader.2.2 written part both.1 both.2
 
 end Kernel.ReferentVersions

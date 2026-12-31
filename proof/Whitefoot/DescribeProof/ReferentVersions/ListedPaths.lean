@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayPaths
+public import Whitefoot.DescribeProof.ReferentVersions.ReturnFields
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderDeclarations
 
 /-! # The declared path of a listed header write (#2263)
@@ -254,6 +255,18 @@ theorem listed_entry {σ : StateSetting} {ty : σ.Ty} {region : RowRegion} {entr
     rw [static_any P static] at first
     exact .inl ⟨P, ⟨static, any_prefix P change.known static (first.trans below)⟩, lands⟩
 
+/-- Where another entry ends strictly above the measure, its path of fields and
+payloads is at or above the listed place. -/
+theorem listed_above {σ : StateSetting} {ty : σ.Ty} {region : RowRegion} {entry : List RowStep} {q : Path}
+    {t change : ChangedPlace} (cut : CutAt σ ty (region.region fun _ => none) entry)
+    (to : t ∈ region.declaredPlaces) (took : t.takesIn change = true)
+    (pre : q <+: entry.map RowStep.part) (ne : q ≠ entry.map RowStep.part) :
+    ∃ P, PathAbove P change ∧ Lands σ ty P q := by
+  obtain ⟨steps, shorter, clean, same⟩ := cut.shorter pre ne
+  rcases listed_entry shorter to took with ⟨P, path, lands⟩ | ⟨_, _, i, mem⟩
+  · exact ⟨P, path, by rw [← same]; exact lands⟩
+  · exact absurd mem (clean i)
+
 /-- Formation compares each part a header lists of a parameter's referent with
 the declaration (`HeaderInfo.partsDeclared`). -/
 theorem kept_declared {σ : StateSetting} {h : HeaderInfo} {entering : State σ} {nexts : List (State σ)} {r : String}
@@ -300,8 +313,16 @@ theorem FnRow.listed_declared (row : FnRow R w src g body) (H : StaticPremises w
   have cut : CutAt (R.setting src) ty (region.region fun _ => none) b.path.steps := selected
   exact ⟨b, found, write, param, listed_entry cut to took⟩
 
+/-- The write entries of a parameter that end at a measure each have another entry
+of the parameter above them. An entry for one element or for the last slot of the
+window is such an entry, since its path ends at the window. -/
+def MeasuresShared (row : List RowEntry) (d : FormalReads) : Prop :=
+  ∀ b ∈ row, b.cat = .writes → b.path.param = d.parameter → (∃ i, RowStep.measure i ∈ b.path.steps) →
+    ∃ other ∈ row, other.cat = .writes ∧ other.path.param = d.parameter ∧
+      other.path.below <+: b.path.below ∧ other.path.below ≠ b.path.below
+
 /-- The row's entries for the parts a header lists of one parameter, where no
-listed part is the word of a measure. -/
+write entry ends at a measure alone. -/
 theorem FnRow.parts_declared (row : FnRow R w src g body) (H : StaticPremises w permits src env start received)
     (hg : g ∈ (R.source src).fns) (name : e.fn = g.name)
     (into : SymCode.into (R.symbolic src) q = .header e acts h)
@@ -309,30 +330,35 @@ theorem FnRow.parts_declared (row : FnRow R w src g body) (H : StaticPremises w 
     (root : (st.applyAll acts).rootVer r = some ver) (type : (st.applyAll acts).tyOf ver = some ty) {c : Held}
     (held : captureTyped (R.setting src) ty d.mode store p c = true)
     (kept : h.keptByNexts (st.applyAll acts) nexts = true) (written : r ∈ h.overlayRoots)
-    (part : (h.placesOf r).any ChangedPlace.whole = false) (paths : ∀ change ∈ h.placesOf r, change.word = none) :
+    (part : (h.placesOf r).any ChangedPlace.whole = false)
+    (paths : d.mode.isSome = true → ∀ change ∈ h.placesOf r, change.word = none)
+    (shared : d.mode.isSome = false → MeasuresShared body.row d) :
     PartsDeclared body.row d ty (h.placesOf r) := by
-  have inPart : ∀ change ∈ h.placesOf r, change.whole = false :=
-    fun change mem => Bool.eq_false_iff.mpr (List.any_eq_false.mp part change mem)
-  have writes : ∀ change ∈ h.placesOf r, (r, change) ∈ h.writes := by
-    intro change mem
-    obtain ⟨⟨root, place⟩, found, eq⟩ := List.mem_map.mp mem
-    obtain ⟨found, same⟩ := List.mem_filter.mp found
-    cases eq
-    cases eq_of_beq same
-    exact found
   have single := Writes.capture_mode held
-  constructor
-  · obtain ⟨⟨root', change⟩, listed, same⟩ := List.mem_map.mp (List.mem_eraseDups.mp (List.mem_filter.mp written).1)
-    dsimp only at same
-    subst root'
-    have member : change ∈ h.placesOf r := List.mem_map.mpr
-      ⟨(r, change), List.mem_filter.mpr ⟨listed, beq_self_eq_true r⟩, rfl⟩
-    have declared := kept_declared kept formal listed (inPart change member)
+  -- The entry selected for the region that takes in one listed part.
+  have selects : ∀ change ∈ h.placesOf r, ∃ b ∈ body.row, b.cat = .writes ∧ b.path.param = d.parameter ∧
+      ∃ region : RowRegion, ∃ t ∈ region.declaredPlaces, t.takesIn change = true ∧
+        CutSelects (R.setting src) ty c (region.region fun _ => none) b.path := by
+    intro change member
+    obtain ⟨⟨name', place⟩, inList, eq⟩ := List.mem_map.mp member
+    obtain ⟨listed, same⟩ := List.mem_filter.mp inList
+    have eq : place = change := eq
+    have same : name' = r := eq_of_beq same
+    rw [eq, same] at listed
+    have declared := kept_declared kept formal listed (Bool.eq_false_iff.mpr (List.any_eq_false.mp part change member))
     obtain ⟨t, found, took⟩ := List.any_eq_true.mp (List.all_eq_true.mp declared change List.mem_cons_self)
     obtain ⟨region, mem, to⟩ := List.mem_flatMap.mp found
     obtain ⟨b, inRow, write, param, selected, _⟩ := row.selected_static H hg (header_formal H hg name into entry formal).1
       name r d ver ty formal root type region mem store p _ held (fun _ => none)
+    exact ⟨b, inRow, write, param, region, t, to, took, selected⟩
+  constructor
+  · obtain ⟨⟨name', change⟩, listed, same⟩ := List.mem_map.mp (List.mem_eraseDups.mp (List.mem_filter.mp written).1)
+    have same : name' = r := same
+    have member : change ∈ h.placesOf r := List.mem_map.mpr
+      ⟨(name', change), List.mem_filter.mpr ⟨listed, beq_iff_eq.mpr same⟩, rfl⟩
+    obtain ⟨b, inRow, write, param, region, t, to, took, selected⟩ := selects change member
     refine ⟨b, inRow, write, param, fun mode => ?_⟩
+    have none_ := paths mode change member
     rw [mode] at single
     cases c with
     | owned => cases held
@@ -342,23 +368,24 @@ theorem FnRow.parts_declared (row : FnRow R w src g body) (H : StaticPremises w 
       refine either.resolve_right ?_
       rintro ⟨m, rest, eq⟩
       have named := declared_measure to (m := m) (by rw [eq]; exact List.mem_cons_self)
-      rcases (taken_path (declared_plain to) took).2 with none_ | ⟨_, same⟩
-      · rw [named] at none_
-        cases none_
-      · rw [named, paths change member] at same
+      rcases (taken_path (declared_plain to) took).2 with empty | ⟨_, same⟩
+      · rw [named] at empty
+        cases empty
+      · rw [named, none_] at same
         cases same
   · intro mode change member
+    obtain ⟨b, inRow, write, param, region, t, to, took, selected⟩ := selects change member
     rw [mode] at single
     cases c with
     | owned => cases held
     | range => cases single
     | ref base keys =>
-      obtain ⟨b, inRow, write, param, either⟩ :=
-        row.listed_declared H hg name into entry formal root type held kept (writes change member) (inPart change member)
-      rcases either with ⟨P, path, lands⟩ | ⟨_, word, _⟩
+      have cut : CutAt (R.setting src) ty (region.region fun _ => none) b.path.steps := selected
+      rcases listed_entry cut to took with ⟨P, path, lands⟩ | ⟨_, _, measured⟩
       · exact ⟨P, path, b, inRow, write, param, lands⟩
-      · rw [paths change member] at word
-        cases word
+      · obtain ⟨other, inRow', write', param', pre, ne⟩ := shared mode b inRow write param measured
+        obtain ⟨P, path, lands⟩ := listed_above cut to took pre ne
+        exact ⟨P, path, other, inRow', write', param', lands⟩
 
 end Header
 
