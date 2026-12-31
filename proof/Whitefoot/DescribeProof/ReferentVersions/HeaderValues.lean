@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.Header.Backedge
-import Whitefoot.DescribeProof.ClauseReads.HeaderReads
-import Whitefoot.DescribeProof.ReferentVersions.Headers
+module
+
+public import Whitefoot.StateProof.Header.Backedge
+public import Whitefoot.DescribeProof.ClauseReads.HeaderReads
+public import Whitefoot.DescribeProof.ReferentVersions.Headers
 
 /-!
 # The input selected by the loop edge (#2199)
@@ -10,6 +12,9 @@ write its two operands are the entering version evaluated under the
 selected input and the current capture. Unwritten roots use the input
 lookup. The capture and entry type survive all three cases.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

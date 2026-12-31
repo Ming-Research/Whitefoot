@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.BorrowStores
-import Whitefoot.DescribeProof.Expressions.HolderReads
-import Whitefoot.DescribeProof.Forms.Edges
-import Whitefoot.OwnProofs.SharesKept
-import Whitefoot.OwnProofs.RowLastBinding
+module
+
+public import Whitefoot.DescribeProof.Expressions.BorrowStores
+public import Whitefoot.DescribeProof.Expressions.HolderReads
+public import Whitefoot.DescribeProof.Forms.Edges
+public import Whitefoot.OwnProofs.SharesKept
+public import Whitefoot.OwnProofs.RowLastBinding
 
 /-!
 # A direct borrow written to a binding (#2182)
@@ -10,6 +12,9 @@ import Whitefoot.OwnProofs.RowLastBinding
 The write of a let or delivery immediately follows the walk. Its record
 therefore gives addressability in exactly the store the walk left.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

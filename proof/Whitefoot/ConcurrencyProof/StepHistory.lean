@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.StepUses
+module
+
+public import Whitefoot.ConcurrencyProof.StepUses
 
 /-! # What an execution has done before a step it owes or a guard's read (#1931)
 
@@ -16,6 +18,9 @@ Two facts of the history of a strand's record.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepHistory

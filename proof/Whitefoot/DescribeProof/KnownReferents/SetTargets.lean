@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Operands
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Operands
 
 /-!
 # A set target cannot be a fixed binding (part L8, #2193)
@@ -8,6 +10,9 @@ unchanged. A target written with just one token must be a bare name.
 This also covers the call argument of an in-place update, since the test
 compares the two spellings, without comparing their source positions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

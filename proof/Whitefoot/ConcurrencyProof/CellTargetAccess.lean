@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.CellRows
-import Whitefoot.CallProof.CopyOrigins
-import Whitefoot.StateProof.Selections
-import Whitefoot.ConcurrencyProof.OneCell
-import Whitefoot.SourceCellHandles
-import Whitefoot.CalleeStatements
+module
+
+public import Whitefoot.ConcurrencyProof.CellRows
+public import Whitefoot.CallProof.CopyOrigins
+public import Whitefoot.StateProof.Selections
+public import Whitefoot.ConcurrencyProof.OneCell
+public import Whitefoot.SourceCellHandles
+public import Whitefoot.CalleeStatements
 
 /-! # Locality and permissions for a reduction at a whole binding [WAIT-2]
 
@@ -11,6 +13,9 @@ The starter names the original binding. A hit in its redirect list suffices
 for locality even if the activation naming the binding is further out.
 A mark needs a live destination but no old value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CellTargetAccess
 

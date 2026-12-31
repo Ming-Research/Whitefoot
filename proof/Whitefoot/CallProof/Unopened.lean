@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.DirectRuns
-import Whitefoot.CallProof.ClosedStates
-import Whitefoot.CallProof.RowClimb
-import Whitefoot.CallRuns
-import Whitefoot.OwnProofs.PassedValid
-import Whitefoot.OwnProofs.WaitingAbove
+module
+
+public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.CallProof.ClosedStates
+public import Whitefoot.CallProof.RowClimb
+public import Whitefoot.CallRuns
+public import Whitefoot.OwnProofs.PassedValid
+public import Whitefoot.OwnProofs.WaitingAbove
 
 /-!
 # No state opened under a call made inside an atomic statement [WAIT-1]
@@ -14,6 +16,9 @@ rules out even the *name* of an open state at each of their nodes, including
 a suspended caller's resume point. The store in which the binding is read
 does not matter.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

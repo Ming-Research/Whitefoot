@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Continued
-import Whitefoot.DescribeProof.Forms.ObjectEnd
-import Whitefoot.DescribeProof.Forms.Returning.ListArrived
-import Whitefoot.DescribeProof.Forms.SetTargets
-import Whitefoot.DescribeProof.Moments
-import Whitefoot.DescribeProof.Others
+module
+
+public import Whitefoot.DescribeProof.Continued
+public import Whitefoot.DescribeProof.Forms.ObjectEnd
+public import Whitefoot.DescribeProof.Forms.Returning.ListArrived
+public import Whitefoot.DescribeProof.Forms.SetTargets
+public import Whitefoot.DescribeProof.Moments
+public import Whitefoot.DescribeProof.Others
 
 /-!
 # What an assignment's slot holds after it made a handle (#2122)
@@ -15,6 +17,9 @@ activation arrived there by its last row, which is the assignment's own
 row that takes it, cleanup and the steps of other strands leave the slot alone
 (`handle_held`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.SetSlot
 

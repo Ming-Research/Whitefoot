@@ -1,11 +1,16 @@
-import Whitefoot.ConcurrencyProof.SourceTargets
-import Whitefoot.ConcurrencyProof.CellTargetAccess
+module
+
+public import Whitefoot.ConcurrencyProof.SourceTargets
+public import Whitefoot.ConcurrencyProof.CellTargetAccess
 
 /-! # Rights at the launch that selected each binding [WAIT-2]
 
 Only a mark may start without a value. Its root must still be live.
 An old value need not equal the mark constant.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CellTargetAccess
 

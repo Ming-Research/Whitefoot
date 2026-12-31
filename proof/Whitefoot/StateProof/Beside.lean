@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.StateProof.Basics
 
 /-!
 # A read beside a write, by the steps of the two paths (STATE-3)
@@ -11,6 +13,9 @@ the place finds the written value's part (`look_below`). STATE-3 makes such a
 read one value with the older one, and `Growing.lean` gives the state's
 names that meaning.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsLive
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsLive
 
 /-!
 # The bindings a loop's relations read are no constants (part L8, #2020)
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.ClauseReads.RootsLive
 Formation asks it of the header's values and of the state before an invariant
 statement (`Into.formedIn`), and an accepted program's code is formed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.Headers

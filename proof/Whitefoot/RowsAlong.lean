@@ -1,5 +1,7 @@
-import Whitefoot.MemberRows
-import Whitefoot.RootNames
+module
+
+public import Whitefoot.MemberRows
+public import Whitefoot.RootNames
 
 /-!
 # A statement's row in two activations
@@ -9,6 +11,9 @@ name the bindings of its scope. The rows of one statement in two activations
 therefore make the same accesses, go on from the same values and end with the
 same control, each binding named in the one or in the other (`RowAlong`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,13 +1,18 @@
-import Whitefoot.ConcurrencyProof.CellDelivery
-import Whitefoot.ConcurrencyProof.Guards
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.OwnProofs.ExitControlSame
+module
+
+public import Whitefoot.ConcurrencyProof.CellDelivery
+public import Whitefoot.ConcurrencyProof.Guards
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.OwnProofs.ExitControlSame
 
 /-! # Accumulating assignments through the end of their machine step [PAR-4]
 
 A scope exit may record an end and enqueue releases. Those releases run
 in later steps. No access of this step can come from the scope end.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CellDelivery
 

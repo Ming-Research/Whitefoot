@@ -1,5 +1,7 @@
-import Whitefoot.SourceSitesProof
-import Whitefoot.OverlapCaseProof.Judged
+module
+
+public import Whitefoot.SourceSitesProof
+public import Whitefoot.OverlapCaseProof.Judged
 
 /-!
 # The first overlap case meets two premises of part L12
@@ -11,6 +13,9 @@ first holds of every such code, and the second needs only that the view of
 the case's one site is permitted under its code's judges, which the kernel
 evaluates (`Judged.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

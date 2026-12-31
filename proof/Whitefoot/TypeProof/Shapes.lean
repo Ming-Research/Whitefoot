@@ -1,9 +1,14 @@
-import Whitefoot.TypeProof.Domains
+module
+
+public import Whitefoot.TypeProof.Domains
 
 /-! # A type's shape
 
 A type with every function argument left out. The shape reader gives a
 written type in this form, and no cell of the type table reads the difference. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

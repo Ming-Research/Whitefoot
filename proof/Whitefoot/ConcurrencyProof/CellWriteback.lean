@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.ExitStoreSame
-import Whitefoot.ConcurrencyProof.CellWriteValues
-import Whitefoot.ConcurrencyProof.SerialReturn
+module
+
+public import Whitefoot.OwnProofs.ExitStoreSame
+public import Whitefoot.ConcurrencyProof.CellWriteValues
+public import Whitefoot.ConcurrencyProof.SerialReturn
 
 /-! # Values installed by nested reductions [WAIT-2, PAR-4]
 
@@ -8,6 +10,9 @@ A reduction reads the copies directly. Its write goes through the
 starter's redirects. Track the declaration of each part separately
 from the destination of that write.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CellWriteValues
 

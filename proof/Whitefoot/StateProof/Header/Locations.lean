@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.Header.NamedPlaces
-import Whitefoot.StateProof.ReadKey
-import Whitefoot.DescribeProof.ClauseReads.Selected
+module
+
+public import Whitefoot.StateProof.Header.NamedPlaces
+public import Whitefoot.StateProof.ReadKey
+public import Whitefoot.DescribeProof.ClauseReads.Selected
 
 /-!
 # Following the locations of a reference through older nodes [REF-1]
@@ -10,6 +12,9 @@ its targets. Even then, every parent named by a target is older than the
 reference. This bounds the recursion in `locationsIn`, including at a node
 visited by more than one path.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.Locations
 

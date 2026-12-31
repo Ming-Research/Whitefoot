@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.Forms.Holding
-import Whitefoot.ConcurrencyProof.CellTransfer
+module
+
+public import Whitefoot.DescribeProof.Forms.Holding
+public import Whitefoot.ConcurrencyProof.CellTransfer
 
 /-! # Type each edit using only the earlier instructions [PAR-4]
 
 An operand is checked against the old value in the store immediately
 before this put. The last value of the row is never used as an input.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CellWriteValues
 

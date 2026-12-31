@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
-import Whitefoot.StateProof.Fits
+module
+
+public import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
+public import Whitefoot.StateProof.Fits
 
 /-!
 # Places that steps of types lead to from one another
@@ -15,6 +17,9 @@ Nothing is said of the store above the uppermost, which other activations own.
   any other change of the store that keeps the tags above them (`aligned_tags`).
 - A place in another store root is aligned with them all (`aligned_root`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

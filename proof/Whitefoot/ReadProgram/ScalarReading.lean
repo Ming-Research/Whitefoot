@@ -1,13 +1,19 @@
-import Whitefoot.ReadProgram.StateInputs
-import Whitefoot.StateReadingProof
-import Whitefoot.ChapterSettingProof.Rows
-import Whitefoot.RowReasons
-import Whitefoot.CallProof.NodeEnds
+module
+
+import all Init.Data.String.Defs
+public import Whitefoot.ReadProgram.StateInputs
+public import Whitefoot.StateReadingProof
+public import Whitefoot.ChapterSettingProof.Rows
+public import Whitefoot.RowReasons
+public import Whitefoot.CallProof.NodeEnds
 
 /-! # Scalar laws of the program reader
 
 The chapter and the rows use the same operation table. No completeness
 condition on the body reading is needed for these projections. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 variable (b : Built) (o : Outer) (sel : Selected)

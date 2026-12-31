@@ -1,8 +1,13 @@
-import Whitefoot.ConcurrencyProof.CellPrefixValues
-import Whitefoot.ConcurrencyProof.ReplayEffects
-import Whitefoot.DescribeProof.Since
+module
+
+public import Whitefoot.ConcurrencyProof.CellPrefixValues
+public import Whitefoot.ConcurrencyProof.ReplayEffects
+public import Whitefoot.DescribeProof.Since
 
 /-! # The result that reaches a copy, and later pending actions [FN-1, WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CellWriteValues
 

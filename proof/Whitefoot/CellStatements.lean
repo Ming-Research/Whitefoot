@@ -1,8 +1,10 @@
-import Whitefoot.TypingStatements
-import Whitefoot.SourceLaunches
-import Whitefoot.SiteViewsFormed
-import Whitefoot.StatementCover
-import Whitefoot.SyntaxProof.Select
+module
+
+public import Whitefoot.TypingStatements
+public import Whitefoot.SourceLaunches
+public import Whitefoot.SiteViewsFormed
+public import Whitefoot.StatementCover
+public import Whitefoot.SyntaxProof.Select
 
 /-!
 # The statements that touch an accumulated cell (PAR-4)
@@ -19,6 +21,9 @@ copy of it, is of such a statement
 (`SiteCode.touchesAccumulate` for the selected sites and
 `siteCode_touchesAccumulate` for the complete list).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

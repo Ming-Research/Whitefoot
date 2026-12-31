@@ -1,8 +1,13 @@
-import Whitefoot.ReadProgram.InvariantChildren
+module
+
+public import Whitefoot.ReadProgram.InvariantChildren
 
 /-! A construction can replace a qualified callee with one token, or
 expand an alias into a type name and a variant. The marker and arguments
 remain in their original positions relative to the callee node. -/
+
+@[expose] public section
+
 namespace Kernel.ReadProgram.Declarations.Transfer
 open ReadRecords DeliveryProof Ebnf
 

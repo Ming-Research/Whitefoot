@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.Closure
-import Whitefoot.TypeProof.Generated
-import Whitefoot.TypeProof.WrittenUses
+module
+
+public import Whitefoot.TypeProof.Closure
+public import Whitefoot.TypeProof.Generated
+public import Whitefoot.TypeProof.WrittenUses
 
 /-! # Checking the instances of one entry (L3, piece 14.4)
 
@@ -8,6 +10,9 @@ Keep the original program for typing, requests and inspection. Only discovery
 sees the program with its entry list cleared. All parts use the same full
 arguments, and a visit key is the nominal's complete argument list.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 open Modules (Params DeclRef Inst Site)

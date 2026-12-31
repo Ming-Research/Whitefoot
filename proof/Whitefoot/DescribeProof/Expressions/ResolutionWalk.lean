@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.StackLocal
-import Whitefoot.DescribeProof.Expressions.BeginResolution
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.DescribeProof.Forms.Walks
+module
+
+public import Whitefoot.OwnProofs.StackLocal
+public import Whitefoot.DescribeProof.Expressions.BeginResolution
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.DescribeProof.Forms.Walks
 
 /-!
 # From a successful begin to the repeated resolution
@@ -11,6 +13,9 @@ The validity check stops just before that fetch. Both continuations have
 the same prefix of accesses. A later arrival may miss a lookup, but any lookup it does
 make on this path must still find the original value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

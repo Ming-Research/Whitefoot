@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.SourceStarts
-import Whitefoot.ConcurrencyProof.SourceTargets
-import Whitefoot.ConcurrencyProof.SourceCopyWrites
-import Whitefoot.ConcurrencyProof.CellPrefixValues
-import Whitefoot.ConcurrencyProof.CellWriteback
+module
+
+public import Whitefoot.ConcurrencyProof.SourceStarts
+public import Whitefoot.ConcurrencyProof.SourceTargets
+public import Whitefoot.ConcurrencyProof.SourceCopyWrites
+public import Whitefoot.ConcurrencyProof.CellPrefixValues
+public import Whitefoot.ConcurrencyProof.CellWriteback
 
 /-! # Copy contents from launch through a completed child's waiting interval [WAIT-2]
 
@@ -10,6 +12,9 @@ The actor and the equality of lookups after completion are supplied by
 the interval proof. Neither says anything about the type of a write.
 All type indices below are the parts of the original launch.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SourceCopyValues
 

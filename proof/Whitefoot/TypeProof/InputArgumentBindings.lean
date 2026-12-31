@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.InputArgumentReports
-import Whitefoot.TypeProof.ExpansionRuns
+module
+
+public import Whitefoot.TypeProof.InputArgumentReports
+public import Whitefoot.TypeProof.ExpansionRuns
 
 /-! # The argument reports of a module's input: bindings (#1660)
 
@@ -7,6 +9,9 @@ import Whitefoot.TypeProof.ExpansionRuns
 expanded parameters in the scope it is found in, and the binding's own
 application. Each is a read `ExpansionSteps` and `ExpansionRuns` compare in
 kept scopes. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

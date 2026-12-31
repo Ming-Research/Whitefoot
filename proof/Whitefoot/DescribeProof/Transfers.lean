@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Formed
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.StateProof.RunConstants
+module
+
+public import Whitefoot.DescribeProof.Formed
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.StateProof.RunConstants
 
 /-!
 # The acts of an accepted program's transfers
@@ -9,6 +11,9 @@ Each list of acts a judgment walks over (`SrcCode.transfers`) is formed in the
 state it starts from (`transfers_formed`), so a prefix of it that is taken from
 an arrival of a run leaves a covered arrival (`transfer_covers`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

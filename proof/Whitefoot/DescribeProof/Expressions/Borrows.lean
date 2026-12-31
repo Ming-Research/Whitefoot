@@ -1,10 +1,12 @@
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.DescribeProof.Expressions.BindingKeys
-import Whitefoot.DescribeProof.Expressions.AtomShapes
-import Whitefoot.DescribeProof.Expressions.LaterUses
-import Whitefoot.DescribeProof.Expressions.Operands
-import Whitefoot.DescribeProof.Expressions.SelectedEntries
-import Whitefoot.DescribeProof.Expressions.PlaceWalks
+module
+
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.DescribeProof.Expressions.BindingKeys
+public import Whitefoot.DescribeProof.Expressions.AtomShapes
+public import Whitefoot.DescribeProof.Expressions.LaterUses
+public import Whitefoot.DescribeProof.Expressions.Operands
+public import Whitefoot.DescribeProof.Expressions.SelectedEntries
+public import Whitefoot.DescribeProof.Expressions.PlaceWalks
 
 /-!
 # The atoms that borrow, and the step for every atom (part L8, #2182)
@@ -29,6 +31,9 @@ With the literal and the `move` (`AtomForms.lean`) that is every atom but one
 that reads a place (`atoms_taken`), and with the step for places the induction
 (`operands_taken`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

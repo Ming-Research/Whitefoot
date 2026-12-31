@@ -1,5 +1,7 @@
-import Whitefoot.NamedStep
-import Std.Data.HashMap
+module
+
+public import Whitefoot.NamedStep
+public import Std.Data.HashMap
 
 /-!
 # Certificates (PRF-1)
@@ -16,6 +18,9 @@ rejection of an obligation that carries a certificate, at a local invariant
 `certified` is the derivation that judges such an obligation, built from a
 derivation that is asked only obligations without one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

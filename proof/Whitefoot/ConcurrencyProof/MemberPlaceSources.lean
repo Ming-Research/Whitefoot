@@ -1,9 +1,14 @@
-import Whitefoot.ConcurrencyLemmas
+module
+
+public import Whitefoot.ConcurrencyLemmas
 
 /-! # Sources of the places needed by a member's next isolated step (#1120)
 
 The statement `MemberPlaceSources` is shared with the member place proof.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace PlaceSource
@@ -16,13 +21,13 @@ path remember the origins of its frames. Both paths use the same bounds on
 fresh names, the same record of which strands are taken members and the
 same distinction between program and object releases. -/
 
-private abbrev Walk := Owned → List ObjId
+abbrev Walk := Owned → List ObjId
 
 /-- What a saved destination, a queued release and a queued drop of an
 activation satisfy, which strands may step, and which member entries
 persist. A destination is read with the origin of its frame, the frame's
 whole list of destinations and the frames below it. -/
-private structure Keep (F : Type) where
+structure Keep (F : Type) where
   dest : StrandId → StrandId → List Place → List (Frame F) → Place → Prop :=
     fun _ _ _ _ _ => True
   rel : StrandId → Place → Walk → Prop := fun _ _ _ => True
@@ -30,21 +35,21 @@ private structure Keep (F : Type) where
   allow : StrandId → Prop := fun _ => True
   members : List (StrandId × MemberKey) := []
 
-private def Bound (m : Machine P) (s : StrandId) : Prop :=
+def Bound (m : Machine P) (s : StrandId) : Prop :=
   ∀ o i, s = o ++ [i] → i < (m.counts o).started
 
 private theorem boundRoot (m : Machine P) : Bound m [] := by
   intro o i e
   cases o <;> simp at e
 
-private def EmptyObject (m : Machine P) (o : ObjId) : Prop :=
+def EmptyObject (m : Machine P) (o : ObjId) : Prop :=
   ∃ b, m.obj? o = some b ∧ b.handles = 0
 
-private def Cleanup (m : Machine P) (p : Place) : Prop :=
+def Cleanup (m : Machine P) (p : Place) : Prop :=
   ∃ o b, m.obj? o = some b ∧ b.handles = 0 ∧ b.live = false ∧
     p = ⟨b.kind.root o, []⟩
 
-private theorem Cleanup.notProgram {m : Machine P} {p : Place} (h : Cleanup m p) (w : Walk) :
+theorem Cleanup.notProgram {m : Machine P} {p : Place} (h : Cleanup m p) (w : Walk) :
     (Pending.release p w).programPlace m = false := by
   obtain ⟨o, b, found, zero, dead, rfl⟩ := h
   cases k : b.kind <;>
@@ -53,19 +58,19 @@ private theorem Cleanup.notProgram {m : Machine P} {p : Place} (h : Cleanup m p)
 /-- Each frame's activation is of the frame's origin, and each destination
 it saved satisfies `dest` with the frames below it. Those frames do not
 change while it is on the stack. -/
-private inductive StackOK (d : Keep P) (s : StrandId) : List (Frame P) → Prop
+inductive StackOK (d : Keep P) (s : StrandId) : List (Frame P) → Prop
   | nil : StackOK d s []
   | cons (g : Frame P) (gs : List (Frame P)) : g.act.1 = g.origin →
       (∀ p ∈ g.dests, d.dest s g.origin g.dests gs p) → StackOK d s gs →
       StackOK d s (g :: gs)
 
-private theorem StackOK.head {d : Keep P} {s : StrandId} {g : Frame P} {gs : List (Frame P)}
+theorem StackOK.head {d : Keep P} {s : StrandId} {g : Frame P} {gs : List (Frame P)}
     (h : StackOK d s (g :: gs)) :
     g.act.1 = g.origin ∧ (∀ p ∈ g.dests, d.dest s g.origin g.dests gs p) ∧ StackOK d s gs := by
   cases h with
   | cons _ _ top saved tail => exact ⟨top, saved, tail⟩
 
-private theorem StackOK.origins {d : Keep P} {s : StrandId} :
+theorem StackOK.origins {d : Keep P} {s : StrandId} :
     ∀ {fs : List (Frame P)}, StackOK d s fs → ∀ f ∈ fs, f.act.1 = f.origin
   | [], _, _, hf => by cases hf
   | _ :: _, h, f, hf => by
@@ -74,7 +79,7 @@ private theorem StackOK.origins {d : Keep P} {s : StrandId} :
     · exact top
     · exact StackOK.origins tail f hf
 
-private theorem StackOK.map {d e : Keep P} {s s' : StrandId}
+theorem StackOK.map {d e : Keep P} {s s' : StrandId}
     (f : ∀ o ds gs p, d.dest s o ds gs p → e.dest s' o ds gs p) :
     ∀ {fs : List (Frame P)}, StackOK d s fs → StackOK e s' fs
   | [], _ => .nil
@@ -82,7 +87,7 @@ private theorem StackOK.map {d e : Keep P} {s s' : StrandId}
     obtain ⟨top, saved, tail⟩ := h.head
     exact .cons _ _ top (fun p hp => f _ _ _ _ (saved p hp)) (StackOK.map f tail)
 
-private theorem StackOK.prepend {d : Keep P} {s : StrandId} {rest : List (Frame P)}
+theorem StackOK.prepend {d : Keep P} {s : StrandId} {rest : List (Frame P)}
     (r : StackOK d s rest) :
     ∀ {new : List (Frame P)}, (∀ f ∈ new, f.act.1 = f.origin ∧ f.dests = []) →
       StackOK d s (new ++ rest)
@@ -94,18 +99,18 @@ private theorem StackOK.prepend {d : Keep P} {s : StrandId} {rest : List (Frame 
     rw [hg.2] at hp
     cases hp
 
-private theorem StackOK.blank {d : Keep P} {s : StrandId} {fs : List (Frame P)}
+theorem StackOK.blank {d : Keep P} {s : StrandId} {fs : List (Frame P)}
     (h : ∀ f ∈ fs, f.act.1 = f.origin ∧ f.dests = []) : StackOK d s fs := by
   simpa using StackOK.prepend (StackOK.nil (d := d) (s := s)) h
 
-private def QueueOK (d : Keep P) (m : Machine P) (s : StrandId) : Pending → Prop
+def QueueOK (d : Keep P) (m : Machine P) (s : StrandId) : Pending → Prop
   | .endOfLife o _ => EmptyObject m o
   | .release p w => Cleanup m p ∨ d.rel s p w
   | .drop act => d.drop s act
 
 /-- `flags` holds of every machine: a strand with a taken member entry is a
 member strand, since member entries and strands get fresh identities. -/
-private structure Inv (d : Keep P) (m : Machine P) : Prop where
+structure Inv (d : Keep P) (m : Machine P) : Prop where
   record : m.record = true
   bounds : ∀ t ∈ m.strands, Bound m t.id
   seen : ∀ e ∈ m.trace.toList, Bound m e.strand ∧ d.allow e.strand
@@ -122,7 +127,7 @@ variable {d : Keep P} {s : StrandId} {m n u : Machine P}
 private theorem lookupId {t : Strand P} (e : m.strand? s = some t) : t.id = s := by
   simpa using List.find?_some e
 
-private theorem Inv.absent (h : Inv d m) (o : StrandId) :
+theorem Inv.absent (h : Inv d m) (o : StrandId) :
     m.obj? (o, (m.counts o).creations) = none := by
   unfold Machine.obj?
   cases e : m.objects.find? _ with
@@ -135,27 +140,27 @@ private theorem Inv.absent (h : Inv d m) (o : StrandId) :
 
 /-- An ended object's record persists, even while some strand has its
 release queued. A zero count cannot be increased by sharing. -/
-private def Zeros (m n : Machine P) : Prop :=
+def Zeros (m n : Machine P) : Prop :=
   ∀ o b, m.obj? o = some b → b.handles = 0 →
     ∃ b', n.obj? o = some b' ∧ b'.handles = 0 ∧ b'.kind = b.kind ∧
       (b.live = false → b'.live = false)
 
-private theorem Zeros.refl (m : Machine P) : Zeros m m :=
+theorem Zeros.refl (m : Machine P) : Zeros m m :=
   fun _ b h z => ⟨b, h, z, rfl, id⟩
 
-private theorem Zeros.trans (a : Zeros m n) (b : Zeros n u) : Zeros m u := by
+theorem Zeros.trans (a : Zeros m n) (b : Zeros n u) : Zeros m u := by
   intro o x hx zx
   obtain ⟨y, hy, zy, ky, dy⟩ := a o x hx zx
   obtain ⟨z, hz, zz, kz, dz⟩ := b o y hy zy
   exact ⟨z, hz, zz, kz.trans ky, fun h => dz (dy h)⟩
 
-private theorem Zeros.empty (a : Zeros m n) {o : ObjId} (h : EmptyObject m o) :
+theorem Zeros.empty (a : Zeros m n) {o : ObjId} (h : EmptyObject m o) :
     EmptyObject n o := by
   obtain ⟨b, hb, z⟩ := h
   obtain ⟨b', hb', z', _⟩ := a o b hb z
   exact ⟨b', hb', z'⟩
 
-private theorem Zeros.queue (a : Zeros m n) {q : Pending} (h : QueueOK d m s q) :
+theorem Zeros.queue (a : Zeros m n) {q : Pending} (h : QueueOK d m s q) :
     QueueOK d n s q := by
   cases q with
   | endOfLife => exact a.empty h
@@ -168,16 +173,16 @@ private theorem Zeros.queue (a : Zeros m n) {q : Pending} (h : QueueOK d m s q) 
 
 /-- Before the final strand replacement, a step can append strands and
 member entries, emit events and update objects and counters. -/
-private structure Advances (s : StrandId) (m n : Machine P) : Prop where
+structure Advances (s : StrandId) (m n : Machine P) : Prop where
   keep : ∀ {d : Keep P}, Inv d m → Bound m s → d.allow s → Inv d n
   bound : ∀ {x}, Bound m x → Bound n x
   keys : ∀ {x}, Bound m x → ∀ k, (x, k) ∈ n.members → (x, k) ∈ m.members
   zeros : Zeros m n
 
-private theorem Advances.refl (m : Machine P) : Advances s m m :=
+theorem Advances.refl (m : Machine P) : Advances s m m :=
   ⟨fun h _ _ => h, fun h => h, fun _ _ h => h, .refl m⟩
 
-private theorem Advances.trans (a : Advances s m n) (b : Advances s n u) : Advances s m u :=
+theorem Advances.trans (a : Advances s m n) (b : Advances s n u) : Advances s m u :=
   ⟨fun h f l => b.keep (a.keep h f l) (a.bound f) l, fun h => b.bound (a.bound h),
    fun h k hk => a.keys h k (b.keys (a.bound h) k hk), a.zeros.trans b.zeros⟩
 
@@ -405,15 +410,15 @@ private theorem beginsAdvance {os : List ObjId} (h : beginStatements m s os = .o
     Advances s m n :=
   beginStatements_keeps (R := fun u => Advances s m u) (fun _ kept one => kept.trans (beginAdvance one)) (.refl m) h
 
-private def Ends (m : Machine P) (qs : List Pending) : Prop :=
+def Ends (m : Machine P) (qs : List Pending) : Prop :=
   ∀ q ∈ qs, ∃ o r, q = .endOfLife o r ∧ EmptyObject m o
 
-private theorem Ends.queue {qs : List Pending} (h : Ends m qs) {q} (hq : q ∈ qs) :
+theorem Ends.queue {qs : List Pending} (h : Ends m qs) {q} (hq : q ∈ qs) :
     QueueOK d m s q := by
   obtain ⟨o, r, rfl, zero⟩ := h q hq
   exact zero
 
-private theorem Ends.append {ps qs : List Pending} (a : Ends m ps) (z : Zeros m n)
+theorem Ends.append {ps qs : List Pending} (a : Ends m ps) (z : Zeros m n)
     (b : Ends n qs) : Ends n (ps ++ qs) := by
   intro q hq
   rcases List.mem_append.mp hq with h | h
@@ -734,7 +739,7 @@ private theorem inOrderAdvance (m : Machine P) (o : StrandId) (site k : Nat)
       · exact ⟨rfl, rfl⟩
       · exact (ih _ _).2 f h
 
-private theorem Inv.install (h : Inv d m) (t : Strand P) (b : Bound m t.id)
+theorem Inv.install (h : Inv d m) (t : Strand P) (b : Bound m t.id)
     (allowed : d.allow t.id)
     (fl : ∀ k, (t.id, k) ∈ m.members → k.taken = true → t.member = true)
     (fs : StackOK d t.id t.frames) (ps : ∀ q ∈ t.pending, QueueOK d m t.id q) :
@@ -766,7 +771,7 @@ private theorem Inv.install (h : Inv d m) (t : Strand P) (b : Bound m t.id)
     · exact fun no => False.elim (no allowed)
     · exact h.idle v hv
 
-private theorem Inv.finish (h : Inv d m) (b : Bound m s) (l : d.allow s)
+theorem Inv.finish (h : Inv d m) (b : Bound m s) (l : d.allow s)
     (a : Advances s m n) (t : Strand P) (id : t.id = s)
     (fl : ∀ k, (s, k) ∈ m.members → k.taken = true → t.member = true)
     (fs : StackOK d s t.frames) (ps : ∀ q ∈ t.pending, QueueOK d n s q) :
@@ -775,11 +780,11 @@ private theorem Inv.finish (h : Inv d m) (b : Bound m s) (l : d.allow s)
     (by rw [id]; exact fun k hk tk => fl k (a.keys b k hk) tk) (by rw [id]; exact fs)
     (by rw [id]; exact ps)
 
-private theorem Inv.ended (h : Inv d m) (v : List Held) :
+theorem Inv.ended (h : Inv d m) (v : List Held) :
     Inv d { m with ended := some v } :=
   ⟨h.record, h.bounds, h.seen, h.fresh, h.members, h.keyed, h.flags, h.frames, h.pending, h.idle⟩
 
-private theorem Inv.commit (h : Inv d m) (eff : List Effect) : Inv d (Kernel.commit m eff) :=
+theorem Inv.commit (h : Inv d m) (eff : List Effect) : Inv d (Kernel.commit m eff) :=
   ⟨h.record, h.bounds, h.seen, h.fresh, h.members, h.keyed, h.flags, h.frames, h.pending, h.idle⟩
 
 private theorem framesGoto {st : Strand P} {pt : P}
@@ -804,7 +809,7 @@ private theorem gotoMember (t : Strand P) (pt : P) : (t.goto pt).member = t.memb
 call's destinations with the caller frames below the callee, a scope exit's
 or a tail transfer's releases, a tail transfer's drop of the replaced
 activation, and a discarded result's release and drop. -/
-private def CanSave (d : Keep P) (s : StrandId) (st : Strand P) (f : Frame P)
+def CanSave (d : Keep P) (s : StrandId) (st : Strand P) (f : Frame P)
     (fs : List (Frame P)) : Control P → Prop
   | .call _ _ dests resume =>
     ∀ p ∈ dests, d.dest s f.origin dests ({ f with point := resume } :: fs) p
@@ -813,13 +818,13 @@ private def CanSave (d : Keep P) (s : StrandId) (st : Strand P) (f : Frame P)
   | .ret _ => st.member = false → (∀ p w, d.rel s p w) ∧ ∀ a, d.drop s a
   | _ => True
 
-private def RowPermits [Code C P] (d : Keep P) (c : C) (m : Machine P) (s : StrandId) : Prop :=
+def RowPermits [Code C P] (d : Keep P) (c : C) (m : Machine P) (s : StrandId) : Prop :=
   d.allow s ∧ ∀ t f fs store evs ctl, m.strand? s = some t → t.mode = .run →
     t.pending = [] → t.frames = f :: fs →
     execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl →
     CanSave d s t f fs ctl
 
-private def Permits [Code C P] (d : Keep P) (c : C) (m : Machine P) : StepSource → Prop
+def Permits [Code C P] (d : Keep P) (c : C) (m : Machine P) : StepSource → Prop
   | .strand s => RowPermits d c m s
   | .host s => d.allow s
   | .terminate => d.allow []
@@ -1256,7 +1261,7 @@ private theorem along {start : Machine P} (path : Reaches c env m n) (h : Inv d 
     exact ih (sourceInv h (allow a src past h ⟨b, step, rest⟩) step)
       (extend past (.step _ _ _ src step (.refl _))) allow
 
-private def basic (keys : List (StrandId × MemberKey) := []) : Keep P := { members := keys }
+def basic (keys : List (StrandId × MemberKey) := []) : Keep P := { members := keys }
 
 private theorem free (keys : List (StrandId × MemberKey)) :
     ∀ src, Permits (basic (P := P) keys) c m src
@@ -1305,7 +1310,7 @@ private theorem reachable (r : Reaches c env (Machine.start c) m) : Inv (basic [
 /-! Only the starter steps at the launch. By the bounds just before it,
 the new identity has no old frame, queued release or event. -/
 
-private def waiting (y : StrandId) : Keep P where
+def waiting (y : StrandId) : Keep P where
   allow s := s ≠ y
   dest s _ _ _ _ := s ≠ y
   rel s _ _ := s ≠ y
@@ -1362,7 +1367,7 @@ private theorem soloInv {start : Machine P} {y : StrandId} (init : Inv (waiting 
 unredirected destinations and the frames below it, a pending release
 retains the redirected place and the precise walk, and a pending drop
 retains an activation of the member. -/
-private def saved (c : C) (env : Env) (start m : Machine P) (y : StrandId) (k : MemberKey)
+def saved (c : C) (env : Env) (start m : Machine P) (y : StrandId) (k : MemberKey)
     (reach : StrandReach) : Keep P where
   dest s o dests gs p := s = y → ∀ (t : Strand P) (a : Access) g, t.reach = reach →
     t.frames = g :: gs → g.origin = o → g.dests = dests →
@@ -1484,21 +1489,21 @@ private theorem savedDrop {start : Machine P} {y : StrandId} {k : MemberKey} {st
 the running origin is unchanged. A program access cannot immediately follow
 a non-receiving end of life on this strand. -/
 
-private def stamped (s o : StrandId) (ks : List EvKind) : List Event :=
+def stamped (s o : StrandId) (ks : List EvKind) : List Event :=
   ks.map fun k => ⟨s, k, o, false⟩
 
-private def Clean (ks : List EvKind) : Prop :=
+def Clean (ks : List EvKind) : Prop :=
   ∀ o, EvKind.endOfLife o false ∉ ks
 
-private def Quiet (ks : List EvKind) : Prop :=
+def Quiet (ks : List EvKind) : Prop :=
   Clean ks ∧ ∀ a, EvKind.access a ∉ ks
 
-private theorem Quiet.append {ks ls : List EvKind} (a : Quiet ks) (b : Quiet ls) :
+theorem Quiet.append {ks ls : List EvKind} (a : Quiet ks) (b : Quiet ls) :
     Quiet (ks ++ ls) :=
   ⟨fun o h => (List.mem_append.mp h).elim (a.1 o) (b.1 o),
    fun x h => (List.mem_append.mp h).elim (a.2 x) (b.2 x)⟩
 
-private def Clear (xs : List Event) (s : StrandId) : Prop :=
+def Clear (xs : List Event) (s : StrandId) : Prop :=
   ∀ o z, xs.reverse.find? (·.strand == s) ≠ some ⟨s, .endOfLife o false, z, false⟩
 
 private theorem clearAppend {xs : List Event} {ks : List EvKind} {z : StrandId} (h : Clean ks)
@@ -1517,7 +1522,7 @@ private theorem clearAppend {xs : List Event} {ks : List EvKind} {z : StrandId} 
     obtain ⟨rfl, _⟩ := eq
     exact h o hk
 
-private def Ready (m : Machine P) (y : StrandId) : Prop :=
+def Ready (m : Machine P) (y : StrandId) : Prop :=
   ∀ t, m.strand? y = some t → t.mode = .run ∧
     ((∀ p ∈ t.pending.head?, p.programPlace m = true) → Clear m.trace.toList y)
 
@@ -1556,13 +1561,13 @@ private theorem accessIndex {ks : List EvKind} {y z : StrandId} {e : Event} {a :
     | some o => simp; exact prior o _
   · rfl
 
-private structure Part (s : StrandId) (m n : Machine P) (ks : List EvKind) : Prop where
+structure Part (s : StrandId) (m n : Machine P) (ks : List EvKind) : Prop where
   record : n.record = m.record
   strands : n.strands = m.strands
   acts : n.store.acts = m.store.acts
   trace : m.record = true → n.trace.toList = m.trace.toList ++ stamped s (m.originOf s) ks
 
-private theorem Part.trans {ks ls : List EvKind} (a : Part s m n ks) (b : Part s n u ls) :
+theorem Part.trans {ks ls : List EvKind} (a : Part s m n ks) (b : Part s n u ls) :
     Part s m u (ks ++ ls) := by
   refine ⟨b.record.trans a.record, b.strands.trans a.strands, b.acts.trans a.acts, ?_⟩
   intro recd
@@ -1789,7 +1794,7 @@ private theorem pendingReady {st : Strand P} {p : Pending} {eff : List Effect}
 write a named destination, write the new root, or return through a saved
 destination. Binding and dropping activations emit no accesses. -/
 
-private def OutsideActs (o : StrandId) (a b : Store) : Prop :=
+def OutsideActs (o : StrandId) (a b : Store) : Prop :=
   ∀ i : ActId, ¬ o <+: i.1 → (i ∈ a.acts ↔ i ∈ b.acts)
 
 private theorem bindActs (a : Store) (i : ActId) (args : List (String × Held)) :
@@ -1837,7 +1842,7 @@ private theorem quietBindings (ms : List (Frame P × P × List (String × Held))
     obtain ⟨g, _, args⟩ := x
     exact (quietBind g.act args).append ih
 
-private def ControlAccess (st : Strand P) (f : Frame P) (ctl : Control P) (i : ObjId)
+def ControlAccess (st : Strand P) (f : Frame P) (ctl : Control P) (i : ObjId)
     (ks : List EvKind) (a : Access) : Prop :=
   (∃ p ∈ ctl.places, a.place = st.reached p ∧ a.kind = .write ∧ a.claim = false ∧
       a.admitted st.writes = true) ∨
@@ -1845,7 +1850,7 @@ private def ControlAccess (st : Strand P) (f : Frame P) (ctl : Control P) (i : O
       a.place = ⟨kind.root i, []⟩ ∧ EvKind.create i ∈ ks) ∨
   (∃ p ∈ f.dests, a.place = st.reached p ∧ a.kind = .write)
 
-private def Output (m n : Machine P) (st : Strand P) (f : Frame P) (ctl : Control P) : Prop :=
+def Output (m n : Machine P) (st : Strand P) (f : Frame P) (ctl : Control P) : Prop :=
   (∀ t, n.strand? st.id = some t → t.mode = .run) ∧
   (f.act.1 = f.origin → OutsideActs f.origin m.store n.store) ∧
   ∃ ks, (m.record = true → n.trace.toList = m.trace.toList ++ stamped st.id (m.originOf st.id) ks) ∧
@@ -2269,7 +2274,7 @@ private theorem operandPlace {es : List RowEvent} {a : Access}
   cases e <;> cases eq
   exact List.mem_flatMap.mpr ⟨_, he, by simp⟩
 
-private def RowRun (c : C) (env : Env) (m n : Machine P) (t : Strand P) : Prop :=
+def RowRun (c : C) (env : Env) (m n : Machine P) (t : Strand P) : Prop :=
   ∃ f fs store evs ctl ks, t.frames = f :: fs ∧
     execRow t.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl ∧
     RowSources env m t f evs ctl ∧ Operands t.reach evs ∧
@@ -2392,7 +2397,7 @@ private theorem soloReady {start : Machine P} {y : StrandId} {k : MemberKey}
 
 /-- A solo member can queue only the drop of an activation below it.
 Keep this fact across intervening releases, including object cleanup. -/
-private def ownedDrops (y : StrandId) : Keep P where
+def ownedDrops (y : StrandId) : Keep P where
   drop s a := s = y → y <+: a.1
 
 private theorem dropsAlong {b : MemberSite P} {y : StrandId} {k : MemberKey}
@@ -2706,7 +2711,7 @@ private theorem sourceRow {start next : Machine P} {k : MemberKey} {st t : Stran
       obtain ⟨_, saved, _⟩ := ok.head
       exact Or.inr (saved p dest (lookupId found) t a f ctl.2.2.1.symm stack rfl rfl hp write)
 
-private def Next (c : C) (env : Env) (start m n next : Machine P) (t : Strand P) : Prop :=
+def Next (c : C) (env : Env) (start m n next : Machine P) (t : Strand P) : Prop :=
   OutsideActs t.id n.store next.store ∧
   ∀ e ∈ stepEvents n next, ∀ a, e.kind = .access a →
     (∃ i, next.trace[i]? = some e ∧ t.id <+: e.origin ∧ next.objectReleaseAt i = false) ∧

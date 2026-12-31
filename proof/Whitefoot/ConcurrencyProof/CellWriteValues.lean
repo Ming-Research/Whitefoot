@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.StateProof.Basics
 
 /-! # The value installed at a particular instruction [EXEC-3, PAR-4]
 
@@ -8,6 +10,9 @@ An ordinary write records the access but omits the value. A claim can
 record a write access without changing the store. Keep the instruction,
 its prefix and its continuation until the source has classified the write.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CellWriteValues
 

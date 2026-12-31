@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.Interface
-import Whitefoot.TypeProof.PartTypes
+module
+
+public import Whitefoot.TypeProof.Interface
+public import Whitefoot.TypeProof.PartTypes
 
 /-! # Decisions for the properties of a type
 
@@ -8,6 +10,9 @@ Each iterate accepts every type that satisfies the reachability definition.
 At a fixed point acceptance propagates along every step of that definition.
 Neither direction needs a finite set of instantiated types.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 open L3
@@ -37,7 +42,7 @@ private theorem mem_union (i : Nat) (xs ys : List Nat) :
     rw [List.foldl_cons, ih, mem_insert, List.mem_cons]
     exact or_left_comm.trans or_assoc.symm
 
-private def Good (s : Summary) (G : Nat → Prop) : Prop :=
+def Good (s : Summary) (G : Nat → Prop) : Prop :=
   s.hit = false ∧ ∀ i ∈ s.needs, G i
 
 private theorem good_join (s t : Summary) (G : Nat → Prop) :
@@ -53,7 +58,7 @@ private theorem good_fold {α : Type} (xs : List α) (f : α → Summary) (s : S
   | nil => simp
   | cons x xs ih => simp only [List.foldl_cons, ih, good_join, List.forall_mem_cons, and_assoc]
 
-private def Args (ts : List Ty) (H : Ty → Prop) (j : Nat) : Prop :=
+def Args (ts : List Ty) (H : Ty → Prop) (j : Nat) : Prop :=
   ∀ t, ts[j]? = some t → H t
 
 private theorem args_congr {ts : List Ty} {A B : Ty → Prop}
@@ -65,7 +70,7 @@ private theorem args_congr {ts : List Ty} {A B : Ty → Prop}
 
 variable {P : Follow} {inv : Inventory} {S : Table}
 
-private def Eval (P : Follow) (inv : Inventory) (S : Table) (G : Nat → Prop) (t : Ty) : Prop :=
+def Eval (P : Follow) (inv : Inventory) (S : Table) (G : Nat → Prop) (t : Ty) : Prop :=
   Good (sumTy P inv S t) G
 
 private theorem eval_param (j : Nat) (G : Nat → Prop) :
@@ -97,11 +102,11 @@ private theorem eval_congr {n c : Nat} {G H : Nat → Prop} {t : Ty}
 
 /-- For these columns the presence of a capacity matters. Its zero flags
 can change under substitution without changing any of the answers. -/
-private def Uniform (S : Table) : Prop :=
+def Uniform (S : Table) : Prop :=
   ∀ (id : DeclId) (cs ds : List CArg), cs.length = ds.length → ∀ G,
     Good (S.get (id, capOf cs)) G ↔ Good (S.get (id, capOf ds)) G
 
-private def Column (P : Follow) : Prop :=
+def Column (P : Follow) : Prop :=
   P ∈ [copyFollow, dropFollow, eqFollow, constFollow, layoutFollow]
 
 private theorem eval_subst (col : Column P) (same : Uniform S)
@@ -122,9 +127,9 @@ private theorem eval_subst (col : Column P) (same : Uniform S)
     rcases col with rfl | rfl | rfl | rfl | rfl <;> cases b <;> simp [Ty.subst, Eval, sumTy, Good] <;> rfl
   | _ => simp [Ty.subst, Eval, sumTy, Good]
 
-private def params (n : Nat) : List Ty := (List.range n).map Ty.param
+def params (n : Nat) : List Ty := (List.range n).map Ty.param
 
-private def fnParams (n : Nat) : List FnTy := (List.range n).map FnTy.param
+def fnParams (n : Nat) : List FnTy := (List.range n).map FnTy.param
 
 private theorem eval_params (col : Column P) (same : Uniform S)
     (n : Nat) (cs : List CArg) (fs : List FnTy) (G : Nat → Prop) (t : Ty) :
@@ -199,7 +204,7 @@ theorem key_of_arity {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List Fn
 
 /-- Each step on either side reads the same template, once in the
 instance and once at the key that the round visits. -/
-private def Steps (inv : Inventory) (ts : List Ty) (cs ds : List CArg) (fs gs : List FnTy) (nc : Nat)
+def Steps (inv : Inventory) (ts : List Ty) (cs ds : List CArg) (fs gs : List FnTy) (nc : Nat)
     (xs ys : List Ty) : Prop :=
   ∃ us : List Ty, (∀ u ∈ us, Applied inv u ∧ Scoped ts.length nc u) ∧
     xs = us.map (Ty.subst ts cs fs) ∧ ys = us.map (Ty.subst (params ts.length) ds gs)
@@ -288,14 +293,14 @@ private theorem paired_steps (col : Column P) (decls : Declarations inv)
     cases (rowOf inv (.named id (params ts.length) ds gs)).layout <;>
       first | exact owned | exact empty_steps | exact first_steps decls.1 ts cs ds fs gs d.cparams
 
-private def Local (P : Follow) (inv : Inventory) (ctx : List Bound) : Ty → Prop
+def Local (P : Follow) (inv : Inventory) (ctx : List Bound) : Ty → Prop
   | .param j => P.paramHit (boundOf ctx j) = false
   | t => P.hitAt inv t = false
 
-private def Safe (P : Follow) (inv : Inventory) (ctx : List Bound) (t : Ty) : Prop :=
+def Safe (P : Follow) (inv : Inventory) (ctx : List Bound) (t : Ty) : Prop :=
   ∀ u, Reach (P.steps inv) t u → Local P inv ctx u
 
-private def grants (P : Follow) (ctx : List Bound) (j : Nat) : Prop :=
+def grants (P : Follow) (ctx : List Bound) (j : Nat) : Prop :=
   P.paramHit (boundOf ctx j) = false
 
 private theorem same_hit (col : Column P) (inv : Inventory) (id : DeclId) (ts us : List Ty)
@@ -370,7 +375,7 @@ private theorem unfold_key (col : Column P) (decls : Declarations inv) (same : U
 
 /-! ## No iterate rejects a type satisfying the reachability condition -/
 
-private def Respects (P : Follow) (inv : Inventory) (ctx : List Bound) (S : Table) : Prop :=
+def Respects (P : Follow) (inv : Inventory) (ctx : List Bound) (S : Table) : Prop :=
   ∀ id ts cs fs, Applied inv (.named id ts cs fs) → Safe P inv ctx (.named id ts cs fs) →
     Good (S.get (id, capOf cs)) (Args ts (Safe P inv ctx))
 

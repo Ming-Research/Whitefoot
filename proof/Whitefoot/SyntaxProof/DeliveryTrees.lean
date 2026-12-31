@@ -1,5 +1,7 @@
-import Whitefoot.SyntaxProof.DeliveryCore
-import Whitefoot.SyntaxProof.DeliveryGrammar
+module
+
+public import Whitefoot.SyntaxProof.DeliveryCore
+public import Whitefoot.SyntaxProof.DeliveryGrammar
 
 /-!
 # The statement structure of a derivation
@@ -10,6 +12,9 @@ value form, and a node that holds no statement inert. Its size is at most
 fifteen times its tokens and one (`size_bound`), so the fuel of GIVE-1's
 functions, its tokens and one times 128, is more than twice its size.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,9 +1,11 @@
-import Whitefoot.StateProof.Bounds.Contents
-import Whitefoot.StateProof.CallWrites
-import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.ReadMap
-import Whitefoot.StateProof.ValuesFor
+module
+
+public import Whitefoot.StateProof.Bounds.Contents
+public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.StateProof.ReadMap
+public import Whitefoot.StateProof.ValuesFor
 
 /-!
 # The values available to measure at entry
@@ -12,6 +14,9 @@ The entry versions are complete snapshots. Later formal versions agree
 only at observations, so the step below uses the entry version explicitly.
 The clause inputs extend the very valuation giving these snapshots.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

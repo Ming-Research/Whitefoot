@@ -1,12 +1,17 @@
-import Whitefoot.ConcurrencyProof.PartRows
-import Whitefoot.ConcurrencyProof.CellWriteValues
-import Whitefoot.ConcurrencyProof.MemberAccumulates
-import Whitefoot.ConcurrencyProof.CellLaws
+module
+
+public import Whitefoot.ConcurrencyProof.PartRows
+public import Whitefoot.ConcurrencyProof.CellWriteValues
+public import Whitefoot.ConcurrencyProof.MemberAccumulates
+public import Whitefoot.ConcurrencyProof.CellLaws
 
 /-! # From an executed accumulation to its operand and final put [PAR-4]
 
 Work in one execution. In particular, the operand need not be known to
 finish until the actual row has reached its continuation. -/
+
+@[expose] public section
+
 
 namespace Kernel.CellDelivery
 

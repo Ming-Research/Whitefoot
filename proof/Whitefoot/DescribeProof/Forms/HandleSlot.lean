@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.ObjectEnd
-import Whitefoot.OwnProofs.UnmadeBindings
+module
+
+public import Whitefoot.DescribeProof.Forms.ObjectEnd
+public import Whitefoot.OwnProofs.UnmadeBindings
 
 /-!
 # A handle that goes to a hidden slot (part L8, #2123)
@@ -14,6 +16,9 @@ object was not made yet (`StackOrder.unmade_last_after`). So the arrival agrees 
 the machine (`created_kept`, `shared_kept`), and the value has the slot's content
 under each valuation the run admits (`FromKnown`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
