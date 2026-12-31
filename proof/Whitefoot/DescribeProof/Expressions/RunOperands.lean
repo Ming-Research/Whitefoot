@@ -93,7 +93,7 @@ theorem RunOrigins.part_not_range (laws : StateLaws σ) (wf : st.WellFormed = tr
     unfold State.partTarget at made
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
     cases cap : parent.capture with
-    | plain => exact .inl cap
+    | plain => exact .inl rfl
     | _ => exact .inr ⟨_, _, rfl⟩
   · cases result
 
@@ -256,8 +256,11 @@ theorem RunOrigins.projected_part (laws : StateLaws σ) (wf : st.WellFormed = tr
       rw [Bool.and_eq_true] at placed
       exact any_typed laws (element_typed placed.2 rfl src (selected_written laws sel)) refers
     obtain ⟨ks, rfl⟩ := given_part
-      (t := { parent with ver, capture := .element (st.canon ref) (path.canonical st.canon),
-        projection := st.projectionOf parent.root, entriesLength := _ }) rfl rfl current canon address given
+      (t := { parent with
+        ver
+        capture := .element (st.canon ref) (path.canonical st.canon)
+        projection := st.projectionOf parent.root
+        entriesLength := _ }) rfl rfl current canon address given
     exact (RunOrigins.select laws origin sel pathType).later after
 
 /-- Every target of a parented root interval is unconditional. The
@@ -278,8 +281,6 @@ theorem RunOrigins.interval_parent (laws : StateLaws σ) (wf : st.WellFormed = t
   have checks := formed
   simp only [Act.formedIn, Bool.and_eq_true] at checks
   have selector := checks.2.2
-  dsimp only at selector
-  simp only [Bool.and_eq_true] at selector
   obtain ⟨⟨⟨some_, known⟩, same⟩, each⟩ := selector
   have type := sameTy_some laws same
   have reads : st.readsVal ref = true :=
@@ -324,10 +325,17 @@ private theorem range_given_run {x : String} {b es ks}
     · rw [cap] at run
       exact run
     · have saved : t.capture.isSaved = true := by rw [cap]; rfl
-      simp only [RefTarget.given, run, saved, ↓reduceIte] at got
-      split at got
-      · split at got <;> cases got
-      · cases got
+      unfold RefTarget.given at got
+      rw [if_neg run, if_pos saved] at got
+      cases own : v.own x with
+      | none => rw [own] at got; cases got
+      | some g =>
+        rw [own] at got
+        cases g with
+        | ref p keys =>
+          dsimp only at got
+          split at got <;> cases got
+        | _ => cases got
   | _ => rfl
 
 /-- Follow the same selected target back through whole copies and
@@ -627,7 +635,7 @@ private theorem unended_arrival {σ : StateSetting} {S : State σ} {steps : List
   | cons step steps ih =>
     obtain ⟨c, mid, first, rest⟩ := taken_split [step] (ys := steps) taken
     obtain ⟨same, still⟩ := ih rest (fun x mem => evals x (List.mem_cons_of_mem _ mem))
-      (fun x mem => safe x (List.mem_cons_of_mem _ mem)) some_
+      (fun x mem => safe x (List.mem_cons_of_mem _ mem))
     obtain ⟨_, _, _, _, _, one⟩ := PassedLive.one_covered first (PassedLive.taken_from rest some_)
     have arg := evals step List.mem_cons_self
     rcases PassedLive.argument_act_cases arg with ⟨_, _, rfl⟩ | ⟨quiet, unchanged⟩
@@ -724,6 +732,8 @@ theorem OperandPremises.parent_paths (given : OperandPremises env start received
     RootTypes.applyAll_append S pre (producer :: since)
   rw [split] at covered
   obtain ⟨v, hv, cv, later⟩ := later_of_acts prem.laws remaining well' restOk still w holds covered
+  change CoversUnder (R.setting src) ((S.applyAll pre).perform producer) c v at cv
+  change Later ((S.applyAll pre).perform producer) (((S.applyAll pre).perform producer).applyAll since) v w at later
   have canonical := same
   rw [split] at same value typed one
   obtain ⟨_, typeAt⟩ := main_typed prem.laws well main stepOk

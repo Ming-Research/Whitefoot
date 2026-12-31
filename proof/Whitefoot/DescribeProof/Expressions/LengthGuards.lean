@@ -114,7 +114,7 @@ theorem state_binds_counted (laws : StateLaws σ) {sp : SourceStateParams σ} {r
   | nil =>
     rw [stateBinds] at binds
     cases binds
-    exact ⟨.operands operand_nil, fun _ mem => nomatch mem⟩
+    exact ⟨KeepsCounts.operands operand_nil, fun _ mem => nomatch mem⟩
   | cons item rest ih =>
     obtain ⟨⟨target, x, binder⟩, i⟩ := item
     rw [stateBinds] at binds

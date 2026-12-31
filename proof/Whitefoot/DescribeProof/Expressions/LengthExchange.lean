@@ -101,8 +101,8 @@ private theorem exchange_writes (laws : StateLaws σ) (entry : HeldReferences.Ha
   have ownsA := after_read laws entry first ha named
   have ownsB := after_read laws (entry.acts laws (acts := [a]) (by simp [State.actsFormed, ha]))
     second hb (write_reads left hu)
-  have keepA : KeepsCounts st [a] := .operands (operand_one (reading_operand p x _ first))
-  have keepB : KeepsCounts (st.perform a) [b] := .operands (operand_one (reading_operand q y _ second))
+  have keepA : KeepsCounts st [a] := KeepsCounts.operands (operand_one (reading_operand p x _ first))
+  have keepB : KeepsCounts (st.perform a) [b] := KeepsCounts.operands (operand_one (reading_operand q y _ second))
   have keepU := write_count (keepA.append keepB) (ownsB.after keepA) left
   have before : st.actsFormed [a] = true := by simp [State.actsFormed, ha]
   have pair : st.actsFormed [a, b] = true := by simp [State.actsFormed, ha, hb]
@@ -125,10 +125,10 @@ theorem KeepsCounts.exchange (laws : StateLaws σ) (entry : HeldReferences.HasEn
   obtain ⟨front, tail⟩ := RootTypes.formed_append formed
   have walks := operand_walks rd fuel
   have ops := operand_append (walks.place _ _ _ left) (walks.place _ _ _ right)
-  refine KeepsCounts.append (.operands ops) ?_
+  refine KeepsCounts.append (KeepsCounts.operands ops) ?_
   have changes := exchange_writes laws (entry.acts laws front) read1 read2 write1 write2
     (RootTypes.formed_append (xs := [_, _, _, _]) (ys := [_]) tail).1
-  exact changes.append (.operands (operand_one rfl))
+  exact changes.append (KeepsCounts.operands (operand_one rfl))
 
 theorem KeepsCounts.expr (laws : StateLaws σ) (entry : HeldReferences.HasEntry st)
     {rd : ActReads σ} {fuel : Nat} {name : String} {e : Tree} {prm : RowParams}
@@ -139,7 +139,7 @@ theorem KeepsCounts.expr (laws : StateLaws σ) (entry : HeldReferences.HasEntry 
   · obtain ⟨ck, kids, exchanged⟩ := exchange
     simp only [exprActs, kids, exchanged] at made
     obtain ⟨⟨_, _⟩, _, found⟩ := Option.bind_eq_some_iff.1 made
-    exact .exchange laws entry found formed
-  · exact .operands (expr_operands (fun ck kids ex => exchange ⟨ck, kids, ex⟩) made)
+    exact KeepsCounts.exchange laws entry found formed
+  · exact KeepsCounts.operands (expr_operands (fun ck kids ex => exchange ⟨ck, kids, ex⟩) made)
 
 end Kernel.DescribeProof

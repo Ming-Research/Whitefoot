@@ -109,7 +109,7 @@ private theorem last_count {ys : List (Act σ)} (laws : StateLaws σ) (entry : H
     (last : HasEntry (st.applyAll xs) → (st.applyAll xs).actsFormed ys = true →
       OperandCount (st.applyAll xs) ys name) : OperandCount st (xs ++ ys) name := by
   obtain ⟨front, back⟩ := RootTypes.formed_append formed
-  exact (last (entry.acts laws front) back).after (.operands (fun a ha => ops a (List.mem_append_left _ ha)))
+  exact (last (entry.acts laws front) back).after (KeepsCounts.operands (fun a ha => ops a (List.mem_append_left _ ha)))
 
 theorem OperandCount.atom (laws : StateLaws σ) (entry : HasEntry st) {a : Tree} {x : String}
     (gives : atomActs rd name fuel a = some (xs, x)) (formed : st.actsFormed xs = true)

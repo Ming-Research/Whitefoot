@@ -29,7 +29,7 @@ def LengthStages (rd : ActReads σ) (st : State σ) (acts : List (Act σ)) : Pro
 theorem LengthStages.operands (ops : OperandActs xs) (walk : LengthWalk rd xs) : LengthStages rd st xs := by
   intro first rest name ref eq
   subst xs
-  exact ⟨[], first, rest, rfl, .operands operand_nil, fun a mem => ops a (List.mem_append_left _ mem), walk⟩
+  exact ⟨[], first, rest, rfl, KeepsCounts.operands operand_nil, fun a mem => ops a (List.mem_append_left _ mem), walk⟩
 
 theorem LengthStages.free (no : ∀ act ∈ xs, readsLength act = false) : LengthStages rd st xs := by
   intro first rest name ref eq
@@ -62,7 +62,7 @@ theorem LengthStages.append (front : LengthStages rd st xs) (kept : KeepsCounts 
 /-- A declaration cannot itself be the length read. -/
 theorem LengthStages.declare (ops : OperandActs xs) (walk : LengthWalk rd xs) (y r x ver : String) :
     LengthStages rd st (xs ++ [.declare y r x ver]) :=
-  LengthStages.append (.operands ops walk) (.operands ops) (.free fun _ mem => by rw [List.mem_singleton.1 mem]; rfl)
+  LengthStages.append (LengthStages.operands ops walk) (KeepsCounts.operands ops) (LengthStages.free fun _ mem => by rw [List.mem_singleton.1 mem]; rfl)
 
 /-- The count obligation is on each evaluated atom at its own prefix.
 The declaration checks that its source is a value at that point. -/
@@ -78,7 +78,7 @@ theorem held_length_stages (laws : StateLaws σ) {fuel : Nat} {pos : SPos} {nm :
   | nil =>
     have empty : holds = [] := by simpa using made.symm
     subst holds
-    exact ⟨.operands operand_nil length_nil, .operands operand_nil⟩
+    exact ⟨LengthStages.operands operand_nil length_nil, KeepsCounts.operands operand_nil⟩
   | cons item ops ih =>
     obtain ⟨x, a⟩ := item
     obtain ⟨one, more, rfl, first, others⟩ := DomainAtom.mapM_cons_some made
@@ -171,8 +171,9 @@ theorem part_move_stages (laws : StateLaws σ) {fuel : Nat} {pos : SPos} {nm : S
   have front := held_length_stages laws held well formed.1 (by
     intro i mem S cut
     obtain ⟨before, after, split, eq⟩ := cut
-    refine counts i mem S ⟨before, _, ?_, eq⟩
-    rw [split, List.append_assoc])
+    exact counts i mem S ⟨before,
+      after ++ move.ended.map fun r => Act.write r [] WriteKind.consumed (nm s!"{r} ended"),
+      by rw [split, List.append_assoc], eq⟩)
   apply front.1.ending
   intro act mem
   obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem

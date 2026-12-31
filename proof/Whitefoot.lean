@@ -2726,6 +2726,7 @@ public import Whitefoot.DescribeProof.ReferentVersions.ProjectedFields
 public import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderStart
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderRows
 public import Whitefoot.DescribeProof.ReferentVersions.Outer
 public import Whitefoot.DescribeProof.ReferentVersions.Stored
 public import Whitefoot.DescribeProof.ReferentVersions.Separation

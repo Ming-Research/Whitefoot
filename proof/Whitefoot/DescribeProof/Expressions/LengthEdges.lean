@@ -80,7 +80,7 @@ theorem operands (ops : OperandActs xs) (walk : LengthWalk rd xs) : Sequence xs 
   case right =>
     intro keep drops
     rw [unchanged drops ops.evaluated]
-    exact fun _ _ _ => .operands ops
+    exact fun _ _ _ => KeepsCounts.operands ops
   intro keep drops
   rw [unchanged drops ops.evaluated]
   intro st _ _ _ first rest name ref eq
@@ -206,7 +206,7 @@ theorem parts {α : Type} {l : List α} {g : α → Option (List (Act σ) × Str
   have all := gives_mapM (P := fun y => Sequence y.1) l each _ made
   clear made
   induction results with
-  | nil => exact ⟨Free.located (fun _ mem => nomatch mem), fun _ _ _ _ _ => .operands operand_nil⟩
+  | nil => exact ⟨Free.located (fun _ mem => nomatch mem), fun _ _ _ _ _ => KeepsCounts.operands operand_nil⟩
   | cons part rest ih =>
     exact (all part List.mem_cons_self).append (ih fun p mem => all p (List.mem_cons_of_mem _ mem))
 

@@ -52,7 +52,7 @@ theorem fixed_targets {σ : StateSetting} (laws : StateLaws σ) {st : State σ}
   exact ⟨same, final, targets x (node_alias well final), targets ref same⟩
 
 private theorem fixed_run {σ : StateSetting} (laws : StateLaws σ) {st : State σ}
-    {F : KnownReferents.Fixes} (wf : WF st) (good : Good F st) {r root ref ver : String}
+    {F : KnownReferents.Fixes} (wf : WF st) (good : KnownReferents.Good F st) {r root ref ver : String}
     (points : F.refers r root) (own : st.formal? r = none) (version : st.rootVer r = some ver)
     {rest : List (Act σ)} (formed : st.actsFormed (.read ref r [] :: rest) = true)
     (roots : Formed.Rootless (.read ref r [] :: rest))
