@@ -315,6 +315,74 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 ```
 
+## `swap` 交换不能复制的值
+
+可复制的值可以先读取，再分别写回。
+
+能过：
+
+```whitefoot
+fn exchange() -> result: unit pure {
+  let a = box_new::<u64>(value: 1_u64);
+  let b = box_new::<u64>(value: 2_u64);
+  swap(first: &a, second: &b);
+  return unit;
+}
+```
+
+被拒：改为交换两个盒子里面能复制的整数。
+
+```whitefoot reject OP-11
+fn exchange() -> result: unit pure {
+  let a = box_new::<u64>(value: 1_u64);
+  let b = box_new::<u64>(value: 2_u64);
+  swap(first: &a.inner, second: &b.inner);
+  return unit;
+}
+```
+
+## 就地更新的调用不能替换目标所在的外层值
+
+如果被调用的函数会替换整个对象，先计算结果，再对新对象的字段赋值。
+
+能过：
+
+```whitefoot
+struct Counter {
+  value: u64;
+}
+
+fn recomputed(current: u64, holder: &Box<Counter>) -> result: u64 writes(holder) {
+  set holder^.inner = Counter(value: 0_u64);
+  return current;
+}
+
+fn update(cell: &Box<Counter>) -> result: unit writes(cell) {
+  let old = cell^.inner.value;
+  let value = recomputed(current: old, holder: cell);
+  set cell^.inner.value = value;
+  return unit;
+}
+```
+
+被拒：把调用直接放到就地更新里，而它会重写目标的外层。
+
+```whitefoot reject OP-12
+struct Counter {
+  value: u64;
+}
+
+fn recomputed(current: u64, holder: &Box<Counter>) -> result: u64 writes(holder) {
+  set holder^.inner = Counter(value: 0_u64);
+  return current;
+}
+
+fn update(cell: &Box<Counter>) -> result: unit writes(cell) {
+  set cell^.inner.value = recomputed(current: cell^.inner.value, holder: cell);
+  return unit;
+}
+```
+
 ## 接受了也要看
 
 - 静默（慢、占栈）：释放要走遍整个值。链表、树这样自己套自己的类型，释放的深度跟着值走，把遍历改成循环也不会让释放变浅。用 `whitefootc --stack-ledger` 看释放链。

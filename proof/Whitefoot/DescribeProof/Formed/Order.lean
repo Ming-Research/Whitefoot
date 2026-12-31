@@ -341,16 +341,19 @@ theorem transfer_inputs {derives : State σ → Obligation → Bool} {lookup : S
 
 /-- A point with a state is in the order, and so are the points its state is
 computed from. -/
-theorem states_fed (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p : SPt) (st : State σ)
+theorem states_fed_inputs (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p : SPt) (st : State σ)
     (h : (statesOf c derives).lookup p = some st) :
-    p ∈ c.order ∧ ∀ d ∈ (SymCode.into c p).deps, d ∈ c.order := by
+    p ∈ c.order ∧ ∀ d ∈ (SymCode.into c p).deps, d ∈ c.order ∧
+      ∀ e ∈ (SymCode.into c d).deps, e ∈ c.order := by
   have fold : ∀ (l : List SPt), (∀ q ∈ l, q ∈ c.order) → ∀ (acc : List (SPt × State σ)),
-      (∀ x ∈ acc, x.1 ∈ c.order ∧ ∀ d ∈ (SymCode.into c x.1).deps, d ∈ c.order) →
+      (∀ x ∈ acc, x.1 ∈ c.order ∧ ∀ d ∈ (SymCode.into c x.1).deps, d ∈ c.order ∧
+        ∀ e ∈ (SymCode.into c d).deps, e ∈ c.order) →
       ∀ x ∈ l.foldl (fun acc p =>
           match transfer σ derives (fun q => acc.lookup q) (SymCode.into c p) with
           | some st => (p, st) :: acc
           | none => acc) acc,
-        x.1 ∈ c.order ∧ ∀ d ∈ (SymCode.into c x.1).deps, d ∈ c.order := by
+        x.1 ∈ c.order ∧ ∀ d ∈ (SymCode.into c x.1).deps, d ∈ c.order ∧
+        ∀ e ∈ (SymCode.into c d).deps, e ∈ c.order := by
     intro l
     induction l with
     | nil => intro _ acc inv x hx; exact inv x hx
@@ -364,10 +367,17 @@ theorem states_fed (c : SrcCode σ) (derives : State σ → Obligation → Bool)
         rcases List.mem_cons.1 hy with rfl | hy
         · refine ⟨sub q List.mem_cons_self, fun d hd => ?_⟩
           obtain ⟨s, hs⟩ := transfer_inputs got d hd
-          exact (inv _ (mem_of_lookup d s acc hs)).1
+          have prior := inv (d, s) (mem_of_lookup d s acc hs)
+          exact ⟨prior.1, fun e he => (prior.2 e he).1⟩
         · exact inv y hy
       · exact inv y hy
   exact fold c.order (fun _ h => h) [] (fun x hx => absurd hx List.not_mem_nil) (p, st)
     (mem_of_lookup p st _ h)
+
+theorem states_fed (c : SrcCode σ) (derives : State σ → Obligation → Bool) (p : SPt) (st : State σ)
+    (h : (statesOf c derives).lookup p = some st) :
+    p ∈ c.order ∧ ∀ d ∈ (SymCode.into c p).deps, d ∈ c.order := by
+  have inputs := states_fed_inputs c derives p st h
+  exact ⟨inputs.1, fun d hd => (inputs.2 d hd).1⟩
 
 end Kernel.DescribeProof.Formed

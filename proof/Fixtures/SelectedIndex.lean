@@ -63,7 +63,7 @@ private def check (what text : String) (expected : Nat) : IO Unit := do
 Right after the branch `j` is `i` or `k`, and the invariant holds because the element at
 each has the variant. Without either requirement only the invariant is refused. -/
 
-def chosen := include_str "SelectedJoin.wf"
+def chosen := include_str "JoinPaths/chosen.wf"
 
 /-- The same with a binding between the branch and the invariant. -/
 def later := chosen.replace "  invariant present" "  let after = b;\n  invariant present"
