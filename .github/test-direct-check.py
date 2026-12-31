@@ -66,7 +66,7 @@ class Direct(unittest.TestCase):
         sandbox = direct["sandbox"]
         tree = SCRIPT.resolve().parents[1]
         with patch.dict(sandbox.__globals__, {"MAIN": tree}):
-            args = sandbox(tree, tree, 3)
+            args = sandbox(tree, tree, 3, [Path(name) for name in ("r", "l", "c", "s")])
             self.assertIn("MemoryMax=80G", args)
             self.assertIn("MemorySwapMax=0", args)
             self.assertIn("OOMPolicy=continue", args)
@@ -215,14 +215,6 @@ print('b'*50000)"""
             self.assertIn("A.lean", ET.fromstring(xml).findtext(".//failure"))
             self.assertIn("timed out building B.lean", xml)
 
-    def test_added_deleted_and_changed_submodules_are_not_checked_here(self):
-        changed = direct["changed_submodule"]
-        for modes in ("000000 160000", "160000 000000", "160000 160000", "100644 100644"):
-            diff = Mock(return_value=f":{modes} dbadbb77 3a1dcb00 M\tdesign/skill")
-            with patch.dict(changed.__globals__, git=diff):
-                self.assertEqual(changed("seed"), "design/skill" if "160000" in modes else None)
-                self.assertEqual(diff.call_args.args[-2:], ("seed", "HEAD"))
-
     def test_whole_builder_failure_leaves_the_workflow_unjudged(self):
         run = direct["run"]
         build = Mock(side_effect=OSError("Cannot fork"))
@@ -343,7 +335,8 @@ print('b'*50000)"""
             q = lambda commit, **kw: dict(REQUEST, commit=commit, base=old, since=old, pending=["A"],
                                           whole=False, deadline=time.monotonic() + 9, **kw)
             stop = Mock(side_effect=RuntimeError("stop"))
-            with patch.dict(build.__globals__, ROOT=root, MAIN=self.main_build(root / "main", old), sandbox=stop), \
+            with patch.dict(build.__globals__, ROOT=root, MAIN=self.main_build(root / "main", old), sandbox=stop,
+                            prepare=Mock()), \
                     patch("subprocess.run", copy), patch("shutil.disk_usage", return_value=Mock(free=10**12)):
                 def ask(request):
                     with self.assertRaisesRegex(RuntimeError, "stop"):
@@ -364,6 +357,118 @@ print('b'*50000)"""
                 (root / "main" / direct["PINS"][0]).write_text("another")
                 ask(q(joined))
                 self.assertEqual(seen, [old, new, new])
+
+    PINNED = {"rust-toolchain.toml": '[toolchain]\nchannel = "1.99.1"\ncomponents = ["clippy"]\n',
+              "proof/lean-toolchain": "leanprover/lean4:v4.35.0\n",
+              "compiler/Cargo.toml": '[package]\nname = "w"\nversion = "0.1.0"\nedition = "2024"\n'
+                                     'build = "build.rs"\n[dependencies]\nsha2 = "0.11"\n',
+              "compiler/Cargo.lock": 'version = 4\n[[package]]\nname = "w"\nversion = "0.1.0"\n[[package]]\n'
+                                     'name = "sha2"\nversion = "0.11.0"\n'
+                                     'source = "registry+https://github.com/rust-lang/crates.io-index"\n',
+              ".gitmodules": '[submodule "design/skill"]\n\tpath = design/skill\n\turl = https://github.com/o/skill.git\n'}
+
+    def prepared(self, fail=None, links=("design/skill",), **changed):
+        """Prepares a commit with some pins changed from main's. Returns what was started outside the sandbox."""
+        prepare, started = direct["prepare"], []
+        texts = dict(self.PINNED, **{path: text for path, text in changed.items()})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for path, text in self.PINNED.items():
+                (root / "main" / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / "main" / path).write_text(text)
+            repo = root / "repo"
+            git = lambda *args, **kw: subprocess.run(["git", "-C", repo, *args], check=True, text=True,
+                                                     stdout=subprocess.PIPE, **kw).stdout.strip()
+            subprocess.check_call(["git", "init", "-q", repo])
+            for path, text in texts.items():
+                sha = git("hash-object", "-w", "--stdin", input=text)
+                git("update-index", "--add", "--cacheinfo", f"100644,{sha},{path}")
+            for path in links:
+                git("update-index", "--add", "--cacheinfo", f"160000,{'d' * 40},{path}")
+            commit = git("-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", git("write-tree"), "-m", "c")
+            for path in ("rust/toolchains/1.99.1-x86_64-unknown-linux-gnu", "cargo/registry", "skills/" + "d" * 40,
+                         "elan/toolchains/leanprover--lean4---v4.35.0"):
+                (root / path).mkdir(parents=True)
+            real = direct["command"]
+
+            def command(args, cwd=None, env=None, **kwargs):
+                if env is None:
+                    return real(args, **kwargs)
+                self.assertNotIn("RUSTUP_TOOLCHAIN", env)
+                manifest = Path(cwd, "Cargo.toml")
+                started.append([args[0].rsplit("/", 1)[-1], *args[1:], manifest.read_text() if manifest.exists() else ""])
+                if fail:
+                    raise RuntimeError(fail)
+                if args[0] == "git" and args[1] == "init":
+                    (Path(args[-1]) / ".git").mkdir(parents=True)
+                return ""
+            homes = {"RUSTUP_HOME": "rust", "ELAN_HOME": "elan", "CARGO_HOME": "cargo"}
+            with patch.dict(prepare.__globals__, ROOT=root, MAIN=root / "main", command=command), \
+                    patch.dict(os.environ, {name: str(root / path) for name, path in homes.items()},
+                               RUSTUP_TOOLCHAIN="other"):
+                q = dict(REQUEST, commit=commit, deadline=time.monotonic() + 9)
+                paths = prepare(q, repo / ".git")
+                self.assertEqual(paths[3].parent, root / "skills")
+        return started
+
+    def test_mains_own_pins_are_not_fetched_again(self):
+        self.assertEqual(self.prepared(), [])
+
+    def test_each_changed_pin_is_fetched_by_its_checked_name_alone(self):
+        change = {"rust-toolchain.toml": '[toolchain]\nchannel = "nightly-2026-12-20"\ncomponents = ["rustfmt"]\n'}
+        rust, crates = self.prepared(**change)
+        self.assertEqual(rust[:4], ["rustup", "toolchain", "install", "nightly-2026-12-20"])
+        self.assertEqual(rust[-3:-1], ["--component", "rustfmt"])
+        self.assertEqual(crates[:3], ["cargo", "fetch", "--locked"])
+        lean, = self.prepared(**{"proof/lean-toolchain": "leanprover/lean4:v4.36.0-rc1\n"})
+        self.assertEqual(lean[:-1], ["elan", "toolchain", "install", "leanprover/lean4:v4.36.0-rc1"])
+        crates, = self.prepared(**{"compiler/Cargo.toml": self.PINNED["compiler/Cargo.toml"] + 'cfg-if = "1"\n'})
+        # Only names of packages reach Cargo: nothing that it could run or fetch elsewhere.
+        self.assertIn('"cfg-if" = {"version" = "1"}', crates[-1])
+        self.assertNotIn("build.rs", crates[-1])
+
+    def test_a_changed_submodule_is_fetched_at_its_commit(self):
+        with patch.object(Path, "is_dir", lambda path: path.parent.name != "skills" and os.path.isdir(path)), \
+                patch.object(Path, "rename"):
+            _, fetch, checkout = self.prepared()
+        self.assertEqual(fetch[-3:-1], ["https://github.com/o/skill.git", "d" * 40])
+        self.assertEqual(checkout[-2], "d" * 40)
+
+    def test_a_pin_that_is_no_plain_name_is_refused_as_the_changes_fault(self):
+        sha2 = 'sha2 = "0.11"'
+        cargo, lock = self.PINNED["compiler/Cargo.toml"], self.PINNED["compiler/Cargo.lock"]
+        for path, text in (("rust-toolchain.toml", '[toolchain]\npath = "/w/tools"\n'),
+                           ("rust-toolchain.toml", '[toolchain]\nchannel = "stable"\n'),
+                           ("rust-toolchain.toml", '[toolchain]\nchannel = "1.99.1"\ncomponents = ["--force"]\n'),
+                           ("proof/lean-toolchain", "someone/lean4:v4.35.0"),
+                           ("proof/lean-toolchain", "leanprover/lean4:stable"),
+                           ("compiler/Cargo.toml", cargo.replace(sha2, 'sha2 = {git = "https://example.org/x"}')),
+                           ("compiler/Cargo.toml", cargo.replace(sha2, 'sha2 = {path = "/etc"}')),
+                           ("compiler/Cargo.lock", lock.replace("registry+", "git+"))):
+            with self.subTest(text=text), self.assertRaises(direct["PinRefused"]):
+                self.prepared(**{path: text})
+        for links in ((), ("design/skill", "other")):
+            with self.subTest(links=links), self.assertRaises(direct["PinRefused"]):
+                self.prepared(links=links)
+        with patch.object(Path, "is_dir", lambda path: path.parent.name != "skills" and os.path.isdir(path)), \
+                self.assertRaisesRegex(direct["PinRefused"], "address"):
+            self.prepared(**{".gitmodules": '[submodule "design/skill"]\n\turl = ext::sh -c x\n'})
+
+    def test_a_fetch_that_fails_is_the_machines_fault_and_a_refused_pin_is_not(self):
+        lean = {"proof/lean-toolchain": "leanprover/lean4:v4.36.0"}
+        with self.assertRaisesRegex(direct["BuilderFault"], "could not fetch Lean .*no route"):
+            self.prepared(fail="no route to host", **lean)
+        with self.assertRaisesRegex(direct["PinRefused"], "does not match"):
+            self.prepared(fail="cannot update the lock file because --locked was passed",
+                          **{"compiler/Cargo.lock": self.PINNED["compiler/Cargo.lock"] + "\n"})
+        run = direct["run"]
+        for fault, status in ((direct["BuilderFault"], 124), (direct["PinRefused"], 1)):
+            for whole in (False, True):
+                with tempfile.TemporaryDirectory() as tmp, \
+                        patch.dict(run.__globals__, build=Mock(side_effect=fault("the reason"))):
+                    said = run(dict(REQUEST, checks=["proof.yml"]), None, Path(tmp), whole=whole)
+                self.assertEqual(said[0], status)
+                self.assertIn("the reason", said[1])
 
     def small_proof(self, files, kept, **replace):
         """Runs `proof` over sources of the given text, of which `kept` were built as they stand in it."""
@@ -419,7 +524,7 @@ print('b'*50000)"""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             main = self.main_build(root / "main", "f" * 40)
-            with patch.dict(run.__globals__, ROOT=root, MAIN=main), \
+            with patch.dict(run.__globals__, ROOT=root, MAIN=main, prepare=Mock()), \
                     patch("shutil.disk_usage", return_value=Mock(free=49_999_999_999)):
                 work = root / "works/i/2"
                 status, xml = run(REQUEST, root, work)
