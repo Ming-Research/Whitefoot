@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.NumberStanding
 import Whitefoot.DescribeProof.ClauseReads.Invariants
 import Whitefoot.DescribeProof.Headers.Apart
 import Whitefoot.DescribeProof.Headers.Chain
@@ -27,7 +28,7 @@ def NamedInputs (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     R.stateAt src p = some st → R.Traced src s act (m :: prior) p a inputs →
     ActsTaken (R.setting src) st acts a b inputs out →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) b v →
-      (∃ A, HeldReferences.Alive (R.setting src) (st.applyAll acts) v b A) ∧ PlacesNamed (st.applyAll acts) v b
+      (∃ A, HeldReferences.AliveNumbers (st.applyAll acts) v b A) ∧ PlacesNamed (st.applyAll acts) v b
 
 theorem visits {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
     (h : StaticPremises w permits src env start received) (covered : StepStaysCovered)
