@@ -311,17 +311,15 @@ theorem second_propagation {x cond : Tree} {dc : DeclaredCall (R.setting src)}
       shape outcome decoded)
   · exact .inr ⟨current, _, decoded⟩
 
-/-- Shapes still needing the saved return slot or the assignment target
-walk. The decoder and the assignment refer to the actual operation. -/
+/-- Shapes still needing the saved return slot. The decoder refers to the
+actual operation. -/
 def HeldRemainder (R : Reader) (src : SourceProgram) (stmt cond : Tree) (r : Owned) : Prop :=
   (stmt.prod = "return_stmt" ∧ stmt.kids.filter (·.prod == "expr") = [cond]) ∨
   (propagated? stmt = some cond ∧
-    ∃ failed, (R.params src).outcome (R.source src) r = .ok (false, failed)) ∨
-  (stmt.prod = "set_stmt" ∧ propagated? stmt = none ∧ (∃ p, stmt.kids.find? (·.prod == "place") = some p) ∧
-    stmt.kids.find? (·.prod == "expr") = some cond)
+    ∃ failed, (R.params src).outcome (R.source src) r = .ok (false, failed))
 
-/-- Isolate just the return, failed propagation and assignment obligations
-of the held-operand row. -/
+/-- Isolate just the return and failed propagation obligations of the
+held-operand row. -/
 theorem second_routes {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     {targs : List String} {u : Store} {own : List RowEvent} {r : Owned}
     (h : DescribePremises w permits src env start received)
@@ -333,11 +331,13 @@ theorem second_routes {x cond : Tree} {dc : DeclaredCall (R.setting src)}
     (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
     (row : CallRow R src prior s f.readAct made earlier g strand store events ctl)
     (here : Here R src made earlier s g strand fn s0 initial inputs)
-    (kept : OthersKeep R src env made earlier) (writes : WritesTake R src env start made earlier)
+    (kept : OthersKeep R src env made earlier)
+    (expressions : ExpressionsTake R src env start made earlier) (writes : WritesTake R src env start made earlier)
     (ordinary : ∀ q, ctl = .goto q → q.caller = none)
     (phase : g.point.phase = afterPartMove)
     (listed : listStage? (R.params src) (R.source src) g.point.fn s0.stmt g.point.phase = none)
     (moved : partMove? (scopeAt fn g.point.pos) s0.stmt = some move)
+    (held : (none, move) ∈ heldRows (R.params src) (R.source src) fn g.point.pos)
     (plain : made.Plain)
     (called : RowCall move.stmt cond) (kids : RowKids x s0.stmt)
     (item : (rowExprs move.stmt).head? = some cond)
@@ -357,11 +357,13 @@ theorem second_routes {x cond : Tree} {dc : DeclaredCall (R.setting src)}
       ordinary phase listed moved plain kids passed item decl inside op typed spent with done | failed
     · exact .inl done
     · rw [passed] at failed
-      exact .inr (.inr (.inl failed))
+      exact .inr (.inr failed)
   | none =>
     rcases second_ordinary h covered formed free known parts so reads ready arrives row here kept writes
       ordinary phase listed moved plain called kids ret passed item decl inside op typed spent with done | assign
     · exact .inl done
-    · exact .inr (.inr (.inr ⟨assign.1, rfl, assign.2⟩))
+    · obtain ⟨kind, ⟨p, target⟩, rhs⟩ := assign
+      exact .inl (second_set_returns h covered formed free known parts so reads ready arrives row here kept
+        expressions writes ordinary phase moved held kids kind target rhs passed decl inside)
 
 end Kernel.DescribeProof.InPlaceCalls

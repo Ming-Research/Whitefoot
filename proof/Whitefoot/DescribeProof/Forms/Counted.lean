@@ -186,7 +186,7 @@ theorem names_declare {σ : StateSetting} {x root v ver : String} :
   rfl
 
 theorem for_takes (row : AtRow R src env entryStart m prior s f st0 strand fn ⟨name, pos, 0, none⟩ pi rd fuel written)
-    (kind : pi.stmt.prod = "for_stmt") {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (is : s0.stmt = pi.stmt)
+    (first : f.point.phase = 0) (kind : pi.stmt.prod = "for_stmt") {s0 : Tree} (stands : stmtAt fn.body pos = some s0) (is : s0.stmt = pi.stmt)
     {b lo hi : Tree} {x : String} (binding : pi.stmt.kids.find? (·.prod == "for_binding") = some b)
     (atoms : b.kids.filter (·.prod == "atom") = [lo, hi]) (binds : bindsIn pi.stmt 0 = [x])
     (inside : ∀ e ∈ [lo, hi], (f.point.pos, written (atomExpr e)) ∈ typedExprs fn)
@@ -260,13 +260,13 @@ theorem for_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       rw [atom_row isLo]
       intro stood
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads (inside lo List.mem_cons_self)
-        (by rw [row.whole rfl]; exact .plain) lower
+        (by rw [row.whole rfl first]; exact .plain) lower
         begun.along edgeLo stood (fun borrow => absurd (direct lo List.mem_cons_self) borrow) ?_
       intro h1 a1 out1 acc1 along1 _ stood value1
       rw [List.nil_append] at along1 stood value1
       rw [atom_row isHi] at stood ⊢
       refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads
-        (inside hi (List.mem_cons_of_mem _ List.mem_cons_self)) (by rw [row.whole rfl]; exact .plain) upper along1 edgeHi stood
+        (inside hi (List.mem_cons_of_mem _ List.mem_cons_self)) (by rw [row.whole rfl first]; exact .plain) upper along1 edgeHi stood
         (fun borrow => absurd (direct hi (List.mem_cons_of_mem _ List.mem_cons_self)) borrow) ?_
       intro h2 a2 out2 acc2 along2 walked stood value2
       have value1 := valued_kept row.laws walked (along_ edgeHi).1 (along_ edgeHi).2 rootlessHi

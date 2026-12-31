@@ -97,8 +97,9 @@ theorem continuing_routes {R : Reader} {src : SourceProgram}
       have recording := ExitHistory.recording (h.runsAt free (newest_reached (soFar_before so row.before).execution)).source
       exact second_operation_spent h here listed op moved kids member recording quiet
     rw [← here.named] at listed
-    rcases second_routes h covered formed free known parts so reads ready arrives row here others writes
-      ordinary phase listed moved plain called kids item decl inside op typed spent with done | remaining
+    have take := expressions R w permits src env start received h free made earlier (soFar_before so row.before)
+    rcases second_routes h covered formed free known parts so reads ready arrives row here others take writes
+      ordinary phase listed moved held plain called kids item decl inside op typed spent with done | remaining
     · exact .inl done
     · exact .inr ⟨ordinary, _, _, _, _, _, _, _, _, _, _, point, called, item, decl, inside, op, typed, form,
         .inl ⟨phase, move, moved, rfl, held, ⟨x, kids⟩, spent, remaining⟩⟩

@@ -142,14 +142,20 @@ theorem open_first (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     · rw [List.map_nil, List.append_nil, ← from_]
   exact ((List.map_congr_left same).trans (List.map_id' es)).symm
 
-/-- A statement that moves a part is read so at its second row. -/
-theorem open_second_read (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+/-- A statement that moves a part is read so at its second row, by what its
+first row reads with the held values in scope. -/
+theorem open_second_held (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
     (stands : stmtAt fn.body pt.pos = some s0) (second : pt.phase = afterPartMove)
     (listed : listStage? prm src pt.fn s0.stmt pt.phase = none) {m : PartMove}
     (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some m) :
-    ∃ pi rd fuel, OpenAt prm sp src fn pt s0 pi rd fuel m.written (m.held.map fun x => binderName x.1 pt.pos) ∧
+    ∃ pi, OpenAt prm sp src fn pt s0 pi
+        { actReads prm sp src fn pt with
+          names := m.names pt.pos ++ scopeAt fn pt.pos
+          exprTy := fun e => sp.exprTy fn pt.pos (m.written e) }
+        (s0.stmt.tokens.length * 4 + 8) m.written (m.held.map fun x => binderName x.1 pt.pos) ∧
       pi.stmt = m.stmt ∧ pi.scope = m.names pt.pos ++ scopeAt fn pt.pos ∧
-      statementRead prm src fn pt = some (m.stmt, m.names pt.pos ++ scopeAt fn pt.pos, fuel) := by
+      statementRead prm src fn pt =
+        some (m.stmt, m.names pt.pos ++ scopeAt fn pt.pos, s0.stmt.tokens.length * 4 + 8) := by
   obtain ⟨pi, info, stmt, scope, fuels, next⟩ := position_info stands
   have named : pt.fn = fn.name := (by simpa using List.find?_some fn_ : fn.name = pt.fn).symm
   have first : pt.phase ≠ 0 := by rw [second]; decide
@@ -169,11 +175,7 @@ theorem open_second_read (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some
     unfold symEdgesOf
     simp only [stands, ← named, listed, moved, zero, after, leaves, Bool.false_eq_true, ↓reduceIte]
     rfl
-  refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope },
-    { actReads prm sp src fn pt with
-      names := m.names pt.pos ++ scopeAt fn pt.pos
-      exprTy := fun e => sp.exprTy fn pt.pos (m.written e) },
-    s0.stmt.tokens.length * 4 + 8, {
+  refine ⟨{ pi with stmt := m.stmt, scope := m.names pt.pos ++ pi.scope }, {
     row := fun act => ?_
     edges := fun es eq _ => by rw [edges, eq]
     some_ := fun some_ none_ => some_ (by rw [edges, none_]; rfl)
@@ -196,6 +198,17 @@ theorem open_second_read (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some
     rw [stands]
     simp [SPt.of_plain caller, ← named, listed, moved]
   · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+
+/-- A statement that moves a part is read so at its second row. -/
+theorem open_second_read (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (second : pt.phase = afterPartMove)
+    (listed : listStage? prm src pt.fn s0.stmt pt.phase = none) {m : PartMove}
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = some m) :
+    ∃ pi rd fuel, OpenAt prm sp src fn pt s0 pi rd fuel m.written (m.held.map fun x => binderName x.1 pt.pos) ∧
+      pi.stmt = m.stmt ∧ pi.scope = m.names pt.pos ++ scopeAt fn pt.pos ∧
+      statementRead prm src fn pt = some (m.stmt, m.names pt.pos ++ scopeAt fn pt.pos, fuel) := by
+  obtain ⟨pi, opened⟩ := open_second_held (sp := sp) caller fn_ stands second listed moved
+  exact ⟨pi, _, _, opened⟩
 
 /-- A statement that moves a part is read so at its second row. -/
 theorem open_second (caller : pt.caller = none) (fn_ : src.fn? pt.fn = some fn)
