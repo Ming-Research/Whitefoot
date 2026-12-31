@@ -2815,6 +2815,10 @@ public import Whitefoot.QuerySites
 public import Whitefoot.StateProof.Header.CaptureAnswers
 public import Whitefoot.StateProof.Header.CapturePositions
 public import Whitefoot.StateProof.Header.VisitReads
+public import Whitefoot.StateProof.Header.FreeIndices
+public import Whitefoot.StateProof.Header.VisitValues
+public import Whitefoot.StateProof.Header.CarriedReads
+public import Whitefoot.StateProof.Header.RowPaths
 public import Whitefoot.QueryOperations
 public import Whitefoot.QueryOrigins
 public import Whitefoot.QueryAnswers

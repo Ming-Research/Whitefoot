@@ -202,7 +202,7 @@ theorem identity_position (read : Reading tc own b pr j heads E I h input) (A : 
     (hd : d ∈ ls) (m : Matches tc own (headerSummaries E h) j g.name d loc) {i : Sym}
     (hi : i ∈ loc.known.steps.flatMap StepR.syms) {x : String}
     (key : identityIn heads (headerSummaries E h) i = some x) :
-    ∃ k, (loc.known.steps.flatMap StepR.syms)[k]? = some i ∧
+    ∃ k : Nat, (loc.known.steps.flatMap StepR.syms)[k]? = some i ∧
       (h.indexPath g.name d.root d.path).subscripts[k]? = some x := by
   obtain ⟨_, ps, _, ⟨rest, eq⟩, spine, _, size, names⟩ := alignment read A mem req hr hd m
   have fixed := m.named

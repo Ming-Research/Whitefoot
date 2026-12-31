@@ -1,0 +1,331 @@
+module
+
+public import Whitefoot.StateProof.Header.VisitValues
+public import Whitefoot.DescribeProof.ClauseReads.Selected
+
+/-! # Values that stay with their paths between two visits
+
+A reference keeps its target and the integers of its path while the states
+between keep the nodes that name them. Every path and identity read later is
+carried from the visit that made it, not found again by its length or by the
+place it leads to. -/
+
+@[expose] public section
+
+
+namespace Kernel.HeaderPaths
+
+open StateProof StateProof.Growing StateProof.Extend StateProof.HeaderArrived StateProof.HeaderSummary
+  StateProof.SavedPaths
+
+variable {σ : StateSetting} {T : Type} {E I S : State σ} {u v : SValuation} {val next : Valuation}
+  {heads : Nat → Option String} {name : String}
+
+/-- `I` under `v` and `S` under `u` share the nodes of `E` and their contents. -/
+structure Between (E I S : State σ) (v u : SValuation) : Prop where
+  wf : E.WellFormed = true
+  before : I.WellFormed = true
+  after : S.WellFormed = true
+  nodesBefore : ∀ n ∈ E.nodes, n ∈ I.nodes
+  nodesAfter : ∀ n ∈ E.nodes, n ∈ S.nodes
+  formalBefore : ∀ x, I.formal? x = E.formal? x
+  formalAfter : ∀ x, S.formal? x = E.formal? x
+  keeps : KeepsInputs E v u
+
+/-- A state keeps what it has into one that adds nodes to it. -/
+theorem Between.grown (wf : I.WellFormed = true) (after : S.WellFormed = true) (nodes : ∀ n ∈ I.nodes, n ∈ S.nodes)
+    (formal : ∀ x, S.formal? x = I.formal? x) (keeps : KeepsInputs I v u) : Between I I S v u :=
+  ⟨wf, wf, after, fun _ mem => mem, nodes, fun _ => rfl, formal, keeps⟩
+
+namespace Between
+
+variable (B : Between E I S v u)
+include B
+
+theorem content {y : String} (has : E.has y = true) :
+    contentIn (evalAll σ u S) y = contentIn (evalAll σ v I) y :=
+  ClauseReads.content_shared B.wf B.before B.after B.nodesBefore B.nodesAfter B.keeps has
+
+theorem index {y : String} (has : E.has y = true) :
+    contentIndex (evalAll σ u S) y = contentIndex (evalAll σ v I) y := by
+  unfold contentIndex contentValue
+  rw [B.content has]
+
+/-- A reference with the version it had selects the target it had. -/
+theorem picks {ver : String} {t : RefTarget} (atE : E.rootVer name = some ver) (atI : I.rootVer name = some ver)
+    (atS : S.rootVer name = some ver)
+    (holds : ∀ t ∈ E.targetsOf E.nodes.length ver, u.holds t.cond = v.holds t.cond)
+    (picked : Picks I v name t) :
+    Picks S u name t ∧ TargetOk E t := by
+  obtain ⟨x, root, one⟩ := picked
+  obtain rfl := Option.some.inj (atI.symm.trans root)
+  have has : E.has x = true := has_of_isVer (wf_rootVer B.wf (name, x) (mem_of_lookup _ atE))
+  have inI := ClauseReads.targets_in B.wf B.before B.nodesBefore has
+  have inS := ClauseReads.targets_in B.wf B.after B.nodesAfter has
+  have ok := targetsOf_ok (wellFormed_iff.1 B.wf) E.nodes.length x
+  rw [inI] at one
+  have mem : t ∈ E.targetsOf E.nodes.length x := (List.mem_filter.1 (one ▸ List.mem_singleton_self t)).1
+  refine ⟨⟨x, atS, ?_⟩, ok t mem⟩
+  rw [inS]
+  refine (List.filter_congr fun c hc => ?_).trans one
+  have choice : choiceHolds (evalAll σ u S) c.choice = choiceHolds (evalAll σ v I) c.choice := by
+    cases hk : c.choice with
+    | none => rfl
+    | some k =>
+      have hm : E.has k = true := (ok c hc).operands k (List.mem_append_right _ (by
+        rw [hk]
+        exact List.mem_singleton.2 rfl))
+      show (contentIn (evalAll σ u S) k).isSome = (contentIn (evalAll σ v I) k).isSome
+      rw [B.content hm]
+  unfold RefTarget.selected
+  rw [holds c hc, choice]
+
+/-- An identity of a summary the shared state has is the same in both. -/
+theorem identity {l : Nat} {g head : String} {root : SRoot} {tags : List StepTag} {e : Nat}
+    (known : heads l = some head) (has : E.has (headSummary head g) = true) {S' : State σ}
+    (wf : S'.WellFormed = true) (nodes : ∀ n ∈ E.nodes, n ∈ S'.nodes) (formal : ∀ x, S'.formal? x = E.formal? x) :
+    identityIn heads S' (.header l g root tags e) = identityIn heads E (.header l g root tags e) := by
+  have summary : S'.summaryOf (headSummary head g) = E.summaryOf (headSummary head g) := by
+    unfold State.summaryOf
+    rw [node?_cases B.wf wf nodes (.inl has)]
+  have rooted : ∀ x, root.isRootOf S' x = root.isRootOf E x := fun x => isRootOf_same (formal x) root
+  unfold identityIn
+  simp only [known, summary, rooted]
+  split
+  · rfl
+  · split
+    · next x one =>
+      have found := List.mem_eraseDups.1 (one.symm ▸ List.mem_singleton_self x)
+      obtain ⟨t, ht, named⟩ := List.mem_filterMap.1 found
+      have inside : x ∈ t.path.subscripts := by
+        split at named
+        · unfold RefTarget.identity at named
+          split at named
+          · split at named
+            · next k last =>
+              cases named
+              exact List.mem_filterMap.2 ⟨.index _, List.mem_of_mem_take (List.mem_of_getLast? last), rfl⟩
+            · cases named
+          · cases named
+        · cases named
+      have there : E.has x = true := by
+        unfold State.summaryOf at ht
+        split at ht
+        · next n ts ty node =>
+          have mem := (node?_mem node).1
+          have targets : E.targetsOf E.nodes.length n = ts := ReadKey.targetsOf_node B.wf mem
+          exact (targetsOf_ok (wellFormed_iff.1 B.wf) E.nodes.length n t (targets.symm ▸ ht)).path x inside
+        · cases ht
+      have val : S'.isVal x = E.isVal x := by
+        unfold State.isVal
+        rw [node?_cases B.wf wf nodes (.inl there)]
+      rw [val]
+    · rfl
+
+/-- The index an identity names is a node of the shared state. -/
+theorem identity_has {l : Nat} {g : String} {root : SRoot} {tags : List StepTag} {e : Nat} {x : String}
+    (key : identityIn heads E (.header l g root tags e) = some x) : E.has x = true := by
+  unfold identityIn at key
+  split at key
+  · cases key
+  · split at key
+    · cases key
+    · split at key
+      · split at key
+        · next yes =>
+          cases key
+          exact has_of_isVal yes
+        · cases key
+      · cases key
+
+end Between
+
+/-- The state's one target of a reference has the root of the tracked location
+and the integers of its known steps. -/
+def Aligned (S : State σ) (u : SValuation) (val : Valuation) (name : String) (L : Loc T) : Prop :=
+  ∃ t, Picks S u name t ∧ L.known.root.isRootOf S t.root = true ∧ Positions S u t L.known.steps val
+
+theorem Aligned.moved (B : Between E I S v u) {ver : String} (atE : E.rootVer name = some ver)
+    (atI : I.rootVer name = some ver) (atS : S.rootVer name = some ver)
+    (holds : ∀ t ∈ E.targetsOf E.nodes.length ver, u.holds t.cond = v.holds t.cond) {L L' : Loc T}
+    (root : L'.known.root = L.known.root) (steps : L'.known.steps <+: L.known.steps)
+    (values : ∀ i ∈ L'.known.steps.flatMap StepR.syms, next i = val i)
+    (here : Aligned I v val name L) : Aligned S u next name L' := by
+  obtain ⟨t, picked, rooted, reads⟩ := here
+  obtain ⟨now, ok⟩ := B.picks atE atI atS holds picked
+  refine ⟨t, now, ?_, ?_⟩
+  · rw [root, isRootOf_same ((B.formalAfter _).trans (B.formalBefore _).symm)]
+    exact rooted
+  · intro k y i atY atI
+    rw [B.index (ok.path y (List.mem_of_getElem? atY)), values i (List.mem_of_getElem? atI)]
+    exact reads.shorter steps k y i atY atI
+
+/-- What the state's valuation and the ownership side's have in common at one
+point of an activation: the path of each reference in use, the integer at each
+identity of the visits still in force, and the references saved there. -/
+structure Carried (heads : Nat → Option String) (S : State σ) (u : SValuation) (val : Valuation)
+    (hs : List (Holder T)) (tracks : Holder T → Loc T → Prop) (Known : Sym → Prop)
+    (saved : Nat → String → Option Held) : Prop where
+  paths : ∀ g ∈ hs, g.invalid = none → ∀ L, tracks g L → Aligned S u val g.name L
+  named : ∀ i, Known i → ∃ l g root tags e head, i = .header l g root tags e ∧ heads l = some head ∧
+    S.has (headSummary head g) = true
+  reads : ∀ i, Known i → ∀ x, identityIn heads S i = some x →
+    contentIndex (evalAll σ u S) x = some (Int.ofNat (val i))
+  ranges : ∀ l g head y, heads l = some head → saved l g = some y →
+    S.has (headSummary head g) = true ∧ contentIn (evalAll σ u S) (headSummary head g) = some y
+
+/-- The identities of visits a state keeps have the integers they had. -/
+theorem Carried.kept_reads {hs : List (Holder T)} {tracks : Holder T → Loc T → Prop} {Known : Sym → Prop}
+    {saved : Nat → String → Option Held} (c : Carried heads I v val hs tracks Known saved)
+    (B : Between E I S v u) {i : Sym} (known : Known i)
+    (there : ∀ l g root tags e head, i = .header l g root tags e → heads l = some head →
+      E.has (headSummary head g) = true) (same : next i = val i) {x : String}
+    (key : identityIn heads S i = some x) : contentIndex (evalAll σ u S) x = some (Int.ofNat (next i)) := by
+  obtain ⟨l, g, root, tags, e, head, rfl, loop, _⟩ := c.named i known
+  have has := there l g root tags e head rfl loop
+  rw [B.identity loop has B.after B.nodesAfter B.formalAfter] at key
+  rw [B.index (B.identity_has key), same]
+  refine c.reads _ known x ?_
+  rw [B.identity loop has B.before B.nodesBefore B.formalBefore]
+  exact key
+
+/-- A step inside the activation that adds nodes keeps every visit in force. -/
+theorem Carried.grown {hs hs' : List (Holder T)} {tracks tracks' : Holder T → Loc T → Prop} {Known : Sym → Prop}
+    {saved : Nat → String → Option Held} (c : Carried heads I v val hs tracks Known saved)
+    (B : Between I I S v u) (same : ∀ i, Known i → next i = val i)
+    (paths : ∀ g ∈ hs', g.invalid = none → ∀ L, tracks' g L → Aligned S u next g.name L) :
+    Carried heads S u next hs' tracks' Known saved := by
+  refine ⟨paths, ?_, ?_, ?_⟩
+  · intro i known
+    obtain ⟨l, g, root, tags, e, head, eq, loop, has⟩ := c.named i known
+    exact ⟨l, g, root, tags, e, head, eq, loop, has_of_sub B.nodesAfter has⟩
+  · intro i known x key
+    refine c.kept_reads B known ?_ (same i known) key
+    intro l g root tags e head eq loop
+    obtain ⟨l', g', root', tags', e', head', eq', loop', has⟩ := c.named i known
+    cases eq.symm.trans eq'
+    cases Option.some.inj (loop.symm.trans loop')
+    exact has
+  · intro l g head y loop stored
+    obtain ⟨has, content⟩ := c.ranges l g head y loop stored
+    exact ⟨has_of_sub B.nodesAfter has, (B.content has).trans content⟩
+
+section Visit
+
+variable [DecidableEq T] {tc : TypeCells T} {own : σ.Ty → Option T} {b : Body T} {pr : Nat → Query T → Bool}
+  {j : Nat} {input : AState T} {h : HeaderInfo} {nexts : List (State σ)} {a0 a : ArrivalAt σ} {v0 : SValuation}
+
+/-- What stays known after a visit of the header `j`: its own locations'
+symbols, and those of the visits the state entering the loop has. -/
+def AfterVisit (heads : Nat → Option String) (E : State σ) (b : Body T) (j : Nat) (input : AState T)
+    (Known : Sym → Prop) (i : Sym) : Prop :=
+  HeaderSyms b j input i ∨ Known i ∧ ∀ l g root tags e head, i = .header l g root tags e → heads l = some head →
+    l ≠ j ∧ E.has (headSummary head g) = true
+
+/-- The references saved after a visit: the summary of each holder the header
+describes, and those of the visits before the loop. -/
+noncomputable def savedAfter (heads : Nat → Option String) (E : State σ) (b : Body T) (j : Nat) (input : AState T)
+    (act : ActId) (s : Store) (saved : Nat → String → Option Held) (l : Nat) (g : String) : Option Held :=
+  open Classical in
+  if l = j then
+    if ∃ x ∈ input.holders, required (reboundAt b j) x = true ∧ x.name = g then s.get? (Place.binding act g) else none
+  else if ∃ head, heads l = some head ∧ E.has (headSummary head g) = true then saved l g else none
+
+/-- One visit of a header. The state's valuation is chosen here, before any
+question about the header is asked. -/
+theorem Carried.visited {act : ActId} {hs : List (Holder T)} {before tracks : Holder T → Loc T → Prop}
+    {Known : Sym → Prop} {saved : Nat → String → Option Held}
+    (c : Carried heads I v val hs before Known saved)
+    (read : Reading tc own b pr j heads E I h input)
+    (A : Arrived E I h nexts a0 a v0 v (h.atArrival E I a v (h.indexValues I v)))
+    (ha : ArrivesAtHeader σ E h nexts I a v)
+    (from_ : SummaryFrom σ E I h v (h.atArrival E I a v (h.indexValues I v)) a)
+    (one : Distinct (headerSummaries E h) b j input)
+    (nodes : ∀ n ∈ E.nodes, n ∈ I.nodes)
+    (chosen : ∀ g ∈ input.holders, g.invalid = none → ∃ L ∈ g.targets, tracks g L)
+    (selects : ∀ g ∈ input.holders, required (reboundAt b j) g = true → ∀ L, tracks g L →
+      Selects tc own j E I h v (h.atArrival E I a v (h.indexValues I v)) next g L)
+    (others : ∀ u, HeaderInputs σ E h a v u → Between E I (headerSummaries E h) v u →
+      ∀ g ∈ input.holders, g.invalid = none → g.name ∉ reboundAt b j → ∀ L, tracks g L →
+        Aligned (headerSummaries E h) u next g.name L)
+    (placed : ∀ g ∈ input.holders, required (reboundAt b j) g = true → a.place g.name = some (Place.binding act g.name))
+    (fits : ∀ i, HeaderSyms b j input i →
+      inTypeRange σ (.owned (.int 64 false (Int.ofNat (next i)))) (σ.int 64 false) = true)
+    (older : ∀ i, Known i → (∀ g root tags e, i ≠ .header j g root tags e) → next i = val i) :
+    ∃ u, CoversUnder σ (headerSummaries E h) a u ∧ HeaderInputs σ E h a v u ∧ SummaryFrom σ E I h v u a ∧
+      Carried heads (headerSummaries E h) u next input.holders tracks (AfterVisit heads E b j input Known)
+        (savedAfter heads E b j input act a.store saved) := by
+  obtain ⟨ix, keeps, values⟩ := visit_values read A one
+    (fun g mem req => by
+      have valid : g.invalid = none := by
+        simpa using (Bool.and_eq_true_iff.1 req).1
+      obtain ⟨L, hL, track⟩ := chosen g mem valid
+      exact ⟨L, hL, selects g mem req L track⟩) fits
+  obtain ⟨cover, inputs, summary⟩ := free_covered A ix keeps ha from_
+  have B : Between E I (headerSummaries E h) v (h.atArrival E I a v ix) :=
+    ⟨A.wf, A.shares.wf, A.wfS, nodes, A.sub, formal_known A.wf A.shares.wf A.shares.known,
+      formal_known A.wf A.wfS A.knownS, inputs.1⟩
+  have described : ∀ {g : Holder T}, g ∈ input.holders → required (reboundAt b j) g = true →
+      (headerSummaries E h).has (headSummary h.name g.name) = true := by
+    intro g mem req
+    obtain ⟨ls, hr⟩ := entry read.present mem req
+    obtain ⟨_, _, D⟩ := (summariesShape A.ok).done _ _ hr
+    exact has_of_node? (x := h.summaryName g.name) D.value
+  refine ⟨h.atArrival E I a v ix, cover, inputs, summary, ?_, ?_, ?_, ?_⟩
+  · intro g mem valid L track
+    by_cases bound : g.name ∈ reboundAt b j
+    · have req : required (reboundAt b j) g = true := by
+        simp [required, valid, List.contains_iff_mem.2 bound]
+      exact selects_picks A keeps (selects g mem req L track)
+    · exact others _ inputs B g mem valid bound L track
+  · intro i known
+    rcases known with syms | ⟨known, outer⟩
+    · obtain ⟨g, mem, req, l, hl, inL⟩ := syms
+      rw [← one.fixed g mem req l hl] at inL
+      obtain ⟨n, e, _, rfl⟩ := headerSteps_tags _ _ _ inL
+      exact ⟨j, g.name, l.known.root, _, e, h.name, rfl, read.head, described mem req⟩
+    · obtain ⟨l, g, root, tags, e, head, eq, loop, _⟩ := c.named i known
+      exact ⟨l, g, root, tags, e, head, eq, loop, has_of_sub A.sub (outer l g root tags e head eq loop).2⟩
+  · intro i known x key
+    rcases known with syms | ⟨known, outer⟩
+    · exact values i syms x key
+    · refine c.kept_reads B known (fun l g root tags e head eq loop => (outer l g root tags e head eq loop).2) ?_ key
+      refine older i known fun g root tags e eq => ?_
+      exact (outer j g root tags e h.name eq read.head).1 rfl
+  · intro l g head y loop stored
+    unfold savedAfter at stored
+    split at stored
+    · next here =>
+      subst here
+      obtain rfl := Option.some.inj (read.head.symm.trans loop)
+      split at stored
+      · next found =>
+        obtain ⟨x, mem, req, rfl⟩ := found
+        refine ⟨described mem req, ?_⟩
+        obtain ⟨ls, hr⟩ := entry read.present mem req
+        obtain ⟨p, held, hp, hg, content⟩ := summary_stored summary.1 hr
+        obtain rfl := Option.some.inj ((placed x mem req).symm.trans hp)
+        rw [stored] at hg
+        exact hg ▸ content
+      · cases stored
+    · split at stored
+      · next found =>
+        obtain ⟨head', loop', has⟩ := found
+        obtain rfl := Option.some.inj (loop.symm.trans loop')
+        obtain ⟨_, content⟩ := c.ranges l g head y loop stored
+        exact ⟨has_of_sub A.sub has, (B.content has).trans content⟩
+      · cases stored
+
+/-- A reference the loop does not bind again keeps its target at the header. -/
+theorem Aligned.around {ver : String} (inputs : HeaderInputs σ E h a v u) (B : Between E I (headerSummaries E h) v u)
+    (atE : E.rootVer name = some ver) (atI : I.rootVer name = some ver)
+    (atS : (headerSummaries E h).rootVer name = some ver) {L L' : Loc T} (root : L'.known.root = L.known.root)
+    (steps : L'.known.steps <+: L.known.steps) (values : ∀ i ∈ L'.known.steps.flatMap StepR.syms, next i = val i)
+    (here : Aligned I v val name L) : Aligned (headerSummaries E h) u next name L' :=
+  here.moved B atE atI atS (fun t _ => holds_of_took t.cond fun c _ => by rw [inputs.2.1]) root steps values
+
+end Visit
+
+#print axioms Carried.visited
+
+end Kernel.HeaderPaths
