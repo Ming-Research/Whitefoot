@@ -27,28 +27,30 @@ jobs:
             jq -c 'del(.. | .tasks?)' out | head -c 1500
             head -c 1500 err
           done
-          for g in value 4_u64; do
-            mkdir -p ../w; cat > ../w/w.wf <<WF
-          alias ExitStatus = std::process::ExitStatus;
-          alias exit_status = std::process::exit_status;
-
-          fn raised(value: u64) -> result: u64 pure contract {
-            requires 1_u64 <= $g;
-            ensures 4_u64 <= result;
-          } {
-            let current = value;
-            if current < 4_u64 {
-              set current = ior(current, 4_u64);
-            }
-            return current;
+          mkdir -p ../w
+          witness() {
+            printf 'alias ExitStatus = std::process::ExitStatus;\nalias exit_status = std::process::exit_status;\n\nfn raised(value: u64) -> result: u64 pure contract {\n  requires 1_u64 <= value;\n  ensures %s <= result;\n} {\n  let current = value;\n%b  return current;\n}\n\nfn main() -> status: ExitStatus pure {\n  let seen = raised(value: 1_u64);\n  return exit_status(code: 0_u8);\n}\n' "$1" "$2" > ../w/w.wf
+            echo "@@ witness $1"; "$compiler" --check ../w/w.wf 2>&1 | head -c 900 || true
           }
-
-          fn main() -> status: ExitStatus pure {
-            let seen = raised(value: 1_u64);
-            return exit_status(code: 0_u8);
-          }
-          WF
-            echo "@@ join witness, requires 1 <= $g"; "$compiler" --check ../w/w.wf 2>&1 | head -c 700
-          done
+          one='  if current < 4_u64 {\n    set current = ishl(current, 2_u32);\n  }\n'
+          two='  if current < 16_u64 {\n    set current = ishl(current, 4_u32);\n  }\n  if current < 64_u64 {\n    set current = ishl(current, 2_u32);\n  }\n'
+          witness 4_u64 "$one"
+          witness 64_u64 "$two"
           cp -r . ../before
           "$compiler" --graph modules.wfg --format && diff -r ../before . | head -c 6000 && echo formatted
+      - name: Check the driver
+        if: always()
+        run: |
+          compiler/target/gate/whitefootc --check tests/programs/extended_float/driver.wf 2>&1 | head -c 4000
+          cp tests/programs/extended_float/driver.wf "$RUNNER_TEMP/driver.wf"
+          compiler/target/gate/whitefootc --format tests/programs/extended_float/driver.wf && git diff | head -c 4000
+      - name: Compare the oracle with C
+        if: always()
+        run: |
+          d="$RUNNER_TEMP/families"; mkdir "$d"
+          python3 -I -B tests/programs/extended_float/reference.py generate "$d"
+          clang -std=gnu11 -O1 -Wall -Wextra -Werror tests/programs/extended_float/long_double.c -lm -o "$d/long_double"
+          for f in arithmetic integers reads redis special timeouts writes; do
+            "$d/long_double" < "$d/$f.in" > "$d/$f.c" || echo "exit $?"
+            cmp "$d/$f.out" "$d/$f.c" && echo "$f same" || { paste -d'|' "$d/$f.in" "$d/$f.out" "$d/$f.c" | cut -c1-20000 | awk -F'|' '$2 != $3 {n++; if (n < 6) print substr($1,1,150) " | " substr($2,1,80) " | " substr($3,1,80)} END {print n " differ"}'; }
+          done

@@ -390,9 +390,7 @@ fn decimal_binary<const capacity: u64>(decimal: &Decimal<capacity>) -> result: B
     let change = cvt::<u32, i64>(shift);
     set exponent = exponent - change;
   }
-  invariant leading: 1_u8 <= decimal^.digits[0_u64] {
-    use leading_nonzero(0_u64);
-  }
+  invariant leading: 1_u8 <= decimal^.digits[0_u64];
   let first = decimal_multiply::<capacity>(decimal: decimal, multiplier: 1152921504606846976_u64);
   invariant first_floor: 72057594037927936_u64 <= first;
   let second = decimal_multiply::<capacity>(decimal: decimal, multiplier: 1152921504606846976_u64);
