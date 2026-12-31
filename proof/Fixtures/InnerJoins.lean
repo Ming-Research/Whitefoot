@@ -7,7 +7,8 @@ import Whitefoot.SiteViewsFormed
 /-! # The join of a site inside a member [PAR-1, PAR-4, WAIT-2]
 
 A join of an operation reads and writes the original cell whether or not a member
-of its site contributed. For the member the site lies in, that is an access of its
+of its site contributed, and a mark's reads the members' copies, which stand for the
+cell. For the member the site lies in, that is an access of its
 own, made wherever the member reaches the site, and not only under the condition
 of the statement that contributes. Each program below names the sites derived for
 it and is run with every choice of the outer and the inner sites under three
@@ -121,6 +122,14 @@ def marks : Case :=
     lines := summing 1 (inner "j" ["      if i == 0_u64 {", "        set s = 7_u64;", "      }"]),
     sites := [outerLoop, ([1, 0, 0], 1, .loop)], watch := sum 7, copies := 1 }
 
+/-- The outer iteration zero writes `s` by a statement and marks it inside. The
+other iteration's inner join would read copies that stand for `s`. -/
+def marksBeside : Case :=
+  { name := "an inner mark beside another write of the cell",
+    lines := summing 1 (["    if i == 0_u64 {", "      set s = 9_u64;", "    }"] ++
+      inner "j" ["      if i == 0_u64 {", "        set s = 7_u64;", "      }"]),
+    sites := [outerLoop], watch := sum 7 }
+
 /-- What the inner members add comes to nothing, and the join still combines. -/
 def cancels : Case :=
   { name := "inner contributions that cancel",
@@ -129,7 +138,7 @@ def cancels : Case :=
     sites := [outerLoop, ([1, 0, 0], 1, .loop)], watch := sum 3, copies := 2 }
 
 def cases : List Case := [neverAdds, addsOnce, resets, oneAdds, ownCell, branchHolds, alone, besideWrite, twoLoops,
-  innerRun, resetRun, marks, cancels]
+  innerRun, resetRun, marks, marksBeside, cancels]
 
 /-- A successful check ends at a machine without a solo successor.
 Running out of fuel supplies no evidence. -/
@@ -489,23 +498,39 @@ def uncoveredReads (c : Started SiteCode) (env : Env) (steps : List Turn) : List
 
 /-- A join reads the copy of each inner member, also of a mark that none of them
 made. Each read stands for one of the cell and is covered as one. -/
-def readsOf (c : Case) : Option (List Bool) := do
-  let started : Started SiteCode := ⟨c.program.code, {}, EntryStart.formed_empty⟩
+def readsOf (c : Case) (sites : List SourceSite) : Option (List Bool) := do
+  let started : Started SiteCode := ⟨⟨codeOf c.program.source, sites⟩, {}, EntryStart.formed_empty⟩
   let steps ← traceOf started (fun _ _ => 0) fuel (Machine.start started)
   return uncoveredReads started taking.unordered steps
 
+/-- The site with no mark recorded of the joins inside it. -/
+def unmarked (s : SourceSite) : SourceSite :=
+  { s with inner := s.inner.map fun x => { x with joins := x.joins.filter (·.2.isSome) } }
+
 #eval show IO Unit from do
   for c in [oneAdds, marks] do
-    let reads := readsOf c
+    let reads := readsOf c c.program.code.sites
     unless reads.any fun l => 4 ≤ l.length && l.all (!·) do
       throw <| IO.userError s!"{c.name}: uncovered reads of the copies {reads}"
+  let reads := readsOf marks (marks.program.code.sites.map unmarked)
+  unless reads == some [false, false, true, true] do
+    throw <| IO.userError s!"uncovered reads without the marks' joins {reads}"
+
+-- Counted by the operations alone, the inner site of `marksBeside` is permitted too.
+#eval show IO Unit from do
+  let p := marksBeside.program
+  let layers := marksBeside.granted [loopAt [1], loopAt [1, 0, 1] [iteration]]
+  let permitted := fun (l : List SourceSite) => l.all (sitePermitted p.code.base.params p.source)
+  unless permitted (layers.map unmarked) && !permitted layers do
+    throw <| IO.userError "the join of a mark is not what bars the inner site"
 
 /-! ## What is told of a join, and other readings of it -/
 
 /-- What the strand of a member does to the target of each cell of an inner site
 at its join, beside what the reading tells of the join: the kind of each access
-of the target, and whether each told access writes. -/
-def joinMade (c : SiteCode) (t : Turn) : Option (List (Bool × List Bool × List Bool)) := do
+of the target, how many reads it makes of the members' copies, and whether each told
+access writes. -/
+def joinMade (c : SiteCode) (t : Turn) : Option (List (Bool × List Bool × Nat × List Bool)) := do
   let st ← t.pre.strand? t.who
   let .joining ids cls _ := st.mode | none
   guard (st.pending.isEmpty && !ids.isEmpty)
@@ -517,31 +542,33 @@ def joinMade (c : SiteCode) (t : Turn) : Option (List (Bool × List Bool × List
     let target := cl.cell.redirectBy st.reach.redirect
     let made := (stepAccesses t.pre t.post).filterMap fun (s, a) =>
       if s == t.who && a.place == target then some a.writes else none
+    let copies := (stepAccesses t.pre t.post).countP fun (s, a) => s == t.who && a.kind == .read &&
+      !a.place.outsideCopies && a.place != target && (t.pre.asCell a).place == cl.cell
     let told := (x.joinAccesses site.first).filterMap fun a =>
       if a.place.any (·.place.root == .binding d.root) then some a.use.writes else none
     let operation := match cl.family with
       | .op .. => true
       | .mark _ => false
-    (operation, made, told)
+    (operation, made, copies, told)
 
-def joinsMade (c : SiteCode) (steps : List Turn) : List (Bool × List Bool × List Bool) :=
+def joinsMade (c : SiteCode) (steps : List Turn) : List (Bool × List Bool × Nat × List Bool) :=
   steps.flatMap fun t => (joinMade c t).getD []
 
-def Case.joins (c : Case) : Option (List (Bool × List Bool × List Bool)) := do
+def Case.joins (c : Case) : Option (List (Bool × List Bool × Nat × List Bool)) := do
   let code := c.program.code
   let started : Started SiteCode := ⟨code, {}, EntryStart.formed_empty⟩
   return joinsMade code (← traceOf started (fun _ _ => 0) fuel (Machine.start started))
 
-/-- One read and one write of the target, both told. -/
-def combined : Bool × List Bool × List Bool := (true, [false, true], [false, true])
+/-- One read and one write of the target, both told, and a read of each copy. -/
+def combined : Bool × List Bool × Nat × List Bool := (true, [false, true], 2, [false, true])
 
 #eval show IO Unit from do
   for c in [addsOnce, oneAdds, cancels, ownCell, innerRun] do
     unless c.joins == some [combined, combined] do throw <| IO.userError s!"{c.name}: joins {c.joins}"
   -- The one join of `branchHolds` is in the outer iteration that reaches it.
   unless branchHolds.joins == some [combined] do throw <| IO.userError s!"one branch: joins {branchHolds.joins}"
-  -- The marking statement is told at the launch, and no access is told of the join itself.
-  unless marks.joins == some [(false, [true], []), (false, [], [])] do
+  -- A read is told of the join itself, for the copies. The marking statement is told at the launch.
+  unless marks.joins == some [(false, [true], 2, [false]), (false, [], 2, [false])] do
     throw <| IO.userError s!"marks: joins {marks.joins}"
 
 /-- Whether the judgment permits a site with each access its members tell changed. -/
@@ -567,7 +594,7 @@ def ofRoot (r : String) (a : FootAccess SitePlace) : Bool := a.place.any (·.pla
 -- The inner row does not make the outer iteration's other write an accumulation.
 #eval show IO Unit from do
   let some s := (resets.granted [loopAt [1], loopAt [1, 0, 1] [iteration]]).head? | throw <| IO.userError "no loop"
-  let some (_, key) := (s.inner.flatMap (·.joins)).head? | throw <| IO.userError "no join recorded"
+  let some (_, some key) := (s.inner.flatMap (·.joins)).head? | throw <| IO.userError "no join recorded"
   let r := binderName "s" [0]
   let accumulated := fun a : FootAccess SitePlace =>
     if ofRoot r a then { a with use := if a.use.writes then .opWrite 0 key true true else .cellRead 0 true } else a

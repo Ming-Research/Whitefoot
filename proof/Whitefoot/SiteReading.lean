@@ -124,14 +124,13 @@ structure WriteAnalysis where
 
 /-- A site granted inside a member, as the reading of that member takes it:
 where its first statement stands, the members it lies in, the outermost first,
-its own members, and the cells its join combines by an operation, each with the
-row's key (`CellBy.key`). A mark's cells are left out: its join writes the target
-only where some member marked its copy, and the marking statement is told. -/
+its own members, and the cells its join combines, each with the row's key
+(`CellBy.key`) where that is by an operation, and with none where it is by a mark. -/
 structure InnerSite where
   first : SPos
   outer : List SoloMember := []
   members : List SoloMember := []
-  joins : List (String × String) := []
+  joins : List (String × Option String) := []
   deriving DecidableEq, Repr
 
 /-- The whole path that leads to each member of the site. -/
@@ -302,19 +301,24 @@ def access (p : SPos) (u : Use) (q : ResolvedPlace) : FootAccess SitePlace :=
     place := some (if (c.cellOf q).isSome then c.name p { q with place := ⟨q.place.root, []⟩, offsets := [], current := none } else c.name p q),
     own := c.isOwn q }
 
-/-- The read and the write of the binding `r` that the join of the site `s`,
-inside the member, makes by the row `key`, whether or not a member of that site
-contributed [WAIT-2]. The place is compared where the site's first statement
-begins and in the members the site lies in: a run's first statement is also the
-region of the run's own first member, which `pathAt` would name. Where the
-member's own site accumulates `r` too, the join combines the member's copy by
-the inner row. [PAR-1] does not list these accesses, so the reading permits less
-than its text can be read to permit. -/
-def joinAccess (s : InnerSite) (r key : String) : List (FootAccess SitePlace) :=
+/-- What the join of the site `s`, inside the member, accesses of the binding `r`,
+whether or not a member of that site contributed [WAIT-2]. By the row `key` it
+reads and writes the binding. A mark's join reads the copies of its members, each
+of which stands for the binding, and is told that read alone: it writes only where
+some member marked its copy, and the marking statement is told. The place is
+compared where the site's first statement begins and in the members the site lies
+in: a run's first statement is also the region of the run's own first member, which
+`pathAt` would name. Where the member's own site accumulates `r` too, the join
+combines the member's copy by the inner row. [PAR-1] does not list these accesses,
+so the reading permits less than its text can be read to permit. -/
+def joinAccess (s : InnerSite) (r : String) (key : Option String) : List (FootAccess SitePlace) :=
   let q : ResolvedPlace := { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
   let place := some { c.name s.first q with path := s.outer }
-  [{ use := ((c.cellOf q).map fun i => Use.cellRead i true).getD .read, place, own := c.isOwn q },
-    { use := ((c.cellOf q).map fun i => Use.opWrite i key true true).getD .write, place, own := c.isOwn q }]
+  { use := ((c.cellOf q).map fun i => Use.cellRead i true).getD .read, place, own := c.isOwn q } ::
+    match key with
+    | some key =>
+      [{ use := ((c.cellOf q).map fun i => Use.opWrite i key true true).getD .write, place, own := c.isOwn q }]
+    | none => []
 
 /-- The accesses that the joins of the sites launched at a position make. -/
 def joinAccesses (p : SPos) : List (FootAccess SitePlace) :=

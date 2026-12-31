@@ -7,10 +7,10 @@ public import Whitefoot.SiteNesting
 # What is told of the join of a site inside a member [PAR-1, WAIT-2]
 
 Where a derived site is launched in a member of another, the statement the member
-executes until the join is told the read and the write that the join makes of each
-scalar cell it combines by an operation (`joined_listed`). It is told whether or
-not a member of the inner site contributed. A mark's join is told no access of its
-own: only a member that marked its copy makes it write.
+executes until the join is told an access of each scalar cell that the join
+combines, whether or not a member of the inner site contributed (`joined_listed`):
+a write where that is by an operation, and a read where it is by a mark, whose join
+writes only where a member marked its copy.
 -/
 
 @[expose] public section
@@ -59,31 +59,41 @@ theorem SiteCode.touches_launch {c : SiteCode} {f : SourceFn} {pt : SourcePt} {s
 def MemberCtx.joinPlace (x : MemberCtx) (s : SourceSite) (r : String) : SitePlace :=
   { x.name s.first { place := ⟨.binding r, []⟩, ty := x.tys.lookup r } with path := s.outer }
 
-/-- Where the member records an inner site, a write is told of each cell its join
-combines by an operation. A write listed covers the join's read too. -/
-theorem MemberCtx.joinAccesses_write {prm : RowParams} {src : Source} {x : MemberCtx} {s : SourceSite}
-    (record : s.asInner prm src ∈ x.within) {d : SiteCell} (cell : d ∈ s.cells prm src) {o : Op} {t : CellTy}
-    (op : d.how = .op o t) :
-    ∃ a ∈ x.joinAccesses s.first, a.use.writes = true ∧ a.place = some (x.joinPlace s d.root) ∧
+/-- Whether a cell is accumulated by an operation, whose join writes it always. -/
+def SiteCell.combines (d : SiteCell) : Prop := ∃ o t, d.how = .op o t
+
+/-- Where the member records an inner site, an access is told of each cell its join
+combines, a write where that is by an operation. A write listed covers the join's
+reads too. -/
+theorem MemberCtx.joinAccesses_cell {prm : RowParams} {src : Source} {x : MemberCtx} {s : SourceSite}
+    (record : s.asInner prm src ∈ x.within) {d : SiteCell} (cell : d ∈ s.cells prm src) :
+    ∃ a ∈ x.joinAccesses s.first, (d.combines → a.use.writes = true) ∧ a.place = some (x.joinPlace s d.root) ∧
       a.own = x.inner.contains d.root := by
-  have joined : (d.root, d.how.key) ∈ (s.asInner prm src).joins :=
-    List.mem_filterMap.mpr ⟨d, cell, by simp [op]⟩
-  have each : ∀ a ∈ x.joinAccess (s.asInner prm src) d.root d.how.key, a ∈ x.joinAccesses s.first := fun a told =>
+  have each : ∀ key, (d.root, key) ∈ (s.asInner prm src).joins →
+      ∀ a ∈ x.joinAccess (s.asInner prm src) d.root key, a ∈ x.joinAccesses s.first := fun key joined a told =>
     List.mem_flatMap.mpr ⟨s.asInner prm src, List.mem_filter.mpr ⟨record, beq_iff_eq.mpr rfl⟩,
       List.mem_flatMap.mpr ⟨_, joined, told⟩⟩
-  refine ⟨_, each _ (List.mem_cons_of_mem _ List.mem_cons_self), ?_, rfl, rfl⟩
-  show (((x.cellOf { place := ⟨.binding d.root, []⟩, ty := x.tys.lookup d.root }).map fun i =>
-    Use.opWrite i d.how.key true true).getD .write).writes = true
-  cases x.cellOf { place := ⟨.binding d.root, []⟩, ty := x.tys.lookup d.root } <;> rfl
+  cases how : d.how with
+  | op o t =>
+    have joined : (d.root, some d.how.key) ∈ (s.asInner prm src).joins := List.mem_map.mpr ⟨d, cell, by simp [how]⟩
+    refine ⟨_, each _ joined _ (List.mem_cons_of_mem _ List.mem_cons_self), fun _ => ?_, rfl, rfl⟩
+    show (((x.cellOf { place := ⟨.binding d.root, []⟩, ty := x.tys.lookup d.root }).map fun i =>
+      Use.opWrite i d.how.key true true).getD .write).writes = true
+    cases x.cellOf { place := ⟨.binding d.root, []⟩, ty := x.tys.lookup d.root } <;> rfl
+  | mark v =>
+    have joined : (d.root, none) ∈ (s.asInner prm src).joins := List.mem_map.mpr ⟨d, cell, by simp [how]⟩
+    refine ⟨_, each _ joined _ List.mem_cons_self, fun ⟨_, _, op⟩ => ?_, rfl, rfl⟩
+    rw [how] at op
+    cases op
 
-/-- The write told where a derived site is launched in a member of another, of a
-cell its join combines by an operation. -/
+/-- The access told where a derived site is launched in a member of another, of a
+cell its join combines. -/
 theorem joined_listed {base : SourceCodeK} {g s : SourceSite} (hg : g ∈ sitesOf base.params base.source)
     (same : g.fn = s.fn) {m : SoloMember} (mem : m ∈ g.solo) (pre : m.region <+: s.first)
     (proper : s.form = .run → m.region ≠ s.first) {pt : SourcePt} (here : (siteCodeOf base).siteAt pt = some s)
     {f : SourceFn} {t : Tree} (stands : stmtAt f.body s.first = some t) {d : SiteCell}
-    (cell : d ∈ s.cells base.params base.source) {o : Op} {ty : CellTy} (op : d.how = .op o ty) :
-    ∃ a ∈ (siteCodeOf base).tells (g.ctx base.params base.source f m) pt, a.use.writes = true ∧
+    (cell : d ∈ s.cells base.params base.source) :
+    ∃ a ∈ (siteCodeOf base).tells (g.ctx base.params base.source f m) pt, (d.combines → a.use.writes = true) ∧
       a.place = some ((g.ctx base.params base.source f m).joinPlace s d.root) ∧
       a.own = (declaredInside m f).contains d.root := by
   have hs : s ∈ sitesOf base.params base.source := List.mem_of_find?_eq_some here
@@ -99,8 +109,8 @@ theorem joined_listed {base : SourceCodeK} {g s : SourceSite} (hg : g ∈ sitesO
     show (stmtAt f.body s.first).map (·.stmt) = some t.stmt
     rw [stands]
     rfl
-  obtain ⟨a, told, writes, place, own⟩ := (g.ctx base.params base.source f m).joinAccesses_write
-    (prm := base.params) (src := base.source) record cell op
+  obtain ⟨a, told, writes, place, own⟩ := (g.ctx base.params base.source f m).joinAccesses_cell
+    (prm := base.params) (src := base.source) record cell
   exact ⟨a, SiteCode.tells_join here at_ (SourceSite.first_region (sitesOf_first hs) count) stmt told,
     writes, place, own⟩
 

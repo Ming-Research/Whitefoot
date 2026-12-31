@@ -173,10 +173,10 @@ def SourceSite.asInner (prm : RowParams) (src : Source) (s : SourceSite) : Inner
   first := s.first
   outer := s.outer
   members := s.solo
-  joins := (s.cells prm src).filterMap fun c =>
-    match c.how with
-    | .op _ _ => some (c.root, c.how.key)
-    | .mark _ => none
+  joins := (s.cells prm src).map fun c =>
+    (c.root, match c.how with
+      | .op _ _ => some c.how.key
+      | .mark _ => none)
 
 /-- A site with another granted too, which it holds where that one lies in one of
 its own members. -/

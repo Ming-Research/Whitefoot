@@ -209,13 +209,21 @@ theorem treeAccesses (h : Holds c K) : ∀ (fuel : Nat) (entry : Bool) (t : Tree
 end EachAccess
 
 /-- What a join's access names: the binding whole, and the cell it is of, if any. -/
-theorem MemberCtx.joinAccess_told (c : MemberCtx) {s : InnerSite} {r key : String} {a : FootAccess SitePlace}
+theorem MemberCtx.joinAccess_told (c : MemberCtx) {s : InnerSite} {r : String} {key : Option String}
+    {a : FootAccess SitePlace}
     (h : a ∈ c.joinAccess s r key) :
     a.place = some { c.name s.first { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with path := s.outer } ∧
       a.use.cell? = c.cellOf { place := ⟨.binding r, []⟩ } := by
   have cell : c.cellOf { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } = c.cellOf { place := ⟨.binding r, []⟩ } := rfl
-  simp only [MemberCtx.joinAccess, cell, List.mem_cons, List.not_mem_nil, or_false] at h
-  rcases h with rfl | rfl <;> refine ⟨rfl, ?_⟩ <;> cases c.cellOf _ <;> rfl
+  cases key with
+  | none =>
+    simp only [MemberCtx.joinAccess, cell, List.mem_cons, List.not_mem_nil, or_false] at h
+    subst h
+    refine ⟨rfl, ?_⟩
+    cases c.cellOf _ <;> rfl
+  | some key =>
+    simp only [MemberCtx.joinAccess, cell, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl <;> refine ⟨rfl, ?_⟩ <;> cases c.cellOf _ <;> rfl
 
 theorem MemberCtx.mem_joinAccesses {c : MemberCtx} {p : SPos} {a : FootAccess SitePlace} (h : a ∈ c.joinAccesses p) :
     ∃ s ∈ c.within, s.first = p ∧ ∃ d ∈ s.joins, a ∈ c.joinAccess s d.1 d.2 := by
