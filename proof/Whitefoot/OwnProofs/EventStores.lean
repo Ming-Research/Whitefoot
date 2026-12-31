@@ -1335,17 +1335,15 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
           · exact absurd state (U.no_state x)
         · rw [eq] at place
           cases place
-<<<<<<< 317d0e3e7c96baf56252db7df157d5db95914cc6
-        · exact unknown byte
+        · rcases subject with key | ⟨_, _, key⟩ <;> rw [key] at byte <;> cases byte
         · rw [eq] at place
           cases place
-=======
-        · rcases subject with key | ⟨_, _, key⟩ <;> rw [key] at byte <;> cases byte
     cases key : sa.subject with
     | none => exact binding (.inl key)
     | some k =>
       cases k with
       | word => unfold accessKind; rw [place, key]; trivial
+      | crossing => unfold accessKind; rw [place, key]; trivial
       | key r =>
         obtain ⟨x, i, n⟩ := r
         cases n with
@@ -1371,7 +1369,6 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
                 rw [eq]
                 rfl
               | ref | range => cases valid
->>>>>>> de7dcff8b2
 
 end Site
 

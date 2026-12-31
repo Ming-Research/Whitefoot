@@ -340,13 +340,8 @@ theorem RowDone.updateApart (d : RowDone C P Ty) {p : RPlace Ty} {fa : Nat}
     have targets : v.targets = some x.places := by
       cases v <;> simp [Held.sel?] at hx <;> subst x <;> rfl
     rw [targets, Option.getD_some] at hz
-<<<<<<< /var/folders/jw/t2j9q99d4kx1kfd893hdtyk00000gn/T/tmp01oggsro/this-branch
-    have sep := consumedApart ha take (List.mem_of_getElem? a.actual) hl hl'
-    exact ov_apart_of_covers (ov_unfrozen plain (((RowComparison.compare facts left right).2.2 sep).1 dest includes z hz))
-=======
     have sep := Kernel.consumedApart ha take (List.mem_of_getElem? a.actual) hl hl'
-    exact ov_apart_of_covers (((RowComparison.compare facts left right).2.2 sep).1 dest includes z hz)
->>>>>>> /var/folders/jw/t2j9q99d4kx1kfd893hdtyk00000gn/T/tmp01oggsro/main
+    exact ov_apart_of_covers (ov_unfrozen plain (((RowComparison.compare facts left right).2.2 sep).1 dest includes z hz))
       (ov_covers_refl _) (ov_covers_below z _)
   | false =>
     obtain ⟨l', hl', x, hx, right⟩ := a.operand call good shared wf formed written side

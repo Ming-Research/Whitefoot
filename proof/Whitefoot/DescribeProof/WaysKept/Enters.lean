@@ -197,13 +197,8 @@ theorem ArgumentsLocated.led {sig : EntrySig σ} {a : ArrivalAt σ} (h : Argumen
   exact ⟨⟨T, roots, given⟩, slots⟩
 
 /-- What each reference parameter begins with is led to, where a store that has the
-<<<<<<< 317d0e3e7c96baf56252db7df157d5db95914cc6
 same below every root but the new activation's types it (`argSelection`). -/
-theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 : Store}
-=======
-same below every root but the new activation's types it (`argPlaced`). -/
 theorem arguments_located {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 : Store}
->>>>>>> de7dcff8b2
     (types : PlaceTypes σ tc ownType placeTy prog nodeOf)
     (elements : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → σ.element t = some u →
       ∃ v, ownType u = some v ∧ tc.elem s = some v)
@@ -215,13 +210,8 @@ theorem arguments_located {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {
     (arrived : EntryArrival σ sig a)
     (passed : ∀ x tx ty held, (x, tx, true) ∈ sig.params → a.store.get? (Place.binding act x) = some held →
       σ.referent tx = some ty → ∃ t z, ownType ty = some t ∧ held.sel? = some z ∧
-<<<<<<< 317d0e3e7c96baf56252db7df157d5db95914cc6
         argSelection tc s0 rt b x t z = true ∧ (b.writesParam x = false → ∀ row, (x, row) ∉ σ.rowWrites sig.fn)) :
-    ArgumentsLed σ sig a := by
-=======
-        argPlaced tc s0 rt b x t z = true ∧ (b.writesParam x = false → ∀ row, (x, row) ∉ σ.rowWrites sig.fn)) :
     ArgumentsLocated σ sig a := by
->>>>>>> de7dcff8b2
   have roots := rootType_match typed
   have lifted : ∀ r ty, rootType placeTy rt r = some ty → beginType sig act (rootType placeTy rt) r = some ty ∧
       ∀ path, a.store.get? ⟨r, path⟩ = s0.get? ⟨r, path⟩ := by
@@ -318,7 +308,7 @@ theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 
     (arrived : EntryArrival σ sig a)
     (passed : ∀ x tx ty held, (x, tx, true) ∈ sig.params → a.store.get? (Place.binding act x) = some held →
       σ.referent tx = some ty → ∃ t z, ownType ty = some t ∧ held.sel? = some z ∧
-        argPlaced tc s0 rt b x t z = true ∧ (b.writesParam x = false → ∀ row, (x, row) ∉ σ.rowWrites sig.fn)) :
+        argSelection tc s0 rt b x t z = true ∧ (b.writesParam x = false → ∀ row, (x, row) ∉ σ.rowWrites sig.fn)) :
     ArgumentsLed σ sig a := by
   exact (arguments_located types elements words typed fresh same names bound arrived passed).led
 
