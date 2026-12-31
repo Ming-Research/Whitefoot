@@ -42,8 +42,9 @@ namespace BoundActual
 
 variable (b : BoundActual σ)
 
-/-- The name of the value the parameter at the position `i` passes. -/
-def argument (i : Nat) : String := s!"{b.site} argument {i}"
+/-- The name of the value the parameter at the position `i` passes. No name of
+the state may begin with the call's site, as those the continuation makes do. -/
+def argument (i : Nat) : String := s!"argument {i} of {b.site}"
 
 /-- The formal's parameters beside the actual's, by position [FN-4]. -/
 def pairs : List (((String × σ.Ty × Bool) × String) × Nat) :=
@@ -58,7 +59,7 @@ def call : CallInfo σ :=
   { callee := b.actual, contract := b.declared.contract
     values := b.pairs.filterMap fun ((p, y), i) => if p.2.2 then none else some (y, b.argument i)
     refs := b.pairs.filterMap fun ((p, y), i) => if p.2.2 then some (y, b.argument i) else none
-    result := s!"{b.site} result", resultTy := b.declared.resultTy, ctx := b.declared.ctx, site := b.site }
+    result := s!"result of {b.site}", resultTy := b.declared.resultTy, ctx := b.declared.ctx, site := b.site }
 
 /-- What a call of the formal is given, whose postconditions the binding owes. -/
 def returned : CallInfo σ :=
