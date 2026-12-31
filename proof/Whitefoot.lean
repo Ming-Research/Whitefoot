@@ -3138,6 +3138,7 @@ public import Whitefoot.ReadProgram.InvariantTransport
 public import Whitefoot.ReadProgram.InvariantWalk
 public import Whitefoot.ReadProgram.OperationNames
 public import Whitefoot.ReadProgram.ParameterNames
+public import Whitefoot.ReadProgram.ParameterRanges
 public import Whitefoot.ReadProgram.ReaderLinks
 public import Whitefoot.ReadProgram.RecordOrigins
 public import Whitefoot.ReadProgram.SignatureLaws
