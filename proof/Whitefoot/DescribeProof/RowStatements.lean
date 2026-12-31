@@ -680,12 +680,19 @@ local macro "place_unopened" : tactic => `(tactic|
     | with_reducible exact binding_unopened displaced_unopened
     | (trace_state; sorry))
 
+/-- Close that bindings a statement's row writes for a list have none. -/
+local macro "names_unopened" : tactic => `(tactic|
+  (with_reducible refine mapped ?_
+   intro _
+   first
+     | with_reducible exact hidden_unopened _ _
+     | with_reducible exact binder_unopened _ _))
+
 /-- Close that places a statement's row writes in turn have none. -/
 local macro "places_unopened" : tactic => `(tactic|
   first
     | with_reducible exact no_dests
-    | exact mapped fun _ => hidden_unopened _ _
-    | exact mapped fun _ => binder_unopened _ _
+    | names_unopened
     | exact one_dest (by place_unopened)
     | (trace_state; sorry))
 
@@ -696,7 +703,7 @@ local macro "value_only" : tactic => `(tactic|
     | exact owned_only _
     | assumption)
 
-set_option maxHeartbeats 4000000 in
+set_option maxHeartbeats 2000000 in
 theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies mk prm Y)
     (fns : SourceNames.Fns src) (own : FnNames f) (clean : pi.stmt.Clean) (free : ScopeFree pi.scope)
     (fits : Fits (AtomOk prm src pi.scope (R act)) pi.stmt) :
@@ -753,13 +760,17 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies
     | (with_reducible refine propagate_forms ?_ ?_ _ <;> intros)
     | (with_reducible refine writeAll_forms ?_ ?_
        · first
-           | with_reducible exact zipped (mapped fun _ => hidden_unopened _ _) (by assumption)
-           | with_reducible exact zipped (mapped fun _ => hidden_unopened _ _) (cons_values (by value_only) no_values)
+           | (with_reducible refine packed ?_
+              names_unopened)
+           | (with_reducible refine zipped ?_ ?_
+              · names_unopened
+              · first
+                  | with_reducible assumption
+                  | with_reducible exact cons_values (by value_only) no_values)
            | exact armed (through := none) nowhere
            | exact armed (through := some _) (selected (by assumption))
            | exact stated
-           | exact parted
-           | exact packed (mapped fun _ => binder_unopened _ _))
+           | exact parted)
     | (with_reducible refine .write ?_ ?_ ?_
        · place_unopened
        · value_only)
@@ -800,6 +811,26 @@ theorem stmt_forms {f : SourceFn} {pt : SourcePt} {pi : PosInfo} (lib : Supplies
        · exact Fits.exprs fits (by assumption)
        intro _ _)
     | dsimp only
+    | (first
+         | with_reducible refine finishing ?_
+         | with_reducible refine writeAll_forms ?_ ?_
+         | with_reducible refine .write ?_ ?_ ?_
+         | with_reducible refine .read ?_ ?_
+         | with_reducible refine .consume ?_ ?_
+         | with_reducible refine call_forms free ?_ ?_ ?_
+         | with_reducible refine update_forms free ?_ ?_
+         | with_reducible refine targetUpdate_forms free ?_ ?_
+         | with_reducible refine tail_forms free own ?_
+         | with_reducible refine target_forms free ?_ ?_ ?_
+         | with_reducible refine startTarget_forms free ?_ ?_ ?_
+         | with_reducible refine args_forms free ?_ ?_ ?_
+         | with_reducible refine expr_forms free ?_ ?_
+         | with_reducible refine exprs_forms free ?_ ?_
+         | with_reducible refine takeHeld_forms ?_ ?_
+         | with_reducible refine takeOne_forms ?_ ?_
+         | with_reducible refine apply_forms ?_
+       trace_state
+       all_goals sorry)
     | split
 
 theorem hold_forms {pt : SourcePt} {pi : PosInfo} {m : PartMove} (free : ScopeFree pi.scope)
