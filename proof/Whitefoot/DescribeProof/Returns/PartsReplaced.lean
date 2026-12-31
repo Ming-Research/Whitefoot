@@ -391,7 +391,7 @@ theorem formal_typed (laws : StateLaws σ) {d : FormalReads} {c : Held} {entry :
     (quiet : ∀ z, (∀ w ∈ written, w.2.covers z = false) → SameShape a.store a'.store z)
     (separate : ∀ x ∈ written, ∀ y ∈ written, y.2.covers x.2 = true → y.1 = x.1)
     (kept : lookupsKept st a a' written = true)
-    (apart : ∀ w ∈ written, w.1 ≠ r → PlaceApart st a' w.1 w.2 true) : RootTyped st a' r ver := by
+    (apart : ∀ w ∈ written, w.1 ≠ r → PhysicalApart st a' w.1 w.2) : RootTyped st a' r ver := by
   have cap' : a'.capture d = some c := by
     unfold ArrivalAt.capture at cap ⊢
     rw [same.1, same.2.1]
@@ -449,7 +449,7 @@ theorem formal_typed (laws : StateLaws σ) {d : FormalReads} {c : Held} {entry :
       | none =>
         have away : ∀ w ∈ written, w.1 ≠ r → PartApart w.2 z part := by
           intro w hw ne
-          refine protected_parts (placeApart_formal (apart w hw ne) mem ne hd) cap' hty part ?_ z hz fun _ => hl
+          refine (apart w hw ne).formal mem ne hd cap' hty part ?_ z hz hl
           rw [inputs, same.1]
           exact seen
         refine alike_of_same hz (fun y hy _ z' hx => ?_) (fun _ whole => ?_) fun i b e => ?_

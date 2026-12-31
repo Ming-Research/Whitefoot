@@ -6,8 +6,8 @@
 
 use super::module_inputs;
 use crate::driver::{
-    ModuleEntry, compile_selected, composition_inputs, entry_selection,
-    require_module_verdicts, with_library_records,
+    ModuleEntry, compile_selected, composition_inputs, entry_selection, require_module_verdicts,
+    with_library_records,
 };
 use crate::{CompilerLimits, LOCK_LEDGER_PREFIX, OverlapLowering, SourceInput};
 
@@ -34,10 +34,17 @@ fn compile_in_a_late_module(source: &str, interface: &str, overlap: OverlapLower
     let front = None;
     require_module_verdicts(&graph, &inputs, &modules, limits, front)
         .unwrap_or_else(|failure| panic!("each module is accepted: {failure}"));
-    compile_selected(&selected, Some(graph.modules()), limits, overlap, &selection, front)
-        .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
-        .module
-        .into_string()
+    compile_selected(
+        &selected,
+        Some(graph.modules()),
+        limits,
+        overlap,
+        &selection,
+        front,
+    )
+    .unwrap_or_else(|failure| panic!("the program compiles: {failure}"))
+    .module
+    .into_string()
 }
 
 /// The names of the locks of the statement in `function`, in the order taken,

@@ -58,13 +58,18 @@ impl Extent {
         self.parts.iter().any(|part| {
             part.block == point.block.index()
                 && part.indices.start <= point.index
-                && (point.index < part.indices.end || (part.closes && point.index == part.indices.end))
+                && (point.index < part.indices.end
+                    || (part.closes && point.index == part.indices.end))
         })
     }
 }
 
 impl<'f> Tree<'f> {
-    pub(crate) fn new(form: &'f IrFunction, function: &'f CheckedFunction, state: &State<'_>) -> Self {
+    pub(crate) fn new(
+        form: &'f IrFunction,
+        function: &'f CheckedFunction,
+        state: &State<'_>,
+    ) -> Self {
         let regions = &form.analysis.regions;
         let mut below = vec![Vec::new(); regions.len()];
         let mut children = vec![Vec::new(); regions.len()];
@@ -90,7 +95,10 @@ impl<'f> Tree<'f> {
             }
         }
         let mut statements = HashMap::new();
-        collect(function.body.as_deref().unwrap_or_default(), &mut statements);
+        collect(
+            function.body.as_deref().unwrap_or_default(),
+            &mut statements,
+        );
         Self {
             form,
             below,
@@ -114,7 +122,11 @@ impl<'f> Tree<'f> {
                     | IrRegionKind::Atomic
             );
             if block {
-                pairs.extend(self.children[index].windows(2).map(|pair| (pair[0], pair[1])));
+                pairs.extend(
+                    self.children[index]
+                        .windows(2)
+                        .map(|pair| (pair[0], pair[1])),
+                );
             }
         }
         pairs
@@ -132,7 +144,9 @@ impl<'f> Tree<'f> {
     /// instruction and no block.
     pub(super) fn begins(&self, region: IrRegionId) -> Option<Point> {
         let built = &self.form.analysis.regions[region.index()];
-        let in_entry = self.below[region.index()].iter().filter(|point| point.block == built.entry);
+        let in_entry = self.below[region.index()]
+            .iter()
+            .filter(|point| point.block == built.entry);
         if let Some(first) = in_entry.min_by_key(|point| point.index) {
             return Some(*first);
         }
@@ -164,12 +178,17 @@ impl<'f> Tree<'f> {
         let regions = &self.form.analysis.regions;
         let built = |block: usize| {
             members.iter().any(|member| {
-                regions[member.index()].blocks.contains(&u32::try_from(block).unwrap_or(u32::MAX))
+                regions[member.index()]
+                    .blocks
+                    .contains(&u32::try_from(block).unwrap_or(u32::MAX))
             })
         };
         // The last index of an instruction of theirs in each block.
         let mut last: HashMap<usize, usize> = HashMap::new();
-        for point in members.iter().flat_map(|member| &self.below[member.index()]) {
+        for point in members
+            .iter()
+            .flat_map(|member| &self.below[member.index()])
+        {
             let index = last.entry(point.block.index()).or_insert(point.index);
             *index = (*index).max(point.index);
         }
@@ -185,9 +204,14 @@ impl<'f> Tree<'f> {
             // The code after them goes on in the block the last one ends in.
             let id = IrBlockId(u32::try_from(*block).ok()?);
             let successors = state.successors(id);
-            let ends = to < body.instructions.len() || successors.is_empty() || successors.iter().any(|next| !built(next.index()));
+            let ends = to < body.instructions.len()
+                || successors.is_empty()
+                || successors.iter().any(|next| !built(next.index()));
             if ends {
-                after = Some(Point { block: id, index: to });
+                after = Some(Point {
+                    block: id,
+                    index: to,
+                });
             }
             parts.push(Part {
                 block: *block,
@@ -207,7 +231,9 @@ impl<'f> Tree<'f> {
             .iter()
             .enumerate()
             .filter_map(|(index, region)| match region.kind {
-                IrRegionKind::CountedLoop(id) => IrRegionId::from_index(index).map(|region| (region, id)),
+                IrRegionKind::CountedLoop(id) => {
+                    IrRegionId::from_index(index).map(|region| (region, id))
+                }
                 _ => None,
             })
             .collect()
@@ -238,8 +264,10 @@ impl<'f> Tree<'f> {
     /// Whether `region` lies inside `outer`, another region.
     pub(crate) fn within(&self, region: IrRegionId, outer: IrRegionId) -> bool {
         let regions = &self.form.analysis.regions;
-        std::iter::successors(regions[region.index()].parent, |parent| regions[parent.index()].parent)
-            .any(|parent| parent == outer)
+        std::iter::successors(regions[region.index()].parent, |parent| {
+            regions[parent.index()].parent
+        })
+        .any(|parent| parent == outer)
     }
 
     /// The checked statement of `region`, where it is one's.
@@ -260,7 +288,9 @@ impl<'f> Tree<'f> {
             .get(point.index)
             .and_then(|origin| self.form.analysis.nodes.get(origin.node.index()))
             .cloned()
-            .unwrap_or(NodePath { components: Vec::new() })
+            .unwrap_or(NodePath {
+                components: Vec::new(),
+            })
     }
 
     /// What excludes a member, if anything [PAR-1]: an atomic statement or a
@@ -277,7 +307,11 @@ impl<'f> Tree<'f> {
         own: Option<CheckedLoopId>,
     ) -> Option<Exclusion> {
         let waiting_calls = function.waiting.calls.iter().collect::<HashSet<_>>();
-        let starts = function.waiting.context_starts.iter().collect::<HashSet<_>>();
+        let starts = function
+            .waiting
+            .context_starts
+            .iter()
+            .collect::<HashSet<_>>();
         let mut one_word = false;
         for point in points {
             let instruction = &self.form.blocks[point.block.index()].instructions[point.index];
@@ -288,13 +322,21 @@ impl<'f> Tree<'f> {
                 .and_then(|origin| self.node(origin.statement));
             // Every atomic statement waits [SHARE-2], one without a guard too,
             // and each holds a state.
-            let waits = matches!(instruction, IrInstruction::Analysis(IrAnalysisInstruction::Hold { .. }))
-                || waiting_calls.contains(&origin)
-                || statement.as_ref().is_some_and(|statement| starts.contains(statement));
+            let waits = matches!(
+                instruction,
+                IrInstruction::Analysis(IrAnalysisInstruction::Hold { .. })
+            ) || waiting_calls.contains(&origin)
+                || statement
+                    .as_ref()
+                    .is_some_and(|statement| starts.contains(statement));
             if waits {
                 return Some(Exclusion::MayWait);
             }
-            if let IrInstruction::Analysis(IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. }) = instruction {
+            if let IrInstruction::Analysis(
+                IrAnalysisInstruction::Call { call, .. }
+                | IrAnalysisInstruction::ContextStart { call, .. },
+            ) = instruction
+            {
                 one_word |= program
                     .boundaries
                     .get(call.callee.0 as usize)
@@ -318,7 +360,10 @@ impl<'f> Tree<'f> {
 }
 
 /// Each statement by its node, its condition's node too, at any depth.
-fn collect<'f>(statements: &'f [CheckedStatement], into: &mut HashMap<NodePath, &'f CheckedStatement>) {
+fn collect<'f>(
+    statements: &'f [CheckedStatement],
+    into: &mut HashMap<NodePath, &'f CheckedStatement>,
+) {
     for statement in statements {
         match statement {
             CheckedStatement::Let { node_path, .. }
@@ -356,9 +401,15 @@ fn collect<'f>(statements: &'f [CheckedStatement], into: &mut HashMap<NodePath, 
                     collect(&arm.body, into);
                 }
             }
-            CheckedStatement::Loop { node_path, body, .. }
-            | CheckedStatement::CountedRange { node_path, body, .. }
-            | CheckedStatement::Atomic { node_path, body, .. } => {
+            CheckedStatement::Loop {
+                node_path, body, ..
+            }
+            | CheckedStatement::CountedRange {
+                node_path, body, ..
+            }
+            | CheckedStatement::Atomic {
+                node_path, body, ..
+            } => {
                 into.insert(node_path.clone(), statement);
                 collect(body, into);
             }
@@ -379,21 +430,32 @@ fn leaves(
     match statement {
         CheckedStatement::Return { .. } | CheckedStatement::PropagateLet { .. } => true,
         CheckedStatement::Break { target, .. } => !loops.contains(target),
-        CheckedStatement::Continue { target, .. } => !loops.contains(target) && own != Some(*target),
+        CheckedStatement::Continue { target, .. } => {
+            !loops.contains(target) && own != Some(*target)
+        }
         CheckedStatement::Give { .. } => initializers == 0,
-        CheckedStatement::Match { arms, .. } => arms
-            .iter()
-            .any(|arm| arm.body.iter().any(|inner| leaves(inner, loops, initializers, own))),
-        CheckedStatement::ValueMatchLet { arms, .. } => arms
-            .iter()
-            .any(|arm| arm.body.iter().any(|inner| leaves(inner, loops, initializers + 1, own))),
-        CheckedStatement::Loop { id, body, .. } | CheckedStatement::CountedRange { id, body, .. } => {
+        CheckedStatement::Match { arms, .. } => arms.iter().any(|arm| {
+            arm.body
+                .iter()
+                .any(|inner| leaves(inner, loops, initializers, own))
+        }),
+        CheckedStatement::ValueMatchLet { arms, .. } => arms.iter().any(|arm| {
+            arm.body
+                .iter()
+                .any(|inner| leaves(inner, loops, initializers + 1, own))
+        }),
+        CheckedStatement::Loop { id, body, .. }
+        | CheckedStatement::CountedRange { id, body, .. } => {
             loops.push(*id);
-            let leaves = body.iter().any(|inner| leaves(inner, loops, initializers, own));
+            let leaves = body
+                .iter()
+                .any(|inner| leaves(inner, loops, initializers, own));
             loops.pop();
             leaves
         }
-        CheckedStatement::Atomic { body, .. } => body.iter().any(|inner| leaves(inner, loops, initializers, own)),
+        CheckedStatement::Atomic { body, .. } => body
+            .iter()
+            .any(|inner| leaves(inner, loops, initializers, own)),
         CheckedStatement::Let { .. }
         | CheckedStatement::DestructuringLet { .. }
         | CheckedStatement::Set { .. }

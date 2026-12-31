@@ -130,7 +130,7 @@ theorem TraceCut.earlier {before : Array Event} {s : StrandId} (cut : TraceCut m
     exact ne ((cut.suffix i e a (by omega) first one).trans (cut.suffix j d b (by omega) last two).symm)
   exact (getElem?_of_prefix cut.initial old).symm.trans first
 
-private theorem append_step {u v : Machine P} {src : StepSource} (run : RunTo c env ms p)
+theorem append_step {u v : Machine P} {src : StepSource} (run : RunTo c env ms p)
     (last : ms p = u) (step : stepAt c env u src = some v) :
     ∃ ns, RunTo c env ns (p + 1) ∧ ns (p + 1) = v ∧ ∀ i ≤ p, ns i = ms i := by
   let next := fun i => if i ≤ p then ms i else v

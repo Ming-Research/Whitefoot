@@ -7,6 +7,120 @@
 # finished.
 set -euo pipefail
 scripts=$(cd -- "$(dirname -- "$0")" && pwd)
+# Use the same pinned Lake installation for the isolated checker roots. It
+# is under proof/, so that a change to it alone starts proof.yml.
+bash "$scripts/../proof/test-standard-instances.sh"
+# Edge cases of the instance check in proof/StandardAxioms.lean: carriers that
+# only a parameter's value makes built in, classes that reach a protected
+# operator through a library instance, and private declarations of files that
+# start with `module`, as the model's do. The reference is Lean itself: each
+# replacement changes, by rfl and with no axiom, a statement about built-in
+# values that is false without it.
+instance_edges() (
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+cp "$scripts/../proof/"{lean-toolchain,StandardAxioms.lean} "$scratch/"
+cd "$scratch"
+cat > lakefile.lean <<'LEAN'
+import Lake
+open Lake DSL
+package probe where
+  leanOptions := #[⟨`autoImplicit, false⟩]
+  weakLeanArgs := #["-j1"]
+lean_lib Whitefoot
+lean_lib Fixtures
+@[default_target]
+lean_lib StandardAxioms
+LEAN
+build() {
+    perl "$scripts/../.github/run-check.pl" proof-build-unestimated lake build --wfail "$@"
+}
+shared='
+structure Setting where
+  History : Type
+def st : Setting := ⟨Nat⟩
+def pick : Bool → Type
+  | true => Nat
+  | false => String
+class HasValue where
+  Value : Type
+@[instance_reducible] def here : HasValue := ⟨Nat⟩
+structure Box (α : Type) where
+  item : α'
+# Standard forwarding and project types pass under the same rules.
+cat > Whitefoot.lean <<LEAN
+module
+@[expose] public section
+namespace Probe
+$shared
+local instance : BEq st.History := inferInstanceAs (BEq Nat)
+local instance : BEq (pick true) := inferInstanceAs (BEq Nat)
+local instance (st : Setting) : BEq (Box st.History) := ⟨fun _ _ => true⟩
+local instance : MonadExcept String (Except String) := inferInstanceAs (MonadExcept String (Except String))
+end Probe
+end
+namespace Probe
+private local instance hiddenForward : BEq Nat := inferInstanceAs (BEq Nat)
+end Probe
+LEAN
+echo 'def ordinary := (1 : Nat)' > Fixtures.lean
+build
+# The replacements, in their own namespaces so that none meets another.
+cat > Whitefoot.lean <<LEAN
+module
+@[expose] public section
+namespace Probe
+$shared
+namespace Field
+local instance (priority := high) anyHistory (s : Setting) : BEq s.History := ⟨fun _ _ => true⟩
+theorem altered : ((show st.History from (0 : Nat)) == (show st.History from (1 : Nat))) = true := rfl
+end Field
+namespace Family
+local instance (priority := high) anyPick (b : Bool) : BEq (pick b) := ⟨fun _ _ => true⟩
+theorem altered : ((show pick true from (0 : Nat)) == (show pick true from (1 : Nat))) = true := rfl
+end Family
+namespace ClassField
+local instance (priority := high) anyValue (h : HasValue) : BEq h.Value := ⟨fun _ _ => true⟩
+theorem altered : ((show here.Value from (0 : Nat)) == (show here.Value from (1 : Nat))) = true := rfl
+end ClassField
+namespace Recover
+local instance (priority := high) customExcept : MonadExcept String (Except String) :=
+  ⟨fun e => .error e, fun x _ => x⟩
+theorem altered : ((.error "a" : Except String Nat) <|> (.ok 1 : Except String Nat)) = .error "a" := rfl
+end Recover
+namespace RecoverOf
+local instance (priority := high) customExceptOf : MonadExceptOf String (Except String) :=
+  ⟨fun e => .error e, fun x _ => x⟩
+theorem altered : ((.error "a" : Except String Nat) <|> (.ok 1 : Except String Nat)) = .error "a" := rfl
+end RecoverOf
+end Probe
+end
+namespace Probe
+private local instance (priority := high) hidden : BEq Nat := ⟨fun _ _ => true⟩
+opaque sealed : Add Nat := ⟨fun a _ => a⟩
+end Probe
+LEAN
+cat > Fixtures.lean <<'LEAN'
+import Whitefoot
+def ordinary := (1 : Nat)
+#print axioms Probe.Field.altered
+#print axioms Probe.Family.altered
+#print axioms Probe.ClassField.altered
+#print axioms Probe.Recover.altered
+#print axioms Probe.RecoverOf.altered
+LEAN
+build Fixtures > result 2>&1 || { cat result; echo 'the replacements did not compile'; exit 1; }
+[ "$(grep -c 'does not depend on any axioms' result)" = 5 ] || { cat result; echo 'a changed statement needs an axiom'; exit 1; }
+if build > result 2>&1; then cat result; echo 'the replacements were accepted'; exit 1; fi
+cat result
+failed=0
+for name in hidden sealed Field.anyHistory Family.anyPick ClassField.anyValue Recover.customExcept RecoverOf.customExceptOf; do
+    grep -Eq "prohibited Whitefoot (_private\.Whitefoot\.0\.)?Probe\.$name " result \
+        || { echo "not rejected: Probe.$name"; failed=1; }
+done
+exit "$failed"
+)
+instance_edges
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-proof-cache.XXXXXX")
 trap 'cd / && perl -MFile::Path=remove_tree -e "remove_tree(shift)" "$work"' EXIT
 mkdir -p "$work/proof/Whitefoot"
@@ -27,10 +141,10 @@ package «whitefoot-proof»
   precompileModules := true
   defaultFacets := #[LeanLib.leanArtsFacet, LeanLib.sharedFacet]
 
-lean_exe coverage where root := `Probe
-lean_exe theorems where root := `Theorems
-lean_exe runs where root := `Runs
-lean_exe «syntax» where root := `Syntax
+@[default_target] lean_exe coverage where root := `Probe
+@[default_target] lean_exe theorems where root := `Theorems
+@[default_target] lean_exe runs where root := `Runs
+@[default_target] lean_exe «syntax» where root := `Syntax
 LEAN
 cat > proof/Whitefoot.lean <<'LEAN'
 import Whitefoot.OpRows

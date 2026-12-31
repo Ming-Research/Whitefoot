@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.BodyPositions
 public import Whitefoot.DescribeProof.RootTypes.Backed
+public import Whitefoot.DescribeProof.RootTypes.Referents
 
 /-!
 # The bindings a statement writes (#2031)

@@ -67,24 +67,37 @@ pub(super) fn separation_sites(function: &CheckedFunction) -> [HashMap<&NodePath
 impl Builder<'_> {
     /// Answers here every judgment of the call or write at `site` whose
     /// places it reads before it happens.
-    pub(super) fn separate_before(&mut self, site: &NodePath) -> Result<(), SemanticCompilerFailure> {
+    pub(super) fn separate_before(
+        &mut self,
+        site: &NodePath,
+    ) -> Result<(), SemanticCompilerFailure> {
         let judgments = self.separations[0].remove(site);
         self.separate(site, judgments)
     }
 
     /// Answers here every judgment of what the call at `site` left.
-    pub(super) fn separate_after(&mut self, site: &NodePath) -> Result<(), SemanticCompilerFailure> {
+    pub(super) fn separate_after(
+        &mut self,
+        site: &NodePath,
+    ) -> Result<(), SemanticCompilerFailure> {
         let judgments = self.separations[1].remove(site);
         self.separate(site, judgments)
     }
 
-    fn separate(&mut self, site: &NodePath, judgments: Option<Vec<u32>>) -> Result<(), SemanticCompilerFailure> {
+    fn separate(
+        &mut self,
+        site: &NodePath,
+        judgments: Option<Vec<u32>>,
+    ) -> Result<(), SemanticCompilerFailure> {
         let Some(judgments) = judgments else {
             return Ok(());
         };
         let node = self.node(site)?;
         for judgment in judgments {
-            self.emit(node, IrAnalysisInstruction::Proof(IrProof::Separation { judgment }));
+            self.emit(
+                node,
+                IrAnalysisInstruction::Proof(IrProof::Separation { judgment }),
+            );
         }
         Ok(())
     }
@@ -97,7 +110,10 @@ impl Builder<'_> {
         if let Some(records) = self.sites.remove(site) {
             let node = self.node(site)?;
             for record in records {
-                self.emit(node, IrAnalysisInstruction::Proof(IrProof::Obligation { record }));
+                self.emit(
+                    node,
+                    IrAnalysisInstruction::Proof(IrProof::Obligation { record }),
+                );
             }
         }
         Ok(())
@@ -107,7 +123,11 @@ impl Builder<'_> {
     /// order.
     pub(super) fn place_remaining_records(&mut self) -> Result<(), SemanticCompilerFailure> {
         let function = self.function;
-        let mut remaining = self.sites.drain().flat_map(|(_, records)| records).collect::<Vec<_>>();
+        let mut remaining = self
+            .sites
+            .drain()
+            .flat_map(|(_, records)| records)
+            .collect::<Vec<_>>();
         remaining.sort_unstable();
         let mut instructions = Vec::with_capacity(remaining.len());
         let mut origins = Vec::with_capacity(remaining.len());

@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.CleanupMachines
 public import Whitefoot.ConcurrencyProof.MemberBeside
+public import Whitefoot.ConcurrencyProof.ReplayKeep
 
 /-!
 # What the cleanup between two steps leaves as it was (#1958)

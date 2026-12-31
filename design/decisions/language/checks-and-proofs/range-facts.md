@@ -125,7 +125,8 @@ The variant an enum value holds is an integer, numbered in declaration order, an
 - rejected: an agent proposed struct fields and `Box` content first, with enum payloads later; the owner rejected it, because the reported stored inverse, Snowghost's sibling move, reads its order through an enum payload.
 
 ### decision two-instantiation-rounds
-Instantiation runs two rounds, the second at the reads the first round's instances add.
+Instantiation runs twice, the second round using first-round instances' reads for tuples and their comparisons and those of their opened definitions for families.
+- replaced: limiting the second round to reads selecting tuples was on main; the overseer changed it for the owner, because a nested quotient would need an explicit intermediate bound.
 - rejected: an agent proposed one round with a diagnostic pointing at the other spelling; the owner rejected it, because a writer's verdict would then depend on which of two equal spellings it chose.
 - rejected: an agent proposed rounds until no new read appears; the owner rejected it, because that bounds work only by the ceilings, while a second round stays a fixed step that ends.
 

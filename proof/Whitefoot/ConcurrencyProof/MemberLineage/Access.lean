@@ -43,12 +43,9 @@ def Changes (m n : Machine P) (o : StrandId) (ids : List StrandId) : Prop :=
   ∀ a : ActId, (a ∈ m.store.acts ↔ a ∈ n.store.acts) ∨ a.1 = o ∨
     a.1 ∈ ids ∨ ∃ len, Fresh o (m.counts o).started len a.1
 
-theorem protect (trace : Trace N o ids m n) (changes : Changes m n o ids)
-    (children : ∀ x ∈ ids, Child m o x) (done : Clear m ids)
-    (live : Active m y) (used : Reserved m y) (outside : ¬ y <+: o) :
+theorem protectOutside (trace : Trace N o ids m n) (changes : Changes m n o ids)
+    (used : Reserved m y) (outside : ¬ y <+: o) (apart : ∀ x ∈ ids, ¬ y <+: x) :
     Protected m n y := by
-  have apart : ∀ x ∈ ids, ¬ y <+: x :=
-    fun x hx => (children x hx).outside live (done x hx) outside
   intro a pre
   constructor
   · rcases changes a with same | eq | joined | ⟨len, fresh⟩
@@ -67,6 +64,14 @@ theorem protect (trace : Trace N o ids m n) (changes : Changes m n o ids)
     rcases ok with here | ⟨x, hx, there⟩
     · exact here.apart pre outside name
     · exact there.apart pre (apart x hx) name
+
+theorem protect (trace : Trace N o ids m n) (changes : Changes m n o ids)
+    (children : ∀ x ∈ ids, Child m o x) (done : Clear m ids)
+    (live : Active m y) (used : Reserved m y) (outside : ¬ y <+: o) :
+    Protected m n y := by
+  have apart : ∀ x ∈ ids, ¬ y <+: x :=
+    fun x hx => (children x hx).outside live (done x hx) outside
+  exact protectOutside trace changes used outside apart
 
 theorem Changes.same (eq : n.store.acts = m.store.acts) : Changes m n o ids :=
   fun _ => .inl (by rw [eq])

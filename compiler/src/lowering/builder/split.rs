@@ -182,7 +182,10 @@ impl Synthesis {
     /// and the stable part of its symbol, which numbers it among `parent`'s
     /// own, so that an unchanged function's helpers keep their symbols when
     /// another function gains or loses a split [MOD-8].
-    pub(in crate::lowering) fn reserve(&mut self, parent: &str) -> Result<(u32, String), LoweringFailure> {
+    pub(in crate::lowering) fn reserve(
+        &mut self,
+        parent: &str,
+    ) -> Result<(u32, String), LoweringFailure> {
         let ordinal = u32::try_from(self.functions.len())
             .ok()
             .and_then(|offset| self.base.checked_add(offset))
@@ -223,7 +226,6 @@ impl Synthesis {
 }
 
 impl<'program> IrBuilder<'program> {
-
     /// The recursive range splitter, whose two halves are one ordinary overlap
     /// group.
     ///
@@ -594,7 +596,9 @@ pub(in crate::lowering) fn keep_captures(
 
 /// The emitted operation of one admitted combine, as either half of the IR's
 /// operation space.
-pub(in crate::lowering) const fn operation(combine: LoopCombine) -> Result<IrIntegerOperation, IrBooleanOperation> {
+pub(in crate::lowering) const fn operation(
+    combine: LoopCombine,
+) -> Result<IrIntegerOperation, IrBooleanOperation> {
     match combine {
         LoopCombine::AddWrap => Ok(IrIntegerOperation::AddWrap),
         LoopCombine::AddSaturating => Ok(IrIntegerOperation::AddSaturating),
@@ -657,7 +661,11 @@ pub(in crate::lowering) const fn identity(combine: LoopCombine, ty: IrType) -> O
 
 /// One actualization ledger line about the loop at `node_path` in the
 /// function named `function_name`.
-pub(in crate::lowering) fn split_line(function_name: &str, node_path: &NodePath, detail: &str) -> String {
+pub(in crate::lowering) fn split_line(
+    function_name: &str,
+    node_path: &NodePath,
+    detail: &str,
+) -> String {
     let path = node_path
         .components()
         .iter()
@@ -670,7 +678,10 @@ pub(in crate::lowering) fn split_line(function_name: &str, node_path: &NodePath,
 /// What the ledger says of a loop not split because its frame, estimated at
 /// `bytes` over `captures` captured bindings, does not fit the lane.
 pub(in crate::lowering) fn frame_decline_detail(bytes: u64, captures: usize) -> String {
-    format!("declined: {}", Decline::FrameTooWide { bytes, captures }.reason())
+    format!(
+        "declined: {}",
+        Decline::FrameTooWide { bytes, captures }.reason()
+    )
 }
 
 /// What the ledger says of a loop not split because an indexed family's
@@ -682,7 +693,8 @@ pub(in crate::lowering) fn payload_family_decline_detail() -> String {
 /// What the ledger says of a loop not split because its body writes a cell
 /// two iterations may share by no update the split knows.
 pub(in crate::lowering) fn undescribed_split_decline_detail() -> String {
-    "declined: the body updates storage its iterations share in no form a split recombines".to_owned()
+    "declined: the body updates storage its iterations share in no form a split recombines"
+        .to_owned()
 }
 
 /// What the ledger says of a loop not split because its iterations select
@@ -698,7 +710,10 @@ pub(in crate::lowering) fn accumulator_decline_detail() -> String {
 }
 
 /// What the ledger says of a loop split over `captures` captured bindings.
-pub(in crate::lowering) fn split_detail(actualization: LoopActualization, captures: usize) -> String {
+pub(in crate::lowering) fn split_detail(
+    actualization: LoopActualization,
+    captures: usize,
+) -> String {
     let captured = if captures == 1 { "binding" } else { "bindings" };
     match actualization {
         LoopActualization::IndependentMap => {
@@ -871,11 +886,9 @@ fn cost(function: &IrFunction) -> Cost {
 ///
 /// A back edge is a jump to a block that dominates the jumping block, and this
 /// tests exactly that rather than approximating it: delete the target and ask
-/// whether the jumping block is still reachable from the entry. Approximating
-/// it by block order alone reads every `break` as a back edge — the builder
-/// creates a loop's exit block before its body, so a break jumps *backwards* in
-/// index — and a body with three breaks then weighs sixty-five thousand times
-/// what it costs.
+/// whether the jumping block is still reachable from the entry. Block order
+/// alone can mistake jumps to exit blocks for back edges and greatly
+/// overestimate the cost of a loop body.
 ///
 /// The loop's own extent is then approximated by the block interval, which
 /// over-counts an exit block or two on a counted range. That is an estimate
@@ -1094,7 +1107,11 @@ mod tests {
             ],
         };
         let needed = used_captures(&mut function, 2, &[]).expect("valid chunk graph");
-        assert_eq!(function.parameters.len(), 9, "the interface stays until captures are dropped");
+        assert_eq!(
+            function.parameters.len(),
+            9,
+            "the interface stays until captures are dropped"
+        );
         keep_captures(&mut function, &needed).expect("one mark for each capture");
         assert_eq!(needed, [true, true, true, false, true, false]);
         assert_eq!(function.readonly_reference_parameters, [value(3)]);

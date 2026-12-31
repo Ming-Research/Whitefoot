@@ -2,9 +2,9 @@
 
 use crate::lexer::{LexLimits, LexOutcome, lex};
 use crate::{
-    CanonicalLimits, CanonicalOutcome, FinalizeLimits, FinalizeOutcome,
-    ParseLimits, ParseOutcome, SourceBundle, SourceInput, SourceLimits, TerminalLimits,
-    TerminalOutcome, audit_canonical, classify_terminals, finalize, parse,
+    CanonicalLimits, CanonicalOutcome, FinalizeLimits, FinalizeOutcome, ParseLimits, ParseOutcome,
+    SourceBundle, SourceInput, SourceLimits, TerminalLimits, TerminalOutcome, audit_canonical,
+    classify_terminals, finalize, parse,
 };
 
 use super::catalog::OPERATION_FAMILIES;
@@ -676,8 +676,15 @@ fn conflicting() -> (first: Outcome, second: AnotherOutcome) pure contract {
         let ResolutionOutcome::Complete(resolved) = outcome else {
             panic!("result-owned route labels must resolve: {outcome:?}");
         };
-        let [implicit_source, explicit_source, explicit_prelude, mixed_owners, unrelated, scalar, conflicting] =
-            resolved.postconditions()
+        let [
+            implicit_source,
+            explicit_source,
+            explicit_prelude,
+            mixed_owners,
+            unrelated,
+            scalar,
+            conflicting,
+        ] = resolved.postconditions()
         else {
             panic!("seven routes are required");
         };
@@ -688,7 +695,10 @@ fn conflicting() -> (first: Outcome, second: AnotherOutcome) pure contract {
                 ..
             })
         ));
-        assert_eq!(implicit_source.variant_target, explicit_source.variant_target);
+        assert_eq!(
+            implicit_source.variant_target,
+            explicit_source.variant_target
+        );
         assert_eq!(implicit_source.variant_target, unrelated.variant_target);
         assert_eq!(implicit_source.variant_target, scalar.variant_target);
         assert_eq!(
@@ -1125,9 +1135,17 @@ fn operation_and_mode_names_resolve_as_header_and_requirement_range_facts() {
         for header in [false, true] {
             let fact = format!("forall {spelling}(k in 0_u64..limit): k <= limit");
             let (contract, start, clause) = if header {
-                (String::new(), "\n    ", format!(",\n    invariant {fact}\n  "))
+                (
+                    String::new(),
+                    "\n    ",
+                    format!(",\n    invariant {fact}\n  "),
+                )
             } else {
-                (format!(" contract {{\n  requires {fact};\n}}"), "", String::new())
+                (
+                    format!(" contract {{\n  requires {fact};\n}}"),
+                    "",
+                    String::new(),
+                )
             };
             let source = format!(
                 "fn probe(limit: u64) -> result: unit pure{contract} {{\n  for ({start}index in 0_u64..limit{clause}) {{\n    invariant bounded: index <= limit {{\n      use {spelling}(index);\n    }}\n  }}\n  return unit;\n}}\n"
@@ -1155,9 +1173,7 @@ fn assert_fact_use(resolved: &super::ResolvedSyntaxUnit, spelling: &str) {
     let usage = resolved
         .lexical_uses()
         .iter()
-        .find(|usage| {
-            usage.role() == LexicalUseRole::InvariantFact && usage.spelling() == spelling
-        })
+        .find(|usage| usage.role() == LexicalUseRole::InvariantFact && usage.spelling() == spelling)
         .expect("the named step is a use");
     assert_eq!(
         usage.target(),
@@ -1674,7 +1690,10 @@ fn a_steps_name_that_no_scope_holds_is_left_to_the_type_lookup() {
                 panic!("the semantic stage judges the name: {outcome:?}");
             };
             assert!(
-                resolved.lexical_uses().iter().all(|usage| usage.role() != LexicalUseRole::InvariantFact),
+                resolved
+                    .lexical_uses()
+                    .iter()
+                    .all(|usage| usage.role() != LexicalUseRole::InvariantFact),
                 "a header invariant's name ends with its loop"
             );
         });
@@ -2241,6 +2260,7 @@ fn unresolved_and_body_local_effect_targets_reject_under_eff1() {
     for source in [
         &b"fn probe() -> result: unit reads(missing) {\n  return unit;\n}\n"[..],
         &b"fn probe() -> result: unit reads(local) {\n  let local = 0_u64;\n  return unit;\n}\n"[..],
+        &b"fn probe() -> result: unit reads(result) {\n  return unit;\n}\n"[..],
     ] {
         with_one_resolution(source, |outcome| {
             let ResolutionOutcome::SourceIssue { issue, .. } = outcome else {
@@ -2768,8 +2788,7 @@ fn every_distinct_named_family_resolves_through_the_normal_callee_path() {
         .iter()
         .enumerate()
         .filter(|(_, spelling)| {
-            !is_operator_family(spelling)
-                && !["band", "bor", "bxor", "bnot"].contains(*spelling)
+            !is_operator_family(spelling) && !["band", "bor", "bxor", "bnot"].contains(*spelling)
         })
         .collect();
     assert_eq!(named.len(), OPERATION_FAMILIES.len() - 27 - 4);
@@ -3309,7 +3328,7 @@ fn keys_of(source: &[u8]) -> (DeclarationKeys, UseKeys) {
 
 /// [MOD-3] an item added before the others moves every later item's node
 /// paths but renames no declaration and no occurrence: keys are relative to
-/// the item that holds them (`design/compiler/incremental-compilation.md`).
+/// the item that holds them (`design/decisions/compiler/incremental-compilation.md`).
 #[test]
 fn an_unrelated_item_renames_no_declaration_or_occurrence() {
     let body = br#"fn probe(limit: u64) -> result: unit pure {

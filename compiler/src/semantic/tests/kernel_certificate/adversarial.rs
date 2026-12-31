@@ -55,7 +55,10 @@ fn range_step_repetition_retains_the_guard_coefficients() {
 }
 ";
     let outcome = verdict(items);
-    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
+    assert!(
+        matches!(outcome, Outcome::TargetNotDerived(_)),
+        "{outcome:?}"
+    );
 }
 
 /// [REL-3, REL-4, PRF-1] The argument is read at the local invariant,
@@ -73,12 +76,18 @@ fn a_named_argument_owes_its_own_subscript() {
   return x;
 }
 ";
-    assert_eq!(verdict(&items.replace("a^[1_u64]", "a^[0_u64]")), Outcome::Holds);
+    assert_eq!(
+        verdict(&items.replace("a^[1_u64]", "a^[0_u64]")),
+        Outcome::Holds
+    );
     let outcome = verdict(items);
     let failure = prf1(&outcome);
     assert_eq!(failure.step.as_deref(), Some("use low(a^[1_u64]);"));
     assert_eq!(failure.condition, Condition::Derivation);
-    let judgment = failure.derivation.as_ref().expect("the argument's read failed");
+    let judgment = failure
+        .derivation
+        .as_ref()
+        .expect("the argument's read failed");
     assert_eq!(judgment.goal, "1_u64 < a^.len");
     assert_eq!(judgment.disposition, Disposition::Refuted);
     assert_eq!(judgment.residual, ["1_u64 < a^.len"]);
@@ -105,8 +114,13 @@ fn inner(a: &Array<u64, 1>) -> r: u64 writes(a) contract {
 }
 ";
     let outcome = verdict(items);
-    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
-    let before = items.replace("  change(a: a);\n", "").replace("  invariant", "  change(a: a);\n  invariant");
+    assert!(
+        matches!(outcome, Outcome::TargetNotDerived(_)),
+        "{outcome:?}"
+    );
+    let before = items
+        .replace("  change(a: a);\n", "")
+        .replace("  invariant", "  change(a: a);\n  invariant");
     assert_eq!(verdict(&before), Outcome::Holds);
 }
 
@@ -128,7 +142,10 @@ fn a_sibling_conclusion_does_not_guard_a_named_instance() {
     assert_eq!(verdict(items), Outcome::Holds);
     let guarded = items.replace("): b^[k] <= 10_u64,", ") when b^[k] <= 10_u64:");
     let outcome = verdict(&guarded);
-    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
+    assert!(
+        matches!(outcome, Outcome::TargetNotDerived(_)),
+        "{outcome:?}"
+    );
 }
 
 /// [PRF-1, DER-1] The middle link can prove the target but cannot
@@ -196,7 +213,10 @@ fn steps_repeat_only_as_der_1_writes_them() {
             "two comparisons DER-1 writes apart are no repeat: {outcome:?}"
         );
     }
-    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
+    assert!(
+        matches!(outcome, Outcome::TargetNotDerived(_)),
+        "{outcome:?}"
+    );
 }
 
 /// The earlier step a certificate's repeated step repeats, where the
@@ -241,7 +261,11 @@ fn an_equality_step_repeats_with_its_sides_swapped() {
             *steps = keep.map(|index| steps[index].clone()).to_vec();
             for (step, (op, written)) in steps.iter_mut().zip(operators) {
                 let Premise::Comparison {
-                    shape: Some(WrittenComparison { written: held, bound: Some(bound) }),
+                    shape:
+                        Some(WrittenComparison {
+                            written: held,
+                            bound: Some(bound),
+                        }),
                     ..
                 } = &mut step.premise
                 else {
@@ -252,7 +276,11 @@ fn an_equality_step_repeats_with_its_sides_swapped() {
             }
             earlier.clone_from(&steps[0].spelling);
         });
-        assert_eq!(repeats(&outcome), one.then_some(earlier.as_str()), "{keep:?} {operators:?}: {outcome:?}");
+        assert_eq!(
+            repeats(&outcome),
+            one.then_some(earlier.as_str()),
+            "{keep:?} {operators:?}: {outcome:?}"
+        );
     }
 }
 
@@ -267,7 +295,9 @@ fn a_bool_equality_step_repeats_with_its_sides_swapped() {
         ("a == b", "b != a", false),
         ("a == b", "b == e", false),
     ] {
-        let items = format!("fn inner(p: u64, q: u64, c: u64, d: u64, a: Bool, b: Bool, e: Bool) -> r: u64 pure contract {{\n  requires {first};\n  requires {second};\n  requires c <= d;\n}} {{\n  invariant fits: p <= q {{\n    use (c <= d);\n  }}\n  return p;\n}}\n");
+        let items = format!(
+            "fn inner(p: u64, q: u64, c: u64, d: u64, a: Bool, b: Bool, e: Bool) -> r: u64 pure contract {{\n  requires {first};\n  requires {second};\n  requires c <= d;\n}} {{\n  invariant fits: p <= q {{\n    use (c <= d);\n  }}\n  return p;\n}}\n"
+        );
         let test = fixture(&items, "inner");
         let found = test
             .relations
@@ -277,7 +307,10 @@ fn a_bool_equality_step_repeats_with_its_sides_swapped() {
                 Ok(found @ Formed::Plain(relation)) => Some(Step {
                     premise: Premise::Comparison {
                         relation: Ok(relation.clone()),
-                        shape: Some(WrittenComparison { written: Written::Equal, bound: None }),
+                        shape: Some(WrittenComparison {
+                            written: Written::Equal,
+                            bound: None,
+                        }),
                         multiplicity: None,
                         subscripts: Vec::new(),
                         payloads: Vec::new(),
@@ -290,7 +323,11 @@ fn a_bool_equality_step_repeats_with_its_sides_swapped() {
             .collect::<Vec<_>>();
         assert_eq!(found.len(), 2, "both requirements form");
         let (outcome, _) = test.judge("fits", |steps| steps.clone_from(&found));
-        assert_eq!(repeats(&outcome).is_some(), one, "{first} beside {second}: {outcome:?}");
+        assert_eq!(
+            repeats(&outcome).is_some(),
+            one,
+            "{first} beside {second}: {outcome:?}"
+        );
     }
 }
 
@@ -303,7 +340,10 @@ fn a_nominal_equality_step_repeats_with_its_sides_swapped() {
     for (name, declaration) in [
         ("Pair", "struct Pair {\n  x: u64;\n  y: u64;\n}\n\n"),
         ("Way", "enum Way {\n  One();\n  Two();\n  Three();\n}\n\n"),
-        ("Maybe", "enum Maybe {\n  Absent();\n  Present(value: u64);\n}\n\n"),
+        (
+            "Maybe",
+            "enum Maybe {\n  Absent();\n  Present(value: u64);\n}\n\n",
+        ),
     ] {
         for (first, second, one) in [
             ("a == b", "b == a", true),
@@ -311,7 +351,9 @@ fn a_nominal_equality_step_repeats_with_its_sides_swapped() {
             ("a == b", "b != a", false),
             ("a != b", "b != e", false),
         ] {
-            let items = format!("{declaration}fn inner(p: u64, q: u64, c: u64, d: u64, a: {name}, b: {name}, e: {name}) -> r: u64 pure contract {{\n  requires {first};\n  requires {second};\n  requires c <= d;\n}} {{\n  invariant fits: p <= q {{\n    use (c <= d);\n  }}\n  return p;\n}}\n");
+            let items = format!(
+                "{declaration}fn inner(p: u64, q: u64, c: u64, d: u64, a: {name}, b: {name}, e: {name}) -> r: u64 pure contract {{\n  requires {first};\n  requires {second};\n  requires c <= d;\n}} {{\n  invariant fits: p <= q {{\n    use (c <= d);\n  }}\n  return p;\n}}\n"
+            );
             let test = fixture(&items, "inner");
             let found = test
                 .relations
@@ -321,7 +363,10 @@ fn a_nominal_equality_step_repeats_with_its_sides_swapped() {
                     Ok(found @ Formed::Plain(relation)) => Some(Step {
                         premise: Premise::Comparison {
                             relation: Ok(relation.clone()),
-                            shape: Some(WrittenComparison { written: Written::Equal, bound: None }),
+                            shape: Some(WrittenComparison {
+                                written: Written::Equal,
+                                bound: None,
+                            }),
                             multiplicity: None,
                             subscripts: Vec::new(),
                             payloads: Vec::new(),
@@ -373,7 +418,11 @@ fn a_range_step_repeats_with_an_equality_swapped() {
             );
             let outcome = verdict(&items);
             let earlier = one.then_some("use one(0_u64);");
-            assert_eq!(repeats(&outcome), earlier, "{first} and {second}, guarded {guarded}: {outcome:?}");
+            assert_eq!(
+                repeats(&outcome),
+                earlier,
+                "{first} and {second}, guarded {guarded}: {outcome:?}"
+            );
         }
     }
 }
@@ -405,7 +454,10 @@ fn arms(then: &str, otherwise: &str) -> String {
 /// the certificate holds.
 #[test]
 fn one_product_in_each_arm_covers_every_path() {
-    assert_eq!(verdict(&arms("let base = n * p;", "let other = n * p;")), Outcome::Holds);
+    assert_eq!(
+        verdict(&arms("let base = n * p;", "let other = n * p;")),
+        Outcome::Holds
+    );
 }
 
 /// [PRF-1, STATE-3] `n * p` in one arm and `p * n` in the other are one
@@ -413,7 +465,10 @@ fn one_product_in_each_arm_covers_every_path() {
 /// order, so the certificate holds as it does with one order.
 #[test]
 fn a_product_in_each_order_in_each_arm_covers_every_path() {
-    assert_eq!(verdict(&arms("let base = n * p;", "let other = p * n;")), Outcome::Holds);
+    assert_eq!(
+        verdict(&arms("let base = n * p;", "let other = p * n;")),
+        Outcome::Holds
+    );
 }
 
 /// The answer the walk gives the invariant `a == b` after `products`, over
@@ -439,7 +494,11 @@ fn a_product_of_a_product_is_one_value_in_every_order() {
         ("np -wrap k", "k -wrap pn", false),
     ] {
         let outcome = same(both, a, b);
-        assert_eq!(outcome == Derived::Proved, proved, "{a} and {b}: {outcome:?}");
+        assert_eq!(
+            outcome == Derived::Proved,
+            proved,
+            "{a} and {b}: {outcome:?}"
+        );
     }
 }
 
@@ -454,5 +513,8 @@ fn a_multiplicity_times_itself_folds_to_its_square() {
     };
     assert_eq!(verdict(&of("square + n <= span")), Outcome::Holds);
     let outcome = verdict(&of("span <= square"));
-    assert!(matches!(outcome, Outcome::TargetNotDerived(_)), "{outcome:?}");
+    assert!(
+        matches!(outcome, Outcome::TargetNotDerived(_)),
+        "{outcome:?}"
+    );
 }
