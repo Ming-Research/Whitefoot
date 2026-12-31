@@ -520,7 +520,7 @@ theorem clearAt (inputs : CalleeRows.Inputs code ty) {ms : Nat → Machine Sourc
       unfold terminateStep at step
       split at step <;> try contradiction
       split at step <;> try contradiction
-      cases step
+      rw [← Option.some.inj step] at mem
       exact tidy t mem
 
 /-! ## The store -/
@@ -581,7 +581,7 @@ private theorem site_reads {prm : RowParams} {src : Source} {s : SourceSite} {pt
   · simp [execRow] at ran
   · rename_i f found
     simp only [form] at ran
-    simp only [found, form]
+    simp only [form]
     split at ran
     · split at ran
       · simp [execRow] at ran
