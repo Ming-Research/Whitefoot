@@ -28,37 +28,6 @@ def NodeMap.creationResume {P T : Type} (points : NodeMap P T) (i : Nat) (entry 
       b.creation.isNone && b.fn == a.fn
   | _, _, _, _ => false
 
-theorem NodeMap.creationResume_function {P T : Type} {points : NodeMap P T} {i : Nat} {entry next : P}
-    (ok : points.creationResume i entry next = true) :
-    points.functionAt next = points.functionAt entry ∧ points.entryFunction next = none := by
-  unfold NodeMap.creationResume at ok
-  cases first : points.node entry with
-  | some => simp [first] at ok
-  | none =>
-    cases last : points.node next with
-    | some => simp [first, last] at ok
-    | none =>
-      cases left : points.supplied entry with
-      | none => simp [first, last, left] at ok
-      | some a =>
-        cases right : points.supplied next with
-        | none => simp [first, last, left, right] at ok
-        | some b =>
-          simp only [first, last, left, right, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at ok
-          obtain ⟨⟨⟨⟨⟨_, phase⟩, _⟩, _⟩, _⟩, same⟩ := ok
-          simp [NodeMap.functionAt, NodeMap.entryFunction, first, last, left, right, same, phase]
-
-/-- The caller keeps the selected edge and result positions as the
-constructor advances. Store changes are handled before this point change. -/
-theorem creationResume_waiting {C P T : Type} [DecidableEq T] {R : SeqRun C P T}
-    {i : Nat} {m : Machine P} {f g : Frame P} {rest : List (Frame P)} {holes : List Place}
-    {edge : Option WaitEdge} {next : P} (ok : R.nodeOf.creationResume i f.point next = true)
-    (held : R.WaitsHeldAt m g f edge) (ready : R.PendingHeld m g rest holes f) :
-    R.WaitsHeldAt m g { f with point := next } edge ∧
-      R.PendingHeld m g rest holes { f with point := next } := by
-  have same := (NodeMap.creationResume_function ok).1
-  exact ⟨(waitsHeldAt_point same).mpr held, (pendingHeld_point same).mpr ready⟩
-
 end Kernel
 
 namespace Kernel.SuppliedCreation
@@ -376,32 +345,6 @@ def Classified (c : LinkedCode P) (tc : TypeCells Ty) (points : NodeMap (CallPoi
     execRow reach (Code.rowAt c p act) store [] = .ok out events (.create kind walk value dest next) →
     (Entry c tc p ∧ Mapped points p) ∨ ObjectEntry c tc points p
 
-/-- The actual continuation is the result consumer in the very table
-entry that created the object. It is fixed before the next scheduling
-decision, regardless of which strand runs next. -/
-theorem Classified.resumeRow {out : Store} {events : List RowEvent} {kind : ObjKind}
-    {walk : Owned → List ObjId} {value : Owned} {dest : Place} {next : CallPoint P}
-    (classified : Classified c tc points) (absent : points.node f.point = none)
-    (ran : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
-      .ok out events (.create kind walk value dest next)) :
-    dest = resultPlace f.act ∧ ∀ a, Code.rowAt c next a = takeResult a := by
-  rcases classified _ _ _ _ _ _ _ _ _ _ _ absent ran with ⟨link, _⟩ | object
-  · obtain ⟨_, _, _, _, _, dst, i, pt, rfl⟩ := row (m := m) (st := st) (f := f) link ran
-    rw [pt] at link
-    exact ⟨dst, link.rows.2⟩
-  obtain ⟨_, _, _, dst, ⟨i, pt, rfl⟩, _⟩ :=
-    object.row (prog := []) (m := m) (st := st) (f := f) ran
-  obtain ⟨j, _, _, _, _, _, entry, _, _, _, _, linked, _⟩ := object
-  have same := CallPoint.enter.inj (pt.symm.trans entry)
-  subst j
-  refine ⟨dst, ?_⟩
-  intro a
-  change (match c.definitions[i]?.bind (·.after) with
-    | some r => r a
-    | none => .outside "unknown prelude continuation") = _
-  rw [linked]
-  rfl
-
 /-- A successful private result row takes exactly the current owned
 value from the redirected result place and records this consumption. -/
 theorem consume_result {a : ActId} {reach : StrandReach} {store out : Store}
@@ -522,19 +465,6 @@ theorem takeResult_row {p : P} {a : ActId} (resume : Code.rowAt code p a = Prelu
   congr 1
   funext h
   cases h <;> rfl
-
-/-- Projection preserves the exact value removed from the result
-place and the event that took it, including its redirection. -/
-theorem creation_return {p : P} {a : ActId} {reach : StrandReach} {store out : Store}
-    {events : List RowEvent} {ctl : Control (Point P)}
-    (resume : Code.rowAt code p a = Prelude.takeResult a)
-    (ran : execRow reach (Code.rowAt (Program.mk code) (Point.own p) a) store [] =
-      .ok out events ctl) :
-    let q := (Prelude.resultPlace a).redirectBy reach.redirect
-    ∃ v, store.get? q = some (.owned v) ∧ store.put q none = some out ∧
-      events = [.access { kind := .consume, place := q } none] ∧ ctl = .ret [v] := by
-  rw [takeResult_row resume] at ran
-  exact SuppliedCreation.consume_result ran
 
 /-- A supplied constructor entered above a member keeps its creation and
 private return controls, independently of the caller's saved stack. -/

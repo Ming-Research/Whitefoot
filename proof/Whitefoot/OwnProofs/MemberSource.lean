@@ -303,11 +303,6 @@ theorem supplied : (nodes R.nodeOf).supplied g.point = R.nodeOf.supplied f.point
     simp only [represent, entry, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
     rfl
 
-/-- The declaration used to check a waiting caller is unchanged. -/
-theorem function_at : (nodes R.nodeOf).functionAt g.point = R.nodeOf.functionAt f.point := by
-  unfold NodeMap.functionAt
-  rw [k.node, k.supplied]
-
 theorem creation_type (kind : ObjKind) :
     (nodes R.nodeOf).creationType R.prog g.point kind =
       R.nodeOf.creationType R.prog f.point kind := by

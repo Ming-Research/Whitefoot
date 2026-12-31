@@ -317,10 +317,8 @@ private def linkedTrial : Bool :=
 #print axioms Kernel.ActualCreationSite.own
 #print axioms Kernel.SuppliedCreation.Classified.site
 #print axioms Kernel.SuppliedCreation.Classified.facts
-#print axioms Kernel.SuppliedCreation.Classified.resumeRow
 #print axioms Kernel.SuppliedCreation.consume_result
 #print axioms Kernel.InOrder.takeResult_row
-#print axioms Kernel.InOrder.creation_return
 #print axioms Kernel.SuppliedCreation.Classified.contents
 
 /-- The initial cell contains no handle. In contrast, an object
@@ -340,9 +338,7 @@ example {H : List (ObjId × ObjKind × Ty)} {o : ObjId} {u : ObjKind × Ty}
 #print axioms Kernel.SuppliedCreation.ObjectEntry.fits
 #print axioms Kernel.SuppliedCreation.ObjectEntry.flow
 #print axioms Kernel.CreationFlow.at_source
-#print axioms Kernel.creationResume_waiting
 #print axioms Kernel.InOrder.creation_flow
-#print axioms Kernel.InOrder.Faces.function_at
 #print axioms Kernel.InOrder.Ordered.supplied_step
 #print axioms Kernel.InOrder.SuppliedTurn.of_confined
 #print axioms Kernel.InOrder.rows_of_turns
