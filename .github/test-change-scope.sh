@@ -1,8 +1,9 @@
 #!/bin/sh
 # Test .github/change-scope.sh: the decision it makes for changed paths and for
-# commits, and its table against what the jobs of sanitizers.yml and
-# io-hosts.yml read, so that a path the jobs read cannot be left out of the
-# table unseen.
+# commits, and its table against what the jobs of sanitizers.yml, io-hosts.yml
+# and io-hosts-windows.yml read, so that a path the jobs read cannot be left
+# out of the table unseen. The columns proof and map-sanitizers are held to the
+# paths that start their workflows for a pull request.
 #
 # What the jobs read is found in the files themselves:
 # - every tracked file has a row of the table, and every row names a tracked
@@ -11,8 +12,8 @@
 #   comments, and every file of their directories that a file so named names
 #   outside its comments, is read by that workflow;
 # - every repository path outside compiler/ that the compiler package names,
-#   which every job of both workflows builds with its corpus test, is read by
-#   both: a string of a Rust or C source that leaves the package with `../`,
+#   which every job of the three builds with its corpus test, is read by
+#   both columns: a string of a Rust or C source that leaves the package with `../`,
 #   and a chain of `.join("...")` of a source that names a path of the
 #   repository;
 # - a `../` path of compiler/Makefile is read by a workflow whose make targets
@@ -63,11 +64,11 @@ expect() {
 
 for workflow in $workflows; do
     decide "$workflow" docs/ideas.md governance/README.md design/decisions/compiler.md AGENTS.md
-    expect "$workflow, prose only" false "$workflow.yml checks nothing: the change from 0123456789ab touches none of the paths its jobs read"
+    expect "$workflow, prose only" false "$workflow checks nothing: the change from 0123456789ab touches none of the paths its jobs read"
     decide "$workflow"
     expect "$workflow, no change" false 'touches none of the paths its jobs read'
     decide "$workflow" compiler/src/backend/heap.c
-    expect "$workflow, a runtime unit" true "$workflow.yml checks the change from 0123456789ab: it touches compiler/src/backend/heap.c, which its jobs read"
+    expect "$workflow, a runtime unit" true "$workflow checks the change from 0123456789ab: it touches compiler/src/backend/heap.c, which its jobs read"
     decide "$workflow" docs/ideas.md compiler/src/backend/heap.c tests/programs/a.wf lib/std/x.wf
     expect "$workflow, several reads" true 'it touches compiler/src/backend/heap.c and 2 more paths its jobs read'
     # The longest entry decides, and an entry names a whole path: a file, or
@@ -99,6 +100,8 @@ decide io-hosts .github/workflows/io-hosts.yml
 expect 'io-hosts, its own file' true 'touches .github/workflows/io-hosts.yml'
 decide io-hosts .github/workflows/sanitizers.yml
 expect 'io-hosts, the file of the sanitizers' false 'checks nothing'
+decide io-hosts .github/workflows/io-hosts-windows.yml
+expect 'io-hosts, the file of the Windows job' true 'touches .github/workflows/io-hosts-windows.yml'
 decide sanitizers .github/workflows/sanitizers.yml
 expect 'sanitizers, its own file' true 'touches .github/workflows/sanitizers.yml'
 
@@ -107,10 +110,10 @@ expect 'sanitizers, its own file' true 'touches .github/workflows/sanitizers.yml
 : > "$work/out"
 sh "$script" --rows > "$work/rows" || fail 'the table could not be printed'
 header=$(sed -n 1p "$work/rows" | awk '{ $1 = $1; print }')
-[ "$header" = 'path sanitizers io-hosts gate' ] || fail "unexpected scope columns: $header"
+[ "$header" = 'path sanitizers io-hosts proof map-sanitizers gate' ] || fail "unexpected scope columns: $header"
 for workflow in $workflows; do
     # The loop runs in a subshell, so its failures reach the count by a file.
-    sed 1d "$work/rows" | while read -r entry sanitizers io_hosts gate; do
+    sed 1d "$work/rows" | while read -r entry sanitizers io_hosts rest; do
         case "$workflow" in
             sanitizers) mark=$sanitizers ;;
             io-hosts) mark=$io_hosts ;;
@@ -163,7 +166,7 @@ elif ! grep -q 'refs/remotes/origin/main does not exist' "$work/err"; then
 fi
 git_in update-ref refs/remotes/origin/main "$fork"
 scope sanitizers || fail 'main itself: the decision failed'
-expect 'main itself' true "sanitizers.yml checks $(printf '%.12s' "$fork") whole, a revision on main"
+expect 'main itself' true "sanitizers checks $(printf '%.12s' "$fork") whole, a revision on main"
 git_in checkout -q -b topic
 echo b > "$repo/docs/a.md"
 commit 'docs'
@@ -261,12 +264,16 @@ named_in() { # named_in FILE
         done
 }
 
-for workflow in $workflows; do
-    file=.github/workflows/$workflow.yml
+for name in $workflows io-hosts-windows; do
+    # The Windows job goes by the column of the Linux one.
+    workflow=${name%-windows}
+    file=.github/workflows/$name.yml
     { printf '%s\n' "$file"; named_in "$file"; } | sort -u > "$work/named"
     reads "$workflow" "$file" < "$work/named"
-    # The files beside each tracked file so named that it names.
+    # The files beside each tracked file so named that it names. The table's own
+    # script names the paths of every column.
     while read -r named; do
+        [ "$named" != .github/change-scope.sh ] || continue
         grep -qxF -- "$named" "$work/tracked" || continue
         grep -v -E '^[[:space:]]*#' "$named" > "$work/text" || true
         awk -v directory="${named%/*}/" 'index($0, directory) == 1 && index(substr($0, length(directory) + 1), "/") == 0' "$work/tracked" |
@@ -393,14 +400,28 @@ make_targets() {
 }
 
 # What the make targets of each workflow name outside the package.
-for workflow in $workflows; do
+for name in $workflows io-hosts-windows; do
+    workflow=${name%-windows}
     set -f
-    targets=$(make_targets ".github/workflows/$workflow.yml" | tr '\n' ' ')
-    [ -n "$targets" ] || fail "no make target of $workflow.yml was found"
+    targets=$(make_targets ".github/workflows/$name.yml" | tr '\n' ' ')
+    [ -n "$targets" ] || fail "no make target of $name.yml was found"
     # shellcheck disable=SC2086
-    make_reads compiler/Makefile $targets | parent_paths > "$work/make-$workflow" || true
+    make_reads compiler/Makefile $targets | parent_paths > "$work/make-$name" || true
     set +f
-    reads "$workflow" "a make target of $workflow.yml" < "$work/make-$workflow"
+    reads "$workflow" "a make target of $name.yml" < "$work/make-$name"
+done
+
+# The columns of the workflows that a pull request starts by its paths name
+# those paths.
+for name in proof map-sanitizers map-sanitizers-macos; do
+    column=${name%-macos}
+    sed -n '/^  pull_request:/,/^  [a-z_]*:$/s/^      - //p' ".github/workflows/$name.yml" | sed 's#/\*\*$##' | sort > "$work/filter"
+    awk -v column="$column" 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == column) at = i; next }
+        $at == "read" { print $1 }' "$work/rows" | grep -v '^\.github/workflows/' > "$work/column" || true
+    printf '%s\n' ".github/workflows/$name.yml" | sort - "$work/column" > "$work/expected-filter"
+    : > "$work/out"
+    [ -s "$work/filter" ] && cmp -s "$work/filter" "$work/expected-filter" ||
+        fail "the paths that start $name.yml for a pull request differ from the column $column"
 done
 # The corpus targets of the sanitizers run their stages through a script that a
 # variable names, so the derivation reaches it.
