@@ -317,7 +317,7 @@ theorem runSuffix_parts {pr : String} {priorSteps rest tail : List Tree} {s last
       rw [List.drop_eq_getElem_cons lt, get] at whole
       exact congrArg (s :: ·) whole.symm
     · simp only [Tree.prod, Tree.kids, List.take_add_one, atI, Option.toList_some,
-        List.append_assoc, List.singleton_append]
+        List.append_assoc, List.cons_append, List.nil_append]
   · cases cut
     exact ⟨[], s, rfl, by rw [List.append_nil], id⟩
 
