@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.CopyLifetime
 public import Whitefoot.ConcurrencyProof.SourceStops
+public import Whitefoot.ConcurrencyProof.StepCounts
 
 /-! # From a member's writes to the inputs of reduction [WAIT-2]
 
