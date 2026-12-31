@@ -158,6 +158,15 @@ theorem argNoWork {prm : RowParams} {src : Source} {s : SourceSite} {pt : Source
       rfl
     · exact refNoWork (pt.refs_isRef x hx)
 
+private theorem refFree {h : Held} (ref : h.targets.isSome = true) : h.handleList = [] :=
+  HandleCount.no_held_handles (refNoWork ref)
+
+private theorem argFree {prm : RowParams} {src : Source} {s : SourceSite} {pt : SourcePt}
+    {act : ActId} {es : Launch.Entries SourcePt} (made : s.Launches prm src pt act es)
+    (e : SourcePt × Launch.Args) (mem : e ∈ es) (x : String × Held) (hx : x ∈ e.2) :
+    x.2.handleList = [] :=
+  HandleCount.no_held_handles (argNoWork made e mem x hx)
+
 variable {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat}
   {st : Strand SourcePt} {g : Frame SourcePt} {es : Launch.Entries SourcePt}
   {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
@@ -208,7 +217,7 @@ theorem sourceBatch (L : MemberLaunch code env ms p j st g es cs q y k)
     intro e he x hx
     have outside := check.2.2.2.1
     simp only [Control.outsideCopies, Bool.and_eq_true, List.all_eq_true, Bool.not_eq_true'] at outside
-    refine ⟨outside.2 e he x hx, check.2.2.2.2.2 _ ?_, HandleCount.no_held_handles (argNoWork made e he x hx)⟩
+    refine ⟨outside.2 e he x hx, check.2.2.2.2.2 _ ?_, argFree made e he x hx⟩
     exact List.mem_flatMap.mpr ⟨e, he, List.mem_map.mpr ⟨x, hx, rfl⟩⟩
   have batch := batchOfRow L.begins.begins.running.1 ready L.choice L.begins.begins.step prior extra args
   refine ⟨⟨site, here, made, cells, finish⟩, batch, initial, ?_⟩

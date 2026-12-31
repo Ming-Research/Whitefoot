@@ -165,3 +165,26 @@ theorem soleStep {i : Bool} {m : M} {y : StrandId} {st : Strand Pt} {f : Frame P
   exact ⟨n, run.committed, run.occurrences⟩
 
 end Probe.MemberEntryCase
+
+namespace Probe.MemberEntryCase
+open Kernel Probe.Concurrency Probe.JoinHandleProof
+
+/-- A fresh whole mark can be written before it has any value. A
+claim that would leave it unchanged still needs to read an old word. -/
+theorem vacantMark :
+    (let p := copyPlace (b, 0) 0
+     let s := (born false).store
+     let done : Row Pt := .finish (.goto (3, 1))
+     decide (s.get? p = (Family.mark (u8 9)).initialCopy) &&
+       match execRow {} (.read p (fun _ => done)) s [],
+             execRow {} (.claim p (fun _ => none) (fun _ => done)) s [],
+             execRow {} (.write p (.owned (u8 9)) (.read p (fun _ => done))) s [] with
+       | .stuck _, .stuck _, .ok t events _ =>
+         decide (t.get? p = some (.owned (u8 9))) &&
+         decide (RowEvent.accesses events =
+           [{kind := .write, place := p}, {kind := .read, place := p}])
+       | _, _, _ => false) = true := by decide +kernel
+
+end Probe.MemberEntryCase
+
+#print axioms Probe.MemberEntryCase.vacantMark

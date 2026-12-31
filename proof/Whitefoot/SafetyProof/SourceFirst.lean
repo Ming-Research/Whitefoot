@@ -337,3 +337,144 @@ end Kernel.MemberEntry
 #print axioms Kernel.MemberEntry.createBinding
 #print axioms Kernel.MemberEntry.shareBinding
 #print axioms Kernel.MemberEntry.HostSlots.bindings
+
+namespace Kernel.MemberEntry
+open CallProof
+
+variable {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+  {env : Env} {permits : HostPermits} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+
+/-- One cut of the installed child's row. The launch and its prefix
+share both endpoints even when the launch is the last step. -/
+structure FirstCut (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId)
+    (k : MemberKey) (row : Row SourcePt) where
+  ms : Nat → Machine SourcePt
+  p : Nat
+  j : Nat
+  run : RunTo (R.started src start received) env ms p
+  last : ms p = m
+  post : ms (j+1) = b
+  st : Strand SourcePt
+  g : Frame SourcePt
+  es : Launch.Entries SourcePt
+  cs : List Cell
+  q : SourcePt
+  launch : MemberLaunch (R.started src start received) env ms p j st g es cs q y k
+  batch : SourceBatch (R.started src start received) (ms j) b st g es cs q
+  layers : Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y
+  edge : Edge (R.started src start received) env (R.judges src) (R.views src) m (ms j) b st.id y k
+  values : BirthValues w src start received run launch
+  answer : (R.judges src).obligations
+    ((viewsAt (R.started src start received) (R.views src) m k.origin k.site).member k.index) = .proved
+  child : Strand SourcePt
+  f : Frame SourcePt
+  lookup : b.strand? y = some child
+  frames : child.frames = [f]
+  t : Store
+  events : List RowEvent
+  path : RowPrefix child.reach (Code.rowAt (R.started src start received) f.point f.act)
+    b.store row t events
+
+def LaunchPreparation (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
+  ∀ ms p j, ∀ run : RunTo (R.started src start received) env ms p,
+      ms p = m → ms (j+1) = b → ∀ st g es cs q,
+      ∀ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
+      SourceBatch (R.started src start received) (ms j) b st g es cs q →
+      Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y →
+      LaunchInputs w src start received run L
+
+def PrefixEvaluation (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
+  ∀ row, ∀ c : FirstCut w src start received env m b y k row,
+      (∀ ctl, row ≠ .finish ctl) → CutOperands R src c.child c.f c.t row
+
+def EnclosingHomes (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
+  ∀ ctl, ∀ c : FirstCut w src start received env m b y k (.finish ctl),
+      (match ctl with | .create .. | .share .. => True | _ => False) →
+      ∀ outer, c.g.point.inside = some outer → ∀ name,
+        outer.home c.g.act name ∈ (c.ms c.j).store.acts
+
+def HostAtFinish (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
+  ∀ fn args dest ps q, ∀ c : FirstCut w src start received env m b y k
+        (.finish (.host fn args false dest ps q)),
+      ∃ caller offset target writes ends,
+        (R.params src).target caller offset = some target ∧ target.kind = .host fn writes ends ∧
+        ∀ sig ty written d, R.declaration src target.name = some (sig, ty, written) →
+          (R.stateParams src).declared target.name = some d →
+          DeclarationAgrees R src target sig ty written d →
+          ∃ params targets, HostPassed (R.setting src) sig args ps params targets ∧
+            HostSlots (R.setting src) c.child (c.child.reached dest) ty targets c.t
+
+/-- The evaluator owes no control checks. The two extra inputs below
+are used only at the corresponding finish cuts. -/
+theorem firstInputsOfCuts (w : Witness R)
+    (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start)
+    (prepare : LaunchPreparation w src start received env m b y k)
+    (evaluate : PrefixEvaluation w src start received env m b y k)
+    (homes : EnclosingHomes w src start received env m b y k)
+    (host : HostAtFinish w src start received env m b y k) :
+    FirstInputs w src start received env m b y k := by
+  intro ms p j run last post st g es cs q L batch layers
+  refine ⟨prepare ms p j run last post st g es cs q L batch layers, ?_⟩
+  intro edge values answer child f lookup frames row t events path
+  suffices ∀ r, ∀ c : FirstCut w src start received env m b y k r,
+      SourceOperands R src (c.ms c.j).store c.g c.child c.f c.t r from
+    this row ⟨ms, p, j, run, last, post, st, g, es, cs, q, L, batch, layers, edge, values,
+      answer, child, f, lookup, frames, t, events, path⟩
+  intro r cut
+  cases r <;> try exact evaluate _ cut (by intro ctl eq; cases eq)
+  case finish ctl =>
+    cases ctl <;> try exact True.intro
+    case create => exact homes _ cut trivial
+    case share => exact homes _ cut trivial
+    case host fn args waits dest ps next =>
+      cases waits
+      · obtain ⟨_, _, _, _, _, found, kind, passed⟩ := host _ _ _ _ _ cut
+        exact cut.edge.hostOperands cut.lookup cut.frames cut.path decls agree found kind passed
+      · trivial
+
+/-- Apply the reader equations and the separate cut proofs to the
+source birth. Acceptance supplies the rejection check for waits. -/
+theorem sourceFirstFromCuts (w : Witness R)
+    (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start)
+    (prepare : LaunchPreparation w src start received env m b y k)
+    (evaluate : PrefixEvaluation w src start received env m b y k)
+    (homes : EnclosingHomes w src start received env m b y k)
+    (host : HostAtFinish w src start received env m b y k)
+    (accepted : R.Accepts src) (base : R.TrustedBase permits src env start)
+    (names : ReaderNames (R.code src).base.params (R.code src).base.source)
+    (past : PrefixInduction.Before (R.started src start received) env (fun u => ¬ Race u.trace ∧ Prior u) m)
+    (birth : MemberStart (R.started src start received) env m y k b)
+    (bodies : ReadBodies.ReadBodies R.BodyTy)
+    (release : (R.params src).release = releaseParam (R.cells src) bodies.edge)
+    (remaining : (R.params src).remaining = fun pt act _ => bodies.remaining (R.cells src) pt act)
+    (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
+    (stay : MembersStayInRegion (R.code src))
+    (calls : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true)
+    (tells : ViewsTellWaits (R.code src) (R.views src))
+    (formed : SitesFormed (R.code src))
+    (members : ViewsHaveTheirMembers (R.code src) (R.judges src) (R.views src))
+    (proved : (R.judges src).obligations
+      ((viewsAt (R.started src start received) (R.views src) m k.origin k.site).member k.index) = .proved) :
+    ∃ ms p j, ∃ run : RunTo (R.started src start received) env ms p,
+      ms p = m ∧ ms (j+1) = b ∧
+      Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y ∧
+      ∃ st g es cs q, ∃ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
+        SourceBatch (R.started src start received) (ms j) b st g es cs q ∧
+        BirthValues w src start received run L ∧
+        ∃ child f n, b.strand? y = some child ∧ child.frames = [f] ∧ f.act = (y,0) ∧
+          es[k.index]?.map Prod.fst = some f.point ∧ FirstRun (R.started src start received) env b n y child f := by
+  have roots := bodyReleases (prm := R.params src) bodies (R.cells src) release remaining
+  have checks : WaitPoints.Checks (R.code src) (R.typing src) :=
+    ⟨(sourceBirth w accepted base names past birth).1, formed, texts, stay, calls⟩
+  exact sourceFirst w accepted base names past birth roots checks tells formed members proved
+    (firstInputsOfCuts w decls agree prepare evaluate homes host)
+
+end Kernel.MemberEntry
+
+#print axioms Kernel.MemberEntry.firstInputsOfCuts
+#print axioms Kernel.MemberEntry.sourceFirstFromCuts
