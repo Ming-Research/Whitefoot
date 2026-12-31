@@ -8,6 +8,14 @@ Only the kernel cgroup records whether the phase can still have writers.
 The kernel can keep a just-exited process in its cgroup for a few milliseconds,
 so a scope that still reads as populated or as unreadable is read again for up
 to DRAIN_WAIT before the reservation is kept.
+
+To remove the lock by hand after an uncatchable stop, first take the transition
+`flock` (`${lock}.measure/transition`, where `lock` is the check lock directory),
+making `${lock}.measure` with mode 0700 as the runner user if it is missing, and
+keep that file in place so that guards and operators lock the same inode. A
+reservation can outlive its recorded PID: confirm that its writers have exited
+and that the directory still belongs to it, then remove the symbolic link to
+`${lock}.measure/active` itself. The guard cleans up the detached record.
 """
 
 from contextlib import contextmanager
