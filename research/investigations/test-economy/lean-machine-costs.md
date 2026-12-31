@@ -165,6 +165,28 @@ The other cases ran as copies of the new workflow in one trial commit:
 | failed checkout | [53048552849](https://github.com/Ming-Research/Whitefoot/actions/runs/53048552849) | fails; `results` runs and finds nothing |
 | limit of one minute | [53048552826](https://github.com/Ming-Research/Whitefoot/actions/runs/53048552826) | cancelled, not passed; `results` runs |
 
+What these jobs cost over ten hours is an estimate from the engine's records, not a
+measurement of the new form. It takes the jobs of `fast.yml` created from 10:30 to
+20:36 UTC on December 31, 2026, in the 700 runs with a job `proof`. The table at the
+top was read over the same hours to a slightly later end, and so has 742 runs.
+
+| checks with `proof` | runs | jobs | all jobs, min | `proof-start`, min | `results`, jobs and min | deletion, jobs and min |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| one machine, `proof` alone | 154 | 531 | 1,023 | 54.2 | 152, 16.4 | 71, 13.3 |
+| one machine, with other checks | 242 | 1,128 | 2,528 | 86.5 | 241, 28.5 | 157, 30.8 |
+| divided, `proof` alone | 81 | 949 | 6,637 | 102.4 | 80, 9.7 | 77, 14.5 |
+| divided, with other checks | 223 | 2,818 | 26,219 | 199.6 | 216, 27.8 | 214, 41.8 |
+| together | 700 | 5,426 | 36,407 | | | |
+
+- Two jobs, the form chosen: the `results` jobs of the checks of `proof` alone and the
+  deletion jobs of the checks on one machine go. Those are 460 jobs and 70 minutes,
+  0.19% of the machine time. The sweep on main and the upload in `proof` take a
+  little of it back.
+- One job for the choice and the check would also save `proof-start` in the 396 checks
+  on one machine: 396 jobs and 141 minutes, 0.39%. That is an upper bound, since the
+  choice itself would still have to be made. Each check would also be spared the wait
+  of about 12 s for the second machine.
+
 A skipped job whose name is an expression is listed with the expression as its
 name (run 53041002556).
 
