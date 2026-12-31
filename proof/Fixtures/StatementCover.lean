@@ -387,6 +387,43 @@ private def orderedInstallation (c : Started SiteCode) : Nat → Machine SourceP
       (1, Place.binding ([], 0) (binderName "y" [1]), true, false)] do
     throw <| IO.userError s!"ordered call writes {reprStr got}"
 
+/-- Take only the outer calls. Inside each called function the first call
+runs before the assignment, which waits on the same strand. At its write
+the assignment has no saved parameter and neither has the outer member.
+Only the function between them has the reference to this very place. -/
+private def nestedWrites (c : Started SiteCode) : Nat → Machine SourcePt →
+    Option (List (Nat × Place × Bool))
+  | 0, _ => none
+  | n+1, m => do
+    let env : Env := { overlap := fun o _ => o.isEmpty }
+    let some (_, post) := (strandSteps c env.unordered m).head? | return []
+    let words := [("x", 0), ("y", 1)].map fun (name, i) =>
+      Place.binding ([], 0) (binderName name [i])
+    let writes := (CallProof.stepAccesses m post).filterMap fun (s, a) => do
+      guard (a.kind == .write && words.contains a.place)
+      let st ← m.strand? s
+      let f ← st.frames.head?
+      let inner ← m.members.lookup f.origin
+      let outer ← m.members.lookup inner.origin
+      let top : ActId := (inner.origin, 0)
+      let callee ← st.frames.find? fun g => g.origin == inner.origin && g.act != top
+      let saved := fun act : ActId => m.store.root? (.binding act (entryName "s"))
+      return (outer.index, a.place, outer.taken && !inner.taken && inner.index == 1 &&
+        f.act == (f.origin, 0) && f.point.inside.isSome && f.point.callAct?.isNone &&
+        callee.point.fn == "both" && saved f.act == none && saved top == none &&
+        saved callee.act == some (Held.ref a.place))
+    return writes ++ (← nestedWrites c n post)
+
+#eval show IO Unit from do
+  let both := ["fn both(s: &u64, v: u64) -> result: unit writes(s) {", "  let t = 0_u64;",
+    "  put(s: &t, v: v);", "  set s^ = v;", "  return unit;", "}"]
+  let src := mainWith (putFn ++ both) (words ++ ["  both(s: &x, v: 1_u64);", "  both(s: &y, v: 2_u64);"])
+  let c : Started SiteCode := ⟨siteCodeOf (codeOf src), {}, EntryStart.formed_empty⟩
+  let got := nestedWrites c fuel (Machine.start c)
+  unless got == some [(0, Place.binding ([], 0) (binderName "x" [0]), true),
+      (1, Place.binding ([], 0) (binderName "y" [1]), true)] do
+    throw <| IO.userError s!"assignment waiting inside a called function {reprStr got}"
+
 #print axioms inOrder_requires_unresolved
 
 end StatementCover

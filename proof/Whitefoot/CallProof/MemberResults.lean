@@ -45,6 +45,69 @@ def NestedEntry (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realiz
       FunctionAt c env ms p B ∧ InUse c env ms u B ∧ B ≠ (y, 0) ∧
       CurrentEntry prog c env r ms u B a.place
 
+/-- Either schedule installs members from a node that makes no call. -/
+theorem installer (laid : Laid prog c r) (paths : PathsResolveByStep prog r) (run : RunTo c env ms p)
+    (site : AtSite c (ms j) st g members cells next) (lt : j < p) {e : SourcePt × List (String × Held)}
+    (mem : e ∈ members) (at_ : AtNode prog r g.point fn i f b) : (b.node i).callSite? = none := by
+  obtain ⟨look, _, _, ⟨_, frames⟩, store, evs, ran⟩ := site
+  obtain ⟨fn', known, _⟩ := (laid.frames_known paths.selfTail run j (Nat.le_of_lt lt) st
+    (List.mem_of_find?_eq_some look)).1 g (by rw [frames]; exact List.mem_cons_self)
+  obtain ⟨_, _, _, there, _, quiet, _⟩ := laid.overlaps known ⟨_, _, _, _, ran⟩
+    (List.mem_map.mpr ⟨e, mem, rfl⟩)
+  obtain ⟨_, rfl, _, rfl⟩ := at_.same there
+  exact quiet
+
+/-- Climb the wrappers above the actor to the first function that
+launched one. Its launching node contributes the access, so its row
+states an entry for it. The descent from a call member starts with a
+call, so that function lies strictly below the member. Neither launch
+on the way needs to overlap. -/
+theorem RowPremises.nested_entry (R : RowPremises prog c r env ms p)
+    (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
+    (above : BegunFrom c env ms p (y, 0) x) (calls : CallNodes prog c env r ms p y) :
+    NestedEntry prog c env r ms p t n y s x a := by
+  intro passed ordinary _ other wrapper
+  have tp := Nat.le_of_lt lt
+  obtain ⟨_, look, act⟩ := made.actor
+  have live := actor_allocated (R.run.started tp) (List.mem_of_find?_eq_some look) act
+  have climb : ∀ A, BegunFrom c env ms p (y, 0) A → BegunFrom c env ms p A x → A ≠ (y, 0) →
+      ¬ FunctionAt c env ms p A →
+      ∃ u B, u ≤ t ∧ BegunFrom c env ms p (y, 0) B ∧ BegunFrom c env ms p B x ∧
+        FunctionAt c env ms p B ∧ InUse c env ms u B ∧ B ≠ (y, 0) ∧
+        CurrentEntry prog c env r ms u B a.place := by
+    intro A chain
+    induction chain with
+    | self => exact fun _ no => absurd rfl no
+    | @step j s₀ st₀ g A before begins jp ih =>
+      intro below _ wrapped
+      obtain ⟨layer, path⟩ := R.wrappers t n s x a j s₀ st₀ g A lt made named ordinary begins jp below
+        (passed.under (.step before begins jp)) wrapped
+      have jt := begun_later R.run begins jp below tp live
+      have up : BegunFrom c env ms p g.act x := (BegunFrom.step .self begins jp).trans below
+      obtain ⟨_, _, _, members, _, _, site, _, _, _, _, at_, _⟩ := layer
+      have proper : g.act ≠ (y, 0) := by
+        intro own
+        obtain ⟨_, _, _, _, node, _⟩ := beginner R.run R.laid R.paths begins jp
+        exact calls j s₀ st₀ g A _ _ _ _ jp begins own node
+          (installer R.laid R.paths R.run site jp (List.mem_of_getElem? at_) node)
+      by_cases function : FunctionAt c env ms p g.act
+      case neg => exact ih up proper function
+      obtain ⟨gn, k, gf, gb, X, node, bound, mem, _, ⟨_, root⟩, cov⟩ := path function (passed.under before)
+      have weak := covers_cut (covers_less (w := false) (fun h => nomatch h) (ov_covers_refl _) cov)
+        (anchorSteps X.path.steps).length
+      obtain ⟨en, he, same, entry⟩ := R.path_entry node bound mem root weak
+      have saved : rootStore (ms j).store (ms (j + 1)).store g.act X.path =
+          rootStore (ms j).store (ms (j + 1)).store g.act ⟨.refParam en.root, en.steps⟩ :=
+        congrArg (formationStore (ms j).store (ms (j + 1)).store g.act) same
+      rw [saved] at entry
+      have current := R.recalled_entry (Nat.le_succ j) jp begins.running node he entry
+      obtain ⟨z, hz, h, hh, begun⟩ := begins.begun
+      exact ⟨j + 1, g.act, jt, before, up, function,
+        ⟨z, hz, h, hh, by rw [begun]; exact .step .self begins jp⟩, proper, current⟩
+  exact climb x above .self other wrapper
+
+#print axioms RowPremises.nested_entry
+
 theorem RowPremises.destination_source (R : RowPremises prog c r env ms p)
     {q : Nat} (lt : q < p) (qt : q ≤ t) {ctl : Control SourcePt}
     (row : RowAt c env (ms q) s z fr ctl) (at_ : AtNode prog r fr.point fn i f b)

@@ -82,9 +82,12 @@ private theorem issuedHead {E : Env → Prop} {y s : StrandId} {a : ActId} {v : 
     rw [done] at out
     have before : (ReplaySteps.rowMachine i.before i.st.id i.store i.events).strand? s = some i.st :=
       (StrandOrigins.strand?_same (ReplaySteps.rowMachine_strands _ _ _ _) s).trans i.look
-    have eq := Option.some.inj (out.symm.trans
-      (ReplaySteps.found before (found_id i.look) (Strands.ctlAtomicBegin_strands ok).2))
-    exact (congrArg (fun z : Strand SourcePt => z.frames) eq).trans i.ran.frames
+    have set : ∀ {Y : Strand SourcePt}, n.strands = Strands.setL
+        (ReplaySteps.rowMachine i.before i.st.id i.store i.events).strands Y → Y.id = s → X = Y :=
+      fun sh h => Option.some.inj (out.symm.trans (ReplaySteps.found before h sh))
+    have eq := set (Strands.ctlAtomicBegin_strands ok).2 (found_id i.look)
+    have top := congrArg (fun z : Strand SourcePt => z.frames) eq
+    exact top.trans i.ran.frames
 
 /-- Outside the strand turns only a host's outcome changes a record. It
 stays in the strand that called the host, with the same frames. -/
@@ -208,12 +211,15 @@ theorem carried (run : RunTo c env ms p) : ∀ t, t ≤ p → ∀ s x, (ms t).st
               rcases ReplaySteps.pending_strands queue with ⟨_, _, _, eq⟩ | ⟨_, _, eq⟩
               all_goals
                 have id := found_id look
-                exact congrArg (fun x : Strand SourcePt => x.mode) (set eq id)
+                have now := set eq id
+                have mode := congrArg (fun x : Strand SourcePt => x.mode) now
+                exact mode
             rwa [same] at wait
         rcases late.frames with eq | ⟨f, fs, _, before, after⟩
         · exact prior.head oldWait g gs (eq.symm.trans frames)
-        · have act : g.act = f.act := congrArg (fun h : Frame SourcePt => h.act)
-            (List.cons.inj (frames.symm.trans after)).1
+        · have eq := (List.cons.inj (frames.symm.trans after)).1
+          have act := congrArg (fun h : Frame SourcePt => h.act) eq
+          change g.act = f.act at act
           rw [act]
           exact prior.head oldWait f fs before
       refine ⟨late.drops prior.drops, ?_, top⟩
