@@ -18,8 +18,8 @@ def check (what text : String) (refused : Refusals := {}) : IO Unit := do
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 /-- A function of two values of the type `ty`. -/
-def two (decls ty : String) (given body : List String) : String :=
-  fnProgram s!"same(p: {ty}, r: {ty}) -> made: u64 pure" (given.map ("requires " ++ ·)) (body ++ ["return 0_u64;"]) decls
+def two (decls ty : String) (pres body : List String) : String :=
+  fnProgram s!"same(p: {ty}, r: {ty}) -> made: u64 pure" (pres.map ("requires " ++ ·)) (body ++ ["return 0_u64;"]) decls
 
 def whole : List String := ["invariant whole: p == r;"]
 def differs : List String := ["invariant differs: p != r;"]
@@ -58,9 +58,9 @@ def full : List String := ["p.a >= 255_u8", "r.a >= 255_u8"]
 conclusion reads 80 integers of its own. -/
 
 def wide : String := "struct Wide {\n" ++ String.join ((List.range 40).map (s!"  g{·}: u64;\n")) ++ "}\n\n"
-def overWide (given owed body : List String) : String :=
+def overWide (pres posts body : List String) : String :=
   fnProgram "same(a: &Array<Wide, 2>, b: &Array<Wide, 2>) -> made: u64 pure"
-    (given.map ("requires " ++ ·) ++ owed.map ("ensures " ++ ·)) (body ++ ["return 0_u64;"]) wide
+    (pres.map ("requires " ++ ·) ++ posts.map ("ensures " ++ ·)) (body ++ ["return 0_u64;"]) wide
 def fields (count : Nat) : List String :=
   (List.range count).map fun i => s!"forall same{i}(k in 0_u64..2_u64): a^[k].g{i} == b^[k].g{i}"
 def rows : List String := ["forall whole(k in 0_u64..2_u64): a^[k] == b^[k]"]
