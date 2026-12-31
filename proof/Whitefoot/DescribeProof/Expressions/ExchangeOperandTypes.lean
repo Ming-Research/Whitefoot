@@ -7,6 +7,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeTypes
 public import Whitefoot.DescribeProof.Expressions.ExchangeOperands
 public import Whitefoot.DescribeProof.Expressions.OperandStores
 public import Whitefoot.DescribeProof.Expressions.PlaceTypes
+public import Whitefoot.DescribeProof.Expressions.ReachedTypes
 public import Whitefoot.DescribeProof.WaysKept.Enters
 
 /-!
@@ -261,6 +262,63 @@ theorem declared_type (h : DescribePremises w permits src env start received)
   | own => exact matches_ r ty t .own type decl
   | ref => exact matches_ r ty t .ref type decl
 
+/-- What the row reads at a binding that holds a reference has the type the binding is
+declared to refer to, in a store with the same tags above a place below it. -/
+theorem stored_typed (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
+    (fn_ : (R.source src).fn? f.point.fn = some fn) {row : Row SourcePt} {r : String} {k : Held → Row SourcePt}
+    {acc : List RowEvent} {acts : List (Act (R.setting src))} {st : State (R.setting src)}
+    {b : ArrivalAt (R.setting src)} {held : SValuation → Prop} (stands : RowAt R src m s f strand False row acc st b)
+    (cut : Cut row (.read (Place.binding f.readAct r) k)) (bound : r ∈ bindingRoots fn)
+    (edge : OnEdge R src m prior s f acts st b held) {g : Held}
+    (stored : b.store.get? (Place.binding f.readAct r) = some g) {t target : (R.setting src).Ty}
+    (base : st.rootTyOf r = some t) (refers : (R.setting src).referent t = some target)
+    {placeTy : (R.setting src).Ty → Option R.BodyTy}
+    (places : PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf)
+    {T : Root → Option (R.setting src).Ty} {last : Store} {pl : Place}
+    (roots : ∀ u, KeepsComplete u b.store →
+      WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames u) T)
+    (tags : ∀ u, KeepsComplete u b.store → TagsAbove u last pl) {x : Place × (R.setting src).Ty}
+    (mem : x ∈ g.typedPlaces target) (over : x.1.covers pl = true) :
+    TypedHere (R.setting src) (R.cells src) (R.ownType src) placeTy T last x.1 x.2 := by
+  have isRef : g.targets.isNone = false := by
+    cases g with
+    | owned _ => exact absurd mem (by simp [Held.typedPlaces])
+    | ref | range => rfl
+  obtain ⟨u, n, j, b', declared, y, keeps, point, body, decl, holds, read⟩ :=
+    referent_placed h free reach ready found plain stands cut stored isRef
+  have known : ((R.setting src).referent t).bind (R.ownType src) = some declared :=
+    declared_type h fn_ edge bound point body decl base
+  rw [refers, Option.bind_some] at known
+  exact reference_typed h.types places.steps places.apart places.word places.one (roots u keeps) holds known read mem
+    ((tags u keeps).above over)
+
+/-- What the first act of an operand reads is what the store held there, and the name it
+gives that keeps the type of the binding. -/
+theorem read_kept {σ : StateSetting} (laws : StateLaws σ) {st : State σ} (wf : st.WellFormed = true)
+    {ref r : String} {as : List (Act σ)} (formed : st.actsFormed (.read ref r [] :: as) = true)
+    (own : st.formal? r = none) (quiet : Formed.Rootless as) {b c : ArrivalAt σ} {held out : SValuation → Prop}
+    {p : Place} (here : b.place r = some p) (taken : ActsTaken σ st (.read ref r [] :: as) b c held out)
+    {v : SValuation} (holds : out v) (covers : CoversUnder σ (st.applyAll (.read ref r [] :: as)) c v) :
+    ∃ g t, b.store.get? p = some g ∧ st.rootTyOf r = some t ∧
+      contentIn (evalAll σ v (st.applyAll (.read ref r [] :: as)))
+        ((st.applyAll (.read ref r [] :: as)).canon ref) = some g ∧
+        valueTy (st.applyAll (.read ref r [] :: as)) ref = some t := by
+  have started : (Act.read ref r [] : Act σ).formedIn st = true ∧ (st.perform (.read ref r [])).actsFormed as = true :=
+    Bool.and_eq_true_iff.mp formed
+  have capture : st.capturePath r [] = true := by
+    have one := started.1
+    simp only [Act.formedIn, Bool.and_eq_true] at one
+    exact one.1.2
+  obtain ⟨ver, version⟩ := version_of_captured capture
+  obtain ⟨g, stored, _, content⟩ := BindingKeys.read_before laws wf formed own version quiet here taken holds covers
+  have wf' := wellFormed_iff.1 wf
+  obtain ⟨t, _, base, same, value⟩ := value_read laws wf' started.1
+  cases same
+  exact ⟨g, t, stored, base, content, (keeps_acts laws (RootTypes.perform_wf laws wf' started.1) started.2).value value⟩
+
 /-- An operand that goes through a binding's referent: the type of its path is the one
 chapter 7 has at its place, in a store of the row with the same types of roots and the same
 tags above the place. -/
@@ -315,47 +373,54 @@ theorem referent_same (h : DescribePremises w permits src env start received)
   have own := (edge.named h.accepts h.reads h.laws fn_ listed scope).1
   have quiet := Formed.place_rootless made
   obtain ⟨v₀, admit, before⟩ := (acts_back taken ⟨v, holds, covers⟩).1
-  have here := placed v₀ admit before x.text r scope
-  have started : (Act.read ref r [] : Act (R.setting src)).formedIn st = true ∧
-      (st.perform (.read ref r [])).actsFormed as = true := Bool.and_eq_true_iff.mp formed
-  have capture : st.capturePath r [] = true := by
-    have one := started.1
-    simp only [Act.formedIn, Bool.and_eq_true] at one
-    exact one.1.2
-  obtain ⟨ver, version⟩ := version_of_captured capture
-  obtain ⟨g, stored, _, content⟩ := BindingKeys.read_before h.laws wf formed own version
-    (fun act mem => quiet act (List.mem_cons_of_mem _ mem)) here taken holds covers
+  obtain ⟨g, t₁, stored, base, content, saved⟩ := read_kept h.laws wf formed own
+    (fun act mem => quiet act (List.mem_cons_of_mem _ mem)) (placed v₀ admit before x.text r scope) taken holds covers
   obtain ⟨⟨tg, _, goes⟩, _⟩ := is_.2 ref through
   obtain ⟨g', tr, rty, content', typed, target, sel⟩ := HeldReferences.through_parts goes
-  have content : contentIn (evalAll _ v (st.applyAll (.read ref r [] :: as)))
-      ((st.applyAll (.read ref r [] :: as)).canon ref) = some g := content
   have held_ : g' = g := Option.some.inj (content'.symm.trans content)
   rw [held_] at sel
-  have isRef : g.targets.isNone = false := by
-    cases g with
-    | owned _ => simp [selectedPlace] at sel
-    | ref | range => rfl
-  obtain ⟨u, n, j, b', declared, y, keeps, point, body, decl, holds_, read⟩ :=
-    referent_placed h free reach ready found plain stands cut stored isRef
-  have wf' := wellFormed_iff.1 wf
-  obtain ⟨t₁, _, base, same, value⟩ := value_read h.laws wf' started.1
-  cases same
-  have saved := (keeps_acts h.laws (RootTypes.perform_wf h.laws wf' started.1) started.2).value value
   have read_ : tr = t₁ := Option.some.inj (typed.symm.trans saved)
   rw [read_] at target
-  have known : (((R.setting src).referent t₁).bind (R.ownType src)) = some declared :=
-    declared_type h fn_ edge bound point body decl base
-  rw [target, Option.bind_some] at known
   obtain ⟨end_, reached⟩ := selected_path_type sel
   have eq : end_ = ty := by
     refine type.through ref end_ through ?_
-    have saved : valueTy (st.applyAll (.read ref r [] :: as)) ref = some t₁ := saved
     rw [saved, Option.bind_some, target, Option.bind_some]
     exact (pathTy_canonical _ _ _).symm.trans reached
   subst eq
-  exact selected_type h.laws (CountRows.cells_lawful ((h.runsAt free reach).owned).1) h.types places.steps
-    places.within places.apart places.word places.one (roots u keeps) rootsLast holds_ known read sel reached
-    (tags u keeps) tagsLast at_
+  exact (TypedHere.selected h.types places.within (CountRows.cells_lawful ((h.runsAt free reach).owned).1)
+    (fun _ mem over => stored_typed h free reach ready found plain fn_ stands cut bound edge stored base target places
+      roots tags mem over) sel reached tagsLast).same h.laws places.steps places.apart rootsLast at_
+
+/-- A binding of the function's own has its type where chapter 7 types a place below it. -/
+theorem binding_here (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (ready : Ready m s f) (found : m.strand? s = some strand) (fn_ : (R.source src).fn? f.point.fn = some fn)
+    {acts : List (Act (R.setting src))} {st : State (R.setting src)} {c : ArrivalAt (R.setting src)}
+    {held : SValuation → Prop} (edge : OnEdge R src m prior s f acts st c held) {r : String}
+    (bound : r ∈ bindingRoots fn) {base : (R.setting src).Ty} (typed : st.rootTyOf r = some base)
+    {placeTy : (R.setting src).Ty → Option R.BodyTy}
+    (places : PlaceTypes (R.setting src) (R.cells src) (R.ownType src) placeTy (R.bodies src) w.nodeOf)
+    {T : Root → Option (R.setting src).Ty} {last : Store} {want : R.BodyTy}
+    (rootsLast : WaysKept.RootsMatch placeTy ((w.realized src env start received).run.rootTy strand.frames last) T)
+    {pl : Place} (above : (Place.binding f.readAct r).covers pl = true)
+    (at_ : RowEdit.selectionPlaced (R.cells src) last
+      ((w.realized src env start received).run.rootTy strand.frames last) want (.one pl) = true) :
+    TypedHere (R.setting src) (R.cells src) (R.ownType src) placeTy T last (Place.binding f.readAct r) base := by
+  obtain ⟨t, rooted⟩ := RowFormedStep.PlaceAt.rooted (selectionPlaced_one.1 at_)
+  have root : pl.root = .binding f.readAct r := (StateProof.covers_iff.1 above).1
+  rw [root] at rooted
+  have own_ := Others.read_ready (h.runsAt free reach).toLandsAt ready
+  obtain ⟨_, other, there, _, _, _, callers, frames⟩ := ready
+  obtain rfl : strand = other := Option.some.inj (found.symm.trans there)
+  have declared : stackRootTy (R.bodies src) w.nodeOf (f :: callers) last (.binding f.act r) = some t := by
+    rw [← frames, ← own_]
+    exact rooted
+  obtain ⟨n, j, b, point, body, decl⟩ := binding_declared declared
+  have known : R.ownType src base = some t := declared_type h fn_ edge bound point body decl typed
+  obtain ⟨t', kept, placedT⟩ := rootsLast _ _ rooted
+  obtain rfl := places.one base t' t known placedT
+  exact ⟨.inl ⟨base, kept, .nil _ _⟩, t, known, placedT⟩
 
 /-- The same of an operand below a binding of the function's own. -/
 theorem direct_same (h : DescribePremises w permits src env start received)
@@ -387,18 +452,10 @@ theorem direct_same (h : DescribePremises w permits src env start received)
   have own := (edge.named h.accepts h.reads h.laws fn_ listed scope).1
   obtain ⟨base, typed, path⟩ := type.direct r through root
   have sel := root_selected (ks := []) covers own typed (placed v holds covers x.text r scope) (is_.1 r root).1
-  have above : pl.root = .binding f.readAct r := (StateProof.covers_iff.1 (selected_over sel)).1
-  obtain ⟨t, rooted⟩ := RowFormedStep.PlaceAt.rooted (selectionPlaced_one.1 at_)
-  rw [above] at rooted
-  have own_ := Others.read_ready (h.runsAt free reach).toLandsAt ready
-  obtain ⟨_, other, there, _, _, _, callers, frames⟩ := ready
-  obtain rfl : strand = other := Option.some.inj (found.symm.trans there)
-  have declared : stackRootTy (R.bodies src) w.nodeOf (f :: callers) last (.binding f.act r) = some t := by
-    rw [← frames, ← own_]
-    exact rooted
-  obtain ⟨n, j, b, point, body, decl⟩ := binding_declared declared
-  have known : R.ownType src base = some t := declared_type h fn_ edge bound point body decl typed
-  exact rooted_type h.laws h.types places.steps places.within places.apart places.one rootsLast rooted known sel
-    ((pathTy_canonical _ _ _).trans path) tagsLast at_
+  exact (TypedHere.selected h.types places.within (CountRows.cells_lawful ((h.runsAt free reach).owned).1)
+    (h := .ref (Place.binding f.readAct r) []) (fun y mem _ => by
+      obtain rfl := List.mem_singleton.1 mem
+      exact binding_here h free reach ready found fn_ edge bound typed places rootsLast (selected_over sel) at_) sel
+    ((pathTy_canonical _ _ _).trans path) tagsLast).same h.laws places.steps places.apart rootsLast at_
 
 end Kernel.DescribeProof

@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescribeProof.Expressions.Borrows
 public import Whitefoot.DescribeProof.Expressions.PlaceOffsets
 public import Whitefoot.DescribeProof.Expressions.RowReach
 public import Whitefoot.DescribeProof.RootTypes.Typed
@@ -145,7 +146,7 @@ theorem operand_follows {o p : Tree} (atom : o.prod = "atom") (refers : referred
     (plain : ∀ b, o = .node "atom" [.node "borrow_expr" [b, p]] →
       measured? prm source p = none ∧ descriptorBorrow? (prm.storage source) p = none)
     {x t : Tok} {first : Tree} {rest : List Tree} (kids : p.kids = .node "pbase" [.leaf x] :: first :: rest)
-    (word : first.kids = [.leaf t]) {b : String} (scope : List.lookup x.text names = some b)
+    (word : first.kids = [.leaf t]) (some_ : rest ≠ []) {b : String} (scope : List.lookup x.text names = some b)
     {fuel : Nat} {s s' : Store} {es : List RowEvent} {h : Held}
     (walk : Walks (Q := Q) r s (withAtom prm source act names fuel o) (.gives s' es h)) :
     ∃ left, (withAtom prm source act names fuel o : (Held → Row Q) → Row Q) = fun k =>
@@ -177,7 +178,7 @@ theorem operand_follows {o p : Tree} (atom : o.prod = "atom") (refers : referred
     have shape : ks = [.node "place" [base]] := shape
     subst ks
     cases refers
-    cases (List.cons.inj kids).2
+    exact absurd (List.cons.inj (List.cons.inj kids).2).2.symm some_
   · cases refers
 
 /-- The place of an operand that forms a run below a binding's referent is below what the
@@ -196,7 +197,7 @@ theorem operand_reached (keys : ∀ s, rd.key s = prm.key source s) {o p : Tree}
     (above : stepsActs rd name fuel₁ j mid = some (as, front))
     (after : stepsActs rd name' fuel₂ j' rest = some (bs, back)) :
     ∃ h, u.get? (Place.binding act b) = some h ∧ Reached h (front ++ back) pl := by
-  obtain ⟨left, form⟩ := operand_follows atom refers single key plain kids word scope walk
+  obtain ⟨left, form⟩ := operand_follows atom refers single key plain kids word (by simp) scope walk
   rw [form] at walk
   have ends : ∀ h, Ends (P := Q) r fun k : Held → Row Q =>
       afterReferent prm source act names left (mid ++ s :: rest) h fun q => k q.borrowed := fun h =>

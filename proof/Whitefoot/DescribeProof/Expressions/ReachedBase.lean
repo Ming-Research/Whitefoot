@@ -128,8 +128,8 @@ theorem walk_split : ∀ (p r : SPath) (w : Owned) (ty t' : σ.Ty) (q : Path), r
   | [], r, w, ty, t', q, _, walk => ⟨[], ty, w, q, by simp only [walkPath], at_nil w, walk, rfl⟩
   | s :: p, r, w, ty, t', q, some_, walk => by
     obtain ⟨o, tp, el, step, part, rest⟩ := walk_uncons walk
-    rcases rest with ⟨c, more, here, walk, rfl⟩ | ⟨none_, _, _⟩
-    · obtain ⟨q1, t, c', q2, first, there, second, rfl⟩ := walk_split p r c el t' more some_ walk
+    rcases rest with ⟨c, more, here, on, rfl⟩ | ⟨none_, _, _⟩
+    · obtain ⟨q1, t, c', q2, first, there, second, rfl⟩ := walk_split p r c el t' more some_ on
       refine ⟨tp ++ q1, t, c', q2, ?_, by rw [rel_at?_append, here, Option.bind_some]; exact there, second,
         (List.append_assoc _ _ _).symm⟩
       rw [walk_cons, step, Option.bind_some, part, Option.bind_some]

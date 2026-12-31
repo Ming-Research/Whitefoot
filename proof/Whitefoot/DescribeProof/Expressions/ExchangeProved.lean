@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.ExchangeApart
 public import Whitefoot.DescribeProof.Expressions.ExchangeKept
+public import Whitefoot.DescribeProof.Expressions.ExchangeOneType
 public import Whitefoot.DescribeProof.Expressions.ExchangeTaken
 public import Whitefoot.DescribeProof.Expressions.ListedRuns
 public import Whitefoot.DescribeProof.Expressions.NoValuation
@@ -42,19 +43,8 @@ def ExchangeInputs (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (∃ root ver, Act.write root [] .consumed ver ∈ u.bs) →
     ExchangeCuts u.l (u.st.applyAll u.as) u.b u.mid ((u.st.applyAll u.as).applyAll u.bs) u.endWalk u.out
 
-/-- The two old values of an exchange have one type [OP-11]. This is said of an
-exchange the row stands at: no event of the node is known before that, nor
-where an operand stops. Where no valuation covers the arrival, nothing is asked. -/
-def ExchangeTypesAt (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
-    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
-  ∀ u : ExchangeSite R src m prior,
-    (∃ v, u.out v ∧ CoversUnder (R.setting src) ((u.st.applyAll u.as).applyAll u.bs) u.endWalk v) →
-    let read := (((u.st.applyAll u.as).applyAll u.bs).perform u.i).perform u.j
-    RootTypes.valueTy read (u.name ++ " operand 0") = RootTypes.valueTy read (u.name ++ " operand 1")
-
 /-- A row that exchanges two places and its acts take the exchange together. -/
-theorem exchanges_of_found (types : EveryDescribed ExchangeTypesAt)
-    (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
@@ -98,7 +88,7 @@ theorem exchanges_of_found (types : EveryDescribed ExchangeTypesAt)
       there, po, qo, safe⟩
   by_cases some_ : ∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll as).applyAll bs) c' v
   case neg => exact walk_without h.validity fun v hv cover => some_ ⟨v, hv, cover⟩
-  obtain ⟨tc, td⟩ := writesTyped (types R w permits src env start received h free m prior so site some_)
+  obtain ⟨tc, td⟩ := writesTyped (site.one_type places forms entries selections h free reach given some_)
   have inRow : InRow R src m prior s f (acc ++ es ++ es') [i, j, c, d, .lit name .unit ty]
       ((st.applyAll as).applyAll bs) c' out :=
     ⟨at_.last.on, by rw [List.append_assoc]; exact at_.valid.1, at_.last.placed⟩
@@ -141,8 +131,7 @@ theorem exchanges_of_found (types : EveryDescribed ExchangeTypesAt)
 
 /-- The value of each expression of a row and what its acts name are the same, with
 the exchange supplied by the theorem above. -/
-theorem values_of_found (types : EveryDescribed ExchangeTypesAt)
-    (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+theorem values_of_found (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
@@ -152,6 +141,6 @@ theorem values_of_found (types : EveryDescribed ExchangeTypesAt)
     (target : ExchangeSecondTarget) :
     EveryDescribed ValuesTake :=
   values_of_exchange places forms entries selections whole covered formed typed ways selects refs known led keys writes others
-    (exchanges_of_found types places forms entries selections whole covered formed typed ways selects refs known led keys others written_ read inputs target)
+    (exchanges_of_found places forms entries selections whole covered formed typed ways selects refs known led keys others written_ read inputs target)
 
 end Kernel.DescribeProof

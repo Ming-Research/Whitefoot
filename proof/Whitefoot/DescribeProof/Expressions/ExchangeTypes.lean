@@ -294,6 +294,30 @@ namespace Kernel.DescribeProof
 
 open RootTypes StateProof
 
+/-- What the source types on the walk of a row, and that the roots of a state on the
+row's edge have those types. -/
+theorem row_typed_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {fn : SourceFn}
+    {acts : List (Act (R.setting src))} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
+    {held : SValuation → Prop} (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f acts st a held)
+    {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
+    (listed : (tree, rd, fuel, q, written) ∈
+      rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) :
+    ∃ rootTy pageTy mv B,
+      MapRead (R.params src) (R.stateParams src) (R.source src) fn rootTy pageTy ∧
+      WalkTypes (R.params src) (R.stateParams src) (R.source src) fn q mv rd rootTy B ∧
+      Rooted rd B st ∧ written = mv.written := by
+  obtain ⟨st0, _, before, after, _, transfer, rfl, _⟩ := edge
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
+  have named : (SPt.of f.point).fn = fn.name := (eq_of_beq (by have is := List.find?_some found; exact is)).symm
+  obtain ⟨wf, wanted⟩ := (coded R src accepts reads laws hf).along _ st0 _ before (acts ++ after) transfer named
+    (List.append_assoc _ _ _)
+  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
+  obtain ⟨mv, B, back, walk, rooted⟩ := row_walks reads hf listed (fun _ hm => held_at reads hf map wf wanted hm)
+    (roots_typed reads hf map.toMapGiven wf wanted)
+  exact ⟨rootTy, pageTy, mv, B, map, walk, rooted, back⟩
+
 /-- Recover the typed source walk at the current state, even when a part move
 has replaced one of the source operands by a held name. -/
 theorem exchange_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
@@ -311,14 +335,8 @@ theorem exchange_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt
       WalkTypes (R.params src) (R.stateParams src) (R.source src) fn q mv rd rootTy B ∧
       Rooted rd B st ∧ (∀ t, written t = mv.written t) ∧
       ∀ a ∈ (callArgs ck).map Prod.snd, a.prod = "atom" ∧ (q, mv.written (atomExpr a)) ∈ typedExprs fn := by
-  obtain ⟨st0, _, before, after, _, transfer, rfl, _⟩ := edge
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
-  have named : (SPt.of f.point).fn = fn.name := (eq_of_beq (by have is := List.find?_some found; exact is)).symm
-  obtain ⟨wf, wanted⟩ := (coded R src accepts reads laws hf).along _ st0 _ before (acts ++ after) transfer named
-    (List.append_assoc _ _ _)
-  obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
-  obtain ⟨mv, B, back, walk, rooted⟩ := row_walks reads hf listed (fun _ hm => held_at reads hf map wf wanted hm)
-    (roots_typed reads hf map.toMapGiven wf wanted)
+  obtain ⟨rootTy, pageTy, mv, B, map, walk, rooted, back⟩ := row_typed_source accepts reads laws found edge listed
   refine ⟨rootTy, pageTy, mv, B, map, walk, rooted, congrFun back, ?_⟩
   rw [back] at mem
   have is : e.prod = "expr" := (written_prod walk.atoms e).symm.trans (typed_prod _ mem)

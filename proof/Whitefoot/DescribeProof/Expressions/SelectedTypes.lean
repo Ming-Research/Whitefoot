@@ -11,9 +11,8 @@ Chapter 7 types a place of a store by its cells, and the source types a path fro
 the type of a binding. `Reader.ownType` relates the two for the types the source
 writes, and `PlaceTypes` for the types of values in places. Steps of the setting's
 types lead to a place at one type only (`led_one`), and never to a descriptor word
-(`no_word`). So where a source path leads from what a binding holds to a place that
-chapter 7 types, the path's type is the one of that place (`selected_type`,
-`rooted_type`).
+(`no_word`). So a place that steps lead to has, where chapter 7 types it, the type they
+lead to it at (`placed_type`).
 
 A row reads the binding at one store, and the state's walk and the access of the
 place are at others. The theorems ask of these stores only that the tags above the
@@ -245,7 +244,7 @@ theorem selected_led (types : TypesMatch sp tc ownType) (within : StepsWithin σ
 
 /-! ## With chapter 7's types of the store -/
 
-variable [DecidableEq Ty] {rt rt' : Root → Option Ty}
+variable [DecidableEq Ty] {rt : Root → Option Ty}
 
 omit [DecidableEq Ty] in
 /-- Chapter 7's descriptor word lies below a place steps lead to, past a part that no
@@ -281,65 +280,6 @@ theorem placed_type (laws : StateLaws σ) (cover : StepsCover σ tc placeTy) (be
     exact same
   · obtain ⟨d, ty, i, rest, base, rfl, apart⟩ := wordPos_apart cover beside roots word
     exact (no_word laws base apart led).elim
-
-/-- What a path selects from what a reference holds has the path's type in chapter 7,
-where chapter 7 types what the reference holds as the source does: at the store `s` where
-it is read, while the state's walk is at `w` and the place is typed at `e`. -/
-theorem selected_type (laws : StateLaws σ) (law : LawfulCells tc) (types : TypesMatch sp tc ownType)
-    (cover : StepsCover σ tc placeTy) (within : StepsWithin σ tc placeTy) (beside : WordsApart σ)
-    (word_ : ∃ u, placeTy u = some tc.word) (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u)
-    (roots : WaysKept.RootsMatch placeTy rt T) (roots' : WaysKept.RootsMatch placeTy rt' T) {s w e : Store} {h : Held}
-    {z : Sel} {declared want : Ty} {t u : σ.Ty} {path : SPath} {a : Place} (holds : h.sel? = some z)
-    (known : ownType t = some declared) (read : RowEdit.selectionPlaced tc s rt declared z = true)
-    (sel : selectedPlace σ w idx t h path = some a) (last : pathTy σ t path = some u) (first : TagsAbove s e a)
-    (second : TagsAbove w e a) (placed : RowEdit.selectionPlaced tc e rt' want (.one a) = true) :
-    Same ownType placeTy u want := by
-  cases h with
-  | owned _ => cases holds
-  | ref g ks =>
-    obtain rfl : Sel.one g = z := Option.some.inj holds
-    rcases selectionPlaced_one.1 read with typed | ⟨is, word⟩
-    · obtain ⟨t', placedT, led⟩ := WaysKept.addressTy_led cover roots typed
-      obtain rfl := one t t' declared known placedT
-      obtain ⟨led, v, same⟩ := selected_led types within (led_more led (first.above (selected_over sel)))
-        ⟨known, placedT⟩ sel last second
-      exact placed_type laws cover beside roots' led same placed
-    · subst is
-      obtain ⟨t', placedT⟩ := word_
-      obtain rfl := one t t' _ known placedT
-      rcases selected_from sel with ⟨rfl, rfl⟩ | ⟨some_, _, _, _, _, walk, _⟩
-      · cases (show some t = some u from last)
-        obtain ⟨d, ty, i, rest, base, rfl, apart⟩ := wordPos_apart cover beside roots word
-        rcases selectionPlaced_one.1 placed with typed | ⟨rfl, _⟩
-        · obtain ⟨_, _, led⟩ := WaysKept.addressTy_led cover roots' typed
-          exact (no_word laws (led_more base (first.above (covers_iff.2 ⟨rfl, List.prefix_append _ _⟩))) apart led).elim
-        · exact ⟨known, placedT⟩
-      · exact absurd (word_path within law placedT walk) some_
-  | range b es ks =>
-    obtain rfl : Sel.elems b es = z := Option.some.inj holds
-    obtain ⟨i, rest, n, el, g, rfl, _, _, elem, at_, sel⟩ := selected_run.1 sel
-    have last : pathTy σ el rest = some u := by simpa only [pathTy, elem, Option.bind_some] using last
-    obtain ⟨v, knownE, names⟩ := types.elements t el declared known elem
-    rw [selectionPlaced_elems] at read
-    obtain ⟨led, placedE⟩ := WaysKept.elements_led cover one roots knownE names read g (List.mem_of_getElem? at_)
-    obtain ⟨led, v, same⟩ := selected_led types within (led_more led (first.above (selected_over sel)))
-      ⟨knownE, placedE⟩ sel last second
-    exact placed_type laws cover beside roots' led same placed
-
-/-- The same of a path from a root that holds a value of the type its binding is
-declared with. -/
-theorem rooted_type (laws : StateLaws σ) (types : TypesMatch sp tc ownType)
-    (cover : StepsCover σ tc placeTy) (within : StepsWithin σ tc placeTy) (beside : WordsApart σ)
-    (one : ∀ t u s, ownType t = some s → placeTy u = some s → t = u) (roots : WaysKept.RootsMatch placeTy rt T)
-    {w e : Store} {r : Root} {ks : List Place} {declared want : Ty} {t u : σ.Ty} {path : SPath} {a : Place}
-    (top : rt r = some declared) (known : ownType t = some declared)
-    (sel : selectedPlace σ w idx t (.ref ⟨r, []⟩ ks) path = some a) (last : pathTy σ t path = some u)
-    (tags : TagsAbove w e a) (placed : RowEdit.selectionPlaced tc e rt want (.one a) = true) :
-    Same ownType placeTy u want := by
-  obtain ⟨t', typed, placedT⟩ := roots r declared top
-  obtain rfl := one t t' declared known placedT
-  obtain ⟨led, v, same⟩ := selected_led types within (e := e) ⟨t, typed, .nil _ _⟩ ⟨known, placedT⟩ sel last tags
-  exact placed_type laws cover beside roots led same placed
 
 omit [DecidableEq Ty] in
 /-- Two source types that chapter 7 gives one place's type are one. -/
