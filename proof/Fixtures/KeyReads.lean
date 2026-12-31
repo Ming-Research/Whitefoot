@@ -116,8 +116,10 @@ private def nestedSlice (i : Sym) : RPlace T :=
 -- Reading a computed offset must not replace the read of a saved
 -- binding or reuse the symbol of an already captured key.
 private def offsetOrigins (ids : List Sym) : Bool :=
-  callsTyped cells [{ locals := [("k", "Range<u8>", .ref), ("bytes", "Array<u8>", .own),
-    ("n", "u64", .own)], syms := [(3, "k")], directKeys := [(5, emptySlice)],
+  callsTyped cells [{
+    locals := [("k", "Range<u8>", .ref), ("bytes", "Array<u8>", .own), ("n", "u64", .own)]
+    syms := [(3, "k")]
+    directKeys := [(5, emptySlice)]
     inlineOffsets := ids.map fun i => (i, B "n") }]
 
 #eval expectEq "computed offsets have distinct capture symbols"

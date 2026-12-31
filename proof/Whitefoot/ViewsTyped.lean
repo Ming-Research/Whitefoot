@@ -213,7 +213,7 @@ reference to bytes [OP-4]. Chapter 6's typing of the source gives it, which
 def otherEventsTyped (tc : TypeCells T) (bodies : OwnProgram T) : Bool :=
   (List.range bodies.length).all fun fn =>
     match bodies[fn]? with
-    | some b => originsFormed tc b && b.nodes.all fun node => node.evs.all fun e =>
+    | some b => directKeysOrdered tc b [] b.directKeys && b.nodes.all fun node => node.evs.all fun e =>
         otherTyped tc bodies fn b e && e.places.all (stepsTyped tc b) && e.places.all (layoutTyped tc b) &&
           (e.places ++ e.guardPlaces).all (keysTyped tc b)
     | none => true
