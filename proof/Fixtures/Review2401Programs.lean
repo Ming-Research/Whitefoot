@@ -61,20 +61,25 @@ def scalar := modules
 }
 " "public fn probe() -> result: u64 pure doc \"Asks.\";\n" "" "" ""
 
+def hostLinks (r : ReadProgram.Parallel) : List (String × LinkedDecl) :=
+  let _ := r.built.typeSys
+  r.outer.calls.filterMap fun c => do
+    let t ← r.code.base.params.target c.caller c.offset
+    let f ← r.calls.functions.fn? t.name
+    let d ← Prelude.linkedDecl f ⟨f.boundary.params.map (·.name),"result",[],[]⟩ none
+    return (t.name,d)
+
+def linkedCode (r : ReadProgram.Parallel) : SiteCode :=
+  siteCodeOf {r.code.base with source := {r.code.base.source with linked := hostLinks r}}
+
 -- Compare the unchanged parallel reading with the same functions and
 -- parameters after adding their clause-free declarations via linkedDecl.
 -- This tests the reader and machine. It does not build Reader.Accepts.
 def inspect (src : SourceProgram) (raw : List SPos) (first : Nat) (expected : List Nat)
     (arr := false) (update := false) (copied := false) : IO Unit := do
   let .ok r := readParallel given src | throw (IO.userError "read failed")
-  let _ := r.built.typeSys
-  let decls := r.outer.calls.filterMap fun c => do
-    let t ← r.code.base.params.target c.caller c.offset
-    let f ← r.calls.functions.fn? t.name
-    let d ← Prelude.linkedDecl f ⟨f.boundary.params.map (·.name),"result",[],[]⟩ none
-    return (t.name,d)
-  let source := {r.code.base.source with linked := decls}
-  let linked := siteCodeOf {r.code.base with source := source}
+  let decls := hostLinks r
+  let linked := linkedCode r
   unless (typingRefusals src).isEmpty && r.unread.isEmpty && r.code.base.source.linked.isEmpty &&
       !decls.isEmpty && decls.length == r.outer.calls.length &&
       r.code.sites.map (·.first) == raw && linked.sites.map (·.first) == raw ++ [[first]] do
@@ -125,4 +130,30 @@ def inspect (src : SourceProgram) (raw : List SPos) (first : Nat) (expected : Li
 #eval inspect updates [[0]] 2 [1] (update := true)
 -- See #2300 and noCopyConsume.
 #eval inspect generic [] 0 [0,0] (copied := true)
+open MemberEntry
+
+/-- The same pair of linked calls exercised above. The remaining
+acceptance and history hypotheses concern the linked reader throughout. -/
+theorem pairHost {R : Reader} {r : ReadProgram.Parallel}
+    (read : readParallel given pair = .ok r) (linked : R.code pair = linkedCode r)
+    {entry : EntryStart} {received : entry.Formed} {env : Env} {m b : Machine SourcePt}
+    {y : StrandId} {k : MemberKey}
+    (w : Witness R) (accepted : R.Accepts pair)
+    (checks : WaitPoints.Checks (R.code pair) (R.typing pair)) (tells : ViewsTellWaits (R.code pair) (R.views pair))
+    (names : ReaderNames (R.code pair).base.params (R.code pair).base.source)
+    (past : PrefixInduction.Before (R.started pair entry received) env (fun v => ¬ Race v.trace ∧ Prior v) m)
+    (launch : LaunchPreparation w pair entry received env m b y k)
+    (typed : ∀ a u, R.ownType pair a = some u → ∀ v, (R.setting pair).typed v a = fitsTy (R.cells pair) u v)
+    (history : HostHistory w pair entry received env m b y k) :
+    HostAtFinish w pair entry received env m b y k := by
+  refine sourceHostOperandsOfSingleLet w accepted checks tells names past ?_ launch typed history
+  change SingleLet (R.code pair).base.source
+  rw [linked]
+  let raw : Reader := { R with
+    source := fun _ => r.code.base.source
+    params := fun _ => r.code.base.params
+    sites := fun _ => r.code.sites }
+  exact Review2401Again.withLinks (R := raw) read rfl (hostLinks r)
+
+#print axioms pairHost
 end Probe.Review2401Programs

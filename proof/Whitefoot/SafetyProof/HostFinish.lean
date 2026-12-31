@@ -240,13 +240,12 @@ def HostHistory (w : Witness R) (src : SourceProgram) (start : EntryStart)
         (R.stateParams src).declared a.target.name = some d →
         DeclarationAgrees R src a.target sig ty written d → HostReadings c a sig ty
 
-theorem sourceHostOperands
+theorem sourceHostOperandsOfSingleLet
     (w : Witness R) (accepted : R.Accepts src)
     (checks : WaitPoints.Checks (R.code src) (R.typing src)) (tells : ViewsTellWaits (R.code src) (R.views src))
     (names : ReaderNames (R.code src).base.params (R.code src).base.source)
     (past : PrefixInduction.Before (R.started src start received) env (fun v => ¬ Race v.trace ∧ Prior v) m)
-    {given : ReadProgram.Given} {r : ReadProgram.Parallel}
-    (read : ReadProgram.readParallel given src = .ok r) (same : R.code src = r.code)
+    (single : SingleLet (R.source src))
     (launch : LaunchPreparation w src start received env m b y k)
     (typed : ∀ a u, R.ownType src a = some u → ∀ v, (R.setting src).typed v a = fitsTy (R.cells src) u v)
     (history : HostHistory w src start received env m b y k) :
@@ -260,7 +259,7 @@ theorem sourceHostOperands
       lookup0,frames,t,events,path0⟩
   obtain ⟨earlier,outer,readings⟩ := history fn args dest ps q c
   obtain ⟨a⟩ := c.edge.captureHost checks tells c.lookup c.frames c.path
-  refine ⟨_,_,_,a.hostSite (SingleLet.ofParallel (R := R) read same) (HostCut.phase c checks.formed),a.kind,a.waits,?_⟩
+  refine ⟨_,_,_,a.hostSite single (HostCut.phase c checks.formed),a.kind,a.waits,?_⟩
   intro sig ty written d dec state ag
   obtain ⟨params,table,passed,actual⟩ := a.passed ag
   refine ⟨_,_,passed,?_⟩
@@ -364,6 +363,22 @@ theorem sourceHostOperands
   intro _ _ _ eq
   cases Option.some.inj (atArg.symm.trans eq)
 
+/-- Specialize the grammatical condition to the joined parallel reader. -/
+theorem sourceHostOperands
+    (w : Witness R) (accepted : R.Accepts src)
+    (checks : WaitPoints.Checks (R.code src) (R.typing src)) (tells : ViewsTellWaits (R.code src) (R.views src))
+    (names : ReaderNames (R.code src).base.params (R.code src).base.source)
+    (past : PrefixInduction.Before (R.started src start received) env (fun v => ¬ Race v.trace ∧ Prior v) m)
+    {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : ReadProgram.readParallel given src = .ok r) (same : R.code src = r.code)
+    (launch : LaunchPreparation w src start received env m b y k)
+    (typed : ∀ a u, R.ownType src a = some u → ∀ v, (R.setting src).typed v a = fitsTy (R.cells src) u v)
+    (history : HostHistory w src start received env m b y k) :
+    HostAtFinish w src start received env m b y k :=
+  sourceHostOperandsOfSingleLet w accepted checks tells names past
+    (SingleLet.ofParallel (R := R) read same) launch typed history
+
+#print axioms sourceHostOperandsOfSingleLet
 #print axioms sourceHostOperands
 
 end Kernel.MemberEntry
