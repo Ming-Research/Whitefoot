@@ -75,8 +75,8 @@ theorem windowComparisonsAtCalls : WindowComparisonsAtCalls := by
   letI := R.bodyTypes src
   intro s st fr fn i f running site hf v x y xs ys step rest t part window n head cap left right ne _ hx hy _
   have ordered : OrderedFrame (R.started src start received) env m s st fr := ⟨running, so.inOrder⟩
-  obtain ⟨k, j, node⟩ := h.runs.2.1 _ _ _ site
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (site.symm.trans (h.runs.1 _ _ _ node)))
+  obtain ⟨k, j, node⟩ := h.runs.placed _ _ _ site
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (site.symm.trans (h.runs.site _ _ _ node)))
   have real := codeRealizes h.accepts h.ownership free
   obtain ⟨⟨_, _, _⟩, _, at_, _⟩ := real.running ordered node
   obtain ⟨_, body, _⟩ := nodeAt?_some at_
@@ -88,7 +88,7 @@ theorem windowComparisonsAtCalls : WindowComparisonsAtCalls := by
     exact cover_answer (h.paths.resolved _ _) left right ne
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rows, _⟩ := real
   obtain ⟨b, _, ground⟩ := (rows m trivial).2 s st fr k j ordered node p q answer
-  rw [← views.cells k j, ← h.runs.2.2 m fr] at ground
+  rw [← views.cells k j, ← h.runs.values m fr] at ground
   have no (slot : step.isSlot = true) : False :=
     windowSlotsNotGrounded (rest := rest) (t := t) (part := part) slot hx hy ground
   cases step <;> first | rfl | exact (no rfl).elim
