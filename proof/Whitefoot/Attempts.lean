@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.RowPrefix
 public import Whitefoot.StatementHeaders
 public import Whitefoot.StuckOwners
 
