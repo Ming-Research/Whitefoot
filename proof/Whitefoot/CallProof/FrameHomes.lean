@@ -132,10 +132,10 @@ theorem arguments_meet [FrameNaming P] [TypeSys T] [ContractReads K] {self : Bou
     rw [g.rooted_act, g.home_saved, fr.rooted_entry]
   refine ⟨_, entry, ?_⟩
   intro w cv x u mem root hu
-  have hu : rootSel (fr.view later) fr.act (.refParam x) = some u := (rootSel_recall _ _ _ _).symm.trans hu
-  rw [fr.view_param] at hu
-  obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp hu
-  obtain ⟨first, roots⟩ := same w cv x u mem root hu
+  have seen : rootSel (fr.view later) fr.act (.refParam x) = some u := (rootSel_recall _ _ _ _).symm.trans hu
+  rw [fr.view_param] at seen
+  obtain ⟨u, was, rfl⟩ := Option.map_eq_some_iff.mp seen
+  obtain ⟨first, roots⟩ := same w cv x u mem root was
   constructor
   · have start : rootSel (g.recalled before now) g.act (.refParam x) = some (g.seen u) := by
       refine (rootSel_recall _ _ _ _).trans ?_
