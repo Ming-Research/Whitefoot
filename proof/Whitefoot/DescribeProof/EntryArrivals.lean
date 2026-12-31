@@ -31,25 +31,17 @@ namespace Kernel.DescribeProof.EntryRows
 open _root_.Kernel.DescribeProof.Formed
 
 open ReadyArrivalsProof Others in
-/-- A newly allocated activation has no earlier record. Its first
-ready frame is an arrival even when the caller resumes at the same point. -/
-theorem fresh_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+/-- The first ready frame of an activation with no earlier record is an
+arrival even when the caller resumes at the same point. -/
+theorem unrecorded_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
     {env : Env} {start : EntryStart} {received : start.Formed} {next made : Machine SourcePt}
     {earlier : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (ex : Execution (R.started src start received) env (next :: made :: earlier))
-    (ready : Ready next s f) (fresh : ¬ FrameStep.Allocated made f.act) :
+    (ready : Ready next s f) (missing : recordOf R src (made :: earlier) s f.readAct = none) :
     Reader.Arrives (next :: made :: earlier) s f ∧ R.lastPoint src (made :: earlier) s f = none := by
   obtain ⟨⟨_, step⟩, older⟩ := execution_tail ex
-  have read := read_ready (h.lands free ex) ready
-  have missing : recordOf R src (made :: earlier) s f.readAct = none := by
-    cases found : recordOf R src (made :: earlier) s f.readAct with
-    | none => rfl
-    | some r =>
-      have old := EntryRecords.recorded_numbered (h.lands free older) older found
-      rw [read] at old
-      exact (fresh old).elim
   have changed : next.strand? s ≠ made.strand? s := by
     intro same
     have old := ready_of_same (running_of_stepAt step) ready same
@@ -73,6 +65,48 @@ theorem fresh_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src 
   · change (recordOf R src (made :: earlier) s f.readAct).map (·.last) = none
     rw [missing]
     rfl
+
+open ReadyArrivalsProof Others in
+/-- A newly allocated activation has no earlier record. -/
+theorem fresh_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {next made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (next :: made :: earlier))
+    (ready : Ready next s f) (fresh : ¬ FrameStep.Allocated made f.act) :
+    Reader.Arrives (next :: made :: earlier) s f ∧ R.lastPoint src (made :: earlier) s f = none := by
+  have older := (execution_tail ex).2
+  refine unrecorded_arrival h free ex ready ?_
+  cases found : recordOf R src (made :: earlier) s f.readAct with
+  | none => rfl
+  | some r =>
+    have old := EntryRecords.recorded_numbered (h.lands free older) older found
+    rw [read_ready (h.lands free ex) ready] at old
+    exact (fresh old).elim
+
+open ReadyArrivalsProof Others in
+/-- An activation no earlier machine had ready has no earlier record. After a
+transfer the releases it owes come between its allocation and its first row. -/
+theorem unready_arrival {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
+    {env : Env} {start : EntryStart} {received : start.Formed} {next made : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (next :: made :: earlier))
+    (ready : Ready next s f)
+    (unready : ∀ n later, (n :: later) <:+ (made :: earlier) → ∀ g, Ready n s g → g.act ≠ f.act) :
+    Reader.Arrives (next :: made :: earlier) s f ∧ R.lastPoint src (made :: earlier) s f = none := by
+  have older := (execution_tail ex).2
+  refine unrecorded_arrival h free ex ready ?_
+  cases found : recordOf R src (made :: earlier) s f.readAct with
+  | none => rfl
+  | some r =>
+    have found' : (recordsAt (R.symbolic src).joinOf (R.symbolic src).preds (R.symbolic src).opens
+      (made :: earlier)).bind (·.get (s, f.readAct)) = some r := found
+    obtain ⟨n, later, g, ⟨sub, there, same, _⟩, _, _⟩ := left_from earlier made older s f.readAct r found'
+    rw [read_ready (h.lands free ex) ready, read_ready ((h.lands free older).suffix older sub) there] at same
+    exact (unready n later sub g there same).elim
 
 /-! ## Places at an entry -/
 

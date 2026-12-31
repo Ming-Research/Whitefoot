@@ -2,7 +2,8 @@ module
 
 public import Whitefoot.CallProof.TransferWritten
 public import Whitefoot.DescribeProof.ClauseReads.FirstReplacement
-public import Whitefoot.DescribeProof.Returns.Interval
+public import Whitefoot.DescribeProof.Returns.EntryNode
+public import Whitefoot.DescribeProof.Returns.Source
 
 /-!
 # Writes of a replacing activation up to the end of the call [CALL-6, EFF-2]
@@ -46,6 +47,9 @@ structure Replacement (w : Witness R) (src : SourceProgram) (env : Env) (start :
   act : g.act = (W.call.act.1, k)
   node : (w.realized src env start received).nodeOf g.point = some (W.call.fn, 0)
   received : EntryRows.Received a store g.act args
+  kept : ∀ r, EntryRecords.Survives z.id z.holding old.act r → (∀ x, r ≠ .binding g.act x) →
+    a.store.root? r = store.root? r
+  current : ∃ n, ∃ le, ((W.atNumber k (Nat.le_of_lt later)).atNumber n le).At a
   ready : ReadyArgs (ClauseReads.replacing (w.realized src env start received) a W.call.strand z g W.below
     W.call.fn W.body) a store args
   checked : Checked (ClauseReads.replacing (w.realized src env start received) a W.call.strand z g W.below
@@ -86,7 +90,7 @@ theorem replacement_of {n : Machine SourcePt} {later : List (Machine SourcePt)}
     exact BegunFrames.call_unnumbered _
   have atA := runs.suffix ex rest.starts
   have exA := execution_suffix _ _ _ ex rest.starts
-  obtain ⟨strand, fr, below, store, events, args, rel, row, dests, receivedAt, _⟩ :=
+  obtain ⟨strand, fr, below, store, events, args, rel, row, dests, receivedAt, keeps⟩ :=
     ClauseReads.received_at atA exA clearing ready since frame fresh
   rw [sid] at row
   obtain rfl : strand = st := Option.some.inj (row.found.symm.trans made.2.2.1)
@@ -105,13 +109,13 @@ theorem replacement_of {n : Machine SourcePt} {later : List (Machine SourcePt)}
   have kept := atV.along
     (runs.suffix ex segment.starts).source.2.2.1
     (Realized.run_passesAbove.mpr (through.path exA)) atA.source
-  obtain ⟨j, le, now⟩ := kept
+  obtain ⟨j, le, now⟩ := id kept
   obtain ⟨_, node⟩ := (only_top now found top).2
   obtain rfl : fn = W.call.fn := (Prod.mk.inj (Option.some.inj (point.symm.trans node))).1
   obtain rfl := Option.some.inj (decl.symm.trans under.body)
   exact ⟨a, b, prior, fr, z', g, store, events, args, rel,
     { later := lt, starts := since, within := rest.starts, made, transfer, row, outgoing := oldAct, dests, now := atV,
-      clearing, first, top, act, node := point, received := receivedAt, ready := next, checked := check }, rest⟩
+      clearing, first, top, act, node := point, received := receivedAt, kept := keeps, current := kept, ready := next, checked := check }, rest⟩
 
 /-- The transfer's row evaluated the arguments in `store`, and its step bound
 them to the new activation there. -/
@@ -131,6 +135,38 @@ theorem Replacement.stored {W : Ongoing (w.realized src env start received).run}
       (by rw [P.row.frames]; exact List.mem_cons_self)
   rw [stored, Machine.afterRow_counts, ← origin, P.outgoing, ← P.transfer.1]
 
+/-- The releases a transfer owes leave the roots older than the replaced
+activation as the arguments were read over. -/
+theorem Replacement.old_kept {W : Ongoing (w.realized src env start received).run} {whole : List (Machine SourcePt)}
+    {m v a : Machine SourcePt} {earlier prior : List (Machine SourcePt)} {st z : Strand SourcePt}
+    {old g : Frame SourcePt} {k : Nat} {store : Store} {events : List RowEvent} {args : List (String × Held)}
+    {rel : List (Place × (Owned → List ObjId))}
+    (P : Replacement w src env start received W whole m v earlier a prior st old z g k store events args rel)
+    (reach : (w.realized src env start received).run.Reached a) {r : Root} (older : W.Old r) :
+    a.store.root? r = store.root? r := by
+  obtain ⟨_, _, now⟩ := P.current
+  obtain ⟨_, _, _, _, _, _, holding⟩ := now.parts P.first.2.2.1
+  have actor := ExitHistory.frame_ids reach P.first.2.1 (List.mem_of_find?_eq_some P.first.2.2.1)
+    g (by rw [P.top]; exact List.mem_cons_self)
+  refine P.kept r ⟨?_, ?_⟩ ?_
+  · cases r with
+    | binding b x =>
+      simp only [Ongoing.Old] at older
+      exact older.1.trans ((congrArg Prod.fst P.act).symm.trans actor)
+    | state o =>
+      simp only [Ongoing.Old] at older
+      have same : z.holding = W.held := holding older.2
+      rw [same]
+      exact older.1
+    | constant => trivial
+    | frozen | word => cases older
+  · rintro x rfl
+    rw [P.outgoing] at older
+    exact Ongoing.young (w := W) (a := W.call.act) (x := x) (Nat.le_refl _) older
+  · rintro x rfl
+    rw [P.act] at older
+    exact Ongoing.young (w := W) (a := (W.call.act.1, k)) (x := x) (Nat.le_of_lt P.later) older
+
 /-- The replacement as an interval of the recorded execution: the turn of the
 transfer, the turn of the first row and the turn of the last. -/
 theorem replacement_turns {W : Ongoing (w.realized src env start received).run}
@@ -149,7 +185,7 @@ theorem replacement_turns {W : Ongoing (w.realized src env start received).run}
       (turn last history) history.length earlier.length prior.length later.length := by
   letI := R.bodyTypes src
   let A := w.realized src env start received
-  have run : RunTo (R.started src start received) env turn last history history.length := turn_run ex
+  have run : RunTo (R.started src start received) env (turn last history) history.length := turn_run ex
   have top : turn last history history.length = last := turn_eq (List.suffix_refl _)
   have sub : (n :: later) <:+ (last :: history) := within.trans (List.suffix_cons _ _)
   have atV : turn last history (earlier.length + 1) = v := turn_eq (segment.starts.trans sub)
@@ -189,7 +225,7 @@ theorem replacement_turns {W : Ongoing (w.realized src env start received).run}
   have node : AtNode (R.functions src) (w.realization src) g.point (w.views.name W.call.fn)
       (w.views.node W.call.fn 0) entryFn entryBody := ⟨firstSite, declared, sourceBody⟩
   have exA := execution_suffix _ _ _ ex (P.within.trans sub)
-  have first : FirstRuns (R.started src start received) env turn last history earlier.length (W.call.act.1, k) prior.length := by
+  have first : FirstRuns (R.started src start received) env (turn last history) earlier.length (W.call.act.1, k) prior.length := by
     refine ⟨by omega, ⟨W.call.strand, z, g, by rw [atA]; exact P.first, P.act⟩, ?_⟩
     intro i s' y' fr gt lt going' same
     obtain ⟨l, there, len⟩ := turn_suffix last history (i := i) (by omega)
@@ -227,7 +263,7 @@ theorem replacement_turns {W : Ongoing (w.realized src env start received).run}
 
 /-- From the store the arguments were read in to the end of the last row, a
 root older than the replaced activation changes only at places the new
-activation's own row covers, whose parents its entry store had. -/
+activation's own row covers, whose parents the store of its first row had. -/
 theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
     {last n next : Machine SourcePt} {history later : List (Machine SourcePt)}
     {m v a : Machine SourcePt} {earlier prior : List (Machine SourcePt)} {st z under : Strand SourcePt}
@@ -245,7 +281,7 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
     letI := R.bodyTypes src
     KeptOutside W.Old
       (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
-        a (W.call.act.1, k) d ∧ ParentsThere v.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x) store out := by
+        a g.act d ∧ ParentsThere a.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x) store out := by
   letI := R.bodyTypes src
   have inner : (n :: later) <:+ history := by
     rcases List.suffix_cons_iff.mp within with eq | shorter
@@ -267,8 +303,98 @@ theorem replacement_edits {W : Ongoing (w.realized src env start received).run}
   refine ⟨⟨?_, ?_⟩, old_, ?_⟩
   · have covered : StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
         (turn last history prior.length) (W.call.act.1, k) d := covered
-    rwa [atA] at covered
-  · rwa [atV] at parents
+    rwa [atA, ← P.act] at covered
+  · rw [atV] at parents
+    intro c l nonempty over
+    have same : c.root = d.root := (ov_covers_iff.mp over).1
+    have kept' : a.store.root? c.root = v.store.root? c.root := by
+      rw [same, P.old_kept (h.runsAt free P.first.1).source old_, P.stored]
+      refine (bindArgs_other _ _ _ _ ?_).symm
+      rintro x eq
+      rw [eq] at old_
+      exact Ongoing.young (w := W) (a := (W.call.act.1, k)) (x := x) (Nat.le_of_lt P.later) old_
+    have there := parents c l nonempty over
+    unfold ownedAt at there ⊢
+    rwa [FrameStep.get?_of_root kept']
   · exact kept.1
+
+/-- Each edit of `replacement_edits` lies under a place the transfer's row
+writes in the outgoing activation's own terms. -/
+theorem replacement_listed {W : Ongoing (w.realized src env start received).run}
+    {last n : Machine SourcePt} {history later : List (Machine SourcePt)}
+    {m v a : Machine SourcePt} {earlier prior : List (Machine SourcePt)} {st₀ z : Strand SourcePt}
+    {old g : Frame SourcePt} {k : Nat} {store : Store} {events : List RowEvent}
+    {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
+    {st : State (R.setting src)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    {a0 a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
+    {fn : SourceFn} {sig : EntrySig (R.setting src)}
+    (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    (ex : Execution (R.started src start received) env (last :: history)) (none_ : NoneTaken last)
+    (within : (n :: later) <:+ history)
+    (P : Replacement w src env start received W (n :: later) m v earlier a prior st₀ old z g k store events args rel)
+    (segment : AboveIn W.call.strand W.call.depth v m earlier (n :: later)) (under : W.At m)
+    (mem : fn ∈ (R.source src).fns) (point : g.point = entryOf fn) (callee : info.callee = fn.name)
+    (entrySig : (R.stateParams src).entry fn = some sig)
+    (declared : CallEdges.Given (R.stateParams src) before info)
+    (gives : ArgumentsPassed R src st before info a0 inputs store g.point args a1 values)
+    (well : (st.applyAll before).WellFormed = true) (formed : info.formedIn (st.applyAll before) = true)
+    {v : SValuation} (hv : values v) (cov : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    (given : ReturnArgs (R.setting src) (st.applyAll before) info v (parameters g.act info args))
+    (one : let S := st.applyAll before
+      ∀ x ∈ callWrites (R.setting src) info S.canon, ∃ t qs, StateProof.CallWrites.chosenTargets S v x = [t] ∧
+        rowPlaces (R.setting src) S v a1.store x.1 t x.2 = some qs)
+    (reads : letI := R.bodyTypes src
+      EntryReadings (R.started src start received) env (R.functions src) (w.realization src) a g.act
+        sig (parameters g.act info args)) :
+    letI := R.bodyTypes src
+    ListedAt (fun d => (StandsUnderRow (R.started src start received) env (R.functions src) (w.realization src)
+        a g.act d ∧ ParentsThere a.store d) ∧ W.Old d.root ∧ ∀ x, d.root ≠ .constant x)
+      (st.applyAll before) info a1 v := by
+  letI := R.bodyTypes src
+  have sub : (n :: later) <:+ (last :: history) := within.trans (List.suffix_cons _ _)
+  have F := replacement_turns h free ex none_ within P segment
+  have atA : turn last history prior.length = a := turn_eq (P.within.trans sub)
+  have l₂ := within.length_le
+  have l₃ := P.starts.length_le
+  have l₄ := P.within.length_le
+  simp only [List.length_cons] at l₂ l₃ l₄
+  obtain ⟨s₀, caller, f₀, begins⟩ := F.begins
+  have begins : BeginsAt (R.started src start received) env (turn last history earlier.length) s₀ caller f₀
+      (turn last history (earlier.length + 1)) g.act := by
+    rw [P.act]
+    exact begins
+  have site : (w.realization src).site g.point = some (w.views.name W.call.fn, w.views.node W.call.fn 0) :=
+    h.runs.1 g.point W.call.fn 0 P.node
+  obtain ⟨_, entryAt, _⟩ := chained_all (F.premises.laid.chained P.first.1 z (List.mem_of_find?_eq_some P.first.2.2.1)) g
+    (by rw [P.top]; exact List.mem_cons_self)
+  obtain ⟨_, f, b, found, body, _⟩ := F.premises.laid.at_site entryAt site
+  have node : AtNode (R.functions src) (w.realization src) g.point (w.views.name W.call.fn)
+      (w.views.node W.call.fn 0) f b := ⟨site, found, body⟩
+  have code : (R.bodies src)[W.call.fn]? = some W.body := under.body
+  obtain ⟨boundary, named, layout, _⟩ := ViewsProof.body_view h.ownership.views.agree code
+  obtain rfl : f.boundary = boundary := by
+    have named := named
+    simp only [boundaryOf, found, Option.map_some] at named
+    exact Option.some.inj named
+  -- The function's name in chapter 9 is the callee's.
+  have same : w.views.name W.call.fn = fn.name :=
+    ((h.callees.functions g.point W.call.fn 0 P.node).source fn mem
+      (by rw [point]; exact (Formed.entry_point fn).1)).symm
+  obtain ⟨tyOf, reading⟩ := h.callsRead
+  obtain ⟨sig', found', agree, _⟩ := stateCallsAgree h.reads reading mem (by rw [← same]; exact named)
+  rw [Option.some.inj (found'.symm.trans entrySig), ← callee] at agree
+  obtain ⟨_, found'', name, _⟩ := h.reads.entry fn mem
+  rw [Option.some.inj (found''.symm.trans entrySig)] at name
+  have entered := EntryRows.entered_signature h.accepts h.reads mem entrySig declared callee
+  have none' : (R.setting src).rowOp info.callee = none := by rw [callee, h.reads.rows.source fn mem]
+  have signature : R.SignatureOf src g.point info.callee sig := .inl ⟨fn, mem, point, callee.symm, entrySig⟩
+  have copies := copies_ready P.ready
+  have result := listed_at (k := prior.length) F.premises begins (by omega) (by omega) (by rw [atA]; exact P.first) node
+    W.Old none' well formed given one (name.trans callee.symm) entered.formed entered.same agree layout
+    P.checked.bind (by rw [atA]; exact copies) (at_entry (info := info) (passed := args) g.act).2
+    (passed_capture gives signature hv cov) (by rw [atA]; exact reads)
+  rw [atA] at result
+  exact result
 
 end Kernel.DescribeProof.Returns
