@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.Realize
 public import Whitefoot.Prelude.LinkedSource
 

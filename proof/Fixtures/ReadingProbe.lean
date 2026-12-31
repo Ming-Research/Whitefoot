@@ -2,7 +2,6 @@ import Fixtures.ReadingLaws
 import Fixtures.ProgramRows
 import Fixtures.ProgramStates
 import Whitefoot.StateReadingProof
-import Whitefoot.RowReasons
 
 namespace Kernel.ReadProgram.Probes
 open Fixtures ReadingExample

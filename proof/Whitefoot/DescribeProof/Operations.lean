@@ -4,6 +4,7 @@ public import Whitefoot.SafetyProof.MemberIntervals
 public import Whitefoot.DescribeProof.MeasureBound
 public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.StateProof.JudgedViews
+public import Whitefoot.DescribeStatements.Operations
 
 /-!
 # Acceptance excludes every undefined operation, subscript and run

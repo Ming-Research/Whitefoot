@@ -212,22 +212,15 @@ impl Builder<'_> {
         self.value(ty)
     }
 
-    /// The roots a resolved path may reach: its own root and every state root
-    /// [SHARE-2] compares as it.
+    /// Each resolved path has one root [OWN-7].
     fn resolved_roots(
         &mut self,
         place: &CheckedResolvedPlace,
         roots: &mut Vec<IrRootId>,
     ) -> Result<(), SemanticCompilerFailure> {
-        let aliases = place
-            .atomic_aliases
-            .iter()
-            .map(|alias| CheckedPlaceRoot::Binding(*alias));
-        for root in std::iter::once(place.root).chain(aliases) {
-            let root = self.root(IrRootKey::Storage(root))?;
-            if !roots.contains(&root) {
-                roots.push(root);
-            }
+        let root = self.root(IrRootKey::Storage(place.root))?;
+        if !roots.contains(&root) {
+            roots.push(root);
         }
         Ok(())
     }
@@ -244,22 +237,14 @@ impl Builder<'_> {
         }
     }
 
-    /// The roots of the state an atomic target's binding is given the path to:
-    /// its own, and those of the statement's other targets that may name the
-    /// same object [SHARE-2].
+    /// An opened state has its own root even if another view names
+    /// the same physical object [OWN-7].
     pub(super) fn held_roots(
         &mut self,
         target: BindingId,
     ) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
-        let function = self.function;
-        let own = function
-            .reference_origins
-            .get(target.0 as usize)
-            .into_iter()
-            .flat_map(Places::covering)
-            .find(|place| place.root == CheckedPlaceRoot::Binding(target))
-            .ok_or(self.failure)?;
-        self.exact_roots([&own])
+        let own = self.root(IrRootKey::Storage(CheckedPlaceRoot::Binding(target)))?;
+        Ok(vec![own])
     }
 
     /// The roots the places of one set may reach.
@@ -268,7 +253,7 @@ impl Builder<'_> {
         places: &Places,
     ) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
         places
-            .reached_roots()
+            .roots()
             .into_iter()
             .map(|root| self.root(IrRootKey::Storage(root)))
             .collect()
@@ -294,7 +279,6 @@ impl Builder<'_> {
                 let whole = CheckedResolvedPlace {
                     root,
                     path: Vec::new(),
-                    atomic_aliases: Vec::new(),
                 };
                 self.function.place_sets.one(&whole).below(steps)
             }
