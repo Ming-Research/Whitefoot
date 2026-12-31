@@ -103,12 +103,9 @@ def accessKind (c : Ctx T) (runs : String → Option Bool) (sa : SAccess T) : Op
       else (placeTyAt c.body c.tc p).map .value
   | none =>
     match sa.subject, sa.locs with
-<<<<<<< 64d24892217937c4e7ab90a6e57525c7c9968b1e
     | some (.preparation x), _ => bindingKind c.body runs x
-=======
     | some (.key ⟨_, _, some _⟩), _ => some .keyByte
     | some (.key ⟨_, _, none⟩), [.path ⟨.binding x, []⟩]
->>>>>>> de7dcff8b2
     | none, [.path ⟨.binding x, []⟩] => bindingKind c.body runs x
     | _, _ => none
 

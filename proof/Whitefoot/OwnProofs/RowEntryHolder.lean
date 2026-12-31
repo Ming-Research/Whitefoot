@@ -137,7 +137,7 @@ theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
     · exact ha
     · split <;> first | exact hs | exact hs.write _ _
   | swap => simp only [evStep]; split <;> first | exact ha | exact (ha.write _ _).write _ _
-  | read | decide | test | storeRef | branch | join => exact ha
+  | read | prepareRef | decide | test | storeRef | branch | join => exact ha
   | formRef x p => exact ha.form c (x := x) (by simpa [refWrites, Ev.boundRefs, Ev.begun] using free) p
   | formRange x p lo hi =>
     simp only [evStep, formRange]

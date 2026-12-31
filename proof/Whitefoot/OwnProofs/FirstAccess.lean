@@ -782,7 +782,7 @@ theorem quiet_step {k : Nat} {e : Ev Ty} (h : evAccesses kw c a k e = []) (goes 
     rfl
   | storeRef => rfl
   | call f args ws d again => cases again <;> simp [Ev.endsStep, Ev.isTailCall] at goes tail
-  | read => rfl
+  | read | prepareRef => rfl
   | init | assign | swap | formRef | formEntries | pop | decide => simp [evAccesses] at h
   | _ => simp [Ev.endsStep] at goes
 

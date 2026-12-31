@@ -1204,32 +1204,9 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
     obtain ⟨plain, root, through, self, locs⟩ := named_by U names makes place
     exact place_kind En H U good B plain root through self place locs under makes get
   | none =>
-<<<<<<< 64d24892217937c4e7ab90a6e57525c7c9968b1e
-    have unknown : ∀ {k : Subject Ty}, sa.subject = some k → Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
-      intro k key
-      have kind : accessKind d.context d.runs sa = none := by
-        unfold accessKind
-        rw [place, key]
-        cases k with
-        | preparation x =>
-          cases names with
-          | itself _ _ _ eq => rw [eq] at place; cases place
-          | resolves mem =>
-            rcases resolve_subjects mem with ⟨_, _, _, no, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨⟨_, _, _, byte⟩, _⟩
-            · rw [no] at key; cases key
-            · rw [eq] at key; cases key
-            · rw [byte] at key; cases key
-        | _ => rfl
-      rw [kind]
-      trivial
-    cases key : sa.subject with
-    | some k => exact unknown key
-    | none =>
-=======
     have binding : sa.subject = none ∨ (∃ x i, sa.subject = some (.key ⟨x, i, none⟩)) →
         Kind.admitsAt d.tc (accessKind d.context d.runs sa) h := by
       intro subject
->>>>>>> de7dcff8b2
       cases names with
       | itself _ _ _ eq => rw [eq] at place; cases place
       | resolves mem =>
@@ -1254,6 +1231,14 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
     | none => exact binding (.inl key)
     | some k =>
       cases k with
+      | preparation x =>
+        cases names with
+        | itself _ _ _ eq => rw [eq] at place; cases place
+        | resolves mem =>
+          rcases resolve_subjects mem with ⟨_, _, _, no, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨⟨_, _, _, byte⟩, _⟩
+          · rcases no with no | ⟨_, no⟩ <;> rw [no] at key <;> cases key
+          · rw [eq] at key; cases key
+          · rw [byte] at key; cases key
       | word => unfold accessKind; rw [place, key]; trivial
       | key r =>
         obtain ⟨x, i, n⟩ := r

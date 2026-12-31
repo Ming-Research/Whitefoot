@@ -328,7 +328,8 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (matchHost : HostRe
     (phase : ArgumentPhase R src fn f.point stmt m.store ts m.store []) {dest : Place} {resume : Option SourcePt}
     (row : Code.rowAt (R.code src) f.point f.act =
       targetRow (fun q _ => q) (R.params src) (R.source src) f.readAct rd.names fuel' t ts dest resume)
-    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c) :
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    (evaluates : c.evaluatesArguments = true) :
     ArgumentsTaken R src m s f st before info (R.reading src m prior s f) inputs store events c := by
   obtain ⟨argsEq, callee⟩ := instance_reading inst declared
   obtain ⟨values, order⟩ := instance_operands inst declared count
@@ -381,7 +382,7 @@ theorem instance_given (borrows : HostArgumentBorrowsPresent) (matchHost : HostR
     (caller := none) (act := f.readAct) (f := fn) at_.one call inst plain with ⟨dest, resume, eq⟩ | ⟨why, stop, _⟩
   · refine instance_read borrows matchHost H described ready found at_.mem at_.found at_.listed state stands listed
       (at_.inside e ck call kids) ((at_.origin e ck call kids).origin at_.listed) declared inst count read source ⟨pi0, pos0, ?_⟩
-      (row.trans (eq.trans (by rw [sc]))) ran
+      (row.trans (eq.trans (by rw [sc]))) ran evaluates
     rw [stage0]
     refine ⟨at_.phase.imp_right .inl, .call call ?_⟩
     rw [at_.name]

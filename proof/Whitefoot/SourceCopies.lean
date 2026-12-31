@@ -1524,28 +1524,38 @@ theorem usedRefs_scope {f : SourceFn} {ps : List SPos} {n : String}
     · exact ⟨p, rest, _, rfl, e, ref⟩
     · cases e
 
-private theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) := by
+theorem usedRefs_plain {f : SourceFn} (hf : FnNames f) (ps : List SPos) : NamesPlain (usedRefs f ps) := by
   intro n hn
   obtain ⟨p, _, _, _, found, _⟩ := usedRefs_scope hn
   exact ((SourceNames.scopeAt hf p).lookup found).plain
 
 /-- The launch filter keeps the entire pre-read list. The lookup is at
 the binding's physical home. No dereference or target validity is needed. -/
+theorem savedRefs {f : SourceFn} {ps : List SPos} {bounds : Option (Int × Int)} {pt : SourcePt} {inside : Option MemberAt}
+    {store : Store} {home : String → ActId} {refs : List (String × Held)}
+    (fnNames : FnNames f) (names : refs.map Prod.fst = usedRefs f ps)
+    (plain : StorePlain store)
+    (saved : ∀ z ∈ refs, store.root? (.binding (home z.1) z.1) = some z.2)
+    (typed : ∀ z ∈ refs, z.2.targets.isSome = true) :
+    ({ pt with caller := some (.launch bounds refs inside) } : SourcePt).refs = refs := by
+  simp only [SourcePt.refs]
+  apply List.filter_eq_self.mpr
+  intro z hz
+  have listed : z.1 ∈ usedRefs f ps := names ▸ List.mem_map_of_mem (f := Prod.fst) hz
+  have ordinary : z.1.startsWith copyPrefix = false := usedRefs_plain fnNames _ _ listed
+  have open_ := plain _ _ (saved z hz)
+  exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨typed z hz, by rw [ordinary]; rfl⟩,
+    List.all_eq_true.mpr fun p hp => Place.isOpen_iff.mpr (open_ p hp)⟩
+
 theorem preparedRefs {f : SourceFn} {site : SourceSite} {pt : SourcePt} {inside : Option MemberAt}
     {store : Store} {home : String → ActId} {refs : List (String × Held)}
     (fnNames : FnNames f) (names : refs.map Prod.fst = usedRefs f site.positions)
     (plain : StorePlain store)
     (saved : ∀ z ∈ refs, store.root? (.binding (home z.1) z.1) = some z.2)
     (typed : ∀ z ∈ refs, z.2.targets.isSome = true) :
-    ({ pt with caller := some (.launch none refs inside) } : SourcePt).refs = refs := by
-  simp only [SourcePt.refs]
-  apply List.filter_eq_self.mpr
-  intro z hz
-  have listed : z.1 ∈ usedRefs f site.positions := names ▸ List.mem_map_of_mem (f := Prod.fst) hz
-  have ordinary : z.1.startsWith copyPrefix = false := usedRefs_plain fnNames _ _ listed
-  have open_ := plain _ _ (saved z hz)
-  exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨typed z hz, by rw [ordinary]; rfl⟩,
-    List.all_eq_true.mpr fun p hp => Place.isOpen_iff.mpr (open_ p hp)⟩
+    ({ pt with caller := some (.launch none refs inside) } : SourcePt).refs = refs :=
+  savedRefs (pt := pt) (inside := inside) (bounds := none) (ps := site.positions)
+    (home := home) fnNames names plain saved typed
 
 /-- A direct call's private operand names precede every saved reference,
 even when that call itself only uses some of them. -/

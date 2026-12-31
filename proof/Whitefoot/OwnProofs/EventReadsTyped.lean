@@ -132,7 +132,7 @@ theorem event_read (h : d.Entered) (Ju : d.Judged) {pre post : List (Ev T)} {e :
     simp only [accessHeld, Option.all_some, Bool.and_eq_true, beq_iff_eq] at held
     obtain ⟨⟨decl, place⟩, selected⟩ := held
     rw [place] at get
-    change s.root? (.binding d.f.act x) = some v at get
+    change u.root? (.binding d.f.act x) = some v at get
     rw [get] at selected
     obtain ⟨sel, eq⟩ := Option.isSome_iff_exists.mp (show v.sel?.isSome = true from selected)
     obtain ⟨t, ty⟩ := RowOperands.isRef_decl decl

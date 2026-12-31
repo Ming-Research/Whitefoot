@@ -86,7 +86,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostRefe
       rw [stage]
       exact ⟨rfl, item⟩) inst'
     refine instance_read borrows matchHost H described ready found mem call.found reading state stands listed call.inside origin
-      declared inst count args stmtRead ⟨pi, pos, ?_⟩ (dest := listSlot f.readAct i) (resume := some next) ?_ ran
+      declared inst count args stmtRead ⟨pi, pos, ?_⟩ (dest := listSlot f.readAct i) (resume := some next) ?_ ran evaluates
     · rw [stage]
       exact ⟨rfl, rfl, e, item, .target none_ inst'⟩
     · rw [row, shape]
