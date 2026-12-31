@@ -32,7 +32,7 @@ private theorem beforeMark {xs ys zs tail : List Char} (free : '@' ∉ xs)
       obtain ⟨rest, same⟩ := ih (fun h => free (List.mem_cons_of_mem _ h)) more
       exact ⟨rest, by simp only [head, same, List.cons_append]⟩
 
-private theorem tokenKey {t : Tok} (readable : t.readable = true) (q : SPos) (z : String) :
+theorem tokenKey {t : Tok} (readable : t.readable = true) (q : SPos) (z : String) :
     "%arg." ++ z ≠ binderName t.text q := by
   intro same
   have eq := congrArg String.toList same

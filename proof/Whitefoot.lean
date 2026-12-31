@@ -784,6 +784,7 @@ public import Whitefoot.DescribeProof.MemberRunBetween
 public import Whitefoot.DescribeProof.MemberRunSelf
 public import Whitefoot.DescribeProof.RowTargets
 public import Whitefoot.DescribeProof.RowStatements
+public import Whitefoot.DescribeProof.RowBorrows
 public import Whitefoot.DescribeProof.MemberRunEntry
 public import Whitefoot.DescribeProof.MemberRunBinding
 public import Whitefoot.DescribeProof.MemberInputNames
@@ -817,6 +818,7 @@ public import Whitefoot.MemberReaders
 public import Whitefoot.MemberRowReading
 public import Whitefoot.MergedStates
 public import Whitefoot.SiteCells
+public import Whitefoot.BorrowRoots
 public import Whitefoot.SiteJudges
 public import Whitefoot.ReferenceFlow
 public import Whitefoot.ReferenceLedger

@@ -310,7 +310,7 @@ private theorem propagate_forms {outcome : Owned → Except String (Bool × Owne
 
 /-! ## Names the machine reads -/
 
-private theorem hash_free {x : String} (h : x.toList.head? = some '#') : ArgFree x := by
+theorem hash_free {x : String} (h : x.toList.head? = some '#') : ArgFree x := by
   intro z eq
   rw [← eq, String.toList_append] at h
   have first : some '%' = some '#' := h

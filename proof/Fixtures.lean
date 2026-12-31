@@ -681,6 +681,7 @@ import Fixtures.HeldSubscriptsTesting
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
 import Fixtures.KnownReferents
+import Fixtures.BorrowRoots
 import Fixtures.MeasureJoin
 import Fixtures.MeasuredSelections
 import Fixtures.ReferentVersions
