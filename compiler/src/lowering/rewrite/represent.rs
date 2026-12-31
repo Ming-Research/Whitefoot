@@ -104,6 +104,18 @@ pub(crate) enum CaptureSource {
     Built(usize),
 }
 
+impl CaptureSource {
+    /// Replaces the value the capture is taken from.
+    fn remap(&mut self, map: impl Fn(IrValueId) -> IrValueId) {
+        match self {
+            Self::Direct(value) => *value = map(*value),
+            Self::BoxSlot { address, .. } | Self::Payload { address, .. } => *address = map(*address),
+            // The instructions that define it are remapped where they are kept.
+            Self::Built(_) => {}
+        }
+    }
+}
+
 /// One capture of a split: its root, how it is passed, the type passed, and
 /// whether it is a reference parameter only read.
 #[derive(Clone, Copy, Debug)]
@@ -396,6 +408,11 @@ pub(crate) fn represent<'c>(
         split.lower = resolve(split.lower);
         split.upper = resolve(split.upper);
         split.seed = split.seed.map(resolve);
+        // In a chunk, the slot of a root it was given the address of is that
+        // address, however the split passes the root on.
+        for capture in &mut split.signature.captures {
+            capture.source.remap(resolve);
+        }
         for (instructions, value) in &mut split.built {
             for instruction in instructions {
                 instruction.remap_operands(resolve);
@@ -3750,9 +3767,7 @@ impl Representation<'_, '_> {
                         false,
                     ),
                     Some((_, false)) => (CaptureSource::BoxSlot { address, referent }, referent.ty(), false),
-                    // In a chunk, the slot of a root it captured is the
-                    // address it was given.
-                    None => (CaptureSource::Direct(self.resolve(address)), IrType::Address(referent), false),
+                    None => (CaptureSource::Direct(address), IrType::Address(referent), false),
                 }
             }
             Storage::Memory => return Err(RewriteFailure::malformed()),
