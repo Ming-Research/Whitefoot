@@ -5,7 +5,7 @@ import all Init.Data.ToString.Extra
 import all Init.Data.String.Defs
 import all Whitefoot.ArrayRows
 public import Whitefoot.ReadTreesProof
-public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceRowsProof.Operands
 public import Whitefoot.StateReading
 public import Whitefoot.StateTypesProof
 public import Whitefoot.StatePlacesProof

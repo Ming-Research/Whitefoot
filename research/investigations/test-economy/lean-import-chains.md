@@ -144,15 +144,16 @@ The parts of a divided file, and the slow part's place in it:
 | SourceRowsProof | `Operands`, the lemmas on operands and bindings; the slow proofs about whole rows in the file itself |
 | Joins, RowCreate, ConsumeKeeps, RowLastBinding, OtherSteps, DescribeProof/History | the lemmas on what one more event changes of a history, from all six, in `Interface/PushedEvents` |
 
-Every importer names the part it uses. So do the importers of
-`DescribeStatements` and `RowActsStatements`; only the root still imports the two
-lists. `StateCode`, `OwnStatements`, `RowProgress`, `CutRowChecks`,
-`Fixtures/EntryArguments` and `Fixtures/ReadingProbe` each lost one import they
-did not use, and the files below them import what they had through it.
-`ValidityDigestProof` used only the lemmas now in `PushedEvents`, and through its
-import of `DescribeProof/History` the chapters' setting depended on the
-obligations of the steps. It no longer does. `ConcurrencyProof/CalleeEntries`, and
-`FlowRows` through it, now import only the operand lemmas of `SourceRowsProof`.
+Every importer of a file in the first six rows names the part it uses. So do the
+importers of `DescribeStatements` and `RowActsStatements`; only the root still
+imports the two lists. `StateCode`, `OwnStatements`, `RowProgress`,
+`CutRowChecks`, `SafetyProof/Start`, `Fixtures/EntryArguments` and
+`Fixtures/ReadingProbe` each lost one import they did not use, and the files below
+them import what they had through it. `ValidityDigestProof` used only the lemmas
+now in `PushedEvents`, and through its import of `DescribeProof/History` the
+chapters' setting depended on the obligations of the steps. It no longer does.
+`ConcurrencyProof/CalleeEntries`, and `FlowRows` through it, now import only the
+operand lemmas of `SourceRowsProof`.
 
 ### The weights of the parts
 
@@ -202,38 +203,37 @@ those 17, weighs the median, 2.2 s.
 
 ### The reach
 
-Before is main `0581f0a0f3`, 192 modules more than the tree of the tables above.
+Before is main `771166b354`, 207 modules more than the tree of the tables above.
 
 | Module | Before | After |
 | --- | ---: | ---: |
-| StateCode | 3,150 | 3,155 |
-| Realizes | 3,596 | 3,454 |
-| Rows | 3,269 | 2,689 |
-| State | 3,169 | 3,174 |
-| OwnProofs/StackOrder | 2,346 | 2,309 |
-| OwnProofs/Interface | 2,843 | 2,831, and StepObligations 1,383 |
-| RowReasons | 1,611 | Defs 1,511, Sites 1,482, Operands 1,077, Rows 1,076, itself 1,075 |
-| SourceRowsProof | 1,808 | Operands 1,726, itself 1,723 |
+| StateCode | 3,164 | 3,169 |
+| Realizes | 3,611 | 3,469 |
+| Rows | 3,284 | 2,699 |
+| State | 3,183 | 3,188 |
+| OwnProofs/StackOrder | 2,355 | 2,318 |
+| OwnProofs/Interface | 2,857 | 2,845, and StepObligations 1,388 |
+| RowReasons | 1,617 | Defs 1,517, Sites 1,487, Operands 1,067, Rows 1,066, itself 1,065 |
+| SourceRowsProof | 1,815 | Operands 1,733, itself 1,682 |
 | ReadProgram/Parallel | 58 | Defs 60, itself 44, Entry 4 |
 | Fixtures/DescriptorPrograms | 11 | Programs 12, itself 5 |
-| Fixtures/MemberProbe | 42 | Programs 43, itself 3 |
-| DescribeProof/History | 1,245 | 1,141 |
-| DescribeStatements/Headers | 1,495 | 823 |
-| DescribeStatements/StartedCalls | 1,493 | 912 |
-| DescribeStatements/ClauseReads | 1,374 | 784 |
-| DescribeStatements/Entries | 1,373 | 709 |
-| DescribeStatements/Sites | 1,373 | 719 |
-| DescribeStatements/Objects | 1,373 | 765 |
-| RowActsStatements/Storage | 1,314 | 769 |
-| RowActsStatements/Forms | 1,317 | 801 |
-| RowActsStatements/WriteComposition | 1,311 | 175 |
+| Fixtures/MemberProbe | 43 | Programs 44, itself 3 |
+| DescribeProof/History | 1,250 | 1,146 |
+| DescribeStatements/Headers | 1,500 | 823 |
+| DescribeStatements/StartedCalls | 1,498 | 912 |
+| DescribeStatements/ClauseReads | 1,379 | 784 |
+| DescribeStatements/Entries | 1,378 | 709 |
+| DescribeStatements/Sites | 1,378 | 719 |
+| DescribeStatements/Objects | 1,378 | 765 |
+| RowActsStatements/Storage | 1,319 | 769 |
+| RowActsStatements/Forms | 1,322 | 801 |
+| RowActsStatements/WriteComposition | 1,316 | 175 |
 | SafetyPremises | 14 | 14 |
 
 StateCode and State reach five modules more because the new files count
-separately. The counts grow with the model: on main `d91b06f8f1`, 102 modules
+separately. The counts grow with the model: on main `d91b06f8f1`, 117 modules
 fewer, StepObligations reached 1,304 of Interface's 2,743 before, Headers 777 in
-place of 1,446, and Rows 2,596 in place of 3,168. On main `771166b354`, 15 modules
-more, they are 1,388 of 2,857, 823 in place of 1,500, and 2,699 in place of 3,284.
+place of 1,446, and Rows 2,596 in place of 3,168.
 
 ### Nothing but the place changed
 
