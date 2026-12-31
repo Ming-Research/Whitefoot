@@ -3,8 +3,8 @@
 
 use super::super::{layout_transfers, payload_enums, system};
 use super::{
-    assert_handler_load, assert_split, compile, compile_and_run, emit, emitted_body,
-    enum_interpreter, verdict,
+    assert_handler_load, assert_split, compile_and_run, emit, emitted_body, enum_interpreter,
+    verdict,
 };
 
 /// An 8-byte union inside an unchanged 28-byte product ceiling: one word
