@@ -78,8 +78,9 @@ private def waitingChecks (p : Prog) (direct : Bool) (name : String)
   let edge : WaitEdge := ⟨1, callee, 2⟩
   let points := (run 2).nodeOf
   let .call entry _ dests _ := push | return false
-  let named := ((prog[0]?).bind (·.nodes[edge.node]?)).bind (·.evs.getLast?)
-  let .some (.call formalIndex _ _ _ false) := named | return false
+  let named : Option (Ev Ty) :=
+    prog[0]?.bind fun (b : Body Ty) => b.nodes[edge.node]?.bind fun (x : Node Ty) => x.evs.getLast?
+  let some (.call formalIndex _ _ _ false) := named | return false
   if points.node calling.point != some (0, edge.node) || formalIndex != edge.formal ||
       points.entryFunction entry != some edge.actual || dests != f.dests ||
       points.node g.point == some (0, edge.node) || (points.entryFunction (.resume 4)).isSome then
