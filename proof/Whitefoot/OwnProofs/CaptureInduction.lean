@@ -317,6 +317,33 @@ structure Covered (Q : Realized C P Ty) (ms : Nat → Machine P) (ss : Nat → S
   held : Assigns val ms vs k
   inputs : (Q.withVal val).InputsOn ms ss N
 
+theorem Supply.covered (s : Supply Q ms ss N b reads) :
+    ∃ val tracks vs k, Covered Q ms ss N b reads val tracks vs k := by
+  by_cases live : (ms N).ended = none
+  · obtain ⟨tracks, vs, cut⟩ := s.cuts N (Nat.le_refl N) live
+    have run := s.path.run
+    refine ⟨valuation ms N (fun j f => vs j f.readAct) Q.val, tracks, vs, N,
+      ⟨Nat.le_refl N, Nat.le_succ N⟩, live, fun _ => rfl, cut, fun j hj => valuation_at run hj _ _, ?_⟩
+    exact s.inputs cut (fun j hj => valuation_at run hj _ _) (Nat.le_succ N) (Nat.le_refl N)
+      (cut.chosen.captures run Q.val) N (Nat.le_refl N)
+  · cases N with
+    | zero =>
+      rw [s.path.start] at live
+      exact (live rfl).elim
+    | succ k =>
+      have before : (ms k).ended = none := by
+        cases stop : (ms k).ended with
+        | none => rfl
+        | some v =>
+          have none_ := ExecutionEnd.final (c := Q.code) (env := Q.env) (n := ms k) (by rw [stop]; rfl) (ss k)
+          rw [s.path.taken k (Nat.lt_succ_self k)] at none_
+          cases none_
+      obtain ⟨tracks, vs, cut⟩ := s.cuts k (Nat.le_succ k) before
+      obtain ⟨val, held, kept, _⟩ := s.turn cut (Nat.lt_succ_self k) before
+      exact ⟨val, tracks, vs, k, ⟨Nat.le_succ k, Nat.le_refl _⟩, before, fun h => (live h).elim, cut, held,
+        s.inputs cut held (Nat.le_refl _) (Nat.le_refl _) (fun j hj => kept j (Nat.le_of_lt_succ hj)) _
+          (Nat.le_refl _)⟩
+
 namespace Covered
 
 variable {val : Machine P → Frame P → Valuation} (h : Covered Q ms ss N b reads val tracks vs k)
