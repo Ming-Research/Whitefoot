@@ -1,0 +1,61 @@
+name: tmp-before-after
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  before-after:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Prepare
+        run: |
+          sudo sysctl -w kernel.core_pattern=core
+          sudo apt-get install -y lld >/dev/null 2>&1 || true
+          cargo fetch --manifest-path compiler/Cargo.toml --locked
+      - name: Map sanitizers on the candidate
+        run: |
+          perl .github/run-check.pl map-sanitizers make -C compiler map-sanitizers CC=clang
+          grep -h -m3 -E 'use-after-poison|SUMMARY' compiler/.scratch/completion-test/concurrent-map-returned-entry.log
+      - name: Each fix removed, its test must fail
+        run: |
+          cat > "$RUNNER_TEMP/mutate.py" <<'PY'
+          import sys
+          path, old, new = sys.argv[1:4]
+          text = open(path).read()
+          assert text.count(old) == 1, (path, old, text.count(old))
+          open(path, 'w').write(text.replace(old, new))
+          PY
+          wrong=
+          expect_failure() {
+            name=$1; shift
+            status=0
+            "$@" > "$RUNNER_TEMP/$name.log" 2>&1 || status=$?
+            echo "=== before ($name): exit $status"
+            grep -E -m12 'panicked|assertion|differ|error|fail|test result|concurrent-map-test' "$RUNNER_TEMP/$name.log" || tail -20 "$RUNNER_TEMP/$name.log"
+            if [ "$status" -eq 0 ]; then wrong="$wrong $name"; fi
+            git checkout -q -- compiler/src compiler/Makefile
+          }
+          mutate() { python3 -I "$RUNNER_TEMP/mutate.py" "$@"; }
+          corpus() { perl .github/run-check.pl "$1" cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --test corpus -- --exact "$1"; }
+          unit() { perl .github/run-check.pl "$1" cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --offline --lib -- --exact "$1"; }
+
+          mutate compiler/src/bin/whitefootc.rs 'Some(cache) => check_module_program_with_cache(&graph, &inputs, limits, cache),' 'Some(_) => check_module_program(&graph, &inputs, limits),'
+          expect_failure graph-cache corpus programs::cache_slot_corners::graph_check_without_entry_retains_module_verdicts
+
+          mutate compiler/src/driver.rs 'match entry_records::recorded_meaning(cache, input.bytes()) {' 'match entry_records::recorded_meaning(cache, input.bytes()).filter(|_| input.role() == crate::SourceRole::Interface) {'
+          expect_failure doc-edit unit driver::tests::doc_edit_differential::entry_check_reuses_composition_after_admitting_an_implementation_doc_edit
+
+          mutate compiler/src/backend/emission.rs 'description.runtime_wait_text().into_bytes()' 'description.to_string().into_bytes()'
+          expect_failure wait-location-bytes corpus programs::cache_slot_corners::cached_native_build_is_byte_identical_across_roots
+          mutate compiler/src/backend/emission.rs 'description.runtime_wait_text().into_bytes()' 'description.to_string().into_bytes()'
+          expect_failure wait-location-reuse corpus programs::cache_slot_corners::moved_deadlock_reports_keep_distinct_same_named_inputs_and_reuse_objects
+
+          mutate compiler/src/backend/concurrent_map.c 'CMAP_POISON((char *)f + FREE_ENTRY_LINK_BYTES, bytes - FREE_ENTRY_LINK_BYTES);' '(void)FREE_ENTRY_LINK_BYTES;'
+          expect_failure returned-entry-poison make -C compiler concurrent-map-test-sanitized CC=clang
+
+          mutate compiler/src/backend/concurrent_map.c 'wf_cmap_refuse("invalid concurrent map key tag");' 'abort();'
+          expect_failure map-diagnostic sh -c 'make -C compiler .scratch/completion-test/concurrent-map-test-copy-out CC=clang COMPLETION_TMP="$PWD/compiler/.scratch/completion-test" || true; clang -std=c11 -O2 -pthread compiler/src/backend/concurrent_map_test.c -o "$RUNNER_TEMP/map" && "$RUNNER_TEMP/map" invalid-map-requests'
+
+          echo "not failing without their fix:${wrong:- none}"
+          test -z "$wrong"
