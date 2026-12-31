@@ -411,11 +411,14 @@ end OverlapAttempts.Installed
 namespace OverlapAttempts.Installation
 open Kernel Kernel.SuppliedOrigin
 
-example {σ : StateSetting} {hist : Array Event → σ.History} {m : Machine SourcePt}
-    {s : StrandId} {f : Frame SourcePt} {sig : EntrySig σ}
-    (t : EntryTransfer σ hist m s f sig) :
-    EntryMeets σ sig (arrivalRead σ hist referentBinding none s f m) :=
-  t.meets
+example {R : Reader} {src : SourceProgram} {p : SourcePt} {act : ActId}
+    {reach : StrandReach} {store : Store} {ctl : Control SourcePt}
+    {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {sig : EntrySig (R.setting src)}
+    (decls : DeclarationsAgree R src) (i : Issue R src p act reach store ctl f.point)
+    (t : EntryTransfer (R.setting src) (R.history src) m s f sig) (args : t.args = i.args) :
+    EntryMeets (R.setting src) sig (arrivalRead (R.setting src) (R.history src) referentBinding none s f m) :=
+  t.meets (by rw [args]; exact i.distinct decls)
 
+#print axioms Issue.distinct
 #print axioms EntryTransfer.meets
 end OverlapAttempts.Installation
