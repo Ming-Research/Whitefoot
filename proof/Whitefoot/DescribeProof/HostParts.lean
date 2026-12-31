@@ -19,12 +19,12 @@ variable {σ : StateSetting} {a b : Store}
 /-- Each paired answer is owned. Unpaired targets and excess values
 do not run a put, so neither can supply a fresh reference. -/
 theorem reference_before_answer {p : Place} {ref : Held} :
-    ∀ (targets : List (Place × σ.Ty)) (values : List Held), hostWritesFit σ targets values = true →
+    ∀ (targets : List (Place × σ.Ty)) (values : List Held) {a : Store}, hostWritesFit σ targets values = true →
       (hostWritten a ((targets.map Prod.fst).zip values)).get? p = some ref →
       ref.targets.isNone = false → a.get? p = some ref
-  | [], _, _, found, _ => found
-  | _ :: _, [], _, found, _ => found
-  | (q, ty) :: rest, v :: vs, fit, found, isRef => by
+  | [], _, _, _, found, _ => found
+  | _ :: _, [], _, _, found, _ => found
+  | (q, ty) :: rest, v :: vs, a, fit, found, isRef => by
     simp only [hostWritesFit, List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at fit
     have before := reference_before_answer (a := (a.put q (some v)).getD a) rest vs fit.2 found isRef
     cases put : a.put q (some v) with
@@ -58,7 +58,7 @@ private theorem answer_at {p : Place} {ty : σ.Ty} :
       obtain ⟨first, _⟩ := fit
       cases y with
       | owned v =>
-        exact .inl ⟨v, reads (p, .owned v) List.mem_cons_self, (Bool.and_eq_true.mp first).2⟩
+        exact .inl ⟨v, reads (p, .owned v) List.mem_cons_self, (Bool.and_eq_true_iff.mp first).2⟩
       | _ => cases first
     · exact answer_at xs ys later fit.2 (fun z hz => reads z (List.mem_cons_of_mem _ hz)) suffix
 

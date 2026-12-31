@@ -63,7 +63,9 @@ private theorem whole_order {idx : String → Option Int} {ty : σ.Ty} {h : Held
     unfold observePath at found
     simp only [↓reduceIte] at found
     split at found
-    · rw [projectRange_count] at found
+    · rename_i _ _ _ slots _ eq
+      obtain rfl := Option.some.inj eq
+      rw [projectRange_count] at found
       refine projected_order _ ?_ ?_ found <;> intro i <;> rfl
     · cases found
 
@@ -164,6 +166,6 @@ theorem ordered_places (well : st.WellFormed = true) (formed : info.formedIn st 
     unfold chosenTargets at only
     rw [List.filterMap_cons_some actual]
     simp only [List.flatMap_cons, List.map_append, tail, only, List.flatMap_nil, List.append_nil,
-      resolved, Option.getD_some, List.map_map, Function.comp_def, List.map_id, order]
+      resolved, Option.getD_some, List.map_map, Function.comp_def, List.map_id', order]
 
 end Kernel.DescribeProof.HostCalls
