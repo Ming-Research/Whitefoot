@@ -165,7 +165,7 @@ theorem FnRow.written_route (row : FnRow R w src g body) (h : StaticPremises w p
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
       CutSelects (R.setting src) ty c (region.region fun _ => none) e.path ∧
       (d.mode = none → ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧
-        RegionReads.Seen (R.setting src) (R.cells src) (Shaped (R.cells src)) (fun _ => some 0) (fun _ => 0) ty
+        RegionReads.Seen (R.setting src) (R.cells src) (RegionReads.Shaped (R.cells src)) (fun _ => some 0) (fun _ => 0) ty
           (region.region fun _ => none) (e.path.steps.map (RowStep.toStepR (Ty := R.BodyTy))) ∧
         ∃ ts, RegionReads.PathTyped (R.cells src) t ts ∧ e.path.steps.map (RowStep.toStepR (Ty := R.BodyTy)) <+: ts) := by
   letI := R.bodyTypes src

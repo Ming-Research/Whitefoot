@@ -465,7 +465,7 @@ theorem FnRow.parts_declared (row : FnRow R w src g body) (H : DescribePremises 
       t.takesIn change = true ∧ ∃ b ∈ body.row, b.cat = .writes ∧ b.path.param = d.parameter ∧
         CutSelects (R.setting src) ty c (region.region fun _ => none) b.path ∧
         (d.mode = none → ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧
-          RegionReads.Seen (R.setting src) (R.cells src) (Shaped (R.cells src)) (fun _ => some 0) (fun _ => 0) ty
+          RegionReads.Seen (R.setting src) (R.cells src) (RegionReads.Shaped (R.cells src)) (fun _ => some 0) (fun _ => 0) ty
             (region.region fun _ => none) (b.path.steps.map (RowStep.toStepR (Ty := R.BodyTy))) ∧
           ∃ ts, RegionReads.PathTyped (R.cells src) t ts ∧
             b.path.steps.map (RowStep.toStepR (Ty := R.BodyTy)) <+: ts) := by
