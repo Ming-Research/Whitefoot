@@ -450,6 +450,7 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.InPlaceEnds
+import Fixtures.InPlaceExitTrace
 import Fixtures.BindingKeyReads
 import Fixtures.InPlaceMoments
 import Fixtures.InPlaceOrder
@@ -723,9 +724,6 @@ import Fixtures.PrefixDescription
 import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits
-import Fixtures.InPlaceExitTrace
-import Fixtures.HostWriteBack
-import Fixtures.ListCalls
 import Fixtures.SelectionCuts
 import Fixtures.HostWriteBack
 import Fixtures.MemberJudgments
