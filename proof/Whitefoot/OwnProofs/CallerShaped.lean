@@ -612,8 +612,8 @@ theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
-            ⟨mem, hfr, hmode, shape.redirect, hp, rf,
-              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
+            ⟨⟨mem, hfr, hmode, shape.redirect, hp,
+              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩, rf⟩
           have from_ : R.StepFrom m s st m' := ⟨reach, run.agree, hs, step, run.share, run, after, goes⟩
           refine control_kept reach run old from_ running hfr res S hss ?_
           rintro name args waits d ws n rfl

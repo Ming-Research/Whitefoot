@@ -452,12 +452,7 @@ theorem running_label (d : RowWhole C P Ty) (hasl : AtomicStackHolds) {callers :
   have A := hasl C P Ty d.R d.m d.strand d.st d.reached d.running.2.1 d.running.2.2.1
   have stack := A.1
   rw [frames] at stack
-  obtain ⟨fn', j', b', hn, hb, c⟩ := HoldingChanges.stackHolding_cons stack
-  rw [d.point] at hn
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)
-  rw [d.body] at hb
-  cases hb
-  rcases c with ⟨hA, _⟩ | ⟨_, hl, _⟩ | ⟨x, _, hl, _⟩
+  rcases HoldingChanges.stackHolding_node stack d.point d.body with ⟨hA, _⟩ | ⟨_, hl, _⟩ | ⟨x, _, hl, _⟩
   · rw [atomic] at hA
     cases hA
   · exact ⟨none, hl⟩

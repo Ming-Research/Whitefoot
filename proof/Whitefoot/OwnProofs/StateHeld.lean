@@ -210,12 +210,7 @@ private theorem ordinary_ends (H : AtomicStackHolds) {callers : List (Frame P)}
     obtain ⟨rfl, rfl⟩ := end_open ho
     have stack := (H C P Ty d.R d.m d.strand d.st d.reached d.running.2.1 d.running.2.2.1).1
     rw [frames] at stack
-    obtain ⟨fn', j', b', hn, hb, c⟩ := HoldingChanges.stackHolding_cons stack
-    rw [d.point] at hn
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)
-    rw [d.body] at hb
-    cases hb
-    rcases c with ⟨plain, _⟩ | ⟨_, shut, _⟩ | ⟨_, _, _, _, below⟩
+    rcases HoldingChanges.stackHolding_node stack d.point d.body with ⟨plain, _⟩ | ⟨_, shut, _⟩ | ⟨_, _, _, _, below⟩
     · rw [atomic] at plain
       cases plain
     · have both : some (some x) = some none := label.symm.trans shut

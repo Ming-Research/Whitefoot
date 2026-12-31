@@ -367,6 +367,33 @@ private def readyTurn (R : Realized LC LP Ty) (m : Machine LP) (st : Strand LP) 
     | _, _ => none
   else none
 
+/-- The places the references passed to the frame select. -/
+private def passedPlaces (m : Machine LP) (f : Frame LP) : List Place :=
+  m.store.roots.flatMap fun
+    | (.binding a n, held) => if a == f.act && isEntryName n then held.targets.getD [] else []
+    | _ => []
+
+/-- The row writes only its own bindings and places it was passed. A write of
+another activation's binding does not keep to that, nor does a write that
+replaces a reference another root holds, even at a place it was passed. -/
+private def privateWrites (m : Machine LP) (f : Frame LP) (evs : List RowEvent) : Bool :=
+  let places := passedPlaces m f
+  let other : Place := .binding (f.act.1, f.act.2 + 1) "x"
+  let write : Access := { kind := .write, place := other }
+  let holding := m.store.setRoot other.root (some (.ref other))
+  let empty := m.store.setRoot other.root none
+  (RowEvent.accesses evs).all (suppliedWriteOk f.act m.store places) &&
+    !suppliedWriteOk f.act empty places write &&
+    suppliedWriteOk f.act empty [other] write &&
+    !suppliedWriteOk f.act holding [other] write
+
+/-- A row of this frame writes outside its own bindings, and would be refused
+if its declaration let it write nothing. -/
+private def writesPassed (R : Realized LC LP Ty) (m : Machine LP) (st : Strand LP) (f : Frame LP) : Bool :=
+  match R.result m st f with
+  | .ok _ evs _ => !(RowEvent.accesses evs).all (suppliedWriteOk f.act m.store [])
+  | _ => false
+
 /-- The row keeps to the ownership facts of a library body and goes on within
 its definition. A record that installs a reference, a call, places of another
 activation, and a continuation marked with another function do not. -/
@@ -379,14 +406,14 @@ private def privateRow (R : Realized LC LP Ty) (m : Machine LP) (st : Strand LP)
     let moved : NodeMap LP Ty := { R.nodeOf with
       supplied := fun p => (R.nodeOf.supplied p).map fun a => if a.entry then a else { a with fn := a.fn + 1 } }
     stays R.nodeOf && (ctl.continuations.isEmpty || !stays moved) &&
-    suppliedRowOk f.act evs ctl &&
+    suppliedRowOk f.act evs ctl && privateWrites m f evs &&
       !suppliedRowOk f.act (.refBind (.binding f.act "x") [] ⟨none, []⟩ :: evs) ctl &&
       !suppliedRowOk f.act evs (.call f.point [] [] f.point) &&
       ((ctl.pendingDest ++ ctl.closedPlaces).isEmpty || !suppliedRowOk other evs ctl)
   | _ => false
 
 private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP)
-    (edges : Linked → List (Machine SourcePt) → Bool) : Bool := Id.run do
+    (edges : Linked → List (Machine SourcePt) → Bool) (writers : List LP := []) : Bool := Id.run do
   let some l := p.linked | return false
   let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
   let start : Machine LP := Machine.start c
@@ -411,6 +438,8 @@ private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP)
   let projected := ms.map fun u => machineOf u.val
   return mapped && edges l projected && !edges l projected.reverse &&
     expected.all (fun pt => frames.any fun (_,_,f) => f.point == pt) &&
+    writers.all (fun pt => frames.any fun (m,s,f) =>
+      f.point == pt && (m.strand? s).any fun st => writesPassed R m st f) &&
     frames.all fun (m,s,f) =>
       (m.strand? s).any fun st => ((turnMap l).supplied f.point).any fun a =>
         turnMatches l f.point a &&
@@ -420,7 +449,7 @@ private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP)
         (readyTurn R m st f).isSome && (readyTurn fake m st f).isNone && privateRow R m st f
 
 #guard linkedTurns (placing 1) [.enter 0, .enter 1]
-  (_root_.SuppliedWaiting.windowEditAt (placing 1) none)
+  (_root_.SuppliedWaiting.windowEditAt (placing 1) none) (writers := [.enter 1])
 #guard linkedTurns (test false) [.enter 0, .resume 0, .enter 1, .resume 1]
   (fun l ms => _root_.SuppliedWaiting.closeTraceAt (test false) l ms == some true)
 

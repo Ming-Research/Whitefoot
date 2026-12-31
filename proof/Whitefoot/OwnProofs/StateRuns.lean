@@ -183,7 +183,11 @@ theorem closed_stack {store : Store} :
   | nil => intro _ _ hg; cases hg
   | cons f rest ih =>
     intro hold g hg
-    obtain ⟨fn, j, b, hn, hb, c⟩ := HoldingChanges.stackHolding_cons hold
+    rcases HoldingChanges.stackHolding_cons hold with ⟨absent, tail⟩ | ⟨fn, j, b, hn, hb, c⟩
+    · rcases List.mem_cons.mp hg with rfl | hg
+      · intro _ _ _ _ hn
+        exact nomatch absent.symm.trans hn
+      · exact ih tail g hg
     rcases c with ⟨nat, tail⟩ | ⟨_, lab, tail⟩ | ⟨x, _, _, names, _⟩
     · rcases List.mem_cons.mp hg with rfl | hg
       · intro fn' j' b' x' hn' hb'
@@ -218,18 +222,19 @@ theorem _root_.Kernel.OpenStates.holding_split {store : Store} :
         ∀ k ∈ younger, ∀ fn' j' (b' : Body Ty) y, R.nodeOf k.point = some (fn', j') → R.prog[fn']? = some b' →
           labelAt b' j' ≠ some (some y)
   | [], g, older, objects, h, fn, j, b, x, point, body, label => by
-    obtain ⟨fn', j', b', hn, hb, c⟩ := HoldingChanges.stackHolding_cons h
-    rw [point] at hn
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hn)
-    rw [body] at hb
-    cases hb
-    rcases c with ⟨no, _⟩ | ⟨_, closed, _⟩ | ⟨y, _, opened, names, rest⟩
+    rcases HoldingChanges.stackHolding_node h point body with ⟨no, _⟩ | ⟨_, closed, _⟩ | ⟨y, _, opened, names, rest⟩
     · exact (label_closed no j x label).elim
     · cases closed.symm.trans label
     · cases opened.symm.trans label
       exact ⟨names, rest, fun _ hk => absurd hk List.not_mem_nil⟩
   | k :: younger, g, older, objects, h, fn, j, b, x, point, body, label => by
-    obtain ⟨fk, jk, bk, hn, hb, c⟩ := HoldingChanges.stackHolding_cons h
+    rcases HoldingChanges.stackHolding_cons h with ⟨absent, rest⟩ | ⟨fk, jk, bk, hn, hb, c⟩
+    · obtain ⟨names, below, above⟩ := OpenStates.holding_split younger rest point body label
+      refine ⟨names, below, fun k' hk' => ?_⟩
+      rcases List.mem_cons.mp hk' with rfl | hk'
+      · intro _ _ _ _ hn
+        exact nomatch absent.symm.trans hn
+      · exact above k' hk'
     have rest : stackHolding R store (younger ++ g :: older) objects ∧ ∀ y, labelAt bk jk ≠ some (some y) := by
       rcases c with ⟨no, rest⟩ | ⟨_, shut, rest⟩ | ⟨y, _, _, _, rest⟩
       · exact ⟨rest, label_closed no jk⟩

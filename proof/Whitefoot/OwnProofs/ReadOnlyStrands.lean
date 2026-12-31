@@ -325,8 +325,8 @@ theorem strand_closed (headers : R.HeadersMatchTheirStatements) (reach : R.Reach
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
-            ⟨mem, hfr, hmode, shape.redirect, hp, rf,
-              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
+            ⟨⟨mem, hfr, hmode, shape.redirect, hp,
+              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩, rf⟩
           exact control_closed reach old hfr S hss
     · obtain ⟨st', hstr, _, _, _, _, frames, only⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss
       obtain ⟨fn, j, b, node, hn1, hb, _, ⟨k, hn2, _⟩, _⟩ := hjoin

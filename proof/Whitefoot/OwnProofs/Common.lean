@@ -474,6 +474,26 @@ theorem Place.ownBinding_eq {act : ActId} {q : Place} (h : q.ownBinding act = tr
     | cons => exact (Bool.false_ne_true h).elim
   | _ => exact (Bool.false_ne_true h).elim
 
+/-- Whether a root is a binding of the activation. -/
+def Root.bindingOf (act : ActId) : Root → Bool
+  | .binding a _ => a == act
+  | _ => false
+
+theorem Root.bindingOf_eq {act : ActId} {r : Root} (h : r.bindingOf act = true) : ∃ x, r = .binding act x := by
+  cases r with
+  | binding a x =>
+    have same : a = act := beq_iff_eq.mp h
+    exact ⟨x, by rw [same]⟩
+  | _ => exact (Bool.false_ne_true h).elim
+
+/-- Where a row of a library body may write or consume: at a binding of its
+own activation, and under one of the `places` its declaration lets it write.
+It replaces no reference another activation holds in a binding. -/
+def suppliedWriteOk (act : ActId) (before : Store) (places : List Place) (a : Access) : Bool :=
+  a.kind == .read || a.place.root.bindingOf act ||
+    (places.any fun q => q.covers a.place) &&
+      (!a.place.path.isEmpty || ((before.root? a.place.root).bind Held.targets).isNone)
+
 /-- A library row records accesses only, and a claim in it reads no
 reference. -/
 def RowEvent.suppliedOk : RowEvent → Bool
@@ -961,7 +981,9 @@ theorem realizes_at {C P : Type} [Code C P] {on : Machine P → Prop}
 no source node and is marked with the definition it belongs to, a function of
 the program. A completed row keeps to `suppliedRowOk` and goes on among the
 points of that function, and a return carries one value for each of its
-results, of the declared type. -/
+results, of the declared type. Outside its own bindings it writes only under
+the places the entries of its declaration's row select from what it was passed
+(`suppliedWriteOk`). -/
 structure SeqRun.SuppliedRow {C P : Type} [Code C P] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) : Prop where
   absent : R.nodeOf f.point = none
@@ -974,6 +996,9 @@ structure SeqRun.SuppliedRow {C P : Type} [Code C P] (R : SeqRun C P Ty) (m : Ma
   returns : ∀ store evs values, R.result m st f = .ok store evs (.ret values) →
     ∀ fn b, R.nodeOf.functionAt f.point = some fn → R.prog[fn]? = some b →
       values.length = b.results.length ∧ ∀ x ∈ values.zip b.results, fitsTy R.tc x.2 x.1 = true
+  writes : ∀ store evs ctl, R.result m st f = .ok store evs ctl →
+    ∀ fn b, R.nodeOf.functionAt f.point = some fn → R.prog[fn]? = some b →
+      (RowEvent.accesses evs).all (suppliedWriteOk f.act m.store (writeEntryPlaces m.store b f.act)) = true
 
 namespace SeqRun.SuppliedRow
 variable {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}
@@ -1026,6 +1051,31 @@ theorem exits (h : R.SuppliedRow m st f) (res : R.result m st f = .ok store evs 
   have all := (h.parts res).2
   rw [releases] at all
   exact Place.ownBinding_eq (List.all_eq_true.mp all r mem)
+
+omit [DecidableEq Ty] in
+/-- The definition a library row belongs to is a function of the program. -/
+theorem function (h : R.SuppliedRow m st f) :
+    ∃ fn b, R.nodeOf.functionAt f.point = some fn ∧ R.prog[fn]? = some b := by
+  obtain ⟨a, mark, there⟩ := h.marked
+  obtain ⟨b, body⟩ := Option.isSome_iff_exists.mp there
+  exact ⟨a.fn, b, by simp only [NodeMap.functionAt, h.absent, mark, Option.map_some], body⟩
+
+omit [DecidableEq Ty] in
+/-- It replaces no reference that a root outside its activation holds. -/
+theorem spares (h : R.SuppliedRow m st f) (res : R.result m st f = .ok store evs ctl) {a : Access}
+    (mem : a ∈ RowEvent.accesses evs) (written : a.kind ≠ .read) {r : Root}
+    (other : ∀ x, r ≠ .binding f.act x) {q : Place} {ks : List Place} (held : m.store.root? r = some (.ref q ks))
+    (whole : a.place.path = []) : a.place.root ≠ r := by
+  intro root
+  obtain ⟨fn, b, at_, body⟩ := h.function
+  have ok : suppliedWriteOk f.act m.store (writeEntryPlaces m.store b f.act) a = true :=
+    List.all_eq_true.mp (h.writes _ _ _ res fn b at_ body) a mem
+  simp only [suppliedWriteOk, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at ok
+  rcases ok with (read | own) | ⟨_, free⟩
+  · exact written read
+  · obtain ⟨x, eq⟩ := Root.bindingOf_eq own
+    exact other x (root.symm.trans eq)
+  · simp [whole, root, held, Held.targets] at free
 
 end SeqRun.SuppliedRow
 

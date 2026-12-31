@@ -100,7 +100,10 @@ private theorem opened_below {store : Store} : ∀ (fs : List (Frame P)) (objs :
     stackHolding R store fs objs → fs.Pairwise fun f g => Opened R f → ¬ Opened R g
   | [], _, _ => List.Pairwise.nil
   | f :: fs, objs, h => by
-    obtain ⟨fn, j, b, point, body, c⟩ := HoldingChanges.stackHolding_cons h
+    rcases HoldingChanges.stackHolding_cons h with ⟨absent, tail⟩ | ⟨fn, j, b, point, body, c⟩
+    · refine List.pairwise_cons.mpr ⟨fun _ _ o => ?_, opened_below fs _ tail⟩
+      obtain ⟨_, _, _, _, point, _⟩ := o
+      exact nomatch absent.symm.trans point
     have shut : (∀ x, labelAt b j ≠ some (some x)) → ¬ Opened R f := by
       rintro none ⟨fn', j', b', x, point', body', label⟩
       rw [point] at point'

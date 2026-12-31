@@ -480,8 +480,8 @@ theorem step_clear (reach : R.Reached m) (run : R.AgreedRun m) {s : StrandId} {m
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
-            ⟨mem, hfr, hmode, shape.redirect, hp, rf,
-              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
+            ⟨⟨mem, hfr, hmode, shape.redirect, hp,
+              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩, rf⟩
           exact control_clear reach run reach' agree ended old running hfr res S
             (HostCalls.supplied_counts (funext hM1c) (HostCalls.supplied_at reach.1 running hcomp hex)) hss
     · obtain ⟨st', hstr, hid, _, _, _, hfr', _⟩ := joining_out hend hs hcomp hexh hp hmode hfr hss

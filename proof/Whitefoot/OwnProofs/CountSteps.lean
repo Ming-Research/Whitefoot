@@ -878,9 +878,9 @@ theorem row_taken (keeps : R.RowsKeepHandlesAt m) (joins : Joins R m.strands) (r
     rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl
   obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
   have row : Hold.RowStep R m st f callers store ctl (m.afterRow st.id store evs) fn j b node :=
-    ⟨mem, frames, running.2.2.2.2.1, shape.redirect, running.2.2.2.1, rf,
+    ⟨⟨mem, frames, running.2.2.2.2.1, shape.redirect, running.2.2.2.1,
       fun a x hpr => row_roots reach (hold_inv reach) running res rf frames hpr, strands,
-      by rw [Machine.afterRow_store], counts⟩
+      by rw [Machine.afterRow_store], counts⟩, rf⟩
   have fresh_ : ∀ o ob, (o, ob) ∈ (m.afterRow st.id store evs).objects → o.2 < (m.counts o.1).creations := by
     intro o ob h
     obtain ⟨ob', h⟩ := claims_objects _ _ h
