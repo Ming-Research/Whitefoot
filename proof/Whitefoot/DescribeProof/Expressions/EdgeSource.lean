@@ -22,7 +22,7 @@ arrivals of its own.
 namespace Kernel
 namespace DescribeProof
 
-open StateProof RootTypes
+open RootTypes StateProof StateProof.Extend
 
 /-- Edges from one point, and the arrivals they are taken from.
 
