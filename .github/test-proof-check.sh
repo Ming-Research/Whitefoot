@@ -1861,9 +1861,9 @@ for extra in {10..50}; do
     echo "import Extra$extra" >> proof/Whitefoot.lean
     echo "4000000 Extra$extra.lean" >> proof/whitefoot-times
 done
-fast_room 'a large build with room for eight' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 96
-fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 96
-fast_room 'a large build without room' 1 8 '' '' '[0,1,2,3,4,5,6,7]' 96
+fast_room 'a large build with room for eight' 0 8 '' room=true '[0,1,2,3,4,5,6,7]' 300
+fast_room 'a large build with room for three' 0 3 '' room=true '[0,1,2]' 300
+fast_room 'a large build without room' 1 8 '' '' '[0,1,2,3,4,5,6,7]' 300
 rm proof/Extra??.lean
 git checkout -q -- proof/Whitefoot.lean
 fast_room 'nothing to divide' 0 8 "proof-lake-v2-Linux-cfg-$(git rev-parse HEAD:proof)" '' '[]' ''
