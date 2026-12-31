@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.ConcurrencyProof.WordOrigins
+public import Whitefoot.ConcurrencyProof.WordInputs
 public import Whitefoot.ConcurrencyProof.SourceWaits
 public import Whitefoot.SourceCellHandles
 public import Whitefoot.CallProof.MemberHistory
@@ -76,13 +76,6 @@ theorem madeAt {code : Started SiteCode} {ms : Nat → Machine SourcePt} {p t n 
     List.mem_of_getElem? (by rw [Array.getElem?_toList]; exact seen : (ms p).trace.toList[i]? = some e)
   exact (region.access history silent ⟨reach, .refl _⟩ mem kind
     (ov_prefix_trans (strand.symm ▸ below) owner.under) root shared).1
-
-/-- Classify the operand sources for every enclosing member, including
-an ordered member. The endpoint fixes the views on the entire path. -/
-def Regions (c : C) [Code C P] (env : Env) (J : Judges Q) (V : Views Q) (last : Machine P)
-    (tc : TypeCells T) (rootTy : Machine P → Root → Option T) : Prop :=
-  ∀ y k, (y,k) ∈ last.members → J.reachesWord ((V k.origin k.site).member k.index).calls = false →
-    ∃ inside, Region c env last y tc rootTy J ((V k.origin k.site).member k.index).calls inside
 
 /-- The remaining condition on the store, strands and results.
 The object can be dead and the trace need contain no access. -/

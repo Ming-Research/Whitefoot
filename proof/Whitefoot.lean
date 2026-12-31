@@ -1905,6 +1905,7 @@ public import Whitefoot.ConcurrencyProof.WaitPoints
 public import Whitefoot.ConcurrencyProof.WaitLaunch
 public import Whitefoot.ConcurrencyProof.SourceWaits
 public import Whitefoot.ConcurrencyProof.WordOrigins
+public import Whitefoot.ConcurrencyProof.WordInputs
 public import Whitefoot.ConcurrencyProof.WordCalls
 public import Whitefoot.ConcurrencyProof.WordPrivacy
 public import Whitefoot.ConcurrencyProof.FlowRows

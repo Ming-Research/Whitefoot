@@ -25,31 +25,6 @@ open RootChanges HandleTypes
 section Types
 variable {T Q : Type} {tc : TypeCells T} {J : Judges Q} {calls : List BNode} {node : T → Nat → Prop}
 
-/-- Type `u` is that of a part of a value of type `t`, or of the state of an
-object that such a part is a handle of, at any depth. -/
-inductive Carries (tc : TypeCells T) : T → T → Prop
-  | part {t u : T} : TypeReaches tc t u → Carries tc t u
-  | state {t u w s : T} {k : ObjKind} : TypeReaches tc t u → tc.object u = some (k, s) → k ≠ .word →
-      Carries tc s w → Carries tc t w
-
-/-- A value of type `t` leads to a handle of a one-word cell. -/
-def CarriesWord (tc : TypeCells T) (t : T) : Prop :=
-  ∃ u s, Carries tc t u ∧ tc.object u = some (.word, s)
-
-/-- What the boundary graph says of the types it numbers. -/
-structure TypeNodes (tc : TypeCells T) (J : Judges Q) (node : T → Nat → Prop) : Prop where
-  listed : ∀ x y, y ∈ J.next x → x ∈ J.nodes
-  part : ∀ t i v, node t i → tc.handle t = false →
-    v ∈ tc.fields t ++ (tc.variants t).flatten ++ (tc.elem t).toList →
-    ∃ j, node v j ∧ BNode.type j ∈ J.next (.type i)
-  state : ∀ t i k s, node t i → tc.object t = some (k, s) → k ≠ .word →
-    ∃ j, node s j ∧ BNode.type j ∈ J.next (.type i)
-  word : ∀ t i s, node t i → tc.object t = some (.word, s) → J.oneWord i = true
-
-/-- A declared boundary of one of the calls leads to node `b`. -/
-def Leads (J : Judges Q) (calls : List BNode) (b : BNode) : Prop :=
-  ∃ a ∈ calls, a = b ∨ Relation.TransGen (fun x y => y ∈ J.next x) a b
-
 theorem Leads.next {a b : BNode} (leads : Leads J calls a) (edge : b ∈ J.next a) : Leads J calls b := by
   obtain ⟨x, mem, rfl | path⟩ := leads
   · exact ⟨x, mem, .inr (.single edge)⟩
@@ -100,11 +75,6 @@ theorem TypeNodes.reaches (nodes : TypeNodes tc J node) {t : T} (carries : Carri
 end Types
 
 section Containers
-
-/-- The object whose state root `r` holds. -/
-def objectOf : Root → Option ObjId
-  | .state t | .frozen t | .word t => some t
-  | _ => none
 
 private theorem countP_less {α : Type} {p q : α → Bool} {a : α} :
     ∀ {l : List α}, (∀ x ∈ l, q x = true → p x = true) → a ∈ l → p a = true → q a = false →
@@ -223,53 +193,6 @@ end Containers
 variable {C P T Q : Type} {tc : TypeCells T} {rootTy : Machine P → Root → Option T}
   {m n last : Machine P} {o t : ObjId} {J : Judges Q} {calls : List BNode} {node : T → Nat → Prop}
   {y : StrandId} {H : CreationList T}
-
-/-- A place, a recorded result or the result of the execution holds `t`
-outside strand `y`. -/
-def Stored (m : Machine P) (y : StrandId) (t : ObjId) : Prop :=
-  (∃ p, m.heldAt t (.place p) = true ∧ ¬ OwnRoot y p.root) ∨
-  (∃ st ∈ m.strands, ¬ y <+: st.id ∧ ∃ v, st.result = some v ∧ t ∈ v.handleList) ∨
-  (m.endedByHost = false ∧ ∃ hs, m.ended = some hs ∧ t ∈ hs.flatMap Held.handleList)
-
-/-- An atomic statement of a strand outside `y` is on `t`. -/
-def Stated (m : Machine P) (y : StrandId) (t : ObjId) : Prop :=
-  ∃ s, m.heldAt t (.statement s) = true ∧ ¬ y <+: s
-
-def Outside (m : Machine P) (y : StrandId) (t : ObjId) : Prop := Stored m y t ∨ Stated m y t
-
-/-- `t` is a one-word cell, or its state leads to one. -/
-def Marked (tc : TypeCells T) (m : Machine P) (H : CreationList T) (t : ObjId) : Prop :=
-  KindIs m t .word ∨ ∃ k s, (t, k, s) ∈ H ∧ k ≠ .word ∧ CarriesWord tc s
-
-/-- Every state that holds a handle has the type of its creation. -/
-def StatesTyped (rootTy : Machine P → Root → Option T) (m : Machine P) (H : CreationList T) : Prop :=
-  ∀ r u v, objectOf r = some u → m.store.root? r = some v → v.handleList ≠ [] →
-    ∃ k s w, (u, k, s) ∈ H ∧ k ≠ .word ∧ rootTy m r = some s ∧ v = .owned w
-
-/-- The creation history of an execution and the types it gives the roots
-at each cut. -/
-structure Registry (c : C) [Code C P] (env : Env) (last : Machine P) (tc : TypeCells T)
-    (rootTy : Machine P → Root → Option T) (track : Machine P → CreationList T → Prop)
-    (initial : CreationList T) : Prop where
-  first : CreationTypesAt (Machine.start c : Machine P) initial
-  history : CreationHistory c env last track initial
-  roots : ∀ m, PassesThrough c env last m → ∀ H, track m H → CreationTypesAt m H →
-    HandleOrigin.RootEvidence tc rootTy m H ∧ StatesTyped rootTy m H
-
-/-- How a handle first leaves member `y`: through a type that a declared
-boundary of its calls leads to. A statement on an object that nothing
-outside the member holds is begun by the member. Neither clause speaks of
-one-word cells. -/
-structure Exports (c : C) [Code C P] (env : Env) (last : Machine P) (y : StrandId) (k : MemberKey)
-    (tc : TypeCells T) (track : Machine P → CreationList T → Prop) (J : Judges Q)
-    (calls : List BNode) (node : T → Nat → Prop) : Prop where
-  leaves : ∀ m n src, StepOn c env last m n src → ∀ t : ObjId, y <+: t.1 → ¬ Outside m y t →
-    Stored n y t → ∀ H, track n H → CreationTypesAt n H →
-    ∃ b i u ks, node b i ∧ Leads J calls (.type i) ∧ TypeReaches tc b u ∧
-      tc.object u = some ks ∧ (t, ks) ∈ H
-  begins : ∀ m n src, StepOn c env last m n src → ∀ t : ObjId, y <+: t.1 → ¬ Outside m y t →
-    (∃ e ∈ stepEvents m n, e.kind = .atomicBegin t) →
-    y <+: m.originOf src.concerns ∧ (y, k) ∈ m.members
 
 /-- Nothing outside `y` holds a one-word cell created below it, or an object
 whose state leads to one, and no strand outside it was started within a
@@ -574,15 +497,6 @@ theorem Confined.private (conf : Confined tc m y H) (reach : Reaches c env (Mach
       rw [a]
       rfl
 
-/-- What the calls of each recorded member that reaches no one-word cell let
-out, and that a site of the reader has no waiting member. -/
-def MembersExport (c : C) [Code C P] (env : Env) (last : Machine P) (tc : TypeCells T)
-    (track : Machine P → CreationList T → Prop) (J : Judges Q) (V : Views Q)
-    (node : T → Nat → Prop) : Prop :=
-  ∀ y k, (y, k) ∈ last.members → J.reachesWord ((V k.origin k.site).member k.index).calls = false →
-    y ≠ [] ∧ ((V k.origin k.site).member k.index).mayWait = false ∧
-      Exports c env last y k tc track J ((V k.origin k.site).member k.index).calls node
-
 theorem privateCreations {track : Machine P → CreationList T → Prop} {initial : CreationList T}
     (R : Registry c env last tc rootTy track initial) (made : HandlesNotMade c env last)
     (nodes : TypeNodes tc J node) (rows : WaitingRowsIn c V env last)
@@ -603,6 +517,27 @@ theorem wordCalls {track : Machine P → CreationList T → Prop} {initial : Cre
     (path : PassesThrough c env last m) : wordCallsIn J V m = true :=
   (calls_iff history regions path).mpr (privateCreations R history.made nodes rows exports path)
 
+/-- Word calls are told without the write typing and without the local
+facts of the member simulation. -/
+theorem WordInputs.words {T Q : Type} {code : Started SiteCode} {env : Env} {J : Judges Q}
+    {views : SourcePt → SiteView Q} {tc : TypeCells T} (I : WordInputs code env J views tc)
+    (places : RowsNameTheirPlaces (P := SourcePt) code env)
+    (counted : HandlesAreCounted (P := SourcePt) code env)
+    (rows : MembersWaitAsTold code env views) : WordCallsAreTold code env J views := by
+  obtain ⟨rootTy, track, initial, node, nodes, facts⟩ := I.local_
+  intro m n src past free step u path
+  obtain ⟨R, regions, exports⟩ := facts m n src past free step
+  have history : History code env n tc rootTy := by
+    refine ⟨siteCode_handlesNotMade (I.handles m n src past free step),
+      places m n src past free step, siteCode_guardsNameNoWord code.code,
+      counted m n src past free step, ?_⟩
+    intro a b s on
+    have pass : PassesThrough code env n a := ⟨on.before, .step _ _ _ _ on.step on.after⟩
+    obtain ⟨H, tracked, types⟩ := R.history.before R.first pass.1 pass.2
+    exact ⟨H, types, (R.roots a pass H tracked types).1⟩
+  exact wordCalls history regions R nodes (rows m n src past free step) exports path
+
+#print axioms WordInputs.words
 #print axioms privateCreations
 #print axioms wordCalls
 
