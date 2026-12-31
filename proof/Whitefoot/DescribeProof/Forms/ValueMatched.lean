@@ -537,7 +537,7 @@ theorem value_match_takes
     have whole : typedHeld (R.setting src) (.owned w) ty = true := by
       obtain ⟨after, mem⟩ := edge
       have formed := row.formed _ after mem
-      obtain ⟨_, u, there, covers⟩ := acts_covered row.laws along.taken row.wellFormed formed (Along.admits along)
+      obtain ⟨_, u, there, covers⟩ := acts_covered row.laws along.taken row.wellFormed formed along.admits
       exact (says u there covers).2 ty type
     have fitting : (R.setting src).typed w ty = true := by
       have both := whole
