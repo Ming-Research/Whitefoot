@@ -95,16 +95,16 @@ theorem walk (m : Nominal) (i : Nat) (a : Around) {q : String} {ks : List Tree}
       exact own hq good go .ident (valueOut m.e) (fun t => by simp [leafChange,writeOwn])
     rename_i c
     split
+    · exact fun _ => sameRaw good.shapes
+    split
     · rename_i names
-      split
-      · exact fun _ => sameRaw good.shapes
       exact own hq good go .ident (constantOut m.e b (q == "pbase")) (fun u => by
         simp only [writeOwn,leafChange,names,Bool.true_and,
           Bool.eq_false_iff.mpr t,Bool.eq_false_iff.mpr c,Bool.false_and,Bool.false_eq_true,↓reduceIte])
     rename_i names
-    have away : q ≠ "type" ∧ q ≠ "const" ∧ q ≠ "pbase" ∧ q ≠ "epsuffix" ∧ q ≠ "erange" := by
-      simp only [beq_iff_eq,Bool.or_eq_true] at names t c
-      grind
+    have away : q ≠ "type" ∧ q ≠ "const" ∧ q ≠ "pbase" := by
+      simp only [beq_iff_eq] at names t c
+      exact ⟨t,c,names⟩
     split
     · exact plainJoin hq good (descend {b with bound := b.bound ++ clauseBinders (.node q ks)} rfl) away
     split

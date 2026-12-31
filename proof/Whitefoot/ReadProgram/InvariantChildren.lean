@@ -76,14 +76,14 @@ theorem childGroup {m : Nominal} {i : Nat} {a : Around} {ks : List Tree}
 
 theorem plainJoin {m : Nominal} {i : Nat} {a : Around} {q : String} {ks : List Tree}
     (hq : q ∈ group) (good : ReadRecords.Good (.node q ks)) (go : Descend m i a ks)
-    (away : q ≠ "type" ∧ q ≠ "const" ∧ q ≠ "pbase" ∧ q ≠ "epsuffix" ∧ q ≠ "erange")
+    (away : q ≠ "type" ∧ q ≠ "const" ∧ q ≠ "pbase")
     (clear : (Out.join (ks.map (rewrite m.e i a))).unread = []) :
     Written (.node q ks) ((Out.join (ks.map (rewrite m.e i a))).toks.map canon) := by
   rw [join]
   have eq : (fun k => (rewrite m.e i a k).toks.map canon) = render m i q a := by
     funext k
-    rcases away with ⟨h,j,l,r,s⟩
-    cases k <;> simp [render,feed,rewrite,leafChange,h,j,l,r,s]
+    rcases away with ⟨h,j,l⟩
+    cases k <;> simp [render,feed,rewrite,leafChange,h,j,l]
   rw [eq]
   exact ordinary hq good (childGroup go clear q)
 

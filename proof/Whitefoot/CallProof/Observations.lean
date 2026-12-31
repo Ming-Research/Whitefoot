@@ -152,9 +152,10 @@ end Kernel.ViewsProof
 namespace Kernel.CallViewsAgree
 
 /-- Transport the selected host signature to the numbered ownership
-body. The table is used only at declared range parameters. In particular
-the argument need not contain a first element to determine its kind, and
-selected entries are recorded with the runs. -/
+body. The table is determined at every reference parameter: a range has the
+kind its type gives, and any other reference has none. An argument need not
+contain a first element, so an empty range has its kind, and selected entries
+are recorded with the runs. -/
 theorem host_declared {σ : StateSetting} {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {sig : EntrySig σ} {tyOf : T → σ.Ty} {ownType : σ.Ty → Option T}
     {tc : TypeCells T} {pr : Nat → Nat → Query T → Bool} {bodies : OwnProgram T}
@@ -165,12 +166,12 @@ theorem host_declared {σ : StateSetting} {T K : Type} [DecidableEq T] [TypeSys 
     (agree : CallViewsAgree sig.fn sig tyOf b)
     (ranges : ∀ p ∈ b.params, p.overRun σ tyOf = (sig.ranges.lookup p.name).isSome)
     (translate : ∀ p ∈ b.params, p.mode ≠ .owned → ownType (tyOf p.type) = some p.type)
-    (recorded : ∀ p ∈ b.params, p.overRun σ tyOf = true →
-      runs f p.name = some (σ.entryElement (tyOf p.type)).isSome)
+    (recorded : ∀ p ∈ b.params, p.mode ≠ .owned →
+      runs f p.name = if p.overRun σ tyOf then some (σ.entryElement (tyOf p.type)).isSome else none)
     (k : Nat) (x : String) (ty rty : σ.Ty)
     (atSig : sig.params[k]? = some (x, ty, true)) (refers : σ.referent ty = some rty) :
     ∃ t, cb.params[k]? = some (x, t, BindMode.ref) ∧ ownType rty = some t ∧
-      ((sig.ranges.lookup x).isSome = true → runs f x = some (σ.entryElement rty).isSome) := by
+      runs f x = (sig.ranges.lookup x).map fun _ => (σ.entryElement rty).isSome := by
   obtain ⟨other, lookup, layout, _⟩ := ViewsProof.body_view va body
   have eq := Option.some.inj (lookup.symm.trans selected)
   subst other
@@ -181,7 +182,7 @@ theorem host_declared {σ : StateSetting} {T K : Type} [DecidableEq T] [TypeSys 
   refine ⟨p.type, ?_, translate p hp mode, ?_⟩
   · rw [layout, Boundary.bodyParams, List.getElem?_map, atParam]
     simp [name, mode]
-  · rw [← name, ← ranges p hp]
-    exact recorded p hp
+  · rw [← name, recorded p hp mode, ranges p hp]
+    cases sig.ranges.lookup p.name <;> rfl
 
 end Kernel.CallViewsAgree

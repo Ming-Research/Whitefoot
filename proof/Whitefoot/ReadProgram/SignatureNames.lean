@@ -26,7 +26,7 @@ theorem pieceWords {s : Spread} {k : Nat} {u : Piece} {d : Tree} (h : u.tree s k
     · cases h
   · cases h
 
-private theorem fromPiece {b : Parts} {i : Modules.Inst} {m : Modules.ModId} {file : Modules.FileId}
+theorem fromPiece {b : Parts} {i : Modules.Inst} {m : Modules.ModId} {file : Modules.FileId}
     {d : Modules.DeclView} {s : Spread} {k : Nat} {t : Tree} {ks : List Tree}
     (node : declarationNode b.trees file d = some (.node "fn_decl" ks))
     (sh : Shapes (.ref "fn_decl") [.node "fn_decl" ks])
@@ -67,7 +67,7 @@ theorem names {g : Given} {p : SourceProgram} (t : Tree) (mem : t ∈ (builtOf g
       obtain ⟨_,_,hd,_,kind,_⟩ := L3.definitionRecord defn
       exact ⟨hd,kind⟩
   obtain ⟨n,origin,good,_,_,data⟩ := recordOrigin info.1
-  obtain ⟨prod,w,outer,params,results⟩ := data info.2
+  obtain ⟨prod,w,outer,params,results,_⟩ := data info.2
   obtain ⟨ks,rfl⟩ := FormsProof.node_of_prod (by decide) prod
   obtain ⟨ls,rfl⟩ := FormsProof.node_of_prod (by decide) fn
   obtain ⟨mode,eq⟩ := fromPiece (b := (builtOf g p).parts) origin good.shapes tree

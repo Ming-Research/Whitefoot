@@ -72,7 +72,7 @@ theorem withPath {m : Nominal} {i : Nat} {a : Around} {q : String} {ks : List Tr
 def leafChange (m : Nominal) (q : String) (a : Around) (t : Tok) : List Tok :=
   let out := if q == "type" && satisfies t .typeid then typeNameOut m.e [t]
     else if q == "const" && satisfies t .ident then valueOut m.e t
-    else if (q == "pbase" || q == "epsuffix" || q == "erange") && satisfies t .ident then
+    else if q == "pbase" && satisfies t .ident then
       constantOut m.e a (q == "pbase") t
     else leafOut m.e t
   out.toks.map canon

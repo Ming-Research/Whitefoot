@@ -60,7 +60,7 @@ theorem constant {m : Nominal} {i : Nat} {a : Around} {ks : List Tree}
   simpa [render,r] using Derives.seqCons full .seqNil
 
 theorem ownTerms :
-    ∀ q ∈ ["type","pbase","epsuffix","erange"], onRhs q (fun e => (termsE e).all fun x =>
+    ∀ q ∈ ["type","pbase"], onRhs q (fun e => (termsE e).all fun x =>
       match x with
       | .ident => q != "type"
       | .typeid => true
@@ -75,13 +75,13 @@ theorem terminalOut (m : Nominal) (a : Around) {q : String} {p : Production}
   have plain : leafChange m q a t = [canon t] →
       ∃ u, leafChange m q a t = [u] ∧ satisfies u x = true ∧ key q (.leaf t) = key q (.leaf u) :=
     fun eq => ⟨_,eq,plainToken sat pt,leafKey q t⟩
-  by_cases change : q ∈ ["type","pbase","epsuffix","erange"]
+  by_cases change : q ∈ ["type","pbase"]
   · have info := List.all_eq_true.mp (onRhs_of (ownTerms q change) hp) x term
     cases x with
     | ident =>
       have colon := ReadRecords.Word.ne (x := .ident) (s := ":") ⟨shaped,sat⟩ (by decide +kernel)
       have other : q ≠ "type" := by simpa using info
-      have what : (q == "pbase" || q == "epsuffix" || q == "erange") = true := by simpa [other,or_assoc] using change
+      have what : (q == "pbase") = true := by simpa [other] using change
       obtain ⟨u,h,ok,e⟩ := changeIdent m a (q == "pbase") sat colon
       exact ⟨u,by simpa [leafChange,other,ne,sat,what] using h,ok,by simp [key,form,e]⟩
     | typeid =>

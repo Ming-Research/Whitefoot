@@ -113,7 +113,8 @@ private theorem itemData {f : FileId} {item : Tree} {d : DeclView} (syn : L3.Sou
       (d.kind = .enum → n.prod = "enum_decl") ∧
       (d.kind = .func → n.prod = "fn_decl" ∧
         ∃ w outer, d.header.params = (readSignature .header w outer n).1.params ∧
-          d.header.results = (readSignature .header w outer n).1.results) := by
+          d.header.results = (readSignature .header w outer n).1.results ∧
+          d.header.row = (readSignature .header w outer n).1.row) := by
   obtain ⟨good, prod⟩ := good_item syn
   obtain ⟨n, one, gn, hq⟩ := item_node good prod
   have inside := List.mem_filter.mp (show n ∈ item.kids.filter (·.prod != "") by rw [one]; exact List.mem_cons_self)
@@ -133,7 +134,7 @@ private theorem itemData {f : FileId} {item : Tree} {d : DeclView} (syn : L3.Sou
   all_goals
     cases hd
     refine ⟨rfl, ?_, ?_, ?_⟩
-    all_goals first | exact fun _ => q | exact fun _ => ⟨q, {file := f, role := .signature}, headerBinders (readGenerics {file := f, role := .signature} (child? n "generics")).1, rfl, rfl⟩ | intro h; cases h
+    all_goals first | exact fun _ => q | exact fun _ => ⟨q, {file := f, role := .signature}, headerBinders (readGenerics {file := f, role := .signature} (child? n "generics")).1, rfl, rfl, rfl⟩ | intro h; cases h
 
 private theorem viewTree (p : SourceProgram) (file : FileId) :
     (readProgram p).view file = {} ∨
@@ -194,7 +195,8 @@ theorem recordOrigin {p : SourceProgram} {f : FileId} {d : DeclView}
       (d.kind = .enum → n.prod = "enum_decl") ∧
       (d.kind = .func → n.prod = "fn_decl" ∧
         ∃ w outer, d.header.params = (readSignature .header w outer n).1.params ∧
-          d.header.results = (readSignature .header w outer n).1.results) := by
+          d.header.results = (readSignature .header w outer n).1.results ∧
+          d.header.row = (readSignature .header w outer n).1.row) := by
   rcases viewTree p f with empty | ⟨t, ht, view⟩
   · rw [empty] at hd; cases hd
   rw [view] at hd

@@ -324,7 +324,7 @@ theorem node (m : Option Mode) (fuel : Nat) {q : String}
     rfl
   | some m =>
     have plain : q ≠ "type" ∧ q ≠ "targs" ∧ q ≠ "type_path" ∧ q ≠ "let_stmt" ∧ q ≠ "const" ∧
-        q ≠ "atom" ∧ q ≠ "pbase" ∧ q ≠ "arm" ∧ q ≠ "epsuffix" ∧ q ≠ "erange" ∧ q ≠ "range_clause" ∧
+        q ≠ "atom" ∧ q ≠ "pbase" ∧ q ≠ "arm" ∧ q ≠ "epsuffix" ∧ q ≠ "range_clause" ∧
         q ≠ "ensures_clause" ∧ q ≠ "call" := by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hq
       rcases hq with rfl | rfl | rfl | rfl <;> decide

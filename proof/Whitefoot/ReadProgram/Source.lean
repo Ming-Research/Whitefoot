@@ -280,10 +280,9 @@ def rewrite (e : Setting) : Nat → Around → Tree → Out
         | some (ty, z) => inPlace [t] [word s!"{z}_{ty.text}"]
         | none => Out.join (kids.map go)
       | none => { toks := n.tokens }
-    else if p == "pbase" || p == "arm" || p == "epsuffix" || p == "erange" then
-      -- a field's name follows a `.`, and an index is in brackets
-      if p == "epsuffix" && ReadRecords.writes n "." then { toks := n.tokens }
-      else own .ident (constantOut e a (p == "pbase"))
+    -- an index in a row names a value parameter and never a constant [EFF-1]
+    else if p == "epsuffix" then { toks := n.tokens }
+    else if p == "pbase" || p == "arm" then own .ident (constantOut e a (p == "pbase"))
     else if p == "range_clause" || p == "ensures_clause" then
       let inner := { a with bound := a.bound ++ ReadRecords.clauseBinders n }
       Out.join (kids.map (rewrite e fuel inner))
