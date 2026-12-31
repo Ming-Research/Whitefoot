@@ -1,0 +1,16 @@
+fn at_two(v: &Array<Option<u64>, 8>, i: u64, k: u64, b: u64) -> r: u64 reads(v) contract {
+  requires i <= 2_u64;
+  requires k <= 2_u64;
+  requires k == i + 1_u64;
+  requires v^[k] is Some;
+} {
+  doc "Checks the variant at a computed index.";
+  let j = i + 1_u64;
+  invariant present: v^[j] is Some;
+  return 3_u64;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Ends with success.";
+  return std::process::exit_status(code: 0_u8);
+}
