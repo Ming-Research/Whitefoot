@@ -285,7 +285,7 @@ open StateProof.ComparedCalls (chosen comparedApart_of_apart)
 
 /-- All fields of `CallViewsAgree` for these write-only rows. -/
 def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
-  decide (∀ a ∈ b.params, (a.mode == .rangeRef) = (sig.ranges.lookup a.name).isSome) &&
+  decide (∀ a ∈ b.params, a.overRun p.setting MT.owned = (sig.ranges.lookup a.name).isSome) &&
     decide (sig.params.map (·.1) = b.params.map (·.name)) &&
     decide (∀ q ∈ sig.params, ∀ a ∈ b.params, q.1 = a.name → q.2.2 = (a.mode != .owned)) &&
     decide (∀ q ∈ sig.params, ∀ a ∈ b.params, q.1 = a.name →
@@ -299,7 +299,7 @@ def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty Rel
 theorem windowDeclaration_sound {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
     (h : windowDeclaration p sig b = true) :
     CallViewsAgree sig.fn sig MT.owned b ∧
-      ∀ a ∈ b.params, (a.mode == .rangeRef) = (sig.ranges.lookup a.name).isSome := by
+      ∀ a ∈ b.params, a.overRun p.setting MT.owned = (sig.ranges.lookup a.name).isSome := by
   simp only [windowDeclaration, Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff] at h
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨ranges, names⟩, modes⟩, types⟩, reads⟩, none_⟩, writes⟩, regions⟩, clauses⟩ := h
   refine ⟨⟨names, modes, types, fun x => ?_, writes, regions, clauses⟩, ranges⟩

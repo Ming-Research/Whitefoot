@@ -58,7 +58,7 @@ def argFits : PassMode → CallArg → Bool
 
 /-- The parameters of a supplied function, as `passArgs` takes them. -/
 def Definition.modes (d : Definition P) : List (String × PassMode) :=
-  d.fn.boundary.params.map fun p => (p.name, p.mode)
+  d.fn.boundary.params.map fun p => (p.name, passedAs p)
 
 -- spec PRE-1 c602848334d30c76
 /-- A call of a supplied function: its arguments' values, passed as every

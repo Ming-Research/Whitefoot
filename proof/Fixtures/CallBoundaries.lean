@@ -45,6 +45,30 @@ def runsAgree (r : Parallel) : Bool :=
 #guard [Review2428.runTy, Review2428.rangeTy, Review2428.validIndex].all fun p =>
   testRead p fun r => marksEqual r && runsAgree r
 
+/-- A function of this boundary with no source body, as a host call names it. -/
+def hostOf (r : Parallel) (d : Tree) (b : Boundary Ty RelClause) : CallTarget :=
+  Prelude.hostTarget r.input.cells { name := (readFn d).name, boundary := b, body := none, host := true } false
+
+-- A host function receives its arguments as a source function of the same
+-- declaration does, and its declaration lists the same ranges.
+def passedAlike (r : Parallel) : Bool :=
+  (boundaries r).all fun (d, b) =>
+    let s : Prelude.Specialization :=
+      { fn := { name := (readFn d).name, boundary := b, body := none }, consts := []
+        contract := { params := [], result := "", requires := [], ensures := [] } }
+    (hostOf r d b).params == (readFn d).modes && appliedRanges s == writtenRanges d &&
+      b.params.all fun q => q.passed r.input.chapterSetting MT.owned == Prelude.passedAs q
+
+#guard [incomingEntries, Review2428.runTy, Review2428.rangeTy, Review2428.validIndex, Review2428.slicing].all fun p =>
+  testRead p passedAlike
+
+-- Passed by the boundary's own mode, the selected entries would be no argument.
+#guard testRead incomingEntries fun r => (boundaries r).any fun (d, b) =>
+  let map : Place := ⟨.constant "map", []⟩
+  let taken (ps : List (String × PassMode)) : Bool :=
+    (passArgs (ps.filter (·.1 == "entries")) [.range map.keyedBase [map.entry [1]] [map]]).toOption.isSome
+  taken (hostOf r d b).params && !taken (b.params.map fun q => (q.name, q.mode))
+
 -- The regions are compared entry by entry: a row with its first entry removed
 -- is not the one the state holds.
 def rowsRead (change : List Entry → List Entry) (r : Parallel) : Bool :=

@@ -39,9 +39,20 @@ and its name, which for a supplied function is the instance's
 copy where each result has. -/
 def boundaryTarget (tc : TypeCells Ty) (fn : Fn Ty RelClause) (kind : TargetKind)
     (object : Option ObjectOp := none) (closes : Bool := false) : CallTarget :=
-  { name := fn.name, params := fn.boundary.params.map fun p => (p.name, p.mode), waits := fn.boundary.waits,
+  { name := fn.name, params := fn.boundary.params.map fun p => (p.name, passedAs p), waits := fn.boundary.waits,
     copy := fn.boundary.results.all tc.copy, release := resultListWalk tc fn.boundary.results, kind, object,
     closes }
+
+theorem boundaryTarget_params (tc : TypeCells Ty) (fn : Fn Ty RelClause) (kind : TargetKind)
+    (object : Option ObjectOp) (closes : Bool) :
+    (boundaryTarget tc fn kind object closes).params.map (fun p => (p.1, p.2 != .owned)) =
+      fn.boundary.params.map fun p => (p.name, p.mode != .owned) := by
+  change (fn.boundary.params.map fun p => (p.name, passedAs p)).map (fun p => (p.1, p.2 != .owned)) = _
+  rw [List.map_map]
+  apply List.map_congr_left
+  intro p _
+  change (p.name, passedAs p != .owned) = _
+  rw [passedAs_owned]
 
 /-- The target of a call of the selected instance of an index. The object it
 makes or shares, and whether it closes one, follow from the declaration's name,
@@ -87,7 +98,7 @@ def linkedDecl (fn : Fn Ty RelClause) (contract : Contract) (operation : Option 
   let b := fn.boundary
   let effects ← projectedRow b.row
   guard (contract.params == b.params.map (·.name))
-  return { params := b.params.map fun p => (p.name, p.mode, p.type),
+  return { params := b.params.map fun p => (p.name, passedAs p, p.type),
            results := b.results, waits := b.waits, effects, contract, operation, consts,
            hostName := if fn.host then some fn.name else none }
 

@@ -120,7 +120,7 @@ No program point in the supplied body is needed. -/
 structure SuppliedRegions {σ : StateSetting} {T K : Type} [TypeSys T] [ContractReads K]
     (sig : EntrySig σ) (tyOf : T → σ.Ty) (actual : Boundary T K) (o : OverlapAt T) : Prop where
   views : CallViewsAgree sig.fn sig tyOf actual
-  ranges : ∀ p ∈ actual.params, (p.mode == .rangeRef) = (sig.ranges.lookup p.name).isSome
+  ranges : ∀ p ∈ actual.params, p.overRun σ tyOf = (sig.ranges.lookup p.name).isSome
   listed : ∀ x ty, (x, ty, true) ∈ sig.params →
     ∃ t, (∃ param ∈ actual.params, param.name = x ∧ param.type = t) ∧
       σ.referent ty = some (tyOf t) ∧

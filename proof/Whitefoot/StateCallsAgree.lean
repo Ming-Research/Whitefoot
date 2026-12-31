@@ -210,6 +210,30 @@ by their numbers [REF-4, PRE-1]. -/
 def BoundaryParam.overRun (σ : StateSetting) (tyOf : T → σ.Ty) (p : BoundaryParam T) : Bool :=
   p.mode == .rangeRef || p.mode == .ref && (σ.entryElement (tyOf p.type)).isSome
 
+/-- How a call passes the argument of `p`: a run wherever a state takes one. -/
+def BoundaryParam.passed (σ : StateSetting) (tyOf : T → σ.Ty) (p : BoundaryParam T) : PassMode :=
+  if p.overRun σ tyOf then .rangeRef else p.mode
+
+theorem BoundaryParam.passed_range (tyOf : T → σ.Ty) (p : BoundaryParam T) :
+    (p.passed σ tyOf == .rangeRef) = p.overRun σ tyOf := by
+  unfold passed
+  cases h : p.overRun σ tyOf with
+  | true => rfl
+  | false =>
+    have no : (p.mode == .rangeRef) = false := (Bool.or_eq_false_iff.mp h).1
+    exact no
+
+theorem BoundaryParam.passed_owned (tyOf : T → σ.Ty) (p : BoundaryParam T) :
+    (p.passed σ tyOf != .owned) = (p.mode != .owned) := by
+  unfold passed
+  cases h : p.overRun σ tyOf with
+  | true =>
+    have ref : p.mode ≠ .owned := by
+      intro e
+      simp [overRun, e] at h
+    exact (bne_iff_ne.mpr ref).symm
+  | false => rfl
+
 /-- One function's boundary in chapter 9's view is what its declaration `d`
 writes, `sig` being the signature by which the symbolic code enters it, whose
 parameters' types and contract are the source's (`TypesRead.signatures`,

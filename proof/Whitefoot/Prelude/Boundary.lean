@@ -30,6 +30,23 @@ def Function.block (f : Function) : Option ContractBlock := do
   guard (b.defines.length + b.requires.length + b.ensures.length == f.header.clauses.length)
   return b
 
+/-- How a function with no source body receives the argument of a parameter. A
+reference to the entries a key set selects is passed as the run of them, as it
+is to a source function (`writesRange`), though it is of no range kind of
+TYPE-8 and chapter 9 gives it the mode of any reference [REF-4, PRE-1]. -/
+def passedAs (p : BoundaryParam Ty) : PassMode :=
+  match p.mode, p.type with
+  | .ref, .named (.prelude s) _ _ _ => if s == "Entries" then .rangeRef else .ref
+  | m, _ => m
+
+theorem passedAs_owned (p : BoundaryParam Ty) : (passedAs p != .owned) = (p.mode != .owned) := by
+  obtain ⟨_, mode, type⟩ := p
+  unfold passedAs
+  dsimp only
+  split
+  · split <;> rfl
+  · rfl
+
 def step : String → Option RStep
   | ".len" => some (.measure "len")
   | ".next" => some (.part .next)

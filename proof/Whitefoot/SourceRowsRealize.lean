@@ -491,22 +491,32 @@ private theorem bound_refArgs {prog : Prog T K} {places : CodePath → List Plac
   · exact List.contains_iff_mem.mpr (by rw [first]; exact named)
   · simp only [first, second]
 
+private theorem passed_names {ps : List (String × PassMode)} {qs : List (BoundaryParam T)}
+    (params : ps.map (fun p => (p.1, p.2 != .owned)) = qs.map fun p => (p.name, p.mode != .owned)) :
+    ps.map (·.1) = qs.map (·.name) := by
+  have names := congrArg (List.map Prod.fst) params
+  rw [List.map_map, List.map_map] at names
+  exact names
+
 /-- What a call passes by `passArgs` holds its reference arguments. -/
 private theorem passed_refArgs {prog : Prog T K} {places : CodePath → List Place} {site : CallSite}
     {callee : Fn T K} {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)}
     (known : prog.fn? site.callee = some callee)
-    (params : ps = callee.boundary.params.map fun p => (p.name, p.mode)) (arity : site.args.length = ps.length)
+    (params : ps.map (fun p => (p.1, p.2 != .owned)) = callee.boundary.params.map fun p => (p.name, p.mode != .owned))
+    (arity : site.args.length = ps.length)
     (pass : passArgs ps hs = .ok args) (sel : SelectsPaths places site hs) :
     RefArgsRealized prog places site (boundArgs (referencesOf ps) args) := by
   obtain ⟨names, values, modes⟩ := passArgs_ok ps hs args pass
   have len : args.length = ps.length := by simpa using congrArg List.length names
-  refine bound_refArgs known (by rw [names, params, List.map_map]; rfl) values (by rw [arity, len]) sel ?_
+  refine bound_refArgs known (names.trans (passed_names params)) values (by rw [arity, len]) sel ?_
   intro k paths p h _ hp at_ ht
-  have param : ps[k]? = some (p.name, p.mode) := by
-    rw [params, List.getElem?_map, hp]
-    rfl
+  have param := congrArg (fun l : List (String × Bool) => l[k]?) params
+  simp only [List.getElem?_map, hp, Option.map_some] at param
+  obtain ⟨⟨x, m⟩, param, same⟩ := Option.map_eq_some_iff.mp param
+  have name : x = p.name := congrArg Prod.fst same
+  subst name
   show p.name ∈ (ps.filter (·.2 != .owned)).map (·.1)
-  exact List.mem_map.mpr ⟨(p.name, p.mode),
+  exact List.mem_map.mpr ⟨(p.name, m),
     List.mem_filter.mpr ⟨List.mem_of_getElem? param, bne_iff_ne.mpr (modes k _ _ h param at_ ht).1⟩, rfl⟩
 
 /-- The binding of a parameter holds the argument at its ordinal. -/
@@ -540,10 +550,11 @@ private theorem passed_lookup (rest : List (String × Held)) (x : String) :
 /-! ## Instances and boundaries -/
 
 /-- The instance a call names describes the boundary of the call's callee:
-its parameters in order with their modes, and whether it waits; and the site
-gives one argument for each. -/
+its parameters in order, each by value or by reference, and whether it waits;
+and the site gives one argument for each. Which references are passed as runs
+is no mode of chapter 9's (`Prelude.passedAs`). -/
 structure DescribesCall (t : CallTarget) (callee : Fn T K) (site : CallSite) : Prop where
-  params : t.params = callee.boundary.params.map fun p => (p.name, p.mode)
+  params : t.params.map (fun p => (p.1, p.2 != .owned)) = callee.boundary.params.map fun p => (p.name, p.mode != .owned)
   waits : t.waits = callee.boundary.waits
   arity : site.args.length = t.params.length
 
@@ -613,7 +624,7 @@ theorem Prelude.hostTarget_describes {tc : TypeCells Ty} {fn : Fn Ty RelClause} 
     DescribesCall (Prelude.hostTarget tc fn ends) fn site ∧
       ∃ writes, (Prelude.hostTarget tc fn ends).kind = .host fn.name writes ends ∧
         DescribesHost fn site fn.name writes ends :=
-  ⟨⟨rfl, rfl, by rw [arity]; exact (List.length_map _).symm⟩, _, rfl, ⟨rfl, waits, rfl, whole⟩⟩
+  ⟨⟨Prelude.boundaryTarget_params .., rfl, by rw [arity]; exact (List.length_map _).symm⟩, _, rfl, ⟨rfl, waits, rfl, whole⟩⟩
 
 /-- The target linking gives a call of a supplied function describes the
 instance it enters. -/
@@ -622,7 +633,7 @@ theorem Prelude.suppliedTarget_describes {tc : TypeCells Ty} {app : Prelude.Appl
     DescribesCall (Prelude.suppliedTarget tc app i fn) fn site ∧
       (Prelude.suppliedTarget tc app i fn).kind = .supplied (Prelude.suppliedPt i) ∧
       (Prelude.suppliedTarget tc app i fn).release = resultListWalk tc fn.boundary.results :=
-  ⟨⟨rfl, rfl, by rw [arity]; exact (List.length_map _).symm⟩, rfl, rfl⟩
+  ⟨⟨Prelude.boundaryTarget_params .., rfl, by rw [arity]; exact (List.length_map _).symm⟩, rfl, rfl⟩
 
 /-! ## How the rows end -/
 
@@ -881,9 +892,8 @@ private theorem host_writes {fn : HostFn} {writes : List String} {ends : Bool} {
     (writes.flatMap fun x => (((boundArgs (referencesOf t.params) args).lookup x).bind (·.targets)).getD []) =
       hostWritePlaces places ((callee.boundary.substRow site.args).map (·.access)) := by
   obtain ⟨names, values, _⟩ := passArgs_ok _ _ _ pass
-  have names' : args.map (·.1) = callee.boundary.params.map (·.name) := by
-    rw [names, call.params, List.map_map]
-    rfl
+  have names' : args.map (·.1) = callee.boundary.params.map (·.name) :=
+    names.trans (passed_names call.params)
   have len : hs.length = site.args.length := by
     rw [← values, List.length_map, call.arity]
     simpa using congrArg List.length names
@@ -1013,7 +1023,7 @@ the next activation what it was passed [FN-10, REF-1]. -/
 theorem tailRow_control {q : SourcePt} {g : SourceFn}
     (hx : execRow reach (tailRow mk prm src info q act scope fuel g as) s acc = .ok s' evs ctl)
     (known : prog.fn? site.callee = some callee)
-    (params : g.modes = callee.boundary.params.map fun p => (p.name, p.mode))
+    (params : g.modes.map (fun p => (p.1, p.2 != .owned)) = callee.boundary.params.map fun p => (p.name, p.mode != .owned))
     (arity : site.args.length = g.modes.length)
     (sel : ∀ hs, ArgsGive reach prm src act scope fuel as s acc hs → SelectsPaths places site hs) :
     CallControlRealized prog places act (.tail site facts) contrib ctl := by

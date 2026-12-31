@@ -53,28 +53,31 @@ variable {R : Reader} {src : SourceProgram} {t : CallTarget} {sig : EntrySig (R.
   {ty : (R.setting src).Ty} {written : List (R.setting src).Ty} {d : DeclaredFn (R.setting src)}
 
 /-- Both reference modes erase to a reference in the body. Recover the
-distinction before that erasure, directly from the target's parameters. -/
-theorem boundary_parameters {T K : Type} {b : Boundary T K}
+distinction before that erasure, directly from the target's parameters, which
+pass a reference to selected entries as a run of them. -/
+theorem boundary_parameters {T K : Type} {b : Boundary T K} {tyOf : T → (R.setting src).Ty}
     (decl : DeclarationAgrees R src t sig ty written d)
-    (params : t.params = b.params.map fun p => (p.name, p.mode)) :
+    (params : t.params = b.params.map fun p => (p.name, p.passed (R.setting src) tyOf)) :
     sig.params.map (·.1) = b.params.map (·.name) ∧
     sig.params.map (·.2.2) = b.params.map (·.mode != .owned) ∧
-    ∀ p ∈ b.params, (p.mode == .rangeRef) = (sig.ranges.lookup p.name).isSome := by
+    ∀ p ∈ b.params, p.overRun (R.setting src) tyOf = (sig.ranges.lookup p.name).isSome := by
   refine ⟨?_, ?_, ?_⟩
   · simp only [decl.params.1, params, List.map_map, Function.comp_def]
-  · simp only [decl.modes, params, List.map_map, Function.comp_def]
+  · simp only [decl.modes, params, List.map_map, Function.comp_def, BoundaryParam.passed_owned]
   · intro p hp
-    exact (decl.ranges (p.name, p.mode) (by rw [params]; exact List.mem_map.mpr ⟨p, hp, rfl⟩)).symm
+    have range := decl.ranges (p.name, p.passed (R.setting src) tyOf)
+      (by rw [params]; exact List.mem_map.mpr ⟨p, hp, rfl⟩)
+    exact (BoundaryParam.passed_range tyOf p).symm.trans range.symm
 
 /-- Preserve the ordinal in the signature, the declared parameter list,
 the typed context, and the boundary, before erasing the reference mode. -/
-theorem reference_at {T K : Type} {b : Boundary T K}
+theorem reference_at {T K : Type} {b : Boundary T K} {tyOf : T → (R.setting src).Ty}
     (decl : DeclarationAgrees R src t sig ty written d)
-    (params : t.params = b.params.map fun p => (p.name, p.mode))
+    (params : t.params = b.params.map fun p => (p.name, p.passed (R.setting src) tyOf))
     {i : Nat} {x : String} {u : (R.setting src).Ty} (atSig : sig.params[i]? = some (x, u, true)) :
     d.params[i]? = some x ∧ d.ctx.params[i]? = some (x, u) ∧
     ∃ p, b.params[i]? = some p ∧ p.name = x ∧ p.mode ≠ .owned ∧
-      (p.mode == .rangeRef) = (sig.ranges.lookup x).isSome := by
+      p.overRun (R.setting src) tyOf = (sig.ranges.lookup x).isSome := by
   obtain ⟨names, modes, ranges⟩ := decl.boundary_parameters (b := b) params
   have name : (b.params.map (·.name))[i]? = some x := by
     rw [← names, List.getElem?_map, atSig]
@@ -120,14 +123,15 @@ theorem DeclarationsAgree.selected_boundary {R : Reader} {src : SourceProgram}
     (target : (R.params src).target caller offset = some t)
     {f : Fn R.BodyTy R.Clause} (listed : f ∈ R.functions src)
     (unique : ((R.functions src).map (·.name)).Nodup)
-    (name : t.name = f.name) (params : t.params = f.boundary.params.map fun p => (p.name, p.mode))
+    (name : t.name = f.name) {tyOf : R.BodyTy → (R.setting src).Ty}
+    (params : t.params = f.boundary.params.map fun p => (p.name, p.passed (R.setting src) tyOf))
     {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
     {d : DeclaredFn (R.setting src)}
     (signature : R.declaration src t.name = some (sig, ty, written))
     (declared : (R.stateParams src).declared t.name = some d) (context : sig.ctx = d.ctx) :
     boundaryOf (R.functions src) t.name = some f.boundary ∧
     DeclarationAgrees R src t sig ty written d ∧ ParameterClausesAgree sig d ∧
-    ∀ p ∈ f.boundary.params, (p.mode == .rangeRef) = (sig.ranges.lookup p.name).isSome := by
+    ∀ p ∈ f.boundary.params, p.overRun (R.setting src) tyOf = (sig.ranges.lookup p.name).isSome := by
   obtain ⟨s, u, ws, decl, hs, hd, agree⟩ := declarations caller offset t target
   rw [signature] at hs
   rw [declared] at hd

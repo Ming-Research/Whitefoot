@@ -63,7 +63,9 @@ def selectionCore [TypeSys T] [ContractReads K] {σ : StateSetting}
   let some formal := boundaryOf prog site.callee | return false
   let actual := f.boundary
   return pt == entry && f.body.isNone && !f.host && actual.supplied && sig.fn == t.name &&
-    t.params == actual.params.map (fun p => (p.name, p.mode)) &&
+    t.params.map (fun p => (p.1, p.2 != .owned)) == actual.params.map (fun p => (p.name, p.mode != .owned)) &&
+    t.params.all (fun p => (sig.ranges.lookup p.1).isSome == (p.2 == .rangeRef)) &&
+    actual.params.all (fun p => p.mode != .rangeRef || (sig.ranges.lookup p.name).isSome) &&
     sig.params.map (fun p => (p.1, p.2.2)) == actual.params.map (fun p => (p.name, p.mode != .owned)) &&
     actual.regionsRead σ t.name &&
     (actual.refParams.all fun x => (sig.contractPaths x).all fun q => (actual.contractPaths x).contains q) &&

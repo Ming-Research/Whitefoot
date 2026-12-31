@@ -76,7 +76,7 @@ private theorem invokes (params : f.boundary.params = [param]) :
   have h : (share f (.resume 0)).modes = [("shared", PassMode.ref)] := by
     change f.boundary.params.map _ = _
     rw [params]
-    rfl
+    simp [passedAs, param, handleTy, Ty.prelude]
   have bound : boundArgs (referencesOf [("shared", PassMode.ref)]) [("shared", Held.ref q ks)] = bindings q ks := by
     simp [boundArgs, referencesOf, bindings]
   unfold Definition.invoke
