@@ -450,7 +450,7 @@ private theorem life_silent {o : ObjId} {recv : Option Place} {sid : StrandId} {
        refine emit_then ?_ _ _ (by simp)
        exact Silent.refl _)
 
-private theorem drop_silent (m : Machine P) (sid : StrandId) (act : ActId) :
+theorem drop_silent (m : Machine P) (sid : StrandId) (act : ActId) :
     Silent m.trace ((m.emit sid (activationEnd m act)).dropActivation act).trace := by
   unfold Machine.dropActivation
   rw [drops_trace]

@@ -1083,6 +1083,7 @@ public import Whitefoot.OwnProofs.StateHeld
 public import Whitefoot.OwnProofs.BegunFrames
 public import Whitefoot.OwnProofs.BoundHolders
 public import Whitefoot.OwnProofs.BoundRecords
+public import Whitefoot.OwnProofs.BoundValues
 public import Whitefoot.OwnProofs.ReferenceNames
 public import Whitefoot.OwnProofs.OpenBelow
 public import Whitefoot.OwnProofs.WaitingAbove
