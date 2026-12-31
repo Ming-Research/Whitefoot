@@ -1,5 +1,6 @@
 import Whitefoot.DescribeProof.Expressions.OperationShape
 import Whitefoot.SafetyProof.FirstHomes
+import Whitefoot.SafetyProof.LaunchTurn
 import Whitefoot.SiteLaunches
 import Fixtures.SafetyControls
 import Fixtures.Review2358Evaluation
@@ -726,4 +727,57 @@ theorem selectedAtCut (c : FirstCut w src start received env m b y k row)
   d.localDomain (v := val _ c d.point)
     (fun _ => ⟨laws, selected, wf, a, cover, fold⟩) args.1 ok
 
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.CallProof
+
+/-- A counted launch follows its own guard and a run its own reference
+reads. The client gives no earlier turn, frame, phase or transfer. -/
+example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey} {ty : SourceTyping}
+    (inputs : CalleeRows.Inputs code ty) (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k) {site : SourceSite}
+    (atSite : code.code.siteAt g.point = some site) :
+    (site.form = .run → Preparation code env ms j st g) ∧
+    (site.form ≠ .run → ∃ n : Fin j, ∃ parent frame fs events,
+      (ms n.val).strand? st.id = some parent ∧ parent.frames = frame :: fs ∧
+      frame.point.fn = site.fn ∧ frame.point.pos = site.first ∧ frame.point.phase = 2 ∧
+      execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
+        .ok (ms n.val).store events (.goto g.point)) := by
+  refine ⟨SavedTurn.runPreparation inputs run L atSite, fun loop => ?_⟩
+  obtain ⟨n, parent, frame, fs, events, look, stack, _, _, name, pos, phase, _, ran⟩ :=
+    SavedTurn.guardBefore inputs run L atSite loop
+  exact ⟨n, parent, frame, fs, events, look, stack, name, pos, phase, ran⟩
+
+/-- `BeforeLaunch` for every launch at this edge, with no recorded read
+or header among the inputs. -/
+theorem historyFromRun {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {env : Env} (w : Witness R)
+    {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
+    (accepted : R.Accepts src) (rows : RowPremises w src env start received)
+    (formed : SitesFormed (R.code src))
+    (rest : ∀ ms p j st g es cs q, ms p = m → ms (j+1) = b →
+      ∀ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
+      EndpointsTyped (R.started src start received) ms j st g ∧
+      (∀ s, (R.code src).siteAt g.point = some s → s.form ≠ .run →
+        ∀ fn pi, (R.source src).fn? s.fn = some fn → posInfo fn s.first = some pi →
+          (loopBinder pi.stmt s.first).startsWith copyPrefix = false ∧
+          loopBinder pi.stmt s.first ∉
+            ((loopMember s.fn fn g.point.inside g.act s.first pi (g.point.refs.map (·.1))).inputs ++
+              g.point.refs).map Prod.fst) ∧
+      (∀ x v prior rest, g.point.refs = prior ++ (x,v)::rest → x ∉ rest.map Prod.fst →
+        ∀ c a place, Uses w src (es[k.index]'L.index).1 c a place x → ∀ ts, v.targets = some ts →
+        ∃ root i, (ms j).store.rootExists root = true ∧
+          ∀ h, a.holders.find? (·.name == x) = some h →
+          ∀ n r, ReadAt (R.started src start received) env ms j st g x v n r → ∃ bound,
+            Copies (R.started src start received) env ms root x v ts i bound n r ∧
+            Trail w src (R.started src start received) env ms j root ts v i bound h (ms j).trace a)) :
+    BeforeLaunch w src start received env m b y k := by
+  intro ms p j run last post st g es cs q L _ _ _
+  obtain ⟨typed, fresh, trail⟩ := rest ms p j st g es cs q last post L
+  exact starterHistory w (CalleeRows.inputs rows accepted.contexts formed) run L typed fresh trail
+
+#print axioms historyFromRun
 end Probe.MemberReading
