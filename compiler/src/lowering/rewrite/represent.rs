@@ -2366,13 +2366,14 @@ impl Representation<'_, '_> {
                     lower,
                     upper,
                     captures,
+                    replaced,
                     accumulator,
                     new_contents,
                     indexed,
                 } => {
                     let mut captures = captures
                         .iter()
-                        .map(|root| self.capture(*root, &state, block))
+                        .map(|root| self.capture(*root, &state, block, replaced.contains(root)))
                         .collect::<Result<Vec<_>, _>>()?;
                     let outlined = self
                         .outlined_families
@@ -3707,8 +3708,10 @@ impl Representation<'_, '_> {
     /// How root `root`, whose content at a split is in `state`, is captured:
     /// a root held as a value by its content, a `Box` owner kept in a slot by
     /// the owner, a `Box` of a runtime array by its element base, and any
-    /// other root kept in a slot by the slot's address.
-    fn capture(&self, root: IrRootId, state: &State, block: usize) -> Result<Capture, RewriteFailure> {
+    /// other root kept in a slot by the slot's address. So is an owner the
+    /// loop may replace, as `replaced` says: what follows the loop goes on
+    /// with the owner the loop leaves in the slot [PAR-1].
+    fn capture(&self, root: IrRootId, state: &State, block: usize, replaced: bool) -> Result<Capture, RewriteFailure> {
         let (source, ty, readonly) = match self.storage(root)? {
             Storage::Value => {
                 let value = self.resolve(
@@ -3727,7 +3730,7 @@ impl Representation<'_, '_> {
             Storage::Address => {
                 let (address, referent) = self.address(root)?;
                 let boxed = match referent {
-                    IrAddressed::Nominal(nominal) => match self.context.nominals.get(nominal.index()) {
+                    IrAddressed::Nominal(nominal) if !replaced => match self.context.nominals.get(nominal.index()) {
                         Some(crate::IrNominal {
                             kind: IrNominalKind::Box { referent: inner, .. },
                             ..
