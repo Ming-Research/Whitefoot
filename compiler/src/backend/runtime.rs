@@ -71,6 +71,29 @@ pub fn runtime_include_arguments(command: &mut std::process::Command, root: &std
     command.arg("-I").arg(root).arg("-I").arg(root.join("completion"));
 }
 
+/// The arguments every compiler-owned runtime unit compiles with, for the
+/// driver and for the tests that build the runtime: the C11 dialect the
+/// repository checks, the host arguments, the sanitizer's, the stack probing
+/// that [`crate::runtime_stack_probe_arguments`] names for this host (design
+/// decision `runtime-c-units-carry-the-generated-probe-method`) and the
+/// include roots under `root`. The optimization level is
+/// [`HOST_OPTIMIZATION_ARGUMENTS`], which the module compiles with too.
+pub fn runtime_unit_arguments(
+    command: &mut std::process::Command,
+    root: &std::path::Path,
+    sanitizer: Option<crate::Sanitizer>,
+    probe: &[&str],
+) {
+    // Clang's default is a GNU dialect, which predefines object-like macros
+    // such as `linux` that a C11 source may use as an identifier.
+    command
+        .arg("-std=c11")
+        .args(RUNTIME_COMPILE_ARGUMENTS)
+        .args(sanitizer.map_or(&[][..], crate::Sanitizer::clang_arguments))
+        .args(probe);
+    runtime_include_arguments(command, root);
+}
+
 /// Clang's explicit input language for a runtime translation unit.
 pub fn runtime_unit_language(name: &str) -> &'static str {
     if name.ends_with(".ll") { "ir" } else { "c" }

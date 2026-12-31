@@ -186,7 +186,7 @@ fn link_module_with_driver_and_counters(
     let (sources, objects) = if guard_counters {
         append_runtime_objects_with_guard_counters(&mut command, directory, needs_heap)
     } else {
-        append_runtime_objects(&mut command, directory, None, None, needs_heap)
+        append_runtime_objects(&mut command, directory, None, needs_heap)
     };
     let compilation = run_command(
         command

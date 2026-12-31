@@ -1106,7 +1106,7 @@ fn compile_executable(
         let linking = std::time::Instant::now();
         let mut command = resolved_toolchain()?.link_command();
         command.current_dir(&directory);
-        unit_arguments(&mut command, sanitizer, probe);
+        runtime_unit_arguments(&mut command, Path::new("."), sanitizer, probe);
         for relative_path in &compiled {
             command
                 .arg("-x")
@@ -1122,28 +1122,6 @@ fn compile_executable(
     })();
     let _ = std::fs::remove_dir_all(&directory);
     result
-}
-
-/// The arguments every compiler-owned runtime unit compiles with. `probe` is
-/// [`whitefoot::runtime_stack_probe_arguments`]: the stack probing of every
-/// runtime C frame over a page, in the method generated code carries
-/// (design decision `runtime-c-units-carry-the-generated-probe-method`).
-fn unit_arguments(
-    command: &mut Command,
-    sanitizer: Option<Sanitizer>,
-    probe: &[&str],
-) {
-    // The compiler-owned C units are written to C11 and the repository gate
-    // compiles them as `-std=c11`. Naming the dialect here too is what makes
-    // that gate a statement about this link: clang's default is a GNU
-    // dialect, which predefines object-like macros such as `linux` that a C11
-    // source may legitimately use as an identifier.
-    command
-        .arg("-std=c11")
-        .args(TARGET_COMPILE_ARGUMENTS)
-        .args(sanitizer_arguments(sanitizer))
-        .args(probe);
-    runtime_include_arguments(command, Path::new("."));
 }
 
 /// The arguments a sanitized build adds to every compile and its link.
@@ -1217,7 +1195,7 @@ fn link_cached_objects(
                         .args(sanitizing)
                         .arg("-Wno-override-module");
                 } else {
-                    unit_arguments(command, sanitizer, probe);
+                    runtime_unit_arguments(command, Path::new("."), sanitizer, probe);
                 }
                 command
                     .args(thin)

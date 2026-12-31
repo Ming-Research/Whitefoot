@@ -14,7 +14,7 @@ use std::path::Path;
 
 use super::{
     HOST_OPTIMIZATION_ARGUMENTS, TARGET_COMPILE_ARGUMENTS, resolved_toolchain,
-    runtime_units, unit_arguments,
+    runtime_unit_arguments, runtime_units,
 };
 
 /// The guard page's size, the largest fixed frame that needs no probe.
@@ -120,7 +120,7 @@ fn compile(directory: &Path, relative_path: &str, probe: &[&str]) -> (String, St
             .arg("-Wno-override-module")
             .args(["-x", "ir"]);
     } else {
-        unit_arguments(&mut command, None, probe);
+        runtime_unit_arguments(&mut command, Path::new("."), None, probe);
     }
     #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
     let output = command

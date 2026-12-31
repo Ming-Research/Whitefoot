@@ -118,8 +118,8 @@ RFLAGS := -C no-vectorize-loops -C no-vectorize-slp -C lto=off \
 WF_ALIGN := $(if $(filter x86_64,$(ARCH)),-falign-functions=64 -falign-loops=32,)
 
 # What whitefootc itself passes clang, plus $(WF_ALIGN). The first four are
-# VERIFIED in compiler/src/bin/whitefootc.rs and compiler/src/driver.rs:
-# -std=c11, TARGET_COMPILE_ARGUMENTS = -pthread, HOST_OPTIMIZATION_ARGUMENTS =
+# VERIFIED in compiler/src/backend/runtime.rs:
+# -std=c11, RUNTIME_COMPILE_ARGUMENTS = -pthread, HOST_OPTIMIZATION_ARGUMENTS =
 # -O2 -falign-functions=64, HOST_LINK_LIBRARIES = -lm, plus
 # -Wno-override-module on the IR input.
 # The Whitefoot runtime and the emitted module are otherwise built the way the

@@ -20,7 +20,7 @@ NATIVE_C := $(filter %.c,$(call runtime_paths,$(NATIVE_FILES)))
 NATIVE_IR := $(filter %.ll,$(call runtime_paths,$(NATIVE_FILES)))
 NATIVE_HEAP := $(call runtime_paths,$(filter %:all:heap,$(RUNTIME_UNITS)))
 NATIVE_INCLUDED := $(call runtime_paths,$(filter %:all:stage,$(RUNTIME_UNITS)))
-# The driver's HOST_OPTIMIZATION_ARGUMENTS (src/driver.rs), which every
+# The HOST_OPTIMIZATION_ARGUMENTS (src/backend/runtime.rs), which every
 # runtime unit compiles with; keep the two equal. The driver also gives each C
 # unit the stack-probe arguments of its host (whitefoot::runtime_stack_probe_arguments,
 # chosen at run time from the target and the clang's capability probe); this

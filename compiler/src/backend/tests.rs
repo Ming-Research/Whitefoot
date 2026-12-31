@@ -121,7 +121,7 @@ use crate::{
     check_semantics_arithmetic_obligations, check_semantics_division_obligations,
     classify_terminals, compile as compile_program, emit_llvm, finalize, lower_checked,
     module_requires_parallel_runtime, parse, resolve,
-    RUNTIME_COMPILE_ARGUMENTS, runtime_include_arguments, runtime_unit_language,
+    runtime_include_arguments, runtime_unit_language,
 };
 
 /// Runs a program these tests compiled as `Command::output` does, but as an
@@ -539,17 +539,16 @@ fn compile_scripted_runtime_object(
     object: &Path,
 ) -> Vec<u8> {
     let mut command = clang();
-    command.arg("-std=c11");
+    let probe = crate::runtime_stack_probe_arguments().expect("the probe arguments resolve");
+    crate::runtime_unit_arguments(&mut command, directory, None, probe);
     for define in defines {
         command.arg(format!("-D{define}"));
     }
-    runtime_include_arguments(&mut command, directory);
     #[allow(
         clippy::disallowed_methods,
         reason = "host toolchain, not a test program"
     )]
     let output = command
-        .args(RUNTIME_COMPILE_ARGUMENTS)
         .arg("-x")
         .arg(runtime_unit_language(name))
         .arg(directory.join(name))
@@ -752,7 +751,6 @@ fn build_linked_executable_inner(
         let (sources, objects) = crate::native_test_support::append_runtime_objects(
             &mut command,
             directory,
-            Some("c11"),
             None,
             needs_heap,
         );

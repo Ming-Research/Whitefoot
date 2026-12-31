@@ -84,8 +84,9 @@ impl DeclarationInventory<'_> {
         site()
     }
 
-    /// Retain available written locations only. Missing report metadata must
-    /// not reject a program or change the locks lowering takes.
+    /// The written location of each atomic statement and first use. Lowering
+    /// stops with `MissingSourceLocation`, an internal failure, where one that
+    /// it needs is absent here.
     pub(super) fn lock_ledger_sources(
         &self,
         functions: &[CheckedFunction],

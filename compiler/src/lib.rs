@@ -174,7 +174,7 @@ pub use backend::{
 };
 #[doc(hidden)]
 pub use backend::{
-    RUNTIME_COMPILE_ARGUMENTS, RuntimeUnit, runtime_build_files, runtime_include_arguments,
+    RUNTIME_COMPILE_ARGUMENTS, RuntimeUnit, runtime_build_files, runtime_include_arguments, runtime_unit_arguments,
     runtime_unit_language,
 };
 pub use driver::*;

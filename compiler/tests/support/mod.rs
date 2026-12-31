@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-use whitefoot::{HOST_OPTIMIZATION_ARGUMENTS, RuntimeUnit, runtime_build_files, runtime_include_arguments, runtime_unit_language};
+use whitefoot::{HOST_OPTIMIZATION_ARGUMENTS, RuntimeUnit, runtime_build_files, runtime_unit_arguments, runtime_unit_language};
 pub(crate) use whitefoot::RUNTIME_COMPILE_ARGUMENTS as COMPILE_ARGUMENTS;
 
 /// The toolchain every test compiles and links with: the one the compiler
@@ -86,8 +86,7 @@ pub(crate) fn require_sanitized(unit: &str) {
     }
 }
 
-static DEFAULT_OBJECTS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
-static C11_OBJECTS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
+static OBJECTS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
 static GUARD_COUNTER_BRIDGE: OnceLock<Vec<u8>> = OnceLock::new();
 static NEXT_BUILD: AtomicU64 = AtomicU64::new(0);
 
@@ -156,20 +155,16 @@ fn compile_native_object(
     directory: &Path,
     name: &str,
     object: &Path,
-    c_standard: Option<&str>,
     guard_counters: bool,
 ) -> Vec<u8> {
     let mut command = clang();
-    if let Some(standard) = c_standard {
-        command.arg(format!("-std={standard}"));
-    }
-    command.args(sanitizer_arguments());
     if guard_counters {
         command.arg("-DWF_GUARD_COUNTERS=1");
     }
-    runtime_include_arguments(&mut command, directory);
+    let probe = whitefoot::runtime_stack_probe_arguments()
+        .unwrap_or_else(|error| panic!("no stack probe arguments: {error}"));
+    runtime_unit_arguments(&mut command, directory, sanitizer(), probe);
     command
-        .args(COMPILE_ARGUMENTS)
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         .arg("-x")
         .arg(runtime_unit_language(name))
@@ -186,7 +181,7 @@ fn compile_native_object(
     std::fs::read(object).expect("read native library object")
 }
 
-fn compile_objects(c_standard: Option<&str>) -> Vec<Vec<u8>> {
+fn compile_objects() -> Vec<Vec<u8>> {
     let sequence = NEXT_BUILD.fetch_add(1, Ordering::Relaxed);
     let directory = std::env::temp_dir().join(format!(
         "whitefoot-native-objects-{}-{sequence}",
@@ -199,7 +194,7 @@ fn compile_objects(c_standard: Option<&str>) -> Vec<Vec<u8>> {
         .enumerate()
         .map(|(index, name)| {
             let object = directory.join(format!("unit-{index}.o"));
-            compile_native_object(&directory, name, &object, c_standard, false)
+            compile_native_object(&directory, name, &object, false)
         })
         .collect();
     std::fs::remove_dir_all(directory).expect("remove native object build directory");
@@ -218,7 +213,6 @@ fn compile_guard_counter_bridge() -> Vec<u8> {
         &directory,
         "completion/bridge.c",
         &directory.join("guard-counter-bridge.o"),
-        None,
         true,
     );
     std::fs::remove_dir_all(directory).expect("remove guard counter build directory");
@@ -228,23 +222,21 @@ fn compile_guard_counter_bridge() -> Vec<u8> {
 /// Appends ordinary library objects, the requested heap object and an optional
 /// fresh observer. A heap-free caller leaves the allocator object unlinked.
 ///
-/// `None` retains the host C dialect; `Some("c11")` retains the grant observer's
-/// explicit dialect. The fixed source bytes, compiler path and options belong
-/// to this process, so neither entry can outlive a rebuilt integration binary.
+/// The units compile with the arguments the driver gives them. The fixed source
+/// bytes, compiler path and options belong to this process, so no object can
+/// outlive a rebuilt integration binary.
 /// Source files are still staged for the caller's existing cleanup policy.
 /// The caller must remove the returned object paths before executing a case;
 /// directory-walking programs must not observe new build artifacts.
 pub(crate) fn append_runtime_objects(
     command: &mut Command,
     directory: &Path,
-    c_standard: Option<&str>,
     observer: Option<&Path>,
     needs_heap: bool,
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
     append_runtime_objects_with_counters(
         command,
         directory,
-        c_standard,
         observer,
         needs_heap,
         false,
@@ -259,23 +251,18 @@ pub(crate) fn append_runtime_objects_with_guard_counters(
     directory: &Path,
     needs_heap: bool,
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    append_runtime_objects_with_counters(command, directory, None, None, needs_heap, true)
+    append_runtime_objects_with_counters(command, directory, None, needs_heap, true)
 }
 
 fn append_runtime_objects_with_counters(
     command: &mut Command,
     directory: &Path,
-    c_standard: Option<&str>,
     observer: Option<&Path>,
     needs_heap: bool,
     guard_counters: bool,
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let sources = stage_sources(directory);
-    let objects = match c_standard {
-        None => DEFAULT_OBJECTS.get_or_init(|| compile_objects(None)),
-        Some("c11") => C11_OBJECTS.get_or_init(|| compile_objects(Some("c11"))),
-        Some(other) => panic!("unrecorded native test dialect: {other}"),
-    };
+    let objects = OBJECTS.get_or_init(compile_objects);
     // These includes also reach a fresh observer, exactly as in the original
     // whole-source link. The observer is inserted after the floor object.
     command

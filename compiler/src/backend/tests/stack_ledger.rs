@@ -310,7 +310,6 @@ fn link_measured_boundary(directory: &std::path::Path, wide: bool) -> std::path:
     let (_, objects) = crate::native_test_support::append_runtime_objects(
         &mut command,
         directory,
-        Some("c11"),
         None,
         true,
     );
