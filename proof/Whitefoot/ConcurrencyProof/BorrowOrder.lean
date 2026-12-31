@@ -71,7 +71,7 @@ theorem sibling (f : Facts c env J V den m) {origin : StrandId}
     · obtain own | ⟨_, u, listed', out, writes, unknown | ⟨q, x, place, reads, cover⟩⟩ := writer.ofWrite write
       · exact absurd (root ▸ own) caller.externalRoot
       · obtain ⟨q, place, _⟩ := caller.apart u listed' out (writes write)
-        exact Option.noConfusion (unknown.symm.trans place)
+        exact nomatch unknown.symm.trans place
       · obtain ⟨q', place', away⟩ := caller.apart u listed' out (writes write)
         cases Option.some.inj (place.symm.trans place')
         have bad := away x reads

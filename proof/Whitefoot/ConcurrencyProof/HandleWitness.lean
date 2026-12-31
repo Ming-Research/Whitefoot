@@ -220,36 +220,6 @@ theorem binding_use (sound : SeparationSound J V den) (permitted : PermittedChoi
 
 /-! ## The strands that exist along an execution -/
 
-/-- A step keeps each strand a member or a context. -/
-theorem member_step (reach : Reaches c env (Machine.start c) u) (step : stepAt c env u src = some n) :
-    ∀ t y, u.strand? t = some y → ∃ z, n.strand? t = some z ∧ z.member = y.member := by
-  have rel := FrameStep.stepAt_rel (FrameStep.inv_reaches reach (FrameStep.inv_start c)) step
-  intro t y look
-  rcases HeldLive.stepRecords step with ⟨x, X, here, _, next, follows, _⟩ | same
-  · by_cases eq : t = src.concerns
-    · subst eq
-      cases Option.some.inj (look.symm.trans here)
-      exact ⟨X, next, follows.same.member⟩
-    · refine ⟨y, Classical.byContradiction fun changed => ?_, rfl⟩
-      have none := (rel.strands t eq fun same => changed (same.trans look)).1
-      rw [look] at none
-      cases none
-  · refine ⟨y, ?_, rfl⟩
-    unfold Machine.strand? at look ⊢
-    rw [same]
-    exact look
-
-/-- Each strand stays a member or a context along an execution. -/
-theorem member_kept (reach : Reaches c env (Machine.start c) u) (path : Reaches c env u n) :
-    ∀ t y, u.strand? t = some y → ∃ z, n.strand? t = some z ∧ z.member = y.member := by
-  induction path with
-  | refl => exact fun _ y look => ⟨y, look, rfl⟩
-  | step a b d src first _ ih =>
-    intro t y look
-    obtain ⟨z, hz, one⟩ := member_step reach first t y look
-    obtain ⟨w, hw, two⟩ := ih (reach.tail first) t z hz
-    exact ⟨w, hw, two.trans one⟩
-
 /-- A member of a taken site is a strand that is a member. -/
 theorem taken_member (reach : Reaches c env (Machine.start c) m) :
     ∀ y k, (y, k) ∈ m.members → k.taken = true → ∃ st, m.strand? y = some st ∧ st.member = true := by

@@ -406,7 +406,7 @@ theorem HolderLayers.protect {start m n : Machine P} {y : StrandId} {key : Membe
       · obtain own | ⟨_, r, entry, out, writes, unknown | ⟨q, x, place, reads, over⟩⟩ := actual.ofWrite write
         · exact caller.externalRoot (eq ▸ own)
         · obtain ⟨q, place, _⟩ := caller.apart r entry out (writes write)
-          exact Option.noConfusion (unknown.symm.trans place)
+          exact nomatch unknown.symm.trans place
         · obtain ⟨q', place', separate⟩ := caller.apart r entry out (writes write)
           cases Option.some.inj (place.symm.trans place')
           exact Bool.noConfusion (overlap.symm.trans (ov_apart_of_covers (separate x reads) over (ov_covers_refl _)))
