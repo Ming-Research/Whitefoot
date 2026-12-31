@@ -475,6 +475,31 @@ def coverOf (c : Case) (sites : List SourceSite) : Option (List Bool) := do
   unless old == some [false, true] && now == some [false, false] do
     throw <| IO.userError s!"uncovered writes: without the joins {old}, with them {now}"
 
+/-- For each read of a copy that a join in a member makes: whether the whole view
+leaves it uncovered as a read of the cell the copy stands for. -/
+def uncoveredReads (c : Started SiteCode) (env : Env) (steps : List Turn) : List Bool :=
+  steps.flatMap fun t => (stepAccesses t.pre t.post).filterMap fun (s, a) => do
+    guard (a.kind == .read && !a.place.outsideCopies)
+    let .joining .. := (← t.pre.strand? s).mode | none
+    let k ← t.pre.members.lookup s
+    let (launch, g) ← starts steps s k
+    let view := ((c.code.launchView g.point).member k.index).accesses
+    return (beforeLaunch c env k.origin k.site fuel (Machine.start c)).isSome &&
+      allSkipped c env launch.pre g k.index (t.pre.asCell a) view
+
+/-- A join reads the copy of each inner member, also of a mark that none of them
+made. Each read stands for one of the cell and is covered as one. -/
+def readsOf (c : Case) : Option (List Bool) := do
+  let started : Started SiteCode := ⟨c.program.code, {}, EntryStart.formed_empty⟩
+  let steps ← traceOf started (fun _ _ => 0) fuel (Machine.start started)
+  return uncoveredReads started taking.unordered steps
+
+#eval show IO Unit from do
+  for c in [oneAdds, marks] do
+    let reads := readsOf c
+    unless reads.any fun l => 4 ≤ l.length && l.all (!·) do
+      throw <| IO.userError s!"{c.name}: uncovered reads of the copies {reads}"
+
 /-! ## What is told of a join, and other readings of it -/
 
 /-- What the strand of a member does to the target of each cell of an inner site
