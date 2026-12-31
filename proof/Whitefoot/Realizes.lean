@@ -746,7 +746,8 @@ def nodeFormed (c : Ctx Ty) (st : AState Ty) (evs : List (Ev Ty)) : Bool :=
     st.live.all c.body.isOwn
 
 /-- Whether every reached node of every function of a program is formed
-(`nodeFormed`), judged in the state the analysis gives on entry to it. -/
+(`nodeFormed`), judged in the state the analysis gives on entry to it, and
+prepares references only where it does nothing else (`preparationsAlone`). -/
 def programNodesFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bool) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
@@ -756,7 +757,8 @@ def programNodesFormed (tc : TypeCells Ty) (pr : Nat → Nat → Query Ty → Bo
       (List.range b.nodes.length).all fun j =>
         match (an.pass.ins[j]?).bind id, b.nodes[j]? with
         | some st, some node =>
-          nodeFormed { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } st node.evs
+          nodeFormed { tc, pr := pr fn, body := b, node := j, counted := countedAt b j } st node.evs &&
+            preparationsAlone node.evs
         | _, _ => true
 
 /-- The places a call's or an update's arguments supply, each with whether

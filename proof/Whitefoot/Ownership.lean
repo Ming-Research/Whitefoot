@@ -300,6 +300,9 @@ structure Holder (Ty : Type) where
   dependencies : List (SelectionDep Ty) := []
   /-- Every incoming binding captured a range of elements. -/
   capturedRange : Bool := false
+  /-- Every way here has bound the variable, whether or not the reference is
+  still valid. A variable of which this fails may hold no value. -/
+  bound : Bool := true
   deriving DecidableEq, Repr
 
 /-- The binding occurrence a row reads through, with the steps it adds. -/
@@ -374,6 +377,11 @@ def Body.isRef (b : Body Ty) (x : String) : Bool :=
 def Ev.preparedName : Ev Ty → Option String
   | .prepareRef x => some x
   | _ => none
+
+/-- A node that prepares references does nothing else: every event copies a
+reference variable, or none does [PAR-1]. -/
+def preparationsAlone (events : List (Ev Ty)) : Bool :=
+  events.all (fun e => e.preparedName.isNone) || events.all fun e => e.preparedName.isSome
 
 /-- Compare the entire node before attempting the first access. A normal
 evaluation may resolve a holder but cannot contain a preparation event. -/

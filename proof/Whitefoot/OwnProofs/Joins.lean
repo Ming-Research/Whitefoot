@@ -1342,7 +1342,7 @@ theorem bindings_formed {prog : OwnProgram Ty} {ask : Nat → Nat → Query Ty �
     List.getElem?_eq_getElem hj, nodeFormed, Bool.and_eq_true] at hn
   rw [List.getElem?_eq_getElem hj]
   intro e he
-  exact ⟨List.all_eq_true.mp hn.1.2 e he, roots _ (List.getElem_mem hj) e he⟩
+  exact ⟨List.all_eq_true.mp hn.1.1.2 e he, roots _ (List.getElem_mem hj) e he⟩
 
 def SummariesGood (allow : SRoot → Prop) (ex : Summaries Ty) := ∀ j, Holders allow (summaryAt ex j)
 
