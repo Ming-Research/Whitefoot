@@ -1,0 +1,56 @@
+name: Compare verdicts and LLVM across the formatting commit
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  semantics:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Compare verdicts and LLVM across the formatting commits
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.core_pattern=core
+          sh .github/host-toolchain.sh start
+          accepted=(tests/programs/heap_run.wf tests/programs/bound_context_block_end.wf tests/programs/compute/prefix.wf)
+          rejected=tests/conformance/cases/type11-neg-formal-written-length-strengthening.wf
+          compiler=compiler/target/gate/whitefootc
+          build() {
+            perl .github/run-check.pl compiler/build cargo build \
+              --manifest-path compiler/Cargo.toml --profile gate --locked --offline --bin whitefootc
+          }
+          examine() {
+            local output=$1 source status=0
+            mkdir "$output"
+            for source in "${accepted[@]}"; do
+              printf 'Checking and emitting LLVM for %s\n' "$source"
+              "$compiler" --check "$source"
+              "$compiler" --emit-llvm "$source" > "$output/$(basename "$source").ll"
+              test -s "$output/$(basename "$source").ll"
+              sha256sum "$output/$(basename "$source").ll"
+            done
+            "$compiler" --check "$rejected" > "$output/rejection" 2>&1 || status=$?
+            test "$status" = 1
+            grep -F '[REL-6]' "$output/rejection"
+          }
+          tree="$RUNNER_TEMP/format-comparison"
+          git worktree add --detach "$tree" a7a1557e3f^
+          cd "$tree"
+          for formatted in a7a1557e3f; do
+            printf 'Formatting commit %s\n' "$formatted"
+            git checkout --force --detach "$formatted^"
+            cargo fetch --locked --manifest-path compiler/Cargo.toml
+            build
+            sh .github/host-toolchain.sh wait
+            examine "$RUNNER_TEMP/before-$formatted"
+            cargo fmt --manifest-path compiler/Cargo.toml --all
+            git diff --exit-code "$formatted" -- .
+            printf 'rustfmt on %s^ reproduces %s exactly\n' "$formatted" "$formatted"
+            build
+            examine "$RUNNER_TEMP/after-$formatted"
+            diff -ru "$RUNNER_TEMP/before-$formatted" "$RUNNER_TEMP/after-$formatted"
+            printf 'Verdicts and LLVM are identical across %s\n' "$formatted"
+          done
