@@ -1942,6 +1942,14 @@ public import Whitefoot.SourceSiblings
 public import Whitefoot.ViewsProof.DuringCall
 public import Whitefoot.LaunchPlacesProof
 public import Whitefoot.SiteLaunches
+public import Whitefoot.ReferenceSelection
+public import Whitefoot.ReferenceCapture
+public import Whitefoot.ReferenceRecords
+public import Whitefoot.ReferenceStorage
+public import Whitefoot.ReferencePrefixes
+public import Whitefoot.ReferenceEdges
+public import Whitefoot.ReferenceInputs
+public import Whitefoot.ReferenceTransfers
 public import Whitefoot.LaunchFrames
 public import Whitefoot.LaunchRows
 public import Whitefoot.LaunchAnswers

@@ -173,6 +173,11 @@ import Fixtures.SiteLaunches
 import Fixtures.LaunchReferences
 import Fixtures.FormedReferences
 import Fixtures.LaunchTargets
+import Fixtures.NestedSteps
+import Fixtures.NestedBinding
+import Fixtures.NestedBirth
+import Fixtures.NestedSelection
+import Fixtures.BlockRequests
 import Fixtures.SharedOffsets
 import Fixtures.ParallelReading
 import Fixtures.ParallelBoundary
