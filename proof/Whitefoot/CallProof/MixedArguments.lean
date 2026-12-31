@@ -12,6 +12,7 @@ public import Whitefoot.CallProof.MemberReleases
 namespace Kernel.CallProof
 
 attribute [local instance] PointReading.own
+attribute [-instance] instPointReadingSourcePt
 set_option allowUnsafeReducibility true
 attribute [local reducible] Frame.readAct
 
@@ -88,8 +89,19 @@ private theorem judge_pair {tc : TypeCells T} {ans : Query T → Bool} (a d : Lo
     unfold judge
     rw [steps]
     simp [onlyPair]
-  cases a <;> cases d <;>
-    simp only [judgeLoc, comparedPaths, Loc.known, separatedBefore, check, steps]
+  have before : ∀ x y : RPlace T, separatedBefore tc (onlyPair ans
+      (x.take (min x.steps.length y.steps.length), y.take (min x.steps.length y.steps.length))) x y =
+        separatedBefore tc ans x y := by
+    intro x y
+    simp only [separatedBefore, check]
+  match a, d with
+  | .path x, .path y => exact check x y
+  | .path x, .cover y _ _ _ | .cover y _ _ _, .path x =>
+    exact congrArg (fun yes : Bool => if yes = true then PathVerdict.disjoint else .overlap) (before y x)
+  | .cover x t ss _, .cover y u ts _ =>
+    exact congr (congrArg (fun (v : PathVerdict) (yes : Bool) =>
+      if (t == u) = true then v else if yes = true then PathVerdict.disjoint else .overlap)
+      (steps _ x ss ts true)) (before x y)
 
 /-- The joining valuation preserves positions used by the enclosing
 row. Only its reference comparisons come from the row. The other

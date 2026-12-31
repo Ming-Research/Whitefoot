@@ -20,9 +20,10 @@ private theorem seen_lookup (inside : Option MemberAt) (a : ActId) (x : String)
   | cons n ns ih =>
     by_cases eq : x = n
     · subst n
-      simp [seenNames, List.lookup]
+      simp [seenNames]
     · have tail := ih ((List.mem_cons.mp mem).resolve_left eq)
-      simpa [seenNames, List.lookup, eq, Ne.symm eq] using tail
+      have miss : (x == n) = false := beq_false_of_ne eq
+      simpa [seenNames, List.lookup, miss] using tail
 
 /-- A saved name uses the installed home table. This also applies
 when the current reference of the same parameter has been rebound. -/
@@ -74,7 +75,7 @@ theorem lookup (path : BindingHome prog r c env ms p x owner h) :
   | localAt _ home => exact home
   | member _ _ _ _ _ _ home ih => exact home.trans ih
 
-theorem below (path : BindingHome prog r c env ms p x owner h) :
+theorem descends (path : BindingHome prog r c env ms p x owner h) :
     BegunFrom c env ms p owner h.act := by
   induction path with
   | localAt eq _ => rw [eq]; exact .self
@@ -98,7 +99,7 @@ theorem classify (path : BindingHome prog r c env ms p x owner h) (run : RunTo c
       obtain ⟨rfl, _, rfl⟩ := begins_once run start lt edge early
       have le := Nat.le_of_lt early
       exact .inr ⟨.self, previous.lookup, begun_allocated (run.before le)
-        (begun_at run le previous.below (running_allocated edge.running)) (running_allocated edge.running)⟩
+        (begun_at run le previous.descends (running_allocated edge.running)) (running_allocated edge.running)⟩
     · rcases ih before with local_ | ⟨chain, home, old⟩
       · exact .inl local_
       · exact .inr ⟨.step chain edge early node none_, home, old⟩
