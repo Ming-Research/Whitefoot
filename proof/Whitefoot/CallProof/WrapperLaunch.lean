@@ -3,6 +3,7 @@ module
 public import Whitefoot.CallProof.WrapperInput
 public import Whitefoot.CallProof.HandBackHomes
 public import Whitefoot.CallProof.MemberLayer
+public import Whitefoot.CalleeReady
 
 /-! # Recovering the actual launch before choosing the operand reading
 
@@ -205,39 +206,158 @@ theorem launchNames (L : MemberLaunch c env ms p j st g entries cells next y k)
 
 #print axioms launchNames
 
-/-- Ordinary members can supply a layer without a call wrapper.
-A home different from the starter requires a separate selection at
-that home and cannot be identified with the starter by this lemma. -/
-theorem ordinaryLayer {T : Type} [DecidableEq T] {r : Realization T SourcePt}
-    {t n : Nat} {s : StrandId} {x : ActId} {a : Access} {w : MemberAt}
-    {name fn : String} {i : Nat} {raw : List RStep} {steps : List (StepR T)} {l : Loc T}
-    (L : MemberLaunch c env ms p j st g entries cells next y k)
-    (run : RunTo c env ms p) (lt : t < p) (made : MadeAt ms t n s x a)
-    (below : BegunFrom c env ms p (y, 0) x)
+/-- Either schedule installs the whole batch from this turn. -/
+theorem InstalledAt.batch {i : Nat} (at_ : InstalledAt c env ms p j st g entries cells next y i) :
+    ∃ taken extra store, Launch.Installed (ms j) (ms (j+1)) g.origin taken entries extra store := by
+  obtain ⟨_, _, ⟨_, L, _⟩ | ⟨_, _, _, _, batch, _⟩⟩ := at_
+  · exact ⟨_, _, _, L.installed⟩
+  · exact ⟨_, _, _, batch⟩
+
+/-- An access of the member or of one begun from it follows the member's
+first row. It needs no choice of schedule and no equality of stores. -/
+theorem readyAt {t n : Nat} {s : StrandId} {x : ActId} {a : Access} (run : RunTo c env ms p)
+    (begins : BeginsAt c env (ms j) z st g (ms (j+1)) A) (jp : j < p) (lt : t < p)
+    (made : MadeAt ms t n s x a) (below : BegunFrom c env ms p A x) :
+    ∃ e ≤ t, FirstRuns c env ms j A e := by
+  obtain ⟨_, look, act⟩ := made.actor
+  refine readyBy run begins jp (Nat.le_of_lt lt) below
+    (actor_allocated (run.started (Nat.le_of_lt lt)) (List.mem_of_find?_eq_some look) act) ?_
+  intro same
+  obtain ⟨q, le, s', u, f, active, eq⟩ := CalleeRows.ranBy run lt made
+  exact ⟨q, le, s', u, f, active, eq.trans same⟩
+
+#print axioms readyAt
+
+section Layer
+variable {T K : Type} [DecidableEq T] {prog : Prog T K} {r : Realization T SourcePt}
+  {t n i k : Nat} {s : StrandId} {x d : ActId} {a : Access} {name fn : String}
+  {entry : SourcePt × Launch.Args} {names : Root → Root} {raw : List RStep}
+  {steps : List (StepR T)} {l : Loc T} {sel : Sel} {q : Place}
+
+/-- The row evidence of one access from its installation. The first turn
+comes from the run. The operand and its selection stay premises of the
+same launch index, name and home. -/
+theorem layerAt (at_ : InstalledAt c env ms p j st g entries cells next y i)
+    (run : RunTo c env ms p) (refs : ReferencesKept c env prog r ms p)
+    (begins : BeginsAt c env (ms j) z st g (ms (j+1)) (y, 0)) (jp : j < p) (lt : t < p)
+    (made : MadeAt ms t n s x a) (below : BegunFrom c env ms p (y, 0) x)
     (ordinary : ¬ PassedHandBack c r env ms t n s x a)
     (empty : ∀ key, (ms (j+1)).store.root? (.binding (y, 0) (entryName key)) = none)
-    (inside : (entries[k.index]'L.index).1.inside = some w)
-    (outer : (name, g.act) ∈ w.outer)
-    (fresh : ∀ arg ∈ g.point.refs, arg.1 ≠ "%arg." ++ name)
-    (site : r.site g.point = some (fn, i))
-    (resolved : (r.states fn i).resolve ⟨.binding name, raw⟩ = some (.path ⟨.binding name, steps⟩))
+    (index : entries[i]? = some entry)
+    (bound : (bindArgs {} (y, 0) entry.2).root? (.binding (y, 0) ("%arg." ++ name)) =
+      some (.ref (Place.binding d name)))
+    (installed : (ms (j+1)).store.root? (.binding (y, 0) ("%arg." ++ name)) =
+      some (.ref (Place.binding d name)))
+    (back : HandBackPath c env ms j d g.act)
+    (mapped : names (.binding g.act name) = .binding d name)
+    (site : r.site g.point = some (fn, k))
+    (resolved : (r.states fn k).resolve ⟨.binding name, raw⟩ = some (.path ⟨.binding name, steps⟩))
     (path : l = .path ⟨.binding name, steps⟩ ∨ a.writes = false ∧
-      l ∈ (Loc.path ⟨.binding name, steps⟩).positionReads (r.states fn i).tc)
-    (hit : Hit (r.states fn i).tc (r.val (ms j) g) (ms j).store g.act (r.targets (ms j) g)
-      a.writes a.place l.duringCall) :
-    WrapperLayer c r env ms j st g (y, 0) t n s x a := by
-  obtain ⟨_, look, act⟩ := made.actor
-  have jt := begun_later run L.begins.begins L.begins.lt below (Nat.le_of_lt lt)
-    (actor_allocated (run.started (Nat.le_of_lt lt)) (List.mem_of_find?_eq_some look) act)
-  have saved := HandBackHomes.ordinaryInput L.site L.installed
-    (List.getElem?_eq_getElem L.index) inside outer fresh
-  rw [← L.id] at saved
-  exact ⟨ordinary, L.first run (Nat.lt_of_le_of_lt jt lt), empty, entries, cells, next,
-    L.site, L.choice, k.index, _, name, List.getElem?_eq_getElem L.index,
-    congrArg (fun v => (v, 0)) L.id, saved.2.2.1, saved.2.2.2, fn, i, raw, site, steps,
-    l, resolved, path, hit⟩
+      l ∈ (Loc.path ⟨.binding name, steps⟩).positionReads (r.states fn k).tc)
+    (select : l.duringCall.select (r.states fn k).tc (r.val (ms j) g) ((ms j).store.renamed names)
+      g.act (r.targets (ms j) g) = some sel)
+    (mem : q ∈ (MemberSelections.renamed names sel).accessed a.writes)
+    (covers : q.covers a.place = true) :
+    InstalledLayer c r env ms j st g (y, 0) t n s x a := by
+  obtain ⟨e, le, first⟩ := readyAt run begins jp lt made below
+  have none_ := (firstWithoutFormals refs begins empty first (Nat.le_trans le (Nat.le_of_lt lt))).1
+  exact ⟨ordinary, ⟨e, le, first, none_⟩, empty, entries, cells, next, at_.1, i, entry, name, d,
+    index, congrArg (fun v => (v, 0)) at_.2.1, bound, installed, back, names, mapped, fn, k, raw,
+    site, steps, l, resolved, path, sel, select, q, mem, covers⟩
+
+#print axioms layerAt
+
+/-- An ordinary member takes each name from its own home, which may be
+an ancestor of the starter. The same renaming gives the selection. -/
+theorem ordinaryLayer {ty : SourceTyping} {w : MemberAt} (inputs : CalleeRows.Inputs c ty)
+    (at_ : InstalledAt c env ms p j st g entries cells next y i)
+    (run : RunTo c env ms p) (refs : ReferencesKept c env prog r ms p)
+    (begins : BeginsAt c env (ms j) z st g (ms (j+1)) (y, 0)) (jp : j < p) (lt : t < p)
+    (made : MadeAt ms t n s x a) (below : BegunFrom c env ms p (y, 0) x)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (empty : ∀ key, (ms (j+1)).store.root? (.binding (y, 0) (entryName key)) = none)
+    (index : entries[i]? = some entry) (inside : entry.1.inside = some w)
+    (outer : (name, d) ∈ w.outer) (fresh : ∀ arg ∈ g.point.refs, arg.1 ≠ "%arg." ++ name)
+    (site : r.site g.point = some (fn, k))
+    (resolved : (r.states fn k).resolve ⟨.binding name, raw⟩ = some (.path ⟨.binding name, steps⟩))
+    (path : l = .path ⟨.binding name, steps⟩ ∨ a.writes = false ∧
+      l ∈ (Loc.path ⟨.binding name, steps⟩).positionReads (r.states fn k).tc)
+    (select : l.duringCall.select (r.states fn k).tc (r.val (ms j) g)
+      ((ms j).store.renamed (swapOwner g.act (homeIn g.point.inside g.act)))
+      g.act (r.targets (ms j) g) = some sel)
+    (mem : q ∈ (MemberSelections.renamed (swapOwner g.act (homeIn g.point.inside g.act)) sel).accessed a.writes)
+    (covers : q.covers a.place = true) :
+    InstalledLayer c r env ms j st g (y, 0) t n s x a := by
+  obtain ⟨_, _, _, batch⟩ := at_.batch
+  have saved := HandBackHomes.ordinaryInput at_.1 batch index inside outer fresh
+  have actor : y = g.origin ++ [((ms j).counts g.origin).started + i] := at_.2.1
+  dsimp only at saved
+  rw [← actor] at saved
+  obtain ⟨home, _, bound, installed⟩ := saved
+  have back := HandBackHomes.startHome inputs (run.before (Nat.le_of_lt jp)) begins.running name
+  rw [← home] at back
+  refine layerAt at_ run refs begins jp lt made below ordinary empty index bound installed back
+    ?_ site resolved path select mem covers
+  simp [swapOwner, ← home]
+
+#print axioms ordinaryLayer
+
+/-- The wrapper of a call statement reads its operands in the starter. A
+whole binding needs no further selection, so the write a sibling makes
+to other storage while this member waits does not matter. -/
+theorem callLayer {src : SourceSite}
+    (at_ : InstalledAt c env ms p j st g entries cells next y i)
+    (run : RunTo c env ms p) (refs : ReferencesKept c env prog r ms p)
+    (begins : BeginsAt c env (ms j) z st g (ms (j+1)) (y, 0)) (jp : j < p) (lt : t < p)
+    (made : MadeAt ms t n s x a) (below : BegunFrom c env ms p (y, 0) x)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (empty : ∀ key, (ms (j+1)).store.root? (.binding (y, 0) (entryName key)) = none)
+    (index : entries[i]? = some entry) (called : entry.1.callAct? = some g.act)
+    (found : c.code.siteAt g.point = some src) (form : src.form = .run)
+    (input : ("%arg." ++ name, Held.ref (Place.binding g.act name)) ∈ entry.2)
+    (fresh : ∀ arg ∈ g.point.refs, arg.1 ≠ "%arg." ++ name)
+    (site : r.site g.point = some (fn, k))
+    (resolved : (r.states fn k).resolve ⟨.binding name, raw⟩ = some (.path ⟨.binding name, []⟩))
+    (place : a.place = Place.binding g.act name) :
+    InstalledLayer c r env ms j st g (y, 0) t n s x a := by
+  obtain ⟨_, _, _, batch⟩ := at_.batch
+  obtain ⟨inRange, atIndex⟩ := List.getElem?_eq_some_iff.mp index
+  obtain ⟨_, _, _, _, _, _, _, _, args⟩ :=
+    arguments (caller := g.act) at_.1 found form inRange (by rw [atIndex]; exact called)
+  rw [atIndex] at args
+  have bound : (bindArgs {} (y, 0) entry.2).root? (.binding (y, 0) ("%arg." ++ name)) =
+      some (.ref (Place.binding g.act name)) := by
+    refine Launch.bindSuffix {} (y, 0) [] entry.2 _ _ input ?_
+    intro arg listed key
+    rw [args] at listed
+    rcases List.mem_append.mp listed with own | captured
+    · unfold memberBindings at own
+      obtain ⟨m, _, rfl⟩ := List.mem_map.mp own
+      have same : m = name := (String.append_right_inj "%arg.").mp key
+      rw [same]
+    · exact (fresh arg captured key).elim
+  have plain := plainName_append (w := "%arg.") (by decide +kernel) (by decide +kernel) name
+  have installed : (ms (j+1)).store.root? (.binding (y, 0) ("%arg." ++ name)) =
+      some (.ref (Place.binding g.act name)) := by
+    have saved := (batch.entry i entry index).2.2.2 _ plain
+    have actor : y = g.origin ++ [((ms j).counts g.origin).started + i] := at_.2.1
+    rw [actor] at bound ⊢
+    exact saved.trans bound
+  have identity : MemberSelections.renamed id (.one (Place.binding g.act name)) =
+      .one (Place.binding g.act name) := by
+    simp [MemberSelections.renamed, Place.renamed_id]
+  refine layerAt (names := id) (l := .path ⟨.binding name, []⟩) (sel := .one (Place.binding g.act name))
+    (q := Place.binding g.act name) at_ run refs begins jp lt made below ordinary empty index bound
+    installed .self rfl site resolved (.inl rfl) ?_ ?_ ?_
+  · rw [Store.renamed_id] <;> rfl
+  · rw [identity]
+    cases a.writes <;> exact List.mem_singleton.mpr rfl
+  · rw [place]
+    exact ov_covers_refl _
+
+#print axioms callLayer
+end Layer
 
 #print axioms launchOfWrapper
-#print axioms ordinaryLayer
 
 end Kernel.CallProof.WrapperInput

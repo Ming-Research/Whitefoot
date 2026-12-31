@@ -1845,6 +1845,7 @@ public import Whitefoot.CalleeExecution
 public import Whitefoot.CalleeTrail
 public import Whitefoot.CalleeWork
 public import Whitefoot.CalleeSchedule
+public import Whitefoot.CalleeReady
 public import Whitefoot.CalleeSuspension
 public import Whitefoot.CalleeWaiting
 public import Whitefoot.CalleeReading

@@ -411,6 +411,15 @@ theorem running (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms t)
   rw [Strand.facing, mode, frames]
   exact List.mem_cons_self
 
+/-- The home of a name at a running frame, whichever schedule its next
+step takes for the members it launches. -/
+theorem startHome (inputs : CalleeRows.Inputs c ty) (run : RunTo c env ms t)
+    {s st} (active : RunningFrame c env (ms t) s st g) (name : String) :
+    HandBackPath c env ms t (homeIn g.point.inside g.act name) g.act :=
+  inherited (running inputs run active) name
+
+#print axioms startHome
+
 /-- An input can belong to an ancestor of the starter. The same
 prefix that gives the home also fixes the activation stored in both
 lookups. Substituting the starter succeeds exactly at its own homes. -/
