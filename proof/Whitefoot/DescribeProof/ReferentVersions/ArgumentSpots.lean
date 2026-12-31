@@ -113,7 +113,10 @@ theorem argument_spot (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {
     (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) {y : Place} {tp : σ.Ty}
     (listed : (y, tp) ∈ arg.typedPlaces rty) (over : y.covers x = true) :
     ∃ u tu, (u, tu) ∈ c.typedPlaces ty ∧ LedFrom σ a.store u tu y tp := by
-  have within := heldWithin_at (rowPlaces_within places) root
+  have within : (st.writeSource (st.locationsOf t) t.root ref).within σ (v.place t.root)
+      ((st.projectionOf t.root).bind (contentIn (evalAll σ v st))) (contentIn (evalAll σ v st) (st.canon ref))
+      (st.tyOf (st.canon ref)) (st.tyOf ver) (contentValue (evalAll σ v st) ver) = true :=
+    heldWithin_at (rowPlaces_within places) root
   obtain ⟨arg', rty', w, stored, target, held', refers', value, storedAt, _, _, paths⟩ := rowPlaces_spec places
   obtain rfl : arg = arg' := Option.some.inj (held.symm.trans held')
   obtain rfl : rty = rty' := Option.some.inj (refers.symm.trans refers')
