@@ -815,6 +815,12 @@ fn outline_one(
         .iter()
         .map(|binding| capture_root(function, *binding))
         .collect::<Result<Vec<_>, _>>()?;
+    let rewritten = scope
+        .iter()
+        .zip(&captures)
+        .filter(|(binding, _)| written.whole(CheckedPlaceRoot::Binding(**binding)).is_some())
+        .map(|(_, root)| *root)
+        .collect::<Vec<_>>();
     let binder = storage_root(function, *binder)?;
     let accumulator = accumulator
         .map(|binding| storage_root(function, binding))
@@ -1076,6 +1082,7 @@ fn outline_one(
         lower,
         upper,
         captures,
+        replaced: rewritten,
         accumulator,
         new_contents,
         indexed: indexed
