@@ -47,24 +47,34 @@ theorem write_restricts (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) :
   · exact Joins.fold_inv (FirstEvent.Restricts a) (.refl a) fun _ h _ _ => h.invalidate _ _ _
 
 omit [DecidableEq Ty] in
-/-- The values of operands that make no access are those of its literals. -/
-theorem literal_values {before : Nat → Option Store} {accs : List Access} : ∀ (ls : List (Leaf Ty)) (n : Nat),
+/-- Of operands that make no access, each is a literal, which gives its value, or
+the length of a run, whose value is a `u64`. -/
+theorem quiet_values {before : Nat → Option Store} {accs : List Access} : ∀ (ls : List (Leaf Ty)) (n : Nat),
     ls.flatMap (leafAccesses kw c a) = [] →
     (leafValues kw c a before accs n ls).length = ls.length ∧
       ∀ (i : Nat) (l : Leaf Ty), ls[i]? = some l →
-        ∃ v, l = .lit v ∧ (leafValues kw c a before accs n ls)[i]? = some (some (Held.owned v))
+        ∃ h, (leafValues kw c a before accs n ls)[i]? = some h ∧
+          ((∃ v, l = .lit v ∧ h = some (.owned v)) ∨
+            ∃ p, l = .use p .bare ∧ ∀ w, h = some w →
+              p.steps.getLast? = some (.measure Layout.len) ∧ ∃ k : Nat, k < 2 ^ 64 ∧ w = .owned (.int 64 false k))
   | [], _, _ => ⟨rfl, fun i l h => by simp at h⟩
   | l :: ls, n, quiet => by
     rw [List.flatMap_cons] at quiet
     obtain ⟨one, rest⟩ := List.append_eq_nil_iff.mp quiet
-    obtain ⟨v, rfl⟩ := FirstAccess.leaf_quiet one
-    obtain ⟨len, each⟩ := literal_values (before := before) (accs := accs) ls
-      (n + (leafAccesses kw c a (.lit v)).length) rest
+    obtain ⟨len, each⟩ := quiet_values (before := before) (accs := accs) ls
+      (n + (leafAccesses kw c a l).length) rest
     refine ⟨by simp only [leafValues, List.length_cons, len], fun i l h => ?_⟩
     cases i with
     | zero =>
       obtain rfl := Option.some.inj h
-      exact ⟨v, rfl, rfl⟩
+      refine ⟨_, rfl, ?_⟩
+      cases l with
+      | lit v => exact .inl ⟨v, rfl, rfl⟩
+      | use p m =>
+        rcases leaf_split kw c a p m with ⟨_, _, eq, _⟩ | ⟨rfl, _, gives⟩
+        · rw [eq] at one
+          simp at one
+        · exact .inr ⟨p, rfl, fun w => gives _ _ _ _⟩
     | succ i => exact each i l (by simpa using h)
 
 /-- A selection that takes a whole binding and binds one field makes two
@@ -186,9 +196,9 @@ theorem ready_after {e : Ev Ty} {rest : List (Ev Ty)}
       have ref' : d.b.isRef n = true := ref
       simp [Body.isRef, decl] at ref'
 
-/-! ## An initialization with literals, and an event after it -/
+/-! ## An initialization that reads nothing, and an event after it -/
 
-/-- What an initialization with literals leaves readies the event after it. -/
+/-- What an initialization whose operands read nothing leaves readies the event after it. -/
 theorem ready_after_init {x : String} {src : Src Ty} {rest : List (Ev Ty)}
     (form : d.node.evs = .init x src :: rest) (quiet : src.leaves.flatMap (leafAccesses d.widths d.context d.input) = [])
     (one : d.made = 1) : d.Ready (d.after [.init x src]) := by
@@ -229,16 +239,24 @@ theorem ready_after_init {x : String} {src : Src Ty} {rest : List (Ev Ty)}
       have h := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atNode) mem).1
       simp only [evTyped, decl] at h
       exact h
-    obtain ⟨len, each⟩ := literal_values (before := rowStoreBefore d.R.code d.m d.st d.f) (accs := []) src.leaves 0 quiet
+    obtain ⟨len, each⟩ := quiet_values (before := rowStoreBefore d.R.code d.m d.st d.f) (accs := []) src.leaves 0 quiet
     obtain ⟨w, m, rfl, fit⟩ := FitEdit.source_fit typed stores len
       (fun i u h hl hv => by
-        obtain ⟨u', eq, value⟩ := each i _ hl
-        cases eq
-        exact Option.some.inj (hv.symm.trans value))
+        obtain ⟨h', value, ⟨u', eq, is⟩ | ⟨_, eq, _⟩⟩ := each i _ hl
+        · cases eq
+          exact (Option.some.inj (hv.symm.trans value)).trans is
+        · cases eq)
       (fun i l h u hl hv ty => by
-        obtain ⟨u', rfl, value⟩ := each i _ hl
-        cases Option.some.inj (hv.symm.trans value)
-        exact ⟨u', _, rfl, ty⟩)
+        obtain ⟨h', value, seen⟩ := each i _ hl
+        obtain rfl := Option.some.inj (hv.symm.trans value)
+        rcases seen with ⟨u', rfl, is⟩ | ⟨p, rfl, gives⟩
+        · cases is
+          exact ⟨u', _, rfl, ty⟩
+        · obtain ⟨last, k, bound, rfl⟩ := gives _ rfl
+          have all := d.reached.1
+          unfold SeqRun.RealizesOn at all
+          obtain rfl := RowShape.measure_ty last (beq_iff_eq.mp ty)
+          exact ⟨_, 1, rfl, number_fits all.2.2.2.2.2.2.2.2.2.2.2.2.2.2 bound _⟩)
     exact FitEdit.fit_of_get holds fit
 
 /-- A row of an initialization with literals and an event of one access goes

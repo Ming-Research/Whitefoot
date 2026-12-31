@@ -256,13 +256,8 @@ theorem found_prefix {i : Nat} (h : i < part.length) :
   simp only [foundAt, List.getElem?_append_left h]
 
 theorem leaf_prefix (l : Leaf Ty) (n : Nat) (h : n + (leafAccesses kw c st l).length ≤ part.length) :
-    leafValue kw c st before (part ++ rest) n l = leafValue kw c st before part n l := by
-  cases l with
-  | lit v => rfl
-  | use p m =>
-    have pos := leaf_pos kw c st p m
-    simp only [leafValue]
-    rw [found_prefix (by omega)]
+    leafValue kw c st before (part ++ rest) n l = leafValue kw c st before part n l :=
+  leafValue_found fun _ lt => found_prefix (by omega)
 
 theorem leaves_prefix : ∀ (ls : List (Leaf Ty)) (n : Nat),
     n + (ls.flatMap (leafAccesses kw c st)).length ≤ part.length →

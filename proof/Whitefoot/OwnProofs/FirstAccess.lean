@@ -479,24 +479,27 @@ theorem leaves_first {ls : List (Leaf Ty)} (used : ∀ l ∈ ls, Used c a l)
   obtain ⟨l, mem, h⟩ := head_flatMap h
   exact leaf_first (used l mem) (fun p sp e => named p sp (e ▸ mem)) h
 
-omit [DecidableEq Ty] in
-theorem leaf_quiet {l : Leaf Ty} (h : leafAccesses kw c a l = []) : ∃ v, l = .lit v := by
+/-- An operand that makes no access is a literal or a run's length, and its use
+changes nothing. -/
+theorem leaf_quiet {l : Leaf Ty} (h : leafAccesses kw c a l = []) : ∀ b, (useLeaf c b l).1 = b := by
+  intro b
   cases l with
-  | lit v => exact ⟨v, rfl⟩
+  | lit v => rfl
   | use p sp =>
-    have pos := leaf_pos kw c a p sp
-    rw [h] at pos
-    cases pos
+    rcases leaf_split kw c a p sp with ⟨_, _, eq, _⟩ | ⟨rfl, _, _⟩
+    · rw [eq] at h
+      simp at h
+    · simp only [useLeaf]
+      split <;> rfl
 
-/-- Operands that make no access are literals, whose use changes nothing. -/
+/-- Operands that make no access change nothing. -/
 theorem leaves_quiet : ∀ {ls : List (Leaf Ty)} (z : FirstEvent.Acc Ty), ls.flatMap (leafAccesses kw c a) = [] →
     (ls.foldl (FirstEvent.leafStep c) z).1 = z.1
   | [], _, _ => rfl
   | l :: ls, z, h => by
     rw [List.flatMap_cons] at h
     obtain ⟨one, rest⟩ := List.append_eq_nil_iff.mp h
-    obtain ⟨v, rfl⟩ := leaf_quiet one
-    exact leaves_quiet (FirstEvent.leafStep c z (.lit v)) rest
+    exact (leaves_quiet (FirstEvent.leafStep c z l) rest).trans (leaf_quiet one z.1)
 
 theorem writes_first {α : Type} {g : α → String} {xs : List α}
     (h : sa ∈ xs.map fun x => (⟨.write, [bindingLoc (g x)], false, none, none⟩ : SAccess Ty)) : First c a sa := by
@@ -771,13 +774,11 @@ theorem quiet_step {k : Nat} {e : Ev Ty} (h : evAccesses kw c a k e = []) (goes 
   | select l v bs cov =>
     simp only [evAccesses, List.append_eq_nil_iff, List.map_eq_nil_iff] at h
     obtain ⟨⟨quiet, rfl⟩, _⟩ := h
-    obtain ⟨w, rfl⟩ := leaf_quiet quiet
-    rfl
+    exact leaf_quiet quiet a
   | destructure l bs cov =>
     simp only [evAccesses, List.append_eq_nil_iff, List.map_eq_nil_iff] at h
     obtain ⟨⟨quiet, rfl⟩, _⟩ := h
-    obtain ⟨w, rfl⟩ := leaf_quiet quiet
-    rfl
+    exact leaf_quiet quiet a
   | storeRef => rfl
   | call f args ws d again => cases again <;> simp [Ev.endsStep, Ev.isTailCall] at goes tail
   | read => rfl

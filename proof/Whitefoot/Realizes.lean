@@ -3,6 +3,7 @@ module
 public import Whitefoot.Interface.Relations
 public import Whitefoot.PointReading
 public import Whitefoot.Release
+public import Whitefoot.DescriptorBorrow
 
 /-!
 # Code that realizes a checked program
@@ -76,20 +77,24 @@ def symRead (b : Body Ty) (i : Sym) : List (SAccess Ty) :=
 
 /-- What a list of accesses holds of the two reads that the source and a step
 count differently: the number of reads each key's bytes take, and whether the
-length a range reference captured (`isCapturedLength`) is read at all. -/
+length of a run is read at the place that spells it. A step reads none there:
+the reference holds a captured length (`isCapturedLength`), and the operand's
+other reads give the length of a run it forms itself (`formedRun`), under the
+valuation `length`. Where that is `none` the list keeps the read. -/
 structure ReadWidths where
   key : Sym → Nat
-  length : Bool
+  length : Option Valuation
 
-/-- One read for each key and for each captured length: the list the source
+/-- One read for each key and for each length of a run: the list the source
 alone gives, by which an effect row is judged (`rowsCover`). A key that turns
 out empty is listed too. -/
-def oneRead : ReadWidths := ⟨fun _ => 1, true⟩
+def oneRead : ReadWidths := ⟨fun _ => 1, none⟩
 
 /-- The reads a step makes under a valuation: as many of a key as it is long,
 an entry's identity being the encoding of its key (`Sparse.index`), and none
-of a captured length, which the read of the reference already gives [OP-15]. -/
-def keyWidths (val : Valuation) : ReadWidths := ⟨fun i => (Sparse.bytes (val i)).length, false⟩
+of a run's length, which the reads of the reference or of the run's selector
+already give [OP-15]. -/
+def keyWidths (val : Valuation) : ReadWidths := ⟨fun i => (Sparse.bytes (val i)).length, some val⟩
 
 /-- The reads of the key a map's subscript names [OP-4]: the binding its
 symbol is captured from, then the bytes the reference there names, in order,
@@ -116,6 +121,19 @@ storage written place `p` names. -/
 def wordRead (ls : List (Loc Ty)) (p : RPlace Ty) (w : Nat) : SAccess Ty :=
   ⟨.read, ls.map (·.extend [.measure w]), false, some (p.extend [.measure w]), none⟩
 
+/-- Whether the last of the steps is the length `len`. -/
+def endsInLength (ss : List (StepR Ty)) : Bool :=
+  match ss.getLast? with
+  | some (.measure w) => w == Layout.len
+  | _ => false
+
+/-- Whether the segment step at index `n` of the written steps reads the run's
+boundaries: as the last step it forms the reference that captures the length,
+and before a closing `len` it forms the run whose length is taken [REF-4,
+OP-15]. An element below a segment reads none. -/
+def boundariesRead (written : List (StepR Ty)) (n : Nat) : Bool :=
+  n + 1 == written.length || (n + 2 == written.length && endsInLength written)
+
 /-- The reads resolving a written place makes, in order: the reference
 variable it reads through, or the atomic statement's binding whose reference
 names the state it is rooted at [SHARE-2], then, step by step, the binding each
@@ -127,7 +145,8 @@ binding of its reference and the bytes it names, as many as `kw` gives
 A segment index or `all` as the last written step is the formation of the
 reference, for OP-4 admits a run selector only there, below its length and
 below a further subscript, and it then reads what determines the length the
-reference captures [REF-4]. `all` reads the element total, and a segment index
+reference captures [REF-4]; a segment index reads the same before a closing
+`len` (`boundariesRead`). `all` reads the element total, and a segment index
 the run's boundaries (`Layout.bounds`), which are one part of the storage: the
 model has no separate word for `s[i].len`, so this part stands for it. Only a
 write of the whole run changes either, as in the specification. No row names these
@@ -153,7 +172,8 @@ def resolveAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace 
     match written[n]? with
     | some (.index t i) => symRead c.body i ++ reads t
     | some (.key i) => keyAccesses kw c.body st i
-    | some (.segment _ i) => symRead c.body i ++ (if last then [wordRead pre base Layout.bounds] else [])
+    | some (.segment _ i) => 
+      symRead c.body i ++ (if boundariesRead written n then [wordRead pre base Layout.bounds] else [])
     | some (.segAll _) => if last then [wordRead pre base Layout.cap] else []
     | some (.range t lo hi) => symRead c.body lo ++ symRead c.body hi ++ reads t
     | some (.page t k) => symRead c.body k ++ [wordRead pre base Layout.len] ++ reads t
@@ -209,13 +229,37 @@ def isCapturedLength (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
       | _ => false
   | _, _ => false
 
+/-- The step that forms the run whose length a written place is, `r[a..b].len`,
+`s[i].len` or `p.pages[k].len`: no storage is at that place, and the values
+captured for the step, with the word its resolution reads, give the length. -/
+def formedRun (p : RPlace Ty) : Option (StepR Ty) :=
+  if endsInLength p.steps then
+    p.steps.dropLast.getLast?.filter fun
+      | .range .. | .segment .. | .page .. => true
+      | _ => false
+  else none
+
+omit [DecidableEq Ty] in
+theorem formedRun_last {p : RPlace Ty} (h : (formedRun p).isSome = true) :
+    p.steps.getLast? = some (.measure Layout.len) := by
+  unfold formedRun at h
+  split at h
+  · rename_i ends
+    unfold endsInLength at ends
+    split at ends
+    · rename_i w last
+      rw [last, beq_iff_eq.mp ends]
+    · cases ends
+  · cases h
+
 /-- Whether a list with the widths `kw` holds no read at `p` itself. -/
 def lengthOmitted (kw : ReadWidths) (c : Ctx Ty) (p : RPlace Ty) : Bool :=
-  !kw.length && isCapturedLength c.tc c.body p
+  kw.length.isSome && (isCapturedLength c.tc c.body p || (formedRun p).isSome)
 
 /-- The read of a written place by value, after those that resolve it: none
-where it is a captured length the list leaves out, for reading a measure reads
-only the storage that holds it [OP-15], here the reference. -/
+where it is a run's length the list leaves out, for reading a measure reads
+only the storage that holds it [OP-15], here the reference or what the run's
+selector reads. -/
 def valueRead (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
   if lengthOmitted kw c p then [] else [⟨.read, resolve st p, false, some p, none⟩]
 
@@ -3179,8 +3223,8 @@ def rowStoreBefore {C P : Type} [Code C P] (code : C) (m : Machine P) (st : Stra
 
 /-- The reads that determine the length a selected run captures [REF-4]: a
 written page step reads the selected owner's length after evaluating its
-index; a segment index that is the last step, and so forms the reference,
-reads the run's boundaries after evaluating its index; and `all` as the last
+index; a segment index that forms the reference or the run a `len` is of
+(`boundariesRead`) reads the run's boundaries after evaluating its index; and `all` as the last
 step reads the element total. Count from the event's first access, including
 the reads to resolve the step's base. A run already held by a reference has no
 such written step and makes no new read. -/
@@ -3193,7 +3237,8 @@ def runLenReads (c : Ctx Ty) (val : Valuation) (s : Store) (act : ActId)
     let word : Option (Nat × Nat) :=
       match written[i]? with
       | some (.page _ k) => some ((symRead c.body k).length, Layout.len)
-      | some (.segment _ k) => if last then some ((symRead c.body k).length, Layout.bounds) else none
+      | some (.segment _ k) =>
+        if boundariesRead written i then some ((symRead c.body k).length, Layout.bounds) else none
       | some (.segAll _) => if last then some (0, Layout.cap) else none
       | _ => none
     if let some (index, w) := word then
@@ -3208,8 +3253,8 @@ operand or an earlier event reads one with the same value. -/
 def runReadsMatch (accs : List Access) (reads : List (Nat × Place)) : Bool :=
   reads.all fun (i, q) => accs[i]?.any fun a => a.kind == .read && a.place == q
 
-/-- Arguments are evaluated in order [GRAM-13, FN-10]. An owned place
-has one access after resolution, a reference only its resolution accesses.
+/-- Arguments are evaluated in order [GRAM-13, FN-10]. An owned place has
+the accesses of its operand, a reference only its resolution accesses.
 A bare reference has no written step and forms no run [REF-1, REF-4]. -/
 def argRunReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId)
     (accs : List Access) (a : AState Ty) (start : Nat) (args : List (Arg Ty)) : Bool := Id.run do
@@ -3217,9 +3262,12 @@ def argRunReadsMatch (c : Ctx Ty) (val : Valuation) (store : Store) (act : ActId
   for arg in args do
     match arg with
     | .own (.lit _) => pure ()
-    | .own (.use p _) | .ref p =>
+    | .own (.use p m) =>
       if !(runLenReads c val store act a n p).any (runReadsMatch accs) then return false
-      n := n + (resolveAccesses (keyWidths val) c a p).length + (match arg with | .own _ => 1 | .ref _ => 0)
+      n := n + (leafAccesses (keyWidths val) c a (.use p m)).length
+    | .ref p =>
+      if !(runLenReads c val store act a n p).any (runReadsMatch accs) then return false
+      n := n + (resolveAccesses (keyWidths val) c a p).length
   return true
 
 /-- Use the call store for argument resolution as in `argsMatch`. An
@@ -3926,11 +3974,22 @@ def leftAt (before : Nat → Option Store) (accs : List Access) (n : Nat) : Opti
   let s ← before (n + 1)
   s.get? a.place
 
-/-- The length a range reference captured: the number of its elements, a
-`u64` [REF-4]. A number that no `u64` holds is no value of the word, so a row
-that reads it is not realized. -/
+/-- The value of a count, a `u64`. A number that no `u64` holds is no value of
+the word, so a row that reads it is not realized. -/
+def countHeld (k : Nat) : Option Held :=
+  if k < 2 ^ 64 then some (.owned (.int 64 false k)) else none
+
+theorem countHeld_bound {k : Nat} {v : Held} (e : countHeld k = some v) :
+    ∃ n : Nat, n < 2 ^ 64 ∧ v = .owned (.int 64 false n) := by
+  unfold countHeld at e
+  split at e
+  · rename_i bound
+    exact ⟨k, bound, (Option.some.inj e).symm⟩
+  · cases e
+
+/-- The length a range reference captured: the number of its elements [REF-4]. -/
 def capturedCount : Held → Option Held
-  | .range _ es _ => if es.length < 2 ^ 64 then some (.owned (.int 64 false es.length)) else none
+  | .range _ es _ => countHeld es.length
   | _ => none
 
 /-- What a use gives of the value its last access found: the value, or where
@@ -3938,50 +3997,60 @@ the access read the reference a captured length is in, that length. -/
 def givenBy (captured : Bool) (h : Option Held) : Option Held :=
   if captured then h.bind capturedCount else h
 
+/-- The length of the run a written place forms (`formedRun`) under a
+valuation: the distance between a range's endpoints, or what the selector
+gives of the word its own resolution reads, a segment's two boundaries or the
+container's length (`RunSelector.extent`) [OP-15, REF-4]. That word is the read
+after those of the storage before the selector and of its index, one of the
+operand's own accesses. -/
+def formedCount (kw : ReadWidths) (val : Valuation) (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store)
+    (accs : List Access) (n : Nat) (p : RPlace Ty) : Option Nat :=
+  let selected := fun (i : Sym) (sel : RunSelector) =>
+    let k := (resolveAccesses kw c st (p.take (p.steps.length - 2))).length + (symRead (Ty := Ty) c.body i).length
+    if k < (leafAccesses kw c st (.use p .bare)).length then
+      (foundAt before accs (n + k)).bind fun v => (sel.extent (val i) v).map fun (lo, hi) => hi - lo
+    else none
+  match formedRun p with
+  | some (.range _ lo hi) => if val lo ≤ val hi then some (val hi - val lo) else none
+  | some (.segment _ i) => selected i .segment
+  | some (.page t i) => selected i (.page (c.tc.pageSize t))
+  | _ => none
+
 /-- The value an operand gives: a literal's own value, and a use's value as
 the step's access to its place found it, the operand's last access [EXEC-5],
-or, for a captured length whose read the list leaves out, the length of the
-range the read of the reference found (`givenBy`).
+or, for a run's length whose read the list leaves out, the length of the
+range the read of the reference found (`givenBy`) or that of the run the
+operand forms (`formedCount`).
 `n` counts the accesses the row made before the operand's, each judged in
 the event's state `st`, as `evAccesses` judges them. -/
 def leafValue (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access) (n : Nat) :
     Leaf Ty → Option Held
   | .lit v => some (.owned v)
   | .use p m =>
-    givenBy (m == .bare && lengthOmitted kw c p) (foundAt before accs (n + (leafAccesses kw c st (.use p m)).length - 1))
+    match kw.length, m == .bare && (formedRun p).isSome with
+    | some val, true => (formedCount kw val c st before accs n p).bind countHeld
+    | _, _ =>
+      givenBy (m == .bare && lengthOmitted kw c p) (foundAt before accs (n + (leafAccesses kw c st (.use p m)).length - 1))
 
 omit [DecidableEq Ty] in
 theorem capturedCount_bound {h v : Held} (e : capturedCount h = some v) :
     ∃ n : Nat, n < 2 ^ 64 ∧ v = .owned (.int 64 false n) := by
   cases h with
-  | range base es ks =>
-    have e : (if es.length < 2 ^ 64 then some (Held.owned (.int 64 false es.length)) else none) = some v := e
-    split at e
-    · rename_i bound
-      exact ⟨_, bound, (Option.some.inj e).symm⟩
-    · cases e
+  | range base es ks => exact countHeld_bound (k := es.length) e
   | _ => cases e
 
 omit [DecidableEq Ty] in
-theorem capturedCount_some {h v : Held} (e : capturedCount h = some v) : ∃ n, v = .owned (.int 64 false n) := by
-  obtain ⟨n, _, eq⟩ := capturedCount_bound e
-  exact ⟨n, eq⟩
-
-omit [DecidableEq Ty] in
 /-- A use makes the access at its place after those that resolve it, and gives
-what that access found; or it is a captured length the list leaves out, which
-the one read of the reference gives. -/
+what that access found; or it is a run's length the list leaves out, whose
+value is a `u64`. -/
 theorem leaf_split (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) (m : Spell) :
     (∃ kind, kind = (match m with | .bare => AccessKind.read | .move => .consume) ∧
       leafAccesses kw c st (.use p m) = resolveAccesses kw c st p ++ [⟨kind, resolve st p, false, some p, none⟩] ∧
       ∀ before accs n, leafValue kw c st before accs n (.use p m) =
         foundAt before accs (n + (resolveAccesses kw c st p).length)) ∨
-    (m = .bare ∧ leafAccesses kw c st (.use p m) = resolveAccesses kw c st p ∧
-      p.steps.getLast? = some (.measure Layout.len) ∧
-      (∃ r, resolveAccesses kw c st p = [⟨.read, [bindingLoc r], false, none, none⟩]) ∧
-      ∀ before accs n, leafValue kw c st before accs n (.use p m) = (foundAt before accs n).bind capturedCount) := by
-  have use : ∀ before accs n, leafValue kw c st before accs n (.use p m) = givenBy (m == .bare && lengthOmitted kw c p)
-      (foundAt before accs (n + (leafAccesses kw c st (.use p m)).length - 1)) := fun _ _ _ => rfl
+    (m = .bare ∧ (∀ sa ∈ leafAccesses kw c st (.use p m), sa.kind = .read) ∧
+      ∀ before accs n v, leafValue kw c st before accs n (.use p m) = some v →
+        p.steps.getLast? = some (.measure Layout.len) ∧ ∃ k : Nat, k < 2 ^ 64 ∧ v = .owned (.int 64 false k)) := by
   have made {kind : AccessKind}
       (eq : leafAccesses kw c st (.use p m) = resolveAccesses kw c st p ++ [⟨kind, resolve st p, false, some p, none⟩])
       (off : (m == .bare && lengthOmitted kw c p) = false) (before : Nat → Option Store) (accs : List Access) (n : Nat) :
@@ -3989,8 +4058,13 @@ theorem leaf_split (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace T
     have len : n + (leafAccesses kw c st (.use p m)).length - 1 = n + (resolveAccesses kw c st p).length := by
       rw [eq, List.length_append, List.length_singleton]
       omega
-    rw [use, off, len]
-    rfl
+    simp only [leafValue]
+    split
+    · rename_i widths formed
+      simp only [Bool.and_eq_true] at formed
+      simp [lengthOmitted, widths, formed.1, formed.2] at off
+    · rw [off, len]
+      rfl
   cases m with
   | move => exact .inl ⟨.consume, rfl, rfl, made rfl rfl⟩
   | bare =>
@@ -4003,20 +4077,71 @@ theorem leaf_split (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace T
     | true =>
       have eq : leafAccesses kw c st (.use p .bare) = resolveAccesses kw c st p := by
         simp [leafAccesses, valueRead, omitted]
-      obtain ⟨last, r, one⟩ := captured_resolve (kw := kw) (st := st) (Bool.and_eq_true_iff.mp omitted).2
-      refine .inr ⟨rfl, eq, last, ⟨r, one⟩, fun before accs n => ?_⟩
-      rw [use, omitted, eq, one]
-      rfl
+      have last : p.steps.getLast? = some (.measure Layout.len) := by
+        rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp omitted).2 with captured | formed
+        · exact (captured_resolve (kw := kw) (st := st) captured).1
+        · exact formedRun_last formed
+      refine .inr ⟨rfl, fun sa h => resolveAccesses_read (eq ▸ h), fun before accs n v gives => ⟨last, ?_⟩⟩
+      simp only [leafValue] at gives
+      split at gives
+      · obtain ⟨_, _, counted⟩ := Option.bind_eq_some_iff.mp gives
+        exact countHeld_bound counted
+      · simp only [omitted, givenBy, beq_self_eq_true, Bool.and_self, ↓reduceIte] at gives
+        obtain ⟨_, _, counted⟩ := Option.bind_eq_some_iff.mp gives
+        exact capturedCount_bound counted
 
 omit [DecidableEq Ty] in
-/-- A use makes an access. -/
-theorem leaf_pos (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) (m : Spell) :
+/-- A use that is no length of a run it forms makes an access. Such a length
+makes none where its base is a binding's own value and its range is written
+with literals. -/
+theorem leaf_pos {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {m : Spell}
+    (other : m = .bare → kw.length.isSome = true → (formedRun p).isSome = false) :
     0 < (leafAccesses kw c st (.use p m)).length := by
-  rcases leaf_split kw c st p m with ⟨_, _, eq, _⟩ | ⟨_, eq, _, ⟨_, one⟩, _⟩
-  · rw [eq, List.length_append, List.length_singleton]
-    omega
-  · rw [eq, one]
-    exact Nat.zero_lt_one
+  cases m with
+  | move => simp [leafAccesses]
+  | bare =>
+    cases omitted : lengthOmitted kw c p with
+    | false => simp [leafAccesses, valueRead, omitted]
+    | true =>
+      obtain ⟨widths, lengths⟩ := Bool.and_eq_true_iff.mp omitted
+      rw [other rfl widths, Bool.or_false] at lengths
+      obtain ⟨_, _, one⟩ := captured_resolve (kw := kw) (st := st) lengths
+      simp [leafAccesses, one]
+
+omit [DecidableEq Ty] in
+/-- The value an operand gives depends on what its own accesses found alone. -/
+theorem leafValue_found {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {b₁ b₂ : Nat → Option Store}
+    {accs₁ accs₂ : List Access} {n : Nat} {l : Leaf Ty}
+    (h : ∀ i, i < n + (leafAccesses kw c st l).length → foundAt b₁ accs₁ i = foundAt b₂ accs₂ i) :
+    leafValue kw c st b₁ accs₁ n l = leafValue kw c st b₂ accs₂ n l := by
+  cases l with
+  | lit v => rfl
+  | use p m =>
+    simp only [leafValue]
+    split
+    · rename_i formed
+      obtain rfl : m = .bare := beq_iff_eq.mp (Bool.and_eq_true_iff.mp formed).1
+      refine congrArg (·.bind countHeld) ?_
+      have selected : ∀ (k : Nat) (f : Held → Option Nat),
+          (if k < (leafAccesses kw c st (.use p .bare)).length then (foundAt b₁ accs₁ (n + k)).bind f else none) =
+            if k < (leafAccesses kw c st (.use p .bare)).length then (foundAt b₂ accs₂ (n + k)).bind f else none := by
+        intro k f
+        split
+        · rw [h _ (by omega)]
+        · rfl
+      unfold formedCount
+      dsimp only
+      cases formedRun p with
+      | none => rfl
+      | some s => cases s <;> first | rfl | exact selected _ _
+    · rename_i off
+      have pos : 0 < (leafAccesses kw c st (.use p m)).length := leaf_pos fun bare widths => by
+        subst bare
+        obtain ⟨val, widths⟩ := Option.isSome_iff_exists.mp widths
+        cases formed : (formedRun p).isSome with
+        | false => rfl
+        | true => exact (off val widths (by simp [formed])).elim
+      rw [h _ (by omega)]
 
 /-- The values a source's operands give, in order (`leafValue`). -/
 def leafValues (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (before : Nat → Option Store) (accs : List Access) :

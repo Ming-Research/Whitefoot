@@ -532,11 +532,9 @@ theorem assign_goes {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.assign
               obtain ⟨_, _, _, _, prim⟩ := entry_shape entry
               rw [(law d).word_primitive] at prim
               cases prim
-            rcases leaf_split d.widths d.context (d.after pre) q m with ⟨kind, _, own, value⟩ | ⟨_, _, last, _, value⟩
+            rcases leaf_split d.widths d.context (d.after pre) q m with ⟨kind, _, own, value⟩ | ⟨_, _, value⟩
             rotate_left
-            · rw [value] at gives
-              obtain ⟨_, _, counted⟩ := Option.bind_eq_some_iff.mp gives
-              obtain ⟨_, rfl⟩ := capturedCount_some counted
+            · obtain ⟨last, _, _, rfl⟩ := value _ _ _ _ gives
               exact ⟨_, rfl, fun entry => (unmeasured last entry).elim⟩
             have length : (leafAccesses d.widths d.context (d.after pre) (.use q m)).length =
                 (resolveAccesses d.widths d.context (d.after pre) q).length + 1 := by

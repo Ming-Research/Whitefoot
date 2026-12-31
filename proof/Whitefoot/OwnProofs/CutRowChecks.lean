@@ -225,7 +225,7 @@ theorem evWrites_agree {accs : List Access} (h : foundAt b1 accs = foundAt b2 ac
     evWrites kw c st b1 accs k n e = evWrites kw c st b2 accs k n e := by
   have leaf : ∀ n l, leafValue kw c st b1 accs n l = leafValue kw c st b2 accs n l := by
     intro n l
-    cases l <;> simp only [leafValue, h]
+    exact leafValue_found fun i _ => by rw [h]
   have leaves : ∀ (ls : List (Leaf Ty)) n, leafValues kw c st b1 accs n ls = leafValues kw c st b2 accs n ls := by
     intro ls
     induction ls with
@@ -263,13 +263,10 @@ theorem matches_of {P : Type} {ctl : Control P} {accs : List Access} {more : Lis
           omega
         simp only [show decide (accs.length < n + (leafAccesses kw c st l).length) = false by
           simp only [decide_eq_false_iff_not]; omega, Bool.false_or] at one
-        cases l with
-        | lit x => exact one
-        | use p md =>
-          have pos := leaf_pos kw c st p md
-          simp only [variantHeld, leafValue, foundAt] at one ⊢
-          rw [← h _ (by omega)]
-          exact one
+        have same : leafValue kw c st b1 accs n l = leafValue kw c st b2 accs n l :=
+          leafValue_found fun i lt => by simp only [foundAt, h i (by omega)]
+        simp only [variantHeld, same] at one ⊢
+        exact one
       | _ => rfl
     · refine writes_of _ n _ (RowWrites.evWrites_length c st b2 accs k n e) fun i sa hi hk => ?_
       have lt := (List.getElem?_eq_some_iff.mp hi).1

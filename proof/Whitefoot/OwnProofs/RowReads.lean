@@ -1000,16 +1000,13 @@ theorem Here.use_step (H : Here d pre e post s prior) {a : AState Ty} {u : Store
       | false => rfl
       | true => simp [accessRejection, placeRejection, h] at accept
     rcases leaf_split d.widths d.context (d.captures pre).input p m with
-      ⟨kind, hkind, eq, value⟩ | ⟨rfl, eq, last, _, value⟩
+      ⟨kind, hkind, eq, value⟩ | ⟨rfl, reads, value⟩
     rotate_left
-    · -- a captured length: the reference is read, and nothing after it
+    · -- a run's length: what resolves the place is read, and nothing after it
       have state : (useLeaf d.context a (.use p .bare)).1 = a := by simp only [useLeaf]; split <;> rfl
-      rw [eq] at inside ⊢
-      refine ⟨u, by rw [state]; exact M, H.reads_keep _ left right (RowEditEvents.allRead_resolveAccesses _ _ p) inside at',
+      refine ⟨u, by rw [state]; exact M, H.reads_keep _ left right reads inside at',
         fun v h => (by cases h), fun w t hw typed => ?_⟩
-      rw [value] at hw
-      obtain ⟨_, _, counted⟩ := Option.bind_eq_some_iff.mp hw
-      obtain ⟨n, bound, rfl⟩ := capturedCount_bound counted
+      obtain ⟨last, n, bound, rfl⟩ := value _ _ _ _ hw
       obtain rfl := measure_ty last (beq_iff_eq.mp typed)
       exact ⟨_, 1, rfl, number_fits (RowEditAccess.lawful d) bound _⟩
     obtain ⟨sa, hsa⟩ : ∃ sa : SAccess Ty, sa = ⟨kind, resolve (d.captures pre).input p, false, some p, none⟩ := ⟨_, rfl⟩

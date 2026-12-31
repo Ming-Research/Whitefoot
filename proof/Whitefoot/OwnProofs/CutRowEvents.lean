@@ -157,13 +157,11 @@ theorem leaf_owned {n : Nat} {l : Leaf Ty} (h : Found before accs n (leafAccesse
     cases hv
     rfl
   | use p m =>
-    rcases leaf_split kw c st p m with ⟨kind, _, eq, value⟩ | ⟨_, _, _, _, value⟩
+    rcases leaf_split kw c st p m with ⟨kind, _, eq, value⟩ | ⟨_, _, value⟩
     · rw [value] at hv
       rw [eq] at h
       exact h (resolveAccesses kw c st p).length ⟨kind, resolve st p, false, some p, none⟩ (by simp) (.inl rfl) v hv
-    · rw [value] at hv
-      obtain ⟨_, _, count⟩ := Option.bind_eq_some_iff.mp hv
-      obtain ⟨_, rfl⟩ := capturedCount_some count
+    · obtain ⟨_, _, _, rfl⟩ := value _ _ _ _ hv
       rfl
 
 omit [DecidableEq Ty] in
