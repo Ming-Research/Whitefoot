@@ -509,8 +509,10 @@ theorem Reading.from_contributed (F : Reading prog c r env ms p t n s x a) {j : 
     show m ≤ (X.path.steps.take _).length
     rw [List.length_take]
     omega)
-  rw [up_to_cut _ leA, ← eq, same] at here
-  exact here
+  rw [up_to_cut _ leA, same] at here
+  have aligned := F.all.paths.projection gn gf gb k at₀.fn at₀.body (ms q) g at₀.site X mem _ root m leA
+  rw [← eq] at aligned
+  exact aligned.during here
 
 /-- The substituted entry chosen while climbing a real function call.
 Keep the declared steps and the actual argument before node projection. -/
