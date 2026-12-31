@@ -1608,16 +1608,15 @@ sub answer {
     delete @ENV{qw(GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_PREFIX)};
     @ENV{qw(GIT_NO_LAZY_FETCH GIT_OPTIONAL_LOCKS GIT_NO_REPLACE_OBJECTS)} = (1, 0, 1);
     delete $ENV{GIT_DIR};
-    my ($directory) = eval { git_lines('-C', $request->{repository}, 'rev-parse', '--absolute-git-dir') };
+    my ($directory, $shallow) = eval { git_lines('-C', $request->{repository}, 'rev-parse', '--absolute-git-dir', '--is-shallow-repository') };
     $lacks->('history', 'the repository could not be read') unless defined $directory;
     $ENV{GIT_DIR} = $directory;
     eval {
-        my ($shallow) = git_lines('rev-parse', '--is-shallow-repository');
         die "the history is shallow\n" if $shallow ne 'false';
         # Such a clone lacks directories, and a commit without proof/ looks the same.
         my @filters = split /\n/, qx(git config --get-regexp '^remote\\..*\\.partialclonefilter\$');
         die "the repository lacks directories\n" if grep { / (?:tree|sparse|combine):/ } @filters;
-        git_lines('rev-list', '--count', $_, '--') for $commit, $main;
+        git_lines('rev-list', '--count', $commit, $main, '--');
         1;
     } or $lacks->('history', "the history of the commits could not be read: $@" =~ s/\n\z//r);
     my ($tree) = eval { git_lines('rev-parse', '--verify', '--quiet', "$commit:proof") };

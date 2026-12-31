@@ -1318,7 +1318,7 @@ entries() {
 }
 # expect_start CASE USE "KEPT KEY ...": the choice, with each tree by its name.
 expect_start() {
-    local got
+    local got wanted
     rm -f "$work/start-output"
     GITHUB_OUTPUT=$work/start-output GITHUB_REPOSITORY=o/r GITHUB_REF=refs/heads/try FAKE_GH_ENTRIES=$work/entries \
         perl "$sources" select Linux-cfg "$2" > "$work/start.txt" 2>&1 || fail "$1: the choice failed: $(cat "$work/start.txt")"
@@ -1339,21 +1339,25 @@ expect_start() {
         edit_request 'del(.caches.pages) | .caches.error = "HTTP 503"'
     fi
     estimated
-    if [ -n "${FAKE_GH_STATUS:-}" ] || [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+    if [ -n "${FAKE_GH_STATUS:-}" ] || [ -e .git/shallow ]; then
         expect_answer "$1" '.state == "unknown" and .candidates == [] and .modules == null'
         return
     fi
-    got=$(jq -r '[.candidates[].key] | join(" ")' "$work/answer.json" | sed 's/Linux--/Linux-cfg-/g' | sed -f "$work/names")
-    [ "$got" = "$(cut -s -d' ' -f2- <<< "$3")" ] || fail "$1: the estimate chose '$got', not '$3'"
-    got=$(jq -r '.candidates[0].work_seconds // empty | round' "$work/answer.json")
-    [ "$got" = "$(sed -n '/^cost<</{n;p;}' "$work/start-output")" ] || fail "$1: the estimate's work is '$got'"
+    # The keys and then the work of the first, as `select` gave them.
+    wanted="${3#"${3%% *}"} |$got"
+    got=$(jq -r '([.candidates[].key | " " + sub("Linux--"; "Linux-cfg-")] | join("")) + " |"
+        + (.candidates[0].work_seconds | if . == null then "" else round | tostring end)' "$work/answer.json" | sed -f "$work/names")
+    [ "$got" = "$wanted" ] || fail "$1: the estimate chose '$got', not '$wanted'"
 }
 # request USE OUT: what a check of HEAD would be estimated from, with the entries of
 # $work/entries and the kept timings. The model names no toolchain, so the
 # configuration in its keys is empty.
 request() {
-    jq -n --arg use "$1" --arg repository "$PWD" --arg commit "$(git rev-parse HEAD)" \
-        --arg main "$(git rev-parse --verify --quiet refs/remotes/origin/main || git rev-parse HEAD)" --arg base "$(git rev-list --max-parents=0 HEAD | tail -n 1)" \
+    local head main base
+    head=$(git rev-parse HEAD)
+    main=$(git rev-parse --verify --quiet refs/remotes/origin/main) || main=$head
+    base=$(git rev-list --max-parents=0 HEAD)
+    jq -n --arg use "$1" --arg repository "$PWD" --arg commit "$head" --arg main "$main" --arg base "${base##*$'\n'}" \
         --slurpfile entries "$work/entries" '
         def page($prefix): [$entries[0] | to_entries[] | {id: .key} + .value | .key |= sub("Linux-cfg-"; "Linux--") | select(.key | startswith($prefix))]
             | [{total_count: length, actions_caches: .}];
@@ -1367,16 +1371,21 @@ edit_request() {
     jq "$@" "$work/request.json" > "$work/edited.json"
     mv "$work/edited.json" "$work/request.json"
 }
-# The estimate may run neither `gh` nor a Git command that fetches.
+# The estimate may run neither `gh` nor a Git command that fetches. Git names in
+# the trace each command that it or the estimate starts.
 mkdir "$work/offline"
 printf '#!/bin/sh\necho "$0 $*" >> "%s"\nexit 1\n' "$work/asked" > "$work/offline/gh"
-printf '#!/bin/sh\ncase " $* " in *" fetch "* | *" clone "* | *" pull "* | *" ls-remote "*) echo "$0 $*" >> "%s"; exit 1 ;; esac\nexec "%s" "$@"\n' \
-    "$work/asked" "$(command -v git)" > "$work/offline/git"
-chmod +x "$work/offline/gh" "$work/offline/git"
+chmod +x "$work/offline/gh"
+asks_nothing() {
+    [ ! -e "$work/asked" ] && ! grep -Eq 'git (.* )?(fetch|fetch-pack|clone|pull|ls-remote|remote-[a-z]+)( |$)' "$work/git-trace"
+}
+echo 'trace: built-in: git -C there fetch origin' > "$work/git-trace"
+! asks_nothing || fail 'a fetch in the trace was not told'
 estimated() {
-    PATH=$work/offline:$PATH perl "$sources" estimate "$work/request.json" > "$work/answer.json" 2> "$work/answer.txt" \
+    : > "$work/git-trace"
+    GIT_TRACE=$work/git-trace PATH=$work/offline:$PATH perl "$sources" estimate "$work/request.json" > "$work/answer.json" 2> "$work/answer.txt" \
         || fail "the estimate failed: $(cat "$work/answer.txt")"
-    [ ! -e "$work/asked" ] || fail "the estimate asked for more than it was given: $(cat "$work/asked")"
+    asks_nothing || fail "the estimate asked for more than it was given: $(cat "$work/git-trace")"
 }
 # expect_answer CASE FILTER: the answer meets the filter.
 expect_answer() {
@@ -1545,6 +1554,7 @@ estimate_cases() {
         and .start.build == "passed" and .uncounted == 0 and .timings.known == 0 and .missing == []
         and (.uncertain | index("importers_may_stay")) == null
         and .division.one_machine == "the commit\u0027s check cannot build a part"'
+    grep -q rev-list "$work/git-trace" || fail 'the trace names no command of the estimate'
     [ "$(jq -r .rules "$work/answer.json")" = "$(git hash-object "$sources")" ] || fail 'the answer does not name its script'
     entries fast:head:9 formal:main1
     request fast "$work/request.json"
