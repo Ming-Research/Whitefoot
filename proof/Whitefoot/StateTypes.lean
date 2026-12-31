@@ -166,11 +166,10 @@ theorem typedTrees_cases {s e : Tree} (h : e ∈ typedTrees s) :
   obtain ⟨a, ha, found⟩ := List.mem_filterMap.1 h
   unfold runBaseBorrow at found
   split at found
-  · next p eq =>
+  · next p =>
     split at found
     · next ok =>
       simp only [Bool.and_eq_true, beq_iff_eq, Option.isNone_iff_eq_none] at ok
-      rw [eq] at ha
       exact .inr ⟨p, (Option.some.inj found).symm, ok.1.1, ok.2, List.mem_append_right _ ha⟩
     · cases found
   · cases found
