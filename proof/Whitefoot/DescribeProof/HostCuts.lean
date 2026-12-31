@@ -361,7 +361,7 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (history : DescribedSoFar (R := R) src env start received m prior)
     (sub : (made :: earlier) <:+ prior)
-    (ready : Ready made s g) (reach : ParametersReachAtRows)
+    (ready : Ready made s g) (frames : FramesAgree) (reach : ParametersReachStorage)
     (filled : EveryDescribed ThroughWritesFilled)
     (cuts : ∀ fn ∈ (R.source src).fns, ∀ body : Body R.BodyTy, FnRow R w src fn body →
       RunCuts R src s g.readAct fn.name body.row (knownOf R src fn) (UsedIn R src fn.name) (made :: earlier))
@@ -449,7 +449,7 @@ theorem formal_source_at_host (h : DescribePremises w permits src env start rece
     have runs := h.runsAt free (newest_reached so.execution)
     obtain ⟨i, j, b, f, view, n, o, node⟩ :=
       OwnWriteApart.nodeRow_of runs (h.rowsApart free so.inOrder) ready
-    obtain ⟨_, reaches⟩ := reach R w permits src env start received h free made earlier so s g ready
+    obtain ⟨_, reaches⟩ := reach frames R w permits src env start received h free made earlier so s g ready
       i j node.node b f view n o node.code node.view
     have entry := reaches.entered _ _ _ _ edge root d c formal cap
     rw [param, entry] at selected

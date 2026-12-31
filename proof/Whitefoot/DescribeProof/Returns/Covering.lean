@@ -87,32 +87,6 @@ theorem covering_root (K : RowFacts R w permits src env entryStart received m pr
 
 /-- The views of chapters 7 and 9 at a call, on the edge that leads to where its
 arguments are evaluated. -/
-theorem facts_at_call_of_reach {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
-    {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
-    {c : Control SourcePt} {st : State (R.setting src)} {inputs args : SValuation → Prop}
-    {a1 : ArrivalAt (R.setting src)} {q : SPt}
-    (h : DescribePremises w permits src env entryStart received)
-    (reach : ParametersReachAtRows) (covered : StepStaysCovered)
-    (free : RaceFreeRuns (R.started src entryStart received) env)
-    (so : DescribedSoFar (R := R) src env entryStart received m prior)
-    (row : CallRow R src prior s f.readAct made earlier g strand store events c)
-    (atArgs : ArgumentsAt R src made earlier s g q before info after st inputs a1 args) :
-    EntryRecords.OutsideRefs (R.reading src made earlier s g).entry g.readAct ∧
-      OnEdge R src made earlier s g [] (st.applyAll before) a1 args ∧
-      ∃ i j body fn b n o rt, RowFacts R w permits src env entryStart received made earlier s g i j body fn b n o rt := by
-  have soMade := soFar_before so row.before
-  have runs := h.runsAt free (newest_reached soMade.execution)
-  have noTail := EntryRows.noTransfer_before (h.lands free soMade.execution) covered soMade
-  obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of runs (h.rowsApart free soMade.inOrder) row.ready
-  obtain ⟨rt, reaches⟩ := reach R w permits src env entryStart received h free made earlier soMade s g row.ready
-    i j node.node body fn b n o node.code node.view
-  exact ⟨EntryRecords.reading_outside runs.toLandsAt noTail soMade.execution row.ready,
-    ⟨st, R.reading src made earlier s g, before, [], inputs,
-      by simpa using (call_formed h.accepts h.reads atArgs.into atArgs.state).2, rfl,
-      .point st inputs atArgs.state ⟨_, atArgs.traced, .inl rfl⟩, atArgs.taken⟩,
-    i, j, body, fn, b, n, o, rt, runs, (h.tries free).attempts,
-      runsKnown covered acceptedCodeFormed h.static, node, reaches⟩
-
 theorem facts_at_call {made : Machine SourcePt} {earlier : List (Machine SourcePt)}
     {g : Frame SourcePt} {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
     {c : Control SourcePt} {st : State (R.setting src)} {inputs args : SValuation → Prop}
@@ -125,8 +99,19 @@ theorem facts_at_call {made : Machine SourcePt} {earlier : List (Machine SourceP
     (atArgs : ArgumentsAt R src made earlier s g q before info after st inputs a1 args) :
     EntryRecords.OutsideRefs (R.reading src made earlier s g).entry g.readAct ∧
       OnEdge R src made earlier s g [] (st.applyAll before) a1 args ∧
-      ∃ i j body fn b n o rt, RowFacts R w permits src env entryStart received made earlier s g i j body fn b n o rt :=
-  facts_at_call_of_reach h (reach frames) covered free so row atArgs
+      ∃ i j body fn b n o rt, RowFacts R w permits src env entryStart received made earlier s g i j body fn b n o rt := by
+  have soMade := soFar_before so row.before
+  have runs := h.runsAt free (newest_reached soMade.execution)
+  have noTail := EntryRows.noTransfer_before (h.lands free soMade.execution) covered soMade
+  obtain ⟨i, j, body, fn, b, n, o, node⟩ := nodeRow_of runs (h.rowsApart free soMade.inOrder) row.ready
+  obtain ⟨rt, reaches⟩ := reach frames R w permits src env entryStart received h free made earlier soMade s g row.ready
+    i j node.node body fn b n o node.code node.view
+  exact ⟨EntryRecords.reading_outside runs.toLandsAt noTail soMade.execution row.ready,
+    ⟨st, R.reading src made earlier s g, before, [], inputs,
+      by simpa using (call_formed h.accepts h.reads atArgs.into atArgs.state).2, rfl,
+      .point st inputs atArgs.state ⟨_, atArgs.traced, .inl rfl⟩, atArgs.taken⟩,
+    i, j, body, fn, b, n, o, rt, runs, (h.tries free).attempts,
+      runsKnown covered acceptedCodeFormed h.static, node, reaches⟩
 
 /-- Specialize to the prefix that led to the argument evaluation. -/
 theorem covering_at_call {made : Machine SourcePt} {earlier : List (Machine SourcePt)}

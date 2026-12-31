@@ -138,8 +138,8 @@ structure ParametersReach (R : Reader) (w : Witness R) (src : SourceProgram) (m 
 far are described, under one typing of the store's roots. The frames agree with
 chapter 7's analysis (`FramesAgree`), and part L4's proofs relate the values the two
 chapters and the state give a position. -/
-def ParametersReachAtRows : Prop :=
-  ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
+def ParametersReachStorage : Prop :=
+  FramesAgree → ∀ (R : Reader) (w : Witness R) (permits : HostPermits) (src : SourceProgram) (env : Env)
     (start : EntryStart) (received : start.Formed),
     DescribePremises w permits src env start received → RaceFreeRuns (R.started src start received) env →
       ∀ (m : Machine SourcePt) (prior : List (Machine SourcePt)), DescribedSoFar (R := R) src env start received m prior →
@@ -147,9 +147,6 @@ def ParametersReachAtRows : Prop :=
           ∀ body fn b n o, (R.bodies src)[i]? = some body →
             viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o) →
               ∃ rt, ParametersReach R w src m prior s f body fn b n o rt
-
-/-- Part L4 supplies reach for all these rows once the frames agree. -/
-def ParametersReachStorage : Prop := FramesAgree → ParametersReachAtRows
 
 /-- At the actual prefix of either transfer of a row, a valid held
 reference with known places selects one target. Its condition names

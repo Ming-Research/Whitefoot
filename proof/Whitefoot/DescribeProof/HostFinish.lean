@@ -509,7 +509,7 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
     (source : e.src = g.point) (called : e.call = some c)
     (closed : (R.symbolic src).opens (PointReading.statement g.point) = [])
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
-    (reachRows : ParametersReachAtRows) (led : EveryDescribed CallLed)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (led : EveryDescribed CallLed)
     (selects : EveryDescribed SelectsReferences)
     {sig : EntrySig (R.setting src)} {ty : (R.setting src).Ty} {written : List (R.setting src).Ty}
     {target : CallTarget} {d : DeclaredFn (R.setting src)} {names : List String}
@@ -573,7 +573,7 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
       HostWriteSources (R := R) (src := src) st e.acts (R.reading src made earlier s g) inputs c.info a1 out params := by
     intro nonempty
     obtain ⟨writeInputs, roots⟩ := sources nonempty params initial targets passed
-    refine host_sources_of h covered free so row at_ reachRows writeInputs returned ?_
+    refine host_sources_of h covered free so row at_ frames reach writeInputs returned ?_
     intro state u hu cover arg mem region listed x actual t only formal isFormal noRoot noField
     by_cases empty : heldPlaces arg.held = []
     · right
@@ -597,7 +597,7 @@ theorem written_delivery {R : Reader} {src : SourceProgram} {env : Env} {start :
     obtain rfl := CallArg.ref.inj (Option.some.inj (atSite.symm.trans atSite'))
     obtain rfl := Option.some.inj (held.symm.trans held')
     exact .inl (under path inside l resolved holds formal start)
-  have kept := written_kept h covered free reachRows led selects so apart ready arrives row at_ five
+  have kept := written_kept h covered free frames reach led selects so apart ready arrives row at_ five
     given ended first puts kind agree callee contract ctx passed fit captures selected returned checked result
       resolve
   have point : e.dst = f.point := dst.trans (congrArg Frame.point frame).symm

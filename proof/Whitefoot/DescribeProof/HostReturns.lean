@@ -186,7 +186,7 @@ theorem host_call_described (h : DescribePremises w permits src env start receiv
     (known : CodeKnown R src) (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (writesBack : HostCallWritesBack R src env start m prior)
     (apart : CallWriteApart R src env start m prior) (reads : ReadsThere R src m prior)
-    (reachRows : ParametersReachAtRows) (led : EveryDescribed CallLed)
+    (frames : FramesAgree) (reach : ParametersReachStorage) (led : EveryDescribed CallLed)
     (selects : EveryDescribed SelectsReferences)
     (versions : ∀ s act made earlier g strand store events fn args waits dest writes next,
       CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next) →
@@ -205,9 +205,9 @@ theorem host_call_described (h : DescribePremises w permits src env start receiv
   obtain ⟨clauses, parameters⟩ :=
     h.hostRead.declared g.point.fn offset target found fn listed kind sig ty written declared d symbolic
   have before := soFar_before so row.before
-  have reach := newest_reached before.execution
+  have current := newest_reached before.execution
   refine written_delivery h covered free so known accepted writesBack apart reads ready arrives row at_ given dst here
-    landed live source called closed parts reachRows led selects kind declared agree callee contract ctx type clauses
+    landed live source called closed parts frames reach led selects kind declared agree callee contract ctx type clauses
     ?_ ?_ ?_
   · intro r run rm rs rf rst rstore rev ctl hc
     subst rm rs rf rst rstore rev
@@ -223,11 +223,11 @@ theorem host_call_described (h : DescribePremises w permits src env start receiv
       (InPlaceCalls.continuation_given h.accepts h.reads at_.into five).2 at_.state
     have order := parameter_modes agree.formed (by rw [ctx]; exact agree.types) good ret
     obtain ⟨tyOf, o, cells, regions, operands⟩ := h.hostRead.interpreted free made s strand g before.inOrder
-      ⟨reach, alive, row.running, pending, mode, rest⟩ store events fn args waits dest writes next row.row
+      ⟨current, alive, row.running, pending, mode, rest⟩ store events fn args waits dest writes next row.row
       sig ty written declared fn' i f' b site node call named actual lookup params order owned selections.operands captures
     refine ⟨tyOf, o, ?_, regions, operands⟩
     rw [cells]
-    exact CountRows.cells_lawful ((h.runsAt free reach).owned).1
+    exact CountRows.cells_lawful ((h.runsAt free current).owned).1
   · intro _ params args_ _ _
     refine ⟨fun v hv cov a mem region written_ x actual t' only indirect => ⟨?_, fun _ _ => ?_⟩, ?_⟩
     · exact names _ _ _ _ _ _ _ _ _ _ _ _ _ _ row _ _ _ _ _ _ _ _ at_ params args_ v hv cov a mem region written_ x
@@ -249,7 +249,7 @@ theorem hostCallsDescribed_of (referents : ReferentsTyped)
             HostReferencesFormed w src env start received prior ∧ HostNamesStart R src prior ∧
               HostTargetsReached w src prior) :
     HostCallsDescribed := by
-  intro _ back led reach writes covered formed typed others rows ways references reads R w permits src env start
+  intro _ back led frames reach writes covered formed typed others rows ways references reads R w permits src env start
     received h free m prior so
   obtain ⟨operands, names, reached⟩ := given R w permits src env start received h free m prior so
   exact host_call_described h covered formed free so (codeKnown covered formed startedCallsPrecede h.static)
@@ -257,7 +257,7 @@ theorem hostCallsDescribed_of (referents : ReferentsTyped)
     (back writes covered formed typed others rows ways references reads R w permits src env start received h free m
       prior so)
     (writes covered formed typed others rows ways references reads R w permits src env start received h free m prior so)
-    (reads covered formed R w permits src env start received h free m prior so) reach led
+    (reads covered formed R w permits src env start received h free m prior so) frames reach led
     (references covered formed ways)
     (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ row => host_version_inputs covered typed ways references referents entries
       headers calls ended filled h free so row)

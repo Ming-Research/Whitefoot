@@ -109,7 +109,7 @@ theorem partial_of_ordinary {R : Reader} {src : SourceProgram} {w : Witness R} {
     (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (reach : ParametersReachAtRows)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
     {g : SourceFn} {body : Body R.BodyTy}
     (S : ReferentVersions.RowStart (knownOf R src g) body b.g.readAct b.state b.a1)
@@ -130,7 +130,7 @@ theorem partial_of_ordinary {R : Reader} {src : SourceProgram} {w : Witness R} {
     PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
   rintro r ver mem d formal ⟨z, listed⟩ p c ty parts different _ part seen loc physical missed
   obtain ⟨one, rooted⟩ := b.observation_roots h
-  obtain ⟨e, member, cat, param, under⟩ := b.observation_writer h covered free so reach given cover
+  obtain ⟨e, member, cat, param, under⟩ := b.observation_writer h covered free so frames reach given cover
     (g := g) S selected listed formal
   obtain ⟨ver', _, held, root, _, captured, agree⟩ := history r d formal
   have same := Option.some.inj (root.symm.trans (one.listed_ver mem))

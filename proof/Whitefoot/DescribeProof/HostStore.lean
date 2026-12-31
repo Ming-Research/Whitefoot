@@ -197,7 +197,7 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
     {q : SPt} {pre post : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     {st : State (R.setting src)} {inputs out : SValuation → Prop} {a1 : ArrivalAt (R.setting src)}
     (at_ : ArgumentsAt R src made earlier s g q pre info post st inputs a1 out)
-    (reach : ParametersReachAtRows)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
     {params : List (RootEntry (R.setting src).toRelSetting)}
     (sources : HostWriteInputs w src made earlier s g st pre inputs info a1 out params)
     (returned : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll pre) a1 v →
@@ -226,7 +226,8 @@ theorem host_sources_of (h : DescribePremises w permits src env start received)
   have chosen : t ∈ chosenTargets (st.applyAll pre) v x := by rw [only]; exact List.mem_cons_self
   obtain ⟨empty, field, whole⟩ := host_writer h covered free (soFar_before so row.before) row.ready at_ write
     (List.mem_filter.mp chosen).1 formal
-  refine formal_source_at_host (ref := x.1) h covered free so row.before row.ready reach versions.filled versions.cuts edge
+  refine formal_source_at_host (ref := x.1) h covered free so row.before row.ready frames reach versions.filled
+    versions.cuts edge
     (CallWriteApart.formed_roots formed) (unplaced_kept at_.taken ⟨v, hv⟩).2.1 hv cov formal (fun _ => empty) ?_
   by_cases forced : RootWrite state t x.2
   · exact Or.inl (whole forced)
@@ -259,7 +260,7 @@ observations. The latter use the caller's trace and the same replayed
 writes as the type proof, with no callee frame. -/
 theorem written_kept (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
-    (reachRows : ParametersReachAtRows) (led : EveryDescribed CallLed)
+    (frames : FramesAgree) (reachRows : ParametersReachStorage) (led : EveryDescribed CallLed)
     (selects : EveryDescribed SelectsReferences)
     {m : Machine SourcePt} {f : Frame SourcePt}
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -402,13 +403,13 @@ theorem written_kept (h : DescribePremises w permits src env start received)
   obtain ⟨last, lookups, _⟩ := (apart s f ready arrived made earlier g strand store events _ row q pre info post
     st inputs a1 out at_ v hv cov).2 a2 params atEnd here
   have puts := (replay_writes h free reach row initially kept actual).1
-  have typed := typed_after_host h free covered reachRows led selects so row at_ five well hv cov passed
+  have typed := typed_after_host h free covered frames reachRows led selects so row at_ five well hv cov passed
     (given v hv cov) captures arguments (a2 := a2) (callee.trans agree.name.symm) fit puts
     (order v hv cov) here last lookups
   let call : Returns.ObservationCall R src m prior :=
     ⟨s, f, made, earlier, g, strand, store, events, .host fn args waits dest writes next,
       q, pre, info, post, st, inputs, a1, out, row, at_⟩
-  have observations := call.observations h covered free so reachRows hv cov here
+  have observations := call.observations h covered free so frames reachRows hv cov here
   refine Returns.returned apart ready arrived row at_ hv cov ?_ here (checked v) (one v hv cov)
     (Returns.shown_alike h.laws cov (CallWriteApart.formed_roots formed) observations) typed
     (fun x ty z hz => (folds x ty z hz).1) ?_ available

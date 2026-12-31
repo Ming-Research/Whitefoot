@@ -158,7 +158,7 @@ Only a reached auxiliary word requires a comparison outside the cut. -/
 theorem partial_of_support (h : DescribePremises w permits src env start received)
     (covered : StepStaysCovered) (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
-    (reach : ParametersReachAtRows)
+    (frames : FramesAgree) (reach : ParametersReachStorage)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
     {a2 : ArrivalAt (R.setting src)}
     (before : ∀ g ∈ (R.source src).fns, (SPt.of b.g.point).fn = g.name →
@@ -182,7 +182,7 @@ theorem partial_of_support (h : DescribePremises w permits src env start receive
     PartialObservations b.state v b.a1 a2 (callPlaces (R.setting src) b.state b.info v b.a1.store) := by
   obtain ⟨g, hg, name, body, row, S, selected, lift⟩ := b.observation_start h covered free so given
   have history := lift (before g hg name body row) cover
-  refine b.partial_of_ordinary h covered free so reach given cover (g := g) S selected history ?_
+  refine b.partial_of_ordinary h covered free so frames reach given cover (g := g) S selected history ?_
   intro r ver mem d formal listed tracked other p base ks ty parts agree part seen loc physical missed
   rcases b.ordinary_observation h covered free so hg name row mem formal tracked other parts agree seen with
     same | ⟨o, e, decl, support⟩

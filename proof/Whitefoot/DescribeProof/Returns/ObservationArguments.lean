@@ -92,7 +92,7 @@ theorem observation_start {v : SValuation} (given : b.args v) :
     row.selected h hg full name, fun initial => observations_prefix h row S hg name full b.at_.taken initial v given⟩
 
 include h covered free so in
-theorem observation_writer (reach : ParametersReachAtRows)
+theorem observation_writer (frames : FramesAgree) (reach : ParametersReachStorage)
     {v : SValuation} (given : b.args v) (cover : CoversUnder (R.setting src) b.state b.a1 v)
     {g : SourceFn} {body : Body R.BodyTy} (S : ReferentVersions.RowStart (knownOf R src g) body b.g.readAct b.state b.a1)
     (selected : RowsSelected (R.setting src) b.state body.row)
@@ -100,7 +100,7 @@ theorem observation_writer (reach : ParametersReachAtRows)
     {d : FormalReads} (formal : b.state.formal? r = some d) :
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
       UnderEntry b.a1.entry b.g.readAct e z := by
-  obtain ⟨outside, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call_of_reach h reach covered free so b.row b.at_
+  obtain ⟨outside, on, _, _, _, _, _, _, _, _, K⟩ := facts_at_call h frames reach covered free so b.row b.at_
   have auth := (call_apart K outside b.at_.into b.at_.state on
     (fun r => .inl (congrFun b.at_.place r)) given cover listed).1
   obtain ⟨ver, _, mem, root, _, _⟩ := place_root h.laws cover listed

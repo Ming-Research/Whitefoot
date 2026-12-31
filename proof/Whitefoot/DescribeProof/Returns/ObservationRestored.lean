@@ -46,7 +46,7 @@ theorem auxiliary_at_arguments (hg : g ∈ (R.source src).fns) (name : (SPt.of b
     auxiliary_prefix h row S types rfl hg name full b.at_.taken old (fun x hx raw => (past x hx raw).2) v given cover⟩
 
 include h covered free so in
-theorem restored_parents (reach : ParametersReachAtRows)
+theorem restored_parents (frames : FramesAgree) (reach : ParametersReachStorage)
     {a2 : ArrivalAt (R.setting src)} {params : List (RootEntry (R.setting src).toRelSetting)}
     {atEnd : Machine SourcePt}
     (taken : TakenAfter R src (m :: prior) b.s b.made b.earlier b.g b.store b.events b.control
@@ -70,7 +70,7 @@ theorem restored_parents (reach : ParametersReachAtRows)
   rintro y ⟨x, mem⟩
   cases dest : b.state.formal? x with
   | some target =>
-    obtain ⟨e, he, cat, _, under⟩ := b.observation_writer h covered free so reach given cover S selected mem dest
+    obtain ⟨e, he, cat, _, under⟩ := b.observation_writer h covered free so frames reach given cover S selected mem dest
     exact safe e he cat y under
   | none =>
     obtain ⟨ver, p, member, _, placed, eq⟩ := place_root h.laws cover mem
