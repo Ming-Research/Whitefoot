@@ -1,4 +1,6 @@
-import Whitefoot.CleanupTransfers
+module
+
+public import Whitefoot.CleanupTransfers
 
 /-!
 # A taken member's step beside a step outside the member
@@ -11,6 +13,9 @@ their labels allow it: `MemberStepsApart` of the storage and the objects the
 two use, and `MemberStepsSpare` of guards, scopes and the relations of starting
 and joining. `MemberPair.mayPass` puts them together.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

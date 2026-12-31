@@ -1,11 +1,14 @@
-import Whitefoot.Arrivals
-import Whitefoot.RowExpressions
-import Whitefoot.StateRows
-import Whitefoot.StatePlaces
-import Whitefoot.DeclaredInvariants
-import Whitefoot.Front
-import Whitefoot.StuckOwners
-import Whitefoot.ReadTrees
+module
+
+public import Whitefoot.OperandIntervals
+public import Whitefoot.Arrivals
+public import Whitefoot.RowExpressions
+public import Whitefoot.StateRows
+public import Whitefoot.StatePlaces
+public import Whitefoot.DeclaredInvariants
+public import Whitefoot.Front
+public import Whitefoot.StuckOwners
+public import Whitefoot.ReadTrees
 
 /-!
 # A reading of the records that is true of them
@@ -20,6 +23,9 @@ accept, and `Fixtures/SafetyControls.lean` shows one that does and is unsafe.
 
 `StateReadingProof.lean` proves it of the readings of the two whole programs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -439,7 +445,8 @@ structure StateReading (src : Source) (prm : RowParams) (sp : SourceStateParams 
       σ.typed w t = true → ∃ z, w = .int bits signed z) ∧
     QueriesRead σ.toRelSetting ownTy ∧
     ∀ (st : State σ) (r : String) (args : List String) (inv : Inventory) (bounds : List Bound) (occ : Occurrence),
-      sp.rowReading st r args = some (.occurrence inv bounds occ) → readOccurrence ownTy st r args = some occ
+      sp.rowReading st r args = some (.occurrence inv bounds occ) →
+        ∃ raw, readOccurrence ownTy st r args = some raw ∧ (occ = raw ∨ occ = withIntervals st args raw)
   always : ∀ (st : State σ) (r : String) (args : List String), sp.rowReading st r args = some .always →
     ∀ ws : List Owned, ws.length = args.length →
       (∀ x w, (x, w) ∈ args.zip ws → ∃ t, st.tyOf (st.canon x) = some t ∧ σ.typed w t = true) →

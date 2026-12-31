@@ -1,7 +1,10 @@
-import Whitefoot.OpProof.JudgedDomain
-import Whitefoot.StateReading
-import Whitefoot.StateJudgments
-import Whitefoot.TypeProof.Storage
+module
+
+import all Init.Data.Repr
+public import Whitefoot.OpProof.JudgedDomain
+public import Whitefoot.StateReading
+public import Whitefoot.StateJudgments
+public import Whitefoot.TypeProof.Storage
 
 /-!
 # A positive domain atom that holds means the operation is defined
@@ -11,6 +14,9 @@ the setting's domain queries are the table's (`QueriesRead`) and the atom holds
 in a frame whose terms read the operand values, the Domain of the occurrence's
 row holds at those values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -223,7 +229,8 @@ open DomainAtom in
 /-- A domain atom that holds says that the occurrence's Domain holds at the
 values its operands have. -/
 theorem domainAtom_holds {σ : RelSetting} {f : RelFrame σ} {ownTy : σ.Ty → Option Ty} (Q : QueriesRead σ ownTy)
-    {occ : Occurrence} {operands : List Term} {ws : List Owned} (R : OperandsRead σ f occ operands ws)
+    {occ : Occurrence} {operands : List Term} {ws : List Owned}
+    {intervals : Occurrence → List Owned → Prop} (R : ReadOperands intervals σ f occ operands ws)
     (shape : ∀ tm w, (tm, w) ∈ operands.zip ws → ∀ T, typeOf σ f.tyOf tm = some T → ∀ b s,
       ownTy T = some (.int b s) → ∃ z, w = .int b s z)
     {row : ScalarRow} (hrow : row ∈ occ.op.rows) {r : Rel} (h : domainAtom row occ operands = some r)

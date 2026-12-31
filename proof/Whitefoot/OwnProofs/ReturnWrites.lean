@@ -1,11 +1,13 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.StepActs
-import Whitefoot.OwnProofs.CountRows
-import Whitefoot.OwnProofs.ReturnPlaces
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.SlotOfFit
-import Whitefoot.OwnProofs.WritableStates
-import Whitefoot.OwnProofs.RunStops
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.StepActs
+public import Whitefoot.OwnProofs.CountRows
+public import Whitefoot.OwnProofs.ReturnPlaces
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.SlotOfFit
+public import Whitefoot.OwnProofs.WritableStates
+public import Whitefoot.OwnProofs.RunStops
 
 /-!
 # The place a return writes takes its result (part L4)
@@ -26,6 +28,9 @@ of the entry's caller (`caller_fit`), or the state of an object a frame below
 has a statement open on (`OpenStates.row_fit`). In the last case the statement's handle is not
 read-only (`WritableStates.dest_writable`), so neither is the strand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReturnWrites
@@ -319,7 +324,7 @@ theorem owner_fit (stack : d.st.frames = d.f :: callers)
       intro p hp
       rcases List.mem_append.mp hp with hole | saved
       · exact clear p hole
-      · obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready p saved
+      · obtain ⟨_, _, t, _, _, _, position⟩ := pending.ready p saved
         rcases saved_apart h place saved (Bool.and_eq_true_iff.mp position).1 (fun foot =>
             (EntriesTyped.typedAt_root (ended_types stack store (h.outside foot)).symm).trans written) with
           off | ⟨z, _, _, whole, _⟩
@@ -468,14 +473,14 @@ theorem result_ready (readOnly : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = tru
     unfold Realized.result at exec
     exact Reachability.Clean.row _ ⟨wf.2.1, d.reached.2.2.1.activationIds_nodup⟩ exec
   obtain ⟨head, ⟨_, ready, distinct⟩, older⟩ := popped stack ctl before clean.1
-  obtain ⟨fa, ja, ba, t, pointA, bodyA, result, position⟩ := ready i q hd
-  have pointA : d.R.nodeOf d.f.point = some (fa, ja) := pointA
+  obtain ⟨fa, ba, t, pointA, bodyA, result, position⟩ := ready i q hd
+  have pointA : d.R.nodeOf.functionAt d.f.point = some fa := pointA
   have bodyA : d.R.prog[fa]? = some ba := bodyA
   have position : pendingPosition d.R.tc (d.store.dropActivation d.f.act)
       (d.R.rootTy (g :: fs) (d.store.dropActivation d.f.act)) t q = true := position
   have typed := (Bool.and_eq_true_iff.mp position).1
   have fit : fitsTy d.R.tc t v = true :=
-    CountRows.return_fits d.reached d.running (by rw [← ctl]; exact d.ran) (by rw [pointA]; rfl) bodyA (v, t)
+    CountRows.return_fits d.reached d.running (by rw [← ctl]; exact d.ran) pointA bodyA (v, t)
       (List.mem_of_getElem? (List.getElem?_zip_eq_some.mpr ⟨hv, result⟩))
   have clear := apart_of_distinct distinct hq
   obtain ⟨fi, next, b, a, here, _, L, agree⟩ :=

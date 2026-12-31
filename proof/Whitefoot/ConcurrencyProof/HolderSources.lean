@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.HolderSteps
+module
+
+public import Whitefoot.ConcurrencyProof.HolderSteps
 
 /-! # The holder a use of an object comes from (#1950)
 
@@ -12,6 +14,9 @@ value's object had not ended when the witness used it.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HolderOrder

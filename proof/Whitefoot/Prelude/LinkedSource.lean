@@ -1,4 +1,6 @@
-import Whitefoot.Prelude.Supplied
+module
+
+public import Whitefoot.Prelude.Supplied
 
 /-!
 # A source linked with the functions that have no source body
@@ -10,6 +12,9 @@ boundaries, and links the source's rows with the supplied definitions into
 one code. Which instance each call names is part L13's, so the calls come as
 data: the calling function's name, the offset of the callee and the choice.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 

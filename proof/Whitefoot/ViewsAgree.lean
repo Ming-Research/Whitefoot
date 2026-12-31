@@ -1,5 +1,7 @@
-import Whitefoot.Realize
-import Whitefoot.OwnStatements
+module
+
+public import Whitefoot.Realize
+public import Whitefoot.OwnStatements
 
 /-!
 # Chapter 7's and chapter 9's views describe one program
@@ -25,6 +27,9 @@ captured lengths of ranges alone (`Boundary.lengthsNamed`), until #2090, and
 #2047 takes the parameters a row does not name out of the comparison, after
 which the second is not needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -354,11 +359,14 @@ def bodiesAgree : Bool :=
           (decide ((states (vm.name k) (vm.node k j)).openedNames = b.atomicBinders) &&
             (states (vm.name k) (vm.node k j)).opened.all fun (x, t) => decide (b.decl? x = some (t, .ref)))
 
-/-- The rows are the same at each node (`OverlapAt.sameRow`). -/
+/-- Compare the rows at every node. For a declaration without a body,
+use the function's resolver at index zero once. Only path resolution is
+read there, with no node, site or analysis answers required. -/
 def rowsAgree : Bool :=
   functionsAll bodies prog vm fun k b f =>
-    (List.range b.nodes.length).all fun j =>
-      (states (vm.name k) (vm.node k j)).sameRow f.boundary.row b.row
+    ((List.range b.nodes.length).all fun j =>
+      (states (vm.name k) (vm.node k j)).sameRow f.boundary.row b.row) &&
+    (f.body.isSome || (states (vm.name k) 0).sameRow f.boundary.row b.row)
 
 /-- Whether node `n` of chapter 9 is one an event of function `fn` makes: a
 call of the same function, begun as a start where the event starts it, with
@@ -572,17 +580,30 @@ are CONST-2's (`ConstArgsUnwritten`). -/
 def constantsUnwritten (tc : TypeCells T) (pr : Nat → Nat → Query T → Bool) (bodies : OwnProgram T) : Bool :=
   programEvsAll tc pr bodies fun _ _ c st e => constantKeptAt c st e
 
-/-- The two views describe one execution: the point a frame runs at is one
-node in both, and both give the symbols captured there one value. The reading
-of a program (#762) owes the first two clauses, of the layout and the map it
-gives. The third is a condition on the choice of `Witness.ownVal` and
-`Witness.callVal`: #2088 owes one valuation that meets both
-chapters' statements. -/
-def RunsAgree {P : Type} (vm : ViewMap) (nodeOf : P → Option (Nat × Nat)) (r : Realization T P)
-    (val : Machine P → Frame P → Valuation) : Prop :=
-  (∀ pt fn j, nodeOf pt = some (fn, j) → r.site pt = some (vm.name fn, vm.node fn j)) ∧
-    (∀ pt name i, r.site pt = some (name, i) → ∃ fn j, nodeOf pt = some (fn, j)) ∧
-    ∀ m f, r.val m f = val m f
+/-- Each source node has the same site in both views. A supplied point
+instead names the linked function, and is its entry exactly where the
+layout puts that entry. The reading owes these correspondences and #2088
+owes one valuation meeting both chapters' statements. -/
+structure RunsAgree {P Ty : Type} (vm : ViewMap) (nodeOf : NodeMap P Ty) (r : Realization T P)
+    (val : Machine P → Frame P → Valuation) : Prop where
+  site : ∀ pt fn j, nodeOf pt = some (fn, j) → r.site pt = some (vm.name fn, vm.node fn j)
+  placed : ∀ pt name i, r.site pt = some (name, i) → ∃ fn j, nodeOf pt = some (fn, j)
+  values : ∀ m f, r.val m f = val m f
+  supplied : ∀ pt a, nodeOf.supplied pt = some a →
+    nodeOf pt = none ∧ r.supplied pt = some (vm.name a.fn) ∧
+      (a.entry = true ↔ r.entry (vm.name a.fn) = some pt)
+  marked : ∀ pt name, r.supplied pt = some name → ∃ a, nodeOf.supplied pt = some a
+
+omit [DecidableEq T] in
+/-- A linked point cannot acquire a source site through the reverse map. -/
+theorem RunsAgree.no_site {P Ty : Type} {vm : ViewMap} {nodeOf : NodeMap P Ty} {r : Realization T P}
+    {val : Machine P → Frame P → Valuation} (h : RunsAgree vm nodeOf r val)
+    {pt : P} {a : SuppliedPoint Ty} (atPoint : nodeOf.supplied pt = some a) : r.site pt = none := by
+  cases site : r.site pt with
+  | none => rfl
+  | some pair =>
+    obtain ⟨_, _, node⟩ := h.placed pt pair.1 pair.2 site
+    cases (h.supplied pt a atPoint).1.symm.trans node
 
 /-- What the store before a step owes to `apartGround` at two places a node's
 answers hold apart: wherever two entries of chapter 7's row cover them, one a

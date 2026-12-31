@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberStanding
-import Whitefoot.DescribeProof.HeldReferences.Parameters
-import Whitefoot.DescribeProof.HeldReferences.Returns
-import Whitefoot.StateProof.ValuesFor
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Parameters
+public import Whitefoot.DescribeProof.HeldReferences.Returns
+public import Whitefoot.StateProof.ValuesFor
+public import Whitefoot.DescribeProof.HeldReferences.NumberEdge
 
 /-!
 # The captures of reference parameters inside a transfer [STATE-2, REF-3]
@@ -13,6 +15,9 @@ themselves are carried instead. No act changes the store at entry, and a
 new root is never a parameter, since the entry version of a parameter's
 name exists.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

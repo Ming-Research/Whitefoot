@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.Touches
-import Whitefoot.LaunchViewsProof
-import Whitefoot.ConcurrencyProof.JoinLaunch
+module
+
+public import Whitefoot.LaunchViewsProof
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.CallProof.Standing
 
 /-!
 # The step that began the members of a taken run [WAIT-2, PAR-1]
@@ -11,6 +13,9 @@ first activation of a strand of its own. Two members of one run were begun by
 the same step (`launched_together`), and the views of a later machine still
 give the run the view of the point that frame stood at (`launch_view`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

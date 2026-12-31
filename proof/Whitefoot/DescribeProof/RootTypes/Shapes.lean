@@ -1,5 +1,8 @@
-import Whitefoot.BodyPositions
-import Whitefoot.DescribeProof.RootTypes.Backed
+module
+
+public import Whitefoot.BodyPositions
+public import Whitefoot.DescribeProof.RootTypes.Backed
+public import Whitefoot.DescribeProof.RootTypes.Referents
 
 /-!
 # The bindings a statement writes (#2031)
@@ -8,6 +11,9 @@ What the grammar says of the statements that bind names: a `let` has one part
 that says what it takes (`let_alone`), so its form is the one that part has
 (`let_right`, `let_place`), and a `match` has a block for each arm.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

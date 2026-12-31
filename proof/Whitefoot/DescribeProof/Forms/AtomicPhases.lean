@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Edges
+module
+
+public import Whitefoot.Rows
 
 /-!
 # No atomic statement moves a part of a value (part L8, #2123)
@@ -9,6 +11,9 @@ those of the statement as it is written (`whole_atomic`).
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the acts `symEdgesOf` gives.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,9 +1,11 @@
-import Whitefoot.StateProof.Basics
-import Whitefoot.StateProof.Call
-import Whitefoot.StateProof.Values
-import Whitefoot.StateProof.Selections
-import Whitefoot.StateProof.Extend.Base
-import Whitefoot.CoverCheck
+module
+
+public import Whitefoot.StateProof.Basics
+public import Whitefoot.StateProof.Call
+public import Whitefoot.StateProof.Values
+public import Whitefoot.StateProof.Selections
+public import Whitefoot.StateProof.Extend.Base
+public import Whitefoot.CoverCheck
 
 /-!
 # Piece 2a of part L8's proofs: the store frame and the acts of an edge (#895)
@@ -30,6 +32,9 @@ proofs", says what each piece proves and what it may take.
 - `covers_placed` takes the coverage of a state to one with a new root, whose
   further facts hold.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

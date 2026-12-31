@@ -1,8 +1,10 @@
-import Whitefoot.Rows
-import Whitefoot.CopyNames
-import Whitefoot.MemberRows
-import Whitefoot.Concurrency
-import Whitefoot.SiteJudges
+module
+
+public import Whitefoot.Rows
+public import Whitefoot.CopyNames
+public import Whitefoot.MemberRows
+public import Whitefoot.Concurrency
+public import Whitefoot.SiteJudges
 
 /-!
 # Overlap sites of a source, derived by the permission judgment (PAR-1 to PAR-3)
@@ -36,6 +38,9 @@ its row reads no old value (`SiteCode.marking`). The views (`SiteCode.views`) an
 for (`siteDenotes`) are right for sites the entry's first activation reaches
 once each, in their order in the source.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -769,5 +774,28 @@ theorem SiteCode.stepBy_nil {c : SiteCode} (h : c.sites = []) (env : Env) (m : M
 /-- A code with sites starts where its source's code starts. -/
 theorem SiteCode.start_base (c : SiteCode) : (Machine.start c : Machine SourcePt) = Machine.start c.base :=
   rfl
+
+end Kernel
+
+namespace Kernel
+
+/-- An instance a call names is one the parameters give. -/
+theorem instanceOf?_target {prm : RowParams} {src : Source} {caller : String} {marked : Option String} {e : Tree}
+    {t : CallTarget} {as : List Tree} (h : instanceOf? prm src caller marked e = some (t, as)) :
+    ∃ at_, prm.target caller at_ = some t := by
+  unfold instanceOf? at h
+  repeat' split at h
+  all_goals first
+    | (cases h; done)
+    | (obtain ⟨t', found, eq⟩ := Option.map_eq_some_iff.mp h
+       cases eq
+       obtain ⟨tok, _, found⟩ := Option.bind_eq_some_iff.mp found
+       exact ⟨_, found⟩)
+
+theorem readRefs_finishes {Q : Control SourcePt → Prop} (home : String → ActId)
+    {k : List (String × Held) → Row SourcePt} (rest : ∀ refs, RowFinishes Q (k refs)) :
+    ∀ (names : List String) (read : List (String × Held)), RowFinishes Q (readRefs home names read k)
+  | [], read => rest read
+  | _ :: names, _ => .read _ _ fun _ => readRefs_finishes home rest names _
 
 end Kernel

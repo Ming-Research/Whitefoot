@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+import all Init.Data.String.Defs
+public import Whitefoot.DescribeProof.RootTypes.Backed
 
 /-!
 # The operands of an expression the reading types (part L8, #2182)
@@ -12,6 +15,9 @@ expression is one over the held values, and the tree the source wrote for it
 (`applied_back`), so the types the reading gives are those by which the row's
 value is one of the expression's type (`row_result`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

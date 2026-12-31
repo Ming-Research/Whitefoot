@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Formed.Keys
-import Whitefoot.DescribeStatements
-import Whitefoot.StateAcceptance
-import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.Measures
+module
+
+public import Whitefoot.DescribeProof.Formed.Keys
+public import Whitefoot.StateAcceptance
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.StateProof.Measures
+public import Whitefoot.DescribeStatements.Formed
 
 /-!
 # The symbolic code of an accepted program is formed (#1910)
@@ -12,6 +14,9 @@ import Whitefoot.StateProof.Measures
 formed (`acceptedCodeFormed`), and every state it computes is well formed
 (`accepted_states`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

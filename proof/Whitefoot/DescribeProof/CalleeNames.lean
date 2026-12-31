@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.PointEdges
-import Whitefoot.DescribeProof.RowCalls
-import Whitefoot.DescribeStatements.Premises
+module
+
+public import Whitefoot.DescribeProof.PointEdges
+public import Whitefoot.DescribeProof.RowCalls
+public import Whitefoot.DescribeStatements.Premises
 
 /-!
 # The function a call enters, in every view (part L8, #2243)
@@ -20,6 +22,9 @@ the one the layout marks it with.
 - `named_supplied`: the condition at the entry of a library definition holds of
   the instance's name and of no other.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeNames
 
@@ -60,7 +65,7 @@ theorem source_of_node {w : Witness R} {permits : HostPermits} {env : Env} {star
   · exact source
   · obtain ⟨_, _, _, _, _, _, agrees⟩ := h.declarations _ _ _ there
     have noSite := h.base.supplied.1 entry (by simp [(agrees.entered entry kind).2.1])
-    cases noSite.symm.trans (h.runs.1 entry k n node)
+    cases noSite.symm.trans (h.runs.site entry k n node)
 
 /-- At the entry of a library definition that a call names, the names the
 layout and the source allow are the instance's alone. -/

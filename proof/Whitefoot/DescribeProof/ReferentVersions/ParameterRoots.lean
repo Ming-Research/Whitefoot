@@ -1,5 +1,8 @@
-import Whitefoot.DescribeProof.ReferentVersions.EntryKept
-import Whitefoot.SyntaxProof.ReferentOperand
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.EntryKept
+public import Whitefoot.SyntaxProof.ReferentOperand
+public import Whitefoot.DescribeProof.ReferentVersions.Entry
 
 /-!
 # Every state has a root for each parameter (#2199)
@@ -10,6 +13,9 @@ the capture of each referent a state observes is read at a root the state
 has (`parameter_roots`), also where the parameter no longer keeps the version
 it was entered with. The comparison across another strand's change needs it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

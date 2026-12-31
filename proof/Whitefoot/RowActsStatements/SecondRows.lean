@@ -1,4 +1,7 @@
-import Whitefoot.RowActsStatements.ArgumentBorrows
+module
+
+public import Whitefoot.RowActsStatements.ArgumentBorrows
+public import Whitefoot.RowActsStatements.Forms
 
 /-!
 # The second rows of the group that takes values (#2124)
@@ -9,6 +12,9 @@ such rows in the group `.taking` are proved with those of the returns, which
 have a second row of the same shape. A later stage of a returned list has a
 phase of its own (`listStage?`), and is none of these points.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.RunForms
-import Whitefoot.DescribeProof.Expressions.RunsFormed
-import Whitefoot.DescribeProof.Expressions.WildNames
+module
+
+public import Whitefoot.DescribeProof.Expressions.RunForms
+public import Whitefoot.DescribeProof.Expressions.RunParts
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.Expressions.Operands
+public import Whitefoot.DescribeProof.Expressions.PlaceOffsets
 
 /-!
 # Where a run is not formed (part L8, #2200)
@@ -11,6 +15,9 @@ the endpoints' names hold the values the row found, of the types the state gives
 names (`ends_hold`), and what the forming acts do before that act keeps them
 (`asks_stop`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

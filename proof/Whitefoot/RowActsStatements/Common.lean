@@ -1,7 +1,8 @@
-import Whitefoot.SyntaxProof.DeliveryBasics
-import Whitefoot.DescribeStatements
-import Whitefoot.KnownReferents
-import Whitefoot.PathStands
+module
+
+public import Whitefoot.SyntaxProof.DeliveryBasics
+public import Whitefoot.PathStands
+public import Whitefoot.DescribeStatements.Common
 
 /-!
 # The walks and writes of a row (part L8)
@@ -14,6 +15,9 @@ A walk reads the expressions and places at the positions where they are typed
 `DescribeProof/Rows.lean` uses the walk and write statements to prove
 `RowTakesActs` and combines the two form statements into `FormsTakeActs`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -437,5 +441,52 @@ structure KeepsComplete (s t : Store) : Prop where
   kept : ∀ p h, s.get? p = some h → h.complete = true → t.get? p = some h
   references : ∀ r h, t.root? r = some h → h.targets.isNone = false → s.root? r = some h
   leaves : ∀ p h h', s.get? p = some h → t.get? p = some h' → h'.isLeaf = true → h = h'
+
+end Kernel
+
+namespace Kernel
+
+namespace DescribeProof
+
+section Tokens
+
+variable {σ : StateSetting} {source : Source} {prm : RowParams} {sp : SourceStateParams σ} {fn : SourceFn}
+
+/-- The acts and the rows of a statement read alike how a subscript selects of a
+map. -/
+theorem reading_key {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos}
+    {written : Tree → Tree} (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) :
+    rd.key = prm.key source := by
+  unfold rowReads at listed
+  split at listed
+  · cases listed
+  · dsimp only at listed
+    rcases List.mem_cons.1 listed with is | listed
+    · cases is
+      rfl
+    · rcases List.mem_append.1 listed with listed | listed
+      · obtain ⟨mv, _, is⟩ := List.mem_map.1 listed
+        cases is
+        rfl
+      · split at listed
+        · cases List.mem_singleton.1 listed
+          rfl
+        · cases listed
+
+end Tokens
+
+variable {R : Reader} {src : SourceProgram} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
+  {written : Tree → Tree}
+
+/-- The acts of an expression that is an atom are the atom's. -/
+theorem exprActs_atom {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source}
+    {rd : ActReads σ} {truth : σ.Ty} {fuel : Nat} {name : String} {ak : List Tree} :
+    exprActs prm sp source rd truth fuel name (atomExpr (.node "atom" ak)) =
+      atomActs rd name fuel (.node "atom" ak) := by
+  have kids : (atomExpr (.node "atom" ak)).kids = [.node "atom" ak] := rfl
+  unfold exprActs
+  rw [kids] <;> rfl
+
+end DescribeProof
 
 end Kernel

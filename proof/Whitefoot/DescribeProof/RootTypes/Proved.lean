@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsToward
-import Whitefoot.DescribeProof.RootTypes.Arrive
-import Whitefoot.DescribeProof.RootTypes.Placed
-import Whitefoot.DescribeProof.RootTypes.Rowed
-import Whitefoot.SourceRootTypes
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsToward
+public import Whitefoot.DescribeProof.RootTypes.Arrive
+public import Whitefoot.DescribeProof.RootTypes.Placed
+public import Whitefoot.DescribeProof.RootTypes.Rowed
+public import Whitefoot.SourceRootTypes
 
 /-!
 # The roots of a state have the source's types (#2031)
@@ -14,6 +16,9 @@ has the types its point wants (`Coded`), which are the source's
 (`sourceRootsTyped`). Each root of such a state is one the source or the
 machine names (`roots_named`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 
@@ -165,16 +170,6 @@ theorem lists_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (
     | none => exact (R.acts called).wanted hf'
     | some c => exact R.before c called
   · exact (row_at reads laws hf map (exit_edge he).1 h).exit (exit_edge he).2 c called s
-
-theorem entry_formed (P : Placed prm sp src f settled c derives) (entry : sp.entry f = some sig) :
-    sig.formed = true := by
-  have mem : (({ fn := f.name, pos := [], tag := "entry" }, .entry sig) : SPt × Kernel.Into σ SPt) ∈
-      (buildFn prm sp src f settled).table := by
-    rw [buildFn_table prm sp src f settled entry]
-    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_append_left _ List.mem_cons_self))))
-  obtain ⟨st, hst⟩ := P.stated _ mem
-  exact (P.came mem hst).1
 
 /-! ## The program's code -/
 

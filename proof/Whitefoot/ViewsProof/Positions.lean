@@ -1,5 +1,7 @@
-import Whitefoot.Interfaces
-import Whitefoot.OwnProofs.PlaceReads
+module
+
+public import Whitefoot.Interfaces
+public import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # The words the positions of a location read
@@ -9,6 +11,9 @@ location selects. Resolving a place reads each of them but a `len`
 (`resolveAccesses_position`), and the words of a location are those of a path
 cut short, or lie under it (`reads_cut`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

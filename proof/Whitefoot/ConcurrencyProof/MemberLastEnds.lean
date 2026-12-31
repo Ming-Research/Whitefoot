@@ -1,6 +1,9 @@
-import Whitefoot.ConcurrencyProof.MemberSharedHandles
-import Whitefoot.ConcurrencyProof.MemberSteps
-import Whitefoot.ConcurrencyProof.OwedReceivers
+module
+
+public import Whitefoot.ConcurrencyProof.MemberSharedHandles
+public import Whitefoot.ConcurrencyProof.MemberSteps
+public import Whitefoot.ConcurrencyProof.OwedReceivers
+public import Whitefoot.ConcurrencyProof.MemberInTurn
 
 /-!
 # A member's step and a step outside it in turn (#1958)
@@ -16,6 +19,9 @@ and `InTurn.firstLast` that gives `DrainedLabel.Apart` in either order
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberLastEnds

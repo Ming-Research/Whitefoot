@@ -1,7 +1,13 @@
-import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
-import Whitefoot.DescribeProof.WaysKept.HostEvents
+module
+
+public import Whitefoot.DescribeProof.WaysKept.HostEvents
+public import Whitefoot.DescribeProof.HeldReferences.Join
+public import Whitefoot.DescribeProof.HeldReferences.Numbers
 
 /-! # A selected number through binding changes and store changes -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

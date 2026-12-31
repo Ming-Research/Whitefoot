@@ -1,7 +1,9 @@
-import Whitefoot.ReadRecords.Graphs
-import Whitefoot.ReadRecords.Items
-import Whitefoot.Safety
-import Whitefoot.TypeProof.SourceFormat
+module
+
+public import Whitefoot.ReadRecords.Graphs
+public import Whitefoot.ReadRecords.Items
+public import Whitefoot.Safety
+public import Whitefoot.TypeProof.SourceFormat
 
 /-!
 # The program a build's input gives (PROG-1, PROG-2, MOD-2)
@@ -9,6 +11,9 @@ import Whitefoot.TypeProof.SourceFormat
 `readProgram` reads each record from its bytes. A record that does not derive
 gives nothing here, and its own judgment refuses it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

@@ -1,7 +1,10 @@
-import Whitefoot.ConcurrencyProof.OwedRows
-import Whitefoot.ConcurrencyProof.SourceTails
-import Whitefoot.SourceLaunches
-import Whitefoot.SourceSitesFollow
+module
+
+public import Whitefoot.ConcurrencyProof.OwedRows
+public import Whitefoot.ConcurrencyProof.SourceTails
+public import Whitefoot.SourceLaunches
+public import Whitefoot.SourceSitesFollow
+public import Whitefoot.ConcurrencyProof.JoinsOwed
 
 /-!
 # No strand of an accepted source is stuck for a start's join
@@ -21,6 +24,9 @@ of a start of a host function (`siteCode_joinsDefined`) [WAIT-3].
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

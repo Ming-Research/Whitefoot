@@ -1,6 +1,7 @@
-import Whitefoot.Float
-import Whitefoot.Ops
-import Whitefoot.Relation
+module
+
+public import Whitefoot.Relation
+public import Whitefoot.Numeric
 
 /-!
 # Result facts, intervals and corner hulls (OP-17)
@@ -11,6 +12,9 @@ the Result facts cells compute with: the operand intervals of the state
 before the step, corner hulls with their splits, and the i128 limit. What a
 fact means is L7's evaluation of its relation (`OpMeaning.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

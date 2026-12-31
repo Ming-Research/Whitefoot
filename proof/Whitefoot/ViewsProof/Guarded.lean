@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.GuardReads
-import Whitefoot.OwnProofs.WholeRuns
-import Whitefoot.ViewsProof.Written
+module
+
+public import Whitefoot.OwnProofs.GuardReads
+public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.ViewsProof.Written
 
 /-!
 # A guard's reads lie under what its body exhibits
@@ -10,6 +12,9 @@ statement, so no statement about a row's accesses speaks of its reads. Each is
 one of the statement's guard (`HeadersMatchTheirStatements`), which the two
 views' agreement judges with the accesses of the node (`accessesAt`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -134,7 +139,7 @@ theorem guardReadsCovered : GuardReadsCovered := by
   have only := StepShares.single_of formed last rfl
   have input := Realized.ins_of_stateAt body state
   have input : (analyzeBody R.tc (R.pr k) b).pass.ins[j]? = some (some a) := input
-  have named := runs.1 f.point k j point
+  have named := runs.site f.point k j point
   rw [site] at named
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj named)
   -- the read is the next one the statement's guard makes
@@ -167,7 +172,7 @@ theorem guardReadsCovered : GuardReadsCovered := by
       rfl
     exact (node_at va body atNode view).bound
   obtain ⟨y, hy, _, z, root, covers⟩ := contributed_covers va mine steps (m := m) (now := m.store) (fr := f)
-    (by rw [runs.2.2 m f, own]; exact selects) (fun write => nomatch write) passed
+    (by rw [runs.values m f, own]; exact selects) (fun write => nomatch write) passed
   obtain ⟨e, exhibits, _, cuts⟩ := exhibited_cut (self := g.boundary) bound hy root
   refine ⟨e, exhibits, fun n len => ?_⟩
   obtain ⟨anchored, path⟩ := cuts n len

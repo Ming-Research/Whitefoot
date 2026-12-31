@@ -1,5 +1,8 @@
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.StateProof.Basics
+public import Whitefoot.OwnProofs.EntryOccupancy
+public import Whitefoot.OwnProofs.RowHeldFit
 
 /-!
 # Fits across an edit, a take and a source (part L4, block D, part 4c)
@@ -18,6 +21,9 @@ destination and each of its operands' values fits its own type (`source_fit`)
 [TYPE-5, SET-1], and an arm's binder holds a part of a fitting operand
 (`arm_fit`) [OWN-13].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FitEdit
 

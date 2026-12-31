@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.DescribeProof.RootTypes.Calls
-import Whitefoot.DescribeProof.Forms.Taken
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.DescribeProof.RootTypes.Calls
+public import Whitefoot.DescribeProof.Forms.Taken
 
 /-!
 # Values kept for another row of a statement (#2124)
@@ -10,6 +12,9 @@ or from an act that made a fresh value. Follow the name in the symbolic run,
 including changes of valuation. The result applies to every admitted valuation
 so another strand changing the arrival cannot invalidate it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

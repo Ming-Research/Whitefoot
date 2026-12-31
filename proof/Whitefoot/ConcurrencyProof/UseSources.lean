@@ -1,6 +1,9 @@
-import Whitefoot.ConcurrencyProof.DrainedSquare
-import Whitefoot.ConcurrencyProof.GuardPoints
-import Whitefoot.ConcurrencyProof.StepHistory
+module
+
+public import Whitefoot.ConcurrencyProof.DrainedSquare
+public import Whitefoot.ConcurrencyProof.GuardPoints
+public import Whitefoot.ConcurrencyProof.StepHistory
+public import Whitefoot.ConcurrencyProof.StepUses
 
 /-!
 # What one step's accesses and object uses rest on (#779)
@@ -18,6 +21,9 @@ object (`finds`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.UseSources
 

@@ -1,15 +1,20 @@
-import Whitefoot.CallProof.ExecutionEnd
-import Whitefoot.SafetyProof.SelectedPrefix
-import Whitefoot.OwnProofs.Arrivals
-import Whitefoot.OwnProofs.WholeRuns
-import Whitefoot.DescribeProof.Prefix
-import Whitefoot.SafetyProof.CallPrefix
+module
+
+public import Whitefoot.CallProof.ExecutionEnd
+public import Whitefoot.SafetyProof.SelectedPrefix
+public import Whitefoot.OwnProofs.Arrivals
+public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.SafetyProof.CallPrefix
+public import Whitefoot.DescribeProof.Others
 
 /-! # The ownership evidence of a Reader execution
 
 A suffix of the newest-first list identifies an earlier turn, including
 its own prior list. The last turn has arrived but need not have run a row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -211,11 +216,11 @@ theorem carries (free : Q.MemberFree)
 omit [PointReading P] [DecidableEq T] in
 theorem created {o : ObjId} {t : T} (h : (Q.selected ms ss n).CreatedAs u o t) :
     Q.run.CreatedAs u o t := by
-  rcases h with start | ⟨a, b, s, st, f, store, es, kind, w, value, d, point, fn, k, body, node,
-    x, source, run, result, at_, hb, hn, last, obj, edge, rest⟩
+  rcases h with start | ⟨a, b, s, st, f, store, es, kind, w, value, d, point,
+    run, result, origin, obj, edge, rest⟩
   · exact .inl start
-  · exact .inr ⟨a, b, s, st, f, store, es, kind, w, value, d, point, fn, k, body, node,
-      x, source, running path run, result, at_, hb, hn, last, obj, actual path edge, passes path rest⟩
+  · exact .inr ⟨a, b, s, st, f, store, es, kind, w, value, d, point,
+      running path run, result, origin, obj, actual path edge, passes path rest⟩
 
 theorem facts (free : Q.MemberFree) (le : i ≤ n)
     (machine : MachineFacts Q.code Q.env Q.tc Q.pr Q.prog Q.nodeOf (ms i))

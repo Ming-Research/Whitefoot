@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.RootTypes.Edged
-import Whitefoot.DescribeProof.RootTypes.Slots
-import Whitefoot.DescribeProof.RootTypes.Taken
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Edged
+public import Whitefoot.DescribeProof.RootTypes.Slots
+public import Whitefoot.DescribeProof.RootTypes.Taken
+public import Whitefoot.DescribeProof.RootTypes.RowStatement
 
 /-!
 # Each edge of a point's row gives its roots their types (#2031)
@@ -13,6 +16,9 @@ there where phase 1 takes it (`takes_back`), and a counted loop's preheader
 binds the loop's binder (`binder_bound`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.RootTypes
 
 open StateProof StateProof.Growing StateProof.ValueActs
@@ -24,26 +30,6 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
   {rootTy : String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty} {phase : Nat} {st : State σ}
 
 /-! ## The statement a row carries out -/
-
-/-- The statement of a position's rows: what a part move leaves of it, or its
-own. -/
-def rowStmt (f : SourceFn) (pos : SPos) (s0 : Tree) : Tree :=
-  match partMove? (scopeAt f pos) s0.stmt with
-  | some m => m.stmt
-  | none => s0.stmt
-
-theorem rowStmt_none (h : partMove? (scopeAt f pos) s0.stmt = none) : rowStmt f pos s0 = s0.stmt := by
-  unfold rowStmt
-  rw [h]
-
-theorem rowStmt_some (h : partMove? (scopeAt f pos) s0.stmt = some m) : rowStmt f pos s0 = m.stmt := by
-  unfold rowStmt
-  rw [h]
-
-theorem rowStmt_prod (f : SourceFn) (pos : SPos) (s0 : Tree) : (rowStmt f pos s0).prod = s0.stmt.prod := by
-  cases h : partMove? (scopeAt f pos) s0.stmt with
-  | none => rw [rowStmt_none h]
-  | some m => rw [rowStmt_some h, partMove_prod h]
 
 /-- What a point's state has beside the types of its roots: at the second row
 of a part move the parts it moves are places, and at phase 1 the result the

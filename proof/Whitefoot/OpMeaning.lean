@@ -1,6 +1,7 @@
-import Whitefoot.OpTable
-import Whitefoot.Judgments
-import Whitefoot.Prelude.Maps
+module
+
+public import Whitefoot.OpTable
+public import Whitefoot.Prelude.Maps
 
 /-!
 # What a result fact means (OP-17)
@@ -11,6 +12,9 @@ in a setting whose operation rows are the table's own (`factSetting`) and a
 frame whose roots are the operands, the result and, for a window row, the
 windows before and after the step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,6 @@
-import Whitefoot.ViewsProof.Covered
+module
+
+public import Whitefoot.ViewsProof.Covered
 
 /-!
 # What a row holds apart, in chapter 7's view
@@ -8,6 +10,9 @@ Where chapter 9's answers hold two places apart by the function's row alone
 `apartGround` holds as far as it speaks of the row. What it asks of the store
 is `EntriesApartAt`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof
@@ -24,7 +29,7 @@ theorem entry_over (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} 
     (covers : (states (vm.name fn) (vm.node fn j)).covers ⟨.refParam e.root, e.steps⟩ p = true) :
     p.root = .refParam e.root ∧ ∃ x ∈ b.row, x.path.param = e.root ∧ (e.cat = .writes → x.cat = .writes) ∧
       (x.path.place (Ty := T)).steps <+: p.steps := by
-  have here := functionsAll_at rows hb hf
+  have here := (Bool.and_eq_true_iff.mp (functionsAll_at rows hb hf)).1
   have same := List.all_eq_true.mp here j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
   unfold OverlapAt.sameRow at same
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp same).1 e he

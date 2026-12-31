@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.ViewsProof.Arguments
-import Whitefoot.ViewsProof.Positions
+module
+
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.ViewsProof.Arguments
+public import Whitefoot.ViewsProof.Positions
 
 /-!
 # A body stays within its row, from chapter 9's judgment
@@ -10,6 +12,9 @@ function's row. Where the two views agree, chapter 7's row has that entry cut
 to what it states, and each location chapter 7 reads an access at has the
 entry's place as a prefix. This gives `rowsCover`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof
@@ -198,7 +203,7 @@ theorem entry_of (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b
   have pre : e.steps <+: v.rowSteps n a :=
     (List.isPrefixOf_iff_prefix.mp pre).trans (staticPrefix_prefix _ _)
   obtain ⟨hf, _, rfl, rfl⟩ := viewAt_some hv
-  have here := functionsAll_at rows hb hf
+  have here := (Bool.and_eq_true_iff.mp (functionsAll_at rows hb hf)).1
   have same := List.all_eq_true.mp here j (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hn).1)
   unfold OverlapAt.sameRow at same
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp same).1 e he

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.ReadTreesProof
+module
+
+public import Whitefoot.ReadTreesProof
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # The names of a function's parameters (part L8, #2025)
@@ -11,6 +13,9 @@ each keeps the identifier its declaration writes, so it is written in
 lowercase letters, digits and `_` (`params_own`). The other names of a scope
 end with a position (`Forms/Scopes.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

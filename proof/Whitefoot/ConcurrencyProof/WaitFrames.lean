@@ -1,7 +1,10 @@
-import Whitefoot.ConcurrencyProof.WaitOrigins
-import Whitefoot.ConcurrencyProof.Invariants
-import Whitefoot.ConcurrencyProof.StepSquare
-import Whitefoot.ContextParts
+module
+
+public import Whitefoot.ConcurrencyProof.WaitOrigins
+public import Whitefoot.ConcurrencyProof.Invariants
+public import Whitefoot.ConcurrencyProof.StepSquare
+public import Whitefoot.ContextParts
+public import Whitefoot.ConcurrencyProof.StandingFrames
 
 /-! # Carry a waiting row to the views of its enclosing members
 
@@ -9,6 +12,9 @@ A point has a static wait flag. The flag travels backwards across a row's
 continuations, calls and nested launches. At a member's own entry the view
 must report that entry's flag. The machine supplies the index, including
 when the member runs on its starter's strand. -/
+
+@[expose] public section
+
 
 namespace Kernel.WaitFrames
 
@@ -29,10 +35,10 @@ structure Assignment (c : C) (views : P → SiteView Q) (good flag : P → Prop)
   entry : good (Code.entry c)
   row : ∀ p a, good p → RowFinishes (Carries good flag (views p) p) (Code.rowAt c p a)
 
-private def Marked (c : C) (views : P → SiteView Q) (m : Machine P) (o : StrandId) : Prop :=
+def Marked (c : C) (views : P → SiteView Q) (m : Machine P) (o : StrandId) : Prop :=
   ∀ y k, (y,k) ∈ m.members → y <+: o → ((viewsAt c views m k.origin k.site).member k.index).mayWait = true
 
-private def AtPoint (c : C) (views : P → SiteView Q) (good flag : P → Prop) (m : Machine P)
+def AtPoint (c : C) (views : P → SiteView Q) (good flag : P → Prop) (m : Machine P)
     (a : ActId) (p : P) : Prop :=
   good p ∧ (flag p → Marked c views m a.1)
 

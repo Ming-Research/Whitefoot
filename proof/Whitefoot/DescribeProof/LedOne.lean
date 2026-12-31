@@ -1,5 +1,8 @@
-import Whitefoot.DescribeProof.LedStarts
-import Whitefoot.DescribeProof.Walks
+module
+
+public import Whitefoot.DescribeProof.LedStarts
+public import Whitefoot.DescribeProof.Walks
+public import Whitefoot.DescribeProof.OffsetMade
 
 /-!
 # One evaluated place on either kind of edge (#2191)
@@ -8,16 +11,14 @@ The walker knows the atoms of this place. It need not supply the types
 of any other offsets in the row, even those whose values already exist.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.LedAlike
 
 open DescribeProof FormsProof StateProof StateProof.Extend
 
 variable {σ : StateSetting}
-
-/-- The atom gave the offset a node, possibly by reusing one. -/
-def OffsetMade (st : State σ) (walked : List (Act σ)) (i : String) : Prop :=
-  ∃ init giver rest, walked = init ++ giver :: rest ∧ giver.gives i = true ∧
-    ∃ t, RootTypes.valueTy (st.applyAll (init ++ [giver])) i = some t
 
 theorem direct_reads {st : State σ} {a : Act σ} {r : String} {path : SPath}
     (formed : a.formedIn st = true) (place : a.place? = some ⟨.root r, path⟩) :

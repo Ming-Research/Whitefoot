@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.HostNow
-import Whitefoot.OwnProofs.OtherRoots
+module
+
+public import Whitefoot.OwnProofs.HostNow
+public import Whitefoot.OwnProofs.OtherRoots
 
 /-!
 # A strand that waits for the host (#1876)
@@ -15,6 +17,9 @@ place of the outcome take their values at every machine between the two
 invariants of the next machine under its own valuations. The host's production
 (`produced`) and the resume (`resumed`) are writes between the two.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostSites
@@ -224,7 +229,7 @@ theorem level_waiting (reach : R.Reached m) (run : R.AgreedRun m) (live : m.ende
     obtain ⟨rfl, rfl, rfl, rfl⟩ := same_state point body state point' body' state'
     exact ⟨G, shared⟩
   · obtain ⟨younger, eq⟩ := suf
-    obtain ⟨_, _, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended callers [dest] f low younger above g
+    obtain ⟨_, _, t, _, _, _, position⟩ := OpenStates.pending_of_suspended callers [dest] f low younger above g
       rest eq.symm p hp
     have typed := (Bool.and_eq_true_iff.mp position).1
     have whole := suffix_root reach mem (gs := g :: rest)

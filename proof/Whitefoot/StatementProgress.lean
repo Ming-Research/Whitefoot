@@ -1,6 +1,11 @@
-import Whitefoot.GuardProgress
+module
+
+public import Whitefoot.ExpressionProgress
 
 /-! # Handle reads, object operations and call arguments -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 variable {T A B : Type} [Journal T] {tc : TypeCells T} {x : SourceTypes T} {prm : RowParams} {src : Source}

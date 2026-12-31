@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.PlaceWalks
-import Whitefoot.DescribeProof.Expressions.RunTaken
+module
+
+public import Whitefoot.DescribeProof.Expressions.RunForms
+public import Whitefoot.DescribeProof.Expressions.Evaluated
 
 /-!
 # The acts of a run and where its walk may stop (part L8, #2200)
@@ -10,6 +12,9 @@ no act of its own that is undefined: the act that forms the run uses that place,
 endpoints' acts, which name nothing the place is read by (`Evaluated.bind_late`). What the
 row does where the endpoints are evaluated needs of the forming acts is `RunAsks`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

@@ -1,8 +1,13 @@
-import Whitefoot.DescribeStatements.Formed
+module
+
+public import Whitefoot.DescribeStatements.Formed
 
 /-!
 Acceptance excludes each undefined operation site. `DescribeProof/Operations.lean` proves this statement (#2002).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

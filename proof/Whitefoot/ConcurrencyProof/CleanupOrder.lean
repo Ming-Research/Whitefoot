@@ -1,7 +1,11 @@
-import Whitefoot.ConcurrencyProof.CleanupMachines
-import Whitefoot.Confluence
-import Whitefoot.OwnProofs.StrandLocal
-import Whitefoot.SyntaxProof.Select
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.Confluence
+public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.SyntaxProof.Select
+public import Whitefoot.ConcurrencyProof.StepConditions
+public import Whitefoot.ConcurrencyProof.ReplayCleanup
 
 /-!
 # Cleanups in any order
@@ -30,6 +34,9 @@ object that lives and once for an owed release, which bounds the drain.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -747,9 +754,6 @@ end Lists
 
 /-! ## What a release and an end of life make -/
 
-/-- An event of a strand's own step. -/
-def event (s g : StrandId) (k : EvKind) : Event := { strand := s, kind := k, origin := g }
-
 theorem note_quiet : ∀ (ks : List EvKind) (l : List Root), (∀ k ∈ ks, ∀ l, Machine.noteBindingEvent l k = l) →
     ks.foldl Machine.noteBindingEvent l = l
   | [], _, _ => rfl
@@ -1279,9 +1283,6 @@ theorem cleanup_count {n n' : Machine P} {s g : StrandId} {ks : List EvKind} (no
 
 /-! ## The view of a machine -/
 
-/-- Every step the strands owe. -/
-def owedAll (n : Machine P) : List Pending := n.strands.flatMap (·.pending)
-
 /-- What a machine shows of its cleanups. -/
 def view (n : Machine P) : View where
   root := n.store.root?
@@ -1318,9 +1319,6 @@ theorem cleans_entry {n : Machine P} {q : Pending} {x : ObjId} (un : n.unshared 
   | release p w =>
     have e : n.cleanupObject? p = some x := by simpa [Machine.cleans] using h
     simp [Machine.cleanupEntry, e, un]
-
-theorem mem_owedAll {n : Machine P} {q : Pending} : q ∈ owedAll n ↔ ∃ st ∈ n.strands, q ∈ st.pending :=
-  List.mem_flatMap
 
 theorem unshared_root {n : Machine P} {x : ObjId} {ob : Obj} {p : Place} (h : n.cleanupObject? p = some x)
     (hx : n.obj? x = some ob) (un : ob.kind ≠ .shared) : p.root = .frozen x ∨ p.root = .word x := by

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Held
+module
+
+public import Whitefoot.DescribeProof.Forms.Taken
 
 /-!
 # A name keeps its value over later acts (part L8, #2000)
@@ -8,6 +10,9 @@ writes names the value the expression had, some acts after the one that gave
 it. An act formed in a state gives new names only, so what an older name stands
 for is kept (`act_names`), and with it its content (`value_kept`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

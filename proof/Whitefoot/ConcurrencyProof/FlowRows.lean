@@ -1,6 +1,9 @@
-import Whitefoot.ReferenceFlow
-import Whitefoot.ConcurrencyProof.OwedRows
-import Whitefoot.ConcurrencyProof.StandingFrames
+module
+
+public import Whitefoot.ReferenceFlow
+public import Whitefoot.ConcurrencyProof.CalleeEntries
+public import Whitefoot.SourceStarts
+public import Whitefoot.ConcurrencyProof.StepConditions
 
 /-!
 # A source's rows go on along the edges of its references' ways
@@ -15,6 +18,9 @@ execution arrives there.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over the construct table's rows.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

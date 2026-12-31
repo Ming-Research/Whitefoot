@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.OwnNames
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.RowActsStatements
+module
+
+public import Whitefoot.DescribeProof.Expressions.OwnNames
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.RowActsStatements
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # The types of the operands an edge evaluates (part L8, #2182)
@@ -13,6 +16,9 @@ reading gives it (`OnEdge.typed`). The roots have the source's types there
 move's first row has acts, which read each part it takes as a place that has a
 type.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

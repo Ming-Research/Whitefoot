@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.RunParts
-import Whitefoot.DescribeProof.Forms.NamesKept
-import Whitefoot.DescribeProof.RootTypes.Values
+module
+
+public import Whitefoot.DescribeProof.Expressions.RunParts
+public import Whitefoot.DescribeProof.Forms.NamesKept
+public import Whitefoot.DescribeProof.RootTypes.Values
+public import Whitefoot.DescribeProof.Expressions.PlaceRows
 
 /-!
 # The names a run's place is read by (part L8, #2200)
@@ -12,6 +15,9 @@ names the state does not know (`gives_fresh`). So no act of an endpoint gives on
 again (`form_apart`), and where the walk stopped at the first offset the place is judged
 as it was there (`UndefinedBefore`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

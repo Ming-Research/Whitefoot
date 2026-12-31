@@ -1,5 +1,8 @@
-import Whitefoot.DescribeProof.KnownReferents.Row
-import Whitefoot.DescribeProof.KnownReferents.Lists
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Row
+public import Whitefoot.DescribeProof.KnownReferents.Lists
+public import Whitefoot.DescribeProof.ClauseReads.RootsToward
 
 /-!
 # From the walks of statements to the walks of a function (part L8, #2193)
@@ -8,6 +11,9 @@ For a part move the first edge ends the owners and saves operands. The
 second uses those operands and drops them after the statement, on the
 continuation if that statement called a function.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

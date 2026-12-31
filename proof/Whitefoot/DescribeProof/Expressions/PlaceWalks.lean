@@ -1,4 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.PlaceRows
+module
+
+public import Whitefoot.DescribeProof.Expressions.PlaceRows
+public import Whitefoot.DescribeProof.Expressions.PlaceOffsets
+public import Whitefoot.DescribeProof.Expressions.Atoms
 
 /-!
 # The walk of a place, of a run's base and what they leave (part L8, #2200)
@@ -12,6 +16,9 @@ that its last step reads, or a place.
 What the source types gives each offset of a place and the run a place's range step forms
 (`walked_steps`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

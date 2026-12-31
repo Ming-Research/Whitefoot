@@ -1,6 +1,11 @@
-import Whitefoot.FormedRows.Plain
+module
+
+public import Whitefoot.FormedRows.Phases
 
 /-! # Information carried through a launch or a member's continuation -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

@@ -1,14 +1,15 @@
-import Whitefoot.ConcurrencyProof.SerialLevels
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
-import Whitefoot.ConcurrencyProof.StepCounts
-import Whitefoot.OwnProofs.StrandLocal
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ConcurrencyProof.MemberLineage.Paths
-import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
-import Whitefoot.ConcurrencyProof.MemberLineage.Controls
+module
+
+public import Whitefoot.ConcurrencyProof.SerialLevels
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
+public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ConcurrencyProof.MemberLineage.Paths
+public import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
+public import Whitefoot.ConcurrencyProof.MemberLineage.Controls
 
 /-!
 # Strands that wait at a join, and what the join's reductions change
@@ -19,6 +20,9 @@ that in a serial execution it is of no member after an unfinished one, and
 change and read. The shared statements between two adjacent levels
 (`SerialShared.lean`) use them for an open site of the level above.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

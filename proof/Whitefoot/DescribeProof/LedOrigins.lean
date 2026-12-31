@@ -1,4 +1,8 @@
-import Whitefoot.DescribeProof.LedSupplied
+module
+
+public import Whitefoot.DescribeProof.LedSupplied
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
 
 /-!
 # Where a direct root of an evaluated place comes from (#2191)
@@ -7,6 +11,9 @@ A binding in scope, including a held move or a guard binder, cannot
 be the referent of a parameter. A guard's own reference also has a
 different root. This leaves the source's fixed reference lookup.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

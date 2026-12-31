@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.CallWaits
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.StatementBindingsTyped
+module
+
+public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.StatementBindingsTyped
 
 /-!
 # Part L4, block F, part 3 (#930): the stack a call or a return leaves
@@ -12,6 +14,9 @@ and a creation's share: `BelowView.suspended`, `BelowView.pendingHeld` and
 `localWriteBelow`.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 open CallAccess (callActuals earlierAccesses argumentStart)
@@ -22,7 +27,7 @@ variable {C P Ty : Type}
 /-! ## Installing the new stack and changing the valuation -/
 
 /-- Strand `s` runs with the frames `frames` and owes no release. -/
-private def Installed (m : Machine P) (s : StrandId) (frames : List (Frame P)) : Prop :=
+def Installed (m : Machine P) (s : StrandId) (frames : List (Frame P)) : Prop :=
   m.record = true ∧ ∃ x, m.strand? s = some x ∧ x.pending = [] ∧ x.mode = .run ∧ x.frames = frames
 
 private theorem found_of_strands {m n : Machine P} {s : StrandId} {st : Strand P}
@@ -50,7 +55,7 @@ variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {store : Store} {evs : List RowEvent}
 
 omit [Code C P] in
-private theorem Installed.agree {frames : List (Frame P)} (hi : Installed m' s frames)
+theorem Installed.agree {frames : List (Frame P)} (hi : Installed m' s frames)
     (others : m'.ended = none → ∀ t y, t ≠ s → m'.strand? t = some y →
       R.StackAgrees m' y.awaited (pendingPlaces y.pending) y.frames)
     (ha : R.StackAgrees m' [] [] frames) : R.AllAgree m' := by
@@ -74,8 +79,8 @@ theorem BelowView.pendingHeld {x y : Machine P} {n : Nat} (view : BelowView R.or
   refine ⟨⟨fn, j, b, a, hn, hb, hu, fun w hw hvalid q hq => ?_⟩, fun i d hd => ?_, distinct⟩
   · rw [view.root _ (show RootBelow R.order.rank n (.binding g.act w.name) from hs g List.mem_cons_self)] at hq
     exact apart w hw hvalid q hq
-  · obtain ⟨fa, ja, b', t, h1, h2, h3, h4⟩ := typed i d hd
-    exact ⟨fa, ja, b', t, h1, h2, h3, (view.pendingPosition_frames (R := R) (List.cons_ne_nil _ _) R.order.first hs d t).trans h4⟩
+  · obtain ⟨fa, b', t, h1, h2, h3, h4⟩ := typed i d hd
+    exact ⟨fa, b', t, h1, h2, h3, (view.pendingPosition_frames (R := R) (List.cons_ne_nil _ _) R.order.first hs d t).trans h4⟩
 
 omit [Code C P] in
 /-- A changed point on the frame above a waiting stack preserves its
@@ -92,7 +97,7 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
     (writes : ∀ b : Body Ty, writeEntryPlaces y.store b above.act = writeEntryPlaces x.store b above.act)
     (hs : ∀ z ∈ fs, R.order.rank z.act < n)
     (hact : next.act = above.act) (hd : next.dests = above.dests)
-    (hfn : (R.nodeOf next.point).map Prod.fst = (R.nodeOf above.point).map Prod.fst)
+    (hfn : R.nodeOf.functionAt next.point = R.nodeOf.functionAt above.point)
     (old : (R.valuedAt m).SuspendedAgree x before (extra ++ holes) above fs) :
     (R.valuedAt m).SuspendedAgree y after holes next fs := by
   induction fs generalizing above next holes with
@@ -101,17 +106,12 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
     rw [SeqRun.SuspendedAgree] at old ⊢
     rw [hd]
     rw [List.append_assoc] at old
-    obtain ⟨⟨fn, j, b, a, hn, hb, hu, hf⟩, ⟨fg, k, fa, ja, hg, hab, hwait⟩,
+    obtain ⟨⟨fn, j, b, a, hn, hb, hu, hf⟩, ⟨fg, k, fa, hg, hab, hwait⟩,
       ⟨⟨fn', j', b', a', hn', hb', hu', apart⟩, typed, distinct⟩, tail⟩ := old
     have hz := hs z List.mem_cons_self
     refine ⟨⟨fn, j, b, a, hn, hb, hu, ?_⟩, ?_, ⟨⟨fn', j', b', a', hn', hb', hu', ?_⟩, ?_, by rw [hd]; exact distinct⟩, ?_⟩
     · exact view.frame hz hr ht hk outside hv hw hf
-    · change R.nodeOf above.point = some (fa, ja) at hab
-      rw [hab, Option.map_some] at hfn
-      obtain ⟨⟨fa', ja'⟩, hn', eq⟩ := Option.map_eq_some_iff.mp hfn
-      change fa' = fa at eq
-      subst fa'
-      refine ⟨fg, k, fa, ja', hg, hn', ?_⟩
+    · refine ⟨fg, k, fa, hg, hfn.trans hab, ?_⟩
       rw [hact, hd]
       exact view.waits hz writes hwait
     · intro w hw hvalid q hq
@@ -121,19 +121,14 @@ theorem BelowView.suspended {x y : Machine P} {n : Nat}
       exact c.2
     · intro i d hdm
       rw [hd] at hdm
-      obtain ⟨fa2, ja2, b2, t2, h1, h2, h3, h4⟩ := typed i d hdm
-      change R.nodeOf above.point = some (fa2, ja2) at h1
-      rw [h1, Option.map_some] at hfn
-      obtain ⟨⟨fa', ja'⟩, hn2, eq⟩ := Option.map_eq_some_iff.mp hfn
-      change fa' = fa2 at eq
-      subst fa'
-      refine ⟨fa2, ja', b2, t2, hn2, h2, h3, ?_⟩
+      obtain ⟨fa2, b2, t2, h1, h2, h3, h4⟩ := typed i d hdm
+      refine ⟨fa2, b2, t2, hfn.trans h1, h2, h3, ?_⟩
       exact (view.pendingPosition_frames (R := R) (frames := z :: zs) (List.cons_ne_nil _ _) R.order.first hs d t2).trans h4
     · exact ih (view.writes hz) (fun w hw => hs w (List.mem_cons_of_mem _ hw)) rfl rfl rfl tail
 
 /-- A call's new head has a node even if its first row gets stuck.
 The incoming edge supplies the witness before judging that row. -/
-private theorem SeqRun.StepFrom.entryNode {fn : Nat} {b : Body Ty}
+theorem SeqRun.StepFrom.entryNode {fn : Nat} {b : Body Ty}
     (h : R.StepFrom m s st m') (hi : Installed m' s (f :: fs)) (hend : m'.ended = none)
     (hn : R.nodeOf f.point = some (fn, 0)) (hb : R.prog[fn]? = some b) :
     0 < b.nodes.length := by
@@ -142,7 +137,7 @@ private theorem SeqRun.StepFrom.entryNode {fn : Nat} {b : Body Ty}
 
 /-- An activation that waits before and after the step keeps its entire
 valuation. -/
-private theorem SeqRun.StepFrom.waitingVal (h : R.StepFrom m s st m') {x0 : Frame P}
+theorem SeqRun.StepFrom.waitingVal (h : R.StepFrom m s st m') {x0 : Frame P}
     {rest : List (Frame P)} (hs0 : st.frames = x0 :: rest)
     (hi : Installed m' s (f :: fs)) {x y : Frame P} (hx : x ∈ rest)
     (hy : y ∈ fs) (ha : y.act = x.act) : R.val m' y = R.val m x := by
@@ -153,7 +148,7 @@ private theorem SeqRun.StepFrom.waitingVal (h : R.StepFrom m s st m') {x0 : Fram
 /-- A call leaves its caller waiting at the resume node, whose valuation
 carries the captured symbols the caller's valid references at that node
 name, from the calling frame's valuation before the step. -/
-private theorem SeqRun.StepFrom.resumeCarried (h : R.StepFrom m s st m')
+theorem SeqRun.StepFrom.resumeCarried (h : R.StepFrom m s st m')
     (hs : st.frames = f :: fs) {callee g : Frame P} (hi : Installed m' s (callee :: g :: fs))
     (ha : g.act = f.act) {fn k : Nat} {b : Body Ty} {u : AState Ty}
     (hk : R.nodeOf g.point = some (fn, k)) (hb : R.prog[fn]? = some b)
@@ -164,7 +159,7 @@ private theorem SeqRun.StepFrom.resumeCarried (h : R.StepFrom m s st m')
     h.2.2.1 (by rw [hs]; exact List.mem_cons_self) hst ha).2.1 fs callee (g :: fs) hs hf
     List.mem_cons_self fn k b u hk hb (Realized.ins_of_stateAt hb hu)).1
 
-private theorem SeqRun.StepFrom.callPlaced {entry resume : P} {args : List (String × Held)}
+theorem SeqRun.StepFrom.callPlaced {entry resume : P} {args : List (String × Held)}
     {dests : List Place} (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume)) :
     let row := m.afterRow st.id store evs
@@ -214,7 +209,7 @@ theorem SeqRun.StepFrom.callOthers {entry resume : P} {args : List (String × He
 
 /-- Recover the checked argument list, independently of the location
 that happened to satisfy the control's existential check. -/
-private theorem UpdatePush.checkedArgs (u : UpdatePush R) :
+theorem UpdatePush.checkedArgs (u : UpdatePush R) :
     u.args.map Prod.fst = ((R.prog[u.fa]?).map Body.boundNames).getD [] ∧
     callArgsMatch u.ctx R.prog (R.val u.before u.caller) u.store u.caller.act
       u.input u.node.evs u.events (.call u.callee.point u.args [u.dest] u.resume) = true := by
@@ -325,7 +320,7 @@ theorem RowDone.updateApart (d : RowDone C P Ty) {p : RPlace Ty} {fa : Nat}
     have targets : v.targets = some x.places := by
       cases v <;> simp [Held.sel?] at hx <;> subst x <;> rfl
     rw [targets, Option.getD_some] at hz
-    have sep := consumedApart ha take (List.mem_of_getElem? a.actual) hl hl'
+    have sep := Kernel.consumedApart ha take (List.mem_of_getElem? a.actual) hl hl'
     exact ov_apart_of_covers (((RowComparison.compare facts left right).2.2 sep).1 dest includes z hz)
       (ov_covers_refl _) (ov_covers_below z _)
   | false =>
@@ -447,7 +442,7 @@ theorem SeqRun.StepFrom.calleeFrame {entry resume : P} {args : List (String × H
 /-- The first waiting frame has changed its point, and agrees at its
 resume node in the valuation it has after the step. All the older frames
 keep their points as well as their valuations. -/
-private theorem SeqRun.StepFrom.callVal (h : R.StepFrom m s st m')
+theorem SeqRun.StepFrom.callVal (h : R.StepFrom m s st m')
     (hs : st.frames = f :: fs) {fn k : Nat} {b : Body Ty} {a : AState Ty}
     (hk : R.nodeOf g.point = some (fn, k)) (hb : R.prog[fn]? = some b)
     (hu : R.stateAt fn k = some a) (callee : Frame P)
@@ -534,16 +529,15 @@ theorem SeqRun.StepFrom.callBelow {entry resume : P} {args : List (String × Hel
     apply view.frame hfa href ht keys (BelowView.noChange _) hv ranges
     rw [hrow]
     exact hag
-  · refine ⟨fn, k, fa, 0, hk, hen, ?_⟩
+  · refine ⟨fn, k, fa, hk, (by change R.nodeOf.functionAt entry = some fa; simp [NodeMap.functionAt, hen]), ?_⟩
     rw [hst]
     exact waits
   · exact pending
   · refine view.suspended (R := R) href keys ht hv ranges (above := f) (BelowView.noChange _)
       (view.writes hfa) hfs rfl rfl ?_
       (h.waitingAfterRow hw hp hm hs hr)
-    change (R.nodeOf resume).map Prod.fst = (R.nodeOf f.point).map Prod.fst
-    rw [hk, hfn]
-    rfl
+    change R.nodeOf.functionAt resume = R.nodeOf.functionAt f.point
+    simp [NodeMap.functionAt, hk, hfn]
 
 
 omit [Code C P] [DecidableEq Ty] in
@@ -566,21 +560,8 @@ private theorem localWrites (u : Store) (act : ActId) (name : String) (v : Owned
   funext e
   simp only [entry]
 
-/-- A return writes an owned value. Even for a nested target, the
-binding that changes therefore holds an owned value afterwards. -/
-theorem resultRoot {u v : Store} {d : Place} {w : Owned}
-    (put : u.put d (some (.owned w)) = some v) :
-    ∃ z, v = u.setRoot d.root (some (.owned z)) := by
-  simp only [Store.put] at put
-  split at put
-  · exact ⟨w, (Option.some.inj put).symm⟩
-  · split at put
-    all_goals first
-      | (cases put; done)
-      | (obtain ⟨z, _, eq⟩ := Option.map_eq_some_iff.mp put; exact ⟨z, eq.symm⟩)
-
 omit [Code C P] [DecidableEq Ty] in
-private theorem EarlierRefs.writeValid {rank : ActId → Nat} {n : Nat} {u : Store} {tr : History} {d : Place}
+theorem EarlierRefs.writeValid {rank : ActId → Nat} {n : Nat} {u : Store} {tr : History} {d : Place}
     (hr : EarlierRefs rank n u) (hk : KeysBelow rank n u) (hd : ¬RootBelow rank n d.root)
     (view : BelowView rank n u m'.store)
     (recorded : ∀ r w ts, m'.store.root? r = some w → w.targets = some ts →

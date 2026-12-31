@@ -1,6 +1,7 @@
-import Whitefoot.DescribeProof.Forms.PlaceTaken
-import Whitefoot.DescribeProof.Forms.PlainRows
-import Whitefoot.StatePlaces
+module
+
+public import Whitefoot.DescribeProof.Forms.PlaceTaken
+public import Whitefoot.StatePlaces
 
 /-!
 # A destructuring (part L8, #2122)
@@ -10,6 +11,9 @@ of the whole binding, and writes each named field to its binder [OWN-13]. Its
 edge reads each field below the place while the value is there, consumes the
 binding where the statement moves it, and declares the binders.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

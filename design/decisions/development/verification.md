@@ -61,7 +61,7 @@ The budget table has a column for the Xeon 6975P-C, which took 56% of the sample
 - rejected: an agent proposed no column for it, leaving it on each row's largest class value; the owner rejected it, because the candidate-build cell would then not tighten for most runs (data: `research/investigations/test-economy/time-budgets.md`).
 
 ### decision overruns-are-judged-by-the-engine-before-a-merge
-CI lists overruns without failing jobs and fails on missing budget rows or an unreadable table, and the engine reports overruns against the work before merge without blocking it.
+CI lists overruns and fails only on missing budget rows or an unreadable table. The engine reports those of a work's hosted checks and blocks nothing. The machine's check of a batch reports none.
 - replaced: Failing a Linux or Windows overrun only on main (a push, the nightly run) was on main; the architect changed it for the owner, because five of the seven nightly workflow runs reviewed for the change failed solely on budget overruns.
 - replaced: Failing the verdict on a Linux or Windows overrun in the check before a merge was on main; the owner changed it, because 9 of 82 full checks of 12-06 and 12-07 went red only from a stage 1.6% to 25% over its budget (data: `research/investigations/test-economy/time-budgets.md`).
 - replaced: Failing the verdict on a macOS overrun was on main; the owner changed it, because one macOS runner model varied 1.8 times between runs, so any fixed budget fails often or misses real slowdowns, which Linux catches (data: `research/investigations/test-economy/time-budgets.md`).
@@ -86,14 +86,31 @@ A Windows budget raise adds 10 s to the stage over its budget and to the group s
 Fast checks reuse incremental Rust builds on GitHub, while the full gate builds from scratch.
 - rejected: an agent proposed one construction for local and hosted builds; the owner rejected it, because an edit took 83 s and 141 s to rebuild without it and 10 to 25 s with it, while a fresh CI checkout ran 3 to 9% slower with it (data: `research/investigations/compiler-architecture/DESIGN.md`).
 
+### decision a-direct-request-takes-the-time-it-is-given
+The build machine finishes every request of the batch item, however wide, within the seconds the request gives, and hands none to a hosted workflow.
+- replaced: Handing a build too wide or longer than five minutes to the hosted workflow was on main; the owner changed it, because a repair tried in one environment and judged in another fails again and costs one more round, and the machine now serves the batch item alone.
+
 ### decision direct-checks-reuse-the-build-of-one-work
-Each sandbox reuses one work's build. Direct proof defers importers. Reach checks the change from the base. Whitefoot is public, so works share Git objects and run their own scripts as hosted CI does.
+Each sandbox reuses the batch item's build. Direct proof defers importers. Whitefoot is public, so works share Git objects and run their own scripts as hosted CI does.
 - replaced: Hosting all fast checks on GitHub was on main; the owner changed it, because sending each edit there lost the work's own build and made the writer wait for every importer.
 - replaced: Running every fast check on the 14900K was on main; the owner changed it, because 14 or more works waited there up to 5 minutes a request while its processor was the limit, at a load of 60 to 72 on 32 threads, and hosted runs of the public repository cost nothing.
 
-### decision a-batch-keeps-its-own-proof-build
-The whole proof check reuses the batch's build across repairs. Only after landing can the engine promote the completed build of that call and commit to main.
-- rejected: an agent proposed sharing the batch root's direct build; the overseer rejected it for the owner, because it would let the next direct request replace the checked files before the engine confirmed landing.
+### decision the-build-machine-answers-the-merge-queue-alone
+The machine reached over ssh runs the checks of the batch item. Every work's own checks run on GitHub.
+- replaced: Answering every work's named and reach checks there was on main; the owner changed it, because one machine cannot carry dozens of works at once, and an answer in a minute or two from GitHub lets more of them run side by side.
+
+### decision a-batch-is-checked-whole-on-the-build-machine
+Every Linux check of a batch runs on the build machine as hosted, but for the tests of the measurement lock, proof memory limit and fast box, and with clang 22 for all I/O. Without it the batch waits.
+- replaced: Running only `proof.yml` there and the other workflows on GitHub was on main; the owner changed it, because a repair tried in one environment and judged in another fails again and costs one more round.
+- replaced: Running the hosted workflows where the machine gave no verdict was on main; the owner changed it, because works check on GitHub and a batch on the machine, and a verdict from the other environment fails a repair that passed where it was tried.
+
+### decision the-machine-fetches-what-a-batch-pins
+Before the sandbox starts, the command fetches the toolchains, crates and `design/skill` a batch pins. It reads the pins as data and runs no code or setting of the project.
+- replaced: Giving no verdict on a batch whose submodule or toolchain differed from main's was on main; the owner changed it, because a batch is checked nowhere else and would wait until an operator built main with it.
+
+### decision a-batch-item-has-one-build
+The mender's checks and the whole check share one tree and build. A request that runs anything withdraws the last pass, so only the build that passed can be promoted to main.
+- replaced: Keeping the whole check's build apart from the build of the mender's requests was on main; the owner changed it, because a repair tried in one environment and judged in another fails again and costs one more round.
 
 ### decision fast-builds-reuse-mains-cache
 The fast workflow builds only the programs that hold the named tests, with the crate's ThinLTO off, and restores separate test and lint builds from main.
@@ -229,7 +246,8 @@ Gate and I/O hosts check a ready pull request's openings, reopenings and pushes,
 - rejected: an agent proposed triggering on pull request events alone; the owner rejected it, because GitHub sends no pull request event while it conflicts with its base, so pushes to a conflicting branch would go unchecked.
 
 ### decision main-pushes-reuse-verified-batch-checks
-Main verifies the App's push record, digest, full workflow order and hosted receipts before reuse and accepts a machine result only for declared `proof.yml` on the configured SSH alias.
+Main verifies the App's push record, digest, full workflow order and hosted receipts before reuse and takes a batch's workflows of `ci.full.whole` only from the configured SSH alias.
+- replaced: Accepting a machine result for `proof.yml` alone was on main; the owner changed it, because a repair tried in one environment and judged in another fails again and costs one more round, so the machine now judges every Linux check of a batch.
 - replaced: Requiring publication in an earlier second was on main; the owner changed it, because the engine publishes and pushes in succession and the record still has to match the exact base and tip.
 - replaced: Repeating design readiness on every push was on main; the overseer changed it for the owner, because the verified record already covers the exact tip, including mends.
 - replaced: Recognizing engine merges by a two-parent commit that kept its second parent's tree and a merged work-branch pull request was on main; the architect changed it for the owner, because the App's record ties the push's base and head to the successful workflow attempts used.
@@ -338,7 +356,7 @@ The organization and Whitefoot limit the Actions cache to 60 GB with a monthly b
 - replaced: A 30 GB limit was on main; the owner changed it, because a divided Lean check could lose its starting build before the last job restored it and spend about 50 minutes rebuilding modules (data: `research/investigations/lean-cache-size/README.md`).
 
 ### decision verified-proofs-fill-the-hosted-cache
-After a verified hosted or machine proof, a main push selected by `proof.yml` uses one hosted runner to build and keep the model and timings only when the matching formal build is missing.
+After a verified hosted or machine proof, a main push selected by `proof.yml` only builds and keeps the model and timings, divided as a check is, and only when the matching formal build is missing.
 - replaced: Running every proof stage and the cleanup test again on a push was on main; the overseer changed it for the owner, because the machine already judged the tip but its build is unavailable to hosted checks.
 
 ### decision lake-traces-files-read-during-elaboration
@@ -362,7 +380,8 @@ Hosted Lean checks choose the least rebuild from history, else main, using forma
 - rejected: an agent proposed both deleting superseded builds and keeping no passed fast one; the architect rejected it for the owner, because it loses passed builds too, for fewer saves (data: `research/investigations/lean-cache-size/README.md`).
 
 ### decision wide-lean-checks-build-on-eight-machines
-A formal Lean check estimated at 300 s or more builds on eight machines; a last job judges it unless Lean rejects a part in an engine run; a smaller or a waiting work's early check uses one.
+A formal Lean check estimated at 300 s or more builds on eight machines; a last job judges it unless Lean rejects a part in an engine run; a smaller one uses one.
+- replaced: Building a waiting work's early check on one machine was on main; the overseer changed it for the owner, because a wide one took 61 minutes, and 500 machines now leave room for the parts.
 - replaced: Building every formal Lean check on one machine was on main; the architect changed it for the owner, because a whole check is estimated at about 690 s on eight machines against 1,120 s (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed a machine of their own for the test fixtures; the architect rejected it for the owner, because it still builds 82% to 90% of the work, 850 s against 960 s undivided (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed four machines; the architect rejected it for the owner, because the whole check is estimated at about 810 s against 690 s on eight, with the same parts to maintain (data: `research/investigations/test-economy/lean-split-build.md`).
@@ -371,13 +390,16 @@ A formal Lean check estimated at 300 s or more builds on eight machines; a last 
 - rejected: a reviewer agent proposed GitHub's `fail-fast` to stop the other parts; the architect rejected it for the owner, because a download or machine fault would stop them too and lose what they built (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed cancelling the other parts only on a Lean rejection; the architect rejected it for the owner, because the job running checked code would need write access to cancel the run (data: `research/investigations/test-economy/lean-split-build.md`).
 
-### decision formal-lean-parts-group-shared-imports
-With at least half the rebuilt library modules timed, formal splits try up to ten caps to group shared imports, accepting eight nonempty parts only with a lower peak and no more total estimated work.
-- replaced: Balancing only by resulting load and moving single targets was on main; the architect changed it for the owner, because grouping targets can avoid building their imports on several machines (data: `research/investigations/test-economy/lean-formal-load.md`).
+### decision formal-lean-parts-make-each-module-once
+Each module of a divided Lean build, formal or fast, is given to one machine; the others' `lean` waits for its files through the run's artifacts, or compiles it where that machine is given up.
+- replaced: Building on each machine all that its targets import, with targets grouped by shared imports, was on main; the owner changed it, because the complete check must end as soon as it can (data: `research/investigations/test-economy/lean-build-once.md`).
 - rejected: an agent proposed tuning only target order and single moves; the architect rejected it for the owner, because moving one target can leave its dependencies on both machines, and the replay showed a gain for grouping (data: `research/investigations/test-economy/lean-formal-load.md`).
 
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
-A fast Lean check estimated at 600 s or more that waited under 30 s tries six machines, then three, up to 96 fast jobs, else one, and `proof` judges it.
+A fast Lean check estimated at 600 s or more that waited under 30 s tries eight machines, six, then three, up to 300 fast jobs, else one, and `proof` judges it.
+- replaced: Trying six machines first was on main; the overseer changed it for the owner, because with each module made once three real checks are estimated at 806, 698 and 893 s on eight against 911, 790 and 1,032 s on six.
+- rejected: the overseer proposed twelve machines; the overseer rejected it for the owner, because a run lists 1,000 artifacts, and after 51 pieces each of twelve machines sent one only every 200 s.
+- replaced: A limit of 96 fast jobs was on main; the overseer changed it for the owner, because it left five checks of 11,000 to 20,300 s of work on one machine when fifteen works began at once, while GitHub gave 136 machines at once within 17 s and now allows 500.
 - replaced: A limit of 81 fast jobs was on main; the architect changed it for the owner, because in half a day it left 45 of 108 checks longer than 30 minutes on one machine, while the median minute used 77 of 120 machines (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: A limit of 72 fast jobs was on main; the architect changed it for the owner, because it kept 47 long checks on one machine in two hours and the replay at 81 with 84 for the switch divided nine more (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: A limit of 84 for the engine's kernel switch and 81 for the rest was on main; the architect changed it for the owner, because the exception was to end with the switch, which has merged (data: `research/investigations/test-economy/lean-split-fast.md`).

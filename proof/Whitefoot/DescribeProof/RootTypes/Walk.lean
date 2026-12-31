@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.RootTypes.Code
-import Whitefoot.DescribeProof.RootTypes.Headers
-import Whitefoot.DescribeProof.Formed.Inputs
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Code
+public import Whitefoot.DescribeProof.RootTypes.Headers
+public import Whitefoot.DescribeProof.Formed.Inputs
 
 /-!
 # The types of the roots along a function's code (#2031)
@@ -18,6 +20,9 @@ An edge's walk passes invariant statements and a loop's header, so its acts
 are spread over points of their own (`chainOf`). All of them are the source's,
 at whose state the walk starts (`Base`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 
@@ -1101,5 +1106,25 @@ theorem lists_typed (hl : StateLaws σ) (P : Placed prm sp src f settled c deriv
     exact ⟨A.wf, A.typed, L.start e he x hx st hst A hf⟩
 
 end Function
+
+end Kernel.DescribeProof.RootTypes
+
+namespace Kernel.DescribeProof.RootTypes
+
+open _root_.Kernel.DescribeProof.Formed (buildFn_table)
+
+variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {f : SourceFn}
+  {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} {c : SrcCode σ}
+  {derives : State σ → Obligation → Bool}
+
+theorem entry_formed (P : Placed prm sp src f settled c derives) (entry : sp.entry f = some sig) :
+    sig.formed = true := by
+  have mem : (({ fn := f.name, pos := [], tag := "entry" }, .entry sig) : SPt × Kernel.Into σ SPt) ∈
+      (buildFn prm sp src f settled).table := by
+    rw [buildFn_table prm sp src f settled entry]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _ List.mem_cons_self))))
+  obtain ⟨st, hst⟩ := P.stated _ mem
+  exact (P.came mem hst).1
 
 end Kernel.DescribeProof.RootTypes

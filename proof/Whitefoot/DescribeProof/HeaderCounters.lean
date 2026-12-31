@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Formed
-import Whitefoot.DescribeProof.Forms.Simple
+module
+
+public import Whitefoot.DescribeProof.Formed
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # The root of a loop's counter (part L8)
@@ -10,6 +12,9 @@ names it so (`headerOf`), and the rounds that settle the headers' summaries
 leave it. The entries of the code are those the source gives its functions
 (`entry_own`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.HeaderCounters

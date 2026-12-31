@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.Consequences
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.Determinism
+module
+
+public import Whitefoot.OwnProofs.Consequences
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.Determinism
 
 /-!
 # Part L4, block G, part 7. Derived release walks [STOR-3]
@@ -16,6 +18,9 @@ atomic statement's step add no record, and a realized row step ends with a
 control `controlMatches` admits (`stepRealizes_controls`), of which only the
 creation adds one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WalkOrder
@@ -512,11 +517,11 @@ theorem objects {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
   · rw [added] at hw
     rcases List.mem_append.mp hw with old | fresh
     · exact oldRecord old
-    obtain ⟨fn, j, b, node, x, src, t, point, hb, hn, share, ht⟩ :=
+    obtain ⟨t, origin, ht⟩ :=
       creates m (here hrm) s st f store evs _ _ _ _ _ hrun hex
     obtain ⟨key, same⟩ := Prod.mk.inj (List.mem_singleton.mp fresh)
-    exact ⟨t, .inr ⟨m, _, s, st, f, store, evs, _, _, _, _, _, fn, j, b, node, x, src,
-      hrun, hex, point, hb, hn, share, key, goes, .refl _⟩, same.trans ht⟩
+    exact ⟨t, .inr ⟨m, _, s, st, f, store, evs, _, _, _, _, _,
+      hrun, hex, origin, key, goes, .refl _⟩, same.trans ht⟩
 
 end WalkOrder
 

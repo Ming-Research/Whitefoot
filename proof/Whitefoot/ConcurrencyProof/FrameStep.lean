@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.ShiftWalk
-import Whitefoot.ConcurrencyProof.MemberLineage.Origins
-import Whitefoot.PartUpdates
+module
+
+public import Whitefoot.ConcurrencyProof.ShiftWalk
+public import Whitefoot.ConcurrencyProof.MemberLineage.Origins
+public import Whitefoot.PartUpdates
 
 /-! # A step changes only what it owns (#1197)
 
@@ -28,6 +30,9 @@ Each operation's lemma takes `Rel s a m` to the machine after it; the
 operations a step composes keep the relation only whole, since an object step
 changes an object before it appends the event that names it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FrameStep
@@ -1619,5 +1624,21 @@ theorem SeqRun.At.records {src : StepSource} (h : R.At m) (step : stepAt R.code 
   ⟨rel.strands, rel.objects, rel.counts, rel.members⟩
 
 end
+
+end Kernel
+
+namespace Kernel
+
+namespace ReplayTurn
+
+variable {P : Type} {m : Machine P}
+
+theorem none_of_absent (inv : FrameStep.Inv m) {act : ActId} (absent : act ∉ m.store.acts)
+    (name : String) : m.store.root? (.binding act name) = none := by
+  cases h : m.store.root? (.binding act name) with
+  | none => rfl
+  | some _ => exact absurd (inv.bound act name (by rw [h]; rfl)) absent
+
+end ReplayTurn
 
 end Kernel

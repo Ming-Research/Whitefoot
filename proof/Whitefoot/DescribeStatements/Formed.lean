@@ -1,8 +1,13 @@
-import Whitefoot.DescribeStatements.Premises
+module
+
+public import Whitefoot.DescribeStatements.Common
 
 /-!
 The symbolic code of an accepted program is formed. `DescribeProof/Formed.lean` proves this piece.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

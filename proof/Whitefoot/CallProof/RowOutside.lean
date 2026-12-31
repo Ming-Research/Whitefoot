@@ -1,7 +1,11 @@
-import Whitefoot.CallProof.Kept
-import Whitefoot.CallProof.RowSources
-import Whitefoot.ConcurrencyProof.HeldApart
-import Whitefoot.ConcurrencyProof.OwedReceivers
+module
+
+public import Whitefoot.CallProof.Kept
+public import Whitefoot.CallProof.RowSources
+public import Whitefoot.ConcurrencyProof.HeldApart
+public import Whitefoot.ConcurrencyProof.OwedReceivers
+public import Whitefoot.CallProof.AccessCauses
+public import Whitefoot.CallProof.RowPlaces
 
 /-!
 # No write from outside reaches the storage of a row [EFF-5, WAIT-3, SHARE-2]
@@ -20,6 +24,9 @@ holds it at a time.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

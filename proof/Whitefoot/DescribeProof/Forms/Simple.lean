@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Binding
-import Whitefoot.DescribeProof.Forms.Edges
+module
+
+public import Whitefoot.DescribeProof.Forms.Binding
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # The forms of a statement that evaluate at most one expression (part L8, #2000)
@@ -8,6 +10,9 @@ Each form's row is taken by an edge of its point (`Takes`): a row that only
 goes on, an expression evaluated for its effects, and a binding of an
 expression's value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -218,14 +223,6 @@ theorem expr_takes
     exact row.goes (expr_rootless gives).within (row.places along edge_ (expr_rootless gives)) along stood.valid
 
 /-! ## A binding of an expression's value -/
-
-/-- A root that stands for no referent is the activation's binding of its
-name. -/
-theorem reading_place {root : String} (own : referentBinding root = none) :
-    (R.reading src m prior s f).place root = some (Place.binding f.readAct root) := by
-  show placesAt _ _ _ _ root = _
-  unfold placesAt
-  rw [own]
 
 /-- A binding's declaration writes at the binding, after acts that place no
 root. -/

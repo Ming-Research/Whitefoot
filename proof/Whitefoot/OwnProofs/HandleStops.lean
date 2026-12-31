@@ -1,10 +1,11 @@
-import Whitefoot.OwnProofs.HostStops
-import Whitefoot.OwnProofs.Stops
-import Whitefoot.OwnProofs.CountSteps
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.SharesReached
-import Whitefoot.ConcurrencyProof.MemberHandles
-import Whitefoot.OwnProofs.RunStops
+module
+
+public import Whitefoot.OwnProofs.Stops
+public import Whitefoot.OwnProofs.CountSteps
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.SharesReached
+public import Whitefoot.ConcurrencyProof.MemberHandles
+public import Whitefoot.OwnProofs.RunStops
 
 /-!
 # No strand is stuck at a share or the end of a handle (part L4)
@@ -25,6 +26,9 @@ with a handle that has not ended:
 
 A count that is not zero also says that the object exists.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleStops

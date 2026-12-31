@@ -1,8 +1,11 @@
-import Whitefoot.DescribeProof.Expressions.HeldOrigins
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Forms.ListArrival
-import Whitefoot.DescribeProof.Forms.SecondStatement
-import Whitefoot.DescribeProof.Forms.HeldOffsets
+module
+
+public import Whitefoot.DescribeProof.Expressions.HeldOrigins
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.ListArrival
+public import Whitefoot.DescribeProof.Forms.SecondStatement
+public import Whitefoot.DescribeProof.Forms.HeldOffsets
+public import Whitefoot.DescribeProof.Forms.ListArguments
 
 /-!
 # The source of an object argument in a returned list (#2122)
@@ -11,6 +14,9 @@ Treat one expression as the single expression of a return for the
 operand rewrite. Its type and that of its argument still come from
 the original return at the same position.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

@@ -1,9 +1,12 @@
-import Whitefoot.ConcurrencyProof.HandlePlaces
-import Whitefoot.ConcurrencyProof.HandleWitness
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.ReplayMatch
-import Whitefoot.ConcurrencyProof.StepHistory
-import Whitefoot.Reachability
+module
+
+public import Whitefoot.ConcurrencyProof.HandlePlaces
+public import Whitefoot.ConcurrencyProof.HandleWitness
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.ReplayMatch
+public import Whitefoot.ConcurrencyProof.StepHistory
+public import Whitefoot.Reachability
+public import Whitefoot.ConcurrencyProof.StepUses
 
 /-!
 # The orders on handles, frozen values and words (#1931)
@@ -25,6 +28,9 @@ An access to a frozen value or a word is the write that creates it, a read or
 claim of the program while the object lives, or the release after its end of
 life (`Class`). `HandlesOrdered` orders the three kinds.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleOrder

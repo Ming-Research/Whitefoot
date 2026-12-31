@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.DescriptorCuts
-import Whitefoot.DescribeProof.Forms.ObjectRows
-import Whitefoot.DescribeProof.StartsPrecede
+module
+
+public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
+public import Whitefoot.DescribeProof.Forms.ObjectRows
+public import Whitefoot.DescribeProof.StartsPrecede
 
 /-!
 # The arguments of a started call (part L8, #2123)
@@ -12,6 +14,9 @@ acts of the later arguments place no root, so they change no name's content
 (`rootless_kept`). A start is formed only where each name is a value's, so the
 content is the same under every valuation the last act admits (`start_gives`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

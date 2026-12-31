@@ -1,7 +1,7 @@
-import Whitefoot.OwnProofs.ReleaseWork
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.OwnProofs.Joins
+module
+
+public import Whitefoot.OwnProofs.ReleaseWork
+public import Whitefoot.OwnProofs.Joins
 
 /-!
 # A creation keeps the frame invariant
@@ -12,6 +12,9 @@ these writes against the last recorded binding, including the base of a
 range with no elements. We relate that record to the reference in the store
 and keep both away from an object that has not yet been created.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Creation
@@ -146,7 +149,7 @@ structure Tracked (o : ObjId) (u : Store) (t : History) : Prop where
   refs : ∀ r x ts, u.root? r = some x → x.targets = some ts →
     Away o ts x.base ∧ ∃ i, lastBind t r = some (i, ts, x.support)
 
-private def rootObjects : Root → List ObjId
+def rootObjects : Root → List ObjId
   | .state o => [o]
   | _ => []
 
@@ -1202,4 +1205,38 @@ theorem agrees {after : History} (dest : Receiver rootTy b out act name ty)
 end Installed
 
 end Creation
+end Kernel
+
+namespace Kernel
+
+namespace StepShares
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {evs : List RowEvent}
+
+theorem single_of {c : Ctx Ty} {a : AState Ty} {node : Node Ty} {e : Ev Ty}
+    (formed : nodeFormed c a node.evs = true) (last : node.evs.getLast? = some e)
+    (alone : e.standsAlone = true) : node.evs = [e] := by
+  have any : node.evs.any Ev.standsAlone = true :=
+    List.any_eq_true.mpr ⟨e, Ev.mem_of_getLast? last, alone⟩
+  simp only [nodeFormed, Bool.and_eq_true, any, Bool.not_true, Bool.false_or, beq_iff_eq] at formed
+  obtain ⟨x, eq⟩ := List.length_eq_one_iff.mp formed.1.1.2
+  rw [eq] at last ⊢
+  simp only [List.getLast?_singleton, Option.some.injEq] at last
+  rw [last]
+
+/-- The state a node's events leave, from its state on entry. -/
+theorem out_of {now : Prop} {K : Machine P → Prop} (reach : R.ReachedOver now K m) {fn j : Nat} {b : Body Ty} {node : Node Ty} {a : AState Ty}
+    (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node) (state : R.stateAt fn j = some a) :
+    R.outAt fn j = some (passEvents (ctxAt R.tc (R.pr fn) b j) a node.evs).1 ∧
+      nodeFormed (ctxAt R.tc (R.pr fn) b j) a node.evs = true := by
+  obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
+  have inside := (List.getElem?_eq_some_iff.mp atNode).1
+  have ins := Realized.ins_of_stateAt body state
+  have left := (pass.atNode inside).after
+  have input := Option.some.inj (Option.some.inj ((pass.atNode inside).before.symm.trans ins))
+  simp only [Joins.output, input, atNode, Option.getD_some] at left
+  exact ⟨SeqRun.outAt_of (R := R) body left, Creation.formed_at reach.1.2.1 body ins atNode⟩
+
+end StepShares
+
 end Kernel

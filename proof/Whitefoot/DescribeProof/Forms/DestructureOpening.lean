@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Destructured
-import Whitefoot.DescribeProof.Forms.PlaceNamed
-import Whitefoot.DescribeProof.Forms.ScrutineeRead
+module
+
+public import Whitefoot.DescribeProof.Forms.Destructured
+public import Whitefoot.DescribeProof.Forms.PlaceNamed
+public import Whitefoot.DescribeProof.Forms.ScrutineeRead
+public import Whitefoot.DescribeProof.Forms.Plain
 
 /-!
 # The row of a statement that takes a place apart (part L8, #2122)
@@ -11,6 +14,9 @@ fields (`one_list`), names its type the same with any fuel (`named_path`), and t
 place has the type its fields are read of. A place it moves is a binding in scope,
 which is no parameter's referent (`direct_root`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

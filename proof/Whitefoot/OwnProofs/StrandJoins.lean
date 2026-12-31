@@ -1,6 +1,7 @@
-import Whitefoot.OwnProofs.CallReturn
-import Whitefoot.OwnProofs.ExitHolding
-import Whitefoot.OwnStatements
+module
+
+public import Whitefoot.OwnProofs.ExitHolding
+public import Whitefoot.OwnStatements
 
 /-!
 # Which strands a machine has still to join
@@ -18,6 +19,9 @@ carried, which is the walk of the result type of the function it began with
 (`StartsWalkTheirType`). A started strand whose result no binding receives has
 one until it returns, if that function declares a result (`Joins.walked`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StrandJoins
@@ -740,17 +744,18 @@ theorem joins_before (starts : ∀ u, R.PassesThrough m u → R.StartsWalkTheirT
   refine reach.invariant (fun x => R.Passes x m → Joins R x.strands) ?_ ?_ (.refl _)
   · intro _
     have point : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
-    constructor <;> simp [Machine.start, Machine.startAt, claimed, kids, awaited, lastFn, point]
+    constructor <;> simp [Machine.start, Machine.startAt, claimed, kids, awaited, lastFn, NodeMap.functionAt, point]
   · intro m₁ m₂ src here _ old step rest
     have path : R.Passes m₁ m := .step _ _ _ src step rest
     have old := old path
     cases here.2.2.1.steps step with
     | shift sh =>
       have all := reached_inv1 here.1 here.2.2.1
+      obtain ⟨_, _, _, point, _⟩ := here.2.2.1.idles.node _ sh.waits
       rw [sh.strands]
       exact old.keep all.1.1 (List.mem_of_find?_eq_some sh.found) rfl
         (by simp [kids, awaited, sh.mode, sh.frames, SeqRun.shiftedTo]) sh.going sh.going rfl rfl rfl
-        (by rw [sh.frames]; exact lastFn_head (congrArg (Option.map Prod.fst) sh.node)) rfl
+        (by rw [sh.frames]; exact lastFn_head (fst_eq (sh.node.trans point) point)) rfl
     | honest step => ?_
     cases src with
     | strand s =>

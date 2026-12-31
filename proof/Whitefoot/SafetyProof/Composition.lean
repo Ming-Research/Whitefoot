@@ -1,8 +1,10 @@
-import Whitefoot.SafetyProof.Calls
-import Whitefoot.SafetyProof.States
-import Whitefoot.SafetyProof.Contexts
-import Whitefoot.SafetyProof.Rows
-import Whitefoot.FormedRows.Arrival
+module
+
+public import Whitefoot.SafetyProof.Calls
+public import Whitefoot.SafetyProof.States
+public import Whitefoot.SafetyProof.Contexts
+public import Whitefoot.SafetyProof.Rows
+public import Whitefoot.FormedRows.Arrival
 
 /-!
 # The chapters give the safety statement (part L14)
@@ -14,6 +16,9 @@ guarantees at the reader.
 `firstCase_realizes` gives realization for one program. The remaining
 constructs are tracked at the premises and in `StopOwner.unmodeled`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -53,7 +58,7 @@ theorem stuckExcluded (owned : OwnershipStepsProgress) (progress : CallStepsProg
       h.ownership.named h.ownership.states h.ownership.results
       (h.ownership.handles free) (h.ownership.quiet free)
       (h.ownership.walks free) (h.ownership.starts free) (h.ownership.edges free)
-      h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents free)
+      h.ownership.owners (h.ownership.copies free) h.ownership.waits (h.ownership.contents accepts free)
       (h.ownership.types free) h.ownership.literals
   have own : StopsExcluded (R.started src start received) env .ownership := by
     intro m s why reach

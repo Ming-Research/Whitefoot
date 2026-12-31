@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.Source
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Source
+public import Whitefoot.DescribeProof.RootTypes.Edges
 
 /-!
 # An atomic statement's bindings (part L8, #2193)
@@ -7,6 +10,9 @@ The statement reads its handles before binding any reference. Each binding
 then has its own state root, which no parameter names, and its own index in
 the statement. The index gives the version name on every visit.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

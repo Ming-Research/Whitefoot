@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.LedOrigins
-import Whitefoot.StateProof.Join
+module
+
+public import Whitefoot.StateProof.Join
+public import Whitefoot.DescribeProof.LedSupplied
 
 /-!
 # Offsets obtained from a measure or a run length (#2191)
@@ -8,6 +10,9 @@ An older node selected by addSame has the same operation and type.
 The operation fixes the width and signedness. The filter on the node
 supplies the remaining range check even for a reused measurement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

@@ -1,9 +1,12 @@
-import Whitefoot.OwnProofs.HandleStops
-import Whitefoot.OwnProofs.HostStops
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.ReturnWrites
-import Whitefoot.OwnProofs.RowAgrees
-import Whitefoot.OwnProofs.RunStops
+module
+
+public import Whitefoot.OwnProofs.HandleStops
+public import Whitefoot.OwnProofs.HostStops
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.ReturnWrites
+public import Whitefoot.OwnProofs.RowAgrees
+public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.OwnProofs.CountedRuns
 
 /-!
 # No strand is stuck at a release or at the write of a result (part L4)
@@ -28,6 +31,9 @@ With this group and the host's (`HostStops.lean`) the rows alone give
 `OwnershipStepsProgress` (`ownershipStepsProgress_of`), which `RowStops.lean`
 applies to the rows' exclusion.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReleaseStops
@@ -392,7 +398,7 @@ theorem declares {r : List Owned} (reach : R.Reached m) (running : R.Running m s
       intro none_
       rw [none_] at here
       exact sources (List.isEmpty_iff.mp (by simpa using here))
-    have point : (R.nodeOf f.point).map Prod.fst = some fn := by rw [J.point]; rfl
+    have point : R.nodeOf.functionAt f.point = some fn := by simp [NodeMap.functionAt, J.point]
     exact ⟨fn, j, b, J.point, J.body, declared,
       (CountRows.return_length reach running res point J.body).resolve_right fun no => declared no.1,
       CountRows.return_fits reach running res point J.body⟩

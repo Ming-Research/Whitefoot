@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.BindingApplications
+module
+
+public import Whitefoot.TypeProof.BindingApplications
 
 /-! # Elaboration of an item followed by other tokens
 
 The const parameter walk visits a type with the rest of its enclosing
 declaration still attached. Replay the prefix in the stable table, then
 obtain the same result from the checker's memo. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.BindingProjection
 

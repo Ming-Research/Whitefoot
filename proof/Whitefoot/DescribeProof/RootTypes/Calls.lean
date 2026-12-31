@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.RootTypes.Values
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Values
+public import Whitefoot.DescribeProof.RootTypes.Code
 
 /-!
 # A call's result has the type its declaration gives (#2031)
@@ -7,6 +10,9 @@ A call's continuation adds the call's result at the declared type and keeps
 it to its end (`callContinuation_value`), so a later point that keeps the
 older names reads the result at that type.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

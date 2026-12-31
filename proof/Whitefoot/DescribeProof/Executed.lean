@@ -1,11 +1,10 @@
-import Whitefoot.ConcurrencyProof.PlainPoints
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeStatements
-import Whitefoot.OwnProofs.CountedRuns
-import Whitefoot.SafetyProof.Calls
-import Whitefoot.SafetyProof.States
-import Whitefoot.SafetyProof.Contexts
-import Whitefoot.SafetyProof.Rows
+module
+
+public import Whitefoot.ConcurrencyProof.PlainPoints
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeStatements
+public import Whitefoot.OwnProofs.CountedRuns
+public import Whitefoot.SafetyProof.Contexts
 
 /-!
 # What an executed prefix gives the description of its newest machine
@@ -32,6 +31,9 @@ members run in order as well (`MemberConclusions.lean`); #2253 describes them he
 The old premises give the new ones at every reachable machine
 (`DescribePremises.runsAt`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -77,6 +79,8 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
   started : StartedStatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
     (R.startOf src start).store start w.nodeOf.object
+  creationSites : CreationSitesRead w src env start received
+  placed : PointsPlaced w src
   created : ∀ (p : SourcePt) (acts : List (Act (R.setting src))) (x : String) (st : State (R.setting src))
     (k n : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy),
     (SPt.of p, acts, x) ∈ (R.symbolic src).objects → R.stateAt src (SPt.of p) = some st →
@@ -116,7 +120,7 @@ structure StaticPremises (w : Witness R) (permits : HostPermits) (src : SourcePr
     RegionReads.EntryRegionsListed (R.setting src) (R.cells src)
       ((R.source src).fns.filterMap fun g => ((R.stateParams src).entry g).map fun sig => (entryOf g, sig))
       w.nodeOf.node (R.bodies src) (R.functions src) (R.nodeStates src) w.views
-  runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
+  runs : RunsAgree w.views w.nodeOf (w.realization src) w.ownVal
   declarations : DeclarationsAgree R src
 
 variable {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env} {start : EntryStart}
@@ -132,6 +136,8 @@ theorem DescribePremises.static (h : DescribePremises w permits src env start re
   types := h.types
   bindings := h.bindings
   started := h.started
+  creationSites := h.creationSites
+  placed := h.placed
   created := h.created
   constantsSeen := h.constantsSeen
   base := h.base
@@ -440,7 +446,7 @@ theorem DescribePremises.runsAt (h : DescribePremises w permits src env start re
   have plain := h.memberFree
   have all := reached_of_realizes (R := w.realized src env start received) plain real (h.ownership.holds free)
     h.ownership.constants (h.ownership.handles free) (h.ownership.quiet free) (h.ownership.walks free)
-    (h.ownership.starts free) h.ownership.waits (h.ownership.contents free) (h.ownership.types free)
+    (h.ownership.starts free) h.ownership.waits (h.ownership.contents h.accepts free) (h.ownership.types free)
     h.ownership.literals
   have reached : ∀ u, UpTo (R.started src start received) env m u →
       Reaches (R.started src start received) env (Machine.start (R.started src start received)) u :=

@@ -1,5 +1,8 @@
-import Whitefoot.DescribeProof.LedOne
-import Whitefoot.DescribeProof.RootTypes.Writes
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Writes
+public import Whitefoot.DescribeProof.LedCuts
+public import Whitefoot.DescribeProof.OffsetMade
 
 /-!
 # Offset names supplied by the source walk (#2191)
@@ -7,6 +10,9 @@ import Whitefoot.DescribeProof.RootTypes.Writes
 A place's own steps supply every offset on its path, including those
 after a range. A move supplies its value before the consumption.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

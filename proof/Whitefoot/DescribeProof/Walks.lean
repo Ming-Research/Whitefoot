@@ -1,4 +1,6 @@
-import Whitefoot.RowActsStatements
+module
+
+public import Whitefoot.RowActsStatements.Common
 
 /-!
 # Composing the walks of a row (part L8, #1998)
@@ -8,6 +10,9 @@ after the other end as the first, where it stops, or as the second from the
 store the first leaves. `WalkTaken` composes alike: what a walk that stops
 asks of its acts is not changed by the acts after them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

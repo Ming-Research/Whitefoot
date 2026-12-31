@@ -1,5 +1,8 @@
-import Whitefoot.ConcurrencyProof.OwedRows
-import Whitefoot.DescribeProof.Formed.Targets
+module
+
+public import Whitefoot.ConcurrencyProof.OwedRows
+public import Whitefoot.DescribeProof.Formed.Targets
+public import Whitefoot.ConcurrencyProof.ControlEntries
 
 /-!
 # The rows inside the block of an atomic statement
@@ -13,6 +16,9 @@ at `c` (`sourceRow_follows`). No activation begins inside one.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the construct table's rows.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.AtomicInside
 
@@ -188,27 +194,10 @@ theorem goes_loop {begun : Prop} {q : SPos} {ph ph' : Nat} (under : q <+: pos)
     rw [← same] at atomic
     exact absurd atomic other
 
-/-- The join site of the starting call a binding statement binds, as `stmtRow` finds it. -/
-def siteOf (body : List Tree) (pos : SPos) (s : Tree) : Option (String × List Nat × Option Nat) :=
-  match spawnBinding? s, blockAt body pos.dropLast with
-  | some (x, _), some ss =>
-    some (x, joinsAt body pos.dropLast ss
-      (siteKey ss (joinSiteOf body pos.dropLast ss (pos.getLast?.getD 0) x)),
-      siteKey ss (joinSiteOf body pos.dropLast ss (pos.getLast?.getD 0) x))
-  | _, _ => none
-
 /-- An entry is inside no atomic statement. -/
 def Aside (src : Source) (e : SourcePt) : Prop :=
   ∀ f, src.fn? e.fn = some f → (∀ c, prodAt f.body c = some "atomic_stmt" → ¬ Inside c (e.pos, e.phase)) ∧
     Fit f.body (e.pos, e.phase)
-
-/-- The entries a control names. -/
-def entries {P : Type} : Control P → List P
-  | .call e _ _ _ => [e]
-  | .tail e _ _ => [e]
-  | .start e _ _ _ _ => [e]
-  | .overlap ms _ _ => ms.map (·.1)
-  | _ => []
 
 /-- The point `n` is one the row at `p` goes on at. -/
 def Next (f : SourceFn) (p n : SourcePt) : Prop :=
@@ -355,21 +344,6 @@ theorem of_targetUpdateRow {u : TargetUpdate} (supplies : Supplies src u.target)
   split
   · exact .consume _ _ fun _ => RowFinishes.of_withAtoms fun _ => of_enterTarget supplies hr
   · exact .read _ _ fun _ => RowFinishes.of_withAtoms fun _ => of_enterTarget supplies hr
-
-theorem of_startTargetRow {Q : Control SourcePt → Prop} {t : CallTarget} {as : List Tree} {dest : Option Place}
-    {resume : Option SourcePt}
-    (h : ∀ e args r walk, t.kind = .supplied e → resume = some r → Q (.start e args dest r walk)) :
-    RowFinishes Q (startTargetRow (fun q _ => q) prm src act scope fuel t as dest resume) := by
-  unfold startTargetRow
-  refine RowFinishes.of_withAtoms fun hs => RowFinishes.of_withPassed fun args => ?_
-  split
-  · exact .outside _
-  · cases kind : t.kind with
-    | supplied entry =>
-      cases resume with
-      | none => exact .outside _
-      | some r => exact .finish _ (h _ _ _ _ kind rfl)
-    | host fn writes ends => cases resume <;> exact .outside _
 
 theorem of_apply {op : ObjectOp} {h : Held} {dest : Place} (hn : Next f p n) :
     RowFinishes (Follows src f p) (op.apply h dest n) := by
@@ -667,22 +641,6 @@ theorem Goes.again {begun : Prop} {q : SPos × Nat} (h : Goes body begun (pos, 0
   · have phase : 0 = 7 ∨ 0 = 8 := phase
     omega
   · exact .inr began
-
-theorem of_holdRow {Q : Control SourcePt → Prop} {m : PartMove} {second : Nat}
-    (h : ∀ rest, Q (.scopeExit [] rest { p with phase := second })) :
-    RowFinishes Q (holdRow (fun q _ => q) prm src p act pi m second) := by
-  unfold holdRow
-  split
-  · exact .outside _
-  · generalize m.held = held
-    induction held with
-    | nil =>
-      simp only [holdAll]
-      exact .finish _ (h _)
-    | cons entry _ ih =>
-      obtain ⟨x, a⟩ := entry
-      simp only [holdAll]
-      exact RowFinishes.of_withAtom fun v => .write _ v _ ih
 
 theorem of_listRow (texts : ReaderTexts prm src) {es : List Tree} {i : Nat} {second : Bool}
     (h : ∀ ph, Next f p { p with phase := ph }) :

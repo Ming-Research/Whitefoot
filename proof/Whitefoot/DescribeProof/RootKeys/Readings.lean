@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.RootKeys.Steps
-import Whitefoot.DescribeProof.KnownReferents.Atomic
-import Whitefoot.RowActsStatements
+module
+
+public import Whitefoot.DescribeProof.RootKeys.Steps
+public import Whitefoot.DescribeProof.KnownReferents.Atomic
+public import Whitefoot.RowActsStatements
 
 /-!
 # Which reading supplies a root (part L8)
@@ -9,6 +11,9 @@ Held moves change the names in scope, but keep the reading of a reference.
 The only extra answer is for a guard at entry to an atomic statement. There
 it names a freshly bound state, even if the body later rebinds its name.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootKeys
 

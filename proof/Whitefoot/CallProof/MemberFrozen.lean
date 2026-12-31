@@ -1,6 +1,12 @@
-import Whitefoot.CallProof.MemberHolderAccess
+module
+
+public import Whitefoot.CallProof.MemberHolderAccess
+public import Whitefoot.CallProof.MemberLayer
 
 /-! # Reading a frozen object through an earlier handle [EXEC-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

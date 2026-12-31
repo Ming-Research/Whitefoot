@@ -1,8 +1,14 @@
-import Whitefoot.CallProof.MemberRoots
-import Whitefoot.StatementCover
-import Whitefoot.PhysicalReading
+module
+
+public import Whitefoot.StatementCover
+public import Whitefoot.PhysicalReading
+public import Whitefoot.CallProof.AccessCauses
+public import Whitefoot.ConcurrencyProof.SerialJoins
 
 /-! # A copy's numbered entry survives the end of its activation [WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 
@@ -26,7 +32,7 @@ structure CopyOrigins (m : Machine SourcePt) (z : Strand SourcePt) : Prop where
   owner : ∀ e ∈ z.redirect, ∃ y : Strand SourcePt, ∃ i, m.strand? y.id = some y ∧
     e.2 = copyPlace (y.id, 0) i ∧ e ∈ y.redirect
 
-private theorem CopyOrigins.keep (reach : Reaches c env (Machine.start c) m)
+theorem CopyOrigins.keep (reach : Reaches c env (Machine.start c) m)
     {src : StepSource} (step : stepAt c env m src = some n) (h : CopyOrigins m z) :
     CopyOrigins n z := by
   refine ⟨h.valid, h.roots, ?_⟩
@@ -125,7 +131,7 @@ theorem stands_for_hit (reach : Reaches c env (Machine.start c) m)
 
 /-- A member record retains its initial layer until the join. In
 particular this needs no live frame for activation zero. -/
-private def JoiningLayers (m : Machine SourcePt) : Prop :=
+def JoiningLayers (m : Machine SourcePt) : Prop :=
   ∀ s x, m.strand? s = some x → ∀ ids cells next, x.mode = .joining ids cells next →
     ∀ z ∈ ids, ∀ (i : Nat) cl, cells[i]? = some cl →
       ∃ w, m.strand? z = some w ∧ (cl.places, copyPlace (z, 0) i) ∈ w.redirect

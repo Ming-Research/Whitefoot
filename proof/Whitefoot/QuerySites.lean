@@ -1,5 +1,8 @@
-import Whitefoot.QueryMeasures
-import Whitefoot.StateProof.HeaderAnswers
+module
+
+public import Whitefoot.QueryMeasures
+public import Whitefoot.StateProof.HeaderAnswers
+public import Whitefoot.ArrivalValues
 
 /-! # Positive answers at the asking node
 
@@ -7,6 +10,9 @@ A reader supplies the typed occurrences of comparisons and bounds. The
 row supplies storage observations for its operands before any question
 is considered. Neither is supplied by the Boolean answer function.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues
 

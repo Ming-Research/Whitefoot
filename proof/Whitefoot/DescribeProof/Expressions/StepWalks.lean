@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.BindingKeys
-import Whitefoot.DescribeProof.Expressions.PlaceOffsets
-import Whitefoot.DescribeProof.Expressions.PlaceSteps
-import Whitefoot.DescribeProof.Expressions.StoresLeft
+module
+
+public import Whitefoot.DescribeProof.Expressions.PlaceSteps
+public import Whitefoot.DescribeProof.Expressions.StoresLeft
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.Expressions.Operands
 
 /-!
 # The walk of a place's steps (part L8, #2200)
@@ -13,6 +15,9 @@ taken, and in the store they leave, the place is the base's part that the steps 
 the offsets that follow, which can only empty whole roots (`Emptied`), so where the base
 still has a value they are what they were.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

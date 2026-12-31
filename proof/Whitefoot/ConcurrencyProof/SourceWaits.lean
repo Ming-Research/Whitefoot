@@ -1,9 +1,15 @@
-import Whitefoot.ConcurrencyProof.WaitLaunch
+module
+
+public import Whitefoot.ConcurrencyProof.WaitLaunch
+public import Whitefoot.ConcurrencyProof.WaitFrames
 
 /-! # Every waiting row below a member is marked at its launch
 
 The phase and region facts come from the same entry and row proofs as
 the joins invariant. No condition on the scheduling choice is needed. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

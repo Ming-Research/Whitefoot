@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.CleanupOrder
-import Whitefoot.ConcurrencyProof.CleanupReached
-import Whitefoot.ConcurrencyProof.MemberSteps
-import Whitefoot.ConcurrencyProof.OwedEnds
-import Whitefoot.ConcurrencyProof.RecountSide
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupOrder
+public import Whitefoot.ConcurrencyProof.CleanupReached
+public import Whitefoot.ConcurrencyProof.MemberSteps
+public import Whitefoot.ConcurrencyProof.OwedEnds
+public import Whitefoot.ConcurrencyProof.RecountSide
 
 /-! # Two steps whose labels let them be exchanged as drained steps (#1964)
 
@@ -21,6 +23,9 @@ instead of drained steps.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DrainedSquare
 

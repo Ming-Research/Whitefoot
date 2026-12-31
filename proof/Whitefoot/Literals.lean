@@ -1,5 +1,7 @@
-import Whitefoot.Lexer
-import Whitefoot.Numeric
+module
+
+public import Whitefoot.Lexer
+public import Whitefoot.Numeric
 
 /-!
 # Literals: their shapes and their values (FORM-5, FORM-7)
@@ -12,6 +14,9 @@ spelling, a character fits its suffix, and a float is finite and spelled as
 the one candidate FORM-5 selects. The float is computed exactly, over the
 integers, so the selection is host-independent.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

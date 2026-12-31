@@ -1,7 +1,9 @@
-import Whitefoot.StateProof.Header.Binder
-import Whitefoot.StateProof.Invariant
-import Whitefoot.StateProof.ReadMap
-import Whitefoot.StateProof.ValuesFor
+module
+
+public import Whitefoot.StateProof.Header.Binder
+public import Whitefoot.StateProof.Invariant
+public import Whitefoot.StateProof.ReadMap
+public import Whitefoot.StateProof.ValuesFor
 
 /-!
 # A loop's invariants at its header: `HeaderInvariantsCovered` (#1746)
@@ -33,6 +35,9 @@ header's values keeps the arrival covered [STATE-5].
 - `invariants_hold` is the step from the batch to the header's frame, and
   `headerInvariantsCovered` publishes the invariants through `valuesFor`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

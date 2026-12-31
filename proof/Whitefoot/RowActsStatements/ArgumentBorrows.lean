@@ -1,6 +1,9 @@
-import Whitefoot.ArgumentCuts
-import Whitefoot.DescribeProof.Forms.ArgumentPrefix
-import Whitefoot.DescribeProof.RowCalls
+module
+
+public import Whitefoot.ArgumentCuts
+public import Whitefoot.DescribeProof.Forms.ArgumentPrefix
+public import Whitefoot.DescribeProof.RowCalls
+public import Whitefoot.DescribeStatements.Premises
 
 /-!
 # Earlier direct borrows when a later argument stops (#2231)
@@ -9,6 +12,9 @@ A call can stop before its ownership event is complete. The source
 identifies the argument list, even when a borrow adds no access to the
 prefix. Use the statement over held bindings for a part move's second row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

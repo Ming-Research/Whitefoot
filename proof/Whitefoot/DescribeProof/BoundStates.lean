@@ -1,9 +1,12 @@
-import Whitefoot.ConcurrencyProof.HandleTurns
-import Whitefoot.ConcurrencyProof.LateSteps
-import Whitefoot.ConcurrencyProof.StepEvents
-import Whitefoot.DescribeProof.History
-import Whitefoot.OwnProofs.RowOuterEntry
-import Whitefoot.OwnProofs.StateHeld
+module
+
+public import Whitefoot.ConcurrencyProof.HandleTurns
+public import Whitefoot.ConcurrencyProof.LateSteps
+public import Whitefoot.ConcurrencyProof.StepEvents
+public import Whitefoot.DescribeProof.History
+public import Whitefoot.OwnProofs.RowOuterEntry
+public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Object states selected by a binding record (part L8, #2187)
@@ -13,6 +16,9 @@ holder the analysis no longer relies on can still be valid in that
 trace. Read the selection when the binding is made, before any later
 event of the node can invalidate the holder in the analysis.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.BoundStates
 

@@ -1,8 +1,12 @@
-import Whitefoot.DescribeProof.Forms.Coded
-import Whitefoot.DescribeProof.Forms.Landing
-import Whitefoot.DescribeProof.Forms.ResumedForms
-import Whitefoot.DescribeProof.RootTypes.Arrive
-import Whitefoot.DescribeProof.RootTypes.Restored
+module
+
+public import Whitefoot.DescribeProof.Forms.Coded
+public import Whitefoot.DescribeProof.Forms.Landing
+public import Whitefoot.DescribeProof.RootTypes.Arrive
+public import Whitefoot.DescribeProof.RootTypes.Restored
+public import Whitefoot.DescribeProof.RootTypes.Backed
+public import Whitefoot.DescribeProof.RootTypes.RowStatement
+public import Whitefoot.DescribeProof.RootTypes.Wants
 
 /-!
 # Where the edges of the taking group go (part L8, #2122)
@@ -15,6 +19,9 @@ earlier row kept, and none of these statements returns, so no hidden slot is
 listed there (`taking_slots`). Nor is one at the second row of a part move
 (`second_slots`), which reads the values the first row holds by their names.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -40,7 +47,7 @@ def TakeLanded (fn : SourceFn) (pt : SourcePt) (e : SymEdge σ) : Prop :=
   e.dst.fn = pt.fn ∧ e.dst.caller = none ∧ TakeLands fn pt.pos (e.dst.pos, e.dst.phase)
 
 /-- Each place an edge may be asked to go to is such a point. -/
-private def Goes (fn : SourceFn) (pos : SPos) (q : Option Arrival) : Prop := ∀ a, q = some a → TakeLands fn pos a.1
+def Goes (fn : SourceFn) (pos : SPos) (q : Option Arrival) : Prop := ∀ a, q = some a → TakeLands fn pos a.1
 
 private theorem goes_none {pos : SPos} : Goes fn pos none := fun _ h => by cases h
 

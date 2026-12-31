@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Named
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Made
 
 /-!
 # The names of values that an act reads or adds
@@ -11,6 +13,9 @@ An act that gives a reference a name adds other nodes beside it: a run's length,
 an atomic statement opens, and what the fact of a formation measures. None of them is a
 reference whose places the state knows (`new_tracked`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

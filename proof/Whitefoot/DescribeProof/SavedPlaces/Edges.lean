@@ -1,7 +1,8 @@
-import Whitefoot.DescribeProof.SavedPlaces.Visits
-import Whitefoot.DescribeProof.SavedPlaces.Settle
-import Whitefoot.DescribeProof.SavedPlaces.Entry
-import Whitefoot.DescribeProof.SavedPlaces.Join
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Visits
+public import Whitefoot.DescribeProof.SavedPlaces.Entry
+public import Whitefoot.DescribeProof.SavedPlaces.Join
 
 /-!
 # The input to a point and the measures it reads [STATE-3]
@@ -10,6 +11,9 @@ The same transfer supplies a loop visit and the induction over earlier
 points. An invariant can choose new inputs. Both valuations cover the
 same arrival, so the branch choices and the placement of roots agree.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

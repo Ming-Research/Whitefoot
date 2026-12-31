@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.PlainTrees
-import Whitefoot.DescribeProof.RootTypes.Taken
+module
+
+public import Whitefoot.DescribeProof.Forms.PlainTrees
+public import Whitefoot.DescribeProof.RootTypes.Taken
 
 /-!
 # The names a result list binds (part L8, #2122)
@@ -10,6 +12,9 @@ value in the order of the names (`results_in_order`): the reading says so of the
 source's calls (`StateReading.instanceResults`), and the row's call has the
 source's callee.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

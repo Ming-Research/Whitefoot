@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.MemberEdits
-import Whitefoot.ConcurrencyProof.ReplayRows
+module
+
+public import Whitefoot.ConcurrencyProof.MemberEdits
+public import Whitefoot.ConcurrencyProof.ReplayRows
 
 /-! # A row that runs in isolation runs in the actual store (#1124)
 
@@ -16,6 +18,9 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's store for part L12's comparison.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace MemberRowRun
 
@@ -25,12 +30,6 @@ open ReplayRows (mem_of_run defined_exists)
 open ChildWrites (accesses_single accesses_ofWrite)
 
 variable {P : Type}
-
-/-- An access is defined alike in two stores that agree at its place. -/
-theorem definedSame {a b : Store} {x : Access} {hs : List ObjId} (h : PlaceAgrees a b x.place) :
-    x.defined a hs = x.defined b hs := by
-  unfold Access.defined Store.holds
-  rw [h.1, h.2 x.place (ov_covers_refl _)]
 
 theorem readSame {a b : Store} {p : Place} (h : PlaceAgrees a b p) : a.get? p = b.get? p :=
   h.2 p (ov_covers_refl _)

@@ -1,4 +1,8 @@
-import Whitefoot.DescribeProof.CalleeEnds.JoinedEntry
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.JoinedEntry
+public import Whitefoot.DescribeProof.CalleeEnds.JoinedArguments
+public import Whitefoot.DescribeProof.CalleeEnds.Body
 
 /-!
 # Guarantees at a join (#2189)
@@ -7,6 +11,9 @@ The child's entry uses the launch declaration. Its result is read at
 the join, whose declaration names the same function. Only the constants
 need comparison across the intervening steps since all arguments are values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

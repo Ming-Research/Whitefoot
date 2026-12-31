@@ -1,12 +1,17 @@
-import Whitefoot.DescribeProof.HeldReferences.Numbers
-import Whitefoot.DescribeProof.HeldReferences.Header
-import Whitefoot.DescribeProof.Expressions.FoundForms
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Numbers
+public import Whitefoot.DescribeProof.Expressions.FoundForms
+public import Whitefoot.DescribeProof.HeldReferences.Given
 
 /-! # A length taken from the capture of a range parameter
 
 A projection stores the selected elements in order. The table is in the
 physical map. This distinction matters even when the projection is empty.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

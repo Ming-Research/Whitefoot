@@ -1,7 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.Values
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.ExitHoldBase
+module
+
+public import Whitefoot.DescribeProof.Expressions.Values
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.ExitHoldBase
+public import Whitefoot.DescribeProof.Expressions.Borrows
 
 /-!
 # Applying the common expression proof to a statement (#2182)
@@ -11,6 +14,9 @@ to end. Use the weak comparison of values there. A walk of the arrival
 has just one end, so the target of a successful direct borrow need only
 be supplied at that end.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

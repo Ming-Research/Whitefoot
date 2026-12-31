@@ -1,9 +1,15 @@
-import Whitefoot.CallProof.Forwarding
-import Whitefoot.ConcurrencyProof.HandleTurns
-import Whitefoot.ConcurrencyProof.HostTermination
-import Whitefoot.ConcurrencyProof.StepsPass
-import Whitefoot.OwnProofs.ConsumeKeeps
-import Whitefoot.Walk
+module
+
+public import Whitefoot.CallProof.Forwarding
+public import Whitefoot.ConcurrencyProof.HandleTurns
+public import Whitefoot.ConcurrencyProof.HostTermination
+public import Whitefoot.ConcurrencyProof.StepsPass
+public import Whitefoot.OwnProofs.ConsumeKeeps
+public import Whitefoot.Walk
+public import Whitefoot.OwnProofs.Exits
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 
@@ -14,7 +20,7 @@ variable {m n : Machine P} {s : StrandId} {x y : Strand P} {q : Place}
 
 /-- The queue may release places apart from the saved binding and finish
 object lifetimes that deliver no value. -/
-private def ReleaseApart (q : Place) : Pending → Prop
+def ReleaseApart (q : Place) : Pending → Prop
   | .release p _ => p.overlaps q = false
   | .endOfLife _ none => True
   | _ => False
@@ -202,7 +208,7 @@ theorem returnPathOrFirst {holds : Machine P → StepSource → Machine P → Pr
         cases pre <;> cases eq
       exact .inr ⟨[], src, tail, a, b, rfl, .nil a, noSteps, first, ok, rest⟩
 
-private def SinkQueueApart (s : StrandId) (q : Place) (m : Machine P) : Prop :=
+def SinkQueueApart (s : StrandId) (q : Place) (m : Machine P) : Prop :=
   ∀ x, m.strand? s = some x → ∀ k ∈ x.pending, ReleaseApart q k
 
 private theorem cleanupStep {st : Strand P} {fr : Frame P} {sink : P} {name : String} {src : StepSource}
@@ -365,10 +371,10 @@ private theorem joinApart {f : Frame P} {fs : List (Frame P)} {name : String} {i
   · simp [y, Strand.goto, frames, Strand.reach]
   · simp [y, Strand.goto, frames, empty]
 
-private def WholeChildren (m : Machine P) (ids : List StrandId) : Prop :=
+def WholeChildren (m : Machine P) (ids : List StrandId) : Prop :=
   ∀ i ∈ ids, ∃ child, m.strand? i = some child ∧ child.member = false ∧ child.resultTo = none
 
-private theorem WholeChildren.kept {ids : List StrandId} {src : StepSource}
+theorem WholeChildren.kept {ids : List StrandId} {src : StepSource}
     (children : WholeChildren m ids) (reach : Reaches c env (Machine.start c) m)
     (step : stepAt c env m src = some n) : WholeChildren n ids := by
   intro i hi

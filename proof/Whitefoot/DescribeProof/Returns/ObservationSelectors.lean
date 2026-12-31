@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.Returns.ObservationPaths
+module
+
+public import Whitefoot.DescribeProof.Returns.BeforeCall
+public import Whitefoot.DescribeProof.Returns.ObservationEdits
 
 /-!
 # Where a returned observation lies relative to its static cut
@@ -7,6 +10,9 @@ A failed field or a payload tag stops above the cut. Subscripts, window
 parts and their layout queries follow the cut even when the selected
 positions changed. A measure can also read auxiliary layout words.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,4 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.RunParts
+module
+
+public import Whitefoot.DescribeProof.Expressions.RunParts
+public import Whitefoot.DescribeProof.Expressions.Conditions
+public import Whitefoot.DescribeProof.Expressions.PlaceWalks
 
 /-!
 # The walks of places and of runs, joined (part L8, #2200)
@@ -10,6 +14,9 @@ range step forms (`place_taken`); a run is taken of a place or of a reference
 elements or at a run's endpoints, and that the acts name the run the row makes, are the
 parameters `PlaceNeeds` and `RunNeeds`, each asked at the cut the walk comes to.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -63,13 +70,6 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {written : Tree → Tree}
 
 /-! ## A run of a base found already -/
-
-/-- The endpoints stand for `z` and `u` at a cut. -/
-def EndsStand (rd : ActReads (R.setting src)) (run : RunBorrow) (lo hi : String) (z u : Int)
-    (st : State (R.setting src)) (c : ArrivalAt (R.setting src)) (out : SValuation → Prop) : Prop :=
-  ∀ v, out v → CoversUnder (R.setting src) st c v →
-    StandsFor rd st (atomExpr run.lo) lo v (.owned (.int 64 false z)) ∧
-      StandsFor rd st (atomExpr run.hi) hi v (.owned (.int 64 false u))
 
 /-- The endpoints of a run whose borrow the reading types are atoms walked with less
 fuel, and borrow no place. -/

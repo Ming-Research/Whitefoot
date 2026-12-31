@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.Source
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Source
+public import Whitefoot.DescribeProof.RootTypes.Taken
 
 /-!
 # The roots of places found through references (part L8, #2193)
@@ -9,6 +12,9 @@ a payload binder too (`source_through`). Consequently the root of any place the
 source finds, including a range with a path below a reference, is no such
 binding (`place_clear`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

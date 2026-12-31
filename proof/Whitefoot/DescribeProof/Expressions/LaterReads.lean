@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.FoundReads
-import Whitefoot.DescribeProof.Expressions.StaysFound
-import Whitefoot.DescribeProof.Forms.Taken
+module
+
+public import Whitefoot.DescribeProof.Expressions.FoundReads
+public import Whitefoot.DescribeProof.Expressions.StaysFound
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.Forms.Held
 
 /-!
 # A read at a place found before other reads (part L8, #2181)
@@ -11,6 +14,9 @@ that only read (`steady`). What the walk found is of the state after its own act
 resolves there by `SelectsReferences`, and one that no binding holds resolves as it did
 when the walk made it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

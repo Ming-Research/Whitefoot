@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.RootTypes.Rows
-import Whitefoot.DescribeProof.Forms.ListArguments
-import Whitefoot.DescribeProof.Forms.PartMoves
-import Whitefoot.DescribeProof.Forms.Opening
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Rows
+public import Whitefoot.DescribeProof.Forms.PartMoves
+public import Whitefoot.DescribeProof.Forms.Opening
+public import Whitefoot.DescribeProof.RootTypes.Slots
 
 /-!
 # Reading the value row of a result list (part L8, #2122)
@@ -10,6 +12,9 @@ A stage reads either the expression itself or its rewrite over held
 operands. In the latter case the same rewrite determines the operand
 types, the machine scope and the bindings that leave on the edge.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

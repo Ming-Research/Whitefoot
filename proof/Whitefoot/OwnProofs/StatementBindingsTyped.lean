@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ExitHolding
-import Whitefoot.OwnProofs.WalkOrder
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+module
+
+public import Whitefoot.OwnProofs.ExitHolding
+public import Whitefoot.OwnProofs.WalkOrder
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 
 /-!
 # The statement bindings that name an object's state (#1620)
@@ -24,6 +26,9 @@ strand that names the object against a type the object was created at
 (`beginAtType`): a type of a binding that already named the object, or of the
 object's creation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StatementBindings
@@ -895,4 +900,45 @@ theorem Back.same {u : Machine P} (back : Back R m u) (inv : BindersTyped R m) {
   · exact (all d h).symm
 
 end StatementBindings
+end Kernel
+
+namespace Kernel
+
+namespace WaitingKept
+
+section Types
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P} {st : Strand P}
+  {gs : List (Frame P)}
+
+omit [Code C P] [DecidableEq Ty] in
+/-- The type a stack gives an object's state is the declared type of a
+statement binding that names the object. -/
+theorem named_binder (mem : st ∈ m.strands) (sub : ∀ k ∈ gs, k ∈ st.frames) {o : ObjId} {u : Ty}
+    (h : R.rootTy gs m.store (.state o) = some u) :
+    StatementBindings.BinderNames R m o (some (u, .ref)) := by
+  simp only [SeqRun.rootTy, stackRootTy] at h
+  obtain ⟨k, hk, named⟩ := List.exists_of_findSome?_eq_some h
+  cases hp : R.nodeOf k.point with
+  | none => simp [hp] at named
+  | some idx =>
+    obtain ⟨fn, j⟩ := idx
+    cases hb : R.prog[fn]? with
+    | none => simp [hp, hb] at named
+    | some b =>
+      simp only [hp, hb, Option.bind_some] at named
+      obtain ⟨x, found, decl⟩ := Option.bind_eq_some_iff.mp named
+      have held := List.find?_some found
+      refine ⟨k, b, x, ⟨st, mem, sub k hk, fn, j, hp, hb, List.mem_of_find?_eq_some found⟩,
+        ⟨[], beq_iff_eq.mp held⟩, ?_⟩
+      split at decl
+      · rename_i eq
+        cases decl
+        exact eq
+      · cases decl
+
+end Types
+
+end WaitingKept
+
 end Kernel

@@ -1,5 +1,7 @@
-import Whitefoot.Value
-import Whitefoot.ElementKeys
+module
+
+public import Whitefoot.Value
+public import Whitefoot.ElementKeys
 
 /-!
 # Roots, places, the store and accesses (EXEC-2, EXEC-3)
@@ -8,6 +10,9 @@ A place is a root and a path. The store maps each root to what it holds, and
 a place under a root to the part of that value its path selects. An access is
 a read, a write or a consumption of one place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -532,5 +537,26 @@ def activation (s : Store) (act : ActId) : List Held :=
     | _ => none
 
 end Store
+
+end Kernel
+
+namespace Kernel
+
+section
+
+/-- A return writes an owned value. Even for a nested target, the
+binding that changes therefore holds an owned value afterwards. -/
+theorem resultRoot {u v : Store} {d : Place} {w : Owned}
+    (put : u.put d (some (.owned w)) = some v) :
+    ∃ z, v = u.setRoot d.root (some (.owned z)) := by
+  simp only [Store.put] at put
+  split at put
+  · exact ⟨w, (Option.some.inj put).symm⟩
+  · split at put
+    all_goals first
+      | (cases put; done)
+      | (obtain ⟨z, _, eq⟩ := Option.map_eq_some_iff.mp put; exact ⟨z, eq.symm⟩)
+
+end
 
 end Kernel

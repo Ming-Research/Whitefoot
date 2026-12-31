@@ -1,7 +1,10 @@
-import Whitefoot.OwnProofs.CutRowEvents
-import Whitefoot.OwnProofs.OpenBelow
-import Whitefoot.OwnProofs.PartRows
-import Whitefoot.OwnProofs.WaitingWrites
+module
+
+public import Whitefoot.OwnProofs.CutRowEvents
+public import Whitefoot.OwnProofs.OpenBelow
+public import Whitefoot.OwnProofs.WaitingWrites
+public import Whitefoot.OwnProofs.CutRowChecks
+public import Whitefoot.OwnProofs.PlaceReads
 
 /-!
 # A row up to a cut as a row of its own (part L4)
@@ -19,6 +22,9 @@ The records of the cut are those the events form, in order, because a value an
 event writes is no reference (`Clean`): each was found at a typed place, and
 no typed root ever holds one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CutRow
@@ -68,23 +74,6 @@ theorem path_runs (path : RowPrefix r start initial row s acc) :
   induction path with
   | entry => rfl
   | step _ move ih => exact ih.trans (move.runs _)
-
-/-- Each access before a cut was made at a cut of its own. -/
-theorem cut_at (path : RowPrefix r start initial row s acc) : ∀ {i : Nat}, i < (RowEvent.accesses acc).length →
-    ∃ row₁ s₁ acc₁ a added next t rest, RowPrefix r start initial row₁ s₁ acc₁ ∧
-      RowAdvance r row₁ s₁ a added next t ∧ (RowEvent.accesses acc₁).length = i ∧ acc = (acc₁ ++ added) ++ rest := by
-  induction path with
-  | entry =>
-    intro i lt
-    simp [RowEvent.accesses] at lt
-  | @step row s acc a added next t path move ih =>
-    intro i lt
-    rw [RowEvent.accesses_append, move.one_access, List.length_append, List.length_singleton] at lt
-    by_cases here : i < (RowEvent.accesses acc).length
-    · obtain ⟨row₁, s₁, acc₁, a₁, added₁, next₁, t₁, rest, path₁, move₁, count, eq⟩ := ih here
-      exact ⟨row₁, s₁, acc₁, a₁, added₁, next₁, t₁, rest ++ added, path₁, move₁, count, by
-        rw [eq]; simp only [List.append_assoc]⟩
-    · exact ⟨row, s, acc, a, added, next, t, [], path, move, by omega, by rw [List.append_nil]⟩
 
 /-- The access made at a cut is the one at its index. -/
 theorem access_made {acc₁ rest : List RowEvent} (move : RowAdvance r row s a added next t)

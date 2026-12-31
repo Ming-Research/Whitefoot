@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.OtherSteps
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.StepSharesCalls
-import Whitefoot.OwnProofs.TailPassed
+module
+
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.StepSharesCalls
+public import Whitefoot.OwnProofs.TailPassed
 
 /-!
 # A self-tail transfer keeps the agreement of the frames
@@ -21,6 +23,9 @@ The frames below wait on the new activation as they waited on the replaced
 one. It returns to the same places, and it may write only under what the
 replaced one may (`narrow`), which each of them allows already.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace TailSteps
@@ -521,20 +526,19 @@ theorem callers_agree (h : d.R.StepFrom d.m d.strand d.st m') (stack : d.st.fram
       (callers_lower stack) rfl rfl ?_ old
     · rw [stored]
       exact ranges ctl
-    · change (d.R.nodeOf entry).map Prod.fst = (d.R.nodeOf d.f.point).map Prod.fst
-      rw [enters ctl, d.point]
-      rfl
+    · change d.R.nodeOf.functionAt entry = d.R.nodeOf.functionAt d.f.point
+      simp [NodeMap.functionAt, enters ctl, d.point]
   have vals : ∀ z ∈ callers, d.R.val m' z = d.R.val d.m z := fun z hz =>
     (capturesKept_step d.m m' d.strand h.carries d.strand d.strand d.st X z z d.reached.2.2.1 h.goes h.2.2.1
       (by rw [stack]; exact List.mem_cons_of_mem _ hz) own rfl).2.2 _ _ _ _ stack hz frames hz
   have here := (SeqRun.suspendedAgree_valuedAt (R := d.R) (m := d.m) (x := m') (y := m')
     (frames := next d entry :: callers) rfl rfl [] _ callers vals).mp moved
   refine replaced_above (a := { d.f with point := entry }) (fun g wait => ?_) here
-  obtain ⟨fn, r, fa, ja, point, above, held⟩ := wait
-  have above : d.R.nodeOf entry = some (fa, ja) := above
-  refine ⟨fn, r, fa, ja, point, above, ?_⟩
-  rw [enters ctl] at above
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj above)
+  obtain ⟨fn, r, fa, point, above, held⟩ := wait
+  have above : d.R.nodeOf.functionAt entry = some fa := above
+  refine ⟨fn, r, fa, point, above, ?_⟩
+  simp only [NodeMap.functionAt, enters ctl] at above
+  obtain rfl := Option.some.inj above
   obtain ⟨writes, parts⟩ := narrow ctl bind ne
   rw [stored] at held ⊢
   exact waits_narrow d.body writes parts held

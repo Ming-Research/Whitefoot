@@ -1,6 +1,9 @@
-import Whitefoot.OwnProofs.Exits
-import Whitefoot.OwnProofs.OtherStrandsAgree
-import Whitefoot.OwnProofs.ShareStep
+module
+
+public import Whitefoot.OwnProofs.Exits
+public import Whitefoot.OwnProofs.OtherStrandsAgree
+public import Whitefoot.OwnProofs.ShareStep
+public import Whitefoot.OwnProofs.CallSteps
 
 /-!
 # The row steps that keep the invariant (#1514)
@@ -19,6 +22,9 @@ write is at the new object's state, which no frame reads
 (`WaitingCreate.running_state`). The second is at an own-mode binding of the
 frame, the one write `Creation.Installed.agrees` judges.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

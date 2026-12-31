@@ -1,10 +1,16 @@
-import Whitefoot.DescribeProof.ReferentVersions.SummaryOperands
-import Whitefoot.DescribeProof.VersionsKept
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.SummaryOperands
+public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.DescribeProof.ReferentVersions.EntryOperands
 
 /-! # Selection of reference versions at control flow boundaries (#2263)
 
 An invalid summary may have no selected alternative. The property carried
 between points does not assume that a binding is still valid. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

@@ -1,4 +1,10 @@
-import Whitefoot.RowActsStatements.Writes
+module
+
+public import Whitefoot.RowActsStatements.Writes
+public import Whitefoot.DescribeStatements.References
+
+@[expose] public section
+
 
 namespace Kernel
 

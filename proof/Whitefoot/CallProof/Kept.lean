@@ -1,9 +1,11 @@
-import Whitefoot.CallProof.OwnEntries
-import Whitefoot.CallProof.ClosedStates
-import Whitefoot.CallProof.Members
-import Whitefoot.ConcurrencyProof.Invariants
-import Whitefoot.ConcurrencyProof.MemberStands
-import Whitefoot.WalkTests
+module
+
+public import Whitefoot.CallProof.OwnEntries
+public import Whitefoot.CallProof.ClosedStates
+public import Whitefoot.CallProof.Members
+public import Whitefoot.ConcurrencyProof.Invariants
+public import Whitefoot.ConcurrencyProof.MemberStands
+public import Whitefoot.WalkTests
 
 /-!
 # The paths passed for an activation in use still select what was passed [EFF-5, REF-1]
@@ -23,6 +25,9 @@ passing values alone [WAIT-3], and a state is held by one strand at a time
 [SHARE-3].
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 attribute [local instance] PointReading.own
 set_option allowUnsafeReducibility true
@@ -35,16 +40,6 @@ open Lineage StrandOrder StrandTrace HeldLive
 variable {T K C P Q : Type}
 
 /-! ## The store with a caller's references -/
-
-theorem roots_and {x : Sel} {A B : Root → Prop} (h : x.RootsIn A) (k : x.RootsIn B) :
-    x.RootsIn fun R => A R ∧ B R :=
-  ⟨fun p hp => ⟨h.1 p hp, k.1 p hp⟩, fun b hb => ⟨h.2 b hb, k.2 b hb⟩⟩
-
-theorem recalls_none {before now : Store} {act : ActId} {R : Root} (h : before.holdsReference R = false)
-    (k : now.holdsReference R = false) : before.recalls now act R = false := by
-  cases R with
-  | binding a x => simp [Store.recalls, h, k]
-  | _ => rfl
 
 /-- The references of a store that recalls a frame's are well formed for it. -/
 theorem recall_formed {before now : Store} {act : ActId} (nodup : (now.roots.map (·.1)).Nodup)

@@ -1,7 +1,11 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberTaken
-import Whitefoot.DescribeProof.HeldReferences.NumberEntry
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberTaken
 
 /-! # Reading and borrowing a scalar on an edge -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

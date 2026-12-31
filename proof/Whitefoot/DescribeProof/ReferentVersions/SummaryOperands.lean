@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.ReferentVersions.EntryOperands
-import Whitefoot.DescribeProof.HeldReferences.Header
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Header
+public import Whitefoot.DescribeProof.ReferentVersions.CreatedOperands
 
 /-! # Evaluated operands at a loop summary (#2263)
 
 Recover just the initial offsets from the selected physical path. In
 particular the check for the number of entries covers its map, even
 when the path through the holder ends before reaching the map. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

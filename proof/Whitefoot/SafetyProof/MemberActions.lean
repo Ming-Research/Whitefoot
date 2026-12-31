@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.PointEdges
-import Whitefoot.SafetyProof.MemberTable
-import Whitefoot.ReadProgram.ParallelLaws
+module
+
+public import Whitefoot.DescribeProof.PointEdges
+public import Whitefoot.ChapterSettingProof.Layout
+public import Whitefoot.StateProof.JudgedViews
 
 /-! Transfers retained when entering a member on its own. -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 
@@ -129,7 +134,7 @@ theorem lengthPath {t : MT} {a : Owned} {p : Path}
     (read : (siteStateSetting src).measurePath t a "len" = some p) : p = [Layout.len] :=
   ChapterInput.len_word (I := siteInput src) read
 
-private def selectedInto (q : SPt) (xs : List (SPt × Into σ SPt)) :=
+def selectedInto (q : SPt) (xs : List (SPt × Into σ SPt)) :=
   ((xs.find? (·.1 == q)).map (·.2)).getD (.step q [])
 
 private theorem selectedMap {q : SPt} (xs : List (SPt × Into σ SPt))

@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.RowReads
-import Whitefoot.DescribeProof.Forms.Scopes
-import Whitefoot.DescribeProof.Forms.Writing
+module
+
+public import Whitefoot.DescribeProof.Expressions.RowReads
+public import Whitefoot.DescribeProof.Forms.Scopes
+public import Whitefoot.DescribeProof.Forms.Emptied
+public import Whitefoot.DescribeProof.Forms.Names
 
 /-!
 # The preheader of a counted loop (part L8, #2122)
@@ -12,6 +15,9 @@ read: a read changes neither the store nor which references are valid
 (`does_read`). The row ends at the loop's header, where the bindings the edge
 leaves are still in scope (`leaving_header`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,11 @@
-import Whitefoot.DescribeProof.CalleeEnds.Child
-import Whitefoot.DescribeProof.CalleeEnds.JoinedArguments
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Child
 
 /-! # The arguments of the actual start that a join observes (#2189) -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

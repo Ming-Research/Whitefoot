@@ -1,7 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.Atoms
-import Whitefoot.DescribeProof.Expressions.FoundPlaces
-import Whitefoot.DescribeProof.Expressions.Operands
-import Whitefoot.DescribeProof.Forms.Following
+module
+
+public import Whitefoot.DescribeProof.Expressions.FoundPlaces
+public import Whitefoot.DescribeProof.Forms.Following
+public import Whitefoot.DescribeProof.Expressions.Conditions
 
 /-!
 # The store the acts of an operand leave (part L8, #2200)
@@ -13,6 +14,9 @@ run change a store only in that: they take whole bindings of the scope
 (`Emptied`), and what the row read below a root is there still where the root holds a
 value at the end (`Emptied.same`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

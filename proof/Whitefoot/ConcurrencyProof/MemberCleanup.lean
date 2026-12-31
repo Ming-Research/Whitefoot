@@ -1,5 +1,8 @@
-import Whitefoot.ConcurrencyProof.CleanupMachines
-import Whitefoot.ConcurrencyProof.MemberBeside
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.ConcurrencyProof.MemberBeside
+public import Whitefoot.ConcurrencyProof.ReplayKeep
 
 /-!
 # What the cleanup between two steps leaves as it was (#1958)
@@ -15,6 +18,9 @@ done from the machine of the first.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberCleanup

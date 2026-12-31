@@ -1,6 +1,7 @@
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.RowBegins
+module
+
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.RowBegins
 
 /-!
 # What a function is passed beside the states it opens [OWN-7, WAIT-1]
@@ -14,6 +15,9 @@ such a step binds no statement binding (`binder_kept`), so the same is true in
 the store before each access (`at_access`) and at each event boundary
 (`at_boundary`), the last one included.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StatesApart

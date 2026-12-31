@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.StrandStacks
+module
+
+public import Whitefoot.DescribeProof.StrandStacks
+public import Whitefoot.DescribeProof.SiteRows
 
 /-!
 # The stack of a strand that ran a site of calls in order (part L8)
@@ -12,6 +15,9 @@ permission holds it (`Good`), and `siteFramesStand` reads `SiteFrames` off that.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -68,7 +74,7 @@ theorem member_frame {g : Frame SourcePt} {below : List (Frame SourcePt)} (h : S
     (called : g.point.callAct? = some act) : MemberFrame c act g := h.1.2 act called
 
 /-- The activation a member's frame is read in is of a frame below it. -/
-private theorem Stack.caller : ∀ {below : List (Frame SourcePt)} {g : Frame SourcePt} {act : ActId},
+theorem Stack.caller : ∀ {below : List (Frame SourcePt)} {g : Frame SourcePt} {act : ActId},
     Stack c (g :: below) → g.point.callAct? = some act → ∃ h ∈ below, h.act = act
   | [], g, act, stack, called => by
     obtain ⟨_, _, eq, _⟩ := (parts stack).1 act called
@@ -101,7 +107,7 @@ private theorem called_free {q : SourcePt} (none_ : q.callAct? = none) : BeginsA
 
 /-- The members a site begins stand as `Below` says, above the frame that
 reached it. -/
-private theorem Stack.launch {s : SourceSite} (hs : Made c s) {act : ActId} {x : Frame SourcePt}
+theorem Stack.launch {s : SourceSite} (hs : Made c s) {act : ActId} {x : Frame SourcePt}
     {callers : List (Frame SourcePt)} {g : SourceFn} {last : SPos} {target : Arrival}
     (fn : c.base.source.fn? s.fn = some g) (final : s.positions.getLast? = some last)
     (follows : followingWith g.body last = some target) (same : x.act = act)

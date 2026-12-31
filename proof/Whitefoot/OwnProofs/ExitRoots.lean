@@ -1,13 +1,16 @@
-import Whitefoot.OwnProofs.ExitFacts
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.LiveSelectors
-import Whitefoot.OwnProofs.LiveTargets
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.RowEstablished
-import Whitefoot.OwnProofs.RowEntryHolder
-import Whitefoot.OwnProofs.RowLastBinding
-import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.StackOrder
+module
+
+public import Whitefoot.OwnProofs.ExitFacts
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.LiveSelectors
+public import Whitefoot.OwnProofs.LiveTargets
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.RowEstablished
+public import Whitefoot.OwnProofs.RowEntryHolder
+public import Whitefoot.OwnProofs.RowLastBinding
+public import Whitefoot.OwnProofs.RowOwners
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.RootSelection
 
 /-!
 # The roots of references
@@ -24,31 +27,14 @@ depends on, whatever its kind. `Tracks` says it of the local roots and follows f
 and returns is written once, in `ExitLanding.lean` and `ExitFrames.lean`.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.ExitHistory
 
 open ExitFacts
 
 variable {C P Ty : Type} {act : ActId} {a o : AState Ty} {u v : Store}
-
-/-- A range selects its base even if there are no elements to select. -/
-def Selects (ts : List Place) (base : Option RunBase) (r : Root) : Prop :=
-  (∃ q ∈ ts, q.root = r) ∨ ∃ q, base = some q ∧ q.root = r
-
-/-- The reference held at `name` selects a place of binding `x`, or
-depends on a key set there [PRE-1]. -/
-def Points (store : Store) (act : ActId) (name x : String) : Prop :=
-  ∃ held ts, store.root? (.binding act name) = some held ∧ held.targets = some ts ∧
-    (Selects ts held.base (.binding act x) ∨ ∃ q ∈ held.selectors, q.root = .binding act x)
-
-/-- Every local root a valid reference actually selects or depends on is
-among the possible targets or key sets the analysis retains for that holder. -/
-def Tracks (store : Store) (act : ActId) (a : AState Ty) : Prop :=
-  ∀ h ∈ a.holders, h.invalid = none → ∀ x, Points store act h.name x →
-    Joins.Has (fun l => l.root = .binding x) h.targets ∨
-      Joins.HasSet (fun l => l.root = .binding x) h.dependencies
-
-def Aligned [DecidableEq Ty] (R : SeqRun C P Ty) (store : Store) (f : Frame P) : Prop :=
-  atFrame R f fun _ a => Tracks store f.act a
 
 /-- The reference bound to `name` of activation `act` actually selects the
 root `r`, even if only as the base of an empty range, or depends on a key
@@ -103,24 +89,6 @@ theorem RootTracks.keep (h : RootTracks u act a)
 theorem Tracks.keep (h : Tracks u act a)
     (preserved : ∀ name x, Points v act name x → Points u act name x) :
     Tracks v act a := fun g hg valid x p => h g hg valid x (preserved _ _ p)
-
-theorem Tracks.away (h : Tracks u act a) {g : Holder Ty} (hg : g ∈ a.holders)
-    (valid : g.invalid = none) {x : String} (miss : ∀ l ∈ g.targets, l.root ≠ .binding x)
-    (missKeys : ∀ d ∈ g.dependencies, d.selector.root ≠ .binding x)
-    {held : Held} {ts : List Place} (hv : u.root? (.binding act g.name) = some held)
-    (ht : held.targets = some ts) : rootsOf ts held.support (· ≠ .binding act x) := by
-  have no : ¬ (Selects ts held.base (.binding act x) ∨
-      ∃ q ∈ held.selectors, q.root = .binding act x) := by
-    intro sel
-    rcases h g hg valid x ⟨held, ts, hv, ht, sel⟩ with ⟨l, hl, eq⟩ | ⟨d, hd, eq⟩
-    · exact miss l hl eq
-    · exact missKeys d hd eq
-  refine ⟨fun q hq eq => no (Or.inl (Or.inl ⟨q, hq, eq⟩)), fun q hq eq => ?_⟩
-  have hq' : q ∈ held.base.toList.map (·.toPlace) ++ held.selectors := hq
-  rcases List.mem_append.mp hq' with hb | hk
-  · obtain ⟨b, hm, rfl⟩ := List.mem_map.mp hb
-    exact no (Or.inl (Or.inr ⟨b, Option.mem_toList.mp hm, eq⟩))
-  · exact no (Or.inr ⟨q, hk, eq⟩)
 
 /-! ## The root selected at formation -/
 
@@ -287,12 +255,12 @@ variable {ts : List Place} {base : Option RunBase}
 
 /-! ## The last capture of a valid holder -/
 
-private def Accurate (s : CaptureState Ty) : Prop :=
+def Accurate (s : CaptureState Ty) : Prop :=
   Joins.Good (fun _ => True) s.input ∧
     ∀ g ∈ s.input.holders, g.invalid = none → ∀ b,
       s.rev.find? (·.name == g.name) = some b → b.targets = g.targets
 
-private theorem Accurate.event {s : CaptureState Ty} (h : Accurate s) (c : Ctx Ty)
+theorem Accurate.event {s : CaptureState Ty} (h : Accurate s) (c : Ctx Ty)
     (val : Valuation) (act : ActId) (before : Nat → Option Store) (e : Ev Ty)
     (formed : e.referentFormed c = true ∧ Joins.FormationRoot (fun _ => True) e)
     (ordinary : refWrites e = e.boundRefs) :

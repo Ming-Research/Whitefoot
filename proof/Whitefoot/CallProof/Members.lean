@@ -1,4 +1,7 @@
-import Whitefoot.CallProof.Launches
+module
+
+public import Whitefoot.CallProof.Launches
+public import Whitefoot.CallProof.Touches
 
 /-!
 # Two members of a taken run leave each other's storage [PAR-1, EFF-5]
@@ -12,6 +15,9 @@ run lists the second (`MembersListedAt`), so a write of one member and a path
 of another that steps through the storage would be two accesses that the
 judgment of the run separated (`Setting.members_apart`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 attribute [local instance] PointReading.own

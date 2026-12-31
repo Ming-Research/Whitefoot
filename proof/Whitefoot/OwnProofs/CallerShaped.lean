@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.OpenStateShaped
-import Whitefoot.OwnProofs.StartStore
+module
+
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.OpenStateShaped
+public import Whitefoot.OwnProofs.StartStore
 
 /-!
 # The storage of the entry's caller (PROG-3)
@@ -15,6 +17,9 @@ frames write on their return and the one the outcome of its host call goes to, a
 none (`callerFit`). `CallHistory.lean` reads from it that a slot of the
 caller's storage the entry may write is in its storage's window.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReturnPlaces
@@ -222,17 +227,6 @@ theorem joining_outer (reach : R.Reached m) {s : StrandId} {st : Strand P} {m₂
     · exact here ((shape.2.2 y hy).done done)
 
 /-! ## The shape of the caller's storage -/
-
-/-- No frame of a strand runs the caller's activation, so a stack gives a
-binding of it the type the caller gave. -/
-theorem caller_type (reach : R.Reached m) {st : Strand P} (mem : st ∈ m.strands) {gs : List (Frame P)}
-    (sub : ∀ k ∈ gs, k ∈ st.frames) (lent : CallerAct R ([], 0)) (s : Store) (x : String) :
-    R.rootTy gs s (callerRoot x) = R.nodeOf.callerTy (callerRoot x) := by
-  have none_ : gs.find? (·.act == ([], 0)) = none := by
-    rw [List.find?_eq_none]
-    intro k hk same
-    exact StackOrder.callerAct_apart reach mem (sub k hk) (by rw [beq_iff_eq.mp same]; exact lent)
-  simp only [SeqRun.rootTy, stackRootTy, none_]
 
 omit [Code C P] [DecidableEq Ty] in
 theorem callerKept_nil (s : Store) {root : Prop} (holes : List Place) (started : ¬ root) :
@@ -648,36 +642,6 @@ theorem step_kept (reach : R.Reached m) (run : R.AgreedRun m) (old : CallerFit R
         rw [frames]
         exact callerKept_head (f := g) (f' := { g with point := next }) rfl own
     · exact resume st ⟨reach, run.agree, hs, step, run.share, run, after, goes⟩ hp ⟨_, _, _, _, _, hmode⟩
-
-/-- The caller's storage at the start holds the values the caller gave it,
-each of its type. -/
-theorem start_kept (reach : R.Reached m) : CallerFit R (Machine.start R.code) := by
-  intro y hy
-  rw [List.mem_singleton.mp (show y ∈ [_] from hy)]
-  refine ⟨fun k last => ?_, fun _ _ x t typed => ?_, fun _ => List.cons_ne_nil _ _⟩
-  · obtain rfl := Option.some.inj last
-    rfl
-  · have real := StartState.realized reach.1
-    have given : R.nodeOf.caller x = some t := by simpa [NodeMap.callerTy, callerRoot] using typed
-    obtain ⟨v, held⟩ := real.typed x t given
-    obtain ⟨t', given', fits⟩ := real.caller x v held
-    obtain rfl := Option.some.inj (given.symm.trans given')
-    have get : (Machine.start R.code : Machine P).store.get? ⟨callerRoot x, []⟩ = some (.owned v) :=
-      Machine.start_root?_of_holds (.caller held)
-    have none_ : exemptUnder ⟨callerRoot x, []⟩ [] = [] := rfl
-    show holdsFitExcept R.tc _ t ⟨callerRoot x, []⟩ [] = true
-    unfold holdsFitExcept
-    simp only [none_, get, show ([] : List Path).contains [] = false from rfl, Bool.false_or]
-    exact fits
-
-/-- At every machine of an agreed run each binding of the entry's caller
-holds a value of its type, every part filled but the places the root
-context's frames write on their return and the one the outcome of its host
-call goes to. -/
-theorem callerFit (reach : R.Reached m) (run : R.AgreedRun m) : CallerFit R m := by
-  cases run with
-  | start _ _ => exact start_kept reach
-  | step _ _ _ _ _ fits => exact fits.2
 
 /-- The activation of the entry's caller exists at every machine of an agreed
 run: the root context keeps a frame, and no other strand runs its origin. -/

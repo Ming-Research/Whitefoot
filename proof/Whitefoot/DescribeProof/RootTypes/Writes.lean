@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Rows
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Names
 
 /-!
 # The types a row's acts give its roots (#2031)
@@ -9,6 +11,9 @@ rest. A binding takes its value from an evaluation, from a part of a value a
 root of the machine's own holds meanwhile, or from a part of a place, and each
 of the lemmas below says so of one of these.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

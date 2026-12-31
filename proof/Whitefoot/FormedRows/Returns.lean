@@ -1,6 +1,11 @@
-import Whitefoot.FormedRows.Branches
+module
+
+public import Whitefoot.FormedRows.Store
 
 /-! # Returning directly, after a release, or through a self-tail transfer -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

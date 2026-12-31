@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Alive
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Alive
 
 /-!
 # Paths that survive a call
@@ -8,6 +10,9 @@ out a new typed place below a word, follow the new path just until
 it enters the word. This works even for a slot step that crosses
 several physical path components at once.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

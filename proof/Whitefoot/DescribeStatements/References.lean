@@ -1,4 +1,11 @@
-import Whitefoot.DescribeStatements.Rows
+module
+
+public import Whitefoot.DescribeStatements.Formed
+public import Whitefoot.DescribeStatements.Premises
+public import Whitefoot.SourceRootTypes
+
+@[expose] public section
+
 
 namespace Kernel
 

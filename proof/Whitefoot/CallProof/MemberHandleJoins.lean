@@ -1,6 +1,12 @@
-import Whitefoot.CallProof.MemberHandleSources
+module
+
+public import Whitefoot.CallProof.MemberStart
+public import Whitefoot.ConcurrencyProof.MemberSharedHandles
 
 /-! # Joins while a call member is still running [WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

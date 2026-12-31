@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.OwnProofs.CallKeeps
-import Whitefoot.OwnProofs.PassedValid
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.OwnProofs.CallKeeps
+public import Whitefoot.OwnProofs.PassedValid
 
 /-!
 # What a call finds of its caller's references (#2135)
@@ -22,6 +24,9 @@ what the structural ones do.
   result, are off every reference the state after the calling node holds valid
   (`callSpares`), those the resume node's state drops included.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallKeeps
@@ -297,7 +302,7 @@ theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.
       chosen := fun c => c ∈ writeEntryPlaces m'.store cb act, held := st.holding, below := caller :: callers }
   let S : Place → Prop := fun c => c ∈ writeEntryPlaces m'.store (cb.structuralRow R.tc) act
   have writes : ∀ c, w.chosen c → WaitingWrites.Writes R m' id
-      { point := entry, act, dests, origin := f.origin } c := fun c hc => ⟨fa, 0, cb, enter, callee, hc⟩
+      { point := entry, act, dests, origin := f.origin } c := fun c hc => ⟨fa, cb, (by change R.nodeOf.functionAt entry = some fa; simp [NodeMap.functionAt, enter]), callee, hc⟩
   have dead : ∀ c, w.chosen c → ∀ g ∈ w.below, ∀ x, NotLive R g x → c.root ≠ .binding g.act x := fun c hc =>
     writes_dead reach' _ _ _ waiting order.tail (.inl ⟨c, writes c hc, ov_covers_refl c⟩)
   have during : w.At m' := by
@@ -441,7 +446,7 @@ theorem call_begins (h : R.StepFrom m s st m') (reach' : R.Reached m') (hp : st.
     exact List.suffix_refl _
   have saved : ∀ d ∈ dests, d.root ≠ .binding f.act z.name ∧ ∀ q, Names v q → Protected d q := by
     intro d hd
-    obtain ⟨_, _, _, t, _, _, _, position⟩ := pending.ready d hd
+    obtain ⟨_, _, t, _, _, _, position⟩ := pending.ready d hd
     unfold pendingPosition at position
     have typed := (Bool.and_eq_true_iff.mp position).1
     have foot := WaitingWrites.dest_foot_at reach' ended found going whole hd typed

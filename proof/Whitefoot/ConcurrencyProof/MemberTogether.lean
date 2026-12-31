@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.HandleEnds
-import Whitefoot.ConcurrencyProof.MemberRepeat
+module
+
+public import Whitefoot.ConcurrencyProof.HandleEnds
+public import Whitefoot.ConcurrencyProof.MemberRepeat
 
 /-!
 # A member's step and a step outside it from one machine (#1958)
@@ -18,6 +20,9 @@ handle is left after both (`Together.leavesShared`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberTogether
@@ -118,16 +123,6 @@ theorem stands_there {s t : StrandId} {O : Prop} (good : MemberStands.Good c env
   | held look active holds => exact counted_there (good.reached look active holds)
   | test look mode named => exact counted_there (good.holds look (begun_holds mode named))
   | owed zero => exact zero_there zero
-
-/-- An access of a step, in the trace after it. -/
-theorem accessHere (reach : Reaches c env (Machine.start c) m) (step : stepAt c env m src = some n)
-    (live : src ≠ .terminate) (he : e ∈ stepEvents m n) (kind : e.kind = .access a) :
-    e ∈ n.trace.toList ∧ e.strand = src.concerns ∧ src.concerns <+: e.origin := by
-  obtain ⟨_, _, mv⟩ := moves reach step live
-  rcases StepEvents.source step he with ⟨es, eo, _⟩ | ⟨_, v, other⟩
-  · exact ⟨List.mem_of_mem_drop he, es, by rw [eo]; exact (ownerOf reach mv.before).under⟩
-  · rw [kind] at other
-    cases other
 
 /-! ## The two steps -/
 

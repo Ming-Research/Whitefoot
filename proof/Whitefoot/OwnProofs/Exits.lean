@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.ExitQueue
-import Whitefoot.OwnProofs.ExitStacks
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.StackNext
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.ExitQueue
+public import Whitefoot.OwnProofs.ExitStacks
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.StackNext
+public import Whitefoot.OwnProofs.Store
 
 /-!
 # Part L4, block E: a scope exit keeps the frame invariant
@@ -28,6 +30,9 @@ names, and is of every program: the machine after the step is read through
 the strand's identity, not through a run of one strand.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace ScopeExit
 
@@ -35,28 +40,6 @@ open ExitFacts
 
 section Machines
 variable {P : Type}
-
-private theorem mapped (t : Strand P) (x : StrandId) (xs : List (Strand P)) :
-    (xs.map fun a => if a.id == t.id then t else a).find? (·.id == x) =
-      (xs.find? (·.id == x)).map (fun a => if x = t.id then t else a) := by
-  induction xs with
-  | nil => rfl
-  | cons a xs ih =>
-    rw [List.map_cons, List.find?_cons, List.find?_cons, ih]
-    by_cases same : a.id = t.id
-    · by_cases hit : t.id = x
-      · simp [same, hit]
-      · have miss : (t.id == x) = false := by simp [hit]
-        simp [same, miss]
-    · by_cases hit : a.id = x
-      · subst x; simp [same]
-      · have miss : (a.id == x) = false := by simp [hit]
-        simp [same, miss]
-
-/-- The strand a machine finds by an identity after one strand was replaced. -/
-theorem strand?_commit_set (M : Machine P) (X : Strand P) (e : List Effect) (t : StrandId) :
-    (commit (M.setStrand X) e).strand? t = (M.strand? t).map (fun a => if t = X.id then X else a) :=
-  mapped X t M.strands
 
 theorem commit_setStrand_store (M : Machine P) (X : Strand P) (e : List Effect) :
     (commit (M.setStrand X) e).store = M.store := rfl

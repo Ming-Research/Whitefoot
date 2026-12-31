@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowStepsAgree
-import Whitefoot.OwnProofs.SavedKeys
+module
+
+public import Whitefoot.OwnProofs.RowStepsAgree
+public import Whitefoot.OwnProofs.SavedKeys
 
 /-!
 # What a call spares of the caller's references (#2135)
@@ -17,6 +19,9 @@ the calling node (`callSpares`):
 * no such place covers a key set it was selected by. The key set is live, so it
   is release work, and the place holds none (`SavedKeys.dest_quiet`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

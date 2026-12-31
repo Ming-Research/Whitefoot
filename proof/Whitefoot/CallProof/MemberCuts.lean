@@ -1,6 +1,12 @@
-import Whitefoot.CallProof.MemberListed
+module
+
+public import Whitefoot.CallProof.MemberListed
+public import Whitefoot.CallProof.MemberBases
 
 /-! # The storage above a member's data and position words [REF-4] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.SavedPlaces.Paths
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Paths
+public import Whitefoot.DescribeProof.SavedPlaces.Slice
 
 /-!
 # A reference to a part of what another refers to [REF-1, REF-4]
@@ -8,6 +11,9 @@ of them. `part_facts` says of each kind of the parent's target which place the n
 target gives, of which type, and that the walk below the parent's place is the same in
 the version as in the store. No binding of the parent is needed after that.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

@@ -1,8 +1,9 @@
-import Whitefoot.OwnProofs.ExitLanding
-import Whitefoot.OwnProofs.ExitPending
-import Whitefoot.OwnProofs.ExitHoldWait
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+module
+
+public import Whitefoot.OwnProofs.ExitLanding
+public import Whitefoot.OwnProofs.ExitPending
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 
 /-!
 # One induction over a run for a fact of a frame and its callers
@@ -32,6 +33,9 @@ the saved calls (`CallHistory.lean`), the statement bindings no caller holds
 (`WritableStates.lean`) and the reference variables that hold a run
 (`ReferenceTracking.lean`) are instances of this induction.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FrameSteps
 
@@ -753,7 +757,7 @@ def All (u : Store) (t : History) (xs : List (Strand P)) :=
   ∀ y ∈ xs, Tracked T u t y
 
 /-- The strand that took the step will be replaced in the list. -/
-private def Others (u : Store) (t : History) (xs : List (Strand P)) (s : StrandId) :=
+def Others (u : Store) (t : History) (xs : List (Strand P)) (s : StrandId) :=
   ∀ y ∈ xs, y.id ≠ s → Tracked T u t y
 
 variable {T} {s : StrandId} {fs : List (Frame P)} {f : Frame P} {xs : List (Strand P)}
@@ -877,18 +881,18 @@ theorem Ready.ids (k : Ready T u t st) : ∀ g ∈ st.frames, R.order.home g.act
   | atomic o hd seen p => simp only [mode] at k; exact resume_ids k.2.1
   | host k' dest writes p produced => simp only [mode] at k; exact k.2.ids
 
-private theorem All.others (k : All T u t xs) (s : StrandId) : Others T u t xs s :=
+theorem All.others (k : All T u t xs) (s : StrandId) : Others T u t xs s :=
   fun y mem _ => k y mem
 
-private theorem All.keep (k : All T u t xs) (hk : ∀ a, Holds u t v t' a) : All T v t' xs :=
+theorem All.keep (k : All T u t xs) (hk : ∀ a, Holds u t v t' a) : All T v t' xs :=
   fun y mem => (k y mem).keep fun a _ _ => hk a
 
-private theorem Others.keep (k : Others T u t xs s)
+theorem Others.keep (k : Others T u t xs s)
     (hk : ∀ y ∈ xs, y.id ≠ s → ∀ a : ActId, R.order.home a.1 = y.id → y.frames ≠ [] → Holds u t v t' a) :
     Others T v t' xs s :=
   fun y mem ne => (k y mem ne).keep (hk y mem ne)
 
-private theorem Others.set (k : Others T u t xs s) (same : st.id = s) (now : Tracked T u t st) :
+theorem Others.set (k : Others T u t xs s) (same : st.id = s) (now : Tracked T u t st) :
     All T u t (setL xs st) := by
   intro y mem
   obtain ⟨z, hz, rfl⟩ := List.mem_map.mp mem
@@ -898,7 +902,7 @@ private theorem Others.set (k : Others T u t xs s) (same : st.id = s) (now : Tra
   · rename_i no
     exact k z hz (fun eq => no (beq_iff_eq.mpr (eq.trans same.symm)))
 
-private theorem Others.start (k : Others T u t xs s) (new : Tracked T u t st) :
+theorem Others.start (k : Others T u t xs s) (new : Tracked T u t st) :
     Others T u t (xs ++ [st]) s := by
   intro z mem ne
   rcases List.mem_append.mp mem with old | born

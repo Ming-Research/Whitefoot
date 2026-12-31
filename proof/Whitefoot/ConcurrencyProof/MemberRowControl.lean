@@ -1,10 +1,11 @@
-import Whitefoot.ConcurrencyProof.MemberRowRun
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.ConcurrencyProof.ReplayPlaces
-import Whitefoot.ConcurrencyProof.ReplayTurn
-import Whitefoot.OwnProofs.HandleCount
-import Whitefoot.OwnProofs.RowNext
+module
+
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.ConcurrencyProof.ReplayPlaces
+public import Whitefoot.OwnProofs.HandleCount
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.ConcurrencyProof.MemberEdits
 
 /-! # A row's control carried out in isolation is carried out in the actual run (#1124)
 
@@ -27,6 +28,9 @@ of the object in the actual machine.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's comparison.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberRowControl

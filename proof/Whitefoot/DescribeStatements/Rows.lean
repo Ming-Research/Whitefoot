@@ -1,4 +1,7 @@
-import Whitefoot.DescribeStatements.Others
+module
+
+public import Whitefoot.DescribeStatements.Others
+public import Whitefoot.SourceRootTypes
 
 /-!
 An executed row is a symbolic run over its edge's acts, possibly
@@ -7,6 +10,9 @@ statement's row (`SiteCode.member_row`). The row that begins a site evaluates
 no arguments. See `research/investigations/spec-redesign/LEAN-L8/RowEvaluation.md`
 and `RowForms.md` for the division of this piece.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

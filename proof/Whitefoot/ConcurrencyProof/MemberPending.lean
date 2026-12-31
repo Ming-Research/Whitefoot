@@ -1,17 +1,18 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.MemberEdits
-import Whitefoot.ConcurrencyProof.MemberHandles
-import Whitefoot.ConcurrencyProof.MemberLineage
-import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.ConcurrencyProof.MemberPlaces
-import Whitefoot.ConcurrencyProof.MemberTakes
-import Whitefoot.ConcurrencyProof.ReplayCleanup
-import Whitefoot.ConcurrencyProof.ReplayRelease
-import Whitefoot.ConcurrencyProof.SoloHeld
-import Whitefoot.ConcurrencyProof.StorePut
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.MemberEdits
+public import Whitefoot.ConcurrencyProof.MemberHandles
+public import Whitefoot.ConcurrencyProof.MemberLineage
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.ConcurrencyProof.MemberPlaces
+public import Whitefoot.ConcurrencyProof.MemberTakes
+public import Whitefoot.ConcurrencyProof.ReplayCleanup
+public import Whitefoot.ConcurrencyProof.SoloHeld
+public import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # A step a member owes (#1125)
 
@@ -36,6 +37,9 @@ an object the member's statement holds still counts its holder.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace PendingStep

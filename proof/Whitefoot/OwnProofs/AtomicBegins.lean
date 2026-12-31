@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.RowWrites
-import Whitefoot.OwnProofs.RowSelection
-import Whitefoot.OwnProofs.SharesKept
-import Whitefoot.OwnProofs.StatementBindingsTyped
-import Whitefoot.OwnProofs.StepSharesWaits
-import Whitefoot.OwnProofs.WholeRuns
+module
+
+public import Whitefoot.OwnProofs.RowWrites
+public import Whitefoot.OwnProofs.RowSelection
+public import Whitefoot.OwnProofs.SharesKept
+public import Whitefoot.OwnProofs.StatementBindingsTyped
+public import Whitefoot.OwnProofs.StepSharesWaits
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # The binding a statement's row begins it by, and its declared type (#2011)
@@ -15,6 +17,9 @@ chapter 7's body, and the body declares it a reference to the type of each
 creation that made the object (`ContentsFit.beginType`, `beginAtType`)
 [SHARE-2, OWN-1].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace AtomicBegins

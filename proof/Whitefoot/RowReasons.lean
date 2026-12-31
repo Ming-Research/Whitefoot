@@ -1,6 +1,9 @@
-import Whitefoot.ContextParts
-import Whitefoot.SourceRowsProof
-import Whitefoot.StuckOwners
+module
+
+public import Whitefoot.ContextParts
+public import Whitefoot.StuckOwners
+public import Whitefoot.ReaderTexts
+public import Whitefoot.MemberRowsProof
 
 /-!
 # The reasons and the points a source's rows give
@@ -20,6 +23,9 @@ their declarations say (`ReaderTexts`); and each point a row goes on at is of
 the source, of a member of a site, or the launch of one (`SiteCode.Placed`).
 `ConcurrencyProof/SourceStops.lean` carries both along an execution.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -139,24 +145,6 @@ abbrev RowFine (why : String) : Prop := Fine why ∧ why ∉ machineStops
 theorem codeStops_contexts : ∀ why ∈ codeStops, stuckOwner why = some .contexts := by decide +kernel
 
 theorem machineStops_contexts : ∀ why ∈ machineStops, stuckOwner why = some .contexts := by decide +kernel
-
-/-- What the reasons a reader's own parameters give are: each has an owner,
-and none is chapter 12's, whose texts only the machine and the construct
-table's rows give. And what its instances of the functions with no source body
-are: the entry of a supplied definition is the first point of no function of
-the source, and no member's; and a host function that waits takes a reference,
-as each one PRE-2 declares does, so no start calls one [WAIT-3]. -/
-structure ReaderTexts (prm : RowParams) (src : Source) : Prop where
-  operation : ∀ row targs vs why, prm.operation row targs vs = .error why →
-    stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts
-  callee : ∀ path why, prm.callee src path = .unresolved why →
-    stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts
-  outcome : ∀ v why, prm.outcome src v = .error why →
-    stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts
-  supplied : ∀ caller at_ t entry, prm.target caller at_ = some t → t.kind = .supplied entry →
-    entry.caller = none ∧ entry.phase = 0 ∧ src.fn? entry.fn = none
-  host : ∀ caller at_ t fn writes ends, prm.target caller at_ = some t → t.kind = .host fn writes ends →
-    t.waits = true → t.referenceParams ≠ []
 
 theorem RowFine.of_other {why : String} (h : stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts) : RowFine why :=
   ⟨⟨h.1, fun mem => h.2 (codeStops_contexts why mem)⟩, fun mem => h.2 (machineStops_contexts why mem)⟩
@@ -710,7 +698,7 @@ private theorem ends_updateRow (good : ∀ q ps, q.caller = none → G (mk q ps)
   | some r => exact .finish _ ⟨good _ _ (entryWith_caller _), hr r rfl⟩
 
 /-- A supplied definition's entry is no member's. -/
-private abbrev PlainEntry (t : CallTarget) : Prop := ∀ entry, t.kind = .supplied entry → entry.caller = none
+abbrev PlainEntry (t : CallTarget) : Prop := ∀ entry, t.kind = .supplied entry → entry.caller = none
 
 private theorem instance_plain (texts : ReaderTexts prm src) {caller : String} {marked : Option String} {e : Tree}
     {t : CallTarget} {as : List Tree} (h : instanceOf? prm src caller marked e = some (t, as)) : PlainEntry t := by

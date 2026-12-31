@@ -296,12 +296,8 @@ jobs:
           sparse-checkout: .github/workflows
       - name: Fail while a temporary workflow exists
         run: |
-          leftover=$(find .github/workflows -maxdepth 1 -name 'tmp-*' | sort)
-          if [ -n "$leftover" ]; then
-            echo "::error::A temporary workflow is still in the head; delete it before the full check: $leftover"
-            exit 1
-          fi
-          echo "No tmp- workflow in .github/workflows"
+          grep -q '^no-temporary-workflow:' Makefile || { echo '::error::This branch lacks the make target no-temporary-workflow, which main has. Merge main into the branch.'; exit 1; }
+          make no-temporary-workflow
 
   gate:
     needs: [groups, no-tmp-workflow]

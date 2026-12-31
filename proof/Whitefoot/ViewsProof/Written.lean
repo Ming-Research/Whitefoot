@@ -1,6 +1,8 @@
-import Whitefoot.MemberKinds
-import Whitefoot.ViewsProof.Covered
-import Whitefoot.ViewsProof.Projection
+module
+
+public import Whitefoot.MemberKinds
+public import Whitefoot.ViewsProof.Covered
+public import Whitefoot.ViewsProof.Projection
 
 /-!
 # A step's accesses lie under what its body exhibits and its row states
@@ -14,6 +16,9 @@ body exhibits is such a cut, and so is each cut of it (`rowCover_of_views`);
 the entry of the declared row that states it is one of these (`entry_states`,
 `access_declared`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof
@@ -215,8 +220,8 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
         ∃ q ∈ r.reachedAt m now fr fn i a.writes { y.path with steps := y.path.steps.take n },
           q.covers a.place = true := by
   have cl := clauses va.program
-  obtain ⟨k, j, point⟩ := runs.2.1 fr.point fn i site
-  have named := runs.1 fr.point k j point
+  obtain ⟨k, j, point⟩ := runs.placed fr.point fn i site
+  have named := runs.site fr.point k j point
   rw [site] at named
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj named)
   obtain ⟨_, _, _, ⟨_, saw⟩, step⟩ := real.running run point
@@ -266,7 +271,7 @@ theorem access_covered {R : Realized C P T} {prog : Prog T K} {r : Realization T
     (ok := accessesAt prog r.states vm k (ctxAt R.tc (R.pr k) b j))
     (next := fun st e => (evStep (ctxAt R.tc (R.pr k) b j) st e).1) es _ _ fold)).2
   exact ⟨node'.bound, contributed_covers va mine (event_contributed hf hv first).2
-    (by rw [runs.2.2 m fr]; exact selects) (by rw [runs.2.2 m fr]; exact stored) passed⟩
+    (by rw [runs.values m fr]; exact selects) (by rw [runs.values m fr]; exact stored) passed⟩
 
 /-! ## The row -/
 

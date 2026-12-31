@@ -1,5 +1,8 @@
-import Whitefoot.OwnProofs.CallHistory
-import Whitefoot.OwnProofs.KeySetCalls
+module
+
+public import Whitefoot.OwnProofs.CallHistory
+public import Whitefoot.OwnProofs.KeySetCalls
+public import Whitefoot.OwnProofs.LastEvents
 
 /-!
 # Part L4, block F, part 3 (#930): the caller waits on its call
@@ -10,6 +13,9 @@ caller holds, which the comparison at the call gives. The last section
 projects the call onto the callee's entries (#1612).
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 open CallAccess (callActuals earlierAccesses argumentStart)
@@ -18,13 +24,6 @@ open StructuralRow (param_decl split_last single_not_range)
 variable {C P Ty : Type}
 
 /-! ## The caller's resume edge -/
-
-theorem accepted_last_event [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {c : Ctx Ty} {a : AState Ty}
-    {node : Node Ty} {e : Ev Ty} (ha : accepted tc pr prog = true)
-    (hn : nodeAt? tc prog pr fn j = some (c, a, node)) (he : node.evs.getLast? = some e) :
-    (evStep c (stateBeforeLast c a node.evs) e).2 = [] :=
-  event_not_rejected ha hn node.evs.dropLast e [] (split_last he)
 
 private theorem typed_callee [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
     {fn fa : Nat} {b : Body Ty} {e : Ev Ty} {ws : List (RPlace Ty)}
@@ -62,59 +61,11 @@ private theorem call_no_tail [DecidableEq Ty] {c : Ctx Ty} {a : AState Ty}
     | scopeExit _ => simp [Ev.callee] at hcall
     | _ => rfl
 
-theorem edge_lt [DecidableEq Ty] {tc : TypeCells Ty} {prog : OwnProgram Ty}
-    {pr : Nat → Nat → Query Ty → Bool} {fn j k : Nat} {b : Body Ty} {node : Node Ty}
-    (hf : programFormed tc pr prog = true) (hb : prog[fn]? = some b)
-    (hn : b.nodes[j]? = some node) (hedge : k ∈ node.succ ∨ node.back = some k) :
-    k < b.nodes.length := by
-  simp only [programFormed, Bool.and_eq_true] at hf
-  have he := List.all_eq_true.mp hf.1.1.1.2 b (List.mem_of_getElem? hb)
-  have hj := (List.getElem?_eq_some_iff.mp hn).1
-  unfold Body.edgesFormed at he
-  have h := List.all_eq_true.mp he j (List.mem_range.mpr hj)
-  simp only [hn, Bool.and_eq_true] at h
-  replace h := h.1
-  rcases hedge with hs | hs
-  · have hh := List.all_eq_true.mp h.1 k hs
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hh
-    exact hh.2
-  · have hh := h.2
-    rw [hs] at hh
-    exact Nat.lt_of_le_of_lt (of_decide_eq_true hh) hj
-
 section
 variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {fs : List (Frame P)}
   {store : Store} {evs : List RowEvent} {entry resume : P}
   {args : List (String × Held)} {dests : List Place}
-
-theorem pass_last {c : Ctx Ty} {a : AState Ty} {es : List (Ev Ty)} {e : Ev Ty}
-    (he : es.getLast? = some e) :
-    (passEvents c a es).1 = (evStep c (stateBeforeLast c a es) e).1 := by
-  conv =>
-    lhs
-    rw [Joins.passEvents_fst, split_last he, List.foldl_append, List.foldl_cons, List.foldl_nil]
-  rfl
-
-theorem SeqRun.ReachedOver.edgeStates {now : Prop} {fn j k : Nat} {b : Body Ty} {node : Node Ty}
-    {a : AState Ty} {e : Ev Ty}
-    {K : Machine P → Prop} (h : R.ReachedOver now K m) (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
-    (ha : R.stateAt fn j = some a) (he : node.evs.getLast? = some e)
-    (hed : k ∈ node.succ ∨ node.back = some k) :
-    let c := ctxAt R.tc (R.pr fn) b j
-    let o := (evStep c (stateBeforeLast c a node.evs) e).1
-    ∃ u, R.outAt fn j = some o ∧ R.stateAt fn k = some u ∧
-      Joins.Transfer k (o.atHeader k (reboundAt b k)) u := by
-  obtain ⟨_, pass⟩ := Joins.final_pass h.1.1 h.1.2.1 hb
-  have hj := (List.getElem?_eq_some_iff.mp hn).1
-  have hk := edge_lt h.1.2.1 hb hn hed
-  have eq := Option.some.inj (Option.some.inj
-    ((pass.atNode hj).before.symm.trans (Realized.ins_of_stateAt hb ha)))
-  have ho := (pass.atNode hj).after
-  simp only [Joins.output, eq, hn, Option.getD_some, pass_last he] at ho
-  have hu := (pass.atNode hk).before
-  exact ⟨_, SeqRun.outAt_of (R := R) hb ho, Realized.stateAt_of (R := R) hb hu,
-    Joins.edge_transfer pass h.1.2.1 hb hn hed (by rw [ho]; rfl) hu⟩
 
 omit [Code C P] in
 /-- A parameter's entry location as a loop head at node zero takes it. -/
@@ -213,7 +164,7 @@ theorem SeqRun.StepFrom.realizedNode {fn j : Nat} {b : Body Ty} {a : AState Ty}
 /-- The resume edge allows the same pending result as the row. Keep the
 edge's source state, since the resume node can be a loop head, whose
 state a loop's later arrivals also give. -/
-private theorem SeqRun.StepFrom.resumeAlong {fn j k : Nat} {b : Body Ty}
+theorem SeqRun.StepFrom.resumeAlong {fn j k : Nat} {b : Body Ty}
     {node : Node Ty} {a : AState Ty} {e : Ev Ty} (h : R.StepFrom m s st m')
     (hrow : RowEventsAgreeShared)
     (hp : st.pending = []) (hm : st.mode = .run) (hs : st.frames = f :: fs)
@@ -408,7 +359,7 @@ theorem SeqRun.ReachedOver.attributedWrites {now : Prop} {K : Machine P → Prop
 
 /-- The caller's structural entries cover each structural substituted write
 (`structuralWritesCovered`). -/
-private theorem SeqRun.ReachedOver.attributedStructural {now : Prop} {K : Machine P → Prop} (h : R.ReachedOver now K m)
+theorem SeqRun.ReachedOver.attributedStructural {now : Prop} {K : Machine P → Prop} (h : R.ReachedOver now K m)
     {fn j : Nat} {b cb : Body Ty} {node : Node Ty} {a : AState Ty}
     {e : Ev Ty} {ws : List (RPlace Ty)} {written : List (Arg Ty)} {off : Nat}
     (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
@@ -552,7 +503,7 @@ theorem SeqRun.Reached.landApart (h : R.Reached m) {fn j fa : Nat} {b cb : Body 
 /-- The destination of a call is apart from what the callee may write
 (`landApart`). For an update use the comparison at this push, even at a shared
 resume point. -/
-private theorem SeqRun.StepFrom.callDestination {fn j fa : Nat} {b cb : Body Ty}
+theorem SeqRun.StepFrom.callDestination {fn j fa : Nat} {b cb : Body Ty}
     {node : Node Ty} {a : AState Ty} {e : Ev Ty} {ws : List (RPlace Ty)} {fresh : ActId}
     (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
     (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume))
@@ -618,36 +569,6 @@ private theorem SeqRun.StepFrom.callDestination {fn j fa : Nat} {b cb : Body Ty}
     exact List.all_eq_true.mpr fun x hx => List.all_eq_true.mp one x (List.mem_filter.mp hx).1
   | _ => cases hc
 
-/-- In the state before a node's last event, every location of a valid
-holder rooted at a local binding names a binding the state holds live: the
-settled pass gives it on entry to the node (`LiveTargets.pass_live`, #1013),
-and every event before the last keeps it (`LiveTargets.TargetsLive.events`). -/
-theorem SeqRun.ReachedOver.targetsBeforeLast {now : Prop} {K : Machine P → Prop} (h : R.ReachedOver now K m) {fn j : Nat} {b : Body Ty}
-    {node : Node Ty} {a : AState Ty} (hb : R.prog[fn]? = some b) (hn : b.nodes[j]? = some node)
-    (ha : R.stateAt fn j = some a) :
-    LiveTargets.TargetsLive (stateBeforeLast (ctxAt R.tc (R.pr fn) b j) a node.evs) := by
-  obtain ⟨hacc, hform, _, htyped, _⟩ := h.1
-  obtain ⟨hj, -⟩ := List.getElem?_eq_some_iff.mp hn
-  obtain ⟨ex, hp⟩ := Joins.final_pass hacc hform hb
-  have ins := Realized.ins_of_stateAt hb ha
-  have eqi := Option.some.inj (Option.some.inj ((hp.atNode hj).before.symm.trans ins))
-  have hNF : LiveTargets.NodesFormed R.tc (R.pr fn) R.prog fn b := by
-    intro k hk e he
-    obtain ⟨nd, hnd⟩ : ∃ nd, b.nodes[k]? = some nd := ⟨_, List.getElem?_eq_getElem hk⟩
-    rw [hnd, Option.getD_some] at he
-    have hfk := Creation.formed_at hform hb (hp.atNode hk).before hnd
-    have hty := callsTyped_at htyped hb (List.mem_of_getElem? hnd) he
-    simp only [nodeFormed, Bool.and_eq_true, List.all_eq_true] at hfk
-    exact ⟨hfk.1.2 e he, hfk.1.1.1.1.1.2 e he, hty.1⟩
-  have htl := (LiveTargets.pass_live hp hform hb hNF j hj).1
-  rw [eqi] at htl
-  have hev : ∀ e ∈ node.evs.dropLast, LiveTargets.EvFormed (ctxAt R.tc (R.pr fn) b j) R.prog fn e := by
-    intro e he
-    have hall := hNF j hj e
-    rw [hn, Option.getD_some] at hall
-    exact hall (List.dropLast_subset _ he)
-  exact htl.events (ctxAt R.tc (R.pr fn) b j) node.evs.dropLast hev
-
 theorem noteClaims_ended : ∀ (accs : List Access) (n : Machine P),
     (n.noteClaims accs).ended = n.ended
   | [], _ => rfl
@@ -707,7 +628,7 @@ variable {d : RowDone C P Ty} {e : Ev Ty} {fa : Nat} {ws : List (RPlace Ty)}
 
 /-- An ordinary consumption after target evaluation can be identified
 with the source move. Preserve its name for the argument comparison. -/
-private theorem CheckedCall.writtenMove
+theorem CheckedCall.writtenMove
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
@@ -758,7 +679,7 @@ theorem CheckedCall.writtenRoot
 /-- For an update, the target's root is unchanged from immediately
 after the read or take until the call. The selection at the event
 boundary determines which of a holder's possible roots to use. -/
-private theorem CheckedCall.updateRoot {p : RPlace Ty} {actuals : List (Arg Ty)}
+theorem CheckedCall.updateRoot {p : RPlace Ty} {actuals : List (Arg Ty)}
     {l : Loc Ty} {G : TargetMap} {sel : Sel} {dest : Place}
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args actuals 1)
@@ -782,7 +703,7 @@ private theorem CheckedCall.updateRoot {p : RPlace Ty} {actuals : List (Arg Ty)}
   exact wholeOverlaps (c := d.context) root disjoint
 
 /-- No event of such a node is a begin. -/
-private theorem RowDone.callNoBegin (last : d.node.evs.getLast? = some e)
+theorem RowDone.callNoBegin (last : d.node.evs.getLast? = some e)
     (callee : e.callee = some (fa, ws)) : ∀ e' ∈ d.node.evs, ∀ n p guard, e' ≠ .atomicBegin n p guard := by
   intro e' he n p guard eq
   subst eq
@@ -806,7 +727,7 @@ private theorem spanTypes {i j : Nat} {s u : Store} (noBegin : d.node.beginsAtom
 
 /-- A reference still held at the call was held before the call's event, with
 the same key sets. -/
-private theorem RowDone.referenceBefore {root : Root} {held : Held}
+theorem RowDone.referenceBefore {root : Root} {held : Held}
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
     (cut : d.boundary d.node.evs.dropLast before prior)
     (after : d.store.root? root = some held) (ref : held.sel? ≠ none) : before.root? root = some held := by
@@ -847,7 +768,7 @@ structure UpdateRead (tc : TypeCells Ty) (rt : Root → Option Ty)
 /-- The access record types a take in the store before the clear.
 For a copy use the exact path and tags checked at the call. The
 descriptor for the slot test is the one before the first operand. -/
-private theorem UpdateRead.positions {tc : TypeCells Ty} {rt : Root → Option Ty}
+theorem UpdateRead.positions {tc : TypeCells Ty} {rt : Root → Option Ty}
     {s t u : Store} {dest : Place} {ty : Ty} {old : Owned} {take : Bool}
     (h : UpdateRead tc rt s t u dest ty old take)
     (copy : u.root? dest.root = s.root? dest.root → u.get? dest = some (.owned old) →
@@ -866,7 +787,7 @@ private theorem UpdateRead.positions {tc : TypeCells Ty} {rt : Root → Option T
     rw [CallFill.typed_root h.same] at typed
     exact Bool.and_eq_true_iff.mpr ⟨typed, Bool.and_eq_true_iff.mpr ⟨slot, CallFill.last_of_get h.read⟩⟩
 
-private theorem CheckedCall.updateRead {p : RPlace Ty} {actuals : List (Arg Ty)}
+theorem CheckedCall.updateRead {p : RPlace Ty} {actuals : List (Arg Ty)}
     {dest : Place} {old : Owned} {ty : Ty} {G : TargetMap}
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args actuals 1)
@@ -902,7 +823,7 @@ private theorem CheckedCall.updateRead {p : RPlace Ty} {actuals : List (Arg Ty)}
 omit [Code C P] in
 /-- Only the path to the copied value needs to survive the other
 argument moves. At a range, use its saved elements in order. -/
-private theorem CopyAt.of_qualified {tc : TypeCells Ty} {rt : Root → Option Ty}
+theorem CopyAt.of_qualified {tc : TypeCells Ty} {rt : Root → Option Ty}
     {dest : Place} {old : Owned} {ty : Ty} {x : Sel}
     (typed : RowEdit.selectionTyped tc before rt ty x = true)
     (same : now.root? dest.root = before.root? dest.root)
@@ -925,7 +846,7 @@ private theorem CopyAt.of_qualified {tc : TypeCells Ty} {rt : Root → Option Ty
     exact one (elems q mem) under
 
 omit [Code C P] in
-private theorem CopyAt.of_entry {tc : TypeCells Ty} {rt : Root → Option Ty}
+theorem CopyAt.of_entry {tc : TypeCells Ty} {rt : Root → Option Ty}
     {b : Body Ty} {act : ActId} {name : String} {t : Ty} {sel : Sel} {dest : Place}
     (entries : entriesTyped tc store rt b act = true)
     (param : (name, t, BindMode.ref) ∈ b.params) (hit : b.inRow name = true)
@@ -961,7 +882,7 @@ private theorem CopyAt.of_entry {tc : TypeCells Ty} {rt : Root → Option Ty}
 /-- A resolved parameter used as an update target has an entry in
 the enclosing row. Consequently its saved binding is among those
 whose types the row agreement checks. -/
-private theorem RowDone.copyEntry (row : RowEventsAgreeShared)
+theorem RowDone.copyEntry (row : RowEventsAgreeShared)
     {name : String} {steps : List (StepR Ty)} {actuals : List (Arg Ty)}
     {t : Ty} {sel : Sel} {dest : Place}
     (last : d.node.evs.getLast? = some (.update ⟨.refParam name, steps⟩ fa actuals ws))
@@ -1002,7 +923,7 @@ private theorem RowDone.copyEntry (row : RowEventsAgreeShared)
 /-- A direct target at a local starts at an owned binding. For the
 empty path this follows from the check on whole value writes. For a
 projection the check on reference variables excludes a missing deref. -/
-private theorem RowDone.copyLocal {name : String} {steps : List (StepR Ty)}
+theorem RowDone.copyLocal {name : String} {steps : List (StepR Ty)}
     {actuals : List (Arg Ty)} {t : Ty} {sel : Sel} {dest : Place}
     (last : d.node.evs.getLast? = some (.update ⟨.binding name, steps⟩ fa actuals ws))
     (nd : .deref ∉ steps)
@@ -1043,7 +964,7 @@ private theorem RowDone.copyLocal {name : String} {steps : List (StepR Ty)}
 /-- A copied first operand is a read. The old value at its saved
 position and the checked layout and tags type that position even if
 the update itself invalidates the holder it read through. -/
-private theorem RowDone.copyType {p : RPlace Ty} {actuals : List (Arg Ty)}
+theorem RowDone.copyType {p : RPlace Ty} {actuals : List (Arg Ty)}
     {dest : Place} {old : Owned} {ty : Ty} {G : TargetMap}
     (row : RowEventsAgreeShared)
     (last : d.node.evs.getLast? = some (.update p fa actuals ws))
@@ -1257,7 +1178,7 @@ theorem RowPrefix.boundAt {reach : StrandReach} {start next : Row P} {s u : Stor
 /-- Restore a whole origin even when the saved place is a field or a
 slot under it. The inverse of the take restores lookups, including at
 the whole binding. Other roots need no reordering argument. -/
-private theorem UpdateRead.bindingFit {tc : TypeCells Ty} {rt : Root → Option Ty}
+theorem UpdateRead.bindingFit {tc : TypeCells Ty} {rt : Root → Option Ty}
     {s t u : Store} {dest : Place} {ty a : Ty} {old : Owned} {take : Bool}
     {act : ActId} {name : String}
     (h : UpdateRead tc rt s t u dest ty old take)
@@ -1371,7 +1292,7 @@ theorem RowDone.constantTarget {pre : List (Ev Ty)} {q : Place} {u : Ty}
 /-- The first argument's actual read gives existence, including the
 parents of the selected slot. For constants the original storage still
 fits. Any other root can need evidence about earlier changes. -/
-private theorem RowDone.inheritedSlot {dest : Place} {old : Owned}
+theorem RowDone.inheritedSlot {dest : Place} {old : Owned}
     (cut : d.boundary d.node.evs.dropLast before prior)
     (read : before.get? dest = some (.owned old))
     (changed : (∀ c, dest.root ≠ .constant c) → ∀ u,
@@ -1501,7 +1422,7 @@ theorem RowDone.updateNotConstant (d : RowDone C P Ty) (all : d.R.AllAgree d.m) 
 covers is in its storage's window at a boundary: the waiting frame that owns
 or holds it keeps it there where the row starts (`entrySlot`), and the row keeps it
 there up to the boundary (`RowBoundarySelected`'s entry-window clause). -/
-private theorem RowDone.entryWindow (d : RowDone C P Ty)
+theorem RowDone.entryWindow (d : RowDone C P Ty)
     (all : d.R.AllAgree d.m) (selectedAt : RowBoundarySelected) {pre : List (Ev Ty)} {before : Store}
     {prior : List RowEvent} (cut : d.boundary pre before prior)
     {name : String} {t : Ty} {E z : Place}
@@ -1696,7 +1617,7 @@ theorem CheckedCall.firstUpdate {p : RPlace Ty} {actuals : List (Arg Ty)}
 /-- The last event can invalidate a holder, but the live owner of a
 passed reference cannot be among the moved arguments. Recover the
 binding before the event, not just its unconsumed parts after it. -/
-private theorem CheckedCall.localArgument
+theorem CheckedCall.localArgument
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
@@ -1763,7 +1684,7 @@ private theorem CheckedCall.localArgument
 
 /-- At a reference argument the earlier part of the event can contain
 a marked take. From its snapshot onwards every move is whole. -/
-private theorem CheckedCall.evaluation
+theorem CheckedCall.evaluation
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
@@ -1824,7 +1745,7 @@ theorem CheckedCall.argumentBefore
 /-- Both a normal move and a marked take are apart from the final
 selection of a reference argument. A range is compared with its base
 as well as its elements, including when that list is empty. -/
-private theorem CheckedCall.argumentEdits {G : TargetMap} {l : Loc Ty} {x : Sel} {p : RPlace Ty}
+theorem CheckedCall.argumentEdits {G : TargetMap} {l : Loc Ty} {x : Sel} {p : RPlace Ty}
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
@@ -1954,7 +1875,7 @@ theorem slotsReady_parent {tc : TypeCells Ty} {s : Store} {rt : Root → Option 
 Use the location of the holder itself to find that owner, then the
 extended location to exclude moving it during this call. The physical
 walk starts in the recovered value, before a possible marked take. -/
-private theorem CheckedCall.localHolder {G : TargetMap}
+theorem CheckedCall.localHolder {G : TargetMap}
     (h : CheckedCall d.context (d.R.val d.m d.f) d.m.store d.store d.f.act
       (stateBeforeLast d.context d.input d.node.evs) cb args (callActuals e) (callOffset e))
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
@@ -2130,7 +2051,7 @@ private theorem consumed_place {q : RPlace Ty} (callee : e.callee = some (fa, ws
 
 /-- The call compared each key set a reference argument depends on with
 every argument it consumes (`argSetsApart`) [EFF-5]. -/
-private theorem RowDone.consumedApart (last : d.node.evs.getLast? = some e)
+theorem RowDone.consumedApart (last : d.node.evs.getLast? = some e)
     (callee : e.callee = some (fa, ws)) (body : d.R.prog[fa]? = some cb) {p : RPlace Ty}
     (passed : Arg.ref p ∈ callActuals e) {k : SelectionDep Ty}
     (dep : k ∈ dependenciesOf (stateBeforeLast d.context d.input d.node.evs) p) {q : RPlace Ty}
@@ -2187,7 +2108,7 @@ theorem RowDone.sharedAt (d : RowDone C P Ty) {pre : List (Ev Ty)}
     exact ⟨qual, w.loc, member, ⟨holds, known⟩, below⟩
 
 /-- So before the last event, in the state the calls are judged in. -/
-private theorem RowDone.sharedAtCut (d : RowDone C P Ty)
+theorem RowDone.sharedAtCut (d : RowDone C P Ty)
     {G : TargetMap} {u : Store} {prior : List RowEvent}
     (hg : targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store)
       d.b d.f.act G d.input = true)
@@ -2842,7 +2763,7 @@ The write is then reached through a binding of the caller's own statement, and
 no such binding selects a state the frame names (`binder_unnamed`): the
 statement holds the object (`held`). `row` is the part of the caller's row
 that accounts for the write. -/
-private theorem RowDone.callWrites (d : RowDone C P Ty) {e : Ev Ty} {fa : Nat}
+theorem RowDone.callWrites (d : RowDone C P Ty) {e : Ev Ty} {fa : Nat}
     {ws : List (RPlace Ty)} {p : RPlace Ty} {l : Loc Ty} {row : List RowEntry} {q : Place} {opened : Prop}
     (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws)) (named : p ∈ ws)
     (loc : l ∈ resolve (stateBeforeLast d.context d.input d.node.evs) p)
@@ -2875,7 +2796,7 @@ where only the activation's own `writes` entries reach, and those are apart
 from the set. The analysis holds
 every other one of the holder, and the call tested the write against it
 (`survivesEvent`). -/
-private theorem RowDone.callKeysApart (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb : Body Ty}
+theorem RowDone.callKeysApart (d : RowDone C P Ty) {e : Ev Ty} {fa i : Nat} {cb : Body Ty}
     {ws : List (RPlace Ty)} {bindings : List (String × Held)} {r : RowEntry} {p : RPlace Ty} {v held : Held}
     {g : Holder Ty} {q : Place} (last : d.node.evs.getLast? = some e) (callee : e.callee = some (fa, ws))
     (body : d.R.prog[fa]? = some cb)
@@ -3196,7 +3117,7 @@ private theorem selFits_member {tc : TypeCells Ty} {s : Store} {rt : Root → Op
 /-- The open statement's state is the whole state of an object, and what an
 entry of the running frame selects is in no such state: the frame would name
 the object (`binder_unnamed`). -/
-private theorem RowDone.openApart (d : RowDone C P Ty) {q : Place}
+theorem RowDone.openApart (d : RowDone C P Ty) {q : Place}
     (opened : q ∈ d.b.openState d.j d.m.store d.f.act) :
     q.path = [] ∧ ∀ E ∈ rowHoles d.m.store d.b d.f.act [], E.root ≠ q.root := by
   obtain ⟨x, o, _, binder, _, rfl, saved⟩ := OpenStateRootTyped.opened_binding d.toRowRun opened
@@ -3221,7 +3142,7 @@ gives, placed so, where the row ends, but at the places its control writes
 later: the row's own agreement gives both. The state of the open statement
 does the same with the type of the statement's binding (`openStateFit`,
 `OpenStateRootTyped`). -/
-private theorem RowDone.entryTargetAt (d : RowDone C P Ty)
+theorem RowDone.entryTargetAt (d : RowDone C P Ty)
     {E : Place} (hole : E ∈ rowEntryTargets d.m.store d.b d.f.act d.j) :
     ∃ t, placeTyped d.R.tc d.store (d.R.rootTy d.st.frames d.store) t E = true ∧
       holdsFitExcept d.R.tc d.store t E d.ctl.pendingDest = true := by
@@ -3511,7 +3432,7 @@ theorem RowDone.passedReady (d : RowDone C P Ty)
 covers a reached entry target only where the target also covers it: two
 parameters' entries are apart where one writes (`rowsApartHeld`), and the
 slots of one range are distinct places of the same depth. -/
-private theorem RowDone.writeCoversEntry (d : RowDone C P Ty) {e : RowEntry}
+theorem RowDone.writeCoversEntry (d : RowDone C P Ty) {e : RowEntry}
     (he : e ∈ d.b.row) (hw : e.cat = .writes) {z : Place}
     (hz : z ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))))
     {E : Place} (hole : E ∈ rowHoles d.m.store d.b d.f.act []) (cover : z.covers E = true) :

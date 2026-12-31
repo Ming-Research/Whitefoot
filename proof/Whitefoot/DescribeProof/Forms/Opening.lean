@@ -1,8 +1,9 @@
-import Whitefoot.DescribeProof.Forms.AtomicPhases
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.RootTypes.Edges
-import Whitefoot.SyntaxProof.ReferentOperand
+module
+
+public import Whitefoot.DescribeProof.Forms.AtomicPhases
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.RootTypes.Edges
+public import Whitefoot.SyntaxProof.ReferentOperand
 
 /-!
 # The rows that open an atomic statement's state (part L8, #2123)
@@ -16,6 +17,9 @@ binding (`atomic_opens`). Every other row opens none
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the acts `symEdgesOf` gives.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.CallWaits
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.OpenBelow
-import Whitefoot.OwnProofs.WaitingKept
-import Whitefoot.OwnProofs.WritableStates
+module
+
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.OpenBelow
+public import Whitefoot.OwnProofs.WaitingKept
+public import Whitefoot.OwnProofs.WritableStates
+public import Whitefoot.OwnProofs.LastEvents
 
 /-!
 # The target an update saved, seen from its caller at the return (#1674)
@@ -15,6 +17,9 @@ the node, or in the state of an atomic statement the caller has open
 carry these facts from the row to the return (`site_source`): no other
 machine's agreement is read.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace UpdateReturn

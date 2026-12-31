@@ -1,6 +1,12 @@
-import Whitefoot.CallProof.MemberFull
+module
+
+public import Whitefoot.CallProof.MemberContributions
+public import Whitefoot.CallProof.MemberOrigins
 
 /-! # Recovering the actual mode through a child call [EFF-2, PAR-1] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

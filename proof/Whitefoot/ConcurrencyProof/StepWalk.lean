@@ -1,6 +1,7 @@
-import Whitefoot.Determinism
-import Whitefoot.OwnProofs.Common
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.Determinism
+public import Whitefoot.OwnProofs.Store
 
 /-! # One walk over every kind of step
 
@@ -63,6 +64,9 @@ adds its case here and an obligation each instance proves.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine, for parts L1, L4 and L12.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

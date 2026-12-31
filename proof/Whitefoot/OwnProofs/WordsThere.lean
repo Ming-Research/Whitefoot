@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.BesideObjects
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.OwnProofs.CountSteps
+module
+
+public import Whitefoot.ConcurrencyProof.BesideObjects
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.OwnProofs.RowFound
 
 /-!
 # The word of a cell whose handle the machine holds is there
@@ -14,6 +16,9 @@ that has not ended, so it lives (`Count`).
 `words_tested` is the same from a test of one machine (`wordsThereB`), for a walk
 of a program that names a cell.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleTypes
@@ -99,7 +104,7 @@ theorem listed_kind {on : Machine P → Prop} {over : Machine P → StepSource �
     intro o t mem
     rcases List.mem_cons.mp mem with eq | mem
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, run, res, _, _, _, _, key⟩ := made
+      obtain ⟨_, _, _, _, _, _, _, _, run, res, _, key⟩ := made
       rw [key]
       exact created_kind run res (SeqRun.At.ran run step)
     · exact goes before.reaches step (ih o t mem)

@@ -1,4 +1,6 @@
-import Whitefoot.ReadRecords.Exprs
+module
+
+public import Whitefoot.ReadRecords.Exprs
 
 /-!
 # Relations and contract clauses (REL-1)
@@ -9,6 +11,9 @@ text through the `_` and the type its suffix names [FORM-5]: a name is a binder
 where its own scope declares it in the domain its position selects [TYPE-6],
 and a path otherwise. Everything else a clause writes is itself.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

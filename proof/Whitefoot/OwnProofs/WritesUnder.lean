@@ -1,6 +1,9 @@
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.OwnProofs.FitEdit
-import Whitefoot.OwnProofs.RowOperands
+module
+
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.OwnProofs.FitEdit
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 
 /-!
 # What writes under chosen places leave of the others (#2030)
@@ -25,6 +28,9 @@ places that lie above all the writes and whose values fit at the end
 `fits_after` states it of a part of a type, and `word_after` of a descriptor
 word.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WritesUnder

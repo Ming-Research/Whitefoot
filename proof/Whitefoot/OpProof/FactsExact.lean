@@ -1,4 +1,6 @@
-import Whitefoot.OpProof.Groups
+module
+
+public import Whitefoot.OpProof.Groups
 
 /-!
 # The proofs of part L5: the Result facts of the exact integer rows
@@ -18,6 +20,9 @@ in the namespace `Kernel.FactsExact`, apart from the other pieces' files.
 - each exact row's facts at its value, then the domain queries and the
   checked rows, and `ResultFactsSoundExact`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FactsExact

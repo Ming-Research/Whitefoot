@@ -1,13 +1,15 @@
-import Whitefoot.DescribeProof.EdgeArrivals
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.HeaderParts
-import Whitefoot.DescribeProof.Headers.Whole
-import Whitefoot.DescribeProof.ObjectPrefix
-import Whitefoot.DescribeProof.ObjectStates
-import Whitefoot.DescribeProof.Others.Proved
-import Whitefoot.DescribeProof.Rows
-import Whitefoot.DescribeProof.SitePrepares
-import Whitefoot.DescribeProof.SiteReturns
+module
+
+public import Whitefoot.DescribeProof.EdgeArrivals
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.HeaderParts
+public import Whitefoot.DescribeProof.Headers.Whole
+public import Whitefoot.DescribeProof.ObjectPrefix
+public import Whitefoot.DescribeProof.ObjectStates
+public import Whitefoot.DescribeProof.Others.Proved
+public import Whitefoot.DescribeProof.Rows
+public import Whitefoot.DescribeProof.SitePrepares
+public import Whitefoot.DescribeProof.SiteReturns
 
 /-! # Description at one execution prefix
 
@@ -28,6 +30,9 @@ outgoing row does is asked separately, once its machine is described
 rows give (`LandsAt`), where no row launched a site: up to and including the
 machine at which a strand first stands before a launch. Past a launch those
 fields are inputs, which chapter 7 describes and this chapter does not yet (#2253). -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 
@@ -278,6 +283,7 @@ structure PartsAt (R : Reader) (src : SourceProgram) (env : Env) (start : EntryS
   launch : ∀ s f, Ready m s f → Reader.AtLaunch f → SiteSteps.RunLaunch R src f
   steps : ∀ n later, (n :: later) <:+ prior → StepsTakeEdges R src env start n later
   expressions : ∀ n later, prior = n :: later → ExpressionsTake R src env start n later
+  library : ∀ n later, prior = n :: later → LibraryEntered R src env start n later
   localReturns : ReturnReadsOf R src (fun callee => R.declaration src callee = none) m prior
   externalReturns : ReturnReadsOf R src (fun callee => (R.declaration src callee).isSome = true) m prior
   invariants : InvariantReads R src m prior
@@ -320,7 +326,7 @@ theorem local_of_prefix {w : Witness R} {permits : HostPermits} (facts : Program
   prepares := fun s f ready comes => SiteSteps.prepares h covered so ready comes (parts.launch s f ready comes.2)
   objects := by
     rintro n rest rfl
-    exact ObjectStates.objectStep h covered (parts.expressions n rest rfl) so
+    exact ObjectStates.objectStep h covered (parts.library n rest rfl) (parts.expressions n rest rfl) so
   rows := .of_launchFree (b := R.started src start received) (sourceJudged h.accepts) h.contexts.sites h.rows.texts h.rows.once h.launchFree
   local_ := parts.local_
 

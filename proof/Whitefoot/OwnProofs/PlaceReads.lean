@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.FormedFit
-import Whitefoot.OwnProofs.RowReads
+module
+
+public import Whitefoot.OwnProofs.FormedFit
+public import Whitefoot.OwnProofs.RowReads
 
 /-!
 # Each read of a written place's resolution is defined (part L4)
@@ -23,6 +25,9 @@ valid (`keys_valid`). An access is admitted by the root of its place, and
 places are sound, or on the way to a sound one above it (`OnWay`), exists, fits
 and is under the selection's root.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace PlaceReads
@@ -56,10 +61,6 @@ theorem cut_parts (parts : namesPart p = false) (n w : Nat) :
     simp
 
 omit [DecidableEq Ty] in
-theorem written_none (through : holderOf c p = none) : writtenSteps c p = (0, p.steps) := by
-  simp [writtenSteps, through]
-
-omit [DecidableEq Ty] in
 /-- The steps written below a reference variable are steps of the place. -/
 theorem written_sub {x : StepR Ty} (h : x ∈ (writtenSteps c p).2) : x ∈ p.steps := by
   cases through : holderOf c p with
@@ -71,15 +72,6 @@ theorem written_sub {x : StepR Ty} (h : x ∈ (writtenSteps c p).2) : x ∈ p.st
     simp only [writtenSteps, through, hr] at h
     rw [hr]
     exact List.mem_cons_of_mem _ h
-
-omit [DecidableEq Ty] in
-/-- The steps written below a reference variable, as steps of the place. -/
-theorem written_at (n : Nat) : p.steps[(writtenSteps c p).1 + n]? = (writtenSteps c p).2[n]? := by
-  cases through : holderOf c p with
-  | none => simp [written_none through]
-  | some r =>
-    obtain ⟨_, _, rest, hr⟩ := RowOperands.holder_some through
-    simp [writtenSteps, through, hr, Nat.add_comm 1 n]
 
 omit [DecidableEq Ty] in
 /-- A base cut from a place at one of its written steps, with a word step after

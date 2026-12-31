@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.StackWrites
-import Whitefoot.OwnProofs.UpdateTarget
+module
+
+public import Whitefoot.OwnProofs.StackWrites
+public import Whitefoot.OwnProofs.UpdateTarget
 
 /-!
 # The places returned results are written to (#1674, #1797)
@@ -16,6 +18,9 @@ The callers declare the types of the roots they name as the whole stack did
 before the pop: a state's type comes from the binding of an open statement,
 and the running frame holds none for a state they name (`callers_type`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace UpdateReturn
@@ -350,7 +355,7 @@ theorem source_entries (apart : rowsApartHeld d.m.store b g.act = true)
 frames below it name. -/
 theorem source_apart : WaitingWrites.Apart d.R d.m id g rest q := by
   rcases src with ⟨e, he, writes, z, hz, cover⟩ | ⟨x, root, _⟩ | ⟨o, root, opened⟩
-  · exact .inl ⟨z, ⟨fn, r, b, h.waits.point, h.waits.body, WriteSource.entry_place he writes hz⟩, cover⟩
+  · exact .inl ⟨z, ⟨fn, b, (by simp [NodeMap.functionAt, h.waits.point]), h.waits.body, WriteSource.entry_place he writes hz⟩, cover⟩
   · refine .inr fun foot => ?_
     rw [root] at foot
     obtain ⟨z, hz, _, le⟩ := foot

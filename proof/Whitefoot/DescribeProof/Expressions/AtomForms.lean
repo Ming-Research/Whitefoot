@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.Atoms
-import Whitefoot.DescribeProof.Expressions.EdgeTypes
-import Whitefoot.DescribeProof.Expressions.OwnNames
-import Whitefoot.DescribeProof.Expressions.Operands
+module
+
+public import Whitefoot.DescribeProof.Expressions.Atoms
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.Expressions.OwnNames
+public import Whitefoot.DescribeProof.Expressions.Operands
 
 /-!
 # The atoms that are a literal or a `move` (part L8, #2182)
@@ -12,6 +14,9 @@ gives it (`literal_taken`). A `move` has acts only where its place is a name
 (`moved_name`), which stands for an ordinary root of the function's own
 (`OnEdge.named`); the move takes the binding whole (`move_taken`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -130,27 +135,6 @@ theorem reading_literal {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel :
           exact ⟨rfl, rfl⟩
         · cases listed
 
-/-- The acts and the rows of a statement read alike how a subscript selects of a
-map. -/
-theorem reading_key {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos}
-    {written : Tree → Tree} (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) :
-    rd.key = prm.key source := by
-  unfold rowReads at listed
-  split at listed
-  · cases listed
-  · dsimp only at listed
-    rcases List.mem_cons.1 listed with is | listed
-    · cases is
-      rfl
-    · rcases List.mem_append.1 listed with listed | listed
-      · obtain ⟨mv, _, is⟩ := List.mem_map.1 listed
-        cases is
-        rfl
-      · split at listed
-        · cases List.mem_singleton.1 listed
-          rfl
-        · cases listed
-
 theorem reading_storage {pt : SourcePt} {tree : Tree} {rd : ActReads σ} {fuel : Nat} {q : SPos}
     {written : Tree → Tree} (listed : (tree, rd, fuel, q, written) ∈ rowReads prm sp source fn pt) :
     rd.storage = prm.storage source := by
@@ -261,15 +245,6 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {Q : Type} {E : Prop} {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn}
   {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
-
-/-- The acts of an expression that is an atom are the atom's. -/
-theorem exprActs_atom {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {source : Source}
-    {rd : ActReads σ} {truth : σ.Ty} {fuel : Nat} {name : String} {ak : List Tree} :
-    exprActs prm sp source rd truth fuel name (atomExpr (.node "atom" ak)) =
-      atomActs rd name fuel (.node "atom" ak) := by
-  have kids : (atomExpr (.node "atom" ak)).kids = [.node "atom" ak] := rfl
-  unfold exprActs
-  rw [kids] <;> rfl
 
 theorem literal_taken (given : OperandPremises env start received m prior s f K fn rd q
     written) {fuel : Nat} {t : Tok}

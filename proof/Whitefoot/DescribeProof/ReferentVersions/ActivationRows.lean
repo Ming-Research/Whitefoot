@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.ReferentVersions.EntryKept
-import Whitefoot.DescribeProof.ReferentVersions.FrameRows
-import Whitefoot.DescribeProof.ReferentVersions.OwnWrites
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.EntryKept
+public import Whitefoot.DescribeProof.ReferentVersions.FrameRows
+public import Whitefoot.DescribeProof.ReferentVersions.OwnWrites
+public import Whitefoot.DescribeProof.ReferentVersions.Origins
 
 /-!
 # The row of an activation at its symbolic cuts (#2199)
@@ -15,6 +18,9 @@ separation of its written entries (`RowStart`), across acts and calls. A
 write of the activation then only has to bring the value it writes
 (`RowStart.support`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

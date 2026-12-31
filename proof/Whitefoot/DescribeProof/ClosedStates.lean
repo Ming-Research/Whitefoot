@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.EntryArguments
-import Whitefoot.DescribeProof.PassedRows
-import Whitefoot.DescribeProof.GuardedStates
-import Whitefoot.StateProof.NamedClauses
-import Whitefoot.StateProof.CarriedOwed
-import Whitefoot.DescribeProof.SuppliedEntry
-import Whitefoot.OwnProofs.ConstantsKept
-import Whitefoot.StateProof.ValueFrames
+module
+
+public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.DescribeProof.PassedRows
+public import Whitefoot.DescribeProof.GuardedStates
+public import Whitefoot.StateProof.NamedClauses
+public import Whitefoot.StateProof.CarriedOwed
+public import Whitefoot.DescribeProof.SuppliedEntry
+public import Whitefoot.OwnProofs.ConstantsKept
+public import Whitefoot.StateProof.ValueFrames
 
 /-!
 # The state handed back by a close (part L8, #2176)
@@ -14,6 +16,9 @@ Both a direct call and a started call return from a frame. Locate that
 frame's entry on the execution, then use the prefix ending at the handback
 to read the invariant of the unheld object [STATE-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ClosedStates
 
@@ -64,10 +69,10 @@ theorem handback (passes : RowsPassArguments) (apart : EntryArgumentsApart) (obj
     | step _ _ _ _ step _ => exact ReadyArrivalsProof.running_of_stepAt step
   -- The registry distinguishes this state from a word at the very prefix
   -- used by recorded_meets (#2310).
-  have _shared : HandleMoves.Shared atClose o :=
+  have shared : HandleMoves.Shared atClose o :=
     (EndedStates.counted (h.runsAt free reach).toLandsAt running).registry.state .shared o (.owned v) held
   have meets := GuardedStates.recorded_meets (h.runsAt free reach).toLandsAt covered here all
-    (List.suffix_refl _) one type
+    (List.suffix_refl _) one type shared
   have met := ((meets back.free).2 v held).2
   refine ⟨o, v, ?_, StateProof.invariantsMet_store ?_ met, ?_⟩
   · simpa [closedState?, variants, tagged, index, field] using payload

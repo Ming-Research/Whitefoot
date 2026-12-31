@@ -1,6 +1,8 @@
-import Whitefoot.Delivery
-import Whitefoot.Prelude.LinkedSource
-import Whitefoot.ReadProgram.Callables
+module
+
+public import Whitefoot.Delivery
+public import Whitefoot.Prelude.LinkedSource
+public import Whitefoot.ReadProgram.Callables
 
 /-!
 # The functions with no source body that a program calls (FN-2, FN-6, PRE-1)
@@ -14,6 +16,9 @@ supplies, those it infers for a window operation among them [OP-10].
 
 A call in a clause is erased and has no row, so none is listed for it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

@@ -1,5 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.CallPoints
-import Whitefoot.DescribeProof.Expressions.OperationShape
+module
+
+public import Whitefoot.DescribeProof.Expressions.CallPoints
+public import Whitefoot.DescribeProof.Expressions.OperationShape
+public import Whitefoot.DescribeProof.RootTypes.Slots
 
 /-!
 # The call of a stage of a result list (part L8, #2154)
@@ -8,6 +11,9 @@ A stage's edges and its row evaluate one expression of the list, over the
 values its first row holds where the expression moves a part. The reading
 types the tree the source wrote for it, and no edge opens an object's state.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallPoints
 

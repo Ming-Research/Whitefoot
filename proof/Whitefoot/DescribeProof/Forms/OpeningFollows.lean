@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.EntryRecords
-import Whitefoot.DescribeProof.Forms.AtomicOpening
-import Whitefoot.DescribeProof.Forms.Following
-import Whitefoot.DescribeProof.Forms.Made
-import Whitefoot.StateProof.Identities
+module
+
+public import Whitefoot.DescribeProof.EntryRecords
+public import Whitefoot.DescribeProof.Forms.Following
+public import Whitefoot.DescribeProof.Forms.Made
+public import Whitefoot.StateProof.Identities
+public import Whitefoot.DescribeProof.Forms.WaitingEdge
 
 /-!
 # The versions follow the store through the acts that open an atomic block (part L8, #2123)
@@ -14,6 +16,9 @@ store as they did (`kept_follows`). The other acts of the edge need that the
 record of the activation holds no reference into it, which is so of an
 activation that waits (`waiting_outside`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,9 +1,10 @@
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.EntryArguments
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
-import Whitefoot.DescribeProof.ReferentVersions.Origins
-import Whitefoot.OwnProofs.StartBegun
+module
+
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
+public import Whitefoot.OwnProofs.StartBegun
 
 /-!
 # A parameter's own place along an activation (#2199)
@@ -15,6 +16,9 @@ the function places a parameter (`unplaced_entries`), also where the body
 gives it another reference. So a run of an activation keeps where each
 parameter is, and the store the activation began with (`traced_places`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

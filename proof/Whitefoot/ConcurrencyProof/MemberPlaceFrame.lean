@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.StepWalk
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.Sparse
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OpProof.WindowFacts
+public import Whitefoot.Sparse
 
 /-! # Existence and subtree lookup outside a step's footprint (#1118, #1160)
 
@@ -17,6 +19,9 @@ included (`Progress.observes`); equal observations under a place give
 agreement there (`observe_agrees`), so a place outside the footprint agrees
 (`Progress.finish`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace PlaceFrame
@@ -1148,14 +1153,6 @@ theorem Progress.lifecycle (h : Progress b m) {id : StrandId} {hs : List ObjId} 
     exact h.put id _ (a := { kind := .write, place := p }) hp
       (h.roots.of_access hd hp) (write_mem _ _ _) rfl
   · cases ok
-
-theorem trace_note : ∀ (as : List Access) (m : Machine P), (m.noteClaims as).trace = m.trace
-  | [], _ => rfl
-  | a :: as, m => by
-    have ih := trace_note as
-    unfold Machine.noteClaims at ih ⊢
-    rw [List.foldl_cons, ih]
-    split <;> (try split) <;> rfl
 
 theorem Progress.claims (h : Progress b m) (as : List Access) : Progress b (m.noteClaims as) :=
   h.keep (Machine.noteClaims_record _ _) (Machine.noteClaims_store _ _)

@@ -1,6 +1,11 @@
-import Whitefoot.FirstCaseProbe
-import Whitefoot.Prelude.Supplied
-import Whitefoot.TypeProof.Storage
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.FirstCaseProbe
+public import Whitefoot.Prelude.Supplied
+public import Whitefoot.TypeProof.Storage
 
 /-! # Creation and sharing at the first case's two binding statements
 
@@ -10,16 +15,19 @@ and result places disappear on return. Compare the object, its state,
 the two caller places and the ordered effects on all three places.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.FirstCasePrelude
 open Prelude
 
-private def cell := binderName "cell" [0]
-private def aliasName := binderName "handle" [1, 0, 0]
-private def obj : ObjId := ([], 0)
-private def state : Place := ⟨.state obj, []⟩
-private def zero := Owned.int 64 false 0
+def cell := binderName "cell" [0]
+def aliasName := binderName "handle" [1, 0, 0]
+def obj : ObjId := ([], 0)
+def state : Place := ⟨.state obj, []⟩
+def zero := Owned.int 64 false 0
 
-private def calls : Option (LinkedCode Nat) :=
+def calls : Option (LinkedCode Nat) :=
   let instances := ["shared_new", "shared_share"].map fun name =>
     ({ id := name, name, types := [Ty.u64] } : Application)
   LinkedCode.ofInstances (Inventory.of []) firstCaseEnv.inputs 0 instances fun defs i a =>
@@ -32,14 +40,14 @@ private def calls : Option (LinkedCode Nat) :=
         (Place.binding a aliasName) (.source 2)
     | _, _ => .outside "past the two bindings"
 
-private def effects {P : Type} (m : Machine P) : List EvKind :=
+def effects {P : Type} (m : Machine P) : List EvKind :=
   m.trace.toList.map (·.kind) |>.filter fun e =>
     match e with
     | .create .. | .share .. => true
     | .access a => [state, Place.binding ([], 0) cell, Place.binding ([], 0) aliasName].contains a.place
     | _ => false
 
-private def atBinding (shared : Bool) : Bool := Id.run do
+def atBinding (shared : Bool) : Bool := Id.run do
   let some c := calls | return false
   let direct := firstCaseAfter (if shared then 4 else 1) (Machine.start firstCaseCode)
   let steps := List.replicate (if shared then 6 else 3) ([] : StrandId)

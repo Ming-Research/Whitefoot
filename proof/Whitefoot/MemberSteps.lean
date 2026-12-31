@@ -1,6 +1,9 @@
-import Whitefoot.MemberView
-import Whitefoot.OwnProofs.OtherSteps
-import Whitefoot.OwnProofs.RowLastBinding
+module
+
+public import Whitefoot.MemberView
+public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.OwnProofs.RowLastBinding
+public import Whitefoot.RowsAlong
 
 /-!
 # What a machine's other steps are in the source's reading of it
@@ -21,6 +24,9 @@ a derived site is atomic (`member_atomless`, `SourceSitesFormed.lean`).
 another reaching activation, are one member's after the others', which is the
 form `MemberAt.sourceRow_run` takes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.StartBegun
-import Whitefoot.DescribeProof.Returns.ObservationSteps
-import Whitefoot.DescribeProof.ClauseReads.Begins
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+module
+
+public import Whitefoot.OwnProofs.StartBegun
+public import Whitefoot.DescribeProof.ClauseReads.Begins
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+public import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
 
 /-!
 # Starting a descriptor comparison in the declaring activation
@@ -9,6 +11,9 @@ import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
 Retain the actual entry store and frame depth. The permissions of the
 call that created this activation can cover more than its own row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

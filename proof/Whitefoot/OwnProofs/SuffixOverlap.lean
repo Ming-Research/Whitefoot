@@ -1,4 +1,7 @@
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.Interface
 
 /-!
 # Suffixes of one captured target (L4, block D, part 5c3)
@@ -7,6 +10,9 @@ A successful formation supplies the bounds for the common overlap walk.
 For a prefix answer we also relate the extra machine path components to
 the depth of the resulting selection, including a range without elements.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

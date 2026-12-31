@@ -1,5 +1,8 @@
-import Whitefoot.DescribeProof.Returns.ObservationOrigin
-import Whitefoot.DescribeProof.ClauseReads.CallsKeep
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationOrigin
+public import Whitefoot.DescribeProof.ClauseReads.CallsKeep
+public import Whitefoot.DescribeProof.Returns.ObservationSteps
 
 /-!
 # Auxiliary contents at the end of an earlier body call
@@ -7,6 +10,9 @@ import Whitefoot.DescribeProof.ClauseReads.CallsKeep
 The callee segment starts after the call step and stops before the
 return row. Include both, stopping before the control writes the result.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

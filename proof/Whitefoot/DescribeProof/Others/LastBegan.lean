@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.StepUses
-import Whitefoot.DescribeProof.CallerRecords
+module
+
+public import Whitefoot.ConcurrencyProof.StepUses
+public import Whitefoot.DescribeProof.CallerRecords
 
 /-!
 # The last atomic begin of an activation (#2021, #2011)
@@ -12,6 +14,9 @@ store for proofs concerned only with the holding list.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

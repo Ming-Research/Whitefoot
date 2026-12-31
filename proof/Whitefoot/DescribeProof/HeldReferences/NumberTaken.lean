@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberTracking
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberTracking
+public import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
 
 /-! # Recovering the length from an act on a transfer
 
@@ -6,6 +9,9 @@ The prefix induction gets a read place, rather than the witness used
 to prove the act in the first place. A field on a run has no element
 address, so the number branch must have supplied that place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

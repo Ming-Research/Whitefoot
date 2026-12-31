@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.LedSources
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Source
+public import Whitefoot.DescribeProof.LedSupplied
 
 /-!
 # Paths inherited from an earlier borrow (#2191)
@@ -7,6 +10,9 @@ A run can start at a path recovered from a reference's definition.
 Its subscripts, if any, are wildcards. The filter in `runSource` thus
 leaves no offset whose producer would belong to an earlier transfer.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

@@ -1,13 +1,15 @@
-import Whitefoot.CallProof.OutsideKept
-import Whitefoot.CallProof.RowOutside
-import Whitefoot.CallProof.Unopened
-import Whitefoot.ConcurrencyProof.CopiesUnnamed
-import Whitefoot.ConcurrencyProof.HandleMoves
-import Whitefoot.ConcurrencyProof.LateSteps
-import Whitefoot.OwnProofs.CallHistory
-import Whitefoot.OwnProofs.CallWaits
-import Whitefoot.OwnProofs.PassedValid
-import Whitefoot.OwnProofs.ReturnStep
+module
+
+public import Whitefoot.CallProof.OutsideKept
+public import Whitefoot.CallProof.RowOutside
+public import Whitefoot.CallProof.Unopened
+public import Whitefoot.ConcurrencyProof.CopiesUnnamed
+public import Whitefoot.ConcurrencyProof.HandleMoves
+public import Whitefoot.ConcurrencyProof.LateSteps
+public import Whitefoot.OwnProofs.CallHistory
+public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.OwnProofs.PassedValid
+public import Whitefoot.OwnProofs.ReturnStep
 
 /-!
 # Each write of a call lies under its callee's row [EFF-2, EFF-5]
@@ -26,6 +28,9 @@ keeps its content and each place under no entry keeps its head
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof
@@ -217,7 +222,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     (direct : ∀ i, i < p → Direct R.code R.env (ms i))
     (plain : StorePlain (ms (j + 1)).store) (after : j < e) (last : e < p)
     (deep : ∀ i, j + 1 < i → i ≤ e → FrameReach.Deep (ms i) s st.frames.length)
-    {vm : ViewMap} (agree : RunsAgree vm R.nodeOf.node r R.val)
+    {vm : ViewMap} (agree : RunsAgree vm R.nodeOf r R.val)
     (waiting : WaitsDeclared R.prog prog vm) (opens : OpensOnlyWhereWaiting prog r)
     {under : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (endFrame : RunningFrame R.code R.env (ms e) s under fr)

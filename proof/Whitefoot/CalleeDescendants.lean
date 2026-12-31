@@ -1,7 +1,12 @@
-import Whitefoot.CalleeReading
-import Whitefoot.ConcurrencyProof.Invariants
+module
+
+public import Whitefoot.CalleeReading
+public import Whitefoot.ConcurrencyProof.Invariants
 
 /-! # A taken descendant inherits the call row from its waiting starter -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 
@@ -100,7 +105,7 @@ private theorem fixed (shape : FrameReach.Struct m) (ok : Aligned m.members c m)
   | zero => rfl
   | succ k ih =>
     obtain ⟨_, waits, _⟩ := ok s x look
-    obtain ⟨_, p, _, _, _, _, _, parent, active, empty, _, _, mode, joined⟩ := waits member live
+    obtain ⟨_, p, _, _, _, _, _, parent, active, empty, _, _, mode, joined⟩ := waits.2 member live
     have holds : p.mode.joins x.id = true := by
       rw [mode]
       exact List.contains_iff_mem.mpr joined
@@ -166,7 +171,7 @@ private theorem records (step : stepAt c env m src = some n) (shape : FrameReach
       cases got
   · exact old (eq ▸ mem)
 
-private theorem Inherited.next {t' : Table} (h : Inherited m y a t)
+theorem Inherited.next {t' : Table} (h : Inherited m y a t)
     (shape : FrameReach.Struct m) (ok : Aligned m.members c m)
     (step : stepAt c env m src = some n)
     (kept : ∀ z st, m.strand? z = some st → m.beginning? y a z = none → t' z = t z)
@@ -186,7 +191,7 @@ private theorem Inherited.next {t' : Table} (h : Inherited m y a t)
       simp only [Machine.frameLine, look, isMember, ↓reduceIte]
       exact List.mem_append_right _ line
     obtain ⟨_, waits, _⟩ := ok _ _ look
-    obtain ⟨_, _, _, _, _, _, _, found, ready, _⟩ := waits isMember active
+    obtain ⟨_, _, _, _, _, _, _, found, ready, _⟩ := waits.2 isMember active
     rw [same.id, same.starter, kept _ _ look (child.noRow shape ok look active),
       kept _ _ found (parent.noRow shape ok found ready)]
     exact h _ old isMember active parent

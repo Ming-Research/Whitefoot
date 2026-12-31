@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.FrameReads
-import Whitefoot.ConcurrencyProof.JoinChildWalk
-import Whitefoot.OpenOrders
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReads
+public import Whitefoot.OpenOrders
+public import Whitefoot.ConcurrencyProof.HeldLive
 
 /-!
 # Two steps built side by side, and the frame of reads at two kinds of step (#1873)
@@ -24,6 +26,9 @@ among them.
 `repeats_start`, the whole conclusion for a start. `FrameObjects.lean` uses
 `Pair` and `repeats_share`, that for a share.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FrameSample

@@ -1,8 +1,14 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberFlow
-import Whitefoot.DescribeProof.HeldReferences.Edges
-import Whitefoot.DescribeProof.HeldReferences.NumberBase
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberFlow
+public import Whitefoot.DescribeProof.HeldReferences.Edges
+public import Whitefoot.DescribeProof.HeldReferences.NumberBase
+public import Whitefoot.DescribeProof.HeldReferences.TypedOpen
 
 /-! # Keeping both kinds of reference at a point -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

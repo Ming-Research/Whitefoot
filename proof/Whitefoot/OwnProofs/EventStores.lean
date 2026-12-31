@@ -1,7 +1,9 @@
-import Whitefoot.EventReads
-import Whitefoot.OwnProofs.CallReplay
-import Whitefoot.OwnProofs.EventPlaces
-import Whitefoot.OwnProofs.RowPrefixWindows
+module
+
+public import Whitefoot.EventReads
+public import Whitefoot.OwnProofs.CallReplay
+public import Whitefoot.OwnProofs.EventPlaces
+public import Whitefoot.OwnProofs.RowPrefixWindows
 
 /-!
 # What the store inside an event keeps of the store before it (part L4)
@@ -27,20 +29,15 @@ Neither a row's code nor a run occurs here: the facts are those a
 `BoundaryFacts` states of a frame, and the moves an event makes from there.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace EventCut
 
 open PlaceReads FirstAccess
 
 section Geometry
-
-/-- The elements a stored range selects are slots of its base. -/
-theorem held_sibs {s : Store} (ranges : rangesWellFormed s = true) {r : Root} {held : Held} {z : Sel}
-    (stored : s.root? r = some held) (sel : held.sel? = some z) : SibsO (some z) := by
-  cases held with
-  | owned v => cases sel
-  | ref q ks => cases sel; trivial
-  | range b es ks => cases sel; exact (ov_root_range ranges stored).1
 
 theorem sibs_under {z : Sel} (sibs : SibsO (some z)) : RowOperands.under (RowOperands.anchor z).root z := by
   cases z with

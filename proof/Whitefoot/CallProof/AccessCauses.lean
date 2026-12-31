@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.MemberTogether
-import Whitefoot.ConcurrencyProof.StepUses
-import Whitefoot.RowCover
+module
+
+public import Whitefoot.ConcurrencyProof.StepUses
+public import Whitefoot.RowCover
+public import Whitefoot.ConcurrencyProof.MemberBeside
 
 /-! # What makes each access of a step (#2158)
 
@@ -12,6 +14,9 @@ Each says which place of the machine, or of the control, the access is at.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

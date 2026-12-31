@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberEdge
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberTracking
 
 /-! # Which acts can supply a keyed range -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

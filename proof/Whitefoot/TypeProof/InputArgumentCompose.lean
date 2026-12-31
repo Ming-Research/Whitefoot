@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.InputArgumentRefine
-import Whitefoot.TypeProof.InputArgumentBindings
-import Whitefoot.TypeProof.InputArgumentApplications
-import Whitefoot.TypeProof.InputDeclReports
+module
+
+public import Whitefoot.TypeProof.InputArgumentRefine
+public import Whitefoot.TypeProof.InputArgumentBindings
+public import Whitefoot.TypeProof.InputArgumentApplications
+public import Whitefoot.TypeProof.InputDeclReports
 
 /-! # The argument reports of a module's input (#1660)
 
@@ -9,6 +11,9 @@ import Whitefoot.TypeProof.InputDeclReports
 and filters the whole by `constResolution`'s payloads. Each reader is equal
 in the scope of a retained record, so the reports are equal for every typed
 list. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.JoinChildWalk
-import Whitefoot.RelProofs
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.RelProofs
+public import Whitefoot.ConcurrencyProof.HeldLive
 
 /-!
 # Block G1 of part L12's proofs (#828)
@@ -18,6 +20,9 @@ only a row's share or the beginning of a statement adds one. The second
 statement also takes `FrameReach.kept`: no step of another source ends an
 activation whose binding the guard's test reads.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Guards

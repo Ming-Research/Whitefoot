@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.CalleeEnds.Statements
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.DescribeProof.CalleeEnds.Delivery
 
 /-!
 # Following an exit value through transfers (part L8, #2189)
@@ -8,6 +10,9 @@ The point that finishes a row takes a single input or joins several.
 The valuation selects a particular live input. On an edge with a call
 the result has already been delivered by the time its continuation runs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

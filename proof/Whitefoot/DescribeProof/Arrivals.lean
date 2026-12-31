@@ -1,7 +1,10 @@
-import Whitefoot.ConcurrencyProof.OwedReceivers
-import Whitefoot.DescribeProof.ClauseReads.RootsLeft
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.OwnProofs.OtherSteps
+module
+
+public import Whitefoot.ConcurrencyProof.OwedReceivers
+public import Whitefoot.DescribeProof.ClauseReads.RootsLeft
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.DescribeProof.GoesAtOnce
 
 /-!
 # From the machine after a row to the strand's next arrival (part L8, #2026)
@@ -19,6 +22,9 @@ those contexts began in (`join_ends`), so from the row that waits there to the
 machine at which the strand runs again the store is the same at those roots, and
 no reference the strand can read is ended (`join_since`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.Arrivals
@@ -451,12 +457,6 @@ theorem join_since {x : Machine P} {later : List (Machine P)} (found0 : x.strand
   · exact (List.mem_append.mp he).elim (apart e) (apart2 e)
 
 /-! ## How a row leaves its strand -/
-
-/-- A row whose strand goes on in the activation with only cleanup left. -/
-def GoesAtOnce : Control P → Prop
-  | .goto _ | .scopeExit .. | .start .. | .create .. | .share .. | .input .. | .atomicEnd _ => True
-  | .host _ _ waits _ _ _ => waits = false
-  | _ => False
 
 /-- After a row that goes on at once the strand runs in the activation. -/
 theorem runs_after {c : C} {env : Env} {n n1 : Machine P} {g : Frame P} {store : Store} {events : List RowEvent}

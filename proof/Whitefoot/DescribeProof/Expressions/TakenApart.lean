@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.HoldersKept
+module
+
+public import Whitefoot.DescribeProof.Expressions.HoldersKept
+public import Whitefoot.OwnProofs.UpdateEvents
 
 /-!
 # A later operand reads nothing an earlier one took (part L8, #2033)
@@ -20,6 +23,9 @@ where the place holds a value, though a part of the value was taken.
 An update's target may lie in the binding a later argument reads from, so there
 the judgment's answers about the two places are used (`taken_left`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

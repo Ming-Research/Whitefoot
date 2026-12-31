@@ -1,16 +1,18 @@
-import Whitefoot.DescriptorBorrow
-import Whitefoot.Permission
-import Whitefoot.Constructs
-import Whitefoot.Forward
-import Whitefoot.Interpreter
-import Whitefoot.Places
-import Whitefoot.Prelude.MapRows
-import Whitefoot.PointReading
-import Whitefoot.Interface.Deref
-import Whitefoot.Float
-import Whitefoot.StateSetting
-import Whitefoot.Types
-import Std.Data.HashMap
+module
+
+public import Whitefoot.DescriptorBorrow
+public import Whitefoot.Permission
+public import Whitefoot.Constructs
+public import Whitefoot.Forward
+public import Whitefoot.Interpreter
+public import Whitefoot.Places
+public import Whitefoot.Prelude.MapRows
+public import Whitefoot.PointReading
+public import Whitefoot.Interface.Deref
+public import Whitefoot.Float
+public import Whitefoot.StateSetting
+public import Whitefoot.Types
+public import Std.Data.HashMap
 
 /-!
 # The construct table's rows on the machine (GRAM-13)
@@ -54,6 +56,9 @@ for a later part, ends in `outside` with the reason.
 source body, of a self-tail transfer and of each call in a result list meet
 chapter 9's realization (`Realize.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -3090,5 +3095,31 @@ structure SourceCodeK where
 instance : Code SourceCodeK SourcePt where
   entry c := c.source.entryPt
   rowAt c pt act := sourceRowOf c.params c.source posInfo pt act
+
+end Kernel
+
+namespace Kernel
+
+namespace FormsProof
+
+variable {fn : SourceFn} {pt : SourcePt} {s0 : Tree}
+
+/-- What a position's data are of the statement there. -/
+theorem position_info (stands : stmtAt fn.body pt.pos = some s0) :
+    ∃ pi, posInfo fn pt.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt fn pt.pos ∧
+      pi.fuel = s0.stmt.tokens.length * 4 + 8 ∧ pi.next = followingWith fn.body pt.pos := by
+  cases known : posInfo fn pt.pos with
+  | none =>
+    unfold posInfo at known
+    rw [stands] at known
+    cases known
+  | some pi =>
+    unfold posInfo at known
+    rw [stands] at known
+    have known := Option.some.inj known
+    subst known
+    exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩
+
+end FormsProof
 
 end Kernel

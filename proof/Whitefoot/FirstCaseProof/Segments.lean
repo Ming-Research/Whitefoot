@@ -1,5 +1,7 @@
-import Whitefoot.FirstCase
-import Whitefoot.SyntaxProof.WorkedChars
+module
+
+public import Whitefoot.FirstCase
+public import Whitefoot.SyntaxProof.WorkedChars
 
 /-!
 # The first case's diagnostic segments form
@@ -14,6 +16,9 @@ choice, that its segments are runs of chunks whose tokens are the record's
 (`SyntaxProof/LiteralRecord.lean`, `LitFacts`). The refused case
 (`Refused.lean`) has the same words, ranges and cuts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

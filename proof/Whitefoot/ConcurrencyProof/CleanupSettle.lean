@@ -1,5 +1,8 @@
-import Whitefoot.ConcurrencyProof.CleanupOrder
-import Whitefoot.ConcurrencyProof.CleanupReached
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupOrder
+public import Whitefoot.ConcurrencyProof.CleanupReached
+public import Whitefoot.ConcurrencyProof.CleanupSteps
 
 /-!
 # Cleanups settle
@@ -11,6 +14,9 @@ names come to the end of the cleanups they owe next. Each step of a cleanup
 lowers a measure of the objects there are (`CleanupOrder.View.total`), and no
 cleanup makes an object. `cleanupFinishes` follows.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

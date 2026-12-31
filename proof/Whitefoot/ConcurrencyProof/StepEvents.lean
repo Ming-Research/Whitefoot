@@ -1,5 +1,8 @@
-import Whitefoot.ConcurrencyProof.JoinWrites
-import Whitefoot.ConcurrencyProof.MemberOrdinaryStep
+module
+
+public import Whitefoot.ConcurrencyProof.JoinWrites
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryStep
+public import Whitefoot.OwnProofs.RowNext
 
 /-! # The source of a step's events and the sites it passes (#830)
 
@@ -14,6 +17,9 @@ strand that makes it (`fitting`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepEvents

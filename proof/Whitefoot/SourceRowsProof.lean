@@ -1,7 +1,9 @@
-import Whitefoot.SourceSites
-import Whitefoot.MemberRowsProof
-import Whitefoot.Determinism
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.SourceSites
+public import Whitefoot.MemberRowsProof
+public import Whitefoot.Determinism
+public import Whitefoot.OwnProofs.Store
 
 /-!
 # Controls of source rows and overlap sites
@@ -17,6 +19,9 @@ An atomic statement's guard names no one-word cell [SHARE-2].
 An ordinary call or an overlap member can still take a reference. Only the
 starting row checks the result of `withArgs` for references.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -495,7 +500,7 @@ def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (
 
 /-- The same of the row of one statement, whose atomic header is read from
 that statement. -/
-private def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
+def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
     (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Control P → Prop
   | .start entry args dest _ walk =>
     (∀ a ∈ args, ∃ v, a.2 = .owned v) ∧
@@ -513,7 +518,7 @@ private def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : RowPar
   | ctl => ctl.Plain
 
 /-- When the row of one statement can join. -/
-private def Control.StmtJoins (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source) (info : PosLookup)
+def Control.StmtJoins (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source) (info : PosLookup)
     (pt : SourcePt) (f : SourceFn) (pi : PosInfo) : Control P → Prop
   | .join _ => startsWhole f.body = true
   | .joinOne _ _ => pt.phase = 5 ∧
@@ -530,7 +535,7 @@ private theorem begins {mk : SourcePt → List Passed → P} {prm : RowParams} {
 
 /-- A row's controls come from the source where its statement's do and its
 atomic header, if it begins an atomic statement, is the source's. -/
-private theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source}
+theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source}
     {info : PosLookup} {pt at_ : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo} {c : Control P}
     (fn : src.fn? pt.fn = some f)
     (header : ∀ k ro, pi.stmt.prod = "atomic_stmt" →
@@ -586,19 +591,6 @@ private theorem creation_source {prm : RowParams} {src : Source} {e : Tree} {k :
        split at he
        · exact ⟨_, he⟩
        · cases he)
-
-/-- An instance a call names is one the parameters give. -/
-theorem instanceOf?_target {prm : RowParams} {src : Source} {caller : String} {marked : Option String} {e : Tree}
-    {t : CallTarget} {as : List Tree} (h : instanceOf? prm src caller marked e = some (t, as)) :
-    ∃ at_, prm.target caller at_ = some t := by
-  unfold instanceOf? at h
-  repeat' split at h
-  all_goals first
-    | (cases h; done)
-    | (obtain ⟨t', found, eq⟩ := Option.map_eq_some_iff.mp h
-       cases eq
-       obtain ⟨tok, _, found⟩ := Option.bind_eq_some_iff.mp found
-       exact ⟨_, found⟩)
 
 private theorem startsTarget {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} {info : PosLookup}
     {pt : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo} {scope : List (String × String)} {fuel : Nat}
@@ -863,12 +855,6 @@ theorem sourceRowWith_namesNoWord (mk : SourcePt → List Passed → P) (prm : R
     have eq : hd = { atomicHeaderBy info prm src pt act with beside := hd.beside } := h.1
     exact (congrArg Atomic.words eq).trans (atomicHeaderBy_words info prm src pt act)
   all_goals exact True.intro
-
-theorem readRefs_finishes {Q : Control SourcePt → Prop} (home : String → ActId)
-    {k : List (String × Held) → Row SourcePt} (rest : ∀ refs, RowFinishes Q (k refs)) :
-    ∀ (names : List String) (read : List (String × Held)), RowFinishes Q (readRefs home names read k)
-  | [], read => rest read
-  | _ :: names, _ => .read _ _ fun _ => readRefs_finishes home rest names _
 
 /-- The header of a counted loop that is a site only goes on. -/
 theorem loopHeaderRow_finishes {Q : Control SourcePt → Prop} (goes : ∀ q, Q (.goto q)) (f : SourceFn)

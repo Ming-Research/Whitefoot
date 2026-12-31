@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.MoreHandles
-import Whitefoot.ConcurrencyProof.ReplayTurn
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.MoreHandles
+public import Whitefoot.ConcurrencyProof.ReplayTurn
 
 /-!
 # Every end of life that is due is owed
@@ -13,6 +15,9 @@ below. So the objects' records say which ends of life are owed, and two
 machines whose objects agree owe the same ones (`Sound.owed` in
 `CleanedMachines.lean`, `due_owed` in `CleanupThenStep.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OwedEnds
@@ -307,9 +312,6 @@ theorem ends_life {r : Option Place} {ps : List Pending} (ok : endOfLife m y o r
 
 theorem mem_setStrand {st t : Strand P} (h : t ∈ m.strands) (ne : t.id ≠ st.id) : t ∈ (m.setStrand st).strands :=
   List.mem_map.mpr ⟨t, h, by simp [ne]⟩
-
-theorem self_setStrand {x st : Strand P} (h : x ∈ m.strands) (id : x.id = st.id) : st ∈ (m.setStrand st).strands :=
-  List.mem_map.mpr ⟨x, h, by simp [id]⟩
 
 /-- What a strand owes of the ends of life, with its next owed step taken. -/
 theorem owed_pending {x st : Strand P} {p : Pending} {es : List Effect} (nd : (a.strands.map (·.id)).Nodup)

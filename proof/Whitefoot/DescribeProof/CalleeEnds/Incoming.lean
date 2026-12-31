@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.CalleeEnds.TraceSteps
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.TraceSteps
+public import Whitefoot.DescribeProof.CalleeEnds.Statements
 
 /-!
 # Inputs of the phases that finish a return (part L8, #2189)
@@ -7,6 +10,9 @@ Reachability supplies a predecessor for the list packing phase. For the
 later phases we need more: every input in the code comes from the same
 statement, including the input selected when several edges join.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

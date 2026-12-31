@@ -1,9 +1,10 @@
-import Whitefoot.OwnProofs.CallSteps
-import Whitefoot.OwnProofs.OpenStateShaped
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.OwnProofs.RowKeySets
-import Whitefoot.OwnProofs.RowSelection
-import Whitefoot.OwnProofs.RowShape
+module
+
+public import Whitefoot.OwnProofs.OpenStateShaped
+public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.OwnProofs.RowKeySets
+public import Whitefoot.OwnProofs.RowSelection
+public import Whitefoot.OwnProofs.RowShape
 
 /-!
 # Part L4, block D: what a valid reference selects is counted filled (#1575)
@@ -36,6 +37,9 @@ That the key sets the arguments were passed with are held when the row starts
 (`EntryKeySetsHeld`) is a premise, which `EntryKeys` proves by induction over
 the run.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowBoundary

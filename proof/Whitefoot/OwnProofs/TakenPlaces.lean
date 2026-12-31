@@ -1,6 +1,9 @@
-import Whitefoot.OwnProofs.CallProjection
-import Whitefoot.OwnProofs.CallReplay
-import Whitefoot.OwnProofs.EventSelections
+module
+
+public import Whitefoot.OwnProofs.CallProjection
+public import Whitefoot.OwnProofs.CallReplay
+public import Whitefoot.OwnProofs.EventSelections
+public import Whitefoot.OwnProofs.EventStores
 
 /-!
 # What an event uses after it emptied a place (part L4)
@@ -23,6 +26,9 @@ The place taken is not under a later one either. The judgment says so of two
 places (`place_beside`), a descriptor word has no typed part (`word_beside`),
 and a byte has no part at all (`byte_beside`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

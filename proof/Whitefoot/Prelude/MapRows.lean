@@ -1,6 +1,12 @@
-import Whitefoot.Places
+module
+
+public import Whitefoot.Places
+public import Whitefoot.Step
 
 /-! # Capturing a map entry or an ordered selection [OP-4, PRE-1] -/
+
+@[expose] public section
+
 
 namespace Kernel
 

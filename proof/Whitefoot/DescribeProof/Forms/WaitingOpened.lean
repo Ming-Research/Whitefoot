@@ -1,12 +1,15 @@
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.Forms.Entering
-import Whitefoot.DescribeProof.Forms.OpeningFollows
-import Whitefoot.DescribeProof.Forms.SharingCases
-import Whitefoot.DescribeProof.Forms.WaitingBinder
-import Whitefoot.DescribeProof.Forms.WaitingRead
-import Whitefoot.DescribeProof.GuardedStates
-import Whitefoot.DescribeProof.WritesFollow
-import Whitefoot.StateProof.Header.Iterations
+module
+
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.Forms.Entering
+public import Whitefoot.DescribeProof.Forms.OpeningFollows
+public import Whitefoot.DescribeProof.Forms.SharingCases
+public import Whitefoot.DescribeProof.Forms.WaitingBinder
+public import Whitefoot.DescribeProof.Forms.WaitingRead
+public import Whitefoot.DescribeProof.GuardedStates
+public import Whitefoot.DescribeProof.WritesFollow
+public import Whitefoot.StateProof.Header.Iterations
+public import Whitefoot.DescribeProof.Forms.AtomicOpening
 
 /-!
 # The arrival before a waiting statement's guard (part L8, #2123)
@@ -18,6 +21,9 @@ object's state and the binding (`waiting_opened`). They lead to one arrival with
 validity, from which both the test that stops and the test that lets the strand in
 go on. What the object's type says of its state is read in `opened_state` alone.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

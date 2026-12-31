@@ -44,3 +44,7 @@ proof/Fixtures.lean merge=union
 # conflict there costs little, and a union of two edits to one rule would be
 # caught only as a duplicate.
 tests/conformance/manifest.jsonl merge=union
+
+# The action proof-share bundled with its packages (package.json beside it).
+.github/actions/proof-share/dist/** linguist-generated=true -whitespace
+.github/actions/proof-share/package-lock.json linguist-generated=true

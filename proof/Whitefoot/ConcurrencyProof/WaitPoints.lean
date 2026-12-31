@@ -1,11 +1,15 @@
-import Whitefoot.ConcurrencyProof.WaitSilent
-import Whitefoot.ConcurrencyProof.WaitFrames
+module
+
+public import Whitefoot.ConcurrencyProof.WaitSilent
 
 /-! # A wait flag for each frame point
 
 Ordinary activations use the function declaration. A member uses only
 the reasons in its own region, including when the member is reading
 references for a nested launch. -/
+
+@[expose] public section
+
 
 namespace Kernel.WaitPoints
 

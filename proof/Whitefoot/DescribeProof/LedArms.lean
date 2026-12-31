@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.LedEdges
-import Whitefoot.DescribeProof.RootTypes.Edges
-import Whitefoot.DescribeProof.RootTypes.Fuel
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Edges
+public import Whitefoot.DescribeProof.RootTypes.Fuel
+public import Whitefoot.DescribeProof.LedExpressions
 
 /-!
 # Sources of the payload steps of a match (#2191)
@@ -9,6 +11,9 @@ The arm can insert reads before the final consumption of the scrutinee.
 All actions of the original evaluation remain on this transfer. Payload
 steps use the scrutinee's offsets and introduce none of their own.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

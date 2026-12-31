@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.ReplayChildWrites
-import Whitefoot.OwnProofs.RowEdit
+module
+
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.ReplayChildWrites
+public import Whitefoot.OwnProofs.RowEdit
 
 /-! # The child's row and the starter's beside it (#1615)
 
@@ -24,6 +26,9 @@ The store lemmas below give the relation's steps:
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayRows
@@ -161,10 +166,6 @@ theorem mem_of_run {r : StrandReach} {row : Row P} {s s' : Store} {acc added evs
   obtain ⟨more, eq⟩ := own_execRow_extends _ _ _ _ _ _ _ run
   rw [eq, accesses_append, accesses_append]
   exact List.mem_append_left _ (List.mem_append_right _ here)
-
-theorem defined_exists {x : Access} {s : Store} {hs : List ObjId} (h : x.defined s hs = true) :
-    s.placeExists x.place = true :=
-  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
 
 /-- Two executions of one row: the child's (checked for the reserved copy
 names, as `CopyNamesApart` gives it) and the starter's, whose reach takes each

@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ExitQueue
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.RowNext
+module
+
+public import Whitefoot.OwnProofs.ExitQueue
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.RowNext
 
 /-!
 # Part L4: a strand's running frame goes on to its next node (#1811)
@@ -18,6 +20,9 @@ leaves (`edgeKeepsAgreement`).
 `before` is where a step of a row starts: the running frame, with the agreement
 of its stack.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StackNext
@@ -102,7 +107,9 @@ theorem moved (h : R.StepFrom m s st m') (frames : st.frames = f :: callers)
   · apply (suspendedAgree_after (R := R) h.carries reach step h.2.2.1 frames found now
       ({ f with point := n, children := cs } :: callers) holes).mp
     have above := (suspendedAgree_point (R := R.valuedAt m) (m := m') (frames := st.frames)
-      (f := { f with children := cs }) here there holes callers).mpr (suspendedAgree_children waits)
+      (f := { f with children := cs }) (n := n)
+      (by change R.nodeOf.functionAt n = R.nodeOf.functionAt f.point
+          simp only [NodeMap.functionAt, here, there]) holes callers).mpr (suspendedAgree_children waits)
     exact Creation.stack_types (R := R.valuedAt m) (fs := st.frames) types holes
       { f with point := n, children := cs } callers above
 

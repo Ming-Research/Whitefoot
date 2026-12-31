@@ -1,4 +1,11 @@
-import Whitefoot.RowActsStatements.Forms
+module
+
+public import Whitefoot.RowActsStatements.Forms
+public import Whitefoot.DescribeStatements.Headers
+public import Whitefoot.DescribeStatements.StartedCalls
+
+@[expose] public section
+
 
 namespace Kernel
 

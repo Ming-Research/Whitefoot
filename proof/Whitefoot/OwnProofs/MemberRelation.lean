@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.MemberSource
-import Whitefoot.OwnProofs.RunStops
+module
+
+public import Whitefoot.OwnProofs.MemberSource
+public import Whitefoot.OwnProofs.RunStops
 
 /-!
 # The relation read in order gives the relation of the run
@@ -9,6 +11,9 @@ group (`RealizesProgram`). The check the simulation asks of a row
 (`RowsAt`) follows from it, and with it that the run reads the execution
 (`Ordered`). The parts of the relation then pass to the machines of the run.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 
@@ -215,9 +220,15 @@ theorem Ordered.creations (h : Ordered R sizes last)
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   obtain ⟨ctl, row, eq⟩ := k.ran (store := store) (evs := evs) (ctl := .create kind w x d q) ran
   obtain ⟨q', rfl⟩ := control_create eq
-  obtain ⟨fn, j, b, node, y, src, ty, at_, facts⟩ :=
+  obtain ⟨ty, origin, facts⟩ :=
     walks u p.upTo s st f store evs kind w x d q' ⟨k.running, h.untaken p⟩ row
-  exact ⟨fn, j, b, node, y, src, ty, k.node.trans at_, facts⟩
+  obtain ⟨pos, at_⟩ := h.creation_node p k.running k.frames row
+  refine ⟨ty, ?_, facts⟩
+  change (nodes R.nodeOf).creationType R.prog g.point kind = some ty
+  unfold NodeMap.creationType at origin ⊢
+  rw [k.node, at_]
+  rw [at_] at origin
+  exact origin
 
 omit [DecidableEq Ty] in
 /-- What the environment gives a step depends on the origin of its frame. -/

@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.ReplayKeep
-import Whitefoot.ConcurrencyProof.ReplayEffects
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayKeep
+public import Whitefoot.ConcurrencyProof.ReplayEffects
 
 /-! # One control on the child's stack and on the starter's (#1615)
 
@@ -15,6 +17,9 @@ return to its suffix.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayTurn
@@ -100,12 +105,6 @@ theorem recordSet (S : Stage c outer b z v q current u w m n) (x x₂ : Strand P
   S.same rfl rfl rfl rfl rfl rfl rfl rfl
 
 /-! ## New activations -/
-
-theorem none_of_absent (inv : FrameStep.Inv m) {act : ActId} (absent : act ∉ m.store.acts)
-    (name : String) : m.store.root? (.binding act name) = none := by
-  cases h : m.store.root? (.binding act name) with
-  | none => rfl
-  | some _ => exact absurd (inv.bound act name (by rw [h]; rfl)) absent
 
 /-- The same members begun in order on both sides, each a new activation of a
 new origin of the child's subtree. -/

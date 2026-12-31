@@ -1,8 +1,14 @@
-import Whitefoot.DescribeStatements.References
+module
+
+public import Whitefoot.DescribeStatements.References
+public import Whitefoot.DescribeStatements.Rows
 
 /-!
 `ClauseReadStatements.lean` divides the availability of reads at entries, returns, headers and invariants.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

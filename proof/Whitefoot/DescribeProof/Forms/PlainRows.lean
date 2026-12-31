@@ -1,7 +1,10 @@
-import Whitefoot.DescribeProof.Forms.Landing
-import Whitefoot.DescribeProof.Forms.RowRead
-import Whitefoot.DescribeProof.RootTypes.Assigned
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.DescribeProof.Forms.Landing
+public import Whitefoot.DescribeProof.Forms.RowRead
+public import Whitefoot.DescribeProof.RootTypes.Assigned
+public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
 # The rows of the plain group go on by their edges (part L8, #2025)
@@ -12,6 +15,9 @@ It finds which form the statement has (`opening_takes`, `onward_takes`) and
 gives that form's lemma what the grammar and the reading say of its trees
 (`Forms/PlainTrees.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

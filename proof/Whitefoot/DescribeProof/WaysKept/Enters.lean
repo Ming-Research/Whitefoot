@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsLive
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.DescribeProof.WaysKept.Arguments
-import Whitefoot.OwnProofs.SharesKept
-import Whitefoot.OwnProofs.StartStep
-import Whitefoot.ViewsProof.Arguments
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsLive
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.DescribeProof.WaysKept.Arguments
+public import Whitefoot.OwnProofs.SharesKept
+public import Whitefoot.OwnProofs.StartStep
+public import Whitefoot.ViewsProof.Arguments
 
 /-!
 # The places an activation begins with (#2136)
@@ -21,6 +23,9 @@ place is typed from the root of another activation or of an object (`row_gave`),
 binding the arguments changes no such root, so the steps lead there in the store the
 activation reads first (`arguments_hold`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -405,7 +410,7 @@ theorem body_signature (h : DescribePremises w permits src env start received) {
   have rows := ViewsProof.functionsAll_at clauses.rows body found
   try dsimp only at signature rows
   have row : (R.nodeStates src (w.views.name k) (w.views.node k n)).sameRow F.boundary.row b.row = true :=
-    List.all_eq_true.1 rows n (List.mem_range.2 (List.getElem?_eq_some_iff.1 atNode).1)
+    List.all_eq_true.1 (Bool.and_eq_true_iff.mp rows).1 n (List.mem_range.2 (List.getElem?_eq_some_iff.1 atNode).1)
   have params : b.params = F.boundary.bodyParams :=
     of_decide_eq_true (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 signature).1).2
   obtain ⟨tyOf, reading⟩ := h.callsRead

@@ -1,17 +1,18 @@
-import Whitefoot.OwnProofs.Aliasing
-import Whitefoot.OwnProofs.CountedRuns
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.OwnProofs.HandlesAtEnd
-import Whitefoot.OwnProofs.MemberFacts
-import Whitefoot.OwnProofs.OccupiedReleases
-import Whitefoot.OwnProofs.OccupiedSlots
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.RangeLength
-import Whitefoot.OwnProofs.Resolution
-import Whitefoot.OwnProofs.RowStops
-import Whitefoot.LaunchViewsProof
-import Whitefoot.Unlaunched
-import Whitefoot.WalkRealizes
+module
+
+public import Whitefoot.OwnProofs.Aliasing
+public import Whitefoot.OwnProofs.CountedRuns
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.OwnProofs.HandlesAtEnd
+public import Whitefoot.OwnProofs.MemberFacts
+public import Whitefoot.OwnProofs.OccupiedReleases
+public import Whitefoot.OwnProofs.OccupiedSlots
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.RangeLength
+public import Whitefoot.OwnProofs.Resolution
+public import Whitefoot.LaunchViewsProof
+public import Whitefoot.Unlaunched
+public import Whitefoot.WalkRealizes
 
 /-!
 # The statements of part L4 about the machine's own runs
@@ -26,6 +27,9 @@ members run in order as a run too, and gives the statements of
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L4's relation and part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.FormedRows.Source
-import Whitefoot.ContextParts
+module
+
+public import Whitefoot.FormedRows.Source
+public import Whitefoot.ContextParts
 
 /-! # Edges of runs and counted loops
 
@@ -7,6 +9,9 @@ A loop header can leave at phase 21. The site's structural judgment
 identifies the statement as a counted loop, so that phase cannot index
 a list of results.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

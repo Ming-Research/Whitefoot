@@ -1,11 +1,12 @@
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.OwnProofs.ExitGuards
-import Whitefoot.OwnProofs.ExitWholeNames
-import Whitefoot.OwnProofs.RowHeldFit
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.OwnProofs.WrittenRoots
+module
+
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.OwnProofs.ExitGuards
+public import Whitefoot.OwnProofs.ExitWholeNames
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.OwnProofs.WrittenRoots
 
 /-!
 # Where a place a row writes comes from
@@ -30,6 +31,9 @@ against these entries (`structuralWritesCovered`). The written place's
 declared type is its address type, since each access is checked to be typed
 so (`RowEdit.editTyped`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -67,7 +71,7 @@ theorem entry_place {s : Store} {b : Body Ty} {act : ActId} {e : RowEntry} (mem 
   exact selected
 
 /-- A reference the binding holds is the one it held when the row started. -/
-private def BinderKept (d : RowRun C P Ty) (y : String) (u : Store) : Prop :=
+def BinderKept (d : RowRun C P Ty) (y : String) (u : Store) : Prop :=
   ∀ held ts, u.root? (.binding d.f.act y) = some held → held.targets = some ts →
     d.m.store.root? (.binding d.f.act y) = some held
 
@@ -359,7 +363,7 @@ section Consumed
 variable {Ty : Type} [DecidableEq Ty]
 
 /-- An unmarked consumption takes an operand of `ls`, or whole bindings. -/
-private def Taken (a : AState Ty) (ls : List (Leaf Ty)) (sa : SAccess Ty) : Prop :=
+def Taken (a : AState Ty) (ls : List (Leaf Ty)) (sa : SAccess Ty) : Prop :=
   sa.kind = .consume → sa.updateTarget = false →
     (∃ p, Leaf.use p .move ∈ ls ∧ sa.locs = resolve a p) ∨ ∀ l ∈ sa.locs, ∃ y, l.known.root = .binding y
 

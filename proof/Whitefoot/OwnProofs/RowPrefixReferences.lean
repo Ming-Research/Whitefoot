@@ -1,7 +1,10 @@
-import Whitefoot.OwnProofs.RowPrefixPositions
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.SuffixOverlap
+module
+
+public import Whitefoot.OwnProofs.RowPrefixPositions
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.SuffixOverlap
+public import Whitefoot.OwnProofs.RowSnapshots
 
 /-!
 # Part L4, block D, part 5c4c3. References before each access
@@ -9,6 +12,9 @@ import Whitefoot.OwnProofs.SuffixOverlap
 The induction runs over machine cuts. A newly installed reference uses the
 facts at its formation cut, which can precede the write that installs it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowPrefixReferencesProof
@@ -55,22 +61,6 @@ private theorem put_held {s t : Store} {act : ActId} {p : Place} {value : Option
       cases eq
       cases r <;> simp [passedOutside, rangeHeldOk, Held.targets, Held.support, Held.base,
         Held.selectors, RefSupport.places]
-
-private theorem put_other {s t : Store} {p : Place} {value : Option Held} {r : Root}
-    (write : s.put p value = some t) (other : r ≠ p.root) : t.root? r = s.root? r := by
-  obtain ⟨q, path⟩ := p
-  cases path with
-  | nil =>
-    rw [Store.put_root] at write
-    cases write
-    exact Store.root?_setRoot_other _ _ other
-  | cons i rest =>
-    simp only [Store.put] at write
-    split at write <;> try contradiction
-    all_goals
-      obtain ⟨v, _, hv⟩ := Option.map_eq_some_iff.mp write
-      subst t
-      exact Store.root?_setRoot_other _ _ other
 
 theorem distinct_of_nodup {es : List Place} (h : es.Nodup) : distinctPlaces es = true := by
   induction es with
@@ -312,18 +302,6 @@ private theorem after_cut (x : RowAccess d.toRowRun) :
   have he := (RowPrefix.step x.path x.advance).storeBefore (point := d.f.point)
   simpa only [RowRun.snapshot, append, List.length_append, List.length_singleton] using he
 
-theorem advance_other {r : StrandReach} {row next : Row P} {s t : Store}
-    {access : Access} {records : List RowEvent} {root : Root}
-    (advance : RowAdvance r row s access records next t) (other : root ≠ access.place.root) :
-    t.root? root = s.root? root := by
-  cases advance with
-  | read => rfl
-  | consume _ _ _ write | write _ _ write => exact put_other write other
-  | claim _ _ _ _ write =>
-    split at write
-    · cases write; rfl
-    · exact put_other write other
-
 /-- An access leaves the binding that holds what a parameter was passed. -/
 theorem entry_binding (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (name : String) :
     x.after.root? (.binding d.f.act (entryName name)) = x.before.root? (.binding d.f.act (entryName name)) := by
@@ -340,11 +318,11 @@ private theorem entry_selection (d : RowInput C P Ty) (x : RowAccess d.toRowRun)
   intro name
   simpa only [rootSel, entry_binding d x name] using before name
 
-private def Facts (d : RowInput C P Ty) (s : Store) : Prop :=
+def Facts (d : RowInput C P Ty) (s : Store) : Prop :=
   (∀ name, rootSel s d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) ∧
   heldWellFormed s d.f.act = true
 
-private abbrev Earlier (d : RowInput C P Ty) (n : Nat) :=
+abbrev Earlier (d : RowInput C P Ty) (n : Nat) :=
   ∀ j ≤ n, ∀ s, d.snapshot j = some s → Facts d s
 
 private theorem entry_facts (d : RowInput C P Ty) : Facts d d.m.store := by
@@ -496,23 +474,6 @@ private theorem captures_shape (pre : List (Ev Ty)) (isPrefix : pre <+: d.node.e
       exact source_formation_shape events.symm ranges formed (lookup_shape old)
     · exact old b oldCapture s sel reads formed
 
-theorem name_not_special {name : String} (written : machineName name = false) :
-    isEntryName name = false := by
-  have noDollar : name.startsWith "$" = false := (Bool.or_eq_false_iff.mp written).1
-  have absent (cs : List Char) (h : name.toList = '$' :: cs) : False := by
-    have yes : name.startsWith "$" = true := String.startsWith_string_iff.mpr ⟨cs, by simpa using h.symm⟩
-    rw [yes] at noDollar
-    cases noDollar
-  apply Bool.eq_false_iff.mpr
-  intro yes
-  have pref := beq_iff_eq.mp yes
-  cases h : name.toList with
-  | nil => simp [h] at pref
-  | cons ch cs =>
-    rw [h] at pref
-    have eq : ch = '$' := by simpa using (congrArg List.head? pref)
-    exact absent cs (eq ▸ h)
-
 private theorem source_record {x : RowAccess d.toRowRun} {pre post : List (Ev Ty)} {e : Ev Ty} {i : Nat}
     {name : String} {ts : List Place} {base : RefSupport}
     (events : d.node.evs = pre ++ e :: post) (binder : e.boundRefs[i]? = some name)
@@ -535,26 +496,6 @@ private theorem source_record {x : RowAccess d.toRowRun} {pre post : List (Ev Ty
   have old := captures_shape pre ⟨e :: post, events.symm⟩ atStart earlier
   rw [← snap] at formation
   exact source_formation_shape events ranges formation (lookup_shape old)
-
-theorem first_tail {c : Ctx Ty} {a st : AState Ty} {es : List (Ev Ty)} {args : List (Arg Ty)}
-    (first : tailCallArgs c a es = some (st, args)) :
-    ∃ pre fn writes dest post, es = pre ++ .call fn args writes dest true :: post ∧
-      st = pre.foldl (fun state e => (evStep c state e).1) a := by
-  induction es generalizing a with
-  | nil => cases first
-  | cons e es ih =>
-    have later (rest : tailCallArgs c (evStep c a e).1 es = some (st, args)) :
-        ∃ pre fn writes dest post, e :: es = pre ++ .call fn args writes dest true :: post ∧
-          st = pre.foldl (fun state e => (evStep c state e).1) a := by
-      obtain ⟨pre, fn, writes, dest, post, events, state⟩ := ih rest
-      exact ⟨e :: pre, fn, writes, dest, post, congrArg (List.cons e) events, state⟩
-    cases e <;> try exact later first
-    case call fn supplied writes dest tail =>
-      cases tail
-      · exact later first
-      · have eq : (a, supplied) = (st, args) := Option.some.inj first
-        cases eq
-        exact ⟨[], fn, writes, dest, es, rfl, rfl⟩
 
 private theorem shape_of_held {h : Held} {sel : Sel} {r : Root} (eq : h.sel? = some sel)
     (siblings : SibsO (some sel)) (distinct : NodupO (some sel)) : rangeHeldOk (r, h) = true := by
@@ -659,12 +600,6 @@ private theorem advance_held {r : StrandReach} {row next : Row P} {s t : Store} 
         simp_all [Held.targets, Held.support, Held.base, Held.selectors, RefSupport.places, passedOutside,
           rangeHeldOk]
 
-theorem claim_owned (x : RowAccess d.toRowRun) (h : Held) (claim : x.access.claim = true)
-    (mem : .access x.access (some h) ∈ x.added) : h.targets = none := by
-  obtain ⟨tail, final⟩ := own_execRow_extends _ _ _ _ _ _ _ x.rest
-  have checked := d.claims x.access (some h) (by simp [final, mem]) claim
-  cases h <;> simp_all [Held.targets]
-
 private theorem facts_at_cuts (d : RowInput C P Ty)
     (step : ∀ x : RowAccess d.toRowRun, Earlier d (RowEvent.accesses x.prior).length → Facts d x.after) :
     ∀ n ≤ (RowEvent.accesses d.events).length, ∀ s, d.snapshot n = some s → Facts d s := by
@@ -703,18 +638,6 @@ theorem references (d : RowInput C P Ty) (source : d.sourceRecords)
     rw [d.access_count]
     exact Nat.le_of_lt lt
   exact facts_at_cuts d (step_facts d source) _ count _ x.path.storeBefore
-
-/-- The cut after every access of the row is the store the row leaves: no
-step of a row but its access changes the store. -/
-theorem final_snapshot (d : RowInput C P Ty) :
-    d.snapshot (RowEvent.accesses d.events).length = some d.store := by
-  obtain ⟨_, path⟩ : ∃ row,
-      RowPrefix d.st.reach d.start d.m.store row d.store d.events :=
-    execRow_induction d.st.reach d.start d.m.store
-      d.store d.events d.ctl d.result
-      (fun s es => ∃ row, RowPrefix d.st.reach d.start d.m.store row s es)
-      ⟨_, .entry⟩ (fun path step _ _ => ⟨_, .step path step⟩)
-  exact path.storeBefore
 
 /-- The references are well formed at every cut of the row. -/
 theorem held_at_cut (d : RowInput C P Ty) (source : d.sourceRecords) {n : Nat} {s : Store}

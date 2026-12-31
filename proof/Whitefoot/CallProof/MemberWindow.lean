@@ -1,7 +1,13 @@
-import Whitefoot.CallProof.MemberCuts
-import Whitefoot.CallProof.MemberCompanion
+module
+
+public import Whitefoot.CallProof.MemberCompanion
+public import Whitefoot.CallProof.MemberListed
+public import Whitefoot.CallProof.MemberWalk
 
 /-! # The length alongside a page or window part [EFF-1, REF-4] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

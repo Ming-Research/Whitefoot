@@ -1,19 +1,19 @@
-import Whitefoot.Safety
-import Whitefoot.MemberKinds
-import Whitefoot.InvariantReads
-import Whitefoot.ContextParts
-import Whitefoot.LaunchPlaces
-import Whitefoot.SourceCopies
-import Whitefoot.RowReasons
-import Whitefoot.SourceSitesFollow
-import Whitefoot.StuckOwners
-import Whitefoot.CallStatements
-import Whitefoot.StopStatements
-import Whitefoot.TypingStatements
-import Whitefoot.EventReads
-import Whitefoot.StateStatements
-import Whitefoot.StateTypes
-import Whitefoot.ViewsStatements
+module
+
+public import Whitefoot.Safety
+public import Whitefoot.MemberKinds
+public import Whitefoot.InvariantReads
+public import Whitefoot.ContextParts
+public import Whitefoot.LaunchPlaces
+public import Whitefoot.SourceSitesFollow
+public import Whitefoot.StuckOwners
+public import Whitefoot.CallStatements
+public import Whitefoot.StopStatements
+public import Whitefoot.TypingStatements
+public import Whitefoot.EventReads
+public import Whitefoot.StateStatements
+public import Whitefoot.StateTypes
+public import Whitefoot.ViewsStatements
 
 /-!
 # The safety proof's readings (part L14)
@@ -23,6 +23,9 @@ holds the maps and valuations that the proof chooses for that reader.
 The premises below are conditions of the proof. Each chapter states what
 it needs of the code and views, and `S5-PREMISES.md` records their sources.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

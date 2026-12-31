@@ -1,4 +1,7 @@
-import Whitefoot.ConcurrencyProof.MemberHolders
+module
+
+public import Whitefoot.ConcurrencyProof.MemberHolders
+public import Whitefoot.ConcurrencyProof.MemberFresh
 
 /-!
 # A step outside a member leaves what the member can reach (#1958)
@@ -16,6 +19,9 @@ member did not write outside (`Outer.uses`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberOutside

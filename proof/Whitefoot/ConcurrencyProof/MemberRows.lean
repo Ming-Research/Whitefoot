@@ -1,9 +1,13 @@
-import Whitefoot.ConcurrencyProof.MemberParents
-import Whitefoot.ConcurrencyProof.MemberRowControl
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.MemberTakes
-import Whitefoot.ConcurrencyProof.ReplayAdvance
-import Whitefoot.ConcurrencyProof.ReplayPlaces
+module
+
+public import Whitefoot.ConcurrencyProof.MemberParents
+public import Whitefoot.ConcurrencyProof.MemberRowControl
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.MemberTakes
+public import Whitefoot.ConcurrencyProof.ReplayAdvance
+public import Whitefoot.ConcurrencyProof.ReplayPlaces
+public import Whitefoot.ConcurrencyProof.ReplayKeep
+public import Whitefoot.ConcurrencyProof.MemberRowRun
 
 /-! # A member's row in the actual run (#1124)
 
@@ -28,6 +32,9 @@ is stated for a step in turn.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's comparison.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberRows

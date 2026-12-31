@@ -1,7 +1,14 @@
-import Whitefoot.CallProof.MemberWalk
-import Whitefoot.SourceLaunches
+module
+
+public import Whitefoot.SourceLaunches
+public import Whitefoot.CallProof.Launches
+public import Whitefoot.ConcurrencyProof.LateSteps
+public import Whitefoot.RowCover
 
 /-! # A taken member's first frame and store [PAR-1, WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

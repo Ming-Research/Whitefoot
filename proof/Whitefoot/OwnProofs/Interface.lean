@@ -1,7 +1,10 @@
-import Whitefoot.StatementHeaders
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.RowPrefix
-import Whitefoot.OwnProofs.Strands
+module
+
+public import Whitefoot.StatementHeaders
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.RowPrefix
+public import Whitefoot.OwnProofs.Strands
+public import Whitefoot.OwnProofs.HolderFits
 
 /-!
 # The frame invariant of part L4 and its induction
@@ -44,24 +47,13 @@ state on entry to the node to agreement with the state after it
 `research/investigations/spec-redesign/LEAN-L4.md` gives each to its block.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 section
 variable {Ty : Type} [DecidableEq Ty]
-
-theorem rowSels_none (steps : List RowStep) : rowSels steps none = none := by
-  induction steps with
-  | nil => rfl
-  | cons s ss ih => exact ih
-
-theorem rowSels_one (steps : List RowStep) (q : Place) :
-    rowSels steps (some (.one q)) = some (.one (q.below (steps.map RowStep.part))) := by
-  induction steps generalizing q with
-  | nil => simp [rowSels, Place.below]
-  | cons s ss ih =>
-    change rowSels ss (some (.one (q.below [s.part]))) = _
-    rw [ih]
-    simp [Place.below]
 
 @[simp] theorem heldRowPlaces_none (path : RowPath) : heldRowPlaces path none = [] := by
   simp [heldRowPlaces, rowSels_none]
@@ -161,35 +153,6 @@ theorem resolve_row_subst (sa : AState Ty) (p : RPlace Ty) (d : RowPath) :
 
 end RowComparison
 
-/-- Whether the reference `held` that reference variable `x` of body `b` holds
-selects places of `x`'s declared referent type's shape, or elements of its
-element type's, but at the places of `holes` (`selFitsExcept`), with each
-selecting key set still backed by live storage. -/
-def heldFits (tc : TypeCells Ty) (store : Store) (holes : List Place) (b : Body Ty) (x : String) (held : Held) :
-    Bool :=
-  match b.decl? x with
-  | some (t, .ref) => selFitsExcept tc store holes t held.sel? && selectorRootsLive store held
-  | _ => false
-
-/-- The typed-position test for one reference binding, an entry target
-included. -/
-def bindingTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (act : ActId)
-    (t : Ty) (x : String) : Bool :=
-  match store.root? (.binding act x) with
-  | some (.ref q _) => typedAt tc store rootTy t q
-  | some (.range _ es _) =>
-    match tc.elem t with
-    | some e => es.all (typedAt tc store rootTy e)
-    | none => false
-  | _ => true
-
-/-- Whether one reference binding holds a reference to a descriptor word. -/
-def bindingWord (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (act : ActId)
-    (t : Ty) (x : String) : Bool :=
-  match store.root? (.binding act x) with
-  | some (.ref q _) => wordTyped tc store rootTy t q
-  | _ => false
-
 /-- What the binding `n`, which holds the argument of the parameter `x` of
 type `t`, selects: a part of the type, or a descriptor word where the row of
 `b` does not write through `x`. -/
@@ -207,15 +170,6 @@ def entriesTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option T
     | some (x, t, .ref) =>
       !b.inRow x || argTyped tc store rootTy b act x t (entryName x)
     | _ => true
-
-/-- The typed positions of a valid holder. It may refer to a descriptor word
-only where one of its locations says so (`Loc.mayWord`). -/
-def holderTyped (tc : TypeCells Ty) (store : Store) (rootTy : Root → Option Ty) (b : Body Ty) (act : ActId)
-    (h : Holder Ty) : Bool :=
-  match b.decl? h.name with
-  | some (t, .ref) => bindingTyped tc store rootTy act t h.name ||
-    (h.targets.any (Loc.mayWord b) && bindingWord tc store rootTy act t h.name)
-  | _ => true
 
 /-- Whether each place a reference of activation `act` of body `b` selects is
 the part of the reference's type in the root it lies under (`typedAt`), or a
@@ -566,22 +520,34 @@ whose part has the same index, and changes no tag. -/
 def WaitingView.allowsStructural (v : WaitingView) (q : Place) : Bool :=
   coverHeld v.act v.opened v.structural q && protectHeld v.refs q
 
+/-- The indices read at the incoming call. The event names the formal
+declaration. The selected entry determines the upper declaration. -/
+structure WaitEdge where
+  node : Nat
+  formal : Nat
+  actual : Nat
+
 /-- The caller can resume at `r` from a call to `fa`, and protects its bindings and saved results against
 each possible write of the frame above it, and its references against each
 structural one. The edge witnesses resumption only. The destinations come
-from the actual pushed frame. -/
+from the actual pushed frame. With an incoming edge only that node can
+witness resumption. Without one the event must call the upper function directly. -/
 def waitsHeld (tc : TypeCells Ty) (prog : OwnProgram Ty) (pr : Nat → Nat → Query Ty → Bool) (store : Store)
-    (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) (dests : List Place) : Bool :=
+    (fn r : Nat) (actg : ActId) (fa : Nat) (acta : ActId) (dests : List Place)
+    (edge : Option WaitEdge := none) : Bool :=
   match prog[fn]?, prog[fa]? with
   | some bg, some ba =>
     let calls : Bool :=
       (List.range bg.nodes.length).any fun j =>
         match bg.nodes[j]? with
         | some node =>
+          let selected := fun (f : Nat) => match edge with
+            | none => f == fa
+            | some e => e.node == j && e.formal == f && e.actual == fa && prog[f]?.isSome
           (node.succ.contains r || node.back == some r) &&
             (match node.evs.getLast? with
-             | some (.call f _ _ _ false) => f == fa
-             | some (.update _ f _ _) => f == fa
+             | some (.call f _ _ _ false) => selected f
+             | some (.update _ f _ _) => selected f
              | _ => false)
         | none => false
     calls &&
@@ -930,7 +896,7 @@ places saved in `above.dests`; what it may write at a structural path is also
 covered by `g`'s structural entries and preserves `g`'s valid references
 (`waitsHeld`). -/
 def WaitsHeldAt (R : SeqRun C P Ty) (m : Machine P) (g above : Frame P) : Prop :=
-  ∃ fn r fa ja, R.nodeOf g.point = some (fn, r) ∧ R.nodeOf above.point = some (fa, ja) ∧
+  ∃ fn r fa, R.nodeOf g.point = some (fn, r) ∧ R.nodeOf.functionAt above.point = some fa ∧
     waitsHeld R.tc R.prog R.pr m.store fn r g.act fa above.act above.dests = true
 
 /-- Frame `g` of `m`, with the frames `rest` below it, waits below frames
@@ -947,7 +913,7 @@ def PendingHeld (R : SeqRun C P Ty) (m : Machine P) (g : Frame P) (rest : List (
   (∃ fn j b a, R.nodeOf g.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a ∧
     ∀ z ∈ a.holders, z.invalid = none → ∀ x, m.store.root? (.binding g.act z.name) = some x →
       holes.all (fun d => !x.selectsInside d) = true) ∧
-  (∀ (i : Nat) d, above.dests[i]? = some d → ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧
+  (∀ (i : Nat) d, above.dests[i]? = some d → ∃ fa b t, R.nodeOf.functionAt above.point = some fa ∧
       R.prog[fa]? = some b ∧ b.results[i]? = some t ∧
         pendingPosition R.tc m.store (R.rootTy (g :: rest) m.store) t d = true) ∧
   above.dests.Pairwise fun p q => p.root ≠ q.root
@@ -957,12 +923,12 @@ omit [Code C P] in
 function's results. -/
 theorem PendingHeld.ready {R : SeqRun C P Ty} {m : Machine P} {g above : Frame P} {rest : List (Frame P)}
     {holes : List Place} (h : R.PendingHeld m g rest holes above) : ∀ q ∈ above.dests,
-      ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧ R.prog[fa]? = some b ∧ t ∈ b.results ∧
+      ∃ fa b t, R.nodeOf.functionAt above.point = some fa ∧ R.prog[fa]? = some b ∧ t ∈ b.results ∧
         pendingPosition R.tc m.store (R.rootTy (g :: rest) m.store) t q = true := by
   intro q hq
   obtain ⟨i, hi⟩ := List.getElem?_of_mem hq
-  obtain ⟨fa, ja, b, t, point, body, result, position⟩ := h.2.1 i q hi
-  exact ⟨fa, ja, b, t, point, body, List.mem_of_getElem? result, position⟩
+  obtain ⟨fa, b, t, point, body, result, position⟩ := h.2.1 i q hi
+  exact ⟨fa, b, t, point, body, List.mem_of_getElem? result, position⟩
 
 /-- The frames of the stack `frames` below `above` wait on calls and agree,
 each but at the places `holes` the frames above it write on their return, and
@@ -3858,5 +3824,89 @@ theorem framesAgree_of_obligations (hStart : StartAgrees) (hOwed : OwedStepAgree
     sRet sOther sStartStep
     sJoinStep sShareStep sCloseStep sBeginStep sEndStep sHost sInput sEnd sCallHost
     sResume hShift sShift hStates R m (SeqRun.reached_of_premises hp)).agree
+
+end Kernel
+
+namespace Kernel
+
+section
+
+variable {P : Type}
+
+/-- One instruction either leaves the store alone or puts one value or hole. -/
+theorem RowAdvance.storeEffect {r : StrandReach} {row next : Row P} {s t : Store}
+    {a : Access} {added : List RowEvent} (h : RowAdvance r row s a added next t) :
+    (t = s ∧ (a.kind = .write → ∃ v, s.get? a.place = some v)) ∨
+    ∃ v, s.put a.place v = some t ∧ a.kind ≠ .read ∧ (v = none → a.kind = .consume) := by
+  cases h with
+  | read ha _ _ => exact .inl ⟨rfl, by simp [ha]⟩
+  | consume ha _ _ hp => exact .inr ⟨none, hp, by simp [ha], by simp [ha]⟩
+  | write ha _ hp => exact .inr ⟨_, hp, by simp [ha], by simp⟩
+  | claim ha _ hg _ hp =>
+    split at hp
+    · exact .inl ⟨(Option.some.inj hp).symm, fun _ => ⟨_, hg⟩⟩
+    · exact .inr ⟨_, hp, by simp [ha], by simp⟩
+
+end
+
+section
+
+variable {Ty : Type} [DecidableEq Ty]
+
+/-- Split the static accesses at the state and ordinal reached by the
+capture fold, starting at any event and any initial access count. -/
+theorem captureFold_positions (c : Ctx Ty) (val : Valuation) (act : ActId)
+    (before : Nat → Option Store) (s : CaptureState Ty) (pre : List (Ev Ty)) :
+    let a := pre.foldl (captureEvent c val act before) s
+    a.index = s.index + pre.length ∧
+    a.accesses = s.accesses + (nodeAccessesFrom (keyWidths val) c s.index s.input pre).length ∧
+    a.input = pre.foldl (fun st e => (evStep c st e).1) s.input ∧
+    ∀ tail, nodeAccessesFrom (keyWidths val) c s.index s.input (pre ++ tail) =
+      nodeAccessesFrom (keyWidths val) c s.index s.input pre ++ nodeAccessesFrom (keyWidths val) c a.index a.input tail := by
+  induction pre generalizing s with
+  | nil => simp [nodeAccessesFrom]
+  | cons e pre ih =>
+    obtain ⟨hi, hn, hs, ha⟩ := ih (captureEvent c val act before s e)
+    simp only [List.foldl_cons, List.length_cons, List.cons_append, nodeAccessesFrom,
+      List.length_append]
+    refine ⟨hi.trans ?_, hn.trans ?_, hs, ?_⟩
+    · change s.index + 1 + pre.length = s.index + (pre.length + 1)
+      omega
+    · exact Nat.add_assoc _ _ _
+    · intro tail
+      rw [List.append_assoc]
+      exact congrArg (fun xs => evAccesses (keyWidths val) c s.input s.index e ++ xs) (ha tail)
+
+end
+
+section
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- An event the row made is one of its program's node. -/
+theorem RowRun.mem_whole (d : RowRun C P Ty) {e : Ev Ty} (h : e ∈ d.node.evs) : e ∈ d.whole.evs :=
+  d.within.subset h
+
+theorem RowRun.nodeAtRow (d : RowRun C P Ty) :
+    nodeAt? d.R.tc d.R.prog d.R.pr d.fn d.j = some (d.context, d.input, d.whole) := by
+  simp [nodeAt?, d.body, Realized.ins_of_stateAt d.body d.state, d.atWhole, RowRun.context, ctxAt]
+
+theorem RowRun.capturePositions (d : RowRun C P Ty) (pre : List (Ev Ty)) :
+    let a := d.captures pre
+    a.index = pre.length ∧ a.accesses = (nodeAccesses d.widths d.context d.input pre).length ∧
+    a.input = pre.foldl (fun st e => (evStep d.context st e).1) d.input ∧
+    ∀ tail, nodeAccesses d.widths d.context d.input (pre ++ tail) =
+      nodeAccesses d.widths d.context d.input pre ++ nodeAccessesFrom d.widths d.context a.index a.input tail := by
+  simpa only [Nat.zero_add, RowRun.captures, capturesThrough, nodeAccesses] using
+    captureFold_positions d.context (d.R.val d.m d.f) d.f.act d.snapshot ⟨d.input, 0, 0, []⟩ pre
+
+/-- The accesses of the events made are the first of the program's node. -/
+theorem RowRun.accesses_within (d : RowRun C P Ty) :
+    nodeAccesses d.widths d.context d.input d.node.evs <+: nodeAccesses d.widths d.context d.input d.whole.evs := by
+  obtain ⟨tail, eq⟩ := d.within
+  rw [← eq, (d.capturePositions d.node.evs).2.2.2 tail]
+  exact List.prefix_append _ _
+
+end
 
 end Kernel

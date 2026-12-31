@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.RootTypes.Calls
-import Whitefoot.DescribeProof.RootTypes.Walk
-import Whitefoot.DescribeProof.RootTypes.Writes
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Calls
+public import Whitefoot.DescribeProof.RootTypes.Walk
+public import Whitefoot.DescribeProof.RootTypes.Writes
+public import Whitefoot.DescribeProof.RootTypes.Rows
 
 /-!
 # The types the acts of an edge give its roots (#2031)
@@ -11,6 +14,9 @@ that state before the call and in the state after it. The lemmas below say so
 of each way a statement binds: a value it evaluates, the parts of a value the
 row holds meanwhile, the parts of a place, and references to them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

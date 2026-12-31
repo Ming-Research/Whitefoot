@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.RunStops
-import Whitefoot.OwnProofs.DistinctReleases
-import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.OccupiedReleases
-import Whitefoot.OwnProofs.PlaceReads
-import Whitefoot.OwnProofs.RowPart
-import Whitefoot.OwnProofs.HostLands
+module
+
+public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.OwnProofs.DistinctReleases
+public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.OccupiedReleases
+public import Whitefoot.OwnProofs.PlaceReads
+public import Whitefoot.OwnProofs.RowPart
+public import Whitefoot.OwnProofs.HostLands
 
 /-!
 # The first access of an event is defined (part L4)
@@ -23,6 +25,9 @@ The frame invariant says what the store holds at the start of a row, so it
 decides the first access of any row, completed or not
 (`firstAccessesDefined`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FirstAccess
@@ -1182,5 +1187,51 @@ theorem firstAccessesDefined : FirstAccessesDefined := by
   have reached := SeqRun.reached_of_premises premises
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reached run
   exact (RowPart.ofPrefix reached attempt run point body atNode state .entry).start_defined named rfl
+
+end Kernel
+
+namespace Kernel
+
+namespace RowStops
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- Wherever a row is cut, what it does next is defined, given the two
+statements on rows. -/
+theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefined)
+    (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) : d.row.StartsDefined d.st.reach d.store := by
+  rcases Nat.eq_zero_or_pos d.made with none_ | _
+  · exact d.start_defined named none_
+  have hold := boundaries C P Ty d named
+  cases starts : d.row.attempt d.st.reach with
+  | finish => simp only [Row.StartsDefined, starts]
+  | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
+  | access acc value =>
+    obtain ⟨_, sa, index, _⟩ := d.next starts
+    obtain ⟨pre, e, post, left, right, split, inside, count⟩ := nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
+    rw [Nat.zero_add] at inside
+    change d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length at count
+    cases left with
+    | nil =>
+      have at_ : d.At pre := ⟨⟨_, split.symm⟩, by simpa using count⟩
+      refine d.first_at_boundary named split at_ ?_ (hold pre e post split _ _ _ d.path at_)
+      intro none_
+      rw [show evAccesses d.widths d.context (d.after pre) pre.length e = _ from inside] at none_
+      cases none_
+    | cons x left =>
+      refine later C P Ty d pre post e headers named states hold split ?_ ?_
+      · rw [count, List.length_cons]
+        omega
+      · rw [count]
+        unfold nodeAccesses
+        rw [nodeAccessesFrom_append, List.length_append, Nat.zero_add]
+        simp only [nodeAccessesFrom, List.append_nil]
+        rw [inside]
+        simp only [List.length_append, List.length_cons]
+        omega
+
+end RowStops
 
 end Kernel

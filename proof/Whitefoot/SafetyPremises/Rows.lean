@@ -1,4 +1,10 @@
-import Whitefoot.SafetyPremises.Common
+module
+
+public import Whitefoot.SafetyPremises.Common
+public import Whitefoot.ReaderTexts
+
+@[expose] public section
+
 
 namespace Kernel
 

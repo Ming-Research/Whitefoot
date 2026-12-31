@@ -1,4 +1,7 @@
-import Whitefoot.ConcurrencyProof.StepWalk
+module
+
+public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.OwnProofs.Runs
 
 /-! # The walk over the shifts of a run
 
@@ -13,6 +16,9 @@ to treat (`SeqRun.Turned`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine, for parts L1 and L4.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

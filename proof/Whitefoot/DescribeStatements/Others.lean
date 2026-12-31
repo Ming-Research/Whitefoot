@@ -1,10 +1,16 @@
-import Whitefoot.DescribeStatements.Formed
+module
+
+public import Whitefoot.DescribeStatements.Formed
+public import Whitefoot.DescribeStatements.Premises
 
 /-!
 Other sources preserve what the state reads, including hidden slots.
 `DescribeProof/Others/Proved.lean` proves `OthersAndAtomic`. For
 members run in order, `SiteFramesStand` records whose frames a strand reads.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
