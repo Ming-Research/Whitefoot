@@ -1967,6 +1967,8 @@ public import Whitefoot.SafetyProof.LaunchHeader
 public import Whitefoot.SafetyProof.LaunchInputs
 public import Whitefoot.SafetyProof.LaunchValues
 public import Whitefoot.SafetyProof.LaunchCopies
+public import Whitefoot.CallProof.CopyDeclarations
+public import Whitefoot.CallProof.CopyReadings
 public import Whitefoot.SafetyProof.LaunchCapture
 public import Whitefoot.SafetyProof.FirstCopies
 public import Whitefoot.SafetyProof.FirstDestination

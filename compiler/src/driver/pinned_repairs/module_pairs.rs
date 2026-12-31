@@ -20,7 +20,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::super::{CompilerLimits, check_module_entry, check_module_program};
 use super::harness::{check_rejection, declared_functions};
-use crate::{CompilationFailure, ModuleEntry, ModuleProgramFailure, SourceInput, read_module_program};
+use crate::{
+    CompilationFailure, ModuleEntry, ModuleProgramFailure, SourceInput, read_module_program,
+};
 
 /// One record of a case directory, replaced by an alternative: its path below
 /// the case root and its new bytes.
@@ -60,9 +62,9 @@ pub(super) const MODULE_PAIRS: &[ModulePair] = &[ModulePair {
     library: &[],
     rule: "REL-5",
     sentences: &[
-            "]: TypeInvariantWritableField\n",
-            "\n  mechanical_fix: write the field `public readonly`, so that code outside the declaring module reads it and only that module writes it, or make it private\n",
-        ],
+        "]: TypeInvariantWritableField\n",
+        "\n  mechanical_fix: write the field `public readonly`, so that code outside the declaring module reads it and only that module writes it, or make it private\n",
+    ],
     repaired: &[
         &[(
             "pairs/module.wfm",
@@ -200,8 +202,9 @@ fn reach(case: &str, root: &Path, library: &[LibraryEdit]) -> Reached {
 /// The judgments of `root`'s accepted program that succeed only in a
 /// contradictory state.
 fn contradictions(case: &str, root: &Path, declared: &[String]) -> Vec<String> {
-    let (graph, sources) = read_module_program(&root.join("modules.wfg"), CompilerLimits::default())
-        .unwrap_or_else(|_| panic!("{case}: the accepted program forms its graph"));
+    let (graph, sources) =
+        read_module_program(&root.join("modules.wfg"), CompilerLimits::default())
+            .unwrap_or_else(|_| panic!("{case}: the accepted program forms its graph"));
     let inputs: Vec<_> = sources
         .iter()
         .map(crate::ModuleSourceFile::input_with_logical_display)

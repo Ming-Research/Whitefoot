@@ -2,7 +2,9 @@
 //! return's returned value receives the image an ordinary `let` of the same
 //! expression gives its binding [REL-3, STATE-1, STATE-2].
 
-use super::postconditions::{assert_complete, assert_postcondition_refuted, assert_postcondition_unproved};
+use super::postconditions::{
+    assert_complete, assert_postcondition_refuted, assert_postcondition_unproved,
+};
 
 /// [REL-6, STATE-2] a returned computed integer expression proves a clause over
 /// the return's returned value, which receives the image an ordinary `let`

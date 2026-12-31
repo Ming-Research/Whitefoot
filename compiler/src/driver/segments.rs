@@ -39,9 +39,7 @@ fn starts_segment(line: &[u8], graph: bool) -> bool {
                 LookaheadPredicate::Terminal(TerminalPredicate::Fixed(terminal)) => {
                     word == terminal.spelling_bytes()
                 }
-                LookaheadPredicate::Terminal(TerminalPredicate::Identifier) => {
-                    is_identifier(word)
-                }
+                LookaheadPredicate::Terminal(TerminalPredicate::Identifier) => is_identifier(word),
                 _ => false,
             })
         })
@@ -107,9 +105,8 @@ pub(super) fn check(
                 file.display_path(),
                 &file.bytes()[range.clone()],
             );
-            let segment =
-                SourceBundle::with_limits(&[input], limits.source)
-                    .map_err(CompilationFailure::source_envelope)?;
+            let segment = SourceBundle::with_limits(&[input], limits.source)
+                .map_err(CompilationFailure::source_envelope)?;
             if let Err(mut failure) = derive_syntax(&segment, limits, graph, graph) {
                 if failure.kind() != CompilationFailureKind::Source {
                     return Err(failure);
@@ -190,7 +187,10 @@ mod tests {
     fn whole_derivation_does_not_hide_a_boundary_inside_a_declaration_or_graph_row() {
         let limits = CompilerLimits::default();
         for (source, graph) in [
-            ("public\nfn f() -> r: unit pure {\n  return unit;\n}\n", false),
+            (
+                "public\nfn f() -> r: unit pure {\n  return unit;\n}\n",
+                false,
+            ),
             ("interface Reader {\nfn read() -> r: unit pure;\n}\n", false),
             ("pkg: [\nother\n];\n", true),
         ] {
@@ -217,10 +217,7 @@ mod tests {
     fn whole_source_failure_keeps_independent_segment_order_and_resource_precedence() {
         let inputs = [
             SourceInput::new("first.wf", b"fn first() -> r: unit {\n  return unit;\n}\n"),
-            SourceInput::new(
-                "second.wf",
-                b"fn second() -> r: unit pure {\n  // bad\n}\n",
-            ),
+            SourceInput::new("second.wf", b"fn second() -> r: unit pure {\n  // bad\n}\n"),
         ];
         let limits = CompilerLimits::default();
         let bundle = SourceBundle::with_limits(&inputs, limits.source).expect("bundle");
@@ -279,8 +276,8 @@ mod tests {
             limits.source,
         )
         .expect("first segment bundle");
-        let first_failure =
-            check(&first_bundle, limits, false).expect_err("the earlier source rejection completes");
+        let first_failure = check(&first_bundle, limits, false)
+            .expect_err("the earlier source rejection completes");
         assert_eq!(first_failure.kind(), CompilationFailureKind::Source);
         assert_eq!(
             first_failure.render(DiagnosticFormat::Json),
@@ -315,45 +312,43 @@ mod tests {
     #[test]
     fn declaration_boundaries_are_generated_first_words_at_column_zero() {
         for keyword in [
-            "alias", "public", "fn", "struct", "enum", "interface", "binding", "const",
-            "program", "opaque", "nocopy", "nodrop",
+            "alias",
+            "public",
+            "fn",
+            "struct",
+            "enum",
+            "interface",
+            "binding",
+            "const",
+            "program",
+            "opaque",
+            "nocopy",
+            "nodrop",
         ] {
             assert!(
                 starts_segment(format!("{keyword} ").as_bytes(), false),
                 "{keyword}"
             );
-            assert!(!starts_segment(
-                format!(" {keyword} ").as_bytes(),
-                false
-            ));
+            assert!(!starts_segment(format!(" {keyword} ").as_bytes(), false));
             assert!(!starts_segment(
                 format!("{keyword}_extra ").as_bytes(),
                 false
             ));
         }
         for text in ["doc ", "return ", "let ", "entry ", "package ", "fn0 "] {
-            assert!(
-                !starts_segment(text.as_bytes(), false),
-                "{text}"
-            );
+            assert!(!starts_segment(text.as_bytes(), false), "{text}");
         }
     }
 
     #[test]
     fn prefix_empty_source_and_unfinished_quotes_keep_raw_boundaries() {
         assert_eq!(ranges(b"", false), vec![0..0]);
-        assert_eq!(
-            ranges(b"\nfn a\nfn b\n", false),
-            vec![0..1, 1..6, 6..11]
-        );
+        assert_eq!(ranges(b"\nfn a\nfn b\n", false), vec![0..1, 1..6, 6..11]);
         assert_eq!(
             ranges(b"doc \"unfinished\nfn b\n", false),
             vec![0..16, 16..21]
         );
-        assert_eq!(
-            ranges(b"fn a\n  fn b\nfn c", false),
-            vec![0..12, 12..16]
-        );
+        assert_eq!(ranges(b"fn a\n  fn b\nfn c", false), vec![0..12, 12..16]);
     }
 
     #[test]
@@ -365,10 +360,7 @@ mod tests {
             "std::io:",
             "other::child:",
         ] {
-            assert!(
-                starts_segment(text.as_bytes(), true),
-                "{text}"
-            );
+            assert!(starts_segment(text.as_bytes(), true), "{text}");
         }
         for text in [" fn", "fn", "Upper", "0_name", "pkg_extra:"] {
             assert_eq!(
@@ -378,10 +370,7 @@ mod tests {
             );
         }
         assert_eq!(
-            ranges(
-                b"pkg: []; other: [];\nentry run = pkg;\n",
-                true
-            ),
+            ranges(b"pkg: []; other: [];\nentry run = pkg;\n", true),
             vec![0..20, 20..37]
         );
     }

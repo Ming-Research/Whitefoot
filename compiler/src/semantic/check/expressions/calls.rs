@@ -720,11 +720,7 @@ impl<'unit> TypeContext<'unit> {
                             }
                             _ => SemanticIssueKind::invalid_operation(),
                         };
-                        return self.declarations.issue_node(
-                            SemanticRule::Op7,
-                            atom,
-                            kind,
-                        );
+                        return self.declarations.issue_node(SemanticRule::Op7, atom, kind);
                     }
                     operand_type = Some(selected);
                     selected

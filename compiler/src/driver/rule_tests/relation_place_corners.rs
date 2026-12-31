@@ -24,19 +24,31 @@ fn text(source: &str) -> String {
 
 /// The value of the line `field` of a rejection's text.
 fn field<'text>(text: &'text str, field: &str) -> Option<&'text str> {
-    text.lines().find_map(|line| line.strip_prefix("  ")?.strip_prefix(field)?.strip_prefix(": "))
+    text.lines().find_map(|line| {
+        line.strip_prefix("  ")?
+            .strip_prefix(field)?
+            .strip_prefix(": ")
+    })
 }
 
 /// Each stretch of `fix` between backticks, its index `[i]` made one the
 /// requirements of [`entry_source`] admit.
 fn alternatives(fix: &str) -> Vec<String> {
-    fix.split('`').skip(1).step_by(2).map(|read| read.replace("[i]", "[0_u64]")).collect()
+    fix.split('`')
+        .skip(1)
+        .step_by(2)
+        .map(|read| read.replace("[i]", "[0_u64]"))
+        .collect()
 }
 
 /// A function that writes what its one reference names, whose postcondition
 /// compares with `read`. The range is empty, so the conclusion is never owed.
 fn entry_source(parameter: &str, row: &str, target: &str, read: &str) -> String {
-    let need = if parameter.starts_with("xs") { "  requires 4_u64 <= xs^.len;\n" } else { "" };
+    let need = if parameter.starts_with("xs") {
+        "  requires 4_u64 <= xs^.len;\n"
+    } else {
+        ""
+    };
     format!(
         "struct Pair {{\n  low: u64;\n}}\n\nfn probe({parameter}, m: u64) -> r: unit writes({row}) contract {{\n{need}  ensures forall low(j in 0_u64..0_u64): iand(m, 3_u64) <= {read};\n}} {{\n  set {target} = m;\n  return unit;\n}}\n{MAIN}"
     )
@@ -90,7 +102,10 @@ fn a_run_read_whole_at_entry_is_rejected_at_the_run() {
             "fn probe(xs: &[u64], m: u64) -> r: unit writes(xs) contract {{\n  requires 4_u64 <= xs^.len;\n  ensures m <= {read};\n}} {{\n  set xs^[0_u64] = m;\n  return unit;\n}}\n{MAIN}"
         );
         let found = text(&source);
-        if !found.contains("[TYPE-7]") || !found.contains("RangeReferentUse") || field(&found, "mechanical_fix").is_none() {
+        if !found.contains("[TYPE-7]")
+            || !found.contains("RangeReferentUse")
+            || field(&found, "mechanical_fix").is_none()
+        {
             wrong.push(format!("{read}: {found}"));
         }
     }
@@ -107,14 +122,28 @@ fn a_read_at_entry_names_where_its_referent_step_goes() {
     };
     let need = "  requires 4_u64 <= xs^.len;\n";
     let compared = |read: &str| probe(&format!("{need}  ensures {read} == {read};\n"));
-    let defined = |read: &str| probe(&format!("  define old = iand({read}, 3_u64);\n{need}  ensures old <= old;\n"));
+    let defined = |read: &str| {
+        probe(&format!(
+            "  define old = iand({read}, 3_u64);\n{need}  ensures old <= old;\n"
+        ))
+    };
     let mut wrong = Vec::new();
     for (name, source, right) in [
-        ("compared", compared("entry(xs.len)"), compared("entry(xs^.len)")),
-        ("defined", defined("entry(xs.len)"), defined("entry(xs^.len)")),
+        (
+            "compared",
+            compared("entry(xs.len)"),
+            compared("entry(xs^.len)"),
+        ),
+        (
+            "defined",
+            defined("entry(xs.len)"),
+            defined("entry(xs^.len)"),
+        ),
     ] {
         let found = text(&source);
-        if !found.contains("[TYPE-7]") || field(&found, "mechanical_fix") != Some("write `entry(xs^.len)`") {
+        if !found.contains("[TYPE-7]")
+            || field(&found, "mechanical_fix") != Some("write `entry(xs^.len)`")
+        {
             wrong.push(format!("{name}: {found}"));
         }
         let applied = text(&right);
@@ -152,9 +181,14 @@ fn the_spellings_of_a_read_at_entry_have_one_verdict() {
         ("a caller of a kept range", true),
         ("a caller that asks for a written element", false),
     ] {
-        for (before, after) in [("entry(xs)^[", "]"), ("entry(xs^[", "])"), ("entry(xs^)[", "]")] {
+        for (before, after) in [
+            ("entry(xs)^[", "]"),
+            ("entry(xs^[", "])"),
+            ("entry(xs^)[", "]"),
+        ] {
             let at = |index: &str| format!("{before}{index}{after}");
-            let range = |start: &str| format!("forall same(j in {start}..xs^.len): xs^[j] == {}", at("j"));
+            let range =
+                |start: &str| format!("forall same(j in {start}..xs^.len): xs^[j] == {}", at("j"));
             let one = |index: &str| format!("xs^[{index}] == {}", at(index));
             let source = match name {
                 "a kept element" => probe(&one("1_u64")),
@@ -169,12 +203,11 @@ fn the_spellings_of_a_read_at_entry_have_one_verdict() {
             // postcondition, not as a read that does not form.
             let right = match &verdict {
                 Ok(()) => expected,
-                Err(failure) => {
-                    !expected && matches!(failure.rule_id(), Some("REL-6" | "PRF-2"))
-                }
+                Err(failure) => !expected && matches!(failure.rule_id(), Some("REL-6" | "PRF-2")),
             };
             if !right {
-                let found = verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
+                let found =
+                    verdict.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
                 wrong.push(format!("{name}, {}: {found}\n", at("j")));
             }
         }
@@ -194,11 +227,22 @@ fn an_entry_former_with_steps_reads_a_written_reference_alone() {
         )
     };
     let mut wrong = Vec::new();
-    for (parameter, read) in [("p: Pair", "entry(p.low)"), ("p: &Pair", "entry(p^.low)"), ("p: &[u64]", "entry(p^).len")] {
-        for clause in [format!("  ensures {read} == {read};\n"), format!("  define old = iand({read}, 3_u64);\n  ensures old <= old;\n")] {
+    for (parameter, read) in [
+        ("p: Pair", "entry(p.low)"),
+        ("p: &Pair", "entry(p^.low)"),
+        ("p: &[u64]", "entry(p^).len"),
+    ] {
+        for clause in [
+            format!("  ensures {read} == {read};\n"),
+            format!("  define old = iand({read}, 3_u64);\n  ensures old <= old;\n"),
+        ] {
             let found = judge(&source(parameter, &clause));
-            if !found.as_ref().is_err_and(|failure| failure.rule_id().is_some()) {
-                let found = found.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
+            if !found
+                .as_ref()
+                .is_err_and(|failure| failure.rule_id().is_some())
+            {
+                let found =
+                    found.map_or_else(|failure| failure.to_string(), |()| "accepted".to_owned());
                 wrong.push(format!("{parameter}, {clause}{found}\n"));
             }
         }
@@ -228,7 +272,13 @@ fn body(statements: &str) -> String {
 
 /// A form over the count: what it is, its source and place, what its repair
 /// says, `None` where it has none, and what it does not say.
-type Oversized = (&'static str, String, &'static str, Option<&'static [&'static str]>, &'static [&'static str]);
+type Oversized = (
+    &'static str,
+    String,
+    &'static str,
+    Option<&'static [&'static str]>,
+    &'static [&'static str],
+);
 
 /// [REL-2, REL-5, DIAG-5] what of a relation is over 4096 nodes, not what
 /// stands beside it, chooses the repair: a conjunct that is over the count by
@@ -241,20 +291,125 @@ fn the_part_over_the_limit_chooses_the_repair() {
     let either = format!("bor({}, {})", near("i"), near("j"));
     let both = format!("band({}, {})", near("i"), near("j"));
     let rows: [Oversized; 14] = [
-        ("a sum in a definition", contract(&format!("  define big = iand(i, 3_u64) + {};\n  requires big <= big;\n", sum("i", 2100))), "Requirement", Some(&[PRODUCT, PARAMETER]), &[]),
-        ("the same sum in the clause", contract(&format!("  requires iand(i, 3_u64) + {} <= i;\n", sum("i", 2100))), "Requirement", Some(&[PRODUCT, PARAMETER]), &[]),
-        ("a value beside a small conjunct", contract(&format!("  requires band(i <= 9_u64, {big});\n")), "Requirement", Some(&[PRODUCT, PARAMETER]), &["each conjunct"]),
-        ("a value two conjunctions down", contract(&format!("  requires band(band(j <= 9_u64, {big}), i <= 9_u64);\n")), "Requirement", Some(&[PRODUCT, PARAMETER]), &["each conjunct"]),
-        ("a disjunction beside a small conjunct", contract(&format!("  requires band(i <= 9_u64, {either});\n")), "Requirement", Some(&[TRUTH]), &["each conjunct"]),
-        ("a disjunction of a guard", contract(&format!("  requires forall low(k in 0_u64..xs^.len) when band(i <= 9_u64, {either}): xs^[k] <= 9_u64;\n")), "Requirement", Some(&[TRUTH]), &["each conjunct"]),
-        ("a value of a conclusion", contract(&format!("  requires forall low(k in 0_u64..xs^.len): band(xs^[k] <= 9_u64, {big});\n")), "Requirement", Some(&[PRODUCT]), &["each conjunct"]),
-        ("a conjunction a postcondition states", contract(&format!("  ensures {both};\n")), "Postcondition", Some(&["write each conjunct as a clause of its own"]), &[]),
-        ("a conjunction of a loop header", body(&format!("  for (\n    k in 0_u64..4_u64,\n    invariant low: {both}\n  ) {{\n  }}\n")), "LoopHeaderInvariant", Some(&["write each conjunct as an invariant of its own"]), &[]),
-        ("a value of a loop header", body(&format!("  for (\n    k in 0_u64..4_u64,\n    invariant low: {big}\n  ) {{\n  }}\n")), "LoopHeaderInvariant", Some(&[PRODUCT]), &["parameter"]),
-        ("a disjunction of a loop header", body(&format!("  for (\n    k in 0_u64..4_u64,\n    invariant low: {either}\n  ) {{\n  }}\n")), "LoopHeaderInvariant", None, &[]),
-        ("a disjunction beside a small conjunct of an invariant", body(&format!("  invariant low: band(i <= 9_u64, {either});\n")), "LocalInvariant", None, &[]),
-        ("a negated conjunction", contract(&format!("  requires bnot({both});\n")), "Requirement", Some(&[TRUTH]), &["each conjunct"]),
-        ("a value of a type invariant", format!("struct Span {{\n  low: u64;\n  high: u64;\n  invariant small(span): {} <= span.high;\n}}\n{MAIN}", sum("span.low", 1500)), "TypeInvariant", Some(&[PRODUCT]), &["parameter"]),
+        (
+            "a sum in a definition",
+            contract(&format!(
+                "  define big = iand(i, 3_u64) + {};\n  requires big <= big;\n",
+                sum("i", 2100)
+            )),
+            "Requirement",
+            Some(&[PRODUCT, PARAMETER]),
+            &[],
+        ),
+        (
+            "the same sum in the clause",
+            contract(&format!(
+                "  requires iand(i, 3_u64) + {} <= i;\n",
+                sum("i", 2100)
+            )),
+            "Requirement",
+            Some(&[PRODUCT, PARAMETER]),
+            &[],
+        ),
+        (
+            "a value beside a small conjunct",
+            contract(&format!("  requires band(i <= 9_u64, {big});\n")),
+            "Requirement",
+            Some(&[PRODUCT, PARAMETER]),
+            &["each conjunct"],
+        ),
+        (
+            "a value two conjunctions down",
+            contract(&format!(
+                "  requires band(band(j <= 9_u64, {big}), i <= 9_u64);\n"
+            )),
+            "Requirement",
+            Some(&[PRODUCT, PARAMETER]),
+            &["each conjunct"],
+        ),
+        (
+            "a disjunction beside a small conjunct",
+            contract(&format!("  requires band(i <= 9_u64, {either});\n")),
+            "Requirement",
+            Some(&[TRUTH]),
+            &["each conjunct"],
+        ),
+        (
+            "a disjunction of a guard",
+            contract(&format!(
+                "  requires forall low(k in 0_u64..xs^.len) when band(i <= 9_u64, {either}): xs^[k] <= 9_u64;\n"
+            )),
+            "Requirement",
+            Some(&[TRUTH]),
+            &["each conjunct"],
+        ),
+        (
+            "a value of a conclusion",
+            contract(&format!(
+                "  requires forall low(k in 0_u64..xs^.len): band(xs^[k] <= 9_u64, {big});\n"
+            )),
+            "Requirement",
+            Some(&[PRODUCT]),
+            &["each conjunct"],
+        ),
+        (
+            "a conjunction a postcondition states",
+            contract(&format!("  ensures {both};\n")),
+            "Postcondition",
+            Some(&["write each conjunct as a clause of its own"]),
+            &[],
+        ),
+        (
+            "a conjunction of a loop header",
+            body(&format!(
+                "  for (\n    k in 0_u64..4_u64,\n    invariant low: {both}\n  ) {{\n  }}\n"
+            )),
+            "LoopHeaderInvariant",
+            Some(&["write each conjunct as an invariant of its own"]),
+            &[],
+        ),
+        (
+            "a value of a loop header",
+            body(&format!(
+                "  for (\n    k in 0_u64..4_u64,\n    invariant low: {big}\n  ) {{\n  }}\n"
+            )),
+            "LoopHeaderInvariant",
+            Some(&[PRODUCT]),
+            &["parameter"],
+        ),
+        (
+            "a disjunction of a loop header",
+            body(&format!(
+                "  for (\n    k in 0_u64..4_u64,\n    invariant low: {either}\n  ) {{\n  }}\n"
+            )),
+            "LoopHeaderInvariant",
+            None,
+            &[],
+        ),
+        (
+            "a disjunction beside a small conjunct of an invariant",
+            body(&format!("  invariant low: band(i <= 9_u64, {either});\n")),
+            "LocalInvariant",
+            None,
+            &[],
+        ),
+        (
+            "a negated conjunction",
+            contract(&format!("  requires bnot({both});\n")),
+            "Requirement",
+            Some(&[TRUTH]),
+            &["each conjunct"],
+        ),
+        (
+            "a value of a type invariant",
+            format!(
+                "struct Span {{\n  low: u64;\n  high: u64;\n  invariant small(span): {} <= span.high;\n}}\n{MAIN}",
+                sum("span.low", 1500)
+            ),
+            "TypeInvariant",
+            Some(&[PRODUCT]),
+            &["parameter"],
+        ),
     ];
     let mut wrong = Vec::new();
     for (name, source, place, needs, never) in rows {
@@ -267,12 +422,16 @@ fn the_part_over_the_limit_chooses_the_repair() {
             && match (fix, needs) {
                 (None, None) => true,
                 (Some(fix), Some(needs)) => {
-                    needs.iter().all(|need| fix.contains(need)) && !never.iter().any(|not| fix.contains(not))
+                    needs.iter().all(|need| fix.contains(need))
+                        && !never.iter().any(|not| fix.contains(not))
                 }
                 _ => false,
             };
         if !right {
-            let short: Vec<_> = found.lines().map(|line| line.chars().take(300).collect::<String>()).collect();
+            let short: Vec<_> = found
+                .lines()
+                .map(|line| line.chars().take(300).collect::<String>())
+                .collect();
             wrong.push(format!("{name}: {}", short.join("\n")));
         }
     }
@@ -284,25 +443,72 @@ fn the_part_over_the_limit_chooses_the_repair() {
 /// read stands.
 #[test]
 fn the_root_of_an_invariants_read_is_looked_up_for_its_relation() {
-    let header = |invariant: &str| body(&format!("  for (\n    k in 0_u64..4_u64,\n    invariant {invariant}\n  ) {{\n  }}\n"));
+    let header = |invariant: &str| {
+        body(&format!(
+            "  for (\n    k in 0_u64..4_u64,\n    invariant {invariant}\n  ) {{\n  }}\n"
+        ))
+    };
     let local = |relation: &str| body(&format!("  invariant low: {relation};\n"));
-    let carried = |relation: &str| format!("struct Span {{\n  low: u64;\n  high: u64;\n  invariant small(span): {relation};\n}}\n{MAIN}");
+    let carried = |relation: &str| {
+        format!(
+            "struct Span {{\n  low: u64;\n  high: u64;\n  invariant small(span): {relation};\n}}\n{MAIN}"
+        )
+    };
     let mut wrong = Vec::new();
     for (name, source, place) in [
         ("a side", local("missing <= 9_u64"), "LocalInvariant"),
         ("a term", local("i + missing <= 9_u64"), "LocalInvariant"),
-        ("a truth row's operand", local("band(i <= 9_u64, missing <= 9_u64)"), "LocalInvariant"),
-        ("an operand", local("iand(missing, 3_u64) <= 9_u64"), "LocalInvariant"),
-        ("a header's side", header("low: missing <= 9_u64"), "LoopHeaderInvariant"),
-        ("a header's operand", header("low: iand(missing, 3_u64) <= 9_u64"), "LoopHeaderInvariant"),
-        ("a header's range end", header("forall low(q in 0_u64..missing): i <= 9_u64"), "LoopHeaderInvariant"),
-        ("a subscript", local("xs^[missing] <= 9_u64"), "LocalInvariant"),
-        ("a type invariant's side", carried("missing <= span.high"), "TypeInvariant"),
-        ("a type invariant's operand", carried("iand(missing, 3_u64) <= span.high"), "TypeInvariant"),
-        ("a header's conclusion", header("forall low(q in 0_u64..4_u64): missing <= 9_u64"), "LoopHeaderInvariant"),
+        (
+            "a truth row's operand",
+            local("band(i <= 9_u64, missing <= 9_u64)"),
+            "LocalInvariant",
+        ),
+        (
+            "an operand",
+            local("iand(missing, 3_u64) <= 9_u64"),
+            "LocalInvariant",
+        ),
+        (
+            "a header's side",
+            header("low: missing <= 9_u64"),
+            "LoopHeaderInvariant",
+        ),
+        (
+            "a header's operand",
+            header("low: iand(missing, 3_u64) <= 9_u64"),
+            "LoopHeaderInvariant",
+        ),
+        (
+            "a header's range end",
+            header("forall low(q in 0_u64..missing): i <= 9_u64"),
+            "LoopHeaderInvariant",
+        ),
+        (
+            "a subscript",
+            local("xs^[missing] <= 9_u64"),
+            "LocalInvariant",
+        ),
+        (
+            "a type invariant's side",
+            carried("missing <= span.high"),
+            "TypeInvariant",
+        ),
+        (
+            "a type invariant's operand",
+            carried("iand(missing, 3_u64) <= span.high"),
+            "TypeInvariant",
+        ),
+        (
+            "a header's conclusion",
+            header("forall low(q in 0_u64..4_u64): missing <= 9_u64"),
+            "LoopHeaderInvariant",
+        ),
     ] {
         let found = text(&source);
-        if !found.contains("[REL-5]") || field(&found, "place") != Some(place) || field(&found, "condition") != Some("1") {
+        if !found.contains("[REL-5]")
+            || field(&found, "place") != Some(place)
+            || field(&found, "condition") != Some("1")
+        {
             wrong.push(format!("{name}: {found}"));
         }
     }
@@ -323,7 +529,11 @@ fn a_certificate_step_that_does_not_form_is_the_certificates() {
     for (name, source, rule) in [
         ("a call of a function", step("same(x: i) <= j"), "PRF-1"),
         ("a missing root", step("missing <= j"), "PRF-1"),
-        ("a missing root of an operand", step("iand(missing, 3_u64) <= j"), "PRF-1"),
+        (
+            "a missing root of an operand",
+            step("iand(missing, 3_u64) <= j"),
+            "PRF-1",
+        ),
     ] {
         let found = text(&source);
         if !found.contains(&format!("[{rule}]")) {
@@ -333,7 +543,9 @@ fn a_certificate_step_that_does_not_form_is_the_certificates() {
     let header = body("  for (\n    k in 0_u64..4_u64,\n    invariant low: i <= xs^\n  ) {\n  }\n");
     for (name, source) in [("a step", step("i <= xs^")), ("a header", header)] {
         let found = text(&source);
-        if !found.contains("[TYPE-7]") || !found.contains("such as `xs^[i]`, or its length `xs^.len`") {
+        if !found.contains("[TYPE-7]")
+            || !found.contains("such as `xs^[i]`, or its length `xs^.len`")
+        {
             wrong.push(format!("{name}, a run: {found}"));
         }
     }
@@ -359,7 +571,11 @@ fn a_step_of_an_apart_clause_that_does_not_form_is_rejected() {
     }
     for (name, relation, rule) in [
         ("a missing root", "missing <= j", "PRF-1"),
-        ("a missing root of an operand", "iand(missing, 3_u64) <= j", "PRF-1"),
+        (
+            "a missing root of an operand",
+            "iand(missing, 3_u64) <= j",
+            "PRF-1",
+        ),
         ("a call of a function", "same(x: j) <= j", "PRF-1"),
     ] {
         let found = text(&step(relation));
@@ -368,8 +584,16 @@ fn a_step_of_an_apart_clause_that_does_not_form_is_rejected() {
         }
     }
     for (name, relation, repair) in [
-        ("a run", "j <= xs^", "such as `xs^[i]`, or its length `xs^.len`"),
-        ("a reference to a run", "j <= xs", "such as `xs^[i]`, or its length `xs^.len`"),
+        (
+            "a run",
+            "j <= xs^",
+            "such as `xs^[i]`, or its length `xs^.len`",
+        ),
+        (
+            "a reference to a run",
+            "j <= xs",
+            "such as `xs^[i]`, or its length `xs^.len`",
+        ),
         ("a reference", "j <= n", "write `n^`"),
     ] {
         let found = text(&step(relation));
@@ -397,8 +621,14 @@ fn a_named_steps_value_that_reads_a_reference_whole_has_the_relations_repair() {
             "const table: Array<u64, 4> =[9_u64, 5_u64, 2_u64, 7_u64];\n\nfn probe(rows: &Array<u64, 4>, i: u64, xs: &[u64], n: &u64) -> r: unit pure contract {{\n  requires forall low(j in 0_u64..4_u64): rows^[j] <= {bound};\n  requires i < 4_u64;\n  requires n^ < 4_u64;\n}} {{\n{body}  return unit;\n}}\n{MAIN}"
         )
     };
-    let local = |value: &str| format!("  invariant small: rows^[i] <= 9_u64 {{\n    use low({value});\n  }}\n");
-    let apart = |value: &str| format!("  for (\n    k in 0_u64..4_u64,\n    apart(a, b) {{\n      use low({value});\n    }}\n  ) {{\n  }}\n");
+    let local = |value: &str| {
+        format!("  invariant small: rows^[i] <= 9_u64 {{\n    use low({value});\n  }}\n")
+    };
+    let apart = |value: &str| {
+        format!(
+            "  for (\n    k in 0_u64..4_u64,\n    apart(a, b) {{\n      use low({value});\n    }}\n  ) {{\n  }}\n"
+        )
+    };
     let mut wrong = Vec::new();
     let run = "such as `xs^[i]`, or its length `xs^.len`";
     let table: &[_] = &[("n", "write `n^`"), ("xs^", run), ("xs", run)];
@@ -407,7 +637,13 @@ fn a_named_steps_value_that_reads_a_reference_whole_has_the_relations_repair() {
     // redundant or fall short.
     let formed: &[_] = &["n^", "xs^.len"];
     for (bound, place, body, whole, formed) in [
-        ("table[j]", "local", &local as &dyn Fn(&str) -> String, table, formed),
+        (
+            "table[j]",
+            "local",
+            &local as &dyn Fn(&str) -> String,
+            table,
+            formed,
+        ),
         ("table[j]", "apart", &apart, table, formed),
         ("9_u64", "local", &local, ordinary, formed),
         ("9_u64", "apart", &apart, ordinary, &["xs^.len"]),

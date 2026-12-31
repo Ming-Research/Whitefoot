@@ -79,8 +79,9 @@ fn program_segment_errors_span_modules_on_cold_and_warm_cache_paths() {
         plain.render(crate::DiagnosticFormat::Json)
     );
     for name in ["pkg::leaf", "pkg"] {
-        let verdict = super::super::module_verdict(&graph, &inputs, name, false, limits, Some(&cache))
-            .expect("an individual source verdict is recordable");
+        let verdict =
+            super::super::module_verdict(&graph, &inputs, name, false, limits, Some(&cache))
+                .expect("an individual source verdict is recordable");
         assert!(matches!(
             verdict.outcome(),
             crate::CheckOutcome::Rejected { .. }
@@ -207,7 +208,10 @@ fn individual_module_and_interface_checks_keep_their_record_scope() {
 #[test]
 fn module_rejection_ordinals_describe_the_selected_inventory() {
     let graph = graph();
-    let records = records(LEAF_BODY, b"fn second(a: u64) -> r: u64 pure {\n  return missing;\n}\n");
+    let records = records(
+        LEAF_BODY,
+        b"fn second(a: u64) -> r: u64 pure {\n  return missing;\n}\n",
+    );
     let limits = CompilerLimits::default();
     let directory = CacheDirectory::new("module-local-source-ordinals");
     let cache = directory.open();
@@ -218,10 +222,18 @@ fn module_rejection_ordinals_describe_the_selected_inventory() {
             .expect_err("the root body reads an unbound name");
         let coordinate = failure.source_coordinate().unwrap();
         assert_eq!(coordinate.source().ordinal(), local);
-        assert_eq!(failure.location().unwrap().path(), inputs[caller].display_path());
-        assert_ne!(failure.location().unwrap().path(), inputs[local as usize].display_path());
-        let read = || crate::module_verdict(&graph, &inputs, "pkg", false, limits, Some(&cache))
-            .expect("record the rejecting module");
+        assert_eq!(
+            failure.location().unwrap().path(),
+            inputs[caller].display_path()
+        );
+        assert_ne!(
+            failure.location().unwrap().path(),
+            inputs[local as usize].display_path()
+        );
+        let read = || {
+            crate::module_verdict(&graph, &inputs, "pkg", false, limits, Some(&cache))
+                .expect("record the rejecting module")
+        };
         let cold = read();
         assert!(!cold.reused());
         let crate::CheckOutcome::Rejected { diagnostics, .. } = cold.outcome() else {
@@ -315,7 +327,10 @@ fn entry_syntax_gate_ignores_unrelated_oversized_records() {
         .expect("the entry verdict reads no unrelated oversized record")
     };
     let cold = entry();
-    assert!(matches!(cold.outcome(), crate::CheckOutcome::Accepted { .. }));
+    assert!(matches!(
+        cold.outcome(),
+        crate::CheckOutcome::Accepted { .. }
+    ));
     let warm = entry();
     assert!(warm.reused());
     assert_eq!(warm.outcome(), cold.outcome());
@@ -353,7 +368,12 @@ fn entry_syntax_gate_ignores_unrelated_oversized_records() {
     assert!(warm_rejection.reused());
     assert_eq!(warm_rejection.outcome(), cold_rejection.outcome());
 
-    let reordered = [bad_records[2], bad_records[3], bad_records[0], bad_records[1]];
+    let reordered = [
+        bad_records[2],
+        bad_records[3],
+        bad_records[0],
+        bad_records[1],
+    ];
     let reordered_inputs = module_inputs(&graph, &reordered);
     let reordered_rejection = rejected_entry(&reordered_inputs);
     assert!(!reordered_rejection.reused());

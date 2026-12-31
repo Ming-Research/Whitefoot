@@ -33,7 +33,9 @@ pub(crate) fn record(
 ) -> Result<(), StateFailure> {
     let (function, contracts) = (walk.context.function, walk.context.contracts);
     let Some(entry) = function.obligations.get(record as usize) else {
-        return Err(StateFailure(format!("record {record} is not the function's")));
+        return Err(StateFailure(format!(
+            "record {record} is not the function's"
+        )));
     };
     let Some(contract) = contracts.local_invariant(function.id, &entry.site) else {
         walk.stop(record, Unsupported::NoContract);
@@ -46,11 +48,27 @@ pub(crate) fn record(
             return Ok(());
         }
     };
-    let binder = Binder::Body { at: point, results: None };
+    let binder = Binder::Body {
+        at: point,
+        results: None,
+    };
     let mut bounded = true;
     for (read, selection) in contract.owed_selections().into_iter().enumerate() {
-        let formed = selection_goal(walk, state, &binder, RelationPlace::LocalInvariant, contract, selection, &[])?;
-        bounded &= walk.own_bound(state, derivation, OwnKey::read(point, &contract.node, read), formed)?;
+        let formed = selection_goal(
+            walk,
+            state,
+            &binder,
+            RelationPlace::LocalInvariant,
+            contract,
+            selection,
+            &[],
+        )?;
+        bounded &= walk.own_bound(
+            state,
+            derivation,
+            OwnKey::read(point, &contract.node, read),
+            formed,
+        )?;
     }
     let (claim, fact) = match relation {
         FormedRelation::Plain(relation) => match binder.instance(state, relation)? {
@@ -92,9 +110,21 @@ pub(crate) fn record(
         relation: None,
         stated: None,
     };
-    let written = walk.context.contracts.certificate(function.id, &entry.site).is_some();
+    let written = walk
+        .context
+        .contracts
+        .certificate(function.id, &entry.site)
+        .is_some();
     let (outcome, payload) = if written {
-        match certified(walk, state, derivation, point, record, (&entry.site, contract), &formed)? {
+        match certified(
+            walk,
+            state,
+            derivation,
+            point,
+            record,
+            (&entry.site, contract),
+            &formed,
+        )? {
             Some(answered) => answered,
             None => return Ok(()),
         }
@@ -151,14 +181,24 @@ fn certified(
     };
     let (function, contracts) = (walk.context.function, walk.context.contracts);
     let Some(written) = contracts.certificate(function.id, site) else {
-        return stop(walk, "the unit's contract table holds no certificate for it".to_owned());
+        return stop(
+            walk,
+            "the unit's contract table holds no certificate for it".to_owned(),
+        );
     };
     let steps = contracts.steps(function.id, written);
     // A step that names a fact the member judged alone does not have is not
     // derived in it. A fact missing because a source could not form it is
     // listed there with why.
-    if walk.context.judged_alone(state, point) && certificate::names_absent_fact(state, point, &steps)? {
-        return Ok(Some((Outcome::Open { undecided: Vec::new() }, None)));
+    if walk.context.judged_alone(state, point)
+        && certificate::names_absent_fact(state, point, &steps)?
+    {
+        return Ok(Some((
+            Outcome::Open {
+                undecided: Vec::new(),
+            },
+            None,
+        )));
     }
     // Each part of a conjunction spelled by the one renderer of relations, as
     // REL-6's payload names the first not derived.
@@ -175,7 +215,14 @@ fn certified(
         parts,
         goal: goal.clone(),
     };
-    let verdict = certificate::judge(state, derivation, point, &target, &steps, walk.context.names.judged_at_template)?;
+    let verdict = certificate::judge(
+        state,
+        derivation,
+        point,
+        &target,
+        &steps,
+        walk.context.names.judged_at_template,
+    )?;
     walk.sources.certificates.push(Certified {
         name: written.name.clone(),
         node: written.invariant.clone(),
@@ -187,7 +234,14 @@ fn certified(
             let payload = payloads::payload(walk, state, point, formed, &judged)?;
             (judged.outcome, payload)
         }
-        Certificate::Rejected(_) => (Outcome::Open { undecided: Vec::new() }, None),
-        Certificate::Unsupported { stage, why } => return stop(walk, format!("{why}, {}", stage.words())),
+        Certificate::Rejected(_) => (
+            Outcome::Open {
+                undecided: Vec::new(),
+            },
+            None,
+        ),
+        Certificate::Unsupported { stage, why } => {
+            return stop(walk, format!("{why}, {}", stage.words()));
+        }
     }))
 }

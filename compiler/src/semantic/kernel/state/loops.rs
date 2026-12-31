@@ -68,7 +68,12 @@ impl State<'_> {
     /// test, a header entered by more than one edge, or one that carries no
     /// binder, is a failure.
     pub(crate) fn counted_loop(&mut self, region: IrRegionId) -> Result<Iterations, StateFailure> {
-        let Some(Test { header, upper, binder }) = self.test(region)? else {
+        let Some(Test {
+            header,
+            upper,
+            binder,
+        }) = self.test(region)?
+        else {
             return Ok(Iterations::Unreached);
         };
         let form = self.form;
@@ -81,26 +86,32 @@ impl State<'_> {
             )));
         };
         let entry = Point::at(entering.from, form.blocks[entering.from].instructions.len())?;
-        let header_id = IrBlockId(u32::try_from(header).map_err(|_| StateFailure("too many blocks".to_owned()))?);
+        let header_id = IrBlockId(
+            u32::try_from(header).map_err(|_| StateFailure("too many blocks".to_owned()))?,
+        );
         let upper = self.class(upper)?;
         let mut entered = HashMap::new();
         let mut counter = None;
         for (slot, (parameter, _)) in block.parameters.iter().enumerate() {
-            let Some(IrParameterOf::Content(root)) = block.parameter_roles.get(slot).map(|role| role.of) else {
+            let Some(IrParameterOf::Content(root)) =
+                block.parameter_roles.get(slot).map(|role| role.of)
+            else {
                 continue;
             };
-            let argument = *entering
-                .arguments
-                .get(slot)
-                .ok_or_else(|| StateFailure(format!("the jump into header {header} lacks an argument")))?;
+            let argument = *entering.arguments.get(slot).ok_or_else(|| {
+                StateFailure(format!("the jump into header {header} lacks an argument"))
+            })?;
             if root == binder {
                 counter = Some((*parameter, argument));
             } else {
                 entered.insert(*parameter, argument);
             }
         }
-        let (counter_content, start) =
-            counter.ok_or_else(|| StateFailure(format!("the counted loop's header {header} carries no binder")))?;
+        let (counter_content, start) = counter.ok_or_else(|| {
+            StateFailure(format!(
+                "the counted loop's header {header} carries no binder"
+            ))
+        })?;
         let lower = self.leaf(start, Vec::new())?;
         let counter = self.leaf(counter_content, Vec::new())?;
         let names = self.name_iterations(counter)?;
@@ -127,7 +138,8 @@ impl State<'_> {
         let ty = self.values.ty(counter);
         let mut names = [counter; 2];
         for (position, name) in names.iter_mut().enumerate() {
-            let iteration = u8::try_from(position + 1).map_err(|_| StateFailure("too many iterations".to_owned()))?;
+            let iteration = u8::try_from(position + 1)
+                .map_err(|_| StateFailure("too many iterations".to_owned()))?;
             *name = self.values.intern(Node::Iteration(iteration));
             if let Some(ty) = ty {
                 self.values.note_type(*name, ty)?;
@@ -151,55 +163,84 @@ impl State<'_> {
         if !matches!(ir_region.kind, IrRegionKind::CountedLoop(_)) {
             return Ok(None);
         }
-        let tested = ir_region.blocks.clone().map(|block| block as usize).find_map(|header| {
-            let block = form.blocks.get(header)?;
-            let IrTerminator::Match { scrutinee, .. } = &block.terminator else {
-                return None;
-            };
-            block
-                .instructions
-                .iter()
-                .zip(&block.origins)
-                .find_map(|(instruction, origin)| match instruction {
-                    IrInstruction::Define {
-                        result,
-                        operation:
-                            IrOperation::Integer {
-                                operation: IrIntegerOperation::Less,
-                                arguments,
+        let tested =
+            ir_region
+                .blocks
+                .clone()
+                .map(|block| block as usize)
+                .find_map(|header| {
+                    let block = form.blocks.get(header)?;
+                    let IrTerminator::Match { scrutinee, .. } = &block.terminator else {
+                        return None;
+                    };
+                    block.instructions.iter().zip(&block.origins).find_map(
+                        |(instruction, origin)| match instruction {
+                            IrInstruction::Define {
+                                result,
+                                operation:
+                                    IrOperation::Integer {
+                                        operation: IrIntegerOperation::Less,
+                                        arguments,
+                                        ..
+                                    },
                                 ..
-                            },
-                        ..
-                    } if result == scrutinee && origin.statement == region => Some((header, arguments.clone())),
-                    _ => None,
-                })
-        });
+                            } if result == scrutinee && origin.statement == region => {
+                                Some((header, arguments.clone()))
+                            }
+                            _ => None,
+                        },
+                    )
+                });
         let Some((header, compared)) = tested else {
-            return Err(StateFailure(format!("the counted loop of region {} tests no binder", region.0)));
+            return Err(StateFailure(format!(
+                "the counted loop of region {} tests no binder",
+                region.0
+            )));
         };
         // A loop whose test no path reaches has no access to judge.
         if !self.graph.reachable(header) {
             return Ok(None);
         }
         let &[current, upper] = compared.as_slice() else {
-            return Err(StateFailure(format!("the counted loop's header {header} compares no binder")));
+            return Err(StateFailure(format!(
+                "the counted loop's header {header} compares no binder"
+            )));
         };
         let binder = form.blocks[header]
             .instructions
             .iter()
             .find_map(|instruction| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. }) if *result == current => {
-                    form.analysis.places.get(place.index()).map(|place| place.base)
+                IrInstruction::Analysis(IrAnalysisInstruction::Read { result, place, .. })
+                    if *result == current =>
+                {
+                    form.analysis
+                        .places
+                        .get(place.index())
+                        .map(|place| place.base)
                 }
                 _ => None,
             })
-            .ok_or_else(|| StateFailure(format!("the counted loop's header {header} reads no binder")))?;
-        Ok(Some(Test { header, upper, binder }))
+            .ok_or_else(|| {
+                StateFailure(format!(
+                    "the counted loop's header {header} reads no binder"
+                ))
+            })?;
+        Ok(Some(Test {
+            header,
+            upper,
+            binder,
+        }))
     }
 
     /// The header of `region`'s counted loop, where a path reaches it.
-    pub(crate) fn counted_header(&self, region: IrRegionId) -> Result<Option<IrBlockId>, StateFailure> {
-        Ok(self.test(region)?.and_then(|test| u32::try_from(test.header).ok()).map(IrBlockId))
+    pub(crate) fn counted_header(
+        &self,
+        region: IrRegionId,
+    ) -> Result<Option<IrBlockId>, StateFailure> {
+        Ok(self
+            .test(region)?
+            .and_then(|test| u32::try_from(test.header).ok())
+            .map(IrBlockId))
     }
 
     /// Whether `block` lies in `counted`: its header dominates it.
@@ -210,7 +251,12 @@ impl State<'_> {
     /// Whether `value` may differ between two iterations of `counted`: it is
     /// the binder's header value, reads a value the loop's blocks define, or
     /// a join of the loop selects it. `seen` keeps the answers.
-    pub(crate) fn varies(&self, counted: &CountedLoop, value: ValueId, seen: &mut HashMap<ValueId, bool>) -> bool {
+    pub(crate) fn varies(
+        &self,
+        counted: &CountedLoop,
+        value: ValueId,
+        seen: &mut HashMap<ValueId, bool>,
+    ) -> bool {
         seen.insert(counted.counter, true);
         self.varies_within(&|block| self.in_counted(counted, block), value, seen)
     }
@@ -218,8 +264,17 @@ impl State<'_> {
     /// Whether `value` may differ between two iterations of the loop whose
     /// header is `header`, a value read after the loop included: its last
     /// iteration's. `seen` keeps the answers.
-    pub(crate) fn varies_in_loop(&self, header: IrBlockId, value: ValueId, seen: &mut HashMap<ValueId, bool>) -> bool {
-        self.varies_within(&|block| self.graph.bodies[header.index()].contains(&block.index()), value, seen)
+    pub(crate) fn varies_in_loop(
+        &self,
+        header: IrBlockId,
+        value: ValueId,
+        seen: &mut HashMap<ValueId, bool>,
+    ) -> bool {
+        self.varies_within(
+            &|block| self.graph.bodies[header.index()].contains(&block.index()),
+            value,
+            seen,
+        )
     }
 
     /// Whether `value` is one a block `inside` holds defines or selects, or
@@ -238,14 +293,21 @@ impl State<'_> {
         let defined = |value: IrValueId| self.definition_block(value).is_some_and(inside);
         let varies = match self.node(value) {
             Node::Opaque(value) => defined(*value),
-            Node::Operation { operands, .. } => operands.iter().any(|operand| self.varies_within(inside, *operand, seen)),
-            Node::Construct { fields, .. } => fields.iter().any(|field| self.varies_within(inside, *field, seen)),
+            Node::Operation { operands, .. } => operands
+                .iter()
+                .any(|operand| self.varies_within(inside, *operand, seen)),
+            Node::Construct { fields, .. } => fields
+                .iter()
+                .any(|field| self.varies_within(inside, *field, seen)),
             Node::Entry { path, .. } => self.path_varies_within(inside, path, seen),
-            Node::Leaf { content, path } | Node::Header { content, path } | Node::Fresh { content, path } => {
+            Node::Leaf { content, path }
+            | Node::Header { content, path }
+            | Node::Fresh { content, path } => {
                 defined(*content) || self.path_varies_within(inside, path, seen)
             }
             Node::Sub { value, path } | Node::OverCeiling(Unread::Below { value, path }) => {
-                self.varies_within(inside, *value, seen) || self.path_varies_within(inside, path, seen)
+                self.varies_within(inside, *value, seen)
+                    || self.path_varies_within(inside, path, seen)
             }
             Node::Cond {
                 conditions,
@@ -263,14 +325,22 @@ impl State<'_> {
                     })
             }
             Node::Select { join, arms } | Node::OverCeiling(Unread::Joined { join, arms }) => {
-                inside(*join) || arms.iter().any(|arm| self.varies_within(inside, *arm, seen))
+                inside(*join)
+                    || arms
+                        .iter()
+                        .any(|arm| self.varies_within(inside, *arm, seen))
             }
             Node::Target { content, .. } => defined(*content),
             Node::ReadBack { read, written } => {
-                self.varies_within(inside, *written, seen) || self.reading_varies(inside, read, seen)
+                self.varies_within(inside, *written, seen)
+                    || self.reading_varies(inside, read, seen)
             }
             Node::OverCeiling(Unread::Place(read)) => self.reading_varies(inside, read, seen),
-            Node::OverCeiling(Unread::Element { window, taken, below }) => {
+            Node::OverCeiling(Unread::Element {
+                window,
+                taken,
+                below,
+            }) => {
                 self.reading_varies(inside, window, seen)
                     || self.path_varies_within(inside, below, seen)
                     || matches!(taken, Taken::At(index) if self.varies_within(inside, *index, seen))
@@ -278,8 +348,12 @@ impl State<'_> {
             Node::OverCeiling(Unread::Leaf { content, path }) => {
                 defined(*content) || self.path_varies_within(inside, path, seen)
             }
-            Node::Sum { terms, .. } => terms.iter().any(|(value, _)| self.varies_within(inside, *value, seen)),
-            Node::Product(factors) => factors.iter().any(|factor| self.varies_within(inside, *factor, seen)),
+            Node::Sum { terms, .. } => terms
+                .iter()
+                .any(|(value, _)| self.varies_within(inside, *value, seen)),
+            Node::Product(factors) => factors
+                .iter()
+                .any(|factor| self.varies_within(inside, *factor, seen)),
             // The binder of one iteration is another value in the other.
             Node::Iteration(_) => true,
             // One iteration's value is one value in both, and so is an
@@ -316,7 +390,12 @@ impl State<'_> {
 
     /// Whether a value a step of `path` names may differ between two
     /// iterations of `counted`.
-    pub(crate) fn path_varies(&self, counted: &CountedLoop, path: &[Step], seen: &mut HashMap<ValueId, bool>) -> bool {
+    pub(crate) fn path_varies(
+        &self,
+        counted: &CountedLoop,
+        path: &[Step],
+        seen: &mut HashMap<ValueId, bool>,
+    ) -> bool {
         seen.insert(counted.counter, true);
         self.path_varies_within(&|block| self.in_counted(counted, block), path, seen)
     }
@@ -327,8 +406,11 @@ impl State<'_> {
         path: &[Step],
         seen: &mut HashMap<ValueId, bool>,
     ) -> bool {
-        path.iter()
-            .any(|step| step.values().into_iter().any(|value| self.varies_within(inside, value, seen)))
+        path.iter().any(|step| {
+            step.values()
+                .into_iter()
+                .any(|value| self.varies_within(inside, value, seen))
+        })
     }
 
     /// The header of each loop built within `blocks`, a statement's.
@@ -342,7 +424,8 @@ impl State<'_> {
     /// The block that defines `value`.
     pub(crate) fn definition_block(&self, value: IrValueId) -> Option<IrBlockId> {
         let block = match self.graph.defs.get(value.index()).copied().flatten()? {
-            super::graph::Def::Instruction { block, .. } | super::graph::Def::Parameter { block, .. } => block,
+            super::graph::Def::Instruction { block, .. }
+            | super::graph::Def::Parameter { block, .. } => block,
         };
         u32::try_from(block).ok().map(IrBlockId)
     }

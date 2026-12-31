@@ -95,9 +95,7 @@ pub(crate) enum ObligationSubject {
         type_invariant: NodePath,
     },
     /// One source-written loop invariant's induction [REL-3].
-    LoopInvariant {
-        inputs: Vec<LoopInductionInput>,
-    },
+    LoopInvariant { inputs: Vec<LoopInductionInput> },
     /// One local invariant, derived, or proved by its written certificate
     /// [REL-3, PRF-1].
     SourceProof,
