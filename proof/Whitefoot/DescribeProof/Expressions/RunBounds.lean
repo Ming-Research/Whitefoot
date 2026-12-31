@@ -65,13 +65,12 @@ theorem interval_upper_asked
         (.cmp .le (r.1.bindOperand "the upper endpoint" "the upper endpoint's version" hi).2 r.2) = [] := by
   simp only [judgeRange, List.append_eq_nil_iff] at judged
   have asked := judged.2
-  cases len : st.lengthAt (match parent with
-      | some ref => ⟨.through ref, []⟩
-      | none => ⟨.root root, path⟩) with
-  | none => rw [len] at asked; cases asked
-  | some r =>
-    rw [len] at asked
-    exact ⟨r, rfl, asked⟩
+  clear judged
+  cases parent <;> dsimp only at asked ⊢ <;> split at asked
+  · next view len eq => exact ⟨(view, len), eq, asked⟩
+  · cases asked
+  · next view len eq => exact ⟨(view, len), eq, asked⟩
+  · cases asked
 
 /-- The length can be equal to the upper endpoint, including at the
 empty suffix of a nonempty array. No act following the cut is assumed. -/

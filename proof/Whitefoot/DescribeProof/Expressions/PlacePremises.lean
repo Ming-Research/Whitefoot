@@ -1,14 +1,7 @@
 module
 
-
-
-@[expose] public section
-<<<<<<< 7f2dd810554606ca3c9961196900df9183c934ca
-import Whitefoot.DescribeProof.HeldReferences.Access
-=======
-import Whitefoot.DescribeProof.Expressions.DescriptorCuts
->>>>>>> de7dcff8b2
-import Whitefoot.DescribeProof.Expressions.PlaceCuts
+public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
+public import Whitefoot.DescribeProof.Expressions.PlaceCuts
 
 /-!
 # What the step for places takes from other works (part L8, #2200)
@@ -34,6 +27,9 @@ speak of other references (`AddressesAlike.address`, `TargetsWithin`), and of th
 No premise says that a walk goes on, that a place is found, or that the place found is the
 one the acts name.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

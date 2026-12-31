@@ -98,7 +98,8 @@ theorem StoreCounts.put {s t : Store} (counts : StoreCounts s) {p : Place} {h : 
   | cons i rest =>
     obtain ⟨_, _, _, _, _, _, rfl⟩ := StateProof.put_part put
     apply counts.setRoot
-    rintro _ rfl
+    intro _ eq
+    cases eq
     trivial
 
 /-- The canonical operand at the write is evaluated before supplying
@@ -226,7 +227,8 @@ theorem edge_counts (reads : R.Reads src) (counts : StoreCounts m.store)
   | called _ _ _ _ _ _ _ _ _ _ _ into _ _ taken _ _ _ =>
     obtain ⟨_, fromCall⟩ := admitted
     obtain ⟨v, held, covers, _⟩ := fromCall.1
-    exact StoreCounts.operands counts taken (WaysKept.call_operands reads into).operands ⟨v, held, covers⟩
+    have kept := StoreCounts.operands counts taken (WaysKept.call_operands reads into).operands ⟨v, held, covers⟩
+    exact kept
 
 end Prefix
 

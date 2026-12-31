@@ -6,6 +6,7 @@ public import Whitefoot.DescribeProof.HeldReferences.Parameters
 public import Whitefoot.DescribeProof.HeldReferences.Settle
 public import Whitefoot.DescribeProof.KnownReferents.FixedSources
 public import Whitefoot.DescribeProof.RootTypes.Evaluated
+public import Whitefoot.StateProof.Header.SavedPaths
 
 /-!
 # Paths to the elements of a newly formed interval (#2272)
@@ -518,7 +519,9 @@ theorem RunOrigins.slice_target {name len ref lo hi : String} {mode : RangeMode}
     obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 eq
     rfl
   obtain ⟨ver, _, current, _⟩ := id from_
-  let t := { parent with ver, capture := Capture.interval mode (st.canon lo) (st.canon hi) (some (st.canon ref)),
+  let t : RefTarget := { parent with
+    ver
+    capture := Capture.interval mode (st.canon lo) (st.canon hi) (some (st.canon ref))
     projection := st.projectionOf parent.root }
   have part : f parent = some t := by
     unfold f State.sliceTarget
