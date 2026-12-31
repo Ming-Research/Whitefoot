@@ -126,7 +126,10 @@ pub(crate) fn judge(
     };
     let mut walk = Walk::new(&mut state, &context)?;
     let mut derivation = One::new(Shortcuts::On);
-    let block = form.blocks.first().ok_or_else(|| StateFailure("a call has no block".to_owned()))?;
+    let block = form
+        .blocks
+        .first()
+        .ok_or_else(|| StateFailure("a call has no block".to_owned()))?;
     state.enter(0)?;
     let entered = super::payloads::entry_point(&state).map_or(0, |entry| entry.index);
     let entry = Point::at(0, entered.max(boundary::entry_index(block)))?;
@@ -140,14 +143,30 @@ pub(crate) fn judge(
                 break;
             }
             IrInstruction::Analysis(instruction) => {
-                walk.instruction(&mut state, &mut derivation, Point::at(0, index)?, instruction)?;
+                walk.instruction(
+                    &mut state,
+                    &mut derivation,
+                    Point::at(0, index)?,
+                    instruction,
+                )?;
             }
             _ => {}
         }
     }
-    let (before, result, call) = called.ok_or_else(|| StateFailure("a call has no call instruction".to_owned()))?;
-    contracts::deliver(&mut walk, &mut state, &mut derivation, (before, before), result, call)?;
-    let after = Point { index: before.index + 1, ..before };
+    let (before, result, call) =
+        called.ok_or_else(|| StateFailure("a call has no call instruction".to_owned()))?;
+    contracts::deliver(
+        &mut walk,
+        &mut state,
+        &mut derivation,
+        (before, before),
+        result,
+        call,
+    )?;
+    let after = Point {
+        index: before.index + 1,
+        ..before
+    };
     let value = state.class(result)?;
     let mut judged = Judged {
         contradicted: None,
@@ -172,7 +191,10 @@ pub(crate) fn judge(
             let Some(value) = results.result(&mut state, route.ordinal)? else {
                 continue;
             };
-            holds.push(Fact::Selection { value, selected: Selected::Tag(route.tag) });
+            holds.push(Fact::Selection {
+                value,
+                selected: Selected::Tag(route.tag),
+            });
         }
         #[cfg(test)]
         {
@@ -217,7 +239,11 @@ pub(crate) fn judge(
 
 /// Adds every requirement of the function at `entry` [REL-3], and gives the
 /// first with no fact, a written one before a type's.
-fn requirements(walk: &mut Walk<'_>, state: &mut State<'_>, entry: Point) -> Result<Option<Missing>, StateFailure> {
+fn requirements(
+    walk: &mut Walk<'_>,
+    state: &mut State<'_>,
+    entry: Point,
+) -> Result<Option<Missing>, StateFailure> {
     let function = walk.context.function;
     let contracts = walk.context.contracts;
     let mut missing = function
@@ -227,11 +253,16 @@ fn requirements(walk: &mut Walk<'_>, state: &mut State<'_>, entry: Point) -> Res
         .map(|requirement| &requirement.clause)
         .filter(|clause| contracts.requirement(function.id, clause).is_none())
         .collect::<Vec<_>>();
-    let binder = Binder::Body { at: entry, results: None };
+    let binder = Binder::Body {
+        at: entry,
+        results: None,
+    };
     for contract in contracts.requirements(function.id) {
         let fact = match &contract.formed {
             Err(_) => None,
-            Ok(FormedRelation::Plain(relation)) => binder.instance(state, relation)?.ok().map(Fact::Relation),
+            Ok(FormedRelation::Plain(relation)) => {
+                binder.instance(state, relation)?.ok().map(Fact::Relation)
+            }
             Ok(FormedRelation::Forall(clause)) => Some(Fact::Clause {
                 name: ClauseName::Lexical(contract.node.clone()),
                 clause: clause.clone(),
@@ -246,7 +277,9 @@ fn requirements(walk: &mut Walk<'_>, state: &mut State<'_>, entry: Point) -> Res
     }
     let unformed = walk.sources.unformed.len();
     boundary::entry(walk, state, entry)?;
-    let first = missing.into_iter().min_by(|left, right| left.components().cmp(right.components()));
+    let first = missing
+        .into_iter()
+        .min_by(|left, right| left.components().cmp(right.components()));
     Ok(first
         .map(|node| Missing::Written(node.clone()))
         .or_else(|| (walk.sources.unformed.len() > unformed).then_some(Missing::OfType)))

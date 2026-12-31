@@ -3,7 +3,9 @@
 
 use crate::{SemanticIssueKind, SemanticOutcome, SemanticRule};
 
-use super::postconditions::{assert_complete, assert_postcondition_refuted, assert_postcondition_unproved};
+use super::postconditions::{
+    assert_complete, assert_postcondition_refuted, assert_postcondition_unproved,
+};
 use super::{assert_rule, assert_rule_kind, with_semantics};
 
 // [REL-3, MSR-3, STATE-1, STATE-3] v0.80: integer fields of struct and Box
@@ -164,7 +166,10 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_rule_kind(source, SemanticRule::Rel6, |kind| {
         matches!(
             kind,
-            SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. }
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Postcondition,
+                ..
+            }
         )
     });
 }

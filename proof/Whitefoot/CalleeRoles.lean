@@ -35,10 +35,14 @@ theorem same_read (act : g.act = f.act) (same : g.point.memberOf = f.point.membe
 def Wraps (a : ActId) (q : SourcePt) : Prop :=
   ∃ fn pos, q.memberOf = some (fn, pos, a)
 
+/-- Every saved name was resolved at the frame launching this entry. -/
+def SavedAt (f : Frame SourcePt) (q : SourcePt) : Prop :=
+  ∀ w, q.inside = some w → ∃ names, w.seen = seenNames f.point.inside f.act names
+
 def Roles (f : Frame SourcePt) (ctl : Control SourcePt) : Prop :=
-  ctl.Leads (fun q => q.memberOf = none) (fun q => q.memberOf = f.point.memberOf) ∨
-    ∃ entries cells next, ctl = .overlap entries cells next ∧ next.memberOf = f.point.memberOf ∧
-      ∀ e ∈ entries, Wraps f.readAct e.1
+  ctl.Leads (fun q => q.memberOf = none) (fun q => SameRole q f.point) ∨
+    ∃ entries cells next, ctl = .overlap entries cells next ∧ SameRole next f.point ∧
+      ∀ e ∈ entries, Wraps f.readAct e.1 ∧ SavedAt f e.1
 
 theorem site_roles {code : SiteCode} {s : SourceSite} (site : code.siteAt f.point = some s) :
     RowFinishes (Roles f) (siteRow code.base.params code.base.source s f.point f.act) := by
@@ -55,9 +59,10 @@ theorem site_roles {code : SiteCode} {s : SourceSite} (site : code.siteAt f.poin
     show f.point.callAct?.getD _ = _
     rw [uncalled]
     rfl
-  have back : ∀ q : SourcePt, q.caller = none → (backTo f.point.inside q).memberOf = f.point.memberOf := by
+  have back : ∀ q : SourcePt, q.caller = none → SameRole (backTo f.point.inside q) f.point := by
     intro q plain
     obtain ⟨inside, called⟩ := back_inside f.point.inside plain
+    refine ⟨?_, inside⟩
     rw [memberOf_uncalled called, memberOf_uncalled uncalled, inside]
   unfold siteRow
   split
@@ -67,6 +72,7 @@ theorem site_roles {code : SiteCode} {s : SourceSite} (site : code.siteAt f.poin
   · split
     rotate_left
     · refine readRefs_finishes _ (fun refs => .finish _ (.inl ?_)) _ _
+      refine ⟨?_, rfl⟩
       change SourcePt.memberOf { f.point with caller := some (.launch none refs f.point.inside) } = _
       rw [memberOf_uncalled uncalled]
       exact memberOf_uncalled rfl
@@ -79,13 +85,24 @@ theorem site_roles {code : SiteCode} {s : SourceSite} (site : code.siteAt f.poin
     intro e he
     obtain ⟨p, _, at_⟩ := SourceCopies.mapM_ok_mem ok e he
     rw [read]
-    exact ⟨_, p, (member_begins at_).1⟩
+    refine ⟨⟨_, p, (member_begins at_).1⟩, ?_⟩
+    intro w inside
+    obtain ⟨_, _, ⟨_, _, eq⟩ | eq⟩ := siteMember_entry at_
+    · rw [eq] at inside
+      cases inside
+    · rw [eq, next_inside] at inside
+      cases inside
+      exact ⟨_, rfl⟩
   · split
     · refine .finish _ (.inr ⟨_, _, _, rfl, back _ rfl, ?_⟩)
       intro e he
       obtain ⟨k, _, rfl⟩ := List.mem_map.mp he
       rw [read]
-      exact ⟨_, _, memberOf_next _ _⟩
+      refine ⟨⟨_, _, memberOf_next _ _⟩, ?_⟩
+      intro w inside
+      rw [next_inside] at inside
+      cases inside
+      exact ⟨_, rfl⟩
     · exact .outside _
 
 structure Inputs (c : Started SiteCode) (ty : SourceTyping) : Prop where

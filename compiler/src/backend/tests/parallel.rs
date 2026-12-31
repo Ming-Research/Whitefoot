@@ -193,8 +193,10 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let ledger = super::compile_permission_ledger(source);
     assert!(
-        ledger.iter().any(|line| line.starts_with("PAR-1 `if go { fill(v: state); }`")
-            && line.ends_with(": granted")),
+        ledger
+            .iter()
+            .any(|line| line.starts_with("PAR-1 `if go { fill(v: state); }`")
+                && line.ends_with(": granted")),
         "the pair inside the atomic body is permitted, so only the atomic exclusion keeps the branch: {ledger:?}"
     );
     let ordinary = emit(source);
@@ -441,7 +443,7 @@ fn fold_module(parallel: bool) -> String {
 /// chunks and thunks, and the module's weak runtime fallbacks — and every
 /// definition of the linked ordinary-values IR starts on a 64-byte boundary,
 /// so a change elsewhere in an image cannot move their code within those lines
-/// (design/compiler/code-alignment.md). Clang applies no such alignment to
+/// (design/decisions/compiler/lowering/code-alignment.md). Clang applies no such alignment to
 /// LLVM input on its own, so a definition without it here is unaligned in
 /// every executable.
 #[test]
@@ -485,7 +487,10 @@ fn the_c_runtime_compiles_with_64_byte_function_alignment() {
         crate::HOST_OPTIMIZATION_ARGUMENTS,
         "runtime.mk must compile the runtime with the driver's host arguments"
     );
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let mut child = super::clang()
         .args(["-x", "c", "-", "-S", "-o", "-"])
         .args(crate::HOST_OPTIMIZATION_ARGUMENTS)
@@ -1697,9 +1702,11 @@ fn pair_trailing(n: u64, x: u64, y: u64, m: u64) -> result: u64 pure {
     .expect("non-call group members compile");
     let module = module.into_string();
     assert!(
-        ledger.iter().any(|line| line.starts_with("PAR-1 `let k = m +wrap 1_u64;`")
-            && line.contains(" and the read `k` ")
-            && line.ends_with(" meet")),
+        ledger
+            .iter()
+            .any(|line| line.starts_with("PAR-1 `let k = m +wrap 1_u64;`")
+                && line.contains(" and the read `k` ")
+                && line.ends_with(" meet")),
         "the checker refuses the pair of k and b before lowering: {ledger:?}"
     );
     for name in ["pair_adjacent", "pair_split", "pair_trailing"] {
@@ -3782,9 +3789,9 @@ fn layout_folds_preserve_permissions_and_each_execute_a_worker() {
         let first = format!("PAR-1 `let a = {name}(");
         let second = format!(" then `let b = {name}(");
         assert!(
-            ledger
-                .lines()
-                .any(|line| line.starts_with(&first) && line.contains(&second) && line.ends_with(": granted")),
+            ledger.lines().any(|line| line.starts_with(&first)
+                && line.contains(&second)
+                && line.ends_with(": granted")),
             "the two child calls of {name} may overlap:\n{ledger}"
         );
     }

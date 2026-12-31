@@ -33,7 +33,12 @@ fn separate_fields_retain_distinct_route_identities_and_are_proved() {
     });
     let proved = accepted_judgment(source, "pair").postconditions;
     assert_eq!(proved.len(), 2);
-    assert!(proved.iter().all(|goal| goal.discharged && !goal.contradictory), "{proved:?}");
+    assert!(
+        proved
+            .iter()
+            .all(|goal| goal.discharged && !goal.contradictory),
+        "{proved:?}"
+    );
 }
 
 #[test]
@@ -210,12 +215,10 @@ fn caller() -> result: u64 pure {
     // Construct a valid Span first, then invalidate it before wrapping and
     // copying. An unknown Option<Span> parameter would instead establish the
     // routed invariant at body entry and would not be a negative control.
-    let unordered = std::str::from_utf8(source)
-        .expect("UTF-8 witness")
-        .replace(
-            "  let made = Some<Span>(value: span);",
-            "  set span.low = 10_u64;\n  let made = Some<Span>(value: span);",
-        );
+    let unordered = std::str::from_utf8(source).expect("UTF-8 witness").replace(
+        "  let made = Some<Span>(value: span);",
+        "  set span.low = 10_u64;\n  let made = Some<Span>(value: span);",
+    );
     let found = undischarged(unordered.as_bytes());
     assert_eq!(found.site, "Some<Span>(value: span)");
     assert_eq!(

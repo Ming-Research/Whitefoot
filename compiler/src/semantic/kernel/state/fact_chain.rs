@@ -87,11 +87,19 @@ impl FactChain {
 
     /// The facts after `base`, a chain this one continues.
     pub(crate) fn since(&self, base: &Self) -> Vec<&Arc<Fact>> {
-        self.segments(base).into_iter().rev().flat_map(|segment| &segment.facts).collect()
+        self.segments(base)
+            .into_iter()
+            .rev()
+            .flat_map(|segment| &segment.facts)
+            .collect()
     }
 
     pub(crate) fn iter(&self) -> std::vec::IntoIter<&Fact> {
-        self.since(&Self::default()).into_iter().map(Arc::as_ref).collect::<Vec<_>>().into_iter()
+        self.since(&Self::default())
+            .into_iter()
+            .map(Arc::as_ref)
+            .collect::<Vec<_>>()
+            .into_iter()
     }
 
     pub(crate) fn contains(&self, fact: &Fact) -> bool {
@@ -135,7 +143,11 @@ impl FactChain {
         if facts.is_empty() {
             return self.clone();
         }
-        let mut places = facts.iter().enumerate().map(|(place, fact)| (hash_of(fact), place)).collect::<Vec<_>>();
+        let mut places = facts
+            .iter()
+            .enumerate()
+            .map(|(place, fact)| (hash_of(fact), place))
+            .collect::<Vec<_>>();
         places.sort_unstable();
         Self(Some(Rc::new(Segment {
             before: self.clone(),

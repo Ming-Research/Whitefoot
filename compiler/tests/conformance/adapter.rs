@@ -47,12 +47,11 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use whitefoot::{
-    BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind,
-    CompilerLimits, DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, LlvmModule,
-    ModuleEntry, ModuleProgramFailure, OverlapLowering, SourceInput, check,
-    check_module_program_with_cache, check_ordered_receipt_batch, check_receipt_batch, compile,
-    compile_with_overlap, discover_module_sources, entry_verdict, form_module_program_graph,
-    rejection_kinds, verify_llvm,
+    BuildCache, CheckOutcome, CompilationFailure, CompilationFailureKind, CompilerLimits,
+    DiagnosticFormat, HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS, LlvmModule, ModuleEntry,
+    ModuleProgramFailure, OverlapLowering, SourceInput, check, check_module_program_with_cache,
+    check_ordered_receipt_batch, check_receipt_batch, compile, compile_with_overlap, entry_verdict,
+    read_module_program, rejection_kinds, verify_llvm,
 };
 
 use crate::support::{
@@ -283,10 +282,7 @@ fn reach_generated(case: &Case) -> Reached {
                     return Reached::stopped(&failure);
                 }
                 let outside = NOTHING_TO_BUILD.contains(&case.id.as_str());
-                if generation.built == 0
-                    && generation.failures.is_empty()
-                    && !outside
-                {
+                if generation.built == 0 && generation.failures.is_empty() && !outside {
                     generation
                         .failures
                         .push("no module: the program has no entry to build".to_owned());
@@ -310,7 +306,10 @@ fn reach_generated(case: &Case) -> Reached {
             .map(String::as_str)
             .or_else(|| panic.downcast_ref::<&str>().copied())
             .unwrap_or("no message");
-        Reached::of(Verdict::Stopped(format!("the compiler panicked: {said}")), None)
+        Reached::of(
+            Verdict::Stopped(format!("the compiler panicked: {said}")),
+            None,
+        )
     })
 }
 
@@ -495,9 +494,11 @@ fn link(module: &str, directory: &Path) -> PathBuf {
     command.arg("-x").arg("ir").arg(&assembly);
     command.arg("-pthread");
     let needs_heap = whitefoot::module_requires_heap_runtime(module);
-    let (_sources, objects) =
-        append_runtime_objects(&mut command, directory, None, None, needs_heap);
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    let (_sources, objects) = append_runtime_objects(&mut command, directory, None, needs_heap);
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let linked = command
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         // One link recipe: a case that reaches a libm entry point links here
@@ -637,7 +638,11 @@ fn run_cases<T: Sync, R: Send + Sync>(
 
     results
         .into_iter()
-        .map(|result| result.into_inner().expect("every selected case was checked"))
+        .map(|result| {
+            result
+                .into_inner()
+                .expect("every selected case was checked")
+        })
         .collect()
 }
 
@@ -856,19 +861,14 @@ fn rejected_diagnostic(failure: &CompilationFailure) -> RejectedDiagnostic {
 /// verdicts and each named entry's composition.
 fn reach_module_with_receipts(case: &Case, root: &Path, cache: &BuildCache) -> Verdict {
     let limits = CompilerLimits::default();
-    let graph = match form_module_program_graph(&root.join("modules.wfg"), limits) {
-        Ok(graph) => graph,
+    let (graph, sources) = match read_module_program(&root.join("modules.wfg"), limits) {
+        Ok(program) => program,
         Err(ModuleProgramFailure::Compilation(failure)) => return failure_verdict(&failure),
         Err(ModuleProgramFailure::Discovery(failure)) => panic!("{}: {failure}", case.id),
     };
-    let sources = discover_module_sources(root, &graph)
-        .unwrap_or_else(|failure| panic!("{}: {failure}", case.id));
     let inputs: Vec<_> = sources
         .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
+        .map(whitefoot::ModuleSourceFile::input_with_logical_display)
         .collect();
     if let Err(failure) = check_module_program_with_cache(&graph, &inputs, limits, cache) {
         return failure_verdict(&failure);

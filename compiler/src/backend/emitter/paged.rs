@@ -118,7 +118,12 @@ impl FunctionEmitter<'_, '_> {
         let run = self.value_name(run);
         let directory = self.paged_directory(&run)?;
         if !measured {
-            return writeln!(self.output, "  {} = insertvalue {{ ptr, i64, i64 }} zeroinitializer, ptr {directory}, 0", self.value_name(result)).map_err(|_| BackendFailure::TextEmission);
+            return writeln!(
+                self.output,
+                "  {} = insertvalue {{ ptr, i64, i64 }} zeroinitializer, ptr {directory}, 0",
+                self.value_name(result)
+            )
+            .map_err(|_| BackendFailure::TextEmission);
         }
         let length = self.next_temporary()?;
         let partial = self.next_temporary()?;

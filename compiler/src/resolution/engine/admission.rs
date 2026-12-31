@@ -38,7 +38,10 @@ pub(super) fn check_clause_blocks(
                 rule: ResolutionRule::Rel5,
                 origin: node_origin(topology, scopes, id)?,
                 kind: ResolutionIssueKind::ContractShape(ContractShapeIssue::MissingClause),
-                unformed: Some(crate::semantic::Unformed { place: None, condition: 6 }),
+                unformed: Some(crate::semantic::Unformed {
+                    place: None,
+                    condition: 6,
+                }),
             });
         }
     }

@@ -289,7 +289,11 @@ fn a_tcp_receive_releases_an_atomic_computation_with_an_idle_driver() {
         let sent = Instant::now();
         peer.write_all(b"\n")
             .expect("send one byte through the TCP connection");
-        while child.try_wait().expect("inspect receive progress").is_none() {
+        while child
+            .try_wait()
+            .expect("inspect receive progress")
+            .is_none()
+        {
             assert!(
                 sent.elapsed() < RECEIVE_LIMIT,
                 "run {run}: the receive did not release the atomic computation within {RECEIVE_LIMIT:?}; placement: {trace}"

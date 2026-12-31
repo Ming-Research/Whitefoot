@@ -21,8 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::super::{CompilerLimits, check_module_entry, check_module_program};
 use super::harness::{check_rejection, declared_functions};
 use crate::{
-    CompilationFailure, ModuleEntry, ModuleProgramFailure, SourceInput, discover_module_sources,
-    form_module_program_graph,
+    CompilationFailure, ModuleEntry, ModuleProgramFailure, SourceInput, read_module_program,
 };
 
 /// One record of a case directory, replaced by an alternative: its path below
@@ -63,9 +62,9 @@ pub(super) const MODULE_PAIRS: &[ModulePair] = &[ModulePair {
     library: &[],
     rule: "REL-5",
     sentences: &[
-            "]: TypeInvariantWritableField\n",
-            "\n  mechanical_fix: write the field `public readonly`, so that code outside the declaring module reads it and only that module writes it, or make it private\n",
-        ],
+        "]: TypeInvariantWritableField\n",
+        "\n  mechanical_fix: write the field `public readonly`, so that code outside the declaring module reads it and only that module writes it, or make it private\n",
+    ],
     repaired: &[
         &[(
             "pairs/module.wfm",
@@ -164,21 +163,16 @@ enum Reached {
 /// Forms the graph, checks every module and every entry of the program in
 /// `root`, and returns the first rejection or the declared functions.
 fn reach(case: &str, root: &Path, library: &[LibraryEdit]) -> Reached {
-    let graph =
-        match form_module_program_graph(&root.join("modules.wfg"), CompilerLimits::default()) {
-            Ok(graph) => graph,
+    let (graph, sources) =
+        match read_module_program(&root.join("modules.wfg"), CompilerLimits::default()) {
+            Ok(program) => program,
             Err(ModuleProgramFailure::Compilation(failure)) => return Reached::Rejected(failure),
             Err(ModuleProgramFailure::Discovery(failure)) => panic!("{case}: {failure}"),
         };
-    let sources =
-        discover_module_sources(root, &graph).unwrap_or_else(|failure| panic!("{case}: {failure}"));
     let edited = edited_library_records(case, &graph, library);
     let mut inputs: Vec<_> = sources
         .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
+        .map(crate::ModuleSourceFile::input_with_logical_display)
         .collect();
     inputs.extend(edited.iter().map(|(logical, text, module, role)| {
         SourceInput::new(logical, text.as_bytes()).in_module(*module, *role)
@@ -208,16 +202,12 @@ fn reach(case: &str, root: &Path, library: &[LibraryEdit]) -> Reached {
 /// The judgments of `root`'s accepted program that succeed only in a
 /// contradictory state.
 fn contradictions(case: &str, root: &Path, declared: &[String]) -> Vec<String> {
-    let graph = form_module_program_graph(&root.join("modules.wfg"), CompilerLimits::default())
-        .unwrap_or_else(|_| panic!("{case}: the accepted program forms its graph"));
-    let sources =
-        discover_module_sources(root, &graph).unwrap_or_else(|failure| panic!("{case}: {failure}"));
+    let (graph, sources) =
+        read_module_program(&root.join("modules.wfg"), CompilerLimits::default())
+            .unwrap_or_else(|_| panic!("{case}: the accepted program forms its graph"));
     let inputs: Vec<_> = sources
         .iter()
-        .map(|source| {
-            SourceInput::new(&source.logical_path, &source.bytes)
-                .in_module(source.module, source.role)
-        })
+        .map(crate::ModuleSourceFile::input_with_logical_display)
         .collect();
     let inputs = super::super::with_library_records(&graph, &inputs);
     super::super::with_checked_program(

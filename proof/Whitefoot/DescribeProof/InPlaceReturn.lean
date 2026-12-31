@@ -1,0 +1,254 @@
+module
+
+public import Whitefoot.DescribeProof.InPlaceExit
+public import Whitefoot.DescribeProof.InPlaceBinding
+public import Whitefoot.DescribeProof.Forms.Returning.Direct
+
+/-!
+# The edge selected by a returned operation (#2192)
+
+An operation that supplies the sole result either ends the activation
+or passes the result to the row for cleanup, a join or atomic completion.
+Only a release adds consumption acts before the scope ends.
+-/
+
+@[expose] public section
+
+
+namespace Kernel.DescribeProof.InPlaceCalls
+
+open FormsProof
+open _root_.Kernel.DescribeProof.Formed (early0)
+
+variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ}
+  {src : Source} {fn : SourceFn} {pt : SourcePt} {stmt expr : Tree}
+  {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ}
+
+def returnRest (σ : StateSetting) (prm : RowParams) (fn : SourceFn) (pt : SourcePt) (stmt : Tree)
+    (phase : Nat) : List (Act σ) :=
+  if phase == 4 then
+    (releasedRoots prm pt (returnScope posInfo fn stmt pt.pos pt.phase [])).map fun r =>
+      .write r [] .consumed s!"{pt.pos}.{pt.phase} {s!"{r} released"}"
+  else []
+
+theorem single_edge (phase : pt.phase = 0) (kind : stmt.prod = "return_stmt")
+    (one : stmt.kids.filter (·.prod == "expr") = [expr])
+    (decl : declaredCall? prm sp src fn.name expr = some dc) (inside : dc.endsRow = false)
+    (nonempty : stmtEdges prm sp src fn pt stmt rd fuel ≠ []) :
+    match leavesVia prm fn stmt pt (takenAt prm src fn.name fn.body stmt pt.pos pt.phase) with
+    | none => ∃ e ∈ stmtEdges prm sp src fn pt stmt rd fuel, ∃ x c,
+        e.exit = some x ∧ e.call = some c ∧ c.after = [] ∧ x.value = c.info.result
+    | some p => ∃ acts info, stmtEdges prm sp src fn pt stmt rd fuel =
+        mkEdge fn pt [] 0 (some ((pt.pos, p), [])) acts
+          (some { info, after := returnRest σ prm fn pt stmt p, applies := dc.applies }) [] := by
+  obtain ⟨name, pos, ph, caller⟩ := pt
+  obtain rfl : ph = 0 := phase
+  have test : testKind? stmt = none := by simp [testKind?, valueForm?, kind]
+  dsimp only
+  cases via : leavesVia prm fn stmt ⟨name, pos, 0, caller⟩ (takenAt prm src fn.name fn.body stmt pos 0) with
+  | none =>
+    obtain ⟨e, mem⟩ := List.exists_mem_of_ne_nil _ nonempty
+    refine ⟨e, mem, ?_⟩
+    cases built : callInfoOf rd fuel dc (fun tag => s!"{pos}.{0} {tag}") s!"{pos}.0 {"result"}" s!"{pos}.0 {"call"}" with
+    | none =>
+      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
+        Bool.false_eq_true, ↓reduceIte, Option.toList_none, List.map_nil, List.isEmpty_nil, built] at mem
+      cases mem
+    | some pair =>
+      obtain ⟨acts, info⟩ := pair
+      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
+        Bool.false_eq_true, ↓reduceIte, Option.toList_none, List.map_nil, List.isEmpty_nil, built] at mem
+      have result : info.result = s!"{pos}.0 {"result"}" := by
+        unfold callInfoOf callInfoBy at built
+        obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 built
+        cases eq
+        rfl
+      have same := List.mem_singleton.1 mem
+      subst e
+      exact ⟨_, _, rfl, rfl, rfl, result.symm⟩
+  | some p =>
+    cases built : callInfoOf rd fuel dc (fun tag => s!"{pos}.{0} {tag}") s!"{pos}.0 {"result"}" s!"{pos}.0 {"call"}" with
+    | none =>
+      apply False.elim
+      apply nonempty
+      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
+        Bool.false_eq_true, ↓reduceIte, Option.toList_some, List.map_cons, List.map_nil,
+        List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil, built, List.append_nil]
+    | some pair =>
+      obtain ⟨acts, info⟩ := pair
+      refine ⟨acts, info, ?_⟩
+      simp only [stmtEdges, early0, test, Option.getD_none, kind, one, decl, inside, via,
+        Bool.false_eq_true, ↓reduceIte, Option.toList_some, List.map_cons, List.map_nil,
+        List.isEmpty_cons, List.flatMap_cons, List.flatMap_nil, built, List.append_nil, List.nil_append]
+      <;> rfl
+
+/-- When no further row is needed, the source return supplies both
+the last call and the exit bearing its result name. -/
+theorem single_return {R : Reader} {source : SourceProgram} {w : Witness R} {permits : HostPermits}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+    {s0 : Tree} {st : State (R.setting source)} {inputs : SValuation → Prop}
+    (pr : DescribePremises w permits source env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (ex : Execution (R.started source start received) env (m :: prior))
+    (described : R.Described source env start (m :: prior)) (walks : ExpressionsTake R source env start m prior)
+    (h : Here R source m prior s f strand fn s0 st inputs)
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok store events (.ret rs))
+    (phase : f.point.phase = 0) (kind : s0.stmt.prod = "return_stmt")
+    (one : s0.stmt.kids.filter (·.prod == "expr") = [expr])
+    {call : DeclaredCall (R.setting source)}
+    (decl : declaredCall? (R.params source) (R.stateParams source) (R.source source) fn.name expr = some call)
+    (inside : call.endsRow = false)
+    (direct : leavesVia (R.params source) fn s0.stmt f.point
+      (takenAt (R.params source) (R.source source) fn.name fn.body s0.stmt f.point.pos f.point.phase) = none)
+    {reader : ActReads (R.setting source)} {scope : List (String × String)} {k : Held → Row SourcePt}
+    (edges : symEdgesOf (R.params source) (R.stateParams source) (R.source source) fn f.point =
+      stmtEdges (R.params source) (R.stateParams source) (R.source source) fn f.point s0.stmt reader fuel)
+    (read : statementRead (R.params source) (R.source source) fn f.point = some (s0.stmt, scope, fuel))
+    (shape : Code.rowAt (R.code source) f.point f.act =
+      withExpr (R.params source) (R.source source) f.readAct scope fuel expr k)
+    (returns : ∀ r, k (.owned r) = .finish (.ret [r])) :
+    R.EndsAt source m prior s f rs (m.afterRow s store events) := by
+  have nonempty := (h.listed pr.accepts pr.reads).1
+  rw [edges] at nonempty
+  have selected := single_edge phase kind one decl inside nonempty
+  rw [direct] at selected
+  obtain ⟨e, mem, x, c, leaves, called, empty, name⟩ := selected
+  rw [← edges] at mem
+  have item : (rowExprs s0.stmt).head? = some expr := by simp [rowExprs, kind, one]
+  exact single_ends pr covered formed known ex described walks h row mem leaves called empty name
+    (single_walk h.at_ row h.fn_ read item shape returns)
+
+/-- A returned operation cannot also be a self-tail call. -/
+theorem single_row {s0 : Tree} (caller : pt.caller = none) (named : src.fn? pt.fn = some fn)
+    (stands : stmtAt fn.body pt.pos = some s0) (phase : pt.phase = 0)
+    (moved : partMove? (scopeAt fn pt.pos) s0.stmt = none)
+    (kind : s0.stmt.prod = "return_stmt") (one : s0.stmt.kids.filter (·.prod == "expr") = [expr])
+    (decl : declaredCall? prm sp src fn.name expr = some dc) (inside : dc.endsRow = false) (act : ActId) :
+    let n := s0.stmt.tokens.length * 4 + 8
+    (∃ pi, ReadAt prm sp src fn pt s0 pi (actReads prm sp src fn pt) n id) ∧
+    statementRead prm src fn pt = some (s0.stmt, scopeAt fn pt.pos, n) ∧
+    sourceRowOf prm src posInfo pt act =
+      withExpr prm src act (scopeAt fn pt.pos) n expr fun value => returningRow prm src fn pt act s0.stmt [value] := by
+  dsimp only
+  have listed : listStage? prm src pt.fn s0.stmt pt.phase = none := by simp [listStage?, kind, one]
+  obtain ⟨pi, info, stmt, scope, fuels, _⟩ := position_info stands
+  refine ⟨statement_row caller named stands listed moved, ?_, ?_⟩
+  · simp [statementRead, info, stmt, scope, listed, moved, fuels]
+  have same : fn.name = pt.fn := by simpa using List.find?_some named
+  rw [same] at decl
+  obtain ⟨call, object, library⟩ := operation_path decl inside
+  have tail : tailArgs prm src fn expr = none := by
+    rcases declared_cases decl with ⟨_, _, _, _, _, rfl⟩ | ⟨_, _, _, _, _, _, rfl⟩ |
+      ⟨ck, _, _, _, _, _, kids, _, resolved, _, _⟩
+    · cases inside
+    · cases inside
+    simp [tailArgs, kids, resolved]
+  unfold sourceRowOf sourceRowWith
+  simp only [caller, named, info, stmt, scope, listed, moved]
+  obtain ⟨name, pos, ph, site⟩ := pt
+  obtain rfl : ph = 0 := phase
+  simp only [stmtRow, early0, stmt, kind, one, tail, call, object, library, scope, fuels,
+    Nat.reduceBEq, Bool.true_or, ↓reduceIte]
+  <;> rfl
+
+/-- Only the immediate branch of the return row can finish with ret.
+The release list has the same roots for every activation. -/
+theorem immediate_of_finish (each : ReleasesEach prm) (named : pt.fn = fn.name) (phase : pt.phase = 0)
+    {act : ActId} {rs : List Owned}
+    (cannot : (∀ v, RowFinishes (fun c => c ≠ .ret rs) (returningRow prm src fn pt act stmt [v])) → False) :
+    leavesVia prm fn stmt pt (takenAt prm src fn.name fn.body stmt pt.pos pt.phase) = none ∧
+      ∀ r, returningRow prm src fn pt act stmt [.owned r] = .finish (.ret [r]) := by
+  let gone := returnScope posInfo fn stmt pt.pos pt.phase (takenAt prm src pt.fn fn.body stmt pt.pos pt.phase)
+  have ok : ¬ (1 != ((List.range fn.results.length).map (returnedSlot act pt.pos)).length) = true ∧
+      ¬ (atomicAround fn.body pt.pos).isSome = true ∧ ¬ startsWhole fn.body = true ∧
+      (prm.release pt act gone).isEmpty = true := by
+    apply Classical.byContradiction
+    intro bad
+    apply cannot
+    intro v
+    unfold returningRow
+    split
+    · exact .outside _
+    next count =>
+      split
+      · apply RowFinishes.of_writeAll
+        rw [ite_eq_right (by simp [phase])]
+        exact RowFinishes.of_edge (fun _ eq => nomatch eq) (fun _ _ _ _ eq => nomatch eq)
+      next atomic =>
+        split
+        · exact RowFinishes.of_writeAll (.finish _ (fun eq => nomatch eq))
+        next starts =>
+          split
+          · rename_i empty
+            exact False.elim (bad ⟨count, atomic, starts, empty⟩)
+          · exact RowFinishes.of_writeAll (.finish _ (fun eq => nomatch eq))
+  obtain ⟨count, atomic, starts, empty⟩ := ok
+  constructor
+  · have none_ : (prm.release pt ([], 0) gone).isEmpty = true := by
+      have same := congrArg List.isEmpty (each.places pt act gone)
+      have other := congrArg List.isEmpty (each.places pt ([], 0) gone)
+      have mapped : ∀ {α β : Type} (g : α → β) (xs : List α), (xs.map g).isEmpty = xs.isEmpty := by
+        intro α β g xs
+        cases xs <;> rfl
+      simp only [mapped] at same other
+      exact other.trans (same.symm.trans empty)
+    unfold gone at none_
+    rw [named, phase] at none_
+    simp only [leavesVia, routeReturn, phase, atomic, starts, none_, Bool.false_eq_true, ↓reduceIte]
+  · intro r
+    unfold returningRow
+    dsimp only [List.length]
+    unfold gone at empty
+    rw [ite_eq_right count, ite_eq_right atomic, ite_eq_right starts, ite_eq_left empty]
+    rfl
+
+theorem immediate_of_ret (each : ReleasesEach prm) (named : pt.fn = fn.name) (phase : pt.phase = 0)
+    {act : ActId} {scope : List (String × String)} {reach : StrandReach} {initial store : Store}
+    {events : List RowEvent} {rs : List Owned}
+    (ran : execRow reach (withExpr prm src act scope fuel expr fun v => returningRow prm src fn pt act stmt [v])
+      initial [] = .ok store events (.ret rs)) :
+    leavesVia prm fn stmt pt (takenAt prm src fn.name fn.body stmt pt.pos pt.phase) = none ∧
+      ∀ r, returningRow prm src fn pt act stmt [.owned r] = .finish (.ret [r]) := by
+  apply immediate_of_finish (rs := rs) each named phase
+  intro off
+  refine (own_execRow_finishes (Q := fun c => c ≠ .ret rs) reach ?_ ran) rfl
+  apply RowFinishes.of_withExpr
+  exact off
+
+/-- A single operation returned at the original statement, before any
+part-move rewriting. Its actual ret control excludes all deferred paths. -/
+theorem ordinary_return_ends {R : Reader} {source : SourceProgram} {w : Witness R} {permits : HostPermits}
+    {env : Env} {start : EntryStart} {received : start.Formed} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {strand : Strand SourcePt}
+    {s0 : Tree} {st : State (R.setting source)} {inputs : SValuation → Prop}
+    (pr : DescribePremises w permits source env start received)
+    (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (known : CodeKnown R source)
+    (ex : Execution (R.started source start received) env (m :: prior))
+    (described : R.Described source env start (m :: prior)) (walks : ExpressionsTake R source env start m prior)
+    (h : Here R source m prior s f strand fn s0 st inputs)
+    {store : Store} {events : List RowEvent} {rs : List Owned}
+    (row : execRow strand.reach (Code.rowAt (R.code source) f.point f.act) m.store [] = .ok store events (.ret rs))
+    (phase : f.point.phase = 0) (kind : s0.stmt.prod = "return_stmt")
+    (one : s0.stmt.kids.filter (·.prod == "expr") = [expr])
+    {call : DeclaredCall (R.setting source)}
+    (decl : declaredCall? (R.params source) (R.stateParams source) (R.source source) fn.name expr = some call)
+    (inside : call.endsRow = false)
+    (moved : partMove? (scopeAt fn f.point.pos) s0.stmt = none) :
+    R.EndsAt source m prior s f rs (m.afterRow s store events) := by
+  obtain ⟨⟨_, read⟩, statement, shape⟩ := single_row h.caller h.fn_ h.stands phase moved kind one decl inside f.readAct
+  have edges := read.edges
+  rw [(read.whole phase).1] at edges
+  have startRow : Code.rowAt (R.code source) f.point f.act =
+      sourceRowOf (R.params source) (R.source source) posInfo f.point f.readAct := by
+    rw [h.own]
+    exact (h.row row (fun _ eq => nomatch eq)).resolve_right (by simp [phase])
+  rw [← startRow] at shape
+  have ran := row
+  rw [shape] at ran
+  obtain ⟨direct, returns⟩ := immediate_of_ret pr.reads.places.releases h.named phase ran
+  exact single_return pr covered formed known ex described walks h row phase kind one decl inside direct
+    edges statement shape returns
+
+end Kernel.DescribeProof.InPlaceCalls

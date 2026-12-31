@@ -55,7 +55,10 @@ struct Choices(u64);
 
 impl Choices {
     fn below(&mut self, bound: usize) -> usize {
-        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         usize::try_from((self.0 >> 33) % u64::try_from(bound).expect("a bound")).expect("a choice")
     }
 }
@@ -85,7 +88,11 @@ impl Parameters {
     fn inner(&mut self, choices: &mut Choices, joined: bool) -> Inner {
         let mut place = || (choices.below(2), self.subscript(choices));
         let (outer, at) = place();
-        Inner { outer, at, other: joined.then(place) }
+        Inner {
+            outer,
+            at,
+            other: joined.then(place),
+        }
     }
 }
 
@@ -102,9 +109,16 @@ fn row(kind: usize, joined: bool, choices: &mut Choices, parameters: &mut Parame
         2 => Row::InsertAt(first, parameters.subscript(choices), parameters.value()),
         3 => Row::RemoveAt(first, parameters.subscript(choices)),
         4 => Row::Append(first, parameters.inner(choices, joined)),
-        5 => Row::SplitOff(first, parameters.subscript(choices), parameters.inner(choices, !joined)),
+        5 => Row::SplitOff(
+            first,
+            parameters.subscript(choices),
+            parameters.inner(choices, !joined),
+        ),
         6 => Row::Clear(first),
-        7 => Row::Swap(parameters.inner(choices, false), parameters.inner(choices, false)),
+        7 => Row::Swap(
+            parameters.inner(choices, false),
+            parameters.inner(choices, false),
+        ),
         8 => Row::AppendRows(choices.below(2)),
         9 => Row::SplitRows(choices.below(2), parameters.subscript(choices)),
         10 => Row::Pass(choices.below(2)),
@@ -126,24 +140,66 @@ fn text(rows: &[Row]) -> String {
                 return first;
             };
             let name = format!("{role}{position}");
-            let _ = writeln!(body, "  let {name} = if flag {{\n    give {first};\n  }} else {{\n    give {};\n  }}", place(other));
+            let _ = writeln!(
+                body,
+                "  let {name} = if flag {{\n    give {first};\n  }} else {{\n    give {};\n  }}",
+                place(other)
+            );
             name
         };
         let call = match *row {
-            Row::PlaceBack(window, value) => format!("place_back(window: {}, value: q{value})", named(window, "to")),
-            Row::TakeBack(window) => format!("let gone{position} = take_back(window: {})", named(window, "to")),
-            Row::PlaceFront(window, value) => format!("place_front(window: {}, value: q{value})", named(window, "to")),
-            Row::TakeFront(window) => format!("let gone{position} = take_front(window: {})", named(window, "to")),
-            Row::InsertAt(window, at, value) => format!("insert_at(window: {}, index: x{at}, value: q{value})", named(window, "to")),
-            Row::RemoveAt(window, at) => format!("let gone{position} = remove_at(window: {}, index: x{at})", named(window, "to")),
-            Row::Append(to, from) => format!("append(destination: {}, source: {})", named(to, "to"), named(from, "from")),
+            Row::PlaceBack(window, value) => format!(
+                "place_back(window: {}, value: q{value})",
+                named(window, "to")
+            ),
+            Row::TakeBack(window) => format!(
+                "let gone{position} = take_back(window: {})",
+                named(window, "to")
+            ),
+            Row::PlaceFront(window, value) => format!(
+                "place_front(window: {}, value: q{value})",
+                named(window, "to")
+            ),
+            Row::TakeFront(window) => format!(
+                "let gone{position} = take_front(window: {})",
+                named(window, "to")
+            ),
+            Row::InsertAt(window, at, value) => format!(
+                "insert_at(window: {}, index: x{at}, value: q{value})",
+                named(window, "to")
+            ),
+            Row::RemoveAt(window, at) => format!(
+                "let gone{position} = remove_at(window: {}, index: x{at})",
+                named(window, "to")
+            ),
+            Row::Append(to, from) => format!(
+                "append(destination: {}, source: {})",
+                named(to, "to"),
+                named(from, "from")
+            ),
             Row::SplitOff(from, at, to) => {
-                format!("split_off(source: {}, index: x{at}, destination: {})", named(from, "from"), named(to, "to"))
+                format!(
+                    "split_off(source: {}, index: x{at}, destination: {})",
+                    named(from, "from"),
+                    named(to, "to")
+                )
             }
             Row::Clear(window) => format!("clear(window: {})", named(window, "to")),
-            Row::Swap(first, second) => format!("swap(first: {}, second: {})", named(first, "to"), named(second, "from")),
-            Row::AppendRows(to) => format!("append(destination: {}, source: {})", OUTER[to], OUTER[1 - to]),
-            Row::SplitRows(from, at) => format!("split_off(source: {}, index: x{at}, destination: {})", OUTER[from], OUTER[1 - from]),
+            Row::Swap(first, second) => format!(
+                "swap(first: {}, second: {})",
+                named(first, "to"),
+                named(second, "from")
+            ),
+            Row::AppendRows(to) => format!(
+                "append(destination: {}, source: {})",
+                OUTER[to],
+                OUTER[1 - to]
+            ),
+            Row::SplitRows(from, at) => format!(
+                "split_off(source: {}, index: x{at}, destination: {})",
+                OUTER[from],
+                OUTER[1 - from]
+            ),
             Row::Pass(from) => format!(
                 "let row{position} = take_back(window: {});\n  place_back(window: {}, value: move row{position})",
                 OUTER[from],
@@ -173,13 +229,19 @@ fn written(rows: &[Row]) -> [bool; 2] {
             | Row::InsertAt(window, ..)
             | Row::RemoveAt(window, _)
             | Row::Clear(window) => inner(window),
-            Row::Append(first, second) | Row::SplitOff(first, _, second) | Row::Swap(first, second) => {
+            Row::Append(first, second)
+            | Row::SplitOff(first, _, second)
+            | Row::Swap(first, second) => {
                 inner(first);
                 inner(second);
             }
             Row::AppendRows(_) | Row::SplitRows(..) | Row::Pass(_) => {
                 for outer in 0..2 {
-                    inner(Inner { outer, at: 0, other: None });
+                    inner(Inner {
+                        outer,
+                        at: 0,
+                        other: None,
+                    });
                 }
             }
         }
@@ -200,13 +262,17 @@ fn run(mut model: Model, rows: &[Row], x: &[usize], flag: bool) -> Option<Model>
                 _ => (inner.outer, inner.at),
             };
             // Both arms form their references only to windows that are there.
-            let formed = inner.other.is_none_or(|(outer, at)| x[at] < model[outer].len()) && x[inner.at] < model[inner.outer].len();
+            let formed = inner
+                .other
+                .is_none_or(|(outer, at)| x[at] < model[outer].len())
+                && x[inner.at] < model[inner.outer].len();
             formed.then_some((outer, x[at]))
         };
         match *row {
             Row::PlaceBack(window, value) => {
                 let (outer, at) = place(&model, window)?;
-                (model[outer][at].len() < CAPACITY).then(|| model[outer][at].push(Element::Placed(value)))?;
+                (model[outer][at].len() < CAPACITY)
+                    .then(|| model[outer][at].push(Element::Placed(value)))?;
             }
             Row::TakeBack(window) => {
                 let (outer, at) = place(&model, window)?;
@@ -214,7 +280,8 @@ fn run(mut model: Model, rows: &[Row], x: &[usize], flag: bool) -> Option<Model>
             }
             Row::PlaceFront(window, value) => {
                 let (outer, at) = place(&model, window)?;
-                (model[outer][at].len() < CAPACITY).then(|| model[outer][at].insert(0, Element::Placed(value)))?;
+                (model[outer][at].len() < CAPACITY)
+                    .then(|| model[outer][at].insert(0, Element::Placed(value)))?;
             }
             Row::TakeFront(window) => {
                 let (outer, at) = place(&model, window)?;
@@ -223,7 +290,8 @@ fn run(mut model: Model, rows: &[Row], x: &[usize], flag: bool) -> Option<Model>
             Row::InsertAt(window, index, value) => {
                 let (outer, at) = place(&model, window)?;
                 let window = &mut model[outer][at];
-                (x[index] <= window.len() && window.len() < CAPACITY).then(|| window.insert(x[index], Element::Placed(value)))?;
+                (x[index] <= window.len() && window.len() < CAPACITY)
+                    .then(|| window.insert(x[index], Element::Placed(value)))?;
             }
             Row::RemoveAt(window, index) => {
                 let (outer, at) = place(&model, window)?;
@@ -231,7 +299,11 @@ fn run(mut model: Model, rows: &[Row], x: &[usize], flag: bool) -> Option<Model>
             }
             Row::Append(to, from) | Row::SplitOff(from, _, to) => {
                 let (to, from) = (place(&model, to)?, place(&model, from)?);
-                let index = if let Row::SplitOff(_, index, _) = *row { x[index] } else { 0 };
+                let index = if let Row::SplitOff(_, index, _) = *row {
+                    x[index]
+                } else {
+                    0
+                };
                 let held = model[from.0][from.1].len();
                 if to == from || index > held || held - index > CAPACITY - model[to.0][to.1].len() {
                     return None;
@@ -249,7 +321,8 @@ fn run(mut model: Model, rows: &[Row], x: &[usize], flag: bool) -> Option<Model>
                 if first == second {
                     model[first.0][first.1] = held;
                 } else {
-                    model[first.0][first.1] = std::mem::replace(&mut model[second.0][second.1], held);
+                    model[first.0][first.1] =
+                        std::mem::replace(&mut model[second.0][second.1], held);
                 }
             }
             Row::AppendRows(to) => {
@@ -291,7 +364,11 @@ impl Reader<'_, '_> {
     fn settled(&mut self, mut value: ValueId) -> Option<ValueId> {
         loop {
             value = match self.state.node(value).clone() {
-                Node::Cond { conditions, then, otherwise } => {
+                Node::Cond {
+                    conditions,
+                    then,
+                    otherwise,
+                } => {
                     if self.all(&conditions)? {
                         then
                     } else {
@@ -311,11 +388,18 @@ impl Reader<'_, '_> {
         for condition in conditions {
             let holds = match *condition {
                 Condition::Taken { arm, .. } => Some(arm == self.arm),
-                Condition::Equal(left, right) => self.number(left).zip(self.number(right)).map(|(left, right)| left == right),
-                Condition::Less(left, right) => self.number(left).zip(self.number(right)).map(|(left, right)| left < right),
-                Condition::AtOrPast { index, length } => {
-                    self.number(index).zip(self.number(length)).map(|(index, length)| index >= length)
-                }
+                Condition::Equal(left, right) => self
+                    .number(left)
+                    .zip(self.number(right))
+                    .map(|(left, right)| left == right),
+                Condition::Less(left, right) => self
+                    .number(left)
+                    .zip(self.number(right))
+                    .map(|(left, right)| left < right),
+                Condition::AtOrPast { index, length } => self
+                    .number(index)
+                    .zip(self.number(length))
+                    .map(|(index, length)| index >= length),
                 ref other => panic!("no range is read: {other:?}"),
             };
             match holds {
@@ -355,7 +439,9 @@ impl Reader<'_, '_> {
             Node::Entry { root, path } => {
                 let outer = self.outer.iter().position(|known| *known == root)?;
                 match path.as_slice() {
-                    [Step::Measure(CheckedMeasure::Length)] => i128::try_from(self.lengths[outer].len()).ok(),
+                    [Step::Measure(CheckedMeasure::Length)] => {
+                        i128::try_from(self.lengths[outer].len()).ok()
+                    }
                     [Step::Index(at), Step::Measure(CheckedMeasure::Length)] => {
                         let at = usize::try_from(self.number(*at)?).ok()?;
                         self.lengths[outer].get(at).copied()
@@ -379,7 +465,11 @@ impl Reader<'_, '_> {
         let [Step::Index(at), Step::Index(slot)] = path.as_slice() else {
             return None;
         };
-        Some(Element::Entry(outer, self.number(*at)?, self.number(*slot)?))
+        Some(Element::Entry(
+            outer,
+            self.number(*at)?,
+            self.number(*slot)?,
+        ))
     }
 }
 
@@ -404,9 +494,16 @@ struct Assignment {
 /// Up to `wanted` assignments under which every requirement of `rows` holds;
 /// none where no small one does, as where a row needs an element of a window
 /// the one before it empties.
-fn assignments(rows: &[Row], subscripts: usize, choices: &mut Choices, wanted: usize) -> Vec<Assignment> {
+fn assignments(
+    rows: &[Row],
+    subscripts: usize,
+    choices: &mut Choices,
+    wanted: usize,
+) -> Vec<Assignment> {
     let drawn = (0..4000).filter_map(|_| {
-        let x = (0..subscripts).map(|_| choices.below(4)).collect::<Vec<_>>();
+        let x = (0..subscripts)
+            .map(|_| choices.below(4))
+            .collect::<Vec<_>>();
         let flag = choices.below(2) == 0;
         let lengths = [0, 1].map(|_| {
             let count = choices.below(4) + 1;
@@ -416,18 +513,36 @@ fn assignments(rows: &[Row], subscripts: usize, choices: &mut Choices, wanted: u
             lengths[outer]
                 .iter()
                 .enumerate()
-                .map(|(at, length)| (0..*length).map(|slot| Element::Entry(outer, signed(at), signed(slot))).collect())
+                .map(|(at, length)| {
+                    (0..*length)
+                        .map(|slot| Element::Entry(outer, signed(at), signed(slot)))
+                        .collect()
+                })
                 .collect()
         });
         let last = run(start, rows, &x, flag)?;
-        Some(Assignment { x, flag, lengths, last })
+        Some(Assignment {
+            x,
+            flag,
+            lengths,
+            last,
+        })
     });
     drawn.take(wanted).collect()
 }
 
 /// Compares every read of the end of `rows` at each of `assignments`.
-fn compared(rows: &[Row], parameters: &Parameters, ring: bool, assignments: &[Assignment]) -> Compared {
-    let inner = if ring { "Ring<u64, 8>" } else { "Slots<u64, 8>" };
+fn compared(
+    rows: &[Row],
+    parameters: &Parameters,
+    ring: bool,
+    assignments: &[Assignment],
+) -> Compared {
+    let inner = if ring {
+        "Ring<u64, 8>"
+    } else {
+        "Slots<u64, 8>"
+    };
     let mut head = String::new();
     for at in 0..parameters.subscripts {
         let _ = write!(head, ", x{at}: u64");
@@ -435,76 +550,159 @@ fn compared(rows: &[Row], parameters: &Parameters, ring: bool, assignments: &[As
     for value in 0..parameters.placed {
         let _ = write!(head, ", q{value}: u64");
     }
-    let effects = OUTER.iter().zip(written(rows)).filter(|(_, written)| *written).map(|(name, _)| format!("writes({name})")).collect::<Vec<_>>().join(", ");
+    let effects = OUTER
+        .iter()
+        .zip(written(rows))
+        .filter(|(_, written)| *written)
+        .map(|(name, _)| format!("writes({name})"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let body = text(rows);
-    let items = format!("fn turn(a: &Slots<{inner}, 8>, b: &Slots<{inner}, 8>, flag: Bool, r: u64, k: u64{head}) -> result: u64 {effects} {{\n{body}  return k;\n}}\n");
+    let items = format!(
+        "fn turn(a: &Slots<{inner}, 8>, b: &Slots<{inner}, 8>, flag: Bool, r: u64, k: u64{head}) -> result: u64 {effects} {{\n{body}  return k;\n}}\n"
+    );
     let mut found = Compared::default();
     with_state_of(&items, "turn", |kept, state| {
         let outer = OUTER.map(|name| root(&kept.form, storage(parameter(&kept.function, name))));
         let end = return_point(&kept.form);
         let named = |state: &mut State<'_>, name: String| parameter_value(kept, state, &name);
         let [r, k] = ["r", "k"].map(|name| named(state, name.to_owned()));
-        let subscripts = (0..parameters.subscripts).map(|at| named(state, format!("x{at}"))).collect::<Vec<_>>();
-        let placed = (0..parameters.placed).map(|at| named(state, format!("q{at}"))).collect::<Vec<_>>();
-        let mut read = |root, path: &[Step]| state.value_at(end, root, path).expect("a value").expect("the root holds a value");
+        let subscripts = (0..parameters.subscripts)
+            .map(|at| named(state, format!("x{at}")))
+            .collect::<Vec<_>>();
+        let placed = (0..parameters.placed)
+            .map(|at| named(state, format!("q{at}")))
+            .collect::<Vec<_>>();
+        let mut read = |root, path: &[Step]| {
+            state
+                .value_at(end, root, path)
+                .expect("a value")
+                .expect("the root holds a value")
+        };
         let length = Step::Measure(CheckedMeasure::Length);
         // Each window is read at a subscript of its own and at each one the
         // calls used.
-        let rows_read = std::iter::once(r).chain(subscripts.iter().copied()).collect::<Vec<_>>();
+        let rows_read = std::iter::once(r)
+            .chain(subscripts.iter().copied())
+            .collect::<Vec<_>>();
         let reads = outer.map(|root| {
-            let inner = rows_read.iter().map(|at| (read(root, &[Step::Index(*at), length]), read(root, &[Step::Index(*at), Step::Index(k)]))).collect::<Vec<_>>();
+            let inner = rows_read
+                .iter()
+                .map(|at| {
+                    (
+                        read(root, &[Step::Index(*at), length]),
+                        read(root, &[Step::Index(*at), Step::Index(k)]),
+                    )
+                })
+                .collect::<Vec<_>>();
             (read(root, &[length]), inner)
         });
         assert_eq!(state.validate(), Ok(()), "{body}");
         let state = &*state;
         let mut said: [Compared; 2] = Default::default();
-        for Assignment { x, flag, lengths, last } in assignments {
+        for Assignment {
+            x,
+            flag,
+            lengths,
+            last,
+        } in assignments
+        {
             for (which, said) in said.iter_mut().enumerate() {
                 let arm = usize::from(*flag) ^ which;
-                let mut compare = |numbers: &[(ValueId, i128)], what: String, value: ValueId, expected: Result<usize, Element>| {
-                    let mut reader = Reader {
-                        state,
-                        outer,
-                        numbers,
-                        placed: &placed,
-                        lengths: [0, 1].map(|outer: usize| lengths[outer].iter().map(|length| signed(*length)).collect()),
-                        arm,
-                        known: HashMap::new(),
-                    };
-                    let (known, agrees, told) = match expected {
-                        Ok(length) => {
-                            let number = reader.number(value);
-                            (number.is_some(), number == Some(signed(length)), format!("{number:?}, not {length}"))
+                let mut compare =
+                    |numbers: &[(ValueId, i128)],
+                     what: String,
+                     value: ValueId,
+                     expected: Result<usize, Element>| {
+                        let mut reader = Reader {
+                            state,
+                            outer,
+                            numbers,
+                            placed: &placed,
+                            lengths: [0, 1].map(|outer: usize| {
+                                lengths[outer]
+                                    .iter()
+                                    .map(|length| signed(*length))
+                                    .collect()
+                            }),
+                            arm,
+                            known: HashMap::new(),
+                        };
+                        let (known, agrees, told) = match expected {
+                            Ok(length) => {
+                                let number = reader.number(value);
+                                (
+                                    number.is_some(),
+                                    number == Some(signed(length)),
+                                    format!("{number:?}, not {length}"),
+                                )
+                            }
+                            Err(element) => {
+                                let given = reader.element(value);
+                                (
+                                    given.is_some(),
+                                    given == Some(element),
+                                    format!("{given:?}, not {element:?}"),
+                                )
+                            }
+                        };
+                        said.reads += 1;
+                        if !agrees {
+                            let line = format!(
+                                "{what} at x = {x:?}, flag {flag}, lengths {lengths:?}: {told}"
+                            );
+                            let lines = if known {
+                                &mut said.wrong
+                            } else {
+                                &mut said.unknown
+                            };
+                            lines.push(line);
                         }
-                        Err(element) => {
-                            let given = reader.element(value);
-                            (given.is_some(), given == Some(element), format!("{given:?}, not {element:?}"))
-                        }
                     };
-                    said.reads += 1;
-                    if !agrees {
-                        let line = format!("{what} at x = {x:?}, flag {flag}, lengths {lengths:?}: {told}");
-                        let lines = if known { &mut said.wrong } else { &mut said.unknown };
-                        lines.push(line);
-                    }
-                };
-                let mut numbers = subscripts.iter().zip(x).map(|(value, x)| (*value, signed(*x))).collect::<Vec<_>>();
+                let mut numbers = subscripts
+                    .iter()
+                    .zip(x)
+                    .map(|(value, x)| (*value, signed(*x)))
+                    .collect::<Vec<_>>();
                 numbers.extend([(r, 0), (k, 0)]);
                 let (at_r, at_k) = (numbers.len() - 2, numbers.len() - 1);
                 for outer in 0..2 {
-                    compare(&numbers, format!("{}.len", OUTER[outer]), reads[outer].0, Ok(last[outer].len()));
+                    compare(
+                        &numbers,
+                        format!("{}.len", OUTER[outer]),
+                        reads[outer].0,
+                        Ok(last[outer].len()),
+                    );
                     for (position, (measured, element)) in reads[outer].1.iter().enumerate() {
-                        let places = if position == 0 { (0..last[outer].len()).collect() } else { vec![x[position - 1]] };
+                        let places = if position == 0 {
+                            (0..last[outer].len()).collect()
+                        } else {
+                            vec![x[position - 1]]
+                        };
                         for at in places {
                             let Some(window) = last[outer].get(at) else {
                                 continue;
                             };
                             numbers[at_r].1 = signed(at);
-                            let by = if position == 0 { "r".to_owned() } else { format!("x{}", position - 1) };
-                            compare(&numbers, format!("{}[{by} = {at}].len", OUTER[outer]), *measured, Ok(window.len()));
+                            let by = if position == 0 {
+                                "r".to_owned()
+                            } else {
+                                format!("x{}", position - 1)
+                            };
+                            compare(
+                                &numbers,
+                                format!("{}[{by} = {at}].len", OUTER[outer]),
+                                *measured,
+                                Ok(window.len()),
+                            );
                             for (slot, expected) in window.iter().enumerate() {
                                 numbers[at_k].1 = signed(slot);
-                                compare(&numbers, format!("{}[{by} = {at}][{slot}]", OUTER[outer]), *element, Err(*expected));
+                                compare(
+                                    &numbers,
+                                    format!("{}[{by} = {at}][{slot}]", OUTER[outer]),
+                                    *element,
+                                    Err(*expected),
+                                );
                             }
                         }
                     }
@@ -514,7 +712,11 @@ fn compared(rows: &[Row], parameters: &Parameters, ring: bool, assignments: &[As
         // Which arm the flag takes is the graph's to number, one way for
         // every join.
         let [first, second] = said;
-        found = if first.wrong.len() <= second.wrong.len() { first } else { second };
+        found = if first.wrong.len() <= second.wrong.len() {
+            first
+        } else {
+            second
+        };
         for line in found.wrong.iter_mut().chain(&mut found.unknown) {
             let _ = write!(line, "\nafter\n{body}");
         }
@@ -538,7 +740,10 @@ fn rows_in_sequence_leave_what_carrying_them_out_leaves() {
     let mut choices = Choices(2);
     let mut reads = 0;
     let (mut wrong, mut unknown) = (Vec::new(), Vec::new());
-    for (joined, kind) in [false, true].into_iter().flat_map(|joined| (0..KINDS).map(move |kind| (joined, kind))) {
+    for (joined, kind) in [false, true]
+        .into_iter()
+        .flat_map(|joined| (0..KINDS).map(move |kind| (joined, kind)))
+    {
         let ring = kind >= KINDS - 2 || kind % 3 == 0;
         let (rows, parameters, assignments) = std::iter::repeat_with(|| {
             let mut parameters = Parameters::default();
@@ -560,6 +765,16 @@ fn rows_in_sequence_leave_what_carrying_them_out_leaves() {
         unknown.extend(found.unknown.into_iter().take(1));
     }
     eprintln!("{reads} reads compared");
-    assert!(wrong.is_empty(), "{} programs read a wrong value:\n{}", wrong.len(), wrong[..wrong.len().min(4)].join("\n"));
-    assert!(unknown.is_empty(), "{} programs read a value the rows give and the state does not:\n{}", unknown.len(), unknown[..unknown.len().min(4)].join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} programs read a wrong value:\n{}",
+        wrong.len(),
+        wrong[..wrong.len().min(4)].join("\n")
+    );
+    assert!(
+        unknown.is_empty(),
+        "{} programs read a value the rows give and the state does not:\n{}",
+        unknown.len(),
+        unknown[..unknown.len().min(4)].join("\n")
+    );
 }

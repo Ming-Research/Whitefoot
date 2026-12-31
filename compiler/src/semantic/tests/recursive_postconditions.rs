@@ -1,7 +1,7 @@
 //! Same-component induction hypotheses preserve the ordinary call boundary.
 
-use super::postconditions::assert_complete;
 use super::assert_rule_kind;
+use super::postconditions::assert_complete;
 use crate::{SemanticIssueKind, SemanticRule};
 
 const CALLBACK: &str = r#"interface Identity {
@@ -43,7 +43,13 @@ fn main() -> status: std::process::ExitStatus pure {
 fn a_postcondition_an_actual_does_not_establish_is_refused_in_its_recursive_component() {
     let source = CALLBACK.replace("  return value;", "  return 0_i32;");
     assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Postcondition, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Postcondition,
+                ..
+            }
+        )
     });
 }
 
@@ -67,5 +73,4 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_complete(source);
-
 }

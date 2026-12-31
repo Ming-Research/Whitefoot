@@ -278,8 +278,16 @@ mod tests {
             (f64_constant(-129.0), IntegerType::I8, false),
             (f64_constant(f64::NAN), IntegerType::I64, false),
             (f64_constant(f64::INFINITY), IntegerType::U64, false),
-            (f64_constant(9_007_199_254_740_992.0), IntegerType::U64, true),
-            (f64_constant(18_446_744_073_709_551_616.0), IntegerType::U64, false),
+            (
+                f64_constant(9_007_199_254_740_992.0),
+                IntegerType::U64,
+                true,
+            ),
+            (
+                f64_constant(18_446_744_073_709_551_616.0),
+                IntegerType::U64,
+                false,
+            ),
             (f32_constant(2.0), IntegerType::U8, true),
             (f32_constant(0.5), IntegerType::U8, false),
         ] {
