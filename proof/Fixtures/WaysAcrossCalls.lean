@@ -41,9 +41,8 @@ def selects (x : String) (t : Ty) (q : Place) :=
 #guard !selects "part" .u64 part && !selects "total" (.option .u64) total
 #guard (σ.element (MT.owned mapTy)).isNone
 
-theorem led :
+theorem ledIn (s : Store) :
     let T := fun _ : Root => some (MT.owned tableTy)
-    let s : Store := { roots := start.roots }
     PlaceLed σ T s part (MT.owned (.option .u64)) ∧ PlaceLed σ T s total (MT.owned .u64) := by
   have entry : σ.entry (MT.owned mapTy) = some (MT.owned (.option .u64)) := rfl
   have first : σ.field (MT.owned tableTy) "entries" = some (0, MT.owned mapTy) := rfl
@@ -51,6 +50,12 @@ theorem led :
   exact ⟨⟨_, rfl, .cons [0] [Layout.slots, 3] _ _ (.field _ _ _ first)
     (.cons [Layout.slots, 3] [] _ _ (.entry 3 _ entry) (.nil _ _))⟩,
     ⟨_, rfl, .cons [1] [] _ _ (.field _ _ _ second) (.nil _ _)⟩⟩
+
+theorem led :
+    let T := fun _ : Root => some (MT.owned tableTy)
+    let s : Store := { roots := start.roots }
+    PlaceLed σ T s part (MT.owned (.option .u64)) ∧ PlaceLed σ T s total (MT.owned .u64) :=
+  ledIn { roots := start.roots }
 
 -- The descriptor words a read can name, including the length of selected entries.
 def wordAt (t : Ty) (p : Path) : Bool := σ.word (MT.owned t) p
@@ -155,6 +160,36 @@ def live (h : Held) (events : List Event) : Bool :=
   refValid (#[⟨[], .refBind r (h.targets.getD []) h.support, [], false⟩] ++ events.toArray) r
 
 def write (p : Place) : Event := ⟨[], .access { kind := .write, place := p }, [], true⟩
+
+-- Insertion and removal write the same Option slot [PRE-1, REF-2].
+-- The payload reference is formed only after insertion.
+private def writeEntry (s : Store) (v : Owned) : Option (Store × Event) := do
+  let row : Row Unit := .write part (.owned v) (.finish (.goto ()))
+  let .ok next es _ := execRow {} row s [] | none
+  let [a] := RowEvent.accesses es | none
+  guard (a.kind == .write && a.place == part)
+  return (next, ⟨[], .access a, [], true⟩)
+
+private def entryAt (s : Store) (v : Owned) (history : List Event) : Bool :=
+  live (.ref part) history &&
+    (ownedAt s (lent "t")).any (fun t =>
+      decide (typeAtPath input.cells tableTy t part.path = some (.option .u64))) &&
+    (ownedAt s part).any fun w => w == v && σ.typed w (MT.owned (.option .u64))
+
+private def entryChanges : Option (Bool × Bool) := do
+  let absent := Owned.agg false 0 .nil
+  let present := Owned.agg false 1 (.full (u 5) .nil)
+  let payload := part.below [0]
+  let s : Store := { roots := [((lent "t").root, .owned (strct [Owned.emptyMap 0, u 1]))], acts := [([], 0)] }
+  guard (entryAt s absent [])
+  let (t, insert) ← writeEntry s present
+  guard (entryAt t present [insert] && ownedAt t payload == some (u 5) && live (.ref payload) [])
+  let (after, remove) ← writeEntry t absent
+  guard (ownedAt after payload).isNone
+  return (entryAt after absent [insert, remove], live (.ref payload) [remove])
+
+#guard entryChanges.map Prod.fst == some true
+#guard entryChanges.map Prod.snd == some false
 
 -- The host writes a whole typed value at a place, or replaces its ancestor.
 -- The latter changes the tag and must end the payload reference [HOST-3].

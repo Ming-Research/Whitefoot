@@ -16,6 +16,78 @@ section Facts
 
 variable {σ : StateSetting}
 
+/-- The selector and element subscript both come from the same cell. -/
+theorem descriptor_cells {storage : Tree → Option SelectorCells} {p : Tree} {d : DescriptorBorrow}
+    (found : descriptorBorrow? storage p = some d) :
+    ∃ c, storage d.base = some c ∧ d.sub = c.sub ∧
+      (match d.selector with
+      | .segment | .all => c.segmented = true
+      | .page size => c.pageSize = size ∧ 0 < size) := by
+  unfold descriptorBorrow? at found
+  obtain ⟨s,_,found⟩ := Option.bind_eq_some_iff.mp found
+  dsimp only at found
+  split at found
+  · obtain ⟨_,_,found⟩ := Option.bind_eq_some_iff.mp found
+    obtain ⟨t,cell,found⟩ := Option.bind_eq_some_iff.mp found
+    obtain ⟨_,seg,eq⟩ := Option.bind_eq_some_iff.mp found
+    cases eq
+    exact ⟨t,cell,rfl,by unfold guard at seg; split at seg <;> first | assumption | cases seg⟩
+  · obtain ⟨_,_,found⟩ := Option.bind_eq_some_iff.mp found
+    split at found
+    · rename_i t filtered
+      obtain ⟨cell,seg⟩ := Option.filter_eq_some_iff.mp filtered
+      cases found
+      exact ⟨t,cell,rfl,seg⟩
+    · obtain ⟨pages,_,found⟩ := Option.bind_eq_some_iff.mp found
+      try dsimp only at found
+      split at found <;> try contradiction
+      obtain ⟨_,_,found⟩ := Option.bind_eq_some_iff.mp found
+      obtain ⟨t,cell,found⟩ := Option.bind_eq_some_iff.mp found
+      obtain ⟨_,pos,eq⟩ := Option.bind_eq_some_iff.mp found
+      cases eq
+      exact ⟨t,cell,rfl,rfl,by unfold guard at pos; split at pos <;> first | assumption | cases pos⟩
+  · contradiction
+
+/-- The mapping used for every slot of a captured range is the one
+the setting uses. A page also has exactly the setting's page size. -/
+theorem DescriptorCellsRead.agree {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    (reads : DescriptorCellsRead src prm sp) {f : SourceFn} (hf : f ∈ src.fns)
+    {x : SPos × Tree} (mem : x ∈ typedExprs f) {p : Tree} {d : DescriptorBorrow}
+    (borrow : borrowedOutright x.2 = some p) (desc : descriptorBorrow? (prm.storage src) p = some d) :
+    ∃ t tc, sp.exprTy f x.1 (placeExpr d.base) = some t ∧ σ.rangeCells = some tc ∧
+      d.sub = tc.subscript t ∧
+      (match d.selector with
+      | .segment | .all => tc.segmented t = true
+      | .page size => tc.pageSize t = size ∧ 0 < size) := by
+  obtain ⟨t,tc,base,cells,storage,_⟩ := reads f hf x mem p d borrow desc
+  obtain ⟨c,hit,sub,kind⟩ := descriptor_cells desc
+  cases hit.symm.trans storage
+  exact ⟨t,tc,base,cells,sub,kind⟩
+
+/-- The final segment step satisfies the ordinary path requirements
+without postulating a physical slot at the segment number. -/
+theorem DescriptorCellsRead.segment_step {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    (reads : DescriptorCellsRead src prm sp) {f : SourceFn} (hf : f ∈ src.fns)
+    {x : SPos × Tree} (mem : x ∈ typedExprs f) {p s : Tree} {d : DescriptorBorrow}
+    (borrow : borrowedOutright x.2 = some p) (desc : descriptorBorrow? (prm.storage src) p = some d)
+    (segment : d.selector = .segment) (last : p.kids.getLast? = some s)
+    {o c : Tok} {ak : List Tree} (kids : s.kids = [.leaf o, .node "atom" ak, .leaf c])
+    (key : prm.key src s = none) {t : σ.Ty} (plain : pageStep σ t s = false) :
+    StepsSelect prm src σ t [s] := by
+  obtain ⟨_,_,_,_,_,noSlot⟩ := reads f hf x mem p d borrow desc
+  have none_ := noSlot segment
+  rw [last,Option.bind_some] at none_
+  rw [stepsSelect_cons plain]
+  refine ⟨?_,fun _ => by rw [StepsSelect]; trivial,fun _ neq => absurd rfl neq⟩
+  simp [StepSelects,kids,SubscriptSelects,KeySelects,none_,key]
+
+theorem noDescriptors {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
+    (empty : ∀ p, prm.storage src p = none) : DescriptorCellsRead src prm sp := by
+  intro _ _ _ _ _ _ _ found
+  obtain ⟨_,hit,_⟩ := descriptor_cells found
+  rw [empty] at hit
+  contradiction
+
 /-- Whether each step of a place is a subscript of a type that `subscripted`
 holds of, and none selects a page. -/
 def stepsRead (σ : StateSetting) (subscripted : σ.Ty → Bool) : σ.Ty → List Tree → Bool
@@ -66,6 +138,7 @@ structure PlaceFacts (src : Source) (prm : RowParams) (rootTy : SourceFn → Str
 
 /-- Each step the kernel decides selects one place in both. -/
 theorem stepsSelect_of_read {src : Source} {prm : RowParams} {subscripted : σ.Ty → Bool}
+    (keys : ∀ s, prm.key src s = none)
     (fields : ∀ s, prm.step src s = none) (measures : ∀ s, prm.measure src s = none)
     (slots : ∀ t s sub, subscripted t = true → prm.subscript src s = some sub → SlotSelects σ t sub) :
     ∀ (steps : List Tree) (t : σ.Ty), stepsRead σ subscripted t steps = true → StepsSelect prm src σ t steps
@@ -92,7 +165,7 @@ theorem stepsSelect_of_read {src : Source} {prm : RowParams} {subscripted : σ.T
       · intro i hi
         rw [fields] at hi
         exact absurd hi (by simp)
-      · intro sub hsub
+      · refine ⟨fun sub hsub => ?_, fun k hk => by rw [keys] at hk; cases hk⟩
         rw [ite_eq_right (by rw [range]; decide)]
         exact slots t s sub known hsub
       · trivial
@@ -111,10 +184,11 @@ theorem stepsSelect_of_read {src : Source} {prm : RowParams} {subscripted : σ.T
             | some u => stepsRead σ subscripted u rest
             | none => false) = true := h
           rw [hu] at h'
-          exact ⟨u, rfl, stepsSelect_of_read fields measures slots rest u h'⟩
+          exact ⟨u, reachTy_of_path hu, stepsSelect_of_read keys fields measures slots rest u h'⟩
 
 /-- A place the kernel decides selects one place in both. -/
 theorem placeSelects_of_read {src : Source} {prm : RowParams} {subscripted : σ.Ty → Bool}
+    (keys : ∀ s, prm.key src s = none)
     (fields : ∀ s, prm.step src s = none) (measures : ∀ s, prm.measure src s = none)
     (slots : ∀ t s sub, subscripted t = true → prm.subscript src s = some sub → SlotSelects σ t sub)
     {f : SourceFn} {rootTy : String → Option σ.Ty} {pos : SPos} {p : Tree}
@@ -127,12 +201,13 @@ theorem placeSelects_of_read {src : Source} {prm : RowParams} {subscripted : σ.
     | none => false) = true := h
   cases ht : baseTy σ rootTy b held with
   | none => rw [ht] at h'; exact Bool.noConfusion h'
-  | some t => rw [ht] at h'; exact ⟨t, rfl, stepsSelect_of_read fields measures slots steps t h'⟩
+  | some t => rw [ht] at h'; exact ⟨t, rfl, stepsSelect_of_read keys fields measures slots steps t h'⟩
 
 /-- A program that constructs, matches and destructures no value and propagates
 nothing asks of its places alone. -/
 theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
-    {rootTy : SourceFn → String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty} (pages : PageTypes pageTy)
+    {rootTy : SourceFn → String → Option σ.Ty} {pageTy : σ.Ty → Option σ.Ty} (keys : ∀ s, prm.key src s = none)
+    (pages : PageTypes pageTy)
     (types : ∀ f ∈ src.fns, AllGiven (typeEquations prm sp src f (rootTy f) pageTy))
     (places : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f (rootTy f) x.1 p)
     (measures : ∀ s how, prm.measure src s = some how → prm.step src s = none)
@@ -141,9 +216,21 @@ theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateP
       (armsOf x.2).isEmpty && !hasNode x.2.stmt.kids "fieldbind_list" && (propagated? x.2.stmt).isNone) = true)
     (single : (src.fns.all fun f => decide (f.results.length = 1)) = true)
     (releases : ReleasesEach prm)
-    (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none) :
+    (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none)
+    (cells : ∀ s t : Tree, prm.subscript src s = prm.subscript src t)
+    (descriptors : DescriptorCellsRead src prm sp) :
     PlacesRead src prm sp where
   places f hf := ⟨rootTy f, pageTy, pages, types f hf, places f hf⟩
+  descriptors := descriptors
+  heldCells _ _ _ _ _ _ _ _ := cells _ _
+  keys := by
+    intro f hf x hx p hp s hs o a more k hk key
+    rw [keys] at key
+    cases key
+  sets := by
+    intro f hf x hx p hp above s next rest hk
+    rw [keys]
+    exact fun h => by cases h
   measures := measures
   constructions := by
     intro f hf x hx ck tag names t hk hr
@@ -158,6 +245,16 @@ theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateP
     rw [made] at h
     exact absurd h (by decide)
   arms := by
+    intro f hf x hx arm ha
+    have h := List.all_eq_true.mp (List.all_eq_true.mp noParts f hf) x hx
+    have none_ := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
+    rw [List.isEmpty_iff.mp none_] at ha
+    exact absurd ha List.not_mem_nil
+  matched := by
+    intro f hf x hx some_
+    have h := List.all_eq_true.mp (List.all_eq_true.mp noParts f hf) x hx
+    exact absurd (List.isEmpty_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1) some_
+  integers := by
     intro f hf x hx arm ha
     have h := List.all_eq_true.mp (List.all_eq_true.mp noParts f hf) x hx
     have none_ := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h).1).1
@@ -186,18 +283,21 @@ theorem PlacesRead.of_places {src : Source} {prm : RowParams} {sp : SourceStateP
 every step and type, make them select the same places. -/
 theorem PlacesRead.of_facts {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
     {rootTy : SourceFn → String → Option σ.Ty} {subscripted : σ.Ty → Bool} (facts : PlaceFacts src prm rootTy subscripted)
+    (keys : ∀ s, prm.key src s = none)
     (types : ∀ f ∈ src.fns, AllGiven (typeEquations prm sp src f (rootTy f) fun _ => none))
     (fields : ∀ s, prm.step src s = none) (measures : ∀ s, prm.measure src s = none)
     (slots : ∀ t s sub, subscripted t = true → prm.subscript src s = some sub → SlotSelects σ t sub)
     (releases : ReleasesEach prm)
-    (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none) :
+    (remains : ∀ (pt : SourcePt) (act : ActId) (ended : List String), prm.remaining pt act ended = none)
+    (cells : ∀ s t : Tree, prm.subscript src s = prm.subscript src t)
+    (descriptors : DescriptorCellsRead src prm sp) :
     PlacesRead src prm sp := by
-  refine PlacesRead.of_places PageTypes.none types (fun f hf x hx p hp => ?_)
-    (fun s _ _ => fields s) facts.noConstruction facts.noParts facts.single releases remains
+  refine PlacesRead.of_places keys PageTypes.none types (fun f hf x hx p hp => ?_)
+    (fun s _ _ => fields s) facts.noConstruction facts.noParts facts.single releases remains cells descriptors
   have h := List.all_eq_true.mp (List.all_eq_true.mp facts.places f hf) x hx
   unfold exprPlaceRead at h
   rw [hp] at h
-  exact placeSelects_of_read fields measures slots h
+  exact placeSelects_of_read keys fields measures slots h
 
 end Facts
 
@@ -214,9 +314,10 @@ theorem firstCasePlaceFacts :
 /-- The first case's rows and its setting select the same places. -/
 theorem firstCasePlaces_read :
     PlacesRead firstCaseSource firstCaseParams (stateParamsOf firstCaseParams firstCaseSource) := by
-  refine PlacesRead.of_facts firstCasePlaceFacts
+  refine PlacesRead.of_facts firstCasePlaceFacts (fun _ => rfl)
     (fun f hf => gives_of_givesB (List.all_eq_true.mp firstCaseTypingFacts.expressions f hf))
-    (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ h => ?_) (fun pt => ?_) (fun _ _ _ => rfl)
+    (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ h => ?_) (fun pt => ?_) (fun _ _ _ => rfl) (fun _ _ => rfl)
+    (noDescriptors (fun _ => rfl))
   · have h' : (none : Option Subscript) = some _ := h
     exact absurd h' (by simp)
   · refine ⟨fun b => (firstCaseLive.find? (·.1 == (pt.fn, b))).map fun e => releaseWalk firstCaseCells e.2,
@@ -264,9 +365,10 @@ theorem secondCase_slots {t : MT} (array : (arrayOf? t).isSome = true) :
 /-- The second case's rows and its setting select the same places. -/
 theorem secondCasePlaces_read :
     PlacesRead secondCaseSource secondCaseParams (secondCaseStateParams secondCaseSource) := by
-  refine PlacesRead.of_facts secondCasePlaceFacts
+  refine PlacesRead.of_facts secondCasePlaceFacts (fun _ => rfl)
     (fun f hf => gives_of_givesB (List.all_eq_true.mp secondCaseTypingFacts.expressions f hf))
-    (fun _ => rfl) (fun _ => rfl) (fun t _ sub array h => ?_) (fun pt => ?_) (fun _ _ _ => rfl)
+    (fun _ => rfl) (fun _ => rfl) (fun t _ sub array h => ?_) (fun pt => ?_) (fun _ _ _ => rfl) (fun _ _ => rfl)
+    (noDescriptors (fun _ => rfl))
   · have h' : some directSubscript = some sub := h
     cases h'
     exact secondCase_slots array

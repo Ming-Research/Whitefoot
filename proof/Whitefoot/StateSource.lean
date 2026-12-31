@@ -145,7 +145,9 @@ reference binding whose referent root the code knows, with that root, and
 the place each refers to where the code knows it; the
 type of a literal's value; the type of an expression there; and, for a place
 that ends in a measure, the base it is taken of and how it is read
-(`measured?`) [MSR-1]. -/
+(`measured?`) [MSR-1]; how a subscript selects of a map (`RowParams.key`)
+[OP-4]; and whether a root is a reference binding whose referent the source fixes
+(`knownReference`). -/
 structure ActReads (σ : StateSetting) where
   names : List (String × String)
   referent : String → Option String := fun _ => none
@@ -153,6 +155,9 @@ structure ActReads (σ : StateSetting) where
   litTy : Owned → Option σ.Ty
   exprTy : Tree → Option σ.Ty
   measure : Tree → Option (Tree × MeasureRead) := fun _ => none
+  key : Tree → Option KeyOffset := fun _ => none
+  storage : Tree → Option SelectorCells := fun _ => none
+  fixed : String → Bool := fun _ => false
 
 /-- A place as acts reach it: its root, the path below the root, and the
 name of the reference value it is reached through, where its first step
@@ -260,11 +265,66 @@ def wildPath (steps : List Tree) : Option SPath :=
 reference to the place or to the run of elements it ends in. -/
 def borrowOf (p : Tree) : Tree := .node "expr" [.node "atom" [.node "borrow_expr" [wordLeaf "&", p]]]
 
+/-- The acts that select the entries of the map at `p` by the key set at `q`, a
+reference value named `name` of the type of the borrow `e`, once the acts `as`
+and `bs` have evaluated the two places: a reference to the map, a reference to
+the set, the number of keys the set holds, read once, and the selection
+[OP-4, PRE-1]. `m` and `set` are the places' trees, whose borrows give the
+references' types. No name of the source stands for the two references. A set
+is no reference binding, which cannot be borrowed itself [REF-1]. -/
+def selectingActs {σ : StateSetting} (rd : ActReads σ) (name : String) (m set e : Tree)
+    (as : List (Act σ)) (p : PlaceAt) (bs : List (Act σ)) (q : PlaceAt) : Option (List (Act σ)) := do
+  guard !(q.through.isNone && q.root.any rd.fixed)
+  let map ← p.forming (name ++ " map") (← rd.exprTy (borrowOf m))
+  let keys ← q.forming (name ++ " set") (← rd.exprTy (borrowOf set))
+  let ty ← rd.exprTy e
+  return as ++ [map] ++ (bs ++ [keys]) ++ [.measureThrough (name ++ " count") (name ++ " set") [] "len",
+    .entries name (name ++ " length") (name ++ " map") (name ++ " set") ty (.name (name ++ " count"))]
+
+/-- The entries length takes precedence, as in the machine reader. -/
+def ActReads.descriptorFor {σ : StateSetting} (rd : ActReads σ) (p : Tree) : Option DescriptorBorrow :=
+  match rd.measure p with
+  | some (_, .entries) => none
+  | _ => descriptorBorrow? rd.storage p
+
+/-- The place walk already evaluated the subscript. Take its value name
+from the path, removing the selector from the storage path. -/
+def RunSelector.target (path : SPath) : RunSelector → Option (SPath × String)
+  | .segment => do
+    let .index i ← path.getLast? | none
+    return (path.dropLast, i)
+  | .all => do
+    guard (path.getLast? == some (.field "all"))
+    return (path.dropLast, "")
+  | .page _ => do
+    let .index i ← path.getLast? | none
+    guard (path.dropLast.getLast? == some (.field "pages"))
+    return (path.dropLast.dropLast, i)
+
+/-- A known storage root, including a known part reached through a
+binding. An unresolved wildcard cannot supply a captured offset. -/
+def PlaceAt.storageRoot (q : PlaceAt) : Option (String × SPath) :=
+  match q.root with
+  | some r => some (r, q.path)
+  | none => do
+    let rp ← q.referent
+    guard (!rp.run && !rp.path.contains (.index "*"))
+    return (rp.root, rp.path ++ q.path)
+
+/-- The descriptor supplies a value at formation. The check in
+`rangeAt` equates it with the number of initialized positions selected
+in this store. It is never read again from a later version. -/
+def descriptorActs {σ : StateSetting} (name root : String) (path : SPath) (ty : σ.Ty)
+    (sel : RunSelector) (i : String) : List (Act σ) :=
+  [.own (name ++ " extent") (σ.int 64 false),
+   .formRange name (name ++ " length") root path ty (sel.capture i) (.name (name ++ " extent"))]
+
 mutual
 /-- The acts that put an atom's value in the state, named `name`, with the
 value's name: a literal; a borrow, the formation of a reference to its place,
 below another reference where that is how it is reached, or of a reference to
-a run of its elements, after both endpoints' values [REF-4];
+a run of its elements, after both endpoints' values [REF-4], or to the entries
+of a map that a key set selects, after both their places (`selectingActs`);
 a `move`'s read, which then leaves its binding without a value; a measure's
 read (`measureActs`); a place's read. A `move` out of a proper part of a binding has none here: a read and a
 consumption of the part leave the root, at the next arrival, a value with a
@@ -283,11 +343,23 @@ def atomActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tr
     | [.node "borrow_expr" [_, p]] =>
       match runBorrow? p with
       | some run => (runActs rd name fuel run (.node "expr" [a])).map fun (as, _) => (as, name)
-      | none => do
-        let (as, q) ← placeActs rd name fuel p
-        let ty ← rd.exprTy (.node "expr" [a])
-        let form ← q.forming name ty (rd.measure p)
-        return (as ++ [form], name)
+      | none =>
+        match entriesBorrow? rd.key p with
+        | some (m, set) => do
+          let (as, p) ← placeActs rd (name ++ " map") fuel m
+          let (bs, q) ← placeActs rd (name ++ " set") fuel set
+          return (← selectingActs rd name m set (.node "expr" [a]) as p bs q, name)
+        | none => do
+          let (as, q) ← placeActs rd name fuel p
+          let ty ← rd.exprTy (.node "expr" [a])
+          match rd.descriptorFor p with
+          | some d =>
+            let (root, path) ← q.storageRoot
+            let (base, i) ← d.selector.target path
+            return (as ++ descriptorActs name root base ty d.selector i, name)
+          | none =>
+            let form ← q.forming name ty (rd.measure p)
+            return (as ++ [form], name)
     | [.node "borrow_expr" _] => none
     | [.leaf _, p] =>
       (placeActs rd name fuel p).bind fun (as, q) =>
@@ -393,9 +465,12 @@ def stepsActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → N
     match s.kids with
     | .leaf o :: a :: more =>
       if o.text == "[" && a.prod == "atom" && !hasNode more "range_tail" then
-        match atomActs rd s!"{name} offset {j}" fuel a, stepsActs rd name fuel (j + 1) rest with
-        | some (as, i), some (bs, path) => some (as ++ bs, SStep.index i :: path)
-        | _, _ => none
+        match rd.key s with
+        | some _ => none
+        | none =>
+          match atomActs rd s!"{name} offset {j}" fuel a, stepsActs rd name fuel (j + 1) rest with
+          | some (as, i), some (bs, path) => some (as ++ bs, SStep.index i :: path)
+          | _, _ => none
       else
         match wildStep s with
         | some (.index _) | none => none
@@ -759,6 +834,55 @@ atomic binding. -/
 def referentPlaceAt (f : SourceFn) (pos : SPos) (r : String) : Option ReferentPlace :=
   referentWithin f (fnPositions f) ((fnPositions f).length + 1) pos r
 
+/-- Correct the owner at each binding in turn. The suffix below a
+dereference belongs to the current formation. Only the preceding path
+comes from the earlier reference. Intervals contribute no wildcard step. -/
+def bindingOwner (storage : Tree → Option SelectorCells) (f : SourceFn) :
+    Nat → String → (path : SPath) → Option ({p : SPath // p ⊆ path} × Bool)
+  | 0, _, _ => none
+  | n+1, r, path => do
+    let (pos, p, payload) ← referenceSource f (fnPositions f) r
+    let .node "pbase" [.leaf y] :: steps := p.kids | none
+    let through := steps.head?.any isReferentStep
+    let below := if through then steps.drop 1 else steps
+    let suffix ← wildPath below
+    let split := path.length - (suffix.length + payload.length)
+    let prior := if through then
+        ((scopeAt f pos).lookup y.text).bind fun base => bindingOwner storage f n base (path.take split)
+      else none
+    let d := descriptorBorrow? storage p
+    guard (prior.isSome || d.isSome)
+    let head := prior.map Prod.fst |>.getD ⟨path.take split, fun _ h => h⟩
+    let tail : {t : SPath // t ⊆ path.drop split} := match d.map DescriptorBorrow.selector with
+      | none => ⟨_,fun _ h => h⟩
+      | some (.page _) => ⟨_,List.Subset.trans (List.dropLast_subset _) (List.dropLast_subset _)⟩
+      | some _ => ⟨_,List.dropLast_subset _⟩
+    let ends := below.getLast?.any fun s => hasNode s.kids "range_tail"
+    let elements := payload.isEmpty && (d.isSome || ends || (below.isEmpty && prior.any Prod.snd))
+    return (⟨head.val ++ tail.val, by
+      intro x mem
+      rw [← List.take_append_drop split path]
+      exact List.mem_append.mpr ((List.mem_append.mp mem).imp (fun h => head.property h) (fun h => tail.property h))⟩, elements)
+
+/-- Use the stable root and retain every ordinary step along its path. -/
+def selectedReferent (storage : Tree → Option SelectorCells) (f : SourceFn) (pos : SPos) (r : String) :
+    Option ReferentPlace :=
+  (referentPlaceAt f pos r).map fun rp =>
+    match bindingOwner storage f (fnPositions f).length r rp.path with
+    | none => rp
+    | some (path,elements) => { rp with path := path.val, run := true, elements }
+
+theorem selectedReferent_source {storage : Tree → Option SelectorCells} {f : SourceFn} {pos : SPos}
+    {r : String} {rp : ReferentPlace} (h : selectedReferent storage f pos r = some rp) :
+    ∃ old, referentPlaceAt f pos r = some old ∧ old.root = rp.root ∧ rp.path ⊆ old.path := by
+  obtain ⟨old, hit, eq⟩ := Option.map_eq_some_iff.mp h
+  refine ⟨old, hit, ?_⟩
+  split at eq
+  · cases eq; exact ⟨rfl, fun _ mem => mem⟩
+  · rename_i path elements _
+    cases eq
+    exact ⟨rfl,path.property⟩
+
 /-- The root the reference binding `r` refers to at a position, where it
 refers to the whole of one: a path below the reference is then the same path
 below the root. -/
@@ -791,7 +915,7 @@ statement `s`, a return's or a failed propagation's, has the value it returns. I
 block it first completes the atomic statement (phases 12 and 13) [SHARE-2,
 SHARE-3], then joins the calls the activation started (phase 14) where the
 function starts a call as a whole statement [WAIT-3], and returns from phase 9.
-Elsewhere the row joins those calls itself, on its way to phase 9. The return
+Outside the block the same join goes from phase 14 to phase 9. The return
 goes to phase 4 where it releases a value [STOR-3], one of the bindings
 `taken` the row's own value came through among them (`takenAt`). It is
 none where the row returns at once. -/
@@ -803,9 +927,6 @@ def leavesVia (prm : RowParams) (f : SourceFn) (s : Tree) (pt : SourcePt) (taken
   | 13 => some (if startsWhole f.body then 14 else 9)
   | 14 => some 9
   | 9 => released
-  | _ =>
-    if (atomicAround f.body pt.pos).isSome then some 12
-    else if startsWhole f.body then some 9
-    else released
+  | _ => routeReturn f.body pt.pos some some released
 
 end Kernel

@@ -86,7 +86,7 @@ theorem ownBinding (x : StrandId) (j : Nat) (name : String) :
 
 section
 variable {C Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {m n start after next : Machine P}
+  {den : Denotes Q} {T : CellDomain} {m n start after next : Machine P}
   {y : StrandId} {k : MemberKey} {st t : Strand P} {b : MemberSite P} {ids : List StrandId}
 
 /-- Every cut of the replay is reached from the isolated launch by steps of

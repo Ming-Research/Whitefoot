@@ -86,9 +86,18 @@ A Windows budget raise adds 10 s to the stage over its budget and to the group s
 Fast checks reuse incremental Rust builds on GitHub, while the full gate builds from scratch.
 - rejected: an agent proposed one construction for local and hosted builds; the owner rejected it, because an edit took 83 s and 141 s to rebuild without it and 10 to 25 s with it, while a fresh CI checkout ran 3 to 9% slower with it (data: `research/investigations/compiler-architecture/DESIGN.md`).
 
-### decision fast-checks-use-hosted-runners
-GitHub hosts all fast checks, including named tests, runtime, static checks and proof.
+### decision wide-direct-builds-go-to-the-hosted-workflow
+Direct proof hands a build too wide by the kept module times, or out of time, to the hosted workflow and builds it here in the background. The work's next request starts from that commit.
+- replaced: Giving every direct build the machine until its five minutes were up was on main; the overseer changed it for the owner, because with 40 works asking at once half still stopped there, waited 9 minutes and learned nothing, while 56% of real checks hold 2% of the building.
+
+### decision direct-checks-reuse-the-build-of-one-work
+Each sandbox reuses one work's build. Direct proof defers importers. Reach checks the change from the base. Whitefoot is public, so works share Git objects and run their own scripts as hosted CI does.
+- replaced: Hosting all fast checks on GitHub was on main; the owner changed it, because sending each edit there lost the work's own build and made the writer wait for every importer.
 - replaced: Running every fast check on the 14900K was on main; the owner changed it, because 14 or more works waited there up to 5 minutes a request while its processor was the limit, at a load of 60 to 72 on 32 threads, and hosted runs of the public repository cost nothing.
+
+### decision a-batch-keeps-its-own-proof-build
+The whole proof check reuses the batch's build across repairs. Only after landing can the engine promote the completed build of that call and commit to main.
+- rejected: an agent proposed sharing the batch root's direct build; the overseer rejected it for the owner, because it would let the next direct request replace the checked files before the engine confirmed landing.
 
 ### decision fast-builds-reuse-mains-cache
 The fast workflow builds only the programs that hold the named tests, with the crate's ThinLTO off, and restores separate test and lint builds from main.
@@ -122,7 +131,8 @@ The design tree's older change log is frozen in `archive/design-log.md`, and `ma
 - rejected: an agent proposed leaving the file in place and correcting only the comments and header; the architect rejected it for the owner, because the file would stay where agents write and nothing would notice an entry added again.
 
 ### decision branch-checks-share-one-merge-base
-Branch checks share the merge base of origin/main and HEAD; batch dispatches use the verified manifest base and compare the specification at each landing with its predecessor; the gate pins its base.
+The gate pins the shared base (merge base of origin/main and HEAD for branches, verified manifest base for lots and batches) and checks the specification at each merge landing and any final mend.
+- replaced: Requiring every entry to have its recorded head as a second parent was on main; the overseer changed it for the owner, because a batch mend has one parent and still needs its own specification comparison.
 - replaced: Taking the specification archives' and the README translation's merge base with the local branch main was on main; the owner changed it, because a stale local main charged a branch that had merged newer origin/main with archives and log entries it never added.
 - replaced: Comparing the specification's readiness with origin/main's latest commit was on main; the owner changed it, because main's later changes then read as the branch's own and asked it for log entries it did not owe.
 - rejected: an agent proposed taking the local origin/main as it stands and naming the base in the output; the owner rejected it, because a stale origin/main puts the base before the fork point once the branch has merged newer main, so the same false reports stay and the base can differ from CI's.
@@ -135,9 +145,9 @@ The wf-agents engine can take a single ready work or a larger lot up to the decl
 
 ### decision waiting-works-are-prechecked-by-proof-yml
 [ci.full] precheck runs proof.yml on each waiting work before its turn, at most eight at once (precheck_most); a pass never stands in for the merge check and saves no build or timings.
-- rejected: an agent proposed starting with two prechecks, then eight after three batches; the architect rejected it for the owner, because the budget and the 30 GB cap were confirmed, and eight returns failing works sooner (data: `research/investigations/test-economy/proof-build-cache.md`).
+- rejected: an agent proposed two prechecks, then eight after three batches; the architect rejected it for the owner, because the budget and former 30 GB cap allowed eight to report failures sooner (data: `research/investigations/test-economy/proof-build-cache.md`).
 - rejected: an agent proposed four works checked at once, to fit a 20-job limit; the architect rejected it for the owner, because about 16 jobs at eight works fit the standard-runner cap of 120 (a GitHub support letter, not in the repository), and eight returns failing works sooner.
-- rejected: an agent proposed saving a passed precheck's build and timings; the architect rejected it for the owner, because 815 MB saves displace builds under the 30 GB cap (data: `research/investigations/test-economy/lean-build-starts.md`; `research/investigations/lean-cache-size/README.md`).
+- rejected: an agent proposed keeping passed precheck builds and timings; the architect rejected it for the owner, because 815 MB saves could evict builds at the old 30 GB cap (data: `research/investigations/test-economy/lean-build-starts.md`; `research/investigations/lean-cache-size/README.md`).
 
 ### decision research-stays-out-of-daily-ci
 The correctness gate and the paired performance checks depend on no research program, script, fixture or dataset; what they need is moved into formal tests, and research runs only when asked.
@@ -223,7 +233,9 @@ Gate and I/O hosts check a ready pull request's openings, reopenings and pushes,
 - rejected: an agent proposed triggering on pull request events alone; the owner rejected it, because GitHub sends no pull request event while it conflicts with its base, so pushes to a conflicting branch would go unchecked.
 
 ### decision main-pushes-reuse-verified-batch-checks
-On a push to main, Gate, I/O hosts and sanitizers reuse prior checks only when they verify a successful `wf-agents check` from the engine's GitHub App on the lot's last commit.
+Main verifies the App's push record, digest, full workflow order and hosted receipts before reuse and accepts a machine result only for declared `proof.yml` on the configured SSH alias.
+- replaced: Requiring publication in an earlier second was on main; the owner changed it, because the engine publishes and pushes in succession and the record still has to match the exact base and tip.
+- replaced: Repeating design readiness on every push was on main; the overseer changed it for the owner, because the verified record already covers the exact tip, including mends.
 - replaced: Recognizing engine merges by a two-parent commit that kept its second parent's tree and a merged work-branch pull request was on main; the architect changed it for the owner, because the App's record ties the push's base and head to the successful workflow attempts used.
 - replaced: Running Gate and I/O hosts for every push to main was on main; the owner changed it, because the engine had already checked the merged commit by hand, and the push repeated the whole check for the same tree.
 
@@ -325,8 +337,21 @@ An agent requests compute-regression before merge only when the task needs fresh
 The backend tests of indexed marks and fields and the conformance walk's accept cases run the host clang's LLVM verifier on emitted modules through one shared helper, not only the link.
 - rejected: an agent proposed dropping the explicit verifier calls and relying on clang rejecting invalid IR when it builds the executable; the owner rejected it, because that coverage depends on how the host clang was built and its message is cut from the CI result.
 
+### decision actions-cache-holds-sixty-gigabytes
+The organization and Whitefoot limit the Actions cache to 60 GB with a monthly budget of 5 USD.
+- replaced: A 30 GB limit was on main; the owner changed it, because a divided Lean check could lose its starting build before the last job restored it and spend about 50 minutes rebuilding modules (data: `research/investigations/lean-cache-size/README.md`).
+
+### decision verified-proofs-fill-the-hosted-cache
+After a verified hosted or machine proof, a main push selected by `proof.yml` uses one hosted runner to build and keep the model and timings only when the matching formal build is missing.
+- replaced: Running every proof stage and the cleanup test again on a push was on main; the overseer changed it for the owner, because the machine already judged the tip but its build is unavailable to hosted checks.
+
+### decision lake-traces-files-read-during-elaboration
+Lake includes each fixture's file inputs in that module's build trace. The direct check uses the same list to select the readers of a changed file.
+- replaced: Tracking only Lean sources and imports was on main; the overseer changed it for the owner, because changing a program read by `include_str` left a passing fixture in a kept build even when a fresh build failed.
+- rejected: an agent proposed adding the files to the library's dependencies; the overseer rejected it for the owner, because it would rebuild the whole model for a change to one fixture.
+
 ### decision lean-builds-start-from-the-closest-history
-Lean checks start from history's kept build, else main's, least to rebuild; kept: passed formal (not precheck), each work's newest cold, wide, stopped or resumed fast; formal checks read only formal.
+Hosted Lean checks choose the least rebuild from history, else main, using formal passes outside precheck and, for fast checks, each work's newest cold, wide, stopped or resumed build.
 - replaced: Trying exact main, exact work, the work's newest, then main's newest build in fast checks was on main; the architect changed it for the owner, because a check rebuilt for 1,799 s what main's own build already held (data: `research/investigations/test-economy/lean-build-starts.md`).
 - replaced: Saving no build of the engine's merge check was on main; the architect changed it for the owner, because works that merged main rebuilt the same tree for about an hour until a check of main saved one (data: `research/investigations/test-economy/lean-build-starts.md`).
 - rejected: an agent proposed saving the merge check's build but keeping the fixed order; the architect rejected it for the owner, because a work that merged main would still pick its own older build and rebuild main's changes (data: `research/investigations/test-economy/lean-build-starts.md`).
@@ -336,7 +361,7 @@ Lean checks start from history's kept build, else main's, least to rebuild; kept
 - replaced: Keeping one failed build per tree, a small one never, was on main; the architect changed it for the owner, because a second stop on the same sources lost its progress and a stopped build has to resume.
 - replaced: Keeping no small passed fast build, one resumed from a failed build included, was on main; the architect changed it for the owner, because every later check started from the failed one and built the rest again.
 - replaced: Saving Lean builds only from main was on main; the owner changed it, because fast checks rebuilt the same modules when a work changed a common import (data: `research/investigations/test-economy/proof-build-cache.md`).
-- replaced: Keeping every wide fast build until eviction was on main; the architect changed it for the owner, because newer ones of the same work made most useless while they filled a cache held at 30 GB and 5 USD a month (data: `research/investigations/lean-cache-size/README.md`).
+- replaced: Keeping every wide fast build until eviction was on main; the architect changed it for the owner, because newer ones of the same work made most useless while they filled a cache then limited to 30 GB and 5 USD a month (data: `research/investigations/lean-cache-size/README.md`).
 - rejected: an agent proposed keeping no passed fast build, needing no token that deletes; the architect rejected it for the owner, because it rebuilds more and a work returning hours later has no build of its own (data: `research/investigations/lean-cache-size/README.md`).
 - rejected: an agent proposed both deleting superseded builds and keeping no passed fast one; the architect rejected it for the owner, because it loses passed builds too, for fewer saves (data: `research/investigations/lean-cache-size/README.md`).
 
@@ -350,8 +375,14 @@ A formal Lean check estimated at 300 s or more builds on eight machines; a last 
 - rejected: a reviewer agent proposed GitHub's `fail-fast` to stop the other parts; the architect rejected it for the owner, because a download or machine fault would stop them too and lose what they built (data: `research/investigations/test-economy/lean-split-build.md`).
 - rejected: an agent proposed cancelling the other parts only on a Lean rejection; the architect rejected it for the owner, because the job running checked code would need write access to cancel the run (data: `research/investigations/test-economy/lean-split-build.md`).
 
+### decision formal-lean-parts-group-shared-imports
+With at least half the rebuilt library modules timed, formal splits try up to ten caps to group shared imports, accepting eight nonempty parts only with a lower peak and no more total estimated work.
+- replaced: Balancing only by resulting load and moving single targets was on main; the architect changed it for the owner, because grouping targets can avoid building their imports on several machines (data: `research/investigations/test-economy/lean-formal-load.md`).
+- rejected: an agent proposed tuning only target order and single moves; the architect rejected it for the owner, because moving one target can leave its dependencies on both machines, and the replay showed a gain for grouping (data: `research/investigations/test-economy/lean-formal-load.md`).
+
 ### decision wide-fast-lean-checks-build-on-the-machines-that-are-free
-A fast Lean check estimated at 600 s or more that waited under 30 s tries six machines, then three, up to 81 fast jobs, else one, and `proof` judges it.
+A fast Lean check estimated at 600 s or more that waited under 30 s tries six machines, then three, up to 96 fast jobs, else one, and `proof` judges it.
+- replaced: A limit of 81 fast jobs was on main; the architect changed it for the owner, because in half a day it left 45 of 108 checks longer than 30 minutes on one machine, while the median minute used 77 of 120 machines (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: A limit of 72 fast jobs was on main; the architect changed it for the owner, because it kept 47 long checks on one machine in two hours and the replay at 81 with 84 for the switch divided nine more (data: `research/investigations/test-economy/lean-split-fast.md`).
 - replaced: A limit of 84 for the engine's kernel switch and 81 for the rest was on main; the architect changed it for the owner, because the exception was to end with the switch, which has merged (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed 84 for every request; the architect rejected it for the owner, because four more checks divided in the replay but only 36 places remained at admission against 35 possible formal jobs (data: `research/investigations/test-economy/lean-split-fast.md`).
@@ -371,7 +402,9 @@ Every Lean build compiles each module with one thread, so that two machines make
 - rejected: an agent proposed rewriting only the one module known to differ; the architect rejected it for the owner, because the rewrite was untried and another module could differ later (data: `research/investigations/test-economy/lean-split-build.md`).
 
 ### decision fast-lean-build-has-its-own-time-limit
-A Lean build stops at the later of 21 (fast) or 30 minutes and budget plus 5 (40 with no start or estimate), by minute 75 of 90, a part's by 50 of 60; other stages by 80; none follows a stopped build.
+Lean stops at max(21 fast or 30 min, budget + 5), 40 min unestimated cold, by 75 of 90 or for parts 50 of 60 fast and 90 of 100 formal, other stages by 80, with none after a stopped build.
+- replaced: A cutoff at minute 50 of 60 for formal parts was on main; the architect changed it for the owner, because preparation cut a 4,707 s allowance to 2,947 s and stopped the build (data: `research/investigations/test-economy/lean-formal-load.md`).
+- rejected: an agent proposed minute 70 of 80 for formal parts; the architect rejected it for the owner, because preparation and the slow CPU's allowed 78 minutes could exceed it (data: `research/investigations/test-economy/lean-formal-load.md`).
 - replaced: A build stop with no upper bound from the job's limit was on main; the architect changed it for the owner, because builds stopped late left no time to save, and the job was cancelled with every built module lost.
 - replaced: Running the later stages after a stopped build, to build what it had left, was on main; the architect changed it for the owner, because each spent its own limit on the same modules until the job was cancelled.
 - replaced: One 15-minute limit for every Lean command in a 20-minute job was on main; the owner changed it, because a broad rebuild was stopped at 900 s with no module failing on AMD EPYC 7763 hosts and took 617 to 801 s on others (data: `research/investigations/test-economy/proof-build-cache.md`).
@@ -379,8 +412,10 @@ A Lean build stops at the later of 21 (fast) or 30 minutes and budget plus 5 (40
 - rejected: an agent proposed a fixed 50-minute stop instead; the architect rejected it for the owner, because budgets would pass it after about 5% more model and false stops would return (data: `research/investigations/test-economy/proof-build-cache.md`).
 - replaced: Stopping a fast build with nothing to restore and no estimate at 21 minutes was on main; the architect changed it for the owner, because one was stopped at 1260 s (data: `research/investigations/test-economy/ci-check-reporting.md`).
 
-### decision full-workflows-may-take-170-minutes
-The wf-agents engine waits up to 170 minutes for a fast check or a full workflow, because the jobs of a divided Lean check run one after another.
+### decision workflow-waits-cover-the-serial-lean-jobs
+The engine waits up to 215 minutes for a full workflow and 170 for a fast check, including queue time.
+- replaced: A 170-minute wait for full workflows was on main; the architect changed it for the owner, because the formal Lean jobs now allow 205 minutes in sequence, before queues.
+- rejected: an agent proposed 195 minutes with an 80-minute part; the architect rejected it for the owner, because that part cuts off a budgeted build on a slow host (data: `research/investigations/test-economy/lean-formal-load.md`).
 - replaced: A wait of 100 minutes for each full workflow was on main; the architect changed it for the owner, because the parts and the last job run one after another and their limits add up (data: `research/investigations/test-economy/lean-split-build.md`).
 - replaced: A wait of 95 minutes for a fast check was on main; the architect changed it for the owner, because a divided Lean check runs four jobs one after another and their limits add up (data: `research/investigations/test-economy/lean-split-fast.md`).
 - rejected: an agent proposed keeping 100 minutes with two jobs of 40 to 50; the architect rejected it for the owner, because a wide rebuild's own stop can reach about 52 minutes on a slow machine (data: `research/investigations/test-economy/lean-split-build.md`).

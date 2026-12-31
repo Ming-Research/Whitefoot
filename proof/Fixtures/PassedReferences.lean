@@ -61,7 +61,7 @@ def madeB {σ : StateSetting} [DecidableEq σ.Ty] : Nat → List (Taken σ) → 
     (List.range steps.length).any fun i => (steps[i]?).any fun s =>
       !s.st.has x && (s.st.perform s.act).has x && s.act.givesReference &&
         ((steps.drop (i + 1)).all fun later => !(later.act.ends later.st later.v later.a).any h.endedBy) &&
-        s.act.parent?.all fun parent => heldB s.st s.a s.v parent ||
+        s.act.divides.all fun parent => heldB s.st s.a s.v parent ||
           (contentIn (evalAll σ s.v s.st) (s.st.canon parent)).any (madeB n (steps.take i) (s.st.canon parent))
 
 /-- What is found of a reference a call passes. -/
@@ -485,7 +485,7 @@ def arrayChecks : Except String (List String) := do
     ("arguments", fixesB (passedEquations DeclaredPlaces.params sp src f)),
     ("borrow alone", !givesB (typeEquations DeclaredPlaces.params (arrayBorrowOnly tree) src f (roots f) (fun _ => none))),
     ("expressions", givesB (typeEquations DeclaredPlaces.params sp src f (roots f) (fun _ => none))),
-    ("borrows", (typedExprs f).all (borrowRead sp f)),
+    ("borrows", (typedExprs f).all (borrowRead DeclaredPlaces.params src sp f)),
     ("elements", runs.all fun (pos, e, run) =>
       let target := (sp.exprTy f pos e).bind σ.referent
       let base := sp.exprTy f pos (placeExpr run.base)

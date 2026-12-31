@@ -171,9 +171,29 @@ theorem placed_rooted {st : Store} {x : String} {t : Ty} {q : Place} (placed : a
   | some _ => rfl
   | none => simp [argPlaced, RowEdit.selectionTyped, RowEdit.selectionPlaced, RowEdit.wordPos, RowEdit.addressTy, h] at placed
 
+/-- The root typing used for the arguments also places the storage
+of every range, even one with no elements. -/
+def ArgumentsLocated (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
+  (∃ T : Root → Option σ.Ty,
+    (∀ x ty isRef p, (x, ty, isRef) ∈ sig.params → a.place x = some p → p.path = [] ∧ T p.root = some ty) ∧
+    (∀ x tx p h ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some h →
+      σ.referent tx = some ty → ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
+        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ WordType σ u.2) ∧
+    ∀ x tx p base es ks ty, (x, tx, true) ∈ sig.params → a.place x = some p →
+      a.store.get? p = some (.range base es ks) → σ.referent tx = some ty →
+      ∃ u, PlaceLed σ T a.store base.toPlace u ∧ (∀ y ∈ es, ∃ k, y = base.below [Layout.slots, k]) ∧
+        ∀ tag path el, TypeStep σ tag u path el → ∃ k, path = [Layout.slots, k]) ∧
+  ∀ x tx p b es ks ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some (.range b es ks) →
+    σ.referent tx = some ty → ∀ e ∈ es, b.covers e = true ∧ (slotUnder σ ty (e.path.drop b.path.length)).isSome = true
+
+theorem ArgumentsLocated.led {sig : EntrySig σ} {a : ArrivalAt σ} (h : ArgumentsLocated σ sig a) :
+    ArgumentsLed σ sig a := by
+  obtain ⟨⟨T, roots, given, _⟩, slots⟩ := h
+  exact ⟨⟨T, roots, given⟩, slots⟩
+
 /-- What each reference parameter begins with is led to, where a store that has the
 same below every root but the new activation's types it (`argPlaced`). -/
-theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 : Store}
+theorem arguments_located {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 : Store}
     (types : PlaceTypes σ tc ownType placeTy prog nodeOf)
     (elements : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → σ.element t = some u →
       ∃ v, ownType u = some v ∧ tc.elem s = some v)
@@ -186,7 +206,7 @@ theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 
     (passed : ∀ x tx ty held, (x, tx, true) ∈ sig.params → a.store.get? (Place.binding act x) = some held →
       σ.referent tx = some ty → ∃ t z, ownType ty = some t ∧ held.sel? = some z ∧
         argPlaced tc s0 rt b x t z = true ∧ (b.writesParam x = false → ∀ row, (x, row) ∉ σ.rowWrites sig.fn)) :
-    ArgumentsLed σ sig a := by
+    ArgumentsLocated σ sig a := by
   have roots := rootType_match typed
   have lifted : ∀ r ty, rootType placeTy rt r = some ty → beginType sig act (rootType placeTy rt) r = some ty ∧
       ∀ path, a.store.get? ⟨r, path⟩ = s0.get? ⟨r, path⟩ := by
@@ -204,7 +224,7 @@ theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 
       exact here.trans h
     | _ => exact h
   refine ⟨⟨beginType sig act (rootType placeTy rt), fun x ty isRef p mem place => ?_,
-    fun x tx p held ty mem place there referent u hu => ?_⟩, ?_⟩
+    fun x tx p held ty mem place there referent u hu => ?_, ?_⟩, ?_⟩
   · obtain rfl := bound x ty isRef p mem place
     have here : beginType sig act (rootType placeTy rt) (.binding act x) =
         (sig.params.find? (·.1 == x)).map (·.2.1) := by
@@ -253,8 +273,39 @@ theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 
     obtain rfl := bound x tx true p mem place
     obtain ⟨t, z, _, sel, placed, _⟩ := passed x tx ty (.range base es ks) mem there referent
     obtain rfl : Sel.elems base es = z := Option.some.inj sel
+    obtain ⟨storage, shaped⟩ := Bool.and_eq_true_iff.mp (run_typed placed)
+    obtain ⟨_, at_, _⟩ := (Option.any_eq_true _ _).mp storage
+    obtain ⟨s, addr, open_⟩ := Option.bind_eq_some_iff.mp at_
+    obtain ⟨u, uses, baseLed⟩ := addressTy_led types.steps roots addr
+    refine ⟨u, led_lift lifted baseLed, ?_, fun tag path el step => ?_⟩
+    · intro y mem
+      unfold rangeHeldOk at shaped
+      exact ⟨_, eq_of_beq (List.all_eq_true.mp (Bool.and_eq_true_iff.mp shaped).1 y mem)⟩
+    obtain ⟨_, _, _, (⟨_, _, no, _⟩ | ⟨k, pathEq, _⟩)⟩ := types.within u s tag path el uses step
+    · simp [no] at open_
+    · exact ⟨k, pathEq⟩
+  · intro x tx p base es ks ty mem place there referent
+    obtain rfl := bound x tx true p mem place
+    obtain ⟨t, z, _, sel, placed, _⟩ := passed x tx ty (.range base es ks) mem there referent
+    obtain rfl : Sel.elems base es = z := Option.some.inj sel
     exact elements_slots (types.steps.layout ty) (base := base) (es := es) (ks := []) (r := base.root)
       (Bool.and_eq_true_iff.1 (run_typed placed)).2
+
+theorem arguments_hold {sig : EntrySig σ} {a : ArrivalAt σ} {act : ActId} {s0 : Store}
+    (types : PlaceTypes σ tc ownType placeTy prog nodeOf)
+    (elements : ∀ (t u : σ.Ty) (s : Ty), ownType t = some s → σ.element t = some u →
+      ∃ v, ownType u = some v ∧ tc.elem s = some v)
+    (words : ∀ ty, ownType ty = some tc.word → WordType σ ty)
+    (typed : ∀ r s, rt r = some s → ∃ u, placeTy u = some s) (fresh : ∀ x, rt (.binding act x) = none)
+    (same : ∀ q : Place, (∀ x, q.root ≠ .binding act x) → a.store.get? q = s0.get? q)
+    (names : (sig.params.map (·.1)).Nodup)
+    (bound : ∀ x ty isRef p, (x, ty, isRef) ∈ sig.params → a.place x = some p → p = Place.binding act x)
+    (arrived : EntryArrival σ sig a)
+    (passed : ∀ x tx ty held, (x, tx, true) ∈ sig.params → a.store.get? (Place.binding act x) = some held →
+      σ.referent tx = some ty → ∃ t z, ownType ty = some t ∧ held.sel? = some z ∧
+        argPlaced tc s0 rt b x t z = true ∧ (b.writesParam x = false → ∀ row, (x, row) ∉ σ.rowWrites sig.fn)) :
+    ArgumentsLed σ sig a := by
+  exact (arguments_located types elements words typed fresh same names bound arrived passed).led
 
 end Begin
 
@@ -412,13 +463,15 @@ theorem ready_body (h : DescribePremises w permits src env start received)
     {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) :
     ∃ k n b node, w.nodeOf.node f.point = some (k, n) ∧ (R.bodies src)[k]? = some b ∧ b.nodes[n]? = some node := by
   obtain ⟨live, st, found, _, owes, mode, callers, frames⟩ := ready
-  obtain ⟨k, n, point, real⟩ := realizes_at (codeRealizes h.accepts h.ownership free)
-    (show RunningFrame (R.started src start received) env m s st f from
+  obtain ⟨k, n, point, real⟩ := realizes_at (h.runsAt free reach).source.1
+    (Realized.run_running.mpr <| show RunningFrame (R.started src start received) env m s st f from
       ⟨reach, live, found, owes, mode, callers, frames⟩)
   unfold stepRealizes at real
   cases at_ : nodeAt? (R.cells src) (R.bodies src) (R.answers src) k n with
   | none =>
-    rw [at_] at real
+    have missing : nodeAt? (w.realized src env start received).run.tc (w.realized src env start received).run.prog
+        (w.realized src env start received).run.pr k n = none := at_
+    rw [missing] at real
     exact absurd (show false = true from real) Bool.false_ne_true
   | some x =>
     obtain ⟨c, st0, node⟩ := x
@@ -436,7 +489,7 @@ theorem caller_none (h : DescribePremises w permits src env start received)
     cases typed : w.nodeOf.caller x with
     | none => rfl
     | some t =>
-      obtain ⟨v, mem⟩ := (h.ownership.realizes free).2.2.2.1.1.typed x t typed
+      obtain ⟨v, mem⟩ := (h.ownership.realizes free).2.2.2.1.typed x t typed
       exact absurd ⟨root, List.ne_nil_of_mem mem⟩ other
   · rfl
 
@@ -469,13 +522,13 @@ theorem row_gave (h : DescribePremises w permits src env start received)
     obtain ⟨machine, -, frame⟩ := first_start ex ready
     subst machine frame
     have rest := h.ownership.realizes free
-    have entry : w.nodeOf.node (Code.entry (R.code src)) = some (0, 0) := rest.2.2.1
+    have entry : w.nodeOf.node (Code.entry (R.code src)) = some (0, 0) := rest.2.2.1.1
     have zero : k = 0 := by
       have same := point.symm.trans entry
       cases same
       rfl
     subst zero
-    have given := rest.2.2.2.1.1.args b body
+    have given := rest.2.2.2.1.args b body
     refine ⟨(Machine.start (R.started src start received)).store, [], untyped (fun lent => lent.act_ne rfl) (fun g hg => by cases hg), fun _ _ => rfl,
       fun x t held param there => ?_⟩
     have mem : x ∈ (Code.entryStart (R.started src start received)).args.map Prod.fst := by
@@ -501,16 +554,15 @@ theorem row_gave (h : DescribePremises w permits src env start received)
     | @call _ st g callers store events entry resume args dests row stored valid =>
       have new : (g.origin, (made.counts g.origin).acts) ∉ made.store.acts :=
         fun mem => Nat.lt_irrefl _ (bounds.number _ mem)
-      have bound := EntryRows.row_bound (h.runsAt free reach0) row (.inl ⟨_, _, rfl⟩) new stored valid
       have run : RunningFrame (R.started src start received) env made s st g := by
         obtain ⟨live, st', found', _, owes, mode, _, _⟩ := row.ready
         obtain rfl := Option.some.inj (found'.symm.trans row.found)
         exact ⟨reach0, live, row.found, owes, mode, callers, row.frames⟩
       have res : (w.realized src env start received).result made st g =
           .ok store events (.call entry args dests resume) := row.ran
-      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 run res
-      obtain ⟨_, fa, cb, _, _, enter, callee, _, _, _, refs⟩ :=
-        rowCallArguments (SharesKept.contextOf owned.1 owned.2 run row.frames res at') rfl
+      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 (Realized.run_running.mpr run) res
+      obtain ⟨_, fa, cb, _, _, enter, callee, _, distinct, _, refs⟩ :=
+        rowCallArguments (SharesKept.contextOf owned.1 owned.2 (Realized.run_running.mpr run) row.frames res at') rfl
       have enter : w.nodeOf.node entry = some (fa, 0) := enter
       have callee : (R.bodies src)[fa]? = some cb := callee
       have point : w.nodeOf.node entry = some (k, n) := point
@@ -525,8 +577,8 @@ theorem row_gave (h : DescribePremises w permits src env start received)
         exact new live
       · obtain ⟨v, z, mem, _, sel, placed⟩ := refs x t param
         have root : m.store.get? (Place.binding (g.origin, (made.counts g.origin).acts) x) = some v := by
-          rw [bound.stored]
-          exact bindArgs_lookup store _ args bound.distinct mem
+          rw [stored]
+          exact bindArgs_lookup store _ args distinct mem
         have same : held = v := Option.some.inj (there.symm.trans root)
         subst same
         exact ⟨z, sel, placed⟩
@@ -537,9 +589,9 @@ theorem row_gave (h : DescribePremises w permits src env start received)
         exact ⟨reach0, live, row.found, owes, mode, callers, row.frames⟩
       have res : (w.realized src env start received).result made st g =
           .ok store events (.start entry args dest next walk) := row.ran
-      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 run res
+      obtain ⟨fn, j, b', node, a, out, at'⟩ := SharesKept.at_of owned.1 (Realized.run_running.mpr run) res
       obtain ⟨fa, cb, given⟩ := RowControl.start_args
-        (SharesKept.contextOf owned.1 owned.2 run row.frames res at') rfl
+        (SharesKept.contextOf owned.1 owned.2 (Realized.run_running.mpr run) row.frames res at') rfl
       have enter : w.nodeOf.node entry = some (fa, 0) := given.point
       have callee : (R.bodies src)[fa]? = some cb := given.body
       have point : w.nodeOf.node entry = some (k, n) := point
@@ -557,13 +609,13 @@ theorem row_gave (h : DescribePremises w permits src env start received)
 
 /-- The references an activation begins with refer to places that steps of the types
 lead to. -/
-theorem enters (h : DescribePremises w permits src env start received)
+theorem enters_located (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (ex : Execution (R.started src start received) env (m :: prior))
     (noTail : EntryRecords.NoTransfer R src start received prior) {s : StrandId} {act : ActId} {p : SPt}
     {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (into : SymCode.into (R.symbolic src) p = .entry sig) (arrived : EntryArrival (R.setting src) sig a)
-    (begins : R.BeginsAt src s act (m :: prior) p a) : ArgumentsLed (R.setting src) sig a := by
+    (begins : R.BeginsAt src s act (m :: prior) p a) : ArgumentsLocated (R.setting src) sig a := by
   obtain ⟨m', prior', f, last, to_, sub, ready, arrives, first, own, eq, way⟩ := begins
   have ex' := execution_suffix (m :: prior) m' prior' ex sub
   have reach := newest_reached ex'
@@ -592,7 +644,7 @@ theorem enters (h : DescribePremises w permits src env start received)
   have store : a.store = m'.store := by
     rw [eq]
     rfl
-  refine arguments_hold (rt := stackRootTy (R.bodies src) w.nodeOf frames s0) (act := f.act) (s0 := s0) (b := b) types h.types.elements
+  refine arguments_located (rt := stackRootTy (R.bodies src) w.nodeOf frames s0) (act := f.act) (s0 := s0) (b := b) types h.types.elements
     (fun _ => word_type types.within types.one types.word (CountRows.cells_lawful ((h.runsAt free reach).owned).1)
       h.typed)
     (fun r t typed => root_typed types typed) fresh (fun q out => by rw [store]; exact same q out) names ?_ arrived ?_
@@ -614,6 +666,15 @@ theorem enters (h : DescribePremises w permits src env start received)
     dsimp only at ownTy
     rw [referent] at ownTy
     exact ⟨t, z, ownTy, sel, placed, spared x⟩
+
+theorem enters (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt} {prior : List (Machine SourcePt)}
+    (ex : Execution (R.started src start received) env (m :: prior))
+    (noTail : EntryRecords.NoTransfer R src start received prior) {s : StrandId} {act : ActId} {p : SPt}
+    {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
+    (into : SymCode.into (R.symbolic src) p = .entry sig) (arrived : EntryArrival (R.setting src) sig a)
+    (begins : R.BeginsAt src s act (m :: prior) p a) : ArgumentsLed (R.setting src) sig a := by
+  exact (enters_located h free ex noTail into arrived begins).led
 
 end Source
 

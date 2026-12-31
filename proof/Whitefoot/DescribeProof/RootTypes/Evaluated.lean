@@ -121,7 +121,7 @@ theorem run_offset {st : State σ} (w : WF st) {x : String} {ts : List RefTarget
       have g := of_guard_some g
       rw [run] at g
       simp only [Bool.and_eq_true, Bool.not_true, Bool.false_or] at g
-      have g := g.1.1.1
+      have g := (Bool.and_eq_true_iff.1 g.1.1.1).1
       cases path with
       | nil => exact g
       | cons s path => cases s <;> first | rfl | exact g
@@ -256,6 +256,8 @@ theorem steps_as {rd : ActReads σ} {name : String} : ∀ (fuel j : Nat) (ss : L
         simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
         obtain ⟨⟨ho, ha⟩, hm⟩ := hc
         split at h
+        · cases h
+        split at h
         · next as' i bs path' _ hs =>
           cases h
           refine ⟨⟨?_, ?_, ?_, o, a, more, hk, eq_of_beq ha⟩, steps_as fuel _ _ _ _ hs⟩
@@ -369,6 +371,26 @@ theorem slice_run {st : State σ} {name len ref lo hi : String} {mode : RangeMod
     unfold State.sliceTarget at hm
     obtain ⟨ver, _, rfl⟩ := Option.map_eq_some_iff.1 hm
     rfl
+
+/-- The acts that select entries leave their reference, of the type the reading
+gives the borrow. -/
+theorem selecting_value (hl : StateLaws σ) {rd : ActReads σ} {name : String} {m set e : Tree}
+    {as bs acts : List (Act σ)} {p q : PlaceAt} (h : selectingActs rd name m set e as p bs q = some acts)
+    {st : State σ} (w : WF st) (hf : st.actsFormed acts = true) :
+    ∃ ty, rd.exprTy e = some ty ∧ valueTy (st.applyAll acts) name = some ty := by
+  unfold selectingActs at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
+  cases h
+  refine ⟨ty, hty, ?_⟩
+  rw [List.append_cons] at hf ⊢
+  obtain ⟨_, f, e⟩ := last_formed hl w hf
+  rw [e]
+  exact value_entries f
 
 /-- The acts that form a run leave its reference, of the type the reading
 gives the borrow. -/
@@ -671,8 +693,8 @@ theorem target_written (hl : StateLaws σ) {rd : ActReads σ} {B : String → Op
     have all := List.all_eq_true.1 f.1.1.1.2 t0 (by rw [targets]; exact List.mem_cons_self)
     rw [Bool.and_eq_true] at all
     have starts := (Bool.and_eq_true_iff.1 all.2).1
-    rw [runs t0 List.mem_cons_self] at starts
-    simpa using starts
+    rw [runs t0 List.mem_cons_self, Bool.not_true, Bool.false_or] at starts
+    exact (Bool.and_eq_true_iff.1 starts).1
   · obtain ⟨r, hr, eq⟩ := Option.map_eq_some_iff.1 writes
     subst eq
     intro ty there
@@ -763,23 +785,42 @@ theorem atom_value (hl : StateLaws σ) {rd : ActReads σ} {B : String → Option
         cases h
         obtain ⟨ty, hty, has⟩ := run_value hl hrun w hf
         exact ⟨ty, has.1, hty⟩
+      split at h
+      · obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
+        cases h
+        obtain ⟨ty, hty, has⟩ := selecting_value hl made w hf
+        exact ⟨ty, has, hty⟩
       · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨ty, hty, h⟩ := Option.bind_eq_some_iff.1 h
         refine ⟨ty, ?_, hty⟩
-        unfold PlaceAt.forming at h
+        dsimp only at h
         split at h
-        · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
-          cases hform
+        · obtain ⟨⟨root,path⟩,_,h⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨⟨base,i⟩,_,h⟩ := Option.bind_eq_some_iff.1 h
           cases h
-          obtain ⟨_, f, e⟩ := last_formed hl w hf
+          have pair (a b : Act σ) : as ++ [a,b] = as ++ [a] ++ [b] := by simp
+          unfold descriptorActs at hf ⊢
+          rw [pair] at hf ⊢
+          obtain ⟨_,f,e⟩ := last_formed hl w hf
           rw [e]
-          exact value_form f
-        · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
-          obtain ⟨ref, _, rfl⟩ := Option.map_eq_some_iff.1 hform
-          cases h
-          obtain ⟨_, f, e⟩ := last_formed hl w hf
-          rw [e]
-          exact value_refPart f
+          exact value_formRange f
+        ·
+          unfold PlaceAt.forming at h
+          split at h
+          · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
+            cases hform
+            cases h
+            obtain ⟨_, f, e⟩ := last_formed hl w hf
+            rw [e]
+            exact value_form f
+          · obtain ⟨form, hform, h⟩ := Option.bind_eq_some_iff.1 h
+            obtain ⟨ref, _, rfl⟩ := Option.map_eq_some_iff.1 hform
+            cases h
+            obtain ⟨_, f, e⟩ := last_formed hl w hf
+            rw [e]
+            exact value_refPart f
     · cases h
     · next word p hk =>
       obtain ⟨⟨as, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h

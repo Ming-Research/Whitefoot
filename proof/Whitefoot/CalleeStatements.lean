@@ -27,7 +27,7 @@ namespace MemberCtx
 /-! ## The reading with no cell -/
 
 /-- The reading of the same statements with no cell. -/
-def bare (c : MemberCtx) : MemberCtx := { c with cells := [], through := false, kept := [], held := [] }
+def bare (c : MemberCtx) : MemberCtx := { c with cells := [], through := false, kept := [], held := [], writes := [] }
 
 theorem calleeCtx_bare (prm : RowParams) (src : Source) (g : SourceFn) (r : String) :
     MemberCtx.of prm src g [] (.statement [] []) = (MemberCtx.body prm src g r).bare := rfl
@@ -189,7 +189,10 @@ theorem access_told (u u' : Use) (q : ResolvedPlace) (d d' : Bool) :
 
 theorem placeAccess_told (entry : Bool) (u : Use) (t : Tree) : Told N r (c.bare.placeAccess p entry u t) (c.placeAccess p entry u t) := by
   unfold MemberCtx.placeAccess
-  rw [bare_placesAt]
+  have length : c.bare.capturedLength p t = c.capturedLength p t := rfl
+  rw [bare_placesAt, length]
+  split
+  · exact Told.nil
   refine Told.flatMap fun target _ => ?_
   cases target with
   | none =>
@@ -260,7 +263,7 @@ theorem borrowAccess_told (entry : Bool) (t : Tree) : Told N r (c.bare.borrowAcc
     exact Told.nil
 
 omit one through in
-theorem dependencyReads_told (entry : Bool) (g : SourceFn) (args : List (String × Tree)) :
+theorem dependencyReads_told (entry : Bool) (g : List String) (args : List (String × Tree)) :
     Told N r (c.bare.dependencyReads p entry g args) (c.dependencyReads p entry g args) := by
   have equal : c.bare.dependencyReads p entry g args = c.dependencyReads p entry g args := by
     unfold MemberCtx.dependencyReads
@@ -269,6 +272,23 @@ theorem dependencyReads_told (entry : Bool) (g : SourceFn) (args : List (String 
   refine Told.same fun a ha => ?_
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
   rfl
+
+theorem linkedRow_told (entry : Bool) (n : Tree) :
+    Told N r (c.bare.linkedRow p entry n) (c.linkedRow p entry n) := by
+  unfold MemberCtx.linkedRow
+  rw [show c.bare.linkedAt? n = c.linkedAt? n from rfl]
+  cases c.linkedAt? n with
+  | none => exact Told.unresolved
+  | some d =>
+    dsimp only
+    refine Told.append ?_ (dependencyReads_told p entry _ _)
+    have refers : c.bare.referredPlaces p entry = c.referredPlaces p entry := rfl
+    have select : c.bare.selectedRegion = c.selectedRegion := rfl
+    rw [refers, select]
+    refine Told.flatMap fun e _ => Told.map fun target => ?_
+    cases target with
+    | none => exact Told.unplaced rfl rfl
+    | some q => exact access_told one through p _ _ q false false
 
 theorem calleeRow_told (entry : Bool) (name : String) (args : List (String × Tree)) :
     Told N r (c.bare.calleeRow p entry name args) (c.calleeRow p entry name args) := by
@@ -443,7 +463,8 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (entry : Bool) (t : Tree),
           dsimp only
           cases c.src.fn? name with
           | none => exact Told.unresolved
-          | some g => exact (calleeRow_told one through p entry name _).append (dependencyReads_told p entry g _)
+          | some g => exact (calleeRow_told one through p entry name _).append (dependencyReads_told p entry g.refParams _)
+        | external _ => exact linkedRow_told one through p entry _
         | _ => exact Told.nil
       · cases resolveCall c.prm c.src (.node prod kids) with
         | function name =>
@@ -465,6 +486,20 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (entry : Bool) (t : Tree),
     · rw [ite_eq_left rhs, ite_eq_left rhs]
       exact Told.append (Told.kindsAt fun u => declares_told p u) (visit entry kids fun k hk => .inl hk)
     rw [ite_eq_right rhs, ite_eq_right rhs]
+    by_cases branch : (prod == "value_match" || prod == "match_stmt") = true
+    · rw [ite_eq_left branch, ite_eq_left branch]
+      refine Told.append (Told.append (Told.append ?_ ?_) ?_) (visit entry kids fun k hk => .inl hk)
+      · split
+        · exact declares_told p _
+        · exact Told.nil
+      · unfold MemberCtx.armWrites
+        refine Told.flatMap fun a _ => Told.map fun b => ?_
+        exact binding_off (c := c) p _ .write (binderName b.2 (p ++ [a.2])) _ false
+      · unfold MemberCtx.dispatchTag
+        split
+        · exact placeAccess_told one through p _ _ _
+        · exact Told.nil
+    rw [ite_eq_right branch, ite_eq_right branch]
     by_cases value : (prod == "value_if") = true
     · rw [ite_eq_left value, ite_eq_left value]
       exact Told.append (declares_told p _) (visit entry kids fun k hk => .inl hk)
@@ -722,6 +757,7 @@ theorem calleeCode_touchesAccumulate {c : SiteCode} {J : Judges SitePlace}
     {now : Option Begun} {a : Access} (covered : CalleeAccessCovered c m y h now a)
     (runs : ∀ b, now = some b → b.point.fn = g) {cell : Place}
     (apart : ∀ b, now = some b → CalleeApart c f b y h.act x cell)
+    (target : c.AccumulationTarget cell)
     (outside : h.act.holds cell.root = false) (dests : ∀ d ∈ h.dests, (m.standsFor d).overlaps cell = false)
     (touch : (m.standsFor a.place).overlaps cell = true) :
     ∃ b p s, now = some b ∧ (MemberCtx.body c.base.params c.base.source f x).stmt? p = some s ∧
@@ -736,9 +772,11 @@ theorem calleeCode_touchesAccumulate {c : SiteCode} {J : Judges SitePlace}
     rcases touch with h | h
     · exact h.1.symm
     · exact h.1
-  rcases covered with own | ⟨d, among, covers⟩ | ⟨b, k, at_, ctx, u, told, notOwn, _, place⟩
+  rcases covered with own | external
   · rw [root, outside] at own
     cases own
+  rcases external.listed (root.symm ▸ target.mutable_root) with
+    ⟨d, among, covers⟩ | ⟨b, k, at_, ctx, u, told, notOwn, _, place⟩
   · have no := dests d among
     rw [Place.covers_overlaps covers touch] at no
     cases no

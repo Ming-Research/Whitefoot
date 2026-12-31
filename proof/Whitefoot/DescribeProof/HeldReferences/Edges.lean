@@ -24,7 +24,7 @@ variable {σ : StateSetting}
 /-! ## What the code says of an edge -/
 
 theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true)
-    (plain : S.formsNoLength [act] = true) : Coded S act := by
+    (entries : act.selectsEntries = false) : CodedWith (fun _ _ _ => True) S act := by
   cases act with
   | write root place w ver =>
     cases w with
@@ -39,33 +39,30 @@ theorem coded_of {S : State σ} {act : Act σ} (h : S.edgeAct act = true)
     | effect => exact (Bool.false_ne_true h).elim
     | value _ => exact ⟨(fun e => nomatch e), fun e => nomatch e⟩
     | consumed => exact (Bool.false_ne_true h).elim
+  | entries => cases entries
   | constant name c => exact (Bool.false_ne_true h).elim
   | leave root => exact Option.isNone_iff_eq_none.1 h
   | declare x root y ver => exact Option.isNone_iff_eq_none.1 h
-  | refPart name ref path ty =>
-    have h : S.partOrdinary ref path = true := (Bool.and_eq_true_iff.1 plain).1
-    refine fun t mem => ?_
-    have one := Bool.and_eq_true_iff.1 (List.all_eq_true.1 h t mem)
-    exact ⟨one.1, by simpa only [Bool.not_eq_true'] using one.2⟩
   | _ => trivial
 
 theorem actsKept_of : ∀ {acts : List (Act σ)} {S : State σ} {made : List String}, S.actsFormed acts = true →
-    S.temporariesKept made acts = true → S.formsNoLength acts = true → ActsKept S made acts
+    S.temporariesKept made acts = true →
+    (∀ act ∈ acts, act.selectsEntries = false) → ActsKeptWith (fun _ _ _ => True) S made acts
   | [], _, _, _, _, _ => trivial
-  | act :: acts, S, made, formed, kept, plain => by
-    have plain := Bool.and_eq_true_iff.1 plain
+  | act :: acts, S, made, formed, kept, entries => by
     have formed := Bool.and_eq_true_iff.1 formed
     simp only [State.temporariesKept, Bool.and_eq_true] at kept
     obtain ⟨⟨⟨binds, divides⟩, whole, edge⟩, rest⟩ := kept
-    refine ⟨formed.1, coded_of edge (Bool.and_eq_true_iff.2 ⟨plain.1, rfl⟩), ⟨fun x eq refers => ?_, fun x eq refers => ?_, whole⟩,
-      actsKept_of formed.2 rest plain.2⟩
+    refine ⟨formed.1, coded_of edge (entries act List.mem_cons_self),
+      ⟨fun x eq refers => ?_, fun x eq refers => ?_, whole⟩,
+      actsKept_of formed.2 rest (fun a ha => entries a (List.mem_cons_of_mem _ ha))⟩
     · rw [eq] at binds
       have one : (!((S.tyOf (S.canon x)).bind σ.referent).isSome || made.contains (S.canon x)) = true := binds
       rw [refers] at one
       exact List.contains_iff_mem.1 one
-    · rw [eq] at divides
+    · have parent := List.all_eq_true.1 divides x eq
       have one : (!((S.tyOf (S.canon x)).bind σ.referent).isSome || !(S.holdersOf x).isEmpty ||
-          made.contains (S.canon x)) = true := divides
+          made.contains (S.canon x)) = true := parent
       rw [refers] at one
       have one : (!(S.holdersOf x).isEmpty || made.contains (S.canon x)) = true := one
       rcases Bool.or_eq_true_iff.1 one with one | one
@@ -73,6 +70,24 @@ theorem actsKept_of : ∀ {acts : List (Act σ)} {S : State σ} {made : List Str
         rw [nil] at one
         exact Bool.false_ne_true one
       · exact .inr (List.contains_iff_mem.1 one)
+
+/-- Specialize a structural transfer proof for ordinary parts. -/
+theorem ordinary_acts {acts : List (Act σ)} {S : State σ} {made : List String}
+    (ok : ActsKeptWith (fun _ _ _ => True) S made acts) (plain : S.formsNoLength acts = true) :
+    ActsKept S made acts := by
+  induction acts generalizing S made with
+  | nil => trivial
+  | cons act acts ih =>
+    obtain ⟨formed, coded, kept, rest⟩ := ok
+    have plain := Bool.and_eq_true_iff.1 plain
+    refine ⟨formed, ?_, kept, ih rest plain.2⟩
+    cases act <;> try exact coded
+    case refPart =>
+      have h := plain.1
+      change S.partOrdinary _ _ = true at h
+      refine fun t mem => ?_
+      have one := Bool.and_eq_true_iff.1 (List.all_eq_true.1 h t mem)
+      exact ⟨one.1, by simpa only [Bool.not_eq_true'] using one.2⟩
 
 variable {c : SrcCode σ} {derives : State σ → Obligation → Bool}
 

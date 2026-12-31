@@ -394,6 +394,52 @@ fn loop_headers_settle_on_every_place_their_references_may_name() {
     });
 }
 
+/// [REF-1, STATE-5] After an append through another binding the original
+/// selection survives. After moving the head, form a fresh selection.
+#[test]
+fn loop_headers_keep_the_offset_after_a_ring_write() {
+    let form = "let cursor = &cell^[0_u64];\n  ";
+    for operation in ["place_back", "place_front"] {
+        let before = if operation == "place_back" { form } else { "" };
+        let after = if operation == "place_front" { form } else { "" };
+        let source = format!(
+            "fn turn(cell: &Ring<u64, 4>, rounds: u64) -> result: unit writes(cell) contract {{
+  requires 0_u64 < cell^.len;
+  requires cell^.len < 4_u64;
+}} {{
+  let other = &cell^;
+  {before}{operation}(window: other, value: 8_u64);
+  {after}for (i in 0_u64..rounds) {{
+    if i < cell^.len {{
+      set cursor = &cell^[i];
+    }}
+  }}
+  set cursor^ = 9_u64;
+  return unit;
+}}
+{MAIN}"
+        );
+        let recording = Recording::keeping(&["turn"]);
+        with_semantics(source.as_bytes(), |outcome| {
+            assert!(matches!(outcome, SemanticOutcome::Complete(_)), "{operation}: {outcome:?}");
+        });
+        let (_, forms) = recording.finish();
+        let form = kept(&forms, "turn");
+        let mut state = form.state().expect("the state forms");
+        let position = if operation == "place_back" { 1 } else { 2 };
+        let places = written_places(form, &mut state, position);
+        let cell = root(&form.form, storage(parameter(&form.function, "cell")));
+        let [(base, path)] = places.as_slice() else {
+            panic!("{operation}: expected one target, got {places:?}");
+        };
+        assert_eq!(*base, cell);
+        assert!(matches!(path.as_slice(), [Step::Index(at)] if matches!(
+            state.node(*at), Node::Target { part: TargetPart::Offset { .. }, .. }
+        )));
+        assert_eq!(state.validate(), Ok(()));
+    }
+}
+
 /// [REF-1] two places of one reference that part below an element are one
 /// cover of it at a loop's header, and the cover keeps the element's step:
 /// its subscript, which the loop changes, is the header's own.
@@ -1559,7 +1605,7 @@ fn captured_range(start: ValueId, end: ValueId) -> CapturedRange {
 }
 
 /// The structural judgment's step for one of the state's.
-fn active_step(step: Step) -> PlaceStep {
+fn active_step(step: Step, formation: u32) -> PlaceStep {
     match step {
         Step::Field(field) => PlaceStep::Field(field),
         Step::Payload { variant, field } => PlaceStep::Payload { variant, field },
@@ -1571,7 +1617,10 @@ fn active_step(step: Step) -> PlaceStep {
         Step::Range { start, end } => PlaceStep::Range(captured_range(start, end)),
         Step::Part { part, .. } => PlaceStep::Part(part),
         Step::Measure(measure) => PlaceStep::Measure(measure),
-        Step::All => panic!("the structural judgment has no `all` step"),
+        Step::All => PlaceStep::Range(CapturedRange {
+            all: true,
+            ..captured_range(ValueId(formation), ValueId(formation + 1))
+        }),
         Step::Tag => panic!("the structural judgment has no tag step"),
         Step::Tail(_) => panic!("the structural judgment has no step of a loop header's description"),
     }
@@ -1597,9 +1646,9 @@ fn question(condition: &Condition) -> Question {
 /// Checks `compare` against the structural judgment over every ordered pair of `paths`, the
 /// structural judgment reading one window length where `shared`.
 fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
-    let place = |path: &[Step]| ResolvedPlace {
+    let place = |path: &[Step], formation| ResolvedPlace {
         root: PlaceRoot::Binding(BindingId(0)),
-        path: path.iter().map(|step| active_step(*step)).collect(),
+        path: path.iter().map(|step| active_step(*step, formation)).collect(),
         atomic_aliases: Vec::new(),
     };
     let mut pairs = 0;
@@ -1607,7 +1656,7 @@ fn agree(paths: &[Vec<Step>], shared: bool) -> usize {
         for written in paths {
             pairs += 1;
             let mine = compare(read, written);
-            let (left, right) = (place(read), place(written));
+            let (left, right) = (place(read, 10), place(written, 12));
             let oracle = Recorder::new(None, shared);
             let overlaps = places_overlap(&oracle, &left, &right);
             let asked = oracle.asked.into_inner();
@@ -1722,7 +1771,9 @@ fn compare_agrees_with_the_active_overlap_judgment() {
     ]);
     let mut unshared = steps.iter().map(|step| vec![*step]).collect::<Vec<_>>();
     unshared.extend(parts.map(|part| vec![Step::Part { part, length: None }]));
-    let pairs = agree(&shared, true) + agree(&unshared, false);
+    // Separate formations must reach the same index question in both judgments.
+    let runs = [a, b].map(|i| vec![Step::All, Step::Index(i)]);
+    let pairs = agree(&shared, true) + agree(&unshared, false) + agree(&runs, false);
     assert!(pairs > 900, "{pairs} pairs");
 }
 

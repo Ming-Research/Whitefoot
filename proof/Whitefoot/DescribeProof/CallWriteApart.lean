@@ -157,18 +157,14 @@ theorem call_written (K : RowFacts R w permits src env entryStart received m pri
   obtain ⟨ty, t', _, h, x', hty, F, _, _, member⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
   rw [F.root] at sel
   cases sel
-  obtain ⟨e, k, entry, res'⟩ := OwnEntry.written_entry K.node.eff2 K.node.bound hy writes param steps res
-  obtain ⟨same, direct, _⟩ := ViewsProof.stepwise_at steps res
-  have root : l.known.root = .refParam d.parameter := by
-    have here : l.known.root = l.root := by cases l <;> rfl
-    rw [here, same, param]
+  obtain ⟨e, k, us, entry, res', sh, vals⟩ := OwnEntry.written_entry K.node.eff2 K.node.bound hy writes param
+    steps res (w.callVal m f) (K.node.projection y hy _ param)
+  have direct := (ViewsProof.stepwise_at steps res).2.1
   obtain ⟨X, stands, q, hq, under⟩ := reaches.stands
   refine ⟨reaches.writable, CallAttributed.call_attributed (k := k) F.listed F.read
-    (K.reach.evaluated [] _ a held on z.1 d hd).1 entry ?_ hd F.held hver hty F.mode F.sel stands reaches.variants
+    (K.reach.evaluated [] _ a held on z.1 d hd).1 entry res' sh vals hd F.held hver hty F.mode F.sel stands reaches.variants
     reaches.fits (CallProof.deref_of.1 direct) reaches.measures hq under reaches.around
-    (found ver ty t' h k hver hty member F.held)⟩
-  rw [res', ← root]
-  rfl
+    (fun row mem => found ver ty t' h k hver hty member F.held row mem us sh vals)⟩
 
 /-- A place a call writes is attributed to the caller's row, and is apart from what every
 other root of the caller reads, but for the lengths elements are looked up by. -/
@@ -209,8 +205,9 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
         rw [root]
         cases hd0 : (st0.applyAll before).formal? z.1 with
         | none =>
-          exact ordinary_apart K.reach outside placed sep ⟨ver, mem⟩ ⟨ver0, mem0⟩ unknown
-            ((Iterations.formal?_known wf z.1).symm.trans hd0) same hq hp0
+          have once := K.reach.calledOnce start before info after st0 a held into state on v hv cover z hz
+          rw [root] at once
+          exact ordinary_apart K.reach outside placed ⟨ver, mem⟩ ⟨ver0, mem0⟩ hd hd0 same once hq hp0
         | some d0 =>
           exact sep.roots r ⟨ver, mem⟩ unknown q hq z.1 ⟨ver0, mem0⟩
             (by rw [← Iterations.formal?_known wf, hd0]; rfl) p0 hp0

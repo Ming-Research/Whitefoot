@@ -64,7 +64,7 @@ def endsOf (text fn : String) (change : Change := {}) : List (Except String Ende
         let v := witnessValuation src a f.act f.point ((k.wits.lookup f.act).getD { last := f.point })
         let some x := sym.exits.find? fun x => ({ x.point with tag := "" } : SPt) == SPt.of f.point
           | .error "the row is at no end of the code"
-        let (last, w, _) ← walk recorded sym derives (atEnd.store, atEnd.trace) v a.took (SPt.of f.point) a v 8
+        let (last, w, _) ← walk id recorded sym derives (atEnd.store, atEnd.trace) v a.took (SPt.of f.point) a v 8
           x.point
         let some st := stateAt sym derives x.point | .error "no state at the end"
         let entry : Option (EntrySig σ) := sym.table.findSome? fun (q, i) =>

@@ -142,9 +142,9 @@ def owns : List Owned := [cell [9, 9] 2, cell [9, 9] 3, cell [9, 9, 9] 4, cell [
 -- With the whole cell taken as changed, neither the length nor an element is given.
 #guard owns.all fun own => !(content whole own).any keeps
 
-/-! `UnwrittenKept` compares two arrivals by the same overlay, so an iteration
-that changes an element or the length does not pass for one that grows, and
-the header does not cover it. -/
+/-! Two arrivals compared by the same overlay: an iteration that changes an
+element or the length does not pass for one that grows, and the header does
+not cover it. -/
 
 def over (o o' : Owned) : Owned := headerOverlay cells false o o' T.pair [capacity]
 
@@ -234,10 +234,10 @@ def arrival (w : Owned) : ArrivalAt rings :=
     entry := storeOf [("w", .owned (window [u 7] 4)), ("a", .ref (pl "w")), ("b", .ref (pl "w")), ("i", o 0)],
     history := [], took := fun _ => none, place := fun r => some (pl (if r == "a^" || r == "b^" then "w" else r)) }
 
-/-- What `UnwrittenKept` asks of the referent of each reference: the earlier
+/-- What the header's list says of the referent of each reference: the earlier
 content with the changed places taken from the later one is observed as the
 later one. -/
-def unwrittenKept (w w' : Owned) : Bool :=
+def listedKept (w w' : Owned) : Bool :=
   entering.roots.all fun (r, ver) => (entering.formal? r).all fun d =>
     match (arrival w).capture d, entering.tyOf ver with
     | some ref, some ty =>
@@ -249,15 +249,15 @@ def unwrittenKept (w w' : Owned) : Bool :=
     | _, _ => false
 
 #guard entering.WellFormed && ["a^", "b^"].all fun r => (entering.formal? r).isSome
-#guard unwrittenKept (window [u 7] 4) (window [u 7, u 8] 4) && unwrittenKept (window [u 7] 4) (window [u 7, u 8, u 9] 4)
+#guard listedKept (window [u 7] 4) (window [u 7, u 8] 4) && listedKept (window [u 7] 4) (window [u 7, u 8, u 9] 4)
 -- The element changed.
-#guard !unwrittenKept (window [u 7] 4) (window [u 9, u 8] 4)
+#guard !listedKept (window [u 7] 4) (window [u 9, u 8] 4)
 -- The element lies in another slot, the ring's start having changed.
-#guard !unwrittenKept (window [u 7] 4) (window [u 7, u 8] 4 1)
+#guard !listedKept (window [u 7] 4) (window [u 7, u 8] 4 1)
 -- The slot is the same, and the capacity is not.
-#guard !unwrittenKept (window [u 7] 4) (window [u 7, u 8] 8)
+#guard !listedKept (window [u 7] 4) (window [u 7, u 8] 8)
 -- The ring no longer holds the element.
-#guard !unwrittenKept (window [u 7] 4) (window [] 4)
+#guard !listedKept (window [u 7] 4) (window [] 4)
 
 end GrownBeside
 

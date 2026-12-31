@@ -15,7 +15,7 @@ open StateProof StateProof.Growing StateProof.Extend StateProof.ValueActs
 variable {σ : StateSetting} {S : State σ} {v w : SValuation} {a b : ArrivalAt σ} {made : List String}
 
 theorem typed_run (laws : StateLaws σ) (wf : S.WellFormed = true) {act : Act σ}
-    (formed : act.formedIn S = true) (quiet : act.quiet = true) (lasts : Lasts σ S v a made)
+    (formed : act.formedIn S = true) (quiet : act.quiet = true) {tr : Tracking σ} (lasts : LastsWith tr S v a made)
     (was : TypedWith S v a made) (taken : ActTaken σ S v a b act) (output : ActOutput S act v w)
     {name : String} (makes : act.makesReference? = some name) {ts : List RefTarget} {t ty : σ.Ty}
     (node : (S.perform act).node? name = some ⟨name, .val (.ref ts), t⟩)
@@ -45,7 +45,7 @@ theorem typed_run (laws : StateLaws σ) (wf : S.WellFormed = true) {act : Act σ
 theorem typed_slice (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name len ref lo hi : String} {mode : RangeMode} {t : σ.Ty} {e : Term}
     (formed : (Act.slice name len ref mode lo hi t e : Act σ).formedIn S = true)
-    (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    {tr : Tracking σ} (lasts : LastsWith tr S v a made) (was : TypedWith S v a made)
     (taken : ActTaken σ S v a b (.slice name len ref mode lo hi t e))
     (output : ActOutput S (.slice name len ref mode lo hi t e) v w) :
     TypedWith (S.perform (.slice name len ref mode lo hi t e)) w b
@@ -74,7 +74,7 @@ theorem typed_slice (laws : StateLaws σ) (wf : S.WellFormed = true)
 theorem typed_formRange (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name len root : String} {path : SPath} {t : σ.Ty} {sel : Capture} {e : Term}
     (formed : (Act.formRange name len root path t sel e : Act σ).formedIn S = true)
-    (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    {tr : Tracking σ} (lasts : LastsWith tr S v a made) (was : TypedWith S v a made)
     (taken : ActTaken σ S v a b (.formRange name len root path t sel e))
     (output : ActOutput S (.formRange name len root path t sel e) v w) :
     TypedWith (S.perform (.formRange name len root path t sel e)) w b
@@ -110,6 +110,21 @@ theorem typed_quiet_act (laws : StateLaws σ) (wf : S.WellFormed = true) (params
   | refPart => exact typed_refPart laws wf formed coded kept cover lasts was taken output coverT
   | slice => exact typed_slice laws wf formed lasts was taken output
   | formRange => exact typed_formRange laws wf formed lasts was taken output
+  | entries name len map set t e =>
+    have ok := formed
+    simp only [Act.formedIn, Bool.and_eq_true] at ok
+    obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨fresh, _⟩, ne⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := ok
+    obtain ⟨_, _, _, _, _, _, refers, _, _, _, _, _, captured, own, _⟩ := mapEntriesAt_parts taken.2.2
+    have node : (S.perform (.entries name len map set t e)).node? name = some ⟨name, .val (.ref
+        ((S.targetsOf S.nodes.length map).filterMap (S.entriesTarget (S.canon map) (S.canon set)))), t⟩ :=
+      RootTypes.node_formed (fresh_name fresh) (bne_iff_ne.1 ne) _ _ _ _ _ _ _ _
+    refine typed_run laws wf formed rfl lasts was taken output rfl node ?_ own refers
+      (EntryArguments.there_of_captured captured)
+    intro tg mem
+    obtain ⟨_, _, eq⟩ := List.mem_filterMap.1 mem
+    unfold State.entriesTarget at eq
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 eq
+    rfl
   | _ =>
     refine typed_quiet laws wf formed quiet lasts was taken output ?_
     intro _ eq

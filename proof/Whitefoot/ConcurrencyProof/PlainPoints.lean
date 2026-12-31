@@ -1,5 +1,5 @@
 import Whitefoot.ConcurrencyProof.SourceJoins
-import Whitefoot.Realizes
+import Whitefoot.Unlaunched
 
 /-!
 # No strand stands at a member's point before the first launch
@@ -11,21 +11,20 @@ read in the frame's own activation (`plainPoints`). Where no strand begins a
 site next either, the frame a strand runs next stands at a point with no caller
 (`plainPoints_running`).
 
-`LaunchFreeAt` states the condition at one machine. A machine whose rows
-realize their nodes meets it (`launchFreeAt_of_rows`), since a row that begins an
-overlap site realizes no node (`controlMatches`), whether or not the site's
-members then overlap. So `RealizesProgram` excludes every launch. #1890 lets a
-body have a node for a site.
+`LaunchFreeAt` states the condition at one machine. It holds of each machine of an
+execution that launches no parallel group (`launchFree_of_none`), which chapter 8's
+described programs take as a premise (`DescribePremises.unlaunched`); #2253
+removes that premise.
 -/
 
 namespace Kernel
 
 namespace PlainPoints
 
-variable {Ty : Type} [DecidableEq Ty] {ty : SourceTyping}
+variable {ty : SourceTyping}
 
 /-- The row that begins an overlap site realizes no node. -/
-theorem overlap_unrealized {P : Type} {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
+theorem overlap_unrealized {P Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {val : Valuation} {prog : OwnProgram Ty}
     {nodeOf : NodeMap P Ty} {pr : Nat → Nat → Query Ty → Bool} {fn j : Nat} {st : Store} {act : ActId}
     {before : Nat → Option Store} {frames : List (Frame P)} {store : Store} {events : List RowEvent}
     {members : List (P × List (String × Held))} {cells : List Cell} {next : P}
@@ -56,21 +55,10 @@ def LaunchFreeAt (c : Started SiteCode) (env : Env) (m : Machine SourcePt) : Pro
 def LaunchFree (c : Started SiteCode) (env : Env) (m : Machine SourcePt) : Prop :=
   ∀ u, StrictlyBefore c env m u → LaunchFreeAt c env u
 
-/-- A machine whose rows realize their nodes begins no site. -/
-theorem launchFreeAt_of_rows {c : Started SiteCode} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty} {val : Machine SourcePt → Frame SourcePt → Valuation}
-    {m : Machine SourcePt} (rows : RowsRealizeAt c env tc pr prog nodeOf val m) : LaunchFreeAt c env m := by
-  intro s st f store events members cells next run row
-  obtain ⟨fn, j, _, step, _⟩ := rows s st f run
-  rw [row] at step
-  exact overlap_unrealized step
-
-/-- Nor does any machine of a realized program. -/
-theorem launchFree_of_real {c : Started SiteCode} {env : Env} {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool}
-    {prog : OwnProgram Ty} {nodeOf : NodeMap SourcePt Ty} {val : Machine SourcePt → Frame SourcePt → Valuation}
-    (real : RealizesProgram c env tc pr prog nodeOf val) (m : Machine SourcePt) : LaunchFreeAt c env m := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, steps, _⟩ := real
-  exact launchFreeAt_of_rows (steps m trivial)
+/-- No machine of an execution that launches no parallel group begins one. -/
+theorem launchFree_of_none {c : Started SiteCode} {env : Env} (never : LaunchesNone c env) (m : Machine SourcePt) :
+    LaunchFreeAt c env m :=
+  fun s st f _ _ _ _ _ run => never m s st f run _ _ _ _ _
 
 /-- Each row a strand runs at such a point goes on at such points, where it
 begins no site. -/

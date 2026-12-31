@@ -155,13 +155,13 @@ variable {σ : StateSetting} {sp : SourceStateParams σ} {r : String}
 /-- The call a statement's edge has takes the place whose root the edge's acts
 consume. -/
 theorem called_takes {c : Taking SourcePt} {caller : String} {s : Tree} {rd : ActReads σ} {fuel : Nat}
-    {acts : List (Act σ)} {info : CallInfo σ} (made : ∃ dc, Making c.prm sp c.src caller s dc ∧
-      ReadBy c.prm c.src caller rd fuel s dc acts info)
-    (names : rd.names = c.scope) (measures : rd.measure = measured? c.prm c.src)
+    {acts : List (Act σ)} {info : CallInfo σ} (made : ∃ dc, CallEdges.Making c.prm sp c.src caller s dc ∧
+      CallEdges.ReadBy c.prm c.src caller rd fuel s dc acts info)
+    (names : rd.names = c.scope) (measures : rd.measure = measured? c.prm c.src) (keys : rd.key = c.prm.key c.src)
     (at_ : ∀ x, List.lookup x c.scope = some r → c.place = Place.binding c.act r)
     (one : s.prod = "let_stmt" → (among letParts s.kids).length ≤ 1) (cons : Consumes r acts) :
     StatementTakes c caller s := by
-  have walks := walks_take names measures at_ fuel
+  have walks := walks_take names measures keys at_ fuel
   obtain ⟨dc, ⟨e, stands, declared⟩, how⟩ := made
   rcases how with ⟨plain, _, _, _, given⟩ | ⟨⟨param, place⟩, _, _, _, _, _, kind, updated, given, _⟩
   · have has := info_take walks given cons
@@ -227,16 +227,17 @@ def RootAt (scope : List (String × String)) (pos : SPos) (act : ActId) (r : Str
 
 /-- So does the call of a stage of a result list. -/
 theorem listEdges_take {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat} {second : Bool}
-    (measures : rd.measure = measured? prm src) (mem : ed ∈ listEdges prm sp src f pt rd fuel es i second)
+    (measures : rd.measure = measured? prm src) (keys : rd.key = prm.key src)
+    (mem : ed ∈ listEdges prm sp src f pt rd fuel es i second)
     (called : ed.call = some cl) (cons : Consumes r ed.acts) {e : Tree} {names : List (String × String)}
     {p : Place} (at_ : RootAt rd.names pt.pos act r p) (listed : ListedIn rd.names pt.pos es i second e names) :
     CallTakes ⟨prm, src, act, names, p, ends⟩ f.name e := by
   unfold listEdges at mem
   extract_lets nm value at mem
-  have hValue : ∀ (rd' : ActReads σ) e leaves, rd'.measure = measured? prm src →
+  have hValue : ∀ (rd' : ActReads σ) e leaves, rd'.measure = measured? prm src → rd'.key = prm.key src →
       (∀ x, List.lookup x rd'.names = some r → p = Place.binding act r) → ed ∈ value rd' e leaves →
       CallTakes ⟨prm, src, act, rd'.names, p, ends⟩ f.name e := by
-    intro rd' e leaves measures at_ mem
+    intro rd' e leaves measures keys at_ mem
     simp only [value] at mem
     split at mem
     · rename_i declared
@@ -244,7 +245,7 @@ theorem listEdges_take {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
       · rename_i given
         unfold mkEdge at mem
         obtain ⟨_, _, rfl⟩ := List.mem_map.1 mem
-        exact args_call declared (info_take (walks_take rfl measures at_ fuel) given cons)
+        exact args_call declared (info_take (walks_take rfl measures keys at_ fuel) given cons)
       · cases mem
     · split at mem
       · obtain ⟨x, hx, rfl⟩ := List.mem_map.1 mem
@@ -260,10 +261,10 @@ theorem listEdges_take {rd : ActReads σ} {fuel : Nat} {es : List Tree} {i : Nat
   simp only [there] at mem
   rcases how with ⟨whole, rfl, rfl⟩ | ⟨m, whole, second_, rfl, rfl⟩
   · simp only [whole] at mem
-    exact hValue _ _ _ measures (at_ _ (.inl rfl)) mem
+    exact hValue _ _ _ measures keys (at_ _ (.inl rfl)) mem
   · simp only [whole, second_, ↓reduceIte] at mem
     exact hValue { rd with names := m.names pt.pos ++ rd.names, exprTy := fun e => rd.exprTy (m.written e) } _ _
-      measures (at_ _ (.inr ⟨m, rfl⟩)) mem
+      measures keys (at_ _ (.inr ⟨m, rfl⟩)) mem
 
 /-- The call the row at a point makes takes the place whose root the acts of an
 edge of the point with a call consume. -/
@@ -282,9 +283,10 @@ theorem edge_takes {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (h : ed
   · simp only [stage] at h
     rcases rowed with ⟨zero, moved, rfl, rfl⟩ | ⟨eleven, m, moved, rfl, rfl⟩
     · simp only [moved] at h
-      rcases (stmtEdges_sited (by exact rfl) ed h).1 cl called with five | ⟨_, made⟩
-      · exact absurd (zero.symm.trans five) (by decide)
-      · exact called_takes made rfl rfl (at_ _ (.inl rfl)) (one _ (.inl ⟨zero, moved, rfl⟩)) cons
+      rcases (stmtEdges_sited (by exact rfl) ed h).1 cl called with ⟨_, none_⟩ | ⟨_, made⟩
+      · rw [none_] at cons
+        exact (still_nil cons).elim
+      · exact called_takes made rfl rfl rfl (at_ _ (.inl rfl)) (one _ (.inl ⟨zero, moved, rfl⟩)) cons
     · simp only [moved] at h
       split at h
       · rename_i zero
@@ -301,13 +303,14 @@ theorem edge_takes {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (h : ed
             simp only [hc] at eq
             subst eq
             have cons : Consumes r x.acts := cons
-            rcases (stmtEdges_sited (by exact rfl) x hx).1 c' hc with five | ⟨_, made⟩
-            · cases five
-            · exact called_takes made rfl rfl (at_ _ (.inr ⟨m, rfl⟩)) (one _ (.inr ⟨eleven, m, moved, rfl⟩)) cons
+            rcases (stmtEdges_sited (by exact rfl) x hx).1 c' hc with ⟨_, none_⟩ | ⟨_, made⟩
+            · rw [none_] at cons
+              exact (still_nil cons).elim
+            · exact called_takes made rfl rfl rfl (at_ _ (.inr ⟨m, rfl⟩)) (one _ (.inr ⟨eleven, m, moved, rfl⟩)) cons
         · rename_i other
           exact absurd (beq_iff_eq.2 eleven) other
   · simp only [stage] at h
-    exact listEdges_take rfl h called cons at_ listed
+    exact listEdges_take rfl rfl h called cons at_ listed
 
 end Edges
 

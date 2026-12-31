@@ -213,7 +213,7 @@ theorem leavesVia_twelve {prm : RowParams} {s : Tree} {taken : List String} {p :
     rw [found]
     rfl
   simp only [closedPhase, Bool.or_eq_false_iff, beq_eq_false_iff_ne] at live
-  unfold leavesVia at h
+  unfold leavesVia routeReturn at h
   dsimp only at h
   split at h
   · exact absurd (by assumption) l.twelve
@@ -514,8 +514,10 @@ theorem symEdges_inside (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
             obtain ⟨e0, mem, rfl⟩ := List.mem_map.1 he
             have inner := stmtEdges_inside (f := f) (pt := { pt with phase := 0 }) prm sp src m.stmt
               { names := m.names pt.pos ++ scopeAt f pt.pos, referent := referentAt f pt.pos,
-                place := referentPlaceAt f pt.pos, litTy := sp.litTy,
-                exprTy := fun e => sp.exprTy f pt.pos (m.written e), measure := measured? prm src }
+                place := selectedReferent (prm.storage src) f pt.pos, litTy := sp.litTy,
+                exprTy := fun e => sp.exprTy f pt.pos (m.written e),
+                measure := measured? prm src, key := prm.key src, storage := prm.storage src,
+                fixed := knownReference f }
               (s0.stmt.tokens.length * 4 + 8) flat at' e0 mem
             split
             · rename_i c called

@@ -63,6 +63,10 @@ Whether overlap is permitted is judged apart from whether the compiler or runtim
 A counted loop is a site of parallel permission in its own right, judged by its own rule for iterations.
 - rejected: an agent proposed treating loop permission as a special case of the rule for sibling calls; the owner rejected it, because whether iterations are independent must not depend on rewriting the loop as sibling calls.
 
+### decision accumulating-reads-take-old-values
+A member's own read accumulates a cell only when an accumulating write of that member takes the value as its old value and the value reaches only such writes [PAR-4].
+- rejected: an agent proposed letting a certified loop pass with an unused read of the cell and denying overlap separately; the owner rejected it, because this adds an exception and accepts a certified loop that must run in order.
+
 ### decision waiting-statements-never-overlap
 A statement or counted loop that contains a waiting call has no overlap permission.
 - rejected: an agent proposed overlapping waiting statements on the compute scheduler; the owner rejected it, because an overlapped member runs as a compute task, and a compute task never waits.

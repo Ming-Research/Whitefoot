@@ -60,6 +60,26 @@ private theorem names_nodup : ∀ {l : List String}, l.Nodup → (∀ a ∈ l, �
       · exact apart b (List.mem_cons_of_mem _ hb) a List.mem_cons_self eq
       · exact fresh (List.mem_singleton.mp mem ▸ hb)
 
+/-- Once the base name has resolved, a final dereference reads the
+reference and follows its target without consulting any more names. -/
+private theorem final_deref_scope {prm : RowParams} {src : Source} {act : ActId}
+    {outer : List (String × String)} (inner : List (String × String))
+    {n : Nat} {p : KeyedPlace} {step : Tree} {tok : Tok} (leaf : step.kids = [.leaf tok])
+    {k : KeyedPlace → Row SourcePt} :
+    withSteps prm src act outer (n + 1 + 1) p [step] k =
+      withSteps prm src act inner (n + 1 + 1) p [step] k := by
+  conv => lhs; rw [withSteps]
+  conv => rhs; rw [withSteps]
+  simp only [leaf]
+  refine congrArg (Row.read p.place) (funext fun h => ?_)
+  cases h with
+  | ref q ks =>
+    show withSteps prm src act outer (n + 1) { place := q, keys := ks } [] k =
+      withSteps prm src act inner (n + 1) { place := q, keys := ks } [] k
+    rw [withSteps, withSteps]
+  | range => rfl
+  | owned => rfl
+
 /-- The reads of a waiting handle at each symbolic prefix. Coverage gives the
 valuation at the cut, and no expression theorem is used. -/
 theorem handles_read_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
@@ -73,14 +93,15 @@ theorem handles_read_at {R : Reader} {w : Witness R} {permits : HostPermits} {sr
   obtain ⟨caller, phase, stmt, state, stands, kind, here⟩ := waiting_origin h covered so found mode frames fn_
   have hf := List.mem_of_find?_eq_some fn_
   obtain ⟨rfl, rfl, scope⟩ := target_scope h.reads hf stands kind reads member walked fun mem =>
-    direct_at h.accepts h.reads caller fn_ stands phase kind here mem
+    handle_scope_at h.accepts h.reads caller fn_ stands phase kind here mem
   have plain : ∀ g, Ready m s g → g.point.caller = none := by
     rintro g ⟨_, y, there, _, _, run, _⟩
     obtain rfl := Option.some.inj (found.symm.trans there)
     rw [mode] at run
     cases run
-  rcases scope with names | ⟨y, bare⟩
-  · rw [names]
+  have outer : HandleReads m f.readAct a.store
+      (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
+        (stmt.stmt.tokens.length * 4 + 8) p fun _ => .outside "end of handle resolution") := by
     refine waiting_lookup_at h tries rows so.execution live found idle mode frames phase fn_ stands kind member
       fun place near apart open_ v got => ?_
     have names : namesAt stmt.stmt f.point.pos = ((atomicTargets stmt.stmt).map fun t =>
@@ -99,13 +120,35 @@ theorem handles_read_at {R : Reader} {w : Witness R} {permits : HostPermits} {sr
       · exact FormsProof.open_root (opened_reserved _ _) open_ root
       · rw [List.mem_singleton.mp mem] at root
         exact apart z hz root
-  · rw [show stmt.stmt.tokens.length * 4 + 8 = stmt.stmt.tokens.length * 4 + 6 + 1 + 1 from rfl, withPlace]
-    simp only [bare]
+  rcases scope with names | ⟨bare, same⟩
+  · rwa [names]
+  unfold barePlace at bare
+  split at bare
+  · rename_i y kids
+    rw [show stmt.stmt.tokens.length * 4 + 8 = stmt.stmt.tokens.length * 4 + 6 + 1 + 1 from rfl, withPlace]
+    simp only [kids]
     split
     · rw [withSteps, HandleReads]
       trivial
     · rw [HandleReads]
       trivial
+  · rename_i y step kids
+    unfold isReferentStep at bare
+    split at bare
+    · rename_i tok leaf
+      simp only [handleScope, kids, beq_iff_eq] at same
+      rw [show stmt.stmt.tokens.length * 4 + 8 = stmt.stmt.tokens.length * 4 + 5 + 1 + 1 + 1 from rfl,
+        withPlace] at outer ⊢
+      simp only [kids] at outer ⊢
+      rw [same] at outer
+      cases lookup : rd.names.lookup y.text with
+      | none => rw [lookup] at outer; exact outer
+      | some r =>
+        simp only [lookup] at outer
+        rw [final_deref_scope rd.names leaf] at outer
+        exact outer
+    · cases bare
+  · cases bare
 
 /-- The same at every described machine of a run. -/
 theorem handlesRead_of_waiting (covered : StepStaysCovered) : EveryDescribed HandlesRead := by
@@ -114,13 +157,13 @@ theorem handlesRead_of_waiting (covered : StepStaysCovered) : EveryDescribed Han
     (fun n _ => SiteSteps.rows_local (P := SourcePt) h.contexts.places free n) so
 
 /-- `handles_of_reads` with the reads given by its own coverage. -/
-theorem handles_of_waiting (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+theorem handles_of_waiting (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm) (selections : SelectionForm)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (others : OthersAndAtomic) :
     EveryDescribed HandlesTake :=
-  handles_of_reads places forms entries covered formed typed ways selects refs known led keys others
+  handles_of_reads places forms entries selections covered formed typed ways selects refs known led keys others
     (handlesRead_of_waiting covered)
 
 end Kernel.DescribeProof

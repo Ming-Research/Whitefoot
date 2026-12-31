@@ -38,6 +38,38 @@ theorem SiteTypes.sharedFree_sound (d : SiteTypes) (t : Ty) (ok : d.sharedFree t
   rw [noState] at state
   cases state
 
+namespace LaunchRange
+
+variable {σ : StateSetting}
+
+def RangeInputs (st : State σ) (f : RelFrame σ.toRelSetting) (v : Term) (args : List Term)
+    (h : LaunchRange) : Prop :=
+  BoundReads σ f h ∧ ReadMapProof.StatedShaped h.fact.stated ∧
+    ∀ subs actual, h.indices st v = some subs → h.savedRange σ = some actual →
+      InstanceInputs σ f actual (subs ++ args)
+
+/-- Only the first successful candidate supplies the instance. -/
+def SelectedInputs (st : State σ) (f : RelFrame σ.toRelSetting) (v : Term) (args : List Term)
+    (hs : List LaunchRange) (pick : LaunchRange → Option Stated) : Prop :=
+  ∀ h, hs.find? (fun a => (pick a).isSome) = some h → RangeInputs st f v args h
+
+theorem selected {hs : List LaunchRange} {pick : LaunchRange → Option Stated} {s : Stated}
+    (ok : hs.findSome? pick = some s) :
+    ∃ h, hs.find? (fun a => (pick a).isSome) = some h ∧ pick h = some s := by
+  induction hs with
+  | nil => cases ok
+  | cons a hs ih =>
+    cases ha : pick a with
+    | none =>
+      simp [List.findSome?, ha] at ok
+      obtain ⟨h, hit, eq⟩ := ih ok
+      exact ⟨h, by simpa [List.find?, ha] using hit, eq⟩
+    | some v =>
+      simp [List.findSome?, ha] at ok
+      exact ⟨a, by simp [List.find?, ha], by rw [ha, ok]⟩
+
+end LaunchRange
+
 namespace CertifiedAt
 
 variable {src : Source} (l : CertifiedAt) (r : SoloReads src) {prm : RowParams}
@@ -61,10 +93,10 @@ theorem collision {name : String} {args : List Term} {a b : NamedFact}
   simp only [lookupNamed, lexical, typed]
 
 /-- A failed formation remains a failure. Filtering active instances
-retains the original indices and leaves the written-body checks enabled. -/
+retains the original indices and the distinction between an instance and its template. -/
 theorem judge_formation {R : SoloReader src}
     {j : StepJudge} (got : l.judge prm src R = some j) :
-    j.written = true ∧ ∃ reader st, R (l.pair.key false) = some reader ∧
+    j.written = (!prm.concrete l.f.name) ∧ ∃ reader st, R (l.pair.key false) = some reader ∧
       l.stateWith prm src reader = some st ∧ ∀ steps,
         j.form steps = (formSteps (l.settingWith prm src reader) (l.scope prm src) steps).map
           (fun ss => ss.filter fun s => !inactiveStep src (SiteTypes.read src) (l.scope prm src) s) := by
@@ -72,7 +104,10 @@ theorem judge_formation {R : SoloReader src}
   obtain ⟨reader, hr, got⟩ := Option.bind_eq_some_iff.mp got
   obtain ⟨st, hs, got⟩ := Option.bind_eq_some_iff.mp got
   cases got
-  exact ⟨rfl, reader, st, hr, hs, fun _ => rfl⟩
+  refine ⟨?_, reader, st, hr, hs, fun _ => rfl⟩
+  change (l.scope prm src).concrete.isNone = _
+  simp only [scope]
+  cases prm.concrete l.f.name <;> rfl
 
 /-- Both the step state and each access comparison pass through this
 check after merging. Every captured read must still have its version. -/
@@ -90,9 +125,31 @@ theorem named_present {hs : List LaunchRange} {products : List (String × List (
     exact List.all_eq_true.mp all
   · cases got
 
+def CapturedInputs (prm : RowParams) (st : State (siteStateSetting src))
+    (f : RelFrame (siteStateSetting src).toRelSetting) (b : String) (c : RangeClause)
+    (v : Term) (args : List Term) : Prop :=
+  ∀ t, typeOf (siteStateSetting src).toRelSetting ((l.scope prm src).ctx.rootTy .localInvariant []) v = some t →
+    ∀ hs, r.captured.get = some hs →
+      LaunchRange.SelectedInputs st f v args hs (fun h => h.instanceOf st t b c v args)
+
 /-- Specialization to the actual site's held reader. Only the shape,
 binding and formation premises of the selected launch ranges are needed,
 in addition to the ordinary L8 model of the consuming state. -/
+theorem held_selected {st : State (siteStateSetting src)}
+    {f : RelFrame (siteStateSetting src).toRelSetting} {w : SValuation}
+    {b : String} {c : RangeClause} {v : Term} {args : List Term} {s : Stated}
+    (laws : StateLaws (siteStateSetting src)) (ints : (siteStateSetting src).toRelSetting.IntsHaveNoParts)
+    (wf : st.WellFormed = true) (model : ModelsUnder (siteStateSetting src) st f w)
+    (premises : l.CapturedInputs r prm st f b c v args)
+    (got : (l.settingWith prm src r).held st (.typeRange b c) (v :: args) = some s) :
+    Holds (siteStateSetting src).toRelSetting f s := by
+  simp only [settingWith] at got
+  obtain ⟨t, ty, got⟩ := Option.bind_eq_some_iff.mp got
+  obtain ⟨hs, launch, got⟩ := Option.bind_eq_some_iff.mp got
+  obtain ⟨h, mem, selected⟩ := LaunchRange.selected got
+  obtain ⟨reads, shape, inputs⟩ := premises t ty hs launch h mem
+  exact LaunchRange.instance_holds laws ints wf model reads shape inputs selected
+
 theorem held_type_range {st : State (siteStateSetting src)}
     {f : RelFrame (siteStateSetting src).toRelSetting} {w : SValuation}
     {b : String} {c : RangeClause} {v : Term} {args : List Term} {s : Stated}
@@ -104,12 +161,8 @@ theorem held_type_range {st : State (siteStateSetting src)}
         LaunchRange.InstanceInputs (siteStateSetting src) f actual (subs ++ args))
     (got : (l.settingWith prm src r).held st (.typeRange b c) (v :: args) = some s) :
     Holds (siteStateSetting src).toRelSetting f s := by
-  simp only [settingWith] at got
-  obtain ⟨t, _, got⟩ := Option.bind_eq_some_iff.mp got
-  obtain ⟨hs, launch, got⟩ := Option.bind_eq_some_iff.mp got
-  obtain ⟨h, mem, selected⟩ := List.exists_of_findSome?_eq_some got
-  obtain ⟨reads, shape, inputs⟩ := premises hs launch h mem
-  exact LaunchRange.instance_holds laws ints wf model reads shape inputs selected
+  refine l.held_selected r laws ints wf model ?_ got
+  exact fun _ _ hs launch h hit => premises hs launch h (List.mem_of_find?_eq_some hit)
 
 end CertifiedAt
 

@@ -1,3 +1,4 @@
+import Whitefoot.DescriptorShape
 import Whitefoot.Rows
 
 /-!
@@ -25,13 +26,25 @@ def atomKeepsStore : Nat → Tree → Bool
       match runBorrow? p with
       | some run => runKeepsStore fuel run
       | none =>
-        placeKeepsStore fuel p &&
+        ((placeKeepsStore fuel p &&
           match namedLast? p with
           | some (b, _) =>
             match referentHolder? b with
             | some holder => placeKeepsStore fuel holder
             | none => true
-          | none => true
+          | none => true) &&
+          match placedLast? p with
+          | some (m, _, set) => placeKeepsStore fuel m && placeKeepsStore fuel set
+          | none => true) &&
+        -- A descriptor borrow evaluates its base and final offset directly.
+        (placeKeepsStore fuel (.node p.prod p.kids.dropLast) &&
+         placeKeepsStore fuel (.node p.prod p.kids.dropLast.dropLast) &&
+         match p.kids.getLast? with
+         | some s =>
+           match s.kids with
+           | [.leaf _, .node "atom" a, .leaf _] => atomKeepsStore fuel (.node "atom" a)
+           | _ => true
+         | none => true)
     | [p] =>
       placeKeepsStore fuel p &&
         match namedLast? p with
@@ -95,5 +108,26 @@ end
 
 /-- The operands of an expression that consume, in order. -/
 def movesOf (fuel : Nat) (e : Tree) : List Tree := (operandsOf e).filter fun a => !atomKeepsStore fuel a
+
+end Kernel
+
+namespace Kernel
+
+theorem keeps_descriptor {n : Nat} {a p : Tree} {x : Tree} {cells} {d}
+    (kids : a.kids = [.node "borrow_expr" [x,p]]) (found : runBorrow? p = none)
+    (desc : descriptorBorrow? cells p = some d) (safe : atomKeepsStore (n+1) a = true) :
+    placeKeepsStore n d.base = true ∧ ∀ i, d.index = some i → atomKeepsStore n i = true := by
+  simp only [atomKeepsStore, kids, found] at safe
+  obtain ⟨bases,idx⟩ := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp safe).2
+  obtain ⟨one,two⟩ := Bool.and_eq_true_iff.mp bases
+  obtain ⟨s,last,h⟩ := descriptor_shape desc
+  rcases h with ⟨_,_,_,e,b⟩ | ⟨_,a,_,k,e,b⟩
+  · simp [e,b,one]
+  · refine ⟨?_,?_⟩
+    · rcases b with b | ⟨_,_,_,_,_,b⟩
+      · exact b.symm ▸ one
+      · exact b.symm ▸ two
+    · simpa only [e, Option.some.injEq, forall_eq'] using
+        (show atomKeepsStore n (.node "atom" a) = true by simpa only [last,k] using idx)
 
 end Kernel

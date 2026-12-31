@@ -62,6 +62,11 @@ theorem call_typed (reads : StateReading source prm sp bound) (hf : fn ∈ sourc
   rw [back, written_expr]
   exact typed
 
+theorem call_origins {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {rd : ActReads (R.setting src)}
+    {written : Tree → Tree} {e : Tree} {ck : List Tree} (origin : RowOrigin R src f fn rd q written e)
+    (kids : e.kids = [.node "call" ck]) : ∀ n ∈ (callArgs ck).map (·.2), RowOrigin R src f fn rd q written n :=
+  fun n hn => origin_operands origin n (by rw [operandsOf, kids]; exact hn)
+
 end Typed
 
 /-! ## A place passed by reference existed when borrowed -/
@@ -178,6 +183,7 @@ theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {as : List (String × Tree)}
     {ps : List (Part (R.setting src))} (made : PartsOf rd fuel' (as.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
     (typed : ∀ n ∈ as.map (·.2), n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ as.map (·.2), RowOrigin R src f fn rd q written n)
     (along : FormsProof.Along R src m prior s f st0 inputs [] (R.reading src m prior s f) inputs)
     (edge : FormsProof.OnEdge R src f st0 (ps.flatMap (·.2.1))) {fin : List (String × Held) → Row SourcePt}
     (row : Code.rowAt (R.code src) f.point f.act =
@@ -209,7 +215,7 @@ theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
     refine ⟨⟨m.store, ?_, FormsProof.keepsComplete_refl _, fun _ => rfl⟩, valid.validWith⟩
     rw [row]
     exact .entry
-  have walked := arguments_evaluated given atoms (fuel := fuel) (later := []) (k := fin) made typed on placed stands present
+  have walked := arguments_evaluated given atoms (fuel := fuel) (later := []) (k := fin) made typed origins on placed stands present
   rw [row]
   cases walked with
   | stops why walk undefined =>

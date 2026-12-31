@@ -28,7 +28,7 @@ variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgr
   {start : EntryStart} {received : start.Formed}
 
 def copied (w : Witness R) (fn x : String) : Witness (shadow R fn x) :=
-  ⟨w.nodeOf, w.views, w.inMember, w.memberEnd, w.ownVal, w.callVal, w.targets, w.variantOf, w.okTag,
+  ⟨w.nodeOf, w.views, w.inMember, w.memberEnd, w.keyOrigins, w.ownVal, w.callVal, w.targets, w.variantOf, w.okTag,
     w.errTag, w.types, w.atLaunch⟩
 
 structure SourceOnly (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart) : Prop where
@@ -92,6 +92,12 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
     contexts := { h.contexts with }
     rows := { h.rows with }
     callees := { h.callees with }
+    suppliedRead := by
+      obtain ⟨tyOf, reading⟩ := h.callsRead
+      refine ⟨tyOf, reading, ?_⟩
+      intro p offset path t _ target
+      cases (only.targets p.fn offset).symm.trans target
+    placed := { h.placed with }
     declarations := by
       intro caller offset t target
       cases (only.targets caller offset).symm.trans target
@@ -100,7 +106,13 @@ theorem premises (h : DescribePremises w permits src env start received) (only :
     tableRows := by
       intro _ _ _ f _ _ _ _ _ _ _ _ run
       cases (only.points f.point).symm.trans run.first
+    keeps := by
+      intro _ _ _ f _ _ _ _ run
+      cases (only.points f.point).symm.trans run.first
     closes := by
+      intro _ _ _ f _ _ _ _ _ _ _ _ _ run
+      cases (only.points f.point).symm.trans run.first
+    closeTypes := by
       intro _ _ _ f _ _ _ _ _ _ _ _ _ run
       cases (only.points f.point).symm.trans run.first }
 

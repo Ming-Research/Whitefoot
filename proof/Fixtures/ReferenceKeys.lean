@@ -2,6 +2,7 @@ import Fixtures.RowActsInstances
 import Fixtures.MapMeasures
 import Whitefoot.Realizes
 import Whitefoot.StateReadingProof
+import Whitefoot.DescribeProof.Forms.ReferenceMatched
 
 /-!
 # The key sets of a reference formed through another
@@ -63,6 +64,21 @@ def recorded (r : String) (through : Bool) : List Place :=
 
 #guard recorded "p" true == keys && recorded "v" true == keys && recorded "i" false == []
 #guard (List.range 8).map formed == (List.replicate 7 (some keys)) ++ [some []]
+
+/-- The key sets the row's walk to the borrowed place gives, which a match on the
+place gives the references it binds (`FormsProof.PlaceForms`). -/
+def walked (n : Nat) : Option (List Place) := do
+  let src ← source
+  let f ← src.fn? "pick"
+  let s ← stmtAt f.body [n]
+  let b ← s.stmt.own.find? (·.prod == "borrow_expr")
+  let p ← b.kids.find? (·.prod == "place")
+  let row (ks : List Place) : Row SourcePt := withPlace Fixture.params src act (scopeAt f [n]) 60 p fun q =>
+    .outside (if q.keys == ks then "same" else "other")
+  let gives (ks : List Place) := match execRow {} (row ks) entering [] with | .stuck why => why == "same" | _ => false
+  [[], keys].find? gives
+
+#guard [0, 1, 3, 7].map walked == [some keys, some keys, some keys, some []]
 
 /-- A map may take a borrowed byte run as a key. Contrast a direct
 borrow in an arithmetic operand. Only the reading of operands is
@@ -131,7 +147,7 @@ theorem no_length_part {σ : StateSetting} (st : State σ) (name ref : String) (
   simp only [Act.formedIn, Bool.and_eq_true, List.all_eq_true] at formed
   have offset := (formed.2 t mem).1
   rw [run, ordinary] at offset
-  simp [State.startsAtOffset] at offset
+  simp [State.offsetHeld, State.startsAtOffset] at offset
 
 /-- Check the actual expression in the reading, the row and the generated acts.
 The selector and the table location both matter, even though the value is just 2. -/
@@ -146,7 +162,7 @@ def observed : Option (Bool × Bool × Bool) := do
   let prm : RowParams := { Fixture.params with measure := fun _ _ => some .entries }
   let rd : ActReads cx :=
     { names, referent := referentAt f [1], place := referentPlaceAt f [1],
-      litTy := fun _ => none, exprTy := fun _ => some (T.ref u64), measure := measured? prm src }
+      litTy := fun _ => none, exprTy := fun _ => some (T.ref u64), measure := measured? prm src, key := prm.key src }
   let act : ActId := ([], 0)
   let table := Place.binding act "table"
   let keys := Place.binding act "keys"
@@ -229,15 +245,15 @@ def onReference (ks : List Place) := val owned [] [("q", .ref (pl "x") keys), fi
 open StatementInstances (newNodesB_sound countedB_sound)
 
 theorem direct_taken : ActTaken cx owner (onVariable []) owned owned direct := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 theorem parameter_taken : ActTaken cx entry (onParameter keys) arrival arrival part := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 def target : RefTarget := { cond := [], root := "x", ver := "x0", path := [] }
 
 theorem projected_taken : ActTaken cx holding (onReference keys) owned owned below := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, target, ownField, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, target, ownField, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 theorem direct_rejects_added : ¬ ActTaken cx owner (onVariable keys) owned owned direct := by
   rintro ⟨_, _, _, _, _, same, _⟩
@@ -309,12 +325,12 @@ def sliceTarget : RefTarget :=
 def elementTarget : RefTarget := { sliceTarget with capture := .element "s" [.index "i0"] }
 
 theorem element_taken : ActTaken cx sliced (input keys) start start element := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, sliceTarget, slot 1, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, sliceTarget, slot 1, ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 /-- No input for either result name supplies these keys. The state follows
 the recorded parent of the element when the field extends its path. -/
 theorem field_taken : ActTaken cx selected (input keys) start start lo := by
-  refine ⟨rfl, newNodesB_sound ?_, ?_, elementTarget, (slot 1).below [0], ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
+  refine ⟨rfl, newNodesB_sound ?_, ?_, elementTarget, (slot 1).below [0], ?_, ?_, ?_, ?_, countedB_sound ?_⟩ <;> decide +kernel
 
 def result (ks : List Place) :=
   let st := selected.perform lo
@@ -323,6 +339,19 @@ def result (ks : List Place) :=
 #guard sameHeld (result keys) (some (.ref ((slot 1).below [0]) keys))
 #guard !sameHeld (result keys) (some (.ref ((slot 1).below [0]) []))
 #guard sameHeld (result []) (some (.ref ((slot 1).below [0]) []))
+
+/-! The same element, as a statement that has found the place `e^` takes a part of
+it. `FormsProof.PlaceForms` says that the reference it forms to the part carries
+the keys of the walk to the place. Here the walk came by a key selection. -/
+
+def reached : PlaceAt := { root := none, path := [], through := some "e" }
+def walk (ks : List Place) : KeyedPlace := { place := slot 1, keys := ks }
+
+example : (reached.partForm "lo" (.field "lo") (.ref u64) : Option (Act cx)) = some lo := rfl
+
+#guard sameHeld (contentIn (evalAll cx (input keys) selected) "e") (some (walk keys).borrowed)
+#guard sameHeld (result keys) (some ((walk keys).below [0]).borrowed)
+#guard !sameHeld (result keys) (some ((walk []).below [0]).borrowed)
 
 end Slice
 

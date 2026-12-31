@@ -134,23 +134,42 @@ theorem atom_typed (laws : StateLaws σ) {rd : ActReads σ} {fuel : Nat} {name x
         cases h
         obtain ⟨ty, _, has⟩ := run_value laws run w formed
         exact ⟨ty, has.1⟩
+      split at h
+      · obtain ⟨⟨as, p⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨⟨bs, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨_, selected, h⟩ := Option.bind_eq_some_iff.1 h
+        cases h
+        obtain ⟨ty, _, value⟩ := selecting_value laws selected w formed
+        exact ⟨ty, value⟩
       · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨ty, _, h⟩ := Option.bind_eq_some_iff.1 h
         refine ⟨ty, ?_⟩
-        unfold PlaceAt.forming at h
+        dsimp only at h
         split at h
-        · obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
-          cases made
+        · obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.1 h
           cases h
-          obtain ⟨_, last, eq⟩ := last_formed laws w formed
+          have pair (a b : Act σ) : as ++ [a,b] = as ++ [a] ++ [b] := by simp
+          unfold descriptorActs at formed ⊢
+          rw [pair] at formed ⊢
+          obtain ⟨_,last,eq⟩ := last_formed laws w formed
           rw [eq]
-          exact value_form last
-        · obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
-          obtain ⟨ref, _, rfl⟩ := Option.map_eq_some_iff.1 made
-          cases h
-          obtain ⟨_, last, eq⟩ := last_formed laws w formed
-          rw [eq]
-          exact value_refPart last
+          exact value_formRange last
+        ·
+          unfold PlaceAt.forming at h
+          split at h
+          · obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
+            cases made
+            cases h
+            obtain ⟨_, last, eq⟩ := last_formed laws w formed
+            rw [eq]
+            exact value_form last
+          · obtain ⟨form, made, h⟩ := Option.bind_eq_some_iff.1 h
+            obtain ⟨ref, _, rfl⟩ := Option.map_eq_some_iff.1 made
+            cases h
+            obtain ⟨_, last, eq⟩ := last_formed laws w formed
+            rw [eq]
+            exact value_refPart last
     · cases h
     · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
       dsimp only at h
@@ -303,7 +322,7 @@ set_option maxHeartbeats 8000000 in
 it evaluates that makes one. -/
 theorem stmtRow_single :
     Single prm src (RowCall pi.stmt) act pi.scope pi.fuel (stmtRow (fun q _ => q) prm src info pt act f pi) := by
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine Single.of_ite (fun _ => .quiet edge_uncreated) (fun _ => ?_)
   repeat' first
     | (with_reducible show Single _ _ _ _ _ _ (withAtom _ _ _ _ _ _ fun h => ObjectOp.apply _ h _ _)
@@ -322,7 +341,7 @@ theorem stmtRow_uncreated (later : laterAt pi.stmt.prod pt.phase = true) :
       {target : Option Arrival}, RowFinishes Uncreated
         (edge (fun q _ => q) prm info f act pt.pos ph est target first own) :=
     RowFinishes.of_edge (fun _ => True.intro) fun _ _ _ _ => True.intro
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine RowFinishes.of_ite (fun _ => jump) (fun low => ?_)
   repeat' first
     | with_reducible exact .outside _

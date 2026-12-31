@@ -61,11 +61,12 @@ theorem evaluation_row {src : Source} {prm : RowParams} {sp : SourceStateParams 
     {tree : Tree} {n : Nat} {pos : SPos} {w : Tree → Tree} {pt : SourcePt}
     (mem : (tree, rd, n, pos, w) ∈ rowReads prm sp src f pt) : EvaluationSources f rd := by
   refine ⟨direct_row reads hf mem, ?_⟩
-  have plain : ∀ r rp, referentPlaceAt f pt.pos r = some rp → Wild rp.path ∧
+  have plain : ∀ r rp, selectedReferent (prm.storage src) f pt.pos r = some rp → Wild rp.path ∧
       ∀ y ∈ f.params, rp.root = referentName y → ∃ x, Points f x rp.root := by
     intro r rp hit
-    obtain ⟨wild, base⟩ := within_source reads hf _ (Nat.le_refl _) pt.pos r rp hit
-    exact ⟨wild, fun y _ => base y⟩
+    obtain ⟨old, hit, same, sub⟩ := selectedReferent_source hit
+    obtain ⟨wild, base⟩ := within_source reads hf _ (Nat.le_refl _) pt.pos r old hit
+    exact ⟨fun i h => wild i (sub h), fun y _ e => by rw [← same]; exact base y (same.trans e)⟩
   unfold rowReads at mem
   split at mem
   · cases mem
@@ -83,7 +84,7 @@ theorem evaluation_row {src : Source} {prm : RowParams} {sp : SourceStateParams 
     intro r rp hit
     let locals := boundIn s.stmt 0 (pt.pos ++ [0])
     change (if locals.any (·.2 == r) then some { root := referentName r } else
-      referentPlaceAt f pt.pos r) = some rp at hit
+      selectedReferent (prm.storage src) f pt.pos r) = some rp at hit
     split at hit
     · next inside =>
       cases hit
@@ -159,6 +160,8 @@ theorem steps_sources (ih : Evaluated f rd fuel) (name : String) (j : Nat) (ss :
     split
     · split
       · split
+        · exact gives_none
+        split
         · next one two => exact gives_some ((ih.atom _ _ _ one).append (ih.steps _ _ _ _ two))
         · exact gives_none
       · split
@@ -166,6 +169,21 @@ theorem steps_sources (ih : Evaluated f rd fuel) (name : String) (j : Nat) (ss :
         · exact gives_none
         · exact gives_map (ih.steps _ _ _) fun _ h => h
     · exact gives_none
+
+/-- A selection goes below a root only in the references it forms to its map and its
+key set, each of the place it was evaluated from. -/
+theorem forming_sources (src : EvaluationSources f rd) {p : Tree} {q : PlaceAt} {stem name : String} {ty : σ.Ty}
+    {act : Act σ} (made : placeActs rd stem fuel p = some (as, q)) (form : q.forming name ty = some act)
+    (before : PathSources f as) : PathSources f (as ++ [act]) := by
+  unfold PlaceAt.forming at form
+  split at form
+  · next r hr =>
+    cases form
+    apply before.snoc
+    intro _ _ e; cases e
+    exact src.direct made (PlaceAt.formationRoot_known hr)
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 form
+    exact before.snoc (by intro _ _ e; cases e)
 
 theorem atom_sources (src : EvaluationSources f rd) (ih : Evaluated f rd fuel) (name : String) (a : Tree) :
     Gives (atomActs rd name (fuel + 1) a) fun x => PathSources f x.1 := by
@@ -179,21 +197,85 @@ theorem atom_sources (src : EvaluationSources f rd) (ih : Evaluated f rd fuel) (
   · split at h
     · obtain ⟨⟨_, _⟩, made, rfl⟩ := Option.map_eq_some_iff.1 h
       exact (ih.run _ _ _ _ made).1
-    · obtain ⟨⟨_, q⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
+    split at h
+    · obtain ⟨⟨as, p⟩, first, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨⟨bs, q⟩, second, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨acts, made, h⟩ := Option.bind_eq_some_iff.1 h
+      cases h
+      unfold selectingActs at made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, formMap, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, formSet, made⟩ := Option.bind_eq_some_iff.1 made
+      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
+      cases made
+      apply ((forming_sources src first formMap (ih.place _ _ _ first).1).append
+        (forming_sources src second formSet (ih.place _ _ _ second).1)).append
+      exact PathSources.append (as := [_]) (bs := [_])
+        (.short (by intro _ _ e; cases e)) (.short (by intro _ _ e; cases e))
+    · obtain ⟨⟨as, q⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
       obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-      unfold PlaceAt.forming at h
+      dsimp only at h
       split at h
-      · next r hr =>
-        obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
-        cases form
+      · obtain ⟨⟨root,path⟩,rooted,h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨⟨base,i⟩,selected,h⟩ := Option.bind_eq_some_iff.1 h
         cases h
-        apply (ih.place _ _ _ made).1.snoc
-        intro _ _ e; cases e
-        exact src.direct made (PlaceAt.formationRoot_known hr)
-      · obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
-        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 form
-        cases h
-        exact (ih.place _ _ _ made).1.snoc (by intro _ _ e; cases e)
+        obtain ⟨first,cap⟩ := ih.place _ _ _ made
+        have earlier : FromPath f as root path := by
+          unfold PlaceAt.storageRoot at rooted
+          split at rooted
+          · rename_i r e
+            cases rooted
+            exact src.direct made e
+          · obtain ⟨rp,e,rooted⟩ := Option.bind_eq_some_iff.1 rooted
+            obtain ⟨_,ok,rooted⟩ := Option.bind_eq_some_iff.1 rooted
+            cases rooted
+            obtain ⟨root,prior⟩ := cap rp (Option.filter_eq_some_iff.2 ⟨e,by
+              simp [guard] at ok; grind⟩)
+            refine ⟨root, ?_⟩
+            intro j mem
+            unfold SPath.subscripts at mem
+            rw [List.filterMap_append] at mem
+            exact (List.mem_append.1 mem).elim (prior j) (supplied_place made j)
+        have sub : base ⊆ path := by
+          unfold RunSelector.target at selected
+          split at selected
+          · obtain ⟨_,_,selected⟩ := Option.bind_eq_some_iff.1 selected
+            split at selected
+            · cases selected; exact List.dropLast_subset _
+            · cases selected
+          · obtain ⟨_,_,selected⟩ := Option.bind_eq_some_iff.1 selected
+            cases selected; exact List.dropLast_subset _
+          · obtain ⟨_,_,selected⟩ := Option.bind_eq_some_iff.1 selected
+            split at selected
+            · obtain ⟨_,_,selected⟩ := Option.bind_eq_some_iff.1 selected
+              cases selected; exact List.Subset.trans (List.dropLast_subset _) (List.dropLast_subset _)
+            · cases selected
+        unfold descriptorActs
+        rw [show ∀ a b : Act σ, as ++ [a,b] = as ++ [a] ++ [b] from by intros; simp]
+        apply PathSources.snoc
+        · exact first.snoc (by intro _ _ e; cases e)
+        intro _ _ e
+        cases e
+        refine FromPath.extend (as := as) ?_ (fun _ mem => List.mem_append_left _ mem)
+        refine ⟨earlier.1,fun j mem => earlier.2 j ?_⟩
+        obtain ⟨u,mem,eq⟩ := List.mem_filterMap.1 mem
+        exact List.mem_filterMap.2 ⟨u,sub mem,eq⟩
+      ·
+        unfold PlaceAt.forming at h
+        split at h
+        · next r hr =>
+          obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
+          cases form
+          cases h
+          apply (ih.place _ _ _ made).1.snoc
+          intro _ _ e; cases e
+          exact src.direct made (PlaceAt.formationRoot_known hr)
+        · obtain ⟨_, form, h⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 form
+          cases h
+          exact (ih.place _ _ _ made).1.snoc (by intro _ _ e; cases e)
   · cases h
   · obtain ⟨⟨_, _⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
     dsimp only at h

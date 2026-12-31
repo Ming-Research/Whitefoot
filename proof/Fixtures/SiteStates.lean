@@ -27,9 +27,16 @@ def owed (src : Source) (fn : String) (m : SoloMember) (outer : List SoloMember 
   | none => ["no function"]
 
 /-- A loop that writes the element after its binder's, of an array of `n`. -/
-def computed (n : Nat) : Source :=
+def computed (n : Nat) (op : String := "+") : Source :=
   mainOf [s!"  let a = array_filled::<u64, {n}>(value: 0_u64);", "  for (i in 0_u64..2_u64) {",
-    "    let k = i + 1_u64;", "    set a[k] = i;", "  }"]
+    s!"    let k = i {op} 1_u64;", "    set a[k] = i;", "  }"]
+
+/-- Both the old cell and its replacement use the remainder as an offset.
+The separate read of element three needs no fact about that remainder. -/
+def indexedUpdate (d : Nat) : Source :=
+  mainOf ["  let counts = array_filled::<u64, 4>(value: 5_u64);", "  for (i in 0_u64..8_u64) {",
+    s!"    let e = i % {d}_u64;", "    let old = counts[e];", "    let observed = counts[3_u64];",
+    "    let next = old +wrap 1_u64;", "    set counts[e] = next;", "  }"]
 
 /-- `ask` returns only where its argument is below three. -/
 def asked : Source :=
@@ -148,6 +155,8 @@ def selected (limit : Nat) : Source :=
     ("both arms form the product in opposite orders",
       owed (branchedProduct ["      let u = z * n;"]) "rows" (.iteration [0])),
     ("a computed offset", owed (computed 3) "main" (.iteration [1])),
+    ("a wrapping sum within bounds", owed (computed 3 "+wrap") "main" (.iteration [1])),
+    ("a remainder at the read and write", owed (indexedUpdate 2) "main" (.iteration [1])),
     ("fill", owed secondCaseSource "fill" (.iteration [0])),
     ("total", owed secondCaseSource "total" (.iteration [1])),
     ("a run that starts at the statement", owed asked "write" (.statement [2] [2])),
@@ -186,7 +195,13 @@ def selected (limit : Nat) : Source :=
   -- needs, and not the one that the iterations before it say.
   let one := owed innerOfStopping "fill" (.iteration [0])
   let kept := one.length == 1 && one.all fun x => x.startsWith "an invariant of a header at [0, 0, 2],"
-  let problems := (if kept then [] else [s!"an inner invariant that only the iterations before it give: {one}"]) ++
+  let short := owed (computed 2 "+wrap") "main" (.iteration [1])
+  let bad := owed (indexedUpdate 5) "main" (.iteration [1])
+  let both := bad.length == 2 && [1, 4].all fun i => bad.any fun x => x.startsWith s!"an obligation at [1, 0, {i}],"
+  let problems := (if short == ["an obligation at [1, 0, 1], phase 0"] then []
+      else [s!"expected only the wrapping subscript: {short}"]) ++
+    (if both then [] else [s!"expected two out-of-bounds subscripts: {bad}"]) ++
+    (if kept then [] else [s!"an inner invariant that only the iterations before it give: {one}"]) ++
     (if named then [] else [s!"a bound only the loop's own invariant gives: {own}"]) ++
     (proved.filter fun x => !x.2.isEmpty).map (fun x => s!"{x.1}: {x.2}") ++
     (refused.filter fun x => x.2.isEmpty).map fun x => s!"{x.1}: proved"

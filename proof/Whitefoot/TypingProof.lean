@@ -49,15 +49,16 @@ theorem Arrives.of_started {b : Started SiteCode} {pt : SourcePt} (h : Arrives b
 /-- GRAM rules: no strand of an execution of a formed source's code is stuck
 for a reason of a row's form, whatever the entry receives. -/
 theorem formStopsExcluded (formed : FormedRowsEnd) {b : Started SiteCode} (env : Env)
-    (source : SourceFormed b.code.base.params b.code.base.source) : StopsExcluded b env .form := by
+    (source : SourceFormed b.code.base.params b.code.base.source)
+    (sites : SitesFormed b.code) (permitted : SitesPermitted b.code) : StopsExcluded b env .form := by
   intro m s why reach stuck owner
   have own : ¬ OthersReason why := fun h => h.2 owner
   obtain ⟨x, f, fs, _, _, _, _, _, placed, row | ⟨o, hd, seen, next, _, _, _, may, test⟩⟩ := stops_at reach stuck own
-  · rcases (formed b.code f.point f.act source placed.of_started).1.stuck row.2 with h | h
+  · rcases (formed b.code f.point f.act source sites permitted placed.of_started).1.stuck row.2 with h | h
     · exact h owner
     · rw [owner] at h
       cases h
-  · rcases ((formed b.code f.point f.act source placed.of_started).2 o hd next _ may).stuck test with h | h
+  · rcases ((formed b.code f.point f.act source sites permitted placed.of_started).2 o hd next _ may).stuck test with h | h
     · exact h owner
     · exact own h
 
@@ -257,18 +258,23 @@ variable {T K : Type} [DecidableEq T] {x : SourceTypes T} {b : Started SiteCode}
 /-- TYPE rules: no strand of an execution of a typed source's code is stuck
 for a reason of chapter 6's, whatever the entry receives. -/
 theorem typingStopsExcluded (rows : TypedRowsEnd) (typed : SourceTyped x b.code tc pr bodies nodeOf fns site)
-    (reads : ReadsTyped b env tc pr bodies nodeOf x.runs) : StopsExcluded b env .typing := by
+    (reads : ReadsTyped b env tc pr bodies nodeOf x) : StopsExcluded b env .typing := by
   intro m s why reach stuck owner
   have own : ¬ OthersReason why := fun h => h.1 owner
   obtain ⟨y, f, fs, running, look, live, none', frames, _, ends⟩ := stops_at reach stuck own
+  obtain ⟨_, _, reads, keys⟩ := reads
   obtain ⟨row, guard⟩ := reads m s y f fs reach running look live none' frames
   rcases ends with ⟨run, exec⟩ | ⟨o, hd, seen, next, waits, all, others, may, test⟩
-  · obtain ⟨fn, j, c, a, node, kw, at_, found, answers⟩ := row run
-    exact ((rows T x tc b.code f.point f.act _ typed.sound).1
-      (typed.rows f.point f.act fn j c a node kw at_ found)).stuck answers exec owner
-  · obtain ⟨fn, j, c, a, node, kw, at_, found, begins, answers⟩ := guard o hd seen next waits all others
-    exact ((rows T x tc b.code f.point f.act _ typed.sound).2.1
-      (typed.guards f.point fn j c a node kw at_ found begins) o hd next _ may).stuck answers test owner
+  · obtain ⟨fn, j, c, a, node, at_, found, answers⟩ := row run
+    have aligned := ((keys m s y f fs fn j c a node reach running look live none' frames at_ found).1 run).1
+    exact (rows T x tc b.code f.point f.act _ typed.sound typed.tables).1
+      (typed.rows f.point f.act fn j c a node at_ found) _ _ _ _ aligned.expansion answers _ _ exec owner
+  · obtain ⟨fn, j, c, a, node, at_, found, begins, answers⟩ := guard o hd seen next waits all others
+    have aligned := (keys m s y f fs fn j c a node reach running look live none' frames at_ found).2
+      o hd seen next waits all others
+    exact (rows T x tc b.code f.point f.act _ typed.sound typed.tables).2.1
+      (typed.guards f.point fn j c a node at_ found begins) o hd next _ may _ _ _
+      aligned.expansion answers _ _ test owner
 
 omit [DecidableEq T] in
 /-- The operand a row dispatches on is of a value kind only where it is an
@@ -284,17 +290,18 @@ theorem Kind.admits_value {t : T} {h : Held} (admits : (Kind.value t).admits tc 
 of its operand's type, where the code realizes chapter 9's nodes. -/
 theorem valuesWellTyped_of {r : Realization T SourcePt} (rows : TypedRowsEnd)
     (typed : SourceTyped x b.code tc pr bodies nodeOf fns r.site)
-    (reads : ReadsTyped b env tc pr bodies nodeOf x.runs) (realizes : RealizesCalls b env fns r)
+    (reads : ReadsTyped b env tc pr bodies nodeOf x) (realizes : RealizesCalls b env fns r)
     (operand : r.operand = sourceOperand b.code) : ValuesWellTyped tc b fns r env := by
   intro m s st fr fn i f body t reach running look live none' run head at_ named hasBody notExit notSink dispatches
   obtain ⟨fs, frames⟩ : ∃ fs, st.frames = fr :: fs := by
     cases hf : st.frames with
     | nil => rw [hf] at head; cases head
     | cons g fs => rw [hf] at head; cases head; exact ⟨fs, rfl⟩
-  obtain ⟨n, j, c, a, node, kw, there, found, answers⟩ := (reads m s st fr fs reach running look live none' frames).1 run
-  have walked := typed.operands fr.point n j c a node kw fn i f body t there found at_ named hasBody notExit
+  obtain ⟨_, _, reads, keys⟩ := reads
+  obtain ⟨n, j, c, a, node, there, found, answers⟩ := (reads m s st fr fs reach running look live none' frames).1 run
+  have walked := typed.operands fr.point n j c a node fn i f body t there found at_ named hasBody notExit
     notSink dispatches
-  have hands := (rows T x tc b.code fr.point fr.act _ typed.sound).2.2 (.value t) walked
+  have hands := (rows T x tc b.code fr.point fr.act _ typed.sound typed.tables).2.2 (.value t) walked
   have node' := realizes.1 fr.point fr.act fn i f body at_ named hasBody
   have both : ∃ k₀, Code.rowAt b fr.point fr.act = r.operand fr.point fr.act k₀ ∧
       ∀ why, (∀ k, execRow st.reach (r.operand fr.point fr.act k) m.store [] = .stuck why) → ¬ L6Stuck why := by
@@ -314,9 +321,14 @@ theorem valuesWellTyped_of {r : Realization T SourcePt} (rows : TypedRowsEnd)
     | tail => rw [shape] at dispatches; cases dispatches
     | other => rw [shape] at dispatches; cases dispatches
   obtain ⟨k₀, eq, excluded⟩ := both
-  rw [eq, operand] at answers
+  rw [operand] at eq
+  have aligned := ((keys m s st fr fs n j c a node reach running look live none' frames there found).1 run).2 k₀ eq
+  have expansion := aligned.expansion
+  change b.code.rowAt fr.point fr.act = _ at eq
+  change RowAnswers tc st.reach (b.code.rowAt fr.point fr.act) _ m.store at answers
+  rw [eq] at answers expansion
   rw [operand] at excluded ⊢
-  rcases hands.passes k₀ (acc := []) answers with ⟨⟨q, h⟩, admits, middle, events, passes⟩ | ⟨why, stuck⟩
+  rcases hands k₀ _ _ _ _ expansion answers [] with ⟨⟨q, h⟩, admits, middle, events, passes⟩ | ⟨why, stuck⟩
   · obtain ⟨v, rfl, fits⟩ := Kind.admits_value admits
     exact .inl ⟨q, v, ⟨middle, events, passes⟩, fits⟩
   · exact .inr ⟨why, excluded why stuck, stuck⟩

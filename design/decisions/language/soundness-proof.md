@@ -72,7 +72,7 @@ The Lean model's relation part reads the machine's values and places, and merged
 - rejected: an agent proposed writing the relation part only after the parts for types, ownership, the operation table and calls merge, on their definitions; the owner rejected it, because the relation part, and with it the switch that needs every part's model and statements, would wait behind them.
 
 ### decision lean-parts-read-one-record-view
-Lean parts read a program through part L13's one record view, typed by chapter 6; the construct rows and chapter 12's views read the parse tree's `Source` until that view holds starts and atomics.
+Lean parts read a program through part L13's one record view, typed by chapter 6; the construct rows and the parts read at their points read the parse tree's `Source` until they move to it together.
 - rejected: an agent proposed adding starts and atomic statements to the record view before chapter 12's views read it; the architect rejected it for the owner, because the first concurrent program's statement, proof and probes would wait for that projection.
 - rejected: an agent proposed a record view of chapter 6's own beside part L13's; the owner rejected it, because a declaration's fields, readonly marks and generic lists would be written twice and could disagree, the grammar part would project twice, and L13's typed data would stay hand-written.
 
@@ -98,8 +98,11 @@ The Lean model's formation asks that each input of a join has every root of the 
 L8's `TransfersExtend` gives a loop header's intermediate states `headerSummaries` and `headerValues` well formed, each extending the one before, as it does the final `header`.
 - rejected: an agent proposed that the header's piece prove those two states well formed itself, the shared statement unchanged; the architect rejected it for the owner, because it repeats the transfer piece's work on the header, an estimated several hundred lines.
 
-### decision l8-unwritten-kept-keeps-agreement-with-earlier-contents
-L8's `UnwrittenKept` compares each iteration with the last, keeps agreement with all earlier contents, and lets only a whole-root write or a summary empty or fill a root, unobserved referents aside.
+### decision l8-unwritten-kept-asks-no-contents
+L8's `UnwrittenKept` says of an iteration which places stay and which roots still hold a value; that unlisted contents agree follows from the header's check of its list of writes.
+- replaced: keeping agreement with all earlier contents was on main; the architect changed it for the owner, because an iteration that appends an element to a window does not meet it.
+- rejected: an agent proposed comparing the contents with those on entering the loop alone; the architect rejected it for the owner, because it leaves a premise that can be derived and that every later proof would have to supply.
+- rejected: an agent proposed keeping agreement with all earlier contents of the right type; the architect rejected it for the owner, because it needs unmeasured further proofs whose results nothing later uses.
 - rejected: an agent proposed comparing each iteration with the arrival on entering the loop; the architect rejected it for the owner, because the symbolic run would have to record each loop's entering arrival, changing its structure, the composition and the instances that use it.
 - rejected: an agent proposed keeping the comparison under a condition that the loop keep the parts above each written place and each array's length; the architect rejected it for the owner, because composing overlays across iterations is unmeasured work guessed at over a thousand lines.
 - rejected: an agent proposed counting a written root that a loop may empty as written whole in STATE-5's header; the architect rejected it for the owner, because it revises the specification, the compiler and the model and gives the header fewer facts with no correct program newly accepted.
@@ -154,6 +157,10 @@ The Lean source format proof composes item readers' local obligations over deriv
 ### decision lean-instance-names-are-computed-from-the-instance
 In the Lean model an instance's name in the source the machine runs is computed from its function and actuals, and distinct instances are proved to have distinct names; the entry's instance is `main`.
 - rejected: an agent proposed numbering the instances by their place among those the program reaches; the architect rejected it for the owner, because parts that number them separately could disagree.
+
+### decision lean-generic-functions-are-judged-at-instances
+In the Lean model chapters 7, 9 and 11 judge a generic function at its concrete instances alone, and a program that has one not judged as written still gets a verdict.
+- rejected: an agent proposed giving no verdict to a program with a generic function that is not judged as written; the architect rejected it for the owner, because no program that uses a library module with a generic function would then get one.
 
 ### decision lean-group-arguments-beside-names-are-kept-apart
 The Lean record view keeps a group introduction's arguments that are not one name or literal apart from its binder names, each with its position, and FN-3's check refuses an introduction that has any.
@@ -566,6 +573,10 @@ Each member that accumulates elements of an array has one sparse copy in the Lea
 Lean references carry their targets and selecting key sets through aliases, projections and calls, so a write to a selecting set invalidates even an empty or unchanged selection.
 - rejected: an agent proposed tracking dependencies in a separate table; the architect rejected it for the owner, because every transfer, rebinding and scope exit would need to update the table and preserve its agreement with the references.
 
+### decision lean-key-set-selection-is-an-act-of-its-own
+In the Lean model one symbolic act of its own selects a map's entries by a key set, from a reference to the map and a reference to the set.
+- rejected: an agent proposed extending the two acts that form a run between integer endpoints to take a key set too; the architect rejected it for the owner, because the key set rules would be written twice and the proofs about endpoints redone.
+
 ### decision update-target-is-marked-on-the-access
 An update's take is marked on its access, which realization matches to the destination and first argument; the trace reads it as a write, the later arguments' analysis as a consumption.
 - rejected: an agent proposed a separate execution event for the take and its destination; the architect rejected it for the owner, because every proof by cases on events would gain a branch and the common logic of a consumption would need reorganizing.
@@ -604,7 +615,7 @@ Beside `RealizesProgram`, `RowsAttemptTheirNode` says that each access a row att
 - rejected: an agent proposed putting the comparison into the realization relation; the architect rejected it for the owner, because every theorem and instance using the relation would be rechecked and parallel proofs changed, most of which do not need it.
 
 ### decision l4-direct-borrows-are-compared-with-their-node
-Beside `RealizesProgram`, `BorrowsFollowTheirNode` says that each direct borrow a call's or update's row makes is its node's at that position, and never that its place exists.
+Only in frames reading their own activation does `BorrowsFollowTheirNode` match each direct borrow of a call or update to its node by position, without requiring the place to exist.
 - rejected: an agent proposed a premise on the program text alone, matching the node's operands with the source's places; the architect rejected it for the owner, because the places' correspondence would have to be written and both sides' subscripts proved equal when run.
 - rejected: an agent proposed no premise, leaving the statement that a borrow's target exists open; the architect rejected it for the owner, because the statement could not be proved and the groups of statements that take it could not be finished.
 
@@ -1015,7 +1026,7 @@ The Lean model's acceptance refuses to bind a reference, or divide one no variab
 - rejected: an agent proposed that acceptance judge the write too; the architect rejected it for the owner, because the state has no judgment of computed places as apart, and exchanges the language accepts would get no verdict.
 
 ### decision lean-ways-to-references-are-kept-by-a-premise-on-the-machine
-Lean proves that entry and calls preserve paths to live references under NoLengthReferences, and the proof that a live reference selects one target takes path preservation as a premise.
+The Lean proof of unique reference targets assumes path preservation for all programs, while Lean proves it only under NoLengthReferences and NoEntrySelections.
 - rejected: an agent proposed proving that fact in the same work; the architect rejected it for the owner, because the results on ownership would first have to be connected to the layouts, which makes the work much larger.
 - rejected: an agent proposed that each write a step takes assert that it keeps every such way; the architect rejected it for the owner, because two other proofs would owe it, and the assertion does not say which references are live.
 
@@ -1079,6 +1090,10 @@ In the Lean model a taken read, direct or through a reference, names a value of 
 When a loop header keeps any part of a root, the Lean model checks at formation that each back edge's version can differ from the entering version only where the header lists a write.
 - rejected: an agent proposed proving the list complete for every source program; the architect rejected it for the owner, because that proof would follow every statement, call and path through the body, and only accepted programs need the result.
 
+### decision lean-header-formation-checks-the-counters-step
+The Lean model checks at the formation of a counted loop's header that each back edge's counter is the header's plus one and that the header's is still known to be below the upper endpoint.
+- rejected: an agent proposed proving it from the two checks that refuse a write of the counter through a reference; the architect rejected it for the owner, because nothing proves yet where each reference leads in execution.
+
 ### decision lean-a-row-that-keeps-parts-must-give-its-window
 In the Lean model, when a table row changes less than its effect row writes and gives no window at the version's operands, the selected window's new version has no content.
 - rejected: an agent proposed carrying a premise that the row gives a window through every step of a run; the architect rejected it for the owner, because the call alone needs to establish it and an arbitrary window would lose the parts the row keeps.
@@ -1102,3 +1117,11 @@ The third Lean case uses the unchanged heap_run program for its boxed window, li
 The heap case separates the window model, the statements, the acceptance and execution proofs and their composition, with both proofs using the same statements.
 - rejected: an agent proposed a single sequential proof change; the architect rejected it for the owner, because it would hold the window fix until both proofs were ready, prevent parallel work and require one large review.
 - rejected: an agent proposed extending the provisional derivation for an earlier start; the architect rejected it for the owner, because the equality, length and version work would be discarded and part of the acceptance proof repeated.
+
+### decision lean-page-counts-use-one-layout-per-element-type
+The Lean chapter setting interprets each unknown element layout consistently across page counts, proves the bounds for every interpretation and uses the actual layout when known.
+- rejected: an agent proposed evaluating only concrete Paged values and judging generic page counts separately; the architect rejected it for the owner, because that would restrict generic construction and require a second proof of the bounds.
+
+### decision lean-key-reads-keep-source-boundaries
+The Lean proof records each byte key in evaluation order with its source occurrence and ordered places, even for empty keys, and checks them against execution and ownership.
+- rejected: an agent proposed adding a key step to the execution model; the architect rejected it for the owner, because it would require adapting every proof that follows row and guard steps.

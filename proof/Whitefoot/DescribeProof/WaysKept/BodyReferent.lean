@@ -154,12 +154,12 @@ theorem body_referent (h : DescribePremises w permits src env start received)
       (hx : x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store) =>
     argument_place h know free ex direct row ends actual kept into state admits covers places written hx
   have placed := settled.places (z, el) hz
-  by_cases up : ∃ y tp U a b, ArgumentPlace R src ((w.realized src env start received).rootTy strand.frames store)
+  by_cases up : ∃ y tp U a b, ArgumentPlace R src ((w.realized src env start received).run.rootTy strand.frames store)
       placeTy store atEnd.store a1.store a2.store passed A y tp U a b ∧ y.covers z = true
   · obtain ⟨y, tp, U, a, b, at_, over⟩ := up
     exact at_.below h law places aligned heads held' placed over left old right
   refine returned_parts h.laws returned left right old
-    (Y := fun y => ∃ tp U a b, ArgumentPlace R src ((w.realized src env start received).rootTy strand.frames store)
+    (Y := fun y => ∃ tp U a b, ArgumentPlace R src ((w.realized src env start received).run.rootTy strand.frames store)
       placeTy store atEnd.store a1.store a2.store passed A y tp U a b)
     (fun x hx => ?_) (fun y at_ => ?_) ?_
   · obtain ⟨y, tp, U, a, b, over, at_⟩ := argument x hx

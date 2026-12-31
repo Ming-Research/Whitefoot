@@ -1620,7 +1620,7 @@ theorem Progress.mark (h : Progress b m) : Progress b (m.markHost b.trace.size) 
 
 /-- The host's termination appends its event and changes no store. -/
 theorem Progress.hostEnded (h : Progress b m) (v : Held) :
-    Progress b { m with ended := some v, endedByHost := true,
+    Progress b { m with ended := some [v], endedByHost := true,
                         trace := if m.record then m.trace.push
                           { strand := [], kind := .hostTermination v, origin := [], byHost := true }
                           else m.trace } := by
@@ -1691,8 +1691,7 @@ theorem hostWalk (s : StrandId) : HostWalk s (Progress (P := P)) where
 theorem step (h : Valid m) {src : StepSource} (ok : stepAt c env m src = some n) : Progress m n :=
   (stepWalk c env src.concerns).source (hostWalk src.concerns) (entry h) ok
 
-theorem reached (r : Reaches c env (Machine.start c) m) : Valid m := by
-  refine reaches_invariant Valid ?_ (fun _ _ _ _ h ok => (step h ok).2.1) r
+theorem started (c : C) : Valid (Machine.start c : Machine P) := by
   refine ⟨rfl, ?_, Machine.start_acts_pos c true, ?_, ?_⟩
   · intro x v hm
     exact Machine.start_rootExists hm
@@ -1701,6 +1700,9 @@ theorem reached (r : Reaches c env (Machine.start c) m) : Valid m := by
   · intro o k hk
     have e : o ++ [k] = [] := (Machine.start_acts hk).1
     simp at e
+
+theorem reached (r : Reaches c env (Machine.start c) m) : Valid m :=
+  reaches_invariant Valid (started c) (fun _ _ _ _ h ok => (step h ok).2.1) r
 
 /-- One strand's run keeps the machine invariant. -/
 theorem alone_valid {y : StrandId} {inside : Machine P → Prop} {w v : Machine P}
@@ -1748,5 +1750,17 @@ end PlaceFrame
 theorem memberPlaceFrame : MemberPlaceFrame := by
   intro C P inst c env u v src p r ok out
   exact (PlaceFrame.step (PlaceFrame.reached r) ok).finish out
+
+/-! ## At a machine of a run -/
+
+section
+variable {C P Ty : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
+
+theorem SeqRun.At.placed (h : R.At m) : PlaceFrame.Valid m := by
+  refine h.invariant PlaceFrame.Valid (PlaceFrame.started R.code) fun u v src here old goes => ?_
+  exact (StepWalk.goes (PlaceFrame.stepWalk R.code R.env src.concerns) (PlaceFrame.hostWalk src.concerns)
+    (PlaceFrame.entry old) rfl rfl (here.steps goes) (fun _ act k => k.drop act) fun _ _ _ _ _ _ => (PlaceFrame.entry old).strand _).valid
+
+end
 
 end Kernel

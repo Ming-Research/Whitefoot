@@ -295,7 +295,7 @@ structure ControlWalk [Code C P] (c : C) (env : Env) (s : StrandId)
   emit : ∀ {a m : Machine P} {y : StrandId} {ks : List EvKind}, R a m →
     (∀ k ∈ ks, k.touchesObject = false) → (∀ k ∈ ks, k.writes = false) → R a (m.emit y ks)
   /-- The end of the execution. -/
-  ended : ∀ {a m : Machine P} {v : Held}, R a m → R a { m with ended := some v }
+  ended : ∀ {a m : Machine P} {v : List Held}, R a m → R a { m with ended := some v }
   /-- The end of an activation the step drops. -/
   drop : ∀ {a m : Machine P} {act : ActId}, R a m → Drops a s act → DropChecked a s m.store act →
     R a (m.dropActivation act)
@@ -412,7 +412,7 @@ structure HostWalk (s : StrandId) (R : Machine P → Machine P → Prop) : Prop 
     R a (m.setStrand { x with mode := md })
   /-- The host's termination with the status `v` and its event. -/
   hostEnded : ∀ {a m : Machine P} {v : Held}, R a m →
-    R a { m with ended := some v, endedByHost := true,
+    R a { m with ended := some [v], endedByHost := true,
                  trace := if m.record then m.trace.push
                    { strand := [], kind := .hostTermination v, origin := [], byHost := true } else m.trace }
 

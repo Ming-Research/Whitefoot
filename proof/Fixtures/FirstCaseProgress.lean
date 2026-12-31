@@ -104,7 +104,7 @@ def earlyJoinCode : SourceCodeK := { source := earlyJoinSource, params := firstC
 -- The first case's own execution ends with status 0: the variant differs
 -- from it only in the statement that moves the join.
 #guard match Kernel.run firstCaseCode firstCaseEnv 2000 with
-  | .ended h _ => h == .owned (exitStatusValue 0)
+  | .ended h _ => h == [.owned (exitStatusValue 0)]
   | _ => false
 
 /-! ## Every interleaving of the variant -/

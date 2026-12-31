@@ -24,6 +24,14 @@ namespace FormsProof
 
 open DescribeProof DescribeProof.Formed
 
+/-- The machine reserves the names of the roots only acts have. -/
+theorem ActsOnly.percent {x : String} (only : ActsOnly x) : x.startsWith "%" = true := by
+  rw [String.startsWith_string_iff]
+  obtain ⟨pos, rfl | rfl | rfl⟩ := only
+  · exact List.IsPrefix.trans (by decide +kernel) (binder_starts "%scrutinee" pos)
+  · exact List.IsPrefix.trans (by decide +kernel) (binder_starts "%outcome" pos)
+  · exact List.IsPrefix.trans (by decide +kernel) (binder_starts "%results" pos)
+
 section Closed
 
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
@@ -63,9 +71,9 @@ theorem end_whole (h : Here R src m prior s f strand fn s0 st0 inputs)
     | some ts => exact ⟨ts, rfl⟩
   obtain ⟨running, strand', found, _, owes, mode, callers, frames⟩ := h.ready
   obtain rfl := Option.some.inj (h.at_.symm.trans found)
-  rcases CallScope.row_reference (R := w.realized src env entryStart received)
+  rcases CallScope.row_reference (R := (w.realized src env entryStart received).run)
       premises.source
-      ⟨premises.reaches, running, h.at_, owes, mode, callers, frames⟩ row root targets with before | ⟨⟨y, name⟩, _⟩
+      (Realized.run_running.mpr ⟨premises.reaches, running, h.at_, owes, mode, callers, frames⟩) row root targets with before | ⟨⟨y, name⟩, _⟩
   · refine kept.placed s f h.ready st0 h.state r' mem' q at_ (.inr ⟨held, ?_, refers⟩)
     have same : a.store.root? q.root = m.store.root? q.root := (reference_whole there refers).trans before.symm
     unfold Store.get? at there ⊢
@@ -73,27 +81,37 @@ theorem end_whole (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact there
   · exact absurd ⟨y, by rw [name, h.own]⟩ own
 
+/-- Nor has the machine anything there when an activation arrives. -/
+theorem arrival_empty (premises : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {x : String} (only : ActsOnly x) :
+    m.store.root? (.binding f.act x) = none := by
+  obtain ⟨live, strand, found, _, _, _, callers, frames⟩ := ready
+  exact noPercentHeld (R := (w.realized src env entryStart received).run)
+    (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
+    (fun m' reach' => (allAgree_of_agreeing returnAgrees _ m' reach').agree)
+    (premises.runsAt free reach).source live (List.mem_of_find?_eq_some found)
+    (by rw [frames]; exact List.mem_cons_self) only.percent
+
 /-- The row's store has nothing at a root only acts have. -/
 theorem end_empty (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : RunsAt w permits src env entryStart received m)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (owed : List RowEvent) {x : String} (only : ActsOnly x) :
     (rowStore t owed).root? (.binding f.readAct x) = none := by
-  have start : x.startsWith "%" = true := by
-    rw [String.startsWith_string_iff]
-    obtain ⟨pos, rfl | rfl | rfl⟩ := only
-    · exact List.IsPrefix.trans (by decide +kernel) (binder_starts "%scrutinee" pos)
-    · exact List.IsPrefix.trans (by decide +kernel) (binder_starts "%outcome" pos)
-    · exact List.IsPrefix.trans (by decide +kernel) (binder_starts "%results" pos)
+  have start := only.percent
   obtain ⟨running, strand', found, _, owes, mode, callers, frames⟩ := h.ready
   obtain rfl := Option.some.inj (h.at_.symm.trans found)
   have run : RunningFrame (R.started src entryStart received) env m s strand f :=
       ⟨premises.reaches, running, h.at_, owes, mode, callers, frames⟩
-  obtain ⟨_, _, node, _⟩ := realizes_at premises.source.1 run
-  have none_ := (noPercent (R := w.realized src env entryStart received)
+  have runningRow : (w.realized src env entryStart received).run.Running m s strand f :=
+    Realized.run_running.mpr run
+  obtain ⟨_, _, node, _⟩ := realizes_at premises.source.1 runningRow
+  have none_ := (noPercent (R := (w.realized src env entryStart received).run)
     (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
     (fun m' reach' => (allAgree_of_agreeing returnAgrees _ m' reach').agree)
-    premises.source run node row start).2
+    premises.source runningRow node row start).2
   rw [h.own]
   rcases DescribeProof.RootsLive.emptied_or (.binding f.act x) ((RowEvent.accesses owed).map (·.place)) t with
     empty | alike
@@ -101,16 +119,15 @@ theorem end_empty (h : Here R src m prior s f strand fn s0 st0 inputs)
   · rw [none_] at alike
     exact alike.empty
 
-/-- What `Closes` asks holds at an edge the row went on by, where no hidden slot
-is listed at the point it leads to. -/
-theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
+/-- Close an edge that opens no object state, given the comparison
+for the slots the next row reads. -/
+theorem edge_closes_with_slots (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : RunsAt w permits src env entryStart received m) (plain : m.Plain)
     (kept : OthersKeep R src env m prior) (writes : WritesTake R src env entryStart m prior)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) (noCall : e.call = none)
     (noExit : e.exit = none) (away : prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0)
-    (slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
-      f.act = [])
+    (slots : EdgeSlots R src s f st0 out e made a m1)
     (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside a out) :
     Closes R src m s f st0 out e t events made own extra roots aside a m1
       (leftOwed strand.reach (st0.applyAll e.acts) f.readAct c) := by
@@ -145,7 +162,7 @@ theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
       (fun act mem => closed_no_effect (shut act mem)) (fun act mem cross => ?_)
       going.leaves
     next := edge_next h accepts reads laws code edge_ noCall noExit going.acts early
-    slots := fun _ _ _ _ => ?_
+    slots := slots
     gives := quiet_starts h.at_ row going.leads _ }
   · rcases List.mem_append.1 mem with mem | mem
     · rcases going.hidden x mem with ⟨no, _⟩ | ⟨⟨y, hy, eq⟩, _⟩
@@ -165,8 +182,24 @@ theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
       | exact ⟨_, rfl⟩
       | (cases cross; done)
       | (cases own; done)
-  · rw [h.own, slots]
-    rfl
+
+/-- What `Closes` asks holds at an edge the row went on by, where no hidden slot
+is listed at the point it leads to. -/
+theorem edge_closes (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (premises : RunsAt w permits src env entryStart received m) (plain : m.Plain)
+    (kept : OthersKeep R src env m prior) (writes : WritesTake R src env entryStart m prior)
+    (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
+    (edge_ : e ∈ symEdgesOf (R.params src) (R.stateParams src) (R.source src) fn f.point) (noCall : e.call = none)
+    (noExit : e.exit = none) (away : prodAt fn.body f.point.pos = some "atomic_stmt" → f.point.phase ≠ 0)
+    (slots : hiddenSlots (R.params src) (R.stateParams src) (R.source src) (R.symbolic src) (Code.rowAt (R.code src) e.dst f.act) e.dst
+      f.act = [])
+    (going : Going R src m prior s f st0 inputs strand.reach e t events c made own extra roots aside a out) :
+    Closes R src m s f st0 out e t events made own extra roots aside a m1
+      (leftOwed strand.reach (st0.applyAll e.acts) f.readAct c) := by
+  refine edge_closes_with_slots h premises plain kept writes row edge_ noCall noExit away ?_ going
+  intro _ _ _ _ _
+  rw [h.own, slots]
+  rfl
 
 end Closed
 

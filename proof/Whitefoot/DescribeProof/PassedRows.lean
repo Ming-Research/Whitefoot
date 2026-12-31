@@ -60,12 +60,12 @@ acts evaluate the arguments in a scope of the function's own names. -/
 theorem call_by (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none)
     {f : SourceFn} (hf : f ∈ (R.source src).fns) (named : p.fn = f.name) {s0 : Tree}
     (stands : stmtAt f.body p.pos = some s0) {e : Tree} {entry : SourcePt}
-    (enters : Enters (R.params src) (R.source src) f.name false e entry)
+    {args : List (String × Held)} (enters : Enters (R.params src) (R.source src) f.name false e entry args)
     (placed : Placed (R.params src) (R.source src) f p s0 e)
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) :
     (∃ q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after) ∧
-      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos)
+      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
         (R.stateParams src) dc before info := by
   have own : NamesOwn f.params := params_own reads hf
   obtain ⟨name, names, _⟩ := enters.names
@@ -112,7 +112,7 @@ theorem call_given (accepts : R.Accepts src) (reads : R.Reads src) {p : SourcePt
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
     (listed : (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls) :
     (SPt.of p, before, info) ∈ (R.symbolic src).continuations ∧ ∃ f ∈ (R.source src).fns, p.fn = f.name ∧
-      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (referentPlaceAt f p.pos)
+      ∃ names dc, ScopeOwn names ∧ GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
         (R.stateParams src) dc before info := by
   obtain ⟨f, hf, named, s0, stands, fired⟩ := row_fired accepts reads caller state ran
   obtain ⟨e, enters, placed⟩ := fired
@@ -157,7 +157,7 @@ theorem passed_spared (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     (transfer : (SPt.of pt, some st, before) ∈ (R.symbolic src).transfers (R.derives src))
     {g : SourceFn} (hg : g ∈ (R.source src).fns) (named : pt.fn = g.name) {names : List (String × String)}
     {dc : DeclaredCall (R.setting src)} (own : FormsProof.ScopeOwn names)
-    (givenBy : CallEdges.GivenBy (R.params src) (R.source src) names (referentPlaceAt g pt.pos) (R.stateParams src) dc
+    (givenBy : CallEdges.GivenBy (R.params src) (R.source src) names (selectedReferent ((R.params src).storage (R.source src)) g pt.pos) (R.stateParams src) dc
       before info)
     {a a1 : ArrivalAt (R.setting src)} {inputs values : SValuation → Prop}
     (taken : ActsTaken (R.setting src) st before a a1 inputs values)
@@ -184,7 +184,8 @@ theorem passed_spared (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
       transfer fn_ eq
   have ranges : PassedLive.RangeParents st before :=
     PassedLive.ranges_from laws wf formed taken ⟨v, holds⟩ givenBy.2.2.2 fun first rest _ _ _ eq known root =>
-      PassedLive.known_refers accepts reads hg map.toMapGiven (rooted first _ eq) known root
+      PassedLive.known_refers accepts reads hg map.toMapGiven (rooted first _ eq) (by
+        simpa only [selectedReferent, Option.isSome_map] using known) root
   -- a reference is read of a binding of the function's own
   have readOwn : ∀ y, Act.read r y [] ∈ before → referentBinding y = none := by
     intro y mem
@@ -202,7 +203,7 @@ theorem passed_spared (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
   have movedOwn : ∀ y, MovedRows.MovedAmong y before → referentBinding y = none := by
     intro y moved
     obtain ⟨_, _, moves⟩ := givenBy.2.2.1 y moved
-    obtain ⟨_, inScope⟩ := moves.1.2.2
+    obtain ⟨_, inScope⟩ := moves.1.2.2.1
     exact (own _ (StateProof.mem_of_lookup _ inScope)).1
   have spare : PassedLive.Spared u a before := by
     intro y ver p mem at_
@@ -248,7 +249,7 @@ theorem passes_at {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   obtain ⟨member, g, hg, named, names, dc, own, givenBy⟩ :=
     EntryCalls.call_given h.accepts h.reads caller state ran' listed
   have redirect : strand.reach.redirect = [] := Hold.reach_redirect_nil strand
-    ((reached_strands h.source.1 h.reaches).2.2 strand (List.mem_of_find?_eq_some found)).redirect
+    ((reached_strands h.source.1 h.source.2.2.1).2.2 strand (List.mem_of_find?_eq_some found)).redirect
   refine (passed_spared h.accepts h.reads h.laws caller state member
     (EntryRows.owed_transfer h.reads listed state) hg named own givenBy given.1 (act := f.act) ?_ holds covers
     (StateProof.mem_of_lookup _ ref) content isRef type referent ?_ ?_).1

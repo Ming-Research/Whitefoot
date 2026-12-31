@@ -41,6 +41,23 @@ theorem takes_no_run (h : Takes f q p R) : runBorrow? p = none := by
     · next t one => exact RootTypes.no_run (l := step) (by rw [hk]; rfl) one
     · cases is
 
+theorem takes_no_entries (h : Takes f q p R) (key : Tree → Option KeyOffset) : entriesBorrow? key p = none := by
+  obtain ⟨y, _, _, ⟨hk, _⟩ | ⟨step, hk, is, _⟩⟩ := h
+  · exact RootTypes.no_entries (l := .node "pbase" [.leaf y]) (t := y) (by rw [hk]; rfl) rfl
+  · unfold isReferentStep at is
+    split at is
+    · next t one => exact RootTypes.no_entries (l := step) (by rw [hk]; rfl) one
+    · cases is
+
+theorem takes_no_descriptor (h : Takes f q p R) (cells : Tree → Option SelectorCells) :
+    descriptorBorrow? cells p = none := by
+  obtain ⟨y, _, _, ⟨hk, _⟩ | ⟨step, hk, is, _⟩⟩ := h
+  · rw [descriptorBorrow?, hk]; rfl
+  · unfold isReferentStep at is
+    split at is
+    · next t one => simp [descriptorBorrow?, hk, one]
+    · cases is
+
 theorem takes_place (h : Takes f q p R) {at_ : PlaceAt}
     (made : placeActs (scopeReads prm sp src f q) name fuel p = some (acts, at_)) :
     Walks (sourceFixes sp f) acts ∧ at_.root = some R ∧ at_.path = [] := by
@@ -103,7 +120,8 @@ theorem form_walks {amp : Tree} {x ver : String} (h : Takes f q p R)
   | zero => cases made
   | succ fuel =>
     rw [atomActs] at made
-    simp only [Tree.kids, takes_no_run h] at made
+    simp only [Tree.kids, takes_no_run h, takes_no_entries h, show (scopeReads prm sp src f q).descriptorFor p = none by
+      unfold ActReads.descriptorFor; split <;> first | rfl | exact takes_no_descriptor h _] at made
     obtain ⟨⟨before, at_⟩, got, made⟩ := Option.bind_eq_some_iff.1 made
     obtain ⟨walk, root, path⟩ := takes_place h got
     obtain ⟨ty, _, made⟩ := Option.bind_eq_some_iff.1 made

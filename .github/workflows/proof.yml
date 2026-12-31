@@ -15,8 +15,9 @@
 # the specification, the model, the conformance cases, the bound context
 # example, this workflow or its scripts runs it on every
 # push, drafts included, so a covered rule or a compared case cannot change
-# without the model changing in the same work; a push to main with such a
-# change runs it again.
+# without the model changing in the same work. A machine run leaves no GitHub
+# cache and a hosted save can fail with only a warning. After either verified
+# result, main fills a missing build on one runner without repeating the checks.
 #
 # The Lake build directory, `proof/.lake`, is kept between runs under a name
 # that holds the Lean toolchain and lakefile and the Git tree of `proof/`. A run
@@ -65,8 +66,8 @@
 # `precheck` or `ahead`). The scope job uses the verified manifest base for a
 # batch dispatch and the merge base with origin/main for an engine dispatch
 # without a manifest. It checks whether the change touches the paths listed below. A
-# push, a pull request and a dispatch by hand are always checked: their paths
-# were compared by GitHub, or a person asked.
+# push without a verified record, a pull request and a dispatch by hand are
+# always checked where GitHub selected the paths or a person asked.
 # The engine run has its own concurrency group and ends with `Test results`,
 # which reports each job as JUnit XML in the `test-results` artifact.
 name: proof
@@ -81,6 +82,7 @@ on:
       - spec/kernel-appendix.md
       - proof/**
       - tests/conformance/**
+      - lib/std/process/module.wfm
       - tests/programs/bound_context_block_end.wf
       - tests/programs/heap_run.wf
       - .github/workflows/proof.yml
@@ -96,6 +98,7 @@ on:
       - spec/kernel-appendix.md
       - proof/**
       - tests/conformance/**
+      - lib/std/process/module.wfm
       - tests/programs/bound_context_block_end.wf
       - tests/programs/heap_run.wf
       - .github/workflows/proof.yml
@@ -161,7 +164,8 @@ jobs:
     # A checkout of the history took 213 s once, and most often under 20.
     timeout-minutes: 10
     outputs:
-      run: ${{ steps.scope.outputs.run }}
+      run: ${{ steps.scope.outputs.run == 'true' && !(steps.scope.outputs.build_only == 'true' && steps.start.outputs.kept == 'full') }}
+      build_only: ${{ steps.scope.outputs.build_only }}
       lot: ${{ steps.scope.outputs.lot }}
       key: ${{ steps.start.outputs.key }}
       restore_keys: ${{ steps.start.outputs.restore_keys }}
@@ -171,10 +175,11 @@ jobs:
       targets: ${{ steps.split.outputs.targets }}
       estimates: ${{ steps.split.outputs.estimates }}
       part_jobs: ${{ steps.split.outputs.part_jobs }}
-    # Listing the cache's entries needs the read scope.
+    # Read the cache and, on main, the App's record and hosted receipts.
     permissions:
       contents: read
       actions: read
+      checks: read
     steps:
       # The same revision as the job `proof` checks.
       - uses: actions/checkout@v7
@@ -193,7 +198,16 @@ jobs:
         id: scope
         env:
           COMPARED: ${{ inputs.call != '' || inputs.batch_manifest != '' }}
+          GH_TOKEN: ${{ github.token }}
+          WHITEFOOT_AGENTS_APP_ID: ${{ vars.WF_AGENTS_APP_ID }}
+          WHITEFOOT_PROOF_MACHINE: ${{ vars.WF_AGENTS_PROOF_MACHINE }}
         run: |
+          if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main ]]; then
+            action=$(python3 -B .github/lot-check.py proof.yml)
+            if [[ $action == build ]]; then
+              echo "build_only=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
           if [ "${COMPARED:-true}" != true ]; then
             echo "This event is checked without a comparison."
             echo "run=true" >> "$GITHUB_OUTPUT"
@@ -206,7 +220,7 @@ jobs:
           else
             base=$(sh .github/merge-base.sh)
           fi
-          if git diff-tree -r --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md proof tests/conformance \
+          if git diff-tree -r --quiet "$base" HEAD -- spec/kernel-spec.md spec/kernel-appendix.md proof tests/conformance lib/std/process/module.wfm \
               tests/programs/bound_context_block_end.wf \
               tests/programs/heap_run.wf \
               .github/workflows/proof.yml .github/proof-check.sh \
@@ -264,7 +278,7 @@ jobs:
       # waits for it.
       - name: Divide the build over the machines
         id: split
-        if: ${{ steps.scope.outputs.run == 'true' }}
+        if: ${{ steps.scope.outputs.run == 'true' && steps.scope.outputs.build_only != 'true' }}
         env:
           KEY: ${{ steps.start.outputs.key }}
           KIND: ${{ inputs.kind }}
@@ -273,7 +287,7 @@ jobs:
           if [[ $KIND == precheck ]]; then
             echo "One machine builds it all: a waiting work's check before its turn."
           elif grep -q WHITEFOOT_PROOF_TARGETS .github/proof-check.sh; then
-            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" split "$KEY" 8 300
+            GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" formal-split "$KEY" 8 300
             cat "$RUNNER_TEMP/split" >> "$GITHUB_OUTPUT"
             sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split" |
               jq -r '"part_jobs=" + (map("\"Lean part (\(.))\": \"success\"") | join(", "))' >> "$GITHUB_OUTPUT"
@@ -295,17 +309,15 @@ jobs:
       matrix:
         part: ${{ fromJSON(needs.scope.outputs.parts) }}
     runs-on: ubuntu-24.04
-    # Above the build's own stop, as for the job `proof`: a part of a build from
-    # nothing is estimated at about 640 s, and the deadline below lets one of
-    # 1,070 s run to that stop.
-    timeout-minutes: 60
+    # Allow slow hosts the scaled command budget plus preparation.
+    timeout-minutes: 100
     permissions:
       contents: read
     steps:
-      # The build ends 5 minutes before the deadline, by minute 50
+      # The build ends 5 minutes before the deadline, by minute 90
       # (.github/proof-check.sh), which leaves 10 to upload what it made.
       - name: Set the stage's deadline
-        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 55 * 60 ))" >> "$GITHUB_ENV"
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 95 * 60 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:
@@ -510,6 +522,8 @@ jobs:
       # run. The fast workflow's check `proof` runs the same script.
       - name: Lean model and proofs
         id: models
+        env:
+          WHITEFOOT_PROOF_BUILD_ONLY: ${{ needs.scope.outputs.build_only }}
         run: bash .github/proof-check.sh "$RUNNER_TEMP/proof-logs"
 
       - name: Say what was stopped for memory
@@ -592,12 +606,11 @@ jobs:
           path: ${{ runner.temp }}/stages
           if-no-files-found: error
 
-  # The regression of the kept build's cleanup, beside the job above and under
-  # its condition. The commit checked may lack the script.
+  # The cleanup regression runs beside a check, never for a cache fill.
   cache:
     name: Cache cleanup self-test
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.run == 'true' }}
+    if: ${{ !cancelled() && needs.scope.outputs.run == 'true' && needs.scope.outputs.build_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # It runs the checked commit's scripts: its token may only read.

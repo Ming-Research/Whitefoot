@@ -1,6 +1,8 @@
 import Whitefoot.CallProof.Answers
+import Whitefoot.OwnProofs.RowSteps
 import Whitefoot.CallProof.KeyAnswers
-import Whitefoot.StateProof.ComparedCalls
+import Whitefoot.StateProof.SuppliedComparison
+import Whitefoot.DescribeProof.Returns.Compared
 import Fixtures.CallReadings
 
 /-!
@@ -22,6 +24,9 @@ namespace ComparedCalls
 
 open Kernel Probe.Calls RelProbe StateProbe
 open StateProof.ComparedCalls
+
+/-- No point here is of a member of a parallel group. -/
+instance : PointReading Nat := {}
 
 /-! ## Windows as the machine stores them -/
 
@@ -112,9 +117,13 @@ def site (x y : String) : CallSite :=
 
 def callee (row : EffRow) : Boundary FTy Clause := bnd [refP "a", refP "b", valP "i", valP "j"] row
 
+section Decided
+
+variable {α β : Type} [DecidableEq α] [TypeSys α] [ContractReads β]
+
 /-- Whether the compared effects of a call are apart in the store: the pairs
 `ArgumentsApart.apart` speaks of, or every pair where `every`. -/
-def pairsApart (every : Bool) (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : Boundary FTy Clause) :
+def pairsApart (every : Bool) (r : Realization α Nat) (m : Machine Nat) (s : CallSite) (b : Boundary α β) :
     Bool :=
   (comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s)).all fun (x, y) =>
     !(x.access.write || y.access.write) ||
@@ -124,14 +133,12 @@ def pairsApart (every : Bool) (r : Realization FTy Nat) (m : Machine Nat) (s : C
 
 /-! ### The judgment of the store, decided -/
 
-section Decided
-
-variable {r : Realization FTy Nat} {m : Machine Nat} {s : CallSite} {b : Boundary FTy Clause}
+variable {r : Realization α Nat} {m : Machine Nat} {s : CallSite} {b : Boundary α β}
   {args : List (String × Held)}
 
 /-- No place `y` writes covers the storage a part of `x`'s path ends at, where
 both stand. -/
-def clear (r : Realization FTy Nat) (m : Machine Nat) (x y : CallEffect) : Bool :=
+def clear (r : Realization α Nat) (m : Machine Nat) (x y : CallEffect) : Bool :=
   !y.access.write || !r.standsAt m frame "main" 0 y.access.path ||
     (List.range (x.access.path.steps.length + 1)).all fun n =>
       !r.standsAt m frame "main" 0 (x.access.path.upTo n) ||
@@ -139,13 +146,13 @@ def clear (r : Realization FTy Nat) (m : Machine Nat) (x y : CallEffect) : Bool 
           (r.placesAt m frame "main" 0 y.access.path).all fun q => !q.covers z.storage
 
 /-- `ArgumentsApart.around`, decided. -/
-def aroundHolds (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : Boundary FTy Clause) : Bool :=
+def aroundHolds (r : Realization α Nat) (m : Machine Nat) (s : CallSite) (b : Boundary α β) : Bool :=
   (comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s)).all fun x =>
     clear r m x.1 x.2 && clear r m x.2 x.1
 
 /-- What `x` has below the length, where its path ends in a range, is apart
 from what `y` selects and covers no storage a part of `y`'s path ends at. -/
-def belowApart (r : Realization FTy Nat) (m : Machine Nat) (x y : CallEffect) : Bool :=
+def belowApart (r : Realization α Nat) (m : Machine Nat) (x y : CallEffect) : Bool :=
   !(x.access.write || y.access.write) ||
     (r.belowAt m frame "main" 0 x.access.path).all fun X => X.places.all fun p =>
       (!r.standsAt m frame "main" 0 y.access.path || (r.selectedAt m frame "main" 0 y.access.path).all fun Y =>
@@ -156,16 +163,16 @@ def belowApart (r : Realization FTy Nat) (m : Machine Nat) (x y : CallEffect) : 
           (r.selectedAt m frame "main" 0 (y.access.path.upTo n)).all fun z => !p.covers z.storage
 
 /-- `ArgumentsApart.below`, decided. -/
-def belowHolds (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : Boundary FTy Clause) : Bool :=
+def belowHolds (r : Realization α Nat) (m : Machine Nat) (s : CallSite) (b : Boundary α β) : Bool :=
   (comparedPairs (callAccesses b s.args) (footprint b s.args) (keySetReads s)).all fun x =>
     belowApart r m x.1 x.2 && belowApart r m x.2 x.1
 
-instance (val : Valuation) (v : String) (z : Int) (s : RStep) (t : StepR FTy) : Decidable (PositionIs val v z s t) := by
+instance (val : Valuation) (v : String) (z : Int) (s : RStep) (t : StepR α) : Decidable (PositionIs val v z s t) := by
   unfold PositionIs
   split <;> infer_instance
 
 /-- `ArgumentsApart.positions`, decided. -/
-def positionsHold (r : Realization FTy Nat) (m : Machine Nat) (s : CallSite) (b : Boundary FTy Clause)
+def positionsHold (r : Realization α Nat) (m : Machine Nat) (s : CallSite) (b : Boundary α β)
     (args : List (String × Held)) : Bool :=
   (List.range s.args.length).all fun k =>
     match (s.args[k]? : Option CallArg), ((args.map (·.2))[k]? : Option Held) with
@@ -240,6 +247,7 @@ theorem argumentsApart_of
     simp only [hs, hl, ht] at at_
     exact of_decide_eq_true at_
 
+omit [TypeSys α] in
 theorem clear_of {x y : CallEffect} (h : y.access.write = true → r.standsAt m frame "main" 0 y.access.path = true →
     ∀ n z, r.standsAt m frame "main" 0 (x.access.path.upTo n) = true →
       r.selectedAt m frame "main" 0 (x.access.path.upTo n) = some z → ∀ q ∈ r.placesAt m frame "main" 0 y.access.path,
@@ -268,6 +276,7 @@ theorem around_decided (h : ArgumentsApart r m frame "main" 0 s b args) : around
   List.all_eq_true.mpr fun x hx => Bool.and_eq_true_iff.mpr
     ⟨clear_of (h.around x.1 x.2 (.inl hx)), clear_of (h.around x.2 x.1 (.inr hx))⟩
 
+omit [TypeSys α] in
 theorem belowApart_of {x y : CallEffect} (h : (x.access.write || y.access.write) = true →
     ∀ X, r.belowAt m frame "main" 0 x.access.path = some X → ∀ p ∈ X.places,
       (∀ Y, ((r.standsAt m frame "main" 0 y.access.path = true ∧ r.selectedAt m frame "main" 0 y.access.path = some Y) ∨
@@ -402,6 +411,24 @@ theorem entered :
     comparedApart (windows reads writes) (sig reads writes) (store filled) (params reads writes 0 1) = true :=
   comparedApart_of_apart judged (by decide +kernel)
 
+/-- Changing only the state's read to the length leaves the caller's
+comparison and even the full write list unchanged. Both arguments name
+the same window, so this read conflicts with the write of its length. -/
+def lengthRead : List RowRegion := [{ path := [], selection := .measure "len" }]
+
+theorem missing_read_correspondence :
+    ArgumentsApart (realization true 0 1) (machine filled) frame "main" 0 (site "w" "w") (callee row) (args 0 1) ∧
+    (windows lengthRead writes).rowWrites "grow" = (windows reads writes).rowWrites "grow" ∧
+    ¬ CallViewsAgree "grow" (sig lengthRead writes) typeOf (callee row) ∧
+    (comparisonParts (windows lengthRead writes) (sig lengthRead writes) (store filled)
+      (params lengthRead writes 0 1)).isSome = true ∧
+    comparedApart (windows lengthRead writes) (sig lengthRead writes) (store filled)
+      (params lengthRead writes 0 1) = false := by
+  refine ⟨judged, rfl, ?_, by decide +kernel, by decide +kernel⟩
+  intro agree
+  have same := agree.reads "a"
+  exact absurd same (by decide +kernel)
+
 /-- With both positions one, a row that writes `b[j]` is not apart, in either
 view. -/
 def clash : EffRow := [ent .reads "a" [.index "i"], ent .writes "b" [.index "j"]]
@@ -410,6 +437,288 @@ def clash : EffRow := [ent .reads "a" [.index "i"], ent .writes "b" [.index "j"]
 #guard !comparedApart (windows reads [("b", { path := [.index "j"] })]) (sig reads [("b", { path := [.index "j"] })])
   (store filled) (params reads [("b", { path := [.index "j"] })] 0 0)
 
+/-! ### The same read change with a window's cells and slot selection
+
+The original probe tests the comparison only. Its setting lacks cells
+and gives a full window an append slot. Keep that probe independent of
+the evidence for the selection at every typed value. -/
+namespace CheckedWindow
+
+def full : Owned := .agg false 0 (Parts.ofList [some (u 1), some (u 1), some (u 0),
+  some (.agg false 0 (Parts.ofList [some (u 7)]))])
+
+#guard (windows reads writes).rangeCells.isNone
+#guard (windows reads writes).rowSlots window full (.window "next") (fun _ => none) == some [0]
+
+def around : Subscript := ⟨true, true, fun h c i => (h + i) % c⟩
+
+def cells : TypeCells T :=
+  { StateCounter.arrayCells with window := fun t => decide (t = window), subscript := fun _ => around }
+
+def descriptorWord (w : Owned) (i : Nat) : Bool :=
+  (wordIn w i).any fun (n : Nat) => decide (w.at? [i] = some (u (n : Int)))
+
+def fitsWindow (w : Owned) : Bool :=
+  windowShapedExcept cells window w (fun _ => false) && descriptorWord w Layout.len &&
+    descriptorWord w Layout.head && descriptorWord w Layout.cap
+
+def slots (w : Owned) (sel : SRowSelection) : Option (List Nat) := do
+  let .window p := sel | none
+  let part ← windowPart? p
+  let n ← wordIn w Layout.len
+  let h ← wordIn w Layout.head
+  let c ← wordIn w Layout.cap
+  return (partOffsets part n c).map (around.slot h c)
+
+def setting (rs : List RowRegion) : StateSetting :=
+  { windows rs writes with
+    toRelSetting := { (windows rs writes).toRelSetting with
+      slot := fun _ w z => do
+        let n ← wordIn w Layout.len
+        guard (0 ≤ z ∧ z.toNat < n)
+        let h ← wordIn w Layout.head
+        let c ← wordIn w Layout.cap
+        return around.slot h c z.toNat }
+    rangeCells := some cells
+    typed := fun w (t : T) => if t = window then fitsWindow w else tTyped w t
+    rowSlots := fun _ w s _ => slots w s }
+
+theorem next_slots (rs : List RowRegion) (idx : String → Option Int) :
+    SlotsGiven (setting rs) cells window (.window "next") idx fun _ n c => partOffsets .next n c := by
+  intro w hw
+  change (if window = window then fitsWindow w else tTyped w window) = true at hw
+  rw [ite_eq_left rfl] at hw
+  simp only [fitsWindow, descriptorWord, Bool.and_eq_true, Option.any_eq_true, decide_eq_true_eq] at hw
+  obtain ⟨⟨⟨_, n, hn, en⟩, h, hh, eh⟩, c, hc, ec⟩ := hw
+  refine ⟨n, h, c, en, eh, ec, ?_⟩
+  change slots w (.window "next") = some ((partOffsets .next n c).map (around.slot h c))
+  simp only [slots, windowPart?, hn, hh, hc, Option.bind_eq_bind, Option.bind_some, Option.pure_def]
+
+theorem selects (rs : List RowRegion) : SRowSelection.SelectsAt (setting rs) window (.window "next") :=
+  ⟨cells, .next, rfl, rfl, rfl, rfl, rfl, next_slots rs⟩
+
+#guard fitsWindow full && slots full (.window "next") == some []
+#guard match filled with
+  | .owned w => fitsWindow w && slots w (.window "next") == some [2]
+  | _ => false
+
+def atCall : OverlapAt FTy :=
+  { answers true with
+    tc := { callCells with
+      primitive := fun t => decide (t = .u64)
+      elem := fun t => if t = .record then some .u64 else none
+      window := fun t => decide (t = .record)
+      subscript := fun _ => around }
+    resolve := fun p => some (.path ⟨p.root, p.steps.map fun s => match s with
+      | .index i => .index .record (symIx i)
+      | .part p => .part .record p
+      | .measure "len" => .measure Layout.len
+      | s => stepOf s⟩) }
+
+def caller : Realization FTy Nat := { realization true 0 1 with states := fun _ _ => atCall }
+
+def signature (rs : List RowRegion) : EntrySig (setting rs) :=
+  { fn := "grow", params := (sig rs writes).params, contract := (sig rs writes).contract,
+    ctx := { params := (sig rs writes).ctx.params } }
+
+def roots (rs : List RowRegion) : List (RootEntry (setting rs).toRelSetting) :=
+  (passed 0 1).map fun (x, ty, h) => { name := x, root := rootOf x, held := h, ty }
+
+theorem apart : ArgumentsApart caller (machine filled) frame "main" 0 (site "w" "w") (callee row) (args 0 1) :=
+  argumentsApart_of (by decide +kernel)
+
+theorem sameDeclaration : CallViewsAgree "grow" (signature reads) typeOf (callee row) where
+  params := views.params
+  modes := views.modes
+  types := views.types
+  reads := views.reads
+  writes := views.writes
+  regions := by decide +kernel
+  contract := by decide +kernel
+
+theorem original : comparedApart (setting reads) (signature reads) (store filled) (roots reads) = true :=
+  comparedApart_of_apart apart (by decide +kernel)
+
+def arrival : ArrivalAt (setting reads) :=
+  let s := storeOf ([("unrelated", o 8), ("w", filled)] ++
+    (args 0 1).map fun (x, h) => ("new." ++ x, h))
+  { store := s, entry := s, history := ([] : List Root), took := fun _ => none,
+    place := fun x => some (pl ("new." ++ x)) }
+
+open StateProof DescribeProof.Returns in
+theorem installed_comparison :
+    comparisonParts (setting reads) (signature reads) (store filled) (roots reads) =
+      comparisonParts (setting reads) (signature reads) arrival.entry
+        (entryFrame (setting reads) (signature reads) arrival).roots := by
+  apply comparison_installed
+  · rfl
+  · rfl
+  · intro e he
+    simp only [roots, passed, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl | rfl | rfl <;> exact ⟨_, rfl, rfl⟩
+  · intro e he q hq
+    simp only [roots, passed, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at he
+    rcases he with rfl | rfl | rfl | rfl <;> simp only [o, heldPlaces, List.mem_singleton, List.not_mem_nil] at hq
+    all_goals subst q; rfl
+  · intros; rfl
+
+open StateProof in
+theorem changed_capture :
+    ¬ FramesAlike.HeldAgree (store filled) (store (held 1 1 [none, some 8, none])) (.ref (pl "w")) := by
+  intro h
+  exact absurd (h (pl "w") (by simp [heldPlaces])) (by decide +kernel)
+
+theorem changed :
+    ¬ CallViewsAgree "grow" (signature lengthRead) typeOf (callee row) ∧
+    (comparisonParts (setting lengthRead) (signature lengthRead) (store filled) (roots lengthRead)).isSome = true ∧
+    comparedApart (setting lengthRead) (signature lengthRead) (store filled) (roots lengthRead) = false := by
+  refine ⟨?_, by decide +kernel, by decide +kernel⟩
+  intro agree
+  exact absurd (agree.reads "a") (by decide +kernel)
+
+open RegionReads
+
+theorem beside (rs : List RowRegion) : WordsBesideSlots (setting rs) window := by
+  intro a q wd mem
+  cases q with
+  | measure m =>
+    change wd ∈ (if m == "len" then some [0] else (none : Option Path)).toList ++ [] at mem
+    split at mem
+    · rename_i hm
+      have eq : wd = [0] := List.mem_singleton.mp mem
+      subst wd
+      exact ⟨0, [], rfl, by decide, fun _ => .inr (.inr ⟨m, rfl, ite_eq_left hm⟩)⟩
+    · cases mem
+  | slot z | segment z =>
+    obtain rfl : wd = [0] := List.mem_singleton.mp mem
+    exact ⟨0, [], rfl, by decide, fun _ => .inl rfl⟩
+  | rowSlots sel =>
+    obtain rfl : wd = [0] := List.mem_singleton.mp mem
+    exact ⟨0, [], rfl, by decide, fun _ => .inr (.inl ⟨sel, rfl⟩)⟩
+
+theorem alike (rs : List RowRegion) :
+    SlotsAlike (setting rs) atCall.tc (Shaped atCall.tc) .record window u64 where
+  element := rfl
+  sequence := rfl
+  layout := beside rs
+  words := by
+    intro a shape
+    unfold Shaped at shape
+    obtain ⟨_, _, _, _, n, _, _, c, _, _, h, _, _, _, _, rfl⟩ := window_form shape
+    exact ⟨n.toNat, h.toNat, c.toNat, rfl, rfl, rfl, fun _ => (window_iff.mp shape).1.2.1⟩
+  slot := by
+    intro _ a n h c _ hn hh hc z k hit
+    simp only [setting, hn, hh, hc, Option.bind_eq_bind, Option.bind_some, guard, Option.pure_def] at hit
+    split at hit
+    · rename_i hz
+      exact ⟨z.toNat, (Int.toNat_of_nonneg hz.1).symm, hz.2, (Option.some.inj hit).symm⟩
+    · cases hit
+  found := by
+    intro _ a n h c _ hn hh hc j hj
+    simp [setting, hn, hh, hc, guard, hj]
+  page := by
+    intro _ a n h c _ _ _ _ x idx z ks _ impossible
+    cases impossible
+  window := by
+    intro _ a n h c _ hn hh hc w idx ks hit
+    change slots a (.window (partWord w)) = some ks at hit
+    have part : windowPart? (partWord w) = some w := by cases w <;> rfl
+    simp only [slots, part, hn, hh, hc, Option.bind_eq_bind, Option.bind_some, Option.pure_def] at hit
+    exact (Option.some.inj hit).symm
+  segment := by intro h; cases h
+
+def aReads := formalReads (setting reads) (signature reads) "a"
+def bReads := formalReads (setting reads) (signature reads) "b"
+
+theorem indexListed :
+    EntryListed (setting reads) atCall.tc (callee row) atCall aReads window FTy.record where
+  rows := by
+    intro eval val positions r mem
+    obtain rfl : r = { path := [.index "i"] } := List.mem_singleton.mp mem
+    have pos := positions false ⟨.refParam "a", [.index "i"]⟩
+      ⟨.refParam "a", [.index FTy.record (symIx "i")]⟩ List.mem_cons_self rfl
+      0 (.index "i") (.index FTy.record (symIx "i")) "i" (symIx "i") rfl rfl
+      (.index "i" FTy.record (symIx "i")) (.name "i") List.mem_cons_self rfl
+    refine ⟨ent .reads "a" [.index "i"], List.mem_cons_self, rfl, (fun h => nomatch h),
+      rfl, [.index FTy.record (symIx "i")], rfl, ?_, fun h => nomatch h⟩
+    have eq := pos.2.2 "i" rfl
+    change Seen (setting reads) atCall.tc (Shaped atCall.tc) (fun x => eval (.name x)) val window
+      [((eval (.name "i")).map ObservationStep.index).getD .missing]
+      [.index FTy.record (symIx "i")] ∧ _
+    rw [eq]
+    exact ⟨.index rfl (fun _ e => Int.ofNat_inj.mp e) (alike reads) (.cut _ _),
+      .index rfl (u := .u64) rfl rfl (.nil _)⟩
+  contracts := by intro _ _ _ _ h; cases h
+  selects := by
+    intro r mem
+    obtain rfl : r = { path := [.index "i"] } := List.mem_singleton.mp mem
+    exact ⟨⟨fun _ _ tc h => by cases h; rfl, fun _ _ => trivial⟩, fun _ _ => ⟨trivial, trivial⟩⟩
+  ranges := by intro h; cases h
+
+theorem writesListed :
+    EntryListed (setting reads) atCall.tc (callee row) atCall bReads window FTy.record where
+  rows := by
+    intro eval val _ r mem
+    change r ∈ [({ path := [], selection := .window "next" } : RowRegion),
+      { path := [], selection := .measure "len" }] at mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · have goes : Goes (setting reads) atCall.tc bReads (fun x => eval (.name x)) val window FTy.record
+          [.group (.window "next")] [.part FTy.record .next] :=
+        ⟨.window (w := .next) rfl (alike reads).toWindowAlike, .many (u := .u64) rfl rfl rfl rfl⟩
+      refine ⟨ent .writes "b" [.part .next], by decide +kernel, rfl, fun _ => rfl, rfl,
+        [.part FTy.record .next], rfl, goes, fun _ => ⟨goes, fun _ => ?_, fun h => nomatch h⟩⟩
+      change Whole val [.group (.window "next")] [.part FTy.record .next]
+      refine ⟨rfl, by simp, by simp, ?_⟩
+      intro i z b s h
+      cases i <;> simp at h
+    · cases List.mem_singleton.mp mem
+      have goes : Goes (setting reads) atCall.tc bReads (fun x => eval (.name x)) val window FTy.record
+          [.measure "len"] [.measure Layout.len] :=
+        ⟨.measure (fun _ _ h => (Option.some.inj h).symm) (beside reads), .measure (u := .u64) _ rfl rfl⟩
+      exact ⟨ent .writes "b" [.measure "len"], by decide +kernel, rfl, fun _ => rfl, rfl,
+        [.measure Layout.len], rfl, goes, fun _ => ⟨goes, (fun h => nomatch h), fun _ => ⟨_, List.mem_cons_self⟩⟩⟩
+  contracts := by intro _ _ _ _ h; cases h
+  selects := by
+    intro r mem
+    change r ∈ [({ path := [], selection := .window "next" } : RowRegion),
+      { path := [], selection := .measure "len" }] at mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · refine ⟨trivial, fun b h => ?_⟩
+      cases h
+      exact ⟨selects reads, fun _ _ => trivial⟩
+    · cases List.mem_singleton.mp mem
+      refine ⟨trivial, fun b h => ?_⟩
+      cases h
+      exact ⟨rfl, trivial⟩
+  ranges := by intro h; cases h
+
+theorem reference_param (x : String) (ty : T)
+    (mem : (x, ty, true) ∈ [("a", T.ref window, true), ("b", T.ref window, true),
+      ("i", u64, false), ("j", u64, false)]) :
+    (x = "a" ∧ ty = T.ref window) ∨ (x = "b" ∧ ty = T.ref window) := by
+  simpa using mem
+
+theorem listed : SuppliedRegions (signature reads) typeOf (callee row) atCall where
+  views := sameDeclaration
+  ranges := by decide +kernel
+  listed := by
+    intro x ty mem
+    rcases reference_param x ty mem with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact ⟨FTy.record, ⟨refP "a", List.mem_cons_self, rfl, rfl⟩, rfl, indexListed⟩
+    · exact ⟨FTy.record, ⟨refP "b", List.mem_cons_of_mem _ List.mem_cons_self, rfl, rfl⟩, rfl, writesListed⟩
+
+/-- Misreading an ordinary reference as a range would drop its length
+from the contract footprint even with identical names and types. -/
+theorem wrong_range_mode : ¬ SuppliedRegions (signature reads) typeOf
+    { callee row with params := [{ refP "a" with mode := .rangeRef }, refP "b", valP "i", valP "j"] } atCall := by
+  intro h
+  exact absurd (h.ranges { refP "a" with mode := .rangeRef } List.mem_cons_self) (by decide +kernel)
+
+theorem length_not_listed : ¬ SuppliedRegions (signature lengthRead) typeOf (callee row) atCall := by
+  intro bad
+  exact absurd (bad.views.reads "a") (by decide +kernel)
+
+end CheckedWindow
 end Grow
 
 /-! ## An offset past a ring's length
@@ -617,5 +926,104 @@ theorem refused (prog : Prog FTy Clause) : ¬ RefArgsRealized prog places (site 
   exact absurd at_ (by decide +kernel)
 
 end OtherArgument
+
+/-! ## What a call through a formal compares (#2261)
+
+The rows of `join` and `append` in fn4-pos-append-gives-the-sum-of-the-lengths,
+on the two windows of this fixture. This isolates the row comparisons,
+leaving out the contracts. The case's main never calls use_append. -/
+namespace BoundAppend
+
+def through : CallSite := { callee := "join", args := [.ref [loc "w"], .ref [loc "v"]] }
+
+def whole : Boundary FTy Clause :=
+  bnd [refP "to", refP "from"] [ent .writes "to" [], ent .writes "from" []]
+
+def parts (x y : String) : Boundary FTy Clause :=
+  bnd [refP x, refP y] [ent .writes x [.part .free], ent .writes x [.measure "len"],
+    ent .writes y [.part .filled], ent .writes y [.measure "len"]]
+
+open StateProof.SuppliedComparison
+
+private def measureRead (x m : String) : FootRead := ⟨x, [.plain (.measure m)]⟩
+
+private def room (dst src : String) : Clause :=
+  ⟨[measureRead src "len", measureRead dst "cap", measureRead dst "len"]⟩
+
+/-- The formal's sum reads the final length and the two entry lengths. -/
+def joinBoundary : Boundary FTy Clause :=
+  { whole with
+    requires := [room "to" "from"]
+    ensures := [⟨[measureRead "to" "len", measureRead "to" "len", measureRead "from" "len"]⟩] }
+
+/-- The three guarantees in the supplied declaration, in order. -/
+def appendBoundary : Boundary FTy Clause :=
+  { parts "destination" "source" with
+    supplied := true
+    requires := [room "destination" "source"]
+    ensures := [⟨[measureRead "destination" "len", measureRead "destination" "len"]⟩,
+      ⟨[measureRead "destination" "len", measureRead "source" "len"]⟩, ⟨[measureRead "source" "len"]⟩] }
+
+theorem refinement : agrees appendBoundary joinBoundary through.args = true := by decide +kernel
+
+#guard !agrees appendBoundary { joinBoundary with row := [ent .writes "to" []] } through.args
+#guard !agrees appendBoundary
+  { joinBoundary with row := [ent .writes "to" [], ent .reads "from" []] } through.args
+-- Narrow the row to exactly the four writes. Only the clause can
+-- supply the missing cap read now.
+#guard agrees appendBoundary { joinBoundary with row := (parts "to" "from").row } through.args
+#guard !agrees appendBoundary (parts "to" "from") through.args
+#guard !agrees appendBoundary
+  { joinBoundary with row := (parts "to" "from").row, params := [refP "from", refP "to"] } through.args
+
+def suppliedArgs : List (String × Held) :=
+  [("destination", .ref (pl "w")), ("source", .ref (pl "v")),
+   (entryName "destination", .ref (pl "w")), (entryName "source", .ref (pl "v"))]
+
+theorem judged : ArgumentsApart (realization true 0 0) (machine Grow.filled) frame "main" 0 through whole
+    suppliedArgs :=
+  argumentsApart_of (by decide +kernel)
+
+def picksLength (b : Boundary FTy Clause) (name : String) : Bool :=
+  chosen (realization true 0 0) (machine Grow.filled) frame "main" 0 through b
+    [{ argument := name, place := (pl "w").below [Layout.len], writes := true,
+       declared := some { path := [], selection := .measure "len" } }]
+
+-- Equal declarations work. Renaming alone and widening alone each break
+-- the exact correspondence even though the same whole window covers len.
+#guard picksLength (parts "destination" "source") "destination"
+#guard !picksLength (parts "to" "from") "destination"
+#guard !picksLength whole "to"
+#guard !picksLength whole "destination"
+#guard (pl "w").covers ((pl "w").below [Layout.len])
+
+-- Each slot/length pair within an actual argument needs its own reason.
+#guard (comparedPairs (whole.substRow through.args) [] []).length == 1
+#guard (comparedPairs ((parts "destination" "source").substRow through.args) [] []).length == 6
+
+/-- The slot can be any populated source or free destination slot.
+The formal has no second effect for this argument. -/
+def slotWrite (p : Place) (i : Nat) : ComparedPart :=
+  { argument := "source", place := p.below [Layout.slots, i], writes := true,
+    declared := some { path := [], selection := .window "filled" } }
+
+def lengthWrite (p : Place) : ComparedPart :=
+  { argument := "source", place := p.below [Layout.len], writes := true,
+    declared := some { path := [], selection := .measure "len" } }
+
+theorem slot_length (p : Place) (i : Nat) :
+    (slotWrite p i).compatible (lengthWrite p) = true ∧
+    (lengthWrite p).compatible (slotWrite p i) = true ∧
+    { slotWrite p i with place := p, writes := false, support := true }.compatible (lengthWrite p) = true := by
+  have slot : Branch p [] Layout.slots [i] (slotWrite p i) := ov_covers_refl _
+  have len : Branch p [] Layout.len [] (lengthWrite p) := ov_covers_refl _
+  exact ⟨window_compatible slot len (by decide), window_compatible len slot (by decide),
+    window_compatible (u := Layout.slots) (xs := [i]) (by exact ⟨rfl, rfl⟩) len (by decide)⟩
+
+-- A redirected length write onto the slot cannot use the same reasoning.
+#guard !(slotWrite (pl "v") 0).compatible
+  { lengthWrite (pl "v") with place := (pl "v").below [Layout.slots, 0] }
+
+end BoundAppend
 
 end ComparedCalls

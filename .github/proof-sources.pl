@@ -67,6 +67,7 @@
 #                       only, of which the most complete left S seconds
 #                       unfinished) or none. `cost` is the seconds of work left
 #                       after the first entry, empty where that is not known.
+#   formal-split KEY MACHINES SECONDS  Also tries grouping shared imports on eight machines.
 #   split KEY MACHINES SECONDS
 #                       Divides the build that starts from the entry KEY, or from
 #                       nothing where KEY is empty, over at most MACHINES machines
@@ -135,13 +136,13 @@ use Time::HiRes ();
 
 my $record = 'proof/.lake/whitefoot-sources';
 my $times = 'proof/whitefoot-times';
-my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, failed => 4, select => 2, split => 3,
+my %arguments = (record => 0, classify => 1, cold => 1, partial => 4, joined => 1, failed => 4, select => 2, split => 3, 'formal-split' => 3,
     keep => 5, supersede => 2);
 my $mode = shift @ARGV // '';
 defined $arguments{$mode} && @ARGV == $arguments{$mode}
     or die "usage: proof-sources.pl record | classify PLAN | cold PLAN | partial CHECK BUILD PLAN LOG | joined PLAN"
         . " | failed BEGAN PLAN LAKE PARTS"
-        . " | select CONFIG USE | split KEY MACHINES SECONDS | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT\n";
+        . " | select CONFIG USE | (split|formal-split) KEY MACHINES SECONDS | keep LOGS CONFIG USE KEPT MATCHED | supersede KEY COMMIT\n";
 
 my %sha;
 sub read_sources {
@@ -156,6 +157,22 @@ sub read_sources {
         preprocess => sub { grep { $_ ne '.lake' && $_ ne '.' && $_ ne '..' } @_ },
         no_chdir => 0,
     }, 'proof');
+    # Count the same input changes that the lakefile traces. Lake still
+    # decides what to rebuild. This record determines the time estimate.
+    return unless -f 'proof/fixture-inputs';
+    open my $inputs, '<', 'proof/fixture-inputs' or die "read fixture-inputs: $!\n";
+    while (<$inputs>) {
+        my ($path, @readers) = split;
+        $path =~ s/^\?//;
+        next unless -f $path;
+        open my $file, '<:raw', $path or die "read $path: $!\n";
+        my $digest = Digest::SHA->new(1)->addfile($file)->hexdigest;
+        for my $reader (@readers) {
+            my $source = "Fixtures/$reader.lean";
+            next unless exists $sha{$source};
+            $sha{$source} = Digest::SHA::sha1_hex("$sha{$source}\0$path\0$digest");
+        }
+    }
 }
 
 # When Lake last began a module (its setup file) and finished it (its trace).
@@ -722,6 +739,38 @@ sub library {
     return %library;
 }
 
+# Under each cap, prefer the machine that needs the fewest additional
+# milliseconds, breaking ties by current load, then machine number. All
+# unused machines are equivalent. A cap below the old peak guarantees
+# a strict improvement if the placement succeeds.
+sub pack_shared {
+    my ($baseline, $leaves, $largest, $added, $put) = @_;
+    my $peak = max(map { $_->{load} } @$baseline);
+    return @$baseline if $largest >= $peak;
+    my $total = sum0(map { $_->{load} } @$baseline);
+    CAP: for my $k (0 .. 9) {
+        my $cap = $largest + int($k * ($peak - $largest) / 10);
+        my @bins = map { +{ leaves => {}, needs => {}, load => 0 } } @$baseline;
+        for my $leaf (@$leaves) {
+            my ($best, $cost);
+            for my $bin (@bins) {
+                my $load = $added->($bin, $leaf);
+                my $extra = $load - $bin->{load};
+                if ($load <= $cap && (!defined $best || $extra < $cost
+                        || ($extra == $cost && $bin->{load} < $best->{load}))) {
+                    ($best, $cost) = ($bin, $extra);
+                }
+                last unless $bin->{load};
+            }
+            next CAP unless $best;
+            $put->($best, $leaf);
+        }
+        next if grep { !$_->{load} } @bins;
+        return @bins if sum0(map { $_->{load} } @bins) <= $total;
+    }
+    return @$baseline;
+}
+
 # A machine builds the modules assigned to it and every module to rebuild that
 # they import, so one may be built on several machines. Of the modules not left
 # to the last machine, only those that no other such module imports are assigned,
@@ -729,7 +778,7 @@ sub library {
 # away from the fullest machine follow while they help. Ties go by name and
 # number, so that the same model always gives the same division.
 sub divide {
-    my ($rebuilt, $machines, $weight) = @_;
+    my ($rebuilt, $machines, $weight, $timings) = @_;
     my %last = left_to_last();
     my %closure;
     my $close;
@@ -789,10 +838,18 @@ sub divide {
         $put->($machine[$other], $leaf);
     }
 
+    my %left = map { $_ => 1 } grep { !$last{$_} } keys %$rebuilt;
+    if ($mode eq 'formal-split' && $machines == 8 && @leaves >= $machines) {
+        # A median stand-in for most modules can favor a misleading peak.
+        my $known = grep { exists $timings->{$_} } keys %left;
+        if (2 * $known >= keys %left) {
+            @machine = pack_shared(\@machine, \@leaves, $whole{$leaves[0]}, $added, $put);
+        }
+    }
+
     # A machine with no module is left out: a build that names no target
     # builds everything.
     @machine = grep { %{ $_->{leaves} } } @machine;
-    my %left = map { $_ => 1 } grep { !$last{$_} } keys %$rebuilt;
     for my $one (@machine) {
         $one->{modules} = { map { $_ => 1 } grep { $one->{needs}{$_} } keys %{ $one->{needs} } };
         delete @left{ keys %{ $one->{modules} } };
@@ -840,7 +897,7 @@ sub split_build {
         $why = sprintf 'the build is estimated at %.0f s, under %d s', $score / (1000 * $processors), $seconds;
     } else {
         my %weight = weights(%interval);
-        @machines = divide(\%rebuilt, $machines, \%weight);
+        @machines = divide(\%rebuilt, $machines, \%weight, \%interval);
         $why = 'only files that the last machine builds changed';
     }
     print "One machine builds it all: $why.\n" unless @machines;
@@ -1000,7 +1057,7 @@ if ($mode eq 'record') {
     failed(@ARGV);
 } elsif ($mode eq 'select') {
     choose(@ARGV);
-} elsif ($mode eq 'split') {
+} elsif ($mode eq 'split' || $mode eq 'formal-split') {
     split_build(@ARGV);
 } elsif ($mode eq 'supersede') {
     # Nothing here is a failure of the check whose build was kept.

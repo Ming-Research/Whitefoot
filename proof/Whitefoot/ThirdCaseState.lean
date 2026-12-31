@@ -73,28 +73,23 @@ def link (src : Source) (inputs : Inputs) (releaseRun := true) : Option Linked :
   let names := calls src
   let prm := params releaseRun
   let code ← LinkedCode.ofSource inv inputs prm src posInfo apps names
-  return { src, code, prm := linkedParams prm cells apps (code.definitions.map (·.fn)) names }
+  return { src := code.withDeclarations src names, code,
+           prm := linkedParams prm cells apps (code.definitions.map (·.fn)) names }
 
 def rows (keep : Cat → Bool) (name : String) : List (String × RowRegion) :=
   match spec? name with
-  | some app =>
-    let row := (app.fn.boundary.row.filter fun e => keep e.cat).map fun e => { e with cat := .writes }
-    (({ app with fn := { app.fn with boundary := { app.fn.boundary with row } } } : Specialization).writes).getD []
+  | some app => (regionsOf app.fn.boundary.row keep).getD []
   | none => []
 
 def input : ChapterInput where
+  symbolicLayout _ := (1, 1)
   inv := inv
   order := {}
   consts _ := none
   rowPaths f x := (rows (fun _ => true) f).filterMap fun (r, w) => if r == x then some w else none
   rowWrites := rows (· == .writes)
   rowOp f := (spec? f).bind fun app => if app.fn.name == "place_back" then some app.fn.name else none
-  rowStored op os := do
-    guard (op == "place_back")
-    let ts ← os.mapM fun o => MT.ownedTy? o.1
-    guard ((ts.zip os).all fun (t, o) => fitsTy cells t o.2)
-    let r ← winPlaceBack.eval Layouts.machine ts (os.map (·.2))
-    some (r.windows, r.result)
+  constructed _ _ := none
   rowRefs f := ((spec? f).map fun app =>
     app.fn.boundary.params.zipIdx.filterMap fun (x, i) => if x.mode == .owned then none else some (x.name, i)).getD []
   component f := [f]

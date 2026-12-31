@@ -17,7 +17,7 @@ open DescribeProof DescribeProof.Formed StateProof.Extend
 
 section Machines
 
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : Realized C P Ty} {m m' : Machine P}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' : Machine P}
   {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)} {store : Store}
   {evs : List RowEvent} {p : Place} {T : Ty}
 
@@ -39,7 +39,7 @@ theorem calling_storage {entry resume : P} {args : List (String × Held)} {dests
       rw [hs]
       exact stackRootTy_point (prog := R.prog) point again
     rw [low, stored]
-    exact (BelowView.bind store (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args).rootTy_eq (R := R) older p.root
+    exact (BelowView.bind (rank := R.order.rank) store (f.origin, ((m.afterRow st.id store evs).counts f.origin).acts) args).rootTy_eq (R := R) older p.root
   exact (RowOperands.storageAt_congr (q := p) same types).trans storage
 
 end Machines
@@ -67,7 +67,7 @@ theorem body_word (h : DescribePremises w permits src env start received)
     {name : String} {v : Held} {us : List Place} (given : (name, v) ∈ passed) (ht : v.targets = some us)
     {q p z : Place} (target : q ∈ us) (inRoot : p.root = q.root) (present : store.holds p = true) {T : R.BodyTy}
     (storage : RowEdit.storageAt (w.realized src env start received).tc store
-      ((w.realized src env start received).rootTy strand.frames store) p = some T)
+      ((w.realized src env start received).run.rootTy strand.frames store) p = some T)
     (above : p.covers z = true) (mem : (z ∈ ts ∧ p.path.length < z.path.length) ∨ z ∈ held.support.places)
     {i : Nat} (word : i ≠ Layout.slots) (notLen : i ≠ Layout.len) :
     RowKept.SameHead (store.get? (p.below [i])) (atEnd.store.get? (p.below [i])) := by
@@ -86,15 +86,15 @@ theorem body_word (h : DescribePremises w permits src env start received)
   obtain ⟨owned₀, run₀⟩ := (h.runsAt free reach₀).owned
   have owned₁ := ((h.runsAt free (reach₀.tail (s := .strand s) step)).owned).1
   have ownedₙ := ((h.runsAt free reachₙ).owned).1
-  have from_ : (w.realized src env start received).StepFrom made s strand n₁ :=
-    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge reach₀ (src := .strand s) step⟩
+  have from_ : (w.realized src env start received).run.StepFrom made s strand n₁ :=
+    ⟨owned₀, run₀.agree, row.running, step, run₀.share, run₀, owned₁.edge owned₀.2.2.1 (src := .strand s) step, step⟩
   obtain ⟨_, st₀, found₀, _, pending, mode, rest, stack⟩ := row.ready
   obtain rfl := Option.some.inj (row.running.symm.trans found₀)
   obtain ⟨liveₙ, stₙ, foundₙ, _, pendingₙ, modeₙ, restₙ, stackₙ⟩ := returns.ready
   obtain rfl := Option.some.inj (returns.running.symm.trans foundₙ)
   obtain ⟨storeₙ, evsₙ, resₙ, rfl⟩ := returns.row
   obtain ⟨fn, j, b, node, e, fa, ws, cb, _, point, caller, atNode, last, called, _, body, _⟩ :=
-    ClauseReads.call_sides h.static owned₀ run₀ (SharesKept.running_of from_ pending mode stack) stack row.row
+    ClauseReads.call_sides h.static owned₀ run₀ (Realized.run_running.mp (SharesKept.running_of from_ pending mode stack)) stack row.row
   obtain ⟨pos, begun, checked, _⟩ :=
     CallWrites.call_checked from_ owned₁ pending mode stack row.row point caller atNode last called body
   obtain ⟨_, _, _, _, copy⟩ := passed_reference begun checked given ht
@@ -105,13 +105,13 @@ theorem body_word (h : DescribePremises w permits src env start received)
   have first : n₁.store.get? (p.below [i]) = store.get? (p.below [i]) :=
     FrameStep.get?_of_root (q := p.below [i]) moved
   rw [Machine.afterRow_store, ← first]
-  have runₙ : RunningFrame (R.started src start received) env n s under k :=
-    ⟨reachₙ, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
+  have runₙ : (w.realized src env start received).run.Running n s under k :=
+    ⟨⟨ownedₙ.2.2.1, rfl, Realized.run_calm⟩, liveₙ, returns.running, pendingₙ, modeₙ, restₙ, stackₙ⟩
   by_cases constant : ∃ c, p.root = .constant c
   · obtain ⟨c, eq⟩ := constant
     have still : storeₙ.root? p.root = store.root? p.root := by
       rw [eq]
-      exact begun.consts path.above resₙ c
+      exact begun.consts ownedₙ resₙ c
     rw [FrameStep.get?_of_root (q := p.below [i]) (still.trans moved.symm)]
     exact .same _
   have there : n₁.store.holds p = true := by
