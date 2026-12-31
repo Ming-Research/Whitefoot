@@ -232,13 +232,13 @@ section Occupancy
 variable {C P : Type} [Code C P]
 
 /-- The places the occupancy statement speaks of (`OccupancyAsked`). -/
-abbrev Qualifies (d : RowContext C P Ty) (q : Place) : Prop :=
+abbrev Qualifies (d : RowInput C P Ty) (q : Place) : Prop :=
   OccupancyAsked d.m.store d.b d.f.act d.j q
 
 /-- Each reference variable the node's state holds valid before the event
 at the boundary `pre` holds a reference in the store, and each place of it
 that qualifies is a filled slot of its storage there. -/
-def BoundaryOccupied (d : RowContext C P Ty) (pre : List (Ev Ty)) (s : Store) : Prop :=
+def BoundaryOccupied (d : RowInput C P Ty) (pre : List (Ev Ty)) (s : Store) : Prop :=
   ∀ g ∈ (d.captures pre).input.holders, g.invalid = none →
     ∃ held ts, s.root? (.binding d.f.act g.name) = some held ∧ held.targets = some ts ∧
       ∀ q ∈ ts, Qualifies d q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true
@@ -250,7 +250,7 @@ the row with. A formation reads an entry target only through a parameter the
 row reaches (`formed_root_reached`); an unreached parameter's target may lie
 in a window the row shortens. `entryInnerFilled` proves it at every event
 boundary. -/
-def EntryInnerFilled (d : RowContext C P Ty) (s : Store) : Prop :=
+def EntryInnerFilled (d : RowInput C P Ty) (s : Store) : Prop :=
   ∀ name x, d.b.inRow name = true → rootSel s d.f.act (.refParam name) = some x →
     ∀ q ∈ x.places, Qualifies d q → slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true
 
@@ -258,7 +258,7 @@ def EntryInnerFilled (d : RowContext C P Ty) (s : Store) : Prop :=
 incoming snapshot, where it qualifies: its steps are checked there, and the
 rest comes from a valid reference of the event's state, or from a reference
 parameter's entry target. -/
-theorem formed_filled (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+theorem formed_filled (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
     {prior : List RowEvent} {name : String} {sel : Sel} {reads : List (Nat × Place)}
     (split : d.node.evs = pre ++ e :: post) (cut : d.boundary pre s prior)
     (bound : name ∈ e.boundRefs)
@@ -270,7 +270,7 @@ theorem formed_filled (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
   intro q hq qual
   have he : e ∈ d.node.evs := by simp [split]
   obtain ⟨p, sel', reads', place, capture', resolved, _, _, _, fresh⟩ :=
-    (((rowPrefixBindings C P Ty d).2 pre s prior cut).2 e post split) name bound
+    (d.toRowRun.formation_checked split cut) name bound
   have eqSel : sel' = sel := congrArg (fun x : Store × Sel × List (Nat × Place) => x.2.1)
     (Option.some.inj (capture'.symm.trans capture))
   subst sel'
@@ -298,7 +298,7 @@ theorem formed_filled (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev 
     exact filled q (by rw [← places, eqx]; exact mem) qual
 
 /-- The record of a binding write names the selection the store then holds. -/
-private theorem selected_targets (d : RowContext C P Ty) {x : RowAccess d.toRowRun} {h : Holder Ty}
+private theorem selected_targets (d : RowInput C P Ty) {x : RowAccess d.toRowRun} {h : Holder Ty}
     {w : RowSelection Ty} {ts : List Place} {base : RefSupport} {sel : Sel}
     (record : .refBind (.binding d.f.act h.name) ts base ∈ x.added)
     (pick : recordSel ts base.base = some sel)
@@ -317,7 +317,7 @@ private theorem selected_targets (d : RowContext C P Ty) {x : RowAccess d.toRowR
 selection holds that qualifies is a filled slot in the store the binding
 leaves, where the event boundaries no later than the binding satisfy
 `BoundaryOccupied` and `EntryInnerFilled`. The access need not be one a valid holder survives. -/
-theorem occupied_of_boundary (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Holder Ty}
+theorem occupied_of_boundary (d : RowInput C P Ty) (x : RowAccess d.toRowRun) {h : Holder Ty}
     {w : RowSelection Ty}
     (binds : BindsRoot (.binding d.f.act h.name) x.added)
     (selected : RowSelected d.toRowRun h x.after (x.prior ++ x.added) w)
@@ -328,7 +328,7 @@ theorem occupied_of_boundary (d : RowContext C P Ty) (x : RowAccess d.toRowRun) 
       slotFilled d.R.tc x.after (d.R.rootTy d.st.frames x.after) q = true := by
   intro q hq qual
   obtain ⟨ts, base, record⟩ := binds
-  rcases (rowPrefixBindings C P Ty d).1.2 x _ ts base record with
+  rcases d.toRowRun.source_records.2 x _ ts base record with
     atomic | ⟨pre, e, post, i, name, split, slot, hroot, source⟩
   · obtain ⟨o, rfl, rfl⟩ := atomic_shape atomic
     have targets := selected_targets d record (sel := .one ⟨.state o, []⟩) rfl selected
@@ -355,7 +355,7 @@ theorem occupied_of_boundary (d : RowContext C P Ty) (x : RowAccess d.toRowRun) 
     have filled := formed_filled d split before bound capture occ inner q
       (by rw [← targets]; exact hq) qual
     obtain ⟨u, later, after⟩ := d.boundary_exists (pre ++ [e]) ⟨post, by simp [split]⟩
-    have records : d.sourceRecords := (rowPrefixBindings C P Ty d).1
+    have records : d.sourceRecords := d.toRowRun.source_records
     have within : i < e.boundRefs.length := (List.getElem?_eq_some_iff.mp slot).1
     have lo : (d.captures pre).accesses ≤ (RowEvent.accesses x.prior).length + 1 := by omega
     have hi : (RowEvent.accesses x.prior).length + 1 ≤ (d.captures (pre ++ [e])).accesses := by omega
@@ -379,10 +379,10 @@ reference parameters' entry targets. -/
 theorem rowBindingOccupied_of_boundaries
     (boundaries : ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowDone C P Ty)
       (pre : List (Ev Ty)) (s : Store) (prior : List RowEvent), d.boundary pre s prior →
-      BoundaryOccupied d.toRowContext pre s ∧ EntryInnerFilled d.toRowContext s) :
+      BoundaryOccupied d.toRowContext.toInput pre s ∧ EntryInnerFilled d.toRowContext.toInput s) :
     RowBindingOccupied := by
   intro C P Ty instCode instEq d x h w _ _ binds selected q hq qual
-  exact occupied_of_boundary d.toRowContext x binds selected (fun pre s prior cut _ => boundaries C P Ty d pre s prior cut) q hq qual
+  exact occupied_of_boundary d.toRowContext.toInput x binds selected (fun pre s prior cut _ => boundaries C P Ty d pre s prior cut) q hq qual
 
 end Occupancy
 

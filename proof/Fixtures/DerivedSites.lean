@@ -6,7 +6,7 @@ Each program is read from its lines, and the sites the judgments of [PAR-1] and
 [PAR-2] derive for it (`sitesOf`) are compared with the ones listed. Most come
 in pairs that differ in one line, on which the permission rests; a binding that
 several members write is accumulated by one row or one mark [PAR-4]. A line marked
-#2166 or #2190 shows a limit of the model.
+#2166 shows a limit of the model.
 [PAR-1] permits the site, and the model does not derive it yet. -/
 
 namespace DerivedSites
@@ -28,10 +28,17 @@ abbrev Listed := SPos × Nat × SiteForm
 constructors and the struct of the invariant example, and read run lengths [REF-4]. -/
 def params : RowParams :=
   { secondCaseParams with
+    arm := fun _ a =>
+      match (firstLeaf? a.kids).map (·.text) with
+      | some "Both" => some (0, ["left", "right"])
+      | some "Empty" => some (0, [])
+      | some "Full" => some (1, ["value"])
+      | _ => none
     measure := fun _ s => if s.tokens.any (·.text == "len") then some .elements else none
     callee := fun src path =>
       match src.expand path with
       | ["imin"] => .operation "imin"
+      | ["ishr"] => .operation "ishr"
       | ["bxor"] => .operation "bxor"
       | ["True"] => .construction 1 []
       | ["False"] => .construction 0 []
@@ -197,6 +204,63 @@ def conditional (other : String) : Source :=
   mainOf (words ++ ["  let z = if x == 1_u64 {", "    give 3_u64;", "  } else {", "    give 4_u64;", "  }",
     s!"  set {other} = 1_u64;"])
 
+/-- The second statement can conflict with the test, one delivery or the result. -/
+def selectedValue (other : String) : Source :=
+  programOf ["fn pick(x: u64, y: u64, spare: u64) -> result: u64 pure {",
+    "  let z = match x {", "    0_u64 => {", "      give y;", "    }",
+    "    else => {", "      give 4_u64;", "    }", "  }",
+    s!"  set {other} = 1_u64;", "  return z;", "}"]
+
+def armWrites (other : String) : Source :=
+  programOf ["enum Choice {", "  Both(left: u64, right: u64);", "}",
+    "fn paint(c: &Choice) -> result: unit writes(c) {", "  match c^ {",
+    "    Both(left: a, right: b) => {", "      set a^ = 1_u64;",
+    s!"      set {other}^ = 2_u64;", "    }", "  }", "  return unit;", "}"]
+
+/-- The write in the effect row covers the payload below c. -/
+def payloadBeside (other : String) : Source :=
+  programOf ["enum Choice {", "  Empty();", "  Full(value: u64);", "}",
+    "fn paint(c: &Choice, spare: &u64) -> result: unit writes(c), writes(spare) {",
+    "  match c^ {", "    Full(value: v) => {", "      set v^ = 1_u64;",
+    s!"      set {other}^ = 2_u64;", "    }", "    Empty() => {", "      return unit;",
+    "    }", "  }", "  return unit;", "}"]
+
+def stateWrites (other : String) : Source :=
+  programOf ["struct Pair {", "  left: u64;", "  right: u64;", "}",
+    "fn paint(h: &Shared<Pair>) -> result: unit reads(h) waits {", "  atomic s = &h^ {",
+    "    set s^.left = 1_u64;", s!"    set s^.{other} = 2_u64;", "  }",
+    "  let spare = 3_u64;", "  return unit;", "}"]
+
+#guard ((stateWrites "right").fn? "paint").any fun f =>
+  (MemberCtx.of params (stateWrites "right") f [] (.statement [0] [0])).waits
+
+def pickedPayload (other : String) : Source :=
+  programOf ["enum Choice {", "  Empty();", "  Full(value: u64);", "}",
+    "fn pick(c: &Choice, spare: u64, fallback: u64) -> result: unit writes(c) {",
+    "  let r = match c^ {", "    Full(value: v) => {", "      give v;", "    }",
+    "    Empty() => {", "      give &fallback;", "    }", "  }",
+    "  set r^ = 1_u64;", s!"  set {other} = 2_u64;", "  return unit;", "}"]
+
+/-- Neither arm reads a payload. Only dispatch reads the borrowed tag. -/
+def borrowedMatch (other : String) : Source :=
+  programOf ["enum Choice {", "  Empty();", "  Full(value: u64);", "}",
+    "fn pick(c: Choice, spare: Choice, dst: Choice) -> result: u64 pure {",
+    "  let z = match &c {", "    Empty() => {", "      give 0_u64;", "    }",
+    "    Full(..) => {", "      give 1_u64;", "    }", "  }",
+    s!"  set {other} = spare;", "  return z;", "}"]
+
+def ownedMatch (other : String) : Source :=
+  programOf ["enum Choice {", "  Empty();", "  Full(value: u64);", "}",
+    "fn pick(c: Choice, spare: u64, fallback: u64) -> result: u64 pure {",
+    "  let z = match c {", "    Full(value: v) => {", "      give v;", "    }",
+    "    Empty() => {", "      give fallback;", "    }", "  }",
+    s!"  set {other} = 2_u64;", "  return z;", "}"]
+
+def reboundState : Source :=
+  programOf ["fn paint(h: &Shared<u64>, x: u64) -> result: unit reads(h) waits {",
+    "  atomic s = &h^ {", "    let a = s;", "    set s = &x;",
+    "    set a^ = 1_u64;", "    set s^ = 2_u64;", "  }", "  return unit;", "}"]
+
 /-- `x` is assigned what `callee` returns, beside an assignment of `y`. -/
 def taking (callee : String) : Source :=
   programOf (["fn one() -> result: u64 pure {", "  return 1_u64;", "}", "fn main() -> result: u64 pure {"] ++
@@ -323,7 +387,29 @@ def laterRead : Source :=
   mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a = array_filled::<u64, 3>(value: i);", "    }",
     "    if i == 2_u64 {", "      let x = a[0_u64];", "    }"])
 
+/-- The second dispatch depends on the first result. The only possible
+collision is between the first arm of p and the last of q [REF-1, PAR-1]. -/
+def crossedChoices (last : String) : Source :=
+  programOf ["fn paint(i: u64, a: u64, b: u64, c: u64, d: u64) -> result: unit pure {",
+    "  let p = match i {", "    0_u64 => {", "      give &a;", "    }",
+    "    else => {", "      give &b;", "    }", "  }",
+    "  let q = match p^ {", "    0_u64 => {", "      give &c;", "    }",
+    "    else => {", s!"      give &{last};", "    }", "  }",
+    "  set p^ = 1_u64;", "  set q^ = 2_u64;", "  return unit;", "}"]
+
+/-- Both payload paths start at the same opened state [SHARE-2, OWN-13]. -/
+def openedPayload (other : String) : Source :=
+  programOf ["enum Choice {", "  Both(left: u64, right: u64);", "}",
+    "fn paint(h: &Shared<Choice>) -> result: unit reads(h) waits {",
+    "  atomic s = &h^ {", "    match s^ {", "      Both(left: a, right: b) => {",
+    "        set a^ = 1_u64;", s!"        set {other}^ = 2_u64;",
+    "      }", "    }", "  }", "  return unit;", "}"]
+
 def expected : List (String × Source × List Listed) := [
+  ("all four target combinations apart", crossedChoices "d", [([2], 2, .run)]),
+  ("one off-diagonal target collision", crossedChoices "a", []),
+  ("sibling payloads in an opened state", openedPayload "b", [([0, 0, 0, 0, 0], 2, .run)]),
+  ("one payload twice in an opened state", openedPayload "a", []),
   ("the call never writes d", pickedCall "d", [([0], 3, .run), ([5], 1, .loop)]),
   ("the call can write a[0] without rebinding", pickedCall "a", [([0], 3, .run)]),
   ("the call can write b[0] after rebinding", pickedCall "b", [([0], 3, .run)]),
@@ -335,8 +421,8 @@ def expected : List (String × Source × List Listed) := [
     [([1], 1, .loop)]),
   ("the same by a wrapping sum that does not wrap [OP-17]", mainOf (array "a" 4 ::
     times 3 ["    let k = i +wrap 1_u64;", "    if k < 4_u64 {", "      set a[k] = i;", "    }"]), [([1], 1, .loop)]),
-  ("the same bounded by the sum's own facts alone (#2190)",
-    mainOf (array "a" 4 :: times 3 ["    let k = i +wrap 1_u64;", "    set a[k] = i;"]), []),
+  ("the same bounded by the sum's own facts alone [OP-17]",
+    mainOf (array "a" 4 :: times 3 ["    let k = i +wrap 1_u64;", "    set a[k] = i;"]), [([1], 1, .loop)]),
   ("a multiple of the binder's",
     mainOf (array "a" 6 :: times 3 ["    let k = i * 2_u64;", "    set a[k] = i;"]), [([1], 1, .loop)]),
   ("an offset each iteration computes alike",
@@ -616,7 +702,7 @@ def expected : List (String × Source × List Listed) := [
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[0_u64] = 2_u64;"]), [([3], 2, .run)]),
   ("the same beside the run's name for it",
     six (partOfRun ++ ["  set q^[0_u64] = 1_u64;", "  set r^[1_u64] = 2_u64;"]), []),
-  ("a call of a function with no source body (#2166)", taking "host_one", [lets]),
+  ("a call without a linked declaration", taking "host_one", [lets]),
   ("a call of a function with one", taking "one", [lets, ([2], 2, .run)]),
   ("the binder's element, written by a call", putAt "i", [([1], 1, .loop)]),
   ("one element written by every call", putAt "0_u64", []),
@@ -625,6 +711,23 @@ def expected : List (String × Source × List Listed) := [
   ("every assignment writes element zero after the call", resetTarget, []),
   ("a declaration by a conditional", conditional "y", [lets, ([2], 2, .run)]),
   ("the same beside an assignment of what the condition reads", conditional "x", [lets]),
+  ("a value match beside an independent write", selectedValue "spare", [([0], 2, .run)]),
+  ("write of the scrutinee", selectedValue "x", []),
+  ("write of a value read in one arm", selectedValue "y", []),
+  ("write of the delivered binding", selectedValue "z", []),
+  ("dispatch on a borrow beside an independent replacement", borrowedMatch "dst", [([0], 2, .run)]),
+  ("replacement of the borrowed enum whose tag dispatch reads", borrowedMatch "c", []),
+  ("an owned enum payload delivered to a binding", ownedMatch "spare", [([0], 2, .run)]),
+  ("a read confined to the second arm", ownedMatch "fallback", []),
+  ("a reference delivered from a payload or a local", pickedPayload "spare", [([1], 2, .run)]),
+  ("one of its possible targets", pickedPayload "fallback", []),
+  ("writes through sibling payload bindings", armWrites "b", [([0, 0, 0], 2, .run)]),
+  ("writes through the same payload binding", armWrites "a", []),
+  ("a payload below one of two separated parameters", payloadBeside "spare", [([0, 0, 0], 2, .run)]),
+  ("two writes below the same parameter", payloadBeside "v", []),
+  ("writes to distinct fields of an open state", stateWrites "right", [([0, 0, 0], 2, .run)]),
+  ("writes to the same field of an open state", stateWrites "left", []),
+  ("original state through a copy beside the new target", reboundState, [([0, 0, 2], 2, .run)]),
   ("the same without the reference", mainOf (words ++ ["  let z = 1_u64;", "  set y = 1_u64;"]),
     [([0], 3, .run)]),
   ("iterations that add to one binding", summing [] [add], [([1], 1, .loop)]),
@@ -716,7 +819,7 @@ def writesUnplaced (src : Source) (fn : String) (here : SPos) : Bool :=
   ((src.fn? fn).bind fun f => memberOf params src f [] (.statement here here)).any fun m =>
     m.1.accesses.any fun a => a.use == .write && a.place.isNone
 
--- A call of a function with no source body (#2166).
+-- An external call with no linked declaration still has an unresolved write.
 #guard writesUnplaced (taking "host_one") "main" [2]
 #guard !writesUnplaced (taking "one") "main" [2]
 
@@ -735,6 +838,17 @@ def putOffsets (src : Source) : Option (List SiteOffset) := do
 /-- A scalar binding as seen at a standalone statement. -/
 def statementBinding (fn : String) (p : SPos) (r : String) : SitePlace :=
   { SitePlace.binding r with fn, here := p, path := [.statement p p] }
+
+/-- Inspect the first member alone so the replacement cannot supply the read. -/
+def readsBorrowedTag (other : String) : Bool := Id.run do
+  let src := borrowedMatch other
+  let some f := src.fn? "pick" | return false
+  let some (m, _) := memberOf params src f [] (.statement [0] [0]) | return false
+  return m.accesses.any fun a => !a.own && a.use == .read && a.place.any fun q =>
+    q.fn == "pick" && q.here == [0] && q.current.isNone && q.place == ⟨.binding "c", []⟩
+
+#guard readsBorrowedTag "dst"
+#guard readsBorrowedTag "c"
 
 def readsArgument (src : Source) : Bool := Id.run do
   let some f := src.fn? "main" | return false
@@ -822,6 +936,31 @@ def copyInside : Bool := Id.run do
 
 #guard copyInside
 
+-- Keep the old run-only table as a control for the chapter cells.
+/-- The cells by which a run of the elements of an array or of another run is
+formed [REF-4]: the elements in the order of their offsets, one slot each. -/
+def siteRunCells : TypeCells MT where
+  copy _ := false
+  dropStatus _ := .unavailable
+  fields _ := []
+  variants _ := []
+  elem t := (elementOf? t).map MT.owned
+  window _ := false
+  subscript _ := directSubscript
+  rangeKind t := (elementOf? t).map fun _ => if isPagedRun t then .run else .contiguous
+  pageSize _ := 0
+  segmentExtent _ _ _ := none
+  segmented _ := false
+  handle _ := false
+  primitive t := (elementOf? t).isNone
+  scalar
+    | .owned (.int bits signed), v => v.isInt bits signed
+    | _, _ => false
+  releaseAction _ := false
+  word := .owned (.int 64 false)
+  size t := (arrayOf? t).map Prod.snd
+  noValue t := (runOf? t).isSome
+
 /-- Check the inferred binding, the place of the borrow, the state and
 the path compared for overlap. The two run kinds have the same indices. -/
 def sliceKind (spelling : String) (paged : Bool) (kind : RangeKind) : Bool := Id.run do
@@ -838,6 +977,7 @@ def sliceKind (spelling : String) (paged : Bool) (kind : RangeKind) : Bool := Id
   let base := MT.owned (.run paged e)
   return (c.tys.lookup q).any (MT.same ref) && part.ty.any (MT.same base) &&
     (secondCaseRelSetting.referent ref).any (MT.same base) && siteRunCells.rangeKind base == some kind &&
+    (siteStateSetting src).rangeCells.any (fun cells => cells.rangeKind base == some kind) &&
     siteCells.rangeKind cell == some kind && derived src == [([1], 1, .loop)]
 
 #guard sliceKind "&[u64]" false .contiguous
@@ -848,5 +988,115 @@ def sliceKind (spelling : String) (paged : Bool) (kind : RangeKind) : Bool := Id
     let got := derived src
     if got == sites then none else some s!"{what}: {reprStr got}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+/-- An arm's position is not its variant number. Both targets reach the join. -/
+def payloadTargets : Bool := Id.run do
+  let src := pickedPayload "spare"
+  let some f := src.fn? "pick" | return false
+  let flow := RefFlow.of (FnReads.of params src f)
+  let qs := flow.targets [1] (binderName "r" [0])
+  let ps := qs.map fun x => x.map (·.place)
+  return ps.length == 2 && ps.contains (some ⟨.refParam "c", [.payload 1 0]⟩) &&
+    ps.contains (some ⟨.binding "fallback", []⟩)
+
+#guard payloadTargets
+
+/-- Compare the actual entering edge and the symbolic program with the
+declaration, including every state beside the mutable one. -/
+def opensAll (src : Source) (states : List (String × Ty))
+    (pos : Nat := 0) (prm : RowParams := params) : Bool := Id.run do
+  let some f := src.fn? "paint" | return false
+  let pt : SourcePt := { fn := "paint", pos := [pos] }
+  let [e] := (fnEdges prm (siteStateParams src prm) src f).2.filter (·.src == pt) | return false
+  let expected := states.map fun (x, _) =>
+    let b := binderName x [pos, 0]
+    (referentName b, b)
+  let types := siteBindings src f prm
+  return e.dst.pos == [pos, 0, 0] && e.opens == expected && (siteSym prm src f).opens pt == expected &&
+    states.all fun (x, t) =>
+      let b := binderName x [pos, 0]
+      (types.lookup b).any (MT.same (.ref (.one t))) &&
+        (e.acts.any fun
+          | .form value root [] u none =>
+            root == referentName b && MT.same u (.ref (.one t)) &&
+              e.acts.any fun
+                | .declare localName dest source _ => localName == x && dest == b && source == value
+                | _ => false
+          | _ => false) &&
+        e.acts.any fun
+          | .atomic r _ u _ => r == referentName b && MT.same u (.owned t)
+          | _ => false
+
+def openBeside : Source :=
+  programOf ["fn paint(h: &Shared<u64>, stop: &SharedRead<std::time::CancelState>) -> result: unit reads(h), reads(stop) waits {",
+    "  atomic s = &h^, flag = &stop^ {", "    let fired = flag^.fired;", "    set s^ = 1_u64;",
+    "  }", "  return unit;", "}"]
+
+#guard opensAll reboundState [("s", .int 64 false)]
+#guard opensAll openBeside [("s", .int 64 false), ("flag", .named (.host "std::time::CancelState") [] [] [])]
+#guard !opensAll openBeside [("s", .int 64 false)]
+
+/-- Read the state type from the declared input, independently of the
+object call. Check both the handle type and the edge it opens. -/
+def localPair (copies : List String) (handle : String) (readOnly : Bool) (second : String := "two") : Bool := Id.run do
+  let body := if readOnly then ["    let seen = s^.one;"]
+    else ["    set s^.one = 1_u64;", s!"    set s^.{second} = 2_u64;"]
+  let src := programOf (["struct Pair {", "  one: u64;", "  two: u64;", "}",
+    "fn paint(start: Pair) -> result: unit pure waits {",
+    "  let pair = shared_new::<Pair>(value: start);"] ++ copies ++
+    [s!"  atomic s = &{handle} \{"] ++ body ++ ["  }", "  return unit;", "}"])
+  let prm := { params with callee := firstCaseParams.callee, readOnlyTarget := firstCaseParams.readOnlyTarget }
+  let some f := src.fn? "paint" | return false
+  let tys := siteBindings src f prm
+  let some (.owned t) := tys.lookup "start" | return false
+  let kind := if readOnly then "SharedRead" else "Shared"
+  let idx := copies.length
+  let group := (sitesOf prm src).any fun site => site.first == [idx + 1, 0, 0] && site.count == 2 && site.form == .run
+  return (tys.lookup (binderName handle [idx])).any (MT.same (.owned (Ty.prelude kind [t]))) &&
+    opensAll src [("s", t)] (idx + 1) prm && group == (!readOnly && second == "two")
+
+def readPair := "  let view = shared_read::<Pair>(shared: &pair);"
+
+#guard localPair [] "pair" false
+#guard localPair [] "pair" false "one"
+#guard localPair ["  let other = shared_share::<Pair>(shared: &pair);"] "other" false
+#guard localPair [readPair] "view" true
+#guard localPair [readPair, "  let other = shared_read_share::<Pair>(shared: &view);"] "other" true
+
+/-- Both arms use the same spelling and omit a field. Their written order
+is the reverse of the declaration order, and the selected field differs. -/
+def repeated : Source :=
+  programOf ["enum Pairing {", "  First(a: u64, b: u64);", "  Second(a: u64, b: u64);", "}",
+    "fn paint(c: &Pairing) -> result: unit writes(c) {", "  match c^ {",
+    "    Second(b: part, ..) => {", "      set part^ = 1_u64;", "    }",
+    "    First(a: part, ..) => {", "      set part^ = 2_u64;", "    }", "  }", "  return unit;", "}"]
+
+def dispatchChecks : Bool := Id.run do
+  let prm := { params with arm := fun _ arm =>
+    match (firstLeaf? arm.kids).map (·.text) with
+    | some "Second" => some (1, ["a", "b"])
+    | some "First" => some (0, ["a", "b"])
+    | _ => none }
+  let some f := repeated.fn? "paint" | return false
+  let flow := RefFlow.of (FnReads.of prm repeated f)
+  let base := Place.binding ([], 0) "pair"
+  let value := Owned.int 64 false 0
+  let check := fun (tag k : Nat) => Id.run do
+    let input : EntryStart :=
+      { args := [("c", .ref base)],
+        caller := [("pair", .agg false tag (.full value (.full value .nil)))] }
+    let m := Machine.startAt (entryOf f) [] input
+    let .ok st _ (.goto dst) := execRow {} (sourceRowOf prm repeated posInfo (entryOf f) input.act) m.store []
+      | return false
+    let binder := binderName "part" [0, k]
+    let [some q] := flow.targets [0, k, 0] binder | return false
+    return dst.pos == [0, k, 0] && q.place == ⟨.refParam "c", [.payload tag tag]⟩ &&
+      referredPlace st input.act binder == some (base.below [tag]) &&
+      (referredPlace st input.act (binderName "part" [0, 1 - k])).isNone
+  let loc := fun v => Loc.path (⟨.refParam "c", [.payload v v]⟩ : RPlace String)
+  return check 1 0 && check 0 1 && judgeLoc siteCells (fun _ => false) (loc 0) (loc 1) != .disjoint &&
+    !rootsApart (.state "first") (.state "second")
+
+#guard dispatchChecks
 
 end DerivedSites

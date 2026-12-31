@@ -495,7 +495,7 @@ theorem lives {h : Strand P} (mem : h ∈ m.strands) (holds : o ∈ h.holding)
   exact (T.good m₂ T.reach₂).all h (List.mem_of_find?_eq_some later) o (.inl holds)
 
 section
-variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {R : Place → Owned → Prop}
+variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {R : CellDomain}
 
 /-- The two steps access the state of one object only to read. -/
 theorem states (atomic : AtomicExclusive) (facts : MemberFacts c env.unordered J V den R m₂)

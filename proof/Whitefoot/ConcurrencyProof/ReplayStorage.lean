@@ -31,7 +31,7 @@ namespace Kernel
 namespace ReplayStorageProof
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey}
+  {den : Denotes Q} {T : CellDomain} {m : Machine P} {y : StrandId} {k : MemberKey}
   {st : Strand P} {b : MemberSite P} {ids : List StrandId} {n start after : Machine P}
   {z : StrandId} {varied : Store} {v q : Machine P} {current : Strand P} {rest : List (Frame P)}
 

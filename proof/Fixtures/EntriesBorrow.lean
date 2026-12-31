@@ -95,6 +95,48 @@ private def observed (program : String) (n : Nat) (known : Bool) : Option (Bool 
 #eval OwnFixture.expectEq "second borrow of an Entries length (row, entry, projection, read, acts)"
   ([true, false].map (observed second 1)) (List.replicate 2 (some (true, true, true, true, true)))
 
+/-- The source counterpart of the call in SelectedLength. The entry
+parameter supplies the selection. The borrow precedes the call and the
+read follows it. -/
+private def paused : Option (Bool × Bool × Bool) := do
+  let program := "fn pause() -> result: u64 pure {\n  return 0_u64;\n}\n\n" ++
+    "fn walk(before: &Entries<u8>) -> result: u64 reads(before.len) {\n" ++
+    "  let length = &before^.len;\n  pause();\n  return length^;\n}\n"
+  let .derived tree _ := judgeRecord .source (bytesOf program) | none
+  let src := readSource tree
+  let f ← src.fn? "walk"
+  let _ ← src.fn? "pause"
+  let (_, e) ← (typedExprs f).find? fun x => x.1 == [0] && (borrowedOutright x.2).isSome
+  let [atom] := e.kids | none
+  let names := scopeAt f [0]
+  let r ← names.lookup "before"
+  let prm : RowParams := { Fixture.params with measure := fun _ _ => some .entries }
+  let rd : ActReads setting :=
+    { names, referent := referentAt f [0], place := referentPlaceAt f [0],
+      litTy := fun _ => none, exprTy := fun _ => some scalar, measure := measured? prm src }
+  let (acts, _) ← atomActs rd "length" 60 atom
+  let sig : EntrySig setting :=
+    { fn := "walk", params := [(r, entriesTy, true)], ranges := [(r, .run)],
+      contract := { params := [r], result := "result", requires := [], ensures := [] }, ctx := {} }
+  let holder ← (scopeAt f [2]).lookup "length"
+  let (_, use_) ← (typedExprs f).find? fun x => x.1 == [2] && x.2.tokens.map (·.text) == ["length", "^"]
+  let [read] := use_.kids | none
+  let (uses, _) ← atomActs { rd with
+    names := scopeAt f [2], referent := referentAt f [2],
+    place := referentPlaceAt f [2], exprTy := fun _ => some (.owned Ty.u64) } "count" 60 read
+  let pre := acts ++ [.declare holder holder "length" "bound length"]
+  let st := stateAtEntry setting sig
+  let info : CallInfo setting :=
+    { callee := "pause", refs := [], values := [], result := "answer", resultTy := .owned Ty.u64,
+      site := "pause", ctx := {},
+      contract := { params := [], result := "result", requires := [], ensures := [] } }
+  let atCall := st.applyAll pre
+  return (st.actsFormed pre && info.formedIn atCall && (callContinuation setting atCall info).actsFormed uses,
+    (pre ++ uses).any Act.selectsEntries, st.formsNoLength pre)
+
+#eval OwnFixture.expectEq "call with live count (formed, selects entries, excludes length)"
+  paused (some (true, false, false))
+
 /-- What a borrow of the first statement gives by the row and by the acts, where the
 rows read its last step as `how`. -/
 private def shaped (program : String) (how : Option MeasureRead) (known : Bool) : Option (String × String) := do
@@ -185,6 +227,37 @@ private def lengthOf (x ref name : String) : List (Act setting) :=
   [.read ref x [], .refPart name ref [.field "len"] scalar]
 
 private def start : State setting := stateAtEntry setting signature
+
+/-- Direct slot lookup at zero misses the first projected entry. The capture
+selects that entry and its position in the version. -/
+private def projectedEntry : Bool := Id.run do
+  let v := values MapMeasures.twoKeys MapMeasures.oneKey
+  let some version := v.base (entryVerName "es^") | return false
+  let some capture := v.own "&es" | return false
+  let some ty := setting.referent entriesTy | return false
+  let some p := (places MapMeasures.twoKeys).head? | return false
+  let source := start.rangeSource "es^" "&es"
+  return signature.formed && (setting.entryElement ty).isSome && version.partCount == 2 &&
+    (setting.slot ty version 0).map (setting.toRelSetting.slotPath ty) != some [0] &&
+    source.projection == some "&es" &&
+    source.address setting (fun _ => some 0) (some m) (some capture) (some capture)
+      (some entriesTy) (some version) [.index "zero"] == some (p, [0])
+
+#guard projectedEntry
+
+theorem entries_listed : signature.ListsRuns := by
+  intro x t ty mem _ refers ordinary
+  change (x, t, true) ∈ [("es", entriesTy, true), ("fs", entriesTy, true)] at mem
+  have same : t = entriesTy := by
+    rcases List.mem_cons.mp mem with first | second
+    · exact congrArg (fun a => a.2.1) first
+    · exact congrArg (fun a => a.2.1) (List.mem_singleton.mp second)
+  subst t
+  have view : some (MT.owned (Ty.prelude "Entries" [Ty.u8])) = some ty := refers
+  cases view
+  have selected : (setting.entryElement (.owned (Ty.prelude "Entries" [Ty.u8]))).isSome = true := by decide +kernel
+  rw [ordinary] at selected
+  cases selected
 
 /-! ### The borrow -/
 
@@ -294,6 +367,37 @@ private def temporary (ks : Prelude.KeySet) : Bool :=
   (st.holdersOf "held").isEmpty && readable st (arrival ks twoOthers []) (values ks twoOthers) (word ks ones)
 
 #guard sets.all temporary
+
+/-- `DescribeProof.TargetsNumbers` of the reference `held` with no step below it, decided:
+none where it does not hold the number `w` or its target is plain. -/
+private def numbered (st : State setting) (v : SValuation) (s : Store) (w : EntriesWord) : Option Bool := do
+  guard (contentIn (evalAll setting v st) (st.canon "held") == some w.held && (ownedAt s w.map).any w.inMap)
+  let t ← NumberChecks.target st v "held"
+  guard (t.capture != .plain)
+  let source := t.capture.source (st.canon "held")
+  return (heldWithin setting st v t source &&
+      (rangeAddress setting st v (st.rangeSource t.root source) t.capture.below).map Prod.fst == some w.place) ||
+    (!t.writable && (t.capture.isRun || t.capture.isSaved || decide (t.projection = st.projectionOf t.root)) &&
+      (st.rootVer t.root).any fun ver => NumberChecks.at_ st v s "held" t [] ver w)
+
+/-- The state where no target says that it may be such a number. -/
+private def unmarked (st : State setting) : State setting :=
+  let bare := fun (t : RefTarget) => { t with entriesLength := false, lengths := false }
+  { st with nodes := st.nodes.map fun n => match n.kind with
+    | .val (.ref ts) => { n with kind := .val (.ref (ts.map bare)) }
+    | _ => n }
+
+/-- A saved and a temporary reference to the number meet it. Without the mark the reference
+holds the same number and its target names it in neither way. -/
+private def numbers (ks : Prelude.KeySet) : List (Option Bool) :=
+  let v := values ks twoOthers
+  let w := word ks ones
+  let s := (arrival ks twoOthers [("r", w.held), ("s", w.held)]).store
+  let temporary := start.applyAll (lengthOf "es" "base" "held")
+  [numbered (afterRead saved "r") v s w, numbered temporary v s w, numbered (unmarked (afterRead saved "r")) v s w,
+    numbered (unmarked temporary) v s w]
+
+#guard sets.all fun ks => numbers ks == [some true, some true, some false, some false]
 
 /-- No write goes through the reference to the number. One to an ordinary word is written. -/
 private def writes : Bool × Bool :=

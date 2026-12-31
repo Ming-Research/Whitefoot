@@ -9,6 +9,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: bash .github/test-measure-build-cache.sh
+  patch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          cargo fmt --manifest-path compiler/Cargo.toml --all
+          git diff
   hosts:
     strategy:
       fail-fast: false
@@ -43,6 +50,7 @@ jobs:
           git restore compiler/build.rs
           format
       - name: Verify candidate Rust selection
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           source .github/toolchain/candidate-rust.sh
