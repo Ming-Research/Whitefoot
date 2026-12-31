@@ -917,9 +917,7 @@ fn run_read() -> result: u64 pure {
   for (r in 0_u64..8_u64) {
     if r == 2_u64 {
       for (i in 0_u64..8_u64) {
-        if i < one.inner.len {
-          set cells[i] = one.inner[i];
-        }
+        set cells[i] = one.inner[i];
       }
     }
   }
