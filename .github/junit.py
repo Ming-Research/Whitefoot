@@ -1440,7 +1440,8 @@ class Tests(unittest.TestCase):
         self.assertIsNone(written(self.record(), WHITEFOOT_STAGES_STOPS="1"))
 
     def test_each_job_that_writes_no_results_of_its_own_names_its_stops(self):
-        for workflow, commands in (("proof.yml", 2), ("sanitizers.yml", 1), ("map-sanitizers.yml", 1)):
+        for workflow, commands in (("proof.yml", 2), ("sanitizers.yml", 1), ("map-sanitizers.yml", 1),
+                                   ("map-sanitizers-macos.yml", 1)):
             with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as handle:
                 steps = [step for step in re.split(r"\n(?=      - )", handle.read())
                          if "junit.py stages --command" in step]
@@ -1449,10 +1450,9 @@ class Tests(unittest.TestCase):
                 self.assertIn("WHITEFOOT_STAGES_STOPS: ${{ job.status != 'success' && '1' || '' }}", step, workflow)
 
     def test_each_io_hosts_job_names_its_stops(self):
-        with open(os.path.join(WORKFLOWS, "io-hosts.yml"), encoding="utf-8") as handle:
-            text = handle.read()
-        for name, after in (("completion-linux", "completion-windows"), ("completion-windows", "results")):
-            job = text.split(f"\n  {name}:\n", 1)[1].split(f"\n  {after}:\n", 1)[0]
+        for name, workflow in (("completion-linux", "io-hosts.yml"), ("completion-windows", "io-hosts-windows.yml")):
+            with open(os.path.join(WORKFLOWS, workflow), encoding="utf-8") as handle:
+                job = handle.read().split(f"\n  {name}:\n", 1)[1].split("\n  results:\n", 1)[0]
             self.assertIn("\n      note: ${{ steps.stops.outputs.note }}\n", job, name)
             [step] = [step for step in re.split(r"\n(?=      - )", job) if "\n        id: stops\n" in step]
             self.assertIn("if: ${{ failure() && inputs.call }}", step, name)
@@ -1579,7 +1579,7 @@ class Tests(unittest.TestCase):
 
     def test_the_windows_io_job_says_whether_a_compiler_rejected_its_code(self):
         # It compiles code no other check of a merge compiles.
-        with open(os.path.join(WORKFLOWS, "io-hosts.yml"), encoding="utf-8") as handle:
+        with open(os.path.join(WORKFLOWS, "io-hosts-windows.yml"), encoding="utf-8") as handle:
             job = handle.read().split("\n  completion-windows:\n", 1)[1].split("\n  results:\n", 1)[0]
         self.assertIn("\n      recurs: ${{ steps.recurs.outputs.recurs }}\n", job)
         steps = re.split(r"\n(?=      - )", job)
@@ -2021,8 +2021,8 @@ class Tests(unittest.TestCase):
                 with open(os.path.join(WORKFLOWS, name), encoding="utf-8") as handle:
                     for steps in results_job_steps(handle.read()):
                         found[name] = steps
-        self.assertTrue({"io-hosts.yml", "sanitizers.yml", "proof.yml", "design-readiness.yml",
-                         "map-sanitizers.yml"} <= set(found), sorted(found))
+        self.assertTrue({"io-hosts.yml", "io-hosts-windows.yml", "sanitizers.yml", "proof.yml",
+                         "design-readiness.yml", "map-sanitizers.yml", "map-sanitizers-macos.yml"} <= set(found), sorted(found))
         runs = {}
         for name, steps in found.items():
             heads = [step[0].strip() for step in steps]
@@ -2879,7 +2879,7 @@ class Tests(unittest.TestCase):
                     self.assertEqual({path: (result / path).read_text(encoding="utf-8") for path in paths}, paths)
 
     def test_stage_check_distinguishes_missing_pairs_from_a_scope_skip(self):
-        script = self.stage_check(("io-hosts", "proof"))
+        script = self.stage_check(("io-hosts", "io-hosts-windows", "proof"))
         with tempfile.TemporaryDirectory() as directory:
             out = os.path.join(directory, "junit")
             record = os.path.join(directory, "record")
@@ -2909,7 +2909,7 @@ class Tests(unittest.TestCase):
             self.assertIn(windows + "/io-hosts.budgets.csv", partial.stderr)
 
     def test_a_failed_matrix_checks_each_successful_job_even_with_another_complete_pair(self):
-        scripts = {"gate": self.stage_check(("gate",)), "sanitizers": self.stage_check(("sanitizers", "map-sanitizers"))}
+        scripts = {"gate": self.stage_check(("gate",)), "sanitizers": self.stage_check(("sanitizers", "map-sanitizers", "map-sanitizers-macos"))}
         scripts["map-sanitizers"] = scripts["sanitizers"]
         self.assertEqual(len({stage_judge(script) for script in scripts.values()}), 1)
         matrices = {
@@ -2962,7 +2962,7 @@ class Tests(unittest.TestCase):
         # moment. The step lists again after waits of 5, 10, 20 and 40 seconds
         # and judges as before; the first pass runs under `sh -ec`, where a
         # listing of nothing must not end the step before the judge ran.
-        script = self.stage_check(("io-hosts", "proof"))
+        script = self.stage_check(("io-hosts", "io-hosts-windows", "proof"))
         linux, windows = "completion-linux (ubuntu-24.04)", "completion-windows (windows-latest)"
         artifacts = {"stages-io-hosts-completion-linux": [(linux, "io-hosts")],
                      "stages-io-hosts-completion-windows": [(windows, "io-hosts")]}
@@ -2997,7 +2997,7 @@ class Tests(unittest.TestCase):
                         self.assertIn(job + "/io-hosts.seconds.csv", run.stderr)
 
     def test_a_matrix_waits_until_the_run_lists_every_job_it_ran(self):
-        script = self.stage_check(("sanitizers", "map-sanitizers"))
+        script = self.stage_check(("sanitizers", "map-sanitizers", "map-sanitizers-macos"))
         jobs = ["asan conformance 1 of 3", "tsan programs", "asan programs"]
         artifacts = {"stages-sanitizers-" + job.replace(" ", "-"): [(job, "sanitizers")] for job in jobs}
         names = list(artifacts)
@@ -3025,7 +3025,7 @@ class Tests(unittest.TestCase):
         # were made in: an engine rerun leaves the earlier attempt's artifact
         # with the higher ID. The step keeps the latest of each name by
         # creation time and ignores an expired artifact.
-        script = self.stage_check(("io-hosts", "proof"))
+        script = self.stage_check(("io-hosts", "io-hosts-windows", "proof"))
         linux = "completion-linux (ubuntu-24.04)"
         name = "stages-io-hosts-completion-linux"
 
@@ -3067,7 +3067,7 @@ class Tests(unittest.TestCase):
         # made at or after the start of its job in the run's latest attempt;
         # an earlier attempt's artifact is never taken, whether or not the
         # new one is listed yet, and the new one wins whatever its ID.
-        script = self.stage_check(("io-hosts", "proof"))
+        script = self.stage_check(("io-hosts", "io-hosts-windows", "proof"))
         linux, windows = "completion-linux (ubuntu-24.04)", "completion-windows (windows-latest)"
 
         def made(job, content, **fields):
@@ -3105,7 +3105,7 @@ class Tests(unittest.TestCase):
                 self.assertFalse(os.path.exists(os.path.join(directory, "junit", "other (x)")))
 
     def test_a_rerun_of_a_matrix_job_waits_for_its_new_stage_artifact(self):
-        script = self.stage_check(("sanitizers", "map-sanitizers"))
+        script = self.stage_check(("sanitizers", "map-sanitizers", "map-sanitizers-macos"))
         jobs = ["asan conformance 1 of 3", "tsan programs", "asan programs"]
 
         def made(job, content, **fields):
@@ -3137,7 +3137,7 @@ class Tests(unittest.TestCase):
                 self.assertEqual(self.read_stage_file(directory, jobs[0], "sanitizers"), "kept\n")
 
     def test_a_failed_listing_of_jobs_or_artifacts_is_not_read_as_an_empty_one(self):
-        script = self.stage_check(("io-hosts", "proof"))
+        script = self.stage_check(("io-hosts", "io-hosts-windows", "proof"))
         linux = "completion-linux (ubuntu-24.04)"
         artifacts = {"linux": {"name": "stages-io-hosts-completion-linux", "id": 1, "created_at": "2026-12-16T12:05:00Z",
                                "files": {f"{linux}/io-hosts.{kind}.csv": "listed\n" for kind in ("seconds", "budgets")}}}
@@ -3168,7 +3168,7 @@ class Tests(unittest.TestCase):
         # follows the check of the stage files. It reads each artifact whole,
         # so no workflow names its jobs' artifacts a second time.
         scripts = {}
-        for workflow in ("io-hosts", "proof", "sanitizers", "map-sanitizers"):
+        for workflow in ("io-hosts", "io-hosts-windows", "proof", "sanitizers", "map-sanitizers", "map-sanitizers-macos"):
             script = self.stage_check((workflow,))
             self.assertEqual(script.count("\nPY_CHECK_STAGES\n"), 1, workflow)
             scripts[workflow] = script.split("\nPY_CHECK_STAGES\n")[1]
@@ -3426,7 +3426,7 @@ class Tests(unittest.TestCase):
         # The jobs fetch nothing from the repository, so each carries its own
         # copy of the step; one copy must not drift from the others.
         runs = {}
-        for workflow in ("io-hosts", "proof", "sanitizers", "map-sanitizers"):
+        for workflow in ("io-hosts", "io-hosts-windows", "proof", "sanitizers", "map-sanitizers", "map-sanitizers-macos"):
             with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
                 text = handle.read()
             self.assertNotIn("actions/download-artifact", text, workflow)
@@ -3452,7 +3452,7 @@ class Tests(unittest.TestCase):
         self.assertNotIn("\npermissions:", proof)
         self.assertEqual(proof.count("    permissions:\n      actions: read\n"), 1)
         self.assertLess(proof.index("  results:\n"), proof.index("    permissions:\n      actions: read\n"))
-        for workflow in ("io-hosts", "sanitizers", "map-sanitizers"):
+        for workflow in ("io-hosts", "io-hosts-windows", "sanitizers", "map-sanitizers", "map-sanitizers-macos"):
             with open(os.path.join(WORKFLOWS, workflow + ".yml"), encoding="utf-8") as handle:
                 self.assertIn("\npermissions:\n  actions: read\n", handle.read(), workflow)
 

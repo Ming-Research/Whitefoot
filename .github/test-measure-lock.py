@@ -984,4 +984,9 @@ with guard['transitions'](lock) as state:
 
 
 if __name__ == "__main__":
+    # systemd makes this directory where it runs the machine. The build machine's
+    # check of a batch confines the tests in a sandbox, where it does not reach.
+    if not Path("/run/systemd/system").is_dir():
+        print("test-measure-lock is skipped: the scopes it makes need systemd")
+        sys.exit(0)
     unittest.main()
