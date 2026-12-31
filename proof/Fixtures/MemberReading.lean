@@ -664,3 +664,33 @@ theorem selectedHost {code : SiteCode} {pt : SourcePt} {w : MemberAt}
   exact ⟨offset,target,writes,site,site.lookup,kind,waits⟩
 
 end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.CallProof Kernel.DescribeProof.RootTypes
+
+/-- The host operand supplier gets the resolved syntax and both
+declarations. No phase, target name or destination lookup is supplied. -/
+theorem hostFromCut {R : Reader} {src : SourceProgram} {start : EntryStart}
+    {received : start.Formed} {w : Witness R} {env : Env} {m b : Machine SourcePt}
+    {y : StrandId} {k : MemberKey} {fn args dest ps q}
+    (c : FirstCut w src start received env m b y k (.finish (.host fn args false dest ps q)))
+    (formed : SitesFormed (R.code src))
+    (shape : ∀ f pi, (R.source src).fn? c.f.point.fn = some f →
+      posInfo f c.f.point.pos = some pi →
+      (pi.stmt.prod = "let_stmt" → (among letParts pi.stmt.kids).length ≤ 1) ∧
+        pi.stmt.prod ≠ "value_match")
+    (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start)
+    (provide : ∀ i target writes, HostSite (R.params src) (R.source src) c.f.point i target →
+      target.kind = .host fn writes false → target.waits = false →
+      ∀ sig ty written d, R.declaration src target.name = some (sig,ty,written) →
+        (R.stateParams src).declared target.name = some d →
+        DeclarationAgrees R src target sig ty written d →
+        ∃ params targets, HostPassed (R.setting src) sig args ps params targets ∧
+          HostSlots (R.setting src) c.child (c.child.reached dest) ty targets c.t) :
+    CutOperands R src c.child c.f c.t (.finish (.host fn args false dest ps q)) := by
+  obtain ⟨i,target,writes,site,kind,waits⟩ := c.hostSite formed shape
+  exact c.edge.hostOperands c.lookup c.frames c.path decls agree site.lookup kind
+    (provide i target writes site kind waits)
+
+#print axioms hostFromCut
+end Probe.MemberReading
