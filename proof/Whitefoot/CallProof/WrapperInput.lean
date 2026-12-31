@@ -18,26 +18,26 @@ A whole call using ordinary member rows does not have this role. -/
 
 namespace Kernel.CallProof.WrapperInput
 
-variable {pt : SourcePt} {args : Launch.Args} {launchStore now : Store}
+variable {pt : SourcePt} {args : Launch.Args} {installedStore now : Store}
   {wrapper caller : ActId} {key : String} {fr : Frame SourcePt} {a : Access}
 
 /-- A direct read of a named argument. The same physical read is
 checked against both the installed input and its access prefix. -/
-def checks (pt : SourcePt) (args : Launch.Args) (launchStore : Store) (wrapper caller : ActId)
+def checks (pt : SourcePt) (args : Launch.Args) (installedStore : Store) (wrapper caller : ActId)
     (key : String) (fr : Frame SourcePt) (now : Store) (a : Access) : Bool :=
   fr.act == wrapper && fr.point == pt && pt.callAct? == some caller && pt.phase == 0 &&
   caller != wrapper && a.kind == .read && a.place == Place.binding caller key &&
   a.place.outsideCopies && args.contains ("%arg." ++ key, Held.ref a.place) &&
-  launchStore.root? (.binding wrapper ("%arg." ++ key)) == some (Held.ref a.place) &&
+  installedStore.root? (.binding wrapper ("%arg." ++ key)) == some (Held.ref a.place) &&
   now.root? (.binding wrapper ("%arg." ++ key)) == some (Held.ref a.place)
 
 /-- In particular the private selection has not turned the read into
 an access of the wrapper's own storage. -/
-theorem checked (ok : checks pt args launchStore wrapper caller key fr now a = true) :
+theorem checked (ok : checks pt args installedStore wrapper caller key fr now a = true) :
     fr.act = wrapper ∧ fr.point = pt ∧ pt.callAct? = some caller ∧ pt.phase = 0 ∧
     a.kind = .read ∧ a.place = Place.binding caller key ∧
     ("%arg." ++ key, Held.ref a.place) ∈ args ∧
-    launchStore.root? (.binding wrapper ("%arg." ++ key)) = some (Held.ref a.place) ∧
+    installedStore.root? (.binding wrapper ("%arg." ++ key)) = some (Held.ref a.place) ∧
     now.root? (.binding wrapper ("%arg." ++ key)) = some (Held.ref a.place) ∧
     (∀ opened, PassedIn opened now fr.act a.place) ∧ ¬ CopyRoot a.place.root := by
   simp only [checks, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, List.contains_iff_mem] at ok
@@ -155,6 +155,9 @@ attribute [local instance] PointReading.own
 set_option allowUnsafeReducibility true
 attribute [local reducible] Frame.readAct
 
+private theorem ownAct {P : Type} (f : Frame P) :
+    @Frame.readAct P (PointReading.own P) f = f.act := rfl
+
 /-- With no saved formal a plain path cannot supply the bare cut,
 even via a position read. A cover can use the target table instead. -/
 theorem needsCover {P T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
@@ -197,15 +200,9 @@ theorem needsCover {P T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
         | some sel =>
           obtain ⟨_, found, _⟩ := rooted_walk result
           simp [same, root, formationStore, rootSel, Store.root?_setRoot_self, empty] at found
-      simp only [Loc.select, Loc.root] at selected
-      change z ∈ ((concretize (r.states fn i).tc (r.val m frame)
-        (formationStore m.store now frame.act q.root) frame.act q).map (Sel.accessed write)).getD [] at selected
+      simp only [Loc.select, Loc.root, ownAct] at selected
       rw [missing] at selected
       cases selected
-
-def ownStands {P T : Type} [DecidableEq T] (r : Realization T P)
-    (m : Machine P) (f : Frame P) (fn : String) (i : Nat) (path : CodePath) : Bool :=
-  r.standsAt m f fn i path
 
 /-- The former row requirement forces an unvalidated cover at this
 read if the wrapper has no saved formal. This does not assume that a
@@ -217,27 +214,29 @@ theorem uncheckedCut {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {store : Store} {evs : List RowEvent} {ctl : Control SourcePt} {n : Nat}
     (paths : PathsResolveByStep prog r)
     (empty : ∀ name, m.store.root? (.binding fr.act (entryName name)) = none)
-    (ok : checks pt args launchStore wrapper caller key fr now a = true)
+    (ok : checks pt args installedStore wrapper caller key fr now a = true)
     (active : RunningFrame c env m s st fr) (at_ : AtNode prog r fr.point fn i f b)
     (row : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl)
     (index : (RowEvent.accesses evs)[n]? = some a)
     (before : rowStoreBefore c m st fr n = some now)
-    (old : RowReachedByNodeAt c env prog r m) :
+    (old : RowReachedByNodeAt c env prog r m (fun _ => True)) :
+    letI := PointReading.own SourcePt
     ∃ x ∈ nodeContributes prog b i, ∃ name, x.path.root = .refParam name ∧
-      ownStands r m fr fn i (x.path.upTo 0) = false := by
+      r.standsAt m fr fn i (x.path.upTo 0) = false := by
+  letI := PointReading.own SourcePt
   obtain ⟨_, _, _, _, _, _, _, _, _, outside, plain⟩ := checked ok
-  have node := old s st fr fn i f b store evs ctl n a now active at_ row index before (outside _) plain
+  have node := old s st fr fn i f b store evs ctl n a now active at_ row index before (outside _) plain trivial
   obtain ⟨x, mem, name, base, target, suffix, measured, formal, res⟩ := needsCover paths empty node
   refine ⟨x, mem, name, formal, Bool.eq_false_iff.mpr ?_⟩
   intro stands
-  simp only [ownStands, Realization.standsAt, res, Option.any_some, Bool.and_eq_true] at stands
+  simp only [Realization.standsAt, res, Option.any_some, Bool.and_eq_true] at stands
   obtain ⟨held, valid⟩ := stands
   cases lookup : r.targets m fr target with
   | none => simp [Loc.targetHeld, lookup] at valid
   | some sel =>
     obtain ⟨_, selected, _⟩ := target_roots held valid lookup
     have root : base.root = .refParam name := (paths.rooted fn i _ _ res).trans formal
-    change rootSel m.store fr.act base.root = some _ at selected
+    simp only [ownAct] at selected
     simp [root, rootSel, empty] at selected
 
 #print axioms uncheckedCut
@@ -248,6 +247,21 @@ section
 variable {c : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat}
   {st : Strand SourcePt} {g : Frame SourcePt} {entries : Launch.Entries SourcePt}
   {cells : List Cell} {next : SourcePt} {y : StrandId} {k : MemberKey}
+
+/-- An ordinary iteration may also have private argument bindings.
+Check the complete installed list, including the iteration binder. -/
+theorem member_noFormals (L : MemberLaunch c env ms p j st g entries cells next y k)
+    (fresh : ∀ arg ∈ (entries[k.index]'L.index).2, ∀ key, arg.1 ≠ entryName key) :
+    ∀ key, (ms (j + 1)).store.root? (.binding (y, 0) (entryName key)) = none := by
+  intro key
+  have apart : ∀ arg ∈ Launch.copies cells, arg.1 ≠ entryName key := by
+    intro arg h eq
+    have reserved := Launch.copyNames cells arg h
+    rw [eq, SourceNames.entry key] at reserved
+    contradiction
+  rw [L.argument _ apart]
+  exact (Launch.bindAbsent {} (y, 0) (entryName key) (entries[k.index]'L.index).2
+    (fun arg mem => fresh arg mem key)).trans rfl
 
 /-- Captured references are appended after the private inputs. Only
 the appended list needs to be checked for a saved formal name. -/
@@ -288,7 +302,7 @@ theorem direct {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
     (resolve : (r.states fn i).resolve ⟨.binding key, []⟩ = some (.path ⟨.binding key, []⟩))
     (listed : ContributionReading view (ms j) g k.index (r.states fn i).tc (r.val (ms j) g) (r.targets (ms j) g)
       (.path ⟨.binding key, []⟩) false) :
-    WrapperRoute r view ms j g y k.index (entries[k.index]'L.index) cells a := by
+    InstalledRoute c env r view ms j g y k.index (entries[k.index]'L.index) cells a := by
   obtain ⟨_, _, role, _, read, place, _, bound, _⟩ := checked ok
   have saved : (entries[k.index]'L.index).1.caller = some (.call g.act) := by
     unfold SourcePt.callAct? at role
@@ -304,22 +318,21 @@ theorem direct {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
     contradiction
   rw [place] at bound
   have mode : a.writes = false := by simp [Access.writes, read]
-  refine ⟨saved, ?_, ?_, key, fn, i, [], point, [], .path ⟨.binding key, []⟩, resolve, apart,
-    (L.argument _ apart).symm.trans bound, mode.symm ▸ listed, .inl rfl, ?_⟩
+  refine ⟨?_, ?_, key, g.act, id, fn, i, [], .inl ⟨saved, rfl, rfl⟩, .self, point, [], .path ⟨.binding key, []⟩, resolve, apart,
+    (L.argument _ apart).symm.trans bound, ?_, .inl rfl, ?_⟩
   · intro d name root
     rw [place] at root
     exact (Root.binding.inj root).1 ▸ running_allocated L.begins.begins.running
   · intro o root
     rw [place] at root
     cases root
-  · intro d installedAt
-    have same : g.act = d := by
-      have eq := bound.symm.trans installedAt
-      simp only [Option.some.injEq, Held.ref.injEq, Place.binding, Place.mk.injEq,
-        Root.binding.injEq] at eq
-      exact eq.1.1.1
-    subst d
-    rw [mode, place]
+  · have identity : MemberSelections.renamed id = id := by
+      funext sel
+      cases sel <;> simp [MemberSelections.renamed, Place.renamed_id, List.map_id']
+    rw [Store.renamed_id, identity, mode]
+    exact listed
+  · intro _
+    rw [mode, place, Store.renamed_id]
     exact ⟨.one (Place.binding g.act key), rfl, _, List.mem_singleton.mpr rfl, ov_covers_refl _⟩
 
 /-- An indexed row occurrence supplies both the physical access and
@@ -346,7 +359,7 @@ theorem atRead {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
     rowStoreBefore c (ms t) z fr n = some now ∧ MadeAt ms t n y (y, 0) a ∧
     (∀ opened, PassedIn opened now fr.act a.place) ∧
     PassedTo c env r ms p (y, 0) t a.place ∧
-    WrapperLayer c r env ms j st g (y, 0) t n y (y, 0) a ∧
+    InstalledLayer c r env ms j st g (y, 0) t n y (y, 0) a ∧
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
   obtain ⟨act, _, role, _, read, place, _, _, _, external, plain⟩ := checked ok.2
   obtain ⟨_, _, _, _, _, _, _, _, argsAt⟩ := arguments L.site found form L.index role
@@ -376,3 +389,52 @@ end
 #print axioms arguments
 
 end Kernel.CallProof.WrapperInput
+
+namespace Kernel.CallProof
+
+variable {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+  {prog : Prog T K} {c : Started SiteCode} {env : Env} {r : Realization T SourcePt}
+  {view : LaunchReading SourcePt Q T} {ms : Nat → Machine SourcePt} {p : Nat}
+
+/-- At an installed member use the same launch view as the member
+proof. The caller identity and listing are checked by InstalledRoute. -/
+def WrapperOperands (prog : Prog T K) (c : Started SiteCode) (env : Env)
+    (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T)
+    (ms : Nat → Machine SourcePt) (p : Nat) : Prop :=
+  ∀ t n s x a j z st g A, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+    ¬ PassedHandBack c r env ms t n s x a →
+    BeginsAt c env (ms j) z st g (ms (j + 1)) A → j < p →
+    BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
+    ¬ FunctionAt c env ms p A →
+    (∃ members cells next y k, ∃ L : MemberLaunch c env ms p j st g members cells next y k,
+      A = (y, 0) ∧
+      ((members[k.index]'L.index).1.callAct? = some g.act →
+        (∃ site, c.code.siteAt g.point = some site ∧ site.form = .run) ∧
+        ∀ arg ∈ g.point.refs, ∀ key, arg.1 ≠ entryName key) ∧
+      ((members[k.index]'L.index).1.callAct? = none →
+        ∀ arg ∈ (members[k.index]'L.index).2, ∀ key, arg.1 ≠ entryName key) ∧
+      InstalledRoute c env r view ms j g y k.index (members[k.index]'L.index) cells a) ∧
+    ParentPath prog c r env ms p j t g a
+
+omit [TypeSys T] [ContractReads K] in
+theorem WrapperOperands.inputs (run : RunTo c env ms p)
+    (operands : WrapperOperands prog c env r view ms p) : WrapperInputs prog c r env ms p := by
+  intro t n s x a j z st g A lt made named ordinary begins jp below passed wrapper
+  obtain ⟨⟨members, _, _, y, k, L, rfl, called, member, route⟩, path⟩ :=
+    operands t n s x a j z st g A lt made named ordinary begins jp below passed wrapper
+  obtain ⟨_, look, act⟩ := made.actor
+  have jt := begun_later run begins jp below (Nat.le_of_lt lt)
+    (actor_allocated (run.started (Nat.le_of_lt lt)) (List.mem_of_find?_eq_some look) act)
+  refine ⟨L.wrapper_layer run jt lt ordinary ?_ route, path⟩
+  obtain ⟨_, _, _, _, _, _, _, _, role, _⟩ := route
+  rcases role with ⟨call, _, _⟩ | ⟨w, own, _⟩
+  · have atCall : (members[k.index]'L.index).1.callAct? = some g.act := by
+      simp only [SourcePt.callAct?, call]
+    obtain ⟨⟨site, found, form⟩, fresh⟩ := called atCall
+    obtain ⟨_, _, _, _, _, _, _, _, argsAt⟩ := WrapperInput.arguments L.site found form L.index atCall
+    exact WrapperInput.noFormals L argsAt fresh
+  · exact WrapperInput.member_noFormals L (member (by simp only [SourcePt.callAct?, own]))
+
+#print axioms WrapperOperands.inputs
+
+end Kernel.CallProof

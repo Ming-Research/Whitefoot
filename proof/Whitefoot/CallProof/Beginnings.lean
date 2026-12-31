@@ -122,9 +122,8 @@ theorem Laid.calls (h : Laid prog c r) {f : Frame P} {fn : String} {ctl : Contro
         | exact False.elim other
         | simp [entered] at eq
   | ended e' =>
-    rw [(h.members.1 f.point fn e').2.2.2 f.act] at ran
-    have ran : (RowResult.ok s [] (.ret []) : RowResult P) = .ok s' evs ctl := ran
-    cases ran
+    have returned := ((h.members.1 f.point fn e').2.2.2 f.act).ends.exec ran
+    cases returned
     simp [entered] at eq
   | @supplied fd hf hb host hs =>
     rcases ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs).exec ran with ⟨kind, _, _⟩ | ⟨vs, rfl, _⟩
@@ -162,9 +161,8 @@ theorem Laid.transfers (h : Laid prog c r)
     · cases eq
     · exact False.elim other
   | ended e' =>
-    rw [(h.members.1 f.point fn e').2.2.2 f.act] at ran
-    have ran : (RowResult.ok s [] (.ret []) : RowResult P) = .ok s' evs (.tail e args rel) := ran
-    cases ran
+    have returned := ((h.members.1 f.point fn e').2.2.2 f.act).ends.exec ran
+    cases returned
   | @supplied fd hf hb host hs =>
     rcases ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs).exec ran with ⟨kind, _, _⟩ | ⟨vs, eq, _⟩
     · exact False.elim kind
@@ -189,9 +187,8 @@ theorem Laid.overlaps (h : Laid prog c r) {f : Frame P} {fn : String} {members :
     · cases eq
     · exact ⟨i, fd, b, ⟨hs, hf, hb⟩, hi, calls, goes⟩
   | ended e' =>
-    rw [(h.members.1 f.point fn e').2.2.2 f.act] at ran
-    have ran : (RowResult.ok s [] (.ret []) : RowResult P) = .ok s' evs (.overlap members cells next) := ran
-    cases ran
+    have returned := ((h.members.1 f.point fn e').2.2.2 f.act).ends.exec ran
+    cases returned
   | @supplied fd hf hb host hs =>
     rcases ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs).exec ran with ⟨_, none_, _⟩ | ⟨vs, eq, _⟩
     · have none_ : members.map (·.1) = [] := none_

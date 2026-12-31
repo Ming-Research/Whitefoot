@@ -238,9 +238,8 @@ theorem Laid.goes (h : Laid prog c r) {f : Frame P} {fn : String} {ctl : Control
     · exact .quiet on member (.inl other)
   | ended e =>
     have row := (h.members.1 f.point fn e).2.2.2 f.act
-    rw [row] at ran
-    have ran : (RowResult.ok s [] (.ret []) : RowResult P) = .ok s' evs ctl := ran
-    cases ran
+    have returned := row.ends.exec ran
+    cases returned
     exact .quiet (fun _ hn => by cases hn) (fun _ hn => by cases hn) (.inr ⟨_, rfl⟩)
   | @supplied fd hf hb host hs =>
     rcases ((h.supplied.2 fn fd hf hb host).2 f.point f.act hs).exec ran with ⟨kind, none_, on⟩ | ⟨vs, rfl, _⟩

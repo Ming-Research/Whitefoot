@@ -1,3 +1,6 @@
+import Whitefoot.CallProof.Reasons
+import Whitefoot.CallProof.HandBackAccess
+import Whitefoot.TypingProof
 import Fixtures.OverlapStates
 import Whitefoot.ArgumentPaths
 import Fixtures.ReadBodyRows
@@ -639,3 +642,108 @@ private def prefixChecks : Bool := Id.run do
   unless prefixChecks do throw (IO.userError "ordered prefix, claim, failure or capture mismatch")
 
 end OrderedSelection
+
+namespace HandBackChecks
+open Kernel
+
+private def parent : ActId := ([], 0)
+private def child : ActId := ([0], 0)
+private def owner (_ : String) := parent
+private def body : Body Unit := { locals := [("r", (), .ref)] }
+private def row : Row SourcePt := Row.handBackEach child owner ["r"]
+private def target (act : ActId) := Held.ref (Place.binding act "x")
+private def beforeRow (act : ActId) :=
+  bindArgs (bindArgs {} parent [("r", Held.ref (Place.binding parent "old"))]) child [("r", target act)]
+private def reads := [RowEvent.access (HandBack.read child "r") none]
+
+private theorem shape : MemberEndRow child row := ⟨owner, ["r"], rfl⟩
+
+example : row ≠ .finish (.ret []) := by intro eq; cases eq
+
+example (r : StrandReach) (s : Store) (why : String)
+    (stuck : execRow r row s [] = .stuck why) : ¬ L6Stuck why :=
+  (CallProof.row_reason shape.ends stuck).resolve_left id
+
+private theorem checked (tc : TypeCells Unit) (act : ActId) (after : Store) (es : List RowEvent)
+    (steps : HandBack.Steps child owner {} ["r"] (beforeRow act) [] after es) :
+    execRow {} row (beforeRow act) [] = .ok after es (.ret []) ∧
+      HandBackReads tc [body] (fun _ _ => none) {} child (beforeRow act) row := by
+  refine ⟨HandBack.Steps.run rfl steps, .inr ⟨owner, "r", [], after, es, 0, body, rfl, rfl, steps, rfl, ?_, ?_⟩⟩
+  · intro x hx
+    obtain rfl := List.mem_singleton.mp hx
+    exact ⟨(), rfl⟩
+  · intro h _ get
+    have eq : some (target act) = some h := get
+    obtain rfl := Option.some.inj eq
+    refine ⟨True.intro, ?_⟩
+    by_cases leaves : HandBack.departing child (target act) = true
+    · simp only [ite_eq_left leaves]
+      exact True.intro
+    · simp only [ite_eq_right leaves]
+      exact fun _ _ _ => True.intro
+
+example (tc : TypeCells Unit) :
+    execRow {} row (beforeRow child) [] = .ok (beforeRow child) reads (.ret []) ∧
+      HandBackReads tc [body] (fun _ _ => none) {} child (beforeRow child) row :=
+  checked tc child _ _ (.skip (v := target child) rfl rfl rfl (.done _ _))
+
+private def written := (beforeRow parent).setRoot (.binding parent "r") (some (target parent))
+private def events := reads ++ RowEvent.ofWrite (HandBack.write parent "r") (Place.binding parent "r") (target parent)
+
+-- The same stores and traces as the typing controls. The access index
+-- counts only accesses, while ofWrite also records the new binding.
+example : CallProof.HandBackVisit {} child parent "r" reads 0
+    (HandBack.read child "r") (beforeRow child) :=
+  ⟨[], [], target child, rfl, rfl, .inl ⟨rfl, rfl, rfl, rfl⟩⟩
+
+example : CallProof.HandBackVisit {} child parent "r" events 0
+    (HandBack.read child "r") (beforeRow parent) :=
+  ⟨[], [], target parent, rfl, rfl,
+    .inr ⟨rfl, rfl, ⟨written, rfl⟩, rfl, .inl ⟨rfl, rfl⟩⟩⟩
+
+example : CallProof.HandBackVisit {} child parent "r" events 1
+    (HandBack.write parent "r") (beforeRow parent) :=
+  ⟨[], [], target parent, rfl, rfl,
+    .inr ⟨rfl, rfl, ⟨written, rfl⟩, rfl, .inr ⟨rfl, rfl⟩⟩⟩
+
+example (tc : TypeCells Unit) :
+    execRow {} row (beforeRow parent) [] = .ok written events (.ret []) ∧
+      HandBackReads tc [body] (fun _ _ => none) {} child (beforeRow parent) row :=
+  checked tc parent _ _ (.put (v := target parent) rfl rfl rfl rfl (.done _ _))
+
+example (tc : TypeCells Unit) :
+    HandBackReads tc [body] (fun _ _ => none) {} child {} (Row.handBackEach (P := SourcePt) child owner []) :=
+  .inl rfl
+
+/-- The common result control does not erase the first read or
+let a write to the child's binding stand in for the parent's. -/
+example (act : ActId) (u : Store) : execRow {} row (beforeRow act) [] ≠ .ok u [] (.ret []) := by
+  intro ran
+  have steps : HandBack.Steps child owner {} ["r"] (beforeRow act) [] u [] :=
+    (HandBack.stepsOfRun rfl (show execRow {} (Row.handBackEach (P := SourcePt) child owner ["r"])
+      (beforeRow act) [] = .ok u [] (.ret []) from ran)).2
+  cases steps with
+  | skip _ _ _ rest => cases rest
+  | put _ _ _ _ rest => cases rest
+
+example (u : Store) :
+    execRow {} row (beforeRow parent) [] ≠ .ok u
+      (reads ++ RowEvent.ofWrite (HandBack.write child "r") (Place.binding child "r") (target parent)) (.ret []) := by
+  intro wrong
+  have steps : HandBack.Steps child owner {} ["r"] (beforeRow parent) [] written events :=
+    .put (v := target parent) rfl rfl rfl rfl (.done _ _)
+  have right : execRow {} row (beforeRow parent) [] = .ok written events (.ret []) :=
+    HandBack.Steps.run rfl steps
+  have same := (RowResult.ok.inj (right.symm.trans wrong)).2.1
+  have owners := congrArg (fun es => (RowEvent.accesses es).map (fun a => a.place.root)) same
+  change [Root.binding child "r", Root.binding parent "r"] =
+    [Root.binding child "r", Root.binding child "r"] at owners
+  cases owners
+
+example (s u : Store) (es : List RowEvent) (pt : SourcePt) :
+    execRow {} row s [] ≠ .ok u es (.goto pt) := by
+  intro ran
+  have returned := shape.ends.exec ran
+  cases returned
+
+end HandBackChecks

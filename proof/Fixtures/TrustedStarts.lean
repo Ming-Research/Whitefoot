@@ -7,6 +7,9 @@ import Fixtures.ArgumentPaths
 import Whitefoot.TypeProof.ActualCells
 import Whitefoot.HandlePremises
 import Whitefoot.OwnProofs.MemberFrames
+import Whitefoot.OwnProofs.CreationTrail
+import Whitefoot.EntryHandleTypes
+import Whitefoot.OwnProofs.Handles
 
 /-! # Entry storage and the first supplied frame
 
@@ -129,6 +132,236 @@ example : startValue actual (retained true).objects (fun i => if i = 0 then .u64
 example : startValue actual (retained false).objects (fun _ => .u64)
     (.prelude "Frozen" [.u64]) (.handle ([], 0)) = true := by decide +kernel
 
+-- The caller's only handle names the frozen scalar at the initial index.
+example {C P : Type} [Code C P] (R : SeqRun C P Ty)
+    (start : Code.entryStart (P := P) R.code = retained false)
+    (declared : R.nodeOf.object 0 = some Ty.u64) :
+    HandleTypes.startCreations R = [(([], 0), .frozen, Ty.u64)] := by
+  simp [HandleTypes.startCreations, EntryStart.creations, start, retained, declared]
+
+/-- The same declaration admits the caller's frozen handle and refuses
+a shared handle or a different content type at this index. -/
+theorem retained_kind :
+    (retained false).Created (fun _ => some Ty.u64) ([], 0) (.frozen, Ty.u64) ∧
+    ¬ (retained false).Created (fun _ => some Ty.u64) ([], 0) (.shared, Ty.u64) ∧
+    ¬ (retained false).Created (fun _ => some Ty.u64) ([], 0) (.frozen, byte) := by
+  have entries : (retained false).creations (fun _ => some Ty.u64) =
+      [(([], 0), .frozen, Ty.u64)] := rfl
+  simp only [← EntryStart.mem_creations, entries]
+  simp [byte, Ty.u64]
+
+/-- The general object evidence below cannot supply the extra stack
+hypothesis of the old entry consumer. -/
+theorem retained_not_shared :
+    ¬ ∀ (i : Nat) (x : StartObject), (retained false).objects[i]? = some x → x.kind = .shared := by
+  intro all
+  have kind := all 0 ⟨.frozen, 1, .int 64 false 7, releaseWalk actual Ty.u64⟩ rfl
+  cases kind
+
+-- The same start passes an actual reference and owns a frozen handle.
+-- Its object obligations hold even though the legacy stack bound fails.
+private def referenceTypes : NodeMap OwnFixture.Pt OwnFixture.T where
+  node := some
+  caller x := if x == "k" then some "Shared" else none
+  object i := if i == 0 then some "u64" else none
+
+theorem keepsFrozen_objects :
+    EntryObjects (P := OwnFixture.Pt)
+      (⟨readsAfterRelease, keepsFrozen, keepsFrozen_startFormed.formed⟩ : Started OwnFixture.Lowered)
+      OwnFixture.EntryStartTesting.frozenCells readsAfterRelease.prog referenceTypes := by
+  have check : startCheck OwnFixture.EntryStartTesting.frozenCells (bodyOf readsAfterRelease) keepsFrozen
+      (fun _ => "Shared") (fun _ => "u64") = true := by decide +kernel
+  refine HandleOrigin.entry_objects (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
+    (checked_start check (one_walk rfl)).2.2 (EntryCreationTypes.canonical ?_) ?_ ?_
+  · intro i x get
+    cases i with
+    | zero => rfl
+    | succ => cases get
+  · intro x v mem
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    rfl
+  · intro b found
+    cases found
+    rfl
+
+theorem keepsFrozen_not_shared_at_reference :
+    ¬ ∀ (x : String) (h : Held), (x, h) ∈ keepsFrozen.args → h.targets.isSome = true →
+      ∀ (i : Nat) (obj : StartObject), keepsFrozen.objects[i]? = some obj → obj.kind = .shared := by
+  intro all
+  have kind := all "r" (.ref frozenValue) List.mem_cons_self rfl 0
+    ⟨.frozen, 2, OwnFixture.u 5, releaseWalk OwnFixture.cells "u64"⟩ rfl
+  cases kind
+
+-- The entry copy has a generated name. It inherits the row use of r.
+example : HandleKept keepsFrozen (startWrites (bodyOf readsAfterRelease) keepsFrozen) ([], 0) := by
+  obtain ⟨y, t, param, _, _, kept⟩ := keepsFrozen_startFormed.frozen_source rfl (by decide +kernel)
+    (x := entryName "r") (h := .ref frozenValue)
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) rfl
+      (p := frozenValue) (.inl List.mem_cons_self)
+      (o := ([], 0)) rfl
+  change (y, t, BindMode.ref) ∈ [("r", "u64", BindMode.ref), ("h", "Shared", BindMode.own)] at param
+  rcases List.mem_cons.mp param with eq | rest
+  · obtain rfl := (Prod.mk.inj eq).1
+    exact kept
+  · cases (Prod.mk.inj (List.mem_singleton.mp rest)).2
+
+-- Only q is written. Initial formation of the copy requires no protection
+-- against that write, which covers the caller's sole handle.
+private def writeOnly := { bodyOf readsAfterStore with row := [OwnFixture.rowWrites "q"] }
+
+example : HandleKept (lendsBoth []) [] ([], 0) ∧ lent "k" ∈ startWrites writeOnly (lendsBoth []) := by
+  have formed : StartFormed OwnFixture.EntryStartTesting.frozenCells (some writeOnly) (lendsBoth []) :=
+    startFormed_of_check (callerTy := fun _ => "Shared") (objectTy := fun _ => "u64")
+      (by decide +kernel) (one_walk rfl)
+  obtain ⟨y, t, param, which, _, kept⟩ := formed.frozen_source rfl (by decide +kernel)
+    (x := entryName "r") (h := .ref frozenValue)
+      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) rfl
+      (p := frozenValue) (.inl List.mem_cons_self)
+      (o := ([], 0)) rfl
+  refine ⟨?_, by decide +kernel⟩
+  rcases List.mem_cons.mp param with eq | rest
+  · obtain rfl := (Prod.mk.inj eq).1
+    exact kept
+  · obtain rfl := (Prod.mk.inj (List.mem_singleton.mp rest)).1
+    exact absurd which (by decide +kernel)
+
+namespace InitialObjects
+
+private def frozen := Ty.prelude "Frozen" [.u64]
+private def decision := Ty.prelude "DecisionState" []
+
+private def nodes (P : Type) (ot : Nat → Ty) : NodeMap P Ty where
+  node := fun _ => none
+  caller := fun x => if x == "k" then some frozen else none
+  object := fun i => some (ot i)
+
+private theorem supplied {C P : Type} [Code C P] (c : C) (s : EntryStart) (b : Body Ty) (ot : Nat → Ty)
+    (check : startCheck actual b s (fun _ => frozen) ot = true)
+    (walks : ∀ i x, s.objects[i]? = some x → x.walk = releaseWalk actual (ot i))
+    (caller : s.caller = [("k", .handle ([], 0))])
+    (names : s.args.map Prod.fst = b.boundNames) :
+    EntryObjects (P := P) (⟨c, s, (checked_start check walks).1⟩ : Started C) actual [b] (nodes P ot) := by
+  refine HandleOrigin.entry_objects (callerTy := fun _ => frozen) (objectTy := ot)
+    (checked_start check walks).2.2 (EntryCreationTypes.canonical (fun _ _ _ => rfl)) ?_ ?_
+  · intro x v mem
+    change (x, v) ∈ s.caller at mem
+    rw [caller] at mem
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    rfl
+  · intro b' found
+    cases found
+    exact names
+
+private theorem scalarCheck :
+    startCheck actual {} (retained false) (fun _ => frozen) (fun _ => .u64) = true := by decide +kernel
+
+private theorem scalarWalk (i : Nat) (x : StartObject) (get : (retained false).objects[i]? = some x) :
+    x.walk = releaseWalk actual Ty.u64 := by
+  cases i with
+  | zero => cases get; rfl
+  | succ => cases get
+
+theorem scalar {C P : Type} [Code C P] (c : C) :
+    EntryObjects (P := P) (⟨c, retained false, (checked_start scalarCheck scalarWalk).1⟩ : Started C)
+      actual [{}] (nodes P (fun _ => .u64)) :=
+  supplied c _ _ _ scalarCheck scalarWalk rfl rfl
+
+theorem scalar_realized {C P : Type} [Code C P] (c : C) :
+    EntryRealized (P := P) (⟨c, retained false, (checked_start scalarCheck scalarWalk).1⟩ : Started C)
+      actual [{}] (nodes P (fun _ => .u64)) where
+  toEntryObjects := scalar c
+  stack _ _ mem := by cases mem
+  typed x t decl := by
+    change (if x == "k" then some frozen else none) = some t at decl
+    split at decl
+    · rename_i eq
+      obtain rfl := beq_iff_eq.mp eq
+      exact ⟨_, List.mem_cons_self⟩
+    · cases decl
+  caller x v mem := by
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    exact ⟨frozen, rfl, by decide +kernel⟩
+  named x v mem := by
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.mp mem)
+    decide +kernel
+  args b found := by
+    change some ({} : Body Ty) = some b at found
+    cases found
+    refine ⟨rfl, rfl, ?_, ⟨?_, ?_, ?_, ?_⟩, rfl, ?_, ?_, ?_⟩
+    · intro _ _ mem; cases mem
+    · intro _ _ mem; cases mem
+    · intro _ _ mem; cases mem
+    · intro _ _ mem; cases mem
+    · intro _ _ mem; cases mem
+    · rintro _ ⟨_, mem, _⟩; cases mem
+    · intro _ mem; cases mem
+    · intro _ mem; cases mem
+
+example {C P : Type} [Code C P] (c : C) :
+    (storeHandles (Machine.start (⟨c, retained false, (checked_start scalarCheck scalarWalk).1⟩ :
+      Started C) : Machine P).store).count ([], 0) = 1 := by
+  rw [Machine.start_handles]
+  rfl
+
+-- Both the caller and a shared state retain the frozen scalar. The entry
+-- owns the shared handle and an independent decision cell.
+private def types : Nat → Ty
+  | 0 => .u64
+  | 1 => frozen
+  | _ => decision
+
+private def mixed : EntryStart where
+  caller := [("k", .handle ([], 0))]
+  objects := [⟨.frozen, 2, .int 64 false 7, releaseWalk actual .u64⟩,
+    ⟨.shared, 1, .handle ([], 0), releaseWalk actual frozen⟩,
+    ⟨.word, 1, .agg false 0 .nil, releaseWalk actual decision⟩]
+  args := [("s", .owned (.handle ([], 1))), ("d", .owned (.handle ([], 2)))]
+
+private def body : Body Ty :=
+  { params := [("s", .prelude "Shared" [frozen], .own), ("d", .prelude "DecisionCell" [], .own)] }
+
+private theorem mixedCheck : startCheck actual body mixed (fun _ => frozen) types = true := by decide +kernel
+
+private theorem walks (i : Nat) (x : StartObject) (get : mixed.objects[i]? = some x) :
+    x.walk = releaseWalk actual (types i) := by
+  match i with
+  | 0 | 1 | 2 => cases get; rfl
+  | _ + 3 => cases get
+
+example {C P : Type} [Code C P] (c : C) :
+    EntryObjects (P := P) (⟨c, mixed, (checked_start mixedCheck walks).1⟩ : Started C) actual [body] (nodes P types) :=
+  supplied c _ _ _ mixedCheck walks rfl rfl
+
+private theorem mixed_creations : mixed.creations (some ∘ types) =
+    [(([], 0), .frozen, Ty.u64), (([], 1), .shared, frozen), (([], 2), .word, decision)] := by rfl
+
+example : mixed.creations (fun i => if i == 1 then none else some (types i)) =
+    [(([], 0), .frozen, Ty.u64), (([], 2), .word, decision)] := by rfl
+
+example : ¬ mixed.Created (some ∘ types) ([], 2) (.shared, decision) := by
+  rw [← EntryStart.mem_creations, mixed_creations]
+  simp
+
+example : ¬ mixed.Created (some ∘ types) ([], 0) (.frozen, Ty.u8) := by
+  rw [← EntryStart.mem_creations, mixed_creations]
+  simp [Ty.u8, Ty.u64]
+
+example : ¬ mixed.Created (some ∘ types) ([], 3) (.word, decision) := by
+  rw [← EntryStart.mem_creations, mixed_creations]
+  simp
+
+example : ¬ mixed.Created (some ∘ types) ([1], 0) (.frozen, Ty.u64) := by
+  rw [← EntryStart.mem_creations, mixed_creations]
+  simp
+
+-- The caller still has a valid frozen handle to object zero, but the
+-- handle in object one now claims the same object is shared.
+#guard !startCheck actual
+  { body with params := [("s", .prelude "Shared" [handle], .own), ("d", .prelude "DecisionCell" [], .own)] }
+  mixed (fun _ => frozen) (fun i => if i == 1 then handle else types i)
+
+end InitialObjects
+
 /-- Apply the definitions field at the very first ready point of an
 activation. No return, later step or execution-wide progress is needed. -/
 theorem stuck_entry {R : Reader} {permits : HostPermits} {src : SourceProgram} {env : Env}
@@ -211,6 +444,23 @@ private def inspectRetained (hidden : Bool) : Bool := Id.run do
       some (.owned (if hidden then .handle ([], 0) else OwnFixture.u 7))
 
 #guard inspectRetained true && inspectRetained false
+
+-- Check the balance on the linked nullary execution. The initial creation
+-- contributes one handle, still held by the caller after the return.
+private def scalarBalance : Bool := Id.run do
+  let some l := nullary.linked | return false
+  let input := retained false
+  let ms := traceFrom (siteCodeOf ⟨l.src, l.prm⟩) nullary.env input
+  let some first := ms.head? | return false
+  let some last := ms.getLast? | return false
+  let o : ObjId := ([], 0)
+  return handlesGiven first.trace o == 1 && handlesEnded first.trace o == 0 &&
+    storeHandles first.store == [o] && last.ended == some [.owned (OwnFixture.u 0)] &&
+    handlesGiven last.trace o == 1 && handlesEnded last.trace o == 0 &&
+    (stateHandles last.store).isEmpty && input.callerHandles last.store == [o] &&
+    OwnFixture.endedOrKept last.trace last.store (last.objects.map Prod.fst) input
+
+#guard scalarBalance
 
 private def handleInput : EntryStart :=
   { args := [("h", .owned (.handle ([], 0)))]

@@ -34,6 +34,17 @@ def MemberSource (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Reali
   x ≠ (y, 0) ∧ ∃ u B, u ≤ t ∧ BegunFrom c env ms p (y, 0) B ∧ InUse c env ms u B ∧ B ≠ (y, 0) ∧
     CurrentEntry prog c env r ms u B a.place
 
+/-- When the actor is itself a nested wrapper, retain an intervening
+function entry. It must belong to this ancestry and have been in use
+at the turn where the entry is read. -/
+def NestedEntry (prog : Prog T K) (c : Started SiteCode) (env : Env) (r : Realization T SourcePt)
+    (ms : Nat → Machine SourcePt) (p t n : Nat) (y s : StrandId) (x : ActId) (a : Access) : Prop :=
+  PassedTo c env r ms p (y, 0) t a.place → ¬ PassedHandBack c r env ms t n s x a →
+    ¬ SuppliedRun r ms p x → x ≠ (y, 0) → ¬ FunctionAt c env ms p x →
+    ∃ u B, u ≤ t ∧ BegunFrom c env ms p (y, 0) B ∧ BegunFrom c env ms p B x ∧
+      FunctionAt c env ms p B ∧ InUse c env ms u B ∧ B ≠ (y, 0) ∧
+      CurrentEntry prog c env r ms u B a.place
+
 theorem RowPremises.destination_source (R : RowPremises prog c r env ms p)
     {q : Nat} (lt : q < p) (qt : q ≤ t) {ctl : Control SourcePt}
     (row : RowAt c env (ms q) s z fr ctl) (at_ : AtNode prog r fr.point fn i f b)
@@ -107,13 +118,14 @@ theorem RowPremises.running_source (R : RowPremises prog c r env ms p)
     (run : RunningFrame c env (ms t) s z fr)
     (mine : stepBy c env (ms t) s = some (ms (t + 1))) (at_ : AtNode prog r fr.point fn i f b)
     (above : BegunFrom c env ms p (y, 0) fr.act) (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (function : FunctionAt c env ms p fr.act)
     (summary : fr.act = (y, 0) → SummaryOperand prog c r (ms t) z fr fn i b n a) :
     MemberSource prog c env r ms p t y fr.act a := by
   by_cases first : fr.act = (y, 0)
   · exact .inl ⟨t, s, z, fr, fn, i, f, b, Nat.le_refl _, run, first, at_,
-      R.first_operand L lt made early ys fresh run first mine at_ passed (summary first)⟩
+      R.first_operand L lt made early ys fresh run first mine at_ passed function (summary first)⟩
   obtain ⟨q, _, _, _, begins, qp, result⟩ := R.result_start (a := a) L passed above
-  rcases R.node_here lt run mine at_ begins qp n s fr.act a made (passed.under above) with ⟨res, _⟩ | hit
+  rcases R.node_here lt run mine at_ begins qp function n s fr.act a made (passed.under above) with ⟨res, _⟩ | hit
   · exact result (Nat.le_of_lt (begun_later R.run begins qp .self (Nat.le_of_lt lt)
       (running_allocated run))) res
   obtain ⟨hy, hh⟩ := running_mem run
@@ -122,41 +134,48 @@ theorem RowPremises.running_source (R : RowPremises prog c r env ms p)
     R.current_entry (Nat.le_refl t) run at_
       ⟨bound, X, mem, root, wr, covers_same (fun r => (recall_self r).symm) cov⟩⟩
 
-/-- Reuse the same five sources as the row proof. Reductions and
+/-- Reuse the same sources as the row proof. Reductions and
 atomic guards execute in callees, where their row entries suffice. -/
 theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
     (L : MemberLaunch c env ms p j st g members cells next y k)
     (lt : t < p) (made : MadeAt ms t n s x a) (named : ¬ OwnRelease (ms t) s a)
     (early : j < t) (ys : y <+: s) (fresh : FreshIn ms j t n y a)
     (above : BegunFrom c env ms p (y, 0) x) (passed : PassedTo c env r ms p (y, 0) t a.place)
-    (no : ¬ SuppliedRun r ms p x)
+    (no : ¬ SuppliedRun r ms p x) (function : FunctionAt c env ms p x)
     (join : JoinReduces (ms t) s a.place → x ≠ (y, 0))
     (guarded : ∀ z o h seen next, (ms t).strand? s = some z → z.mode = .atomic o h seen next → x ≠ (y, 0))
     (summary : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
       AtNode prog r fr.point fn i f b → SummaryOperand prog c r (ms t) z fr fn i b n a) :
-    MemberSource prog c env r ms p t y x a := by
+    MemberSource prog c env r ms p t y x a ∨ PassedHandBack c r env ms t n s x a := by
   obtain ⟨h, _, _, _, begins, hp, result⟩ := R.result_start (a := a) L passed above
   have tp := Nat.le_of_lt lt
   have use : (ms t).hasFrame x → InUse c env ms t x := by
     rintro ⟨z, hz, fr, hf, rfl⟩
     exact ⟨z, hz, fr, hf, .self⟩
   rcases R.base_cause lt made named begins hp no (passed.under above) with
-      ⟨z, fr, fn, i, f, b, run, rfl, mine, at_⟩ | ⟨res, _⟩ | ⟨_, dest⟩ |
+      (⟨z, fr, fn, i, f, b, run, rfl, mine, at_⟩ |
+       transfer) | ⟨res, _⟩ | ⟨_, dest⟩ |
       ⟨red, now, q, s', z, fr, fn, i, _, b, qt, run, rfl, at_, e, he, _, cov⟩ |
       ⟨q, z, fr, fn, i, f, b, qt, run, rfl, at_, _, ⟨w, o, h', seen, next, look, mode⟩, now, path⟩
-  · exact R.running_source L lt made early ys fresh run mine at_ above passed
+  · left
+    exact R.running_source L lt made early ys fresh run mine at_ above passed function
       (fun first => summary z fr fn i f b run first at_)
-  · obtain ⟨_, look, act⟩ := made.actor
+  · exact .inr transfer
+  · left
+    obtain ⟨_, look, act⟩ := made.actor
     exact result (Nat.le_of_lt (begun_later R.run begins hp .self tp
       (actor_allocated (R.run.started tp) (List.mem_of_find?_eq_some look) act))) res
-  · exact R.named_source lt no above passed dest
-  · have other := join red
+  · left
+    exact R.named_source lt no above passed dest
+  · left
+    have other := join red
     refine .inr ⟨other, t, fr.act, Nat.le_refl _, above, use now, other,
       R.recalled_entry qt tp run at_ he ?_⟩
     exact covers_same (fun w => (root_store_same (a := ⟨.refParam e.root, e.steps⟩) rfl
       (R.same_entry (Nat.le_trans qt tp) tp (running_has run) now e.root) w).symm)
       (covers_less (fun _ => rfl) (ov_covers_refl _) cov)
-  · have other := guarded w o h' seen next look mode
+  · left
+    have other := guarded w o h' seen next look mode
     obtain ⟨e, he, cov⟩ := R.node_entry at_ (path.less (w := false) (fun h => nomatch h) (ov_covers_refl _))
     refine .inr ⟨other, t, fr.act, Nat.le_refl _, above, use now, other,
       R.recalled_entry qt tp run at_ he ?_⟩
@@ -183,6 +202,8 @@ theorem MemberInputs.source_step (I : MemberInputs c env r J view ms p)
     (readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →
       fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
       NodeReadings prog r view ms j q u g fr k.index fn i b (if q = u then a.writes else false) a.place)
+    (ordinary : (¬ PassedHandBack c r env ms t n s x a) ∧
+      ¬ InstalledLayer c r env ms j st g (y, 0) t n s x a)
     (source : MemberSource prog c env r ms p t y x a) :
     ReadLayer view (ms p) (ms j) g y k a ∧
       (Reading prog c r env ms p t n s x a → ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a) := by
@@ -198,7 +219,7 @@ theorem MemberInputs.source_step (I : MemberInputs c env r J view ms p)
     exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
   · refine ⟨I.read_entry R cut end_ tails lt made named history L jt ys fresh outer passed free
       calls ut (keeps u ut) ?_ above used proper entry,
-      fun F => I.listed_child F L calls frames from_ other passed fresh jt⟩
+      fun F => I.listed_child F ordinary L calls frames from_ other passed fresh jt⟩
     intro q s' z fr fn i f b jq qu run first at_
     have local_ := readings q u s' z fr fn i f b jq (Nat.le_of_lt qu) ut run first at_
     rw [ite_eq_right (Nat.ne_of_lt qu)] at local_

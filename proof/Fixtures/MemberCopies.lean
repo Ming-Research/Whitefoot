@@ -1,5 +1,5 @@
-import Fixtures.MemberProbe
 import Whitefoot.CallProof.WrapperInput
+import Fixtures.MemberProbe
 import Whitefoot.CallProof.MemberFrozen
 import Whitefoot.SiteLaunches
 
@@ -236,30 +236,111 @@ def noEntries (store : Store) (act : ActId) : Bool :=
     | .binding owner name => owner != act || !name.startsWith "$in"
     | _ => true
 
-/-- Test the first-store requirement independently of the name of
-the formal chosen by a proposed realization. -/
-theorem noEntries_excludes_passed (F : Reading prog c r env ms p t n s x a)
-    (L : MemberLaunch c env ms p j st g xs cs next y k)
-    (below : BegunFrom c env ms p (y, 0) x)
-    (empty : noEntries (ms (j + 1)).store (y, 0) = true) :
-    ¬ PassedTo c env r ms p (y, 0) t a.place := by
-  intro passed
-  obtain ⟨q, _, _, _, _, _, _, _, qt, run, _, at_, en, he, _, cov⟩ :=
-    (F.member L below passed).1
-  obtain ⟨_, _, E⟩ := F.all.entry (Nat.le_trans qt (Nat.le_of_lt F.lt)) run at_ he
-  obtain ⟨_, selected, _⟩ := entry_root E cov
-  cases h : (ms (j + 1)).store.root? (.binding (y, 0) (entryName en.root)) with
-  | none => simp [rootSel, h] at selected
+omit [TypeSys String] in
+private theorem no_saved {store : Store} {act : ActId}
+    (empty : noEntries store act = true) (key : String) :
+    store.root? (.binding act (entryName key)) = none := by
+  cases h : store.root? (.binding act (entryName key)) with
+  | none => rfl
   | some v =>
-    have mem := StrandLocal.mem_of_root? h
-    have missing := List.all_eq_true.mp empty _ mem
-    have saved : (entryName en.root).startsWith "$in" = true := by
-      change ("$in" ++ en.root).startsWith "$in" = true
+    have missing := List.all_eq_true.mp empty _ (StrandLocal.mem_of_root? h)
+    have saved : (entryName key).startsWith "$in" = true := by
+      change ("$in" ++ key).startsWith "$in" = true
       rw [String.startsWith_string_iff, String.toList_append]
       exact ⟨_, rfl⟩
     simp [saved] at missing
 
-#print axioms noEntries_excludes_passed
+omit [TypeSys String] in
+/-- A binding in an older activation also excludes the function branch.
+No equality between its owner and the launching frame is available. -/
+theorem installed_not_function (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (name : String) (d : ActId)
+    (bound : (bindArgs {} (y, 0) (xs[k.index]'L.index).2).root? (.binding (y, 0) ("%arg." ++ name)) =
+      some (.ref (Place.binding d name)))
+    (installed : (ms (j + 1)).store.root? (.binding (y, 0) ("%arg." ++ name)) =
+      some (.ref (Place.binding d name)))
+    (empty : noEntries (ms (j + 1)).store (y, 0) = true) :
+    ¬ FunctionAt c env ms p (y, 0) :=
+  fun h => h ⟨j, st.id, st, g, xs, cs, next, L.begins.lt, L.begins.begins, L.site, L.choice,
+    k.index, _, name, d, List.getElem?_eq_getElem L.index, congrArg (fun v => (v, 0)) L.id,
+    bound, installed, no_saved empty⟩
+
+#print axioms installed_not_function
+
+omit [TypeSys String] in
+theorem outer_input (w : MemberAt) (fn : String) (pos : SPos) (phase : Nat)
+    (name : String) (owner : ActId) (outer : (name, owner) ∈ w.outer) :
+    let pt := w.next { fn := fn, pos := pos, phase := phase }
+    pt.callAct? = none ∧ ("%arg." ++ name, Held.ref (Place.binding owner name)) ∈ w.inputs :=
+  ⟨w.next_called _, List.mem_map.mpr ⟨(name, owner), outer, rfl⟩⟩
+
+omit [TypeSys String] in
+/-- The loop step in SourceSites uses next with a plain point.
+An outer input has the ordinary role even when its name also appears
+in the argument list of a sibling call. -/
+theorem iteration_input (w : MemberAt) (fn : String) (pos : SPos) (phase : Nat)
+    (name : String) (owner : ActId) (outer : (name, owner) ∈ w.outer)
+    (home : homeIn g.point.inside g.act name = owner) (bound : w.owner (y, 0) name = owner) :
+    let pt := w.next { fn := fn, pos := pos, phase := phase }
+    InputRole pt g (y, 0) owner name (swapOwner g.act (homeIn g.point.inside g.act)) ∧ pt.callAct? = none ∧
+      ("%arg." ++ name, Held.ref (Place.binding owner name)) ∈ w.inputs := by
+  refine ⟨.inr ⟨w, ?_, outer, home, bound, rfl⟩, outer_input w fn pos phase name owner outer⟩
+  unfold MemberAt.next
+  split <;> rfl
+
+#print axioms iteration_input
+
+/-- Construct the row evidence directly from the launch and operand,
+without a Reading or a function row for the wrapper. -/
+theorem wrapper_without_entries {Q : Type} {view : LaunchReading SourcePt Q String}
+    (run : RunTo c env ms p) (jt : j < t) (lt : t < p)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (empty : noEntries (ms (j + 1)).store (y, 0) = true)
+    (route : InstalledRoute c env r view ms j g y k.index (xs[k.index]'L.index) cs a) :
+    InstalledLayer c r env ms j st g (y, 0) t n s x a :=
+  L.wrapper_layer run jt lt ordinary (no_saved empty) route
+
+#print axioms wrapper_without_entries
+
+/-- Inspect the induction result before Reading.both. The saved-row
+branch must already be unavailable here. -/
+theorem wrapper_before_exit (F : Reading prog c r env ms p t n s x a)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (below : BegunFrom c env ms p (y, 0) x)
+    (passed : PassedTo c env r ms p (y, 0) t a.place)
+    (layer : InstalledLayer c r env ms j st g (y, 0) t n s x a) :
+    ParentPath prog c r env ms p j t g a := by
+  have start := L.begins.begins
+  have no := F.all.member_body L
+  rcases F.climb layer.1 below .self passed (F.over_base layer.1 (passed.under below))
+      j st.id st g start L.begins.lt with ⟨function, _⟩ | ⟨supplied, _⟩ | ⟨_, path⟩
+  · exact (layer.not_function start L.begins.lt function).elim
+  · exact (no supplied).elim
+  · exact path
+
+#print axioms wrapper_before_exit
+
+/-- Test the first-store requirement independently of the name of
+the formal chosen by a proposed realization. -/
+theorem noEntries_requires_wrapper (F : Reading prog c r env ms p t n s x a)
+    (ordinary : ¬ PassedHandBack c r env ms t n s x a)
+    (L : MemberLaunch c env ms p j st g xs cs next y k)
+    (below : BegunFrom c env ms p (y, 0) x)
+    (empty : noEntries (ms (j + 1)).store (y, 0) = true) :
+    PassedTo c env r ms p (y, 0) t a.place →
+      InstalledLayer c r env ms j st g (y, 0) t n s x a := by
+  intro passed
+  rcases F.member ordinary L below passed with wrapper | ⟨row, _⟩
+  · exact wrapper
+  exfalso
+  obtain ⟨q, _, _, _, _, _, _, _, qt, run, _, at_, en, he, _, cov⟩ :=
+    row
+  obtain ⟨_, _, E⟩ := F.all.entry (Nat.le_trans qt (Nat.le_of_lt F.lt)) run at_ he
+  obtain ⟨_, selected, _⟩ := entry_root E cov
+  simp [rootSel, no_saved empty en.root] at selected
+
+#print axioms noEntries_requires_wrapper
 
 /-- At the call write, use the induction's earlier writes and the
 checked iteration, if present. The call's own listing is never an

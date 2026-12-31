@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.CallProof.RowPaths
-public import Whitefoot.CallProof.RowSources
+public import Whitefoot.CallProof.HandBackAccess
 public import Whitefoot.CallProof.RowApart
 public import Whitefoot.CallProof.RowComposes
 public import Whitefoot.CallProof.Kept
@@ -138,27 +138,118 @@ end
 
 variable {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
 
-/-- What `rowCoveredFromStart` takes of one execution and its program. -/
-structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
+/-- The last selection as well as the cuts used to climb the row.
+A summary can have steps beyond its anchor. -/
+def FullNode (prog : Prog T K) (r : Realization T P) (m : Machine P) (fr : Frame P)
+    (S : Store) (fn : String) (i : Nat) (b : BodyView T) (write : Bool) (d : Place) : Prop :=
+  i < b.nodes.length ∧ ∃ X ∈ nodeContributes prog b i, (∃ z, X.path.root = .refParam z) ∧
+    (write = true → X.write = true) ∧
+    (r.states fn i).CoversDuring (r.val m fr) S fr.act (r.targets m fr) write
+      (X.path.upTo (anchorSteps X.path.steps).length) d ∧
+    ∃ l ∈ (r.states fn i).reached write X.path,
+      Hit (r.states fn i).tc (r.val m fr) S fr.act (r.targets m fr) write d l.duringCall
+
+/-- Transfer evidence at one turn. A receiving reference variable
+cannot itself be a root selected by an entry reference at this layer.
+This local separation is needed only to reuse an earlier covering write. -/
+structure HandBackSource (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (p t : Nat) : Prop where
+  sources : HandBackSources c r env ms t
+  separate : ∀ n s x a j z st g A e, BeginsAt c env (ms j) z st g (ms (j + 1)) A →
+    ¬ SuppliedRun r ms p A → MadeAt ms t n s x a → ReturnLayer c r env ms j st g t n s x a →
+    BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
+    FirstRuns c env ms j A e → e ≤ t → ¬ RefersTo (ms e).store A a.place.root
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+/-- A retained receiving binding suffices for the earlier-write case.
+Keep the access index and the checked launch when asking for retention. -/
+theorem HandBackSource.of_retained {prog : Prog T K} {c : C} {r : Realization T P}
+    {env : Env} {ms : Nat → Machine P} {p t : Nat}
+    (sources : HandBackSources c r env ms t) (refs : ReferencesKept c env prog r ms p)
+    (lt : t < p)
+    (retained : ∀ n s x a j z st g A, BeginsAt c env (ms j) z st g (ms (j + 1)) A →
+      ¬ SuppliedRun r ms p A → MadeAt ms t n s x a → ReturnLayer c r env ms j st g t n s x a →
+      BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
+      (ms (t + 1)).store.holdsReference a.place.root = true) :
+    HandBackSource c r env ms p t := by
+  refine ⟨sources, ?_⟩
+  intro n s x a j z st g A e begins ordinary made layer below passed first et
+  exact handBack_separate refs lt first et
+    (retained n s x a j z st g A begins ordinary made layer below passed)
+
+/-- Only when the receiving reference no longer survives the step
+do we need separate evidence about the layer's first store. -/
+def ReturnSeparation (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (p t : Nat) : Prop :=
+  ∀ n s x a j z st g A e, BeginsAt c env (ms j) z st g (ms (j + 1)) A →
+    ¬ SuppliedRun r ms p A → MadeAt ms t n s x a → ReturnLayer c r env ms j st g t n s x a →
+    BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
+    FirstRuns c env ms j A e → e ≤ t → (ms (t + 1)).store.holdsReference a.place.root ≠ true →
+    ¬ RefersTo (ms e).store A a.place.root
+
+omit [DecidableEq T] [TypeSys T] [ContractReads K] in
+theorem HandBackSource.of_separation {prog : Prog T K} {c : C} {r : Realization T P}
+    {env : Env} {ms : Nat → Machine P} {p t : Nat}
+    (sources : HandBackSources c r env ms t) (refs : ReferencesKept c env prog r ms p)
+    (lt : t < p) (separation : ReturnSeparation c r env ms p t) :
+    HandBackSource c r env ms p t := by
+  refine ⟨sources, ?_⟩
+  intro n s x a j z st g A e begins ordinary made layer below passed first et
+  by_cases held : (ms (t + 1)).store.holdsReference a.place.root = true
+  · exact handBack_separate refs lt first et held
+  · exact separation n s x a j z st g A e begins ordinary made layer below passed first et held
+
+/-- At the first enclosing function boundary the launch must contribute
+the actual access. No parent path is needed for a starter's private root. -/
+def ParentPath (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (p q t : Nat) (g : Frame P) (a : Access) : Prop :=
+  FunctionAt c env ms p g.act → PassedTo c env r ms p g.act t a.place →
+    ∃ gn k gf gb X, AtNode prog r g.point gn k gf gb ∧ k < gb.nodes.length ∧
+      X ∈ nodeContributes prog gb k ∧ (a.writes = true → X.write = true) ∧
+      (∃ y, X.path.root = .refParam y) ∧
+      (r.states gn k).CoversDuring (r.val (ms q) g)
+        (rootStore (ms q).store (ms (q + 1)).store g.act X.path) g.act
+        (r.targets (ms q) g) a.writes X.path a.place
+
+/-- The source reading supplies the wrapper operand and its projection
+across an enclosing function boundary at this same occurrence. -/
+def WrapperInputs (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (p : Nat) : Prop :=
+  ∀ t n s x a j z st g A, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
+    ¬ PassedHandBack c r env ms t n s x a →
+    BeginsAt c env (ms j) z st g (ms (j + 1)) A → j < p →
+    BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
+    ¬ FunctionAt c env ms p A →
+    InstalledLayer c r env ms j st g A t n s x a ∧ ParentPath prog c r env ms p j t g a
+
+/-- Evidence local to this prefix, before adding the static program
+checks, execution and the sources of member transfers. -/
+structure RowInputsAt (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
     Prop where
-  run : RunTo c env ms p
-  laid : Laid prog c r
   destinations : ∀ q, q < p → DestinationsRealizedAt c env prog r (ms q)
-  paths : PathsResolveByStep prog r
-  unnamed : ∀ f ∈ prog, f.boundary.NamesNoSummary
   refs : ReferencesKept c env prog r ms p
   passed : PassedPathsStandAt c env prog r (ms p)
   positions : ∀ q, q ≤ p → CoverPositionsKeptAt c env prog r (ms q)
   written : writtenPathsResolve prog r.states = true
   stored : ∀ q, q < p → CoverTargetsStoredAt c env prog r (ms q)
   arguments : ∀ q, q < p → WrittenArgumentsStoredAt c env prog r (ms q) (ms (q + 1))
-  rows : ∀ q, q < p → RowReachedByNodeAt c env prog r (ms q)
+  rows : ∀ q, q < p → RowReachedByNodeAt c env prog r (ms q) (FunctionAt c env ms p)
   guards : ∀ q, q < p → GuardReadsReachedAt c env prog r ms q
   joins : ∀ q, q < p → JoinCoveredByRowAt c env prog r ms p q
   supplied : SuppliedKeepsRow c env prog r ms p
   controls : ∀ q, q < p → ControlsNameOwnAt c env prog r (ms q)
   parts : PartsEndPaths prog r
   crossing : CrossingSlotsTouched c env prog r ms p
+
+/-- What `rowCoveredFromStart` takes of one execution and its program. -/
+structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
+    Prop extends RowInputsAt prog c r env ms p where
+  run : RunTo c env ms p
+  laid : Laid prog c r
+  paths : PathsResolveByStep prog r
+  unnamed : ∀ f ∈ prog, f.boundary.NamesNoSummary
+  wrappers : WrapperInputs prog c r env ms p
+  handBack : ∀ t, t < p → HandBackSource c r env ms p t
 
 /-- For this access alone, a covering write since first execution belongs
 to the same call tree. -/
@@ -205,16 +296,44 @@ theorem Claim.less {t' n' t n j : Nat} {A : ActId} {v w : Bool} {q d : Place} (h
   · exact .inr ⟨e₀, Nat.le_trans le₀ le, first, q', s, st, fr, fn, i, f, b, Nat.le_trans le' le, run, is, at_, e, he, fun k => wr (write k),
       covers_less write cov cover⟩
 
+omit [TypeSys T] [ContractReads K] in
+/-- At the same start, the node premise cannot be instantiated for
+the wrapper. This exclusion precedes the choice of a covering path. -/
+theorem InstalledLayer.not_function {j t n : Nat} {st : Strand P} {g : Frame P}
+    {A x : ActId} {s z : StrandId} {a : Access}
+    (h : InstalledLayer c r env ms j st g A t n s x a)
+    (begins : BeginsAt c env (ms j) z st g (ms (j + 1)) A) (lt : j < p) :
+    ¬ FunctionAt c env ms p A := by
+  obtain ⟨_, _, empty, members, cells, next, site, choice, i, entry, name, d, at_, act, bound, installed, _⟩ := h
+  exact fun uses => uses ⟨j, z, st, g, members, cells, next, lt, begins, site, choice,
+    i, entry, name, d, at_, act, bound, installed, empty⟩
+
+omit [TypeSys T] [ContractReads K] in
+/-- An earlier wrapper write cannot serve as a write through a saved
+formal. Compare first turns before consulting the binding table. -/
+theorem InstalledLayer.not_refers {j t n e : Nat} {st : Strand P} {g : Frame P}
+    {A x : ActId} {s : StrandId} {a : Access} {root : Root}
+    (h : InstalledLayer c r env ms j st g A t n s x a)
+    (first : FirstRuns c env ms j A e) : ¬ RefersTo (ms e).store A root := by
+  have eq : e = j + 1 := by
+    obtain ⟨z, u, f, running, same⟩ := h.2.1.runs
+    exact Nat.le_antisymm (Nat.le_of_not_gt fun later =>
+      first.first _ _ _ _ (Nat.lt_succ_self _) later running same) first.after
+  subst e
+  rintro ⟨key, sel, selected, _⟩
+  simp [rootSel, h.2.2.1 key] at selected
+
 /-- The row part of the induction result for one program access. -/
 def RowAtAccess (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P)
-    (p t n : Nat) (x : ActId) (a : Access) : Prop :=
+    (p t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
     ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A →
       j < p → ¬ SuppliedRun r ms p A → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
-      Claim prog c r env ms t n j A a.writes a.place
+      Claim prog c r env ms t n j A a.writes a.place ∨ ReturnLayer c r env ms j st₀ g t n s x a ∨
+        InstalledLayer c r env ms j st₀ g A t n s x a
 
 /-- The statement for access `n` of the step after turn `t`. -/
 def Done (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t n : Nat) : Prop :=
-  ∀ s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a → RowAtAccess prog c r env ms p t n x a
+  ∀ s x a, MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a → RowAtAccess prog c r env ms p t n s x a
 
 /-- The access being followed, and the statement for those before it. -/
 structure Reading (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p t n : Nat)
@@ -225,7 +344,7 @@ structure Reading (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (m
   named : ¬ OwnRelease (ms t) s a
   outside : OutsideAt c env r ms p t n x a
   before : ∀ t' n', Precedes t' n' t n → ∀ s' x' a', MadeAt ms t' n' s' x' a' →
-    a'.writes = true → ¬ OwnRelease (ms t') s' a' → RowAtAccess prog c r env ms p t' n' x' a'
+    a'.writes = true → ¬ OwnRelease (ms t') s' a' → RowAtAccess prog c r env ms p t' n' s' x' a'
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- An activation that runs a row after it began has a turn at which it first does. -/
@@ -438,7 +557,13 @@ theorem Reading.answer (F : Reading prog c r env ms p t n s x a) {j : Nat} {s₀
     from_ passed refers after pre made writes cov
   have got := F.before t' n' pre s' x' a' made writes named j s₀ st₀ g A begins lt no from'
     ((passed.root (covers_root cov).symm).less less)
-  exact got.less pre (fun _ => writes) cov
+  rcases got with claim | transfer | wrapper
+  · exact claim.less pre (fun _ => writes) cov
+  · have split := (F.all.handBack t' (Nat.lt_of_le_of_lt less F.lt)).separate
+      n' s' x' a' j s₀ st₀ g A e begins no made transfer from' ((passed.root (covers_root cov).symm).less less) first after
+    rw [← covers_root cov] at split
+    exact (split refers).elim
+  · exact (wrapper.not_refers first refers).elim
 
 /-- An entry of a frame's row under which the access lies in a later store covers
 it in the store the activation first ran in. -/

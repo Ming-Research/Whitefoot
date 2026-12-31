@@ -44,7 +44,7 @@ private theorem visitFrom (point : P)
       have next := RowPrefix.step (a := rd) pre (.read (v := v) rfl valid get)
       split at run
       · rename_i skip
-        simp only [skip, ↓reduceIte] at next
+        simp only [ite_eq_left skip] at next
         obtain ⟨⟨tail, eq⟩, later⟩ := ih next run
         refine ⟨⟨_, eq.trans (List.append_assoc _ _ _)⟩, ?_⟩
         intro i b lower hit
@@ -59,7 +59,7 @@ private theorem visitFrom (point : P)
         obtain ⟨k, mem, rest⟩ := later i b bound hit
         exact ⟨k, List.mem_cons_of_mem _ mem, rest⟩
       · rename_i keep
-        simp only [keep] at next
+        simp only [ite_eq_right keep] at next
         rw [execRow] at run
         split at run
         · rename_i after writable put
@@ -86,10 +86,10 @@ private theorem visitFrom (point : P)
             refine ⟨key, List.mem_cons_self, u, ?_, acc, tail, v, valid, get,
               .inr ⟨Bool.eq_false_iff.mpr keep, writable, ⟨after, put⟩, list,
                 .inr ⟨second, (Option.some.inj atIndex).symm⟩⟩⟩
-            have priorPart := next.storeBefore (point := point)
-            rw [RowEvent.accesses_append, List.length_append] at priorPart
+            have beforeWrite := next.storeBefore (point := point)
+            rw [RowEvent.accesses_append, List.length_append] at beforeWrite
             rw [second]
-            exact priorPart
+            exact beforeWrite
           have bound : (RowEvent.accesses (acc ++ [.access rd none] ++
               RowEvent.ofWrite wr wr.place v)).length ≤ i := by
             rw [RowEvent.accesses_append, one, RowEvent.accesses_append,

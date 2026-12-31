@@ -1,22 +1,26 @@
 module
 
-public import Whitefoot.HandBack
 public import Whitefoot.ArgumentStatements
 public import Whitefoot.WrittenPaths
+public import Whitefoot.MemberSelections
 
 /-!
 # What an activation reaches of the storage it was passed [EFF-2, EFF-5, PAR-1]
 
-A caller compares a call by the row its callee declares, with the actual paths
-put in, in the store the call begins in. `RowCoveredFromStart` says that this
-is enough: each access made for the activation, or for one begun from it, at a
-place the activation was passed (`PassedTo`), lies under a path of its
-function's row, a write under one of a `writes` entry, where the row is read in
-the store the activation first runs in with a last `next` as `free` and a last
-`last` as `filled` (`Loc.duringCall`). It is apart from the accesses only at the
-destinations of the activation's results, which its caller chose.
-`OtherAccesses` says where every other access is, and `NodesCoverAccesses` gives
-for the first kind the statement of the activation that names it.
+A caller compares a call by substituting actual paths into the callee's row
+in the store where the call begins. `RowCoveredFromStart` classifies accesses
+to places passed to an activation (`PassedTo`), including accesses made by
+activations begun from it. An access can use an installed member operand, be a member handback, fall in a
+result destination chosen by the caller, or lie under a declared row path.
+The handback case (`CallProof.ReturnLayer`) records the write at its access
+index and requires a member launch at the step that began the activation
+being checked. Across an ordinary call the result or row obligation remains.
+
+Row coverage reads the row in the store where the activation first runs,
+with a last `next` as `free` and a last `last` as `filled` (`Loc.duringCall`).
+A function-row write requires a `writes` entry. `NodesCoverAccesses` keeps the handback
+and result cases separate from the statement that supplies a covering path.
+`OtherAccesses` classifies accesses outside the places passed to the activation.
 
 Each premise here speaks of the machines of one execution (`RunTo`). None names
 a kind of member or asks that every machine the code may reach realize the
@@ -200,18 +204,19 @@ def NodeReaches [DecidableEq T] [ContractReads K] (prog : Prog T K) (r : Realiza
   i < b.nodes.length ∧ ∃ x ∈ nodeContributes prog b i, (∃ y, x.path.root = .refParam y) ∧
     (write = true → x.write = true) ∧ ∀ n ≤ (anchorSteps x.path.steps).length, ∃ z ∈ r.reachedAt m S fr fn i write (x.path.upTo n), z.covers d = true
 
-/-- Identify wrappers by the installation step, independently of a
-particular access. A later call in the same strand has a different act. -/
+/-- Separate installed member inputs from function rows. Both ordinary
+iterations and call wrappers can have these inputs. Their source roles
+are distinguished at the indexed entry in InstalledRoute. -/
 def FunctionAt [Code C P] (c : C) (env : Env) (ms : Nat → Machine P) (p : Nat) (A : ActId) : Prop :=
   ¬ ∃ j s st g members cells next, j < p ∧ BeginsAt c env (ms j) s st g (ms (j + 1)) A ∧
-    AtSite c (ms j) st g members cells next ∧
-    ∃ i : Nat, ∃ entry name home, members[i]? = some entry ∧
+    AtSite c (ms j) st g members cells next ∧ env.overlap g.origin ((ms j).counts g.origin).sites = true ∧
+    ∃ i : Nat, ∃ entry name d, members[i]? = some entry ∧
       A = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧
-      (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding home name)) ∧
-      (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding home name)) ∧
+      (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
+      (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
       ∀ key, (ms (j + 1)).store.root? (.binding A (entryName key)) = none
 
-/-- Each access that the row of a running frame at a node makes at a place its
+/-- Each access that the row of a running function frame at a node makes at a place its
 activation was passed (`PassedIn`) lies under a path that the node contributes,
 read in the store the access is made in (`NodeReaches`).
 `ViewsProof.contributed_covers` gives the cuts for a selected access under
@@ -220,14 +225,14 @@ At an in-order member, chapter 7 and the source `RowKindCoveredAt` use the
 launching activation. #2253 owes the node cover across those readings for
 in-order groups, and #2118 owes it for overlapping groups. -/
 def RowReachedByNodeAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (m : Machine P) : Prop :=
+    (r : Realization T P) (m : Machine P) (usesRow : ActId → Prop) : Prop :=
   ∀ (s : StrandId) (st : Strand P) (fr : Frame P) (fn : String) (i : Nat) (f : Fn T K) (b : BodyView T)
     (store : Store) (evs : List RowEvent) (ctl : Control P) (n : Nat) (a : Access) (now : Store),
     RunningFrame c env m s st fr → AtNode prog r fr.point fn i f b →
     execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl →
     (RowEvent.accesses evs)[n]? = some a → rowStoreBefore c m st fr n = some now →
     PassedIn (r.states fn i).openedNames now fr.act a.place → ¬ CopyRoot a.place.root →
-    NodeReaches prog r m fr now fn i b a.writes a.place
+    usesRow fr.act → NodeReaches prog r m fr now fn i b a.writes a.place
 
 /-- Where a begun atomic statement takes effect in the step after turn `t`, each
 read of its guard's test at a place its activation was passed lies under a path
@@ -467,10 +472,10 @@ def ReturnLayer (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine 
     (j : Nat) (st : Strand P) (g : Frame P) (t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
   PassedHandBack c r env ms t n s x a ∧ ∃ members cells next, AtSite c (ms j) st g members cells next
 
-/-- A wrapper has no saved function parameters. Its installed reference
+/-- This member has no saved function parameters. Its installed reference
 names the starter's operand. Check the actual launch index, access mode
 and the selected place, including the read of a position word. -/
-def WrapperLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
+def InstalledLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
     (ms : Nat → Machine P) (j : Nat) (st : Strand P) (g : Frame P) (A : ActId)
     (t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
   ¬ PassedHandBack c r env ms t n s x a ∧
@@ -478,10 +483,12 @@ def WrapperLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
   (∀ key, (ms (j + 1)).store.root? (.binding A (entryName key)) = none) ∧
   ∃ members cells next, AtSite c (ms j) st g members cells next ∧
     env.overlap g.origin ((ms j).counts g.origin).sites = true ∧
-    ∃ i : Nat, ∃ entry name, members[i]? = some entry ∧
+    ∃ i : Nat, ∃ entry name d, members[i]? = some entry ∧
       A = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧
-      (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
-      (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding g.act name)) ∧
+      (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
+      (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
+      HandBackPath c env ms j d g.act ∧
+      ∃ names : Root → Root, names (.binding g.act name) = .binding d name ∧
       ∃ fn k raw, r.site g.point = some (fn, k) ∧
         ∃ steps : List (StepR T), ∃ l : Loc T,
         let tc := (r.states fn k).tc
@@ -490,8 +497,8 @@ def WrapperLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
         let whole : Loc T := .path ⟨.binding name, steps⟩
         (r.states fn k).resolve ⟨.binding name, raw⟩ = some whole ∧
         (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc) ∧
-        ∃ sel, l.duringCall.select tc val (ms j).store g.act targets = some sel ∧
-          ∃ z ∈ sel.accessed a.writes, z.covers a.place = true
+        ∃ sel, l.duringCall.select tc val ((ms j).store.renamed names) g.act targets = some sel ∧
+          ∃ z ∈ (MemberSelections.renamed names sel).accessed a.writes, z.covers a.place = true
 
 end
 end CallProof
@@ -501,7 +508,8 @@ end CallProof
 /-- Each access made for activation `A`, which begins in the step from turn `j`
 and is of a function with a body, or made for one begun from it, at a place `A`
 was passed, a guard's reads, a host's production and what a join combines
-included, but an object's own release, is in a destination of `A`'s own results,
+included, except an object's own release, uses an installed member operand, is a recorded handback at a
+member launch, is in a destination of `A`'s own results,
 or lies under an entry of its function's row read in the
 store in which it first runs (`FirstRuns`, `RowCovers`), the one its beginning
 leaves where a call began it [EFF-2, EFF-5]. -/
@@ -511,6 +519,8 @@ def RowCoveredFromStart [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
     (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
     t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
     ¬ OwnRelease (ms t) s a →
+    CallProof.InstalledLayer c r env ms j st₀ g A t n s x a ∨
+    CallProof.ReturnLayer c r env ms j st₀ g t n s x a ∨
     InResult (ms (j + 1)) A a.place ∨
       ∃ e ≤ t, FirstRuns c env ms j A e ∧ RowCovers c env prog r ms t A (ms e).store a.writes a.place
 
@@ -559,21 +569,24 @@ inductive RunsFor [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realizat
       j < p → AtNode prog r g.point gn k gf gb →
       ((gb.node k).callSite? = none ∨ ∃ site facts, gb.node k = .tail site facts) → RunsFor c env prog r ms p A B
 
-/-- For each access that `RowCoveredFromStart` speaks of and that is in no
-destination of `A`'s results, the node of the statement that `A`, or one that
+/-- Apart from member handbacks and result destinations, for each access
+covered by `RowCoveredFromStart`, the node of the statement that `A`, or one that
 runs its function for it (`RunsFor`), executes contributes a path that covers it,
 read in the machine before the step that ran the node, up to an unknown
 descendant of a loop-header summary [EFF-2]. The path that covers a guard's read is read in the machine
 before the step at which its statement takes effect, since other statements may
 have changed the state until then. What a join combines is left out where the
 joining activation is itself one that runs `A`'s function: it executes no node
-that names the cell. In a function called from there the call's node covers it. -/
+that names the cell. In a function called from there the call's node covers it.
+A member can use its installed argument. A handback at a member launch carries its own source and access index. -/
 def NodesCoverAccesses [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId) (t n : Nat) (s : StrandId) (x : ActId)
     (a : Access), BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A → j < p → ¬ SuppliedRun r ms p A →
     t < p → MadeAt ms t n s x a → BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
     ¬ OwnRelease (ms t) s a → ¬ (JoinReduces (ms t) s a.place ∧ RunsFor c env prog r ms p A x) →
+    CallProof.InstalledLayer c r env ms j st₀ g A t n s x a ∨
+    CallProof.ReturnLayer c r env ms j st₀ g t n s x a ∨
     InResult (ms (j + 1)) A a.place ∨
       ∃ q s₁ st fr fn i f b, RunningFrame c env (ms q) s₁ st fr ∧ RunsFor c env prog r ms p A fr.act ∧
         AtNode prog r fr.point fn i f b ∧ Executing c env ms p fr.act q s₁ st fr t s x ∧

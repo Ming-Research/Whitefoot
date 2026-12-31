@@ -121,18 +121,49 @@ theorem MemberInputs.passed_step (I : MemberInputs c env r J view ms p)
     (readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →
       fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
       NodeReadings prog r view ms j q u g fr k.index fn i b (if q = u then a.writes else false) a.place)
+    (functionRow : ¬ InstalledLayer c r env ms j st g (y, 0) t n s x a)
+    (nested : NestedEntry prog c env r ms p t n y s x a)
+    (returns : ReceiverListing c env r view ms p j t n g y k.index s x a)
     (join : JoinReduces (ms t) s a.place → x ≠ (y, 0))
     (guarded : ∀ z o h seen next, (ms t).strand? s = some z → z.mode = .atomic o h seen next → x ≠ (y, 0))
     (summary : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
       AtNode prog r fr.point fn i f b → SummaryOperand prog c r (ms t) z fr fn i b n a) :
     ReadLayer view (ms p) (ms j) g y k a ∧
       (Reading prog c r env ms p t n s x a → ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a) := by
-  apply I.source_step R cut end_ tails lt made named history L jt ys fresh outer passed free
-    calls frames keeps readings
   have above := end_.actor R.run L jt lt ys made
+  by_cases transfer : PassedHandBack c r env ms t n s x a
+  · have crossing := transfer
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, name, _, _, path, _, place⟩ := crossing
+    have outside := (path.receiver R.run lt above passed place).2
+    have old := (path.atLaunch R.run lt above outside L.begins.begins L.begins.lt).1
+    obtain ⟨_, _, w, _, _, _, _, _, _, _, _, _, _, owner, u, mem, external, writes, target⟩ :=
+      returns transfer _ name place outside
+    rw [← owner] at place old
+    have listed : ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
+      refine .inr ⟨?_, ?_⟩
+      · intro v l member origin site
+        rw [place]
+        exact (L.group R.run member origin site).not_old old name
+      · rw [ite_eq_right (show a.place.root.immutableB ≠ true by rw [place]; exact Bool.false_ne_true)]
+        refine ⟨u, mem, external, fun _ => writes, ?_⟩
+        rcases target with unresolved | ⟨q, dest, resolved, selected, covers⟩
+        · exact .inl unresolved
+        · exact .inr (.inl ⟨q, dest, resolved, selected, by rw [place]; exact covers⟩)
+    exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
+
+  apply I.source_step R cut end_ tails lt made named history L jt ys fresh outer passed free
+    calls frames keeps readings ⟨transfer, functionRow⟩
   by_cases supplied : SuppliedRun r ms p x
   · exact R.supplied_source L lt made named fresh above passed supplied
-  · exact R.ordinary_source L lt made named jt ys fresh above passed supplied join guarded summary
+  by_cases function : FunctionAt c env ms p x
+  · exact (R.ordinary_source L lt made named jt ys fresh above passed supplied function join guarded summary).resolve_right transfer
+  have other : x ≠ (y, 0) := by
+    intro same
+    subst x
+    exact functionRow (R.wrappers t n s (y, 0) a j st.id st g (y, 0) lt made named transfer
+      L.begins.begins L.begins.lt above passed function).1
+  obtain ⟨u, B, ut, below, _, _, used, proper, entry⟩ := nested passed transfer supplied other function
+  exact .inr ⟨other, u, B, ut, below, used, proper, entry⟩
 
 #print axioms RowPremises.supplied_source
 #print axioms MemberInputs.passed_step

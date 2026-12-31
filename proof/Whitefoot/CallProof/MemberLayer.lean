@@ -336,20 +336,31 @@ structure CallFrameFacts (prog : Prog T K) (c : Started SiteCode) (env : Env)
   readings : ∀ q u s' z fr fn i f b, j < q → q ≤ u → u ≤ t → RunningFrame c env (ms q) s' z fr →
     fr.act = (y, 0) → AtNode prog r fr.point fn i f b →
     NodeReadings prog r view ms j q u g fr index fn i b (if q = u then a.writes else false) a.place
+  nested : NestedEntry prog c env r ms p t n y s x a
+  returns : ReceiverListing c env r view ms p j t n g y index s x a
   join : JoinReduces (ms t) s a.place → x ≠ (y, 0)
   operands : ∀ z fr fn i f b, RunningFrame c env (ms t) s z fr → fr.act = (y, 0) →
     AtNode prog r fr.point fn i f b → OperandMatch prog c r (ms t) z fr fn i b n a
 
-/-- A wrapper reads through a private reference to the starter's binding.
-The launch list determines the owner. The operand trace identifies the
-activation used for selection, including any position-word read. -/
-def WrapperRoute (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt)
+/-- The source point determines the role. An iteration or ordinary
+statement gets its private input from the outer binding list. -/
+def InputRole (pt : SourcePt) (g : Frame SourcePt) (child d : ActId) (name : String)
+    (names : Root → Root) : Prop :=
+  (pt.caller = some (.call g.act) ∧ d = g.act ∧ names = id) ∨
+    ∃ w, pt.caller = some (.member w) ∧ (name, d) ∈ w.outer ∧
+      homeIn g.point.inside g.act name = d ∧ w.owner child name = d ∧
+      names = swapOwner g.act (homeIn g.point.inside g.act)
+
+/-- Select in the launch view, then compare physical places. Each name
+may belong to a different enclosing activation. -/
+def InstalledRoute (c : Started SiteCode) (env : Env)
+    (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T) (ms : Nat → Machine SourcePt)
     (j : Nat) (g : Frame SourcePt) (y : StrandId) (index : Nat)
     (entry : SourcePt × List (String × Held)) (cells : List Cell) (a : Access) : Prop :=
-  entry.1.caller = some (.call g.act) ∧
   (∀ d name, a.place.root = .binding d name → FrameStep.Allocated (ms j) d) ∧
   (∀ o, a.place.root = .state o → Lineage.Reserved (ms j) o.1) ∧
-  ∃ name fn i raw, r.site g.point = some (fn, i) ∧
+  ∃ name d names fn i raw, InputRole entry.1 g (y, 0) d name names ∧
+    HandBackPath c env ms j d g.act ∧ r.site g.point = some (fn, i) ∧
     ∃ steps : List (StepR T), ∃ l : Loc T,
     let tc := (r.states fn i).tc
     let val := r.val (ms j) g
@@ -358,11 +369,13 @@ def WrapperRoute (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T
     let whole : Loc T := .path ⟨.binding name, steps⟩
     (r.states fn i).resolve ⟨.binding name, raw⟩ = some whole ∧
     (∀ arg ∈ Launch.copies cells, arg.1 ≠ key) ∧
-    (bindArgs {} (y, 0) entry.2).root? (.binding (y, 0) key) = some (.ref (Place.binding g.act name)) ∧
-    ContributionReading view (ms j) g index tc val targets whole a.writes ∧
+    (bindArgs {} (y, 0) entry.2).root? (.binding (y, 0) key) = some (.ref (Place.binding d name)) ∧
+    ContributionReading view (ms j) g index tc val targets whole a.writes
+      ((ms j).store.renamed names) (MemberSelections.renamed names) ∧
     (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc) ∧
-    ∀ caller, (ms (j + 1)).store.root? (.binding (y, 0) key) = some (.ref (Place.binding caller name)) →
-      Hit tc val (ms j).store caller targets a.writes a.place l.duringCall
+    ((ms (j + 1)).store.root? (.binding (y, 0) key) = some (.ref (Place.binding d name)) →
+      ∃ sel, l.duringCall.select tc val ((ms j).store.renamed names) g.act targets = some sel ∧
+        ∃ z ∈ (MemberSelections.renamed names sel).accessed a.writes, z.covers a.place = true)
 
 omit [TypeSys T] [ContractReads K] in
 /-- The same operand that gives the launch listing supplies the row
@@ -371,13 +384,18 @@ theorem MemberLaunch.wrapper_layer (L : MemberLaunch c env ms p j st g members c
     (run : RunTo c env ms p) (jt : j < t) (lt : t < p)
     (ordinary : ¬ PassedHandBack c r env ms t n s x a)
     (empty : ∀ key, (ms (j + 1)).store.root? (.binding (y, 0) (entryName key)) = none)
-    (route : WrapperRoute r view ms j g y k.index (members[k.index]'L.index) cells a) :
-    WrapperLayer c r env ms j st g (y, 0) t n s x a := by
-  obtain ⟨_, _, _, name, fn, i, raw, site, steps, l, resolved, apart, bound, _, path, operand⟩ := route
+    (route : InstalledRoute c env r view ms j g y k.index (members[k.index]'L.index) cells a) :
+    InstalledLayer c r env ms j st g (y, 0) t n s x a := by
+  obtain ⟨_, _, name, d, names, fn, i, raw, role, back, site, steps, l, resolved, apart,
+    bound, _, path, operand⟩ := route
+  have mapped : names (.binding g.act name) = .binding d name := by
+    rcases role with ⟨_, rfl, rfl⟩ | ⟨_, _, _, home, _, rfl⟩
+    · rfl
+    · simp [swapOwner, home]
   have installed := (L.argument ("%arg." ++ name) apart).trans bound
   exact ⟨ordinary, L.first run (Nat.lt_of_le_of_lt jt lt), empty, members, cells, next, L.site, L.choice,
-    k.index, _, name, List.getElem?_eq_getElem L.index, congrArg (fun v => (v, 0)) L.id,
-    bound, installed, fn, i, raw, site, steps, l, resolved, path, operand g.act installed⟩
+    k.index, _, name, d, List.getElem?_eq_getElem L.index, congrArg (fun v => (v, 0)) L.id,
+    bound, installed, back, names, mapped, fn, i, raw, site, steps, l, resolved, path, operand installed⟩
 
 omit [TypeSys T] [ContractReads K] in
 /-- Recover the actual caller before comparing a wrapper selection.
@@ -386,14 +404,14 @@ in MemberInputs.outside even if no function parameter has been bound. -/
 theorem MemberLaunch.wrapper_listed (L : MemberLaunch c env ms p j st g members cells next y k)
     (run : RunTo c env ms p) (mutable : a.place.root.immutableB = false)
     (passed : PassedTo c env r ms p (y, 0) t a.place)
-    (route : WrapperRoute r view ms j g y k.index (members[k.index]'L.index) cells a) :
+    (route : InstalledRoute c env r view ms j g y k.index (members[k.index]'L.index) cells a) :
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k a := by
-  obtain ⟨_, allocated, reserved, name, _, _, _, _, _, _, _,
+  obtain ⟨allocated, reserved, name, _, _, _, _, _, _, _, _, _, _, _,
     apart, bound, reading, path, operand⟩ := route
   have installed := (L.argument ("%arg." ++ name) apart).trans bound
-  have hit := operand g.act installed
+  have hit := operand installed
   obtain ⟨_, _, _, _, _, listed, ordinary, mode, together⟩ := reading
-  refine listed.of_hit together ?_ ordinary mutable mode path hit
+  refine listed.of_selection together ?_ ordinary mutable mode path hit
   intro v h mem origin site
   have V := L.group run mem origin site
   rcases passed.kind with ⟨d, key, root⟩ | ⟨o, root⟩
@@ -417,8 +435,11 @@ def CallLocal (prog : Prog T K) (c : Started SiteCode) (env : Env)
     ∀ j st g members cells next y k, ∀ L : MemberLaunch c env ms p j st g members cells next y k,
       j < t → ¬ Race (ms j).trace → y <+: s → SourceMember c.code g members k.index L.index true →
       ¬ CopyRoot a.place.root → FreshIn ms j t n y a → OuterReads c env view ms p t y a → ¬ OwnRoot y a.place.root →
-      (∀ o, a.place.root = .state o → ¬ InitialOpening c r ms y t o) ∧
-      CallFrameFacts prog c env r view ms p j t n g y k.index s x a
+      (PassedTo c env r ms p (y, 0) t a.place ∧ ¬ PassedHandBack c r env ms t n s x a ∧
+        InstalledRoute c env r view ms j g y k.index (members[k.index]'L.index) cells a) ∨
+      ((¬ InstalledLayer c r env ms j st g (y, 0) t n s x a) ∧
+        (∀ o, a.place.root = .state o → ¬ InitialOpening c r ms y t o) ∧
+        CallFrameFacts prog c env r view ms p j t n g y k.index s x a)
 
 /-- A mutable holder read can be reconstructed without tracing any
 frozen handle. A reference to a state that the starter opened must
@@ -435,13 +456,16 @@ theorem MemberInputs.mutable_step (I : MemberInputs c env r J view ms p)
   intro j st g members cells next y k L jt free ys form plain fresh outer
   by_cases own : OwnRoot y a.place.root
   · exact ⟨⟨a, ov_covers_refl _, .inl own⟩, fun _ => .inl own⟩
-  obtain ⟨closed, frame⟩ := inputs t n s x a lt made named history mutable
-    _ _ _ _ _ _ _ _ L jt free ys form plain fresh outer own
+  rcases inputs t n s x a lt made named history mutable
+    _ _ _ _ _ _ _ _ L jt free ys form plain fresh outer own with
+      ⟨passed, _, route⟩ | ⟨functionRow, closed, frame⟩
+  · have listed := L.wrapper_listed R.run mutable passed route
+    exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
   rcases end_.classify R L jt lt made named ys with listed | passed | copy | ⟨o, root, opened⟩ |
       ⟨o, root, _⟩
   · exact ⟨⟨a, ov_covers_refl _, listed⟩, fun _ => listed⟩
   · exact I.passed_step R cut end_ tails lt made named history L jt ys fresh outer passed free
-      frame.calls frame.frames frame.keeps frame.readings frame.join
+      frame.calls frame.frames frame.keeps frame.readings functionRow frame.nested frame.returns frame.join
       (fun z o h seen pc look mode => (end_.no_guard R.run L jt (Nat.le_of_lt lt) ys
         z o h seen pc look mode).elim) (fun z fr fn i f b run own at_ => (frame.operands z fr fn i f b run own at_).summary)
   · exact (plain copy).elim

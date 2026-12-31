@@ -355,7 +355,7 @@ private def waitingCall (c : Started SiteCode) (second : Frame SourcePt) :
     unless st.pending.isEmpty && (st.mode matches .run) && st.frames.head?.any (·.act == second.act) do
       return waitingCall c second n post
     let some callee := (post.strand? []).bind (·.frames.head?) | return false
-    return m.store.get? x == some (u64V 1) && m.store.get? y == some (u64V 0) &&
+    return m.store.get? x == some (MemberProbe.u64V 1) && m.store.get? y == some (MemberProbe.u64V 0) &&
       callee.point.fn == "put" && callee.act != second.act &&
       post.store.root? (.binding callee.act (entryName "s")) == some (Held.ref y)
 
@@ -375,7 +375,7 @@ private def orderedInstallation (c : Started SiteCode) : Nat → Machine SourceP
       a.site == b.site && (m.members.lookup first.origin).isNone &&
       (m.members.lookup second.origin).isNone && first.act != second.act &&
       post.store.root? (.binding first.act ("%arg." ++ binderName "x" [0])) == some (Held.ref x) &&
-      post.store.get? x == some (u64V 0) && waitingCall c second n post
+      post.store.get? x == some (MemberProbe.u64V 0) && waitingCall c second n post
 
 #eval show IO Unit from do
   let src := mainWith putFn (words ++ ["  put(s: &x, v: 1_u64);", "  put(s: &y, v: 2_u64);"])

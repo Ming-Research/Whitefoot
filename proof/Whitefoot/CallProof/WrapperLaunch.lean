@@ -75,7 +75,7 @@ theorem launchOfWrapper (run : RunTo c env ms p)
   refine ⟨es, cs, pc, _, idx, _, name, home, ⟨site, rfl, ?_⟩, atIndex, rfl, empty, bound, installed⟩
   cases choice : env.overlap g.origin ((ms j).counts g.origin).sites
   · obtain ⟨batch, stack⟩ := Launch.orderedLaunch ok ready choice step
-    exact .inr ⟨choice, (batch.entry idx _ atIndex).1, store, fs, batch, frames, stack⟩
+    exact .inr ⟨rfl, (batch.entry idx _ atIndex).1, store, fs, batch, frames, stack⟩
   have left := Launch.takenExact ready choice step
   have child := left.childAt ok (ok.strands _ (List.mem_of_find?_eq_some look)).1 atIndex
   have parent := left.parentAt (List.mem_of_find?_eq_some look) rfl

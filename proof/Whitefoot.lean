@@ -1218,6 +1218,7 @@ public import Whitefoot.CallProof.Points
 public import Whitefoot.CallProof.Reasons
 public import Whitefoot.CallProof.Arms
 public import Whitefoot.CallProof.ResultCounts
+public import Whitefoot.CallProof.ReturnBindings
 public import Whitefoot.CallProof.Progress
 public import Whitefoot.CallProof.Forwarding
 public import Whitefoot.CallProof.SavedFailure
@@ -1252,7 +1253,6 @@ public import Whitefoot.CallProof.HandBackAccess
 public import Whitefoot.CallProof.HandBackVisit
 public import Whitefoot.CallProof.HandBackRetention
 public import Whitefoot.CallProof.HandBackPrivate
-public import Whitefoot.CallProof.WrapperInput
 public import Whitefoot.CallProof.WrapperLaunch
 public import Whitefoot.CallProof.HandBackHomes
 public import Whitefoot.CallProof.HandBackListing
@@ -1293,6 +1293,7 @@ public import Whitefoot.CallProof.MemberRoots
 public import Whitefoot.CallProof.CopyOrigins
 public import Whitefoot.CallProof.MemberInherited
 public import Whitefoot.CallProof.MemberLayer
+public import Whitefoot.CallProof.WrapperInput
 public import Whitefoot.ConcurrencyProof.SourceStarts
 public import Whitefoot.ConcurrencyProof.SourceTargets
 public import Whitefoot.ConcurrencyProof.SourceDomains
@@ -1870,6 +1871,13 @@ public import Whitefoot.SafetyPremises.Composition
 public import Whitefoot.SafetyPremises.Launched
 public import Whitefoot.SuppliedConditions
 public import Whitefoot.SafetyProof
+public import Whitefoot.SafetyProof.RaceInputs
+public import Whitefoot.SafetyProof.History
+public import Whitefoot.SafetyProof.OwnReadStore
+public import Whitefoot.SafetyProof.Ordered
+public import Whitefoot.SafetyProof.PrefixMembers
+public import Whitefoot.SafetyProof.PrefixFrames
+public import Whitefoot.SafetyProof.Assembly
 public import Whitefoot.SafetyProof.Composition
 public import Whitefoot.SafetyProof.CallPrefix
 public import Whitefoot.SafetyProof.PrefixInduction

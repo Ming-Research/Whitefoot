@@ -1,13 +1,15 @@
 module
 
+public import Whitefoot.HandBack
 public import Whitefoot.CallProof.RowSources
 
 /-!
-# Which layers receive a member's binding
+# A binding handed back at member exit
 
-Use the physical binding established at the access. Between the receiver
-and the writer each activation began at a member launch. A layer where
-the binding is external needs the launch of that very layer.
+Keep the access index separate from the event index. The read and the
+following write use the same store. Only the write can add a binding
+record. The receiver is the owner of the name, even if the strand
+actually writes a redirected place.
 -/
 
 @[expose] public section
@@ -18,13 +20,38 @@ namespace Kernel.CallProof
 variable {C P T : Type} [Code C P]
 
 variable {c : C} {r : Realization T P} {env : Env} {ms : Nat → Machine P}
-  {p t : Nat} {q : Place} {x d A : ActId}
+  {p t n : Nat} {q : Place} {s : StrandId} {a : Access} {x d A : ActId}
 
 theorem HandBackPath.begun (path : HandBackPath c env ms t d x) (lt : t < p) :
     BegunFrom c env ms p d x := by
   induction path with
   | self => exact .self
   | launch _ begins _ earlier ih => exact .step ih begins (Nat.lt_trans earlier lt)
+
+/-- A passed occurrence cannot be a private read, even when it is
+the read immediately preceding a write to another activation. -/
+theorem HandBackSources.passed (src : HandBackSources c r env ms t)
+    {st fr name owner names store evs now}
+    (h : HandBackAt c r env ms t n s st fr name owner names store evs a now)
+    (passed : PassedTo c env r ms p fr.act t a.place) :
+    PassedHandBack c r env ms t n s fr.act a := by
+  obtain ⟨key, mem, visit, path⟩ := src s st fr name owner names store evs n a now h
+  have actual : ∀ q, a.place = st.reached q → a.place = q := by
+    intro q eq
+    rcases reached_or_copy h.running.1 (running_mem h.running).1 q with same | copy
+    · exact eq.trans same
+    · rw [← eq] at copy
+      exact (passed.1 copy).elim
+  have noRead : a ≠ handBackRead st.reach fr.act key := by
+    intro eq
+    have place := actual (Place.binding fr.act key) (congrArg Access.place eq)
+    exact passed.not_own (d := fr.act) (x := key) (congrArg Place.root place) .self
+  refine ⟨st, fr, name, owner, names, store, evs, now, h, rfl, key, mem, visit, path, ?_⟩
+  obtain ⟨_, _, _, _, _, skip | put⟩ := visit
+  · exact (noRead skip.2.2.2).elim
+  rcases put.2.2.2.2 with read | write
+  · exact (noRead read.2).elim
+  exact ⟨write.2, actual (Place.binding (owner key) key) (congrArg Access.place write.2)⟩
 
 /-- At a layer where the same write still counts as passed, the
 receiver is strictly above that layer. At the receiver itself or
@@ -74,6 +101,22 @@ theorem HandBackPath.atLaunch (path : HandBackPath c env ms t d x)
   exact ⟨begun_allocated (run.before le) (begun_at run le (prior.begun lt) old) old,
     it, prior, members, cells, next, site⟩
 
+/-- Match the launch recovered from the owner chain to the beginning
+used by the enclosing row claim, including the strand and top frame. -/
+theorem PassedHandBack.atLayer (event : PassedHandBack c r env ms t n s x a)
+    (run : RunTo c env ms p) (lt : t < p) (below : BegunFrom c env ms p A x)
+    (passed : PassedTo c env r ms p A t a.place) {j s₀ st₀ g}
+    (begins : BeginsAt c env (ms j) s₀ st₀ g (ms (j + 1)) A) (hj : j < p) :
+    ReturnLayer c r env ms j st₀ g t n s x a := by
+  refine ⟨event, ?_⟩
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, path, _, place⟩ := event
+  have outside := (path.receiver run lt below passed place).2
+  exact (path.atLaunch run lt below outside begins hj).2.2.2
+
+#print axioms HandBackPath.receiver
+#print axioms HandBackPath.atLaunch
+#print axioms PassedHandBack.atLayer
+
 /-- A receiver still holding a reference after the turn cannot be
 selected by a reference parameter at the layer's first run. The caller
 must establish retention through the rest of the row and frame exit. -/
@@ -93,7 +136,5 @@ theorem handBack_separate {K : Type} {prog : Prog T K} {j e : Nat} {root : Root}
   exact Bool.false_ne_true (absent.symm.trans held)
 
 #print axioms handBack_separate
-#print axioms HandBackPath.receiver
-#print axioms HandBackPath.atLaunch
 
 end Kernel.CallProof
