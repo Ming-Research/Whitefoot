@@ -216,12 +216,12 @@ theorem types_kept {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : Na
 
 /-- A frame still waits as it must after the strand's row, where the row
 leaves its entry copies and what its valid references hold as they were. -/
-theorem waitsAt_kept {u : Store} {es : List RowEvent} {ctl : Control P} {g above : Frame P}
+theorem waitsAt_kept {edge : Option WaitEdge} {u : Store} {es : List RowEvent} {ctl : Control P} {g above : Frame P}
     (reach : R.Reached m) (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl)
     (same : SameMachine m.store u g.act)
     (holders : ∀ fn r b a, Waits R m g above fn r b a → ∀ z ∈ a.holders, z.invalid = none →
       u.root? (.binding g.act z.name) = m.store.root? (.binding g.act z.name))
-    (old : R.WaitsHeldAt m g above) : (R.valuedAt m).WaitsHeldAt (m.afterRow s u es) g above := by
+    (old : R.WaitsHeldAt m g above edge) : (R.valuedAt m).WaitsHeldAt (m.afterRow s u es) g above edge := by
   obtain ⟨fn, r, b, a, w⟩ := waits_of reach old
   obtain ⟨fn', r', fa, point, pointA, held⟩ := old
   rw [w.point] at point

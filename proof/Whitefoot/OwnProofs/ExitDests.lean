@@ -232,10 +232,7 @@ theorem dest_avoids {u : Store} {es : List RowEvent} {ctl : Control P} {fn j : N
     (nb : ∀ y, r = Root.binding f.act y → ∀ e ∈ node.evs, y ∉ e.begun)
     (hr : m.store.root? r = some (.ref q0)) :
     ∀ q ∈ ctl.pendingDest, q.path = [] → q.root ≠ r := by
-  obtain ⟨fn', j', point', hz⟩ := realizes_at reach.1 run
-  have pair := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
-  obtain ⟨h1, h2⟩ := pair
-  rw [← h1, ← h2] at hz
+  have hz := realizes_at_node reach.1 run point
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz

@@ -522,13 +522,10 @@ theorem step_left {m' : Machine P} (h : R.StepFrom m s st m')
               have old : y ∈ (m.afterRow st.id store es).strands := old
               rw [Machine.afterRow_strands] at old
               exact ⟨old, fun same => ne (same.trans sid.symm)⟩
-          · obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-            rw [res] at hz
-            obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
-            simp only [stepActs, Bool.and_eq_true] at acts
+          · have admitted := admitted_control reach.1 run res
             refine two fun y hy => ?_
             have left : y ∈ (m.afterRow st.id store es).strands ∨ Plain y.pending := control_step (st := { st with steps := st.steps + 1, frames := f :: callers }) hp
-              (controlMatches_realizable acts.2) (fun hd d k eq => closes ⟨hd, d, k, eq⟩) next y hy
+              admitted (fun hd d k eq => closes ⟨hd, d, k, eq⟩) next y hy
             rw [Machine.afterRow_strands] at left
             exact left
     · obtain ⟨X, same, _, empty, _⟩ := Hold.joining_out live found going fuel hp mode hfr next

@@ -1656,9 +1656,7 @@ theorem occupiedReleases_of_framesAgree (frames : FramesAgree) : OccupiedRelease
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hm
   have real := realizes_of_runs hr
   obtain ⟨prem, ⟨strand, running⟩, point⟩ := hr
-  obtain ⟨fn', j', hpoint, step⟩ := realizes_at real running
-  rw [point] at hpoint
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hpoint)
+  have step := realizes_at_node real running point
   have runs : R.runs m st f fn j := ⟨prem, ⟨strand, running⟩, point⟩
   unfold Realized.result at run
   rw [run] at step
