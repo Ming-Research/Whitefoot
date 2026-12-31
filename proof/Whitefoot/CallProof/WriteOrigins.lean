@@ -114,7 +114,7 @@ inductive MadeOwn (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Fr
 /-- What the execution shows of a write the footprint lists in a way. The
 two agree on the parameter through which a callee writes. -/
 def Performed (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Frame SourcePt) (fn : String)
-    (pos : SPos) (u m : Nat) (z : StrandId) (b : Access) : WriteKind → Prop
+    (pos : SPos) (u m : Nat) (z : StrandId) (b : Access) : WriteManner → Prop
   | .own => MadeOwn c ms g fn pos u m z b
   | .consumed => b.kind = .consume ∧ ∃ x f rest evs ctl, Issues c ms g fn pos u z x f rest evs ctl ∧
       (RowEvent.accesses evs)[m]? = some b
@@ -144,7 +144,7 @@ structure Reduced (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Fr
 /-- The write is the run of the statement, or a reduction into the cell its
 target names. -/
 def WroteAt (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Frame SourcePt) (ctx : MemberCtx)
-    (pos : SPos) (u m : Nat) (z : StrandId) (b : Access) (how : WriteKind) (q : Option ResolvedPlace) : Prop :=
+    (pos : SPos) (u m : Nat) (z : StrandId) (b : Access) (how : WriteManner) (q : Option ResolvedPlace) : Prop :=
   Performed c ms g ctx.f.name pos u m z b how ∨
     ∃ r root, how = .own ∧ q = some r ∧ r.place.root = .binding root ∧
       Reduced c ms g ctx.f.name pos u z b root

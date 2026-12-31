@@ -60,7 +60,7 @@ def OrdinarySource [DecidableEq T] (c : Started SiteCode) (view : LaunchReading 
     (corresponds : Machine SourcePt → SitePlace → Place → Prop)
     (ms : Nat → Machine SourcePt) (j d u m : Nat) (z : StrandId) (st : Strand SourcePt) (cells : List Cell)
     (g : Frame SourcePt) (k : MemberKey) (b : Access) : Prop :=
-  ∃ (ctx : MemberCtx) (pos : SPos) (before after : List SPos) (stmt : Tree) (how : WriteKind)
+  ∃ (ctx : MemberCtx) (pos : SPos) (before after : List SPos) (stmt : Tree) (how : WriteManner)
     (q : Option ResolvedPlace),
     (view.views g.point).member k.index = ctx.view ∧
     ctx.member.positions ctx.f = before ++ pos :: after ∧ ctx.stmt? pos = some stmt ∧

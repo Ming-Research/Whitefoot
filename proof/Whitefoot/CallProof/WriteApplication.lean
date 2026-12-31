@@ -165,7 +165,7 @@ theorem MemberLaunch.ordinary_after [DecidableEq T]
     (shortest : ∀ i h z x e, CoveringWrite ms d t n y a i h z x e →
       b.place.path.length ≤ e.place.path.length)
     {ctx : MemberCtx} {pos : SPos} {before after : List SPos}
-    {stmt : Tree} {how : WriteKind} {q : Option ResolvedPlace}
+    {stmt : Tree} {how : WriteManner} {q : Option ResolvedPlace}
     (member : (view.views g.point).member k.index = ctx.view)
     (positions : ctx.member.positions ctx.f = before ++ pos :: after)
     (lookup : ctx.stmt? pos = some stmt)

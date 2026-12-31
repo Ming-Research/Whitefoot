@@ -126,10 +126,10 @@ private def headAt (pos : SPos) : Option (List (String × Bool) × List String) 
       throw <| IO.userError s!"unexpected head at {pos}: {reprStr found}"
 
 private def lists : Source :=
-  DerivedSites.programOf ["struct Pair {", "  left: u64;", "  right: u64;", "}", "",
+  DerivedSites.programOf ["struct Index {", "  value: u64;", "}", "",
     "fn two() -> (a: u64, b: u64) pure {", "  return 1_u64, 2_u64;", "}", "",
-    "fn main() -> result: u64 pure {", "  let (l, r) = two();", "  let p = Pair(left: 1_u64, right: 2_u64);",
-    "  let Pair(left: g, right: h) = p;", "  let w = propagate two();", "  return 0_u64;", "}"]
+    "fn main() -> result: u64 pure {", "  let (l, r) = two();", "  let p = Index(value: 1_u64);",
+    "  let Index(value: g) = p;", "  let w = propagate two();", "  return 0_u64;", "}"]
 
 /-- Whether a binder list or a propagation has its unresolved write below
 the statement, and the view has that entry. -/

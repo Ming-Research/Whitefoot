@@ -352,7 +352,7 @@ theorem Evaluated.mem {depth n : Nat} {root leaf : Tree} {a : FootAccess SitePla
 runs: it writes its own target or bindings, consumes an operand, or passes
 a reference for a declared parameter, or calls a function whose row names
 the write by no parameter. -/
-inductive WriteKind where
+inductive WriteManner where
   | own
   | consumed
   | passed (param : String)
@@ -360,7 +360,7 @@ inductive WriteKind where
   deriving DecidableEq, Repr
 
 /-- The write of one expression node, before its enclosing statement. -/
-inductive TreeWrite (ctx : MemberCtx) (pos : SPos) : Tree → WriteKind → Option ResolvedPlace → Prop
+inductive TreeWrite (ctx : MemberCtx) (pos : SPos) : Tree → WriteManner → Option ResolvedPlace → Prop
   | moved {m : Tok} {t : Tree} {h : Nat} {q : Option ResolvedPlace}
       (kind : ownKinds .function (.node "atom" [.leaf m, t]) = some [.write])
       (whole : t.kids.length = 1) (operand : (ctx.placesAt pos t true)[h]? = some q) :
@@ -410,7 +410,7 @@ inductive TreeWrite (ctx : MemberCtx) (pos : SPos) : Tree → WriteKind → Opti
 
 /-- Source data before footprint construction. A suffix which the
 callee row cannot resolve has its own route and no guessed place. -/
-inductive WriteSyntax (ctx : MemberCtx) (pos : SPos) : Tree → WriteKind → Option ResolvedPlace → Prop
+inductive WriteSyntax (ctx : MemberCtx) (pos : SPos) : Tree → WriteManner → Option ResolvedPlace → Prop
   | assignment {s target : Tree} {rest : List Tree} {h : Nat} {q : Option ResolvedPlace}
       (kind : ownKinds .function (.node "set_stmt" (s :: target :: rest)) = some [.write])
       (operand : (ctx.placesAt pos target
@@ -447,7 +447,7 @@ inductive WriteSyntax (ctx : MemberCtx) (pos : SPos) : Tree → WriteKind → Op
       (selected : (rowEntries d)[number]? = some e) (writes : e.writes = true)
       (below : e.below = true) :
       WriteSyntax ctx pos (.node "expr_stmt" [.node "call" kids, .leaf semi]) .inside none
-  | nested {stmt leaf : Tree} {depth : Nat} {how : WriteKind} {q : Option ResolvedPlace}
+  | nested {stmt leaf : Tree} {depth : Nat} {how : WriteManner} {q : Option ResolvedPlace}
       (path : Evaluated ctx pos leaf depth stmt) (bound : depth < (stmt.tokens.length + 1) * 128)
       (write : TreeWrite ctx pos leaf how q) : WriteSyntax ctx pos stmt how q
 
@@ -494,7 +494,7 @@ private theorem unplaced_mem {prod : String} {kids : List Tree} {form : String �
     Bool.or_false, Bool.false_eq_true, ite_false]
   exact List.mem_append_left _ (unplaced_write writes)
 
-theorem TreeWrite.mem {leaf : Tree} {how : WriteKind} {q : Option ResolvedPlace}
+theorem TreeWrite.mem {leaf : Tree} {how : WriteManner} {q : Option ResolvedPlace}
     (write : TreeWrite c p leaf how q)
     (fuel : Nat) : ∃ a ∈ c.treeAccesses p (fuel + 1) true leaf,
       a.place = (regionAccess c p .write q).place ∧ a.own = (regionAccess c p .write q).own ∧
@@ -521,7 +521,7 @@ theorem TreeWrite.mem {leaf : Tree} {how : WriteKind} {q : Option ResolvedPlace}
 
 /-- The statement's footprint reaches every evaluated expression, so an
 operand moved into the call of an initializer has its own entry. -/
-theorem nestedWrite_at {stmt leaf : Tree} {depth : Nat} {how : WriteKind} {q : Option ResolvedPlace}
+theorem nestedWrite_at {stmt leaf : Tree} {depth : Nat} {how : WriteManner} {q : Option ResolvedPlace}
     (path : Evaluated c p leaf depth stmt) (bound : depth < (stmt.tokens.length + 1) * 128)
     (write : TreeWrite c p leaf how q) :
     ∃ (index : Nat) (a : FootAccess SitePlace), (c.plainAccesses p stmt)[index]? = some a ∧
@@ -537,7 +537,7 @@ theorem nestedWrite_at {stmt leaf : Tree} {depth : Nat} {how : WriteKind} {q : O
   obtain ⟨index, hit⟩ := List.getElem?_of_mem raw
   exact ⟨index, a, hit, facts⟩
 
-theorem WriteSyntax.in_view {before after : List SPos} {stmt : Tree} {how : WriteKind}
+theorem WriteSyntax.in_view {before after : List SPos} {stmt : Tree} {how : WriteManner}
     {q : Option ResolvedPlace} (route : WriteSyntax c p stmt how q)
     (positions : c.member.positions c.f = before ++ p :: after)
     (lookup : c.stmt? p = some stmt) :

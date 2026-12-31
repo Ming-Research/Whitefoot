@@ -293,11 +293,16 @@ theorem row_completes {ms : Nat → Machine SourcePt} {i : Nat} {x : Strand Sour
     obtain ⟨X, at_, mode, frames⟩ := now
     exact ⟨X, kept.trans at_, .inl ⟨mode, .inr ⟨_, frames, leaves⟩⟩⟩
   rcases goes with rfl | ⟨_, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, _, _, rfl⟩
-  · exact ⟨_, ReplaySteps.found before id (Strands.goto_strands control), ran.mode, rfl⟩
-  · exact ⟨_, ReplaySteps.found before id (ReplaySteps.scopeExit_exact control), ran.mode, rfl⟩
-  · exact ⟨_, ReplaySteps.found before id (Strands.ctlCreate_strands control), ran.mode, rfl⟩
-  · exact ⟨_, ReplaySteps.found before id (Strands.ctlShare_strands control), ran.mode, rfl⟩
-  · exact ⟨_, ReplaySteps.found before id (ReplaySteps.hostNow_strands rfl control), ran.mode, rfl⟩
+  · refine ⟨_, ReplaySteps.found before ?_ (Strands.goto_strands control), ran.mode, rfl⟩
+    exact id
+  · refine ⟨_, ReplaySteps.found before ?_ (ReplaySteps.scopeExit_exact control), ran.mode, rfl⟩
+    exact id
+  · refine ⟨_, ReplaySteps.found before ?_ (Strands.ctlCreate_strands control), ran.mode, rfl⟩
+    exact id
+  · refine ⟨_, ReplaySteps.found before ?_ (Strands.ctlShare_strands control), ran.mode, rfl⟩
+    exact id
+  · refine ⟨_, ReplaySteps.found before ?_ (ReplaySteps.hostNow_strands rfl control), ran.mode, rfl⟩
+    exact id
 
 /-- The return of a callee completes the member whose frame its call left
 at the member's return or, where the statement ends a block, at the

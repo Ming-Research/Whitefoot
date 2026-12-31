@@ -295,7 +295,7 @@ theorem madeOwn_sound (ok : madeOwn c ms g fn pos u m z b = true) : MadeOwn c ms
     exact ownReturn_sound (List.mem_range.mp less) here
 
 def performedBy (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Frame SourcePt) (fn : String)
-    (pos : SPos) (u m : Nat) (z : StrandId) (b : Access) : WriteKind → Bool
+    (pos : SPos) (u m : Nat) (z : StrandId) (b : Access) : WriteManner → Bool
   | .own => madeOwn c ms g fn pos u m z b
   | .consumed => decide (b.kind = .consume) &&
       match issuesAt c ms g fn pos u z with
@@ -304,7 +304,7 @@ def performedBy (c : Started SiteCode) (ms : Nat → Machine SourcePt) (g : Fram
   | .passed param => madeInside c ms g fn pos u m z (through ms u z b param)
   | .inside => madeInside c ms g fn pos u m z fun _ => true
 
-theorem performedBy_sound {how : WriteKind} (ok : performedBy c ms g fn pos u m z b how = true) :
+theorem performedBy_sound {how : WriteManner} (ok : performedBy c ms g fn pos u m z b how = true) :
     Performed c ms g fn pos u m z b how := by
   cases how with
   | own => exact madeOwn_sound ok
@@ -542,7 +542,7 @@ def Launched.writes (L : Launched) (name : String) : List (Nat × Nat × StrandI
       if L.j < t && L.y.isPrefixOf z && a.writes && a.place.root == .binding L.g.act name then some (t, n, z, a)
       else none
 
-def Launched.madeBy (L : Launched) (pos : SPos) (how : WriteKind) : Nat × Nat × StrandId × Access → Bool
+def Launched.madeBy (L : Launched) (pos : SPos) (how : WriteManner) : Nat × Nat × StrandId × Access → Bool
   | (u, m, z, b) => performedBy L.c L.ms L.g L.ctx.f.name pos u m z b how
 
 def Launched.installs (L : Launched) (pos : SPos) : Nat × Nat × StrandId × Access → Bool
