@@ -257,7 +257,11 @@ theorem laws (b : Bool) : StateLaws (setting b) where
     obtain ⟨rfl, hm⟩ := hm
     obtain rfl := measured_value ha
     rcases hm with rfl | rfl <;> cases b <;> exact ⟨1, rfl, rfl⟩
-  equal_values := by intro _ _ _ h; cases h
+  equal_values := by
+    intro ty _ _ _ _ domain _
+    have h := domain [] ty rfl rfl
+    change false = true at h
+    cases h
   same_ty := by
     have reflected : ∀ x y : Kind, decide (x = y) = true → x = y := fun _ _ => of_decide_eq_true
     exact reflected
