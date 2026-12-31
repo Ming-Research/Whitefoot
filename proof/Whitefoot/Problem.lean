@@ -504,8 +504,8 @@ computed there over their forms alone, each a form `F <= c`, so a bound
 holds no combination, disequality or exclusion to split); the range of each
 value's type; its range facts; the reads it names; the definitions of the
 versions they are of; its computed truth values; its joins; the obligation;
-the first atom it does not use; and, for a domain predicate at integers, the
-truth value its row gives there [OP-17], where that is known. -/
+the first atom it does not use; and, for each domain predicate by its number,
+the truth value its row gives at integers [OP-17], where that is known. -/
 structure Problem where
   facts : List (List Lit × Lit)
   -- spec DER-2 930eac6552869c6c
@@ -518,7 +518,7 @@ structure Problem where
   joins : List Join := []
   goal : Goal
   next : Atom
-  domains : Nat → List Int → Option Bool := fun _ _ => none
+  domains : List (List Int → Option Bool) := []
 
 /-! ## What a problem means -/
 
@@ -683,7 +683,7 @@ structure Model (p : Problem) (I : Interp) : Prop where
   vers : ∀ d ∈ p.vers, VerDef.holds I d.1 p.joins d.2
   truths : ∀ t ∈ p.truths, t.holds I
   joins : ∀ j ∈ p.joins, j.holds I
-  domains : ∀ k zs b, p.domains k zs = some b → I.dom k zs = b
+  domains : ∀ k d zs b, p.domains[k]? = some d → d zs = some b → I.dom k zs = b
 
 def Read.atoms (r : Read) : List Atom := r.atom :: pathAtoms r.path
 

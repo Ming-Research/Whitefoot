@@ -270,10 +270,10 @@ def over (z : Int) : Stated := .rel (.bare (.row "/defined" ["u64"] (.cons (lit 
 #guard derived (base []) (over 2)
 #guard !derived (base []) (over 0)
 
-/-- `x /defined y` in a requirement, `y` a value the state's facts fix: a
+/-- `5 /defined y` in a requirement, `y` a value the state's facts fix: a
 disjunction with it is what is left of it there, and the query asked by itself
 is decided, whichever fact comes first. -/
-def query : Rel := .bare (.row "/defined" ["u64"] (.cons (n "x") (.cons (n "y") .nil)))
+def query : Rel := .bare (.row "/defined" ["u64"] (.cons (lit 5) (.cons (n "y") .nil)))
 def implied : Stated := .rel (.truth2 .bor (.truth1 .bnot query) (.cmp .le (n "x") (lit 4)))
 #guard derived (base [.rel (eq (n "y") (lit 2)), implied]) (.rel (le (n "x") (lit 4)))
 #guard derived (base [implied, .rel (eq (n "y") (lit 2))]) (.rel (le (n "x") (lit 4)))

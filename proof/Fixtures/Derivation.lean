@@ -484,7 +484,7 @@ def nonzero : Nat → List Int → Option Bool
 def implied : Lit := .bor (.dom 5 [v 0] false) (ofCmp .le (v 1) 4)
 
 def queried (facts : List Lit) (goal : Lit := ofCmp .le (v 1) 4) : Problem :=
-  { facts := facts.map ([], ·), ranges := [(0, 0, u64), (1, 0, u64)], goal := .rel goal, next := 3, domains := nonzero }
+  { facts := facts.map ([], ·), ranges := [(0, 0, u64), (1, 0, u64)], goal := .rel goal, next := 3, domains := (List.range 7).map nonzero }
 
 -- The divisor is 2 by an equality, by two bounds, or by its type's range and
 -- an excluded end, and the order of the facts is no matter.
@@ -526,7 +526,7 @@ def queriedAt (guarded : Bool) (facts : List Lit) : Problem :=
                   guards := if guarded then [.dom 5 [v 11] true] else [],
                   concls := [(if guarded then ofCmp .le (v 1) 4
                     else .bor (.dom 5 [v 11] false) (ofCmp .le (v 1) 4), [])] }],
-    reads := [⟨2, 0, [.sub 0]⟩], goal := .rel (ofCmp .le (v 1) 4), next := 12, domains := nonzero }
+    reads := [⟨2, 0, [.sub 0]⟩], goal := .rel (ofCmp .le (v 1) 4), next := 12, domains := (List.range 7).map nonzero }
 
 #guard [true, false].all fun g => outcome (queriedAt g [.eq (v 2 - 2)]) == some .proved
 #guard [true, false].all fun g => outcome (queriedAt g [.eq (v 2)]) == some (.undecided [])

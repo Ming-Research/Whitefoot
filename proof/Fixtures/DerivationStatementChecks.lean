@@ -96,7 +96,7 @@ def dupI : Interp :=
     mem := fun v _ => if v = 2 then 7 else 0 }
 
 theorem dupI_model : Model dupProblem dupI where
-  domains := by intro _ _ _ h; cases h
+  domains := by simp [dupProblem]
   facts := by simp [dupProblem]
   bounds := by simp [dupProblem]
   ranges := by simp [dupProblem]

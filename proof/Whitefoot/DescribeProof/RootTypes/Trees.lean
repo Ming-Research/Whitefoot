@@ -963,7 +963,7 @@ theorem run_part_refers (reads : StateReading src prm sp bound) {f : SourceFn} (
     (within : w ∈ runsWithin p) (forms : runBorrow? w = some run)
     (place : run.base.prod = "place") (earlier : (runWithin? run.base).isSome = true)
     (part : runBorrow? run.base = none) (borrow : sp.exprTy f q (borrowOf run.base) = some ty) :
-    ∃ t, σ.referent ty = some t ∧ sp.exprTy f q (placeExpr run.base) = some t := by
+    ∃ t, σ.referent ty = some t ∧ BorrowTarget prm sp src f q run.base t := by
   obtain ⟨s, fit, le, he, all⟩ := typed_root reads hf _ typed
   have base := (run_parts fit le he hk within).2 run forms
   have mem : borrowOf run.base ∈ typedTrees s := by

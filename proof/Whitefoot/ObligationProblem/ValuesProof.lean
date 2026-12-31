@@ -400,9 +400,11 @@ theorem Base.model (B : Base E v entry now hist) {J : Interp}
           (E.facts (E.ranges (E.typeLits facts asked more)) facts more) i k).toOption).join) from hj)
     exact B.join_holds hJ (B.problem_facts hJ hfacts hmore) (List.mk_mem_zipIdx_iff_getElem?.1 hm) (ok_of_join h1)
   domains := by
-    intro k zs b h
-    obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.1
-      (show E.doms[k]?.map (fun d => d.holds zs) = some b from h)
+    intro k g zs b h hb
+    have h : (E.doms.map fun d zs => some (d.holds zs))[k]? = some g := h
+    rw [List.getElem?_map] at h
+    obtain ⟨d, hd, rfl⟩ := Option.map_eq_some_iff.1 h
+    cases hb
     rw [hJ.dom]
     show E.domHolds k zs = d.holds zs
     unfold Env.domHolds

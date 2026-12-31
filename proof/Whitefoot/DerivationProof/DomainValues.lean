@@ -113,17 +113,28 @@ theorem domainValues_hold {p : Problem} {I J : Interp} (hW : p.WellFormed) (hM :
     (hA : Agree p.next I J) {reads : List Read} (hr : ReadsCoherent J reads) (ls : List Lit) :
     ∀ l ∈ p.domainValues reads ls, l.holds J := by
   intro l hl
+  unfold Problem.domainValues at hl
+  by_cases known : p.domains.isEmpty = true
+  · rw [if_pos known] at hl
+    cases hl
+  rw [if_neg known] at hl
   obtain ⟨d, _, hd⟩ := List.mem_filterMap.1 hl
+  obtain ⟨f, hf, hd⟩ := Option.bind_eq_some_iff.1 hd
   obtain ⟨zs, hz, hb⟩ := Option.bind_eq_some_iff.1 hd
   obtain ⟨b, hv, rfl⟩ := Option.map_eq_some_iff.1 hb
   show J.dom d.1 (d.2.map (Affine.eval J.val)) = b
   rw [fixed_values hr (stateLits_hold hW hM hA) d.2 zs hz, hA.dom]
-  exact hM.domains _ _ _ hv
+  exact hM.domains _ _ _ _ hf hv
 
 /-- More literals give more domain atoms their values. -/
 theorem domainValues_sub (p : Problem) (reads : List Read) {ls ls' : List Lit} (h : ∀ l ∈ ls, l ∈ ls') :
     ∀ l ∈ p.domainValues reads ls, l ∈ p.domainValues reads ls' := by
   intro l hl
+  unfold Problem.domainValues at hl ⊢
+  by_cases known : p.domains.isEmpty = true
+  · rw [if_pos known] at hl
+    cases hl
+  rw [if_neg known] at hl ⊢
   obtain ⟨d, hd, hv⟩ := List.mem_filterMap.1 hl
   refine List.mem_filterMap.2 ⟨d, ?_, hv⟩
   obtain ⟨m, hm, hmd⟩ := List.mem_filterMap.1 ((FM.mem_dedup _ _).1 hd)
