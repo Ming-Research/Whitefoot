@@ -98,10 +98,52 @@ theorem row_local (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p))
 bindings then held the reference that leads to it. -/
 def Lent (ms : Nat → Machine P) (j p : Nat) (A : ActId) (q : Place) : Prop := ∃ key, LentBy ms j p A key q
 
+/-- A root is a member's copy of a cell. The start's own activations are no
+members', whatever names the entry's arguments have. -/
+def MemberCopy (R : Root) : Prop := ∃ (a : ActId) (i : Nat), a.1 ≠ [] ∧ R = .binding a (copyName i)
+
+theorem MemberCopy.root {R : Root} : MemberCopy R → CopyRoot R := fun ⟨a, i, _, eq⟩ => ⟨a, i, eq⟩
+
+/-- Each cell a strand's member reaches it reaches as a member's copy. -/
+theorem redirects_members {m : Machine P} (reach : Reaches c env (Machine.start c) m) :
+    ∀ y ∈ m.strands, ∀ e ∈ y.redirect, ∃ a i, a.1 ≠ [] ∧ e.2 = copyPlace a i := by
+  refine reaches_invariant
+    (fun m : Machine P => ∀ y ∈ m.strands, ∀ e ∈ y.redirect, ∃ a i, a.1 ≠ [] ∧ e.2 = copyPlace a i) ?_ ?_ reach
+  · intro y hy e he
+    obtain rfl := List.mem_singleton.mp hy
+    cases he
+  · intro u u' src _ old step y hy e he
+    rcases HeldLive.stepRecords step with ⟨x, X, look, _, _, follows, all⟩ | same
+    · have over : ∀ e ∈ X.redirect, ∃ a i, a.1 ≠ [] ∧ e.2 = copyPlace a i := fun e he =>
+        old x (List.mem_of_find?_eq_some look) e (follows.same.redirect ▸ he)
+      rcases all y hy with was | rfl | new
+      · exact old y was e he
+      · exact over e he
+      · rcases new.copies e he with above | ⟨i, eq⟩
+        · rw [Lineage.reachRedirect] at above
+          exact over e above
+        · obtain ⟨n, child⟩ := new.child
+          exact ⟨_, i, by rw [child]; simp, eq⟩
+    · exact old y (same ▸ hy) e he
+
+theorem reached_or_member {m : Machine P} (reach : Reaches c env (Machine.start c) m) {y : Strand P}
+    (hy : y ∈ m.strands) (q : Place) : y.reached q = q ∨ MemberCopy (y.reached q).root := by
+  unfold Strand.reached Place.redirectBy
+  split
+  · rename_i cell copy found
+    have mem := List.mem_of_find?_eq_some found
+    rw [Lineage.reachRedirect] at mem
+    obtain ⟨a, i, member, eq⟩ := redirects_members reach y hy _ mem
+    have eq : copy = copyPlace a i := eq
+    right
+    rw [eq]
+    exact ⟨a, i, member, rfl⟩
+  · exact .inl rfl
+
 /-- No member's copy of a cell holds a reference at a turn before `p`: a cell
 is accumulated by an operation on values [PAR-4]. -/
 def CopiesHoldNone (ms : Nat → Machine P) (p : Nat) : Prop :=
-  ∀ t b i h, t < p → (ms t).store.root? (.binding b (copyName i)) = some h → h.places = []
+  ∀ t R h, t < p → MemberCopy R → (ms t).store.root? R = some h → h.places = []
 
 theorem _root_.Kernel.CallProof.LentBy.less {key : String} {z q : Place} (h : LentBy ms j p A key z)
     (over : z.covers q = true) : LentBy ms j p A key q := by
@@ -129,7 +171,7 @@ theorem _root_.Kernel.CallProof.LentBy.within {key : String} {ok : Place → Pro
 /-- A binding that `A` or an activation begun from it reaches is one of theirs,
 a member's copy, or under a lent place. -/
 def Reached (c : C) (env : Env) (ms : Nat → Machine P) (j p : Nat) (A : ActId) (q : Place) : Prop :=
-  ∀ d i, q.root = .binding d i → BegunFrom c env ms p A d ∨ CopyRoot q.root ∨ Lent ms j p A q
+  ∀ d i, q.root = .binding d i → BegunFrom c env ms p A d ∨ MemberCopy q.root ∨ Lent ms j p A q
 
 theorem Reached.less {z q : Place} (h : Reached c env ms j p A z) (over : z.covers q = true) :
     Reached c env ms j p A q := by
@@ -147,15 +189,15 @@ def Holds (c : C) (env : Env) (ms : Nat → Machine P) (j p : Nat) (A : ActId) (
 
 /-- What a frame under `A` may name is reached. -/
 theorem Holds.near (H : Holds c env ms j p A t) {a : ActId} (below : BegunFrom c env ms p A a)
-    {redirect : List (CellPlaces × Place)} (copies : ∀ e ∈ redirect, ∃ b i, e.2 = copyPlace b i) {q : Place}
+    {redirect : List (CellPlaces × Place)} (copies : ∀ e ∈ redirect, ∃ b i, b.1 ≠ [] ∧ e.2 = copyPlace b i) {q : Place}
     (near : LocalTo [(ms t).store] a redirect q) : Reached c env ms j p A q := by
   intro d i root
   rcases near d i root with own | ⟨e, he, over⟩ | ⟨s, hs, name, h, found, z, hz, over⟩
   · exact .inl (own ▸ below)
-  · obtain ⟨b, k, eq⟩ := copies e he
+  · obtain ⟨b, k, member, eq⟩ := copies e he
     refine .inr (.inl ?_)
     rw [(ov_covers_iff.mp over).1, eq]
-    exact ⟨b, k, rfl⟩
+    exact ⟨b, k, member, rfl⟩
   · cases List.mem_singleton.mp hs
     exact (H a name h below found z hz).less over d i root
 
@@ -163,9 +205,9 @@ theorem Holds.near (H : Holds c env ms j p A t) {a : ActId} (below : BegunFrom c
 theorem Holds.strand (H : Holds c env ms j p A t) (reach : Reaches c env (Machine.start c) (ms t)) {a : ActId}
     (below : BegunFrom c env ms p A a) {st : Strand P} (mem : st ∈ (ms t).strands) {q : Place}
     (near : LocalTo [(ms t).store] a st.redirect q) : Reached c env ms j p A (st.reached q) := by
-  rcases reached_or_copy reach mem q with e | copy
+  rcases reached_or_member reach mem q with e | copy
   · rw [e]
-    exact H.near below (redirects_copies reach st mem) near
+    exact H.near below (redirects_members reach st mem) near
   · exact fun _ _ _ => .inr (.inl copy)
 
 theorem holds_first (run : RunTo c env ms p) {z : StrandId} {st : Strand P} {g : Frame P}
@@ -251,7 +293,7 @@ theorem Holds.step (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p)
   · rw [same] at found
     exact H b i h below found q hq
   have mem : x ∈ (ms t).strands := List.mem_of_find?_eq_some look
-  have redirects := redirects_copies reach x mem
+  have redirects := redirects_members reach x mem
   obtain ⟨feeds, _⟩ := more (given_at run stay lt step look)
   rcases feeds _ _ found (fun e => by rw [e] at hq; cases hq) with
     was | ⟨a, ks, L, b', i', top, idle, eq, own, named⟩
@@ -263,11 +305,10 @@ theorem Holds.step (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p)
     rcases named with all | ⟨z, d, k, near, root, held⟩
     · exact H.near mine redirects (all q hq)
     · rw [root] at held
-      rcases H.near mine redirects near d k root with under | ⟨d', n, copy⟩ | lent
+      rcases H.near mine redirects near d k root with under | copy | lent
       · exact H d k h under held q hq
       · rw [root] at copy
-        rw [copy] at held
-        rw [copies t d' n h lt held] at hq
+        rw [copies t _ h lt copy held] at hq
         cases hq
       · obtain ⟨key, via⟩ := lent
         exact fun _ _ _ => .inr (.inr ⟨key, .through via root after lt held hq (ov_covers_refl q)⟩)
@@ -456,10 +497,11 @@ theorem destination {b : ActId} (below : BegunFrom c env ms p A b) :
       rw [← same] at begins₁ mine
       exact ih begins₁ kp mine
 
-/-- **An access made under `A` is at a reached place, or at a destination of
-`A`'s own results.** -/
+/-- **An access made under `A` is at a reached place, at a copy of a cell, or
+at a destination of `A`'s own results.** -/
 theorem access (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} (made : MadeAt ms t n s x a)
-    (below : BegunFrom c env ms p A x) : Reached c env ms j p A a.place ∨ InResult (ms (j + 1)) A a.place := by
+    (below : BegunFrom c env ms p A x) : Reached c env ms j p A a.place ∨
+      CopyRoot a.place.root ∨ InResult (ms (j + 1)) A a.place := by
   have le := Nat.le_of_lt lt
   have reach := S.run.started le
   obtain ⟨src, step⟩ := S.run.2 t lt
@@ -487,7 +529,7 @@ theorem access (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} (m
     have running : RunningFrame c env (ms t) s y f :=
       ⟨reach, LateSteps.goingBefore step, look, ran.owes, ran.mode, fs, ran.frames⟩
     have under : BegunFrom c env ms p A f.act := same ▸ below
-    exact .inl (H.near under (redirects_copies reach y hy) (row_local S.run S.stay lt running mine ran.row a.place
+    exact .inl (H.near under (redirects_members reach y hy) (row_local S.run S.stay lt running mine ran.row a.place
       (List.mem_append_left _ (accesses_places (List.mem_of_getElem? here)))))
   | @control f fs store evs ctl ran by_ _ =>
     have same := Option.some.inj (act.symm.trans (actor_head ran.owes ran.frames))
@@ -505,7 +547,7 @@ theorem access (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} (m
       obtain ⟨k, s₁, st₁, g₁, kp, begins₁⟩ := origin first S.before under
       have kt := begun_before S.run le (running_allocated running) begins₁ kp
       have res := K.dests f (running_mem running).2 q mem k s₁ st₁ g₁ kt begins₁
-      exact (S.destination under begins₁ kp res).imp id fun own => ⟨_, own, ov_covers_refl _⟩
+      exact (S.destination under begins₁ kp res).imp id fun own => .inr ⟨_, own, ov_covers_refl _⟩
     | discarded vs ret =>
       refine .inl fun d i root => .inl ?_
       have eq : Root.binding f.act "%spawn-result" = .binding d i := root
@@ -530,7 +572,7 @@ theorem access (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} (m
     | given owes =>
       obtain ⟨b, is, h⟩ := K.owed _ (by rw [owes]; exact List.mem_cons_self)
       exact .inl (owned is h)
-    | copied b i _ owes mode _ _ => exact .inl fun _ _ _ => .inr (.inl ⟨b, i, rfl⟩)
+    | copied b i _ owes mode _ _ => exact .inr (.inl ⟨b, i, rfl⟩)
     | @reduced ids cells next cl _ owes mode mem here allowed =>
       obtain ⟨f, rest, frames, each⟩ := cells_named S.run t le y hy ids cells next mode
       obtain ⟨cell, hc, over⟩ := part_covered mem
@@ -555,7 +597,7 @@ theorem access (lt : t < p) {n : Nat} {s : StrandId} {x : ActId} {a : Access} (m
         a mem
       rw [Lineage.reachRedirect] at near
       have under : BegunFrom c env ms p A f.act := same.symm ▸ below
-      exact .inl (H.near under (redirects_copies reach y hy) near)
+      exact .inl (H.near under (redirects_members reach y hy) near)
     | @resumed k dest targets next v owes mode allowed =>
       obtain ⟨f, rest, frames, each⟩ := K.hosts k dest targets next (some v) mode
       exact .inl (waited owes frames (each dest List.mem_cons_self))

@@ -419,7 +419,9 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
         ⟨⟨inputs, run, laid,
             s.paths, s.written, CallProof.WrapperOperands.inputs callee run inputs.refs
               ((b.reads ms p run endpoint before last cut).operands s.whole callee run tokens
-                (s.stays (fun m reach => (all m reach).order.1) run)),
+                (s.stays (fun m reach => (all m reach).order.1) run) fun pos =>
+                  siteCode_copiesUnnamedIn (c := i.code) s.names sites.plain
+                    (s.stays (fun m reach => (all m reach).order.1) run pos)),
             fun t lt => CallProof.HandBackSource.of_separation
               (CallProof.HandBackSources.of_members (owners t lt)) inputs.refs lt (separate t lt)⟩,
           b.states ms p run endpoint before last cut,

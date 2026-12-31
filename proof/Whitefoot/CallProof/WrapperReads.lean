@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.CallProof.GivenNames
-public import Whitefoot.CallProof.InputReach
+public import Whitefoot.CallProof.CopyValues
 
 /-! # The operands of installed members, from the names their launch gave
 
@@ -27,7 +27,8 @@ variable {T K : Type} [DecidableEq T] {prog : Prog T K} {c : Started SiteCode} {
 /-- What the steps and the source reading still owe of the accesses that
 installed members make outside themselves.
 
-- `copies`: no member's copy of a cell holds a reference.
+- `copies`: no row stores a reference at a member's copy of a cell. The machine
+  stores none there either, so no copy ever holds one (`InputReach.holdNone`).
 - `states`: an access in the state of an object that the member was passed lies
   under a place the member borrowed as it began. `RowsStayLocalIn` says this of
   one step only for places at bindings, so the execution gives nothing here.
@@ -35,7 +36,7 @@ installed members make outside themselves.
   contributes it to the row of the function that launched the member. -/
 structure WrapperReads (prog : Prog T K) (c : Started SiteCode) (env : Env)
     (r : Realization T SourcePt) (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
-  copies : InputReach.CopiesHoldNone ms p
+  copies : InputReach.RowsSpareCopies c env (ms p)
   states : ∀ t n s x a j z st g y o, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
     BeginsAt c env (ms j) z st g (ms (j + 1)) (y, 0) → j < p → BegunFrom c env ms p (y, 0) x →
     PassedTo c env r ms p (y, 0) t a.place → ¬ FunctionAt c env ms p (y, 0) → a.place.root = .state o →
@@ -64,7 +65,8 @@ give each part that does not rest on how the source reads a reference. -/
 theorem WrapperReads.operands {ty : SourceTyping} (reads : WrapperReads prog c env r ms p)
     (whole : NamesWhole c.code r) (callee : CalleeRows.Inputs c ty) (run : RunTo c env ms p)
     (tokens : ∀ f ∈ c.code.base.source.fns, FnNamesOf Unplaced f)
-    (stay : 0 < p → RowsStayLocalIn c env (ms p)) : WrapperOperands prog c env r ms p := by
+    (stay : 0 < p → RowsStayLocalIn c env (ms p)) (names : 0 < p → CopiesUnnamedIn c env (ms p)) :
+    WrapperOperands prog c env r ms p := by
   intro t n s x a j z st g A lt made named ordinary begins jp below passed wrapper
   refine ⟨?_, reads.parents t n s x a j z st g A lt made named ordinary begins jp below passed wrapper⟩
   rintro entries cells next y i entry at_ index rfl
@@ -82,19 +84,22 @@ theorem WrapperReads.operands {ty : SourceTyping} (reads : WrapperReads prog c e
     obtain ⟨e, le, first⟩ := WrapperInput.readyAt run begins jp lt made below
     exact Nat.lt_of_lt_of_le first.after (Nat.le_succ_of_le le)
   have upto : t + 1 ≤ p := lt
+  have pos : 0 < p := Nat.zero_lt_of_lt lt
+  have copies := InputReach.holdNone run (names pos) (stay pos) reads.copies
   have S : InputReach.Setting c env ms j (t + 1) (y, 0) :=
-    ⟨run.before upto, InputReach.stay_before (stay (Nat.zero_lt_of_lt lt)) (run.reaches upto (Nat.le_refl p)),
-      ⟨_, _, _, begins⟩, after, fun u b i h early => reads.copies u b i h (Nat.lt_of_lt_of_le early upto)⟩
+    ⟨run.before upto, InputReach.stay_before (stay pos) (run.reaches upto (Nat.le_refl p)),
+      ⟨_, _, _, begins⟩, after, fun u R h early => copies u R h (Nat.lt_of_lt_of_le early upto)⟩
   have under : BegunFrom c env ms (t + 1) (y, 0) x := by
     obtain ⟨u, look, act⟩ := made.actor
     refine begun_at run upto below ?_
     exact allocated_along (run.started (Nat.le_of_lt lt)) (run.reaches (Nat.le_succ t) upto)
       (actor_allocated (run.started (Nat.le_of_lt lt)) (List.mem_of_find?_eq_some look) act)
-  rcases S.access (Nat.lt_succ_self t) made under with reached | result
+  rcases S.access (Nat.lt_succ_self t) made under with reached | copy | result
   · rcases reached d name root with own | copy | lent
     · exact (passed.not_own root (own.mono upto)).elim
-    · exact (passed.1 copy).elim
+    · exact (passed.1 copy.root).elim
     · exact lent
+  · exact (passed.1 copy).elim
   · exact (launched_noResult run jp begins at_.1 result).elim
 
 #print axioms launched_noResult
