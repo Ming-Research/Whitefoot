@@ -1913,7 +1913,7 @@ private theorem rowState (ok : ValidAny o r m) (s : StrandId) (store : Store) (e
       store, trace := m.trace ++ (events s (m.originOf s) w evs).toArray
       endedBindings := (m.noteBindings (w.kinds evs)).endedBindings
       memberWindows := (m.noteBindings (w.kinds evs)).memberWindows } := by
-    simp [b, Machine.emit, Machine.noteBindings, ok.records, events, Function.comp_def,
+    simp [b, Machine.emit, Machine.noteBindings, ok.records, events,
       Machine.originOf, Machine.strand?]
   have valid : ValidAny o r b := by
     rw [shape]
@@ -2109,7 +2109,7 @@ private theorem launchLife [Code C P] {_c : C} {env : Env} {t : Strand P} {f : F
     (move : applyControl env (m.afterRow t.id store evs) {t with steps := t.steps + 1}
       f fs (.overlap entries cells next) accs eff = .next n e) :
     life n o = life m o ∧ (n.counts o.1).creations = (m.counts o.1).creations := by
-  obtain ⟨valid, live, _, count, _, _, _⟩ := rowState ok t.id store evs ⟨none, []⟩
+  obtain ⟨valid, live, _, count, _, _, _⟩ := rowState ok t.id store evs ⟨none, [], none⟩
   change life (m.afterRow t.id store evs) o = life m o at live
   have good := ok.threads t (List.mem_of_find?_eq_some lookup)
   have thread : Thread r (life (m.afterRow t.id store evs) o) {t with steps := t.steps + 1} := by

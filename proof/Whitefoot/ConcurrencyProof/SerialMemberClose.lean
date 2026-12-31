@@ -138,7 +138,7 @@ theorem member_lowers (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
           m₁.store varied₁.store)
     (freed : ∀ r, n.Frees x r → m₁.store.root? r = n₁.store.root? r ∧ ∀ q ∈ os, ¬ q.region r)
     (starter : m₁.strand? o.site.starter.id = some y')
-    (bare : MemberAdvance o later x x' y y')
+    (bare : LevelAdvance o later x x' y y')
     (others : ∀ s, s ≠ o.site.starter.id → m₁.strand? s = m.strand? s) :
     ¬ AfterIncomplete m (m.originOf (StepSource.under L n (.strand x.id)).concerns) ∧
       ∃ m', stepAt c (env.below L) m (StepSource.under L n (.strand x.id)) = some m' ∧

@@ -573,14 +573,18 @@ private def starterTake (overlap : Bool) : Option (Bool × Bool) := do
 #guard starterTake false == some (true, false)
 #guard starterTake true == some (true, false)
 
+private def need {α : Type} (why : String) : Option α → Except String α
+  | some x => .ok x
+  | none => .error why
+
 /-- A starter already owes the outer caller a change to "prior". Inside
 the member a helper takes from "w". In order both changes occupy the same
 strand until the helper returns. With overlap the member has its own list. -/
-private def nestedMember (overlap : Bool) : Option Bool := do
+private def nestedMember (overlap : Bool) : Except String Bool := do
   let prior := here "prior"
   let w := here "w"
   let env : Env := { overlap := fun _ _ => overlap }
-  let c ← LinkedCode.ofInstances (Inventory.of []) {} 0
+  let c ← need "link" <| LinkedCode.ofInstances (Inventory.of []) {} 0
       [{ id := "take", name := "take_back", types := [slotsTy 2, u8] }] fun ds i act =>
     let dest := Place.binding act "result"
     match ds, i with
@@ -595,39 +599,40 @@ private def nestedMember (overlap : Bool) : Option Bool := do
     | _, 5 => returned dest
     | _, 8 => returned (here "done")
     | _, _ => .finish (.ret [.unit])
-  let wrapper ← stepBy c env (Machine.start c) []
-  let taking ← stepBy c env wrapper []
-  let ready ← stepBy c env taking []
-  let starter ← ready.strand? []
-  guard (starter.windows == [(([], 0), [⟨prior, 0, 0, 2⟩])])
-  let launched ← stepBy c env ready []
+  let wrapper ← need "wrapper" (stepBy c env (Machine.start c) [])
+  let taking ← need "taking" (stepBy c env wrapper [])
+  let ready ← need "ready" (stepBy c env taking [])
+  let starter ← need "starter" (ready.strand? [])
+  unless (starter.windows == [(([], 0), [⟨prior, 0, 0, 2⟩])]) do throw "guard 1"
+  let launched ← need "launched" (stepBy c env ready [])
   let strand : StrandId := if overlap then [0] else []
   let member : ActId := ([0], 0)
   let target := if overlap then copyPlace member 0 else w
   let inherited := if overlap then [] else starter.windows
-  let helper ← stepBy c env launched strand
-  let entered ← stepBy c env helper strand
-  let cut ← stepBy c env entered strand
-  let inside ← cut.strand? strand
-  guard (inside.windows == (member, [⟨target, 1, 0, 2⟩]) :: inherited)
-  let back ← stepBy c env cut strand
-  let reduced ← stepBy c env cut.dropTrace strand
-  guard (back.dropTrace.sameKeyB reduced.dropTrace)
-  guard (back.trace.toList.drop cut.trace.size == reduced.trace.toList.drop cut.dropTrace.trace.size)
-  let resumed ← back.strand? strand
-  guard (resumed.windows == inherited && back.store.get? (Place.binding member "result") == own (byte 2))
-  let [first, second, delivered] := boundaries back.trace | none
-  guard (first.caller == ([], 1) && first.operands == [prior] && second.caller == ([0], 1) &&
+  let helper ← need "helper" (stepBy c env launched strand)
+  let entered ← need "entered" (stepBy c env helper strand)
+  let cut ← need "cut" (stepBy c env entered strand)
+  let inside ← need "inside" (cut.strand? strand)
+  unless (inside.windows == (member, [⟨target, 1, 0, 2⟩]) :: inherited) do throw "guard 2"
+  let back ← need "back" (stepBy c env cut strand)
+  let reduced ← need "reduced" (stepBy c env cut.dropTrace strand)
+  unless (back.dropTrace.sameKeyB reduced.dropTrace) do throw "guard 3"
+  unless (back.trace.toList.drop cut.trace.size == reduced.trace.toList.drop cut.dropTrace.trace.size) do throw "guard 4"
+  let resumed ← need "resumed" (back.strand? strand)
+  unless (resumed.windows == inherited && back.store.get? (Place.binding member "result") == own (byte 2)) do throw "guard 5"
+  let [first, second, delivered] := boundaries back.trace | throw "boundaries"
+  unless (first.caller == ([], 1) && first.operands == [prior] && second.caller == ([0], 1) &&
     second.operands == [target] && delivered.caller == member && delivered.operation.isNone &&
-    delivered.changes == [⟨target, 1, 0, 2⟩])
+    delivered.changes == [⟨target, 1, 0, 2⟩]) do throw "guard 6"
   -- A redirected private copy is never a debt of the outer caller.
-  guard (back.memberWindows == if overlap then [] else [(([], 0), w)])
-  let finished ← stepBy c env back strand
-  let outer ← finished.strand? []
+  unless (back.memberWindows == if overlap then [] else [(([], 0), w)]) do throw "guard 7"
+  let finished ← need "finished" (stepBy c env back strand)
+  let outer ← need "outer" (finished.strand? [])
   return outer.windows == starter.windows && boundaries finished.trace == boundaries back.trace
 
-#guard nestedMember false == some true
-#guard nestedMember true == some true
+#eval nestedMember true
+#guard (nestedMember false).toOption == some true
+#guard (nestedMember true).toOption == some true
 
 /-- A generic machine control, independent of the source restriction to
 self-tail transfers. A helper shortens one window and transfers its result destination

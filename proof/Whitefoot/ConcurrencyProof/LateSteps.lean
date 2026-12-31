@@ -565,20 +565,18 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
         | true =>
           exact (neverWaits all reach x'.id
             ⟨going, x', f, fs, store, evs, ctl, look, mem, active, hm, hp, frames, row, waits⟩).elim
-      have first : ReplaySides.Adds (Writes u x' x'.id) u (u.afterRow x'.id store evs) := by
-        unfold Machine.afterRow
+      generalize rowStamp _ _ _ _ _ _ _ = stamp at control
+      generalize windowBoundary _ _ _ _ _ _ _ = boundary at control
+      have first : ReplaySides.Adds (Writes u x' x'.id) u (u.afterStampedRow x'.id store evs stamp) := by
+        rw [Machine.afterStampedRow_eq]
         refine ReplaySides.Adds.claims (ReplaySides.Adds.emit
           (ReplaySides.Adds.store (ReplaySides.Adds.refl u) store) ?_) _
         intro k hk
-        obtain ⟨re, hre, rfl⟩ := List.mem_map.mp hk
-        cases re with
-        | access a value =>
-          have inRow : a ∈ RowEvent.accesses evs := List.mem_filterMap.mpr ⟨_, hre, rfl⟩
-          have ok := ChildWalk.rowGoodFrom _ row (fun _ hb => by simp [RowEvent.accesses] at hb) a inRow
-          intro a' o e _ root
-          cases e
-          exact .inl (ok.2 o root)
-        | refBind r ts base => exact silent _ fun a ke => by cases ke
+        intro a' o e _ root
+        subst e
+        obtain ⟨a, inRow, rfl⟩ := stamp.mem.mp hk
+        have ok := ChildWalk.rowGoodFrom _ row (fun _ hb => by simp [RowEvent.accesses] at hb) a inRow
+        exact .inl (ok.2 o root)
       have origin : u.originOf x'.id = f.origin := by
         rw [ChildWrites.found_origin look]
         simp [Strand.origin, frames]
@@ -587,7 +585,7 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
         simp only [applyControl] at control
         split at control
         · rename_i n pend done
-          have done' : completeStatement (u.afterRow x'.id store evs) x'.id [] = .ok (n, pend) := by
+          have done' : completeStatement (u.afterStampedRow x'.id store evs stamp) x'.id [] = .ok (n, pend) := by
             rw [← empty]
             exact done
           simp only [completeStatement, Except.ok.injEq, Prod.mk.injEq] at done'
@@ -615,10 +613,11 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
               have alone' : x'.member = false := alone
               rw [mem] at alone'
               cases alone'
-        · rcases ChildEvents.controlOwes (st := { x' with steps := x'.steps + 1 }) calm notEnd hp
+        · rcases ChildEvents.controlOwes
+              (st := windowStrand { x' with steps := x'.steps + 1 } fs ctl boundary) calm notEnd hp
               control y found with old | new
           · have old' : u.strand? x'.id = some y :=
-              (ChildWrites.strand?_of (Machine.afterRow_strands _ _ _ _) _).symm.trans old
+              (ChildWrites.strand?_of (ReplaySteps.stamped_strands _ _ _ _ _) _).symm.trans old
             obtain rfl := Option.some.inj (old'.symm.trans look)
             rw [hp] at hq
             cases hq

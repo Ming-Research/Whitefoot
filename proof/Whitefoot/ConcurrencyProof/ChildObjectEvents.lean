@@ -156,9 +156,10 @@ theorem appended_at {l r : List Event} {n : Nat} (hn : l.length = n) {ev : Event
     have h2 : es[j]? = some e := by simpa using seen
     exact ⟨by omega, List.mem_of_getElem? h2⟩
 
-theorem afterRow_events (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent) :
-    Adds (fun k => k ∈ evs.map RowEvent.toEvKind) x (x.afterRow s store evs) := by
-  unfold Machine.afterRow
+theorem afterRow_events (x : Machine P) (s : StrandId) (store : Store) (evs : List RowEvent)
+    (stamp : WindowStamp) :
+    Adds (fun k => k ∈ stamp.kinds evs) x (x.afterStampedRow s store evs stamp) := by
+  rw [Machine.afterStampedRow_eq]
   refine Adds.claims (Adds.emit (Adds.store (Adds.refl x) store) ?_) _
   intro k hk
   exact hk
@@ -238,38 +239,35 @@ theorem stepClass {z : StrandId} {env env' : Env} {x x' : Machine P} (valid : La
     · obtain ⟨es, tr, each⟩ := adds
       exact Or.inl (finish tr fun e he => Fine.of_nonAcc (each e he))
   · obtain ⟨f, fs, store, evs, ctl, frames, row, control⟩ := rowSplit (c := c) raw
+    generalize rowStamp _ _ _ _ _ _ _ = stamp at control
+    generalize windowBoundary _ _ _ _ _ _ _ = boundary at control
     obtain ⟨calm, src, words, notEnd⟩ :=
       rows t f fs store evs ctl found (mode t found) hp frames row
     have hz : t.id <+: f.origin :=
       ((valid.strands t tmem).2 f (by rw [frames]; exact List.mem_cons_self)).2
-    have first := afterRow_events x t.id store evs
+    have first := afterRow_events x t.id store evs stamp
     have second := controlFine (z := t.id) hz calm notEnd control
-    have both : Adds (fun k => k ∈ evs.map RowEvent.toEvKind ∨ Fine t.id k) x u :=
+    have both : Adds (fun k => k ∈ stamp.kinds evs ∨ Fine t.id k) x u :=
       (first.mono (fun k hk => .inl hk)).trans (second.mono (fun k hk => .inr hk))
     obtain ⟨es, tr, each⟩ := both
     rcases traceAt tr seen with ⟨lt, _⟩ | ⟨ge, mem⟩
     · omega
     · rcases each e mem with hrow | hfine
-      · have mem' : a ∈ RowEvent.accesses evs := by
-          obtain ⟨re, hre, hk⟩ := List.mem_map.mp hrow
-          cases re with
-          | access a' v =>
-            have eqa : a' = a := EvKind.access.inj (hk.trans kind)
-            subst eqa
-            exact List.mem_filterMap.mpr ⟨_, hre, rfl⟩
-          | refBind r ts b =>
-            have := hk.trans kind
-            cases this
+      · rw [kind] at hrow
+        obtain ⟨raw', mem', eqa⟩ := stamp.mem.mp hrow
+        clear kind
+        subst eqa
+        change raw'.place.root = Root.frozen o ∨ raw'.place.root = Root.word o at hroot
         have tame := execRow_tame (r := t.reach) (Code.rowAt c f.point f.act) row
-          (acc := []) (fun a h => by simp [RowEvent.accesses] at h) a mem' o
+          (acc := []) (fun a h => by simp [RowEvent.accesses] at h) raw' mem' o
         rcases hroot with rf | rw'
         · refine Or.inr (Or.inl ⟨tame.1 rf, rf, ?_⟩)
           exact handleLive src.2.2.1 mem' rf
-        · have hsh : a.shared = true := by
+        · have hsh : raw'.shared = true := by
             unfold Access.shared
             rw [rw']
             rcases tame.2 rw' with h | h <;> simp [h]
-          have priv := words a mem' hsh
+          have priv := words raw' mem' hsh
           obtain ⟨o', hr, hp'⟩ := privateWord_prefix priv
           rw [rw'] at hr
           cases hr

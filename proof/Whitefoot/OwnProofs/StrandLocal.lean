@@ -623,7 +623,7 @@ theorem invApart_of_apart {Z : Root → Prop} {e : Event} (he : EvApart Z e) {ev
       exact hz (by rw [hak]; decide)
     · rename_i hak
       cases hev
-      split <;> exact hz (by rw [hak]; decide)
+      split <;> split <;> exact hz (by rw [hak]; decide)
     · simp at hev
   · rename_i rs hk
     cases hev

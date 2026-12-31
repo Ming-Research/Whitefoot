@@ -3,6 +3,7 @@ module
 public import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
 public import Whitefoot.OwnProofs.Handles
 public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.StampedRow
 
 /-! # Ordinary accesses within a step
 
@@ -478,6 +479,25 @@ theorem row {f : Frame P} {s : Store} {es : List RowEvent} {ctl : Control P} {r 
   intro k hk
   have checked := checks k hk
   cases k <;> try trivial
+  exact ⟨checked.1, fun write => .inl ⟨(checked.2 write).1, .inl (checked.2 write).2⟩⟩
+
+/-- Attribution keeps the kind and the place of every access, and a
+boundary record is no access. -/
+theorem stampedRow {f : Frame P} {s : Store} {es : List RowEvent} {ctl : Control P} {r : Row P}
+    (w : WindowStamp) (refs : Refs m u.store) (loc : RowLocal m st f es ctl)
+    (exec : execRow st.reach r u.store [] = .ok s es ctl) :
+    Built m u st (u.afterStampedRow st.id s es w) := by
+  obtain ⟨after, same, checks⟩ := loc.run (u := u) refs exec
+  rw [Machine.afterStampedRow_eq]
+  apply claims
+  apply ((initial (st := st) refs).store after same).emit
+  intro k hk
+  cases k <;> try trivial
+  rename_i a
+  obtain ⟨raw, mem, rfl⟩ := w.mem.mp hk
+  obtain ⟨e, he, eq⟩ := List.mem_filterMap.mp mem
+  cases e <;> cases eq
+  have checked := checks (.access raw) (List.mem_map.mpr ⟨_, he, rfl⟩)
   exact ⟨checked.1, fun write => .inl ⟨(checked.2 write).1, .inl (checked.2 write).2⟩⟩
 
 theorem write (h : Built m u st v new) {p : Place} {val : Held}

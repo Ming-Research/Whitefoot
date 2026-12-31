@@ -330,10 +330,13 @@ theorem Current.running (cur : Current m u a)
       exact cur.ok.resultTo
 
 theorem Current.resumeRun (cur : Current m u a)
-    {fs : List (Frame P)} {ps : List Pending} (stack : Stack m v a.id fs)
+    {fs : List (Frame P)} {ps : List Pending} {wins : List (ActId × List WindowExtent)}
+    (stack : Stack m v a.id fs)
     (owed : ∀ p ∈ ps,
-      Owed m v { a with frames := fs, mode := .run, pending := ps, steps := a.steps + 1 } p) :
-    Resume m u a v { a with frames := fs, mode := .run, pending := ps, steps := a.steps + 1 } :=
+      Owed m v { a with
+        frames := fs, mode := .run, pending := ps, steps := a.steps + 1, windows := wins } p) :
+    Resume m u a v { a with
+      frames := fs, mode := .run, pending := ps, steps := a.steps + 1, windows := wins } :=
   cur.running stack rfl rfl rfl rfl rfl rfl cur.ok.result owed
     (fun d hd o ha hb => cur.state.exclusive _ cur.mem d hd o ha hb)
 

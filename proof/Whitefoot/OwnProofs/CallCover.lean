@@ -862,12 +862,15 @@ theorem call_machine {R : SeqRun C P Ty} {m₀ m₁ : Machine P} {s : StrandId} 
       f₁.act = (g₀.origin, (m₀.counts g₀.origin).acts) ∧ m₁.strands = Strands.setL m₀.strands st₁ := by
   obtain ⟨callers, m'', e, hfr, rfl, hac⟩ := call_applied hrun hres hstep
   have hs : m₀.strand? s = some st₀ := hrun.2.2.1
-  have hstrands : (m₀.afterRow s store₀ evs₀).strands = m₀.strands := by
-    simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands]
-  have hstore : (m₀.afterRow s store₀ evs₀).store = store₀ := by
-    simp only [Machine.afterRow, Machine.noteClaims_store, Machine.emit_store]
+  have hstrands : (m₀.afterStampedRow s store₀ evs₀
+      (rowStamp R.code m₀ store₀ st₀ g₀ callers (.call entry args dests resume))).strands = m₀.strands := by
+    simp only [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]
+  have hstore : (m₀.afterStampedRow s store₀ evs₀
+      (rowStamp R.code m₀ store₀ st₀ g₀ callers (.call entry args dests resume))).store = store₀ := by
+    simp only [Machine.afterStampedRow_eq, Machine.noteClaims_store, Machine.emit_store]
   have h₁ : (commit m'' e).strand? s = some { st₀ with steps := st₀.steps + 1, frames :=
-      { point := entry, act := (g₀.origin, ((m₀.afterRow s store₀ evs₀).counts g₀.origin).acts),
+      { point := entry, act := (g₀.origin, ((m₀.afterStampedRow s store₀ evs₀
+      (rowStamp R.code m₀ store₀ st₀ g₀ callers (.call entry args dests resume))).counts g₀.origin).acts),
         dests := dests, origin := g₀.origin } :: { g₀ with point := resume } :: callers } := by
     show Strands.strandAt m''.strands s = _
     rw [Strands.call_strands hac, hstrands]
@@ -876,10 +879,10 @@ theorem call_machine {R : SeqRun C P Ty} {m₀ m₁ : Machine P} {s : StrandId} 
   · simp [hfr]
   · show m''.store = _
     simp only [call_store hac, hstore]
-  · simp only [Machine.afterRow, Strands.noteClaims_counts, StepWalk.counts_emit]
+  · simp only [Machine.afterStampedRow_eq, Strands.noteClaims_counts, StepWalk.counts_emit]
     rfl
   · show m''.strands = _
-    rw [Strands.call_strands hac, hstrands]
+    exact (Strands.call_strands hac).trans (congrArg (fun x => Strands.setL x _) hstrands)
 
 /-- The places each `writes` entry of the callee selects in the machine the
 call step leaves are the places one of the call's written paths selects in

@@ -368,7 +368,8 @@ private theorem windowReceiver {C : Type} [Code C P] {c : C} {before after : Sto
     | some desc =>
       obtain ⟨op, operands, direct⟩ := desc
       cases ctl <;> simp [windowBoundary, same, guard, entry] at recorded <;> subst b <;> rfl
-  · cases ctl <;> simp [windowBoundary, same, guard] at recorded
+  · cases ctl <;> simp [windowBoundary, same, guard] at recorded <;>
+      (change none = some b at recorded; cases recorded)
 
 theorem WaitingWindow.pop {a : ActId} {f g : Frame P} {gs : List (Frame P)}
     (waiting : WaitingWindow a (f :: g :: gs)) (gone : f.origin = g.origin → a ≠ g.act) :
@@ -481,7 +482,7 @@ theorem waitingWindowEffect {C : Type} [Code C P] {z : StrandId} (c : C)
       obtain ⟨rfl, tail⟩ := List.cons.inj stack
       cases hs with
       | nil =>
-        rw [List.nil_append] at tail
+        change rest = p :: ps at tail
         exact (apart p (by rw [tail]; exact List.mem_cons_self) (joined ▸ under)).elim
       | cons q qs =>
         have eq : q = p := (List.cons.inj tail).1

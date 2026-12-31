@@ -428,7 +428,7 @@ def MemberRunsExtend : Prop :=
 /-- A continuing member leaves the starter with exactly the new stack and
 queue. The window list is the lower execution's own list, with the original
 entries preserved and the local entries justified by waiting frames. -/
-structure MemberAdvance (o : LevelSite P) (later : List (Strand P)) (x x' y y' : Strand P) : Prop where
+structure LevelAdvance (o : LevelSite P) (later : List (Strand P)) (x x' y y' : Strand P) : Prop where
   shape : y'.bare = ({ y with
     frames := x'.frames ++ later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames
     pending := x'.pending.map (Pending.onStack o.site x.id)
@@ -459,7 +459,7 @@ def MemberLevelRebuilt : Prop :=
       m'.store varied₁.store →
     (∀ r, n.Frees x r → m'.store.root? r = n'.store.root? r ∧ ∀ q ∈ os, ¬ q.region r) →
     m'.strand? o.site.starter.id = some y' →
-    MemberAdvance o later x x' y y' →
+    LevelAdvance o later x x' y y' →
     (∀ s, s ≠ o.site.starter.id → m'.strand? s = m.strand? s) →
     (∀ z, z ∈ m'.members ↔
       z ∈ n'.members.map fun (w, k) => (w, { k with taken := k.taken && k.origin.length != L })) →

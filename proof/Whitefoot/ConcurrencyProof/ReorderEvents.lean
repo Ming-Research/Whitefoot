@@ -122,17 +122,25 @@ theorem unlisted {y : StrandId} {es : List Effect} {accs : List Access} (t : Tal
   have none : Effect.host ∉ effectsOf e.kind := fun h => no (eq ▸ List.mem_flatMap.mpr ⟨e, he, h⟩)
   cases k : e.kind <;> simp [EvKind.hostAccesses, effectsOf, k] at ha none
 
+/-- A host call is no boundary of an application. -/
+theorem rowStamp_host (m : Machine P) (store : Store) (st : Strand P) (f : Frame P) (fs : List (Frame P))
+    (fn : HostFn) (args : List Owned) (waits : Bool) (dest : Place) (writes : List Place) (next : P) :
+    rowStamp c m store st f fs (.host fn args waits dest writes next) = ⟨none, [], none⟩ := rfl
+
+/-- Only a host call's event lists the accesses of its row. -/
 theorem controlLists {st : Strand P} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
-    {accs : List Access} {eff es : List Effect} (hr : m.record = true)
-    (ok : applyControl env m st f callers ctl accs eff = .next n es) (no : Effect.host ∉ eff) :
-    ReplaySides.Adds (Lists accs) m n := by
+    {accs lists : List Access} {eff es : List Effect} (hr : m.record = true)
+    (ok : applyControl env m st f callers ctl accs eff = .next n es) (no : Effect.host ∉ eff)
+    (host : ∀ fn args waits dest writes next, ctl = .host fn args waits dest writes next → lists = accs) :
+    ReplaySides.Adds (Lists lists) m n := by
   by_cases h : Effect.host ∈ es
-  · have quiet : ∀ {ks : List EvKind}, (∀ k ∈ ks, k.hostAccesses = []) → ∀ k ∈ ks, Lists accs k := by
+  · have quiet : ∀ {ks : List EvKind}, (∀ k ∈ ks, k.hostAccesses = []) → ∀ k ∈ ks, Lists lists k := by
       intro ks all k hk a ha
       rw [all k hk] at ha
       cases ha
     cases ctl
     case host fn args waits dest writes next =>
+      obtain rfl := host fn args waits dest writes next rfl
       simp only [applyControl] at ok
       split at ok
       · split at ok
@@ -229,9 +237,23 @@ theorem listed (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
       | run =>
         rw [stepStrand_row going look active room hp hm] at raw
         obtain ⟨f, fs, store, evs, ctl, frames, row, control⟩ := ChildEvents.rowSplit raw
-        have start := rowTally hr store x.id evs
+        by_cases call : ∃ fn args waits dest writes next, ctl = .host fn args waits dest writes next
+        case neg =>
+          rw [Machine.afterStampedRow_eq] at control
+          have start := rowTally hr store x.id evs (rowStamp c m store { x with steps := x.steps + 1 } f fs ctl)
+          have rest := controlLists (lists := []) (start.record.trans hr) control (by simp)
+            fun _ _ _ _ _ _ is => absurd ⟨_, _, _, _, _, _, is⟩ call
+          exact none (((unlisted start (by simp)).trans rest).same rfl)
+        obtain ⟨fn, args, waits, dest, writes, next, rfl⟩ := call
+        rw [rowStamp_host] at control
+        have start : Tally x.id m (m.afterRow x.id store evs)
+            (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
+          have made := rowTally hr store x.id evs ⟨none, [], none⟩
+          rw [WindowStamp.kinds_none] at made
+          exact made
         have rec' : (m.afterRow x.id store evs).record = true := start.record.trans hr
-        obtain ⟨new, tr, each⟩ := controlLists rec' control (by simp)
+        obtain ⟨new, tr, each⟩ := controlLists (m := m.afterRow x.id store evs) rec' control (by simp)
+          fun _ _ _ _ _ _ _ => rfl
         obtain ⟨first, tr', eq⟩ : ∃ first, (m.afterRow x.id store evs).trace.toList = m.trace.toList ++ first ∧
             ∀ a ∈ RowEvent.accesses evs, ∃ e' ∈ first, e'.kind = .access a := by
           refine ⟨FrameStep.emitted ({ m with store := store } : Machine P) x.id (evs.map RowEvent.toEvKind), ?_, ?_⟩
