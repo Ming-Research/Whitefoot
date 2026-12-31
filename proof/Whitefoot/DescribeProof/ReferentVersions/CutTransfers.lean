@@ -222,12 +222,16 @@ theorem AgreesAt.header_cut (agree : AgreesAt t e h (some incoming))
 
 variable {y : Path}
 
-private theorem same_shape {x z : Owned} (same : SameParts x z) : z.shape = x.shape := by
+private theorem same_shape {x z : Owned} (same : SameParts x z)
+    (heap : z.heap? = x.heap?) : z.shape = x.shape := by
   cases same with
-  | agg _ _ _ _ len => simp only [Owned.shape, len]
+  | agg _ _ _ _ _ len =>
+    simp only [Owned.heap?, Option.some.injEq] at heap
+    simp only [Owned.shape, len, heap]
   | keyed => rfl
 
-private theorem mixed_shape {o x z : Option Owned} (mix : OMix o x z) :
+private theorem mixed_shape {o x z : Option Owned} (mix : OMix o x z)
+    (heap : o.map Owned.heap? = x.map Owned.heap?) :
     z.map Owned.shape = o.map Owned.shape ∨ z.map Owned.shape = x.map Owned.shape := by
   rcases mix with rfl | rfl | ⟨_, _, _, rfl, rfl, rfl, mix⟩
   · exact .inl rfl
@@ -235,10 +239,30 @@ private theorem mixed_shape {o x z : Option Owned} (mix : OMix o x z) :
   cases mix with
   | left => exact .inl rfl
   | right => exact .inr rfl
-  | parts _ _ _ head _ _ _ =>
+  | parts _ _ _ head storage _ _ _ =>
+    have eq := Option.some.inj heap
+    have right := storage.elim (·.trans eq) id
     rcases head with l | r
-    · exact .inl (congrArg some (same_shape l))
-    · exact .inr (congrArg some (same_shape r))
+    · exact .inl (congrArg some (same_shape l (right.trans eq.symm)))
+    · exact .inr (congrArg some (same_shape r right))
+
+private theorem heap_at_shape (w : Owned) :
+    (w.at? y).map Owned.heap? = (shapeAt (some w) y).map (Option.map Prod.fst) := by
+  rw [shapeAt_some]
+  cases w.at? y with
+  | none => rfl
+  | some v => cases v <;> rfl
+
+/-- At an equal ancestor both choices of storage and both choices of
+part count agree, even when the overlay chooses them independently. -/
+theorem overlay_same_shape (mix : Mix old input final)
+    (same : shapeAt (some old) y = shapeAt (some input) y) :
+    shapeAt (some final) y = shapeAt (some input) y := by
+  have heap : (old.at? y).map Owned.heap? = (input.at? y).map Owned.heap? := by
+    rw [heap_at_shape old, heap_at_shape input, same]
+  rcases mixed_shape (mix.at y) heap with eq | eq
+  · exact eq.trans same
+  · exact eq
 
 private theorem aggregate_at {w : Owned} {hp : Bool} {tag : Nat} {ps : Parts}
     (eq : shapeAt (some w) y = some (Owned.agg hp tag ps).shape) :
@@ -267,12 +291,22 @@ private theorem overlay_shape (closed : ∀ r s, N r → N (r ++ s))
       · exact .nil _
       · exact above
     rw [shapeAt_some, shapeAt_some, takes y named left above]
-  rcases mixed_shape (Mix.at y mix) with first | second
+  have diff := change.at_ closed y
+  unfold SlotDiffers at diff
+  rw [tags_kept laid closed y named] at diff
+  have no : ¬ placesBelow N (tagsTo (some final) y) [] := by simpa [placesBelow] using named
+  -- The overlay can choose storage separately from its part count.
+  -- Outside the writes both sources agree on storage.
+  have heap : (old.at? y).map Owned.heap? = (input.at? y).map Owned.heap? := by
+    rw [heap_at_shape input, ← same, ← heap_at_shape incoming]
+    rcases diff.resolve_left no with ⟨l, r⟩ | ⟨_, _, l, r, d⟩
+    · rw [l, r]
+    rw [l, r]
+    cases d with
+    | named here => exact absurd here no
+    | same | parts => rfl
+  rcases mixed_shape (Mix.at y mix) heap with first | second
   · have kept : shapeAt (some final) y = shapeAt (some old) y := first
-    have diff := change.at_ closed y
-    unfold SlotDiffers at diff
-    rw [tags_kept laid closed y named] at diff
-    have no : ¬ placesBelow N (tagsTo (some final) y) [] := by simpa [placesBelow] using named
     rcases diff.resolve_left no with ⟨empty, empty'⟩ | ⟨o, x, ho, hx, d⟩
     · rw [kept, ← same, shapeAt_some, shapeAt_some, empty, empty']
     rw [shapeAt_some old, ho, Option.map_some] at kept
@@ -287,7 +321,7 @@ private theorem overlay_shape (closed : ∀ r s, N r → N (r ++ s))
       have len : ps.length = qs.length := by
         rcases sizes with eq | ⟨grow, le⟩
         · exact eq
-        have fits := room y hp tag fs xs (by simpa [placesBelow] using grow) left hf hi
+        have fits := room y hp hp tag fs xs (by simpa [placesBelow] using grow) left hf hi
         omega
       simp only [kept, source, Owned.shape, len]
   · exact second
@@ -325,8 +359,6 @@ theorem ComparedAt.initial_overlay (before : ComparedAt s e h (some old))
   · intro r z path y pre ne
     have same := before.above r z path y pre ne
     rw [actual] at same ⊢
-    rcases mixed_shape (Mix.at y mix) with eq | eq
-    · exact eq.trans same
-    · exact eq
+    exact overlay_same_shape mix same
 
 end Kernel.ReferentVersions

@@ -135,14 +135,14 @@ theorem read_item {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {es : List Tree
     simpa [rowExprs, Tree.prod, Tree.kids] using written.prod
   | some m =>
     obtain ⟨x, dc', rows, made, same⟩ := held_decl moves written decl
-    have scoped := stage_scope (pt := pt) plain stage item
-    simp only [stageNames, item, Option.bind_some, moves] at scoped
+    have scopePlain := stage_scope (pt := pt) plain stage item
+    simp only [stageNames, item, Option.bind_some, moves] at scopePlain
     cases second with
     | false => simp [moves] at listed
     | true =>
       simp [moves, rows] at listed
       subst value
-      exact ⟨_, dc', rfl, by rw [rows]; rfl, scoped, made, same⟩
+      exact ⟨_, dc', rfl, by rw [rows]; rfl, scopePlain, made, same⟩
 
 /-- A row without a listed expression only holds operands. Its successor
 is the second row of this item, before the stage for the next item. -/
