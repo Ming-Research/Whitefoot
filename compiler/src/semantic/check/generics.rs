@@ -11,7 +11,6 @@ pub(super) struct TypeIdentities {
     concrete: RefCell<HashMap<NominalId, bool>>,
     stable: RefCell<HashMap<NominalId, String>>,
     order: RefCell<HashMap<NominalId, Arc<OrderKey<u8>>>>,
-    pub(super) atomic: RefCell<HashMap<CheckedType, Arc<OrderKey<String>>>>,
 }
 
 mod expansion_limit;
@@ -2099,26 +2098,6 @@ impl<'unit> TypeContext<'unit> {
         #[cfg(test)]
         super::instance_work::add(|c| c.ordered += out.local.len());
         Ok(out)
-    }
-
-    /// Constant and function-kind arguments in a runtime type order must use
-    /// source identities, never this compilation's dense instance numbers.
-    pub(super) fn stable_argument_spelling(
-        &self,
-        key: GenericParameterKey,
-        argument: GenericArgument,
-    ) -> Result<String, CheckStop> {
-        if matches!(
-            argument,
-            GenericArgument::Function(super::behavior::FunctionArgument::Parameter(_))
-        ) {
-            // Symbolic bodies are checked but are not lowered to runtime groups.
-            return Ok(format!("{argument:?}"));
-        }
-        let substitution = GenericSubstitution::from_bindings(vec![(key, argument)])?;
-        let mut spelling = OrderKey::default();
-        self.write_substitution_identity(&substitution, &mut spelling, false, &mut HashSet::new())?;
-        Ok(spelling.into_string())
     }
 
     pub(super) fn stable_type_spelling(&self, ty: CheckedType) -> Option<String> {
