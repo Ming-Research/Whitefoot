@@ -373,7 +373,7 @@ theorem Tracked.made_host (fixed : Fixed w r₀ v ts) (t : Tracked w S r₀ v m)
     (hq : q ∈ dest :: writes) : q.root ≠ r₀ ∧ ∀ z, Names v z → Protected q z := by
   have run : R.Running m w.call.strand st f :=
     ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, calm⟩, live, found, pending, mode, callers, stack⟩
-  obtain ⟨fn, j, b, node, i, out, here⟩ := SharesKept.at_of reach run res
+  obtain ⟨fn, j, b, node, i, out, here⟩ := SharesKept.at_of_outside reach run res
   exact t.row_host (SharesKept.contextOf reach history run stack res here) fixed rfl stack rfl hq
 
 /-- An event of a step of the call leaves the places the reference names: it

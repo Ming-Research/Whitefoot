@@ -75,6 +75,7 @@ fn all_pairs() -> impl Iterator<Item = &'static RepairPair> {
         .chain(super::clause_requirements::CLAUSE_REQUIREMENTS)
         .chain(super::writer_operations::WRITER_OPERATIONS)
         .chain(super::writer_ownership::WRITER_OWNERSHIP)
+        .chain(std::iter::once(super::writer_ownership::long_join()))
         .chain(super::writer_references::WRITER_REFERENCES)
         .chain(super::postcondition_places::POSTCONDITION_PLACES)
         .chain(super::common_syntax::COMMON_SYNTAX)

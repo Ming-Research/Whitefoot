@@ -8,6 +8,10 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 - rejected: an agent proposed a faithful model in Isabelle/HOL; the owner rejected it, because the model would run the conformance cases only through code generated in another language, and agents write Isabelle far less well than Lean.
 - rejected: an agent proposed an executable model tested with no proof, as the end state; the owner rejected it, because testing finds counterexamples but cannot show there are none.
 
+### decision lean-records-joins-in-edge-order
+Lean uses one ordered list of join inputs and invariant reads per machine edge for symbolic states and arrival records. Each read sees only choices made so far.
+- rejected: an agent proposed adding machine points at intermediate joins; the architect rejected it for the owner, because extra steps would require new proofs about scope exits and concurrent scheduling.
+
 ### decision soundness-proof-is-checked-in-the-same-work
 `proof.yml` gates each change to the specification or its model: every covered rule line is marked or listed with its hash, and every theorem uses only Lean's three standard axioms.
 - rejected: an agent proposed bringing the model and proofs up to date before each release; the owner rejected it, because a defect admitted by a changed rule would reach downstream pins before the proof saw it, and the catch-up is a separate cadence of its own.
@@ -361,6 +365,11 @@ Part L4's `NoHoleObserved` speaks of every place a node reads, through a referen
 ### decision l4-event-places-include-source-operands-in-order
 L4 lists source uses in order by one operation for initialization, assignment, return and share, checking slot bases and storage tags on every listed path and using offsets within selected ranges.
 - rejected: an agent proposed combining all events' value operands with their other places; the architect rejected it for the owner, because this would reconstruct the interleaving of value and reference arguments and require rechecking the order for other events.
+
+### decision l4-reads-an-offset-at-its-selector
+L4 reads each offset from its unique source at the selector in evaluation order. Dependencies are acyclic. Captured offsets and saved update destinations are evaluated only once.
+- rejected: an agent proposed inserting reads by access number; the architect rejected it for the owner, because a preceding range length or map key can shift that number differently in the static list and on the machine (data: `research/investigations/spec-redesign/LEAN-L4/2145.md`).
+- replaced: listing a separate read before the event was on main; the architect changed it for the owner, because that reads an index before its base and misses invalidation by a preceding argument [REF-2].
 
 ### decision l4-static-lists-hold-one-read-of-a-key
 L4's static access list holds one read of a map key's bytes, by which effect rows are judged; realization widens it to one read for each byte of the key's value.

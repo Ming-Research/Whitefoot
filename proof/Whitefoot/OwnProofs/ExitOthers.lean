@@ -159,10 +159,7 @@ theorem row_node {C : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P}
     (hn : R.nodeOf f.point = some (fn, j)) (hb : R.prog[fn]? = some b) :
     ∃ node a o, b.nodes[j]? = some node ∧ R.stateAt fn j = some a ∧
       R.outAt fn j = some o := by
-  obtain ⟨fn', j', pt, hz⟩ := realizes_at reach.1 run
-  obtain ⟨fg, ik⟩ := Prod.mk.inj (Option.some.inj (pt.symm.trans hn))
-  subst fg
-  subst ik
+  have hz := realizes_at_node reach.1 run hn
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz

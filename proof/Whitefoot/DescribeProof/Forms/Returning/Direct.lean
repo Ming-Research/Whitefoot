@@ -346,8 +346,8 @@ private theorem atomic_slots (h : Here R src m prior s f strand fn s0 st0 inputs
         (RootTypes.rowStmt fn pos s0) = some x →
       ∀ v, held v → CoversUnder (R.setting src) (st0.applyAll done) a v →
         ReturnContents (evalAll (R.setting src) v (st0.applyAll done)) ((st0.applyAll done).canon x.value) hs)
-    (formed : st0.actsFormed done = true) {k : Nat} {hidden : List String}
-    (step : Does strand.reach (WentBy R src m prior s f st0 inputs done a held strand.reach
+    (formed : st0.actsFormed done = true) {k : Nat} {hidden shown : List String}
+    (step : Does strand.reach (WentBy R src m prior s f st0 inputs none done a held shown [] strand.reach
       (mkEdge fn ⟨name, pos, phase, none⟩ [] k (some ((pos, 12), [])) done none [])) (R.SiteReached src)
       (edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase hidden (some ((pos, 12), []))) t acc) :
     Does strand.reach (Reached R src m prior s f st0 inputs strand.reach
@@ -355,7 +355,7 @@ private theorem atomic_slots (h : Here R src m prior s f strand fn s0 st0 inputs
       (edge (fun q _ => q) (R.params src) posInfo fn f.readAct pos phase hidden (some ((pos, 12), []))) t acc := by
   refine ⟨?_, step.2⟩
   intro t' events c ran
-  obtain ⟨e, mem, call, exit, opens, own, extra, roots, aside, going⟩ := step.1 _ _ _ ran
+  obtain ⟨e, mem, call, exit, opens, own, roots, aside, _, _, going⟩ := step.1 _ _ _ ran
   have shape := mem
   simp only [mkEdge, Option.map_some, Formed.stays_here stands, Option.toList_some, List.map_cons,
     List.map_nil, List.mem_singleton] at shape
@@ -492,7 +492,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       split <;> rfl
     rw [jumps] at path ⊢
     refine does_slots (s := s) row.plain spare _ inside path fun t more _ beside writes same => ?_
-    refine atomic_slots h reads row.laws stands named row.released length writes saved formed ?_
+    refine atomic_slots (shown := hidden) h reads row.laws stands named row.released length writes saved formed ?_
     refine does_edge_by (pt := ⟨name, pos, phase, none⟩) (k := k) (owns := []) (hidden := hidden) (established := [])
       (extra := []) (first := []) (aside := aside) row.named rfl row.released (fun x mem => ?_)
       (fun _ h => by cases h)

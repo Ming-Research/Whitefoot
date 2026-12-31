@@ -1,6 +1,7 @@
 import Fixtures.StatementInstances
 import Fixtures.DeclaredPlaces
-import Whitefoot.RowActsStatements
+import Whitefoot.DescribeStatements.StartedCalls
+import Whitefoot.RowActsStatements.Forms
 
 /-!
 # The references and the store at the arrivals on the way to a machine's
@@ -125,8 +126,8 @@ def walk (change : List (Act σ) → List (Act σ)) (history : HistoryOf σ) (c 
     match SymCode.into c q with
     | .step r acts => (along r acts).map fun (b, w, seen, _) => (b, placed w b, (q, b) :: seen)
     | .invariant r acts _ _ => (along r acts).map fun (b, w, seen, _) => (b, placed w b, (q, b) :: seen)
-    | .join _ _ inputs => (oneOf inputs).map fun (b, w, seen, _) =>
-        let b := { b with took }
+    | .join j _ inputs => (oneOf inputs).map fun (b, w, seen, _) =>
+        let b := { b with took := fun x => if x == j then took j else b.took x }
         (b, placed w b, (q, b) :: seen)
     | .header e eacts _ => (oneOf (SymCode.nextInputs c q ++ [(e, eacts)])).bind fun (b, w, seen, _) =>
         match stateAt c derives e with
@@ -339,7 +340,10 @@ def stepsOf (prm : RowParams) (text : String) (most : Nat := 900)
               let b' := { b with place := fun x => if x == r then some away else b.place x, store }
               return (Reader.validAt st f.act trace ends b' && Reader.holdsAt st stood b',
                 Reader.bindingsPlaced st f.act b')
-            .ok { tag := q.tag, held := Reader.holdsAt st stood b
+            let tag := match SymCode.into sym q with
+              | .join .. => if q.tag.isEmpty then "" else "join before invariant"
+              | _ => q.tag
+            .ok { tag, held := Reader.holdsAt st stood b
                   placed := Reader.bindingsPlaced st f.act b, moved
                   referred := (st.roots.filter fun (r, _) => (b.place r).any fun p =>
                     refValid b.history p.root && (b.store.get? p).any fun h => !(heldPlaces h).isEmpty).length
@@ -629,8 +633,10 @@ def earlyOf (steps : List (Except String Step)) : List String :=
 -- At the invariant statement the inner block has ended `p`, and the outer
 -- one, which stands, has not ended `q`: neither no end nor both will do.
 #guard failing (·.noEnds) betweenSteps ==
-  ["main [3, 0, 2, 0, 1] 0 to [4] 0", "main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
-#guard failing (·.allEnds) betweenSteps == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
+  ["main [3, 0, 2, 0, 1] 0 to [4] 0", "main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0",
+    "main [3, 0, 2, 0, 1] 0 to [4] 0, join before invariant"]
+#guard failing (·.allEnds) betweenSteps == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0",
+    "main [3, 0, 2, 0, 1] 0 to [4] 0, join before invariant"]
 -- Without the releases the row leaves.
 #guard failing (·.row) releasedSteps == ["go [5] 0 to [5] 4"]
 -- The return's row ends every scope of the body, and the state it goes on to
@@ -669,7 +675,8 @@ def okSteps (steps : List (Except String Step)) : List Step := steps.filterMap (
   [["main [3, 0, 1, 0, 0] 1 to [4] 0"], ["main [2] 20 to [3] 0"]]
 -- At the invariant statement `o` still has the value the row left the release
 -- of, so a store with every released place emptied is not the moment's.
-#guard allSteps.flatMap (failing (·.released)) == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0"]
+#guard allSteps.flatMap (failing (·.released)) == ["main [3, 0, 2, 0, 1] 0 to [4] 0, edge 0 invariant 0",
+    "main [3, 0, 2, 0, 1] 0 to [4] 0, join before invariant"]
 
 /-- At the points no machine stands at, whether the arrivals with one root's
 place emptied are told from the moment, as `told` says of the comparison of the

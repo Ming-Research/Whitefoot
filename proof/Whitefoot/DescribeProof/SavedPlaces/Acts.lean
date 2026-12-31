@@ -119,6 +119,18 @@ structure SavedAt (S : State σ) (v : SValuation) (a : ArrivalAt σ) : Prop wher
   typed : HeldReferences.TypedAt S v a
   named : PlacesNamed S v a
 
+/-- An edge's acts start with no reference made that has known places. -/
+theorem SavedAt.start {made : List String} (was : SavedAt S v a) (unknown : ∀ x ∈ made, S.placesKnown x = false) :
+    SavedWith S v a made := by
+  obtain ⟨_, captured, typed, named⟩ := was
+  refine ⟨captured, ⟨typed, ?_⟩, named, ?_⟩
+  · intro x hx _ _ _ _ _ _ known
+    rw [unknown x hx] at known
+    cases known
+  · intro x hx known
+    rw [unknown x hx] at known
+    cases known
+
 /-- What is left to prove of one act: the names after it, given the types
 the references have after it. -/
 def NamesAct (S : State σ) (act : Act σ) : Prop :=
@@ -167,14 +179,9 @@ theorem named_with_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Acc
     exact saved_step know.laws (transfer_entry know accepts mem) (types p st xs act (ys ++ post) mem)
       (step xs act ys eq)
   intro v hv cv
-  obtain ⟨⟨A, al⟩, captured, typed, named⟩ := start v hv cv
-  refine ⟨init v a A al, captured, ⟨typed, ?_⟩, named, ?_⟩
-  · intro x hx _ _ _ _ _ _ known
-    rw [unknown x hx] at known
-    cases known
-  · intro x hx known
-    rw [unknown x hx] at known
-    cases known
+  have was := start v hv cv
+  obtain ⟨A, al⟩ := was.alive
+  exact ⟨init v a A al, was.start unknown⟩
 
 theorem named_prefix (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (plain : R.NoEntrySelections src) (types : WithNumbers.TypesStep R src)

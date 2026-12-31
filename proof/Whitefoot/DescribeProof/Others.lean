@@ -3,7 +3,6 @@ module
 public import Whitefoot.DescribeProof.Executed
 public import Whitefoot.DescribeProof.Formed
 public import Whitefoot.DescribeProof.History
-public import Whitefoot.DescribeStatements
 public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.StateProof.Untouched
 public import Whitefoot.ConcurrencyProof.PlainPoints
@@ -348,7 +347,7 @@ theorem put_get_self (w : ArrivalState P) (s : StrandId) (act : ActId) (r : Arri
       exact h (List.any_eq_true.mpr ⟨e, mem, here⟩)
     simp [List.find?_append, none_]
 
-variable [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P} {opens : P → List (String × String)}
+variable [BEq P] [PointReading P] {joinOf : JoinMap P} {preds : P → List P} {opens : P → List (String × String)}
 
 /-- Arrivals of other strands leave a strand's records as they were. -/
 theorem arrivalsInto_other {s : StrandId} (act : ActId) (m : Machine P) :

@@ -375,9 +375,9 @@ omit [Code C P] in
 /-- A waiting frame holds what the frame above it may write alike when the
 frame above moves to another point of its function: the clause reads only the
 frame above's function, activation and saved destinations (`waitsHeld`). -/
-theorem waitsHeldAt_point {R : SeqRun C P Ty} {m : Machine P} {g f : Frame P} {n : P}
+theorem waitsHeldAt_point {edge : Option WaitEdge} {R : SeqRun C P Ty} {m : Machine P} {g f : Frame P} {n : P}
     (same : R.nodeOf.functionAt n = R.nodeOf.functionAt f.point) :
-    R.WaitsHeldAt m g { f with point := n } ↔ R.WaitsHeldAt m g f := by
+    R.WaitsHeldAt m g { f with point := n } edge ↔ R.WaitsHeldAt m g f edge := by
   simp only [SeqRun.WaitsHeldAt, same]
 
 omit [Code C P] in

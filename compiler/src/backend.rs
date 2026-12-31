@@ -59,7 +59,7 @@ pub(crate) const TABLE_FIRST: u32 = 8;
 
 /// Bytes of the record a hold of a table's entries keeps in the frame;
 /// equals `WF_TABLE_HOLD_SIZE` in `completion/bridge.h`.
-pub(crate) const TABLE_HOLD_SIZE: u64 = 304;
+pub(crate) const TABLE_HOLD_SIZE: u64 = 288;
 
 /// The first position of an entries reference that selects entries to read,
 /// which no hold reaches; equals `WF_TABLE_READ_FIRST` in

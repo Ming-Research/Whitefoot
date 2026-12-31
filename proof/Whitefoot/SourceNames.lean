@@ -460,29 +460,39 @@ theorem pointScope_plain {f : SourceFn} (hf : FnNames f) (pos : SPos) (phase : N
     | exact (posInfo_plain hf (by assumption)).site
     | exact ofPoint hf _ _
 
-/-- The bindings an edge leaves have plain names where those it establishes
-do. -/
-theorem leaving_plain {f : SourceFn} (hf : FnNames f) {fromPos toPos : SPos} {fromPhase toPhase : Nat}
-    {established : List String} (est : NamesPlain established) :
-    NamesPlain (leavingRootsBy posInfo f fromPos fromPhase toPos toPhase established) := by
+/-- Apart from names established by this edge, the leaving bindings
+come from source scope, including the enclosing initializer of a give. -/
+theorem leaving_source {f : SourceFn} (hf : FnNames f) {fromPos toPos : SPos} {fromPhase toPhase : Nat}
+    {established : List String} :
+    ∀ b ∈ leavingRootsBy posInfo f fromPos fromPhase toPos toPhase established,
+      b ∈ established ∨ OpenName b := by
   intro b hb
-  have here := (pointScope_plain hf fromPos fromPhase).plain
+  have here := pointScope_plain hf fromPos fromPhase
   unfold leavingRootsBy at hb
   dsimp only at hb
   have hb := (List.mem_filter.mp hb).1
   split at hb
-  · exact est b hb
+  · exact .inl hb
   · rcases List.mem_append.mp hb with hb | hb
-    · exact est b hb
-    · repeat' split at hb
+    · exact .inl hb
+    · right
+      repeat' split at hb
       all_goals first
         | exact here b hb
         | exact here b (List.mem_of_mem_drop hb)
         | (rcases List.mem_append.mp hb with hb | hb
            · exact here b ((List.takeWhile_sublist _).subset hb)
            · rcases List.mem_cons.mp hb with rfl | hb
-             · exact binder_plain (enclosingInit_plain hf (by assumption)).plain _
+             · exact binder_open (enclosingInit_plain hf (by assumption)) _
              · exact here b (List.mem_of_mem_drop hb))
+
+/-- The bindings an edge leaves have plain names where those it establishes
+do. -/
+theorem leaving_plain {f : SourceFn} (hf : FnNames f) {fromPos toPos : SPos} {fromPhase toPhase : Nat}
+    {established : List String} (est : NamesPlain established) :
+    NamesPlain (leavingRootsBy posInfo f fromPos fromPhase toPos toPhase established) := by
+  intro b hb
+  exact (leaving_source hf b hb).elim (est b) OpenName.plain
 
 /-! ## The arguments a call writes -/
 

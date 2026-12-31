@@ -1,7 +1,7 @@
 import Fixtures.ReadingAdmission
 import Whitefoot.StateTypesProof
 import Whitefoot.ReadProgram.StateEvidence
-import Fixtures.DescriptorPrograms
+import Fixtures.DescriptorPrograms.Programs
 import Fixtures.ReadingProbe
 
 namespace Kernel.Review2427Again

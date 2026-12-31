@@ -189,8 +189,7 @@ theorem finish_agrees {r : StrandReach} {t : CallTarget} {dest : Place} {resume 
     | dsimp only at ran
   all_goals first
     | (cases ran; done)
-    | (cases ran; exact agrees_of_take off)
-    | (cases ran; exact fun z away => off.holds z (away off.empty))
+    | (cases ran; exact single_destination off)
     | (cases ran
        obtain ⟨a, mem, kind, _, place⟩ := took
        exact fun z away => off.holds z (by
@@ -284,7 +283,7 @@ theorem instance_arguments (matchHost : HostReferencesMatch) (H : Known w permit
       ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, found, pending, mode, callers, stack⟩
     have result : (w.realized src env start received).result m other f =
         .ok store events (.host fn (hostValues args) t.waits dest (hostPlaces t args writes) next) := ran
-    obtain ⟨_, _, _, _, _, _, atRow⟩ := SharesKept.at_of reach running result
+    obtain ⟨_, _, _, _, _, _, atRow⟩ := SharesKept.at_of_outside reach running result
     let row : RowDone (_root_.Kernel.Started SiteCode) SourcePt R.BodyTy :=
       SharesKept.contextOf reach agreed running stack result atRow
     obtain ⟨call⟩ := HostPlaces.host_call row (name := fn) (args := hostValues args)

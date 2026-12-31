@@ -74,7 +74,7 @@ theorem _root_.Kernel.callEntryShares : CallEntryShares := by
         X.mode = .run ∧ X.frames = callee :: caller :: callers := by
     rw [calleeEq, callerEq]
     exact ⟨_, strands, sid, rfl, hp, hm, rfl⟩
-  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of reach run hres
+  obtain ⟨fn, j, b, node, a, out, at'⟩ := at_of_outside reach run hres
   obtain ⟨_, _, ev, _, _, _, _, last, calls, _⟩ :=
     callEdge (R := R) (m := m) (f := f) at'.atNode at'.control
   let row : RowDone C P Ty := contextOf reach hfrom.2.2.2.2.2.1 run hfr hres at'
