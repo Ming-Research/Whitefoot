@@ -391,6 +391,12 @@ import Fixtures.HostEntry
 import Fixtures.HostCallViews
 import Fixtures.HostComparison
 import Fixtures.HostReading
+import Fixtures.MemberFirstRow
+import Fixtures.MemberOperands
+import Fixtures.MemberArguments
+import Fixtures.MemberOldValue
+import Fixtures.MemberBinder
+import Fixtures.MemberLayers
 import Fixtures.LaunchValues
 import Fixtures.LaunchRows
 import Fixtures.MemberLaunch

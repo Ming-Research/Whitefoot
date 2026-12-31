@@ -1897,6 +1897,14 @@ public import Whitefoot.SafetyProof.MemberLaunch
 public import Whitefoot.SafetyProof.LaunchResources
 public import Whitefoot.SafetyProof.LaunchBatch
 public import Whitefoot.SafetyProof.SourceBirth
+public import Whitefoot.SafetyProof.MemberFirstRow
+public import Whitefoot.SafetyProof.MemberOperands
+public import Whitefoot.SafetyProof.MemberArguments
+public import Whitefoot.SafetyProof.MemberIteration
+public import Whitefoot.SafetyProof.MemberSelection
+public import Whitefoot.SafetyProof.MemberOldValue
+public import Whitefoot.SafetyProof.MemberBinder
+public import Whitefoot.SafetyProof.MemberLayers
 public import Whitefoot.SafetyProof.Start
 public import Whitefoot.SafetyProof.Contexts
 public import Whitefoot.SafetyProof.LaunchOrder
