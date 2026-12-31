@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyLemmas
+module
+
+public import Whitefoot.ConcurrencyLemmas
 
 /-!
 # The cleanup of an object, whichever strand does it
@@ -26,6 +28,9 @@ A drained machine need not be one the machine reaches: where one release ends
 the last handles of a shared and then of a frozen object, the strand cleans up
 the shared one first, and draining cleans up the frozen one alone.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

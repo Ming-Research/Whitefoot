@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.Runs
-import Whitefoot.ConcurrencyProof.StepWalk
+module
+
+public import Whitefoot.OwnProofs.Runs
+public import Whitefoot.ConcurrencyProof.StepWalk
 
 /-!
 # The frames of a group executed in source order
@@ -9,6 +11,9 @@ frames. The frames `inOrderMembers` makes from those entries follow the same
 edges and read one activation. The empty return at the end of a member
 exposes exactly the state the returning frame represents.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberControl
 

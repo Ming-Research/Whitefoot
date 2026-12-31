@@ -1,8 +1,10 @@
-import Whitefoot.RowActsStatements.HostReferences
-import Whitefoot.DescribeProof.PassedHost
-import Whitefoot.DescribeProof.Expressions.HostPresence
-import Whitefoot.DescribeProof.Expressions.UpdateArguments
-import Whitefoot.DescribeProof.Expressions.UpdateTrees
+module
+
+public import Whitefoot.RowActsStatements.HostReferences
+public import Whitefoot.DescribeProof.PassedHost
+public import Whitefoot.DescribeProof.Expressions.HostPresence
+public import Whitefoot.DescribeProof.Expressions.UpdateArguments
+public import Whitefoot.DescribeProof.Expressions.UpdateTrees
 
 /-!
 # The arguments given to a library or host function (part L8, #2154)
@@ -12,6 +14,9 @@ gives it a mode. `DeclarationAgrees` equates the two, so the names of the call
 stand for the values that `passArgs` accepted. A host receives the owned ones
 in order and the places its written references select.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

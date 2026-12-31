@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberStanding
+module
+
+public import Whitefoot.OwnProofs.MemberStanding
 
 /-!
 # The frames chapter 7 reads on a strand
@@ -9,6 +11,9 @@ points of the code (`readFrames`), and the frame of the execution that speaks
 for each (`speakers`). Here the three agree on a stack that stands, and what
 the relation asks of a control reads it apart from its points (`shape`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -330,7 +335,7 @@ section
 variable {P Q Ty : Type} [DecidableEq Ty] {n : NodeMap P Ty} {n' : NodeMap Q Ty} {fs : List (Frame P)}
   {gs : List (Frame Q)}
 
-private def typed (prog : OwnProgram Ty) (caller : String → Option Ty) (ks : List (ActId × Option (Nat × Nat)))
+def typed (prog : OwnProgram Ty) (caller : String → Option Ty) (ks : List (ActId × Option (Nat × Nat)))
     (store : Store) : Root → Option Ty
   | .binding a x =>
     match ks.find? (·.1 == a) with

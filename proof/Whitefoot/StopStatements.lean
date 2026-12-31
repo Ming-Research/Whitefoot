@@ -1,6 +1,8 @@
-import Whitefoot.Attempts
-import Whitefoot.MemberKinds
-import Whitefoot.WaitingForm
+module
+
+public import Whitefoot.Attempts
+public import Whitefoot.MemberKinds
+public import Whitefoot.WaitingForm
 
 /-!
 # Why no strand is stuck for a reason of chapter 7's (part L4)
@@ -25,6 +27,9 @@ there comes from a row and from a return's delivery. So a stop is named by
 its site and its text, and each statement speaks of the stops of its group
 alone (`StopsAt`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

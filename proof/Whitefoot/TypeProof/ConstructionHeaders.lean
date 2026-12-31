@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.ApplicationConstructions
-import Whitefoot.TypeProof.ArgumentHeaders
-import Whitefoot.TypeProof.InputFound
+module
+
+public import Whitefoot.TypeProof.ApplicationConstructions
+public import Whitefoot.TypeProof.ArgumentHeaders
+public import Whitefoot.TypeProof.InputFound
 
 /-! # Every construction names a type with a header
 
@@ -10,6 +12,9 @@ type. One that writes a variant after the type name names an enum of the
 inventory, since TYPE-5's condition 8 rejects any other. The interface
 records are listed, so a type another module's interface declares belongs to
 that module's records. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

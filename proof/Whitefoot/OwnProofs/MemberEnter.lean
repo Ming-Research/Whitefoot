@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.MemberPieces
-import Whitefoot.ConcurrencyProof.FrameStep
+module
+
+public import Whitefoot.OwnProofs.MemberPieces
+public import Whitefoot.ConcurrencyProof.FrameStep
 
 /-!
 # A launch in turns
@@ -9,6 +11,9 @@ member's node, records the launch, begins one member a turn and goes on in the
 first member's origin. The last machine is that of the boundary after the
 launch, with the first member speaking for the starter.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

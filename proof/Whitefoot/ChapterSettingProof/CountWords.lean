@@ -1,5 +1,7 @@
-import Whitefoot.ChapterSettingProof.Values
-import Whitefoot.TypeProof.Storage
+module
+
+public import Whitefoot.ChapterSettingProof.Values
+public import Whitefoot.TypeProof.Storage
 
 /-!
 # A count as a value of its type
@@ -9,6 +11,9 @@ written as such a number is not negative, and a number the type's range admits i
 value of the type. An integer itself has no measure, and only a type with elements has
 slots to count.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Closed
-import Whitefoot.DescribeProof.Forms.HeldSources
-import Whitefoot.DescribeProof.Forms.ListHolding
-import Whitefoot.DescribeProof.Forms.StageForms
+module
+
+public import Whitefoot.DescribeProof.Forms.Closed
+public import Whitefoot.DescribeProof.Forms.HeldSources
+public import Whitefoot.DescribeProof.Forms.ListHolding
+public import Whitefoot.DescribeProof.Forms.StageForms
 
 /-!
 # The list slots after the first row of a stage that moves a part (part L8, #2122)
@@ -13,6 +15,9 @@ releases it leaves keep these slots (`hold_keeps`), and the acts of the edge
 keep the content of the names they hold, so the slots agree there
 (`hold_slots`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

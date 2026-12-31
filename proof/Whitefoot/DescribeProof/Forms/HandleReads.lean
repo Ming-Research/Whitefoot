@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Entering
-import Whitefoot.DescribeProof.Forms.SecondRow
-import Whitefoot.DescribeProof.Expressions.RowReads
+module
+
+public import Whitefoot.DescribeProof.Forms.Entering
+public import Whitefoot.DescribeProof.Forms.SecondRow
+public import Whitefoot.DescribeProof.Expressions.RowReads
 
 /-!
 # Reading the handles before the wait (part L8, #2123)
@@ -9,6 +11,9 @@ An operation can stop the row while it computes a handle place. Each
 earlier handle contributes its walk and one read to the prefix of acts
 and to the records at which the next walk starts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

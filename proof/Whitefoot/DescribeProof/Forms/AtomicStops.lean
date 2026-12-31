@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.AtomicPhases
-import Whitefoot.DescribeProof.Forms.HandleReads
+module
+
+public import Whitefoot.DescribeProof.Forms.AtomicPhases
+public import Whitefoot.DescribeProof.Forms.HandleReads
 
 /-!
 # Operation failures at an atomic statement's first row (part L8, #2123)
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.Forms.HandleReads
 Only the handle walks can reach an undefined operation. The header choice
 and the writes of the state bindings have other reasons to stop.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

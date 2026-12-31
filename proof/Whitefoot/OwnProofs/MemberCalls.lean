@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberActions
+module
+
+public import Whitefoot.OwnProofs.MemberActions
 
 /-!
 # Calling a function from a member
@@ -8,6 +10,9 @@ runs, the starter's destinations and children stay in the waiting frame.
 The projected return point also remembers the remaining members.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.InOrder
 
 variable {P Ty : Type} [PointReading P]
@@ -15,7 +20,7 @@ variable {P Ty : Type} [PointReading P]
 section
 variable {n : NodeMap P Ty}
 
-private def resumePoint (k : Option (ActId × List (Frame P))) (p : P) : Point P :=
+def resumePoint (k : Option (ActId × List (Frame P))) (p : P) : Point P :=
   match k with
   | none => .own p
   | some (a, fs) => .returning p a fs
@@ -119,7 +124,7 @@ theorem same_join (next : P) (here : f.readAct = f.act) :
   simp only [control, applyControl, projectStep, project_set, strand, new]
   rfl
 
-private def resultChild {Q : Type} (u : Machine Q) (dest : Place) (i : StrandId) : Bool :=
+def resultChild {Q : Type} (u : Machine Q) (dest : Place) (i : StrandId) : Bool :=
   match u.strand? i with
   | some x => x.resultTo == some dest
   | none => false

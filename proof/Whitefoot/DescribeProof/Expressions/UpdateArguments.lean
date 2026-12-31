@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.CallTaken
-import Whitefoot.DescribeProof.Expressions.TakenAsRead
-import Whitefoot.OwnProofs.CutRow
+module
+
+public import Whitefoot.DescribeProof.Expressions.CallTaken
+public import Whitefoot.DescribeProof.Expressions.TakenAsRead
+public import Whitefoot.OwnProofs.CutRow
 
 /-!
 # The first argument of an update (part L8, #2154)
@@ -10,6 +12,9 @@ takes it. Only the first parameter gets that read. Formation gives distinct
 parameter names and the edge gives distinct names to their values. The
 remaining arguments therefore have the ordinary acts of atoms.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.OwnProofs.Common
+module
+
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.OwnProofs.Common
 
 /-! # A step on the stepping strand's own record, and distinct strand ids
 
@@ -16,6 +18,9 @@ reserved by its counts, and a start's is not.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OwnStep

@@ -1,18 +1,23 @@
-import Whitefoot.OwnProofs.FrameKept
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.MemberSteps
-import Whitefoot.CallProof.Beginnings
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ReadyArrivalsProof
-import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.DescribeProof.Expressions.HolderReads
-import Whitefoot.DescribeProof.LoopRows
-import Whitefoot.SourceCopies
-import Whitefoot.OwnProofs.RowPart
-import Whitefoot.SafetyProof.LaunchTrace
-import Whitefoot.SafetyProof.Contexts
-import Whitefoot.SourceHandles
+module
+
+public import Whitefoot.OwnProofs.FrameKept
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.MemberSteps
+public import Whitefoot.CallProof.Beginnings
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ReadyArrivalsProof
+public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.DescribeProof.Expressions.HolderReads
+public import Whitefoot.DescribeProof.LoopRows
+public import Whitefoot.SourceCopies
+public import Whitefoot.OwnProofs.RowPart
+public import Whitefoot.SafetyProof.LaunchTrace
+public import Whitefoot.SafetyProof.Contexts
+public import Whitefoot.SourceHandles
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof

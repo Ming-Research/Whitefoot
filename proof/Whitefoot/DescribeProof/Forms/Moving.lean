@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Eaten
-import Whitefoot.DescribeProof.Forms.MovedRead
+module
+
+public import Whitefoot.DescribeProof.Forms.Eaten
+public import Whitefoot.DescribeProof.Forms.MovedRead
 
 /-!
 # The operands of a row that moved a part (part L8, #2122)
@@ -12,6 +14,9 @@ takes its acts as one at one store does: `does_ahead_atom` and
 `does_ahead_declare` is `does_write` for the binding that holds an operand, and
 `does_ahead_moved` moves a part out of its owner.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

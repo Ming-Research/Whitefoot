@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.CallTakes
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.CallTakes
 
 /-!
 # A call carried out where it stands moves out what its arguments' acts do
@@ -7,6 +9,9 @@ The row that applies an operation evaluates its operands first. The walk of
 that expression therefore consumes each binding the acts of the edge consume
 (`read_take`), as the row of a call does that ends with the call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.FirstAccess
-import Whitefoot.OwnProofs.RowPart
-import Whitefoot.OwnProofs.RunStops
+module
+
+public import Whitefoot.OwnProofs.FirstAccess
+public import Whitefoot.OwnProofs.RowPart
+public import Whitefoot.OwnProofs.RunStops
 
 /-!
 # Two whole rows none of whose cuts is stuck (part L4)
@@ -16,6 +18,9 @@ value the node says each write stored (`nodeWriteAt`), and for a selection
 that the value taken is of the arm's variant (`variantsHeldTo`). No hypothesis
 says that a place exists, holds a value or fits its type after a write.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

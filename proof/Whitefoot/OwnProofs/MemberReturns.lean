@@ -1,5 +1,7 @@
-import Whitefoot.Realize
-import Whitefoot.OwnProofs.MemberObjects
+module
+
+public import Whitefoot.Realize
+public import Whitefoot.OwnProofs.MemberObjects
 
 /-!
 # Starting a context and returning from an ordinary call
@@ -8,6 +10,9 @@ A started context has its own initial frame and its clock starts at zero.
 The projected caller of an ordinary function may represent a whole group.
 Only the presence of that caller matters when the function returns.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

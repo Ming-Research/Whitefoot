@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.CountedLeaves
-import Whitefoot.DescribeProof.Forms.CountedRows
-import Whitefoot.DescribeProof.Forms.CounterTest
-import Whitefoot.DescribeProof.Headers.Binder
-import Whitefoot.DescribeProof.PointEdges
+module
+
+public import Whitefoot.DescribeProof.Forms.CountedLeaves
+public import Whitefoot.DescribeProof.Forms.CountedRows
+public import Whitefoot.DescribeProof.Forms.CounterTest
+public import Whitefoot.DescribeProof.Headers.Binder
+public import Whitefoot.DescribeProof.PointEdges
 
 /-!
 # A counted loop's header, where an execution stands (part L8, #2122)
@@ -15,6 +17,9 @@ the statement's own and the one of a loop that is a site, go on by an edge of
 the point (`Here.loop_tests`). The second launches its iterations where the range
 is not empty, which no ordinary execution does.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

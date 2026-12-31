@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.ReplayChildWrites
-import Whitefoot.DescribeProof.Expressions.Atoms
-import Whitefoot.DescribeProof.Expressions.MovedTarget
-import Whitefoot.DescribeProof.Expressions.Operands
-import Whitefoot.DescribeProof.RootTypes.Trees
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayChildWrites
+public import Whitefoot.DescribeProof.Expressions.Atoms
+public import Whitefoot.DescribeProof.Expressions.MovedTarget
+public import Whitefoot.DescribeProof.Expressions.Operands
+public import Whitefoot.DescribeProof.RootTypes.Trees
 
 /-!
 # The target of an update, taken by the row and read by its acts (part L8, #2154)
@@ -23,6 +25,9 @@ Where the row uses `RowParams.measure`, it has no field index for that
 step (`measured_stops`). MSR-1 treats a measure declared by a readonly
 field as the field itself.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

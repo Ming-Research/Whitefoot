@@ -1,8 +1,10 @@
-import Whitefoot.SafetyProof.Calls
-import Whitefoot.SafetyProof.States
-import Whitefoot.SafetyProof.Contexts
-import Whitefoot.SafetyProof.Rows
-import Whitefoot.FormedRows.Arrival
+module
+
+public import Whitefoot.SafetyProof.Calls
+public import Whitefoot.SafetyProof.States
+public import Whitefoot.SafetyProof.Contexts
+public import Whitefoot.SafetyProof.Rows
+public import Whitefoot.FormedRows.Arrival
 
 /-!
 # The chapters give the safety statement (part L14)
@@ -14,6 +16,9 @@ guarantees at the reader.
 `firstCase_realizes` gives realization for one program. The remaining
 constructs are tracked at the premises and in `StopOwner.unmodeled`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

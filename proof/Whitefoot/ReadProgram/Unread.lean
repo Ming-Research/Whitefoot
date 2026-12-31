@@ -1,5 +1,7 @@
-import Whitefoot.ReadProgram.ClauseAccess
-import Whitefoot.ReadProgram.StateInputs
+module
+
+public import Whitefoot.ReadProgram.ClauseAccess
+public import Whitefoot.ReadProgram.StateInputs
 
 /-!
 # What the data of the calls and the states leaves unread
@@ -10,6 +12,9 @@ verdict: that is no acceptance and no rejection. Beside it stands
 `unreadProgram`, of the records alone. A generic function that no chapter
 judges as written is no entry (`uninstantiated`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.PopEvents
-import Whitefoot.OwnProofs.UpdateEvents
+module
+
+public import Whitefoot.OwnProofs.PopEvents
+public import Whitefoot.OwnProofs.UpdateEvents
 
 /-!
 # The later accesses of an event (part L4)
@@ -13,6 +15,9 @@ emptied or wrote leaves the later ones what they use: an exchange
 (`UpdateEvents`), an assignment (`PlaceWrites`), and the events that write
 whole bindings only (`EventPlaces`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

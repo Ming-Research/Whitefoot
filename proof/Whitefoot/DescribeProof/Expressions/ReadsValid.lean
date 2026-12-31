@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.UpdateKept
-import Whitefoot.OwnProofs.LaterAccesses
-import Whitefoot.OwnProofs.ReferenceReads
+module
+
+public import Whitefoot.DescribeProof.Expressions.UpdateKept
+public import Whitefoot.OwnProofs.LaterAccesses
+public import Whitefoot.OwnProofs.ReferenceReads
 
 /-!
 # A reference that a row reads is valid in the trace (part L8, #2033)
@@ -22,6 +24,9 @@ after operands (`operand_valid`, `assign_valid`) and after an update's target
 (`Inside.subscripts_owned`). A row that takes a binding finds an owned value
 there too: the same lemmas say it, since a place's own access is of either kind.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace PlaceReads

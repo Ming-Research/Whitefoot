@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.ObjectGoes
-import Whitefoot.DescribeProof.Forms.RootsApart
-import Whitefoot.DescribeProof.SiteResume
+module
+
+public import Whitefoot.DescribeProof.Forms.ObjectGoes
+public import Whitefoot.DescribeProof.Forms.RootsApart
+public import Whitefoot.DescribeProof.SiteResume
 
 /-!
 # Each statement whose own row makes an object (part L8, #2123)
@@ -11,6 +13,9 @@ a test or a propagation of such a call would have no edge (`object_no_value`). E
 is of one of the two forms, the one that binds the handle and the one that keeps it
 (`object_shaped`), so each took its edge (`object_goes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

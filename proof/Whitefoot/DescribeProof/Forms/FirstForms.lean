@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.CallPoints
-import Whitefoot.DescribeProof.Forms.CountedRows
-import Whitefoot.DescribeProof.Forms.DestructureOpening
-import Whitefoot.DescribeProof.Forms.ListValues
-import Whitefoot.DescribeProof.Forms.MatchOpening
-import Whitefoot.DescribeProof.Forms.PlacePremises
-import Whitefoot.DescribeProof.Forms.ResumedForms
-import Whitefoot.DescribeProof.Forms.TakingLanding
+module
+
+public import Whitefoot.DescribeProof.CallPoints
+public import Whitefoot.DescribeProof.Forms.CountedRows
+public import Whitefoot.DescribeProof.Forms.DestructureOpening
+public import Whitefoot.DescribeProof.Forms.ListValues
+public import Whitefoot.DescribeProof.Forms.MatchOpening
+public import Whitefoot.DescribeProof.Forms.PlacePremises
+public import Whitefoot.DescribeProof.Forms.ResumedForms
+public import Whitefoot.DescribeProof.Forms.TakingLanding
 
 /-!
 # The first row of a statement that moves no part (part L8, #2122)
@@ -18,6 +20,9 @@ a place apart, or the conditional that an `else if` nests under a value form
 (`Here.first_takes`), which lists no hidden slot where it goes
 (`Here.first_landed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

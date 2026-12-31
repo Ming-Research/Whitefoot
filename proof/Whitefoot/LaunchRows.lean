@@ -1,7 +1,12 @@
-import Whitefoot.LaunchFrames
-import Whitefoot.OwnProofs.RowCuts
+module
+
+public import Whitefoot.LaunchFrames
+public import Whitefoot.OwnProofs.RowCuts
 
 /-! # Two members below the field paths their caller compared [EFF-5, PAR-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.LaunchFrame
 

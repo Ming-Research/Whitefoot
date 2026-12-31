@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.Expressions.UpdateArguments
-import Whitefoot.DescribeProof.Expressions.UpdateTrees
+module
+
+public import Whitefoot.DescribeProof.Expressions.UpdateArguments
+public import Whitefoot.DescribeProof.Expressions.UpdateTrees
 
 /-!
 # The arguments passed by an update of a place (part L8, #2154)
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 

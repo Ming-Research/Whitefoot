@@ -1,4 +1,9 @@
-import Whitefoot.SafetyProof.LaunchBindings
+module
+
+public import Whitefoot.SafetyProof.LaunchBindings
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open Creation

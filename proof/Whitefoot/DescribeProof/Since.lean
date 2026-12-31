@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.Others
-import Whitefoot.OwnProofs.CallWaits
-import Whitefoot.OwnProofs.Receivers
-import Whitefoot.OwnProofs.RowNext
+module
+
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.OwnProofs.Receivers
+public import Whitefoot.OwnProofs.RowNext
 
 /-!
 # What a strand's owed steps leave (part L8)
@@ -21,6 +23,9 @@ strand owes takes a place out of the store and puts nothing in, but for the
 delivery of a close, which puts an owned value where one is (`RootSince`),
 and the other strands leave the binding alone. `Moments` puts both together.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Headers.Chain
-import Whitefoot.DescribeProof.Returns.ObservationHeader
-import Whitefoot.DescribeProof.Returns.ObservationActs
-import Whitefoot.DescribeProof.RootsOnce
+module
+
+public import Whitefoot.DescribeProof.Headers.Chain
+public import Whitefoot.DescribeProof.Returns.ObservationHeader
+public import Whitefoot.DescribeProof.Returns.ObservationActs
+public import Whitefoot.DescribeProof.RootsOnce
 
 /-!
 # The comparison at the selected loop edge
@@ -10,6 +12,9 @@ For a partial overlay on a back edge the formation check provides a
 nonempty row. Coverage on both sides then determines presence. A root
 with no listed changes keeps its exact version in the selected input.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

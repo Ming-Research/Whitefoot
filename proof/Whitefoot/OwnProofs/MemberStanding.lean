@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.StrandTurns
-import Whitefoot.OwnProofs.MemberOrigins
-import Whitefoot.OwnProofs.MemberUnheld
+module
+
+public import Whitefoot.CallProof.StrandTurns
+public import Whitefoot.OwnProofs.MemberOrigins
+public import Whitefoot.OwnProofs.MemberUnheld
 
 /-!
 # What waits on a stack that members run on
@@ -13,6 +15,9 @@ queue its chain describes. A mode that waits is one of a frame that reads its
 own activation, and a join of started contexts has no reduction cells. The
 simulation of a row, of a wait and of a member's return reads these facts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

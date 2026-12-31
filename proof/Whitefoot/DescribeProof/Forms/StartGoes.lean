@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.ClauseReads.InPlace
-import Whitefoot.DescribeProof.Forms.LaunchFinish
-import Whitefoot.DescribeProof.Forms.ObjectGoes
-import Whitefoot.DescribeProof.Forms.PlainTrees
-import Whitefoot.DescribeProof.Forms.StartArgs
-import Whitefoot.DescribeProof.Forms.StartEnd
-import Whitefoot.DescribeProof.Forms.StartScope
-import Whitefoot.SourceStarts
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.InPlace
+public import Whitefoot.DescribeProof.Forms.LaunchFinish
+public import Whitefoot.DescribeProof.Forms.ObjectGoes
+public import Whitefoot.DescribeProof.Forms.PlainTrees
+public import Whitefoot.DescribeProof.Forms.StartArgs
+public import Whitefoot.DescribeProof.Forms.StartEnd
+public import Whitefoot.DescribeProof.Forms.StartScope
+public import Whitefoot.SourceStarts
 
 /-!
 # A statement that starts a call took its edge (part L8, #2123)
@@ -17,6 +19,9 @@ arrival after them, where each argument's name stands for the value the new cont
 is given (`does_start`), so the step took the edge and the start gives what the edge
 says (`launch_goes`, `start_goes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.IndependentReads
-import Whitefoot.ConcurrencyProof.StepEvents
-import Whitefoot.ConcurrencyProof.StepOrders
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.WalkChoice
+module
+
+public import Whitefoot.ConcurrencyProof.IndependentReads
+public import Whitefoot.ConcurrencyProof.StepEvents
+public import Whitefoot.ConcurrencyProof.StepOrders
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.WalkChoice
 
 /-!
 # The turns two steps of one machine take (#779)
@@ -21,6 +23,9 @@ effect is in turn, and `turnKept` leads back to the inputs.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.TakenTurns
 

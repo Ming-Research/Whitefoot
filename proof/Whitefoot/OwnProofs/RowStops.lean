@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.RunStops
-import Whitefoot.OwnProofs.FirstAccess
-import Whitefoot.OwnProofs.GuardReads
-import Whitefoot.OwnProofs.LaterAccesses
-import Whitefoot.OwnProofs.PartBoundaries
-import Whitefoot.OwnProofs.ReleaseStops
-import Whitefoot.OwnProofs.RowPart
-import Whitefoot.OwnProofs.Stops
+module
+
+public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.OwnProofs.FirstAccess
+public import Whitefoot.OwnProofs.GuardReads
+public import Whitefoot.OwnProofs.LaterAccesses
+public import Whitefoot.OwnProofs.PartBoundaries
+public import Whitefoot.OwnProofs.ReleaseStops
+public import Whitefoot.OwnProofs.RowPart
+public import Whitefoot.OwnProofs.Stops
 
 /-!
 # The rows' group of chapter 7's stuck reasons (part L4)
@@ -21,6 +23,9 @@ proved: what the store holds (`partBoundariesHold`), the later accesses
 groups' exclusions it gives `ownershipStepsProgress`: no strand is stuck for a
 reason of chapter 7's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowStops

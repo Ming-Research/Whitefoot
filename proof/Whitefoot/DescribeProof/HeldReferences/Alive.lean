@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.HeldReferences.Targets
-import Whitefoot.DescribeProof.HeldReferences.Known
-import Whitefoot.DescribeProof.ClauseReads.Selected
-import Whitefoot.StateProof.Values
-import Whitefoot.StateProof.Writes
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Targets
+public import Whitefoot.DescribeProof.HeldReferences.Known
+public import Whitefoot.DescribeProof.ClauseReads.Selected
+public import Whitefoot.StateProof.Values
+public import Whitefoot.StateProof.Writes
 
 /-!
 # What a run keeps of the references an activation holds
@@ -18,6 +20,9 @@ their targets (`settled_put`).
   words, to which a parameter that is only read may refer.
 - `settled_move` carries it to another state and valuation that read the target alike.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

@@ -1,5 +1,7 @@
-import Whitefoot.ReadProgram.ScalarReading
-import Whitefoot.TypingWalk
+module
+
+public import Whitefoot.ReadProgram.ScalarReading
+public import Whitefoot.TypingWalk
 
 /-! # Operation results at the boundary with the typing walk
 
@@ -7,6 +9,9 @@ The walk looks up a result by the spelling, the written arguments and
 the operand types. The state reader asks the original expression at its
 span. Compare these two static answers without evaluating any operands.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 

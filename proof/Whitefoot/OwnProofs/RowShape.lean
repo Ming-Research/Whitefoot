@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.OccupiedSlots
-import Whitefoot.OwnProofs.RowKeeps
-import Whitefoot.OwnProofs.RowPop
+module
+
+public import Whitefoot.OwnProofs.OccupiedSlots
+public import Whitefoot.OwnProofs.RowKeeps
+public import Whitefoot.OwnProofs.RowPop
 
 /-!
 # An event keeps the boundary shaped (part L4, block D, part 4c)
@@ -21,6 +23,9 @@ node ends has no such boundary: the node goes on after each (`InnerBoundary`).
 frame's agreement on entry and `OpenStateShapedOnEntry`, which
 `OpenStateShaped.lean` proves.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowShape
 

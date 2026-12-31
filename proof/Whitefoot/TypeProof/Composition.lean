@@ -1,60 +1,65 @@
-import Whitefoot.TypeProof.ActualCells
-import Whitefoot.TypeProof.ArgumentComposition
-import Whitefoot.TypeProof.ArgumentTraces
-import Whitefoot.TypeProof.BoundaryTypes
-import Whitefoot.TypeProof.Capabilities
-import Whitefoot.TypeProof.Closure
-import Whitefoot.TypeProof.ClosureWalk
-import Whitefoot.TypeProof.ConstNames
-import Whitefoot.TypeProof.ConstReceivers
-import Whitefoot.TypeProof.ConstSources
-import Whitefoot.TypeProof.Constants
-import Whitefoot.TypeProof.ConstsTraced
-import Whitefoot.TypeProof.CycleFields
-import Whitefoot.TypeProof.CycleReports
-import Whitefoot.TypeProof.CycleSearch
-import Whitefoot.TypeProof.EntryChecks
-import Whitefoot.TypeProof.EntryConsts
-import Whitefoot.TypeProof.EntryReports
-import Whitefoot.TypeProof.EntryRequestTransport
-import Whitefoot.TypeProof.EntryRows
-import Whitefoot.TypeProof.EntryViews
-import Whitefoot.TypeProof.EntryVisits
-import Whitefoot.TypeProof.FixedPoint
-import Whitefoot.TypeProof.FullArguments
-import Whitefoot.TypeProof.FunctionChecks
-import Whitefoot.TypeProof.InstanceFiniteness
-import Whitefoot.TypeProof.Interface
-import Whitefoot.TypeProof.Interfaces
-import Whitefoot.TypeProof.Layout
-import Whitefoot.TypeProof.ModuleFields
-import Whitefoot.TypeProof.ModuleInputCompose
-import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.ModuleVerdicts
-import Whitefoot.TypeProof.PartTypes
-import Whitefoot.TypeProof.PartsWalk
-import Whitefoot.TypeProof.Placement
-import Whitefoot.TypeProof.PreludeSignatures
-import Whitefoot.TypeProof.Release
-import Whitefoot.TypeProof.RequestCoverage
-import Whitefoot.TypeProof.RootArguments
-import Whitefoot.TypeProof.RootCycles
-import Whitefoot.TypeProof.RootFields
-import Whitefoot.TypeProof.RootInstances
-import Whitefoot.TypeProof.RootValues
-import Whitefoot.TypeProof.Roots
-import Whitefoot.TypeProof.Rows
-import Whitefoot.TypeProof.ScopeCongruence
-import Whitefoot.TypeProof.ScopeTypes
-import Whitefoot.TypeProof.Typing
-import Whitefoot.TypeProof.ViewSources
-import Whitefoot.TypeProof.WrittenConsts
+module
+
+public import Whitefoot.TypeProof.ActualCells
+public import Whitefoot.TypeProof.ArgumentComposition
+public import Whitefoot.TypeProof.ArgumentTraces
+public import Whitefoot.TypeProof.BoundaryTypes
+public import Whitefoot.TypeProof.Capabilities
+public import Whitefoot.TypeProof.Closure
+public import Whitefoot.TypeProof.ClosureWalk
+public import Whitefoot.TypeProof.ConstNames
+public import Whitefoot.TypeProof.ConstReceivers
+public import Whitefoot.TypeProof.ConstSources
+public import Whitefoot.TypeProof.Constants
+public import Whitefoot.TypeProof.ConstsTraced
+public import Whitefoot.TypeProof.CycleFields
+public import Whitefoot.TypeProof.CycleReports
+public import Whitefoot.TypeProof.CycleSearch
+public import Whitefoot.TypeProof.EntryChecks
+public import Whitefoot.TypeProof.EntryConsts
+public import Whitefoot.TypeProof.EntryReports
+public import Whitefoot.TypeProof.EntryRequestTransport
+public import Whitefoot.TypeProof.EntryRows
+public import Whitefoot.TypeProof.EntryViews
+public import Whitefoot.TypeProof.EntryVisits
+public import Whitefoot.TypeProof.FixedPoint
+public import Whitefoot.TypeProof.FullArguments
+public import Whitefoot.TypeProof.FunctionChecks
+public import Whitefoot.TypeProof.InstanceFiniteness
+public import Whitefoot.TypeProof.Interface
+public import Whitefoot.TypeProof.Interfaces
+public import Whitefoot.TypeProof.Layout
+public import Whitefoot.TypeProof.ModuleFields
+public import Whitefoot.TypeProof.ModuleInputCompose
+public import Whitefoot.TypeProof.ModuleResolution
+public import Whitefoot.TypeProof.ModuleVerdicts
+public import Whitefoot.TypeProof.PartTypes
+public import Whitefoot.TypeProof.PartsWalk
+public import Whitefoot.TypeProof.Placement
+public import Whitefoot.TypeProof.PreludeSignatures
+public import Whitefoot.TypeProof.Release
+public import Whitefoot.TypeProof.RequestCoverage
+public import Whitefoot.TypeProof.RootArguments
+public import Whitefoot.TypeProof.RootCycles
+public import Whitefoot.TypeProof.RootFields
+public import Whitefoot.TypeProof.RootInstances
+public import Whitefoot.TypeProof.RootValues
+public import Whitefoot.TypeProof.Roots
+public import Whitefoot.TypeProof.Rows
+public import Whitefoot.TypeProof.ScopeCongruence
+public import Whitefoot.TypeProof.ScopeTypes
+public import Whitefoot.TypeProof.Typing
+public import Whitefoot.TypeProof.ViewSources
+public import Whitefoot.TypeProof.WrittenConsts
 
 /-! # The statements of part L3, composed
 
 Each piece proves its statement from the statements it reads. Here each is
 applied to the proofs of those statements, in the order they depend on each
 other, so that every row of part L3 has one theorem without a premise. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

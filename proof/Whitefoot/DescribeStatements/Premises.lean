@@ -1,17 +1,22 @@
-import Whitefoot.StopStatements
-import Whitefoot.PlaceTypes
-import Whitefoot.TableOperands
-import Whitefoot.SuppliedSites
-import Whitefoot.StateProof.SuppliedComparison
-import Whitefoot.CallRuns
-import Whitefoot.DescribeStatements.SuppliedOperands
-import Whitefoot.Unlaunched
+module
+
+public import Whitefoot.StopStatements
+public import Whitefoot.PlaceTypes
+public import Whitefoot.TableOperands
+public import Whitefoot.SuppliedSites
+public import Whitefoot.StateProof.SuppliedComparison
+public import Whitefoot.CallRuns
+public import Whitefoot.DescribeStatements.SuppliedOperands
+public import Whitefoot.Unlaunched
 
 /-!
 `DescribePremises.ownership` supplies the chapter 7 answers.
 Description and those answers are proved together by induction over machines
 (#1967). A piece can use the answers through the newest machine it describes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

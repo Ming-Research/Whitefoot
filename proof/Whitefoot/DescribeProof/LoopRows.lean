@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.MemberFrames
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.DescribeProof.MemberFrames
+public import Whitefoot.OwnProofs.Store
 
 /-! The ordered loop's physical rows. The two intermediate points have no
 source arrival. A saved range, in contrast, still stands at the test. -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Loop
 

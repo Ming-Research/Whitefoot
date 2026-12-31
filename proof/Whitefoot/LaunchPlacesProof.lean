@@ -1,7 +1,9 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.SourceLaunches
-import Whitefoot.ViewsProof.DuringCall
-import Whitefoot.ViewsProof.PositionWords
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.SourceLaunches
+public import Whitefoot.ViewsProof.DuringCall
+public import Whitefoot.ViewsProof.PositionWords
 
 /-!
 # What the judges separate at a launch is apart (part L12)
@@ -18,6 +20,9 @@ proof is OWN-7's judgment in that machine's store under one valuation
 view writes overlaps a word another member reads to find a place
 (`PositionReadsApart`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

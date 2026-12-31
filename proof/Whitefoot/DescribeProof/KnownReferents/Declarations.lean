@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.Captures
-import Whitefoot.DescribeProof.KnownReferents.Evaluation
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Captures
+public import Whitefoot.DescribeProof.KnownReferents.Evaluation
 
 /-!
 # Declaring a fixed reference (part L8, #2193)
@@ -9,6 +11,9 @@ itself that the acts read. A borrow instead forms the reference to the root,
 possibly after reading the binding it goes through. In both cases the act
 immediately before the declaration produces the value the declaration binds.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

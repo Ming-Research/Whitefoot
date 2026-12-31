@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.DescribeProof.ObjectsMade
-import Whitefoot.DescribeProof.UnheldStates
-import Whitefoot.OwnProofs.HandleMoves
+module
+
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.DescribeProof.ObjectsMade
+public import Whitefoot.DescribeProof.UnheldStates
+public import Whitefoot.OwnProofs.HandleMoves
 
 /-!
 # The states of shared objects along one execution prefix
@@ -20,6 +22,9 @@ between a statement's rows owe nothing [SHARE-2, INV-2]. `guarded_at` then
 gives what a guard reads. No premise mentions a description, an answer or
 another execution.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ObjectPrefix
 

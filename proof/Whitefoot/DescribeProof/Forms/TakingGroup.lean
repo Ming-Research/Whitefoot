@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.ArrivalReads
-import Whitefoot.DescribeProof.CallEdges
-import Whitefoot.DescribeProof.Forms.CallStops
-import Whitefoot.DescribeProof.Forms.CountedHeader
-import Whitefoot.DescribeProof.Forms.FirstForms
-import Whitefoot.DescribeProof.Forms.HeldStages
-import Whitefoot.DescribeProof.Forms.ReleasedResults
-import Whitefoot.DescribeProof.Forms.RootsApart
+module
+
+public import Whitefoot.DescribeProof.ArrivalReads
+public import Whitefoot.DescribeProof.CallEdges
+public import Whitefoot.DescribeProof.Forms.CallStops
+public import Whitefoot.DescribeProof.Forms.CountedHeader
+public import Whitefoot.DescribeProof.Forms.FirstForms
+public import Whitefoot.DescribeProof.Forms.HeldStages
+public import Whitefoot.DescribeProof.Forms.ReleasedResults
+public import Whitefoot.DescribeProof.Forms.RootsApart
 
 /-!
 # The taking group takes the acts of its edges (part L8, #2122)
@@ -22,6 +24,9 @@ only the stop is owed (`call_stops`). The second rows are proved apart
 `InPlaceTargetsReachSites` (#2259). From these, `taking_forms_reach_edges` gives
 `TakingFormsReachEdges`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

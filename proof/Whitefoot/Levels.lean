@@ -1,5 +1,7 @@
-import Whitefoot.Walk
-import Whitefoot.Forget
+module
+
+public import Whitefoot.Walk
+public import Whitefoot.Forget
 
 /-!
 # The distinct machines of an execution, level by level
@@ -27,6 +29,9 @@ a program.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine, for part L14's programs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

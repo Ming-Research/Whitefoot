@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.DescribeProof.Expressions.BorrowStores
-import Whitefoot.DescribeProof.Expressions.HolderReads
-import Whitefoot.DescribeProof.Expressions.TakenApart
-import Whitefoot.OwnProofs.CopiedTarget
-import Whitefoot.OwnProofs.CutRowEvents
+module
+
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.DescribeProof.Expressions.BorrowStores
+public import Whitefoot.DescribeProof.Expressions.HolderReads
+public import Whitefoot.DescribeProof.Expressions.TakenApart
+public import Whitefoot.OwnProofs.CopiedTarget
+public import Whitefoot.OwnProofs.CutRowEvents
 
 /-!
 # The arguments after a moved target (part L8, #2154)
@@ -19,6 +21,9 @@ or one below it (`takes_apart`). A row looks at its store only at the places it
 accesses, so it goes the same way from either store: to the same control with
 the same records, or to a stop for the same reason (`row_same_off`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

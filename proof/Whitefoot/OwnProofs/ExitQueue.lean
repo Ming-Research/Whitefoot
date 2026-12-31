@@ -1,13 +1,15 @@
-import Whitefoot.OwnProofs.ExitWholeNames
-import Whitefoot.OwnProofs.DistinctReleases
-import Whitefoot.OwnProofs.ExitFacts
-import Whitefoot.OwnProofs.ExitGuards
-import Whitefoot.OwnProofs.LiveSelectors
-import Whitefoot.OwnProofs.LiveTargets
-import Whitefoot.OwnProofs.OccupiedReleases
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.Resolution
-import Whitefoot.OwnProofs.RowCreate
+module
+
+public import Whitefoot.OwnProofs.ExitWholeNames
+public import Whitefoot.OwnProofs.DistinctReleases
+public import Whitefoot.OwnProofs.ExitFacts
+public import Whitefoot.OwnProofs.ExitGuards
+public import Whitefoot.OwnProofs.LiveSelectors
+public import Whitefoot.OwnProofs.LiveTargets
+public import Whitefoot.OwnProofs.OccupiedReleases
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.Resolution
+public import Whitefoot.OwnProofs.RowCreate
 
 /-!
 # What a scope exit puts on the pending queue
@@ -16,6 +18,9 @@ The static classification is independent of the store left by any later
 step. At the time a release reaches the head of the queue, the reference
 history relates the remaining holders' concrete roots to these static ones.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ExitHistory
 open ExitFacts ReleaseOwners
@@ -57,14 +62,14 @@ value after it, or a temporary of the node. -/
 def Eligible (b : Body Ty) (a : AState Ty) (x : String) : Prop :=
   (b.isOwn x = true ∧ x ∉ a.live) ∨ ∃ k, ExitPlaces.TempName k x
 
-private theorem Eligible.declared (names : ExitPlaces.SourceNames b) {x : String}
+theorem Eligible.declared (names : ExitPlaces.SourceNames b) {x : String}
     (h : Eligible b a x) (hx : (b.decl? x).isSome = true) :
     b.isOwn x = true ∧ x ∉ a.live := by
   rcases h with own | ⟨_, temp⟩
   · exact own
   · exact False.elim (Bool.false_ne_true ((names x hx).symm.trans temp.reserved))
 
-private theorem Eligible.apart (names : ExitPlaces.SourceNames b) {x : String}
+theorem Eligible.apart (names : ExitPlaces.SourceNames b) {x : String}
     (h : Eligible b a x) : ∀ y, x ≠ entryName y := by
   apply apart_from_parameters
   rcases h with ⟨own, _⟩ | ⟨k, rfl | ⟨i, rfl⟩⟩
@@ -76,15 +81,15 @@ private theorem Eligible.apart (names : ExitPlaces.SourceNames b) {x : String}
 
 variable [DecidableEq Ty]
 
-private def Clean (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :=
+def Clean (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :=
   ∀ pre e post, es = pre ++ e :: post →
     (evStep c (pre.foldl (fun s x => (evStep c s x).1) a) e).2 = []
 
-private theorem Clean.tail {c : Ctx Ty} {e : Ev Ty} {es : List (Ev Ty)}
+theorem Clean.tail {c : Ctx Ty} {e : Ev Ty} {es : List (Ev Ty)}
     (h : Clean c a (e :: es)) : Clean c (evStep c a e).1 es :=
   fun pre f post hf => h (e :: pre) f post (by rw [hf]; rfl)
 
-private def after (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :=
+def after (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :=
   es.foldl (fun s e => (evStep c s e).1) a
 
 private theorem live_before (c : Ctx Ty) (es : List (Ev Ty)) (ha : a.live.Nodup)

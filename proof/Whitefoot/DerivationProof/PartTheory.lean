@@ -1,7 +1,12 @@
-import Whitefoot.DerivationProof.PartBounds
-import Whitefoot.DerivationProof.Compose
+module
+
+public import Whitefoot.DerivationProof.PartBounds
+public import Whitefoot.DerivationProof.Compose
 
 /-! # Arithmetic literals that add no theory clash -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.Parts
 

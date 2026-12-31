@@ -1,6 +1,8 @@
-import Whitefoot.ArgumentStatements
-import Whitefoot.CallProof.Walks
-import Whitefoot.OwnProofs.FormedFit
+module
+
+public import Whitefoot.ArgumentStatements
+public import Whitefoot.CallProof.Walks
+public import Whitefoot.OwnProofs.FormedFit
 
 /-!
 # One path in two stores [REF-1, REF-4]
@@ -12,6 +14,9 @@ what that begins (`location_keeps`). Each step reads the storage it steps from
 and no other (`formation_keeps`), and a step after a page goes on from the
 elements the page had.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

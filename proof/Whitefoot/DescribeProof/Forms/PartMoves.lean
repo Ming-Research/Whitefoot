@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Forms.Holding
-import Whitefoot.DescribeProof.Forms.PartsTaken
-import Whitefoot.DescribeProof.Forms.Plain
-import Whitefoot.SyntaxProof.Select
-import Whitefoot.SyntaxProof.DeliveryTrees
-import Whitefoot.ConcurrencyProof.OwedEdges
+module
+
+public import Whitefoot.DescribeProof.Forms.Holding
+public import Whitefoot.DescribeProof.Forms.PartsTaken
+public import Whitefoot.DescribeProof.Forms.Plain
+public import Whitefoot.SyntaxProof.Select
+public import Whitefoot.SyntaxProof.DeliveryTrees
+public import Whitefoot.ConcurrencyProof.OwedEdges
 
 /-!
 # The point where a statement moves a part (part L8, #2122)
@@ -14,6 +16,9 @@ moves a part of it (`partMove_covers`), so the row takes from each owner before
 the owner ends. `part_first` then says of the statement's point what
 `hold_takes` says of its row: the row goes on by the point's one edge.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

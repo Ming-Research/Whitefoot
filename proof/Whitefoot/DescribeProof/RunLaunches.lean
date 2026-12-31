@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.StatementOpens
-import Whitefoot.DescribeProof.ViewedArrivals
-import Whitefoot.MemberSteps
+module
+
+public import Whitefoot.DescribeProof.StatementOpens
+public import Whitefoot.DescribeProof.ViewedArrivals
+public import Whitefoot.MemberSteps
 
 /-!
 # The launch of a run leaves the activation that reached it where it was (part L8, #2117)
@@ -20,6 +22,9 @@ names of the members that run after the step and of those before it by
 `LaunchNamesKept` (#2351), the one premise `runLaunchesTaken` has beside those
 of every piece.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

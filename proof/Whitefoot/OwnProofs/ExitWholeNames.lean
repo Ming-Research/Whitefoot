@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.RowCreate
+module
+
+public import Whitefoot.OwnProofs.RowCreate
 
 /-!
 # The bindings an event writes whole (#1584)
@@ -11,6 +13,9 @@ atomic statement's begin binds, or a machine temporary (`machineName`)
 (`allWhole_event`). The accesses that resolve a place and the reads of
 operands only read bindings.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

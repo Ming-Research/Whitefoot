@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Runs
-import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.DescribeProof.Forms.Walks
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.DescribeProof.Runs
+public import Whitefoot.DescribeProof.Forms.Evaluating
+public import Whitefoot.DescribeProof.Forms.Walks
+public import Whitefoot.StateProof.Basics
 
 /-!
 # A row beside the acts of its edge (part L8, #2000)
@@ -17,6 +19,9 @@ rules follow the row, one for a walk (`does_expr`, `does_place`) and one for a
 write (`does_write`), each taking the acts of its part; so a
 form of a statement is these rules in the order of its row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

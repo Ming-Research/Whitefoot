@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.ListDelivery
-import Whitefoot.DescribeProof.Forms.PartMoves
-import Whitefoot.DescribeProof.Forms.Hidden
+module
+
+public import Whitefoot.DescribeProof.Forms.ListDelivery
+public import Whitefoot.DescribeProof.Forms.PartMoves
+public import Whitefoot.DescribeProof.Forms.Hidden
 
 /-!
 # List slots across a part move (#2122)
@@ -9,6 +11,9 @@ The operand prefix consumes only open places. The writes to held
 bindings and the releases of the original owners also avoid every
 reserved slot. Compare stores after accounting for the pending releases.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 
