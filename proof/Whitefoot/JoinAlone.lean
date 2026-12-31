@@ -145,7 +145,7 @@ theorem alone_joins_no_cell (birth : MemberStart c env m y k start) {X : Type}
     (look : n.strand? y = some x) (a : Access) : ¬ CellJoin n x a := by
   obtain ⟨st, _, found, _, _, run, _⟩ := (MemberEntry.entry birth).ready
   obtain ⟨before, s, reach, step, _⟩ := birth
-  have shape : FrameReach.Struct start := FrameReach.struct_reaches (reach.tail (src := .strand s) step)
+  have shape : FrameReach.Struct start := FrameReach.struct_reaches (reach.tail (s := .strand s) step)
   have quiet : JoinsNoCell start y := by
     intro z here ids cells next mode
     obtain rfl := Option.some.inj (found.symm.trans here)
