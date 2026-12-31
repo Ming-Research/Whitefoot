@@ -1,0 +1,53 @@
+name: tmp-lean-parts
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+env:
+  BASE: fabcf472253ee06c2ffc7ae41fe17f3d35a75b08
+  TREE: 05615d6824d6212f07f29c07855c641844f5df6e
+jobs:
+  parts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@v6
+        id: build
+        with:
+          path: proof/.lake
+          key: proof-lake-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-${{ env.TREE }}
+          restore-keys: proof-lake-v2-${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}-
+      - name: Install Lean
+        run: |
+          echo "tree $TREE build ${{ steps.build.outputs.cache-matched-key }}"
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Time the declarations of the whole files
+        run: |
+          git fetch -q --depth=1 origin "$BASE"
+          rm -rf ../whole; git worktree add -q ../whole "$BASE"
+          cd proof
+          for m in Whitefoot/RowReasons Whitefoot/ReadProgram/Parallel Fixtures/DescriptorPrograms; do
+            for i in 1 2; do /usr/bin/time -f "WHOLE $m %e s" lake env lean --setup=.lake/build/ir/$m.setup.json -j1 ../../whole/proof/$m.lean 2>&1 | grep -E "WHOLE|error" || true; done
+            echo "MODULE $m"
+            lake env lean --setup=.lake/build/ir/$m.setup.json -j1 -DElab.async=false -Dtrace.profiler=true -Dtrace.profiler.threshold=200 ../../whole/proof/$m.lean > ../trace.txt 2>&1 || true
+            wc ../trace.txt
+            grep -nE "^[^ ].*\[[A-Za-z.]+\] \[[0-9.]+\]|^\s*\[(Kernel|Elab.command)\] \[[0-9.]+\]|\[[0-9]{1,3}\.[0-9]+\].*(typechecking|declaration)" ../trace.txt | cut -c1-260 | head -400
+          done
+      - name: Build the parts
+        if: ${{ !cancelled() }}
+        run: |
+          cd proof
+          perl ../.github/run-check.pl parts lake build Whitefoot.RowReasons Whitefoot.ReadProgram.Parallel Whitefoot.SourceGuards Whitefoot.ConcurrencyProof.SourceStops 2>&1 | grep -vE "^. \[[0-9]+/[0-9]+\] (Built|Replayed)" | tail -200; exit ${PIPESTATUS[0]}
+      - name: Time the parts alone
+        if: ${{ !cancelled() }}
+        run: |
+          cd proof
+          for m in Whitefoot/RowReasons Whitefoot/RowReasons/Defs Whitefoot/RowReasons/Operands Whitefoot/RowReasons/Rows Whitefoot/RowReasons/Sites Whitefoot/ReadProgram/Parallel Whitefoot/ReadProgram/Parallel/Defs Whitefoot/SourceGuards; do
+            [ -f .lake/build/ir/$m.setup.json ] || { echo "no $m"; continue; }
+            for i in 1 2; do /usr/bin/time -f "PART $m %e s" lake env lean --setup=.lake/build/ir/$m.setup.json -j1 $m.lean 2>&1 | grep -E "PART|error" || true; done
+          done

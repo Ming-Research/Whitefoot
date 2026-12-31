@@ -374,6 +374,10 @@ public import Whitefoot.SideSymbols
 public import Whitefoot.SourceSitesFormed
 public import Whitefoot.SiteViewsFormed
 public import Whitefoot.SourceSitesFollow
+public import Whitefoot.RowReasons.Defs
+public import Whitefoot.RowReasons.Operands
+public import Whitefoot.RowReasons.Rows
+public import Whitefoot.RowReasons.Sites
 public import Whitefoot.RowReasons
 public import Whitefoot.CopyNames
 public import Whitefoot.BodyPositions
