@@ -64,4 +64,25 @@ private def statePaths (ty : MT) := (signature ty).contractPaths "r"
 #guard statePaths (.ref (.one arrayU8x4)) == [(false, [".", "len"])]
 #guard !samePaths (statePaths (.ref (.one (Ty.prelude "Entries" [Ty.u8])))) (runBoundary.contractPaths "r")
 
+/-! ## The count an argument of each kind holds, with nothing stored -/
+
+private def setting := ChapterSettingCases.input.chapterSetting
+
+private def slotAt (i : Nat) : Place := { root := .binding ([], 0) "a", path := [i] }
+
+/-- What a contract reads for the length of `r`, which holds `n` places. -/
+private def countOf (ty : MT) (n : Nat) (keyed : Bool := false) (param : String := "r") : Option Int :=
+  let held : Held := .range ⟨{ root := .binding ([], 0) "a", path := [] }, keyed⟩ ((List.range n).map slotAt) []
+  let frame : RelFrame setting.toRelSetting :=
+    { entry := {}, now := {}, history := ([] : ValidityDigest)
+      roots := [{ name := param, root := .binding ([], 1) param, held, ty }] }
+  contractCount setting { params := ["r"], result := "made", requires := [], ensures := [] } frame "r"
+
+#guard [false, true].all fun paged => [0, 1, 3].all fun n =>
+  countOf (.ref (.run paged Ty.u8)) n == some (Int.ofNat n)
+#guard [false, true].all fun paged => (countOf (.ref (.run paged Ty.u8)) 2 (keyed := true)).isNone
+#guard [false, true].all fun paged => (countOf (.ref (.run paged Ty.u8)) 2 (param := "q")).isNone
+#guard (countOf (.ref (.one (Ty.prelude "Entries" [Ty.u8]))) 2).isNone
+#guard (countOf (.ref (.one arrayU8x4)) 2).isNone
+
 end CapturedFootprint

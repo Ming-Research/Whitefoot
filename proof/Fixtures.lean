@@ -630,6 +630,7 @@ import Fixtures.BodyReturns
 import Fixtures.CapturedReturn
 import Fixtures.CapturedFootprint
 import Fixtures.ScopedCountExit
+import Fixtures.CapturedCountTesting
 import Fixtures.ReturnedWrites
 import Fixtures.ArgumentStores
 import Fixtures.FunctionEnds
