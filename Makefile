@@ -79,6 +79,16 @@ _check:
 	@cat "$(STAGE_DIR)/summary"
 	@echo "== WHITEFOOT ALL TESTS GREEN =="
 
+# A temporary workflow (`tmp-` file) is the author's quick check while writing.
+# It never merges, so the gate fails while one exists.
+no-temporary-workflow:
+	@leftover=$$(find .github/workflows -maxdepth 1 -name 'tmp-*' | sort); \
+	if [ -n "$$leftover" ]; then \
+		echo "A temporary workflow is still in the head; delete it before the full check: $$leftover" >&2; \
+		exit 1; \
+	fi; \
+	echo "No tmp- workflow in .github/workflows"
+
 # JSON is consumed directly by the GitHub Actions matrix. This is a view of
 # CHECK_GROUPS, not generated source or another list to maintain. It stays a
 # list of group names: the wf-agents engine runs main's gate.yml against a
@@ -205,7 +215,7 @@ DESIGN_BASE_SH = base='$(DESIGN_REVIEW_BASE)'; \
 # the design tree is recorded by its decisions and by git history, and no
 # build or check reads `archive/`.
 design-lint:
-	@$(call self_test,$(PY) -m unittest discover -s design/skill -p test_lint.py)
+	@$(PY) -m unittest discover -s design/skill -p test_lint.py
 
 design-log-archived:
 	@if [ -e design/log.md ]; then \
@@ -218,64 +228,60 @@ design-ready: design-log-archived
 	sh .github/check-spec-archives.sh --require-approval "$$base"
 
 # Each recipe has its own temporary state. Start the long tests first.
-# Keep the inventory together so the direct and hosted checks agree.
 INVARIANTS := proof locks junit checks cache files workflows scope tools
-# Hosted runs leave DIRECT_OMIT empty. In a direct run direct-static.sh
-# names only script self-tests. The checks of repository data still run.
-self_test = $(if $(filter $(DIRECT_OMIT),$(notdir $(filter %.sh %.py %.pl,$(1)))),:,$(1))
 INVARIANT_TARGETS := $(addprefix _repository-,$(INVARIANTS))
 .PHONY: $(INVARIANT_TARGETS)
 repository-invariants:
 	@$(MAKE) --no-print-directory -k -j$(if $(filter 1,$(WHITEFOOT_PARALLEL_INVARIANTS)),9,3) $(INVARIANT_TARGETS)
 
 _repository-proof:
-	@$(call self_test,bash .github/test-proof-check.sh)
+	@bash .github/test-proof-check.sh
 
 _repository-checks:
-	@$(call self_test,sh .github/test-run-check.sh)
+	@sh .github/test-run-check.sh
 
 _repository-cache:
-	@$(call self_test,bash .github/test-measure-build-cache.sh)
+	@bash .github/test-measure-build-cache.sh
 
 _repository-locks:
-	@if [ "$$(uname -s)" = Linux ]; then $(call self_test,$(PY) .github/test-measure-lock.py); fi
+	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
 
 _repository-junit:
-	@$(call self_test,$(PY) .github/junit.py --self-test)
+	@$(PY) .github/junit.py --self-test
 
 _repository-tools:
-	@$(call self_test,sh .github/host-toolchain.sh --self-test)
-	@$(call self_test,$(PY) .github/check-research-inputs.py --self-test)
+	@sh .github/host-toolchain.sh --self-test
+	@$(PY) .github/check-research-inputs.py --self-test
 	@$(PY) .github/check-research-inputs.py
-	@$(call self_test,$(PY) .github/check-measure-declaration.py --self-test)
+	@$(PY) .github/check-measure-declaration.py --self-test
 	@$(PY) .github/check-measure-declaration.py
-	@$(call self_test,bash .github/test-measurement-details.sh)
+	@bash .github/test-measurement-details.sh
 
 _repository-workflows:
-	@$(call self_test,$(PY) .github/measure-firn.py --self-test)
-	@$(call self_test,$(PY) .github/recompute-time-budgets.py --self-test)
-	@$(call self_test,perl .github/shard-tests.pl --self-test)
-	@$(call self_test,sh .github/test-gate-matrix.sh)
-	@$(call self_test,sh .github/test-static.sh)
-	@$(call self_test,$(PY) .github/test-direct-check.py)
+	@$(PY) .github/measure-firn.py --self-test
+	@$(PY) .github/recompute-time-budgets.py --self-test
+	@perl .github/shard-tests.pl --self-test
+	@sh .github/test-gate-matrix.sh
+	@sh .github/test-static.sh
+	@$(PY) .github/test-direct-check.py
 	@# The self-tests build their own fixture repositories, so they must not read
 	@# the batch an engine check names in WHITEFOOT_LOT_MANIFEST; a value that no
 	@# fixture satisfies makes a self-test that reads it fail.
-	@$(call self_test,WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/merge-base.sh --self-test)
-	@$(call self_test,WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/test-merge-base.sh)
+	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/merge-base.sh --self-test
+	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/test-merge-base.sh
 
 _repository-scope:
-	@$(call self_test,sh .github/test-gate-scope.sh)
-	@$(call self_test,sh .github/test-completion-scratch.sh)
-	@$(call self_test,sh .github/test-gate-both-platforms.sh)
-	@$(call self_test,sh .github/test-compiler-release-retention.sh)
-	@$(call self_test,bash .github/test-check-runtime-frames.sh)
-	@$(call self_test,$(PY) .github/toolchain/corpus-windows.py --self-test)
+	@sh .github/test-gate-scope.sh
+	@sh .github/test-completion-scratch.sh
+	@sh .github/test-gate-both-platforms.sh
+	@sh .github/test-compiler-release-retention.sh
+	@bash .github/test-check-runtime-frames.sh
+	@$(PY) .github/toolchain/corpus-windows.py --self-test
 
 _repository-files:
-	@$(call self_test,perl .github/check-english.pl --self-test)
+	@perl .github/check-english.pl --self-test
 	@perl .github/check-english.pl
-	@$(call self_test,perl .github/check-manual-size.pl --self-test)
+	@perl .github/check-manual-size.pl --self-test
 	@perl .github/check-manual-size.pl
 	@test -s AGENTS.md || { echo "AGENTS.md missing" >&2; exit 1; }
 	@mac_home="$$(printf '/%s/' Users)"; \
@@ -310,15 +316,15 @@ _repository-files:
 # Check the input times for hosted builds and the per-work builds on the
 # local machine. This stage has its own time budget.
 test-fast-state:
-	@$(call self_test,$(PY) .github/actions/fast-cache/test_input_times.py)
-	@$(call self_test,bash .github/test-fast-state.sh)
+	@$(PY) .github/actions/fast-cache/test_input_times.py
+	@bash .github/test-fast-state.sh
 
-# The test of .github/change-scope.sh, which decides whether sanitizers.yml
-# and io-hosts.yml check a change, and of its table against what their jobs
+# The test of .github/change-scope.sh, which decides which checks a change
+# needs, and of its table against what their jobs
 # read. It is a stage of its own, so that its time is budgeted apart from
 # repository-invariants'.
 test-change-scope:
-	@$(call self_test,sh .github/test-change-scope.sh)
+	@sh .github/test-change-scope.sh
 
 # The specification names no version: its version is derived from the change
 # log, an amendment adds an entry there and no archive, and released archives
@@ -326,15 +332,15 @@ test-change-scope:
 # what a merge would change in main; a branch behind main is not charged with
 # main's newer archives or entries.
 spec-archives:
-	@$(call self_test,sh .github/spec-version.sh --self-test)
-	@$(call self_test,sh .github/check-spec-archives.sh --self-test)
+	@sh .github/spec-version.sh --self-test
+	@sh .github/check-spec-archives.sh --self-test
 	@$(REVIEW_BASE_SH); \
 	sh .github/check-spec-archives.sh "$$base"
 
 # Check the rule form, grammar and tables, host records, and that a case
 # only rejects by a rule that can reject.
 spec-form:
-	@$(call self_test,$(PY) .github/check-spec-form.py --self-test)
+	@$(PY) .github/check-spec-form.py --self-test
 	@$(PY) .github/check-spec-form.py
 
 # tests/conformance/reference-table.jsonl says which case covers each way an
@@ -342,21 +348,21 @@ spec-form:
 # to the specification and the manifest, and names what is missing.
 # The first command is the checker's own tests.
 reference-table:
-	@$(call self_test,$(PY) .github/check-reference-table.py --self-test)
+	@$(PY) .github/check-reference-table.py --self-test
 	@$(PY) .github/check-reference-table.py
 
 # README.zh-CN.md translates README.md, so a merge that changes one of them
 # changes both (AGENTS.md). Like spec-archives, the script compares with the
 # review base.
 readme-translation:
-	@$(call self_test,sh .github/check-readme-translation.sh --self-test)
+	@sh .github/check-readme-translation.sh --self-test
 	@$(REVIEW_BASE_SH); \
 	sh .github/check-readme-translation.sh "$$base"
 
 # Cited review items and entry-document paths resolve; this reads references
 # only, never the guidance's meaning.
 guidance:
-	@$(call self_test,$(PY) .github/check-guidance.py --self-test)
+	@$(PY) .github/check-guidance.py --self-test
 	@$(PY) .github/check-guidance.py
 
 # docs/safety-claims.md names, per safety claim, specification rules and
@@ -365,7 +371,7 @@ guidance:
 # make target the page names no longer matches; it runs no compiler. The first
 # command is the checker's own tests.
 safety-claims:
-	@$(call self_test,$(PY) .github/check-safety-claims.py --self-test)
+	@$(PY) .github/check-safety-claims.py --self-test
 	@$(PY) .github/check-safety-claims.py
 
 # A Rust source under compiler/src/ over the limit is listed in
@@ -446,7 +452,7 @@ spec-prose-integrity:
 	echo "spec prose integrity: live prose quotes no specification digest and names no version as the active authority"
 
 conformance:
-	$(call self_test,cd tests/conformance && $(PY) test_runner.py)
+	cd tests/conformance && $(PY) test_runner.py
 	$(PY) tests/conformance/runner.py coverage
 
 compiler:
@@ -455,7 +461,7 @@ compiler:
 # Test the separate paired runner's result integrity with synthetic data only.
 # No compiler, native image or timing campaign is part of this gate stage.
 performance-instrument:
-	@$(call self_test,sh tests/performance/test-verdict.sh)
+	@sh tests/performance/test-verdict.sh
 
 # Reproduce the self-tests of completed research instruments when revisiting
 # their dated results. This is deliberately outside the active compiler gate.
@@ -483,4 +489,4 @@ install-hooks:
 	git config core.hooksPath governance/hooks
 	@echo "installed governance/hooks (pre-commit, pre-merge-commit)"
 
-.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group static repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-log-archived design-ready conformance compiler performance-instrument conformance-run install-hooks
+.PHONY: historical-tool-tests _historical-tool-tests check _check check-groups check-parts check-group no-temporary-workflow static repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation guidance safety-claims source-size spec-append-only-staged spec-prose-integrity design-lint design-log-archived design-ready conformance compiler performance-instrument conformance-run install-hooks
