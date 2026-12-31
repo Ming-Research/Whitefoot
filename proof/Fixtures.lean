@@ -727,6 +727,7 @@ import Fixtures.ProgramAliases
 import Fixtures.ProgramFileTypes
 import Fixtures.ProgramEntryPoints
 import Fixtures.ProgramRanges
+import Fixtures.ProgramWindows
 import Fixtures.RangeInterference
 import Fixtures.Review2391SecondSource
 import Fixtures.Review2391SecondVariants

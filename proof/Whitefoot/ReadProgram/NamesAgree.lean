@@ -22,7 +22,7 @@ private theorem keys {α β : Type} {xs : List α} {ys : List (String × β)}
     cases read
     rw [List.map_cons, List.map_cons, ok x y hy, ih rest]
 
-private theorem signature_keys {b : Built} {o : Outer} {prm : RowParams} {I : ChapterInput}
+theorem signature_keys {b : Built} {o : Outer} {prm : RowParams} {I : ChapterInput}
     {inp : ReadBodies.Inputs Ty} (read : bodyInputs b o prm I = some inp) :
     inp.sigs.map Prod.fst = (functionsOf b o (fun _ => none)).map Fn.name := by
   unfold bodyInputs at read
@@ -40,7 +40,7 @@ private theorem signature_keys {b : Built} {o : Outer} {prm : RowParams} {I : Ch
     cases eq
     rfl
 
-private theorem body_keys {inp : ReadBodies.Inputs Ty} {place : ReadBodies.Placing Ty}
+theorem body_keys {inp : ReadBodies.Inputs Ty} {place : ReadBodies.Placing Ty}
     {bs : ReadBodies.ReadBodies Ty} (ok : ReadBodies.readBodies inp place = .ok bs) :
     bs.parts.map Prod.fst = inp.sigs.map Prod.fst ∧ bs.prog.length = bs.parts.length := by
   unfold ReadBodies.readBodies at ok

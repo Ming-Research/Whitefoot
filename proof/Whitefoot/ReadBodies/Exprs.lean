@@ -71,6 +71,11 @@ structure Inputs (Ty : Type) where
   concrete : String → Bool := fun _ => false
   info : PosLookup := posInfo
 
+/-- Whether an event applies a window row itself: a call or an atomic update
+of such an instance, by the number the event names it by. -/
+def Inputs.appliesRow {Ty : Type} (inp : Inputs Ty) (e : Ev Ty) : Bool :=
+  e.callee.any fun c => (inp.sigs[c.1]?).any fun s => inp.windowRow s.1
+
 /-- The number of a function in the program. -/
 def Inputs.index {Ty : Type} (inp : Inputs Ty) (name : String) : Option Nat :=
   inp.sigs.findIdx? (·.1 == name)
@@ -103,7 +108,6 @@ structure Draft (Ty : Type) where
   evs : List (Ev Ty) := []
   next : List Next := []
   counted : Option String := none
-  rowCall : Bool := false
   direct : Option (List (Ev Ty)) := none
 
 /-- What a reading has made: the events of the node in progress, the finished
@@ -116,7 +120,6 @@ structure Made (Ty : Type) where
   evs : List (Ev Ty) := []
   accessed : Bool := false
   done : List (Draft Ty) := []
-  rowCall : Bool := false
   nextSym : Nat := 0
   /-- The binding each captured offset is read from, where it is one. -/
   syms : List (Sym × String) := []

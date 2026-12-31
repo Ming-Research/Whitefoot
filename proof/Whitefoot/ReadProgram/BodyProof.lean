@@ -8,13 +8,13 @@ public import Whitefoot.ReadProgram.BoundaryProof
 
 namespace Kernel.ReadProgram
 
-private theorem success {E A B : Type} {x : Except E A} {k : A → Except E B} {b : B}
+theorem success {E A B : Type} {x : Except E A} {k : A → Except E B} {b : B}
     (h : (x >>= k) = .ok b) : ∃ a, x = .ok a ∧ k a = .ok b := by
   cases x with
   | error => cases h
   | ok a => exact ⟨a,rfl,h⟩
 
-private theorem mapped {E F A : Type} {x : Except E A} {k : E → F} {a : A}
+theorem mapped_ok {E F A : Type} {x : Except E A} {k : E → F} {a : A}
     (h : x.mapError k = .ok a) : x = .ok a := by
   cases x <;> cases h
   rfl
@@ -25,8 +25,8 @@ variable {T : Type} [DecidableEq T]
 
 def header (b : Body T) := (b.params,b.results,b.row,b.host)
 
-theorem numbered_header {f : SourceFn} {sig : Body T} {pts : Drafts T} {m : Made T}
-    {part : ReadBody T} (read : number f sig pts m = .ok part) :
+theorem numbered_header {applies : Ev T → Bool} {f : SourceFn} {sig : Body T} {pts : Drafts T} {m : Made T}
+    {part : ReadBody T} (read : number applies f sig pts m = .ok part) :
     header part.body = header sig := by
   unfold number at read
   obtain ⟨_,_,read⟩ := success read
@@ -50,7 +50,7 @@ theorem body_header {inp : ReadBodies.Inputs T} {f : SourceFn} {place : Placing 
       split at read
       · cases read
       repeat obtain ⟨_,_,read⟩ := success read
-      exact numbered_header (mapped read)
+      exact numbered_header (mapped_ok read)
     · cases read
   · cases read
 end

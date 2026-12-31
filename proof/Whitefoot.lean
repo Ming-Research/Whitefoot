@@ -3101,6 +3101,7 @@ public import Whitefoot.ReadProgram.DeclarationChecks
 public import Whitefoot.ReadProgram.EncodedTypes
 public import Whitefoot.ReadProgram.LinkedSource
 public import Whitefoot.ReadProgram.SuppliedReading
+public import Whitefoot.ReadProgram.WindowCalls
 public import Whitefoot.ReadProgram.DeclarationRows
 public import Whitefoot.ReadProgram.ViewBounds
 public import Whitefoot.ReadProgram.Remaining
