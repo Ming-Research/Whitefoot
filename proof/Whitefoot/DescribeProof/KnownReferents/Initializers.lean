@@ -126,10 +126,12 @@ theorem ordinary_init (direct : Direct prm sp src f q s0 s rd) (is : s.prod = "l
   subst y
   have site : AtStmt f (binderName x.text q) q := ⟨s0, x.text, hs, .inl ⟨by rw [binds]; exact List.mem_cons_self, rfl⟩⟩
   refine ⟨right_args reads hf hs b is (by decide) (by decide) (by decide) right expr, site, ?_⟩
-  rintro ⟨_, point⟩
-  rcases Points.localOrigin reads hf point site hs with ⟨bad, _⟩ | ⟨p, init, _⟩
+  intro whole
+  rcases whole_local reads hf whole site hs with bad | ⟨p, init⟩ | ⟨_, _, _, arm⟩
   · rw [original] at bad
     exact absurd bad (by decide)
+  rotate_left
+  · exact absurd (RootTypes.binder_position arm) (by simp)
   obtain ⟨same, scope⟩ := fixed_direct direct init root
   rw [same] at right
   obtain ⟨_, _, _, _, _, _, ak, _, _, right', expr', atom, _⟩ := init
@@ -152,8 +154,9 @@ theorem initialized {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed 
     Walks (sourceFixes sp f) (acts ++ [.declare y r v s!"{q}.{0} {"version"}"]) := by
   by_cases fixed : (sourceFixes sp f).Whole r
   · obtain ⟨rfl, right, _⟩ := init.fixed fixed
-    obtain ⟨_, point⟩ := fixed
-    exact fixed_declaration reads hf entry formed hs is init.site right expr point made y
+    rcases fixed with ⟨_, point⟩ | part
+    · exact fixed_declaration reads hf entry formed hs is init.site right expr point made y
+    · exact part.elim
   · exact (expr_walks (source_inputs reads hf names) init.args made).append (walks_one fixed)
 
 end Kernel.DescribeProof.KnownReferents

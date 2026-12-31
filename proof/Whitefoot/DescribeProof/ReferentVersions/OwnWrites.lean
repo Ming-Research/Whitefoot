@@ -40,21 +40,10 @@ theorem calm_names {a : Act σ} (h : KnownReferents.Calm F a) : NamesWrite a := 
   | _ => exact trivial
 
 theorem walks_names {as : List (Act σ)} (h : KnownReferents.Walks F as) : ∀ a ∈ as, NamesWrite a := by
-  induction h with
-  | nil => exact fun _ h => by cases h
-  | calm c _ ih =>
-    intro a ha
-    rcases List.mem_cons.1 ha with rfl | ha
-    · exact calm_names c
-    · exact ih a ha
-  | pair c p _ ih =>
-    intro a ha
-    rcases List.mem_cons.1 ha with rfl | ha
-    · exact calm_names c
-    rcases List.mem_cons.1 ha with rfl | ha
-    · obtain ⟨_, _, _, _, rfl, _⟩ := p
-      exact trivial
-    · exact ih a ha
+  intro a ha
+  rcases h.kinds a ha with c | ⟨_, _, _, _, rfl⟩
+  · exact calm_names c
+  · exact trivial
 
 end Walk
 

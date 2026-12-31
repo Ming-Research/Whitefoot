@@ -4,7 +4,7 @@ public import Whitefoot.DescribeProof.ClauseReads.Invariants
 public import Whitefoot.DescribeProof.Headers.Carry
 public import Whitefoot.DescribeProof.Headers.Chain
 public import Whitefoot.DescribeProof.KnownReferents.Proved
-public import Whitefoot.DescribeProof.KnownReferents.Source
+public import Whitefoot.DescribeProof.KnownReferents.SourceFixes
 
 /-!
 # Valuations carried back around a loop (part L8, #2183)

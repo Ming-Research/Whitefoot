@@ -74,8 +74,7 @@ theorem fn_walks : FnWalks (sourceFixes sp f) prm sp src f := by
     exact sym_walks reads hf formal rows fn e member
   refine ⟨fun e he => all e (Formed.live_edge he).1, fun e he => all e (Formed.exit_edge he).1,
     fun _ entry => source_entry reads hf entry, ?_, ?_, ?_⟩
-  · rintro _ ⟨_, point⟩
-    exact Points.known point
+  · exact fun _ whole => whole_known whole
   · rintro q ⟨r, root⟩ mem
     obtain ⟨rfl, _⟩ := static_from mem
     exact no_referent reads hf _

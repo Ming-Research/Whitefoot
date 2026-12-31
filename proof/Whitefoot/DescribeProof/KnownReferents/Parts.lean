@@ -60,7 +60,7 @@ theorem moved_row (hs : stmtAt f.body q = some s) (R : RootTypes.Root s.stmt)
 theorem moved_clear (use : copiesReferences f q (atomExpr a) = true) (atom : a.prod = "atom")
     (move : movedPart? a = some y) (name : (scopeAt f q).lookup y = some r) :
     ¬ (sourceFixes sp f).Whole r := by
-  rintro ⟨_, point⟩
+  intro whole
   obtain ⟨ks, rfl⟩ := RootTypes.node_of atom (by decide)
   unfold movedPart? at move
   split at move
@@ -72,7 +72,7 @@ theorem moved_clear (use : copiesReferences f q (atomExpr a) = true) (atom : a.p
       have hk : ks = [.leaf w, .node pr (.node "pbase" [.leaf x] :: steps)] := hk
       subst ks
       have first := through_first (f := f) (pos := q) (p := .node pr (.node "pbase" [.leaf x] :: steps)) (steps := steps)
-        (y := x) use rfl name (Points.known point)
+        (y := x) use rfl name (whole_known whole)
       obtain ⟨step, mem, is⟩ := List.any_eq_true.1 first
       exact no (Bool.or_eq_true_iff.2 (.inr (List.any_eq_true.2 ⟨step, List.mem_of_mem_take mem, is⟩)))
   · cases move

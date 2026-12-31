@@ -106,26 +106,12 @@ theorem walk (laws : StateLaws σ) (sound : F.Sound) (stay : ParamsStay F) {acts
     (walks : DescribeProof.KnownReferents.Walks F acts) :
     ∀ {s : State σ}, WF s → DescribeProof.KnownReferents.Good F s → ParameterRoots s →
       s.actsFormed acts = true → ParameterRoots (s.applyAll acts) := by
-  induction walks with
-  | nil => intro s _ _ inputs _; exact inputs
-  | @calm a as c _ ih =>
-    intro s w g inputs hf
-    obtain ⟨ha, rest⟩ := Bool.and_eq_true_iff.1 (show (a.formedIn s && (s.perform a).actsFormed as) = true from hf)
-    exact ih (RootTypes.perform_wf laws w ha) (calm_good laws sound w g c ha)
-      (calm_step laws sound stay w g inputs c ha) rest
-  | @pair b d as c pair _ ih =>
-    intro s w g inputs hf
-    obtain ⟨hb, rest⟩ := Bool.and_eq_true_iff.1
-      (show (b.formedIn s && (s.perform b).actsFormed (d :: as)) = true from hf)
-    obtain ⟨hd, tail⟩ := Bool.and_eq_true_iff.1
-      (show (d.formedIn (s.perform b) && ((s.perform b).perform d).actsFormed as) = true from rest)
-    have w1 := RootTypes.perform_wf laws w hb
-    have w2 := RootTypes.perform_wf laws w1 hd
-    have g1 := calm_good laws sound w g c hb
-    have g2 := pair_good laws sound w g c pair hb hd
-    refine ih w2 g2 ((calm_step laws sound stay w g inputs c hb).kept w1 w2
-      (RootTypes.keeps_act laws w1 hd).nodes (g2.known.trans g1.known.symm) ?_) tail
-    obtain ⟨x, root, v, ver, rfl, _⟩ := pair
-    exact fun _ h => declared _ x root v ver h
+  intro s w g inputs hf
+  refine DescribeProof.KnownReferents.Walks.keeps laws sound (P := ParameterRoots)
+    (fun s a w g inputs c ha => calm_step laws sound stay w g inputs c ha) ?_ walks w g inputs hf
+  intro s x root v ver w _ inputs hd
+  refine inputs.kept w (RootTypes.perform_wf laws w hd) (RootTypes.keeps_act laws w hd).nodes
+    (declare_state hd).choose_spec.2.2.2.2.2.1 ?_
+  exact fun _ h => declared s x root v ver h
 
 end Kernel.FormsProof.ParameterRoots

@@ -25,20 +25,21 @@ include reads hf
 
 theorem machine_clear (word : x ∈ RootTypes.machineWords) (q : SPos) :
     ¬ (sourceFixes sp f).Whole (binderName x q) := by
-  rintro ⟨_, point⟩
-  exact RootTypes.machine_no_binding reads hf ⟨x, word, q, rfl⟩ (Points.bound reads hf point)
+  intro whole
+  exact RootTypes.machine_no_binding reads hf ⟨x, word, q, rfl⟩ (whole_bound reads hf whole)
 
 theorem result_clear (hs : stmtAt f.body q = some s0) (is : s0.stmt.prod = "let_stmt")
     (part : k ∈ s0.stmt.kids) (kind : letParts.contains k.prod = true) (ne : "ordinary_let_rhs" ≠ k.prod)
     (mem : x ∈ bindsAfter s0) : ¬ (sourceFixes sp f).Whole (binderName x q) := by
-  rintro ⟨_, point⟩
+  intro whole
   have site : AtStmt f (binderName x q) q := ⟨s0, x, hs, .inl ⟨mem, rfl⟩⟩
-  rcases Points.localOrigin reads hf point site hs with ⟨bad, _⟩ | ⟨_, init, _⟩
+  rcases whole_local reads hf whole site hs with bad | ⟨_, init⟩ | ⟨_, _, _, arm⟩
   · rw [is] at bad
     exact absurd bad (by decide)
-  obtain ⟨_, _, _, _, _, _, _, _, _, right, _⟩ := init
-  rw [let_alone (stmt_derived reads hf hs).self is part kind (by decide) ne] at right
-  cases right
+  · obtain ⟨_, _, _, _, _, _, _, _, _, right, _⟩ := init
+    rw [let_alone (stmt_derived reads hf hs).self is part kind (by decide) ne] at right
+    cases right
+  · exact absurd (RootTypes.binder_position arm) (by simp)
 
 theorem give_clear (init : enclosingInit f.body pos = some (q, x)) :
     ¬ (sourceFixes sp f).Whole (binderName x q) := by

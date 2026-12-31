@@ -68,21 +68,10 @@ theorem calm_spares {act : Act σ} (calm : Calm F act) : Spares F act := by
     · exact away e he eq
 
 theorem Walks.spares {as : List (Act σ)} (h : Walks F as) : ∀ act ∈ as, Spares F act := by
-  induction h with
-  | nil => exact fun _ mem => by cases mem
-  | calm c _ ih =>
-    intro act mem
-    rcases List.mem_cons.1 mem with rfl | mem
-    · exact calm_spares c
-    · exact ih act mem
-  | pair c p _ ih =>
-    intro act mem
-    rcases List.mem_cons.1 mem with rfl | mem
-    · exact calm_spares c
-    · rcases List.mem_cons.1 mem with rfl | mem
-      · obtain ⟨_, _, _, _, rfl, _⟩ := p
-        exact ⟨(fun _ _ eq => nomatch eq), fun _ _ eq => nomatch eq⟩
-      · exact ih act mem
+  intro act mem
+  rcases h.kinds act mem with c | ⟨_, _, _, _, rfl⟩
+  · exact calm_spares c
+  · exact ⟨(fun _ _ eq => nomatch eq), fun _ _ eq => nomatch eq⟩
 
 theorem versioned {st : State σ} {r : String} {ty : σ.Ty} (h : st.rootTyOf r = some ty) :
     (st.rootVer r).isSome = true := by

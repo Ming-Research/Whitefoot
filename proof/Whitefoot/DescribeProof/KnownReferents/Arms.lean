@@ -35,7 +35,9 @@ theorem arm_clear (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
   have orig : (matched s0.stmt).prod = "match_stmt" ∨ (matched s0.stmt).prod = "value_match" := by
     rw [prod]
     exact kind
-  rintro k arm ha p hp ⟨_, point⟩
+  rintro k arm ha p hp (⟨_, point⟩ | part)
+  rotate_left
+  · exact part.elim
   obtain ⟨ha0, hp0, _⟩ := RootTypes.arm_back b plain kids ha hp
   have site : AtStmt f (binderName p.2 (q ++ [k])) q :=
     ⟨s0, p.2, hs, RootTypes.arm_binding orig ha0 hp0⟩
@@ -90,7 +92,7 @@ theorem arm_locals {est : List String} (h : est = [] ∨ ∃ k, est = (boundIn s
   · exact fun _ h => by cases h
   · exact bound_locals _ _ _
 
-theorem Walks.take (h : Walks F as) (n : Nat) : Walks F (as.take n) := by
+theorem WalksFrom.take {ok : String → Prop} (h : WalksFrom F ok as) (n : Nat) : WalksFrom F ok (as.take n) := by
   induction h generalizing n with
   | nil => rw [List.take_nil]; exact .nil
   | calm c _ ih =>
@@ -102,24 +104,20 @@ theorem Walks.take (h : Walks F as) (n : Nat) : Walks F (as.take n) := by
     | zero => exact .nil
     | succ n =>
       cases n with
-      | zero => exact walks_one c
+      | zero => exact .calm c .nil
       | succ n => exact .pair c p (ih n)
+  | part p v a o _ ih =>
+    cases n with
+    | zero => exact .nil
+    | succ n => exact .part p v a o (ih n)
+
+theorem Walks.take (h : Walks F as) (n : Nat) : Walks F (as.take n) := WalksFrom.take h n
 
 theorem Walks.writes (h : Walks F as) {r path what ver} (mem : .write r path what ver ∈ as) :
     Calm F (Act.write (σ := σ) r path what ver) := by
-  induction h with
-  | nil => cases mem
-  | calm c _ ih =>
-    rcases List.mem_cons.1 mem with eq | mem
-    · exact eq.symm ▸ c
-    · exact ih mem
-  | pair c p _ ih =>
-    rcases List.mem_cons.1 mem with eq | mem
-    · exact eq.symm ▸ c
-    · obtain ⟨_, _, _, _, rfl, _⟩ := p
-      rcases List.mem_cons.1 mem with eq | mem
-      · cases eq
-      · exact ih mem
+  rcases h.kinds _ mem with c | ⟨_, _, _, _, bad⟩
+  · exact c
+  · cases bad
 
 theorem Walks.after (h : Walks F as) :
     Walks F ((as.drop (as.length - 1)).filter fun | .write .. => true | _ => false) := by

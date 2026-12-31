@@ -113,11 +113,10 @@ theorem source_path (w : RowNames sp f q m rd) (seen : Seen f q (m.written p))
   intro x steps hk
   obtain ⟨_, prods, shape, plain⟩ := place_shape w.atoms (seen.derived.imp fun _ h => h.fit) hk
   refine ⟨fun r hr known => ?_, seen_offsets w.atoms seen hk⟩
-  obtain ⟨R, points⟩ := known
   rw [w.scope plain] at hr
   rcases use with use | ⟨on, one⟩
   · right
-    have first := through_first (steps := steps.map m.written) use (by rw [shape] <;> rfl) hr (Points.known points)
+    have first := through_first (steps := steps.map m.written) use (by rw [shape] <;> rfl) hr (whole_known known)
     cases steps with
     | nil => cases first
     | cons s rest =>
@@ -132,15 +131,19 @@ include reads hf
 
 theorem held_clear {y : String} (q : SPos) (word : y.toList.head? = some '#') :
     ¬(sourceFixes sp f).Whole (binderName y q) := by
-  rintro ⟨R, pos, point⟩
+  intro whole
+  obtain ⟨_, _, found⟩ := whole_place whole
   have head : (binderName y q).toList.head? = some '#' := by
     unfold binderName
     rw [String.toList_append, String.toList_append]
     cases hl : y.toList with
     | nil => rw [hl] at word; cases word
     | cons c l => rw [hl] at word; exact word
-  rw [RootTypes.held_referent (RootTypes.words reads hf) head] at point
-  cases point
+  have words := RootTypes.words reads hf
+  unfold referentPlaceAt referentWithin at found
+  obtain ⟨_, found⟩ := RootTypes.guarded found
+  rw [RootTypes.held_static words head, RootTypes.held_source words head] at found
+  cases found
 
 /-- A move of a generated holding variable cannot consume a source binding. -/
 theorem held_path (w : RowNames sp f q m rd) {a : Tree} (held : m.held.lookup x.text = some a) :

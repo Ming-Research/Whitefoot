@@ -92,7 +92,7 @@ theorem same_store (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st) (co
     intro y x z whole hx hz
     rw [stored S wt gt after whole hz, stored S wf g cover whole hx, places, store]
   intro r R z hr hz h content
-  have whole : F.Whole r := ⟨R, hr⟩
+  have whole : F.Whole r := F.whole_of hr
   obtain ⟨x, hx⟩ := Option.isSome_iff_exists.1 (old r whole (by rw [hz]; rfl))
   rw [equal whole hx hz] at content
   rw [held r R x hr hx h content]
@@ -149,7 +149,7 @@ theorem calm_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownRe
   obtain ⟨v, hprior, cover, kept⟩ := kept_act laws wf formed from_
   refine carry_old S wf g (held v hprior cover) kept hr ?_ content
   cases plain : Formed.lets act with
-  | false => exact ((calm_same laws wf g calm formed plain).roots r ⟨R, hr⟩).symm.trans hv
+  | false => exact ((calm_same laws wf g calm formed plain).roots r (F.whole_of hr)).symm.trans hv
   | true =>
     obtain ⟨root, rfl⟩ : ∃ root, act = .leave root := by
       cases act <;> simp [Formed.lets] at plain ⊢
@@ -199,7 +199,7 @@ theorem copied_keys (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownR
     | none => simp [at_] at path
     | some vy => exact ⟨vy, rfl⟩
   obtain ⟨_, x, t, ty, node, value, _⟩ := g.held y R vy hy hv
-  have same := (read_ref laws wf formed (ordinary S wf g ⟨R, hy⟩) hv node value).1
+  have same := (read_ref laws wf formed (ordinary S wf g (F.whole_of hy)) hv node value).1
   have eq : contentIn (evalAll σ v st) vy = contentIn (evalAll σ v st) x :=
     node_content wf.wellFormed v (node_of_node? node).1
   rw [same, kept x (Growing.has_of_node? value), ← eq] at content
@@ -250,7 +250,7 @@ theorem pair_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownRe
     (held : At F st a prior) {d : Act σ} (calm : Calm F act) (pair : Pair F act d)
     (formed : act.formedIn st = true) (decl : d.formedIn (st.perform act) = true) :
     At F ((st.perform act).perform d) c (FromAct (st.perform act) d b c (FromAct st act a b prior)) := by
-  obtain ⟨x, r, name, ver, rfl, _, kind⟩ := pair
+  obtain ⟨x, r, name, ver, rfl, _, _, kind⟩ := pair
   refine declare_keeps laws S (RootTypes.perform_wf laws wf formed) (calm_good laws S wf g calm formed)
     (calm_keeps laws S wf g held calm formed) decl ?_
   intro w from_ R hr h content
@@ -260,19 +260,19 @@ theorem pair_keeps (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownRe
     exact formed_keys laws S wf g hr formed from_ content
   · exact copied_keys laws S wf g held (via R hr) formed from_ content
 
-/-- A prefix may stop between the borrow or copy and its declaration. -/
-theorem along (laws : StateLaws σ) (S : F.Sound) {acts : List (Act σ)} (walk : KnownReferents.Walks F acts) :
+theorem along_from (laws : StateLaws σ) (S : F.Sound) {ok : String → Prop} {acts : List (Act σ)}
+    (walk : KnownReferents.WalksFrom F ok acts) :
     ∀ {st : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop},
-      WF st → KnownReferents.Good F st → At F st a prior → st.actsFormed acts = true →
+      WF st → KnownReferents.Good F st → (∀ x, ok x → OffRuns st x) → At F st a prior → st.actsFormed acts = true →
       ∀ pre post, acts = pre ++ post → ActsTaken σ st pre a b prior out → At F (st.applyAll pre) b out := by
   induction walk with
   | nil =>
-    intro st a b prior out _ _ held _ pre post eq taken
+    intro st a b prior out _ _ _ held _ pre post eq taken
     cases (List.append_eq_nil_iff.1 eq.symm).1
     cases taken
     exact held
-  | @calm act acts calm _ ih =>
-    intro st a b prior out wf g held formed pre post eq taken
+  | @calm ok act acts calm _ ih =>
+    intro st a b prior out wf g given held formed pre post eq taken
     cases pre with
     | nil => cases taken; exact held
     | cons head pre =>
@@ -280,9 +280,10 @@ theorem along (laws : StateLaws σ) (S : F.Sound) {acts : List (Act σ)} (walk :
       obtain ⟨_, _, from_, tail⟩ := FormsProof.taken_cons taken
       obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 (show (act.formedIn st && (st.perform act).actsFormed acts) = true from formed)
       exact ih (RootTypes.perform_wf laws wf h1) (calm_good laws S wf g calm h1)
+        (fun x h => h.elim (fun makes => makes_off laws S wf g makes h1) fun old => (given x old).act laws wf h1)
         (fun w admit => calm_keeps laws S wf g held calm h1 w (from_ w admit)) h2 pre post rest tail
-  | @pair act d acts calm pair _ ih =>
-    intro st a b prior out wf g held formed pre post eq taken
+  | @pair ok act d acts calm pair _ ih =>
+    intro st a b prior out wf g given held formed pre post eq taken
     cases pre with
     | nil => cases taken; exact held
     | cons head pre =>
@@ -301,7 +302,29 @@ theorem along (laws : StateLaws σ) (S : F.Sound) {acts : List (Act σ)} (walk :
         obtain ⟨_, _, from', final⟩ := FormsProof.taken_cons tail
         exact ih (RootTypes.perform_wf laws (RootTypes.perform_wf laws wf h1) h2)
           (pair_good laws S wf g calm pair h1 h2)
+          (fun x old => ((given x old).act laws wf h1).act laws (RootTypes.perform_wf laws wf h1) h2)
           (fun w admit => pair_keeps laws S wf g held calm pair h1 h2 w (FormsProof.fromAct_mono from_ (from' w admit)))
           h3 pre post last final
+  | @part ok x r name ver acts _ version apart made _ ih =>
+    intro st a b prior out wf g given held formed pre post eq taken
+    cases pre with
+    | nil => cases taken; exact held
+    | cons head pre =>
+      obtain ⟨rfl, rest⟩ := List.cons.inj eq
+      obtain ⟨_, _, from_, tail⟩ := FormsProof.taken_cons taken
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1
+        (show ((Act.declare x r name ver).formedIn st && (st.perform (.declare x r name ver)).actsFormed acts) = true
+          from formed)
+      exact ih (RootTypes.perform_wf laws wf h1) (part_good laws wf g version apart (given name made) h1)
+        (fun y old => (given y old).act laws wf h1)
+        (fun w admit => declare_keeps laws S wf g held h1 (fun _ _ R hr => absurd hr (apart R)) w (from_ w admit))
+        h2 pre post rest tail
+
+/-- A prefix may stop between the borrow or copy and its declaration. -/
+theorem along (laws : StateLaws σ) (S : F.Sound) {acts : List (Act σ)} (walk : KnownReferents.Walks F acts)
+    {st : State σ} {a b : ArrivalAt σ} {prior out : SValuation → Prop} (wf : WF st) (g : KnownReferents.Good F st)
+    (held : At F st a prior) (formed : st.actsFormed acts = true) (pre post : List (Act σ)) (eq : acts = pre ++ post)
+    (taken : ActsTaken σ st pre a b prior out) : At F (st.applyAll pre) b out :=
+  along_from laws S walk wf g (fun _ => False.elim) held formed pre post eq taken
 
 end Kernel.DescribeProof.RootKeys

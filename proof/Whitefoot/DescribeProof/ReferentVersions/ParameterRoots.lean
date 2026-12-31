@@ -123,14 +123,13 @@ theorem calm_params (laws : StateLaws σ) (w : WF st) {a : Act σ} (calm : Calm 
 
 theorem walks_params (laws : StateLaws σ) {as : List (Act σ)} (walks : KnownReferents.Walks F as) :
     ∀ {st : State σ}, WF st → st.actsFormed as = true → HasParams F st → HasParams F (st.applyAll as) := by
-  induction walks with
-  | nil => exact fun _ _ h => h
-  | @calm a as c _ ih =>
-    intro st w formed h
+  refine walks.each (motive := fun as => ∀ {st : State σ}, WF st → st.actsFormed as = true → HasParams F st →
+    HasParams F (st.applyAll as)) (fun _ _ h => h) (fun a as c ih => ?_) (fun b d as c p ih => ?_)
+    fun x r v ver as _ ih => ?_
+  · intro st w formed h
     obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.1 (show (a.formedIn st && (st.perform a).actsFormed as) = true from formed)
     exact ih (RootTypes.perform_wf laws w one) rest (calm_params laws w c one h)
-  | @pair b d as c p _ ih =>
-    intro st w formed h
+  · intro st w formed h
     obtain ⟨one, rest⟩ :=
       Bool.and_eq_true_iff.1 (show (b.formedIn st && (st.perform b).actsFormed (d :: as)) = true from formed)
     obtain ⟨two, rest⟩ :=
@@ -143,6 +142,11 @@ theorem walks_params (laws : StateLaws σ) {as : List (Act σ)} (walks : KnownRe
       cases eq
     · obtain ⟨_, _, _, _, rfl, _⟩ := p
       cases eq
+  · intro st w formed h
+    obtain ⟨one, rest⟩ := Bool.and_eq_true_iff.1
+      (show ((Act.declare x r v ver).formedIn st && (st.perform (.declare x r v ver)).actsFormed as) = true from formed)
+    refine ih (RootTypes.perform_wf laws w one) rest fun e he x hx => ?_
+    exact perform_some laws w one (fun r eq => by cases eq) (fun n k eq => by cases eq) (h e he x hx)
 
 theorem join_some (laws : StateLaws σ) {j : String} {fork : State σ} {inputs : List (State σ)}
     (formed : joinFormed j fork inputs = true) (each : ∀ s ∈ inputs, (s.rootVer x).isSome = true) :

@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.KnownReferents.Source
+public import Whitefoot.DescribeProof.KnownReferents.SourceFixes
 
 /-!
 # An atomic statement's bindings (part L8, #2193)
@@ -141,7 +141,7 @@ theorem atomic_binds {rd : ActReads σ} (hs : stmtAt f.body q = some s) (is : s.
     subst binder
     have later := atomic_binds hs is rest hr (fun y hy => all y (List.mem_cons_of_mem _ hy))
     refine .calm ⟨no_referent reads hf _, state_apart reads hf formal _ _⟩
-      (.pair (no_referent reads hf _) ⟨_, _, _, _, rfl, fun _ _ => version,
+      (.pair (no_referent reads hf _) ⟨_, _, _, _, rfl, fun _ _ => version, id,
         .inl ⟨_, _, rfl, state_capture reads hf formal _ _, ?_⟩⟩ later)
     intro R point
     rcases Points.localOrigin reads hf point site hs with ⟨_, eq⟩ | ⟨_, ⟨bad, _⟩, _⟩

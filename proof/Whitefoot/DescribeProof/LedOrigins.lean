@@ -138,23 +138,10 @@ theorem OffsetName.not_written {i : String} (offset : OffsetName i) : ¬ Written
 
 theorem no_offset_write {F : KnownReferents.Fixes} {acts : List (Act σ)} (walk : KnownReferents.Walks F acts)
     {i : String} (offset : OffsetName i) : ∀ x ∈ acts, ∀ ref q what, x ≠ .through ref q what i := by
-  induction walk with
-  | nil => exact fun _ h => by cases h
-  | calm c _ ih =>
-    rintro _ mem ref q what rfl
-    rcases List.mem_cons.1 mem with eq | h
-    · cases eq
-      exact offset.not_written (show _ ∧ _ from c).1
-    · exact ih _ h ref q what rfl
-  | pair c pair _ ih =>
-    rintro _ mem ref q what rfl
-    rcases List.mem_cons.1 mem with eq | h
-    · cases eq
-      exact offset.not_written (show _ ∧ _ from c).1
-    rcases List.mem_cons.1 h with eq | h
-    · obtain ⟨_, _, _, _, rfl, _⟩ := pair
-      cases eq
-    · exact ih _ h ref q what rfl
+  rintro _ mem ref q what rfl
+  rcases walk.kinds _ mem with c | ⟨_, _, _, _, eq⟩
+  · exact offset.not_written (show _ ∧ _ from c).1
+  · cases eq
 
 /-- Recover the static inputs of the single-place comparison from
 the row and the place the walker evaluated. -/

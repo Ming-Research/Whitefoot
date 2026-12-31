@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.KnownReferents.Source
+public import Whitefoot.DescribeProof.KnownReferents.SourceFixes
 
 /-!
 # The roots of places found through references (part L8, #2193)
@@ -18,26 +18,9 @@ binding (`place_clear`).
 namespace Kernel.DescribeProof.KnownReferents
 
 open RootTypes (Own FromLet FromArm found_prod node_of stmt_derived root_of)
-open DeliveryProof (production_mem kid_ref)
 
 variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}
   {consts : List (String × Owned)} {f : SourceFn} {pos : SPos} {r : String} {s p e : Tree}
-
-/-- The two shapes that have an arm among their children. -/
-theorem arm_production : ∀ pr ∈ grammar, "arm" ∈ DeliveryProof.refsE pr.rhs →
-    pr.name = "match_stmt" ∨ pr.name = "value_match" := by decide +kernel
-
-theorem arm_parent (d : RootTypes.Derived s) {a : Tree} (ha : a ∈ s.kids) (arm : a.prod = "arm") :
-    s.prod = "match_stmt" ∨ s.prod = "value_match" := by
-  cases s with
-  | leaf _ => cases ha
-  | node q ks =>
-    obtain ⟨l, rfl⟩ := node_of arm (by decide)
-    obtain ⟨pr, hp, shape⟩ := d
-    have mem := production_mem hp
-    have kind := arm_production pr mem.1 (kid_ref shape ha)
-    rw [mem.2] at kind
-    exact kind
 
 variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
 include reads hf
@@ -184,8 +167,8 @@ theorem within_clear : ∀ n pos r rp, referentWithin f (fnPositions f) n pos r 
           cases start
           obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
           cases h
-          rintro ⟨R, point⟩
-          cases first (Points.known point)
+          intro whole
+          cases first (whole_known whole)
         | cons a rest =>
           dsimp only at h
           split at h
@@ -200,8 +183,8 @@ theorem within_clear : ∀ n pos r rp, referentWithin f (fnPositions f) n pos r 
             cases start
             obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
             cases h
-            rintro ⟨R, point⟩
-            exact no (by simpa using first (Points.known point))
+            intro whole
+            exact no (by simpa using first (whole_known whole))
       · cases h
 
 theorem place_clear {rp : ReferentPlace} (h : referentPlaceAt f pos r = some rp) :
@@ -221,12 +204,12 @@ earlier position of the function. -/
 theorem set_clear {x : Tok} (hs : stmtAt f.body pos = some s) (is : s.stmt.prod = "set_stmt")
     (found : s.stmt.kids.find? (·.prod == "place") = some p) (bare : p.kids = [.node "pbase" [.leaf x]])
     (named : (scopeAt f pos).lookup x.text = some r) : ¬ (sourceFixes sp f).Whole r := by
-  rintro ⟨R, points⟩
+  intro whole
   have yes : rebindsRoot f (fnPositions f) r = true := by
     unfold rebindsRoot
     refine List.any_eq_true.2 ⟨pos, mem_bodyPositions hs, ?_⟩
     simp [hs, is, found, bare, named]
-  exact Bool.noConfusion (yes.symm.trans (Points.stable points))
+  exact Bool.noConfusion (yes.symm.trans (whole_stable whole))
 
 omit reads hf in
 theorem scope_from {e : String × String} : ∀ (pos : SPos) (ss : List Tree) (b : SPos) (env : List (String × String)),
@@ -266,8 +249,8 @@ theorem scope_apart {x : String} (named : (scopeAt f pos).lookup x = some r) (y 
 
 theorem released_clear {pt : SourcePt} {gone : List String} (fn : pt.fn = f.name)
     (mem : r ∈ releasedRoots prm pt gone) : ¬ (sourceFixes sp f).Whole r := by
-  rintro ⟨R, points⟩
+  intro whole
   have no := reads.known.released f hf pt gone fn r mem
-  exact Bool.noConfusion ((Points.known points).symm.trans no)
+  exact Bool.noConfusion ((whole_known whole).symm.trans no)
 
 end Kernel.DescribeProof.KnownReferents

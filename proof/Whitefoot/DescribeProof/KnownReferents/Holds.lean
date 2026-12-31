@@ -29,11 +29,13 @@ open StateProof.Extend hiding Plain
 variable {σ : StateSetting}
 
 /-- What the source fixes of a function's bindings: the root a binding refers to
-the whole of, the version it is bound with, the reference parameters that keep
+the whole of, the bindings that refer to a fixed place below a root and to no run,
+the version such a binding is bound with, the reference parameters that keep
 what they are passed, the bindings that no act lets leave scope, and what the
 entry state knows of the parameters' referents. -/
 structure Fixes where
   refers : String → String → Prop
+  part : String → Prop
   version : String → String → Prop
   passed : String → Prop
   stays : String → Prop
@@ -42,7 +44,9 @@ structure Fixes where
 namespace Fixes
 
 /-- A binding whose referent the source fixes. -/
-def Whole (F : Fixes) (r : String) : Prop := ∃ R, F.refers r R
+def Whole (F : Fixes) (r : String) : Prop := (∃ R, F.refers r R) ∨ F.part r
+
+theorem whole_of (F : Fixes) {r R : String} (h : F.refers r R) : F.Whole r := .inl ⟨R, h⟩
 
 /-- What a reference to the whole of a root captures: the run it is of, where it
 is of one. -/
@@ -112,6 +116,25 @@ theorem plain_not_range {st : State σ} (well : st.WellFormed = true)
   simp only [nodeContent, List.find?_cons_of_pos selected] at got
   exact projection_not_range (st := st) (.inl plain) got
 
+/-- The version and the reference it aliases, with every alternative retained.
+A selected target alone would not tell us whether the place is known. -/
+structure FixedValue (st : State σ) (ver x : String) (ty : σ.Ty) (ts : List RefTarget) : Prop where
+  version : st.node? ver = some ⟨ver, .ver (.value x), ty⟩
+  value : st.node? x = some ⟨x, .val (.ref ts), ty⟩
+  nonempty : ts ≠ []
+
+theorem FixedValue.kept {st T : State σ} {ver x : String} {ty : σ.Ty} {ts : List RefTarget}
+    (h : FixedValue st ver x ty ts) (k : NodesKept st T) : FixedValue T ver x ty ts :=
+  ⟨k _ _ h.version, k _ _ h.value, h.nonempty⟩
+
+/-- The version `ver` holds a reference none of whose targets is a run. -/
+def NoRun (st : State σ) (ver : String) : Prop :=
+  ∃ x ty ts, FixedValue st ver x ty ts ∧ ∀ t ∈ ts, t.capture.isRun = false
+
+theorem NoRun.kept {st T : State σ} {ver : String} (h : NoRun st ver) (k : NodesKept st T) : NoRun T ver := by
+  obtain ⟨x, ty, ts, fixed, off⟩ := h
+  exact ⟨x, ty, ts, fixed.kept k, off⟩
+
 /-- The state says of the bindings what the source does, and no reference is to
 one of them. -/
 structure Good (F : Fixes) (st : State σ) : Prop where
@@ -119,6 +142,7 @@ structure Good (F : Fixes) (st : State σ) : Prop where
   clear : Clear (fun r => ¬ F.Whole r) st
   held : ∀ r R ver, F.refers r R → st.rootVer r = some ver → F.version r ver ∧ Holds F st ver R
   passed : ∀ y, F.passed y → st.rootVer y = some (entryVerName y)
+  parts : ∀ r ver, F.part r → st.rootVer r = some ver → F.version r ver ∧ NoRun st ver
 
 /-- `T` has the nodes of `st`, and its version of each binding whose referent the
 source fixes. -/
@@ -136,10 +160,12 @@ theorem same_quiet {st T : State σ} (q : Quiet st T) : Same F st T :=
 
 theorem Good.same (S : F.Sound) {st T : State σ} (g : Good F st) (h : Same F st T)
     (c : Clear (fun r => ¬ F.Whole r) T) : Good F T := by
-  refine ⟨h.known.trans g.known, c, fun r R ver hr hv => ?_, fun y hy => ?_⟩
-  · obtain ⟨h1, h2⟩ := g.held r R ver hr ((h.roots r ⟨R, hr⟩).symm.trans hv)
+  refine ⟨h.known.trans g.known, c, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_⟩
+  · obtain ⟨h1, h2⟩ := g.held r R ver hr ((h.roots r (F.whole_of hr)).symm.trans hv)
     exact ⟨h1, h2.kept h.nodes⟩
   · exact (h.roots y (S.whole y hy)).trans (g.passed y hy)
+  · obtain ⟨h1, h2⟩ := g.parts r ver hr ((h.roots r (.inr hr)).symm.trans hv)
+    exact ⟨h1, h2.kept h.nodes⟩
 
 /-! ## What the state answers of such a binding -/
 
@@ -160,6 +186,24 @@ theorem formal_known {st : State σ} (w : WF st) (R : String) : st.formal? R = s
       | nil => rw [e] at mem; cases mem
       | cons => rfl
     rw [some_, unnamed] <;> rfl
+
+/-- A binding whose referent the source fixes is no parameter's referent. -/
+theorem Fixes.Sound.formal_none (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {y : String}
+    (whole : F.Whole y) : st.formal? y = none := by
+  rw [formal_known w, g.known]
+  cases found : F.known.lookup y with
+  | none => rfl
+  | some d => exact absurd whole (S.apart _ (lookup_some_mem found))
+
+/-- A whole read is of a root that has a version. -/
+theorem read_version {st : State σ} {v y : String} (hf : (Act.read v y [] : Act σ).formedIn st = true) :
+    ∃ vy, st.rootVer y = some vy := by
+  simp only [Act.formedIn, Bool.and_eq_true] at hf
+  have path := hf.1.2
+  unfold State.capturePath State.versionType at path
+  cases at_ : st.rootVer y with
+  | none => simp [at_] at path
+  | some vy => exact ⟨vy, rfl⟩
 
 theorem node_alias {st : State σ} (w : WF st) {x : String} {n : SNode σ} (h : st.node? x = some n) :
     st.canon x = x := by
@@ -362,22 +406,26 @@ theorem calm_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) 
       cases a <;> simp [Formed.lets] at plain ⊢
     obtain ⟨off, away, _⟩ : ¬ F.passed root ∧ (∀ e ∈ F.known, e.1 ≠ root) ∧
       (∀ e ∈ F.known, e.2.parameter ≠ root) ∧ ¬ F.stays root := calm
-    refine ⟨(known_stays g away).trans g.known, clear, fun r R ver hr hv => ?_, fun y hy => ?_⟩
-    · have mem : (r, ver) ∈ st.roots.filter (·.1 != root) := mem_of_lookup _ hv
+    have old : ∀ r ver, (st.leave root).rootVer r = some ver → st.rootVer r = some ver := by
+      intro r ver hv
+      have mem : (r, ver) ∈ st.roots.filter (·.1 != root) := mem_of_lookup _ hv
       have ne : r ≠ root := bne_iff_ne.1 (List.mem_filter.1 mem).2
       have same : (st.leave root).rootVer r = st.rootVer r := lookup_filter_ne root r ne st.roots
-      exact g.held r R ver hr (same.symm.trans hv)
+      exact same.symm.trans hv
+    refine ⟨(known_stays g away).trans g.known, clear, fun r R ver hr hv => ?_, fun y hy => ?_, fun r ver hr hv => ?_⟩
+    · exact g.held r R ver hr (old r ver hv)
     · have ne : y ≠ root := fun e => off (e ▸ hy)
       exact (lookup_filter_ne root y ne st.roots).trans (g.passed y hy)
+    · exact g.parts r ver hr (old r ver hv)
 
 /-! ## A binding takes its reference -/
 
 /-- The act `b` forms the reference, or reads the binding, that `d` binds a name
 to whose referent the source fixes. -/
 def Pair (F : Fixes) (b d : Act σ) : Prop :=
-  ∃ x r v ver, d = .declare x r v ver ∧ (∀ R, F.refers r R → F.version r ver) ∧
+  ∃ x r v ver, d = .declare x r v ver ∧ (∀ R, F.refers r R → F.version r ver) ∧ ¬ F.part r ∧
     ((∃ R ty, b = .form v R [] ty none ∧ F.capture R = .plain ∧ ∀ R', F.refers r R' → R' = R) ∨
-      ∃ y, b = .read v y [] ∧ F.Whole y ∧ ∀ R', F.refers r R' → F.refers y R')
+      ∃ y, b = .read v y [] ∧ (∃ R, F.refers y R) ∧ ∀ R', F.refers r R' → F.refers y R')
 
 theorem declare_holds {st : State σ} {x r v ver y : String} {ts : List RefTarget} {ty : σ.Ty} (canon : st.canon v = y)
     (node : st.node? y = some ⟨y, .val (.ref ts), ty⟩) (fresh : st.has ver = false) :
@@ -461,19 +509,9 @@ theorem read_ref (hl : StateLaws σ) {st : State σ} (w : WF st) {v y vy x : Str
     rw [addTypeFacts_nodes, alias_nodes]
     exact h2
 
-/-- The version and the reference it aliases, with every alternative retained.
-A selected target alone would not tell us whether the place is known. -/
-structure FixedValue (st : State σ) (ver x : String) (ty : σ.Ty) (ts : List RefTarget) : Prop where
-  version : st.node? ver = some ⟨ver, .ver (.value x), ty⟩
-  value : st.node? x = some ⟨x, .val (.ref ts), ty⟩
-  nonempty : ts ≠ []
-
 namespace FixedValue
 
 variable {st T : State σ} {ver x : String} {ty : σ.Ty} {ts : List RefTarget}
-
-theorem kept (h : FixedValue st ver x ty ts) (k : NodesKept st T) : FixedValue T ver x ty ts :=
-  ⟨k _ _ h.version, k _ _ h.value, h.nonempty⟩
 
 theorem read (h : FixedValue st ver x ty ts) (hl : StateLaws σ) (w : WF st) {v y : String}
     (formed : (Act.read v y []).formedIn st = true) (plain : st.formal? y = none)
@@ -505,70 +543,29 @@ theorem copy (h : FixedValue st ver x ty ts) (hl : StateLaws σ) (w : WF st) {v 
 
 end FixedValue
 
-/-- After both acts the state says of the bindings what the source does. -/
-theorem pair_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {b d : Act σ}
-    (calm : Calm F b) (pair : Pair F b d) (hb : b.formedIn st = true) (hd : d.formedIn (st.perform b) = true) :
-    Good F ((st.perform b).perform d) := by
-  obtain ⟨x, r, v, ver, rfl, version, kind⟩ := pair
-  have w1 := RootTypes.perform_wf hl w hb
-  have g1 := calm_good hl S w g calm hb
-  have kept := (RootTypes.keeps_act hl w1 hd).nodes
-  have fresh : (st.perform b).has ver = false := by
-    simp only [Act.formedIn, Bool.and_eq_true] at hd
-    exact (fresh_name hd.1.1).new
-  have shape : ∀ R', F.refers r R' → ((st.perform b).perform (.declare x r v ver)).rootVer r = some ver ∧
-      Holds F ((st.perform b).perform (.declare x r v ver)) ver R' := by
-    intro R' hR'
-    rcases kind with ⟨R, ty, rfl, plain, only⟩ | ⟨y, rfl, whole, only⟩
-    · cases only R' hR'
-      obtain ⟨t, c, node, h1, h2, h3, h4, h5⟩ := formed_ref hb
-      obtain ⟨a1, a2, a3⟩ := declare_holds (x := x) (r := r) c node fresh
-      refine ⟨a1, v, t, ty, a2, a3, h1, h2, h3, h4, h5.trans plain.symm, ?_⟩
-      intro run
-      rw [h5] at run
-      cases run
-    · have hy := only R' hR'
-      have captured := hb
-      simp only [Act.formedIn, Bool.and_eq_true] at captured
-      obtain ⟨vy, hv⟩ : ∃ vy, st.rootVer y = some vy := by
-        have path := captured.1.2
-        unfold State.capturePath State.versionType at path
-        cases at_ : st.rootVer y with
-        | none => simp [at_] at path
-        | some vy => exact ⟨vy, rfl⟩
-      obtain ⟨_, z, t, ty, h1, h2, h3⟩ := g.held y R' vy hy hv
-      have plain : st.formal? y = none := by
-        rw [formal_known w, g.known]
-        cases found : F.known.lookup y with
-        | none => rfl
-        | some d => exact absurd ⟨R', hy⟩ (S.apart _ (lookup_some_mem found))
-      obtain ⟨c, node⟩ := read_ref hl w hb plain hv h1 h2
-      obtain ⟨a1, a2, a3⟩ := declare_holds (x := x) (r := r) c node fresh
-      exact ⟨a1, z, t, ty, a2, a3, h3⟩
-  have other : ∀ r', r' ≠ r →
-      ((st.perform b).perform (.declare x r v ver)).rootVer r' = (st.perform b).rootVer r' := by
+/-- What a declaration keeps, given what it says of the binding it makes. -/
+theorem declare_good (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st) {x r v ver : String}
+    (hd : (Act.declare x r v ver : Act σ).formedIn st = true)
+    (holds : ∀ R, F.refers r R → F.version r ver ∧ Holds F (st.perform (.declare x r v ver)) ver R)
+    (part : F.part r → F.version r ver ∧ NoRun (st.perform (.declare x r v ver)) ver) :
+    Good F (st.perform (.declare x r v ver)) := by
+  have kept := (RootTypes.keeps_act hl w hd).nodes
+  obtain ⟨_, _, _, roots, _, _, known, _⟩ := declare_state hd
+  have self : (st.perform (.declare x r v ver)).rootVer r = some ver := by
+    unfold State.rootVer
+    rw [roots, List.lookup_cons, beq_self_eq_true]
+  have other : ∀ r', r' ≠ r → (st.perform (.declare x r v ver)).rootVer r' = st.rootVer r' := by
     intro r' ne
-    show ((st.perform b).declare x r v ver).rootVer r' = _
-    unfold State.declare
-    dsimp only
-    split
-    · exact (setRoot_rootVer_ne _ _ ne).trans (addNode_rootVer _ _ _ _ _)
-    · rfl
-  refine ⟨?_, (stores_declare _ _ _ _ _).clear g1.clear, fun r' R' ver' hr hv => ?_, fun y hy => ?_⟩
-  · refine Eq.trans ?_ g1.known
-    show ((st.perform b).declare x r v ver).known = _
-    unfold State.declare
-    dsimp only
-    split
-    · exact addNode_known _ _ _ _
-    · rfl
+    unfold State.rootVer
+    rw [roots, List.lookup_cons, beq_eq_false_iff_ne.2 ne, lookup_filter_ne r r' ne]
+  refine ⟨known.trans g.known, (stores_declare _ _ _ _ _).clear g.clear, fun r' R' ver' hr hv => ?_,
+    fun y hy => ?_, fun r' ver' hr hv => ?_⟩
   · by_cases e : r' = r
     · subst e
-      obtain ⟨a1, a2⟩ := shape R' hr
-      cases a1.symm.trans hv
-      exact ⟨version R' hr, a2⟩
+      cases self.symm.trans hv
+      exact holds R' hr
     · rw [other r' e] at hv
-      obtain ⟨a1, a2⟩ := g1.held r' R' ver' hr hv
+      obtain ⟨a1, a2⟩ := g.held r' R' ver' hr hv
       exact ⟨a1, a2.kept kept⟩
   · by_cases e : y = r
     · -- A name comes to exist where it has no version, and the parameter has one.
@@ -576,66 +573,263 @@ theorem pair_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) 
       have new := hd
       simp only [Act.formedIn, State.placementFresh, Bool.and_eq_true] at new
       have none_ := new.1.2.1.1
-      rw [g1.passed _ hy] at none_
+      rw [g.passed _ hy] at none_
       cases none_
-    · exact (other y e).trans (g1.passed y hy)
+    · exact (other y e).trans (g.passed y hy)
+  · by_cases e : r' = r
+    · subst e
+      cases self.symm.trans hv
+      exact part hr
+    · rw [other r' e] at hv
+      obtain ⟨a1, a2⟩ := g.parts r' ver' hr hv
+      exact ⟨a1, a2.kept kept⟩
+
+/-- After both acts the state says of the bindings what the source does. -/
+theorem pair_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {b d : Act σ}
+    (calm : Calm F b) (pair : Pair F b d) (hb : b.formedIn st = true) (hd : d.formedIn (st.perform b) = true) :
+    Good F ((st.perform b).perform d) := by
+  obtain ⟨x, r, v, ver, rfl, version, notPart, kind⟩ := pair
+  have w1 := RootTypes.perform_wf hl w hb
+  have g1 := calm_good hl S w g calm hb
+  have fresh : (st.perform b).has ver = false := by
+    simp only [Act.formedIn, Bool.and_eq_true] at hd
+    exact (fresh_name hd.1.1).new
+  refine declare_good hl w1 g1 hd (fun R' hR' => ⟨version R' hR', ?_⟩) fun h => absurd h notPart
+  rcases kind with ⟨R, ty, rfl, plain, only⟩ | ⟨y, rfl, whole, only⟩
+  · cases only R' hR'
+    obtain ⟨t, c, node, h1, h2, h3, h4, h5⟩ := formed_ref hb
+    obtain ⟨_, a2, a3⟩ := declare_holds (x := x) (r := r) c node fresh
+    refine ⟨v, t, ty, a2, a3, h1, h2, h3, h4, h5.trans plain.symm, ?_⟩
+    intro run
+    rw [h5] at run
+    cases run
+  · have hy := only R' hR'
+    obtain ⟨vy, hv⟩ := read_version hb
+    obtain ⟨_, z, t, ty, h1, h2, h3⟩ := g.held y R' vy hy hv
+    obtain ⟨c, node⟩ := read_ref hl w hb (S.formal_none w g (F.whole_of hy)) hv h1 h2
+    obtain ⟨_, a2, a3⟩ := declare_holds (x := x) (r := r) c node fresh
+    exact ⟨z, t, ty, a2, a3, h3⟩
+
+/-! ## A reference to a fixed place that is no run -/
+
+/-- The value `v` names is a reference none of whose targets is a run. -/
+def OffRuns (st : State σ) (v : String) : Prop :=
+  ∃ x ty ts, st.canon v = x ∧ st.node? x = some ⟨x, .val (.ref ts), ty⟩ ∧ ts ≠ [] ∧
+    ∀ t ∈ ts, t.capture.isRun = false
+
+theorem OffRuns.act (hl : StateLaws σ) {st : State σ} (w : WF st) {v : String} (h : OffRuns st v) {a : Act σ}
+    (hf : a.formedIn st = true) : OffRuns (st.perform a) v := by
+  obtain ⟨x, ty, ts, canon, node, some_, off⟩ := h
+  have keeps := RootTypes.keeps_act hl w hf
+  have named : RootTypes.valueTy st v = some ty := by
+    unfold RootTypes.valueTy State.tyOf
+    rw [canon, node]
+    rfl
+  exact ⟨x, ty, ts, (keeps.names.canon (RootTypes.known_of_ty named)).trans canon, keeps.nodes _ _ node, some_, off⟩
+
+/-- An act that gives the value `v` such a reference: a formation of one place, a
+formation below another reference, or a copy of a binding of this kind. -/
+def MakesPart (F : Fixes) (a : Act σ) (v : String) : Prop :=
+  (∃ R path ty, a = .form v R path ty none) ∨ (∃ ref path ty, a = .refPart v ref path ty) ∨
+    ∃ y, a = .read v y [] ∧ F.part y
+
+theorem makes_off (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) (g : Good F st) {a : Act σ} {v : String}
+    (makes : MakesPart F a v) (hf : a.formedIn st = true) : OffRuns (st.perform a) v := by
+  rcases makes with ⟨R, path, ty, rfl⟩ | ⟨ref, path, ty, rfl⟩ | ⟨y, rfl, part⟩
+  · obtain ⟨t, canon, node, _, _, _, _, plain⟩ := formed_ref hf
+    refine ⟨v, ty, [t], canon, node, by simp, fun t' mem => ?_⟩
+    rw [List.mem_singleton.1 mem, plain]
+    rfl
+  · have kept := part_roots hf
+    simp only [Act.formedIn, Bool.and_eq_true] at hf
+    have free := fresh_name hf.1.1.1.1.1
+    let ts := (st.targetsOf st.nodes.length ref).filterMap (st.partTarget (st.canon ref) (path.canonical st.canon))
+    have canon : (st.addValue v (.ref ts) ty).canon v = v := by
+      rw [addValue_canon]
+      exact canon_of_free free.free
+    have node : (st.addValue v (.ref ts) ty).node? v = some ⟨v, .val (.ref ts), ty⟩ := by
+      unfold State.node?
+      rw [addValue_nodes]
+      exact addNode_node?_self st v _ ty free.new
+    refine ⟨v, ty, ts, canon, node, kept.nonempty, fun t mem => ?_⟩
+    · obtain ⟨parent, _, made⟩ := List.mem_filterMap.1 mem
+      unfold State.partTarget at made
+      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
+      cases parent.capture <;> rfl
+  · obtain ⟨vy, hv⟩ := read_version hf
+    obtain ⟨_, x, ty, ts, fixed, off⟩ := g.parts y vy part hv
+    obtain ⟨canon, node, _⟩ := fixed.read hl w hf (S.formal_none w g (.inr part)) hv
+    exact ⟨x, ty, ts, canon, node, fixed.nonempty, off⟩
+
+theorem part_good (hl : StateLaws σ) {st : State σ} (w : WF st) (g : Good F st) {x r v ver : String}
+    (version : F.version r ver) (apart : ∀ R, ¬ F.refers r R) (value : OffRuns st v)
+    (hd : (Act.declare x r v ver : Act σ).formedIn st = true) : Good F (st.perform (.declare x r v ver)) := by
+  refine declare_good hl w g hd (fun R h => absurd h (apart R)) fun _ => ⟨version, ?_⟩
+  obtain ⟨y, ty, ts, canon, node, some_, off⟩ := value
+  have fresh : st.has ver = false := by
+    simp only [Act.formedIn, Bool.and_eq_true] at hd
+    exact (fresh_name hd.1.1).new
+  obtain ⟨_, a2, a3⟩ := declare_holds (x := x) (r := r) canon node fresh
+  exact ⟨y, ty, ts, ⟨a2, a3, some_⟩, off⟩
 
 /-! ## Lists of acts -/
 
-/-- A list of acts that are calm, but for the binding of a reference. -/
-inductive Walks (F : Fixes) : List (Act σ) → Prop
-  | nil : Walks F []
-  | calm {a : Act σ} {as : List (Act σ)} : Calm F a → Walks F as → Walks F (a :: as)
-  | pair {b d : Act σ} {as : List (Act σ)} : Calm F b → Pair F b d → Walks F as → Walks F (b :: d :: as)
+/-- A list of acts that are calm, but for the binding of a reference. The reference to
+a part of a root is given by an act earlier in the list, not always the one before:
+the arms of a match take every payload before they bind the first. `ok` has the names
+already given. -/
+inductive WalksFrom (F : Fixes) : (String → Prop) → List (Act σ) → Prop
+  | nil {ok : String → Prop} : WalksFrom F ok []
+  | calm {ok : String → Prop} {a : Act σ} {as : List (Act σ)} :
+      Calm F a → WalksFrom F (fun v => MakesPart F a v ∨ ok v) as → WalksFrom F ok (a :: as)
+  | pair {ok : String → Prop} {b d : Act σ} {as : List (Act σ)} :
+      Calm F b → Pair F b d → WalksFrom F ok as → WalksFrom F ok (b :: d :: as)
+  | part {ok : String → Prop} {x r v ver : String} {as : List (Act σ)} :
+      F.part r → F.version r ver → (∀ R, ¬ F.refers r R) → ok v → WalksFrom F ok as →
+        WalksFrom F ok (.declare x r v ver :: as)
+
+theorem WalksFrom.mono {ok ok' : String → Prop} {as : List (Act σ)} (h : WalksFrom F ok as)
+    (more : ∀ v, ok v → ok' v) : WalksFrom F ok' as := by
+  induction h generalizing ok' with
+  | nil => exact .nil
+  | calm c _ ih => exact .calm c (ih fun v => Or.imp_right (more v))
+  | pair c p _ ih => exact .pair c p (ih more)
+  | part p v a o _ ih => exact .part p v a (more _ o) (ih more)
+
+theorem WalksFrom.append {ok : String → Prop} {xs ys : List (Act σ)} (h : WalksFrom F ok xs) :
+    WalksFrom F ok ys → WalksFrom F ok (xs ++ ys) := by
+  induction h with
+  | nil => exact id
+  | calm c _ ih => exact fun h' => .calm c (ih (h'.mono fun _ => .inr))
+  | pair c p _ ih => exact fun h' => .pair c p (ih h')
+  | part p v a o _ ih => exact fun h' => .part p v a o (ih h')
+
+/-- The names calm acts give can be bound by what follows them. -/
+theorem WalksFrom.after_calm {ys : List (Act σ)} : ∀ {xs : List (Act σ)} {ok : String → Prop}, (∀ a ∈ xs, Calm F a) →
+    WalksFrom F (fun v => (∃ a ∈ xs, MakesPart F a v) ∨ ok v) ys → WalksFrom F ok (xs ++ ys)
+  | [], _, _, h => h.mono fun _ h => h.elim (fun ⟨_, mem, _⟩ => by cases mem) id
+  | a :: xs, _, calm, h => by
+    refine .calm (calm a List.mem_cons_self)
+      (after_calm (fun b hb => calm b (List.mem_cons_of_mem _ hb)) (h.mono fun v h => ?_))
+    rcases h with ⟨b, mem, makes⟩ | h
+    · rcases List.mem_cons.1 mem with rfl | mem
+      · exact .inr (.inl makes)
+      · exact .inl ⟨b, mem, makes⟩
+    · exact .inr (.inr h)
+
+/-- A declaration of a reference to a fixed part, of a value some act of `ok` gives. -/
+def PartBound (F : Fixes) (ok : String → Prop) (d : Act σ) : Prop :=
+  ∃ x r v ver, d = .declare x r v ver ∧ F.part r ∧ F.version r ver ∧ (∀ R, ¬ F.refers r R) ∧ ok v
+
+theorem WalksFrom.declares {ok : String → Prop} : ∀ {ds : List (Act σ)}, (∀ d ∈ ds, Calm F d ∨ PartBound F ok d) →
+    WalksFrom F ok ds
+  | [], _ => .nil
+  | d :: ds, each => by
+    have rest := declares fun e he => each e (List.mem_cons_of_mem _ he)
+    rcases each d List.mem_cons_self with calm | ⟨x, r, v, ver, rfl, part, version, apart, made⟩
+    · exact .calm calm (rest.mono fun _ => .inr)
+    · exact .part part version apart made rest
+
+/-- A list of acts that gives each name it binds to a reference to a part. -/
+def Walks (F : Fixes) (as : List (Act σ)) : Prop := WalksFrom F (fun _ => False) as
+
+theorem Walks.from {as : List (Act σ)} (h : Walks F as) (ok : String → Prop) : WalksFrom F ok as :=
+  h.mono fun _ => False.elim
+
+theorem Walks.nil : Walks (σ := σ) F [] := WalksFrom.nil
+
+theorem Walks.calm {a : Act σ} {as : List (Act σ)} (c : Calm F a) (h : Walks F as) : Walks F (a :: as) :=
+  WalksFrom.calm c (h.from _)
+
+theorem Walks.pair {b d : Act σ} {as : List (Act σ)} (c : Calm F b) (p : Pair F b d) (h : Walks F as) :
+    Walks F (b :: d :: as) := WalksFrom.pair c p h
+
+/-- The formation or copy of a reference to a fixed part, and its binding. -/
+theorem Walks.bind {b : Act σ} {x r v ver : String} {as : List (Act σ)} (c : Calm F b) (makes : MakesPart F b v)
+    (part : F.part r) (version : F.version r ver) (apart : ∀ R, ¬ F.refers r R) (h : Walks F as) :
+    Walks F (b :: .declare x r v ver :: as) :=
+  WalksFrom.calm c (.part part version apart (.inl makes) (h.from _))
+
+/-- What each kind of act keeps, such a list keeps. -/
+theorem WalksFrom.each {motive : List (Act σ) → Prop} (nil : motive [])
+    (calm : ∀ a as, Calm F a → motive as → motive (a :: as))
+    (pair : ∀ b d as, Calm F b → Pair F b d → motive as → motive (b :: d :: as))
+    (part : ∀ x r v ver as, F.part r → motive as → motive (.declare x r v ver :: as))
+    {ok : String → Prop} {as : List (Act σ)} (h : WalksFrom F ok as) : motive as := by
+  induction h with
+  | nil => exact nil
+  | calm c _ ih => exact calm _ _ c ih
+  | pair c p _ ih => exact pair _ _ _ c p ih
+  | part p _ _ _ _ ih => exact part _ _ _ _ _ p ih
+
+/-- Each act of such a list is calm or binds a name. -/
+theorem WalksFrom.kinds {ok : String → Prop} {as : List (Act σ)} (h : WalksFrom F ok as) :
+    ∀ a ∈ as, Calm F a ∨ ∃ x r v ver, a = .declare x r v ver := by
+  refine h.each (motive := fun as => ∀ a ∈ as, Calm F a ∨ ∃ x r v ver, a = .declare x r v ver)
+    (fun _ mem => by cases mem) (fun a as c ih b mem => ?_) (fun b d as c p ih a mem => ?_)
+    fun x r v ver as _ ih a mem => ?_
+  · rcases List.mem_cons.1 mem with rfl | mem
+    · exact .inl c
+    · exact ih b mem
+  · rcases List.mem_cons.1 mem with rfl | mem
+    · exact .inl c
+    · rcases List.mem_cons.1 mem with rfl | mem
+      · obtain ⟨x, r, v, ver, rfl, _⟩ := p
+        exact .inr ⟨x, r, v, ver, rfl⟩
+      · exact ih a mem
+  · rcases List.mem_cons.1 mem with rfl | mem
+    · exact .inr ⟨x, r, v, ver, rfl⟩
+    · exact ih a mem
 
 theorem walks_all : ∀ {as : List (Act σ)}, (∀ a ∈ as, Calm F a) → Walks F as
   | [], _ => .nil
   | a :: _, h => .calm (h a List.mem_cons_self) (walks_all fun b hb => h b (List.mem_cons_of_mem _ hb))
 
-theorem Walks.append {xs ys : List (Act σ)} (h : Walks F xs) (h' : Walks F ys) : Walks F (xs ++ ys) := by
-  induction h with
-  | nil => exact h'
-  | calm c _ ih => exact .calm c ih
-  | pair c p _ ih => exact .pair c p ih
+theorem Walks.append {xs ys : List (Act σ)} (h : Walks F xs) (h' : Walks F ys) : Walks F (xs ++ ys) :=
+  WalksFrom.append h h'
 
 theorem Walks.forms {as : List (Act σ)} (h : Walks F as) : ∀ a ∈ as, FormsIn (fun r => ¬ F.Whole r) a := by
+  intro a ha
+  rcases h.kinds a ha with c | ⟨_, _, _, _, rfl⟩
+  · exact calm_forms c
+  · trivial
+
+theorem WalksFrom.kept {ok : String → Prop} {as : List (Act σ)} (h : WalksFrom F ok as) {keep : Act σ → Bool}
+    (alike : ∀ a, Formed.lets a = false → keep a = true) : WalksFrom F ok (as.filter keep) := by
   induction h with
-  | nil => exact fun _ h => by cases h
-  | calm c _ ih =>
-    intro a ha
-    rcases List.mem_cons.1 ha with rfl | ha
-    · exact calm_forms c
-    · exact ih a ha
-  | pair c p _ ih =>
-    intro a ha
-    rcases List.mem_cons.1 ha with rfl | ha
-    · exact calm_forms c
-    · rcases List.mem_cons.1 ha with rfl | ha
-      · obtain ⟨_, _, _, _, rfl, _⟩ := p
-        trivial
-      · exact ih a ha
+  | nil => exact .nil
+  | @calm ok a as c _ ih =>
+    rw [List.filter_cons]
+    split
+    · exact .calm c ih
+    · next off =>
+      refine ih.mono fun v h => h.elim (fun makes => ?_) id
+      rcases makes with ⟨_, _, _, rfl⟩ | ⟨_, _, _, rfl⟩ | ⟨_, rfl, _⟩ <;> exact absurd (alike _ rfl) off
+  | @pair ok b d as c p _ ih =>
+    have hb : keep b = true := by
+      obtain ⟨_, _, _, _, _, _, _, ⟨_, _, rfl, _⟩ | ⟨_, rfl, _⟩⟩ := p <;> exact alike _ rfl
+    have hd : keep d = true := by
+      obtain ⟨_, _, _, _, rfl, _⟩ := p
+      exact alike _ rfl
+    rw [List.filter_cons, List.filter_cons, hb, hd]
+    exact .pair c p ih
+  | part p v a o _ ih =>
+    rw [List.filter_cons, alike _ rfl]
+    exact .part p v a o ih
 
 /-- A choice of the acts that takes those that let no root leave alike leaves
 such a list. -/
 theorem Walks.filter {as : List (Act σ)} (h : Walks F as) {keep : Act σ → Bool} {yes : Bool}
     (alike : ∀ a, Formed.lets a = false → keep a = yes) : Walks F (as.filter keep) := by
-  induction h with
-  | nil => exact .nil
-  | @calm a as c _ ih =>
-    rw [List.filter_cons]
-    split
-    · exact .calm c ih
-    · exact ih
-  | @pair b d as c p _ ih =>
-    have hb : keep b = yes := by
-      obtain ⟨_, _, _, _, _, _, ⟨_, _, rfl, _⟩ | ⟨_, rfl, _⟩⟩ := p <;> exact alike _ rfl
-    have hd : keep d = yes := by
-      obtain ⟨_, _, _, _, rfl, _⟩ := p
-      exact alike _ rfl
-    rw [List.filter_cons, List.filter_cons, hb, hd]
-    cases yes
-    · exact ih
-    · exact .pair c p ih
+  cases yes with
+  | true => exact h.kept alike
+  | false =>
+    refine walks_all fun a mem => ?_
+    obtain ⟨mem, kept⟩ := List.mem_filter.1 mem
+    rcases h.kinds a mem with c | ⟨_, _, _, _, rfl⟩
+    · exact c
+    · rw [alike _ rfl] at kept
+      cases kept
 
 theorem Walks.parted {as : List (Act σ)} (h : Walks F as) {keep : Act σ → Bool}
     (alike : ∀ a, Formed.lets a = false → keep a = false) :
@@ -645,24 +839,27 @@ theorem Walks.parted {as : List (Act σ)} (h : Walks F as) {keep : Act σ → Bo
 
 /-- After each part of such a list the state says of the bindings what the source
 does. -/
-theorem Walks.good (hl : StateLaws σ) (S : F.Sound) {as : List (Act σ)} (h : Walks F as) :
-    ∀ {st : State σ}, WF st → Good F st → st.actsFormed as = true → ∀ pre post, as = pre ++ post →
-      WF (st.applyAll pre) ∧ Good F (st.applyAll pre) := by
+theorem WalksFrom.good (hl : StateLaws σ) (S : F.Sound) {ok : String → Prop} {as : List (Act σ)}
+    (h : WalksFrom F ok as) :
+    ∀ {st : State σ}, WF st → Good F st → (∀ v, ok v → OffRuns st v) → st.actsFormed as = true →
+      ∀ pre post, as = pre ++ post → WF (st.applyAll pre) ∧ Good F (st.applyAll pre) := by
   induction h with
   | nil =>
-    intro st w g _ pre post e
+    intro st w g _ _ pre post e
     cases (List.append_eq_nil_iff.1 e.symm).1
     exact ⟨w, g⟩
-  | @calm a as c _ ih =>
-    intro st w g hf pre post e
+  | @calm ok a as c _ ih =>
+    intro st w g given hf pre post e
     obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 (show (a.formedIn st && (st.perform a).actsFormed as) = true from hf)
     cases pre with
     | nil => exact ⟨w, g⟩
     | cons b pre =>
       obtain ⟨rfl, rest⟩ := List.cons.inj e
-      exact ih (RootTypes.perform_wf hl w h1) (calm_good hl S w g c h1) h2 pre post rest
-  | @pair b d as c p _ ih =>
-    intro st w g hf pre post e
+      exact ih (RootTypes.perform_wf hl w h1) (calm_good hl S w g c h1)
+        (fun v h => h.elim (fun makes => makes_off hl S w g makes h1) fun old => (given v old).act hl w h1)
+        h2 pre post rest
+  | @pair ok b d as c p _ ih =>
+    intro st w g given hf pre post e
     obtain ⟨h1, h2⟩ :=
       Bool.and_eq_true_iff.1 (show (b.formedIn st && (st.perform b).actsFormed (d :: as)) = true from hf)
     obtain ⟨h2, h3⟩ :=
@@ -677,7 +874,58 @@ theorem Walks.good (hl : StateLaws σ) (S : F.Sound) {as : List (Act σ)} (h : W
       | nil => exact ⟨w1, calm_good hl S w g c h1⟩
       | cons d' pre =>
         obtain ⟨rfl, last⟩ := List.cons.inj rest
-        exact ih (RootTypes.perform_wf hl w1 h2) (pair_good hl S w g c p h1 h2) h3 pre post last
+        exact ih (RootTypes.perform_wf hl w1 h2) (pair_good hl S w g c p h1 h2)
+          (fun v old => ((given v old).act hl w h1).act hl w1 h2) h3 pre post last
+  | @part ok x r v ver as p version apart made _ ih =>
+    intro st w g given hf pre post e
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1
+      (show ((Act.declare x r v ver).formedIn st && (st.perform (.declare x r v ver)).actsFormed as) = true from hf)
+    cases pre with
+    | nil => exact ⟨w, g⟩
+    | cons b pre =>
+      obtain ⟨rfl, rest⟩ := List.cons.inj e
+      exact ih (RootTypes.perform_wf hl w h1) (part_good hl w g version apart (given v made) h1)
+        (fun v old => (given v old).act hl w h1) h2 pre post rest
+
+theorem Walks.good (hl : StateLaws σ) (S : F.Sound) {as : List (Act σ)} (h : Walks F as) {st : State σ} (w : WF st)
+    (g : Good F st) (hf : st.actsFormed as = true) (pre post : List (Act σ)) (e : as = pre ++ post) :
+    WF (st.applyAll pre) ∧ Good F (st.applyAll pre) :=
+  WalksFrom.good hl S h w g (fun _ => False.elim) hf pre post e
+
+theorem formed_at {a : Act σ} {post : List (Act σ)} : ∀ (pre : List (Act σ)) {st : State σ},
+    st.actsFormed (pre ++ a :: post) = true → a.formedIn (st.applyAll pre) = true
+  | [], st, h => (Bool.and_eq_true_iff.1 (show (a.formedIn st && (st.perform a).actsFormed post) = true from h)).1
+  | b :: pre, st, h => formed_at pre (Bool.and_eq_true_iff.1
+      (show (b.formedIn st && (st.perform b).actsFormed (pre ++ a :: post)) = true from h)).2
+
+/-- What holds of a state after each act it is kept by holds after such a list. -/
+theorem Walks.keeps (hl : StateLaws σ) (S : F.Sound) {P : State σ → Prop}
+    (calm : ∀ (s : State σ) (a : Act σ), WF s → Good F s → P s → Calm F a → a.formedIn s = true → P (s.perform a))
+    (declare : ∀ (s : State σ) (x r v ver : String), WF s → Good F s → P s →
+      (Act.declare x r v ver : Act σ).formedIn s = true → P (s.perform (.declare x r v ver)))
+    {as : List (Act σ)} (h : Walks F as) : ∀ {st : State σ}, WF st → Good F st → P st →
+      st.actsFormed as = true → P (st.applyAll as) := by
+  suffices all : ∀ (post pre : List (Act σ)) (st : State σ), as = pre ++ post → WF st → Good F st →
+      st.actsFormed as = true → P (st.applyAll pre) → P (st.applyAll as) from
+    fun w g p hf => all as [] _ rfl w g hf p
+  intro post
+  induction post with
+  | nil =>
+    intro pre st e _ _ _ p
+    rw [List.append_nil] at e
+    rwa [e]
+  | cons a post ih =>
+    intro pre st e w g hf p
+    obtain ⟨w', g'⟩ := h.good hl S w g hf pre (a :: post) e
+    have formed : a.formedIn (st.applyAll pre) = true := by
+      rw [e] at hf
+      exact formed_at pre hf
+    refine ih (pre ++ [a]) st (by simp [e]) w g hf ?_
+    rw [RootTypes.applyAll_append]
+    show P ((st.applyAll pre).perform a)
+    rcases h.kinds a (by rw [e]; simp) with c | ⟨x, r, v, ver, rfl⟩
+    · exact calm _ _ w' g' p c formed
+    · exact declare _ _ _ _ _ w' g' p formed
 
 theorem Walks.done (hl : StateLaws σ) (S : F.Sound) {as : List (Act σ)} (h : Walks F as) {st : State σ} (w : WF st)
     (g : Good F st) (hf : st.actsFormed as = true) : WF (st.applyAll as) ∧ Good F (st.applyAll as) :=

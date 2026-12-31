@@ -50,7 +50,7 @@ theorem entry (laws : StateLaws σ) (S : F.Sound) {sig : EntrySig σ}
     dsimp only
     rw [param, content]
     rfl
-  · exact absurd ⟨R, hr⟩ (E.apart p hp ref)
+  · exact absurd (F.whole_of hr) (E.apart p hp ref)
 
 theorem measures (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownReferents.Good F st)
     (held : At F st a prior) : At F st.readMeasures a prior := by
@@ -67,7 +67,7 @@ theorem called (laws : StateLaws σ) (S : F.Sound) (wf : WF st) (g : KnownRefere
   obtain ⟨v, admit, cover, keeps⟩ := from_.1
   have adds := (callValued_inv laws wf (callFormed_of formed)).rooted.adds
   have q := callContinuation_quiet laws wf formed
-  rw [q.1.rootVer, call_roots g.clear info r ⟨R, hr⟩] at hv
+  rw [q.1.rootVer, call_roots g.clear info r (F.whole_of hr)] at hv
   exact carry_old S wf g (held v admit cover) (kept_of_sub wf q.2 (adds.trans q.1.adds).nodes keeps)
     hr hv content
 

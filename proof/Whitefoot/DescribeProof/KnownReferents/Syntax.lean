@@ -133,7 +133,7 @@ theorem scope_names (q : SPos) : RowNames sp f q noMove (scopeReads prm sp src f
     obtain ⟨_, hit, same, _⟩ := selectedReferent_source h
     rw [← same]; exact place_clear reads hf hit,
    fun _ _ _ h => measure_base (prm := prm) (src := src) h,
-   fun _ ⟨_, point⟩ => Points.known point⟩
+   fun _ whole => whole_known whole⟩
 
 theorem held_names (q : SPos) (atoms : HeldAtoms m.held) :
     RowNames sp f q m (heldReads m q (scopeReads prm sp src f q)) :=
@@ -141,7 +141,7 @@ theorem held_names (q : SPos) (atoms : HeldAtoms m.held) :
     obtain ⟨_, hit, same, _⟩ := selectedReferent_source h
     rw [← same]; exact place_clear reads hf hit,
    fun _ _ _ h => measure_base (prm := prm) (src := src) h,
-   fun _ ⟨_, point⟩ => Points.known point⟩
+   fun _ whole => whole_known whole⟩
 
 theorem guard_names (hs : stmtAt f.body q = some s) (is : s.stmt.prod = "atomic_stmt")
     (w : RowNames sp f q m rd) (empty : m.held = []) :

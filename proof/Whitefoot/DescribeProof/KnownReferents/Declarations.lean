@@ -92,7 +92,7 @@ theorem takes_place (h : Takes f q p R) {at_ : PlaceAt}
 
 theorem copy_walks {base : Tree} {x ver : String}
     (h : Takes f q (.node "place" [base, .node "psuffix" [wordLeaf "^"]]) R)
-    (same : ∀ T, Points f r T → T = R) (version : Version f r ver)
+    (same : ∀ T, Points f r T → T = R) (version : Version f r ver) (apart : ¬ (sourceFixes sp f).part r)
     (made : atomActs (scopeReads prm sp src f q) name fuel (.node "atom" [.node "place" [base]]) = some (acts, v)) :
     Walks (sourceFixes sp f) (acts ++ [.declare x r v ver]) := by
   obtain ⟨y, b, hb, ⟨hk, _⟩ | ⟨step, hk, _, hr⟩⟩ := h
@@ -113,12 +113,12 @@ theorem copy_walks {base : Tree} {x ver : String}
       rw [placeActs, hk] at made
       simp only [scopeReads, hb, Option.bind_some] at made
       cases made
-      exact .pair trivial ⟨x, r, _, ver, rfl, fun _ _ => version,
+      exact .pair trivial ⟨x, r, _, ver, rfl, fun _ _ => version, apart,
         .inr ⟨b, rfl, ⟨R, q, hr⟩, fun T point => by rw [same T point]; exact ⟨q, hr⟩⟩⟩ .nil
 
 theorem form_walks {amp : Tree} {x ver : String} (h : Takes f q p R)
     (clear : ¬ (sourceFixes sp f).Whole R) (plain : (sourceFixes sp f).capture R = .plain)
-    (same : ∀ T, Points f r T → T = R) (version : Version f r ver)
+    (same : ∀ T, Points f r T → T = R) (version : Version f r ver) (apart : ¬ (sourceFixes sp f).part r)
     (made : atomActs (scopeReads prm sp src f q) name fuel (.node "atom" [.node "borrow_expr" [amp, p]]) =
       some (acts, v)) : Walks (sourceFixes sp f) (acts ++ [.declare x r v ver]) := by
   cases fuel with
@@ -138,7 +138,7 @@ theorem form_walks {amp : Tree} {x ver : String} (h : Takes f q p R)
     rw [direct, path] at made
     cases made
     rw [List.append_assoc]
-    exact walk.append (.pair clear ⟨x, r, _, ver, rfl, fun _ _ => version,
+    exact walk.append (.pair clear ⟨x, r, _, ver, rfl, fun _ _ => version, apart,
       .inl ⟨R, ty, rfl, plain, same⟩⟩ .nil)
 
 variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
@@ -183,12 +183,12 @@ theorem fixed_declaration {sig : EntrySig σ} (entry : sp.entry f = some sig) (f
     rw [Bool.not_eq_true'] at allow
     obtain ⟨_, got⟩ := point
     exact form_walks takes (referent_clear reads hf got)
-      (borrow_plain reads hf entry formed (mem_bodyPositions hs) takes allow) same version made
+      (borrow_plain reads hf entry formed (mem_bodyPositions hs) takes allow) same version id made
   · next base hak =>
     cases refers
     have hak : ak = [.node "place" [base]] := hak
     subst ak
-    exact copy_walks takes same version made
+    exact copy_walks takes same version id made
   · cases refers
 
 end Kernel.DescribeProof.KnownReferents
