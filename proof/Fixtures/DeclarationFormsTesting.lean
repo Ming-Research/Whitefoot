@@ -132,14 +132,17 @@ def held (params body : String) (before : String := "") : String :=
       ("if a { let q = own; " ++ proof "q" ++ " } else { let q = p; " ++ proof "q" ++ " } ") "struct Own { left: u8; right: u8; } ",
       expected)]
 
--- a state's binding, in the guard, the block and a proof in it [SHARE-2]
+-- a state's binding, in the guard, the block and a proof in it [SHARE-2]; the
+-- record gives a place of executable code one site (`PlaceW.site`), so a body's
+-- selection is rejected at its whole place
 #eval demand <| ["left", "right"].flatMap fun field =>
   let expected := if field == "left" then [] else private5 ["right"]
+  let place := if field == "left" then [] else private5 ["v^.right"]
   let atomic (guard block : String) :=
     s!"fn f(c: Shared<Pair>) -> result: unit pure waits \{ atomic v = &c {guard}\{ {block} } return unit; }"
   differing inClient [
-    ("a guard", atomic s!"when v^.{field} == 0_u8 " "", expected),
-    ("a block", atomic "" s!"let x = v^.{field};", expected),
+    ("a guard", atomic s!"when v^.{field} == 0_u8 " "", place),
+    ("a block", atomic "" s!"let x = v^.{field};", place),
     ("a proof in a block", atomic "" s!"let x = v^.left; invariant small: v^.{field} == 0_u8;", expected)]
 
 /-- A function of the interface: its clients' access counts where it is public. -/
@@ -171,9 +174,9 @@ def published (pub : Bool) (signature : String) : String :=
 def misjudged (cases : List (String × String × Option (String × Option String))) : List String :=
   cases.filterMap fun (what, text, expected) =>
     let right := match expected with
-      | none => accepted text
-      | some r => refusal text == some r
-    if right then none else some s!"{what}: accepted {accepted text}, refused by {refusal text}, not {expected}"
+      | none => Forms.accepted text
+      | some r => Forms.refusal text == some r
+    if right then none else some s!"{what}: accepted {Forms.accepted text}, refused by {Forms.refusal text}, not {expected}"
 
 def atomics (params body : String) : String := s!"fn f({params}) -> result: unit pure waits \{ {body} return unit; }"
 
@@ -211,9 +214,9 @@ def atomics (params body : String) : String := s!"fn f({params}) -> result: unit
 def misruled (cases : List (String × String × Option String)) : List String :=
   cases.filterMap fun (what, text, expected) =>
     let right := match expected with
-      | none => accepted text
-      | some r => (refusal text).map (·.1) == some r
-    if right then none else some s!"{what}: accepted {accepted text}, refused by {refusal text}, not {expected}"
+      | none => Forms.accepted text
+      | some r => (Forms.refusal text).map (·.1) == some r
+    if right then none else some s!"{what}: accepted {Forms.accepted text}, refused by {Forms.refusal text}, not {expected}"
 
 -- [OP-5] judges "each further conditional link", statement and value alike
 #eval demand <|
