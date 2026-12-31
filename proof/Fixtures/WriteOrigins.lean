@@ -684,12 +684,15 @@ def launched (program : Program) (site : SPos) (index : Nat) : Except String Lau
   let member ← need "source member" ((s.solo[index]?).or s.solo.head?)
   return { c, ctx := s.ctx c.code.base.params c.code.base.source main member, ms, turns := steps.length, j, g, y, w }
 
-/-- The member's writes at or below a binding of the starter. -/
-def Launched.writes (L : Launched) (name : String) : List (Nat × Nat × StrandId × Access) :=
+/-- The member's writes at or below a root. -/
+def Launched.writesTo (L : Launched) (root : Root) : List (Nat × Nat × StrandId × Access) :=
   (List.range L.turns).flatMap fun t =>
     (stepAccesses (L.ms t) (L.ms (t + 1))).zipIdx.filterMap fun ((z, a), n) =>
-      if L.j < t && L.y.isPrefixOf z && a.writes && a.place.root == .binding L.g.act name then some (t, n, z, a)
-      else none
+      if L.j < t && L.y.isPrefixOf z && a.writes && a.place.root == root then some (t, n, z, a) else none
+
+/-- Its writes at or below a binding of the starter. -/
+def Launched.writes (L : Launched) (name : String) : List (Nat × Nat × StrandId × Access) :=
+  L.writesTo (.binding L.g.act name)
 
 def Launched.madeBy (L : Launched) (pos : SPos) (how : WriteManner) : Nat × Nat × StrandId × Access → Bool
   | (u, m, z, b) => performedBy L.c L.ms L.g L.ctx.f.name pos u m z b how

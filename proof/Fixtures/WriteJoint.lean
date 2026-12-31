@@ -362,7 +362,8 @@ def reducing : Program :=
 -- The join writes `s` after every call has returned. The call in the loop
 -- is its source as the statement that accumulates the cell, with no call
 -- open. The statement outside the loop, the other cell and an operand the
--- reduction does not name are refused.
+-- reduction does not name are refused. The run accumulates `k` as well, so
+-- the loop's join writes that cell to the copy the member holds.
 #eval show IO Unit from do
   let L ← IO.ofExcept (launched reducing [3] 1)
   let (s, k) := (binderName "s" [0], binderName "k" [1])
@@ -379,7 +380,8 @@ def reducing : Program :=
       reducedAt L.c L.ms L.g name [4, 0, 1] u z b k, noOpenCall L.ms u z]
   expect "the join's write of the call's cell" ((L.writes s).map sources)
     [[true, false, false, false, false, false, true]]
-  expect "the join's write of the other cell" ((L.writes k).map sources)
-    [[false, false, false, false, false, true, true]]
+  expect "the join's write of the other cell"
+    ((L.writes k).length, (L.writesTo (copyPlace (L.y, 0) 1).root).map sources)
+    (0, [[false, false, false, false, false, true, true]])
 
 end MemberProbe.CopyCases
