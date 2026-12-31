@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Expressions.Borrows
+import Whitefoot.DescribeProof.Expressions.DescriptorCuts
 import Whitefoot.DescribeProof.Forms.ObjectRows
 import Whitefoot.DescribeProof.StartsPrecede
 
@@ -105,7 +105,18 @@ theorem borrow_typed {rd : ActReads σ} {fuel : Nat} {name x : String} {a : Tree
         rw [State.applyAll_append]
         exact ⟨ty, target, RootTypes.value_entries last.2.1, refers⟩
       | none =>
-        obtain ⟨named, as, at_, ty, form, _, _, forming, rfl⟩ := atomActs_borrow none_ chosen gives
+        cases sel : rd.descriptorFor p with
+        | some d =>
+          obtain ⟨named, as, _, ty, _, _, _, _, _, _, _, _, rfl⟩ := atomActs_descriptor none_ chosen sel gives
+          subst named
+          rw [actsFormed_append, Bool.and_eq_true] at formed
+          obtain ⟨r,ref⟩ := descriptor_refers formed.2
+          have last := formed.2
+          simp only [descriptorActs, State.actsFormed, Bool.and_eq_true] at last
+          rw [State.applyAll_append]
+          exact ⟨ty,r,RootTypes.value_formRange last.2.1,ref⟩
+        | none =>
+        obtain ⟨named, as, at_, ty, form, _, _, forming, rfl⟩ := atomActs_borrow none_ chosen sel gives
         subst named
         rw [actsFormed_append, Bool.and_eq_true] at formed
         have one := formed.2
@@ -238,7 +249,8 @@ def Stand (st : State (R.setting src)) (b : ArrivalAt (R.setting src)) (out : SV
 theorem does_args {Post : Store → List RowEvent → Control SourcePt → Prop}
     (row : Evaluates R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {as : List (String × Tree)}
     {ps : List (String × List (Act (R.setting src)) × String)} (argued : Argued rd fuel nm as ps) :
-    (∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn) →
+    (∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn ∧
+      RowOrigin R src f fn rd f.point.pos written (atomExpr z.2)) →
     (∀ z ∈ as, borrowedOutright (atomExpr z.2) = none) →
     ∀ {done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
       {acc : List RowEvent} {k : List Held → Row SourcePt},
@@ -262,7 +274,7 @@ theorem does_args {Post : Store → List RowEvent → Control SourcePt → Prop}
     simp at at_
   | @cons n t acts x as ps gives argued ih =>
     intro inside unborrowed done a held acc k along edge stood finish
-    obtain ⟨⟨ak, eq⟩, typed⟩ := inside _ List.mem_cons_self
+    obtain ⟨⟨ak, eq⟩, typed, origin⟩ := inside _ List.mem_cons_self
     have eq : t = .node "atom" ak := eq
     subst eq
     have all : done ++ argumentActs ((n, acts, x) :: ps) = (done ++ acts) ++ argumentActs ps := by
@@ -276,7 +288,7 @@ theorem does_args {Post : Store → List RowEvent → Control SourcePt → Prop}
       (withAtom (R.params src) (R.source src) f.readAct rd.names fuel (.node "atom" ak) fun v =>
         withAtoms (R.params src) (R.source src) f.readAct rd.names fuel (as.map (·.2)) fun vs => k (v :: vs))
       a.store acc
-    refine does_atom row typed gives along edge.before stood
+    refine does_atom row typed origin gives along edge.before stood
       (fun borrow => absurd (unborrowed _ List.mem_cons_self) borrow) fun h b out acc along1 taken1 stood1 value => ?_
     refine ih (fun z mem => inside z (List.mem_cons_of_mem _ mem))
       (fun z mem => unborrowed z (List.mem_cons_of_mem _ mem)) along1 edge stood1

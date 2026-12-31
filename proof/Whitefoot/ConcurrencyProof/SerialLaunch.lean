@@ -128,7 +128,7 @@ end
 /-! ## The new site beside the open ones -/
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m m' n n' q : Machine P} {os : List (LevelSite P)} {b : MemberSite P} {x : Strand P} {fs : List (Frame P)}
   {evs : List RowEvent}
 
