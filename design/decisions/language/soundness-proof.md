@@ -89,6 +89,10 @@ L8's act formation asks the truth type of each truth row operand, as a well-form
 A loop header whose counted binder has a known formal's referent root is refused by L8's formation check `HeaderInfo.formedIn`.
 - rejected: an agent proposed taking the condition as a premise of `TransfersExtend`; the architect rejected it for the owner, because every piece that uses the theorem would have to prove it, and the header's statement would be reopened.
 
+### decision lean-header-formation-checks-that-listed-parts-are-declared
+The Lean model checks at formation that each part of a parameter's referent a loop header lists, short of the whole, is at or below a place the function declares to write.
+- rejected: an agent proposed proving it from the source instead; the architect rejected it for the owner, because the proof would wait for the reading of the source and give no stronger conclusion.
+
 ### decision lean-join-premises-are-asked-at-the-join
 The Lean model's join formation asks more of its inputs than that they are well formed, such as free bound and entry version names, `u64` measures, and no alias in the fork.
 - rejected: an agent proposed putting the conditions on inputs in the state's well-formedness, which every transfer must keep; the architect rejected it for the owner, because asked at the join they leave the other pieces nothing to prove again.
