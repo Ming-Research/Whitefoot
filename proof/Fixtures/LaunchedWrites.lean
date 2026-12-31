@@ -67,7 +67,9 @@ def calledWrites (p : SourceProgram) : Option (List (Bool × Bool)) :=
 #guard Review2428.faults fill == []
 #guard Review2428.faults calls == []
 
-#eval acts fill
-#eval calledWrites calls
+-- The writes are missing where a site is launched, and only there.
+#guard (acts fill).any fun xs => xs.contains (true, false) && xs.contains (false, true) && xs.all fun x => x.1 != x.2
+#guard (calledWrites calls).any fun xs =>
+  xs.contains (true, false) && xs.contains (false, true) && xs.all fun x => x.1 != x.2
 
 end Kernel.ReadProgram.Fixtures.LaunchedWrites

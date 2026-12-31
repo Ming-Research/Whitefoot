@@ -100,6 +100,8 @@ fn g(o: &Option<" ++ payload ++ ">, c: &u64) -> r: unit writes(c) {
 
 #guard ["Index", "u64"].all fun p => callVerdicts (separate p) == some []
 
+deriving instance DecidableEq for ObservationStep
+
 /-- The regions a caller compares of `a` for its contract alone. -/
 def regions (p : SourceProgram) : Option (List ObservationPath) :=
   (readParallel (Review2428.choose p) p).toOption.bind fun r =>
