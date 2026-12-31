@@ -1,0 +1,33 @@
+name: Run the Rust selection tests with the real rustup
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  selection:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the self-tests
+        run: |
+          bash .github/test-candidate-rust.sh
+          bash .github/test-measure-build-cache.sh
+      - name: Select Rust for a nested candidate without a declaration
+        run: |
+          set -euo pipefail
+          recipe=$(mktemp -d "$RUNNER_TEMP/recipe.XXXXXX")
+          cp rust-toolchain.toml "$recipe/"
+          mkdir -p "$recipe/candidate-source/compiler"
+          stable=$(rustc +stable --version)
+          pinned=$(cd "$recipe" && rustc --version)
+          test "$stable" != "$pinned"
+          source .github/toolchain/candidate-rust.sh
+          selected=$(candidate_rust "$recipe/candidate-source" rustc --version)
+          printf 'recipe: %s\nselected: %s\nstable: %s\n' "$pinned" "$selected" "$stable"
+          test "$selected" = "$stable"
+          sed 's|export RUSTUP_TOOLCHAIN=stable|:|' .github/toolchain/candidate-rust.sh > "$recipe/without-fallback.sh"
+          ! cmp -s "$recipe/without-fallback.sh" .github/toolchain/candidate-rust.sh
+          source "$recipe/without-fallback.sh"
+          without=$(candidate_rust "$recipe/candidate-source" rustc --version)
+          printf 'without the fallback: %s\n' "$without"
+          test "$without" = "$pinned"
