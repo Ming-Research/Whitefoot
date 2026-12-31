@@ -489,7 +489,7 @@ and `StateProof/Components.lean` proves `ValueActsCovered`,
 `HeaderCoversEveryIteration`, `CallReadMapAgrees`,
 `CallContinuationCovered`, `LocalInvariantHolds` and
 `UninhabitedBodyDerivesAll`. Of these statements only `StepStaysCovered`
-is still registered as open.
+is still registered as open. It is false as stated ([2415.md](LEAN-L8/2415.md)).
 
 The skeleton's two instances of a
 step staying covered are `HeaderCoversEveryIteration`, over the inductive
@@ -2581,8 +2581,8 @@ takes that the fact's route is selected, as `JoinBoundsAtArrivals` does, and
 ready strand of an execution the symbolic code describes, every bound of a
 join whose condition holds is true and every carried form is true. It is proved from
 `StepStaysCovered`, as `DescribedRunsCovered` is, and takes the same
-premises. Three of them are open where it is used: `StepStaysCovered`, which
-the composition proves; `DerivesSound`, which speaks of every frame the
+premises. Three of them are not supplied where it is used: `StepStaysCovered`,
+which is false as stated ([2415.md](LEAN-L8/2415.md)); `DerivesSound`, which speaks of every frame the
 state describes, one whose stores hold another value for a const among them,
 so that a derivation that folds consts does not meet it (`FoldedConst`
 derives `falsum` in a state that covers such an arrival); and the constants
@@ -3565,7 +3565,7 @@ The statements with other conclusions:
 | `JoinBoundsHold` (7) | each bound the join records and each form it carries holds | a transition, interval or arm form: law `sup_holds` (with `ConstantsRead` from prem `ConstantsInStore` and `WellFormed`) over the input's facts with no condition (prem `CoversUnder`, `CarriedHold` for a carried source), `typeFacts_hold` over all connected values, including an untaken input's, `holds_sub` under `TransfersExtend` into the join's frame; a state form: its source (prem `fork.facts ⊆ st.facts`, `fork.carried ⊆ st.carried`, `CarriedHold`) and the bounds of its places' moves. Only unconditional facts and carried forms supply state forms |
 | | each form the join carries holds | prem `CarriedHold` and `fork.carried ⊆ st.carried` for a form every input carries; a new carried form: its source and the bounds of its places' moves, as above |
 | `ExitDerivedGivesReturn` (10) | each written postcondition holds in the return frame | prem: each owed obligation derived in `exitState`; prem `DerivesSound`, `CoversUnder`, `EntryKept`, `ExitReturnFrame` and reads in the corresponding frame, with the prefix of `EarlierBinder` for a later bound. A route needs `variantOf`, `mayHold`, distinct roots (`ExitRootRoles`), selected typed fields and the simultaneous substitution `RelSubst.holds_subst` for `Ensures.atResult` |
-| `StepStaysCovered` (composition) | the point has a state | `SymCode.Ordered` puts every reached point in the order by induction on the run using `incoming`. Induct on prefixes for the total construction of states there. All dependencies are earlier. Use distinctness and `LawfulBEq` to preserve earlier lookups, `SymCode.formedAt` for each transfer and `TransfersExtend` for well-formedness, including the other arms and next-header inputs. |
+| `StepStaysCovered` (composition; false as stated, [2415.md](LEAN-L8/2415.md)) | the point has a state | `SymCode.Ordered` puts every reached point in the order by induction on the run using `incoming`. Induct on prefixes for the total construction of states there. All dependencies are earlier. Use distinctness and `LawfulBEq` to preserve earlier lookups, `SymCode.formedAt` for each transfer and `TransfersExtend` for well-formedness, including the other arms and next-header inputs. |
 | | one witness satisfies `inputs`, `CoversUnder` and `CarriedHold` | Use the induction below, starting from `EntryCovered`, unconstrained entry inputs and no carried forms. |
 | `ContradictoryHasNoArrival` (proved) | no covered arrival | `covers_models` from prem `Covers`, prem `DerivesSound` applied to `Obligation.falsum`, which reads nothing |
 | `Call6RejectsContradictoryRoute` (proved) | the requirements are not contradictory, and the route's state is | `List.exists_of_findSome?_eq_some` over `call6Rejection` |
