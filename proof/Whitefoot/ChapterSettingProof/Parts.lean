@@ -519,7 +519,7 @@ theorem measures_law (ty : MT) (m : String) (x y : Term) (f : RelFrame I.chapter
     have lit (c : Nat) : evalVal I.chapterSetting.toRelSetting f (.lit 64 false c) = some (.int c) := rfl
     intro rel mem
     change rel ∈ I.measureFacts (.owned t) m y at mem
-    unfold measureFacts at mem
+    simp only [measureFacts] at mem
     split at mem
     case isFalse => cases mem
     have mem' : rel ∈ ((I.measureCell (.owned t) m).map fun c =>

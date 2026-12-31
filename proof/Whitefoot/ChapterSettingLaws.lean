@@ -36,7 +36,7 @@ private theorem literal_measure_fact (I : ChapterInput) (ty : MT) (m : String) (
     ∃ op n, r = .cmp op y (.lit 64 false n) := by
   cases ty with
   | owned t =>
-    unfold ChapterInput.measureFacts at hr
+    simp only [ChapterInput.measureFacts] at hr
     split at hr
     case isFalse => cases hr
     cases h : I.measureCell (.owned t) m with

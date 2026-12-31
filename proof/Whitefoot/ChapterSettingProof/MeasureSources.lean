@@ -20,7 +20,7 @@ theorem ChapterInput.measureSources (I : ChapterInput) :
   change r ∈ I.measureFacts ty m (.name k) at hr
   cases ty with
   | owned t =>
-    unfold ChapterInput.measureFacts at hr
+    simp only [ChapterInput.measureFacts] at hr
     split at hr
     case isFalse => cases hr
     cases h : I.measureCell (.owned t) m with
