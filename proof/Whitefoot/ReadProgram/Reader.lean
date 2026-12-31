@@ -72,7 +72,7 @@ def project (g : Given) (p : SourceProgram) : Parallel :=
     let o := outerOf b
     let prm := rowInputs b o (selectedOf b)
     let ps : Points := ⟨⟨[], []⟩, ⟨⟨b.source, prm⟩, []⟩⟩
-    ⟨b, o, ⟨ps, [], [], b.relationInput.cells⟩, ⟨[], []⟩, unreadSource g p⟩
+    ⟨b, o, ⟨ps, [], [], b.relationInput.cells, fun _ _ => none⟩, ⟨[], []⟩, unreadSource g p⟩
 
 namespace Parallel
 variable (r : Parallel)
