@@ -194,23 +194,66 @@ theorem callee_forms {caller : ActId} (fits : ∀ f, c.base.source.fn? pt.fn = s
         · exact .outside _
     · exact .outside _
 
+/-! ## A wider condition on the owned bindings -/
+
+section Wider
+
+variable {prm : RowParams} {src : Source} {N' : String → Prop} {scope : List (String × String)}
+
+theorem PlaceOk.mono {p : Tree} (h : PlaceOk scope N p) (sub : ∀ n, N n → N' n) : PlaceOk scope N' p :=
+  fun n base => sub n (h n base)
+
+theorem AtomOk.mono {a : Tree} (h : AtomOk prm src scope N a) (sub : ∀ n, N n → N' n) :
+    AtomOk prm src scope N' a := by
+  intro w p kids
+  obtain ⟨kind, place, sets⟩ := h w p kids
+  exact ⟨kind, place.mono sub, fun m set chosen => (sets m set chosen).mono sub⟩
+
+private theorem args_mono {A B : Tree → Prop} {e : Tree} (h : KnownReferents.Args A e) (sub : ∀ a, A a → B a) :
+    KnownReferents.Args B e := fun a mem => sub a (h a mem)
+
+private theorem fits_mono {A B : Tree → Prop} {s : Tree} (h : Fits A s) (sub : ∀ a, A a → B a) : Fits B s where
+  expr e found kind := args_mono (h.expr e found kind) sub
+  exprs kind e mem := args_mono (h.exprs kind e mem) sub
+  alone kind c l kids := args_mono (h.alone kind c l kids) sub
+  tuple kind c found := args_mono (h.tuple kind c found) sub
+  value v e form found := args_mono (h.value v e form found) sub
+  right kind r e rhs found := args_mono (h.right kind r e rhs found) sub
+  counted := h.counted
+
+/-- The condition on a point's row under a weaker one on the bindings a
+reference starts at. -/
+theorem PointFits.mono {pi : PosInfo} {q : SourcePt} (h : PointFits prm src N q pi) (sub : ∀ n, N n → N' n) :
+    PointFits prm src N' q pi where
+  free := h.free
+  whole moves := fits_mono (h.whole moves) fun _ ok => ok.mono sub
+  held m moves a mem := (h.held m moves a mem).mono sub
+  second m moves := ⟨(h.second m moves).1, fits_mono (h.second m moves).2 fun _ ok => ok.mono sub⟩
+  listed ph es i second stage e mem :=
+    let one := h.listed ph es i second stage e mem
+    { whole := args_mono one.whole fun _ ok => ok.mono sub
+      held := fun m moves a mem => (one.held m moves a mem).mono sub
+      second := fun m moves => ⟨(one.second m moves).1, args_mono (one.second m moves).2 fun _ ok => ok.mono sub⟩ }
+
+end Wider
+
 /-! ## Handing back -/
 
-/-- A copy goes back to the variable it is of, whose slot is no more private
-than the copy's. -/
-theorem handed_only {ns : List String} {s t : Store} (outer : ∀ n, w.owner own n ≠ ([], 0))
+/-- A copy goes back to the variable it is of, which is no launch's private
+argument. -/
+theorem handed_only {ns : List String} {s t : Store} (names : ∀ n ∈ ns, ArgFree n)
     (h : Loop.Handed w own ns s t) (only : StoreOnly S s) : StoreOnly S t := by
   induction h with
   | done => exact only
-  | skip _ _ _ ih => exact ih only
+  | skip _ _ _ ih => exact ih (fun n mem => names n (List.mem_cons_of_mem _ mem)) only
   | @put n ns s t v got _ _ ih =>
-    refine ih fun r x found free => ?_
+    refine ih (fun n mem => names n (List.mem_cons_of_mem _ mem)) fun r x found free => ?_
     by_cases eq : r = .binding (w.owner own n) n
     · subst r
       rw [Store.root?_setRoot_self] at found
       cases found
-      have plain := (free _ _ rfl).resolve_left (outer n)
-      exact only.get (p := Place.binding own n) (fun a m is => by cases is; exact .inr plain) got
+      exact only.get (p := Place.binding own n)
+        (fun a m is => by cases is; exact .inr (names n List.mem_cons_self)) got
     · rw [Store.root?_setRoot_other _ _ eq] at found
       exact only r x found free
 

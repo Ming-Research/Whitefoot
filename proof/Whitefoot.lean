@@ -786,6 +786,9 @@ public import Whitefoot.DescribeProof.RowTargets
 public import Whitefoot.DescribeProof.RowStatements
 public import Whitefoot.DescribeProof.RowBorrows
 public import Whitefoot.DescribeProof.MemberRowTargets
+public import Whitefoot.DescribeProof.ScopeOutside
+public import Whitefoot.DescribeProof.MemberNesting
+public import Whitefoot.DescribeProof.MemberDeclared
 public import Whitefoot.DescribeProof.MemberRunEntry
 public import Whitefoot.DescribeProof.MemberRunBinding
 public import Whitefoot.DescribeProof.MemberInputNames

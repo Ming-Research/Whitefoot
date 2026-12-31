@@ -454,7 +454,7 @@ private theorem member_leads {w : MemberAt} {own : ActId} {src : Control SourceP
 
 variable {ty : SourceTyping} {env : Env}
 
-private theorem nonSiteContinuations {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReach}
+theorem nonSiteContinuations {b : Started SiteCode} {f : Frame SourcePt} {r : StrandReach}
     {before store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
     (texts : ReaderTexts b.code.base.params b.code.base.source)
