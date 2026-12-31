@@ -397,7 +397,8 @@ variable {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
   {view : LaunchReading SourcePt Q T} {ms : Nat → Machine SourcePt} {p : Nat}
 
 /-- At an installed member use the same launch view as the member
-proof. The caller identity and listing are checked by InstalledRoute. -/
+proof. The caller identity and listing are checked by InstalledRoute.
+A member run in order has no listing and owes the row evidence alone. -/
 def WrapperOperands (prog : Prog T K) (c : Started SiteCode) (env : Env)
     (r : Realization T SourcePt) (view : LaunchReading SourcePt Q T)
     (ms : Nat → Machine SourcePt) (p : Nat) : Prop :=
@@ -406,22 +407,25 @@ def WrapperOperands (prog : Prog T K) (c : Started SiteCode) (env : Env)
     BeginsAt c env (ms j) z st g (ms (j + 1)) A → j < p →
     BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
     ¬ FunctionAt c env ms p A →
-    (∃ members cells next y k, ∃ L : MemberLaunch c env ms p j st g members cells next y k,
+    ((∃ members cells next y k, ∃ L : MemberLaunch c env ms p j st g members cells next y k,
       A = (y, 0) ∧
       ((members[k.index]'L.index).1.callAct? = some g.act →
         (∃ site, c.code.siteAt g.point = some site ∧ site.form = .run) ∧
         ∀ arg ∈ g.point.refs, ∀ key, arg.1 ≠ entryName key) ∧
       ((members[k.index]'L.index).1.callAct? = none →
         ∀ arg ∈ (members[k.index]'L.index).2, ∀ key, arg.1 ≠ entryName key) ∧
-      InstalledRoute c env r view ms j g y k.index (members[k.index]'L.index) cells a) ∧
+      InstalledRoute c env r view ms j g y k.index (members[k.index]'L.index) cells a) ∨
+      (env.overlap g.origin ((ms j).counts g.origin).sites = false ∧ InstalledLayer c r env ms j st g A t n s x a)) ∧
     ParentPath prog c r env ms p j t g a
 
 omit [TypeSys T] [ContractReads K] in
 theorem WrapperOperands.inputs (run : RunTo c env ms p)
     (operands : WrapperOperands prog c env r view ms p) : WrapperInputs prog c r env ms p := by
   intro t n s x a j z st g A lt made named ordinary begins jp below passed wrapper
-  obtain ⟨⟨members, _, _, y, k, L, rfl, called, member, route⟩, path⟩ :=
+  obtain ⟨⟨members, _, _, y, k, L, rfl, called, member, route⟩ | ⟨_, layer⟩, path⟩ :=
     operands t n s x a j z st g A lt made named ordinary begins jp below passed wrapper
+  rotate_left
+  · exact ⟨layer, path⟩
   obtain ⟨_, look, act⟩ := made.actor
   have jt := begun_later run begins jp below (Nat.le_of_lt lt)
     (actor_allocated (run.started (Nat.le_of_lt lt)) (List.mem_of_find?_eq_some look) act)
