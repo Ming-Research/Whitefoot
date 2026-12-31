@@ -31,7 +31,7 @@ theorem rowsFromSupplyFor (linked : sourceDefinitions inv inputs apps = some c.d
   obtain ⟨i, app, sel, orig, row, _, _, _, built, phase, rows, resume⟩ := rowsFromSupply linked marked
   refine ⟨_, _, _, _, _, _, _, orig, row, built, ?_, rows, fun more => ?_⟩
   · exact phase.imp And.right And.right
-  · rw [resume, if_pos more]
+  · rw [resume, ite_eq_left more]
 
 /-- `supply` builds rows only for a declaration with neither a body nor a host. -/
 theorem supply_bodyless {P : Type} {tc : TypeCells Ty} {inputs : Inputs} {fn : Fn Ty RelClause}
@@ -73,7 +73,8 @@ theorem entry_reading (linked : sourceDefinitions inv inputs apps = some c.defin
   cases found : prog.find? (·.name == app.id) with
   | none => exact absurd (beq_self_eq_true app.id) (List.find?_eq_none.mp found _ mem)
   | some g =>
-    have named : g.name = app.id := eq_of_beq (List.find?_some found)
+    have test := List.find?_some found
+    have named : g.name = app.id := eq_of_beq test
     rw [DescribeProof.Formed.same_of_nodup_map distinct g (List.mem_of_find?_eq_some found) _ mem named]
 
 end Kernel.Prelude.LinkedSites

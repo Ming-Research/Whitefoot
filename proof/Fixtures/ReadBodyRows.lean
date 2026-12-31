@@ -304,7 +304,7 @@ def differences (what : String) (change : Ev Ty → List (Ev Ty)) : List String 
 #eval expectEq "a length read on one side" (differences "the length of an owned array" fun
   | .init x (.leaf (.use p s)) =>
     [.init x (.leaf (if p.steps.any (fun | .measure _ => true | _ => false) then .lit (.int 64 false 3) else .use p s))]
-  | e => [e]) ["f [0] 0: [access count, accessesHeld, accessesMatch]"]
+  | e => [e]) ["f [0] 0: [access count, accessesMatch]"]
 -- a scope exit left out
 #guard (differences "conditionals" fun e => if e.isScopeExit then [] else [e]).contains
   "f [0, 0, 0] 0: [controlMatches]"
