@@ -67,7 +67,7 @@ theorem header_named {settled : List (SPt × HeaderInfo)} (named : SettledNamed 
       ((settled.lookup at_).getD (o.header fun _ _ _ => none)).counted := by
   cases found : settled.lookup at_ with
   | none => exact own
-  | some i => exact named (at_, i) (DescribeProof.Formed.mem_of_lookup at_ settled i found)
+  | some i => exact named (at_, i) (DescribeProof.Formed.mem_of_lookup at_ i settled found)
 
 /-- Every act of the table has the shape and the names an edge gives it. Where
 the settled headers are named as the source names them, so are the joins, the
