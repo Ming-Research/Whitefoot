@@ -46,8 +46,9 @@ def EveryRun (S : RunFact) : Prop :=
 def LoopsPassTheirEntry : Prop :=
   EveryRun fun R src s id fn _ known used history => LoopEntryPassed R src s id fn known used history
 
-/-- What a loop header lists of a referent is under the cuts of the row. -/
-def LoopHeadersUnderCuts : Prop := EveryRun HeadersUnderCuts
+/-- What a loop header lists of a referent is under the cuts of the row, where a write
+below what a parameter refers to finds it filled. -/
+def LoopHeadersUnderCuts : Prop := WrittenReferentsThere → EveryRun HeadersUnderCuts
 
 /-- What a call writes under a parameter is under the cuts of the row. -/
 def CallWritesUnderCuts : Prop := EveryRun CallsUnderCuts
@@ -71,8 +72,9 @@ section Held
 variable (covered : StepStaysCovered) (roots : SourceRootsTyped) (ways : EveryDescribed KeepsWays)
   (selects : ReferencesSelect) (refs : ReferentsTyped) (entries : LoopsPassTheirEntry)
   (headers : LoopHeadersUnderCuts) (calls : CallWritesUnderCuts) (ended : EndedStayEnded)
+  (written : WrittenReferentsThere)
 
-include covered roots ways selects refs entries headers calls ended
+include covered roots ways selects refs entries headers calls ended written
 
 /-- The cases of every activation, for both inductions. -/
 theorem run_cuts {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
@@ -83,15 +85,12 @@ theorem run_cuts {R : Reader} {w : Witness R} {permits : HostPermits} {src : Sou
     RunCuts R src s id g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior) where
   entered := entries covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
-  header := headers covered acceptedCodeFormed roots ways selects refs R w permits src env start
+  header := headers written covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
   kept := ended covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
   returned := calls covered acceptedCodeFormed roots ways selects refs R w permits src env start
     received h free m prior so s id g hg body row
-
-variable (written : WrittenReferentsThere)
-include written
 
 /-- The version of the referent of each parameter the function never assigns has a
 content of its type at every cut of a transfer where the parameter is valid. -/
@@ -105,7 +104,7 @@ theorem versionsAndContents :
       ReferentVersionsHeld R src env start m prior ∧ ReferentContentsHeld R src env start m prior :=
     fun R w permits src env start received h free _ _ so => versions_from_cuts h covered free so
       (filled R w permits src env start received h free)
-      (run_cuts covered roots ways selects refs entries headers calls ended h free so)
+      (run_cuts covered roots ways selects refs entries headers calls ended written h free so)
   exact ⟨fun R w permits src env start received h free m prior so =>
       (both R w permits src env start received h free m prior so).1,
     fun R w permits src env start received h free m prior so =>
@@ -127,7 +126,7 @@ theorem evaluatingParametersValid : EveryDescribed EvaluatingParametersValid := 
   have filled := written covered acceptedCodeFormed roots ways selects refs
   exact parameters_from_origins (runsKnown covered acceptedCodeFormed h.static) h.accepts h.validity
     (origin_cases h covered free so (filled R w permits src env start received h free)
-      (run_cuts covered roots ways selects refs entries headers calls ended h free so))
+      (run_cuts covered roots ways selects refs entries headers calls ended written h free so))
     (uses covered acceptedCodeFormed roots ways selects refs R w permits src env start received h free
       m prior so) env start
 

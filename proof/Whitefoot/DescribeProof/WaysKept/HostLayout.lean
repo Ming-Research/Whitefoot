@@ -55,6 +55,39 @@ private theorem listed_apart {ps : List Place} {p q : Place}
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
   {w : Witness R} {permits : HostPermits}
 
+private theorem host_reached (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms) (sub : prior <:+ ms)
+    {s : StrandId} {act : ActId} {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent} {c : Control SourcePt} {writes : List Place}
+    (row : CallRow R src prior s act made earlier g strand store events c) : writes.map strand.reached = writes := by
+  have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
+  obtain ⟨owned, _⟩ := (h.runsAt free reach).owned
+  have red : strand.redirect = [] :=
+    ((reached_strands owned.1 owned.2.2.1).2.2 strand (List.mem_of_find?_eq_some row.running)).redirect
+  rw [show strand.reached = id from funext (Strand.reached_nil red), List.map_id]
+
+/-- A declared target of a host call is left as it was, or holds the value the host
+gave for it. -/
+theorem host_put (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    {now : Machine SourcePt} (within : (now :: prior) <:+ ms)
+    {s : StrandId} {act : ActId} {made last : Machine SourcePt}
+    {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {fn : HostFn} {args : List Owned} {waits : Bool}
+    {dest : Place} {writes : List Place} {next : SourcePt} {v : Held} {values : List Held}
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn args waits dest writes next))
+    (ok : HostWrote (now :: prior) s made earlier g strand store events fn args waits dest writes next v values last)
+    {p : Place} (listed : p ∈ writes) :
+    last.store.get? p = store.get? p ∨ ∃ v, (p, v) ∈ writes.zip values ∧ last.store.get? p = some v := by
+  obtain ⟨before, same, wrote, _⟩ := host_produced h free ex within row ok
+  have sub := (List.suffix_cons now prior).trans within
+  have apart := host_apart h free (newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))) row
+  rw [host_reached h free ex sub row] at wrote
+  exact (puts_outcome (p := p) wrote.puts
+    (fun x hx ne => listed_apart apart (List.of_mem_zip hx).1 listed ne)).imp_left (·.trans (same p listed))
+
 theorem host_outcome (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
@@ -73,19 +106,10 @@ theorem host_outcome (h : DescribePremises w permits src env start received)
     last.store.get? p = store.get? p ∨
       (∃ v, (p, v) ∈ writes.zip values ∧ last.store.get? p = some v) ∧
       ∀ q, LiesAlong held q → p.covers q = true → p = q := by
-  obtain ⟨before, same, wrote, spares⟩ := host_production h free ex within row given ok root valid targets
-  have sub := (List.suffix_cons now prior).trans within
-  have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-  obtain ⟨owned, _⟩ := (h.runsAt free reach).owned
-  have red : strand.redirect = [] :=
-    ((reached_strands owned.1 owned.2.2.1).2.2 strand (List.mem_of_find?_eq_some row.running)).redirect
-  have apart := host_apart h free reach row
-  have plain : writes.map strand.reached = writes := by
-    rw [show strand.reached = id from funext (Strand.reached_nil red), List.map_id]
-  rw [plain] at wrote spares
-  rcases puts_outcome (p := p) wrote.puts
-      (fun x hx ne => listed_apart apart (List.of_mem_zip hx).1 listed ne) with kept | ⟨v, mem, got⟩
-  · exact .inl (kept.trans (same p listed))
+  rcases host_put h free ex within row ok listed with kept | ⟨v, mem, got⟩
+  · exact .inl kept
+  obtain ⟨_, _, _, spares⟩ := host_production h free ex within row given ok root valid targets
+  rw [host_reached h free ex ((List.suffix_cons now prior).trans within) row] at spares
   refine .inr ⟨⟨v, mem, got⟩, fun q along above => ?_⟩
   rcases along with ⟨z, hz, over⟩ | ⟨b, es, ks, rfl, over⟩
   · by_cases eq : p = z
@@ -123,6 +147,78 @@ private theorem listed_once {α : Type} {xs : List (Place × α)}
 at a type of its own, and it held a value before the call. The call leaves it, or
 puts a value of that type there. In the second case no reference that is still valid
 is to a place strictly below. -/
+theorem host_write (h : DescribePremises w permits src env start received)
+    (know : FormalsApart.RunsKnown R src)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    {s : StrandId} {act : ActId} {p q : SPt} {a a1 a2 : ArrivalAt (R.setting src)}
+    {inputs args : SValuation → Prop}
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)} {st : State (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after)
+    (state : R.stateAt src p = some st) (taken : ActsTaken (R.setting src) st before a a1 inputs args)
+    {v : SValuation} (admits : args v) (covers : CoversUnder (R.setting src) (st.applyAll before) a1 v)
+    (host : HostReturn R src ms s act p q a a1 a2 args (st.applyAll before) info v)
+    {label : String} {d : Place}
+    (written : (label, d) ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store) :
+    ∃ arg t rty td, WritesPlace (R.setting src) (st.applyAll before) info v a1.store arg t d ∧
+      (R.setting src).referent t = some rty ∧ (d, td) ∈ arg.typedPlaces rty ∧ (ownedAt a1.store d).isSome = true ∧
+      (a2.store.get? d = a1.store.get? d ∨
+        ∃ b, a2.store.get? d = some (.owned b) ∧ (R.setting src).typed b td = true) ∧
+      ∀ root ver held, (root, ver) ∈ (st.applyAll before).roots → a1.place root = some (.binding act root) →
+        a1.store.get? (.binding act root) = some held →
+        (R.setting src).refValid a1.history (.binding act root) = true →
+        (R.setting src).refValid a2.history (.binding act root) = true →
+        ∀ z, LiesAlong held z → a2.store.get? d = a1.store.get? d ∨ (d.covers z = true → d = z) := by
+  obtain ⟨now, prior, made, earlier, g, strand, store, events, fn, actual, waits, dest, writes, next,
+    sent, value, values, last, within, row, rfl, rfl, given, wrote, arguments, leaves, same, name⟩ := host
+  have sub := (List.suffix_cons now prior).trans within
+  have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
+  obtain ⟨_, acts, well, _⟩ := call_continues know h.accepts into state
+  obtain ⟨sig, _, _, targets, declared, passed, fit, _⟩ := id given
+  obtain ⟨sigName, whole⟩ := host_signature h free reach row state declared
+  rw [name] at whole
+  obtain ⟨e, he, region, inRow, writing, _, exactPlace⟩ := written_region (wellFormed_iff.mp well)
+    (ClauseReads.continuation_formed know.formed into state) arguments written
+  have target := exactPlace (whole _ inRow)
+  have key : e.name ∈ ((R.setting src).rowWrites sig.fn).map (·.1) := by
+    rw [sigName, name]
+    exact List.mem_map.mpr ⟨_, inRow, rfl⟩
+  have distinct := (List.nodup_cons.mp arguments.2.1).2
+  have listed : d ∈ writes := host_listed passed distinct he key target
+  obtain ⟨rty, td, refers, typedAt, among⟩ := host_listed_typed passed.2.2.2.1 distinct he key target
+  have before_ := same d (host_off_hole h free reach row listed)
+  have copied : a2.store.get? d = last.store.get? d := leaves.2 _ _ _ _ into state v admits covers _ written
+  refine ⟨e.held, e.ty, rty, td, writing, refers, typedAt, ?_, ?_, ?_⟩
+  · obtain ⟨u, filled⟩ := host_filled h free reach row listed
+    unfold ownedAt
+    rw [before_, filled]
+    rfl
+  · rcases host_put h free ex within row wrote listed with kept | ⟨u, hu, got⟩
+    · exact .inl (copied.trans (kept.trans before_.symm))
+    rw [← passed.2.2.2.2] at hu
+    have pair : (d, u) ∈ ((targets.map Prod.fst).map id).zip values := by rw [List.map_id]; exact hu
+    obtain ⟨p', ty, b, hit, equal, typed⟩ := host_pair_typed fit pair
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj equal
+    have apart := host_apart h free reach row
+    rw [← passed.2.2.2.2] at apart
+    obtain rfl := listed_once apart among (List.of_mem_zip hit).1
+    exact .inr ⟨b, copied.trans got, typed⟩
+  intro root ver held mem place holds valid1 valid2 z along
+  have targeted : held.targets = some (heldPlaces held) := by
+    rcases along with ⟨z, hz, _⟩ | ⟨base, es, ks, rfl, _⟩
+    · exact held_targets (h := held) (List.mem_append_left _ hz)
+    · rfl
+  have atRoot : made.store.root? (.binding act root) = some held :=
+    (binding_before h.laws taken (wellFormed_iff.mp (know.states _ _ state)) acts
+      (call_operands h.reads into) ⟨v, admits, covers⟩ mem place holds
+      targeted valid1).1
+  have still : refValid last.trace (.binding act root) = true := by
+    rw [← (h.validity last.trace _).1, ← leaves.1]
+    exact valid2
+  exact (host_outcome h free ex within row given wrote atRoot still targeted listed).imp
+    (fun kept => copied.trans (kept.trans before_.symm)) (fun put => put.2 z along)
+
+/-- The same beside one reference of the caller that is valid before and after the call. -/
 theorem host_written_place (h : DescribePremises w permits src env start received)
     (know : FormalsApart.RunsKnown R src)
     (free : RaceFreeRuns (R.started src start received) env)
@@ -144,51 +240,12 @@ theorem host_written_place (h : DescribePremises w permits src env start receive
       (R.setting src).referent t = some rty ∧ (d, td) ∈ arg.typedPlaces rty ∧ (ownedAt a1.store d).isSome = true ∧
       ∀ z, LiesAlong held z → a2.store.get? d = a1.store.get? d ∨
         (d.covers z = true → d = z) ∧ ∃ b, a2.store.get? d = some (.owned b) ∧ (R.setting src).typed b td = true := by
-  obtain ⟨now, prior, made, earlier, g, strand, store, events, fn, actual, waits, dest, writes, next,
-    sent, value, values, last, within, row, rfl, rfl, given, wrote, arguments, leaves, same, name⟩ := host
-  have sub := (List.suffix_cons now prior).trans within
-  have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
-  obtain ⟨_, acts, well, _⟩ := call_continues know h.accepts into state
-  obtain ⟨sig, _, _, targets, declared, passed, fit, _⟩ := id given
-  obtain ⟨sigName, whole⟩ := host_signature h free reach row state declared
-  rw [name] at whole
-  obtain ⟨e, he, region, inRow, writing, _, exactPlace⟩ := written_region (wellFormed_iff.mp well)
-    (ClauseReads.continuation_formed know.formed into state) arguments written
-  have target := exactPlace (whole _ inRow)
-  have key : e.name ∈ ((R.setting src).rowWrites sig.fn).map (·.1) := by
-    rw [sigName, name]
-    exact List.mem_map.mpr ⟨_, inRow, rfl⟩
-  have distinct := (List.nodup_cons.mp arguments.2.1).2
-  have listed : d ∈ writes := host_listed passed distinct he key target
-  obtain ⟨rty, td, refers, typedAt, among⟩ := host_listed_typed passed.2.2.2.1 distinct he key target
-  have before_ := same d (host_off_hole h free reach row listed)
-  refine ⟨e.held, e.ty, rty, td, writing, refers, typedAt, ?_, fun z along => ?_⟩
-  · obtain ⟨u, filled⟩ := host_filled h free reach row listed
-    unfold ownedAt
-    rw [before_, filled]
-    rfl
-  have targeted : held.targets = some (heldPlaces held) := by
-    rcases along with ⟨z, hz, _⟩ | ⟨base, es, ks, rfl, _⟩
-    · exact held_targets (h := held) (List.mem_append_left _ hz)
-    · rfl
-  have atRoot : made.store.root? (.binding act root) = some held :=
-    (binding_before h.laws taken (wellFormed_iff.mp (know.states _ _ state)) acts
-      (call_operands h.reads into) ⟨v, admits, covers⟩ mem place holds
-      targeted valid1).1
-  have still : refValid last.trace (.binding act root) = true := by
-    rw [← (h.validity last.trace _).1, ← leaves.1]
-    exact valid2
-  have copied : a2.store.get? d = last.store.get? d := leaves.2 _ _ _ _ into state v admits covers _ written
-  rcases host_outcome h free ex within row given wrote atRoot still targeted listed with kept | ⟨⟨u, hu, got⟩, safe⟩
-  · exact .inl (copied.trans (kept.trans before_.symm))
-  · rw [← passed.2.2.2.2] at hu
-    have pair : (d, u) ∈ ((targets.map Prod.fst).map id).zip values := by rw [List.map_id]; exact hu
-    obtain ⟨p', ty, b, hit, equal, typed⟩ := host_pair_typed fit pair
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj equal
-    have apart := host_apart h free reach row
-    rw [← passed.2.2.2.2] at apart
-    obtain rfl := listed_once apart among (List.of_mem_zip hit).1
-    exact .inr ⟨safe z along, b, copied.trans got, typed⟩
+  obtain ⟨arg, t, rty, td, writing, refers, typed, there, puts, safe⟩ :=
+    host_write h know free ex into state taken admits covers host written
+  refine ⟨arg, t, rty, td, writing, refers, typed, there, fun z along => ?_⟩
+  rcases puts with kept | put
+  · exact .inl kept
+  exact (safe root ver held mem place holds valid1 valid2 z along).imp_right fun off => ⟨off, put⟩
 
 open DescribeProof.ReferencesSelect
 

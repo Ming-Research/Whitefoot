@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots
 public import Whitefoot.DescribeProof.SavedPlaces.Sources
+public import Whitefoot.StateProof.Header.HeldPlaces
 
 /-!
 # Every target of a reference has a location in its root (#2263)
@@ -130,7 +131,7 @@ theorem stores_sources (wf : WF S) (h : Parented S) {a : Act σ} (formed : a.for
     have old := h.target t ht
     split
     · exact old
-    · next cap => exact ⟨fun l eq => by cases eq, fun y hy => old.2 y (by rw [cap]; exact hy)⟩
+    · next cap => exact ⟨fun l eq => (by cases eq), fun y hy => old.2 y (by rw [cap]; exact hy)⟩
     · exact .of_parent wf ht rfl rfl (fun _ hl => hl) rfl
   | slice name len ref mode lo hi ty e =>
     refine stores_slice _ _ _ _ _ _ _ _ _ fun t ht u hu => ?_

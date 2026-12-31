@@ -2784,6 +2784,8 @@ public import Whitefoot.DescribeProof.ReferentVersions.SpotsKept
 public import Whitefoot.DescribeProof.ReferentVersions.TargetLocated
 public import Whitefoot.DescribeProof.ReferentVersions.TagWays
 public import Whitefoot.DescribeProof.ReferentVersions.ArgumentSpots
+public import Whitefoot.DescribeProof.ReferentVersions.SpotsReturned
+public import Whitefoot.DescribeProof.ReferentVersions.SpotsRuns
 public import Whitefoot.DescribeProof.ReferentVersions.ArgumentFields
 public import Whitefoot.DescribeProof.ReferentVersions.RunCases
 public import Whitefoot.DescribeProof.ReferentVersions.Validity

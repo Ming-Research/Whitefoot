@@ -4,6 +4,9 @@ import Whitefoot.DescribeProof.ReferentVersions.ListedPaths
 import Whitefoot.DescribeProof.ReferentVersions.OverlayAt
 import Whitefoot.DescribeProof.ReferentVersions.Remaining
 import Whitefoot.DescribeProof.ReferentVersions.LoopEntries
+import Whitefoot.DescribeProof.ReferentVersions.SpotsKept
+import Whitefoot.DescribeProof.ReferentVersions.ArgumentSpots
+import Whitefoot.DescribeProof.ReferentVersions.SpotsRuns
 
 /-! # Applications at the entering and back edges of a loop (#2263) -/
 
@@ -20,8 +23,17 @@ example : EveryRun fun R src s id fn row known used history =>
     HeadersStored R src s id fn row known used history → HeadersUnderCuts R src s id fn row known used history :=
   headers_of_stored
 
+example : LoopHeadersUnderCuts := loopHeadersUnderCuts
+
+#print axioms loopHeadersUnderCuts
 #print axioms headers_of_stored
 #print axioms Edit.spots
+#print axioms states_parented
+#print axioms argument_spot
+#print axioms call_led
+#print axioms spots_returned
+#print axioms return_spots
+#print axioms traced_spots
 #print axioms TypedWord.idle
 #print axioms windows_after
 #print axioms over_passed

@@ -207,6 +207,31 @@ section Edits
 variable {α : Type} {st U : State σ} {a b : ArrivalAt σ} {v u : SValuation} {known : List (String × FormalReads)}
   {body : Body α} {act : ActId} {T : String → σ.Ty → Prop} {wk : WriteKind} {root : String} {c : Option Held}
 
+/-- A written parameter's place below a place the row writes under one parameter is one
+that parameter was given. -/
+theorem RowStart.owns (S : RowStart known body act st a) {d : FormalReads} {h : Held} {e : RowEntry} {E : Place}
+    (formal : known.lookup root = some d) (saved : a.entry.root? (.binding act (entryName d.parameter)) = some h)
+    (he : e ∈ body.row) (cat : e.cat = .writes) (param : e.path.param = d.parameter)
+    (under : UnderEntry a.entry act e E) {x : Place} {tx : σ.Ty}
+    (spot : WrittenSpot σ body.row known a.entry act T x tx) (below : E.covers x = true) : x ∈ heldPlaces h := by
+  obtain ⟨r, d', _, h', found, _, saved', ⟨f, hf, _, param', elements⟩, mem⟩ := spot
+  by_cases eq : r = root
+  · subst eq
+    cases Option.some.inj (formal.symm.trans found)
+    cases Option.some.inj (saved.symm.trans saved')
+    exact typed_held mem
+  obtain ⟨z, under', over⟩ := entry_below (by rw [param']; exact saved') elements (typed_held mem)
+  have named : ∀ r d, known.lookup r = some d → r = referentName d.parameter := fun r d found =>
+    S.separate.named r d (by rw [S.knows]; exact found)
+  have ne : f.path.param ≠ e.path.param := by
+    intro same
+    refine eq ((named r d' found).trans (Eq.trans ?_ (named root d formal).symm))
+    rw [← param', same, param]
+  have apart := S.apart e he cat f hf ne E z under under'
+  unfold Place.overlaps at apart
+  rw [ov_covers_trans below over, Bool.true_or] at apart
+  cases apart
+
 /-- **A write of the activation keeps what its written parameters refer to.** -/
 theorem Edit.spots (edit : Edit st U a b u wk root p c) (laws : StateLaws σ) (S : RowStart known body act st a)
     (rooted : st.formalsRooted = true) (cover : CoversUnder σ st a v) (after : CoversUnder σ U b u)
@@ -274,25 +299,8 @@ theorem Edit.spots (edit : Edit st U a b u wk root p c) (laws : StateLaws σ) (S
     have mine : ∀ x tx, (x, tx) ∈ h.typedPlaces ty' → WrittenSpot σ body.row known a.entry act T x tx :=
       fun x tx mem => ⟨root, d, ty', h, S.formal dest, types root d old ty' dest W.rootVer F.verTy, saved,
         ⟨e, he, cat, param, under_elements savedAt under⟩, mem⟩
-    -- A written parameter's place below the part is one of this parameter's.
-    have only : ∀ x tx, WrittenSpot σ body.row known a.entry act T x tx → E.covers x = true → x ∈ heldPlaces h := by
-      rintro x tx ⟨r, d', _, h', found, _, saved', ⟨f, hf, _, param', elements⟩, mem⟩ below
-      by_cases eq : r = root
-      · subst eq
-        cases Option.some.inj ((S.formal dest).symm.trans found)
-        cases Option.some.inj (saved.symm.trans saved')
-        exact typed_held mem
-      obtain ⟨z, under', over⟩ := entry_below (by rw [param']; exact saved') elements (typed_held mem)
-      have named : ∀ r d, known.lookup r = some d → r = referentName d.parameter := fun r d found =>
-        S.separate.named r d (by rw [S.knows]; exact found)
-      have ne : f.path.param ≠ e.path.param := by
-        intro same
-        refine eq ((named r d' found).trans (Eq.trans ?_ (named root d (S.formal dest)).symm))
-        rw [← param', same, param]
-      have apart := S.apart e he cat f hf ne E z under under'
-      unfold Place.overlaps at apart
-      rw [ov_covers_trans below over, Bool.true_or] at apart
-      cases apart
+    have only : ∀ x tx, WrittenSpot σ body.row known a.entry act T x tx → E.covers x = true → x ∈ heldPlaces h :=
+      fun _ _ spot below => S.owns (S.formal dest) saved he cat param under spot below
     -- What the state after the write says of that part of the store.
     have region : row.region (frozenIndex st a.entry (evalAll σ u st) d) ∈
         d.regions σ (frozenIndex st a.entry (evalAll σ u st) d) false := by

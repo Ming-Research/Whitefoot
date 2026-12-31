@@ -85,24 +85,43 @@ theorem held_named {src : RangeSource} {base : Option Place} {parent : Option He
     obtain rfl : rty = rty' := Option.some.inj (refers.symm.trans at')
     exact ⟨tp, l, q, range_spot elem hy, path, names⟩
 
+theorem typed_once {h : Held} {ty t t' : σ.Ty} {x : Place} (one : (x, t) ∈ h.typedPlaces ty)
+    (two : (x, t') ∈ h.typedPlaces ty) : t = t' := by
+  cases h with
+  | owned => cases one
+  | ref =>
+    cases List.mem_singleton.1 one
+    cases List.mem_singleton.1 two
+    rfl
+  | range =>
+    obtain ⟨el, isEl, inside⟩ := List.mem_flatMap.1 one
+    obtain ⟨el', isEl', inside'⟩ := List.mem_flatMap.1 two
+    obtain ⟨_, _, eq⟩ := List.mem_map.1 inside
+    obtain ⟨_, _, eq'⟩ := List.mem_map.1 inside'
+    have same : el = el' :=
+      Option.some.inj ((Option.mem_toList.1 isEl).symm.trans (Option.mem_toList.1 isEl'))
+    exact (congrArg Prod.snd eq).symm.trans (same.trans (congrArg Prod.snd eq'))
+
+/-- Steps lead to each place of a written argument above a write of it, from a place of
+what the parameter was given. -/
 theorem argument_spot (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : SValuation} (wf : WF st)
     (parented : Parented st) (rooted : st.formalsRooted = true) (cover : CoversUnder σ st a v) {ref ver : String}
     {row : RowRegion} {t : RefTarget} (ht : t ∈ st.targetsOf st.nodes.length ref) {ps : List Place}
     (places : rowPlaces σ st v a.store ref t row = some ps) {x : Place} (mem : x ∈ ps) {d : FormalReads}
     (formal : st.formal? t.root = some d) (root : st.rootVer t.root = some ver) {ty rty : σ.Ty} (type : st.tyOf ver = some ty)
     {c arg : Held} (cap : a.capture d = some c) (held : contentIn (evalAll σ v st) (st.canon ref) = some arg)
-    (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) :
-    ∃ y tp u tu, (y, tp) ∈ arg.typedPlaces rty ∧ y.covers x = true ∧ (u, tu) ∈ c.typedPlaces ty ∧
-      LedFrom σ a.store u tu y tp := by
+    (refers : (st.tyOf (st.canon ref)).bind σ.referent = some rty) {y : Place} {tp : σ.Ty}
+    (listed : (y, tp) ∈ arg.typedPlaces rty) (over : y.covers x = true) :
+    ∃ u tu, (u, tu) ∈ c.typedPlaces ty ∧ LedFrom σ a.store u tu y tp := by
   have within := heldWithin_at (rowPlaces_within places) root
-  obtain ⟨arg', rty', w, stored, target, held', refers', value, storedAt, _, found, paths⟩ := rowPlaces_spec places
+  obtain ⟨arg', rty', w, stored, target, held', refers', value, storedAt, _, _, paths⟩ := rowPlaces_spec places
   obtain rfl : arg = arg' := Option.some.inj (held.symm.trans held')
   obtain rfl : rty = rty' := Option.some.inj (refers.symm.trans refers')
   obtain ⟨qx, pathX, alike⟩ := paths x mem
-  obtain ⟨y, hy, over⟩ := WaysKept.row_under found mem
   rw [root, Option.bind_some] at value
   rw [held', type, value] at within
-  obtain ⟨tp, l, qy, listed, pathY, names⟩ := held_named within (write_located wf parented ht) refers hy
+  obtain ⟨tp', l, qy, listed', pathY, names⟩ := held_named within (write_located wf parented ht) refers (typed_held listed)
+  obtain rfl := typed_once listed listed'
   have pathY : pathOf st v t.root ref y = some qy := pathY
   -- What the parameter holds, and how the state reads it.
   have inRoots := mem_of_lookup _ root
@@ -161,7 +180,7 @@ theorem argument_spot (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {
     | owned => cases atY
     | range => simp [captureTyped] at typed
     | ref b ks =>
-      refine ⟨y, tp, b, ty, listed, over, List.mem_cons_self, qy, (Option.some.inj atY).symm,
+      refine ⟨b, ty, List.mem_cons_self, qy, (Option.some.inj atY).symm,
         leads_congr way fun r pre ne => ?_⟩
       exact tags r pre ne _ rfl
   | some m =>
@@ -186,7 +205,7 @@ theorem argument_spot (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {
       · subst eq
         obtain ⟨e, he, isY⟩ := Option.map_eq_some_iff.1
           (show es[k]?.map (fun p => (⟨p.root, p.path ++ r⟩ : Place)) = some y from atY)
-        refine ⟨y, tp, e, el, listed, over, range_spot elem (List.mem_of_getElem? he), r, isY.symm,
+        refine ⟨e, el, range_spot elem (List.mem_of_getElem? he), r, isY.symm,
           leads_congr way fun r' pre ne => ?_⟩
         refine (tags (k :: r') ?_ (fun eq => ne (List.cons.inj eq).2) (e.below r') ?_).trans
           (congrFun (tagsOf_below (some w) [k]) r')

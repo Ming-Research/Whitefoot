@@ -82,6 +82,16 @@ def ReferentOf (R : Reader) (src : SourceProgram) (g : SourceFn) (r : String) (t
   ∃ sig x xty, (R.stateParams src).entry g = some sig ∧ (x, xty, true) ∈ sig.params ∧
     (R.setting src).referent xty = some ty ∧ (knownOf R src g).lookup r = some (formalReads (R.setting src) sig x)
 
+/-- It is the type a state of the function has for that. -/
+theorem referent_of {pre post : List (Act (R.setting src))} (h : DescribePremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src))
+    (name : p.fn = g.name) (S : RowStart (knownOf R src g) body id (st.applyAll pre) a) :
+    ∀ r d old ty, (st.applyAll pre).formal? r = some d → (st.applyAll pre).rootVer r = some old →
+      (st.applyAll pre).tyOf old = some ty → ReferentOf R src g r ty := by
+  intro r d old ty formal root type
+  obtain ⟨sig, x, xty, atSig, param, referent, eq, _⟩ := referent_fixed h.static hg listed name formal root type
+  exact ⟨sig, x, xty, atSig, param, referent, eq ▸ S.formal formal⟩
+
 /-- The places the row writes under, as the activation was given them. -/
 abbrev Spots (R : Reader) (src : SourceProgram) (g : SourceFn) (body : Body R.BodyTy) (id : ActId) (entry : Store) :
     Place → (R.setting src).Ty → Prop :=
@@ -131,11 +141,7 @@ theorem spots_change {pre post : List (Act (R.setting src))} {act : Act (R.setti
   have selected := row.selected h hg listed name
   have versions : ∀ r d, (st.applyAll pre).formal? r = some d → ((st.applyAll pre).rootVer r).isSome = true :=
     fun _ _ formal => transfer_versions h.accepts h.reads h.laws listed formal
-  have types : ∀ r d old ty, (st.applyAll pre).formal? r = some d → (st.applyAll pre).rootVer r = some old →
-      (st.applyAll pre).tyOf old = some ty → ReferentOf R src g r ty := by
-    intro r d old ty formal root type
-    obtain ⟨sig, x, xty, atSig, param, referent, eq, _⟩ := referent_fixed h.static hg listed name formal root type
-    exact ⟨sig, x, xty, atSig, param, referent, eq ▸ S.formal formal⟩
+  have types := referent_of h hg listed name S
   have off := before.off h.laws S cover (transfer_params h.accepts h.reads h.laws listed)
     (fun formal => versions _ _ formal) entry
   cases act with
