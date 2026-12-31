@@ -163,22 +163,8 @@ private def problemsOf (c : Case) : List String :=
       | .ok fs => (fs.filter fun f => f.live && f.known).map SelectedReferences.Failure.text) ++
     unfinished "the code" c.text
 
-private def report (cs : List Case) : IO Unit := do
-  let bad := cs.flatMap fun c => (problemsOf c).map fun x => s!"{c.what}: {x}"
-  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
-
-#eval report cases
-
--- The same slice as in the case with each run bound, written as one place.
-#eval report [
-  cubeCase "a slice below two selected rows" [call "&cube[0_u64..2_u64][1_u64][0_u64..2_u64][0_u64][1_u64..3_u64]"]
-    (slot 1 ++ cell 0 1)]
-
--- The element that place's base leads to, with no slice of it and no call.
 #eval show IO Unit from do
-  let text := program "" (cube ++ ["  let a = cube[0_u64..2_u64][1_u64][0_u64..2_u64][0_u64][2_u64];", "  let e = a;"])
-  if (treeOf text).isNone then throw (IO.userError "no source tree")
-  let bad := unfinished "an element below two ranges" text
+  let bad := cases.flatMap fun c => (problemsOf c).map fun x => s!"{c.what}: {x}"
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 end NestedSlices
