@@ -690,6 +690,34 @@ def ExpressionReading (w : Witness R) (src : SourceProgram) (start : EntryStart)
         (R.params src).operation (rowKeyParts d.r).1 (rowKeyParts d.r).2 d.ws = .error why ∧
         stuckOwner why = some .operations
 
+open StateProof in
+/-- Only queries on the view with these operands bound can contribute
+to this occurrence. Changed quotient instances need their own facts. -/
+def OperationInput.LocalModel {ctx : MemberCtx} (d : OperationInput ctx) (v : SValuation) : Prop :=
+  let σ := siteStateSetting ctx.src
+  StateLaws σ ∧ SoloMember.Instances (d.here.bindOperands d.args).1 ∧
+  d.here.WellFormed = true ∧ ∃ a, CoversUnder σ d.here a v ∧ StoresFold a
+
+open StateProof in
+theorem OperationInput.localDomain {ctx : MemberCtx} (d : OperationInput ctx)
+    {v : SValuation} (model : ctx.owesNothing = false → d.LocalModel v)
+    (held : ∀ u x, (u, x) ∈ d.args.zip d.ws → OperandHolds (siteStateSetting ctx.src) d.here v u (.owned x))
+    (ok : ctx.proved = true) :
+    d.raw.op.domainAt d.raw.targs d.ws ≠ some false := by
+  by_cases free : ctx.owesNothing = true
+  · exact domainAt_total (d.syntaxAt.total free (readOccurrence_spec d.read).1) _ _
+  have owed := Bool.eq_false_iff.mpr free
+  simp only [MemberCtx.proved, owed, Bool.and_false, Bool.false_or, Bool.and_eq_true] at ok
+  obtain ⟨laws, valid, wf, a, cover, fold⟩ := model owed
+  have clean := cleanRow ok.2 d.mine d.edge d.input
+  apply SoloMember.siteOccurrence_domain (prm := ctx.prm) laws
+    (ReadProgram.Laws.queries (siteInput ctx.src)) wf cover fold d.read
+    (occurrenceReading d.read) valid d.len held
+  unfold judgeRowAct at clean ⊢
+  exact clean
+
+#print axioms OperationInput.localDomain
+
 /-- Interpret actual operand lists whether or not the operation failed. -/
 def OperandModels (w : Witness R) (src : SourceProgram) (start : EntryStart)
     (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey)
@@ -697,7 +725,7 @@ def OperandModels (w : Witness R) (src : SourceProgram) (start : EntryStart)
   ∀ row, ∀ c : FirstCut w src start received env m b y k row,
     ∀ s fn member, c.Judged s fn member →
       ∀ d : OperationInput (context (R.code src) s fn member), c.argumentsAt val d →
-        (context (R.code src) s fn member).owesNothing = false → d.Interpreted (val _ c d.point)
+        (context (R.code src) s fn member).owesNothing = false → d.LocalModel (val _ c d.point)
 
 theorem prefixOfJudgments
     {given : ReadProgram.Given} {r : ReadProgram.Parallel}
@@ -728,7 +756,7 @@ theorem prefixOfJudgments
       rfl
     rw [table] at failed
     obtain ⟨spelled,types,_⟩ := readOccurrence_spec d.read
-    exact d.domain (models _ c s fn member judged d atArgs) atArgs.1 judged.proved
+    exact d.localDomain (models _ c s fn member judged d atArgs) atArgs.1 judged.proved
       (DescribeProof.table_undefined failed owner _ _ spelled types)
   | read p next =>
     have got := c.value sources p (.inl ⟨next,rfl⟩)
