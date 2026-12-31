@@ -432,7 +432,7 @@ theorem grounded_words (d : RowContext C P Ty) {s : Store} {q : Place} {t : Ty} 
 
 /-- A place a formation steps from is of a frozen value, or grounded. -/
 def Based (d : RowContext C P Ty) (s : Store) (q : Place) : Prop :=
-  q.root.isFrozen = true ∨ RowFormedStep.Grounded d s q
+  q.root.isFrozen = true ∨ RowFormedStep.Grounded d.toInput s q
 
 /-- A step from such a place selects such places, at types that agree with the
 declared ones outside the frozen values. -/

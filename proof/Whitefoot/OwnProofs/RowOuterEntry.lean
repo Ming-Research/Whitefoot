@@ -944,7 +944,7 @@ theorem rowOuterEntryOccupied : RowOuterEntryOccupied := by
     rw [(d.toRowRun.capturePositions d.node.evs).2.2.1, ← d.output_after]
     exact mem
   cases nf : q.root.isFrozen with
-  | true => exact filled_frozen d (by rw [(ov_covers_iff.mp qe).1]; exact nf)
+  | true => exact filled_frozen d.toInput (by rw [(ov_covers_iff.mp qe).1]; exact nf)
   | false =>
   rcases target_traced d.toInput d.finalBoundary final valid selected.root selected.places q hq nf with h1 | ⟨c, hc⟩ | ⟨z, hz, zc⟩ |
     ⟨⟨o, ho⟩, hb⟩ | src | ⟨free, _⟩
