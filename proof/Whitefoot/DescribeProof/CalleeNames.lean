@@ -65,7 +65,7 @@ theorem source_of_node {w : Witness R} {permits : HostPermits} {env : Env} {star
   · exact source
   · obtain ⟨_, _, _, _, _, _, agrees⟩ := h.declarations _ _ _ there
     have noSite := h.base.supplied.1 entry (by simp [(agrees.entered entry kind).2.1])
-    cases noSite.symm.trans (h.runs.1 entry k n node)
+    cases noSite.symm.trans (h.runs.site entry k n node)
 
 /-- At the entry of a library definition that a call names, the names the
 layout and the source allow are the instance's alone. -/

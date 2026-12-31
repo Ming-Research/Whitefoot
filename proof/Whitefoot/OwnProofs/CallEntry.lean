@@ -11,7 +11,6 @@ public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.OwnProofs.RowCreate
 public import Whitefoot.OwnProofs.RowEntriesTyped
 public import Whitefoot.OwnProofs.RowKept
-public import Whitefoot.OwnProofs.RowKeySets
 public import Whitefoot.OwnProofs.CallAccess
 public import Whitefoot.OwnProofs.CallFill
 public import Whitefoot.OwnProofs.CallPosition
@@ -24,11 +23,10 @@ public import Whitefoot.OwnProofs.RowPrefixes
 public import Whitefoot.OwnProofs.SlotOfFit
 public import Whitefoot.OwnProofs.StartStore
 public import Whitefoot.OwnProofs.StackOrder
-public import Whitefoot.OwnProofs.StateHeld
 public import Whitefoot.OwnProofs.Store
 public import Whitefoot.OwnProofs.StructuralRow
-public import Whitefoot.OwnProofs.Waiting
 public import Whitefoot.RelProofs
+public import Whitefoot.OwnProofs.RowHeldFit
 
 /-!
 # Part L4, block F, part 3 (#930): the bindings a call makes

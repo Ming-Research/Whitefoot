@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.OpFacts
 public import Whitefoot.Summaries
-public import Whitefoot.Equality
+public import Whitefoot.Ops
 
 /-!
 # The operation table's value rows (OP-17): their shape and the integer rows
