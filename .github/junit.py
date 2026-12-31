@@ -2608,11 +2608,11 @@ class Tests(unittest.TestCase):
         return re.search(rf"^  {re.escape(job)}:\n(?:(?:    .*|  *#.*|)\n)*", text, re.M).group(0).split("\n")
 
     @staticmethod
-    def condition(lines, indent, **values):
-        """What the one `if:` at the indentation gives, where nothing was cancelled."""
+    def condition(lines, indent, cancelled=False, **values):
+        """What the one `if:` at the indentation gives."""
         [asked] = [line.strip() for line in lines if line.startswith(" " * indent + "if: ")]
         asked = asked.removeprefix("if: ${{ ").removesuffix(" }}")
-        asked = asked.replace("fromJSON(inputs.checks || '[]')", "checks").replace("!cancelled()", "True")
+        asked = asked.replace("fromJSON(inputs.checks || '[]')", "checks").replace("!cancelled()", str(not cancelled))
         asked = asked.replace("&&", " and ").replace("||", " or ")
         asked = re.sub(r"\b(?:inputs|needs|steps)\.[\w.-]+", lambda found: repr(values[found.group(0)]), asked)
         return eval(asked, {"__builtins__": {}}, {
@@ -2642,6 +2642,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(output, "published: ${{ steps.publish.outcome == 'success' && 'true' || '' }}")
         self.assertFalse(self.condition(results, 4, **{"needs.proof.outputs.published": "true"}))
         self.assertTrue(self.condition(results, 4, **{"needs.proof.outputs.published": ""}))
+        # A cancelled run publishes nothing.
+        self.assertFalse(self.condition(publish, 8, True, checks='["proof"]', **{"inputs.tests": ""}))
+        self.assertFalse(self.condition(results, 4, True, **{"needs.proof.outputs.published": ""}))
 
     def test_fast_has_one_job_named_proof(self):
         # The engine sorts a run's jobs by name and keeps the first of each name.
@@ -2672,7 +2675,8 @@ class Tests(unittest.TestCase):
             self.assertIn("      actions: write", holder)
             self.assertFalse([line for line in holder if re.match(r" +ref:", line)], workflow)
             self.assertIn("          fetch-depth: 0", holder)
-            self.assertTrue([line for line in holder if "perl .github/proof-sources.pl sweep" in line], workflow)
+            [script] = [line.strip() for line in holder if " sweep" in line and "perl " in line]
+            self.assertRegex(script, r"^(run: )?perl \.github/[a-z-]+\.pl sweep( |$)", workflow)
 
     def test_a_fetch_for_the_workflows_own_scripts_takes_no_other_file(self):
         # Without the filter the step took 9 s on each machine of a divided check.
