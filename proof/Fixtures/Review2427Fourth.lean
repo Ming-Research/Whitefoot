@@ -203,7 +203,6 @@ theorem noXorUnit {I : ChapterInput} {ws : List Owned} {t : MT}
 #guard structs.all fun p => clean p && (prefixProbe p).isSome && Review2427Third.runSource p == some 23
 -- A fixed array's length is a stored word [TYPE-12], so both array
 -- parameters are read, the nested one too. The length of a range is not.
-#eval more.map check -- TEMP-2301
 #guard more.map check == [[],[],[],[],["partial"],[]]
 #guard (more.take 2).all fun p =>
   ((prefixProbe p).any fun l => !l.isEmpty && !l.any id) &&
