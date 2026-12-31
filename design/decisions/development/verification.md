@@ -351,12 +351,8 @@ Lake includes each fixture's file inputs in that module's build trace. The direc
 - rejected: an agent proposed adding the files to the library's dependencies; the overseer rejected it for the owner, because it would rebuild the whole model for a change to one fixture.
 
 ### decision lean-builds-start-from-the-closest-history
-<<<<<<< 4b3646094ef3027c23aede1c5e090a2d495336f1
-Lean checks start from history's kept build, else main's, least to rebuild, with only formal builds for formal checks and the newest main formal build for a fast join missing its key.
+Hosted checks minimize rebuilds from history, else main, using formal passes and for fast checks also work builds. A fast join missing its key tries the newest compatible formal build on main.
 - replaced: Reusing the initial candidates at a fast join was on main; the architect changed it for the owner, because they may omit main and the selected build can disappear while parts run (data: `research/investigations/lean-cache-size/README.md`).
-=======
-Hosted Lean checks choose the least rebuild from history, else main, using formal passes outside precheck and, for fast checks, each work's newest cold, wide, stopped or resumed build.
->>>>>>> de7dcff8b2
 - replaced: Trying exact main, exact work, the work's newest, then main's newest build in fast checks was on main; the architect changed it for the owner, because a check rebuilt for 1,799 s what main's own build already held (data: `research/investigations/test-economy/lean-build-starts.md`).
 - replaced: Saving no build of the engine's merge check was on main; the architect changed it for the owner, because works that merged main rebuilt the same tree for about an hour until a check of main saved one (data: `research/investigations/test-economy/lean-build-starts.md`).
 - rejected: an agent proposed saving the merge check's build but keeping the fixed order; the architect rejected it for the owner, because a work that merged main would still pick its own older build and rebuild main's changes (data: `research/investigations/test-economy/lean-build-starts.md`).

@@ -1126,12 +1126,10 @@ The heap case separates the window model, the statements, the acceptance and exe
 The Lean chapter setting interprets each unknown element layout consistently across page counts, proves the bounds for every interpretation and uses the actual layout when known.
 - rejected: an agent proposed evaluating only concrete Paged values and judging generic page counts separately; the architect rejected it for the owner, because that would restrict generic construction and require a second proof of the bounds.
 
-<<<<<<< 4b3646094ef3027c23aede1c5e090a2d495336f1
 ### decision built-in-instances-must-match-standard-implementations
 Model and fixture declarations supplying literal, operator, comparison or equality instances on built-ins must be definitionally equal to independently synthesized standard instances.
 - rejected: an agent proposed checking only registrations as they happen; the architect rejected it for the owner, because checking declarations covers local instances and structure projections without hooks in each module (data: `research/investigations/spec-proof/instance-types.md`).
-=======
+
 ### decision lean-key-reads-keep-source-boundaries
 The Lean proof records each byte key in evaluation order with its source occurrence and ordered places, even for empty keys, and checks them against execution and ownership.
 - rejected: an agent proposed adding a key step to the execution model; the architect rejected it for the owner, because it would require adapting every proof that follows row and guard steps.
->>>>>>> de7dcff8b2

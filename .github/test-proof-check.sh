@@ -23,12 +23,8 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/checkout/proof" "$work/bin"
 ln -s "$(dirname "$script")" "$work/checkout/.github"
 export WHITEFOOT_CHECK_LOCK_DIR=$work/lock
-<<<<<<< 4b3646094ef3027c23aede1c5e090a2d495336f1
 unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT WHITEFOOT_PROOF_DEADLINE WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT
-=======
-unset WHITEFOOT_CHECK_OWNER WHITEFOOT_TIME_BUDGET_RECORD WHITEFOOT_PROOF_CACHE WHITEFOOT_CHECK_TIMEOUT WHITEFOOT_PROOF_BUILD_TIMEOUT WHITEFOOT_PROOF_DEADLINE
 unset WHITEFOOT_PROOF_BUILD_ONLY
->>>>>>> de7dcff8b2
 cat > "$work/bin/lake" <<'STANDIN'
 #!/usr/bin/env bash
 stage="$*"
@@ -2578,7 +2574,6 @@ wait_limit() {
 }
 [ "$(wait_limit full)" = 215 ] && [ "$serial" -le 205 ] \
     || fail "workflow waits do not leave room for the $serial minute formal path"
-<<<<<<< 4b3646094ef3027c23aede1c5e090a2d495336f1
 workflow=$(dirname "$script")/workflows/fast.yml
 serial=$(( $(job_minutes proof-start) + $(job_minutes proof-part) + $(job_minutes proof) + $(job_minutes results) ))
 [ "$(wait_limit fast)" = 435 ] && [ "$serial" = 415 ] && [ "$(job_minutes proof-part)" = 160 ] && [ "$(job_minutes proof)" = 240 ] \
@@ -2617,9 +2612,7 @@ for cache in cold restored; do
     [ "$(limit_of "$work/fast-$cache.txt" proof-build-unestimated)" = 5400 ] || fail "fast $cache without an estimate"
 done
 cd "$work/checkout"
-=======
 }
->>>>>>> de7dcff8b2
 
 memory_cases() {
 # The memory limit of each stage. Where the host can give it (Linux with
