@@ -1372,18 +1372,17 @@ edit_request() {
 }
 # The estimate may run neither `gh` nor a Git command that fetches. Git names in
 # the trace each command that it or the estimate starts.
-offline=$work/offline asked=$work/asked
-mkdir "$offline"
-printf '#!/bin/sh\necho "$0 $*" >> "%s"\nexit 1\n' "$asked" > "$offline/gh"
-chmod +x "$offline/gh"
+mkdir "$work/offline"
+printf '#!/bin/sh\necho "$0 $*" >> "%s"\nexit 1\n' "$work/asked" > "$work/offline/gh"
+chmod +x "$work/offline/gh"
 asks_nothing() {
-    [ ! -e "$asked" ] && ! grep -Eq 'git (.* )?(fetch|fetch-pack|clone|pull|ls-remote|remote-[a-z]+)( |$)' "$work/git-trace"
+    [ ! -e "$work/asked" ] && ! grep -Eq 'git (.* )?(fetch|fetch-pack|clone|pull|ls-remote|remote-[a-z]+)( |$)' "$work/git-trace"
 }
 echo 'trace: built-in: git -C there fetch origin' > "$work/git-trace"
 ! asks_nothing || fail 'a fetch in the trace was not told'
 estimated() {
     : > "$work/git-trace"
-    GIT_TRACE=$work/git-trace PATH=$offline:$PATH perl "$sources" estimate "$work/request.json" > "$work/answer.json" 2> "$work/answer.txt" \
+    GIT_TRACE=$work/git-trace PATH=$work/offline:$PATH perl "$sources" estimate "$work/request.json" > "$work/answer.json" 2> "$work/answer.txt" \
         || fail "the estimate failed: $(cat "$work/answer.txt")"
     asks_nothing || fail "the estimate asked for more than it was given: $(cat "$work/git-trace")"
 }
@@ -1542,15 +1541,7 @@ entries fast:head formal:main1
 start_case expect_start 'a history that cannot be fetched, the same sources' fast 'full fast:head'
 cd "$starts"
 
-# What else `estimate` answers. These two sets of cases need nothing of each other
-# or of what follows, and run beside it.
-beside=
-run_beside() {
-    mkdir "$work/$1"
-    cp "$work/tree-names" "$work/names" "$work/$1/"
-    (work=$work/$1; "$1") &
-    beside="$beside $!"
-}
+# What else `estimate` answers.
 no_seconds='([.work_seconds, .chain_seconds, .one_machine_seconds, .candidates[].work_seconds] | all(. == null))
     and (.division | tostring | test("seconds|[0-9] s ") | not)'
 estimate_cases() {
@@ -1653,7 +1644,7 @@ MALFORMED
     estimated
     expect_answer 'a commit of main with itself as its base' '.state == "not_needed"'
 }
-run_beside estimate_cases
+start_case estimate_cases
 
 # The estimate of commits that have more than modules, on a copy of the history:
 # a toolchain, inputs of the modules, scripts and a link that nothing may use.
@@ -1788,7 +1779,7 @@ print(hashlib.sha256(b"".join(hashlib.sha256(open(p, "rb").read()).digest() for 
     done
     expect_answer 'the machines of a formal check' '[.division.by_machines[].machines] == [8]'
 }
-run_beside estimated_inputs
+start_case estimated_inputs
 cd "$starts"
 
 # What the workflows keep: expect_keep CASE USE KEPT MATCHED STATUS CLASS UNFINISHED KEY [FINISHED]
@@ -1968,7 +1959,6 @@ SUPERSEDE_REF=refs/heads/other start_case expect_supersede "a run on another ref
 entries fast:a1 fast:a3
 FAKE_GH_DELETE_STATUS=1 start_case expect_supersede 'a deletion that fails' a3 a3 ''
 grep -q 'could not be deleted' "$work/supersede.txt" || start_case fail "a failed deletion was not said: $(cat "$work/supersede.txt")"
-for made in $beside; do wait "$made" || start_failures=$((start_failures + 1)); done
 [ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice and keeping of kept builds failed"
 }
 
