@@ -7,8 +7,9 @@
 # finished.
 set -euo pipefail
 scripts=$(cd -- "$(dirname -- "$0")" && pwd)
-# Use the same pinned Lake installation for the isolated checker roots.
-bash "$scripts/test-standard-instances.sh"
+# Use the same pinned Lake installation for the isolated checker roots. It
+# is under proof/, so that a change to it alone starts proof.yml.
+bash "$scripts/../proof/test-standard-instances.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/whitefoot-proof-cache.XXXXXX")
 trap 'cd / && perl -MFile::Path=remove_tree -e "remove_tree(shift)" "$work"' EXIT
 mkdir -p "$work/proof/Whitefoot"
