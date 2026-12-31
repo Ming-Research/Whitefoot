@@ -1784,6 +1784,7 @@ public import Whitefoot.ConcurrencyProof.SourceTails
 public import Whitefoot.ConcurrencyProof.JoinsOwed
 public import Whitefoot.ConcurrencyProof.OwedPoints
 public import Whitefoot.ConcurrencyProof.OwedRows
+public import Whitefoot.ConcurrencyProof.RunChains
 public import Whitefoot.ConcurrencyProof.AtomicInside
 public import Whitefoot.ConcurrencyProof.SourceJoins
 public import Whitefoot.OwnProofs.ReleaseStops

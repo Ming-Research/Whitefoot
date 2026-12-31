@@ -20,33 +20,47 @@ namespace Kernel.DescribeProof.MemberRoles
 
 open ReadyArrivalsProof MemberStacks RowReasons SourceJoins
 
-abbrev Role := ActId × Option (String × SPos × ActId)
+variable {T : Type}
 
-def role (f : Frame SourcePt) : Role := (f.act, f.point.memberOf)
+/-- An activation with what `tag` says of the point it stands at. -/
+def roleBy (tag : SourcePt → T) (f : Frame SourcePt) : ActId × T := (f.act, tag f.point)
 
 /-- The roles on a stack. The running frame of a strand that waits is read
 at the point it goes on at. -/
-def roles (mode : Mode SourcePt) (fs : List (Frame SourcePt)) : List Role :=
+def rolesBy (tag : SourcePt → T) (mode : Mode SourcePt) (fs : List (Frame SourcePt)) : List (ActId × T) :=
   match mode with
-  | .run => fs.map role
+  | .run => fs.map (roleBy tag)
   | .joining _ _ q | .host _ _ _ q _ | .atomic _ _ _ q =>
     match fs with
     | [] => []
-    | f :: rest => (f.act, q.memberOf) :: rest.map role
+    | f :: rest => (f.act, tag q) :: rest.map (roleBy tag)
 
-theorem roleActs (x : Strand SourcePt) : (roles x.mode x.frames).map Prod.fst = stackActs x := by
+abbrev role := roleBy SourcePt.memberOf
+
+abbrev roles := rolesBy SourcePt.memberOf
+
+theorem roleActs (tag : SourcePt → T) (x : Strand SourcePt) :
+    (rolesBy tag x.mode x.frames).map Prod.fst = stackActs x := by
   cases x.mode <;> cases h : x.frames <;>
-    simp [roles, stackActs, FrameReach.keys, h, List.map_map, Function.comp_def, role, FrameReach.key]
+    simp [rolesBy, stackActs, FrameReach.keys, h, List.map_map, Function.comp_def, roleBy, FrameReach.key]
 
-/-- What a row's control does with the role `r` of the frame that ran it. -/
-def follows (r : Option (String × SPos × ActId)) : Control SourcePt → Prop
-  | .tail q _ _ => r = none ∧ q.memberOf = none
-  | .ret _ | .endExecution .. => True
-  | .overlap ms _ q => q.memberOf = r ∧ ∀ e ∈ ms, e.1.memberOf ≠ none
+/-- What a row's control does with the tag `r` of the frame that ran it: the
+frame keeps it, and the members of a site have tags of `B`. -/
+def followsBy (tag : SourcePt → T) (B : T → Prop) (r : T) : Control SourcePt → Prop
+  | .tail .. | .ret _ | .endExecution .. => True
+  | .overlap ms _ q => tag q = r ∧ ∀ e ∈ ms, B (tag e.1)
   | .goto q | .call _ _ _ q | .start _ _ _ q _ | .join q | .joinOne _ q
   | .create _ _ _ _ q | .share _ _ q | .close _ _ q
   | .scopeExit _ _ q | .atomicBegin _ _ q | .atomicEnd q | .host _ _ _ _ _ q
-  | .input _ q => q.memberOf = r
+  | .input _ q => tag q = r
+
+abbrev follows := followsBy SourcePt.memberOf (· ≠ none)
+
+/-- Every row of the code keeps the tag of the frame that runs it. -/
+def RowsKeep (b : Started SiteCode) (tag : SourcePt → T) (B : T → Prop) : Prop :=
+  ∀ (f : Frame SourcePt) (reach : StrandReach) (s t : Store) (events : List RowEvent) (ctl : Control SourcePt),
+    b.code.Good f.point → execRow reach (Code.rowAt b f.point f.act) s [] = .ok t events ctl →
+      followsBy tag B (tag f.point) ctl
 
 variable {b : Started SiteCode} {env : Env} {m n : Machine SourcePt} {s : StrandId}
   {x y : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
@@ -101,30 +115,16 @@ private theorem atSite {site_ : SourceSite} (site : b.code.siteAt f.point = some
       exact Option.some_ne_none _
     · exact .outside _
 
-private theorem rowFollows (settle : RowsSettle b b.code.Good) (ok : Loop.PlainRows b.code)
-    (good : b.code.Good f.point) {t : Store} {events : List RowEvent}
-    (row : execRow x.reach (Code.rowAt b f.point f.act) m.store [] = .ok t events ctl) :
-    follows f.point.memberOf ctl := by
+theorem rowFollows (settle : RowsSettle b b.code.Good) (ok : Loop.PlainRows b.code) :
+    RowsKeep b SourcePt.memberOf (· ≠ none) := by
+  intro f reach s t events ctl good row
   cases site : b.code.siteAt f.point with
-  | some site_ => exact own_execRow_finishes x.reach (atSite (b := b) (f := f) site) row
+  | some site_ => exact own_execRow_finishes reach (atSite (b := b) (f := f) site) row
   | none =>
     obtain ⟨ty, accepts, texts, once⟩ := ok
     have settled := (settle.rows f.point f.act good).exec row
     have leads := nonSiteRoles accepts texts once good site row settled
     cases ctl
-    case tail entry args rel =>
-      refine ⟨?_, leads⟩
-      have uncalled : f.point.callAct? = none := by
-        cases called : f.point.callAct? with
-        | none => rfl
-        | some a =>
-          rcases call_row accepts texts once good (called_role called) row with eq | ⟨_, _, _, eq, _⟩ <;> cases eq
-      rw [memberOf_uncalled uncalled]
-      cases inside : f.point.inside with
-      | none => rfl
-      | some w =>
-        have goes := Loop.keepsInside (m := m) (x := x) good.placed row w inside
-        cases goes.1
     case call | start => exact leads.2
     case atomicBegin => exact leads.2
     case overlap | close | input => exact leads.elim
@@ -132,19 +132,23 @@ private theorem rowFollows (settle : RowsSettle b b.code.Good) (ok : Loop.PlainR
 
 /-- What one step does to the roles on a stack. A step that puts frames on a
 stack leaves the running one's role as it was, and all but the first of the
-new frames are members. -/
-inductive Move : List Role → List Role → Prop
-  | same (xs) : Move xs xs
-  | pop (a xs) : Move (a :: xs) xs
-  | push (a b : Role) (xs pre : List Role) (keep : b = a) (low : ∀ t ∈ pre.tail, t.2 ≠ none) :
-      Move (a :: xs) (pre ++ b :: xs)
-  | tail (a b : Role) (xs : List Role) (was : a.2 = none) (now : b.2 = none) : Move (a :: xs) (b :: xs)
+new frames have a tag of `B`. A transfer takes a new activation. -/
+inductive Move (B : T → Prop) : List (ActId × T) → List (ActId × T) → Prop
+  | same (xs) : Move B xs xs
+  | pop (a xs) : Move B (a :: xs) xs
+  | push (a b : ActId × T) (xs pre : List (ActId × T)) (keep : b = a) (low : ∀ t ∈ pre.tail, B t.2) :
+      Move B (a :: xs) (pre ++ b :: xs)
+  | tail (a b : ActId × T) (xs : List (ActId × T)) (other : b.1 ≠ a.1) : Move B (a :: xs) (b :: xs)
 
 private theorem emitEnd (u : Machine SourcePt) (id : StrandId) (ks : List EvKind) :
     (u.emit id ks).ended = u.ended := by unfold Machine.emit; split <;> rfl
 
-private def Changes (before : List Role) (id : StrandId) (u : Machine SourcePt) :=
-  u.ended.isSome = true ∨ ∃ M z, u = Machine.setStrand M z ∧ z.id = id ∧ Move before (roles z.mode z.frames)
+variable {tag : SourcePt → T} {B : T → Prop}
+
+private def Changes (tag : SourcePt → T) (B : T → Prop) (before : List (ActId × T)) (id : StrandId)
+    (u : Machine SourcePt) :=
+  u.ended.isSome = true ∨
+    ∃ M z, u = Machine.setStrand M z ∧ z.id = id ∧ Move B before (rolesBy tag z.mode z.frames)
 
 private theorem orderedPoint (o : StrandId) : ∀ (es : List (SourcePt × List (String × Held))) (d : Nat),
     ∀ g ∈ ReplayEffects.orderedFrames o d es, ∃ e ∈ es, g.point = e.1
@@ -156,9 +160,9 @@ private theorem orderedPoint (o : StrandId) : ∀ (es : List (SourcePt × List (
       exact ⟨e, List.mem_cons_of_mem _ he, eq⟩
 
 private theorem rowMove {accs : List Access} {eff : List Effect}
-    (mode : x.mode = .run) (frames : x.frames = f :: fs) (keep : follows f.point.memberOf ctl)
-    (h : applyControl env m x f fs ctl accs eff = .next n e) :
-    Changes (role f :: fs.map role) x.id n := by
+    (mode : x.mode = .run) (frames : x.frames = f :: fs) (keep : followsBy tag B (tag f.point) ctl)
+    (alloc : FrameStep.Allocated m f.act) (h : applyControl env m x f fs ctl accs eff = .next n e) :
+    Changes tag B (roleBy tag f :: fs.map (roleBy tag)) x.id n := by
   cases ctl
   case tail =>
     simp only [applyControl] at h
@@ -167,15 +171,18 @@ private theorem rowMove {accs : List Access} {eff : List Effect}
       | (cases h; done)
       | (cases h
          refine .inr ⟨_, _, rfl, rfl, ?_⟩
-         simp only [mode, roles, List.map_cons]
-         exact .tail _ _ _ keep.1 keep.2)
+         simp only [mode, rolesBy, List.map_cons]
+         refine .tail _ _ _ fun eq => ?_
+         have less := alloc.1
+         rw [← show (f.origin, (m.counts f.origin).acts) = f.act from eq] at less
+         exact absurd less (Nat.lt_irrefl _))
   case overlap ms cells q =>
-    have low : ∀ (o : StrandId) (d : Nat), ∀ t ∈ ((ReplayEffects.orderedFrames o d ms).map role).tail,
-        t.2 ≠ none := by
+    have low : ∀ (o : StrandId) (d : Nat), ∀ t ∈ ((ReplayEffects.orderedFrames o d ms).map (roleBy tag)).tail,
+        B t.2 := by
       intro o d t ht
       obtain ⟨g, hg, rfl⟩ := List.mem_map.mp (List.mem_of_mem_tail ht)
       obtain ⟨e, he, eq⟩ := orderedPoint o ms d g hg
-      show g.point.memberOf ≠ none
+      show B (tag g.point)
       rw [eq]
       exact keep.2 e he
     simp only [applyControl] at h
@@ -184,7 +191,7 @@ private theorem rowMove {accs : List Access} {eff : List Effect}
       | (cases h; done)
       | (cases h
          refine .inr ⟨_, _, rfl, rfl, ?_⟩
-         simp only [mode, frames, roles, List.map_append, List.map_cons, ReplayEffects.inOrder_frames]
+         simp only [mode, frames, rolesBy, List.map_append, List.map_cons, ReplayEffects.inOrder_frames]
          first
            | exact .push _ _ _ [] (congrArg (Prod.mk f.act) keep.1) (fun _ ht => absurd ht List.not_mem_nil)
            | exact .push _ _ _ _ (congrArg (Prod.mk f.act) keep.1) (low _ _))
@@ -197,23 +204,23 @@ private theorem rowMove {accs : List Access} {eff : List Effect}
     | (cases h; left; show (Machine.emit _ _ _).ended.isSome = true; rw [emitEnd]; rfl)
     | (cases h
        refine .inr ⟨_, _, rfl, rfl, ?_⟩
-       simp only [mode, frames, roles, List.map_cons, List.map_nil]
+       simp only [mode, frames, rolesBy, List.map_cons, List.map_nil]
        first
          | exact .pop _ _
          | exact .push _ _ _ [] (congrArg (Prod.mk f.act) keep) (fun _ ht => absurd ht List.not_mem_nil)
          | exact .push _ _ _ [_] (congrArg (Prod.mk f.act) keep) (fun _ ht => absurd ht List.not_mem_nil))
 
 private theorem resumeMove {z : Strand SourcePt} {q : SourcePt} {u : Machine SourcePt} (mode : z.mode = .run) :
-    Changes (roles (.joining [] [] q) z.frames) z.id (u.setStrand (z.goto q)) := by
+    Changes tag B (rolesBy tag (.joining [] [] q) z.frames) z.id (u.setStrand (z.goto q)) := by
   refine .inr ⟨_, _, rfl, ?_, ?_⟩
   · unfold Strand.goto
     split <;> rfl
   · unfold Strand.goto
-    cases fr : z.frames <;> simp only [mode, roles, fr, List.map_nil, List.map_cons, role] <;> exact .same _
+    cases fr : z.frames <;> simp only [mode, rolesBy, fr, List.map_nil, List.map_cons, roleBy] <;> exact .same _
 
-private theorem strandMove (settle : RowsSettle b b.code.Good) (ok : Loop.PlainRows b.code)
+private theorem strandMove (settle : RowsSettle b b.code.Good) (keeps : RowsKeep b tag B)
     (reach : Reaches b env (Machine.start b) m) (look : m.strand? s = some x)
-    (h : stepStrand b env m s = .next n e) : Changes (roles x.mode x.frames) x.id n := by
+    (h : stepStrand b env m s = .next n e) : Changes tag B (rolesBy tag x.mode x.frames) x.id n := by
   obtain ⟨open_, ⟨x', look', active⟩, room⟩ := stepStrand_next_shape h
   obtain rfl : x' = x := Option.some.inj (look'.symm.trans look)
   cases hp : x'.pending with
@@ -231,6 +238,11 @@ private theorem strandMove (settle : RowsSettle b b.code.Good) (ok : Loop.PlainR
       · cases h
       · rename_i g callers fr
         have fr : x'.frames = g :: callers := fr
+        have alloc : FrameStep.Allocated m g.act := by
+          refine (FrameReach.struct_reaches reach).allocated (List.mem_of_find?_eq_some look)
+            (List.mem_append_left _ ?_)
+          rw [FrameReach.keys, fr]
+          exact List.mem_cons_self
         have good := (SourceStops.settled settle reach x' (List.mem_of_find?_eq_some look)).1 g
           (by rw [fr]; exact List.mem_cons_self)
         split at h
@@ -239,7 +251,7 @@ private theorem strandMove (settle : RowsSettle b b.code.Good) (ok : Loop.PlainR
           dsimp only at h
           rw [fr]
           exact rowMove (x := { Launch.tick x' with mode := .run, completed := false, pending := [] }) rfl fr
-            (rowFollows (b := b) (f := g) (m := m) (x := x') settle ok good row) h
+            (keeps g x'.reach _ _ _ _ good row) alloc h
     | joining ids cells next =>
       simp only [hm] at h
       repeat' split at h
@@ -264,12 +276,13 @@ private theorem strandMove (settle : RowsSettle b b.code.Good) (ok : Loop.PlainR
         | (cases h; exact .inr ⟨_, _, rfl, rfl, .same _⟩)
         | (cases h
            exact resumeMove (q := next)
-             (z := { Launch.tick x' with mode := .run, completed := false, pending := [], holding := hd.held o, readOnly := hd.readOnly }) rfl)
+             (z := { Launch.tick x' with
+               mode := .run, completed := false, pending := [], holding := hd.held o, readOnly := hd.readOnly }) rfl)
 
-theorem stepMove {src : StepSource} (settle : RowsSettle b b.code.Good) (ok : Loop.PlainRows b.code)
+theorem stepMove {src : StepSource} (settle : RowsSettle b b.code.Good) (keeps : RowsKeep b tag B)
     (reach : Reaches b env (Machine.start b) m) (step : stepAt b env m src = some n)
     (live : n.ended = none) (get : m.strand? s = some x) (found : n.strand? s = some y) :
-    Move (roles x.mode x.frames) (roles y.mode y.frames) := by
+    Move B (rolesBy tag x.mode x.frames) (rolesBy tag y.mode y.frames) := by
   cases src with
   | terminate =>
     have ended := terminate_ended step
@@ -283,7 +296,7 @@ theorem stepMove {src : StepSource} (settle : RowsSettle b b.code.Good) (ok : Lo
       simp only [stepBy, raw] at taken
       split at taken
       · obtain rfl := Option.some.inj taken
-        rcases strandMove settle ok reach get raw with done | ⟨M, z, rfl, id_, kept⟩
+        rcases strandMove settle keeps reach get raw with done | ⟨M, z, rfl, id_, kept⟩
         · have end_ : u.ended = none := live
           rw [end_] at done
           cases done
@@ -324,9 +337,9 @@ theorem stepMove {src : StepSource} (settle : RowsSettle b b.code.Good) (ok : Lo
 
 /-! ## Back through a step -/
 
-variable {u v : Machine SourcePt} {src : StepSource} {a : Role} {tail : List Role}
+variable {u v : Machine SourcePt} {src : StepSource}
 
-private theorem previous {xs ys : List Role} (move : Move xs ys) (sub : a :: tail <:+ ys)
+private theorem previous {a : ActId × T} {tail xs ys : List (ActId × T)} (move : Move B xs ys) (sub : a :: tail <:+ ys)
     (acts : (a :: tail).map Prod.fst <:+ xs.map Prod.fst) : a ∈ xs := by
   have deep : tail.length < xs.length := by
     have le := acts.length_le
@@ -338,54 +351,53 @@ private theorem previous {xs ys : List Role} (move : Move xs ys) (sub : a :: tai
   | push z t rest pre keep _ =>
     subst t
     exact (List.suffix_of_suffix_length_le sub (List.suffix_append _ _) deep).subset List.mem_cons_self
-  | tail z t rest was now =>
+  | tail z t rest other =>
     rcases List.suffix_cons_iff.mp sub with eq | lower
     · obtain ⟨rfl, rfl⟩ := List.cons.inj eq
       have whole := acts.eq_of_length (by simp)
       simp only [List.map_cons, List.cons.injEq] at whole
-      have top : a = z := Prod.ext whole.1 (now.trans was.symm)
-      rw [top]
-      exact List.mem_cons_self
+      exact absurd whole.1 other
     · exact List.mem_cons_of_mem _ (lower.subset List.mem_cons_self)
 
 private theorem follow (reach : Reaches b env (Machine.start b) m) (step : stepAt b env m src = some u)
     (hy : y ∈ u.strands) : u.strand? y.id = some y :=
   strand?_of_nodup (FrameReach.struct_reaches (reach.tail step)).nd hy
 
-theorem priorRole (settle : RowsSettle b b.code.Good) (ok : Loop.PlainRows b.code)
+theorem priorRole {a : ActId × T} (settle : RowsSettle b b.code.Good) (keeps : RowsKeep b tag B)
     (reach : Reaches b env (Machine.start b) m) (step : stepAt b env m src = some u)
-    (live : u.ended = none) (hy : y ∈ u.strands) (ha : a ∈ roles y.mode y.frames)
-    (old : FrameStep.Allocated m a.1) : ∃ x ∈ m.strands, x.id = y.id ∧ a ∈ roles x.mode x.frames := by
+    (live : u.ended = none) (hy : y ∈ u.strands) (ha : a ∈ rolesBy tag y.mode y.frames)
+    (old : FrameStep.Allocated m a.1) : ∃ x ∈ m.strands, x.id = y.id ∧ a ∈ rolesBy tag x.mode x.frames := by
   obtain ⟨pre, rest, eq⟩ := List.append_of_mem ha
-  have sub : a :: rest <:+ roles y.mode y.frames := ⟨pre, eq.symm⟩
+  have sub : a :: rest <:+ rolesBy tag y.mode y.frames := ⟨pre, eq.symm⟩
   have acts := sub.map Prod.fst
   rw [roleActs, List.map_cons] at acts
   obtain ⟨x, hx, id, prior⟩ := stackBefore reach step old hy acts
   have look : m.strand? y.id = some x := by
     rw [← id]
     exact strand?_of_nodup (FrameReach.struct_reaches reach).nd hx
-  refine ⟨x, hx, id, previous (stepMove settle ok reach step live look (follow reach step hy)) sub ?_⟩
+  refine ⟨x, hx, id, previous (stepMove settle keeps reach step live look (follow reach step hy)) sub ?_⟩
   rw [roleActs, List.map_cons]
   exact prior
 
-theorem earlierRole (settle : RowsSettle b b.code.Good) (ok : Loop.PlainRows b.code)
+theorem earlierRole {a : ActId × T} (settle : RowsSettle b b.code.Good) (keeps : RowsKeep b tag B)
     (reach : Reaches b env (Machine.start b) m) (path : Reaches b env m u)
-    (live : u.ended = none) (hy : y ∈ u.strands) (ha : a ∈ roles y.mode y.frames)
-    (old : FrameStep.Allocated m a.1) : ∃ x ∈ m.strands, x.id = y.id ∧ a ∈ roles x.mode x.frames := by
+    (live : u.ended = none) (hy : y ∈ u.strands) (ha : a ∈ rolesBy tag y.mode y.frames)
+    (old : FrameStep.Allocated m a.1) : ∃ x ∈ m.strands, x.id = y.id ∧ a ∈ rolesBy tag x.mode x.frames := by
   induction path with
   | refl => exact ⟨y, hy, rfl, ha⟩
   | step m v t from_ step rest ih =>
     obtain ⟨z, hz, same, mem⟩ := ih (reach.tail step) live hy
-      (FrameStep.allocated_grows (FrameReach.struct_reaches reach).inv step old)
+      (FrameReach.allocated_grows (FrameReach.struct_reaches reach).inv step old)
     have running : v.ended = none := by
       cases rest with
       | refl => exact live
       | step _ _ _ _ next => exact running_of_stepAt next
-    obtain ⟨x, hx, id, prior⟩ := priorRole settle ok reach step running hz mem old
+    obtain ⟨x, hx, id, prior⟩ := priorRole settle keeps reach step running hz mem old
     exact ⟨x, hx, id.trans same, prior⟩
 
 /-- An activation that a step both begins and leaves waiting is a member. -/
-theorem waitingMember (settle : RowsSettle b b.code.Good) (ok : Loop.PlainRows b.code)
+theorem waitingMember {a : ActId × Option (String × SPos × ActId)} (settle : RowsSettle b b.code.Good)
+    (ok : Loop.PlainRows b.code)
     (reach : Reaches b env (Machine.start b) m) (step : stepAt b env m src = some u)
     (live : u.ended = none) (hy : y ∈ u.strands) (ha : a ∈ (roles y.mode y.frames).tail)
     (new : ¬ FrameStep.Allocated m a.1) : a.2 ≠ none := by
@@ -409,7 +421,7 @@ theorem waitingMember (settle : RowsSettle b b.code.Good) (ok : Loop.PlainRows b
     · rw [strand?_of_nodup inv.nd prior] at look
       cases look
     · have fresh := FrameReach.Struct.moved_born moved y born
-      have shape := roleActs y
+      have shape := roleActs SourcePt.memberOf y
       rw [stackActs, fresh.keys] at shape
       have one := congrArg List.length shape
       simp only [List.length_map, List.length_cons, List.length_nil] at one
@@ -422,7 +434,7 @@ theorem waitingMember (settle : RowsSettle b b.code.Good) (ok : Loop.PlainRows b
         | cons => simp at one
   | some x =>
     have old := known x (List.mem_of_find?_eq_some look)
-    have move := stepMove settle ok reach step live look (follow reach step hy)
+    have move := stepMove settle (rowFollows settle ok) reach step live look (follow reach step hy)
     revert ha old move
     generalize roles x.mode x.frames = xs
     generalize roles y.mode y.frames = ys
@@ -442,19 +454,19 @@ theorem waitingMember (settle : RowsSettle b b.code.Good) (ok : Loop.PlainRows b
 
 /-- An activation has one role in a machine. -/
 theorem oneRole (inv : FrameReach.Struct m) (hx : x ∈ m.strands) (hy : y ∈ m.strands) {d : ActId}
-    {p q : Option (String × SPos × ActId)} (left : (d, p) ∈ roles x.mode x.frames)
-    (right : (d, q) ∈ roles y.mode y.frames) : p = q := by
-  have la : d ∈ stackActs x := by rw [← roleActs]; exact List.mem_map_of_mem (f := Prod.fst) left
-  have ra : d ∈ stackActs y := by rw [← roleActs]; exact List.mem_map_of_mem (f := Prod.fst) right
+    {p q : T} (left : (d, p) ∈ rolesBy tag x.mode x.frames)
+    (right : (d, q) ∈ rolesBy tag y.mode y.frames) : p = q := by
+  have la : d ∈ stackActs x := by rw [← roleActs tag]; exact List.mem_map_of_mem (f := Prod.fst) left
+  have ra : d ∈ stackActs y := by rw [← roleActs tag]; exact List.mem_map_of_mem (f := Prod.fst) right
   have id := (inv.apart x hx y hy d (List.mem_append_left _ la)).1 _ (List.mem_append_left _ ra) rfl
   cases SerialSites.nodup_inj inv.nd x hx y hy id
-  have nd : ((roles x.mode x.frames).map Prod.fst).Nodup := by
+  have nd : ((rolesBy tag x.mode x.frames).map Prod.fst).Nodup := by
     rw [roleActs]
     exact (List.nodup_append.mp (inv.once x hx)).1
   exact congrArg Prod.snd (SerialSites.nodup_inj nd _ left _ right rfl)
 
-theorem readyRole {k : Frame SourcePt} (ready : Kernel.Ready m s k) :
-    ∃ x ∈ m.strands, x.id = s ∧ MemberRoles.role k ∈ roles x.mode x.frames := by
+theorem readyRole (tag : SourcePt → T) {k : Frame SourcePt} (ready : Kernel.Ready m s k) :
+    ∃ x ∈ m.strands, x.id = s ∧ roleBy tag k ∈ rolesBy tag x.mode x.frames := by
   obtain ⟨_, x, look, _, _, mode, _, head⟩ := ready
   refine ⟨x, List.mem_of_find?_eq_some look, Lineage.foundId look, ?_⟩
   rw [mode, head]

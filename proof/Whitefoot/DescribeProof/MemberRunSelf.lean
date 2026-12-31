@@ -84,6 +84,10 @@ private theorem settle (h : FirstArrival R src start received env z prior s act)
 private theorem plainRows (h : FirstArrival R src start received env z prior s act) :
     Loop.PlainRows (R.code src) := h.accepted
 
+private theorem keeps (h : FirstArrival R src start received env z prior s act) :
+    MemberRoles.RowsKeep (R.started src start received) SourcePt.memberOf (· ≠ none) :=
+  MemberRoles.rowFollows h.settle h.plainRows
+
 /-- A machine of the prefix, with what the arrival's machine has. -/
 private theorem before (h : FirstArrival R src start received env z prior s act)
     {t : Machine SourcePt} {rest : ReadOrigins.History} (sub : t :: rest <:+ z :: prior) :
@@ -107,14 +111,14 @@ private theorem onlyBetween (h : FirstArrival R src start received env z prior s
     (ready : Ready t s k) (same : k.act = act) :
     k.point.caller = none ∧ (R.code src).between k.point = true := by
   obtain ⟨reach, path, _, _, there⟩ := h.before (sub.trans (List.suffix_cons _ _))
-  obtain ⟨x, hx, _, mine⟩ := MemberRoles.readyRole ready
+  obtain ⟨x, hx, _, mine⟩ := MemberRoles.readyRole SourcePt.memberOf ready
   have inv := struct_reaches reach
   have old : FrameStep.Allocated t act := by
     refine inv.allocated hx (List.mem_append_left _ ?_)
     have mem := List.mem_map_of_mem (f := Prod.fst) mine
     rw [MemberRoles.roleActs] at mem
     exact same ▸ mem
-  obtain ⟨w, hw, _, prev⟩ := MemberRoles.earlierRole h.settle h.plainRows reach path h.live hy root old
+  obtain ⟨w, hw, _, prev⟩ := MemberRoles.earlierRole h.settle h.keeps reach path h.live hy root old
   have role : k.point.memberOf = none := by
     refine MemberRoles.oneRole inv hx hw (d := act) ?_ prev
     rw [← same]
@@ -174,7 +178,7 @@ private theorem noWait (h : FirstArrival R src start received env z prior s act)
     have nd : (stackActs y').Nodup := (List.nodup_append.mp (inv.once y' hy')).1
     rw [stack, shape] at nd waits
     exact (List.nodup_cons.mp nd).1 waits
-  · rw [← MemberRoles.roleActs, ← List.map_tail] at waits
+  · rw [← MemberRoles.roleActs SourcePt.memberOf, ← List.map_tail] at waits
     obtain ⟨⟨d, r⟩, mem, eq⟩ := List.mem_map.mp waits
     change d = act at eq
     subst d
@@ -182,9 +186,9 @@ private theorem noWait (h : FirstArrival R src start received env z prior s act)
     have bound : FrameStep.Allocated u act := by
       refine inv.allocated hw (List.mem_append_left _ ?_)
       change act ∈ stackActs w
-      rw [← MemberRoles.roleActs]
+      rw [← MemberRoles.roleActs SourcePt.memberOf]
       exact List.mem_map_of_mem (f := Prod.fst) (List.mem_of_mem_tail mem)
-    obtain ⟨q, hq, _, prev⟩ := MemberRoles.earlierRole h.settle h.plainRows ru pu h.live hy root bound
+    obtain ⟨q, hq, _, prev⟩ := MemberRoles.earlierRole h.settle h.keeps ru pu h.live hy root bound
     exact some_ (MemberRoles.oneRole inv hw hq (List.mem_of_mem_tail mem) prev)
 
 private theorem rooted (h : FirstArrival R src start received env z prior s act) (ready : Ready z s f)

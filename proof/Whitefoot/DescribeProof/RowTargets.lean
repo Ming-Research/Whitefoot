@@ -243,6 +243,7 @@ def AtomOk (prm : RowParams) (src : Source) (scope : List (String × String)) (N
 theorem plain_two {s a b : Tree} {l : List Tree} (h : s.kids = a :: b :: l) : isReferentStep s = false := by
   unfold isReferentStep
   rw [h]
+  cases a <;> rfl
 
 /-- A place with one more step that is no referent step starts where the
 shorter one does. -/
@@ -291,7 +292,9 @@ private theorem guard_bind {A : Type} {c : Prop} [Decidable c] {k : Unit → Opt
     (h : (guard c : Option Unit).bind k = some x) : k () = some x := by
   by_cases yes : c
   · simpa [guard, yes] using h
-  · simp [guard, yes] at h
+  · have h : (guard c : Option Unit).bind k = some x := h
+    rw [guard, ite_eq_right yes] at h
+    cases h
 
 theorem descriptor_ok {cells : Tree → Option SelectorCells} {p : Tree} {d : DescriptorBorrow}
     (chosen : descriptorBorrow? cells p = some d) (ok : PlaceOk scope N p) : PlaceOk scope N d.base := by
@@ -342,7 +345,7 @@ theorem fromResult_forms {r : Except String Owned} {k : Held → Row P} (hk : �
   | ok v => exact hk v
   | error why => exact .outside why
 
-theorem run_only (sub : ∀ a n, R a n → M a n) {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row P}
+theorem run_only {sub? : Option Subscript} {base lo hi : Held} {k : Held → Row P}
     (hb : Only M base) (hk : ∀ h : Held, Only M h → Forms R (k h)) :
     Forms R (withRun sub? base lo hi k) := by
   cases base with
@@ -515,7 +518,7 @@ private theorem operands (prm : RowParams) (src : Source) (act : ActId) {scope :
                   unfold withDescriptor
                   repeat' first
                     | exact .outside _
-                    | exact run_only (fun _ _ => .inl) from_ hk
+                    | exact run_only from_ hk
                     | (refine .any ?_; intro _)
                     | split
                 split
@@ -576,7 +579,7 @@ private theorem operands (prm : RowParams) (src : Source) (act : ActId) {scope :
       have go : ∀ base : Held, Only (fun b n => R b n ∨ ¬ RunOk scope (R act) r) base →
           Forms R (withAtom prm src act scope fuel r.lo fun lo => withAtom prm src act scope fuel r.hi fun hi =>
             withRun (prm.subscript src r.step) base lo hi k) :=
-        fun base hb => atom _ _ fun _ _ => atom _ _ fun _ _ => run_only (fun _ _ => .inl) hb hk
+        fun base hb => atom _ _ fun _ _ => atom _ _ fun _ _ => run_only hb hk
       unfold withRunBase
       split
       · exact .read (Only.place hq).free fun h hh => go h (hh.mono fun _ _ => .inl)
@@ -587,7 +590,7 @@ private theorem operands (prm : RowParams) (src : Source) (act : ActId) {scope :
     · intro M sub h s ss k hh hk
       rw [withRangeStep]
       split
-      · exact atom _ _ fun _ _ => atom _ _ fun _ _ => run_only sub hh fun _ hr => element M sub _ _ _ hr hk
+      · exact atom _ _ fun _ _ => atom _ _ fun _ _ => run_only hh fun _ hr => element M sub _ _ _ hr hk
       · exact .outside _
     · intro M sub h ss k hh hk
       cases ss with
