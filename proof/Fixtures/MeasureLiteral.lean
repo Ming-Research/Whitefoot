@@ -187,7 +187,10 @@ theorem laws (b : Bool) : StateLaws (setting b) where
   measure_path := by intros; rfl
   slot_admitted := fun t a c z h _ _ _ => layout t a c (.slot z) h
   segment_admitted := fun t a c z h _ _ _ => layout t a c (.segment z) h
-  layout_apart := by intros; rw [layoutApart, no_part]; rfl
+  layout_apart := by
+    intro a ty s t q
+    change Kind at ty
+    cases s <;> cases ty <;> rfl
   slots_apart := by intros; rfl
   steps_fields := by intro _ _ _ _ h; cases h
   steps_payloads := by intro _ _ _ _ _ h; cases h
@@ -254,7 +257,7 @@ theorem laws (b : Bool) : StateLaws (setting b) where
     obtain rfl := measured_value ha
     rcases hm with rfl | rfl <;> cases b <;> exact ⟨1, rfl, rfl⟩
   equal_values := by intro _ _ _ h; cases h
-  same_ty := by intro x y h; change Kind at x y; exact of_decide_eq_true h
+  same_ty := by intro x y h; exact of_decide_eq_true (p := @Eq Kind x y) h
   same_ty_refl := by intro a; change Kind at a; exact decide_eq_true rfl
   const_names := by intro _ h; cases h
 
@@ -355,9 +358,11 @@ theorem taken (b d : Bool) (v : SValuation) :
   intro fact hf _
   have facts : ((merged b).perform (test b d)).facts =
       [⟨"a", [], .rel (.cmp .eq (.name "x") (term d)), .arm, none⟩] := by kernel_rfl
+  change fact ∈ ((merged b).perform (test b d)).facts at hf
   rw [facts] at hf
   obtain rfl := List.mem_singleton.mp hf
-  cases d <;> unfold Holds <;> kernel_rfl
+  change evalRel (setting b).toRelSetting _ (.cmp .eq (.name "x") (term d)) = some true
+  cases d <;> kernel_rfl
 
 theorem run (b d : Bool) :
     SymRun (setting b) (code b d) (derive b) .test (arrived b) (out b d) :=

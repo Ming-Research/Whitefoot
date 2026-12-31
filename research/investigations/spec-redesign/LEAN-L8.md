@@ -3675,6 +3675,10 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 12 | 1649 | `Untouched.lean` | `UntouchedKeepsCovered` | none: it relates two arrivals at one point under one state, so it involves no transfer |
 | composition | 893 | `Compose.lean` | `SourceFactsHold`, `StepStaysCovered`; every implication composed; every L8 row `proved` | every statement above, `UntouchedKeepsCovered` among them |
 
+`StepStaysCovered` is false over arbitrary symbolic codes. The
+counterexample, which no source reading gives, and what the composition
+can use instead are in [2415.md](LEAN-L8/2415.md).
+
 Piece 2 is proved in two parts, the architect's answer for the owner to
 item 895's question `split2`. Piece 2a proves the frame of a store change
 and the acts of an edge, whose declaration and atomic entry use it. The
