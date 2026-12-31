@@ -19,7 +19,6 @@ def sources := [segments2, Probes.nested, Probes.dispatch "x", Probes.splitField
   small "let a = 4_u8;\n  let x = a +checked 255_u8;",
   bundle "fn main(p: &Paged<u64>) -> result: u64 reads(p) {\n  return p^.pages.len;\n}\n",
   bundle "fn main(p: &Paged<u64>) -> result: unit reads(p) {\n  if 0_u64 < p^.pages.len {\n    let x = p^.pages[0_u64].len;\n  }\n  return unit;\n}\n"]
-def results (fields vals : String) := bundle ("fn main() -> (" ++ fields ++ ") pure {\n  return " ++ vals ++ ";\n}\n")
 def tuples := [results "a: u64, b: u16, c: i8, d: u32" "4_u64, 8_u16, 7_i8, 1_u32",
   results "a: u16, b: u16, a: u16" "1_u16, 2_u16, 3_u16",
   results "a: u16, b: u16, a: u32" "1_u16, 2_u16, 3_u32",

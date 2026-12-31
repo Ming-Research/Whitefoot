@@ -97,9 +97,11 @@ impl State<'_> {
             let edges = self.graph.arms(condition.join.index());
             for (arms, further) in &condition.alternatives {
                 for arm in arms {
-                    let edge = edges
-                        .get(*arm)
-                        .ok_or_else(|| StateFailure(format!("a fact {fact:?} is under an arm the join {condition:?} lacks")))?;
+                    let edge = edges.get(*arm).ok_or_else(|| {
+                        StateFailure(format!(
+                            "a fact {fact:?} is under an arm the join {condition:?} lacks"
+                        ))
+                    })?;
                     if further.is_none() {
                         self.check_named(fact, At::End(edge.from))?;
                     }
@@ -132,7 +134,9 @@ impl State<'_> {
         if !seen.insert(value) {
             return;
         }
-        let path_anchors = |path: &[super::values::Step], seen: &mut HashSet<ValueId>, anchors: &mut Vec<Anchor>| {
+        let path_anchors = |path: &[super::values::Step],
+                            seen: &mut HashSet<ValueId>,
+                            anchors: &mut Vec<Anchor>| {
             for step in path {
                 match *step {
                     super::values::Step::Index(index)
@@ -167,7 +171,9 @@ impl State<'_> {
                 }
             }
             Node::Entry { path, .. } => path_anchors(path, seen, anchors),
-            Node::Leaf { content, path } | Node::Header { content, path } | Node::Fresh { content, path } => {
+            Node::Leaf { content, path }
+            | Node::Header { content, path }
+            | Node::Fresh { content, path } => {
                 anchors.push(Anchor::Value(*content));
                 path_anchors(path, seen, anchors);
             }
@@ -196,8 +202,14 @@ impl State<'_> {
             | Node::OverCeiling(Unread::Place(read) | Unread::Element { window: read, .. }) => {
                 self.anchors(read.reference, seen, anchors);
                 path_anchors(&read.path, seen, anchors);
-                anchors.extend(read.contents.iter().map(|(_, content)| Anchor::Value(*content)));
-                if let Node::OverCeiling(Unread::Element { taken, below, .. }) = self.values.node(value) {
+                anchors.extend(
+                    read.contents
+                        .iter()
+                        .map(|(_, content)| Anchor::Value(*content)),
+                );
+                if let Node::OverCeiling(Unread::Element { taken, below, .. }) =
+                    self.values.node(value)
+                {
                     path_anchors(below, seen, anchors);
                     if let Taken::At(index) = taken {
                         self.anchors(*index, seen, anchors);
@@ -212,7 +224,9 @@ impl State<'_> {
                 self.anchors(*value, seen, anchors);
                 path_anchors(path, seen, anchors);
             }
-            Node::OverCeiling(Unread::Joined { join, .. }) | Node::Select { join, .. } => anchors.push(Anchor::Join(join.index())),
+            Node::OverCeiling(Unread::Joined { join, .. }) | Node::Select { join, .. } => {
+                anchors.push(Anchor::Join(join.index()))
+            }
             Node::Sum { terms, .. } => {
                 for (value, _) in terms {
                     self.anchors(*value, seen, anchors);
@@ -276,11 +290,19 @@ impl State<'_> {
             {
                 join = fork;
             }
-            let left_out = crate::ir::IrBlockId::from_index(join).map_or(&[][..], |join| self.left_out(join));
+            let left_out =
+                crate::ir::IrBlockId::from_index(join).map_or(&[][..], |join| self.left_out(join));
             let arms = self.graph.arms(join);
-            let taken = arms.iter().enumerate().filter(|(arm, _)| !left_out.contains(arm));
+            let taken = arms
+                .iter()
+                .enumerate()
+                .filter(|(arm, _)| !left_out.contains(arm));
             // A block asked before is one an arm of its own comes back to.
-            pending.extend(taken.map(|(_, edge)| edge.from).filter(|from| asked.insert(*from)));
+            pending.extend(
+                taken
+                    .map(|(_, edge)| edge.from)
+                    .filter(|from| asked.insert(*from)),
+            );
         }
         true
     }

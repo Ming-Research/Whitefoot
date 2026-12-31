@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CallProof.CopyOrigins
 public import Whitefoot.CallProof.PhysicalLaunch
+public import Whitefoot.CallProof.MemberRedirect
 
 /-! # Redirects inherited from a member's starter [PAR-4] -/
 

@@ -2,6 +2,7 @@ import Whitefoot.Prelude.Supplied
 import Whitefoot.ReadyArrivals
 import Whitefoot.Interface.Relations
 import Whitefoot.TypeProof.Storage
+import Whitefoot.WalkRealizes
 
 /-! # Supplied PRE-1 calls, from the caller through the machine's return -/
 
@@ -208,6 +209,39 @@ private def upTo (c : LinkedCode Nat) (s : StrandId) (p : PC) : Nat → Machine 
   | 0, _ => none
   | n + 1, m =>
     if ((readyOf m).lookup s).any (·.point == p) then some m else (stepBy c {} m s).bind (upTo c s p n)
+
+/-- The walk must record the same object as the taken library step, even
+though the definition's entry has no source node. -/
+private def cellCreation : Option Bool := do
+  let c ← link [("decision_cell_new", [])] fun defs i a =>
+    match defs, i with
+    | [mk], 0 => mk.invoke [] (Place.binding a "cell") (.source 1)
+    | _, _ => .finish (.ret [.unit])
+  let m ← upTo c [] (.enter 0) 4 (Machine.start c)
+  let st ← m.strand? []
+  let after ← stepBy c {} m []
+  let obj ← after.obj? first
+  let .word := obj.kind | none
+  let .some (.owned (.agg false 0 .nil)) := after.store.root? (.word first) | none
+  let t := Ty.prelude "DecisionState" []
+  let points : NodeMap PC Ty :=
+    { node := fun | .source i => some (0, i) | _ => none
+      supplied := fun | .enter 0 => some ⟨1, 0, true, some ("decision_cell_new", t)⟩ | _ => none }
+  return strandCreation c [] points m st == some (first, t) &&
+    (points.creationType [] (.enter 0) .shared).isNone &&
+    (points.creationType [] (.resume 0) .word).isNone
+
+#guard cellCreation.isSome
+#guard cellCreation == some true
+
+/-- A decision cell declaration cannot supply a shared state, even
+when its content type matches. -/
+private def forgedShared : NodeMap PC Ty :=
+  { node := fun _ => none
+    supplied := fun | .enter 0 => some ⟨1, 0, true, some ("decision_cell_new", Ty.prelude "DecisionState" [])⟩
+                    | _ => none }
+
+#guard (forgedShared.creationType [] (.enter 0) .shared).isNone
 
 /-- What the row a strand executes next returns in this machine. -/
 private def returns (c : LinkedCode Nat) (m : Machine PC) (s : StrandId) : Option (List Owned) := do

@@ -423,7 +423,7 @@ open ComparedCalls (frame pairsApart aroundHolds belowHolds positionsHold argume
 open StateProof.ComparedCalls (chosen comparedApart_of_apart)
 
 /-- All fields of `CallViewsAgree` for these write-only rows. -/
-private def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
+def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
   decide (∀ a ∈ b.params, (a.mode == .rangeRef) = (sig.ranges.lookup a.name).isSome) &&
     decide (sig.params.map (·.1) = b.params.map (·.name)) &&
     decide (∀ q ∈ sig.params, ∀ a ∈ b.params, q.1 = a.name → q.2.2 = (a.mode != .owned)) &&
@@ -435,7 +435,7 @@ private def windowDeclaration (p : Prog) (sig : EntrySig p.setting) (b : Boundar
     b.regionsRead p.setting sig.fn &&
     decide (∀ a ∈ b.params, a.mode ≠ .owned → ∀ path ∈ sig.contractPaths a.name, path ∈ b.contractPaths a.name)
 
-private theorem windowDeclaration_sound {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
+theorem windowDeclaration_sound {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
     (h : windowDeclaration p sig b = true) :
     CallViewsAgree sig.fn sig MT.owned b ∧
       ∀ a ∈ b.params, (a.mode == .rangeRef) = (sig.ranges.lookup a.name).isSome := by
@@ -449,7 +449,7 @@ private theorem windowDeclaration_sound {p : Prog} {sig : EntrySig p.setting} {b
   rw [empty, none_]
   rfl
 
-private def callerView (p : Prog) : Realization Ty Nat where
+def callerView (p : Prog) : Realization Ty Nat where
   site _ := some ("main", 0)
   entry _ := none
   states _ _ := LinkedRegions.view p.input
@@ -458,14 +458,14 @@ private def callerView (p : Prog) : Realization Ty Nat where
   okTag := 0
   errTag := 1
 
-private def judged (r : Realization Ty Nat) (m : Machine Nat) (site : CallSite) (b : Boundary Ty RelClause)
+def judged (r : Realization Ty Nat) (m : Machine Nat) (site : CallSite) (b : Boundary Ty RelClause)
     (args : List (String × Held)) : Bool :=
   pairsApart false r m site b && aroundHolds r m site b && belowHolds r m site b && positionsHold r m site b args
 
 private def regionCheck (p : Prog) (sig : EntrySig p.setting) (b : Boundary Ty RelClause) : Bool :=
   sig.params.all fun (x, _, ref) => !ref ||
     (decide (∃ a ∈ b.params, a.name = x ∧ a.type = slots1) &&
-      LinkedRegions.checks p.input b (formalReads p.setting sig x))
+      LinkedRegions.checks p.input 1 b (formalReads p.setting sig x))
 
 private theorem regions_of_check {p : Prog} {sig : EntrySig p.setting} {b : Boundary Ty RelClause}
     (decl : windowDeclaration p sig b = true) (regions : regionCheck p sig b = true) :
@@ -476,7 +476,7 @@ private theorem regions_of_check {p : Prog} {sig : EntrySig p.setting} {b : Boun
   have ok := List.all_eq_true.mp regions (x, ty, true) mem
   simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at ok
   obtain ⟨a, ha, name, same⟩ := ok.1
-  refine ⟨slots1, ⟨a, ha, name, same⟩, ?_, LinkedRegions.listed p.input ok.2⟩
+  refine ⟨slots1, ⟨a, ha, name, same⟩, ?_, LinkedRegions.listed p.input 1 ⟨rfl, rfl, fun _ => rfl⟩ ok.2⟩
   rw [← same]
   exact views.types (x, ty, true) mem a ha name.symm
 

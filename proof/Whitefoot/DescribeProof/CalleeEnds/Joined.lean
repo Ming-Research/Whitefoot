@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.CalleeEnds.JoinedEntry
+public import Whitefoot.DescribeProof.CalleeEnds.JoinedArguments
+public import Whitefoot.DescribeProof.CalleeEnds.Body
 
 /-!
 # Guarantees at a join (#2189)

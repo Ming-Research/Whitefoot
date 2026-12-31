@@ -7,6 +7,11 @@ public import Whitefoot.StateProof.SuppliedComparison
 public import Whitefoot.CallRuns
 public import Whitefoot.DescribeStatements.SuppliedOperands
 public import Whitefoot.Unlaunched
+public import Whitefoot.PartReadsListed
+public import Whitefoot.SafetyPremises.Calls
+public import Whitefoot.SafetyPremises.Contexts
+public import Whitefoot.SafetyPremises.Ownership
+public import Whitefoot.SafetyPremises.Rows
 
 /-!
 `DescribePremises.ownership` supplies the chapter 7 answers.
@@ -37,6 +42,24 @@ structure OneType (w : Witness R) (src : SourceProgram) (env : Env) (start : Ent
   one : ∀ t, Typed w src env start received n o t → t = own
 
 end DescribeProof.GuardedStates
+
+/-- Reading a creation from the linked program (#2301). A symbolic
+creation belongs to a source node. For a private shared creation the
+declaration and operand correspond to the same row and ownership type.
+No judgment about the new state's invariants is assumed here. -/
+structure CreationSitesRead (w : Witness R) (src : SourceProgram) (env : Env)
+    (start : EntryStart) (received : start.Formed) : Prop where
+  source : ∀ m s st f store es k walk v d next,
+    RunningFrame (R.started src start received) env m s st f →
+    execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok store es (.create k walk v d next) →
+    ∀ acts x, (SPt.of f.point, acts, x) ∈ (R.symbolic src).objects → w.nodeOf.node f.point ≠ none
+  supplied : ∀ m s st f store es walk v d next,
+    RunningFrame (R.started src start received) env m s st f → w.nodeOf.node f.point = none →
+    execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+      .ok store es (.create .shared walk v d next) →
+    ∀ own, w.nodeOf.creationType (R.bodies src) f.point .shared = some own →
+      ∃ ty, R.SuppliedShare src m s f (f.origin, (m.counts f.origin).creations) ty own
 
 /-- At the handback, the type carried by Some.value is the object's one
 recorded state type. #2301 owes this correspondence for the actual close. -/
@@ -176,6 +199,12 @@ def EntryReadsApart (w : Witness R) (src : SourceProgram) (start : EntryStart) (
   ∀ b, (R.bodies src)[0]? = some b → ∀ callee, boundaryOf (R.functions src) (w.views.name 0) = some callee →
     ReadsKeptApart callee b start.args (Machine.start (R.started src start received)).store start.act
 
+/-- The body `b` does not declare by reference a binding that keeps a value a
+return at `pos` returns until its activation ends, where the function has
+several results: a function returns owned values only [REF-3]. -/
+def ReturnSlotsOwned {T : Type} (results : List String) (b : Body T) (pos : SPos) : Prop :=
+  results.length ≠ 1 → ∀ i, i < results.length → ∀ t, b.decl? (hiddenName s!"ret{i}" pos) ≠ some (t, .ref)
+
 /-- Which points stand in a function of the source.
 
 - `source`: a point at a node of a body does, and so does a point where a member
@@ -261,6 +290,10 @@ types and bindings the types this part's view does (`Reader.ownType`). The
 body of a function is the one the witness maps the function's points to. An
 object the execution starts with has a type in chapter 7's view alone, and
 its handles reach the atomic statements through the bindings of both.
+`returnSlots` says that no such body declares the slot of a returned value by
+reference (`ReturnSlotsOwned`), which is [REF-3]'s (#2170, as `bindings`). The
+source gives such a slot no type, so `bindings` says nothing of it.
+
 `started` says that the state of each such object is a value of the type the
 witness gives it: the trusted base says so under some typing of the start
 (`StartFormed.typed`), and the handle a statement begins on is typed by the
@@ -279,8 +312,13 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   bindings : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
     p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
       BindingsMatch (R.params src) (R.stateParams src) (R.source src) (R.ownType src) f b
+  returnSlots : ∀ f ∈ (R.source src).fns, ∀ (p : SourcePt) (k n : Nat) (b : Body R.BodyTy),
+    p.fn = f.name → w.nodeOf.node p = some (k, n) → (R.bodies src)[k]? = some b →
+      ReturnSlotsOwned f.results b p.pos
+
   started : StartedStatesMeet (σ := R.setting src) (R.ownType src) (R.history src (R.startOf src start).trace)
     (R.startOf src start).store start w.nodeOf.object
+  creationSites : CreationSitesRead w src env start received
   created : ∀ (p : SourcePt) (acts : List (Act (R.setting src))) (x : String) (st : State (R.setting src))
     (k n : Nat) (b : Body R.BodyTy) (node : Node R.BodyTy),
     (SPt.of p, acts, x) ∈ (R.symbolic src).objects → R.stateAt src (SPt.of p) = some st →
@@ -338,7 +376,7 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
     RunTo (R.started src start received) env ms p → NoneTaken (ms p) →
       letI := R.bodyTypes src
       CallsRunCovered (R.started src start received) env (R.functions src) (w.realization src) ms p
-  runs : RunsAgree w.views w.nodeOf.node (w.realization src) w.ownVal
+  runs : RunsAgree w.views w.nodeOf (w.realization src) w.ownVal
   placed : PointsPlaced w src
   declarations : DeclarationsAgree R src
   hostArguments : HostArgumentsAgree R src env start

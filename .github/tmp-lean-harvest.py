@@ -12,22 +12,37 @@ START = re.compile(r"^(?:@\[[^\]]*\]\s*)?(?:(?:private|protected|noncomputable|p
 OPEN, CLOSE = "([{⟨", ")]}⟩"
 limit = time.time() + float(sys.argv[1])
 targets = sys.argv[2:]
-seen, given_up, reported = set(), set(), 0
+seen, given_up, told = set(), set(), set()
+
+
+def show(block):
+    kind, path, line, col, text = block
+    key = (path, line, col, text[0])
+    if key in told or "declaration uses" in text[0]:
+        return
+    told.add(key)
+    print(f"{kind}: {path}:{line}:{col}: " + "\n".join(text[:70])[:5000], flush=True)
 
 
 def build():
-    out = subprocess.run(["lake", "build", *targets], capture_output=True, text=True, errors="replace")
+    """Errors are printed as they come: a runner that is stopped keeps them."""
+    lake = subprocess.Popen(["lake", "build", *targets], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, errors="replace")
     blocks, now = [], None
-    for line in (out.stdout + "\n" + out.stderr).splitlines():
+    for line in lake.stdout:
+        line = line.rstrip("\n")
         head = re.match(r"^(error|warning): (\S+\.lean):(\d+):(\d+): (.*)", line)
-        if head:
-            now = [head[1], head[2], int(head[3]), int(head[4]), [head[5]]]
-            blocks.append(now)
-        elif re.match(r"^(error|warning|info|trace|Some required|Build completed|[✔✖ℹ⚠])", line):
-            now = None
+        if head or re.match(r"^(error|warning|info|trace|Some required|Build completed|[✔✖ℹ⚠])", line):
+            if now:
+                show(now)
+            now = [head[1], head[2], int(head[3]), int(head[4]), [head[5]]] if head else None
+            if now:
+                blocks.append(now)
         elif now:
             now[4].append(line)
-    return out.returncode, blocks
+    if now:
+        show(now)
+    return lake.wait(), blocks
 
 
 def body_at(lines, first, last):
@@ -81,19 +96,12 @@ def leave_out(path, at):
     return True
 
 
-told = set()
 for turn in range(1, 60):
     began = time.time()
     code, blocks = build()
     errors = [b for b in blocks if b[0] == "error"]
     print(f"== turn {turn}: exit {code}, {len(errors)} errors, {time.time() - began:.0f} s ==", flush=True)
     changed = False
-    for kind, path, line, col, text in blocks:
-        key = (path, line, col, text[0])
-        if key in told or "declaration uses" in text[0]:
-            continue
-        told.add(key)
-        print(f"{kind}: {path}:{line}:{col}: " + "\n".join(text[:70])[:5000], flush=True)
     done = set()
     # From the end of each file, so that an earlier range is unchanged.
     for _, path, line, _, _ in sorted(errors, key=lambda b: (b[1], -b[2])):

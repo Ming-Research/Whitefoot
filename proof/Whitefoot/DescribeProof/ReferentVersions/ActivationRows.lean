@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.ReferentVersions.EntryKept
 public import Whitefoot.DescribeProof.ReferentVersions.FrameRows
 public import Whitefoot.DescribeProof.ReferentVersions.OwnWrites
+public import Whitefoot.DescribeProof.ReferentVersions.Origins
 
 /-!
 # The row of an activation at its symbolic cuts (#2199)

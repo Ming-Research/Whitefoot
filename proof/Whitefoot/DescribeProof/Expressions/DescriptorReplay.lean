@@ -1,7 +1,7 @@
 module
 
-public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
 public import Whitefoot.StateProof.Follows
+public import Whitefoot.DescribeProof.Expressions.DescriptorCases
 
 /-! # Checking a concrete descriptor cut -/
 

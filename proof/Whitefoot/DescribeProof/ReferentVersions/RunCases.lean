@@ -199,6 +199,27 @@ theorem origin_row (h : DescribePremises w permits src env start received) (cove
   obtain ⟨body, row, _⟩ := standing_start h covered free so stands hg name
   exact ⟨g, hg, name, body, row⟩
 
+/-- Keep the caller's choice of function row when obtaining version
+evidence for a particular transfer prefix. -/
+theorem cases_for_row (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
+    (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
+    (filled : EveryDescribed ThroughWritesFilled) (hg : g ∈ (R.source src).fns)
+    {body : Body R.BodyTy} (row : FnRow R w src g body)
+    (cuts : RunCuts R src s act g.name body.row (knownOf R src g) (UsedIn R src g.name) (m :: prior)) :
+    OriginCases R src m prior s act g.name body.row (knownOf R src g) (UsedIn R src g.name) := by
+  exact {
+    trace := trace_cases h covered free so filled row hg cuts
+    knows := fun p st pre post name listed r => by
+      obtain ⟨wf, known⟩ := known_along h hg listed name
+      rw [KnownReferents.formal_known wf, known]
+    edits := fun p st a inputs origin name some_ acts listed =>
+      origin_support h covered free so filled row origin some_ hg name listed
+    backs := fun p st a inputs origin name pre post listed b out taken some_ =>
+      origin_back h covered free so filled origin hg name listed taken some_
+    called := fun f st a inputs own name edge some_ => by
+      subst own
+      exact called_back h covered free so filled hg name edge some_ }
+
 /-- The cases of the induction at every origin, from what is left of the runs. -/
 theorem origin_cases (h : DescribePremises w permits src env start received) (covered : StepStaysCovered)
     (free : RaceFreeRuns (R.started src start received) env) (so : DescribedSoFar (R := R) src env start received m prior)
@@ -211,18 +232,7 @@ theorem origin_cases (h : DescribePremises w permits src env start received) (co
   obtain ⟨g, hg, name, body, row⟩ := origin_row h covered free so origin
   refine ⟨body.row, knownOf R src g, ?_⟩
   rw [name]
-  exact {
-    trace := trace_cases h covered free so filled row hg (cuts s id g hg body row)
-    knows := fun p st pre post name listed r => by
-      obtain ⟨wf, known⟩ := known_along h hg listed name
-      rw [KnownReferents.formal_known wf, known]
-    edits := fun p st a inputs origin name some_ acts listed =>
-      origin_support h covered free so filled row origin some_ hg name listed
-    backs := fun p st a inputs origin name pre post listed b out taken some_ =>
-      origin_back h covered free so filled origin hg name listed taken some_
-    called := fun f st a inputs own name edge some_ => by
-      subst own
-      exact called_back h covered free so filled hg name edge some_ }
+  exact cases_for_row h covered free so filled hg row (cuts s id g hg body row)
 
 /-- The versions of the referents, at every cut of a transfer from either
 origin, from what is left of the runs. -/

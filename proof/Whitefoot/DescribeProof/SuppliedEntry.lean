@@ -364,12 +364,26 @@ structure LibraryRun (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
   began : ∃ (received : start.Formed) (made : Machine SourcePt) (earlier : List (Machine SourcePt)),
     before = made :: earlier ∧ DescribeProof.Began (R.started src start received) made m₀ s₀ f₀
   run : SuppliedRuns src env start m₀ s₀ st₀ f₀ m s st f fn sig ty written
+  formed : sig.formed = true
+  plain : ∀ p ∈ sig.params, referentBinding p.1 = none ∧ declaredInBody p.1 = false
   bound : DescribeProof.EntryRows.Bound m₀ store f₀.act args
   /-- A reference parameter holds a reference, and so does the binding that keeps
   what it was passed. -/
   references : ∀ x xty, (x, xty, true) ∈ sig.params →
     ∃ v ts, (x, v) ∈ args ∧ (entryName x, v) ∈ args ∧ v.targets = some ts
   stays : FrameSlot.FromEntry m₀ before ms s₀ s st₀ st f₀ f
+
+/-- At every machine since its entry the activation has a frame. -/
+theorem LibraryRun.framed {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
+    {ms before : List (Machine SourcePt)} {m m₀ : Machine SourcePt} {s s₀ : StrandId}
+    {st st₀ : Strand SourcePt} {f f₀ : Frame SourcePt} {fn : String} {sig : EntrySig (R.setting src)}
+    {ty : (R.setting src).Ty} {written : List (R.setting src).Ty} {store : Store}
+    {args : List (String × Held)}
+    (h : LibraryRun R src env start ms m s st f m₀ before s₀ st₀ f₀ fn sig ty written store args)
+    (n : Machine SourcePt) (later : List (Machine SourcePt)) (since : (m₀ :: before) <:+ (n :: later))
+    (upTo : (n :: later) <:+ ms) : ∃ y ∈ n.strands, ∃ g ∈ y.frames, g.act = f₀.act := by
+  obtain ⟨y, found, g, mem, same⟩ := FrameSlot.live_frame (h.stays.installed.stays.present n later since upTo)
+  exact ⟨y, List.mem_of_find?_eq_some found, g, mem, same⟩
 
 /-- A frame that executes a row of no function of the source runs a library
 definition from an entry of the execution (`LibraryRun`). -/
@@ -420,7 +434,7 @@ theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeRea
   have gives := passes covered formed typed others rows R w permits src env entryStart received h free made earlier
     before (so'.before _ (List.suffix_refl _)) caller k st0 passed.ready passed.found st1 acts info inputs
     passed.state passed.owed passed.traced store events c g.point args passed.ran passed.enters a1 values passed.taken
-  obtain ⟨_, _, strand, sig, ty, written, _, _, _, _, _, runs⟩ := supplied_entry h free so'.execution
+  obtain ⟨_, _, strand, sig, ty, written, _, _, _, signed, _, runs⟩ := supplied_entry h free so'.execution
     (references covered formed ways R w permits src env entryStart received h free made earlier before)
     (apart passes covered formed typed others rows ways references R w permits src env entryStart received h free
       next (made :: earlier) so') bound passed gives ready began.fresh
@@ -430,7 +444,7 @@ theorem libraryEntered : RowsPassArguments → EntryArgumentsApart → BeforeRea
     runs.began.2.2.2.2.2 found owes run.2.2.2.2.2 same.symm began.fresh
   have entered := runs.later so.execution sub run installation.same marked
   refine ⟨next, made :: earlier, t, strand, g, _, sig, ty, written, store, args, sub,
-    ⟨received, made, earlier, rfl, began⟩, entered, bound,
+    ⟨received, made, earlier, rfl, began⟩, entered, signed.entered.formed, signed.plain, bound,
     fun x xty param => ?_, installation⟩
   · rcases passed.binds h.accepts h.reads
         (Others.ready_plain (h.runsAt free (newest_reached before.execution)) passed.ready) with
