@@ -346,6 +346,20 @@ def unrefused (what : String) (problems wanted : List String) : List String :=
 def rightMeasure : Whitefoot.Ty → String → Owned → Option Int := (sourceStateSettingOf {}).measure
 def rightSlot : Whitefoot.Ty → Owned → Int → Option Nat := (sourceStateSettingOf {}).slot
 
+/-- Keep the input variants and the decoder, but remove the result
+type needed to type the propagated error. -/
+def missingOutcomeResult : List String :=
+  match parts? with
+  | none => ["the text derives no tree"]
+  | some (src, fis, d) =>
+    let sp := sourceParams src fis d
+    readingProblems DeclaredPlaces.params src (sourceStateSettingOf d) (samples d 5) sp.exprTy
+      (fun _ => none)
+      (fun f b => (fis.find? (·.fn.name == f.name)).bind fun fi => List.lookup b (fi.tys ++ fi.params))
+
+#eval FirstCaseCorners.expectNone "missing outcome result"
+  (unrefused "no result type" missingOutcomeResult ["propagation"])
+
 -- The program's own reading meets every clause.
 #eval FirstCaseCorners.expectNone "a true reading" (problemsAs id ++ problemsWith rightMeasure rightSlot)
 

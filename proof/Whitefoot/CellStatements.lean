@@ -109,7 +109,7 @@ write a call makes. -/
 theorem treeAccesses_other (p : SPos) (fuel : Nat) (t : Tree) :
     EachAccess (fun a => a.use.cell? ≠ none → a.use.accumulates = false ∨ ∃ i g y, a.use = .callWrite i g y)
       (x.treeAccesses p fuel true t) := by
-  refine EachAccess.treeAccesses p ⟨fun _ plain some_ => absurd plain some_, fun at_ u q d plain some_ => .inl ?_,
+  refine EachAccess.treeAccesses p ⟨fun _ plain _ some_ => absurd plain some_, fun at_ u q d plain some_ => .inl ?_,
     fun _ _ _ i g y _ _ _ => .inr ⟨i, g, y, rfl⟩⟩ fuel true t
   show (x.access at_ u q).use.accumulates = false
   have some_ : (x.access at_ u q).use.cell? ≠ none := some_

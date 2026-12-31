@@ -1,0 +1,104 @@
+fn turn(rows: &Array<Slots<u64, 8>, 4>, i: u64, add: Bool) -> result: unit writes(rows) contract {
+  requires i < rows^.len;
+  requires rows^[i].len == 1_u64;
+} {
+  if add {
+    place_back(window: &rows^[i], value: 0_u64);
+    let after = rows^[i].len;
+  } else {
+    let before = rows^[i].len;
+  }
+  invariant bound: rows^[i].len <= 2_u64;
+  return unit;
+}
+---
+fn turn(rows: &[Slots<u64, 8>], i: u64, add: Bool) -> result: unit writes(rows) contract {
+  requires i < rows^.len;
+  requires rows^[i].len == 1_u64;
+} {
+  if add {
+    place_back(window: &rows^[i], value: 0_u64);
+    let after = rows^[i].len;
+  } else {
+    let before = rows^[i].len;
+  }
+  invariant bound: rows^[i].len <= 2_u64;
+  return unit;
+}
+---
+fn turn(rows: &[Slots<u64, 8>], i: u64, add: Bool) -> result: unit writes(rows) contract {
+  requires i < rows^.len;
+  requires rows^[i].len == 1_u64;
+} {
+  let row = &rows^[i];
+  if add {
+    place_back(window: row, value: 0_u64);
+    let after = row^.len;
+  } else {
+    let before = row^.len;
+  }
+  invariant bound: row^.len <= 2_u64;
+  return unit;
+}
+---
+fn turn(rows: &Array<Slots<u64, 8>, 4>, i: u64, add: Bool) -> result: unit writes(rows) contract {
+  requires i < rows^.len;
+  requires rows^[i].len == 1_u64;
+} {
+  let picked = if add {
+    give &rows^[i];
+  } else {
+    give &rows^[0_u64];
+  }
+  if add {
+    place_back(window: picked, value: 0_u64);
+    let after = rows^[i].len;
+  } else {
+    let before = rows^[i].len;
+  }
+  invariant bound: rows^[i].len <= 2_u64;
+  return unit;
+}
+---
+fn turn(rows: &Array<Slots<u64, 8>, 4>, i: u64, add: Bool) -> result: unit writes(rows) contract {
+  requires i < rows^.len;
+  requires rows^[i].len == 1_u64;
+} {
+  if add {
+    place_back(window: &rows^[i], value: 0_u64);
+    let j = i;
+    let after = rows^[j].len;
+  } else {
+    let before = rows^[i].len;
+  }
+  invariant bound: rows^[i].len <= 2_u64;
+  return unit;
+}
+---
+fn turn(rows: &Array<Slots<u64, 8>, 4>, i: u64, add: Bool) -> result: unit writes(rows) contract {
+  requires i < rows^.len;
+  requires rows^[i].len == 1_u64;
+} {
+  if add {
+    place_back(window: &rows^[i], value: 0_u64);
+  } else {
+    let before = rows^[i].len;
+  }
+  invariant bound: rows^[i].len <= 2_u64;
+  return unit;
+}
+---
+fn turn(rows: &[Slots<u64, 8>], i: u64, add: Bool) -> result: unit writes(rows) contract {
+  requires rows^.len == 2_u64;
+  requires i < rows^.len;
+  requires rows^[i].len == 1_u64;
+} {
+  if add {
+    place_back(window: &rows^[i], value: 0_u64);
+    let after = rows^[i].len;
+  } else {
+    let before = rows^[i].len;
+  }
+  invariant bound: rows^.len <= 2_u64;
+  return unit;
+}
