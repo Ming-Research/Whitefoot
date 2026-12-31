@@ -182,9 +182,11 @@ fast_part = part_steps(fast, 'proof-part', 'proof-start')
 before = ['Take the scripts of the exchange', "Measure this machine's speed",
           'Divide the build and exchange products with the other machines', 'Restore the kept Lake build directory',
           'Wait for the division', "Put the exchange in Lean's place", "Build this machine's modules"]
+# The time a part may take, `minutes`, differs too: each workflow's is compared
+# with its own stage below.
 def told(step):
     lines = [line for line in step if line.strip() and not line.strip().startswith('#')]
-    return [line for line in lines if not re.match(r' +(if: .*hashFiles|WHITEFOOT_PROOF_BUILD_TIMEOUT:|id: division)', line)]
+    return [line for line in lines if not re.match(r' +(if: .*hashFiles|WHITEFOOT_PROOF_BUILD_TIMEOUT:|id: division|minutes: [0-9]+$)', line)]
 for name, steps in (('proof', proof_part), ('fast', fast_part)):
     if [step for step in sorted(steps, key=lambda one: steps[one][0]) if step in before] != before:
         raise SystemExit(f'{name}: a machine of a divided build does not run {before} in this order')
