@@ -24,7 +24,7 @@ namespace Kernel
 namespace BoundRecords
 
 open BoundHolders ReferenceNames
-open FrameSteps (Quiet Passed bound_or_old)
+open FrameSteps (Quiet bound_or_old)
 open Creation (appendEvents append_nil append_cons last_push)
 
 /-- The trace records a binding of `x` in activation `a`. -/
@@ -196,17 +196,18 @@ theorem entered {now : Prop} {N : Machine P} (reach : R.ReachedOver now K N) {g 
     rw [last]
     rfl
 
-private theorem passed_refs {t : History} {a : ActId} {args : List (String × Held)} (passed : Passed t a args) :
+private theorem passed_refs {t : History} {a : ActId} {args : List (String × Held)}
+    (passed : FrameSteps.Passed t a args) :
     ∀ x i ts support, lastBind t (.binding a x) = some (i, ts, support) →
       ∃ v, (x, v) ∈ args ∧ v.targets.isSome = true := by
   intro x i ts support last
   obtain ⟨v, mem, targets, _⟩ := passed x i ts support last
   exact ⟨v, mem, by rw [targets]; rfl⟩
 
-private theorem call_records {now : Prop} {entry n : P} {args : List (String × Held)} {dests : List Place} {N : Machine P}
+theorem call_records {now : Prop} {entry n : P} {args : List (String × Held)} {dests : List Place} {N : Machine P}
     {act : ActId} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.call entry args dests n)) (after : R.ReachedOver now K N)
-    (store : N.store = bindArgs u act args) (passed : Passed N.trace act args) {g : Frame P}
+    (store : N.store = bindArgs u act args) (passed : FrameSteps.Passed N.trace act args) {g : Frame P}
     (point : g.point = entry) (own : g.act = act) : RecordsAt R N.trace g := by
   subst point own
   obtain ⟨callee, cb, body, at_, _, distinct, pairs⟩ := call_entries reach.1 run res
@@ -220,11 +221,11 @@ private theorem call_records {now : Prop} {entry n : P} {args : List (String × 
   obtain ⟨rfl, ref⟩ := Held.sameRef_eq same
   exact ⟨_, mem, ref⟩
 
-private theorem tail_records {now : Prop} {entry : P} {args : List (String × Held)}
+theorem tail_records {now : Prop} {entry : P} {args : List (String × Held)}
     {rel : List (Place × (Owned → List ObjId))} {N : Machine P}
     {act : ActId} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es (.tail entry args rel)) (after : R.ReachedOver now K N)
-    (store : N.store = bindArgs u act args) (passed : Passed N.trace act args) {g : Frame P}
+    (store : N.store = bindArgs u act args) (passed : FrameSteps.Passed N.trace act args) {g : Frame P}
     (point : g.point = entry) (own : g.act = act) : RecordsAt R N.trace g := by
   subst point own
   obtain ⟨callee, cb, body, at_, _, distinct, pairs⟩ := tail_entries reach.1 run res
@@ -257,15 +258,15 @@ private theorem start_own {entry n : P} {args : List (String × Held)} {dest : O
   | none => simp [found] at typed
   | some cb =>
     simp only [found, Bool.and_eq_true] at typed
-    refine ⟨callee, cb, point, rfl, fun x t par => ?_⟩
+    refine ⟨callee, cb, point, found, fun x t par => ?_⟩
     have own : BindMode.ref = .own := beq_iff_eq.mp (List.all_eq_true.mp typed.1.2 _ par)
     cases own
 
-private theorem start_records {now : Prop} {entry n : P} {args : List (String × Held)} {dest : Option Place}
+theorem start_records {now : Prop} {entry n : P} {args : List (String × Held)} {dest : Option Place}
     {walk : Option (Owned → List ObjId)} {callers : List (Frame P)} {N : Machine P} {act : ActId}
     (reach : R.ReachedWith K m) (run : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok u es (.start entry args dest n walk)) (after : R.ReachedOver now K N)
-    (passed : Passed N.trace act args) {g : Frame P} (point : g.point = entry) (own : g.act = act) :
+    (passed : FrameSteps.Passed N.trace act args) {g : Frame P} (point : g.point = entry) (own : g.act = act) :
     RecordsAt R N.trace g := by
   subst point own
   have owned := (StateHeld.row_leaves atomicStackHolds reach run stack res).starts _ _ _ _ _ rfl
@@ -283,7 +284,7 @@ private theorem start_records {now : Prop} {entry n : P} {args : List (String ×
     obtain ⟨t, par⟩ := bound_entry (Realized.ins_of_stateAt body ha) held
     exact (none_ x t par).elim
 
-private theorem initial_records {now : Prop} (reach : R.ReachedOver now K (Machine.start R.code)) :
+theorem initial_records {now : Prop} (reach : R.ReachedOver now K (Machine.start R.code)) :
     RecordsAt R (Machine.start R.code : Machine P).trace
       { point := Code.entry R.code, act := (Code.entryStart (P := P) R.code).act, origin := [] } := by
   have at_ : R.nodeOf (Code.entry R.code) = some (0, 0) := reach.1.2.2.2.2.2.2.2.2.2.1
