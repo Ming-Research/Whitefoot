@@ -534,7 +534,7 @@ end Rows
 
 section Entries
 
-variable {P : Type} [BEq P] [PointReading P] {joinOf : P → Option String} {preds : P → List P}
+variable {P : Type} [BEq P] [PointReading P] {joinOf : JoinMap P} {preds : P → List P}
   {opens : P → List (String × String)} {m : Machine P} {s : StrandId} {act : ActId}
 
 private theorem into_entry : ∀ (as : List (StepArrival P)) (w : ArrivalState P) {r : ArrivalRecord P},

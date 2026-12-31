@@ -66,7 +66,7 @@ class Run {
       fs.copyFileSync(sources, path.join(own, 'proof-sources.pl'));
       if (speeds[one] !== null) fs.writeFileSync(path.join(own, 'speed'), `${speeds[one]}\n`);
       await new Promise((done) => setTimeout(done, starts[one] ?? 0));
-      await exchange(own, this.client((name) => upload(one, name), download, () => list(one)), { pieceEvery: 100, decideAfter, callLimit: 500, lookEvery: 50 });
+      await exchange(own, this.client((name) => upload(one, name), download, () => list(one)), 95, { pieceEvery: 100, decideAfter, callLimit: 500, lookEvery: 50 });
     });
     const divided = () => machines.every((one) => fs.existsSync(path.join(place(one), 'plan')));
     const late = Date.now() + Math.min(until, 30000);
@@ -205,7 +205,7 @@ fs.writeFileSync(at('machine'), '0');
 fs.mkdirSync(at('out/00000'), { recursive: true });
 fs.writeFileSync(at('out/00000/status'), '0');
 process.env.GITHUB_RUN_ATTEMPT = '2';
-const running = exchange(directory, client, { pieceEvery: 100 });
+const running = exchange(directory, client, 95, { pieceEvery: 100 });
 // The first look finds the division, the second counts, the third takes, and the
 // fourth comes after that.
 const late = Date.now() + 30000;
@@ -224,29 +224,59 @@ assert.deepEqual(gave, ['piece 00000', 'end'], 'what was given after failed uplo
 
 // A machine that makes 470 modules for others at even steps and gives a piece
 // when it has one and the pause is over. Its room lasts to the end of a build that
-// takes up to three times the estimate, within the 95 minutes a part may take.
-for (const room of [79, 118, 158]) {
-  for (const estimate of [300, 1000, 3000]) {
-    for (const slowness of [1, 2, 3]) {
-      const build = estimate * slowness;
-      let count = 0;
-      let last = 0;
-      let given = 0;
-      let longest = 0;
-      for (let time = 0; time <= Math.min(build, 5700); time += 0.5) {
-        const made = Math.floor((470 * time) / build);
-        const wait = pause({ elapsed: 1000 * time, estimate: 1000 * estimate, done: made / 470, remaining: 470 - made, left: room - count }, 5000);
-        if (made === given || 1000 * (time - last) < wait) continue;
-        longest = Math.max(longest, wait);
-        given = made;
-        last = time;
-        count++;
+// takes up to three times the estimate, within the time a part may take, 95
+// minutes in proof.yml and 155 in fast.yml.
+for (const [minutes, rooms] of [[95, [79, 118, 158]], [155, [3, 6, 8].map((all) => Math.floor(950 / all))]]) {
+  const lasts = 60 * minutes;
+  for (const room of rooms) {
+    for (const estimate of [300, 1000, 3000]) {
+      for (const slowness of [1, 2, 3]) {
+        const build = estimate * slowness;
+        let count = 0;
+        let last = 0;
+        let given = 0;
+        let longest = 0;
+        for (let time = 0; time <= Math.min(build, lasts); time += 0.5) {
+          const made = Math.floor((470 * time) / build);
+          const wait = pause({ elapsed: 1000 * time, estimate: 1000 * estimate, done: made / 470, remaining: 470 - made, left: room - count, lasts: 1000 * lasts }, 5000);
+          if (made === given || 1000 * (time - last) < wait) continue;
+          longest = Math.max(longest, wait);
+          given = made;
+          last = time;
+          count++;
+        }
+        const what = `a machine with room for ${room} and an estimate of ${estimate} s that takes ${build} s of ${minutes} minutes`;
+        assert.ok(count < room, `${what} gave ${count} pieces`);
+        // The last pieces are kept for pauses of 200 s until the part's time is over.
+        const most = (room - 12) * 60 >= Math.min(build, lasts) ? 60000 : 200000;
+        assert.ok(longest <= most, `${what} paused ${longest} ms`);
+        if (room === 118 && build === 1000) assert.ok(longest <= 20000, `${what} paused ${longest} ms`);
       }
-      const what = `a machine with room for ${room} and an estimate of ${estimate} s that takes ${build} s`;
-      assert.ok(count < room, `${what} gave ${count} pieces`);
-      const most = (room - 8) * 60 >= Math.min(build, 5700) ? 60000 : 200000;
-      assert.ok(longest <= most, `${what} paused ${longest} ms`);
-      if (room === 118 && build === 1000) assert.ok(longest <= 20000, `${what} paused ${longest} ms`);
     }
   }
 }
+
+// The bundle that the workflows run hands the minutes to the process it leaves
+// behind. That process has no service to reach here, so no division comes to it.
+const bundle = fileURLToPath(new URL('dist/index.js', import.meta.url));
+const left = at('bundle');
+fs.mkdirSync(left);
+fs.writeFileSync(path.join(left, 'base'), base);
+fs.writeFileSync(path.join(left, 'machine'), '0');
+const start = (minutes) => spawnSync(process.execPath, [bundle],
+  { env: { PATH: process.env.PATH, GITHUB_RUN_ATTEMPT: '1', INPUT_DIRECTORY: left, ...minutes }, encoding: 'utf8' });
+for (const minutes of [{}, ...['', '0', '-5', '1.5', 'long'].map((one) => ({ INPUT_MINUTES: one }))]) {
+  const refused = start(minutes);
+  assert.notEqual(refused.status, 0, `the bundle took ${JSON.stringify(minutes)}`);
+  assert.match(refused.stderr, /not a positive whole number/);
+}
+assert.ok(!fs.existsSync(path.join(left, 'exchange.log')), 'a refused start left a process');
+const begun = start({ INPUT_MINUTES: '155' });
+assert.equal(begun.status, 0, begun.stderr);
+const log = () => fs.readFileSync(path.join(left, 'exchange.log'), 'utf8');
+const until = Date.now() + 30000;
+while (!log().includes('minutes') && Date.now() < until) await new Promise((done) => setTimeout(done, 50));
+fs.writeFileSync(path.join(left, 'end'), '');
+while (!fs.existsSync(path.join(left, 'ended')) && Date.now() < until) await new Promise((done) => setTimeout(done, 50));
+assert.match(log(), /: a part may take 155 minutes$/m, `the process of the bundle said: ${log()}`);
+assert.ok(fs.existsSync(path.join(left, 'ended')), 'the process of the bundle did not end');

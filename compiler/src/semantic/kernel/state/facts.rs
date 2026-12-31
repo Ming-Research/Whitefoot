@@ -21,8 +21,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use super::super::number::Num;
 use super::super::derive::{self, search::Work};
+use super::super::number::Num;
 use super::super::relation::{Atom, RangeClause, Read, Relation, Root, Version};
 use super::conditions::{Alternative, ConditionId, Conditions};
 use super::fact_chain::FactChain;
@@ -47,7 +47,11 @@ pub(crate) enum ClauseRoot {
     /// names, as it stands at `at`: each read of the clause below the
     /// parameter is a read of that place, so it is compared with a write
     /// there at its own path [OWN-7].
-    Argument { call: Point, position: usize, at: Point },
+    Argument {
+        call: Point,
+        position: usize,
+        at: Point,
+    },
 }
 
 impl ClauseRoot {
@@ -89,7 +93,10 @@ pub(crate) enum Fact {
     Relation(Relation<ValueId>),
     /// `fact`, which is under no condition of a join itself, holds where the
     /// joins passed were reached as `condition` says.
-    Guarded { condition: ConditionId, fact: Arc<Fact> },
+    Guarded {
+        condition: ConditionId,
+        fact: Arc<Fact>,
+    },
     /// `fact` holds where `guard` holds: a result fact after "when G:"
     /// [OP-17], a routed postcondition where its result holds its variant
     /// [CALL-6], the bound of a measure a relation reads below a payload
@@ -141,7 +148,10 @@ pub(crate) enum ClauseName {
     /// type declares it over the binder, held of the part the clause's roots
     /// give at `part`, whose `k`-th subscript is the clause's bound variable
     /// `k`.
-    Carried { declared: Arc<RangeClause<Read>>, part: Read },
+    Carried {
+        declared: Arc<RangeClause<Read>>,
+        part: Read,
+    },
 }
 
 /// A point where the facts of other points replace those the code before it
@@ -194,7 +204,10 @@ impl Fact {
                 .chain(&then.terms)
                 .map(|(value, _, _)| *value)
                 .collect(),
-            Self::Clause { roots, .. } => roots.iter().filter_map(|(_, _, root)| root.value()).collect(),
+            Self::Clause { roots, .. } => roots
+                .iter()
+                .filter_map(|(_, _, root)| root.value())
+                .collect(),
             Self::Instance(instance) => instance.named(),
         }
     }
@@ -239,7 +252,9 @@ pub(crate) fn relation_keys<K: Clone>(relation: &Relation<K>, keys: &mut Vec<K>)
                 relation_keys(side, keys);
             }
         }
-        Relation::Atom(Atom::Compare(atom)) => keys.extend(atom.terms().iter().map(|(key, _)| key.clone())),
+        Relation::Atom(Atom::Compare(atom)) => {
+            keys.extend(atom.terms().iter().map(|(key, _)| key.clone()))
+        }
         Relation::Atom(Atom::Domain(atom)) => {
             for operand in &atom.operands {
                 keys.extend(operand.terms.iter().map(|(key, _)| key.clone()));
@@ -266,17 +281,32 @@ enum Joined<'a> {
 /// become one, under the arms that hold each. What the remaining arms
 /// continue in common they all hold, so only what each added after it is
 /// joined.
-fn join(block: usize, arms: &[FactChain], left_out: &[usize], conditions: &RefCell<Conditions>) -> Result<FactChain, StateFailure> {
+fn join(
+    block: usize,
+    arms: &[FactChain],
+    left_out: &[usize],
+    conditions: &RefCell<Conditions>,
+) -> Result<FactChain, StateFailure> {
     let join = block_id(block)?;
-    let remaining = (0..arms.len()).filter(|arm| !left_out.contains(arm)).collect::<Vec<_>>();
+    let remaining = (0..arms.len())
+        .filter(|arm| !left_out.contains(arm))
+        .collect::<Vec<_>>();
     let Some(first) = remaining.first() else {
         return Ok(FactChain::default());
     };
-    let shared = remaining.iter().fold(arms[*first].clone(), |shared, arm| shared.common(&arms[*arm]));
-    let added = remaining.iter().map(|arm| arms[*arm].since(&shared)).collect::<Vec<_>>();
+    let shared = remaining.iter().fold(arms[*first].clone(), |shared, arm| {
+        shared.common(&arms[*arm])
+    });
+    let added = remaining
+        .iter()
+        .map(|arm| arms[*arm].since(&shared))
+        .collect::<Vec<_>>();
     #[cfg(test)]
     counted::add([added.iter().map(Vec::len).sum(), 0, 0]);
-    let held = added.iter().map(|facts| facts.iter().copied().collect::<HashSet<_>>()).collect::<Vec<_>>();
+    let held = added
+        .iter()
+        .map(|facts| facts.iter().copied().collect::<HashSet<_>>())
+        .collect::<Vec<_>>();
     let mut seen = HashSet::new();
     let mut joined = Vec::new();
     // Where among `joined` the entry of each fact under this join is.
@@ -285,7 +315,12 @@ fn join(block: usize, arms: &[FactChain], left_out: &[usize], conditions: &RefCe
         if !seen.insert(entry) {
             continue;
         }
-        let holding = remaining.iter().zip(&held).filter(|(_, held)| held.contains(entry)).map(|(arm, _)| *arm).collect::<Vec<_>>();
+        let holding = remaining
+            .iter()
+            .zip(&held)
+            .filter(|(_, held)| held.contains(entry))
+            .map(|(arm, _)| *arm)
+            .collect::<Vec<_>>();
         if holding.len() == remaining.len() {
             joined.push(Joined::Kept(entry));
             continue;
@@ -368,15 +403,25 @@ struct Within {
 
 impl Within {
     /// `base` with those of the block's `added` facts at `places`, in order.
-    fn at(&mut self, base: FactChain, added: &[(usize, Arc<Fact>)], places: Vec<usize>) -> FactChain {
+    fn at(
+        &mut self,
+        base: FactChain,
+        added: &[(usize, Arc<Fact>)],
+        places: Vec<usize>,
+    ) -> FactChain {
         if !self.base.is(&base) {
-            *self = Self { base, ..Self::default() };
+            *self = Self {
+                base,
+                ..Self::default()
+            };
         }
         let (Some(first), Some(last)) = (places.first().copied(), places.last().copied()) else {
             return self.base.clone();
         };
         let take = |from: &FactChain, places: &mut dyn Iterator<Item = usize>| {
-            let facts = places.map(|place| Arc::clone(&added[place].1)).collect::<Vec<_>>();
+            let facts = places
+                .map(|place| Arc::clone(&added[place].1))
+                .collect::<Vec<_>>();
             #[cfg(test)]
             counted::add([0, facts.len(), 0]);
             from.with(facts)
@@ -393,7 +438,8 @@ impl Within {
         }
         let end = last + 1;
         let known = self.runs.range((first, first)..=(first, end)).next_back();
-        let (from, facts) = known.map_or((first, &self.base), |((_, known), facts)| (*known, facts));
+        let (from, facts) =
+            known.map_or((first, &self.base), |((_, known), facts)| (*known, facts));
         if from == end {
             return facts.clone();
         }
@@ -420,10 +466,12 @@ impl State<'_> {
 
     /// The facts that hold before instruction `point.index` of its block.
     pub(crate) fn facts_at(&mut self, point: Point) -> Result<FactChain, StateFailure> {
-        let applied = self
-            .bridges
-            .get(point.block.index())
-            .map_or(0, |bridges| bridges.iter().filter(|bridge| bridge.index <= point.index).count());
+        let applied = self.bridges.get(point.block.index()).map_or(0, |bridges| {
+            bridges
+                .iter()
+                .filter(|bridge| bridge.index <= point.index)
+                .count()
+        });
         self.flowing(point, applied)
     }
 
@@ -439,19 +487,34 @@ impl State<'_> {
             (Some((number, _)), _) => self.bridged(point.block, number)?,
             (None, Some(position)) => {
                 self.facts_through(position)?;
-                self.cache.entries.get(position).cloned().unwrap_or_default()
+                self.cache
+                    .entries
+                    .get(position)
+                    .cloned()
+                    .unwrap_or_default()
             }
             (None, None) => FactChain::default(),
         };
         let Some(added) = self.added.get(block) else {
             return Ok(base);
         };
-        let here = |index: usize| index <= point.index && bridge.is_none_or(|(_, from)| index > from);
-        let places = added.iter().enumerate().filter(|(_, (index, _))| here(*index)).map(|(place, _)| place).collect::<Vec<_>>();
+        let here =
+            |index: usize| index <= point.index && bridge.is_none_or(|(_, from)| index > from);
+        let places = added
+            .iter()
+            .enumerate()
+            .filter(|(_, (index, _))| here(*index))
+            .map(|(place, _)| place)
+            .collect::<Vec<_>>();
         if places.is_empty() {
             return Ok(base);
         }
-        Ok(self.cache.within.entry((block, applied)).or_default().at(base, added, places))
+        Ok(self
+            .cache
+            .within
+            .entry((block, applied))
+            .or_default()
+            .at(base, added, places))
     }
 
     /// How often what holds at a point may have changed: a fact added, or
@@ -479,14 +542,20 @@ impl State<'_> {
                     let applied = bridges
                         .iter()
                         .position(|bridge| bridge.number == number)
-                        .ok_or_else(|| StateFailure(format!("block {} has no bridge {number}", block.0)))?;
+                        .ok_or_else(|| {
+                            StateFailure(format!("block {} has no bridge {number}", block.0))
+                        })?;
                     let index = bridges[applied].index;
                     self.flowing(Point { block, index }, applied)?
                 }
             };
             facts = Some(match facts {
                 Some(facts) => {
-                    let more = given.since(&facts.common(&given)).into_iter().cloned().collect::<Vec<_>>();
+                    let more = given
+                        .since(&facts.common(&given))
+                        .into_iter()
+                        .cloned()
+                        .collect::<Vec<_>>();
                     facts.with(more)
                 }
                 None => given,
@@ -522,7 +591,8 @@ impl State<'_> {
     pub(crate) fn resume(&mut self, start: Point, begins: Point, blocks: &HashSet<usize>) {
         self.revision += 1;
         let form = self.form;
-        let storage = |root: IrRootId| matches!(form.analysis.roots[root.index()].key, IrRootKey::Storage(_));
+        let storage =
+            |root: IrRootId| matches!(form.analysis.roots[root.index()].key, IrRootKey::Storage(_));
         self.graph.resume(form, (start, begins), blocks, storage);
     }
 
@@ -533,11 +603,24 @@ impl State<'_> {
     pub(crate) fn rejoin(&mut self, members: &[(IrBlockId, usize)], after: Point) {
         self.revision += 1;
         let number = self.bridges.iter().map(Vec::len).sum();
-        let mut from = members.iter().map(|(block, number)| Source::Before(*block, *number)).collect::<Vec<_>>();
+        let mut from = members
+            .iter()
+            .map(|(block, number)| Source::Before(*block, *number))
+            .collect::<Vec<_>>();
         from.push(Source::Before(after.block, number));
         let bridges = &mut self.bridges[after.block.index()];
-        let place = bridges.iter().take_while(|bridge| bridge.index < after.index).count();
-        bridges.insert(place, Bridge { number, index: after.index, from });
+        let place = bridges
+            .iter()
+            .take_while(|bridge| bridge.index < after.index)
+            .count();
+        bridges.insert(
+            place,
+            Bridge {
+                number,
+                index: after.index,
+                from,
+            },
+        );
     }
 
     /// Forms entry facts from here on only of `blocks`, those a walk goes
@@ -548,7 +631,9 @@ impl State<'_> {
         let formed = self.cache.entries.len();
         let anew = known.and_then(|known| {
             let within = self.formed_within.as_ref()?;
-            self.graph.order[..formed].iter().position(|block| within.contains(block) && !known.contains(block))
+            self.graph.order[..formed]
+                .iter()
+                .position(|block| within.contains(block) && !known.contains(block))
         });
         if let Some(position) = anew {
             self.cache.entries.truncate(position);
@@ -566,7 +651,9 @@ impl State<'_> {
                 continue;
             };
             for bridge in bridges {
-                if rank > position || (rank == position && index.is_none_or(|index| bridge.index >= index)) {
+                if rank > position
+                    || (rank == position && index.is_none_or(|index| bridge.index >= index))
+                {
                     self.cache.bridged.remove(&bridge.number);
                 }
             }
@@ -605,9 +692,14 @@ impl State<'_> {
     /// through that arm alone, and a join guards it by the other arms.
     pub(crate) fn add_on_edge(&mut self, edge: EdgeId, fact: Fact) -> Result<(), StateFailure> {
         let target = super::graph::Graph::edge_target(self.form, edge.from.index(), edge.slot)
-            .ok_or_else(|| StateFailure(format!("block {} has no edge {}", edge.from.0, edge.slot)))?;
+            .ok_or_else(|| {
+                StateFailure(format!("block {} has no edge {}", edge.from.0, edge.slot))
+            })?;
         self.revision += 1;
-        self.edge_added.entry(edge).or_default().push(Arc::new(fact));
+        self.edge_added
+            .entry(edge)
+            .or_default()
+            .push(Arc::new(fact));
         if let Some(position) = self.graph.rank(target) {
             self.cache.entries.truncate(position);
             self.unbridge(position, None);
@@ -619,29 +711,41 @@ impl State<'_> {
     /// selection a match edge makes and each fact a source added on it.
     pub(crate) fn edge_facts(&mut self, edge: EdgeId) -> Result<Vec<Fact>, StateFailure> {
         let target = super::graph::Graph::edge_target(self.form, edge.from.index(), edge.slot)
-            .ok_or_else(|| StateFailure(format!("block {} has no edge {}", edge.from.0, edge.slot)))?;
+            .ok_or_else(|| {
+                StateFailure(format!("block {} has no edge {}", edge.from.0, edge.slot))
+            })?;
         let mut facts = Vec::new();
         let selects = self
             .graph
             .incoming
             .get(target)
             .and_then(|incoming| {
-                incoming
-                    .iter()
-                    .find(|candidate| candidate.from == edge.from.index() && candidate.slot == edge.slot)
+                incoming.iter().find(|candidate| {
+                    candidate.from == edge.from.index() && candidate.slot == edge.slot
+                })
             })
             .and_then(|candidate| candidate.selects.clone());
         if let Some((scrutinee, selected)) = selects {
             facts.extend(self.selection(scrutinee, selected)?);
         }
-        facts.extend(self.edge_added.get(&edge).into_iter().flatten().map(|fact| fact.as_ref().clone()));
+        facts.extend(
+            self.edge_added
+                .get(&edge)
+                .into_iter()
+                .flatten()
+                .map(|fact| fact.as_ref().clone()),
+        );
         Ok(facts)
     }
 
     /// The selection a match edge makes of its scrutinee; none of a `Bool`
     /// where the fact sources publish, which add what the edge states of it
     /// [STATE-2].
-    fn selection(&mut self, scrutinee: IrValueId, selected: Selected) -> Result<Option<Fact>, StateFailure> {
+    fn selection(
+        &mut self,
+        scrutinee: IrValueId,
+        selected: Selected,
+    ) -> Result<Option<Fact>, StateFailure> {
         let value = self.class(scrutinee)?;
         let published = self.sourced && self.type_of(value) == Some(CheckedType::Bool);
         Ok((!published).then_some(Fact::Selection { value, selected }))
@@ -649,7 +753,10 @@ impl State<'_> {
 
     /// How many block entries the state has formed, counting each forming
     /// again.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the corpus recording counts block entries formed"))]
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the corpus recording counts block entries formed")
+    )]
     pub(crate) const fn entry_builds(&self) -> usize {
         self.cache.builds
     }
@@ -660,7 +767,13 @@ impl State<'_> {
     }
 
     /// The facts at the start of every reachable block, by block.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the state's validation, which only tests run, reads every block's entry facts"))]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the state's validation, which only tests run, reads every block's entry facts"
+        )
+    )]
     pub(super) fn entry_facts(&mut self) -> Result<Vec<FactChain>, StateFailure> {
         self.facts_through(usize::MAX)?;
         let mut entries = vec![FactChain::default(); self.form.blocks.len()];
@@ -673,10 +786,15 @@ impl State<'_> {
     /// Forms the facts at the start of each block in reverse postorder,
     /// through the block at `last`.
     fn facts_through(&mut self, last: usize) -> Result<(), StateFailure> {
-        while self.cache.entries.len() <= last && self.cache.entries.len() < self.graph.order.len() {
+        while self.cache.entries.len() <= last && self.cache.entries.len() < self.graph.order.len()
+        {
             let position = self.cache.entries.len();
             let block = self.graph.order[position];
-            if self.formed_within.as_ref().is_some_and(|within| !within.contains(&block)) {
+            if self
+                .formed_within
+                .as_ref()
+                .is_some_and(|within| !within.contains(&block))
+            {
                 self.cache.entries.push(FactChain::default());
                 continue;
             }
@@ -703,7 +821,12 @@ impl State<'_> {
                         join(block, &arms, &[], &self.conditions)?
                     } else {
                         self.leave_out(block, &arms)?;
-                        let here = join(block, &arms, self.left_out(block_id(block)?), &self.conditions)?;
+                        let here = join(
+                            block,
+                            &arms,
+                            self.left_out(block_id(block)?),
+                            &self.conditions,
+                        )?;
                         here.with(self.bounds_of(block, arms)?)
                     }
                 }
@@ -726,17 +849,28 @@ impl State<'_> {
     /// Finds the arms the join at `block` leaves out, given the facts each
     /// ends with [STATE-4], asked again only where those changed.
     fn leave_out(&mut self, block: usize, arms: &[FactChain]) -> Result<(), StateFailure> {
-        if self.cache.bounds.get(&block).is_some_and(|computed| computed.inputs == arms)
-            || self.contradicted.as_ref().is_some_and(|known| !known.joins.contains(&block))
+        if self
+            .cache
+            .bounds
+            .get(&block)
+            .is_some_and(|computed| computed.inputs == arms)
+            || self
+                .contradicted
+                .as_ref()
+                .is_some_and(|known| !known.joins.contains(&block))
         {
             return Ok(());
         }
-        let (contradictory, work) = derive::join::contradictory_inputs(self, block_id(block)?, arms)?;
+        let (contradictory, work) =
+            derive::join::contradictory_inputs(self, block_id(block)?, arms)?;
         self.cache.work = derive::add(self.cache.work, work);
         #[cfg(test)]
         if self.selected.contains(&block) {
             let known = self.left_out.get(&block).map_or(&[][..], Vec::as_slice);
-            self.left_out_late += contradictory.iter().filter(|arm| !known.contains(arm)).count();
+            self.left_out_late += contradictory
+                .iter()
+                .filter(|arm| !known.contains(arm))
+                .count();
         }
         if !contradictory.is_empty() {
             self.left_out.insert(block, contradictory);
@@ -747,7 +881,11 @@ impl State<'_> {
     /// The bounds the join at `block` records [STATE-4], computed again only
     /// where its inputs' facts or the carried forms it read changed; the
     /// forms it carries replace those it carried before.
-    fn bounds_of(&mut self, block: usize, arms: Vec<FactChain>) -> Result<Vec<Arc<Fact>>, StateFailure> {
+    fn bounds_of(
+        &mut self,
+        block: usize,
+        arms: Vec<FactChain>,
+    ) -> Result<Vec<Arc<Fact>>, StateFailure> {
         let join = block_id(block)?;
         if let Some(computed) = self.cache.bounds.get(&block)
             && computed.inputs == arms
@@ -775,13 +913,19 @@ impl State<'_> {
     /// Makes `forms` the forms the join at `block` carries.
     fn carry(&mut self, block: usize, forms: Vec<Carried>) {
         if let Some(before) = self.cache.carried.remove(&block) {
-            for value in before.iter().flat_map(|form| form.form.iter().map(|(value, _)| *value)) {
+            for value in before
+                .iter()
+                .flat_map(|form| form.form.iter().map(|(value, _)| *value))
+            {
                 if let Some(joins) = self.cache.naming.get_mut(&value) {
                     joins.retain(|join| *join != block);
                 }
             }
         }
-        for value in forms.iter().flat_map(|form| form.form.iter().map(|(value, _)| *value)) {
+        for value in forms
+            .iter()
+            .flat_map(|form| form.form.iter().map(|(value, _)| *value))
+        {
             let joins = self.cache.naming.entry(value).or_default();
             if !joins.contains(&block) {
                 joins.push(block);
@@ -822,25 +966,43 @@ impl State<'_> {
     pub(crate) fn end(&self, block: IrBlockId) -> Point {
         Point {
             block,
-            index: self.form.blocks.get(block.index()).map_or(0, |body| body.instructions.len()),
+            index: self
+                .form
+                .blocks
+                .get(block.index())
+                .map_or(0, |body| body.instructions.len()),
         }
     }
 
     /// The values of the parameters of `block`: at a join, the values its
     /// inputs pass along their edges.
-    pub(crate) fn parameter_values(&mut self, block: IrBlockId) -> Result<Vec<ValueId>, StateFailure> {
+    pub(crate) fn parameter_values(
+        &mut self,
+        block: IrBlockId,
+    ) -> Result<Vec<ValueId>, StateFailure> {
         let parameters = self
             .form
             .blocks
             .get(block.index())
-            .map(|body| body.parameters.iter().map(|(value, _)| *value).collect::<Vec<_>>())
+            .map(|body| {
+                body.parameters
+                    .iter()
+                    .map(|(value, _)| *value)
+                    .collect::<Vec<_>>()
+            })
             .unwrap_or_default();
-        parameters.into_iter().map(|value| self.class(value)).collect()
+        parameters
+            .into_iter()
+            .map(|value| self.class(value))
+            .collect()
     }
 
     /// Each parameter of `block` that is a reference: the content of a
     /// reference variable, or a delivered value formed as one.
-    pub(crate) fn parameter_references(&mut self, block: IrBlockId) -> Result<Vec<Option<PassedReference>>, StateFailure> {
+    pub(crate) fn parameter_references(
+        &mut self,
+        block: IrBlockId,
+    ) -> Result<Vec<Option<PassedReference>>, StateFailure> {
         let form = self.form;
         let Some(body) = form.blocks.get(block.index()) else {
             return Ok(Vec::new());
@@ -850,12 +1012,22 @@ impl State<'_> {
         for ((value, _), role) in body.parameters.iter().zip(&body.parameter_roles) {
             references.push(match role.of {
                 IrParameterOf::Content(root) => {
-                    let holder = matches!(form.analysis.roots.get(root.index()).map(|root| root.key), Some(IrRootKey::Holder(_)));
-                    holder.then_some(PassedReference { value: *value, variable: Some(root) })
+                    let holder = matches!(
+                        form.analysis.roots.get(root.index()).map(|root| root.key),
+                        Some(IrRootKey::Holder(_))
+                    );
+                    holder.then_some(PassedReference {
+                        value: *value,
+                        variable: Some(root),
+                    })
                 }
-                IrParameterOf::Delivered => self
-                    .reference_named(*value, &mut found)?
-                    .map(|_| PassedReference { value: *value, variable: None }),
+                IrParameterOf::Delivered => {
+                    self.reference_named(*value, &mut found)?
+                        .map(|_| PassedReference {
+                            value: *value,
+                            variable: None,
+                        })
+                }
             });
         }
         Ok(references)
@@ -868,7 +1040,9 @@ impl State<'_> {
             .roots
             .iter()
             .enumerate()
-            .filter(|(_, root)| matches!(root.key, IrRootKey::Storage(CheckedPlaceRoot::Binding(_))))
+            .filter(|(_, root)| {
+                matches!(root.key, IrRootKey::Storage(CheckedPlaceRoot::Binding(_)))
+            })
             .filter_map(|(index, _)| u32::try_from(index).ok().map(IrRootId))
             .collect()
     }
@@ -877,7 +1051,9 @@ impl State<'_> {
     /// constant. A binding's number is its place among the declarations.
     pub(crate) fn root_binding(&self, root: IrRootId) -> Option<BindingId> {
         match self.form.analysis.roots.get(root.index())?.key {
-            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) | IrRootKey::Holder(binding) => Some(binding),
+            IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) | IrRootKey::Holder(binding) => {
+                Some(binding)
+            }
             IrRootKey::Storage(CheckedPlaceRoot::Constant(_)) => None,
         }
     }
@@ -895,7 +1071,11 @@ impl State<'_> {
         Ok(measures
             .iter()
             .copied()
-            .filter(|measure| self.types.step(named, &Step::Measure(*measure), |_| None).is_ok())
+            .filter(|measure| {
+                self.types
+                    .step(named, &Step::Measure(*measure), |_| None)
+                    .is_ok()
+            })
             .collect())
     }
 }
@@ -908,16 +1088,28 @@ fn chain_apart(held: Option<&FactChain>, copy: &FactChain) -> usize {
 
 /// [`chain_apart`] of facts in a list.
 #[cfg(test)]
-fn list_apart<'l>(held: impl IntoIterator<Item = &'l Arc<Fact>>, copy: impl IntoIterator<Item = &'l Arc<Fact>>) -> usize {
+fn list_apart<'l>(
+    held: impl IntoIterator<Item = &'l Arc<Fact>>,
+    copy: impl IntoIterator<Item = &'l Arc<Fact>>,
+) -> usize {
     let mut held = held.into_iter();
-    copy.into_iter().filter(|fact| !held.next().is_some_and(|held| Arc::ptr_eq(held, fact))).count()
+    copy.into_iter()
+        .filter(|fact| !held.next().is_some_and(|held| Arc::ptr_eq(held, fact)))
+        .count()
 }
 
 #[cfg(test)]
 impl Within {
     fn facts_apart(&self, copy: &Self) -> usize {
-        let runs = copy.runs.iter().map(|(run, facts)| chain_apart(self.runs.get(run), facts)).sum::<usize>();
-        let others = copy.apart.iter().map(|(_, facts)| chain_apart(self.apart.as_ref().map(|(_, facts)| facts), facts));
+        let runs = copy
+            .runs
+            .iter()
+            .map(|(run, facts)| chain_apart(self.runs.get(run), facts))
+            .sum::<usize>();
+        let others = copy
+            .apart
+            .iter()
+            .map(|(_, facts)| chain_apart(self.apart.as_ref().map(|(_, facts)| facts), facts));
         chain_apart(Some(&self.base), &copy.base) + runs + others.sum::<usize>()
     }
 }
@@ -925,15 +1117,30 @@ impl Within {
 #[cfg(test)]
 impl Cache {
     fn facts_apart(&self, copy: &Self) -> usize {
-        let entries = copy.entries.iter().enumerate().map(|(at, facts)| chain_apart(self.entries.get(at), facts));
-        let bridged = copy.bridged.iter().map(|(number, facts)| chain_apart(self.bridged.get(number), facts));
+        let entries = copy
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(at, facts)| chain_apart(self.entries.get(at), facts));
+        let bridged = copy
+            .bridged
+            .iter()
+            .map(|(number, facts)| chain_apart(self.bridged.get(number), facts));
         let none = Within::default();
-        let within = copy.within.iter().map(|(at, within)| self.within.get(at).unwrap_or(&none).facts_apart(within));
+        let within = copy
+            .within
+            .iter()
+            .map(|(at, within)| self.within.get(at).unwrap_or(&none).facts_apart(within));
         let joins = copy.bounds.iter().map(|(block, computed)| {
             let held = self.bounds.get(block);
             let inputs = computed.inputs.iter().enumerate();
-            let inputs = inputs.map(|(arm, facts)| chain_apart(held.and_then(|held| held.inputs.get(arm)), facts));
-            inputs.sum::<usize>() + list_apart(held.into_iter().flat_map(|held| &held.bounds), &computed.bounds)
+            let inputs = inputs
+                .map(|(arm, facts)| chain_apart(held.and_then(|held| held.inputs.get(arm)), facts));
+            inputs.sum::<usize>()
+                + list_apart(
+                    held.into_iter().flat_map(|held| &held.bounds),
+                    &computed.bounds,
+                )
         });
         entries.chain(bridged).chain(within).chain(joins).sum()
     }
@@ -947,11 +1154,14 @@ impl State<'_> {
         fn added(block: &[(usize, Arc<Fact>)]) -> impl Iterator<Item = &Arc<Fact>> {
             block.iter().map(|(_, fact)| fact)
         }
-        let blocks = self.added.iter().zip(&copy.added).map(|(held, facts)| list_apart(added(held), added(facts)));
-        let edges = copy
-            .edge_added
+        let blocks = self
+            .added
             .iter()
-            .map(|(edge, facts)| list_apart(self.edge_added.get(edge).into_iter().flatten(), facts));
+            .zip(&copy.added)
+            .map(|(held, facts)| list_apart(added(held), added(facts)));
+        let edges = copy.edge_added.iter().map(|(edge, facts)| {
+            list_apart(self.edge_added.get(edge).into_iter().flatten(), facts)
+        });
         let lists = blocks.chain(edges).sum::<usize>();
         let judged = chain_apart(Some(&self.judged.facts), &copy.judged.facts);
         counted::add([0, 0, self.cache.facts_apart(&copy.cache) + judged + lists]);

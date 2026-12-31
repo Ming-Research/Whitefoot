@@ -104,13 +104,12 @@ private theorem left_emptied (u : Store) (p : Place) (y : Owned) :
 
 /-- The store put required by the symbolic write exists whenever the
 machine's put does, and both leave the caller's readable roots alike. -/
-theorem store {s : StrandId} {holding : List ObjId} {callee : ActId} {u v t : Store}
+theorem store_on {Z : Root → Prop} {u v t : Store}
     {p : Place} {y : Owned} {empty : List Place} (vacant : empty = [] ∨ empty = [p])
-    (same : SameOn (KeptRoot s holding callee) v (u.emptied empty))
-    (reads : KeptRoot s holding callee p.root)
-    (put : (v.dropActivation callee).put p (some (.owned y)) = some t) :
-    ∃ w, u.put p (some (.owned y)) = some w ∧ SameOn (KeptRoot s holding callee) w t := by
-  have kept := drop_kept same
+    (kept : SameOn Z (u.emptied empty) v)
+    (reads : Z p.root)
+    (put : v.put p (some (.owned y)) = some t) :
+    ∃ w, u.put p (some (.owned y)) = some w ∧ SameOn Z w t := by
   rw [put_eq, kept.root p.root reads] at put
   have left : FormsProof.leftAt ((u.emptied empty).root? p.root) p.path (some (.owned y)) =
       FormsProof.leftAt (u.root? p.root) p.path (some (.owned y)) := by
@@ -131,6 +130,15 @@ theorem store {s : StrandId} {holding : List ObjId} {callee : ActId} {u v t : St
     obtain rfl := List.mem_singleton.mp hq
     exact ov_overlaps_of_root (Ne.symm eq)
   · rw [FrameStep.setRoot_acts, FrameStep.setRoot_acts, kept.act a x hx, emptied_acts]
+
+/-- A body return first drops the callee's activation. -/
+theorem store {s : StrandId} {holding : List ObjId} {callee : ActId} {u v t : Store}
+    {p : Place} {y : Owned} {empty : List Place} (vacant : empty = [] ∨ empty = [p])
+    (same : SameOn (KeptRoot s holding callee) v (u.emptied empty))
+    (reads : KeptRoot s holding callee p.root)
+    (put : (v.dropActivation callee).put p (some (.owned y)) = some t) :
+    ∃ w, u.put p (some (.owned y)) = some w ∧ SameOn (KeptRoot s holding callee) w t := by
+  exact store_on vacant (drop_kept same) reads put
 
 /-- A body call saves one destination for an update. Its return writes
 the packed value there, and the end of its activation is apart from

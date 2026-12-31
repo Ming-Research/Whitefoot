@@ -12,9 +12,8 @@ use std::time::{Duration, Instant};
 
 use whitefoot::{
     CompilationFailure, CompilerLimits, FragmentGranularity, HOST_LINK_LIBRARIES,
-    HOST_OPTIMIZATION_ARGUMENTS,
-    OverlapLowering, SourceInput, compile, compile_with_overlap, compile_with_permission_ledger,
-    split_module,
+    HOST_OPTIMIZATION_ARGUMENTS, OverlapLowering, SourceInput, compile, compile_with_overlap,
+    compile_with_permission_ledger, split_module,
 };
 
 use crate::support::{
@@ -238,7 +237,9 @@ fn a_checked_library_entry_stops_before_the_program_harness_links() {
     );
     assert!(failure.contains("repair: select a function"), "{failure}");
     assert_eq!(
-        std::fs::read_dir(&directory).expect("build directory").count(),
+        std::fs::read_dir(&directory)
+            .expect("build directory")
+            .count(),
         0
     );
     std::fs::remove_dir(&directory).expect("remove unused build directory");

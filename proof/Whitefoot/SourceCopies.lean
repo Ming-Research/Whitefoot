@@ -597,7 +597,7 @@ variable {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source} 
   {scope : List (String × String)} {fuel : Nat} {f : SourceFn}
 
 /-- What a call binds: its arguments, and once more each reference it passes. -/
-private theorem boundArgs_plain {refs : List String} {args : List (String × Held)} (h : ArgsPlain args) :
+theorem boundArgs_plain {refs : List String} {args : List (String × Held)} (h : ArgsPlain args) :
     ArgsPlain (boundArgs refs args) := by
   intro a ha
   rcases List.mem_append.mp ha with ha | ha
@@ -605,7 +605,7 @@ private theorem boundArgs_plain {refs : List String} {args : List (String × Hel
   · obtain ⟨b, hb, rfl⟩ := List.mem_map.mp ha
     exact ⟨SourceNames.entry _, (h b (List.mem_filter.mp hb).1).2⟩
 
-private theorem passArgs_plain : ∀ {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)},
+theorem passArgs_plain : ∀ {ps : List (String × PassMode)} {hs : List Held} {args : List (String × Held)},
     passArgs ps hs = .ok args → (∀ p ∈ ps, PlainName p.1) → (∀ v ∈ hs, v.Plain) → ArgsPlain args
   | [], [], _, h, _, _ => by
     cases h

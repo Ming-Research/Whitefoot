@@ -11,19 +11,24 @@ use std::sync::PoisonError;
 
 use super::analysis_inputs::CheckerNames;
 use super::{CheckStop, CheckedFunctionInventory, FunctionSignature, TypeContext};
-use crate::syntax::NodeId;
+use crate::DeclarationRole;
 use crate::semantic::analysis_form::self_call::{ContractInputs, judge_contract, judge_entry};
-use crate::semantic::analysis_form::{AnalysisInputs, GenericNames, FormStop, SourceNames};
+use crate::semantic::analysis_form::{AnalysisInputs, FormStop, GenericNames, SourceNames};
 use crate::semantic::calls::EntailmentCallee;
 use crate::semantic::goal::CheckedRequirement;
 use crate::semantic::kernel::invariant::positions::LimitSite;
 use crate::semantic::kernel::sources::contracts::{ContractTable, DeclaredContract};
-use crate::semantic::kernel::sources::contradiction::{Contradicted, DeclaredInvariant, Judged, Missing, Route, Unjudged};
-use crate::semantic::model::{
-    BindingId, CheckedFunction, CheckedMode, CheckedNominalKind, CheckedParameter, CheckedType, FunctionId, NominalId,
+use crate::semantic::kernel::sources::contradiction::{
+    Contradicted, DeclaredInvariant, Judged, Missing, Route, Unjudged,
 };
-use crate::semantic::{SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature};
-use crate::DeclarationRole;
+use crate::semantic::model::{
+    BindingId, CheckedFunction, CheckedMode, CheckedNominalKind, CheckedParameter, CheckedType,
+    FunctionId, NominalId,
+};
+use crate::semantic::{
+    SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature,
+};
+use crate::syntax::NodeId;
 
 /// The repair of a contract the checker finds contradictory [DIAG-5].
 const REPAIR: &str = "weaken or remove a postcondition, so that the listed ones can hold together where every requirement does; a type's invariant holds of every value of the type";
@@ -55,11 +60,15 @@ impl TypeContext<'_> {
         let mut declared = Vec::new();
         for (index, checked) in functions.iter().enumerate() {
             if judged(index) && !contracts.postconditions(checked.function.id).is_empty() {
-                let signature = self.signatures.get(checked.function.id.0 as usize).ok_or(SemanticCompilerFailure::InvalidResolution)?;
+                let signature = self
+                    .signatures
+                    .get(checked.function.id.0 as usize)
+                    .ok_or(SemanticCompilerFailure::InvalidResolution)?;
                 declared.push((index, self.declarations.tree.path(signature.node)?.clone()));
             }
         }
-        let supplied = |function: FunctionId| supplied.get(function.0 as usize).copied().unwrap_or(false);
+        let supplied =
+            |function: FunctionId| supplied.get(function.0 as usize).copied().unwrap_or(false);
         let inputs = ContractInputs {
             callees,
             contracts,
@@ -115,7 +124,9 @@ impl TypeContext<'_> {
             Ok(run) => read(self, signature, run),
             // [INV-2] a call of a function whose definition the build
             // supplies is refused where it is written.
-            Err(FormStop::OverLimit(over)) if matches!(over.site, LimitSite::Construct(_)) => Ok(()),
+            Err(FormStop::OverLimit(over)) if matches!(over.site, LimitSite::Construct(_)) => {
+                Ok(())
+            }
             Err(stop) => Err(self.form_stop(stop)),
         }
     }
@@ -154,7 +165,12 @@ impl TypeContext<'_> {
         } = member;
         let signature = &signature;
         let mut contracts = ContractTable::of_declarations([(MEMBER, contract)])
-            .beside_invariants_of(&self.contracts.lock().unwrap_or_else(PoisonError::into_inner));
+            .beside_invariants_of(
+                &self
+                    .contracts
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner),
+            );
         let member = CheckedFunction {
             id: MEMBER,
             parameters: declared_parameters(signature),
@@ -194,11 +210,16 @@ impl TypeContext<'_> {
     /// the ones written before it hold.
     pub(super) fn judge_declared_reads(&self, function: &CheckedFunction) -> Result<(), CheckStop> {
         let contracts = {
-            let unit = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
+            let unit = self
+                .contracts
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
             if !judged_at_entry(&unit, function.id) {
                 return Ok(());
             }
-            let mut contracts = ContractTable::of_declarations([(MEMBER, unit.declared(function.id))]).beside_invariants_of(&unit);
+            let mut contracts =
+                ContractTable::of_declarations([(MEMBER, unit.declared(function.id))])
+                    .beside_invariants_of(&unit);
             contracts.unrecord_requirements(MEMBER);
             contracts
         };
@@ -234,11 +255,23 @@ impl TypeContext<'_> {
             return Ok(());
         };
         // Without its fact, a later read could fail for this limit alone.
-        if let Some(limited) = contracts.requirements(MEMBER).iter().find(|contract| contract.formed.is_err()) {
-            let node = self.declarations.tree.node_with_path(&limited.node).ok_or(SemanticCompilerFailure::InvalidResolution)?;
-            return self.declarations.unsupported(UnsupportedSemanticFeature::UnjudgedClause, node);
+        if let Some(limited) = contracts
+            .requirements(MEMBER)
+            .iter()
+            .find(|contract| contract.formed.is_err())
+        {
+            let node = self
+                .declarations
+                .tree
+                .node_with_path(&limited.node)
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?;
+            return self
+                .declarations
+                .unsupported(UnsupportedSemanticFeature::UnjudgedClause, node);
         }
-        let binder = self.declarations.declaration_at(*first, DeclarationRole::InvariantBinder)?;
+        let binder = self
+            .declarations
+            .declaration_at(*first, DeclarationRole::InvariantBinder)?;
         let ty = CheckedType::Nominal(nominal);
         let holder = CheckedFunction {
             parameters: vec![CheckedParameter {
@@ -258,7 +291,11 @@ impl TypeContext<'_> {
                 CheckedType::Unit,
             )
         };
-        let row = EntailmentCallee::from_signature(std::iter::once((binder.id(), CheckedMode::Own, ty)), &[], None);
+        let row = EntailmentCallee::from_signature(
+            std::iter::once((binder.id(), CheckedMode::Own, ty)),
+            &[],
+            None,
+        );
         self.judge_entry_reads(declaration, &holder, &contracts, &[row])
     }
 
@@ -301,7 +338,8 @@ impl TypeContext<'_> {
                 generics: &generics,
             },
         };
-        let entry = judge_entry(member, self.declarations.tree.path(declaration)?, &inputs).map_err(|stop| self.form_stop(&stop))?;
+        let entry = judge_entry(member, self.declarations.tree.path(declaration)?, &inputs)
+            .map_err(|stop| self.form_stop(&stop))?;
         self.entry_verdict(declaration, member, contracts.entry_place(), &entry)
     }
 
@@ -318,23 +356,41 @@ impl TypeContext<'_> {
     /// without a fact the derivation does not express: a contradiction may
     /// stand on it, or the requirements alone may be contradictory with it.
     fn stop_of(&self, signature: &FunctionSignature, judged: &Judged) -> Result<(), CheckStop> {
-        let missing = judged.contradicted.as_ref().and_then(|contradicted| contradicted.missing.as_ref());
+        let missing = judged
+            .contradicted
+            .as_ref()
+            .and_then(|contradicted| contradicted.missing.as_ref());
         let clause = match (missing, &judged.unjudged) {
-            (Some(Missing::Written(clause)), _) | (None, Some(Unjudged::Clause(clause))) => Some(clause),
+            (Some(Missing::Written(clause)), _) | (None, Some(Unjudged::Clause(clause))) => {
+                Some(clause)
+            }
             (Some(Missing::OfType), _) | (None, Some(Unjudged::State)) => None,
             (None, None) => return Ok(()),
         };
         let node = match clause {
-            Some(clause) => self.declarations.tree.node_with_path(clause).ok_or(SemanticCompilerFailure::InvalidResolution)?,
+            Some(clause) => self
+                .declarations
+                .tree
+                .node_with_path(clause)
+                .ok_or(SemanticCompilerFailure::InvalidResolution)?,
             None => signature.node,
         };
-        self.declarations.unsupported(UnsupportedSemanticFeature::ContractConsistency, node)
+        self.declarations
+            .unsupported(UnsupportedSemanticFeature::ContractConsistency, node)
     }
 
     /// [CALL-6] The rejection of a contract found contradictory whatever its
     /// judgment is without.
-    fn rejection_of(&self, signature: &FunctionSignature, judged: &Judged) -> Result<(), CheckStop> {
-        let Some(contradicted) = judged.contradicted.as_ref().filter(|contradicted| contradicted.missing.is_none()) else {
+    fn rejection_of(
+        &self,
+        signature: &FunctionSignature,
+        judged: &Judged,
+    ) -> Result<(), CheckStop> {
+        let Some(contradicted) = judged
+            .contradicted
+            .as_ref()
+            .filter(|contradicted| contradicted.missing.is_none())
+        else {
             return Ok(());
         };
         self.declarations.issue_node(
@@ -359,13 +415,24 @@ impl TypeContext<'_> {
             .iter()
             .map(|clause| self.declarations.postcondition_clause_text(clause))
             .collect::<Result<Vec<_>, _>>()?;
-        let contracts = self.contracts.lock().unwrap_or_else(PoisonError::into_inner);
-        for DeclaredInvariant { nominal, node, spelling } in &contradicted.invariants {
+        let contracts = self
+            .contracts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        for DeclaredInvariant {
+            nominal,
+            node,
+            spelling,
+        } in &contradicted.invariants
+        {
             let named = contracts
                 .declared_name(node)
                 .ok_or(SemanticCompilerFailure::ObligationContract)?;
             let declaring = self.checked_type_name(CheckedType::Nominal(*nominal))?;
-            clauses.push(format!("invariant {} of {declaring}: {spelling}", named.name));
+            clauses.push(format!(
+                "invariant {} of {declaring}: {spelling}",
+                named.name
+            ));
         }
         Ok(clauses)
     }
@@ -374,14 +441,22 @@ impl TypeContext<'_> {
     /// declaration has several.
     fn route_text(&self, signature: &FunctionSignature, route: Route) -> Result<String, CheckStop> {
         let invalid = SemanticCompilerFailure::InvalidResolution;
-        let result = signature.results.get(route.ordinal as usize).ok_or(invalid)?;
+        let result = signature
+            .results
+            .get(route.ordinal as usize)
+            .ok_or(invalid)?;
         let CheckedType::Nominal(nominal) = result.ty else {
             return Err(invalid.into());
         };
-        let variant = match self.nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind) {
-            Some(CheckedNominalKind::Enum { variants }) => {
-                variants.iter().find(|variant| variant.tag == route.tag).ok_or(invalid)?
-            }
+        let variant = match self
+            .nominals
+            .get(nominal.0 as usize)
+            .map(|nominal| &nominal.kind)
+        {
+            Some(CheckedNominalKind::Enum { variants }) => variants
+                .iter()
+                .find(|variant| variant.tag == route.tag)
+                .ok_or(invalid)?,
             _ => return Err(invalid.into()),
         };
         Ok(if signature.results.len() == 1 {
@@ -450,7 +525,12 @@ pub(crate) mod questions {
     pub(crate) fn asked<T>(run: impl FnOnce() -> T) -> (T, Vec<(String, usize)>) {
         ASKED.with(|asked| *asked.borrow_mut() = Some(Vec::new()));
         let result = run();
-        (result, ASKED.with(|asked| asked.borrow_mut().take()).unwrap_or_default())
+        (
+            result,
+            ASKED
+                .with(|asked| asked.borrow_mut().take())
+                .unwrap_or_default(),
+        )
     }
 
     pub(super) fn note(name: &str, run: &Judged) {

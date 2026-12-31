@@ -1338,7 +1338,11 @@ mod tests {
             block(&types, &[], vec![], ret(3)),
             block(&types, &[4], vec![], jump(1, &[4])),
         ];
-        assert_eq!(found(cycle), [value(3), value(4)], "one value enters the cycle");
+        assert_eq!(
+            found(cycle),
+            [value(3), value(4)],
+            "one value enters the cycle"
+        );
         let entry = vec![block(&types, &[3], vec![], jump(0, &[0]))];
         assert_eq!(found(entry), [], "the entry block's parameter is fixed");
         let target = vec![

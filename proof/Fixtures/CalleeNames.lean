@@ -65,7 +65,7 @@ def inSourceOnly (src : Source) (p : SourcePt) (name : String) : Bool :=
 
 /-- A layout of the source for `LinkedCode.realization`, which reads the marks
 of the library's points off the linked definitions alone. -/
-private def sourceLayout (src : Source) : Realization Ty SourcePt where
+def sourceLayout (src : Source) : Realization Ty SourcePt where
   site _ := none
   entry n := (src.fn? n).map entryOf
   states _ _ :=

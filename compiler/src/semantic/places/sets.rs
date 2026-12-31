@@ -542,7 +542,9 @@ impl Places {
     ) -> Vec<T> {
         self.read(Vec::new(), |kept, id| {
             kept.graph
-                .ends(id, &|kept| root(kept.root), &|above, kept| step(above, kept.step))
+                .ends(id, &|kept| root(kept.root), &|above, kept| {
+                    step(above, kept.step)
+                })
         })
     }
 
@@ -651,7 +653,9 @@ impl Places {
                         .filter_map(|steps| steps.first().copied())
                         .collect::<Vec<_>>();
                     let crossed = kept.graph.covering_below(id, shared.root).into_iter();
-                    let crossed = crossed.map(|path| kept.place(path.root, &path.steps).place).collect();
+                    let crossed = crossed
+                        .map(|path| kept.place(path.root, &path.steps).place)
+                        .collect();
                     Described {
                         path: kept.place(shared.root, &steps).place,
                         whole: shared.whole,

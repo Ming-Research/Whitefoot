@@ -63,7 +63,9 @@ if [ "$mode" = windows ]; then
   filter_lines=$("$py" -I "$helpers/corpus-windows.py" filters)
   mapfile -t filters <<< "$filter_lines"
 fi
-cargo test --manifest-path "$checkout/compiler/Cargo.toml" --profile gate --locked --no-run \
+source "$helpers/candidate-rust.sh"
+candidate_rust "$checkout" rustc -vV
+candidate_rust "$checkout" cargo test --profile gate --locked --no-run \
   --message-format=json "${selectors[@]}" > "$logs/test-build.json"
 "$py" -I - "$logs/test-build.json" > "$logs/test-executables.txt" <<'PY'
 import json, sys

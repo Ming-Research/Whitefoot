@@ -43,9 +43,12 @@ fn each_reader_a_run_case_carries_uncalled_is_emitted() {
         );
         let source = case.source();
         let path = case.logical_path();
-        let module = compile(&[SourceInput::new(&path, &source)], CompilerLimits::default())
-            .unwrap_or_else(|failure| panic!("{id} compiles: {failure}"))
-            .into_string();
+        let module = compile(
+            &[SourceInput::new(&path, &source)],
+            CompilerLimits::default(),
+        )
+        .unwrap_or_else(|failure| panic!("{id} compiles: {failure}"))
+        .into_string();
         missing.extend(
             readers
                 .iter()

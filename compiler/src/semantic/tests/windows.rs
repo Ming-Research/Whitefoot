@@ -343,7 +343,13 @@ fn place_back_on_a_full_window_is_an_undischarged_requirement() {
     let source =
         include_bytes!("../../../../tests/conformance/cases/op10-neg-place-back-full-window.wf");
     assert_rule_kind(source, SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 }
 
@@ -879,10 +885,8 @@ fn swap_of_runtime_capacity_contents_is_refused_at_the_call() {
             "../../../../tests/conformance/cases/type9-neg-runtime-ring-content-swap.wf"
         )
         .as_slice(),
-        include_bytes!(
-            "../../../../tests/conformance/cases/type9-neg-segments-content-swap.wf"
-        )
-        .as_slice(),
+        include_bytes!("../../../../tests/conformance/cases/type9-neg-segments-content-swap.wf")
+            .as_slice(),
         include_bytes!("../../../../tests/conformance/cases/type9-neg-paged-content-swap.wf")
             .as_slice(),
     ] {
@@ -903,7 +907,9 @@ fn swap_of_runtime_capacity_contents_is_refused_at_the_call() {
 #[test]
 fn generic_swap_of_runtime_capacity_contents_is_refused_at_the_type_argument() {
     assert_rule_at(
-        include_bytes!("../../../../tests/conformance/cases/type9-neg-generic-runtime-content-swap.wf"),
+        include_bytes!(
+            "../../../../tests/conformance/cases/type9-neg-generic-runtime-content-swap.wf"
+        ),
         SemanticRule::Type9,
         "Slots<u64>",
     );
@@ -926,7 +932,10 @@ fn generic_swap_blames_only_the_exchanging_parameter() {
         assert_eq!(issue.rule(), SemanticRule::Type9);
         let crate::SemanticLocation::SourceNode(_, coordinate) = issue.location();
         assert_eq!(coordinate.start().value(), start as u64);
-        assert_eq!(coordinate.end().value(), (start + "Slots<u64>".len()) as u64);
+        assert_eq!(
+            coordinate.end().value(),
+            (start + "Slots<u64>".len()) as u64
+        );
     });
 }
 
