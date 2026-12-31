@@ -690,7 +690,6 @@ fn repeated_state_order_ledger_and_receipts_stay_shared() {
         (small.ledger_nodes, large.ledger_nodes),
         (small.ledger_intermediate, large.ledger_intermediate),
         (small.ledger_bytes, large.ledger_bytes),
-        (small.receipt_nodes, large.receipt_nodes),
         (small.receipt_bytes, large.receipt_bytes),
     ] {
         assert!(

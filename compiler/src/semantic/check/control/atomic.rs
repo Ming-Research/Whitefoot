@@ -235,7 +235,15 @@ impl Checker<'_, '_> {
                     .insert(node_path.clone(), ledger_site);
             }
             targets.push(CheckedTarget {
-                lock_order: self.types.atomic_type_order(state)?,
+                lock_order: {
+                    let order = self.types.atomic_type_order(state)?;
+                    #[cfg(test)]
+                    crate::semantic::instance_work::add(|c| {
+                        c.atomic_nodes += order.len();
+                        c.atomic_bytes += order.iter().map(String::len).sum::<usize>();
+                    });
+                    order
+                },
                 node_path,
                 ledger_name: declaration.spelling().to_owned(),
                 ledger_state: {

@@ -1,5 +1,5 @@
 //! Lexicographic order of a sequence with shared subsequences. Schema
-//! discovery compares bytes, atomic targets compare whole string components.
+//! discovery compares the bytes of instance identities.
 
 use std::cmp::Ordering;
 use std::fmt;
@@ -14,13 +14,6 @@ pub(crate) struct OrderKey<T> {
 impl<T> OrderKey<T> {
     pub(super) fn append(&mut self, child: Arc<Self>) {
         self.children.push((self.local.len(), child));
-    }
-
-    pub(super) fn prepend(&mut self, value: T) {
-        self.local.insert(0, value);
-        for (at, _) in &mut self.children {
-            *at += 1;
-        }
     }
 }
 
@@ -43,32 +36,6 @@ impl fmt::Write for OrderKey<u8> {
     fn write_str(&mut self, s: &str) -> fmt::Result {
         self.push_str(s);
         Ok(())
-    }
-}
-
-// The receipt's Debug rendering records the graph in first-use order.
-// Pointer equality recognizes sharing but no address enters the rendering.
-impl fmt::Debug for OrderKey<String> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut ids = std::collections::HashMap::new();
-        let mut nodes = vec![self];
-        let mut list = f.debug_list();
-        let mut index = 0;
-        while let Some(&node) = nodes.get(index) {
-            #[cfg(test)]
-            super::instance_work::add(|c| c.receipt_nodes += 1);
-            let mut edges = Vec::with_capacity(node.children.len());
-            for (at, child) in &node.children {
-                let id = ids.entry(Arc::as_ptr(child)).or_insert_with(|| {
-                    nodes.push(child.as_ref());
-                    nodes.len() - 1
-                });
-                edges.push((*at, *id));
-            }
-            list.entry(&(&node.local, edges));
-            index += 1;
-        }
-        list.finish()
     }
 }
 

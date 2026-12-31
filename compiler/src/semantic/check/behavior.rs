@@ -1877,7 +1877,6 @@ pub(crate) mod counted {
         pub(crate) atomic_bytes: usize,
         pub(crate) ledger_bytes: usize,
         pub(crate) receipt_bytes: usize,
-        pub(crate) receipt_nodes: usize,
         pub(crate) ledger_nodes: usize,
         pub(crate) ledger_intermediate: usize,
         pub(crate) path_nodes: usize,

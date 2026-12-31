@@ -7,7 +7,7 @@ use crate::NodePath;
 /// One target of an atomic statement, in written order [SHARE-2].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct CheckedTarget {
-    pub(crate) lock_order: std::sync::Arc<crate::semantic::order_key::OrderKey<String>>,
+    pub(crate) lock_order: Vec<String>,
     pub(crate) node_path: NodePath,
     /// Source presentation for the non-normative lowering lock ledger.
     pub(crate) ledger_name: String,
