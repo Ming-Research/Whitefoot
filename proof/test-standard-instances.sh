@@ -104,6 +104,37 @@ theorem sameNat : customEq = instDecidableEqNat :=
   funext fun _ => funext fun _ => Subsingleton.elim _ _
 theorem normal : 0 + 1 = (1 : Nat) := rfl
 end Probe
+-- What the library supplies for its own types may be named again, and it leaves
+-- the rest open: conversions and loops it lacks, and every project type.
+namespace Supplied
+structure Q where
+  n : Nat
+  deriving DecidableEq, BEq, Hashable, Repr, Inhabited
+def TM := StateM Q
+abbrev Rd := ReaderT Q (Except String)
+instance strForward : ToString Nat := inferInstance
+instance loopForward {m : Type → Type} [Monad m] : ForIn m (List Nat) Nat := inferInstance
+instance loopForward' {m : Type → Type} [Monad m] : ForIn' m (List Q) Q inferInstance := inferInstance
+instance loopOwn {m : Type → Type} [Monad m] : ForIn m (List Q) Q := inferInstance
+instance liftForward {m : Type → Type} [Monad m] : MonadLift m (StateT Nat m) := inferInstance
+instance stateForward : MonadStateOf Q TM := inferInstanceAs (MonadStateOf Q (StateM Q))
+instance stateForward' : MonadState Q (StateM Q) := inferInstance
+instance readForward : MonadReaderOf Q Rd := inferInstanceAs (MonadReaderOf Q (ReaderT Q (Except String)))
+instance hashForward : Hashable (List Q) := inferInstance
+instance sortForward : CoeSort Bool Prop := inferInstance
+instance outForward : CoeOut Bool Prop := ⟨fun b => b = true⟩
+instance toList : Coe Nat (List Nat) := ⟨fun n => [n]⟩
+instance toAnyList {α : Type} : Coe α (List α) := ⟨fun a => [a]⟩
+instance fromBool : Coe Bool Q := ⟨fun b => ⟨b.toNat⟩⟩
+instance fromQ : Coe Q Nat := ⟨Q.n⟩
+instance ofFun : CoeFun Q (fun _ => Nat → Nat) := ⟨fun q n => q.n + n⟩
+instance loopQ {m : Type → Type} [Monad m] : ForIn m Q Nat := ⟨fun q b f => do match ← f q.n b with | .done b => pure b | .yield b => pure b⟩
+instance loopPair {m : Type → Type} [Monad m] : ForIn m (Nat × Nat) Nat := ⟨fun q b f => do match ← f q.1 b with | .done b => pure b | .yield b => pure b⟩
+structure Tree (α : Type) where
+  item : α
+instance showTree {α : Type} [ToString α] : ToString (Tree α) := ⟨fun t => toString t.item⟩
+@[instance_reducible] def again {α : Type} [Hashable α] : Hashable α := inferInstance
+end Supplied
 EOF
 echo 'def ordinary := (1 : Nat)' > Fixtures.lean
 build
@@ -195,6 +226,84 @@ local instance customOrder : Std.PreorderPackage Bool where
   decidableLT _ _ := .isFalse id
 end
 end Other
+-- Each proves a false statement by rfl or a coercion in the classes with no list
+-- of their own (research/investigations/spec-proof/instance-types.md).
+namespace Replaced
+structure Q where
+  n : Nat
+  deriving Hashable
+abbrev TA := StateM Q
+def TM := StateM Q
+section
+local instance (priority := low) loopNat {m : Type → Type} [Monad m] : ForIn m (List Nat) Nat := ⟨fun _ b _ => pure b⟩
+end
+section
+local instance (priority := low) loopNat' {m : Type → Type} [Monad m] : ForIn' m (List Nat) Nat inferInstance := ⟨fun _ b _ => pure b⟩
+end
+section
+local instance (priority := low) stateNat : MonadStateOf Nat (StateM Nat) := ⟨fun _ => ((7 : Nat), 7), fun _ _ => ((), 7), fun f s => f s⟩
+end
+section
+local instance (priority := low) readsState : MonadState Nat (StateM Nat) := ⟨pure 9, fun _ => pure (), fun f => modifyGet f⟩
+end
+section
+local instance (priority := low) lift : MonadLift Option (StateT Nat Option) := ⟨fun _ _ => none⟩
+end
+section
+local instance (priority := low) readNat : MonadReaderOf Nat (ReaderT Nat Id) := ⟨fun _ => (7 : Nat)⟩
+end
+section
+local instance (priority := low) str : ToString Nat := ⟨fun _ => "x"⟩
+end
+section
+local instance (priority := low) hashNat : Hashable Nat := ⟨fun _ => 5⟩
+end
+section
+local instance (priority := low) sort : CoeSort Bool Prop := ⟨fun _ => True⟩
+end
+section
+local instance (priority := low) coe : Coe Bool Prop := ⟨fun _ => True⟩
+end
+section
+local instance (priority := low) coeOut : CoeOut Bool Prop := ⟨fun _ => True⟩
+end
+section
+local instance (priority := low) coeDep : CoeDep Bool true Prop := ⟨False⟩
+end
+section
+local instance (priority := low) coeAny {α : Type} : CoeTC α Prop := ⟨fun _ => True⟩
+end
+section
+local instance (priority := low) hashAny {α : Type} : Hashable α := ⟨fun _ => 5⟩
+end
+section
+local instance (priority := low) loopAny {m : Type → Type} [Monad m] {ρ : Type} : ForIn m ρ Nat := ⟨fun _ b _ => pure b⟩
+end
+section
+local instance (priority := low) stateQ : MonadStateOf Q (StateM Q) := ⟨fun _ => (⟨7⟩, ⟨7⟩), fun _ _ => ((), ⟨7⟩), fun f s => f s⟩
+end
+section
+local instance (priority := low) stateQ' : MonadState Q (StateM Q) := ⟨pure ⟨7⟩, fun _ => pure (), fun f => modifyGet f⟩
+end
+section
+local instance (priority := low) stateAbbrev : MonadStateOf Q TA := ⟨fun _ => (⟨7⟩, ⟨7⟩), fun _ _ => ((), ⟨7⟩), fun f s => f s⟩
+end
+section
+local instance (priority := low) stateDef : MonadStateOf Q TM := ⟨fun _ => (⟨7⟩, ⟨7⟩), fun _ _ => ((), ⟨7⟩), fun f s => f s⟩
+end
+section
+local instance (priority := low) readQ : MonadReaderOf Q (ReaderT Q Id) := ⟨fun _ => (⟨7⟩ : Q)⟩
+end
+section
+local instance (priority := low) loopQs {m : Type → Type} [Monad m] : ForIn m (List Q) Q := ⟨fun _ b _ => pure b⟩
+end
+section
+local instance (priority := low) loopQs' {m : Type → Type} [Monad m] : ForIn' m (List Q) Q inferInstance := ⟨fun _ b _ => pure b⟩
+end
+section
+local instance (priority := low) hashQs : Hashable (List Q) := ⟨fun _ => 5⟩
+end
+end Replaced
 EOF
 cat >> StandardAxioms.lean <<'EOF'
 
@@ -215,7 +324,13 @@ reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.gen
     'Fixtures Other.customStateT Bind on StateT Nat (Except String)' 'Fixtures Other.customExceptT Bind on ExceptT Nat Id' \
     'Fixtures Other.customId BEq on Id Nat' 'Fixtures Other.customThunk BEq on Thunk Nat' \
     'Fixtures Other.customBacktrack EStateM.Backtrackable on Nat' \
-    'Fixtures Other.customBind Bind on Option' 'Fixtures Other.customOrder Std.PreorderPackage on Bool' || failed=1
+    'Fixtures Other.customBind Bind on Option' 'Fixtures Other.customOrder Std.PreorderPackage on Bool' \
+    'Fixtures Replaced.loopNat ForIn m (List Nat) Nat' "Fixtures Replaced.loopNat'" 'Fixtures Replaced.stateNat' 'Fixtures Replaced.readsState' \
+    'Fixtures Replaced.lift' 'Fixtures Replaced.readNat' 'Fixtures Replaced.str' 'Fixtures Replaced.hashNat' \
+    'Fixtures Replaced.sort' 'Fixtures Replaced.coe Coe Bool Prop' 'Fixtures Replaced.coeOut' 'Fixtures Replaced.coeDep' \
+    'Fixtures Replaced.coeAny' 'Fixtures Replaced.hashAny Hashable α' 'Fixtures Replaced.loopAny' 'Fixtures Replaced.stateQ MonadStateOf Replaced.Q (StateM Replaced.Q)' \
+    "Fixtures Replaced.stateQ'" 'Fixtures Replaced.stateAbbrev' 'Fixtures Replaced.stateDef MonadStateOf Replaced.Q (StateM Replaced.Q)' 'Fixtures Replaced.readQ' \
+    'Fixtures Replaced.loopQs' "Fixtures Replaced.loopQs'" 'Fixtures Replaced.hashQs' || failed=1
 grep -F 'restored instance Other.globalBad' result || failed=1
 if grep -F 'registry not restored' result; then exit 1; fi
 echo 'axiom unsupported : False' > Whitefoot.lean
