@@ -171,7 +171,7 @@ def savedReads : Option (List (List (Option Nat))) := do
   let p ← element c
   guard (p.offsets.take 2 |>.all (fun o => p.localOffset o && !o.isRead))
   guard (c.same p p == [none, none, some 2])
-  let L := ({} : Ledger).step params src m (.strand []) start
+  let L := ({} : Ledger).step c m (.strand []) start
   return innerReads c y p (flowOf params src f.point) 60 start L
 
 #guard savedReads == some [[some 0, some 4, some 0], [some 1, some 5, some 0]]
@@ -189,7 +189,7 @@ def firstReads : Option (List (List (Option Nat))) := do
   let (y, _) ← start.members.find? fun x => x.2.taken && x.2.index == 1
   let p ← ((c.launchView f.point).member 1).accesses.findSome? fun a =>
     a.place.filter fun p => p.offsets.any fun o => p.localOffset o && !o.isRead
-  let L := ({} : Ledger).step params src m (.strand []) start
+  let L := ({} : Ledger).step c m (.strand []) start
   return innerReads c y p (flowOf params src f.point) 60 start L
 
 #eval show IO Unit from do
