@@ -42,14 +42,15 @@ theorem list_chars : ∀ (l : List Nat) (s : String), ∀ c ∈ (l.foldl (fun l 
       · exact .inr (.inr (.inr (digits_toList x c h)))
     · exact .inr h
 
-/-- A position's text has no `@`. -/
-theorem position_free (pos : SPos) : '@' ∉ (toString pos).toList := by
-  show '@' ∉ (List.toString pos).toList
-  intro h
+/-- Only punctuation and decimal digits occur in a printed position. -/
+theorem position_chars (pos : SPos) (z : Char) (h : z ∈ (toString pos).toList) :
+    z = '[' ∨ z = ']' ∨ z = ',' ∨ z = ' ' ∨ z.isDigit = true := by
+  change z ∈ (List.toString pos).toList at h
   match pos with
   | [] =>
     rw [show List.toString ([] : SPos) = "[]" from rfl, show "[]".toList = ['[', ']'] by decide] at h
-    exact absurd h (by decide)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    exact h.imp_right Or.inl
   | x :: rest =>
     have all : ∀ c ∈ (List.toString (x :: rest)).toList, c = '[' ∨ c = ']' ∨ c = ',' ∨ c = ' ' ∨ c.isDigit = true := by
       have first : ∀ c ∈ ("[" ++ toString x).toList, c = '[' ∨ c.isDigit = true := by
@@ -80,7 +81,12 @@ theorem position_free (pos : SPos) : '@' ∉ (toString pos).toList := by
           · exact .inr (.inr (.inr (.inl h)))
           · exact .inr (.inr (.inr (.inr h)))
         · exact .inr (.inl hc)
-    rcases all '@' h with h | h | h | h | h <;> exact absurd h (by decide)
+    exact all z h
+
+/-- A position's text has no `@`. -/
+theorem position_free (pos : SPos) : '@' ∉ (toString pos).toList := by
+  intro h
+  rcases position_chars pos '@' h with h | h | h | h | h <;> exact absurd h (by decide)
 
 /-- Where a character is in neither rest, what stands before its last place is
 the same. -/
