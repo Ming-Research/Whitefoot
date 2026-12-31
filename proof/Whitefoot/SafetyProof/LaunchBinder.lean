@@ -31,7 +31,8 @@ private theorem argumentName {x key : String} {q : SPos} (eq : "%arg." ++ x = bi
     intro y left right
     refine ⟨String.ofList y, String.toList_injective ?_, String.toList_injective ?_⟩
     · rw [RootTypes.binder_chars, String.toList_ofList, left]
-    · rw [String.toList_append, String.toList_ofList, right]
+    · rw [String.toList_append, right]
+      exact congrArg ("%arg.".toList ++ ·) String.toList_ofList.symm
   rcases List.append_eq_append_iff.mp chars with ⟨y, right, left⟩ | ⟨y, left, right⟩
   · exact finish y left right
   · cases y with
@@ -103,13 +104,13 @@ theorem binderSeparate {σ : StateSetting} {prm : RowParams} {src : Source} {sp 
   · obtain ⟨a, inherited, eq⟩ := List.mem_map.mp given
     obtain ⟨b, outer, rfl⟩ := List.mem_map.mp inherited
     obtain ⟨n, kept, rfl⟩ := List.mem_map.mp outer
-    have scoped : n ∈ scopeOfPoint fn q 2 := (List.mem_filter.mp kept).1
+    have visible : n ∈ scopeOfPoint fn q 2 := (List.mem_filter.mp kept).1
     obtain ⟨y, rfl, key⟩ := argumentName (x := n) (key := (bindsIn s.stmt 0).headD "") (q := q ++ [0]) eq
-    unfold scopeOfPoint at scoped
-    rw [here] at scoped
-    dsimp only at scoped
-    rw [ite_eq_left (by rw [loop]; rfl)] at scoped
-    rcases List.mem_append.mp scoped with own | before
+    unfold scopeOfPoint at visible
+    rw [here] at visible
+    dsimp only at visible
+    rw [ite_eq_left (by rw [loop]; rfl)] at visible
+    rcases List.mem_append.mp visible with own | before
     · rcases List.mem_append.mp own with bound | capture
       · obtain ⟨e, declared, same⟩ := List.mem_map.mp bound
         obtain ⟨z, binds, rfl⟩ := List.mem_map.mp declared
