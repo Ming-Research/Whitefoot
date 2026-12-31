@@ -54,6 +54,7 @@ def measureGoal {σ : StateSetting} (label : String) (st : Kernel.State σ) (g :
 /-! ## An open question with what it lacks supplied -/
 
 def one (a : Atom) : Lit := .eq (Affine.var a - Affine.ofConst 1)
+def zero (a : Atom) : Lit := .eq (Affine.var a)
 def same (ps : List (Atom × Atom)) : List Lit := ps.map fun p => .eq (Affine.var p.1 - Affine.var p.2)
 
 def supplied {σ : StateSetting} (label : String) (st : Kernel.State σ) (g : Stated)
@@ -110,8 +111,8 @@ def run : IO Unit := do
   let lens := [(27, 2), (28, 5)]
   let holds := [(1004116, 1004138), (1004117, 1004141), (1004120, 1004150), (1004121, 1004153)]
   supplied "201" (thru 2 (eitherI 5)) (viaR 5) [("nothing", []),
-    ("the first comparison true", [.eq (Affine.var 25)]), ("the first comparison false", [one 25]),
-    ("the second comparison true", [.eq (Affine.var 24)]), ("the second comparison false", [one 24]),
+    ("the first comparison true", [zero 25]), ("the first comparison false", [one 25]),
+    ("the second comparison true", [zero 24]), ("the second comparison false", [one 24]),
     ("hi, lengths and presence kept", same (hiK ++ lens ++ holds)), ("hi only kept", same hiK),
     ("lengths and presence kept", same (lens ++ holds))]
   supplied "204" (thru 2 (eitherI 5)) (viaR 4) [("hi, lengths and presence kept", same (hiK ++ lens ++ holds))]
