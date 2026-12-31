@@ -128,8 +128,17 @@ theorem result_in_stores {σ : StateSetting} {sig : EntrySig σ} {ty : σ.Ty}
     (now : ConstantsKept σ.toRelSetting after a2.store) :
     ResultMeets σ sig ty params root a1.store a2.store a2.history value := by
   refine ⟨meets.1, meets.2.1, fun e he => ?_⟩
+  let result : RootEntry σ.toRelSetting := { name := sig.contract.result, root, held := value, ty }
+  let clause := e.atResult sig.contract.result
   -- The counts are of the arguments, which the two frames share.
-  exact stable_exit ⟨rfl, rfl, entry, now⟩ _ _ (counts_stable _ _ (stable e he)) (meets.2.2 e he)
+  have same : returnClause σ sig.contract (returnFrame σ params result before after history) clause =
+      returnClause σ sig.contract (returnFrame σ params result a1.store a2.store a2.history) clause := rfl
+  have holds : ExitHolds σ.toRelSetting (returnFrame σ params result before after history) sig.contract.result
+      (returnClause σ sig.contract (returnFrame σ params result before after history) clause) := meets.2.2 e he
+  have moved := stable_exit (g := returnFrame σ params result a1.store a2.store a2.history)
+    ⟨rfl, rfl, entry, now⟩ _ _ (counts_stable _ _ (stable e he)) holds
+  rw [same] at moved
+  exact moved
 
 private theorem written_constants (ws : List (Place × Held)) (store : Store)
     (fixed : ∀ p ∈ ws, ∀ c, p.1.root ≠ .constant c) (c : String) :
