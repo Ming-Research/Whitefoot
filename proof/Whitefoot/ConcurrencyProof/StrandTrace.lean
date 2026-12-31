@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.Invariants
-import Whitefoot.ConcurrencyProof.StepCounts
-import Whitefoot.ConcurrencyProof.StepEvents
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.RaceByEvents
+module
+
+public import Whitefoot.ConcurrencyProof.Invariants
+public import Whitefoot.ConcurrencyProof.StepCounts
+public import Whitefoot.ConcurrencyProof.StepEvents
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.RaceByEvents
 
 /-!
 # The trace of a strand and of its starter (#1930)
@@ -27,6 +29,9 @@ from starter to starter.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StrandTrace

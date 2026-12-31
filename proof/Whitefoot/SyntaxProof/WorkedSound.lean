@@ -1,5 +1,7 @@
-import Whitefoot.SyntaxProof.Shared
-import Whitefoot.SyntaxProof.WorkedFacts
+module
+
+public import Whitefoot.SyntaxProof.Shared
+public import Whitefoot.SyntaxProof.WorkedFacts
 
 /-!
 # The checker of a literal record's derivation trees is sound
@@ -7,6 +9,9 @@ import Whitefoot.SyntaxProof.WorkedFacts
 A tail `rhsRests` gives follows a prefix of trees that the right-hand side
 derives, each tree a `Shapes` derivation (`WorkedChars.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

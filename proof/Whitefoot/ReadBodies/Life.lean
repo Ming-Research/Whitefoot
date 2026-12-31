@@ -1,4 +1,6 @@
-import Whitefoot.References
+module
+
+public import Whitefoot.References
 
 /-!
 # Scope and liveness without the derivation (OWN-17, SET-1, STOR-3)
@@ -10,6 +12,9 @@ scope and liveness are these (`analyzeBody_life`), whatever the derivation
 answers. So the releases an edge owes can be read off a body before any answer
 is known.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadBodies
 
@@ -208,7 +213,7 @@ private theorem bind_life (c : Ctx Ty) (s : AState Ty) (x : String) :
   rw [write_life]
 
 /-- One argument of a call. -/
-private def argStep (c : Ctx Ty) (s : AState Ty) : Arg Ty → AState Ty × List OwnRejection
+def argStep (c : Ctx Ty) (s : AState Ty) : Arg Ty → AState Ty × List OwnRejection
   | .own l => useLeaf c s l
   | .ref p => (s, (formationRejection c s p).toList)
 
@@ -288,7 +293,7 @@ private theorem ref_life (c : Ctx Ty) (s : AState Ty) (r : String) (p : RPlace T
 
 /-- The end of an assignment to `p`: `held` refuses the place, `j` judges the
 target. -/
-private def assignEnd (c : Ctx Ty) (p : RPlace Ty) (s : AState Ty) (rs : List OwnRejection)
+def assignEnd (c : Ctx Ty) (p : RPlace Ty) (s : AState Ty) (rs : List OwnRejection)
     (held : Option OwnRejection) (j : AssignTarget) : AState Ty × List OwnRejection :=
   match held with
   | some r => (s, rs ++ [r])
@@ -461,7 +466,7 @@ private theorem events_life (c : Ctx Ty) (s : AState Ty) (es : List (Ev Ty)) (h 
   (fold_clean (fun _ _ => rfl) (fun s e => evStep_life c s e) es (s, []) h).2
 
 /-- A pass of the analysis has the scope and liveness of a pass of its own. -/
-private def Agree (a : PassOut Ty) (l : LifePass) : Prop :=
+def Agree (a : PassOut Ty) (l : LifePass) : Prop :=
   a.ins.map (Option.map lifeIn) = l.ins ∧ a.outs.map (Option.map lifeIn) = l.outs
 
 private theorem step_life (tc : TypeCells Ty) (pr : Nat → Query Ty → Bool) (b : Body Ty)

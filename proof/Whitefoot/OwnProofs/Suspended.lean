@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.StateHeld
-import Whitefoot.OwnProofs.WaitingKept
+module
+
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.WaitingKept
 
 /-!
 # Part L4, block F, part 4: the frames that wait below a row (#1144)
@@ -14,6 +16,9 @@ below it (`WaitingWrites.Apart`). `WaitingKept.Here` gives what one waiting
 frame keeps, and `ordinary` goes down the stack, with the places the frames
 above save for their returns.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Suspended

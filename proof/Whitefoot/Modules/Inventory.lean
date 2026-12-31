@@ -1,5 +1,7 @@
-import Whitefoot.Modules.Graph
-import Whitefoot.Prelude.Records
+module
+
+public import Whitefoot.Modules.Graph
+public import Whitefoot.Prelude.Records
 
 /-!
 # A module's inventory, its forms and its aliases (part L13)
@@ -11,6 +13,9 @@ what each alias binds [MOD-4]. Each judgment gives every rejection its rule
 establishes, one for each failing site, in no meaningful order; which one is
 reported is DIAG-4's choice (`Select`, `Composition.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

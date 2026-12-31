@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberPoints
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberPoints
 
 /-! # The fixed table of a range passed to an active invocation -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

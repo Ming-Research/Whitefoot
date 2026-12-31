@@ -1,7 +1,12 @@
-import Whitefoot.QueryReads
-import Whitefoot.CertStatements
+module
+
+public import Whitefoot.QueryReads
+public import Whitefoot.CertStatements
 
 /-! # First-event offsets and the comparison they enter -/
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues
 

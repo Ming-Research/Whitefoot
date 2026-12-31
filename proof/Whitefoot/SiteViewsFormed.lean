@@ -1,6 +1,8 @@
-import Whitefoot.PremiseFormsProof
-import Whitefoot.SiteLaunches
-import Whitefoot.SourceSitesFormed
+module
+
+public import Whitefoot.PremiseFormsProof
+public import Whitefoot.SiteLaunches
+public import Whitefoot.SourceSitesFormed
 
 /-!
 # The view of each derived site is one of its form
@@ -12,6 +14,9 @@ certificate where the loop has one, and the judges accumulate in it exactly the
 cells the launch lists. Each access the reading tells as one of a cell names
 that cell's binding, whole (`CellTold`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -476,7 +481,7 @@ private theorem memberAtIndex {A B : Type} {g : A → Option B} {x : A} :
           exact ⟨b, rfl, one⟩
         | succ i => exact memberAtIndex more (i := i) (by simpa using h)
 
-private theorem SourceSite.view_index {src : Source} {s : SourceSite} {ms : List (Member SitePlace)}
+theorem SourceSite.view_index {src : Source} {s : SourceSite} {ms : List (Member SitePlace)}
     {v : SiteView SitePlace} {i : Nat} {x : Member SitePlace} (view : s.view src ms = some v)
     (atIndex : ms[if s.form = .run then i else 0]? = some x) : v.member i = x := by
   cases form : s.form with

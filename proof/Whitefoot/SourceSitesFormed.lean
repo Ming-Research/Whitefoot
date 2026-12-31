@@ -1,6 +1,8 @@
-import Whitefoot.ContextParts
-import Whitefoot.SourceSites
-import Whitefoot.SourceStarts
+module
+
+public import Whitefoot.ContextParts
+public import Whitefoot.SourceSites
+public import Whitefoot.SourceStarts
 
 /-!
 # Each derived site is one the launch makes entries of
@@ -13,6 +15,9 @@ part out of a binding has none. A run is extended only by a statement the one
 before leads to directly (`SourceSite.direct`). No site has a member that
 waits, so no statement of a member starts a context.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -120,7 +125,7 @@ private theorem grant_derived {prm : RowParams} {src : Source} {granted : List S
     exact d
 
 /-- What the scan asks of a run it extends to. -/
-private def Taken (prm : RowParams) (src : Source) (f : SourceFn) (granted : List SourceSite)
+def Taken (prm : RowParams) (src : Source) (f : SourceFn) (granted : List SourceSite)
     (outer : List SoloMember) (b : SPos) (i k : Nat) : Prop :=
   let s : SourceSite := { fn := f.name, first := b ++ [i], count := k, outer }
   s.direct src = true ∧ (following f.body (b ++ [i + (k - 1)])).isSome = true ∧ fits prm src granted s = true

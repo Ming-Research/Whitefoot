@@ -1,7 +1,9 @@
-import Whitefoot.OperandMoves
-import Whitefoot.OpTable
-import Whitefoot.ReadyArrivals
-import Whitefoot.RootPlaces
+module
+
+public import Whitefoot.OperandMoves
+public import Whitefoot.OpTable
+public import Whitefoot.ReadyArrivals
+public import Whitefoot.RootPlaces
 
 /-!
 # Reading the second operand of an infix operation through a reference
@@ -13,6 +15,9 @@ that gives a state root its value [GRAM-13, TYPE-7, STATE-1]; a
 Domain failure reads that root (`OpProof/DomainFailure.lean`), with the
 division examples in `FirstCaseProof/DivisorRead.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

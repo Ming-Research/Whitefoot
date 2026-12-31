@@ -1,5 +1,7 @@
-import Whitefoot.Chapter6Statements
-import Whitefoot.TypeProof.Finite
+module
+
+public import Whitefoot.Chapter6Statements
+public import Whitefoot.TypeProof.Finite
 
 /-! # Finiteness of written uses (L3, part 13b)
 
@@ -8,6 +10,9 @@ their scope. Only the derivations need induction, even for a binding
 whose entries name other bindings. The resulting list can have any
 length, including zero.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3
@@ -305,7 +310,7 @@ private theorem collect {α β : Type} {P : α → Prop} (indices : List β) (Q 
   have base : Cover (fun i => i ∈ indices) := ⟨indices, fun _ hi => hi⟩
   exact (base.flatMap (R := Q) (fun i _ => each i)).mono locate
 
-private theorem Cover.atSite {P : Argument → Prop} (h : Cover P) (site : Site) :
+theorem Cover.atSite {P : Argument → Prop} (h : Cover P) (site : Site) :
     Cover (fun x : Site × Argument => x.1 = site ∧ P x.2) := by
   refine (h.map (site, ·)).mono ?_
   rintro ⟨s, a⟩ ⟨hs, ha⟩

@@ -1,8 +1,11 @@
-import Whitefoot.SyntaxProof.Compose
-import Whitefoot.Prelude.ReadBytes
-import Whitefoot.Prelude.ReadItems
-import Whitefoot.Prelude.ReadTokens
-import Whitefoot.Prelude.Statements
+module
+
+import all Init.Data.String.Defs
+public import Whitefoot.SyntaxProof.Compose
+public import Whitefoot.Prelude.ReadBytes
+public import Whitefoot.Prelude.ReadItems
+public import Whitefoot.Prelude.ReadTokens
+public import Whitefoot.Prelude.Statements
 
 /-!
 # The literal inventory is the reader's result
@@ -13,6 +16,9 @@ each token is legal (`ReadTokens.lean`) and each item is a derivation of
 (`derive_tree`), and the kernel reads them as the inventory.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.Prelude
 
 set_option maxRecDepth 100000
@@ -22,7 +28,7 @@ set_option maxHeartbeats 0
 `formSegment` and `derive` themselves, the kernel's check of `parse_of` took
 most of this module's time and memory; of variables it cannot unfold them. -/
 
-private def parseWith {α ε ε' : Type} (form : α → Except ε (List Tok))
+def parseWith {α ε ε' : Type} (form : α → Except ε (List Tok))
     (tree : List Tok → Except ε' Tree) (x : α) : Option Tree := do
   let ts ← (form x).toOption
   (tree ts).toOption

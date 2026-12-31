@@ -1,6 +1,11 @@
-import Whitefoot.TypeProof.InstanceChecks
+module
+
+public import Whitefoot.TypeProof.InstanceChecks
 
 /-! # Full instances behind the entry's closure rows (L3, piece 14.4) -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3
@@ -30,12 +35,12 @@ theorem BreadthFirst.parentless {succs : Inst → List Inst} {r : DeclRef} {vs :
 
 namespace EntryRows
 
-private abbrev Table := Array (Option Instance)
+abbrev Table := Array (Option Instance)
 
-private def lookup (table : Table) (k : Nat) : Option Instance :=
+def lookup (table : Table) (k : Nat) : Option Instance :=
   table[k]?.join
 
-private def next (enc : Encoding) (calls : Instance → List (Modules.Site × Instance))
+def next (enc : Encoding) (calls : Instance → List (Modules.Site × Instance))
     (table : Table) (row : Inst × Option Nat) : Option Instance := do
   match row.2 with
   | none =>
@@ -45,7 +50,7 @@ private def next (enc : Encoding) (calls : Instance → List (Modules.Site × In
     let hit ← (calls caller).find? fun call => row.1 == enc.pack call.2
     return hit.2
 
-private def build (enc : Encoding) (calls : Instance → List (Modules.Site × Instance))
+def build (enc : Encoding) (calls : Instance → List (Modules.Site × Instance))
     (vs : ClosureRows) : Table :=
   vs.foldl (fun table row => table.push (next enc calls table row)) #[]
 
@@ -60,16 +65,16 @@ private theorem lookup_push {t : Table} {k : Nat} (lt : k < t.size) (x : Option 
   rw [← Array.getElem?_toList, Array.toList_push, List.getElem?_append_left (by simpa using lt),
     Array.getElem?_toList]
 
-private def Origin (enc : Encoding) (e : EntryCase) (t : Table) (key : Inst)
+def Origin (enc : Encoding) (e : EntryCase) (t : Table) (key : Inst)
     (parent : Option Nat) (i : Instance) : Prop :=
   e.reaches i ∧ key = enc.pack i ∧ (parent = none → i = root e.r) ∧
     ∀ j, parent = some j → ∃ caller s, lookup t j = some caller ∧ Requests e.pr e.l3 e.p caller i s
 
-private def Correct (enc : Encoding) (e : EntryCase) (vs : ClosureRows) (t : Table) : Prop :=
+def Correct (enc : Encoding) (e : EntryCase) (vs : ClosureRows) (t : Table) : Prop :=
   ∀ (k : Nat), k < t.size → ∀ key parent, vs[k]? = some (key, parent) →
     ∃ i, lookup t k = some i ∧ Origin enc e t key parent i
 
-private abbrev callsOf (ops : RequestOps) (e : EntryCase) :=
+abbrev callsOf (ops : RequestOps) (e : EntryCase) :=
   ops.calls e.pr e.l3 (Modules.withEntries e.p [])
 
 variable {ops : RequestOps} {e : EntryCase} {vs : ClosureRows} {enc : Encoding}

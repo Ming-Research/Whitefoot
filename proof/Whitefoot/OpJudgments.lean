@@ -1,5 +1,7 @@
-import Whitefoot.OpMeaning
-import Whitefoot.Places
+module
+
+public import Whitefoot.OpMeaning
+public import Whitefoot.Places
 
 /-!
 # The judgments of chapter 8 (OP-17, OP-18, OP-7, OP-4, OP-5, OP-15, OP-10 to
@@ -12,6 +14,9 @@ and the basis (DER-1, DER-3, part L9), the state's facts (part L8), the
 possible pairs of targets (OWN-7, part L4), a type's drop bound (PROV-6, part
 L4) and a function's declared row (EFF-1, part L6).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

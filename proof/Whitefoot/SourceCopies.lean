@@ -1,8 +1,10 @@
-import Whitefoot.ContextParts
-import Whitefoot.SourceNames
-import Whitefoot.SourceRowsProof
-import Whitefoot.ConcurrencyProof.CopiesUnnamed
-import Whitefoot.MemberRowsProof
+module
+
+public import Whitefoot.ContextParts
+public import Whitefoot.SourceNames
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.ConcurrencyProof.CopiesUnnamed
+public import Whitefoot.MemberRowsProof
 
 /-!
 # A source's rows name no member's copy, and refer to no temporary
@@ -17,6 +19,9 @@ written and taken whole, and no reference is formed of one. What the host
 supplies selects no place (`RowsNameTheirPlaces`), so no strand of an
 execution names a member's copy (`siteCode_copiesUnnamed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -650,7 +655,7 @@ private theorem written_plain {args : List (String × Held)} (h : ArgsPlain args
     exact (h a ha).2.outside p (List.mem_append_left _ hp)
 
 /-- The names of an instance's parameters are plain. -/
-private abbrev TargetPlain (t : CallTarget) : Prop := ∀ p ∈ t.params, PlainName p.1
+abbrev TargetPlain (t : CallTarget) : Prop := ∀ p ∈ t.params, PlainName p.1
 
 private theorem plain_enterTarget {t : CallTarget} (names : TargetPlain t) {hs : List Held}
     (values : ∀ v ∈ hs, v.Plain) {dest : Place} (hd : dest.outsideCopies = true) {resume : Option P} :

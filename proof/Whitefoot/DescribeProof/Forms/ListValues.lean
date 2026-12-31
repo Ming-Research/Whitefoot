@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.ListJump
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.DescribeProof.Forms.SpentRows
+module
+
+public import Whitefoot.DescribeProof.Forms.ListJump
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.DescribeProof.Forms.SpentRows
 
 /-!
 # Ordinary expressions in a staged return (#2122)
@@ -9,6 +11,9 @@ The expression names its result by the stage, even if its operands
 were held on an earlier row. The edge appends the leaves of exactly
 those operands.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ListStage
 

@@ -1,3 +1,5 @@
+module
+
 /-!
 # What the module judgments read (part L13)
 
@@ -22,6 +24,9 @@ Sites are positions in the bound unit (DIAG-1): a record and a byte
 span in it. Which rejection a check reports among several is DIAG-4's choice,
 which `Select` in `Composition.lean` stands for.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

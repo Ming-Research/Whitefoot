@@ -1,5 +1,7 @@
-import Whitefoot.ForgetProof
-import Whitefoot.WalkChoice
+module
+
+public import Whitefoot.ForgetProof
+public import Whitefoot.WalkChoice
 
 /-!
 # The walk of every machine an endless execution reaches
@@ -21,6 +23,9 @@ termination, and the test checks that no strand reads an input and that all
 choices read the same key. This covers every environment with orders open
 that chooses alike at that key.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

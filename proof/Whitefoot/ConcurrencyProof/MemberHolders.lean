@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberInTurn
+module
+
+public import Whitefoot.ConcurrencyProof.MemberInTurn
 
 /-!
 # Who holds a handle of a shared object, and where a strand stands under a member (#1958)
@@ -14,6 +16,9 @@ separated from what the member is separated from (`separatedBelow`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberHolders

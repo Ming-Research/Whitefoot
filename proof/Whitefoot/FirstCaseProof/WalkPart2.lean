@@ -1,6 +1,14 @@
-import Whitefoot.FirstCaseProof.WalkTest
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.FirstCaseProof.WalkTest
 
 /-! # Parts 12 to 17 of the walk of the first concurrent case (`WalkTest.lean`) -/
+
+@[expose] public section
+
 
 set_option Elab.async false
 

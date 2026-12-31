@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.ClauseReads.EntryFree
-import Whitefoot.DescribeProof.ExitReads
-import Whitefoot.StateProof.CallReads
-import Whitefoot.StateProof.Header.Iterations
-import Whitefoot.StateProof.JudgedViews
-import Whitefoot.StateProof.ViewTargets
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.EntryFree
+public import Whitefoot.DescribeProof.ExitReads
+public import Whitefoot.StateProof.CallReads
+public import Whitefoot.StateProof.Header.Iterations
+public import Whitefoot.StateProof.JudgedViews
+public import Whitefoot.StateProof.ViewTargets
 
 /-!
 # A callee's clauses hold of what a call passes (part L8, #1992)
@@ -16,6 +18,9 @@ what the caller's state selects for it (`Handed`). So each instance holds in
 the view's frame. The callee's frame binds each parameter to what the argument
 holds, over the same store, so the clause itself holds there (`handed_holds`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

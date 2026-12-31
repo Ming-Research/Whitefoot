@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.FitEdit
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.RowWrites
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.OwnProofs.RowOuterEntry
+module
+
+public import Whitefoot.OwnProofs.FitEdit
+public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.OwnProofs.RowOwners
+public import Whitefoot.OwnProofs.RowWrites
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.OwnProofs.RowOuterEntry
 
 /-!
 # The values a row's accesses find (part L4, block D, part 4c)
@@ -21,6 +23,9 @@ The operands of an event read and consume in order. Each consumption empties
 places of a binding that is dead from then on, so the roots an operand can
 still read are as the boundary left them (`Mid`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowShape
 

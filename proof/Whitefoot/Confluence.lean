@@ -1,3 +1,5 @@
+module
+
 /-!
 # Determinism from local properties of the steps, apart from the machine
 
@@ -21,6 +23,9 @@ and that does not end the execution, and the fields of `Commuting` and
 `Ending` the statements on the machine that `InputsDetermineContexts` rests
 on.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Confluence
 

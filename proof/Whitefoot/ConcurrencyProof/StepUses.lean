@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.ChildQueue
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.WordAccess
+module
+
+public import Whitefoot.ConcurrencyProof.ChildQueue
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.WordAccess
 
 /-! # What each use of an object in a step comes from (#1931)
 
@@ -19,6 +21,9 @@ function, and `eventAt` reads them at an index of the trace.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepUses

@@ -1,10 +1,12 @@
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.JoinChildWalk
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
-import Whitefoot.ConcurrencyProof.ReplayPlaces
-import Whitefoot.ConcurrencyProof.StepEvents
-import Whitefoot.ConcurrencyProof.StrandOrigins
+module
+
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.JoinChildWalk
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+public import Whitefoot.ConcurrencyProof.ReplayPlaces
+public import Whitefoot.ConcurrencyProof.StepEvents
+public import Whitefoot.ConcurrencyProof.StrandOrigins
 
 /-! # Where the accesses below a launched member lie (#830)
 
@@ -23,6 +25,9 @@ one launch (`sharedLaunch`), since a taken launch counts its site.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's `PermissionSeparates`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace LaunchAccesses
@@ -633,7 +638,7 @@ theorem accessFar (sites : SitesFaithfulIn c J V den env m) (permitted : Permitt
 
 /-- What `sharedLaunch` carries: a taken site is one its origin has counted,
 and two taken members of one site are of one launch. -/
-private def Shared (c : C) (env : Env) (u : Machine P) : Prop :=
+def Shared (c : C) (env : Env) (u : Machine P) : Prop :=
   (∀ y k, (y, k) ∈ u.members → k.taken = true → k.site < (u.counts k.origin).sites) ∧
   ∀ y k y' k', (y, k) ∈ u.members → (y', k') ∈ u.members → k.taken = true → k'.taken = true →
     k.origin = k'.origin → k.site = k'.site →
@@ -688,7 +693,7 @@ theorem coveredAfterNone {u : Machine P} {src : StepSource}
   obtain ⟨b, launch, _, start, starts⟩ := bornAt reach step y key mem new taken
   exact (noAccessAtLaunch launch starts (i := i) (by rw [start]; exact found) kind below).elim
 
-private theorem Shared.step {a n : Machine P} {src : StepSource}
+theorem Shared.step {a n : Machine P} {src : StepSource}
     (reach : Reaches c env (Machine.start c) a) (h : Shared c env a)
     (step : stepAt c env a src = some n) : Shared c env n := by
   have newborn := bornAt reach step

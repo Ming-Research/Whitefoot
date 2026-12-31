@@ -1,7 +1,9 @@
-import Whitefoot.CallReadStatements
-import Whitefoot.ConcurrencyProof.StepActs
-import Whitefoot.DescribeProof.Since
-import Whitefoot.OwnProofs.LeftNode
+module
+
+public import Whitefoot.CallReadStatements
+public import Whitefoot.ConcurrencyProof.StepActs
+public import Whitefoot.DescribeProof.Since
+public import Whitefoot.OwnProofs.LeftNode
 
 /-!
 # From a row to the strand's next machine in the activation (part L8, #2028)
@@ -21,6 +23,9 @@ begun again (`Retired`). After a self-tail transfer the strand's first frame is
 one of a new activation, and the strand owes the end of the one it replaced
 until that ends, so there is none either.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.RootsLive

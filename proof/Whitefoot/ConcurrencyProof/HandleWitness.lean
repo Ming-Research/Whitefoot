@@ -1,11 +1,13 @@
-import Whitefoot.ConcurrencyProof.Invariants
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.MemberLineage
-import Whitefoot.ConcurrencyProof.Separation
-import Whitefoot.ConcurrencyProof.StepEvents
-import Whitefoot.ConcurrencyProof.StrandOrder
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.RaceByEvents
+module
+
+public import Whitefoot.ConcurrencyProof.Invariants
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.MemberLineage
+public import Whitefoot.ConcurrencyProof.Separation
+public import Whitefoot.ConcurrencyProof.StepEvents
+public import Whitefoot.ConcurrencyProof.StrandOrder
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.RaceByEvents
 
 /-!
 # From what holds a handle to a later access (#1931)
@@ -17,6 +19,9 @@ access. Whoever reads a place comes after what is settled for it
 (`settled_then`), and whoever writes or consumes it comes after what is seen
 at it (`seen_then`). `HandleOrder.lean` proves the orders on handles from them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleOrder

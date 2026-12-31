@@ -1,7 +1,10 @@
-import Whitefoot.SourceLaunches
-import Whitefoot.SiteViewsFormed
-import Whitefoot.StatementCover
-import Whitefoot.SyntaxProof.Select
+module
+
+public import Whitefoot.TypingStatements
+public import Whitefoot.SourceLaunches
+public import Whitefoot.SiteViewsFormed
+public import Whitefoot.StatementCover
+public import Whitefoot.SyntaxProof.Select
 
 /-!
 # The statements that touch an accumulated cell (PAR-4)
@@ -15,8 +18,12 @@ that passes the cell on. So each access it tells of the cell is of such a
 statement (`sitesOf_cellStatement`), and where each step's accesses are told of
 its statement (`StatementCovers`), a step that touches the cell, or a member's
 copy of it, is of such a statement
-(`siteCode_touchesAccumulate`).
+(`SiteCode.touchesAccumulate` for the selected sites and
+`siteCode_touchesAccumulate` for the complete list).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -286,13 +293,12 @@ theorem memberOf_view {prm : RowParams} {src : Source} {f : SourceFn} {outer : L
 def SourceSite.ctx (prm : RowParams) (src : Source) (s : SourceSite) (f : SourceFn) (m : SoloMember) : MemberCtx :=
   MemberCtx.of prm src f s.outer m ((s.cells prm src).map (·.root)) s.inner
 
-/-- In a derived site, each access a member's view tells of a listed cell
-accumulates it. -/
-theorem sitesOf_accumulates {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf prm src)
+/-- Keep the actual view and index for both direct uses and calls. -/
+theorem permitted_view_acc {prm : RowParams} {src : Source} {s : SourceSite} (ok : sitePermitted prm src s = true)
     {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo) {i : Nat}
     (listed : i < (s.cells prm src).length) :
-    ∀ a ∈ (s.ctx prm src f m).view.accesses, a.use.cell? = some i → a.use.accumulates = true := by
-  have ok := (sitesOf_derived site).1
+    ∃ ms v, SiteView.acc (judgesOf prm src ms (s.loops src)) v i = some (s.cells prm src)[i].how.told ∧
+      (s.ctx prm src f m).view ∈ v.footMembers := by
   unfold sitePermitted at ok
   cases made : s.members prm src with
   | none =>
@@ -303,35 +309,61 @@ theorem sitesOf_accumulates {prm : RowParams} {src : Source} {s : SourceSite} (s
     obtain ⟨v, view, judged⟩ := (Option.any_eq_true _ _).mp ((Bool.and_eq_true _ _).mp ok).2
     have each := List.all_eq_true.mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp judged).2).1 ((s.cells prm src)[i], i)
       (List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem listed))
-    have accepted := SiteView.acc_accumulates (beq_iff_eq.mp each)
     obtain ⟨g, fn', all⟩ := SourceSite.members_some made
     cases fn.symm.trans fn'
     obtain ⟨y, hy, of⟩ := (mapM_some_each all).2 m member
-    rw [SourceSite.view_footMembers view] at accepted
-    have := accepted y.1 (List.mem_map.mpr ⟨y, hy, rfl⟩)
-    rw [memberOf_view of] at this
-    exact this
+    refine ⟨ms, v, beq_iff_eq.mp each, ?_⟩
+    rw [SourceSite.view_footMembers view]
+    exact List.mem_map.mpr ⟨y, hy, memberOf_view of⟩
+
+/-- In a derived site, each access a member's view tells of a listed cell
+accumulates it. -/
+theorem permitted_accumulates {prm : RowParams} {src : Source} {s : SourceSite} (ok : sitePermitted prm src s = true)
+    {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo) {i : Nat}
+    (listed : i < (s.cells prm src).length) :
+    ∀ a ∈ (s.ctx prm src f m).view.accesses, a.use.cell? = some i → a.use.accumulates = true := by
+  obtain ⟨_, _, accepted, among⟩ := permitted_view_acc ok fn member listed
+  exact SiteView.acc_accumulates accepted _ among
+
+theorem sitesOf_accumulates {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf prm src)
+    {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo) {i : Nat}
+    (listed : i < (s.cells prm src).length) :
+    ∀ a ∈ (s.ctx prm src f m).view.accesses, a.use.cell? = some i → a.use.accumulates = true :=
+  permitted_accumulates (sitesOf_derived site).1 fn member listed
 
 /-- No access of a member of a derived site that lists a cell lacks a place. -/
-theorem sitesOf_placed {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf prm src)
+theorem permitted_placed {prm : RowParams} {src : Source} {s : SourceSite} (ok : sitePermitted prm src s = true)
     {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo)
     (some_ : 0 < (s.cells prm src).length) : ∀ a ∈ (s.ctx prm src f m).accesses, a.place ≠ none :=
   (s.ctx prm src f m).view_placed rfl (i := 0) (s.cells_distinct prm src)
     (by show 0 < ((s.cells prm src).map (·.root)).length; rw [List.length_map]; exact some_)
-    (sitesOf_accumulates site fn member some_)
+    (permitted_accumulates ok fn member some_)
+
+theorem sitesOf_placed {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf prm src)
+    {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo)
+    (some_ : 0 < (s.cells prm src).length) : ∀ a ∈ (s.ctx prm src f m).accesses, a.place ≠ none :=
+  permitted_placed (sitesOf_derived site).1 fn member some_
 
 /-- An access told of a statement of a member of a derived site, as one of a
 listed cell, is of a statement that accumulates that cell or keeps its value,
 or a write that a call of the statement makes. -/
-theorem sitesOf_cellStatement {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf prm src)
+theorem permitted_cellStatement {prm : RowParams} {src : Source} {s : SourceSite} (ok : sitePermitted prm src s = true)
     {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo) {i : Nat}
     (listed : i < (s.cells prm src).length) {p : SPos} (at_ : p ∈ m.positions f) {a : FootAccess SitePlace}
     (told : a ∈ (s.ctx prm src f m).statementAccesses p) (cell : a.use.cell? = some i) :
     ∃ t, (s.ctx prm src f m).stmt? p = some t ∧
       ((∃ y ∈ (s.ctx prm src f m).accumulates p t, y.cell = i) ∨ ∃ g z, a.use = .callWrite i g z) :=
   (s.ctx prm src f m).statementAccesses_accumulates told cell
-    (sitesOf_accumulates site fn member listed a
+    (permitted_accumulates ok fn member listed a
       (List.mem_append.mpr (.inl (List.mem_flatMap.mpr ⟨p, at_, told⟩))) cell)
+
+theorem sitesOf_cellStatement {prm : RowParams} {src : Source} {s : SourceSite} (site : s ∈ sitesOf prm src)
+    {f : SourceFn} (fn : src.fn? s.fn = some f) {m : SoloMember} (member : m ∈ s.solo) {i : Nat}
+    (listed : i < (s.cells prm src).length) {p : SPos} (at_ : p ∈ m.positions f) {a : FootAccess SitePlace}
+    (told : a ∈ (s.ctx prm src f m).statementAccesses p) (cell : a.use.cell? = some i) :
+    ∃ t, (s.ctx prm src f m).stmt? p = some t ∧
+      ((∃ y ∈ (s.ctx prm src f m).accumulates p t, y.cell = i) ∨ ∃ g z, a.use = .callWrite i g z) :=
+  permitted_cellStatement (sitesOf_derived site).1 fn member listed at_ told cell
 
 /-! ## The steps that touch a cell -/
 
@@ -385,6 +417,68 @@ cell of the member's site, or a copy of it, is the first row of a statement that
 accumulates the cell or keeps its value in a temporary, or launches a site inside
 the member or joins it, one of whose statements does; or it is of a statement that
 passes the cell to a call that writes it. -/
+theorem SiteCode.touchesAccumulate {code : SiteCode} {s : SourceSite}
+    (selected : s ∈ code.sites) (permitted : SitesPermitted code) {f : SourceFn} (fn : code.base.source.fn? s.fn = some f)
+    {m : SoloMember} (member : m ∈ s.solo) {den : Denotes SitePlace} {u u' : Machine SourcePt}
+    {y v : StrandId} {k : MemberKey} {pt : Option SourcePt}
+    (covers : StatementCovers code den u u' y v k pt)
+    (reading : code.ctxOf? u y = some (s.ctx code.base.params code.base.source f m)) {places : List Place}
+    (length : places.length = (s.cells code.base.params code.base.source).length)
+    (apart : CellsApart (s.ctx code.base.params code.base.source f m) (den k.origin k.site) k.index places)
+    (outside : ∀ c ∈ places, ¬ OwnRoot y c.root) {i : Nat} {c : Place} (cell : places[i]? = some c)
+    (target : code.AccumulationTarget c)
+    {j : Nat} {e : Event} {a : Access} (new : u.trace.size ≤ j) (there : u'.trace[j]? = some e)
+    (kind : e.kind = .access a) (program : u'.objectReleaseAt j = false) (inside : y <+: e.origin)
+    (touch : (u.standsFor a.place).overlaps c = true) :
+    ∃ q p t l n, pt = some q ∧ (s.ctx code.base.params code.base.source f m).stmt? p = some t ∧
+      ((u.atStatement y v = true ∧ code.touches f q = true ∧
+          ∃ w ∈ (s.ctx code.base.params code.base.source f m).accumulates p t, w.cell = n) ∨
+        ∃ a ∈ (s.ctx code.base.params code.base.source f m).statementAccesses p, ∃ g z, a.use = .callWrite n g z) ∧
+      places[n]? = some l ∧
+      l.covers (u.standsFor a.place) = true ∧
+      ((code.launching? q = none ∧ p = q.pos) ∨
+        ∃ s', code.launching? q = some s' ∧ s'.regions.any (·.isPrefixOf p) = true) := by
+  have site := permitted s selected
+  have listed : i < places.length := (List.getElem?_eq_some_iff.mp cell).1
+  have mem : c ∈ places := List.mem_of_getElem? cell
+  have root : (u.standsFor a.place).root = c.root := by
+    simp only [Place.overlaps, Place.covers, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at touch
+    rcases touch with h | h
+    · exact h.1.symm
+    · exact h.1
+  rcases covers j e a new there kind program inside with own | ⟨_, external⟩
+  · rw [root] at own
+    exact absurd own (outside c mem)
+  · obtain ⟨x, q, ctx, at_, told, htold, when_, notOwn, _, place⟩ :=
+      external.listed (root.symm ▸ target.mutable_root)
+    cases reading.symm.trans ctx
+    obtain ⟨p, position, told', where_⟩ := SiteCode.tells_accesses htold
+    have among : told ∈ (s.ctx code.base.params code.base.source f m).accesses := List.mem_flatMap.mpr ⟨p, position, told'⟩
+    rcases place with none_ | ⟨r, z, some_, stands, cover⟩ | ⟨_, r, z, some_, word, cover, _⟩
+    · exact absurd none_ (permitted_placed site fn member (by omega) told among)
+    · cases use : told.use.cell? with
+      | none =>
+        have no := apart.other told among notOwn use r z some_ stands c mem
+        rw [Place.covers_overlaps cover touch] at no
+        cases no
+      | some n =>
+        have here := apart.cell told among n use r z some_ stands
+        have below : n < (s.cells code.base.params code.base.source).length := by
+          rw [← length]
+          exact (List.getElem?_eq_some_iff.mp here).1
+        obtain ⟨t, stmt, made⟩ := permitted_cellStatement site fn member below position told' use
+        refine ⟨q, p, t, z, n, at_, stmt, ?_, here, cover, where_⟩
+        rcases when_ with none_ | call | now
+        · rw [use] at none_
+          cases none_
+        · obtain ⟨g, y, call⟩ := Use.byCall_some call use
+          exact .inr ⟨told, told', g, y, call⟩
+        · exact made.imp (fun of => ⟨now.1, now.2, of⟩) fun ⟨g, y, call⟩ => ⟨told, told', g, y, call⟩
+    · have no := apart.words told among notOwn r z some_ word c mem
+      rw [Place.covers_overlaps cover touch] at no
+      cases no
+
+/-- Specialization to the complete list of derived sites. -/
 theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
     (site : s ∈ sitesOf base.params base.source) {f : SourceFn} (fn : base.source.fn? s.fn = some f)
     {m : SoloMember} (member : m ∈ s.solo) {den : Denotes SitePlace} {u u' : Machine SourcePt}
@@ -405,45 +499,10 @@ theorem siteCode_touchesAccumulate {base : SourceCodeK} {s : SourceSite}
       places[n]? = some l ∧
       l.covers (u.standsFor a.place) = true ∧
       (((siteCodeOf base).launching? q = none ∧ p = q.pos) ∨
-        ∃ s', (siteCodeOf base).launching? q = some s' ∧ s'.regions.any (·.isPrefixOf p) = true) := by
-  have listed : i < places.length := (List.getElem?_eq_some_iff.mp cell).1
-  have mem : c ∈ places := List.mem_of_getElem? cell
-  have root : (u.standsFor a.place).root = c.root := by
-    simp only [Place.overlaps, Place.covers, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at touch
-    rcases touch with h | h
-    · exact h.1.symm
-    · exact h.1
-  rcases covers j e a new there kind program inside with own | ⟨_, external⟩
-  · rw [root] at own
-    exact absurd own (outside c mem)
-  · obtain ⟨x, q, ctx, at_, told, htold, when_, notOwn, _, place⟩ :=
-      external.listed (root.symm ▸ target.mutable_root)
-    cases reading.symm.trans ctx
-    obtain ⟨p, position, told', where_⟩ := SiteCode.tells_accesses htold
-    have among : told ∈ (s.ctx base.params base.source f m).accesses := List.mem_flatMap.mpr ⟨p, position, told'⟩
-    rcases place with none_ | ⟨r, z, some_, stands, cover⟩ | ⟨_, r, z, some_, word, cover, _⟩
-    · exact absurd none_ (sitesOf_placed site fn member (by omega) told among)
-    · cases use : told.use.cell? with
-      | none =>
-        have no := apart.other told among notOwn use r z some_ stands c mem
-        rw [Place.covers_overlaps cover touch] at no
-        cases no
-      | some n =>
-        have here := apart.cell told among n use r z some_ stands
-        have below : n < (s.cells base.params base.source).length := by
-          rw [← length]
-          exact (List.getElem?_eq_some_iff.mp here).1
-        obtain ⟨t, stmt, made⟩ := sitesOf_cellStatement site fn member below position told' use
-        refine ⟨q, p, t, z, n, at_, stmt, ?_, here, cover, where_⟩
-        rcases when_ with none_ | call | now
-        · rw [use] at none_
-          cases none_
-        · obtain ⟨g, y, call⟩ := Use.byCall_some call use
-          exact .inr ⟨told, told', g, y, call⟩
-        · exact made.imp (fun of => ⟨now.1, now.2, of⟩) fun ⟨g, y, call⟩ => ⟨told, told', g, y, call⟩
-    · have no := apart.words told among notOwn r z some_ word c mem
-      rw [Place.covers_overlaps cover touch] at no
-      cases no
+        ∃ s', (siteCodeOf base).launching? q = some s' ∧ s'.regions.any (·.isPrefixOf p) = true) :=
+  SiteCode.touchesAccumulate (code := siteCodeOf base) site
+    (fun _ h => (sitesOf_derived h).1) fn member covers reading length apart outside cell target
+    new there kind program inside touch
 
 #print axioms siteCode_touchesAccumulate
 

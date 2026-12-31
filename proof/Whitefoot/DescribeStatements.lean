@@ -1,14 +1,16 @@
-import Whitefoot.DescribeStatements.Common
-import Whitefoot.DescribeStatements.Premises
-import Whitefoot.DescribeStatements.Formed
-import Whitefoot.DescribeStatements.Others
-import Whitefoot.DescribeStatements.Rows
-import Whitefoot.DescribeStatements.References
-import Whitefoot.DescribeStatements.Objects
-import Whitefoot.DescribeStatements.Operations
-import Whitefoot.DescribeStatements.ClauseReads
-import Whitefoot.DescribeStatements.Entries
-import Whitefoot.DescribeStatements.Headers
-import Whitefoot.DescribeStatements.Sites
-import Whitefoot.DescribeStatements.StartedCalls
-import Whitefoot.DescribeStatements.Composition
+module
+
+public import Whitefoot.DescribeStatements.Common
+public import Whitefoot.DescribeStatements.Premises
+public import Whitefoot.DescribeStatements.Formed
+public import Whitefoot.DescribeStatements.Others
+public import Whitefoot.DescribeStatements.Rows
+public import Whitefoot.DescribeStatements.References
+public import Whitefoot.DescribeStatements.Objects
+public import Whitefoot.DescribeStatements.Operations
+public import Whitefoot.DescribeStatements.ClauseReads
+public import Whitefoot.DescribeStatements.Entries
+public import Whitefoot.DescribeStatements.Headers
+public import Whitefoot.DescribeStatements.Sites
+public import Whitefoot.DescribeStatements.StartedCalls
+public import Whitefoot.DescribeStatements.Composition

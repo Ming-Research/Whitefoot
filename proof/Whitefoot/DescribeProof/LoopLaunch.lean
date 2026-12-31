@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.LoopRows
-import Whitefoot.DescribeProof.RunLaunches
-import Whitefoot.CallProof.Launches
+module
+
+public import Whitefoot.DescribeProof.LoopRows
+public import Whitefoot.DescribeProof.RunLaunches
+public import Whitefoot.CallProof.Launches
 
 /-! Recover an ordered installation from its member record on this execution.
 Keep the launch turn, including the origin's count before installation. -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Loop
 

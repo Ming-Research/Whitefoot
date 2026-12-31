@@ -1,4 +1,6 @@
-import Whitefoot.State
+module
+
+public import Whitefoot.State
 
 /-!
 # The parts of a value that steps of its type lead to
@@ -13,6 +15,9 @@ longer still refers to such a part. A reference argument may also name the
 entry of a map. Its physical slot is a step of the map's type even though
 `walkPath` has no subscript for keys.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

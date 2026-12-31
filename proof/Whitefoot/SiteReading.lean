@@ -1,7 +1,9 @@
-import Whitefoot.ReferenceFlow
-import Whitefoot.SiteCells
-import Whitefoot.Concurrency
-import Whitefoot.Places
+module
+
+public import Whitefoot.ReferenceFlow
+public import Whitefoot.SiteCells
+public import Whitefoot.Concurrency
+public import Whitefoot.Places
 
 /-!
 # What a member of an overlap site accesses (PAR-1, PAR-2)
@@ -50,6 +52,9 @@ with no base type use a field name only where one struct declares it and
 it names no measure. Unresolved handle containment bars overlap.
 Element steps cover arrays, contiguous ranges and runs that may cross pages.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

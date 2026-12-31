@@ -1,8 +1,10 @@
-import Whitefoot.CallProof.NodeEnds
-import Whitefoot.CallStatements
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.ConcurrencyProof.StepQueue
-import Whitefoot.OwnProofs.ExitStoreSame
+module
+
+public import Whitefoot.CallProof.NodeEnds
+public import Whitefoot.CallStatements
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.ConcurrencyProof.StepQueue
+public import Whitefoot.OwnProofs.ExitStoreSame
 
 /-!
 # The failure a forwarding construct returns
@@ -14,6 +16,9 @@ queue empties (`AtSink`, `sink_step`), and the place keeps the failure
 through steps that leave it alone (`place_kept`), so the sink's row takes it
 and returns it: `ForwardedFailureReturned`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

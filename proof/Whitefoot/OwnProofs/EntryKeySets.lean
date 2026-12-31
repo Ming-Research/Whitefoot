@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.HostPlaces
-import Whitefoot.OwnProofs.Narrowing
-import Whitefoot.OwnProofs.OtherRoots
-import Whitefoot.OwnProofs.RowBoundary
-import Whitefoot.OwnProofs.StatementBindingsTyped
-import Whitefoot.OwnProofs.TailArguments
+module
+
+public import Whitefoot.OwnProofs.HostPlaces
+public import Whitefoot.OwnProofs.Narrowing
+public import Whitefoot.OwnProofs.OtherRoots
+public import Whitefoot.OwnProofs.RowBoundary
+public import Whitefoot.OwnProofs.StatementBindingsTyped
+public import Whitefoot.OwnProofs.TailArguments
 
 /-!
 # The key sets an activation's arguments were passed with stay held (#766)
@@ -32,6 +34,9 @@ covers a key set of a frame below it (`StackKeys`).
 The statements read off the boundary induction (`RowBoundary.boundary_sound`)
 are at the end.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EntryKeys
