@@ -66,6 +66,12 @@ def git(*args):
     return subprocess.check_output(["git", *args], text=True).strip()
 
 
+def merges_main(work):
+    """Whether a commit takes in a main that moved. The engine gives such a merge this subject and no other."""
+    said = git("show", "-s", "--format=%B", work["commit"])
+    return said.split("\n", 1)[0] == f"Merge main at {work['head']}"
+
+
 def boundaries(manifest):
     previous = manifest["base"]
     for work in manifest["works"]:
@@ -78,14 +84,18 @@ def checked_batch():
     manifest = manifest_with_digest(envelope["manifest"], envelope["sha256"])
     if manifest["tail"] != git("rev-parse", "HEAD"):
         raise ValueError("the batch tail differs from the checkout")
-    # Every work lands as a merge. mq folds all repairs into one final
-    # commit whose recorded head and sole parent are the last landing.
+    # The merges of the works come first. After them come repairs, each an
+    # ordinary commit whose recorded head is the commit it stands on, and merges
+    # of a main that moved.
+    works_end = False
     for index, (previous, work) in enumerate(boundaries(manifest)):
         parents = git("show", "-s", "--format=%P", work["commit"]).split()
-        mend = index > 0 and work["commit"] == manifest["tail"] and work["head"] == previous
-        expected = [previous] if mend else [previous, work["head"]]
-        if parents != expected:
+        repair = index > 0 and work["head"] == previous
+        works_end = works_end or repair or (index > 0 and merges_main(work))
+        if parents != ([previous] if repair else [previous, work["head"]]):
             raise ValueError(f"work {work['work']} has incorrect landing parents")
+        if works_end and not repair and not merges_main(work):
+            raise ValueError(f"work {work['work']} is merged after a repair")
     return manifest, envelope["sha256"]
 
 
@@ -113,7 +123,7 @@ def main():
         print(manifest["base"])
     elif command == "boundaries" and not args:
         for previous, work in boundaries(manifest):
-            print(previous, work["commit"])
+            print(previous, work["commit"], work["head"] if merges_main(work) else "")
     elif command == "receipt" and len(args) == 1:
         print(compact({
             "commit": manifest["tail"], "sha256": digest, "workflow": args[0],

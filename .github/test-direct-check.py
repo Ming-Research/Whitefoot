@@ -1,16 +1,17 @@
 """Tests of the installed command. No toolchain, user scope or network needed."""
 
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
 import runpy
-import shlex
 import subprocess
 import sys
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 import xml.etree.ElementTree as ET
@@ -41,27 +42,6 @@ class Direct(unittest.TestCase):
                                   ("wf.commit", request["commit"])])
                 self.assertFalse(list(Path(root).iterdir()))
 
-    def test_reach_uses_the_gate_and_proof_scopes_at_the_requested_base(self):
-        checks = direct["reach_checks"]
-        workflow = (SCRIPT.parent / "workflows/proof.yml").read_text().replace("\\\n", " ")
-        scope = re.search(r'git diff-tree -r --quiet "\$base" HEAD -- (.*?); then', workflow)
-        paths = shlex.split(scope[1])
-        for path, expected in (("proof/Whitefoot.lean", ["static", "proof"]),
-                               ("tests/conformance/manifest.jsonl", ["corpus", "runtime", "static", "unit", "proof"]),
-                               ("compiler/src/lib.rs", ["corpus", "runtime", "static", "unit"]),
-                               ("docs/guide/README.md", ["corpus", "static"])):
-            def matrix(args):
-                self.assertEqual(args[-2:], ["--changed", REQUEST["base"]])
-                return subprocess.check_output(args[:-1], input=path + "\n", text=True, cwd=SCRIPT.resolve().parents[1])
-
-            def diff(*args):
-                self.assertEqual(args[4:7], (REQUEST["base"], "HEAD", "--"))
-                self.assertEqual(list(args[7:]), paths)
-                return path if any(path == p or path.startswith(p + "/") for p in paths) else ""
-
-            with self.subTest(path=path), patch.dict(checks.__globals__, {"command": matrix, "git": diff}):
-                self.assertEqual(checks(REQUEST["base"]), expected)
-
     def test_lean_peak_identifies_the_module(self):
         with tempfile.TemporaryDirectory() as tmp:
             proc = Path(tmp)
@@ -73,33 +53,30 @@ class Direct(unittest.TestCase):
                 state = {}
                 message = direct["lean_over_limit"](12, state, proc)
                 if over:
-                    self.assertIn("Whitefoot/A.lean", message)
-                    self.assertIn("12 GiB", message)
+                    self.assertEqual(message[0], 31)
+                    self.assertIn("Whitefoot/A.lean", message[1])
+                    self.assertIn("12 GiB", message[1])
                 else:
                     self.assertIsNone(message)
                     if name == "lean":
                         self.assertIn("Whitefoot/A.lean", state["last_lean"])
             (task / "cmdline").write_bytes(b"lean\0--stdin\0")
             self.assertIn("Whitefoot/A.lean", direct["lean_over_limit"](
-                10, {"building": "Whitefoot/A.lean"}, proc))
+                10, {"building": "Whitefoot/A.lean"}, proc)[1])
 
     @unittest.skipUnless(sys.platform == "linux", "Linux user scopes")
     def test_scope_bounds(self):
         sandbox = direct["sandbox"]
         tree = SCRIPT.resolve().parents[1]
         with patch.dict(sandbox.__globals__, {"MAIN": tree}):
-            # A whole check lands everyone's work: at a tenth of a direct check's weight one got a single core.
-            for kind, weight, memory in (({}, 100, 10), (dict(reach=True), 20, 28), (dict(whole=True), 100, 64),
-                                         (dict(warm=True), 2, 28)):
-                args = sandbox(tree, tree, 3, **kind)
-                self.assertIn(f"CPUWeight={weight}", args)
-                self.assertIn(f"MemoryMax={memory}G", args)
-                self.assertIn("MemorySwapMax=0", args)
-                self.assertIn("OOMPolicy=continue", args)
-                self.assertIn("--unshare-all", args)
-                pos = args.index("--ro-bind-fd")
-                self.assertEqual(args[pos+1:pos+3], ["3", "/main"])
-                self.assertNotIn("Delegate=yes", args)
+            args = sandbox(tree, tree, 3, [Path(name) for name in ("r", "l", "c", "s")])
+            self.assertIn("MemoryMax=80G", args)
+            self.assertIn("MemorySwapMax=0", args)
+            self.assertIn("OOMPolicy=continue", args)
+            self.assertIn("--unshare-all", args)
+            pos = args.index("--ro-bind-fd")
+            self.assertEqual(args[pos+1:pos+3], ["3", "/main"])
+            self.assertNotIn("Delegate=yes", args)
 
     def test_xml_preserves_diagnostics(self):
         root = direct["document"](3)
@@ -108,38 +85,6 @@ class Direct(unittest.TestCase):
         self.assertEqual(read.find(".//property").attrib, {"name": "wf.deferred", "value": "3"})
         self.assertEqual(read.findtext(".//error"), "<file>:1:2\n�A & B")
         self.assertIsNone(read.find(".//testcase"))
-
-    def test_reach_replays_a_failed_call_and_uses_base_even_after_a_proof_pass(self):
-        run = direct["run"]
-        build = Mock(side_effect=RuntimeError("setup"))
-        with tempfile.TemporaryDirectory() as tmp:
-            work = Path(tmp)
-            (work / "proof").write_text("f" * 40)
-            request = dict(REQUEST, checks=[])
-            with patch.dict(run.__globals__, {"build": build}):
-                first = run(request, None, work, reach=True)
-                self.assertEqual(first[0], 124)
-                self.assertEqual(first, run(request, None, work, reach=True))
-                build.assert_called_once()
-                asked = build.call_args.args[0]
-                self.assertEqual(asked["since"], request["base"])
-                self.assertTrue(asked["reach"])
-                self.assertEqual((work / "proof").read_text(), "f" * 40)
-                self.assertEqual(ET.fromstring(first[1]).findtext(".//error"), "setup")
-
-    def test_reach_preserves_binary_and_test_names(self):
-        read = direct["compiler_results"]
-        with patch.dict(read.__globals__, {"HELPERS": SCRIPT.resolve().parent}):
-            log = ("     Running unittests src/lib.rs (target/gate/deps/whitefoot-0a1b)\n"
-                   "test graph::tests::read ... ok <0.012s>\n"
-                   "test result: ok. 1 passed\n")
-            unit, = read("unit", log, "success")
-            self.assertEqual(unit.get("name"), "unittests src/lib.rs")
-            self.assertEqual(unit.find("testcase").get("name"), "graph::tests::read")
-            self.assertEqual(unit.find("testcase").get("time"), "0.012")
-            failed, = read("unit", "error: cannot build\n", "failure")
-            self.assertIsNotNone(failed.find("error"))
-            self.assertIsNone(failed.find("testcase"))
 
     def test_whole_walk_is_skipped_and_shell_text_is_data(self):
         tests = direct["tests"]
@@ -283,14 +228,6 @@ print('b'*50000)"""
             self.assertIn("A.lean", ET.fromstring(xml).findtext(".//failure"))
             self.assertIn("timed out building B.lean", xml)
 
-    def test_added_deleted_and_changed_submodules_need_hosted_checks(self):
-        changed = direct["changed_submodule"]
-        for modes in ("000000 160000", "160000 000000", "160000 160000", "100644 100644"):
-            diff = Mock(return_value=f":{modes} dbadbb77 3a1dcb00 M\tdesign/skill")
-            with patch.dict(changed.__globals__, git=diff):
-                self.assertEqual(changed("seed"), "design/skill" if "160000" in modes else None)
-                self.assertEqual(diff.call_args.args[-2:], ("seed", "HEAD"))
-
     def test_whole_builder_failure_leaves_the_workflow_unjudged(self):
         run = direct["run"]
         build = Mock(side_effect=OSError("Cannot fork"))
@@ -312,7 +249,7 @@ print('b'*50000)"""
             git = Mock(side_effect=["proof/" + config, "proof/A.lean"] * 2)
             state = dict(pending=["A"])
             with patch.dict(proof.__globals__, git=git, full_proof=full):
-                q = dict(since=REQUEST["base"], reach=False)
+                q = dict(since=REQUEST["base"])
                 with self.assertRaisesRegex(RuntimeError, "broken"):
                     proof(q, state)
                 self.assertEqual(state["pending"], ["A"])
@@ -324,7 +261,7 @@ print('b'*50000)"""
         prune = Mock()
         state = dict(pending=["A"])
         with patch.dict(proof.__globals__, git=Mock(return_value=""), command=prune):
-            proof(dict(since=REQUEST["base"], reach=False), state)
+            proof(dict(since=REQUEST["base"]), state)
         prune.assert_called_once_with(["perl", direct["HELPERS"] / "proof-cache.pl"], cwd="proof")
         self.assertEqual(state["pending"], ["A"])
 
@@ -382,7 +319,7 @@ print('b'*50000)"""
         (main / ".wf-revision").write_text(revision)
         return main
 
-    def test_a_work_that_took_in_main_starts_from_mains_build(self):
+    def test_a_batchs_tree_is_kept_until_it_lands_or_the_toolchain_changes(self):
         build = direct["build"]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -408,53 +345,161 @@ print('b'*50000)"""
                 return real(args, **kwargs)
 
             real = subprocess.run
-            q = lambda commit, **kw: dict(REQUEST, commit=commit, base=old, since=old, pending=["A"], reach=False,
+            q = lambda commit, **kw: dict(REQUEST, commit=commit, base=old, since=old, pending=["A"],
                                           whole=False, deadline=time.monotonic() + 9, **kw)
             stop = Mock(side_effect=RuntimeError("stop"))
-            with patch.dict(build.__globals__, ROOT=root, MAIN=self.main_build(root / "main", old), sandbox=stop), \
+            with patch.dict(build.__globals__, ROOT=root, MAIN=self.main_build(root / "main", old), sandbox=stop,
+                            prepare=Mock()), \
                     patch("subprocess.run", copy), patch("shutil.disk_usage", return_value=Mock(free=10**12)):
                 def ask(request):
                     with self.assertRaisesRegex(RuntimeError, "stop"):
                         build(request, repo, work)
                     return request
 
-                self.assertFalse(ask(q(own))["behind"])
+                ask(q(own))
                 self.main_build(root / "main", new)
-                self.assertTrue(ask(q(own))["behind"])
-                self.assertEqual(seen, [old])  # its own build is still the nearer one
                 request = q(joined)
                 request.update(base=new, since=own)
                 ask(request)
-                self.assertEqual(seen, [old, new])
+                self.assertEqual(seen, [old])  # what the batch built is kept
+                # What main changed since the last passing proof is main's.
                 self.assertEqual((request["since"], request["pending"]), (new, []))
+                (work / "tree").rmdir()  # as landing leaves it
                 ask(q(joined))
                 self.assertEqual(seen, [old, new])
-                self.assertFalse(ask(dict(q("d" * 40)))["behind"])
+                (root / "main" / direct["PINS"][0]).write_text("another")
+                ask(q(joined))
+                self.assertEqual(seen, [old, new, new])
 
-    def test_a_branch_from_before_the_build_changed_is_told_to_take_in_main(self):
-        outdated = direct["outdated"]
-        lakefile = "proof/lakefile.lean\0"
-        q = dict(REQUEST, behind=True, seed="f" * 40)
+    PINNED = {"rust-toolchain.toml": '[toolchain]\nchannel = "1.99.1"\ncomponents = ["clippy"]\n',
+              "proof/lean-toolchain": "leanprover/lean4:v4.35.0\n",
+              "compiler/Cargo.toml": '[package]\nname = "w"\nversion = "0.1.0"\nedition = "2024"\n'
+                                     'build = "build.rs"\n[dependencies]\nsha2 = "0.11"\n',
+              "compiler/Cargo.lock": 'version = 4\n[[package]]\nname = "w"\nversion = "0.1.0"\n[[package]]\n'
+                                     'name = "sha2"\nversion = "0.11.0"\n'
+                                     'source = "registry+https://github.com/rust-lang/crates.io-index"\n',
+              ".gitmodules": '[submodule "design/skill"]\n\tpath = design/skill\n\turl = https://github.com/o/skill.git\n'}
+
+    def prepared(self, fail=None, links=("design/skill",), look=None, **changed):
+        """Prepares a commit with some pins changed from main's. Returns what was started outside the sandbox."""
+        prepare, started = direct["prepare"], []
+        texts = dict(self.PINNED, **{path: text for path, text in changed.items()})
         with tempfile.TemporaryDirectory() as tmp:
-            main = Path(tmp)
-            for since, own, checks, told in ((lakefile, "", ["proof"], True), (lakefile, lakefile, ["proof"], False),
-                                             ("", "", ["proof"], False), (lakefile, "", ["runtime"], False)):
-                changes = {q["seed"]: since, q["base"]: own}
-                with patch.dict(outdated.__globals__, git=lambda *a: changes[a[4]]):
-                    answer = outdated(q, checks, main)
-                    self.assertEqual("main changed proof/lakefile.lean after" in (answer or ""), told)
-                    self.assertIsNone(outdated(dict(q, behind=False), checks, main))
-            (main / ".github").mkdir()
-            (main / ".github/direct-static.sh").write_text("")
-            before = os.getcwd()
-            os.chdir(tmp)
-            try:
-                self.assertIsNone(outdated(q, ["static"], main))
-                (main / "work").mkdir()
-                os.chdir("work")
-                self.assertIn("direct-static.sh", outdated(q, ["static"], main))
-            finally:
-                os.chdir(before)
+            root = Path(tmp)
+            for path, text in self.PINNED.items():
+                (root / "main" / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / "main" / path).write_text(text)
+            repo = root / "repo"
+            git = lambda *args, **kw: subprocess.run(["git", "-C", repo, *args], check=True, text=True,
+                                                     stdout=subprocess.PIPE, **kw).stdout.strip()
+            subprocess.check_call(["git", "init", "-q", repo])
+            for path, text in texts.items():
+                sha = git("hash-object", "-w", "--stdin", input=text)
+                git("update-index", "--add", "--cacheinfo", f"100644,{sha},{path}")
+            for path in links:
+                git("update-index", "--add", "--cacheinfo", f"160000,{'d' * 40},{path}")
+            commit = git("-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", git("write-tree"), "-m", "c")
+            for path in ("rust/toolchains/1.99.1-x86_64-unknown-linux-gnu", "cargo/registry", "skills/" + "d" * 40,
+                         "elan/toolchains/leanprover--lean4---v4.35.0"):
+                (root / path).mkdir(parents=True)
+            real = direct["command"]
+            seen = look(root) if look else lambda: None
+
+            def command(args, cwd=None, env=None, **kwargs):
+                if env is None:
+                    return real(args, **kwargs)
+                self.assertNotIn("RUSTUP_TOOLCHAIN", env)
+                seen()
+                manifest = Path(cwd, "Cargo.toml")
+                started.append([args[0].rsplit("/", 1)[-1], *args[1:], manifest.read_text() if manifest.exists() else ""])
+                if fail:
+                    raise RuntimeError(fail)
+                if args[0] == "git" and args[1] == "init":
+                    (Path(args[-1]) / ".git").mkdir(parents=True)
+                return ""
+            homes = {"RUSTUP_HOME": "rust", "ELAN_HOME": "elan", "CARGO_HOME": "cargo"}
+            with patch.dict(prepare.__globals__, ROOT=root, MAIN=root / "main", command=command), \
+                    patch.dict(os.environ, {name: str(root / path) for name, path in homes.items()},
+                               RUSTUP_TOOLCHAIN="other"):
+                q = dict(REQUEST, commit=commit, deadline=time.monotonic() + 9)
+                paths = prepare(q, repo / ".git")
+                self.assertEqual(paths[3].parent, root / "skills")
+        return started
+
+    def test_mains_own_pins_are_not_fetched_again(self):
+        self.assertEqual(self.prepared(), [])
+
+    def test_each_changed_pin_is_fetched_by_its_checked_name_alone(self):
+        change = {"rust-toolchain.toml": '[toolchain]\nchannel = "nightly-2026-12-20"\ncomponents = ["rustfmt"]\n'}
+        rust, crates = self.prepared(**change)
+        self.assertEqual(rust[:4], ["rustup", "toolchain", "install", "nightly-2026-12-20"])
+        self.assertEqual(rust[-3:-1], ["--component", "rustfmt"])
+        self.assertEqual(crates[:3], ["cargo", "fetch", "--locked"])
+        lean, = self.prepared(**{"proof/lean-toolchain": "leanprover/lean4:v4.36.0-rc1\n"})
+        self.assertEqual(lean[:-1], ["elan", "toolchain", "install", "leanprover/lean4:v4.36.0-rc1"])
+        crates, = self.prepared(**{"compiler/Cargo.toml": self.PINNED["compiler/Cargo.toml"] + 'cfg-if = "1"\n'})
+        # Only names of packages reach Cargo: nothing that it could run or fetch elsewhere.
+        self.assertIn('"cfg-if" = {"version" = "1"}', crates[-1])
+        self.assertNotIn("build.rs", crates[-1])
+
+    def test_what_a_fetch_cut_off_left_is_not_taken_for_whole(self):
+        text = "leanprover/lean4:v4.36.0"
+        name = hashlib.sha256(text.encode()).hexdigest()
+        left = "elan/toolchains/leanprover--lean4---v4.36.0"
+        with tempfile.TemporaryDirectory() as other:
+            kept = Path(other) / "kept"
+            for begun in (True, False):
+                def look(root):
+                    (root / left).mkdir()
+                    if begun:
+                        (root / "fetched").mkdir()
+                        (root / "fetched" / (name + ".begun")).touch()
+                    return lambda: kept.write_text(str((root / left).exists()))
+                self.prepared(look=look, **{"proof/lean-toolchain": text})
+                self.assertEqual(kept.read_text(), str(not begun))
+
+    def test_a_changed_submodule_is_fetched_at_its_commit(self):
+        with patch.object(Path, "is_dir", lambda path: path.parent.name != "skills" and os.path.isdir(path)), \
+                patch.object(Path, "rename"):
+            _, fetch, checkout = self.prepared()
+        self.assertEqual(fetch[-3:-1], ["https://github.com/o/skill.git", "d" * 40])
+        self.assertEqual(checkout[-2], "d" * 40)
+
+    def test_a_pin_that_is_no_plain_name_is_refused_as_the_changes_fault(self):
+        sha2 = 'sha2 = "0.11"'
+        cargo, lock = self.PINNED["compiler/Cargo.toml"], self.PINNED["compiler/Cargo.lock"]
+        for path, text in (("rust-toolchain.toml", '[toolchain]\npath = "/w/tools"\n'),
+                           ("rust-toolchain.toml", '[toolchain]\nchannel = "stable"\n'),
+                           ("rust-toolchain.toml", '[toolchain]\nchannel = "1.99.1"\ncomponents = ["--force"]\n'),
+                           ("proof/lean-toolchain", "someone/lean4:v4.35.0"),
+                           ("proof/lean-toolchain", "leanprover/lean4:stable"),
+                           ("compiler/Cargo.toml", cargo.replace(sha2, 'sha2 = {git = "https://example.org/x"}')),
+                           ("compiler/Cargo.toml", cargo.replace(sha2, 'sha2 = {path = "/etc"}')),
+                           ("compiler/Cargo.lock", lock.replace("registry+", "git+"))):
+            with self.subTest(text=text), self.assertRaises(direct["PinRefused"]):
+                self.prepared(**{path: text})
+        for links in ((), ("design/skill", "other")):
+            with self.subTest(links=links), self.assertRaises(direct["PinRefused"]):
+                self.prepared(links=links)
+        with patch.object(Path, "is_dir", lambda path: path.parent.name != "skills" and os.path.isdir(path)), \
+                self.assertRaisesRegex(direct["PinRefused"], "address"):
+            self.prepared(**{".gitmodules": '[submodule "design/skill"]\n\turl = ext::sh -c x\n'})
+
+    def test_a_fetch_that_fails_is_the_machines_fault_and_a_refused_pin_is_not(self):
+        lean = {"proof/lean-toolchain": "leanprover/lean4:v4.36.0"}
+        with self.assertRaisesRegex(direct["BuilderFault"], "could not fetch Lean .*no route"):
+            self.prepared(fail="no route to host", **lean)
+        with self.assertRaisesRegex(direct["PinRefused"], "does not match"):
+            self.prepared(fail="cannot update the lock file because --locked was passed",
+                          **{"compiler/Cargo.lock": self.PINNED["compiler/Cargo.lock"] + "\n"})
+        run = direct["run"]
+        for fault, status in ((direct["BuilderFault"], 124), (direct["PinRefused"], 1)):
+            for whole in (False, True):
+                with tempfile.TemporaryDirectory() as tmp, \
+                        patch.dict(run.__globals__, build=Mock(side_effect=fault("the reason"))):
+                    said = run(dict(REQUEST, checks=["proof.yml"]), None, Path(tmp), whole=whole)
+                self.assertEqual(said[0], status)
+                self.assertIn("the reason", said[1])
 
     def small_proof(self, files, kept, **replace):
         """Runs `proof` over sources of the given text, of which `kept` were built as they stand in it."""
@@ -478,7 +523,7 @@ print('b'*50000)"""
                 try:
                     with patch.dict(proof.__globals__, git=Mock(side_effect=[changed, every]), command=Mock(),
                                     axioms=Mock(), imports=Mock(return_value=graph), **replace):
-                        proof(dict(since=REQUEST["base"], reach=False, pending=[]), state)
+                        proof(dict(since=REQUEST["base"], pending=[]), state)
                 finally:
                     built = {line.split(" ")[1]: line.split(" ")[0] for line in record.read_text().splitlines()}
                     self.left = {name for name in graph
@@ -486,41 +531,6 @@ print('b'*50000)"""
             finally:
                 os.chdir(before)
         return state
-
-    def warmed(self, during=lambda work: None):
-        """Prepares one work's build and says what `warm_one` said and what its tree then holds."""
-        warm_one = direct["warm_one"]
-        with tempfile.TemporaryDirectory() as tmp:
-            root, repo = Path(tmp) / "root", Path(tmp) / "repo"
-            work = root / "works/i/7"
-            for path in (root / "main", repo, work / "tree", work / "git"):
-                path.mkdir(parents=True)
-            # A batch landed after this work's tree was begun.
-            (root / "main/.wf-revision").write_text("m2\n")
-            (work / "seed").write_text("m1")
-            (work / "tree/old").touch()
-
-            def build(q, args, fd):
-                self.assertEqual(q["seed"], "m2")
-                (root / "warming/tree/built").touch()
-                during(work)
-                return ET.fromstring("<testsuites/>")
-
-            real = subprocess.run
-            copy = lambda args, **kwargs: real([a for a in args if not str(a).startswith("--reflink")], **kwargs)
-            with patch.dict(warm_one.__globals__, ROOT=root, MAIN=root / "main", sandbox=Mock(), sandboxed=build,
-                            contains=Mock(return_value=False),
-                            location=Mock(return_value=(repo, work, ""))), patch("subprocess.run", copy):
-                said = warm_one(dict(REQUEST, work=7, warm=True))
-            return said, sorted(p.name for p in (work / "tree").glob("*")), (root / "warming").exists()
-
-    def test_a_build_prepared_takes_the_place_of_the_works_tree(self):
-        self.assertEqual(self.warmed(), ("built", ["built", "old"], False))
-
-    def test_a_build_prepared_for_a_work_that_began_anew_is_not_used(self):
-        said, held, _ = self.warmed(lambda work: (work / "seed").write_text("m3"))
-        self.assertIn("begun anew", said)
-        self.assertEqual(held, ["old"])
 
     def test_the_lists_of_modules_are_read_and_left_to_the_whole_build(self):
         stage = Mock(return_value="\u2714 [1/2] Built Whitefoot.B (3s)\n")
@@ -533,22 +543,6 @@ print('b'*50000)"""
         with self.assertRaisesRegex(ValueError, "imports Whitefoot.C, which has no file"):
             direct["plan"]({"Whitefoot": {"Whitefoot.C"}}, set(), set())
 
-    def test_a_build_too_wide_is_handed_over_before_it_starts(self):
-        every = {name: name for name in ("Whitefoot", "Whitefoot.A", "Whitefoot.B", "Whitefoot.C")}
-        stage = Mock(return_value="")
-        # A changed and C with it, so B between them is built too: three modules without a known time.
-        busy, idle = patch("os.getloadavg", return_value=(99, 0, 0)), patch("os.getloadavg", return_value=(0, 0, 0))
-        with busy, patch("os.cpu_count", return_value=32), \
-                self.assertRaisesRegex(direct["TooWide"], "3 modules would be built, some 30 module seconds, 30 of them one"):
-            self.small_proof({"Whitefoot.A": "new", "Whitefoot.C": "new"}, every, stage=stage, WORK_LIMIT=29)
-        stage.assert_not_called()
-        with idle:
-            self.small_proof({"Whitefoot.A": "new", "Whitefoot.C": "new"}, every, stage=stage, WORK_LIMIT=29)
-        stage.assert_called_once()
-        stage.reset_mock()
-        self.small_proof({"Whitefoot.A": "new"}, every, stage=stage, WORK_LIMIT=29)
-        stage.assert_called_once()
-
     def test_a_failed_build_records_what_it_finished(self):
         stage = Mock(side_effect=RuntimeError("lake exited 1\n\u2714 [1/3] Built Whitefoot.A (3s)\nerror: Whitefoot/B.lean:1:1: no"))
         every = {name: name for name in ("Whitefoot", "Whitefoot.A", "Whitefoot.B", "Whitefoot.C")}
@@ -556,48 +550,12 @@ print('b'*50000)"""
             self.small_proof({"Whitefoot.A": "new", "Whitefoot.B": "new"}, every, stage=stage)
         self.assertEqual(self.left, {"Whitefoot", "Whitefoot.B", "Whitefoot.C"})
 
-    def test_a_request_handed_over_has_its_own_status_and_is_replayed(self):
-        run = direct["run"]
-        build = Mock(return_value=ET.fromstring(
-            '<testsuites hand-over="too wide" advance="1"><pending>["Whitefoot.A"]</pending></testsuites>'))
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(run.__globals__, build=build):
-            ask = Mock()
-            with patch.dict(run.__globals__, ask_warm=ask):
-                first = run(dict(REQUEST, checks=["static", "proof"]), None, Path(tmp))
-            ask.assert_called_once()
-            self.assertEqual(first[0], 75)
-            self.assertEqual(first, run(REQUEST, None, Path(tmp)))
-            build.assert_called_once()
-            # The next request builds what changed from here on, and still owes what this one did not build.
-            self.assertEqual(json.loads((Path(tmp) / "proof").read_text()),
-                             {"since": REQUEST["commit"], "pending": ["Whitefoot.A"]})
-
-    def test_a_machine_kept_for_batches_hands_every_other_work_over(self):
-        main = direct["main"]
-        with tempfile.TemporaryDirectory() as tmp:
-            root, ran = Path(tmp), Mock(return_value=(0, "ran"))
-            def ask(kind, **changed):
-                line = json.dumps(dict(REQUEST, **changed)).encode() + b"\n"
-                with patch.dict(main.__globals__, ROOT=root, run=ran), patch("builtins.print"), \
-                        patch.object(sys, "argv", ["direct-check", kind]), \
-                        patch.object(sys, "stdin", Mock(buffer=Mock(readline=Mock(return_value=line)))):
-                    return main({})
-            self.assertEqual(ask("run"), 0)
-            (root / "batches-only").touch()
-            self.assertEqual([ask("run"), ask("reach")], [75, 75])
-            self.assertEqual(ran.call_count, 1)
-            self.assertEqual(ask("whole", checks=["proof.yml"]), 0)
-            with patch.dict(main.__globals__, ROOT=root):
-                direct["batch_dir"](REQUEST).mkdir(parents=True)
-            self.assertEqual(ask("run"), 0)
-            self.assertEqual(ask("run", work=2), 75)
-
     def test_space_check_refuses_a_new_tree(self):
         run = direct["run"]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             main = self.main_build(root / "main", "f" * 40)
-            with patch.dict(run.__globals__, ROOT=root, MAIN=main), \
+            with patch.dict(run.__globals__, ROOT=root, MAIN=main, prepare=Mock()), \
                     patch("shutil.disk_usage", return_value=Mock(free=49_999_999_999)):
                 work = root / "works/i/2"
                 status, xml = run(REQUEST, root, work)
@@ -644,11 +602,10 @@ print('b'*50000)"""
             self.assertEqual(git("for-each-ref", "--format=%(refname)"), prefix + "10/" + obj)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux directory exchange")
-    def test_whole_is_separate_and_only_the_last_completed_call_can_land(self):
+    def test_only_the_last_completed_whole_call_can_land(self):
         run = direct["run"]
         request = dict(REQUEST, checks=["proof.yml"])
         def build(q, repo, work):
-            self.assertTrue(q["whole"])
             self.assertLessEqual(q["deadline"], direct["START"] + request["seconds"] - 5)
             (work / "tree").mkdir(exist_ok=True)
             return ET.fromstring('<testsuites><testsuite name="checks">'
@@ -658,8 +615,7 @@ print('b'*50000)"""
             main = root / "main"
             main.mkdir()
             with patch.dict(run.__globals__, ROOT=root, MAIN=main, build=build):
-                work = direct["batch_dir"](request)
-                self.assertNotEqual(work, direct["location"](request)[1])
+                work = direct["location"](request)[1]
                 passed = run(request, None, work, whole=True)
                 self.assertEqual(passed[0], 0)
                 (work / "ready-v2").rename(work / "ready")
@@ -671,6 +627,12 @@ print('b'*50000)"""
                 for wrong in (request, dict(second, commit=request["commit"])):
                     with self.assertRaises(ValueError):
                         direct["landed"](wrong)
+                # Whatever the mender runs may change the tree that passed.
+                run(dict(REQUEST, call="d"*32), None, work)
+                with self.assertRaises(ValueError):
+                    direct["landed"](second)
+                second["call"] = "e"*32
+                run(second, None, work, whole=True)
                 fd = os.open(main, os.O_DIRECTORY)
                 try:
                     fcntl.flock(fd, fcntl.LOCK_SH)
@@ -684,7 +646,7 @@ print('b'*50000)"""
                 self.assertEqual((main / ".wf-revision").read_text(), second["commit"])
 
     @unittest.skipUnless(sys.platform == "linux", "Linux directory exchange")
-    def test_main_exchanges_finished_directory_and_keeps_works_out(self):
+    def test_main_exchanges_the_finished_directory(self):
         promote = direct["promote"]
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -698,10 +660,205 @@ print('b'*50000)"""
                     self.assertEqual(main.stat().st_ino, inode)
                     self.assertFalse(finished.exists())
                     self.assertEqual((main / ".wf-revision").read_text(), revision)
-                work = root / "works" / "tree"
-                work.mkdir(parents=True)
-                with self.assertRaises(ValueError):
-                    promote(REQUEST["commit"], work)
+
+    def test_a_batchs_history_gives_the_landings_the_checks_read(self):
+        landings, before = direct["landings"], os.getcwd()
+        sys.path.insert(0, str(SCRIPT.parent))
+        import lot_manifest
+        with tempfile.TemporaryDirectory() as tmp:
+            os.chdir(tmp)
+            try:
+                who = ("git", "-c", "user.name=t", "-c", "user.email=t@t")
+                run = lambda *args: subprocess.check_output([*who, *args], text=True).strip()
+                run("init", "-q")
+                tree = run("write-tree")
+                commit = lambda *parents, said="c": run("commit-tree", tree, "-m", said,
+                                                        *(x for p in parents for x in ("-p", p)))
+                base = commit()
+                works = [commit(base) for _ in range(2)]
+                # A commit id depends on its parents alone here, so the second work begins from the first.
+                works[1] = commit(works[0])
+                first = commit(base, works[0])
+                second = commit(first, works[1])
+                mend = commit(second)
+                again = commit(mend)
+                main = commit(base, said="main moved")
+                joined = commit(again, main, said=f"Merge main at {main}\n\nWork: W9")
+                last = commit(joined)
+
+                def at(tip):
+                    run("update-ref", "HEAD", tip)
+                    return landings(base)
+                for tip, heads in ((second, works), (mend, [*works, second]), (again, [*works, second, mend]),
+                                   (last, [*works, second, mend, main, joined])):
+                    manifest = json.loads(at(tip))["manifest"]
+                    self.assertEqual([work["head"] for work in manifest["works"]], heads)
+                    self.assertEqual((manifest["base"], manifest["tail"]), (base, tip))
+                    with patch.dict(os.environ, WHITEFOOT_LOT_MANIFEST=at(tip)):
+                        lot_manifest.checked_batch()
+                with patch.dict(os.environ, WHITEFOOT_LOT_MANIFEST=at(commit(mend, works[0]))), \
+                        self.assertRaisesRegex(ValueError, "after a repair"):
+                    lot_manifest.checked_batch()
+                for tip in (base, works[1]):
+                    self.assertEqual(at(tip), "")
+            finally:
+                os.chdir(before)
+                sys.path.pop(0)
+
+    def jobs(self, *jobs, **replace):
+        """Runs stand-ins for jobs. Returns them by name, the faults and the commands in the order they began."""
+        run_jobs, began, faults = direct["run_jobs"], [], []
+
+        def stage(args, env=None):
+            began.append(args)
+            if args[0] == "fail":
+                raise RuntimeError("fail exited 1\nerror: broken")
+            return "fine\n"
+        jobs = [direct["Job"](check, name, args, build=build) for check, name, args, build in jobs]
+        with tempfile.TemporaryDirectory() as tmp:
+            live = direct["LIVE"]
+            live.logs = {}
+            settings = dict(stage=stage, command=Mock(), Path=lambda *parts: Path(tmp, *[str(x).lstrip("/") for x in parts]))
+            (Path(tmp) / "tmp").mkdir()
+            with patch.dict(run_jobs.__globals__, **dict(settings, **replace)), \
+                    patch("os.sched_getaffinity", lambda _: set(range(8)), create=True), \
+                    patch("os.sched_setaffinity", create=True):
+                run_jobs(jobs, faults, {}, {"deadline": time.monotonic() + 1000})
+            del live.logs
+        return {job.name: job for job in jobs}, faults, began
+
+    def test_every_job_runs_though_others_fail(self):
+        done, faults, _ = self.jobs(("a.yml", "one", ["fail"], None), ("a.yml", "two", ["pass"], None),
+                                    ("b.yml", "three", ["pass"], "corpus"))
+        self.assertEqual(faults, [])
+        self.assertIn("error: broken", done["one"].problem)
+        self.assertIsNone(done["two"].problem)
+        self.assertIsNone(done["three"].problem)
+        self.assertTrue(all(job.seconds is not None for job in done.values()))
+
+    def test_a_program_that_does_not_build_is_told_once_and_fails_what_needs_it(self):
+        def programs(jobs, q):
+            return {"corpus": "error: src/a.rs:1"}
+        done, faults, began = self.jobs(("a.yml", "one", ["one"], "corpus"), ("b.yml", "two", ["two"], "corpus"),
+                                        ("b.yml", "three", ["three"], "unit"), ("c.yml", "four", ["four"], None),
+                                        test_programs=programs)
+        self.assertEqual((faults, sorted(began)), ([], [["four"], ["three"]]))
+        self.assertIn("src/a.rs", done["one"].problem)
+        self.assertEqual(done["two"].problem, "the corpus test program did not build")
+
+    def test_a_builder_fault_leaves_jobs_unjudged(self):
+        broken = Mock(side_effect=direct["BuilderFault"]("make stopped by signal 9"))
+        done, faults, _ = self.jobs(("a.yml", "one", ["one"], None), stage=broken)
+        self.assertIsNone(done["one"].seconds)
+        self.assertIn("signal 9", faults[0])
+
+    def test_a_stage_that_hangs_is_stopped_before_the_request_ends(self):
+        for left, limit in ((2400, 1320), (1000, 939), (300, 1320)):
+            self.assertAlmostEqual(int(direct["stage_limit"]({"deadline": time.monotonic() + left})), limit, delta=1)
+
+    def judged(self, checks, over=None, **replace):
+        """The reply of a sandbox whose checks are stood in for: each case's result and what it says."""
+        inside, said = direct["inside"], []
+
+        class Ended(BaseException):
+            pass
+
+        def end(status):
+            raise Ended
+
+        with tempfile.TemporaryDirectory() as tmp:
+            where = lambda *parts: Path(tmp, *[str(x).lstrip("/") for x in parts])
+            (Path(tmp) / "tmp").mkdir()
+            settings = dict(Path=where, landings=Mock(return_value=""), command=Mock(return_value=""),
+                            resource_fault=Mock(return_value=None), lean_over_limit=over or Mock(return_value=None),
+                            print=lambda text, **_: said.append(text), HELPERS=SCRIPT.parent)
+            os_ = SimpleNamespace(**dict(vars(os), environ={}, _exit=end, setpriority=Mock()))
+            with patch.dict(inside.__globals__, **dict(settings, os=os_, **replace)), self.assertRaises(Ended):
+                inside(dict(REQUEST, checks=checks, tests=[], pending=[], deadline=time.monotonic() + 60))
+        root = ET.fromstring(said[-1])
+        return {case.get("name"): (case[0].tag, case[0].text or case[0].get("message"))
+                for case in root.iter("testcase")}, root
+
+    def test_a_script_that_cannot_choose_fails_its_check_alone(self):
+        def jobs_of(check, q):
+            if check == "gate.yml":
+                raise RuntimeError("sh exited 2\ngate-matrix.sh: syntax error")
+            if check == "sanitizers.yml":
+                raise direct["BuilderFault"]("sh stopped by signal 9")
+            return [direct["Job"](check, "one", ["true"])], ""
+
+        def run_jobs(jobs, *_):
+            for job in jobs:
+                job.seconds = 1
+        cases, root = self.judged(["gate.yml", "sanitizers.yml", "io-hosts.yml", "proof.yml"], jobs_of=jobs_of,
+                                  run_jobs=run_jobs, needed=Mock(side_effect=RuntimeError("change-scope.sh: no table")))
+        self.assertEqual({name: tag for name, (tag, _) in cases.items()},
+                         {"gate.yml": "failure", "sanitizers.yml": "skipped", "io-hosts.yml": "system-out",
+                          "proof.yml": "failure"})
+        self.assertIn("syntax error", cases["gate.yml"][1])
+        self.assertIn("no table", cases["proof.yml"][1])
+        self.assertIn("signal 9", root.findtext("./testsuite[@name='direct']/error"))
+
+    def test_lean_over_its_memory_fails_the_proofs_alone(self):
+        lean = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lean.kill)
+        told = []
+
+        def over(limit, state):
+            if not told:
+                told.append(1)
+                return lean.pid, "Lean exceeded 12 GiB while building A.lean"
+
+        def full_proof(q):
+            raise RuntimeError(f"lake exited {lean.wait()}: error: B.lean:1:1: wrong")
+
+        def run_jobs(jobs, *_):
+            lean.wait()
+            for job in jobs:
+                job.seconds = 1
+        cases, root = self.judged(["proof.yml", "gate.yml"], over, full_proof=full_proof, run_jobs=run_jobs,
+                                  jobs_of=lambda check, q: ([direct["Job"](check, "one", ["true"])], ""),
+                                  needed=Mock(return_value=(True, "")))
+        self.assertEqual(cases["gate.yml"][0], "system-out")
+        self.assertEqual(cases["proof.yml"][0], "failure")
+        self.assertIn("Lean exceeded 12 GiB while building A.lean", cases["proof.yml"][1])
+        self.assertIn("B.lean:1:1", cases["proof.yml"][1])
+        self.assertIsNone(root.find("./testsuite[@name='direct']"))
+
+    def test_the_parts_of_a_check_come_from_the_scripts_its_workflow_calls(self):
+        jobs_of, before = direct["jobs_of"], os.getcwd()
+        os.chdir(SCRIPT.resolve().parents[1])
+        # The command is not run by make. A make above the tests would have its say in what the inner one prints.
+        for name in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL"):
+            self.addCleanup(os.environ.update, {name: os.environ[name]} if name in os.environ else {})
+            os.environ.pop(name, None)
+        try:
+            with patch.dict(jobs_of.__globals__, needed=Mock(return_value=(True, "because"))):
+                parts, why = jobs_of("sanitizers.yml", REQUEST)
+                self.assertEqual(len(parts), 8)
+                self.assertEqual((parts[0].args[-1], parts[0].name, why),
+                                 ("PART=asan-1/3", "asan conformance 1 of 3", "because"))
+                self.assertEqual([job.args[3] for job in jobs_of("io-hosts.yml", REQUEST)[0]],
+                                 ["linux-io-native", "linux-io-witnesses"])
+            with patch.dict(jobs_of.__globals__, needed=Mock(return_value=(False, "touches nothing"))):
+                for check in ("sanitizers.yml", "io-hosts.yml", "map-sanitizers.yml"):
+                    self.assertEqual(jobs_of(check, REQUEST), ([], "touches nothing"))
+            with self.assertRaises(direct["BuilderFault"]):
+                jobs_of("weekly.yml", REQUEST)
+            # Every workflow the declaration gives the machine is one the command has.
+            import tomllib
+            with open("wf-agents.toml", "rb") as declaration:
+                whole = tomllib.load(declaration)["ci"]["full"]["whole"]["workflows"]
+            with patch.dict(jobs_of.__globals__, needed=Mock(return_value=(True, "")), git=Mock(return_value="e" * 40)):
+                real = direct["command"]
+                matrix = 'reason=all\nmatrix=[{"name":"unit 1 of 2","group":"unit","shard":"1/2"}]\n'
+                with patch.dict(jobs_of.__globals__, command=lambda args, **kw:
+                                matrix if args[1] == ".github/gate-matrix.sh" else real(args, **kw)):
+                    for check in whole:
+                        if check != "proof.yml":
+                            self.assertTrue(jobs_of(check, REQUEST)[0], check)
+        finally:
+            os.chdir(before)
 
 
 if __name__ == "__main__":
