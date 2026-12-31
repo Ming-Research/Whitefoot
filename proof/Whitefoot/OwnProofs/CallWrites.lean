@@ -92,7 +92,7 @@ theorem Rising.later {R : SeqRun C P Ty} {a : ActId} (h : Rising R a) {n : Nat} 
 omit [Code C P] [DecidableEq Ty] in
 theorem Rising.of_lawful {R : SeqRun C P Ty} (law : R.order.Lawful) {a : ActId}
     (positive : 0 < a.2 ∨ R.order.home a.1 = a.1) : Rising R a :=
-  fun j _ from_ lt => law.rises a.1 lt (positive.imp_left fun pos => Nat.lt_of_lt_of_le pos from_)
+  fun _ _ from_ lt => law.rises a.1 lt (positive.imp_left fun pos => Nat.lt_of_lt_of_le pos from_)
 
 /-! ## The roots there before the call -/
 
@@ -630,7 +630,7 @@ private theorem joined_owes {c : C} {env : Env} {m₂ : Machine P} {e : List Eff
     split at h
     · rename_i m₄ h₄
       cases h
-      exact pick (by simp only [Machine.dropActivations, Machine.emit_strands, joinResults_strands _ _ _ h₄,
+      exact Strands.pick (by simp only [Machine.dropActivations, Machine.emit_strands, joinResults_strands _ _ _ h₄,
         reduceCells_strands _ _ _ _ h₃]) (by unfold Strand.goto; simp [frames])
     · cases h
   · cases h
@@ -1598,7 +1598,9 @@ theorem Ongoing.At.production (at' : w.At m) (reach : R.Reached m)
         show w.call.depth < st.frames.length
         rw [frames, List.length_append, List.length_cons, at'.depth]
         omega
-      · exact at'.drops_same fun z hz => ⟨st, found, congrArg Strand.pending (Option.some.inj (now.symm.trans hz)).symm⟩
+      · exact at'.drops_same fun z hz => ⟨st, found, by
+          obtain rfl := Option.some.inj (now.symm.trans hz)
+          rfl⟩
       · intro k' d ws p v eq
         cases eq
         exact hosts _ _ _ _ _ mode
