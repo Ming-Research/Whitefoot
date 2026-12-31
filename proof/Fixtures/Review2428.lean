@@ -97,7 +97,7 @@ def observation (p : SourceProgram) (lo : Int := 0) (hi : Int := 2) := (readPara
   let some [] := row.places σ idx t held (some a) | none
   let leaves := fun (q : RowRegion) => ((q.parts σ idx t (some a) false).filter (!·.support)).map (·.path)
   return (row.rowTokens, row.typedAt σ t, σ.typed a t, leaves row, leaves {path := [.index "k"]})
-#guard ((casesToRead.drop 12).flatMap probe).eraseDups.length == 12
+#guard ((casesToRead.drop 12).flatMap probe).eraseDups.length == 10
 
 #guard tests.all fun p => complete p && recordsOK p
 #guard tests.map modVerdict == ["TYPE-6","ok","ok","TYPE-6","CONST-1","TYPE-6","ok","ok","ok","ok","ok","ok"]
@@ -147,8 +147,12 @@ example {σ : StateSetting} (sp : SourceStateParams σ) (d : Tree)
 
 #guard testRead badMove fun r => r.built.source.fns.any (!referencesCopied ·)
 #guard testRead goodCopy fun r => r.built.source.fns.all referencesCopied
+-- A row that names a constant is read as it is written. The same declaration
+-- without its row disagrees with what was read.
 #guard testRead indexed fun r => r.built.source.decls.any fun d =>
-  d.prod == "fn_decl" && !writesRead r.input.chapterSetting d && !readsRead r.input.chapterSetting d "a"
+  let bare := Tree.node d.prod (d.kids.filter (·.prod != "effects"))
+  let σ := r.input.chapterSetting
+  (readFn d).params == ["a"] && writesRead σ d && readsRead σ d "a" && !writesRead σ bare && !readsRead σ bare "a"
 
 #guard testRead collision fun r => r.built.source.decls.any fun d =>
   let f := readFn d
@@ -197,8 +201,8 @@ def agrees (p : SourceProgram) := testRead p fun r =>
   callReading r.built.source r.params MT.owned r.calls.functions
 
 #guard [multi, goodCopy, validIndex, scalar, pathName, supplies].all agrees
-#guard !agrees dup && !agrees indexed
-#guard agrees slicing
+#guard !agrees dup
+#guard agrees slicing && agrees indexed
 
 -- Even a different store cannot supply the integer required by tooBig.
 example (I : ChapterInput) (w : Owned) (ok : I.typed w (.owned (.int 8 false)) = true)

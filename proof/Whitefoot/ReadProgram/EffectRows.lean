@@ -600,7 +600,7 @@ theorem line {n : Tree} (sh : Shapes (.ref "effect") [n]) (v : Valid n) : ∃ l,
     have no : ∀ s : Cat, ("(" == category s) = false ∧ (")" == category s) = false := by
       intro s
       cases s <;> decide
-    simp only [hasLeaf, Tree.kids, List.any_cons, List.any_append, List.any_nil, List.singleton_append,
+    simp only [hasLeaf, Tree.kids, List.any_cons, List.any_nil, List.singleton_append,
       open_, close, text, (no d).1, (no d).2, Bool.or_false]
     cases c <;> cases d <;> first | rfl | decide
   · rw [path_effect]
@@ -845,7 +845,8 @@ private theorem rowGrammar : ∀ q ∈ rowProductions,
 private theorem inert (m : Header.Mode) (i : Nat) (a : Around) {t : Tok} (h : t.shape = .lower ∨ t.shape = .punct) :
     (rewrite m.setting i a (.leaf t)).toks.map token = [token t] := by
   have eq := leaf (some m) 0 h
-  simpa [emit, rewrite] using eq
+  simp only [Header.emit, rewrite] at eq ⊢
+  exact eq
 
 private theorem through (m : Header.Mode) (i : Nat) (a : Around) {q : String} (hq : q ∈ rowProductions) (ks : List Tree) :
     ∃ b, rewrite m.setting (i + 1) a (.node q ks) = Out.join (ks.map (rewrite m.setting i b)) := by
@@ -900,7 +901,7 @@ theorem kept (m : Header.Mode) : ∀ (i : Nat) (a : Around) (n : Tree), n.prod =
         · exact .inr (List.contains_iff_mem.mp listed)
 
 theorem emit_row (m : Option Header.Mode) (i : Nat) {ks : List Tree} (sh : Shapes (.ref "effects") [.node "effects" ks])
-    (v : Valid (.node "effects" ks)) : emit m i (.node "effects" ks) = (Tree.node "effects" ks).tokens.map token := by
+    (v : Valid (.node "effects" ks)) : Header.emit m i (.node "effects" ks) = (Tree.node "effects" ks).tokens.map token := by
   cases m with
   | none => rfl
   | some m => exact kept m i {} (.node "effects" ks) (.inr (by simp [rowProductions, Tree.prod])) sh v
@@ -949,20 +950,20 @@ private theorem front_cut : ∀ (a b x y : List Word), (∀ w ∈ a, ¬ Keyword 
 
 private theorem headed (m : Option Header.Mode) (i : Nat) {q : String} (hq : q = "contract_block" ∨ q = "doc") {t : Tok}
     (lo : t.shape = .lower) (l : List Tree) :
-    ∃ rest, emit m (i + 1) (.node q (.leaf t :: l)) = token t :: rest := by
+    ∃ rest, Header.emit m (i + 1) (.node q (.leaf t :: l)) = token t :: rest := by
   cases m with
   | none => exact ⟨_, rfl⟩
   | some m =>
     have out : leafOut m.setting t = { toks := [t] } := by
       simp [leafOut, literalParts, lo] <;> split <;> rfl
-    rcases hq with rfl | rfl <;> simp [emit, rewrite, Out.join, out]
+    rcases hq with rfl | rfl <;> simp [Header.emit, rewrite, Out.join, out]
 
 /-- No word after a row is the comma that would continue it. -/
 theorem after (m : Option Header.Mode) (i : Nat) {ks : List Tree} (sh : Shapes afterShape ks) (v : ∀ n ∈ ks, Valid n) :
-    ((ks.flatMap (emit m (i + 1))).map Prod.snd).head? ≠ some "," := by
+    ((ks.flatMap (Header.emit m (i + 1))).map Prod.snd).head? ≠ some "," := by
   have leafHead : ∀ {t : Tok} {l : List Tree} {s : String} {shape : Shape}, token t = (shape, s) →
       (shape = .lower ∨ shape = .punct) → s ≠ "," →
-      (((Tree.leaf t :: l).flatMap (emit m (i + 1))).map Prod.snd).head? ≠ some "," := by
+      (((Tree.leaf t :: l).flatMap (Header.emit m (i + 1))).map Prod.snd).head? ≠ some "," := by
     intro t l s shape eq kind ne
     have lo : t.shape = .lower ∨ t.shape = .punct := by
       have same : t.shape = shape := congrArg Prod.fst eq
@@ -972,7 +973,7 @@ theorem after (m : Option Header.Mode) (i : Nat) {ks : List Tree} (sh : Shapes a
     exact fun h => ne (Option.some.inj h)
   have nodeHead : ∀ {q : String} {s : String} {ns l : List Tree}, (q = "contract_block" ∨ q = "doc") → s ≠ "," →
       (∃ t rest, ns = .leaf t :: rest ∧ token t = (.lower, s)) →
-      (((Tree.node q ns :: l).flatMap (emit m (i + 1))).map Prod.snd).head? ≠ some "," := by
+      (((Tree.node q ns :: l).flatMap (Header.emit m (i + 1))).map Prod.snd).head? ≠ some "," := by
     rintro q s ns l hq ne ⟨t, rest, rfl, eq⟩
     obtain ⟨more, head⟩ := headed m i hq (congrArg Prod.fst eq) rest
     rw [List.flatMap_cons, head, eq]
@@ -1032,7 +1033,7 @@ theorem divided (m : Option Header.Mode) (w : Where) {ks : List Tree} (v : Valid
     have pos : n.size ≥ 1 := by unfold n; rw [Tree.size]; omega
     exact ⟨steps n - 3, by unfold steps; omega⟩
   obtain ⟨fuel, hf⟩ := enough
-  change stream m n = _ :: List.flatMap (emit m (steps n)) _ at input
+  change stream m n = _ :: List.flatMap (Header.emit m (steps n)) _ at input
   rw [hf] at input
   obtain ⟨_, pScan⟩ := paramList m w fuel (fun k hk => under v (by simp [hk])) hp
   obtain ⟨_, rScan⟩ := resultList m w fuel (fun k hk => under v (by simp [hk])) hs
@@ -1044,8 +1045,8 @@ theorem divided (m : Option Header.Mode) (w : Where) {ks : List Tree} (v : Valid
   have gn := nos hg (q := "effects") (by decide) (by decide)
   have pn := nos hp (q := "effects") (by decide) (by decide)
   have rn := nos hs (q := "effects") (by decide) (by decide)
-  refine ⟨es, (.punct, "(") :: (ps.flatMap (emit m (fuel + 3)) ++ (.punct, ")") :: (.punct, "->") ::
-      rs.flatMap (emit m (fuel + 3))), tail.flatMap (emit m (fuel + 3)), ?_, he, by simp, ?_, ?_,
+  refine ⟨es, (.punct, "(") :: (ps.flatMap (Header.emit m (fuel + 3)) ++ (.punct, ")") :: (.punct, "->") ::
+      rs.flatMap (Header.emit m (fuel + 3))), tail.flatMap (Header.emit m (fuel + 3)), ?_, he, by simp, ?_, ?_,
     after m (fuel + 2) ht fun k hk => under v (by simp [hk])⟩
   · simp only [n, Tree.kids, List.find?_append, List.find?_cons]
     rw [gn.1, pn.1, rn.1]
