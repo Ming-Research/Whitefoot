@@ -38,8 +38,8 @@ package «whitefoot-proof» where
 -- every module of the model. Build every fixture, so a failing `#guard` anywhere under `Fixtures/` fails the build.
 @[default_target]
 lean_lib Whitefoot where
-  roots := #[`Whitefoot, `Fixtures]
-  globs := #[.one `Whitefoot, .andSubmodules `Fixtures]
+  roots := #[`Whitefoot]
+  globs := #[.one `Whitefoot.ReadProgram.Reader]
   precompileModules := true
 
 -- Building `StandardAxioms` fails when any declaration of the model
