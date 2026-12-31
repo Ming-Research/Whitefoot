@@ -1,8 +1,10 @@
-import Whitefoot.TypeProof.ModuleInputCompose
-import Whitefoot.TypeProof.Constants
-import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.SelectedNames
-import Whitefoot.BindingKeys
+module
+
+public import Whitefoot.TypeProof.ModuleInputCompose
+public import Whitefoot.TypeProof.Constants
+public import Whitefoot.TypeProof.ModuleResolution
+public import Whitefoot.TypeProof.SelectedNames
+public import Whitefoot.BindingKeys
 
 /-! # The value of a const argument's name (L3, #1551)
 
@@ -15,6 +17,9 @@ const of the module a value, and each such value at an integer type is the
 reader's value of the const it names. A chain of the reader enters a
 declaration of a module split at most once before it reaches a literal, so the
 module splits of the records' declarations bound its length. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3.ConstNames
@@ -219,7 +224,7 @@ theorem nodup_length {α : Type} [DecidableEq α] :
 
 /-- The declarations a reader's chain enters, from the first to the literal
 at its end. -/
-private inductive Chain (sc : NameScope) : List BindingKey → Prop where
+inductive Chain (sc : NameScope) : List BindingKey → Prop where
   | last (k : BindingKey) (v : Owned) : namedConstValue sc 1 k.ref k.decl = some v → Chain sc [k]
   | link (k k' : BindingKey) (rest : List BindingKey) : Chain sc (k' :: rest) →
       (∀ F w, namedConstValue sc F k'.ref k'.decl = some w →
@@ -618,25 +623,25 @@ variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {n : ModId}
 
 /-- The IDENT lookups of the const declarations of `decls`, as
 `constProgramWith` reads them. -/
-private def foundOf (pr : Params) (l3 : L3Params) (p : Modules.Program) (n : ModId)
+def foundOf (pr : Params) (l3 : L3Params) (p : Modules.Program) (n : ModId)
     (decls : List (FileId × DeclView)) : List (String × String × Except Miss Found) :=
   (decls.filter (·.2.kind == .constDecl)).flatMap fun (f, d) =>
     let sc := NameScope.of pr l3 p n f d
     (d.cvalue.filterMap fun | .ident x => some x | _ => none).map fun x =>
       (d.name, x, lookup sc (cvalueIdentUse x d.site))
 
-private def readsOf (pr : Params) (l3 : L3Params) (p : Modules.Program) (n : ModId)
+def readsOf (pr : Params) (l3 : L3Params) (p : Modules.Program) (n : ModId)
     (decls : List (FileId × DeclView)) : List ((String × String) × String) :=
   (foundOf pr l3 p n decls).filterMap fun (c, x, r) =>
     match r with
     | .ok (.target (.decl (.decl n' k) _) _) => some ((c, x), if n' == n then k else (DeclRef.decl n' k).text)
     | _ => none
 
-private def spellOf (pr : Params) (l3 : L3Params) (p : Modules.Program) (n : ModId)
+def spellOf (pr : Params) (l3 : L3Params) (p : Modules.Program) (n : ModId)
     (decls : List (FileId × DeclView)) (c x : String) : String :=
   ((readsOf pr l3 p n decls).lookup (c, x)).getD x
 
-private def readItem (pr : Params) (l3 : L3Params) (p : Modules.Program) (n : ModId) :
+def readItem (pr : Params) (l3 : L3Params) (p : Modules.Program) (n : ModId) :
     FileId × DeclView → Option ConstItem := fun (f, d) =>
   let sc := NameScope.of pr l3 p n f d
   (cvalueOf sc d.cvalue (d.cvalue.length + 1)).map fun (v, _) =>
@@ -777,7 +782,7 @@ end Program
 
 section Complete
 
-private def step (inv : Inventory) (env : ConstEnv) (c : ConstItem) : ConstEnv :=
+def step (inv : Inventory) (env : ConstEnv) (c : ConstItem) : ConstEnv :=
   if env.any (·.1 == c.name) then env
   else if c.value.idents.all (fun x => env.any (·.1 == x)) then
     (match evalCV inv env c.value c.ty with
@@ -785,13 +790,13 @@ private def step (inv : Inventory) (env : ConstEnv) (c : ConstItem) : ConstEnv :
       | .error _ => env)
   else env
 
-private def pass (inv : Inventory) (items : List ConstItem) (env : ConstEnv) : ConstEnv :=
+def pass (inv : Inventory) (items : List ConstItem) (env : ConstEnv) : ConstEnv :=
   items.foldl (step inv) env
 
-private def iter (inv : Inventory) (items : List ConstItem) (seed : ConstEnv) (k : Nat) : ConstEnv :=
+def iter (inv : Inventory) (items : List ConstItem) (seed : ConstEnv) (k : Nat) : ConstEnv :=
   (List.range k).foldl (fun env _ => pass inv items env) seed
 
-private def present (env : ConstEnv) (c : ConstItem) : Bool := env.any (·.1 == c.name)
+def present (env : ConstEnv) (c : ConstItem) : Bool := env.any (·.1 == c.name)
 
 private theorem iter_succ (inv : Inventory) (items : List ConstItem) (seed : ConstEnv) (k : Nat) :
     iter inv items seed (k + 1) = pass inv items (iter inv items seed k) := by
@@ -1070,34 +1075,34 @@ end Complete
 
 /-- The reader's value `v` of const `d`, which `r` names, at the integer
 type its declaration writes. -/
-private abbrev Reads (sc : NameScope) (r : DeclRef) (d : DeclView) (t : Ty) (v : Owned) : Prop :=
+abbrev Reads (sc : NameScope) (r : DeclRef) (d : DeclView) (t : Ty) (v : Owned) : Prop :=
   writtenIntTy d.constTy = some t ∧ ∃ F, namedConstValue sc F r d = some v
 
-private abbrev IsInt (t : Ty) : Prop := ∃ b s, t = .int b s
+abbrev IsInt (t : Ty) : Prop := ∃ b s, t = .int b s
 
 /-- What an entry for const `k` of module `n` holds: that const's declared
 type, and at an integer type the reader's value of it. -/
-private abbrev Holds (sc : NameScope) (n : ModId) (k : String) (t : Ty) (v : Owned) : Prop :=
+abbrev Holds (sc : NameScope) (n : ModId) (k : String) (t : Ty) (v : Owned) : Prop :=
   ∃ f d, (f, d) ∈ Modules.inventory sc.p n ∧ d.kind = .constDecl ∧ d.name = k ∧
     t = elabTy! (NameScope.of sc.pr sc.l3 sc.p n f d) none d.constTy ∧
     (IsInt t → Reads sc (.decl n k) d t v)
 
 /-- An entry of module `n`'s environment: one of its own consts, by its name,
 or another module's, by that const's identity. -/
-private abbrev Good (sc : NameScope) (n : ModId) (e : String × Ty × Owned) : Prop :=
+abbrev Good (sc : NameScope) (n : ModId) (e : String × Ty × Owned) : Prop :=
   (constName e.1 = true → Holds sc n e.1 e.2.1 e.2.2) ∧
     ∀ n' k', e.1 = (DeclRef.decl n' k').text → constName k' = true → Holds sc n' k' e.2.1 e.2.2
 
 /-- A const an IDENT's lookup finds: a const of a module of the bound unit
 whose inventory declares each spelling once in a domain. -/
-private structure Target (sc : NameScope) (n : ModId) (d : DeclView) : Prop where
+structure Target (sc : NameScope) (n : ModId) (d : DeclView) : Prop where
   kind : d.kind = .constDecl
   listed : ∃ f, (f, d) ∈ Modules.inventory sc.p n
   unit : n ∈ sc.p.unitModules
   once : Modules.InventoryOnce sc.p n
 
 /-- What an accepted module's checks give its const declarations. -/
-private structure Facts (sc : NameScope) (n : ModId) : Prop where
+structure Facts (sc : NameScope) (n : ModId) : Prop where
   once : Modules.InventoryOnce sc.p n
   targets : ∀ f d, (f, d) ∈ Modules.inventory sc.p n → d.kind = .constDecl → ∀ x, CVTok.ident x ∈ d.cvalue →
     ∀ found : Found, lookup (NameScope.of sc.pr sc.l3 sc.p n f d) (cvalueIdentUse x d.site) = .ok found →

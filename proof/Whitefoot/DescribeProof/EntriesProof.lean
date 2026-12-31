@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.EntryArrivals
+module
+
+public import Whitefoot.DescribeProof.EntryArrivals
 
 /-!
 # An activation's first arrival meets what its entry asks (part L8, #1992)
@@ -19,6 +21,9 @@ the arrival is the function's leading invariant statements (`entry_way`): the
 new activation holds no hidden slot of a statement, since a row binds only
 parameters and what a reference parameter was given (`hidden_empty`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

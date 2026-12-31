@@ -1,5 +1,7 @@
-import Whitefoot.RowActsStatements.Storage
-import Whitefoot.StateProof.WholeTyped
+module
+
+public import Whitefoot.RowActsStatements.Storage
+public import Whitefoot.StateProof.WholeTyped
 
 /-!
 # Where an update writes its call's result back (part L8, #2187)
@@ -9,6 +11,9 @@ saves that place for the return [OP-12]. The state names the target by a path
 in the act after the call. What follows says that the two are one place, in the
 store the call left, and what a write there needs of the types on the way.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

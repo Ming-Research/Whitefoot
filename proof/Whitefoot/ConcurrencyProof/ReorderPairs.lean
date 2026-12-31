@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.ReorderItems
-import Whitefoot.ConcurrencyProof.ReorderTree
+module
+
+public import Whitefoot.ConcurrencyProof.ReorderItems
+public import Whitefoot.ConcurrencyProof.ReorderTree
 
 /-!
 # The exchanges the rearrangement makes (#1870)
@@ -17,6 +19,9 @@ before the late steps to after them.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReorderPairs

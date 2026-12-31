@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsCounter
-import Whitefoot.DescribeProof.ClauseReads.RootsSites
-import Whitefoot.DescribeProof.Forms.Points
-import Whitefoot.DescribeProof.Headers.Carry
-import Whitefoot.DescribeProof.MeasuredEdges
-import Whitefoot.DescribeProof.MeasuredLoops
-import Whitefoot.DescribeProof.MeasuredWalk
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+public import Whitefoot.DescribeProof.ClauseReads.RootsSites
+public import Whitefoot.DescribeProof.Forms.Points
+public import Whitefoot.DescribeProof.Headers.Carry
+public import Whitefoot.DescribeProof.MeasuredEdges
+public import Whitefoot.DescribeProof.MeasuredLoops
+public import Whitefoot.DescribeProof.MeasuredWalk
 
 /-! # Coverage and measure typing along the walk of one activation
 
@@ -20,6 +22,9 @@ One valuation is carried. For each loop the activation is in, the evidence
 at the last visit of its header is kept with the valuation `u` chosen there
 and the stretch of the run since (`Reader.Since`), and the valuation carried
 now agrees with `u` on the state on entering the loop (`Headers.Visits`). -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend DescribeProof ReferentVersions
@@ -183,7 +188,7 @@ private theorem traced_machine {s : StrandId} {act : ActId} {ms : List (Machine 
   | later => exact List.cons_ne_nil _ _
   | settles => exact List.cons_ne_nil _ _
 
-private theorem MeasureSteps.at_turn (steps : MeasureSteps x row alive) (rules : MeasureRules R src)
+theorem MeasureSteps.at_turn (steps : MeasureSteps x row alive) (rules : MeasureRules R src)
     (sound : DerivesSound (R.setting src) (R.derives src))
     (k : Nat) (le : k ≤ x.n) (trace : Walked R src x.strand x.act (x.cut k le).turns p a prior) :
     ∃ s v, MeasuredRun (x.cut k le) row alive p a prior s v := by

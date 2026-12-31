@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.FullArguments
+module
+
+public import Whitefoot.TypeProof.FullArguments
 
 /-! # The binding application cache
 
@@ -6,6 +8,9 @@ A table of successful applications grows one declaration step at a time.
 Its fixed point describes the result independently of which declarations
 the checker has already visited. The checker itself only reads on demand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.BindingProjection
 
@@ -221,7 +226,7 @@ private theorem covered {sc : NameScope} {t : Table} {k : BindingKey} {xs : List
     cases ok
   | some src => exact FullArguments.bindingKeys_mem loc
 
-private def count (t : Table) (ks : List BindingKey) :=
+def count (t : Table) (ks : List BindingKey) :=
   (ks.filter fun k => (t k).isSome).length
 
 private theorem count_le {a b : Table} (sub : Extends a b) (ks : List BindingKey) :

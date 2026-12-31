@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.Beginnings
-import Whitefoot.DescribeProof.EntrySteps
-import Whitefoot.EntryReturnStatements
+module
+
+public import Whitefoot.CallProof.Beginnings
+public import Whitefoot.DescribeProof.EntrySteps
+public import Whitefoot.EntryReturnStatements
 
 /-!
 # The rows that begin an activation are the source's (part L8, #2176)
@@ -12,6 +14,9 @@ member's end returns. So a row that calls, starts or transfers stands at a node,
 in a function of the source (`PointsPlaced.source`). This takes no node of a
 library point, and no reason for which the code stops there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

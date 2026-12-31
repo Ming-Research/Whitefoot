@@ -1,8 +1,13 @@
-import Whitefoot.ChapterSettingProof.RangeWords
-import Whitefoot.ChapterSettingProof.Inside
-import Whitefoot.ReadProgram.SelectionReading
+module
+
+public import Whitefoot.ChapterSettingProof.RangeWords
+public import Whitefoot.ChapterSettingProof.Inside
+public import Whitefoot.ReadProgram.SelectionReading
 
 /-! # From a storage subscript to the slot of a typed value -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 

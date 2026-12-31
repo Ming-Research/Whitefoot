@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.LaterUses
+module
+
+public import Whitefoot.DescribeProof.Expressions.LaterUses
 
 /-!
 # The entries of a map that a key set selects (part L8, #2230)
@@ -17,6 +19,9 @@ references carry and the set's own place (`Sel.entries`, `Sel.capture`).
 - `selection_named`: the read of the length and that act, after both references are
   formed. What it takes of the state there is `SelectionFacts`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

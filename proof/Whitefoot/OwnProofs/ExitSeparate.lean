@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.StrandLocal
-import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.OwnProofs.RowSteps
+module
+
+public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # What a row writes, for the other strands (#1586)
@@ -15,6 +17,9 @@ admitted only for an object the strand holds [SHARE-2, SHARE-3]. So the row
 changes the store and the trace only at roots that another strand `t`, which
 holds none of what `s` holds, does not read (`StrandLocal.Readable`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ExitSeparate

@@ -1,9 +1,14 @@
-import Whitefoot.DescriptorFormation
-import Whitefoot.DescribeProof.Expressions.LaterUses
-import Whitefoot.DescribeProof.Expressions.RunParts
-import Whitefoot.DescribeProof.Forms.Owned
+module
+
+public import Whitefoot.DescriptorFormation
+public import Whitefoot.DescribeProof.Expressions.LaterUses
+public import Whitefoot.DescribeProof.Expressions.RunParts
+public import Whitefoot.DescribeProof.Forms.Owned
 
 /-! # Taking the two acts of a descriptor borrow -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberQuiet
-import Whitefoot.DescribeProof.HeldReferences.WritePaths
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberQuiet
+public import Whitefoot.DescribeProof.HeldReferences.WritePaths
 
 /-! # A write through a temporary cannot start at the scalar -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

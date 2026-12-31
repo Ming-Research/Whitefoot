@@ -1,5 +1,7 @@
-import Whitefoot.RaceByEvents
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.RaceByEvents
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-!
 # Race freedom from the orders of one step (#831)
@@ -32,6 +34,9 @@ Every statement the theorem check reports as proved may be used as well,
 others' arguments is in
 `research/investigations/spec-redesign/LEAN-L12-PROOF.md`, section 7.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

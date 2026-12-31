@@ -1,4 +1,7 @@
-import Whitefoot.TypeProof.BoundaryNames
+module
+
+import Std.Data.String.ToNat
+public import Whitefoot.TypeProof.BoundaryNames
 
 /-! # The scopes of an interface declaration and of its definition (#1671)
 
@@ -13,6 +16,9 @@ No proof here takes a normal form or an identity apart. `types_same`,
 `consts_same`, `functions_same` and `names_apart` of `BoundaryNames.lean` say
 what two related names find, and the proofs here compute from that. Related
 binders are compared by their positions. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3
@@ -527,7 +533,7 @@ def generatedNames (sc : NameScope) (x : Nat × Generic) : List String :=
   else if x.2.kind == "fn" then [x.2.name]
   else []
 
-private def paramFn : ParamHead → Option String
+def paramFn : ParamHead → Option String
   | .fn n _ => some n
   | _ => none
 

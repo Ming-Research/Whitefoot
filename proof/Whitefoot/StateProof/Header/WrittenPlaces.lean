@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Header.ReturnedPlaces
+module
+
+public import Whitefoot.StateProof.Header.ReturnedPlaces
 
 /-!
 # Places kept by one write [REF-1, STATE-3]
@@ -8,6 +10,9 @@ kept, so a location that named the place names it still. Where the written
 part is the place itself, the location names it if the write leaves a value.
 A write above the place ends the reference, and is left out by `beside`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

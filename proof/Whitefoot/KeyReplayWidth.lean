@@ -1,6 +1,11 @@
-import Whitefoot.RowProgress
+module
+
+public import Whitefoot.RowProgress
 
 /-! # Replay uses the supplied values even at a member call -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 namespace Replay

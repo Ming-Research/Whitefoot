@@ -1,4 +1,6 @@
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.SourceRowsProof
 
 /-!
 # A site's argument evaluations and those of the source [PAR-1]
@@ -10,6 +12,9 @@ statement's row in the source without sites, in the store at this step.
 The comparison includes failed evaluations and needs no premise about
 permission, intervening writes or whether any call returns.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

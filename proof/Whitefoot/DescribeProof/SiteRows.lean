@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.ConcurrencyProof.PlainPoints
-import Whitefoot.SafetyProof
-import Whitefoot.SourceLaunches
-import Whitefoot.SourceArguments
-import Whitefoot.DescribeStatements
+module
+
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.ConcurrencyProof.PlainPoints
+public import Whitefoot.SafetyProof
+public import Whitefoot.SourceLaunches
+public import Whitefoot.SourceArguments
+public import Whitefoot.DescribeStatements
 
 /-!
 # The rows an execution runs where a site's members are calls (part L8)
@@ -23,6 +25,9 @@ below it and `EveryViewed` describes arrivals there.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -230,7 +235,7 @@ private theorem launch_of (calls : SitesRunCalls c) (formed : SitesFormed c) {pt
 
 /-- A point an execution of such a code reaches: no point of a member that is
 no call. -/
-private def CallPoint (c : SiteCode) (pt : SourcePt) : Prop :=
+def CallPoint (c : SiteCode) (pt : SourcePt) : Prop :=
   c.Good pt ∧ (Bare c pt ∨ ∃ act, pt.caller = some (.call act))
 
 private theorem settled_mono {G G' : SourcePt → Prop} (more : ∀ p, G p → G' p) {ctl : Control SourcePt}

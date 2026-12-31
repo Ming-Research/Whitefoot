@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.ExitHoldPend
+module
+
+public import Whitefoot.OwnProofs.ExitHoldPend
 
 /-!
 # A strand that waits keeps the invariant of holding (#1584)
@@ -16,6 +18,9 @@ A strand waits for a join or for an atomic statement to take effect.
 
 Neither step writes the root of an open or awaited statement's binding.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Hold

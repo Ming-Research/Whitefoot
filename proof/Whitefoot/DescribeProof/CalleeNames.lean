@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.PointEdges
-import Whitefoot.DescribeProof.RowCalls
-import Whitefoot.DescribeStatements.Premises
+module
+
+public import Whitefoot.DescribeProof.PointEdges
+public import Whitefoot.DescribeProof.RowCalls
+public import Whitefoot.DescribeStatements.Premises
 
 /-!
 # The function a call enters, in every view (part L8, #2243)
@@ -20,6 +22,9 @@ the one the layout marks it with.
 - `named_supplied`: the condition at the entry of a library definition holds of
   the instance's name and of no other.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeNames
 

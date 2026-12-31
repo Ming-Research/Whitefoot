@@ -1,5 +1,7 @@
-import Whitefoot.HandlePremises
-import Whitefoot.PremiseFormsProof
+module
+
+public import Whitefoot.HandlePremises
+public import Whitefoot.PremiseFormsProof
 
 /-!
 # Forms that decide the premises on handles at one machine or step
@@ -12,6 +14,9 @@ step has: an accumulated operation fails the first, and the second reads a
 word's walk at the value the word is created with.
 `Fixtures/HandlePremises.lean` runs them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

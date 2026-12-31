@@ -1,10 +1,15 @@
-import Whitefoot.ReadProgram.Names
-import Whitefoot.ReadRecords.InstanceNamesProof
-import Whitefoot.Rows
+module
+
+public import Whitefoot.ReadProgram.Names
+public import Whitefoot.ReadRecords.InstanceNamesProof
+public import Whitefoot.Rows
 
 /-!
 # Two constants or two types with one name are one (CONST-2, TYPE-2)
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

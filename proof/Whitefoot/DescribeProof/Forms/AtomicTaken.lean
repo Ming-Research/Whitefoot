@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.LaterUses
-import Whitefoot.DescribeProof.Forms.AtomicFacts
-import Whitefoot.DescribeProof.Forms.AtomicParameters
-import Whitefoot.DescribeProof.Forms.AtomicStore
-import Whitefoot.DescribeProof.Forms.MovedRead
+module
+
+public import Whitefoot.DescribeProof.Expressions.LaterUses
+public import Whitefoot.DescribeProof.Forms.AtomicFacts
+public import Whitefoot.DescribeProof.Forms.AtomicParameters
+public import Whitefoot.DescribeProof.Forms.AtomicStore
+public import Whitefoot.DescribeProof.Forms.MovedRead
 
 /-!
 # The acts that open an atomic block are taken (part L8, #2123)
@@ -15,6 +17,9 @@ to give. The entry changes no root of the store, so the state's root can be one
 that another name of the statement already has. A parameter's referent is not
 there, which acts keep (`referents_along`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

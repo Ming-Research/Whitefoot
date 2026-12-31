@@ -1,4 +1,6 @@
-import Whitefoot.CarriedLimitLink
+module
+
+public import Whitefoot.CarriedLimitLink
 
 /-!
 # Completions are INV-2's shortest
@@ -8,6 +10,9 @@ most two subscripts (`grown_reaches`, `reaches_grown`), so a step kept lies on
 a carried path and a completion is a shortest carried path through it
 (`completion_exact`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

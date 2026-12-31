@@ -1,5 +1,7 @@
-import Whitefoot.SyntaxProof.DeliveryBasics
-import Whitefoot.SyntaxProof.DeliveryGrammar
+module
+
+public import Whitefoot.SyntaxProof.DeliveryBasics
+public import Whitefoot.SyntaxProof.DeliveryGrammar
 
 /-!
 # The statement structure GIVE-1's judgments read
@@ -13,6 +15,9 @@ it; and no leaf before a statement block spells a brace, so the blocks
 proves the two judgments agree on `W`; `SyntaxProof/DeliveryTrees.lean`
 derives `W` from a derivation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
