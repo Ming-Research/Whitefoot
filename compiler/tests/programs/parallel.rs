@@ -280,6 +280,190 @@ fn a_range_cut_from_a_per_iteration_origin_keeps_every_update() {
     }
 }
 
+/// Loops in which one iteration alone writes a place declared outside them,
+/// by each form a body can write one. The status numbers the function whose
+/// result differs from the one source order gives.
+const ONE_WRITER_PROGRAM: &str = r#"struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn put(out: &u64, value: u64) -> result: unit writes(out) {
+  set out^ = value;
+  return unit;
+}
+
+fn element(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 2>(value: 5_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      set cells[0_u64] = i;
+    }
+  }
+  return cells[0_u64];
+}
+
+fn scalar_set(n: u64, at: u64) -> result: u64 pure {
+  let last = 5_u64;
+  for (i in 0_u64..n) {
+    if i == at {
+      set last = i;
+    }
+  }
+  return last;
+}
+
+fn scalar_call(n: u64, at: u64) -> result: u64 pure {
+  let last = 5_u64;
+  for (i in 0_u64..n) {
+    if i == at {
+      put(out: &last, value: i);
+    }
+  }
+  return last;
+}
+
+fn field_set(n: u64, at: u64) -> result: u64 pure {
+  let pair = Pair(left: 5_u64, right: 7_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      set pair.left = i;
+    }
+  }
+  return pair.left +wrap pair.right;
+}
+
+fn field_call(n: u64, at: u64) -> result: u64 pure {
+  let pair = Pair(left: 5_u64, right: 7_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      put(out: &pair.left, value: i);
+    }
+  }
+  return pair.left +wrap pair.right;
+}
+
+fn summed(n: u64, at: u64) -> result: u64 pure {
+  let total = 5_u64;
+  let seen = array_filled::<u64, 1>(value: 0_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      set total = total +wrap i;
+      set seen[0_u64] = total;
+    }
+  }
+  return total +wrap seen[0_u64];
+}
+
+fn whole_array(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 4>(value: 5_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      set cells = array_filled::<u64, 4>(value: i);
+    }
+  }
+  return cells[2_u64];
+}
+
+fn exchanged(n: u64, at: u64) -> result: u64 pure {
+  let one = 5_u64;
+  let two = 9_u64;
+  for (i in 0_u64..n) {
+    if i == at {
+      swap(first: &one, second: &two);
+    }
+  }
+  return one;
+}
+
+fn placed(n: u64, at: u64) -> result: u64 pure {
+  let window = slots_new::<u64, 4>();
+  for (i in 0_u64..n) {
+    if i == at {
+      if window.len < 4_u64 {
+        place_back(window: &window, value: i);
+      }
+    }
+  }
+  return window.len;
+}
+
+fn nested(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 2>(value: 5_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          set cells[0_u64] = i +wrap r;
+        }
+      }
+    }
+  }
+  return cells[0_u64];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let v1 = element(n: 4096_u64, at: 3000_u64);
+  if v1 != 3000_u64 {
+    return std::process::exit_status(code: 1_u8);
+  }
+  let v2 = scalar_set(n: 4096_u64, at: 3000_u64);
+  if v2 != 3000_u64 {
+    return std::process::exit_status(code: 2_u8);
+  }
+  let v3 = scalar_call(n: 4096_u64, at: 3000_u64);
+  if v3 != 3000_u64 {
+    return std::process::exit_status(code: 3_u8);
+  }
+  let v4 = field_set(n: 4096_u64, at: 3000_u64);
+  if v4 != 3007_u64 {
+    return std::process::exit_status(code: 4_u8);
+  }
+  let v5 = field_call(n: 4096_u64, at: 3000_u64);
+  if v5 != 3007_u64 {
+    return std::process::exit_status(code: 5_u8);
+  }
+  let v6 = summed(n: 4096_u64, at: 3000_u64);
+  if v6 != 6010_u64 {
+    return std::process::exit_status(code: 6_u8);
+  }
+  let v7 = whole_array(n: 4096_u64, at: 3000_u64);
+  if v7 != 3000_u64 {
+    return std::process::exit_status(code: 7_u8);
+  }
+  let v8 = exchanged(n: 4096_u64, at: 3000_u64);
+  if v8 != 9_u64 {
+    return std::process::exit_status(code: 8_u8);
+  }
+  let v9 = placed(n: 4096_u64, at: 3000_u64);
+  if v9 != 1_u64 {
+    return std::process::exit_status(code: 9_u8);
+  }
+  let v10 = nested(n: 4096_u64, at: 3000_u64);
+  if v10 != 3002_u64 {
+    return std::process::exit_status(code: 10_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#;
+
+/// [PAR-1, PAR-2] two iterations with `i == at` cannot both be, so these loops
+/// may overlap, and every place then holds what source order leaves in it. A
+/// leaf of a split must not keep the write to itself.
+#[test]
+fn the_write_only_one_iteration_makes_outlives_a_split_loop() {
+    let module = super::support::compile_sources_with_cli_parallel_defaults(&[("one_writer.wf", ONE_WRITER_PROGRAM.as_bytes())]);
+    let names = ["element", "scalar_call", "field_call", "exchanged", "placed", "nested"];
+    let split = split_loops(&module, names);
+    assert!(split.iter().all(|(_, split)| *split), "{split:?}");
+    let program = build_program(&module);
+    for workers in ["1", "4"] {
+        let output = program.run_with_settings(Some(workers), &[("WF_SPLIT_WORK", "1")]);
+        assert_eq!(output.status.code(), Some(0), "workers={workers}: {output:?}");
+        assert!(output.stderr.is_empty(), "workers={workers}: {output:?}");
+    }
+}
+
 /// Loops and calls over the elements of one `s.all`: a map through a run
 /// formed before the loop and one formed in each round, and two calls on
 /// disjoint ranges. The segments have unequal lengths
