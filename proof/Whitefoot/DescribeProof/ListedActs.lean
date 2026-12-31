@@ -156,6 +156,18 @@ theorem part_acts {sig : EntrySig σ} (entry : sp.entry f = some sig) :
     (∀ n ∈ (buildFn prm sp src f settled).nexts, ∀ x ∈ n.2, OfEdge prm sp src f x) ∧
     ∀ s ∈ (buildFn prm sp src f settled).starts, OfEdge prm sp src f (s.1, s.2.1) := by
   have chain := fun e (he : e ∈ liveEdges prm sp src f) => chain_acts f (sp.localInvariant f) e
+  have retained : ∀ e ∈ liveEdges prm sp src f, OfEdge prm sp src f (edgeEnd prm sp src f e) := by
+    intro e he
+    obtain ⟨u, hu, _, eq⟩ := end_origin entry he
+    rw [eq]
+    exact (chain u hu).2.ofEdge (live_edge hu).1
+  have staged : ∀ a ∈ fnReads prm sp src f,
+      OfEdge prm sp src f (EdgeLayout.readInput (fnReads prm sp src f) a) := by
+    intro a ha
+    obtain ⟨b, hb, raw⟩ := read_input_origin entry ha
+    obtain ⟨e, he, _, _, _, row⟩ := read_origin prm sp src f hb
+    rw [raw]
+    exact ((chain e he).1 _ row _ (List.mem_singleton.mpr rfl)).ofEdge (live_edge he).1
   have quiet : ∀ (base : SPt) (label : String) (passed : List Passed),
       (∀ x ∈ (passChain (σ := σ) f (sp.localInvariant f) base label (base, []) passed 0 []).1, ∀ y ∈ listsOf x.2,
           OfEdge prm sp src f y) ∧
@@ -179,9 +191,22 @@ theorem part_acts {sig : EntrySig σ} (entry : sp.entry f = some sig) :
       · cases List.mem_singleton.1 ht
         cases List.mem_singleton.1 hx
         exact (quiet { fn := f.name, pos := [], tag := "entry" } "entry" (entryWith f).2).2
-    · obtain ⟨ch, hc, ht⟩ := List.mem_flatMap.1 ht
-      obtain ⟨e, he, rfl⟩ := List.mem_map.1 hc
-      exact ((chain e he).1 t ht x hx).ofEdge (live_edge he).1
+    · rcases assigned_stage entry ht with ⟨e, he, raw, _⟩ | ⟨a, ha, _, s, hs, made, row⟩
+      · exact ((chain e he).1 t raw x hx).ofEdge (live_edge he).1
+      obtain ⟨_, _, direct | joined⟩ := stage_slot entry ha made
+      · rw [direct] at row
+        rw [List.mem_singleton.mp row] at hx
+        cases List.mem_singleton.mp hx
+        exact staged a ha
+      obtain ⟨_, _, _, _, _, shape, _, _, inputs⟩ := joined
+      rw [shape] at row
+      rcases List.mem_cons.mp row with eq | row
+      · rw [eq] at hx
+        obtain ⟨b, hb, rfl⟩ := inputs x hx
+        exact staged b hb
+      · rw [List.mem_singleton.mp row] at hx
+        cases List.mem_singleton.mp hx
+        exact fun _ h => by cases h
     · obtain ⟨part, hp, ht⟩ := List.mem_flatMap.1 ht
       obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
       obtain ⟨e, he, _, rest, info, shape, _⟩ := headerPart_whole found
@@ -202,7 +227,7 @@ theorem part_acts {sig : EntrySig σ} (entry : sp.entry f = some sig) :
         rcases joined_form found with ⟨_, _, is⟩ | ⟨_, _, _, is⟩ <;> rw [is] at hx ⊢ <;> exact hx
       obtain ⟨e, he, _, _, last⟩ := joined_last found x hx
       rw [last]
-      exact (chain e he).2.ofEdge (live_edge he).1
+      exact retained e he
     · obtain ⟨r, hr, ht⟩ := List.mem_flatMap.1 ht
       obtain ⟨e, he, found⟩ := List.mem_filterMap.1 hr
       have mem := (exit_edge he).1
@@ -236,9 +261,10 @@ theorem part_acts {sig : EntrySig σ} (entry : sp.entry f = some sig) :
     obtain ⟨q, _, found⟩ := List.mem_filterMap.1 hp
     obtain ⟨_, _, _, _, _, _, _, inputs, _⟩ := headerPart_whole found
     rw [← eq] at hx
-    obtain ⟨e, he, _, last⟩ := inputs x hx
-    rw [last]
-    exact (chain e he).2.ofEdge (live_edge he).1
+    obtain ⟨y, hy, back⟩ := back_origin (fnReads prm sp src f) [] part.2.1.2 x hx
+    obtain ⟨e, he, _, last⟩ := inputs y hy
+    rw [back, last]
+    exact retained e he
   · intro s hs
     have built : (buildFn prm sp src f settled).starts =
         (liveEdges prm sp src f).filterMap fun e => e.start.map (SPt.of e.src, ·) := by

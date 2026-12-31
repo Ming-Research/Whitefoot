@@ -8,7 +8,7 @@ public import Whitefoot.DescribeProof.SiteOnward
 
 An edge's first acts lead to an arrival, and its leavings are taken over the
 transfers of its way (`Legs`). Over the whole way the arrival goes on to the
-edge's target, only its history and the join's input it takes last changing
+edge's target, updating its history and choices as each transfer is taken
 (`legs_way`): each arrival passed agrees with the moment (`Reader.ValidIn`), the
 versions follow the store at the end, and a valuation there comes from one the
 first acts leave, which covers their arrival. What a name stands for is kept
@@ -245,16 +245,133 @@ theorem enters_arrives (formed : CodeFormed σ c derives) {p q : SPt} {acts : Li
     exact ⟨_, .headerNext e eacts info est into next entering⟩
   | invariant inv site into => exact ⟨_, .invariant inv site into⟩
 
-/-- The inputs the joins took after a transfer that takes the input `used`
-(`TakesInput`), `before` being those before it. -/
-def TookThere : Option (String × Nat) → (String → Option Nat) → (String → Option Nat) → Prop
-  | none, before, after => after = before
-  | some (j, i), before, after => after = fun x => if x == j then some i else before x
+/-- Replay each choice in transfer order. Read markers leave the choices alone. -/
+def TookThere (used : List (String × Nat)) (before after : String → Option Nat) : Prop :=
+  after = used.foldl (fun t u x => if x == u.1 then some u.2 else t x) before
+
+theorem took_events (log : List EdgeEvent) (before : String → Option Nat) :
+    TookThere (chosenInputs log) before (SiteSteps.edgeValuation before log) := by
+  induction log generalizing before with
+  | nil => rfl
+  | cons event rest ih =>
+    cases event with
+    | read _ => exact ih before
+    | choose j i => exact ih (fun x => if x == j then some i else before x)
+
+private theorem leaves_basis : ∀ {gone : List (Act σ)}, AllLeave gone → ∀ s : State σ,
+    basisContradictory σ (s.applyAll gone) = basisContradictory σ s
+  | [], _, _ => rfl
+  | a :: _, all, s => by
+    obtain ⟨r, rfl⟩ := all a List.mem_cons_self
+    exact leaves_basis all.tail (s.leave r)
+
+private theorem leaves_choices {act : ActId} {t : Array Event} {ends : List Root} {S : State σ}
+    {gone : List (Act σ)} {a b : ArrivalAt σ} (left : LeavesIn act t ends S gone a b)
+    (took : String → Option Nat) :
+    LeavesIn act t ends S gone { a with took } { b with took } := by
+  induction left with
+  | nil _ _ ok => exact .nil _ _ ok
+  | cons _ root _ _ hist _ ok left _ ih => exact .cons _ root _ _ hist _ ok left ih
+
+/-- Leaving a binding removes it on both sides of a join. The content
+comparison for every surviving version uses the original valuation. -/
+private theorem joined_left {S T : State σ} {u w : SValuation} (joined : JoinedContents S T u w)
+    (root : String) : JoinedContents (S.leave root) (T.leave root) u w := by
+  have formal : ∀ r d, (S.leave root).formal? r = some d → r ≠ root ∧ S.formal? r = some d := by
+    intro r d hr
+    by_cases eq : r = root
+    · rw [eq, left_formal?] at hr
+      cases hr
+    · rw [leave_formal? eq] at hr
+      exact ⟨eq, hr⟩
+  refine ⟨⟨?_, ?_, ?_⟩, fun r d hr => joined.entryTy r d (formal r d hr).2, ?_⟩
+  · intro r
+    by_cases eq : r = root
+    · rw [eq, left_formal?, left_formal?]
+    · rw [leave_formal? eq, leave_formal? eq, joined.carries.formal]
+  · exact fun r d hr => joined.carries.capture r d (formal r d hr).2
+  · intro r ver mem some_
+    obtain ⟨here, other⟩ := List.mem_filter.mp (show (r, ver) ∈ S.roots.filter (·.1 != root) from mem)
+    obtain ⟨d, hd⟩ := Option.isSome_iff_exists.mp some_
+    obtain ⟨v, hv⟩ := joined.carries.rooted r ver here (Option.isSome_iff_exists.mpr ⟨d, (formal r d hd).2⟩)
+    exact ⟨v, List.mem_filter.mpr ⟨hv, other⟩⟩
+  · intro r ver mem
+    obtain ⟨here, other⟩ := List.mem_filter.mp (show (r, ver) ∈ T.roots.filter (·.1 != root) from mem)
+    obtain ⟨e, he, value⟩ := joined.value r ver here
+    have ne : r ≠ root := by simpa using other
+    exact ⟨e, (StateProof.lookup_filter_ne root r ne S.roots).trans he, value⟩
+
+private theorem joined_leaves : ∀ {later : List (Act σ)}, AllLeave later →
+    ∀ {S T : State σ} {u w : SValuation}, JoinedContents S T u w →
+      JoinedContents (S.applyAll later) (T.applyAll later) u w
+  | [], _, _, _, _, _, h => h
+  | a :: _, all, _, _, _, _, h => by
+    obtain ⟨r, rfl⟩ := all a List.mem_cons_self
+    exact joined_leaves all.tail (joined_left h r)
+
+private theorem join_pending (laws : StateLaws σ) (formed : CodeFormed σ c derives)
+    (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true)
+    {p q fk : SPt} {j : String} {ins : List (SPt × List (Act σ))} {i : Nat} {acts : List (Act σ)}
+    {st T : State σ} (at_ : stateAt c derives p = some st) (state : stateAt c derives q = some T)
+    (into : SymCode.into c q = .join j fk ins) (input : ins[i]? = some (p, acts)) :
+    (∀ x ∈ (st.applyAll acts).roots, ∃ ver, (x.1, ver) ∈ T.roots) ∧
+    ∀ (a : ArrivalAt σ) (u : SValuation) (later : List (Act σ)), AllLeave later →
+      let b := { a with took := fun x => if x == j then some i else a.took x }
+      let w := u.atJoin (st.applyAll acts) a j i
+      CoversUnder σ T b w → versionsFollow σ ((st.applyAll acts).applyAll later) u a = true →
+        versionsFollow σ (T.applyAll later) w b = true := by
+  obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made formed.1 state)
+  obtain ⟨_, _, formedIn⟩ := formed_nexts formed state
+  subst eq
+  rw [into] at made formedIn
+  simp only [transferRule] at made
+  simp only [Into.formedIn, Bool.and_eq_true] at formedIn
+  obtain ⟨each, joined⟩ := formedIn
+  split at made
+  case h_2 => cases made
+  case h_1 fs sts hf hs =>
+    rw [hf, hs] at joined
+    replace joined : (joinFormed j fs sts && sts.all (·.knownRooted) &&
+      sts.all (·.sameRoots (join σ j fs sts))) = true := joined
+    obtain ⟨joined, roots⟩ := (Bool.and_eq_true _ _).mp joined
+    rw [Option.some.injEq] at made
+    subst made
+    have wfs : ∀ s ∈ sts, s.WellFormed = true := by
+      intro s hs'
+      obtain ⟨y, hy, eq⟩ := FormsProof.mapM_from ins sts hs s hs'
+      obtain ⟨s0, h0, rfl⟩ := Option.map_eq_some_iff.1 eq
+      have one := List.all_eq_true.1 each y hy
+      change ((stateAt c derives y.1).map (·.actsFormed y.2)).getD true = true at one
+      rw [h0] at one
+      exact (FormsProof.Grows.acts laws (wf _ _ h0) one).two
+    obtain ⟨t, eq, place⟩ := FormsProof.mapM_get ins sts hs i _ input
+    replace eq : (stateAt c derives p).map (·.applyAll acts) = some t := eq
+    rw [at_, Option.map_some, Option.some.injEq] at eq
+    subst eq
+    have same := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp roots _ (List.mem_of_getElem? place))).2
+    rw [Bool.and_eq_true] at joined
+    constructor
+    · intro x hx
+      obtain ⟨v, hv⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp same x hx)
+      exact ⟨v, by rw [(readMeasures_kept _).roots]; exact StateProof.mem_of_lookup _ hv⟩
+    intro a u later all b w cover follows
+    have unnamed : (st.applyAll acts).namesJoin j = false := by
+      have formed_ := joined.1
+      simp only [joinFormed, Bool.and_eq_true, List.all_eq_true] at formed_
+      obtain ⟨⟨⟨⟨⟨_, names⟩, _⟩, _⟩, _⟩, _⟩ := formed_
+      simpa using (names _ (List.mem_of_getElem? place)).1
+    have contents := joined_leaves all (join_contents laws joined.1 (List.all_eq_true.mp joined.2) wfs place
+      (b := b) (by simp [b]) (Identities.keeps_atJoin unnamed u a i) cover)
+    refine follows_core (leaves_covers all cover) fun r d ver mem formal => ?_
+    rw [contents.carries.formal r] at formal
+    obtain ⟨e, root, value⟩ := contents.value r ver mem
+    exact root_carried contents.carries (a := a) rfl formal
+      (follows_root follows (StateProof.mem_of_lookup _ root)) fun _ _ => .inl value
 
 theorem last_arrives (formed : CodeFormed σ c derives) {p q : SPt} {acts : List (Act σ)} {st T : State σ}
     (state : stateAt c derives q = some T) (enters : TransfersInto c p acts q) {used : Option (String × Nat)}
     (takes : TakesInput c p acts q used) (a : ArrivalAt σ) (out : SValuation → Prop) :
-    ∃ took after, TookThere used a.took took ∧ Arriving c derives p acts st a out q { a with took } after := by
+    ∃ took after, TookThere used.toList a.took took ∧ Arriving c derives p acts st a out q { a with took } after := by
   cases used with
   | none =>
     obtain ⟨after, goes⟩ := enters_arrives (st := st) formed state enters takes a out
@@ -321,7 +438,7 @@ not leave. -/
 theorem legs_narrows (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true)
     (stays : ∀ q, (∃ T, stateAt c derives q = some T) ∨ SymCode.into c q = .step q []) {H : Prop}
-    {End : Option (String × Nat) → Prop} {p d : SPt} {made gone : List (Act σ)} (legs : Legs c H End p made gone d) :
+    {End : List (String × Nat) → Prop} {p d : SPt} {made gone : List (Act σ)} (legs : Legs c H End p made gone d) :
     ∀ {st : State σ}, stateAt c derives p = some st → AllLeave gone →
       ∃ T, stateAt c derives d = some T ∧ Narrows ((st.applyAll made).applyAll gone) T := by
   induction legs with
@@ -331,7 +448,7 @@ theorem legs_narrows (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     refine ⟨T, state, ?_⟩
     rw [← State.applyAll_append]
     exact enters_narrows laws formed wf at_ state enters
-  | via p made now later q d enters _ _ _ _ _ ih =>
+  | via p made now later q d _ enters _ _ _ _ _ ih =>
     intro st at_ all
     have all' : AllLeave later := fun x mem => all x (List.mem_append_right now mem)
     obtain ⟨U, there⟩ := enters_stated stays at_ enters
@@ -394,7 +511,7 @@ theorem legs_way (laws : StateLaws (R.setting src))
     (wf : ∀ p st, R.stateAt src p = some st → st.WellFormed = true)
     (parts : ∀ p q, PartsFollow (R.symbolic src) (R.derives src) p q)
     (stays : ∀ q, (∃ T, R.stateAt src q = some T) ∨ SymCode.into (R.symbolic src) q = .step q []) {H : Prop}
-    {End : Option (String × Nat) → Prop} {p d : SPt} {made gone : List (Act (R.setting src))}
+    {End : List (String × Nat) → Prop} {p d : SPt} {made gone : List (Act (R.setting src))}
     (legs : Legs (R.symbolic src) H End p made gone d) :
     ∀ {st : State (R.setting src)} {a0 a b : ArrivalAt (R.setting src)} {prior out : SValuation → Prop},
       R.stateAt src p = some st → ActsTaken (R.setting src) st made a0 a prior out →
@@ -419,7 +536,7 @@ theorem legs_way (laws : StateLaws (R.setting src))
     obtain ⟨took, after, there, goes⟩ := last_arrives (st := st) formed state enters takes b out1
     have valid := valid_there state narrow left placed holds (kept T state) took
     have step := goes.transfer at_ (taken.append leaving)
-    refine ⟨used, took, after, ends_, ?_, .last _ _ _ _ _ _ step valid, ?_, fun T' state' w from_ cover => ?_,
+    refine ⟨used.toList, took, after, ends_, ?_, .last _ _ _ _ _ _ step valid, ?_, fun T' state' w from_ cover => ?_,
       fun basis => ⟨d, _, after, step, valid, .inl ⟨rfl, rfl, rfl⟩, fun x h loops given T' state' w from_ => ?_⟩⟩
     · rw [leavesIn_same left] at there
       exact there
@@ -434,7 +551,7 @@ theorem legs_way (laws : StateLaws (R.setting src))
     · obtain rfl := Option.some.inj (state.symm.trans state')
       obtain ⟨u, hu, _, values⟩ := transfer_back laws formed wf at_ state goes leaving all (.inr (.inr basis)) w from_
       exact values x h loops (given u hu)
-  | via p made now later q d enters headed plain tagged after_ legs ih =>
+  | via p made now later q d choice enters headed plain tagged after_ legs ih =>
     intro st a0 a b prior out at_ taken left placed holds kept versions
     have split_ := State.applyAll_append st made now
     rw [State.applyAll_append] at kept
@@ -449,58 +566,81 @@ theorem legs_way (laws : StateLaws (R.setting src))
     -- Each binding that ends is a root of the state on the way too.
     have keptThere : ∀ x ∈ ((st.applyAll made).applyAll now).roots, Root.binding act x.1 ∈ ends →
         ∃ ver, (x.1, ver) ∈ T.roots := by
-      rcases after_ with none_ | ⟨inv, site, into⟩
+      rcases after_ with none_ | chosen | ⟨inv, site, into⟩
       · subst none_
         intro x mem ended
         obtain ⟨D, stateD, narrowD⟩ := legs_narrows laws formed wf stays legs state allLater
         obtain ⟨ver, there⟩ := kept D stateD x mem ended
         exact narrowD.roots (x.1, ver) there
+      · obtain ⟨⟨j, i⟩, rfl⟩ := Option.isSome_iff_exists.mp chosen
+        obtain ⟨_, _, into, input⟩ := plain
+        have roots := (join_pending laws formed wf at_ state into input).1
+        rw [split_] at roots
+        exact fun x hx _ => roots x hx
       · intro x mem _
         have same := (invariant_same laws formed wf at_ state into).1
         rw [split_] at same
         exact ⟨x.2, by rw [same]; exact mem⟩
     obtain ⟨out1, leaving⟩ := leaves_taken leftNow (.refl _) out
     have onward := follow_on leftNow leaving allLater two versions
-    obtain ⟨after, goes, follows⟩ : ∃ after,
-        Arriving (R.symbolic src) (R.derives src) p (made ++ now) st c' out1 q c' after ∧
-          ∀ w, after w → CoversUnder (R.setting src) T c' w →
-            versionsFollow (R.setting src) (T.applyAll later) w c' = true := by
-      rcases after_ with none_ | ⟨inv, site, into⟩
-      · subst none_
-        obtain ⟨after, goes⟩ := enters_arrives (st := st) formed state enters plain c' out1
-        refine ⟨after, goes, fun w from_ cover => ?_⟩
-        refine versions_step laws formed wf (parts _ _) at_ goes ?_ T state w from_ cover
-        rw [split_]
-        exact onward
-      · refine ⟨_, .invariant inv site into, fun w from_ cover => ?_⟩
-        obtain ⟨u, hu, covers, keeps⟩ := from_
-        obtain ⟨roots, known, nodes⟩ := invariant_same laws formed wf at_ state into
-        rw [split_] at covers keeps roots known nodes
-        obtain ⟨roots, known⟩ := leaves_same allLater roots known
-        refine follows_same (leaves_wellFormed allLater two) (leaves_wellFormed allLater (wf _ _ state)) ?_ roots known
-          (keeps_nodes (leaves_state allLater _).1 keeps) (onward u hu covers) (leaves_covers allLater cover)
-        rw [(leaves_state allLater _).1, (leaves_state allLater _).1]
-        exact nodes
-    have valid := valid_there state narrow leftNow placed holds keptThere c'.took
+    obtain ⟨current, after, changed, goes, follows⟩ : ∃ current after,
+        TookThere choice.toList c'.took current ∧
+        Arriving (R.symbolic src) (R.derives src) p (made ++ now) st c' out1 q { c' with took := current } after ∧
+          ∀ w, after w → CoversUnder (R.setting src) T { c' with took := current } w →
+            versionsFollow (R.setting src) (T.applyAll later) w { c' with took := current } = true := by
+      cases choice with
+      | some pair =>
+        obtain ⟨j, i⟩ := pair
+        obtain ⟨fk, ins, into, input⟩ := plain
+        refine ⟨(fun x => if x == j then some i else c'.took x), _, rfl, .join j fk ins i into input, ?_⟩
+        rintro w ⟨u, hu, cv, rfl⟩ cover
+        refine (join_pending laws formed wf at_ state into input).2 c' u later allLater cover ?_
+        rw [split_] at cv ⊢
+        exact onward u hu cv
+      | none =>
+        refine ⟨c'.took, ?_⟩
+        rcases after_ with none_ | chosen | ⟨inv, site, into⟩
+        · subst none_
+          obtain ⟨after, goes⟩ := enters_arrives (st := st) formed state enters plain c' out1
+          refine ⟨after, rfl, goes, fun w from_ cover => ?_⟩
+          refine versions_step laws formed wf (parts _ _) at_ goes ?_ T state w from_ cover
+          rw [split_]
+          exact onward
+        · cases chosen
+        · refine ⟨_, rfl, .invariant inv site into, fun w from_ cover => ?_⟩
+          obtain ⟨u, hu, covers, keeps⟩ := from_
+          obtain ⟨roots, known, nodes⟩ := invariant_same laws formed wf at_ state into
+          rw [split_] at covers keeps roots known nodes
+          obtain ⟨roots, known⟩ := leaves_same allLater roots known
+          refine follows_same (leaves_wellFormed allLater two) (leaves_wellFormed allLater (wf _ _ state)) ?_ roots known
+            (keeps_nodes (leaves_state allLater _).1 keeps) (onward u hu covers) (leaves_covers allLater cover)
+          rw [(leaves_state allLater _).1, (leaves_state allLater _).1]
+          exact nodes
+    have valid := valid_there state narrow leftNow placed holds keptThere current
     have step := goes.transfer at_ (taken.append leaving)
     obtain ⟨here, _, holds'⟩ := valid T state
-    obtain ⟨used, took, to_, ends_, there, rest⟩ := ih (a := c') (b := b) state (.nil T c' after)
-      (leavesIn_down leftLater narrow keptThere) here holds'
+    obtain ⟨used, took, to_, ends_, there, rest⟩ := ih (a := { c' with took := current }) (b := { b with took := current }) state (.nil T _ after)
+      (leaves_choices (leavesIn_down leftLater narrow keptThere) current) here holds'
       (fun D stateD x mem ended => by
         obtain ⟨ver, before⟩ := (narrow.leaves allLater).roots x mem
         exact kept D stateD (x.1, ver) before ended) follows
-    refine ⟨used, took, to_, ends_, ?_, .more _ _ _ _ _ _ _ _ _ step valid tagged rest.way, rest.versions,
+    refine ⟨choice.toList ++ used, took, to_, ends_, ?_, .more _ _ _ _ _ _ _ _ _ step valid tagged rest.way, rest.versions,
       fun D stateD w from_ cover => ?_,
-      fun _ => ⟨q, c', after, step, valid, .inr ⟨tagged, rest.way⟩, fun x h loops given T' state' w from_ => ?_⟩⟩
-    · rw [leavesIn_same leftNow] at there
+      fun basis => ⟨q, _, after, step, valid, .inr ⟨tagged, rest.way⟩, fun x h loops given T' state' w from_ => ?_⟩⟩
+    · unfold TookThere at changed there ⊢
+      rw [List.foldl_append]
+      have initial : c'.took = a.took := by rw [leavesIn_same leftNow]
+      rw [initial] at changed
+      rw [← changed]
       exact there
     · obtain ⟨u1, hu1, covers1, values1⟩ := rest.back D stateD w from_ cover
       obtain ⟨u, hu, covers, values⟩ :=
-        transfer_back laws formed wf at_ state goes leaving allNow (.inl plain) u1 hu1
+        transfer_back laws formed wf at_ state goes leaving allNow (.inr (.inl ⟨u1, covers1⟩)) u1 hu1
       exact ⟨u, hu, covers covers1, fun none_ x h value => values1 none_ x h (values x h
         (fun e _ eacts info _ _ into => absurd (headed e eacts info into) none_) value)⟩
     · obtain rfl := Option.some.inj (state.symm.trans state')
-      obtain ⟨u, hu, _, values⟩ := transfer_back laws formed wf at_ state goes leaving allNow (.inl plain) w from_
+      rw [State.applyAll_append, leaves_basis allLater] at basis
+      obtain ⟨u, hu, _, values⟩ := transfer_back laws formed wf at_ state goes leaving allNow (.inr (.inr basis)) w from_
       exact values x h loops (given u hu)
 
 end Way
