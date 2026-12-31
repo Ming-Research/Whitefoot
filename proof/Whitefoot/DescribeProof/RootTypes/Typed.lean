@@ -415,7 +415,8 @@ theorem run_refers (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) 
 /-- What the borrow of a run refers to has elements, and the setting takes the steps of a
 place that goes on from the run, after the next subscript, from an element of it. -/
 theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns)
-    (map : MapRead prm sp src f rootTy pageTy) (typed : (q, placeExpr p) ∈ typedExprs f) {next : Tree} {more : List Tree}
+    (map : MapRead prm sp src f rootTy pageTy) (typed : (q, placeExpr p) ∈ typedExprs f)
+    {above : List Tree} {s next : Tree} {more : List Tree}
     (hk : p.kids = .node "pbase" [.leaf x] :: (above ++ s :: next :: more)) (hb : (scopeAt f q).lookup x.text = some b)
     (walk : RunPath p.prod x above) (range : hasNode s.kids "range_tail" = true) {run : RunBorrow}
     (forms : runBorrow? (.node p.prod (.node "pbase" [.leaf x] :: (above ++ [s]))) = some run) {i : String}
@@ -503,7 +504,9 @@ theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
   obtain ⟨el, hel⟩ := Option.isSome_iff_exists.1 h3
   exact ⟨target, el, h1, hel, after el (h4.symm.trans hel)⟩
 termination_by above.length
-decreasing_by simp [List.length_append]
+decreasing_by
+  simp only [List.length_append, List.length_cons]
+  omega
 
 /-- Below a run, the steps after the next subscript start from an element of what
 the run's borrow refers to, and the path after its first offset reaches there the

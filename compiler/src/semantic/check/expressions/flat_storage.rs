@@ -1,6 +1,6 @@
 use crate::semantic::check::CheckContext;
-use crate::semantic::check::FunctionContext;
 use crate::semantic::check::DeclarationInventory;
+use crate::semantic::check::FunctionContext;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -1999,7 +1999,10 @@ impl<'unit> Checker<'_, 'unit> {
         let ResolvedTarget::Source { declaration, .. } = usage.target() else {
             return Ok(None);
         };
-        let (mut ty, mode) = match (bindings.get(&declaration), self.types.constants.get(&declaration)) {
+        let (mut ty, mode) = match (
+            bindings.get(&declaration),
+            self.types.constants.get(&declaration),
+        ) {
             (Some(local), _) => (local.ty, local.mode),
             (None, Some(constant)) => (self.types.constant(*constant)?.ty, CheckedMode::Own),
             (None, None) => return Ok(None),
@@ -2188,7 +2191,13 @@ impl<'unit> Checker<'_, 'unit> {
                 element,
                 element_type,
                 ..
-            } => (root.place(), *element, *element_type, segment.place_step(), false),
+            } => (
+                root.place(),
+                *element,
+                *element_type,
+                segment.place_step(),
+                false,
+            ),
             CheckedExpression::RangeOf {
                 source,
                 element,

@@ -26,16 +26,16 @@
 pub(crate) mod basis;
 #[cfg(test)]
 pub(crate) mod census;
+mod held;
 pub(crate) mod instances;
 pub(crate) mod join;
 pub(crate) mod literal;
+mod points;
 pub(crate) mod problem;
 #[cfg(test)]
 pub(crate) mod recording;
 pub(crate) mod search;
 pub(crate) mod shortcut;
-mod held;
-mod points;
 pub(crate) mod theory;
 
 #[cfg(test)]
@@ -44,8 +44,9 @@ mod tests;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use super::sources::operations::{constant_domain_value, constant_operand};
+use super::number::Num;
 use super::relation::{DomainAtom, RangeClause, Read, ReadCheck, Relation, Sum, Written, compare};
+use super::sources::operations::{constant_domain_value, constant_operand};
 use super::state::fact_chain::FactChain;
 use super::state::facts::{ClauseRoots, Fact, Instance};
 use super::state::loops::CountedLoop;
@@ -55,7 +56,6 @@ use crate::ir::IrBlockId;
 use basis::{Asked, Basis};
 use instances::{ATOMS, Ceiling, Clause, Reads};
 use literal::{Lin, Literal};
-use super::number::Num;
 use problem::{AtomKey, Former, Forming};
 use search::{Problem, Work};
 pub(crate) use shortcut::Shortcuts;
@@ -108,12 +108,19 @@ fn take_facts(state: &mut State<'_>, point: Point) -> Result<(), StateFailure> {
 
 /// The problem every obligation at `point` starts as, and the state's facts
 /// there.
-fn at_point<'s, 'f>(state: &'s mut State<'f>, point: Point) -> Result<(Former<'s, 'f>, FactChain), StateFailure> {
+fn at_point<'s, 'f>(
+    state: &'s mut State<'f>,
+    point: Point,
+) -> Result<(Former<'s, 'f>, FactChain), StateFailure> {
     take_facts(state, point)?;
     let facts = state.judged.facts.clone();
     let formed = match &state.judged.formed {
         Some(formed) => formed.as_ref().clone(),
-        None => return Err(StateFailure("the facts at a point are not formed".to_owned())),
+        None => {
+            return Err(StateFailure(
+                "the facts at a point are not formed".to_owned(),
+            ));
+        }
     };
     Ok((formed.over(state).1, facts))
 }
@@ -125,7 +132,9 @@ pub(crate) enum Outcome {
     Refuted,
     /// Neither derived: the joins whose choice is undecided once the
     /// problem's own literals have settled, newest first.
-    Open { undecided: Vec<IrBlockId> },
+    Open {
+        undecided: Vec<IrBlockId>,
+    },
     OverCeiling(Ceiling),
 }
 
@@ -142,7 +151,11 @@ pub(crate) struct Judgment {
 
 /// Derives `goal` at `point` [DER-1], the shortcut tried first.
 #[cfg(test)]
-pub(crate) fn judge(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Judgment, StateFailure> {
+pub(crate) fn judge(
+    state: &mut State<'_>,
+    point: Point,
+    goal: &Relation<ValueId>,
+) -> Result<Judgment, StateFailure> {
     judge_with(state, point, &[], goal, Shortcuts::On)
 }
 
@@ -176,7 +189,15 @@ pub(crate) fn try_judge_in(
     goal: &Relation<ValueId>,
     shortcuts: Shortcuts,
 ) -> Result<Option<Judgment>, StateFailure> {
-    let Some((outcome, mut work)) = decide_with(state, point, iterations, extra, Some(Posed::Relation(goal)), shortcuts)? else {
+    let Some((outcome, mut work)) = decide_with(
+        state,
+        point,
+        iterations,
+        extra,
+        Some(Posed::Relation(goal)),
+        shortcuts,
+    )?
+    else {
         return Ok(None);
     };
     let residual = match (&outcome, goal) {
@@ -184,8 +205,14 @@ pub(crate) fn try_judge_in(
         (_, Relation::And(parts)) if parts.len() > 1 => {
             let mut left = Vec::new();
             for part in parts {
-                let Some((part_outcome, more)) =
-                    decide_with(state, point, iterations, extra, Some(Posed::Relation(part)), shortcuts)?
+                let Some((part_outcome, more)) = decide_with(
+                    state,
+                    point,
+                    iterations,
+                    extra,
+                    Some(Posed::Relation(part)),
+                    shortcuts,
+                )?
                 else {
                     return Ok(None);
                 };
@@ -198,7 +225,11 @@ pub(crate) fn try_judge_in(
         }
         _ => vec![goal.clone()],
     };
-    Ok(Some(Judgment { outcome, residual, work }))
+    Ok(Some(Judgment {
+        outcome,
+        residual,
+        work,
+    }))
 }
 
 /// What a problem is formed to derive. A clause is checked at arbitrary
@@ -244,32 +275,55 @@ pub(crate) fn decide_goal_in(
     if let Posed::Clause(clause, at, roots) = goal {
         for endpoint in &clause.endpoints {
             for check in &endpoint.checks {
-                let atom = Posed::Endpoint { clause, at, roots, scope: endpoint.scope, check };
-                let Some((outcome, more)) = decide_with(state, point, iterations, extra, Some(atom), shortcuts)? else {
+                let atom = Posed::Endpoint {
+                    clause,
+                    at,
+                    roots,
+                    scope: endpoint.scope,
+                    check,
+                };
+                let Some((outcome, more)) =
+                    decide_with(state, point, iterations, extra, Some(atom), shortcuts)?
+                else {
                     return Ok(None);
                 };
                 work = add(work, more);
                 if outcome != Outcome::Proved {
-                    return Ok(Some(RangeJudgment { outcome, endpoint: Some(check.spelling.clone()), work }));
+                    return Ok(Some(RangeJudgment {
+                        outcome,
+                        endpoint: Some(check.spelling.clone()),
+                        work,
+                    }));
                 }
             }
         }
         // A clause of ranges alone owes nothing more.
         if clause.conclusions.is_empty() {
-            return Ok(Some(RangeJudgment { outcome: Outcome::Proved, endpoint: None, work }));
+            return Ok(Some(RangeJudgment {
+                outcome: Outcome::Proved,
+                endpoint: None,
+                work,
+            }));
         }
     }
-    Ok(decide_with(state, point, iterations, extra, Some(goal), shortcuts)?.map(|(outcome, more)| RangeJudgment {
-        outcome,
-        endpoint: None,
-        work: add(work, more),
-    }))
+    Ok(
+        decide_with(state, point, iterations, extra, Some(goal), shortcuts)?.map(
+            |(outcome, more)| RangeJudgment {
+                outcome,
+                endpoint: None,
+                work: add(work, more),
+            },
+        ),
+    )
 }
 
 /// Whether the state at `point` is contradictory to the derivation: its
 /// problem with no obligation is refuted [DER-1]. One state is asked once.
 /// One whose problem is over a ceiling is not [DER-2].
-pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool, Work), StateFailure> {
+pub(crate) fn contradictory(
+    state: &mut State<'_>,
+    point: Point,
+) -> Result<(bool, Work), StateFailure> {
     take_facts(state, point)?;
     if let Some(contradictory) = state.judged.contradictory {
         return Ok((contradictory, Work::default()));
@@ -284,19 +338,31 @@ pub(crate) fn contradictory(state: &mut State<'_>, point: Point) -> Result<(bool
 }
 
 /// [`contradictory`] with the facts `extra` beside those that hold there.
-pub(crate) fn contradictory_with(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<bool, StateFailure> {
+pub(crate) fn contradictory_with(
+    state: &mut State<'_>,
+    point: Point,
+    extra: &[Fact],
+) -> Result<bool, StateFailure> {
     Ok(expressed_contradiction(state, point, extra)?.unwrap_or_default())
 }
 
 /// [`contradictory_with`]; `None` where the problem cannot express a fact, so
 /// that the state may be contradictory without its being found.
-pub(crate) fn expressed_contradiction(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<Option<bool>, StateFailure> {
+pub(crate) fn expressed_contradiction(
+    state: &mut State<'_>,
+    point: Point,
+    extra: &[Fact],
+) -> Result<Option<bool>, StateFailure> {
     Ok(contradictory_from(state, point, extra)?.map(|(contradictory, _)| contradictory))
 }
 
 /// Whether the state's facts at `point` and `extra` are contradictory; `None`
 /// where the problem cannot express one of them.
-fn contradictory_from(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Result<Option<(bool, Work)>, StateFailure> {
+fn contradictory_from(
+    state: &mut State<'_>,
+    point: Point,
+    extra: &[Fact],
+) -> Result<Option<(bool, Work)>, StateFailure> {
     match form(state, point, None, extra, None)? {
         None => Ok(None),
         Some(Formed::Over(_)) => Ok(Some((false, Work::default()))),
@@ -311,10 +377,16 @@ fn contradictory_from(state: &mut State<'_>, point: Point, extra: &[Fact]) -> Re
 /// The problem of the negation of `goal` at `point`, as the derivation
 /// decides it.
 #[cfg(test)]
-pub(crate) fn negated_problem(state: &mut State<'_>, point: Point, goal: &Relation<ValueId>) -> Result<Problem, StateFailure> {
+pub(crate) fn negated_problem(
+    state: &mut State<'_>,
+    point: Point,
+    goal: &Relation<ValueId>,
+) -> Result<Problem, StateFailure> {
     match form(state, point, None, &[], Some(Posed::Relation(goal)))? {
         Some(Formed::Problems(problems)) => Ok(problems.negation),
-        _ => Err(StateFailure("the goal has no problem within the ceilings".to_owned())),
+        _ => Err(StateFailure(
+            "the goal has no problem within the ceilings".to_owned(),
+        )),
     }
 }
 
@@ -380,7 +452,13 @@ fn form(
             Some(clause) => Closing::Instance(clause, Vec::new()),
             None => return Ok(None),
         },
-        Some(Posed::Endpoint { clause, at, roots, scope, check }) => match former.read_goal(Some((clause, scope)), at, roots, check)? {
+        Some(Posed::Endpoint {
+            clause,
+            at,
+            roots,
+            scope,
+            check,
+        }) => match former.read_goal(Some((clause, scope)), at, roots, check)? {
             Some(clause) => Closing::Clause(clause),
             None => return Ok(None),
         },
@@ -410,17 +488,26 @@ impl Closing<'_> {
     /// `former`: a combination one side names is no atom of the other's
     /// problem [DER-1, DER-2]. `None` for a goal over a range clause, and for
     /// none.
-    fn side(&self, former: &mut Former<'_, '_>, holds: bool) -> Result<Option<Vec<Vec<Literal>>>, StateFailure> {
+    fn side(
+        &self,
+        former: &mut Former<'_, '_>,
+        holds: bool,
+    ) -> Result<Option<Vec<Vec<Literal>>>, StateFailure> {
         Ok(match self {
             Closing::Relation(goal) => Some(vec![former.literals(goal, holds)?]),
-            Closing::Sides((fails, held)) => Some(former.one_way(if holds { held } else { fails }.clone())?),
+            Closing::Sides((fails, held)) => {
+                Some(former.one_way(if holds { held } else { fails }.clone())?)
+            }
             Closing::Alone | Closing::Instance(..) | Closing::Clause(_) => None,
         })
     }
 }
 
 /// An obligation whose problem with the goal's negation is over `ceiling`.
-#[cfg_attr(not(test), expect(unused_variables, reason = "only the test counts read the problem"))]
+#[cfg_attr(
+    not(test),
+    expect(unused_variables, reason = "only the test counts read the problem")
+)]
 fn formed_over(negation: &Problem, ceiling: Ceiling) -> Formed {
     #[cfg(test)]
     census::problem(true, negation.size());
@@ -435,7 +522,10 @@ fn close(mut former: Former<'_, '_>, closing: Closing<'_>) -> Result<Option<Form
     let Some((clauses, instances)) = former.range_clauses()? else {
         return Ok(None);
     };
-    if !clauses.is_empty() || !instances.is_empty() || matches!(closing, Closing::Instance(..) | Closing::Clause(_)) {
+    if !clauses.is_empty()
+        || !instances.is_empty()
+        || matches!(closing, Closing::Instance(..) | Closing::Clause(_))
+    {
         return close_ranged(former, closing, &clauses, &instances);
     }
     former.open_values()?;
@@ -466,7 +556,8 @@ fn close(mut former: Former<'_, '_>, closing: Closing<'_>) -> Result<Option<Form
             former.open_with(&held)?;
             former.hold(held, true);
             // One over a ceiling refutes nothing.
-            let over = former.over_atoms || former.over_instances || former.problem.size() > most_atoms;
+            let over =
+                former.over_atoms || former.over_instances || former.problem.size() > most_atoms;
             (!over).then_some(former.problem)
         }
         None => None,
@@ -497,7 +588,9 @@ fn close_ranged(
     let own = closing.side(&mut negation, false)?;
     hold_written(&mut negation, instances)?;
     let fails = match &closing {
-        Closing::Alone | Closing::Relation(_) | Closing::Sides(_) => own.unwrap_or_else(|| vec![Vec::new()]),
+        Closing::Alone | Closing::Relation(_) | Closing::Sides(_) => {
+            own.unwrap_or_else(|| vec![Vec::new()])
+        }
         // Each alternative names a conclusion's guards and its negation.
         // This includes an argument's own read condition [REL-4].
         Closing::Instance(clause, tuple) => negation.instance_fails(clause, tuple)?,
@@ -506,7 +599,8 @@ fn close_ranged(
             // guards and definedness hold and a conclusion fails [REL-4].
             let mut tuple = Vec::with_capacity(clause.ranges.len());
             for position in 0..clause.ranges.len() {
-                let position = u32::try_from(position).map_err(|_| StateFailure("too many bound variables".to_owned()))?;
+                let position = u32::try_from(position)
+                    .map_err(|_| StateFailure("too many bound variables".to_owned()))?;
                 let binder = negation.state.binder(position)?;
                 tuple.push(negation.lin(AtomKey::Value(binder))?);
             }
@@ -521,9 +615,9 @@ fn close_ranged(
         Closing::Alone | Closing::Clause(_) => Vec::new(),
     };
     let negated = negation.one_way(fails)?;
-    negation.open_families(&compared)?;
+    negation.open_values()?;
     negation.hold(negated.clone(), true);
-    let ceiling = negation.ceiling(clauses, most_atoms)?;
+    let ceiling = negation.ceiling(clauses, most_atoms, &compared)?;
     if negation.over_atoms {
         return Ok(Some(formed_over(&negation.problem, Ceiling::Atoms)));
     }
@@ -533,7 +627,11 @@ fn close_ranged(
     negation.bypasses()?;
     let negation = negation.problem;
     if matches!(closing, Closing::Alone) {
-        return Ok(Some(Formed::Problems(Box::new(Problems { negation, affirmed: None, negated }))));
+        return Ok(Some(Formed::Problems(Box::new(Problems {
+            negation,
+            affirmed: None,
+            negated,
+        }))));
     }
     let mut former = formed.over(state).1;
     let held = closing.side(&mut former, true)?;
@@ -542,20 +640,20 @@ fn close_ranged(
         (Closing::Instance(clause, tuple), _) => former.instance_fails(clause, tuple)?,
         (_, held) => held.clone().unwrap_or_default(),
     };
-    former.open_families(&compared)?;
+    former.open_values()?;
     let ceiling = match closing {
         Closing::Alone => None,
         Closing::Relation(_) | Closing::Sides(_) => {
             former.hold(held.unwrap_or_default(), true);
-            former.ceiling(clauses, most_atoms)?
+            former.ceiling(clauses, most_atoms, &compared)?
         }
         Closing::Instance(clause, tuple) => {
             hold_written(&mut former, &[(clause, tuple)])?;
-            former.ceiling(clauses, most_atoms)?
+            former.ceiling(clauses, most_atoms, &compared)?
         }
         Closing::Clause(clause) => {
             let clauses = clauses.iter().cloned().chain([clause]).collect::<Vec<_>>();
-            former.ceiling(&clauses, most_atoms)?
+            former.ceiling(&clauses, most_atoms, &compared)?
         }
     };
     // One over a ceiling refutes nothing.
@@ -575,11 +673,17 @@ fn close_ranged(
 /// Adds the instances the facts state at written values [PRF-2]. Definitions
 /// are opened first, so an instance reuses a read they name, one reached
 /// through a join included.
-fn hold_written(former: &mut Former<'_, '_>, instances: &[(Clause, Vec<Lin>)]) -> Result<(), StateFailure> {
+fn hold_written(
+    former: &mut Former<'_, '_>,
+    instances: &[(Clause, Vec<Lin>)],
+) -> Result<(), StateFailure> {
     former.open_values()?;
     for (clause, tuple) in instances {
         let rules = former.instance(clause, tuple)?;
-        former.problem.rules.extend(rules.into_iter().map(|(_, rule)| rule));
+        former
+            .problem
+            .rules
+            .extend(rules.into_iter().map(|(_, rule)| rule));
     }
     Ok(())
 }
@@ -606,14 +710,26 @@ fn decide_with(
     // where no tuple of its ranges meets its guards: each other tuple's
     // problem names every conclusion [DER-2].
     if let Some(Posed::Clause(clause, at, roots)) = goal
-        && (clause.conclusions.len() > ATOMS || clause.conclusions.iter().any(Relation::names_unlisted))
+        && (clause.conclusions.len() > ATOMS
+            || clause.conclusions.iter().any(Relation::names_unlisted))
     {
         let empty = RangeClause {
-            conclusions: vec![compare(&Sum::constant(Num::ONE), Written::LessEqual, &Sum::constant(Num::from(0)))],
+            conclusions: vec![compare(
+                &Sum::constant(Num::ONE),
+                Written::LessEqual,
+                &Sum::constant(Num::from(0)),
+            )],
             conclusion_reads: vec![Vec::new()],
             ..clause.clone()
         };
-        let empty = decide_with(state, point, iterations, extra, Some(Posed::Clause(&empty, at, roots)), shortcuts)?;
+        let empty = decide_with(
+            state,
+            point,
+            iterations,
+            extra,
+            Some(Posed::Clause(&empty, at, roots)),
+            shortcuts,
+        )?;
         return Ok(empty.map(|(outcome, work)| match outcome {
             Outcome::Proved => (outcome, work),
             _ => {
@@ -720,22 +836,22 @@ pub(crate) fn meeting(
     meeting_with(state, point, iterations, reached, &[], condition)
 }
 
-/// Whether two steps surely meet where `condition` holds, as [`meeting`]
-/// answers `Refuted`, asked first of the part of the problem connected to the
-/// condition: where that part does not derive the condition the answer is no,
-/// though the whole problem might. So a condition most problems leave open
-/// costs no search of the facts that do not name its operands.
+/// Whether steps of two adjacent statements surely meet at `point` where
+/// `condition` holds, as [`meeting`] answers `Refuted`, asked first of the
+/// part of the problem connected to the condition: where that part does not
+/// derive the condition the answer is no, though the whole problem might. So a
+/// condition most problems leave open costs no search of the facts that do not
+/// name its operands.
 pub(crate) fn surely_meeting(
     state: &mut State<'_>,
     point: Point,
-    iterations: Option<&CountedLoop>,
-    reached: &[(u8, Point)],
     condition: &(Condition, (u8, u8)),
 ) -> Result<bool, StateFailure> {
-    let (point, mut former) = meeting_former(state, point, iterations, reached, &[])?;
+    let (point, mut former) = meeting_former(state, point, None, &[], &[])?;
     let (all, failing) = meeting_sides(&mut former, condition)?;
-    let formed = close(former, Closing::Sides((all, failing.clone())))?
-        .ok_or_else(|| StateFailure("a permission problem has an unsupported range clause".to_owned()))?;
+    let formed = close(former, Closing::Sides((all, failing.clone())))?.ok_or_else(|| {
+        StateFailure("a permission problem has an unsupported range clause".to_owned())
+    })?;
     let Formed::Problems(problems) = &formed else {
         return Ok(false);
     };
@@ -753,7 +869,10 @@ pub(crate) fn surely_meeting(
 
 /// The iterations' range and distinctness [PAR-2]: each iteration's binder
 /// within the loop's range, and the two binders different.
-fn hold_iterations(former: &mut Former<'_, '_>, iterations: &CountedLoop) -> Result<(), StateFailure> {
+fn hold_iterations(
+    former: &mut Former<'_, '_>,
+    iterations: &CountedLoop,
+) -> Result<(), StateFailure> {
     let lower = former.lin(AtomKey::Value(iterations.lower))?;
     let upper = former.lin(AtomKey::Value(iterations.upper))?;
     let mut binders = Vec::with_capacity(2);
@@ -761,7 +880,10 @@ fn hold_iterations(former: &mut Former<'_, '_>, iterations: &CountedLoop) -> Res
         former.set_copy(copy);
         let binder = former.lin(AtomKey::Value(iterations.counter))?;
         former.hold(
-            vec![vec![Literal::at_most(&lower, &binder), Literal::below(&binder, &upper)]],
+            vec![vec![
+                Literal::at_most(&lower, &binder),
+                Literal::below(&binder, &upper),
+            ]],
             true,
         );
         binders.push(binder);
@@ -789,12 +911,18 @@ fn meeting_former<'s, 'f>(
     extra: &[Fact],
 ) -> Result<(Point, Former<'s, 'f>), StateFailure> {
     let (point, mut former) = match iterations {
-        Some(iterations) => (iterations.entry, Former::over_iterations(state, iterations.clone())),
+        Some(iterations) => (
+            iterations.entry,
+            Former::over_iterations(state, iterations.clone()),
+        ),
         None => (point, Former::new(state, point)),
     };
     let facts = former.state.facts_at(point)?;
     former.domain_state(point, &facts);
-    for fact in facts.iter().chain(extra.iter().filter(|fact| !facts.contains(fact))) {
+    for fact in facts
+        .iter()
+        .chain(extra.iter().filter(|fact| !facts.contains(fact)))
+    {
         former.fact(fact)?;
     }
     // Each access's own iteration's facts, named in that iteration.
@@ -817,7 +945,10 @@ fn meeting_former<'s, 'f>(
 }
 
 /// The alternatives where the condition holds, and where it fails.
-fn meeting_sides(former: &mut Former<'_, '_>, (condition, copies): &(Condition, (u8, u8))) -> Result<Sides, StateFailure> {
+fn meeting_sides(
+    former: &mut Former<'_, '_>,
+    (condition, copies): &(Condition, (u8, u8)),
+) -> Result<Sides, StateFailure> {
     Ok((
         former.condition(*copies, condition, true)?,
         former.condition(*copies, condition, false)?,
@@ -837,8 +968,9 @@ pub(crate) fn meeting_with(
     let (point, mut former) = meeting_former(state, point, iterations, reached, extra)?;
     let (all, failing) = meeting_sides(&mut former, condition)?;
     let goal = || format!("the meeting of {condition:?} at {point:?}");
-    let problem = close(former, Closing::Sides((all, failing)))?
-        .ok_or_else(|| StateFailure("a permission problem has an unsupported range clause".to_owned()))?;
+    let problem = close(former, Closing::Sides((all, failing)))?.ok_or_else(|| {
+        StateFailure("a permission problem has an unsupported range clause".to_owned())
+    })?;
     decide_formed(problem, true, goal)
 }
 
@@ -871,23 +1003,26 @@ pub(crate) fn meeting_basis(
 }
 
 /// Whether the facts two accesses are judged with are contradictory, so that
-/// no two iterations of `iterations` make both [PAR-1, DER-1]: with the facts
+/// the members cannot make both [PAR-1, DER-1]: with the facts
 /// of `steps` as [`meeting_with`] forms them, and with none by the basis as
 /// [`meeting_basis`] asks it. Facts over a ceiling, which is given beside the
 /// answer, or with a range clause no problem expresses, are not [DER-2].
 pub(crate) fn never_together(
     state: &mut State<'_>,
-    iterations: &CountedLoop,
+    point: Point,
+    iterations: Option<&CountedLoop>,
     reached: &[(u8, Point)],
     steps: Option<&[Fact]>,
 ) -> Result<(bool, Option<Ceiling>), StateFailure> {
-    let (_, mut former) = meeting_former(state, iterations.entry, Some(iterations), reached, steps.unwrap_or_default())?;
+    let (_, mut former) =
+        meeting_former(state, point, iterations, reached, steps.unwrap_or_default())?;
     if steps.is_none() {
         former.ranges()?;
         let theory = Theory {
             atoms: &former.problem.atoms,
         };
-        let contradiction = theory.contradiction(&units(&former.problem), &mut TheoryWork::default());
+        let contradiction =
+            theory.contradiction(&units(&former.problem), &mut TheoryWork::default());
         return Ok((contradiction.is_some(), None));
     }
     Ok(match close(former, Closing::Alone)? {
@@ -987,7 +1122,11 @@ pub(crate) fn constant_with(
     let mut former = Former::new(state, point).with_no_truths();
     let form = former.lin(AtomKey::Value(value))?;
     let mut owners = Vec::new();
-    for (number, fact) in facts.iter().enumerate().filter(|(number, _)| !out.contains(*number)) {
+    for (number, fact) in facts
+        .iter()
+        .enumerate()
+        .filter(|(number, _)| !out.contains(*number))
+    {
         former.fact(fact)?;
         owners.resize(former.problem.given.len(), Some(number));
     }
@@ -997,8 +1136,14 @@ pub(crate) fn constant_with(
         unit.tags = owner.map(Tags::single).unwrap_or_default();
     }
     let at = |bound: &Num| Lin::constant(bound.clone());
-    units.push(Unit::given(Literal::at_most(&at(&Num::from(range.0)), &form)));
-    units.push(Unit::given(Literal::at_most(&form, &at(&Num::from(range.1)))));
+    units.push(Unit::given(Literal::at_most(
+        &at(&Num::from(range.0)),
+        &form,
+    )));
+    units.push(Unit::given(Literal::at_most(
+        &form,
+        &at(&Num::from(range.1)),
+    )));
     let theory = Theory {
         atoms: &former.problem.atoms,
     };
@@ -1019,7 +1164,9 @@ pub(crate) fn constant_with(
         let mut set = units.clone();
         set.push(Unit::given(past));
         let Some(side) = theory.contradiction(&set, &mut work) else {
-            return Err(StateFailure("a value past its interval is not refuted".to_owned()));
+            return Err(StateFailure(
+                "a value past its interval is not refuted".to_owned(),
+            ));
         };
         rests.union(&side);
     }
@@ -1030,7 +1177,10 @@ pub(crate) fn constant_with(
 /// step with no case tried [OP-18], over the problem an interval is read
 /// from, with the theory step's work: where they are, no interval is read
 /// and an operation row publishes nothing [OP-17].
-pub(crate) fn contradictory_with_no_case(state: &mut State<'_>, point: Point) -> Result<(bool, TheoryWork), StateFailure> {
+pub(crate) fn contradictory_with_no_case(
+    state: &mut State<'_>,
+    point: Point,
+) -> Result<(bool, TheoryWork), StateFailure> {
     let mut former = at_point(state, point)?.0.with_no_truths();
     former.open()?;
     let units = units(&former.problem);
@@ -1045,7 +1195,11 @@ pub(crate) fn contradictory_with_no_case(state: &mut State<'_>, point: Point) ->
 /// Whether the basis at `point` decides `relation` [DER-3], or with no
 /// relation, whether it finds the state contradictory.
 #[cfg(test)]
-pub(crate) fn basis(state: &mut State<'_>, point: Point, relation: Option<&Relation<ValueId>>) -> Result<bool, StateFailure> {
+pub(crate) fn basis(
+    state: &mut State<'_>,
+    point: Point,
+    relation: Option<&Relation<ValueId>>,
+) -> Result<bool, StateFailure> {
     let facts = state.facts_at(point)?;
     Ok(basis_with(state, point, &facts, relation)?.0)
 }
@@ -1061,7 +1215,9 @@ pub(crate) fn basis_with<'x>(
 ) -> Result<(bool, TheoryWork), StateFailure> {
     let facts = facts.into_iter().collect::<Vec<_>>();
     let asked = relation.map(Asked::Relation);
-    let (mut basis, ids) = Basis::new(state, point, &facts, asked.as_slice(), &mut |_, _, _| Ok(None))?;
+    let (mut basis, ids) = Basis::new(state, point, &facts, asked.as_slice(), &mut |_, _, _| {
+        Ok(None)
+    })?;
     let decided = match ids.as_slice() {
         [id] => basis.decides(*id),
         _ => basis.contradictory(),

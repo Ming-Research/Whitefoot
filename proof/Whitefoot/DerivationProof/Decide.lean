@@ -875,7 +875,7 @@ theorem complete_grows (p : Problem) (u : Use) : Grows (St.init p u).1 (complete
   rcases h4 : instRound schemas (openAll p st2b)
     ((openAll p st2b).reads.filter
       (fun r => (implAtoms ((inst1 ++ below1).map (·.2))).contains r.atom))
-    (implLits ((inst1 ++ below1).map (·.2)))
+    (openAll p st2b).allLits
     with ⟨st4, inst2⟩
   have g4 : Grows st0 st4 := instRound_grows_eq h4 g3
   try dsimp only

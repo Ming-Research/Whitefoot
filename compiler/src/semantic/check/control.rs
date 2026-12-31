@@ -252,9 +252,7 @@ impl<'unit> Checker<'_, 'unit> {
                 };
                 Ok(Checker::continuing_statement(statement, value.effects))
             }
-            Production::InvariantStmt => {
-                self.check_local_invariant(context, node, bindings)
-            }
+            Production::InvariantStmt => self.check_local_invariant(context, node, bindings),
             // [FN-1, GRAM-4] a `return` writes exactly as many expressions as
             // the enclosing declaration writes results, and expression i
             // produces result ordinal i. A count mismatch is the ordinary
@@ -543,7 +541,9 @@ impl<'unit> Checker<'_, 'unit> {
             .declarations
             .declaration_at(node, DeclarationRole::Let)?;
         let declaration_id = declaration.id();
-        let binding = self.body.declare_binding(declaration.spelling().to_owned())?;
+        let binding = self
+            .body
+            .declare_binding(declaration.spelling().to_owned())?;
 
         // [GIVE-1] a value initializer is a `match` or an `if`. Both derive the
         // binder from their delivery set and share every judgment below, so

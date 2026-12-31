@@ -1,3 +1,4 @@
+import Whitefoot.ReadProgram.ParallelLaws
 import Whitefoot.ReadProgram.Parallel
 import Whitefoot.SafetyProof.MemberActions
 import Fixtures.SharedOffsets
@@ -106,9 +107,9 @@ private def summary (src : SourceProgram) : List String × List (SPos × Nat × 
 #guard summary spare == ([reprStr ReadRecords.Form.unreadClause], [], 0, [])
 #guard summary localFact == ([reprStr ReadRecords.Form.unreadClause], [([1], 1, .certified)], 0, [some 1])
 
-example {src : Source} (laws : PartLaws) (s : src.structs = []) (e : src.enums = []) (l : src.linked = []) :
+example {src : Source} (s : src.structs = []) (e : src.enums = []) (l : src.linked = []) :
     StateLaws (siteStateSetting src) :=
-  laws.site (siteInput_lawful s e l)
+  siteStateLaws (siteInput_lawful s e l)
 
 
 private def byValue := bundle

@@ -10,8 +10,13 @@ pub(crate) struct DescriptionPosition {
     pub(crate) module: Option<String>,
     pub(crate) logical_path: String,
     pub(crate) display_path: String,
+    pub(crate) duplicate_bundle_input: Option<usize>,
     pub(crate) line: usize,
     pub(crate) column: usize,
+}
+
+pub(crate) fn source_basename(path: &str) -> Option<&str> {
+    std::path::Path::new(path).file_name()?.to_str()
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -53,9 +58,9 @@ fn source_input<'a, 'input>(
     inputs.iter().find(|input| {
         input.logical_path() == logical_path
             && match modules {
-                Some(modules) => modules.get(input.module().index()).is_some_and(|record| {
-                    module == Some(record.qualified_name().as_str())
-                }),
+                Some(modules) => modules
+                    .get(input.module().index())
+                    .is_some_and(|record| module == Some(record.qualified_name().as_str())),
                 None => module.is_none() && input.module() == ModuleId::BUNDLE_ROOT,
             }
     })
@@ -89,6 +94,32 @@ impl SourceDescription {
 
     pub(crate) fn append(&mut self, other: &Self) {
         self.parts.extend_from_slice(&other.parts);
+    }
+
+    /// Renders an embedded wait report independently of the checkout path.
+    pub(crate) fn runtime_wait_text(&self) -> String {
+        use fmt::Write;
+
+        let mut output = String::new();
+        for part in &self.parts {
+            match part {
+                DescriptionPart::Literal(text) => output.push_str(text),
+                DescriptionPart::Position(position) => {
+                    if let Some(module) = &position.module {
+                        let _ = write!(output, "{module}/{}", position.logical_path);
+                    } else {
+                        let name = source_basename(&position.display_path)
+                            .unwrap_or(&position.logical_path);
+                        output.push_str(name);
+                        if let Some(input) = position.duplicate_bundle_input {
+                            let _ = write!(output, " [input {input}]");
+                        }
+                    }
+                    let _ = write!(output, ":{}:{}", position.line, position.column);
+                }
+            }
+        }
+        output
     }
 
     /// Presentation ordering and deduplication use logical source identity,
@@ -157,6 +188,7 @@ mod tests {
                 module,
                 logical_path: logical.to_owned(),
                 display_path: display.to_owned(),
+                duplicate_bundle_input: None,
                 line,
                 column: 3,
             })
@@ -177,13 +209,7 @@ mod tests {
         );
         assert_ne!(
             site("old/main.wf", 2).identity(),
-            position(
-                Some("pkg::other".to_owned()),
-                "main.wf",
-                "old/main.wf",
-                2,
-            )
-            .identity()
+            position(Some("pkg::other".to_owned()), "main.wf", "old/main.wf", 2,).identity()
         );
 
         let mut description = SourceDescription::literal("old/main.wf mentioned literally; site ");
@@ -210,6 +236,7 @@ mod tests {
             module: Some(modules[1].qualified_name()),
             logical_path: "main.wf".to_owned(),
             display_path: "old/worker.wf".to_owned(),
+            duplicate_bundle_input: None,
             line: 2,
             column: 3,
         });
@@ -233,5 +260,29 @@ mod tests {
         ];
         assert_eq!(description.rebind(&inputs, Some(&modules)), Some(()));
         assert_eq!(description.to_string(), "moved/worker.wf:2:3");
+        assert_eq!(description.runtime_wait_text(), "pkg::worker/main.wf:2:3");
+    }
+
+    #[test]
+    fn runtime_wait_text_uses_real_bundle_filenames_and_duplicate_ordinals() {
+        let position = |display: &str, duplicate_bundle_input| {
+            SourceDescription::position(DescriptionPosition {
+                module: None,
+                logical_path: "input0.wf".to_owned(),
+                display_path: display.to_owned(),
+                duplicate_bundle_input,
+                line: 25,
+                column: 3,
+            })
+        };
+        let first = position("checkout/a/report.wf", None);
+        let moved = position("checkout/b/report.wf", None);
+        assert_eq!(first.runtime_wait_text(), "report.wf:25:3");
+        assert_eq!(first.runtime_wait_text(), moved.runtime_wait_text());
+        assert_ne!(first.to_string(), moved.to_string());
+        assert_eq!(
+            position("checkout/a/report.wf", Some(2)).runtime_wait_text(),
+            "report.wf [input 2]:25:3"
+        );
     }
 }

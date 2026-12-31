@@ -80,7 +80,7 @@ def flags : St := stateAtEntry stSetting (sig [("a", .bool, false), ("b", .bool,
 
 /-- `let q = p;`, and `q == p` as the goal. A goal needs the converse of what a
 fact does, that values whose compared integers agree are equal: the law
-`equal_values` of `StateLaws`, which the derivation does not use yet (#2084). -/
+`equal_values` of `StateLaws`, which the derivation does not use yet (#2305). -/
 def copied : St := (stateAtEntry stSetting (sig [("p", .pair, false), ("r", .pair, false)])).applyAll
   [.read "v" "p" [], .declare "q" "q" "v" "q0"]
 #guard limit copied (.rel (eq (n "q") (n "p")))
@@ -239,6 +239,44 @@ def both : State cfg :=
 #guard derived both (.rel (.isV (n "a") false "True"))
 #guard derived both (.rel (.isV (n "b") false "True"))
 #guard !derived both (.rel (.isV (n "b") false "False"))
+
+/-- Two exits passed the comparison x < 5, the third assigned y < 9.
+Only one input is feasible, but all three supply a version of b. -/
+private def conditionalTruth (reverse : Bool) (input : Nat) : Bool :=
+  let fork := base [.rel (le (n "x") (lit 3))]
+  let namesX := fun (f : Fact) => f.source == .type && f.stated.names.contains "x5"
+  let fork := { fork with facts := fork.facts.filter (!namesX ·),
+                          nodes := fork.nodes.filter (·.name != "x5") }
+  let inputs := (if reverse then [1, 0, 2] else [0, 1, 2]).map fun i =>
+    let st := if i == 2 then fork else fork.applyAll [.row "x5" "<" ["vx", "five"] T.bool]
+    let st := st.applyAll [.declare "b" "b" (if i == 2 then "y9" else "x5") s!"b{i}"]
+    if i == input then st else st.addFact s!"out{i}" [] (.rel (lt (n "five") (n "five"))) .branch
+  let live := joinInputs inputs
+  let st := joinVersions "pick" inputs [("b", "b0")] (joinBase "pick" fork inputs live live (inputs.headD fork))
+  let st := st.applyAll [.read "vb" "b" []]
+  let goal := Stated.rel (.isV (n "vb") false "True")
+  let E := ObligationProblem.envOf st [] [] st.facts [] false goal
+  -- Checking only b on the bypass would miss an unconditional link on x5.
+  let guarded := (st.node? "x5").any fun node =>
+    let defs := ObligationProblem.orNone (ObligationProblem.truthTr E node)
+    (ObligationProblem.distinctTruths defs).length == 1 &&
+    match ObligationProblem.tagTr E node with
+    | .error _ => false
+    | .ok links =>
+      links.length == 2 && (st.facts.filter namesX).all fun fact =>
+        match ObligationProblem.condTr E fact.cond with
+        | .ok ls => !ls.isEmpty && links.any fun link => link.1 == ls
+        | .error _ => false
+  guarded && (st.facts.filter namesX).length == 2 && !E.valued [] "x5" && (st.node? "x5").any E.opens &&
+    limit st (.rel (.isV (n "b") false "False")) &&
+    (derived st (.rel (.isV (n "b") false "True")) == (input != 2))
+
+#guard conditionalTruth false 0
+#guard conditionalTruth false 1
+#guard conditionalTruth false 2
+#guard conditionalTruth true 0
+#guard conditionalTruth true 1
+#guard conditionalTruth true 2
 
 def not_ : State cfg :=
   (base [.rel (ge (n "x") (lit 6))]).applyAll [.row "v" "bnot" ["x5"] T.bool, .declare "b" "b" "v" "b0"]

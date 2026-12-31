@@ -1,7 +1,7 @@
 module
 
 import all Init.Data.String.Defs
-public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.DescribeProof.RootTypes.Backed
 
 /-!
 # The operands of an expression the reading types (part L8, #2182)

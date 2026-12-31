@@ -84,24 +84,33 @@ def show' {σ : StateSetting} (name : String) (st : State σ) (g : Stated) (hs :
 open KeptFactsTesting KeptFactsCornersTesting
 
 #eval IO.println <| show' "los" (TwoTargets.params .pair TwoTargets.los) (.rel (eq (lo (deref "r")) (lit 6)))
-#eval IO.println <| show' "wholeWrite" (Chains.wholeOnly.applyAll [.write "t" [.field "secret"] (.value "one") "t5"]) (Chosen.atMost (hi (n "t")) 8)
-#eval IO.println <| show' "whole0" (Chains.whole 0) (Chosen.atMost (hi (n "t")) 8)
-#eval IO.println <| show' "distinct" (Ranges.beside 1 (Ranges.base [Ranges.inside, Ranges.inverse])) Ranges.distinct
-#eval IO.println <| show' "distinct0" (Ranges.base [Ranges.inside, Ranges.inverse]) Ranges.distinct
-#eval IO.println <| show' "ifLo" (Ranges.secret 1 (Ranges.base [Ranges.ifLo 3])) (Ranges.ifLo 3)
-#eval IO.println <| show' "ifLoWritten" ((Ranges.base [Ranges.ifLo 3]).applyAll [.write "ws" [.index "vi", .field "lo"] (.value "one") "wsx"]) (Ranges.ifLo 3)
-#eval IO.println <| show' "rowOf0" (Ranges.rowOf 0) (Ranges.hU "t" 5)
-#eval IO.println <| show' "rowOf1" (Ranges.rowOf 1) (Ranges.hU "t" 5)
-#eval IO.println <| show' "owedInside" (Ranges.beside 1 (Ranges.base [Ranges.inside]))
-  (.range { name := "", binders := [{ var := "k", lo := lit 0, hi := len (n "ws") }], guards := [], concl := [.paired (Ranges.h (Ranges.h (n "k"))) (Ranges.h (Ranges.h (n "k")))] })
-#eval IO.println <| show' "rowSet" (Rows.set Rows.rowSet) (is (Rows.cell "a" "c") 6)
-#eval IO.println <| show' "written" Run.written (.rel (le (.index (n "xs") (.add (lit 2) (n "k"))) (lit 1)))
-#eval IO.println <| show' "ringRows" (Run.nestedRows Run.ringRows) (.rel (eq (Run.row "j" 3) (lit 5)))
-#eval IO.println <| show' "calls" Chains.calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
-
-#eval IO.println <| show' "201" (Ranges.thru 2 (Ranges.eitherI 5)) (Ranges.viaR 5)
-#eval IO.println <| show' "callsEvery" Chains.calls (Elements.every lo 5)
 #eval IO.println <| show' "whole1" (Chains.whole 1) (Chosen.atMost (hi (n "t")) 8)
+#eval IO.println <| show' "rowSet" (Rows.set Rows.rowSet) (is (Rows.cell "a" "c") 6)
+
+/-- What the derivation answers with the computed truth values among its items, and without. -/
+def both (name : String) {σ : StateSetting} (st : State σ) (g : Stated) : IO Unit := do
+  let us := ([g]).flatMap Stated.readUses
+  let (t, m) := st.valuesFor (us.map (·.root)) (ObligationProblem.entryVersion st) (some us)
+  match g.checkedValues σ m [] with
+  | some g' =>
+    match ObligationProblem.problemOf t (ObligationProblem.mappedTyped st t m us) [] false g' [] (ObligationProblem.mappedMade m us) with
+    | some p => IO.println s!"BOTH {name}: with {ObligationProblem.proves p} without {ObligationProblem.proves { p with truths := [] }}"
+    | none => IO.println s!"BOTH {name}: no problem"
+  | none => IO.println s!"BOTH {name}: no values"
+
+#eval both "calls at i" Chains.calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#eval both "calls every" Chains.calls (Elements.every lo 5)
+#eval both "callOnce every" Chains.callOnce (Elements.every lo 5)
+#eval both "201" (Ranges.thru 2 (Ranges.eitherI 5)) (Ranges.viaR 5)
+#eval both "whole0" (Chains.whole 0) (Chosen.atMost (hi (n "t")) 8)
+#eval both "whole1" (Chains.whole 1) (Chosen.atMost (hi (n "t")) 8)
+#eval both "whole2" (Chains.whole 2) (Chosen.atMost (hi (n "t")) 8)
+#eval both "ranged2" (Chains.ranged 2) (Elements.every hi 5)
+#eval both "ranged2 at i" (Chains.ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
+#eval both "distinct" (Ranges.beside 1 (Ranges.base [Ranges.inside, Ranges.inverse])) Ranges.distinct
+#eval both "ifLo" (Ranges.beside 1 (Ranges.base [Ranges.ifLo 3])) (Ranges.ifLo 3)
+#eval both "rowOf1" (Ranges.rowOf 1) (Ranges.hU "t" 5)
+#eval both "shifted" (Ranges.beside 1 (Ranges.base [Ranges.shifted])) Ranges.shifted
 
 /-- The clause `derivesWhereRead` asks of each conclusion, and what its parts answer. -/
 def whereShown (name : String) (st : St) (g : Stated) : IO Unit := do
@@ -122,16 +131,6 @@ def whereShown (name : String) (st : St) (g : Stated) : IO Unit := do
           IO.println (show' s!"{name} high" st (ObligationProblem.inScope c.binders gs (.cmp .lt i (.measure b "len"))))
         | _ => pure ()
       IO.println (show' s!"{name} asked" st (.range w))
-open Parameter in
-#eval whereShown "below2" (on (.arr u64) [four, upto 3]) (below2 3)
-open Parameter in
-#eval whereShown "guardRead" (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)] 5)
-
-#eval IO.println <| show' "one" Elements.one (Elements.every lo 5)
-#eval IO.println s!"one: {ObligationProblem.derivesStated Elements.one [] [] (Elements.every lo 5)} held {ObligationProblem.derivesHeld Elements.one [] (Elements.every lo 5)}"
-#eval whereShown "one" Elements.one (Elements.every lo 5)
 #eval whereShown "apart" (Forms.over true [Clauses.four (Forms.vs true), all "k" (len (Forms.vs true)) (le (Forms.at' true (n "k")) (lit 5))]) (Forms.apart 5)
-
-#eval IO.println s!"second case: accepts {secondCaseDecision.accepts} unread {secondCaseDecision.unreadableContracts.length} without {secondCaseUnboundDecision.accepts}"
 
 end Probe2093

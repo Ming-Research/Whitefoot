@@ -7,7 +7,10 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::super::super::model::CheckedType;
 use super::super::number::Num;
-use super::{Atom, CompareAtom, CompareOp, Linear, Read, Relation, Shared, Step, Sum, Written, compare, unlisted, whole};
+use super::{
+    Atom, CompareAtom, CompareOp, Linear, Read, Relation, Shared, Step, Sum, Written, compare,
+    unlisted, whole,
+};
 
 /// The most parts one value equality lists: an equality of more has more
 /// atoms than a problem holds [DER-2].
@@ -96,9 +99,18 @@ struct Count {
 }
 
 impl Count {
-    const NONE: Self = Self { parts: 0, listed: 0 };
-    const ONE: Self = Self { parts: 1, listed: 1 };
-    const MOST: Self = Self { parts: u64::MAX, listed: u64::MAX };
+    const NONE: Self = Self {
+        parts: 0,
+        listed: 0,
+    };
+    const ONE: Self = Self {
+        parts: 1,
+        listed: 1,
+    };
+    const MOST: Self = Self {
+        parts: u64::MAX,
+        listed: u64::MAX,
+    };
 
     const fn plus(self, other: Self) -> Self {
         Self {
@@ -164,14 +176,25 @@ impl Expansion<'_> {
     }
 
     /// Adds the parts of a type that lists at most [`MAX_PARTS`].
-    fn expand(&mut self, left: &Read, right: &Read, ty: CheckedType, guards: &[Relation<Read>]) -> Result<(), NoEquality> {
+    fn expand(
+        &mut self,
+        left: &Read,
+        right: &Read,
+        ty: CheckedType,
+        guards: &[Relation<Read>],
+    ) -> Result<(), NoEquality> {
         let count = self.count(ty)?;
         match (self.types)(ty) {
             Parts::Integer => self.equal(left.clone(), right.clone(), guards),
             Parts::Struct(fields) => {
                 for (field, field_type) in fields {
                     let step = Step::Field(field);
-                    self.expand(&below(left, &step), &below(right, &step), field_type, guards)?;
+                    self.expand(
+                        &below(left, &step),
+                        &below(right, &step),
+                        field_type,
+                        guards,
+                    )?;
                 }
             }
             Parts::Array(..) if count.parts == 0 => {}
@@ -200,7 +223,12 @@ impl Expansion<'_> {
                     ));
                     for (field, field_type) in fields {
                         let step = Step::Payload { variant, field };
-                        self.expand(&below(left, &step), &below(right, &step), field_type, &guarded)?;
+                        self.expand(
+                            &below(left, &step),
+                            &below(right, &step),
+                            field_type,
+                            &guarded,
+                        )?;
                     }
                 }
             }
@@ -264,7 +292,11 @@ pub(crate) fn in_one_order<K: Clone + Ord>(relation: &Relation<K>) -> Relation<K
             }
             alternative.clone()
         };
-        alternatives.iter().enumerate().map(guard).collect::<Vec<_>>()
+        alternatives
+            .iter()
+            .enumerate()
+            .map(guard)
+            .collect::<Vec<_>>()
     };
     let part = |part: &Relation<K>| match part {
         Relation::Or(alternatives) => Relation::Or(rewritten(alternatives)),

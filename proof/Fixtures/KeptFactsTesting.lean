@@ -343,12 +343,11 @@ def sorted (converse := false) : Stated :=
 #timed derived (on (.arr u64) [four, sorted]) sorted
 #timed !derived (on (.arr u64) [four, sorted]) (sorted true)
 
-/-- `forall k in 0..4, h in 0..k: v^[h] <= z`. The state's own reads of `v^` are made
-outside both variables, and `v^[h]` below two of them is a read of its own. -/
+/-- `forall k in 0..4, h in 0..k: v^[h] <= z`. -/
 def below2 (z : Int) : Stated :=
   .range { name := "all", binders := [{ var := "k", lo := lit 0, hi := lit 4 }, { var := "h", lo := lit 0, hi := n "k" }],
            guards := [], concl := [le (.index (deref "v") (n "h")) (lit z)] }
-#timed limit (on (.arr u64) [four, upto 3]) (below2 3)
+#timed derived (on (.arr u64) [four, upto 3]) (below2 3)
 #timed !derived (on (.arr u64) [four, upto 3]) (below2 2)
 
 -- A binder with the reference's name takes it.

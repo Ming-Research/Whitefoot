@@ -680,7 +680,8 @@ theorem derivesWhereRead_sound (laws : StateLaws σ) {st : State σ} {ps : List 
   have ends : eachTuple σ.toRelSetting (fun _ => True) f c.binders := eachTuple_mono (fun _ _ => trivial) _ _ owed
   let ts := distinctTerms (c.guards.flatMap Rel.reads ++ r.reads)
   let gs := c.guards ++ ts.flatMap definedGuards
-  have facts := heldFacts_each laws hm hsrc hask (gs := gs) ends ts
+  have facts := heldFacts_each laws hm hsrc hask (gs := gs) ends
+    (distinctTerms ((c.guards.flatMap (Rel.readUses c.binders) ++ r.readUses c.binders).map (·.term)))
   refine eachTuple_mono (fun g hg hdef hguards => ?_) _ _ (eachTuple_and _ _ facts owed)
   have hgs : ∀ x ∈ gs, evalRel σ.toRelSetting g x = some true := fun x hx => by
     rcases List.mem_append.1 hx with hx | hx

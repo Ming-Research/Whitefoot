@@ -327,12 +327,15 @@ def definedGuards : Term → List Rel
 /-- One conclusion of a range clause, at the tuples at which the clause says it
 holds: those at which its reads and the guards' are defined [REL-3]. What is known
 of those reads there is a guard as well, as an instance of a clause of its own would
-need a subscript that selects it [DER-1]. -/
+need a subscript that selects it [DER-1]. Nothing is asked of the values a read only
+passes through: a parameter's version agrees with the store at the clauses' own reads
+alone [STATE-6]. -/
 def whereRead (st : State σ) (us : List ReadUse) (ask : List Stated → Stated → Bool) (c : RangeClause) (r : Rel) :
     RangeClause :=
   let ts := distinctTerms (c.guards.flatMap Rel.reads ++ r.reads)
   let gs := c.guards ++ ts.flatMap definedGuards
-  { c with guards := gs ++ ts.flatMap (heldFacts st us ask c.binders gs), concl := [r] }
+  let rs := distinctTerms ((c.guards.flatMap (Rel.readUses c.binders) ++ r.readUses c.binders).map (·.term))
+  { c with guards := gs ++ rs.flatMap (heldFacts st us ask c.binders gs), concl := [r] }
 
 /-- Whether each conclusion of a range clause is derived at those tuples. -/
 def derivesWhereRead (st : State σ) (ps : List Stated) (c : RangeClause) : Bool :=

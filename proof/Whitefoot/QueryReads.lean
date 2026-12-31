@@ -1,7 +1,7 @@
 module
 
-public import Whitefoot.ArrivalValues
 public import Whitefoot.DescribeProof.ClauseReads.AtHeader
+public import Whitefoot.StateAnswers
 
 /-! # Reading the comparison of an ownership question at node entry -/
 

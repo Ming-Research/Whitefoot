@@ -125,7 +125,7 @@ theorem validOn_after {P : Type} {σ : StateSetting} {m : Machine P} {s : Strand
     ValidOn m s act acc (evs ++ more) st a st2 c := by
   unfold ValidOn at first second ⊢
   rw [← List.append_assoc]
-  exact ⟨second.1, fun as => second.2 (first.2 as)⟩
+  exact ⟨second.1, fun as => second.2.1 (first.2.1 as), fun as => second.2.2 (first.2.2 as)⟩
 
 theorem validWith_kept {P : Type} {σ : StateSetting} {m : Machine P} {s : StrandId} {act : ActId}
     {acc : List RowEvent} {st st1 : State σ} {a : ArrivalAt σ} (valid : ValidWith m s act acc st a)

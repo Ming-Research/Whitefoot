@@ -154,7 +154,9 @@ def one : St := callContinuation stSetting (ranged.applyAll [.form "ri" "ws" [.i
 def other (x : String) : Rel := .cmp .ne (n "a") (n x)
 #timed derived one (every hi 5)
 #timed !derived one (every hi 4)
-#timed !derived one (every lo 5)
+-- The type of `ws[i]` gives `lo <= hi` there after the call, so 5 bounds each `lo` still.
+#timed derived one (every lo 5)
+#timed !derived one (every lo 4)
 #timed derived one (every lo 5 [other "i"])
 #timed !derived one (every lo 4 [other "i"])
 def either : St := bump ((ite ranged (to "i") (to "j")).applyAll [.read "vr" "r" []])
@@ -1025,7 +1027,7 @@ def equal : St := chain 2 (iff 5 (acts [set_ "w" "hi" "one" "v5"]) (acts [set_ "
 #timed !derived equal (is (hi (n "w")) 7)
 
 /-! Copies: `let t = w;`, `set w = t;` and `let t = r^;` among the branches. A write to
-one field of the last loses the others (`limit`, #2093). -/
+one field of the last leaves the others. -/
 def snapshot (x : String) (v ver : String) : List (Act stSetting) := [.read v x [], .declare "t" "t" v ver]
 def copied : St := iff 5 (acts [.write "t" [.field "secret"] (.value "one") "t5"]) id ((chain 2 start).applyAll (snapshot "w" "vt" "t0"))
 #timed derived copied (is (hi (n "t")) 7) && derived copied (is (lo (n "t")) 6)
@@ -1038,10 +1040,10 @@ def whole (m : Nat) : St := iff 5 (acts [.write "t" [.field "secret"] (.value "o
 #timed (whole 0).WellFormed && (copy (chain 3 start) "hi").WellFormed && late.WellFormed
 def wholeOnly : St := start.applyAll [.readThrough "vt" "vr" [], .declare "t" "t" "vt" "t0"]
 #timed derived wholeOnly (atMost (hi (n "t")) 8)
-#timed limit (wholeOnly.applyAll [.write "t" [.field "secret"] (.value "one") "t5"]) (atMost (hi (n "t")) 8)
-#timed limit (whole 0) (atMost (hi (n "t")) 8)
-#timed limit (whole 1) (atMost (hi (n "t")) 8)
-#timed limit (whole 2) (atMost (hi (n "t")) 8)
+#timed derived (wholeOnly.applyAll [.write "t" [.field "secret"] (.value "one") "t5"]) (atMost (hi (n "t")) 8)
+#timed derived (whole 0) (atMost (hi (n "t")) 8)
+#timed derived (whole 1) (atMost (hi (n "t")) 8)
+#timed derived (whole 2) (atMost (hi (n "t")) 8)
 #timed !derived (whole 2) (atMost (hi (n "t")) 7)
 
 /-! Elements: the same behind a subscript, with the length and a range fact. -/
@@ -1068,11 +1070,11 @@ def ranged (m : Nat) : St :=
 #timed !derived (ranged 1) (Elements.every hi 4)
 #timed !derived (ranged 1) (Elements.every lo 5)
 #timed (ranged 2).WellFormed && derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
-/-- The same two conditional calls, with or without their carried
+/-- The same conditional calls, with or without their carried
 postconditions. Stopping at the read map retains the writes, result and
 observations of the call. `bump` has no explicit postcondition. -/
-def conditionalCalls (entry : St) (ordered : Bool) : St :=
-  (List.range 2).foldl (fun st i =>
+def conditionalCalls (m : Nat) (entry : St) (ordered : Bool) : St :=
+  (List.range m).foldl (fun st i =>
     let info := { call "bump" "p" "ri" .pair with result := s!"b{i}", site := s!"call{i}" }
     iff i (fun arm => if ordered then callContinuation stSetting arm info
       else (callReadMap stSetting arm info).1) id st)
@@ -1080,7 +1082,7 @@ def conditionalCalls (entry : St) (ordered : Bool) : St :=
 
 /-- With neither an entry bound on `lo` nor the postcondition `lo <= hi`,
 the preserved high field cannot supply a bound on the low field. -/
-def unorderedCalls : St := conditionalCalls (rangeEntry [Elements.every hi 5]) false
+def unorderedCalls : St := conditionalCalls 2 (rangeEntry [Elements.every hi 5]) false
 
 #timed derived unorderedCalls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
 #timed derived unorderedCalls (Elements.every hi 5)
@@ -1089,19 +1091,24 @@ def unorderedCalls : St := conditionalCalls (rangeEntry [Elements.every hi 5]) f
 
 /-- Even with the entry bound, a call can replace `lo`. The postcondition
 must participate on the paths that took either call. -/
-def unboundedWrites : St := conditionalCalls (ranged 0) false
+def unboundedWrites : St := conditionalCalls 2 (ranged 0) false
 
 #timed limit unboundedWrites (.rel (le (lo (at_ "ws" "i")) (lit 5)))
 #timed limit unboundedWrites (Elements.every lo 5)
 
-def calls : St := conditionalCalls (ranged 0) true
+def calls : St := conditionalCalls 2 (ranged 0) true
 #timed derived calls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
 #timed derived calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
 #timed !derived calls (.rel (le (lo (at_ "ws" "i")) (lit 4)))
 #timed derived calls (Elements.every hi 5)
 #timed !derived calls (Elements.every hi 4)
 #timed !derived calls (Elements.every lo 4)
-#timed derived calls (Elements.every lo 5)
+/-- One conditional call: `lo <= 5` at each element, from the entry's bounds and the type's
+`lo <= hi` at the one the call may have written. After two, the derivation would have to try
+which of the two conditions held, and nothing it reads asks for their truth values [DER-1]. -/
+def callOnce : St := conditionalCalls 1 (ranged 0) true
+#timed derived callOnce (Elements.every lo 5)
+#timed !derived callOnce (Elements.every lo 4)
 #timed derived (ranged 2) (Elements.every hi 5)
 #timed !derived (ranged 2) (Elements.every hi 4)
 #timed derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
@@ -1202,6 +1209,7 @@ def except (f : Term → Term) (z : Int) : Stated := eachW (le (f (n "k")) (lit 
 #timed derived (beside 1 (base [eachW (le (l (n "k")) (lit 5))])) (except l 5)
 #timed !derived (beside 2 (base [eachW (le (l (n "k")) (lit 5))])) (except l 4)
 #timed !derived (beside 2 (base [eachW (le (l (n "k")) (lit 5))])) (eachW (le (l (n "k")) (lit 5)))
+#timed derived (beside 2 (base [Elements.every lo 9])) (Elements.every lo 9)
 
 /-! The field changed once, and steps beside it. -/
 def hiOnce (st : St) : St := iff 6 (acts [.write "ws" [.index "vi", .field "hi"] (.value "one") "h6"]) id st
@@ -1211,6 +1219,7 @@ def bound : Stated := Elements.every hi 5
 #timed !derived (beside 2 (hiOnce (base [bound]))) bound
 #timed !derived (hiOnce (beside 2 (base [bound]))) bound
 #timed !derived ((beside 2 (base [bound])).applyAll [.read "vj0" "us" [.index "vi"], .write "ws" [.index "vi"] (.value "vj0") "e6"]) bound
+#timed derived (hiOnce (beside 1 (base [bound]))) (except h 5)
 
 /-! Loops. -/
 def loop' (name : String) (f : String) (invs : List Stated) (st : St) : St := header stSetting (fun _ _ => true) st
@@ -1263,6 +1272,7 @@ def paid (m : Nat) (f : String) : St := times m "ops" [.index "vi", .payload "Br
 #timed derived (paid 2 "t") (pays 5)
 #timed !derived (paid 2 "t") (pays 4)
 #timed !derived (paid 2 "c") (pays 5)
+#timed derived (paid 2 "c") (pays 9)
 
 /-! Through a choice of two arrays, and through a parameter. -/
 def to' (x : String) : List (Act stSetting) := [.form s!"r{x}" x [] (.ref (.arr .pair)) none, .declare "r" "r" s!"r{x}" s!"r at {x}"]
@@ -1295,6 +1305,8 @@ def rel2 (op : Cmp) : Stated := eachW (.cmp op (l (n "k")) (h (n "k")))
 #timed derived (secret 2 (base [rel2 .lt])) (rel2 .lt)
 def shifted (op : Cmp := .le) : Stated := eachW (.cmp op (h (n "k")) (h (.add (n "k") (lit 1)))) [lt (.add (n "k") (lit 1)) (len (n "ws"))]
 #timed !derived (beside 2 (base [shifted])) (shifted .lt)
+-- No write changes an `hi`, so the clause still holds.
+#timed derived (beside 1 (base [shifted])) shifted
 
 /-! Without a step the same clauses are derived, and through the chosen array after one. -/
 #timed derived (base [inside, inverse]) (back)
@@ -1311,6 +1323,12 @@ def thru (m : Nat) (st : St) : St := (List.range m).foldl (fun st i => iff i (ac
 #timed !derived (thru 2 (eitherI 5)) (viaRi 4)
 #timed derived ((eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0"]) (viaR 5)
 #timed derived (loop' "L" "lo" [] (eitherI 5)) (viaR 5)
+#timed derived ((eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0",
+  .through "vr" [.index "vi", .field "lo"] (.value "one") "g1"]) (viaR 5)
+#timed derived (beside 2 (either [bound, hU "us" 5])) (viaR 5)
+#timed derived (beside 2 (either [bound, hU "us" 6])) (viaR 6)
+#timed derived (secret 2 (either [bound, hU "us" 5])) (viaR 5)
+#timed derived (thru 1 (eitherI 5)) (viaR 5)
 
 end Ranges
 

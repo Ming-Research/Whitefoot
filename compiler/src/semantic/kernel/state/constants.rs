@@ -7,7 +7,9 @@ use super::values::{Node, Step, ValueId};
 use super::{State, StateFailure, truth_tag};
 use crate::DeclarationId;
 use crate::semantic::constant_conversion::integer_value;
-use crate::semantic::model::{CheckedConstant, CheckedConstantId, CheckedNominalKind, CheckedType, CheckedValue};
+use crate::semantic::model::{
+    CheckedConstant, CheckedConstantId, CheckedNominalKind, CheckedType, CheckedValue,
+};
 
 /// One step the source writes below a named constant's name.
 #[derive(Clone, Copy, Debug)]
@@ -28,7 +30,10 @@ impl<'f> State<'f> {
 
     /// The version `constant` holds at every point, one value wherever the
     /// function's body or a relation reads it.
-    pub(crate) fn named_constant(&mut self, constant: CheckedConstantId) -> Result<ValueId, StateFailure> {
+    pub(crate) fn named_constant(
+        &mut self,
+        constant: CheckedConstantId,
+    ) -> Result<ValueId, StateFailure> {
         let ty = self.declared(constant)?.ty;
         let value = self.values.intern(Node::NamedConst(constant));
         self.values.note_type(value, ty)?;
@@ -36,13 +41,18 @@ impl<'f> State<'f> {
     }
 
     /// The version of the constant item `declaration` declares.
-    pub(crate) fn declared_constant(&mut self, declaration: DeclarationId) -> Result<ValueId, StateFailure> {
+    pub(crate) fn declared_constant(
+        &mut self,
+        declaration: DeclarationId,
+    ) -> Result<ValueId, StateFailure> {
         let constant = self
             .types
             .constants
             .iter()
             .find(|constant| constant.declaration == declaration)
-            .ok_or_else(|| StateFailure(format!("no named constant is declared at {declaration:?}")))?;
+            .ok_or_else(|| {
+                StateFailure(format!("no named constant is declared at {declaration:?}"))
+            })?;
         self.named_constant(constant.id)
     }
 
@@ -68,13 +78,28 @@ impl<'f> State<'f> {
             let mut below = Vec::new();
             for value in held {
                 match (step, value) {
-                    (Step::Index(index), CheckedValue::Array { elements, .. }) => match self.known_integer(*index) {
-                        Some(index) => below.extend(usize::try_from(index).ok().and_then(|index| elements.get(index))),
-                        None => below.extend(elements),
-                    },
-                    (Step::Field(field), CheckedValue::Struct { fields, .. }) => below.extend(fields.get(*field as usize)),
+                    (Step::Index(index), CheckedValue::Array { elements, .. }) => {
+                        match self.known_integer(*index) {
+                            Some(index) => below.extend(
+                                usize::try_from(index)
+                                    .ok()
+                                    .and_then(|index| elements.get(index)),
+                            ),
+                            None => below.extend(elements),
+                        }
+                    }
+                    (Step::Field(field), CheckedValue::Struct { fields, .. }) => {
+                        below.extend(fields.get(*field as usize))
+                    }
                     // A value that holds another variant has no such payload.
-                    (Step::Payload { variant, field }, CheckedValue::Enum { variant: held, fields, .. }) if variant == held => {
+                    (
+                        Step::Payload { variant, field },
+                        CheckedValue::Enum {
+                            variant: held,
+                            fields,
+                            ..
+                        },
+                    ) if variant == held => {
                         below.extend(fields.get(*field as usize));
                     }
                     _ => {}
@@ -105,13 +130,18 @@ impl<'f> State<'f> {
                 (_, Step::Index(index)) => ConstantStep::Index(*index),
                 (Named::Value(CheckedType::Nominal(nominal)), Step::Field(field)) => {
                     match &self.types.nominals.get(nominal.0 as usize)?.kind {
-                        CheckedNominalKind::Struct { fields } => ConstantStep::Field(&fields.get(*field as usize)?.name),
+                        CheckedNominalKind::Struct { fields } => {
+                            ConstantStep::Field(&fields.get(*field as usize)?.name)
+                        }
                         _ => return None,
                     }
                 }
                 _ => return None,
             });
-            at = self.types.step(at, step, |value| self.values.named(value)).ok()?;
+            at = self
+                .types
+                .step(at, step, |value| self.values.named(value))
+                .ok()?;
         }
         Some((&declared.name, steps))
     }
@@ -119,7 +149,8 @@ impl<'f> State<'f> {
     /// Whether `value` is the number of the variant another value holds, and
     /// not a constant.
     pub(crate) fn is_tag(&self, value: ValueId) -> bool {
-        matches!(self.values.named(value), Some(Named::Tag(_))) && self.known_integer(value).is_none()
+        matches!(self.values.named(value), Some(Named::Tag(_)))
+            && self.known_integer(value).is_none()
     }
 
     /// [STATE-2] the least and greatest integer the declaration gives where
@@ -164,11 +195,15 @@ impl<'f> State<'f> {
 
     /// The integer constant `value` is where it reads a named constant that
     /// holds one integer at every position the read may select.
-    pub(super) fn declared_integer(&mut self, value: ValueId) -> Result<Option<ValueId>, StateFailure> {
+    pub(super) fn declared_integer(
+        &mut self,
+        value: ValueId,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let Some(CheckedType::Integer(ty)) = self.type_of(value) else {
             return Ok(None);
         };
-        let Some(&[CheckedValue::Integer { bits, .. }]) = self.declared_values(value).as_deref() else {
+        let Some(&[CheckedValue::Integer { bits, .. }]) = self.declared_values(value).as_deref()
+        else {
             return Ok(None);
         };
         self.constant(ty, integer_value(ty, *bits))

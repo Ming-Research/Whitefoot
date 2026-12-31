@@ -8,7 +8,8 @@ public import Whitefoot.DescribeProof.TransfersFormed
 # The body of a loop in the symbolic code (part L8, #2183)
 
 `InLoop q p` says by position that the point `p` is in the body of the loop
-with the header `q`. The code comes to a point of the body from the body or
+with the header `q`. For shared reads `InBody` also checks every visiting
+edge. The code comes to a point of the body from the body or
 from the header (`body_edge`), and goes back to the header from the body alone
 (`next_edge`), because no edge gets inside a statement but from it (`Inside`)
 and a loop statement's own edge passes its header (`loop_row`). So the state at
@@ -238,11 +239,22 @@ theorem part_kind {q : SPos} {part : HeaderPart σ} (found : fnHeaderPart prm sp
   obtain ⟨e0, he0, _, passes, _⟩ := headerPart_full found
   exact header_kind ((live_arrives _ _ _ f e0 he0).1.1.symm.trans passes)
 
+/-- A shared read is in the body only when all its visitors are in it. -/
+def InPart (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (q x : SPt) :=
+  InLoop q x ∧ (tagClass x.tag = 3 → Supports prm sp src f x
+    (fun e => ∀ z, z = SPt.of e.src ∨ OnWalk e z → InLoop q z))
+
+theorem InPart.of_supported {q x : SPt} (h : Supports prm sp src f x
+    (fun e => ∀ z, z = SPt.of e.src ∨ OnWalk e z → InLoop q z)) : InPart prm sp src f q x := by
+  obtain ⟨_, _, on, each⟩ := h.some
+  exact ⟨each _ on, fun _ => h⟩
+
 /-- A point of a loop's body takes its state from the body or from the header. -/
 theorem body_taken {sig : EntrySig σ} (entry : sp.entry f = some sig) {q : SPos}
     (kind : prodAt f.body q = some "loop_stmt" ∨ prodAt f.body q = some "for_stmt") {y x : SPt} {i : Into σ SPt}
-    {acts : List (Act σ)} (within : InLoop (headerPt f q) y) (mem : (y, i) ∈ (buildFn prm sp src f settled).table)
-    (taken : (x, acts) ∈ takes i) : x = headerPt f q ∨ InLoop (headerPt f q) x := by
+    {acts : List (Act σ)} (body : InPart prm sp src f (headerPt f q) y) (mem : (y, i) ∈ (buildFn prm sp src f settled).table)
+    (taken : (x, acts) ∈ takes i) : x = headerPt f q ∨ InPart prm sp src f (headerPt f q) x := by
+  have within := body.1
   have odd := loop_odd kind
   have ne : q ≠ [] := by
     rintro rfl
@@ -256,11 +268,12 @@ theorem body_taken {sig : EntrySig σ} (entry : sp.entry f = some sig) {q : SPos
   obtain ⟨fn, under, five, own⟩ := shape
   -- A point of the header's part of a loop in the loop, or of the loop.
   have header : ∀ {q' : SPos} {z : SPt}, tagClass z.tag = 4 → z.fn = f.name → z.pos = q' → q <+: q' →
-      z = headerPt f q ∨ InLoop (headerPt f q) z := by
+      z = headerPt f q ∨ InPart prm sp src f (headerPt f q) z := by
     intro q' z four named pos over
     by_cases same : z = headerPt f q
     · exact .inl same
-    · exact .inr ⟨named, by rw [pos]; exact over, by rw [four]; decide, fun _ => ⟨same, .inr four⟩⟩
+    · exact .inr ⟨⟨named, by rw [pos]; exact over, by rw [four]; decide, fun _ => ⟨same, .inr four⟩⟩,
+        by intro h; rw [four] at h; cases h⟩
   -- A point of the walk that `y` is on.
   have walks : ∀ {e : SymEdge σ}, e.src.caller = none → OnWalk e y → (x = SPt.of e.src ∨ OnWalk e x) →
       InLoop (headerPt f q) x := by
@@ -273,7 +286,7 @@ theorem body_taken {sig : EntrySig σ} (entry : sp.entry f = some sig) {q : SPos
       exact fourX tagClass_header
     · rw [phaseX, ← phaseY]
       exact (own (posn.symm.trans eq)).2.resolve_right fourY
-  rcases table_cases entry mem with ⟨_, eq⟩ | mem' | ⟨eq, _⟩ | ⟨e, he, mem'⟩ | ⟨q', part, _, found, mem'⟩ |
+  rcases table_cases entry mem with ⟨_, eq⟩ | mem' | ⟨eq, _⟩ | edge | ⟨q', part, _, found, mem'⟩ |
     ⟨t, r, found, eq⟩ | ⟨e, he, at'⟩
   · subst eq
     cases taken
@@ -292,9 +305,16 @@ theorem body_taken {sig : EntrySig σ} (entry : sp.entry f = some sig) {q : SPos
     have inside := within.inside (by rw [eq, tag_of caller]; decide)
     rw [eq, SPt.of_plain caller] at inside
     exact entry_not_inside odd inside
-  · have on : OnWalk e y := onWalk_of_key (List.mem_map.2 ⟨_, mem', rfl⟩)
-    exact .inr (walks (live_at _ _ _ f he).2.2 on
-      (((chain_within f (sp.localInvariant f) e).1 _ mem' x deps).imp_right onWalk_of_key))
+  · by_cases three : tagClass y.tag = 3
+    · exact .inr (InPart.of_supported (supports_step entry (body.2 three)
+        (by intro empty; rw [empty, tagClass_empty] at three; cases three) edge (taken_incoming taken)))
+    rcases edge_input prm sp src f edge (x := (x, acts)) taken with ⟨e, he, raw, origin⟩ | ⟨a, ha, point, _⟩
+    · have caller := (live_at _ _ _ f he).2.2
+      have on : OnWalk e y := onWalk_of_key (f := f) (inv := sp.localInvariant f) (List.mem_map.2 ⟨_, raw, rfl⟩)
+      change x = SPt.of e.src at origin
+      exact .inr ⟨walks caller on (.inl origin), by intro h; rw [origin, tag_of caller] at h; cases h⟩
+    · change a.point = y at point
+      exact absurd (point ▸ read_class ha : tagClass y.tag = 3) three
   · obtain ⟨e0, he0, owns, passes, rest, info, shape, _⟩ := headerPart_full found
     have source : e0.src.pos = q' := by
       unfold entersOwn at owns
@@ -323,7 +343,11 @@ theorem body_taken {sig : EntrySig σ} (entry : sp.entry f = some sig) {q : SPos
         obtain ⟨_, named, caller⟩ := live_at _ _ _ f he0
         obtain ⟨fnX, posX, _, _, fiveX⟩ := walk_shape caller from_
         have posn : x.pos = y.pos := by rw [posX, source, at']
-        refine .inr ⟨fnX.trans named, by rw [posn]; exact under, fiveX, fun eq => absurd ?_ within.ne⟩
+        have orig := List.mem_singleton.1 taken
+        rw [own_end he0 owns passes] at orig
+        have srcEq : x = SPt.of e0.src := congrArg Prod.fst orig
+        refine .inr ⟨⟨fnX.trans named, by rw [posn]; exact under, fiveX, fun eq => absurd ?_ within.ne⟩,
+          by intro h; rw [srcEq, tag_of caller] at h; cases h⟩
         have at'' : q' = q := by rw [← source, ← posX]; exact eq
         rw [at', at'']
       · obtain ⟨_, _, pos⟩ := key y (.inr (List.mem_map.2 ⟨_, mem', rfl⟩))
@@ -344,12 +368,19 @@ theorem body_taken {sig : EntrySig σ} (entry : sp.entry f = some sig) {q : SPos
     have caller := (live_arrives _ _ _ f e he).2.2.1
     have inside := within.inside (by rw [at', ← dst, tag_of caller]; decide)
     rw [at', ← dst, SPt.of_plain caller] at inside
-    exact .inr (inside_source kind he inside (.inl (by rw [passes]; exact fun h => by cases h))
-      ((last_from he last).imp_left (·.1)))
+    apply Or.inr
+    apply InPart.of_supported
+    rw [show x = (edgeEnd prm sp src f e).1 from congrArg Prod.fst last]
+    refine (supports_end entry he).map ?_
+    rintro u hu ⟨dst', _⟩ z on
+    have headed := (live_arrives _ _ _ f u hu).1.1
+    rw [dst', ← (live_arrives _ _ _ f e he).1.1, passes] at headed
+    exact inside_source kind hu (by rw [dst']; exact inside) (.inl (by rw [headed]; simp)) on
   · rcases at' with ⟨eq, _, _, _, is⟩ | ⟨ends, _⟩
     · rw [is] at taken
-      exact .inr (walks (edge_at _ _ _ f (exit_edge he).1).2.2.1 ⟨_, eq, .inl rfl⟩
-        (.inl (congrArg Prod.fst (List.mem_singleton.1 taken))))
+      have caller := (edge_at _ _ _ f (exit_edge he).1).2.2.1
+      have origin : x = SPt.of e.src := congrArg Prod.fst (List.mem_singleton.1 taken)
+      exact .inr ⟨walks caller ⟨_, eq, .inl rfl⟩ (.inl origin), by intro h; rw [origin, tag_of caller] at h; cases h⟩
     · exact absurd ends five
 
 /-- A header in a loop, or the loop's own, takes a further iteration's input
@@ -358,14 +389,17 @@ theorem body_next {sig : EntrySig σ} (entry : sp.entry f = some sig) {q : SPos}
     (kind : prodAt f.body q = some "loop_stmt" ∨ prodAt f.body q = some "for_stmt") {y x : SPt}
     {ins : List (SPt × List (Act σ))} {acts : List (Act σ)}
     (within : y = headerPt f q ∨ InLoop (headerPt f q) y) (mem : (y, ins) ∈ (buildFn prm sp src f settled).nexts)
-    (taken : (x, acts) ∈ ins) : y.fn = f.name ∧ InLoop (headerPt f q) x := by
+    (taken : (x, acts) ∈ ins) : y.fn = f.name ∧ InPart prm sp src f (headerPt f q) x := by
   rw [buildFn_nexts prm sp src f settled entry] at mem
   obtain ⟨part, hp, eq⟩ := List.mem_map.1 mem
   obtain ⟨q', _, found⟩ := List.mem_filterMap.1 hp
   obtain ⟨_, _, _, _, _, _, _, at', inputs, _⟩ := headerPart_full found
-  rw [eq] at at' inputs
-  obtain ⟨e, he, owns, passes, last⟩ := inputs (x, acts) taken
-  have at' : y = headerPt f q' := at'
+  have key : part.2.1.1 = y := congrArg Prod.fst eq
+  have list : (EdgeLayout.nexts (fnReads prm sp src f) part.2.1).2 = ins := congrArg Prod.snd eq
+  rw [← list] at taken
+  obtain ⟨z, hz, same⟩ := back_origin _ _ _ _ taken
+  obtain ⟨e, he, owns, passes, rfl⟩ := inputs z hz
+  have at' : y = headerPt f q' := key.symm.trans at'
   have under : q <+: q' := by
     rcases within with same | within
     · have pos : q' = q := congrArg SPt.pos (at'.symm.trans same)
@@ -374,47 +408,56 @@ theorem body_next {sig : EntrySig σ} (entry : sp.entry f = some sig) {q : SPos}
     · have over := within.2.1
       rw [at'] at over
       exact over
-  refine ⟨by rw [at'], inside_source kind he ((header_inside he passes).outer under) ?_
-    ((last_from he last).imp_left (·.1))⟩
-  by_cases same : q' = q
-  · rw [← same]
-    exact .inr owns
-  · exact .inl fun h => same (Option.some.inj (passes.symm.trans h))
+  refine ⟨by rw [at'], ?_⟩
+  have endEq : x = (edgeEnd prm sp src f e).1 := congrArg Prod.fst same
+  have inside := (header_inside he passes).outer under
+  have other : headerOf e.passed ≠ some q ∨ entersOwn e q = false := by
+    by_cases eq : q' = q
+    · rw [← eq]; exact .inr owns
+    · exact .inl fun h => eq (Option.some.inj (passes.symm.trans h))
+  by_cases three : tagClass x.tag = 3
+  · apply InPart.of_supported
+    rw [endEq]
+    refine (supports_end entry he).map ?_
+    rintro u hu ⟨dst, ends⟩ z on
+    refine inside_source kind hu (by rw [dst]; exact inside) ?_ on
+    by_cases headed : headerOf u.passed = some q
+    · apply Or.inr
+      cases own : entersOwn u q with
+      | false => rfl
+      | true =>
+        have eq := endEq.trans (congrArg Prod.fst ends.symm)
+        unfold edgeEnd EdgeLayout.finish at eq
+        rw [own_end hu own headed] at eq
+        have caller := (live_at _ _ _ f hu).2.2
+        change x = EdgeLayout.output _ (SPt.of u.src) at eq
+        rw [output_untagged prm sp src f (p := SPt.of u.src) (by rw [tag_of caller]; decide)] at eq
+        rw [eq, tag_of caller] at three
+        cases three
+    · exact .inl headed
+  · refine ⟨inside_source kind he inside other ?_, fun h => absurd h three⟩
+    let last := (chainOf f (sp.localInvariant f) e).2.2.1
+    change x = EdgeLayout.output (fnReads prm sp src f) last.1 at endEq
+    rcases output_origin (fnReads prm sp src f) last.1 with fixed | ⟨_, _, _, b, hb, _, out⟩
+    · exact (last_from he (show (x, last.2) = last from Prod.ext (endEq.trans fixed) rfl)).imp_left (·.1)
+    · exact absurd (by rw [endEq, out]; exact read_class hb : tagClass x.tag = 3) three
 
-/-- A header's point is a loop's of the function. -/
 theorem header_point {sig : EntrySig σ} (entry : sp.entry f = some sig) {y e : SPt} {acts : List (Act σ)}
     {h : HeaderInfo} (mem : (y, .header e acts h) ∈ (buildFn prm sp src f settled).table) :
     ∃ q, y = headerPt f q ∧ (prodAt f.body q = some "loop_stmt" ∨ prodAt f.body q = some "for_stmt") := by
-  rcases table_cases entry mem with ⟨_, eq⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, he, mem⟩ | ⟨q, part, _, found, mem⟩ |
-    ⟨t, r, found, eq⟩ | ⟨e, _, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
-  · cases eq
-  · obtain ⟨_, _, _, _, eq⟩ := passChain_kinds (σ := σ) f (sp.localInvariant f) _ _ _ _ _ mem
-    cases eq
-  · cases eq
-  · rcases chainOf_kinds f (sp.localInvariant f) e _ mem with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;> cases eq
-  · refine ⟨q, ?_, part_kind found⟩
-    obtain ⟨_, _, _, _, _, shape, _⟩ := headerPart_whole found
-    rw [shape] at mem
-    rcases List.mem_append.1 mem with mem | mem
-    · rcases List.mem_cons.1 mem with same | mem
-      · exact congrArg Prod.fst same
-      · obtain ⟨_, _, _, _, eq⟩ := passChain_kinds (σ := σ) f (sp.localInvariant f) (headerPt f q) "header" _ _ _ mem
-        cases eq
-    · cases List.mem_singleton.1 mem
-  · rcases joined_form found with ⟨_, _, is⟩ | ⟨_, _, _, is⟩ <;> rw [eq] at is <;> cases is
-  · cases eq
-  · cases eq
+  obtain ⟨q, _, _, found, point, _⟩ := header_part entry mem
+  exact ⟨q, point, part_kind found⟩
 
 /-- An entry is at no statement's position. -/
 theorem entry_position {sig s : EntrySig σ} (entry : sp.entry f = some sig) {y : SPt}
     (mem : (y, .entry s) ∈ (buildFn prm sp src f settled).table) : y.pos = [] := by
-  rcases table_cases entry mem with ⟨rfl, _⟩ | mem | ⟨_, _, _, eq⟩ | ⟨e, he, mem⟩ | ⟨q, part, _, found, mem⟩ |
+  rcases table_cases entry mem with ⟨rfl, _⟩ | mem | ⟨_, _, _, eq⟩ | edge | ⟨q, part, _, found, mem⟩ |
     ⟨t, r, found, eq⟩ | ⟨e, _, ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩⟩
   · rfl
   · obtain ⟨_, _, _, _, eq⟩ := passChain_kinds (σ := σ) f (sp.localInvariant f) _ _ _ _ _ mem
     cases eq
   · cases eq
-  · rcases chainOf_kinds f (sp.localInvariant f) e _ mem with ⟨_, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ <;> cases eq
+  · rcases edge_row entry edge with ⟨_, _, _, _, _, _, eq⟩ | ⟨_, _, _, _, eq⟩ | ⟨_, _, _, eq⟩ <;> cases eq
   · obtain ⟨_, _, _, _, _, shape, _⟩ := headerPart_whole found
     rw [shape] at mem
     rcases List.mem_append.1 mem with mem | mem
@@ -450,11 +493,25 @@ theorem loop_header (reads : R.Reads src) {q e : SPt} {eacts : List (Act (R.sett
   rw [table] at mem
   exact ⟨f, hf, header_point entry mem⟩
 
+def InBody (R : Reader) (src : SourceProgram) (q x : SPt) :=
+  InLoop q x ∧ ∀ f ∈ (R.source src).fns, q.fn = f.name →
+    InPart (R.params src) (R.stateParams src) (R.source src) f q x
+
+theorem InBody.ne {q x : SPt} (h : InBody R src q x) : x ≠ q := h.1.ne
+
+theorem inBody_of_part (reads : R.Reads src) {f : SourceFn} (hf : f ∈ (R.source src).fns)
+    {q x : SPt} (key : q.fn = f.name) (h : InPart (R.params src) (R.stateParams src) (R.source src) f q x) :
+    InBody R src q x := by
+  refine ⟨h.1, ?_⟩
+  intro g hg named
+  obtain rfl := function_same reads hg hf (named.symm.trans key)
+  exact h
+
 /-- The code comes to a point of a loop's body from the body or from the
 header. -/
 theorem body_edge (reads : R.Reads src) {q e : SPt} {eacts : List (Act (R.setting src))} {h : HeaderInfo}
     (into : SymCode.into (R.symbolic src) q = .header e eacts h) {p r : SPt} (edge : R.EdgeTo src p r)
-    (within : InLoop q r) : p = q ∨ InLoop q p := by
+    (within : InBody R src q r) : p = q ∨ InBody R src q p := by
   obtain ⟨f, hf, pos, rfl, kind⟩ := loop_header reads into
   rcases edge with inc | ⟨acts, next⟩
   · by_cases unset : SymCode.into (R.symbolic src) r = .step r []
@@ -465,10 +522,13 @@ theorem body_edge (reads : R.Reads src) {q e : SPt} {eacts : List (Act (R.settin
       obtain ⟨settled, table, _, _⟩ := part_nexts R src g
       obtain ⟨sig, entry, _⟩ := reads.entry g hg
       rw [table] at mem
-      have same := function_same reads hg hf (named.symm.trans within.1)
-      subst same
+      have same := function_same reads hg hf (named.symm.trans within.1.1)
+      subst g
       obtain ⟨acts, taken⟩ := incoming_taken inc
-      exact body_taken entry kind within mem taken
+      have inside := within.2 f hf rfl
+      rcases body_taken entry kind inside mem taken with atHeader | part
+      · exact .inl atHeader
+      · exact .inr (inBody_of_part reads hf rfl part)
   · obtain ⟨ins, mem, taken⟩ := next_listed next
     rw [symbolic_nexts] at mem
     obtain ⟨g, hg, mem⟩ := List.mem_flatMap.1 mem
@@ -476,14 +536,14 @@ theorem body_edge (reads : R.Reads src) {q e : SPt} {eacts : List (Act (R.settin
     obtain ⟨sig, entry, _⟩ := reads.entry g hg
     rw [nexts] at mem
     obtain ⟨_, _, _, at', _⟩ := next_from entry mem taken
-    have same := function_same reads hg hf ((congrArg SPt.fn at').symm.trans within.1)
+    have same := function_same reads hg hf ((congrArg SPt.fn at').symm.trans within.1.1)
     subst same
-    exact .inr (body_next entry kind (.inr within) mem taken).2
+    exact .inr (inBody_of_part reads hf rfl (body_next entry kind (.inr within.1) mem taken).2)
 
 /-- A further iteration comes from the loop's body. -/
 theorem next_edge (reads : R.Reads src) {q e : SPt} {eacts : List (Act (R.setting src))} {h : HeaderInfo}
     (into : SymCode.into (R.symbolic src) q = .header e eacts h) {p : SPt} {acts : List (Act (R.setting src))}
-    (next : (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) : InLoop q p := by
+    (next : (p, acts) ∈ SymCode.nextInputs (R.symbolic src) q) : InBody R src q p := by
   obtain ⟨f, hf, pos, rfl, kind⟩ := loop_header reads into
   obtain ⟨ins, mem, taken⟩ := next_listed next
   rw [symbolic_nexts] at mem
@@ -494,19 +554,19 @@ theorem next_edge (reads : R.Reads src) {q e : SPt} {eacts : List (Act (R.settin
   obtain ⟨_, _, _, at', _⟩ := next_from entry mem taken
   have same := function_same reads hg hf (congrArg SPt.fn at').symm
   subst same
-  exact (body_next entry kind (.inl rfl) mem taken).2
+  exact inBody_of_part reads hf rfl (body_next entry kind (.inl rfl) mem taken).2
 
 /-- An activation does not begin in a loop's body. -/
 theorem entry_outside (reads : R.Reads src) {q e : SPt} {eacts : List (Act (R.setting src))} {h : HeaderInfo}
     (into : SymCode.into (R.symbolic src) q = .header e eacts h) {p : SPt} {s : EntrySig (R.setting src)}
-    (enters : SymCode.into (R.symbolic src) p = .entry s) : ¬ InLoop q p := by
+    (enters : SymCode.into (R.symbolic src) p = .entry s) : ¬ InBody R src q p := by
   intro within
   obtain ⟨f, hf, pos, rfl, kind⟩ := loop_header reads into
   obtain ⟨g, hg, _, mem⟩ := in_function reads enters fun same => by cases same
   obtain ⟨settled, table, _, _⟩ := part_nexts R src g
   obtain ⟨sig, entry, _⟩ := reads.entry g hg
   rw [table] at mem
-  have under := within.2.1
+  have under := within.1.2.1
   rw [entry_position entry mem] at under
   have odd := loop_odd kind
   have none_ : pos = [] := List.prefix_nil.1 under
@@ -521,10 +581,10 @@ theorem body_grows (accepts : R.Accepts src) (reads : R.Reads src) (laws : State
     {eacts : List (Act (R.setting src))} {h : HeaderInfo} {est : State (R.setting src)}
     (into : SymCode.into (R.symbolic src) q = .header e eacts h)
     (stateE : stateAt (R.symbolic src) (R.derives src) e = some est) {x : SPt} {st : State (R.setting src)}
-    (state : stateAt (R.symbolic src) (R.derives src) x = some st) (at_ : x = q ∨ InLoop q x) :
+    (state : stateAt (R.symbolic src) (R.derives src) x = some st) (at_ : x = q ∨ InBody R src q x) :
     Grows (est.applyAll eacts) st := by
   refine grows_past laws (acceptedCodeFormed R src accepts reads) (accepted_wellFormed R src accepts reads laws) stateE
-    (before := eacts) (In := fun x => x = q ∨ InLoop q x) (fun y _ here sig enters => ?_)
+    (before := eacts) (In := fun x => x = q ∨ InBody R src q x) (fun y _ here sig enters => ?_)
     (fun y _ here z acts taken => ?_) x st state at_
   · rcases here with rfl | within
     · rw [into] at enters
@@ -552,7 +612,7 @@ theorem body_entering (accepts : R.Accepts src) (reads : R.Reads src) (laws : St
     (stateE : stateAt (R.symbolic src) (R.derives src) e = some est) {q' e' : SPt}
     {eacts' : List (Act (R.setting src))} {h' : HeaderInfo} {est' : State (R.setting src)}
     (into' : SymCode.into (R.symbolic src) q' = .header e' eacts' h')
-    (stateE' : stateAt (R.symbolic src) (R.derives src) e' = some est') (within : InLoop q q') :
+    (stateE' : stateAt (R.symbolic src) (R.derives src) e' = some est') (within : InBody R src q q') :
     Grows (est.applyAll eacts) (est'.applyAll eacts') := by
   have from_ := body_edge reads into (p := e') (.inl (by rw [into']; exact List.mem_singleton.2 rfl)) within
   exact (body_grows accepts reads laws into stateE stateE' from_).trans

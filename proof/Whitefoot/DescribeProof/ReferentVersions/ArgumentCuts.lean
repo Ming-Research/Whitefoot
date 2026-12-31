@@ -220,6 +220,39 @@ theorem continuation_listed
   refine List.mem_filterMap.mpr ⟨_, HeaderCounters.into_mem into (by intro eq; cases eq), ?_⟩
   simp only [found, Option.map_some]
 
+/-- Translate an exhibited caller write back to the formal's declared
+region. This direction needs no selected element of the actual argument. -/
+theorem region_of_entry (H : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) (name : pt.fn = g.name)
+    (into : SymCode.into (R.symbolic src) next = .continuation pt before call after)
+    (state : R.stateAt src pt = some initial)
+    {r : String} (formal : (initial.applyAll before).formal? r = some d)
+    {caller : Fn R.BodyTy R.Clause}
+    (boundary : boundaryOf (R.functions src) g.name = some caller.boundary)
+    {e : Entry} (mem : e ∈ caller.boundary.row) (write : e.cat = .writes) (root : e.root = d.parameter) :
+    ∃ region ∈ d.writes, writtenAs region e.steps = true := by
+  letI := R.bodyTypes src
+  obtain ⟨_, reading⟩ := H.callsRead
+  obtain ⟨sig, atSig, agree, _⟩ := stateCallsAgree H.reads reading hg boundary
+  obtain ⟨otherSig, atSig', fnName, _⟩ := H.reads.entry g hg
+  have sameSig : otherSig = sig := Option.some.inj (atSig'.symm.trans atSig)
+  subst otherSig
+  have listed : (e.root, e.steps) ∈ caller.boundary.entriesOf .writes :=
+    List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨mem, by simp [write]⟩, rfl⟩
+  obtain ⟨region, rowMem, written⟩ := regionsWritten_right (Bool.and_eq_true_iff.mp agree.regions).2 listed
+  have transfer := (CallWriteApart.call_formed H.accepts H.reads into state).2
+  obtain ⟨wf, known⟩ := known_along_static H hg (pre := before) (post := []) (by simpa using transfer) name
+  rw [KnownReferents.formal_known wf, known] at formal
+  have here : knownOf R src g = (entryRoots (R.setting src) sig).known :=
+    (KnownReferents.source_entry H.reads hg atSig).known
+  rw [here] at formal
+  obtain ⟨param, _, _, _, _, rfl⟩ := EntryArguments.known_param
+    (EntryRows.entry_formed H.accepts H.reads hg atSig) (mem_of_lookup _ formal)
+  refine ⟨region, ?_, written⟩
+  change e.root = param at root
+  rw [root, ← fnName] at rowMem
+  exact List.mem_filterMap.mpr ⟨_, rowMem, by simp⟩
+
 /-- Recover the write of the caller's formal from the declared effect,
 keeping the path of that particular write among all writes of the root. -/
 theorem FnRow.argument_region (row : FnRow R w src g body)
@@ -242,26 +275,9 @@ theorem FnRow.argument_region (row : FnRow R w src g body)
   have boundary : boundaryOf (R.functions src) g.name = some caller.boundary := by
     rw [key, boundaryOf, (ViewsProof.viewAt_some view).1]
     rfl
-  obtain ⟨_, reading⟩ := H.callsRead
-  obtain ⟨sig, atSig, agree, _⟩ := stateCallsAgree H.reads reading hg boundary
-  obtain ⟨otherSig, atSig', fnName, _⟩ := H.reads.entry g hg
-  have sameSig : otherSig = sig := Option.some.inj (atSig'.symm.trans atSig)
-  subst otherSig
-  have listed : (e.root, e.steps) ∈ caller.boundary.entriesOf .writes :=
-    List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨mem, by simp [write]⟩, rfl⟩
-  obtain ⟨region, rowMem, written⟩ := regionsWritten_right (Bool.and_eq_true_iff.mp agree.regions).2 listed
-  have transfer := (CallWriteApart.call_formed H.accepts H.reads into state).2
-  obtain ⟨wf, known⟩ := known_along_static H hg (pre := before) (post := []) (by simpa using transfer) name
-  rw [KnownReferents.formal_known wf, known] at formal
-  have here : knownOf R src g = (entryRoots (R.setting src) sig).known :=
-    (KnownReferents.source_entry H.reads hg atSig).known
-  rw [here] at formal
-  obtain ⟨param, _, _, _, _, rfl⟩ := EntryArguments.known_param
-    (EntryRows.entry_formed H.accepts H.reads hg atSig) (mem_of_lookup _ formal)
-  refine ⟨region, ?_, e.steps, written, pre⟩
-  change e.root = param at root
-  rw [root, ← fnName] at rowMem
-  exact List.mem_filterMap.mpr ⟨_, rowMem, by simp⟩
+  obtain ⟨region, member, written⟩ :=
+    region_of_entry H hg name into state formal (caller := caller) boundary mem write root
+  exact ⟨region, member, e.steps, written, pre⟩
 
 end Caller
 

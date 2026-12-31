@@ -12,15 +12,15 @@ use crate::{
     SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature,
 };
 
+use super::super::super::kernel::relation::Site;
 use super::super::super::model::{
-    BindingId, CheckedLoopId, CheckedLoopInvariant, CheckedMode,
-    CheckedStatement, CheckedType, IntegerType,
+    BindingId, CheckedLoopId, CheckedLoopInvariant, CheckedMode, CheckedStatement, CheckedType,
+    IntegerType,
 };
 use super::super::super::places::{CaptureId, PlaceStep};
 use super::super::references::{
     InvalidationEvent, LoopReferenceToken, ReferenceValidity, RequiredReferent,
 };
-use super::super::super::kernel::relation::Site;
 use super::super::relation_formation::{Relation, RelationSite};
 use super::super::separations::Preservation;
 use super::super::{CheckStop, Checker, EffectSet, LocalBinding, TypedExpression};
@@ -512,7 +512,10 @@ impl<'unit> Checker<'_, 'unit> {
             let path = tree.path(formed_at)?.clone();
             match self.form_relation(site, formed_at, None)? {
                 Relation::Stated { recorded: true } => {
-                    let declaration = self.types.declarations.declaration_at(node, DeclarationRole::Invariant)?;
+                    let declaration = self
+                        .types
+                        .declarations
+                        .declaration_at(node, DeclarationRole::Invariant)?;
                     invariants.push(CheckedLoopInvariant {
                         loop_id,
                         declaration: declaration.id(),
@@ -648,7 +651,10 @@ impl<'unit> Checker<'_, 'unit> {
         let apart = apart
             .map(|apart| self.form_apart_certificate(context, apart, &body_bindings))
             .transpose()?;
-        let stated = crate::semantic::range_facts::CheckedRangeLoop { invariants: unrecorded, apart };
+        let stated = crate::semantic::range_facts::CheckedRangeLoop {
+            invariants: unrecorded,
+            apart,
+        };
         if stated.states_something() {
             self.body.range_facts.loops.insert(id, stated);
         }
@@ -921,7 +927,10 @@ impl<'unit> Checker<'_, 'unit> {
         let (invariants, unrecorded) =
             self.form_loop_invariants(context, invariant_nodes, id, &body_bindings)?;
         if !unrecorded.is_empty() {
-            let stated = crate::semantic::range_facts::CheckedRangeLoop { invariants: unrecorded, apart: None };
+            let stated = crate::semantic::range_facts::CheckedRangeLoop {
+                invariants: unrecorded,
+                apart: None,
+            };
             self.body.range_facts.loops.insert(id, stated);
         }
         let mut checked = self.check_block(

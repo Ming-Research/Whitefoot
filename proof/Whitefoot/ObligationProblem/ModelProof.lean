@@ -1435,6 +1435,78 @@ theorem Base.cond_mem (B : Base E v entry now hist) {name chosen other : String}
 
 /-! ### A read through a reference -/
 
+/-- A node made over others has an owned value only where one of them has. -/
+theorem Base.over_step (B : Base E v entry now hist) {name : String} {l : List String}
+    (hl : ∀ y ∈ l, ∀ w, contentValue (evalAll σ v E.st) y = some w → ∃ w', contentValue (evalAll σ v E.st) name = some w')
+    {n : SNode σ} (hn : n ∈ E.st.nodes) (h : madeOver l n = true) {w : Owned}
+    (hw : contentValue (evalAll σ v E.st) n.name = some w) : ∃ w', contentValue (evalAll σ v E.st) name = some w' := by
+  have use : ∀ {y : String}, l.contains y = true → contentIn (evalAll σ v E.st) y = some (.owned w) →
+      ∃ w', contentValue (evalAll σ v E.st) name = some w' := fun hy hu =>
+    hl _ (List.contains_iff_mem.1 hy) w (Growing.contentValue_of hu)
+  obtain ⟨x, kind, ty⟩ := n
+  have h0 := Growing.contentValue_some hw
+  unfold madeOver at h
+  dsimp only at h
+  split at h
+  · next y =>
+    have h1 := Growing.val_content B.wf hn (sv := .read y []) rfl h0
+    exact use h h1
+  · next y =>
+    have h1 : nodeContent σ v (evalAll σ v E.st) E.st.tyOf ⟨x, .ver (.value y), ty⟩ = some (.owned w) :=
+      (Growing.node_content B.wf v hn).symm.trans h0
+    exact use h h1
+  · next y s rest k =>
+    have h1 : nodeContent σ v (evalAll σ v E.st) E.st.tyOf ⟨x, .ver (.write y (s :: rest) k), ty⟩ = some (.owned w) :=
+      (Growing.node_content B.wf v hn).symm.trans h0
+    cases ho : contentValue (evalAll σ v E.st) y with
+    | some u => exact hl y (List.contains_iff_mem.1 h) u ho
+    | none => simp [nodeContent, ho] at h1
+  · next j ins =>
+    have h1 : nodeContent σ v (evalAll σ v E.st) E.st.tyOf ⟨x, .ver (.joined j ins), ty⟩ = some (.owned w) :=
+      (Growing.node_content B.wf v hn).symm.trans h0
+    simp only [nodeContent] at h1
+    cases ht : v.took j with
+    | none => rw [ht] at h1; cases h1
+    | some i =>
+      rw [ht] at h1
+      dsimp only at h1
+      cases hi : ins[i]? with
+      | none => rw [hi] at h1; cases h1
+      | some y =>
+        rw [hi] at h1
+        exact use (List.all_eq_true.1 h y (List.mem_of_getElem? hi)) h1
+  · next c choice chosen other =>
+    have h1 : nodeContent σ v (evalAll σ v E.st) E.st.tyOf ⟨x, .ver (.cond c choice chosen other), ty⟩ =
+        some (.owned w) := (Growing.node_content B.wf v hn).symm.trans h0
+    rw [Bool.and_eq_true] at h
+    simp only [nodeContent] at h1
+    split at h1
+    · exact use h.1 h1
+    · exact use h.2 h1
+  · cases h
+
+theorem Base.overs_content (B : Base E v entry now hist) {name : String} : ∀ x ∈ E.overs name, ∀ w,
+    contentValue (evalAll σ v E.st) x = some w → ∃ w', contentValue (evalAll σ v E.st) name = some w' := by
+  have fold : ∀ ns : List (SNode σ), (∀ n ∈ ns, n ∈ E.st.nodes) →
+      ∀ x ∈ ns.foldr (fun n l => if n.name = name ∨ madeOver l n = true then n.name :: l else l) [], ∀ w,
+        contentValue (evalAll σ v E.st) x = some w → ∃ w', contentValue (evalAll σ v E.st) name = some w' := by
+    intro ns
+    induction ns with
+    | nil => exact fun _ x hx => nomatch hx
+    | cons n ns ih =>
+      intro hin x hx w hw
+      have rest := ih fun m hm => hin m (List.mem_cons_of_mem _ hm)
+      rw [List.foldr_cons] at hx
+      split at hx
+      · next hc =>
+        rcases List.mem_cons.1 hx with rfl | hx
+        · rcases hc with he | hc
+          · exact ⟨w, he ▸ hw⟩
+          · exact B.over_step rest (hin n List.mem_cons_self) hc hw
+        · exact rest x hx w hw
+      · exact rest x hx w hw
+  exact fold E.st.nodes fun _ h => h
+
 /-- What a read through a reference that has a value holds is what the
 alternative taken gives. -/
 theorem Base.read_taken (B : Base E v entry now hist) {name : String} {reads : List RefRead}
@@ -1444,13 +1516,18 @@ theorem Base.read_taken (B : Base E v entry now hist) {name : String} {reads : L
       E.reaches r.version r.path ty = true ∧ contentValue (evalAll σ v E.st) name = some w ∧
       readContent σ (evalAll σ v E.st) E.st.tyOf r.version r.path = some (.owned w) := by
   unfold Env.wholeReads at h
-  rw [Bool.and_eq_true, Bool.or_eq_true, Bool.or_eq_true, Bool.and_eq_true] at h
+  rw [Bool.and_eq_true, Bool.or_eq_true, Bool.and_eq_true] at h
   obtain ⟨hc, hall⟩ := h
   have hval : ∃ w, contentValue (evalAll σ v E.st) name = some w := by
-    rcases hc with (hc | hc) | ⟨hc, hd⟩
-    · obtain ⟨w, hw, _⟩ := B.typed name (by simpa using hc) _ (node?_of_mem B.names hn) ⟨_, rfl⟩
-      exact ⟨w, hw⟩
-    · exact B.made name (by simpa using hc)
+    rcases hc with hc | ⟨hc, hd⟩
+    · obtain ⟨x, hx, hc⟩ := List.any_eq_true.1 hc
+      rw [Bool.or_eq_true, Bool.and_eq_true] at hc
+      rcases hc with ⟨hc, hval⟩ | hc
+      · obtain ⟨n, hm, rfl, hk⟩ := isVal_mem hval
+        obtain ⟨w, hw, _⟩ := B.typed n.name (List.contains_iff_mem.1 hc) n (node?_of_mem B.names hm) hk
+        exact B.overs_content _ hx w hw
+      · obtain ⟨w, hw⟩ := B.made x (List.contains_iff_mem.1 hc)
+        exact B.overs_content _ hx w hw
     · obtain ⟨h0, hh0⟩ := Option.isSome_iff_exists.1
         (B.valued_content (c := []) rfl hn (sv := .refRead reads selection) rfl hc)
       have hh1 : frameHeld σ (evalAll σ v E.st) ⟨name, .val (.refRead reads selection), ty⟩ = some h0 := by

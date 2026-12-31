@@ -65,7 +65,9 @@ macro_rules! twice {
 /// The sum of 1024 times `$term`, of 2047 nodes where that is a name.
 macro_rules! sum_of_1024 {
     ($term:literal) => {
-        twice!(twice!(twice!(twice!(twice!(twice!(twice!(twice!(twice!(twice!($term))))))))))
+        twice!(twice!(twice!(twice!(twice!(twice!(twice!(twice!(
+            twice!(twice!($term))
+        ))))))))
     };
 }
 
@@ -109,7 +111,9 @@ macro_rules! conjunctions {
 pub(super) const OVERSIZED: &[RepairPair] = &[
     RepairPair {
         name: "relation-too-many-nodes.wf",
-        rejected: contract!("i: u64", concat!(
+        rejected: contract!(
+            "i: u64",
+            concat!(
                 "  define d0 = i;\n",
                 "  define d1 = d0 + d0;\n",
                 "  define d2 = d1 + d1;\n",
@@ -123,7 +127,8 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
                 "  define d10 = d9 + d9;\n",
                 "  define d11 = d10 + d10;\n",
                 "  requires d11 <= d11;\n",
-            )),
+            )
+        ),
         rule: "REL-5",
         sentences: &[
             "]: RelationNotFormed\n",
@@ -139,7 +144,9 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
     },
     RepairPair {
         name: "range-end-too-many-nodes.wf",
-        rejected: contract!("i: u64, xs: &[u64]", concat!(
+        rejected: contract!(
+            "i: u64, xs: &[u64]",
+            concat!(
                 "  define d0 = i;\n",
                 "  define d1 = d0 + d0;\n",
                 "  define d2 = d1 + d1;\n",
@@ -154,7 +161,8 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
                 "  define d11 = d10 + d10;\n",
                 "  define d12 = d11 + d11;\n",
                 "  requires forall small(k in 0_u64..d12): xs^[k] <= 9_u64;\n",
-            )),
+            )
+        ),
         rule: "REL-5",
         sentences: &[
             "]: RelationNotFormed\n",
@@ -163,13 +171,22 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
             "\n  mechanical_fix: where the value over the limit adds one value to itself, write the sum as one product by a constant, such as `4_u64 * x` for `x + x + x + x`; where it reads only the parameters, take it as a parameter of its own, which the caller computes\n",
         ],
         repaired: &[
-            contract!("i: u64, xs: &[u64]", "  requires forall small(k in 0_u64..4096_u64 * i): xs^[k] <= 9_u64;\n"),
-            contract!("stop: u64, xs: &[u64]", "  requires forall small(k in 0_u64..stop): xs^[k] <= 9_u64;\n"),
+            contract!(
+                "i: u64, xs: &[u64]",
+                "  requires forall small(k in 0_u64..4096_u64 * i): xs^[k] <= 9_u64;\n"
+            ),
+            contract!(
+                "stop: u64, xs: &[u64]",
+                "  requires forall small(k in 0_u64..stop): xs^[k] <= 9_u64;\n"
+            ),
         ],
     },
     RepairPair {
         name: "clause-conjunction-too-many-nodes.wf",
-        rejected: contract!("i: u64, j: u64", concat!(conjunctions!(), "  requires band(c10, e10);\n")),
+        rejected: contract!(
+            "i: u64, j: u64",
+            concat!(conjunctions!(), "  requires band(c10, e10);\n")
+        ),
         rule: "REL-5",
         sentences: &[
             "]: RelationNotFormed\n",
@@ -177,13 +194,20 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
             "\n  reason: TooManyNodes\n",
             "\n  mechanical_fix: write each conjunct as a clause of its own\n",
         ],
-        repaired: &[
-            contract!("i: u64, j: u64", concat!(conjunctions!(), "  requires c10;\n  requires e10;\n")),
-        ],
+        repaired: &[contract!(
+            "i: u64, j: u64",
+            concat!(conjunctions!(), "  requires c10;\n  requires e10;\n")
+        )],
     },
     RepairPair {
         name: "guard-conjunction-too-many-nodes.wf",
-        rejected: contract!("i: u64, j: u64, xs: &[u64]", concat!(conjunctions!(), "  requires forall small(k in 0_u64..xs^.len) when band(c10, e10): xs^[k] <= 9_u64;\n")),
+        rejected: contract!(
+            "i: u64, j: u64, xs: &[u64]",
+            concat!(
+                conjunctions!(),
+                "  requires forall small(k in 0_u64..xs^.len) when band(c10, e10): xs^[k] <= 9_u64;\n"
+            )
+        ),
         rule: "REL-5",
         sentences: &[
             "]: RelationNotFormed\n",
@@ -191,13 +215,23 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
             "\n  reason: TooManyNodes\n",
             "\n  mechanical_fix: write each conjunct as a guard of its own, separated by commas\n",
         ],
-        repaired: &[
-            contract!("i: u64, j: u64, xs: &[u64]", concat!(conjunctions!(), "  requires forall small(k in 0_u64..xs^.len) when c10, e10: xs^[k] <= 9_u64;\n")),
-        ],
+        repaired: &[contract!(
+            "i: u64, j: u64, xs: &[u64]",
+            concat!(
+                conjunctions!(),
+                "  requires forall small(k in 0_u64..xs^.len) when c10, e10: xs^[k] <= 9_u64;\n"
+            )
+        )],
     },
     RepairPair {
         name: "conclusion-conjunction-too-many-nodes.wf",
-        rejected: contract!("i: u64, j: u64, xs: &[u64]", concat!(conjunctions!(), "  requires forall small(k in 0_u64..xs^.len): band(c10, e10);\n")),
+        rejected: contract!(
+            "i: u64, j: u64, xs: &[u64]",
+            concat!(
+                conjunctions!(),
+                "  requires forall small(k in 0_u64..xs^.len): band(c10, e10);\n"
+            )
+        ),
         rule: "REL-5",
         sentences: &[
             "]: RelationNotFormed\n",
@@ -205,13 +239,19 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
             "\n  reason: TooManyNodes\n",
             "\n  mechanical_fix: write each conjunct as a conclusion of its own, separated by commas\n",
         ],
-        repaired: &[
-            contract!("i: u64, j: u64, xs: &[u64]", concat!(conjunctions!(), "  requires forall small(k in 0_u64..xs^.len): c10, e10;\n")),
-        ],
+        repaired: &[contract!(
+            "i: u64, j: u64, xs: &[u64]",
+            concat!(
+                conjunctions!(),
+                "  requires forall small(k in 0_u64..xs^.len): c10, e10;\n"
+            )
+        )],
     },
     RepairPair {
         name: "disjunction-too-many-nodes.wf",
-        rejected: contract!("i: u64", concat!(
+        rejected: contract!(
+            "i: u64",
+            concat!(
                 "  define c0 = i <= 9_u64;\n",
                 "  define c1 = bor(c0, c0);\n",
                 "  define c2 = bor(c1, c1);\n",
@@ -225,7 +265,8 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
                 "  define c10 = bor(c9, c9);\n",
                 "  define c11 = bor(c10, c10);\n",
                 "  requires c11;\n",
-            )),
+            )
+        ),
         rule: "REL-5",
         sentences: &[
             "]: RelationNotFormed\n",
@@ -233,13 +274,18 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
             "\n  reason: TooManyNodes\n",
             "\n  mechanical_fix: where the truth value over the limit reads only the parameters, take it as a `Bool` parameter, which the caller computes, and write `is True` after its name\n",
         ],
-        repaired: &[
-            contract!("i: u64, near: Bool", "  requires near is True;\n"),
-        ],
+        repaired: &[contract!(
+            "i: u64, near: Bool",
+            "  requires near is True;\n"
+        )],
     },
     RepairPair {
         name: "invariant-sum-too-many-nodes.wf",
-        rejected: body!("  invariant small: ", twice!(sum_of_1024!("i")), " <= 18432_u64;\n"),
+        rejected: body!(
+            "  invariant small: ",
+            twice!(sum_of_1024!("i")),
+            " <= 18432_u64;\n"
+        ),
         rule: "REL-5",
         sentences: &[
             "]: RelationNotFormed\n",
@@ -247,9 +293,7 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
             "\n  reason: TooManyNodes\n",
             "\n  mechanical_fix: where the value over the limit adds one value to itself, write the sum as one product by a constant, such as `4_u64 * x` for `x + x + x + x`\n",
         ],
-        repaired: &[
-            body!("  invariant small: 2048_u64 * i <= 18432_u64;\n"),
-        ],
+        repaired: &[body!("  invariant small: 2048_u64 * i <= 18432_u64;\n")],
     },
     RepairPair {
         name: "invariant-conjunction-too-many-nodes.wf",
@@ -267,15 +311,13 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
             "\n  reason: TooManyNodes\n",
             "\n  mechanical_fix: write each conjunct as an invariant of its own\n",
         ],
-        repaired: &[
-            body!(
-                "  invariant first: ",
-                sum_of_1024!("i"),
-                " <= 9216_u64;\n  invariant second: ",
-                sum_of_1024!("j"),
-                " <= 9216_u64;\n"
-            ),
-        ],
+        repaired: &[body!(
+            "  invariant first: ",
+            sum_of_1024!("i"),
+            " <= 9216_u64;\n  invariant second: ",
+            sum_of_1024!("j"),
+            " <= 9216_u64;\n"
+        )],
     },
     RepairPair {
         name: "type-invariant-conjunction-too-many-nodes.wf",
@@ -293,15 +335,13 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
             "\n  reason: TooManyNodes\n",
             "\n  mechanical_fix: where each conjunct reads the invariant's binder, write each as an invariant of its own\n",
         ],
-        repaired: &[
-            carried!(
+        repaired: &[carried!(
             "  invariant first(span): ",
             sum_of_1024!("span.low"),
             " <= 9216_u64;\n  invariant second(span): ",
             sum_of_1024!("span.high"),
             " <= 9216_u64;\n"
-        ),
-        ],
+        )],
     },
     // [PRF-1] the step is true and the target does not need it, so either
     // alternative alone repairs the certificate.
@@ -320,9 +360,6 @@ pub(super) const OVERSIZED: &[RepairPair] = &[
                 "`\n"
             ),
         ],
-        repaired: &[
-            step!("    use (2048_u64 * a <= b);\n"),
-            step!(""),
-        ],
+        repaired: &[step!("    use (2048_u64 * a <= b);\n"), step!("")],
     },
 ];

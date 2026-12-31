@@ -1,9 +1,12 @@
-name: Exchange the products of a divided Lean build
-description: Starts a process that gives the other machines of this run what this one makes, and takes what they make, until the job ends.
+name: Divide a Lean build and exchange its products
+description: Starts a process that tells the other machines of this run how fast this one is, brings the division of the build that machine 0 makes from that, and then gives them what this machine makes and takes what they make, until the job ends.
 inputs:
   directory:
-    description: The directory that .github/proof-share.pl was installed with.
+    description: The directory that .github/proof-share.pl works with. It holds `base`, `machine`, proof-sources.pl and, where the machine has timed the sample, `speed`.
     required: true
+  minutes:
+    description: How long a part may take, which the uploads of a machine are spread over. The default is the stage of a part in proof.yml.
+    default: '95'
 runs:
   using: node24
   main: dist/index.js

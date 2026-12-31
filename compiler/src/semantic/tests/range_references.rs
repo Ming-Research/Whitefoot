@@ -29,7 +29,8 @@
 //! subscript tests, not with the retired view apparatus.
 
 use crate::{
-    DerivedDisposition, RelationPlace, SemanticIssueKind, SemanticLocation, SemanticOutcome, SemanticRule,
+    DerivedDisposition, RelationPlace, SemanticIssueKind, SemanticLocation, SemanticOutcome,
+    SemanticRule,
 };
 
 use super::{assert_accepts, assert_rule_kind, undischarged, with_semantics};
@@ -284,9 +285,11 @@ fn a_run_selector_is_no_element() {
 }
 
 fn assert_run_selector_refused(source: &str) {
-    assert_rule_kind(source.as_bytes(), SemanticRule::Op4, |kind| {
-        matches!(kind, SemanticIssueKind::TypeMismatch { found, .. } if found == "a run of elements")
-    });
+    assert_rule_kind(
+        source.as_bytes(),
+        SemanticRule::Op4,
+        |kind| matches!(kind, SemanticIssueKind::TypeMismatch { found, .. } if found == "a run of elements"),
+    );
 }
 
 /// The bodies that select `rows^[1_u64].cells[1_u64]`, by one place and
@@ -320,7 +323,10 @@ fn a_direct_range_selects_the_named_cell() {
         assert_rule_kind(known("2_u64").as_bytes(), SemanticRule::Rel6, |kind| {
             matches!(
                 kind,
-                SemanticIssueKind::UndischargedRelation { place: RelationPlace::Postcondition, .. }
+                SemanticIssueKind::UndischargedRelation {
+                    place: RelationPlace::Postcondition,
+                    ..
+                }
             )
         });
     }
@@ -539,7 +545,13 @@ fn main() -> status: std::process::ExitStatus pure {{
         "  if 0_u64 < items^.len {\n    if left[0_u64].len == 1_u64 {\n      if right[0_u64].len == 0_u64 {\n        let answer = needs_one(value: items^[0_u64].len);\n      }\n    }\n  }",
     );
     assert_rule_kind(conflicting.as_bytes(), SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 }
 
@@ -577,7 +589,13 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(source, SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 }
 
@@ -599,10 +617,7 @@ fn an_endpoint_above_the_length_leaves_the_formation_undischarged() {
 }
 "#;
     assert_rule_kind(source, SemanticRule::Ref4, |kind| {
-        matches!(
-            kind,
-            SemanticIssueKind::UnprovedObligation { .. }
-        )
+        matches!(kind, SemanticIssueKind::UnprovedObligation { .. })
     });
 }
 
@@ -1329,7 +1344,6 @@ fn main() -> status: std::process::ExitStatus pure {{
     );
 }
 
-
 /// [STATE-1] canonical identity does not make a direct page length immutable:
 /// place_back writes the owner's length and kills the earlier equality.
 #[test]
@@ -1388,7 +1402,10 @@ fn direct_page_element_bound_dies_after_take_back() {
                 panic!("the stale element bound must be refused: {outcome:?}");
             };
             assert_eq!(issue.rule(), SemanticRule::Op4);
-            let SemanticIssueKind::UnprovedObligation { obligation: residual, .. } = issue.kind()
+            let SemanticIssueKind::UnprovedObligation {
+                obligation: residual,
+                ..
+            } = issue.kind()
             else {
                 panic!("expected the element's bounds obligation: {issue:?}");
             };
@@ -1579,7 +1596,13 @@ fn main() -> status: std::process::ExitStatus pure {
 }
 "#;
     assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 }
 
@@ -1589,7 +1612,13 @@ fn main() -> status: std::process::ExitStatus pure {
 fn an_unused_same_range_actual_does_not_taint_a_root_requirement() {
     let source = same_frame_call_program("rows^[0_u64].f", "part^[0_u64].f");
     assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
-        matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+        matches!(
+            kind,
+            SemanticIssueKind::UndischargedRelation {
+                place: crate::RelationPlace::Requirement,
+                ..
+            }
+        )
     });
 }
 
@@ -1616,7 +1645,13 @@ fn a_same_range_conjunct_does_not_taint_a_root_conjunct() {
             ),
         );
         assert_rule_kind(source.as_bytes(), SemanticRule::Rel6, |kind| {
-            matches!(kind, SemanticIssueKind::UndischargedRelation { place: crate::RelationPlace::Requirement, .. })
+            matches!(
+                kind,
+                SemanticIssueKind::UndischargedRelation {
+                    place: crate::RelationPlace::Requirement,
+                    ..
+                }
+            )
         });
     }
 }
@@ -1749,7 +1784,10 @@ fn an_unused_same_range_scalar_actual_does_not_taint_a_root_quantified_bound() {
                 "fn need_empty(bound: u64, unused: u64)",
             );
     let found = undischarged(source.as_bytes());
-    assert!(found.clause.starts_with("requires forall empty("), "{found:?}");
+    assert!(
+        found.clause.starts_with("requires forall empty("),
+        "{found:?}"
+    );
 }
 
 /// The inner f read is one and the run has one element. The outer read at
@@ -1778,7 +1816,10 @@ fn an_unused_same_range_read_does_not_taint_a_root_quantified_bound() {
         "let ignored = part^[0_u64].f;\n    ",
     );
     let found = undischarged(source.as_bytes());
-    assert!(found.clause.starts_with("requires forall empty("), "{found:?}");
+    assert!(
+        found.clause.starts_with("requires forall empty("),
+        "{found:?}"
+    );
 }
 
 /// Unresolved formal index and range captures must not turn an independent
@@ -1796,7 +1837,10 @@ fn unresolved_formal_writes_keep_an_unrelated_range_failure() {
         .as_slice(),
     ] {
         let found = undischarged(source);
-        assert!(found.clause.starts_with("requires forall impossible("), "{found:?}");
+        assert!(
+            found.clause.starts_with("requires forall impossible("),
+            "{found:?}"
+        );
     }
 }
 
@@ -1865,7 +1909,10 @@ fn a_formal_write_row_loses_only_the_elements_its_argument_selects() {
             .replace("array_filled::<u64, 1>", "array_filled::<u64, 2>")
             .replace("&rows[0_u64..1_u64]", "&rows[0_u64..2_u64]");
         let found = undischarged(read.as_bytes());
-        assert!(found.clause.starts_with("requires forall impossible("), "{found:?}");
+        assert!(
+            found.clause.starts_with("requires forall impossible("),
+            "{found:?}"
+        );
         let apart = read.replace("lo: 0_u64, hi: 1_u64", "lo: 1_u64, hi: 2_u64");
         assert_ne!(read, apart);
         super::assert_accepts(apart.as_bytes());

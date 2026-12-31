@@ -36,16 +36,17 @@ use crate::{
 use super::super::model::{
     BindingId, CheckedContainerRoot, CheckedEffectStep, CheckedExpression, CheckedLoopId,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep, CheckedRangeRoot,
-    CheckedRangeSource, CheckedReferenceHolder, CheckedShared, CheckedTargetDomainObligation, CheckedType, EventNames,
-    WindowShape,
+    CheckedRangeSource, CheckedReferenceHolder, CheckedShared, CheckedTargetDomainObligation,
+    CheckedType, EventNames, WindowShape,
 };
 use super::super::place_graph::Side;
-use super::super::places::compare::{BelowWindow, Comparison, Known, Meeting};
-use super::super::places::{
-    CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, HeaderPositions, PlaceRoot, PlaceStep, Places, ResolvedPlace,
-};
 #[cfg(test)]
 use super::super::places::Listing;
+use super::super::places::compare::{BelowWindow, Comparison, Known, Meeting};
+use super::super::places::{
+    CapturedRange, CapturedTerm, CapturedValue, DescendantTarget, HeaderPositions, PlaceRoot,
+    PlaceStep, Places, ResolvedPlace,
+};
 use super::effect_set::{EffectPaths, EffectRow, EffectStep, GrowingPaths, effect_path_covers};
 use super::separations::{EventSite, OpenPairs, OpenRule, Preservation, PreservationRule};
 use super::{AccessRole, CheckStop, Checker, LocalBinding, PlaceAccess, TypedExpression};
@@ -1130,7 +1131,8 @@ impl<'unit> Checker<'_, 'unit> {
             .tree
             .first_child_with(node, Production::Place)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
-        let mut formed = self.check_place_borrow(context, carrier, node, place_node, bindings, loop_depth)?;
+        let mut formed =
+            self.check_place_borrow(context, carrier, node, place_node, bindings, loop_depth)?;
         if formed.expression.formation_reads_place()
             && let Some(reference) = &formed.reference
         {
@@ -1686,13 +1688,8 @@ impl<'unit> Checker<'_, 'unit> {
         } else {
             prefix
         };
-        let (mut path, mut ty, mut carried) = self.resolve_storage_path(
-            context,
-            storage_prefix,
-            root_type,
-            bindings,
-            loop_depth,
-        )?;
+        let (mut path, mut ty, mut carried) =
+            self.resolve_storage_path(context, storage_prefix, root_type, bindings, loop_depth)?;
         if page_prefix {
             if let (
                 Some(last),
@@ -2098,13 +2095,8 @@ impl<'unit> Checker<'_, 'unit> {
                 local.ty,
             )
         } else {
-            let (path, ty, offsets) = self.resolve_storage_path(
-                context,
-                base_suffixes,
-                root_type,
-                bindings,
-                loop_depth,
-            )?;
+            let (path, ty, offsets) =
+                self.resolve_storage_path(context, base_suffixes, root_type, bindings, loop_depth)?;
             carried = offsets;
             // [REF-4] a range over a `Ring` is refused: a wrapped window is
             // two extents and `&[T]` has one `len`.
@@ -2758,7 +2750,8 @@ impl<'unit> TypeContext<'unit> {
                     .first_ending(
                         &|root| {
                             read(self.selected_at_root(root, bindings).map(|selected| {
-                                selected.map_or(EntryReading::Entry, |ty| EntryReading::Above(Some(ty)))
+                                selected
+                                    .map_or(EntryReading::Entry, |ty| EntryReading::Above(Some(ty)))
                             }))
                         },
                         &|above, step| read(self.entry_below(above, step)),
@@ -2777,8 +2770,15 @@ impl<'unit> TypeContext<'unit> {
         let entry = match step {
             PlaceStep::Descendant(_) | PlaceStep::Entries(_) => true,
             PlaceStep::Index(_) => match selected {
-                None | Some(SelectedType { ty: CheckedType::Entries { .. }, .. }) => true,
-                Some(SelectedType { ty: CheckedType::Nominal(base), range: false }) => matches!(
+                None
+                | Some(SelectedType {
+                    ty: CheckedType::Entries { .. },
+                    ..
+                }) => true,
+                Some(SelectedType {
+                    ty: CheckedType::Nominal(base),
+                    range: false,
+                }) => matches!(
                     self.nominal(base)?.kind,
                     CheckedNominalKind::Shared {
                         shape: CheckedShared::Map { .. },
@@ -3190,7 +3190,8 @@ impl<'unit> TypeContext<'unit> {
             }
         }
         for (declaration, holder) in preserved {
-            let (Some(asked), Some((reference, anchors))) = (&asked, before.get(&declaration)) else {
+            let (Some(asked), Some((reference, anchors))) = (&asked, before.get(&declaration))
+            else {
                 continue;
             };
             let preservation = Rc::new(Preservation {
@@ -3658,10 +3659,18 @@ mod tests {
         let (listed, shapes) = described(&one);
         assert_eq!(listed, 2, "one for each root");
         assert_eq!(
-            shapes.iter().map(|location| location.path.root).collect::<Vec<_>>(),
+            shapes
+                .iter()
+                .map(|location| location.path.root)
+                .collect::<Vec<_>>(),
             [0, 5].map(|root| PlaceRoot::Binding(BindingId(root)))
         );
-        assert!(shapes.iter().all(|location| !location.path.has_descendant()), "{shapes:?}");
+        assert!(
+            shapes
+                .iter()
+                .all(|location| !location.path.has_descendant()),
+            "{shapes:?}"
+        );
 
         let parted = sets.all(&[at(0, 0, 0), at(0, 1, 1), at(0, 2, 0)]);
         let (listed, cover) = described(&parted);
@@ -3810,7 +3819,11 @@ mod tests {
         let joined = other_formation.paths.list(Listing::Rejection);
         assert_eq!(joined.len(), 2);
         assert_eq!(
-            joined[0].path.iter().filter_map(|step| step.spelled_index()).collect::<Vec<_>>(),
+            joined[0]
+                .path
+                .iter()
+                .filter_map(|step| step.spelled_index())
+                .collect::<Vec<_>>(),
             [(CaptureId::source(1), CapturedTerm::Binding(BindingId(1)))]
         );
     }

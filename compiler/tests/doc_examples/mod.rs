@@ -1,6 +1,7 @@
 mod reserved_words;
 
 use std::any::Any;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -164,10 +165,7 @@ fn fences(lines: &[&str]) -> Vec<Fence> {
                     || prefix.bytes().any(|byte| !byte.is_ascii_whitespace()))
                     && prefix.bytes().all(|byte| {
                         byte.is_ascii_whitespace()
-                            || matches!(
-                                byte,
-                                b'>' | b'-' | b'+' | b'*' | b'.' | b')' | b'0'..=b'9'
-                            )
+                            || matches!(byte, b'>' | b'-' | b'+' | b'*' | b'.' | b')' | b'0'..=b'9')
                     })
                     && let Some((_, _, _, info)) = fence_start(&content[position..])
                     && matches!(
@@ -342,7 +340,9 @@ fn parse_example(info: &str) -> Result<Example, String> {
         return Err("over=previous belongs to a reject group".to_owned());
     }
     if over_previous && root.is_some() {
-        return Err("a group that replaces files keeps the root of the group it replaces".to_owned());
+        return Err(
+            "a group that replaces files keeps the root of the group it replaces".to_owned(),
+        );
     }
     Ok(Example {
         explicit_outcome: expectation.is_some(),
@@ -365,19 +365,21 @@ struct Program {
     files: Vec<(String, String)>,
 }
 
-/// The index after the last fence of the group that starts at `start`: the
-/// consecutive `part=` fences that only blank lines separate.
+fn is_program_part(info: &str) -> bool {
+    let mut words = info.split_whitespace();
+    words.next() == Some("whitefoot") && words.any(|word| word.starts_with("part="))
+}
+
+/// Consecutive `part=` fences that only blank lines separate belong to one group.
 fn group_end(lines: &[&str], blocks: &[Fence], start: usize) -> usize {
     let mut end = start + 1;
     while let Some(next) = blocks.get(end) {
         let previous = &blocks[end - 1];
         if !previous.closed
-            || next.error.is_some()
-            || !next.closed
             || !lines[previous.closing + 1..next.opening]
                 .iter()
                 .all(|line| markdown_blank(line))
-            || !parse_example(&next.info).is_ok_and(|example| example.part.is_some())
+            || !is_program_part(&next.info)
         {
             break;
         }
@@ -392,8 +394,18 @@ fn resolve_group(group: &[Fence], base: Option<&Program>) -> Result<Program, Str
     let mut written: Vec<(String, String)> = Vec::new();
     let mut head = None;
     for (position, block) in group.iter().enumerate() {
+        if let Some(error) = block.error {
+            return Err(format!("part at line {}: {error}", block.opening + 1));
+        }
+        if !block.closed {
+            return Err(format!(
+                "expected closing fence for part at line {}; actual end of file",
+                block.opening + 1
+            ));
+        }
         let example = parse_example(&block.info)?;
-        if position > 0 && (example.explicit_outcome || example.root.is_some() || example.over_previous)
+        if position > 0
+            && (example.explicit_outcome || example.root.is_some() || example.over_previous)
         {
             return Err(
                 "only the first fence of a group states the outcome, root= and over=previous"
@@ -493,7 +505,8 @@ fn check_program(expectation: &Expectation, program: &Program) -> Vec<String> {
         }
     };
     if let Expectation::Run(status) = expectation {
-        return match loaded.and_then(|program| program.compile("main", limits, OverlapLowering::Off))
+        return match loaded
+            .and_then(|program| program.compile("main", limits, OverlapLowering::Off))
         {
             Ok(module) => run_compiled(module, *status),
             Err(failure) => vec![format!(
@@ -502,7 +515,11 @@ fn check_program(expectation: &Expectation, program: &Program) -> Vec<String> {
             )],
         };
     }
-    judge(expectation, loaded.and_then(|program| program.check(limits)), None)
+    judge(
+        expectation,
+        loaded.and_then(|program| program.check(limits)),
+        None,
+    )
 }
 
 /// Runs a compiled example and compares its exit status with `status`.
@@ -593,10 +610,60 @@ fn panic_message(payload: &(dyn Any + Send)) -> &str {
     }
 }
 
-fn check_document(path: &Path, text: &str) -> Vec<String> {
+#[derive(Default)]
+struct DocumentCheck {
+    failures: Vec<String>,
+    verified_rejections: BTreeSet<String>,
+}
+
+impl DocumentCheck {
+    fn check_document_at(&mut self, path: &Path, text: &str) {
+        let document = check_document(path, text);
+        self.failures.extend(document.failures);
+        if path.starts_with("docs/manual") {
+            self.verified_rejections
+                .extend(document.verified_rejections);
+        }
+    }
+
+    fn check_paths(&mut self, root: &Path, files: impl IntoIterator<Item = PathBuf>) {
+        for path in files {
+            let relative = path
+                .strip_prefix(root)
+                .expect("documentation is in the repository");
+            match std::fs::read_to_string(&path) {
+                Ok(text) => self.check_document_at(relative, &text),
+                Err(error) => self.failures.push(format!(
+                    "{}: cannot read documentation: {error}",
+                    relative.display()
+                )),
+            }
+        }
+    }
+
+    fn assert_passes(&self) {
+        assert!(
+            self.failures.is_empty(),
+            "documentation examples failed ({} failures):\n{}",
+            self.failures.len(),
+            self.failures.join("\n\n")
+        );
+    }
+}
+
+fn following_diagnostic<'a>(lines: &[&str], blocks: &'a [Fence], last: usize) -> Option<&'a Fence> {
+    blocks.get(last + 1).filter(|next| {
+        next.info.split_whitespace().next() == Some("whitefoot-output")
+            && lines[blocks[last].closing + 1..next.opening]
+                .iter()
+                .all(|line| markdown_blank(line))
+    })
+}
+
+fn check_document(path: &Path, text: &str) -> DocumentCheck {
     let lines = text.split_inclusive('\n').collect::<Vec<_>>();
     let blocks = fences(&lines);
-    let mut failures = Vec::new();
+    let mut report = DocumentCheck::default();
     let mut attached_output = None;
     // The accepted multi-file program a later group may replace files of, and
     // the index of the fence after the group already checked.
@@ -608,7 +675,7 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
         }
         let location = format!("{}:{}", path.display(), block.opening + 1);
         if let Some(error) = block.error {
-            failures.push(format!(
+            report.failures.push(format!(
                 "{location}: expected a readable Whitefoot fence; actual {error}"
             ));
             continue;
@@ -618,7 +685,7 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
         if kind != Some("whitefoot")
             && let Some(attribute) = words.next()
         {
-            failures.push(format!(
+            report.failures.push(format!(
                 "{location}: expected no attributes on {:?} fence; actual {attribute:?}",
                 kind.unwrap_or("")
             ));
@@ -626,12 +693,14 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
         }
         if kind == Some("whitefoot-output") {
             if attached_output != Some(index) {
-                failures.push(format!(
+                report.failures.push(format!(
                     "{location}: expected whitefoot-output immediately after a whitefoot reject block; actual unattached output"
                 ));
             }
             if !block.closed {
-                failures.push(format!("{location}: expected closing fence; actual end of file"));
+                report.failures.push(format!(
+                    "{location}: expected closing fence; actual end of file"
+                ));
             }
             continue;
         }
@@ -639,12 +708,18 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
             continue;
         }
         if !block.closed {
-            failures.push(format!("{location}: expected closing fence; actual end of file"));
+            report.failures.push(format!(
+                "{location}: expected closing fence; actual end of file"
+            ));
+            continue;
         }
         let example = match parse_example(&block.info) {
             Ok(example) => example,
             Err(error) => {
-                failures.push(format!(
+                if is_program_part(&block.info) {
+                    resume = group_end(&lines, &blocks, index);
+                }
+                report.failures.push(format!(
                     "{location}: expected valid whitefoot attributes; actual {error}"
                 ));
                 continue;
@@ -656,20 +731,29 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
             let program = match resolve_group(&blocks[index..end], accepted.as_ref()) {
                 Ok(program) => program,
                 Err(error) => {
-                    failures.push(format!(
+                    report.failures.push(format!(
                         "{location}: expected a valid multi-file group; actual {error}"
                     ));
                     continue;
                 }
             };
+            // The next iteration reports the forbidden block as unattached.
+            if following_diagnostic(&lines, &blocks, end - 1).is_some() {
+                continue;
+            }
             let result = std::panic::catch_unwind(|| check_program(&example.expectation, &program));
             match result {
-                Ok(errors) => failures.extend(
+                Ok(errors) if errors.is_empty() => {
+                    if let Expectation::Reject(rule) = &example.expectation {
+                        report.verified_rejections.insert(rule.clone());
+                    }
+                }
+                Ok(errors) => report.failures.extend(
                     errors
                         .into_iter()
                         .map(|error| format!("{location}: {error}")),
                 ),
-                Err(payload) => failures.push(format!(
+                Err(payload) => report.failures.push(format!(
                     "{location}: expected {:?}; actual compiler/build/run panic: {}",
                     example.expectation,
                     panic_message(payload.as_ref())
@@ -680,16 +764,13 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
             }
             continue;
         }
-        let next = blocks.get(index + 1).filter(|next| {
-            block.closed
-                && next.info == "whitefoot-output"
-                && lines[block.closing + 1..next.opening]
-                    .iter()
-                    .all(|line| markdown_blank(line))
-        });
+        let next = following_diagnostic(&lines, &blocks, index);
         let expected_output = match (&example.expectation, next) {
             (Expectation::Reject(_), Some(output)) => {
                 attached_output = Some(index + 1);
+                if !output.closed || output.error.is_some() || output.info != "whitefoot-output" {
+                    continue;
+                }
                 Some(output.body.as_str())
             }
             _ => None,
@@ -697,27 +778,29 @@ fn check_document(path: &Path, text: &str) -> Vec<String> {
         let result =
             std::panic::catch_unwind(|| check_example(&example, &block.body, expected_output));
         match result {
-            Ok(errors) => failures.extend(
+            Ok(errors) if errors.is_empty() => {
+                if let Expectation::Reject(rule) = &example.expectation {
+                    report.verified_rejections.insert(rule.clone());
+                }
+            }
+            Ok(errors) => report.failures.extend(
                 errors
                     .into_iter()
                     .map(|error| format!("{location}: {error}")),
             ),
-            Err(payload) => failures.push(format!(
+            Err(payload) => report.failures.push(format!(
                 "{location}: expected {:?}; actual compiler/build/run panic: {}",
                 example.expectation,
                 panic_message(payload.as_ref())
             )),
         }
     }
-    failures
+    report
 }
 
-fn documentation_files(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> {
-    let mut files = vec![root.join("README.md"), root.join("README.zh-CN.md")];
-    let mut directories = vec![
-        root.join("docs").join("guide"),
-        root.join("docs").join("manual"),
-    ];
+fn documentation_files(directory: PathBuf, failures: &mut Vec<String>) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut directories = vec![directory];
     while let Some(directory) = directories.pop() {
         let entries = match std::fs::read_dir(&directory) {
             Ok(entries) => entries,
@@ -752,30 +835,97 @@ fn documentation_files(root: &Path, failures: &mut Vec<String>) -> Vec<PathBuf> 
     files
 }
 
-#[test]
-fn documentation_examples() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+fn documentation_root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .expect("compiler package lives directly under the repository root");
-    let mut failures = Vec::new();
-    for path in documentation_files(root, &mut failures) {
-        let relative = path
-            .strip_prefix(root)
-            .expect("documentation is in the repository");
-        match std::fs::read_to_string(&path) {
-            Ok(text) => failures.extend(check_document(relative, &text)),
-            Err(error) => failures.push(format!(
-                "{}: cannot read documentation: {error}",
-                relative.display()
-            )),
-        }
-    }
-    assert!(
-        failures.is_empty(),
-        "documentation examples failed ({} failures):\n{}",
-        failures.len(),
-        failures.join("\n\n")
+        .expect("compiler package lives directly under the repository root")
+}
+
+#[test]
+fn readme_examples() {
+    let root = documentation_root();
+    let mut report = DocumentCheck::default();
+    report.check_paths(root, [root.join("README.md"), root.join("README.zh-CN.md")]);
+    report.assert_passes();
+}
+
+#[test]
+fn guide_examples() {
+    check_documentation_directory("docs/guide").assert_passes();
+}
+
+#[test]
+fn manual_examples() {
+    let mut report = check_documentation_directory("docs/manual");
+    let specification = concat!(
+        include_str!("../../../spec/kernel-spec.md"),
+        "\n",
+        include_str!("../../../spec/kernel-appendix.md"),
     );
+    let missing = missing_manual_rejections(specification, &report.verified_rejections);
+    if !missing.is_empty() {
+        report.failures.push(format!(
+            "manual lacks verified rejected examples for: {}",
+            missing.join(", ")
+        ));
+    }
+    report.assert_passes();
+}
+
+fn check_documentation_directory(directory: &str) -> DocumentCheck {
+    let root = documentation_root();
+    let mut report = DocumentCheck::default();
+    let files = documentation_files(root.join(directory), &mut report.failures);
+    report.check_paths(root, files);
+    report
+}
+
+fn missing_manual_rejections<'a>(
+    specification: &'a str,
+    examples: &BTreeSet<String>,
+) -> Vec<&'a str> {
+    let required: BTreeSet<_> = specification
+        .lines()
+        .filter_map(|line| line.strip_prefix("Rejection: ["))
+        .filter_map(|line| line.split_once(']'))
+        .map(|(rule, _)| rule)
+        .collect();
+    required
+        .into_iter()
+        .filter(|rule| !examples.contains(*rule))
+        .collect()
+}
+
+#[test]
+fn missing_manual_rejections_reports_uncovered_rules_in_order() {
+    let specification = "Rejection: [WAIT-3] at the call, payload its name.\n\
+                         Rejection: none.\n\
+                         Rejection: [OP-5] at the condition, payload its type.";
+    assert_eq!(
+        missing_manual_rejections(specification, &BTreeSet::new()),
+        ["OP-5", "WAIT-3"]
+    );
+    let examples = BTreeSet::from(["OP-5".to_owned(), "WAIT-3".to_owned()]);
+    assert!(missing_manual_rejections(specification, &examples).is_empty());
+}
+
+#[test]
+fn a_guide_rejection_does_not_cover_a_manual_rule() {
+    let source = include_str!("../../../tests/conformance/cases/op5-neg-redundant-proved.wf");
+    let text = format!("```whitefoot reject OP-5\n{source}```\n");
+    let specification = "Rejection: [OP-5] at the condition, payload its type.";
+    let mut report = DocumentCheck::default();
+
+    report.check_document_at(Path::new("docs/guide/fixture.md"), &text);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert_eq!(
+        missing_manual_rejections(specification, &report.verified_rejections),
+        ["OP-5"]
+    );
+
+    report.check_document_at(Path::new("docs/manual/fixture.md"), &text);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert!(missing_manual_rejections(specification, &report.verified_rejections).is_empty());
 }
 
 #[test]
@@ -834,7 +984,7 @@ fn markdown_fences_keep_exact_bytes_and_do_not_extract_nested_blocks() {
     assert!(blocks.iter().all(|block| block.closed));
 
     let invalid = "```whitefoot unexpected=value\nsource\n```\n\n~~~whitefoot-output\nwrong\n~~~\n";
-    let failures = check_document(Path::new("fixture.md"), invalid);
+    let failures = check_document(Path::new("fixture.md"), invalid).failures;
     assert_eq!(failures.len(), 2, "every malformed block is reported");
     assert!(failures[0].contains("fixture.md:1"));
     assert!(failures[0].contains("unknown attribute"));
@@ -885,12 +1035,13 @@ fn markdown_containers_preserve_program_and_output_contents() {
     let indented = "    ```whitefoot\n    source\n    ```\n";
     assert!(fences(&indented.split_inclusive('\n').collect::<Vec<_>>()).is_empty());
 
-    let failures = check_document(Path::new("fixture.md"), "- A list item.\n\t```whitefoot\n");
+    let failures =
+        check_document(Path::new("fixture.md"), "- A list item.\n\t```whitefoot\n").failures;
     assert_eq!(failures.len(), 1);
     assert!(failures[0].contains("fixture.md:2"));
     assert!(failures[0].contains("cannot interpret this Markdown container indentation"));
 
-    let failures = check_document(Path::new("fixture.md"), ">\t```whitefoot\n");
+    let failures = check_document(Path::new("fixture.md"), ">\t```whitefoot\n").failures;
     assert_eq!(failures.len(), 1);
     assert!(failures[0].contains("cannot interpret this Markdown container indentation"));
 }
@@ -902,16 +1053,19 @@ fn only_whitefoot_opts_in_and_other_fences_cannot_carry_attributes() {
         "```wf-output\nnot an expected rejection\n```\n",
         "```whitefootish\nnot a program\n```\n",
         "```text\nnot a program\n```\n",
+        "````markdown\n```whitefoot reject OP-5\nnot a program\n```\n````\n",
         "```sh\nnot a program\n```\n",
         "```\nnot a program\n```\n",
     );
-    assert!(check_document(Path::new("fixture.md"), ignored).is_empty());
+    let report = check_document(Path::new("fixture.md"), ignored);
+    assert!(report.failures.is_empty());
+    assert!(report.verified_rejections.is_empty());
     let malformed = concat!(
         "```text file=first.wf\nnot a program\n```\n",
         "```whitefoot-output file=first.wf\nnot output\n```\n",
         "```wf run exit=4\nnot a program\n```\n",
     );
-    let failures = check_document(Path::new("fixture.md"), malformed);
+    let failures = check_document(Path::new("fixture.md"), malformed).failures;
     assert_eq!(failures.len(), 3);
     assert!(failures[0].contains("fixture.md:1"));
     assert!(failures[1].contains("fixture.md:4"));
@@ -923,7 +1077,7 @@ fn only_whitefoot_opts_in_and_other_fences_cannot_carry_attributes() {
 fn bare_whitefoot_checks_a_library_without_building_an_executable() {
     let source = include_str!("../../../tests/conformance/cases/fn1-pos-library-without-entry.wf");
     let text = format!("```whitefoot\n{source}```\n");
-    let failures = check_document(Path::new("fixture.md"), &text);
+    let failures = check_document(Path::new("fixture.md"), &text).failures;
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
@@ -988,7 +1142,10 @@ fn resolve(text: &str, base: Option<&Program>) -> Result<Program, String> {
 fn a_group_is_the_part_fences_that_only_blank_lines_separate() {
     let text = format!(
         "{}\nprose\n\n{}",
-        fenced(&[("part=modules.wfg", "pkg: [];\n"), ("part=module.wfm", "\n")]),
+        fenced(&[
+            ("part=modules.wfg", "pkg: [];\n"),
+            ("part=module.wfm", "\n")
+        ]),
         fenced(&[("part=modules.wfg", "pkg::a: [];\n")]),
     );
     let lines = text.split_inclusive('\n').collect::<Vec<_>>();
@@ -1002,7 +1159,11 @@ fn a_group_is_the_part_fences_that_only_blank_lines_separate() {
         fenced(&[("file=other.wf", "fn f() {}\n")]),
     );
     let lines = not_part.split_inclusive('\n').collect::<Vec<_>>();
-    assert_eq!(group_end(&lines, &fences(&lines), 0), 1, "a lone file is no member");
+    assert_eq!(
+        group_end(&lines, &fences(&lines), 0),
+        1,
+        "a lone file is no member"
+    );
 }
 
 #[test]
@@ -1042,7 +1203,10 @@ fn a_group_writes_its_files_and_a_replacing_group_keeps_the_rest() {
 #[test]
 fn a_malformed_group_is_refused_before_any_compiler_run() {
     let base = resolve(
-        &fenced(&[("part=modules.wfg", "pkg: [];\n"), ("part=module.wfm", "one\n")]),
+        &fenced(&[
+            ("part=modules.wfg", "pkg: [];\n"),
+            ("part=module.wfm", "one\n"),
+        ]),
         None,
     )
     .expect("a base group");
@@ -1086,13 +1250,19 @@ fn a_malformed_group_is_refused_before_any_compiler_run() {
         ),
         (
             "an outcome on a later fence",
-            fenced(&[("part=modules.wfg", "a\n"), ("part=module.wfm reject MOD-5", "b\n")]),
+            fenced(&[
+                ("part=modules.wfg", "a\n"),
+                ("part=module.wfm reject MOD-5", "b\n"),
+            ]),
             None,
             "only the first fence of a group states the outcome",
         ),
         (
             "a root on a later fence",
-            fenced(&[("part=modules.wfg", "a\n"), ("part=module.wfm root=x", "b\n")]),
+            fenced(&[
+                ("part=modules.wfg", "a\n"),
+                ("part=module.wfm root=x", "b\n"),
+            ]),
             None,
             "only the first fence of a group states the outcome",
         ),
@@ -1126,7 +1296,7 @@ fn module_program(outcome: &str, graph: &str) -> String {
 
 /// A document whose multi-file examples state a wrong verdict, or take the
 /// wrong base, must fail. The parse tests above never reach the compiler and
-/// `documentation_examples` only shows that the manual's own examples hold, so
+/// `manual_examples` only shows that the manual's own examples hold, so
 /// a check that stopped comparing a group's verdict or first rule, or that took
 /// a rejected group for the base of the next, would pass both. Each row is one
 /// document, a note that says what a wrong check would do instead and how many
@@ -1189,7 +1359,14 @@ fn a_multi_file_example_that_states_a_wrong_verdict_fails() {
     ];
     let mut problems = Vec::new();
     for (note, text, expected) in rows {
-        let failures = check_document(path, &text);
+        let report = check_document(path, &text);
+        let expected_rejections = if expected.len() == 2 {
+            BTreeSet::from(["MOD-15".to_owned()])
+        } else {
+            BTreeSet::new()
+        };
+        assert_eq!(report.verified_rejections, expected_rejections, "{note}");
+        let failures = report.failures;
         if failures.len() != expected.len() {
             let shown = failures.join("\n\n");
             problems.push(format!(
@@ -1207,4 +1384,117 @@ fn a_multi_file_example_that_states_a_wrong_verdict_fails() {
         }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n\n"));
+}
+
+#[test]
+fn coverage_records_the_verified_first_rule_of_a_module_example() {
+    let missing_edge = "pkg::data: [];\npkg::app: [];\n";
+    let text = format!(
+        "{}\nprose\n\n{}",
+        module_program("", GRAPH),
+        fenced(&[("part=modules.wfg over=previous reject MOD-5", missing_edge)])
+    );
+    let report = check_document(Path::new("fixture.md"), &text);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert_eq!(
+        report.verified_rejections,
+        BTreeSet::from(["MOD-5".to_owned()])
+    );
+
+    let malformed = format!("{text}\n```whitefoot part=../main.wf\n{APP_BODY}```\n");
+    let report = check_document(Path::new("fixture.md"), &malformed);
+    assert_eq!(report.failures.len(), 1, "{:?}", report.failures);
+    assert!(report.failures[0].contains("part= must name a nonempty relative ASCII path"));
+    assert!(report.verified_rejections.is_empty());
+
+    let specification = "Rejection: [MOD-5] at the source, payload its location.";
+    for (output, failure_count) in [
+        ("```whitefoot-output\noutput\n```\n", 1),
+        ("```whitefoot-output\n", 2),
+    ] {
+        let malformed = format!("{text}\n{output}");
+        let report = check_document(Path::new("fixture.md"), &malformed);
+        assert_eq!(
+            report.failures.len(),
+            failure_count,
+            "{:?}",
+            report.failures
+        );
+        assert!(report.failures[0].contains("actual unattached output"));
+        if failure_count == 2 {
+            assert!(report.failures[1].contains("expected closing fence"));
+        }
+        assert_eq!(
+            missing_manual_rejections(specification, &report.verified_rejections),
+            ["MOD-5"]
+        );
+    }
+}
+
+#[test]
+fn an_unclosed_diagnostic_fence_provides_no_rejection_coverage() {
+    let source = include_str!("../../../tests/conformance/cases/op5-neg-redundant-proved.wf");
+    let info = "whitefoot reject OP-5";
+    let example = parse_example(info).expect("valid test fence");
+    let input = SourceInput::new(&example.file, source.as_bytes());
+    let failure = check(&[input], CompilerLimits::default()).expect_err("OP-5");
+    assert_eq!(failure.rule_id(), Some("OP-5"));
+    let text = format!(
+        "```{info}\n{source}```\n\n```whitefoot-output\n{}\n",
+        failure.render(DiagnosticFormat::Text)
+    );
+    let path = Path::new("fixture.md");
+    let closed = check_document(path, &format!("{text}```\n"));
+    assert!(closed.failures.is_empty(), "{:?}", closed.failures);
+    assert!(closed.verified_rejections.contains("OP-5"));
+    let unclosed = check_document(path, &text);
+    assert_eq!(unclosed.failures.len(), 1, "{:?}", unclosed.failures);
+    assert!(unclosed.failures[0].contains("expected closing fence"));
+    assert!(unclosed.verified_rejections.is_empty());
+}
+
+#[test]
+fn unclosed_example_fences_provide_no_rejection_coverage() {
+    let rejected = concat!(
+        "fn probe(x: u64) -> result: u64 pure contract {\n",
+        "  requires x < 8_u64;\n",
+        "} {\n",
+        "  if x < 9_u64 {\n",
+        "    return 1_u64;\n",
+        "  }\n",
+        "  return 2_u64;\n",
+        "}\n",
+    );
+    let missing_edge = "pkg::data: [];\npkg::app: [];\n";
+    let base = module_program("", GRAPH);
+    let changed_app = APP_BODY.replace("return value;", "return 4_u8;");
+    let overlay = format!(
+        "{base}\nprose\n\n```whitefoot part=modules.wfg over=previous reject MOD-5\n{missing_edge}"
+    );
+    for (rule, closed, unclosed) in [
+        (
+            "OP-5",
+            format!("```whitefoot reject OP-5\n{rejected}```\n"),
+            format!("```whitefoot reject OP-5\n{rejected}"),
+        ),
+        ("MOD-5", format!("{overlay}```\n"), overlay.clone()),
+        (
+            "MOD-5",
+            format!("{overlay}```\n\n```whitefoot part=app/report.wf\n{changed_app}```\n"),
+            format!("{overlay}```\n\n```whitefoot part=app/report.wf\n{changed_app}"),
+        ),
+    ] {
+        let path = Path::new("fixture.md");
+        let expected = format!("Rejection: [{rule}] at the source, payload its location.");
+        let good = check_document(path, &closed);
+        assert!(good.failures.is_empty(), "{:?}", good.failures);
+        assert!(missing_manual_rejections(&expected, &good.verified_rejections).is_empty());
+        let bad = check_document(path, &unclosed);
+        assert_eq!(bad.failures.len(), 1, "{:?}", bad.failures);
+        assert!(bad.failures[0].contains("expected closing fence"));
+        assert_eq!(
+            missing_manual_rejections(&expected, &bad.verified_rejections),
+            [rule]
+        );
+    }
 }

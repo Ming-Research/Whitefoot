@@ -4,14 +4,13 @@ mod behavior;
 #[cfg(test)]
 pub(crate) use behavior::counted as instance_work;
 mod boundary_names;
+mod carried_limit;
 mod cleanup;
 mod contract_formation;
 mod contract_reads;
 mod contradictory_contracts;
 mod control;
 mod decision_cell;
-mod carried_limit;
-mod verdict;
 mod effect_repairs;
 mod effect_set;
 mod effect_suggestions;
@@ -31,9 +30,9 @@ mod nominal_instances;
 mod nominals;
 mod obligations;
 mod property_view;
-mod relation_formation;
 mod receipts;
 mod references;
+mod relation_formation;
 pub(in crate::semantic) mod repairs;
 mod separations;
 mod spawn;
@@ -44,31 +43,31 @@ mod text_literals;
 mod type_invariants;
 mod type_regions;
 mod types;
+mod verdict;
 mod wait_report_sources;
 mod write_admission;
 
 /// The bindings, judged, for a test.
 #[cfg(test)]
 pub(crate) use behavior::supplied::judged as judged_bindings;
+#[cfg(test)]
+pub(crate) use contradictory_contracts::questions as contract_questions;
 /// What the specification's acceptance did with each function, for a test.
 #[cfg(test)]
 pub(crate) use verdict::log as decisions;
-#[cfg(test)]
-pub(crate) use contradictory_contracts::questions as contract_questions;
 
+pub(in crate::semantic) use expressions::calls::named_float_operation;
 #[cfg(test)]
 pub(crate) use generics::take_expansion_work;
-#[cfg(test)]
-pub(crate) use relation_formation::take_reads_met;
 #[cfg(test)]
 pub(super) use match_diagnostics::capture_match_sites;
 #[cfg(test)]
 pub(super) use nominal_instances::judged as object_judgments;
-pub(in crate::semantic) use expressions::calls::named_float_operation;
 pub(crate) use receipts::ProofReceipts;
+#[cfg(test)]
+pub(crate) use relation_formation::take_reads_met;
 pub(crate) use repairs::{
-    executable_caller_repair, executable_runner_repair,
-    postcondition_selector_repair,
+    executable_caller_repair, executable_runner_repair, postcondition_selector_repair,
 };
 
 use std::collections::{HashMap, HashSet};
@@ -84,10 +83,9 @@ use super::calls::{EntailmentCallee, collect_statement_calls};
 use super::goal::{CheckedCallRequirement, CheckedRequirement};
 use super::model::{
     BindingId, CheckedConst, CheckedConstant, CheckedConstantId, CheckedElement, CheckedExpression,
-    CheckedFunction, CheckedMode, CheckedNominal, CheckedNominalKind,
-    CheckedParameter, CheckedProgramData, CheckedSetTarget,
-    CheckedStatement, CheckedType, CheckedValue, DerivedConst, DerivedConstId, FunctionId,
-    NominalId, evaluate_const_operation,
+    CheckedFunction, CheckedMode, CheckedNominal, CheckedNominalKind, CheckedParameter,
+    CheckedProgramData, CheckedSetTarget, CheckedStatement, CheckedType, CheckedValue,
+    DerivedConst, DerivedConstId, FunctionId, NominalId, evaluate_const_operation,
 };
 use super::overlap::storage::{CalleeBoundary, LedgerSource};
 use super::places::{Listing, PlaceSets, Places, ResolvedPlace};
@@ -540,11 +538,7 @@ impl TypedExpression {
         }
     }
 
-    fn owned_with_access(
-        expression: CheckedExpression,
-        effects: EffectSet,
-        place: Places,
-    ) -> Self {
+    fn owned_with_access(expression: CheckedExpression, effects: EffectSet, place: Places) -> Self {
         Self {
             expression,
             mode: CheckedMode::Own,
@@ -676,7 +670,10 @@ struct TypeContext<'unit> {
     /// What the checker gave of each function it judged, each instance by itself.
     judged_runs: HashMap<FunctionId, super::analysis_form::JudgedRun>,
     /// What the checker's judgment of each contract with a postcondition gave [CALL-6].
-    contract_runs: HashMap<FunctionId, Result<super::kernel::sources::contradiction::Judged, super::analysis_form::FormStop>>,
+    contract_runs: HashMap<
+        FunctionId,
+        Result<super::kernel::sources::contradiction::Judged, super::analysis_form::FormStop>,
+    >,
     /// The interface members' contracts not judged yet [CALL-6].
     member_contracts: Vec<contradictory_contracts::MemberContract>,
     /// Where the unit keeps contracts, the contract of each formal at each function supplied for
@@ -1531,7 +1528,12 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             overlap,
             permission_ledger,
             lock_ledger_sources,
-            target_ledger_sources: self.types.declarations.target_ledger_sources.borrow().clone(),
+            target_ledger_sources: self
+                .types
+                .declarations
+                .target_ledger_sources
+                .borrow()
+                .clone(),
             wait_report_sources,
             #[cfg(test)]
             contradictions: self
@@ -1909,7 +1911,8 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 requirements = self.form_requirements(context, block, &parameter_bindings)?;
             }
             let selectors = self.postcondition_selectors_for_signature(signature)?;
-            postcondition_selectors = self.form_postconditions(context, selectors, &parameter_bindings)?;
+            postcondition_selectors =
+                self.form_postconditions(context, selectors, &parameter_bindings)?;
         }
         requirements.extend(self.implicit_type_invariant_requirements(signature)?);
         let routed_requirements = self.routed_type_invariant_requirements(signature)?;
@@ -2005,14 +2008,12 @@ impl<'check, 'unit> Checker<'check, 'unit> {
             .analysis
             .written_body_effects(signature, checked.effects.clone());
         if !declaration_only {
-            self.types
-                .exhibited_writes
-                .insert(
-                    signature.id,
-                    self.types
-                        .effect_graph
-                        .list(&exhibited.writes, Listing::WrittenPaths),
-                );
+            self.types.exhibited_writes.insert(
+                signature.id,
+                self.types
+                    .effect_graph
+                    .list(&exhibited.writes, Listing::WrittenPaths),
+            );
             if let effect_repairs::RepairMode::Capture(bodies) = &mut self.types.effect_repairs {
                 bodies.insert(
                     signature.id,
@@ -2105,7 +2106,10 @@ impl<'check, 'unit> Checker<'check, 'unit> {
         // written postconditions, at concrete and symbolic instances alike.
         let mut postconditions = postcondition_selectors
             .into_iter()
-            .map(|selector| CheckedPostcondition { selector, exit_parameter: None })
+            .map(|selector| CheckedPostcondition {
+                selector,
+                exit_parameter: None,
+            })
             .collect::<Vec<_>>();
         postconditions.extend(self.type_invariant_postconditions(signature)?);
         if self
@@ -2546,7 +2550,11 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                     })
                     .collect::<Result<Vec<_>, _>>()?,
             },
-            CheckedValue::Enum { ty, variant, fields } => CheckedValue::Enum {
+            CheckedValue::Enum {
+                ty,
+                variant,
+                fields,
+            } => CheckedValue::Enum {
                 ty: self.instantiate_goal_type(check_context, *ty, signature, regions)?,
                 variant: *variant,
                 fields: fields
@@ -2656,17 +2664,19 @@ impl<'unit> TypeContext<'unit> {
             if signature.id.0 as usize != index {
                 return Err(SemanticCompilerFailure::InvalidResolution.into());
             }
-            callees.push(EntailmentCallee::of_signature(
-                signature
-                    .parameters
-                    .iter()
-                    .map(|parameter| (parameter.declaration, parameter.mode, parameter.ty)),
-                &signature.declared_effects.writes,
-                self.exhibited_writes.get(&signature.id).map(Vec::as_slice),
-                &signature.name,
-                || self.declarations.tree.is_prelude_node(signature.node),
-            )?
-            .with_reads(&signature.declared_effects.reads));
+            callees.push(
+                EntailmentCallee::of_signature(
+                    signature
+                        .parameters
+                        .iter()
+                        .map(|parameter| (parameter.declaration, parameter.mode, parameter.ty)),
+                    &signature.declared_effects.writes,
+                    self.exhibited_writes.get(&signature.id).map(Vec::as_slice),
+                    &signature.name,
+                    || self.declarations.tree.is_prelude_node(signature.node),
+                )?
+                .with_reads(&signature.declared_effects.reads),
+            );
         }
         Ok(callees)
     }
@@ -2859,7 +2869,11 @@ impl<'unit> TypeContext<'unit> {
                 placed.push((parameter, self.render_effect_path(path, signature)?));
             }
             placed.sort();
-            entries.extend(placed.into_iter().map(|(_, path)| format!("{category}({path})")));
+            entries.extend(
+                placed
+                    .into_iter()
+                    .map(|(_, path)| format!("{category}({path})")),
+            );
         }
         // [EFF-1] the row has two categories. Allocation carries no effect
         // entry [STOR-8], so an allocating boundary still writes `pure` where
@@ -2911,7 +2925,8 @@ impl<'unit> TypeContext<'unit> {
             .collect::<Result<_, _>>()?;
         let mut extra = Vec::new();
         for entry in &declared.reads {
-            if !graph.exhibits(entry, &exhibited.reads) && !graph.exhibits(entry, &exhibited.writes) {
+            if !graph.exhibits(entry, &exhibited.reads) && !graph.exhibits(entry, &exhibited.writes)
+            {
                 extra.push(render(false, entry)?);
             }
         }

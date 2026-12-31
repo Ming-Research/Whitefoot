@@ -3,7 +3,9 @@
 
 use std::collections::HashSet;
 
-use super::super::model::{BindingId, CheckedFunction, CheckedSetTarget, CheckedStatement, CheckedType};
+use super::super::model::{
+    BindingId, CheckedFunction, CheckedSetTarget, CheckedStatement, CheckedType,
+};
 use super::super::places::{PlaceStep, Places};
 use super::super::{CheckedPlaceRoot, CheckedResolvedPlace, SemanticCompilerFailure};
 use super::Builder;
@@ -82,7 +84,10 @@ pub(super) fn binding_types(function: &CheckedFunction) -> Vec<Option<CheckedTyp
                 }
                 CheckedStatement::Loop { body, .. } => pending.push(body),
                 CheckedStatement::CountedRange {
-                    binder, lower, body, ..
+                    binder,
+                    lower,
+                    body,
+                    ..
                 } => {
                     record(*binder, lower.ty());
                     pending.push(body);
@@ -190,7 +195,11 @@ impl Builder<'_> {
         };
         let ty = self.checked_type(ty)?;
         let root = IrRootId::from_index(self.tables.roots.len()).ok_or(self.failure)?;
-        self.tables.roots.push(IrRoot { key, ty, node: None });
+        self.tables.roots.push(IrRoot {
+            key,
+            ty,
+            node: None,
+        });
         self.root_ids.insert(key, root);
         Ok(root)
     }
@@ -204,7 +213,10 @@ impl Builder<'_> {
     }
 
     /// A fresh value of `root`'s type, to be one of its contents.
-    pub(super) fn content_value(&mut self, root: IrRootId) -> Result<IrValueId, SemanticCompilerFailure> {
+    pub(super) fn content_value(
+        &mut self,
+        root: IrRootId,
+    ) -> Result<IrValueId, SemanticCompilerFailure> {
         let ty = self.tables.types[self.tables.roots[root.index()].ty.index()];
         self.value(ty)
     }
@@ -230,7 +242,10 @@ impl Builder<'_> {
     }
 
     /// Every root a reference variable may name in the function.
-    pub(super) fn holder_roots(&mut self, binding: BindingId) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
+    pub(super) fn holder_roots(
+        &mut self,
+        binding: BindingId,
+    ) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
         let function = self.function;
         match function.reference_origins.get(binding.0 as usize) {
             Some(places) => self.set_roots(places),
@@ -241,7 +256,10 @@ impl Builder<'_> {
     /// The roots of the state an atomic target's binding is given the path to:
     /// its own, and those of the statement's other targets that may name the
     /// same object [SHARE-2].
-    pub(super) fn held_roots(&mut self, target: BindingId) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
+    pub(super) fn held_roots(
+        &mut self,
+        target: BindingId,
+    ) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
         let function = self.function;
         let own = function
             .reference_origins
@@ -254,7 +272,10 @@ impl Builder<'_> {
     }
 
     /// The roots the places of one set may reach.
-    pub(super) fn set_roots(&mut self, places: &Places) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
+    pub(super) fn set_roots(
+        &mut self,
+        places: &Places,
+    ) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
         places
             .reached_roots()
             .into_iter()
@@ -265,9 +286,15 @@ impl Builder<'_> {
     /// The places `steps` below `root` a write here may reach: below every
     /// place a reference variable names anywhere in the function [REF-1], or
     /// below the root itself.
-    pub(super) fn reached(&self, root: CheckedPlaceRoot, steps: impl IntoIterator<Item = PlaceStep>) -> Places {
+    pub(super) fn reached(
+        &self,
+        root: CheckedPlaceRoot,
+        steps: impl IntoIterator<Item = PlaceStep>,
+    ) -> Places {
         let origins = match root {
-            CheckedPlaceRoot::Binding(binding) => self.function.reference_origins.get(binding.0 as usize),
+            CheckedPlaceRoot::Binding(binding) => {
+                self.function.reference_origins.get(binding.0 as usize)
+            }
             CheckedPlaceRoot::Constant(_) => None,
         };
         match origins.filter(|origins| !origins.is_empty()) {
@@ -298,7 +325,10 @@ impl Builder<'_> {
     /// The roots reference variable `binding` may name here: those of the
     /// path it holds now, where this function's flow shows them, and
     /// otherwise every origin the checker published for it.
-    pub(super) fn current_roots(&mut self, binding: BindingId) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
+    pub(super) fn current_roots(
+        &mut self,
+        binding: BindingId,
+    ) -> Result<Vec<IrRootId>, SemanticCompilerFailure> {
         let holder = self.root(IrRootKey::Holder(binding))?;
         let content = self.state.get(holder.index()).copied().flatten();
         match content.and_then(|content| self.targets.get(&content)) {
@@ -362,7 +392,10 @@ impl Builder<'_> {
     }
 
     /// The path a reference variable itself holds, as a place.
-    pub(super) fn holder_parts(&mut self, binding: BindingId) -> Result<Parts, SemanticCompilerFailure> {
+    pub(super) fn holder_parts(
+        &mut self,
+        binding: BindingId,
+    ) -> Result<Parts, SemanticCompilerFailure> {
         let base = self.root(IrRootKey::Holder(binding))?;
         Ok(Parts {
             base,

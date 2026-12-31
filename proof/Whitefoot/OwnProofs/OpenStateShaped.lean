@@ -6,7 +6,6 @@ public import Whitefoot.OwnProofs.ExitSeparate
 public import Whitefoot.OwnProofs.OpenStateRootTyped
 public import Whitefoot.OwnProofs.RowShape
 public import Whitefoot.OwnProofs.StateRuns
-public import Whitefoot.OwnProofs.StepSharesWaits
 public import Whitefoot.OwnProofs.Suspended
 
 /-!
@@ -255,7 +254,7 @@ theorem pending_of_suspended {x : Machine P} {frames : List (Frame P)} :
       R.SuspendedAgree x frames holes top callers →
       ∀ (younger : List (Frame P)) (above g : Frame P) (rest : List (Frame P)),
         top :: callers = younger ++ above :: g :: rest → ∀ q ∈ above.dests,
-        ∃ fa ja b t, R.nodeOf above.point = some (fa, ja) ∧ R.prog[fa]? = some b ∧ t ∈ b.results ∧
+        ∃ fa b t, R.nodeOf.functionAt above.point = some fa ∧ R.prog[fa]? = some b ∧ t ∈ b.results ∧
           pendingPosition R.tc x.store (R.rootTy (g :: rest) x.store) t q = true
   | [], _, _, _, younger, above, g, rest, eq, _, _ => by
     have len := congrArg List.length eq
@@ -356,8 +355,8 @@ theorem row_root (reach : R.Reached m) (run : R.AgreedRun m)
   have suffix : (g' :: rest) <:+ st.frames := ⟨top ++ [k], by
     rw [stack, whole, List.append_assoc]
     rfl⟩
-  obtain ⟨_, _, _, _, _, _, _, startAt⟩ := pending_of_suspended callers [] f waiting top k g' rest whole q hq
-  obtain ⟨_, _, _, u, _, _, _, endAt⟩ := pending_of_suspended (R := R.valuedAt m) callers _ f after top k g'
+  obtain ⟨_, _, _, _, _, _, startAt⟩ := pending_of_suspended callers [] f waiting top k g' rest whole q hq
+  obtain ⟨_, _, u, _, _, _, endAt⟩ := pending_of_suspended (R := R.valuedAt m) callers _ f after top k g'
     rest whole q hq
   rw [Machine.afterRow_store] at endAt
   have typedStart := (Bool.and_eq_true_iff.mp startAt).1
@@ -459,9 +458,13 @@ theorem row_other (reach : R.Reached m) (run : R.AgreedRun m)
     exact List.mem_cons_self
   have fid : R.order.home f.act.1 = s := (ExitHistory.frame_ids reach running.2.1 mem f top).trans id
   have within : st.within = [] := ((reached_strands reach.1 reach.2.2.1).2.2 st mem).within
-  have apart := ExitSeparate.exit_writes_apart reach running res (running_agrees run running stack).1 fid within
-    (by rw [← id]; exact ne) (holdingsDisjoint reach (by rw [← id]; exact ne) running.2.2.1
-      (strand?_of_nodup nd hy))
+  have away : y.id ≠ s := by rw [← id]; exact ne
+  have held := holdingsDisjoint reach away running.2.2.1 (strand?_of_nodup nd hy)
+  have apart : ∀ a ∈ RowEvent.accesses evs, a.kind ≠ .read →
+      ¬ StrandLocal.Readable R.order.home y.id y.holding a.place.root := by
+    rcases running_cases reach.1 running with _ | library
+    · exact ExitSeparate.exit_writes_apart reach running res (running_agrees run running stack).1 fid within away held
+    · exact ExitSeparate.library_writes_apart reach library res fid within away held
   have exec := res
   unfold Realized.result at exec
   refine RootKept.execRow_same _ _ exec r fun a ha write root => apart a ha write ?_
@@ -474,7 +477,8 @@ of the running activation. -/
 theorem dest_own (reach : R.Reached m) (running : R.Running m s st f)
     (res : R.result m st f = .ok store evs ctl) (other : ctl.sends = false) :
     ∀ q ∈ ctl.pendingDest, ∃ y, q = Place.binding f.act y := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 running
+  rcases running_cases reach.1 running with ⟨fn, j, point, hz⟩ | library
+  case inr => exact library.dests res
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -537,7 +541,7 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 
 /-- The control of a row that calls no host function writes the state of an
 object some strand holds only as a return to a place in it. -/
-theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
+theorem control_apart (reach : R.Reached m) (S : Hold.RowRan R m st f callers u ctl M1)
     (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e)
     (own : ctl.sends = false → ∀ q ∈ ctl.pendingDest, ∃ y, q = Place.binding f.act y)
@@ -569,7 +573,7 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
   | share o' dest n =>
     exact share_ctl_same hss S.hred (.other (off dest List.mem_cons_self rfl))
   | close handle dest n =>
-    obtain ⟨x, place, _⟩ := S.rf.closes _ _ _ rfl
+    obtain ⟨x, place⟩ := S.closes _ _ _ rfl
     exact close_ctl_same hss S.hred (.other (by rw [place]; exact (away _ x).symm))
   | create kind w v dest n =>
     refine create_ctl_same hss ?_ S.hred (.other (off dest List.mem_cons_self rfl))
@@ -583,7 +587,7 @@ theorem control_apart (reach : R.Reached m) (S : Hold.RowStep R m st f callers u
     have eq : o = (f.origin, (M1.counts f.origin).creations) := Root.state.inj same
     rw [S.hM1c] at eq
     exact fresh (eq ▸ ho)
-  | _ => exact False.elim S.rf.edge
+  | _ => exact (Bool.false_ne_true S.admitted).elim
 
 /-- Replacing a strand, and perhaps adding strands that hold nothing and are
 inside no statement, where no state another strand holds is written, keeps the
@@ -695,11 +699,15 @@ theorem return_root {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : 
       run res
     simp only [SeqRun.SuspendedAgree] at after
     obtain ⟨_, ready, distinct⟩ := after.2.2.1
-    obtain ⟨fa, ja, ba, _, point, body, result₀, _⟩ := ready 0 d (by rw [hd]; rfl)
+    obtain ⟨fa, ba, _, point, body, result₀, _⟩ := ready 0 d (by rw [hd]; rfl)
     have declared : ba.results ≠ [] := fun none_ => by
       rw [none_] at result₀
       cases result₀
-    obtain ⟨_, value⟩ := from_.returnValues S.hpend0 S.hmode stack res point body declared
+    have point : R.nodeOf.functionAt f.point = some fa := point
+    have same := point
+    simp only [NodeMap.functionAt, S.rf.point] at same
+    obtain rfl := Option.some.inj same
+    obtain ⟨_, value⟩ := from_.returnValues S.hpend0 S.hmode stack res S.rf.point body declared
     have low : ∀ z ∈ g :: rest, z ∈ st.frames := fun z hz => by
       rw [stack]
       exact List.mem_cons_of_mem _ hz
@@ -716,9 +724,9 @@ theorem return_root {m' : Machine P} {g : Frame P} {rest : List (Frame P)} {r : 
     refine writes_fill (rt := R.rootTy (g :: rest) u) plain type f.dests r wrote (length some_) distinct (fun w hw => ?_) ?_
     · obtain ⟨i, hi⟩ := List.getElem?_of_mem hw
       obtain ⟨hd', hv⟩ := List.getElem?_zip_eq_some.mp hi
-      obtain ⟨fa', ja', ba', t', point', body', result, position⟩ := ready i w.1 hd'
-      have point' : R.nodeOf f.point = some (fa', ja') := point'
-      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (point.symm.trans point'))
+      obtain ⟨fa', ba', t', point', body', result, position⟩ := ready i w.1 hd'
+      have point' : R.nodeOf.functionAt f.point = some fa' := point'
+      obtain rfl := Option.some.inj (point.symm.trans point')
       obtain rfl := Option.some.inj (body.symm.trans body')
       rw [Machine.afterRow_store] at position
       have position : pendingPosition R.tc u (R.rootTy (g :: rest) u) t' w.1 = true := position
@@ -790,7 +798,7 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
   have others : ∀ y ∈ m.strands, y.id ≠ st.id → ∀ o ∈ y.holding,
       RootKept.Same (.state o) m.store m₂.store := by
     intro y hy ne o ho
-    refine (row_other (r := .state o) reach run running stack res hy ne ho).trans (control_apart reach S hss own noHost hy ho ?_)
+    refine (row_other (r := .state o) reach run running stack res hy ne ho).trans (control_apart reach S.toRowRan hss own noHost hy ho ?_)
     intro r _ d hd root
     have held := (stateRootsHeld C P Ty R m s st reach running.2.1 running.2.2.1 f top).1 d hd
     rw [root] at held
@@ -798,7 +806,7 @@ theorem control_fit {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m)
     exact holdingsDisjoint reach ne (strand?_of_nodup nd S.hmem) (strand?_of_nodup nd hy) o held ho
   -- the states of this strand, where the control returns nothing
   have kept : (∀ r, ctl ≠ .ret r) → ∀ o ∈ st.holding, RootKept.Same (.state o) u m₂.store :=
-    fun other o ho => control_apart reach S hss own noHost S.hmem ho fun r eq => (other r eq).elim
+    fun other o ho => control_apart reach S.toRowRan hss own noHost S.hmem ho fun r eq => (other r eq).elim
   have moved : (∀ r, ctl ≠ .ret r) → ctl.sends = false →
       ∀ f' : Frame P, f'.dests = f.dests → (∀ b x, OpenIn R f' b x → OpenIn R f b x) →
       StackStatesFit R (R.StateNamed m) m₂.store (f' :: callers) st.holding [] ∧ HeaderFit R (f' :: callers) st.readOnly := by
@@ -1264,8 +1272,7 @@ theorem step_fit (reach : R.Reached m) (run : R.AgreedRun m) (old : OpenFit R m)
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res
           have S : Hold.RowStep R m st f callers store ctl M1 fn j b node :=
-            ⟨mem, hfr, hmode, shape.redirect, hp, rf,
-              fun a x hpr => row_roots reach (hold_inv reach) running res rf hfr hpr, hM1s, hM1t, hM1c⟩
+            ⟨row_ran reach (hold_inv reach) running res hfr hM1s hM1t hM1c, rf⟩
           have from_ : R.StepFrom m s st m' := ⟨reach, run.agree, hs, step, run.share, run, after, goes⟩
           refine control_fit reach run old from_ running hfr res S hss ?_
           rintro name args waits d ws n rfl
