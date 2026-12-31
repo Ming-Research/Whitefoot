@@ -134,6 +134,37 @@ the short first job and lose the result of the last. Two jobs of different
 names need no change there. #2320 therefore keeps two jobs: `proof` publishes the
 results itself, and the job `results` runs only where it did not.
 
+Both forms were then measured on December 31, 2026, at the same time, on the same
+commit (`3abc91d3ee`) and from the same kept build, which had every module (runs
+[53049925560](https://github.com/Ming-Research/Whitefoot/actions/runs/53049925560)
+and [53049925473](https://github.com/Ming-Research/Whitefoot/actions/runs/53049925473)):
+
+| measured | before | after |
+| --- | ---: | ---: |
+| jobs that ran | 3 | 2 |
+| seconds of these jobs | 200 | 201 |
+| from creation to the published result, s | 232 | 220 |
+| from creation to the end of the last job, s | 234 | 223 |
+| from the end of the check's artifact to `test-results`, s | 9 | 2 |
+| step that takes the scripts, s | 9 | 1 |
+| build and checks of the model, s | 57 | 76 |
+
+No build was kept there, so the fourth job, the deletion, was skipped in both. One
+run of each form cannot tell the total times apart: the check itself differed by
+19 s between the two machines. What the form changes is the machine that is no
+longer started, the 7 s to the result and the 8 s of the fetch.
+
+The other cases ran as copies of the new workflow in one trial commit:
+
+| case | run | result |
+| --- | --- | --- |
+| second attempt | [53048552785](https://github.com/Ming-Research/Whitefoot/actions/runs/53048552785) | the second attempt's results are read |
+| `static` beside `proof` | [53048552772](https://github.com/Ming-Research/Whitefoot/actions/runs/53048552772) | `results` collects both |
+| Lean error, one machine | [53048552832](https://github.com/Ming-Research/Whitefoot/actions/runs/53048552832) | `proof` fails and its results name the error |
+| Lean error, divided, older scripts in the checked commit | [53048552762](https://github.com/Ming-Research/Whitefoot/actions/runs/53048552762) | the same; taking the scripts 0 to 2 s |
+| failed checkout | [53048552849](https://github.com/Ming-Research/Whitefoot/actions/runs/53048552849) | fails; `results` runs and finds nothing |
+| limit of one minute | [53048552826](https://github.com/Ming-Research/Whitefoot/actions/runs/53048552826) | cancelled, not passed; `results` runs |
+
 A skipped job whose name is an expression is listed with the expression as its
 name (run 53041002556).
 
@@ -156,7 +187,10 @@ gives a commit that no branch holds by its id was not seen: none was left to try
 After a divided check, whose machines keep a build together, a job still deletes the
 builds it supersedes. For the others the workflow of each push to main looks through
 the whole cache (`proof-sources.pl sweep`). An entry whose commit no branch holds
-stays until a later sweep finds it.
+stays until a later sweep finds it. Run
+[53049925545](https://github.com/Ming-Research/Whitefoot/actions/runs/53049925545)
+swept the real cache with a token that only reads, in 2.5 s: of 45 entries 1 had
+sources of main and 9 no commit on a branch, and it asked to delete one.
 
 ## The longest chain of imports and `FlowRows`
 
@@ -179,4 +213,5 @@ build by its chain, and none is made. Only the times of loaded machines, without
 
 The workflows that ran the scripts are `.github/workflows/tmp-lean-native.yml` at
 `7691d1e6cf`, `d862141a0a`, `c3b502394b`, `e562b95873`, `255274dad2`, `d1df7d1675`,
-`603e26e246` and `cdf6ec94a7`.
+`603e26e246` and `cdf6ec94a7`. The trials of the new form are the workflows
+`tmp-*.yml` of `7b04ab3a4e` and `fa0856f230`.

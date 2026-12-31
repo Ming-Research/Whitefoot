@@ -1210,7 +1210,45 @@ for case_of in "200 exe_coverage, proof-build-unestimated, proof-theorems, proof
 done
 }
 
+# What the cases of the kept builds share: a stand-in for `gh` over a list of
+# cache entries, the entries by the names of their commits, and a case that fails
+# alone.
+kept_builds() {
+cat > "$work/bin/gh" <<'STANDIN'
+#!/usr/bin/env bash
+[ -z "${FAKE_GH_STATUS:-}" ] || { echo 'HTTP 503' >&2; exit "$FAKE_GH_STATUS"; }
+if [ "$2" = --method ]; then
+    [ "$3" = DELETE ] || { echo "unknown method $3" >&2; exit 2; }
+    [ -z "${FAKE_GH_DELETE_STATUS:-}" ] || { echo 'HTTP 403' >&2; exit "$FAKE_GH_DELETE_STATUS"; }
+    jq -r --arg id "${4##*/}" '.[] | select((.id | tostring) == $id) | "\(.ref) \(.key)"' "$FAKE_GH_ENTRIES" >> "$FAKE_GH_DELETED"
+    exit 0
+fi
+query=${!#}
+prefix=${query##*&key=}
+jq --arg prefix "$prefix" '[{actions_caches: [.[] | select(.key | startswith($prefix))]}]' "$FAKE_GH_ENTRIES"
+STANDIN
+chmod +x "$work/bin/gh"
+tree_of() { sed -n "s|^s/\(.*\)/$1/g\$|\1|p" "$work/tree-names"; }
+# entries [REF:]SPACE:NAME[:SECONDS] ...: what the cache holds; SPACE is formal
+# or fast, SECONDS makes a failed build's entry, and the ref is main's unless given.
+entries() {
+    local word ref space name seconds
+    for word in "$@"; do
+        case $word in
+        formal:* | fast:*) ref=refs/heads/main ;;
+        *) ref=refs/heads/${word%%:*} word=${word#*:} ;;
+        esac
+        IFS=: read -r space name seconds <<< "$word"
+        case $space in formal) space=proof-lake-v2 ;; *) space=fast-proof-v3 ;; esac
+        printf '%s %s-Linux-cfg-%s%s\n' "$ref" "$space" "$(tree_of "$name")" "${seconds:+-partial-$seconds}"
+    done | jq -Rn '[inputs | split(" ") | {ref: .[0], key: .[1]}] | to_entries | map(.value + {id: (.key + 1)})' > "$work/entries"
+}
+start_case() { ( "$@" ) || start_failures=$((start_failures + 1)); }
+start_failures=0
+}
+
 history_cases() {
+kept_builds
 # Which kept build a check starts from (.github/proof-sources.pl select), over a
 # small history. The numbers are the seconds of each module, and Left and Right
 # import Base:
@@ -1227,20 +1265,6 @@ history_cases() {
 # work1 in Right and Solo, 35 s; from merge in Solo, 5 s, and from other in
 # Solo, 5 s, which no check may start from.
 starts=$work/starts
-cat > "$work/bin/gh" <<'STANDIN'
-#!/usr/bin/env bash
-[ -z "${FAKE_GH_STATUS:-}" ] || { echo 'HTTP 503' >&2; exit "$FAKE_GH_STATUS"; }
-if [ "$2" = --method ]; then
-    [ "$3" = DELETE ] || { echo "unknown method $3" >&2; exit 2; }
-    [ -z "${FAKE_GH_DELETE_STATUS:-}" ] || { echo 'HTTP 403' >&2; exit "$FAKE_GH_DELETE_STATUS"; }
-    jq -r --arg id "${4##*/}" '.[] | select((.id | tostring) == $id) | "\(.ref) \(.key)"' "$FAKE_GH_ENTRIES" >> "$FAKE_GH_DELETED"
-    exit 0
-fi
-query=${!#}
-prefix=${query##*&key=}
-jq --arg prefix "$prefix" '[{actions_caches: [.[] | select(.key | startswith($prefix))]}]' "$FAKE_GH_ENTRIES"
-STANDIN
-chmod +x "$work/bin/gh"
 mkdir -p "$starts/proof"
 cd "$starts"
 export GIT_ALLOW_PROTOCOL=file
@@ -1280,22 +1304,7 @@ git for-each-ref --format='%(refname):proof %(refname:strip=3)' refs/tags/tree \
     | git cat-file --batch-check='s/%(objectname)/%(rest)/g' > "$work/tree-names"
 printf 's/%s-Linux-cfg-/%s:/g\n' proof-lake-v2 formal fast-proof-v3 fast > "$work/names"
 cat "$work/tree-names" >> "$work/names"
-tree_of() { sed -n "s|^s/\(.*\)/$1/g\$|\1|p" "$work/tree-names"; }
 start_times() { printf '10000 Base.lean\n%s Left.lean\n30000 Right.lean\n5000 Solo.lean\n40000 Far.lean\n' "$1" > proof/whitefoot-times; }
-# entries [REF:]SPACE:NAME[:SECONDS] ...: what the cache holds; SPACE is formal
-# or fast, SECONDS makes a failed build's entry, and the ref is main's unless given.
-entries() {
-    local word ref space name seconds
-    for word in "$@"; do
-        case $word in
-        formal:* | fast:*) ref=refs/heads/main ;;
-        *) ref=refs/heads/${word%%:*} word=${word#*:} ;;
-        esac
-        IFS=: read -r space name seconds <<< "$word"
-        case $space in formal) space=proof-lake-v2 ;; *) space=fast-proof-v3 ;; esac
-        printf '%s %s-Linux-cfg-%s%s\n' "$ref" "$space" "$(tree_of "$name")" "${seconds:+-partial-$seconds}"
-    done | jq -Rn '[inputs | split(" ") | {ref: .[0], key: .[1]}] | to_entries | map(.value + {id: (.key + 1)})' > "$work/entries"
-}
 # expect_start CASE USE "KEPT KEY ...": the choice, with each tree by its name.
 expect_start() {
     local got
@@ -1314,8 +1323,6 @@ expect_start() {
     [ $# -lt 4 ] || [ "$got" = "$4" ] || fail "$1: the cost is '$got', not '$4'"
 }
 
-start_case() { ( "$@" ) || start_failures=$((start_failures + 1)); }
-start_failures=0
 # A formal entry on the main ref may still belong to an unmerged commit.
 expect_main_keys() {
     local got
@@ -1554,7 +1561,11 @@ echo "$roots" > logs/unfinished-roots
 GITHUB_OUTPUT=$many/output perl "$sources" keep logs Linux-cfg fast none '' > keep.txt || fail "keeping many roots: $(cat keep.txt)"
 many_key=$(sed -n '/^key<</{n;p;}' output)
 [[ $count = 60 && $many_key =~ -partial-60$ ]] || start_case fail "a build with 60 unfinished roots was kept as $many_key"
+[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice and keeping of kept builds failed"
+}
 
+sweep_cases() {
+kept_builds
 # What a kept fast build supersedes (.github/proof-sources.pl sweep).
 #
 #   root (main) -- a1 -- a2 ------ a3 (merges b1) -- trial (merges; no trailer)
@@ -1675,7 +1686,7 @@ mv "$work/other-config" "$work/entries"
 start_case expect_sweep 'a build of another configuration' '' '' ''
 FAKE_GH_STATUS=1 start_case expect_sweep 'a list that cannot be read' '' '' ''
 grep -q 'No kept build is deleted: they could not be listed' "$work/sweep.txt" || start_case fail "a failed listing was not said: $(cat "$work/sweep.txt")"
-[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice and keeping of kept builds failed"
+[ "$start_failures" -eq 0 ] || fail "$start_failures cases of the deletion of kept builds failed"
 }
 
 # Split and join each start from a copy of this same miniature history.
@@ -3141,7 +3152,7 @@ run_cases() {
 }
 
 pending=
-for cases in join_cases timing_cases stage_cases history_cases restored_cases unfinished_cases \
+for cases in join_cases timing_cases stage_cases history_cases sweep_cases restored_cases unfinished_cases \
              split_cases room_cases cold_cases failure_cases part_cases memory_cases; do
     run_cases "$cases" &
     pending="$pending $!:$cases"
