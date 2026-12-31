@@ -148,7 +148,7 @@ theorem first_dispatch (initial : FrameStep.Inv m) (found : m.strand? s = some s
     obtain ⟨⟨src, step⟩, earlier⟩ := history
     have more := List.suffix_cons last (prev :: tail)
     rcases first_dispatch initial found mode earlier shorter
-        (Z := Z) (fun a b xs y left right => keep a b xs y left (right.trans more)) with
+        (fun a b xs y left right => keep a b xs y left (right.trans more)) with
       ⟨look, same⟩ | ⟨a, b, xs, left, right, edge⟩
     · by_cases own : src = .strand s
       · subst src

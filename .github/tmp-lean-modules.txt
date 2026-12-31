@@ -12,6 +12,7 @@ Fixtures.PreludeCalls
 Fixtures.PreludeRealization
 Fixtures.ReadBodyTypes
 Fixtures.ReadBodyUnread
+Fixtures.ReadingProbe
 Fixtures.RelRead
 Fixtures.StatePlacesTesting
 Fixtures.SuppliedCallConditions
@@ -24,6 +25,7 @@ Whitefoot.CallProof.LinkedEntry
 Whitefoot.CallProof.Standing
 Whitefoot.ChapterSettingProof.WindowSelection
 Whitefoot.ChapterSettingProof.Windows
+Whitefoot.DescribeProof.AfterReturn
 Whitefoot.DescribeProof.CalleeEnds.Body
 Whitefoot.DescribeProof.CalleeEnds.Joined
 Whitefoot.DescribeProof.CalleeEnds.Library
@@ -73,6 +75,7 @@ Whitefoot.Prelude.StoredOperands
 Whitefoot.Prelude.Supplied
 Whitefoot.Prelude.WindowEdits
 Whitefoot.ReadBodies.Types
+Whitefoot.ReadProgram.PrefixReading
 Whitefoot.ReturningFrame
 Whitefoot.Rows
 Whitefoot.Safety

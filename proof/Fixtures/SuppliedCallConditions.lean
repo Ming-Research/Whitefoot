@@ -793,8 +793,9 @@ private def inserting : Prog := {
 The second input would give a different byte count. -/
 private def keySetReport (bytes : Nat) : Option Bool := do
   let report := Held.owned (.int 64 false (Int.ofNat bytes))
-  let inputs := { inserting.env.inputs with inputValue := fun _ k =>
-    if k == 0 then report else .owned (.int 64 false 99) }
+  let given : StrandId → Nat → Held := fun _ k =>
+    if k == 0 then report else .owned (.int 64 false 99)
+  let inputs := { inserting.env.inputs with inputValue := given }
   let p := { inserting with env := { inserting.env with inputs } }
   let l ← p.linked
   let [((before, s, f), (after, out, values))] := definitionRuns l (p.run l) 0 | none
@@ -815,8 +816,9 @@ private def keySetReport (bytes : Nat) : Option Bool := do
 /-- A repeated call of the same definition must use the next report
 even when the two requests and all their parameter names agree. -/
 private def consecutiveReports (record : Bool) : Option Bool := do
-  let inputs := { inserting.env.inputs with inputValue := fun _ k =>
-    if k == 0 then .owned (.int 64 false 17) else .owned (.int 64 false 31) }
+  let given : StrandId → Nat → Held := fun _ k =>
+    if k == 0 then .owned (.int 64 false 17) else .owned (.int 64 false 31)
+  let inputs := { inserting.env.inputs with inputValue := given }
   let env := { inserting.env with inputs }
   let text := FirstCaseCorners.textOf (mainOf [
     "  let left = key_set_new(capacity: 1_u64);",

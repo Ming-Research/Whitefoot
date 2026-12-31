@@ -167,7 +167,7 @@ theorem LinkedSites.source_independent (inv : Inventory) (left right : Inputs)
   unfold LinkedSites.ofSource sourceDefinitions
   cases l : linkDefinitions inv left apps suppliedPt resumePt <;>
     cases r : linkDefinitions inv right apps suppliedPt resumePt <;> rw [l, r] at same
-  · rfl
+  · exact same_none rfl rfl
   · cases same
   · cases same
   · exact congrArg some (sourceWithDefinitions_eq l r src calls)

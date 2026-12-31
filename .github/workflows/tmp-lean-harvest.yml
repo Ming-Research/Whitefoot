@@ -9,6 +9,11 @@ permissions:
   actions: read
 jobs:
   harvest:
+    # Each group builds alone, so that one group's failures delay no other.
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ['Fixtures', 'Whitefoot.Prelude', 'Whitefoot.DescribeProof', 'rest']
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -45,4 +50,9 @@ jobs:
           WHITEFOOT_CHECK_TIMEOUT: 6000
         working-directory: proof
         run: |
-          perl ../.github/run-check.pl tmp-lean-harvest python3 -B ../.github/tmp-lean-harvest.py 4800 $(cat ../.github/tmp-lean-modules.txt)
+          if [ "${{ matrix.group }}" = rest ]; then
+            grep -v -e '^Fixtures' -e '^Whitefoot.Prelude' -e '^Whitefoot.DescribeProof' ../.github/tmp-lean-modules.txt > "$RUNNER_TEMP/modules"
+          else
+            grep '^${{ matrix.group }}' ../.github/tmp-lean-modules.txt > "$RUNNER_TEMP/modules"
+          fi
+          perl ../.github/run-check.pl tmp-lean-harvest python3 -B ../.github/tmp-lean-harvest.py 4800 $(cat "$RUNNER_TEMP/modules")

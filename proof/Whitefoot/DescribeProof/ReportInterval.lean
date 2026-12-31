@@ -112,7 +112,7 @@ theorem LinkedSites.report_interval {c : LinkedSites} {env : Env} {inv : Invento
   let resumed := { f with point := resumePt i }
   let waiting := { st with steps := st.steps + 1, frames := resumed :: below }
   have installed : n.strand? s = some waiting :=
-    ReplaySteps.found found (ExitOthers.strand_id found) stacks
+    ReplaySteps.found found (show waiting.id = s from ExitOthers.strand_id (st := st) found) stacks
   have returns : FrameSlot.Returning c s waiting resumed below := by
     refine ⟨empty, mode, rfl, inner, ?_⟩
     intro store after ev control ok

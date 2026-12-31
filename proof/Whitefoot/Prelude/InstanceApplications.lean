@@ -149,8 +149,10 @@ theorem executionOf_projection (R : Reader) (src : SourceProgram) (inv : Invento
     (R.executionOf src inv entry keys left).map view =
       (R.executionOf src inv entry keys right).map view := by
   unfold executionOf
+  -- Each side computes to `none` alone. Comparing them would first unfold
+  -- the two links, which differ in their inputs.
   cases keys.mapM (Application.ofKey inv entry) with
-  | none => rfl
+  | none => exact Eq.trans (b := none) rfl rfl
   | some apps => exact execution_projection R src inv apps left right
 
 end Kernel.Reader

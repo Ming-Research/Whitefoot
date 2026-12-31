@@ -54,8 +54,8 @@ private def constructorContexts : Option Bool := do
   let erasedParams : List (String × MT) := erased.params
   let largeParams : List (String × MT) := large.ctx.params
   let smallParams : List (String × MT) := small.ctx.params
-  let originalResults : List MT := original.ctx.results
-  let largeResults : List MT := large.ctx.results
+  let originalResults : List (String × MT) := original.ctx.results
+  let largeResults : List (String × MT) := large.ctx.results
   return exchange.ctx.exchange && !large.ctx.exchange && !small.ctx.exchange &&
     original.ctx.supplied && large.ctx.supplied && small.ctx.supplied &&
     originalParams == largeParams && originalResults == largeResults &&

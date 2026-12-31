@@ -262,7 +262,7 @@ theorem shared_declared {base : Source} {calls : List ((String × Nat) × CallNa
   · rw [← read]
     simp only [Specialization.declared, siteStateParams, lookup, decl, Boundary.refParams,
       params, owned, results, supplied, constants]
-    rfl
+    simp [owned, empty] <;> rfl
   · simp only [siteStateParams, lookup, decl] at read
     cases Option.some.inj read
     rfl
@@ -336,7 +336,7 @@ theorem shared_rows {base : Source} {calls : List ((String × Nat) × CallName)}
   have hd := linkDefinitions_object linked index chosen params op
   refine ⟨sel, p, d, chosen, original, params, name, owned, read, declared, supplied, ordinary, param,
     entry_at linked index layoutOfSource, ?_, ?_, object_rows linked index chosen params op⟩
-  · simp [layout, suppliedRow?_entry, hd]
+  · simp [layout, suppliedRow?_entry, hd, objectDefinition]
   · simp [layout, suppliedRow?_resume, hd, objectDefinition]
 
 /-- The program may contain other source and host functions. Only its
