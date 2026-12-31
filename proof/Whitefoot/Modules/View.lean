@@ -752,6 +752,9 @@ structure DeclTyping where
 declaring statement and block, even in a proof at the end of that block. -/
 inductive SelectionBase where
   | parameter (p : Param)
+  /-- The result a route selects by its variant alone, among all the results
+  [REL-5]. The type of each decides which one it is. -/
+  | routed (results : List Param) (variant : String)
   | localAt (i : Nat) (scope : List Nat)
   | invariantSelf
   | constant

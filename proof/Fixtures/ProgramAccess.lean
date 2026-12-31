@@ -76,6 +76,54 @@ def inType : String :=
 #eval selects "a client and public fields" (accessing "" "" (inContract "shown" ++ inRow "shown")) []
 #eval selects "a field the type does not have" (accessing "" "" (inContract "absent")) [] [".absent"]
 
+/-! ## Names that stand for a place, and routes without a binder
+
+A definition's name stands for its right-hand side [REL-1], and a route may
+leave out the binder of the one result with its type, in any position [REL-5].
+A function-kind formal and an interface member read the same contracts. -/
+
+/-- The end of a signature: two results, and a contract over `p` whose
+definition and route each select a private field. -/
+def standing (results : String) : String :=
+  "(p: P) -> " ++ results ++ " pure contract {\n  define q = p;\n  requires q.secret <= 9_u64;\n" ++
+  "  ensures when One(hidden: h): h <= 9_u64;\n}"
+def standingFormal (results : String) : String :=
+  "fn take<fn f" ++ standing results ++ ">() -> result: unit pure"
+def standingMember (results : String) : String :=
+  "interface Source {\n  fn produce" ++ standing results ++ ";\n}\n\n"
+def both (rule : String) : List (String × String) := [(rule, "secret"), (rule, "hidden")]
+
+#eval selects "a client's formal with the enum last"
+  (accessing "" "" (standingFormal "(n: u64, out: E)" ++ " {\n  return unit;\n}\n\n")) (both "MOD-5")
+#eval selects "a client's formal with the enum first"
+  (accessing "" "" (standingFormal "(out: E, n: u64)" ++ " {\n  return unit;\n}\n\n")) (both "MOD-5")
+#eval selects "a client's interface member with the enum last" (accessing "" "" (standingMember "(n: u64, out: E)")) (both "MOD-5")
+#eval selects "a client's interface member with the enum first" (accessing "" "" (standingMember "(out: E, n: u64)")) (both "MOD-5")
+#eval selects "a public function's formal with the enum last"
+  (accessing ("\npublic " ++ standingFormal "(n: u64, out: E)" ++ " doc \"Takes.\";\n")
+    (standingFormal "(n: u64, out: E)" ++ " {\n  return unit;\n}\n\n") "") (both "MOD-14")
+
+/-- A function of the client that returns what it takes, with a contract. -/
+def passing (params results block value : String) : SourceProgram := accessing "" ""
+  ("fn pass(" ++ params ++ ") -> " ++ results ++ " pure contract {\n" ++ block ++ "} {\n  return " ++ value ++ ";\n}\n\n")
+
+#eval selects "a definition in parentheses"
+  (passing "p: P" "result: unit" "  define q = (p);\n  requires q.secret <= 9_u64;\n" "unit") [("MOD-5", "secret")]
+#eval selects "a definition that is no place"
+  (passing "p: P" "result: unit" "  define q = p.secret + 1_u64;\n  requires q <= 9_u64;\n" "unit") [("MOD-5", "secret")]
+-- a measure is no field, so only its base's type shows that it is read
+#eval selects "a measure below a definition"
+  (passing "s: &Slots<u8, 4>" "result: unit" "  define q = s^;\n  requires q.len <= 4_u64;\n" "unit") []
+#eval selects "a measure of a payload, with the enum first"
+  (passing "e: Option<Slots<u8, 4>>" "(out: Option<Slots<u8, 4>>, n: u64)" "  ensures when Some(value: s): s.len <= 4_u64;\n"
+    "move e, 0_u64") []
+#eval selects "a measure of a payload, with the enum last"
+  (passing "e: Option<Slots<u8, 4>>" "(n: u64, out: Option<Slots<u8, 4>>)" "  ensures when Some(value: s): s.len <= 4_u64;\n"
+    "0_u64, move e") []
+-- [REL-5] admits no route without a binder here, so it selects no result
+#eval selects "two results of the route's type"
+  (passing "a: E, b: E" "(x: E, y: E)" "  ensures when One(hidden: h): h <= 9_u64;\n" "move a, move b") [] ["hidden: h"]
+
 /-! ## A public function in the module that declares the field -/
 
 def shownContract (field : String) : String :=

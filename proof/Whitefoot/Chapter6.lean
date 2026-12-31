@@ -1241,12 +1241,24 @@ def writtenParts (sc : NameScope) (nt root : Nat) (typed : Bool) (item : ConstRo
       let inner := (List.range (t.length - 1)).flatMap fun k => (((typeAt t (k + 1)).map fun x => refs x.1).getD [])
       ((refs ty).filter fun x => x == ty.toTyRef nt || !inner.contains x).map (·, (sc.d.sitesAt root j site).argument)
 
+/-- The result that a route without a binder names: the one whose type has the
+variant. There is none where no type or more than one has it, which [REL-5]
+refuses. -/
+def routedResult (inv : Inventory) (variant : String) (results : List MT) : Option MT :=
+  let has : MT → Bool
+    | .owned t => (enumOf inv t).any fun e => e.2.variants.any fun (x : Variant) => x.name == variant
+    | _ => false
+  match results.filter has with
+  | [t] => some t
+  | _ => none
+
 /-- The binding is the one at the clause, including at a block's end.
 Only constants still need a lookup outside the captured scope. -/
 def selectionRoot (cx : TCtx) (a : Modules.SelectionW) : Option MT :=
   let sc := cx.sc
   match a.base with
   | .parameter p => some (paramMT sc p)
+  | .routed results v => routedResult cx.inv v (results.map (paramMT sc))
   | .localAt i scope => (cx.locals.lookup (a.name, some i, .block scope)).map (·.mt)
   | .invariantSelf =>
     some (.owned (.named (.ofRef sc.p.stdRoot (.decl sc.m sc.d.name))

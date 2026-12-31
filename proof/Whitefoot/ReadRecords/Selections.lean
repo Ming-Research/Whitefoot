@@ -25,34 +25,63 @@ abbrev Roots := List (String × SelectionBase × List SelectionStep)
 
 /-- A routed binder continues at the selected payload. Its declaration
 already accounts for the payload field even if the binder is unused. -/
-def paths (w : Where) (role : Role) (env : Roots) (n : Tree) : List SelectionW :=
-  n.subtrees.filterMap fun p => do
-    let row := p.prod == "effect_path"
-    guard (row || p.prod == "place")
-    let b ← child? p (if row then "epbase" else "pbase")
-    let x ← leaf? b .ident
-    let steps := (children b "psuffix" ++ children p (if row then "epsuffix" else "psuffix")).map (selectionStep w)
-    guard (steps.any fun | .field .. => true | _ => false)
+/-- The place that a definition's right-hand side is, parentheses aside. The
+definition's name stands for it [REL-1], so a step after the name is a step
+after the place. No field follows any other right-hand side. -/
+def definedPlace? (rhs : Tree) : Option Tree :=
+  let written (n : Tree) := (n.tokens.filter fun t => t.text != "(" && t.text != ")").length
+  (rhs.subtrees.find? (·.prod == "place")).filter fun p => written p == written rhs
+
+/-- The definitions before a clause that are places, each with its root and
+its steps. -/
+abbrev Defined := List (String × SelectionW)
+
+/-- A place or an effect path as a selection, with or without a field step. -/
+def path? (w : Where) (role : Role) (env : Roots) (defined : Defined) (p : Tree) : Option SelectionW := do
+  let row := p.prod == "effect_path"
+  guard (row || p.prod == "place")
+  let b ← child? p (if row then "epbase" else "pbase")
+  let x ← leaf? b .ident
+  let steps := (children b "psuffix" ++ children p (if row then "epsuffix" else "psuffix")).map (selectionStep w)
+  match defined.lookup x.text with
+  | some d => return { d with role, steps := d.steps ++ steps }
+  | none =>
     let (base, before) := (env.lookup x.text).getD (.constant, [])
     return { role, base, name := x.text, site := tokSpan w.file x,
              steps := before ++ (if row then [.deref] else []) ++ steps }
+
+def paths (w : Where) (role : Role) (env : Roots) (n : Tree) (defined : Defined := []) : List SelectionW :=
+  (n.subtrees.filterMap (path? w role env defined)).filter fun a => a.steps.any fun
+    | .field .. => true
+    | _ => false
+
+/-- The definitions of a contract block that are places, the latest first. A
+definition reads those before it [REL-3]. -/
+def definitions (w : Where) (role : Role) (env : Roots) (block : Tree) : Defined :=
+  (children block "contract_define").foldl (init := []) fun defined n =>
+    match leaf? n .ident, ((child? n "relation").bind definedPlace?).bind (path? w role env defined) with
+    | some x, some a => (x.text, a) :: defined
+    | _, _ => defined
 
 def signatureSelections (w : Where) (formal : Bool) (sig : Modules.FnSigW) (n : Tree) : List SelectionW :=
   let env : Roots := (sig.params ++ sig.results).map fun p => (p.name, .parameter p, [])
   let rows := (child? n "effects").toList.flatMap (paths w (if formal then .fnFormal else .effectRow) env)
   let role : Role := if formal then .fnFormal else .contract
-  rows ++ (child? n "contract_block").toList.flatMap fun block => block.kids.flatMap fun clause =>
+  rows ++ (child? n "contract_block").toList.flatMap fun block =>
+    let defined := definitions w role env block
+    block.kids.flatMap fun clause =>
     let routes := (child? clause "result_route").toList.flatMap fun q =>
       let v := (leaf? q .typeid).map (·.text)
-      let name := ((leaf? q .ident).map (·.text)).orElse fun _ => sig.results.head?.map (·.name)
+      let base := match leaf? q .ident with
+        | some x => (env.lookup x.text).map (·.1)
+        | none => v.map (.routed sig.results)
       (children q "fieldbind").filterMap fun b => do
         let [f, _, x] := leaves b | none
-        let root ← name
-        let (base, _) ← env.lookup root
+        let base ← base
         let step := SelectionStep.field v f.text (tokSpan w.file f)
-        return (x.text, ({ role, base, name := root, site := tokSpan w.file f, steps := [step] } : SelectionW))
+        return (x.text, ({ role, base, name := x.text, site := tokSpan w.file f, steps := [step] } : SelectionW))
     let bound : Roots := routes.map fun (x, r) => (x, r.base, r.steps)
-    routes.map (·.2) ++ paths w role (bound ++ env) clause
+    routes.map (·.2) ++ paths w role (bound ++ env) clause defined
 
 /-- Match the row reader's binding keys to chapter 6 statement indices. -/
 def bindingRoots (w : Where) (d : DeclView) (fn : SourceFn) (positions : List SPos) : Roots :=

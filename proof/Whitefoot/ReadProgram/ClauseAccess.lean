@@ -123,9 +123,20 @@ def constantType (cx : TCtx) (site : Site) (x : String) : Option MT :=
   | .ok found => (foundTy cx found).map (·.mt)
   | .error _ => none
 
+/-- The type of a definition's right-hand side where it is a place, for which
+the name stands [REL-1]. -/
+def definedType (cx : TCtx) (names : List (String × MT)) (n : Tree) : Option (String × MT) := do
+  let x ← leaf? n .ident
+  let p ← (child? n "relation").bind ReadRecords.definedPlace?
+  let b ← child? p "pbase"
+  let y ← leaf? b .ident
+  let base ← (names.lookup y.text).orElse fun _ => constantType cx (nodeSpan cx.sc.f p) y.text
+  let t ← (children b "psuffix" ++ children p "psuffix").foldlM (fun t s => stepType cx.inv t (accessStep s)) base
+  return (x.text, t)
+
 /-- The refused selections of a clause, `names` being the bindings it may
-read. -/
-def clauseFaults (r : Access) (cx : TCtx) (names : List (String × MT)) (n : Tree) : List Tree :=
+read and `results` the types a route without a binder chooses from. -/
+def clauseFaults (r : Access) (cx : TCtx) (names : List (String × MT)) (n : Tree) (results : List MT := []) : List Tree :=
   let inv := cx.inv
   let site := nodeSpan cx.sc.f
   -- a postcondition's route names a payload field for each name it binds
@@ -133,8 +144,9 @@ def clauseFaults (r : Access) (cx : TCtx) (names : List (String × MT)) (n : Tre
     | none => ([], [])
     | some q =>
       let variant := (leaf? q .typeid).map (·.text)
-      let result := ((leaf? q .ident).map (·.text)).bind fun x => names.lookup x
-      let subject : Option MT := result.orElse fun _ => names.getLast?.map (·.2)
+      let subject : Option MT := match leaf? q .ident with
+        | some x => names.lookup x.text
+        | none => variant.bind fun v => routedResult inv v results
       ((children q "fieldbind").map fun b =>
         match ((ReadRecords.leaves b).filter (satisfies · .ident)).map (·.text), subject with
         | [f, x], some (.owned u) =>
@@ -155,16 +167,19 @@ def clauseFaults (r : Access) (cx : TCtx) (names : List (String × MT)) (n : Tre
     else none
 
 /-- The refused selections of a signature's row and contract: a `fn_decl`'s or
-a `fn_sig`'s. The results stand last among the names. -/
+a `fn_sig`'s. A definition's name joins the names of the clauses after it. -/
 def signatureFaults (r : Access) (cx : TCtx) (n : Tree) : List Tree :=
   let sig := (ReadRecords.readSignature .formal { file := cx.sc.f } {} n).1
-  let names := (sig.params ++ sig.results).map fun x => (x.name, paramMT cx.sc x)
+  let results := sig.results.map fun x => (x.name, paramMT cx.sc x)
+  let names := (sig.params.map fun x => (x.name, paramMT cx.sc x)) ++ results
   let paths := (((child? n "effects").map (children · "effect")).getD []).filterMap (child? · "effect_path")
   -- a path names the storage its parameter refers to [EFF-1]
   let rows := paths.filterMap fun q => (child? q "epbase").bind fun b => (leaf? b .ident).bind fun x =>
     refusedStep cx.inv r.sees (((names.lookup x.text).bind referentOf).map .owned) (children q "epsuffix")
   let clauses := ((child? n "contract_block").map fun k => k.kids.filter (·.prod != "")).getD []
-  rows ++ clauses.flatMap (clauseFaults r cx names)
+  let names := (clauses.filter (·.prod == "contract_define")).foldl (init := names) fun names k =>
+    (definedType cx names k).toList ++ names
+  rows ++ clauses.flatMap fun k => clauseFaults r cx names k (results.map (·.2))
 
 /-- A struct's or an enum's own type inside its declaration. -/
 def ownType (stdRoot : Modules.DirId) (m : ModId) (d : DeclView) (fns : List String) : Ty :=

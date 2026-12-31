@@ -788,7 +788,7 @@ private theorem writtenPartsEq (nt : Nat) :
 
 private theorem selectionRootEq (a : Modules.SelectionW) :
     selectionRoot (inContext es cx) a = selectionRoot cx a := by
-  simp only [selectionRoot, cxScope, cxLocals, paramEq, scProgram, stdEq, scModule, scDecl,
+  simp only [selectionRoot, cxScope, cxInv, cxLocals, paramEq, scProgram, stdEq, scModule, scDecl,
     bindersEq, lookupEq, baseEq]
 
 private theorem selectionUsesEq (paths : List Modules.SelectionW) :
