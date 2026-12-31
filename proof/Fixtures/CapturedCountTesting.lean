@@ -33,12 +33,16 @@ def again : List String := ["let part = &r^[0_u64..1_u64];", "set r = part;", "r
 def ordered (first last : String) (says : String := "i <= j") : String :=
   s!"ensures forall ordered(i in {first}, j in {last}): {says}"
 
-/-- `when Taken(amount: m)`: `j` runs from the field `m` to the length of `r`. -/
+/-- `i in 0..1, j in m..r^.len`, `m` the field a route binds. -/
+def fromField : List Binder :=
+  [{ var := "i", lo := .lit 64 false 0, hi := .lit 64 false 1 },
+   { var := "j", lo := .name "m", hi := .measure (.deref (.name "r")) "len" }]
+
+/-- `when Taken(amount: m)`: what `op` says of `m` and each `j` from it to the length of `r`. -/
 def onRoute (op : Cmp) : List (String × Ensures) :=
-  [("of", { route := some { result := none, variant := "Taken", binds := [{ bound := "m", field := "amount" }] },
-            body := .range { name := "later", guards := [], concl := [.cmp op (.name "m") (.name "j")],
-              binders := [{ var := "i", lo := .lit 64 false 0, hi := .lit 64 false 1 },
-                          { var := "j", lo := .name "m", hi := .measure (.deref (.name "r")) "len" }] } })]
+  let says : Rel := .cmp op (.name "m") (.name "j")
+  let route : Route := { result := none, variant := "Taken", binds := [{ bound := "m", field := "amount" }] }
+  [("of", { route := some route, body := .range { name := "later", binders := fromField, guards := [], concl := [says] } })]
 
 def routed : String := "of(r: &[u64]) -> made: Choice pure"
 def taken : List String := ["return Taken(amount: 1_u64, spare: 2_u64);"]
@@ -102,7 +106,7 @@ def passed : List (String × List String × List String × String × Nat) := [
   ("an empty range", measured, [], "&a[1_u64..1_u64]", 0),
   ("the whole array as a range", measured, [], "&a[0_u64..3_u64]", 3),
   ("a range of a range", measured, ["  let part = &a[0_u64..3_u64];", "  let sub = &part^[1_u64..2_u64];"], "sub", 1),
-  ("a range the callee binds again", measured ++ ["let part = &r^[0_u64..1_u64];", "set r = part;"], [], "&a[0_u64..2_u64]", 2)]
+  ("a range the callee binds again", measured ++ ["let part = &r^[0_u64..0_u64];", "set r = part;"], [], "&a[0_u64..2_u64]", 2)]
 
 #eval FirstCaseCorners.expectNone "the length a call gives after the array is replaced" <|
   passed.flatMap fun (what, body, forming, arg, n) =>
