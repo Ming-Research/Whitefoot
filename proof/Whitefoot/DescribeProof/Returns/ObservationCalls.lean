@@ -101,9 +101,9 @@ theorem observations_from_call {α : Type} {body : Body α} {id : ActId}
     (actual : ∀ v, prior v → CoversUnder σ st a v →
       CallReturned σ st info v a b params result ∧ ReturnArgs σ st info v params ∧
       WindowCuts body.row st info v a) :
-    ∀ w, FromCall st info a b result.held prior w → CoversUnder σ (callContinuation σ st info) b w →
+    ∀ w, FromCall st info a b result.held prior w → w.took = b.took → w.place = b.place →
       AtFormals (callContinuation σ st info) w (Observing cuts body.row b) := by
-  rintro w ⟨⟨v, input, cover, keeps⟩, _, inputs⟩ raw
+  rintro w ⟨⟨v, input, cover, keeps⟩, _, inputs⟩ took place
   have wf := S.wf.wellFormed
   obtain ⟨returned, args, below⟩ := actual v input cover
   obtain ⟨u, _, keep, fresh, supply, folded, _⟩ :=
@@ -117,8 +117,8 @@ theorem observations_from_call {α : Type} {body : Body α} {id : ActId}
     exact CutsAgree.returned step value S laws selected formed cover initial formal cap returned capture writes
   have values := stored_formals laws wf formed cover args returned initial (observations_match includes) below
     written (observations_match includes) supply folded
-  have same := call_keeps laws wf formed (raw.2.1.trans (returned.1.2.1.trans cover.2.1.symm))
-    (raw.1.trans (returned.1.2.2.1.trans cover.1.symm)) keeps inputs
+  have same := call_keeps laws wf formed (place.trans (returned.1.2.1.trans cover.2.1.symm))
+    (took.trans (returned.1.2.2.1.trans cover.1.symm)) keeps inputs
   rw [supply] at values
   have inv := callValued_inv laws (wellFormed_iff.mp wf) (callFormed_of formed)
   obtain ⟨quiet, final⟩ := callContinuation_quiet laws (wellFormed_iff.mp wf) formed
