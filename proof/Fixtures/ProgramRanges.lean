@@ -3,7 +3,7 @@ import Fixtures.ProgramFiles
 import Whitefoot.ReadProgram.Agreement
 
 namespace ProgramReader
-open Kernel Kernel.ReadProgram
+open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
 
 def rangesMatch (p : SourceProgram) : Bool :=
   let cs := (project (inputs p none 64) p).outer.calls

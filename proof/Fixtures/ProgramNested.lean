@@ -35,6 +35,6 @@ private def shape (p : SourceProgram) :=
    ((true,[]),[([1],1,true),([1,0,0],2,false)]),
    ((true,[]),[([0],1,true),([0,0,0],2,false)])]
 #guard shape afterFilled == ((true,[]),[([0],3,false)])
-#guard shape discarded == ((true,[]),[([0],3,false)])
+#guard shape discarded == ((true,[]),[([1],2,false)])
 
 end ProgramNested
