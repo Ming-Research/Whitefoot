@@ -135,6 +135,7 @@ import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
 import Fixtures.MemberCopies
 import Fixtures.InheritedCopies
+import Fixtures.InnerJoins
 import Fixtures.CopyDeclarations
 import Fixtures.JoinCopies
 import Fixtures.CopyStepValues
