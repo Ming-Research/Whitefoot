@@ -84,7 +84,7 @@ def checkKeys (n : Nat) : Option (Bool × Nat × List Nat) := do
   let s := s.setRoot (Place.binding act m).root (some (.range mapP.run ([Place.binding act "other",mapP].take n)))
   let s := s.setRoot (Place.binding act k).root (some (.owned (.fullArray [.int 8 false 97,.int 8 false 97])))
   let tape : Tape Ty := [some (.run false),some .keyByte]
-  let walk := Walk.place Probe.TypeStops.types b.relationInput.cells prm b.source scope 60 p
+  let walk := Walk.place Probe.TypeStops.types b.relationInput.cells prm b.source scope .start 60 p
   let .ok (_,[]) := Walk.run walk tape | none
   let row : Row Place := withPlace prm b.source act scope 60 p fun q => .finish (.goto q.place)
   let selected ← match execRow {} row s [] with

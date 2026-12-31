@@ -68,24 +68,7 @@ theorem replay_atom {P : Type} (prm : RowParams) (src : Source) (act : ActId)
     exact ⟨rfl, rfl⟩
   exact ((replayCut_relation k).operands prm src act scope fuel).1 a Operand.back k done_ r s t acc mid h ran
 
-/-- The enclosing place can itself contain run indices and earlier keys.
-Replaying its reads and then the operand's returns the actual result. -/
-theorem replay_base (prm : RowParams) (src : Source) (scope : List (String × String))
-    (base : Walk.KeyBase) (remaining fuel : Nat) (a : Tree) (act : ActId)
-    (r : StrandReach) (s t : Store) (acc mid : List RowEvent) (h : Held)
-    (ran : execRow r (Walk.KeyBase.operandRow prm src scope base remaining fuel a act) s acc =
-      .ok t mid (.goto h)) :
-    let row := Walk.KeyBase.operandRow prm src scope base remaining fuel a act
-    KeySite.replay row ((Row.keyInputs r row s).map Prod.snd) = some h := by
-  let finish := fun (_ : KeyedPlace) => withAtom prm src act scope fuel a Operand.back
-  have next : ∀ q, ReplayCut Operand.back (finish q) (finish q) := fun _ =>
-    replay_atom prm src act scope fuel a Operand.back
-  have cut := ((replayCut_relation Operand.back).operands prm src act scope base.fuel).2.2.1
-    { place := Place.binding act base.binding } (base.steps.take (base.steps.length - remaining))
-    finish finish next
-  exact (cut r s t acc mid h ran).1
-
-/-- The standalone operand recorded by the walk has the same continuation
+/-- The operand evaluated alone has the same continuation
 as the byte branch in the source row. The continuation may include a guard
 result or any dispatch of the value handed on. -/
 theorem graft_steps {P : Type} (pt : SourcePt) (ordinal : Nat) (prm : RowParams)

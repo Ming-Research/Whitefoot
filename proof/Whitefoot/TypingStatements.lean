@@ -44,16 +44,16 @@ structure KeyFormation where
   places : List Place
   selectors : List Place
 
-/-- Replay the place prefix and operand with their read answers. Finishing with an extra answer or running out before the end gives
-no range. A write supplies no input. -/
+/-- Replay an evaluation with the answers its reads had. Finishing with an extra answer or running out
+before the end gives no range. A write supplies no input. -/
 def KeySite.replay : Row Held → List Held → Option Held
   | .read _ k, h :: rest | .consume _ k _, h :: rest => replay (k h) rest
   | .write _ _ row, hs => replay row hs
   | .finish (.goto h), [] => some h
   | _, _ => none
 
-/-- Expand a source offset using the widths of earlier formations. Earlier
-sites inside the current operand count towards its end but not its start. -/
+/-- Expand a source offset using the widths of earlier formations, those
+inside the current operand included. -/
 def KeySite.offset (prior : List (Nat × Nat)) (n : Nat) : Nat :=
   prior.foldl (fun count entry => if entry.1 < n then count - 1 + entry.2 else count) n
 
@@ -61,10 +61,9 @@ def KeySite.offset (prior : List (Nat × Nat)) (n : Nat) : Nat :=
 places. A partial prefix can stop inside the operand. -/
 def KeySite.formation (site : KeySite) (pt : SourcePt) (act : ActId)
     (prior : List (Nat × Nat)) (answers : List Held) : Option KeyFormation := do
-  let start := offset prior site.start
   let stop := offset prior site.stop
   guard (stop ≤ answers.length)
-  let .range b ps deps ← replay (site.evaluate act) ((answers.take stop).drop start) | none
+  let .range b ps deps ← replay (site.evaluate act) (answers.take stop) | none
   return ⟨pt, prior.length, site.operand, b, ps, deps⟩
 
 /-- Visit sites in evaluation order. The first unformed key ends the

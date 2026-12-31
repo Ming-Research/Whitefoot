@@ -1898,10 +1898,15 @@ theorem laterOffsetsJudged {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
       (resolve st p).foldl (fun s l =>
         s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st
       else st) args = [] := by
-  simp only [laterArgumentRejections] at ok
-  split at ok
-  · contradiction
-  · exact (List.append_eq_nil_iff.mp ok).2
+  cases take : targetConsumed c p with
+  | true =>
+    simp only [laterArgumentRejections, take, ↓reduceIte, Bool.true_and] at ok ⊢
+    split at ok
+    · contradiction
+    · exact (List.append_eq_nil_iff.mp ok).2
+  | false =>
+    simpa only [laterArgumentRejections, take, Bool.false_eq_true, ↓reduceIte, Bool.false_and,
+      List.nil_append] using ok
 
 /-- The rejections of the later arguments of a body's in-place updates, each
 at the state its event is reached in, over the settled pass. -/

@@ -268,7 +268,20 @@ omit [DecidableEq Ty] in
 /-- A place resolves alike in states whose variables name the same locations. -/
 theorem resolve_same {kw : ReadWidths} {c : Ctx Ty} {a a' : AState Ty} (same : ∀ q, resolve a' q = resolve a q)
     (p : RPlace Ty) : resolveAccesses kw c a' p = resolveAccesses kw c a p := by
-  simp only [resolveAccesses, resolveInputs, resolveWithKeys, keyAccesses, valueRead, same]
+  have keys : keyAccesses kw c.body a' = keyAccesses kw c.body a := by
+    funext i
+    unfold keyAccesses
+    split
+    · simp only [same]
+    · rfl
+  have steps : ∀ (k f : Sym → List (SAccess Ty)) q,
+      resolveWithKeys k c a' q f = resolveWithKeys k c a q f := by
+    intro k f q
+    simp only [resolveWithKeys, same]
+  have value : ∀ q, valueRead kw c a' q = valueRead kw c a q := by
+    intro q
+    simp only [valueRead, same]
+  simp only [resolveAccesses, resolveInputs, keys, steps, value, same]
 
 /-- An accepted assignment's target has its keys read through references that
 are valid after the operands. -/

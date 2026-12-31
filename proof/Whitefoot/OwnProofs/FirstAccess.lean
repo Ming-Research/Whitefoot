@@ -186,9 +186,9 @@ inductive First (c : Ctx Ty) (a : AState Ty) : SAccess Ty → Prop
       (root : (∃ x, p.root = .binding x) ∨ ∃ x, p.root = .constant x ∧ kind = .read) :
       First c a ⟨kind, locs, mark, some p, none⟩
   /-- A read of the first byte of the range a direct key names. -/
-  | byte {i : Sym} {p : RPlace Ty} (defn : (i, p) ∈ c.body.directKeys) (fit : Fit c a p)
-      (through : holderOf c p = none) :
-      First c a ⟨.read, resolve a p, false, none, some (.key ⟨none, i, some 0⟩)⟩
+  | byte {i : Sym} {p : RPlace Ty} {locs : List (Loc Ty)} (selects : locs = resolve a p)
+      (defn : (i, p) ∈ c.body.directKeys) (fit : Fit c a p) (through : holderOf c p = none) :
+      First c a ⟨.read, locs, false, none, some (.key ⟨none, i, some 0⟩)⟩
 
 theorem head_append {α : Type} {xs ys : List α} {x : α} (h : (xs ++ ys).head? = some x) :
     xs.head? = some x ∨ xs = [] ∧ ys.head? = some x := by
@@ -438,7 +438,7 @@ theorem firstExpanded {st : AState Ty} {p : RPlace Ty} {kw : ReadWidths} {a : SA
           rw [width, List.range_succ_eq_map] at byte
           exact (Option.some.inj byte).symm
       rw [first]
-      exact .byte mem (fit q valid) through
+      exact .byte rfl mem (fit q valid) through
     · exact h i has
 
 /-- The keys a place reads were judged in a state the operands before it leave,
@@ -468,7 +468,7 @@ theorem no_part (h : accessRejection c a p = none) : namesPart p = false := by
 
 /-- What a program's form gives of the keys and offsets an event's places are
 resolved with (`programPlacesNamed`, `callsTyped`). -/
-structure Inputs (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) : Prop where
+structure KeyInputs (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) : Prop where
   order : directKeysOrdered c.tc c.body [] c.body.directKeys = true
   eager : e.offsetsEager c.tc c.body = true
   roots : ∀ q ∈ e.keyInputs c.body, (∃ x, q.root = .binding x) ∨ ∃ x, q.root = .constant x
@@ -481,7 +481,7 @@ def ResolvesFirst (kw : ReadWidths) (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty)
 
 /-- The event supplies names for every direct key its places reach. The
 judgment of the outer place's keys readies each of them in turn. -/
-theorem Inputs.first {e : Ev Ty} (inputs : Inputs c a e) (checked : e.checksInputs c.body p)
+theorem KeyInputs.first {e : Ev Ty} (inputs : KeyInputs c a e) (checked : e.checksInputs c.body p)
     (plain : computedInputs c.body c.body.inlineOffsets p = []) : ResolvesFirst kw c a p := by
   rintro fit ⟨s, narrow, clean⟩ sa head
   have head : (resolveInputs kw c a p).head? = some sa := head
@@ -635,13 +635,13 @@ theorem leaf_first {l : Leaf Ty} (used : Used c a l) (named : ∀ p sp, l = .use
   | lit => cases h
   | use p sp =>
     obtain ⟨ready, parts, consumes, keys⟩ := used
-    have first := first p sp rfl
+    have ahead := first p sp rfl
     have n := named p sp rfl
     have fit := n.fit ready.place parts
     cases sp with
-    | bare => exact read_first fit keys first ready.2 (n.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩) h
+    | bare => exact read_first fit keys ahead ready.2 (n.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩) h
     | move =>
-      refine place_first fit keys first ready.2 (by simp) (.inl ?_) h
+      refine place_first fit keys ahead ready.2 (by simp) (.inl ?_) h
       rcases n.root with root | ⟨x, hx⟩
       · exact root
       · have := consumes rfl
@@ -696,7 +696,7 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty}
     (clean : (evStep c a e).2 = []) (typed : evTyped c.tc prog fn c.body e = true)
     (named : ∀ p ∈ e.places, Named c a p)
     (target : ∀ p f args ws, e = .update p f args ws → ∀ x, p.root ≠ .constant x)
-    (inputs : Inputs c a e)
+    (inputs : KeyInputs c a e)
     (h : (evAccesses kw c a k e).head? = some sa) : First c a sa := by
   have kind : (∃ p f args ws, e = .update p f args ws) ∨ ∀ p f args ws, e ≠ .update p f args ws := by
     cases e <;> first | exact .inl ⟨_, _, _, _, rfl⟩ | exact .inr (fun _ _ _ _ h => by cases h)
@@ -1211,7 +1211,7 @@ theorem inputs_of {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {
     (body : prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
     (ins : (analyzeBody tc (pr fn) b).pass.ins[j]? = some (some a)) {pre post : List (Ev Ty)} {e : Ev Ty}
     (split : node.evs = pre ++ e :: post) :
-    Inputs (ctxAt tc (pr fn) b j) (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a) e := by
+    KeyInputs (ctxAt tc (pr fn) b j) (pre.foldl (fun s e => (evStep (ctxAt tc (pr fn) b j) s e).1) a) e := by
   have mem : e ∈ node.evs := by rw [split]; simp
   have names := RowOwners.evs_check _ named body atNode ins split
   simp only [Bool.and_eq_true, List.all_eq_true] at names
@@ -1326,7 +1326,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     unfold rowsCover at cover
     have rows := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp cover).2 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) split
     have places := (named_at named split).1
-    have inputs : Inputs d.context (d.after pre) e :=
+    have inputs : KeyInputs d.context (d.after pre) e :=
       inputs_of named d.reached.1.2.2.2.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) split
     have shape : First d.context (d.after pre) sa := by
       refine first_of_event (prog := d.R.prog) (fn := d.fn) (d.clean split) typed.1 places
@@ -1362,7 +1362,7 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
       obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp (ready.held x valid)
       simp [Store.holds, Store.get?, Place.binding, root]
     | live alive => exact bound (at_binding matched rfl) (fun _ => live_holds alive)
-    | byte defn fit through => exact direct_first_advance ready defn fit through starts plain kind held
+    | byte _ defn fit through => exact direct_first_advance ready defn fit through starts plain kind held
     | @at_ kind' locs mark p nw through parts owner root =>
       have nw' : acc.kind ≠ .write := by rw [kind]; exact nw
       simp only [accessHeld] at held

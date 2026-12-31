@@ -519,7 +519,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
         · obtain ⟨_,_,ok⟩ := any_witness held
           have value := (Bool.and_eq_true_iff.mp ok).2
           simp only [get] at value
-          cases held_ <;> first | cases targets | cases value
+          cases held_ <;> first | (cases targets; done) | (cases value; done)
         · cases held
       have names := reference_named (acc := { kind := .read, place := q }) at_
         (by rw [← at_, get]; simp) (fun v owned => by

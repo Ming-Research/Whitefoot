@@ -154,7 +154,8 @@ namespace KeyOriginChecks
 open Kernel OwnFixture OwnCounter
 
 -- With two owned locals and literal endpoints, the first access of
--- table[&data[0_u64..1_u64]] reads a byte inside data.
+-- table[&data[0_u64..1_u64]] reads a byte inside data. It is a first access
+-- of the direct key's own symbol and of no other symbol.
 private def literalSlice := at_ "data" [.range "Array<u8>" 1 2]
 private def localCtx : Ctx T :=
   ctxAt cells (fun _ _ => false) {
@@ -166,8 +167,10 @@ private def byteRead := KeyFormation.byteAccess none 5 (resolve live literalSlic
 example :
     FirstAccess.Fit localCtx live target ∧
     (resolveWithKeys (originAccesses oneRead localCtx live) localCtx live target).head? = some byteRead ∧
-    ¬ FirstAccess.First localCtx live byteRead := by
-  refine ⟨⟨⟨?_, ?_⟩, rfl, ?_, .inl ⟨"table", rfl⟩, ?_⟩, rfl, ?_⟩
+    FirstAccess.First localCtx live byteRead ∧
+    ¬ FirstAccess.First localCtx live (KeyFormation.byteAccess none 6 (resolve live literalSlice) 0) := by
+  refine ⟨⟨⟨?_, ?_⟩, rfl, ?_, .inl ⟨"table", rfl⟩, ?_⟩, rfl,
+    .byte rfl List.mem_cons_self ⟨⟨?_, ?_⟩, rfl, ?_, .inl ⟨"data", rfl⟩, ?_⟩ rfl, ?_⟩
   · intro x h
     cases h
   · intro x h _
@@ -178,7 +181,18 @@ example :
     cases List.mem_singleton.mp h
   · intro _ _ _ _ _ h
     cases h
+  · intro x h
+    cases h
+  · intro x h _
+    have eq : some "data" = some x := h
+    cases eq
+    exact List.mem_cons_self
+  · intro _ _ h
+    cases List.mem_singleton.mp h
+  · intro _ _ _ _ _ h
+    cases h
   · intro first
-    cases first
+    cases first with
+    | byte _ defn => cases List.mem_singleton.mp defn
 
 end KeyOriginChecks

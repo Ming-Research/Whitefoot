@@ -39,7 +39,7 @@ private def checkKey (ty expr : String) (i : Nat) (want : Option (List Nat))
   let types : SourceTypes MT :=
     { literal := fun _ => some word, truth := word, row := fun _ _ _ => none,
       construction := fun _ => none, runs := fun _ _ => none }
-  let path := Walk.place types table prm src scope 60 p
+  let path := Walk.place types table prm src scope .start 60 p
   let ts := [some (.ref : Kind MT),some .ref] ++ tape ++ [some .keyByte]
   let replay := KeySite.formations { fn := "f", pos := [0] } ([],0)
     (inputs.map Prod.snd) (Walk.sites path ts) []

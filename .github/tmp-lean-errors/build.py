@@ -35,7 +35,13 @@ wanted = wanted.union(*[closure[m] for m in wanted])
 under = {m for m in order if m.startswith('Whitefoot.OwnProofs')}
 low = under.union(*[closure[m] for m in under])
 above = {m for m in wanted if m not in low and closure[m] & under}
-home = {'own': low, 'others': wanted - low - above, 'users': above}[os.environ['PART']]
+# The typing walk with its proofs and fixtures, and what they import.
+tops = {'Whitefoot.' + n for n in ('CodeProgress', 'KeyTapes', 'DescriptorFormation', 'ReadProgram.RowReading')} | {
+    'Fixtures.' + n for n in ('KeySelections', 'KeySelectors', 'Review1926Again', 'MapMeasures', 'DescriptorBorrows',
+                              'DescriptorPrograms', 'RowsRealized', 'TypingLimits', 'KeyFirstTesting', 'KeyOriginChecks')}
+assert tops <= set(order), tops - set(order)
+typing = tops.union(*[closure[m] for m in tops])
+home = {'own': low, 'others': wanted - low - above, 'users': above, 'typing': typing}[os.environ['PART']]
 need = home.union(*[closure[m] for m in home])
 order = [m for m in order if m in need]
 kept = {}

@@ -284,7 +284,7 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
     cases h : d.context.body.isOwn y with
     | true => rfl
     | false =>
-      have := used.2.2 rfl
+      have := used.2.2.1 rfl
       simp [consumeRejection, ownRoot, wholeOf, h] at this
   have root : ownRoot d.context (wholeOf y) = some y := by simp [ownRoot, wholeOf, own]
   obtain ⟨T, declY⟩ := own_decl own

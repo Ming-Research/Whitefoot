@@ -397,7 +397,7 @@ private def atomKind (kind : MeasureRead) (atom : Tree) (tape : Tape T) : Option
   let types : SourceTypes T :=
     { literal := fun _ => none, truth := "bool", row := fun _ _ _ => none, construction := fun _ => none,
       runs := fun _ _ => none }
-  match Walk.run (Walk.atom types cells (measuredParams kind) default [("entries", "entries")] 20 atom) tape with
+  match Walk.run (Walk.atom types cells (measuredParams kind) default [("entries", "entries")] .start 20 atom) tape with
   | .ok (κ, []) => .inl (some κ)
   | .ok _ => .inl none
   | .error e => .inr e

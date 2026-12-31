@@ -1662,10 +1662,8 @@ public import Whitefoot.BranchProgress
 public import Whitefoot.StatementCases
 public import Whitefoot.SiteProgress
 public import Whitefoot.RowAnswersPrefix
-public import Whitefoot.KeyReplayWidth
 public import Whitefoot.KeyCursor
 public import Whitefoot.ByteProgress
-public import Whitefoot.KeyPrefixReplay
 public import Whitefoot.PrefixExecution
 public import Whitefoot.CodeProgress
 public import Whitefoot.FormedRows
