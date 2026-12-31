@@ -15,7 +15,9 @@ bash "$scripts/../proof/test-standard-instances.sh"
 # operator through a library instance, and private declarations of files that
 # start with `module`, as the model's do. The reference is Lean itself: each
 # replacement changes, by rfl and with no axiom, a statement about built-in
-# values that is false without it.
+# values that is false without it. Then replacements in the library's other
+# classes that a search for the declared target does not meet, and new meanings
+# beside a library instance whose premises do not all hold.
 instance_edges() (
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
@@ -117,6 +119,97 @@ failed=0
 for name in hidden sealed Field.anyHistory Family.anyPick ClassField.anyValue Recover.customExcept RecoverOf.customExceptOf; do
     grep -Eq "prohibited Whitefoot (_private\.Whitefoot\.0\.)?Probe\.$name " result \
         || { echo "not rejected: Probe.$name"; failed=1; }
+done
+# The classes of the library with no list of their own. The reference is what the
+# pinned Lean's library supplies, and Lean itself that the replacement changes it.
+cat > Whitefoot.lean <<'LEAN'
+-- Each `_changed` states what Lean's library makes false, and holds by rfl under
+-- the instance before it, which the check therefore has to refuse. In the library
+-- `for` visits every element, `get` and `read` give the state and the environment,
+-- a lift keeps the value and the state, and False becomes `false`.
+namespace Hidden
+structure Q where
+  n : Nat
+-- The library's instance for the same loop, state or environment differs in an
+-- output of the class, so a search for the target as declared does not find it.
+section
+local instance otherMember {m : Type → Type} [Monad m] : ForIn' m (List Q) Q ⟨fun _ _ => True⟩ := ⟨fun _ b _ => pure b⟩
+theorem otherMember_changed : (Id.run do
+    let mut s := 0
+    for x in [Q.mk 1] do s := s + x.n
+    return s) = 0 := rfl
+end
+section
+local instance otherElement : ForIn Id (List Nat) Bool := ⟨fun _ b _ => b⟩
+theorem otherElement_changed : (Id.run do
+    let mut s := 0
+    for (_ : Bool) in ([1, 2, 3] : List Nat) do s := s + 1
+    return s) = 0 := rfl
+end
+section
+local instance otherState : MonadState Int (StateM Nat) := ⟨fun s => (7, s), fun _ s => ((), s), fun f s => ((f 7).1, s)⟩
+theorem otherState_changed : ((do let x ← get; pure x.toNat : StateM Nat Nat).run 1).1 = 7 := rfl
+end
+section
+local instance otherReader : MonadReader Int (ReaderT Nat Id) := ⟨fun _ => 7⟩
+theorem otherReader_changed : ((do let x ← read; pure x.toNat : ReaderT Nat Id Nat).run 1) = 7 := rfl
+end
+-- The library lifts through two transformers by MonadLiftT, not by one MonadLift.
+section
+local instance liftTwo : MonadLift Option (StateT Nat (ExceptT String Option)) := ⟨fun _ _ => some (.error "x")⟩
+theorem liftTwo_changed :
+    ((liftM (some 1 : Option Nat) : StateT Nat (ExceptT String Option) Nat).run 0).run = some (.error "x") := rfl
+end
+section
+local instance liftAny {m : Type → Type} [Monad m] : MonadLift m (StateT Nat (ReaderT Nat m)) :=
+  ⟨fun x _ _ => do let a ← x; pure (a, 9)⟩
+theorem liftAny_changed :
+    ((liftM (some 1 : Option Nat) : StateT Nat (ReaderT Nat Option) Nat).run 0).run 0 = some (1, 9) := rfl
+end
+section
+local instance functorTwo : MonadFunctor Option (StateT Nat (ExceptT String Option)) := ⟨fun _ _ _ => none⟩
+theorem functorTwo_changed :
+    ((monadMap (m := Option) (fun x => x) (pure 1 : StateT Nat (ExceptT String Option) Nat)).run 0).run = none := rfl
+end
+-- The library's conversion of a decidable proposition is itself a CoeDep.
+section
+local instance anyProp {p : Prop} : CoeDep Prop p Bool := ⟨true⟩
+theorem anyProp_changed : ((False : Prop) : Bool) = true := rfl
+end
+-- An alias of a type constructor that a search does not unfold.
+def Row (α : Type) := List α
+section
+local instance rowHash {α : Type} : Hashable (Row α) := ⟨fun _ => 5⟩
+theorem rowHash_changed : hash (show Row Nat from [1]) = 5 := rfl
+end
+end Hidden
+-- The library makes these from one instance for each component, and has none for
+-- the second component, so they replace nothing.
+namespace Lacking
+structure Q where
+  n : Nat
+structure Tree (α : Type) where
+  item : α
+instance pairDefault : Inhabited (Nat × Q) := ⟨(0, ⟨0⟩)⟩
+instance pairHash : Hashable (Nat × Q) := ⟨fun p => hash (p.1 + p.2.n)⟩
+instance pairText {α : Type} [ToString α] : ToString (Nat × Tree α) := ⟨fun p => toString p.2.item⟩
+end Lacking
+LEAN
+replaced=(otherMember otherElement otherState otherReader liftTwo liftAny functorTwo anyProp rowHash)
+{
+    echo 'import Whitefoot'
+    echo 'def ordinary := (1 : Nat)'
+    printf '#print axioms Hidden.%s_changed\n' "${replaced[@]}"
+} > Fixtures.lean
+build Fixtures > result 2>&1 || { cat result; echo 'the replaced library instances did not compile'; exit 1; }
+[ "$(grep -c 'does not depend on any axioms' result)" = "${#replaced[@]}" ] || { cat result; echo 'a changed statement needs an axiom'; exit 1; }
+if build > result 2>&1; then echo 'the replaced library instances were accepted'; failed=1; fi
+cat result
+for name in "${replaced[@]}"; do
+    grep -qF "prohibited Whitefoot Hidden.$name " result || { echo "not rejected: Hidden.$name"; failed=1; }
+done
+for name in pairDefault pairHash pairText; do
+    if grep -qF "prohibited Whitefoot Lacking.$name " result; then echo "rejected, but replaces nothing: Lacking.$name"; failed=1; fi
 done
 exit "$failed"
 )
