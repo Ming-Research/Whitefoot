@@ -359,8 +359,8 @@ jobs:
         run: |
           git cat-file -e "$GITHUB_SHA^{commit}" 2>/dev/null || git fetch --quiet --no-tags --depth=1 origin "$GITHUB_SHA"
           git show "$GITHUB_SHA:.github/proof-share.pl" > "$RUNNER_TEMP/proof-share.pl"
-          mkdir -p .github/actions/proof-share
-          for file in action.yml index.js; do
+          mkdir -p .github/actions/proof-share/dist
+          for file in action.yml dist/index.js; do
             git show "$GITHUB_SHA:.github/actions/proof-share/$file" > ".github/actions/proof-share/$file"
           done
       - name: Put the exchange in Lean's place
@@ -425,7 +425,10 @@ jobs:
           done
           cat "$RUNNER_TEMP/share/exchange.log" || true
           if [ -s "$RUNNER_TEMP/share/compiled-here" ]; then
-            echo "::warning::This machine compiled $(wc -l < "$RUNNER_TEMP/share/compiled-here") modules that another was to give."
+            sed 's/ .*//' "$RUNNER_TEMP/share/compiled-here" | sort | uniq -c | while read -r modules machine; do
+              why=$(cat "$RUNNER_TEMP/share/gone/$machine" 2>/dev/null) || why='may be there, but the exchange of this machine stopped'
+              echo "::warning::This machine compiled $modules modules of machine $machine itself: machine $machine $why."
+            done
           fi
 
       - name: Hold the stage to its time budget

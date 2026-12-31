@@ -4,36 +4,48 @@
 // behind that uploads and downloads while the build goes on. It ends once
 // `end` is in the directory and the last products are uploaded, or with the job.
 //
-// It talks to the run's artifact service as actions/upload-artifact and
-// actions/download-artifact do. The service's address and token are given to
-// an action and not to a script, and the process reads them from its input, so
-// that the code being checked does not get them in its environment. This service
-// is not counted in the limit of GitHub's REST requests.
+// It uploads, lists and downloads with GitHub's package @actions/artifact.
+// `dist/index.js` is this file bundled with it: package.json says how, and
+// `dist/licenses.txt` holds the licences. GitHub gives the package's token to an
+// action and not to a script, and the process reads it from its input, so that
+// the code being checked does not get it in its environment.
 //
-// Machine M's artifacts are `proof-piece-M-1`, `proof-piece-M-2` and so on,
-// each a compressed tar of `ID/` directories, and at the end `proof-piece-M-end`.
-// A machine uploads at most one in 10 s, and one with nothing in it after 60 s,
-// so one not heard of for 300 s is given up: `gone/M` tells proof-share.pl to
-// compile its modules here. So is one that ended without a module that is waited
-// for. A fault of the exchange therefore costs time and no result.
-const fs = require('fs');
-const path = require('path');
-const { spawn, spawnSync } = require('child_process');
+// In attempt A of the run, machine M's artifacts are, with one count K:
+//
+//   proof-piece-A-M-K  a compressed tar of the products, a directory `ID/` each
+//   proof-sign-A-M-K   says that the machine is there, after 120 s with no piece
+//   proof-end-A-M      nothing follows
+//
+// The package lists at most 1000 artifacts of a run. So a machine leaves 10 s
+// between two pieces, and after 90 artifacts 200 s, which makes at most 115 in
+// the 95 minutes a part may take, 920 for eight machines.
+//
+// A machine not heard of for 300 s is given up: `gone/M` holds why, and
+// proof-share.pl compiles its modules here. So is one that ended without a
+// module that is waited for. A fault of the exchange costs time and no result.
+import fs from 'fs';
+import path from 'path';
+import { spawn, spawnSync } from 'child_process';
+import { DefaultArtifactClient } from '@actions/artifact';
 
 const PAUSE = 2000;
 const PIECE_EVERY = 10000;
-const SIGN_EVERY = 60000;
+const SIGN_EVERY = 120000;
+const MANY = 90;
+const EVERY_AFTER_MANY = 200000;
 const GIVE_UP = 300000;
 
 if (process.argv[2] !== 'exchange') {
   const directory = process.env.INPUT_DIRECTORY;
   const log = fs.openSync(path.join(directory, 'exchange.log'), 'a');
-  const child = spawn(process.execPath, [__filename, 'exchange', directory],
+  const child = spawn(process.execPath, [process.argv[1], 'exchange', directory],
     { detached: true, stdio: ['pipe', log, log], env: { PATH: process.env.PATH } });
-  child.stdin.end(JSON.stringify({ url: process.env.ACTIONS_RESULTS_URL, token: process.env.ACTIONS_RUNTIME_TOKEN }));
+  const given = Object.entries(process.env).filter(([name]) => /^(ACTIONS|GITHUB|RUNNER)_/.test(name));
+  child.stdin.end(JSON.stringify(Object.fromEntries(given)));
   child.stdin.on('finish', () => { child.unref(); process.exit(0); });
 } else {
-  exchange(process.argv[3], JSON.parse(fs.readFileSync(0, 'utf8')))
+  Object.assign(process.env, JSON.parse(fs.readFileSync(0, 'utf8')));
+  exchange(process.argv[3])
     .catch((error) => { console.log(`The exchange ended: ${error.stack}`); process.exit(1); });
 }
 
@@ -49,41 +61,25 @@ async function again(what, act) {
   }
 }
 
-async function exchange(directory, service) {
+async function exchange(directory) {
   const began = Date.now();
   const at = (name) => path.join(directory, name);
   const say = (text) => console.log(`${((Date.now() - began) / 1000).toFixed(1)} s: ${text}`);
   const machine = fs.readFileSync(at('machine'), 'utf8').trim();
   const machines = new Set(fs.readFileSync(at('plan'), 'utf8').split('\n').filter(Boolean).map((line) => line.split(' ')[1]));
   machines.delete(machine);
-  // The token names the run and the job to the artifact service.
-  const claims = JSON.parse(Buffer.from(service.token.split('.')[1], 'base64url').toString());
-  const [, run, job] = claims.scp.split(' ').find((scope) => scope.startsWith('Actions.Results:')).split(':');
-  const ids = { workflow_run_backend_id: run, workflow_job_run_backend_id: job };
-  const call = async (method, body) => {
-    const answer = await fetch(new URL(`/twirp/github.actions.results.api.v1.ArtifactService/${method}`, service.url), {
-      method: 'POST', body: JSON.stringify({ ...ids, ...body }), signal: AbortSignal.timeout(30000),
-      headers: { Authorization: `Bearer ${service.token}`, 'Content-Type': 'application/json' } });
-    if (!answer.ok) throw new Error(`${method} answered ${answer.status}: ${(await answer.text()).slice(0, 200)}`);
-    return answer.json();
-  };
+  const attempt = Number(process.env.GITHUB_RUN_ATTEMPT);
+  const client = new DefaultArtifactClient();
 
-  const upload = async (name, file) => {
-    const bytes = file ? fs.readFileSync(file) : Buffer.from('nothing');
-    const expires = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
-    const made = await call('CreateArtifact', { name, version: 4, expires_at: expires });
-    if (!made.ok) throw new Error(`${name} was not made`);
-    const put = await fetch(made.signed_upload_url, { method: 'PUT', body: bytes, signal: AbortSignal.timeout(120000),
-      headers: { 'x-ms-blob-type': 'BlockBlob', 'Content-Type': 'application/zip' } });
-    if (!put.ok) throw new Error(`the upload of ${name} answered ${put.status}`);
-    const done = await call('FinalizeArtifact', { name, size: String(bytes.length) });
-    if (!done.ok) throw new Error(`${name} was not finished`);
-    return bytes.length;
-  };
+  // The package says much of each call; only a failure is of interest.
+  const write = process.stdout.write.bind(process.stdout);
+  process.stdout.write = (text, ...rest) => (/^\d+\.\d s: |, try \d: |::(warning|error)/.test(text) ? write(text, ...rest) : true);
+
+  const upload = (name, file) => again(name, () => client.uploadArtifact(name, [file], directory, { retentionDays: 1, compressionLevel: 0 }));
 
   const giving = async () => {
     let number = 0;
-    // When the last products and the last sign of life went out.
+    // When the last products and the last artifact went out.
     let given = 0;
     let last = 0;
     for (;;) {
@@ -91,23 +87,23 @@ async function exchange(directory, service) {
       const ended = fs.existsSync(at('end'));
       const made = fs.readdirSync(at('out')).sort();
       const now = Date.now();
-      if (made.length ? ended || now - given >= PIECE_EVERY : !ended && now - last >= SIGN_EVERY) {
-        last = now;
-        if (made.length) given = now;
+      const many = number >= MANY;
+      if (made.length && (ended || (many ? now - last >= EVERY_AFTER_MANY : now - given >= PIECE_EVERY))) {
+        given = last = now;
         const file = at('piece.tar.zst');
-        if (made.length) {
-          const packed = spawnSync('tar', ['-C', at('out'), '-I', 'zstd -T0 -1', '-cf', file, ...made]);
-          if (packed.status !== 0) throw new Error(`tar: ${packed.stderr}`);
-        }
-        number++;
-        const name = `proof-piece-${machine}-${number}`;
-        const size = await again(name, () => upload(name, made.length ? file : null));
+        const packed = spawnSync('tar', ['-C', at('out'), '-I', 'zstd -T0 -1', '-cf', file, ...made]);
+        if (packed.status !== 0) throw new Error(`tar: ${packed.stderr}`);
+        const name = `proof-piece-${attempt}-${machine}-${++number}`;
+        const { size } = await upload(name, file);
         for (const one of made) fs.rmSync(at(`out/${one}`), { recursive: true });
-        say(`gave ${name}: ${made.length} modules, ${size} bytes, in ${((Date.now() - last) / 1000).toFixed(1)} s`);
+        say(`gave ${name}: ${made.length} modules, ${size} bytes, in ${((Date.now() - now) / 1000).toFixed(1)} s`);
       } else if (ended && !made.length) {
-        await again('the end', () => upload(`proof-piece-${machine}-end`, null));
+        await upload(`proof-end-${attempt}-${machine}`, at('machine'));
         say('gave the end');
         return;
+      } else if (!ended && !made.length && now - last >= (many ? EVERY_AFTER_MANY : SIGN_EVERY)) {
+        last = now;
+        await upload(`proof-sign-${attempt}-${machine}-${++number}`, at('machine'));
       }
       await sleep(500);
     }
@@ -119,45 +115,47 @@ async function exchange(directory, service) {
     let answered = Date.now();
     while (!fs.existsSync(at('end'))) {
       try {
-        const listed = (await call('ListArtifacts', {})).artifacts || [];
+        const listed = (await client.listArtifacts()).artifacts;
         answered = Date.now();
-        const fresh = listed.map((one) => ({ one, name: /^proof-piece-(\d+)-(\d+|end)$/.exec(one.name) }))
-          .filter(({ one, name }) => name && machines.has(name[1]) && !taken.has(one.name));
-        await Promise.all(fresh.filter(({ name }) => name[2] !== 'end').map(async ({ one, name }) => {
+        const fresh = listed.map((one) => ({ one, name: /^proof-(piece|sign|end)-(\d+)-(\d+)(?:-\d+)?$/.exec(one.name) }))
+          .filter(({ one, name }) => name && machines.has(name[3]) && !taken.has(one.name))
+          .map(({ one, name }) => ({ one, kind: name[1], old: Number(name[2]) < attempt, from: name[3] }));
+        await Promise.all(fresh.filter(({ kind }) => kind === 'piece').map(async ({ one, old, from }) => {
           const start = Date.now();
-          const signed = await call('GetSignedArtifactURL', { name: one.name,
-            workflow_run_backend_id: one.workflow_run_backend_id || one.workflowRunBackendId,
-            workflow_job_run_backend_id: one.workflow_job_run_backend_id || one.workflowJobRunBackendId });
-          const got = await fetch(signed.signed_url, { signal: AbortSignal.timeout(120000) });
-          if (!got.ok) throw new Error(`${one.name} answered ${got.status}`);
-          const bytes = Buffer.from(await got.arrayBuffer());
-          if (bytes.toString() !== 'nothing') {
-            const into = at(`unpacked-${one.name}`);
-            fs.rmSync(into, { recursive: true, force: true });
-            fs.mkdirSync(into);
-            const unpacked = spawnSync('tar', ['-C', into, '-I', 'zstd', '-xf', '-'], { input: bytes });
-            if (unpacked.status !== 0) throw new Error(`${one.name}: tar: ${unpacked.stderr}`);
-            const modules = fs.readdirSync(into);
-            for (const module of modules) fs.renameSync(path.join(into, module), at(`in/${module}`));
-            fs.rmdirSync(into);
-            say(`took ${one.name}: ${modules.length} modules, ${bytes.length} bytes, in ${((Date.now() - start) / 1000).toFixed(1)} s`);
+          const into = at(`unpacked-${one.name}`);
+          fs.rmSync(into, { recursive: true, force: true });
+          fs.mkdirSync(path.join(into, 'modules'), { recursive: true });
+          const got = await client.downloadArtifact(one.id, { path: into, expectedHash: one.digest });
+          if (got.digestMismatch) throw new Error(`${one.name} is not what was uploaded`);
+          const unpacked = spawnSync('tar', ['-C', path.join(into, 'modules'), '-I', 'zstd', '-xf', path.join(into, 'piece.tar.zst')]);
+          if (unpacked.status !== 0) throw new Error(`${one.name}: tar: ${unpacked.stderr}`);
+          const modules = fs.readdirSync(path.join(into, 'modules'));
+          for (const module of modules) {
+            const product = path.join(into, 'modules', module);
+            // What failed in an earlier attempt is tried again.
+            if (old && fs.readFileSync(path.join(product, 'status'), 'utf8') !== '0') continue;
+            if (!fs.existsSync(at(`in/${module}`))) fs.renameSync(product, at(`in/${module}`));
           }
+          fs.rmSync(into, { recursive: true });
           taken.add(one.name);
-          heard.set(name[1], Date.now());
-          fs.rmSync(at(`gone/${name[1]}`), { force: true });
+          say(`took ${one.name} of machine ${from}: ${modules.length} modules, ${one.size} bytes, in ${((Date.now() - start) / 1000).toFixed(1)} s`);
         }));
-        // Everything a machine that ended gave was listed with its end.
-        for (const { one, name } of fresh.filter(({ name }) => name[2] === 'end')) {
+        for (const { one, kind, from } of fresh) {
           taken.add(one.name);
-          heard.delete(name[1]);
-          fs.writeFileSync(at(`gone/${name[1]}`), 'ended');
-          say(`machine ${name[1]} ended`);
+          if (heard.has(from)) heard.set(from, Date.now());
+          if (kind !== 'end') fs.rmSync(at(`gone/${from}`), { force: true });
+        }
+        // Everything a machine that ended gave was listed with its end.
+        for (const { from } of fresh.filter(({ kind }) => kind === 'end')) {
+          heard.delete(from);
+          fs.writeFileSync(at(`gone/${from}`), 'ended without them');
+          say(`machine ${from} ended`);
         }
       } catch (error) { say(`a look at the others' products failed: ${error.message}`); }
       for (const [one, time] of heard) {
         if (Date.now() - time > GIVE_UP && !fs.existsSync(at(`gone/${one}`))) {
           say(`machine ${one} was not heard of for ${GIVE_UP / 1000} s`);
-          fs.writeFileSync(at(`gone/${one}`), 'not heard of');
+          fs.writeFileSync(at(`gone/${one}`), `was not heard of for ${GIVE_UP / 1000} s`);
         }
       }
       // Without this sign for 180 s the modules of all are compiled here.

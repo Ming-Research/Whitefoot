@@ -102,7 +102,7 @@ if ($module && $module->{machine} != $here) {
         exit read_file("$from/status");
     }
     open my $log, '>>', "$share/compiled-here" or die "write $share/compiled-here: $!\n";
-    print {$log} "$module->{path}\n";
+    print {$log} "$module->{machine} $module->{path}\n";
     close $log;
 }
 

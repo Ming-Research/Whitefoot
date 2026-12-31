@@ -1782,7 +1782,7 @@ STANDIN
     [ "$got" = '.lake/build/lib/lean/Sub/B.trace ' ] || fail "the files of this machine's own modules are $got"
     : > share/gone/2
     expect_stand_in 'a module of a machine that is given up' 1 C 1
-    [ "$(cat share/compiled-here)" = Sub/C.lean ] || fail 'the module compiled for another machine is not named'
+    [ "$(cat share/compiled-here)" = '2 Sub/C.lean' ] || fail 'the module compiled for another machine is not named'
 )
 
 # The workflow's own step: a waiting work's check before its turn, which the
@@ -2063,7 +2063,10 @@ STANDIN
     part_made() {
         local number=$1 conclusion=$2 runner=$FAKE_JOIN/runner-$1
         shift 2
-        mkdir -p "$runner/proof" "$runner/temp"
+        # A machine that took nothing from another.
+        mkdir -p "$runner/proof" "$runner/temp/share"
+        cp "$(dirname "$script")/proof-share.pl" "$runner/temp/"
+        : > "$runner/temp/share/plan"
         touch -d '@1800000000' "$runner/temp/mark"
         make_products "$runner" 1800000010.5 "$@"
         ( cd "$runner" && RUNNER_TEMP=$runner/temp bash -e "$work/proof-pack.sh" > /dev/null ) || fail "part $number was not packed"
