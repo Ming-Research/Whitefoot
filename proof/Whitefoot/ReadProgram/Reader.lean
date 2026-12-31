@@ -22,6 +22,12 @@ def normalizedEffects (row : List Modules.STok) : List (List Modules.STok) :=
     else (t :: tail, entries)
   if pending.isEmpty then entries else pending :: entries
 
+/-- EFF-1 coverage after ordinal normalization. A write includes reads. -/
+def effectCovered : List Modules.STok → List Modules.STok → Bool
+  | a :: x :: xs, b :: y :: ys =>
+    (a == b || (a == .lit "reads" && b == .lit "writes")) && x == y && ys.isPrefixOf xs
+  | _, _ => false
+
 def typeInput : L3Params where
   opNames := ((OpFamily.all.map OpFamily.spelling).filter isIdentifier).eraseDups
   opKind n :=
@@ -29,7 +35,7 @@ def typeInput : L3Params where
     else if ["box_new", "array_filled", "slots_new", "ring_new", "slots_from_array", "slots_into_array",
              "box_array_filled", "box_segments_filled", "box_slots_new", "box_ring_new", "box_paged_new"].contains n
     then some .construction else none
-  rowSubset a b := (normalizedEffects a).all (normalizedEffects b).contains
+  rowSubset a b := (normalizedEffects a).all fun e => (normalizedEffects b).any (effectCovered e)
 
 /-- Read the inventory before following the heap and part questions. The
 two callbacks of the seed are replaced together by the type rows. -/
@@ -48,7 +54,7 @@ def complete (g : Given) (p : SourceProgram) : Bool :=
   -- The instance walk does not check the written generic body under
   -- symbolic bounds, even when some concrete instance is reached.
   !(unitFunctions (typedProgram g p)).any (·.2.2.generic) &&
-    (readParallel g p).toOption.any fun r => r.unread.isEmpty
+    (readParallel g p).toOption.any fun r => r.unread.isEmpty && certificatesRead r.built r.outer r.code.base.params
 
 /-- Total projections for the Reader interface. The domain check reads the
 original Except, so the error branch cannot supply an acceptance. -/

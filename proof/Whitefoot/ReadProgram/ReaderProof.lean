@@ -21,7 +21,7 @@ theorem projected (h : (reader g std).Accepts p) :
   | error => simp [eq, Except.toOption] at available
   | ok r =>
     rw [show project g p = r by unfold project; rw [eq]]
-    exact ⟨rfl, by simpa [eq, Except.toOption] using available⟩
+    exact ⟨rfl, by simp only [eq, Except.toOption, Option.any_some] at available; simpa using (Bool.and_eq_true_iff.mp available).1⟩
 
 attribute [local irreducible] project
 

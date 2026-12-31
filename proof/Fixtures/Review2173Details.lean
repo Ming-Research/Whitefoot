@@ -98,8 +98,8 @@ def compareScope (p : SourceProgram) :=
 #guard ask == some (true,0,2,(false,false,none),true,false,some 2)
 #guard [true,false].all fun w =>
   let p := field "writes(pair)" w
-  (R p).readable p && verdict p == "FN-4 condition 2 touch row"
-#guard why (scaled "n times (x <= y)") == ([(false,"no fold",false)], [(false,"ok",true)])
+  (R p).readable p && verdict p == "ok" && checksPass (R p) p
+#guard why (scaled "n times (x <= y)") == ([(true,"no fold",false)], [(true,"ok",true)])
 #guard [false,true].map (fun m => let p := twoScopes m; checksPass (R p) p) == [true,false]
 #guard [indexBinding "k" "h" "k",indexBinding "k" "h" "h"].map (fun p => checksPass (R p) p) == [true,false]
 #guard [timeCall clockFace, timeCall (clockFace ++ "\n")].map (fun p => (R p).readable p) == [true,false]
@@ -113,12 +113,12 @@ end Review2173.Mend
 namespace Review2173.Mend
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader
 #guard (compareScope (stepOnly "seven == 7_u64")).2 ==
-  ([(false,"formation",false)],[(false,"ok",true)])
+  ([(true,"formation",false)],[(true,"ok",true)])
 #guard (compareScope (stepOnly "seven < 7_u64")).2 ==
   ([(false,"formation",false)],[(false,"not derived",false)])
 #guard ["u64","f64","Bool"].map (fun t =>
   [false,true].map fun b => let p := inactive t b; (checksPass (R p) p, (R p).readable p)) ==
-  [[(true,true),(true,true)],[(true,true),(false,true)],[(true,true),(false,true)]]
+  [[(true,true),(true,true)],[(true,true),(true,true)],[(true,true),(true,true)]]
 #guard ["low(a)","low(a, a)","gone(a)","low(a);\n    use (1_u64 < 0_u64)","low(a);\n    use low(a)"].map
   (fun x => (certTest (usingFact x)).1) == [true,false,false,false,false]
 
@@ -139,4 +139,17 @@ def twoFiles :=
     [(([], "first.wf"),oneFile "main" false),(([], "second.wf"),oneFile "also" true)]
 #eval (detail twoFiles, (R twoFiles).source twoFiles |>.fns.flatMap fun f =>
   (statementsOf f).filterMap fun (pos,_) => ((R twoFiles).stateParams twoFiles |>.localInvariant f pos).map (·.proofOffset))
+end Review2173.Mend
+
+namespace Review2173.Mend
+open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures ProgramReader
+#guard [true,false].map (fun w =>
+  ["writes(pair.left)", "writes(pair)", "writes(pair.right)", "reads(pair.left)", "reads(pair)"].map
+    fun row => let p := field row w; checksPass (R p) p) ==
+  [[true,true,false,false,false],[true,true,false,true,true]]
+#guard ["","n times (x <= y)","x times (x <= y)"].map (fun step =>
+  let p := scaled step; checksPass (R p) p) == [true,true,false]
+#guard ["","7_u64 == 7_u64","seven == 7_u64","seven < 7_u64"].map
+  (fun x => (certTest (stepOnly x)).1) == [true,true,true,false]
+#guard checksPass (R twoFiles) twoFiles
 end Review2173.Mend

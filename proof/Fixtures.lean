@@ -1,4 +1,6 @@
 import Fixtures.ProgramEntryCall
+import Fixtures.Review2173Details
+import Fixtures.Review2173Mend
 import Fixtures.Review2173Probes
 import Fixtures.Review2173Rules
 import Fixtures.Review2173Reading
