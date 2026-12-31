@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferencesSelect.Leads
-import Whitefoot.StateProof.CallWrites.Mixed
+module
+
+public import Whitefoot.DescribeProof.ReferencesSelect.Leads
+public import Whitefoot.StateProof.CallWrites.Mixed
 
 /-!
 # What a write leaves of the way to a place
@@ -12,6 +14,9 @@ the steps pass and no word of a layout they look a slot up by (`Clear`,
 is such a write of every path it does not end [REF-2]: the parts of a layout lie
 apart from its words (`walk_led`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

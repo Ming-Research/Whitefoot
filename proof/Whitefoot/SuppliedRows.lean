@@ -1,9 +1,14 @@
-import Whitefoot.ViewsAgree
-import Whitefoot.SuppliedSites
-import Whitefoot.StateCallLengths
-import Whitefoot.StateProof.SuppliedComparison
+module
+
+public import Whitefoot.ViewsAgree
+public import Whitefoot.SuppliedSites
+public import Whitefoot.StateCallLengths
+public import Whitefoot.StateProof.SuppliedComparison
 
 /-! # Declaration and event checks for calls of supplied definitions -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -48,7 +53,7 @@ def valueRow [TypeSys T] (b : Boundary T K) : Bool :=
 /-- The selected target and the formal site have distinct lookups. Compare
 the state's full row and contract paths with the selected declaration
 before checking refinement. A start has two value-only signatures. -/
-private def selectionCore [TypeSys T] [ContractReads K] {σ : StateSetting}
+def selectionCore [TypeSys T] [ContractReads K] {σ : StateSetting}
     (prog : Prog T K) (site : CallSite) (path : List String) (selected : Option CallTarget)
     (declaration : String → Option (EntrySig σ)) (entry : SourcePt) : Bool := Id.run do
   let some t := selected | return false

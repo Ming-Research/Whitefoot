@@ -1,7 +1,9 @@
-import Whitefoot.StateProof.Header.HeadsAbove
-import Whitefoot.StateProof.Header.HeldPlaces
-import Whitefoot.StateProof.Header.ReturnedPlaces
-import Whitefoot.StateProof.CallWrites
+module
+
+public import Whitefoot.StateProof.Header.HeadsAbove
+public import Whitefoot.StateProof.Header.HeldPlaces
+public import Whitefoot.StateProof.Header.ReturnedPlaces
+public import Whitefoot.StateProof.CallWrites
 
 /-!
 # Places kept by the windows a table row gives [STATE-6, REF-4]
@@ -14,6 +16,9 @@ number of parts it had in the version before the call or in the store after it (
 The tags of those two are alike by the invariant. The numbers of parts carry this from a part of
 a run to the run it was taken of, which need not be valid after the call (`Under.leads`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.NamedPlaces
 

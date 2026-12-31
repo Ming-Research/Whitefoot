@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.Targets
-import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Targets
+public import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
+public import Whitefoot.OwnProofs.Overlap
 
 /-!
 # A path's steps in two values (#2136)
@@ -11,6 +13,9 @@ place is still the one its offset selects (`walk_same`). A call may write many
 places, so the values before and after it differ in more than one write
 (`ReferencesSelect.walk_put` compares the values around one).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WaysKept

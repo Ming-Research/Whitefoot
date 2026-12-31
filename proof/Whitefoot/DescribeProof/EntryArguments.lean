@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.BoundEntry
+module
+
+public import Whitefoot.DescribeProof.BoundEntry
 
 /-!
 # The arguments a row passes are apart at the entry of the function (part L8, #2165)
@@ -33,6 +35,9 @@ A position of a requirement that a read gives may have no value. The region then
 selects no element, and the requirement says nothing of one [REL-4], so the proof
 takes no premise that the read is defined.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.EntryArguments

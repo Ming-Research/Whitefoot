@@ -1,12 +1,17 @@
-import Whitefoot.OwnProofs.Common
-import Whitefoot.ConcurrencyProof.StandingFrames
-import Whitefoot.ConcurrencyProof.MemberLineage.Launch
-import Whitefoot.LaunchViewsProof
+module
+
+public import Whitefoot.OwnProofs.Common
+public import Whitefoot.ConcurrencyProof.StandingFrames
+public import Whitefoot.ConcurrencyProof.MemberLineage.Launch
+public import Whitefoot.LaunchViewsProof
 
 /-! # The source of a new member's index
 
 The child counter advances with the member index even in an in-order run.
 A new record therefore cannot cover a previously standing frame. -/
+
+@[expose] public section
+
 
 namespace Kernel.WaitOrigins
 
@@ -15,14 +20,14 @@ open Lineage FrameReach LaunchViews
 variable {P C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
   {o y : StrandId} {k : MemberKey} {src : StepSource}
 
-private structure Batch (o : StrandId) (site i len : Nat) (taken : Bool) (m n : Machine P) : Prop where
+structure Batch (o : StrandId) (site i len : Nat) (taken : Bool) (m n : Machine P) : Prop where
   count : (n.counts o).started = (m.counts o).started + len
   added : ∀ d ∈ n.members, d ∈ m.members ∨ Recorded o (m.counts o).started len site i taken d
 
-private theorem Batch.nil (o : StrandId) (site i : Nat) (taken : Bool) (m : Machine P) :
+theorem Batch.nil (o : StrandId) (site i : Nat) (taken : Bool) (m : Machine P) :
     Batch o site i 0 taken m m := ⟨rfl, fun _ h => .inl h⟩
 
-private theorem Batch.cons {site i len : Nat} {taken : Bool} {u : Machine P}
+theorem Batch.cons {site i len : Nat} {taken : Bool} {u : Machine P}
     (rest : Batch o site (i+1) len taken u n)
     (count : (u.counts o).started = (m.counts o).started + 1)
     (more : u.members = m.members ++ [(o ++ [(m.counts o).started], ⟨o, site, i, taken⟩)]) :
@@ -57,7 +62,7 @@ private theorem ordered (o : StrandId) (site : Nat) :
     refine (ordered o site es (i+1) (inOrderNext m o site i args)).cons ?_ rfl
     rw [inOrderNext_counts, ite_eq_left rfl]
 
-private theorem Batch.emit {site i len : Nat} {taken : Bool} (a : Batch o site i len taken m n)
+theorem Batch.emit {site i len : Nat} {taken : Bool} (a : Batch o site i len taken m n)
     (s : StrandId) (ks : List EvKind) : Batch o site i len taken m (n.emit s ks) := by
   refine ⟨by rw [StepWalk.counts_emit, a.count], ?_⟩
   rw [FrameSample.emit_members]

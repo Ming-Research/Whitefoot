@@ -1,15 +1,20 @@
-import Whitefoot.CallProof.Covers
-import Whitefoot.DescribeProof.ClauseReads.RootsCounter
-import Whitefoot.DescribeProof.EntriesProof
-import Whitefoot.DescribeProof.EntryGiven
-import Whitefoot.DescribeProof.OwnWriteApart
-import Whitefoot.DescribeProof.PassedArguments
-import Whitefoot.DescribeProof.PassedRows
-import Whitefoot.DescribeProof.Returns.Compared
-import Whitefoot.DescribeProof.TakenFrom
-import Whitefoot.StateProof.EntryApart
+module
+
+public import Whitefoot.CallProof.Covers
+public import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+public import Whitefoot.DescribeProof.EntriesProof
+public import Whitefoot.DescribeProof.EntryGiven
+public import Whitefoot.DescribeProof.OwnWriteApart
+public import Whitefoot.DescribeProof.PassedArguments
+public import Whitefoot.DescribeProof.PassedRows
+public import Whitefoot.DescribeProof.Returns.Compared
+public import Whitefoot.DescribeProof.TakenFrom
+public import Whitefoot.StateProof.EntryApart
 
 /-! # Reading the places selected by the actual arguments at a call -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.EntryArguments
@@ -318,7 +323,7 @@ theorem located_effect (paths : DirectPaths r m fr fn i site actual o v ch targe
       (fun h => nomatch clause.symm.trans h), writes⟩, loc, x, y, ss, us, hx, hl, held, pre, nd, shapes, vals,
       resolved, cuts, (fun h => ⟨(wr h).2, writes h⟩), lies⟩
 
-private structure DirectEffect (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
+structure DirectEffect (r : Realization T P) (m : Machine P) (fr : Frame P) (fn : String) (i : Nat)
     (site : CallSite) (actual : Boundary T K) (a : ComparedPart) (e : CallEffect) : Prop where
   arg : actual.params.findIdx? (·.name == a.argument) = some e.arg
   member : e ∈ callAccesses actual site.args ∨ e ∈ footprint actual site.args

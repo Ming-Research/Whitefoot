@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberStanding
-import Whitefoot.DescribeProof.HeldReferences.Edges
-import Whitefoot.DescribeProof.SavedPlaces.Entering
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberStanding
+public import Whitefoot.DescribeProof.HeldReferences.Edges
+public import Whitefoot.DescribeProof.SavedPlaces.Entering
 
 /-!
 # The places of an activation while other strands run [STATE-1]
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.SavedPlaces.Entering
 For a formal root the store comparison is at the places held by
 its entry capture. The current binding may have been rebound.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

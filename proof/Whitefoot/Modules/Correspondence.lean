@@ -1,4 +1,6 @@
-import Whitefoot.Modules.Resolution
+module
+
+public import Whitefoot.Modules.Resolution
 
 /-!
 # Declaration and definition correspondence (part L13)
@@ -8,6 +10,9 @@ signature and contract, compared after resolving every alias to its
 identity and renaming generic and contract-local binders consistently
 [MOD-15].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules
 

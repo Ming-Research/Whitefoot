@@ -1,5 +1,7 @@
-import Whitefoot.OpRows
-import Whitefoot.OpLayout
+module
+
+public import Whitefoot.OpRows
+public import Whitefoot.OpLayout
 
 /-!
 # The operation table's window rows (OP-17, OP-10)
@@ -15,6 +17,9 @@ elements in logical order. Which references into a window a row ends is
 `WinOp.invalidation`, what part L4's reference validity reads of a window
 operation [REF-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

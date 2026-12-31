@@ -1,4 +1,6 @@
-import Whitefoot.ContextParts
+module
+
+public import Whitefoot.ContextParts
 
 /-!
 # Control goes from one member of a run to the next at once
@@ -9,6 +11,9 @@ a run that is formed, and no statement of a member of a formed site starts a
 context (`sitesFollow_of_formed`). A row run outside a member stands in a
 function of the source (`SiteCode.has_of_ran`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

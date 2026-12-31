@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.PlaceNamed
-import Whitefoot.DescribeProof.Forms.ResumedMatch
-import Whitefoot.DescribeProof.Forms.ScrutineeRead
+module
+
+public import Whitefoot.DescribeProof.Forms.PlaceNamed
+public import Whitefoot.DescribeProof.Forms.ResumedMatch
+public import Whitefoot.DescribeProof.Forms.ScrutineeRead
 
 /-!
 # The row of a match that evaluates its scrutinee (part L8, #2122)
@@ -10,6 +12,9 @@ the statement. It holds of the statement's own row and of the second row of one
 that moves a part, whose arms are those of the source (`row_arms`). A scrutinee
 that calls a function has a row of another shape.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

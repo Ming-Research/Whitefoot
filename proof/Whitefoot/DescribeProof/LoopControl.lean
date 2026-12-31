@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.LoopIdentity
-import Whitefoot.DescribeProof.SiteReturn
-import Whitefoot.ConcurrencyProof.FrameSample
+module
+
+public import Whitefoot.DescribeProof.LoopIdentity
+public import Whitefoot.DescribeProof.SiteReturn
+public import Whitefoot.ConcurrencyProof.FrameSample
 
 /-! Physical return and continuation steps on the actual strand. -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Loop
 

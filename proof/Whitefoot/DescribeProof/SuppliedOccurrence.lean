@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.EntryArguments
-import Whitefoot.SuppliedRows
+module
+
+public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.SuppliedRows
 
 /-! # One supplied entry, independently of the realization of other rows -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryArguments
 

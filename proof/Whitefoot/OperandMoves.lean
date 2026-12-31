@@ -1,5 +1,7 @@
-import Whitefoot.DescriptorShape
-import Whitefoot.Rows
+module
+
+public import Whitefoot.DescriptorShape
+public import Whitefoot.Rows
 
 /-!
 # Which operands consume
@@ -10,6 +12,9 @@ find one along the way `withAtom` evaluates the operand. SHARE-2's judgment
 asks it of a guard's operands (`movesOf`), and the statements about an infix
 operation's second operand ask it of the first (`ReferentOperand.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

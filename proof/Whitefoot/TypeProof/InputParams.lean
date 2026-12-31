@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.InputScopes
-import Whitefoot.TypeProof.ModuleFields
-import Whitefoot.TypeProof.FixedPoint
+module
+
+public import Whitefoot.TypeProof.InputScopes
+public import Whitefoot.TypeProof.ModuleFields
+public import Whitefoot.TypeProof.FixedPoint
 
 /-! # Fields name only their declaration's type parameters (#1619)
 
@@ -10,6 +12,9 @@ A binding has no generic list, so its expansion names no type parameter.
 Both facts read only the declarations' source shape, so every inventory
 built from a program's declarations meets `FieldParams`: the whole
 program's and a module's input alike. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

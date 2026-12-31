@@ -1,7 +1,9 @@
-import Whitefoot.CarriedLimit
-import Whitefoot.Declarations
-import Whitefoot.RelRead
-import Whitefoot.StateSources
+module
+
+public import Whitefoot.CarriedLimit
+public import Whitefoot.Declarations
+public import Whitefoot.RelRead
+public import Whitefoot.StateSources
 
 /-!
 # The carried set of a program's own declarations (part L11)
@@ -19,6 +21,9 @@ exit and shared state read it as `carries` and `carriedClause`.
 `carryLimitRejection` judges INV-2's limit at the positions REL-3's type
 invariant row names, with the procedure of `CarriedLimit.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

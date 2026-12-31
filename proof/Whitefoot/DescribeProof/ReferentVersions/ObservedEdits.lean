@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferencesSelect.Leads
-import Whitefoot.DescribeProof.ReferentVersions.Writes
+module
+
+public import Whitefoot.DescribeProof.ReferencesSelect.Leads
+public import Whitefoot.DescribeProof.ReferentVersions.Writes
 
 /-!
 # The type of an edited version from its own observations (#2199)
@@ -11,6 +13,9 @@ part in the old version, so putting the typed part back keeps the type of the
 whole. No typing of the written value at its own place is used, and a run, a
 subrange and an element are treated as an ordinary referent is.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

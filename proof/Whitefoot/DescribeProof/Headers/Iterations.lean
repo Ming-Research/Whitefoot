@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Headers.Increment
-import Whitefoot.DescribeProof.Headers.Unwritten
+module
+
+public import Whitefoot.DescribeProof.Headers.Increment
+public import Whitefoot.DescribeProof.Headers.Unwritten
 
 /-!
 # A loop goes on (part L8, #2265)
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.Headers.Unwritten
 The comparison uses the first entry for the store and the most recent visit
 for the counter. Both are linked to the valuation of the same back edge.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

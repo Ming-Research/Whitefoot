@@ -1,5 +1,7 @@
-import Whitefoot.Numeric
-import Whitefoot.Literals
+module
+
+public import Whitefoot.Numeric
+public import Whitefoot.Literals
 
 /-!
 # IEEE 754 binary32 and binary64 (OP-17)
@@ -19,6 +21,9 @@ it in, `isFloatValue` says which encodings are values, and `floatOfBits` gives
 the value any encoding encodes. An operation whose IEEE 754 result is a NaN
 gives `FRes.nan`, which is that one NaN.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

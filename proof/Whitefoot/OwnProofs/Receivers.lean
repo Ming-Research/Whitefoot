@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.CloseStep
-import Whitefoot.OwnProofs.ExitPending
-import Whitefoot.OwnProofs.HostPlaces
-import Whitefoot.OwnProofs.OtherStrands
-import Whitefoot.OwnProofs.StepSharesBinds
+module
+
+public import Whitefoot.OwnProofs.CloseStep
+public import Whitefoot.OwnProofs.ExitPending
+public import Whitefoot.OwnProofs.HostPlaces
+public import Whitefoot.OwnProofs.OtherStrands
+public import Whitefoot.OwnProofs.StepSharesBinds
 
 /-!
 # Part L4: the binding a close's end of life delivers to (#1899)
@@ -14,6 +16,9 @@ owes nothing else, and the binding keeps the `None` (`delivery_held`): no other
 strand writes a binding of this one (`OtherStrands.other_reads_kept`), and a
 strand that owes a step takes no other.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Receivers

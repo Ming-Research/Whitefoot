@@ -1,6 +1,11 @@
-import Whitefoot.KeyCursor
+module
+
+public import Whitefoot.KeyCursor
 
 /-! # Consuming the bytes of a reached key -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 variable {T I P : Type} {K L : List Held → (I → Row P) → Prop}

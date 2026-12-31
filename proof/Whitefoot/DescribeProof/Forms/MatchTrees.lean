@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.AsideParts
-import Whitefoot.DescribeProof.Forms.PlaceMatched
-import Whitefoot.DescribeProof.Forms.PlainTrees
-import Whitefoot.DescribeProof.RootTypes.Operands
-import Whitefoot.DescribeProof.RootTypes.Roots
+module
+
+public import Whitefoot.DescribeProof.Forms.AsideParts
+public import Whitefoot.DescribeProof.Forms.PlaceMatched
+public import Whitefoot.DescribeProof.Forms.PlainTrees
+public import Whitefoot.DescribeProof.RootTypes.Operands
+public import Whitefoot.DescribeProof.RootTypes.Roots
 
 /-!
 # The trees of a match (part L8, #2122)
@@ -14,6 +16,9 @@ the scrutinee each arm is read as the rows read it (`arms_read`) and selects a
 value by what its pattern says (`arms_fit`). A value of a type holds each part a
 step leads to (`value_full`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

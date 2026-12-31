@@ -1,13 +1,15 @@
-import Whitefoot.DescribeProof.Executed
-import Whitefoot.DescribeProof.Formed
-import Whitefoot.DescribeProof.History
-import Whitefoot.DescribeStatements
-import Whitefoot.ReadyArrivalsProof
-import Whitefoot.StateProof.Untouched
-import Whitefoot.ConcurrencyProof.PlainPoints
-import Whitefoot.ConcurrencyProof.StrandSteps
-import Whitefoot.OwnProofs.MemberConclusions
-import Whitefoot.OwnProofs.OtherStrands
+module
+
+public import Whitefoot.DescribeProof.Executed
+public import Whitefoot.DescribeProof.Formed
+public import Whitefoot.DescribeProof.History
+public import Whitefoot.DescribeStatements
+public import Whitefoot.ReadyArrivalsProof
+public import Whitefoot.StateProof.Untouched
+public import Whitefoot.ConcurrencyProof.PlainPoints
+public import Whitefoot.ConcurrencyProof.StrandSteps
+public import Whitefoot.OwnProofs.MemberConclusions
+public import Whitefoot.OwnProofs.OtherStrands
 
 /-!
 # Steps of other sources keep a strand's arrival (part L8)
@@ -31,6 +33,9 @@ activation: it is the clause `others` of `OthersKeep` with one premise more, tha
 the roots of the state at the strand's point are placed so.
 `Others/Places.lean` proves the premise, and `Others/Proved.lean` the other clauses.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
-import Whitefoot.DescribeProof.ReferentVersions.Steps
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
+public import Whitefoot.DescribeProof.ReferentVersions.Steps
 
 /-!
 # The entering operand on a later loop edge (#2199)
@@ -8,6 +10,9 @@ Remember the covering valuation at entry. The loop can change the store
 at a captured place but keeps the values of the entering nodes. In
 particular the original range count comes from that first coverage.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

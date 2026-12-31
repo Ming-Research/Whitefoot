@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.HostSites
-import Whitefoot.OwnProofs.RowAgrees
+module
+
+public import Whitefoot.OwnProofs.HostSites
+public import Whitefoot.OwnProofs.RowAgrees
 
 /-!
 # A host call that does not wait (#1876)
@@ -13,6 +15,9 @@ A call that waits writes nothing, and `waiting_fits` gives the same of it with
 the place of its outcome open. The storage of the entry's caller keeps its types
 in the same way (`call_lent`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostSites

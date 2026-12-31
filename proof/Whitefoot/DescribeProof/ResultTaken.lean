@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.BodyDelivery
-import Whitefoot.DescribeProof.CallerBack
-import Whitefoot.DescribeProof.ReturnFinish
+module
+
+public import Whitefoot.DescribeProof.BodyDelivery
+public import Whitefoot.DescribeProof.CallerBack
+public import Whitefoot.DescribeProof.ReturnFinish
 
 /-!
 # Taking what a body returned (part L8, #2187)
@@ -10,6 +12,9 @@ end the scopes the edge leaves. The forms of a statement differ in the first
 part alone. Once it is done, the caller's store and trace at the return
 (`CallerBack`) give what the scope ends need (`CallerBack.closes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 
