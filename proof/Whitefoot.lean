@@ -2667,6 +2667,7 @@ public import Whitefoot.DescribeProof.Expressions.UpdateKept
 public import Whitefoot.DescribeProof.Expressions.ReadsValid
 public import Whitefoot.DescribeProof.Expressions.ReadingRoots
 public import Whitefoot.DescribeProof.Expressions.HolderReads
+public import Whitefoot.DescribeProof.Expressions.RowReach
 public import Whitefoot.DescribeProof.Expressions.RowReads
 public import Whitefoot.DescribeProof.Expressions.Walking
 public import Whitefoot.DescribeProof.Expressions.Evaluated
@@ -2797,6 +2798,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeOperands
 public import Whitefoot.DescribeProof.Expressions.ExchangeOperandTypes
 public import Whitefoot.DescribeProof.Expressions.ExchangeOneType
 public import Whitefoot.DescribeProof.Expressions.NoValuation
+public import Whitefoot.DescribeProof.Expressions.ReachedBase
 public import Whitefoot.DescribeProof.Expressions.ReachedTypes
 public import Whitefoot.DescribeProof.Expressions.ExchangePaths
 public import Whitefoot.DescribeProof.Expressions.ExchangeRange
@@ -2954,6 +2956,7 @@ public import Whitefoot.DescribeProof.KnownReferents.Code
 public import Whitefoot.DescribeProof.KnownReferents.Source
 public import Whitefoot.DescribeProof.KnownReferents.Places
 public import Whitefoot.DescribeProof.KnownReferents.Typed
+public import Whitefoot.DescribeProof.KnownReferents.PartTypes
 public import Whitefoot.DescribeProof.KnownReferents.Captures
 public import Whitefoot.DescribeProof.KnownReferents.Declarations
 public import Whitefoot.DescribeProof.KnownReferents.Inputs

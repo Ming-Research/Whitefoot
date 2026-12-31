@@ -45,11 +45,11 @@ include reads hf
 theorem copied (h : (pos, e) ∈ typedExprs f) : copiesReferences f pos e = true :=
   List.all_eq_true.1 (Bool.and_eq_true_iff.1 (reads.known.used f hf)).1 _ h
 
-/-- A match that gives a payload binding has its scrutinee among the
-expressions checked for uses of references. -/
-theorem arm_typed (hs : stmtAt f.body pos = some s) {a : Tree} (ha : a ∈ armsOf s.stmt)
+/-- A match that gives a payload binding has its scrutinee among its own
+expressions, and is no statement with a guard. -/
+theorem arm_own (hs : stmtAt f.body pos = some s) {a : Tree} (ha : a ∈ armsOf s.stmt)
     (h : ((valueForm? s.stmt).getD s.stmt).kids.find? (·.prod == "expr") = some e) :
-    (pos, e) ∈ typedExprs f := by
+    Own s.stmt e ∧ s.stmt.prod ∉ RootTypes.guardNames ∧ s.stmt.prod ≠ "" := by
   have D := stmt_derived reads hf hs
   have R := root_of D
   cases v : valueForm? s.stmt with
@@ -57,10 +57,8 @@ theorem arm_typed (hs : stmtAt f.body pos = some s) {a : Tree} (ha : a ∈ armsO
     obtain ⟨is, mem, right⟩ := RootTypes.value_right v
     rw [v] at h
     have h : t.kids.find? (·.prod == "expr") = some e := h
-    have own : Own s.stmt e := (RootTypes.right_own R is mem right).kid R
-      (List.mem_of_find?_eq_some h) (by rw [found_prod h]; decide)
-    exact RootTypes.own_expr reads hf (mem_bodyPositions hs) hs (by rw [is]; decide) (by rw [is]; decide)
-      own (found_prod h)
+    exact ⟨(RootTypes.right_own R is mem right).kid R
+      (List.mem_of_find?_eq_some h) (by rw [found_prod h]; decide), by rw [is]; decide, by rw [is]; decide⟩
   | none =>
     have bare := RootTypes.stmt_bare (StatementNodes.down_stmtAt (RootTypes.each_down RootTypes.Derived)
       (RootTypes.body_derived reads hf) hs)
@@ -70,12 +68,16 @@ theorem arm_typed (hs : stmtAt f.body pos = some s) {a : Tree} (ha : a ∈ armsO
     have ha : a ∈ s.stmt.kids.filter (·.prod == "arm") := ha
     have h : s.stmt.kids.find? (·.prod == "expr") = some e := h
     have kind := arm_parent D.self (List.mem_filter.1 ha).1 (eq_of_beq (List.mem_filter.1 ha).2)
-    have own : Own s.stmt e :=
-      (Own.self (t := s.stmt) (by rcases kind with is | is <;> rw [is] <;> decide)).kid R
-        (List.mem_of_find?_eq_some h) (by rw [found_prod h]; decide)
-    exact RootTypes.own_expr reads hf (mem_bodyPositions hs) hs
-      (by rcases kind with is | is <;> rw [is] <;> decide)
-      (by rcases kind with is | is <;> rw [is] <;> decide) own (found_prod h)
+    exact ⟨(Own.self (t := s.stmt) (by rcases kind with is | is <;> rw [is] <;> decide)).kid R
+        (List.mem_of_find?_eq_some h) (by rw [found_prod h]; decide),
+      by rcases kind with is | is <;> rw [is] <;> decide, by rcases kind with is | is <;> rw [is] <;> decide⟩
+
+/-- So the scrutinee is among the expressions checked for uses of references. -/
+theorem arm_typed (hs : stmtAt f.body pos = some s) {a : Tree} (ha : a ∈ armsOf s.stmt)
+    (h : ((valueForm? s.stmt).getD s.stmt).kids.find? (·.prod == "expr") = some e) :
+    (pos, e) ∈ typedExprs f := by
+  obtain ⟨own, other, node⟩ := arm_own reads hf hs ha h
+  exact RootTypes.own_expr reads hf (mem_bodyPositions hs) hs other node own (found_prod h)
 
 theorem arm_through (hs : stmtAt f.body pos = some s) {payload : SPath} (h : FromArm s.stmt pos r p payload) :
     throughReferent f pos p = true := by
