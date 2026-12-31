@@ -121,7 +121,7 @@ theorem Landing.other (account : Account R.toRealized m g.act prior rs v)
     exact same r (StrandLocal.readable_of_accessible (names g mem) r accessible owned)
   have both := Paths.account (R := R) (m := m) (old := v) held free (before.tail step)
     found mem point body state account.operands (.inl rfl)
-  exact ⟨both.1, both.2, fun _ _ => rfl, 
+  exact ⟨both.1, both.2, fun _ _ => rfl,
     .kept (.inl rfl) (.other before look mem fun s turn eq => other (by rw [turn]; exact eq.symm)), .same _ _⟩
 
 /-- When a previously idle frame can run its row, install the
