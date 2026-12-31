@@ -25,6 +25,9 @@ use super::super::references::RequiredReferent;
 /// [WIN-3] the restructuring a move out of a window slot or an array element
 /// names.
 const WIN3_NO_SLOT_MOVE: &str = "use take_back, remove_at, or swap [OP-10, OP-11]";
+/// [OP-4] what may follow or use a selected run, named where another use is
+/// refused.
+pub(in crate::semantic::check) const RUN_SELECTOR_USES: &str = "an element subscript `[i]` (a field may follow it), `len`, another range `[lo..hi]` after a range, or a borrow of the whole run, which is never assigned or read by value";
 use super::super::write_admission::WriteAdmission;
 use super::super::{
     AccessRole, CheckStop, Checker, EffectSet, LocalBinding, PlaceAccess, TypedExpression,
@@ -2104,10 +2107,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self.types.declarations.issue_node(
                 SemanticRule::Op4,
                 suffix,
-                SemanticIssueKind::type_mismatch(
-                    "a permitted use of the selected run",
-                    "another use of the run selector",
-                ),
+                SemanticIssueKind::type_mismatch(RUN_SELECTOR_USES, "another use of the run selector"),
             );
         }
         Ok(())

@@ -33,6 +33,7 @@ use crate::{
     SemanticCompilerFailure, SemanticIssueKind, SemanticRule, UnsupportedSemanticFeature,
 };
 
+use super::expressions::flat_storage::RUN_SELECTOR_USES;
 use super::super::model::{
     BindingId, CheckedContainerRoot, CheckedEffectStep, CheckedExpression, CheckedLoopId,
     CheckedMeasure, CheckedMode, CheckedNominalKind, CheckedPlaceStep, CheckedRangeRoot,
@@ -1563,10 +1564,7 @@ impl<'unit> Checker<'_, 'unit> {
             return self.types.declarations.issue_node(
                 SemanticRule::Op4,
                 suffixes[position],
-                SemanticIssueKind::type_mismatch(
-                    "an element subscript or length on the selected run",
-                    "another use of the run selector",
-                ),
+                SemanticIssueKind::type_mismatch(RUN_SELECTOR_USES, "another use of the run selector"),
             );
         }
         // [STATE-1] retain the exact reference root for proof identity.
@@ -2043,7 +2041,7 @@ impl<'unit> Checker<'_, 'unit> {
                     SemanticRule::Op4,
                     suffixes[0],
                     SemanticIssueKind::type_mismatch(
-                        "an element subscript on the selected run",
+                        RUN_SELECTOR_USES,
                         "another use of the run selector",
                     ),
                 );
