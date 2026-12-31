@@ -1040,7 +1040,11 @@ theorem refFacts_of {st : State σ} {info : CallInfo σ} {v : SValuation}
           unfold ReadInput.content
           dsimp only
           rw [he]
-          simp only [Option.bind_eq_bind, Option.bind_some, hv', hty, hw', guard]
+          show (guard (σ.refValid f.history e.root = true) : Option Unit).bind (fun _ =>
+            (σ.referent e.ty).bind fun _ =>
+              (captureContents (if a' = true then f.entry else f.now) e.held).bind fun w =>
+                some (Held.owned w)) = some (Held.owned w')
+          rw [hv', hty, hw']
           rfl
         · intro q ks hq
           rw [hq] at hmatch'

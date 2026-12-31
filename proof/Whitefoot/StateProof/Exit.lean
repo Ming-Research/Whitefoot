@@ -260,7 +260,7 @@ theorem exitDerivedGivesReturn : ExitDerivedGivesReturn := by
   have hkeep := view_keepsExit hw (view_inv hl hw hrv hshape "") v
   -- Each postcondition holds in its frame under a history that has the counted arguments valid.
   have unrouted : ∀ h, CountHistory σ sig.contract (returnFrame σ params result a.entry a.store a.history) h →
-      ∀ i e, sig.contract.ensures[i]? = some e → e.route = none →
+      ∀ (i : Nat) (e : Ensures), sig.contract.ensures[i]? = some e → e.route = none →
         Holds σ.toRelSetting { returnFrame σ params result a.entry a.store a.history with history := h } e.body := by
     intro h revalidated i e hi hr
     have ho := owed_holds (ex := ex) (variantOf := variantOf) hi hr
@@ -274,7 +274,7 @@ theorem exitDerivedGivesReturn : ExitDerivedGivesReturn := by
       (exitView_modelsUnder (a := { a with history := h }) hl hw hrv (covers_history hw hcov h) hkept hret hshape)
       (sources_counted hl revalidated sources) (constantsInStore_stores hfold rfl rfl)
   have routed : ∀ h, CountHistory σ sig.contract (returnFrame σ params result a.entry a.store a.history) h →
-      ∀ i e rt, sig.contract.ensures[i]? = some e → e.route = some rt →
+      ∀ (i : Nat) (e : Ensures) (rt : Route), sig.contract.ensures[i]? = some e → e.route = some rt →
         evalRel σ.toRelSetting (returnFrame σ params result a.entry a.store a.history)
           (.isV (.name sig.contract.result) false rt.variant) = some true →
         ∃ g, payloadFrame σ { returnFrame σ params result a.entry a.store a.history with history := h }
