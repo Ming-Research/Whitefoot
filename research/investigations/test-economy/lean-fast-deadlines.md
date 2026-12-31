@@ -356,3 +356,10 @@ matrix's result was asked while a part was unknown or skipped.
 [53005874682](https://github.com/Ming-Research/Whitefoot/actions/runs/53005874682)
 at `ad5bd850c3` showed that the old condition let `proof` build after a
 join that had found a part failed.
+
+Main then changed what `pause` follows: a machine's own progress and no longer
+the time gone by ([lean-machine-speeds.md](lean-machine-speeds.md)). The table
+above is of the former rule. The time a part may take still bounds the new one,
+which pauses 200 s as soon as the room left would only just last that long. So
+`fast.yml` still gives the exchange its 155 minutes, and the exchange's test
+covers both lengths.

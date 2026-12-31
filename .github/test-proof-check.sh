@@ -3157,7 +3157,7 @@ async function divided(what, upload) {
         if (fate === 'unread') throw new Error('no answer');
         return { size: 1 };
       },
-    }, { pieceEvery: 100, decideAfter: 500, lookEvery: 50 });
+    }, 95, { pieceEvery: 100, decideAfter: 500, lookEvery: 50 });
   });
   const late = Date.now() + 6000;
   while (![0, 1, 2].every(plan) && Date.now() < late) await new Promise((done) => setTimeout(done, 50));
@@ -3193,7 +3193,7 @@ for (const room of [79, 118, 158]) {
       for (let time = 0; time <= Math.min(build, 5700); time += 0.5) {
         const gone = time / build;
         const made = Math.floor(470 * (gone < 0.1 ? 6 * gone : 0.6 + (0.4 * (gone - 0.1)) / 0.9));
-        const wait = pause({ elapsed: 1000 * time, estimate: 1000 * estimate, done: made / 470, remaining: 470 - made, left: room - count }, 5000);
+        const wait = pause({ elapsed: 1000 * time, estimate: 1000 * estimate, done: made / 470, remaining: 470 - made, left: room - count, lasts: 5700000 }, 5000);
         if (made === given || 1000 * (time - last) < wait) continue;
         given = made;
         last = time;
