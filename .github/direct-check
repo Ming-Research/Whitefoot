@@ -360,9 +360,16 @@ def prepare(q, repo):
         if there.is_dir() and (mark.exists() or all((MAIN / path).read_text() == text
                                                     for path, text in zip(paths, texts))):
             return
-        act()
         mark.parent.mkdir(exist_ok=True)
+        begun = mark.with_suffix(".begun")
+        if begun.exists() and there.is_dir():
+            # A fetch cut off left this directory, which its program would take for a whole one.
+            shutil.rmtree(there)
+        if not there.exists():
+            begun.touch()
+        act()
         mark.touch()
+        begun.unlink(missing_ok=True)
 
     rust_text, lean_text, manifest, lock = map(blob, (*PINS, *CRATES))
     channel, *components = pinned_rust(rust_text)

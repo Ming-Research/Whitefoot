@@ -1,6 +1,7 @@
 """Tests of the installed command. No toolchain, user scope or network needed."""
 
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -369,7 +370,7 @@ print('b'*50000)"""
                                      'source = "registry+https://github.com/rust-lang/crates.io-index"\n',
               ".gitmodules": '[submodule "design/skill"]\n\tpath = design/skill\n\turl = https://github.com/o/skill.git\n'}
 
-    def prepared(self, fail=None, links=("design/skill",), **changed):
+    def prepared(self, fail=None, links=("design/skill",), look=None, **changed):
         """Prepares a commit with some pins changed from main's. Returns what was started outside the sandbox."""
         prepare, started = direct["prepare"], []
         texts = dict(self.PINNED, **{path: text for path, text in changed.items()})
@@ -392,11 +393,13 @@ print('b'*50000)"""
                          "elan/toolchains/leanprover--lean4---v4.35.0"):
                 (root / path).mkdir(parents=True)
             real = direct["command"]
+            seen = look(root) if look else lambda: None
 
             def command(args, cwd=None, env=None, **kwargs):
                 if env is None:
                     return real(args, **kwargs)
                 self.assertNotIn("RUSTUP_TOOLCHAIN", env)
+                seen()
                 manifest = Path(cwd, "Cargo.toml")
                 started.append([args[0].rsplit("/", 1)[-1], *args[1:], manifest.read_text() if manifest.exists() else ""])
                 if fail:
@@ -428,6 +431,22 @@ print('b'*50000)"""
         # Only names of packages reach Cargo: nothing that it could run or fetch elsewhere.
         self.assertIn('"cfg-if" = {"version" = "1"}', crates[-1])
         self.assertNotIn("build.rs", crates[-1])
+
+    def test_what_a_fetch_cut_off_left_is_not_taken_for_whole(self):
+        text = "leanprover/lean4:v4.36.0"
+        name = hashlib.sha256(text.encode()).hexdigest()
+        left = "elan/toolchains/leanprover--lean4---v4.36.0"
+        with tempfile.TemporaryDirectory() as other:
+            kept = Path(other) / "kept"
+            for begun in (True, False):
+                def look(root):
+                    (root / left).mkdir()
+                    if begun:
+                        (root / "fetched").mkdir()
+                        (root / "fetched" / (name + ".begun")).touch()
+                    return lambda: kept.write_text(str((root / left).exists()))
+                self.prepared(look=look, **{"proof/lean-toolchain": text})
+                self.assertEqual(kept.read_text(), str(not begun))
 
     def test_a_changed_submodule_is_fetched_at_its_commit(self):
         with patch.object(Path, "is_dir", lambda path: path.parent.name != "skills" and os.path.isdir(path)), \
