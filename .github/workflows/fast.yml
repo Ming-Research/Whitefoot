@@ -1223,6 +1223,10 @@ jobs:
           fi
           if [ -n "$said" ]; then
             echo "said=$said" >> "$GITHUB_OUTPUT"
+            # The errors of the modules past the failed ones, as after a build on one machine.
+            if [ -f "$PROOF_CHECK/proof-past.sh" ] && [ -d "$RUNNER_TEMP/proof-logs" ]; then
+              bash "$PROOF_CHECK/proof-past.sh" "$RUNNER_TEMP/proof-logs" "$RUNNER_TEMP"/parts/*/logs/proof-build*.log || true
+            fi
             echo "::error::$said"
             exit 1
           fi
