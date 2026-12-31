@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.RowFormedStep
+module
+
+public import Whitefoot.OwnProofs.RowFormedStep
 
 /-!
 # A frame with one of its bindings exempt (#1811, #1899)
@@ -8,6 +10,9 @@ delivers the object's state to one. Each write replaces a value whose release
 does no work, so the frame agrees before it with that binding exempt
 (`opened`), as `Creation.Installed.agrees` asks.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OpenedBinding

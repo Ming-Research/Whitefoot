@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.ReplaySides
+module
+
+public import Whitefoot.ConcurrencyProof.ReplaySides
 
 /-! # What a step of a member's run alone appends at a frozen value or a word (#1600)
 
@@ -14,6 +16,9 @@ place from (`ChildQueue.lean`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ChildEvents

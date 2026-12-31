@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Points
-import Whitefoot.RowReasons
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.DescribeProof.Forms.Points
+public import Whitefoot.RowReasons
+public import Whitefoot.SourceRowsProof
 
 /-!
 # The join of a started call passes no reference (part L8)
@@ -12,6 +14,9 @@ phase that binds a started call's result (`joinOne_phase`), and an edge from
 such a point has a call that `startCall` gives. So the call that a row joins
 passes no reference (`joined_passes_none`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

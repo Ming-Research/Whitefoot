@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.RowBegins
-import Whitefoot.OwnProofs.RowPop
-import Whitefoot.OwnProofs.RowEntryHolder
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.RowEntries
+module
+
+public import Whitefoot.OwnProofs.RowBegins
+public import Whitefoot.OwnProofs.RowPop
+public import Whitefoot.OwnProofs.RowEntryHolder
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.RowEntries
 
 /-!
 # The last binding of a holder valid at a later boundary (part L4, block D, part 4c)
@@ -17,6 +19,9 @@ the store before the access is the premise `RowFormedPlacesPresent`, which
 the formation does not give: it checks the types along the path, not the
 occupancy of a storage's slots.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

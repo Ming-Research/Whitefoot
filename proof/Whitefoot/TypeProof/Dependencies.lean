@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.NominalOrigins
+module
+
+public import Whitefoot.TypeProof.NominalOrigins
 
 /-! # Written dependencies and calls of concrete instances
 
 A function actual is an FN-6 dependency at the point of supply. Only
 a written call, possibly through that actual, is an execution step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

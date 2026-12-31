@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.CallWrites.Mixed
-import Whitefoot.DescribeProof.Returns.PartsReplaced
-import Whitefoot.DescribeProof.WaysKept.Returned
+module
+
+public import Whitefoot.StateProof.CallWrites.Mixed
+public import Whitefoot.DescribeProof.Returns.PartsReplaced
+public import Whitefoot.DescribeProof.WaysKept.Returned
 
 /-!
 # The outermost parts written below a caller's value [TYPE-12]
@@ -11,11 +13,14 @@ above the write that changed it, as what a written argument names does, whose va
 after the call has its type as a whole.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.WaysKept
 
 open StateProof StateProof.Writes StateProof.CallWrites DescribeProof.Returns DescribeProof.ReferencesSelect
 
-private def partsBelow (p : Place) (ws : List Place) : List Path :=
+def partsBelow (p : Place) (ws : List Place) : List Path :=
   (ws.filter fun x => p.covers x).map fun x => x.path.drop p.path.length
 
 private theorem partsBelow_mem {p : Place} {ws : List Place} {q : Path} : q ∈ partsBelow p ws ↔ p.below q ∈ ws := by

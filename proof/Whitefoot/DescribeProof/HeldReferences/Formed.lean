@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.Resolved
-import Whitefoot.DescribeProof.RootTypes.Evaluated
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Resolved
+public import Whitefoot.DescribeProof.RootTypes.Evaluated
 
 /-!
 # A reference formed of another one is settled
@@ -9,6 +11,9 @@ and a run of the elements of the one place a reference refers to (`run_settled`)
 selects a target that resolves to what the new reference holds, whose places steps of
 types lead to from those the older one resolves through.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

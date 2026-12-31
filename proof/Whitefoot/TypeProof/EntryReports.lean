@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.EntryRows
-import Whitefoot.TypeProof.Names
+module
+
+public import Whitefoot.TypeProof.EntryRows
+public import Whitefoot.TypeProof.Names
 
 /-! # The reports of one entry (L3, piece 14.4)
 
@@ -9,6 +11,9 @@ wrote. Coverage of the rows and of the visits then relates an empty
 report list to the success of every reachable check.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace L3
 open Modules (Program Params DeclRef Inst Rejection Site)
@@ -17,12 +22,12 @@ namespace EntryReports
 
 /-! ## The call that requested a row -/
 
-private def attach (call : Option (DeclRef × Site)) (bad : Rejection) : Rejection :=
+def attach (call : Option (DeclRef × Site)) (bad : Rejection) : Rejection :=
   match call with
   | none => bad
   | some (caller, site) => { bad with payload := bad.payload ++ [caller.text, reprStr site] }
 
-private def select (callee caller : Inst) : Modules.CallStep → Option (DeclRef × Site)
+def select (callee caller : Inst) : Modules.CallStep → Option (DeclRef × Site)
   | .inst i site => if i == callee then some (caller.fn, site) else none
   | _ => none
 

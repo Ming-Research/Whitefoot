@@ -1,5 +1,7 @@
-import Whitefoot.Certificate
-import Whitefoot.RelStatements
+module
+
+public import Whitefoot.Certificate
+public import Whitefoot.RelStatements
 
 /-!
 # The statements of part L10
@@ -9,6 +11,9 @@ definitions. The
 hypotheses below are what the parts that define the state and the
 derivation (L8, L9) and the types (L3) owe part L10; each says which.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

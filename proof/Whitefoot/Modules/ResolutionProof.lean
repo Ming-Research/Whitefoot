@@ -1,4 +1,6 @@
-import Whitefoot.Modules.ClosedWorld
+module
+
+public import Whitefoot.Modules.ClosedWorld
 
 /-!
 # A resolved name's declaration (part L13)
@@ -8,6 +10,9 @@ interface records of other modules of the unit, which are records of those
 modules. So a declaration it finds is one of the named module's inventory,
 and a path of a checked public signature names what clients can access.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules
 

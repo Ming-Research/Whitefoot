@@ -1,14 +1,16 @@
-import Whitefoot.OwnProofs.CallEntry
-import Whitefoot.OwnProofs.ConsumeKeeps
-import Whitefoot.OwnProofs.ExitActs
-import Whitefoot.OwnProofs.ExitBinderSet
-import Whitefoot.OwnProofs.FrameKept
-import Whitefoot.OwnProofs.RowDests
-import Whitefoot.OwnProofs.RowEstablished
-import Whitefoot.OwnProofs.RowFits
-import Whitefoot.OwnProofs.StatementBindingsTyped
-import Whitefoot.OwnProofs.TargetIdentities
-import Whitefoot.OwnProofs.WaitingWrites
+module
+
+public import Whitefoot.OwnProofs.CallEntry
+public import Whitefoot.OwnProofs.ConsumeKeeps
+public import Whitefoot.OwnProofs.ExitActs
+public import Whitefoot.OwnProofs.ExitBinderSet
+public import Whitefoot.OwnProofs.FrameKept
+public import Whitefoot.OwnProofs.RowDests
+public import Whitefoot.OwnProofs.RowEstablished
+public import Whitefoot.OwnProofs.RowFits
+public import Whitefoot.OwnProofs.StatementBindingsTyped
+public import Whitefoot.OwnProofs.TargetIdentities
+public import Whitefoot.OwnProofs.WaitingWrites
 
 /-!
 # A frame that waits, after a row of the frame running above it
@@ -37,6 +39,9 @@ the row's control writes later (`Here.selects_no_dest`): where such a place has
 a primitive type, this follows from the values the store holds
 (`RowEdits.dest_above`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WaitingKept

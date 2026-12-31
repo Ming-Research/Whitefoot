@@ -1,5 +1,7 @@
-import Whitefoot.ChapterSettingProof.Values
-import Whitefoot.ChapterSettingProof.Windows
+module
+
+public import Whitefoot.ChapterSettingProof.Values
+public import Whitefoot.ChapterSettingProof.Windows
 
 /-!
 # The words of a value a run is formed of
@@ -9,6 +11,9 @@ and holds the run's end against its length [REF-4]. A typed value of such a
 type has the three words, its measure `len` is the first of them, and a
 subscript of it selects one element.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

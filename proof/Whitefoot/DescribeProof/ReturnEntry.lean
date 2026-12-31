@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.FrameLevels
-import Whitefoot.DescribeProof.SuppliedEntry
-import Whitefoot.OwnProofs.StackOrder
-import Whitefoot.OwnProofs.ExitFrames
+module
+
+public import Whitefoot.DescribeProof.FrameLevels
+public import Whitefoot.DescribeProof.SuppliedEntry
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.ExitFrames
 
 /-!
 # The entry of a frame that returned
@@ -10,6 +12,9 @@ A frame above the waiting caller cannot be the initial activation. Its
 beginning therefore identifies the machine where the caller's own row
 bound the arguments, even when the same function was called repeatedly.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryRows
 

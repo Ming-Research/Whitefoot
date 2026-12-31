@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.SiteBegins
+module
+
+public import Whitefoot.DescribeProof.SiteBegins
 
 /-!
 # The arrivals of an execution as the source's statements have it (part L8)
@@ -13,6 +15,9 @@ strand's record is another arrives in the read execution too
 (`viewed_arrives`), and the record of the activation it arrives in is at the
 statement the strand stands at (`viewed_record`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

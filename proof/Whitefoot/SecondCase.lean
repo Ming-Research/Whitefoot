@@ -1,5 +1,8 @@
-import Whitefoot.ArrayRows
-import Whitefoot.FirstCase
+module
+
+public meta import Whitefoot.FirstCase
+public import Whitefoot.ArrayRows
+public import Whitefoot.FirstCase
 
 /-!
 # The second whole program: its source and the rows' reading
@@ -25,6 +28,9 @@ stand-in with its rule, owner and the points it is used at. `lake exe runs`
 compares the literal bytes with the file and the literal tree with the
 judgment's tree, and runs the code to its status.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

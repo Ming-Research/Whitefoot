@@ -1,8 +1,13 @@
-import Whitefoot.DescribeProof.WaysKept.MapPaths
-import Whitefoot.StateProof.EntriesWord
-import Whitefoot.StateProof.Entry
+module
+
+public import Whitefoot.DescribeProof.WaysKept.MapPaths
+public import Whitefoot.StateProof.EntriesWord
+public import Whitefoot.StateProof.Entry
 
 /-! # Reconstructing a selected number from the same physical map (#2316) -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept.MapPaths
 
@@ -164,7 +169,7 @@ theorem owned_number (proj : src.projection = none) (laws : StateLaws σ) (heads
     rw [same]
     rfl
 
-private def holds (s : Store) (h : Held) (w : EntriesWord) : Bool :=
+def holds (s : Store) (h : Held) (w : EntriesWord) : Bool :=
   w.held == h && (ownedAt s w.map).any w.inMap
 
 private theorem stored (tables : TablesKept s t h) (ok : holds s h w = true) : holds t h w = true := by

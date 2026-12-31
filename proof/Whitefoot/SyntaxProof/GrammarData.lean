@@ -1,5 +1,7 @@
-import Whitefoot.SyntaxProof.Shared
-import Whitefoot.SyntaxProof.GrammarDataKernel
+module
+
+public import Whitefoot.SyntaxProof.Shared
+public import Whitefoot.SyntaxProof.GrammarDataKernel
 
 /-!
 # The proof that the embedded grammar data is the model's
@@ -13,6 +15,9 @@ indices, first show the model numbers the two tables in just that order,
 then use the fact that looking up an entry of a table without repetitions
 recovers its index. No other piece's statement is needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

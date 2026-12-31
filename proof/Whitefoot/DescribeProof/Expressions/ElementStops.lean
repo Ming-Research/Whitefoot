@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.RunStops
+module
+
+public import Whitefoot.DescribeProof.Expressions.RunStops
 
 /-!
 # Where a subscript is past a run (part L8, #2200)
@@ -9,6 +11,9 @@ offset its value (`UndefinedBefore`): that is the act that names the offset. A `
 that then takes the offset's binding changes no value a name has, so the offset holds
 the value the row found at that act already (`content_before`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

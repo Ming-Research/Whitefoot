@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.StrandCount
-import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.ExitQueue
-import Whitefoot.OwnProofs.WordsKept
-import Whitefoot.StateProof.Edges
+module
+
+public import Whitefoot.OwnProofs.StrandCount
+public import Whitefoot.OwnProofs.RowOwners
+public import Whitefoot.OwnProofs.ExitQueue
+public import Whitefoot.OwnProofs.WordsKept
+public import Whitefoot.StateProof.Edges
 
 /-!
 # What a row leaves to its control
@@ -16,6 +18,9 @@ names a call binds are distinct, a return has one value for each result of
 its function and of its type, a creation gives its state's walk, and the releases of
 a scope exit meet the values their walks fit.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CountRows

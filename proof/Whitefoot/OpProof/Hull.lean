@@ -1,4 +1,6 @@
-import Whitefoot.OpProof.Common
+module
+
+public import Whitefoot.OpProof.Common
 
 /-!
 # The proofs of part L5: the corner hulls, OP-18's interval and two judgments
@@ -21,6 +23,9 @@ proofs"). The lemmas they read lie in `Kernel.HullProof`.
   end of OP-18's interval is that search over the negated coordinate.
 - The two judgments are read off their definitions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

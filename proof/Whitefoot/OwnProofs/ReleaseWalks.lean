@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.Consequences
-import Whitefoot.Sparse
+module
+
+public import Whitefoot.OwnProofs.Consequences
+public import Whitefoot.Sparse
 
 /-!
 # Part L4, block H (#1798): a release walk visits each handle once
@@ -13,13 +15,16 @@ walked in an order that is an input of the execution, with no slot map
 between; every such order visits the same handles.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace ReleaseWalks
 
 variable {Ty : Type} {tc : TypeCells Ty} {n : Nat}
 
 /-- What one part of a storage or an aggregate gives a walk. -/
-private def cellWalk (g : Owned → List ObjId) (ps : Parts) (j : Nat) : List ObjId :=
+def cellWalk (g : Owned → List ObjId) (ps : Parts) (j : Nat) : List ObjId :=
   match ps.get? j with
   | some (some v) => g v
   | _ => []

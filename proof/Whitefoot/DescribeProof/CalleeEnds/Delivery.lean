@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.CalleeEnds.Single
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Single
 
 /-!
 # Where an edge gets the value of its exit (part L8, #2189)
@@ -7,6 +9,9 @@ For a call, the edge either forwards the result or builds the error after
 the call. On an ending edge those last acts take place at a separate
 point. On a continuing edge they belong to the continuation itself.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

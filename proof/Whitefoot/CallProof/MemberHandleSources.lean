@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.MemberHandleMoves
+module
+
+public import Whitefoot.CallProof.MemberHandleMoves
 
 /-! # The access or join by which a strand gains a handle [EXEC-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

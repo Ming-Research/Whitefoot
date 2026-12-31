@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.InputDeclReports
-import Whitefoot.TypeProof.InputQuestionReads
-import Whitefoot.TypeProof.InputQuestionScope
+module
+
+public import Whitefoot.TypeProof.InputDeclReports
+public import Whitefoot.TypeProof.InputQuestionReads
+public import Whitefoot.TypeProof.InputQuestionScope
 
 /-! # The TYPE-9 questions of a module's restricted input (#1662)
 
@@ -8,6 +10,9 @@ A declaration of the module asks the same TYPE-9 questions in the restricted
 input and in the original program, and where the restricted inventory
 refuses none of them, neither does the original one: every type a question
 places names only nominals the two inventories agree on. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

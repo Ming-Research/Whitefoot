@@ -1,8 +1,10 @@
-import Whitefoot.TypeProof.ArgumentTypes
-import Whitefoot.TypeProof.ConstructionHeaders
-import Whitefoot.TypeProof.BindingCycles
-import Whitefoot.TypeProof.ArgumentChecks
-import Whitefoot.TypeProof.Names
+module
+
+public import Whitefoot.TypeProof.ArgumentTypes
+public import Whitefoot.TypeProof.ConstructionHeaders
+public import Whitefoot.TypeProof.BindingCycles
+public import Whitefoot.TypeProof.ArgumentChecks
+public import Whitefoot.TypeProof.Names
 
 /-! # Kinds and scope of the arguments, and their composition
 
@@ -11,6 +13,9 @@ arguments of its headers' kinds whose parameters lie in scope, since each
 construction names an identity with a header (`constructionKnown_of`). With
 the binding cycle checks, the reports and the expansions, this gives the
 expanded arguments. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 
