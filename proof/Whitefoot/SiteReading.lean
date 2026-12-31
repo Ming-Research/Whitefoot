@@ -364,16 +364,10 @@ def capturedLength (p : SPos) (t : Tree) : Bool :=
 /-- An access of use `u` of each place a `place` node may name. A place this
 file does not resolve has no place, and the evaluation of its steps, which
 may read, adds a read with no place. -/
-<<<<<<< 6391f60826f43f6f871a2b96a4e2f995adda362e
 def placeAccess (p : SPos) (entry : Bool) (u : Use) (t : Tree) (content : Bool := false) : List (FootAccess SitePlace) :=
-  (c.placesAt p t entry).flatMap fun
-    | some q => [{ c.access p u q with content }]
-=======
-def placeAccess (p : SPos) (entry : Bool) (u : Use) (t : Tree) : List (FootAccess SitePlace) :=
   if u == .read && c.capturedLength p t then []
   else (c.placesAt p t entry).flatMap fun
-    | some q => [c.access p u q]
->>>>>>> de7dcff8b2
+    | some q => [{ c.access p u q with content }]
     | none => [{ use := u, place := none }, { use := .read, place := none }]
 
 /-- The variable a place is reached through, a place of its own that each use

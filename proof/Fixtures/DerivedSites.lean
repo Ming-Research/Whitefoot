@@ -387,7 +387,6 @@ def laterRead : Source :=
   mainOf (array "a" 3 :: times 3 ["    if i == 1_u64 {", "      set a = array_filled::<u64, 3>(value: i);", "    }",
     "    if i == 2_u64 {", "      let x = a[0_u64];", "    }"])
 
-<<<<<<< 6391f60826f43f6f871a2b96a4e2f995adda362e
 /-- Only the branch's local t supplies the outer delivery. The inner
 initializer delivers an integer to n, and the earlier t is never read. -/
 def localDelivery : Source :=
@@ -429,7 +428,7 @@ def aliasBeside (write : String) : Source :=
 #guard transfers (aliasBeside "  set b[0_u64] = 2_u64;") 5
 #guard !transfers (aliasBeside "  set a = array_filled::<u64, 3>(value: 1_u64);") 5
 #guard !transfers (aliasBeside "  set b = array_filled::<u64, 3>(value: 1_u64);") 5
-=======
+
 /-- The second dispatch depends on the first result. The only possible
 collision is between the first arm of p and the last of q [REF-1, PAR-1]. -/
 def crossedChoices (last : String) : Source :=
@@ -447,7 +446,6 @@ def openedPayload (other : String) : Source :=
     "  atomic s = &h^ {", "    match s^ {", "      Both(left: a, right: b) => {",
     "        set a^ = 1_u64;", s!"        set {other}^ = 2_u64;",
     "      }", "    }", "  }", "  return unit;", "}"]
->>>>>>> de7dcff8b2
 
 def expected : List (String × Source × List Listed) := [
   ("all four target combinations apart", crossedChoices "d", [([2], 2, .run)]),
