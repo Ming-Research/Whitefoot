@@ -1520,3 +1520,57 @@ fn main() -> status: std::process::ExitStatus pure {
     assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     assert_eq!(cited, "require_same(left: inside^.ready, right: yes)");
 }
+
+/// [OWN-7, EFF-5] the same two roots are apart at one call, which writes the
+/// whole generic state and reads the cancellation beside it.
+#[test]
+fn a_call_writes_a_generic_state_and_reads_the_cancellation_beside_it() {
+    assert_accepted(
+        "fn note<T: drop>(target: &T, stopped: &Bool, value: T) -> result: unit reads(stopped), writes(target) {
+  if stopped^ {
+    set target^ = move value;
+  }
+  return unit;
+}
+
+fn put<T: drop>(object: &Shared<T>, stop: &SharedRead<std::time::CancelState>, value: T) -> result: unit reads(object), reads(stop) waits {
+  atomic inside = &object^, state = &stop^ {
+    note::<T>(target: inside, stopped: &state^.fired, value: move value);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+",
+    );
+}
+
+/// [OWN-7, SHARE-2] two states of one type are apart too: a write through a
+/// writable cancellation formal keeps the guard's fact of the view beside it.
+/// No program obtains the handle such a formal takes.
+#[test]
+fn a_write_to_a_cancellation_formal_keeps_the_guards_fact_of_another() {
+    assert_accepted(
+        "fn require_same(left: Bool, right: Bool) -> result: unit pure contract {
+  requires left == right;
+} {
+  return unit;
+}
+
+fn update(a: Shared<std::time::CancelState>, b: SharedRead<std::time::CancelState>) -> result: unit pure waits {
+  let yes = True();
+  atomic x = &a, y = &b when y^.fired {
+    set x^.fired = False();
+    require_same(left: y^.fired, right: yes);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}
+",
+    );
+}
