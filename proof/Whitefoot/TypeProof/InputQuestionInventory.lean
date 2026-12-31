@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.InputInventory
+module
+
+public import Whitefoot.TypeProof.InputInventory
 
 /-! # The inventory reads of TYPE-9's questions on a module's input (#1662)
 
@@ -9,6 +11,9 @@ type that names only them (`Known`), so the question lists of the restricted
 and the original typing differ in no read of the inventory. The placement
 verdict of the restricted inventory carries to the original one on the types
 its questions place. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.InputInventory
 

@@ -1,4 +1,6 @@
-import Whitefoot.ReferenceCapture
+module
+
+public import Whitefoot.ReferenceCapture
 
 /-! # Storage evidence along a reference history
 
@@ -7,6 +9,9 @@ substituted. It contains no result of selecting that path. Each edge accounts
 for a request using only the preceding bindings and the row's operands.
 The activation of the holder need not own the root of its path.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceSelection
 

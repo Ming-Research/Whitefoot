@@ -1,5 +1,7 @@
-import Whitefoot.ReferencePending
-import Whitefoot.ReferenceOutputs
+module
+
+public import Whitefoot.ReferencePending
+public import Whitefoot.ReferenceOutputs
 
 /-! # A frame's input while members run
 
@@ -7,6 +9,9 @@ The all-name relation is sufficient at sites without outputs. At a site
 with a writer a name can instead be pending at its starter or unused in
 a member. Neither exception supplies a launch input.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

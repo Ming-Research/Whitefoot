@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.AtomicInside
-import Whitefoot.DescribeProof.Forms.AtomicPhases
-import Whitefoot.DescribeProof.Others.Nesting
+module
+
+public import Whitefoot.ConcurrencyProof.AtomicInside
+public import Whitefoot.DescribeProof.Forms.AtomicPhases
+public import Whitefoot.DescribeProof.Others.Nesting
 
 /-!
 # The rows while an atomic statement is open
@@ -14,6 +16,9 @@ completion on the way out of a block the statement leaves the block (`Stage`).
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the construct table's rows.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.AtomicPoints
 

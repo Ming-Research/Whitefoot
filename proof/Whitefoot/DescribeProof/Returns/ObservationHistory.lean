@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Returns.ObservationAuxiliary
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationAuxiliary
 
 /-!
 # Preservation of the physical window since entry
@@ -7,6 +9,9 @@ Only earlier returns in the trace supply a completed call. At joins
 and loop headers the incoming store is unchanged, so it suffices to
 recover an actual incoming valuation and its cover.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

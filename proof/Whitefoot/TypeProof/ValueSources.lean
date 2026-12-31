@@ -1,16 +1,19 @@
-import Whitefoot.TypeProof.ApplicationHeaders
-import Whitefoot.TypeProof.ApplicationItems
-import Whitefoot.TypeProof.Arguments
-import Whitefoot.TypeProof.ConstPositions
-import Whitefoot.TypeProof.IntegerReceivers
-import Whitefoot.TypeProof.ModuleInputCompose
-import Whitefoot.TypeProof.Names
-import Whitefoot.TypeProof.RootArguments
-import Whitefoot.TypeProof.RootBoundary
-import Whitefoot.TypeProof.RootProjection
-import Whitefoot.TypeProof.RootRows
-import Whitefoot.TypeProof.ScopeTypes
-import Whitefoot.TypeProof.ViewResolution
+module
+
+import all Init.Data.Repr
+public import Whitefoot.TypeProof.ApplicationHeaders
+public import Whitefoot.TypeProof.ApplicationItems
+public import Whitefoot.TypeProof.Arguments
+public import Whitefoot.TypeProof.ConstPositions
+public import Whitefoot.TypeProof.IntegerReceivers
+public import Whitefoot.TypeProof.ModuleInputCompose
+public import Whitefoot.TypeProof.Names
+public import Whitefoot.TypeProof.RootArguments
+public import Whitefoot.TypeProof.RootBoundary
+public import Whitefoot.TypeProof.RootProjection
+public import Whitefoot.TypeProof.RootRows
+public import Whitefoot.TypeProof.ScopeTypes
+public import Whitefoot.TypeProof.ViewResolution
 
 /-! # Types of the values of a reachable instance
 
@@ -19,6 +22,9 @@ the declaration's domain, and the same type at the instance. What the closed
 type satisfies is left open here: the view asks that its nominals are
 requested, and a successful entry also asks that it is concrete. The supply
 of written arguments, signatures, constants and fields is the same for both. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.RootValues
 
@@ -510,7 +516,7 @@ theorem Reading.constant (reading : Reading pr l3 p sc) (facts : Supply pr l3 p 
 
 open Modules (Generic)
 
-private def binderArgs (sc : NameScope) (bs : List String) : List Argument :=
+def binderArgs (sc : NameScope) (bs : List String) : List Argument :=
   bs.map fun b => if Modules.isTypeId b then Argument.typeParam (typeParamIndex sc.d b)
     else .constant (.param (constParamIndex sc.d b))
 
@@ -569,7 +575,7 @@ private theorem typeForwards (sc : NameScope) (gi : Nat) (g : Generic) :
     split at eq <;> cases eq
     rfl
 
-private theorem Reading.order (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
+theorem Reading.order (reading : Reading pr l3 p sc) (facts : Supply pr l3 p start Q C)
     {g : Generic} {r dst}
     (other : Reading pr l3 p dst) (record : Scope.RecordAt sc dst)
     (mem : g ∈ sc.d.header.generics) (scope : groupScope sc g = some (r, dst)) :

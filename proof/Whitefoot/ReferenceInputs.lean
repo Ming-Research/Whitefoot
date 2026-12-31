@@ -1,5 +1,7 @@
-import Whitefoot.ReferenceEdges
-import Whitefoot.ReferenceListing
+module
+
+public import Whitefoot.ReferenceEdges
+public import Whitefoot.ReferenceListing
 
 /-! # From the ledger's actual names to the requests for storage
 
@@ -8,6 +10,9 @@ The path of a request is computed, not supplied by the caller. In
 particular, a receiver cannot ask for an easier alternative of its
 variable's static list.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceSelection
 

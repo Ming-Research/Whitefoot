@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.Arrivals
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.OpenStateShaped
-import Whitefoot.OwnProofs.RowBoundary
-import Whitefoot.OwnProofs.RowControl
-import Whitefoot.OwnProofs.CallAccess
+module
+
+public import Whitefoot.OwnProofs.Arrivals
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.OpenStateShaped
+public import Whitefoot.OwnProofs.RowBoundary
+public import Whitefoot.OwnProofs.RowControl
+public import Whitefoot.OwnProofs.CallAccess
 
 /-!
 # Shared state at the boundary of a realized row
@@ -11,6 +13,9 @@ import Whitefoot.OwnProofs.CallAccess
 The row starts with the fit carried by the incoming step. Its own
 `StatesFitAt.openFit` is unavailable while checking what the row leaves.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.OpenStateRow
 

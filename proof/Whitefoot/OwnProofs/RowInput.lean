@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.Interface
+module
+
+public import Whitefoot.OwnProofs.Interface
 
 /-!
 # Inputs to the event induction
@@ -7,6 +9,9 @@ The proofs shared by a complete row and a prefix need comparison answers,
 separation and binding agreement on arrival. They can use the facts at
 strict predecessors, but the current row has yet to establish state fit.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

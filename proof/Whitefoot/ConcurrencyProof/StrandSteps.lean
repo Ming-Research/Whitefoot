@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.Strands
+module
+
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.Strands
 
 /-! # What a step does to the strands' counts of steps
 
@@ -18,6 +20,9 @@ machine, every machine that reaches that one by whatever path.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -157,10 +162,10 @@ theorem stepCount {u v : Machine P} {src : StepSource} {x : StrandId} {t : Stran
 
 /-- A step's result `n` that ends the execution or sets a record of the
 strand of `x` with `x`'s count of steps. -/
-private def Sets (x : Strand P) (n : Machine P) : Prop :=
+def Sets (x : Strand P) (n : Machine P) : Prop :=
   n.ended.isSome = true ∨ ∃ (M : Machine P) (y : Strand P), n = M.setStrand y ∧ y.id = x.id ∧ y.steps = x.steps
 
-private theorem Sets.goto {x y : Strand P} {M : Machine P} (p : P) (id : y.id = x.id) (steps : y.steps = x.steps) :
+theorem Sets.goto {x y : Strand P} {M : Machine P} (p : P) (id : y.id = x.id) (steps : y.steps = x.steps) :
     Sets x (M.setStrand (y.goto p)) := by
   refine .inr ⟨M, y.goto p, rfl, ?_, ?_⟩
   · unfold Strand.goto
@@ -169,7 +174,7 @@ private theorem Sets.goto {x y : Strand P} {M : Machine P} (p : P) (id : y.id = 
     split <;> exact steps
 
 /-- Only the strand's id and count of steps matter. -/
-private theorem Sets.of {x y : Strand P} {n : Machine P} (h : Sets y n) (id : y.id = x.id) (steps : y.steps = x.steps) :
+theorem Sets.of {x y : Strand P} {n : Machine P} (h : Sets y n) (id : y.id = x.id) (steps : y.steps = x.steps) :
     Sets x n :=
   h.imp_right fun ⟨M, z, eq, zid, zsteps⟩ => ⟨M, z, eq, zid.trans id, zsteps.trans steps⟩
 

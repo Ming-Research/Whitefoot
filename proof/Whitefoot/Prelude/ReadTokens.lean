@@ -1,5 +1,7 @@
-import Whitefoot.SyntaxProof.LiteralRecord
-import Whitefoot.Prelude.ReadData
+module
+
+public import Whitefoot.SyntaxProof.LiteralRecord
+public import Whitefoot.Prelude.ReadData
 
 /-!
 # The function fence's tokens are legal
@@ -7,6 +9,9 @@ import Whitefoot.Prelude.ReadData
 The kernel judges each spelling of the fence once and finds the spelling of
 each token among them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 

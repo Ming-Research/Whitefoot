@@ -1,6 +1,11 @@
-import Whitefoot.ReferenceTransfers
+module
+
+public import Whitefoot.ReferenceTransfers
 
 /-! # Which operation can supply a binding on this edge? -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceSelection
 

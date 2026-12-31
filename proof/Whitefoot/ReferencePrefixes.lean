@@ -1,7 +1,9 @@
-import Whitefoot.ReferenceHistory
-import Whitefoot.ReferenceLedgerProof
-import Whitefoot.ValidityDigestProof
-import Whitefoot.ConcurrencyProof.StateAccesses
+module
+
+public import Whitefoot.ReferenceHistory
+public import Whitefoot.ReferenceLedgerProof
+public import Whitefoot.ValidityDigestProof
+public import Whitefoot.ConcurrencyProof.StateAccesses
 
 /-! # Reference evidence at every prefix
 
@@ -12,6 +14,9 @@ resumed frame will use. Only a request used for selection needs readable
 descriptors. Neither requests nor descriptor addresses specify the places
 that a reference variable holds.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceSelection
 

@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.OperationRow
-import Whitefoot.StateProof.DomainAtom
-import Whitefoot.StateProof.Header.Kept
+module
+
+import all Init.Data.String.Defs
+public import Whitefoot.DescribeProof.Expressions.OperationRow
+public import Whitefoot.StateProof.DomainAtom
+public import Whitefoot.StateProof.Header.Kept
 
 /-!
 # What the counter check gives at a back edge (part L8, #2265)
@@ -8,6 +11,9 @@ import Whitefoot.StateProof.Header.Kept
 The sum can have either operand first. The bound is a fact of the input
 state, so its right operand uses that state's name for the endpoint.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

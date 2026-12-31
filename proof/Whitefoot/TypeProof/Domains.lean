@@ -1,7 +1,9 @@
-import Whitefoot.Chapter6
-import Whitefoot.ExpansionLimit
-import Whitefoot.Modules.Statements
-import Whitefoot.Terminals
+module
+
+public import Whitefoot.Chapter6
+public import Whitefoot.ExpansionLimit
+public import Whitefoot.Modules.Statements
+public import Whitefoot.Terminals
 
 /-! # Domains of the chapter 6 statements
 
@@ -9,6 +11,9 @@ The inventory used for an isolated bundle and the one elaborated from all
 the records of a bound unit have the same fixed declarations. A placement
 or layout rejection can be studied before the corresponding check passes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

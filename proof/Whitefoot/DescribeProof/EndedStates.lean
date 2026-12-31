@@ -1,13 +1,15 @@
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.OwnProofs.AtomicBegins
-import Whitefoot.DescribeProof.ArrivalReads
-import Whitefoot.DescribeProof.Forms.Inside
-import Whitefoot.DescribeProof.ObjectRoots
-import Whitefoot.DescribeProof.Others.Holds
-import Whitefoot.DescribeProof.UnheldStates
-import Whitefoot.OwnProofs.AtomicEnds
-import Whitefoot.OwnProofs.HoldingEnds
-import Whitefoot.OwnProofs.SharesKept
+module
+
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.OwnProofs.AtomicBegins
+public import Whitefoot.DescribeProof.ArrivalReads
+public import Whitefoot.DescribeProof.Forms.Inside
+public import Whitefoot.DescribeProof.ObjectRoots
+public import Whitefoot.DescribeProof.Others.Holds
+public import Whitefoot.DescribeProof.UnheldStates
+public import Whitefoot.OwnProofs.AtomicEnds
+public import Whitefoot.OwnProofs.HoldingEnds
+public import Whitefoot.OwnProofs.SharesKept
 
 /-!
 # An atomic statement leaves its object's state as its type asks (#2011)
@@ -21,6 +23,9 @@ judged the invariants of the root's type of what it holds there
 object no more (`ended_state`), at the type the statement's first act gave the root
 (`began_type`) [SHARE-2, SHARE-3, INV-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,6 @@
-import Whitefoot.DerivationProof.Theory
+module
+
+public import Whitefoot.DerivationProof.Theory
 
 /-! # Bounds when a closed pair supplies a disequality
 
@@ -6,6 +8,9 @@ A comparison E ≤ 0 already excludes E = 1. If that exclusion advances
 a tightened row past its old end, the row at that end is proportional
 to E - 1. Use E's own last unexcluded bound to limit the advance, including
 any further steps due to other exclusions. -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.Parts
 

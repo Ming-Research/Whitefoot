@@ -1,12 +1,17 @@
-import Whitefoot.Safety
-import Whitefoot.SourceHandles
-import Whitefoot.ConcurrencyProof.HandleBridges
-import Whitefoot.ConcurrencyProof.StarterPlaces
-import Whitefoot.ConcurrencyProof.HandlePlaces
-import Whitefoot.OwnProofs.TypedHandles
-import Whitefoot.TypeProof.Storage
+module
+
+public import Whitefoot.Safety
+public import Whitefoot.SourceHandles
+public import Whitefoot.ConcurrencyProof.HandleBridges
+public import Whitefoot.ConcurrencyProof.StarterPlaces
+public import Whitefoot.ConcurrencyProof.HandlePlaces
+public import Whitefoot.OwnProofs.TypedHandles
+public import Whitefoot.TypeProof.Storage
 
 /-! # The caller's creations and the types checked by SHARE-1 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

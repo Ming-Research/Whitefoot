@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.WaysKept.Stack
-import Whitefoot.OwnProofs.OtherRoots
+module
+
+public import Whitefoot.DescribeProof.WaysKept.Stack
+public import Whitefoot.OwnProofs.OtherRoots
 
 /-!
 # The store while a host answer is pending [WAIT-2]
@@ -8,6 +10,9 @@ Until production, each step belongs to another strand and preserves
 the roots of the write targets. Production changes the mode to carry
 an answer. Taking that answer makes the caller ready again.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

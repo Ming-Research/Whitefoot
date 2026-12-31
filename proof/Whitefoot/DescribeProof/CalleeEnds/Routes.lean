@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CalleeEnds.OwedUses
-import Whitefoot.DescribeProof.ExitReads
-import Whitefoot.StateProof.Header.SummaryInputs
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.OwedUses
+public import Whitefoot.DescribeProof.ExitReads
+public import Whitefoot.StateProof.Header.SummaryInputs
 
 /-!
 # The fields an exit binds (part L8, #2189)
@@ -9,6 +11,9 @@ A call checks the route in a context with just one result. Its check
 separates the binders from the parameters and the result. The reading
 separates them from constants outside that context as well.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

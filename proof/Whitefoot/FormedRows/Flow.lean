@@ -1,11 +1,16 @@
-import Whitefoot.FormedRows
-import Whitefoot.FormedRows.Calls
+module
+
+public import Whitefoot.FormedRows
+public import Whitefoot.FormedRows.Calls
 
 /-! # Entries and continuations of an ordinary row
 
 The entry of a callee stays an entry when the call is in a member. Only
 the continuation is redirected. Keep the two obligations separate.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

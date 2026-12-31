@@ -1,5 +1,7 @@
-import Whitefoot.SiteLaunches
-import Whitefoot.MemberSteps
+module
+
+public import Whitefoot.SiteLaunches
+public import Whitefoot.MemberSteps
 
 /-! # The places a captured path selects
 
@@ -8,6 +10,9 @@ the slots. The direct subscript cell uses the offset itself. Evaluating
 the path in a later store still reads each array's descriptor. In contrast,
 a projection from an already selected range uses its ordered places alone.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceSelection
 

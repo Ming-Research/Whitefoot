@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.JoinWrites
-import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.JoinWrites
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
 
 /-! # The locality of the references of a child's isolated run (#1596)
 
@@ -18,6 +20,9 @@ at or under the child. A context of the actual endpoint that is not under
 the child is a context of that machine, and the child's own storage is on
 the child's side of every one of its contexts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ChildLocal

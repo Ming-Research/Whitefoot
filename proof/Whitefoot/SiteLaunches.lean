@@ -1,8 +1,10 @@
-import Whitefoot.LaunchPlacesProof
-import Whitefoot.RootNames
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.ReferenceLedger
-import Whitefoot.TypeProof.Subscripts
+module
+
+public import Whitefoot.LaunchPlacesProof
+public import Whitefoot.RootNames
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.ReferenceLedger
+public import Whitefoot.TypeProof.Subscripts
 
 /-!
 # What the places of a derived site stand for at its launch (PAR-1, PAR-2)
@@ -42,6 +44,9 @@ slots its offsets name. Of a place with no range the path is named besides
 (`concretize_plain`), so the element an access reaches is the one the launch's
 store names (`withSteps_element`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

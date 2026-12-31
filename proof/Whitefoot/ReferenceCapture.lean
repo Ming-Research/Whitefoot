@@ -1,4 +1,6 @@
-import Whitefoot.ReferenceSelection
+module
+
+public import Whitefoot.ReferenceSelection
 
 /-! # Reading a binding's captured path
 
@@ -6,6 +8,9 @@ The numbers here are read from the ledger alone. Flattening a cover joins
 the saved whole path to the suffix, so an alias can change holder or cross
 a header without needing the store in which the prefix was evaluated.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceSelection
 

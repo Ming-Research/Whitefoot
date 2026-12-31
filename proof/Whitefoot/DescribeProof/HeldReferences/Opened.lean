@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.Written
-import Whitefoot.DescribeProof.RootTypes.Kept
-import Whitefoot.DescribeProof.Forms.Acts
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Written
+public import Whitefoot.DescribeProof.RootTypes.Kept
+public import Whitefoot.DescribeProof.Forms.Acts
 
 /-!
 # The arrival after a root comes or leaves
@@ -10,6 +12,9 @@ either opens a separate state or names an unchanged state again at the same
 type (`alive_atomic`). In both cases each reference keeps its target. A root that leaves takes the references
 to its store root with it, and the others keep theirs (`alive_leave`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

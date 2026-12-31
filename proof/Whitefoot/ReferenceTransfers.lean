@@ -1,8 +1,13 @@
-import Whitefoot.ReferencePrefixes
-import Whitefoot.ReferenceRecords
-import Whitefoot.ReferenceDeliveryProof
+module
+
+public import Whitefoot.ReferencePrefixes
+public import Whitefoot.ReferenceRecords
+public import Whitefoot.ReferenceDeliveryProof
 
 /-! # Moving the recorded selection to another activation -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceSelection
 

@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.StateProof.Basics
 
 /-!
 # Affine forms in a frame (piece 7 of part L8's proofs)
@@ -15,6 +17,9 @@ denies, so the forms of a relation have the same bound (`asBounds_sound`).
 `F <= c` is true exactly where every atom of `F` is an integer and its value is at most
 `c` (`holds_le`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

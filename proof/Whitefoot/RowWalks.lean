@@ -1,6 +1,8 @@
-import Whitefoot.SafetyPremises
-import Whitefoot.ArgumentCuts
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.SafetyPremises
+public import Whitefoot.ArgumentCuts
+public import Whitefoot.OwnProofs.Store
 
 /-!
 # A part of a row, and the call a row makes in place (part L8)
@@ -14,6 +16,9 @@ store and the records of the walk alone. What the arguments of such a call
 gave, the machine in which it ended and the acts that follow it are all said of
 that moment (`ArgumentsGiven`, `CallEnds`, `EdgeFrom`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

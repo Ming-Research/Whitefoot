@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.PlaceWalks
-import Whitefoot.DescribeProof.Expressions.ReadsFound
-import Whitefoot.DescribeProof.Expressions.ThroughFound
-import Whitefoot.OwnProofs.RowLastBinding
+module
+
+public import Whitefoot.DescribeProof.Expressions.PlaceWalks
+public import Whitefoot.DescribeProof.Expressions.ReadsFound
+public import Whitefoot.DescribeProof.Expressions.ThroughFound
+public import Whitefoot.OwnProofs.RowLastBinding
 
 /-!
 # The place a walk finds is the one its acts name (part L8, #2200)
@@ -23,6 +25,9 @@ What is asked of a root is `OwnBase`, and of a reference `RefBase`: what the sta
 store have of it at the cut, that acceptance settled the steps, and that the target's
 address is the place. Neither says that the place found is the one named.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

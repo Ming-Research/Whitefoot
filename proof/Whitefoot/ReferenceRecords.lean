@@ -1,6 +1,11 @@
-import Whitefoot.ReferenceCapture
+module
+
+public import Whitefoot.ReferenceCapture
 
 /-! # Numbers retained across formations and loop headers -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferenceSelection
 

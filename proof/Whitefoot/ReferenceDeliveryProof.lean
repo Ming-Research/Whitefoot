@@ -1,6 +1,8 @@
-import Whitefoot.ReferenceLedgerProof
-import Whitefoot.ConcurrencyProof.CellRows
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.ReferenceLedgerProof
+public import Whitefoot.ConcurrencyProof.CellRows
+public import Whitefoot.OwnProofs.Store
 
 /-! # The bindings written by a returning member
 
@@ -9,6 +11,9 @@ writes to the direct owner are interleaved with these reads. The equations
 below compare the resulting store and the ledger with their inputs to the
 row, including the cases where a name or a short-lived place is filtered.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberAt
@@ -21,7 +26,7 @@ def Direct (v : MemberAt) (own : ActId) (reach : StrandReach) (names : List Stri
   ∀ r ∈ names, (Place.binding own r).redirectBy reach.redirect = .binding own r ∧
     (Place.binding (v.owner own r) r).redirectBy reach.redirect = .binding (v.owner own r) r
 
-private def short (own : ActId) (h : Held) : Bool :=
+def short (own : ActId) (h : Held) : Bool :=
   h.places.any fun p => match p.root with
     | .binding a _ => a == own
     | _ => false

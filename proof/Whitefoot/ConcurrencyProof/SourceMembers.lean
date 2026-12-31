@@ -1,5 +1,7 @@
-import Whitefoot.SourceRowsProof
-import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+module
+
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 
 /-!
 # The members of a site that lists no cell start from one store
@@ -14,6 +16,9 @@ launch starts.
 Of a site that lists a cell the two runs differ in the copies, and nothing here
 says so: #2186 owes the targets and the contributions of such a site.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

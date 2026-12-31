@@ -1,4 +1,6 @@
-import Whitefoot.ReferenceLaunchProof
+module
+
+public import Whitefoot.ReferenceLaunchProof
 
 /-! # Which member can owe a binding
 
@@ -6,6 +8,9 @@ Use resolved source names, including the names of declarations and the
 destinations of deliveries. Check both computations: the reference flow's
 outputs must agree with the bindings the actual member row will hand back.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FnReads

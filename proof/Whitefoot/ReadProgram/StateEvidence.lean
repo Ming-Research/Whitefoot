@@ -1,8 +1,13 @@
-import Whitefoot.ReadProgram.ReadingEvidence
-import Whitefoot.ReadProgram.LiteralOrigins
-import Whitefoot.ReadProgram.JudgedKeys
+module
+
+public import Whitefoot.ReadProgram.ReadingEvidence
+public import Whitefoot.ReadProgram.LiteralOrigins
+public import Whitefoot.ReadProgram.JudgedKeys
 
 /-! # Assembly of the state reading for an accepted body and judged transfers -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 

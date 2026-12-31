@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.RootCycles
-import Whitefoot.TypeProof.FixedPoint
-import Whitefoot.TypeProof.Shapes
+module
+
+public import Whitefoot.TypeProof.RootCycles
+public import Whitefoot.TypeProof.FixedPoint
+public import Whitefoot.TypeProof.Shapes
 
 /-! # Layout ceilings and allocation sizes
 
@@ -8,6 +10,9 @@ The direct walk substitutes fields at every step. The scoped evaluator
 calculates argument pairs separately and consults them only on a path
 that reaches the corresponding parameter.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 open L3
@@ -31,8 +36,8 @@ theorem allocSizeTotal : AllocSizeTotal := by
 
 namespace LayoutProof
 
-private abbrev Pair := Nat × Nat
-private abbrev Aligned (p : Pair) : Prop := 0 < p.2 ∧ p.1 % p.2 = 0
+abbrev Pair := Nat × Nat
+abbrev Aligned (p : Pair) : Prop := 0 < p.2 ∧ p.1 % p.2 = 0
 
 private theorem rounded (x a : Nat) (ha : 0 < a) : Aligned (roundUp x a, a) := by
   simp [Aligned, roundUp, Nat.ne_of_gt ha, ha]
@@ -48,7 +53,7 @@ private theorem exactRound (x a : Nat) (ha : 0 < a) (hx : x % a = 0) :
       omega
   rw [roundUp, ite_eq_right (Nat.ne_of_gt ha), q, eq]
 
-private def addPair (acc p : Pair) : Pair :=
+def addPair (acc p : Pair) : Pair :=
   (roundUp acc.1 p.2 + p.1, max acc.2 p.2)
 
 private theorem aligned_seq (ps : List Pair) : Aligned (seqRule ps) := by
@@ -88,7 +93,7 @@ variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : L
   {t u : Ty} {p : Pair} {n : Nat}
 
 /-- The three kinds of nominal row that can give a pair. -/
-private def RowOK (r : TypeRow) : Prop :=
+def RowOK (r : TypeRow) : Prop :=
   match r.layout with
   | .pair s a => Aligned (s,a)
   | .fieldsInSequence => r.parts = .fieldsOwned
@@ -180,10 +185,10 @@ namespace LayoutProof
 variable {inv : Inventory} {id : DeclId} {ts : List Ty} {cs : List CArg} {fs : List FnTy}
   {t u : Ty} {p : Pair} {n : Nat}
 
-private abbrev args (n : Nat) := (List.range n).map Ty.param
+abbrev args (n : Nat) := (List.range n).map Ty.param
 
 /-- The output of a cell given the pairs it actually reads. -/
-private def assemble (c : LayoutCell) (decl : Option Decl) (cs : List CArg)
+def assemble (c : LayoutCell) (decl : Option Decl) (cs : List CArg)
     (ps : List Pair) : Option Pair :=
   match c with
   | .pair s a => some (s,a)
@@ -201,7 +206,7 @@ private def assemble (c : LayoutCell) (decl : Option Decl) (cs : List CArg)
       | _ => block)
   | _ => none
 
-private def node (inv : Inventory) (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy)
+def node (inv : Inventory) (d : DeclId) (ts : List Ty) (cs : List CArg) (fs : List FnTy)
     (f : Ty → Option Pair) : Option Pair :=
   let t := Ty.named d ts cs fs
   ((layoutStepTys inv t).mapM f).bind (assemble (rowOf inv t).layout (inv.find? d) cs)
@@ -291,7 +296,7 @@ private theorem more (h : layoutPair inv n t = some p) {m : Nat} (le : n ≤ m) 
       | _ => exact h
 
 /-- The unique successful result at any depth. -/
-private noncomputable def raw (inv : Inventory) (t : Ty) : Option Pair := by
+noncomputable def raw (inv : Inventory) (t : Ty) : Option Pair := by
   classical
   exact if h : ∃ p, HasLayout inv t p then some h.choose else none
 
@@ -342,7 +347,7 @@ private theorem raw_node :
 Const arguments in a field have already been substituted. Repeating that
 substitution could fold a literal operation that was supplied as an argument.
 -/
-private def fill (σ : List Ty) : Ty → Ty
+def fill (σ : List Ty) : Ty → Ty
   | .named d ts cs fs => .named d (ts.map (fill σ)) cs fs
   | .param i => σ.getD i (.param i)
   | .run b t => .run b (fill σ t)
@@ -393,11 +398,11 @@ private theorem strip_subst (ts us : List Ty) (cs : List CArg) (fs gs : List FnT
   | run b e ih => rw [Ty.subst, strip, Ty.subst, strip, ih]
   | _ => rfl
 
-private def readsFields : LayoutCell → Bool
+def readsFields : LayoutCell → Bool
   | .fieldsInSequence | .tagThenPayloads => true
   | _ => false
 
-private def repeats : LayoutCell → Bool
+def repeats : LayoutCell → Bool
   | .elementsRepeated | .elementsRepeatedThenWord | .elementsRepeatedThenTwoWords => true
   | _ => false
 
@@ -570,9 +575,9 @@ private theorem node_fill (de : Declarations inv) (ar : Arity inv id ts cs fs) (
   rw [← map, mapM_alike (ys := (layoutStepTys inv (.named id (args ts.length) cs fs)).map
     (fill (ts.map (fill σ)))) (by rw [children, List.map_map]; rfl) fun _ _ => raw_alike]
 
-private abbrev R (inv : Inventory) := summaries layoutFollow inv
+abbrev R (inv : Inventory) := summaries layoutFollow inv
 
-private def actuals (inv : Inventory) (n : Nat) (env : List (Option Pair))
+def actuals (inv : Inventory) (n : Nat) (env : List (Option Pair))
     (id : DeclId) (ts : List Ty) (cs : List CArg) (_fs : List FnTy) :=
   (List.range ts.length).map fun j =>
     if ((R inv).get (id,capOf cs)).needs.contains j then
@@ -635,7 +640,7 @@ count we only need which const argument lists are present, never the
 values of their entries.
 -/
 
-private def Short (inv : Inventory) : Nat → Ty → Prop
+def Short (inv : Inventory) : Nat → Ty → Prop
   | 0, _ => False
   | n + 1, t => ∀ u ∈ layoutStepTys inv t, Short inv n u
 
@@ -689,7 +694,7 @@ private theorem short_fill (de : Declarations inv) (app : Applied inv t) (σ : L
       exact ih (child_app de app hu) (short_alike e (h w hw))
     | _ => rw [leaf_steps _ _ (by simp)]; simp
 
-private def shape : Ty → Ty
+def shape : Ty → Ty
   | .named d ts cs _ => .named d (ts.map shape) (List.replicate cs.length (.lit 0)) []
   | .run b t => .run b (shape t)
   | t => t
@@ -743,9 +748,9 @@ private theorem short_shape (de : Declarations inv) (app : Applied inv u)
       exact ih (child_app de app hv) ew (h w hw)
     | _ => rw [leaf_steps _ _ (by simp)]; simp
 
-private abbrev Key := DeclId × Cap
+abbrev Key := DeclId × Cap
 
-private noncomputable def count (inv : Inventory) (n : Nat) (ks : List Key) : Nat := by
+noncomputable def count (inv : Inventory) (n : Nat) (ks : List Key) : Nat := by
   classical
   exact (ks.filter fun k => decide (Short inv n (keyTy inv k))).length
 
@@ -925,7 +930,7 @@ private theorem child_depth (ar : Arity inv id ts cs fs)
     · contradiction
 
 /-- A scope need only supply a parameter reached from the expression. -/
-private def Provides (inv : Inventory) (σ : List Ty) (env : List (Option Pair)) (t : Ty) : Prop :=
+def Provides (inv : Inventory) (σ : List Ty) (env : List (Option Pair)) (t : Ty) : Prop :=
   ∀ j, Reach (layoutStepTys inv) t (.param j) → ∀ q,
     raw inv (σ.getD j (.param j)) = some q → env.getD j none = some q
 

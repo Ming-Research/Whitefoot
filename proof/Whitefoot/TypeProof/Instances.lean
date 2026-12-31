@@ -1,5 +1,7 @@
-import Whitefoot.Modules.Selection
-import Whitefoot.TypeProof.Interface
+module
+
+public import Whitefoot.Modules.Selection
+public import Whitefoot.TypeProof.Interface
 
 /-! # Lemmas for joining piece 13 (#1061)
 
@@ -16,6 +18,9 @@ five parts 13a to 13e that prove them in `Chapter6Statements.lean`; part
   `DecidableEq`'s, lawful by core's instance. `dedup_nodup` shows that
   `dedup` keeps one copy of each element, for any lawful equality.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

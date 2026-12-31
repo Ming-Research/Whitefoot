@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.WaysKept.Bridge
-import Whitefoot.DescribeProof.WaysKept.WindowEnds
-import Whitefoot.DescribeProof.ReferencesSelect.Leads
-import Whitefoot.OwnProofs.FitEdit
-import Whitefoot.OwnProofs.RowHeldFit
+module
+
+public import Whitefoot.DescribeProof.WaysKept.Bridge
+public import Whitefoot.DescribeProof.WaysKept.WindowEnds
+public import Whitefoot.DescribeProof.ReferencesSelect.Leads
+public import Whitefoot.OwnProofs.FitEdit
+public import Whitefoot.OwnProofs.RowHeldFit
 
 /-!
 # The containers below a typed value (#2136)
@@ -15,6 +17,9 @@ values of one storage with the same start select the same slot for an offset tha
 still holds a value (`container_stands`): a window by its shape, and an array,
 which holds as many elements as it has slots, since none of its words changes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 
