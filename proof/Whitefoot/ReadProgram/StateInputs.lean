@@ -176,7 +176,16 @@ def expressionType (prm : RowParams) (declared : String → Option MT) (src : So
         | .owned t => some (.ref (RefKind.ofReferent t))
         | t => some t
   | [.node "atom" [.node "place" pk]] =>
-    ((bt.atom pos (.node "atom" [.node "place" pk])).map modeOf).orElse fun _ => placeType bt f.body pos (.node "place" pk)
+    let p := Tree.node "place" pk
+    let read := ((bt.atom pos (.node "atom" [p])).map modeOf).orElse fun _ => placeType bt f.body pos p
+    -- A synthetic read of a segment types the slots in storage. The
+    -- borrow expression above retains the source reference kind.
+    match descriptorBorrow? (prm.storage src) p, read with
+    | some d, some (.owned (.run false el)) =>
+      match d.selector with
+      | .page _ => read
+      | _ => some (.owned el)
+    | _, _ => read
   | [.node "atom" ak] => (bt.atom pos (.node "atom" ak)).map modeOf
   | [.node "call" ck] =>
     match resolveCall prm src (.node "call" ck) with
