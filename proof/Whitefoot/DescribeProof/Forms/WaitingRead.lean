@@ -22,6 +22,20 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {original inputs : SValuation → Prop} {callers : List (Frame SourcePt)}
   {o : ObjId} {hd : Atomic} {next : SourcePt}
 
+private theorem valid_after_handle {σ : StateSetting} {act : ActId}
+    {before after : State σ} {a b : ArrivalAt σ} {events : List RowEvent} {p : Place}
+    (quiet : ∀ e ∈ events, e.IsRead)
+    (left : ValidOn m s act [] (events ++ [.access {kind := .read, place := p} none]) before a after b)
+    (valid : ValidAs m s act [] before a) : ValidAs m s act [] after b := by
+  have reads : ∀ e ∈ events ++ [RowEvent.access {kind := .read, place := p} none], e.IsRead := by
+    intro e he
+    rcases List.mem_append.mp he with h | h
+    · exact quiet e h
+    · rw [List.mem_singleton.mp h]
+      rfl
+  exact (validAs_reads (acc := []) reads).mp (left.2 valid)
+
+set_option maxHeartbeats 1000000 in
 /-- The acts that read the handles still to come are taken one handle after
 another, each from an arrival with the machine's store. -/
 private theorem reads_taken (h : DescribePremises w permits src env start received)
@@ -35,11 +49,13 @@ private theorem reads_taken (h : DescribePremises w permits src env start receiv
       Walks (Q := SourcePt) st.reach m.store
         (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
           (tree.stmt.tokens.length * 4 + 8) z.2) (.gives m.store events place) ∧
-        m.store.placeExists place.place = true ∧ m.store.get? place.place = some (.owned (.handle i)))
+        st.reach.redirect = [] ∧
+        ({kind := .read, place := place.place} : Access).defined m.store st.reach.holding = true ∧ m.store.get? place.place = some (.owned (.handle i)))
     {tag : Nat → String → String} (ts : List (String × Tree)) (n : Nat)
     {walks done : List (Act (R.setting src))} {a : ArrivalAt (R.setting src)} {held : SValuation → Prop}
     (inside : ∀ z ∈ ts, z ∈ atomicTargets tree.stmt)
-    (read : handleReads (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    {inner : List (String × String)}
+    (read : handleReads inner (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
       (tree.stmt.tokens.length * 4 + 8) tag ((ts.map (·.2)).zipIdx n) = some walks)
     (along : Along R src m prior s f state inputs done a held) (store : a.store = m.store)
     (valid : ValidAs m s f.readAct [] (state.applyAll done) a) (edge : OnEdge R src f state (done ++ walks)) :
@@ -52,48 +68,35 @@ private theorem reads_taken (h : DescribePremises w permits src env start receiv
     rw [List.append_nil]
     exact ⟨a, held, along, store, valid⟩
   | cons z ts ih =>
-    have read : handleReads (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    have read : handleReads inner (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
       (tree.stmt.tokens.length * 4 + 8) tag ((z.2, n) :: (ts.map (·.2)).zipIdx (n + 1)) = some walks := read
     rw [handleReads] at read
     obtain ⟨⟨acts, q⟩, gives, read⟩ := Option.bind_eq_some_iff.1 read
     dsimp only at read
     split at read
-    · rename_i r root direct
+    · obtain ⟨act, reading, read⟩ := Option.bind_eq_some_iff.1 read
       obtain ⟨tail, rest, eq⟩ := Option.bind_eq_some_iff.1 read
       obtain rfl := Option.some.inj eq
-      have split : done ++ (acts ++ .read (tag n "handle") r q.path :: tail) =
-          done ++ (acts ++ [.read (tag n "handle") r q.path]) ++ tail := by simp
+      have split : done ++ (acts ++ act :: tail) =
+          done ++ (acts ++ [act]) ++ tail := by simp
       rw [split] at edge ⊢
-      obtain ⟨after, transfer⟩ := edge.before
-      have all := H.formed _ transfer
-      rw [actsFormed_append, Bool.and_eq_true, actsFormed_append, Bool.and_eq_true, actsFormed_append,
-        Bool.and_eq_true] at all
-      obtain ⟨⟨formedDone, formedActs, one⟩, _⟩ := all
-      simp only [State.actsFormed, Bool.and_true] at one
-      have initial := wellFormed_iff.1 H.wellFormed
-      have well0 := RootTypes.applyAll_wf h.laws initial formedDone
-      have well1 := RootTypes.applyAll_wf h.laws well0 formedActs
-      have known := states_referents h.laws (acceptedCodeFormed R src h.accepts h.reads)
-        (Formed.accepted_wellFormed R src h.accepts h.reads h.laws) _ _ H.state
-      have known1 := FormalsNamed.acts h.laws well0 formedActs (FormalsNamed.acts h.laws initial formedDone known)
       have mem := inside z List.mem_cons_self
       obtain ⟨sighted, place_⟩ := KnownReferents.handle_seen h.reads H.mem H.stands kind (List.mem_map_of_mem mem)
-      obtain ⟨i, events, place, quiet, walk, exists_, handle⟩ := each z mem
-      obtain ⟨b, out, reached, store', left⟩ := handle_taken expressions h.laws live found idle mode frames H.fn_
-        (tree := tree.stmt) (rd := actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-        (fuel := tree.stmt.tokens.length * 4 + 8) (by rw [rowReads, H.stands]; exact List.mem_cons_self)
-        (x := z.1) mem (.inl (sighted.place place_)) gives root direct along store valid.validWith edge.before
-        well1.wellFormed known1 one walk exists_ handle
-      refine ih (n + 1) (fun t there => inside t (List.mem_cons_of_mem _ there)) rest reached store' ?_ edge
-      have same := (validAs_reads (acc := []) quiet).mp (left.2 valid)
-      simp only [Act.formedIn, Bool.and_eq_true] at one
-      have still := (readPlace_wf h.laws well1 (root := r) (fresh_name one.1.1)
-        (subscripts_has (capturePath_subscripts one.1.2))).quiet
-      intro x there
-      apply same x
-      rw [← still.roots]
-      rw [State.applyAll_append, State.applyAll_append] at there
-      exact there
+      obtain ⟨i, events, place, quiet, walk, plain, defined, got⟩ := each z mem
+      have full := lookup_walk (i := i) walk (by rw [plain]; exact defined) (by rw [plain]; exact got)
+      rw [← store] at full
+      obtain ⟨b, out, taken, same, left⟩ := expressions.handleValue s f st found fn H.fn_ tree.stmt
+        (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+        (tree.stmt.tokens.length * 4 + 8) (by rw [rowReads, H.stands]; exact List.mem_cons_self) rfl
+        z.2 place_ (sighted.place place_) _ _ _ gives _ reading _ _ _ []
+        (along.inRow valid.validWith edge.before)
+        (.inr ⟨rfl, live, idle, callers, o, hd, seen, next, z.1, mode, frames, mem⟩) _ _ _ full
+      have rootless := Formed.rootless_append (Formed.place_rootless gives)
+        (Formed.rootless_cons (Formed.reading_rootless _ _ _ reading) Formed.rootless_nil)
+      refine ih (n + 1) (fun t there => inside t (List.mem_cons_of_mem _ there)) rest
+        (along.step taken (places_stay taken rootless)) (same.trans store) ?_ edge
+      rw [State.applyAll_append]
+      exact valid_after_handle quiet left valid
     · cases read
 
 /-- The reads of all the handles. -/
@@ -108,9 +111,11 @@ theorem waiting_read (h : DescribePremises w permits src env start received)
       Walks (Q := SourcePt) st.reach m.store
         (withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos)
           (tree.stmt.tokens.length * 4 + 8) z.2) (.gives m.store events place) ∧
-        m.store.placeExists place.place = true ∧ m.store.get? place.place = some (.owned (.handle i)))
+        st.reach.redirect = [] ∧
+        ({kind := .read, place := place.place} : Access).defined m.store st.reach.holding = true ∧ m.store.get? place.place = some (.owned (.handle i)))
     {tag : Nat → String → String} {walks : List (Act (R.setting src))}
-    (read : handleReads (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
+    {inner : List (String × String)}
+    (read : handleReads inner (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
       (tree.stmt.tokens.length * 4 + 8) tag ((atomicTargets tree.stmt).map (·.2)).zipIdx = some walks)
     (along : Along R src m prior s f state inputs [] (R.reading src m prior s f) inputs)
     (edge : OnEdge R src f state walks) :

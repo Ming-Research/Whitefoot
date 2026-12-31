@@ -126,7 +126,7 @@ end PlacesRemain
 writes it. A cut of the row through the binding suffices. -/
 inductive BoundBorrow (s : Store) (p : Place) (keys : List Place) : Prop where
   | atWrite {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
-      (last : EndShaped d) (x : RowAccess d.toRowRun) (name : String)
+      (last : EndShaped d.toInput) (x : RowAccess d.toRowRun) (name : String)
       (before : x.before = s) (bound : name ∈ d.node.evs.flatMap Ev.boundRefs)
       (record : .refBind (.binding d.f.act name) [p] (Held.ref p keys).support ∈ x.added)
 

@@ -155,15 +155,21 @@ _check-runtime:
 STATIC_STAGES := repository-invariants test-fast-state test-change-scope spec-archives spec-form reference-table readme-translation spec-prose-integrity guidance source-size design-lint safety-claims
 .PHONY: _check-static
 static _check-static:
-	@failed=; \
+	@failed=; pending=; parallel=$${WHITEFOOT_PARALLEL_STATIC:-}; unset WHITEFOOT_PARALLEL_STATIC; \
+	run_stage() { \
+		label=$$1; shift; \
+		if [ "$$parallel" = 1 ]; then \
+			"$$@" & pending="$$pending $$!:$$label"; \
+		else "$$@" || failed="$$failed $$label"; fi; \
+	}; \
 	$(SELECT_REVIEW_BASE_SH) || base=; \
 	for stage in $(STATIC_STAGES) $(if $(filter _check-static,$@),conformance performance-instrument); do \
-		$(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" REVIEW_BASE="$$base" STATIC_BASE_SELECTED=1 \
-			|| failed="$$failed $$stage"; \
+		run_stage "$$stage" $(CHECK_RUN) "$$stage" $(MAKE) --no-print-directory "$$stage" REVIEW_BASE="$$base" STATIC_BASE_SELECTED=1; \
 	done; \
 	if [ "$@" = _check-static ]; then \
-		$(MAKE) -C compiler lint || failed="$$failed compiler/lint"; \
+		run_stage compiler/lint $(MAKE) -C compiler lint; \
 	fi; \
+	for job in $$pending; do wait "$${job%%:*}" || failed="$$failed $${job#*:}"; done; \
 	if [ -n "$$failed" ]; then echo "Failed stages:$$failed" >&2; exit 1; fi
 
 # The checks that compare the branch with main read one base: the merge base of
@@ -199,7 +205,7 @@ DESIGN_BASE_SH = base='$(DESIGN_REVIEW_BASE)'; \
 # the design tree is recorded by its decisions and by git history, and no
 # build or check reads `archive/`.
 design-lint:
-	@$(PY) -m unittest discover -s design/skill -p 'test_lint.py'
+	@$(call self_test,$(PY) -m unittest discover -s design/skill -p test_lint.py)
 
 design-log-archived:
 	@if [ -e design/log.md ]; then \
@@ -211,49 +217,65 @@ design-ready: design-log-archived
 	@$(DESIGN_BASE_SH); \
 	sh .github/check-spec-archives.sh --require-approval "$$base"
 
-# The tools and measurement cache tests use isolated temporary state.
-# Run them alongside the file checks in three independent recipes. The recipes
-# are balanced by wall time: the longest is the one with test-proof-check.sh.
-# The recursive make propagates a failure from any recipe.
-.PHONY: _repository-tools _repository-files _repository-cache
+# Each recipe has its own temporary state. Start the long tests first.
+# Keep the inventory together so the direct and hosted checks agree.
+INVARIANTS := proof locks junit checks cache files workflows scope tools
+# Hosted runs leave DIRECT_OMIT empty. In a direct run direct-static.sh
+# names only script self-tests. The checks of repository data still run.
+self_test = $(if $(filter $(DIRECT_OMIT),$(notdir $(filter %.sh %.py %.pl,$(1)))),:,$(1))
+INVARIANT_TARGETS := $(addprefix _repository-,$(INVARIANTS))
+.PHONY: $(INVARIANT_TARGETS)
 repository-invariants:
-	@$(MAKE) --no-print-directory -j3 _repository-tools _repository-files _repository-cache
+	@$(MAKE) --no-print-directory -k -j$(if $(filter 1,$(WHITEFOOT_PARALLEL_INVARIANTS)),9,3) $(INVARIANT_TARGETS)
 
-_repository-tools:
-	@sh .github/host-toolchain.sh --self-test
-	@bash .github/test-proof-check.sh
+_repository-proof:
+	@$(call self_test,bash .github/test-proof-check.sh)
+
+_repository-checks:
+	@$(call self_test,sh .github/test-run-check.sh)
 
 _repository-cache:
-	@sh .github/test-run-check.sh
-	@bash .github/test-measure-build-cache.sh
-	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi
+	@$(call self_test,bash .github/test-measure-build-cache.sh)
 
-_repository-files:
-	@$(PY) .github/check-research-inputs.py --self-test
+_repository-locks:
+	@if [ "$$(uname -s)" = Linux ]; then $(call self_test,$(PY) .github/test-measure-lock.py); fi
+
+_repository-junit:
+	@$(call self_test,$(PY) .github/junit.py --self-test)
+
+_repository-tools:
+	@$(call self_test,sh .github/host-toolchain.sh --self-test)
+	@$(call self_test,$(PY) .github/check-research-inputs.py --self-test)
 	@$(PY) .github/check-research-inputs.py
-	@$(PY) .github/check-measure-declaration.py --self-test
+	@$(call self_test,$(PY) .github/check-measure-declaration.py --self-test)
 	@$(PY) .github/check-measure-declaration.py
-	@bash .github/test-measurement-details.sh
-	@$(PY) .github/measure-firn.py --self-test
-	@$(PY) .github/recompute-time-budgets.py --self-test
-	@perl .github/shard-tests.pl --self-test
-	@sh .github/test-gate-matrix.sh
-	@sh .github/test-static.sh
+	@$(call self_test,bash .github/test-measurement-details.sh)
+
+_repository-workflows:
+	@$(call self_test,$(PY) .github/measure-firn.py --self-test)
+	@$(call self_test,$(PY) .github/recompute-time-budgets.py --self-test)
+	@$(call self_test,perl .github/shard-tests.pl --self-test)
+	@$(call self_test,sh .github/test-gate-matrix.sh)
+	@$(call self_test,sh .github/test-static.sh)
+	@$(call self_test,$(PY) .github/test-direct-check.py)
 	@# The self-tests build their own fixture repositories, so they must not read
 	@# the batch an engine check names in WHITEFOOT_LOT_MANIFEST; a value that no
 	@# fixture satisfies makes a self-test that reads it fail.
-	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/merge-base.sh --self-test
-	@WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/test-merge-base.sh
-	@sh .github/test-gate-scope.sh
-	@sh .github/test-completion-scratch.sh
-	@sh .github/test-gate-both-platforms.sh
-	@sh .github/test-compiler-release-retention.sh
-	@bash .github/test-check-runtime-frames.sh
-	@$(PY) .github/toolchain/corpus-windows.py --self-test
-	@$(PY) .github/junit.py --self-test
-	@perl .github/check-english.pl --self-test
+	@$(call self_test,WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/merge-base.sh --self-test)
+	@$(call self_test,WHITEFOOT_LOT_MANIFEST=not-a-batch sh .github/test-merge-base.sh)
+
+_repository-scope:
+	@$(call self_test,sh .github/test-gate-scope.sh)
+	@$(call self_test,sh .github/test-completion-scratch.sh)
+	@$(call self_test,sh .github/test-gate-both-platforms.sh)
+	@$(call self_test,sh .github/test-compiler-release-retention.sh)
+	@$(call self_test,bash .github/test-check-runtime-frames.sh)
+	@$(call self_test,$(PY) .github/toolchain/corpus-windows.py --self-test)
+
+_repository-files:
+	@$(call self_test,perl .github/check-english.pl --self-test)
 	@perl .github/check-english.pl
-	@perl .github/check-manual-size.pl --self-test
+	@$(call self_test,perl .github/check-manual-size.pl --self-test)
 	@perl .github/check-manual-size.pl
 	@test -s AGENTS.md || { echo "AGENTS.md missing" >&2; exit 1; }
 	@mac_home="$$(printf '/%s/' Users)"; \
@@ -288,15 +310,15 @@ _repository-files:
 # Check the input times for hosted builds and the per-work builds on the
 # local machine. This stage has its own time budget.
 test-fast-state:
-	@$(PY) .github/actions/fast-cache/test_input_times.py
-	@bash .github/test-fast-state.sh
+	@$(call self_test,$(PY) .github/actions/fast-cache/test_input_times.py)
+	@$(call self_test,bash .github/test-fast-state.sh)
 
 # The test of .github/change-scope.sh, which decides whether sanitizers.yml
 # and io-hosts.yml check a change, and of its table against what their jobs
 # read. It is a stage of its own, so that its time is budgeted apart from
 # repository-invariants'.
 test-change-scope:
-	@sh .github/test-change-scope.sh
+	@$(call self_test,sh .github/test-change-scope.sh)
 
 # The specification names no version: its version is derived from the change
 # log, an amendment adds an entry there and no archive, and released archives
@@ -304,15 +326,15 @@ test-change-scope:
 # what a merge would change in main; a branch behind main is not charged with
 # main's newer archives or entries.
 spec-archives:
-	@sh .github/spec-version.sh --self-test
-	@sh .github/check-spec-archives.sh --self-test
+	@$(call self_test,sh .github/spec-version.sh --self-test)
+	@$(call self_test,sh .github/check-spec-archives.sh --self-test)
 	@$(REVIEW_BASE_SH); \
 	sh .github/check-spec-archives.sh "$$base"
 
 # Check the rule form, grammar and tables, host records, and that a case
 # only rejects by a rule that can reject.
 spec-form:
-	@$(PY) .github/check-spec-form.py --self-test
+	@$(call self_test,$(PY) .github/check-spec-form.py --self-test)
 	@$(PY) .github/check-spec-form.py
 
 # tests/conformance/reference-table.jsonl says which case covers each way an
@@ -320,21 +342,21 @@ spec-form:
 # to the specification and the manifest, and names what is missing.
 # The first command is the checker's own tests.
 reference-table:
-	@$(PY) .github/check-reference-table.py --self-test
+	@$(call self_test,$(PY) .github/check-reference-table.py --self-test)
 	@$(PY) .github/check-reference-table.py
 
 # README.zh-CN.md translates README.md, so a merge that changes one of them
 # changes both (AGENTS.md). Like spec-archives, the script compares with the
 # review base.
 readme-translation:
-	@sh .github/check-readme-translation.sh --self-test
+	@$(call self_test,sh .github/check-readme-translation.sh --self-test)
 	@$(REVIEW_BASE_SH); \
 	sh .github/check-readme-translation.sh "$$base"
 
 # Cited review items and entry-document paths resolve; this reads references
 # only, never the guidance's meaning.
 guidance:
-	@$(PY) .github/check-guidance.py --self-test
+	@$(call self_test,$(PY) .github/check-guidance.py --self-test)
 	@$(PY) .github/check-guidance.py
 
 # docs/safety-claims.md names, per safety claim, specification rules and
@@ -343,7 +365,7 @@ guidance:
 # make target the page names no longer matches; it runs no compiler. The first
 # command is the checker's own tests.
 safety-claims:
-	@$(PY) .github/check-safety-claims.py --self-test
+	@$(call self_test,$(PY) .github/check-safety-claims.py --self-test)
 	@$(PY) .github/check-safety-claims.py
 
 # A Rust source under compiler/src/ over the limit is listed in
@@ -384,16 +406,14 @@ source-size:
 			echo "$$where: $$1 has $$lines lines, no longer over $(SOURCE_LINE_LIMIT); remove its line and update board item $$2" >&2; status=1; \
 		fi; \
 	done < "$$list"; \
-	for file in $$sources; do \
-		checked=$$((checked + 1)); \
-		lines="$$(wc -l < "$$file" | tr -d ' ')"; \
-		if test "$$lines" -gt $(SOURCE_LINE_LIMIT); then \
-			case "$$listed" in *" $$file "*) ;; *) \
-				echo "source size: $$file has $$lines lines, over $(SOURCE_LINE_LIMIT); split it along its responsibilities, or list it in $$list with the key of the status board item that records the split you would make" >&2; \
-				status=1 ;; \
-			esac; \
-		fi; \
-	done; \
+	perl -e 'my ($$limit, $$listed) = splice @ARGV, 0, 2; my $$bad = 0;' \
+		-e 'for my $$file (@ARGV) {' \
+		-e '	open my $$fh, "<", $$file or die "$$file: $$!"; local $$/;' \
+		-e '	my $$text = <$$fh> // ""; my $$lines = $$text =~ tr/\n//;' \
+		-e '	next if $$lines <= $$limit || index($$listed, " $$file ") >= 0;' \
+		-e '	warn "source size: $$file has $$lines lines, over $$limit; split it or list it in $(SOURCE_SIZE_LIST) with the status board key\n"; $$bad = 1;' \
+		-e '} exit $$bad' $(SOURCE_LINE_LIMIT) "$$listed" $$sources || status=1; \
+	set -- $$sources; checked=$$#; \
 	test "$$status" -ne 0 || echo "source size: $$checked compiler sources checked; every one over $(SOURCE_LINE_LIMIT) lines is listed in $$list"; \
 	exit $$status
 
@@ -426,7 +446,7 @@ spec-prose-integrity:
 	echo "spec prose integrity: live prose quotes no specification digest and names no version as the active authority"
 
 conformance:
-	cd tests/conformance && $(PY) test_runner.py
+	$(call self_test,cd tests/conformance && $(PY) test_runner.py)
 	$(PY) tests/conformance/runner.py coverage
 
 compiler:
@@ -435,7 +455,7 @@ compiler:
 # Test the separate paired runner's result integrity with synthetic data only.
 # No compiler, native image or timing campaign is part of this gate stage.
 performance-instrument:
-	@sh tests/performance/test-verdict.sh
+	@$(call self_test,sh tests/performance/test-verdict.sh)
 
 # Reproduce the self-tests of completed research instruments when revisiting
 # their dated results. This is deliberately outside the active compiler gate.

@@ -245,7 +245,7 @@ theorem Progress.link (h : Progress D idx base start n) (x : CellPart) (hx : D.l
   exact ⟨_, first, tail⟩
 
 /-- The boundaries and the uses are supplied by the join comparison. -/
-theorem segment_value [Code C P] {c : C} {env : Env} {T : Place → Owned → Prop}
+theorem segment_value [Code C P] {c : C} {env : Env} {T : CellDomain}
     {m a u next : Machine P} {s : StrandId} {st t : Strand P} {b : MemberSite P} {ids : List StrandId}
     (segments : JoinSegments c env T m s st b ids a u) (joined : JoinReduced c env T m s st b ids next t)
     (x : CellPart) (used : b.Uses c env x)

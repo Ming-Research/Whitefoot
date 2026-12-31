@@ -81,7 +81,7 @@ theorem Outside.select {P : Type} {r : StrandReach} {xs : List (Place × Held)}
 
 end Varied
 
-theorem MemberSite.CopyStarts.put {P : Type} {b : MemberSite P} {T : Place → Owned → Prop}
+theorem MemberSite.CopyStarts.put {P : Type} {b : MemberSite P} {T : CellDomain}
     {y : StrandId} {s : Store} (start : b.CopyStarts T y s) {x : CellPart} (part : x.In b.cells)
     (w : Owned) : ∃ t, s.put (x.copy (y, 0)) (some (.owned w)) = some t := by
   rcases (start.2 x part).2.2 with whole | ⟨exists_, payload⟩
