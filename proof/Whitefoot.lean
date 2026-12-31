@@ -24,6 +24,9 @@ public import Whitefoot.ReadProgram.SlotReading
 public import Whitefoot.ReadProgram.OperationSpellings
 public import Whitefoot.ReadProgram.DescriptorCells
 public import Whitefoot.ChapterSettingProof.OwnSteps
+public import Whitefoot.ChapterSettingProof.Occupied
+public import Whitefoot.ChapterSettingProof.Equality
+public import Whitefoot.ChapterSettingProof.Presence
 public import Whitefoot.DescribeProof.Expressions.DescriptorActs
 public import Whitefoot.DescribeProof.Expressions.DescriptorCase
 public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
@@ -1927,7 +1930,15 @@ public import Whitefoot.SiteLaunches
 public import Whitefoot.LaunchFrames
 public import Whitefoot.LaunchRows
 public import Whitefoot.LaunchAnswers
+public import Whitefoot.LaunchHistory
+public import Whitefoot.LaunchTargets
+public import Whitefoot.LaunchKeys
+public import Whitefoot.LaunchFormations
 public import Whitefoot.LaunchPrefix
+public import Whitefoot.LaunchCertificate
+public import Whitefoot.LaunchQuotients
+public import Whitefoot.LaunchObservations
+public import Whitefoot.LaunchAccessKeys
 public import Whitefoot.SafetyPremises
 public import Whitefoot.SafetyPremises.Common
 public import Whitefoot.SafetyPremises.Ownership
@@ -1954,6 +1965,7 @@ public import Whitefoot.SafetyProof.ArgumentWindows
 public import Whitefoot.SafetyProof.SelectedMoments
 public import Whitefoot.SafetyProof.SelectedPrefix
 public import Whitefoot.SafetyProof.SelectedLanding
+public import Whitefoot.SafetyProof.LaunchCalls
 public import Whitefoot.SafetyProof.MemberOwnership
 public import Whitefoot.SafetyProof.MemberEntry
 public import Whitefoot.SafetyProof.MemberJudgments
@@ -3188,6 +3200,8 @@ public import Whitefoot.ChapterSettingProof.Layout
 public import Whitefoot.ChapterSettingProof.Values
 public import Whitefoot.HostMeetsFit
 public import Whitefoot.ChapterSettingProof.Windows
+public import Whitefoot.ChapterSettingProof.Bounds
+public import Whitefoot.ChapterSettingProof.Measures
 public import Whitefoot.ChapterSettingProof.RangeWords
 public import Whitefoot.ChapterSettingProof.CountWords
 public import Whitefoot.ChapterSettingProof.Inside

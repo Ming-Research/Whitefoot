@@ -48,13 +48,13 @@ theorem Before.atLaunch (past : Before c env (AtLaunch c env J r) m)
 
 /-- The concrete source reading compares the two members with their own
 offsets. The launch can be about to take permission. -/
-theorem sourceLaunch {Ty K : Type} [DecidableEq Ty] [TypeSys Ty] [ContractReads K]
+theorem sourceLaunch {history : Machine SourcePt → Ledger} {Ty K : Type} [DecidableEq Ty] [TypeSys Ty] [ContractReads K]
     {prog : Prog Ty K} {real : Realization Ty SourcePt} {ms : Nat → Machine SourcePt} {n : Nat}
     (none : NoneTaken (ms n))
-    (inputs : ∀ f, LaunchingAt c env (ms n) f → LaunchFrame.Inputs c env prog real ms n f)
-    (words : ∀ f, LaunchingAt c env (ms n) f → WritesSpareWordsAt (siteReading c env) (ms n) f) :
-    AtLaunch c env c.code.judges (siteReading c env) (ms n) :=
-  atLaunch_of (siteCode_separatesAsOwn7 c env) fun f h =>
+    (inputs : ∀ f, LaunchingAt c env (ms n) f → LaunchFrame.Inputs c env prog real ms n f history)
+    (words : ∀ f, LaunchingAt c env (ms n) f → WritesSpareWordsAt (siteReading c env history) (ms n) f) :
+    AtLaunch c env c.code.judges (siteReading c env history) (ms n) :=
+  atLaunch_of (siteCode_separatesAsOwn7 c env history) fun f h =>
     ⟨LaunchFrame.facts none h (inputs f h), siteCode_widenedApartAt ((inputs f h).parametersAt none h), words f h⟩
 
 /-- Independent source conditions. No field assumes order, the count or
