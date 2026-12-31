@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.Constructions
+public import Whitefoot.DescribeProof.Expressions.WholeEdge
 public import Whitefoot.DescribeProof.Forms.Simple
 
 /-!
