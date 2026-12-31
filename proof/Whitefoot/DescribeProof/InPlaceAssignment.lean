@@ -134,18 +134,18 @@ theorem resumed_walk {fn : SourceFn} {k : Nat} {target : Option Arrival}
     {e : SymEdge (R.setting src)} {c actual : SymCall (R.setting src)}
     (mem : e ∈ mkEdge fn f.point [] k target before (some c) [])
     (called : e.call = some actual)
-    (went : WentBy R src m prior s f st inputs (some a) r
+    (went : WentCut R src m prior s f st inputs (some a) r
       (mkEdge fn f.point [] k target c.after none []) c.after [] [] t events ctl) :
     ∃ (d : SymEdge (R.setting src)) (roots : List String), ∃ aside b out,
       d.dst = e.dst ∧ d.passed = e.passed ∧
       actual.after = c.after ++ roots.map Act.leave ∧
       GoingFrom R src m prior s f st inputs (some a) r d t events ctl c.after [] [] roots aside b out := by
   obtain ⟨gone, shape, d, _, dst, passed, acts, unique⟩ := resumed_edge mem
-  obtain ⟨other, member, _, _, _, own, roots, aside, b, out, empty, going⟩ := went
+  obtain ⟨b, out, other, member, _, _, _, own, roots, aside, empty, ends, going⟩ := went
   obtain rfl := unique other member
   obtain rfl := empty rfl
   cases Option.some.inj (called.symm.trans shape)
-  exact ⟨_, roots, aside, b, out, dst, passed, acts.symm.trans going.acts, going⟩
+  exact ⟨_, roots, aside, b, out, dst, passed, acts.symm.trans ends, going⟩
 
 /-- From the call result through a binding or assignment, the arrival
 keeps the entry, root placements, joins and constants. The written
@@ -268,7 +268,7 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
     intro d vs along x
     exact ((FormsProof.acts_keep h.laws along.taken wf formed admits).2.2 x
       (FormsProof.unplaced rootless x)).trans (congrFun at_.place x)
-  let post := WentBy R src m prior s f S out (some b) strand.reach
+  let post := WentCut R src m prior s f S out (some b) strand.reach
     (mkEdge fn f.point [] 0 (followingWith fn.body f.point.pos) after none []) after [] []
   have went : post store events ctl := by
     refine (after_assignment (Post := post) h free reach here at_ edgeFrom rfl typed kind target expr decl built writes

@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.InPlaceExit
 public import Whitefoot.DescribeProof.InPlaceBinding
+public import Whitefoot.DescribeProof.Forms.Returning.Direct
 
 /-!
 # The edge selected by a returned operation (#2192)
@@ -13,37 +14,6 @@ Only a release adds consumption acts before the scope ends.
 
 @[expose] public section
 
-
-namespace Kernel.FormsProof
-
--- Shared with the return rows of #2124 (Values and Direct).
-abbrev returnedSlot (act : ActId) (pos : SPos) (i : Nat) : Place := Place.binding act (hiddenName s!"ret{i}" pos)
-
-/-- What a return's row does once it has the values `hs`. -/
-def returningRow (prm : RowParams) (src : Source) (fn : SourceFn) (pt : SourcePt) (act : ActId) (s : Tree)
-    (hs : List Held) : Row SourcePt :=
-  if hs.length != ((List.range fn.results.length).map (returnedSlot act pt.pos)).length then
-    .outside "a return of another number of values than its function declares"
-  else routeReturn fn.body pt.pos
-    (fun ph => writeAll (((List.range fn.results.length).map (returnedSlot act pt.pos)).zip hs)
-      ((if pt.phase == 1 then
-          edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase (takenNames prm src pt.fn s pt.pos)
-        else edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase []) (some ((pt.pos, ph), []))))
-    (fun ph => writeAll (((List.range fn.results.length).map (returnedSlot act pt.pos)).zip hs)
-      (.finish (.goto { pt with phase := ph })))
-    (if (prm.release pt act (returnScope posInfo fn s pt.pos pt.phase
-        (takenAt prm src pt.fn fn.body s pt.pos pt.phase))).isEmpty then
-      match ownedAll hs with
-      | some vs => .finish (.ret vs)
-      | none => .outside whyReturnRef
-    else
-      writeAll (((List.range fn.results.length).map (returnedSlot act pt.pos)).zip hs)
-        (.finish (.scopeExit (returnScope posInfo fn s pt.pos pt.phase
-            (takenAt prm src pt.fn fn.body s pt.pos pt.phase))
-          (prm.release pt act (returnScope posInfo fn s pt.pos pt.phase
-            (takenAt prm src pt.fn fn.body s pt.pos pt.phase))) { pt with phase := 4 })))
-
-end Kernel.FormsProof
 
 namespace Kernel.DescribeProof.InPlaceCalls
 
@@ -198,7 +168,7 @@ theorem immediate_of_finish (each : ReleasesEach prm) (named : pt.fn = fn.name) 
     intro bad
     apply cannot
     intro v
-    unfold returningRow routeReturn
+    unfold returningRow
     split
     · exact .outside _
     next count =>
@@ -228,7 +198,7 @@ theorem immediate_of_finish (each : ReleasesEach prm) (named : pt.fn = fn.name) 
     rw [named, phase] at none_
     simp only [leavesVia, routeReturn, phase, atomic, starts, none_, Bool.false_eq_true, ↓reduceIte]
   · intro r
-    unfold returningRow routeReturn
+    unfold returningRow
     dsimp only [List.length]
     unfold gone at empty
     rw [ite_eq_right count, ite_eq_right atomic, ite_eq_right starts, ite_eq_left empty]
