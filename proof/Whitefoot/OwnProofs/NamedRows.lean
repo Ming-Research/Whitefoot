@@ -106,6 +106,9 @@ on the source stack, read at the image of the inspected physical root. -/
 inductive Operand (c : Ctx T) (v : Valuation) (entry now : Store) (types : Root → Option T)
     (g : Root → Root) (locate : String → ActId) (base : ActId) (es : List RowEvent)
     (a : Access) (sa : SAccess T) : Prop
+  | preparation (x : String) (operand : sa.place = none) (subject : sa.subject = some (.preparation x))
+    (decl : c.body.isRef x = true) (atRoot : a.place = Place.binding (locate x) x)
+    (selection : ((now.root? (.binding (locate x) x)).all fun h => h.sel?.isSome) = true)
   | whole (operand : sa.place = none) (subject : sa.subject = none)
   | written (p : RPlace T) (z : Sel)
     (operand : sa.place = some p)
@@ -155,6 +158,16 @@ theorem atAttempt {g ok D C R entry r u} (pair : NamedRows g ok D C R entry d.en
   · rw [destinations]
     exact matched pair.seen cut.seen pair.names pair.inj eq d.c.tc d.v dests a sa kind mark dest hit
   · cases operand viewed cut.seen store with
+    | preparation x op sub decl atRoot selection =>
+      have roots := cut.seen.root (.binding (locate x) x)
+      rw [eq] at roots
+      simp only [accessHeld, op, sub, Option.all_some, decl, Access.renamed, atRoot,
+        Place.renamed, Place.binding, eq, roots, beq_self_eq_true, Bool.true_and]
+      cases got : now.root? (.binding (locate x) x) with
+      | none => rfl
+      | some h =>
+        rw [got] at selection
+        cases h <;> exact selection
     | whole p sub => simp [accessHeld, p, sub]
     | written p z op picked mem ty read =>
       exact MemberSelections.written pair.seen cut.seen pair.names pair.inj eq _ _ _ _ _ _ p z op picked mem ty read

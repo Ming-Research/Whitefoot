@@ -334,11 +334,18 @@ instance : PointReading SourcePt where
   statement pt := if pt.callAct?.isSome then
       { pt with phase := if pt.phase == discardPhase then discardPhase else 0, caller := none }
     else { pt with phase := pt.sourcePhase, caller := none }
+  saved pt := match pt.caller with
+    | some (.launch none refs _) => some refs
+    | _ => none
   plain pt := pt.callAct?.isNone && pt.inside.isNone
   plain_act pt a plain := by
     obtain ⟨call, inside⟩ := Bool.and_eq_true_iff.mp plain
     rw [Option.isNone_iff_eq_none.mp call, Option.isNone_iff_eq_none.mp inside]
     rfl
+
+/-- A point of the source saves no references. -/
+theorem SourcePt.saved_plain {pt : SourcePt} (h : pt.caller = none) : PointReading.saved pt = none := by
+  simp only [PointReading.saved, h]
 
 /-- A point that is no member's is read in its frame's own activation, as
 itself. -/
@@ -3095,5 +3102,31 @@ structure SourceCodeK where
 instance : Code SourceCodeK SourcePt where
   entry c := c.source.entryPt
   rowAt c pt act := sourceRowOf c.params c.source posInfo pt act
+
+end Kernel
+
+namespace Kernel
+
+namespace FormsProof
+
+variable {fn : SourceFn} {pt : SourcePt} {s0 : Tree}
+
+/-- What a position's data are of the statement there. -/
+theorem position_info (stands : stmtAt fn.body pt.pos = some s0) :
+    ∃ pi, posInfo fn pt.pos = some pi ∧ pi.stmt = s0.stmt ∧ pi.scope = scopeAt fn pt.pos ∧
+      pi.fuel = s0.stmt.tokens.length * 4 + 8 ∧ pi.next = followingWith fn.body pt.pos := by
+  cases known : posInfo fn pt.pos with
+  | none =>
+    unfold posInfo at known
+    rw [stands] at known
+    cases known
+  | some pi =>
+    unfold posInfo at known
+    rw [stands] at known
+    have known := Option.some.inj known
+    subst known
+    exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩
+
+end FormsProof
 
 end Kernel

@@ -39,14 +39,6 @@ open PlaceReads FirstAccess
 
 section Geometry
 
-/-- The elements a stored range selects are slots of its base. -/
-theorem held_sibs {s : Store} (ranges : rangesWellFormed s = true) {r : Root} {held : Held} {z : Sel}
-    (stored : s.root? r = some held) (sel : held.sel? = some z) : SibsO (some z) := by
-  cases held with
-  | owned v => cases sel
-  | ref q ks => cases sel; trivial
-  | range b es ks => cases sel; exact (ov_root_range ranges stored).1
-
 theorem sibs_under {z : Sel} (sibs : SibsO (some z)) : RowOperands.under (RowOperands.anchor z).root z := by
   cases z with
   | one q => rfl
@@ -1231,6 +1223,14 @@ theorem read_kind (En : d.Entered) (H : Holds d a s prior) (U : Judges d.context
     | none => exact binding (.inl key)
     | some k =>
       cases k with
+      | preparation x =>
+        cases names with
+        | itself _ _ _ eq => rw [eq] at place; cases place
+        | resolves mem =>
+          rcases resolve_subjects mem with ⟨_, _, _, no, _⟩ | ⟨_, _, _, eq, _⟩ | ⟨⟨_, _, _, byte⟩, _⟩
+          · rcases no with no | ⟨_, no⟩ <;> rw [no] at key <;> cases key
+          · rw [eq] at key; cases key
+          · rw [byte] at key; cases key
       | word => unfold accessKind; rw [place, key]; trivial
       | key r =>
         obtain ⟨x, i, n⟩ := r

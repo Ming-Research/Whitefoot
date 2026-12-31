@@ -591,4 +591,98 @@ def judged (L : Lowered) : List String × Bool := (OwnCounter.rejectionsOf L, pr
       judged (subscriptThrough [] use))
   [([], true), (["REF-2 at node 4"], true)]
 
+/-! ## The preparation of a reference
+
+The caller of an overlapped launch copies a reference variable a member uses
+before any member starts [PAR-1]: a node of `Ev.prepareRef` events, whose row
+reads each variable's own binding. The copy asks nothing of the reference
+[REF-2], but a variable some way to the node does not bind may hold no value
+to copy, so the analysis refuses it there (`preparationRejection`). -/
+
+/-- A body with an owned `x` and `more` and a reference variable `r`. -/
+def withReference (nodes : List (Node T)) : Lowered :=
+  { prog := [{ results := ["Status"],
+               locals := [("x", "u64", .own), ("more", "bool", .own), ("r", "u64", .ref)], nodes }] }
+
+/-- A body whose nodes prepare `r` after the nodes `before`, each of which
+goes to the next. -/
+def prepares (before : List (List (Ev T))) (owned : List String) : Lowered :=
+  withReference ((before.zipIdx.map fun (evs, i) => nd evs [i + 1]) ++
+    [nd [.prepareRef "r"] [before.length + 1], nd [.scopeExit [["r"] ++ owned]] [before.length + 2],
+     nd [retStatus 0] []])
+
+/-- `r` is declared and nothing binds it before its preparation. -/
+def preparesUnbound : Lowered := prepares [] []
+
+/-- `r` refers to `x` before its preparation. -/
+def preparesBound : Lowered :=
+  prepares [[.init "x" (.leaf (lit (u 1)))], [.formRef "r" (B "x")]] ["x"]
+
+/-- `r` refers to `x`, which leaves scope before the preparation: the
+reference has ended, and its variable still holds it. -/
+def preparesEnded : Lowered :=
+  prepares [[.init "x" (.leaf (lit (u 1)))], [.formRef "r" (B "x")], [.scopeExit [["x"]]]] []
+
+/-- `r` is bound on the true edge of a branch, and on the false edge where
+`both`, and prepared where the edges join. The run takes the false edge. -/
+def preparesJoined (both : Bool) : Lowered :=
+  withReference [
+    nd [.init "x" (.leaf (lit (u 1)))] [1],
+    nd [.init "more" (.leaf (lit (bool false)))] [2],
+    nd [.branch (B "more")] [3, 4],
+    nd [.formRef "r" (B "x")] [5],
+    nd (if both then [.formRef "r" (B "x")] else [.read (B "x")]) [5],
+    nd [.prepareRef "r"] [6],
+    nd [.scopeExit [["r", "more", "x"]]] [7],
+    nd [retStatus 0] []]
+
+/-- `r` is prepared at a loop's head. The loop's body binds it, or, where
+`entering`, the way into the loop does and the body ends its scope. -/
+def preparesAtHead (entering : Bool) : Lowered :=
+  withReference [
+    nd [.init "x" (.leaf (lit (u 1)))] [1],
+    nd [.init "more" (.leaf (lit (bool true)))] [2],
+    nd (if entering then [.formRef "r" (B "x")] else [.read (B "x")]) [3],
+    nd [.prepareRef "r"] [4],
+    nd [.branch (B "more")] [5, 6],
+    nd [.assign (B "more") (.leaf (lit (bool false))),
+      if entering then .scopeExit [["r"]] else .formRef "r" (B "x")] [] (some 3),
+    nd [.scopeExit [["r", "more", "x"]]] [7],
+    nd [retStatus 0] []]
+
+-- The unbound one is stuck at the copy and meets every premise but the
+-- acceptance, which refuses it. A reference that has ended is still copied.
+#eval expectEq "the preparation of a reference: its stop, the rejections and the other premises missed"
+  ([preparesUnbound, preparesBound, preparesEnded].map fun L =>
+    ((OwnStops.stop L).map (·.1), OwnCounter.rejectionsOf L, (missed L).filter (· != "accepted")))
+  [(some noRead, ["REF-1 at node 0"], []), (none, [], []), (none, [], [])]
+
+#eval expectEq "a reference one edge of a join does not bind, and one a loop's backedge does or does not deliver"
+  ([preparesJoined false, preparesJoined true, preparesAtHead false, preparesAtHead true].map fun L =>
+    (OwnCounter.rejectionsOf L).filter (·.startsWith "REF-1"))
+  [["REF-1 at node 5"], [], ["REF-1 at node 3"], ["REF-1 at node 3"]]
+
+/-- What `r` holds each time the run stands at its preparation, node `j`. -/
+def heldAt (L : Lowered) (j : Nat) : List (Option Held) :=
+  (machines L 60 (Machine.start L)).filterMap fun m =>
+    ((m.strand? []).bind (·.frames.head?)).bind fun f =>
+      if f.point == (0, j) then some (m.store.root? (.binding f.act "r")) else none
+
+-- The reference that has ended is copied as it stands.
+#eval expectEq "the preparation of a reference that has ended"
+  (OwnCounter.validAt preparesEnded 0 2 "r", OwnCounter.validAt preparesEnded 0 3 "r",
+    ((heldAt preparesEnded 3).map fun h => h.any (·.sel?.isSome)).eraseDups)
+  (true, false, [true])
+
+/-- A node that prepares a reference does nothing else (`preparationsAlone`). -/
+def preparesBeside : Lowered :=
+  withReference [
+    nd [.init "x" (.leaf (lit (u 1)))] [1],
+    nd [.formRef "r" (B "x"), .prepareRef "r"] [2],
+    nd [.scopeExit [["r", "x"]]] [3],
+    nd [retStatus 0] []]
+
+#guard programFormed cells preparesBound.pr preparesBound.prog
+#guard !programFormed cells preparesBeside.pr preparesBeside.prog
+
 end OwnStopsTesting

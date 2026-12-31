@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.BoundValues
 public import Whitefoot.OwnProofs.RunStops
 public import Whitefoot.OwnProofs.DistinctReleases
 public import Whitefoot.OwnProofs.ExitHistory
@@ -24,6 +25,11 @@ holds at an event boundary (`first_at_boundary`).
 The frame invariant says what the store holds at the start of a row, so it
 decides the first access of any row, completed or not
 (`firstAccessesDefined`).
+
+A node that prepares references does nothing else, and each of its accesses reads
+a variable that every way to the node has bound. Such a variable has a value
+(`BoundValues.bound_value`), so every access of the node is defined
+(`RowPart.preparation_goes`).
 -/
 
 @[expose] public section
@@ -507,6 +513,7 @@ theorem writes_first {α : Type} {g : α → String} {xs : List α}
 
 /-- The first access of an accepted event. -/
 theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty}
+    (ordinary : e.preparedName = none)
     (clean : (evStep c a e).2 = []) (typed : evTyped c.tc prog fn c.body e = true)
     (named : ∀ p ∈ e.places, Named c a p)
     (target : ∀ p f args ws, e = .update p f args ws → ∀ x, p.root ≠ .constant x)
@@ -605,6 +612,7 @@ theorem first_of_event {prog : OwnProgram Ty} {fn k : Nat} {e : Ev Ty}
       obtain rfl := Option.some.inj h
       exact .at_ (by simp) (through_none quiet) (no_part okp) (fun _ => rp.2)
         (np.root.imp_right fun ⟨x, hx⟩ => ⟨x, hx, rfl⟩)
+  | prepareRef _ => cases ordinary
   | read p =>
     have ready := FirstEvent.access (by simpa [evStep] using clean)
     have n := named p (by simp [Ev.places])
@@ -780,7 +788,7 @@ theorem quiet_step {k : Nat} {e : Ev Ty} (h : evAccesses kw c a k e = []) (goes 
     rfl
   | storeRef => rfl
   | call f args ws d again => cases again <;> simp [Ev.endsStep, Ev.isTailCall] at goes tail
-  | read => rfl
+  | read | prepareRef => rfl
   | init | assign | swap | formRef | formEntries | pop | decide => simp [evAccesses] at h
   | _ => simp [Ev.endsStep] at goes
 
@@ -1007,12 +1015,74 @@ theorem named_at (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre
       ∀ i ∈ e.captures, ∀ x, d.b.syms.find? (·.1 == i) = some x → (d.after pre).readable x.2 = true :=
   named_of named d.reached.1.2.2.2.1 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) split
 
+/-- A node prepares no reference, or does nothing but prepare them. -/
+theorem role (d : RowPart C P Ty) : d.node.Ordinary ∨ ∀ e ∈ d.node.evs, e.preparedName.isSome = true := by
+  have alone := (node_checked d.reached.1.2.1 d.nodeAtRow).2
+  simp only [preparationsAlone, Bool.or_eq_true, List.all_eq_true] at alone
+  exact alone.imp_left fun h e he => Option.isNone_iff_eq_none.mp (h e he)
+
+/-- An access of a node that prepares references is the read of one of them. -/
+theorem prepared_access (d : RowPart C P Ty) (alone : ∀ e ∈ d.node.evs, e.preparedName.isSome = true) {n : Nat}
+    {sa : SAccess Ty} (index : (nodeAccesses d.widths d.context d.input d.node.evs)[n]? = some sa) :
+    ∃ pre x post, d.node.evs = pre ++ Ev.prepareRef x :: post ∧
+      sa = ⟨.read, [bindingLoc x], false, none, some (.preparation x)⟩ := by
+  obtain ⟨pre, e, post, left, right, split, inside, _⟩ :=
+    nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
+  obtain ⟨x, rfl⟩ := Ev.prepareRef_of_name (alone e (by rw [split]; simp))
+  refine ⟨pre, x, post, split, ?_⟩
+  have mem : sa ∈ left ++ sa :: right := by simp
+  rw [← inside] at mem
+  exact List.mem_singleton.mp mem
+
+/-- A row of such a node changes no store. -/
+theorem read_only (d : RowPart C P Ty) (alone : ∀ e ∈ d.node.evs, e.preparedName.isSome = true) :
+    d.store = d.m.store := by
+  suffices all : ∀ {row : Row P} {s : Store} {acc : List RowEvent},
+      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store row s acc → s = d.m.store from all d.path
+  intro row s acc path
+  induction path with
+  | entry => rfl
+  | step path move ih =>
+    obtain ⟨_, starts, _⟩ := move.attempted
+    obtain ⟨sa, _, index, matched, _⟩ := (d.cut path).next starts
+    obtain ⟨_, _, _, _, same⟩ := d.prepared_access alone index
+    subst same
+    exact (move.read_store (matched_kind matched).1).trans ih
+
+/-- Every cut of a row of a node that prepares references goes on: each variable
+it reads is bound on every way to the node, so it has a value, whether or not its
+reference is still valid [PAR-1]. -/
+theorem preparation_goes (d : RowPart C P Ty) (alone : ∀ e ∈ d.node.evs, e.preparedName.isSome = true) :
+    d.row.StartsDefined d.st.reach d.store := by
+  unfold Row.StartsDefined
+  cases starts : d.row.attempt d.st.reach with
+  | finish => trivial
+  | outside why => exact d.outside starts
+  | access acc value =>
+    obtain ⟨sa, marked, index, matched, _⟩ := d.next starts
+    obtain ⟨pre, x, post, split, same⟩ := d.prepared_access alone index
+    subst same
+    have still : d.after pre = d.input :=
+      Joins.fold_inv (I := fun a => a = d.input) rfl fun a here e he => by
+        obtain ⟨y, rfl⟩ := Ev.prepareRef_of_name (alone e (by rw [split]; exact List.mem_append_left _ he))
+        exact here
+    have bound := BoundHolders.bound_prepared (d.clean split)
+    rw [still] at bound
+    obtain ⟨_, live, found, _, mode, _, stack⟩ := d.running
+    have has := BoundValues.bound_value d.reached live found mode stack d.point d.state bound
+    refine d.binding_defined d.active starts (unclaimed marked rfl) (x := x) (at_binding matched rfl) fun _ => ?_
+    obtain ⟨v, root⟩ := Option.isSome_iff_exists.mp has
+    rw [d.read_only alone]
+    simp [Store.holds, Store.get?, Place.binding, root]
+
 /-- Where the row has made the accesses of the events `pre`, and the store
 readies the next event, that event's first access is defined. -/
 theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) {pre post : List (Ev Ty)} {e : Ev Ty}
     (split : d.node.evs = pre ++ e :: post) (at_ : d.At pre)
     (some_ : evAccesses d.widths d.context (d.after pre) pre.length e ≠ []) (ready : d.Ready (d.after pre)) :
     d.row.StartsDefined d.st.reach d.store := by
+  rcases d.role with ordinary | alone
+  case inr => exact d.preparation_goes alone
   have law : LawfulCells d.R.tc := d.reached.1.2.2.2.2.2.2.2.2.2.2.2.2.2.2
   have live := ready.live
   unfold Row.StartsDefined
@@ -1044,7 +1114,8 @@ theorem first_defined (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     have rows := RowOwners.evs_check _ (Bool.and_eq_true_iff.mp cover).2 d.body d.atNode (Realized.ins_of_stateAt d.body d.state) split
     obtain ⟨places, syms⟩ := named_at named split
     have shape : First d.context (d.after pre) sa := by
-      refine first_of_event (prog := d.R.prog) (fn := d.fn) (d.clean split) typed.1 places
+      refine first_of_event (prog := d.R.prog) (fn := d.fn) (e := e)
+        (ordinary e (by rw [split]; simp)) (d.clean split) typed.1 places
         (fun p f args ws eq x hx => ?_) syms head
       subst eq
       obtain ⟨root, steps⟩ := p
@@ -1187,5 +1258,51 @@ theorem firstAccessesDefined : FirstAccessesDefined := by
   have reached := SeqRun.reached_of_premises premises
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reached run
   exact (RowPart.ofPrefix reached attempt run point body atNode state .entry).start_defined named rfl
+
+end Kernel
+
+namespace Kernel
+
+namespace RowStops
+
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
+
+/-- Wherever a row is cut, what it does next is defined, given the two
+statements on rows. -/
+theorem part_goes (boundaries : PartBoundariesHold) (later : LaterAccessesDefined)
+    (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) : d.row.StartsDefined d.st.reach d.store := by
+  rcases Nat.eq_zero_or_pos d.made with none_ | _
+  · exact d.start_defined named none_
+  have hold := boundaries C P Ty d named
+  cases starts : d.row.attempt d.st.reach with
+  | finish => simp only [Row.StartsDefined, starts]
+  | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
+  | access acc value =>
+    obtain ⟨_, sa, index, _⟩ := d.next starts
+    obtain ⟨pre, e, post, left, right, split, inside, count⟩ := nodeAccesses_at d.widths d.context d.node.evs 0 d.input _ _ index
+    rw [Nat.zero_add] at inside
+    change d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length at count
+    cases left with
+    | nil =>
+      have at_ : d.At pre := ⟨⟨_, split.symm⟩, by simpa using count⟩
+      refine d.first_at_boundary named split at_ ?_ (hold pre e post split _ _ _ d.path at_)
+      intro none_
+      rw [show evAccesses d.widths d.context (d.after pre) pre.length e = _ from inside] at none_
+      cases none_
+    | cons x left =>
+      refine later C P Ty d pre post e headers named states hold split ?_ ?_
+      · rw [count, List.length_cons]
+        omega
+      · rw [count]
+        unfold nodeAccesses
+        rw [nodeAccessesFrom_append, List.length_append, Nat.zero_add]
+        simp only [nodeAccessesFrom, List.append_nil]
+        rw [inside]
+        simp only [List.length_append, List.length_cons]
+        omega
+
+end RowStops
 
 end Kernel

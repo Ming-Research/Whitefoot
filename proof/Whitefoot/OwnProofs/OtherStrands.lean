@@ -1123,7 +1123,7 @@ private theorem unread (hfrom : R.StepFrom m s st m') (run : R.Running m s st f)
       have stack := agree.2 live s st found
       rw [Strand.awaited_run run.2.2.2.2.1, frames] at stack
       obtain ⟨_, _, _, waiting, _⟩ := stack
-      obtain ⟨_, _, _, _, _, _, _, position⟩ := waiting.ready d hd
+      obtain ⟨_, _, _, _, _, _, position⟩ := waiting.ready d hd
       rcases typedAt_stack_root (Bool.and_eq_true_iff.mp position).1 with
         ⟨k, hk, x, root⟩ | ⟨c, root⟩ | ⟨o, root⟩ | ⟨x, root⟩
       · rw [root]
@@ -1404,9 +1404,7 @@ theorem shift_quiet_of {Z : Root → Prop} (here : R.At m) (sh : R.Shift m s m')
   · exact start.same record store trace
   · have own := own _ ⟨home, above, .inl rfl⟩
     refine ((start.emit s _ (bind_kind own)).bound sh.next args own fun z hz r => ?_).same ?_ ?_ trace
-    · obtain ⟨y, eq⟩ := refs z hz
-      rw [eq]
-      rfl
+    · exact (refs z hz).ranged r
     · exact record.trans (Machine.emit_record m s _).symm
     · show m'.store = bindArgs (m.emit s _).store sh.next args
       rw [Machine.emit_store]

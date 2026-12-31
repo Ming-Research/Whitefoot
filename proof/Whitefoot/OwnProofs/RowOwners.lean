@@ -1221,7 +1221,7 @@ private theorem event_live (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) (hse : ∀ s
       all_goals first
         | exact hy
         | exact mem_write (mem_write hy)
-  | read | decide | test | branch | storeRef | join | atomicEnd =>
+  | read | prepareRef | decide | test | branch | storeRef | join | atomicEnd =>
     exact ⟨fun hy => .inl hy, fun hy => .inl hy⟩
   | atomicBegin x h g =>
     have live : (evStep c a (.atomicBegin x h g)).1.live = a.live := AState.bindStates_live _ _
@@ -1685,6 +1685,7 @@ private theorem writes_owned {c : Ctx Ty} {prog : OwnProgram Ty} {fn : Nat}
         revert hk
         cases targetConsumed c p <;> simp
     · exact absurd hk (noWrites_args c a args sa h)
+  | prepareRef _ => obtain rfl := List.mem_singleton.mp hsa; cases hk
   | read p =>
     rcases List.mem_append.mp hsa with h | h
     · exact absurd hk (noWrites_resolve c a p sa h)

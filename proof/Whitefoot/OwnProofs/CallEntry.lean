@@ -11,7 +11,6 @@ public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.OwnProofs.RowCreate
 public import Whitefoot.OwnProofs.RowEntriesTyped
 public import Whitefoot.OwnProofs.RowKept
-public import Whitefoot.OwnProofs.RowKeySets
 public import Whitefoot.OwnProofs.CallAccess
 public import Whitefoot.OwnProofs.CallFill
 public import Whitefoot.OwnProofs.CallPosition
@@ -24,11 +23,10 @@ public import Whitefoot.OwnProofs.RowPrefixes
 public import Whitefoot.OwnProofs.SlotOfFit
 public import Whitefoot.OwnProofs.StartStore
 public import Whitefoot.OwnProofs.StackOrder
-public import Whitefoot.OwnProofs.StateHeld
 public import Whitefoot.OwnProofs.Store
 public import Whitefoot.OwnProofs.StructuralRow
-public import Whitefoot.OwnProofs.Waiting
 public import Whitefoot.RelProofs
+public import Whitefoot.OwnProofs.RowHeldFit
 
 /-!
 # Part L4, block F, part 3 (#930): the bindings a call makes
@@ -126,10 +124,6 @@ theorem bindArgs_lookup (s : Store) (act : ActId) (args : List (String × Held))
         exact hd.1 hy
     · exact ih hd.2 hm _
 
-private theorem sameRef_eq {v w : Held} (h : v.sameRef w = true) :
-    v = w ∧ v.targets.isSome = true := by
-  cases v <;> cases w <;> simp [Held.sameRef, Held.targets, Held.base, Held.selectors] at h ⊢ <;> grind
-
 theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     (hm : (vs.zip ws).all (fun (v, w) => v.sameRef w) = true) :
     vs = ws ∧ ∀ v ∈ vs, v.targets.isSome = true := by
@@ -140,7 +134,7 @@ theorem matching_refs (vs ws : List Held) (hl : vs.length = ws.length)
     | nil => simp at hl
     | cons w ws =>
       simp only [List.zip_cons_cons, List.all_cons, Bool.and_eq_true] at hm
-      obtain ⟨rfl, hv⟩ := sameRef_eq hm.1
+      obtain ⟨rfl, hv⟩ := Held.sameRef_eq hm.1
       obtain ⟨rfl, hs⟩ := ih ws (Nat.succ.inj hl) hm.2
       exact ⟨rfl, fun x hx => (List.mem_cons.mp hx).elim (fun he => he.symm ▸ hv) (hs x)⟩
 

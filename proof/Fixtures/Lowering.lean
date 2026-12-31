@@ -601,6 +601,7 @@ def evRow (c : Ctx T) (b : Body T) (act : ActId) (st : AState T) (k : Nat) (e : 
       resolveRow b act q fun right => onePlace right fun y =>
         .read x fun a => .read y fun d => .write x d (.write y a next)
   | .read p => readRow b act p fun _ => next
+  | .prepareRef x => .read (Place.binding act x) fun _ => next
   | .formRef r p => captureRow b act p fun ks sel => .write (Place.binding act r) (sel.capture ks) next
   | .formRange r base lo hi =>
     match b.placeTy cells base with

@@ -1,6 +1,8 @@
 import Whitefoot.ViewsAgree
 import Whitefoot.CallProof.MemberRecall
 import Whitefoot.MemberSelections
+import Whitefoot.EventReads
+import Whitefoot.State
 import Whitefoot.TypingStatements
 import Fixtures.ReadBodyRows
 import Fixtures.MemberProbe
@@ -22,6 +24,74 @@ open Kernel.Modules.Fixtures.Forms (headText)
 open OwnFixture (expectEq expectNone)
 
 local instance launchTyDecEq : DecidableEq Ty := Ty.decEq
+
+/-- Two distinct holders must be read in the selected order even
+when both have the same reference kind. -/
+example (b : Body Ty) (x y : String) (first : b.isRef x = true)
+    (second : b.isRef y = true) (different : x ≠ y) :
+    b.matchesPreparation (some [x, y]) [.prepareRef x, .prepareRef y] = true ∧
+    b.matchesPreparation (some [x, y]) [.prepareRef y, .prepareRef x] = false ∧
+    b.matchesPreparation (some [x, y]) [.prepareRef x] = false := by
+  simp [Body.matchesPreparation, Ev.preparedName, first, second, different, Ne.symm different]
+
+/-- The reference-kind table alone cannot type a preparation read.
+This is a store-level control, with no reachability claim. -/
+example (c : Ctx Ty) (runs : String → Option Bool) (s : Store) (act : ActId)
+    (x : String) (v : Owned) (found : s.root? (.binding act x) = some (.owned v))
+    (decl : bindingKind c.body runs x = some .ref) :
+    RefKinded c.tc c.body runs s act x ∧
+      ¬ Kind.admitsAt c.tc (accessKind c runs ⟨.read, [bindingLoc x], false, none, some (.preparation x)⟩) (.owned v) := by
+  constructor
+  · intro κ h sel _ _ got selected
+    obtain rfl := Option.some.inj (got.symm.trans found)
+    cases selected
+  · change ¬ Kind.admitsAt c.tc (bindingKind c.body runs x) (.owned v)
+    rw [decl]
+    exact id
+
+/-- A preparation attempt checks the stored shape without requiring the read
+to have succeeded or the target to remain valid. -/
+example (c : Ctx Ty) (v : Valuation) (s : Store) (act : ActId) (x : String)
+    (decl : c.body.isRef x = true) (kw : ReadWidths) (st : AState Ty) (n : Nat) :
+    ((evAccesses kw c st n (.prepareRef x)).all
+      (accessHeld c v s s (fun _ => none) act [] { kind := .read, place := Place.binding act x })) =
+      (s.root? (.binding act x)).all (fun h => h.sel?.isSome) := by
+  simp [evAccesses, accessHeld, decl]
+
+
+/-- Even when the physical value has a selection, the table must agree
+with the base's key mode and distinguish ranges from single places. -/
+example (c : Ctx Ty) (runs : String → Option Bool) (s : Store) (act : ActId)
+    (x : String) (b : RunBase) (es ks : List Place)
+    (found : s.root? (.binding act x) = some (.range b es ks))
+    (kind : RefKinded c.tc c.body runs s act x) :
+    bindingKind c.body runs x ≠ some .ref ∧
+      ∀ keyed, bindingKind c.body runs x = some (.run keyed) → b.keyed = keyed := by
+  constructor
+  · intro decl
+    exact kind .ref _ _ decl (.inl rfl) found rfl
+  · intro keyed decl
+    have ok := kind (.run keyed) _ _ decl (.inr ⟨keyed, rfl⟩) found rfl
+    exact (show b.keyed = keyed ∧ _ from ok).1
+
+example (c : Ctx Ty) (runs : String → Option Bool) (s : Store) (act : ActId)
+    (x : String) (p : Place) (ks : List Place)
+    (found : s.root? (.binding act x) = some (.ref p ks))
+    (kind : RefKinded c.tc c.body runs s act x) (keyed : Bool) :
+    bindingKind c.body runs x ≠ some (.run keyed) := by
+  intro decl
+  exact kind (.run keyed) _ _ decl (.inr ⟨keyed, rfl⟩) found rfl
+
+/-- At the row level an expression with an arbitrary continuation can
+coincide with the entire preparation, including the continuation. -/
+example (prm : RowParams) (src : Source) (act : ActId) (tok : Tok) (x : String)
+    (scope : List (String × String)) (lookup : scope.lookup tok.text = some x)
+    (next : List (String × Held) → Row SourcePt) :
+    withExpr prm src act scope 3
+      (.node "expr" [.node "atom" [.node "place" [.node "pbase" [.leaf tok]]]])
+      (fun h => next [(x, h)]) =
+    readRefs (fun _ => act) [x] [] next := by
+  simp [withExpr, withAtom, withPlace, withSteps, Tree.kids, measured?, namedLast?, lookup, readRefs]
 
 /-- The machines of one schedule: at each step the next that `pick` takes. -/
 def schedule (c : SiteCode) (env : Env) (pick : Nat → Nat → Nat) :
@@ -518,30 +588,123 @@ private def callCopies (param : Bool) : Except String Unit := do
   let nodes : NodeMap SourcePt Ty := { node := c.nodeOf r, memberEnd := c.memberEndNode r }
   let ms := schedule c {} (fun _ _ => 0) 80 (Machine.start c)
   let mut failures : List String := []
-  let mut prepared := false
+  let some srcFn := inp.src.fn? site.fn | throw "no source function"
+  let mut prepared : Option (String × Held) := none
+  let mut targets : Option (Place × Place) := none
+  let mut writes : List Place := []
+  let mut returned := 0
   let mut begun := false
   let mut callsSeen := []
-  for m in ms do
+  for (m, successor) in ms.zip (ms.drop 1) do
     if m.ended.isSome then continue
     let some st := m.strand? [] | throw "no strand"
     let f :: rest := st.frames | throw "no frame"
     let pt := f.point
     if pt.callAct?.isSome && pt.phase == 0 then callsSeen := callsSeen ++ [pt.pos]
-    if begun then continue
+    if begun then
+      let some (x, y) := targets | throw "missing declared targets"
+      if !st.pending.isEmpty then continue
+      let .ok _ events ctl := execRow st.reach (Code.rowAt c pt f.act) m.store [] | throw "member row"
+      if let .call entry args _ _ := ctl then
+        if entry.fn == "store" then
+          let expected := if returned == 0 then x else y
+          let other := if returned == 0 then y else x
+          let some child := (successor.strand? []).bind (·.frames.head?) | throw "no store frame"
+          let some (.ref actual _) := args.lookup "slot" | throw "no slot"
+          let some (.ref saved _) := successor.store.root? (.binding child.act "slot") | throw "no saved slot"
+          unless child.point.fn == "store" && actual == expected && saved == actual && actual != other &&
+              actual.root != .binding f.act (binderName "x" [0]) do throw "wrong store target"
+      if pt.fn == "store" then
+        for e in events do
+          if let .access a _ := e then
+            if a.kind == .write && (a.place == x || a.place == y) then writes := writes ++ [a.place]
+        if let .ret _ := ctl then
+          returned := returned + 1
+          unless sameHeld (successor.store.get? x) (some (.owned (.int 64 false 3))) &&
+              sameHeld (successor.store.get? y) (some (.owned (.int 64 false (if returned == 1 then 0 else 5)))) do
+            throw "wrong values on return"
+      continue
     let some (fn, j) := nodes pt | throw "no node"
     let some b := r.prog[fn]? | throw "no body"
     let some nd := b.nodes[j]? | throw "no statement"
+    let expected := c.preparationNames pt
+    unless b.matchesPreparation expected nd.evs do throw "wrong preparation role"
+    if let some names := expected then
+      let [x] := names | throw "expected one preparation name"
+      let .ok (_, made) := (spend (Ty := Ty) (.ref ⟨.binding x, [.deref]⟩)).run {} |
+        throw "ordinary operand generation"
+      let ordinary := made.evs
+      let [.read ⟨.binding actual, []⟩] := ordinary | throw "expected ordinary bare read"
+      unless actual == x do throw "wrong ordinary holder"
+      unless b.matchesPreparation none ordinary &&
+          !b.matchesPreparation expected ordinary && !b.matchesPreparation none nd.evs &&
+          !b.matchesPreparation expected [] && !b.matchesPreparation expected (nd.evs ++ nd.evs) &&
+          !b.matchesPreparation expected [.prepareRef (x ++ "!")] do
+        throw "preparation role or name control"
+    let saves := fun evs => (Code.rowAt c pt f.act).attemptsAll st.reach
+      (fun row now _ => savesPrepared f.readAct ({ nd with evs } : Node Ty) row now) m.store []
+    unless saves nd.evs do throw "the row does not save what its node prepares"
+    -- A preparation in place of the node of any row but its own is refused,
+    -- as is one of another name, order or number.
+    match expected with
+    | none => if saves [.prepareRef (binderName "r" [2])] then throw "a preparation at an ordinary row"
+    | some names =>
+      if saves (nd.evs ++ nd.evs) || saves (names.map fun x => .prepareRef (x ++ "!")) then
+        throw "a preparation of other names"
     let res := execRow st.reach (Code.rowAt c pt f.act) m.store []
     let ok := frameRealizes inp.tc (fun _ => 0) r.prog nodes inRange fn j m.store
       (rowStoreBefore c m st f) f rest (m.counts f.origin).started res
     match res with
-    | .ok _ es (.overlap entries _ _) =>
+    | .ok after es (.overlap entries cells next) =>
       let [arg] := pt.refs | throw "expected one outer reference"
-      unless prepared && (b.decl? arg.1).isSome && es.isEmpty && entries.length == 2 &&
+      let some saved := prepared | throw "no pre-read"
+      let some main := st.frames.find? (fun g => g.point.fn == "main") | throw "no main"
+      let x := Place.binding main.act (binderName "x" [0])
+      let y := Place.binding f.act (binderName "y" (if param then [0] else [1]))
+      targets := some (x, y)
+      unless sameHeld (m.store.get? x) (some (.owned (.int 64 false 0))) &&
+          sameHeld (m.store.get? y) (some (.owned (.int 64 false 0))) do throw "initial values"
+      unless saved.1 == arg.1 && saved.2.same arg.2 && (b.decl? arg.1).isSome && es.isEmpty && entries.length == 2 &&
           sameHeld (m.store.root? (.binding f.act arg.1)) (some arg.2) do throw "bad capture"
       for (_, args) in entries do
         unless sameHeld (args.lookup arg.1) (some arg.2) do throw "wrong reference"
       unless ok && nd.evs.isEmpty do failures := failures ++ ["launch"]
+      let accepted := fun xs => frameRealizes inp.tc (fun _ => 0) r.prog nodes inRange fn j m.store
+        (rowStoreBefore c m st f) f rest (m.counts f.origin).started (.ok after es (.overlap xs cells next))
+      let omitted := entries.map fun (p, args) => (p, args.filter fun z => z.1 != arg.1)
+      let repeated := entries.map fun (p, args) => (p, args ++ [arg])
+      let forged := entries.map fun (p, args) =>
+        (p, args.map fun z => if z.1 == arg.1 then (z.1, Held.ref (Place.binding f.act z.1)) else z)
+      -- The generic point has no expected input list. Compare against
+      -- the source positions and the value actually read before launch.
+      let complete := fun (xs : List (SourcePt × List (String × Held))) =>
+        xs.length == site.positions.length && (site.positions.zip xs).all fun (p, point, args) =>
+          match posInfo srcFn p with
+          | none => false
+          | some pi =>
+            let want := memberBindings f.act pi ++ [saved]
+            point.pos == p && args.length == want.length &&
+              (args.zip want).all fun (u, v) => u.1 == v.1 && u.2.same v.2
+      unless complete entries && !complete omitted && !complete repeated && !complete forged do
+        failures := failures ++ ["source copies"]
+      if accepted repeated then failures := failures ++ ["accepted duplicate copies"]
+      if accepted forged then failures := failures ++ ["accepted holder as target"]
+      -- Vary only the candidate input at a declared holder. These
+      -- store-level checks do not authorize a use through the reference.
+      let sourceRoot := Root.binding f.act arg.1
+      let acceptsCopy := fun (old : Option Held) (candidate : Held) =>
+        MemberControl.arguments (m.store.setRoot sourceRoot old) b f.act [(arg.1, candidate)]
+      let first := x.below [Layout.slots, 0]
+      let second := x.below [Layout.slots, 1]
+      let span := Held.range x.run [first, second] [y]
+      let empty := Held.range x.run [] [y]
+      unless acceptsCopy (some span) span && acceptsCopy (some empty) empty &&
+          !acceptsCopy none span && !acceptsCopy (some span) (.range x.run [second, first] [y]) &&
+          !acceptsCopy (some span) (.range x.run [first, second]) &&
+          !acceptsCopy (some empty) (.range y.run [] [y]) &&
+          !acceptsCopy (some empty) (.range x.keyedBase [] [y]) &&
+          !acceptsCopy (some empty) (.range x.run [] [x]) &&
+          !acceptsCopy (some arg.2) (.ref y) do throw "incorrect copy provenance"
       begun := true
     | .ok after [.access a none] (.goto q) =>
       if c.bodyPoint pt == some (site.first, runReadPoint) && pt.fn == site.fn then
@@ -555,9 +718,13 @@ private def callCopies (param : Bool) : Except String Unit := do
         let walk : Walk Ty Unit := siteWalk inp.src site pt
         unless ok && !control && decide (tape = [some .ref]) && walk.sound tape do
           failures := failures ++ ["preparation"]
-        prepared := true
+        let some held := m.store.get? a.place | throw "no input value"
+        unless usedRefs srcFn site.positions == [arg.1] do throw "wrong source names"
+        prepared := some (arg.1, held)
       else unless ok do throw s!"earlier read {pt.fn} {pt.pos} {pt.phase}"
     | _ => unless ok do throw s!"earlier row {pt.fn} {pt.pos} {pt.phase}"
+  let some (x, y) := targets | throw "no launch"
+  unless writes == [x, y] && returned == 2 do throw "wrong writes or missing return"
   unless begun && callsSeen == site.positions && (ms.getLast?.bind (·.ended)).isSome do throw "unfinished"
   unless failures.isEmpty do throw (String.intercalate ", " failures)
 

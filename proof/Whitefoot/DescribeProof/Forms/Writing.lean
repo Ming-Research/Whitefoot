@@ -211,7 +211,7 @@ theorem does_target (row : AtRow R src env entryStart m prior s f st0 strand fn 
       have edge : OnEdge R src f st0 (done ++ as ++ [act]) := by
         rw [List.append_assoc]
         exact edge
-      refine does_place row.expressions row.ready row.at_ row.fn_ row.reads inside origin place found along edge
+      refine does_place row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside origin place found along edge
         (fun _ => ?_) stood fun h' b out acc along' walked stood is => ?_
       · obtain ⟨path, mem, used⟩ := writing_place writes
         exact ⟨act, path, mem, used, edge⟩
@@ -395,7 +395,7 @@ theorem set_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
         · exact (bindings.written x place keys _ t es binding_edge cut).imp
             DescribeProof.BoundBorrow.present (fun done => done _ _)
         · exact replace_borrow bindings row.plain spare binding_edge cut
-      refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along
+      refine does_expr row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along
         edge_.before stood present ?_
       intro h b out acc along _ stood value
       refine does_target row (by rw [row.whole rfl]; exact .plain) within place writes along edge_
@@ -475,7 +475,7 @@ theorem give_takes
       Bool.or_self, Bool.false_eq_true, ↓reduceIte]
     intro stood
     refine does_binding (rd := rd) bindings binding_edge stood.path fun present => ?_
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along
+    refine does_expr row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along
       edge_.before stood present ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial
@@ -596,7 +596,7 @@ theorem condition_takes {P : SourcePt}
     intro _ _ _ eq
     cases eq
     exact does_outside (fun owner => absurd owner (by decide +kernel))
-  refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole firstPhase]; exact .plain) gives begun.along edge_ stood
+  refine does_expr row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole firstPhase]; exact .plain) gives begun.along edge_ stood
     (fun _ t events p keys walk => (ref ⟨t, events, p, keys, walk⟩).elim) ?_
   intro h b out acc along _ stood value
   exact does_branch stays quiet (fun _ mem => mem) typed (expr_rootless gives).within

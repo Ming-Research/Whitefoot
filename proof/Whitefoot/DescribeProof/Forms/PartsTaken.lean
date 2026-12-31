@@ -113,6 +113,7 @@ theorem consumed_operand {k : Nat} {e : Ev Ty} {s : SAccess Ty} (mem : s ∈ evA
       obtain ⟨p, rfl, locs⟩ := leaf l h
       exact ⟨p, List.mem_filterMap.mpr ⟨_, hy, rfl⟩, locs⟩
   | pop b x => exact absurd rfl (nopop b x)
+  | prepareRef _ => obtain rfl := List.mem_singleton.mp mem; cases kind
   | read p =>
     simp only [evAccesses, List.mem_append] at mem
     exact (mem.elim res val).elim
@@ -476,7 +477,7 @@ theorem assign_handled {p : RPlace Ty} {s : Src Ty} (I : Inside d pre post (.ass
     exact after_ (usable judged reads) (struck reads) (.inr ⟨_, _, here⟩)
 
 /-- An access of an event is in no owner that is not live before it. -/
-theorem event_off (I : Inside d pre post e) {y : String} (own : d.context.body.isOwn y = true)
+theorem event_off (ordinary : e.preparedName = none) (I : Inside d pre post e) {y : String} (own : d.context.body.isOwn y = true)
     (dead : y ∉ (d.after pre).live) (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (reads : acc.kind ≠ .write) : acc.place.root ≠ .binding d.f.act y := by
@@ -521,7 +522,7 @@ theorem event_off (I : Inside d pre post e) {y : String} (own : d.context.body.i
         exact ⟨b, _, U⟩
     exact U.off_dead own dead (at_.imp_right fun ⟨kind, _, same⟩ => ⟨kind, false, same⟩) mem T
   | _ =>
-    exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
+    exact binding_event I.judged ordinary (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
       (fun _ _ h => by cases h) eq H
 
 /-! ## The accesses of one event -/
@@ -542,7 +543,7 @@ theorem record_at (d : RowPart C P Ty) {i : Nat} {a : Access} (at_ : (RowEvent.a
 
 /-- An access of an event that writes nothing overlaps no place that the event
 took before it. -/
-theorem event_apart (I : Inside d pre post e) (eq : accs d pre e = left ++ sa :: right)
+theorem event_apart (ordinary : e.preparedName = none) (I : Inside d pre post e) (eq : accs d pre e = left ++ sa :: right)
     (count : d.made = (nodeAccesses d.widths d.context d.input pre).length + left.length) (T : Tries d acc value sa)
     (reads : acc.kind ≠ .write) {i : Nat} {a : Access} (low : (RowEvent.accesses I.acc₁).length ≤ i)
     (at_ : (RowEvent.accesses d.events)[i]? = some a) (nonread : a.kind ≠ .read) :
@@ -592,7 +593,7 @@ theorem event_apart (I : Inside d pre post e) (eq : accs d pre e = left ++ sa ::
     · exact done
     exact update_apart I eq count before₁ rest T low at_ nonread
   | _ =>
-    exact binding_event I.judged (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
+    exact binding_event I.judged ordinary (fun _ _ h => by cases h) (fun _ _ _ _ h => by cases h) (fun _ _ h => by cases h)
       (fun _ _ h => by cases h) eq H
 
 /-! ## The events of a row -/
@@ -649,6 +650,14 @@ theorem parts_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStateme
     (starts : d.row.attempt d.st.reach = .access acc value) (reads : acc.kind ≠ .write) {x : Access} {v : Option Held}
     (made : RowEvent.access x v ∈ d.events) (kind : x.kind = .consume) (part : x.place.path ≠ []) :
     x.place.overlaps acc.place = false := by
+  rcases d.role with ordinary | alone
+  case inr =>
+    obtain ⟨i, at_⟩ := List.getElem?_of_mem (show x ∈ RowEvent.accesses d.events from
+      List.mem_filterMap.mpr ⟨_, made, rfl⟩)
+    obtain ⟨sb, _, _, index, same, _⟩ := record_at d at_
+    obtain ⟨_, _, _, _, read⟩ := d.prepared_access alone index
+    subst read
+    cases same.symm.trans kind
   obtain ⟨sa, marked, index, matched, held, stores, _⟩ := d.next starts
   have T : Tries d acc value sa := ⟨starts, marked, matched, held, stores⟩
   obtain ⟨i, at_⟩ := List.getElem?_of_mem (show x ∈ RowEvent.accesses d.events from
@@ -663,7 +672,7 @@ theorem parts_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStateme
   have hold := partBoundariesHold C P Ty d named
   obtain ⟨I⟩ := inside_at d headers named states hold split (by omega)
   by_cases low : (RowEvent.accesses I.acc₁).length ≤ i
-  · exact event_apart I eq count T reads low at_ (by rw [kind]; simp)
+  · exact event_apart (ordinary e (by rw [split]; simp)) I eq count T reads low at_ (by rw [kind]; simp)
   rw [I.count₁, Nat.not_le] at low
   have here : (nodeAccessesFrom d.widths d.context 0 d.input pre)[i]? = some sb := by
     rw [split] at index₂
@@ -698,7 +707,7 @@ theorem parts_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStateme
     rfl
   have dead := moved_dead I₀.good.liveNodup split' moved steps owned
   rw [← split₀] at dead
-  have away := event_off I own dead eq count T reads
+  have away := event_off (ordinary e (by rw [split]; simp)) I own dead eq count T reads
   exact ov_overlaps_of_root fun same => away (same.symm.trans (RowShape.path_root matched₂ locs root direct))
 
 end EventCut

@@ -218,19 +218,11 @@ theorem expr_takes
         have eq : prod = "call" := isCall
         subst prod
         exact absurd rfl borrow
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along edge_ stood present ?_
+    refine does_expr row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along edge_ stood present ?_
     intro h b out acc along _ stood _
     exact row.goes (expr_rootless gives).within (row.places along edge_ (expr_rootless gives)) along stood.valid
 
 /-! ## A binding of an expression's value -/
-
-/-- A root that stands for no referent is the activation's binding of its
-name. -/
-theorem reading_place {root : String} (own : referentBinding root = none) :
-    (R.reading src m prior s f).place root = some (Place.binding f.readAct root) := by
-  show placesAt _ _ _ _ root = _
-  unfold placesAt
-  rw [own]
 
 /-- A binding's declaration writes at the binding, after acts that place no
 root. -/
@@ -293,7 +285,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn âŸ
       row.fuels, Nat.zero_ne_one, beq_iff_eq, â†“reduceIte]
     intro stood
     refine does_binding (rd := rd) bindings binding_edge stood.path fun present => ?_
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along
+    refine does_expr row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along
       edge_.before stood present ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial

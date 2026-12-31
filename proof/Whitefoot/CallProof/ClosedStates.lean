@@ -3,6 +3,7 @@ module
 public import Whitefoot.CallProof.Launches
 public import Whitefoot.ViewsProof.Typed
 public import Whitefoot.WaitingForm
+public import Whitefoot.CallProof.Climb
 
 /-!
 # What a taken member calls opens no state [SHARE-2, WAIT-1, PAR-1]

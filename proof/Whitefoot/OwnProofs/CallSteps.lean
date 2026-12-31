@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.OwnProofs.UpdateReturn
+public import Whitefoot.OwnProofs.RowDoneQualified
+public import Whitefoot.OwnProofs.CallReturn
 
 /-!
 # Part L4, block F, part 3 (#930): a call keeps the frame invariant
@@ -84,31 +86,6 @@ theorem SeqRun.StepFrom.callResultDistinct {fn j fa : Nat} {b cb : Body Ty}
     exact .nil
   · have typed := evTyped_dests (typed_last_event h.1.1.2.2.2.1 hb hn he) hcb none_
     exact List.pairwise_map.mpr ((resultsTyped_nodup typed).imp fun ne eq => ne (Root.binding.inj eq).2)
-
-/-- The last boundary is the store returned by the row, including
-the records of the final access. Its surviving holders therefore have
-the physical types of their declarations in that store. -/
-theorem RowDone.qualifiedAfter (d : RowDone C P Ty) :
-    ∀ y ∈ d.output.holders, y.invalid = none →
-      ∀ v, d.store.root? (.binding d.f.act y.name) = some v →
-        v.qualified d.R.tc d.store (d.R.rootTy d.st.frames d.store) d.b y = true := by
-  obtain ⟨G, shared⟩ := d.shares
-  have witnesses := RowShares.rowBoundaryWitnesses C P Ty d G shared
-  have cut := d.finalBoundary
-  obtain ⟨_, pass⟩ := Joins.final_pass d.reached.1.1 d.reached.1.2.1 d.body
-  have atJ := pass.atNode (List.getElem?_eq_some_iff.mp d.atNode).1
-  have eq := Option.some.inj (Option.some.inj
-    (atJ.before.symm.trans (Realized.ins_of_stateAt d.body d.state)))
-  have out := Option.some.inj (d.out.symm.trans (SeqRun.outAt_of (R := d.R) d.body atJ.after))
-  have final : d.output = (d.captures d.node.evs).input := by
-    rw [out, (d.toRowRun.capturePositions d.node.evs).2.2.1]
-    simp only [Joins.output, eq, d.atNode, Option.getD_some, Joins.passEvents_fst, RowRun.context]
-  intro y hy hv v hv'
-  rw [final] at hy
-  obtain ⟨w, hw⟩ := witnesses _ _ _ cut y hy hv
-  have same := Option.some.inj (hv'.symm.trans hw.1.1)
-  rw [same]
-  exact hw.1.2.2.2.2.1
 
 private theorem clearOfComparison {x : Held} {left right : Sel} {dest : Place}
     (mem : dest ∈ left.places) (held : x.sel? = some right)
@@ -298,7 +275,7 @@ theorem SeqRun.StepFrom.pendingCall {fn j k fa : Nat} {b cb : Body Ty}
     simp only [clear g hg hv x lookup d hd, Bool.not_false]
   · intro i d hd
     obtain ⟨y, t, _, rfl, decl, result⟩ := site i d hd
-    refine ⟨fa, 0, cb, t, hen, hcb, result, ?_⟩
+    refine ⟨fa, cb, t, (by change R.nodeOf.functionAt entry = some fa; simp [NodeMap.functionAt, hen]), hcb, result, ?_⟩
     simp [pendingPosition, slotFilled, lastPart, typedAt, typeUnder, Place.binding, SeqRun.rootTy,
       stackRootTy, hk, hb, decl, ov_covers_refl]
 
@@ -346,7 +323,7 @@ theorem SeqRun.StepFrom.pendingUpdate {fn j k fa : Nat} {b cb : Body Ty}
       | succ => simp at hd
     subst i
     subst d
-    refine ⟨fa, 0, cb, t, hen, hcb, by rw [result]; rfl, ?_⟩
+    refine ⟨fa, cb, t, (by change R.nodeOf.functionAt entry = some fa; simp [NodeMap.functionAt, hen]), hcb, by rw [result]; rfl, ?_⟩
     change pendingPosition R.tc m'.store
       (stackRootTy R.prog R.nodeOf ({ f with point := resume } :: fs) m'.store) t dest = true
     rw [stackRootTy_point (prog := R.prog) point hk]

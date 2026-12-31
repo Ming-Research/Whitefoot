@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.RootTypes.Calls
 public import Whitefoot.DescribeProof.RootTypes.Walk
 public import Whitefoot.DescribeProof.RootTypes.Writes
+public import Whitefoot.DescribeProof.RootTypes.Rows
 
 /-!
 # The types the acts of an edge give its roots (#2031)

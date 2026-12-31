@@ -34,7 +34,7 @@ theorem no_extra {u : Machine P} {s t f rest store events ctl}
     (runs : RunningFrame R.code R.env u s t f) (frames : t.frames = f :: rest)
     (ran : R.result u t f = .ok store events ctl)
     {b : Body Ty} {fn k node seen}
-    (read : MemberControl.read b fn R.nodeOf f rest k node ctl = some seen)
+    (read : MemberControl.read store b fn R.nodeOf f rest k node ctl = some seen)
     (single : ∀ ms cells next, ctl ≠ .overlap ms cells next) :
     extraSteps R.code u t = 0 := by
   obtain ⟨_, _, _, empty, md, _⟩ := runs
@@ -93,7 +93,7 @@ theorem simulateGroups (limit : NoneTaken last)
       ∀ f rest ms cells next,
       Launch.Running R.code R.env u t f rest u.store [] (.overlap ms cells next) →
       ∀ b fn j node, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b → b.nodes[j]? = some node →
-      MemberControl.launch b fn R.nodeOf f (u.counts f.origin).started node ms next = true →
+      MemberControl.launch u.store b fn R.nodeOf f (u.counts f.origin).started node ms next = true →
       R.env.overlap f.origin (u.counts f.origin).sites = false → Turns R sizes (scheduled) u (.strand t.id) v)
     (retire : ∀ u (t : Strand P) v, startTo u → Timed R.code R.env sizes u (.strand t.id) v →
       Reaches R.code R.env v last → NoneTaken v →

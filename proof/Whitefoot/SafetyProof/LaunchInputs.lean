@@ -1,5 +1,17 @@
 module
 
+public import Whitefoot.OwnProofs.FrameKept
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.MemberSteps
+public import Whitefoot.CallProof.Beginnings
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ReadyArrivalsProof
+public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.DescribeProof.Expressions.HolderReads
+public import Whitefoot.DescribeProof.LoopRows
+public import Whitefoot.SourceCopies
+public import Whitefoot.OwnProofs.RowPart
 public import Whitefoot.SafetyProof.LaunchTrace
 public import Whitefoot.SafetyProof.Contexts
 public import Whitefoot.SourceHandles
@@ -77,6 +89,43 @@ theorem savedSuffix (L : MemberLaunch code env ms p j st g es cs q y k) :
     rw [args]
     exact ⟨_ :: _, rfl⟩
 
+private theorem laterFrames (o : StrandId) (d z : Nat) (below : z < d)
+    (es : Entries) (x : String) :
+    NoRebind (.binding (o ++ [z], 0) x) (Launch.orderedBindings o d es) := by
+  induction es generalizing d with
+  | nil => intro ts b; simp [Launch.orderedBindings, Launch.column]
+  | cons e es ih =>
+    obtain ⟨pt, args⟩ := e
+    intro ts b mem
+    change _ ∈ bindEvents (o ++ [d], 0) args ++ Launch.orderedBindings o (d+1) es at mem
+    rcases List.mem_append.mp mem with here | later
+    · obtain ⟨⟨name, v⟩, _, eq⟩ := List.mem_filterMap.mp here
+      cases h : v.targets <;> simp [h, Nat.ne_of_gt below] at eq
+    · exact ih (d+1) (by omega) ts b later
+
+theorem orderedSplit (o : StrandId) (d index : Nat) (es : Entries)
+    (pt : SourcePt) (args : List (String × Held)) (x : String)
+    (atIndex : es[index]? = some (pt, args)) :
+    ∃ before after, Launch.orderedBindings o d es =
+      before ++ bindEvents (o ++ [d + index], 0) args ++ after ∧
+      NoRebind (.binding (o ++ [d + index], 0) x) after := by
+  induction es generalizing d index with
+  | nil => simp at atIndex
+  | cons e es ih =>
+    obtain ⟨p, inputs⟩ := e
+    have unfoldHead : Launch.orderedBindings o d ((p,inputs)::es) =
+        bindEvents (o ++ [d], 0) inputs ++ Launch.orderedBindings o (d+1) es := rfl
+    rw [unfoldHead]
+    cases index with
+    | zero =>
+      cases atIndex
+      exact ⟨[], _, rfl, laterFrames o (d+1) d (by omega) es x⟩
+    | succ i =>
+      obtain ⟨before, after, split, quiet⟩ := ih (d+1) i atIndex
+      rw [show d + i.succ = d + 1 + i by omega]
+      refine ⟨bindEvents (o ++ [d], 0) inputs ++ before, after, ?_, quiet⟩
+      simp only [split, List.append_assoc]
+
 /-- Follow the binding at the read backwards. Each copy has the
 last record of its own indexed launch, still current at the read.
 Only the original root at the original event can end the chain. -/
@@ -95,6 +144,78 @@ inductive Copies (code : Started SiteCode) (env : Env) (ms : Nat → Machine Sou
       (fresh : (ms j).trace.size ≤ d)
       (current : lastBind (ms n).trace (.binding (y,0) x) = some (d,ts,v.support)) :
       Copies code env ms root x v ts i bound n (.binding (y,0) x)
+  | ordered {n j st g es cs q fs prior rest d fromN fromRoot index entry args act}
+      (running : Launch.Running code env (ms j) st g fs (ms j).store [] (.overlap es cs q))
+      (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
+      (step : stepBy code env (ms j) st.id = some (ms (j+1)))
+      (earlier : j < n)
+      (member : es[index]? = some (entry, args ++ g.point.refs))
+      (frame : act = (g.origin ++ [((ms j).counts g.origin).started + index], 0))
+      (saved : g.point.refs = prior ++ (x,v)::rest) (last : x ∉ rest.map Prod.fst)
+      (read : ReadAt code env ms j st g x v fromN fromRoot)
+      (source : Copies code env ms root x v ts i bound fromN fromRoot)
+      (installed : (ms (j+1)).store.root? (.binding act x) = some v)
+      (born : lastBind (ms (j+1)).trace (.binding act x) = some (d,ts,v.support))
+      (fresh : (ms j).trace.size ≤ d)
+      (current : lastBind (ms n).trace (.binding act x) = some (d,ts,v.support)) :
+      Copies code env ms root x v ts i bound n (.binding act x)
+
+/-- Every index in the ordered batch, including a waiting frame,
+has fresh storage with the last argument of this name installed. -/
+theorem orderedArgument {fs : List (Frame SourcePt)} {index : Nat} {entry : SourcePt}
+    {args prior rest : List (String × Held)} {x : String} {v : Held}
+    (running : Launch.Running code env (ms j) st g fs (ms j).store [] (.overlap es cs q))
+    (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
+    (step : stepBy code env (ms j) st.id = some (ms (j+1)))
+    (reach : Reaches code env (Machine.start code) (ms j))
+    (member : es[index]? = some (entry, args ++ g.point.refs))
+    (saved : g.point.refs = prior ++ (x,v)::rest) (last : x ∉ rest.map Prod.fst) :
+    let act : ActId := (g.origin ++ [((ms j).counts g.origin).started + index], 0)
+    act ∉ (ms j).store.acts ∧ act ∈ (ms (j+1)).store.acts ∧
+      (ms (j+1)).store.root? (.binding act x) = some v := by
+  have batch := (Launch.orderedLaunch (Launch.reachedValid reach) running choice step).1
+  have atIndex := batch.entry index _ member
+  refine ⟨atIndex.2.1, atIndex.2.2.1, ?_⟩
+  have get := batch.argsAll index _ member x (by simp)
+  rw [get]
+  change (bindArgs {} _ (args ++ g.point.refs)).root? _ = _
+  rw [saved, ← List.append_assoc]
+  exact lastArgument _ _ _ _ _ _ last
+
+#print axioms orderedArgument
+
+/-- Construct the copy edge at the instant the ordered member is installed.
+The index counts emitted records, including those of preceding frames. -/
+theorem Copies.installOrdered {fs : List (Frame SourcePt)} {index : Nat} {entry : SourcePt}
+    {args prior rest : List (String × Held)} {x : String} {v : Held} {ts : List Place}
+    {root physical : Root} {i bound fromN : Nat}
+    (running : Launch.Running code env (ms j) st g fs (ms j).store [] (.overlap es cs q))
+    (choice : env.overlap g.origin ((ms j).counts g.origin).sites = false)
+    (step : stepBy code env (ms j) st.id = some (ms (j+1)))
+    (reach : Reaches code env (Machine.start code) (ms j))
+    (member : es[index]? = some (entry, args ++ g.point.refs))
+    (saved : g.point.refs = prior ++ (x,v)::rest) (last : x ∉ rest.map Prod.fst)
+    (read : ReadAt code env ms j st g x v fromN physical)
+    (source : Copies code env ms root x v ts i bound fromN physical)
+    (targets : v.targets = some ts) :
+    Copies code env ms root x v ts i bound (j+1)
+      (.binding (g.origin ++ [((ms j).counts g.origin).started + index], 0) x) := by
+  have installed := (orderedArgument (ms := ms) (j := j) running choice step reach member saved last).2.2
+  have on_ := (FrameReach.struct_reaches reach).inv.record
+  obtain ⟨origin, history⟩ := Launch.orderedHistory running choice step on_
+  obtain ⟨before, after, split, quiet⟩ :=
+    orderedSplit g.origin ((ms j).counts g.origin).started index es entry _ x member
+  rw [saved, ← List.append_assoc] at split
+  rw [split] at history
+  have born := orderedRecord (ms j).trace st.id origin
+    (g.origin ++ [((ms j).counts g.origin).started + index], 0)
+    before after (args ++ prior) x v rest ts targets last quiet
+  unfold Creation.appendEvents at born
+  rw [← history] at born
+  exact .ordered running choice step (Nat.lt_succ_self j) member rfl saved last read source
+    installed born (by omega) born
+
+#print axioms Copies.installOrdered
 
 variable {R : Reader} {w : Witness R} {src : SourceProgram}
 
@@ -140,9 +261,331 @@ theorem savedSelection (L : MemberLaunch code env ms p j st g es cs q y k)
     preservedSelection L origin.live selected,
     installedSelection L _ _ _ _ suffix last plain ts origin.targets⟩
 
+/-- At the access cut, use the original binding tracked by the copies.
+The private record is evidence of installation only. -/
+theorem Copies.useAtCut {n bound i : Nat} {root physical : Root} {x : String}
+    {v : Held} {ts : List Place} {h : Holder R.BodyTy} {a : AState R.BodyTy}
+    {strand : StrandId} {frame : Frame SourcePt} {place : Place} {next : Held → Row SourcePt}
+    {access : Access}
+    {store : Store} {events : List RowEvent}
+    (copies : Copies code env ms root x v ts i bound n physical)
+    (running : RunningFrame code env (ms n) strand st frame)
+    (quiet : NoRebind physical (events.map RowEvent.toEvKind))
+    (targets : v.targets = some ts)
+    (cut : RowPrefix st.reach (Code.rowAt code frame.point frame.act) (ms n).store (.read place next) store events)
+    (atPlace : access = { kind := .read, place := place.redirectBy st.reach.redirect })
+    (binding : access.place = ⟨physical, []⟩)
+    (allowed : access.defined store st.reach.holding = true)
+    (lookup : store.root? physical = some v)
+    (path : Trail w src code env ms n root ts v i bound h
+      ((ms n).emit strand (events.map RowEvent.toEvKind)).trace a)
+    (ok : h.invalid = none) (mem : h ∈ a.holders) :
+    (∃ first state, BindingSource w src code env ms bound root v ts i first state) ∧
+    (∀ candidate index, useAt ((ms n).emit strand (events.map RowEvent.toEvKind)).trace
+      root i v candidate index = true ↔ candidate = root ∧ index = i) ∧
+    (∃ d, lastBind ((ms n).emit strand (events.map RowEvent.toEvKind)).trace physical =
+      some (d, ts, v.support)) ∧
+    (ms n).strand? strand = some st ∧
+    RowPrefix st.reach (Code.rowAt code frame.point frame.act) (ms n).store
+      (next v) store (events ++ [.access access none]) := by
+  obtain ⟨sel, source⟩ := path.selection ok mem
+  have get : store.get? access.place = some v := by
+    rw [binding]
+    exact lookup
+  refine ⟨source, ?_, ?_, running.2.2.1, cut.step (.read atPlace allowed get)⟩
+  · intro candidate index
+    rw [useAt_iff targets]
+    exact ⟨fun test => ⟨test.1, test.2.1⟩, fun test => ⟨test.1, test.2, sel⟩⟩
+  · have keep : lastBind ((ms n).emit strand (events.map RowEvent.toEvKind)).trace physical =
+        lastBind (ms n).trace physical := by
+      unfold Machine.emit
+      split
+      · exact noRebind_last _ _ _ _ _ quiet
+      · rfl
+    rw [keep]
+    cases copies with
+    | original record => exact ⟨_, record⟩
+    | copy _ _ _ _ _ _ _ _ current => exact ⟨_, current⟩
+    | ordered _ _ _ _ _ _ _ _ _ _ _ _ _ current => exact ⟨_, current⟩
+
+#print axioms Copies.useAtCut
 #print axioms ReadAt.lookup
 #print axioms Preparation.lookup
 #print axioms savedSuffix
 #print axioms savedSelection
+
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+
+/-- A preparation reads the holder itself. Its target need not be usable. -/
+def holderRead (r : StrandReach) (home : String → ActId) (x : String) : Access :=
+  { kind := .read, place := (Place.binding (home x) x).redirectBy r.redirect }
+
+/-- Evidence at entry, before the first attempt. -/
+structure PreparedReads (r : StrandReach) (s : Store) (home : String → ActId)
+    (names : List String) (value : String → Held) : Prop where
+  allowed : ∀ x ∈ names, (holderRead r home x).defined s r.holding = true
+  lookup : ∀ x ∈ names, s.get? (holderRead r home x).place = some (value x)
+  reference : ∀ x ∈ names, (value x).targets.isSome = true
+
+variable {r : StrandReach} {s : Store} {home : String → ActId} {names : List String}
+  {value : String → Held}
+
+/-- On an ordered strand only the holder needs to be present.
+No assumption about the validity of its target enters the permission. -/
+theorem PreparedReads.ofBindings (straight : r.redirect = [])
+    (live : ∀ x ∈ names, home x ∈ s.acts)
+    (bound : ∀ x ∈ names, s.root? (.binding (home x) x) = some (value x))
+    (refs : ∀ x ∈ names, (value x).targets.isSome = true) :
+    PreparedReads r s home names value := by
+  have get : ∀ x ∈ names, s.get? (holderRead r home x).place = some (value x) := by
+    intro x hx
+    rw [holderRead, straight]
+    exact bound x hx
+  refine ⟨?_, get, refs⟩
+  intro x hx
+  have exists_ : s.placeExists (holderRead r home x).place = true := by
+    rw [holderRead, straight]
+    change s.placeExists (Place.binding (home x) x) = true
+    simp [Store.placeExists, Store.rootExists, Place.binding, live x hx]
+  have allowed : (holderRead r home x).admitted r.holding = true := by
+    rw [holderRead, straight]
+    rfl
+  rw [Access.defined, exists_, Store.holds, get x hx, allowed]
+  simp
+
+/-- At any cut of the ordered prefix, including the first preparation,
+use the actual strand and the stack frame that holds each name. The
+home frame can differ from both the top and the referent's owner. -/
+theorem PreparedReads.atRun {b : Started SiteCode} {env : Env}
+    {ms : Nat → Machine SourcePt} {i last : Nat} {id : StrandId}
+    {st : Strand SourcePt} {f : Frame SourcePt} {fs : List (Frame SourcePt)}
+    (run : RunTo b env ms last) (cut : i ≤ last) (ordered : NoneTaken (ms last))
+    (get : (ms i).strand? id = some st) (top : st.frames = f :: fs)
+    (straight : Reaches b env (Machine.start b) (ms i) → NoneTaken (ms i) →
+      ∀ strand ∈ (ms i).strands, strand.reach.redirect = [])
+    (homes : ∀ x ∈ names, ∃ g ∈ f :: fs, g.act = homeIn f.point.inside f.act x)
+    (bound : ∀ x ∈ names,
+      (ms i).store.root? (.binding (homeIn f.point.inside f.act x) x) = some (value x))
+    (refs : ∀ x ∈ names, (value x).targets.isSome = true) :
+    st.reach.redirect = [] ∧
+      PreparedReads st.reach (ms i).store (homeIn f.point.inside f.act) names value := by
+  have reach := run.started cut
+  have here := ordered.before reach (run.reaches cut (Nat.le_refl last))
+  have mem : st ∈ (ms i).strands := List.mem_of_find?_eq_some get
+  have plain := straight reach here st mem
+  refine ⟨plain, PreparedReads.ofBindings plain ?_ bound refs⟩
+  intro x hx
+  obtain ⟨g, frame, eq⟩ := homes x hx
+  rw [← eq]
+  apply (FrameReach.struct_reaches reach).alive st mem
+  apply List.mem_append_left
+  exact List.mem_map.mpr ⟨FrameReach.key g,
+    List.mem_map.mpr ⟨g, by rw [top]; exact frame, rfl⟩, rfl⟩
+
+#print axioms PreparedReads.atRun
+
+/-- The source lookup must name this home's image. Recover the
+physical value, including range base and selectors, before the row runs. -/
+theorem PreparedReads.atSource {b : Started SiteCode} {env : Env}
+    {ms : Nat → Machine SourcePt} {n : Nat} {id : StrandId}
+    {st : Strand SourcePt} {f : Frame SourcePt}
+    (run : RunTo b env ms n) (frame : OrderedFrame b env (ms n) id st f)
+    (straight : Reaches b env (Machine.start b) (ms n) → NoneTaken (ms n) →
+      ∀ strand ∈ (ms n).strands, strand.reach.redirect = [])
+    (homes : ∀ x ∈ names, ∃ g ∈ st.frames, g.act = homeIn f.point.inside f.act x)
+    (mapped : ∀ x ∈ names, viewNames (ms n).running
+      (.binding (homeIn f.point.inside f.act x) x) = .binding f.readAct x)
+    (bound : ∀ x ∈ names, ∃ v, (ms n).asSource.store.root? (.binding f.readAct x) = some v ∧
+      v.targets.isSome = true) :
+    ∃ values, PreparedReads st.reach (ms n).store (homeIn f.point.inside f.act) names values ∧
+      ∀ x ∈ names, (ms n).asSource.store.root? (.binding f.readAct x) =
+        some ((values x).renamed (viewNames (ms n).running)) := by
+  let root := fun x => Root.binding (homeIn f.point.inside f.act x) x
+  let values := fun x => ((ms n).store.root? (root x)).getD (.ref (Place.binding f.act x))
+  have actual : ∀ x ∈ names, (ms n).store.root? (root x) = some (values x) ∧
+      (values x).targets.isSome = true ∧
+      (ms n).asSource.store.root? (.binding f.readAct x) =
+        some ((values x).renamed (viewNames (ms n).running)) := by
+    intro x hx
+    have eq : (ms n).asSource.store.root? (.binding f.readAct x) =
+        ((ms n).store.root? (root x)).map (Held.renamed (viewNames (ms n).running)) := by
+      rw [← mapped x hx]
+      exact Store.root?_renamed (viewNames_injective _) _ _
+    obtain ⟨v, hit, ref⟩ := bound x hx
+    rw [eq] at hit
+    obtain ⟨w, get, same⟩ := Option.map_eq_some_iff.mp hit
+    have val : values x = w := by simp [values, get]
+    rw [val, eq, get]
+    refine ⟨rfl, ?_, rfl⟩
+    rw [← same] at ref
+    cases w <;> exact ref
+  obtain ⟨fs, top⟩ := frame.1.2.2.2.2.2
+  have checked := PreparedReads.atRun (names := names) (value := values)
+    run (Nat.le_refl n) frame.2 frame.1.2.2.1 top straight
+    (by rw [← top]; exact homes) (fun x hx => (actual x hx).1)
+    (fun x hx => (actual x hx).2.1)
+  exact ⟨values, checked.2, fun x hx => (actual x hx).2.2⟩
+
+#print axioms PreparedReads.atSource
+
+/-- Recover the inputs of a later site after removing the member. A
+skipped name must already have an outer value. Names outside the
+hand-back list retain their old lookup. -/
+theorem PreparedReads.afterReturn {w : MemberAt} {own a : ActId}
+    {inside : Option MemberAt} {outerNames' : List String}
+    {before written : Store} {reach : StrandReach} {events : List RowEvent}
+    (plain : reach.redirect = [])
+    (ran : execRow reach (w.handBack own) before [] = .ok written events (.ret []))
+    (outer : w.outer = outerNames inside a outerNames')
+    (scope : ∀ x ∈ names, x ∈ outerNames')
+    (straight : r.redirect = [])
+    (live : ∀ x ∈ names, homeIn inside a x ∈ s.acts)
+    (outside : ∀ x ∈ names, homeIn inside a x ≠ own)
+    (kept : ∀ x ∈ names, s.root? (.binding (homeIn inside a x) x) =
+      (written.dropActivation own).root? (.binding (homeIn inside a x) x))
+    (source : ∀ x ∈ names,
+      let old := before.root? (.binding (homeIn inside a x) x)
+      if x ∈ w.bound.filter (fun n => (Place.binding own n).outsideCopies) then
+        ∀ v, before.root? (.binding own x) = some v →
+          (if DescribeProof.Loop.departing own v then old else some v) = some (value x)
+      else old = some (value x))
+    (refs : ∀ x ∈ names, (value x).targets.isSome = true) :
+    PreparedReads r s (homeIn inside a) names value := by
+  apply PreparedReads.ofBindings straight live _ refs
+  intro x hx
+  rw [kept x hx, FrameStep.root?_drop_other _ _ (fun _ eq => outside x hx (Root.binding.inj eq).1)]
+  have input := source x hx
+  by_cases sent : x ∈ w.bound.filter (fun n => (Place.binding own n).outsideCopies)
+  · obtain ⟨v, get, result⟩ :=
+      DescribeProof.Loop.handBack_lookup plain ran outer (scope x hx) sent
+    rw [result]
+    simp only [ite_eq_left sent] at input
+    exact input v get
+  · rw [((DescribeProof.Loop.handBack plain ran).2.keeps _ (by
+      intro y hy eq
+      exact sent ((Root.binding.inj eq).2.symm ▸ hy)))]
+    simpa only [ite_eq_right sent] using input
+
+#print axioms PreparedReads.afterReturn
+
+/-- A missing binding cannot provide preparation evidence, even at a
+later index whose predecessors have already been read. -/
+theorem PreparedReads.missing {x : String} (mem : x ∈ names)
+    (absent : s.get? (holderRead r home x).place = none) :
+    ¬ PreparedReads r s home names value := by
+  intro h
+  rw [h.lookup x mem] at absent
+  cases absent
+
+theorem PreparedReads.prepared (h : PreparedReads r s home names value)
+    (next : List (String × Held) → SourcePt) (seen : List (String × Held)) :
+    Row.Prepared r s (readRefs home names seen fun xs => .finish (.goto (next xs))) := by
+  induction names generalizing seen with
+  | nil => exact .finish _
+  | cons x xs ih =>
+    have hx : x ∈ x :: xs := List.mem_cons_self
+    rw [readRefs]
+    refine .read (h.allowed x hx) (h.lookup x hx) (h.reference x hx) (ih ?_ _)
+    exact ⟨fun y hy => h.allowed y (List.mem_cons_of_mem _ hy),
+      fun y hy => h.lookup y (List.mem_cons_of_mem _ hy),
+      fun y hy => h.reference y (List.mem_cons_of_mem _ hy)⟩
+
+/-- All cuts use the entry store, including a cut after repeated reads. -/
+theorem PreparedReads.starts (h : PreparedReads r s home names value)
+    (next : List (String × Held) → SourcePt) {row : Row SourcePt} {u : Store} {acc : List RowEvent}
+    (path : RowPrefix r (readRefs home names [] fun xs => .finish (.goto (next xs))) s row u acc) :
+    row.StartsDefined r u := by
+  exact (h.prepared next []).starts path
+
+/-- The continuation receives exactly the values read, in source order. -/
+theorem PreparedReads.run (h : PreparedReads r s home names value)
+    (next : List (String × Held) → SourcePt) (seen : List (String × Held)) (before : List RowEvent) :
+    execRow r (readRefs home names seen fun xs => .finish (.goto (next xs))) s before =
+      .ok s (before ++ names.map (fun x => RowEvent.access (holderRead r home x) none))
+        (.goto (next (seen ++ names.map (fun x => (x, value x))))) := by
+  induction names generalizing seen before with
+  | nil => simp [readRefs, execRow]
+  | cons x xs ih =>
+    have hx : x ∈ x :: xs := List.mem_cons_self ..
+    have tail : PreparedReads r s home xs value :=
+      ⟨fun y hy => h.allowed y (List.mem_cons_of_mem _ hy),
+       fun y hy => h.lookup y (List.mem_cons_of_mem _ hy),
+       fun y hy => h.reference y (List.mem_cons_of_mem _ hy)⟩
+    have allowed := h.allowed x hx
+    have lookup := h.lookup x hx
+    unfold holderRead at allowed lookup
+    rw [readRefs, execRow]
+    simp only [allowed, lookup, ih tail, List.map_cons, List.append_assoc,
+      List.cons_append, List.nil_append, holderRead]
+
+/-- The local stop exclusion applies before any launch has occurred. -/
+theorem PreparedReads.not_stuck (h : PreparedReads r s home names value)
+    (next : List (String × Held) → SourcePt) :
+    ∀ why, execRow r (readRefs home names [] fun refs => .finish (.goto (next refs))) s [] =
+      .stuck why → stuckOwner why ≠ some .ownership :=
+  Row.not_stuck (fun _ _ _ path => h.starts next path) _ _ _ .entry
+
+/-- Recover the list independently of the member table. In particular,
+agreement among all the members cannot hide an omitted reference. -/
+theorem PreparedReads.saved {f : SourceFn} {site : SourceSite} {pt : SourcePt}
+    (h : PreparedReads r s home (usedRefs f site.positions) value)
+    (straight : r.redirect = []) (plain : StorePlain s) (decl : FnNames f)
+    {after : Store} {events : List RowEvent} {q : SourcePt}
+    (ran : execRow r (readRefs home (usedRefs f site.positions) [] fun refs =>
+      .finish (.goto { pt with caller := some (.launch none refs pt.inside) })) s [] =
+        .ok after events (.goto q)) :
+    after = s ∧ events = (usedRefs f site.positions).map (fun x => .access (holderRead r home x) none) ∧
+      q.refs = (usedRefs f site.positions).map (fun x => (x, value x)) := by
+  have result := h.run (fun refs => { pt with caller := some (.launch none refs pt.inside) }) [] []
+  rw [result, List.nil_append, List.nil_append] at ran
+  cases ran
+  refine ⟨rfl, rfl, SourceCopies.preparedRefs (site := site) (home := home) decl
+    (by simp [List.map_map, Function.comp_def]) plain ?_ ?_⟩
+  · intro z mem
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+    have got := h.lookup x hx
+    rw [holderRead, straight] at got
+    exact got
+  · intro z mem
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp mem
+    exact h.reference x hx
+
+/-- The direct and nested member constructors append the same complete
+list, even for a member that will wait before executing. -/
+theorem memberInputs {prm : RowParams} {src : Source} {f : SourceFn} {site : SourceSite}
+    {q : SourcePt} {act : ActId} {entries : List (SourcePt × List (String × Held))}
+    (saved : q.refs = (usedRefs f site.positions).map (fun x => (x, value x)))
+    (made : site.positions.mapM (siteMember prm src site f q.inside act q.refs) = .ok entries)
+    {entry : SourcePt × List (String × Held)} (mem : entry ∈ entries) :
+    ∃ p ∈ site.positions, ∃ pi, posInfo f p = some pi ∧
+      let refs := (usedRefs f site.positions).map (fun x => (x, value x))
+      let w := runMember site.fn f q.inside act p pi (refs.map Prod.fst)
+      entry = if q.inside.isNone && callStatement prm src pi.stmt then
+        (site.entry act p, memberBindings act pi ++ refs)
+      else (w.next { fn := site.fn, pos := p }, w.inputs ++ refs) := by
+  obtain ⟨p, hp, built⟩ := SourceCopies.mapM_ok_mem made entry mem
+  rw [saved] at built
+  unfold siteMember at built
+  cases info : posInfo f p with
+  | none => simp [info] at built
+  | some pi =>
+    refine ⟨p, hp, pi, info, ?_⟩
+    cases moves : partMove? pi.scope pi.stmt with
+    | some _ => simp [info, moves] at built
+    | none =>
+      cases leads : site.leadsOn f p with
+      | false => simp [info, moves, leads] at built
+      | true =>
+        by_cases call : (q.inside.isNone && callStatement prm src pi.stmt) = true <;>
+          simpa [info, moves, leads, call] using built.symm
+
+#print axioms PreparedReads.saved
+#print axioms memberInputs
+#print axioms PreparedReads.ofBindings
+#print axioms PreparedReads.starts
+#print axioms PreparedReads.run
+#print axioms PreparedReads.not_stuck
 
 end Kernel.MemberEntry

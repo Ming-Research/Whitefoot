@@ -45,8 +45,8 @@ theorem checked_of_read (code : C) (stand : Standing n prog s (f :: rest))
   cases res with
   | stuck why => rfl
   | ok store evs ctl =>
-    change (MemberControl.read c.body fn n f rest k node ctl).map _ = some seen at saw
-    cases read : MemberControl.read c.body fn n f rest k node ctl with
+    change (MemberControl.read store c.body fn n f rest k node ctl).map _ = some seen at saw
+    cases read : MemberControl.read store c.body fn n f rest k node ctl with
     | none =>
       rw [read] at saw
       cases saw
@@ -220,9 +220,15 @@ theorem Ordered.creations (h : Ordered R sizes last)
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
   obtain ⟨ctl, row, eq⟩ := k.ran (store := store) (evs := evs) (ctl := .create kind w x d q) ran
   obtain ⟨q', rfl⟩ := control_create eq
-  obtain ⟨fn, j, b, node, y, src, ty, at_, facts⟩ :=
+  obtain ⟨ty, origin, facts⟩ :=
     walks u p.upTo s st f store evs kind w x d q' ⟨k.running, h.untaken p⟩ row
-  exact ⟨fn, j, b, node, y, src, ty, k.node.trans at_, facts⟩
+  obtain ⟨pos, at_⟩ := h.creation_node p k.running k.frames row
+  refine ⟨ty, ?_, facts⟩
+  change (nodes R.nodeOf).creationType R.prog g.point kind = some ty
+  unfold NodeMap.creationType at origin ⊢
+  rw [k.node, at_]
+  rw [at_] at origin
+  exact origin
 
 omit [DecidableEq Ty] in
 /-- What the environment gives a step depends on the origin of its frame. -/
@@ -328,7 +334,7 @@ theorem Ordered.attempts (h : Ordered R sizes last) (attempt : RowsAttemptTheirN
     (S).RowsAttemptTheirNode := by
   intro v s t g fn j c a node running at_ inBody
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
-  have ok := attempt u s st f fn j c a node ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) inBody
+  have ok := (attempt u s st f fn j c a node ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) inBody).1
   change (Code.rowAt (Program.mk R.code) g.point g.act).attemptsAll t.reach _ u.store [] = true
   rw [k.code, ← ok, show t.reach = st.reach by rw [k.same]; rfl]
   refine attemptsAll_row _ _ (fun x store acc => ?_) _ _ _
@@ -368,9 +374,8 @@ theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : RowsKeepHandles 
             intro z hz
             obtain ⟨e, mem, arg⟩ := List.mem_flatMap.mp hz
             obtain ⟨a, ha, rfl⟩ := List.mem_map.mp arg
-            obtain ⟨y, ref⟩ := (MemberControl.bindings (refs e mem)).2 a ha
-            rw [ref]
-            rfl
+            have ref := ((MemberControl.bindings (refs e mem)).2 a ha).reference
+            cases eq : a.2 <;> simp [eq, Held.targets, Held.handleList] at ref ⊢
           · contradiction
       | _ => rfl
     · exact (ends_silent k.top ends).elim

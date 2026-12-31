@@ -299,7 +299,7 @@ from. -/
 private theorem member_calls {b : Body Ty} {fn k : Nat} {node : Node Ty} {f : Frame P} {fs : List (Frame P)}
     {entry resume : P} {args : List (String × Held)} {dests : List Place} {seen : Control P}
     (stand : Standing n prog s (f :: fs)) (diff : f.readAct ≠ f.act)
-    (read : MemberControl.read b fn n f fs k node (.call entry args dests resume) = some seen) :
+    {checkedStore : Store} (read : MemberControl.read checkedStore b fn n f fs k node (.call entry args dests resume) = some seen) :
     Standing n prog s ({ f with point := resume } :: fs) := by
   have different : (f.readAct == f.act) = false := beq_eq_false_iff_ne.mpr diff
   cases dests with
@@ -416,7 +416,7 @@ theorem stood_of {last : Machine P} (entry : ∀ a, PointReading.act (Code.entry
               obtain ⟨seen, read, _⟩ := checked_control ok
               by_cases group : ∃ ms cells next, ctl = .overlap ms cells next
               · obtain ⟨ms, cells, next, rfl⟩ := group
-                have accepted : ms.isEmpty = false ∧ MemberControl.launch c.body fn R.nodeOf f
+                have accepted : ms.isEmpty = false ∧ MemberControl.launch store c.body fn R.nodeOf f
                     (u.counts f.origin).started node ms next = true := by
                   cases ms with
                   | nil => simp [MemberControl.read] at read
@@ -438,7 +438,7 @@ theorem stood_of {last : Machine P} (entry : ∀ a, PointReading.act (Code.entry
                   have check := accepted.2
                   simp only [MemberControl.launch, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at check
                   have first : f.act.2 = 0 → f.act.1 = x.id := stand.first f List.mem_cons_self check.1.1.1
-                  have queue := MemberControl.queued
+                  have queue := MemberControl.queued (store := store)
                     (site := ((ReplaySteps.rowMachine u x.id store evs).counts f.origin).sites) ms
                     ((ReplaySteps.rowMachine u x.id store evs).setCounts f.origin
                       { (ReplaySteps.rowMachine u x.id store evs).counts f.origin with

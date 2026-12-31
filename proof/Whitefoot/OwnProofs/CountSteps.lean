@@ -75,22 +75,6 @@ theorem join_none {r : StrandReach} : ∀ {ids : List StrandId} {M M' : Machine 
       exact rest _ h
     · exact rest _ h
 
-theorem claims_objects : ∀ (as : List Access) (m : Machine P) {o : ObjId} {ob : Obj},
-    (o, ob) ∈ (m.noteClaims as).objects → ∃ ob', (o, ob') ∈ m.objects
-  | [], _, _, ob, h => ⟨ob, h⟩
-  | a :: as, m, o, ob, h => by
-    have ih := fun n : Machine P => claims_objects as n (o := o) (ob := ob)
-    unfold Machine.noteClaims at ih h
-    rw [List.foldl_cons] at h
-    obtain ⟨ob', h⟩ := ih _ h
-    split at h
-    · split at h
-      · obtain ⟨⟨i, x⟩, mem, eq⟩ := List.mem_map.mp h
-        simp only at eq
-        split at eq <;> · cases eq; exact ⟨_, mem⟩
-      · exact ⟨_, h⟩
-    · exact ⟨_, h⟩
-
 end Parts
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m₂ : Machine P}
@@ -932,7 +916,7 @@ theorem row_taken (keeps : R.RowsKeepHandlesAt m) (joins : Joins R m.strands) (r
         exact ⟨w, key ▸ List.mem_of_find?_eq_some first⟩
       obtain ⟨ob', mem⟩ := mem
       have there := fresh_ o ob' mem
-      obtain ⟨_, g, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, key⟩ := new
+      obtain ⟨_, g, _, _, _, _, _, _, _, _, _, key⟩ := new
       rw [key] at there
       exact absurd there (Nat.lt_irrefl _)
   refine ⟨fn, j, b, node, reach, run, count, joins, running, res, row,
@@ -1193,9 +1177,10 @@ theorem shift_moves (here : R.At m) (active : Active m.store) {m' : Machine P} {
   · exact ⟨[], .still objects store walks ended source, fun _ h => (nomatch h), fun a ha _ => by rwa [store]⟩
   · have fresh : sh.next ∉ m.store.acts := fun h => sh.fresh (here.inv.acts _ h) rfl
     have none_ : (args.flatMap fun x => x.2.handleList) = [] := List.flatMap_eq_nil_iff.mpr fun x hx => by
-      obtain ⟨y, eq⟩ := refs x hx
-      rw [eq]
-      rfl
+      have ref := (refs x hx).reference
+      cases eq : x.2 with
+      | owned => rw [eq] at ref; cases ref
+      | ref | range => rfl
     have kept : ∀ y ∈ m'.strands, ∀ c ∈ y.frames, ∃ z ∈ m.strands, ∃ g ∈ z.frames, g.act = c.act := by
       intro y hy c hc
       rcases sh.mem hy with rfl | ⟨before, _⟩
@@ -1407,7 +1392,7 @@ theorem trailed (plain : literalsWithoutHandles R.prog = true) {H : List (ObjId 
     have source := SeqRun.ReachedOver.before arrived before.reaches taken
     have grows := before.grows_made source.1 made
     have running : ∃ st f, R.Running m s st f := by
-      obtain ⟨st, f, _, _, _, _, _, _, _, _, _, _, _, _, running, _⟩ := made
+      obtain ⟨st, f, _, _, _, _, _, _, running, _⟩ := made
       exact ⟨st, f, running⟩
     obtain ⟨st, f, running⟩ := running
     have old := ih (SeqRun.ReachedOver.arrived source) (past.source taken) (fun u v s reach first rest =>
@@ -1456,7 +1441,7 @@ theorem trailed (plain : literalsWithoutHandles R.prog = true) {H : List (ObjId 
         | honest step => exact step
       obtain ⟨_, _, _, _, _, _, found, _, _, _, mode, _⟩ := HostCalls.produced_strands step
       -- the strand waits, so its row creates nothing
-      have still : ∀ o t, ¬ Creates R m s o t := fun o t ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, running, _⟩ => by
+      have still : ∀ o t, ¬ Creates R m s o t := fun o t ⟨_, _, _, _, _, _, _, _, running, _⟩ => by
         have runs := running.2.2.2.2.1
         rw [← Option.some.inj (found.symm.trans running.2.2.1), mode] at runs
         cases runs

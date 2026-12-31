@@ -1,8 +1,9 @@
 module
 
 public import Whitefoot.ContextParts
-public import Whitefoot.SourceRowsProof
 public import Whitefoot.StuckOwners
+public import Whitefoot.ReaderTexts
+public import Whitefoot.MemberRowsProof
 
 /-!
 # The reasons and the points a source's rows give
@@ -144,24 +145,6 @@ abbrev RowFine (why : String) : Prop := Fine why ∧ why ∉ machineStops
 theorem codeStops_contexts : ∀ why ∈ codeStops, stuckOwner why = some .contexts := by decide +kernel
 
 theorem machineStops_contexts : ∀ why ∈ machineStops, stuckOwner why = some .contexts := by decide +kernel
-
-/-- What the reasons a reader's own parameters give are: each has an owner,
-and none is chapter 12's, whose texts only the machine and the construct
-table's rows give. And what its instances of the functions with no source body
-are: the entry of a supplied definition is the first point of no function of
-the source, and no member's; and a host function that waits takes a reference,
-as each one PRE-2 declares does, so no start calls one [WAIT-3]. -/
-structure ReaderTexts (prm : RowParams) (src : Source) : Prop where
-  operation : ∀ row targs vs why, prm.operation row targs vs = .error why →
-    stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts
-  callee : ∀ path why, prm.callee src path = .unresolved why →
-    stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts
-  outcome : ∀ v why, prm.outcome src v = .error why →
-    stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts
-  supplied : ∀ caller at_ t entry, prm.target caller at_ = some t → t.kind = .supplied entry →
-    entry.caller = none ∧ entry.phase = 0 ∧ src.fn? entry.fn = none
-  host : ∀ caller at_ t fn writes ends, prm.target caller at_ = some t → t.kind = .host fn writes ends →
-    t.waits = true → t.referenceParams ≠ []
 
 theorem RowFine.of_other {why : String} (h : stuckOwner why ≠ none ∧ stuckOwner why ≠ some .contexts) : RowFine why :=
   ⟨⟨h.1, fun mem => h.2 (codeStops_contexts why mem)⟩, fun mem => h.2 (machineStops_contexts why mem)⟩
@@ -1147,15 +1130,20 @@ private theorem readRefs_ends {K : Control SourcePt → Prop} {out : String → 
   | [], read => rest read
   | _ :: names, _ => .read _ _ fun _ => readRefs_ends home rest names _
 
-theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt}
+/-- The row at a point of the source goes on at points of the source, or, from
+the header of a counted loop that is a site, at the launch of its range. -/
+theorem plainRow_settles {G : SourcePt → Prop} (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt}
+    (to : ∀ q : SourcePt, q.caller = none → G q)
+    (launch : c.isLoop pt.fn pt.pos = true → ∀ phase range refs,
+      G { fn := pt.fn, pos := pt.pos, phase, caller := some (.launch (some range) refs none) })
     (plain : pt.caller = none)
     (stands : ∀ f pi s, c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi →
       (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) →
         RowStands c.base.params c.base.source f pt s) (act : ActId) :
-    RowEnds (Control.Settled (Bare c)) RowFine (c.plainRow pt act) := by
-  have source : RowEnds (Control.Settled (Bare c)) RowFine
+    RowEnds (Control.Settled G) RowFine (c.plainRow pt act) := by
+  have source : RowEnds (Control.Settled G) RowFine
       (sourceRowOf c.base.params c.base.source posInfo pt act) :=
-    sourceRowWith_ends (mk := fun q _ => q) texts (fun _ _ none => .inl none) posInfo plain (stands _ _ _) act
+    sourceRowWith_ends (mk := fun q _ => q) texts (fun q _ none => to q none) posInfo plain (stands _ _ _) act
   unfold SiteCode.plainRow
   split
   · exact source
@@ -1168,8 +1156,8 @@ theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : So
       · refine .read _ _ fun _ => .read _ _ fun _ => ?_
         split
         · split
-          · exact readRefs_ends _ (fun _ => .finish _ (.inr ⟨_, _, rfl, isLoop_site loop _ _ _ _⟩)) _ _
-          · exact .finish _ (.inl plain)
+          · exact readRefs_ends _ (fun _ => .finish _ (launch loop _ _ _)) _ _
+          · exact .finish _ (to _ plain)
         · exact .outside _ (by decide +kernel)
     · split
       · unfold loopEndRow
@@ -1177,11 +1165,20 @@ theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : So
         · exact .outside _ (by decide +kernel)
         · refine .read _ _ fun _ => ?_
           split
-          · exact .write _ _ _ (.finish _ (.inl plain))
+          · exact .write _ _ _ (.finish _ (to _ plain))
           · exact .outside _ (by decide +kernel)
       · split
-        · exact ends_edge (mk := fun q _ => q) fun _ _ none => .inl none
+        · exact ends_edge (mk := fun q _ => q) fun q _ none => to q none
         · exact source
+
+theorem plainRow_ends (texts : ReaderTexts c.base.params c.base.source) {pt : SourcePt}
+    (plain : pt.caller = none)
+    (stands : ∀ f pi s, c.base.source.fn? pt.fn = some f → posInfo f pt.pos = some pi →
+      (s = pi.stmt ∨ ∃ m, partMove? pi.scope pi.stmt = some m ∧ s = m.stmt) →
+        RowStands c.base.params c.base.source f pt s) (act : ActId) :
+    RowEnds (Control.Settled (Bare c)) RowFine (c.plainRow pt act) :=
+  plainRow_settles texts (fun _ none => .inl none)
+    (fun loop _ _ _ => .inr ⟨_, _, rfl, isLoop_site loop _ _ _ _⟩) plain stands act
 
 /-- The reader's parameters give the same texts where a member's marks displace
 no value. -/
