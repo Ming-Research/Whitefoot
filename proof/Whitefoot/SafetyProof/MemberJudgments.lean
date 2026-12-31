@@ -142,6 +142,17 @@ private theorem inputAt {a : Act (siteStateSetting src)}
     | nil => exact ih (st := siteAct st b)
     | cons d ds => exact ih (st := siteAct st b)
 
+/-- An edge without a fault has none at any of its operations. -/
+theorem rowFaultsAt {sp : SourceStateParams (siteStateSetting src)}
+    {derives : SiteState src → Obligation → Bool} {name r : String} {args : List String}
+    {ty : (siteStateSetting src).Ty}
+    (clean : siteFaults sp derives (some st) (before ++ .row name r args ty :: after) = []) :
+    siteRowFaults sp derives (siteActs st before) r args = [] := by
+  unfold siteFaults at clean
+  have h := List.flatMap_eq_nil_iff.mp clean _
+    (inputAt (before := before) (a := .row name r args ty) rfl)
+  exact (List.append_eq_nil_iff.mp h).2
+
 theorem rowAt {name r : String} {args : List String} {ty : (siteStateSetting src).Ty}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
     (edge : (p, some st, before ++ .row name r args ty :: after) ∈ siteEdges c (siteStatesOf c (siteDerivationFor src c))) :
