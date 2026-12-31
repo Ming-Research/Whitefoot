@@ -122,7 +122,7 @@ theorem valueRead_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPla
 
 section
 variable {T : Type} {s : SAccess T}
-private theorem fold_related (R : List (SAccess T) → List (SAccess T) → Prop)
+theorem foldKeyOrigins_related (R : List (SAccess T) → List (SAccess T) → Prop)
     {m n : (Sym → List (SAccess T)) → Sym → RPlace T → List (SAccess T)}
     {f g : Sym → List (SAccess T)} {defs : List (Sym × RPlace T)}
     (base : ∀ i, R (f i) (g i))
@@ -162,18 +162,18 @@ theorem resolveInputs_related (R : List (SAccess T) → List (SAccess T) → Pro
     intro f g h p
     refine lift _ _ _ _ ?_ h p
     unfold expanded
-    refine fold_related R keys ?_
+    refine foldKeyOrigins_related R keys ?_
     intro u v ok j r
     exact append (lift _ _ _ _ ok h r) (bytes j r)
   unfold resolveInputs
   dsimp only
   apply compare
-  refine fold_related R symbols ?_
+  refine foldKeyOrigins_related R symbols ?_
   intro u v ok j r
   exact append (compare _ _ ok r) (reads r)
 
 -- Relate the dependency list and the two access lists at each capture.
-private theorem fold_three {A B D : Type} (R : A → B → D → Prop)
+theorem foldKeyOrigins_three {A B D : Type} (R : A → B → D → Prop)
     {m : (Sym → A) → Sym → RPlace T → A}
     {n : (Sym → B) → Sym → RPlace T → B}
     {o : (Sym → D) → Sym → RPlace T → D}
@@ -224,7 +224,7 @@ private theorem liftInputs {c : Ctx T} {a : AState T} {k l f g : Sym → List (S
         rw [eq]
         exact List.mem_cons_of_mem _ sub
       · exact sub
-    have absent : ¬ ∃ q ∈ (match step with | .key i => ks i | x => x.syms.flatMap fs), extra q := by
+    have absent : ¬ ∃ q ∈ (match step with | .key i => ks i | .keys _ => [] | x => x.syms.flatMap fs), extra q := by
       rintro ⟨q,hq,hx⟩
       exact hit ⟨q, List.mem_flatMap.mpr ⟨step,inside,hq⟩,hx⟩
     rw [e] at h
@@ -266,7 +266,7 @@ theorem resolveInputs_cases {c : Ctx T} {a : AState T} {kw : ReadWidths} {p : RP
     unfold offsetInputs basic expand originAccesses
     dsimp only
     refine liftInputs ?_ ok q
-    refine fold_three (supplying s extra) (fun _ h => .inl h) ?_
+    refine foldKeyOrigins_three (supplying s extra) (fun _ h => .inl h) ?_
     intro u v w ih i r h
     rcases List.mem_append.mp h with h | h
     · exact (liftInputs (c := c) (a := a) ih ok r h).imp_left (List.mem_append_left _)
@@ -363,7 +363,7 @@ theorem resolveInputs_plain {c : Ctx T} {a : AState T} {kw : ReadWidths} {p : RP
     unfold offsetInputs expand originAccesses
     dsimp only
     refine sameInputs ?_ ok q
-    refine fold_three same (fun _ _ => rfl) ?_
+    refine foldKeyOrigins_three same (fun _ _ => rfl) ?_
     intro u v w ih i r h
     have eq : resolveWithKeys v c a r f = resolveWithKeys w c a r := sameInputs ih ok r h
     show resolveWithKeys v c a r f ++ _ = resolveWithKeys w c a r ++ _
@@ -1643,14 +1643,31 @@ def Ev.offsetsEager (tc : TypeCells Ty) (b : Body Ty) (e : Ev Ty) : Bool :=
   | .formRange _ q lo hi => eager q && (b.placeTy tc q).all fun t => eager (q.extend [.range t lo hi])
   | e => (e.places ++ e.guardPlaces).all eager
 
+/-- A direct key uses a definition checked by directKeysOrdered.
+A saved key is captured exactly once from a declared contiguous
+byte reference. Retain the primitive-element judgment used for
+grounding, independently of the scalar cell [OP-4]. -/
+def keysTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
+  p.steps.all fun
+    | .key i =>
+      match b.keyVar? i with
+      | none => (b.directKeys.map Prod.fst).contains i
+      | some x =>
+        match b.decl? x with
+        | some (t, .ref) => (tc.rangeElem? t).any tc.primitive && keyAvailable tc b [] i
+        | _ => false
+    | _ => true
+
 /-- A capture has one source. Computed offsets cannot shadow a
-binding, a direct byte operand or a previous computed offset. -/
+binding, a direct byte operand or a previous computed offset. The place
+a computed offset is read at has the form of an event's places. -/
 def originsFormed (tc : TypeCells Ty) (b : Body Ty) : Bool :=
   directKeysOrdered tc b [] b.directKeys &&
     (decide (b.inlineOffsets.map Prod.fst).Nodup &&
       b.nodes.all fun node => node.evs.all (Ev.offsetsEager tc b)) &&
     (b.inlineOffsets.all fun x => (b.keyVar? x.1).isNone &&
-      !(b.directKeys.map Prod.fst).contains x.1)
+      !(b.directKeys.map Prod.fst).contains x.1 &&
+      (stepsTyped tc b x.2 && layoutTyped tc b x.2 && keysTyped tc b x.2))
 
 /-- An extension of a checked table cannot replace a previous result.
 This applies to judgments at a use as well as to lists of reads. -/
@@ -1717,21 +1734,6 @@ theorem directKeysOrdered_dependencies {tc : TypeCells Ty} {b : Body Ty}
       · exact .inr (List.mem_cons.mpr (.inl same))
       · exact .inl earlier
     · exact .inr (List.mem_cons_of_mem _ later)
-
-/-- A direct key uses a definition checked by directKeysOrdered.
-A saved key is captured exactly once from a declared contiguous
-byte reference. Retain the primitive-element judgment used for
-grounding, independently of the scalar cell [OP-4]. -/
-def keysTyped (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
-  p.steps.all fun
-    | .key i =>
-      match b.keyVar? i with
-      | none => (b.directKeys.map Prod.fst).contains i
-      | some x =>
-        match b.decl? x with
-        | some (t, .ref) => (tc.rangeElem? t).any tc.primitive && keyAvailable tc b [] i
-        | _ => false
-    | _ => true
 
 omit [DecidableEq Ty] in
 theorem keysTyped_saved {tc : TypeCells Ty} {b : Body Ty} {p : RPlace Ty} {i : Sym} {x : String}

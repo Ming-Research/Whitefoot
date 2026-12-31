@@ -125,7 +125,7 @@ theorem originsFormed_saved {i : Sym} {x : Sym × String}
     cases saved
   · intro mem
     obtain ⟨y,here,eq⟩ := List.mem_map.mp mem
-    have empty := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp offsets y here)).1
+    have empty := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (List.all_eq_true.mp offsets y here)).1).1
     simp [eq, saved] at empty
 
 theorem originAccesses_saved (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty)

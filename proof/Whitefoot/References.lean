@@ -1805,9 +1805,12 @@ def resolveInputs (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : RPlace Ty �
     expand prior p ++ valueRead kw c st p) c.body.inlineOffsets (symRead c.body)
   expand offsets
 
+/-- The places whose reads a resolution of `p` can include, one step at a
+time. The step that selects a map's entries reads nothing itself. -/
 def offsetSources (keys offsets : Sym → List (RPlace Ty)) (p : RPlace Ty) :=
   p.steps.flatMap fun
     | .key i => keys i
+    | .keys _ => []
     | e => e.syms.flatMap offsets
 
 def offsetInputs (b : Body Ty) (prior : Sym → List (RPlace Ty)) (p : RPlace Ty) :=
