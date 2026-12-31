@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.FrameReads
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReads
 
 /-!
 # Where a row's runs from two stores part (#779)
@@ -9,6 +11,9 @@ disagree on, which both runs make (`splits`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowSplits
 

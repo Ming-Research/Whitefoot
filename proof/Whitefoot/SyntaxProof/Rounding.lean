@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.Shared
+module
+
+public import Whitefoot.SyntaxProof.Shared
 
 /-!
 # The proof of the rounding interval
@@ -20,6 +22,9 @@ subnormals, reaches down a quarter of its spacing (`holds_bottom`). The
 lemmas are in `Kernel.RoundingProof`, so that part L5's proof of
 `RoundIsRounding`, which reads the same `roundBinary`, can take them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

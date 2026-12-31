@@ -1,9 +1,14 @@
-import Whitefoot.TypeProof.ArgumentBindings
+module
+
+public import Whitefoot.TypeProof.ArgumentBindings
 
 /-! # Building the function node at a checked occurrence
 
 The qualifier identifies an interface introduction or a binding. Only
 the trailing list can instantiate a function. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 

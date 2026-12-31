@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Code
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Code
 
 /-!
 # The types of the values acts make (#2031)
@@ -8,6 +10,9 @@ Each act of an evaluation names a value. Its type is the one the act states
 reaches from the type of the root (`value_read`) or of the referent of the
 reference (`value_readThrough`) it starts from.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

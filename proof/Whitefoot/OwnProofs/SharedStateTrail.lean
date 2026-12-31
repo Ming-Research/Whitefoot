@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.SharedStateSteps
-import Whitefoot.OwnProofs.WholeSharedStates
+module
+
+public import Whitefoot.OwnProofs.SharedStateSteps
+public import Whitefoot.OwnProofs.WholeSharedStates
 
 /-!
 # The contents of live shared objects along one creation history
@@ -8,6 +10,9 @@ An existing object unheld after a step either retained its state or was
 handed back by that step. In the latter case the row and the binding's
 creation type are both read at the strict predecessor.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WholeSharedStates
 

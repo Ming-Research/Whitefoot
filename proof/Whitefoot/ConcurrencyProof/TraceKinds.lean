@@ -1,4 +1,6 @@
-import Whitefoot.Interpreter
+module
+
+public import Whitefoot.Interpreter
 
 /-!
 # What every event of a machine's trace is
@@ -10,6 +12,9 @@ host's keep it.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

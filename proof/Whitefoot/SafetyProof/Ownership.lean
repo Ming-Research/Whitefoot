@@ -1,5 +1,10 @@
-import Whitefoot.OwnProofs.MemberConclusions
-import Whitefoot.SafetyProof.Start
+module
+
+public import Whitefoot.OwnProofs.MemberConclusions
+public import Whitefoot.SafetyProof.Start
+
+@[expose] public section
+
 
 namespace Kernel
 

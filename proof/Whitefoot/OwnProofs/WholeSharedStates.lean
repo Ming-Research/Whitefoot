@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.Arrivals
-import Whitefoot.OwnProofs.OpenStateShaped
+module
+
+public import Whitefoot.OwnProofs.Arrivals
+public import Whitefoot.OwnProofs.OpenStateShaped
 
 /-!
 # Shared state between atomic statements
@@ -9,6 +11,9 @@ live shared object outside all holding lists. A close may leave its delivery
 queued while other strands run. The queue identifies the receiver and the
 object remains live until the delivery step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WholeSharedStates
 

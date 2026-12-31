@@ -1,7 +1,9 @@
-import Whitefoot.CellTypes
-import Whitefoot.OwnProofs.EventStores
-import Whitefoot.OwnProofs.GuardReads
-import Whitefoot.OwnProofs.StaticAccesses
+module
+
+public import Whitefoot.CellTypes
+public import Whitefoot.OwnProofs.EventStores
+public import Whitefoot.OwnProofs.GuardReads
+public import Whitefoot.OwnProofs.StaticAccesses
 
 /-!
 # Each read of one event gives a value of its place's kind (part L4)
@@ -18,6 +20,9 @@ hold what the frame has them hold (`guard_holds`).
 `handle_read` says of the read of the handle an atomic statement begins on
 that it gives a handle, whether or not the statement then waits.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventReads

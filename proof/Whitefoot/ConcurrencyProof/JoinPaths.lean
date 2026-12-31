@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 
 /-! # The effect of a step on each path (#1160)
 
@@ -10,6 +12,9 @@ of step keeps the observation of a path no write covers
 (`PlaceFrame.Progress.observes`). A machine an execution reaches, or one a
 strand reaches alone from it, keeps the walk's invariant.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

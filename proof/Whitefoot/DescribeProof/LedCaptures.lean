@@ -1,5 +1,7 @@
-import Whitefoot.RowActsStatements.Evaluation
-import Whitefoot.StateProof.Writes.Contents
+module
+
+public import Whitefoot.RowActsStatements.Evaluation
+public import Whitefoot.StateProof.Writes.Contents
 
 /-!
 # The captured reference at a cut of the acts (part L8, #2191)
@@ -9,6 +11,9 @@ cut applies to its entry reference. The two starts supply that typing
 at different arrivals. The comparison with the entry snapshot uses
 only the current state's agreement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

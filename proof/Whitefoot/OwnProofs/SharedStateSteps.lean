@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.OtherRoots
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.ConcurrencyProof.OwnStep
+module
+
+public import Whitefoot.OwnProofs.OtherRoots
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.ConcurrencyProof.OwnStep
 
 /-!
 # What a step leaves of the state of an object no strand holds (#2011)
@@ -11,6 +13,9 @@ leaves its state as it was, except when released or delivered to a close, after 
 only what the strand that waits for it names, which is no such state
 (`run_production`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace UnheldStates

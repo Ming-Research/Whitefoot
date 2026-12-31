@@ -1,4 +1,9 @@
-import Whitefoot.SafetyProof.LaunchValues
+module
+
+public import Whitefoot.SafetyProof.LaunchValues
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof

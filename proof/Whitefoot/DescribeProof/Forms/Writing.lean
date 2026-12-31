@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.BorrowTarget
-import Whitefoot.DescribeProof.Forms.Emptied
-import Whitefoot.DescribeProof.Forms.Names
-import Whitefoot.DescribeProof.Forms.RootNames
-import Whitefoot.DescribeProof.Forms.Simple
+module
+
+public import Whitefoot.DescribeProof.Forms.BorrowTarget
+public import Whitefoot.DescribeProof.Forms.Emptied
+public import Whitefoot.DescribeProof.Forms.Names
+public import Whitefoot.DescribeProof.Forms.RootNames
+public import Whitefoot.DescribeProof.Forms.Simple
 
 /-!
 # The forms of a statement that write a value (part L8, #2000)
@@ -13,6 +15,9 @@ names the value the first walk gave, which the target's acts keep
 (`valued_kept`). An assignment over a value first moves that into a temporary
 (`does_displaced`), and a conditional goes on by the edge of its value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

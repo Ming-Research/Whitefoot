@@ -1,5 +1,10 @@
-import Whitefoot.OwnProofs.SharedStateSteps
-import Whitefoot.OwnProofs.WholeRuns
+module
+
+public import Whitefoot.OwnProofs.SharedStateSteps
+public import Whitefoot.OwnProofs.WholeRuns
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HoldingEnds

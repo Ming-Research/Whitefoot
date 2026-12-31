@@ -1,8 +1,13 @@
-import Whitefoot.OwnProofs.SlotOfFit
-import Whitefoot.StateProof.Basics
-import Whitefoot.StateProof.Growing
+module
+
+public import Whitefoot.OwnProofs.SlotOfFit
+public import Whitefoot.StateProof.Basics
+public import Whitefoot.StateProof.Growing
 
 /-! # The readonly number table of a keyed selection -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

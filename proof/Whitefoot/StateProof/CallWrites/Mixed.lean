@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.CallWrites.Observed
-import Whitefoot.StateProof.Header.Observed
+module
+
+public import Whitefoot.StateProof.CallWrites.Observed
+public import Whitefoot.StateProof.Header.Observed
 
 /-!
 # A version with some of its parts taken from another content
@@ -14,6 +16,9 @@ shape above it (`Takes`), or below another written place, where they need not
 (`Due`): the call then left that other place absent or of another shape, and
 what is below it is the input's too (`taken_at`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

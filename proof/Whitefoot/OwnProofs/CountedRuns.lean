@@ -1,11 +1,13 @@
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.StrandSteps
-import Whitefoot.OwnProofs.OpenStateRow
-import Whitefoot.OwnProofs.SharedStateTrail
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.SharesReached
-import Whitefoot.OwnProofs.WaitingAbove
+module
+
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.StrandSteps
+public import Whitefoot.OwnProofs.OpenStateRow
+public import Whitefoot.OwnProofs.SharedStateTrail
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.SharesReached
+public import Whitefoot.OwnProofs.WaitingAbove
 
 /-!
 # The facts of the machines a run passes, proved in one induction
@@ -36,6 +38,9 @@ but on what the strands have taken (`Machine.taken`), which rises at each step.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L4's relation and part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 /-- The source of the first taken launch still has all its answers.

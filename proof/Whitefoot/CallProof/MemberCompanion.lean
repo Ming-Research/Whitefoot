@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.Covers
-import Whitefoot.StateCallLengths
+module
+
+public import Whitefoot.CallProof.Covers
+public import Whitefoot.StateCallLengths
 
 /-! # Lengths at a member call after substitution [EFF-1, EFF-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

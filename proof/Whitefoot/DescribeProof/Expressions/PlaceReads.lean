@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.ListedRuns
-import Whitefoot.DescribeProof.Expressions.PlacesJoined
+module
+
+public import Whitefoot.DescribeProof.Expressions.ListedRuns
+public import Whitefoot.DescribeProof.Expressions.PlacesJoined
 
 /-!
 # The read of a place in the induction (part L8, #2200)
@@ -15,6 +17,9 @@ to (`read_fits`). One that holds a reference is a binding as a whole (`StepsSay.
 its read gives the reference (`whole_named`). What the read takes besides, the cut where the
 place is found has (`CutFacts`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

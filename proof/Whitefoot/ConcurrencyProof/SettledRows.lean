@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.HeldRows
+module
+
+public import Whitefoot.ConcurrencyProof.HeldRows
 
 /-! # A row that goes on from what a reference parameter holds
 
@@ -12,6 +14,9 @@ adds one record, before a value is taken (`Gives.led`) or after it (`Gives.after
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the comparison of runs in part L12 (#2186).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Varied

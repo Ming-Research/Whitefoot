@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.RowPrefixPositions
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.SuffixOverlap
+module
+
+public import Whitefoot.OwnProofs.RowPrefixPositions
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.SuffixOverlap
 
 /-!
 # Part L4, block D, part 5c4c3. References before each access
@@ -9,6 +11,9 @@ import Whitefoot.OwnProofs.SuffixOverlap
 The induction runs over machine cuts. A newly installed reference uses the
 facts at its formation cut, which can precede the write that installs it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowPrefixReferencesProof
@@ -340,11 +345,11 @@ private theorem entry_selection (d : RowInput C P Ty) (x : RowAccess d.toRowRun)
   intro name
   simpa only [rootSel, entry_binding d x name] using before name
 
-private def Facts (d : RowInput C P Ty) (s : Store) : Prop :=
+def Facts (d : RowInput C P Ty) (s : Store) : Prop :=
   (∀ name, rootSel s d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name)) ∧
   heldWellFormed s d.f.act = true
 
-private abbrev Earlier (d : RowInput C P Ty) (n : Nat) :=
+abbrev Earlier (d : RowInput C P Ty) (n : Nat) :=
   ∀ j ≤ n, ∀ s, d.snapshot j = some s → Facts d s
 
 private theorem entry_facts (d : RowInput C P Ty) : Facts d d.m.store := by

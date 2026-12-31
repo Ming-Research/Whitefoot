@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.KnownReferents.Transfers
-import Whitefoot.DescribeProof.RootTypes.Placed
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Transfers
+public import Whitefoot.DescribeProof.RootTypes.Placed
 
 /-!
 # The bindings that hold one reference, along a function's code (part L8, #2193)
@@ -13,6 +15,9 @@ referent the source fixes (`states_clear`), so no header summarizes one or gives
 one a version (`settle_avoids`). `good_states` says then that what `Good` says
 holds of the state of each point of an accepted program's function.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

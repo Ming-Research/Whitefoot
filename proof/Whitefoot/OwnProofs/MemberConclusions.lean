@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.MemberCaptures
-import Whitefoot.OwnProofs.MemberFacts
-import Whitefoot.OwnProofs.MemberRelation
-import Whitefoot.OwnProofs.MemberStops
-import Whitefoot.OwnProofs.WholeRuns
+module
+
+public import Whitefoot.OwnProofs.MemberCaptures
+public import Whitefoot.OwnProofs.MemberFacts
+public import Whitefoot.OwnProofs.MemberRelation
+public import Whitefoot.OwnProofs.MemberStops
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Chapter 7's conclusions of an execution read in order
@@ -14,6 +16,9 @@ execution, read in the activation that reached its group. A strand of the
 execution that is stuck is stuck in the run (`stopped`), so the exclusions of
 the run's stops are exclusions of the execution's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

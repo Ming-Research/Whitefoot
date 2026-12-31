@@ -1,4 +1,6 @@
-import Whitefoot.HappensBefore
+module
+
+public import Whitefoot.HappensBefore
 
 /-!
 # Races read by events
@@ -18,6 +20,9 @@ afford at each of its ends. Two facts connect them with `Race`:
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over L1's traces, which part L14's first case uses for its safety.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

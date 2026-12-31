@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
-import Whitefoot.DescribeProof.HeldReferences.Edges
-import Whitefoot.DescribeProof.InPlaceCalls
-import Whitefoot.DescribeProof.EdgeBegins
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.OwnProofs.ExitSeparate
+module
+
+public import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
+public import Whitefoot.DescribeProof.HeldReferences.Edges
+public import Whitefoot.DescribeProof.InPlaceCalls
+public import Whitefoot.DescribeProof.EdgeBegins
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.OwnProofs.ExitSeparate
 
 /-!
 # The two sides of a call in the middle of an assignment
@@ -13,6 +15,9 @@ An operation on values leaves the store alone. Its result has a new name
 but is not a reference. The bindings have their old versions, and the
 history for the second transfer has the validity recorded by `ValidAs`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

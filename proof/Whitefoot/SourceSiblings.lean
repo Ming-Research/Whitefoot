@@ -1,6 +1,8 @@
-import Whitefoot.SourceArguments
-import Whitefoot.SiblingStatements
-import Whitefoot.SourceLaunches
+module
+
+public import Whitefoot.SourceArguments
+public import Whitefoot.SiblingStatements
+public import Whitefoot.SourceLaunches
 
 /-!
 # The runs of a source's code, for its members' premises [PAR-1]
@@ -13,6 +15,9 @@ takes two conditions more: that a node the reading gives where a site is
 launched is of a run, and that the state the reader gives a launch is that of
 the node there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

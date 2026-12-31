@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.CallReturn
-import Whitefoot.OwnProofs.RowControl
-import Whitefoot.OwnProofs.WaitingCreate
+module
+
+public import Whitefoot.OwnProofs.CallReturn
+public import Whitefoot.OwnProofs.RowControl
+public import Whitefoot.OwnProofs.WaitingCreate
 
 /-!
 # Part L4: the step that starts a strand (#1799)
@@ -19,6 +21,9 @@ alone: an owned value binds no reference.
   new activation (`OwnStep.fresh_child`). So its frames agree as they did after
   the row (`Reads`), and the running one goes on at the node after the start.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowControl

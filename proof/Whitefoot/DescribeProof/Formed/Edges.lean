@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Formed.Entered
-import Whitefoot.SourceStarts
+module
+
+public import Whitefoot.DescribeProof.Formed.Entered
+public import Whitefoot.SourceStarts
 
 /-!
 # The edges of a point
@@ -9,6 +11,9 @@ of the machine, and each that goes to a point arrives at it as `Good` says,
 not at the function's first point, and past no statement without a block but
 from the statement or from past it (`symEdges_fine`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

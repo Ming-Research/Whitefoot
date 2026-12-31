@@ -1,10 +1,15 @@
-import Whitefoot.FormedRows.Source
+module
+
+public import Whitefoot.FormedRows.Source
 
 /-! # Calls launched as members of a run
 
 The launch checks for part moves before selecting the call. Thus the
 arguments proved ready in the effective statement are the ones read here.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

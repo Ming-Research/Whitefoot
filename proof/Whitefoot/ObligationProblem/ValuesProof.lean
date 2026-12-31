@@ -1,6 +1,8 @@
-import Whitefoot.ObligationProblem.ClauseProof
-import Whitefoot.ObligationProblem.LeftProof
-import Whitefoot.DerivationProof.Compose
+module
+
+public import Whitefoot.ObligationProblem.ClauseProof
+public import Whitefoot.ObligationProblem.LeftProof
+public import Whitefoot.DerivationProof.Compose
 
 /-!
 # What is derived over a state's values holds there
@@ -11,6 +13,9 @@ clause does (`Base.goal_holds`). So the soundness of the one derivation
 (`derOutcomesHold`) gives that of `derivesValues`
 (`derivesValues_sound`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ObligationProblem
 
