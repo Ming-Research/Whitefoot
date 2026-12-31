@@ -118,15 +118,15 @@ The complete function declarations are the following records, each written as th
 
 ```
 fn box_new<T>(value: T) -> result: Box<T> pure;
-fn array_filled<T: copy, const n: u64>(value: T) -> result: Array<T, n> pure contract {
+fn array_filled<T: copy, const n: u64>(value: T) -> result: Array<T, n> pure repeatable contract {
   ensures result.len == n;
   ensures forall filled(k in 0_u64..result.len): result[k] == value;
 };
-fn slots_new<T, const n: u64>() -> result: Slots<T, n> pure contract {
+fn slots_new<T, const n: u64>() -> result: Slots<T, n> pure repeatable contract {
   ensures result.len == 0_u64;
   ensures result.cap == n;
 };
-fn ring_new<T, const n: u64>() -> result: Ring<T, n> pure contract {
+fn ring_new<T, const n: u64>() -> result: Ring<T, n> pure repeatable contract {
   ensures result.len == 0_u64;
   ensures result.cap == n;
   ensures result.head == 0_u64;
@@ -153,38 +153,38 @@ fn box_paged_new<T>(capacity: u64) -> result: Box<Paged<T>> pure contract {
   ensures result.inner.len == 0_u64;
   ensures result.inner.cap == capacity;
 };
-fn slots_from_array<T, const n: u64>(values: Array<T, n>) -> result: Slots<T, n> pure contract {
+fn slots_from_array<T, const n: u64>(values: Array<T, n>) -> result: Slots<T, n> pure repeatable contract {
   ensures result.len == n;
   ensures result.cap == n;
 };
-fn slots_into_array<T, const n: u64>(values: Slots<T, n>) -> result: Array<T, n> pure contract {
+fn slots_into_array<T, const n: u64>(values: Slots<T, n>) -> result: Array<T, n> pure repeatable contract {
   requires values.len == n;
   ensures result.len == n;
 };
-fn place_back<W, T>(window: &W, value: T) -> result: unit writes(window.len), writes(window.next) contract {
+fn place_back<W, T>(window: &W, value: T) -> result: unit writes(window.len), writes(window.next) repeatable contract {
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
 };
-fn take_back<W, T>(window: &W) -> value: T writes(window.last), writes(window.len) contract {
+fn take_back<W, T>(window: &W) -> value: T writes(window.last), writes(window.len) repeatable contract {
   requires window^.len > 0_u64;
   ensures window^.len + 1_u64 == entry(window)^.len;
 };
-fn insert_at<W, T>(window: &W, index: u64, value: T) -> result: unit writes(window.filled), writes(window.len), writes(window.next) contract {
+fn insert_at<W, T>(window: &W, index: u64, value: T) -> result: unit writes(window.filled), writes(window.len), writes(window.next) repeatable contract {
   requires index <= window^.len;
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
 };
-fn remove_at<W, T>(window: &W, index: u64) -> value: T writes(window.filled), writes(window.len) contract {
+fn remove_at<W, T>(window: &W, index: u64) -> value: T writes(window.filled), writes(window.len) repeatable contract {
   requires index < window^.len;
   ensures window^.len + 1_u64 == entry(window)^.len;
 };
-fn append<W, X>(destination: &W, source: &X) -> result: unit writes(destination.free), writes(destination.len), writes(source.filled), writes(source.len) contract {
+fn append<W, X>(destination: &W, source: &X) -> result: unit writes(destination.free), writes(destination.len), writes(source.filled), writes(source.len) repeatable contract {
   requires source^.len <= destination^.cap - destination^.len;
   ensures destination^.len >= entry(destination)^.len;
   ensures destination^.len >= entry(source)^.len;
   ensures source^.len == 0_u64;
 };
-fn split_off<W, X>(source: &W, index: u64, destination: &X) -> result: unit writes(source.filled), writes(source.len), writes(destination.free), writes(destination.len) contract {
+fn split_off<W, X>(source: &W, index: u64, destination: &X) -> result: unit writes(source.filled), writes(source.len), writes(destination.free), writes(destination.len) repeatable contract {
   requires index <= source^.len;
   requires source^.len - index <= destination^.cap - destination^.len;
   ensures source^.len == index;
@@ -200,17 +200,17 @@ fn grow_paged<T>(cell: &Box<Paged<T>>, capacity: u64) -> result: unit writes(cel
   ensures cell^.inner.cap == capacity;
   ensures cell^.inner.len == entry(cell)^.inner.len;
 };
-fn paged_page_len<T>() -> result: u64 pure contract {
+fn paged_page_len<T>() -> result: u64 pure repeatable contract {
   ensures result >= 1_u64;
 };
-fn place_front<W, T>(window: &W, value: T) -> result: unit writes(window) contract {
+fn place_front<W, T>(window: &W, value: T) -> result: unit writes(window) repeatable contract {
   requires window^.len < window^.cap;
   ensures window^.len == entry(window)^.len + 1_u64;
   ensures window^.cap == entry(window)^.cap;
   ensures window^.head >= 0_u64;
   ensures window^.head <= window^.cap;
 };
-fn take_front<W, T>(window: &W) -> value: T writes(window) contract {
+fn take_front<W, T>(window: &W) -> value: T writes(window) repeatable contract {
   requires window^.len > 0_u64;
   ensures window^.len + 1_u64 == entry(window)^.len;
   ensures window^.cap == entry(window)^.cap;
@@ -221,7 +221,7 @@ fn clear<W, T: drop>(window: &W) -> result: unit writes(window.filled), writes(w
   ensures window^.len == 0_u64;
   ensures window^.cap == entry(window)^.cap;
 };
-fn swap<T>(first: &T, second: &T) -> result: unit writes(first), writes(second);
+fn swap<T>(first: &T, second: &T) -> result: unit writes(first), writes(second) repeatable;
 fn shared_new<T>(value: T) -> result: Shared<T> pure;
 fn map_new<V: drop>(capacity: u64) -> result: ConcurrentHashMap<V> pure;
 fn shared_share<T>(shared: &Shared<T>) -> result: Shared<T> reads(shared);
@@ -229,7 +229,7 @@ fn shared_read<T: drop>(shared: &Shared<T>) -> result: SharedRead<T> reads(share
 fn shared_read_share<T: drop>(shared: &SharedRead<T>) -> result: SharedRead<T> reads(shared);
 fn frozen_new<T: drop>(value: T) -> result: Frozen<T> pure;
 fn frozen_share<T: drop>(frozen: &Frozen<T>) -> result: Frozen<T> reads(frozen);
-fn map_count<V: drop>(map: &ConcurrentHashMap<V>) -> count: u64 reads(map);
+fn map_count<V: drop>(map: &ConcurrentHashMap<V>) -> count: u64 reads(map) repeatable;
 fn map_scan<V: drop>(map: &ConcurrentHashMap<V>, cursor: u64, count: u64, keys: &KeySet) -> next: u64 reads(map), writes(keys) contract {
   ensures keys^.len >= entry(keys)^.len;
 };
@@ -250,7 +250,7 @@ fn key_set_insert(keys: &KeySet, key: &[u8]) -> index: u64 reads(key), writes(ke
 fn key_set_bytes(keys: &KeySet) -> bytes: u64 reads(keys) contract {
   ensures bytes == keys^.bytes;
 };
-fn key_set_read_key(keys: &KeySet, index: u64, out: &[u8]) -> length: u64 reads(keys), writes(out) contract {
+fn key_set_read_key(keys: &KeySet, index: u64, out: &[u8]) -> length: u64 reads(keys), writes(out) repeatable contract {
   requires index < keys^.len;
 };
 fn free_empty<W>(window: W) -> result: unit pure contract {
@@ -336,9 +336,9 @@ public fn now(clock: &Clock) -> result: Instant writes(clock) doc "Returns the c
 
 public fn instant_after(instant: Instant, nanoseconds: u64) -> result: Instant pure doc "Returns the instant nanoseconds after instant, or the latest instant when that lies beyond it.";
 
-public fn nanoseconds_from(earlier: Instant, later: Instant) -> result: u64 pure doc "Returns the nanoseconds from earlier to later, or zero when later is not after earlier.";
+public fn nanoseconds_from(earlier: Instant, later: Instant) -> result: u64 pure repeatable doc "Returns the nanoseconds from earlier to later, or zero when later is not after earlier.";
 
-public fn instant_reached(deadline: Instant, instant: Instant) -> result: Bool pure doc "Returns whether instant is at or after deadline.";
+public fn instant_reached(deadline: Instant, instant: Instant) -> result: Bool pure repeatable doc "Returns whether instant is at or after deadline.";
 
 public fn sleep_until(deadline: Instant, cancel: &CancelWatch) -> result: Result<unit, unit> reads(cancel) waits doc "Returns Ok with unit when the monotonic clock reaches deadline, or Err with unit when cancel ends the wait.";
 
@@ -387,6 +387,18 @@ For a call of `local_offset_seconds(clock: c, at: t)`, the host reads its local 
 | Windows | The broken-down time the C runtime's `_localtime64_s` gives for s after `_tzset`, whose rule `TZ` in the C runtime's own format selects when set and the system zone's current rule selects otherwise |
 | Another host whose C library has `localtime` | The broken-down time that `localtime` gives for s |
 | Another host whose C library has no `localtime` | s itself, so the result is `Some` containing zero |
+
+The functions that compare two instants have these bodies, so a guard may call them [REP-1]:
+
+```
+fn nanoseconds_from(earlier: Instant, later: Instant) -> result: u64 pure repeatable {
+  return later.ticks -sat earlier.ticks;
+}
+
+fn instant_reached(deadline: Instant, instant: Instant) -> result: Bool pure repeatable {
+  return instant.ticks >= deadline.ticks;
+}
+```
 
 `CancelSource` and `CancelWatch` are opaque structs whose private fields hold, respectively, a `Shared<CancelState>` and a `SharedRead<CancelState>` of one shared cancellation state. Their capabilities and field-wise release follow [PROV-6]. The functions that make, share, read, fire and close them have these bodies:
 

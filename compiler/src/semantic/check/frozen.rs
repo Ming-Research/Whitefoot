@@ -1,5 +1,5 @@
 //! Frozen content eligibility and consuming-place admission [SHARE-1], and
-//! the part walk that also finds a self-changing host handle [SHARE-2].
+//! the part walk its eligibility reads.
 
 use std::collections::{HashMap, HashSet};
 
@@ -55,28 +55,15 @@ impl TypeContext<'_> {
         })
     }
 
-    /// [SHARE-2, PRE-2] the first part of `ty`, `ty` included, that is a
-    /// self-changing host handle, in the same walk as frozen content. A
-    /// shared handle is a part without parts of its own: its state is reached
-    /// only through an atomic statement's target. A map's entries are its
-    /// elements [SHARE-1, OP-4], so a path of type `ConcurrentHashMap<V>`
-    /// has each entry's `Option<V>` and its parts as parts.
-    pub(super) fn first_self_changing_part(
-        &self,
-        ty: CheckedType,
-    ) -> Result<Option<String>, CheckStop> {
-        self.first_part(ty, false, |types, ty| {
-            let CheckedType::Nominal(id) = ty else {
-                return Ok(false);
-            };
-            if !matches!(types.nominal(id)?.kind, CheckedNominalKind::Opaque) {
-                return Ok(false);
-            }
-            Ok(types.host_opaque_template(id)?.is_some_and(|host| {
-                super::super::kernel::property::TABLE
-                    .changes_by_itself(&host.module.join("/"), host.name)
-            }))
-        })
+    /// Whether `id` is a clock of `std::time`, whose reading the host changes
+    /// [PRE-2].
+    pub(super) fn is_clock(&self, id: super::super::model::NominalId) -> Result<bool, CheckStop> {
+        if !matches!(self.nominal(id)?.kind, CheckedNominalKind::Opaque) {
+            return Ok(false);
+        }
+        Ok(self.host_opaque_template(id)?.is_some_and(|host| {
+            host.module == ["time"] && matches!(host.name, "Clock" | "WallClock")
+        }))
     }
 
     /// [SHARE-1] the first part of `state`, `state` included, that is the
@@ -127,7 +114,7 @@ impl TypeContext<'_> {
     /// the walk goes on through the state behind each object handle. A frozen object's content is
     /// no part of its handle [PROV-6]; each `Frozen<T>` instance has its own content judged
     /// [SHARE-1].
-    fn first_part(
+    pub(super) fn first_part(
         &self,
         ty: CheckedType,
         object_states: bool,

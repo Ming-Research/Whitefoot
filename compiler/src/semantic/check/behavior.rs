@@ -845,6 +845,19 @@ impl<'unit> Checker<'_, 'unit> {
                 "a formal that waits, because the supplied function waits",
             );
         }
+        // [FN-4, REP-1] a call through a formal reads the formal alone, so a
+        // repeatable formal needs an actual that keeps its promise.
+        if formal.repeatable && !bound_actual.repeatable {
+            return self.types.declarations.issue_node(
+                SemanticRule::Fn4,
+                node,
+                SemanticIssueKind::BehaviorArgumentMismatch {
+                    expected: "a function that declares `repeatable`, because the formal does"
+                        .to_owned(),
+                    mechanical_fix: "supply a function that declares `repeatable` after its effect row, or remove `repeatable` from the formal",
+                },
+            );
+        }
         let row: [&[CheckedStatePath]; 2] = [&boundary.reads, &boundary.writes];
         let bound = supplied::Bound::of(formal, actual)?;
         let contract = match self.types.bound_contracts.get(&bound) {

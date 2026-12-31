@@ -104,7 +104,7 @@ fn stamp(clock: &std::time::Clock) -> result: std::time::Instant writes(clock) {
 
 ## 守卫不能读会自己变的宿主值
 
-钟、内存表、句柄工厂的值是宿主自己改的，程序里没有哪次写会唤醒等它们的守卫。守卫只能读 `atomic` 点名的状态本身；通过辅助函数去读这几样，被拒。
+钟、内存表、句柄工厂的读数是宿主自己改的，程序里没有哪次写会唤醒等它们的守卫。宿主函数都不是 `repeatable`，守卫和它调用的函数都不能调用（见第 12 章）。先在语句外面取到值，再让守卫比较。`std::time::instant_reached` 和 `std::time::nanoseconds_from` 只比较两个已有的时刻，声明了 `repeatable`，守卫可以调用。
 
 能过：守卫读共享状态本身。
 
@@ -117,7 +117,7 @@ fn wait_heap(state: Shared<Bool>, meter: std::process::MemoryMeter) -> result: u
 }
 ```
 
-被拒：守卫通过 `over` 读内存表。
+被拒：守卫通过 `over` 读内存表。给 `over` 加上 `repeatable` 也不行，拒绝会落在它里面的宿主调用上。
 
 ```whitefoot reject SHARE-2
 fn over(meter: &std::process::MemoryMeter, limit: u64) -> result: Bool reads(meter) {

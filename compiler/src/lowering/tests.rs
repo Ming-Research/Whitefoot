@@ -2348,7 +2348,7 @@ fn bump_through(slot: &Option<Counter>) -> result: unit reads(slot), writes(slot
   return unit;
 }
 
-fn present(slot: &Option<Counter>) -> result: Bool reads(slot) {
+fn present(slot: &Option<Counter>) -> result: Bool reads(slot) repeatable {
   match slot^ {
     Some(value: unused) => {
       return True();

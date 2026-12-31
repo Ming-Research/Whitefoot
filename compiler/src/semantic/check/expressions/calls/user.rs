@@ -302,6 +302,9 @@ impl<'unit> Checker<'_, 'unit> {
                 self.check_spawn(check_context, node, signature)?;
             }
         }
+        if !signature.repeatable {
+            self.check_unrepeatable_call(node, signature, function)?;
+        }
         let target = signature.id;
         let fields = if let Some(list) = self
             .types
@@ -832,6 +835,7 @@ impl<'unit> Checker<'_, 'unit> {
         )?;
         for entry in substituted.iter().filter(|entry| entry.access.writes()) {
             self.body.note_atomic_write(node, &entry.place);
+            self.check_repeatable_write(function, node, &entry.place, bindings)?;
         }
         let taken_from = self
             .body

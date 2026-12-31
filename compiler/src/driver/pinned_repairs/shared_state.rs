@@ -24,7 +24,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
         rule: "SHARE-2",
         sentences: &[
             "]: AtomicGuardNotRepeatable\n",
-            "\n  mechanical_fix: move the call into the atomic block and test its result there if the statement need not wait for it\n",
+            "\n  mechanical_fix: declare `repeatable` after the callee's effect row, when its body calls only repeatable functions and makes, moves out of and releases no storage; or move the call into the atomic block and test its result there if the statement need not wait for it; or, to wait for a time, wait for the time outside the guard: call `std::time::sleep_until` with the deadline before the statement, or spawn a context that sleeps until the deadline and then fires a cancellation source, and give the statement a target on that source's `cancel_state` whose `fired` the guard reads\n",
         ],
         repaired: &[br#"fn finished(table: &ConcurrentHashMap<u8>) -> result: Bool reads(table) {
   let keys = key_set_new(capacity: 1_u64);
