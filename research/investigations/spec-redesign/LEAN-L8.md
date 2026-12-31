@@ -3690,7 +3690,7 @@ answer to its question `split`. The blocks are numbered as the items' background
 | 12 | 1649 | `Untouched.lean` | `UntouchedKeepsCovered` | none: it relates two arrivals at one point under one state, so it involves no transfer |
 | source facts | 2328 | `Compose.lean` | `SourceFactsHold` (`sourceFactsHold`) | the statements of pieces 1 and 2a, applied to their proofs |
 | components | 893 | `Components.lean` | the ten implications above applied to proofs of their premises: `ValueActsCovered`, `EdgeActsCovered`, `EntryCovered`, `JoinBoundsHold`, `JoinKeepsCovered`, `HeaderCoversEveryIteration`, `CallReadMapAgrees`, `CallContinuationCovered`, `LocalInvariantHolds`, `UninhabitedBodyDerivesAll` | none |
-| composition | a separate work under #551 | none yet | `StepStaysCovered`, still open, and the final composition of the state theorem | every statement above, `UntouchedKeepsCovered` among them |
+| composition | a separate work under #551 | none yet | `StepStaysCovered`, still registered but false as stated (below), and the final composition of the state theorem | every statement above, `UntouchedKeepsCovered` among them |
 
 `StepStaysCovered` is false over arbitrary symbolic codes. The
 counterexample, which no source reading gives, and what the composition

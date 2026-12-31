@@ -150,7 +150,7 @@ own and those of controls the relation does not admit.
 | `overlapped` | for an execution that takes a group's permission, only that no strand is stuck for a reason of an operation's. SAFE-2 does not speak of such an execution, and nothing says that its arrivals are symbolic runs' | #893 |
 
 `DescribedRunsCovered` (L8, proved) then covers every ready strand of an
-execution that `inOrder` describes, given `StepStaysCovered` (L8, open).
+execution that `inOrder` describes, given `StepStaysCovered` (L8, false as stated: [2415](LEAN-L8/2415.md)).
 
 ### The pieces of `ordered` and `noMember`
 
@@ -161,7 +161,7 @@ and nothing else.
 
 | Premise | What it says or what gives it | Owner |
 | --- | --- | --- |
-| `StepStaysCovered` | the state of the next point covers an arrival a step reaches (L8, open) | #893 |
+| `StepStaysCovered` | the state of the next point covers an arrival a step reaches (L8, false as stated: [2415](LEAN-L8/2415.md)) | a separate work under #551 |
 | `AcceptedCodeFormed` | the symbolic code of an accepted program is formed (proved, `acceptedCodeFormed` in `DescribeProof/Formed.lean`): `srcCode` orders its points, and acceptance asks that each transfer is formed | #1910 |
 | `RowTakesActs` | a row executed is a symbolic run over the acts of its edge, each write apart from what another root reads (`PlaceApart`); a row that returns is at an end that names its value; a strand stuck for a reason of an operation's reached a site that is undefined; and the arguments of a call are evaluated by the acts before it (`CallsTake`) (open). `rowTakesActs_of_parts` proves it from `ExpressionsTakeActs`, `WritesTakeActs`, `FormsTakeActs` and `ReferencesSelect` | #1998, #1999, #2000: the parts |
 | `ClauseReadsAvailable` | what the clauses of an entry, a return, a header and an invariant statement read is there (`ReadUse.available`, `ReadsHeld`), and each reference the clauses of a header, in both batches, and of an invariant statement read through points where the state records (`ReadSources`) (open). `clauseReadsAvailable_of_parts` proves it from `ReferencesSelect` and `SelectedReadsAvailable` | #1999, #2001: the parts |
