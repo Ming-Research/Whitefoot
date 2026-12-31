@@ -10,7 +10,7 @@ public import Whitefoot.DescribeProof.Forms.Returning.Aside
 
 A match whose scrutinee is no place holds the value in the row alone, while its
 acts put it into a binding of their own (`aside_declared`), read the payloads
-there (`aside_parts`) and declare the arm's binders. The row writes those from a
+there (`aside_parts_from`) and declare the arm's binders. The row writes those from a
 store that lacks the acts' binding (`does_binds_beside`).
 -/
 
@@ -223,42 +223,6 @@ theorem outcome_parts_from {origin : Option (ArrivalAt (R.setting src))} (formed
       (valid_of_trace history past f.readAct _).1⟩
   obtain ⟨last, taken, kept, values⟩ := aside_parts_from formedAt laws wf0 full xs heldAt edge aside each
   exact ⟨b, last, heldAt.step taken fun _ => rfl, placed, store, kept, values⟩
-
-theorem aside_part (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {o ver : String}
-    {v u : Owned} {ty : (R.setting src).Ty} {y : PartTaken (R.setting src)}
-    (edge : OnEdge R src f st0 (done ++ [y.act])) (aside : Aside R src m s f st0 acc done a o ver v ty)
-    {variant field : String} (step : y.step = .payload variant field)
-    (reads : y.act = .read y.name o [y.step]) (steps : StepsTo (R.setting src) ty v y.step y.index)
-    (part : (partsOf v)[y.index]? = some (some u)) :
-    ∃ out, ActsTaken (R.setting src) (st0.applyAll done) [y.act] a a held out ∧
-      Aside R src m s f st0 acc (done ++ [y.act]) a o ver v ty ∧
-      ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ [y.act])) a w →
-        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [y.act])))
-            ((st0.applyAll (done ++ [y.act])).canon y.name) = some (.owned u) ∧
-          ValueTyped (st0.applyAll (done ++ [y.act])) w y.name :=
-  aside_part_from (held := held) (fun _ on => by
-    obtain ⟨after, there⟩ := on
-    exact row.formed _ after there) row.laws row.wellFormed edge aside step reads steps part
-
-theorem aside_parts (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written) {o ver : String}
-    {v : Owned} {ty : (R.setting src).Ty}
-    (full : ∀ step i, StepsTo (R.setting src) ty v step i → ∃ u, (partsOf v)[i]? = some (some u)) :
-    ∀ (xs : List (PartTaken (R.setting src))) {done : List (Act (R.setting src))} {held : SValuation → Prop},
-      AlongFrom R src m prior s f st0 inputs origin done a held → OnEdge R src f st0 (done ++ xs.map PartTaken.act) →
-      Aside R src m s f st0 acc done a o ver v ty →
-      (∀ y ∈ xs, (∃ variant field, y.step = .payload variant field) ∧ y.act = .read y.name o [y.step] ∧
-        StepsTo (R.setting src) ty v y.step y.index) →
-      ∃ last, ActsTaken (R.setting src) (st0.applyAll done) (xs.map PartTaken.act) a a held last ∧
-        Aside R src m s f st0 acc (done ++ xs.map PartTaken.act) a o ver v ty ∧
-        ∀ y ∈ xs, ∃ u, (partsOf v)[y.index]? = some (some u) ∧ ∀ w, last w →
-          CoversUnder (R.setting src) (st0.applyAll (done ++ xs.map PartTaken.act)) a w →
-            contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ xs.map PartTaken.act)))
-                ((st0.applyAll (done ++ xs.map PartTaken.act)).canon y.name) = some (.owned u) ∧
-              ValueTyped (st0.applyAll (done ++ xs.map PartTaken.act)) w y.name :=
-  aside_parts_from (inputs := inputs) (origin := origin) (a := a) (acc := acc) (o := o) (ver := ver)
-    (fun _ on => by
-      obtain ⟨after, there⟩ := on
-      exact row.formed _ after there) row.laws row.wellFormed full
 
 /-- The write of a binding a declaration makes, where the row's store `t`
 differs from the arrival's at the bindings `aside`, where a reference can

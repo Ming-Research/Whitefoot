@@ -288,18 +288,6 @@ theorem second_match_target {R : Reader} {src : SourceProgram}
     (next := goOn (opening f.point) (some q)) (quiet_finish _) _ _ _ _ _ run
   exact fun name mem => spent name mem suffix quiet
 
-theorem quiet_condition (pt : SourcePt) (first other : Option Arrival) (v : Owned) :
-    Quiet reach (branchRow pt first other (.owned v)) := by
-  have go (q : Option Arrival) : Quiet reach (goOn pt q) := by
-    cases q
-    · exact quiet_outside _
-    · exact quiet_finish _
-  unfold branchRow
-  split
-  · exact go first
-  · exact go other
-  · exact quiet_outside _
-
 private theorem quiet_single_slot (slots : List Place) (v : Owned) {next : Row SourcePt}
     (rest : Quiet reach next) :
     Quiet reach (writeAll (slots.zip [.owned v]) next) := by

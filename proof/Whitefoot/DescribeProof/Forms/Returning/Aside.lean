@@ -482,27 +482,6 @@ theorem outcome_read_from (formedAt : ∀ acts, OnEdge R src f st0 acts → st0.
   · rw [State.applyAll_append]
     exact fun w from_ _ => content w from_
 
-theorem outcome_armed (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
-    {v site variant : String} {pats : List ArmPattern} {k tag : Nat} {heap : Bool} {parts : Parts}
-    {names : List String} {ty : (R.setting src).Ty} (edge : OnEdge R src f st0 (done ++ [.arm v pats k site]))
-    (along : Along R src m prior s f st0 inputs done a held) (pattern : pats[k]? = some (.variant variant))
-    (typed : (st0.applyAll done).tyOf ((st0.applyAll done).canon v) = some ty)
-    (variants : (R.setting src).variants ty = some names) (index : indexIn variant names = some tag)
-    (value : ∀ w, held w → CoversUnder (R.setting src) (st0.applyAll done) a w →
-      contentIn (evalAll (R.setting src) w (st0.applyAll done)) ((st0.applyAll done).canon v) =
-        some (.owned (.agg heap tag parts))) :
-    ∃ out, Along R src m prior s f st0 inputs (done ++ [.arm v pats k site]) a out ∧
-      (st0.applyAll (done ++ [.arm v pats k site])).roots = (st0.applyAll done).roots ∧
-      (st0.applyAll (done ++ [.arm v pats k site])).tyOf ((st0.applyAll (done ++ [.arm v pats k site])).canon v) =
-        some ty ∧
-      ∀ w, out w → CoversUnder (R.setting src) (st0.applyAll (done ++ [.arm v pats k site])) a w →
-        contentIn (evalAll (R.setting src) w (st0.applyAll (done ++ [.arm v pats k site])))
-          ((st0.applyAll (done ++ [.arm v pats k site])).canon v) = some (.owned (.agg heap tag parts)) :=
-  outcome_armed_from (fun acts on => by
-    obtain ⟨after, there⟩ := on
-    exact row.formed acts after there)
-    row.laws row.wellFormed edge along pattern typed variants index value
-
 theorem aside_declared (row : AtReads R src env entryStart m prior s f st0 strand fn stmt rd fuel written)
     (history : ReadsTrace (R.setting src) (R.history src)) {v o ver : String} {x : Owned} {ty : (R.setting src).Ty}
     (edge : OnEdge R src f st0 (done ++ [.declare o o v ver]))
