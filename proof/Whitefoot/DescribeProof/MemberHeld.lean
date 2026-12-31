@@ -99,34 +99,6 @@ theorem Targets.next {a t : Machine SourcePt} {src : StepSource}
   rw [inside] at fixed
   exact fixed
 
-theorem homesFixed (accepts : sourceRejections b.code.base.params b.code.base.source ty = [])
-    (formed : SitesFormed b.code) (texts : ReaderTexts b.code.base.params b.code.base.source)
-    (once : ty.SettlesAsRows b.code.base.params b.code.base.source)
-    (entry : (Code.entryStart (P := SourcePt) b).Formed)
-    (rows : RowsStayLocalIn b env last) (reach : Reaches b env (Machine.start b) last)
-    (none_ : NoneTaken last) (live : last.ended = none)
-    (copies : ∀ m u src, Reaches b env (Machine.start b) m → stepAt b env m src = some u →
-      Reaches b env u last → ∀ x ∈ m.strands, ∀ (g : Frame SourcePt) gs, x.frames = g :: gs →
-        x.pending = [] → b.code.siteAt g.point ≠ none →
-        SavedRefs m.store (homeIn g.point.inside g.act) g.point.refs) : HomesFixed last := by
-  have settle := siteCode_rowsSettle (c := b) accepts formed (sitesFollow_of_formed formed) texts once
-  suffices ∀ {a z : Machine SourcePt}, Reaches b env a z → Reaches b env (Machine.start b) a →
-      z = last → Targets b env a → HomesFixed z from
-    this reach (.refl _) rfl (.start entry)
-  intro a z path
-  induction path with
-  | refl => exact fun _ _ h => h.fixed
-  | step a t z src step rest ih =>
-    intro ra eq current
-    subst z
-    have here := located accepts formed texts once ra (none_.before ra (.step _ _ _ src step rest))
-    have running : t.ended = none := by
-      cases rest with
-      | refl => exact live
-      | step _ _ _ _ took _ => exact running_of_stepAt took
-    exact ih (ra.tail step) rfl (current.next here settle ⟨ty, accepts, texts, once⟩ rows ra step rest running
-      (fun x hx g gs head _ => copies _ _ _ ra step rest x hx g gs head))
-
 theorem HomesFixed.held (fixed : HomesFixed m) {x : Strand SourcePt} (hx : x ∈ m.strands)
     (mode : x.mode = .run) {f : Frame SourcePt} (hf : f ∈ x.frames) {w : MemberAt}
     (inside : f.point.inside = some w) :
@@ -135,7 +107,6 @@ theorem HomesFixed.held (fixed : HomesFixed m) {x : Strand SourcePt} (hx : x ∈
   exact fixed x hx (Loop.tag f) (by rw [mode, Loop.view]; exact List.mem_map_of_mem hf)
     w inside n ⟨r, v, read, namedPlace hit⟩
 
-#print axioms homesFixed
 #print axioms HomesFixed.held
 
 end Kernel.DescribeProof.MemberStacks

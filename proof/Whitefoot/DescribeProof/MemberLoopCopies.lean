@@ -14,9 +14,6 @@ namespace Kernel.DescribeProof.MemberStacks
 
 open MemberInputs
 
-variable {b : Started SiteCode} {env : Env}
-  {ms : Loop.History} {i j : Nat} {x : Strand SourcePt} {g : Frame SourcePt} {fs : Frames}
-
 theorem backSaved {s : Store} {a : ActId} {inside : Option MemberAt}
     {refs : List (String × Held)} {bounds : Option (Int × Int)}
     (h : SavedRefs s (homeIn inside a) refs) (q : SourcePt) :
@@ -30,36 +27,6 @@ theorem backSaved {s : Store} {a : ActId} {inside : Option MemberAt}
     · exact h.launch q bounds (some w)
     · intro v hv
       cases hv
-
-theorem loopCopies (run : RunTo b env ms j) (lt : i < j)
-    (live : (ms j).ended = none) (waits : Waiting b env ms (i+1) j x.id)
-    (h : Located b.code (ms i))
-    {t : Store} {es : List RowEvent} {ctl : Control SourcePt}
-    (running : Launch.Running b env (ms i) x g fs t es ctl)
-    (step : stepBy b env (ms i) x.id = some (ms (i+1)))
-    {fn : SourceFn} {pi : PosInfo} {lo hi : Int}
-    (role : g.point.caller = none ∨
-      ∃ w, g.point.caller = some (.member w) ∧ b.code.hasMember w = true)
-    (phase : g.point.phase = 2) (body : b.code.base.source.fn? g.point.fn = some fn)
-    (site : b.code.isLoop g.point.fn g.point.pos = true)
-    (info : posInfo fn g.point.pos = some pi)
-    (binder : (ms i).store.root? (Loop.slot g (loopBinder pi.stmt g.point.pos)) = some (Loop.number lo))
-    (upper : (ms i).store.root? (Loop.slot g (hiddenName "upper" g.point.pos)) = some (Loop.number hi))
-    (more : lo < hi) :
-    ∃ y f, (ms j).strand? x.id = some y ∧ y.frames = f :: fs ∧
-      SavedRefs (ms j).store (homeIn f.point.inside f.act) f.point.refs := by
-  have row := (Loop.atHeader (b := b) (g := g) role (.inl phase) body site).2
-  rw [ite_eq_left phase] at row
-  have plain := h.straight x (List.mem_of_find?_eq_some running.lookup)
-  obtain ⟨_, refs, ⟨found, store, _⟩, _, reads⟩ :=
-    (Loop.guardStep running step plain row info binder upper).resolve_left (fun z => (Int.not_le.mpr more) z.1)
-  let q : SourcePt := { fn := g.point.fn, pos := g.point.pos, phase := loopLaunchPhase }
-  let f := {g with point := backTo g.point.inside {q with caller := some (.launch (some (lo, hi)) refs none)}}
-  have saved : SavedRefs (ms (i+1)).store (homeIn f.point.inside f.act) f.point.refs := by
-    rw [store]
-    exact backSaved (a := g.act) (inside := g.point.inside) (bounds := some (lo, hi)) (refs := refs) reads q
-  obtain ⟨here, now⟩ := savedAtLaunch run lt live waits found (g := f) (fs := fs) rfl saved
-  exact ⟨_, f, here, rfl, now⟩
 
 /-- Even repeated occurrences of the name in the hand-back list cannot
 change a sibling's private slot. -/
@@ -105,7 +72,6 @@ theorem handedValue {s t : Store} {w : MemberAt} {a sibling : ActId} {names : Li
     · exact ih ((Store.root?_setRoot_other _ _ (by simp [same])).trans original)
         ((Store.root?_setRoot_other _ _ (by simp [same])).trans dest)
 
-#print axioms loopCopies
 #print axioms handedValue
 
 end Kernel.DescribeProof.MemberStacks
