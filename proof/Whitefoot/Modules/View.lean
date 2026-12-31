@@ -261,13 +261,14 @@ structure Param where
   deriving Repr, BEq, DecidableEq, Inhabited
 
 /-- A function signature that a generic list or an interface writes, `fn_sig`
-[GRAM-2]: its parameters, results, effect row, whether it waits, and its
-contract. It has no generic list of its own. -/
+[GRAM-2]: its parameters, results, effect row, whether it waits, whether it
+is repeatable [REP-1], and its contract. It has no generic list of its own. -/
 structure FnSigW where
   params : List Param := []
   results : List Param := []
   row : List STok := []
   waits : Bool := false
+  repeatable : Bool := false
   clauses : List Clause := []
   deriving Repr, BEq, DecidableEq, Inhabited
 
@@ -307,6 +308,7 @@ structure Sig where
   generics : List Generic := []
   row : List STok := []
   waits : Bool := false
+  repeatable : Bool := false
   clauses : List Clause := []
   deriving Repr, BEq, DecidableEq, Inhabited
 

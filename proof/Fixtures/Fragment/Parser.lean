@@ -70,7 +70,7 @@ def keywords : List String :=
     "forall", "give", "held", "i16", "i32", "i64", "i8", "if", "in", "interface",
     "invariant", "is", "let", "loop", "match", "move", "musttail", "no_heap", "nocopy",
     "nodrop", "not", "opaque", "package", "pkg", "program", "propagate", "public", "pure",
-    "readonly", "reads", "requires", "return", "set", "spawn", "std", "struct", "times",
+    "readonly", "reads", "repeatable", "requires", "return", "set", "spawn", "std", "struct", "times",
     "u16", "u32", "u64", "u8", "unchanged", "unit", "use", "waits", "when", "writes"]
 
 def isIdent : Option Tok → Bool
@@ -643,6 +643,7 @@ partial def fnDecl : P FnDecl := do
   | some (.lower "reads") | some (.lower "writes") => outside "effect rows"
   | t => reject "EFF-1" s!"expected an effect row, found {show? t}"
   if (← isTok (kw "waits")) then outside "waiting functions"
+  if (← isTok (kw "repeatable")) then outside "repeatable functions"
   let written ← isTok (kw "contract")
   let (rs, es) ← if written then contract else pure ([], [])
   match ← peek with

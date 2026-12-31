@@ -41,7 +41,7 @@ def boundaryTarget (tc : TypeCells Ty) (fn : Fn Ty RelClause) (kind : TargetKind
     (object : Option ObjectOp := none) (closes : Bool := false) : CallTarget :=
   { name := fn.name, params := fn.boundary.params.map fun p => (p.name, p.mode), waits := fn.boundary.waits,
     copy := fn.boundary.results.all tc.copy, release := resultListWalk tc fn.boundary.results, kind, object,
-    closes }
+    closes, repeatable := fn.boundary.repeatable }
 
 /-- The target of a call of the selected instance of an index. The object it
 makes or shares, and whether it closes one, follow from the declaration's name,

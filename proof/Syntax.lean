@@ -360,14 +360,17 @@ private def preludeMatches (lines : List String) : Bool := Id.run do
       x.name == y.name && x.header == y.header && x.rangeNames == y.rangeNames &&
         Tree.sameList x.contract.toList y.contract.toList
 
-/-- Whether the cancellation functions' lines in the model
-(`Prelude/Cancellation.lean`) are appendix B's: the three structs lie in the
-record of `std::time`, and the bodies are the module's one other fence. -/
+/-- Whether the lines in the model (`Prelude/Cancellation.lean`) of the functions
+of `std::time` with bodies are appendix B's: the structs they read lie in the
+module's record, and the bodies are its two other fences, the comparisons of
+instants first. -/
 private def cancellationMatches (lines : List String) : Bool := Id.run do
   let marker := "`std::time`, the record `time/module.wfm`:"
   let section_ := ((lines.dropWhile (· != marker)).drop 1).takeWhile fun l => !(l.startsWith "`std::")
-  let [_, record, _, bodies, _] := ("\n".intercalate section_).splitOn "```" | return false
-  return bodies == "\n" ++ "\n".intercalate Prelude.cancellationLines ++ "\n" &&
+  let [_, record, _, instants, _, bodies, _] := ("\n".intercalate section_).splitOn "```" | return false
+  return instants == "\n" ++ "\n".intercalate Prelude.instantLines ++ "\n" &&
+    (record.splitOn ("\n".intercalate Prelude.instantTypeLines)).length == 2 &&
+    bodies == "\n" ++ "\n".intercalate Prelude.cancellationLines ++ "\n" &&
     (record.splitOn ("\n".intercalate Prelude.cancellationTypeLines)).length == 2
 
 def main : IO UInt32 := do
