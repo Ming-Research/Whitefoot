@@ -543,9 +543,9 @@ impl EffectCall {
             .bases
             .iter()
             .filter_map(|base| {
-                let below = mapped.iter().fold(base.clone(), |above, step| {
-                    graph.below(above, *step)
-                });
+                let below = mapped
+                    .iter()
+                    .fold(base.clone(), |above, step| graph.below(above, *step));
                 graph.node(&below)
             })
             .collect())

@@ -13,11 +13,21 @@ fn a_rebinding_is_apart_from_what_does_not_use_the_name() {
     );
     for (name, first, second, granted) in [
         ("passed", "set p = &b^", "put(slot: p)", false),
-        ("ranged", "set r = &v^[0_u64..2_u64]", "let n = r^.len", false),
+        (
+            "ranged",
+            "set r = &v^[0_u64..2_u64]",
+            "let n = r^.len",
+            false,
+        ),
         ("aliased", "let q = p", "set p = &b^", false),
         ("aliased", "set p = &b^", "set q^ = 5_u64", true),
     ] {
-        assert_eq!(grants(&functions, name, first, second), granted, "{first} and {second}: {}", report(&functions, name));
+        assert_eq!(
+            grants(&functions, name, first, second),
+            granted,
+            "{first} and {second}: {}",
+            report(&functions, name)
+        );
     }
 }
 
@@ -32,8 +42,16 @@ fn iterations_that_rebind_an_outer_reference_are_not_apart() {
         )
     };
     let functions = concrete(&moved("i in 0_u64..n"));
-    assert_ne!(kind(&only_loop(&functions, "moved").verdict), "granted", "{}", report(&functions, "moved"));
-    assert_overlaps(&moved("\n    i in 0_u64..n,\n    apart(a, b) {\n    }\n  "), "moved");
+    assert_ne!(
+        kind(&only_loop(&functions, "moved").verdict),
+        "granted",
+        "{}",
+        report(&functions, "moved")
+    );
+    assert_overlaps(
+        &moved("\n    i in 0_u64..n,\n    apart(a, b) {\n    }\n  "),
+        "moved",
+    );
     assert_holds(
         "fn own(v: &[u64], out: &[u64]) -> result: unit reads(v), writes(out) contract {\n  requires v^.len == out^.len;\n} {\n  let n = v^.len;\n  for (\n    i in 0_u64..n,\n    apart(a, b) {\n    }\n  ) {\n    let p = &v^[i];\n    set p = &v^[0_u64];\n    let seen = p^;\n    set out^[i] = seen;\n  }\n  return unit;\n}\n",
         "own",
@@ -49,9 +67,17 @@ fn a_rebinding_or_a_use_inside_a_nested_statement_is_an_access_of_the_member() {
     );
     for (name, first, second) in [
         ("chosen", "if flag == 0_u64", "set p^ = 1_u64"),
-        ("looped", "set r = &w^[0_u64..4_u64]", "for (i in 0_u64..4_u64)"),
+        (
+            "looped",
+            "set r = &w^[0_u64..4_u64]",
+            "for (i in 0_u64..4_u64)",
+        ),
     ] {
-        assert!(!grants(&functions, name, first, second), "{first} and {second}: {}", report(&functions, name));
+        assert!(
+            !grants(&functions, name, first, second),
+            "{first} and {second}: {}",
+            report(&functions, name)
+        );
     }
 }
 
@@ -64,7 +90,11 @@ fn an_inner_loop_rebinding_the_outer_iterations_reference_orders_the_inner_one_o
         "fn last(v: &[u64], out: &[u64]) -> result: unit reads(v), writes(out) contract {\n  requires v^.len == out^.len;\n} {\n  let n = v^.len;\n  for (i in 0_u64..n) {\n    let p = &v^[i];\n    for (j in 0_u64..n) {\n      let seen = p^;\n      set p = &v^[j];\n    }\n    let kept = p^;\n    set out^[i] = kept;\n  }\n  return unit;\n}\n",
     );
     let (_, permissions) = super::function(&functions, "last");
-    let granted = permissions.loops.iter().map(|counted| kind(&counted.verdict) == "granted").collect::<Vec<_>>();
+    let granted = permissions
+        .loops
+        .iter()
+        .map(|counted| kind(&counted.verdict) == "granted")
+        .collect::<Vec<_>>();
     assert_eq!(granted, [true, false], "{}", report(&functions, "last"));
 }
 
@@ -78,7 +108,9 @@ const SETS: &str = "const letters: Array<u8, 2> =[97_u8, 98_u8];\n\nfn count_of(
 #[test]
 fn a_call_through_a_rebound_reference_reaches_the_places_it_may_name_there() {
     let named = |name: &str, row: &str, body: &str| {
-        format!("fn {name}(keys: &KeySet, other: &KeySet, third: &KeySet, flag: Bool, n: u64) -> result: unit {row} {{\n{body}  return unit;\n}}\n\n")
+        format!(
+            "fn {name}(keys: &KeySet, other: &KeySet, third: &KeySet, flag: Bool, n: u64) -> result: unit {row} {{\n{body}  return unit;\n}}\n\n"
+        )
     };
     let source = [
         SETS.to_owned(),
@@ -90,7 +122,11 @@ fn a_call_through_a_rebound_reference_reaches_the_places_it_may_name_there() {
         named("header", "writes(keys), writes(other)", "  let chosen = keys;\n  for (i in 0_u64..n) {\n    let count = count_of(keys: keys);\n    fill(keys: chosen);\n    set chosen = other;\n  }\n"),
     ]
     .concat();
-    let functions = concrete(source.strip_suffix('\n').expect("each function ends with an empty line"));
+    let functions = concrete(
+        source
+            .strip_suffix('\n')
+            .expect("each function ends with an empty line"),
+    );
     for (name, granted) in [
         ("straight", true),
         ("before", true),
@@ -99,7 +135,17 @@ fn a_call_through_a_rebound_reference_reaches_the_places_it_may_name_there() {
         ("branch_beside_a_third", true),
         ("header", false),
     ] {
-        assert_eq!(grants(&functions, name, "let count = count_of", "fill(keys: chosen)"), granted, "{name}: {}", report(&functions, name));
+        assert_eq!(
+            grants(
+                &functions,
+                name,
+                "let count = count_of",
+                "fill(keys: chosen)"
+            ),
+            granted,
+            "{name}: {}",
+            report(&functions, name)
+        );
     }
 }
 
@@ -111,8 +157,15 @@ fn the_payloads_of_two_variants_are_not_apart_for_a_permission() {
     let functions = concrete(
         "enum Side {\n  One(foo: u64);\n  Two(left: u64);\n}\n\nfn both(m: &Side, a: &u64, b: &u64) -> result: unit writes(m), writes(a), writes(b) {\n  let p = a;\n  let q = b;\n  match m^ {\n    One(foo: c) => {\n      set p = c;\n    }\n    Two(left: d) => {\n      set q = d;\n    }\n  }\n  set p^ = 1_u64;\n  set q^ = 2_u64;\n  set a^ = 3_u64;\n  return unit;\n}\n",
     );
-    for (first, second, granted) in [("set p^ = 1_u64", "set q^ = 2_u64", false), ("set q^ = 2_u64", "set a^ = 3_u64", true)] {
-        assert_eq!(grants(&functions, "both", first, second), granted, "{first} and {second}: {}", report(&functions, "both"));
+    for (first, second, granted) in [
+        ("set p^ = 1_u64", "set q^ = 2_u64", false),
+        ("set q^ = 2_u64", "set a^ = 3_u64", true),
+    ] {
+        assert_eq!(
+            grants(&functions, "both", first, second),
+            granted,
+            "{first} and {second}: {}",
+            report(&functions, "both")
+        );
     }
 }
-

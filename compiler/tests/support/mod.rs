@@ -13,7 +13,10 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-use whitefoot::{HOST_OPTIMIZATION_ARGUMENTS, RuntimeUnit, runtime_build_files, runtime_unit_arguments, runtime_unit_language};
+use whitefoot::{
+    HOST_OPTIMIZATION_ARGUMENTS, RuntimeUnit, runtime_build_files, runtime_unit_arguments,
+    runtime_unit_language,
+};
 // The program corpus links its observers with these; the unit tests do not.
 #[allow(unused_imports)]
 pub(crate) use whitefoot::RUNTIME_COMPILE_ARGUMENTS as COMPILE_ARGUMENTS;
@@ -143,7 +146,8 @@ fn stage_sources(directory: &Path) -> Vec<PathBuf> {
     for name in ["completion", "sched"] {
         std::fs::create_dir_all(directory.join(name)).expect("stage native source directory");
     }
-    RUNTIME.0
+    RUNTIME
+        .0
         .iter()
         .map(|unit| {
             let path = directory.join(unit.relative_path);
@@ -191,7 +195,8 @@ fn compile_objects() -> Vec<Vec<u8>> {
     ));
     std::fs::create_dir(&directory).expect("create unique native object build directory");
     let _sources = stage_sources(&directory);
-    let objects = RUNTIME.1
+    let objects = RUNTIME
+        .1
         .iter()
         .enumerate()
         .map(|(index, name)| {
@@ -236,13 +241,7 @@ pub(crate) fn append_runtime_objects(
     observer: Option<&Path>,
     needs_heap: bool,
 ) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    append_runtime_objects_with_counters(
-        command,
-        directory,
-        observer,
-        needs_heap,
-        false,
-    )
+    append_runtime_objects_with_counters(command, directory, observer, needs_heap, false)
 }
 
 /// Uses the ordinary objects except for a separately cached bridge built with

@@ -103,7 +103,9 @@ pub(super) const MODULE_KIND_PAIRS: &[ModulePair] = &[
         rejected: &[
             GUARDED_INTERFACE,
             GUARDED_IMPLEMENTATION,
-            ("main.wf", br#"alias ExitStatus = std::process::ExitStatus;
+            (
+                "main.wf",
+                br#"alias ExitStatus = std::process::ExitStatus;
 alias data = pkg::data;
 alias exit_status = std::process::exit_status;
 
@@ -112,7 +114,8 @@ fn main() -> status: ExitStatus pure {
   let taken = move pair.left;
   return exit_status(code: 0_u8);
 }
-"#),
+"#,
+            ),
         ],
         library: &[],
         rule: "PROV-7",
@@ -123,7 +126,9 @@ fn main() -> status: ExitStatus pure {
         repaired: &[&[
             GUARDED_INTERFACE,
             GUARDED_IMPLEMENTATION,
-            ("main.wf", br#"alias ExitStatus = std::process::ExitStatus;
+            (
+                "main.wf",
+                br#"alias ExitStatus = std::process::ExitStatus;
 alias data = pkg::data;
 alias exit_status = std::process::exit_status;
 
@@ -132,7 +137,8 @@ fn main() -> status: ExitStatus pure {
   let taken = data::take(pair: move pair);
   return exit_status(code: 0_u8);
 }
-"#),
+"#,
+            ),
         ]],
     },
     ModulePair {
@@ -208,9 +214,7 @@ entry main = pkg::main;
         rejected: &[("modules.wfg", DUPLICATE_ENTRY)],
         library: &[],
         rule: "MOD-9",
-        sentences: &[
-            "]: DuplicateEntry\n",
-        ],
+        sentences: &["]: DuplicateEntry\n"],
         repaired: &[&[]],
     },
     ModulePair {
@@ -219,9 +223,7 @@ entry main = pkg::main;
         rejected: &[("modules.wfg", UNREGISTERED_ENTRY)],
         library: &[],
         rule: "MOD-9",
-        sentences: &[
-            "]: UnregisteredEntryModule\n",
-        ],
+        sentences: &["]: UnregisteredEntryModule\n"],
         repaired: &[&[]],
     },
     ModulePair {
@@ -311,9 +313,7 @@ entry main = pkg::main;
         rejected: &[],
         library: &[],
         rule: "MOD-16",
-        sentences: &[
-            "]: UnboundPackage\n",
-        ],
+        sentences: &["]: UnboundPackage\n"],
         repaired: &[&[("modules.wfg", BOUND_GRAPH)]],
     },
     ModulePair {
@@ -322,9 +322,7 @@ entry main = pkg::main;
         rejected: &[],
         library: &[],
         rule: "MOD-16",
-        sentences: &[
-            "]: UnknownBoundModule\n",
-        ],
+        sentences: &["]: UnknownBoundModule\n"],
         repaired: &[&[("modules.wfg", BOUND_GRAPH)]],
     },
     ModulePair {
@@ -333,9 +331,7 @@ entry main = pkg::main;
         rejected: &[],
         library: &[],
         rule: "MOD-12",
-        sentences: &[
-            "]: MisplacedAlias\n",
-        ],
+        sentences: &["]: MisplacedAlias\n"],
         repaired: &[&[(
             "main.wf",
             br#"alias ExitStatus = std::process::ExitStatus;
@@ -466,9 +462,7 @@ fn main() -> status: ExitStatus pure {
         rejected: &[],
         library: &[],
         rule: "MOD-14",
-        sentences: &[
-            "]: PrivateInPublicSignature\n",
-        ],
+        sentences: &["]: PrivateInPublicSignature\n"],
         repaired: &[&[(
             "data/module.wfm",
             br#"public struct Secret {
@@ -527,9 +521,7 @@ public fn main() -> status: ExitStatus pure doc "Runs the program.";
         rejected: &[],
         library: &[],
         rule: "MOD-15",
-        sentences: &[
-            "]: Correspondence\n",
-        ],
+        sentences: &["]: Correspondence\n"],
         repaired: &[&[(
             "data/sign.wf",
             br#"fn sign_of(value: i32) -> result: Sign pure {
@@ -592,9 +584,7 @@ fn main() -> status: ExitStatus pure {
         rejected: &[],
         library: &[],
         rule: "PROG-4",
-        sentences: &[
-            "]: ModuleProgramHeapDeclaration\n",
-        ],
+        sentences: &["]: ModuleProgramHeapDeclaration\n"],
         repaired: &[&[(
             "main.wf",
             br#"alias ExitStatus = std::process::ExitStatus;
@@ -691,9 +681,7 @@ fn main() -> status: ExitStatus pure {
         rejected: &[],
         library: &[],
         rule: "MOD-17",
-        sentences: &[
-            "]: HeapInClosure\n",
-        ],
+        sentences: &["]: HeapInClosure\n"],
         repaired: &[&[(
             "modules.wfg",
             br#"pkg: [std::process];
@@ -769,9 +757,7 @@ fn main() -> status: ExitStatus pure {
         )],
         library: &[],
         rule: "OP-7",
-        sentences: &[
-            "]: UnresolvedUse\n",
-        ],
+        sentences: &["]: UnresolvedUse\n"],
         repaired: &[&[]],
     },
     ModulePair {

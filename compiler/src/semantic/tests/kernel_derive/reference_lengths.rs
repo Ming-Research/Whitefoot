@@ -20,16 +20,28 @@ fn program(joins: usize, delivered: bool, contract: &str, goal: &str) -> String 
     for i in 1..=joins {
         let _ = write!(parameters, ", c{i}: Bool");
         let _ = if delivered {
-            write!(body, "  let b{i} = if c{i} {{\n    give ps;\n  }} else {{\n    give qs;\n  }}\n")
+            write!(
+                body,
+                "  let b{i} = if c{i} {{\n    give ps;\n  }} else {{\n    give qs;\n  }}\n"
+            )
         } else {
-            write!(body, "  let b{i} = ys;\n  if c{i} {{\n    set b{i} = ps;\n  }} else {{\n    set b{i} = qs;\n  }}\n")
+            write!(
+                body,
+                "  let b{i} = ys;\n  if c{i} {{\n    set b{i} = ps;\n  }} else {{\n    set b{i} = qs;\n  }}\n"
+            )
         };
     }
     for i in 1..=joins {
         let _ = writeln!(body, "  let l{i} = b{i}^.len;");
     }
-    let contract = if contract.is_empty() { String::new() } else { format!(" contract {{\n{contract}}}") };
-    format!("fn probe(ys: &[u64], ps: &[u64], qs: &[u64]{parameters}) -> result: unit reads(ys), reads(ps), reads(qs){contract} {{\n{body}  let v = ys^.len;\n  invariant kept: {goal};\n  return unit;\n}}\n")
+    let contract = if contract.is_empty() {
+        String::new()
+    } else {
+        format!(" contract {{\n{contract}}}")
+    };
+    format!(
+        "fn probe(ys: &[u64], ps: &[u64], qs: &[u64]{parameters}) -> result: unit reads(ys), reads(ps), reads(qs){contract} {{\n{body}  let v = ys^.len;\n  invariant kept: {goal};\n  return unit;\n}}\n"
+    )
 }
 
 const BOTH: &str = "  requires ys^.len <= ps^.len;\n  requires ys^.len <= qs^.len;\n";
@@ -52,7 +64,10 @@ fn a_sum_of_joined_lengths_is_bounded_where_each_arm_s_is() {
         };
         assert_eq!(outcome(BOTH), Outcome::Proved, "delivered {delivered}");
         let one = outcome("  requires ys^.len <= ps^.len;\n");
-        assert!(matches!(one, Outcome::Open { .. }), "delivered {delivered}: {one:?}");
+        assert!(
+            matches!(one, Outcome::Open { .. }),
+            "delivered {delivered}: {one:?}"
+        );
     }
 }
 
@@ -73,7 +88,11 @@ fn a_joined_length_no_fact_names_gets_no_bound() {
                 .into_iter()
                 .map(|join| bounded_places(&mut state, join).expect("the places").len())
                 .collect::<Vec<_>>();
-            assert_eq!(bounded, [places], "delivered {delivered}, contract {contract:?}");
+            assert_eq!(
+                bounded,
+                [places],
+                "delivered {delivered}, contract {contract:?}"
+            );
         }
     }
 }
@@ -87,5 +106,8 @@ fn bounding_joined_lengths_grows_in_step_with_the_joins() {
         assert_eq!(walked.invariants[0].1, Outcome::Proved, "{joins} joins");
         walked.work.theory.calls
     });
-    assert!(calls.windows(2).all(|pair| pair[1] <= 2 * pair[0]), "{calls:?}");
+    assert!(
+        calls.windows(2).all(|pair| pair[1] <= 2 * pair[0]),
+        "{calls:?}"
+    );
 }

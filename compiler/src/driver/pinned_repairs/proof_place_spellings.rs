@@ -3,8 +3,8 @@
 use super::RepairPair;
 
 pub(super) const PENDING: RepairPair = RepairPair {
-        name: "pending-spawn-result.wf",
-        rejected: br#"fn worker() -> out: u8 pure waits {
+    name: "pending-spawn-result.wf",
+    rejected: br#"fn worker() -> out: u8 pure waits {
   return 3_u8;
 }
 
@@ -16,15 +16,15 @@ fn main() -> status: std::process::ExitStatus pure waits {
   return std::process::exit_status(code: seen);
 }
 "#,
-        rule: "REL-5",
-        sentences: &[
-            "]: RelationNotFormed\n",
-            "\n  condition: 1\n",
-            "\n  reason: PendingSpawnResult\n",
-            "\n  binding: pending\n",
-            "\n  mechanical_fix: a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there\n",
-        ],
-        repaired: &[br#"fn worker() -> out: u8 pure waits {
+    rule: "REL-5",
+    sentences: &[
+        "]: RelationNotFormed\n",
+        "\n  condition: 1\n",
+        "\n  reason: PendingSpawnResult\n",
+        "\n  binding: pending\n",
+        "\n  mechanical_fix: a proof does not join a spawned call. Use its result in the proof only where executable code has joined it, moving a local invariant immediately before that statement if its other operands are available there\n",
+    ],
+    repaired: &[br#"fn worker() -> out: u8 pure waits {
   return 3_u8;
 }
 
@@ -36,7 +36,7 @@ fn main() -> status: std::process::ExitStatus pure waits {
   return std::process::exit_status(code: seen);
 }
 "#],
-    };
+};
 
 pub(super) const PROOF_PLACE_SPELLINGS: &[RepairPair] = &[
     PENDING,

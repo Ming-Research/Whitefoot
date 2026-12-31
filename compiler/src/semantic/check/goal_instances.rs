@@ -160,11 +160,9 @@ impl Checker<'_, '_> {
                     &self.types.captured_places,
                     &named,
                 ),
-                None => super::super::goal::actual_offset(
-                    argument,
-                    &self.types.captured_places,
-                    &named,
-                ),
+                None => {
+                    super::super::goal::actual_offset(argument, &self.types.captured_places, &named)
+                }
             })
             .unwrap_or_else(super::super::places::CapturedValue::unknown))
     }
