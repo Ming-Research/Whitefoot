@@ -2630,6 +2630,7 @@ public import Whitefoot.DescribeProof.RootsOnce
 public import Whitefoot.DescribeProof.FormalsApart
 public import Whitefoot.DescribeProof.OwnWriteApart
 public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.WindowComparisons
 public import Whitefoot.DescribeProof.OwnWriteHistory
 public import Whitefoot.DescribeProof.OwnWriteTaken
 public import Whitefoot.DescribeProof.OwnWriteTyped
