@@ -42,14 +42,36 @@ private def positions (cls : Name) : MetaM (List Nat) := do
     if (← getAllParentStructures cls).any fun p => !(operands p).isEmpty then return [0]
   return own
 
--- Carriers arrive reduced, so Unit is PUnit here.
-private def builtIn (carrier : Expr) : Bool :=
+-- Every type of Lean's library is built in, so no list has to follow what the
+-- model uses. A type parameter may stand for one. The result of the head must
+-- be a sort, which leaves out functions on types such as id and Prod.fst.
+private def builtIn (carrier : Expr) : MetaM Bool := do
   let head := carrier.getAppFn
-  head.isFVar || [``Nat, ``Int, ``Bool, ``Char, ``String, ``String.Slice, ``Substring.Raw,
-    ``List, ``Array, ``ByteArray, ``FloatArray, ``Vector, ``Option, ``Prod, ``Sum, ``PUnit,
-    ``Ordering, ``Fin, ``BitVec, ``Float, ``Float32, ``UInt8, ``UInt16, ``UInt32,
-    ``UInt64, ``USize, ``Int8, ``Int16, ``Int32, ``Int64, ``ISize].contains
-      (head.constName?.getD .anonymous)
+  if head.isFVar then return true
+  let some n := head.constName? | return false
+  let env ← getEnv
+  let some i := env.getModuleIdxFor? n | return false
+  unless [`Init, `Std, `Lean].contains env.header.moduleNames[i]!.getRoot do return false
+  forallTelescopeReducing (← inferType head) fun _ result => return result.isSort
+
+-- Unfold a carrier one definition at a time up to the first built-in head.
+-- Full reduction would pass StateT and Id, which are definitions themselves.
+-- An alias of a type constructor becomes a lambda, so it is eta reduced.
+private partial def protected? (operand : Expr) : MetaM (Option Expr) := do
+  let under (e : Expr) (f : Expr → MetaM Expr) : MetaM Expr :=
+    lambdaTelescope e fun xs b => do mkLambdaFVars xs (← f b)
+  let settled (e : Expr) : MetaM Expr := return (← under e fun b => do
+    if !e.isLambda then return b
+    let args ← b.getAppArgs.mapM fun a => do
+      let r ← whnf a
+      return if r.isFVar then r else a
+    return mkAppN b.getAppFn args).eta
+  let e ← settled (← under operand (whnfCore ·))
+  if ← builtIn e then return some e
+  let next ← under e fun b => return (← unfoldDefinition? b).getD b
+  if next != e then return ← protected? next
+  let last ← settled (← under e (whnf ·))
+  return if ← builtIn last then some last else none
 
 private structure Candidate where
   cls : Name
@@ -66,9 +88,10 @@ private def candidate? (ty : Expr) : MetaM (Option Candidate) := do
   let mut found := none
   for i in ← positions cls do
     let some operand := args[i]? | throwError "missing operand {i} of {t}"
-    let carrier ← whnf operand
-    args := args.set! i carrier
-    if builtIn carrier && found.isNone then found := some carrier
+    if let some carrier ← protected? operand then
+      args := args.set! i carrier
+      if found.isNone then found := some carrier
+    else args := args.set! i (← whnf operand)
   let some carrier := found | return none
   return some { cls, carrier, target := mkAppN t.getAppFn args }
 

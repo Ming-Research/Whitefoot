@@ -51,6 +51,15 @@ local instance powForward : NatPow Int := inferInstanceAs (NatPow Int)
 local instance dvdForward : Dvd Alias := inferInstanceAs (Dvd Nat)
 local instance monadForward : Monad Option := inferInstanceAs (Monad Option)
 local instance setoidForward : Setoid (List Nat) := inferInstanceAs (Setoid (List Nat))
+abbrev Opt (α : Type) := Option α
+abbrev Same (α : Type) := α
+abbrev Reads := StateT Nat (Except String)
+local instance optForward : Monad Opt := inferInstanceAs (Monad Option)
+local instance exceptForward : Monad (Except Nat) := inferInstanceAs (Monad (Except Nat))
+local instance stateForward : Monad (StateM Nat) := inferInstanceAs (Monad (StateM Nat))
+local instance readsForward : Monad Reads := inferInstanceAs (Monad (StateT Nat (Except String)))
+local instance exceptTForward : Monad (ExceptT Nat Id) := inferInstanceAs (Monad (ExceptT Nat Id))
+local instance idForward : Monad Id := inferInstanceAs (Monad Id)
 instance : NatPow LastBinding := ⟨fun a _ => a⟩
 instance : Monad Custom where
   pure a := ⟨a⟩
@@ -162,6 +171,17 @@ local instance customPow : NatPow Int := ⟨fun _ _ => 0⟩
 local instance customSetoid : Setoid (List Nat) :=
   ⟨fun _ _ => True, ⟨fun _ => trivial, fun _ => trivial, fun _ _ => trivial⟩⟩
 local instance customBind : Bind Option := ⟨fun _ _ => none⟩
+abbrev Opt (α : Type) := Option α
+abbrev Same (α : Type) := α
+local instance viaAlias : Bind Opt := ⟨fun _ _ => none⟩
+local instance viaLambda : Functor (fun α : Type => List α) := ⟨fun _ _ => [], fun _ _ => []⟩
+local instance viaArgument : Pure (fun α : Type => Option (Same α)) := ⟨fun _ => none⟩
+local instance customExcept : Bind (Except Nat) := ⟨fun _ _ => .error 0⟩
+local instance customState : Bind (StateM Nat) := ⟨fun x f s => f (x s).1 (x (x s).2).2⟩
+local instance customStateT : Bind (StateT Nat (Except String)) := ⟨fun _ _ _ => .error "no"⟩
+local instance customExceptT : Bind (ExceptT Nat Id) := ⟨fun _ _ => .error 0⟩
+local instance customId : BEq (Id Nat) := ⟨fun _ _ => true⟩
+local instance customThunk : BEq (Thunk Nat) := ⟨fun _ _ => true⟩
 local instance customOrder : Std.PreorderPackage Bool where
   le _ _ := True
   lt _ _ := False
@@ -188,7 +208,11 @@ reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.gen
     'Fixtures Other.nested' 'Fixtures Other.instBEqListString_fixtures BEq on List String' \
     'Fixtures Other.het HAdd on Nat' 'Fixtures Other.globalBad' 'Fixtures Other.alsoBad' \
     'Fixtures Other.customLt LT on Nat' 'Fixtures Other.customLe LE on Nat' 'Fixtures Other.customDvd Dvd on Nat' \
-    'Fixtures Other.customUnit Ord on PUnit' 'Fixtures Other.customPow NatPow on Int' 'Fixtures Other.customSetoid Setoid on List Nat' \
+    'Fixtures Other.customUnit Ord on Unit' 'Fixtures Other.customPow NatPow on Int' 'Fixtures Other.customSetoid Setoid on List Nat' \
+    'Fixtures Other.viaAlias Bind on Option' 'Fixtures Other.viaLambda Functor on List' 'Fixtures Other.viaArgument Pure on Option' \
+    'Fixtures Other.customExcept Bind on Except Nat' 'Fixtures Other.customState Bind on StateM Nat' \
+    'Fixtures Other.customStateT Bind on StateT Nat (Except String)' 'Fixtures Other.customExceptT Bind on ExceptT Nat Id' \
+    'Fixtures Other.customId BEq on Id Nat' 'Fixtures Other.customThunk BEq on Thunk Nat' \
     'Fixtures Other.customBind Bind on Option' 'Fixtures Other.customOrder Std.PreorderPackage on Bool' || failed=1
 grep -F 'restored instance Other.globalBad' result || failed=1
 if grep -F 'registry not restored' result; then exit 1; fi

@@ -245,8 +245,8 @@ We took the operator classes from the notations of `Init/Notation.lean` and
 `Init/Core.lean`. We then listed each class that is an instance argument of
 an `Init` or `Std` instance giving an operator class on a free carrier. Of
 these only `Decidable` stays out on purpose, for the reason above. The rest
-concern hash and tree containers, which are not among the protected
-carriers. Repeat this when the pinned Lean changes.
+serve hash and tree containers, and the check does not cover those classes
+themselves. Repeat this when the pinned Lean changes.
 
 [53001149417](https://github.com/Ming-Research/Whitefoot/actions/runs/53001149417)
 at `4b16750bb5`, a commit kept off the branch, ran the complete proof and
@@ -260,3 +260,27 @@ at `c8219f6352` ran the retained controls against a checker without `LT`,
 `LE Nat`, `Dvd Nat`, `NatPow Int`, `Setoid (List Nat)`, `Bind Option` and
 `Std.PreorderPackage Bool`, and still rejected the older cases. The full
 checker rejected all seven under their own names and the controls passed.
+
+## Which carriers are built in
+
+A second review found two gaps in the carriers at `1d0f2bb22f`. An alias of
+a type constructor, as in `Bind Opt` with `abbrev Opt (α : Type) := Option α`,
+or `Functor (fun α : Type => List α)`, reduced to a lambda that no carrier
+name matched. The list of names also left out `Except`, `StateT`, `StateM`,
+`ExceptT` and `Id`, in which the model writes its readers and checks. Full
+reduction turns all of these but `Except` into functions, so adding their
+names would not have been enough.
+
+The check now holds no list of carriers. It unfolds a carrier one definition
+at a time, eta reduces it, and stops at the first type or type constructor
+that a module of `Init`, `Std` or `Lean` declares, or at a type parameter. A
+head whose result is no sort, such as `id` or `Prod.fst`, is unfolded
+further. A type the model comes to use is therefore covered without an edit.
+A project type stays outside unless it unfolds to a library type. In
+`fun α => Option (Same α)` an argument that reduces to the bound variable
+counts as that variable, because `Same` may be an alias.
+
+This leaves two limits. A constructor that rearranges its parameter, such as
+`fun α => List (α × Nat)`, is not taken for `List`, and neither function
+types nor `Prop` are carriers. The class list stays one of operators:
+`ForIn`, `MonadStateOf` or `MonadExceptOf` on a library type is not checked.
