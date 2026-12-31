@@ -1,10 +1,12 @@
-import Whitefoot.ConcurrencyProof.ReplaySides
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.OwnStep
+module
+
+public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.OwnStep
 
 /-! # Objects a member reaches through a statement live while it runs alone (#1629)
 
@@ -21,6 +23,9 @@ member, since the member holds nothing when it is born. Run alone, only the
 member steps, so the holder's record stays and goes on holding the object
 (`Kept`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace SoloHeld
@@ -61,7 +66,7 @@ inherited there stay the same, and each of them and each object it holds or
 has begun on lives (`Kept`), also once it has completed. It holds no object
 of its own at the launch. -/
 theorem keptAlong {Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P}
+    {den : Denotes Q} {T : CellDomain} {m : Machine P}
     (facts : MemberFacts c env J V den T m) (live : m.ended = none) {y : StrandId} {k : MemberKey}
     {start : Machine P} (birth : MemberStart c env m y k start) :
     ∃ t₀ : Strand P, start.strand? y = some t₀ ∧ t₀.holding = [] ∧

@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.RowBegins
-import Whitefoot.OwnProofs.RowPop
-import Whitefoot.OwnProofs.RowEntryHolder
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.RowEntries
+module
+
+public import Whitefoot.OwnProofs.RowBegins
+public import Whitefoot.OwnProofs.RowPop
+public import Whitefoot.OwnProofs.RowEntryHolder
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.RowEntries
 
 /-!
 # The last binding of a holder valid at a later boundary (part L4, block D, part 4c)
@@ -17,6 +19,9 @@ the store before the access is the premise `RowFormedPlacesPresent`, which
 the formation does not give: it checks the types along the path, not the
 occupancy of a storage's slots.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -519,9 +524,14 @@ boundary selects a valid, existing, typed place at the cut just after its
 write, from the induction on the row's accesses and the places the formation
 selects at that access (`FormedPlacesPresentAt`), which a boundary induction
 supplies access by access. -/
-theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : RowSharingInduction)
-    (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (h : Holder Ty)
-    (present : FormedPlacesPresentAt d x) (_ : x.Matched) (survives : x.SurvivesTo h)
+theorem rowLastBinding_fromInput {C P Ty : Type} [Code C P] [DecidableEq Ty]
+    (d : RowInput C P Ty) (witnesses : ∀ (G : TargetMap),
+    targetsShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G d.input = true →
+    ∀ pre s prior, d.boundary pre s prior →
+      ∀ h ∈ (d.captures pre).input.holders, h.invalid = none →
+        ∃ w : RowSelection Ty, w.Witness d.R.tc (d.R.val d.m d.f) d.f.act G s (d.R.rootTy d.st.frames s) d.b h)
+    (x : RowAccess d.toRowRun) (h : Holder Ty)
+    (present : RowInput.presentAt d x) (_ : x.Matched) (survives : x.SurvivesTo h)
     (binds : BindsRoot (.binding d.f.act h.name) x.added) :
     ∃ w, RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
   obtain ⟨pre', s', prior', cut', hmem', hvalid, tail, htail, notBound⟩ := survives
@@ -613,10 +623,9 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
     have he : e ∈ d.node.evs := by simp [split]
     obtain ⟨s, prior, before⟩ := d.toRowRun.boundary_exists pre ⟨e :: post, split.symm⟩
     obtain ⟨u, later, after⟩ := d.toRowRun.boundary_exists (pre ++ [e]) ⟨post, by simp [split]⟩
-    have forms := ((rowPrefixBindings C P Ty d).2 pre s prior before).2 e post split
+    have forms := d.toRowRun.formation_checked split before
     obtain ⟨G, shares⟩ := d.shares
-    have boundaries := (induct framesDistinct rowComparisonSound rowPrefixCorrespondence
-      RowBinding.rowBindingShares RowEditAccess.rowEditShares RowPop.rowPopShares).1 C P Ty d G shares
+    have boundaries := witnesses G shares
     have shared := targetsShared_of_witnesses
       (fun g hg hv => boundaries pre s prior before g hg hv)
     have unique := framesDistinct C P Ty d.R d.m d.strand d.st d.f d.reached d.running
@@ -709,6 +718,14 @@ theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : 
       rw [write]
       exact get?_setRoot_other _ _ _ (pres.2.1 q hq)
     exact (heldFits_capture_same same sameKeys).trans (pres.2.2 outside')
+
+theorem rowLastBinding_at {C P Ty : Type} [Code C P] [DecidableEq Ty] (induct : RowSharingInduction)
+    (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (h : Holder Ty)
+    (present : FormedPlacesPresentAt d x) (matched : x.Matched) (survives : x.SurvivesTo h)
+    (binds : BindsRoot (.binding d.f.act h.name) x.added) :
+    ∃ w, RowSelected d.toRowRun h x.after (x.prior ++ x.added) w :=
+  rowLastBinding_fromInput d.toInput ((induct framesDistinct rowComparisonSound rowPrefixCorrespondence
+      RowBinding.rowBindingShares RowEditAccess.rowEditShares RowPop.rowPopShares).1 C P Ty d) x h present matched survives binds
 
 /-- The last binding of a holder valid at a later event boundary selects a
 valid, existing, typed place at the cut just after its write, from the induction on the row's

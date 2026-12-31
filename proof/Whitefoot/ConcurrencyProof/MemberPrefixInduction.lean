@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.MemberPrefixes
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.ConcurrencyProof.MemberPlaces
+module
+
+public import Whitefoot.ConcurrencyProof.MemberPrefixes
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.ConcurrencyProof.MemberPlaces
 
 /-! # The family of launches along a finite prefix (#1132)
 
@@ -16,16 +18,19 @@ join transfer). A starter whose children have not all completed takes no
 step, so no earlier member has to return first.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 section
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop}
+  {den : Denotes Q} {T : CellDomain}
 
 open Classical in
 /-- The launches after one step: the old pairs keep theirs, and each pair
 the step adds is launched at the successor. -/
-private noncomputable def nextBirth (a a' : Machine P) (birth : StrandId → MemberKey → Machine P) :
+noncomputable def nextBirth (a a' : Machine P) (birth : StrandId → MemberKey → Machine P) :
     StrandId → MemberKey → Machine P :=
   fun z key => if (z, key) ∈ a.members then birth z key else a'
 

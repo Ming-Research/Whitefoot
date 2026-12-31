@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialApart
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.ConcurrencyProof.JoinFrozen
+module
+
+public import Whitefoot.ConcurrencyProof.SerialApart
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.ConcurrencyProof.JoinFrozen
 
 /-!
 # A step outside an open site
@@ -16,10 +18,13 @@ The step may be the one that ends the execution. What it changes is then what
 the last row of its strand changes (`Invariants.endKeeps`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel.SerialSites
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {u v n : Machine P} {o : LevelSite P} {st x y : Strand P} {src : StepSource}
 
 /-- The strand of a step has not completed, and waits at no join of a strand

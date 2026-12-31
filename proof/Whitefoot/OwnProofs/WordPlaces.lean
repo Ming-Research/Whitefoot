@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.OwnProofs.Overlap
 
 /-!
 # References that select a descriptor word
@@ -9,6 +11,9 @@ typed positions (`RowEdit.wordPos`, `wordTyped`). These are the two readings of
 such a place and what each depends on: the type of its root and the value the
 root holds.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

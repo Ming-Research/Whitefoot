@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialLower
-import Whitefoot.ReadyArrivalsProof
+module
+
+public import Whitefoot.ConcurrencyProof.SerialLower
+public import Whitefoot.ReadyArrivalsProof
 
 /-!
 # The host's steps and contexts between two adjacent levels
@@ -17,6 +19,9 @@ where the level above takes it, since the two levels have taken the same host
 effects (`terminate_lowers`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 /-- A step of the host, the resumption of a waiting host call, and the row that
@@ -29,7 +34,7 @@ end Kernel
 namespace Kernel.SerialSites
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {a m n n' u v : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {s : StrandId} {src : StepSource}
   {y : Strand P}
 

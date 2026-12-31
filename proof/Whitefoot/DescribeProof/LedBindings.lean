@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedArms
+module
+
+public import Whitefoot.DescribeProof.LedArms
 
 /-!
 # Offset sources when a statement binds several values (#2191)
@@ -7,6 +9,9 @@ Destructuring evaluates the place once for all the fields. Its reads
 use that same prefix. The payload of an outcome and the fields of a
 result tuple are read from local binders.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 
@@ -39,6 +44,7 @@ theorem PathSources.prepend {a : Act σ} (h : ∀ r p, a.place? = some ⟨.root 
 
 theorem fields_sources {p : Tree} {q : PlaceAt} {name : String} {fuel : Nat}
     (source : EvaluationSources f rd) (place : placeActs rd name fuel p = some (as, q))
+    {value : Act σ} (read : q.reading name = some value)
     {fields : List (String × String)} {pairs : List (Act σ × Act σ)}
     {nm : String → String} {pos : SPos}
     (made : fields.mapM (fun (fld, b) => do
@@ -49,7 +55,7 @@ theorem fields_sources {p : Tree} {q : PlaceAt} {name : String} {fuel : Nat}
         | none, none => none
       return (read, Act.declare b (binderName b pos) value (nm s!"version {b}"))) = some pairs)
     (ends : PathSources f bs) :
-    PathSources f (as ++ pairs.map (·.1) ++ bs ++ pairs.map (·.2)) := by
+    PathSources f (as ++ value :: pairs.map (·.1) ++ bs ++ pairs.map (·.2)) := by
   have each : ∀ x ∈ pairs, UsesPath f as x.1 ∧ PathSources f [x.2] := by
     refine Formed.gives_mapM (P := fun x : Act σ × Act σ => UsesPath f as x.1 ∧ PathSources f [x.2])
       fields (fun ⟨fld, b⟩ _ x got => ?_) pairs made
@@ -70,6 +76,8 @@ theorem fields_sources {p : Tree} {q : PlaceAt} {name : String} {fuel : Nat}
     intro a mem
     rcases List.mem_append.1 mem with h | h
     · exact .inl h
+    rcases List.mem_cons.1 h with rfl | h
+    · exact .inr (reading_source source place name _ read)
     obtain ⟨x, hx, rfl⟩ := List.mem_map.1 h
     exact .inr (each x hx).1
   · have decl := fun x (h : x ∈ pairs) => (each x h).2

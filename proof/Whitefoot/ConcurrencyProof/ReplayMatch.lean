@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.ReplayKeep
-import Whitefoot.ConcurrencyProof.ReplayAdvance
-import Whitefoot.ConcurrencyProof.ReplayRelease
-import Whitefoot.ConcurrencyProof.ObjectRoots
-import Whitefoot.ConcurrencyProof.JoinChildSources
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayKeep
+public import Whitefoot.ConcurrencyProof.ReplayAdvance
+public import Whitefoot.ConcurrencyProof.ReplayRelease
+public import Whitefoot.ConcurrencyProof.ObjectRoots
+public import Whitefoot.ConcurrencyProof.JoinChildSources
 
 /-! # The child's row beside the starter's, at a position of the replay (#1615)
 
@@ -29,6 +31,9 @@ while the child's bottom frame has none (`destsAt`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayMatch
@@ -271,7 +276,7 @@ end Rows
 
 section Given
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+  {T : CellDomain} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
   {b : MemberSite P} {ids : List StrandId} {n start after : Machine P} {z : StrandId}
   {varied : Store} {v q : Machine P} {current : Strand P} {rest : List (Frame P)}
 

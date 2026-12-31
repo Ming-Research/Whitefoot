@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.EventStores
-import Whitefoot.OwnProofs.PlaceWrites
-import Whitefoot.OwnProofs.RowKeyEdits
-import Whitefoot.OwnProofs.StatesApart
+module
+
+public import Whitefoot.OwnProofs.EventStores
+public import Whitefoot.OwnProofs.PlaceWrites
+public import Whitefoot.OwnProofs.RowKeyEdits
+public import Whitefoot.OwnProofs.StatesApart
 
 /-!
 # What the places of an event select at the boundary before it (part L4)
@@ -15,6 +17,9 @@ holds what the boundary before the event left, is given such a location
 An access at a place of one of them that the judgment keeps equal to or apart
 from the other's is above no place the other is resolved from (`not_above`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut
@@ -320,9 +325,9 @@ theorem compared_under (I : Inside d pre post e) {v : Valuation} (vals : KeyVals
     (hy : RowComparison.Selected d.R.tc v I.s₁ d.f.act G r y) :
     RowComparison.Compares d.R.tc d.context.proves l r x y := by
   have cells : LawfulCells d.R.tc := law d
-  have answers := RowKeyEdits.answers_under I.S.row vals
-  have compared := (RowKeyEdits.compare_under I.S.row vals (standing_ranges I).1 (standing_ranges I).2
-    (StatesApart.at_boundary I.S.row I.S.row.finalBoundary)).1
+  have answers := RowKeyEdits.answers_under I.S.row.toInput vals
+  have compared := (RowKeyEdits.compare_under I.S.row.toInput vals (standing_ranges I).1 (standing_ranges I).2
+    (StatesApart.at_boundary I.S.row.toInput I.S.row.finalBoundary)).1
   have facts : RowComparison.Facts d.R.tc d.context.proves v d.m.store I.s₁ d.f.act :=
     ⟨cells, (standing_ranges I).2, answers, fun _ _ _ _ ha hx hy =>
       compared _ _ _ _ ha (hx.comparedAt (standing_ranges I).1) (hy.comparedAt (standing_ranges I).1)⟩

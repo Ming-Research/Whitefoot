@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.ConcurrencyProof.FrameSample
+module
+
+public import Whitefoot.ConcurrencyProof.SerialJoins
+public import Whitefoot.ConcurrencyProof.FrameSample
 
 /-!
 # The strands a frame started
@@ -8,6 +10,9 @@ A frame's children are contexts it started and has not joined, never members of
 a site (`contexts`), and a strand that waits at a join which reduces cells
 waits for members of a site (`members`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialChildren
 
@@ -242,7 +247,7 @@ end own
 
 /-- Each child of a frame is a context. -/
 theorem contexts {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {n : Machine P} (facts : MemberFacts c env J V den T n)
+    {den : Denotes Q} {T : CellDomain} {n : Machine P} (facts : MemberFacts c env J V den T n)
     (unended : n.ended = none) : ∀ t y, n.strand? t = some y → ∀ f ∈ y.frames, ∀ i ∈ f.children,
       ∃ w, n.strand? i = some w ∧ w.member = false := by
   have steps := SerialJoins.preserves facts unended
@@ -286,7 +291,7 @@ theorem contexts {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V
 
 /-- A strand that waits at a join which reduces a cell waits for members. -/
 theorem members {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {n : Machine P} (facts : MemberFacts c env J V den T n)
+    {den : Denotes Q} {T : CellDomain} {n : Machine P} (facts : MemberFacts c env J V den T n)
     (unended : n.ended = none) : ∀ t y, n.strand? t = some y → ∀ ids cells next,
       y.mode = .joining ids cells next → cells ≠ [] → ∀ i ∈ ids, ∃ w, n.strand? i = some w ∧ w.member = true := by
   have steps := SerialJoins.preserves facts unended

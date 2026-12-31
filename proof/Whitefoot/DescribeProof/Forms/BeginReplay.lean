@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.Expressions.RowReads
-import Whitefoot.DescribeProof.Forms.BeginApart
-import Whitefoot.DescribeProof.Forms.FoundHandle
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.ExitSeparate
-import Whitefoot.OwnProofs.RowSelection
-import Whitefoot.OwnProofs.StepSharesWaits
-import Whitefoot.OwnProofs.WaitingAbove
-import Whitefoot.OwnProofs.WholeRuns
+module
+
+public import Whitefoot.DescribeProof.Expressions.RowReads
+public import Whitefoot.DescribeProof.Forms.BeginApart
+public import Whitefoot.DescribeProof.Forms.FoundHandle
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.ExitSeparate
+public import Whitefoot.OwnProofs.RowSelection
+public import Whitefoot.OwnProofs.StepSharesWaits
+public import Whitefoot.OwnProofs.WaitingAbove
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Reading the same handle after the wait (part L8, #2123)
@@ -15,6 +17,9 @@ Every other access of the row than a read writes one of the statement's
 bindings. The reads avoid those roots, so the row itself and the subsequent
 wait preserve the inputs to each handle walk.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 
@@ -58,7 +63,7 @@ private theorem begin_prefix (hfrom : R.run.StepFrom m s st m')
   have near := begin_readable d.toRowRun only mem read empty
   refine ⟨id ▸ (show Readable ActOrder.machine.home f.act.1 [] access.place.root from near), fun w there nonread same => ?_⟩
   obtain ⟨z, eq⟩ := SelectionKept.access_of d.toRowRun (show w ∈ RowEvent.accesses d.toRowRun.events from there)
-  obtain ⟨⟨y, begun, dest, _⟩, _⟩ := RowShares.begin_write d.toRowContext only z (by rw [eq]; exact nonread)
+  obtain ⟨⟨y, begun, dest, _⟩, _⟩ := RowShares.begin_write d.toRowContext.toInput only z (by rw [eq]; exact nonread)
   rw [eq] at dest
   exact begin_apart d named only begun mem read (same.trans (congrArg Place.root dest))
 
@@ -95,7 +100,8 @@ theorem begin_replay {D : Type} [Code D SourcePt] {R : Realized D SourcePt Ty} {
     (inside : ∀ a ∈ RowEvent.accesses events ++ [{kind := .read, place := p.place}],
       a.kind = .read ∧ a ∈ RowEvent.accesses evs)
     (since : SameOn (Readable ActOrder.machine.home s []) store t) (redirect : r.redirect = st.reach.redirect) :
-    (∀ e ∈ events, e.IsRead) ∧ Walks r t W (.gives t events p) ∧ t.placeExists p.place = true ∧
+    (∀ e ∈ events, e.IsRead) ∧ Walks r t W (.gives t events p) ∧
+      ({kind := .read, place := p.place} : Access).defined t r.holding = true ∧
       t.get? p.place = some (.owned (.handle i)) := by
   have apart := begin_prefix hfrom named unheld hp hm hfr hres
   let Z := fun root => Readable ActOrder.machine.home s [] root ∧ ∀ w ∈ RowEvent.accesses evs, w.kind ≠ .read → root ≠ w.place.root
@@ -107,12 +113,14 @@ theorem begin_replay {D : Type} [Code D SourcePt] {R : Realized D SourcePt Ty} {
     ⟨fun root h => since.root root h.1, fun act name h => since.act act name h.1⟩
   refine ⟨prefix_reads (passes (fun _ => .outside "")) (fun a mem =>
     (inside a (List.mem_append_left _ mem)).1), ?_⟩
-  refine handle_again (id := s) passes defined got (kept.trans later) redirect ?_ ?_
+  refine handle_again (id := s) passes defined got (kept.trans later) redirect ?_ ?_ ?_
   · intro a mem
     obtain ⟨read, there⟩ := inside a (List.mem_append_left _ mem)
     have here := apart a there read
     exact ⟨read, here.1, here⟩
   · obtain ⟨read, there⟩ := inside _ (List.mem_append_right _ List.mem_cons_self)
     exact apart _ there read
+  · obtain ⟨read, there⟩ := inside _ (List.mem_append_right _ List.mem_cons_self)
+    exact (apart _ there read).1
 
 end Kernel.FormsProof

@@ -1,10 +1,12 @@
-import Whitefoot.ConcurrencyProof.SerialMemberPlaces
-import Whitefoot.ConcurrencyProof.SerialControl
-import Whitefoot.ConcurrencyProof.JoinChildLocal
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.MemberPlaces
-import Whitefoot.ConcurrencyProof.ReplayAccess
-import Whitefoot.ConcurrencyProof.MemberTakes
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberPlaces
+public import Whitefoot.ConcurrencyProof.SerialControl
+public import Whitefoot.ConcurrencyProof.JoinChildLocal
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.MemberPlaces
+public import Whitefoot.ConcurrencyProof.ReplayAccess
+public import Whitefoot.ConcurrencyProof.MemberTakes
 
 /-!
 # One step of the two runs of the running member
@@ -15,6 +17,9 @@ import Whitefoot.ConcurrencyProof.MemberTakes
 what is known of each event of the run from the launch (`event_facts`) holds of
 each access of the row `varied` runs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMemberTwin
 
@@ -238,7 +243,7 @@ theorem row_kind {store : Store} {evs : List RowEvent} {ctl : Control P} {m₂ :
 end solo
 
 section twins
-variable {C P : Type} [Code C P] {c : C} {env : Env} {T : Place → Owned → Prop} {n a a₁ v : Machine P}
+variable {C P : Type} [Code C P] {c : C} {env : Env} {T : CellDomain} {n a a₁ v : Machine P}
   {b : MemberSite P} {z : StrandId} {k : MemberKey} {copies : Store}
 
 /-- A step of a member's run alone from its launch is one of the run compared
@@ -300,7 +305,7 @@ end twins
 /-! ## The running member's step -/
 
 section running
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n n' a₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st t : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 

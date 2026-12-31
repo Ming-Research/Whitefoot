@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialMemberShared
-import Whitefoot.ConcurrencyProof.SerialMemberClose
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberShared
+public import Whitefoot.ConcurrencyProof.SerialMemberClose
 
 /-!
 # A site the running member reaches
@@ -17,6 +19,9 @@ same activations with the arguments of one row. The two machines share what
 the member's copy, but the site it reaches has as many entries, since the two
 runs alone push the same frames.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialLaunchMember
 
@@ -335,7 +340,7 @@ end launch
 section member
 open SerialSites SerialMember SerialMemberStart SerialMemberStep SerialMemberTwin
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n n₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y : Strand P} {later : List (Strand P)}
   {e : List Effect}
 

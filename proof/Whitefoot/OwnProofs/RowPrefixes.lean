@@ -1,29 +1,38 @@
-import Whitefoot.OwnProofs.RowPrefixPositions
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.RowPrefixWindows
+module
+
+public import Whitefoot.OwnProofs.RowPrefixPositions
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OwnProofs.RowPrefixWindows
+
+@[expose] public section
+
 
 namespace Kernel
 
 /-- Each access of the execution has a static decomposition, and every matching
 decomposition gives the facts in the store immediately before that access. -/
-theorem rowPrefixCorrespondence : RowPrefixCorrespondence := by
+theorem rowPrefixCorrespondenceFromInput :
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty),
+    (∀ pre, pre <+: d.node.evs → ∃ s prior, d.boundary pre s prior) ∧
+    (∀ pre s prior, d.boundary pre s prior → d.prefixFacts pre s prior) ∧
+    (∀ x : RowAccess d.toRowRun, (∃ pre e sa, x.atEvent pre e sa) ∧
+      ∀ pre e sa, x.atEvent pre e sa → x.factsAt sa) ∧
+    RowComparisons d.context (d.R.val d.m d.f) d.m.store d.store d.f.act := by
   intro C P Ty _ _ d
-  obtain ⟨boundaries, prefixPositions, accessPositions⟩ := rowPrefixPositions C P Ty d
-  obtain ⟨sourceRecords, bindingFacts⟩ := rowPrefixBindings C P Ty d
-  obtain ⟨accessReferences, _⟩ := rowPrefixReferences C P Ty d sourceRecords
-  obtain ⟨takes, accessComparisons, finalComparison⟩ := rowPrefixWindows C P Ty d
-  refine ⟨boundaries, ?_, ?_, finalComparison⟩
+  have sourceRecords := d.toRowRun.source_records
+  obtain ⟨accessReferences, _⟩ := rowPrefixReferencesFromInput C P Ty d sourceRecords
+  obtain ⟨takes, accessComparisons, finalComparison⟩ := rowPrefixWindowsFromInput C P Ty d
+  refine ⟨d.toRowRun.boundary_exists, ?_, ?_, finalComparison⟩
   · intro pre s prior boundary
     obtain ⟨eventIndex, accessCount, input, snapshot, splitAccesses, lastState⟩ :=
-      prefixPositions pre s prior boundary
-    obtain ⟨lookup, formations⟩ := bindingFacts pre s prior boundary
+      d.toRowRun.position_of_boundary pre s prior boundary
     refine ⟨eventIndex, accessCount, input, snapshot, ?_, splitAccesses, ?_⟩
     · intro name member
       obtain ⟨e, inPrefix, binds⟩ := List.mem_flatMap.mp member
-      exact lookup name (List.mem_flatMap.mpr ⟨e, boundary.1.subset inPrefix, binds⟩)
+      exact d.toRowRun.written_lookup (x := name) boundary (List.mem_flatMap.mpr ⟨e, boundary.1.subset inPrefix, binds⟩)
     · intro e post events
-      refine ⟨formations e post events, ?_, ?_⟩
+      refine ⟨d.toRowRun.formation_checked events boundary, ?_, ?_⟩
       · intro last
         subst post
         exact lastState e events
@@ -31,24 +40,28 @@ theorem rowPrefixCorrespondence : RowPrefixCorrespondence := by
         subst e
         exact takes pre s prior boundary p dest post events
   · intro x
-    obtain ⟨decomposition, positionFacts⟩ := accessPositions x
+    obtain ⟨decomposition, positionFacts⟩ := x.positions
     refine ⟨decomposition, ?_⟩
     intro pre e sa atEvent
     obtain ⟨snapshot, matchedAccess, held, operand⟩ := positionFacts pre e sa atEvent
     obtain ⟨entryTargets, wellFormed⟩ := accessReferences x
     exact ⟨snapshot, matchedAccess, held, operand, entryTargets, wellFormed, accessComparisons x⟩
 
+theorem rowPrefixCorrespondence : RowPrefixCorrespondence := by
+  intro C P Ty _ _ d
+  exact rowPrefixCorrespondenceFromInput C P Ty d.toInput
+
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A boundary either precedes the next access or already has the store
 left by the row. In both cases compare against the same entry answers. -/
-theorem RowContext.comparisonAt (d : RowContext C P Ty) {pre : List (Ev Ty)}
+theorem RowInput.comparisonAt (d : RowInput C P Ty) {pre : List (Ev Ty)}
     {u : Store} {prior : List RowEvent} (cut : d.boundary pre u prior) :
     RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store u d.f.act ∧
       ∀ name, rootSel u d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
-  have refs := rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1
-  have windows := (rowPrefixWindows C P Ty d).2
+  have refs := rowPrefixReferencesFromInput C P Ty d d.toRowRun.source_records
+  have windows := (rowPrefixWindowsFromInput C P Ty d).2
   have facts (now : Store)
       (roots : ∀ name, rootSel now d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
       (held : heldWellFormed now d.f.act = true)
@@ -57,7 +70,7 @@ theorem RowContext.comparisonAt (d : RowContext C P Ty) {pre : List (Ev Ty)}
         ∀ name, rootSel now d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) := by
     refine ⟨?_, roots⟩
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, law⟩ := d.reached.1
-    exact ⟨law, held, d.reached.known.answers _ _ _ _ _ d.running d.point _ (KeyVals.refl _), fun _ _ _ _ ha hx hy =>
+    exact ⟨law, held, d.answers _ _ _ _ _ d.running d.point _ (KeyVals.refl _), fun _ _ _ _ ha hx hy =>
       RowComparison.compared compared ha (hx.comparedAt roots) (hy.comparedAt roots)⟩
   obtain ⟨⟨tail, ht⟩, count, _, path, _⟩ := cut
   by_cases lt : (RowEvent.accesses prior).length < (RowEvent.accesses d.events).length
@@ -71,6 +84,12 @@ theorem RowContext.comparisonAt (d : RowContext C P Ty) {pre : List (Ev Ty)}
     obtain ⟨_, _, _, last, _⟩ := d.finalBoundary
     rw [(RowPrefix.same_cut d.f.point path last (Nat.le_antisymm le (Nat.le_of_not_lt lt))).1]
     exact facts _ refs.2.1 refs.2.2 windows.2
+
+theorem RowContext.comparisonAt (d : RowContext C P Ty) {pre : List (Ev Ty)}
+    {u : Store} {prior : List RowEvent} (cut : d.boundary pre u prior) :
+    RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store u d.f.act ∧
+      ∀ name, rootSel u d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name) :=
+  d.toInput.comparisonAt cut
 
 end
 

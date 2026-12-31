@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.Acts
-import Whitefoot.DescribeProof.ReferentVersions.Settles
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Acts
+public import Whitefoot.DescribeProof.ReferentVersions.Settles
 
 /-!
 # At the destination of a symbolic transfer (#2199)
@@ -9,6 +11,9 @@ covers it. No property of an unexecuted arm is used beyond formation.
 Both header edges present the same input interface, but the entering
 state can differ from the input on a back edge.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -25,16 +30,19 @@ def ValuesAt (row : List RowEntry) (alive : String → Prop) (c : SrcCode σ) (d
     (p : SPt) (a : ArrivalAt σ) (inputs : SValuation → Prop) : Prop :=
   ∀ st, stateAt c derives p = some st → ValuesUnder row alive st a inputs
 
-theorem values_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
+theorem formals_step (P : String → FormalReads → σ.Ty → Held → Option Owned → Prop) (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true)
     {acts : List (Act σ)} {st : State σ} {a' b : ArrivalAt σ} {out after : SValuation → Prop}
     (at_ : stateAt c derives p = some st) (goes : Arriving c derives p acts st a' out q b after)
-    (acted : ValuesUnder row alive (st.applyAll acts) a' out)
+    (acted : ∀ v, out v → CoversUnder σ (st.applyAll acts) a' v → AtFormals (st.applyAll acts) v P)
     (headers : ∀ e eacts h est, SymCode.into c q = .header e eacts h → stateAt c derives e = some est →
       ((e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs c q) →
-      ValuesUnder row alive (header σ derives (est.applyAll eacts) h).readMeasures a'
-        (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)) :
-    ValuesAt row alive c derives q b after := by
+      stateAt c derives q = some (header σ derives (est.applyAll eacts) h).readMeasures →
+      b = a' → after = FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out →
+      ∀ v, FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out v →
+        CoversUnder σ (header σ derives (est.applyAll eacts) h).readMeasures a' v →
+        AtFormals (header σ derives (est.applyAll eacts) h).readMeasures v P) :
+    ∀ T, stateAt c derives q = some T → ∀ w, after w → CoversUnder σ T b w → AtFormals T w P := by
   intro T state w from_ cover
   obtain ⟨rule, made, eq⟩ := Option.map_eq_some_iff.1 (state_made formed.1 state)
   obtain ⟨_, _, formedIn⟩ := formed_nexts formed state
@@ -90,12 +98,12 @@ theorem values_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     rw [into] at made
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     subst made
-    exact headers _ _ h st into at_ (.inl rfl) w from_ cover
+    exact headers _ _ h st into at_ (.inl rfl) state rfl rfl w from_ cover
   | headerNext e eacts h est into next entering =>
     rw [into] at made
     simp only [transferRule, entering, Option.map_some, Option.some.injEq] at made
     subst made
-    exact headers e eacts h est into entering (.inr next) w from_ cover
+    exact headers e eacts h est into entering (.inr next) state rfl rfl w from_ cover
   | invariant inv site into =>
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
@@ -104,5 +112,23 @@ theorem values_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
     obtain ⟨u, hu, covers, kept⟩ := from_
     have two := acts_wellFormed laws (wf _ _ at_) formedIn.1.1
     exact (acted u hu covers).invariant laws two derives inv site kept
+
+theorem values_step (laws : StateLaws σ) (formed : CodeFormed σ c derives)
+    (wf : ∀ p st, stateAt c derives p = some st → st.WellFormed = true)
+    {acts : List (Act σ)} {st : State σ} {a' b : ArrivalAt σ} {out after : SValuation → Prop}
+    (at_ : stateAt c derives p = some st) (goes : Arriving c derives p acts st a' out q b after)
+    (acted : ValuesUnder row alive (st.applyAll acts) a' out)
+    (headers : ∀ e eacts h est, SymCode.into c q = .header e eacts h → stateAt c derives e = some est →
+      ((e, eacts) = (p, acts) ∨ (p, acts) ∈ SymCode.nextInputs c q) →
+      ValuesUnder row alive (header σ derives (est.applyAll eacts) h).readMeasures a'
+        (FromHeader (est.applyAll eacts) (st.applyAll acts) h a' out)) :
+    ValuesAt row alive c derives q b after := by
+  have stores : b.store = a'.store := by cases goes <;> rfl
+  intro T state w given cover
+  unfold ValuesUnder at acted
+  change AtFormals T w (ValueAt σ row alive b.store)
+  rw [stores]
+  exact formals_step (ValueAt σ row alive a'.store) laws formed wf at_ goes acted
+    (fun e es h est into enter edge _ _ _ => headers e es h est into enter edge) T state w given cover
 
 end Kernel.ReferentVersions

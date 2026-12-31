@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
-import Whitefoot.ConcurrencyProof.Judgments
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
+public import Whitefoot.ConcurrencyProof.Judgments
+public import Whitefoot.OwnProofs.Overlap
 
 /-! # Outside writes to ordinary places and pending reduction targets (#1121)
 
@@ -9,10 +11,13 @@ Compare their covers at the direct siblings of the common launch. A change
 of activation needs only the sibling's private-root exclusion.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.Ordinary
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
-  {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+  {V : Views Q} {den : Denotes Q} {T : CellDomain}
 
 /-- A run compares different positions. Both loops compare the iteration
 with itself, under the certified relations exactly in the third case. Each

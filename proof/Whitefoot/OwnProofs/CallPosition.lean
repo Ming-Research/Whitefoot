@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.CallAccess
-import Whitefoot.OwnProofs.SlotFilled
+module
+
+public import Whitefoot.OwnProofs.CallAccess
+public import Whitefoot.OwnProofs.SlotFilled
 
 /-!
 # Slot membership at an update (L4, block F, part 3)
@@ -10,6 +12,9 @@ A subscript of an existing range instead keeps one of its saved slots.
 the access of an update's destination, independently of the fit of the value
 being taken or returned.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallPosition
 
@@ -53,7 +58,7 @@ theorem update {C P : Type} [Code C P] {r : RowDone C P Ty}
     intro g live valid
     obtain ⟨_, _, x, read, _⟩ := RowComparison.holder good shared live valid
     exact ⟨x, read⟩
-  exact SlotFilled.fresh (r := r.toRowContext) cut held (FirstEvent.access access) (fun name _ => roots name) noPart
+  exact SlotFilled.fresh (r := r.toRowContext.toInput) cut held (FirstEvent.access access) (fun name _ => roots name) noPart
     checked mem
 
 end Kernel.CallPosition

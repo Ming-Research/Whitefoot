@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.MemberSharedHandles
-import Whitefoot.ConcurrencyProof.MemberSteps
-import Whitefoot.ConcurrencyProof.OwedReceivers
+module
+
+public import Whitefoot.ConcurrencyProof.MemberSharedHandles
+public import Whitefoot.ConcurrencyProof.MemberSteps
+public import Whitefoot.ConcurrencyProof.OwedReceivers
 
 /-!
 # A member's step and a step outside it in turn (#1958)
@@ -17,6 +19,9 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace MemberLastEnds
 
@@ -24,7 +29,7 @@ open Lineage HeldLive StrandTrace StrandOrder MemberBeside MemberObjects MemberS
 open MemberHolders MemberOutside MemberSharedHandles
 open MemberStands.InTurn (Uses)
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {R : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {R : CellDomain}
   {u m n m₁ m₂ : Machine P} {src src' : StepSource} {s t w v z : StrandId} {k : MemberKey}
   {o : ObjId} {p : Place}
 

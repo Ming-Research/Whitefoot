@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.Expressions.Arguments
-import Whitefoot.DescribeProof.ClauseReads.InPlace
-import Whitefoot.DescribeProof.Expressions.OwnNames
-import Whitefoot.DescribeProof.Expressions.OperandTrees
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.DescribeProof.Expressions.MovedTarget
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.DescribeProof.Expressions.Arguments
+public import Whitefoot.DescribeProof.ClauseReads.InPlace
+public import Whitefoot.DescribeProof.Expressions.OwnNames
+public import Whitefoot.DescribeProof.Expressions.OperandTrees
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.DescribeProof.Expressions.MovedTarget
+public import Whitefoot.SourceRowsProof
 
 /-!
 # A row that evaluates a call's arguments first (part L8, #2154)
@@ -22,6 +24,9 @@ of the edge.
 call into a body or of a start does: the values it passes are what the names of
 the call stand for.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Arguments
 
@@ -62,13 +67,18 @@ theorem call_typed (reads : StateReading source prm sp bound) (hf : fn ∈ sourc
   rw [back, written_expr]
   exact typed
 
+theorem call_origins {R : Reader} {src : SourceProgram} {f : Frame SourcePt} {rd : ActReads (R.setting src)}
+    {written : Tree → Tree} {e : Tree} {ck : List Tree} (origin : RowOrigin R src f fn rd q written e)
+    (kids : e.kids = [.node "call" ck]) : ∀ n ∈ (callArgs ck).map (·.2), RowOrigin R src f fn rd q written n :=
+  fun n hn => origin_operands origin n (by rw [operandsOf, kids]; exact hn)
+
 end Typed
 
 /-! ## A place passed by reference existed when borrowed -/
 
 section Presence
 
-private def Needed (r : StrandReach) (u : Store) (evs : List RowEvent) (c : Control SourcePt)
+def Needed (r : StrandReach) (u : Store) (evs : List RowEvent) (c : Control SourcePt)
     (p : Place) (row : Row SourcePt) : Prop :=
   ∀ s acc, execRow r row s acc = .ok u evs c → s.borrowedThere p = true
 
@@ -178,6 +188,7 @@ theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
     (atoms : ∀ n, AtomsTo K fn rd q written n) {fuel fuel' : Nat} {as : List (String × Tree)}
     {ps : List (Part (R.setting src))} (made : PartsOf rd fuel' (as.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
     (typed : ∀ n ∈ as.map (·.2), n.prod = "atom" ∧ (q, written (atomExpr n)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ as.map (·.2), RowOrigin R src f fn rd q written n)
     (along : FormsProof.Along R src m prior s f st0 inputs [] (R.reading src m prior s f) inputs)
     (edge : FormsProof.OnEdge R src f st0 (ps.flatMap (·.2.1))) {fin : List (String × Held) → Row SourcePt}
     (row : Code.rowAt (R.code src) f.point f.act =
@@ -209,7 +220,7 @@ theorem arguments_done {K : Walking (R.setting src) SourcePt f.readAct True}
     refine ⟨⟨m.store, ?_, FormsProof.keepsComplete_refl _, fun _ => rfl⟩, valid.validWith⟩
     rw [row]
     exact .entry
-  have walked := arguments_evaluated given atoms (fuel := fuel) (later := []) (k := fin) made typed on placed stands present
+  have walked := arguments_evaluated given atoms (fuel := fuel) (later := []) (k := fin) made typed origins on placed stands present
   rw [row]
   cases walked with
   | stops why walk undefined =>

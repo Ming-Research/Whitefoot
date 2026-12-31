@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.SerialShared
-import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.ConcurrencyProof.Invariants
-import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
-import Whitefoot.ConcurrencyProof.MemberLineage
+module
+
+public import Whitefoot.ConcurrencyProof.SerialShared
+public import Whitefoot.ConcurrencyProof.SerialJoins
+public import Whitefoot.ConcurrencyProof.Invariants
+public import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
+public import Whitefoot.ConcurrencyProof.MemberLineage
 
 /-!
 # A site put back changes its own region alone
@@ -20,6 +22,9 @@ two.
 A machine that ended has the strands of the one its last step was taken from
 (`Invariants.endKeeps`), so what is asked of strands is asked there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -463,12 +468,12 @@ end lower
 /-! ## The machine an execution's strands are read at -/
 
 section execution
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {a m n u : Machine P} {b : MemberSite P} {o p : LevelSite P} {s t : StrandId} {st x y : Strand P}
 
 /-- The facts of a member at every machine the execution's code can reach
 under `env`. -/
-def Everywhere (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) : Prop :=
+def Everywhere (c : C) (env : Env) (J : Judges Q) (T : CellDomain) : Prop :=
   ∀ u : Machine P, Reaches c env (Machine.start c) u →
     ∃ (V : Views Q) (den : Denotes Q), MemberFacts c env J V den T u
 
@@ -1112,7 +1117,7 @@ theorem relatedByRegion : RelatedByRegion := by
 namespace SerialSites
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n : Machine P}
 
 /-- The sites `LevelRelated` gives, with the relation read site by site. -/

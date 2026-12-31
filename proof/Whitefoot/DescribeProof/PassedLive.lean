@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.Forms.Acts
-import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.DescribeProof.Forms.Names
-import Whitefoot.DescribeProof.Expressions.ActsRead
-import Whitefoot.DescribeProof.RootTypes.Writes
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.Store
-import Whitefoot.ConcurrencyProof.FrameStep
+module
+
+public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.DescribeProof.Forms.Evaluating
+public import Whitefoot.DescribeProof.Forms.Names
+public import Whitefoot.DescribeProof.Expressions.ActsRead
+public import Whitefoot.DescribeProof.RootTypes.Writes
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.Store
+public import Whitefoot.ConcurrencyProof.FrameStep
 
 /-!
 # A reference stays live while a call's arguments are evaluated (part L8, #2162)
@@ -16,6 +18,9 @@ moved after it, and depends on nothing there (`Spared`), stays live to the call:
 one an act of the statement made is not ended since (`live_made`), and one a
 variable holds stays valid in its binding (`holder_kept`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.PassedLive
 
@@ -39,7 +44,7 @@ theorem argument_act_cases {act : Act σ} (h : argumentAct act = true) :
       | consumed => exact .inl ⟨root, ver, rfl⟩
       | value x => simp [argumentAct] at h
       | effect => simp [argumentAct] at h
-  | lit | read | readThrough | measureAt | measureThrough | lengthOf | form | formRange | refPart | slice | entries =>
+  | own | lit | read | readThrough | measureAt | measureThrough | lengthOf | form | formRange | refPart | slice | entries =>
     exact .inr ⟨rfl, fun st v a b => ⟨rfl, fun t => And.left t⟩⟩
   | _ => simp [argumentAct] at h
 

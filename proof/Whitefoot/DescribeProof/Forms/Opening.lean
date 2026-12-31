@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.AtomicPhases
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.RootTypes.Edges
-import Whitefoot.SyntaxProof.ReferentOperand
+module
+
+public import Whitefoot.DescribeProof.Forms.AtomicPhases
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.RootTypes.Edges
+public import Whitefoot.SyntaxProof.ReferentOperand
 
 /-!
 # The rows that open an atomic statement's state (part L8, #2123)
@@ -16,6 +18,9 @@ binding (`atomic_opens`). Every other row opens none
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the acts `symEdgesOf` gives.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -386,8 +391,9 @@ theorem stmtEdges_shut (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
       · split
         · refine hEdge _ _ _ _ _ (closed_append (closed_append (closed_append
             (closed_rootless (place_rootless (by assumption))) ?_) ?_) ?_)
-          · refine closed_pairs (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, opening y.1 = false)
-              (by assumption) ?_)
+          · refine closed_append (xs := [_])
+              (closed_rootless (rootless_one (reading_rootless _ _ _ (by assumption)))) (closed_pairs
+                (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, opening y.1 = false) (by assumption) ?_))
             refine gives_mapM (P := fun y : Act σ × Act σ => opening y.1 = false) _ ?_
             rintro ⟨_, _⟩ _
             try dsimp only

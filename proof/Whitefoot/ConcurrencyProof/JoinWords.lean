@@ -1,10 +1,12 @@
-import Whitefoot.ConcurrencyProof.JoinFrozen
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.ConcurrencyProof.MemberPlaces
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ConcurrencyProof.ReplaySides
+module
+
+public import Whitefoot.ConcurrencyProof.JoinFrozen
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.ConcurrencyProof.MemberPlaces
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ConcurrencyProof.ReplaySides
 
 /-! # The starter's words after the last child (#1639)
 
@@ -40,6 +42,9 @@ into one of two cases.
 The proofs read the one-step law of `MemberObjectPlaces.lean` through
 `ObjectRootSteps` and `ObjectEvents.lean`, and the frozen values' proof
 (`JoinFrozen.lean`). -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace JoinWords
@@ -143,7 +148,7 @@ theorem wordFrom (law : StepLaw (P := P) c) {env' : Env} {o : ObjId} {a b : Mach
 
 section Join
 
-variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P} {b : MemberSite P}
   {ids : List StrandId} {n start after next : Machine P} {t : Strand P}
 

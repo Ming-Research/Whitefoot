@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.LedOffsets
-import Whitefoot.DescribeProof.LedEntrySteps
+module
+
+public import Whitefoot.DescribeProof.LedOffsets
+public import Whitefoot.DescribeProof.LedEntrySteps
 
 /-!
 # Direct paths at the reading cut of a transfer (part L8, #2191)
@@ -8,6 +10,9 @@ The row can stop before the transfer ends. Only the acts of the row
 require current contents. The static checks, including those made at
 earlier offsets, come from the transfer in its entirety.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 
@@ -75,7 +80,7 @@ theorem prefix_on_transfer {R : Reader} {src : SourceProgram}
   have judged := accepts.states
   unfold stateRejections at judged
   simp only [List.append_eq_nil_iff] at judged
-  obtain ⟨⟨⟨⟨⟨⟨⟨_, subs⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := judged
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨_, subs⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := judged
   have loc : act.place? = some ⟨.root r, front ++ s :: (back ++ more)⟩ := by
     simp only [place, part, List.append_assoc, List.cons_append]
   have cut : path = (front ++ [s]) ++ back := by

@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.CallerShaped
-import Whitefoot.OwnProofs.HostPlaces
-import Whitefoot.OwnProofs.HostWrites
-import Whitefoot.OwnProofs.OpenStateRootTyped
-import Whitefoot.OwnProofs.SavedKeys
-import Whitefoot.OwnProofs.StepSharesReturns
-import Whitefoot.OwnProofs.UpdateReturn
+module
+
+public import Whitefoot.OwnProofs.CallerShaped
+public import Whitefoot.OwnProofs.HostPlaces
+public import Whitefoot.OwnProofs.HostWrites
+public import Whitefoot.OwnProofs.OpenStateRootTyped
+public import Whitefoot.OwnProofs.SavedKeys
+public import Whitefoot.OwnProofs.StepSharesReturns
+public import Whitefoot.OwnProofs.UpdateReturn
 
 /-!
 # The places a host call writes take their values where its row ends (#1876)
@@ -23,6 +25,9 @@ none either: such a place is under one the calling frame's row writes, or in a
 root no frame below it names (`source_apart`), and what a frame waits for keeps
 its references from every place the frame above it writes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostSites
@@ -151,8 +156,8 @@ theorem row_at (d : RowDone C P Ty) :
   obtain rfl := Option.some.inj left
   exact at'
 
-theorem types (h : HostCall d dest writes) : d.R.rootTy d.st.frames d.store = startTy d.toRowContext :=
-  RowShares.boundary_types d.toRowContext (quiet h) d.finalBoundary
+theorem types (h : HostCall d dest writes) : d.R.rootTy d.st.frames d.store = startTy d.toRowContext.toInput :=
+  RowShares.boundary_types d.toRowContext.toInput (quiet h) d.finalBoundary
 
 theorem strand (d : RowDone C P Ty) : d.st ∈ d.m.strands := List.mem_of_find?_eq_some d.running.2.2.1
 
@@ -214,7 +219,7 @@ theorem stack_order : (d.f :: callers).Pairwise fun f g => d.R.order.rank g.act 
   exact order.imp And.right
 
 include stack h in
-theorem all_types : d.R.rootTy (d.f :: callers) d.store = startTy d.toRowContext := by
+theorem all_types : d.R.rootTy (d.f :: callers) d.store = startTy d.toRowContext.toInput := by
   rw [← stack]
   exact types h
 
@@ -230,7 +235,7 @@ theorem caller {above g : Frame P} {rest : List (Frame P)} (suf : (above :: g ::
     {fn r : Nat} {b : Body Ty} {a : AState Ty} (point : d.R.nodeOf g.point = some (fn, r))
     (body : d.R.prog[fn]? = some b) (state : d.R.stateAt fn r = some a) :
     Here d callers above g rest fn r b a ∧
-      ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act L [] a = true := by
+      ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true := by
   obtain ⟨_, _, _, _, here, _, agree⟩ := UpdateReturn.callers_here stack below (by rw [stack]; exact suf)
   obtain ⟨rfl, rfl, rfl, rfl⟩ := UpdateReturn.same_node here point body state
   exact ⟨here, agree⟩
@@ -652,7 +657,7 @@ theorem filled {y : Place × Option Ty} (mem : y ∈ hostWriteTargets d.R.tc h.c
         simp only [inRow, beq_self_eq_true, Bool.and_self, ↓reduceIte]
         exact target
       by_cases same : E = y.1
-      · rw [← same, EntryOccupancy.occupancy_kept d.toRowContext d.finalBoundary hole]
+      · rw [← same, EntryOccupancy.occupancy_kept d.toRowContext.toInput d.finalBoundary hole]
         exact d.entrySlot d.history.agree (d.entryValue decl inRow target) (fun _ root => d.entryHolds target root)
           (WriteSource.entry_place he cat (by rw [hr]; exact hz)) (by rw [same]; exact cover)
       · obtain ⟨U, fits, typed⟩ := RowHeldFit.entry_target d rowEntriesTyped hole

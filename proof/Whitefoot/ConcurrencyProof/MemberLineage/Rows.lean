@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Ordinary
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Ordinary
 
 /-! # The row of a running strand
 
@@ -8,11 +10,14 @@ increment. A waiting control would contradict the view that permitted
 this strand's own launch.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.Lineage
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {last m n u : Machine P}
   {st : Strand P} {f : Frame P} {fs : List (Frame P)} {ctl : Control P}
-  {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+  {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
 
 def running (st : Strand P) : Strand P :=
   { st with steps := st.steps + 1, mode := .run, pending := [] }

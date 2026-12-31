@@ -1,7 +1,12 @@
-import Whitefoot.FormedRows.BindParts
-import Whitefoot.FormedRows.Returns
+module
+
+public import Whitefoot.FormedRows.BindParts
+public import Whitefoot.FormedRows.Returns
 
 /-! # Rows of the five binding forms -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 
@@ -79,6 +84,7 @@ theorem let_ends (formed : SourceFormed prm src) (kind : pi.stmt.prod = "let_stm
     all_goals repeat' first
       | returnStep arrival
       | evaluateOne formed using expr
+      | (with_reducible refine Expression.ends formed expr.dispatched ?_; intro)
       | (rename_i found; exact choose_ends arrival other found)
       | (with_reducible refine Path.ends ?_ ?_
          · exact expr.through (by assumption)

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.LaterReads
-import Whitefoot.DescribeProof.RootTypes.Evaluated
+module
+
+public import Whitefoot.DescribeProof.Expressions.LaterReads
+public import Whitefoot.DescribeProof.RootTypes.Evaluated
 
 /-!
 # A read below a place found (part L8, #2181)
@@ -14,6 +16,9 @@ what the store holds there (`saved_held`), so the address goes on as the store's
 does. Of a parameter's referent the version has the parts the contract names alone, and
 that the longer path leads to one place in both is asked (`leadsAlike`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,22 +1,24 @@
-import Whitefoot.DescribeProof.Expressions.Listed
-import Whitefoot.StateReading
-import Whitefoot.StatementNodes
-import Whitefoot.SyntaxProof.Compose
-import Whitefoot.SyntaxProof.DeliveryTrees
+module
+
+public import Whitefoot.DescribeProof.Expressions.Listed
+public import Whitefoot.StateReading
+public import Whitefoot.StatementNodes
+public import Whitefoot.ReadTreesProof
 
 /-!
 # The trees a function types (#2031)
 
-Each declaration is part of a tree its record derives (`StateReading.derived`).
-So a word of the source does not start with `#`, as the names of held values
+Each declaration is readable (`StateReading.derived`). So a word of the source does not start with `#`, as the names of held values
 do, and a range step writes its bracket, then an atom (`Fit`). Both hold at
 every node of each expression a function types (`typed_fit`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.RootTypes
 
 open DeliveryProof (Desc kid_ref production_mem mem_bracedBlocks)
-open RenderInv (judgeRecord_derived judged_tokens start_isSome)
 
 /-- A property holds at each node of a tree. -/
 def Each (P : Tree → Prop) (t : Tree) : Prop := ∀ u, Desc u t → P u
@@ -75,6 +77,12 @@ theorem shaped_head {t : Tok} (h : t.shaped = true) : t.text.toList.head? ≠ so
     rw [bytes] at h
     simp only [formTokens, no] at h
     cases h
+
+theorem readable_head {t : Tok} (h : t.readable = true) : t.text.toList.head? ≠ some '#' := by
+  rcases Bool.or_eq_true_iff.1 h with h | h
+  · exact shaped_head h
+  · rw [ReadTrees.given_head h]
+    decide
 
 /-! ## Derivations -/
 
@@ -155,24 +163,24 @@ theorem place_steps {p : Production} (h : production? "place" = some p) {ks : Li
         rw [List.append_nil] at hk
         exact star_prod steps rfl k hk
 
-/-- A tree is one the grammar derives: a shaped word, or a node over the
+/-- A tree is one the grammar derives: a readable word, or a node over the
 children its production writes. -/
 def Derived : Tree → Prop
-  | .leaf t => t.shaped = true
+  | .leaf t => t.readable = true
   | .node p ks => ∃ pr, production? p = some pr ∧ Shapes pr.rhs ks
 
-/-- Each node of a derivation over shaped tokens is one the grammar derives. -/
+/-- Each node of a derivation over readable tokens is one the grammar derives. -/
 theorem shapes_derived {x : Ebnf} {ns : List Tree} (h : Shapes x ns) :
-    (∀ t ∈ Tree.tokensList ns, t.shaped = true) → ∀ n ∈ ns, Each Derived n := by
+    (∀ t ∈ Tree.tokensList ns, t.readable = true) → ∀ n ∈ ns, Each Derived n := by
   have left : ∀ {a b : List Tree} {t : Tok}, t ∈ Tree.tokensList a → t ∈ Tree.tokensList (a ++ b) := fun h => by
     rw [Tree.tokensList_append]
     exact List.mem_append_left _ h
   have right : ∀ {a b : List Tree} {t : Tok}, t ∈ Tree.tokensList b → t ∈ Tree.tokensList (a ++ b) := fun h => by
     rw [Tree.tokensList_append]
     exact List.mem_append_right _ h
-  have both : ∀ {a b : List Tree}, ((∀ t ∈ Tree.tokensList a, t.shaped = true) → ∀ n ∈ a, Each Derived n) →
-      ((∀ t ∈ Tree.tokensList b, t.shaped = true) → ∀ n ∈ b, Each Derived n) →
-      (∀ t ∈ Tree.tokensList (a ++ b), t.shaped = true) → ∀ n ∈ a ++ b, Each Derived n := fun iha ihb ht n hn => by
+  have both : ∀ {a b : List Tree}, ((∀ t ∈ Tree.tokensList a, t.readable = true) → ∀ n ∈ a, Each Derived n) →
+      ((∀ t ∈ Tree.tokensList b, t.readable = true) → ∀ n ∈ b, Each Derived n) →
+      (∀ t ∈ Tree.tokensList (a ++ b), t.readable = true) → ∀ n ∈ a ++ b, Each Derived n := fun iha ihb ht n hn => by
     rcases List.mem_append.1 hn with hn | hn
     · exact iha (fun t h => ht t (left h)) n hn
     · exact ihb (fun t h => ht t (right h)) n hn
@@ -185,7 +193,7 @@ theorem shapes_derived {x : Ebnf} {ns : List Tree} (h : Shapes x ns) :
   | @ref name p kids hp hs ih =>
     intro ht n hn
     cases List.mem_singleton.1 hn
-    have htk : ∀ t ∈ Tree.tokensList kids, t.shaped = true := fun t h1 =>
+    have htk : ∀ t ∈ Tree.tokensList kids, t.readable = true := fun t h1 =>
       ht t (by rw [show Tree.tokensList [Tree.node name kids] = Tree.tokensList kids ++ [] from rfl]; simp [h1])
     exact .node ⟨p, hp, hs⟩ (ih htk)
   | seqNil => intro _ n hn; cases hn
@@ -206,7 +214,7 @@ theorem named_kid {ks : List Tree} {q : String} (h : hasNode ks q = true) (some_
 
 theorem Derived.fit {t : Tree} (h : Derived t) : Fit t := by
   cases t with
-  | leaf t => exact shaped_head h
+  | leaf t => exact readable_head h
   | node p ks =>
     obtain ⟨pr, hp, hs⟩ := h
     have hm := production_mem hp
@@ -484,6 +492,25 @@ theorem run_base {p : Tree} {run : RunBorrow} (h : runBorrow? p = some run) :
     · cases h
   · cases h
 
+/-- A run a place goes on from is its part up to a range step. -/
+theorem mem_runsWithin {p w : Tree} : w ∈ runsWithin p ↔ ∃ k, k < p.kids.length ∧
+    ((p.kids[k]?).any fun s => hasNode s.kids "range_tail") = true ∧ w = .node p.prod (p.kids.take (k + 1)) := by
+  unfold runsWithin
+  constructor
+  · intro mem
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨lt, here⟩ := List.mem_filter.1 hk
+    exact ⟨k, List.mem_range.1 lt, here, rfl⟩
+  · rintro ⟨k, lt, here, rfl⟩
+    exact List.mem_map.2 ⟨k, List.mem_filter.2 ⟨List.mem_range.2 lt, here⟩, rfl⟩
+
+/-- The run a place's first range step forms is one of them. -/
+theorem first_within {p w : Tree} (within : runWithin? p = some w) : w ∈ runsWithin p := by
+  unfold runWithin? at within
+  obtain ⟨k, found, rfl⟩ := Option.map_eq_some_iff.1 within
+  have here := List.find?_some found
+  exact mem_runsWithin.2 ⟨k, List.mem_range.1 (List.mem_of_find?_eq_some found), here, rfl⟩
+
 /-- What a statement types is fit where the statement is. -/
 theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit e := by
   have own : ∀ {x}, x ∈ ownNodes true ((s.tokens.length + 1) * 128) s → Each Fit x := fun hx => h.below (own_desc hx)
@@ -500,13 +527,12 @@ theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit
       Each Fit p ∧ p.prod = "place" := fun p hp => by
     obtain ⟨hp, is⟩ := List.mem_filter.1 hp
     exact ⟨own hp, eq_of_beq is⟩
-  have formed : ∀ a ∈ (((ownNodes true ((s.tokens.length + 1) * 128) s).filter (·.prod == "place")).filterMap
-      runWithin?).map borrowOf, Each Fit a := fun a ha => by
+  have formed : ∀ a ∈ (((ownNodes true ((s.tokens.length + 1) * 128) s).filter (·.prod == "place")).flatMap
+      runsWithin).map borrowOf, Each Fit a := fun a ha => by
     obtain ⟨q, hq, rfl⟩ := List.mem_map.1 ha
-    obtain ⟨p, hp, hq⟩ := List.mem_filterMap.1 hq
+    obtain ⟨p, hp, hq⟩ := List.mem_flatMap.1 hq
     obtain ⟨fp, is⟩ := places p hp
-    unfold runWithin? at hq
-    obtain ⟨k, _, rfl⟩ := Option.map_eq_some_iff.1 hq
+    obtain ⟨k, _, _, rfl⟩ := mem_runsWithin.1 hq
     refine fit_borrow (fit_take _ fp) ?_ ?_
     all_goals
       show p.prod ≠ _
@@ -612,35 +638,24 @@ theorem atom_place {s p : Tree} {x : Tok} {steps ks : List Tree} (fit : Each Fit
       exact fp.self.2.1 (has_kid List.mem_cons_self rfl)
   exact List.mem_filter.2 ⟨own_child le own hp (live_of (.inl is)) (apart_of (.inl is)), by simp [is]⟩
 
-theorem first_index {P : Nat → Bool} {n k : Nat} (h : (List.range n).find? P = some k) :
-    k < n ∧ P k = true ∧ ∀ j < k, P j = false := by
-  obtain ⟨h1, i, hi, e, before⟩ := List.find?_eq_some_iff_getElem.1 h
-  rw [List.getElem_range] at e
-  subst e
-  rw [List.length_range] at hi
-  refine ⟨hi, h1, fun j hj => ?_⟩
-  have := before j hj
-  rw [List.getElem_range] at this
-  simpa using this
-
 theorem index_first {P : Nat → Bool} {n k : Nat} (lt : k < n) (here : P k = true) (before : ∀ j < k, P j = false) :
     (List.range n).find? P = some k := by
   refine List.find?_eq_some_iff_getElem.2 ⟨here, k, by simpa using lt, by simp, fun j hj => ?_⟩
   rw [List.getElem_range, before j hj]
   rfl
 
-/-- The borrow of the run a typed place's first range step forms is typed at
-the same position, and so is the place the run is taken of. -/
+/-- The borrow of each run a typed place goes on from is typed at the same
+position, and so is the place the run is taken of. -/
 theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s)
     (le : DeliveryProof.size s ≤ (s.tokens.length + 1) * 128) (typed : placeExpr p ∈ typedTrees s)
-    (hk : p.kids = .node "pbase" [.leaf x] :: steps) (within : runWithin? p = some w) :
+    (hk : p.kids = .node "pbase" [.leaf x] :: steps) (within : w ∈ runsWithin p) :
     borrowOf w ∈ typedTrees s ∧ ∀ run, runBorrow? w = some run → placeExpr run.base ∈ typedTrees s := by
   have of_own : ∀ {q : Tree}, q ∈ (ownNodes true ((s.tokens.length + 1) * 128) s).filter (·.prod == "place") →
-      runWithin? q = some w → borrowOf w ∈ ((((ownNodes true ((s.tokens.length + 1) * 128) s).filter
-        (·.prod == "place")).filterMap runWithin?).map borrowOf) := fun hq hw =>
-    List.mem_map.2 ⟨w, List.mem_filterMap.2 ⟨_, hq, hw⟩, rfl⟩
+      w ∈ runsWithin q → borrowOf w ∈ ((((ownNodes true ((s.tokens.length + 1) * 128) s).filter
+        (·.prod == "place")).flatMap runsWithin).map borrowOf) := fun hq hw =>
+    List.mem_map.2 ⟨w, List.mem_flatMap.2 ⟨_, hq, hw⟩, rfl⟩
   suffices h : borrowOf w ∈ ((((ownNodes true ((s.tokens.length + 1) * 128) s).filter
-      (·.prod == "place")).filterMap runWithin?).map borrowOf) by
+      (·.prod == "place")).flatMap runsWithin).map borrowOf) by
     unfold typedTrees
     dsimp only
     refine ⟨List.mem_append_left _ (List.mem_append_right _ h), fun run hr => List.mem_append_right _ ?_⟩
@@ -695,23 +710,18 @@ theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s
     obtain ⟨run, hr, e⟩ := Option.map_eq_some_iff.1 hr
     obtain ⟨b, q, hka, hrun, rfl⟩ := base hr e
     have hk : q.kids.dropLast = .node "pbase" [.leaf x] :: steps := hk
-    unfold runWithin? at within
-    obtain ⟨k, hfind, rfl⟩ := Option.map_eq_some_iff.1 within
-    obtain ⟨lt, here, before⟩ := first_index hfind
+    obtain ⟨k, lt, here, rfl⟩ := mem_runsWithin.1 within
     have lt : k < q.kids.dropLast.length := lt
     have entry : ∀ j, j ≤ k → (Tree.node q.prod q.kids.dropLast).kids[j]? = q.kids[j]? := fun j hj => by
       show q.kids.dropLast[j]? = _
       rw [List.dropLast_eq_take, List.getElem?_take, ite_eq_left]
       rw [List.length_dropLast] at lt
       omega
-    have same : runWithin? q = some (.node q.prod ((Tree.node q.prod q.kids.dropLast).kids.take (k + 1))) := by
-      unfold runWithin?
-      rw [index_first (k := k) (by rw [List.length_dropLast] at lt; omega) (by rw [← entry k (Nat.le_refl _)]; exact here)
-        fun j hj => by rw [← entry j (Nat.le_of_lt hj)]; exact before j hj]
-      show some (Tree.node q.prod (q.kids.take (k + 1))) = some (.node q.prod (q.kids.dropLast.take (k + 1)))
-      rw [List.dropLast_eq_take, List.take_take, Nat.min_eq_left]
+    have same : .node q.prod ((Tree.node q.prod q.kids.dropLast).kids.take (k + 1)) ∈ runsWithin q := by
       rw [List.length_dropLast] at lt
-      omega
+      refine mem_runsWithin.2 ⟨k, by omega, by rw [← entry k (Nat.le_refl _)]; exact here, ?_⟩
+      show Tree.node q.prod (q.kids.dropLast.take (k + 1)) = _
+      rw [List.dropLast_eq_take, List.take_take, Nat.min_eq_left (by omega)]
     rcases List.mem_append.1 ha with ha | ha
     · obtain ⟨n, hn, rfl⟩ := List.mem_map.1 ha
       have hka : [n] = [.node "atom" [.node "borrow_expr" [b, q]]] := hka
@@ -728,22 +738,24 @@ theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s
       exact of_own (List.mem_filter.2 ⟨own_child le own (List.mem_cons_of_mem _ List.mem_cons_self) (live_of (.inl is)) (apart_of (.inl is)), by simp [is]⟩) same
     · obtain ⟨w', hw', rfl⟩ := List.mem_map.1 ha
       cases hka
-      obtain ⟨p', _, hw'⟩ := List.mem_filterMap.1 hw'
-      unfold runWithin? at hw'
-      obtain ⟨k', hfind', rfl⟩ := Option.map_eq_some_iff.1 hw'
-      obtain ⟨lt', _, before'⟩ := first_index hfind'
+      obtain ⟨p', hp', hw'⟩ := List.mem_flatMap.1 hw'
+      obtain ⟨k', lt', _, rfl⟩ := mem_runsWithin.1 hw'
       have at_ := entry k (Nat.le_refl _)
       have short : k < k' := by
         have : k < ((p'.kids.take (k' + 1)).dropLast).length := lt
         rw [List.length_dropLast, List.length_take] at this
         omega
-      have no := before' k short
       have get : (p'.kids.take (k' + 1))[k]? = p'.kids[k]? := by
         rw [List.getElem?_take, ite_eq_left (by omega)]
       rw [at_] at here
       have here : ((p'.kids.take (k' + 1))[k]?).any (fun s => hasNode s.kids "range_tail") = true := here
-      rw [get, no] at here
-      cases here
+      rw [get] at here
+      have cut : min (min (k + 1) ((p'.kids.take (k' + 1)).length - 1)) (k' + 1) = k + 1 := by
+        rw [List.length_take]
+        omega
+      refine List.mem_map.2 ⟨_, List.mem_flatMap.2 ⟨p', hp', mem_runsWithin.2 ⟨k, by omega, here, ?_⟩⟩, rfl⟩
+      show Tree.node p'.prod ((p'.kids.take (k' + 1)).dropLast.take (k + 1)) = _
+      rw [List.dropLast_eq_take, List.take_take, List.take_take, cut]
 
 section Reading
 
@@ -752,21 +764,17 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
 /-- The grammar derives every declaration in the reading. -/
 theorem declaration_derived (reads : StateReading src prm sp bound) {d : Tree} (hd : d ∈ src.decls) :
     Each Derived d := by
-  obtain ⟨kind, bs, tree, toks, judged, item, hi, hdi⟩ := reads.derived d hd
-  obtain ⟨all, flat, derived⟩ := judgeRecord_derived judged
-  obtain ⟨shape, same⟩ := (recognitionExact kind.start toks).1 (start_isSome kind) tree derived
-  have shaped : ∀ t ∈ Tree.tokensList [tree], t.shaped = true := fun t ht => by
-    rw [show Tree.tokensList [tree] = tree.tokens ++ [] from rfl, List.append_nil, same, ← flat] at ht
-    exact (judged_tokens lexShaped all t ht).1
-  exact ((shapes_derived shape shaped tree List.mem_cons_self).kid hi).kid hdi
+  have readable := reads.derived d hd
+  refine shapes_derived readable.shapes (fun t ht => readable.tokens t ?_) d List.mem_cons_self
+  rwa [show Tree.tokensList [d] = d.tokens ++ [] from rfl, List.append_nil] at ht
 
-/-- A function is read from a declaration of a tree a record derives. -/
+/-- A function is read from a declaration the grammar derives. -/
 theorem decl_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
     ∃ d, readFn d = f ∧ Each Derived d := by
   obtain ⟨d, hd, _, read⟩ := reads.functions f hf
   exact ⟨d, read, declaration_derived reads hd⟩
 
-/-- The statements of a function are of a tree a record derives. -/
+/-- The statements of a function are of a tree the grammar derives. -/
 theorem body_derived (reads : StateReading src prm sp bound) {f : SourceFn} (hf : f ∈ src.fns) :
     ∀ s ∈ f.body, Each Derived s := by
   obtain ⟨d, rfl, fit⟩ := decl_derived reads hf

@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.CloseStep
-import Whitefoot.OwnProofs.ExitPending
-import Whitefoot.OwnProofs.HostPlaces
-import Whitefoot.OwnProofs.OtherStrands
-import Whitefoot.OwnProofs.StepSharesBinds
+module
+
+public import Whitefoot.OwnProofs.CloseStep
+public import Whitefoot.OwnProofs.ExitPending
+public import Whitefoot.OwnProofs.HostPlaces
+public import Whitefoot.OwnProofs.OtherStrands
+public import Whitefoot.OwnProofs.StepSharesBinds
 
 /-!
 # Part L4: the binding a close's end of life delivers to (#1899)
@@ -14,6 +16,9 @@ owes nothing else, and the binding keeps the `None` (`delivery_held`): no other
 strand writes a binding of this one (`OtherStrands.other_reads_kept`), and a
 strand that owes a step takes no other.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Receivers
@@ -225,8 +230,8 @@ theorem close_access (d : RowDone C P Ty) {x y : String} {pre : List (Ev Ty)}
     rfl
   obtain ⟨a, at_⟩ := d.toRowRun.access_at (d.captures pre).accesses (by rw [count]; exact Nat.lt_succ_self _)
   have ev : a.atEvent pre (.close x y) (RowShape.bindWrite x) := ⟨[], [], [], split, rfl, at_⟩
-  refine ⟨a, at_, RowShape.bind_place (d := d.toRowContext) ev rfl, ?_⟩
-  have final := RowPrefixReferencesProof.final_snapshot d.toRowContext
+  refine ⟨a, at_, RowShape.bind_place (d := d.toRowContext.toInput) ev rfl, ?_⟩
+  have final := RowPrefixReferencesProof.final_snapshot d.toRowContext.toInput
   rw [count, ← at_, a.snapshot_after] at final
   exact Option.some.inj final
 
@@ -290,7 +295,7 @@ theorem handle_left (d : RowDone C P Ty) {x y : String} (last : d.node.evs.getLa
   obtain ⟨u, prior, cut⟩ := d.toRowRun.boundary_exists pre ⟨[.close x y], split.symm⟩
   have shaped := (RowBoundary.boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext)
     (RowShape.endShaped d) _ pre u prior rfl cut).shaped.1
-  rw [RowFormedStep.boundaryHoles_nil d.toRowContext (e := .close x y) (post := []) split,
+  rw [RowFormedStep.boundaryHoles_nil d.toRowContext.toInput (e := .close x y) (post := []) split,
     show (d.captures pre).input = _ from (d.toRowRun.capturePositions pre).2.2.1] at shaped
   unfold liveFit at shaped
   have fit := List.all_eq_true.mp shaped y live
@@ -299,7 +304,7 @@ theorem handle_left (d : RowDone C P Ty) {x y : String} (last : d.node.evs.getLa
     split at fit
     · rename_i v get
       have get : u.root? (.binding d.f.act y) = some (.owned v) := get
-      have law := RowEditAccess.lawful d.toRowContext
+      have law := RowEditAccess.lawful d.toRowContext.toInput
       have data : d.R.tc.primitive th = false := by
         cases prim : d.R.tc.primitive th with
         | false => rfl
@@ -423,7 +428,7 @@ theorem close_clears {m' : Machine P} {f : Frame P} {callers : List (Frame P)} {
     (StepShares.output_paths d at'.output w hw sel.loc wit.1.2.2.1).1 after.ranges rooted outside
   have root := kept _ _ root
   rw [← name] at root
-  refine ⟨?_, SharesKept.surviving_missed (c := ctxAt R.tc (R.pr fn) b j) (RowEditAccess.lawful d.toRowContext) decl written good holder.2 shared.2.2
+  refine ⟨?_, SharesKept.surviving_missed (c := ctxAt R.tc (R.pr fn) b j) (RowEditAccess.lawful d.toRowContext.toInput) decl written good holder.2 shared.2.2
     after.ranges rooted outside root⟩
   rw [Option.some.inj (root.symm.trans wit.1.1)]
   exact clear

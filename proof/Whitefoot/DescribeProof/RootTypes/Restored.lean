@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Referents
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Referents
 
 /-!
 # The statement a part move's second row carries out (#2031)
@@ -11,6 +13,9 @@ statement itself (`restored`), but for the place a destructuring moves, which
 no expression writes. So what a form reads in the second
 row's statement it reads in the source's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 
@@ -353,7 +358,7 @@ theorem inits_written (n : Numbered m.held) : ∀ (is ops : List Tree),
     | cons o ops =>
       have h : m.written o :: ops.map m.written = a :: (is.filterMap fun f => match f.kids with
           | [.leaf n, _, a] => some (some n.text, a)
-          | _ => (none : Option (Option String × Tree))).map (·.2) := by simpa [here] using h
+          | _ => (none : Option (Option String × Tree))).map (·.2) := by simpa [here] using! h
       obtain ⟨h1, h2⟩ := List.cons.inj h
       rw [List.zip_cons_cons, List.map_cons, List.map_cons,
         inits_written n is ops (fun i hi => all i (List.mem_cons_of_mem _ hi)) h2]
@@ -370,7 +375,7 @@ structure Written (e : Tree) : Prop where
   call : ∀ ck, e.kids = [.node "call" ck] → Each Derived (.node "call" ck)
   atoms : ∀ a ∈ operandsOf e, a.prod = "atom"
 
-theorem operand_fit {e : Tree} (fit : Each Fit e) : ∀ a ∈ operandsOf e, Each Fit a := by
+theorem operand_fit {P : Tree → Prop} {e : Tree} (fit : Each P e) : ∀ a ∈ operandsOf e, Each P a := by
   intro a ha
   unfold operandsOf at ha
   split at ha
@@ -387,7 +392,7 @@ theorem operand_fit {e : Tree} (fit : Each Fit e) : ∀ a ∈ operandsOf e, Each
     exact (fit.kid (k := .node "truth_apply" (row :: rest)) (by rw [hk]; exact List.mem_cons_self)).kid
       (List.mem_cons_of_mem _ (List.mem_filter.1 ha).1)
   · next ck hk =>
-    have call : Each Fit (.node "call" ck) := fit.kid (by rw [hk]; exact List.mem_cons_self)
+    have call : Each P (.node "call" ck) := fit.kid (by rw [hk]; exact List.mem_cons_self)
     obtain ⟨p, hp, rfl⟩ := List.mem_map.1 ha
     unfold callArgs at hp
     split at hp
@@ -396,7 +401,7 @@ theorem operand_fit {e : Tree} (fit : Each Fit e) : ∀ a ∈ operandsOf e, Each
       exact (call.kid (List.mem_of_find?_eq_some found)).kid (List.mem_filter.1 hb).1
     · next q fs _ found =>
       obtain ⟨i, hi, h⟩ := List.mem_filterMap.1 hp
-      have init : Each Fit i := (call.kid (List.mem_of_find?_eq_some found)).kid (List.mem_filter.1 hi).1
+      have init : Each P i := (call.kid (List.mem_of_find?_eq_some found)).kid (List.mem_filter.1 hi).1
       split at h
       · next hk =>
         cases h

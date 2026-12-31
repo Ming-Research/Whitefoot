@@ -1,5 +1,7 @@
-import Whitefoot.SourceRowsProof
-import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+module
+
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 
 /-!
 # The members of a site that lists no cell start from one store
@@ -15,6 +17,9 @@ Of a site that lists a cell the two runs differ in the copies, and nothing here
 says so: #2186 owes the targets and the contributions of such a site.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 /-- The targets of a taken site that lists no cell and what its members' runs
@@ -22,7 +27,7 @@ alone leave [PAR-4], from the soundness of the member's obligations. A site
 that lists one owes both (#2186). -/
 theorem siteCode_contributions {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
     {m : Machine SourcePt} (sound : ObligationsSound c J V den env m) (sites : SitesFaithfulIn c J V den env m)
-    (permitted : PermittedChoice J V env) (T : Place → Owned → Prop) :
+    (permitted : PermittedChoice J V env) (T : CellDomain) :
     ∀ b : MemberSite SourcePt, b.Occurs c env m → b.cells = [] → b.Targets c env V den T ∧ b.Contributions c env T := by
   intro b occurs bare
   refine ⟨?_, ?_⟩

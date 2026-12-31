@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.CallWrites.Mixed
-import Whitefoot.StateProof.Header.Iterations
-import Whitefoot.OwnProofs.RowHeldFit
+module
+
+public import Whitefoot.StateProof.CallWrites.Mixed
+public import Whitefoot.StateProof.Header.Iterations
+public import Whitefoot.OwnProofs.RowHeldFit
 
 /-!
 # What a header version keeps of the entering content (STATE-5, #1903)
@@ -18,6 +20,9 @@ names, whichever positions the call evaluates. `changedPlaceCoversTail` does
 so below an unknown tail: whatever path the tail stands for, the value it
 leads to is one that `valuesBelow` lists.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof
@@ -439,7 +444,7 @@ theorem roomFrom_cases (h w : Owned) (q : Path) : roomFrom h w q = w ∨
   · next hp t ps hp' t' qs hw hh =>
     split
     · next hc =>
-      obtain ⟨_, _, hl, _⟩ := hc
+      obtain ⟨_, hl, _⟩ := hc
       cases hs : w.setAt q (some (.agg hp t (ps.withRoom (qs.length - ps.length)))) with
       | none => exact .inl rfl
       | some z =>

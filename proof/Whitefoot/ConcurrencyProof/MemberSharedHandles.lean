@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.MemberOutside
-import Whitefoot.ConcurrencyProof.ObjectRoots
+module
+
+public import Whitefoot.ConcurrencyProof.MemberOutside
+public import Whitefoot.ConcurrencyProof.ObjectRoots
 
 /-!
 # The shared handles that a member holds (#1958)
@@ -20,13 +22,16 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace MemberSharedHandles
 
 open Lineage HeldLive StrandTrace StrandOrder MemberBeside MemberObjects MemberStands MemberWords MemberHolders
 open MemberOutside
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {R : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {R : CellDomain}
   {u m n : Machine P} {src : StepSource} {w z : StrandId} {k : MemberKey} {x y : Strand P}
   {o i : ObjId} {e d : Event} {a b : Access} {p q : Place}
 
@@ -282,7 +287,7 @@ theorem puts_use (made : e.kind = .create o ∨ e.kind = .share o ∨ e.kind = .
 
 /-- Member `z` of a taken site runs at `u`, and the step to `n` is one of a
 strand under it. -/
-structure Inner (c : C) (env : Env) (J : Judges Q) (R : Place → Owned → Prop) (z : StrandId) (k : MemberKey)
+structure Inner (c : C) (env : Env) (J : Judges Q) (R : CellDomain) (z : StrandId) (k : MemberKey)
     (u n : Machine P) (src : StepSource) : Prop where
   law : Law (P := P) c env J R
   reach : Reaches c env (Machine.start c) u

@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialMemberStart
-import Whitefoot.ConcurrencyProof.SerialMemberRow
-import Whitefoot.ConcurrencyProof.SerialOutsideRow
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberStart
+public import Whitefoot.ConcurrencyProof.SerialMemberRow
+public import Whitefoot.ConcurrencyProof.SerialOutsideRow
 
 /-!
 # A place the running member accesses, in the starter's store below
@@ -11,6 +13,9 @@ is the cell it stands for, a binding of the member's was put back from the run,
 and any other place is as it is above, since no other open site is in it and
 neither the site's reductions nor the copies put into its cells reach it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialJoins
 
@@ -32,7 +37,7 @@ namespace Kernel.SerialMemberPlaces
 open SerialSites SerialMember SerialMemberStart Lineage
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 

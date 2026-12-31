@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowEstablished
-import Whitefoot.OwnProofs.LiveTargets
+module
+
+public import Whitefoot.OwnProofs.RowEstablished
+public import Whitefoot.OwnProofs.LiveTargets
 
 /-!
 # Valid holders without a binding record [REF-1, REF-2, SHARE-2]
@@ -9,6 +11,9 @@ Reading membership backwards from a valid holder therefore recovers
 the entire holder, including its captured targets.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace EntryHolder
 
@@ -16,18 +21,18 @@ open Joins
 
 variable {Ty : Type}
 
-private def Earlier (h : Holder Ty) (input s : AState Ty) : Prop :=
+def Earlier (h : Holder Ty) (input s : AState Ty) : Prop :=
   h.invalid = none → h ∈ s.holders → h ∈ input.holders
 
 variable {h : Holder Ty} {input a : AState Ty}
 
-private theorem Earlier.bind (ha : Earlier h input a) (x : String) :
+theorem Earlier.bind (ha : Earlier h input a) (x : String) :
     Earlier h input (a.bind x) := ha
 
-private theorem Earlier.kill (ha : Earlier h input a) (x : String) :
+theorem Earlier.kill (ha : Earlier h input a) (x : String) :
     Earlier h input (a.kill x) := ha
 
-private theorem Earlier.bindRef (ha : Earlier h input a) {x : String} (ne : h.name ≠ x)
+theorem Earlier.bindRef (ha : Earlier h input a) {x : String} (ne : h.name ≠ x)
     (ls : List (Loc Ty)) (subjects : RefSubjects Ty) {capturedRange : Bool} {deps : List (SelectionDep Ty)} :
     Earlier h input (a.bindRef x ls subjects capturedRange deps) := by
   intro valid mem
@@ -35,32 +40,32 @@ private theorem Earlier.bindRef (ha : Earlier h input a) {x : String} (ne : h.na
   · exact ha valid (List.mem_filter.mp old).1
   · exact (ne (congrArg Holder.name (List.mem_singleton.mp fresh))).elim
 
-private theorem Earlier.exit (ha : Earlier h input a) (names : List String) :
+theorem Earlier.exit (ha : Earlier h input a) (names : List String) :
     Earlier h input (a.exit names) :=
   fun valid mem => ha valid (List.mem_filter.mp mem).1
 
-private theorem Earlier.recordWrite (ha : Earlier h input a) (targets : List (Loc Ty)) :
+theorem Earlier.recordWrite (ha : Earlier h input a) (targets : List (Loc Ty)) :
     Earlier h input (a.recordWrite targets) := ha
 
 variable [DecidableEq Ty]
 
-private theorem Earlier.invalidate (ha : Earlier h input a) (c : Ctx Ty)
+theorem Earlier.invalidate (ha : Earlier h input a) (c : Ctx Ty)
     (e : InvEv (Loc Ty) String) (why : String) : Earlier h input (a.invalidate c e why) :=
   fun valid mem => ha valid (LiveTargets.mem_invalidate mem valid).1
 
-private theorem Earlier.write (ha : Earlier h input a) (c : Ctx Ty) (p : RPlace Ty) :
+theorem Earlier.write (ha : Earlier h input a) (c : Ctx Ty) (p : RPlace Ty) :
     Earlier h input (writeEffect c a p) := by
   unfold writeEffect
   split
   · exact ha
   · exact fold_inv (Earlier h input) ha (fun _ hs _ _ => hs.invalidate _ _ _)
 
-private theorem Earlier.window (ha : Earlier h input a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty)
+theorem Earlier.window (ha : Earlier h input a) (c : Ctx Ty) (p : RPlace Ty) (w : Ty)
     (k : Loc Ty → Loc Ty → Bool) : Earlier h input (endWindowRefs c a p w k) := by
   unfold endWindowRefs
   exact fold_inv (Earlier h input) ha (fun _ hs _ _ => hs.invalidate _ _ _)
 
-private theorem Earlier.consume (ha : Earlier h input a) (c : Ctx Ty) (p : RPlace Ty) :
+theorem Earlier.consume (ha : Earlier h input a) (c : Ctx Ty) (p : RPlace Ty) :
     Earlier h input (consumeEffect c a p) := by
   unfold consumeEffect
   split
@@ -68,7 +73,7 @@ private theorem Earlier.consume (ha : Earlier h input a) (c : Ctx Ty) (p : RPlac
   · apply Earlier.recordWrite
     exact fold_inv (Earlier h input) ha (fun _ hs _ _ => hs.invalidate _ _ _)
 
-private theorem Earlier.leaf (ha : Earlier h input a) (c : Ctx Ty) (l : Leaf Ty) :
+theorem Earlier.leaf (ha : Earlier h input a) (c : Ctx Ty) (l : Leaf Ty) :
     Earlier h input (useLeaf c a l).1 := by
   cases l with
   | lit => exact ha
@@ -83,14 +88,14 @@ private theorem Earlier.leaf (ha : Earlier h input a) (c : Ctx Ty) (l : Leaf Ty)
           cases countedRejection c c.counted ((Kernel.resolve a p).map Loc.root) <;>
           first | exact ha | exact ha.consume c p
 
-private theorem Earlier.leaves (ha : Earlier h input a) (c : Ctx Ty) (ls : List (Leaf Ty)) :
+theorem Earlier.leaves (ha : Earlier h input a) (c : Ctx Ty) (ls : List (Leaf Ty)) :
     Earlier h input (useLeaves c a ls).1 := by
   unfold useLeaves
   apply fold_inv (fun pair : AState Ty × List OwnRejection => Earlier h input pair.1) ha
   rintro ⟨s, rs⟩ hs l _
   exact Earlier.leaf hs c l
 
-private theorem Earlier.call (ha : Earlier h input a) (c : Ctx Ty) (args : List (Arg Ty))
+theorem Earlier.call (ha : Earlier h input a) (c : Ctx Ty) (args : List (Arg Ty))
     (ws : List (RPlace Ty)) (dest : List String) : Earlier h input (callStep c a args ws dest).1 := by
   unfold callStep
   generalize he : args.foldl _ (a, ([] : List OwnRejection)) = z
@@ -108,14 +113,14 @@ private theorem Earlier.call (ha : Earlier h input a) (c : Ctx Ty) (args : List 
   exact fold_inv (Earlier h input) (fold_inv (Earlier h input) hw (fun _ hs _ _ => hs.window _ _ _ _))
     (fun _ hs _ _ => (hs.write _ _).bind _)
 
-private theorem Earlier.form (ha : Earlier h input a) (c : Ctx Ty) {x : String}
+theorem Earlier.form (ha : Earlier h input a) (c : Ctx Ty) {x : String}
     (ne : h.name ≠ x) (p : RPlace Ty) : Earlier h input (formRef c a x p).1 := by
   unfold formRef
   split
   · exact ha
   · exact ha.bindRef ne _ _
 
-private theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
+theorem Earlier.event (ha : Earlier h input a) (c : Ctx Ty) (e : Ev Ty)
     (free : h.name ∉ refWrites e) : Earlier h input (evStep c a e).1 := by
   cases e with
   | init | share => exact ((ha.leaves _ _).write _ _).bind _

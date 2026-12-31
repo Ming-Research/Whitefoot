@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.Serial
-import Whitefoot.ConcurrencyProof.SerialAbove
-import Whitefoot.ConcurrencyProof.SerialOthers
-import Whitefoot.OpStatements
+module
+
+public import Whitefoot.ConcurrencyProof.Serial
+public import Whitefoot.ConcurrencyProof.SerialAbove
+public import Whitefoot.ConcurrencyProof.SerialOthers
+public import Whitefoot.OpStatements
 
 /-!
 # From a level to the one above
@@ -21,6 +23,9 @@ member left and none that completed, so it has none at all, and putting it back
 leaves the store as it is (`same_store`). A late strand of the level above has
 a frame (`late_frames`), so a member under which it runs has not returned.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialAbove
 
@@ -87,7 +92,7 @@ theorem goto_frame {st : Strand P} {f : Frame P} (hf : f ∈ st.frames) (p : P) 
 end store
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m m' n n' u : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y : Strand P} {s : StepSource}
   {z : StrandId} {e : List Effect}
 

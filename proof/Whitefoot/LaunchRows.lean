@@ -1,7 +1,12 @@
-import Whitefoot.LaunchFrames
-import Whitefoot.OwnProofs.RowCuts
+module
+
+public import Whitefoot.LaunchFrames
+public import Whitefoot.OwnProofs.RowCuts
 
 /-! # Two members below the field paths their caller compared [EFF-5, PAR-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.LaunchFrame
 
@@ -76,14 +81,17 @@ private theorem lookup (s : Store) (f : Frame SourcePt) (r : Root) :
     exact (Function.LeftInverse.injective (inverse f)).eq_iff
   simp [Store.root?, Store.renamed, List.find?_map, Function.comp_def, eq]
 
+variable {src₀ : Source} {L : Ledger}
+
 private theorem root {act : ActId} {x : String} (e : EntryAt atRow m f act x) :
-    rootSel (launchStore m f) f.act (.refParam x) = (rootSel atRow act (.refParam x)).map (image f) := by
+    rootSel (siteStore src₀ L m f) f.act (.refParam x) = (rootSel atRow act (.refParam x)).map (image f) := by
   have l := lookup m.store f (rename f (.binding f.act (entryName x)))
   rw [inverse] at l
   have g : rename f (.binding f.act (entryName x)) =
       .binding (homeIn f.point.inside f.act (entryName x)) (entryName x) := by simp [rename, swapOwner]
   rw [g, show _ = _ from e] at l
   simp only [rootSel]
+  rw [siteStore_ordinary src₀ L m f (.binding f.act (entryName x)) (by simp [openingKey, ov_isEntryName])]
   rw [show launchStore m f = m.store.renamed (rename f) from rfl, l]
   cases atRow.root? (.binding act (entryName x)) with
   | none => rfl
@@ -107,7 +115,7 @@ private theorem held (s : Store) : (fields T x ns).heldAt tc val s act = true :=
 
 omit [DecidableEq T] in
 private theorem fieldSelection (e : EntryAt atRow m f act x) (v : Valuation) (ns : List Nat) :
-    concretize siteCells v (launchStore m f) f.act (fields String x ns) =
+    concretize siteCells v (siteStore src₀ L m f) f.act (fields String x ns) =
       (concretize tc val atRow act (fields T x ns)).map (image f) := by
   unfold concretize fields
   simp only [root e]
@@ -116,7 +124,7 @@ private theorem fieldSelection (e : EntryAt atRow m f act x) (v : Valuation) (ns
   | nil => rfl
   | cons n ns ih =>
     simp only [List.map_cons, List.foldl_cons]
-    have step : ((o.map (image f)).bind fun a => selStep siteCells v (launchStore m f) a (.field n)) =
+    have step : ((o.map (image f)).bind fun a => selStep siteCells v (siteStore src₀ L m f) a (.field n)) =
         (o.bind fun a => selStep tc val atRow a (.field n)).map (image f) := by
       cases o with
       | none => rfl
@@ -130,16 +138,16 @@ private theorem below {p : RPlace String} {v : Valuation} {z : Sel}
     (e : EntryAt atRow m f act x) (hr : p.root = .refParam x)
     (pre : ns.map (StepR.field (Ty := String)) <+: p.steps)
     (hd : StepR.deref ∉ p.steps)
-    (hz : concretize siteCells v (launchStore m f) f.act p = some z) :
+    (hz : concretize siteCells v (siteStore src₀ L m f) f.act p = some z) :
     ∃ u, (fields T x ns).Stands tc val atRow act u ∧ Encloses (some (image f u)) z.places z.base? := by
   obtain ⟨tail, steps⟩ := pre
   have cut : p.steps = (fields String x ns).steps ++ tail := steps.symm
   unfold concretize at hz
   rw [hr, cut, List.foldl_append] at hz
-  change tail.foldl (ovStep siteCells v (launchStore m f))
-    (concretize siteCells v (launchStore m f) f.act (fields String x ns)) = some z at hz
+  change tail.foldl (ovStep siteCells v (siteStore src₀ L m f))
+    (concretize siteCells v (siteStore src₀ L m f) f.act (fields String x ns)) = some z at hz
   rw [fieldSelection (tc := tc) (val := val) e] at hz
-  have enc := enclose_prefix (tc := siteCells) (v := v) (st := launchStore m f) tail
+  have enc := enclose_prefix (tc := siteCells) (v := v) (st := siteStore src₀ L m f) tail
     ((concretize tc val atRow act (fields T x ns)).map (image f))
     (fun a ha eq => hd (by rw [cut]; exact List.mem_append.mpr (.inr (eq ▸ ha))))
     (ts := z.places) (base := z.base?) (by rw [hz]; exact encloses_self z)
@@ -191,8 +199,8 @@ private theorem underRow {p : RPlace String} {write : Bool} (h : Named atRow m f
 
 /-- A selected descendant also spares the storage at every successful
 prefix on the other side. -/
-def Spares (m : Machine SourcePt) (f : Frame SourcePt) (v : Valuation) (p : RPlace String) (y : Sel) : Prop :=
-  ∀ k z, concretize siteCells v (launchStore m f) f.act (p.take k) = some z → y.clears z
+def Spares (src₀ : Source) (L : Ledger) (m : Machine SourcePt) (f : Frame SourcePt) (v : Valuation) (p : RPlace String) (y : Sel) : Prop :=
+  ∀ k z, concretize siteCells v (siteStore src₀ L m f) f.act (p.take k) = some z → y.clears z
 
 omit [TypeSys T] in
 private theorem spares {p : RPlace String} {v : Valuation} {u y : Sel}
@@ -200,7 +208,7 @@ private theorem spares {p : RPlace String} {v : Valuation} {u y : Sel}
     (pre : ns.map (StepR.field (Ty := String)) <+: p.steps) (hd : StepR.deref ∉ p.steps)
     (full : (fields T x ns).Stands tc val atRow act u) (sep : y.Apart (image f u))
     (short : ∀ k z, ((fields T x ns).take k).Stands tc val atRow act z → y.clears (image f z)) :
-    Spares m f v p y := by
+    Spares src₀ L m f v p y := by
   intro k z hz
   obtain ⟨tail, eq⟩ := pre
   by_cases early : k ≤ ns.length
@@ -226,9 +234,9 @@ theorem descendants {p q : RPlace String} {v w : Valuation} {y : String} {ms : L
     (hp : p.root = .refParam x) (hq : q.root = .refParam y) (diff : x ≠ y)
     (a : Named atRow m f act b o x p true ns) (d : Named atRow m f act b o y q false ms)
     (plain : StepR.deref ∉ p.steps) (plain' : StepR.deref ∉ q.steps)
-    (left : concretize siteCells v (launchStore m f) f.act p = some u)
-    (right : concretize siteCells w (launchStore m f) f.act q = some z) :
-    u.Apart z ∧ Spares m f v p z ∧ Spares m f w q u := by
+    (left : concretize siteCells v (siteStore src₀ L m f) f.act p = some u)
+    (right : concretize siteCells w (siteStore src₀ L m f) f.act q = some z) :
+    u.Apart z ∧ Spares src₀ L m f v p z ∧ Spares src₀ L m f w q u := by
   obtain ⟨l, hl, enc⟩ := below (tc := o.tc) (val := val) a.entry hp a.pre plain left
   obtain ⟨r, hr, enc'⟩ := below (tc := o.tc) (val := val) d.entry hq d.pre plain' right
   have yes : rowApart b o (fields T x ns) (fields T y ms) = true := by
@@ -250,16 +258,16 @@ theorem descendants {p q : RPlace String} {v w : Valuation} {y : String} {ms : L
 theorem selections {src : Source} {p q : SitePlace} {v w : Valuation} {u z : Sel}
     (rows : RowApartOn (fun _ => True) b o val atRow act)
     (names : Names src atRow m f act b o p) (names' : Names src atRow m f act b o q)
-    (says : rowSeparates src p q = true)
-    (left : concretize siteCells v (launchStore m f) f.act p.place = some u)
-    (right : concretize siteCells w (launchStore m f) f.act q.place = some z) :
-    u.Apart z ∧ Spares m f v p.place z ∧ Spares m f w q.place u := by
-  have plain (r : SitePlace) (kept : r.place.steps.all isKept = true) : StepR.deref ∉ r.place.steps :=
+    (says : rowCoversApart src p q = true)
+    (left : concretize siteCells v (siteStore src₀ L m f) f.act p.place = some u)
+    (right : concretize siteCells w (siteStore src₀ L m f) f.act q.place = some z) :
+    u.Apart z ∧ Spares src₀ L m f v p.place z ∧ Spares src₀ L m f w q.place u := by
+  have plain (r : SitePlace) (kept : r.place.steps.all comparableStep = true) : StepR.deref ∉ r.place.steps :=
     fun h => Bool.false_ne_true (List.all_eq_true.mp kept _ h)
-  obtain ⟨hp, hq⟩ := rowSeparates_kept says
+  obtain ⟨hp, hq⟩ := rowCoversApart_paths says
   have lp := plain p hp.2
   have lq := plain q hq.2
-  unfold rowSeparates at says
+  unfold rowCoversApart at says
   have given := (Bool.and_eq_true_iff.mp says).2
   split at given
   · rename_i x y d rootP rootQ decl
@@ -285,18 +293,18 @@ theorem selections {src : Source} {p q : SitePlace} {v w : Valuation} {u z : Sel
 theorem joined {src : Source} {p q : SitePlace} {v w : Valuation} {same : List (Option Nat)}
     (rows : RowApartOn (fun _ => True) b o val atRow act)
     (names : Names src atRow m f act b o p) (names' : Names src atRow m f act b o q)
-    (says : rowSeparates src p q = true)
+    (says : rowCoversApart src p q = true)
     (agree : ∀ i j, same[j]? = some (some i) → v (.at i) = w (.at j)) :
     let ps := comparedPaths (p.loc.mapSyms (siteSide same false)) (q.loc.mapSyms (siteSide same true))
-    (Query.apart ps.1 ps.2).holds siteCells (joinSides v w) (launchStore m f) f.act = true := by
-  obtain ⟨hp, hq⟩ := rowSeparates_kept says
+    (Query.apart ps.1 ps.2).holds siteCells (joinSides v w) (siteStore src₀ L m f) f.act = true := by
+  obtain ⟨hp, hq⟩ := rowCoversApart_paths says
   simp only [SitePlace.loc, hp.1, hq.1, Loc.mapSyms, comparedPaths]
   have l : joinSides v w ∘ siteSide same false = v := funext (joinSides_first same v w)
   have r : joinSides v w ∘ siteSide same true = w := funext (joinSides_second agree)
-  cases hl : concretize siteCells v (launchStore m f) f.act p.place with
+  cases hl : concretize siteCells v (siteStore src₀ L m f) f.act p.place with
   | none => simp [Query.holds, concretize_mapSyms, l, hl]
   | some u =>
-    cases hr : concretize siteCells w (launchStore m f) f.act q.place with
+    cases hr : concretize siteCells w (siteStore src₀ L m f) f.act q.place with
     | none => simp [Query.holds, concretize_mapSyms, r, hr]
     | some z =>
       exact query_of_apart (by rw [concretize_mapSyms, l, hl]) (by rw [concretize_mapSyms, r, hr])

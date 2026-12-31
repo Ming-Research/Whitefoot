@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialMemberOwed
-import Whitefoot.ConcurrencyProof.SerialBelow
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberOwed
+public import Whitefoot.ConcurrencyProof.SerialBelow
 
 /-!
 # The ordered effects of the running member and of its starter below
@@ -12,11 +14,14 @@ starter runs the row of `varied`, with no word where the member has a copy
 (`ofRow_below`), or releases what `varied` releases.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.SerialMemberEffect
 
 open SerialSites SerialMember SerialMemberStart SerialMemberStep SerialMemberOwed SerialEffects
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n n' : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
   {k : MemberKey} {e : List Effect}
 

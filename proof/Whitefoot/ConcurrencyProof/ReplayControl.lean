@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.MemberLineage
-import Whitefoot.OwnProofs.Strands
-import Whitefoot.ConcurrencyProof.ReplaySteps
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.MemberLineage
+public import Whitefoot.OwnProofs.Strands
+public import Whitefoot.ConcurrencyProof.ReplaySteps
 
 /-! # One step of the child as a segment of the starter's (#1168)
 
@@ -12,6 +14,9 @@ exhaustion or by the host's termination, so each of its steps is the strand
 step itself. The starter runs alone from its own launch, so the member
 obligations give each of its rows there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayControl
@@ -398,7 +403,7 @@ theorem childAlong [Code C P] {c : C} {env : Env} {z : StrandId} :
 
 section
 variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+  {T : CellDomain} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
   {b : MemberSite P} {ids : List StrandId} {n start after : Machine P} {z : StrandId}
   {varied : Store} {v q : Machine P} {current : Strand P} {rest : List (Frame P)}
 

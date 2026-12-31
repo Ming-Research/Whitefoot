@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.LedEdges
-import Whitefoot.DescribeProof.RootTypes.Edges
-import Whitefoot.DescribeProof.RootTypes.Fuel
+module
+
+public import Whitefoot.DescribeProof.LedEdges
+public import Whitefoot.DescribeProof.RootTypes.Edges
+public import Whitefoot.DescribeProof.RootTypes.Fuel
 
 /-!
 # Sources of the payload steps of a match (#2191)
@@ -9,6 +11,9 @@ The arm can insert reads before the final consumption of the scrutinee.
 All actions of the original evaluation remain on this transfer. Payload
 steps use the scrutinee's offsets and introduce none of their own.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 
@@ -74,7 +79,7 @@ theorem MatchSources.payload (src : MatchSources f as m) {name tag field : Strin
 
 theorem arm_sources (old : PathSources f (pre ++ after))
     (matched : ∀ m, opt = some m → MatchSources f (pre ++ after) m)
-    (made : RootTypes.ArmStep s pos v after opt steps) : PathSources f (pre ++ steps) := by
+    (made : RootTypes.ArmStep s pos v opt after steps) : PathSources f (pre ++ steps) := by
   obtain ⟨_, _, _, _, _, rfl | ⟨m, _, _, takes, eq, _, rfl, each⟩⟩ := made
   · apply old.insert
     · intro a mem
@@ -160,7 +165,7 @@ theorem evaluated_arm_sources {prm : RowParams} {sp : SourceStateParams σ} {src
     (kind : (testKind? s).getD s.prod = "match_stmt")
     (found : (RootTypes.matched s).kids.find? (·.prod == "expr") = some c)
     (last : after = (as.drop (as.length - 1)).filter RootTypes.writesRoot)
-    (arm : RootTypes.ArmStep s pos v after (matchedOf rd sp.refOf fuel (binderName "%scrutinee" pos) v c) steps) :
+    (arm : RootTypes.ArmStep s pos v (matchedOf rd sp.refOf fuel (binderName "%scrutinee" pos) v c) after steps) :
     PathSources f (as.take (as.length - after.length) ++ steps) := by
   have whole : as.take (as.length - after.length) ++ after = as := by
     rcases RootTypes.cut_last as after last with ⟨e, t⟩ | ⟨_, _, e, _, e', t⟩

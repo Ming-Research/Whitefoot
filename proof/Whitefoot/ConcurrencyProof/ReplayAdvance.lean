@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.ReplayControl
-import Whitefoot.ConcurrencyProof.ReplayPlaces
-import Whitefoot.ConcurrencyProof.ReplaySides
-import Whitefoot.ConcurrencyProof.JoinAvailable
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayControl
+public import Whitefoot.ConcurrencyProof.ReplayPlaces
+public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.ConcurrencyProof.JoinAvailable
 
 /-! # One step of the child extends the replay (#1168)
 
@@ -18,6 +20,9 @@ two steps change the frames, queues, activations and counts alike.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayAdvance
@@ -81,7 +86,7 @@ theorem rowActs {x : Machine P} {s : StrandId} {r : StrandReach} {row : Row P} {
 
 section
 variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+  {T : CellDomain} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
   {b : MemberSite P} {ids : List StrandId} {n start after : Machine P} {z : StrandId}
   {varied : Store} {v q : Machine P} {current : Strand P} {rest : List (Frame P)}
 

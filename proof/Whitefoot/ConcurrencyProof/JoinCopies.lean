@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.CopyEntries
-import Whitefoot.ConcurrencyProof.ReplaySides
-import Whitefoot.ConcurrencyProof.StorePut
+module
+
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.CopyEntries
+public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # Starts of a member's copies with chosen values
 
@@ -13,6 +15,9 @@ is one run, and an access lies under one part's copy, so they are finitely many
 (`usedParts`). `vary` gives a store in which these parts hold chosen values and
 every other element of a family reads as at the launch.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -157,10 +162,10 @@ theorem leaves_legal {T : Owned → Prop} {f : Family} {w₁ w₂ e₁ e₂ : Op
 /-- What the launch row lists of a mark: its constant is of the cell's type,
 and so is what the target holds. -/
 theorem markTargets {C : Type} [Code C P] {c : C} {env : Env} {b : MemberSite P} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} (targets : b.Targets c env V den T) {cl : CellPart}
+    {den : Denotes Q} {T : CellDomain} (targets : b.Targets c env V den T) {cl : CellPart}
     (mem : b.Uses c env cl) {w : Owned} (hf : cl.family = .mark w) :
-    T cl.cell w ∧ (b.store.get? (b.starter.reached cl.cell) = none ∨
-      ∃ x, b.store.get? (b.starter.reached cl.cell) = some (.owned x) ∧ T cl.cell x) := by
+    T cl w ∧ (b.store.get? (b.starter.reached cl.cell) = none ∨
+      ∃ x, b.store.get? (b.starter.reached cl.cell) = some (.owned x) ∧ T cl x) := by
   have h := (targets.2 cl mem).1
   rw [hf] at h
   exact h
@@ -168,7 +173,7 @@ theorem markTargets {C : Type} [Code C P] {c : C} {env : Env} {b : MemberSite P}
 /-! ## Copies with given values -/
 
 /-- The payload of an entry that holds a value, or nothing. -/
-private def payload : Option Owned → Parts
+def payload : Option Owned → Parts
   | some v => .full v .nil
   | none => .vacant .nil
 
@@ -179,7 +184,7 @@ private theorem payload_at (x : Option Owned) : (Owned.agg false 1 (payload x)).
   cases x <;> simp [payload, Owned.at?, Parts.get?]
 
 /-- The value an owned copy holds. -/
-private def content : Option Held → Option Owned
+def content : Option Held → Option Owned
   | some (.owned v) => some v
   | _ => none
 
@@ -210,7 +215,7 @@ private theorem entries (w : EntryFill) (f : Nat → Option Owned) : ∀ ks : Li
       exact others n fun mem => out (List.mem_cons_of_mem _ mem)
 
 /-- The part of cell number `i` whose copy is the entry `n`. -/
-private def entryPart (cl : Cell) (e : Elements) (i n : Nat) : CellPart :=
+def entryPart (cl : Cell) (e : Elements) (i n : Nat) : CellPart :=
   { index := i, sub := [n, 0], cell := ⟨cl.cell.root, cl.cell.path ++ e.path n⟩, family := cl.family }
 
 private theorem part_one {cells : List Cell} {i : Nat} {cl : Cell} (at_ : cells[i]? = some cl)
@@ -395,14 +400,14 @@ theorem coveredParts {cells : List Cell} {G : CellPart → Prop} (inside : ∀ x
       · exact all x y g q mem cover
 
 /-- The places a machine's trace accesses. -/
-private def accessed (u : Machine P) : List Place :=
+def accessed (u : Machine P) : List Place :=
   u.trace.toList.filterMap fun e => match e.kind with
     | .access a => some a.place
     | _ => none
 
 section
 variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+  {T : CellDomain} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
   {b : MemberSite P} {ids : List StrandId} {n after : Machine P}
 
 /-- A strand that has completed takes no step. -/
@@ -552,7 +557,7 @@ theorem partExists (occ : b.Occurs c env m) (sound : b.Contributions c env T) {z
 
 /-- A value of a cell's type may start the copy of a part a join may combine. -/
 theorem legal_sample (facts : MemberFacts c env J V den T m) (occ : b.Occurs c env m) {x : CellPart}
-    (hx : b.Uses c env x) : Legal (T x.cell) x.family (some (.owned (sample x.family))) := by
+    (hx : b.Uses c env x) : Legal (T x) x.family (some (.owned (sample x.family))) := by
   have lawful := (JoinProtection.partLawful facts occ x hx.1).1
   cases hf : x.family with
   | op identity combine =>
@@ -566,7 +571,7 @@ value and every other element of a family reads as at the launch. -/
 theorem varied_start (facts : MemberFacts c env J V den T m) (ready : JoinReady c env m y k st b ids n)
     (launched : JoinLaunch b ids n after) {z : StrandId} {key : MemberKey} (starts : b.Starts z key)
     {value : CellPart → Option Held}
-    (legal : ∀ x : CellPart, b.Uses c env x → Legal (T x.cell) x.family (value x)) :
+    (legal : ∀ x : CellPart, b.Uses c env x → Legal (T x) x.family (value x)) :
     ∃ init : Nat → Option Held, b.CopyStarts T z (copyStore b.start.store z init b.cells.length) ∧
       ∀ x : CellPart, b.Uses c env x →
         (copyStore b.start.store z init b.cells.length).get? (x.copy (z, 0)) = value x := by
@@ -583,7 +588,7 @@ theorem varied_start (facts : MemberFacts c env J V den T m) (ready : JoinReady 
     (fun x mem => (good x mem).1) (fun x hx chosen => (legal x (uses x hx chosen)).2.imp id
       fun ⟨v, eq, _⟩ => ⟨v, eq⟩)
   refine ⟨init, ⟨.inr ⟨init, rfl⟩, fun x hx => ?_⟩, fun x hx => (copies x hx.1).1 (all x hx)⟩
-  suffices ok : Legal (T x.cell) x.family
+  suffices ok : Legal (T x) x.family
       ((copyStore b.start.store z init b.cells.length).get? (x.copy (z, 0))) from
     ⟨ok.1, ok.2, (copies x hx).2.2.imp id fun exists_ =>
       exists_ (List.contains_iff_mem.mpr (startAct launched starts))⟩

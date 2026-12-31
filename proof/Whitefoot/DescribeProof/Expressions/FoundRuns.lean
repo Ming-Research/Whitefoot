@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.DescribeProof.Expressions.FoundForms
-import Whitefoot.StateProof.Fits
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.DescribeProof.Expressions.FoundForms
+public import Whitefoot.StateProof.Fits
 
 /-!
 # Runs of elements formed at a place a walk has found (part L8, #2181)
@@ -18,6 +20,9 @@ to give (`selects`, `captured`). For storage the selector gives `TakesSlots`.
 For a part of another run, `selectionAt_run` gives the parent and the sublist
 of its elements. Their physical paths can differ from those of the version.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -231,6 +236,8 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
       (.interval mode (st.canon lo) (st.canon hi) (parent.map st.canon)) source.selectors = some (.range r es ks))
     (captured : captureTyped σ target (some mode) a.store b (.range r es ks) = true)
     (parentValid : ∀ x, parent = some x → validReferenceSource st a (evalAll σ v st) (st.canon x) true = true)
+    (within : parent = none →
+      leadsAlike σ st v a root path = true ∧ runInVersion σ st v a root (some (.range r es ks)) = true)
     (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
     (own : v.own name = some (.range r es ks)) (indexed : PathCounted σ st v path) :
     ActTaken σ st v a a (.formRange name len root path ty (.interval mode lo hi parent) (.sub (.name hi) (.name lo))) ∧
@@ -294,7 +301,15 @@ theorem formRange_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFor
       unfold State.formRange
       rw [atVer]) formed fresh freshLen (bne_iff_ne.1 apart) refers (List.find?_cons_of_pos rfl) rfl own fits counted
   refine ⟨⟨rfl, nodes, ranged, fun noRun => ?_, indexed⟩, content, isVal⟩
-  refine ⟨base, el, r, es, ks, type, element, ?_, own, ?_⟩
+  refine ⟨⟨base, el, r, es, ks, type, element, ?_, own, ?_⟩, ?_⟩
+  rotate_right
+  · cases parent with
+    | some x =>
+      obtain ⟨es', ks', _, _, held, _⟩ := run
+      exact (noRun (st.canon x) r es' ks' rfl held).elim
+    | none =>
+      rw [own]
+      exact within rfl
   · rw [Option.bind_some, refers, Option.bind_some]
     exact elements
   · cases parent with
@@ -336,6 +351,8 @@ theorem slice_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
     (place : ∀ p ps, contentIn (evalAll σ v st) (st.canon ref) = some (.ref p ps) → ∃ base el,
       (st.tyOf (st.canon ref)).bind σ.referent = some base ∧ σ.element base = some el ∧ σ.element target = some el ∧
         ∃ w, σ.typed w base = true)
+    (within : ∀ p ps, contentIn (evalAll σ v st) (st.canon ref) = some (.ref p ps) →
+      runInVersion σ st v a t.root (some (.range r es ks)) = true)
     (counted : σ.typed (.int 64 false (Int.ofNat es.length)) (σ.int 64 false) = true)
     (own : v.own name = some (.range r es ks)) :
     ActTaken σ st v a a (.slice name len ref mode lo hi ty (.sub (.name hi) (.name lo))) ∧
@@ -386,7 +403,11 @@ theorem slice_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
   rcases parts with ⟨es', whole, _⟩ | ⟨whole, spread⟩
   · exact absurd whole (single _ _ _)
   · obtain ⟨base, el, based, element, elements, holds⟩ := place _ _ whole
-    refine ⟨base, el, r, es, ks, based, element, ?_, own, fun e inside => ?_⟩
+    refine ⟨⟨base, el, r, es, ks, based, element, ?_, own, fun e inside => ?_⟩, fun t' one' => ?_⟩
+    rotate_right
+    · obtain rfl : t = t' := (List.cons.inj (one.symm.trans one')).1
+      rw [own]
+      exact within _ _ whole
     · rw [Option.bind_some, refers, Option.bind_some]
       exact elements
     · have kind : tc.rangeKind base ≠ none := by

@@ -1,4 +1,6 @@
-import Whitefoot.State
+module
+
+public import Whitefoot.State
 
 /-!
 # The sources of facts and the entry state (STATE-2, STATE-3, STATE-6)
@@ -12,6 +14,9 @@ postcondition, an invariant) becomes a fact over the state's values by
 The facts of a join, a loop header and a call are `StateJoin.lean`'s and
 `StateCall.lean`'s.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -1786,7 +1791,8 @@ def Act.formedIn {σ : StateSetting} (st : State σ) : Act σ → Bool
       | .interval mode _ _ (some parent) =>
         let ts := st.targetsOf st.nodes.length parent
         !ts.isEmpty && st.placesKnown parent && (st.tyOf (st.canon parent)).any (σ.sameTy ty) && ts.all fun t =>
-          t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode
+          t.root == root && t.path == path.canonical st.canon && t.capture.mode? == some mode &&
+            t.cond.isEmpty && t.choice.isNone
       | _ => (st.formal? root).isNone || st.formalsRooted && ((st.projectionOf root).isNone || !path.isEmpty))
   | .refPart name ref path ty =>
     let targets := st.targetsOf st.nodes.length ref
@@ -1913,7 +1919,7 @@ def WellFormed (st : State σ) : Bool :=
     st.nodes.all (fun n => (σ.constant n.name).isNone) &&
     st.facts.all (fun f => st.readsValues f.stated && f.stated.scoped) &&
     ((st.nodeKinds && st.nodes.all readNamed && st.facts.all (fun f => st.routeReads f.route &&
-      (f.stated.stable && (f.route.isNone || f.source == .call || f.source == .join)))) &&
+      (f.stated.stable && (f.route.isNone || f.source == .call || f.source == .join || f.source == .row)))) &&
       (st.carried.all (fun c => c.rel.stable && st.readsValues (.rel c.rel)) &&
         noRepeat (st.known.map (·.1)) &&
         (st.aliases.all (fun a => !st.has a.1) &&

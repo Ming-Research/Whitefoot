@@ -1,5 +1,7 @@
-import Whitefoot.MemberRows
-import Whitefoot.RootNames
+module
+
+public import Whitefoot.MemberRows
+public import Whitefoot.RootNames
 
 /-!
 # A statement's row in two activations
@@ -9,6 +11,9 @@ name the bindings of its scope. The rows of one statement in two activations
 therefore make the same accesses, go on from the same values and end with the
 same control, each binding named in the one or in the other (`RowAlong`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -75,6 +80,22 @@ theorem run_along (sub? : Option Subscript) (base lo hi : Held) {k l : Held → 
           | (refine .read ⟨q.root, _⟩ fun v _ => ?_
              cases v <;> simp only [Held.renamed])
           | split
+
+theorem descriptor_along (d : DescriptorBorrow) (q : KeyedPlace) (i : Held) {k l : Held → Row P}
+    (hk : ∀ h, Along f C (k h) (l (h.renamed f))) :
+    Along f C (withDescriptor d q i k) (withDescriptor d (q.renamed f) (i.renamed f) l) := by
+  have word (v : Held) : selectorWord (v.renamed f) = selectorWord v := by cases v <;> rfl
+  have extent (n : Nat) (v : Held) : d.selector.extent n (v.renamed f) = d.selector.extent n v := by
+    cases v <;> cases d.selector <;> rfl
+  unfold withDescriptor
+  rw [word]
+  split
+  · exact .outside _
+  · refine .read (q.place.below [d.selector.word]) fun v _ => ?_
+    rw [extent]
+    split
+    · exact .outside _
+    · next lo hi _ => exact run_along _ q.borrowed (.owned (.int 64 false lo)) (.owned (.int 64 false hi)) hk
 
 theorem count_along {k l : Held → Row P} (hk : ∀ h, Along f C (k h) (l (h.renamed f))) (h : Held) :
     Along f C (withCount k h) (withCount l (h.renamed f)) := by
@@ -195,7 +216,12 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
             · split
               · exact place _ _ _ fun q => .read q.place fun h _ => entries_along (fun m ks => hk (.ref m ks)) h
               · exact .outside _
-            · exact place _ _ _ fun q => hk q.borrowed
+            · split
+              · refine place _ _ _ fun q => ?_
+                split
+                · exact atom _ _ _ fun i => descriptor_along _ q i hk
+                · exact descriptor_along _ q (.owned (.int 64 false 0)) hk
+              · exact place _ _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ _ hk
       · repeat' first
           | exact .outside _

@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialLower
-import Whitefoot.OwnProofs.ExitExclusive
+module
+
+public import Whitefoot.ConcurrencyProof.SerialLower
+public import Whitefoot.OwnProofs.ExitExclusive
 
 /-!
 # Joins between two adjacent levels
@@ -17,6 +19,9 @@ its members completed, is the site put back (`join_closes`): it leaves the list
 of open sites, and `outsideKeepsOpen` keeps the others. A join outside every
 open site is a step below too (`outsideStepLowers`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -44,7 +49,7 @@ differs between the levels, or it has no member and was joined there before.
 Where it waits at a join there too, it takes the matching step. -/
 def SerialJoin : Prop :=
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (T : Place → Owned → Prop) (L : Nat) (m n : Machine P),
+    (T : CellDomain) (L : Nat) (m n : Machine P),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n →
     (∀ s, n.JoinReady s → ¬ m.AtJoin s →
       ¬ AfterIncomplete n (n.originOf s) ∧
@@ -58,7 +63,7 @@ namespace SerialJoins
 
 section taken
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {a m n : Machine P} {s : StrandId} {st : Strand P}
+  {T : CellDomain} {a m n : Machine P} {s : StrandId} {st : Strand P}
 
 /-- A member of a taken site has no binding its result goes to, so its join
 writes no result. -/
@@ -252,7 +257,7 @@ end site
 
 section levels
 open SerialSites
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {st x : Strand P} {ps : List Place}
 
 theorem related_of (above : LevelAbove c env J T L n) (shared : m.LevelShared n)
@@ -416,7 +421,7 @@ end SerialJoins
 
 open SerialSites SerialJoins in
 /-- `serialJoin` with the sites compared at a list of places. -/
-theorem serialJoin_at {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+theorem serialJoin_at {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
     {L : Nat} {m n : Machine P} (faithful : ChoiceFaithful (P := P) c env J T) (pair : LevelPair c env T L m n)
     (ps : List Place) :
     (∀ s, n.JoinReady s → ¬ m.AtJoin s →

@@ -1,7 +1,9 @@
-import Whitefoot.ReferenceFlow
-import Whitefoot.SiteCells
-import Whitefoot.Concurrency
-import Whitefoot.Places
+module
+
+public import Whitefoot.ReferenceFlow
+public import Whitefoot.SiteCells
+public import Whitefoot.Concurrency
+public import Whitefoot.Places
 
 /-!
 # What a member of an overlap site accesses (PAR-1, PAR-2)
@@ -13,11 +15,11 @@ those of every statement in it, each by the construct table [GRAM-13]: for each
 node, the own accesses of the one row its form selects, through the row's
 parallel-footprint column, so that a value read from a place is a read of that
 place, a `move` a write of the place it consumes, a binding's declaration a
-write of it, and a borrow and a literal no access; and, at a call of a function
-of the source, the callee's declared effect row with each entry's reference
+write of it, and a borrow and a literal no access; and, for a source or linked call, the
+callee's declared effect row with each entry's reference
 parameter replaced by the place its actual refers to [EFF-5]. Where that
-column says that the footprint is told elsewhere, a conditional's and a counted
-loop's is that of their parts, and every other such node is an unresolved
+column says that the footprint is told elsewhere, conditionals, local Result dispatches and
+counted loops take the accesses of their parts, and every other such node is an unresolved
 write. Evaluating a statement's own operands is part of that statement [PAR-1].
 
 A place is resolved (`placesAt`) to a binding or to a reference parameter's
@@ -28,8 +30,8 @@ a symbol, whose meaning the place keeps beside it (`SiteOffset`): a literal, the
 value a binding holds where the statement that evaluates it begins, one that
 the formation of a reference declared outside the member captured, or one of the
 target a variable has at a loop's header. A place
-this file does not resolve, and an effect entry with a path below its parameter,
-give an access with no place, which overlaps every place [PAR-1], so what is
+this file does not resolve and an unread effect selector give an access
+with no place, which overlaps every place [PAR-1], so what is
 not read here is refused, never permitted.
 
 Where the reading is given bindings that a site's members may accumulate
@@ -50,6 +52,9 @@ with no base type use a field name only where one struct declares it and
 it names no measure. Unresolved handle containment bars overlap.
 Element steps cover arrays, contiguous ranges and runs that may cross pages.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -158,8 +163,10 @@ def isPlain : StepR String → Bool
   | .index t _ => (siteRangeKind t).isSome
   | _ => false
 
-/-- Whether a step selects a field, an element or a range of an array or run. -/
+/-- A resolved payload stays below its row cover like a field. This does
+not separate different variants of the same enum [OWN-7, EFF-5]. -/
 def isKept : StepR String → Bool
+  | .payload .. => true
   | .range t _ _ => (siteRangeKind t).isSome
   | s => isPlain s
 
@@ -177,18 +184,30 @@ a field's names none here. -/
 def EffectEntry.covers (src : Source) (e : EffectEntry) (x : String) (steps : List (StepR String)) : Bool :=
   e.param == x && (e.fieldPath? src).any fun above => above.isPrefixOf steps
 
+/-- A descendant of an enclosing field may depend on the window
+header. Such a step needs a second coverage check during the call. -/
+def comparableStep : StepR String → Bool
+  | .measure _ | .part .. => true
+  | s => isKept s
+
+def SitePlace.widened (p : SitePlace) : SitePlace :=
+  { p with place := p.place.duringCall }
+
 /-- Whether the function two places are of keeps them apart by its effect row:
 they are below two of its reference parameters, and the row names a path at or
 above each, one of them by a write. Every caller has then proved the two paths
 disjoint [OWN-7, EFF-5]. A current target names no such path. -/
-def rowSeparates (src : Source) (p q : SitePlace) : Bool :=
-  p.current.isNone && q.current.isNone && p.place.steps.all isKept && q.place.steps.all isKept &&
+def rowCoversApart (src : Source) (p q : SitePlace) : Bool :=
+  p.current.isNone && q.current.isNone && p.place.steps.all comparableStep && q.place.steps.all comparableStep &&
     match p.place.root, q.place.root, src.fnDecl? p.fn with
     | .refParam x, .refParam y, some d =>
       let names := fun (written : Bool) (z : String) (r : SitePlace) =>
         (rowEntries d).any fun e => (e.writes || !written) && e.covers src z r.place.steps
       p.fn == q.fn && x != y && ((names true x p && names false y q) || (names false x p && names true y q))
     | _, _, _ => false
+
+def rowSeparates (src : Source) (p q : SitePlace) : Bool :=
+  rowCoversApart src p q && rowCoversApart src p.widened q.widened
 
 /-- Whether a step selects a run of elements. -/
 def selectsRun : StepR String → Bool
@@ -215,8 +234,8 @@ def targetsAt (n : FlowNode) (r : String) : List (Option TargetPlace) :=
 
 /-- The places a `place` node at a position may name: one, or, through a
 reference variable, one for each target the variable may have there
-(`MemberCtx.targetsAt`), none standing for one this reading does not resolve. What
-a `match` or an atomic statement binds has none (#2208). -/
+(`MemberCtx.targetsAt`), none standing for one this reading does not resolve. Arm and state
+bindings have the scoped names of the block they enter. -/
 def placesAt (p : SPos) (t : Tree) (entry : Bool := c.toFnReads.entryOffsets p) : List (Option ResolvedPlace) :=
   match through? c.f p t with
   | some r => (c.targetsAt (p, 0) r).map fun q => c.readFrom p t q entry
@@ -284,7 +303,7 @@ def unplaced (k : AccessKind) : List (FootAccess SitePlace) := [{ use := footUse
 /-- The class of a callee, which selects among the rows of `call`; none for
 a callee that selects no row. -/
 def calleeClass? : Callee → Option CalleeClass
-  | .function _ => some .function
+  | .function _ | .external _ => some .function
   | .operation _ => some .operation
   | .construction _ _ => some .construction
   | .exchange => some .exchange
@@ -426,9 +445,57 @@ def calleeRow (p : SPos) (entry : Bool) (name : String) (args : List (String × 
 reference parameters depend [PRE-1]: none for a reference to a resolved place,
 which selects no entry of a map, and for any other argument a read with
 no place. -/
-def dependencyReads (p : SPos) (entry : Bool) (g : SourceFn) (args : List (String × Tree)) : List (FootAccess SitePlace) :=
-  (args.filter fun (x, a) => g.refParams.contains x && (c.referredPlaces p entry a).any (·.isNone)).map
+def dependencyReads (p : SPos) (entry : Bool) (refs : List String) (args : List (String × Tree)) : List (FootAccess SitePlace) :=
+  (args.filter fun (x, a) => refs.contains x && (c.referredPlaces p entry a).any (·.isNone)).map
     fun _ => { use := .read, place := none }
+
+/-- A supplied row is read under the occurrence's concrete substitution. -/
+def linkedAt? (n : Tree) : Option LinkedDecl := do
+  let t ← instanceAt c.prm c.f.name n
+  let d ← c.src.linked.lookup t.name
+  guard (d.waits == t.waits && d.params.map (fun (x, mode, _) => (x, mode)) == t.params)
+  guard (d.params.length == (callArgs n.kids).length)
+  match t.kind with
+  | .host fn writes _ =>
+    guard (d.operation.isNone && d.hostName == some fn && writes == (d.effects.filter Prod.fst).map (·.2.1))
+  | .supplied _ => guard d.operation.isSome
+  return d
+
+/-- The descriptor word or part named by a supplied declaration. Retain
+the element type for the shared-handle check on a selected slot. -/
+def selectedRegion (r : RowRegion) (q : ResolvedPlace) : Option ResolvedPlace := do
+  guard (r.path.isEmpty && r.suffix.isEmpty)
+  match r.selection with
+  | .whole => return q
+  | .measure m =>
+    let ty ← q.ty
+    let word ← ((SiteTypes.read c.src).cellsOf.measureCell ty m).bind MeasureCell.part
+    return q.step (.measure word) [] (some (.owned Ty.u64))
+  | .window part =>
+    let some (.owned (.named (.prelude shape) [elem] _ _)) := q.ty | none
+    guard (shape == "Slots" || shape == "Ring" || shape == "Paged")
+    let w ← match part with
+      | "next" => some WinPart.next
+      | "last" => some WinPart.last
+      | "filled" => some WinPart.filled
+      | "free" => some WinPart.free
+      | _ => none
+    return q.step (.part shape w) [] (some (.owned elem))
+  | _ => none
+
+def linkedRow (p : SPos) (entry : Bool) (n : Tree) : List (FootAccess SitePlace) :=
+  match c.linkedAt? n with
+  | none => [unresolvedWrite]
+  | some d =>
+    let args := (d.params.zip (callArgs n.kids)).map fun (param, arg) => (param.1, arg.2)
+    let refs := d.params.filterMap fun (x, mode, _) => if mode == .owned then none else some x
+    let effects := d.effects.flatMap fun (writes, x, r) =>
+      let u : Use := if writes then .write else .read
+      let targets := ((args.lookup x).map (c.referredPlaces p entry)).getD [none]
+      (targets.map fun t => t.bind (c.selectedRegion r)).map fun
+        | some q => c.access p u q
+        | none => { use := u, place := none }
+    effects ++ c.dependencyReads p entry refs args
 
 /-- The write of each binding the statement at a position declares. -/
 def declares (p : SPos) (k : AccessKind) : List (FootAccess SitePlace) :=
@@ -437,6 +504,19 @@ def declares (p : SPos) (k : AccessKind) : List (FootAccess SitePlace) :=
   | rs => rs.map fun r =>
     { c.access p (footUse k) { place := ⟨.binding r, []⟩, ty := c.tys.lookup r } with
       defines := !c.inner.contains r }
+
+/-- Borrowing the scrutinee alone does not read its tag. Dispatch does. -/
+def dispatchTag (p : SPos) (entry : Bool) (kids : List Tree) : List (FootAccess SitePlace) :=
+  match (kids.find? (·.prod == "expr")).map Tree.kids with
+  | some [Tree.node "atom" [Tree.node "borrow_expr" [_, t]]] => c.placeAccess p entry .read t
+  | _ => []
+
+/-- Each arm writes only its own scoped bindings. -/
+def armWrites (p : SPos) (n : Tree) : List (FootAccess SitePlace) :=
+  (armsOf n).zipIdx.flatMap fun (arm, i) =>
+    (armBinders arm).map fun (_, x) =>
+      let r := binderName x (p ++ [i])
+      c.access p .write { place := ⟨.binding r, []⟩, ty := c.tys.lookup r }
 
 /-- The accesses of the nodes of a statement's tree that no statement it nests
 holds, through the construct table's parallel-footprint column [GRAM-13,
@@ -447,10 +527,9 @@ and the variable it is reached through, are read. A `move` out of a part is an
 access of the whole owner [WIN-3], which this file does not resolve. An
 assignment's own access is of its target, and a binding statement's of what it
 declares (`declares`). A call takes the row its callee's class selects and,
-when it calls a function of the source, that function's effect row at its
+when it calls a function, that function's effect row at its
 actuals [EFF-5] and the reads of the key sets its reference arguments depend on
-(`dependencyReads`). A call of a function with no source body gives a write with
-no place, though its declared row names what it writes (#2166). Any other node
+(`dependencyReads`). A missing declaration gives a write with no place. Any other node
 takes its own row's accesses, which have no place (`unplaced`), and its
 children's; a node whose row gives no footprint gives a write with no place. `fuel` bounds the depth.
 
@@ -490,8 +569,9 @@ def treeAccesses (p : SPos) : Nat → Bool → Tree → List (FootAccess SitePla
       let row := match callee with
         | .function name =>
           match c.src.fn? name with
-          | some g => c.calleeRow p entry name (namedArgs g kids) ++ c.dependencyReads p entry g (namedArgs g kids)
+          | some g => c.calleeRow p entry name (namedArgs g kids) ++ c.dependencyReads p entry g.refParams (namedArgs g kids)
           | none => [unresolvedWrite]
+        | .external _ => c.linkedRow p entry n
         | _ => []
       let evaluated := match callee with
         | .function _ => c.evaluatedKids p kids
@@ -505,8 +585,12 @@ def treeAccesses (p : SPos) : Nat → Bool → Tree → List (FootAccess SitePla
           evaluated target t ++ visit entry rest
       | _ => [unresolvedWrite]
     else if prod == "ordinary_let_rhs" then kindsAt (ownKinds .function n) (c.declares p) ++ visit entry kids
+    else if prod == "value_match" || prod == "match_stmt" then
+      let result := if prod == "value_match" then c.declares p .write else []
+      result ++ c.armWrites p n ++ c.dispatchTag p entry kids ++ visit entry kids
     else if prod == "value_if" then c.declares p .write ++ visit entry kids
-    else if prod == "if_stmt" || prod == "for_stmt" then visit entry kids
+    else if prod == "if_stmt" || prod == "for_stmt" then
+      visit entry kids
     else
       let children :=
         if prod == "return_stmt" then
@@ -1106,14 +1190,43 @@ variable (c : MemberCtx)
 /-- The boundaries of the member's calls. A function the rows carry out as an
 operation is declared by the prelude or the host, and its operands and result
 here hold no cell. -/
-def boundaries : List BNode :=
+def standaloneBoundaries : List BNode :=
   c.nodes.flatMap fun (_, n) =>
     if n.prod != "call" then []
     else
       match resolveCall c.prm c.src n with
       | .function g => boundaryNodesOf c.src g
+      | .external _ =>
+        let d := SiteTypes.read c.src
+        let safe := (c.linkedAt? n).any fun decl =>
+          (decl.params.map (·.2.2) ++ decl.results).all fun t =>
+            d.freeOf .oneWordCell t && t.withArgs.all fun v =>
+              match v with
+              | .named _ _ _ fs => fs.isEmpty && d.freeOf .oneWordCell v
+              | .param _ => false
+              | _ => true
+        if safe then [] else [.type 0]
       | .operation _ | .construction _ _ => []
       | _ => [.type 0]
+
+/-- Resolved callables in statement order. Operations and constructors
+have no declared call boundary. -/
+def boundaryNames : List String :=
+  (c.nodes.filterMap fun (_, n) =>
+    if n.prod != "call" then none else
+      match resolveCall c.prm c.src n with
+      | .function g => some g
+      | .external _ => some ((instanceAt c.prm c.f.name n).map (·.name) |>.getD "")
+      | .operation _ | .construction _ _ => none
+      | _ => some "").eraseDups
+
+def boundaries : List BNode :=
+  match c.prm.boundaries with
+  | none => c.standaloneBoundaries
+  | some graph => c.boundaryNames.map fun name =>
+    match graph.names.findIdx? (· == name) with
+    | some i => .callable i
+    | none => .type graph.words.length
 
 /-- Whether the member writes nothing that owes an obligation [DER-1]: no
 operation but by a row whose Domain is always [OP-17], no subscript or payload,

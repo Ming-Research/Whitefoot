@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.SerialMemberCalls
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberCalls
 
 /-!
 # The running member's last return
@@ -9,6 +11,9 @@ member runs. `more_cells` gives the reductions with one more member: where each
 part of a cell held what a member started its copy from, the reductions with
 that member's copy leave in the part what the member left there in order.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialJoins
 
@@ -121,7 +126,7 @@ structure More (U : Owned → Prop) (r : StrandReach) (a : ActId) (before : Stor
   takes : ∀ v, U v → before.takesAt (x.cell.redirectBy r.redirect) v = true
   typed : w = none ∨ ∃ v, w = some (.owned v) ∧ U v
 
-private theorem More.entry {U : Owned → Prop} {a : ActId} {s : Store} {was w : Option Held} {x : CellPart}
+theorem More.entry {U : Owned → Prop} {a : ActId} {s : Store} {was w : Option Held} {x : CellPart}
     (h : More U r a s was x w) {v : Owned} (eq : w = some (.owned v)) :
     s.takesAt (x.cell.redirectBy r.redirect) v = true := by
   rcases h.typed with none_ | ⟨v', eq', good⟩
@@ -418,7 +423,7 @@ open SerialSites SerialMember SerialMemberStart SerialMemberPlaces SerialMemberT
 
 section idle
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {n : Machine P} {b : MemberSite P} {z s : StrandId} {k : MemberKey} {t st : Strand P}
+  {T : CellDomain} {n : Machine P} {b : MemberSite P} {z s : StrandId} {k : MemberKey} {t st : Strand P}
 
 /-! ## A member that has taken no step -/
 
@@ -476,9 +481,9 @@ theorem target_facts (facts : MemberFacts c env J V den T n) (occ : b.Occurs c e
     (look : n.strand? b.starter.id = some st) {ids : List StrandId} (mode : st.mode = .joining ids b.cells b.next)
     (frames : st.frames = b.starter.frames) (reach : st.reach = b.starter.reach) {X : CellPart}
     (hX : b.Uses c env X) :
-    X.family.Lawful (T X.cell) ∧ (∀ v, X.family = .mark v → T X.cell v) ∧
+    X.family.Lawful (T X) ∧ (∀ v, X.family = .mark v → T X v) ∧
       ({ kind := .write, place := st.reached X.cell } : Access).admitted st.writes = true ∧
-      ∀ v, T X.cell v → n.store.takesAt (st.reached X.cell) v = true := by
+      ∀ v, T X v → n.store.takesAt (st.reached X.cell) v = true := by
   obtain ⟨law, _, entry⟩ := JoinProtection.partLawful facts occ X hX.1
   have targets := (facts.sites b occ).1
   refine ⟨law, fun v eq => (Segments.markTargets targets hX eq).1, ?_, fun v typed =>
@@ -538,14 +543,14 @@ end idle
 /-! ## The member's last step -/
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n m' n' : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x x' st : Strand P}
   {later : List (Strand P)} {k : MemberKey} {a₁ v₁ a v q : Machine P} {log : List Access}
 
 /-- A step of the running member that completes it: it held its first
 activation alone and leaves the activations as they were, and the run from the
 launch completes too. -/
-structure Completes (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+structure Completes (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n m' n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x x' st : Strand P)
     (later : List (Strand P)) (k : MemberKey) (a₁ v₁ a v : Machine P) (log : List Access) : Prop
     extends Moved c env J T L m n m' n' os o x x' st later k a₁ v₁ a v log where
@@ -736,11 +741,11 @@ theorem idle' {X : CellPart} (hX : X ∈ o.parts) (out : X ∉ joinedParts n'.st
 /-- What the member leaves of a part: of what the reductions before it leave
 there, what the run `varied` holds in its copy. -/
 theorem link (red : o.reduced n = some q) {X : CellPart} (hX : X ∈ o.parts) :
-    X.family.Leaves (T X.cell) X.family.initialCopy (q.store.get? (o.site.starter.reached X.cell))
+    X.family.Leaves (T X) X.family.initialCopy (q.store.get? (o.site.starter.reached X.cell))
         (n'.store.get? (X.copy (x.id, 0))) (v₁.store.get? (X.copy (x.id, 0))) ∧
-      X.family.Starts (T X.cell) (q.store.get? (o.site.starter.reached X.cell)) ∧
+      X.family.Starts (T X) (q.store.get? (o.site.starter.reached X.cell)) ∧
       (q.store.get? (o.site.starter.reached X.cell) = none ∨
-        ∃ w, q.store.get? (o.site.starter.reached X.cell) = some (.owned w) ∧ T X.cell w) := by
+        ∃ w, q.store.get? (o.site.starter.reached X.cell) = some (.owned w) ∧ T X w) := by
   obtain ⟨_, _, copies, r, legal, red', hold, alone, _⟩ := S.run.site.running x later S.first
   obtain rfl : q = r := Option.some.inj (red.symm.trans red')
   obtain ⟨_, _, facts⟩ := SerialMemberStart.facts S.run
@@ -755,12 +760,12 @@ theorem link (red : o.reduced n = some q) {X : CellPart} (hX : X ∈ o.parts) :
   have eq : w = v₁ := solo_one (member_nonroot starts) (copies_inv occ starts legal) look ok path
     (alone.trans moveV) (strand.trans S.runs.once.strand.symm)
   obtain ⟨t', look', over⟩ := S.ran
-  have left : X.family.Leaves (T X.cell) (o.site.start.store.get? (X.copy (x.id, 0)))
+  have left : X.family.Leaves (T X) (o.site.start.store.get? (X.copy (x.id, 0)))
       (copies.get? (X.copy (x.id, 0))) (a₁.store.get? (X.copy (x.id, 0)))
       (w.store.get? (X.copy (x.id, 0))) := leaves t' look' over X inside
-  have typed : X.family.Starts (T X.cell) (copies.get? (X.copy (x.id, 0))) ∧
+  have typed : X.family.Starts (T X) (copies.get? (X.copy (x.id, 0))) ∧
       (copies.get? (X.copy (x.id, 0)) = none ∨
-        ∃ w, copies.get? (X.copy (x.id, 0)) = some (.owned w) ∧ T X.cell w) :=
+        ∃ w, copies.get? (X.copy (x.id, 0)) = some (.owned w) ∧ T X w) :=
     ⟨(legal.2 X inside).1, (legal.2 X inside).2.1⟩
   rw [hold X hX] at typed left
   rw [init X inside, eq, ← S.part_left X] at left
@@ -801,9 +806,9 @@ theorem reduced' : ∃ p, reduceCells n' st.id st.reach (ended o n') 0 o.site.ce
       (p.dropActivations (ended o n')).store.get? (o.site.starter.reached X.cell) =
           v₁.store.get? (X.copy (x.id, 0)) ∧
         (p.dropActivations (ended o n')).store.placeExists (o.site.starter.reached X.cell) = true ∧
-        X.family.Starts (T X.cell) (v₁.store.get? (X.copy (x.id, 0))) ∧
+        X.family.Starts (T X) (v₁.store.get? (X.copy (x.id, 0))) ∧
         (v₁.store.get? (X.copy (x.id, 0)) = none ∨
-          ∃ w, v₁.store.get? (X.copy (x.id, 0)) = some (.owned w) ∧ T X.cell w) := by
+          ∃ w, v₁.store.get? (X.copy (x.id, 0)) = some (.owned w) ∧ T X w) := by
   obtain ⟨q, red, _⟩ := lowered S.between S.mem S.first
   obtain ⟨st', u, look, cells, eq⟩ := reduced_some.mp red
   obtain rfl : st = st' := Option.some.inj (S.run.known.look.symm.trans look)
@@ -816,14 +821,14 @@ theorem reduced' : ∃ p, reduceCells n' st.id st.reach (ended o n') 0 o.site.ce
   obtain rfl : st = st' := Option.some.inj (S.run.known.look.symm.trans look')
   have target := fun {X : CellPart} (hX : X ∈ o.parts) =>
     target_facts facts S.occurs S.starter' mode frames (S.run.site.reach st look') (S.run.site.used X hX)
-  have typed : ∀ X ∈ o.parts, X.family.Starts (T X.cell) (v₁.store.get? (X.copy (x.id, 0))) ∧
+  have typed : ∀ X ∈ o.parts, X.family.Starts (T X) (v₁.store.get? (X.copy (x.id, 0))) ∧
       (v₁.store.get? (X.copy (x.id, 0)) = none ∨
-        ∃ w, v₁.store.get? (X.copy (x.id, 0)) = some (.owned w) ∧ T X.cell w) := by
+        ∃ w, v₁.store.get? (X.copy (x.id, 0)) = some (.owned w) ∧ T X w) := by
     intro X hX
     obtain ⟨law, mark, _⟩ := target hX
     obtain ⟨leaves, was⟩ := S.link red hX
     exact leaves_typed law mark was leaves
-  have more : ∀ X ∈ o.parts, SerialJoins.More (T X.cell) st.reach (x.id, 0) n'.store
+  have more : ∀ X ∈ o.parts, SerialJoins.More (T X) st.reach (x.id, 0) n'.store
       (u.store.get? (X.cell.redirectBy st.reach.redirect)) X (v₁.store.get? (X.copy (x.id, 0))) := by
     intro X hX
     obtain ⟨law, _, admit, takes⟩ := target hX
@@ -838,7 +843,7 @@ theorem reduced' : ∃ p, reduceCells n' st.id st.reach (ended o n') 0 o.site.ce
     exact S.cell_there hX
   have ends := S.ends'
   obtain ⟨p, joined, values⟩ := SerialJoins.more_cells (y' := st.id) (a := (x.id, 0)) (m' := n')
-    (U := fun X => T X.cell) (w := fun X => v₁.store.get? (X.copy (x.id, 0))) S.parts_apart away S.run.site.stored
+    (U := fun X => T X) (w := fun X => v₁.store.get? (X.copy (x.id, 0))) S.parts_apart away S.run.site.stored
     (fun X hX => S.stored' (by rw [ends]; exact hX)) (alike S.run S.mem S.first S.step S.runs.matched)
     (fun X hX out b hb => by
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hb
@@ -864,9 +869,9 @@ theorem reduced' : ∃ p, reduceCells n' st.id st.reach (ended o n') 0 o.site.ce
 
 /-- The next member has a start whose copies hold what the parts do. -/
 theorem next_start {z : Strand P} (hz : z ∈ later) {s : Store}
-    (values : ∀ X ∈ o.parts, X.family.Starts (T X.cell) (s.get? (o.site.starter.reached X.cell)) ∧
+    (values : ∀ X ∈ o.parts, X.family.Starts (T X) (s.get? (o.site.starter.reached X.cell)) ∧
       (s.get? (o.site.starter.reached X.cell) = none ∨
-        ∃ w, s.get? (o.site.starter.reached X.cell) = some (.owned w) ∧ T X.cell w)) :
+        ∃ w, s.get? (o.site.starter.reached X.cell) = some (.owned w) ∧ T X w)) :
     ∃ t, StartFrom T o.site o.parts z.id s t := by
   obtain ⟨kz, starts, _, _⟩ := S.waits hz
   obtain ⟨_, _, facts⟩ := SerialMemberStart.facts S.run
@@ -1291,7 +1296,7 @@ end record
 section returned
 open SerialMemberStep SerialMemberClose SerialMemberCalls
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n n₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y : Strand P} {later : List (Strand P)}
   {e : List Effect}
 

@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.JoinSiblingsApart
-import Whitefoot.ConcurrencyProof.JoinChildWalk
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+public import Whitefoot.ConcurrencyProof.JoinChildWalk
 
 /-! # Where a child's accesses lie over its isolated run (#1595, #1644)
 
@@ -41,6 +43,9 @@ premise of `memberJoinInputs_of` in `JoinInputs.lean` and of
   so no cleanup releases its state.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 /-- Two members that own one storage root are one above the other: the
@@ -65,7 +70,7 @@ theorem OwnRoot.comparable {x y : StrandId} {r : Root} (hx : OwnRoot x r) (hy : 
 namespace ChildRun
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {m n start after next : Machine P}
+  {den : Denotes Q} {T : CellDomain} {m n start after next : Machine P}
   {y : StrandId} {k : MemberKey} {st t : Strand P} {b : MemberSite P} {ids : List StrandId}
 
 /-- The machine invariants of part #1119 along every prefix of the run. -/

@@ -1,4 +1,6 @@
-import Whitefoot.Prelude.Statements
+module
+
+public import Whitefoot.Prelude.Statements
 
 /-!
 # Supplied definitions stay in their function (PRE-1)
@@ -10,17 +12,20 @@ continuation does, so the proof follows the builders and then the table of
 supplied functions.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.Prelude
 
 variable {P : Type}
 
 /-- How a supplied row may end: one value returned, or a control of no node
 kind that goes on only at `next`, which `cont` says exists. -/
-private def Ends (next : P) (cont : Prop) (ctl : Control P) : Prop :=
+def Ends (next : P) (cont : Prop) (ctl : Control P) : Prop :=
   (ownedByNoKind ctl ∧ ctl.memberEntries = [] ∧ ∀ n ∈ ctl.continuations, n = next ∧ cont) ∨
     ∃ v, ctl = .ret [v]
 
-private abbrev Fine (ctl : Control P → Prop) (row : Row P) : Prop :=
+abbrev Fine (ctl : Control P → Prop) (row : Row P) : Prop :=
   RowEnds ctl (fun why => ¬ L6Stuck why) row
 
 /-- Take the row apart until a builder with its own lemma is met. -/
@@ -393,7 +398,7 @@ end operations
 
 /-- What `supply` gives: the function's own definition at its entry, whose
 rows end at its continuation, if it has one, or in a return. -/
-private structure Stays (d : Definition P) (fn : Fn Ty RelClause) (entry next : P) : Prop where
+structure Stays (d : Definition P) (fn : Fn Ty RelClause) (entry next : P) : Prop where
   same : d.fn = fn
   at_ : d.entry = entry
   results : fn.boundary.results.length = 1
@@ -587,7 +592,7 @@ theorem linkedDefinition {inv : Inventory} {inputs : Inputs} {start : P} {apps :
       apps[i]? = some app ∧ specializationOf app.name app.types app.consts inv = some selected ∧
       supply { L3.actualCells inv L3.segmentsLengths with entryOrder := inputs.maps.releases }
         inputs selected.fn app.types selected.consts (.enter i) (.resume i) = some orig ∧
-      d = { orig with fn := { orig.fn with name := app.id } } := by
+      d = { orig with fn := { orig.fn with name := app.id }, selected := some selected } := by
   unfold LinkedCode.ofInstances at h
   obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨ds, linked, h⟩ := Option.bind_eq_some_iff.mp h

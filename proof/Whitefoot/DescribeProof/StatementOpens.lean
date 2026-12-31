@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.RootTypes.Edged
-import Whitefoot.DescribeProof.SiteEdges
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Edged
+public import Whitefoot.DescribeProof.SiteEdges
 
 /-!
 # Only an atomic statement's start opens a state (part L8)
@@ -10,6 +12,9 @@ of another statement has such an act (`stmtEdges_atomless`), so a step of the
 machine that leaves an activation at the first point of a statement that is not
 atomic leaves its opened states as they were (`opens_atomless`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -125,7 +130,7 @@ theorem closed_pairs {pairs : List (Act σ × Act σ)} {before middle : List (Ac
     exact (each p hp).2
 
 theorem arm_closed {s : Tree} {pos : SPos} {v : String} {m : Option (Matched σ)} {after steps : List (Act σ)}
-    (held : HeldClosed m) (tail : Closed after) (h : ArmStep s pos v after m steps) : Closed steps := by
+    (held : HeldClosed m) (tail : Closed after) (h : ArmStep s pos v m after steps) : Closed steps := by
   obtain ⟨a, k, pats, n, _, rfl | ⟨m', t, rest, takes, some_, _, rfl, each⟩⟩ := h
   · exact closed_cons rfl tail
   · obtain ⟨hold, drop⟩ := held m' some_
@@ -214,7 +219,7 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
   have hCall : ∀ (k : Nat) q dc after, EdgesClosed (callEdge k q dc after) := hWith []
   have hBranches : ∀ acts c, Closed acts → EdgesClosed (branches acts c) := fun _ _ h =>
     edges_append (hEdge _ _ _ _ _ (closed_append h (closed_one rfl))) (hEdge _ _ _ _ _ (closed_append h (closed_one rfl)))
-  have hSteps : ∀ after v m steps est, (steps, est) ∈ armSteps after v m → ArmStep s pt.pos v after m steps :=
+  have hSteps : ∀ after v m steps est, (steps, est) ∈ armSteps after v m → ArmStep s pt.pos v m after steps :=
     fun after v m steps est mem =>
     (arm_steps (x := (steps, est)) (pattern := armPattern) (A := fun k => nm s!"arm {k}")
       (N := fun k tag => nm s!"arm {k} {tag}") mem).1
@@ -287,10 +292,15 @@ theorem stmtEdges_atomless {s : Tree} (rd : ActReads σ) (fuel : Nat) (zero : pt
     split at h
     · cases h
       split
-      · next made =>
+      · next acts q made =>
         split
-        · next bs es hbs hes =>
-          refine hEdge _ _ _ _ _ (closed_pairs (pairs := bs) (closed_rootless (place_rootless made)) ?_ ?_)
+        · next value bs es read hbs hes =>
+          refine hEdge _ _ _ _ _ ?_
+          have whole := closed_rootless (rootless_one (reading_rootless _ _ _ read))
+          have first := closed_append (closed_rootless (place_rootless made)) whole
+          suffices Closed (acts ++ [value] ++ bs.map (·.1) ++ es ++ bs.map (·.2)) by
+            simpa only [List.append_assoc, List.singleton_append] using this
+          refine closed_pairs (pairs := bs) first ?_ ?_
           · repeat' split at hes
             all_goals first
               | (cases hes; done)

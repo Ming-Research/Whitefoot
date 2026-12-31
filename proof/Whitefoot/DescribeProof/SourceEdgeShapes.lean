@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.EdgeMeasures
-import Whitefoot.DescribeProof.RootTypes.Edges
+module
+
+public import Whitefoot.DescribeProof.EdgeMeasures
+public import Whitefoot.DescribeProof.RootTypes.Edges
 
 /-! # Shapes of the acts before and after a source call
 
@@ -7,6 +9,9 @@ Follow the source constructors, including the acts that move to a
 continuation when a call is present. The expression cases use the
 same induction that establishes root preservation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.SourceEdges
 open DescribeProof.Formed
@@ -114,6 +119,14 @@ theorem batch_parts {α : Type _} {l : List α} {g : α → Option (List (Act σ
     {parts : List (List (Act σ) × String)} (h : l.mapM g = some parts) (each : ∀ x ∈ l, Gives (g x) fun y => Batch y.1) :
     Batch (parts.flatMap (·.1)) :=
   batch_flat (gives_use h (gives_mapM l each))
+
+theorem reading_shape {q : PlaceAt} {name : String} {act : Act σ} (h : q.reading name = some act) : EdgeShape act := by
+  unfold PlaceAt.reading at h
+  split at h
+  · cases h
+    rfl
+  · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 h
+    rfl
 
 /-! ## The acts of calls, part moves and payloads -/
 
@@ -238,17 +251,19 @@ theorem edges_map {es : List (SymEdge σ)} {g : SymEdge σ → SymEdge σ} (same
   rw [(same e').1, (same e').2]
   exact h e' there
 
-theorem handles {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
-    ∀ {l : List (Tree × Nat)} {acts}, handleReads rd fuel nm l = some acts → Batch acts
+theorem handles {inner : List (String × String)} {rd : ActReads σ} {fuel : Nat} {nm : Nat → String → String} :
+    ∀ {l : List (Tree × Nat)} {acts}, handleReads inner rd fuel nm l = some acts → Batch acts
   | [], _, h => by rw [handleReads] at h; cases h; exact batch_nil
   | (_,_) :: rest, _, h => by
     rw [handleReads] at h
     obtain ⟨⟨_,_⟩,p,h⟩ := Option.bind_eq_some_iff.mp h
     dsimp only at h
     split at h
-    · obtain ⟨_,r,h⟩ := Option.bind_eq_some_iff.mp h
-      cases h
-      exact batch_append (of_evaluation (place_evaluated p)) (batch_cons rfl (handles r))
+    · obtain ⟨_, hr, restRead⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨_, tail, eq⟩ := Option.bind_eq_some_iff.mp restRead
+      cases eq
+      have one := of_evaluation (evaluated_one (reading_evaluated _ _ _ hr))
+      exact batch_append (of_evaluation (place_evaluated p)) (batch_cons (one _ List.mem_cons_self) (handles tail))
     · cases h
 
 theorem binds {sp : SourceStateParams σ} {rd : ActReads σ} {tag : Nat → String → String} :
@@ -393,8 +408,9 @@ theorem stmtEdges_edges (prm : RowParams) (sp : SourceStateParams σ) (src : Sou
       · split
         · refine hEdge _ _ _ _ _ (batch_append (batch_append (batch_append
             (of_evaluation (place_evaluated (by assumption))) ?_) ?_) ?_) trivial
-          · refine batch_pairs (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, EdgeShape y.1)
-              (by assumption) ?_)
+          · refine batch_cons (reading_shape (by assumption)) (batch_pairs
+              (gives_use (Q := fun ys : List (Act σ × Act σ) => ∀ y ∈ ys, EdgeShape y.1)
+              (by assumption) ?_))
             refine gives_mapM (P := fun y : Act σ × Act σ => EdgeShape y.1) _ ?_
             rintro ⟨_, _⟩ _
             try dsimp only

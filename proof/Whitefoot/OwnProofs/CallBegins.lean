@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.OwnProofs.CallKeeps
-import Whitefoot.OwnProofs.PassedValid
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.OwnProofs.CallKeeps
+public import Whitefoot.OwnProofs.PassedValid
 
 /-!
 # What a call finds of its caller's references (#2135)
@@ -23,6 +25,9 @@ what the structural ones do.
   (`callSpares`), those the resume node's state drops included.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace CallKeeps
 
@@ -36,11 +41,11 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m' :
 /-! ## The bindings of the frames that wait -/
 
 /-- The binding `x` of the frame `g` is not live at the node it resumes at. -/
-private def NotLive (R : SeqRun C P Ty) (g : Frame P) (x : String) : Prop :=
+def NotLive (R : SeqRun C P Ty) (g : Frame P) (x : String) : Prop :=
   ∀ fn r b a, R.nodeOf g.point = some (fn, r) → R.prog[fn]? = some b → R.stateAt fn r = some a → x ∉ a.live
 
 /-- A name that may hold a reference is not live. -/
-private theorem ref_dead (reach : R.Reached m) {fn r : Nat} {b : Body Ty} (point : R.nodeOf g.point = some (fn, r))
+theorem ref_dead (reach : R.Reached m) {fn r : Nat} {b : Body Ty} (point : R.nodeOf g.point = some (fn, r))
     (body : R.prog[fn]? = some b) {x : String} (ref : ReferenceNames.MayHoldRef b x) : NotLive R g x := by
   intro fn' r' b' a point' body' state live
   rw [point] at point'
@@ -69,7 +74,7 @@ private theorem ref_dead (reach : R.Reached m) {fn r : Nat} {b : Body Ty} (point
 
 /-- A place under one the frame above may write, or in a root no frame below it
 names, is in no binding of those frames that is not live. -/
-private theorem writes_dead (reach : R.Reached m) {frames : List (Frame P)} {p : Place} :
+theorem writes_dead (reach : R.Reached m) {frames : List (Frame P)} {p : Place} :
     ∀ (gs : List (Frame P)) (holes : List Place) (above : Frame P), R.SuspendedAgree m frames holes above gs →
       WaitingWrites.Order R gs → WaitingWrites.Apart R m id above gs p →
       ∀ g ∈ gs, ∀ x, NotLive R g x → p.root ≠ .binding g.act x
@@ -83,11 +88,22 @@ private theorem writes_dead (reach : R.Reached m) {frames : List (Frame P)} {p :
     · exact writes_dead reach rest _ k older order.tail
         (WaitingWrites.Apart.down waits (fun w hw => (waits.allows w hw).1) order place) g hg x dead
 
+/-- A write selected at entry cannot land in a reference binding
+used to identify the state opened by a waiting frame. -/
+theorem writes_binder (reach : R.Reached m) {frames : List (Frame P)} {p : Place}
+    (waiting : R.SuspendedAgree m frames [] f callers) (order : WaitingWrites.Order R callers)
+    (write : WaitingWrites.Writes R m id f p)
+    (mem : g ∈ callers) {fn r : Nat} {b : Body Ty} (point : R.nodeOf g.point = some (fn, r))
+    (body : R.prog[fn]? = some b) {x : String} (binder : x ∈ b.atomicBinders) :
+    p.root ≠ .binding g.act x :=
+  writes_dead reach _ _ _ waiting order (.inl ⟨p, write, ov_covers_refl p⟩) g mem x
+    (ref_dead reach point body (.inl (Guards.binder_ref reach.1.2.2.2.1 body binder)))
+
 /-! ## The roots of the reference -/
 
 omit [Code C P] [DecidableEq Ty] in
 /-- An object the stack holds is one a frame of it has a statement open on. -/
-private theorem holding_opened {o : ObjId} : ∀ (gs : List (Frame P)) (objs : List ObjId),
+theorem holding_opened {o : ObjId} : ∀ (gs : List (Frame P)) (objs : List ObjId),
     ExitFacts.stackHolding R store gs objs → o ∈ objs → ∃ x ∈ gs, Opened R x
   | [], objs, holds, mem => by
     have none : objs = [] := holds
@@ -103,7 +119,7 @@ private theorem holding_opened {o : ObjId} : ∀ (gs : List (Frame P)) (objs : L
     · exact ⟨g, List.mem_cons_self, fn, j, b, x, point, body, label⟩
 
 /-- A root the frames of a stack type stands. -/
-private theorem typed_standing (reach : R.Reached m) (found : m.strand? s = some st) {gs : List (Frame P)}
+theorem typed_standing (reach : R.Reached m) (found : m.strand? s = some st) {gs : List (Frame P)}
     (suf : gs <:+ st.frames) {r : Root} {T : Ty} (type : R.rootTy gs m.store r = some T) : Standing r m.store := by
   intro a x eq
   subst eq

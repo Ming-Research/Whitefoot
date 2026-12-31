@@ -1,6 +1,8 @@
-import Whitefoot.SecondCase
-import Whitefoot.FirstCaseState
-import Whitefoot.StateReading
+module
+
+public import Whitefoot.SecondCase
+public import Whitefoot.FirstCaseState
+public import Whitefoot.StateReading
 
 /-!
 # The second whole program's symbolic code
@@ -32,6 +34,9 @@ with its rule, owner and the points it is used at:
 * the one derivation (L9): `ObligationProblem.derives`, whose
   theory step and least bound the setting takes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -209,6 +214,10 @@ def secondCaseTyOf (src : Source) (ts : List String) : Option Ty :=
     match src.aliases.lookup n with
     | some p => if p.length > 1 then some (.named (.host ("::".intercalate p)) [] [] []) else none
     | none => firstCaseTyOf [n]
+  | n :: "<" :: args =>
+    if (n == "Shared" || n == "SharedRead") && args.getLast? == some ">" then
+      (firstCaseTyOf args.dropLast).map fun t => Ty.prelude n [t]
+    else firstCaseTyOf ts
   | ts => firstCaseTyOf ts
 
 /-- The type the first `type` node among a node's children names. -/
@@ -325,6 +334,7 @@ def boolConstruction (src : Source) (call : Tree) (tag : Nat) (fields : List Str
 
 /-- The type of an expression, given the bindings in scope by source name. -/
 def exprTyWith (prm : RowParams) (src : Source) (field : MT → String → Option (Nat × MT))
+    (objectTy : List (String × MT) → Tree → Option MT)
     (result : String → Option MT) (env : List (String × MT)) (e : Tree) : Option MT :=
   match e.kids with
   | [a, .node "infix_tail" [op, _]] =>
@@ -336,6 +346,7 @@ def exprTyWith (prm : RowParams) (src : Source) (field : MT → String → Optio
     match resolveCall prm src call with
     | .construction tag fields => if boolConstruction src call tag fields then some (.owned Ty.bool) else none
     | .function g => result g
+    | .object _ => objectTy env e
     | .operation "array_filled" =>
       match callTargs ck with
       | [t, n] =>
@@ -357,15 +368,17 @@ def exprTyWith (prm : RowParams) (src : Source) (field : MT → String → Optio
 /-- The type of each binding of a function, by its root: its parameters,
 then, statement by statement, each `let`'s initializer's type, or that of the
 first expression delivered to it, and a counted loop's binder and captures the
-lower endpoint's. -/
+lower endpoint's. The site reader also supplies the types of owned payloads. -/
 def bindingsWith (f : SourceFn) (params : List (String × MT)) (field : MT → String → Option (Nat × MT))
-    (expr : List (String × MT) → Tree → Option MT) : List (String × MT) :=
+    (expr : List (String × MT) → Tree → Option MT)
+    (inside : List (String × MT) → SPos → Tree → List (String × MT) := fun _ _ _ => []) : List (String × MT) :=
   let depth := (f.body.map (·.tokens.length)).sum + 1
   (positionsIn depth f.body []).foldl (init := params) fun acc pos =>
     let env := (scopeAt f pos).filterMap fun (n, b) => (List.lookup b acc).map (n, ·)
     match stmtAt f.body pos with
     | some s0 =>
       let s := s0.stmt
+      let acc := inside env pos s ++ acc
       if s.prod == "let_stmt" then
         match s.kids, (s.kids.find? (·.prod == "ordinary_let_rhs")).bind fun (r : Tree) => r.kids.find? (·.prod == "expr") with
         | _ :: .leaf x :: _, some e =>
@@ -394,7 +407,8 @@ def secondCasePlaceTy := placeTyWith secondCaseRelSetting.field
 def secondCaseAtomTy := atomTyWith secondCaseRelSetting.field
 
 def secondCaseExprTyIn (prm : RowParams) (src : Source) :=
-  exprTyWith prm src secondCaseRelSetting.field fun g => (secondCaseResult src g).map fun (_, t) => MT.owned t
+  exprTyWith prm src secondCaseRelSetting.field (firstCaseExprTyIn prm src) fun g =>
+    (secondCaseResult src g).map fun (_, t) => MT.owned t
 
 def secondCaseBindings (src : Source) (f : SourceFn) (prm : RowParams := secondCaseParams) : List (String × MT) :=
   bindingsWith f ((secondCaseParamTys src f.name).map fun (x, t, _) => (x, t))

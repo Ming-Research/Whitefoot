@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyLemmas
+module
+
+public import Whitefoot.ConcurrencyLemmas
 
 /-! # The reduction of completed children and restoration of the starter (#1034)
 
@@ -6,6 +8,9 @@ The raw join exists before the turn test and independently of replay.
 On a committed join, run the site on the starter's isolated stack from
 each supplied pause. Every child boundary gives one link for every cell.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -34,10 +39,10 @@ private theorem appendSolo {a b d : Machine P} {inside : Machine P → Prop}
   | refl => exact bd
   | step _ _ _ _ h _ ih => exact .step _ _ _ trivial h (ih bd)
 
-variable {T : Place → Owned → Prop} {st : Strand P} {b : MemberSite P}
+variable {T : CellDomain} {st : Strand P} {b : MemberSite P}
   {ids : List StrandId} {a u : Machine P}
 
-private theorem JoinSegments.path (segments : JoinSegments c env T m y st b ids a u) :
+theorem JoinSegments.path (segments : JoinSegments c env T m y st b ids a u) :
     StepsAlone c env.solo y (fun _ => True) a u := by
   induction segments with
   | nil => exact .refl _
@@ -47,7 +52,7 @@ private theorem JoinSegments.path (segments : JoinSegments c env T m y st b ids 
 In particular, no absent mark is filtered out of the list. -/
 theorem JoinSegments.chain (segments : JoinSegments c env T m y st b ids a u)
     (cl : CellPart) (hi : b.Uses c env cl) :
-    cl.family.CopyChain (T cl.cell) (returnedCopies m.store ids cl)
+    cl.family.CopyChain (T cl) (returnedCopies m.store ids cl)
       (a.store.get? (st.reached cl.cell)) (u.store.get? (st.reached cl.cell)) := by
   induction segments with
   | nil => rfl

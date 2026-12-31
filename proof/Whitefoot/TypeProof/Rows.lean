@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.Interface
-import Whitefoot.TypeProof.Subst
+module
+
+public import Whitefoot.TypeProof.Interface
+public import Whitefoot.TypeProof.Subst
 
 /-! # The rows of the type property table
 
 Row selection depends on the declaration and the presence of a capacity.
 The capability implications follow the paths each column reads.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

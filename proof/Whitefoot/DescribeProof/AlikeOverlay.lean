@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.AlikeContents
-import Whitefoot.StateProof.Header.Differs
+module
+
+public import Whitefoot.DescribeProof.AlikeContents
+public import Whitefoot.StateProof.Header.Differs
 
 /-!
 # An overlay of a content that differs at listed places (part L8, #2128)
@@ -9,6 +11,9 @@ laid over it, is alike with the store where the content at the end of the
 iteration is and differs from the entering one only at those places
 (`alike_taken`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -58,7 +63,7 @@ private theorem taken_node (q : Path) {N R : PlaceSet} {o y z x : Owned}
   · exact absurd h apart
   have even : rs.length = xs.length := by
     have grow : R [] → xs.length ≤ rs.length := fun r =>
-      roomy [] hp t rs xs r (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
+      roomy [] hp hp t rs xs r (.nil _) (by simp [Owned.at?]) (by simp [Owned.at?])
     rcases mix.header with ⟨_, e⟩ | ⟨_, e⟩
     · simp only [Owned.partCount] at e
       rcases room with h | ⟨r, h⟩

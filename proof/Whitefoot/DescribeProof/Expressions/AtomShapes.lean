@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.OperandTrees
+module
+
+public import Whitefoot.DescribeProof.Expressions.OperandTrees
 
 /-!
 # The trees of an atom (part L8, #2182)
@@ -9,6 +11,9 @@ forms (`atom_shape`). At the second row of a statement that moves a part an
 atom is one over the held values. It borrows a place where the atom the source
 wrote for it does (`outright_back`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -93,13 +98,11 @@ theorem fit_range {w : Tree} (fit : Fit w) (range : hasNode w.kids "range_tail" 
   | leaf _ => simp [hasNode, Tree.kids] at range
   | node q l => exact (fit.1 range).1
 
-/-- The part of a derived place up to its first range step is a run to borrow. -/
-theorem within_run {p w : Tree} (derived : Each RootTypes.Derived p) (h : runWithin? p = some w) :
+/-- The part of a derived place up to a range step is a run to borrow. -/
+theorem within_run {p w : Tree} (derived : Each RootTypes.Derived p) (h : w ∈ runsWithin p) :
     w.prod = p.prod ∧ (runBorrow? w).isSome = true := by
-  unfold runWithin? at h
-  obtain ⟨k, found, rfl⟩ := Option.map_eq_some_iff.1 h
+  obtain ⟨k, _, here, rfl⟩ := RootTypes.mem_runsWithin.1 h
   refine ⟨rfl, ?_⟩
-  obtain ⟨_, here, _⟩ := first_index found
   obtain ⟨s, hs, range⟩ := (Option.any_eq_true _ _).1 here
   have step := derived.kid (List.mem_of_getElem? hs)
   have last : (Tree.node p.prod (p.kids.take (k + 1))).kids.getLast? = some s := by
@@ -207,9 +210,9 @@ theorem atom_shape (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) 
       have hp := W.kid hb (List.mem_cons_of_mem _ List.mem_cons_self) (show "place" ∈ exprNames by decide)
       exact .inr (.inr (.inr ⟨_, _, rfl, rfl, .inr (all _ (Listed.trees_place hp rfl))⟩))
   have within : ∀ {w : Tree}, w ∈ ((ownNodes true ((s.tokens.length + 1) * 128) s).filter
-      (·.prod == "place")).filterMap runWithin? → w.prod = "place" ∧ (runBorrow? w).isSome = true := by
+      (·.prod == "place")).flatMap runsWithin → w.prod = "place" ∧ (runBorrow? w).isSome = true := by
     intro w hw
-    obtain ⟨p, hp, hw⟩ := List.mem_filterMap.1 hw
+    obtain ⟨p, hp, hw⟩ := List.mem_flatMap.1 hw
     obtain ⟨hp, is⟩ := List.mem_filter.1 hp
     have is := eq_of_beq is
     obtain ⟨same, run⟩ := within_run (W.derived p hp (by rw [is]; decide)) hw

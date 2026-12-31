@@ -1,12 +1,14 @@
-import Whitefoot.TypeProof.ArgumentItems
-import Whitefoot.TypeProof.Arguments
-import Whitefoot.TypeProof.ModuleFields
-import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.ModuleInputCompose
-import Whitefoot.TypeProof.Roots
-import Whitefoot.TypeProof.RootCycles
-import Whitefoot.TypeProof.RootArguments
-import Whitefoot.TypeProof.Generated
+module
+
+public import Whitefoot.TypeProof.ArgumentItems
+public import Whitefoot.TypeProof.Arguments
+public import Whitefoot.TypeProof.ModuleFields
+public import Whitefoot.TypeProof.ModuleResolution
+public import Whitefoot.TypeProof.ModuleInputCompose
+public import Whitefoot.TypeProof.Roots
+public import Whitefoot.TypeProof.RootCycles
+public import Whitefoot.TypeProof.RootArguments
+public import Whitefoot.TypeProof.Generated
 
 /-! # Field types of successful roots (#1321)
 
@@ -18,6 +20,9 @@ Each layout step preserves concreteness and a full request for every
 program nominal. At a field step the parent's arguments instantiate the
 written use. Its consts evaluate at that request, and the substituted
 term supplies the nested requests. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.RootFields
 
@@ -767,7 +772,7 @@ theorem option_below {inv : Inventory} {pr : Modules.Params} {l3 : L3Params} {p 
 /-- The nodes of a fixed declaration's field types: parameters, integers
 and nominal leaves of the prelude and the host with no const or function
 argument. -/
-private def fixedNode : Ty → Bool
+def fixedNode : Ty → Bool
   | .param _ | .int .. => true
   | .named (.program ..) _ _ _ => false
   | .named _ _ cs fs => cs.isEmpty && fs.isEmpty

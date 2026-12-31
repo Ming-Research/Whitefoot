@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.ExitHoldWait
-import Whitefoot.OwnProofs.SharesBound
-import Whitefoot.OwnProofs.StatementBindingsTyped
+module
+
+public import Whitefoot.OwnProofs.ExitHoldWait
+public import Whitefoot.OwnProofs.SharesBound
+public import Whitefoot.OwnProofs.StatementBindingsTyped
 
 /-!
 # The shared targets of a strand that waits
@@ -13,6 +15,9 @@ binds each of its variables to an object's whole state, whose declared type ever
 binding of the stack that names the object agrees on
 (`StatementBindings.bindersTyped_reached`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepShares
@@ -168,7 +173,7 @@ theorem _root_.Kernel.joinStepShares : JoinStepShares := by
 theorem begin_roots (d : RowDone C P Ty) {n : String} {p : RPlace Ty} {guard : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n p guard]) :
     ∀ r, (∀ y ∈ (Ev.atomicBegin n p guard).begun, r ≠ .binding d.f.act y) → d.store.root? r = d.m.store.root? r :=
-  fun _ out => RowBegins.begin_outside (d := d.toRowContext) only out (Nat.le_refl _) (final_snapshot d)
+  fun _ out => RowBegins.begin_outside (d := d.toRowContext.toInput) only out (Nat.le_refl _) (final_snapshot d)
 
 /-- The state on entry to a begin holds its statement's bindings invalid. -/
 theorem begin_unheld (reach : R.Reached m) (run : R.Running m s st f)

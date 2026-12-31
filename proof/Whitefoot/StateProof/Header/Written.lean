@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.CallWrites.Fold
-import Whitefoot.StateProof.DomainAtom
-import Whitefoot.StateProof.Header.Names
+module
+
+public import Whitefoot.StateProof.CallWrites.Fold
+public import Whitefoot.StateProof.DomainAtom
+public import Whitefoot.StateProof.Header.Names
 
 /-!
 # What a write through a reference writes is a place its changes name (STATE-5, #2128)
@@ -15,6 +17,9 @@ location, so one of them names what is written.
 - `address_named`: the part a path below a reference leads to.
 - `row_named`: the parts an entry of a call's row selects.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof
@@ -222,6 +227,22 @@ def LocSteps (σ : StateSetting) (l : HeaderLoc) (last : SPath) (projected : Boo
     TagSteps σ (projected && s1.isEmpty) t (shapeStorage l.suffix ++ last) s2 at_
   else TagSteps σ projected ty (l.storage ++ last) s at_
 
+/-- A part at or below a prefix is reached by steps of the types. -/
+theorem partsBelow_tags {projected : Bool} {w : Owned} {ty : σ.Ty} {R : SPath} {y : Path × σ.Ty}
+    (h : y ∈ partsBelow σ projected w ty R) : ∃ T, TagSteps σ projected ty (R ++ T) (tagsTo (some w) y.1) y.2 := by
+  rcases List.mem_append.1 h with h | h
+  · exact ⟨[], by rw [List.append_nil]; exact wildParts_tags _ _ _ _ y h⟩
+  · obtain ⟨u, hu, h⟩ := List.mem_flatMap.1 h
+    obtain ⟨s, _, h⟩ := List.mem_flatMap.1 h
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.1 h
+    obtain ⟨held, T, hT⟩ := valuesBelow_tags hu
+    refine ⟨T ++ [s], ?_⟩
+    show TagSteps σ projected ty (R ++ (T ++ [s])) (tagsTo (some w) (u.1 ++ z.1)) z.2
+    rw [← List.append_assoc, tagsTo_append, Option.bind_some, held]
+    refine hT.append ?_
+    rw [tags_isEmpty]
+    exact wildParts_tags _ _ _ _ z hz
+
 theorem names_steps (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w : Owned} {ty at_ : σ.Ty} {q : Path}
     (h : l.names σ projected w ty at_ q = true) :
     LocSteps σ l (if l.mode.isSome = true then [.index "*"] else []) projected ty (tagsTo (some w) q) at_ := by
@@ -246,10 +267,10 @@ theorem names_steps (laws : StateLaws σ) {l : HeaderLoc} {projected : Bool} {w 
     obtain ⟨e1, e2⟩ := Bool.and_eq_true_iff.1 e
     have e1 : y.1 ++ z.1 = q := beq_iff_eq.1 e1
     have e2 : z.2 = at_ := laws.same_ty _ _ e2
-    obtain ⟨held, T, hT⟩ := valuesBelow_tags hy
+    obtain ⟨T, hT⟩ := partsBelow_tags hy
     have own := wildParts_tags _ _ _ _ z hz
-    refine ⟨T, tagsTo (some w) y.1, tagsTo (some y.2.1) z.1, y.2.2, ?_, hT, ?_⟩
-    · rw [← e1, tagsTo_append, Option.bind_some, held]
+    refine ⟨T, tagsTo (some w) y.1, tagsTo (w.at? y.1) z.1, y.2, ?_, hT, ?_⟩
+    · rw [← e1, tagsTo_append, Option.bind_some]
     · rw [tags_isEmpty, ← e2]
       exact own
 

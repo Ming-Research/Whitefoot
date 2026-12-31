@@ -1,13 +1,15 @@
-import Whitefoot.ConcurrencyProof.SerialRows
-import Whitefoot.ConcurrencyProof.SerialCalls
-import Whitefoot.ConcurrencyProof.SerialPending
-import Whitefoot.ConcurrencyProof.SerialLaunch
-import Whitefoot.ConcurrencyProof.SerialOthers
-import Whitefoot.ConcurrencyProof.SerialBack
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.WalkChoice
+module
+
+public import Whitefoot.ConcurrencyProof.SerialRows
+public import Whitefoot.ConcurrencyProof.SerialCalls
+public import Whitefoot.ConcurrencyProof.SerialPending
+public import Whitefoot.ConcurrencyProof.SerialLaunch
+public import Whitefoot.ConcurrencyProof.SerialOthers
+public import Whitefoot.ConcurrencyProof.SerialBack
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.WalkChoice
 
 /-!
 # A serial execution gives the in-order result
@@ -20,6 +22,9 @@ overlaps nothing for (a). `Env.below env 0` is `env.inOrder`, and a finite
 execution under `env` is one under `Env.below env B` where every origin it
 reached is shorter than `B` (`Levels.Shallow`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Levels
@@ -225,9 +230,9 @@ theorem inOrder_serial_from (path : Reaches c env.inOrder m n)
 /-! ## One level -/
 
 section
-variable {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {J : Judges Q} {T : CellDomain} {L : Nat}
 
-theorem start_pair (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) :
+theorem start_pair (c : C) (env : Env) (T : CellDomain) (L : Nat) :
     LevelPair (P := P) c env T L (Machine.start c) (Machine.start c) := by
   refine ⟨.refl _, .refl _, fun ps => ⟨⟨fun _ => rfl, fun _ => rfl, fun _ => rfl, rfl, ⟨rfl, rfl⟩,
     ⟨rfl, rfl, rfl⟩, rfl⟩, [], List.nodup_nil, by simp, ?_, by simp, ?_, by simp⟩⟩
@@ -338,7 +343,7 @@ theorem descend (d : Down) (facts : ChoiceFaithful (P := P) c env J T)
   descend_from d facts path _ (start_pair c env T L)
 
 /-- What `SerialBack` gives of one pair. -/
-abbrev Back (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) : Prop :=
+abbrev Back (c : C) (env : Env) (T : CellDomain) (L : Nat) : Prop :=
   ∀ m n : Machine P, LevelPair c env T L m n →
     (∀ (s : StepSource) (m' : Machine P), ¬ AfterIncomplete m (m.originOf s.concerns) →
       stepAt c (env.below L) m s = some m' →

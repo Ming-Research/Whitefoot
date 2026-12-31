@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.ObjectRoots
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.ObjectRoots
+public import Whitefoot.OwnProofs.Overlap
 
 /-! # The ordinary inputs of a later child (#1161)
 
@@ -20,6 +22,9 @@ sibling's activation, it is clear of the targets, and it is outside the
 footprint of the sibling's varied return, which has the trace and activations
 of the sibling's return from the actual launch (`JoinContribution`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -86,7 +91,7 @@ theorem ownBinding (x : StrandId) (j : Nat) (name : String) :
 
 section
 variable {C Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {m n start after next : Machine P}
+  {den : Denotes Q} {T : CellDomain} {m n start after next : Machine P}
   {y : StrandId} {k : MemberKey} {st t : Strand P} {b : MemberSite P} {ids : List StrandId}
 
 /-- Every cut of the replay is reached from the isolated launch by steps of

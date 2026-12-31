@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.HandleEnds
-import Whitefoot.ConcurrencyProof.MemberRepeat
+module
+
+public import Whitefoot.ConcurrencyProof.HandleEnds
+public import Whitefoot.ConcurrencyProof.MemberRepeat
 
 /-!
 # A member's step and a step outside it from one machine (#1958)
@@ -19,6 +21,9 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace MemberTogether
 
@@ -26,7 +31,7 @@ open Lineage HeldLive StrandTrace StrandOrder MemberBeside MemberObjects MemberS
 open MemberHolders MemberOutside MemberSharedHandles MemberRepeat HandleEnds
 open MemberRowPairs (Makes)
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {R : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {R : CellDomain}
   {m n u m₁ m₂ : Machine P} {src src' : StepSource} {w v z : StrandId} {k : MemberKey}
   {o i : ObjId} {e e' : Event} {a a' : Access} {b b' : Bool} {p q : Place}
 
@@ -133,7 +138,7 @@ theorem accessHere (reach : Reaches c env (Machine.start c) m) (step : stepAt c 
 
 /-- A step of a strand under member `z` and one of a strand outside it, both
 from `m`, and neither a cleanup of a frozen or one-word object. -/
-structure Together (c : C) (env : Env) (J : Judges Q) (R : Place → Owned → Prop) (m : Machine P) (z : StrandId)
+structure Together (c : C) (env : Env) (J : Judges Q) (R : CellDomain) (m : Machine P) (z : StrandId)
     (k : MemberKey) (src src' : StepSource) (m₁ m₂ : Machine P) : Prop where
   law : Law (P := P) c env.unordered J R
   beside : Beside c env.unordered m z k src.concerns src'.concerns

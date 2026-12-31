@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.CalleeEnds.Statements
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Statements
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # Following an exit value through transfers (part L8, #2189)
@@ -8,6 +10,9 @@ The point that finishes a row takes a single input or joins several.
 The valuation selects a particular live input. On an edge with a call
 the result has already been delivered by the time its continuation runs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 
@@ -128,7 +133,7 @@ theorem edge_state {R : Reader} {src : SourceProgram} (accepts : R.Accepts src)
     (mem : e ∈ (Formed.fnPoints f).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) f))
     {s : State (R.setting src)} (state : stateAt (R.symbolic src) (R.derives src) (SPt.of e.src) = some s) :
     RootTypes.At (Want (R.params src) (R.stateParams src) (R.source src) f)
-      (Reached (R.params src) (R.stateParams src) (R.source src) f) e.src.pos e.src.phase s := by
+      (RootTypes.Reached (R.params src) (R.stateParams src) (R.source src) f) e.src.pos e.src.phase s := by
   obtain ⟨_, fn, caller, _⟩ := Formed.edge_at _ _ _ _ mem
   obtain ⟨settled, sig, entry, counts, P, _⟩ := part_placed R src accepts reads laws hf
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf

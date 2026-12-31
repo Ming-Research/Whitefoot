@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsJudged
-import Whitefoot.DescribeProof.Since
-import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.ExitHoldBase
-import Whitefoot.OwnProofs.ExitQueue
-import Whitefoot.OwnProofs.RowKeySets
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsJudged
+public import Whitefoot.DescribeProof.Since
+public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.ExitHoldBase
+public import Whitefoot.OwnProofs.ExitQueue
+public import Whitefoot.OwnProofs.RowKeySets
 
 /-!
 # A read judged where a row ends scopes (part L8, #2028)
@@ -27,6 +29,9 @@ None of them touches what the relation reads (`stands_left`).
   (`boundary_tracks`), and the roots of those are live
   (`LiveTargets.TargetsLive`, `LiveSelectors.SelectorsLive`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.RootsLive
@@ -125,7 +130,7 @@ theorem boundary_tracks (d : RowDone C P Ty) {pre : List (Ev Ty)} {prior : List 
     exact .inl ⟨w.loc, chosen.member,
       RootOK.local (located_root outside (good.holders.paths h mem w.loc chosen.member).known chosen.selection sel)⟩
   · obtain ⟨G, shared⟩ := d.shared
-    rcases RowKeySets.boundaries_keyed d.toRowContext shared noBegin pre d.store prior cut h mem valid held root q hq with
+    rcases RowKeySets.boundaries_keyed d.toRowContext.toInput shared noBegin pre d.store prior cut h mem valid held root q hq with
       entry | ⟨k, hk, _, v, _, reads⟩
     · have out := (shared.2.2 q entry).1
       simp [outsideAct, eq] at out
@@ -251,7 +256,7 @@ theorem stands_left (d : RowDone C P Ty) {gone : List String} {rel : List (Place
     · rw [← all]
       exact d.finalBoundary
   have noBegin := exit_begins_none d ctl
-  have holes : boundaryHoles d.toRowContext pre = [] := by
+  have holes : boundaryHoles d.toRowContext.toInput pre = [] := by
     unfold boundaryHoles
     rw [ctl]
     simp [Control.pendingDest]

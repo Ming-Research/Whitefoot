@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.ArgumentChildren
-import Whitefoot.TypeProof.ArgumentRoots
+module
+
+public import Whitefoot.TypeProof.ArgumentChildren
+public import Whitefoot.TypeProof.ArgumentRoots
 
 /-! # TYPE-8 inside function signatures
 
 A header type and a nested signature's type are judged by one function
 (`headerType8Faults`), so neither has a form without a placement among its
 arguments where the declaration reports nothing. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 

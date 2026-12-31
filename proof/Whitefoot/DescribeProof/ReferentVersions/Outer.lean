@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ReferentVersions.Calls
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Calls
 
 /-!
 # Select the outer typed cuts of one parameter (#2199)
@@ -7,6 +9,9 @@ Writes can repeat and can name both a window and a part of it. Keep
 only outermost prefixes among the usable cuts. A projection contributes
 one possible cut per original index, even for a shorter subrange.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -54,7 +59,7 @@ def TypedCut (σ : StateSetting) (row : List RowEntry) (d : FormalReads)
   (d.mode.isSome = false → w.unmapped q = true ∧
     ∃ y, (captureContents s h).bind (·.at? q) = some y ∧ FitsPart σ ty w q y)
 
-private theorem FitsPart.present {y : Owned} (fit : FitsPart σ ty w q y) :
+theorem FitsPart.present {y : Owned} (fit : FitsPart σ ty w q y) :
     ∃ old, w.at? q = some old := by
   cases q with
   | nil => exact ⟨w, by simp [Owned.at?]⟩
@@ -62,12 +67,12 @@ private theorem FitsPart.present {y : Owned} (fit : FitsPart σ ty w q y) :
     obtain ⟨_, _, full, _⟩ := fit
     exact Option.isSome_iff_exists.mp full
 
-private def candidates (row : List RowEntry) : Held → List Path
+def candidates (row : List RowEntry) : Held → List Path
   | .ref .. => row.map (fun e => e.path.below)
   | .range _ es _ => (List.range es.length).map (fun i => [i])
   | .owned _ => []
 
-private theorem TypedCut.listed (cut : TypedCut σ row d ty h w s q) : q ∈ candidates row h := by
+theorem TypedCut.listed (cut : TypedCut σ row d ty h w s q) : q ∈ candidates row h := by
   obtain ⟨e, mem, _, _, z, path⟩ := cut.1
   cases h with
   | owned => exact False.elim path

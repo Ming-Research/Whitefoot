@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.ReplayTurn
-import Whitefoot.ConcurrencyProof.ReplayMatch
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayTurn
+public import Whitefoot.ConcurrencyProof.ReplayMatch
 
 /-! # The starter's row beside the child's (#1615)
 
@@ -15,6 +17,9 @@ and its last return by `ReplayTurn.lastReturned`.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayAccess

@@ -1,16 +1,18 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.JoinInputs
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.JoinSiblingsApart
-import Whitefoot.ConcurrencyProof.JoinStart
-import Whitefoot.ConcurrencyProof.MemberLineage
-import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
-import Whitefoot.ConcurrencyProof.MemberOrdinaryPath
-import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.ConcurrencyProof.MemberPlaces
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.JoinInputs
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+public import Whitefoot.ConcurrencyProof.JoinStart
+public import Whitefoot.ConcurrencyProof.MemberLineage
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryPath
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.ConcurrencyProof.MemberPlaces
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.OwnProofs.Overlap
 
 /-! # A later child's ordinary inputs at the launch (#1597)
 
@@ -37,12 +39,15 @@ holds its root and they agree there (`JoinInputs.createdAgrees`, from
 `ObjectRoots.lean`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 namespace JoinLaunchInputs
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {m n start after : Machine P} {y : StrandId}
+  {den : Denotes Q} {T : CellDomain} {m n start after : Machine P} {y : StrandId}
   {k : MemberKey} {st : Strand P} {b : MemberSite P} {ids : List StrandId}
 
 /-- A strand that owns storage owns it for every strand it extends. -/

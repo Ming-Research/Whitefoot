@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.VariedStore
-import Whitefoot.ConcurrencyProof.StorePut
+module
+
+public import Whitefoot.ConcurrencyProof.VariedStore
+public import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # Positions that agree while cells and temporaries vary
 
@@ -7,6 +9,9 @@ In order the varying position can be a proper part of a root. In isolation
 the whole copy root is private, including the shape and defaults of its sparse
 entries. Only the payload reads and writes use the individual copy positions.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Varied
@@ -81,7 +86,7 @@ theorem Outside.select {P : Type} {r : StrandReach} {xs : List (Place × Held)}
 
 end Varied
 
-theorem MemberSite.CopyStarts.put {P : Type} {b : MemberSite P} {T : Place → Owned → Prop}
+theorem MemberSite.CopyStarts.put {P : Type} {b : MemberSite P} {T : CellDomain}
     {y : StrandId} {s : Store} (start : b.CopyStarts T y s) {x : CellPart} (part : x.In b.cells)
     (w : Owned) : ∃ t, s.put (x.copy (y, 0)) (some (.owned w)) = some t := by
   rcases (start.2 x part).2.2 with whole | ⟨exists_, payload⟩

@@ -1,8 +1,13 @@
-import Whitefoot.CalleeSteps
-import Whitefoot.ConcurrencyProof.StepKeeps
-import Whitefoot.SafetyProof.SourceBirth
+module
+
+public import Whitefoot.CalleeSteps
+public import Whitefoot.ConcurrencyProof.StepKeeps
+public import Whitefoot.SafetyProof.SourceBirth
 
 /-! # The starter's visible activations before a member launch -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialMemberOwed
-import Whitefoot.ConcurrencyProof.SerialOutside
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberOwed
+public import Whitefoot.ConcurrencyProof.SerialOutside
 
 /-!
 # The two runs beside a step of the running member
@@ -17,6 +19,9 @@ that completed hold what they held (`alike`), and the site stays open
 (`open_after`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel.SerialMemberRuns
 
 open SerialSites SerialMember SerialMemberStart SerialMemberPlaces SerialMemberTwin SerialMemberOwed
@@ -30,7 +35,7 @@ structure Keeps (s t : Store) : Prop where
 
 section cleanup
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {n u u' a a' v : Machine P} {b : MemberSite P} {z : StrandId} {k : MemberKey}
+  {T : CellDomain} {n u u' a a' v : Machine P} {b : MemberSite P} {z : StrandId} {k : MemberKey}
   {copies : Store}
 
 theorem cleanup_keeps (step : stepBy c env u z = some u') (owes : u.OwesCleanup z)
@@ -94,7 +99,7 @@ theorem cleaned_along (mf : MemberFacts c env J V den T n) (live : n.ended = non
 end cleanup
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {n n' : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x x' st : Strand P} {later : List (Strand P)}
   {k : MemberKey} {a₁ v₁ a v : Machine P}
 

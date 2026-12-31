@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ReferenceKinds
-import Whitefoot.OwnProofs.ReferenceNames
-import Whitefoot.OwnProofs.WritableStates
-import Whitefoot.OwnProofs.WholeRuns
+module
+
+public import Whitefoot.OwnProofs.ReferenceKinds
+public import Whitefoot.OwnProofs.ReferenceNames
+public import Whitefoot.OwnProofs.WritableStates
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Which reference variables hold a run, through a run of the program (#1925)
@@ -16,6 +18,9 @@ of a run, by the induction of `FrameSteps.lean` (`referenceTracking`), and
 read at the boundary before an event through the row that stands for the cut
 there (`CutRow.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReferenceKinds
@@ -383,13 +388,13 @@ def referenceTracking (R : SeqRun C P Ty) (runs : Nat → String → Option Bool
     case atomicBegin => exact ⟨to edge.1, kept⟩
     case atomicEnd => exact to edge.1
     all_goals exact edge.elim
-  call reach run stack res input reachN hN _ _ :=
-    call_recorded named formed (uncounted reach) run res (.inl ⟨_, rfl⟩)
+  call reach run stack res input reachN hN _ _ := by
+    exact call_recorded named formed (uncounted reach) run res (.inl ⟨_, rfl⟩)
       (fun _ _ _ point body => row_held named formed reach.2.1.2 (uncounted reach) run stack res
         (fun fn j b point body => (input fn j b point body).held (recordedAt (uncounted reach))) point body)
       (uncounted reachN) hN
-  tail reach run stack res input reachN hN _ _ :=
-    call_recorded named formed (uncounted reach) run res (.inr ⟨_, rfl⟩)
+  tail reach run stack res input reachN hN _ _ := by
+    exact call_recorded named formed (uncounted reach) run res (.inr ⟨_, rfl⟩)
       (fun _ _ _ point body => row_held named formed reach.2.1.2 (uncounted reach) run stack res
         (fun fn j b point body => (input fn j b point body).held (recordedAt (uncounted reach))) point body)
       (uncounted reachN) hN
@@ -519,7 +524,7 @@ theorem referencesKinded {C P Ty : Type} [Code C P] [PointReading P] [DecidableE
     let d : RowPart C P Ty := RowPart.ofPrefix reach (Realized.run_attempts free attempts)
       (Realized.run_running.mpr run) point body atNode (Realized.stateAt_of body ins) path
     obtain ⟨h⟩ := standing_at (d := d) (e := e) split ⟨⟨e :: post, split.symm⟩, count⟩
-    have last : EndShaped h.row := by
+    have last : EndShaped h.row.toInput := by
       refine .inl ⟨by simp [boundaryHoles, Control.pendingDest], ?_⟩
       change pre.length < node.evs.length
       rw [split, List.length_append, List.length_cons]

@@ -1,9 +1,15 @@
-import Whitefoot.ConcurrencyProof.SourceJoins
-import Whitefoot.CallProof.SavedFailure
-import Whitefoot.ConcurrencyProof.SerialChildren
-import Whitefoot.OwnProofs.RowPart
-import Whitefoot.ReadBodies.Releases
-import Whitefoot.SourceCopies
+module
+
+import all Init.Data.Repr
+public import Whitefoot.ConcurrencyProof.SourceJoins
+public import Whitefoot.CallProof.SavedFailure
+public import Whitefoot.ConcurrencyProof.SerialChildren
+public import Whitefoot.OwnProofs.RowPart
+public import Whitefoot.ReadBodies.Releases
+public import Whitefoot.SourceCopies
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 
@@ -409,7 +415,7 @@ determines the interval through waiting and completion, up to the next
 ordinary row. References at join entry miss the reached binding. -/
 theorem startedSavedFailureWait {Q : Type}
     {c : Started SiteCode} {env : Env} {m n last : Machine SourcePt}
-    {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+    {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
     {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt} {fn : SourceFn} {pi : PosInfo}
     {v : Owned} {sources : List StepSource}
     (facts : MemberFacts c env J V den T m)
@@ -763,7 +769,7 @@ def FailureTake (c : Started SiteCode) (env : Env) (u w : Machine SourcePt)
     (∃ store evs, execRow y.reach (Code.rowAt c g.point g.act) u.store [] = .ok store evs (.ret [v])) ∧
     CallerReceives st f v w
 
-private theorem FailureTake.original {c : Started SiteCode} {env : Env} {u w : Machine SourcePt}
+theorem FailureTake.original {c : Started SiteCode} {env : Env} {u w : Machine SourcePt}
     {s : StrandId} {host st : Strand SourcePt} {g f : Frame SourcePt} {v : Owned}
     (take : FailureTake c env u w s host g v)
     (tail : host.frames.tail = st.frames.tail) (fromHost : host.redirect = []) (fromSave : st.redirect = [])
@@ -886,7 +892,7 @@ theorem startedSavedFailureExecution {Ty Q : Type} [DecidableEq Ty]
     {env : Env} {m saved last : Machine SourcePt} {s : StrandId} {st : Strand SourcePt} {f : Frame SourcePt}
     {fn : SourceFn} {pi : PosInfo} {v : Owned} {mid out : Store} {events added : List RowEvent}
     {a : Access} {sources : List StepSource}
-    {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+    {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
     (facts : ∀ u, Reaches c env (Machine.start c) u → MemberFacts c env J V den T u)
     (keptRows : (siteOwing c.code.base.source).Kept c c.code.Good) (settle : RowsSettle c c.code.Good)
     (rows : ∀ u, Reaches c env (Machine.start c) u → RowsStayLocalIn c env u)

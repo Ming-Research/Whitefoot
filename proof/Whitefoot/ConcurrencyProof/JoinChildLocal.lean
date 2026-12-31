@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.JoinWrites
-import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.JoinWrites
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
 
 /-! # The locality of the references of a child's isolated run (#1596)
 
@@ -19,13 +21,16 @@ the child is a context of that machine, and the child's own storage is on
 the child's side of every one of its contexts.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace ChildLocal
 
 open Ordinary
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop}
+  {den : Denotes Q} {T : CellDomain}
 
 /-! ## The machine without the child's strands -/
 

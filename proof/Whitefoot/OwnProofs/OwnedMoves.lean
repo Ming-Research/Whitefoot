@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ExitRowKept
-import Whitefoot.OwnProofs.RowEditShares
-import Whitefoot.OwnProofs.RowSelection
-import Whitefoot.OwnProofs.RowShares
+module
+
+public import Whitefoot.OwnProofs.ExitRowKept
+public import Whitefoot.OwnProofs.RowEditShares
+public import Whitefoot.OwnProofs.RowSelection
+public import Whitefoot.OwnProofs.RowShares
 
 /-!
 # A binding a row moves owns its value (#2162)
@@ -14,6 +16,9 @@ types (`RowRoots.placed_root`), and a binding of the running activation it
 consumes is one the body declares as an owner (`moved_own`). A reference
 variable is never moved.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OwnedMoves
@@ -124,7 +129,7 @@ theorem moved_own (d : RowDone C P Ty) {a : Access} (mem : a ∈ RowEvent.access
   rw [at_] at typed
   apply Classical.byContradiction
   intro none_
-  exact typed (RowEditAccess.rootTy_none d.toRowContext x.before fun t decl => none_ ⟨t, decl⟩)
+  exact typed (RowEditAccess.rootTy_none d.toRowContext.toInput x.before fun t decl => none_ ⟨t, decl⟩)
 
 end OwnedMoves
 end Kernel

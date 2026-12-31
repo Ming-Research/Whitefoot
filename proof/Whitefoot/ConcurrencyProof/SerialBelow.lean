@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialOutside
-import Whitefoot.ConcurrencyProof.MemberPending
+module
+
+public import Whitefoot.ConcurrencyProof.SerialOutside
+public import Whitefoot.ConcurrencyProof.MemberPending
 
 /-!
 # The strands of two adjacent levels
@@ -18,6 +20,9 @@ completed (`Between.first`), since a starter waits for its members in the order
 it started them. It gives `serialTurnKept`, and `outsideKeepsBelow` follows
 from `Covers.kept` at the starter's strand of `m`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialSites
 
@@ -94,7 +99,7 @@ theorem first_drop {α : Type} {p : α → Bool} {a : α} {t : List α} :
 end records
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {a m n u : Machine P} {o : LevelSite P} {os : List (LevelSite P)} {L : Nat} {st x y parent : Strand P}
   {s z : StrandId} {k : MemberKey} {ids : List StrandId} {cells : List Cell} {next : P}
 
@@ -204,7 +209,7 @@ theorem Stands.late (h : Stands u n) : AfterIncomplete u s ↔ AfterIncomplete n
 
 /-- `m` is `n` with the open sites `os` put back, and `u` has the strands of `n`
 and has not ended. -/
-structure Between (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat) (m n u : Machine P)
+structure Between (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat) (m n u : Machine P)
     (os : List (LevelSite P)) : Prop where
   all : Everywhere (P := P) c (env.below (L + 1)) J T
   path : SerialReaches c (env.below (L + 1)) (Machine.start c) u

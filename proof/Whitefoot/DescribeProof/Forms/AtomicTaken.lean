@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.LaterUses
-import Whitefoot.DescribeProof.Forms.AtomicFacts
-import Whitefoot.DescribeProof.Forms.AtomicParameters
-import Whitefoot.DescribeProof.Forms.AtomicStore
-import Whitefoot.DescribeProof.Forms.MovedRead
+module
+
+public import Whitefoot.DescribeProof.Expressions.LaterUses
+public import Whitefoot.DescribeProof.Forms.AtomicFacts
+public import Whitefoot.DescribeProof.Forms.AtomicParameters
+public import Whitefoot.DescribeProof.Forms.AtomicStore
+public import Whitefoot.DescribeProof.Forms.MovedRead
 
 /-!
 # The acts that open an atomic block are taken (part L8, #2123)
@@ -15,6 +17,9 @@ to give. The entry changes no root of the store, so the state's root can be one
 that another name of the statement already has. A parameter's referent is not
 there, which acts keep (`referents_along`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 
@@ -136,7 +141,8 @@ theorem opened_formed (laws : StateLaws σ) (well : t.WellFormed = true) (shape 
     form_taken (a := a) (v := v.supply batch) laws well formed (p := p)
       (by rw [placeUnder_supply fresh]; exact whole_place covers shape.own (by rw [version]; rfl) place)
       (by unfold formalValid; rw [shape.own]; rfl) (by unfold leadsAlike; rw [shape.own]; rfl)
-      (by rw [evalAll_supply v t batch fresh]; exact fun _ _ => ⟨w, value⟩) counted_nil
+      (by rw [evalAll_supply v t batch fresh]; exact fun _ _ => ⟨w, value⟩)
+      (by unfold tagsAlike; rw [shape.own]; rfl) counted_nil
   refine ⟨⟨[(name, some (.ref p []))], own_fresh new _,
       (given_ [(name, some (.ref p []))] (own_fresh new _)).1.2 ?_⟩,
     fun batch fresh taken => ?_⟩

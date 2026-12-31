@@ -1,15 +1,20 @@
-import Whitefoot.ThirdCase
-import Whitefoot.StateReading
-import Whitefoot.RelRead
-import Whitefoot.FirstCaseState
-import Whitefoot.ChapterSetting
-import Whitefoot.Prelude.LinkedSource
-import Whitefoot.StateJudgments
-import Whitefoot.TypeProof.Storage
+module
+
+public import Whitefoot.ThirdCase
+public import Whitefoot.StateReading
+public import Whitefoot.RelRead
+public import Whitefoot.FirstCaseState
+public import Whitefoot.ChapterSetting
+public import Whitefoot.Prelude.LinkedSource
+public import Whitefoot.StateJudgments
+public import Whitefoot.TypeProof.Storage
 
 /-! The heap case uses the same applications for the linked definitions,
 the symbolic declarations and the window effects. The inputs to resolution
 are explicit here, so that the source and its controls use the same reading. -/
+
+@[expose] public section
+
 
 namespace Kernel.HeapCase
 open Prelude
@@ -73,13 +78,12 @@ def link (src : Source) (inputs : Inputs) (releaseRun := true) : Option Linked :
   let names := calls src
   let prm := params releaseRun
   let code ← LinkedCode.ofSource inv inputs prm src posInfo apps names
-  return { src, code, prm := linkedParams prm cells apps (code.definitions.map (·.fn)) names }
+  return { src := code.withDeclarations src names, code,
+           prm := linkedParams prm cells apps (code.definitions.map (·.fn)) names }
 
 def rows (keep : Cat → Bool) (name : String) : List (String × RowRegion) :=
   match spec? name with
-  | some app =>
-    let row := (app.fn.boundary.row.filter fun e => keep e.cat).map fun e => { e with cat := .writes }
-    (({ app with fn := { app.fn with boundary := { app.fn.boundary with row } } } : Specialization).writes).getD []
+  | some app => (regionsOf app.fn.boundary.row keep).getD []
   | none => []
 
 def input : ChapterInput where

@@ -1,8 +1,10 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.Renaming
-import Whitefoot.Statements
-import Whitefoot.Concurrency
-import Whitefoot.Rows
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.Renaming
+public import Whitefoot.Statements
+public import Whitefoot.Concurrency
+public import Whitefoot.Rows
 
 /-!
 # The statements of part L6
@@ -12,6 +14,9 @@ rather than a definition, each written as a closed `Prop`. A statement
 about executions takes `RealizesCalls` and the premises other parts owe
 (`Realize.lean`), each by its name, and holds for every input.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -599,7 +604,7 @@ def PureLicenceSound : Prop :=
   ∀ (T K C P : Type) [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P]
     (prog : Prog T K) (c c' : C) (r : Realization T P) (env : Env) (fn : String) (i j : Nat)
     (site : CallSite) (d d' : Nat) (f : Fn T K) (b : BodyView T) (callee : Boundary T K)
-    (V : Place → Owned → Prop),
+    (V : CellDomain),
     Accepted prog r.states → RealizesCalls c env prog r → ControlCellsStructural c prog r →
     MembersRealized c prog r → SuppliedCodeConfined c prog r → RowCoverHyp c env prog r → RowsFollowRenaming c →
     SafeRuns c env → CellsAccumulate c V →

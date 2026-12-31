@@ -1,4 +1,6 @@
-import Whitefoot.ChapterSettingProof.Parts
+module
+
+public import Whitefoot.ChapterSettingProof.Parts
 
 /-!
 # The laws of the chapters' setting on slots and words
@@ -9,6 +11,9 @@ under the part that holds the slots and a word of the layout is another part
 lookup finds is a function of the words `lookupPaths` lists, the number of
 parts and the type (`slot_eq`, `rowSlots_eq`, `measureNat_eq`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -994,6 +999,24 @@ theorem projection_slots (ty el : MT) (h : I.chapterSetting.element ty = some el
   · show some (I.chapterSetting.toRelSetting.slotPath (.owned (.run false e)) z.toNat) = _
     rw [slotPath_run rfl]
   · rfl
+
+/-- An offset below the number of elements of a run, contiguous or over pages,
+selects the element of that number (`EntrySig.ListsRuns`). -/
+theorem listed_slot (paged : Bool) (e : Ty) (element : (I.element (.owned (.run paged e))).isSome = true)
+    (V : Owned) (z : Int) (lo : 0 ≤ z) (hi : z.toNat < V.partCount) :
+    (I.chapterSetting.slot (.owned (.run paged e)) V z).map
+      (I.chapterSetting.toRelSetting.slotPath (.owned (.run paged e))) = some [z.toNat] := by
+  obtain ⟨el, elem⟩ := Option.isSome_iff_exists.mp element
+  have len : I.measureNat (.owned (.run paged e)) "len" V = some V.partCount := by cases paged <;> rfl
+  have whole : I.cells.segmented (.run paged e) = false := by cases paged <;> rfl
+  have found : I.slot (.owned (.run paged e)) V z = some z.toNat := by
+    simp only [slot, elem, whole, len, run_reads]
+    simp [lo]
+    omega
+  show (I.slot (.owned (.run paged e)) V z).map _ = _
+  rw [found]
+  show some (I.chapterSetting.toRelSetting.slotPath (.owned (.run paged e)) z.toNat) = _
+  rw [slotPath_run rfl]
 
 end ChapterInput
 end Kernel

@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.SerialMemberEffect
-import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
-import Whitefoot.ConcurrencyProof.SerialAbove
-import Whitefoot.ConcurrencyProof.SerialOthers
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberEffect
+public import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
+public import Whitefoot.ConcurrencyProof.SerialAbove
+public import Whitefoot.ConcurrencyProof.SerialOthers
 
 /-!
 # A whole step of a strand, matched a level down
@@ -15,11 +17,14 @@ leaves the member not completed and is given as `MemberLevelRebuilt` takes it.
 step to after it.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.SerialMemberClose
 
 open SerialSites SerialMember SerialMemberStart
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n n' m₁ n₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x x' y y' : Strand P}
   {later : List (Strand P)} {e : List Effect}
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.Entries
-import Whitefoot.DescribeProof.Expressions.StaysFound
+module
+
+public import Whitefoot.DescribeProof.Expressions.Entries
+public import Whitefoot.DescribeProof.Expressions.StaysFound
 
 /-!
 # References formed at a place a walk has found (part L8, #2181)
@@ -21,6 +23,9 @@ Each also says the key sets the reference carries, and that the act is taken exa
 where they are those [REF-2] gives: those its root's paths are selected through
 (`rootKeys`), or those of the reference it is formed through.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -216,7 +221,8 @@ theorem form_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     (place : placeUnder σ st v root path = some p) (valid : formalValid st a root = true)
     (alike : leadsAlike σ st v a root path = true)
     (whole : path = [] → st.projectionOf root = none →
-      ∃ V, (st.rootVer root).bind (contentValue (evalAll σ v st)) = some V) (counted : PathCounted σ st v path) :
+      ∃ V, (st.rootVer root).bind (contentValue (evalAll σ v st)) = some V)
+    (tags : tagsAlike σ st v a root (some (.ref p [])) = true) (counted : PathCounted σ st v path) :
     (ActTaken σ st v a a (.form name root path ty none) ↔
         keysHeld (st.projectionOf root) (evalAll σ v st) (v.own name) = rootKeys st a root) ∧
       contentIn (evalAll σ v (st.perform (.form name root path ty none)))
@@ -259,7 +265,8 @@ theorem form_taken (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
     have extent : extentAt σ st v a root path ty none = true := by
       simp [extentAt, alike, place]
     refine ⟨⟨fun taken => ?_, fun same => ⟨rfl, nodes, valid, extent, rfl,
-      (congrArg (Option.map Held.selectors) direct).trans (congrArg some same), counted⟩⟩, content, isVal⟩
+      (congrArg (Option.map Held.selectors) direct).trans (congrArg some same), by rw [place]; exact tags, counted⟩⟩,
+      content, isVal⟩
     obtain ⟨_, _, _, _, _, keyed, _⟩ := taken
     rw [direct] at keyed
     exact Option.some.inj keyed
@@ -321,6 +328,7 @@ private theorem part_given_taken (laws : StateLaws σ) {st : State σ} (well : s
     (given_ : u.given σ v (evalAll σ v st) st.tyOf name =
       some (.ref p out))
     {keys : List Place} (held : (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some keys)
+    (tags : throughPlace σ st v a.store ref t path = some p → tagsAlike σ st v a t.root (some (.ref p [])) = true)
     (counted : PathCounted σ st v path) :
     (ActTaken σ st v a a (.refPart name ref path ty) ↔
         out = keys) ∧
@@ -360,7 +368,8 @@ private theorem part_given_taken (laws : StateLaws σ) {st : State σ} (well : s
         obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 made
         cases x.capture <;> rfl)
   refine ⟨⟨fun taken => ?_, fun same => ⟨rfl, nodes, valid, t, p, one, place,
-    (congrArg (Option.map Held.selectors) direct).trans ((congrArg some same).trans held.symm), counted⟩⟩, content, isVal⟩
+    (congrArg (Option.map Held.selectors) direct).trans ((congrArg some same).trans held.symm), tags, counted⟩⟩, content,
+    isVal⟩
   obtain ⟨_, _, _, _, _, _, _, keyed, _⟩ := taken
   rw [direct, held] at keyed
   exact Option.some.inj keyed
@@ -386,18 +395,20 @@ private theorem number_given {st : State σ} {v : SValuation} {u : RefTarget} {p
     simp only [(leads r address).1, number_keys number, EntriesWord.held]
   · exact congrArg (Option.map EntriesWord.held) number
 
-/-- A reference to the length of selected entries, formed below the selection or below
-another reference to its length, refers to the map's number and has the key sets of the
-selection, though two selections have the same length. -/
-theorem number_form (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
+/-- Formation only needs the selected source and physical lookup.
+The join record used to read through a temporary is independent. -/
+theorem number_form_at (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
     {v : SValuation} {name ref ver : String} {path : SPath} {ty : σ.Ty} {t : RefTarget} {w : EntriesWord}
-    (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true) (found : NumberFound st a v ref path t ver w)
+    (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true)
+    (one : (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)) = [t])
+    (valid : referenceValid st a v ref = true) (other : t.capture ≠ .plain)
+    (recorded : t.capture.isRun = false → t.capture.isSaved = false → t.projection = st.projectionOf t.root)
+    (n : NumberAt st v a.store ref t path ver w)
     (counted : PathCounted σ st v path) :
     ActTaken σ st v a a (.refPart name ref path ty) ∧
       contentIn (evalAll σ v (st.perform (.refPart name ref path ty)))
         ((st.perform (.refPart name ref path ty)).canon name) = some w.held ∧
       (st.perform (.refPart name ref path ty)).isVal ((st.perform (.refPart name ref path ty)).canon name) = true := by
-  obtain ⟨one, valid, _, other, recorded, n⟩ := found
   obtain ⟨mem, chosen⟩ := List.mem_filter.1 (one.symm ▸ List.mem_singleton.2 rfl :
     t ∈ (st.targetsOf st.nodes.length ref).filter (RefTarget.selected v (evalAll σ v st)))
   obtain ⟨h, _, held, _, _, keys⟩ := n.physical
@@ -425,8 +436,22 @@ theorem number_form (laws : StateLaws σ) {st : State σ} (well : st.WellFormed 
       · simp only [capture, Capture.source, Capture.below, List.nil_append, State.rangeSource, n.canonical]
           at leads number
         exact number_given (parent := st.canon ref) rfl leads number name
-  obtain ⟨taken, content, isVal⟩ := part_given_taken laws well formed one (n.place chosen) valid made given_ carried counted
+  obtain ⟨taken, content, isVal⟩ := part_given_taken laws well formed one (n.place chosen) valid made given_ carried
+    (fun leads => nomatch n.immutable.symm.trans leads) counted
   exact ⟨taken.2 rfl, content, isVal⟩
+
+/-- A reference to the length of selected entries, formed below the selection or below
+another reference to its length, refers to the map's number and has the key sets of the
+selection, though two selections have the same length. -/
+theorem number_form (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) {a : ArrivalAt σ}
+    {v : SValuation} {name ref ver : String} {path : SPath} {ty : σ.Ty} {t : RefTarget} {w : EntriesWord}
+    (formed : (Act.refPart name ref path ty : Act σ).formedIn st = true) (found : NumberFound st a v ref path t ver w)
+    (counted : PathCounted σ st v path) :
+    ActTaken σ st v a a (.refPart name ref path ty) ∧
+      contentIn (evalAll σ v (st.perform (.refPart name ref path ty)))
+        ((st.perform (.refPart name ref path ty)).canon name) = some w.held ∧
+      (st.perform (.refPart name ref path ty)).isVal ((st.perform (.refPart name ref path ty)).canon name) = true := by
+  exact number_form_at laws well formed found.one found.valid found.other found.recorded found.number counted
 
 /-- A reference formed below what another refers to, whose one target leads to a place,
 names the place, and the act is taken exactly where the reference carries the other's
@@ -440,6 +465,7 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
     (operands : ∀ y ∈ t.operands, st.has y = true)
     (whole : t.path ++ path = [] → st.projectionOf t.root = none →
       ∃ V, (st.rootVer t.root).bind (contentValue (evalAll σ v st)) = some V)
+    (tags : tagsAlike σ st v a t.root (some (.ref p [])) = true)
     {keys : List Place} (held : (contentIn (evalAll σ v st) (st.canon ref)).map Held.selectors = some keys)
     (counted : PathCounted σ st v path) :
     (ActTaken σ st v a a (.refPart name ref path ty) ↔
@@ -546,7 +572,7 @@ theorem refPart_taken (laws : StateLaws σ) {st : State σ} (well : st.WellForme
         exact (fallback _ (by rw [capture]; simp) (by rw [capture]; rfl) (by rw [capture]; rfl)).trans
           (congrArg (fun ks => some (Held.ref p ks)) (by
             simp only [partKeys, capture, Capture.source]))⟩
-  exact part_given_taken laws well formed one (throughReadPlace_of place) valid made given_ held counted
+  exact part_given_taken laws well formed one (throughReadPlace_of place) valid made given_ held (fun _ => tags) counted
 
 end FormsProof
 

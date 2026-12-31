@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.ChildQueue
+module
+
+public import Whitefoot.ConcurrencyProof.ChildQueue
 
 /-! # The accesses of a child's run at frozen values and words (#1600)
 
@@ -13,6 +15,9 @@ the release step that the member's own end of life queued, which
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ChildEvents
@@ -282,7 +287,7 @@ def Classified (c : C) (env : Env) (z : StrandId) (start u : Machine P) : Prop :
 
 section Run
 
-variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {env : Env} {m : Machine P} {b : MemberSite P} {z : StrandId} {key : MemberKey}
 
 /-- Every machine of the run is classified. -/

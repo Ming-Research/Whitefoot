@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.RowFound
+module
+
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.RowFound
 
 /-!
 # An event keeps the types of the handles it moves
@@ -14,6 +16,9 @@ after the event is sound too, and what the event hands on is of the list
 (`event_kept`). An event is judged by where it writes, never by the control its
 row ends with.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleTypes
@@ -95,7 +100,7 @@ end Found
 
 /-! ## The writes of an event -/
 
-variable {d : RowContext C P Ty} {H : List (ObjId × ObjKind × Ty)} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
+variable {d : RowInput C P Ty} {H : List (ObjId × ObjKind × Ty)} {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store}
   {prior : List RowEvent}
 
 /-- A name the body does not declare has no type. -/
@@ -118,7 +123,7 @@ theorem lit_bare (S : Here d pre e post s prior) (plain : literalsWithoutHandles
 /-- What an access that writes may leave: at a written place, only handles of
 the list at the place's type; in a binding, at the type its function gives it;
 or no handle. -/
-def Takes (d : RowContext C P Ty) (H : List (ObjId × ObjKind × Ty)) (pre : List (Ev Ty)) (sa : SAccess Ty) (h : Held) :
+def Takes (d : RowInput C P Ty) (H : List (ObjId × ObjKind × Ty)) (pre : List (Ev Ty)) (sa : SAccess Ty) (h : Held) :
     Prop :=
   (∃ p, sa.place = some p ∧ RowEditEvents.Kept d.context (d.captures pre).input p ∧
     sa.locs = resolve (d.captures pre).input p ∧ ∀ t, d.b.placeTy d.R.tc p = some t → GoodHeld d.R.tc H t h) ∨

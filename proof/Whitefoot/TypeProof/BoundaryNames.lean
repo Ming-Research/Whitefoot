@@ -1,11 +1,14 @@
-import Whitefoot.TypeProof.BoundaryDecode
-import Whitefoot.TypeProof.BoundaryGroups
-import Whitefoot.TypeProof.BoundaryRoots
-import Whitefoot.TypeProof.ArgumentHeads
-import Whitefoot.TypeProof.ModuleInputCompose
-import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.ModuleFields
-import Whitefoot.TypeProof.ForwardedTokens
+module
+
+import all Init.Data.String.Defs
+public import Whitefoot.TypeProof.BoundaryDecode
+public import Whitefoot.TypeProof.BoundaryGroups
+public import Whitefoot.TypeProof.BoundaryRoots
+public import Whitefoot.TypeProof.ArgumentHeads
+public import Whitefoot.TypeProof.ModuleInputCompose
+public import Whitefoot.TypeProof.ModuleResolution
+public import Whitefoot.TypeProof.ModuleFields
+public import Whitefoot.TypeProof.ForwardedTokens
 
 /-! # The names of an interface declaration and of its definition (#1671)
 
@@ -23,6 +26,9 @@ and which image each name has (`TypeImage`, `ConstImage`, `FnImage`). The
 second half compares the images of two declarations of one module
 (`names_apart`, `consts_same`, `types_same`, `functions_same`). Only this file
 takes an identity text apart. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3
@@ -45,7 +51,7 @@ private theorem ascii_cons (b : Nat) (bs : Bytes) :
   simp
 
 /-- A word token starts with a byte of its case. -/
-theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Shape}
+theorem form_word {pos b n : Nat} {rest : Bytes} {sh : Kernel.Shape}
     (h : formAt pos (b :: rest) = .token sh n) :
     (sh = .upper → isUpperByte b = true ∧ ∃ k, n = k + 1) ∧
       (sh = .lower → isLowerByte b = true ∧ n = spanWhile isLowerCont rest + 1) ∧
@@ -600,8 +606,8 @@ theorem generic_local {d : DeclView} {x : Modules.LocalName} (mem : x ∈ d.loca
       obtain ⟨arm, _, h⟩ := h
       cases eq : arm.head <;> simp [eq] at h
 
-private def tagSort (v : Bool) : Modules.LocalSort := if v then .typeParam else .constParam
-private def tagDomain (v : Bool) : Modules.Domain := if v then .typeName else .value
+def tagSort (v : Bool) : Modules.LocalSort := if v then .typeParam else .constParam
+def tagDomain (v : Bool) : Modules.Domain := if v then .typeName else .value
 
 /-- A header's binders of a tag are its local declarations of that sort. -/
 theorem tag_local (site : Modules.Site) (g : Generic) (n : String) (v : Bool) (dom : Modules.Domain) :

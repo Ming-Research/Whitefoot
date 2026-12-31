@@ -1,6 +1,8 @@
-import Whitefoot.CleanupTransfers
-import Whitefoot.ConcurrencyProof.MemberPending
-import Whitefoot.Walk
+module
+
+public import Whitefoot.CleanupTransfers
+public import Whitefoot.ConcurrencyProof.MemberPending
+public import Whitefoot.Walk
 
 /-!
 # An owed cleanup step is defined
@@ -13,6 +15,9 @@ handles this gives the step itself, which the parts of `CleanupTransfers`
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

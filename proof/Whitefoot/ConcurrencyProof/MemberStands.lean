@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.Invariants
-import Whitefoot.ConcurrencyProof.MemberObjects
+module
+
+public import Whitefoot.ConcurrencyProof.Invariants
+public import Whitefoot.ConcurrencyProof.MemberObjects
 
 /-!
 # How an object stands for two steps beside each other (#1958)
@@ -17,6 +19,9 @@ above both (`heldSiblings`), whose permission excludes a write
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberStands
@@ -495,7 +500,7 @@ theorem lives {h : Strand P} (mem : h ∈ m.strands) (holds : o ∈ h.holding)
   exact (T.good m₂ T.reach₂).all h (List.mem_of_find?_eq_some later) o (.inl holds)
 
 section
-variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {R : Place → Owned → Prop}
+variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {R : CellDomain}
 
 /-- The two steps access the state of one object only to read. -/
 theorem states (atomic : AtomicExclusive) (facts : MemberFacts c env.unordered J V den R m₂)

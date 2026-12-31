@@ -1,5 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.DescribeProof.InPlaceCalls
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Joined
+public import Whitefoot.DescribeProof.Forms.Evaluating
+public import Whitefoot.DescribeProof.InPlaceCalls
 
 /-!
 # The acts before a call evaluate its arguments (#2136)
@@ -11,6 +14,9 @@ that makes a call, and `call_operands` of each continuation the symbolic code
 has.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.WaysKept
 
 open DescribeProof DescribeProof.Formed
@@ -18,8 +24,12 @@ open DescribeProof DescribeProof.Formed
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {f : SourceFn}
   {pt : SourcePt} {rd : ActReads σ} {acts : List (Act σ)} {info : CallInfo σ} {result site : String}
 
+/-- Each reference operand has a producing act on this very edge. -/
+def Evaluated (acts : List (Act σ)) (info : CallInfo σ) : Prop :=
+  ArgumentActs acts ∧ ∀ x r, (x, r) ∈ info.refs → GivesValue acts r
+
 /-- The acts of each edge that makes a call are its arguments' evaluation. -/
-def CallsRead (es : List (SymEdge σ)) : Prop := ∀ e ∈ es, ∀ c, e.call = some c → ArgumentActs e.acts
+def CallsRead (es : List (SymEdge σ)) : Prop := ∀ e ∈ es, ∀ c, e.call = some c → Evaluated e.acts c.info
 
 theorem reads_nil : CallsRead ([] : List (SymEdge σ)) := fun _ h => by cases h
 
@@ -38,7 +48,7 @@ theorem reads_map {es : List (SymEdge σ)} (F : SymEdge σ → SymEdge σ) (same
   exact h e0 he0 c ((same e0).1.symm.trans called)
 
 theorem made_reads {established : List String} {k : Nat} {q : Option Arrival} {call : Option (SymCall σ)}
-    {owns : List (String × String)} (h : ∀ c, call = some c → ArgumentActs acts) :
+    {owns : List (String × String)} (h : ∀ c, call = some c → Evaluated acts c.info) :
     CallsRead (mkEdge f pt established k q acts call owns) := by
   intro e he c called
   unfold mkEdge at he
@@ -47,16 +57,18 @@ theorem made_reads {established : List String} {k : Nat} {q : Option Arrival} {c
   | none =>
     have called : (none : Option (SymCall σ)) = some c := called
     cases called
-  | some c' => exact h c' rfl
+  | some c' =>
+    cases called
+    exact h c' rfl
 
 /-! ## What a call is given -/
 
-theorem given_operands {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
-    (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : ArgumentActs acts :=
-  (call_evaluates (atoms_evaluate rd fuel) h).1
+theorem given_evaluated {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
+    (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : Evaluated acts info :=
+  call_evaluates (atoms_evaluate rd fuel) h
 
-theorem update_operands {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree} {nm : String → String} {ver : String}
-    {put : Act σ} (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : ArgumentActs acts := by
+theorem update_evaluated {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree} {nm : String → String} {ver : String}
+    {put : Act σ} (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : Evaluated acts info := by
   unfold updateActs at h
   dsimp only at h
   obtain ⟨⟨as, q⟩, hp, h⟩ := Option.bind_eq_some_iff.1 h
@@ -69,7 +81,16 @@ theorem update_operands {fuel : Nat} {dc : DeclaredCall σ} {param : String} {pl
   all_goals
     obtain ⟨⟨acts', info'⟩, called, h⟩ := Option.bind_eq_some_iff.1 h
     cases h
-    exact (call_evaluates (update_evaluates found rfl rfl) called).1
+    exact call_evaluates (update_evaluates found rfl rfl) called
+
+theorem given_operands {fuel : Nat} {dc : DeclaredCall σ} {nm : String → String}
+    (h : callInfoOf rd fuel dc nm result site = some (acts, info)) : ArgumentActs acts :=
+  (given_evaluated h).1
+
+theorem update_operands {fuel : Nat} {dc : DeclaredCall σ} {param : String} {place : Tree} {nm : String → String}
+    {ver : String} {put : Act σ}
+    (h : updateActs rd fuel dc param place nm result site ver = some (acts, info, put)) : ArgumentActs acts :=
+  (update_evaluated h).1
 
 /-! ## The edges of a point -/
 
@@ -82,17 +103,20 @@ theorem stmtEdges_read (s : Tree) (fuel : Nat) : CallsRead (stmtEdges prm sp src
     form i moved fields apart values
   have hEdge : ∀ (k : Nat) q acts owns, CallsRead (edge k q acts none owns) :=
     fun _ _ _ _ => made_reads fun _ h => by cases h
-  have hJoin : ∀ (k : Nat) q call owns, CallsRead (edge k q [] (some call) owns) :=
-    fun _ _ _ _ => made_reads fun _ _ => argument_nil
+  have hJoin : ∀ (k : Nat) q (call : SymCall σ) owns, call.info.refs = [] →
+      CallsRead (edge k q [] (some call) owns) :=
+    fun _ _ _ _ empty => made_reads fun _ eq => by
+      cases eq
+      exact ⟨argument_nil, fun x r mem => by rw [empty] at mem; cases mem⟩
   have hUpdate : ∀ (k : Nat) q dc param place acts info put owns,
       updateActs rd fuel dc param place nm (nm0 "result") (nm0 "call") (nm "written") = some (acts, info, put) →
       CallsRead (edge k q acts (some { info, after := [put] }) owns) :=
-    fun _ _ _ _ _ _ _ _ _ h => made_reads fun _ _ => update_operands h
+    fun _ _ _ _ _ _ _ _ _ h => made_reads fun _ eq => by cases eq; exact update_evaluated h
   have hWith : ∀ est (k : Nat) q dc after, CallsRead (callEdgeWith est k q dc after) := by
     intro est k q dc after
     simp only [callEdgeWith]
     split
-    · next made => exact made_reads fun _ _ => given_operands made
+    · next made => exact made_reads fun _ eq => by cases eq; exact given_evaluated made
     · exact reads_nil
   have hCall : ∀ (k : Nat) q dc after, CallsRead (callEdge k q dc after) := hWith []
   have hBranches : ∀ acts c, CallsRead (branches acts c) := fun _ _ => reads_both (hEdge _ _ _ _) (hEdge _ _ _ _)
@@ -100,7 +124,7 @@ theorem stmtEdges_read (s : Tree) (fuel : Nat) : CallsRead (stmtEdges prm sp src
     intro acts after v m
     simp only [armEdges]
     exact reads_flat fun ⟨⟨_, _⟩, _⟩ => made_reads fun _ h => by cases h
-  have hEnding : ∀ (k : Nat) acts call, (∀ c, call = some c → ArgumentActs acts) → CallsRead (ending k acts call) := by
+  have hEnding : ∀ (k : Nat) acts (call : Option (SymCall σ)), (∀ c, call = some c → Evaluated acts c.info) → CallsRead (ending k acts call) := by
     intro k acts call h e he c called
     simp only [ending, List.mem_map] at he
     obtain ⟨x, _, rfl⟩ := he
@@ -116,7 +140,7 @@ theorem stmtEdges_read (s : Tree) (fuel : Nat) : CallsRead (stmtEdges prm sp src
     simp only [returningCall]
     split
     · split
-      · next made => exact hEnding _ _ _ fun _ _ => given_operands made
+      · next made => exact hEnding _ _ _ fun _ eq => by cases eq; exact given_evaluated made
       · exact reads_nil
     · exact reads_flat fun ⟨_, _⟩ => hCall _ _ _ _
   have hObject : ∀ q e name holder after, CallsRead (objectEdge q e name holder after) := by
@@ -162,7 +186,7 @@ theorem stmtEdges_read (s : Tree) (fuel : Nat) : CallsRead (stmtEdges prm sp src
       | exact hReturningCall _ _ _
       | exact hEdge _ _ _ _
       | exact hUpdate _ _ _ _ _ _ _ _ _ (by assumption)
-      | exact hJoin _ _ _ _
+      | exact hJoin _ _ _ _ (ClauseReads.startCall_refs (by assumption))
       | exact hCall _ _ _ _
       | exact hObject _ _ _ _ _
       | exact hStart _ _
@@ -181,7 +205,7 @@ theorem listEdges_read (fuel : Nat) (es : List Tree) (i : Nat) (second : Bool) :
     simp only [value]
     split
     · split
-      · next made => exact made_reads fun _ _ => given_operands made
+      · next made => exact made_reads fun _ eq => by cases eq; exact given_evaluated made
       · exact reads_nil
     · split
       · exact reads_map _ (fun _ => ⟨rfl, rfl⟩) (made_reads fun _ h => by cases h)
@@ -224,7 +248,8 @@ theorem symEdges_read : CallsRead (symEdgesOf prm sp src f pt) := by
               cases called
             | some c0 =>
               have := stmtEdges_read _ _ e0 he0 c0 at_
-              dsimp only
+              rw [at_] at called
+              cases called
               exact this
           · exact stmtEdges_read _ _
 
@@ -232,11 +257,16 @@ theorem symEdges_read : CallsRead (symEdgesOf prm sp src f pt) := by
 
 /-- The acts before each call of the code only read values and move values
 out. -/
-theorem call_operands {R : Reader} {src : SourceProgram} (reads : R.Reads src) {q p : SPt}
+theorem call_evaluated {R : Reader} {src : SourceProgram} (reads : R.Reads src) {q p : SPt}
     {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
-    (into : SymCode.into (R.symbolic src) q = .continuation p before info after) : ArgumentActs before := by
-  obtain ⟨_, _, e, he, _, acts, c, called, _⟩ := InPlaceCalls.continuation_edge reads into
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after) : Evaluated before info := by
+  obtain ⟨_, _, e, he, _, acts, c, called, rfl⟩ := InPlaceCalls.continuation_edge reads into
   rw [acts]
   exact symEdges_read e (edge_from he).1 c called
+
+theorem call_operands {R : Reader} {src : SourceProgram} (reads : R.Reads src) {q p : SPt}
+    {before after : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
+    (into : SymCode.into (R.symbolic src) q = .continuation p before info after) : ArgumentActs before :=
+  (call_evaluated reads into).1
 
 end Kernel.WaysKept

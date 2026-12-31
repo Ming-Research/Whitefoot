@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.RowEntriesTyped
-import Whitefoot.OwnProofs.WriteSource
-import Whitefoot.OwnProofs.RowFormed
-import Whitefoot.OwnProofs.ConstantsKept
-import Whitefoot.OwnProofs.ExitBinderSet
-import Whitefoot.OwnProofs.SlotOfFit
+module
+
+public import Whitefoot.OwnProofs.RowEntriesTyped
+public import Whitefoot.OwnProofs.WriteSource
+public import Whitefoot.OwnProofs.RowFormed
+public import Whitefoot.OwnProofs.ConstantsKept
+public import Whitefoot.OwnProofs.ExitBinderSet
+public import Whitefoot.OwnProofs.SlotOfFit
 
 /-!
 # Part L4, block D, part 4c (#1636): a filled entry slot stays filled
@@ -35,6 +37,9 @@ between the two has the shape of [WIN-1] and counts the slots that hold a
 value (`filled_of_fit`). With the first result it is one at every boundary
 (`entryInnerFilled`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EntryOccupancy
@@ -227,13 +232,13 @@ theorem hole_parts {entry : Store} {b : Body Ty} {act : ActId} {e : Place} (he :
   · simp at target
 
 /-- The same of a row. -/
-theorem entry_parts (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
+theorem entry_parts (d : RowInput C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ x u v, (x, u, BindMode.ref) ∈ d.b.params ∧ d.b.inRow x = true ∧
       d.m.store.root? (.binding d.f.act (entryName x)) = some v ∧ e ∈ v.targets.getD [] :=
   hole_parts he
 
 /-- An entry target is a part of a type or a descriptor word. -/
-theorem entry_typed (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
+theorem entry_typed (d : RowInput C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ ty, placeTyped d.R.tc d.m.store (RowKept.startTy d) ty e = true := by
   obtain ⟨x, u, v, hp, row, saved, hz⟩ := entry_parts d he
   have target : e ∈ heldTargets d.m.store (.binding d.f.act (entryName x)) := by simpa [heldTargets, saved] using hz
@@ -274,7 +279,7 @@ theorem target_fit {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty} {ac
 
 /-- An entry target is typed when the row starts and fits there with no exempt
 place. -/
-theorem entry_fit (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
+theorem entry_fit (d : RowInput C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ U, placeTyped d.R.tc d.m.store (RowKept.startTy d) U e = true ∧
       holdsFitExcept d.R.tc d.m.store U e [] = true := by
   obtain ⟨x, u, v, hp, row, saved, hz⟩ := entry_parts d he
@@ -294,7 +299,7 @@ theorem entry_fit (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.s
   exact target_fit saved ((Bool.or_eq_true_iff.mp ok).imp id fun word => (Bool.and_eq_true_iff.mp word).2) fit hz
 
 /-- An entry target holds a value when the row starts. -/
-theorem entry_present (d : RowContext C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
+theorem entry_present (d : RowInput C P Ty) {e : Place} (he : e ∈ rowHoles d.m.store d.b d.f.act []) :
     ∃ w, d.m.store.get? e = some (.owned w) := by
   obtain ⟨_, _, fit⟩ := entry_fit d he
   exact EntriesTyped.occupied fit
@@ -330,7 +335,7 @@ theorem typed_above {tc : TypeCells Ty} (law : LawfulCells tc) {s : Store} {rt :
 
 /-- An entry target that covers another place that holds a value is a part of
 a type and fits it when the row starts. -/
-theorem entry_above (d : RowContext C P Ty) {q z : Place} (hz : z ∈ rowHoles d.m.store d.b d.f.act [])
+theorem entry_above (d : RowInput C P Ty) {q z : Place} (hz : z ∈ rowHoles d.m.store d.b d.f.act [])
     (cover : z.covers q = true) (ne : z ≠ q) (occ : ∃ w, d.m.store.get? q = some (.owned w)) :
     ∃ U, typedAt d.R.tc d.m.store (RowKept.startTy d) U z = true ∧
       holdsFitExcept d.R.tc d.m.store U z [] = true := by
@@ -353,7 +358,7 @@ theorem hole_of {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty → Bool} {pr
   exact List.mem_flatMap.mpr ⟨_, hm, by simpa [inRow] using hq⟩
 
 /-- The same of a row. -/
-theorem target_hole (d : RowContext C P Ty) {name : String} (inRow : d.b.inRow name = true) {q : Place}
+theorem target_hole (d : RowInput C P Ty) {name : String} (inRow : d.b.inRow name = true) {q : Place}
     (hq : q ∈ heldTargets d.m.store (.binding d.f.act (entryName name))) :
     q ∈ rowHoles d.m.store d.b d.f.act [] :=
   hole_of d.reached.1.2.1 (List.mem_of_getElem? d.body) inRow hq
@@ -384,7 +389,7 @@ theorem rootSel_targets {st : Store} {act : ActId} {y : String} {x : Sel}
 /-- No end take of the row has a window with an entry target below it. The row
 covers the consumed slot, so a `writes` entry covers the window, and what a
 `writes` entry selects covers no proper ancestor of an entry target. -/
-theorem no_take (d : RowContext C P Ty) {p : Place} {l : Path} (below : l ≠ [])
+theorem no_take (d : RowInput C P Ty) {p : Place} {l : Path} (below : l ≠ [])
     (he : p.below l ∈ rowHoles d.m.store d.b d.f.act [])
     {pre post : List (Ev Ty)} {op : RPlace Ty} {dest : String} {s : Store} {prior : List RowEvent}
     (events : d.node.evs = pre ++ .pop op dest :: post) (boundary : d.boundary pre s prior)
@@ -412,7 +417,7 @@ theorem no_take (d : RowContext C P Ty) {p : Place} {l : Path} (below : l ≠ []
 length write of an end take whose window is the storage: every other access
 that is no read is at a typed address or a whole binding. The access is one
 of that take's event. -/
-theorem word_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
+theorem word_write (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (nr : x.access.kind ≠ .read)
     {p : Place} {T : Ty} {i : Nat}
     (storage : RowEdit.storageAt d.R.tc x.before (d.R.rootTy d.st.frames x.before) p = some T)
     (word : i ≠ Layout.slots) (place : x.access.place = p.below [i]) :
@@ -454,14 +459,14 @@ theorem word_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (nr : x.ac
 /-- The storage at `p` in store `s` is the one the row started with: the
 declared type of its root, its type, and where there is one the words of its
 descriptor. -/
-private structure WindowKept (d : RowContext C P Ty) (p : Place) (s : Store) : Prop where
+structure WindowKept (d : RowInput C P Ty) (p : Place) (s : Store) : Prop where
   root : d.R.rootTy d.st.frames s p.root = RowKept.startTy d p.root
   storage : RowEdit.storageAt d.R.tc s (RowKept.startTy d) p =
     RowEdit.storageAt d.R.tc d.m.store (RowKept.startTy d) p
   words : ∀ T, RowEdit.storageAt d.R.tc d.m.store (RowKept.startTy d) p = some T →
     ∀ i, i ≠ Layout.slots → wordAt s p i = wordAt d.m.store p i
 
-private theorem window_step (d : RowContext C P Ty) {p : Place} {j : Nat}
+private theorem window_step (d : RowInput C P Ty) {p : Place} {j : Nat}
     (he : p.below [Layout.slots, j] ∈ rowHoles d.m.store d.b d.f.act [])
     (x : RowAccess d.toRowRun) (before : WindowKept d p x.before) : WindowKept d p x.after := by
   obtain ⟨rootEq, storage, words⟩ := before
@@ -496,7 +501,7 @@ private theorem window_step (d : RowContext C P Ty) {p : Place} {j : Nat}
 
 /-- At each event boundary a reached entry target is counted as a filled slot
 exactly where it was when the row started. -/
-theorem occupancy_kept (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
+theorem occupancy_kept (d : RowInput C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
     (cut : d.boundary pre s prior) {t : Place} (ht : t ∈ rowHoles d.m.store d.b d.f.act []) :
     slotFilled d.R.tc s (d.R.rootTy d.st.frames s) t = slotFilled d.R.tc d.m.store (RowKept.startTy d) t := by
   rcases slot_cases (tc := d.R.tc) t with filled | ⟨p, j, rfl⟩
@@ -514,7 +519,7 @@ theorem occupancy_kept (d : RowContext C P Ty) {pre : List (Ev Ty)} {s : Store} 
 
 /-- A slot of a constant that holds a value is a filled slot when the row
 starts: a constant fits its type. -/
-theorem filled_constant (d : RowContext C P Ty) {q : Place} {c : String} (root : q.root = .constant c)
+theorem filled_constant (d : RowInput C P Ty) {q : Place} {c : String} (root : q.root = .constant c)
     (occ : ∃ w, d.m.store.get? q = some (.owned w)) :
     slotFilled d.R.tc d.m.store (RowKept.startTy d) q = true := by
   rcases slot_cases (tc := d.R.tc) q with filled | ⟨p, j, rfl⟩
@@ -535,7 +540,7 @@ theorem filled_constant (d : RowContext C P Ty) {q : Place} {c : String} (root :
 
 /-- A reached entry target strictly under another is a filled slot when the
 row starts: the target above it fits its type with no exempt place. -/
-theorem inner_filled (d : RowContext C P Ty) {q z : Place} (hq : q ∈ rowHoles d.m.store d.b d.f.act [])
+theorem inner_filled (d : RowInput C P Ty) {q z : Place} (hq : q ∈ rowHoles d.m.store d.b d.f.act [])
     (hz : z ∈ rowHoles d.m.store d.b d.f.act []) (cover : z.covers q = true) (ne : z ≠ q) :
     slotFilled d.R.tc d.m.store (RowKept.startTy d) q = true := by
   by_cases const : ∃ c, z.root = .constant c
@@ -555,7 +560,7 @@ slot when the row started is still one. -/
 theorem entryOccupancyKept : EntryOccupancyKept := by
   intro C P Ty _ _ d pre s prior cut t ht _ filled
   rcases List.mem_append.mp ht with hole | opened
-  · rw [occupancy_kept d cut hole]
+  · rw [occupancy_kept d.toInput cut hole]
     exact filled
   · obtain ⟨_, _, _, _, rfl, _⟩ := Body.mem_openState opened
     rfl
@@ -564,7 +569,7 @@ open EntryOccupancy in
 /-- Part 4c (#1636): at each event boundary each place of a reached
 parameter's entry target that lies strictly under another reached entry target
 or the open statement's state is a filled slot. -/
-theorem entryInnerFilled {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowContext C P Ty)
+theorem entryInnerFilled {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowInput C P Ty)
     {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent} (cut : d.boundary pre s prior) :
     RowOccupied.EntryInnerFilled d s := by
   intro name x inRow sel q hq qualifies

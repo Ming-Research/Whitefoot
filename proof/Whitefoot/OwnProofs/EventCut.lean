@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.FirstAccess
-import Whitefoot.OwnProofs.PartBoundaries
-import Whitefoot.OwnProofs.StateLanding
-import Whitefoot.OwnProofs.WriteSource
+module
+
+public import Whitefoot.OwnProofs.FirstAccess
+public import Whitefoot.OwnProofs.PartBoundaries
+public import Whitefoot.OwnProofs.StateLanding
+public import Whitefoot.OwnProofs.WriteSource
 
 /-!
 # A row cut inside an event (part L4)
@@ -17,6 +19,9 @@ targets, which the row may have changed. An access is under the row, so the
 place it names lies in a whole one at or below a selected place
 (`holder_way`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut
@@ -734,7 +739,7 @@ theorem holder_way (S : CutRow.Standing d pre) (B : d.Boundary pre) {u : Store}
     | some x0 =>
       rw [hx] at hr
       have hole : r ∈ rowHoles d.m.store d.b d.f.act [] :=
-        EntryOccupancy.target_hole S.row inRow (EntryOccupancy.rootSel_targets hx r hr)
+        EntryOccupancy.target_hole S.row.toInput inRow (EntryOccupancy.rootSel_targets hx r hr)
       have no : r.covers q = false := off r (List.mem_append_left _ hole)
       have over : q.covers r = true := by
         rcases comparable above cover with h | h
@@ -766,7 +771,7 @@ theorem holder_way (S : CutRow.Standing d pre) (B : d.Boundary pre) {u : Store}
           intro z hz eq
           rw [qr] at eq
           rcases List.mem_append.mp hz with hz | hz
-          · obtain ⟨name, t, w, param, _, saved, target⟩ := EntryOccupancy.entry_parts S.row hz
+          · obtain ⟨name, t, w, param, _, saved, target⟩ := EntryOccupancy.entry_parts S.row.toInput hz
             have no := S.row.apart name t .ref w z o param saved (.inl ⟨rfl, .inl target⟩) eq
             unfold Body.stateApart at no
             have no := List.all_eq_true.mp no y binder

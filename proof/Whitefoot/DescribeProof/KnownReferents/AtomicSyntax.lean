@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Syntax
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Syntax
 
 /-!
 # The two scopes of an atomic statement (part L8, #2193)
@@ -7,6 +9,9 @@ The header reads its handles before opening any state. The expression
 after `when` is read in the block. The grammar puts every immediate
 place before the guard, even when there are several handles.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 
@@ -17,7 +22,7 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
   {consts : List (String × Owned)} {f : SourceFn} {q : SPos} {s g p : Tree}
 
 private theorem before_when {x : Ebnf} {ks : List Tree} (shape : Shapes x ks)
-    (no : RootTypes.spellE "when" x = false) (words : ∀ t, Tree.leaf t ∈ ks → t.shaped = true) :
+    (no : RootTypes.spellE "when" x = false) (words : ∀ t, Tree.leaf t ∈ ks → t.readable = true) :
     ∀ k ∈ ks, (!k.isLeafOf "when") = true := by
   intro k hk
   cases k with
@@ -30,7 +35,7 @@ private theorem atomic_cut (D : Each RootTypes.Derived s) (is : s.prod = "atomic
     (∀ p ∈ s.kids, p.prod = "place" → p ∈ s.kids.takeWhile (fun k => !k.isLeafOf "when")) ∧
     ∀ w g rest, s.kids.dropWhile (fun k => !k.isLeafOf "when") = w :: g :: rest → g.prod = "expr" := by
   obtain ⟨ks, rfl⟩ := RootTypes.node_of is (by decide)
-  have words : ∀ t, Tree.leaf t ∈ ks → t.shaped = true := fun t ht => (D.kid (k := .leaf t) ht).self
+  have words : ∀ t, Tree.leaf t ∈ ks → t.readable = true := fun t ht => (D.kid (k := .leaf t) ht).self
   obtain ⟨pr, hp, shape⟩ := D.self
   rw [DeliveryProof.rhs_of DeliveryProof.chk_atomic hp] at shape
   obtain ⟨first, last, rfl, pre, body⟩ := inv_seqApp shape

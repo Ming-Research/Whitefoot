@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.JoinSegments
-import Whitefoot.ConcurrencyProof.JoinReduce
-import Whitefoot.ConcurrencyProof.JoinInputs
-import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+module
+
+public import Whitefoot.ConcurrencyProof.JoinSegments
+public import Whitefoot.ConcurrencyProof.JoinReduce
+public import Whitefoot.ConcurrencyProof.JoinInputs
+public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
 
 /-! # Other protected places and whole records after the replay (#1164)
 
@@ -33,6 +35,9 @@ kinds.
 that their events are the child's own, for which `ObligationsSound` gives the
 cover.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -97,7 +102,7 @@ theorem retained_of {m n : Machine P} {t : Strand P} {p : Place} (ord : Ordinary
 
 /-- A child's two returns agree at a place whose root is no binding of the
 child's subtree. -/
-theorem contributed {T : Place → Owned → Prop} {b : MemberSite P} {z : StrandId} {s s' : Store}
+theorem contributed {T : CellDomain} {b : MemberSite P} {z : StrandId} {s s' : Store}
     {u v : Machine P} (h : JoinContribution b T z s s' u v) {x : Place}
     (away : ∀ act name, x.root = .binding act name → ¬ z <+: act.1) :
     PlaceAgrees u.store v.store x := by
@@ -139,7 +144,7 @@ def Covers (b : MemberSite P) (u : Machine P) (x : Place) : Prop :=
 
 section
 variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m n start after next : Machine P} {y : StrandId} {k : MemberKey}
+  {T : CellDomain} {m n start after next : Machine P} {y : StrandId} {k : MemberKey}
   {st t : Strand P} {b : MemberSite P} {ids : List StrandId}
 
 /-- What every cut of the replay keeps: the machine invariant, no activation

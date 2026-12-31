@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Extend.ValuesFor
-import Whitefoot.StateProof.Header.Observed
+module
+
+public import Whitefoot.StateProof.Extend.ValuesFor
+public import Whitefoot.StateProof.Header.Observed
 
 /-!
 # Piece 8 of part L8's proofs: a loop's header (#901)
@@ -17,6 +19,9 @@ covering (`HeaderBinderCovered`, proved in `Header/Binder.lean`, and
 `research/investigations/spec-redesign/LEAN-L8.md`, "Piece 8 split (item
 901)", gives each part its file and what it can read.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof
@@ -129,7 +134,7 @@ theorem roomFrom_self (o : Owned) (q : Path) : roomFrom o o q = o := by
   unfold roomFrom
   cases o.at? q with
   | none => rfl
-  | some c => cases c <;> first | rfl | exact ite_eq_right fun h => Nat.lt_irrefl _ h.2.2.1
+  | some c => cases c <;> first | rfl | exact ite_eq_right fun h => Nat.lt_irrefl _ h.2.1
 
 theorem foldl_id {α β : Type} (f : β → α → β) (b : β) (h : ∀ a, f b a = b) : ∀ l : List α, l.foldl f b = b
   | [] => rfl

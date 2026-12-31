@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Binding
-import Whitefoot.DescribeProof.Forms.Edges
+module
+
+public import Whitefoot.DescribeProof.Forms.Binding
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # The forms of a statement that evaluate at most one expression (part L8, #2000)
@@ -9,11 +11,24 @@ goes on, an expression evaluated for its effects, and a binding of an
 expression's value.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 namespace FormsProof
 
 open DescribeProof.Formed
+
+/-- What a statement takes its value through is the slot of its result. -/
+theorem taken_slot {prm : RowParams} {source : Source} {caller : String} {stmt : Tree} {pos : SPos} {x : String}
+    (mem : x ∈ takenNames prm source caller stmt pos) : x = hiddenName "result" pos := by
+  unfold takenNames at mem
+  split at mem
+  · split at mem
+    · exact List.mem_singleton.1 mem
+    · cases mem
+  · cases mem
 
 section Simple
 
@@ -203,7 +218,7 @@ theorem expr_takes
         have eq : prod = "call" := isCall
         subst prod
         exact absurd rfl borrow
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along edge_ stood present ?_
+    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along edge_ stood present ?_
     intro h b out acc along _ stood _
     exact row.goes (expr_rootless gives).within (row.places along edge_ (expr_rootless gives)) along stood.valid
 
@@ -278,7 +293,7 @@ theorem let_takes (row : AtRow R src env entryStart m prior s f st0 strand fn �
       row.fuels, Nat.zero_ne_one, beq_iff_eq, ↓reduceIte]
     intro stood
     refine does_binding (rd := rd) bindings binding_edge stood.path fun present => ?_
-    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside gives begun.along
+    refine does_expr row.expressions row.ready row.at_ row.fn_ row.reads inside (by rw [row.whole rfl]; exact .plain) gives begun.along
       edge_.before stood present ?_
     intro h b out acc along _ stood value
     refine does_write row.writes row.ready row.at_ row.plain along edge_ trivial

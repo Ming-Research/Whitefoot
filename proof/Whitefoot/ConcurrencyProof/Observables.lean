@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.OpenOrders
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.OpenOrders
 
 /-!
 # The three simulation statements from the pieces (block A, #514)
@@ -17,6 +19,9 @@ origin is late, so the rearrangement has no late step, and direction (b) of
 their late host events from piece 3.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 variable {C P Q : Type} [Code C P]
@@ -25,14 +30,14 @@ variable {C P Q : Type} [Code C P]
 trace is `ChapterTwelveRaceFree`'s, which takes only the members' premises of
 that execution. -/
 private theorem takenFaithful (hRace : ChapterTwelveRaceFree) {c : C} {env : Env} {J : Judges Q}
-    {T : Place → Owned → Prop} {m : Machine P} (facts : ChoiceFaithful (P := P) c env J T)
+    {T : CellDomain} {m : Machine P} (facts : ChoiceFaithful (P := P) c env J T)
     (handles : HandlesFaithful (P := P) c env) (r : Reaches c env (Machine.start c) m)
     (cov : OrdersCover env m) (nt : ¬ HostTerminated m) : TakenFaithful c env J T m :=
   have ⟨⟨V, den, h⟩, _⟩ := facts env m (.refl env) r
   ⟨facts, handles, r, cov, nt, hRace C P Q c env J V den m h.separation h.permitted h.values r h.faithful⟩
 
 /-- Where no origin is late, the serial part is the whole rearrangement. -/
-private theorem LateAside.eq_of_none {c : C} {env : Env} {last m₁ m₂ : Machine P}
+theorem LateAside.eq_of_none {c : C} {env : Env} {last m₁ m₂ : Machine P}
     (hno : ∀ x, ¬ AfterIncomplete last x) (h : LateAside c env last m₁ m₂) : m₂ = m₁ := by
   rcases h with h | ⟨u₁, u₂, s, _, h, h₁, h₂, _, _, _⟩
   · exact h.eq_of_none hno

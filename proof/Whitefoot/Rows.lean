@@ -1,12 +1,18 @@
-import Whitefoot.Constructs
-import Whitefoot.Forward
-import Whitefoot.Interpreter
-import Whitefoot.Places
-import Whitefoot.Prelude.MapRows
-import Whitefoot.PointReading
-import Whitefoot.Interface.Deref
-import Whitefoot.Float
-import Std.Data.HashMap
+module
+
+public import Whitefoot.DescriptorBorrow
+public import Whitefoot.Permission
+public import Whitefoot.Constructs
+public import Whitefoot.Forward
+public import Whitefoot.Interpreter
+public import Whitefoot.Places
+public import Whitefoot.Prelude.MapRows
+public import Whitefoot.PointReading
+public import Whitefoot.Interface.Deref
+public import Whitefoot.Float
+public import Whitefoot.StateSetting
+public import Whitefoot.Types
+public import Std.Data.HashMap
 
 /-!
 # The construct table's rows on the machine (GRAM-13)
@@ -51,6 +57,9 @@ source body, of a self-tail transfer and of each call in a result list meet
 chapter 9's realization (`Realize.lean`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 /-- A function of a source: its name, its parameters' names in order, its
@@ -75,6 +84,19 @@ def SourceFn.modes (f : SourceFn) : List (String × PassMode) :=
   f.params.map fun x =>
     (x, if f.rangeParams.contains x then .rangeRef else if f.refParams.contains x then .ref else .owned)
 
+/-- The selected declaration, keyed by the same instance name as the
+machine target. The operation table uses the original name. A region
+keeps its category even when a parameter is both read and written. -/
+structure LinkedDecl where
+  params : List (String × PassMode × Ty)
+  results : List Ty
+  waits : Bool
+  effects : List (Bool × String × RowRegion)
+  contract : Contract
+  operation : Option String
+  hostName : Option String := none
+  consts : List String := []
+
 /-- A source read from its derivation tree: its aliases, each a name and the
 path it stands for; its functions; each enum with its variants and their
 fields in declared order; each struct with its fields in declared order;
@@ -86,6 +108,7 @@ structure Source where
   enums : List (String × List (String × List String)) := []
   structs : List (String × List String) := []
   decls : List Tree := []
+  linked : List (String × LinkedDecl) := []
   deriving Inhabited
 
 /-- The bytes of the leaves among a node's children. -/
@@ -393,8 +416,15 @@ inductive KeyOffset where
   | set
   deriving DecidableEq, Repr
 
+structure ReadProgram.BoundaryGraph where
+  names : List String
+  edges : List (BNode × List BNode)
+  words : List Bool
+
 /-- What the later parts give the rows. -/
 structure RowParams where
+  boundaries : Option ReadProgram.BoundaryGraph := none
+  concrete : String → Bool := fun _ => false
   /-- Part L5, the operation table [OP-17]: the result of a row, named by its
   spelling or by the row a callee resolves to, at the type arguments a call
   writes and the operand values, or why its domain does not hold. -/
@@ -447,6 +477,8 @@ structure RowParams where
   /-- Part L4's subscript cell for the base type at this source step.
   Without the cell the row cannot determine which places to read. -/
   subscript : Source → Tree → Option Subscript := fun _ _ => none
+  /-- Storage cells at the base place of a segment or page selector [REF-4]. -/
+  storage : Source → Tree → Option SelectorCells := fun _ _ => none
   /-- Part L3, typing [OP-4]: how the subscript at this source step selects of a
   map, or none where its base is no map. -/
   key : Source → Tree → Option KeyOffset := fun _ _ => none
@@ -1587,6 +1619,19 @@ def withRun {Q : Type} (sub? : Option Subscript) (base lo hi : Held) (k : Held �
       | .owned _ => .outside "a referent step of a value that is no reference"
   | _, _ => .outside "a run endpoint that is no u64"
 
+/-- The index is evaluated before the descriptor. Use the ordinary slot
+walk on the resulting interval, preserving the base and its key sets. -/
+def withDescriptor {Q : Type} (d : DescriptorBorrow) (q : KeyedPlace) (idx : Held)
+    (k : Held → Row Q) : Row Q :=
+  match selectorWord idx with
+  | none => .outside "a subscript offset that is no u64"
+  | some i =>
+    .read (q.place.below [d.selector.word]) fun v =>
+      match d.selector.extent i v with
+      | none => .outside "a run past the elements of the run it is taken of"
+      | some (lo, hi) =>
+        withRun (some d.sub) q.borrowed (.owned (.int 64 false lo)) (.owned (.int 64 false hi)) k
+
 mutual
 -- spec TABLE.construct c51b75732f0b7220
 -- spec TABLE.construct 18c4208b99c1e6df
@@ -1627,7 +1672,14 @@ def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
               withPlace prm src act scope fuel holder fun q =>
                 .read q.place (withEntriesLength fun p keys => k (.ref p keys))
             | none => .outside "a length of a place that selects no entries"
-          | _ => withPlace prm src act scope fuel p fun q => k q.borrowed
+          | _ =>
+            match descriptorBorrow? (prm.storage src) p with
+            | some d =>
+              withPlace prm src act scope fuel d.base fun q =>
+                match d.index with
+                | some a => withAtom prm src act scope fuel a fun h => withDescriptor d q h k
+                | none => withDescriptor d q (.owned (.int 64 false 0)) k
+            | none => withPlace prm src act scope fuel p fun q => k q.borrowed
     | [p] =>
       match measured? prm src p with
       | some (b, .constant n) => withPlace prm src act scope fuel b fun _ => k (.owned (.int 64 false n))
@@ -2437,7 +2489,8 @@ place and copying a read one, writes the binding of its nearest enclosing
 value initializer and takes that binding's successor [GIVE-1]. A statement
 conditional or match produces no value. A match evaluates its scrutinee
 once and enters the arm `selectArm` gives [GRAM-12]; through a reference it
-reads the value where it is and binds references to its payloads [OWN-13].
+reads the value where it is and binds references to its payloads [OWN-13]; a
+measure read through one is an integer, of which it copies the value [GRAM-12].
 A starting call
 evaluates its arguments and moves or copies each into the call [WAIT-3].
 A reference argument leaves that row undefined. The call starts a context
@@ -2559,7 +2612,9 @@ def stmtRow {Q : Type} (mk : SourcePt → List Passed → Q) (prm : RowParams) (
     | _ => .outside "a scrutinee that is a reference its expression does not form"
   let matchOn : Tree → Row Q := fun e =>
     match scrutineeThrough? e with
-    | some p => withPlace prm src act scope fuel p fun q => .read q.place (dispatch (some q))
+    | some p =>
+      if (measured? prm src p).isSome then withExpr prm src act scope fuel (dispatchedExpr e) (dispatch none)
+      else withPlace prm src act scope fuel p fun q => .read q.place (dispatch (some q))
     | none => evalThen e (dispatch none)
   -- A return whose scopes owe a release holds its values in places of its
   -- own, ends the scopes with their releases, and then, at phase 4, takes

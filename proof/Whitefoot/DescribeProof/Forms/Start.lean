@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.Since
-import Whitefoot.OwnProofs.CallWaits
-import Whitefoot.DescribeProof.Forms.Edges
-import Whitefoot.ConcurrencyProof.PlainPoints
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.DescribeProof.Expressions.Listed
-import Whitefoot.DescribeProof.PointEdges
+module
+
+public import Whitefoot.DescribeProof.Since
+public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.DescribeProof.Forms.Edges
+public import Whitefoot.ConcurrencyProof.PlainPoints
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.DescribeProof.Expressions.Listed
+public import Whitefoot.DescribeProof.PointEdges
 
 /-!
 # Where a strand stands that executes a row next (part L8, #2025)
@@ -18,6 +20,9 @@ executes the statement, prepares a run of members or tests a counted site's
 header. `here_of` gives it. The point has an edge (`point_edge`),
 and the code then has a transfer for each edge of it (`Here.listed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -110,6 +115,24 @@ theorem never_launches {w : Witness R} {permits : HostPermits}
       .ok store events (.overlap ms cells next) := row
   exact h.noLaunch s st f _ _ _ _ _ ⟨h.reaches, live, found, owes, runs, callers, frames⟩ row
 
+/-- In a completed step the target of a jump is the next running point.
+For a return or a stop this condition holds vacuously. -/
+def PlainJump (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (f : Frame SourcePt)
+    (st : Strand SourcePt) : Prop :=
+  ∀ store events next, execRow st.reach (Code.rowAt (R.code src) f.point f.act) m.store [] =
+    .ok store events (.goto next) → next.caller = none
+
+theorem plainJump_step {w : Witness R} {permits : HostPermits}
+    (h : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    {st : Strand SourcePt} {m1 : Machine SourcePt} (ready : Ready m s f) (at_ : m.strand? s = some st)
+    (step : stepBy (R.code src) env m s = some m1) : PlainJump R src m f st := by
+  intro store events next row
+  have reached := reach.tail (s := .strand s) (m'' := m1)
+    ((stepBy_started (R.started src entryStart received) env m s).trans step)
+  exact Others.ready_plain (h.runsAt free reached) (goto_ready ready at_ row step)
+
 /-- A run that needs references gathers them at the first point. Its only
 success goes to the launch point, and a failed read is not an operation. -/
 def Prepares (p : SourcePt) (row : Row SourcePt) : Prop :=
@@ -139,6 +162,40 @@ private theorem prepares_refs (p : SourcePt) (home : String → ActId) (names : 
       · exact (ih _ _).2 _ ran owner
       · cases ran
         exact absurd owner (by decide +kernel)
+
+/-- The row at a point of an overlap site that is not yet launching gathers
+the references of the members, whose reads stop for no operation. -/
+theorem site_prepares {w : Witness R} {permits : HostPermits} (h : RunsAt w permits src env entryStart received m)
+    (ready : Ready m s f) (caller : f.point.caller = none) {z : SourceSite}
+    (site : (R.code src).siteAt f.point = some z) :
+    f.point.phase = 0 ∧ Prepares f.point (Code.rowAt (R.code src) f.point f.act) := by
+  change f.point.phase = 0 ∧ Prepares f.point ((R.code src).rowAt f.point f.act)
+  obtain ⟨running, strand, at_, _, owes, mode, _, frames⟩ := ready
+  have row : (R.code src).rowAt f.point f.act =
+      siteRow (R.code src).base.params (R.code src).base.source z f.point f.act := by
+    simp only [SiteCode.rowAt, site]
+  have form : z.form = .run := by
+    have listed := List.find?_some site
+    cases kind : z.form <;> simp [caller, kind] at listed ⊢
+  refine ⟨SiteCode.siteAt_run site form, ?_⟩
+  obtain ⟨g, fnz, _, sound⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
+  simp only [form] at sound
+  obtain ⟨ms, launch, _⟩ := RowReasons.mapM_ok_each (sound.2.2.1 f.point.inside f.act f.point.refs)
+  simp only [siteRow, fnz, form, launch] at row
+  split at row
+  · split at row
+    · rw [row]
+      exact fun _ _ => does_outside fun owner => normalExit_apart owner
+    · exfalso
+      have impossible := fun ms cells next =>
+        never_launches h running at_ owes mode frames (store := m.store) (events := [])
+          (ms := ms) (cells := cells) (next := next)
+      change ∀ ms cells next, execRow strand.reach ((R.code src).rowAt f.point f.act) m.store [] ≠
+        .ok m.store [] (.overlap ms cells next) at impossible
+      rw [row] at impossible
+      exact impossible _ _ _ rfl
+  · rw [row]
+    exact prepares_refs _ _ _
 
 variable (R src m prior s f) in
 /-- The strand executes the row of the statement `s0` of the function `fn`
@@ -212,31 +269,7 @@ theorem here_of {w : Witness R} {permits : HostPermits} (h : RunsAt w permits sr
         sourceRowOf (R.code src).base.params (R.code src).base.source posInfo f.point f.act
       simp only [SiteCode.plainRow, found, header, leave.1, leave.2, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
   | some z =>
-    have row : (R.code src).rowAt f.point f.act =
-        siteRow (R.code src).base.params (R.code src).base.source z f.point f.act := by
-      simp only [SiteCode.rowAt, site]
-    have form : z.form = .run := by
-      have listed := List.find?_some site
-      cases kind : z.form <;> simp [caller, kind] at listed ⊢
-    refine .inr (.inl ⟨SiteCode.siteAt_run site form, ?_⟩)
-    obtain ⟨g, fnz, _, sound⟩ := h.contexts.sites z (List.mem_of_find?_eq_some site)
-    simp only [form] at sound
-    obtain ⟨ms, launch, _⟩ := RowReasons.mapM_ok_each (sound.2.2.1 f.point.inside f.act f.point.refs)
-    simp only [siteRow, fnz, form, launch] at row
-    split at row
-    · split at row
-      · rw [row]
-        exact fun _ _ => does_outside fun owner => normalExit_apart owner
-      · exfalso
-        have impossible := fun ms cells next =>
-          never_launches h running at_ owes mode frames (store := m.store) (events := [])
-            (ms := ms) (cells := cells) (next := next)
-        change ∀ ms cells next, execRow strand.reach ((R.code src).rowAt f.point f.act) m.store [] ≠
-          .ok m.store [] (.overlap ms cells next) at impossible
-        rw [row] at impossible
-        exact impossible _ _ _ rfl
-    · rw [row]
-      exact prepares_refs _ _ _
+    exact .inr (.inl (site_prepares h ready caller site))
 
 namespace Here
 
@@ -281,6 +314,35 @@ theorem ordinary (h : Here R src m prior s f strand fn s0 st0 inputs)
     .ok t evs (.goto q) at ran
   exact next s { f with point := q } (goto_ready h.ready h.at_ ran step)
 
+/-- The same at a step of an accepted program's execution. -/
+theorem ordinary_step (h : Here R src m prior s f strand fn s0 st0 inputs) {w : Witness R} {permits : HostPermits}
+    (premises : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    {m1 : Machine SourcePt} (step : stepBy (R.started src entryStart received) env m s = some m1)
+    {t : Store} {evs : List RowEvent} {q : SourcePt}
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t evs (.goto q)) :
+    q.caller = none :=
+  h.ordinary (fun _ _ ready => Others.ready_plain (premises.runsAt free (reach.tail (s := .strand s) step)) ready)
+    step ran
+
+/-- A preparation can neither jump to a plain point nor stop at an operation. -/
+theorem source_or_blocked (h : Here R src m prior s f strand fn s0 st0 inputs)
+    (ph : f.point.phase ≠ 2 ∧ f.point.phase ≠ runLeavePhase) (jumps : PlainJump R src m f strand) :
+    Code.rowAt (R.code src) f.point f.act =
+      sourceRowOf (R.params src) (R.source src) posInfo f.point f.act ∨
+    ∀ post site, Does strand.reach post site (Code.rowAt (R.code src) f.point f.act) m.store [] := by
+  rcases h.shape with source | ⟨_, prep⟩ | ⟨phase, _⟩
+  · exact .inl source
+  · right
+    intro post site
+    constructor
+    · intro t evs ctl ran
+      obtain ⟨_, rfl⟩ := (prep _ _).1 _ _ _ ran
+      cases jumps _ _ _ ran
+    · exact fun why ran owner => ((prep _ _).2 why ran owner).elim
+  · exact (ph.1 phase).elim
+
 theorem later (h : Here R src m prior s f strand fn s0 st0 inputs)
     (first : f.point.phase ≠ 0) (header : f.point.phase ≠ 2) :
     Code.rowAt (R.code src) f.point f.act = sourceRowOf (R.params src) (R.source src) posInfo f.point f.act := by
@@ -309,7 +371,11 @@ theorem listed (h : Here R src m prior s f strand fn s0 st0 inputs) (accepts : R
   have same : t0 = s0 := Option.some.inj (stands.symm.trans h.stands)
   subst same
   have coded := Formed.point_coded accepts reads hg he
-  have mem := Formed.listed_edge he
+  have mem : e ∈ (Formed.fnPoints g).flatMap (symEdgesOf (R.params src) (R.stateParams src) (R.source src) g) := by
+    rcases he with he | he <;>
+      · have mem := (List.mem_filter.1 he).1
+        rw [Formed.fnEdges_eq] at mem
+        exact (List.mem_filter.1 mem).1
   have own := (Formed.edge_at _ _ _ g mem).1
   rw [at_] at coded own
   refine ⟨List.ne_nil_of_mem own, fun e' he' => ?_, at_ ▸ Listed.source_position _ _ _ g mem⟩

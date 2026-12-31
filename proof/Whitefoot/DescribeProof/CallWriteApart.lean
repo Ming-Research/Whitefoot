@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsCounter
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.HeaderCounters
-import Whitefoot.DescribeProof.OwnWriteApart
-import Whitefoot.StateProof.CallAttributed
-import Whitefoot.StateProof.CallSpared
-import Whitefoot.StateProof.CallWrites
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.HeaderCounters
+public import Whitefoot.DescribeProof.OwnWriteApart
+public import Whitefoot.StateProof.CallAttributed
+public import Whitefoot.StateProof.CallSpared
+public import Whitefoot.StateProof.CallWrites
 
 /-!
 # What a call writes is apart from what the other roots read (part L8, #2178)
@@ -22,6 +24,9 @@ None of it asks what kind of call the row makes: a call of a body, of a library 
 or of the host writes what its row says, and a started call, which is passed no
 reference, writes nothing.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.CallWriteApart
@@ -157,18 +162,14 @@ theorem call_written (K : RowFacts R w permits src env entryStart received m pri
   obtain ⟨ty, t', _, h, x', hty, F, _, _, member⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
   rw [F.root] at sel
   cases sel
-  obtain ⟨e, k, entry, res'⟩ := OwnEntry.written_entry K.node.eff2 K.node.bound hy writes param steps res
-  obtain ⟨same, direct, _⟩ := ViewsProof.stepwise_at steps res
-  have root : l.known.root = .refParam d.parameter := by
-    have here : l.known.root = l.root := by cases l <;> rfl
-    rw [here, same, param]
+  obtain ⟨e, k, us, entry, res', sh, vals⟩ := OwnEntry.written_entry K.node.eff2 K.node.bound hy writes param
+    steps res (w.callVal m f) (K.node.projection y hy _ param)
+  have direct := (ViewsProof.stepwise_at steps res).2.1
   obtain ⟨X, stands, q, hq, under⟩ := reaches.stands
   refine ⟨reaches.writable, CallAttributed.call_attributed (k := k) F.listed F.read
-    (K.reach.evaluated [] _ a held on z.1 d hd).1 entry ?_ hd F.held hver hty F.mode F.sel stands reaches.variants
+    (K.reach.evaluated [] _ a held on z.1 d hd).1 entry res' sh vals hd F.held hver hty F.mode F.sel stands reaches.variants
     reaches.fits (CallProof.deref_of.1 direct) reaches.measures hq under reaches.around
-    (found ver ty t' h k hver hty member F.held)⟩
-  rw [res', ← root]
-  rfl
+    (fun row mem => found ver ty t' h k hver hty member F.held row mem us sh vals)⟩
 
 /-- A place a call writes is attributed to the caller's row, and is apart from what every
 other root of the caller reads, but for the lengths elements are looked up by. -/

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedAtomic
+module
+
+public import Whitefoot.DescribeProof.LedAtomic
 
 /-!
 # Offset sources on statement edges (#2191)
@@ -7,6 +9,9 @@ Account for calls, returns and the acts that follow a result separately.
 The match case uses the type of the scrutinee only when the arm takes
 a payload and the row evaluates the scrutinee itself.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 
@@ -66,18 +71,18 @@ theorem statement_sources (reads : StateReading src prm sp consts) (laws : State
     exact EdgesSources.append (hEdge _ _ _ _ (w.append (.short (fun _ _ h => by cases h))))
       (hEdge _ _ _ _ (w.append (.short (fun _ _ h => by cases h))))
   have hSteps : ∀ after v opt steps est, (steps, est) ∈ armSteps after v opt →
-      RootTypes.ArmStep s pt.pos v after opt steps := by
+      RootTypes.ArmStep s pt.pos v opt after steps := by
     intro after v opt steps est mem
     exact (RootTypes.arm_steps (x := (steps, est)) (pattern := armPattern)
       (A := fun k => nm s!"arm {k}") (N := fun k t => nm s!"arm {k} {t}") mem).1
-  have hArms : ∀ acts after v opt, (∀ steps, RootTypes.ArmStep s pt.pos v after opt steps →
+  have hArms : ∀ acts after v opt, (∀ steps, RootTypes.ArmStep s pt.pos v opt after steps →
       PathSources f (acts ++ steps)) → EdgesSources f (armEdges acts after v opt) := by
     intro acts after v opt w
     simp only [armEdges]
     refine flat_edges fun ⟨⟨steps, est⟩, k⟩ hx => ?_
     exact edge_sources (w steps (hSteps _ _ _ _ _ (RootTypes.mem_index hx)))
-  have hValue : ∀ steps, RootTypes.ArmStep s pt.pos (nm0 "result") []
-      (some (Kernel.Matched.value (σ := σ) held (nm0 "result"))) steps → PathSources f steps := by
+  have hValue : ∀ steps, RootTypes.ArmStep s pt.pos (nm0 "result")
+      (some (Kernel.Matched.value (σ := σ) held (nm0 "result"))) [] steps → PathSources f steps := by
     intro steps arm
     exact arm_sources (pre := []) .nil (fun _ eq => by cases eq; exact value_sources _ _ _) arm
   have hReturn : ∀ q rest, (q, rest) ∈ returned → PathSources f rest := by
@@ -149,8 +154,8 @@ theorem statement_sources (reads : StateReading src prm sp consts) (laws : State
       split
       · next acts q made =>
         split
-        · next bs es hbs hes =>
-          refine hEdge _ _ _ _ (fields_sources source made hbs ?_)
+        · next value bs es read hbs hes =>
+          refine hEdge _ _ _ _ (fields_sources source made read hbs ?_)
           split at hes
           · cases hes; exact .nil
           · split at hes

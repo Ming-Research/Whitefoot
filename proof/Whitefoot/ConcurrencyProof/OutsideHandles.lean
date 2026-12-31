@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.ChildObjectEvents
-import Whitefoot.ConcurrencyProof.JoinFrozen
-import Whitefoot.ConcurrencyProof.JoinLaunchInputs
-import Whitefoot.ConcurrencyProof.JoinSiblingsApart
-import Whitefoot.ConcurrencyProof.StarterPlaces
+module
+
+public import Whitefoot.ConcurrencyProof.ChildObjectEvents
+public import Whitefoot.ConcurrencyProof.JoinFrozen
+public import Whitefoot.ConcurrencyProof.JoinLaunchInputs
+public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+public import Whitefoot.ConcurrencyProof.StarterPlaces
 
 /-! # A member ends no handle of a shared object stored outside it
 
@@ -28,6 +30,9 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace OutsideHandles
 
@@ -39,7 +44,7 @@ open StarterPlaces
 open StrandCount (hands)
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m u v w start : Machine P} {src : StepSource} {y : StrandId} {k : MemberKey}
+  {T : CellDomain} {m u v w start : Machine P} {src : StepSource} {y : StrandId} {k : MemberKey}
   {x st : Strand P} {hz : List ObjId} {o : ObjId}
 
 theorem ownBinding {act : ActId} {name : String} : OwnRoot y (.binding act name) ↔ y <+: act.1 :=
@@ -69,7 +74,7 @@ theorem created (reach : Reaches c env (Machine.start c) u) (step : stepAt c env
 strand owes no end of life of a shared object created outside the member, and
 releases the state of one only where its statement holds it. -/
 structure Inner (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (u v : Machine P) (src : StepSource) (x : Strand P) (y : StrandId)
+    (T : CellDomain) (u v : Machine P) (src : StepSource) (x : Strand P) (y : StrandId)
     (k : MemberKey) : Prop where
   given : Premised c env J V den T v
   openEnd : v.ended = none
@@ -235,7 +240,7 @@ end Inner
 
 /-- Member `y`, unfinished at the unended `w` since its launch left `start`. -/
 structure Side (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (w start : Machine P) (y : StrandId) (k : MemberKey) (st : Strand P) : Prop where
+    (T : CellDomain) (w start : Machine P) (y : StrandId) (k : MemberKey) (st : Strand P) : Prop where
   given : Premised c env J V den T w
   taken : k.taken = true
   hist : MemberHistory c env start w y k st
@@ -723,7 +728,7 @@ open OutsideHandles StarterPlaces in
 given a further one of, at a reached machine whose member premises hold with
 views that tell the handles of shared objects. -/
 theorem membersEndNoOutsideShared_of {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} (facts : MemberFacts c env J V den T m)
+    {den : Denotes Q} {T : CellDomain} {m : Machine P} (facts : MemberFacts c env J V den T m)
     (tells : ViewsTellHandles c env J V den m) (launch : LaunchValuesCovered c env J V den m)
     (made : HandlesNotMade c env m) (lists : CreationsListHandles c env m) :
     MembersEndNoOutsideShared c env m := by

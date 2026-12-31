@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Stmt
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Stmt
 
 /-!
 # Where a call's result is taken (#2031)
@@ -8,6 +10,9 @@ own, where they take the call's result by the name phase 0 gives it. No other
 edge of their first row goes there (`stmtEdges_back`), so a state at that phase
 has the result (`Returned`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 
@@ -301,12 +306,14 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
           · next dc called =>
             obtain ⟨c, found, _⟩ := Option.bind_eq_some_iff.1 called
             split
-            · refine hResumed dc _ fun t _ => ⟨fun _ e' he' => ?_, fun other => ?_, fun _ _ dc' called' t way => ?_⟩
+            · refine hResumed dc _ fun t _ => ⟨fun _ e' he' => ?_, fun other => ?_, fun _ _ dc' called' t way => ?_,
+                fun _ _ => by rw [called]; rfl⟩
               · cases (single c found kind).symm.trans he'
               · exact absurd (kind.symm.trans other) (by decide)
               · cases called.symm.trans called'
                 exact absurd (‹dc.way = CallWay.body›.symm.trans way) (by simp)
-            · refine hAgain dc fun t val => ⟨fun _ e' he' => ?_, fun other => ?_, fun _ _ dc' called' _ _ => ?_⟩
+            · refine hAgain dc fun t val => ⟨fun _ e' he' => ?_, fun other => ?_, fun _ _ dc' called' _ _ => ?_,
+                fun _ _ => by rw [called]; rfl⟩
               · cases (single c found kind).symm.trans he'
               · exact absurd (kind.symm.trans other) (by decide)
               · cases called.symm.trans called'
@@ -319,7 +326,8 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
             split
             · next dc called =>
               split
-              · refine hAgain dc fun t val => ⟨fun _ e' he' => ?_, fun other => ?_, fun _ tuple => absurd tuple plain⟩
+              · refine hAgain dc fun t val => ⟨fun _ e' he' => ?_, fun other => ?_, fun _ tuple => absurd tuple plain,
+                  fun _ tuple => absurd tuple plain⟩
                 · cases he.symm.trans he'
                   exact ⟨dc, called, val⟩
                 · exact absurd (kind.symm.trans other) (by decide)
@@ -345,7 +353,7 @@ theorem stmtEdges_back (prm : RowParams) (sp : SourceStateParams σ) (src : Sour
         · next dc called =>
           split
           · refine hAgain dc fun t val =>
-              ⟨fun other => ?_, fun _ => ⟨c, dc, found, called, val⟩, fun other => ?_⟩
+              ⟨fun other => ?_, fun _ => ⟨c, dc, found, called, val⟩, fun other => ?_, fun other => ?_⟩
             all_goals exact absurd (kind.symm.trans other) (by decide)
           · exact off_back (to_flat fun _ _ => hWith _ _ _ _ _ (hOnEdge _ _))
         · split

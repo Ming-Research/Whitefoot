@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.CleanupSteps
-import Whitefoot.ConcurrencyProof.ReorderOrders
-import Whitefoot.ConcurrencyProof.ReorderRuns
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupSteps
+public import Whitefoot.ConcurrencyProof.ReorderOrders
+public import Whitefoot.ConcurrencyProof.ReorderRuns
 
 /-!
 # An overlapped execution rearranged into a serial one and late steps (#1870)
@@ -25,6 +27,9 @@ of its effects and then what is left of the inputs' (`reordered`).
 what the pieces take (`TakenFaithful`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 variable {C P : Type} [Code C P] {c : C} {env : Env}
@@ -36,7 +41,7 @@ the counts of handles and the places the steps name, and `HandlesFaithful`
 that no frozen or one-word object holds a shared handle and that each cleanup
 of one ends the handles its value holds. -/
 theorem cleanupPremises_of (hRace : ChapterTwelveRaceFree) {Q : Type} {J : Judges Q}
-    {T : Place → Owned → Prop} (facts : ChoiceFaithful (P := P) c env J T)
+    {T : CellDomain} (facts : ChoiceFaithful (P := P) c env J T)
     (handles : HandlesFaithful (P := P) c env) : CleanupPremises (P := P) c env := by
   have quiet : NoExhaustion env := by
     obtain ⟨⟨_, _, h⟩, _⟩ := facts env (Machine.start c) (.refl env) (.refl _)
@@ -58,7 +63,7 @@ namespace Reorder
 
 open ReorderItems ReorderTree ReorderPairs ReorderRuns ReorderOrders SerialOrder StrandTrace LateSteps StepCounts
 
-variable {Q : Type} {J : Judges Q} {T : Place → Owned → Prop} {b m n u v m₁ m₂ : Machine P} {s : StrandId}
+variable {Q : Type} {J : Judges Q} {T : CellDomain} {b m n u v m₁ m₂ : Machine P} {s : StrandId}
   {r : Strand P} {src : StepSource}
 
 /-! ## What two machines that agree but for cleanups share -/

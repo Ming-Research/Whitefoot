@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.RowShares
+module
+
+public import Whitefoot.OwnProofs.RowShares
 
 /-!
 # Part L4, block D, part 5b. The invalidation judgment is sound
@@ -29,6 +31,9 @@ location.
   the access would then add (`RowRun.source_records`, `atomicBindingRecorded`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel.RowInvalidation
 
 variable {kw : ReadWidths}
@@ -42,7 +47,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- At a node whose only event is an atomic begin, an event boundary after
 an access of the row is the node's end, holding every access of the row. -/
-theorem begin_boundary {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {n : String} {q : RPlace Ty}
+theorem begin_boundary {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {n : String} {q : RPlace Ty}
     {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g]) {pre : List (Ev Ty)} {s : Store}
     {prior tail : List RowEvent} (cut : d.toRowRun.boundary pre s prior)
     (htail : prior = (x.prior ++ x.added) ++ tail) :
@@ -73,7 +78,7 @@ theorem begin_boundary {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {n : S
 
 /-- A begin's write unbound by it leaves alone the reference that survives it:
 the write is of another binding the begin names. -/
-theorem begin_other {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+theorem begin_other {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
     {n : String} {q : RPlace Ty} {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g])
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (read : x.access.kind ≠ .read) :
     ∃ y ∈ (Ev.atomicBegin n q g).begun, x.access.place = .binding d.f.act y ∧ y ≠ h.name := by
@@ -84,7 +89,7 @@ theorem begin_other {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Hold
 of its row unbound by it was written before that access, for the begin records
 each of its bindings [SHARE-2]: around the access it holds what it holds at
 the row's end, a reference to a whole state. -/
-theorem begin_held {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+theorem begin_held {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
     {n : String} {q : RPlace Ty} {g : AtomicHead Ty}
     (only : d.node.evs = [.atomicBegin n q g]) (survives : x.SurvivesTo h)
     (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) (begun : h.name ∈ (Ev.atomicBegin n q g).begun) :
@@ -109,7 +114,7 @@ theorem begin_held {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holde
 
 /-- A holder of a begin's row that survives one of its accesses is one the
 row's end has. -/
-theorem begin_output {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+theorem begin_output {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
     {n : String} {q : RPlace Ty} {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g])
     (survives : x.SurvivesTo h) :
     h ∈ (evStep d.context d.input (.atomicBegin n q g)).1.holders ∧ h.invalid = none := by
@@ -119,7 +124,7 @@ theorem begin_output {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Hol
 
 /-- A reference that a begin does not name and that survives one of its
 accesses was held when the row started. -/
-theorem begin_input {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+theorem begin_input {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
     {n : String} {q : RPlace Ty} {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g])
     (survives : x.SurvivesTo h) (fresh : h.name ∉ (Ev.atomicBegin n q g).begun) : h ∈ d.input.holders := by
   obtain ⟨mem, valid⟩ := begin_output only survives
@@ -130,7 +135,7 @@ theorem begin_input {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Hold
 the begin does not name selects is no object's state: the reference was valid
 when the row started, and a begin has no other statement's state to use
 (`atomicSources`). -/
-theorem begin_not_state {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+theorem begin_not_state {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
     {n : String} {q : RPlace Ty} {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g])
     (survives : x.SurvivesTo h) (fresh : h.name ∉ (Ev.atomicBegin n q g).begun)
     (read : x.access.kind ≠ .read) {held : Held} {ts : List Place}
@@ -138,14 +143,14 @@ theorem begin_not_state {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
     ∀ z, (z ∈ ts ∨ held.basePlace = some z) → ∀ o, z.root ≠ .state o := by
   intro z hz o
   have begins : d.node.beginsAtomic = true := by simp [Node.beginsAtomic, only]
-  exact atomicSources_holder ((d.toRowRun.asWhole begins).outside_state d.reached).1 begins
+  exact atomicSources_holder ((d.toRowRun.asWhole begins).outside_of d.outside).1 begins
     (begin_input only survives fresh) (begin_output only survives).2
     (((begin_write d only x read).2 _ fresh).symm.trans root) (by rw [places]; exact hz) o
 
 /-- A begin's binding write keeps the root types of what a reference that
 survives it unbound by it selects: no state, or the state its own binding
 names, whose type is the one that binding declares (`RowBegins.begin_types`). -/
-theorem begin_agree {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+theorem begin_agree {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
     {n : String} {q : RPlace Ty} {g : AtomicHead Ty} (only : d.node.evs = [.atomicBegin n q g])
     (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (read : x.access.kind ≠ .read) {held : Held} {ts : List Place}
@@ -237,7 +242,7 @@ type keeps a selection whose known path takes no referent step, where the
 binding is neither the reference's own nor one its location's root reads:
 every place the selection holds is typed from its root, so none lies under
 the written binding (`untyped_root_apart`). -/
-theorem keeps_binding_write {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+theorem keeps_binding_write {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
     {w : RowSelection Ty}
     (known : w.Known d.R.tc (d.R.val d.m d.f) d.f.act x.before (d.R.rootTy d.st.frames x.before) d.b h)
     (hd : .deref ∉ w.loc.known.steps) (wf : rangesWellFormed x.before = true)
@@ -272,7 +277,7 @@ reference that survives it: the event carries the reference
 judgment's comparison, and the selection's own words are kept by an end
 take's entry comparison (`RowPop.keeps_selected`) or the walk of its known
 path (`RowEditAccess.Case.keeps_selected`). -/
-theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+theorem keeps_unwritten {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
     {w : RowSelection Ty} (survives : x.SurvivesTo h) (selected : RowSelected d.toRowRun h x.before x.prior w)
     (read : x.access.kind ≠ .read) {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty}
     (atEvent : x.atEvent pre e sa) (facts : x.factsAt sa) (nonread : sa.kind ≠ .read)
@@ -288,7 +293,7 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
   obtain ⟨G, entry⟩ := d.shares
   have hc := carried_of_unwritten atEvent writes survives
   obtain ⟨post, left, right, events, inside, count⟩ := id atEvent
-  obtain ⟨s, prior, boundary⟩ := (rowPrefixCorrespondence C P Ty d).1 pre ⟨e :: post, events.symm⟩
+  obtain ⟨s, prior, boundary⟩ := (rowPrefixCorrespondenceFromInput C P Ty d).1 pre ⟨e :: post, events.symm⟩
   have atBoundary := boundaries_of (begin_obligations d G) entry pre s prior boundary
   have shared := shared_of_witnesses atBoundary
   by_cases pop : ∃ p dest, e = .pop p dest ∧ sa.kind ≠ .read ∧ sa.place ≠ none
@@ -311,7 +316,7 @@ theorem keeps_unwritten {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : 
   obtain ⟨w', hw'⟩ := carried h (passes_of_carried events hc _)
   have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by rw [inside]; simp
   exact RowEditAccess.Case.keeps_selected (d := d)
-    ⟨pre, e, s, prior, G, x, sa, h, w', boundary, (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary,
+    ⟨pre, e, s, prior, G, x, sa, h, w', boundary, (rowPrefixCorrespondenceFromInput C P Ty d).2.1 pre s prior boundary,
       atEvent, facts, popOnly, compare_at d facts, select_at events inside count read popOnly plain carried,
       (fun n q g he => by
         have named : n ∈ refWrites (Ev.atomicBegin n q g) := List.mem_append_right _ (Ev.target_begun n q g)
@@ -328,7 +333,7 @@ not the reference's own. A location rooted at a statement's state is at a
 statement binder, which only a begin binds, and at a begin a surviving
 reference selects no state (`atomicSources`) or is a binding the begin wrote
 before, whose location is at its own state. -/
-theorem keeps_written {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
+theorem keeps_written {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty}
     {w : RowSelection Ty} (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added)
     (selected : RowSelected d.toRowRun h x.before x.prior w) (read : x.access.kind ≠ .read)
     {pre : List (Ev Ty)} {e : Ev Ty} {sa : SAccess Ty} (atEvent : x.atEvent pre e sa) (facts : x.factsAt sa)
@@ -417,12 +422,16 @@ end
 
 /-- Part 5b: if the analysis keeps a reference valid, an access after its
 last binding keeps every selection of it (`RowAccess.KeepsPath`). -/
-theorem rowInvalidationSound : RowInvalidationSound := by
+theorem rowInvalidationSoundFromInput :
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty),
+    ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.SurvivesTo h →
+    ¬ BindsRoot (.binding d.f.act h.name) x.added →
+    RowSelected d.toRowRun h x.before x.prior w → x.KeepsPath h w := by
   intro C P Ty _ _ d x h w _ survives free selected
   by_cases read : x.access.kind = .read
   · exact keeps_of_read read h w
-  obtain ⟨pre, e, sa, atEvent⟩ := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).1
-  have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
+  obtain ⟨pre, e, sa, atEvent⟩ := ((rowPrefixCorrespondenceFromInput C P Ty d).2.2.1 x).1
+  have facts := ((rowPrefixCorrespondenceFromInput C P Ty d).2.2.1 x).2 pre e sa atEvent
   have nonread : sa.kind ≠ .read := by
     have matched := facts.2.1
     simp only [accessMatches, Bool.and_eq_true, beq_iff_eq] at matched
@@ -431,5 +440,9 @@ theorem rowInvalidationSound : RowInvalidationSound := by
   by_cases writes : refWrites e = []
   · exact keeps_unwritten survives selected read atEvent facts nonread writes
   · exact keeps_written survives free selected read atEvent facts nonread writes
+
+theorem rowInvalidationSound : RowInvalidationSound := by
+  intro C P Ty _ _ d
+  exact rowInvalidationSoundFromInput C P Ty d.toInput
 
 end Kernel.RowInvalidation

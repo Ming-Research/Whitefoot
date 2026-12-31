@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ReferentVersions.Headers
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Headers
 
 /-!
 # A loop over a projected run (#2199)
@@ -7,6 +9,9 @@ The whole-run write entry compares each captured place at its original
 index. This is enough for all the elements of a mixed version. A path
 outside that capture has no actual element to take from the store.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -25,11 +30,11 @@ private theorem reaches_slot {i : Nat} (lt : i < m.partCount) : StateProof.Reach
   | agg => exact .one lt
   | _ => simp [Owned.partCount] at lt
 
-theorem ProjectedHeader.reaches (run : ProjectedHeader row d h o)
+theorem projected_reaches (size : ∃ b es ks, h = .range b es ks ∧ o.partCount = es.length)
     (actual : captureContents t h = some x) (mix : Mix o x m)
     {e : RowEntry} {cut : Path} {z : Place} (path : CutPath e h cut z) :
     StateProof.Reaches m cut ∧ StateProof.Reaches x cut := by
-  obtain ⟨b, es, ks, rfl, count⟩ := run.count
+  obtain ⟨b, es, ks, rfl, count⟩ := size
   obtain ⟨_, i, rfl, slot⟩ := path
   change some (projectRange t es) = some x at actual
   cases actual
@@ -40,6 +45,12 @@ theorem ProjectedHeader.reaches (run : ProjectedHeader row d h o)
     exact right.2.symm.trans input
   have lt := (List.getElem?_eq_some_iff.mp slot).1
   exact ⟨reaches_slot (final.symm ▸ lt), reaches_slot (input.symm ▸ lt)⟩
+
+theorem ProjectedHeader.reaches (run : ProjectedHeader row d h o)
+    (actual : captureContents t h = some x) (mix : Mix o x m)
+    {e : RowEntry} {cut : Path} {z : Place} (path : CutPath e h cut z) :
+    StateProof.Reaches m cut ∧ StateProof.Reaches x cut :=
+  projected_reaches run.count actual mix path
 
 theorem ProjectedHeader.assembled (run : ProjectedHeader row d h o)
     (before : ValueAt σ row alive s root d ty h (some o))

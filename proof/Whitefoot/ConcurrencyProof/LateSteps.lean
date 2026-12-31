@@ -1,14 +1,16 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.OpenOrders
-import Whitefoot.ConcurrencyProof.Invariants
-import Whitefoot.ConcurrencyProof.JoinChildWalk
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ConcurrencyProof.MembersNeverWait
-import Whitefoot.ConcurrencyProof.ReplayOwed
-import Whitefoot.ConcurrencyProof.StepOrders
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.StrandOrigins
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.OpenOrders
+public import Whitefoot.ConcurrencyProof.Invariants
+public import Whitefoot.ConcurrencyProof.JoinChildWalk
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ConcurrencyProof.MembersNeverWait
+public import Whitefoot.ConcurrencyProof.ReplayOwed
+public import Whitefoot.ConcurrencyProof.StepOrders
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.StrandOrigins
 
 /-!
 # Block M2c of part L12's proofs (#1871)
@@ -30,6 +32,9 @@ most a row, whose accesses its strand's holding admits (`endState`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -254,7 +259,7 @@ theorem stateRoot {k : ObjKind} {i : ObjId} (h : k.root i = .state o) : k = .sha
 
 section Reached
 
-variable [Code C P] {c : C} {E : Env} {J : Judges Q} {T : Place → Owned → Prop} {src : StepSource}
+variable [Code C P] {c : C} {E : Env} {J : Judges Q} {T : CellDomain} {src : StepSource}
 
 theorem prefixStep (reach : Reaches c E (Machine.start c) u) (step : stepAt c E u src = some v) :
     u.trace.toList <+: v.trace.toList :=

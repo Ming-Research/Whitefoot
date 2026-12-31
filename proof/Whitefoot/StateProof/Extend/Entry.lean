@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.Extend.ValuesFor
+module
+
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.StateProof.Extend.ValuesFor
 
 /-!
 # The entry state is well formed: `EntryWellFormed`
@@ -9,6 +11,9 @@ The entry's roots are well formed where the signature is formed
 clauses need (`valuesFor_inv`) and adds facts, each only where the state can
 read it (`addMapped_wf`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

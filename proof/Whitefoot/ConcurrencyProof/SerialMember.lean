@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.SerialBelow
-import Whitefoot.ConcurrencyProof.SerialReduce
-import Whitefoot.ConcurrencyProof.MemberTransfer
-import Whitefoot.ConcurrencyProof.ReplayKeep
+module
+
+public import Whitefoot.ConcurrencyProof.SerialBelow
+public import Whitefoot.ConcurrencyProof.SerialReduce
+public import Whitefoot.ConcurrencyProof.MemberTransfer
+public import Whitefoot.ConcurrencyProof.ReplayKeep
 
 /-!
 # The member that runs, its two runs alone, and its starter below
@@ -16,12 +18,15 @@ record it reached (`solo_one`): the machine `varied` is the one that
 member's from the launch.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.SerialMember
 
 open SerialSites
 
 section solo
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {T : Place → Owned → Prop} {a v w n : Machine P}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {T : CellDomain} {a v w n : Machine P}
   {b : MemberSite P} {z : StrandId} {t : Strand P} {k : MemberKey} {s : Store}
 
 theorem stepped_live (step : stepAt c env v (.strand z) = some w) : v.ended = none := by
@@ -222,7 +227,7 @@ end solo
 /-! ## The member and its starter -/
 
 section running
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n u : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 
@@ -262,7 +267,7 @@ theorem waits_under (h : Between c env J T L m n u os) (w : Waiter L o u st) (li
 
 /-- An execution at the level `L + 1` stands at `n`, which has not ended, and
 `os` are its open sites. -/
-structure Stage (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat) (n : Machine P)
+structure Stage (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat) (n : Machine P)
     (os : List (LevelSite P)) : Prop where
   all : Everywhere (P := P) c (env.below (L + 1)) J T
   reach : Reaches c (env.below (L + 1)) (Machine.start c) n
@@ -280,7 +285,7 @@ theorem Stage.waiter (h : Stage c env J T L n os) (ho : o ∈ os) : ∃ st, Wait
 
 /-- What the proofs about the running member read of a machine: its record,
 its site and the two runs. -/
-structure Runner (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat) (n : Machine P)
+structure Runner (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat) (n : Machine P)
     (os : List (LevelSite P)) (o : LevelSite P) (x st : Strand P) (k : MemberKey) : Prop where
   stage : Stage c env J T L n os
   waiter : Waiter L o n st

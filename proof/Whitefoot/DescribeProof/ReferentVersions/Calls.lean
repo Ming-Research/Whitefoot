@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.MeasureCalls
-import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
-import Whitefoot.DescribeProof.ClauseReads.Shape
+module
+
+public import Whitefoot.DescribeProof.MeasureCalls
+public import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
+public import Whitefoot.DescribeProof.ClauseReads.Shape
 
 /-!
 # Parameter versions at the end of the call's region writes (#2199)
@@ -10,6 +12,9 @@ The incoming version can differ from the store outside that row. A
 projected root takes an element at its original index. The storage of a
 table result is a separate step after these writes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -31,14 +36,15 @@ theorem CutPath.place {e : RowEntry} {cut : Path} {z : Place} (path : CutPath e 
     obtain ⟨_, i, rfl, slot⟩ := path
     simp [placeOf, slot]
 
-theorem AgreesAt.returned {e : RowEntry} (before : AgreesAt a.store e h (ownedOf old))
-    (returned : CallReturned σ st info v a b params result)
+theorem AgreesAt.returned_frame {e : RowEntry} (before : AgreesAt a.store e h (ownedOf old))
     (capture : Captured st v a b root h)
-    (apart : ∀ cut z, CutPath e h cut z → ∀ p, OtherAt st info v a.store root p → p.overlaps z = false)
+    (kept : ∀ cut z, CutPath e h cut z → ∀ tail,
+      (∀ q, PathAt st info v a.store root q → ¬ q <+: (cut ++ tail) ∧ ¬ (cut ++ tail) <+: q) →
+      ownedAt a.store (z.below tail) = ownedAt b.store (z.below tail))
     (writes : Became (PathAt st info v a.store root) (PathAt st info v a.store root)
       (rootContent st b root) new old) : AgreesAt b.store e h (ownedOf new) := by
   intro cut z path
-  have frame := call_cut_frame returned capture path.place (apart cut z path)
+  have frame := kept cut z path
   rcases writes with ⟨none_, rfl⟩ | ⟨_, rfl⟩ | ⟨w, x, m, rfl, input, rfl, mixed, layout⟩
   · rw [before cut z path]
     simpa [Place.below] using frame [] (fun q mem => absurd mem (none_ q))
@@ -47,6 +53,15 @@ theorem AgreesAt.returned {e : RowEntry} (before : AgreesAt a.store e h (ownedOf
   · have actual := agrees_entry b.store e h cut z path
     rw [← capture.after, input] at actual
     exact AgreesAt.call_cut (old := w) (input := x) before path actual mixed layout frame
+
+theorem AgreesAt.returned {e : RowEntry} (before : AgreesAt a.store e h (ownedOf old))
+    (returned : CallReturned σ st info v a b params result)
+    (capture : Captured st v a b root h)
+    (apart : ∀ cut z, CutPath e h cut z → ∀ p, OtherAt st info v a.store root p → p.overlaps z = false)
+    (writes : Became (PathAt st info v a.store root) (PathAt st info v a.store root)
+      (rootContent st b root) new old) : AgreesAt b.store e h (ownedOf new) := by
+  exact before.returned_frame capture
+    (fun cut z path => call_cut_frame returned capture path.place (apart cut z path)) writes
 
 /-- A static cut contains each physical write. For a window, use its
 outer field path and supply the type of the actual window there. -/

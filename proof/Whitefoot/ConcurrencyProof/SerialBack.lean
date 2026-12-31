@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.SerialRows
-import Whitefoot.ConcurrencyProof.SerialCalls
-import Whitefoot.ConcurrencyProof.SerialPending
-import Whitefoot.ConcurrencyProof.SerialLaunch
-import Whitefoot.ConcurrencyProof.SerialJoin
-import Whitefoot.ConcurrencyProof.SerialOthers
+module
+
+public import Whitefoot.ConcurrencyProof.SerialRows
+public import Whitefoot.ConcurrencyProof.SerialCalls
+public import Whitefoot.ConcurrencyProof.SerialPending
+public import Whitefoot.ConcurrencyProof.SerialLaunch
+public import Whitefoot.ConcurrencyProof.SerialJoin
+public import Whitefoot.ConcurrencyProof.SerialOthers
 
 /-!
 # From a level to the one above, and the ends of executions
@@ -16,6 +18,9 @@ same source, which the other parts match below. That step is not stuck, since
 no strand is where the choice is faithful (`ChoiceFaithful`). None of the six
 parts takes this one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -30,7 +35,7 @@ machine above is settled (`Machine.Settled`). -/
 def SerialBack : Prop :=
   SerialRows → SerialCalls → SerialPending → SerialLaunch → SerialJoin → SerialOthers →
   ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q)
-    (T : Place → Owned → Prop) (L : Nat) (m n : Machine P),
+    (T : CellDomain) (L : Nat) (m n : Machine P),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n →
     (∀ (s : StepSource) (m' : Machine P), ¬ AfterIncomplete m (m.originOf s.concerns) →
       stepAt c (env.below L) m s = some m' →

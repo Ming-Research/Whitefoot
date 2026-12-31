@@ -1,4 +1,7 @@
-import Whitefoot.StateTypes
+module
+
+public import Whitefoot.Delivery
+public import Whitefoot.StateTypes
 
 /-!
 # The rows and a reading's setting select the same places
@@ -22,18 +25,22 @@ where the source writes it, and the reader answers by the type there, so one
 name may stand at different places of two types.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 variable {σ : StateSetting}
 
 /-! ## A step -/
 
-/-- The setting reads a measure of a type as the rows do: a constant, or the
-word stored at a path. The length of a run or of selected entries is a value
-of the reference to it, and no part of a place. -/
+/-- The setting agrees with the rows on constants and on words stored at
+nonempty paths below a value. An ordinary range reference carries its
+length, so reading it selects no place. For a selection of `n` map entries,
+the rows read the count at `[Layout.lengths, n]` in the map's read-only table. -/
 def MeasureSelects (σ : StateSetting) (t : σ.Ty) (m : String) : MeasureRead → Prop
   | .constant n => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true → σ.measure t m w = some (n : Int)
-  | .word path => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true →
+  | .word path => path ≠ [] ∧ σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true →
       ∃ z, w.at? path = some (.int 64 false z) ∧ σ.measure t m w = some z
   | .elements | .entries => True
 
@@ -177,6 +184,16 @@ def destructuredPath (s : Tree) : List String :=
   | _ :: n :: _ => calleePath (n.tokens.length * 4 + 8) n
   | _ => []
 
+/-- The field and the binder of one entry of a list of fields. -/
+def bindOf (fb : Tree) : Option (String × String) :=
+  match fb.kids with
+  | [.leaf x, _, .leaf y] => some (x.text, y.text)
+  | _ => none
+
+/-- The fields a destructuring binds, each with its binder. -/
+def fieldsBound (kids : List Tree) : List (String × String) :=
+  ((kids.filter (·.prod == "fieldbind_list")).flatMap Tree.kids).filterMap bindOf
+
 /-- What a propagation passes on of a value of a type: a success's payload,
 and a failure whose value is the one a construction of the failure's payload
 makes at the function's result type [ERR-3]. -/
@@ -210,12 +227,74 @@ def ReleasesEach (prm : RowParams) : Prop :=
   ∀ pt : SourcePt, ∃ walk : String → Option (Owned → List ObjId), ∀ (act : ActId) (gone : List String),
     prm.release pt act gone = gone.filterMap fun b => (walk b).map fun w => (Place.binding act b, w)
 
+/-! ## The places of a second row -/
+
+/-- The part moves whose held values are at a point of a function: that of its
+statement, or, at a stage of a return whose result list holds a call or makes a
+handle, that of the expression the stage evaluates, as `symEdgesOf` reads them. Two
+expressions of one list hold their values in slots of the same name, one after
+the other, so the stage says whose they are. -/
+def heldMoves (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (phase : Nat) : List PartMove :=
+  match stmtAt f.body pos with
+  | none => []
+  | some s =>
+    match listStage? prm src f.name s.stmt phase with
+    | some (es, i, _) => (es[i]?.bind fun e => partMove? (scopeAt f pos) (.node "return_stmt" [e])).toList
+    | none => (partMove? (scopeAt f pos) s.stmt).toList
+
+/-- Whole statements have one rewrite, also used by their continuations.
+A staged return instead rewrites each expression separately. Pair each such
+rewrite with its evaluation phase, excluding saving and collection rows. -/
+def heldRows (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) :
+    List (Option Nat × PartMove) :=
+  match stmtAt f.body pos with
+  | none => []
+  | some s =>
+    let scope := scopeAt f pos
+    match listStage? prm src f.name s.stmt 0 with
+    | none => (partMove? scope s.stmt).toList.map (none, ·)
+    | some (es, _, _) => (List.range es.length).filterMap fun i => do
+        let e ← es[i]?
+        let m ← partMove? scope (.node "return_stmt" [e])
+        return (some (21 + 2 * i), m)
+
+/-- The executable places of the generated row, including nested subscripts.
+Use full suffixes, so an invented mixture of held and written endpoints
+cannot stand for a step of this row. -/
+def heldSteps (m : PartMove) : List Tree :=
+  let nodes := ownNodes true (m.stmt.size + 1) m.stmt
+  (nodes.filter fun n => ["call", "expr", "place"].contains n.prod).flatMap fun n =>
+    (Tree.all n.size n).filter (·.prod == "psuffix")
+
+def PartMove.SameCells (m : PartMove) (prm : RowParams) (src : Source) : Prop :=
+  ∀ s ∈ heldSteps m, prm.subscript src (m.written s) = prm.subscript src s
+
+/-- The rows' subscript cell at each step of a place over held values is the one at
+the step the source writes. The second row of a statement that moves a part reads
+such places: it borrows a place with the slot of a held value for a subscript or an
+endpoint of a run (`holdOperand`), and `PartMove.written` gives the source's place.
+A step keeps its bracket, by which the source tells it from every other. -/
+def HeldCells (prm : RowParams) (src : Source) (f : SourceFn) : Prop :=
+  ∀ pos ∈ fnPositions f, ∀ row ∈ heldRows prm src f pos, row.2.SameCells prm src
+
+/-- A descriptor is read from the owner, before the final selector.
+Its subscript translates element offsets after the extent is known.
+A segment number itself has no individual slot. -/
+def DescriptorCellsRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ) : Prop :=
+  ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p d, borrowedOutright x.2 = some p →
+    descriptorBorrow? (prm.storage src) p = some d →
+    ∃ t tc, sp.exprTy f x.1 (placeExpr d.base) = some t ∧ σ.rangeCells = some tc ∧
+      prm.storage src d.base = some (tc.selectorCells t) ∧
+      (d.selector = .segment → p.kids.getLast?.bind (prm.subscript src) = none)
+
 /-- The rows and the setting select the same places.
 
 - `places`: under the types `TypesRead` gives a function's bindings, each
   place the source writes takes the same step in both: a field's and a payload
   field's index, a subscript's slot with the path to it, a measure's value and
   a run's slots.
+- `heldCells`: a subscript or a run's endpoint that a statement's second row
+  reads from a held value has the cell of the step the source writes.
 - `keys`: a subscript by a key has an offset of its kind (`KeyOperand`).
 - `sets`: a subscript by a key set is the last step of its place, whose borrow
   selects entries [OP-4].
@@ -224,7 +303,10 @@ def ReleasesEach (prm : RowParams) : Prop :=
   field [MSR-1], and the rows read it as one.
 - `constructions`, `arms`, `destructured`: a constructed value has the tag and
   the order of fields its type has, and an arm or a destructuring reads the
-  fields its variant or struct has.
+  fields its variant or struct has, among them each one it binds [GRAM-8].
+- `matched`: the value a match dispatches on has a type.
+- `integers`: a match with an arm that names a literal or a constant is on a
+  value of an integer type [GRAM-12].
 - `lists`: a result list's values are the fields of its one value, in order.
 - `outcomes`: a propagation finds the success and the failure the setting's
   `Ok` and `Err` are (`OutcomeRead`).
@@ -235,6 +317,8 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
   places : ∀ f ∈ src.fns, ∃ (rootTy : String → Option σ.Ty) (pageTy : σ.Ty → Option σ.Ty),
     PageTypes pageTy ∧ AllGiven (typeEquations prm sp src f rootTy pageTy) ∧
     ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → PlaceSelects prm src f rootTy x.1 p
+  descriptors : DescriptorCellsRead src prm sp
+  heldCells : ∀ f ∈ src.fns, HeldCells prm src f
   keys : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → ∀ s ∈ p.kids, KeyOperand prm src sp f x.1 s
   sets : ∀ f ∈ src.fns, ∀ x ∈ typedExprs f, ∀ p, x.2 = placeExpr p → ∀ (above : List Tree) (s next : Tree)
     (rest : List Tree), p.kids = above ++ s :: next :: rest → prm.key src s ≠ some .set
@@ -247,12 +331,21 @@ structure PlacesRead (src : Source) (prm : RowParams) (sp : SourceStateParams σ
       (e : Tree) (t : σ.Ty),
     firstLeaf? arm.kids = some n → n.shape = .upper → prm.arm src arm = some (tag, fields) →
     ((valueForm? x.2.stmt).getD x.2.stmt).kids.find? (·.prod == "expr") = some e →
-    sp.exprTy f x.1 (dispatchedExpr e) = some t → VariantRead σ t n.text tag fields
+    sp.exprTy f x.1 (dispatchedExpr e) = some t →
+    VariantRead σ t n.text tag fields ∧ ∀ b ∈ armBinders arm, b.1 ∈ fields
+  matched : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, armsOf x.2 ≠ [] → ∀ e : Tree,
+    ((valueForm? x.2.stmt).getD x.2.stmt).kids.find? (·.prod == "expr") = some e →
+    (sp.exprTy f x.1 (dispatchedExpr e)).isSome = true
+  integers : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ arm ∈ armsOf x.2, ∀ (n : Tok) (e : Tree) (t : σ.Ty),
+    firstLeaf? arm.kids = some n → n.shape ≠ .upper → n.text ≠ "else" →
+    ((valueForm? x.2.stmt).getD x.2.stmt).kids.find? (·.prod == "expr") = some e →
+    sp.exprTy f x.1 (dispatchedExpr e) = some t → (σ.range t).isSome = true
   destructured : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, hasNode x.2.stmt.kids "fieldbind_list" = true →
     x.2.stmt.prod = "let_stmt" → ∀ (p : Tree) (tag : Nat) (fields : List String) (t : σ.Ty),
     x.2.stmt.kids.find? (·.prod == "place") = some p →
     prm.callee src (destructuredPath x.2.stmt) = .construction tag fields →
-    sp.exprTy f x.1 (placeExpr p) = some t → StructRead σ t tag fields
+    sp.exprTy f x.1 (placeExpr p) = some t →
+    StructRead σ t tag fields ∧ ∀ b ∈ fieldsBound x.2.stmt.kids, b.1 ∈ fields
   lists : ∀ f ∈ src.fns, f.results.length ≠ 1 → ∀ d, sp.declared f.name = some d → ∀ (k : Nat) (r : String),
     f.results[k]? = some r → (σ.field d.resultTy r).map (·.1) = some k
   outcomes : ∀ f ∈ src.fns, ∀ x ∈ statementsOf f, ∀ (e : Tree) (t : σ.Ty), propagated? x.2.stmt = some e →

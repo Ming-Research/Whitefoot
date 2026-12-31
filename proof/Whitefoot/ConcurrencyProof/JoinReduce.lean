@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.ConcurrencyProof.StorePut
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # Reduction, removal of child activations and resumption (#1129)
 
@@ -9,6 +11,9 @@ The join takes its step from the available targets and returned copies.
 A chain from the in-order execution identifies the value left at a target
 but is not needed to produce the step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace JoinReduce
@@ -36,7 +41,7 @@ private theorem ownWrite {s : Store} {p : Place} (existsP : s.placeExists p = tr
 
 /-! ## One column of returned copies -/
 
-private def operand (h : Option Held) : Option Owned :=
+def operand (h : Option Held) : Option Owned :=
   match h with
   | some (.owned v) => some v
   | _ => none
@@ -127,7 +132,7 @@ private theorem idleChain {T : Owned → Prop} {f : Family} (law : f.Lawful T) :
     subst same
     exact idleChain law held more rest
 
-private def actsOf (ids : List StrandId) : List ActId := ids.map fun z => (z, 0)
+def actsOf (ids : List StrandId) : List ActId := ids.map fun z => (z, 0)
 
 private theorem operands (s : Store) (ids : List StrandId) (x : CellPart) :
     ((actsOf ids).filterMap fun a =>
@@ -139,6 +144,7 @@ private theorem operands (s : Store) (ids : List StrandId) (x : CellPart) :
   | cons z ids ih =>
     simp only [actsOf, returnedCopies, List.map_cons, List.filterMap_cons, operand] at ih ⊢
     rw [ih]
+    rfl
 
 private theorem marked (s : Store) (ids : List StrandId) (x : CellPart) :
     ((actsOf ids).any fun a => (s.get? (x.copy a)).isSome) =
@@ -146,18 +152,18 @@ private theorem marked (s : Store) (ids : List StrandId) (x : CellPart) :
   simp [actsOf, returnedCopies, List.any_map, Function.comp_def]
 
 variable {P : Type} {m n u : Machine P} {st : Strand P} {ids : List StrandId}
-  {T : Place → Owned → Prop} {cl : CellPart}
+  {T : CellDomain} {cl : CellPart}
 
-private structure Preserved (m n : Machine P) : Prop where
+structure Preserved (m n : Machine P) : Prop where
   strands : n.strands = m.strands
   ended : n.ended = m.ended
   members : n.members = m.members
   origins : n.origins = m.origins
   acts : n.store.acts = m.store.acts
 
-private theorem Preserved.refl (m : Machine P) : Preserved m m := ⟨rfl, rfl, rfl, rfl, rfl⟩
+theorem Preserved.refl (m : Machine P) : Preserved m m := ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-private theorem Preserved.trans (a : Preserved m n) (b : Preserved n u) : Preserved m u :=
+theorem Preserved.trans (a : Preserved m n) (b : Preserved n u) : Preserved m u :=
   ⟨b.strands.trans a.strands, b.ended.trans a.ended, b.members.trans a.members,
    b.origins.trans a.origins, b.acts.trans a.acts⟩
 
@@ -194,18 +200,18 @@ private theorem write (m : Machine P) (y : StrandId) (ks : List EvKind) (holding
   · rw [store]
     exact fun q away => PlaceFrame.put_observe put away
 
-private structure Available (T : Place → Owned → Prop) (st : Strand P) (ids : List StrandId)
+structure Available (T : CellDomain) (st : Strand P) (ids : List StrandId)
     (s : Store) (cl : CellPart) : Prop where
-  lawful : cl.family.Lawful (T cl.cell)
-  holds : cl.family.Holds (T cl.cell) (s.get? (st.reached cl.cell))
+  lawful : cl.family.Lawful (T cl)
+  holds : cl.family.Holds (T cl) (s.get? (st.reached cl.cell))
   write : ({kind := .write, place := st.reached cl.cell} : Access).defined s st.writes = true
   separate : ∀ z ∈ ids, ∀ name, (st.reached cl.cell).root ≠ .binding (z, 0) name
-  copies : ∀ h ∈ returnedCopies s ids cl, cl.family.Holds (T cl.cell) h
-  entries : cl.family.WritesTaken (s.takesAt (st.reached cl.cell)) (T cl.cell)
+  copies : ∀ h ∈ returnedCopies s ids cl, cl.family.Holds (T cl) h
+  entries : cl.family.WritesTaken (s.takesAt (st.reached cl.cell)) (T cl)
 
-private def Endpoint (T : Place → Owned → Prop) (st : Strand P) (ids : List StrandId)
+def Endpoint (T : CellDomain) (st : Strand P) (ids : List StrandId)
     (s t : Store) (cl : CellPart) : Prop :=
-  ∀ last, cl.family.CopyChain (T cl.cell) (returnedCopies s ids cl)
+  ∀ last, cl.family.CopyChain (T cl) (returnedCopies s ids cl)
     (s.get? (st.reached cl.cell)) last → t.get? (st.reached cl.cell) = last
 
 private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.store cl) :
@@ -219,7 +225,7 @@ private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.sto
   let p := st.reached cell
   cases family with
   | op e op =>
-    have holds : (Family.op e op).Holds (T cell) (m.store.get? p) := a.holds
+    have holds : (Family.op e op).Holds (T ⟨i, below, cell, .op e op⟩) (m.store.get? p) := a.holds
     obtain ⟨v, hv⟩ : ∃ v, m.store.get? p = some (.owned v) := by
       cases h : m.store.get? p with
       | none => rw [h] at holds; exact False.elim holds
@@ -232,7 +238,7 @@ private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.sto
       rw [show copies.length = _ from allOperands a.copies]
       simp [returnedCopies, actsOf]
     let ks := EvKind.access {kind := .read, place := p} :: reads
-    have typed : ∀ c ∈ copies, T cell c := by
+    have typed : ∀ c ∈ copies, T ⟨i, below, cell, .op e op⟩ c := by
       intro c hc
       obtain ⟨h, hh, eq⟩ := List.mem_filterMap.mp hc
       have held := a.copies h hh
@@ -244,11 +250,11 @@ private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.sto
           cases eq
           exact held
         | _ => cases eq
-    have current : T cell v := by
+    have current : T ⟨i, below, cell, .op e op⟩ v := by
       have h := holds
       rw [hv] at h
       exact h
-    have result : T cell (copies.foldl op v) :=
+    have result : T ⟨i, below, cell, .op e op⟩ (copies.foldl op v) :=
       foldClosed a.lawful.2.1 copies v current typed
     obtain ⟨n, step, keep, read, frame, shape⟩ :=
       write m y ks st.writes p (copies.foldl op v) a.write (a.entries _ result)
@@ -263,7 +269,7 @@ private theorem one (m : Machine P) (y : StrandId) (a : Available T st ids m.sto
       rw [eq, len]
       simpa using step
     · intro last chain
-      change (Family.op e op).CopyChain (T cell) _ (m.store.get? p) last at chain
+      change (Family.op e op).CopyChain (T ⟨i, below, cell, .op e op⟩) _ (m.store.get? p) last at chain
       rw [hv] at chain
       exact read.trans (opChain a.lawful chain)
   | mark x =>
@@ -301,7 +307,7 @@ private theorem compose {s t u : Store} {p : Place} (a : PlaceAgrees s t p)
     (b : PlaceAgrees t u p) : PlaceAgrees s u p :=
   ⟨a.1.trans b.1, fun q h => (a.2 q h).trans (b.2 q h)⟩
 
-private theorem Available.move {s t : Store} (a : Available T st ids s cl)
+theorem Available.move {s t : Store} (a : Available T st ids s cl)
     (target : Agrees s t (st.reached cl.cell))
     (col : returnedCopies s ids cl = returnedCopies t ids cl) : Available T st ids t cl := by
   have takes : s.takesAt (st.reached cl.cell) = t.takesAt (st.reached cl.cell) := by
@@ -363,7 +369,7 @@ private theorem suffix (m : Machine P) (y : StrandId) (st : Strand P) (ids : Lis
 
 /-! ## Completion and removal of the child activations -/
 
-private def Complete (m : Machine P) (ids : List StrandId) : Prop :=
+def Complete (m : Machine P) (ids : List StrandId) : Prop :=
   ∀ z ∈ ids, ∃ child, m.strand? z = some child ∧ child.completed = true ∧ child.resultTo = none
 
 private theorem ready (done : Complete m ids) : waitingAtJoin m ids = none := by
@@ -393,7 +399,7 @@ private theorem dropActs (s : Store) (acts : List ActId) (a : ActId) :
     rw [List.foldl_cons, ih]
     simp [Store.dropActivation, and_assoc]
 
-private def keep (a : ActId) : Root → Bool
+def keep (a : ActId) : Root → Bool
   | .binding b _ => b != a
   | _ => true
 

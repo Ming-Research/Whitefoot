@@ -1,13 +1,15 @@
-import Whitefoot.OwnProofs.CallCover
-import Whitefoot.OwnProofs.CallProjection
-import Whitefoot.OwnProofs.LiveTargets
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.OwnProofs.StateLanding
+module
+
+public import Whitefoot.OwnProofs.CallCover
+public import Whitefoot.OwnProofs.CallProjection
+public import Whitefoot.OwnProofs.LiveTargets
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.OwnProofs.StateLanding
 
 /-!
 # What a reference argument at a written parameter selects
@@ -19,6 +21,9 @@ measure (`writesMeasure`, TYPE-2), and one that starts at a parameter of the
 caller is under a `writes` entry of the caller's row (`rowsCover`), whose own
 argument selected no word (`Loc.mayWord`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -164,7 +169,7 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
     rw [hh] at ready
     obtain ⟨h, found, valid⟩ := any_witness ready
     exact ⟨h, found, Option.isNone_iff_eq_none.mp valid⟩
-  have wf := RowPrefixReferencesProof.held_at_cut d.toRowContext (rowPrefixBindings C P Ty d.toRowContext).1 bound atNow
+  have wf := RowPrefixReferencesProof.held_at_cut d.toRowContext.toInput (rowPrefixBindings C P Ty d.toRowContext).1 bound atNow
   have ranges : rangesWellFormed now = true := (Bool.and_eq_true_iff.mp
     (show (passedRefsOutside now d.f.act && rangesWellFormed now) = true from wf)).2
   have plain := d.argument_plain split passes actual param written
@@ -183,7 +188,7 @@ theorem RowDone.argument_strict (d : RowDone C P Ty) {pre post : List (Ev Ty)} {
       | ref => trivial
       | range b es => exact (ov_root_range ranges held).1
   · intro name z ks _ stored
-    exact RowBinding.boundary_lookup (d := d.toRowContext) cut (by rw [stored]; cases z <;> rfl)
+    exact RowBinding.boundary_lookup (d := d.toRowContext.toInput) cut (by rw [stored]; cases z <;> rfl)
   · intro name hh nil
     unfold resolveFormation at formed
     rw [RowOperands.resolve_split, nil, List.foldl_nil] at formed

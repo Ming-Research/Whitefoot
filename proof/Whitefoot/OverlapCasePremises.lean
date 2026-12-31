@@ -1,9 +1,11 @@
-import Whitefoot.OverlapCasePremisesWalk
-import Whitefoot.PremiseWalk
-import Whitefoot.OverlapCaseResults
-import Whitefoot.OverlapCaseProof.Choice
-import Whitefoot.SourceRowsProof
-import Whitefoot.SafetyMachine
+module
+
+public import Whitefoot.OverlapCasePremisesWalk
+public import Whitefoot.PremiseWalk
+public import Whitefoot.OverlapCaseResults
+public import Whitefoot.OverlapCaseProof.Choice
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.SafetyMachine
 
 /-!
 # Part L12's per-machine premises on the first case of automatic overlap
@@ -32,6 +34,9 @@ three pieces' premises speak only of an execution the host did not terminate
 (`HostTerminated`): the host may terminate it while a member runs, and part
 L12's pieces take that premise (`TakenFaithful`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -93,7 +98,7 @@ def OverlapCaseStepsFaithful : Prop :=
 /-- No site of the case's code lists a cell, so every execution's cells are
 lawful under any typing of their places (`CellsLawfulIn`). -/
 def OverlapCaseCellsLawful : Prop :=
-  ∀ (T : Place → Owned → Prop) (env : Env) (m : Machine SourcePt), CellsLawfulIn overlapCaseCode T env m
+  ∀ (T : CellDomain) (env : Env) (m : Machine SourcePt), CellsLawfulIn overlapCaseCode T env m
 
 /-- Each member of the case's site, run alone from where an execution under
 any environment started it, is never stuck, makes only accesses its views
@@ -133,7 +138,7 @@ def OverlapCaseOrdersCover : Prop :=
 execution of the case's code reaches, under any environment whose trusted
 base reports no exhaustion (`MemberFacts`). -/
 def OverlapCaseMemberFacts : Prop :=
-  ∀ (T : Place → Owned → Prop) (env : Env) (m : Machine SourcePt), NoExhaustion env →
+  ∀ (T : CellDomain) (env : Env) (m : Machine SourcePt), NoExhaustion env →
     Reaches overlapCaseCode env (Machine.start overlapCaseCode) m →
     MemberFacts overlapCaseCode env overlapCaseCode.judges overlapCaseCode.views siteDenotes T m
 
@@ -141,7 +146,7 @@ def OverlapCaseMemberFacts : Prop :=
 the case's code that takes no more sites than one under `env` does, where
 `env`'s trusted base reports no exhaustion (`ChoiceFaithful`). -/
 def OverlapCaseChoiceFaithful : Prop :=
-  ∀ (T : Place → Owned → Prop) (env : Env), NoExhaustion env →
+  ∀ (T : CellDomain) (env : Env), NoExhaustion env →
     ChoiceFaithful (P := SourcePt) overlapCaseCode env overlapCaseCode.judges T
 
 /-- At every machine of every execution of the case's code that takes no more
@@ -165,7 +170,7 @@ host did not terminate, under any environment whose trusted base reports no
 exhaustion (`TakenFaithful`). The pieces take an execution the host did not
 terminate (`HostTerminated`), so this says nothing of one it did. -/
 def OverlapCaseTakenFaithful : Prop :=
-  ∀ (T : Place → Owned → Prop) (env : Env) (m : Machine SourcePt), NoExhaustion env →
+  ∀ (T : CellDomain) (env : Env) (m : Machine SourcePt), NoExhaustion env →
     Reaches overlapCaseCode env (Machine.start overlapCaseCode) m → OrdersCover env m → ¬ HostTerminated m →
     TakenFaithful overlapCaseCode env overlapCaseCode.judges T m
 

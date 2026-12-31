@@ -1,6 +1,11 @@
-import Whitefoot.CalleeStack
+module
+
+public import Whitefoot.CalleeStack
 
 /-! # Replacing a strand and installing a site's children -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

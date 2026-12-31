@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.KnownReferents.Functions
-import Whitefoot.DescribeProof.KnownReferents.Arms
-import Whitefoot.DescribeProof.KnownReferents.Children
-import Whitefoot.DescribeProof.KnownReferents.Headers
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Functions
+public import Whitefoot.DescribeProof.KnownReferents.Arms
+public import Whitefoot.DescribeProof.KnownReferents.Children
+public import Whitefoot.DescribeProof.KnownReferents.Headers
 
 /-!
 # The walks of each statement (part L8, #2193)
@@ -11,6 +13,9 @@ An ordinary initializer can introduce a fixed reference. The other results,
 including those read out of a tuple or an outcome, cannot. Atomic bindings
 have their own introduction rule.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 
@@ -52,7 +57,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     exact edges_append (hEdge _ _ _ _ (hOn _ _) (w.append (walks_one trivial)))
       (hEdge _ _ _ _ (hOn _ _) (w.append (walks_one trivial)))
   have hSteps : ∀ after v opt steps est, (steps, est) ∈ armSteps after v opt →
-      RootTypes.ArmStep s pt.pos v after opt steps ∧ Locals est := by
+      RootTypes.ArmStep s pt.pos v opt after steps ∧ Locals est := by
     intro after v opt steps est mem
     obtain ⟨arm, locals⟩ := RootTypes.arm_steps (x := (steps, est)) (pattern := armPattern)
       (A := fun k => nm s!"arm {k}") (N := fun k t => nm s!"arm {k} {t}") mem
@@ -63,7 +68,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
     intro acts after v opt clear safe w u
     simp only [armEdges]
     refine edges_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
-    obtain ⟨arm, locals⟩ := hSteps _ _ _ _ _ (RootTypes.mem_index hx)
+    obtain ⟨arm, locals⟩ := hSteps after _ _ _ _ (RootTypes.mem_index hx)
     exact edge_walk reads hf formal locals (hOn _ _) (w.append (arm_walks safe clear u arm))
   have hReturn : ∀ q rest, (q, rest) ∈ returned → ReachesSite f (some q) ∧ Walks (sourceFixes sp f) rest := by
     intro q rest hx
@@ -153,8 +158,12 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
       · next acts q made =>
         obtain ⟨w, output⟩ := (evaluations I fuel).place _ _ take.path (acts, q) made
         split
-        · next bs es hbs hes =>
-          refine hEdge _ _ _ _ following_site (walks_pairs w ?_ ?_)
+        · next value bs es hv hbs hes =>
+          have read : Calm (sourceFixes sp f) value := reading_calm q _ value hv
+          refine hEdge _ _ _ _ following_site ?_
+          rw [show acts ++ value :: bs.map Prod.fst = (acts ++ [value]) ++ bs.map Prod.fst by
+            simp only [List.append_assoc, List.cons_append, List.nil_append]]
+          refine walks_pairs (w.append (walks_one read)) ?_ ?_
           · refine Formed.gives_mapM (P := fun l : Act σ × Act σ =>
               Calm (sourceFixes sp f) l.1 ∧ Calm (sourceFixes sp f) l.2) _ (fun ⟨fld, bd⟩ hx => ?_) bs hbs
             obtain ⟨fb, hfb, kids⟩ := List.mem_filterMap.1 hx
@@ -490,7 +499,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         split
         · exact hCall _ _ _ _ hAgain ok .nil
         · refine edges_flat fun ⟨⟨steps, est⟩, k⟩ hx => ?_
-          obtain ⟨arm, locals⟩ := hSteps _ _ _ _ _ (RootTypes.mem_index hx)
+          obtain ⟨arm, locals⟩ := hSteps [] _ _ _ _ (RootTypes.mem_index hx)
           exact hWith _ _ _ _ _ locals (hOn _ _) ok (arm_walks heldOK clear .nil arm)
       · split
         · next acts v made =>

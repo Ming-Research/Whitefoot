@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.Borrows
-import Whitefoot.DescribeProof.Expressions.Constructions
-import Whitefoot.DescribeProof.Forms.Simple
+module
+
+public import Whitefoot.DescribeProof.Expressions.Borrows
+public import Whitefoot.DescribeProof.Expressions.Constructions
+public import Whitefoot.DescribeProof.Forms.Simple
 
 /-!
 # The end of an expression (part L8, #2182)
@@ -11,6 +13,9 @@ Operations and constructions already have this condition for their operands
 from the reading. Only an exchange has writes after its operands. Its case
 is supplied by the walker.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 
@@ -78,6 +83,7 @@ theorem expression_form {σ : StateSetting} {prm : RowParams} {sp : SourceStateP
 left to the caller is the one that exchanges two places. -/
 theorem expression_taken (given : OperandPremises env start received m prior s f K fn rd q written)
     (atoms : ∀ n, AtomsTo K fn rd q written n) {e : Tree} (typed : (q, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written e)
     {fuel fuel' : Nat} {name x : String} {acts : List (Act (R.setting src))}
     (gives : exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel' name e =
       some (acts, x)) {later : List (Act (R.setting src))} {st : State (R.setting src)} {b : ArrivalAt (R.setting src)}
@@ -100,10 +106,10 @@ theorem expression_taken (given : OperandPremises env start received m prior s f
   rcases expression_form is gives with
     ⟨ak, rfl⟩ | ⟨r, args, applied⟩ | ⟨ck, tag, fields, kids, target⟩ | ⟨ck, kids, target⟩
   · rw [exprActs_atom] at gives
-    exact (atom_evaluated atoms (a := .node "atom" ak) (fuel := fuel) (k := k) rfl typed gives edge placed row
+    exact (atom_evaluated atoms (a := .node "atom" ak) (fuel := fuel) (k := k) rfl typed (origin.kid List.mem_cons_self) gives edge placed row
       present).taken
-  · exact operation_taken given atoms applied typed gives edge placed row
-  · exact construction_taken given atoms kids target typed gives edge placed row
+  · exact operation_taken given atoms applied typed origin gives edge placed row
+  · exact construction_taken given atoms kids target typed origin gives edge placed row
   · exact exchange ck kids target
 
 end Kernel.DescribeProof

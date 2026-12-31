@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.OwnWriteTyped
-import Whitefoot.DescribeProof.HeldReferences.Given
+module
+
+public import Whitefoot.DescribeProof.OwnWriteTyped
+public import Whitefoot.DescribeProof.HeldReferences.Given
 
 /-!
 # The references an act makes
@@ -8,6 +10,9 @@ A reference value that an act forms, of a root's path (`named_form`, `named_form
 of what another reference refers to (`named_refPart`, `named_slice`), selects one target
 and is settled, where the reference it is taken of is.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -173,7 +178,7 @@ def FormalTypes (S : State σ) : Prop :=
       (S.tyOf (entryVerName d.parameter)).bind σ.referent = some ty
 
 theorem typed_capture {S : State σ} (wf : S.WellFormed = true) {u : SValuation} {a : ArrivalAt σ}
-    (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
+    (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} {tr : String → Prop} (al : AliveWith σ S u a A tr)
     (params : FormalTypes S) (was : TypedAt S u a) {root ver : String} {ty : σ.Ty} {d : FormalReads}
     (hr : S.rootVer root = some ver) (formal : S.formal? root = some d) (ht : S.tyOf ver = some ty)
     (valid : formalValid S a root = true) (kept : S.passedKept root = true) :
@@ -203,7 +208,7 @@ theorem typed_selection (laws : StateLaws σ) {s : Store} {idx : String → Opti
 
 theorem named_form (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name root : String} {path : SPath}
     {t : σ.Ty} {extent : Option Term} (formed : (Act.form name root path t extent : Act σ).formedIn S = true)
-    {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
+    {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} {tr : String → Prop} (al : AliveWith σ S u a A tr)
     (taken : ActTaken σ S u a b (.form name root path t extent)) (output : ActOutput S (.form name root path t extent) u w)
     (coverT : CoversUnder σ (S.perform (.form name root path t extent)) b w) :
     Follows σ (S.perform (.form name root path t extent)) w a.store (Reached σ a.store A)
@@ -218,7 +223,7 @@ theorem named_form (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tru
   obtain rfl := laws.same_ty _ _ same
   have hty : S.tyOf ver = some baseTy := tyOf_of_node? hnode
   have typed : pathTy σ baseTy (path.canonical S.canon) = some s := by rw [pathTy_canonical]; exact hs
-  obtain ⟨_, _, valid, extent_, _, _, counted⟩ := id taken
+  obtain ⟨_, _, valid, extent_, _, _, _, counted⟩ := id taken
   obtain ⟨p, parent, stand, at_, spots, leads⟩ := root_spots wS cover al hr hty valid kept
   have added := formRef_added laws wf (fresh_name fresh) pathOk (extent := extent) (fun e eq => by
     subst eq
@@ -342,11 +347,13 @@ theorem element_typed {S : State σ} {ver par : String} {way : SPath} {tg : RefT
   rw [source, Option.bind_some, ordinary] at h
   exact h
 
-theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name ref : String} {path : SPath}
-    {t : σ.Ty} (formed : (Act.refPart name ref path t : Act σ).formedIn S = true) (ordinary : PartOrdinary S ref path)
+theorem named_refPart_at (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name ref : String} {path : SPath}
+    {t : σ.Ty} (formed : (Act.refPart name ref path t : Act σ).formedIn S = true)
     {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (taken : ActTaken σ S u a b (.refPart name ref path t))
     (output : ActOutput S (.refPart name ref path t) u w)
-    (coverT : CoversUnder σ (S.perform (.refPart name ref path t)) b w) (made : Tracked σ S u a.store A (S.canon ref)) :
+    (coverT : CoversUnder σ (S.perform (.refPart name ref path t)) b w) (made : Tracked σ S u a.store A (S.canon ref))
+    (resolved : ∃ tg p, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected u (evalAll σ u S)) = [tg] ∧
+      throughPlace σ S u a.store ref tg path = some p) :
     Follows σ (S.perform (.refPart name ref path t)) w a.store (Reached σ a.store A)
       ((S.perform (.refPart name ref path t)).canon name) ∧
     (TypedName S u a.store (S.canon ref) →
@@ -355,20 +362,16 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
   have formed' := formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed'
   obtain ⟨⟨⟨⟨⟨fresh, isRef⟩, sub⟩, _⟩, known⟩, each⟩ := formed'
-  obtain ⟨_, _, _, tg, p, one, place, _, counted⟩ := id taken
+  obtain ⟨_, _, _, tg, p, one, place, _, _, counted⟩ := id taken
   have canon : S.canon (S.canon ref) = S.canon ref := canon_of_has wS (has_of_isVal isRef)
-  have among : tg ∈ S.targetsOf S.nodes.length ref :=
-    (List.mem_filter.1 (show tg ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected u (evalAll σ u S)) by
-      rw [one]; exact List.mem_cons_self)).1
-  obtain ⟨writable, part_⟩ := ordinary tg among
-  -- No path to a run's length being asked, the place is one a write would have.
-  have through := readPlace_through canon writable part_ (fun run empty => by
-    have starts := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 each tg among)).1
-    subst empty
-    rw [run] at starts
-    cases ty_ : (S.tyOf (S.canon ref)).bind σ.referent <;>
-      simp [ty_, State.offsetHeld, State.startsAtOffset, StateSetting.entriesLength] at starts) place
+  obtain ⟨other, q, chosen, through⟩ := resolved
+  obtain rfl := List.singleton_inj.mp (one.symm.trans chosen)
+  have read : throughReadPlace σ S u a.store ref tg path = some q := by simp [throughReadPlace, through]
+  obtain rfl := Option.some.inj (place.symm.trans read)
   obtain ⟨g, tr, ty0, content, typed0, refers, sel⟩ := through_parts through
+  have part_ : (tg.capture.isRun && ((S.tyOf (S.canon ref)).bind σ.referent).any fun ty =>
+      σ.entriesLength ty (path.canonical S.canon)) = false := by
+    simp [typed0, refers, selected_ordinary laws sel]
   obtain ⟨tg', mem, one', settled⟩ := tracked_target wS isRef known made content typed0 refers
   obtain rfl : tg = tg' := (List.cons.inj (one.symm.trans one')).1
   have okt := targetsOf_ok wf S.nodes.length ref tg mem
@@ -520,6 +523,34 @@ theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
       exact ⟨part_settled laws cover ks settled typedMore sel source content (by rw [cap]; nofun) (by rw [cap]; nofun)
         rfl rfl rfl rfl noLength, partThere ty typedMore ks⟩
 
+theorem named_refPart (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name ref : String} {path : SPath}
+    {t : σ.Ty} (formed : (Act.refPart name ref path t : Act σ).formedIn S = true) (ordinary : PartOrdinary S ref path)
+    {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (taken : ActTaken σ S u a b (.refPart name ref path t))
+    (output : ActOutput S (.refPart name ref path t) u w)
+    (coverT : CoversUnder σ (S.perform (.refPart name ref path t)) b w) (made : Tracked σ S u a.store A (S.canon ref)) :
+    Follows σ (S.perform (.refPart name ref path t)) w a.store (Reached σ a.store A)
+      ((S.perform (.refPart name ref path t)).canon name) ∧
+    (TypedName S u a.store (S.canon ref) →
+      TypedName (S.perform (.refPart name ref path t)) w a.store ((S.perform (.refPart name ref path t)).canon name)) := by
+  refine named_refPart_at laws wS formed cover taken output coverT made ?_
+  have formed' := formed
+  simp only [Act.formedIn, Bool.and_eq_true] at formed'
+  obtain ⟨⟨⟨⟨⟨fresh, isRef⟩, sub⟩, _⟩, known⟩, each⟩ := formed'
+  obtain ⟨_, _, _, tg, p, one, place, _, _, counted⟩ := id taken
+  have canon : S.canon (S.canon ref) = S.canon ref := canon_of_has wS (has_of_isVal isRef)
+  have among : tg ∈ S.targetsOf S.nodes.length ref :=
+    (List.mem_filter.1 (show tg ∈ (S.targetsOf S.nodes.length ref).filter (RefTarget.selected u (evalAll σ u S)) by
+      rw [one]; exact List.mem_cons_self)).1
+  obtain ⟨writable, part_⟩ := ordinary tg among
+  -- No path to a run's length being asked, the place is one a write would have.
+  have through := readPlace_through canon writable part_ (fun run empty => by
+    have starts := (Bool.and_eq_true_iff.1 (List.all_eq_true.1 each tg among)).1
+    subst empty
+    rw [run] at starts
+    cases ty_ : (S.tyOf (S.canon ref)).bind σ.referent <;>
+      simp [ty_, State.offsetHeld, State.startsAtOffset, StateSetting.entriesLength] at starts) place
+  exact ⟨tg, p, one, through⟩
+
 /-! ## A run of what a reference refers to -/
 
 theorem named_slice (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name len ref lo hi : String}
@@ -629,7 +660,7 @@ theorem named_slice (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
       exact shorter_settled ks settled (by rw [some']; exact (List.take_sublist _ _).trans (List.drop_sublist _ _)) apart rfl rfl
         rfl rfl settled.fixed.noLength
     · obtain rfl := Option.some.inj (content.symm.trans content')
-      obtain ⟨ty1, el, b2, es2, ks2, eq1, elem0, elem, own', below⟩ := slots fun _ _ _ eq => by
+      obtain ⟨⟨ty1, el, b2, es2, ks2, eq1, elem0, elem, own', below⟩, _⟩ := slots fun _ _ _ eq => by
         rw [content'] at eq
         cases eq
       obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (own.symm.trans own'))
@@ -698,7 +729,7 @@ theorem base_selected {st : State σ} {v : SValuation} {a : ArrivalAt σ} {root 
 theorem named_formRange (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {name len root : String}
     {path : SPath} {t : σ.Ty} {sel : Capture} {e : Term}
     (formed : (Act.formRange name len root path t sel e : Act σ).formedIn S = true)
-    {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
+    {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} {tr : String → Prop} (al : AliveWith σ S u a A tr)
     (taken : ActTaken σ S u a b (.formRange name len root path t sel e))
     (output : ActOutput S (.formRange name len root path t sel e) u w)
     (coverT : CoversUnder σ (S.perform (.formRange name len root path t sel e)) b w)
@@ -763,7 +794,7 @@ theorem named_formRange (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
     obtain ⟨tg, mem, _, settled⟩ := tracked_target wS isRef known (made mode lo hi ref rfl) content typed0 refers
     have one := List.all_eq_true.1 each tg mem
     simp only [Bool.and_eq_true, beq_iff_eq] at one
-    obtain ⟨⟨sameRoot, samePath⟩, _⟩ := one
+    obtain ⟨⟨⟨⟨sameRoot, samePath⟩, _⟩, _⟩, _⟩ := one
     exact shorter_settled ks settled (by rw [some_]; exact (List.take_sublist _ _).trans (List.drop_sublist _ _)) apart
       sameRoot.symm samePath.symm rfl (by rw [sameRoot]) rfl
   · have noParent : (sel.canonical S.canon).parent? = none := by
@@ -798,7 +829,7 @@ theorem named_formRange (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed 
     have chosen := base_selected stand hr hty at_ hs whole leads hb
     have settled := root_settled laws (tg := ⟨[], root, ver, path.canonical S.canon, .plain, S.projectionOf root, none, false, false⟩) ks
       stand hr (root_isVer wf hr) hty spots rfl rfl typed chosen counted rfl
-    obtain ⟨ty1, el1, b2, es2, ks2, eq1, elem0, elem, own', below⟩ := slots fun r _ _ _ some_ => by
+    obtain ⟨⟨ty1, el1, b2, es2, ks2, eq1, elem0, elem, own', below⟩, _⟩ := slots fun r _ _ _ some_ => by
       rw [noParent] at some_
       cases some_
     obtain ⟨rfl, rfl, rfl⟩ := Held.range.inj (Option.some.inj (own.symm.trans own'))

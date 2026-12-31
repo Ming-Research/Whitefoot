@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.ReplayControl
-import Whitefoot.ConcurrencyProof.ReplayPlaces
-import Whitefoot.ConcurrencyProof.ReplayOwed
-import Whitefoot.Reachability
-import Whitefoot.ConcurrencyProof.JoinSegments
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayControl
+public import Whitefoot.ConcurrencyProof.ReplayPlaces
+public import Whitefoot.ConcurrencyProof.ReplayOwed
+public import Whitefoot.Reachability
+public import Whitefoot.ConcurrencyProof.JoinSegments
 
 /-! # Cleanup owed by either execution of one child (#1614)
 
@@ -26,6 +28,9 @@ after the release (`HandlesCountedIn`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayCleanup
@@ -888,7 +893,7 @@ theorem cleanupStep [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} 
 
 section
 variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+  {T : CellDomain} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
   {b : MemberSite P} {ids : List StrandId} {n start after : Machine P} {z : StrandId}
   {varied : Store} {v q : Machine P} {current : Strand P} {rest : List (Frame P)}
 

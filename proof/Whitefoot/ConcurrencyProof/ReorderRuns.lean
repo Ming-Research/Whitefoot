@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.ReorderPairs
+module
+
+public import Whitefoot.ConcurrencyProof.ReorderPairs
 
 /-!
 # The serial part and the late steps of a rearranged execution (#1870)
@@ -16,12 +18,15 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace ReorderRuns
 
 open ReorderItems ReorderTree SerialOrder StrandTrace LateSteps ReorderPairs StepCounts
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {b m n q u v k : Machine P} {a s t z : StrandId} {i j : Item} {w sl tl : List Item} {r : Strand P}
   {who : StrandId → Prop}
 

@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.KeptPaths
-import Whitefoot.CallProof.RowApart
-import Whitefoot.ViewsProof.Covered
+module
+
+public import Whitefoot.CallProof.KeptPaths
+public import Whitefoot.CallProof.RowApart
+public import Whitefoot.ViewsProof.Written
 
 /-!
 # A write that names a storage, from an activation to its caller [EFF-2, EFF-5]
@@ -15,6 +17,9 @@ refers to lies strictly inside (`Inside`), so a cover of another parameter
 would meet the argument (`CoversApart.spares`). Each parameter with a written
 cover is one the function's row names.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof
@@ -150,15 +155,19 @@ end
 
 variable [TypeSys T] [ContractReads K]
 
+def NamesAt (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId)
+    (w : Place) (y : String) (ts : List (StepR T)) : Prop :=
+    ((∃ u, (⟨.refParam y, ts⟩ : RPlace T).Stands o.tc val st act u ∧ u.holds w = true) ∨
+      ∃ (ts' : List (StepR T)) (t : T) (p : WinPart), ts = ts' ++ [.part t p] ∧ p.holdsLast = true ∧
+        (⟨.refParam y, ts'⟩ : RPlace T).Stands o.tc val st act (.one w))
+
 /-- A written cover of function `self` names the storage at `w` for activation
 `act`: within its bounds and shapes `w` lies under what it selects, or it is
 the window at `w`'s last or filled part. -/
 def CoverNames (self : Boundary T K) (o : OverlapAt T) (val : Valuation) (st : Store) (act : ActId) (w : Place) :
     Prop :=
   ∃ (y : String) (ts : List (StepR T)), o.CoverAt self true y ts ∧
-    ((∃ u, (⟨.refParam y, ts⟩ : RPlace T).Stands o.tc val st act u ∧ u.holds w = true) ∨
-      ∃ (ts' : List (StepR T)) (t : T) (p : WinPart), ts = ts' ++ [.part t p] ∧ p.holdsLast = true ∧
-        (⟨.refParam y, ts'⟩ : RPlace T).Stands o.tc val st act (.one w))
+    NamesAt o val st act w y ts
 
 section
 variable {self : Boundary T K} {o : OverlapAt T} {val : Valuation} {st : Store} {act : ActId}
@@ -204,20 +213,13 @@ theorem _root_.Kernel.CoversApart.spares {ok : String → Prop} (H : CoversApart
       rw [List.take_zero]
       exact fun b hb => absurd hb List.not_mem_nil
 
-/-- `covers_transfer`, of a cover that names a storage. -/
-theorem names_transfer {o₀ : OverlapAt T} {v₀ : Valuation} {s₀ : Store} {a₀ : ActId} {w : Place}
-    (h : CoverNames self o val st act w) (cells : o.tc = o₀.tc)
-    (alike : ∀ w c x ts, (w, c) ∈ comparedCovers self → c.root = .refParam x →
-      o.resolve c = some (.path ⟨.refParam x, ts⟩) →
-      ∃ us, o₀.resolve c = some (.path ⟨.refParam x, us⟩) ∧ SameShapes ts us ∧ SamePositions val v₀ ts us)
-    (refs : ∀ w c x u, (w, c) ∈ comparedCovers self → c.root = .refParam x →
-      rootSel st act (.refParam x) = some u →
-      rootSel s₀ a₀ (.refParam x) = some u ∧ u.RootsIn fun R => st.root? R = s₀.root? R) :
-    CoverNames self o₀ v₀ s₀ a₀ w := by
-  obtain ⟨y, ts, ⟨c, hc, root, res⟩, names⟩ := h
-  obtain ⟨us, res', shapes, vals⟩ := alike true c y ts hc root res
-  have same := fun z hz => refs true c y z hc root hz
-  refine ⟨y, us, ⟨c, hc, root, res'⟩, ?_⟩
+omit [TypeSys T] [ContractReads K] in
+private theorem names_alike {o₀ : OverlapAt T} {v₀ : Valuation} {s₀ : Store} {a₀ : ActId} {w : Place}
+    {y : String} {ts us : List (StepR T)} (names : NamesAt o val st act w y ts)
+    (cells : o.tc = o₀.tc) (shapes : SameShapes ts us) (vals : SamePositions val v₀ ts us)
+    (same : ∀ u, rootSel st act (.refParam y) = some u →
+      rootSel s₀ a₀ (.refParam y) = some u ∧ u.RootsIn fun R => st.root? R = s₀.root? R) :
+    NamesAt o₀ v₀ s₀ a₀ w y us := by
   rcases names with ⟨X, hX, there⟩ | ⟨ts', t, p, rfl, last, hW⟩
   · have hX' := stands_alike hX shapes vals same
     rw [cells] at hX'
@@ -232,6 +234,22 @@ theorem names_transfer {o₀ : OverlapAt T} {v₀ : Valuation} {s₀ : Store} {a
     rw [cells] at hW'
     exact .inr ⟨us', t, p, rfl, last, hW'⟩
 
+/-- `covers_transfer`, of a cover that names a storage. -/
+theorem names_transfer {o₀ : OverlapAt T} {v₀ : Valuation} {s₀ : Store} {a₀ : ActId} {w : Place}
+    (h : CoverNames self o val st act w) (cells : o.tc = o₀.tc)
+    (alike : ∀ w c x ts, (w, c) ∈ comparedCovers self → c.root = .refParam x →
+      o.resolve c = some (.path ⟨.refParam x, ts⟩) →
+      ∃ us, o₀.resolve c = some (.path ⟨.refParam x, us⟩) ∧ SameShapes ts us ∧ SamePositions val v₀ ts us)
+    (refs : ∀ w c x u, (w, c) ∈ comparedCovers self → c.root = .refParam x →
+      rootSel st act (.refParam x) = some u →
+      rootSel s₀ a₀ (.refParam x) = some u ∧ u.RootsIn fun R => st.root? R = s₀.root? R) :
+    CoverNames self o₀ v₀ s₀ a₀ w := by
+  obtain ⟨y, ts, ⟨c, hc, root, res⟩, names⟩ := h
+  obtain ⟨us, res', shapes, vals⟩ := alike true c y ts hc root res
+  have same := fun z hz => refs true c y z hc root hz
+  refine ⟨y, us, ⟨c, hc, root, res'⟩, ?_⟩
+  exact names_alike names cells shapes vals same
+
 /-- A write at a node, under a reference parameter of the function, that
 reaches a storage is under a written cover that names it: the row states it
 [EFF-2]. -/
@@ -242,28 +260,41 @@ theorem cover_of_write {prog : Prog T K} {b : BodyView T} {i : Nat} {x : PathAcc
       ∃ l', o.resolve { a with steps := a.steps.take n } = some l' ∧ l'.CutOf l)
     (own : ∀ c l, (true, c) ∈ comparedCovers self → c.root = .refParam y → o.resolve c = some l →
       ∃ ts, l = .path ⟨.refParam y, ts⟩)
+    (projection : ∀ n ≤ (anchorSteps x.path.steps).length,
+      ProjectedCut o val (x.path.upTo n) ((b.rowAccess i x).path.upTo n))
     (reaches : o.ReachesStorage val st act targets x.path w) : CoverNames self o val st act w := by
   obtain ⟨e, he, name, steps, wrote⟩ := stated_by_row exact_ lt mem root
   subst name
   have writes : (e.cat == .writes) = true := by
     simp [wrote write]
-  have pre : e.steps <+: x.path.steps := steps.trans (ViewsProof.staticPrefix_prefix _ _)
+  have pre := steps.trans (ViewsProof.staticPrefix_prefix _ _)
+  have bound := ViewsProof.static_known self.valueParams (b.rowSteps i x)
+  rw [ViewsProof.row_anchor] at bound
+  have aligned := projection _ (Nat.le_trans steps.length_le bound)
+  have path : (b.rowAccess i x).path.upTo e.steps.length = ⟨.refParam e.root, e.steps⟩ := by
+    show (⟨x.path.root, (b.rowSteps i x).take e.steps.length⟩ : CodePath) = _
+    rw [root, ← List.prefix_iff_eq_take.mp pre]
+  rw [path] at aligned
   have cover : (true, ({ root := .refParam e.root, steps := e.steps } : CodePath)) ∈ comparedCovers self := by
     rw [← writes]
     exact row_cover he
-  -- The cover resolves to a beginning of what the write's path does.
+  -- Take the physical prefix first, then transfer its selection to the declared entry.
   have short : ∀ l, o.resolve x.path = some l → ∃ ts, (Loc.path ⟨.refParam e.root, ts⟩).CutOf l ∧
-      o.CoverAt self true e.root ts := by
+      (NamesAt o val st act w e.root ts → CoverNames self o val st act w) := by
     intro l hl
     obtain ⟨l', hl', cutOf⟩ := cut x.path e.steps.length l hl
-    have path : ({ x.path with steps := x.path.steps.take e.steps.length } : CodePath) =
-        { root := .refParam e.root, steps := e.steps } := by
-      have beginning := List.prefix_iff_eq_take.mp pre
-      show (⟨x.path.root, x.path.steps.take e.steps.length⟩ : CodePath) = ⟨.refParam e.root, e.steps⟩
-      rw [root, ← beginning]
-    rw [path] at hl'
-    obtain ⟨ts, rfl⟩ := own _ _ cover rfl hl'
-    exact ⟨ts, cutOf, _, cover, rfl, hl'⟩
+    have raw : o.resolve (x.path.upTo e.steps.length) = some l' := hl'
+    rcases aligned with eq | ⟨r, ts, us, before, after, sh, vs⟩
+    · have named := eq.symm.trans raw
+      obtain ⟨ts, rfl⟩ := own _ _ cover rfl named
+      exact ⟨ts, cutOf, fun h => ⟨_, _, ⟨_, cover, rfl, named⟩, h⟩⟩
+    · obtain ⟨_, eq⟩ := own _ _ cover rfl after
+      have rootEq := congrArg Loc.root eq
+      change r = .refParam e.root at rootEq
+      subst r
+      rw [Option.some.inj (raw.symm.trans before)] at cutOf
+      refine ⟨ts, cutOf, fun h => ⟨e.root, us, ⟨_, cover, rfl, after⟩, names_alike h rfl sh vs ?_⟩⟩
+      exact fun _ hx => ⟨hx, fun _ _ => rfl, fun _ _ => rfl⟩
   obtain ⟨l, u, held, target, sel, how⟩ := reaches
   -- A beginning of the known prefix selects storage around what is selected.
   have around : ∀ {ts : List (StepR T)}, SRoot.refParam e.root = l.known.root → ts <+: l.known.steps →
@@ -280,12 +311,12 @@ theorem cover_of_write {prog : Prog T K} {b : BodyView T} {i : Nat} {x : PathAcc
     exact ⟨X, sX, ov_holds_iff.mpr ⟨p, hp, ov_covers_trans c cov⟩⟩
   rcases how with ⟨res, there⟩ | ⟨t, p, last, res, rfl⟩
   · obtain ⟨ts, cutOf, at_⟩ := short l res
-    refine ⟨e.root, ts, at_, .inl ?_⟩
+    refine at_ (.inl ?_)
     cases l with
     | path P => exact around cutOf.1 cutOf.2 there
     | cover a t s m => exact around cutOf.1 cutOf.2 there
   · obtain ⟨ts, cutOf, at_⟩ := short _ res
-    refine ⟨e.root, ts, at_, ?_⟩
+    apply at_
     cases l with
     | path P =>
       have er : SRoot.refParam e.root = P.root := cutOf.1

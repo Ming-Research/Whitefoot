@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.ChildObjectEvents
-import Whitefoot.ConcurrencyProof.ObjectEvents
+module
+
+public import Whitefoot.ConcurrencyProof.ChildObjectEvents
+public import Whitefoot.ConcurrencyProof.ObjectEvents
 
 /-! # The frozen and word inputs of a later child (#1600)
 
@@ -25,6 +27,9 @@ lives where it is read, or the write that creates an object.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace JoinObjects
@@ -100,7 +105,7 @@ theorem lifeIndex {env env' : Env} {a m : Machine P}
 
 section Cut
 
-variable {env : Env} {T : Place → Owned → Prop} {m : Machine P} {st : Strand P} {b : MemberSite P}
+variable {env : Env} {T : CellDomain} {m : Machine P} {st : Strand P} {b : MemberSite P}
   {ids : List StrandId} {after : Machine P}
 
 /-- The children still to replay are the launch's. -/

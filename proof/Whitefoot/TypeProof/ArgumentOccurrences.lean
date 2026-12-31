@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.ArgumentHeads
+module
+
+public import Whitefoot.TypeProof.ArgumentHeads
 
 /-! # Function occurrences in a written list
 
 The raw token index counts functions, the written offset counts tokens,
 and the output index counts expanded arguments. Each traversal keeps its
 own index when a group is empty or two children have the same value. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ArgumentExpansion
 

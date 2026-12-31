@@ -1,4 +1,6 @@
-import Whitefoot.CleanupTransfers
+module
+
+public import Whitefoot.CleanupTransfers
 
 /-!
 # A taken member's step beside a step outside the member
@@ -11,6 +13,9 @@ their labels allow it: `MemberStepsApart` of the storage and the objects the
 two use, and `MemberStepsSpare` of guards, scopes and the relations of starting
 and joining. `MemberPair.mayPass` puts them together.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -53,7 +58,7 @@ handle of each shared object whose handles both end: the handle a member's
 further one was taken from outlives the member
 (`MembersEndNoOutsideShared`). -/
 def MemberStepsApart : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain)
     (m : Machine P) (a b : DrainedLabel),
     ChoiceFaithful (P := P) c env J T → HandlesFaithful (P := P) c env → MemberPair c env m a b →
     a.Apart b ∧
@@ -64,7 +69,7 @@ other reads or changes that its events alone do not show
 (`StepLabel.Spares`). The step outside may end the execution; the member's
 never does. -/
 def MemberStepsSpare : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain)
     (m : Machine P) (a b : DrainedLabel),
     ChoiceFaithful (P := P) c env J T → HandlesFaithful (P := P) c env → MemberPair c env m a b →
     b.beforeEnd.Spares a.toStepLabel ∧ a.Spares b.toStepLabel
@@ -103,7 +108,7 @@ theorem DrainedLabel.spares_beforeEnd {x y : DrainedLabel} (h : x.Spares y.toSte
 step outside where that one does not end the execution. -/
 theorem MemberPair.mayPass [Code C P] {c : C} {env : Env} {m : Machine P} {a b : DrainedLabel}
     (hApart : MemberStepsApart) (hSpare : MemberStepsSpare) {Q : Type} {J : Judges Q}
-    {T : Place → Owned → Prop} (facts : ChoiceFaithful (P := P) c env J T)
+    {T : CellDomain} (facts : ChoiceFaithful (P := P) c env J T)
     (handles : HandlesFaithful (P := P) c env) (pair : MemberPair c env m a b) :
     a.MayPass b ∧ ((∀ e ∈ b.events, e.ending = false) → b.MayPass a) := by
   have apart := (hApart C P Q c env J T m a b facts handles pair).1

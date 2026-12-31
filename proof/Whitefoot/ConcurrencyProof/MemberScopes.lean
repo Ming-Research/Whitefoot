@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.MemberSteps
-import Whitefoot.ConcurrencyProof.MembersNeverWait
-import Whitefoot.ConcurrencyProof.Separation
-import Whitefoot.ConcurrencyProof.StrandOrder
+module
+
+public import Whitefoot.ConcurrencyProof.MemberSteps
+public import Whitefoot.ConcurrencyProof.MembersNeverWait
+public import Whitefoot.ConcurrencyProof.Separation
+public import Whitefoot.ConcurrencyProof.StrandOrder
 
 /-! # What a member's step and a step outside the member name of each other (#1959)
 
@@ -21,16 +23,19 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.MemberSpares
 
 open Lineage
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {last m n u v : Machine P} {a b o p x y z : StrandId} {src : StepSource} {st : Strand P}
 
 /-- The premises of the rearrangement at each machine of the executions under
 one choice of sites and orders. -/
-def Facts (Q : Type) (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) : Prop :=
+def Facts (Q : Type) (c : C) (env : Env) (J : Judges Q) (T : CellDomain) : Prop :=
   ∀ m : Machine P, Reaches c env (Machine.start c) m →
     ∃ (V : Views Q) (den : Denotes Q), MemberFacts c env J V den T m
 

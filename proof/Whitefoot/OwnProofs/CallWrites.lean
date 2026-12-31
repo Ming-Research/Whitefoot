@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.Aliasing
-import Whitefoot.OwnProofs.ExitDests
-import Whitefoot.OwnProofs.HostPlaces
-import Whitefoot.OwnProofs.OtherStrands
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.RowDests
-import Whitefoot.OwnProofs.SharesReached
-import Whitefoot.OwnProofs.WaitingWrites
+module
+
+public import Whitefoot.OwnProofs.Aliasing
+public import Whitefoot.OwnProofs.ExitDests
+public import Whitefoot.OwnProofs.HostPlaces
+public import Whitefoot.OwnProofs.OtherStrands
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.RowDests
+public import Whitefoot.OwnProofs.SharesReached
+public import Whitefoot.OwnProofs.WaitingWrites
 
 /-!
 # What a call writes and consumes, from its start to its return (#2030)
@@ -54,6 +56,9 @@ is followed the same way from the row that saves it, and so are the places a
 host call names: the calling row's frame may write each of them, and the host
 writes no other, at the call, at its production of the outcome or at the resume.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallWrites
@@ -161,7 +166,7 @@ theorem Spares.of_apart {e : Event} (h : EvApart w.Kept e) : w.Spares e where
   changes a kind ne old := (h.2.1 a kind ne (.inl old)).elim
 
 omit [Code C P] [DecidableEq Ty] in
-private theorem Spares.of_access {e : Event} {a : Access} (kind : e.kind = .access a)
+theorem Spares.of_access {e : Event} {a : Access} (kind : e.kind = .access a)
     (h : a.kind ≠ .read → w.Old a.place.root → ∃ c, w.chosen c ∧ c.covers a.place = true ∧
       (a.kind = .consume → a.updateTarget = false → c.path.length < a.place.path.length)) : w.Spares e where
   binds r ts base eq := by rw [kind] at eq; cases eq
@@ -174,12 +179,12 @@ private theorem Spares.of_access {e : Event} {a : Access} (kind : e.kind = .acce
 
 /-- A place the call's strand has a host call at `m` name, for its outcome or for
 a value the host gives: the running row makes the call, or the strand waits on
-it. -/
+it. After production only the outcome remains to be written. -/
 def HostNames (w : Ongoing R) (m : Machine P) (q : Place) : Prop :=
   ∃ st, m.strand? w.call.strand = some st ∧
     ((∃ f callers store evs name args waits d ws next, R.Calm m ∧ st.pending = [] ∧ st.mode = .run ∧ st.frames = f :: callers ∧
       R.result m st f = .ok store evs (.host name args waits d ws next) ∧ q ∈ d :: ws) ∨
-      ∃ k d ws p v, st.mode = .host k d ws p v ∧ q ∈ d :: ws)
+      ∃ k d ws p v, st.mode = .host k d ws p v ∧ q ∈ d :: ws ∧ (v = none ∨ q = d))
 
 /-- The call's strand waits on the host for a value that it writes at the
 place. -/
@@ -215,7 +220,7 @@ theorem Leaves.of_apart {e : Event} (h : EvApart w.Kept e) : w.Leaves m m' e whe
 omit [DecidableEq Ty] in
 /-- An event that says nothing of a kept root, or writes one of some places the
 call may write, leaves the kept roots as `Leaves` says. -/
-private theorem Leaves.only {ps : List Place} {e : Event} (h : OtherStrands.Quiet.OnlyAt w.Kept ps e)
+theorem Leaves.only {ps : List Place} {e : Event} (h : OtherStrands.Quiet.OnlyAt w.Kept ps e)
     (allowed : ∀ q ∈ ps, w.Allowed q) (names : ∀ q ∈ ps, w.HostNames m q) : w.Leaves m m' e := by
   rcases h with apart | ⟨p, mem, kind⟩
   · exact .of_apart apart
@@ -463,7 +468,7 @@ private theorem ordinary_changes (d : RowDone C P Ty) (w : Ongoing d.R) (stack :
       (a.kind = .consume → a.updateTarget = false → c.path.length < a.place.path.length) := by
   obtain ⟨x, rfl⟩ := SelectionKept.access_of d.toRowRun mem
   by_cases take : x.access.kind = .consume ∧ x.access.updateTarget = false
-  · rcases WriteSource.consume_origin d.toRowContext x take.1 take.2 with
+  · rcases WriteSource.consume_origin d.toRowContext.toInput x take.1 take.2 with
       ⟨y, root⟩ | ⟨pre, op, dest, post, s, prior, events, boundary, k, i, place⟩
     · obtain ⟨c, hc, over⟩ := origin_allowed d w stack front body within (.own y root) old
       rw [root] at old
@@ -471,7 +476,7 @@ private theorem ordinary_changes (d : RowDone C P Ty) (w : Ongoing d.R) (stack :
       rw [stack] at order
       exact (Ongoing.young (by rw [← front.act]; exact (front_order front.shape order.acts).2.2.1) old).elim
     · have window := origin_allowed d w stack front body within
-        (WriteSource.take_origin d.toRowContext events boundary k)
+        (WriteSource.take_origin d.toRowContext.toInput events boundary k)
       rw [place] at old ⊢
       obtain ⟨c, hc, over⟩ := window old
       obtain ⟨root, path⟩ := ov_covers_iff.mp over
@@ -480,7 +485,7 @@ private theorem ordinary_changes (d : RowDone C P Ty) (w : Ongoing d.R) (stack :
       simp only [Place.below, List.length_append, List.length_cons, List.length_nil]
       omega
   · obtain ⟨c, hc, over⟩ := origin_allowed d w stack front body within
-      (WriteSource.write_origin d.toRowContext x (by simpa [Access.writes] using ne)
+      (WriteSource.write_origin d.toRowContext.toInput x (by simpa [Access.writes] using ne)
         (Access.off_word fun _ eq => by rw [eq] at old; exact old)) old
     exact ⟨c, hc, over, fun kind mark => (take ⟨kind, mark⟩).elim⟩
 
@@ -1332,9 +1337,14 @@ private theorem own_spares (at' : w.At m) (h : R.StepFrom m w.call.strand st m')
         cases out
         exact (HostCalls.host_pairs (at' := st.reached) vals).1
     obtain ⟨new, after, all⟩ :=
-      (OtherStrands.Quiet.Adds.resumed (Z := w.Kept) (writes := writes) recording shape.redirect plain wrote).events
-    exact ⟨new, by rw [eq]; exact after, fun e he => .only (all e he) (at'.hosts found host) fun q hq =>
-      ⟨st, found, .inr ⟨_, _, _, _, _, host, hq⟩⟩⟩
+      (OtherStrands.Quiet.Adds.resumed (Z := w.Kept) (writes := []) recording shape.redirect plain wrote).events
+    refine ⟨new, by rw [eq]; exact after, fun e he => .only (all e he) ?_ ?_⟩
+    · intro q hq
+      obtain rfl := List.mem_singleton.mp hq
+      exact at'.hosts found host _ List.mem_cons_self
+    · intro q hq
+      obtain rfl := List.mem_singleton.mp hq
+      exact ⟨st, found, .inr ⟨_, _, _, _, _, host, List.mem_cons_self, .inr rfl⟩⟩
 
 /-! ## From the call to its return -/
 
@@ -1431,7 +1441,7 @@ theorem Ongoing.At.production (at' : w.At m) (reach : R.Reached m)
       obtain ⟨new, after, all⟩ := (OtherStrands.Quiet.Adds.produced (Z := w.Kept) (dest := dest') recording straight
         (HostCalls.host_pairs vals).2 made).events
       exact ⟨new, after, fun e he => .only (all e he) (at'.hosts found mode') fun q hq =>
-        ⟨st, found, .inr ⟨_, _, _, _, _, mode', hq⟩⟩⟩
+        ⟨st, found, .inr ⟨_, _, _, _, _, mode', hq, .inl rfl⟩⟩⟩
     · obtain ⟨new, grows, apart⟩ := (OtherStrands.production_quiet reach recording step same there).events
       refine ⟨new, grows, fun e he => .of_apart ?_⟩
       obtain ⟨binds, changes, ends, completes⟩ := (apart e he).1
@@ -1672,7 +1682,7 @@ theorem valid_over {r : Root} {ts : List Place} {base : RefSupport} :
 omit [Code C P] [DecidableEq Ty] in
 /-- An event that spares what was there before the call ends no reference to
 old places that no selected place lies above. -/
-private theorem Ongoing.Spares.preservesRef {e : Event} (spares : w.Spares e) {r : Root} (kept : w.Kept r) {ts : List Place}
+theorem Ongoing.Spares.preservesRef {e : Event} (spares : w.Spares e) {r : Root} (kept : w.Kept r) {ts : List Place}
     {base : RefSupport} (roots : ∀ q ∈ ts, w.Old q.root) (places : ∀ q ∈ base.places, w.Old q.root)
     (targets : ∀ c, w.chosen c → ∀ q ∈ ts, machineRel.properPrefix c q = false)
     (support : ∀ c, w.chosen c → ∀ q ∈ base.places, c.covers q = false) : PreservesRef r ts base e where

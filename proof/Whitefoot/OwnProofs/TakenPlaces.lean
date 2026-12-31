@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.CallProjection
-import Whitefoot.OwnProofs.CallReplay
-import Whitefoot.OwnProofs.EventSelections
+module
+
+public import Whitefoot.OwnProofs.CallProjection
+public import Whitefoot.OwnProofs.CallReplay
+public import Whitefoot.OwnProofs.EventSelections
 
 /-!
 # What an event uses after it emptied a place (part L4)
@@ -23,6 +25,9 @@ The place taken is not under a later one either. The judgment says so of two
 places (`place_beside`), a descriptor word has no typed part (`word_beside`),
 and a byte has no part at all (`byte_beside`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut
@@ -119,9 +124,9 @@ theorem chosen_misses (I : Inside d pre post e) {G : TargetMap} {p b : RPlace Ty
     rw [I.S.state] at h
     exact h
   have cells : LawfulCells d.R.tc := law d
-  have answers := RowKeyEdits.answers_under I.S.row (KeyVals.refl _)
-  have opened := StatesApart.at_boundary I.S.row I.S.row.finalBoundary
-  have compared := (RowKeyEdits.compare_under I.S.row (KeyVals.refl _) (standing_ranges I).1 (standing_ranges I).2
+  have answers := RowKeyEdits.answers_under I.S.row.toInput (KeyVals.refl _)
+  have opened := StatesApart.at_boundary I.S.row.toInput I.S.row.finalBoundary
+  have compared := (RowKeyEdits.compare_under I.S.row.toInput (KeyVals.refl _) (standing_ranges I).1 (standing_ranges I).2
     opened).1
   have facts : RowComparison.Facts d.R.tc d.context.proves (d.R.val d.m d.f) d.m.store I.s₁ d.f.act :=
     ⟨cells, (standing_ranges I).2, answers, fun _ _ _ _ ha hx hy =>

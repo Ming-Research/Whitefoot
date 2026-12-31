@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.KeySetEdges
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.StatesApart
+module
+
+public import Whitefoot.OwnProofs.KeySetEdges
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.StatesApart
 
 /-!
 # Part L4, block D. An access keeps the key sets of a surviving reference [REF-2, PRE-1]
@@ -16,6 +18,9 @@ under it (`ProvesHolds`), the entries that ground an answer name no symbol,
 and the access's own location names no identity of a key set
 (`SelectorIdentities`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowKeyEdits
 
@@ -201,9 +206,9 @@ theorem primitive_misses (law : LawfulCells tc) {a : Place} {t : Ty} (prim : tc.
 end
 
 section
-variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowContext C P Ty}
+variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowInput C P Ty}
 
-theorem comparisons_under (d : RowContext C P Ty) (v : Valuation) (now : Store)
+theorem comparisons_under (d : RowInput C P Ty) (v : Valuation) (now : Store)
     (opened : StatesOpened d.context.body d.m.store now d.f.act) :
     RowComparisons d.context v d.m.store now d.f.act := by
   intro p q x y answer px qy
@@ -213,17 +218,17 @@ theorem comparisons_under (d : RowContext C P Ty) (v : Valuation) (now : Store)
   · intro name write e u cover _
     simpa [RPlace.extend] using cover
 
-theorem answers_under (d : RowContext C P Ty) {v : Valuation} (vals : KeyVals (d.R.val d.m d.f) v) :
+theorem answers_under (d : RowInput C P Ty) {v : Valuation} (vals : KeyVals (d.R.val d.m d.f) v) :
     ∀ q, d.context.proves q = true → q.answerHolds d.context.tc v d.m.store d.f.act = true :=
-  d.reached.known.answers d.strand d.st d.f d.fn d.j d.running d.point v vals
+  d.answers d.strand d.st d.f d.fn d.j d.running d.point v vals
 
-theorem entry_held (d : RowContext C P Ty) : heldWellFormed d.m.store d.f.act = true := by
+theorem entry_held (d : RowInput C P Ty) : heldWellFormed d.m.store d.f.act = true := by
   have entryHeld := d.agrees
   simp only [frameAgrees, Bool.and_eq_true] at entryHeld
   exact entryHeld.1.2.2
 
 /-- The comparison at a store the row reaches, under a key set's valuation. -/
-theorem compare_under (d : RowContext C P Ty) {v : Valuation} (vals : KeyVals (d.R.val d.m d.f) v) {now : Store}
+theorem compare_under (d : RowInput C P Ty) {v : Valuation} (vals : KeyVals (d.R.val d.m d.f) v) {now : Store}
     (roots : ∀ name, rootSel now d.f.act (.refParam name) = rootSel d.m.store d.f.act (.refParam name))
     (held : heldWellFormed now d.f.act = true)
     (opened : StatesOpened d.context.body d.m.store now d.f.act) : CompareAt d.context v d.m.store now d.f.act :=
@@ -451,7 +456,7 @@ theorem edit_keeps (events : d.node.evs = pre ++ e :: post)
     x.access.place.covers q = false ∧
       Reads d.R.tc v x.after (d.R.rootTy d.st.frames x.after) d.f.act G q k.selector := by
   have atEvent : x.atEvent pre e sa := ⟨post, left, right, events, inside, count⟩
-  have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
+  have facts := ((rowPrefixCorrespondenceFromInput C P Ty d).2.2.1 x).2 pre e sa atEvent
   have mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input pre.length e := by rw [inside]; simp
   obtain ⟨kind, mark⟩ := matched_kind facts.2.1
   have snr : sa.kind ≠ .read := fun h => nonread (kind.trans h)
@@ -535,7 +540,7 @@ theorem window_apart {p : RPlace Ty} {dest : String} (take : d.toRowRun.TakeAcce
     (hk : k ∈ h.dependencies) (vals : KeyVals (d.R.val d.m d.f) v)
     (reads : Reads d.R.tc v s (d.R.rootTy d.st.frames s) d.f.act G q k.selector) :
     machineRel.properPrefix take.window q = false := by
-  have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 take.len).2 _ _ _ take.lenEvent
+  have facts := ((rowPrefixCorrespondenceFromInput C P Ty d).2.2.1 take.len).2 _ _ _ take.lenEvent
   obtain ⟨fresh, wt, storage⟩ := RowPop.window_typed take facts.2.2.2.1
   obtain ⟨roots, held, _⟩ := facts.2.2.2.2
   rw [take.lenStore] at roots held
@@ -576,7 +581,7 @@ theorem take_keeps {p : RPlace Ty} {dest : String} (events : d.node.evs = pre ++
       Reads d.R.tc v x.after (d.R.rootTy d.st.frames x.after) d.f.act G q k.selector := by
   obtain ⟨take⟩ := d.toRowRun.take_accesses pre p dest post events s prior boundary
   have window := window_apart take events boundary shared survives valid hk vals start
-  have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 _ _ sa atEvent
+  have facts := ((rowPrefixCorrespondenceFromInput C P Ty d).2.2.1 x).2 _ _ sa atEvent
   have wf : rangesWellFormed x.before = true := (Bool.and_eq_true_iff.mp facts.2.2.2.2.2.1).2
   have roots := (pop_roots events boundary atEvent snr placed).1
   have targets : ∀ z ∈ (keySelection q k.selector).targets, machineRel.properPrefix take.window z = false := by
@@ -653,7 +658,7 @@ theorem event_keeps (events : d.node.evs = pre ++ e :: post) (boundary : d.bound
     ∀ n, n ≤ (evAccesses d.widths d.context (d.captures pre).input pre.length e).length →
       ∀ t, d.snapshot ((d.captures pre).accesses + n) = some t →
         Reads d.R.tc v t (d.R.rootTy d.st.frames t) d.f.act G q k.selector := by
-  have prefixFacts := (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary
+  have prefixFacts := (rowPrefixCorrespondenceFromInput C P Ty d).2.1 pre s prior boundary
   have total : (d.captures pre).accesses + (evAccesses d.widths d.context (d.captures pre).input pre.length e).length ≤
       (RowEvent.accesses d.events).length := by
     obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre

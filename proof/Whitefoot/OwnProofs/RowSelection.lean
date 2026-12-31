@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.OpenBelow
-import Whitefoot.OwnProofs.RowInvalidation
-import Whitefoot.OwnProofs.RowOuterEntry
-import Whitefoot.OwnProofs.RowReads
-import Whitefoot.OwnProofs.StateRuns
-import Whitefoot.OwnProofs.WriteSource
+module
+
+public import Whitefoot.OwnProofs.OpenBelow
+public import Whitefoot.OwnProofs.RowInvalidation
+public import Whitefoot.OwnProofs.RowOuterEntry
+public import Whitefoot.OwnProofs.RowReads
+public import Whitefoot.OwnProofs.StateRuns
+public import Whitefoot.OwnProofs.WriteSource
 
 /-!
 # Part L4, block D, part 6b: an access keeps the selection of a reference
@@ -27,6 +29,9 @@ access; here are the facts of the machine and of the node they read.
   An atomic begin writes its binder alone, a binding of the activation.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace SelectionKept
 
@@ -41,7 +46,7 @@ section Writes
 /-- A write at an object's state lies under a reached entry target, or the
 state is one a statement binding of the body selected when the row started
 (`WriteSource.write_origin`). -/
-theorem state_write (d : RowContext C P Ty) (x : RowAccess d.toRowRun) (wr : x.access.writes = true) {o : ObjId}
+theorem state_write (d : RowInput C P Ty) (x : RowAccess d.toRowRun) (wr : x.access.writes = true) {o : ObjId}
     (root : x.access.place.root = .state o) :
     (∃ q ∈ rowHoles d.m.store d.b d.f.act [], q.covers x.access.place = true ∧
       ∃ ty, typedAt d.R.tc d.m.store (RowKept.startTy d) ty q = true) ∨
@@ -70,13 +75,13 @@ theorem access_of (d : RowRun C P Ty) {a : Access} (mem : a ∈ RowEvent.accesse
 /-- A root whose storage this activation reaches only through an entry
 target: a binding of another activation, or the state of an object no
 statement binding of the body selected when the row started. -/
-def Foreign (d : RowContext C P Ty) (r : Root) : Prop :=
+def Foreign (d : RowInput C P Ty) (r : Root) : Prop :=
   RowKept.OutsideRoot d.f.act r ∨
     ∃ o, r = .state o ∧ ∀ y ∈ d.b.atomicBinders, ¬ RootPoints d.m.store d.f.act y (.state o)
 
 /-- Each write of the row at a foreign root lies under a reached entry
 target. -/
-theorem foreign_covered (d : RowContext C P Ty) :
+theorem foreign_covered (d : RowInput C P Ty) :
     RowKept.Covered d (Foreign d) d.m.store := by
   intro a ha wr out
   rcases out with out | ⟨o, root, unbound⟩
@@ -95,7 +100,7 @@ section Targets
 /-- What a reference that survives an access unbound by it holds before the
 access is traced: its last record, or what it held valid when the row
 started. -/
-theorem traced_here (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Holder Ty}
+theorem traced_here (d : RowInput C P Ty) (x : RowAccess d.toRowRun) {h : Holder Ty}
     (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f.act h.name) x.added) {held : Held}
     {ts : List Place} (root : x.before.root? (.binding d.f.act h.name) = some held)
     (places : held.targets = some ts) : ∀ q ∈ ts, OuterEntry.Traced d q := by
@@ -121,7 +126,7 @@ theorem traced_here (d : RowContext C P Ty) (x : RowAccess d.toRowRun) {h : Hold
 /-- The row cannot break the fit of a traced place outside the activation
 but at its entry targets: a state such a place is in is the open statement's
 or one an entry target selects (`frameStateOrigins`). -/
-theorem guarded (d : RowContext C P Ty) (noBegin : d.node.beginsAtomic = false) {q : Place}
+theorem guarded (d : RowInput C P Ty) (noBegin : d.node.beginsAtomic = false) {q : Place}
     (traced : OuterEntry.Traced d q) (out : outsideAct d.f.act q = true) {u : Store} {ty : Ty}
     (typed : placeTyped d.R.tc u (RowKept.startTy d) ty q = true) :
     RowKept.Guarded (Foreign d) (rowEntryTargets d.m.store d.b d.f.act d.j) q := by
@@ -184,10 +189,10 @@ end Targets
 
 section Kept
 
-variable {d : RowContext C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty} {w : RowSelection Ty}
+variable {d : RowInput C P Ty} {x : RowAccess d.toRowRun} {h : Holder Ty} {w : RowSelection Ty}
 
 /-- A node that begins an atomic statement has no other event. -/
-theorem begin_only (d : RowContext C P Ty) (begins : d.node.beginsAtomic = true) :
+theorem begin_only (d : RowInput C P Ty) (begins : d.node.beginsAtomic = true) :
     ∃ n p g, d.node.evs = [.atomicBegin n p g] := by
   obtain ⟨e, he, isBegin⟩ := List.any_eq_true.mp begins
   cases e with
@@ -248,7 +253,7 @@ theorem fits_kept (survives : x.SurvivesTo h) (free : ¬ BindsRoot (.binding d.f
     rw [RowShape.types_at begins x] at typed
     refine RowKept.fit_held (h := h) (foreign_covered d) x
       (fun z hz => entry_exempt (List.mem_append_left _ hz)) before.root typed ?_
-      (RowKept.rowSelectorRootsKept C P Ty d x h w keep) (before.fits out)
+      (RowKept.rowSelectorRootsKeptFromInput C P Ty d x h w keep) (before.fits out)
     rw [before.places]
     intro q hq ty tq
     rcases guarded d begins (traced_here d x survives free before.root before.places q hq) (outs q hq) tq with
@@ -306,7 +311,12 @@ end SelectionKept
 open SelectionKept in
 /-- An access that a reference survives, that does not bind it and that keeps
 its selection leaves the same selection after it. -/
-theorem rowSelectionKept : RowSelectionKept := by
+theorem rowSelectionKeptFromInput :
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty),
+    ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.SurvivesTo h →
+    ¬ BindsRoot (.binding d.f.act h.name) x.added →
+    RowSelected d.toRowRun h x.before x.prior w → x.Keeps h w →
+    RowSelected d.toRowRun h x.after (x.prior ++ x.added) w := by
   intro C P Ty _ _ d x h w _ survives free before keep
   have tests := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).1
   have words := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp keep).1).2
@@ -338,7 +348,7 @@ theorem rowSelectionKept : RowSelectionKept := by
     obtain ⟨_, _, _, cut, hm, _⟩ := id survives
     exact (RowEdit.witness_resolved (d := d.toRowRun) cut.1 hm before.member).1
   have wf : rangesWellFormed x.before = true :=
-    (Bool.and_eq_true_iff.mp ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).2).2
+    (Bool.and_eq_true_iff.mp ((rowPrefixReferencesFromInput C P Ty d d.toRowRun.source_records).1 x).2).2
   obtain ⟨known, classified, typed⟩ := types_kept survives free before nr resolved wf words
   obtain ⟨_, _, after⟩ := (RowEdit.rowEditWalk P Ty d.R.tc (d.R.val d.m d.f) (d.R.rootTy d.st.frames x.after) d.b
     d.f.act d.strand (d.m.originOf d.strand) d.st.reach x.row x.next x.before x.after x.access x.added
@@ -353,5 +363,9 @@ theorem rowSelectionKept : RowSelectionKept := by
   · refine RowKept.typed_held before.root root ?_ ?_ typed <;> rw [before.places]
     · exact fun q m _ => edit.typed (safe q m)
     · exact fun q m _ => edit.word (safe q m)
+
+theorem rowSelectionKept : RowSelectionKept := by
+  intro C P Ty _ _ d
+  exact rowSelectionKeptFromInput C P Ty d.toInput
 
 end Kernel

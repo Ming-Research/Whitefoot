@@ -1,4 +1,6 @@
-import Whitefoot.ReadRecords.Facts
+module
+
+public import Whitefoot.ReadRecords.Facts
 
 /-!
 # Types, arguments and callees meet the source format
@@ -7,6 +9,9 @@ import Whitefoot.ReadRecords.Facts
 fill exactly one argument position, whatever follows them, and each path
 among them is one name or a use.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

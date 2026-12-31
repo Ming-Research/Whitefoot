@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.CallEntry
-import Whitefoot.OwnProofs.Exits
-import Whitefoot.OwnProofs.SharesKept
+module
+
+public import Whitefoot.OwnProofs.CallEntry
+public import Whitefoot.OwnProofs.Exits
+public import Whitefoot.OwnProofs.SharesKept
 
 /-!
 # The steps that keep the shared targets
@@ -9,6 +11,9 @@ Each kind of step keeps `Realized.AllShare`, for every program. A row keeps the
 targets its frames share (`SharesKept.after_row`); the theorems here take them
 through what the step's control does to the store and the stack.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepShares

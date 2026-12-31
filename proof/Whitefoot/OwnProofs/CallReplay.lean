@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.StateProof.Basics
-import Whitefoot.RelProofs
+module
+
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.StateProof.Basics
+public import Whitefoot.RelProofs
 
 /-!
 # Reading a call argument before an earlier consumption (L4, block F, part 3)
@@ -12,6 +14,9 @@ The same argument works for a segment because putting the saved value
 back is also a slot edit. A subscript into a captured range needs no
 descriptor at all.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallReplay
 
@@ -659,7 +664,7 @@ theorem Evaluation.through (e : Evaluation r rt i j k s now u) (law : LawfulCell
     obtain ⟨before, middle⟩ := e.holder he
     have atSource : ss.foldl (fun (o : Option Sel) a => o.bind fun w =>
         RowEdit.freshStep r.R.tc val now rt w a) (some start) = some z := by
-      rcases RowBinding.boundary_lookup (d := r.toRowContext) cut before with absent | captured
+      rcases RowBinding.boundary_lookup (d := r.toRowContext.toInput) cut before with absent | captured
       · simp only [RowEdit.fresh, resolvePlaceWith, formationStore, hr, ↓reduceIte, absent, middle] at fresh
         exact fresh
       · simp only [RowEdit.fresh, resolvePlaceWith, hr, ↓reduceIte, captured] at fresh

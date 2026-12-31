@@ -1,13 +1,15 @@
-import Whitefoot.DescribeProof.Forms.Began
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.Forms.Points
-import Whitefoot.DescribeProof.Forms.Waiting
-import Whitefoot.DescribeProof.Others.Edges
-import Whitefoot.DescribeProof.Others.Holds
-import Whitefoot.DescribeProof.RootTypes.Kept
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.OwnProofs.RowSelection
-import Whitefoot.OwnProofs.StepSharesWaits
+module
+
+public import Whitefoot.DescribeProof.Forms.Began
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.Forms.Points
+public import Whitefoot.DescribeProof.Forms.Waiting
+public import Whitefoot.DescribeProof.Others.Edges
+public import Whitefoot.DescribeProof.Others.Holds
+public import Whitefoot.DescribeProof.RootTypes.Kept
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.OwnProofs.RowSelection
+public import Whitefoot.OwnProofs.StepSharesWaits
 
 /-!
 # From the row of an atomic statement to the end of its wait (part L8, #2021)
@@ -25,6 +27,9 @@ state at the statement's first point (`binding_fresh`).
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the symbolic code and the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -174,7 +179,7 @@ theorem begin_records (hfrom : R.StepFrom m s st m') (hp : st.pending = []) (hm 
   have only : d.node.evs = [.atomicBegin x p guard] := only
   intro a mem nonread
   obtain ⟨y, rfl⟩ := SelectionKept.access_of d.toRowRun (show a ∈ RowEvent.accesses d.toRowRun.events from mem)
-  obtain ⟨z, begun, at_, _, _, record⟩ := (RowShares.begin_write d.toRowContext only y nonread).1
+  obtain ⟨z, begun, at_, _, _, record⟩ := (RowShares.begin_write d.toRowContext.toInput only y nonread).1
   exact ⟨(y.advance.binding_write record).1, z,
     ⟨fn, j, b, node, at'.point, at'.body, at'.atNode, _, last, begun⟩, at_⟩
 

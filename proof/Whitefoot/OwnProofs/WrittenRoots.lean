@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.OwnProofs.ExitWholeNames
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowOperands
+module
+
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.OwnProofs.ExitWholeNames
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # What the location of a write is rooted at
@@ -14,6 +16,9 @@ selects lies under what a `writes` entry selects, in a binding of the
 activation, or in the state a statement binding names then
 (`location_source`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -28,14 +33,14 @@ section Roots
 variable {Ty : Type} [DecidableEq Ty] {allow : SRoot → Prop}
 
 /-- Each location of an access that is no read has an allowed root. -/
-private def Rooted (allow : SRoot → Prop) (xs : List (SAccess Ty)) : Prop :=
+def Rooted (allow : SRoot → Prop) (xs : List (SAccess Ty)) : Prop :=
   ∀ sa ∈ xs, sa.kind ≠ .read → ∀ l ∈ sa.locs, allow l.root
 
 omit [DecidableEq Ty] in
-private theorem Rooted.nil : Rooted (Ty := Ty) allow [] := fun _ mem => by cases mem
+theorem Rooted.nil : Rooted (Ty := Ty) allow [] := fun _ mem => by cases mem
 
 omit [DecidableEq Ty] in
-private theorem Rooted.cons {a : SAccess Ty} {xs : List (SAccess Ty)}
+theorem Rooted.cons {a : SAccess Ty} {xs : List (SAccess Ty)}
     (ha : a.kind ≠ .read → ∀ l ∈ a.locs, allow l.root) (hs : Rooted allow xs) : Rooted allow (a :: xs) := by
   intro sa mem
   rcases List.mem_cons.mp mem with rfl | mem
@@ -43,7 +48,7 @@ private theorem Rooted.cons {a : SAccess Ty} {xs : List (SAccess Ty)}
   · exact hs sa mem
 
 omit [DecidableEq Ty] in
-private theorem Rooted.append {xs ys : List (SAccess Ty)} (hx : Rooted allow xs) (hy : Rooted allow ys) :
+theorem Rooted.append {xs ys : List (SAccess Ty)} (hx : Rooted allow xs) (hy : Rooted allow ys) :
     Rooted allow (xs ++ ys) := by
   intro sa mem
   rcases List.mem_append.mp mem with mem | mem
@@ -51,21 +56,21 @@ private theorem Rooted.append {xs ys : List (SAccess Ty)} (hx : Rooted allow xs)
   · exact hy sa mem
 
 omit [DecidableEq Ty] in
-private theorem Rooted.flatMap {α : Type} {xs : List α} {f : α → List (SAccess Ty)}
+theorem Rooted.flatMap {α : Type} {xs : List α} {f : α → List (SAccess Ty)}
     (h : ∀ a ∈ xs, Rooted allow (f a)) : Rooted allow (xs.flatMap f) := by
   intro sa mem
   obtain ⟨a, ha, mem⟩ := List.mem_flatMap.mp mem
   exact h a ha sa mem
 
 omit [DecidableEq Ty] in
-private theorem Rooted.map {α : Type} {xs : List α} {f : α → SAccess Ty}
+theorem Rooted.map {α : Type} {xs : List α} {f : α → SAccess Ty}
     (h : ∀ a ∈ xs, (f a).kind ≠ .read → ∀ l ∈ (f a).locs, allow l.root) : Rooted allow (xs.map f) := by
   intro sa mem
   obtain ⟨a, ha, rfl⟩ := List.mem_map.mp mem
   exact h a ha
 
 omit [DecidableEq Ty] in
-private theorem Rooted.reads {xs : List (SAccess Ty)} (h : AllReads xs) : Rooted allow xs :=
+theorem Rooted.reads {xs : List (SAccess Ty)} (h : AllReads xs) : Rooted allow xs :=
   fun sa mem nonread => absurd (h sa mem) nonread
 
 omit [DecidableEq Ty] in
@@ -223,7 +228,7 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- A location of an access of the node that is no read, rooted at a
 statement's state, is rooted at the binding of an atomic statement. -/
-theorem written_state (d : RowContext C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
+theorem written_state (d : RowInput C P Ty) {pre post : List (Ev Ty)} {e : Ev Ty}
     (events : d.node.evs = pre ++ e :: post) {k : Nat} {sa : SAccess Ty}
     (mem : sa ∈ evAccesses d.widths d.context (d.captures pre).input k e) (nonread : sa.kind ≠ .read)
     {l : Loc Ty} (loc : l ∈ sa.locs) {y : String} (root : l.known.root = .state y) :

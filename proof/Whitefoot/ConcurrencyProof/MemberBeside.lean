@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.StrandOrder
-import Whitefoot.ConcurrencyProof.MemberSteps
+module
+
+public import Whitefoot.ConcurrencyProof.StrandOrder
+public import Whitefoot.ConcurrencyProof.MemberSteps
 
 /-!
 # Where the strand of a step outside a member stands (#1958)
@@ -16,6 +18,9 @@ second, so the accesses of two steps in turn to bindings and named constants
 overlap only as reads (`bindingsInTurn`): `StartedStrandIsolated` and
 `PermissionSeparates` exclude the rest, as in `StrandOrder.bindingsOrdered`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberBeside
@@ -270,7 +275,7 @@ theorem separatedInTurn (reach : Reaches c env.unordered (Machine.start c) m)
 /-! ## The strands of a pair -/
 
 section
-variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {Q : Type} {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {a b : DrainedLabel}
 
 theorem ownerOf (reach : Reaches c env (Machine.start c) m) (look : m.strand? s = some x) :

@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.ExitRoots
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.RowKeySets
-import Whitefoot.OwnProofs.UpdateEvents
+module
+
+public import Whitefoot.OwnProofs.ExitRoots
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.RowKeySets
+public import Whitefoot.OwnProofs.UpdateEvents
 
 /-!
 # A reference an operand goes through is valid in the trace (part L8, #2033)
@@ -21,6 +23,9 @@ the analysis holds of the reference is rooted there (`holder_roots`), and the
 state after the operands holds each such root live, so none of them is one
 consumed (`apart_from`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut
@@ -109,7 +114,7 @@ theorem holder_roots (S : CutRow.Standing d pre) {g : Holder Ty} (mem : g ∈ (d
     rintro e he n p guard rfl
     have goes := S.goes _ he
     simp [Ev.endsStep] at goes
-  rcases RowKeySets.boundaries_keyed S.row shared quiet pre d.store d.events S.row.finalBoundary g mem' valid w.held
+  rcases RowKeySets.boundaries_keyed S.row.toInput shared quiet pre d.store d.events S.row.finalBoundary g mem' valid w.held
       root₁ q hk with entry | ⟨k, hk, _, v, _, sel⟩
   · have out : outsideAct d.f.act q = true := (shared.2.2 q entry).1
     unfold outsideAct at out

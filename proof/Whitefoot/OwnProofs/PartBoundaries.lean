@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.CutRow
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.RowBoundary
+module
+
+public import Whitefoot.OwnProofs.CutRow
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.RowBoundary
 
 /-!
 # What the store holds at each boundary of a row, completed or stuck (part L4)
@@ -11,6 +13,9 @@ is stuck has one at each boundary it reached (`Standing.row`): the row that
 makes the accesses made there and ends (`CutRow.lean`). So the same induction
 gives `RowPart.Boundary` (`partBoundariesHold`), of a cut of any row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CutRow
@@ -217,7 +222,7 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
   state := d.state
   leaves := rfl
   result := path_runs h.path
-  compared := h.compared
+  compared := by exact h.compared
   records := by
     refine ⟨?_, h.recorded⟩
     have quiet := h.begins_nothing
@@ -241,8 +246,8 @@ theorem begins_nothing : ({ d.node with evs := pre } : Node Ty).beginsAtomic = f
 include h in
 /-- The row that stands for the cut is sound at its end: the induction over a
 row's events (`RowBoundary.boundary_sound`) speaks of it. -/
-theorem sound : RowBoundary.BoundarySound h.row pre d.store d.events := by
-  have last : EndShaped h.row := by
+theorem sound : RowBoundary.BoundarySound h.row.toInput pre d.store d.events := by
+  have last : EndShaped h.row.toInput := by
     refine .inl ⟨by simp [boundaryHoles, Control.pendingDest], ?_⟩
     change pre.length < d.node.evs.length
     rw [h.split, List.length_append, List.length_cons]
@@ -254,7 +259,7 @@ theorem sound : RowBoundary.BoundarySound h.row pre d.store d.events := by
 cut's. -/
 theorem state : (h.row.captures pre).input = d.after pre := (h.row.capturePositions pre).2.2.1
 
-theorem no_holes : boundaryHoles h.row pre = [] := by simp [boundaryHoles, Control.pendingDest]
+theorem no_holes : boundaryHoles h.row.toInput pre = [] := by simp [boundaryHoles, Control.pendingDest]
 
 include h in
 /-- The entry bindings pass places outside the activation. -/
@@ -420,7 +425,7 @@ theorem holder_fit (B : d.Boundary pre) {g : Holder Ty} (mem : g ∈ (d.after pr
         exact ⟨x, by rw [out]⟩
       | _ => simp [hr] at out
     rw [hroot] at hT
-    have declared : d.b.decl? x = some (T, .own) := RowHeldFit.own_of_typed h.row (s := d.store) (x := x) hT
+    have declared : d.b.decl? x = some (T, .own) := RowHeldFit.own_of_typed h.row.toInput (s := d.store) (x := x) hT
     have mem' : g ∈ (h.row.captures pre).input.holders := by rw [h.state]; exact mem
     obtain ⟨w', selected', _⟩ := h.sound.selected g mem' valid
     have same : w'.held = w.held := Option.some.inj (selected'.root.symm.trans root)

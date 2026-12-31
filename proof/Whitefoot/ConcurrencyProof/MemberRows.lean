@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.MemberParents
-import Whitefoot.ConcurrencyProof.MemberRowControl
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.MemberTakes
-import Whitefoot.ConcurrencyProof.ReplayAdvance
-import Whitefoot.ConcurrencyProof.ReplayPlaces
+module
+
+public import Whitefoot.ConcurrencyProof.MemberParents
+public import Whitefoot.ConcurrencyProof.MemberRowControl
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.MemberTakes
+public import Whitefoot.ConcurrencyProof.ReplayAdvance
+public import Whitefoot.ConcurrencyProof.ReplayPlaces
 
 /-! # A member's row in the actual run (#1124)
 
@@ -28,6 +30,9 @@ is stated for a step in turn.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's comparison.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberRows
@@ -126,7 +131,7 @@ structure Both {C P : Type} [Code C P] (c : C) (m n : Machine P) (y : StrandId) 
   named : t.id.isEmpty = false
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {start m n : Machine P} {y : StrandId}
+  {den : Denotes Q} {T : CellDomain} {start m n : Machine P} {y : StrandId}
   {k : MemberKey} {st t : Strand P} {f : Frame P} {fs : List (Frame P)} {a' b' : Store}
   {evs : List RowEvent} {ctl : Control P} {u₂ v₂ : Machine P} {e e₂ : List Effect}
 

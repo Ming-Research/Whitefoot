@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialBelow
-import Whitefoot.ConcurrencyProof.FrameReads
+module
+
+public import Whitefoot.ConcurrencyProof.SerialBelow
+public import Whitefoot.ConcurrencyProof.FrameReads
 
 /-!
 # A row outside every open site
@@ -10,6 +12,9 @@ apart from an open site's starter so accesses nothing in the site's region
 (`Covers.untouched`), and the row runs alike from the stores of the two levels
 (`outsideRow`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialSites
 
@@ -48,7 +53,7 @@ theorem row_held {P : Type} {r : StrandReach} {row : Row P} {s t : Store} {evs :
       | claim _ defined _ _ _ => exact written (holds _ defined)
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {m n u : Machine P} {o : LevelSite P} {os : List (LevelSite P)} {L : Nat} {st x y : Strand P}
 
 /-- Nothing another strand reaches is in the region, where a context tells

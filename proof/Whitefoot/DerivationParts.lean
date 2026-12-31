@@ -1,6 +1,11 @@
-import Whitefoot.Derivation
+module
+
+public import Whitefoot.Derivation
 
 /-! # Restricting the completed problem of DER-1 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

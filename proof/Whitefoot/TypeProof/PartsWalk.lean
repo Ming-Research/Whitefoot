@@ -1,9 +1,11 @@
-import Whitefoot.TypeProof.Calls
-import Whitefoot.TypeProof.ArgumentColumns
-import Whitefoot.TypeProof.Closure
-import Whitefoot.TypeProof.ConstArgs
-import Whitefoot.TypeProof.Generated
-import Whitefoot.TypeProof.PartTypes
+module
+
+public import Whitefoot.TypeProof.Calls
+public import Whitefoot.TypeProof.ArgumentColumns
+public import Whitefoot.TypeProof.Closure
+public import Whitefoot.TypeProof.ConstArgs
+public import Whitefoot.TypeProof.Generated
+public import Whitefoot.TypeProof.PartTypes
 
 /-! # Owned parts and the heap requirement of a function (L3, piece 14.3)
 
@@ -11,6 +13,9 @@ The queue contains encoded types. First follow the steps of the supplied
 parameters on those encodings. Then use TYPE-12 to relate the steps to
 owned parts, including parts of an instance whose checks fail.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 open Modules (Params TyRef Inst DeclRef)
@@ -62,9 +67,9 @@ private theorem nodup_fold (xs acc : List TyRef) (nd : acc.Nodup) :
       obtain rfl := List.mem_singleton.mp hy
       exact fresh (eq ▸ hr)
 
-private def edge (pr : Params) (r s : TyRef) : Prop := s ∈ pr.partStep r
+def edge (pr : Params) (r s : TyRef) : Prop := s ∈ pr.partStep r
 
-private def fresh (pr : Params) (x : TyRef) (seen : List TyRef) :=
+def fresh (pr : Params) (x : TyRef) (seen : List TyRef) :=
   Modules.dedup ((pr.partStep x).filter (!seen.contains ·))
 
 private theorem fresh_mem {y : TyRef} :
@@ -73,14 +78,14 @@ private theorem fresh_mem {y : TyRef} :
 
 /-- The processed prefix and the queue partition the discovered references.
 Each processed reference has already contributed every outgoing step. -/
-private structure Queue (pr : Params) (start : TyRef) (done q seen : List TyRef) : Prop where
+structure Queue (pr : Params) (start : TyRef) (done q seen : List TyRef) : Prop where
   order : seen = done ++ q
   unique : seen.Nodup
   first : start ∈ seen
   reached : ∀ r ∈ seen, Walk (edge pr) start r
   processed : ∀ r ∈ done, pr.ownStorageOnHeap r ≠ true ∧ ∀ s, edge pr r s → s ∈ seen
 
-private theorem Queue.advance (h : Queue pr start done (x :: q) seen)
+theorem Queue.advance (h : Queue pr start done (x :: q) seen)
     (miss : pr.ownStorageOnHeap x ≠ true) :
     Queue pr start (done ++ [x]) (q ++ fresh pr x seen) (seen ++ fresh pr x seen) := by
   have hx := h.reached x (by rw [h.order]; exact List.mem_append_right _ List.mem_cons_self)
@@ -112,11 +117,11 @@ private theorem walk_mem {r s : TyRef} (path : Walk (edge pr) r s)
 
 /-- Running out of fuel leaves at least one reachable reference beyond
 the processed prefix, in every list covering the reachable references. -/
-private def Answer (pr : Params) (start : TyRef) (used : Nat) : Option Bool → Prop
+def Answer (pr : Params) (start : TyRef) (used : Nat) : Option Bool → Prop
   | none => ∀ refs : List TyRef, (∀ r, Walk (edge pr) start r → r ∈ refs) → used < refs.length
   | some b => b = true ↔ ∃ r, Walk (edge pr) start r ∧ pr.ownStorageOnHeap r = true
 
-private theorem Queue.empty (h : Queue pr start done [] seen) (used : Nat) :
+theorem Queue.empty (h : Queue pr start done [] seen) (used : Nat) :
     Answer pr start used (some false) := by
   have eq : seen = done := h.order.trans (List.append_nil _)
   subst done
@@ -240,7 +245,7 @@ private theorem walksParts (proj : HeapProjection) (parts : PartTypesFinite)
 
 /-! ## A function's own use of the heap -/
 
-private def Allocates (pr : Params) (p : Modules.Program) (i : Inst) : Prop :=
+def Allocates (pr : Params) (p : Modules.Program) (i : Inst) : Prop :=
   ∃ k result site, Modules.CallStep.op k result site ∈ Modules.callsOf pr p i ∧
     Modules.heapAllocating pr k result = true
 

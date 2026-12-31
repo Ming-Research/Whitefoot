@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.OtherSteps
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.StepSharesCalls
-import Whitefoot.OwnProofs.TailPassed
+module
+
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.StepSharesCalls
+public import Whitefoot.OwnProofs.TailPassed
 
 /-!
 # A self-tail transfer keeps the agreement of the frames
@@ -21,6 +23,9 @@ The frames below wait on the new activation as they waited on the replaced
 one. It returns to the same places, and it may write only under what the
 replaced one may (`narrow`), which each of them allows already.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace TailSteps
@@ -78,7 +83,7 @@ theorem passed_type (stack : d.st.frames = d.f :: callers) (ctl : d.ctl = .tail 
     {v : Held} {ts : List Place} (mem : (n, v) ∈ bindings) (targets : v.targets = some ts) {r : Root}
     (at' : ExitHistory.Selects ts v.base r) :
     d.R.rootTy callers d.store r = d.R.rootTy d.st.frames d.store r := by
-  rw [RowShares.boundary_types d.toRowContext (quiet ctl) d.finalBoundary, row_types stack fun _ hx => hx]
+  rw [RowShares.boundary_types d.toRowContext.toInput (quiet ctl) d.finalBoundary, row_types stack fun _ hx => hx]
   by_cases word : ∃ o, r = .word o
   · obtain ⟨o, rfl⟩ := word
     rfl
@@ -185,7 +190,7 @@ theorem rows_apart (ctl : d.ctl = .tail entry bindings rel) (bind : EntryBinding
     exact apart
   exact call.rowsApart bind (fun e he => rowParameter params (List.mem_of_getElem? d.body) he) comp
     (RowEdit.prefix_good (d := d.toRowRun) hp) (d.sharedAt shared.1 cut) facts roots d.grounded
-    (StatesApart.at_boundary d.toRowContext cut) (formed_before ctl events exits bind call cut)
+    (StatesApart.at_boundary d.toRowContext.toInput cut) (formed_before ctl events exits bind call cut)
 
 private theorem held_places {path : RowPath} {v : Held} {q : Place} (h : q ∈ heldRowPlaces path (some v)) :
     q ∈ ovPlaces (rowSels path.steps v.sel?) := by
@@ -638,7 +643,7 @@ theorem _root_.Kernel.tailStepShares : TailStepShares := by
       (fun r named _ => (types r (away r named)).trans ?_) (after.keeps g hg)
     have kept : R.rootTy callers store = R.rootTy callers m.store := row_types (d := row) hfr fun _ hx => hx
     have whole : R.rootTy st.frames store = R.rootTy st.frames m.store :=
-      RowShares.boundary_types row.toRowContext (quiet (d := row) ctl) row.finalBoundary
+      RowShares.boundary_types row.toRowContext.toInput (quiet (d := row) ctl) row.finalBoundary
     rw [kept, whole]
     exact shorter_types reach run hfr at'.point at'.body hg (named_back live shares hs hfr after hg named)
 

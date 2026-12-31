@@ -1,5 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.HolderReads
-import Whitefoot.DescribeProof.Forms.Walks
+module
+
+public import Whitefoot.DescribeProof.Expressions.HolderReads
+public import Whitefoot.DescribeProof.Forms.Walks
+public import Whitefoot.DescribeProof.History
 
 /-!
 # A row and its acts go through a read together (part L8, #2033)
@@ -13,6 +16,9 @@ stands beside the arrival after it too (`RowAt.read`). The value it goes on
 with is the one the arrival's walk finds, or one no later step of the walk
 looks into (`Alike`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

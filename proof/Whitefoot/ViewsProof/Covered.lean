@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.ViewsProof.Arguments
-import Whitefoot.ViewsProof.Positions
+module
+
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.ViewsProof.Arguments
+public import Whitefoot.ViewsProof.Positions
 
 /-!
 # A body stays within its row, from chapter 9's judgment
@@ -10,6 +12,9 @@ function's row. Where the two views agree, chapter 7's row has that entry cut
 to what it states, and each location chapter 7 reads an access at has the
 entry's place as a prefix. This gives `rowsCover`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof
@@ -35,6 +40,31 @@ theorem staticPrefix_prefix (values : List String) : ∀ steps : List RStep, sta
     split
     · exact List.cons_prefix_cons.mpr ⟨rfl, staticPrefix_prefix values rest⟩
     · exact List.nil_prefix
+
+theorem row_static (v : BodyView T) (n : Nat) (a : PathAccess) :
+    staticSteps (v.rowSteps n a) = staticSteps a.path.steps := by
+  unfold BodyView.rowSteps
+  induction a.path.steps with
+  | nil => rfl
+  | cons s ss ih =>
+    unfold staticSteps at ih ⊢
+    rw [List.map_cons, List.takeWhile_cons, List.takeWhile_cons, ih]
+    cases s <;> rfl
+
+theorem row_anchor (v : BodyView T) (n : Nat) (a : PathAccess) :
+    (anchorSteps (v.rowSteps n a)).length = (anchorSteps a.path.steps).length := by
+  unfold BodyView.rowSteps
+  induction a.path.steps with
+  | nil => rfl
+  | cons s ss ih =>
+    unfold anchorSteps at ih ⊢
+    rw [List.map_cons, List.takeWhile_cons, List.takeWhile_cons]
+    cases s <;> first | rfl | exact congrArg Nat.succ ih
+
+theorem row_length (v : BodyView T) (n : Nat) (a : PathAccess) :
+    (v.rowSteps n a).length = a.path.steps.length := by
+  unfold BodyView.rowSteps
+  exact List.length_map _
 
 theorem static_anchor : ∀ steps : List RStep, (staticSteps steps).length ≤ (anchorSteps steps).length
   | [] => Nat.le_refl _
@@ -137,7 +167,7 @@ theorem stepwise_at {o : OverlapAt T} {a : CodePath} (h : o.stepwise a = true) {
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- What a node contributes is exhibited, projected. -/
 theorem contributes_exhibited {self : Boundary T K} {v : BodyView T} {n : Nat} (hn : n < v.nodes.length)
-    {a a' : PathAccess} (ha : a ∈ nodeContributes prog v n) (hp : project self.valueParams a = some a') :
+    {a a' : PathAccess} (ha : a ∈ nodeContributes prog v n) (hp : project self.valueParams (v.rowAccess n a) = some a') :
     a' ∈ exhibited prog self v := by
   unfold exhibited
   refine List.mem_flatMap.mpr ⟨n, List.mem_range.mpr hn, List.mem_filterMap.mpr ⟨a, ?_, hp⟩⟩
@@ -154,11 +184,10 @@ theorem entry_of (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b
     ∃ e ∈ b.row, e.path.param = x ∧ (a.write = true → e.cat = .writes) ∧ ∃ k ≤ (staticSteps a.path.steps).length,
       o.resolve { a.path with steps := a.path.steps.take k } = some (.path e.path.place) := by
   have mem := contributes_exhibited (self := f.boundary) (a' := { a with path :=
-    { root := .refParam x, steps := staticPrefix f.boundary.valueParams a.path.steps } }) at'.bound ha (by
-      unfold project
-      rw [root])
+    { root := .refParam x, steps := staticPrefix f.boundary.valueParams (v.rowSteps n a) } }) at'.bound ha (by
+      simp only [project, BodyView.rowAccess, root])
   have stated : f.boundary.row.any (·.states { a with path :=
-      { root := .refParam x, steps := staticPrefix f.boundary.valueParams a.path.steps } }) = true := by
+      { root := .refParam x, steps := staticPrefix f.boundary.valueParams (v.rowSteps n a) } }) = true := by
     unfold eff2Check at eff2
     dsimp only at eff2
     split at eff2
@@ -171,7 +200,7 @@ theorem entry_of (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b
   simp only [Bool.and_eq_true] at states'
   obtain ⟨⟨eroot, pre⟩, cat⟩ := states'
   have eroot : x = e.root := by simpa using eroot
-  have pre : e.steps <+: a.path.steps :=
+  have pre : e.steps <+: v.rowSteps n a :=
     (List.isPrefixOf_iff_prefix.mp pre).trans (staticPrefix_prefix _ _)
   obtain ⟨hf, _, rfl, rfl⟩ := viewAt_some hv
   have here := functionsAll_at rows hb hf
@@ -182,8 +211,10 @@ theorem entry_of (rows : rowsAgree bodies prog states vm = true) {fn j : Nat} {b
   unfold OverlapAt.sameEntry at entry
   simp only [Bool.and_eq_true, beq_iff_eq] at entry
   obtain ⟨⟨cats, param⟩, res⟩ := entry
-  have cut : staticSteps e.steps <+: staticSteps a.path.steps := takeWhile_prefix _ pre
-  have whole : staticSteps e.steps <+: a.path.steps := (List.takeWhile_prefix _).trans pre
+  have cut : staticSteps e.steps <+: staticSteps a.path.steps := by
+    rw [← row_static v (vm.node fn j) a]
+    exact takeWhile_prefix _ pre
+  have whole : staticSteps e.steps <+: a.path.steps := cut.trans (List.takeWhile_prefix _)
   refine ⟨e', he', param.trans eroot.symm, ?_, (staticSteps e.steps).length, cut.length_le, ?_⟩
   · intro write
     rw [write, Bool.not_true, Bool.or_false] at cat

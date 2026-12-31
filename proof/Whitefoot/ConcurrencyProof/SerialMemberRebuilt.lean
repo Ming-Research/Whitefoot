@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.SerialMemberRuns
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberRuns
 
 /-!
 # The sites after a step of the running member
@@ -18,6 +20,9 @@ step leaves them as they were (`Stepped.other`).
 The run may do the cleanup of an object after its step, which empties no
 binding (`kept_bindings`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMemberRebuilt
 
@@ -57,7 +62,7 @@ theorem root_none (same : s.observe ⟨r, []⟩ = t.observe ⟨r, []⟩) (none_ 
 end store
 
 section
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n m' n' : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x x' st : Strand P}
   {later : List (Strand P)} {k k' : MemberKey} {a₁ v₁ a v q q' : Machine P} {log : List Access}
 
@@ -131,7 +136,7 @@ theorem ended_root (h : Runner c env J T L n os o x st k) (red : o.reduced n = s
 
 /-- A step of the running member above, and the store it leaves below, as
 `MemberLevelRebuilt` takes them. The member may have completed. -/
-structure Moved (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+structure Moved (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n m' n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x x' st : Strand P)
     (later : List (Strand P)) (k : MemberKey) (a₁ v₁ a v : Machine P) (log : List Access) : Prop where
   run : Runner c env J T L n os o x st k
@@ -148,7 +153,7 @@ structure Moved (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop
   freed : ∀ r, n.Frees x r → m'.store.root? r = n'.store.root? r ∧ ∀ p ∈ os, ¬ p.region r
 
 /-- Such a step that leaves the member not completed. -/
-structure Stepped (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+structure Stepped (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n m' n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x x' st : Strand P)
     (later : List (Strand P)) (k : MemberKey) (a₁ v₁ a v : Machine P) (log : List Access) : Prop
     extends Moved c env J T L m n m' n' os o x x' st later k a₁ v₁ a v log where

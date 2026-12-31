@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.Edges
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.StateProof.Entry
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Edges
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.StateProof.Entry
 
 /-!
 # The places an activation begins with
@@ -10,6 +12,9 @@ lead to by keeping only the ones the entry reads. On those places the steps betw
 places use only tags that the activation can see. A parameter may also point
 at a measure, which lies above no place the steps lead to.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -32,31 +37,54 @@ theorem aligned_led (laws : StateLaws σ) (T : Root → Option σ.Ty) (s : Store
   refine ledFrom_split (u := ⟨u.root, []⟩) (tu := t) laws ⟨u.path, rfl, way⟩ ⟨x.path, ?_, way'⟩ over
   exact congrArg (fun r => Place.mk r x.path) root
 
-theorem word_above_none (laws : StateLaws σ) {s : Store} {T : Root → Option σ.Ty}
+/-- A component separated from every first step has no writable
+descendants, including when it is the table of an empty selection. -/
+theorem component_wordlike (laws : StateLaws σ) {s : Store} {T : Root → Option σ.Ty}
     {A : Place → σ.Ty → Prop} (led : ∀ x t, A x t → PlaceLed σ T s x t)
-    {p : Place} (word : PlaceWord σ T s p) : Wordlike σ s A p := by
-  obtain ⟨d, ty, w, m, z, base, at_, measure, rfl⟩ := word
+    {d : Place} {ty : σ.Ty} (base : PlaceLed σ T s d ty) {i : Nat}
+    (apart : ∀ tag p el, TypeStep σ tag ty p el → pathsApart p [i] = true) :
+    Wordlike σ s A (d.below [i]) := by
   rintro y ty' ⟨x, tx, inA, way⟩
   refine Bool.eq_false_iff.2 fun over => ?_
-  have above : d.covers (d.below z) = true := covers_iff.2 ⟨rfl, List.prefix_append d.path z⟩
+  have above : d.covers (d.below [i]) = true := covers_iff.2 ⟨rfl, List.prefix_append d.path _⟩
   have down := aligned_leads (A := PlaceLed σ T s) laws (aligned_led laws T s) base
     (show Reached σ s (PlaceLed σ T s) y ty' from ⟨x, tx, led x tx inA, way⟩) (covers_through above over)
   obtain ⟨q, rfl, steps⟩ := down
-  have pre : z <+: q := (List.prefix_append_right_inj d.path).1 (covers_iff.1 over).2
-  rcases leads_first steps with ⟨rfl, _⟩ | ⟨t, rest, el, rfl, step, _⟩
-  · rw [List.prefix_nil.1 pre] at measure
-    exact laws.measure_inside ty w m measure
-  have mem : z ∈ layoutPaths σ ty w (.measure m) := List.mem_append_left _ (Option.mem_toList.2 measure)
-  have apart : pathsApart t z = true := by
-    cases he : σ.element ty with
-    | none =>
-      obtain ⟨o, part⟩ := part_of_step step he
-      have tag : w.tag? = tagsAt s d [] := by rw [tagsAt_owned at_]; simp [tagsIn, at_nil]
-      exact (step_apart laws (part w tag)).2.1 (.measure m) z mem
-    | some elem =>
-      obtain ⟨k, rfl, _⟩ := typeStep_slot laws step (by rw [he]; rfl)
-      exact apart_below [k] (laws.slots_beside ty elem w (some m) 0 he z mem)
-  exact (pathsApart_iff.1 (apart_below rest apart)).2 pre
+  have pre : [i] <+: q := (List.prefix_append_right_inj d.path).1 (covers_iff.1 over).2
+  rcases leads_first steps with ⟨rfl, _⟩ | ⟨t, more, el, rfl, step, _⟩
+  · exact absurd (List.prefix_nil.1 pre) (List.cons_ne_nil _ _)
+  · exact (pathsApart_iff.1 (apart_below more (apart _ t el step))).2 pre
+
+/-- A word named from the types of the roots lies beside what steps lead to, as does
+the table it is in. -/
+theorem word_above_none (laws : StateLaws σ) (beside : WordsApart σ) {s : Store} {T : Root → Option σ.Ty}
+    {A : Place → σ.Ty → Prop} (led : ∀ x t, A x t → PlaceLed σ T s x t)
+    {p : Place} {el : σ.Ty} (word : PlaceWord σ T s p) (type : WordType σ el) : WordBeside σ s A (p, el) := by
+  obtain ⟨d, ty, w, z, base, _, named, rfl⟩ := word
+  obtain ⟨i, rest, rfl, low, short, apart⟩ := beside ty w z named
+  have first := component_wordlike laws led base apart
+  refine ⟨wordlike_below first (covers_iff.2 ⟨rfl, (List.prefix_append_right_inj d.path).2 ⟨rest, rfl⟩⟩), ?_, type⟩
+  intro u n eq le
+  have paths : d.path ++ i :: rest = u.path ++ [n] := congrArg Place.path eq
+  have roots : d.root = u.root := by
+    have same := congrArg Place.root eq
+    exact same
+  cases rest with
+  | nil =>
+    have same := (List.append_inj' paths rfl).2
+    simp only [List.cons.injEq, and_true] at same
+    rw [← same] at le
+    exact absurd (low rfl) (Nat.not_lt.2 le)
+  | cons m more =>
+    obtain rfl : more = [] := List.length_eq_zero_iff.1 (by simpa using short)
+    have split : (d.path ++ [i]) ++ [m] = u.path ++ [n] := by rw [← paths]; simp
+    have same := (List.append_inj' split rfl).1
+    have top : u = d.below [i] := by
+      cases u
+      simp only [Place.below] at same roots ⊢
+      rw [roots, same]
+    rw [top]
+    exact first
 
 variable {sig : EntrySig σ} {a : ArrivalAt σ} {v : SValuation}
 
@@ -126,16 +154,16 @@ theorem entry_fixed (laws : StateLaws σ) (ha : EntryArrival σ sig a)
 
 /-- A parameter may be passed a measure only if the row has no write
 through it. Each other place it receives is among those the state reads. -/
-theorem entry_placed (laws : StateLaws σ) (ha : EntryArrival σ sig a)
+theorem entry_placed (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (entryRoots σ sig) a v) {T : Root → Option σ.Ty}
     {x : String} {tx ty : σ.Ty} {p : Place} {h : Held} (hp : (x, tx, true) ∈ sig.params)
     (at_ : a.place x = some p) (held : a.store.get? p = some h) (ref : σ.referent tx = some ty)
     (given : ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
-      (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1) :
+      (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ WordType σ u.2) :
     ∀ u ∈ h.typedPlaces ty, Placed σ a.store (EntryPlaces σ sig a v T) u ∧
       (Wordlike σ a.store (EntryPlaces σ sig a v T) u.1 → (formalReads σ sig x).writes = []) := by
   intro u mem
-  rcases given u mem with led | ⟨readOnly, word⟩
+  rcases given u mem with led | ⟨readOnly, word, type⟩
   · have node : (⟨entryVerName x, .ver (.value ("&" ++ x)), tx⟩ : SNode σ) ∈ (entryRoots σ sig).nodes :=
       entryRoots_node_of ha.1 hp (by simp [paramNodes, ref])
     have content : contentIn (evalAll σ v (entryRoots σ sig)) ("&" ++ x) = some h :=
@@ -144,7 +172,7 @@ theorem entry_placed (laws : StateLaws σ) (ha : EntryArrival σ sig a)
       ⟨cover_mem.2 ⟨_, _, entryRoots_root_mem_ref ha.1 hp,
         .inr ⟨_, h, (entry_formal ha.1 hp).2, content, places_held mem⟩⟩, led⟩
     exact ⟨.inl here, fun isWord => absurd isWord (not_wordlike here)⟩
-  · refine ⟨.inr (word_above_none laws (fun _ _ h => h.2) word), fun _ => ?_⟩
+  · refine ⟨.inr (word_above_none laws beside (fun _ _ h => h.2) word type), fun _ => ?_⟩
     change ((σ.rowWrites sig.fn).filterMap fun (y, p) => if y == x then some p else none) = []
     refine List.filterMap_eq_nil_iff.2 ?_
     rintro ⟨y, row⟩ belongs
@@ -153,12 +181,12 @@ theorem entry_placed (laws : StateLaws σ) (ha : EntryArrival σ sig a)
 
 /-- At the entry the reference parameter has exactly one target, regardless
 of which of the parameter's parts the signature observes. -/
-theorem entry_tracked (laws : StateLaws σ) (ha : EntryArrival σ sig a)
+theorem entry_tracked (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (entryRoots σ sig) a v) (args : ArgumentsLed σ sig a)
     {T : Root → Option σ.Ty} {x : String} {tx : σ.Ty} (hp : (x, tx, true) ∈ sig.params)
     (given : ∀ p h ty, a.place x = some p → a.store.get? p = some h → σ.referent tx = some ty →
       ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
-        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1) :
+        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ WordType σ u.2) :
     Tracked σ (entryRoots σ sig) v a.store (EntryPlaces σ sig a v T) (entryVerName x) := by
   intro h t ty content typed refers _
   obtain ⟨p, g, at_, held, _, _, isRef⟩ := ha.2.2.2.1 x tx true hp
@@ -169,7 +197,7 @@ theorem entry_tracked (laws : StateLaws σ) (ha : EntryArrival σ sig a)
   have eq : (entryRoots σ sig).tyOf (entryVerName x) = some tx := entry_tyOf laws ha.1 node
   obtain rfl := Option.some.inj (typed.symm.trans eq)
   obtain rfl := Option.some.inj (refers.symm.trans ref)
-  have placed := entry_placed laws ha cover hp at_ held ref (given _ _ _ at_ held ref)
+  have placed := entry_placed laws beside ha cover hp at_ held ref (given _ _ _ at_ held ref)
   refine ⟨paramTarget σ sig x, ?_, entry_targetAt laws ha cover hp ref at_ held place captured _,
     fun u mem => (placed u mem).1, fun u mem word => ⟨_, (entry_formal ha.1 hp).2, (placed u mem).2 word⟩,
     fun ne => (ne rfl).elim, ?_, entry_fixed laws ha cover args hp at_ held ref place captured⟩
@@ -196,7 +224,7 @@ private theorem entry_observed {r : String} {d : FormalReads} (hf : sig.formed =
     ∃ x t, (x, t, true) ∈ sig.params ∧ r = referentName x ∧ d = formalReads σ sig x :=
   entry_observed_of_mem hf (Growing.known_of_formal formal)
 
-private theorem entry_kinds {r ver : String} (hf : sig.formed = true) (mem : (r, ver) ∈ (entryRoots σ sig).roots) :
+theorem entry_kinds {r ver : String} (hf : sig.formed = true) (mem : (r, ver) ∈ (entryRoots σ sig).roots) :
     ∃ t, ((entryRoots σ sig).node? ver = some ⟨ver, .ver .base, t⟩ ∧
       ((r, t, false) ∈ sig.params ∨ ((entryRoots σ sig).formal? r).isSome = true) ∨
       (r, t, true) ∈ sig.params ∧
@@ -255,12 +283,16 @@ theorem entry_present (ha : EntryArrival σ sig a) (cover : CoversUnder σ (entr
   rintro w rfl
   cases captured
 
-theorem entry_lasts (laws : StateLaws σ) (ha : EntryArrival σ sig a)
+theorem entry_alive_at (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (entryRoots σ sig) a v) (args : ArgumentsLed σ sig a)
     (own : ∀ p ∈ sig.params, referentBinding p.1 = none) (separate : FormalsApart.Separate (entryRoots σ sig) a) :
-    Lasts σ (entryRoots σ sig) v a [] := by
-  obtain ⟨T, roots, given⟩ := args.1
-  refine ⟨EntryPlaces σ sig a v T, ?_, fun _ mem => nomatch mem⟩
+    ∀ T : Root → Option σ.Ty,
+      (∀ x ty isRef p, (x, ty, isRef) ∈ sig.params → a.place x = some p → p.path = [] ∧ T p.root = some ty) →
+      (∀ x tx p h ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some h →
+        σ.referent tx = some ty → ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
+          (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ WordType σ u.2) →
+      Alive σ (entryRoots σ sig) v a (EntryPlaces σ sig a v T) := by
+  intro T roots given
   refine ⟨fun u tu x tx one two => aligned_led laws T a.store u tu x tx one.2 two.2,
     fun x _ here => ⟨x, here.1, covers_self x⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro r ver p ty mem ordinary place typed
@@ -280,10 +312,10 @@ theorem entry_lasts (laws : StateLaws σ) (ha : EntryArrival σ sig a)
       entryRoots_node_of ha.1 hp (by simp [paramNodes, ref])
     rw [(entryRoots_root_mem ha.1 mem).1] at typed
     obtain rfl := Option.some.inj (typed.symm.trans (entry_tyOf laws ha.1 node))
-    exact entry_placed laws ha cover hp place held ref (given _ _ _ _ _ hp place held ref)
+    exact entry_placed laws beside ha cover hp place held ref (given _ _ _ _ _ hp place held ref)
   · intro r ver _ mem _ _ h t ty content typed ref known
     obtain ⟨tx, hp⟩ := entry_known ha.1 mem known
-    have tracks := entry_tracked (T := T) laws ha cover args hp (fun p g el => given r tx p g el hp)
+    have tracks := entry_tracked (T := T) laws beside ha cover args hp (fun p g el => given r tx p g el hp)
     rw [← (entryRoots_root_mem ha.1 mem).1] at tracks
     exact tracks h t ty content typed ref known
   · intro r ver _ mem _ _ known w content
@@ -313,6 +345,14 @@ theorem entry_lasts (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     obtain ⟨h, held, _⟩ := entry_present ha cover mem known
     rw [held]
     rfl
+
+theorem entry_lasts (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
+    (cover : CoversUnder σ (entryRoots σ sig) a v) (args : ArgumentsLed σ sig a)
+    (own : ∀ p ∈ sig.params, referentBinding p.1 = none) (separate : FormalsApart.Separate (entryRoots σ sig) a) :
+    Lasts σ (entryRoots σ sig) v a [] := by
+  obtain ⟨T, roots, given⟩ := args.1
+  refine ⟨EntryPlaces σ sig a v T, ?_, fun _ mem => nomatch mem⟩
+  exact entry_alive_at laws beside ha cover args own separate T roots given
 
 open StateProof.Growing
 
@@ -362,14 +402,14 @@ theorem entry_cover (laws : StateLaws σ) (hf : sig.formed = true) {st : State �
       have found := has_of_isVer (entryRoots_root_mem hf (entryRoots_root_param hf hp)).2
       exact content_cases v w w' sub (.inl found)
 
-theorem lasts_entry (laws : StateLaws σ) (ha : EntryArrival σ sig a)
+theorem lasts_entry (laws : StateLaws σ) (beside : WordsApart σ) (ha : EntryArrival σ sig a)
     (cover : CoversUnder σ (stateAtEntry σ sig).readMeasures a v) (args : ArgumentsLed σ sig a)
     (own : ∀ p ∈ sig.params, referentBinding p.1 = none) (separate : FormalsApart.Separate (entryRoots σ sig) a) :
     Lasts σ (stateAtEntry σ sig).readMeasures v a [] := by
   have like := entry_state laws ha.1
   have initial := entry_cover laws ha.1 like cover
   exact lasts_quiet (entryRoots_wellFormed laws ha.1) like.2.wellFormed like.1
-    (fun _ _ => rfl) initial cover (entry_lasts laws ha initial args own separate)
+    (fun _ _ => rfl) initial cover (entry_lasts laws beside ha initial args own separate)
 
 /-- The first machine of this activation supplies its placement and
 the separation of its incoming references, also at a later machine. -/
@@ -398,6 +438,12 @@ theorem begins_outside {R : Reader} {src : SourceProgram} {w : Witness R} {permi
   obtain ⟨entry, place⟩ := EntryRows.first_places there arrives first
   exact ⟨by rw [entry]; exact place, EntryRecords.reading_outside (h.lands free there) before there ready⟩
 
+/-- The references each activation of an execution begins with are led to by steps of
+types, as `KeepsWays.enters` says of the newest machine. -/
+def EntersLed (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) : Prop :=
+  ∀ s act p sig a, SymCode.into (R.symbolic src) p = .entry sig → EntryArrival (R.setting src) sig a →
+    R.BeginsAt src s act ms p a → ArgumentsLed (R.setting src) sig a
+
 /-- The entry obligation of `RunKeeps`. Take the machine at which this
 activation arrived, even if it now stands in a much later machine. -/
 theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits : HostPermits}
@@ -406,7 +452,7 @@ theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits 
     {m : Machine SourcePt} {prior : List (Machine SourcePt)}
     (noTail : EntryRecords.NoTransfer R src start received prior)
     (ex : Execution (R.started src start received) env (m :: prior))
-    (know : FormalsApart.RunsKnown R src) (ways : KeepsWays R src env start m prior)
+    (know : FormalsApart.RunsKnown R src) (enters : EntersLed R src (m :: prior))
     {s : StrandId} {act : ActId} {p : SPt} {sig : EntrySig (R.setting src)} {a : ArrivalAt (R.setting src)}
     (into : SymCode.into (R.symbolic src) p = .entry sig) (arrival : EntryArrival (R.setting src) sig a)
     (begins : R.BeginsAt src s act (m :: prior) p a) :
@@ -423,7 +469,8 @@ theorem entry_holds {R : Reader} {src : SourceProgram} {w : Witness R} {permits 
   cases found'
   have own : ∀ x ∈ sig.params, referentBinding x.1 = none := fun x mem =>
     (FormsProof.params_own know.reads hg x.1 (by rw [← names]; exact List.mem_map_of_mem mem)).1
-  refine lasts_entry know.laws arrival cover (ways.enters s act p sig a into arrival begins) own ?_
+  obtain ⟨_, types⟩ := h.places
+  refine lasts_entry know.laws types.apart arrival cover (enters s act p sig a into arrival begins) own ?_
   obtain ⟨place, outside⟩ := begins_outside h free noTail ex begins
   exact FormalsApart.entry_separate arrival place outside own
 

@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.EntryArguments
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
-import Whitefoot.DescribeProof.ReferentVersions.Origins
-import Whitefoot.OwnProofs.StartBegun
+module
+
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
+public import Whitefoot.DescribeProof.ReferentVersions.Origins
+public import Whitefoot.OwnProofs.StartBegun
 
 /-!
 # A parameter's own place along an activation (#2199)
@@ -15,6 +17,9 @@ the function places a parameter (`unplaced_entries`), also where the body
 gives it another reference. So a run of an activation keeps where each
 parameter is, and the store the activation began with (`traced_places`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -348,7 +353,7 @@ theorem traced_places (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts
       by rw [eq]; exact entry, entry⟩, fun g hg _ e he => ?_⟩
     obtain ⟨sig', entry', _⟩ := know.reads.entry g hg
     have names := KnownReferents.known_param know.reads hg entry' (EntryRows.entry_formed accepts know.reads hg entry') e he
-    rw [eq, places, EntryRows.parameter_place (ClauseReads.parameter_own know.reads hg names.1), act_]
+    rw [eq, places, EntryRows.parameter_place (FormsProof.params_own know.reads hg _ names.1).1, act_]
   | along ms p q a b before after earlier step run ih =>
     intro within
     obtain ⟨⟨m, prior, f, e, began⟩, places⟩ := ih within

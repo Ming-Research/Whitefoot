@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.RowPrefixWindows
+module
+
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OwnProofs.RowPrefixWindows
 
 /-!
 # The accesses of the last event at a call (L4, block F, part 3)
@@ -9,6 +11,9 @@ Split the node's list by the actual access count, including the reads
 needed to resolve a place. In an update only the initial take can clear
 a proper part. Every other consumption comes from a written move.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallAccess
 
@@ -33,7 +38,7 @@ def argumentStart (kw : ReadWidths) (c : Ctx Ty) (s : CaptureState Ty) : Ev Ty �
   | .update p .. => s.accesses + (resolveAccesses kw c s.input p).length + 1
   | _ => s.accesses
 
-private def operands (kw : ReadWidths) (c : Ctx Ty) (s : AState Ty) (args : List (Arg Ty)) :=
+def operands (kw : ReadWidths) (c : Ctx Ty) (s : AState Ty) (args : List (Arg Ty)) :=
   args.flatMap fun
     | .own l => leafAccesses kw c s l
     | .ref p => resolveAccesses kw c s p
@@ -42,7 +47,7 @@ def targetAccess (c : Ctx Ty) (s : AState Ty) (p : RPlace Ty) : SAccess Ty :=
   let take := targetConsumed c p
   ⟨if take then .consume else .read, resolve s p, take, some p, none⟩
 
-private def leading (kw : ReadWidths) (c : Ctx Ty) (s : AState Ty) : Ev Ty → List (SAccess Ty)
+def leading (kw : ReadWidths) (c : Ctx Ty) (s : AState Ty) : Ev Ty → List (SAccess Ty)
   | .update p .. => resolveAccesses kw c s p ++ [targetAccess c s p]
   | _ => []
 
@@ -444,7 +449,7 @@ theorem selectedTarget {d : RowContext C P Ty} {G : TargetMap} {p : RPlace Ty}
   obtain ⟨x, _, _, same, _⟩ := targetAt (r := d.toRowRun) last cut
   have roots := ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).1
   rw [same] at roots
-  obtain ⟨l, hl, chosen⟩ := RowBinding.boundary_selection (d := d) cut good shared ready roots fresh
+  obtain ⟨l, hl, chosen⟩ := RowBinding.boundary_selection (d := d.toInput) cut good shared ready roots fresh
   exact ⟨l, hl, sel, mem, chosen⟩
 
 /-- A marked clear seen during argument evaluation is precisely the
@@ -470,7 +475,7 @@ theorem selectedTake {d : RowContext C P Ty} {G : TargetMap} {p : RPlace Ty}
   have roots := ((rowPrefixReferences C P Ty d (rowPrefixBindings C P Ty d).1).1 x).1
   rw [same, before] at roots fresh
   rw [records, refs] at fresh
-  obtain ⟨l, hl, chosen⟩ := RowBinding.boundary_selection (d := d) cut good shared ready roots fresh
+  obtain ⟨l, hl, chosen⟩ := RowBinding.boundary_selection (d := d.toInput) cut good shared ready roots fresh
   exact ⟨l, hl, sel, mem, chosen⟩
 
 end Kernel.CallAccess

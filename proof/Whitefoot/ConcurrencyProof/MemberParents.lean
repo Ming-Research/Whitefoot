@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.MemberPlaces
-import Whitefoot.ConcurrencyProof.ReplaySides
-import Whitefoot.ConcurrencyProof.SoloHeld
+module
+
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.MemberPlaces
+public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.ConcurrencyProof.SoloHeld
 
 /-! # Whether a needed place is a map's entry (#1124)
 
@@ -27,13 +29,16 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's comparison.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace MemberParents
 
 open StorePut (Agrees)
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {start m n : Machine P} {y : StrandId}
+  {den : Denotes Q} {T : CellDomain} {start m n : Machine P} {y : StrandId}
   {k : MemberKey} {st : Strand P}
 
 /-- The place a place's last step selects into. -/

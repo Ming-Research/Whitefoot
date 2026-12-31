@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.MemberPlaces
-import Whitefoot.ConcurrencyProof.StrandOrder
-import Whitefoot.ConcurrencyProof.MemberRows
+module
+
+public import Whitefoot.ConcurrencyProof.MemberPlaces
+public import Whitefoot.ConcurrencyProof.StrandOrder
+public import Whitefoot.ConcurrencyProof.MemberRows
 
 /-!
 # Rows two sibling members run at one machine (#1958)
@@ -17,6 +19,9 @@ the member's obligations were proved cover the actual accesses (`rowCovered`).
 Both covers are under the one choice of views the facts at the machine give, so
 the site's permission separates the accesses (`rowsApart`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberRowPairs
@@ -350,7 +355,7 @@ theorem rowAccesses {store : Store} {evs : List RowEvent} (record : m.record = t
 
 /-! ## The cover of an actual row -/
 
-variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {start m₁ m₂ : Machine P} {k l : MemberKey} {z w : StrandId}
 
 /-- The views of the sites that enclose a member cover each access of the row

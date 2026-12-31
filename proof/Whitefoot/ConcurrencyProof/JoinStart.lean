@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.MemberPlaces
-import Whitefoot.ConcurrencyProof.MemberRestrict
+module
+
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.MemberPlaces
+public import Whitefoot.ConcurrencyProof.MemberRestrict
 
 /-! # The launch on the isolated stack and the actual launch (#1159)
 
@@ -10,12 +12,15 @@ with the isolated one, follow the enclosing member's protection back to
 its own birth. Counts outside the new branches stay fixed until readiness.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 namespace JoinStart
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {m n start : Machine P} {y : StrandId}
+  {den : Denotes Q} {T : CellDomain} {m n start : Machine P} {y : StrandId}
   {k : MemberKey} {st : Strand P} {b : MemberSite P} {ids : List StrandId}
 
 /-- The chosen pause supplies the birth from which to protect the target,

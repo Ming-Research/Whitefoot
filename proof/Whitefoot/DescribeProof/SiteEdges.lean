@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Formed
-import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.SourceLaunches
+module
+
+public import Whitefoot.DescribeProof.Formed
+public import Whitefoot.DescribeProof.Forms.Evaluating
+public import Whitefoot.SourceLaunches
 
 /-!
 # The symbolic code at a member's statement (part L8, #2024)
@@ -13,6 +15,9 @@ The statement of an overlap member is a call of a function of the source
 - no join is at a point with a role in a site, which no edge goes to
   (`joinOf_marked`, `joinOf_member`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -74,7 +79,7 @@ theorem call_rootless {rd : ActReads σ} {fuel : Nat} {dc : DeclaredCall σ} {nm
   refine gives_map (Q := fun ys => ∀ y ∈ ys, Rootless y.2.1) (gives_mapM _ fun ⟨n, a⟩ _ => ?_) fun ys hys =>
     rootless_flat fun y hy => hys y hy
   refine gives_bind (gives_any _) fun ty _ => ?_
-  refine gives_bind ((walks_rootless rd fuel).atom _ _) fun ⟨_, _⟩ ha => ?_
+  refine gives_bind (((walks_eat rd fuel).atom _ _).imp fun _ eaten => eaten.rootless) fun ⟨_, _⟩ ha => ?_
   exact gives_some ha
 
 theorem start_rootless {prm : RowParams} {sp : SourceStateParams σ} {src : Source} {rd : ActReads σ} {fuel : Nat}

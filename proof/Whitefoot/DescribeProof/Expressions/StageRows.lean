@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.CallPoints
-import Whitefoot.DescribeProof.Expressions.OperationShape
+module
+
+public import Whitefoot.DescribeProof.Expressions.CallPoints
+public import Whitefoot.DescribeProof.Expressions.OperationShape
 
 /-!
 # The call of a stage of a result list (part L8, #2154)
@@ -8,6 +10,9 @@ A stage's edges and its row evaluate one expression of the list, over the
 values its first row holds where the expression moves a part. The reading
 types the tree the source wrote for it, and no edge opens an object's state.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallPoints
 
@@ -55,6 +60,34 @@ theorem listEdges_read (there : es[i]? = some e0) (branch : StageReads pt rd e0 
   · dsimp only
     rw [moved]
     exact hValue _
+
+/-- The value branch of listEdges uses the expression selected by the same
+singleton rewrite as listRow. No evaluation of a following item is needed. -/
+theorem listEdges_value (there : es[i]? = some e0) (branch : StageReads pt rd e0 second rd' e)
+    (plain : declaredCall? prm sp src f.name e = none) (object : objectOf prm src e = none)
+    {x : SymEdge σ} (mem : x ∈ listEdges prm sp src f pt rd fuel es i second) :
+    ∃ nm acts v, exprActs prm sp src rd' σ.truth fuel nm e = some (acts, v) := by
+  revert mem
+  unfold listEdges
+  extract_lets nm value
+  intro mem
+  have hValue : ∀ leaves, x ∈ value rd' e leaves →
+      ∃ tag acts v, exprActs prm sp src rd' σ.truth fuel tag e = some (acts, v) := by
+    intro leaves hx
+    simp only [value, plain, object] at hx
+    split at hx
+    · rename_i given
+      exact ⟨_, _, _, given⟩
+    · cases hx
+  clear_value value
+  rw [there] at mem
+  rcases branch with ⟨whole, rfl, rfl⟩ | ⟨m, moved, rfl, rfl, rfl⟩
+  · dsimp only at mem
+    rw [whole] at mem
+    exact hValue _ mem
+  · dsimp only at mem
+    rw [moved] at mem
+    exact hValue _ mem
 
 end Edges
 
@@ -124,6 +157,73 @@ section Source
 
 variable {R : Reader} {src : SourceProgram}
 
+/-- Selection on the two sides of an evaluated stage, including items
+which are neither declared calls nor object operations. -/
+theorem stage_origin {p : SourcePt} {f : SourceFn} {s0 e : Tree} {es : List Tree} {i : Nat}
+    {second : Bool} {pi : PosInfo} (reads : R.Reads src) (hf : f ∈ (R.source src).fns)
+    (caller : p.caller = none) (stands : stmtAt f.body p.pos = some s0)
+    (sc : pi.scope = scopeAt f p.pos)
+    (stage : listStage? (R.params src) (R.source src) f.name s0.stmt p.phase = some (es, i, second))
+    (listed : listedExpr (scopeAt f p.pos) es i second = some e) :
+    ∃ e0 tree rd written, es[i]? = some e0 ∧
+      StageReads p (scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos) e0 second rd e ∧
+      (tree, rd, s0.stmt.tokens.length * 4 + 8, p.pos, written) ∈
+        rowReads (R.params src) (R.stateParams src) (R.source src) f p ∧
+      HeldOrigin.FromRow (R.params src) (R.source src) f p tree written e ∧
+      (p.pos, written e) ∈ typedExprs f ∧
+      ∀ act, listRow (fun q _ => q) (R.params src) (R.source src) p act pi es i second =
+        stageRow (R.params src) (R.source src) p.fn act rd.names pi.fuel e (listSlot act i)
+          { p with phase := afterListed es.length i } := by
+  unfold listedExpr at listed
+  obtain ⟨e0, there, item⟩ := Option.bind_eq_some_iff.mp listed
+  have kind := (RootTypes.stage_return stage).1
+  have mem := List.mem_of_getElem? there
+  have list : es = s0.stmt.kids.filter (·.prod == "expr") := RootTypes.stage_exprs stage
+  rw [list] at mem
+  obtain ⟨child, prod⟩ := List.mem_filter.mp mem
+  have typed := returned_typed reads hf stands kind child (eq_of_beq prod)
+  let rd := scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos
+  cases moved : partMove? (scopeAt f p.pos) (.node "return_stmt" [e0]) with
+  | none =>
+    rw [moved] at item
+    obtain rfl := Option.some.inj item
+    refine ⟨e0, s0.stmt, rd, id, there, .inl ⟨moved, rfl, rfl⟩, ?_, .inl rfl, typed, ?_⟩
+    · unfold rowReads
+      rw [stands]
+      exact List.mem_append_left _ List.mem_cons_self
+    · intro act
+      unfold listRow
+      rw [there]
+      dsimp only
+      rw [sc, moved] <;> rfl
+  | some m =>
+    rw [moved] at item
+    dsimp only at item
+    split at item
+    · rename_i second_
+      subst second_
+      obtain rfl := Option.some.inj item
+      have w : RootTypes.Written e0 := RootTypes.row_written
+        (RootTypes.root_of (RootTypes.stmt_derived reads hf stands)) (by
+          rw [SourceStarts.return_rows kind]
+          exact List.mem_filter.mpr ⟨child, prod⟩)
+      obtain ⟨one, back⟩ := moved_returned w moved
+      refine ⟨e0, m.stmt, heldReads m p.pos rd, m.written, there, .inr ⟨m, moved, rfl, rfl, rfl⟩,
+        ?_, HeldOrigin.staged caller stands stage there moved one, by rw [back]; exact typed, ?_⟩
+      · unfold rowReads
+        rw [stands]
+        refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
+        rw [SPt.of_plain caller]
+        show m ∈ heldMoves (R.params src) (R.source src) f p.pos p.phase
+        rw [RootTypes.stage_held stands stage, there, Option.bind_some, moved]
+        exact List.mem_cons_self
+      · intro act
+        unfold listRow
+        rw [there]
+        dsimp only
+        rw [sc, moved] <;> rfl
+    · cases item
+
 /-- The call an edge of a stage records, as the edge and the row read it. -/
 structure StageCall (R : Reader) (src : SourceProgram) (p : SourcePt) (f : SourceFn)
     (rd : ActReads (R.setting src)) (fuel : Nat) (written : Tree → Tree) (e : Tree) (dc : DeclaredCall (R.setting src))
@@ -131,7 +231,8 @@ structure StageCall (R : Reader) (src : SourceProgram) (p : SourcePt) (f : Sourc
   name : p.fn = f.name
   found : (R.source src).fn? p.fn = some f
   phase : p.phase = 0 ∨ 20 ≤ p.phase
-  reading : ∃ tree, (tree, rd, fuel, p.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) f p
+  reading : ∃ tree, (tree, rd, fuel, p.pos, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) f p ∧
+    HeldOrigin.FromRow (R.params src) (R.source src) f p tree written e
   inside : (p.pos, written e) ∈ typedExprs f
   declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) f.name e = some dc
   args : ∃ nm result site, callInfoOf rd fuel dc nm result site = some (acts, info)
@@ -174,87 +275,45 @@ theorem stage_call (reads : R.Reads src) {p : SourcePt} (caller : p.caller = non
     unfold symEdgesOf at hx
     simp only [stands, stage] at hx
     exact hx
-  have read := listed
-  unfold listedExpr at read
-  obtain ⟨e0, there, item⟩ := Option.bind_eq_some_iff.1 read
-  clear read
-  obtain ⟨mem0, is0⟩ : e0 ∈ s0.stmt.kids ∧ e0.prod = "expr" := by
-    have h := List.mem_of_getElem? there
-    rw [list] at h
-    obtain ⟨mem, is⟩ := List.mem_filter.1 h
-    exact ⟨mem, eq_of_beq is⟩
-  have typed0 := returned_typed reads hf stands kind mem0 is0
+  obtain ⟨e0, tree, rd, written, there, branch, tuple, source, typed, row⟩ :=
+    stage_origin reads hf caller stands sc stage listed
+  have each := listEdges_read (fuel := s0.stmt.tokens.length * 4 + 8) there branch declared
   have whole : ∀ act, sourceRowOf (R.params src) (R.source src) posInfo p act =
       listRow (fun q _ => q) (R.params src) (R.source src) p act pi es i second := by
     intro act
     unfold sourceRowOf sourceRowWith
     simp only [caller, found, info, stage']
-  cases moved : partMove? (scopeAt f p.pos) (.node "return_stmt" [e0]) with
-  | none =>
-    rw [moved] at item
-    obtain rfl : e0 = e := Option.some.inj item
-    have each := listEdges_read (fuel := s0.stmt.tokens.length * 4 + 8) there
-      (.inl ⟨moved, rfl, rfl⟩ : StageReads p (scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos) e0
-        second (scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos) e0) declared
-    refine ⟨scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos, s0.stmt.tokens.length * 4 + 8, id,
-      e0, dc, ⟨named, found, (RootTypes.stage_return stage).2.1, ⟨s0.stmt, ?_⟩, typed0, declared,
-        (each ed (edges ed he)).2 c called,
-        ⟨pi, es, i, second, .node "return_stmt" [e0], { p with phase := afterListed es.length i }, info, stage',
-          by rw [sc]; exact listed, ?_, ?_, fun act => ⟨whole act, ?_⟩⟩,
-        SiteEdges.opens_none reads found fun x hx => (each x (edges x hx)).1⟩⟩
-    · unfold rowReads
-      rw [stands]
-      exact List.mem_append_left _ List.mem_cons_self
+  refine ⟨rd, s0.stmt.tokens.length * 4 + 8, written, e, dc,
+    ⟨named, found, (RootTypes.stage_return stage).2.1, ⟨tree, tuple, source⟩, typed, declared,
+      (each ed (edges ed he)).2 c called, ?_,
+      SiteEdges.opens_none reads found fun x hx => (each x (edges x hx)).1⟩⟩
+  rcases branch with ⟨moved, rfl, same⟩ | ⟨m, moved, rfl, rfl, rfl⟩
+  · subst e
+    change partMove? (scopeAt f p.pos) (.node "return_stmt" [e0]) = none at moved
+    refine ⟨pi, es, i, second, .node "return_stmt" [e0], { p with phase := afterListed es.length i }, info,
+      stage', by rw [sc]; exact listed, ?_, ?_, fun act => ⟨whole act, row act⟩⟩
     · unfold statementRead
       simp only [info, Option.bind_eq_bind, Option.bind_some, stage', there, Option.map_some, Option.pure_def, sc,
         moved] <;> rfl
-    · rw [SourceStarts.return_rows rfl]
+    · have h := List.mem_of_getElem? there
+      rw [list] at h
+      have is0 := eq_of_beq (List.mem_filter.mp h).2
+      rw [SourceStarts.return_rows rfl]
       show ([e0].filter (·.prod == "expr")).head? = some e0
       simp [is0]
-    · unfold listRow
-      rw [there]
-      dsimp only
-      rw [sc, moved] <;> rfl
-  | some m =>
-    rw [moved] at item
-    dsimp only at item
-    split at item
-    · rename_i second_
-      subst second_
-      obtain rfl := Option.some.inj item
+  · change partMove? (scopeAt f p.pos) (.node "return_stmt" [e0]) = some m at moved
+    refine ⟨pi, es, i, true, m.stmt, { p with phase := afterListed es.length i }, info, stage',
+      by rw [sc]; exact listed, ?_, ?_, fun act => ⟨whole act, row act⟩⟩
+    · unfold statementRead
+      simp only [info, Option.bind_eq_bind, Option.bind_some, stage', there, Option.map_some, Option.pure_def, sc,
+        moved] <;> rfl
+    · have h := List.mem_of_getElem? there
+      rw [list] at h
       have w : RootTypes.Written e0 := RootTypes.row_written
         (RootTypes.root_of (RootTypes.stmt_derived reads hf stands)) (by
           rw [SourceStarts.return_rows kind]
-          exact List.mem_filter.2 ⟨mem0, beq_iff_eq.2 is0⟩)
-      obtain ⟨one, back⟩ := moved_returned w moved
-      have each := listEdges_read (fuel := s0.stmt.tokens.length * 4 + 8) there
-        (.inr ⟨m, moved, rfl, rfl, rfl⟩ :
-          StageReads p (scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos) e0 true
-            (heldReads m p.pos (scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos))
-            ((rowExprs m.stmt).headD e0)) declared
-      refine ⟨heldReads m p.pos (scopeReads (R.params src) (R.stateParams src) (R.source src) f p.pos),
-        s0.stmt.tokens.length * 4 + 8, m.written, (rowExprs m.stmt).headD e0, dc,
-        ⟨named, found, (RootTypes.stage_return stage).2.1, ⟨m.stmt, ?_⟩, by rw [back]; exact typed0, declared,
-          (each ed (edges ed he)).2 c called,
-          ⟨pi, es, i, true, m.stmt, { p with phase := afterListed es.length i }, info, stage',
-            by rw [sc]; exact listed, ?_, ?_, fun act => ⟨whole act, ?_⟩⟩,
-          SiteEdges.opens_none reads found fun x hx => (each x (edges x hx)).1⟩⟩
-      · unfold rowReads
-        rw [stands]
-        refine List.mem_append_left _ (List.mem_cons_of_mem _ (List.mem_map.2 ⟨m, ?_, rfl⟩))
-        rw [SPt.of_plain caller]
-        show m ∈ heldMoves (R.params src) (R.source src) f p.pos p.phase
-        rw [RootTypes.stage_held stands stage, there, Option.bind_some, moved]
-        exact List.mem_cons_self
-      · unfold statementRead
-        simp only [info, Option.bind_eq_bind, Option.bind_some, stage', there, Option.map_some, Option.pure_def, sc,
-          moved] <;> rfl
-      · exact (congrArg List.head? one).trans rfl
-      · unfold listRow
-        rw [there]
-        dsimp only
-        rw [sc, moved] <;> rfl
-    · cases item
+          exact h)
+      exact (congrArg List.head? (moved_returned w moved).1).trans rfl
 
 end Source
 

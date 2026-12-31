@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Access
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Access
 
 /-!
 # What it is for a target to resolve to what a reference holds, part by part
@@ -9,6 +11,9 @@ A path is extended by another where what the one selects is what the other start
 (`selected_append`). Of the places a held reference refers to, the one that is above a
 place that a path from it leads to is above every place on the way (`source_above`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -397,7 +402,12 @@ theorem placed_led {s : Store} {A : Place → σ.Ty → Prop} {y : Place × σ.T
     have := no q el (reached_mem there)
     rw [covers_self] at this
     cases this
-  · exact ⟨.inr fun x tx there => wordlike_below word (ledFrom_covers way) x tx (reached_again there), fun _ => word⟩
+  · obtain ⟨p, rfl, way⟩ := way
+    obtain ⟨rfl, rfl⟩ : p = [] ∧ y.2 = el :=
+      (leads_first way).elim id fun ⟨_, _, _, _, step, _⟩ => absurd step (word.type.whole _ _ _)
+    have same : y.1.below [] = y.1 := by simp [Place.below]
+    rw [same]
+    exact ⟨.inr (word.map fun z _ one x tx there => one x tx (reached_again there)), fun _ => word.beside⟩
 
 theorem placed_same {s : Store} {A : Place → σ.Ty → Prop} {y : Place × σ.Ty} (at_ : Placed σ s A y) :
     Placed σ s (Reached σ s A) y := (placed_led at_ (ledFrom_self s y.1 y.2)).1

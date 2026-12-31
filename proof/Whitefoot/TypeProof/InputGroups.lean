@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.InputFields
-import Whitefoot.TypeProof.ModuleResolution
+module
+
+public import Whitefoot.TypeProof.InputFields
+public import Whitefoot.TypeProof.ModuleResolution
 
 /-! # Group introductions in the restricted input (#1560)
 
@@ -8,6 +10,9 @@ lookup. Its use is covered, and a path that resolves to an interface is
 the one candidate of the binding-interface lookup, so the two scopes'
 introductions resolve to the same interface declaration, which is
 retained and read in its own record in each program. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

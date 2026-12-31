@@ -1,7 +1,10 @@
-import Whitefoot.DescribeProof.InstanceArguments
-import Whitefoot.DescribeProof.Forms.ObjectEdge
-import Whitefoot.DescribeProof.Forms.ReferencesHome
-import Whitefoot.DescribeProof.Forms.SecondStatement
+module
+
+public import Whitefoot.DescribeProof.Expressions.HeldOrigins
+public import Whitefoot.DescribeProof.InstanceArguments
+public import Whitefoot.DescribeProof.Forms.ObjectEdge
+public import Whitefoot.DescribeProof.Forms.ReferencesHome
+public import Whitefoot.DescribeProof.Forms.SecondStatement
 
 /-!
 # The row that opens a statement (part L8, #2123)
@@ -14,6 +17,9 @@ held values (`leaving`). The row consumes each of them (`Spent`), so no referenc
 selects a place of one once the step is taken (`spent_left`). What the row reads
 stands for what the source wrote (`object_restated`, `start_restated`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -410,6 +416,40 @@ theorem spent_left {w : Witness R} {permits : HostPermits} (h : DescribePremises
 
 /-! ## The arguments -/
 
+/-- A single call in the rewritten statement is still a call of that row. -/
+private theorem row_call_of_kids {e t : Tree} (kids : RowKids e t) : RowCall t e := by
+  cases kids with
+  | bare c b is => subst is; exact .alone (rest := [.leaf b]) rfl rfl
+  | sets x p y z he => exact .assigned rfl (by simpa [Tree.kids, Tree.prod] using he)
+  | gives x y he => exact .given rfl (by simpa [Tree.kids, Tree.prod] using he)
+  | lets x y z v cs right found _ =>
+    simp only [letRights, List.mem_cons, List.not_mem_nil, or_false] at right
+    rcases right with rfl | rfl | rfl | rfl
+    · exact .bound (rhs := .node "ordinary_let_rhs" cs) rfl rfl rfl found
+    · exact .passed (rhs := .node "propagate_let_rhs" cs) rfl rfl rfl found
+    · exact .value (v := .node "value_match" cs) rfl rfl found
+    · exact .value (v := .node "value_if" cs) rfl rfl found
+  | returns ks one => exact .returned rfl one
+  | tests p ks is found =>
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at is
+    rcases is with rfl | rfl | rfl
+    · exact .tested (.inl rfl) found
+    · exact .tested (.inr (.inl rfl)) found
+    · exact .tested (.inr (.inr (.inl rfl))) found
+
+private theorem argument_origin
+    (op : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point s0 pi rd fuel written gone)
+    (stands : stmtAt fn.body f.point.pos = some s0)
+    {e a : Tree} {ck : List Tree} (kids : RowKids e pi.stmt) (call : e.kids = [.node "call" ck])
+    (mem : a ∈ argumentsOf ck) : RowOrigin R src f fn rd f.point.pos written (atomExpr a) := by
+  have source : HeldOrigin.FromRow (R.params src) (R.source src) fn f.point pi.stmt written e := by
+    rcases op.either with ⟨_, _, back, _⟩ | ⟨move, _, moved, _, back, stmt, _⟩
+    · exact .inl back
+    · rw [back, stmt]
+      rw [stmt] at kids
+      exact HeldOrigin.ordinary stands moved (row_call_of_kids kids) call
+  exact (source.argument (by rw [operandsOf, call]; exact mem)).origin op.reads
+
 /-- What the row of a statement that makes an object evaluates is typed as the
 source's argument, and is the one binding that leaves scope, moved, if one does. -/
 theorem object_restated {w : Witness R} {permits : HostPermits}
@@ -420,6 +460,7 @@ theorem object_restated {w : Witness R} {permits : HostPermits}
     (object : objectOf (R.params src) (R.source src) e' = some (op, as)) :
     RowKids e' pi.stmt ∧ ∀ a, as = [a] →
       (∃ ak, a = .node "atom" ak) ∧ (f.point.pos, written (atomExpr a)) ∈ typedExprs fn ∧
+      RowOrigin R src f fn rd f.point.pos written (atomExpr a) ∧
       (∀ ty, rd.exprTy e' = some ty → ∀ o, (R.setting src).typed (.handle o) ty = true) ∧
       ∀ y ∈ gone, ∃ x, y = binderName x f.point.pos ∧ rd.names.lookup x = some y ∧ a = moveOf x := by
   have here := (H.listed h.accepts h.reads).2.2
@@ -433,7 +474,8 @@ theorem object_restated {w : Witness R} {permits : HostPermits}
   refine ⟨same.kids, fun a one => ?_⟩
   have args := same.args
   rw [one, List.map_singleton] at args
-  refine ⟨node_of (same.atoms a (by rw [one]; exact List.mem_cons_self)) (by decide), ?_, fun ty is => ?_,
+  refine ⟨node_of (same.atoms a (by rw [one]; exact List.mem_cons_self)) (by decide), ?_,
+    argument_origin open_ H.stands same.kids call (by rw [one]; exact List.mem_cons_self), fun ty is => ?_,
     fun y gone_ => ?_⟩
   · rw [same.exprs]
     exact (operands _ (by rw [← args]; exact List.mem_cons_self)).2
@@ -461,7 +503,8 @@ theorem start_restated {w : Witness R} {permits : HostPermits}
     (kids : RowKids e s0.stmt) (mem : e' ∈ rowExprs pi.stmt) {g : String} {as : List (String × Tree)}
     (starts : RowStart pi.stmt e')
     (spawn : startedCall? (R.params src) (R.source src) f.point.fn e' = some (g, as)) :
-      (∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn) ∧
+      (∀ z ∈ as, (∃ ak, z.2 = .node "atom" ak) ∧ (f.point.pos, written (atomExpr z.2)) ∈ typedExprs fn ∧
+      RowOrigin R src f fn rd f.point.pos written (atomExpr z.2)) ∧
       ∀ y ∈ gone, ∃ x, y = binderName x f.point.pos ∧ rd.names.lookup x = some y ∧
         (moveOf x ∈ as.map (·.2) ∨ ∃ b ∈ as.map (·.2), Borrowing b) := by
   have here := (H.listed h.accepts h.reads).2.2
@@ -506,7 +549,7 @@ theorem start_restated {w : Witness R} {permits : HostPermits}
   · have there : z.2 ∈ argumentsOf ck' := by
       rw [← args]
       exact List.mem_map_of_mem there
-    refine ⟨node_of (same.atoms _ there) (by decide), ?_⟩
+    refine ⟨node_of (same.atoms _ there) (by decide), ?_, argument_origin open_ H.stands same.kids call there⟩
     rw [same.exprs]
     have written : written z.2 ∈ argumentsOf ck := by
       rw [← same.args]

@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.WordPlaces
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.OwnProofs.RowEdit
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OpProof.WindowFacts
+module
+
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.WordPlaces
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.OwnProofs.RowEdit
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OpProof.WindowFacts
 
 /-!
 # What a surviving reference keeps across one row access
@@ -15,6 +17,9 @@ the typed positions along its known path are replayed by `RowEditWalk`,
 from the classification of the edit the matched static access gives.
 `RowSelection.lean` joins these clauses into `RowSelectionKept`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -494,7 +499,7 @@ The last record of the reference identifies the targets and base checked by
 
 open Creation
 
-variable {C P : Type} [Code C P] {d : RowContext C P Ty} {x : RowAccess d.toRowRun}
+variable {C P : Type} [Code C P] {d : RowInput C P Ty} {x : RowAccess d.toRowRun}
   {h : Holder Ty} {w : RowSelection Ty}
 
 theorem trace_after (m : Machine P) (hr : m.record = true) (id : StrandId) (u : Store)
@@ -1116,20 +1121,20 @@ theorem transport (tc : TypeCells Ty) (n : Nat) : Transport tc n := by
 
 /-! ## Each write to another activation has a typed exemption -/
 
-variable [DecidableEq Ty] {C P : Type} [Code C P] {d : RowContext C P Ty}
+variable [DecidableEq Ty] {C P : Type} [Code C P] {d : RowInput C P Ty}
   {x : RowAccess d.toRowRun} {h : Holder Ty} {w : RowSelection Ty}
 
-abbrev holes (d : RowContext C P Ty) :=
+abbrev holes (d : RowInput C P Ty) :=
   rowHoles d.m.store d.b d.f.act d.ctl.pendingDest
 
 /-- The declared types of the stack's roots, read in the store the row
 starts from. -/
-abbrev startTy (d : RowContext C P Ty) : Root → Option Ty :=
+abbrev startTy (d : RowInput C P Ty) : Root → Option Ty :=
   d.R.rootTy d.st.frames d.m.store
 
 /-- Each write of the row at a root that satisfies `F` lies under a reached
 entry target of a parameter, a typed position of the store `s`. -/
-def Covered (d : RowContext C P Ty) (F : Root → Prop) (s : Store) : Prop :=
+def Covered (d : RowInput C P Ty) (F : Root → Prop) (s : Store) : Prop :=
   ∀ a ∈ RowEvent.accesses d.events, a.writes = true → F a.place.root →
     ∃ q ∈ rowHoles d.m.store d.b d.f.act [], q.covers a.place = true ∧
       ∃ ty, typedAt d.R.tc s (startTy d) ty q = true
@@ -1175,7 +1180,7 @@ theorem entry_placed {b : Body Ty} {act : ActId} {name : String} {u : Ty}
 
 /-- What a `writes` entry of the row selects lies below an entry target, which
 is typed when the row starts. -/
-theorem entry_hole (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row) (writes : e.cat = .writes) {r : Place}
+theorem entry_hole (d : RowInput C P Ty) {e : RowEntry} (he : e ∈ d.b.row) (writes : e.cat = .writes) {r : Place}
     (hr : r ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param)))) (dests : List Place) :
     ∃ q ∈ rowHoles d.m.store d.b d.f.act dests, r = q.below e.path.below ∧
       ∃ ty, typedAt d.R.tc d.m.store (startTy d) ty q = true := by
@@ -1211,7 +1216,7 @@ theorem entry_hole (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row) (
 
 /-- A place under what a `writes` entry selected when the row started lies
 under a reached entry target, a typed position of the row's first store. -/
-theorem entry_covered (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row) (writes : e.cat = .writes)
+theorem entry_covered (d : RowInput C P Ty) {e : RowEntry} (he : e ∈ d.b.row) (writes : e.cat = .writes)
     {r a : Place}
     (hr : r ∈ heldRowPlaces e.path (d.m.store.root? (.binding d.f.act (entryName e.path.param))))
     (cover : r.covers a = true) :
@@ -1220,7 +1225,7 @@ theorem entry_covered (d : RowContext C P Ty) {e : RowEntry} (he : e ∈ d.b.row
   obtain ⟨q, hq, rfl, typed⟩ := entry_hole d he writes hr []
   exact ⟨q, hq, ov_covers_trans (ov_covers_below _ _) cover, typed⟩
 
-theorem entry (d : RowContext C P Ty) : Covered d (OutsideRoot d.f.act) d.m.store := by
+theorem entry (d : RowInput C P Ty) : Covered d (OutsideRoot d.f.act) d.m.store := by
   intro a ha hw ho
   obtain ⟨e, he, writes, r, hr, cover⟩ :=
     d.toRowRun.write_cover ha hw ho
@@ -1472,7 +1477,10 @@ theorem SameHead.backed {a b : Option Held} (head : SameHead a b)
   | @agg hp tag _ _ _ => cases hp <;> cases tag <;> exact backed
   | keyed => contradiction
 
-theorem rowSelectorRootsKept : RowSelectorRootsKept := by
+theorem rowSelectorRootsKeptFromInput :
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty) (x : RowAccess d.toRowRun)
+    (h : Holder Ty) (w : RowSelection Ty), x.Keeps h w →
+    selectorRootsLive x.before w.held = true → selectorRootsLive x.after w.held = true := by
   intro C P Ty _ _ d x h w keep live
   rcases edit_of_advance x.advance with same | ⟨wr, edit, _⟩
   · rw [← same]
@@ -1481,6 +1489,10 @@ theorem rowSelectorRootsKept : RowSelectorRootsKept := by
   apply List.all_eq_true.mpr
   intro q mem
   exact (edit.head (selector_not_covered tests wr mem)).backed (List.all_eq_true.mp live q mem)
+
+theorem rowSelectorRootsKept : RowSelectorRootsKept := by
+  intro C P Ty _ _ d
+  exact rowSelectorRootsKeptFromInput C P Ty d.toInput
 
 /-- `fit_place` for each place of a selection whose key sets stay held. -/
 theorem fit_held {F : Root → Prop} (cov : Covered d F d.m.store) (x : RowAccess d.toRowRun)

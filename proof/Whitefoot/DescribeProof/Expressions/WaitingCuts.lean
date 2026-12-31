@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.Others.Holds
-import Whitefoot.DescribeProof.Forms.Waiting
-import Whitefoot.DescribeProof.PointEdges
-import Whitefoot.DescribeProof.Expressions.GuardPositions
-import Whitefoot.DescribeProof.Forms.Opening
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.InPlaceCalls
-import Whitefoot.DescribeProof.RootTypes.Proved
-import Whitefoot.DescribeProof.Transfers
+module
+
+public import Whitefoot.DescribeProof.Others.Holds
+public import Whitefoot.DescribeProof.Forms.Waiting
+public import Whitefoot.DescribeProof.PointEdges
+public import Whitefoot.DescribeProof.Expressions.GuardPositions
+public import Whitefoot.DescribeProof.Forms.Opening
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.InPlaceCalls
+public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.DescribeProof.Transfers
 
 /-!
 # The origin of a symbolic cut at an atomic entry
@@ -15,52 +17,27 @@ Even if the same acts occur later on the edge, the edge starts at the
 waiting frame's reading. No call continuation starts there.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.WaitingCuts
 
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
   {fn : SourceFn} {pt : SourcePt} {stmt : Tree}
 
-def Direct (p : Tree) : Prop :=
-  ∃ rd : ActReads σ, ∃ name fuel acts q, placeActs rd name fuel p = some (acts, q) ∧ q.through = none
-
-/-- A bare target on a real edge cannot be a leading dereference. -/
-private theorem bare_direct {p : Tree} (direct : Direct (σ := σ) p) (bare : barePlace p = true) :
-    ∃ x, p.kids = [.node "pbase" [.leaf x]] := by
-  unfold barePlace at bare
-  split at bare
-  · exact ⟨_, by assumption⟩
-  · rename_i x s kids
-    have leaf : ∃ t, s.kids = [.leaf t] := by
-      unfold isReferentStep at bare
-      split at bare
-      · exact ⟨_, by assumption⟩
-      · cases bare
-    obtain ⟨t, step⟩ := leaf
-    obtain ⟨rd, name, fuel, acts, path, found, none_⟩ := direct
-    cases fuel with
-    | zero => cases found
-    | succ fuel =>
-      rw [placeActs, kids] at found
-      have cut : [s].takeWhile (fun k => !hasNode k.kids "range_tail") = [s] := by
-        rw [List.takeWhile_cons, step]; rfl
-      simp only [cut, List.length_singleton, List.drop_succ_cons, List.drop_zero, bare, ite_true] at found
-      obtain ⟨_, _, mapped⟩ := Option.bind_eq_some_iff.mp found
-      obtain ⟨⟨_, _⟩, _, eq⟩ := Option.map_eq_some_iff.mp mapped
-      cases eq
-      cases none_
-  · cases bare
-
-/-- The inner reading can only walk a plain binding. All resolution
-reads therefore use the scope at the entry point. -/
+/-- A handle lookup in the guard scope can only walk a bare place.
+For a dereference, the base has the same binding in both scopes. -/
 theorem target_scope {bound : List (String × Owned)} (reads : StateReading src prm sp bound)
     (hf : fn ∈ src.fns) (here : stmtAt fn.body pt.pos = some stmt)
     (atomic : stmt.stmt.prod = "atomic_stmt") {tree p : Tree} {rd : ActReads σ} {fuel : Nat}
     {q : SPos} {w : Tree → Tree} {x : String}
     (member : (tree, rd, fuel, q, w) ∈ rowReads prm sp src fn pt)
     (target : (x, p) ∈ atomicTargets tree) (walk : Walked fn q w p)
-    (direct : (x, p) ∈ atomicTargets stmt.stmt → Direct (σ := σ) p) :
+    (direct : (x, p) ∈ atomicTargets stmt.stmt → handleScope (scopeAt fn pt.pos)
+      (boundIn stmt.stmt 0 (pt.pos ++ [0]) ++ scopeAt fn pt.pos) p = true) :
     tree = stmt.stmt ∧ fuel = stmt.stmt.tokens.length * 4 + 8 ∧
-      (rd.names = scopeAt fn pt.pos ∨ ∃ y, p.kids = [.node "pbase" [.leaf y]]) := by
+      (rd.names = scopeAt fn pt.pos ∨
+        (barePlace p = true ∧ handleScope (scopeAt fn pt.pos) rd.names p = true)) := by
   have noMoves : heldMoves prm src fn pt.pos (SPt.of pt).phase = [] := by
     have ended : endedOwners (scopeAt fn pt.pos) stmt.stmt = [] := by simp [endedOwners, rowExprs, atomic] <;> rfl
     have stage : listStage? prm src fn.name stmt.stmt (SPt.of pt).phase = none := by
@@ -75,13 +52,13 @@ theorem target_scope {bound : List (String × Owned)} (reads : StateReading src 
   · simp only [noMoves, List.map_nil, List.append] at other
     split at other
     · cases List.mem_singleton.mp other
-      refine ⟨rfl, rfl, .inr (bare_direct (direct target) ?_)⟩
+      refine ⟨rfl, rfl, .inr ⟨?_, direct target⟩⟩
       exact GuardTokens.target_not_inner reads hf here atomic (List.mem_map.mpr ⟨(x, p), target, rfl⟩) walk
     · cases other
 
-private theorem direct_of_reads {rd : ActReads σ} {nm : Nat → String → String} {fuel : Nat}
-    {xs : List (Tree × Nat)} {acts : List (Act σ)} (read : handleReads rd fuel nm xs = some acts) :
-    ∀ y ∈ xs, Direct (σ := σ) y.1 := by
+private theorem scope_of_reads {inner : List (String × String)} {rd : ActReads σ} {nm : Nat → String → String} {fuel : Nat}
+    {xs : List (Tree × Nat)} {acts : List (Act σ)} (read : handleReads inner rd fuel nm xs = some acts) :
+    ∀ y ∈ xs, handleScope rd.names inner y.1 = true := by
   induction xs generalizing acts with
   | nil => simp
   | cons y xs ih =>
@@ -90,17 +67,19 @@ private theorem direct_of_reads {rd : ActReads σ} {nm : Nat → String → Stri
     obtain ⟨⟨as, q⟩, made, read⟩ := Option.bind_eq_some_iff.mp read
     dsimp only at read
     split at read
-    · rename_i root _ through
-      obtain ⟨rest, more, _⟩ := Option.bind_eq_some_iff.mp read
+    · rename_i same
+      obtain ⟨_, _, read⟩ := Option.bind_eq_some_iff.mp read
+      obtain ⟨_, more, _⟩ := Option.bind_eq_some_iff.mp read
       intro z hz
       rcases List.mem_cons.mp hz with rfl | tail
-      · exact ⟨rd, _, _, _, _, made, through⟩
+      · exact same
       · exact ih more z tail
     · cases read
 
 theorem atomic_edge (stands : stmtAt fn.body pt.pos = some stmt) (phase : pt.phase = 0)
     (kind : stmt.stmt.prod = "atomic_stmt") {e : SymEdge σ} (edge : e ∈ symEdgesOf prm sp src fn pt) :
-    (e.call = none ∧ e.start = none) ∧ ∀ x p, (x, p) ∈ atomicTargets stmt.stmt → Direct (σ := σ) p := by
+    (e.call = none ∧ e.start = none) ∧ ∀ x p, (x, p) ∈ atomicTargets stmt.stmt → handleScope (scopeAt fn pt.pos)
+      (boundIn stmt.stmt 0 (pt.pos ++ [0]) ++ scopeAt fn pt.pos) p = true := by
   have listed : listStage? prm src fn.name stmt.stmt pt.phase = none := by simp [listStage?, kind]
   simp only [symEdgesOf, stands, listed, Opening.whole_atomic kind] at edge
   obtain ⟨name, pos, ph, caller⟩ := pt
@@ -113,7 +92,7 @@ theorem atomic_edge (stands : stmtAt fn.body pt.pos = some stmt) (phase : pt.pha
     refine ⟨CallEdges.quiet_mk e edge, fun x p mem => ?_⟩
     have target : p ∈ (atomicTargets stmt.stmt).map Prod.snd := List.mem_map.mpr ⟨(x, p), mem, rfl⟩
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp target
-    exact direct_of_reads read (p, i) (List.mk_mem_zipIdx_iff_getElem?.mpr hi)
+    exact scope_of_reads read (p, i) (List.mk_mem_zipIdx_iff_getElem?.mpr hi)
   · cases edge
 
 section Point
@@ -172,11 +151,12 @@ theorem at_point (reads : R.Reads prog) (caller : pt.caller = none)
 
 /-- Existence of an edge suffices here. Its identity is needed only
 when reasoning about the particular prefix taken. -/
-theorem direct_at (accepts : R.Accepts prog) (reads : R.Reads prog) (caller : pt.caller = none)
+theorem handle_scope_at (accepts : R.Accepts prog) (reads : R.Reads prog) (caller : pt.caller = none)
     (found : (R.source prog).fn? pt.fn = some fn) (stands : stmtAt fn.body pt.pos = some stmt)
     (phase : pt.phase = 0) (kind : stmt.stmt.prod = "atomic_stmt") {st : State (R.setting prog)}
     (state : R.stateAt prog (SPt.of pt) = some st) {x : String} {p : Tree}
-    (target : (x, p) ∈ atomicTargets stmt.stmt) : Direct (σ := R.setting prog) p := by
+    (target : (x, p) ∈ atomicTargets stmt.stmt) : handleScope (scopeAt fn pt.pos)
+      (boundIn stmt.stmt 0 (pt.pos ++ [0]) ++ scopeAt fn pt.pos) p = true := by
   obtain ⟨g, mem, _, _, _, e, edge, same⟩ := Formed.point_edge accepts reads caller state
   have here := at_point reads caller found mem edge (congrArg SPt.of same.symm)
   exact (atomic_edge stands phase kind here).2 x p target

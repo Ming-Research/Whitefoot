@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.UpdateArguments
+module
+
+public import Whitefoot.DescribeProof.Expressions.UpdateArguments
 
 /-!
 # An operation stops while evaluating arguments (#2154)
@@ -9,6 +11,9 @@ target of an update the row can also be run up to its call directly.
 The latter test uses the row's store, even where the acts kept the
 target that the row took.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 
@@ -28,6 +33,7 @@ theorem arguments_stop_of_reading (H : Known w permits src env start received m 
     {as : List (String × Tree)} {ps : List (Part (R.setting src))} {n l : Nat}
     (made : PartsOf rd l (as.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
     (typed : ∀ x ∈ as.map (·.2), x.prod = "atom" ∧ (f.point.pos, written (atomExpr x)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ as.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
     {st : State (R.setting src)} {pre : List (Act (R.setting src))} {inputs out : SValuation → Prop}
     {a b : ArrivalAt (R.setting src)} (first : ActsTaken (R.setting src) st pre a b inputs out)
     (edge : EdgeOf R src m prior s f (ps.flatMap (·.2.1)) (st.applyAll pre) b out)
@@ -56,7 +62,7 @@ theorem arguments_stop_of_reading (H : Known w permits src env start received m 
       obtain ⟨u, path, _⟩ := RowAt.stands stands
       exact H.whole s f strand ready found u _ path)
   have taken := arguments_evaluated given (fun i => (operands_taken H.places H.forms H.entries H.selections given i).2)
-    (later := []) (fuel := n) (k := k) (acc := acc) made typed (by rw [List.append_nil]; exact edge)
+    (later := []) (fuel := n) (k := k) (acc := acc) made typed origins (by rw [List.append_nil]; exact edge)
     placed row present
   have stopped : WalkTaken (α := List (String × Held)) (st.applyAll pre) (ps.flatMap (·.2.1)) b out
       (fun _ _ => True) (fun _ _ _ => True) [] (.stops why) := by
@@ -101,6 +107,7 @@ theorem arguments_stop (H : Known w permits src env start received m prior) (rea
     {as : List (String × Tree)} {ps : List (Part (R.setting src))} {n l : Nat}
     (made : PartsOf rd l (as.map (·.2)) (ps.map fun p => (p.2.1, p.2.2.1)))
     (typed : ∀ x ∈ as.map (·.2), x.prod = "atom" ∧ (f.point.pos, written (atomExpr x)) ∈ typedExprs fn)
+    (origins : ∀ n ∈ as.map (·.2), RowOrigin R src f fn rd f.point.pos written n)
     {st : State (R.setting src)} {pre : List (Act (R.setting src))} {inputs out : SValuation → Prop}
     {a b : ArrivalAt (R.setting src)} (first : ActsTaken (R.setting src) st pre a b inputs out)
     (edge : EdgeOf R src m prior s f (ps.flatMap (·.2.1)) (st.applyAll pre) b out)
@@ -122,7 +129,7 @@ theorem arguments_stop (H : Known w permits src env start received m prior) (rea
       ActsTaken (R.setting src) st before a c inputs values ∧
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) c v →
         UndefinedBefore (R.setting src) (st.applyAll before) v before rest act :=
-  arguments_stop_of_reading H ready found at_.found at_.listed made typed first edge placed row present owner stop
+  arguments_stop_of_reading H ready found at_.found at_.listed made typed origins first edge placed row present owner stop
 
 #print axioms arguments_stop
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.MeasureReturns
-import Whitefoot.DescribeProof.ReferentVersions.Steps
+module
+
+public import Whitefoot.DescribeProof.MeasureReturns
+public import Whitefoot.DescribeProof.ReferentVersions.Steps
 
 /-! # The valuation chosen by the continuation
 
@@ -8,6 +10,9 @@ the coverage proof. The call reads only older nodes, the recorded
 choices and places, and the returned root for each fresh region.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.StateProof
 
 open ReferentVersions Extend Growing Kernel.StateProof.CallWrites
@@ -15,7 +20,7 @@ open ReferentVersions Extend Growing Kernel.StateProof.CallWrites
 variable {σ : StateSetting} {st S : State σ} {info : CallInfo σ} {a b : ArrivalAt σ}
   {v w : SValuation} {row : List RowEntry} {alive : String → Prop}
 
-private def NewKinds (st S : State σ) (P : NodeKind → Prop) : Prop :=
+def NewKinds (st S : State σ) (P : NodeKind → Prop) : Prop :=
   ∀ n ∈ S.nodes, st.has n.name = false → P n.kind
 
 private theorem add_kind {P : NodeKind → Prop} {name : String} {k : NodeKind} {ty : σ.Ty}
@@ -29,7 +34,7 @@ private theorem add_kind {P : NodeKind → Prop} {name : String} {k : NodeKind} 
     · exact kind
     exact prev n old fresh
 
-private def RegionKind (k : NodeKind) : Prop :=
+def RegionKind (k : NodeKind) : Prop :=
   (∃ old before src reg, k = .ver (.region old before src reg)) ∨
     ∃ c choice yes no, k = .ver (.cond c choice yes no)
 
@@ -85,7 +90,7 @@ private theorem old_memo (wf : WF st) (v : SValuation)
     rw [evalNode_congr (tyOf' := st.tyOf) (memo' := foldMemo σ v st.tyOf ns) v n
       (fun _ _ => rfl) (fun y hy => same y (wf.reads (sub n List.mem_cons_self) y hy))]
 
-private theorem call_keeps (laws : StateLaws σ) (wf : st.WellFormed = true)
+theorem call_keeps (laws : StateLaws σ) (wf : st.WellFormed = true)
     (formed : info.formedIn st = true) (place : w.place = v.place) (took : w.took = v.took)
     (keeps : KeepsInputs st v w) (inputs : CallInputs st info b w) :
     KeepsInputs (callValued σ st info)

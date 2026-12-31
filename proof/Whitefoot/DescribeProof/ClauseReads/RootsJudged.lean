@@ -1,7 +1,9 @@
-import Whitefoot.CallReadStatements
-import Whitefoot.InvariantReads
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.NodeAcceptance
+module
+
+public import Whitefoot.CallReadStatements
+public import Whitefoot.InvariantReads
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.NodeAcceptance
 
 /-!
 # What chapter 7's judgment of a read says of the machine (part L8, #2028)
@@ -21,6 +23,9 @@ that is valid (`Stands`). It holds
 What the reference refers to is of the symbolic state's type by
 `ReferencesSelect`, so nothing here speaks of it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.RootsLive
@@ -110,7 +115,7 @@ theorem stands_ready {R : SeqRun C P Ty} {m : Machine P} {s : StrandId} {st : St
 /-- Where a row has made the first events of its node and writes nothing
 later, a binding usable in the state they leave stands. -/
 theorem stands_at_boundary (d : RowDone C P Ty) {pre : List (Ev Ty)} {s : Store} {prior : List RowEvent}
-    (cut : d.boundary pre s prior) (holes : boundaryHoles d.toRowContext pre = []) {x : String}
+    (cut : d.boundary pre s prior) (holes : boundaryHoles d.toRowContext.toInput pre = []) {x : String}
     (usable : Usable d.b (pre.foldl (fun s e => (evStep d.context s e).1) d.input) x) :
     Stands s (d.m.afterRow d.strand s prior).trace d.b d.f.act x := by
   have sound := boundary_sound d.toRowContext (EntryKeys.entryKeySetsHeld d.toRowContext) (RowShape.endShaped d)

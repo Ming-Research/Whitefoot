@@ -1,4 +1,6 @@
-import Whitefoot.DerivationProof.Compose
+module
+
+public import Whitefoot.DerivationProof.Compose
 
 /-!
 # The decision evaluated with fewer trials
@@ -19,6 +21,9 @@ two facts of the decision:
 `provedFast` in its place, by the equation `provedBy_eq_fast`; the kernel and
 every statement read DER-1's own decision.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der
 
@@ -259,16 +264,47 @@ theorem proved_of_provedBy {p : Problem} (h : provedBy p = true) : deriveCanon p
   unfold provedBy at h
   exact of_decide_eq_true h
 
+/-- In a problem with instances, eliminating an atom shared by several
+operations first can multiply their inequalities together. Estimate the
+neighbours of each parameter once, after solving the initial equalities.
+Prefer a parameter with few remaining neighbours. This only orders the
+choices of DER-1. Every trial still solves its own equalities and eliminates
+all its parameters. -/
+def Elab.sparseOrder (e : Elab) : Strategy := Id.run do
+  if e.st.insts.isEmpty then return Strategy.canon
+  let ch := { TheoryChoice.first with pivot := TheoryChoice.last.pivot }
+  let some sol := solve ch e.st.reads (e.st.bounds ++ e.st.lits) | return Strategy.canon
+  let groups := dedup (e.st.allLits.filterMap fun
+    | .le r => some (sol.apply r).atoms
+    | _ => none)
+  let neighbours := (dedup groups.flatten).map fun x =>
+    (x, dedup ((groups.filter (·.contains x)).flatten))
+  let pick := fun (xs : List Atom) =>
+    let cost := fun (x : Atom) => ((neighbours.lookup x).getD []).countP xs.contains
+    let best := xs.zipIdx.foldl (fun (best : Nat × Nat) (x, i) =>
+      let n := cost x
+      if n <= best.1 then (n, i) else best) (xs.length + 1, 0)
+    best.2
+  return { Strategy.canon with theory := { ch with elim := pick } }
+
+/-- The same trials in the sparse order. Trial monotonicity in both
+directions applies even before checking the problem's formation. -/
+theorem Elab.sparse_trials (e : Elab) :
+    (e.ctx e.sparseOrder).tries trialLevels e.st.lits = e.refuted Strategy.canon := by
+  rw [Evaluate.tries_eq]
+  exact Order.bool_eq
+    (derTrialMonotone e e.sparseOrder Strategy.canon _ _ _ _ (Nat.le_refl _) (fun _ h => h))
+    (derTrialMonotone e Strategy.canon e.sparseOrder _ _ _ _ (Nat.le_refl _) (fun _ h => h))
+
 /-- `provedBy`, evaluated by `Ctx.tries` and without asking whether the
 obligation is refuted. -/
 def provedFast (p : Problem) : Bool :=
   let e := elaborate p .negated
-  e.ceiling.isNone && (e.ctx Strategy.canon).tries trialLevels e.st.lits
+  e.ceiling.isNone && (e.ctx e.sparseOrder).tries trialLevels e.st.lits
 
 @[csimp] theorem provedBy_eq_fast : @provedBy = @provedFast := by
   funext p
-  have ht : ((elaborate p .negated).ctx Strategy.canon).tries trialLevels (elaborate p .negated).st.lits =
-      (elaborate p .negated).refuted Strategy.canon := congrFun (Evaluate.tries_eq _ _) _
+  have ht := (elaborate p .negated).sparse_trials
   unfold provedBy provedFast
   dsimp only
   rw [ht]

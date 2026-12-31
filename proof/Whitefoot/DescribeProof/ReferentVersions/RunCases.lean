@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.MeasureCallInputs
-import Whitefoot.DescribeProof.ReferentVersions.RunSupport
+module
+
+public import Whitefoot.DescribeProof.MeasureCallInputs
+public import Whitefoot.DescribeProof.ReferentVersions.RunSupport
 
 /-!
 # The cases of the version induction in a run (#2199)
@@ -12,6 +14,9 @@ that change several places at once: which cuts take in the places a call wrote
 version of a parameter's referent has a content of its type while the parameter
 lasts (`versions_from_cuts`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -30,9 +35,7 @@ structure ReturnWrites {σ : StateSetting} (row : List RowEntry) (alive : String
       (callWritten σ st info)) new ≠ contentIn (evalAll σ v st) old → ReferentThere σ b.store ty h ∧
     ∀ w, contentValue (evalAll σ v st) old = some w → ∀ p, PathAt st info v a.store r p →
       ∃ q, TypedCut σ row d ty h w b.store q ∧ q <+: p
-  window : ∀ op, σ.rowOp info.callee = some op → ∀ t ∈ (tableCall st info op).targets,
-    ∀ d h, st.formal? t.src.root = some d → a.capture d = some h →
-      ∀ p q, t.place v (evalAll σ v st) = some (p, q) → BelowCut row d h p q
+  window : WindowCuts row st info v a
 
 section Return
 
@@ -51,7 +54,7 @@ theorem RowStart.returned (S : RowStart known body act st a) (laws : StateLaws �
     intro r d h formal cap e mem _ param cut z path p other
     exact other_at_apart laws S.wf.wellFormed formed cover returned before S.separate
       (fun r d formal => S.saved r d (S.formal formal)) (S.rows laws selected cover (call_rooted formed)).2 S.apart
-      formal cap mem param path other
+      formal cap (fun _ _ _ _ => mem) param path other
   changed := writes.changed
   window := writes.window
 

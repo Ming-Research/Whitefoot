@@ -1,6 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.HostPresence
-import Whitefoot.DescribeProof.Expressions.UpdateArguments
-import Whitefoot.DescribeProof.Expressions.UpdateTrees
+module
+
+public import Whitefoot.RowActsStatements.HostReferences
+public import Whitefoot.DescribeProof.PassedHost
+public import Whitefoot.DescribeProof.Expressions.HostPresence
+public import Whitefoot.DescribeProof.Expressions.UpdateArguments
+public import Whitefoot.DescribeProof.Expressions.UpdateTrees
 
 /-!
 # The arguments given to a library or host function (part L8, #2154)
@@ -10,6 +14,9 @@ gives it a mode. `DeclarationAgrees` equates the two, so the names of the call
 stand for the values that `passArgs` accepted. A host receives the owned ones
 in order and the places its written references select.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 
@@ -98,6 +105,27 @@ theorem instance_reading (inst : instanceOf? prm src caller none e = some (t, ts
   · rw [inst] at none_
     cases none_
 
+/-- The operands of an update by an instance: the target's value for the first
+parameter, and the others in the parameters' order. -/
+theorem updated_operands {u : TargetUpdate} {a : Tree} {param : String}
+    (inst : instanceOf? prm src caller none e = some (u.target, a :: u.rest))
+    (declared : declaredCall? prm sp src caller e = some dc) (count : (a :: u.rest).length = u.target.params.length)
+    (first : u.target.params.head?.map (·.1) = some param) :
+    ∃ others, dc.args = (param, a) :: others ∧ others.map (·.2) = u.rest ∧
+      param :: others.map (·.1) = u.target.params.map (·.1) := by
+  obtain ⟨argsEq, _⟩ := instance_reading inst declared
+  cases ps : u.target.params with
+  | nil => rw [ps] at first; cases first
+  | cons p ps' =>
+    rw [ps] at first count argsEq
+    have eq : p.1 = param := Option.some.inj first
+    have size : u.rest.length = (ps'.map (·.1)).length := by
+      rw [List.length_map]
+      exact Nat.succ.inj count
+    refine ⟨(ps'.map (·.1)).zip u.rest, ?_, List.map_snd_zip (Nat.le_of_eq size), ?_⟩
+    · rw [argsEq, ← eq, List.map_cons, List.zip_cons_cons]
+    · rw [List.map_fst_zip (Nat.le_of_eq size.symm), ← eq, List.map_cons]
+
 theorem instance_target (inst : instanceOf? prm src caller none e = some (t, ts)) :
     ∃ offset, prm.target caller offset = some t := by
   obtain ⟨_, _, _, _, _, at_⟩ := instance_shape inst
@@ -180,7 +208,11 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 
 /-- What a supplied entry, a returning host call or one that ends the
 execution is given is what the names of the call stand for. -/
-theorem instance_arguments (H : Known w permits src env start received m prior)
+theorem instance_arguments (matchHost : HostReferencesMatch) (H : Known w permits src env start received m prior)
+    (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
+    (found : m.strand? s = some strand)
+    (ran : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok store events c)
+    (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (state : R.stateAt src (SPt.of f.point) = some st)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {t : CallTarget} {caller : String} {offset : Nat} (target : (R.params src).target caller offset = some t)
@@ -235,14 +267,39 @@ theorem instance_arguments (H : Known w permits src env start received m prior)
     intro v holds covers
     obtain ⟨params, ret, all⟩ := pass v holds covers
     exact ⟨params, ret, fun e he => List.mem_append_left _ (all e he)⟩
-  | host kind =>
+  | @host fn writes dest next kind =>
     intro v holds covers
     obtain ⟨params, ret, all⟩ := pass v holds covers
     obtain ⟨host, _, places, _⟩ := agree.host _ _ _ kind
     obtain ⟨owned, selected⟩ := delivered ret all
-    refine ⟨params, ret, host.trans named.symm, owned, ?_⟩
-    rw [named, places]
-    exact selected
+    have written : hostPlaces t args writes =
+        ((R.setting src).rowWrites info.callee).flatMap (fun a => selectedBy params a.1) := by
+      rw [named, places]
+      exact selected
+    refine ⟨params, ret, host.trans named.symm, owned, written, ?_⟩
+    obtain ⟨reach, agreed⟩ := H.runs.owned
+    obtain ⟨live, other, there, _, pending, mode, callers, stack⟩ := ready
+    obtain rfl : other = strand := Option.some.inj (there.symm.trans found)
+    have running : (w.realized src env start received).run.Running m s other f :=
+      ⟨⟨reach.2.2.1, rfl, Realized.run_calm⟩, live, found, pending, mode, callers, stack⟩
+    have result : (w.realized src env start received).result m other f =
+        .ok store events (.host fn (hostValues args) t.waits dest (hostPlaces t args writes) next) := ran
+    obtain ⟨_, _, _, _, _, _, atRow⟩ := SharesKept.at_of reach running result
+    let row : RowDone (_root_.Kernel.Started SiteCode) SourcePt R.BodyTy :=
+      SharesKept.contextOf reach agreed running stack result atRow
+    obtain ⟨call⟩ := HostPlaces.host_call row (name := fn) (args := hostValues args)
+      (waits := t.waits) (dest := dest) (writes := hostPlaces t args writes) (n := next) rfl
+    have matches_ := matchHost R w permits src env start received H.base H.free m prior H.so described
+      row rfl rfl fn (hostValues args) t.waits dest (hostPlaces t args writes) next rfl call.e call.hs
+      call.last (call.passed fn (hostValues args) t.waits next rfl)
+      st inputs _ info b out state stands listed done.along.taken agrees v holds covers params ret
+      (host.trans named.symm) owned written
+    intro e he y empty
+    cases eq : e.held with
+    | owned => rfl
+    | ref | range =>
+      rw [← eq]
+      exact host_spares row call (matches_ e he (by rw [eq]; rfl)) empty
   | ends kind =>
     intro v holds covers
     obtain ⟨params, ret, all⟩ := pass v holds covers
@@ -250,7 +307,7 @@ theorem instance_arguments (H : Known w permits src env start received m prior)
 
 /-- A row that is the walk of an instance's operands gives it the arguments
 the edge records, at a statement or at a stage of a result list. -/
-theorem instance_read (borrows : HostArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
+theorem instance_read (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
     (fn_ : (R.source src).fn? f.point.fn = some fn)
@@ -260,6 +317,7 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (H : Known w permit
     (stands : R.Standing src m prior s f.readAct (SPt.of f.point) (R.reading src m prior s f) inputs)
     (listed : (SPt.of f.point, before, info) ∈ (R.symbolic src).continuations ++ (R.symbolic src).starts)
     {e : Tree} (inside : (f.point.pos, written e) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd f.point.pos written e)
     (declared : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
     {t : CallTarget} {ts : List Tree}
     (inst : instanceOf? (R.params src) (R.source src) fn.name none e = some (t, ts))
@@ -277,7 +335,8 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (H : Known w permit
   obtain ⟨ck, _, kids, _⟩ := instance_shape inst
   obtain ⟨offset, target⟩ := instance_target inst
   have typed := call_typed H.base.reads mem reading kids inside
-  rw [← instance_values kids inst, ← values] at typed
+  have origins := call_origins origin kids
+  rw [← instance_values kids inst, ← values] at typed origins
   have full : Code.rowAt (R.code src) f.point f.act =
       withArgs (R.params src) (R.source src) f.readAct rd.names fuel' dc.args (finishTarget t dest resume) := by
     rw [row, target_walk count, argsEq]
@@ -292,13 +351,13 @@ theorem instance_read (borrows : HostArgumentBorrowsPresent) (H : Known w permit
     (fun xs t' records ended => by
       obtain ⟨eq, _, given⟩ := (rest xs t' records).ok ended
       exact ⟨eq.symm, target_rest given⟩) True
-  have ends := (arguments_read H ready found fn_ reading state stands listed typed read full rest present).ok ran
-  exact instance_arguments H state listed target
+  have ends := (arguments_read H ready found fn_ reading state stands listed typed origins read full rest present).ok ran
+  exact instance_arguments matchHost H described ready found ran stands state listed target
     (CallEdges.given_of (CallEdges.rowReads_measure reading) (CallEdges.declared_of declared) read) callee ends order
 
 /-- The first row of an ordinary call of an instance gives it the arguments
 the edge records. -/
-theorem instance_given (borrows : HostArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
+theorem instance_given (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
@@ -320,8 +379,8 @@ theorem instance_given (borrows : HostArgumentBorrowsPresent) (H : Known w permi
   subst tree
   rcases CallShape.stmtRow_calls_target (mk := fun q _ => q) (info := posInfo) (pos := f.point.pos)
     (caller := none) (act := f.readAct) (f := fn) at_.one call inst plain with ⟨dest, resume, eq⟩ | ⟨why, stop, _⟩
-  · refine instance_read borrows H described ready found at_.mem at_.found at_.listed state stands listed
-      (at_.inside e ck call kids) declared inst count read source ⟨pi0, pos0, ?_⟩
+  · refine instance_read borrows matchHost H described ready found at_.mem at_.found at_.listed state stands listed
+      (at_.inside e ck call kids) ((at_.origin e ck call kids).origin at_.listed) declared inst count read source ⟨pi0, pos0, ?_⟩
       (row.trans (eq.trans (by rw [sc]))) ran
     rw [stage0]
     refine ⟨at_.phase.imp_right .inl, .call call ?_⟩
@@ -332,7 +391,7 @@ theorem instance_given (borrows : HostArgumentBorrowsPresent) (H : Known w permi
 
 /-- An update by an instance takes the old value first and passes it with
 the other operands. The destination alone may differ from the acts' store. -/
-theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
+theorem instance_updated (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (found : m.strand? s = some strand) (at_ : At R src f.point fn tree rd fuel written)
     (state : R.stateAt src (SPt.of f.point) = some st)
@@ -353,26 +412,15 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w per
   obtain ⟨e', a, expr, inst, updated, test⟩ := target_update update
   obtain rfl := EntryCalls.rowCall_same at_.one call (.assigned kind expr)
   have count := at_.arity (.inl ⟨rfl, call⟩) inst
-  obtain ⟨argsEq, callee⟩ := instance_reading inst declared
+  obtain ⟨_, callee⟩ := instance_reading inst declared
   obtain ⟨_, order⟩ := instance_operands inst declared count
-  obtain ⟨others, args, values, params⟩ : ∃ others, dc.args = (param, a) :: others ∧ others.map (·.2) = u.rest ∧
-      param :: others.map (·.1) = u.target.params.map (·.1) := by
-    cases ps : u.target.params with
-    | nil => rw [ps] at first; cases first
-    | cons p ps' =>
-      rw [ps] at first count argsEq
-      have eq : p.1 = param := Option.some.inj first
-      have size : u.rest.length = (ps'.map (·.1)).length := by
-        rw [List.length_map]
-        exact Nat.succ.inj count
-      refine ⟨(ps'.map (·.1)).zip u.rest, ?_, List.map_snd_zip (Nat.le_of_eq size), ?_⟩
-      · rw [argsEq, ← eq, List.map_cons, List.zip_cons_cons]
-      · rw [List.map_fst_zip (Nat.le_of_eq size.symm), ← eq, List.map_cons]
+  obtain ⟨others, args, values, params⟩ := updated_operands inst declared count first
   obtain ⟨ck, _, kids, _⟩ := instance_shape inst
   obtain ⟨offset, target⟩ := instance_target inst
   have trees := instance_values kids inst
   have typed := call_typed H.base.reads at_.mem at_.listed kids (at_.inside e ck call kids)
-  rw [← trees] at typed
+  have origins := call_origins ((at_.origin e ck call kids).origin (f := f) at_.listed) kids
+  rw [← trees] at typed origins
   obtain ⟨_, _, _, placed, _⟩ := update_read read
   obtain ⟨isPlace, node⟩ := first_typed H.base.reads at_ kind test expr kids (fun label b more head => by
     rw [head, List.map_cons] at trees
@@ -390,7 +438,9 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w per
     obtain ⟨eq, _, passed⟩ := (finish_target (R := R) (src := src) u.target q resume args t acc).ok ended
     exact ⟨eq.symm, passed⟩
   have ends := update_evaluated (Q := TargetPassed u.target) H ready found at_ state stands listed args read names
-    isPlace node (fun n hn => typed n (List.mem_cons_of_mem _ (by rw [← values]; exact hn))) row ran
+    isPlace node ((origins a List.mem_cons_self).kid (updated_kid updated))
+    (fun n hn => typed n (List.mem_cons_of_mem _ (by rw [← values]; exact hn)))
+    (fun n hn => origins n (List.mem_cons_of_mem _ (by rw [← values]; exact hn))) row ran
     (fun q y args t acc v ended => done ended)
     (fun q y args t acc v ended off took => finish_agrees ended off took)
     (fun q y initial t acc path off v replay same => by
@@ -411,7 +461,7 @@ theorem instance_updated (borrows : HostArgumentBorrowsPresent) (H : Known w per
         refine ⟨eq, (target_rest given).imp id ?_⟩
         rintro ⟨entry, bindings, dests, next, is, all⟩
         exact ⟨entry, bindings, dests, next, is, fun x hx => all x (List.mem_cons_of_mem _ hx)⟩)
-  exact instance_arguments H state listed target
+  exact instance_arguments matchHost H described ready found ran stands state listed target
     (CallEdges.given_update (CallEdges.rowReads_measure at_.listed) (CallEdges.declared_of declared)
       ⟨(param, a), by rw [args]; exact List.mem_cons_self, _, updated⟩ read) callee ends order
 

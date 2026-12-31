@@ -1,8 +1,10 @@
-import Whitefoot.SafetyProof.Contexts
-import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.ConcurrencyProof.LaunchAccesses
-import Whitefoot.LaunchPrefix
-import Whitefoot.SafetyProof.SequentialArrivals
+module
+
+public import Whitefoot.SafetyProof.Contexts
+public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.ConcurrencyProof.LaunchAccesses
+public import Whitefoot.LaunchPrefix
+public import Whitefoot.SafetyProof.SequentialArrivals
 
 /-! # Race freedom at the end of an execution prefix
 
@@ -10,6 +12,9 @@ A launch used in a denotation precedes the destination strictly, even
 when it is the very step into that destination. Site fit and waits also
 inspect the destination. The count there comes from arrival, before the
 facts of any outgoing launch are needed. -/
+
+@[expose] public section
+
 
 namespace Kernel.PrefixInduction
 open ReadyArrivalsProof
@@ -49,7 +54,7 @@ theorem sourceLaunch {Ty K : Type} [DecidableEq Ty] [TypeSys Ty] [ContractReads 
     (words : ∀ f, LaunchingAt c env (ms n) f → WritesSpareWordsAt (siteReading c env) (ms n) f) :
     AtLaunch c env c.code.judges (siteReading c env) (ms n) :=
   atLaunch_of (siteCode_separatesAsOwn7 c env) fun f h =>
-    ⟨LaunchFrame.facts none h (inputs f h), siteCode_widenedApart c env _ f h, words f h⟩
+    ⟨LaunchFrame.facts none h (inputs f h), siteCode_widenedApartAt ((inputs f h).parametersAt none h), words f h⟩
 
 /-- Independent source conditions. No field assumes order, the count or
 answers for launches throughout an execution. -/

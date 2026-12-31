@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Formed.Keys
-import Whitefoot.DescribeStatements
-import Whitefoot.StateAcceptance
-import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.Measures
+module
+
+public import Whitefoot.DescribeProof.Formed.Keys
+public import Whitefoot.DescribeStatements
+public import Whitefoot.StateAcceptance
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.StateProof.Measures
 
 /-!
 # The symbolic code of an accepted program is formed (#1910)
@@ -12,6 +14,9 @@ import Whitefoot.StateProof.Measures
 formed (`acceptedCodeFormed`), and every state it computes is well formed
 (`accepted_states`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 
@@ -1550,7 +1555,7 @@ theorem states_induction {c : SrcCode σ} {derives : State σ → Obligation →
               rw [hf, hs] at into2
               have both : joinFormed j fs sts = true ∧ sts.all (·.knownRooted) = true := by
                 have three : (joinFormed j fs sts && sts.all (·.knownRooted) &&
-                  sts.all (·.sameRoots (Kernel.join σ j fs sts))) = true := into2
+                  sts.all (·.sameRoots (_root_.Kernel.join σ j fs sts))) = true := into2
                 exact (Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp three).1
               refine result ▸ join q here' j fork ins fs sts kind (forkLook.symm.trans hf) (wf fork fs hf) both.1
                 fun s hs' => ?_

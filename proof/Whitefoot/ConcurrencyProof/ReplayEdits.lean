@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.OwnProofs.Store
-import Whitefoot.ConcurrencyProof.ReplaySides
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.OwnProofs.Store
+public import Whitefoot.ConcurrencyProof.ReplaySides
 
 /-! # Store edits that keep the replay's storage relation (#1614)
 
@@ -18,6 +20,9 @@ starter's, is `Paired.put` in `ReplayKeep.lean`.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayEdits

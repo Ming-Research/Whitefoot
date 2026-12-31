@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.ReplaySides
-import Whitefoot.ConcurrencyProof.MemberObjectPlaces
-import Whitefoot.ConcurrencyProof.ReplayChildWrites
+module
+
+public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.ConcurrencyProof.MemberObjectPlaces
+public import Whitefoot.ConcurrencyProof.ReplayChildWrites
 
 /-! # The storage at one child's return (#1170)
 
@@ -27,11 +29,14 @@ takes that no such ordinary write exists as its premise `older`, and
 run, so `memberReplayStorage` proves the statement.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace ReplayStorageProof
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey}
+  {den : Denotes Q} {T : CellDomain} {m : Machine P} {y : StrandId} {k : MemberKey}
   {st : Strand P} {b : MemberSite P} {ids : List StrandId} {n start after : Machine P}
   {z : StrandId} {varied : Store} {v q : Machine P} {current : Strand P} {rest : List (Frame P)}
 

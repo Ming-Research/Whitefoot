@@ -1,8 +1,10 @@
-import Whitefoot.Rows
-import Whitefoot.CopyNames
-import Whitefoot.MemberRows
-import Whitefoot.Concurrency
-import Whitefoot.SiteJudges
+module
+
+public import Whitefoot.Rows
+public import Whitefoot.CopyNames
+public import Whitefoot.MemberRows
+public import Whitefoot.Concurrency
+public import Whitefoot.SiteJudges
 
 /-!
 # Overlap sites of a source, derived by the permission judgment (PAR-1 to PAR-3)
@@ -36,6 +38,9 @@ its row reads no old value (`SiteCode.marking`). The views (`SiteCode.views`) an
 for (`siteDenotes`) are right for sites the entry's first activation reaches
 once each, in their order in the source.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

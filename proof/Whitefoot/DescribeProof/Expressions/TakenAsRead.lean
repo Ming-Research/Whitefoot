@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.ReplayChildWrites
-import Whitefoot.DescribeProof.Expressions.Atoms
-import Whitefoot.DescribeProof.Expressions.MovedTarget
-import Whitefoot.DescribeProof.Expressions.Operands
-import Whitefoot.DescribeProof.RootTypes.Trees
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayChildWrites
+public import Whitefoot.DescribeProof.Expressions.Atoms
+public import Whitefoot.DescribeProof.Expressions.MovedTarget
+public import Whitefoot.DescribeProof.Expressions.Operands
+public import Whitefoot.DescribeProof.RootTypes.Trees
 
 /-!
 # The target of an update, taken by the row and read by its acts (part L8, #2154)
@@ -23,6 +25,9 @@ Where the row uses `RowParams.measure`, it has no field index for that
 step (`measured_stops`). MSR-1 treats a measure declared by a readonly
 field as the field itself.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -376,7 +381,7 @@ def takingWalk (h : RunsAt w permits src env start received m)
   left_after := validOn_after
   edge_after := EdgeOf.after
   edge_first := EdgeOf.first
-  own := (rowWalking h tries ready found plain writes True).own
+  stays := (rowWalking h tries ready found plain writes True).stays
   read := by
     intro p k acc st a row
     obtain ⟨real, seen, at_⟩ := row.row.resolve_left fun eq => by cases eq
@@ -485,7 +490,8 @@ theorem target_read {h : RunsAt w permits src env start received m}
     {writes : WritesTake R src env start m prior}
     (reads : ∀ n, PlacesTo (takingWalk h tries ready found plain writes) fn rd q written n) {fuel fuel' : Nat}
     {p : Tree} (is : p.prod = "place") (unmeasured : measured? (R.params src) (R.source src) p = none)
-    (typed : (q, written (placeExpr p)) ∈ typedExprs fn) {name x : String} {acts : List (Act (R.setting src))}
+    (typed : (q, written (placeExpr p)) ∈ typedExprs fn) (origin : RowOrigin R src f fn rd q written p)
+    {name x : String} {acts : List (Act (R.setting src))}
     (gives : atomActs rd name fuel' (.node "atom" [p]) = some (acts, x)) {later : List (Act (R.setting src))}
     {st : State (R.setting src)} {b : ArrivalAt (R.setting src)} {held : SValuation → Prop} {acc : List RowEvent}
     (edge : EdgeOf R src m prior s f (acts ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
@@ -508,7 +514,7 @@ theorem target_read {h : RunsAt w permits src env start received m}
       (.node "atom" [.node "place" ps]) : (Held → Row SourcePt) → Row SourcePt) = fun k =>
         withPlace (R.params src) (R.source src) f.readAct rd.names fuel (.node "place" ps) fun z => .read z.place k :=
     funext fun k => withAtom_place rfl unmeasured k
-  have here := (reads (fuel + 1)).reads (fuel + 1) (Nat.le_refl _) _ rfl typed fuel' name acts x gives later st b held acc
+  have here := (reads (fuel + 1)).reads (fuel + 1) (Nat.le_refl _) _ rfl typed origin fuel' name acts x gives later st b held acc
     (fun _ => .outside "") edge placed (by
       rw [walkEq]
       refine ⟨row.valid, .inr ⟨_, ?_, row⟩⟩

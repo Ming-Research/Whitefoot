@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.LateSteps
-import Whitefoot.ConcurrencyProof.MemberHolders
-import Whitefoot.ConcurrencyProof.SerialBelow
-import Whitefoot.ConcurrencyProof.SerialOrder
+module
+
+public import Whitefoot.ConcurrencyProof.LateSteps
+public import Whitefoot.ConcurrencyProof.MemberHolders
+public import Whitefoot.ConcurrencyProof.SerialBelow
+public import Whitefoot.ConcurrencyProof.SerialOrder
 
 /-!
 # The members of taken sites as a tree of names (#1870)
@@ -16,6 +18,9 @@ starter takes no step while one of them has not completed (`starterWaits`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReorderTree
@@ -46,7 +51,7 @@ theorem late_above {m : Machine P} {x y : StrandId} (h : Late m x) (pre : x <+: 
   obtain ⟨a, b, s, op, below⟩ := h
   exact ⟨a, b, s, op, chain below pre⟩
 
-variable [Code C P] {c : C} {E : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable [Code C P] {c : C} {E : Env} {J : Judges Q} {T : CellDomain}
   {a d l m n : Machine P} {src : StepSource} {s t x y z : StrandId} {k k' : MemberKey}
 
 /-! ## One key for each member -/

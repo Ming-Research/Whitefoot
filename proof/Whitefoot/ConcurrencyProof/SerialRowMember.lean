@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialMemberClose
-import Whitefoot.ConcurrencyProof.SerialMemberShared
-import Whitefoot.ConcurrencyProof.SerialRowStore
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberClose
+public import Whitefoot.ConcurrencyProof.SerialMemberShared
+public import Whitefoot.ConcurrencyProof.SerialRowStore
 
 /-!
 # A row of the running member, below
@@ -14,6 +16,9 @@ in that control. So the levels share the same parts, and the starter's record is
 the member's below its frames. The control writes the same values in the run and
 below, at places that stand for each other (`row_beside`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialRowMember
 
@@ -150,7 +155,7 @@ end controls
 /-! ## The running member's -/
 
 section running
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n n₁ : Machine P} {e : List Effect} {os : List (LevelSite P)} {o : LevelSite P} {x y st v : Strand P}
   {later : List (Strand P)} {k : MemberKey} {f : Frame P} {fs : List (Frame P)}
 

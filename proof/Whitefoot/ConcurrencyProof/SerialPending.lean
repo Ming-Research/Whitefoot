@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.SerialMemberClose
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberClose
 
 /-!
 # Owed steps between two adjacent levels
@@ -15,6 +17,9 @@ both machines (`owed_freed`). None completes a member: a member that has not
 completed has a frame, and its first activation is under its bottom frame,
 never among those it owes to drop (`not_first`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -226,7 +231,7 @@ end steps
 /-! ## The running member's -/
 
 section running
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n m₁ n₁ v₁ : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st t : Strand P}
   {later : List (Strand P)} {k : MemberKey} {q : Pending} {rest : List Pending} {e : List Effect}
 

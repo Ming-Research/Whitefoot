@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.SerialLevels
+module
+
+public import Whitefoot.ConcurrencyProof.SerialLevels
 
 /-!
 # What the seven parts between two adjacent levels share
@@ -28,6 +30,9 @@ stores are not yet those of a site put back: `MemberSite.Beside` relates them,
 and holds from the start of a step to its end. Machines are compared at a root,
 an activation, a strand or a count, never by the order of a list.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -93,13 +98,13 @@ variable [Code C P]
 
 /-- `n` is a machine of a serial execution at the level `L + 1`, of a choice
 whose premises hold. -/
-structure LevelAbove (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+structure LevelAbove (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (n : Machine P) : Prop where
   faithful : ChoiceFaithful (P := P) c env J T
   outside : SerialReaches c (env.below (L + 1)) (Machine.start c) n
 
 /-- `o` is an open site of `n` that an origin of length `L` reached. -/
-structure LevelSite.OpenAt (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) (o : LevelSite P)
+structure LevelSite.OpenAt (c : C) (env : Env) (T : CellDomain) (L : Nat) (o : LevelSite P)
     (n : Machine P) : Prop where
   level : o.site.frame.origin.length = L
   isOpen : o.Open c (env.below (L + 1)) T n
@@ -107,7 +112,7 @@ structure LevelSite.OpenAt (c : C) (env : Env) (T : Place → Owned → Prop) (L
 /-- The sites `os` of `n` are those `LevelRelated` asks for: each open, one for
 each starter, and one for every starter that waits for a member of a site an
 origin of length `L` reached. -/
-structure Machine.LevelSites (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) (n : Machine P)
+structure Machine.LevelSites (c : C) (env : Env) (T : CellDomain) (L : Nat) (n : Machine P)
     (os : List (LevelSite P)) : Prop where
   distinct : (os.map (·.site.starter.id)).Nodup
   sites : ∀ o ∈ os, o.OpenAt c env T L n
@@ -120,7 +125,7 @@ structure Machine.LevelSites (c : C) (env : Env) (T : Place → Owned → Prop) 
 starter alone, and in no other part but the trace and the ends of bindings.
 What it gives there depends on what `n` holds there alone. -/
 def LowerLocal : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (n : Machine P) (o : LevelSite P),
     LevelAbove c env J T L n → o.OpenAt c env T L n →
     ∀ r, o.lower n = some r →
@@ -133,7 +138,7 @@ def LowerLocal : Prop :=
 /-- Two sites of one level open at once are of different contexts, so no root
 and no activation is in the regions of both. -/
 def SitesApart : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (n : Machine P) (o p : LevelSite P),
     LevelAbove c env J T L n → o.OpenAt c env T L n → p.OpenAt c env T L n →
     o.site.starter.id ≠ p.site.starter.id →
@@ -144,7 +149,7 @@ def SitesApart : Prop :=
 machines and the sites are any that meet the premises, so a step of both, a
 step of `n` alone, a site fewer and a site more are all shown by it. -/
 def RelatedByRegion : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n : Machine P) (os : List (LevelSite P)),
     LevelAbove c env J T L n → n.LevelSites c env T L os →
       (((∀ o ∈ os, (o.lower n).isSome = true) ∧ Machine.LevelHolds L m n (n.lowered os)) ↔
@@ -158,7 +163,7 @@ at the site, and leaves what putting it back gives. The step is of `n` alone
 and may be any: a launch the two levels treat differently, or a join that the
 level below does not take. -/
 def OutsideKeepsOpen : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (n n' : Machine P) (o : LevelSite P) (s : StepSource),
     LevelAbove c env J T L n → o.OpenAt c env T L n → s ≠ .terminate → o.Outside s →
     ¬ AfterIncomplete n (n.originOf s.concerns) → stepAt c (env.below (L + 1)) n s = some n' →
@@ -168,7 +173,7 @@ def OutsideKeepsOpen : Prop :=
 /-- A serial step of the level below of such a source changes nothing `m` holds
 at the site, whatever launch it is. -/
 def OutsideKeepsBelow : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n m' : Machine P) (os : List (LevelSite P)) (s : StepSource),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n → n.LevelSites c env T L os →
     m.LevelAt L n os → s ≠ .terminate → (∀ o ∈ os, o.Outside s) →
@@ -180,7 +185,7 @@ events and the same control. The stores after it hold the same outside the
 sites, and each site is as it was in either. The strand takes the row's step
 above: what a row's places are is known of the steps an execution takes. -/
 def OutsideRow : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n n' : Machine P) (os : List (LevelSite P)) (s : StrandId) (st : Strand P) (f : Frame P)
     (fs : List (Frame P)) (above : Store) (evs : List RowEvent) (ctl : Control P),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n → n.LevelSites c env T L os →
@@ -201,7 +206,7 @@ below, and the same sites relate the machines after it. A launch counts where
 the two levels treat its site alike: its origin is not of length `L`, or `env`
 does not take the site. The host's termination does not count. -/
 def OutsideStepLowers : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n n' : Machine P) (os : List (LevelSite P)) (s : StepSource),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n → n.LevelSites c env T L os →
     m.LevelAt L n os → s ≠ .terminate → (∀ o ∈ os, o.Outside s) →
@@ -224,7 +229,7 @@ two machines have taken the same ordered effects. Neither is exhausted. A
 source that is the host's production is of a context, never of a member of a
 site put back, which has no strand below. -/
 def SerialTurnKept : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n : Machine P) (s : StepSource),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n →
     (∀ z, s = .host z → n.levelMember L z = false) → n.Moves s.concerns →
@@ -246,7 +251,7 @@ def RowEvent.onStack (b : MemberSite P) (z : StrandId) : RowEvent → RowEvent
 /-- Where the comparison of a running member stands: the strand with record `x`
 in `n` is the first member of the open site `o` that has not completed, and
 `y` is its starter's record in `m`. -/
-structure Machine.Running (c : C) (env : Env) (T : Place → Owned → Prop) (L : Nat) (m n : Machine P)
+structure Machine.Running (c : C) (env : Env) (T : CellDomain) (L : Nat) (m n : Machine P)
     (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
     (y : Strand P) : Prop where
   pair : LevelPair c env T L m n
@@ -313,7 +318,7 @@ the copies. The run `varied` has the member's frames and mode, and owes the
 same program releases and drops; no cleanup of an object heads what it
 owes. -/
 def MemberStands : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
     (y : Strand P),
     ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
@@ -339,7 +344,7 @@ its control overwrite it, and `MemberSite.Contributions` compares the two runs
 only after a whole step (`carriedOver`, `Fixtures/SerialShared.lean`). The site
 is compared at what the row accesses. -/
 def MemberRowLowers : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
     (y : Strand P) (f : Frame P) (fs : List (Frame P)) (above : Store) (evs : List RowEvent)
     (ctl : Control P) (e : List Effect),
@@ -361,7 +366,7 @@ what the run's holds, and emptying both leaves the starter's store beside
 the run's. For a drop the starter's activation has the run's bindings, the
 copies aside. -/
 def MemberPendingLowers : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
     (y : Strand P) (owed : Pending) (rest : List Pending) (e : List Effect),
     ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
@@ -385,7 +390,7 @@ life or the release of what it held, the starter owes the same step, and the
 object's record, walk and root are the same in both machines. The run `varied`
 may owe none: there another handle may be the last. -/
 def MemberCleanupLowers : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P) (later : List (Strand P))
     (y : Strand P) (owed : Pending) (rest : List Pending) (d : ObjId),
     ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
@@ -405,7 +410,7 @@ machine. The runs alone do not give that, since a cell may be a part of a value,
 which holds no reference: the starter's step below does, which
 `MemberLevelRebuilt` uses. -/
 def MemberRunsExtend : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x : Strand P)
     (later : List (Strand P)) (y : Strand P),
     ChoiceFaithful (P := P) c env J T → m.Running c env T L n os o x later y →
@@ -430,7 +435,7 @@ is the same in both machines and in no site's region, which
 rest; and no other record changed. A member's last return is not here: the next
 member runs after it. It is item 1862's. -/
 def MemberLevelRebuilt : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n m' n' : Machine P) (os : List (LevelSite P)) (o : LevelSite P) (x x' : Strand P)
     (later : List (Strand P)) (y y' : Strand P) (actual₁ varied₁ actual varied : Machine P)
     (log : List Access),
@@ -457,7 +462,7 @@ def MemberLevelRebuilt : Prop :=
 a differing site that is not late takes the same ordered effects as its
 starter below, whether or not the inputs give it its turn. -/
 def MemberEffect : Prop :=
-  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop) (L : Nat)
+  ∀ (C P Q : Type) [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain) (L : Nat)
     (m n n' : Machine P) (z : StrandId) (e : List Effect),
     ChoiceFaithful (P := P) c env J T → LevelPair c env T L m n →
     n.levelMember L z = true → ¬ AfterIncomplete n (n.originOf z) →

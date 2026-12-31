@@ -1,12 +1,14 @@
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.MemberLineage
-import Whitefoot.ConcurrencyProof.BesideObjects
-import Whitefoot.ConcurrencyProof.MemberPlaceSources
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ConcurrencyProof.ReplayAccess
+module
+
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.MemberLineage
+public import Whitefoot.ConcurrencyProof.BesideObjects
+public import Whitefoot.ConcurrencyProof.MemberPlaceSources
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ConcurrencyProof.ReplayAccess
 
 /-! # What a member has from its starter
 
@@ -22,6 +24,9 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for `OutsideHandles.lean`.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace StarterPlaces
 
@@ -29,11 +34,11 @@ open OwnedCleanup (recorded_passed kind_of_some kind_unique)
 open RootChanges (KindIs)
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {last m n u v : Machine P} {src : StepSource} {y z s : StrandId} {k : MemberKey}
+  {T : CellDomain} {last m n u v : Machine P} {src : StepSource} {y z s : StrandId} {k : MemberKey}
 
 /-- The premises at one machine, for one pair of views and places. -/
 structure Premised (c : C) (env : Env) (J : Judges Q) (V : Views Q) (den : Denotes Q)
-    (T : Place → Owned → Prop) (m : Machine P) : Prop where
+    (T : CellDomain) (m : Machine P) : Prop where
   facts : MemberFacts c env J V den T m
   tells : ViewsTellHandles c env J V den m
   launch : LaunchValuesCovered c env J V den m

@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.JoinFrozen
-import Whitefoot.ConcurrencyProof.MemberScopes
-import Whitefoot.ConcurrencyProof.ObjectEvents
-import Whitefoot.ConcurrencyProof.StepKeeps
+module
+
+public import Whitefoot.ConcurrencyProof.JoinFrozen
+public import Whitefoot.ConcurrencyProof.MemberScopes
+public import Whitefoot.ConcurrencyProof.ObjectEvents
+public import Whitefoot.ConcurrencyProof.StepKeeps
 
 /-! # A member's step leaves what a guard outside the member reads (#1959)
 
@@ -19,12 +21,15 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.MemberSpares
 
 open Lineage
 open Strands (setL strandAt)
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {last m n u v w : Machine P} {a b s x y z p : StrandId} {k : MemberKey} {src : StepSource} {st : Strand P}
   {o : ObjId} {g : GuardReads}
 

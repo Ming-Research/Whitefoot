@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.ObjectEvents
-import Whitefoot.ConcurrencyProof.StorePut
+module
+
+public import Whitefoot.ConcurrencyProof.ObjectEvents
+public import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # The frozen values after the last child (#1601)
 
@@ -29,6 +31,9 @@ sorts every object into one of three cases.
 
 The proofs read the one-step law of `MemberObjectPlaces.lean` through
 `ObjectRootSteps` and `ObjectEvents.lean`. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace JoinFrozen
@@ -294,7 +299,7 @@ theorem stepsAlone_strand {env' : Env} {s s' : StrandId} {inside : Machine P →
 
 section Join
 
-variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+variable {J : Judges Q} {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P} {b : MemberSite P}
   {ids : List StrandId} {n start after next : Machine P} {t : Strand P}
 

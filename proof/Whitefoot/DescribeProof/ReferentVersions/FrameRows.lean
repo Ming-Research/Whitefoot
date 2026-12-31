@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.OwnWriteApart
-import Whitefoot.DescribeProof.ReferentVersions.SourceRows
+module
+
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.OwnWriteApart
+public import Whitefoot.DescribeProof.ReferentVersions.SourceRows
 
 /-!
 # The ownership row of a running frame (#2199)
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.ReferentVersions.SourceRows
 The source node gives the entries for the state's written regions. The
 machine gives their separation and the saved arguments they are read from.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -24,7 +29,7 @@ theorem frame_rows (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
     (ready : Ready m s f) (node : NodeRow R w src m f i j body fn b n o) :
-    ParameterWritesApart m.store body f.act ∧
+    (∃ a, body.nodes[j]? = some a) ∧ ParameterWritesApart m.store body f.act ∧
       (letI := R.bodyTypes src; o.sameRow fn.boundary.row body.row = true) := by
   letI := R.bodyTypes src
   obtain ⟨live, st, found, _, pend, mode, rest, frames⟩ := ready
@@ -37,7 +42,7 @@ theorem frame_rows (h : DescribePremises w permits src env start received)
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (node.node.symm.trans atNode))
   have atBody : (R.bodies src)[i]? = some body' := code
   obtain rfl := Option.some.inj (node.code.symm.trans atBody)
-  constructor
+  refine ⟨⟨_, inBody⟩, ?_, ?_⟩
   · exact .of_frame (SharesKept.agrees_top (h.runsAt free reach).owned.2.agree running frames point code state).1
   · obtain ⟨atFn, _, rfl, rfl⟩ := ViewsProof.viewAt_some node.view
     have here := ViewsProof.functionsAll_at (ViewsProof.clauses h.ownership.views.agree.program).rows node.code atFn

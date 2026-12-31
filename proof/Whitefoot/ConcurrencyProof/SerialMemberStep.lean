@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialMemberTwin
-import Whitefoot.ConcurrencyProof.SerialEffects
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberTwin
+public import Whitefoot.ConcurrencyProof.SerialEffects
 
 /-!
 # The row of the running member, below
@@ -13,11 +15,14 @@ row and the words it claims, for what the control does after it. `RowTwins`
 keeps the step of the two runs alone that the row belongs to.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.SerialMemberStep
 
 open SerialSites SerialMember SerialMemberStart SerialMemberPlaces SerialMemberTwin
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n n' : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 

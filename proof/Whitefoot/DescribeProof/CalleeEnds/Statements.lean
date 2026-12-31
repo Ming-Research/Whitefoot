@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.CalleeEnds.Propagation
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Propagation
 
 /-!
 # All phases of a statement with an exit (part L8, #2189)
@@ -7,6 +9,9 @@ A phase used to leave a test can only resume between statements.
 In particular its destination at phase 1 would be a loop, never
 the return that forwards a result.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 
@@ -145,7 +150,7 @@ theorem row_delivery (reads : StateReading src prm sp bound) (laws : StateLaws �
     (hf : f ∈ src.fns) (map : MapRead prm sp src f rootTy pageTy) (here : pt.pos ∈ fnPositions f)
     (stands : stmtAt f.body pt.pos = some s0)
     (wf : WF st) (typed : RootTypes.Typed (Want prm sp src f pt.pos pt.phase) st)
-    (reached : Reached prm sp src f pt.pos pt.phase st)
+    (reached : RootTypes.Reached prm sp src f pt.pos pt.phase st)
     (record : statementExit prm sp src f pt.pos (RootTypes.rowStmt f pt.pos s0) = some ex)
     (result : (sp.declared f.name).map (·.resultTy) = some ty)
     (packed : pt.phase = 17 → 2 ≤ (s0.stmt.kids.filter (·.prod == "expr")).length)

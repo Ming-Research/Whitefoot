@@ -1,6 +1,8 @@
-import Whitefoot.ReadyArrivals
-import Whitefoot.RowReasons
-import Whitefoot.OwnProofs.Stops
+module
+
+public import Whitefoot.ReadyArrivals
+public import Whitefoot.RowReasons
+public import Whitefoot.OwnProofs.Stops
 
 /-!
 # The reasons of the machine's own steps
@@ -16,6 +18,9 @@ at the guard of an atomic statement, whose own execution gives the reason
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -162,10 +167,10 @@ theorem reduce_apart {r : StrandReach} {acts : List ActId} {x : CellPart}
     | (cases h; decide +kernel)
 
 theorem parts_apart {r : StrandReach} {acts : List ActId} :
-    ∀ {cells : List CellPart} {m : Machine P}, reduceParts m s r acts cells = .error why →
+    ∀ {parts : List CellPart} {m : Machine P}, reduceParts m s r acts parts = .error why →
       stuckOwner why ≠ some .operations
-  | [], m, h => by simp [reduceParts] at h
-  | x :: cells, m, h => by
+  | [], _, h => by cases h
+  | _ :: _, _, h => by
     simp only [reduceParts] at h
     split at h
     · exact parts_apart h

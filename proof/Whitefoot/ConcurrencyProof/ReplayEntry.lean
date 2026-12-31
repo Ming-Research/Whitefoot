@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.ReplaySides
-import Whitefoot.ConcurrencyProof.JoinSegments
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.ObjectRoots
+module
+
+public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.ConcurrencyProof.JoinSegments
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.ObjectRoots
 
 /-! # The position at the child's turn on the starter's stack (#1166)
 
@@ -30,6 +32,9 @@ and the stored handles of both machines name live objects
 The starter's machine is still `q`, so every place it observes and every
 older word are as at `q` (`observed`, `words`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayEntry
@@ -158,7 +163,7 @@ theorem older_of {z : StrandId} {holding : List ObjId} {s : Store}
 recorded before the launch, whose step creates only under the starter's
 origin. -/
 theorem startUnborn {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey}
+    {den : Denotes Q} {T : CellDomain} {m : Machine P} {y : StrandId} {k : MemberKey}
     {st : Strand P} {b : MemberSite P} {ids : List StrandId} {n start after : Machine P} {z : StrandId}
     {varied : Store} {v q : Machine P} {current : Strand P} {rest : List (Frame P)}
     (g : ReplayGiven c env J V den T m y k st b ids n start after z varied v q current rest)

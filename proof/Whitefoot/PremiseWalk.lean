@@ -1,7 +1,9 @@
-import Whitefoot.PremiseFormsProof
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.MemberHandles
+module
+
+public import Whitefoot.PremiseFormsProof
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.MemberHandles
 
 /-!
 # What a walk of every interleaving gives part L12's per-machine premises
@@ -36,6 +38,9 @@ facts of the execution (`sites`, `resources`), and `HandleFacts`.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery for part L14's first case of automatic overlap.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -484,7 +489,7 @@ theorem stepsFaithful (hw : PremisesWalked c J S e₀ k₀ env) {m : Machine P}
     exact firstFrameChecks_tail (premisesAt_firstFrame hm) hst hmode hpend hf hrow htail hmem hact
   names := hw.names m
 
-theorem cellsLawful (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Owned → Prop) (m : Machine P) :
+theorem cellsLawful (hw : PremisesWalked c J S e₀ k₀ env) (T : CellDomain) (m : Machine P) :
     CellsLawfulIn c T env m := by
   intro m₀ st f callers s' accs members cells next cl hp hst hmode hpend hf hrow hcl
   obtain ⟨m₁, hm, es, est, _, _⟩ := hw.passed hp.1
@@ -643,7 +648,7 @@ theorem soloHandles (hw : PremisesWalked c J S e₀ k₀ env) (m : Machine P) :
 /-- Every launch on the path: its site lists no cell, so its targets hold
 with no cell, and each child's runs alone from its one start, the launch's
 own, are runs the walk takes. -/
-theorem sites (hw : PremisesWalked c J S e₀ k₀ env) (T : Place → Owned → Prop) (m : Machine P) :
+theorem sites (hw : PremisesWalked c J S e₀ k₀ env) (T : CellDomain) (m : Machine P) :
     ∀ b : MemberSite P, b.Occurs c env m → b.Targets c env S.view S.denotes T ∧ b.Contributions c env T := by
   intro b hocc
   obtain ⟨hreach, hpresent, hrun, hpend, ⟨fs, hframes⟩, ⟨evs, hrow⟩, _, hstep, _⟩ := hocc

@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.Entries
-import Whitefoot.DescribeProof.Expressions.FoundPlaces
-import Whitefoot.DescribeProof.Expressions.ReadRoutes
-import Whitefoot.DescribeProof.Expressions.TargetReads
-import Whitefoot.DescribeProof.Forms.Taken
+module
+
+public import Whitefoot.DescribeProof.Expressions.Entries
+public import Whitefoot.DescribeProof.Expressions.FoundPlaces
+public import Whitefoot.DescribeProof.Expressions.ReadRoutes
+public import Whitefoot.DescribeProof.Expressions.TargetReads
+public import Whitefoot.DescribeProof.Forms.Taken
 
 /-!
 # A read through a reference that resolves (part L8, #2181)
@@ -12,6 +14,9 @@ to, from what is so of the reference: it selects one target, which resolves in t
 store (`SelectedSource`), and the read finds that target (`TargetKept`).
 `place_read` takes the read of a place a walk has found, by either way.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -163,13 +168,13 @@ theorem _root_.Kernel.NumberAt.supply {st : State σ} {v : SValuation} {s : Stor
     source := by rw [memo]; exact n.source }
 
 /-- The read of a place its acts name is taken, and names what the store has there. -/
-theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) (runs : RunsListed σ st)
+theorem place_read_from (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) (runs : RunsListed σ st)
     {a : ArrivalAt σ} {prior : SValuation → Prop} {q : PlaceAt} {name : String} {act : Act σ}
     (reading : q.reading name = some act) (formed : act.formedIn st = true) {p : Place} {u : Owned}
     (got : a.store.get? p = some (.owned u))
     (each : ∀ v, prior v → CoversUnder σ st a v → q.Names st a v p ∧ ReadsAt st a v q p u) :
-    ∃ last, ActsTaken σ st [act] a a prior last ∧
-      ∀ w, last w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.owned u) := by
+    ActsTaken σ st [act] a a prior (FromAct st act a a prior) ∧
+      ∀ w, FromAct st act a a prior w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.owned u) := by
   cases root : q.root with
   | some r =>
     simp only [PlaceAt.reading, root, Option.some.injEq] at reading
@@ -185,7 +190,7 @@ theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
           rw [Bool.and_eq_true] at capture
           exact capture.1)).symm
         (reads.root r root)
-    refine ⟨_, taken_one fun v holds covers => (all_ v holds covers).1, fun w from_ => ?_⟩
+    refine ⟨taken_one fun v holds covers => (all_ v holds covers).1, fun w from_ => ?_⟩
     obtain ⟨v, batch, holds, covers, fresh, taken, _, same⟩ := from_
     obtain ⟨content, isVal⟩ := (all_ v holds covers).2 batch fresh taken
     rw [← same _ isVal]
@@ -200,7 +205,7 @@ theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
         let ⟨is_, reads⟩ := each v holds covers
         let ⟨valid, _, _, held, refers, selected, kept, fits⟩ := reads.through root ref through
         found_through_read laws well runs covers formed valid held refers selected kept (is_.2 root ref through) got fits
-      refine ⟨_, taken_one fun v holds covers => ⟨[], fun _ _ => rfl, (all_ v holds covers).1⟩, fun w from_ => ?_⟩
+      refine ⟨taken_one fun v holds covers => ⟨[], fun _ _ => rfl, (all_ v holds covers).1⟩, fun w from_ => ?_⟩
       obtain ⟨v, batch, holds, covers, fresh, taken, _, same⟩ := from_
       obtain ⟨⟨_, _, _, t, p1, h, ⟨one, _⟩, place, there, content, _⟩, value, isVal⟩ := all_ v holds covers
       obtain ⟨_, _, _, t', p2, h', ⟨one', _⟩, place', there', content', _⟩ := taken
@@ -219,6 +224,15 @@ theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed =
       cases value
       rw [← same _ isVal]
       exact content'
+
+theorem place_read (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true) (runs : RunsListed σ st)
+    {a : ArrivalAt σ} {prior : SValuation → Prop} {q : PlaceAt} {name : String} {act : Act σ}
+    (reading : q.reading name = some act) (formed : act.formedIn st = true) {p : Place} {u : Owned}
+    (got : a.store.get? p = some (.owned u))
+    (each : ∀ v, prior v → CoversUnder σ st a v → q.Names st a v p ∧ ReadsAt st a v q p u) :
+    ∃ last, ActsTaken σ st [act] a a prior last ∧
+      ∀ w, last w → contentIn (evalAll σ w (st.perform act)) ((st.perform act).canon name) = some (.owned u) :=
+  ⟨_, place_read_from laws well runs reading formed got each⟩
 
 end FormsProof
 

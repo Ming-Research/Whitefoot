@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.ReorderItems
-import Whitefoot.ConcurrencyProof.ReorderTree
+module
+
+public import Whitefoot.ConcurrencyProof.ReorderItems
+public import Whitefoot.ConcurrencyProof.ReorderTree
 
 /-!
 # The exchanges the rearrangement makes (#1870)
@@ -18,13 +20,16 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace ReorderPairs
 
 open ReorderItems ReorderTree SerialOrder StrandTrace LateSteps
 
 /-- What the rearrangement has of an execution up to the machine `b`. -/
-structure Given {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q) (T : Place → Owned → Prop)
+structure Given {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain)
     (b : Machine P) : Prop where
   cleanup : CleanupTransfers
   apart : MemberStepsApart
@@ -36,7 +41,7 @@ structure Given {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q) (T 
   reach : Reaches c env.unordered (Machine.start c) b
   live : b.ended = none
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {b m n q p₁ p₂ p₂' p₃ p₄ d d' d₁ : Machine P} {x y : DrainedLabel} {z s t : StrandId} {k : MemberKey}
   {i j : Item} {w : List Item}
 

@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.StateHeld
-import Whitefoot.OwnProofs.WaitingKept
+module
+
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.WaitingKept
 
 /-!
 # Part L4, block F, part 4: the frames that wait below a row (#1144)
@@ -14,6 +16,9 @@ below it (`WaitingWrites.Apart`). `WaitingKept.Here` gives what one waiting
 frame keeps, and `ordinary` goes down the stack, with the places the frames
 above save for their returns.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Suspended
@@ -33,8 +38,8 @@ theorem level (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.fram
     (writes : ∀ p, RowEdits.Entry d p → ∀ c, p.root ≠ .constant c)
     (old : d.R.SuspendedAgree d.m d.st.frames holes above (g :: rest)) :
     ∃ fn r b a, Here d callers above g rest fn r b a ∧
-      (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a) ∧
-      frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act (holes ++ above.dests) [] a = true := by
+      (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a) ∧
+      frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act (holes ++ above.dests) [] a = true := by
   simp only [SeqRun.SuspendedAgree] at old
   obtain ⟨agree, waiting, _, _⟩ := old
   obtain ⟨fn, r, b, a, waits⟩ := waits_of d.reached waiting
@@ -67,8 +72,8 @@ theorem here_at (d : RowDone C P Ty) {callers : List (Frame P)} (stack : d.st.fr
       (∀ p, RowEdits.Entry d p → ∀ c, p.root ≠ .constant c) →
       d.R.SuspendedAgree d.m d.st.frames holes top low → (above :: g :: rest) <:+ (top :: low) →
       ∃ fn r b a, Here d callers above g rest fn r b a ∧
-        (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext) b g.act G a) ∧
-        ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext) b g.act L [] a = true
+        (∃ G, frameShared d.R.tc (d.R.val d.m g) d.m.store (startTy d.toRowContext.toInput) b g.act G a) ∧
+        ∃ L, frameAgrees d.R.tc (d.R.val d.m g) d.m.store d.m.trace (startTy d.toRowContext.toInput) b g.act L [] a = true
   | [], _, _, _, _, _, _, _, sub => absurd sub.length_le (by simp)
   | z :: low, holes, top, suffix, apart, structural, writes, old, sub => by
     obtain ⟨fn, r, b, a, here, share, agree⟩ := level d stack suffix apart structural writes old

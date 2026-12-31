@@ -1,4 +1,6 @@
-import Whitefoot.DescribeStatements.Others
+module
+
+public import Whitefoot.DescribeStatements.Others
 
 /-!
 An executed row is a symbolic run over its edge's acts, possibly
@@ -7,6 +9,9 @@ statement's row (`SiteCode.member_row`). The row that begins a site evaluates
 no arguments. See `research/investigations/spec-redesign/LEAN-L8/RowEvaluation.md`
 and `RowForms.md` for the division of this piece.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -36,11 +41,7 @@ def ArgumentStoresAgree (t store : Store) (events : List RowEvent) (c : Control 
   | .host _ _ _ dest _ _ => ∀ q : Place, (store.get? dest = none → dest.overlaps q = false) →
       t.get? q = store.get? q
   | .call _ _ dests _ =>
-      (∀ q : Place, (∀ d ∈ dests, store.get? d = none → d.overlaps q = false) →
-        t.get? q = store.get? q) ∧
-      t.acts = store.acts ∧
-      ∀ q : Place, (∀ d ∈ dests, store.get? d = none → d.covers q ≠ true) →
-        (t.get? q).map Held.shape = (store.get? q).map Held.shape
+      BodyStoresAgree t store dests
   | _ => ∀ q : Place, (∀ x ∈ RowEvent.accesses events, x.writes = true → x.place.overlaps q = false) →
       t.get? q = store.get? q
 
@@ -59,7 +60,10 @@ leaves it to the return or the host to put one there [OP-12]. So they agree at t
 of `x = f(&x)`. Where the row enters a body or starts a call, its activation's
 arguments are the values. A host call passes the owned arguments. A returning
 host call also names the places selected by the references its row writes, in
-row order. Where the row carries the call out in place, the operation it ran
+row order. A host's arguments also keep their references: no binding of the
+caller that the row left empty holds a place, a range's base or a key set of
+one, since a move among the arguments that ended one is refused at the call
+[PRE-1, EFF-5]. Where the row carries the call out in place, the operation it ran
 had the arguments as operands. The operation ran once, so its operands and its
 result are the same whatever valuation reads them, and `a1` is where that
 evaluation left the row (`CalledInPlace`): in its store, with exactly the
@@ -80,7 +84,9 @@ def ArgumentsGiven (R : Reader) (src : SourceProgram) (m : Machine SourcePt) (s 
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧
           fn = info.callee ∧ HostValuesAgree params args ∧
-          writes = ((R.setting src).rowWrites info.callee).flatMap fun w => selectedBy params w.1
+          writes = ((R.setting src).rowWrites info.callee).flatMap (fun w => selectedBy params w.1) ∧
+          ∀ e ∈ params, ∀ y, store.root? (.binding f.act y) = none →
+            e.held.endedBy (.consume (Place.binding f.act y)) = false
     | .endExecution fn args _ _ =>
       ∀ v, values v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
         ∃ params, ReturnArgs (R.setting src) (st.applyAll before) info v params ∧

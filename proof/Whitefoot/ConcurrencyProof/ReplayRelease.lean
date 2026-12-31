@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.ReplayKeep
-import Whitefoot.ConcurrencyProof.ReplayEntry
-import Whitefoot.ConcurrencyProof.ObjectBirths
-import Whitefoot.ConcurrencyProof.SoloHeld
-import Whitefoot.ConcurrencyProof.ChildObjectEvents
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayKeep
+public import Whitefoot.ConcurrencyProof.ReplayEntry
+public import Whitefoot.ConcurrencyProof.ObjectBirths
+public import Whitefoot.ConcurrencyProof.SoloHeld
+public import Whitefoot.ConcurrencyProof.ChildObjectEvents
 
 /-! # The paired release of the child and the starter (#1679)
 
@@ -29,6 +31,9 @@ the two stores (`ReplayKeep.Paired.put`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayRelease
@@ -302,7 +307,7 @@ theorem noRelease {x : Machine P} {i : Nat} {e : Event} {a : Access} (found : x.
 
 section
 variable [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
+  {T : CellDomain} {m : Machine P} {y : StrandId} {k : MemberKey} {st : Strand P}
   {b : MemberSite P} {ids : List StrandId} {n start after : Machine P} {z : StrandId}
   {varied : Store} {v q : Machine P} {current : Strand P} {rest : List (Frame P)}
 

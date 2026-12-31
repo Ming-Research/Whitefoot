@@ -1,5 +1,8 @@
-import Whitefoot.DescribeProof.Forms.ObjectGoes
-import Whitefoot.DescribeProof.Forms.RootsApart
+module
+
+import all Init.Data.Repr
+public import Whitefoot.DescribeProof.Forms.ObjectGoes
+public import Whitefoot.DescribeProof.Forms.RootsApart
 
 /-!
 # The first object of a returned list (part L8, #2123)
@@ -8,6 +11,9 @@ The slot for the first result is separate from all named roots at the
 return statement. Its key has no position suffix and starts with a
 character no parameter can use.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 
@@ -105,7 +111,7 @@ private theorem list_slots {R : Reader} {src : SourceProgram} (reads : R.Reads s
         some (e :: rest, 1, false) := by rw [stmt]; exact second
     have named : (R.source src).fn? pt.fn = some fn := fn_
     simp only [sourceRowOf, sourceRowWith, show pt.caller = none from rfl, named, info, listed]
-    refine begins_list ?_
+    refine begins_list ?_ (by intro eq; cases eq)
     rw [scope]
     intro y r found same
     cases same
@@ -215,7 +221,7 @@ theorem sharing_list {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
   have making : Making R src f strand fn pi rd (s0.stmt.tokens.length * 4 + 8) id ak op
       s!"{f.point.pos}.{f.point.phase} {"argument"}" x key acts ty (Place.binding f.readAct "#list0")
       ((f.point.pos, 22), []) [] [(key, "#list0")] [] := by
-    refine ⟨?_, ?_, argued, gives, handle_typed h.laws handles, ?_, plain_nil,
+    refine ⟨?_, ?_, argued, .plain, gives, handle_typed h.laws handles, ?_, plain_nil,
       { own := fun _ mem => nomatch mem
         spends := fun _ mem => nomatch mem }⟩
     · rw [stmt, rowReads, H.stands]

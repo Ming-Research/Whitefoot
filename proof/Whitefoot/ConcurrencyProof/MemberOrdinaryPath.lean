@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.MemberOrdinaryData
+module
+
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryData
 
 /-! # Context boundaries on a path
 
@@ -10,10 +12,13 @@ context boundaries at the endpoint for both. The first induction below
 establishes persistence of the records independently of this choice.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.Ordinary
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
-  {V : Views Q} {den : Denotes Q} {T : Place → Owned → Prop}
+  {V : Views Q} {den : Denotes Q} {T : CellDomain}
   {m u v t : Machine P} {s x y z : StrandId} {st : Strand P} {o : ObjId}
 
 theorem idOf {s : StrandId} (look : u.strand? s = some st) : st.id = s := by

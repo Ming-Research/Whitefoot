@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.CleanupMachines
-import Whitefoot.ConcurrencyProof.MemberGuards
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.ConcurrencyProof.MemberGuards
 
 /-! # A member's step and a step outside it spare each other (#1959)
 
@@ -16,6 +18,9 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 namespace MemberSpares
@@ -23,7 +28,7 @@ namespace MemberSpares
 open Lineage
 open Strands (setL strandAt)
 
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {last m n u v : Machine P} {a b o p s z : StrandId} {k : MemberKey} {src : StepSource} {st : Strand P}
 
 /-! ## The cleanup a strand owes -/

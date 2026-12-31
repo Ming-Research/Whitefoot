@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.OwnProofs.RowInvalidation
-import Whitefoot.OwnProofs.RowOuterEntry
-import Whitefoot.OwnProofs.RowKeyEdits
+module
+
+public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.OwnProofs.RowInvalidation
+public import Whitefoot.OwnProofs.RowOuterEntry
+public import Whitefoot.OwnProofs.RowKeyEdits
 
 /-!
 # Part L4, block D. A write covers no key set of a surviving reference [PRE-1, REF-2, EFF-5]
@@ -28,6 +30,9 @@ location the judgment tested at this access (`RowKeyEdits.access_keeps`). An
 event that binds references writes whole bindings, which hold no key set.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.RowKeySets
 
 open Joins RowShares KeySets
@@ -37,21 +42,21 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
 /-- Whether location `l` selects the key set `q` in store `s`, from a root a
 body can name. -/
-def Selects (d : RowContext C P Ty) (G : TargetMap) (s : Store) (q : Place) (l : Loc Ty) : Prop :=
+def Selects (d : RowInput C P Ty) (G : TargetMap) (s : Store) (q : Place) (l : Loc Ty) : Prop :=
   l.stateIn d.b ∧ KeyAt d.R.tc (d.R.val d.m d.f) s (d.R.rootTy d.st.frames s) d.f.act G q l
 
 /-- Whether the key set `q` is an argument's, or one of the dependencies `ks`
 selects it in store `s`. -/
-def Depends (d : RowContext C P Ty) (G : TargetMap) (s : Store) (ks : List (SelectionDep Ty)) (q : Place) : Prop :=
+def Depends (d : RowInput C P Ty) (G : TargetMap) (s : Store) (ks : List (SelectionDep Ty)) (q : Place) : Prop :=
   EntryKey d.m.store d.b d.f.act q ∨ HasSet (Selects d G s q) ks
 
 /-- `keysShared` at a store of the row, with the arguments' key sets as the
 row found them. -/
-def Keyed (d : RowContext C P Ty) (G : TargetMap) (s : Store) (a : AState Ty) : Prop :=
+def Keyed (d : RowInput C P Ty) (G : TargetMap) (s : Store) (a : AState Ty) : Prop :=
   ∀ h ∈ a.holders, h.invalid = none → ∀ held, s.root? (.binding d.f.act h.name) = some held →
     ∀ q ∈ held.selectors, Depends d G s h.dependencies q
 
-variable {d : RowContext C P Ty} {G : TargetMap}
+variable {d : RowInput C P Ty} {G : TargetMap}
 
 /-! ## What a carried reference holds -/
 
@@ -63,7 +68,7 @@ theorem witness_kept {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior : 
     (notBegin : ∀ n p guard, e ≠ .atomicBegin n p guard) {w : RowSelection Ty} (hw : WitnessIn d G s h w) :
     ∀ n, n ≤ (evAccesses d.widths d.context (d.captures pre).input pre.length e).length →
       ∀ t, d.snapshot ((d.captures pre).accesses + n) = some t → WitnessIn d G t h w := by
-  have prefixFacts := (rowPrefixCorrespondence C P Ty d).2.1 pre s prior boundary
+  have prefixFacts := (rowPrefixCorrespondenceFromInput C P Ty d).2.1 pre s prior boundary
   have total : (d.captures pre).accesses + (evAccesses d.widths d.context (d.captures pre).input pre.length e).length ≤
       (RowEvent.accesses d.events).length := by
     obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre
@@ -238,7 +243,7 @@ theorem bound_depends {pre post : List (Ev Ty)} {e : Ev Ty} {s : Store} {prior :
   have typed := (callsTyped_at d.reached.1.2.2.2.1 d.body (List.mem_of_getElem? d.atWhole) (d.mem_whole he)).1
   have formed := (StateLanding.event_formed d.toRowRun he).1
   obtain ⟨p, _, _, place, _⟩ :=
-    (((rowPrefixBindings C P Ty d).2 pre s prior boundary).2 e post events) h.name bound
+    (d.toRowRun.formation_checked events boundary) h.name bound
   obtain ⟨_, deps, nd⟩ := StateLanding.formed_source (c := d.context) (a := (d.captures pre).input)
     typed formed clean member bound place
   have param : ∀ z, p.root = .refParam z → ∃ x ∈ d.b.params, x.1 = z := by
@@ -279,7 +284,7 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
   rw [input] at member
   by_cases bound : h.name ∈ e.boundRefs
   · obtain ⟨kept, stored, _⟩ :=
-      RowBinding.binding_lookups events bound boundary after (rowPrefixBindings C P Ty d).1
+      RowBinding.binding_lookups events bound boundary after d.toRowRun.source_records
     obtain ⟨sel, _, _, now⟩ := stored h.name bound
     rw [root] at now
     have sels : held.selectors =
@@ -331,7 +336,7 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
         (by simpa using free) valid member
     have hc : Carried d pre e h := ⟨before, valid, member, free⟩
     obtain ⟨w, hw⟩ := atBoundary h before valid
-    have prefixFacts := (rowPrefixCorrespondence C P Ty d).2.1 _ u later after
+    have prefixFacts := (rowPrefixCorrespondenceFromInput C P Ty d).2.1 _ u later after
     have count : (d.captures (pre ++ [e])).accesses =
         (d.captures pre).accesses + (evAccesses d.widths d.context (d.captures pre).input pre.length e).length := by
       obtain ⟨hi, hn, _, splitAt⟩ := d.capturePositions pre
@@ -350,7 +355,7 @@ theorem event_keyed {pre post : List (Ev Ty)} {e : Ev Ty} {s u : Store} {prior l
 /-- At every event boundary of a row that begins no statement, each key set a
 valid reference depends on is an argument's or is selected by a dependency
 the analysis holds of it. -/
-theorem boundaries_keyed (d : RowContext C P Ty) {G : TargetMap}
+theorem boundaries_keyed (d : RowInput C P Ty) {G : TargetMap}
     (shared : frameShared d.R.tc (d.R.val d.m d.f) d.m.store (d.R.rootTy d.st.frames d.m.store) d.b d.f.act G
       d.input)
     (noBegin : ∀ e ∈ d.node.evs, ∀ n p guard, e ≠ .atomicBegin n p guard) :
@@ -363,7 +368,7 @@ theorem boundaries_keyed (d : RowContext C P Ty) {G : TargetMap}
   | zero =>
     intro pre len s prior boundary
     obtain rfl := List.length_eq_zero_iff.mp len
-    have pf := (rowPrefixCorrespondence C P Ty d).2.1 [] s prior boundary
+    have pf := (rowPrefixCorrespondenceFromInput C P Ty d).2.1 [] s prior boundary
     have count : (d.captures []).accesses = 0 := (d.capturePositions []).2.1
     have hs := pf.2.2.2.1
     rw [count] at hs
@@ -381,7 +386,7 @@ theorem boundaries_keyed (d : RowContext C P Ty) {G : TargetMap}
     · rw [List.concat_eq_append] at after len ⊢
       obtain ⟨post, whole⟩ := after.1
       have events : d.node.evs = init ++ e :: post := whole.symm.trans (by simp)
-      obtain ⟨s, prior, boundary⟩ := (rowPrefixCorrespondence C P Ty d).1 init ⟨e :: post, events.symm⟩
+      obtain ⟨s, prior, boundary⟩ := (rowPrefixCorrespondenceFromInput C P Ty d).1 init ⟨e :: post, events.symm⟩
       exact event_keyed events boundary after (witnesses init s prior boundary) (witnesses _ u later after)
         (noBegin e (by rw [events]; simp)) (ih init (by simpa using len) s prior boundary)
 
@@ -391,7 +396,7 @@ theorem boundaries_keyed (d : RowContext C P Ty) {G : TargetMap}
 activation is under a `writes` entry, whose places are apart from the key
 set, and one through a statement's binding is excluded while an argument's
 key set is in state (`atomicSelectors`) [EFF-5, WAIT-1]. -/
-theorem entry_apart (d : RowContext C P Ty) (apart : entryKeysApart d.m.store d.b d.f.act)
+theorem entry_apart (d : RowInput C P Ty) (apart : entryKeysApart d.m.store d.b d.f.act)
     (x : RowAccess d.toRowRun) (writes : x.access.writes = true) {q : Place}
     (entry : EntryKey d.m.store d.b d.f.act q) : x.access.place.covers q = false := by
   obtain ⟨outside, rows⟩ := apart q entry
@@ -505,7 +510,12 @@ end
 
 /-- An access that writes covers no key set a reference that survives it
 depends on. -/
-theorem rowSelectorsApart : RowSelectorsApart := by
+theorem rowSelectorsApartFromInput :
+  ∀ (C P Ty : Type) [Code C P] [DecidableEq Ty] (d : RowInput C P Ty),
+    ∀ (x : RowAccess d.toRowRun) (h : Holder Ty) (w : RowSelection Ty), x.Matched → x.SurvivesTo h →
+    ¬ BindsRoot (.binding d.f.act h.name) x.added →
+    RowSelected d.toRowRun h x.before x.prior w →
+    x.access.writes = true → w.held.selectors.any x.access.place.covers = false := by
   intro C P Ty _ _ d x h w _ survives free selected writes
   obtain ⟨G, shared⟩ := d.shared
   obtain ⟨pre', u, prior', cut, member', valid, tail, htail, unbound⟩ := id survives
@@ -514,8 +524,8 @@ theorem rowSelectorsApart : RowSelectorsApart := by
   have read : x.access.kind ≠ .read := by
     intro eq
     simp [Access.writes, eq] at writes
-  obtain ⟨pre, e, sa, atEvent⟩ := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).1
-  have facts := ((rowPrefixCorrespondence C P Ty d).2.2.1 x).2 pre e sa atEvent
+  obtain ⟨pre, e, sa, atEvent⟩ := ((rowPrefixCorrespondenceFromInput C P Ty d).2.2.1 x).1
+  have facts := ((rowPrefixCorrespondenceFromInput C P Ty d).2.2.1 x).2 pre e sa atEvent
   have nonread : sa.kind ≠ .read := by
     rw [← (matched_kind facts.2.1).1]
     exact read
@@ -546,7 +556,7 @@ theorem rowSelectorsApart : RowSelectorsApart := by
   have witnesses := boundaries_of (begin_obligations d G) shared.1
   by_cases unwritten : refWrites e = []
   · have hc := carried_of_unwritten atEvent unwritten survives
-    obtain ⟨s, prior, boundary⟩ := (rowPrefixCorrespondence C P Ty d).1 pre ⟨e :: post, events.symm⟩
+    obtain ⟨s, prior, boundary⟩ := (rowPrefixCorrespondenceFromInput C P Ty d).1 pre ⟨e :: post, events.symm⟩
     have atBoundary := witnesses pre s prior boundary
     have le : left.length ≤ (evAccesses d.widths d.context (d.captures pre).input pre.length e).length := by
       rw [inside, List.length_append, List.length_cons]
@@ -581,5 +591,9 @@ theorem rowSelectorsApart : RowSelectorsApart := by
     rcases keyedAt _ _ _ cut h member' valid w0.held hw0.1.1 q hq with entry | dep
     · exact entry_apart d shared.2.2 x writes entry
     · exact untyped_apart (bound_place atEvent facts nonread bound u) dep
+
+theorem rowSelectorsApart : RowSelectorsApart := by
+  intro C P Ty _ _ d
+  exact rowSelectorsApartFromInput C P Ty d.toInput
 
 end Kernel.RowKeySets

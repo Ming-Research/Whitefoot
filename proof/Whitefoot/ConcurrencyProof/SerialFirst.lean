@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialChildren
-import Whitefoot.ConcurrencyProof.SerialApart
+module
+
+public import Whitefoot.ConcurrencyProof.SerialChildren
+public import Whitefoot.ConcurrencyProof.SerialApart
 
 /-!
 # A member's first activation
@@ -10,6 +12,9 @@ the member has not completed, that activation is its bottom frame's
 (`own`), except a self-tail transfer from it, which a member's view excludes
 (`StepsFaithful.firstFrame`), and the last return, which completes the member.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialFirst
 
@@ -216,7 +221,7 @@ end own
 /-- The bottom frame of a member that has not completed is of its first
 activation. -/
 theorem first {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {n : Machine P} (facts : MemberFacts c env J V den T n)
+    {den : Denotes Q} {T : CellDomain} {n : Machine P} (facts : MemberFacts c env J V den T n)
     (unended : n.ended = none) : ∀ t y, n.strand? t = some y → y.member = true → y.completed = false →
       bottom y.frames = some (t, 0) := by
   have steps := SerialJoins.preserves facts unended
@@ -278,7 +283,7 @@ theorem first {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : 
 
 /-- The first activation of a member that has not completed exists. -/
 theorem first_live {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-    {den : Denotes Q} {T : Place → Owned → Prop} {n : Machine P} (facts : MemberFacts c env J V den T n)
+    {den : Denotes Q} {T : CellDomain} {n : Machine P} (facts : MemberFacts c env J V den T n)
     (unended : n.ended = none) {t : StrandId} {y : Strand P} (look : n.strand? t = some y)
     (member : y.member = true) (live : y.completed = false) : (t, 0) ∈ n.store.acts :=
   (StrandOrigins.everyone facts.reached t y look).live _

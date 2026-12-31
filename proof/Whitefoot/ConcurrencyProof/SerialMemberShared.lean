@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialMemberOwed
-import Whitefoot.ConcurrencyProof.SerialLike
-import Whitefoot.ConcurrencyProof.ReplayMatch
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberOwed
+public import Whitefoot.ConcurrencyProof.SerialLike
+public import Whitefoot.ConcurrencyProof.ReplayMatch
 
 /-!
 # What the running member's step leaves shared
@@ -14,6 +16,9 @@ The member's saved destinations name no copy, and its bottom frame has none, at
 every machine of its run (`dests`): so the starter reaches the place the
 member's stands for.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMemberShared
 
@@ -85,7 +90,7 @@ end claims
 
 section solo
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q} {den : Denotes Q}
-  {T : Place → Owned → Prop} {m n start u : Machine P} {b : MemberSite P} {z : StrandId} {k : MemberKey}
+  {T : CellDomain} {m n start u : Machine P} {b : MemberSite P} {z : StrandId} {k : MemberKey}
   {t : Strand P}
 
 /-- A member's record at its launch: one frame, that saves no destination. -/
@@ -146,7 +151,7 @@ end solo
 /-! ## The running member's -/
 
 section running
-variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : Place → Owned → Prop} {L : Nat}
+variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain} {L : Nat}
   {m n : Machine P} {os : List (LevelSite P)} {o : LevelSite P} {x y st t : Strand P} {later : List (Strand P)}
   {k : MemberKey}
 

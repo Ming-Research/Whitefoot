@@ -1,4 +1,6 @@
-import Whitefoot.State
+module
+
+public import Whitefoot.State
 
 /-!
 # The parts of a value that steps of its type lead to
@@ -9,8 +11,13 @@ subscripts have, and finds an element's slot by the words of the layout and the
 length. `TypeLeads` says only that steps of the type lead to a path: an element is
 any slot of the slot sequence, selected by an offset now or not. So a change of
 those words leaves it, and a reference formed to a slot that no offset selects any
-longer still refers to such a part.
+longer still refers to such a part. A reference argument may also name the
+entry of a map. Its physical slot is a step of the map's type even though
+`walkPath` has no subscript for keys.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -21,6 +28,7 @@ inductive TypeStep (σ : StateSetting) (tag : Option Nat) (ty : σ.Ty) : Path �
   | payload (vn f : String) (vs : List String) (i : Nat) (el : σ.Ty) : σ.variants ty = some vs →
       σ.payloadField ty vn f = some (i, el) → tag.isSome = true → indexIn vn vs = tag → TypeStep σ tag ty [i] el
   | slot (k : Nat) (el : σ.Ty) : σ.element ty = some el → TypeStep σ tag ty (σ.toRelSetting.slotPath ty k) el
+  | entry (k : Nat) (el : σ.Ty) : σ.entry ty = some el → TypeStep σ tag ty (σ.toRelSetting.slotPath ty k) el
 
 /-- Steps of the type `ty` lead to the path `q`, which has the type `el`, in a
 value whose parts have the tags `tags`. -/
@@ -28,6 +36,12 @@ inductive TypeLeads (σ : StateSetting) : (Path → Option Nat) → σ.Ty → Pa
   | nil (tags : Path → Option Nat) (ty : σ.Ty) : TypeLeads σ tags ty [] ty
   | cons {tags : Path → Option Nat} {ty : σ.Ty} (t q : Path) (mid el : σ.Ty) : TypeStep σ (tags []) ty t mid →
       TypeLeads σ (fun r => tags (t ++ r)) mid q el → TypeLeads σ tags ty (t ++ q) el
+
+/-- The type of a descriptor word: its values are the unsigned 64-bit integers, and
+steps lead to no part of one. -/
+structure WordType (σ : StateSetting) (ty : σ.Ty) : Prop where
+  whole : ∀ tag p el, ¬ TypeStep σ tag ty p el
+  typed : ∀ v, σ.typed v ty = v.isInt 64 false
 
 /-- The tag of the value at each path of a value. -/
 def tagsIn (a : Owned) : Path → Option Nat := fun p => (a.at? p).bind Owned.tag?

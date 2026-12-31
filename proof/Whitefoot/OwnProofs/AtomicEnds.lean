@@ -1,4 +1,6 @@
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.SourceRowsProof
 
 /-!
 # The rows that complete an atomic statement (#2011)
@@ -7,6 +9,9 @@ A source completes an atomic statement by a row of its own, at the end of the
 statement's block or on a way out of it: the row reads and writes nothing
 (`sourceRow_ends`), so it leaves the object's state as it finds it [SHARE-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace AtomicEnds

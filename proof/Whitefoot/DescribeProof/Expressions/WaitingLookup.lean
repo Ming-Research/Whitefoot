@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.Expressions.ResolutionWalk
-import Whitefoot.DescribeProof.Forms.BeginApart
-import Whitefoot.OwnProofs.ExitSeparate
-import Whitefoot.OwnProofs.RowSelection
-import Whitefoot.DescribeProof.Forms.AtomicPhases
-import Whitefoot.DescribeProof.Forms.Plain
-import Whitefoot.DescribeProof.Forms.Walks
-import Whitefoot.OwnProofs.StrandLocal
+module
+
+public import Whitefoot.DescribeProof.Expressions.ResolutionWalk
+public import Whitefoot.DescribeProof.Forms.BeginApart
+public import Whitefoot.OwnProofs.ExitSeparate
+public import Whitefoot.OwnProofs.RowSelection
+public import Whitefoot.DescribeProof.Forms.AtomicPhases
+public import Whitefoot.DescribeProof.Forms.Plain
+public import Whitefoot.DescribeProof.Forms.Walks
+public import Whitefoot.OwnProofs.StrandLocal
 
 /-!
 # The handle reads of a successful begin (#2225)
@@ -14,6 +16,9 @@ The header names one object or several. Its row reads the handles in
 turn, then writes the bindings. Recover each handle's walk with the
 instructions before it, and the writes after all of them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 
@@ -257,7 +262,7 @@ theorem resolution_done {D Ty : Type} [Code D SourcePt] [DecidableEq Ty]
   have begun : ∀ b ∈ binders, b ∈ (Ev.atomicBegin n p guard).begun := by
     intro b hb
     obtain ⟨x, eq⟩ := SelectionKept.access_of d.toRowRun (made b hb)
-    obtain ⟨⟨y, hy, dest, _⟩, _⟩ := RowShares.begin_write d.toRowContext only x
+    obtain ⟨⟨y, hy, dest, _⟩, _⟩ := RowShares.begin_write d.toRowContext.toInput only x
       (by rw [eq]; exact fun h => by cases h)
     rw [eq] at dest
     rw [show b = y from (Root.binding.inj (congrArg Place.root dest)).2]
