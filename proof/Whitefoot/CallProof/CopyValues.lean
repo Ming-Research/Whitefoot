@@ -46,7 +46,7 @@ theorem copy_reserved (i : Nat) : (copyName i).startsWith copyPrefix = true := b
   rw [copyName, String.startsWith_string_iff, String.toList_append]
   exact ⟨_, rfl⟩
 
-theorem apart : Apart Copied := by
+theorem apart : StepValues.Apart Copied := by
   rintro act n _ plain ⟨b, i, _, eq⟩
   have reserved := copy_reserved i
   rw [← (Root.binding.inj eq).2, plain] at reserved
@@ -54,7 +54,7 @@ theorem apart : Apart Copied := by
 
 /-- The start stores references only in its own activation, which is no
 member's. -/
-theorem start : Good Copied (Machine.start c : Machine P) := by
+theorem start : StepValues.Good Copied (Machine.start c : Machine P) := by
   intro R h copy found
   refine Classical.byContradiction fun ne => ?_
   obtain ⟨p, hp⟩ := List.exists_mem_of_ne_nil _ ne
@@ -64,9 +64,9 @@ theorem start : Good Copied (Machine.start c : Machine P) := by
 
 /-- At every machine an execution passes through no copy holds a reference. -/
 theorem free {z : Machine P} (names : CopiesUnnamedIn c env z) (stays : RowsStayLocalIn c env z)
-    (rows : RowsSpareCopies c env z) (passed : PassesThrough c env z m) : Good Copied m := by
+    (rows : RowsSpareCopies c env z) (passed : PassesThrough c env z m) : StepValues.Good Copied m := by
   refine reaches_invariant (c := c) (env := env) (m₀ := Machine.start c)
-    (fun m : Machine P => Reaches c env m z → Good Copied m) (fun _ => start) ?_ passed.1 passed.2
+    (fun m : Machine P => Reaches c env m z → StepValues.Good Copied m) (fun _ => start) ?_ passed.1 passed.2
   intro m n src here hm step rest
   have path : Reaches c env m z := .step _ _ _ src step rest
   have hm := hm path
@@ -81,7 +81,7 @@ theorem free {z : Machine P} (names : CopiesUnnamedIn c env z) (stays : RowsStay
     simp only [stepAt] at step
     split at step
     · rename_i may
-      refine produced (fun st k dest writes next hs mode => ?_) step hm
+      refine StepValues.produced (fun st k dest writes next hs mode => ?_) step hm
       have id : st.id = s := by simpa using List.find?_some hs
       subst id
       refine stays.2.1 m n st k dest writes next here ?_ rest hs mode
@@ -94,7 +94,7 @@ theorem free {z : Machine P} (names : CopiesUnnamedIn c env z) (stays : RowsStay
     have given : ∀ (st : Strand P) (f : Frame P) (callers : List (Frame P)) (s' : Store) (evs : List RowEvent)
         (ctl : Control P), m.strand? s = some st → st.mode = .run → st.pending = [] →
         st.frames = f :: callers → execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok s' evs ctl →
-        Apart Copied ∧ ctl.receivesValue env m f.origin = true ∧ ctl.outsideCopies = true ∧ Free Copied s' := by
+        StepValues.Apart Copied ∧ ctl.receivesValue env m f.origin = true ∧ ctl.outsideCopies = true ∧ StepValues.Free Copied s' := by
       intro st f callers s' evs ctl look mode owes frames row
       have id : st.id = s := Lineage.foundId look
       subst id
@@ -104,14 +104,14 @@ theorem free {z : Machine P} (names : CopiesUnnamedIn c env z) (stays : RowsStay
       refine ⟨apart, received, Ordinary.checkedControl
         (names m st.id taken st f callers s' evs ctl look mode owes frames row), fun R h copy found => ?_⟩
       refine Classical.byContradiction fun ne => ?_
-      rcases (row_recorded valid row).2 R h found ne with old | ⟨ts, b, bound, _⟩
+      rcases (StepValues.row_recorded valid row).2 R h found ne with old | ⟨ts, b, bound, _⟩
       · exact ne (hm R h copy old)
       · exact rows m st f callers s' evs ctl taken mem mode owes frames row R ts b bound copy
     obtain ⟨n', e, next⟩ := stepBy_next step
     simp only [stepBy, next] at step
     split at step
     · cases step
-      have good : Good Copied n' := own given refs.plain refs.result refs.host next hm
+      have good : StepValues.Good Copied n' := StepValues.own given refs.plain refs.result refs.host next hm
       exact good
     · cases step
 
