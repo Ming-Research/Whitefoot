@@ -88,18 +88,19 @@ theorem eventWrites_iff {prog : OwnProgram Ty} {c : Ctx Ty} {st : AState Ty} {e 
     {ws : List (WriteAccess × Loc Ty)} (read : eventWrites prog c st e = some ws)
     (access : WriteAccess) (loc : Loc Ty) :
     (access, loc) ∈ ws ↔ ∃ g ∈ writeGroups prog c st e, g.1 = access ∧ loc ∈ g.2 := by
-  unfold eventWrites at read
-  dsimp only at read
-  split at read
-  · cases read
-    constructor
-    · intro mem
-      obtain ⟨g, hg, inside⟩ := List.mem_flatMap.mp mem
-      obtain ⟨l, hl, eq⟩ := List.mem_map.mp inside
-      exact ⟨g, hg, (Prod.mk.inj eq).1, (Prod.mk.inj eq).2 ▸ hl⟩
-    · rintro ⟨g, hg, rfl, hl⟩
-      exact List.mem_flatMap.mpr ⟨g, hg, List.mem_map.mpr ⟨loc, hl, rfl⟩⟩
-  · cases read
+  have all : ws = (writeGroups prog c st e).flatMap fun g => g.2.map (g.1, ·) := by
+    unfold eventWrites at read
+    dsimp only at read
+    repeat' split at read
+    all_goals first | exact (Option.some.inj read).symm | cases read
+  subst ws
+  constructor
+  · intro mem
+    obtain ⟨g, hg, inside⟩ := List.mem_flatMap.mp mem
+    obtain ⟨l, hl, eq⟩ := List.mem_map.mp inside
+    exact ⟨g, hg, (Prod.mk.inj eq).1, (Prod.mk.inj eq).2 ▸ hl⟩
+  · rintro ⟨g, hg, rfl, hl⟩
+    exact List.mem_flatMap.mpr ⟨g, hg, List.mem_map.mpr ⟨loc, hl, rfl⟩⟩
 
 /-- Follow the event states of `programEvsAll`. Require a state at every
 node in the body, including nodes the execution being studied never visits. -/

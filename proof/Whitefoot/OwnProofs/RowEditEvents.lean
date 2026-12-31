@@ -219,7 +219,7 @@ theorem useLeaf_steps (c : Ctx Ty) (a : AState Ty) (l : Leaf Ty) (clean : (useLe
       | move =>
         cases h1 : consumeRejection c p with
         | some r =>
-          have e : useLeaf c a (.use p .move) = (a, [r]) := by simp [useLeaf, hr, h1]
+          have e : useLeaf c a (.use p .move) = (a, [refusedMove c a p r]) := by simp [useLeaf, hr, h1]
           rw [e] at clean
           simp at clean
         | none =>
