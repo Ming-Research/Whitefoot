@@ -85,6 +85,7 @@ theorem named (xs : List (ActId × MemberAt)) {r : Root} (at_ : fixed r = true) 
     rw [same]
     exact ih
 
+omit [DecidableEq T] in
 /-- An interval with no element stores nowhere, whatever its base. -/
 theorem emptyRange {st : Store} {b : RunBase} (sel : concretize tc val st act l.known = some (.elems b [])) (q : Place) :
     l.stored tc val st act q = false := by
@@ -103,8 +104,15 @@ theorem refused {P : Type} {r : StrandReach} {row : Row P} {acc : List RowEvent}
     (store : Store) (evs : List RowEvent) (ctl : Control P) : execRow r row now acc ≠ .ok store evs ctl := by
   have no : ∀ holding, a.defined now holding = false := by
     intro holding
-    unfold Access.defined Access.admitted
-    cases root : a.place.root <;> rw [root] at at_ <;> first | cases at_ | simp [writes]
+    have reads : (a.kind == .read) = false := beq_eq_false_iff_ne.mpr writes
+    have bars : a.admitted holding = false := by
+      unfold Access.admitted
+      cases root : a.place.root with
+      | constant _ => exact reads
+      | frozen _ => exact reads
+      | _ => rw [root] at at_; cases at_
+    unfold Access.defined
+    rw [bars, Bool.and_false]
   cases row <;> simp only [Row.attempt, Attempt.access.injEq, reduceCtorEq] at next
   all_goals obtain ⟨rfl, _⟩ := next
   · exact absurd rfl writes
