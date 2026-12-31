@@ -16,16 +16,16 @@ variable {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMember}
 from the code's own derivation, including its earlier products. -/
 theorem checkedRow {name r : String} {args : List String} {ty : (siteStateSetting src).Ty}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
-    (edge : (p, some st, before ++ .row name r args ty :: after) ∈ c.transfers (siteDerivationFor src c)) :
-    judgeRowAct (siteStateParams src prm) ObligationProblem.derives (st.applyAll before) r args = [] :=
+    (edge : (p, some st, before ++ .row name r args ty :: after) ∈ siteEdges c (siteStatesOf c (siteDerivationFor src c))) :
+    judgeRowAct (siteStateParams src prm) rowDerives (siteActs st before) r args = [] :=
   SoloMember.rowAt ok here edge
 
 /-- The prefix evaluating the actual arguments belongs to this call. -/
 theorem checkedCall {info : CallInfo (siteStateSetting src)}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
     (call : (p, before, info) ∈ c.owedCalls)
-    (lookup : (statesOf c (siteDerivationFor src c)).lookup p = some st) :
-    callRejection ObligationProblem.derives (some st) before info = none :=
+    (lookup : (siteStatesOf c (siteDerivationFor src c)).lookup p = some st) :
+    callRejection rowDerives (some (siteActs st before)) [] info = none :=
   SoloMember.callAt ok here call lookup
 
 theorem totalNode {ctx : MemberCtx} {pos : SPos} {n : Tree}
@@ -59,11 +59,11 @@ theorem productInputs (z : Int) :
 
 theorem checkedIndex {a : Act (siteStateSetting src)} {base : PathBase} {x : String} {tl : SPath}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
-    (edge : (p, some st, before ++ a :: after) ∈ c.transfers (siteDerivationFor src c))
+    (edge : (p, some st, before ++ a :: after) ∈ siteEdges c (siteStatesOf c (siteDerivationFor src c)))
     (place : a.place? = some ⟨base, .index x :: tl⟩) :
-    ∃ r, (st.applyAll (evaluating ((⟨base, .index x :: tl⟩ : ActPath).namesTo 1) before)).lengthAt
+    ∃ r, (siteActs st (evaluating ((⟨base, .index x :: tl⟩ : ActPath).namesTo 1) before)).lengthAt
         ⟨base, []⟩ = some r ∧
-      askRel ObligationProblem.derives (r.1.bindOperand "the offset" "the offset's version" x).1
+      askRel rowDerives (r.1.bindOperand "the offset" "the offset's version" x).1
         (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" x).2 r.2) = [] :=
   SoloMember.indexAt (front := []) (base := base) (i := x) (tl := tl) ok here edge place
 
@@ -71,17 +71,17 @@ theorem checkedSlice {x len ref lo hi : String} {mode : RangeMode}
     {ty : (siteStateSetting src).Ty} {extent : Term}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
     (edge : (p, some st, before ++ .slice x len ref mode lo hi ty extent :: after) ∈
-      c.transfers (siteDerivationFor src c)) :
-    judgeRange ObligationProblem.derives (st.applyAll before) "" [] (.interval mode lo hi (some ref)) = [] :=
+      siteEdges c (siteStatesOf c (siteDerivationFor src c))) :
+    judgeRange rowDerives (siteActs st before) "" [] (.interval mode lo hi (some ref)) = [] :=
   SoloMember.sliceAt ok here edge
 
 /-- The interval proof must start with the value at the canonical node. -/
 theorem inferredInterval {σ : StateSetting} {s : State σ} {a : ArrivalAt σ} {v : SValuation}
     (laws : StateLaws σ) (wf : s.WellFormed = true) (cover : CoversUnder σ s a v) (fold : StoresFold a)
-    {x : String} {t : IntTy} {z : Int} {I : Itv} (value : s.isVal (s.canon x) = true)
+    {x : String} {t : IntTy} {z : Int} {I : Itv}
     (held : OperandHolds σ s v x (.owned (t.val z))) (typed : t.mem z = true)
     (read : basisInterval s x t = some I) : I.mem z = true :=
-  basisInterval_mem laws wf cover fold value held typed read
+  basisInterval_mem laws wf cover fold held typed read
 
 theorem selectedProduct {r : String} {args : List String} {raw : Occurrence}
     {a : ArrivalAt (siteStateSetting src)} {v : SValuation} {t : IntTy} {x y : Int}
@@ -90,13 +90,13 @@ theorem selectedProduct {r : String} {args : List String} {raw : Occurrence}
     (read : readOccurrence MT.ownedTy? st r args = some raw) (mul : raw.op = .mul)
     (reading : (siteStateParams src prm).rowReading st r args =
       some (.occurrence (Inventory.of []) [] (withIntervals st args raw)))
-    (nodes : ∀ u ∈ args, st.isVal (st.canon u) = true)
+    (valid : SoloMember.Instances (st.bindOperands args).1)
     (len : args.length = [t.val x, t.val y].length)
     (held : ∀ u w, (u, w) ∈ args.zip [t.val x, t.val y] → OperandHolds _ st v u (.owned w))
     (hx : t.mem x = true) (hy : t.mem y = true)
-    (judged : judgeRowAct (siteStateParams src prm) ObligationProblem.derives st r args = []) :
+    (judged : judgeRowAct (siteStateParams src prm) rowDerives st r args = []) :
     Op.apply .mul raw.targs [t.val x, t.val y] = some (t.val (x * y)) := by
-  have safe := siteOccurrence_domain laws queries wf cover fold read reading nodes len held judged
+  have safe := SoloMember.siteOccurrence_domain laws queries wf cover fold read reading valid len held judged
   rw [mul, Op.domainAt_single rows_mul] at safe
   have prod : t.mem (x * y) = true := by
     cases h : t.mem (x * y) with
@@ -118,34 +118,34 @@ theorem runIndex {a : ArrivalAt (siteStateSetting src)} {v : SValuation} {base :
     (wf : st.WellFormed = true) (cover : CoversUnder _ st a v) (fold : StoresFold a)
     (starts : st.startsInRun base = true) (elements : runElements st (evalAll _ v st) base = some es)
     (offset : OperandHolds _ st v i (.owned (.int 64 false z))) (len : st.lengthAt ⟨base, []⟩ = some r)
-    (ask : askRel ObligationProblem.derives (r.1.bindOperand "the offset" "the offset's version" i).1
+    (valid : SoloMember.Instances (r.1.bindOperand "the offset" "the offset's version" i).1)
+    (ask : askRel rowDerives (r.1.bindOperand "the offset" "the offset's version" i).1
       (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = []) :
     z < es.length :=
-  SoloMember.runBound laws lengths wf cover fold starts elements offset len ask
+  SoloMember.runBound laws lengths wf cover fold starts elements offset len valid ask
 
-/-- Membership at the chosen index ties the verdict to this source context. -/
-theorem selectedMember {ctx : MemberCtx} {table : List (Member SitePlace × Bool)}
-    {loops : List CertifiedAt} {i : Nat}
-    (atIndex : table[i]? = some (ctx.view, ctx.proved))
-    (proved : (judgesOf ctx.prm ctx.src table loops).obligations ctx.view = .proved) :
+/-- Use the actual table and the matching judges of the same code. -/
+theorem selectedMember {ctx : MemberCtx} {code : SiteCode} {i : Nat}
+    (atIndex : (MemberEntry.table code)[i]? = some (ctx.view, ctx.proved))
+    (proved : code.judges.obligations ctx.view = .proved) :
     (SiteTypes.read ctx.src).ready ctx.f.name = true ∧
       ((SiteTypes.read ctx.src).signatures.isEmpty = true ∧ ctx.owesNothing = true ∨
        ctx.member.owesNothing ctx.prm ctx.src ctx.f
          (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) = true) :=
-  MemberCtx.branches atIndex proved
+  MemberEntry.listedProved atIndex proved
 
 /-- The phase and the action are both part of the transfer premise. -/
 theorem wrongPhase {a : Act (siteStateSetting src)}
-    (only : c.transfers (siteDerivationFor src c) = [(p, some st, [a])]) :
-    ({ p with phase := p.phase + 1 }, some st, [a]) ∉ c.transfers (siteDerivationFor src c) := by
+    (only : siteEdges c (siteStatesOf c (siteDerivationFor src c)) = [(p, some st, [a])]) :
+    ({ p with phase := p.phase + 1 }, some st, [a]) ∉ siteEdges c (siteStatesOf c (siteDerivationFor src c)) := by
   rw [only]
   intro h
   have e := congrArg (fun x => x.1.phase) (List.mem_singleton.mp h)
   exact Nat.succ_ne_self _ e
 
 theorem missingAct {a : Act (siteStateSetting src)}
-    (only : c.transfers (siteDerivationFor src c) = [(p, some st, [])]) :
-    (p, some st, before ++ a :: after) ∉ c.transfers (siteDerivationFor src c) := by
+    (only : siteEdges c (siteStatesOf c (siteDerivationFor src c)) = [(p, some st, [])]) :
+    (p, some st, before ++ a :: after) ∉ siteEdges c (siteStatesOf c (siteDerivationFor src c)) := by
   rw [only]
   intro h
   have e := congrArg (fun x => x.2.2) (List.mem_singleton.mp h)
@@ -176,15 +176,17 @@ theorem totalSum :
   exact (selectedValue (row := rowAddWrap) (rt := .int 8 false)
     (d := ((IntTy.u8, 255, 1) : IntTy × Int × Int)) rfl typed rfl rfl safe).1
 
-theorem directSlot {σ : StateSetting} (laws : StateLaws σ) {s : State σ}
-    {fr : RelFrame σ.toRelSetting} {v : SValuation} {offset measure : Term}
-    {ty lenTy : σ.Ty} {z : Int} {n : Nat}
-    (model : FrameDescribed σ s fr v)
-    (index : TermHolds σ fr offset (.int 64 false z) ty)
-    (extent : TermHolds σ fr measure (.int 64 false n) lenTy)
-    (ask : askRel ObligationProblem.derives s (.cmp .lt offset measure) = []) :
-    z < n := by
-  simpa [Cmp.eval] using SoloMember.measuredBound laws model index extent ask
+theorem directSlot {σ : StateSetting} (laws : StateLaws σ) {view : State σ}
+    {base len : Term} {ty : σ.Ty} {z n : Int} {obj : Owned} {i : String}
+    (input : SoloMember.MeasuredInput view base ty obj i z)
+    (measure : σ.measure ty "len" obj = some n)
+    (kind : fixedLen σ ty base = some len ∨ len = .measure base "len")
+    (valid : SoloMember.Instances (view.bindOperand "the offset" "the offset's version" i).1)
+    (ask : askRel rowDerives (view.bindOperand "the offset" "the offset's version" i).1
+      (.cmp .lt (view.bindOperand "the offset" "the offset's version" i).2 len) = []) : z < n := by
+  have h := SoloMember.measuredBound laws (op := .lt) (x := "the offset") (ver := "the offset's version")
+    input measure (madeName_of (by decide)) (madeName_of (by decide)) (kind.imp_left fun e => ⟨rfl,e⟩) valid ask
+  simpa [Cmp.eval] using h
 
 /-- A declaration with no written requirement can still have ensures.
 The signature is used to check carried requirements independently. -/
@@ -216,21 +218,26 @@ theorem sliceEndpoints {x len ref lo hi : String} {mode : RangeMode}
     {ty : (siteStateSetting src).Ty} {extent : Term}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
     (edge : (p, some st, before ++ .slice x len ref mode lo hi ty extent :: after) ∈
-      c.transfers (siteDerivationFor src c))
+      siteEdges c (siteStatesOf c (siteDerivationFor src c)))
     (laws : StateLaws (siteStateSetting src))
     (lengths : ∀ (n : Nat) (k : Int) (t : (siteStateSetting src).Ty),
       (siteStateSetting src).typed (.int 64 false k) t = true → (n : Int) ≤ k →
         typedHeld (siteStateSetting src) (.owned (.int 64 false n)) ((siteStateSetting src).int 64 false) = true)
     {a : ArrivalAt (siteStateSetting src)} {v : SValuation} {l h : Int} {es : List Place}
-    (wf : (st.applyAll before).WellFormed = true) (cover : CoversUnder _ (st.applyAll before) a v)
+    (wf : (siteActs st before).WellFormed = true) (cover : CoversUnder _ (siteActs st before) a v)
     (fold : StoresFold a)
-    (lower : OperandHolds _ (st.applyAll before) v lo (.owned (.int 64 false l)))
-    (upper : OperandHolds _ (st.applyAll before) v hi (.owned (.int 64 false h)))
-    (starts : (st.applyAll before).startsInRun (.through ref) = true)
-    (elements : runElements (st.applyAll before) (evalAll _ v (st.applyAll before)) (.through ref) = some es) :
+    (lower : OperandHolds _ (siteActs st before) v lo (.owned (.int 64 false l)))
+    (upper : OperandHolds _ (siteActs st before) v hi (.owned (.int 64 false h)))
+    (ends : SoloMember.Instances ((((siteActs st before).bindOperand "the lower endpoint" "the lower endpoint's version" lo).1.bindOperand
+      "the upper endpoint" "the upper endpoint's version" hi).1))
+    (valid : ∀ r, (siteActs st before).lengthAt ⟨.through ref, []⟩ = some r →
+      SoloMember.Instances (r.1.bindOperand "the upper endpoint" "the upper endpoint's version" hi).1)
+    (starts : (siteActs st before).startsInRun (.through ref) = true)
+    (elements : runElements (siteActs st before) (evalAll _ v (siteActs st before)) (.through ref) = some es) :
     l ≤ h ∧ h ≤ es.length := by
-  obtain ⟨order, bound⟩ := DescribeProof.range_judged laws (ObligationProblem.derives_sound laws)
-    lengths wf cover fold (checkedSlice ok here edge) lower upper
+  obtain ⟨_, sound, judged⟩ := SoloMember.sliceJudged laws ends valid (checkedSlice ok here edge)
+  obtain ⟨order, bound⟩ := DescribeProof.range_judged laws sound
+    lengths wf cover fold judged lower upper
   exact ⟨order, bound ref es rfl starts elements⟩
 
 /-- The obligation can observe a parameter that the effect row omits.
@@ -238,19 +245,20 @@ The logical argument frame must still supply its selected source. -/
 theorem contractObservation {info : CallInfo (siteStateSetting src)}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
     (call : (p, before, info) ∈ c.owedCalls)
-    (lookup : (statesOf c (siteDerivationFor src c)).lookup p = some st)
+    (lookup : (siteStatesOf c (siteDerivationFor src c)).lookup p = some st)
     (laws : StateLaws (siteStateSetting src)) {a : ArrivalAt (siteStateSetting src)} {v : SValuation}
-    (wf : (st.applyAll before).WellFormed = true) (cover : CoversUnder _ (st.applyAll before) a v)
+    (wf : (siteActs st before).WellFormed = true) (cover : CoversUnder _ (siteActs st before) a v)
+    (valid : SoloMember.Instances (callArgView (siteActs st before) info).1)
     (fold : StoresFold a) (passed : ∀ x ∈ info.contract.params, ∀ y, info.passed x = some y →
-      ∃ h, OperandHolds _ (st.applyAll before) v y h) (root : String → Root) :
-    let s := st.applyAll before
+      ∃ h, OperandHolds _ (siteActs st before) v y h) (root : String → Root) :
+    let s := siteActs st before
     let (view, args) := callArgView s info
     ∃ bs, OperandView s view bs ∧ ∀ o ∈ info.owed args,
       let fr := viewFrame (siteStateSetting src) s view v a root bs
       frameReads (siteStateSetting src) fr o.rootReads = true →
       FrameSources _ view (viewValuation s view v) fr o.readUses →
       ObligationHolds (siteStateSetting src).toRelSetting fr o := by
-  obtain ⟨bs, view, _, obligations⟩ := SoloMember.requirements ok here call lookup laws wf cover fold passed root
+  obtain ⟨bs, view, _, obligations⟩ := SoloMember.requirements ok here call lookup laws valid wf cover fold passed root
   refine ⟨bs, view, ?_⟩
   intro o ho fr reads sources
   exact obligations o ho (List.all_eq_true.mp reads) (fun u hu => (sources.2 u hu).1)
@@ -258,7 +266,7 @@ theorem contractObservation {info : CallInfo (siteStateSetting src)}
 
 end Probe.MemberJudgments
 
-#print axioms Kernel.MemberCtx.branches
+#print axioms Kernel.MemberEntry.listedProved
 #print axioms Kernel.MemberCtx.noRequirements
 #print axioms Kernel.MemberCtx.totalDomain
 #print axioms Kernel.SoloMember.rowAt
@@ -268,5 +276,5 @@ end Probe.MemberJudgments
 #print axioms Kernel.SoloMember.runBound
 #print axioms Kernel.SoloMember.measuredBound
 #print axioms Kernel.SoloMember.requirements
-#print axioms Kernel.siteOccurrence_domain
+#print axioms Kernel.SoloMember.siteOccurrence_domain
 #print axioms Kernel.selectedValue

@@ -1,6 +1,11 @@
 module
 
-public import Whitefoot.SiteJudges
+import all Init.Data.String.Defs
+public import Whitefoot.SafetyProof.FirstJudgments
+public import Whitefoot.SafetyProof.LaunchValues
+public import Whitefoot.LaunchSteps
+public import Whitefoot.OpStatements
+public import Whitefoot.DescribeProof.Formed.Order
 public import Whitefoot.DescribeProof.Operations
 public import Whitefoot.ObligationProblem.DerivesProof
 
@@ -18,28 +23,6 @@ namespace Kernel
 namespace MemberCtx
 
 variable {ctx : MemberCtx} {pos : SPos} {n : Tree}
-
-/-- Membership at the chosen index ties the verdict to this source context. -/
-theorem branches {ctx : MemberCtx} {table : List (Member SitePlace × Bool)}
-    {loops : List CertifiedAt} {i : Nat}
-    (atIndex : table[i]? = some (ctx.view, ctx.proved))
-    (proved : (judgesOf ctx.prm ctx.src table loops).obligations ctx.view = .proved) :
-    (SiteTypes.read ctx.src).ready ctx.f.name = true ∧
-      ((SiteTypes.read ctx.src).signatures.isEmpty = true ∧ ctx.owesNothing = true ∨
-       ctx.member.owesNothing ctx.prm ctx.src ctx.f
-         (soloCode ctx.prm ctx.src ctx.f (ctx.outer ++ [ctx.member])) = true) := by
-  have yes : ctx.proved = true := by
-    cases e : ctx.proved with
-    | true => rfl
-    | false =>
-      have bad : ((table.filter fun x => !x.2).map (·.1)).contains ctx.view = true :=
-        List.contains_iff_mem.mpr (List.mem_map.mpr ⟨_, List.mem_filter.mpr
-          ⟨List.mem_of_getElem? atIndex, by simp [e]⟩, rfl⟩)
-      change (if ((table.filter fun x => !x.2).map (·.1)).contains ctx.view then
-        Derived.unproved else .proved) = .proved at proved
-      rw [ite_eq_left bad] at proved
-      cases proved
-  simpa only [MemberCtx.proved, Bool.and_eq_true, Bool.or_eq_true] using yes
 
 theorem noSuffix (ok : ctx.owesNothing = true) (node : (pos, n) ∈ ctx.nodes) :
     n.prod ≠ "psuffix" := by
@@ -130,104 +113,107 @@ variable {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMember}
   {c : SrcCode (siteStateSetting src)} {p : SPt} {st : State (siteStateSetting src)}
   {before after : List (Act (siteStateSetting src))}
 
-private theorem noFault (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
-    {fault : SiteFault} (bad : (⟨p, fault⟩ : SiteRejection) ∈
-      rowRejections (siteStateParams src prm) c (siteDerivationFor src c) ++
-      subscriptRejections c (siteDerivationFor src c) ++ rangeRejections c (siteDerivationFor src c)) : False := by
-  have empty : m.unproved prm src f c = [] := List.isEmpty_iff.mp ok
-  unfold unproved at empty
-  simp only [List.append_eq_nil_iff, List.map_eq_nil_iff] at empty
-  apply List.eq_nil_iff_forall_not_mem.mp empty.1.2 p
-  exact List.mem_filter.mpr ⟨List.mem_map.mpr ⟨_, bad, rfl⟩, here⟩
+private theorem trim {α : Type} (want : α → Bool) (pre post : List α) {x : α} (yes : want x = true) :
+    ∃ rest, ((pre ++ x :: post).reverse.dropWhile (fun a => !want a)).reverse = pre ++ x :: rest := by
+  suffices ∀ ys : List α, ∃ rest,
+      ((ys ++ x :: pre.reverse).dropWhile (fun a => !want a)).reverse = pre ++ x :: rest by
+    simpa only [List.reverse_append, List.reverse_cons, List.append_assoc, List.singleton_append] using
+      this post.reverse
+  intro ys
+  induction ys with
+  | nil => exact ⟨[], by simp [yes]⟩
+  | cons y ys ih =>
+    cases h : want y with
+    | false => simpa [h] using ih
+    | true => exact ⟨ys.reverse ++ [y], by simp [h, List.append_assoc]⟩
 
-private theorem noAct {σ : StateSetting} {code : SrcCode σ} {d : State σ → Obligation → Bool}
-    {owes : Act σ → Bool} {judge : State σ → Act σ → List SiteFault}
-    {s : State σ} {pre post : List (Act σ)} {a : Act σ}
-    (edge : (p, some s, pre ++ a :: post) ∈ code.transfers d) (ow : owes a = true)
-    (clean : ∀ fault, (⟨p, fault⟩ : SiteRejection) ∉ actRejections code d owes judge) :
-    judge (s.applyAll pre) a = [] := by
-  apply List.eq_nil_iff_forall_not_mem.mpr
-  intro fault hf
-  apply clean fault
-  refine List.mem_flatMap.mpr ⟨_, edge, ?_⟩
-  refine List.mem_flatMap.mpr ⟨_, DescribeProof.walkActs_mem pre s, ?_⟩
-  simp only [ow, ↓reduceIte]
-  exact List.mem_map.mpr ⟨_, hf, rfl⟩
+private theorem inputAt {a : Act (siteStateSetting src)}
+    {want : Act (siteStateSetting src) → Bool} (yes : want a = true) :
+    ((siteActs st before, a), before.length) ∈
+      (siteInputsFor st (before ++ a :: after) want).zipIdx := by
+  unfold siteInputsFor
+  obtain ⟨rest, eq⟩ := trim want before after yes
+  rw [eq, List.mem_zipIdx_iff_getElem?]
+  induction before generalizing st with
+  | nil => cases rest <;> rfl
+  | cons b bs ih =>
+    cases bs with
+    | nil => exact ih (siteAct st b)
+    | cons d ds => exact ih (siteAct st b)
 
 theorem rowAt {name r : String} {args : List String} {ty : (siteStateSetting src).Ty}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
-    (edge : (p, some st, before ++ .row name r args ty :: after) ∈ c.transfers (siteDerivationFor src c)) :
-    judgeRowAct (siteStateParams src prm) ObligationProblem.derives (st.applyAll before) r args = [] := by
-  have clean : ∀ fault, (⟨p, fault⟩ : SiteRejection) ∉
-      rowRejections (siteStateParams src prm) c (siteDerivationFor src c) :=
-    fun _ h => noFault ok here (List.mem_append_left _ (List.mem_append_left _ h))
-  unfold rowRejections at clean
-  exact noAct edge rfl clean
+    (edge : (p, some st, before ++ .row name r args ty :: after) ∈ siteEdges c (siteStatesOf c (siteDerivationFor src c))) :
+    judgeRowAct (siteStateParams src prm) rowDerives (siteActs st before) r args = [] := by
+  have h := MemberEntry.cleanRow ok here edge (here := siteActs st before) (r := r) (args := args)
+    ⟨name, ty, before.length, inputAt rfl⟩
+  unfold judgeRowAct at h ⊢
+  exact h
 
 theorem indexAt {act : Act (siteStateSetting src)}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
-    (edge : (p, some st, before ++ act :: after) ∈ c.transfers (siteDerivationFor src c))
+    (edge : (p, some st, before ++ act :: after) ∈ siteEdges c (siteStatesOf c (siteDerivationFor src c)))
     {base : PathBase} {i : String} {front tl : SPath} (place : act.place? = some ⟨base, front ++ .index i :: tl⟩) :
-    ∃ r, (st.applyAll (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) before)).lengthAt
+    ∃ r, (siteActs st (evaluating ((⟨base, front ++ .index i :: tl⟩ : ActPath).namesTo (front.length + 1)) before)).lengthAt
         ⟨base, front⟩ = some r ∧
-      askRel ObligationProblem.derives (r.1.bindOperand "the offset" "the offset's version" i).1
+      askRel rowDerives (r.1.bindOperand "the offset" "the offset's version" i).1
         (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = [] := by
-  apply DescribeProof.index_judged (front := front) (tl := tl)
-  have atAct : (act, before.length) ∈ (before ++ act :: after).zipIdx := by
-    rw [List.mem_zipIdx_iff_getElem?]
-    simp
-  have h : judgeSubscripts (siteDerivationFor src c) st before ⟨base, front ++ .index i :: tl⟩ = [] := by
-    apply List.eq_nil_iff_forall_not_mem.mpr
-    intro fault hf
-    apply noFault ok here (fault := fault)
-    apply List.mem_append_left
-    apply List.mem_append_right
-    refine List.mem_flatMap.mpr ⟨_, edge, ?_⟩
-    refine List.mem_flatMap.mpr ⟨_, atAct, ?_⟩
-    dsimp only
-    rw [place, List.take_left]
-    exact List.mem_map.mpr ⟨_, List.mem_flatMap.mpr ⟨_, List.mem_cons_self, hf⟩, rfl⟩
-  exact h
+  have clean := MemberEntry.cleanEdge ok here edge
+  unfold siteFaults at clean
+  have sub : (⟨base, front ++ .index i :: tl⟩ : ActPath).path.subscripts ≠ [] := by
+    simp [SPath.subscripts, List.filterMap_append]
+  have h := List.flatMap_eq_nil_iff.mp clean _ (inputAt (before := before) (a := act) (by
+    simp [place, sub]))
+  have left := (List.append_eq_nil_iff.mp h).1
+  dsimp only at left
+  rw [place, List.take_left] at left
+  have j : judgeSubscriptsWith (siteDerivationFor src c) siteActs st before
+      ⟨base, front ++ .index i :: tl⟩ = [] := by
+    simpa only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil] using left
+  obtain ⟨r, len, ask⟩ := DescribeProof.index_judged (front := front) (tl := tl) j
+  exact ⟨r, len, ask⟩
 
 theorem sliceAt {x len ref lo hi : String} {mode : RangeMode}
     {ty : (siteStateSetting src).Ty} {extent : Term}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
     (edge : (p, some st, before ++ .slice x len ref mode lo hi ty extent :: after) ∈
-      c.transfers (siteDerivationFor src c)) :
-    judgeRange ObligationProblem.derives (st.applyAll before) "" [] (.interval mode lo hi (some ref)) = [] := by
-  have clean : ∀ fault, (⟨p, fault⟩ : SiteRejection) ∉ rangeRejections c (siteDerivationFor src c) :=
-    fun _ h => noFault ok here (List.mem_append_right _ h)
-  unfold rangeRejections at clean
-  exact noAct edge rfl clean
+      siteEdges c (siteStatesOf c (siteDerivationFor src c))) :
+    judgeRange rowDerives (siteActs st before) "" [] (.interval mode lo hi (some ref)) = [] := by
+  have clean := MemberEntry.cleanEdge ok here edge
+  unfold siteFaults at clean
+  have h := List.flatMap_eq_nil_iff.mp clean _
+    (inputAt (before := before) (a := .slice x len ref mode lo hi ty extent) rfl)
+  exact (List.append_eq_nil_iff.mp h).2
 
 theorem rangeAt {x len root : String} {path : SPath} {selector : Capture}
     {ty : (siteStateSetting src).Ty} {extent : Term}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
     (edge : (p, some st, before ++ .formRange x len root path ty selector extent :: after) ∈
-      c.transfers (siteDerivationFor src c)) :
-    judgeRange ObligationProblem.derives (st.applyAll before) root path selector = [] := by
-  have clean : ∀ fault, (⟨p, fault⟩ : SiteRejection) ∉ rangeRejections c (siteDerivationFor src c) :=
-    fun _ h => noFault ok here (List.mem_append_right _ h)
-  unfold rangeRejections at clean
-  exact noAct edge rfl clean
+      siteEdges c (siteStatesOf c (siteDerivationFor src c))) :
+    judgeRange rowDerives (siteActs st before) root path selector = [] := by
+  have clean := MemberEntry.cleanEdge ok here edge
+  unfold siteFaults at clean
+  have h := List.flatMap_eq_nil_iff.mp clean _
+    (inputAt (before := before) (a := .formRange x len root path ty selector extent) rfl)
+  cases selector <;> exact (List.append_eq_nil_iff.mp h).2
 
 theorem callAt {info : CallInfo (siteStateSetting src)}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
     (call : (p, before, info) ∈ c.owedCalls)
-    (lookup : (statesOf c (siteDerivationFor src c)).lookup p = some st) :
-    callRejection ObligationProblem.derives (some st) before info = none := by
+    (lookup : (siteStatesOf c (siteDerivationFor src c)).lookup p = some st) :
+    callRejection rowDerives (some (siteActs st before)) [] info = none := by
   have empty : m.unproved prm src f c = [] := List.isEmpty_iff.mp ok
   unfold unproved at empty
   simp only [List.append_eq_nil_iff, List.map_eq_nil_iff] at empty
-  have localCall : callRejection (siteDerivationFor src c) (some st) before info = none := by
-    cases e : callRejection (siteDerivationFor src c) (some st) before info with
+  have localCall : callRejection (siteDerivationFor src c) (some (siteActs st before)) [] info = none := by
+    cases e : callRejection (siteDerivationFor src c) (some (siteActs st before)) [] info with
     | none => rfl
     | some bad =>
       have impossible := List.eq_nil_iff_forall_not_mem.mp empty.2 (p, before, info)
       apply False.elim
       apply impossible
       refine List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨call, here⟩, ?_⟩
-      simp only [lookup, e, Option.isSome_some]
+      simp only [lookup, Option.map_some, e, Option.isSome_some]
   unfold callRejection rejectAt firstUnderived at localCall ⊢
   apply Option.map_eq_none_iff.mpr
   apply List.find?_eq_none.mpr
@@ -236,6 +222,81 @@ theorem callAt {info : CallInfo (siteStateSetting src)}
   unfold CallInfo.owed owedAtCall invariantsOwedAtCall at ho
   rcases List.mem_append.mp ho with ho | ho <;>
     obtain ⟨⟨s, i⟩, _, rfl⟩ := List.mem_map.mp ho <;> exact h
+
+/-- The interpretation at a query must cover the quotient instances it
+selects. The unchanged state needs no further evidence. -/
+def Instances {σ : StateSetting} (s : State σ) : Prop :=
+  ∀ o t, rowProblem s o = some t → t ≠ s → ∀ fr v, ModelsUnder σ s fr v →
+    FactsHold σ t v fr.entry fr.now fr.history
+
+theorem Instances.ofPlain {σ : StateSetting} {s : State σ}
+    (plain : ∀ f ∈ s.facts, rowFamily f = none) : Instances s := by
+  have empty : (s.facts.filterMap fun f => (rowFamily f).map (f, ·)) = [] := by
+    apply List.eq_nil_iff_forall_not_mem.mpr
+    intro x hx
+    obtain ⟨f,mem,eq⟩ := List.mem_filterMap.mp hx
+    simp [plain f mem] at eq
+  intro o t selected diff
+  simp [rowProblem, empty] at selected
+  exact (diff selected.symm).elim
+
+/-- Restrict the callback in the proof to interpreted views. Its value on
+those views is exactly the one used by the judgment. -/
+private theorem atViews {σ : StateSetting} (laws : StateLaws σ) :
+    ∃ d, DerivesSound σ d ∧ ∀ s, Instances s → d s = rowDerives s := by
+  classical
+  refine ⟨fun s => if Instances s then rowDerives s else fun _ => false, ?_, fun s hs => if_pos hs⟩
+  intro s o fr v yes model reads sources constants
+  split at yes
+  · rename_i valid
+    unfold rowDerives at yes
+    obtain ⟨t, selected, proof⟩ := (Option.any_eq_true _ _).mp yes
+    by_cases same : t = s
+    · subst t
+      exact ObligationProblem.derives_sound laws s o fr v proof model reads sources constants
+    have facts := valid o t selected same fr v model
+    obtain ⟨fs, rfl⟩ := CertifiedAt.selected_facts selected
+    obtain ⟨choices, bound, names, typed, roots, agree, _⟩ := model
+    exact ObligationProblem.derives_sound laws { s with facts := fs } o fr v proof
+      ⟨choices, bound, names, typed, roots, agree, facts⟩ reads
+      (CertifiedAt.sources_facts fs sources) constants
+  · contradiction
+
+theorem siteOccurrence_domain {st : SiteState src} {a : ArrivalAt (siteStateSetting src)} {v : SValuation}
+    {r : String} {args : List String} {raw : Occurrence} {ws : List Owned}
+    (laws : StateLaws (siteStateSetting src)) (queries : QueriesRead (siteStateSetting src).toRelSetting MT.ownedTy?)
+    (wf : st.WellFormed = true) (cover : CoversUnder _ st a v) (fold : StoresFold a)
+    (read : readOccurrence MT.ownedTy? st r args = some raw)
+    (reading : (siteStateParams src prm).rowReading st r args =
+      some (.occurrence (Inventory.of []) [] (withIntervals st args raw)))
+    (valid : Instances (st.bindOperands args).1)
+    (len : args.length = ws.length)
+    (held : ∀ u w, (u, w) ∈ args.zip ws → OperandHolds _ st v u (.owned w))
+    (judged : judgeRowAct (siteStateParams src prm) rowDerives st r args = []) :
+    raw.op.domainAt raw.targs ws ≠ some false := by
+  obtain ⟨d, sound, eq⟩ := atViews laws
+  refine intervalOccurrence_domain laws ?_ queries wf cover fold read reading len held sound ?_
+  · intro t b sign w shape typed
+    cases ownedTy_some shape
+    exact ChapterInput.typed_integer (I := siteInput src) typed
+  · simp only [judgeRowAct, eq _ valid] at judged ⊢
+    exact judged
+
+theorem sliceJudged {σ : StateSetting} {s : State σ} {lo hi ref : String} {mode : RangeMode}
+    (laws : StateLaws σ)
+    (ends : Instances (((s.bindOperand "the lower endpoint" "the lower endpoint's version" lo).1.bindOperand
+      "the upper endpoint" "the upper endpoint's version" hi).1))
+    (upper : ∀ r, s.lengthAt ⟨.through ref, []⟩ = some r →
+      Instances (r.1.bindOperand "the upper endpoint" "the upper endpoint's version" hi).1)
+    (ok : judgeRange rowDerives s "" [] (.interval mode lo hi (some ref)) = []) :
+    ∃ d, DerivesSound σ d ∧ judgeRange d s "" [] (.interval mode lo hi (some ref)) = [] := by
+  obtain ⟨d, sound, same⟩ := atViews laws
+  refine ⟨d, sound, ?_⟩
+  cases h : s.lengthAt ⟨.through ref, []⟩ with
+  | none => simp [judgeRange, h] at ok
+  | some r =>
+    simp only [judgeRange, h, askRel, same _ ends, same _ (upper r h)]
+    simpa only [judgeRange, h, askRel] using ok
 
 theorem runBound {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SValuation} {base : PathBase}
     {es : List Place} {i : String} {z : Int} {r : State σ × Term}
@@ -246,29 +307,89 @@ theorem runBound {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v : SVa
     (wf : st.WellFormed = true) (cover : CoversUnder _ st a v) (fold : StoresFold a)
     (starts : st.startsInRun base = true) (elements : runElements st (evalAll _ v st) base = some es)
     (offset : OperandHolds _ st v i (.owned (.int 64 false z))) (len : st.lengthAt ⟨base, []⟩ = some r)
-    (ask : askRel ObligationProblem.derives (r.1.bindOperand "the offset" "the offset's version" i).1
+    (valid : Instances (r.1.bindOperand "the offset" "the offset's version" i).1)
+    (ask : askRel rowDerives (r.1.bindOperand "the offset" "the offset's version" i).1
       (.cmp .lt (r.1.bindOperand "the offset" "the offset's version" i).2 r.2) = []) :
     z < es.length := by
   obtain ⟨ref, captured, e⟩ := lengthAt_run starts len
   obtain ⟨b, ks, content⟩ := runElements_captured wf captured elements
   by_cases past : (es.length : Int) ≤ z
-  · have result := asked_length (op := .lt) laws (ObligationProblem.derives_sound laws) lengths wf cover fold
+  · obtain ⟨d, sound, same⟩ := atViews laws
+    unfold askRel at ask
+    rw [← same _ valid] at ask
+    have result := asked_length (op := .lt) laws sound lengths wf cover fold
       content offset past (madeName_of (by decide)) (madeName_of (by decide)) e ask
     simpa [Cmp.eval] using result
   · omega
 
-/-- A bound on a directly measured object uses the value of the measure
-in the very view in which the offset is asked. This covers strict index,
-page and segment bounds as well as inclusive upper endpoints. -/
-theorem measuredBound {σ : StateSetting} (laws : StateLaws σ) {s : State σ}
-    {fr : RelFrame σ.toRelSetting} {v : SValuation} {offset measure : Term}
-    {ty lenTy : σ.Ty} {z : Int} {n : Nat} {op : Cmp}
-    (model : FrameDescribed σ s fr v)
-    (index : TermHolds σ fr offset (.int 64 false z) ty)
-    (extent : TermHolds σ fr measure (.int 64 false n) lenTy)
-    (ask : askRel ObligationProblem.derives s (.cmp op offset measure) = []) :
-    op.eval z n = true :=
-  asked_cmp (ObligationProblem.derives_sound laws) model index extent ask
+/-- The base read at a selector and its offset have values in the same
+arrival. The selector supplies the binding of that base to this view. -/
+def MeasuredInput {σ : StateSetting} (view : State σ) (base : Term) (ty : σ.Ty)
+    (obj : Owned) (i : String) (z : Int) : Prop :=
+  ∃ (s : State σ) (a : ArrivalAt σ) v y,
+    s.bindOperand "the base" "the base's version" y = (view, base) ∧
+    s.WellFormed = true ∧ CoversUnder σ s a v ∧ StoresFold a ∧
+    contentIn (evalAll σ v s) (s.canon y) = some (.owned obj) ∧
+    s.tyOf (s.canon y) = some ty ∧ σ.typed obj ty = true ∧
+    (∀ b sign k, obj ≠ .int b sign k) ∧ OperandHolds σ s v i (.owned (.int 64 false z))
+
+variable {σ : StateSetting} {s view : State σ} {root i : String} {path : SPath}
+  {z n : Int} {obj : Owned} {ty : σ.Ty} {term base : Term}
+
+theorem measuredBound (laws : StateLaws σ) {x ver m : String} {op : Cmp}
+    (input : MeasuredInput view base ty obj i z) (measure : σ.measure ty m obj = some n)
+    (made : MadeName x) (made' : MadeName ver)
+    (kind : m = "len" ∧ fixedLen σ ty base = some term ∨ term = .measure base m)
+    (valid : Instances (view.bindOperand x ver i).1)
+    (ask : askRel rowDerives (view.bindOperand x ver i).1
+      (.cmp op (view.bindOperand x ver i).2 term) = []) :
+    op.eval z n = true := by
+  obtain ⟨st,a,v,y,eq,wf,cov,fold,content,type,typed,noInt,offset⟩ := input
+  obtain ⟨d, sound, same⟩ := atViews laws
+  apply FormsProof.asked_measure_bound laws sound wf cov fold content type typed noInt offset
+    measure made made' (len := term)
+  · rw [eq]
+    exact kind
+  · rw [eq]
+    unfold askRel at ask ⊢
+    rw [same _ valid]
+    exact ask
+
+theorem directUpper {lo : String} {mode : RangeMode} (laws : StateLaws σ)
+    (ok : judgeRange rowDerives s root path (.interval mode lo i none) = [])
+    (len : s.lengthAt ⟨.root root, path⟩ = some (view, term))
+    (measure : σ.measure ty "len" obj = some n)
+    (input : MeasuredInput view base ty obj i z)
+    (kind : fixedLen σ ty base = some term ∨ term = .measure base "len")
+    (valid : Instances (view.bindOperand "the upper endpoint" "the upper endpoint's version" i).1) : z ≤ n := by
+  simp only [judgeRange, len, List.append_eq_nil_iff] at ok
+  have h := measuredBound laws (op := .le) (x := "the upper endpoint") (ver := "the upper endpoint's version")
+    input measure (madeName_of (by decide)) (madeName_of (by decide)) (kind.imp_left fun e => ⟨rfl,e⟩) valid ok.2
+  simpa [Cmp.eval] using h
+
+theorem pageBelow (laws : StateLaws σ) (ok : judgeRange rowDerives s root path (.page i) = [])
+    (read : s.bindMeasured ⟨.root root, path⟩ MeasureCell.pageCount.name = some (view, base, ty))
+    (measure : σ.measure ty MeasureCell.pageCount.name obj = some n)
+    (input : MeasuredInput view base ty obj i z)
+    (valid : Instances (view.bindOperand "the page" "the page's version" i).1) : z < n := by
+  rw [judgeRange, read] at ok
+  dsimp only at ok
+  split at ok
+  · have h := measuredBound laws (op := .lt) (x := "the page") (ver := "the page's version")
+      input measure (madeName_of (by decide)) (madeName_of (by decide)) (.inr rfl) valid ok
+    simpa [Cmp.eval] using h
+  · cases ok
+
+theorem segmentBelow (laws : StateLaws σ) (ok : judgeRange rowDerives s root path (.segment i) = [])
+    (len : s.lengthAt ⟨.root root, path⟩ = some (view, term))
+    (measure : σ.measure ty "len" obj = some n)
+    (input : MeasuredInput view base ty obj i z)
+    (kind : fixedLen σ ty base = some term ∨ term = .measure base "len")
+    (valid : Instances (view.bindOperand "the segment" "the segment's version" i).1) : z < n := by
+  rw [judgeRange, len] at ok
+  have h := measuredBound laws (op := .lt) (x := "the segment") (ver := "the segment's version")
+    input measure (madeName_of (by decide)) (madeName_of (by decide)) (kind.imp_left fun e => ⟨rfl,e⟩) valid ok
+  simpa [Cmp.eval] using h
 
 /-- The interpretation of the caller supplies the observations of each
 logical argument. The view supplies the places of its formal referents.
@@ -276,12 +397,13 @@ No membership in the runtime effect row is required of a contract read. -/
 theorem requirements {info : CallInfo (siteStateSetting src)}
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
     (call : (p, before, info) ∈ c.owedCalls)
-    (lookup : (statesOf c (siteDerivationFor src c)).lookup p = some st)
+    (lookup : (siteStatesOf c (siteDerivationFor src c)).lookup p = some st)
     (laws : StateLaws (siteStateSetting src)) {a : ArrivalAt (siteStateSetting src)} {v : SValuation}
-    (wf : (st.applyAll before).WellFormed = true) (cover : CoversUnder _ (st.applyAll before) a v)
+    (valid : Instances (callArgView (siteActs st before) info).1)
+    (wf : (siteActs st before).WellFormed = true) (cover : CoversUnder _ (siteActs st before) a v)
     (fold : StoresFold a) (passed : ∀ x ∈ info.contract.params, ∀ y, info.passed x = some y →
-      ∃ h, OperandHolds _ (st.applyAll before) v y h) (root : String → Root) :
-    let s := st.applyAll before
+      ∃ h, OperandHolds _ (siteActs st before) v y h) (root : String → Root) :
+    let s := siteActs st before
     let (view, args) := callArgView s info
     ∃ bs, OperandView s view bs ∧
       (∀ t x, (t, x) ∈ args.zip info.contract.params → ∀ y, info.passed x = some y →
@@ -296,12 +418,170 @@ theorem requirements {info : CallInfo (siteStateSetting src)}
           ∃ e ty, fr.lookup use.root = some e ∧ (siteStateSetting src).referent e.ty = some ty ∧
             SelectedSource _ view u (if atEntry then fr.entry else fr.now) ver e.held ty) →
         ObligationHolds (siteStateSetting src).toRelSetting fr o := by
-  obtain ⟨bs, view, reads, owed⟩ := required_holds laws (ObligationProblem.derives_sound laws)
-    wf cover fold info passed root (callAt ok here call lookup)
+  obtain ⟨d, sound, same⟩ := atViews laws
+  have judged : rejectAt (stateDerivation _ d) (callArgView (siteActs st before) info).1 info.site
+      (info.owed (callArgView (siteActs st before) info).2) = none := by
+    simp only [rejectAt, firstUnderived, stateDerivation, same _ valid]
+    exact callAt ok here call lookup
+  obtain ⟨bs, view, reads, owed⟩ := required_holds laws sound wf cover fold info passed root judged
   refine ⟨bs, view, reads, ?_⟩
   intro o ho fr u reached available targets
   exact owed o ho (List.all_eq_true.mpr reached)
     ⟨view.formals cover, fun use hu => ⟨available use hu, targets use hu⟩⟩
 
 end SoloMember
+
+/-- The typed selection and the decoder identify the same row. Its domain
+then suffices for execution and the result has the selected type. -/
+theorem selectedValue {own : List (String × Decl)} {o : Op} {targs tys : List Ty}
+    {row : ScalarRow} {rt : Ty} {ws : List Owned} {d : row.In}
+    (sel : o.select? (Inventory.of own) [] targs tys = some (row, rt))
+    (typed : OperandsTyped (Inventory.of own) tys ws)
+    (picked : o.rows.find? (fun r => (r.decode o targs ws).isSome) = some row)
+    (decode : row.decode o targs ws = some d)
+    (safe : o.domainAt targs ws ≠ some false) :
+    o.apply targs ws = some (row.value o d) ∧ HasType (Inventory.of own) rt (row.value o d) := by
+  have admitted : row.domain o d = true := by
+    unfold Op.domainAt at safe
+    rw [picked] at safe
+    cases h : row.domain o d with
+    | true => rfl
+    | false =>
+      apply False.elim
+      apply safe
+      change row.domainAt o targs ws = some false
+      rw [ScalarRow.domainAt, decode, Option.map_some, h]
+  have eval := ((rowsDefinedOnDomain row (Op.select?_some sel).1 o targs ws).1 d decode).1 admitted
+  refine ⟨?_, resultsInResultType own o targs tys row rt ws _ sel typed eval⟩
+  unfold Op.apply
+  rw [picked]
+  exact eval
+
 end Kernel
+
+namespace Kernel.MemberEntry
+open CallProof ReadProgram
+
+structure BirthJudgment (r : Parallel) (pt : SourcePt) (k : Nat)
+    (s : SourceSite) (f : SourceFn) (m : SoloMember) : Prop where
+  indexed : Indexed r.code pt s k f m
+  ready : (SiteTypes.read r.code.base.source).ready f.name = true
+  judged : (SiteTypes.read r.code.base.source).signatures.isEmpty = true ∧
+      (context r.code s f m).owesNothing = true ∨
+    m.owesNothing r.code.base.params r.code.base.source f
+      (soloCode r.code.base.params r.code.base.source f (s.outer ++ [m])) = true
+
+theorem atBirth {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {ms : Nat → Machine SourcePt} {p j : Nat} {st : Strand SourcePt}
+    {g : Frame SourcePt} {es : Entries} {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    {w : Witness R} {run : RunTo (R.started src start received) env ms p}
+    {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
+    (values : BirthValues w src start received run L)
+    {given : ReadProgram.Given} {r : Parallel} (read : readParallel given src = .ok r) (complete : r.unread = [])
+    (same : (R.started src start received).code = r.code)
+    (views : R.views src g.point = r.views g.point) (judges : R.judges src = r.judges) :
+    ∃ s f m, BirthJudgment r g.point k.index s f m := by
+  have permission := values.permitted
+  rw [views, judges] at permission
+  obtain ⟨s,f,m,idx,_,ready,branch⟩ := ReadProgram.atLaunch read complete same L permission
+  exact ⟨s,f,m,idx,ready,branch⟩
+
+namespace BirthJudgment
+
+variable {given : ReadProgram.Given} {src : SourceProgram} {r : Parallel}
+  {pt : SourcePt} {k : Nat} {s : SourceSite} {f : SourceFn} {m : SoloMember}
+  {p q : SPt}
+
+abbrev code (r : Parallel) (s : SourceSite) (f : SourceFn) (m : SoloMember) :=
+  soloCode r.code.base.params r.code.base.source f (s.outer ++ [m])
+
+abbrev states (r : Parallel) (s : SourceSite) (f : SourceFn) (m : SoloMember) :=
+  siteStatesOf (code r s f m) (siteDerivationFor r.code.base.source (code r s f m))
+
+/-- Keep the source point, the incoming edge and the ordinal together.
+The action equality includes the selector, or the row's arguments and type. -/
+theorem actionAt (h : BirthJudgment r pt k s f m)
+    (read : readParallel given src = .ok r) (complete : r.unread = [])
+    (inside : m.holds s.fn p = true)
+    {i : Into r.input.chapterSetting SPt} {acts : List (Act r.input.chapterSetting)}
+    (row : (q,i) ∈ (r.independent s m).table) (edge : (p,acts) ∈ i.edges)
+    {n : Nat} {a : Act r.input.chapterSetting} (atIndex : acts[n]? = some a) :
+    ∃ (xs : List (Act (siteStateSetting r.code.base.source))) b, xs[n]? = some b ∧ action id b = action id a ∧
+      xs.map (action id) = acts.map (action id) ∧
+      (p, (states r s f m).lookup p, xs) ∈ siteEdges (code r s f m) (states r s f m) := by
+  obtain ⟨j,xs,b,mem,got,pos,eq,all⟩ := indexedAction read complete h.indexed inside row edge atIndex
+  refine ⟨xs,b,pos,eq,all,List.mem_append_left _ (List.mem_append_left _
+    (List.mem_flatMap.mpr ⟨(q,j),mem,List.mem_append_left _ ?_⟩))⟩
+  exact List.mem_map.mpr ⟨(p,xs),got,rfl⟩
+
+private theorem splitAtIndex {α : Type} {xs : List α} {n : Nat} {x : α} (pos : xs[n]? = some x) :
+    ∃ pre post, xs = pre ++ x :: post ∧ pre.length = n := by
+  induction xs generalizing n with
+  | nil => simp at pos
+  | cons a xs ih =>
+    cases n with
+    | zero => cases pos; exact ⟨[], xs, rfl, rfl⟩
+    | succ n =>
+      obtain ⟨pre,post,rfl,rfl⟩ := ih (n := n) pos
+      exact ⟨a :: pre, post, rfl, rfl⟩
+
+/-- Apply either verdict to the operation at this ordinal. The independent
+reading determines the prefix and preserves its operand order and result type. -/
+theorem rowAt (h : BirthJudgment r pt k s f m)
+    (read : readParallel given src = .ok r) (complete : r.unread = [])
+    (inside : m.holds s.fn p = true)
+    {i : Into r.input.chapterSetting SPt} {acts : List (Act r.input.chapterSetting)}
+    (row : (q,i) ∈ (r.independent s m).table) (edge : (p,acts) ∈ i.edges)
+    {n : Nat} {name op : String} {args : List String} {ty : MT}
+    (pos : acts[n]? = some (.row name op args ty))
+    {st : SiteState r.code.base.source} (lookup : (states r s f m).lookup p = some st)
+    (node : CheckedSyntax (context r.code s f m) op) {o : Op}
+    (spelling : OpFamily.ofSpelling? (rowKeyParts op).1 = some (.op o)) :
+    ∃ (pre post : List (Act (siteStateSetting r.code.base.source))), pre.length = n ∧
+      (pre ++ Act.row name op args ty :: post).map (action (σ := siteStateSetting r.code.base.source) id) =
+        acts.map (action id) ∧
+      (o.isPartial = false ∨
+        judgeRowAct (siteStateParams r.code.base.source r.code.base.params) rowDerives
+          (siteActs st pre) op args = []) := by
+  obtain ⟨xs,b,atB,eq,all,mem⟩ := h.actionAt read complete inside row edge pos
+  have exactRow : b = .row name op args ty := by
+    cases b <;> simp only [action] at eq <;> cases eq
+    rfl
+  subst b
+  obtain ⟨pre,post,rfl,len⟩ := splitAtIndex atB
+  refine ⟨pre,post,len,all,?_⟩
+  rcases h.judged with shortcut | checked
+  · exact .inl (node.total shortcut.2 spelling)
+  have nameEq : f.name = s.fn := eq_of_beq (List.find?_some h.indexed.fn)
+  rw [← nameEq] at inside
+  rw [lookup] at mem
+  exact .inr (SoloMember.rowAt checked inside mem)
+
+/-- Ordinary continuations owe the requirements of the locally selected
+signature. The argument projection alone makes no claim about its contract. -/
+theorem callAt (h : BirthJudgment r pt k s f m)
+    (read : readParallel given src = .ok r) (complete : r.unread = [])
+    (inside : m.holds s.fn p = true) (ordinary : p.phase ≠ 5)
+    {before after : List (Act r.input.chapterSetting)} {info : CallInfo r.input.chapterSetting}
+    (row : (q, .continuation p before info after) ∈ (r.independent s m).table)
+    (keys : ((code r s f m).table.map (·.1)).Nodup) (ordered : q ∈ (code r s f m).order)
+    {st : SiteState r.code.base.source} (lookup : (states r s f m).lookup p = some st) :
+    ∃ xs c, (p,xs,c) ∈ (code r s f m).owedCalls ∧
+      xs.map (action id) = before.map (action id) ∧ arguments id c = arguments id info ∧
+      ((context r.code s f m).owesNothing = true ∨
+        callRejection rowDerives (some (siteActs st xs)) [] c = none) := by
+  obtain ⟨xs,c,ys,mem,eq,args,_⟩ := indexedCall read complete h.indexed inside row
+  have into := DescribeProof.Formed.into_entry (c := code r s f m) keys mem
+  have call : (p,xs,c) ∈ (code r s f m).owedCalls := by
+    refine List.mem_append_left _ (List.mem_filter.mpr ⟨List.mem_filterMap.mpr ⟨q,ordered,?_⟩, ?_⟩)
+    · simp only [into]
+    · simpa using ordinary
+  refine ⟨xs,c,call,eq,args,?_⟩
+  rcases h.judged with shortcut | checked
+  · exact .inl shortcut.2
+  have name : f.name = s.fn := eq_of_beq (List.find?_some h.indexed.fn)
+  rw [← name] at inside
+  exact .inr (SoloMember.callAt checked inside call lookup)
+
+end BirthJudgment
+end Kernel.MemberEntry

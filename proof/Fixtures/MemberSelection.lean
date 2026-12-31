@@ -1,3 +1,4 @@
+import Whitefoot.SafetyProof.MemberJudgments
 import Whitefoot.ReadProgram.Parallel
 import Whitefoot.ObligationProblem.DerivesProof
 import Whitefoot.StateProof.JudgedViews
@@ -12,7 +13,7 @@ theorem fromBirth {R : Reader} {src : SourceProgram} {start : EntryStart} {recei
     {w : Witness R} {run : RunTo (R.started src start received) env ms p}
     {L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k}
     (values : BirthValues w src start received run L)
-    {given : Given} {r : Parallel} (read : readParallel given src = .ok r) (complete : r.unread = [])
+    {given : ReadProgram.Given} {r : Parallel} (read : readParallel given src = .ok r) (complete : r.unread = [])
     (same : (R.started src start received).code = r.code)
     (views : R.views src g.point = r.views g.point) (judges : R.judges src = r.judges) :
     ∃ s f m, Indexed r.code g.point s k.index f m ∧
@@ -26,28 +27,30 @@ theorem fromBirth {R : Reader} {src : SourceProgram} {start : EntryStart} {recei
   · exact .inr checked
 
 variable {σ : StateSetting} {st : State σ} {root i : String} {path : SPath}
-  {z : Int} {n : Nat} {obj : Owned} {ty : σ.Ty} {view : State σ} {term : Term}
+  {z n : Int} {obj : Owned} {ty : σ.Ty} {view : State σ} {term baseTerm : Term}
 
 theorem direct {lo : String} {mode : RangeMode} (laws : StateLaws σ)
     (ok : judgeRange rowDerives st root path (.interval mode lo i none) = [])
     (len : st.lengthAt ⟨.root root, path⟩ = some (view, term))
     (measure : σ.measure ty "len" obj = some n)
-    (input : SoloMember.MeasuredInput (view.bindOperand "the upper endpoint" "the upper endpoint's version" i)
-      term z n) : z ≤ n :=
-  SoloMember.directUpper laws ok len measure input
+    (input : SoloMember.MeasuredInput view baseTerm ty obj i z)
+    (kind : fixedLen σ ty baseTerm = some term ∨ term = .measure baseTerm "len")
+    (valid : SoloMember.Instances (view.bindOperand "the upper endpoint" "the upper endpoint's version" i).1) : z ≤ n :=
+  SoloMember.directUpper laws ok len measure input kind valid
 
 theorem page (laws : StateLaws σ) (ok : judgeRange rowDerives st root path (.page i) = [])
     (base : st.bindMeasured ⟨.root root, path⟩ MeasureCell.pageCount.name = some (view, term, ty))
     (measure : σ.measure ty MeasureCell.pageCount.name obj = some n)
-    (input : SoloMember.MeasuredInput (view.bindOperand "the page" "the page's version" i)
-      (.measure term MeasureCell.pageCount.name) z n) : z < n :=
-  SoloMember.pageBelow laws ok base measure input
+    (input : SoloMember.MeasuredInput view term ty obj i z)
+    (valid : SoloMember.Instances (view.bindOperand "the page" "the page's version" i).1) : z < n :=
+  SoloMember.pageBelow laws ok base measure input valid
 
 theorem segment (laws : StateLaws σ) (ok : judgeRange rowDerives st root path (.segment i) = [])
     (len : st.lengthAt ⟨.root root, path⟩ = some (view, term))
     (measure : σ.measure ty "len" obj = some n)
-    (input : SoloMember.MeasuredInput (view.bindOperand "the segment" "the segment's version" i)
-      term z n) : z < n :=
-  SoloMember.segmentBelow laws ok len measure input
+    (input : SoloMember.MeasuredInput view baseTerm ty obj i z)
+    (kind : fixedLen σ ty baseTerm = some term ∨ term = .measure baseTerm "len")
+    (valid : SoloMember.Instances (view.bindOperand "the segment" "the segment's version" i).1) : z < n :=
+  SoloMember.segmentBelow laws ok len measure input kind valid
 
 end Probe.MemberSelection
