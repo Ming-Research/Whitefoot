@@ -355,7 +355,7 @@ theorem AlongFrom.site (h : AlongFrom R src m prior s f st0 inputs origin done a
   | none =>
     obtain ⟨after, edge⟩ := edge
     exact ⟨SPt.of f.point, st0, _, done, rest, after, act, R.reading src m prior s f, a, inputs, held, edge, h.basis.1,
-      standing_run h.basis.2.1, by simp, h.taken, undefined⟩
+      standing_run h.basis.2.1.standing, by simp, h.taken, undefined⟩
 
 /-! ## What the rest of a row comes to -/
 
