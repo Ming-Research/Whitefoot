@@ -81,7 +81,7 @@ theorem LaterTake.classify {j : Nat} {s : StepSource}
       have join : ∃ d ∈ stepEvents (ms j) (ms (j + 1)), d.kind = .join z :=
         ⟨d, mem, beq_iff_eq.mp kind⟩
       obtain ⟨l, joins⟩ := joins_of t join
-      refine .inr ⟨z, name, l, r, joins, fun home => ?_⟩
+      refine .inr ⟨z, name, l, rfl, joins, fun home => ?_⟩
       exact bad (.inr ⟨StrandTrace.inside old, ⟨z, join⟩,
         fun _ _ low hd used => join_then t joins old home low hd used⟩)
     | _ => simp [r] at root

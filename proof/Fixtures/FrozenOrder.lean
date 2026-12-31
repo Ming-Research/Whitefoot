@@ -649,7 +649,7 @@ theorem missingLayer (site : b.Occurs c env m) (earlier : Reaches c env b.start 
   refine ⟨.inr ⟨?_, ?_⟩, ?_, ?_⟩
   · intro s key mem _ _
     exact externalCaller (members s key mem)
-  · rw [if_pos (show value.place.root.immutableB = true from rfl)]
+  · rw [ite_eq_left (show value.place.root.immutableB = true from rfl)]
     rfl
   · intro listed
     obtain ⟨_, cov, over⟩ := listed z k actual left.2.2.1 above
@@ -745,7 +745,7 @@ theorem waitingDelivery {C P : Type} [Code C P] {c : C} {env : Env}
     change (inTurn env.unordered m x.id 0 .host && true) = true
     simp [inTurn, unordered_hostOrder, namesNext, turn]
   have enabled : (stepAt c env.unordered m (.host x.id)).isSome = true := by
-    rw [stepAt, if_pos host]
+    rw [stepAt, ite_eq_left host]
     unfold produceStep
     rw [lookup]
     simp only [mode, active, allowed, Bool.not_false, Bool.true_and, ↓reduceIte, empty]

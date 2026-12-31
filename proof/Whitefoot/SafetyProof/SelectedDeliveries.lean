@@ -26,7 +26,7 @@ private theorem selectEdge {u v : Machine P} {src : StepSource}
     ∃ ms ss i, SelectedPrefix c env ms ss (i+1) ∧ ms i = u ∧ ss i = src ∧ ms (i+1) = v := by
   obtain ⟨ms, p, i, run, _, lt, before, after⟩ := CallProof.path_through reach move (.refl _)
   obtain ⟨ss, path⟩ := SelectedPrefix.select run
-  refine ⟨ms, fun j => if j = i then src else ss j, i, ⟨path.start, ?_⟩, before, if_pos rfl, after⟩
+  refine ⟨ms, fun j => if j = i then src else ss j, i, ⟨path.start, ?_⟩, before, ite_eq_left rfl, after⟩
   intro j hj
   split
   · subst j

@@ -139,7 +139,7 @@ theorem Binding.insert {ctx next : Context P} {read replay : Read} {loan : Loan}
     {bound : Nat} {es es' : List RowEvent} (old : Binding ctx read loan bound es)
     (frame : next.frame.act = ctx.frame.act)
     (place : replay.access.place = read.access.place) (result : replay.result = read.result)
-    (prefix : history next es' = pre ++ (extra ++ tail))
+    (whole : history next es' = pre ++ (extra ++ tail))
     (original : history ctx es = pre ++ tail)
     (size : (history next replay.prior).size = (history ctx read.prior).size + extra.size)
     (away : ∀ e ∈ extra.toList, ∀ ts b, e.kind ≠ .refBind read.access.place.root ts b)
@@ -150,14 +150,14 @@ theorem Binding.insert {ctx next : Context P} {read replay : Read} {loan : Loan}
   obtain ⟨⟨name, root⟩, value, ⟨ts, targets, last⟩, low, high, valid⟩ := old
   rw [original] at last valid
   refine ⟨⟨name, by rw [place, frame, root]⟩, result.trans value, ⟨ts, targets, ?_⟩, ?_, ?_, ?_⟩
-  · rw [prefix, place]
+  · rw [whole, place]
     exact lastInsert last away
   · unfold shifted
     split <;> omega
   · rw [size]
     unfold shifted
     split <;> omega
-  · rw [prefix, place]
+  · rw [whole, place]
     exact validInsert last valid away fun before => safe before ts targets
 
 end Kernel.FrozenBorrow
