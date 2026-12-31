@@ -189,19 +189,19 @@ through `MemberProbe` and `NestedSites`, 541.6 s. The next chain ends in
 `SiteCertificates`, one `#eval`, at 530.4 s, so dividing more proofs of the model
 alone would have gained less than 1 s there.
 
-`0581f0a0f3` has a new line of files on the outer references, 18 of them one
-after the other behind `ConcurrencyProof/FlowRows`, which weighs 334.9 s. The chain
+`0581f0a0f3` has new files on the outer references, 17 of them one after
+the other behind `ConcurrencyProof/FlowRows`, which weighs 334.9 s. The chain
 through them was 594.9 s before `SourceRowsProof`, which stood in front of
-`FlowRows`, was divided. `FlowRows` is mostly one proof by cases, so no move of
-whole declarations shortens it; dividing that proof would.
+`FlowRows`, was divided. Two proof steps take 138 of the 161 s that
+`FlowRows` takes alone, so moving whole declarations gains little there.
 
 These are sums of the recorded and scaled seconds above, a lower bound under the
 limits given with the method, not a measured build. A file no build recorded, as
-those 18, weighs the median, 2.2 s.
+those 17, weighs the median, 2.2 s.
 
 ### The reach
 
-Before is main `0581f0a0f3`, 191 modules more than the tree of the tables above.
+Before is main `0581f0a0f3`, 192 modules more than the tree of the tables above.
 
 | Module | Before | After |
 | --- | ---: | ---: |
@@ -229,7 +229,7 @@ Before is main `0581f0a0f3`, 191 modules more than the tree of the tables above.
 | SafetyPremises | 14 | 14 |
 
 StateCode and State reach five modules more because the new files count
-separately. The counts grow with the model: on main `d91b06f8f1`, 101 modules
+separately. The counts grow with the model: on main `d91b06f8f1`, 102 modules
 fewer, StepObligations reached 1,304 of Interface's 2,743 before, Headers 777 in
 place of 1,446, and Rows 2,596 in place of 3,168.
 
@@ -260,4 +260,5 @@ and a changed value of a definition
 ([53011192011](https://github.com/Ming-Research/Whitefoot/actions/runs/53011192011))
 fail both; a removed `#guard`
 ([53011192302](https://github.com/Ming-Research/Whitefoot/actions/runs/53011192302)),
-which leaves no declaration, fails the first.
+which leaves no declaration, fails the first. These
+three ran before the numbered names were set apart, eight of which differed then.
