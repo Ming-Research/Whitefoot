@@ -28,8 +28,8 @@ fn is_infinite(value: Extended) -> result: Bool pure {
   return band(top, bare);
 }
 
-fn rounds_up(kept: u64, dropped: u64, below: Bool) -> result: Bool pure {
-  doc "Whether the dropped bits, a fraction of 2^64 with a nonzero part below them when below is True, round the kept integer up: above a half, or at a half with the kept integer odd.";
+fn significand_rounds_up(kept: u64, dropped: u64, below: Bool) -> result: Bool pure {
+  doc "Compares the dropped bits with a half, 2^63; at exactly a half of them, anything below or an odd kept integer decides for up.";
   if 9223372036854775808_u64 < dropped {
     return True();
   }
@@ -70,7 +70,7 @@ fn extended_round(negative: Bool, exponent: i64, high: u64, low: u64, sticky: Bo
 } {
   doc "A normal magnitude keeps high and drops low. One below the least normal first moves down to the subnormal spacing, so it is rounded once, there; the bits of low then lie below every dropped bit of high.";
   if 1_i64 <= exponent {
-    if rounds_up(kept: high, dropped: low, below: sticky) {
+    if significand_rounds_up(kept: high, dropped: low, below: sticky) {
       if high == 18446744073709551615_u64 {
         let next = exponent + 1_i64;
         return normal_number(negative: negative, exponent: next, significand: 9223372036854775808_u64);
@@ -87,7 +87,7 @@ fn extended_round(negative: Bool, exponent: i64, high: u64, low: u64, sticky: Bo
     return extended_zero(negative: negative);
   }
   if distance == 64_i64 {
-    if rounds_up(kept: 0_u64, dropped: high, below: below) {
+    if significand_rounds_up(kept: 0_u64, dropped: high, below: below) {
       return small_number(negative: negative, significand: 1_u64);
     }
     return extended_zero(negative: negative);
@@ -96,7 +96,7 @@ fn extended_round(negative: Bool, exponent: i64, high: u64, low: u64, sticky: Bo
   let back = 64_u32 - shift;
   let kept = ishr(high, shift);
   let dropped = ishl(high, back);
-  if rounds_up(kept: kept, dropped: dropped, below: below) {
+  if significand_rounds_up(kept: kept, dropped: dropped, below: below) {
     let raised = kept + 1_u64;
     return small_number(negative: negative, significand: raised);
   }

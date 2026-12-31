@@ -1,3 +1,5 @@
+alias significand_rounds_up = pkg::extended::significand_rounds_up;
+
 const exact_powers: Array<f64, 23> =[1.0_f64, 10.0_f64, 1.0e2_f64, 1.0e3_f64, 1.0e4_f64, 1.0e5_f64, 1.0e6_f64, 1.0e7_f64, 1.0e8_f64, 1.0e9_f64, 1.0e10_f64, 1.0e11_f64, 1.0e12_f64, 1.0e13_f64, 1.0e14_f64, 1.0e15_f64, 1.0e16_f64, 1.0e17_f64, 1.0e18_f64, 1.0e19_f64, 1.0e20_f64, 1.0e21_f64, 1.0e22_f64];
 
 struct Significand {
@@ -419,7 +421,7 @@ fn f64_round(binary: Binary) -> result: u64 pure {
     let field = cvt::<i64, u64>(biased);
     let placed = ishl(field, 52_u32);
     let pattern = placed + fraction;
-    if f64_rounds_up(kept: kept, dropped: dropped, below: below) {
+    if significand_rounds_up(kept: kept, dropped: dropped, below: below) {
       return pattern + 1_u64;
     }
     return pattern;
@@ -429,7 +431,7 @@ fn f64_round(binary: Binary) -> result: u64 pure {
     return 0_u64;
   }
   if distance == 64_i64 {
-    if f64_rounds_up(kept: 0_u64, dropped: binary.high, below: below) {
+    if significand_rounds_up(kept: 0_u64, dropped: binary.high, below: below) {
       return 1_u64;
     }
     return 0_u64;
@@ -438,23 +440,10 @@ fn f64_round(binary: Binary) -> result: u64 pure {
   let back = 64_u32 - shift;
   let kept = ishr(binary.high, shift);
   let dropped = ishl(binary.high, back);
-  if f64_rounds_up(kept: kept, dropped: dropped, below: below) {
+  if significand_rounds_up(kept: kept, dropped: dropped, below: below) {
     return kept + 1_u64;
   }
   return kept;
-}
-
-fn f64_rounds_up(kept: u64, dropped: u64, below: Bool) -> result: Bool pure {
-  doc "Whether the dropped bits, a fraction of 2^64 with a nonzero part below them when below is True, round the kept integer up: above a half, or at a half with the kept integer odd.";
-  if 9223372036854775808_u64 < dropped {
-    return True();
-  }
-  if dropped < 9223372036854775808_u64 {
-    return False();
-  }
-  let odd_bit = iand(kept, 1_u64);
-  let odd = odd_bit == 1_u64;
-  return bor(below, odd);
 }
 
 struct Number {

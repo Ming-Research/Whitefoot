@@ -67,7 +67,7 @@ holds 800 digits for binary64, too few here.
 ## Does the language carry it
 
 - `Decimal` and its operations with the capacity as a const parameter, and
-  `requires 20_u64 <= room` where a function needs it, are accepted with the
+  `requires 20_u64 <= capacity` where a function needs it, are accepted with the
   same proofs; binary64 uses capacity 800 as before. `integer_write.wf` checks
   the whole module and passed on commit 51e4ddb7d7 (run 53052494023).
 - A 128-by-64-bit division by shift and subtract is accepted without a
@@ -76,5 +76,49 @@ holds 800 digits for binary64, too few here.
   invariants that a nonzero exponent has the leading bit and a zero exponent
   lacks it. In a rounding function whose normal and subnormal paths join
   before one construction, the second invariant was not proved (REL-6, run
-  53052840755, commit 38683cdbde). Constructing the value on each path is the
-  form to use; that form has not been run.
+  53052840755, commit 38683cdbde). Constructing the value on each path is
+  accepted, and the library does so.
+- Moving the top bit of a 128-bit magnitude up in steps, by setting one
+  variable in each of several conditional statements, loses the lower bound
+  the steps give. The smallest form found has two steps:
+
+  ```whitefoot
+  fn raised(value: u64) -> result: u64 pure contract {
+    requires 1_u64 <= value;
+    ensures 64_u64 <= result;
+  } {
+    let current = value;
+    if current < 16_u64 {
+      set current = ishl(current, 4_u32);
+    }
+    if current < 64_u64 {
+      set current = ishl(current, 2_u32);
+    }
+    return current;
+  }
+  ```
+
+  It is refused with REL-6; with the first step alone and a bound of 4 it is
+  accepted (run 53056865723). Binding the result of each step to a new name
+  with a value conditional is accepted, and the library does so.
+- `imulhi` of two u64 values of at least 2^63 publishes no lower bound,
+  because the corner products do not fit i128 and OP-17 then publishes none.
+  The multiplication therefore rounds its product with the function that
+  takes a magnitude with its top bit anywhere, which subtraction needs too.
+
+## One conversion for both formats
+
+A decimal brought to [1/10, 1) gives its first 120 bits as the integer parts
+of two products by 2^60, and whether anything nonzero follows. That is more
+than either format keeps, so each rounds once from them in integers: binary64
+to 53 bits or fewer, the extended number to 64 or fewer. The exact expansion
+for writing and the decision whether a decimal tail rounds up are shared the
+same way; only the carry into the kept digits differs, since binary64 keeps
+at most 17 of them as one integer.
+
+## Results
+
+`tests/programs/extended_float/reference.py` computes each result from its
+definition with exact rationals. On x86-64 Ubuntu 24.04 C's `long double`
+gives the same replies to all seven families of requests it can answer
+(run 53056865723), and the library gives them to all eight (run 53058000326).

@@ -35,13 +35,20 @@ jobs:
           compiler/target/gate/whitefootc --check tests/programs/extended_float/driver.wf 2>&1 | head -c 6000
           compiler/target/gate/whitefootc --format tests/programs/extended_float/driver.wf && git diff | head -c 4000
   oracle:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [none, capacity-800, oracle-ties-up, missing-reply, missing-family, wrong-reply, f64-timeout, f64-no-sticky, library-ties-to-odd, small-window-writes]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
+      - if: matrix.variant != 'none'
+        run: python3 .github/tmp-control.py ${{ matrix.variant }}
       - run: sudo sysctl -w kernel.core_pattern=core
       - name: Build the tests
         run: perl .github/run-check.pl tests-build cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --no-run --test corpus > build.log 2>&1 || { tail -c 6000 build.log; exit 1; }
       - name: Compare
         run: |
-          perl .github/run-check.pl tests-run cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --test corpus -- programs::float_text programs::extended_float --test-threads=1 -Zunstable-options --report-time 2>&1 | tail -c 6000
+          perl .github/run-check.pl tests-run cargo test --manifest-path compiler/Cargo.toml --profile gate --locked --test corpus -- programs::float_text programs::extended_float --test-threads=1 -Zunstable-options --report-time > run.log 2>&1 || echo "exit $?"
+          grep -E '^test |panicked|^[a-z]+: |^(  left|  right| left|right)|expected|omitted|test result' run.log | cut -c1-400
