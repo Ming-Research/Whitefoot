@@ -91,22 +91,23 @@ theorem MemberLaunch.write_at_launch [DecidableEq T]
     (run : RunTo c env ms p) (after : j < t) (lt : t < p) {s : StrandId} {x : ActId}
     (made : MadeAt ms t n s x a) (write : a.writes = true) (program : ¬ OwnRelease (ms t) s a)
     (below : y <+: s) (writers : CoverWriters ms j t n y a)
-    {w : MemberAt} (has : c.code.hasMember w = true)
+    (first : SourcePt)
     (names : CellsAtLaunch c env view) (clear : ¬ Race (ms j).trace)
     (live : LiveRootTypes c env rootTy declared)
     (types : MemberDeclarationTypes tc typeOf outside rootTy ext corresponds)
     (read : rootTy (ms t) a.place.root = some ty)
     (active : ∀ i, j ≤ i → i ≤ t → a.place.root.inLifetime (ms i))
     (sources : ∀ d u m z v b,
-      LastCompleted (RootInstallation ms y a.place.root fun i _ _ _ _ => Completes c ms w y i) j t d →
+      LastCompleted (RootInstallation ms y a.place.root fun i _ _ _ _ => MemberCompletes c ms first y i) j t d →
       CoveringWrite ms d t n y a u m z v b →
       (∀ i h x e' b', CoveringWrite ms d t n y a i h x e' b' → b.place.path.length ≤ b'.place.path.length) →
-      (b.place.path = [] ∧ Completes c ms w y u ∧ LetSource c view typeOf ty ms j u m z g k b ∧
+      (b.place.path = [] ∧ MemberCompletes c ms first y u ∧ LetSource c view typeOf ty ms j u m z g k b ∧
         (ms j).store.root? b.place.root = none) ∨
       OrdinarySource c view typeOf rootTy corresponds ms j d u m z st cells g k b) :
     WriteAtLaunch view.views (physical c view.views (launchDenotes view)) tc typeOf
       (ms j) (ms t) g k a ty := by
-  let installs : Nat → Nat → StrandId → ActId → Access → Prop := fun i _ _ _ _ => Completes c ms w y i
+  let installs : Nat → Nat → StrandId → ActId → Access → Prop :=
+    fun i _ _ _ _ => MemberCompletes c ms first y i
   obtain ⟨d, u, m, z, v, b, last, hit, _, shortest, whole, same⟩ :=
     interval_write installs after made write program below
   have root := (ov_covers_iff.mp hit.cover).1
@@ -120,7 +121,7 @@ theorem MemberLaunch.write_at_launch [DecidableEq T]
     have start : d = j := by
       rcases last.source with eq | ⟨_, _, _, _, _, _, _, _, _, earlier⟩
       · exact eq
-      · exact (Completes.once run has earlier last.before (Nat.le_of_lt lt) completes).elim
+      · exact (earlier.once run last.before (Nat.le_of_lt lt) completes).elim
     subst start
     obtain ⟨ctx, pos, stmt, name, before, rest, positions, lookup, declares, _, member, owner, plain, typed,
       selects⟩ := source

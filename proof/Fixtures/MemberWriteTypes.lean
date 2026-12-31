@@ -27,15 +27,34 @@ example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
 /-- Both accesses are in the same step. Only the lower index is prior. -/
 example : Precedes 3 1 3 2 ∧ ¬ Precedes 3 2 3 1 := by unfold Precedes; omega
 
-example {ms : Nat → Machine SourcePt} {j p : Nat} {y : StrandId} {r : Root} {v : Held}
-    (occupied : (ms j).store.root? r = some v) : ¬ DefinesAt ms j p y r := by
-  intro defn
-  cases occupied.symm.trans defn.1
+/-- A binding that holds a value where the walk starts has no installation as
+its source, so only an ordinary statement remains. -/
+example {ms : Nat → Machine SourcePt} {j : Nat} {b : Access} {v : Held} {A B C D : Prop}
+    (occupied : (ms j).store.root? b.place.root = some v)
+    (source : (A ∧ B ∧ C ∧ (ms j).store.root? b.place.root = none) ∨ D) : D := by
+  refine source.resolve_left ?_
+  rintro ⟨_, _, _, empty⟩
+  cases occupied.symm.trans empty
 
-example {m : Machine SourcePt} {key : String} {q : Place} :
-    ¬ LaunchPlace (fun _ _ => none) (fun t : String => some t) (fun _ _ _ => True) m key q := by
-  rintro ⟨_, _, eq, _⟩
+/-- Neither a root with no declared type nor a place with no type passes,
+even if the reader relates every key to every place. -/
+example {m : Machine SourcePt} {key : SitePlace} {q : Place} :
+    ¬ PositionBasis (T := String) (fun _ _ => none) (fun _ => none) (fun _ _ _ => True) m key q := by
+  rintro ⟨_, _, _, eq, _⟩
   cases eq
+
+example {m : Machine SourcePt} {key : SitePlace} {q : Place} :
+    ¬ PositionBasis (T := String) (fun _ _ => some "u64") (fun _ => none) (fun _ _ _ => True) m key q := by
+  rintro ⟨_, _, _, _, ⟨_, eq⟩ | ⟨_, _, _, _, eq⟩⟩ <;> cases eq
+
+/-- A missing parent of the place refuses the walk before any type is read. -/
+example {rootTy : Machine SourcePt → Root → Option String} {typeOf : SitePlace → Option String}
+    {listed : Machine SourcePt → SitePlace → Place → Prop} {m : Machine SourcePt} {key : SitePlace}
+    {q : Place} {i : Nat} (inside : i < q.path.length)
+    (missing : m.store.holds ⟨q.root, q.path.take i⟩ = false) :
+    ¬ PositionBasis rootTy typeOf listed m key q := by
+  rintro ⟨parents, _⟩
+  exact Bool.false_ne_true (missing.symm.trans (parents i inside))
 
 private def tagged : TypeCells String :=
   { Probe.SourceHandles.handleCells with word := "word", variants := fun _ => [["u64"], ["shared"]] }
@@ -77,13 +96,13 @@ example (r : Root) : ¬ RowKept.Protected ⟨r, [0]⟩ ⟨r, [0, 0]⟩ := by
 
 /-- Check that the reduced input can discharge the actual handle-view
 boundary, with the same physical reading and type table. -/
-example {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+example {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {prog : Prog T K} {c : Started SiteCode} {env : Env} {r : Realization T SourcePt}
-    {J : Judges Q} {view : LaunchReading SourcePt Q T}
-    {tc : TypeCells T} {typeOf : Q → Option T} {outside : T → Prop}
+    {J : Judges SitePlace} {view : LaunchReading SourcePt SitePlace T}
+    {tc : TypeCells T} {typeOf : SitePlace → Option T} {outside : T → Prop}
     {rootTy : Machine SourcePt → Root → Option T} {declared : Machine SourcePt → Root → T → Prop}
-    {external : Machine SourcePt → Root → Prop} {listed : Machine SourcePt → Q → Place → Prop}
-    (D : RedirectRows c env J view)
+    {external : Machine SourcePt → Root → Prop} {listed : Machine SourcePt → SitePlace → Place → Prop}
+    {H : Machine SourcePt → Prop} (D : RedirectRows c env J view) (ends : AfterRaceFree c env H)
     (unordered : RowsNameTheirPlaces (P := SourcePt) c env.unordered)
     (live : LiveRootTypes c env rootTy declared)
     (types : MemberDeclarationTypes tc typeOf outside rootTy external listed)
@@ -92,9 +111,9 @@ example {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     (tails : FirstFramesMakeNoTail c env view.views)
     (grounds : ∀ m g, LaunchingAt c env m g → LaunchGroundsAt J view m g)
     (spared : WritesSpareWords c env view)
-    (localFacts : ∀ ms p, RunTo c env ms p → MemberRows c env J view (ms p) →
+    (localFacts : ∀ ms p, RunTo c env ms p → H (ms p) →
       ∀ before last, TraceCut (ms p) before last → MemberLocals prog c env r view ms p ∧
-        LaunchDeclarations c env view rootTy typeOf listed ms p ∧ WriteSources c env r external ms p)
+        WriteSources c env view typeOf rootTy declared external listed ms p)
     (answers : AnswersFollowTypes J tc typeOf outside)
     (handles : HandlesLieAtHandleTypes c env tc rootTy)
     (formed : SitesFormed c.code) (read : ViewsHaveTheirMembers c.code J view.views)
@@ -105,7 +124,7 @@ example {T K Q : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     let den := denotesAt c env (physical c view.views (launchDenotes view)) m
     ViewsTellHandles c env J V den m ∧ LaunchValuesCovered c env J V den m :=
   siteCode_handleViews answers
-    (D.memberWritesTyped unordered live types places counted tails grounds spared localFacts)
+    (D.memberWritesTyped ends unordered live types places counted tails grounds spared localFacts)
     handles D.permitted formed read cells positions reach free
 
 /-- A write in the same list cannot turn a declaration into an

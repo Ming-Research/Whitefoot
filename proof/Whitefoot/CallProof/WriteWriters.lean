@@ -129,6 +129,32 @@ theorem MemberRows.state_held (end_ : MemberRows c env J view (ms p))
   rw [← L.inherited run ju up look] at held
   simpa [Strand.reach, empty] using held
 
+/-- The outside state a member writes is alive at the launch, where the
+starter holds it. -/
+theorem MemberInputs.state_at_launch (I : MemberInputs c env r J view ms p)
+    (end_ : MemberRows c env J view (ms p)) (run : RunTo c env ms p)
+    (L : MemberLaunch c env ms p j st g members cells next y k)
+    (jt : j < t) (lt : t < p) (below : y <+: s) (made : MadeAt ms t n s x a)
+    (write : a.writes = true) (named : ¬ OwnRelease (ms t) s a) (root : a.place.root = .state o)
+    (out : ¬ OwnRoot y a.place.root) : a.place.root.inLifetime (ms j) := by
+  have held : o ∈ st.reach.holding :=
+    (end_.changed_state run L jt lt below made write named root).resolve_left fun own => out (by
+      rw [root]
+      exact List.isPrefixOf_iff_prefix.mpr own)
+  have le := Nat.le_of_lt L.begins.lt
+  have pass : PassesThrough c env (ms p) (ms j) := ⟨run.started le, run.reaches le (Nat.le_refl _)⟩
+  have good : MemberStands.Good c env (ms j) :=
+    ⟨pass.1, I.counted _ pass, HeldLive.All.passed I.counted pass⟩
+  obtain ⟨_, _, _, ready⟩ := L.running
+  obtain ⟨ob, found, count⟩ := good.reached ready.lookup ready.active held
+  rw [root]
+  change ∃ ob, (ms j).obj? o = some ob ∧ ob.live = true
+  refine ⟨ob, found, ?_⟩
+  cases live : ob.live with
+  | true => rfl
+  | false =>
+    exact (count ((OtherStep.Inv.path pass.1 (OtherStep.Inv.start c)).dead o ob found live)).elim
+
 /-- A step of a member leaves the execution running. -/
 private theorem still_going {m m' : Machine SourcePt} {src : StepSource} {actor : Strand SourcePt}
     (step : stepAt c env m src = some m') (live : src ≠ .terminate)
