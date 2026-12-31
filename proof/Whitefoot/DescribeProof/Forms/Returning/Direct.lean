@@ -491,7 +491,7 @@ theorem returning_does (h : Here R src m prior s f strand fn s0 st0 inputs)
       split <;> rfl
     rw [jumps] at path ⊢
     refine does_slots (s := s) row.plain spare _ inside path fun t more _ beside writes same => ?_
-    refine atomic_slots h reads row.laws stands named row.released length writes saved formed ?_
+    refine atomic_slots (shown := hidden) h reads row.laws stands named row.released length writes saved formed ?_
     refine does_edge_by (pt := ⟨name, pos, phase, none⟩) (k := k) (owns := []) (hidden := hidden) (established := [])
       (extra := []) (first := []) (aside := aside) row.named rfl row.released (fun x mem => ?_)
       (fun _ h => by cases h)
