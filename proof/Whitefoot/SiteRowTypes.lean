@@ -80,6 +80,29 @@ private theorem shift_types {targs tys : List Ty} {op : Op} {rt : Ty} {c : FactC
     · cases admitted
   · cases admitted
 
+/-- A list of terms that has types has as many. -/
+private theorem types_length {σ : RelSetting} {T : String → Option σ.Ty} : ∀ {terms : List Term} {tys : List σ.Ty},
+    typesOf σ T (terms.foldr Terms.cons .nil) = some tys → terms.length = tys.length
+  | [], tys, h => by
+    simp only [List.foldr_nil, typesOf] at h
+    cases h
+    rfl
+  | t :: rest, tys, h => by
+    simp only [List.foldr_cons, typesOf] at h
+    cases first : typeOf σ T t with
+    | none =>
+      rw [first] at h
+      cases h
+    | some ty =>
+      cases more : typesOf σ T (rest.foldr Terms.cons .nil) with
+      | none =>
+        rw [first, more] at h
+        cases h
+      | some others =>
+        rw [first, more] at h
+        cases h
+        exact congrArg (· + 1) (types_length more)
+
 /-- The result facts of an operation have one type on both sides. -/
 private theorem result_typed {st next : SiteState src} {name : String} {args : List String} {occ : Occurrence}
     {row : ScalarRow} {rt : Ty} {s : Stated} {i : Nat}
@@ -104,19 +127,17 @@ private theorem result_typed {st next : SiteState src} {name : String} {args : L
   · obtain ⟨tys, rfl⟩ := shift_types admitted context type
     rw [tys] at operands
     generalize args.map st.termOf = terms at operands clause
+    have two : terms.length = 2 := types_length operands
     rcases terms with _ | ⟨x, _ | ⟨y, _ | ⟨z, rest⟩⟩⟩
-    · simp [typesOf] at operands
-    · simp only [List.foldr_cons, List.foldr_nil, typesOf] at operands
-      split at operands <;> simp_all
+    · exact absurd two (by simp)
+    · exact absurd two (by simp)
     · obtain ⟨first, second⟩ := type_two operands
       have shape := stated.symm.trans (TableEquations.quotient_clause clause)
       cases shape
       refine ⟨MT.owned t.ty, result, ?_⟩
       exact row_two FactsExact.spell_div (FactsExact.select_div _ t) first
         (row_two FactsExact.spell_ishl (FactsExact.select_ishl _ t) rfl second)
-    · simp only [List.foldr_cons, typesOf] at operands
-      repeat' split at operands
-      all_goals simp_all
+    · exact absurd two (by simp)
 
 /-! ## One step -/
 
@@ -167,15 +188,15 @@ theorem siteAct_typed (laws : StateLaws (siteStateSetting src)) {st : SiteState 
     have result := typeOf_mono (σ := siteRelSetting src) rise _ _ left.result.type
     obtain ⟨spelled, names, _, _, context, _⟩ := readOccurrence_spec read
     cases made with
-    | @result i s route mem =>
+    | @result i s route here =>
       intro a op ts xs source none_ stated known
       have none_ : route = none := none_
       subst none_
       exact result_typed context selected (typesOf_mono (σ := siteRelSetting src) rise _ _ left.operands.types)
-        result mem a op ts xs source rfl stated known
-    | @application i c app mem =>
+        result here a op ts xs source rfl stated known
+    | @application i c app here =>
       obtain ⟨_, type, _⟩ := application_read left.wf typed left.nodes left.facts raw.2.2.2.2 spelled names
-        selected performed.value left.operands mem
+        selected performed.value left.operands here
       intro a op ts xs _ _ stated _
       have stated : Stated.rel (.cmp .eq (.name _) app) = .rel (.cmp .eq a (.row op ts xs)) := stated
       cases stated

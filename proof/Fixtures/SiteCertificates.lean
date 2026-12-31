@@ -29,10 +29,10 @@ open DerivedSites (params)
 /-- The caller only supplies family bounds before evaluating the arguments. -/
 example {src : Source} {prm : RowParams} {st : SiteState src}
     {before : List (Act (siteStateSetting src))} {info : CallInfo (siteStateSetting src)}
-    (given : DescribeProof.CallEdges.Given (siteStateParams src prm) before info)
+    (edges : DescribeProof.CallEdges.Given (siteStateParams src prm) before info)
     (published : QuotientProof.Published st.facts) :
     QuotientProof.Published (siteActs st before).facts :=
-  SiteWithdrawal.published_arguments (st := st) given published
+  SiteWithdrawal.published_arguments (st := st) edges published
 
 /-- Even after withholding inside nested members, a start cannot introduce
 a new row or change a row's condition or route while evaluating arguments. -/
@@ -80,6 +80,12 @@ example (prm : RowParams) (src : Source) (f : SourceFn) (path : List SoloMember)
   exact QuotientProof.family_path code _ lookup
     (SiteWithdrawal.start_rows prm src f path w p st start) mem family
 
+/-- The name of a value written at once is the name with its tag apart. -/
+private theorem value_name (a : String) : a ++ toString " value" = a ++ toString " " ++ toString "value" := by
+  have parts : toString " value" = toString " " ++ toString "value" := by
+    first | rfl | decide +kernel | simp
+  rw [String.append_assoc, parts]
+
 /-- An infix result follows both operand walks. Its generated name and
 the final row's formation need no independent premises. -/
 example (prm : RowParams) (src : Source) (pt : SourcePt) (rd : ActReads (siteStateSetting src))
@@ -94,6 +100,7 @@ example (prm : RowParams) (src : Source) (pt : SourcePt) (rd : ActReads (siteSta
     (free : st.has "%quotient bound" = false)
     (prior : QuotientProof.Published st.facts) :
     QuotientProof.Published (siteActs st acts).facts := by
+  rw [value_name] at made
   refine SiteWithdrawal.published_infix prm src pt "value" rd fuel e a op b st acts x
     kids ?_ made laws wf formed free prior
   rw [slash]
@@ -112,8 +119,9 @@ example (prm : RowParams) (src : Source) (pt : SourcePt) (rd : ActReads (siteSta
     (formed : st.actsFormed acts = true)
     (free : st.has "%quotient bound" = false)
     (prior : QuotientProof.Published st.facts) :
-    QuotientProof.Published (siteActs st acts).facts :=
-  SiteWithdrawal.published_shift prm src pt "value" rd fuel e ck st acts x
+    QuotientProof.Published (siteActs st acts).facts := by
+  rw [value_name] at made
+  exact SiteWithdrawal.published_shift prm src pt "value" rd fuel e ck st acts x
     kids target made laws wf formed free prior
 
 /-- `fill` writes elements of an array from a loop with the steps `steps` in
@@ -1136,6 +1144,7 @@ example (prm : RowParams) (src : Source) (pair : SitePair) (q : SPos)
   unfold SitePair.launch
   rw [head]
   simp only [SoloTable.slice_eq]
+  rfl
 
 end SiteCertificates
 
@@ -1332,7 +1341,7 @@ example {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
     {targs : List String} {ws : List Owned} {r : Owned}
     (reads : R.Reads src) (laws : StateLaws (R.setting src)) (wf : st.WellFormed = true)
     (cover : CoversUnder (R.setting src) st a v) (folds : StoresFold a)
-    (formed : info.formedIn st = true) (given : DescribeProof.CallEdges.Given (R.stateParams src) before info)
+    (formed : info.formedIn st = true) (edges : DescribeProof.CallEdges.Given (R.stateParams src) before info)
     (args : ReturnArgs (R.setting src) st info v params) (helds : params.map (·.held) = ws.map Held.owned)
     (here : CalledInPlace R src m s f info.callee targs a.store events r)
     (ran : (R.params src).operation info.callee targs ws = .ok r)
@@ -1341,7 +1350,7 @@ example {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
     ∃ w, CoversUnder (R.setting src) (callContinuation (R.setting src) st info.withoutPosts) b w ∧
       FromCall st info.withoutPosts a b (.owned r) (· = v) w := by
   obtain ⟨w, covered, fromCall, _⟩ := SiteWithdrawal.in_place_without_posts reads laws wf cover folds
-    formed given args helds here ran (by intro op linked; rw [plain] at linked; cases linked)
+    formed edges args helds here ran (by intro op linked; rw [plain] at linked; cases linked)
   exact ⟨w, covered, fromCall⟩
 
 /-- A linked row with no entry clauses still has to deliver the
@@ -1353,7 +1362,7 @@ example {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
     {targs : List String} {ws : List Owned} {r : Owned}
     (reads : R.Reads src) (laws : StateLaws (R.setting src)) (wf : st.WellFormed = true)
     (cover : CoversUnder (R.setting src) st a v) (folds : StoresFold a)
-    (formed : info.formedIn st = true) (given : DescribeProof.CallEdges.Given (R.stateParams src) before info)
+    (formed : info.formedIn st = true) (edges : DescribeProof.CallEdges.Given (R.stateParams src) before info)
     (args : ReturnArgs (R.setting src) st info v params) (helds : params.map (·.held) = ws.map Held.owned)
     (here : CalledInPlace R src m s f info.callee targs a.store events r)
     (ran : (R.params src).operation info.callee targs ws = .ok r)
@@ -1363,7 +1372,7 @@ example {R : Reader} {src : SourceProgram} {st : State (R.setting src)}
     ∃ w, CoversUnder (R.setting src) (callContinuation (R.setting src) st info.withoutPosts) b w ∧
       FromCall st info.withoutPosts a b (.owned r) (· = v) w := by
   obtain ⟨w, covered, fromCall, _⟩ := SiteWithdrawal.in_place_without_posts reads laws wf cover folds
-    formed given args helds here ran (by
+    formed edges args helds here ran (by
       intro other found clause mem
       rw [linked] at found
       cases found
@@ -1378,7 +1387,7 @@ example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.
     (entry : (R.stateParams src).entry g = some sig)
     (clauses : ∀ d, (R.stateParams src).declared g.name = some d → ParameterClausesAgree sig d)
     {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
-    (given : DescribeProof.CallEdges.Given (R.stateParams src) before info) (callee : info.callee = g.name)
+    (edges : DescribeProof.CallEdges.Given (R.stateParams src) before info) (callee : info.callee = g.name)
     {st : State (R.setting src)} {v : SValuation} {params : List (RootEntry (R.setting src).toRelSetting)}
     {a : ArrivalAt (R.setting src)} (args : ReturnArgs (R.setting src) st info v params)
     (arrived : EntryFrame.Arrived params sig a) {s : Store}
@@ -1388,7 +1397,7 @@ example {R : Reader} {src : SourceProgram} (accepts : R.Accepts src) (reads : R.
     (located : comparisonParts (R.setting src) sig a.entry (entryFrame (R.setting src) sig a).roots = some parts)
     (apart : ComparedPart.separated parts = true) :
     callCompared (R.setting src) st info.withoutPosts v s params = true := by
-  apply SiteWithdrawal.compared_from_installation accepts reads hg entry clauses given callee args arrived held constants
+  apply SiteWithdrawal.compared_from_installation accepts reads hg entry clauses edges callee args arrived held constants
   unfold comparedApart
   exact (Option.any_eq_true _ _).mpr ⟨parts, located, by simpa only [List.append_nil] using apart⟩
 
@@ -1414,7 +1423,7 @@ example (r dropped w arg : ComparedPart)
     (checked : ComparedPart.separated [r, dropped, w, arg] = true) :
     ComparedPart.separated [r, w, arg] = true := by
   have keep : [r, w].Sublist [r, dropped, w] :=
-    .cons₂ r (.cons dropped (List.Sublist.refl [w]))
+    .cons_cons r (.cons dropped (List.Sublist.refl [w]))
   exact SiteWithdrawal.separated_retained keep [arg] checked
 
 /-- Only the projected return is available, with no sources for dropped
