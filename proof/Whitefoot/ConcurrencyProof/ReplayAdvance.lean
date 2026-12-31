@@ -187,14 +187,14 @@ theorem cutSeparation
   obtain ⟨under, origin⟩ := record.origins f (by rw [single]; exact List.mem_singleton_self _)
   have live : ∀ h ∈ current.frames, h.act ∈ q.store.acts := fun h mem =>
     held.live h.act (List.mem_append_left _ (List.mem_map.mpr ⟨h, mem, rfl⟩))
-  have head := entry f.act (live f (by rw [frames]; exact List.mem_cons_self))
-    (by rw [origin]; exact under)
+  have head := entry f.act (by rw [origin]; exact under)
+    (live f (by rw [frames]; exact List.mem_cons_self))
   have unique := (List.nodup_append.mp held.nodup).1
   rw [frames, List.map_cons] at unique
   have apart : ∀ g ∈ rest, ¬ z <+: g.origin := by
     intro g mem inside
     have member : g ∈ current.frames := by rw [frames]; exact List.mem_cons_of_mem _ mem
-    have same := entry g.act (live g member) (by rw [home g member]; exact inside)
+    have same := entry g.act (by rw [home g member]; exact inside) (live g member)
     exact (List.nodup_cons.mp unique).1 (List.mem_map.mpr ⟨g, mem, same.trans head.symm⟩)
   refine ⟨apart, ?_⟩
   intro x mem inside

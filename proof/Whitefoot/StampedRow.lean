@@ -30,6 +30,10 @@ theorem rowStamp_overlap {C : Type} [Code C P] (c : C) (m : Machine P) (store : 
     (cells : List Cell) (next : P) :
     rowStamp c m store st f fs (.overlap es cells next) = ⟨none, [], none⟩ := rfl
 
+theorem windowStrand_overlap (st : Strand P) (fs : List (Frame P)) (es : List (P × List (String × Held)))
+    (cells : List Cell) (next : P) (boundary : Option WindowBoundary) :
+    windowStrand st fs (.overlap es cells next) boundary = st := rfl
+
 theorem rowStamp_create {C : Type} [Code C P] (c : C) (m : Machine P) (store : Store)
     (st : Strand P) (f : Frame P) (fs : List (Frame P)) (kind : ObjKind)
     (walk : Owned → List ObjId) (v : Owned) (dest : Place) (next : P) :

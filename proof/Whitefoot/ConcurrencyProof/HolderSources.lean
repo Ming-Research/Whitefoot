@@ -240,7 +240,7 @@ theorem source (t : Turn c env J V den m m' src) (low : m.trace.size ≤ j) (hj 
   have taken : StepTaken c env m' m x.id := by
     rw [id]
     exact ⟨t.reach, m', t.step, .refl _⟩
-  have reads {prior : List Access} (all : ∀ b ∈ prior, .access b ∈ before) (q : Place) (h : ReadIn prior q) :
+  have reads {prior : List Access} (all : StepUses.ReadsIn before prior) (q : Place) (h : ReadIn prior q) :
       ∃ (l : Nat) (d : Event), m.trace.size ≤ l ∧ m'.trace[l]? = some d ∧
         d.kind = .access { kind := .read, place := q } := by
     obtain ⟨l, d, low', _, rest⟩ := seen _ (all _ h)
@@ -271,7 +271,7 @@ theorem source (t : Turn c env J V den m m' src) (low : m.trace.size ≤ j) (hj 
   | idle h =>
     rw [h o] at uses
     cases uses
-  | row ran split all =>
+  | row _ ran split all =>
     have sources := (t.faithful.stayLocal.1 m x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.1
     have here := sources.1 _ _ _ split
     have links := links_of sources

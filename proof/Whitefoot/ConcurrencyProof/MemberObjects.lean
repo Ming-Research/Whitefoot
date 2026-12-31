@@ -139,9 +139,9 @@ theorem stateUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
       rcases state a rfl o root with held | ⟨i, rest, owes⟩
       · exact .held look (ChildWrites.writeHolding_sub held)
       · exact .held look (receives x mem i a.place (by rw [owes]; exact List.mem_cons_self) o root)
-    | row ran split _ =>
+    | row deferred ran split _ =>
       exact .held look (admitted_state (ReplayMatch.rowAdmittedFrom x.reach _ ran.row
-        (by simp [RowEvent.accesses]) a (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)) root)
+        (by simp [RowEvent.accesses]) { a with deferred } (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)) root)
     | made kind' after =>
       obtain ⟨l, d, low', _, hd, dk⟩ := seen _ after
       obtain ⟨_, rfl⟩ := named root

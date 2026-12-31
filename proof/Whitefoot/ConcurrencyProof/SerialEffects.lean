@@ -205,7 +205,7 @@ theorem same_rows {leftStamp rightStamp : WindowStamp} {windows : List (ActId ×
     (∀ a b k, ctl₂ ≠ .close a b k) ∧ (∀ fn args s d, ctl₂ ≠ .endExecution fn args s d) ∧
       ofRow evs₂ ++ added ctl₂ = ofRow evs₁ ++ added ctl₁ ∧
       ∀ i, claimed (RowEvent.accesses evs₂) i = claimed (RowEvent.accesses evs₁) i := by
-  have same := same_effects (row_tally recordU left) (row_tally recordV right) before after
+  have same := same_effects (row_tally recordU left) (row_tally (st := { st with windows }) recordV right) before after
   have inside : (st.id.isEmpty && fs.isEmpty) = false := by rw [named]; rfl
   have one := effects_added left stays₁ (by rintro a b k rfl; simp [Control.waits] at quiet)
     (by rintro a b s d rfl; simp [Control.waits] at quiet) inside
@@ -222,7 +222,7 @@ theorem same_rows {leftStamp rightStamp : WindowStamp} {windows : List (ActId ×
     simp [applyControl, member] at right
   have two := effects_added right stays₂ keeps goes inside
   refine ⟨keeps, goes, two.symm.trans (same.trans one), fun i => ?_⟩
-  have second := row_claims recordV right two i
+  have second := row_claims (st := { st with windows }) recordV right two i
   rw [after, before] at second
   exact Nat.add_left_cancel (second.symm.trans (row_claims recordU left one i))
 

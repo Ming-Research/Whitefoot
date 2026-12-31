@@ -912,7 +912,7 @@ theorem actualEvents (facts : MemberFacts c env J V den T m) (occ : b.Occurs c e
         · cases kind'
           obtain ⟨_, _, words, _⟩ :=
             here.rows t f fs store evs ctl found (running t found) empty frames row
-          exact privateWord_prefix (words _ mem' sh)
+          exact privateWord_prefix (words acc' mem' sh)
       · intro acc kind o rd root
         rw [kind] at made
         rcases made with q | ⟨acc', f, fs, store, evs, ctl, empty, frames, row, kind', mem'⟩

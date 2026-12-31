@@ -1173,8 +1173,11 @@ theorem Standing.own (made : HandlesNotMade c env m) (reach : Reaches c env (Mac
             omega
           let stamp := rowStamp c u store x f fs ctl
           let running := windowStrand { x with steps := x.steps + 1 } fs ctl stamp.localBoundary
-          rw [← Machine.afterStampedRow_eq u x.id store evs
-            (rowStamp c u store { x with steps := x.steps + 1 } f fs ctl)] at raw
+          have raw : applyControl env (u.afterStampedRow x.id store evs stamp) running f fs ctl
+              (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) =
+              .next n e := by
+            rw [Machine.afterStampedRow_eq]
+            exact raw
           have counts := ReplaySteps.stamped_counts u x.id store evs stamp
           have objs : ∀ o, ((u.afterStampedRow x.id store evs stamp).obj? o).map Obj.handles =
               (u.obj? o).map Obj.handles := fun o => by

@@ -84,7 +84,7 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
     exact ⟨reach, n, step, .refl _⟩
   obtain ⟨_, _, mv⟩ := moves reach step (by intro h; cases h)
   have active : x.completed = false := mv.adds.active _ _ rfl look
-  have reads {prior : List Access} (all : ∀ b ∈ prior, .access b ∈ before) : Reads u n (ReadIn prior) := by
+  have reads {prior : List Access} (all : StepUses.ReadsIn before prior) : Reads u n (ReadIn prior) := by
     intro p h
     obtain ⟨l, d, low', _, hd, dk⟩ := seen _ (all _ h)
     exact ⟨d, mem_events low' hd, dk⟩
@@ -94,11 +94,11 @@ theorem valueUse (reach : Reaches c env (Machine.start c) u) (step : stepAt c en
   | idle h =>
     rw [h o] at uses
     cases uses
-  | @row f _ _ _ _ prior _ rest ran split all =>
+  | @row f _ _ _ _ prior _ rest deferred ran split all =>
     have sources := (faith.1 u x _ _ _ _ _ taken mem ran.mode ran.owes ran.frames ran.row).2.2.1
     have here := sources.1 _ _ _ split
     have links := HandleOrder.links_of sources
-    have adm := ReplayMatch.rowAdmittedFrom x.reach _ ran.row (by simp [RowEvent.accesses]) a
+    have adm := ReplayMatch.rowAdmittedFrom x.reach _ ran.row (by simp [RowEvent.accesses]) { a with deferred }
       (by rw [split]; exact List.mem_append_right _ List.mem_cons_self)
     have both := here
     refine .selected (y := x) (f := f) look (fun _ h => .inl h) (source := ReadIn prior) ?_ (reads all)
