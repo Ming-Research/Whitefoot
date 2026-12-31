@@ -16,6 +16,7 @@ namespace Kernel.DescribeProof.HostCalls
 
 open FormsProof StrandLocal StateProof
 open CallLanding (pointOf)
+open _root_.Kernel.DescribeProof.Formed (liveEdges walkLeaves)
 
 /-- The comparison can omit a reserved result slot. The remaining roots come from the caller or from the new binding. Use the stack
 resumed by this very call to compare references at the end of the wait. -/
@@ -288,9 +289,10 @@ theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : En
     (source : e.src = g.point) (called : e.call = some c) :
     ReceivesDelivery R src m prior s f e c st a1 out a2 result := by
   have own : f.readAct = g.act := row.own.symm.trans here.own
-  rcases landing.2 with statement | ⟨xs, i, second, stage, saved, resumes, land, listed⟩
-  swap
-  · rw [← own] at saved
+  rcases landing.2 with statement | item
+  case inr =>
+    obtain ⟨xs, i, second, stage, saved, resumes, land, listed⟩ := item
+    rw [← own] at saved
     have eq := (List.cons.inj saved).1
     subst dest
     exact host_list_delivery h known covered free so ready arrives stage row resumes live source
@@ -298,6 +300,7 @@ theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : En
   have inside := statement.inside here.stands
   obtain ⟨stmt, rd, fuel, l, rowed, landed, places, resume, lands⟩ := statement
   obtain ⟨frame, _, resumption, _⟩ := host_arrived h free so.execution ready arrives row callerAt
+  unfold ReceivesDelivery
   intro S vs follow
   have side := EntryCalls.rowed_side (RootTypes.stmt_derived h.reads here.mem here.stands) rowed
   have resumed := CallLanding.resumed_slots (act := g.act) h.reads (by rw [← here.named]; exact here.fn_)
