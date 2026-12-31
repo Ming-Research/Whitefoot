@@ -488,27 +488,6 @@ theorem siteCode_launchesFitAt {Q : Type} {c : Started SiteCode} {env : Env} {J 
       refine ⟨q, place, ?_⟩
       exact (Cell.namedBy_one positions one).mpr same
 
-/-- Whether the judgment permits each listed site by the judges of the whole code. -/
-def SiteCode.allPermitted (c : SiteCode) : Bool :=
-  c.sites.all fun s => (s.members c.base.params c.base.source).any fun ms =>
-    (s.view c.base.source (ms.map (·.1))).any (·.permits c.judges)
-
-/-- The check of the listed sites permits every launch an execution can reach,
-whichever sites the implementation takes: a launch is of a listed site, and its
-view is the one checked. -/
-theorem SiteCode.permittedLaunches {c : SiteCode} (ok : c.allPermitted = true) (env : Env)
-    (start : Machine SourcePt) : PermittedLaunches c env c.judges c.launchView start := by
-  intro m st f members cells next _ site _
-  obtain ⟨_, _, _, _, _, _, row⟩ := site
-  obtain ⟨s, here, _⟩ := SiteCode.launch_row row
-  have one := List.all_eq_true.mp ok s (List.mem_of_find?_eq_some here)
-  obtain ⟨ms, made, one⟩ := (Option.any_eq_true _ _).mp one
-  obtain ⟨v, view, permits⟩ := (Option.any_eq_true _ _).mp one
-  have read : c.launchView f.point = v := by
-    simp only [SiteCode.launchView, here, made, Option.getD_some, view]
-  rw [read]
-  exact permits
-
 /-- `siteCode_launchesFitAt` after each step from a trace without a race. -/
 theorem siteCode_launchesFit {Q : Type} {c : Started SiteCode} {env : Env} {J : Judges Q}
     {views : SourcePt → SiteView Q} (formed : SitesFormed c.code) (read : ViewsHaveTheirMembers c.code J views)
