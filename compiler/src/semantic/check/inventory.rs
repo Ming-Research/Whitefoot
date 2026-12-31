@@ -16,6 +16,7 @@ use crate::SemanticCompilerFailure;
 #[derive(Clone, Default)]
 pub(super) struct InventoryView {
     pub(super) nominals: Vec<NominalId>,
+    /// The nominals whose layout is not yet known to hold no cycle.
     pub(super) layout_pending: Vec<NominalId>,
     nominal_members: HashSet<NominalId>,
     /// Only a completed non-object can leave this list permanently.
@@ -127,20 +128,6 @@ impl TypeContext<'_> {
     pub(super) fn select_view(&mut self, view: InventoryView) {
         self.view = view;
         self.nominal_layouts_acyclic_at = None;
-        #[cfg(test)]
-        {
-            super::instance_work::add(|c| c.layout_selections += 1);
-            self.layout_view_invalidated = true;
-        }
-    }
-
-    pub(super) fn invalidate_layout_view(&mut self) {
-        self.nominal_layouts_acyclic_at = None;
-        #[cfg(test)]
-        {
-            super::instance_work::add(|c| c.layout_activations += 1);
-            self.layout_view_invalidated = true;
-        }
     }
 
     /// A declared source head precedes its fields, including a recursive Box
@@ -154,19 +141,17 @@ impl TypeContext<'_> {
             let substitution = substitution.clone();
             self.activate_substitution(&substitution)?;
             self.view.add_nominal(id);
-            self.invalidate_layout_view();
+            self.nominal_layouts_acyclic_at = None;
             self.activate_nominal_fields(id)?;
         } else {
             self.activate_nominal_fields(id)?;
             self.view.add_nominal(id);
-            self.invalidate_layout_view();
+            self.nominal_layouts_acyclic_at = None;
         }
         Ok(())
     }
 
     pub(super) fn activate_nominal_fields(&mut self, id: NominalId) -> Result<(), CheckStop> {
-        #[cfg(test)]
-        super::instance_work::add(|c| c.activate += 1);
         let fields = match &self.nominal(id)?.kind {
             CheckedNominalKind::Struct { fields } => fields.iter().map(|field| field.ty).collect(),
             CheckedNominalKind::Enum { variants } => variants

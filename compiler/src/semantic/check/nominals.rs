@@ -71,8 +71,6 @@ impl<'unit> TypeContext<'unit> {
     /// Appends one nominal instance, a change to the table.
     pub(super) fn push_nominal(&mut self, nominal: CheckedNominal) {
         self.view.add_nominal(nominal.id);
-        #[cfg(test)]
-        super::instance_work::add(|c| c.layout_additions += 1);
         self.nominals.push(nominal);
         self.nominal_table_changed();
     }
@@ -141,27 +139,18 @@ impl<'unit> TypeContext<'unit> {
         self.prelude_types.get(id.0 as usize).copied().flatten()
     }
     /// Rejects a nominal whose layout contains itself other than through a
-    /// `Box`. The selected roots and their dependencies are walked again
-    /// only after an instance was appended or completed or the selected
-    /// view changed; each such change invalidates the cached judgment.
+    /// `Box`. A nominal whose embedded dependencies are all complete and
+    /// free of cycles is walked once. The others are walked again after an
+    /// instance was appended or completed or the selected view changed.
     ///
     /// [TYPE-2] rejects the declaration.
     pub(super) fn reject_recursive_nominal_layouts(
         &mut self,
         check_context: &CheckContext<'_>,
     ) -> Result<(), CheckStop> {
-        #[cfg(test)]
-        super::instance_work::add(|c| c.layout_calls += 1);
         if self.nominal_layouts_acyclic_at == Some(self.nominal_generation) {
             return Ok(());
         }
-        #[cfg(test)]
-        super::instance_work::add(|c| {
-            c.layout_passes += 1;
-            c.layout_view_misses += usize::from(self.layout_view_invalidated);
-            self.layout_view_invalidated = false;
-
-        });
         let mut colors = std::collections::HashMap::new();
         for &id in &self.view.layout_pending {
             let root = id.0 as usize;
@@ -182,8 +171,6 @@ impl<'unit> TypeContext<'unit> {
                         && dependencies.iter().all(|id| self.layout_complete.contains(id))
                     {
                         let fresh = self.layout_complete.insert(self.nominals[*current].id);
-                        #[cfg(test)]
-                        super::instance_work::add(|c| c.layout_revisits += usize::from(!fresh));
                         debug_assert!(fresh);
                     }
                     colors.insert(*current, 2);
@@ -655,4 +642,77 @@ impl<'unit> TypeContext<'unit> {
         }
         Ok(id)
     }
+}
+
+/// A cycle can close when a head already walked receives its fields, or be
+/// seen first when another view is selected. Neither may be hidden by the
+/// layouts already known to hold no cycle.
+#[cfg(test)]
+#[test]
+fn a_layout_cycle_shows_after_a_completion_and_after_a_view_change() {
+    crate::semantic::tests::with_resolved_semantics(
+        b"fn sample() -> result: unit pure {\n  return unit;\n}\n",
+        |resolved, _| {
+            let declarations = super::DeclarationInventory::new(resolved).ok().expect("declarations");
+            let holding = |ids: &[u32]| CheckedNominalKind::Struct {
+                fields: ids
+                    .iter()
+                    .map(|&id| CheckedField {
+                        name: "part".into(),
+                        ty: CheckedType::Nominal(NominalId(id)),
+                        readonly: false,
+                    })
+                    .collect(),
+            };
+            let table = |kinds: Vec<(CheckedNominalKind, u8)>| {
+                let mut types = TypeContext::new(&declarations, crate::VerdictScope::Bundle);
+                for (kind, state) in kinds {
+                    let id = NominalId(u32::try_from(types.nominals.len()).unwrap());
+                    types.nominal_states.push(state);
+                    types.push_nominal(CheckedNominal {
+                        id,
+                        name: "Node".into(),
+                        kind,
+                        linear: false,
+                        nocopy: true,
+                        result_list: false,
+                    });
+                }
+                types
+            };
+            fn accepts(types: &mut TypeContext<'_>) -> bool {
+                types.reject_recursive_nominal_layouts(&CheckContext::default()).is_ok()
+            }
+
+            // 0 is a head without fields yet, 1 holds it, and 2 is unrelated.
+            for (part, accepted) in [(1, false), (2, true)] {
+                let mut types =
+                    table(vec![(holding(&[]), 1), (holding(&[0]), 2), (holding(&[]), 2)]);
+                assert!(accepts(&mut types));
+                assert_eq!(types.layout_complete, HashSet::from([NominalId(2)]));
+                types.nominals[0].kind = holding(&[part]);
+                types.nominal_states[0] = 2;
+                types.nominal_table_changed();
+                assert_eq!(accepts(&mut types), accepted, "the head completed with {part}");
+            }
+
+            // 1 and 2 hold each other, or 2 holds 1 through the box 3.
+            for (back, accepted) in [(1, false), (3, true)] {
+                let content = CellContent::owned(CheckedType::Nominal(NominalId(1)));
+                let mut types = table(vec![
+                    (holding(&[]), 2),
+                    (holding(&[2]), 2),
+                    (holding(&[back]), 2),
+                    (CheckedNominalKind::Box { content, region: None }, 2),
+                ]);
+                let whole = types.view.clone();
+                let mut small = super::inventory::InventoryView::default();
+                small.add_nominal(NominalId(0));
+                types.select_view(small);
+                assert!(accepts(&mut types));
+                types.select_view(whole);
+                assert_eq!(accepts(&mut types), accepted, "the view that holds {back}");
+            }
+        },
+    );
 }

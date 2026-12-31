@@ -649,8 +649,6 @@ impl<'unit> Checker<'_, 'unit> {
     ) -> Result<(), CheckStop> {
         let mut index = 0_usize;
         while index < self.types.view.nominals.len() {
-            #[cfg(test)]
-            super::instance_work::add(|c| c.pending += 1);
             let id = self.types.view.nominals[index];
             if self
                 .types
@@ -1020,8 +1018,6 @@ impl<'unit> Checker<'_, 'unit> {
             .get_mut(id.0 as usize)
             .ok_or(SemanticCompilerFailure::InvalidResolution)?
             .kind = kind;
-        #[cfg(test)]
-        super::instance_work::add(|c| c.layout_completions += 1);
         self.types.nominal_table_changed();
         self.types.nominal_states[id.0 as usize] = 2;
         Ok(())
@@ -2078,7 +2074,7 @@ impl<'unit> TypeContext<'unit> {
         if let Some(id) = self.source_nominal_instance(template.declaration, &substitution) {
             self.activate_substitution(&substitution)?;
             if self.view.add_nominal(id) {
-                self.invalidate_layout_view();
+                self.nominal_layouts_acyclic_at = None;
             }
             return Ok(id);
         }
@@ -2248,12 +2244,11 @@ pub(in crate::semantic) mod judged {
         static JUDGED: RefCell<Vec<(NominalId, String)>> = const { RefCell::new(Vec::new()) };
     }
 
+    /// The name is only for the test, so its rendering is not counted.
     pub(super) fn record(instance: NominalId, types: &TypeContext<'_>) -> Result<(), CheckStop> {
         let (nodes, bytes) = instance_work::display_work();
         let name = types.checked_type_name(CheckedType::Nominal(instance))?;
         instance_work::add(|c| {
-            c.recorder_nodes += c.diagnostic - nodes;
-            c.recorder_bytes += c.display_bytes - bytes;
             c.diagnostic = nodes;
             c.display_bytes = bytes;
         });

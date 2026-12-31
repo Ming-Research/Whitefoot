@@ -619,7 +619,6 @@ fn nominal_work_within_the_limit() {
         modules.module("pkg", false).expect("within FN-12");
         let work = take_expansion_work();
         let counts = crate::semantic::instance_work::take();
-        eprintln!("{depth} {work:?} {counts:?}");
         assert!(work.instances > 0);
         counts
     });
@@ -631,7 +630,6 @@ fn nominal_work_within_the_limit() {
                 && large.pairs <= 3 * small.pairs
                 && large.probes <= 3 * small.probes
                 && large.objects <= 3 * small.objects
-                && large.layout_revisits == 0
                 && large.layout_slots <= 3 * small.layout_slots
                 && large.layout_roots <= 3 * small.layout_roots
                 && large.layout_nodes <= 3 * small.layout_nodes

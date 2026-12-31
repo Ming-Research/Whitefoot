@@ -255,7 +255,6 @@ fn repeated_type_arguments_share_identity_work() {
                 .filter(|f| f.name.starts_with("level"))
                 .map(|f| f.symbol.clone()).collect();
             assert_eq!(names.len(), depth + 1, "{names:?}");
-            eprintln!("{names:?}");
         });
         instance_work::take()
     });
