@@ -3,6 +3,7 @@ module
 public import Whitefoot.ConcurrencyProof.StandingFrames
 public import Whitefoot.DescribeProof.LoopHeader
 public import Whitefoot.SafetyProof.FirstHomes
+public import Whitefoot.SafetyProof.LaunchBinder
 public import Whitefoot.SafetyProof.LaunchHeader
 
 /-! # The row that saves what a launch gives its members
@@ -759,19 +760,14 @@ def EndpointsTyped (code : Started SiteCode) (ms : Nat → Machine SourcePt) (j 
       (homeIn frame.point.inside frame.act (hiddenName "upper" site.first)) (hiddenName "upper" site.first)))
 
 /-- The strict history supplies the saved reads and the header. Of
-`StarterHistory` only the endpoint types, the binder's separation and the
-ownership trail of a used reference are still asked for. -/
+`StarterHistory` only the endpoint types and the ownership trail of a used
+reference are still asked for. -/
 theorem starterHistory (w : Witness R) {ty : SourceTyping}
     (inputs : CalleeRows.Inputs (R.started src start received) ty)
     (run : RunTo (R.started src start received) env ms p)
     (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
+    (reads : R.Reads src) (names : ReaderNames (R.code src).base.params (R.code src).base.source)
     (typed : EndpointsTyped (R.started src start received) ms j st g)
-    (fresh : ∀ s, (R.code src).siteAt g.point = some s → s.form ≠ .run →
-      ∀ fn pi, (R.source src).fn? s.fn = some fn → posInfo fn s.first = some pi →
-        (loopBinder pi.stmt s.first).startsWith copyPrefix = false ∧
-        loopBinder pi.stmt s.first ∉
-          ((loopMember s.fn fn g.point.inside g.act s.first pi (g.point.refs.map (·.1))).inputs ++
-            g.point.refs).map Prod.fst)
     (trail : ∀ x v prior rest, g.point.refs = prior ++ (x,v)::rest → x ∉ rest.map Prod.fst →
       ∀ c a place, Uses w src (es[k.index]'L.index).1 c a place x → ∀ ts, v.targets = some ts →
       ∃ root i, (ms j).store.rootExists root = true ∧
@@ -782,7 +778,8 @@ theorem starterHistory (w : Witness R) {ty : SourceTyping}
     StarterHistory w src start received L := by
   have header : ∀ s, (R.code src).siteAt g.point = some s → s.form ≠ .run →
       HeaderInput (R.started src start received) env ms j st g ∧
-        Preparation (R.started src start received) env ms j st g := by
+        Preparation (R.started src start received) env ms j st g ∧
+        ∀ fn, (R.source src).fn? s.fn = some fn → g.point.refs.map Prod.fst ⊆ usedRefs fn [s.first] := by
     intro s here loop
     obtain ⟨s', atSite, ⟨fn, found, made⟩, _⟩ := sourceLaunchRow L
     have eq := Option.some.inj (atSite.symm.trans here)
@@ -798,14 +795,34 @@ theorem starterHistory (w : Witness R) {ty : SourceTyping}
     obtain ⟨n, parent, frame, fs, _, look, stack, step, stable, name, at_, phase, role, ran⟩ :=
       SavedTurn.guardBefore inputs run L atSite loop
     obtain ⟨low, high⟩ := typed s' atSite loop fn pi found info n parent frame fs look stack name at_ phase
-    obtain ⟨input, _, _, prep⟩ := guardInput atSite loop found info look stack step name at_ phase role ran low high
-    exact ⟨input, prep p run L.begins.lt stable⟩
+    obtain ⟨input, _, listed, prep⟩ := guardInput atSite loop found info look stack step name at_ phase role ran low high
+    refine ⟨input, prep p run L.begins.lt stable, fun fn' known => ?_⟩
+    cases Option.some.inj (found.symm.trans known)
+    exact listed
+  have fresh : ∀ s, (R.code src).siteAt g.point = some s → s.form ≠ .run →
+      ∀ fn pi, (R.source src).fn? s.fn = some fn → posInfo fn s.first = some pi →
+        (loopBinder pi.stmt s.first).startsWith copyPrefix = false ∧
+        loopBinder pi.stmt s.first ∉
+          ((loopMember s.fn fn g.point.inside g.act s.first pi (g.point.refs.map (·.1))).inputs ++
+            g.point.refs).map Prod.fst := by
+    intro s here loop fn pi found info
+    obtain ⟨fn', known, _, sound⟩ := inputs.formed s (List.mem_of_find?_eq_some here)
+    cases Option.some.inj (known.symm.trans found)
+    have prod : pi.stmt.prod = "for_stmt" := by
+      cases kind : s.form with
+      | run => exact (loop kind).elim
+      | loop | certified =>
+        simp only [kind] at sound
+        obtain ⟨pi', there, prod, _⟩ := sound
+        cases Option.some.inj (there.symm.trans info)
+        exact prod
+    exact binderSeparate reads names found info prod g.point.inside g.act ((header s here loop).2.2 fn found)
   refine ⟨fun need => ?_, fun s here loop => (header s here loop).1, fresh, trail⟩
   have prep : Preparation (R.started src start received) env ms j st g := by
     obtain ⟨s, here, _⟩ := sourceLaunchRow L
     by_cases form : s.form = .run
     · exact SavedTurn.runPreparation inputs run L here form
-    · exact (header s here form).2
+    · exact (header s here form).2.1
   obtain ⟨⟨x, v⟩, rest, refs⟩ := List.exists_cons_of_ne_nil need
   obtain ⟨n, r, read⟩ := prep x v (by rw [refs]; exact List.mem_cons_self)
   exact ⟨x, v, n, r, read⟩
