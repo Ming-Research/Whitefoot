@@ -173,7 +173,7 @@ theorem waiting_named (h : DescribePremises w permits src env start received)
   · exact .inl own
   · rw [empty] at holds
     cases holds
-  · have pointed := (at_.given z q points).1
+  · have pointed := at_.given z q points
     refine .inr ⟨pointed.away, ?_⟩
     rw [empty, at_.own] at pointed
     exact (waiting_binder h covered free so others look owes mode frames fn_ stands bound).2 q pointed

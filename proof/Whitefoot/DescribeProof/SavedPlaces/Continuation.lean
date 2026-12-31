@@ -57,7 +57,7 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
   have formed := FormalsApart.formed_nexts know.formed state
   subst eq
   cases back with
-  | mk _ _ pre post info S _ _ _ _ _ _ _ params result into at_ taken returned entry _ _ rest =>
+  | mk _ _ pre post info S _ _ _ _ _ _ _ params result _ into at_ taken returned entry _ _ rest =>
     rw [into] at made formed
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made
     simp only [Into.formedIn, at_, Option.map_some, Option.getD_some, Bool.and_eq_true] at formed

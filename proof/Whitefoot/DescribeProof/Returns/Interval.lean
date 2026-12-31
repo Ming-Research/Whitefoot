@@ -237,7 +237,7 @@ theorem source_root_edits {ms : Nat → Machine SourcePt} {p j e : Nat}
     (Realized.run_exits h.memberFree (h.ownership.walks free))
     (Realized.run_starts h.memberFree (h.ownership.starts free)) F begun path endFrame
     ⟨below, restEnd, stackEnd, { g with point := resume }, List.mem_cons_self, waits⟩
-    pos boundBefore allocated finish ran stores
+    boundBefore allocated finish ran stores
   exact edits.widen fun d hd _ => ⟨d, ⟨hd.1, inside d hd, mutableRoot d hd⟩, ov_covers_refl d⟩
 
 /-- Recover the last row and its edits from the caller's arrival. Keep the

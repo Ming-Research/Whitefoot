@@ -109,7 +109,7 @@ theorem returned_value (laws : StateLaws σ) (formed : CodeFormed σ c derives)
   obtain ⟨_, nexts, formedIn⟩ := formed_into formed state
   subst eq
   cases back with
-  | mk _ _ pre rest called st _ _ _ _ _ _ _ params result into at_ _ _ given _ _ taken =>
+  | mk _ _ pre rest called st _ _ _ _ _ _ _ params result _ into at_ _ _ given _ _ taken =>
     cases rule.symm.trans into
     rw [into] at made formedIn
     simp only [transferRule, at_, Option.map_some, Option.some.injEq] at made

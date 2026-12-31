@@ -218,10 +218,10 @@ private theorem condition_sends (rd : ActReads σ) (fuel : Nat) {s : Tree}
   · exact fun _ h => by cases h
 
 private theorem condition_leaves {e : SymEdge σ} {s : Tree} {x : String} (h : FromCondition prm sp src fn s x e)
-    (leaves : List (Act σ)) (p : SourcePt) :
+    (leaves alone : List (Act σ)) (p : SourcePt) :
     FromCondition prm sp src fn s x (match e.call with
       | some c => { e with src := p, call := some { c with after := c.after ++ leaves } }
-      | none => { e with src := p, acts := e.acts ++ leaves }) := by
+      | none => { e with src := p, acts := e.acts ++ alone }) := by
   obtain ⟨passed, c, dc, k, found, declared, called, name, ty⟩ := h
   rw [called]
   exact ⟨passed, c, dc, _, found, declared, rfl, name, ty⟩

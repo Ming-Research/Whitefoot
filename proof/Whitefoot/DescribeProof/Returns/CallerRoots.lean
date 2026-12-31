@@ -203,7 +203,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth (ms (j + 1)) (ms e))
     (run : RunningFrame R.code R.env (ms e) w.call.strand st f)
     (waits : ∃ y rest, st.frames = f :: y :: rest ∧ ∃ g ∈ w.below, y.act = g.act)
-    (positive : 0 < w.call.act.2) (boundBefore : FrameStep.Bound before)
+    (boundBefore : FrameStep.Bound before)
     (allocated : ∀ b ∈ before.acts, b.1 = w.call.strand → b.2 < w.call.act.2)
     (step : stepBy R.code R.env (ms e) w.call.strand = some (ms (e + 1)))
     (ran : R.result (ms e) st f = .ok store evs (.ret rs))
@@ -233,6 +233,9 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     intro g mem
     rw [← is]
     exact ((List.pairwise_cons.mp order).1 g ((front_order shape order).1 g mem)).2
+  have positive : 0 < w.call.act.2 := by
+    obtain ⟨_, _, _, g, mem, _⟩ := waits
+    exact Nat.zero_lt_of_lt (prior g mem)
   refine ⟨fun _ hd => ?_, fun _ hd => hd.2.2.1, ?_⟩
   · rw [act]
     exact caller_root last reach run hd.2.1
