@@ -61,8 +61,14 @@ private theorem take_saved (prm : RowParams) (fn : SourceFn) (act : ActId) (pos 
     | cons => exact ⟨_, rfl⟩
   have apart : (returnedSlot act pos 0).root ≠ .binding act (hiddenName "result" pos) := by
     intro eq
-    have no : "#" ++ "ret0" = "#" ++ "result" := RootTypes.binder_name (Root.binding.inj eq).2
-    exact absurd no (by decide +kernel)
+    have no : "#" ++ s!"ret{0}" = "#" ++ "result" := RootTypes.binder_name (Root.binding.inj eq).2
+    have left : ("#" ++ s!"ret{0}").toList = '#' :: 'r' :: 'e' :: 't' :: (toString 0).toList := by
+      show ("#" ++ ("ret" ++ toString 0)).toList = _
+      rw [String.toList_append, String.toList_append, show "#".toList = ['#'] by decide,
+        show "ret".toList = ['r', 'e', 't'] by decide] <;> rfl
+    have chars := congrArg String.toList no
+    rw [left, show ("#" ++ "result").toList = ['#', 'r', 'e', 's', 'u', 'l', 't'] by decide +kernel] at chars
+    exact absurd (congrArg (fun l => l[3]?) chars) (by simp)
   rw [count, List.range_succ_eq_map, List.map_cons, List.zip_cons_cons, List.map_cons, takeHeld]
   dsimp only
   cases prm.copyResult fn 0 with

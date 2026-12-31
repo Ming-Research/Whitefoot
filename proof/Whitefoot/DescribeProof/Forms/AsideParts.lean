@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Forms.PartReads
 public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.DescribeProof.Forms.Simple
 public import Whitefoot.DescribeProof.Forms.Returning.Aside
 
 /-!
