@@ -157,7 +157,7 @@ observation nor an extra act is a match. The visit distinguishes loop passes. -/
 def pairRow (f : Frame SourcePt) (visit : Nat) (cuts : List (Cut d)) (events : List Observation) :
     Option (List (Cut d)) := do
   let mut result : List (Cut d) := []
-  let mut index := 0
+  let mut index : Nat := 0
   let mut segment : List (Cut d) := []
   for c in cuts do
     segment := segment ++ [c]
@@ -231,7 +231,7 @@ def cutsAtVisits (text : String) (visits : Option (List RangeVisit)) :
           | [] => false
           | first :: rest =>
             (pairRow f i cuts rest).isSome || (pairRow f i cuts (first :: seen)).isSome ||
-            (pairRow f i [] seen).isSome ||
+            (pairRow f i ([] : List (Cut r.d)) seen).isSome ||
             match seen with
             | [.formed .., .length ..] => (pairRow f i cuts seen.reverse).isSome
             | _ => false
