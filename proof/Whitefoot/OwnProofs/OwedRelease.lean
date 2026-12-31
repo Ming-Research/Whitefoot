@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.ConsumeKeeps
+module
+
+public import Whitefoot.OwnProofs.ConsumeKeeps
 
 /-!
 # Part L4, block E (#1633): a release a strand owes keeps every strand's frames
@@ -11,6 +13,9 @@ machine after a step that leaves every strand's frame list as it was;
 `release_keeps_frames` says that a release does, whatever place it consumes:
 the root of an object (`OwedObject`) or a binding (`OwedBinding`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

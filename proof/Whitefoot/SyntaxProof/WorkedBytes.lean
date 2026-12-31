@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.WorkedData
+module
+
+public import Whitefoot.SyntaxProof.WorkedData
 
 /-!
 # The worked example's bytes as a literal
@@ -8,6 +10,9 @@ cannot compute (`WorkedData.lean`). Each line is the string of its
 characters, so the bytes are the characters' codes, which the kernel
 compares with the literal `exBytes`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

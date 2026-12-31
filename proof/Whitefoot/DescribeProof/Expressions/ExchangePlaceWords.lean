@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeBase
-import Whitefoot.DescribeProof.Expressions.RunParts
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeBase
+public import Whitefoot.DescribeProof.Expressions.RunParts
 
 /-!
 # Consumption records for an entire exchange place [OP-11, REF-4]
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.Expressions.RunParts
 Use the actual fuel left at the end of the base. Both endpoints
 precede the element walk. Forming the run adds no consumption.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ExchangeWords
 

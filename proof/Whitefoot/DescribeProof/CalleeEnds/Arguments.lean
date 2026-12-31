@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.CalleeEnds.Transport
-import Whitefoot.DescribeProof.EntryArrivals
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Transport
+public import Whitefoot.DescribeProof.EntryArrivals
 
 /-!
 # The arguments in the two return frames (part L8, #2189)
@@ -8,6 +10,9 @@ The frame the caller retains can use different roots from those of the
 entries witnessing argument passing. Both hold the contents of the same
 operands. At the callee's end, the entry store still gives those contents.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

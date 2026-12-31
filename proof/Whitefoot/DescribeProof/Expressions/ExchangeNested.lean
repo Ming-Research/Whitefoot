@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.ExchangePlaceWords
-import Whitefoot.DescribeProof.Expressions.MeasureActs
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangePlaceWords
+public import Whitefoot.DescribeProof.Expressions.MeasureActs
 
 /-!
 # Moves in an exchange offset's own place [OP-11, OP-15]
@@ -8,6 +10,9 @@ Reading an offset, a stored measure or a constant measure can
 require evaluating a nested path. Keep that path's moves even
 when the final observation requires no machine read.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ExchangeWords
 

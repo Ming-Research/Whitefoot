@@ -1,6 +1,8 @@
-import Whitefoot.CarriedStatements
-import Whitefoot.CarriedNames
-import Whitefoot.RelProofs
+module
+
+public import Whitefoot.CarriedStatements
+public import Whitefoot.CarriedNames
+public import Whitefoot.RelProofs
 
 /-!
 # The proofs of part L11
@@ -26,6 +28,9 @@ a part, or an offset of a range reference's referent (`index_present`); the
 reads it makes in the frames of a tuple's earlier subscripts are those of the
 whole tuple's frame, since the later names are fresh (`readAt_bindAll`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

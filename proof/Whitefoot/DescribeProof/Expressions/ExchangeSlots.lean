@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.ReadsFound
-import Whitefoot.DescribeProof.HeldReferences.Alive
-import Whitefoot.OwnProofs.Overlap
+module
+
+public import Whitefoot.DescribeProof.Expressions.ReadsFound
+public import Whitefoot.DescribeProof.HeldReferences.Alive
+public import Whitefoot.OwnProofs.Overlap
 
 /-!
 # Physical slots of the second exchange operand [OP-11]
@@ -8,6 +10,9 @@ import Whitefoot.OwnProofs.Overlap
 A slice retains the paths of the original slots. Their last components
 can change from slot to slot, but every strict ancestor is shared.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

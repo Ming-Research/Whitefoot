@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Frozen
+module
+
+public import Whitefoot.StateProof.Frozen
 
 /-!
 # The value of a frozen position
@@ -21,6 +23,9 @@ smaller, so the proof goes by the size of the expression. Along one
 expression it relates the two reads step by step (`Rl`); where the read at
 the point stops short of a value nothing is asked of the other (`Gone`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

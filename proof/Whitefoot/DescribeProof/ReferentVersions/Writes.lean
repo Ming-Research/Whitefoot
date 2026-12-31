@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ReferentVersions.Carry
-import Whitefoot.DescribeProof.ReferentVersions.Slots
-import Whitefoot.StateProof.Header.Observed
-import Whitefoot.StateProof.Follows
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Carry
+public import Whitefoot.DescribeProof.ReferentVersions.Slots
+public import Whitefoot.StateProof.Header.Observed
+public import Whitefoot.StateProof.Follows
 
 /-!
 # Writes to a parameter version (#2199)
@@ -11,6 +13,9 @@ first step selects an element, so only the tail is a path of the element
 type. Other roots keep the contents of the version looked up before the
 write, even where the act allocates versions for several possible targets.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

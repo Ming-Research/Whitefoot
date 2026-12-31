@@ -1,7 +1,9 @@
-import Whitefoot.SourceSites
-import Whitefoot.MemberRowsProof
-import Whitefoot.Determinism
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.SourceSites
+public import Whitefoot.MemberRowsProof
+public import Whitefoot.Determinism
+public import Whitefoot.OwnProofs.Store
 
 /-!
 # Controls of source rows and overlap sites
@@ -17,6 +19,9 @@ An atomic statement's guard names no one-word cell [SHARE-2].
 An ordinary call or an overlap member can still take a reference. Only the
 starting row checks the result of `withArgs` for references.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -495,7 +500,7 @@ def Control.FromSource (mk : SourcePt → List Passed → P) (prm : RowParams) (
 
 /-- The same of the row of one statement, whose atomic header is read from
 that statement. -/
-private def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
+def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source)
     (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) : Control P → Prop
   | .start entry args dest _ walk =>
     (∀ a ∈ args, ∃ v, a.2 = .owned v) ∧
@@ -513,7 +518,7 @@ private def Control.FromStmt (mk : SourcePt → List Passed → P) (prm : RowPar
   | ctl => ctl.Plain
 
 /-- When the row of one statement can join. -/
-private def Control.StmtJoins (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source) (info : PosLookup)
+def Control.StmtJoins (mk : SourcePt → List Passed → P) (prm : RowParams) (src : Source) (info : PosLookup)
     (pt : SourcePt) (f : SourceFn) (pi : PosInfo) : Control P → Prop
   | .join _ => startsWhole f.body = true
   | .joinOne _ _ => pt.phase = 5 ∧
@@ -530,7 +535,7 @@ private theorem begins {mk : SourcePt → List Passed → P} {prm : RowParams} {
 
 /-- A row's controls come from the source where its statement's do and its
 atomic header, if it begins an atomic statement, is the source's. -/
-private theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source}
+theorem Control.FromStmt.fromSource {mk : SourcePt → List Passed → P} {prm : RowParams} {src : Source}
     {info : PosLookup} {pt at_ : SourcePt} {act : ActId} {f : SourceFn} {pi : PosInfo} {c : Control P}
     (fn : src.fn? pt.fn = some f)
     (header : ∀ k ro, pi.stmt.prod = "atomic_stmt" →

@@ -1,7 +1,9 @@
-import Whitefoot.SourceLaunches
-import Whitefoot.SiteViewsFormed
-import Whitefoot.StatementCover
-import Whitefoot.SyntaxProof.Select
+module
+
+public import Whitefoot.SourceLaunches
+public import Whitefoot.SiteViewsFormed
+public import Whitefoot.StatementCover
+public import Whitefoot.SyntaxProof.Select
 
 /-!
 # The statements that touch an accumulated cell (PAR-4)
@@ -17,6 +19,9 @@ its statement (`StatementCovers`), a step that touches the cell, or a member's
 copy of it, is of such a statement
 (`siteCode_touchesAccumulate`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

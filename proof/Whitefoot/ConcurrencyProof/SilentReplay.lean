@@ -1,6 +1,11 @@
-import Whitefoot.ConcurrencyProof.SilentPaths
+module
+
+public import Whitefoot.ConcurrencyProof.SilentPaths
 
 /-! # Replaying a visible turn over a silent extension -/
+
+@[expose] public section
+
 
 namespace Kernel.AccessComparison
 

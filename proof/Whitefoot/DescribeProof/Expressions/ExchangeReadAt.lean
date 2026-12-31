@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeJoins
-import Whitefoot.DescribeProof.Expressions.LaterReads
-import Whitefoot.DescribeProof.Expressions.LedPlaces
-import Whitefoot.DescribeProof.Expressions.ReadsFound
-import Whitefoot.DescribeProof.HeldReferences.WriteTyped
-import Whitefoot.DescribeProof.LedResults
-import Whitefoot.ReferentVersions
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeJoins
+public import Whitefoot.DescribeProof.Expressions.LaterReads
+public import Whitefoot.DescribeProof.Expressions.LedPlaces
+public import Whitefoot.DescribeProof.Expressions.ReadsFound
+public import Whitefoot.DescribeProof.HeldReferences.WriteTyped
+public import Whitefoot.DescribeProof.LedResults
+public import Whitefoot.ReferentVersions
 
 /-!
 # Reading an exchange operand at its own cut [OP-11]
@@ -13,6 +15,9 @@ Both walks have finished. Only the next read needs a path comparison.
 The rest of the transfer remains in the source evidence, even at a
 continuation after a call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

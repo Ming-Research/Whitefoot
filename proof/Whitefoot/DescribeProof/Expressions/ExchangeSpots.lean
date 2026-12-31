@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeBinding
-import Whitefoot.DescribeProof.HeldReferences.Apart
-import Whitefoot.DescribeProof.Expressions.ReadsFound
-import Whitefoot.DescribeProof.HeldReferences.Resolved
-import Whitefoot.StateProof.Header.SummaryInputs
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeBinding
+public import Whitefoot.DescribeProof.HeldReferences.Apart
+public import Whitefoot.DescribeProof.Expressions.ReadsFound
+public import Whitefoot.DescribeProof.HeldReferences.Resolved
+public import Whitefoot.StateProof.Header.SummaryInputs
 
 /-!
 # Path starts after the second operand consumes a binding [OP-11]
@@ -10,6 +12,9 @@ import Whitefoot.StateProof.Header.SummaryInputs
 The physical root of the eventual read survives. Rebuild only the
 start used for a particular path, allowing other bindings to disappear.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

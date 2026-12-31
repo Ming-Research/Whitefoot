@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.LedCaptures
-import Whitefoot.DescribeProof.LedRuns
+module
+
+public import Whitefoot.DescribeProof.LedCaptures
+public import Whitefoot.DescribeProof.LedRuns
 
 /-!
 # From walks of owned values to paths below parameters (part L8, #2191)
@@ -8,6 +10,9 @@ An ordinary reference starts a walk at its referent. A run starts it
 at the captured element, after consuming one subscript. In either case
 only the rest of the path is a walk of two typed owned values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

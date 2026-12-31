@@ -1,8 +1,10 @@
-import Whitefoot.DescribeStatements
-import Whitefoot.DescribeProof.WaysKept.Heads
-import Whitefoot.StateProof.Selections
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.StateProof.CallWrites.Places
+module
+
+public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeProof.WaysKept.Heads
+public import Whitefoot.StateProof.Selections
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.StateProof.CallWrites.Places
 
 /-! # What a call's return leaves of the store before it
 
@@ -12,6 +14,9 @@ a written place, itself in no written one, keeps its shape. So the head at a pla
 written place covers it (`head_unwritten`). A call that is passed no reference
 writes no place, and leaves every way to a target as it was
 (`returned_unwritten`). -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WaysKept

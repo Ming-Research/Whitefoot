@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeCount
-import Whitefoot.DescribeProof.Expressions.PlaceReads
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeCount
+public import Whitefoot.DescribeProof.Expressions.PlaceReads
 
 /-!
 # The integer consumed at each nested offset [OP-11, REF-4]
@@ -8,6 +10,9 @@ The machine and the symbolic walk have independent fuel. Induct on
 the machine fuel. A successful integer use excludes a borrow even
 when the borrowed place has offsets of its own.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ExchangeWords
 

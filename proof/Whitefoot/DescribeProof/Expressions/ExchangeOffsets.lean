@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.AtomForms
-import Whitefoot.DescribeProof.Expressions.RowReads
-import Whitefoot.DescribeProof.Expressions.RunWalks
-import Whitefoot.DescribeProof.Expressions.StepWalks
+module
+
+public import Whitefoot.DescribeProof.Expressions.AtomForms
+public import Whitefoot.DescribeProof.Expressions.RowReads
+public import Whitefoot.DescribeProof.Expressions.RunWalks
+public import Whitefoot.DescribeProof.Expressions.StepWalks
 
 /-!
 # Moves in the offsets and endpoints of an exchange [OP-11, REF-4]
@@ -9,6 +11,9 @@ import Whitefoot.DescribeProof.Expressions.StepWalks
 A consumption record carries no old value. Recover it from the walk
 at the move, then use the continuation that demanded the integer.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

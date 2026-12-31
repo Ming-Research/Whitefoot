@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.RelSubstitution
-import Whitefoot.StateProof.ReadMap.Through
+module
+
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.RelSubstitution
+public import Whitefoot.StateProof.ReadMap.Through
 
 /-!
 # One clause read in two frames (part L8)
@@ -17,6 +19,9 @@ through may lead to different contents, or be valid in one frame alone.
 A call uses it: a callee's postconditions, true in the frame of its exit, are
 read by the caller in a frame of its own.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FramesAlike

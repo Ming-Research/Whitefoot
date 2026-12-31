@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.InputFound
-import Whitefoot.TypeProof.ElabProducts
+module
+
+public import Whitefoot.TypeProof.InputFound
+public import Whitefoot.TypeProof.ElabProducts
 
 /-! # The identities a written type names (#1560)
 
@@ -8,6 +10,9 @@ token it reads, and otherwise type parameters, primitives, prelude types and
 the arguments a binding's expansion supplies. Every token it reads is one of
 its input stream, so a covered stream whose lookups find identities in `key`
 elaborates to types whose identities are in `key`. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

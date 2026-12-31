@@ -1,8 +1,13 @@
-import Whitefoot.Places
-import Whitefoot.StateSetting
-import Whitefoot.Derive
+module
+
+public import Whitefoot.Places
+public import Whitefoot.StateSetting
+public import Whitefoot.Derive
 
 /-! # Contiguous ranges selected by a storage descriptor [REF-4] -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeSlots
-import Whitefoot.StateProof.Fits
-import Whitefoot.StateProof.Header.SummaryInputs
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeSlots
+public import Whitefoot.StateProof.Fits
+public import Whitefoot.StateProof.Header.SummaryInputs
 
 /-!
 # The selectors and physical slots of a saved exchange operand
@@ -8,6 +10,9 @@ import Whitefoot.StateProof.Header.SummaryInputs
 A header choice copies a particular incoming value, including its
 selectors. A local selection adds a selector of its own [PRE-1].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

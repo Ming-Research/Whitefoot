@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Typed
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Typed
 
 /-!
 # What a write puts below a reference is of the type of its place
@@ -10,6 +12,9 @@ path has (`ActTaken`, `LeavesTyped`), so the value written is of the part's type
 reference no binding holds refers to a value of its type too: it resolves to an occupied
 part of a root, or of what a valid binding refers to (`temporary_there`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

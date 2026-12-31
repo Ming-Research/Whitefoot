@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeNested
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeNested
 
 /-!
 # Integer moves in a length used as an exchange index [REF-4, OP-15]
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.Expressions.ExchangeNested
 A reference binding supplies an existing count. A fresh range
 evaluates its base and endpoints before the count is available.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ExchangeWords
 

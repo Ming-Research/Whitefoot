@@ -1,4 +1,6 @@
-import Whitefoot.Numeric
+module
+
+public import Whitefoot.Numeric
 
 /-!
 # The operations and their spellings (OP-7, OP-3)
@@ -9,6 +11,9 @@ marks as called through its record is a `WinOp`, a window row. The rows
 themselves are `OpRows.lean`'s and `OpWindows.lean`'s, and `OpTable.lean`
 gives each family its row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

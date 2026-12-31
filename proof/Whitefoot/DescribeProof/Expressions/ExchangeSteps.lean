@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeMoves
-import Whitefoot.DescribeProof.Forms.HeldSlots
-import Whitefoot.DescribeProof.Forms.Walks
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeMoves
+public import Whitefoot.DescribeProof.Forms.HeldSlots
+public import Whitefoot.DescribeProof.Forms.Walks
 
 /-!
 # Integer demand in an exchange operand's path [OP-11, REF-4]
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.Forms.Walks
 Run the continuation of the same atom to obtain its integer demand.
 The slot's head and capacity reads leave the store of the atom intact.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ExchangeWords
 

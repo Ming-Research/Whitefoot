@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.AfterTaken
-import Whitefoot.DescribeProof.Expressions.LaterReads
-import Whitefoot.DescribeProof.PassedLive
+module
+
+public import Whitefoot.DescribeProof.Expressions.AfterTaken
+public import Whitefoot.DescribeProof.Expressions.LaterReads
+public import Whitefoot.DescribeProof.PassedLive
 
 /-!
 # An unbound exchange operand across a second walk [REF-1, REF-2]
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.PassedLive
 An offset move creates a version, but the new version binds no value.
 The absence of a current holder alone would not show this.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

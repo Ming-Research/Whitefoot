@@ -1,7 +1,12 @@
-import Whitefoot.StateProof.ActMeasures
-import Whitefoot.StateProof.Edges
+module
+
+public import Whitefoot.StateProof.ActMeasures
+public import Whitefoot.StateProof.Edges
 
 /-! # Atomic entry measures only the fresh read or a constant -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend Growing ReadMapProof

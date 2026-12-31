@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeConsumed
-import Whitefoot.DescribeProof.Expressions.ExchangeOffsets
-import Whitefoot.DescribeProof.Expressions.StoresLeft
-import Whitefoot.DescribeProof.PassedLive
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeConsumed
+public import Whitefoot.DescribeProof.Expressions.ExchangeOffsets
+public import Whitefoot.DescribeProof.Expressions.StoresLeft
+public import Whitefoot.DescribeProof.PassedLive
 
 /-!
 # Whole consumptions before the two exchange reads [OP-11]
@@ -9,6 +11,9 @@ import Whitefoot.DescribeProof.PassedLive
 A later successful read witnesses that its root survived every
 consumption. Use the suffix of the same walk after each move.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

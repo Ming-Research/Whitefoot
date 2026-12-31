@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ReferentVersions.Cuts
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Cuts
 
 /-!
 # Agreement at the places a parameter may write (#2199)
@@ -8,6 +10,9 @@ not selected by a clause. A store update and a version update at the
 same path preserve this comparison, whether the edit is above the cut,
 below it or in a sibling. For a range the cut compares individual slots.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

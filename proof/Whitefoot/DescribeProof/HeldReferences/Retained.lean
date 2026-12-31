@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Next
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Next
 
 /-!
 # Restricting the witness to surviving store roots
@@ -7,6 +9,9 @@ At a merge the state can lose some bindings. Keeping the whole store
 root of each remaining binding preserves both the places of a target
 and the test for a word with no reachable place below it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

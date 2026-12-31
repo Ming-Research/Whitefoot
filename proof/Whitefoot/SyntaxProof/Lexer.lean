@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.Shared
+module
+
+public import Whitefoot.SyntaxProof.Shared
 
 /-!
 # The proofs of raw formation and segments
@@ -11,13 +13,16 @@ are judged each on its own bytes. It takes no other statement as a premise.
 proofs", names every piece's statements and premises.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 namespace RawFormation
 
 /-! ## Prefixes consumed at a cursor -/
 
-private def Ascii (bs : Bytes) : Prop := ∀ b ∈ bs, b < 128
+def Ascii (bs : Bytes) : Prop := ∀ b ∈ bs, b < 128
 
 private theorem asciiCons {b : Nat} {bs : Bytes} (hb : b < 128) (h : Ascii bs) :
     Ascii (b :: bs) := by
@@ -44,18 +49,18 @@ private theorem textBytes {bs : Bytes} (h : Ascii bs) : bytesOf (asciiText bs) =
   rw [Char.ofNat, dite_eq_left hv]
   rfl
 
-private structure Run (bs : Bytes) (n : Nat) : Prop where
+structure Run (bs : Bytes) (n : Nat) : Prop where
   bound : n ≤ bs.length
   ascii : Ascii (bs.take n)
 
-private theorem Run.zero (bs : Bytes) : Run bs 0 :=
+theorem Run.zero (bs : Bytes) : Run bs 0 :=
   ⟨Nat.zero_le _, by simp [Ascii]⟩
 
-private theorem Run.cons {b n : Nat} {bs : Bytes} (h : Run bs n) (hb : b < 128) :
+theorem Run.cons {b n : Nat} {bs : Bytes} (h : Run bs n) (hb : b < 128) :
     Run (b :: bs) (n + 1) :=
   ⟨Nat.succ_le_succ h.bound, by rw [List.take_succ_cons]; exact asciiCons hb h.ascii⟩
 
-private theorem Run.append {bs : Bytes} {m n : Nat} (a : Run bs m) (b : Run (bs.drop m) n) :
+theorem Run.append {bs : Bytes} {m n : Nat} (a : Run bs m) (b : Run (bs.drop m) n) :
     Run bs (m + n) := by
   have hm := a.bound
   have hn := b.bound
@@ -316,7 +321,7 @@ private theorem quotedRun {q pos n : Nat} {bs : Bytes} (hq : q < 128)
 
 /-! ## Moving the cursor -/
 
-private def moveQuote (d : Nat) : Quoted → Quoted
+def moveQuote (d : Nat) : Quoted → Quoted
   | .closed n => .closed n
   | .defect r s e w => .defect r (s + d) (e + d) w
 
@@ -356,7 +361,7 @@ private theorem scanMove (q o d fuel pos : Nat) (bs : Bytes) :
           · rw [add 1, ih]
           · simp only [moveQuote, add 1]
 
-private def moveForm (d : Nat) : Formed → Formed
+def moveForm (d : Nat) : Formed → Formed
   | .trivia n => .trivia n
   | .token sh n => .token sh n
   | .defect r s e w => .defect r (s + d) (e + d) w
@@ -445,7 +450,7 @@ private theorem tokensCons (f pos b : Nat) (bs : Bytes) :
         | .ok ts => .ok (Tok.mk sh (asciiText ((b :: bs).take n)) pos (pos + n) :: ts)
         | .error e => .error e := rfl
 
-private def moveResult (d : Nat) : Except SyntaxFailure (List Tok) → Except SyntaxFailure (List Tok)
+def moveResult (d : Nat) : Except SyntaxFailure (List Tok) → Except SyntaxFailure (List Tok)
   | .ok ts => .ok (ts.map (shiftTok d))
   | .error e => .error { e with start := e.start + d, stop := e.stop + d }
 
@@ -484,7 +489,7 @@ namespace RawFormation
 
 /-! ## A single form and its spelling -/
 
-private def Step (pos : Nat) (bs : Bytes) : Formed → Prop
+def Step (pos : Nat) (bs : Bytes) : Formed → Prop
   | .defect .. => True
   | .trivia n => 0 < n ∧ n ≤ bs.length ∧ ∀ b ∈ bs.take n, b = 32 ∨ b = 10
   | .token sh n => 0 < n ∧ Run bs n ∧ formAt pos (bs.take n) = .token sh n
@@ -753,13 +758,13 @@ private theorem isolated {pos n : Nat} {bs : Bytes} {sh : Shape}
           shiftTok, Tok.mk.injEq] at one
         simp [one.1.1, one.1.2.1]
 
-private def Placed (pos : Nat) (bs : Bytes) (t : Tok) : Prop :=
+def Placed (pos : Nat) (bs : Bytes) (t : Tok) : Prop :=
   pos ≤ t.start ∧ t.start < t.stop ∧ t.stop ≤ pos + bs.length ∧
     bytesOf t.text = (bs.drop (t.start - pos)).take (t.stop - t.start)
 
-private def White (bs : Bytes) (i : Nat) : Prop := bs[i]? = some 32 ∨ bs[i]? = some 10
+def White (bs : Bytes) (i : Nat) : Prop := bs[i]? = some 32 ∨ bs[i]? = some 10
 
-private structure Covered (pos : Nat) (bs : Bytes) (ts : List Tok) : Prop where
+structure Covered (pos : Nat) (bs : Bytes) (ts : List Tok) : Prop where
   placed : ∀ t ∈ ts, Placed pos bs t
   ordered : ts.Pairwise (fun a b => a.stop ≤ b.start)
   gaps : ∀ i, i < bs.length → (∀ t ∈ ts, ¬ (t.start ≤ pos + i ∧ pos + i < t.stop)) → White bs i
@@ -925,7 +930,7 @@ private theorem boundaries (xs : List Nat) (last : Nat) (hl : 0 < last)
           omega
       exact ⟨x :: xs, eraseSorted h, h⟩
 
-private def Partition (first last : Nat) (ss : List (Nat × Nat)) : Prop :=
+def Partition (first last : Nat) (ss : List (Nat × Nat)) : Prop :=
   ss ≠ [] ∧ ss.head?.map (·.1) = some first ∧ ss.getLast?.map (·.2) = some last ∧
     (∀ i, i + 1 < ss.length → (ss.getD i (0, 0)).2 = (ss.getD (i + 1) (0, 0)).1) ∧
     ∀ s ∈ ss, s.1 < s.2
@@ -985,7 +990,7 @@ namespace RawFormation
 
 /-- The recognizer reads a stack symbol and, on closing a production,
 restores the saved children. Only the number of children affects success. -/
-private inductive SameWork : List Work → List Work → Prop
+inductive SameWork : List Work → List Work → Prop
   | nil : SameWork [] []
   | sym {s : ISym} {u v : List Work} : SameWork u v → SameWork (.sym s :: u) (.sym s :: v)
   | close {name : String} {xs ys : List Tree} {u v : List Work} :
@@ -998,14 +1003,14 @@ private theorem pushSame (rhs : List ISym) {u v : List Work} (h : SameWork u v) 
   | nil => exact h
   | cons s rhs ih => exact .sym ih
 
-private def accepted (size : Nat) : Except SyntaxFailure (List Tree × Nat) → Bool
+def accepted (size : Nat) : Except SyntaxFailure (List Tree × Nat) → Bool
   | .error _ => false
   | .ok (ts, p) => ts.length == 1 && p == size
 
 /- Keep the choice of an arm opaque while comparing two runs. Otherwise
 reducing the nonterminal step can evaluate the grammar tables. The loop
 with this parameter is definitionally the model's loop at `chooseArm`. -/
-private def recognizeBy (choose : Array (List Nat) → Nat → Nat → Option (List ISym))
+def recognizeBy (choose : Array (List Nat) → Nat → Nat → Option (List ISym))
     (toks : Array Tok) (sats : Array (List Nat)) :
     Nat → List Work → Nat → List Tree → Except SyntaxFailure (List Tree × Nat)
   | 0, _, p, _ => .error (deriveFailure toks p "recognition did not end")
@@ -1068,13 +1073,13 @@ private theorem recognizeSame (choose : Array (List Nat) → Nat → Nat → Opt
       simp only [recognizeBy]
       exact ih _ st (by simp only [List.length_cons, saved])
 
-private abbrev Loop :=
+abbrev Loop :=
   Array Tok → Array (List Nat) → Nat → List Work → Nat → List Tree → Except SyntaxFailure (List Tree × Nat)
 
 /- Abstract the loop in the stored definition, retaining its exact matcher.
 Only the loop's result matters to the test for a complete parse. -/
 open Lean Meta Elab Tactic in
-private noncomputable def deriveUsing : Loop → String → List Tok → Except SyntaxFailure Tree := by
+noncomputable def deriveUsing : Loop → String → List Tok → Except SyntaxFailure Tree := by
   run_tac
     let some body := (← getConstInfo ``derive).value? | throwError "derive has no body"
     withLocalDeclD `loop (← getConstInfo ``recognize).type fun loop => do
@@ -1128,7 +1133,7 @@ private theorem noFailures (mem val : List SyntaxFailure) :
     (mem ++ val).isEmpty = (mem.isEmpty && val.isEmpty) := by
   cases mem <;> cases val <;> rfl
 
-private def passes (kind : RecordKind) (ts : List Tok) : Bool :=
+def passes (kind : RecordKind) (ts : List Tok) : Bool :=
   ts.all (fun t => !(tokSats t).isEmpty) &&
     ts.all (fun t => !(!(tokSats t).isEmpty && !valueLegal t)) &&
     (derive kind.segmentStart ts).toBool

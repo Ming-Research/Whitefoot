@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.InputCalls
+module
+
+public import Whitefoot.TypeProof.InputCalls
 
 /-! # A retained declaration's signature and typing state (#1560)
 
 The `signatures` field of `ModuleInput.Typing`, and the parts of
 `declarationReads` the walk gives at once: the state typing ends in, and
 its final locals and bounds. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

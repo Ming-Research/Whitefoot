@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Expressions.UpdateKept
-import Whitefoot.OwnProofs.ExchangeEvents
-import Whitefoot.OwnProofs.RowStops
-import Whitefoot.OwnProofs.EventSelections
-import Whitefoot.DescribeProof.Expressions.ExchangeSlots
-import Whitefoot.DescribeProof.OwnWriteHistory
+module
+
+public import Whitefoot.DescribeProof.Expressions.UpdateKept
+public import Whitefoot.OwnProofs.ExchangeEvents
+public import Whitefoot.OwnProofs.RowStops
+public import Whitefoot.OwnProofs.EventSelections
+public import Whitefoot.DescribeProof.Expressions.ExchangeSlots
+public import Whitefoot.DescribeProof.OwnWriteHistory
 
 /-!
 # Incoming key sets at the first write of an exchange [EFF-5, OP-11]
@@ -11,6 +13,9 @@ import Whitefoot.DescribeProof.OwnWriteHistory
 The enclosing call compared the keys its arguments depend on. This says
 nothing about a key set selected locally from the same map.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.EventCut
 

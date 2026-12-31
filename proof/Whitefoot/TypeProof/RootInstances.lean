@@ -1,7 +1,9 @@
-import Whitefoot.TypeProof.Roots
-import Whitefoot.TypeProof.FunctionChecks
-import Whitefoot.TypeProof.Placement
-import Whitefoot.TypeProof.FixedPoint
+module
+
+public import Whitefoot.TypeProof.Roots
+public import Whitefoot.TypeProof.FunctionChecks
+public import Whitefoot.TypeProof.Placement
+public import Whitefoot.TypeProof.FixedPoint
 
 /-! # Instance readback and placement at a successful entry (#1317)
 
@@ -13,6 +15,9 @@ value initializer's delivery is asked about at the statement that records
 it, typed again in the final context. The locals typing adds later are not
 visible there [TYPE-6], so the two typings agree.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

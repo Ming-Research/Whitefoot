@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeOrigins
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeOrigins
 
 /-!
 # Validity of the first operand across a consumed index [REF-2, OP-11]
@@ -7,6 +9,9 @@ The destination and the keys have different reasons to survive.
 The destination still has a root after the walk. A local key set
 cannot be in the consumed integer, even in a proper subplace.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

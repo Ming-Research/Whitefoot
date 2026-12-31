@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeConsumed
-import Whitefoot.DescribeProof.Expressions.AfterTaken
-import Whitefoot.DescribeProof.PassedLive
-import Whitefoot.DescribeProof.RootsOnce
-import Whitefoot.DescribeProof.KnownReferents.Holds
-import Whitefoot.DescribeProof.OwnWriteHistory
-import Whitefoot.DescribeProof.FormalsApart
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeConsumed
+public import Whitefoot.DescribeProof.Expressions.AfterTaken
+public import Whitefoot.DescribeProof.PassedLive
+public import Whitefoot.DescribeProof.RootsOnce
+public import Whitefoot.DescribeProof.KnownReferents.Holds
+public import Whitefoot.DescribeProof.OwnWriteHistory
+public import Whitefoot.DescribeProof.FormalsApart
 
 /-!
 # Bindings of exchange operands [OP-11, REF-2]
@@ -12,6 +14,9 @@ import Whitefoot.DescribeProof.FormalsApart
 Use the history of the operand acts, including each consumption, to
 recover the original holder. A surviving target alone does not suffice.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

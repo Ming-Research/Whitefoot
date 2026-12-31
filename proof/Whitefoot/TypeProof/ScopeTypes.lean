@@ -1,16 +1,22 @@
-import Whitefoot.TypeProof.ArgumentStream
-import Whitefoot.TypeProof.ArgumentTraces
-import Whitefoot.TypeProof.Typing
-import Whitefoot.TypeProof.TypingPrefix
-import Whitefoot.TypeProof.PartTypes
-import Whitefoot.TypeProof.ArgumentColumns
-import Whitefoot.TypeProof.ElaboratedShapes
-import Whitefoot.TypeProof.Generated
-import Whitefoot.TypeProof.SelectedCalls
-import Whitefoot.TypeProof.RootRows
-import Whitefoot.StatementsL3
+module
+
+import all Init.Data.Repr
+public import Whitefoot.TypeProof.ArgumentStream
+public import Whitefoot.TypeProof.ArgumentTraces
+public import Whitefoot.TypeProof.Typing
+public import Whitefoot.TypeProof.TypingPrefix
+public import Whitefoot.TypeProof.PartTypes
+public import Whitefoot.TypeProof.ArgumentColumns
+public import Whitefoot.TypeProof.ElaboratedShapes
+public import Whitefoot.TypeProof.Generated
+public import Whitefoot.TypeProof.SelectedCalls
+public import Whitefoot.TypeProof.RootRows
+public import Whitefoot.StatementsL3
 
 /-! # The types in a declaration's scope (piece 11, part 5) -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 
@@ -109,7 +115,7 @@ theorem ArgumentType.element (h : ArgumentType inv ctx nc t) :
   · exact ArgumentType.unit
 
 /-- A prelude type of one type parameter and no other, at an argument type. -/
-private theorem ArgumentType.prelude {name : String}
+theorem ArgumentType.prelude {name : String}
     (found : (inv.find? (.prelude name)).map (fun d => (d.tparams.length, d.cparams, d.fparams)) =
       some (1, 0, 0)) (h : ArgumentType inv ctx nc t) :
     ArgumentType inv ctx nc (.named (.prelude name) [t] [] []) := by
@@ -421,7 +427,7 @@ theorem items (ea : ExpandedArguments) (pass : ArgumentsPass sc.pr sc.l3 sc.p)
     (source : SourceFormat sc.p) (checked : CheckedScope sc inv) : Items sc inv :=
   itemsOf (applicationOf ea checked) pass source checked
 
-private theorem Items.list (items : Items sc inv) (encoding : ArgumentEncoding)
+theorem Items.list (items : Items sc inv) (encoding : ArgumentEncoding)
     {ws : List TyW} {as : List Argument} (exp : Expands sc pt s ws as)
     (use : ∀ a ∈ as, ArgumentUse sc s a) :
     ∃ xs, fromMemo sc pt s [] ws = some xs ∧ ∀ x ∈ xs, Fits sc inv x := by
@@ -444,11 +450,11 @@ private theorem Items.list (items : Items sc inv) (encoding : ArgumentEncoding)
     exact constScope full
   | _ => trivial
 
-private def ExpandedItem (sc : NameScope) (P : Ty → Prop) (pt : Point) (s : Site) (w : TyW) : Prop :=
+def ExpandedItem (sc : NameScope) (P : Ty → Prop) (pt : Point) (s : Site) (w : TyW) : Prop :=
   ∃ xs m, (expandItemAt (FullArguments.bound sc.p + 1) sc pt s w).run [] = (.ok xs, m) ∧
     ∀ u, XArg.ty u ∈ xs → P u
 
-private theorem Items.body {P : Ty → Prop} (items : Items sc inv) (encoding : ArgumentEncoding)
+theorem Items.body {P : Ty → Prop} (items : Items sc inv) (encoding : ArgumentEncoding)
     {w : TyW} (written : WrittenItem sc pt s w)
     (project : ∀ a, ItemAt sc pt s w a → ∀ u, typePart a = some u → P u) :
     ∀ v, referentItems sc pt s w = [v] → ExpandedItem sc P pt s v := by
@@ -515,7 +521,7 @@ theorem Valid.one {k v} (h : Has P (LocalTy.mt v)) : Valid P [(k, v)] := by
   obtain rfl := List.mem_singleton.mp hx
   exact h
 
-private theorem Valid.lookup {ls : Locals} (ok : Valid P ls) {k v}
+theorem Valid.lookup {ls : Locals} (ok : Valid P ls) {k v}
     (h : ls.lookup k = some v) : Has P v.mt := by
   induction ls with
   | nil => cases h
@@ -538,8 +544,8 @@ structure Roots (P : Ty → Prop) (sc : NameScope) (pt : Point) (p : PlaceW) : P
   item : ∀ m n d, lookup sc (placeBaseUse p pt) = .ok (.target (.decl (.decl m n) d) .namedConst) →
     ∀ t, namedConstTy sc m n = some t → Target P (t.subst [] [] [])
 
-private abbrev PlaceAcc := PlaceTy × Bool × Nat
-private def PlaceMode (P : Ty → Prop) : MT → Prop
+abbrev PlaceAcc := PlaceTy × Bool × Nat
+def PlaceMode (P : Ty → Prop) : MT → Prop
   | .owned u => Target P u
   | .ref k => Has P (.ref k)
   | .unread _ => True
@@ -560,19 +566,19 @@ private theorem constPlace {o : Option Ty} (h : ∀ t, o = some t → Target P (
 theorem Rules.target (rules : Rules inv P) {t : Ty} (h : P t) : Target P t := by
   cases t <;> first | exact h | exact rules.run h
 
-private theorem Rules.placeMode (rules : Rules inv P) {m : MT} (h : Has P m) : PlaceMode P m := by
+theorem Rules.placeMode (rules : Rules inv P) {m : MT} (h : Has P m) : PlaceMode P m := by
   cases m with
   | owned => exact rules.target h
   | ref => exact h
   | unread => trivial
 
-private theorem Rules.selected (rules : Rules inv P) {t name variant u ro owner}
+theorem Rules.selected (rules : Rules inv P) {t name variant u ro owner}
     (h : Target P t) (get : fieldOf inv t name variant = some (u, ro, owner)) : Target P u := by
   cases t with
   | named => exact rules.target (rules.field h get)
   | _ => cases get
 
-private theorem Rules.element (rules : Rules inv P) {t : Ty} (h : Target P t) :
+theorem Rules.element (rules : Rules inv P) {t : Ty} (h : Target P t) :
     P ((elementType inv t).getD .unit) := by
   unfold elementType
   split
@@ -580,7 +586,7 @@ private theorem Rules.element (rules : Rules inv P) {t : Ty} (h : Target P t) :
   · exact h
   · exact rules.unit
 
-private theorem Rules.subscript (rules : Rules inv P) {t : Ty} {page keySet : Bool} (h : Target P t) :
+theorem Rules.subscript (rules : Rules inv P) {t : Ty} {page keySet : Bool} (h : Target P t) :
     Target P (subscriptType inv page keySet t) := by
   unfold subscriptType
   dsimp only
@@ -594,7 +600,7 @@ private theorem Rules.subscript (rules : Rules inv P) {t : Ty} {page keySet : Bo
     · exact rules.unit
   · exact rules.target (rules.element h)
 
-private theorem Rules.range (rules : Rules inv P) {t r : Ty} (h : Target P t)
+theorem Rules.range (rules : Rules inv P) {t r : Ty} (h : Target P t)
     (get : rangeReference inv t = some r) : Target P r := by
   unfold rangeReference at get
   split at get
@@ -608,7 +614,7 @@ private theorem Rules.range (rules : Rules inv P) {t r : Ty} (h : Target P t)
     exact h
   · cases get
 
-private def placeOK (P : Ty → Prop) (acc : PlaceAcc) : Prop :=
+def placeOK (P : Ty → Prop) (acc : PlaceAcc) : Prop :=
   PlaceMode P acc.1.mt
 
 set_option maxHeartbeats 3000000 in
@@ -729,7 +735,7 @@ theorem atom {a : AtomW} (rules : Rules cx.inv P) (locals : Valid P cx.locals)
 
 /-! ## Calls and expressions -/
 
-private def arguments (sc : NameScope) (inv : Inventory) (pt : Point) (s : Site)
+def arguments (sc : NameScope) (inv : Inventory) (pt : Point) (s : Site)
     (ws : List TyW) : Prop :=
   WhenSome (fun xs => (∀ x ∈ xs, Fits sc inv x) ∧ ∀ φ, writtenFns sc pt s ws = some φ →
     (∀ g ∈ φ, FnType inv (boundsOf sc sc.d) (ncOf sc) g) ∧
@@ -786,7 +792,7 @@ private theorem faultFree {c : CallW} {id : DeclId} {hdr : ConstructionHeader} {
 
 /-- A construction header counts the parameters of the inventory's
 declaration for the same identity. -/
-private def HeaderArity (sc : NameScope) (inv : Inventory) : Prop :=
+def HeaderArity (sc : NameScope) (inv : Inventory) : Prop :=
   ∀ id d hdr, inv.find? id = some d → constructionHeader sc id = some hdr →
     hdr.kinds.count .ty = d.tparams.length ∧ hdr.kinds.count .const = d.cparams ∧
       hdr.kinds.count .fn = d.fparams
@@ -879,7 +885,7 @@ theorem resolveAt {target : Option CalleeIs}
     Returns (resolveCallee cx pt c) (fun x => x = target) :=
   ⟨fun s => ((resolve (cx := cx) (pt := pt) (c := c)).run s).trans get⟩
 
-private def signatures (sc : NameScope) (inv : Inventory) (c : CallW) : Option CalleeIs → Prop
+def signatures (sc : NameScope) (inv : Inventory) (c : CallW) : Option CalleeIs → Prop
   | some (.source m f d) =>
     let dst := NameScope.of sc.pr sc.l3 sc.p m f d
     ∀ x ∈ d.header.results, modes dst inv (paramMT dst x)
@@ -893,7 +899,7 @@ private def signatures (sc : NameScope) (inv : Inventory) (c : CallW) : Option C
           ((g.binders.filter (!Modules.isTypeId ·)).map fun b => CArg.param (constParamIndex sc.d b)) [])
   | _ => True
 
-private structure CallSource (sc : NameScope) (inv : Inventory) (pt : Point) (c : CallW) : Prop where
+structure CallSource (sc : NameScope) (inv : Inventory) (pt : Point) (c : CallW) : Prop where
   params : arguments sc inv pt c.site c.targs
   bare : arguments sc inv pt c.site c.bare
   results : signatures sc inv c (resolved sc inv pt c)
@@ -1146,7 +1152,7 @@ theorem inferredTypes (first : ∀ {id u ts cs fs}, P (.named id (u :: ts) cs fs
 
 /-- The declaration supplies every callee but an operation and a prelude
 function, whose results come from their own tables. -/
-private theorem CallSource.factsOf (h : CallSource sc inv pt c)
+theorem CallSource.factsOf (h : CallSource sc inv pt c)
     (op : ∀ name, resolved sc inv pt c = some (.op name) →
       CallFacts (domain sc inv) sc inv last pt c (some (.op name)))
     (prel : ∀ name, resolved sc inv pt c = some (.prelude name) →
@@ -1171,7 +1177,7 @@ private theorem CallSource.factsOf (h : CallSource sc inv pt c)
       exact supplied (dst := NameScope.of sc.pr sc.l3 sc.p m f d) (rs := d.header.results) sig h.params
     | formal | member => exact sig
 
-private theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarations inv)
+theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarations inv)
     (prelude : PreludeSignatureTypes) :
     CallFacts (domain sc inv) sc inv last pt c (resolved sc inv pt c) := by
   refine h.factsOf (fun name _ => ?_) (fun n _ => ?_)
@@ -1186,7 +1192,7 @@ private theorem CallSource.facts (h : CallSource sc inv pt c) (decls : Declarati
     · exact supplied results h.params xs read agree φ fns
     · exact suppliedBy results (inferredFits has ops) agree (by simp)
 
-private def CallResult (P : Ty → Prop) (out : Option (List MT) × Bool) :=
+def CallResult (P : Ty → Prop) (out : Option (List MT) × Bool) :=
   WhenSome (Results P) out.1
 
 private theorem resultOne {m : MT} (h : Has P m) : Results P [m] := by
@@ -1589,12 +1595,12 @@ structure Inputs (P : Ty → Prop) (sc : NameScope) (inv : Inventory) (last : TC
   destr : ∀ i s, (i, s) ∈ indexed sc.d.stmts → ∀ q bare bs rest src moved,
     s.kind = .letDestr q bare bs rest src moved → Roots P sc (some i) src
 
-private abbrev Pending := List (List Nat × String × Point × List Nat)
+abbrev Pending := List (List Nat × String × Point × List Nat)
 
 /-- Local facts are needed only along walks that can end at the
 chosen final table. Appending bindings preserves this implication
 backwards, including when a give delivers to an earlier binder. -/
-private def Good (P : Ty → Prop) (sc : NameScope) (inv : Inventory) (last cx : TCtx) : Prop :=
+def Good (P : Ty → Prop) (sc : NameScope) (inv : Inventory) (last cx : TCtx) : Prop :=
   cx.sc = sc ∧ cx.inv = inv ∧ cx.bounds = boundsOf sc sc.d ∧
     (Extends cx last → Valid P cx.locals)
 
@@ -1742,26 +1748,26 @@ theorem values (rules : Rules inv P) (h : Inputs P sc inv (typeDecl sc inv).2) :
 
 /-! ## The values TYPE-9 asks about -/
 
-private abbrev PlacedIn (P : Ty → Prop) (qs : List LocatedQuestion) : Prop :=
+abbrev PlacedIn (P : Ty → Prop) (qs : List LocatedQuestion) : Prop :=
   ∀ x ∈ qs, ∀ u, x.1.placed = .value u → P u
 
-private theorem PlacedIn.append {P : Ty → Prop} {xs ys : List LocatedQuestion}
+theorem PlacedIn.append {P : Ty → Prop} {xs ys : List LocatedQuestion}
     (l : PlacedIn P xs) (r : PlacedIn P ys) : PlacedIn P (xs ++ ys) := fun x hx =>
   (List.mem_append.mp hx).elim (l x) (r x)
 
-private theorem PlacedIn.flatMap {P : Ty → Prop} {xs : List α} {f : α → List LocatedQuestion}
+theorem PlacedIn.flatMap {P : Ty → Prop} {xs : List α} {f : α → List LocatedQuestion}
     (h : ∀ a ∈ xs, PlacedIn P (f a)) : PlacedIn P (xs.flatMap f) := fun x hx => by
   obtain ⟨a, ha, hx⟩ := List.mem_flatMap.mp hx
   exact h a ha x hx
 
-private theorem PlacedIn.sorted {P : Ty → Prop} {xs : List LocatedQuestion} (h : PlacedIn P xs) :
+theorem PlacedIn.sorted {P : Ty → Prop} {xs : List LocatedQuestion} (h : PlacedIn P xs) :
     PlacedIn P (inSourceOrder xs) := fun x hx => h x (List.mem_mergeSort.mp hx)
 
 theorem ofIndexed {xs : List α} {k : Nat} {a : α} (h : (k, a) ∈ indexed xs) : a ∈ xs :=
   (List.of_mem_zip h).2
 
 /-- The header list reorders its inputs and keeps their questions. -/
-private theorem PlacedIn.header {P : Ty → Prop} {qs : List LocatedQuestion}
+theorem PlacedIn.header {P : Ty → Prop} {qs : List LocatedQuestion}
     {raw : List (Option Nat × LocatedQuestion)} {members : List (Nat × LocatedQuestion)}
     (hq : PlacedIn P qs) (hr : PlacedIn P (raw.map Prod.snd)) (hm : PlacedIn P (members.map Prod.snd)) :
     PlacedIn P (headerQuestions qs raw members) := by
@@ -1783,7 +1789,7 @@ private theorem PlacedIn.header {P : Ty → Prop} {qs : List LocatedQuestion}
       exact hr _ (List.mem_map.mpr ⟨_, hz, rfl⟩) u eq
 
 /-- A binding keeps each question and changes only its site and origin. -/
-private theorem PlacedIn.bindings {P : Ty → Prop} {cx : TCtx} {S : PlaceTable} {i : Nat} {kind : Modules.StmtKind}
+theorem PlacedIn.bindings {P : Ty → Prop} {cx : TCtx} {S : PlaceTable} {i : Nat} {kind : Modules.StmtKind}
     {sub : Ty → Ty} {bindings : List LocatedQuestion} (h : PlacedIn P bindings) :
     PlacedIn P (bindingSites cx S i kind sub bindings) := by
   intro x hx u eq
@@ -2154,7 +2160,7 @@ theorem typeIndex {n : String} (mem : n ∈ typeNames sc.d.header.generics) :
 
 /-- Only the generics contribute type and const declarations to
 the local name table. Result names and statement binders are values. -/
-private def FromHeader (d : DeclView) (l : LocalName) : Prop :=
+def FromHeader (d : DeclView) (l : LocalName) : Prop :=
   match l.sort with
   | .typeParam => l.name ∈ typeNames d.header.generics
   | .constParam => l.name ∈ constBinders d.header.generics
@@ -2331,7 +2337,7 @@ theorem RecordAt.follow {src dst : NameScope} {r d u}
     exact v.home
   · exact List.mem_flatMap.mpr ⟨file, v.file, List.mem_map.mpr ⟨d, v.decl, rfl⟩⟩
 
-private def WrittenToken (sc : NameScope) (pt : Point) (tok : WTok) : Prop :=
+def WrittenToken (sc : NameScope) (pt : Point) (tok : WTok) : Prop :=
   ∃ w s, (pt, w, s) ∈ sc.d.constRoots ∧ tok ∈ w
 
 private theorem suppliedToken {a : ConstSlot} {root start j pos : Nat} {ws : List TyW}
@@ -2416,7 +2422,7 @@ private theorem writtenConst (lr : LookupByRoleOnly) (unique : LookupUnique)
 
 /-! ## The two spellings of a run referent -/
 
-private theorem ExpandedItem.one {w : TyW} (item : ExpandedItem sc P pt s w)
+theorem ExpandedItem.one {w : TyW} (item : ExpandedItem sc P pt s w)
     (e : expandItemAt (FullArguments.bound sc.p + 1) sc pt s w = pure (.ok [.ty t])) : P t := by
   obtain ⟨xs, m, h, valid⟩ := item
   rw [e] at h
@@ -2741,7 +2747,7 @@ theorem argumentChecks {typed} (ok : argumentReports sc inv typed = []) :
   simp only [List.append_eq_nil_iff] at coarse
   exact ⟨coarse.1.1.1.1.1.1.1.2, coarse.2⟩
 
-private structure Readings (sc : NameScope) (inv : Inventory) : Prop where
+structure Readings (sc : NameScope) (inv : Inventory) : Prop where
   type : ∀ {pt s w}, WrittenItem sc pt s w → domain sc inv (elabTy! sc pt w)
   success : ∀ {pt s w t}, WrittenItem sc pt s w → elabTy sc pt s w = .ok t → domain sc inv t
   args : ∀ {pt s ws}, (∀ w ∈ ws, WrittenItem sc pt s w) → arguments sc inv pt s ws
@@ -2779,7 +2785,7 @@ theorem headerItem
   iterate 5 apply List.mem_append_left
   exact List.mem_map.mpr ⟨x, hx, rfl⟩
 
-private theorem Readings.header (reads : Readings sc inv)
+theorem Readings.header (reads : Readings sc inv)
     (x : Param) (hx : x ∈ sc.d.header.params ++ sc.d.header.results) :
     modes sc inv (paramMT sc x) := by
   apply paramMode
@@ -2793,12 +2799,12 @@ theorem constFormalItem {g : Generic}
   iterate 4 apply List.mem_append_left
   exact List.mem_append_right _ (List.mem_map.mpr ⟨g, List.mem_filter.mpr ⟨mem, kind⟩, rfl⟩)
 
-private theorem Readings.constFormal (reads : Readings sc inv) {g : Generic}
+theorem Readings.constFormal (reads : Readings sc inv) {g : Generic}
     (mem : g ∈ sc.d.header.generics) (kind : (g.kind == "const") = true) :
     domain sc inv (elabTy! sc none g.ty) := by
   exact reads.type (constFormalItem mem kind)
 
-private theorem Readings.field (reads : Readings sc inv) (f : Modules.FieldView)
+theorem Readings.field (reads : Readings sc inv) (f : Modules.FieldView)
     (hf : f ∈ sc.d.fields) : domain sc inv (elabTy! sc none f.ty) := by
   apply reads.type (s := f.site)
   apply raw
@@ -2816,7 +2822,7 @@ theorem constantItem (nonempty : sc.d.constTy ≠ []) :
   | nil => contradiction
   | cons => exact List.mem_cons_self
 
-private theorem Readings.constant (reads : Readings sc inv) :
+theorem Readings.constant (reads : Readings sc inv) :
     domain sc inv (elabTy! sc none sc.d.constTy) := by
   by_cases empty : sc.d.constTy = []
   · rw [empty]
@@ -2842,7 +2848,7 @@ theorem formalItem {g : Generic}
   exact List.mem_flatMap.mpr ⟨sig, List.mem_filterMap.mpr ⟨g, mem, get⟩,
     List.mem_map.mpr ⟨x, List.mem_append_right _ hx, rfl⟩⟩
 
-private theorem Readings.formal (reads : Readings sc inv) {g : Generic}
+theorem Readings.formal (reads : Readings sc inv) {g : Generic}
     (mem : g ∈ sc.d.header.generics) {sig : Modules.FnSigW} (get : g.fnSig = some sig)
     (x : Param) (hx : x ∈ sig.results) : modes sc inv (paramMT sc x) := by
   apply paramMode
@@ -2858,7 +2864,7 @@ theorem memberItem {m : Modules.MemberView}
   exact List.mem_flatMap.mpr ⟨m, mem, List.mem_map.mpr ⟨x.ty,
     List.mem_map.mpr ⟨x, List.mem_append_right _ hx, rfl⟩, rfl⟩⟩
 
-private theorem Readings.member (reads : Readings sc inv) {m : Modules.MemberView}
+theorem Readings.member (reads : Readings sc inv) {m : Modules.MemberView}
     (mem : m ∈ sc.d.members) (x : Param) (hx : x ∈ m.sig.results) :
     modes sc inv (paramMT sc x) := by
   apply paramMode
@@ -2880,7 +2886,7 @@ theorem suffixItem {i stmt e text w}
     refine List.mem_flatMap.mpr ⟨(i, stmt), whereAt, List.mem_append_left _ ?_⟩
     exact List.mem_filterMap.mpr ⟨_, List.mem_append_left _ (List.mem_flatMap.mpr ⟨e, he, lit⟩), rfl⟩
 
-private theorem Readings.suffix (reads : Readings sc inv) {i stmt e text w}
+theorem Readings.suffix (reads : Readings sc inv) {i stmt e text w}
     (whereAt : (i, stmt) ∈ indexed sc.d.stmts) (he : e ∈ stmt.exprs)
     (lit : AtomW.lit text w s ∈ e.atoms) : AtomSource (domain sc inv) sc (some i) (.lit text w s) := by
   intro u read
@@ -2916,7 +2922,7 @@ theorem callExpansion {i c} (hc : (i, c) ∈ sc.d.writtenCalls)
       exact List.mem_flatMap.mpr ⟨(i, c), hc, List.mem_map.mpr ⟨w, mem w hw, rfl⟩⟩)
   cases b <;> simp [form_of_elab h, type8Faults, type8Fault, rowOf, Rows.runSlice, Rows.runPaged] at test
 
-private theorem Readings.call (reads : Readings sc inv) {i c}
+theorem Readings.call (reads : Readings sc inv) {i c}
     (hc : (i, c) ∈ sc.d.writtenCalls) (sig : signatures sc inv c (resolved sc inv (some i) c)) :
     CallSource sc inv (some i) c := by
   exact ⟨reads.args (fun w hw => writtenCallItem hc w (List.mem_append_right _ hw)),
@@ -3064,14 +3070,14 @@ theorem groupInputs {g : Generic} {r dst} (clean : groupFaults sc sc.d = [])
   rw [all] at len
   exact ⟨params, len, kinds⟩
 
-private structure Introduction (sc : NameScope) (inv : Inventory) (g : Generic) (dst : NameScope) : Prop where
+structure Introduction (sc : NameScope) (inv : Inventory) (g : Generic) (dst : NameScope) : Prop where
   mem : g ∈ sc.d.header.generics
   kind : g.kind = "interface"
   reads : Readings dst inv
   types : (boundsOf dst dst.d).length = (g.binders.filter Modules.isTypeId).length
   consts : ncOf dst = (g.binders.filter (!Modules.isTypeId ·)).length
 
-private theorem Introduction.weaken {g dst} (group : Introduction sc inv g dst)
+theorem Introduction.weaken {g dst} (group : Introduction sc inv g dst)
     (h : domain dst inv t) : domain sc inv t := by
   obtain ⟨before, after, eq⟩ := List.append_of_mem group.mem
   apply Scope.weaken _ _ h
@@ -3086,7 +3092,7 @@ private theorem Introduction.weaken {g dst} (group : Introduction sc inv g dst)
     simp only [group.kind, beq_self_eq_true, ↓reduceIte, List.length_append]
     omega
 
-private theorem Introduction.member {g dst} (group : Introduction sc inv g dst)
+theorem Introduction.member {g dst} (group : Introduction sc inv g dst)
     {m : Modules.MemberView} (hm : m ∈ dst.d.members) (x : Param) (hx : x ∈ m.sig.results) :
     modes sc inv ((paramMT dst x).subst
       ((g.binders.filter Modules.isTypeId).map fun b => Ty.param (typeParamIndex sc.d b))
@@ -3104,7 +3110,7 @@ private theorem Introduction.member {g dst} (group : Introduction sc inv g dst)
     exact List.mem_flatMap.mpr ⟨g, group.mem, by simpa only [group.kind, beq_self_eq_true, ↓reduceIte] using hn⟩
   · simp
 
-private def Introductions (sc : NameScope) (inv : Inventory) :=
+def Introductions (sc : NameScope) (inv : Inventory) :=
   ∀ g ∈ sc.d.header.generics, g.kind = "interface" →
     ∀ r dst, groupScope sc g = some (r, dst) → Introduction sc inv g dst
 
@@ -3471,7 +3477,7 @@ private theorem rowBinary (decls : Declarations inv) {op : String} {x y t : Ty} 
 
 /-! ## Reading the original module reports -/
 
-private theorem RecordAt.header {dst : NameScope} (src : RecordAt sc dst) (fmt : CompleteRecords sc.p) :
+theorem RecordAt.header {dst : NameScope} (src : RecordAt sc dst) (fmt : CompleteRecords sc.p) :
     SourceRecord.genericHeader dst.d = true ∧
       (dst.d.bindsTo.isSome = true → dst.d.kind = .binding) := by
   obtain ⟨m, _, f, d, mem, rfl⟩ := src

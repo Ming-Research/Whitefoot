@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.ReplayKeep
-import Whitefoot.ConcurrencyProof.ReplayEffects
+module
+
+public import Whitefoot.ConcurrencyProof.ReplayKeep
+public import Whitefoot.ConcurrencyProof.ReplayEffects
 
 /-! # One control on the child's stack and on the starter's (#1615)
 
@@ -15,6 +17,9 @@ return to its suffix.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's replay.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReplayTurn

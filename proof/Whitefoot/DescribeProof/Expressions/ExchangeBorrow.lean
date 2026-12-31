@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeAtomWords
-import Whitefoot.DescribeProof.Expressions.Borrows
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeAtomWords
+public import Whitefoot.DescribeProof.Expressions.Borrows
 
 /-!
 # From a borrowed exchange operand to its actual place walk [OP-11]
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.Expressions.Borrows
 A key-set borrow produces a range. Only exclude that last step.
 An earlier selection can still supply the reference being indexed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

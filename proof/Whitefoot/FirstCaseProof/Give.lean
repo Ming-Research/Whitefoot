@@ -1,10 +1,15 @@
-import Whitefoot.FirstCase
+module
+
+public import Whitefoot.FirstCase
 
 /-!
 # The first case's deliveries
 
 The kernel computes the GIVE-1 failures of the first case's tree.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

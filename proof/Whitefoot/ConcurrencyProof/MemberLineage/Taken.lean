@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.InOrder
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.InOrder
 
 /-! # The taken choice
 
@@ -6,6 +8,9 @@ The append supplies a strand for each reserved origin and the same
 identities to the starter's join. The member key counts from zero,
 independently of the child number at which this batch begins.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.EdgeTypes
-import Whitefoot.DescribeProof.Expressions.FoundBefore
-import Whitefoot.DescribeProof.HeldReferences.Continuation
-import Whitefoot.DescribeProof.RootsOnce
+module
+
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.Expressions.FoundBefore
+public import Whitefoot.DescribeProof.HeldReferences.Continuation
+public import Whitefoot.DescribeProof.RootsOnce
 
 /-!
 # Join choices at an exchange prefix [OP-11]
@@ -10,6 +12,9 @@ The point supplies the join records. At a continuation the arguments
 have already run, and the witness for that execution comes from the
 valuation of the continuation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

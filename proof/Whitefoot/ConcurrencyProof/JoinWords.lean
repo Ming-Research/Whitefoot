@@ -1,10 +1,12 @@
-import Whitefoot.ConcurrencyProof.JoinFrozen
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.ConcurrencyProof.MemberPlaces
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ConcurrencyProof.ReplaySides
+module
+
+public import Whitefoot.ConcurrencyProof.JoinFrozen
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.ConcurrencyProof.MemberPlaces
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ConcurrencyProof.ReplaySides
 
 /-! # The starter's words after the last child (#1639)
 
@@ -40,6 +42,9 @@ into one of two cases.
 The proofs read the one-step law of `MemberObjectPlaces.lean` through
 `ObjectRootSteps` and `ObjectEvents.lean`, and the frozen values' proof
 (`JoinFrozen.lean`). -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace JoinWords

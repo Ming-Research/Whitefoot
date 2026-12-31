@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.ThroughFound
-import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.DescribeProof.Expressions.ThroughFound
+public import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
+public import Whitefoot.StateProof.Selections
 
 /-!
 # Exchange through an element of a projected run [OP-11, REF-4]
@@ -9,6 +11,9 @@ The selected element has two ordinals. After a part write, even one
 replacing that element, the parent version still has room at its original
 ordinal. Occupancy and typing come from the actual store separately.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

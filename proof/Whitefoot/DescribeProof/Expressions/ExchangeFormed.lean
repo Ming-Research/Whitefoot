@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.EdgeTypes
+module
+
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
 
 /-!
 # Which runs can be written at the second exchange cut [PRE-1, OP-11]
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.Expressions.EdgeTypes
 This is a boundary of the current symbolic paths. Computing the holders
 after a write does not show that the edge containing the write is formed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

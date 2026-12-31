@@ -1,8 +1,13 @@
-import Whitefoot.TypingStatements
-import Whitefoot.ChapterSettingProof.Parts
-import Whitefoot.OwnProofs.FitEdit
+module
+
+public import Whitefoot.TypingStatements
+public import Whitefoot.ChapterSettingProof.Parts
+public import Whitefoot.OwnProofs.FitEdit
 
 /-! # Representation facts used by typed rows -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowTypeTables

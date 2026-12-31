@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeSteps
-import Whitefoot.DescribeProof.Expressions.PlaceWalks
+module
+
+public import Whitefoot.DescribeProof.Expressions.ExchangeSteps
+public import Whitefoot.DescribeProof.Expressions.PlaceWalks
 
 /-!
 # Moves below a reference or a run base [OP-11, REF-4]
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.Expressions.PlaceWalks
 The binding read contributes no consumption. The walk below it can
 consume offsets in either a single referent or a range of elements.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ExchangeWords
 

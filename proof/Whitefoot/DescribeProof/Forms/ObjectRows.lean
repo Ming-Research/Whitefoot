@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Expressions.RowReads
-import Whitefoot.DescribeProof.Forms.Binding
-import Whitefoot.DescribeProof.Forms.HandleSlot
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.DescribeProof.Forms.PlainRows
-import Whitefoot.DescribeProof.Forms.SecondRow
+module
+
+public import Whitefoot.DescribeProof.Expressions.RowReads
+public import Whitefoot.DescribeProof.Forms.Binding
+public import Whitefoot.DescribeProof.Forms.HandleSlot
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.DescribeProof.Forms.PlainRows
+public import Whitefoot.DescribeProof.Forms.SecondRow
 
 /-!
 # The row that makes an object or a further handle (part L8, #2123)
@@ -15,6 +17,9 @@ atom lead to an arrival with the row's store and the validity of its records
 hidden slot is apart from what that arrival names (`slot_apart`), so the two ends
 of the row lead to one that agrees with the machine (`slot_taken`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

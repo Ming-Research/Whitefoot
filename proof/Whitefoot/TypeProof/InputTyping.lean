@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.InputInventory
-import Whitefoot.TypeProof.ScopeTypes
+module
+
+public import Whitefoot.TypeProof.InputInventory
+public import Whitefoot.TypeProof.ScopeTypes
 
 /-! # Typing a declaration from a module's restricted input (#1560)
 
@@ -10,6 +12,9 @@ types the original typing forms, both typings give the same state, and the
 restricted context is the original one with its scope and inventory
 replaced. `Reads` collects what the two scopes must agree on; every type the
 original typing forms has nominals in `key`. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.InputTyping
 
