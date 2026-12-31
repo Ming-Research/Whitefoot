@@ -1,21 +1,23 @@
-import Fixtures.ProgramCalls
+import Fixtures.ProgramBindings
 import Fixtures.ReadBodies
 
 /-!
-# Generic functions and bindings that no judgment reads yet (FN-2, FN-4, REL-6)
+# Generic bodies no judgment reads as written, and bindings (FN-2, FN-4, REL-6)
 
 Each program below is refused by the draft. The first list holds a fault in
 the body of a generic function, with no instance or at an instance where the
-fault does not show. The second holds an actual that does not refine the
-formal it is bound to. The controls hold the same fault where a judgment
-already reads it.
+fault does not show. The expected `[]` is the open gap that #2449 closes, and
+the controls hold the same fault where a judgment reads it. The second holds
+an actual that does not refine the formal it is bound to, which the judgment of
+bindings refuses.
 -/
 
 namespace Kernel.ReadProgram.Fixtures
 
 open Kernel.Modules.Fixtures.Forms (demand)
 
-/-- What chapters 6, 7, 9 and 11 refuse of a program, and what is unread. -/
+/-- What chapters 6, 7, 9 and 11 and the judgment of bindings refuse of a
+program, and what is unread. -/
 def refusedBy (src : SourceProgram) : List String :=
   let b := builtOf given src
   let own := match readPoints b (outerOf b) [] with
@@ -26,7 +28,8 @@ def refusedBy (src : SourceProgram) : List String :=
       ((checkOwnership tc (fun _ _ _ => false) ps.bodies.prog).map fun r => "7 " ++ r.rule).eraseDups
   (typingRefusals src).map ("6 " ++ ·) ++ own ++
     ((callVerdicts src).getD ["unread"]).map ("9 " ++ ·) ++
-    (refused src).map fun r => "11 " ++ r.1
+    ((refused src).map fun r => "11 " ++ r.1) ++
+    (bindingRefusals src).map fun r => s!"REL-6 {r.1} at {r.2}"
 
 def refuses (name : String) (src : SourceProgram) (expected : List String) : IO Unit :=
   let got := refusedBy src
@@ -60,9 +63,10 @@ def need : String := "fn need(n: u64) -> result: unit pure contract {\n  require
 /-! ## The binding of an actual to a formal [FN-4, REL-6] -/
 
 #eval refuses "a weaker postcondition at a binding declaration"
-  (processBundle (include_str "../../tests/conformance/cases/fn4-neg-weaker-ensures-does-not-refine.wf")) []
+  (processBundle (include_str "../../tests/conformance/cases/fn4-neg-weaker-ensures-does-not-refine.wf"))
+  ["REL-6 Kernel.PlaceKind.postcondition 0 at hash = constant_hash;"]
 #eval refuses "a stronger requirement at a raw argument"
   (beside (need ++ "fn apply<fn op(n: u64) -> r: unit pure>() -> result: unit pure {\n  return unit;\n}\n")
-    "  let x = apply::<fn need>();\n") []
+    "  let x = apply::<fn need>();\n") ["REL-6 Kernel.PlaceKind.requirement 0 at fn need>();"]
 
 end Kernel.ReadProgram.Fixtures

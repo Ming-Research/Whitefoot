@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.StateJudgments
+public import Whitefoot.BindingJudgment
 public import Whitefoot.StateStatements
 public import Whitefoot.StatementsL3
 public import Whitefoot.SourceSites
@@ -126,6 +127,10 @@ structure Reader where
   stateParams : (p : SourceProgram) → SourceStateParams (setting p)
   derives : (p : SourceProgram) → State (setting p) → Obligation → Bool
   history : (p : SourceProgram) → Array Event → (setting p).History
+  /-- Chapters 6 and 10: each binding of an actual to a function parameter,
+  used by a call or not, with the setting it is judged in. That setting also
+  names the parameters and the functions no body calls. -/
+  bindings : SourceProgram → BindingReading
   /-- The types the views of chapters 7 and 9 give a body's places, values
   and declarations. -/
   BodyTy : Type
@@ -206,7 +211,9 @@ yet express, though the specification may accept it. A call that `spawn` starts 
 its callee's requirements at its start, as every other call does where it is
 made (`requirements`). Every other obligation the states decide, of an
 operation, a subscript, a run, an end, an invariant and an entry, is derived
-or refused, and one that cannot be read is refused (`states`). An obligation of a function, an operation, a bound, a reference or
+or refused, and one that cannot be read is refused (`states`). A binding of
+an actual to a function parameter is judged as one call of the actual on the
+parameter's own parameters, whether or not a call uses it (`bindings`). An obligation of a function, an operation, a bound, a reference or
 a separation is one of these judgments' [ERR-4]; an expected failure is a
 value of its operation and enters none. A program is accepted only when every
 one succeeds, so nothing holds of a program part of which is judged [DIAG-4].
@@ -232,6 +239,7 @@ structure Accepts (src : SourceProgram) : Prop where
   states : stateRejections (R.stateParams src) (R.source src) (R.symbolic src) (R.derives src) = []
   contexts : sourceRejections (R.params src) (R.source src) (R.typing src) = []
   certificates : ∀ l ∈ R.certified src, (R.judges src).certificate l = none
+  bindings : (R.bindings src).rejections = []
 
 end Reader
 

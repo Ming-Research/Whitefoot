@@ -136,6 +136,7 @@ def readerOver (σ : StateSetting) (sp : SourceStateParams σ)
   stateParams _ := sp
   derives _ := derives
   history _ := history
+  bindings _ := { setting := σ, derives, bound := [] }
   BodyTy := String
   bodyTyEq := inferInstance
   cells _ := secondCaseCells
@@ -528,7 +529,8 @@ theorem zeroDivision_accepted : misreader.Accepts program := by
     contexts := contexts
     certificates := by
       intro l mem
-      exact absurd mem List.not_mem_nil }
+      exact absurd mem List.not_mem_nil
+    bindings := rfl }
 
 theorem zeroDivision_checked : entryChecked misreader program {} = true := by
   decide +kernel

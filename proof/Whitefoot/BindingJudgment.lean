@@ -160,6 +160,25 @@ theorem bindingRejections_nil {derives : State σ → Obligation → Bool} {bs :
         rw [before] at none_
         exact ⟨rfl, rfl, refused_none none_⟩
 
+/-- What an accepted binding gives under a sound derivation: in every frame
+the state before the call describes, the actual's requirements and its
+parameters' type invariants hold, and in every frame the state at the exit
+describes, each clause the formal owes there holds with its reads defined. -/
+theorem BoundActual.refines {derives : State σ → Obligation → Bool}
+    (sound : DerivationSound σ.toRelSetting (stateDerivation σ derives)) {b : BoundActual σ}
+    (before : callRejection derives (some (stateAtEntry σ b.formal)) b.acts b.call = none)
+    (after : ∀ o ∈ b.owedAfter, derives (exitState b.formal b.left (b.left.canon b.call.result) o) o = true) :
+    (∀ f, Models σ (callArgView b.called b.call).1 f → ∀ o ∈ b.call.owed (callArgView b.called b.call).2,
+      ObligationHolds σ.toRelSetting f o) ∧
+    ∀ o ∈ b.owedAfter, ∀ f, Models σ (exitState b.formal b.left (b.left.canon b.call.result) o) f →
+      ObligationHolds σ.toRelSetting f o := by
+  refine ⟨fun f models o mem => ?_, fun o mem f models => sound _ o f (after o mem) models⟩
+  have none_ : ((b.call.owed (callArgView b.called b.call).2).find? fun o =>
+      !derives (callArgView b.called b.call).1 o) = none := Option.map_eq_none_iff.1 before
+  have derived : derives (callArgView b.called b.call).1 o = true := by
+    simpa using List.find?_eq_none.1 none_ o mem
+  exact sound _ o f derived models
+
 /-- The formation an accepted binding has. -/
 theorem BoundActual.read_formed {b : BoundActual σ} (read : b.unread = none) :
     b.formal.params.length = b.declared.params.length ∧ b.formal.formed = true ∧

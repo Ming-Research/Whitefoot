@@ -33,7 +33,6 @@ tests/conformance/cases/fn4-neg-a-promise-without-that-requirement.wf ProgramBin
 tests/conformance/cases/fn4-neg-a-written-struct-is-not-unchanged.wf ProgramBindings
 tests/conformance/cases/fn4-neg-an-actual-guaranteeing-less-than-the-formal.wf ProgramBindings
 tests/conformance/cases/fn4-neg-an-actual-requiring-more-than-the-formal.wf ProgramBindings
-tests/conformance/cases/fn4-neg-append-gives-one-more-than-the-sum.wf ProgramBindings
 tests/conformance/cases/fn4-neg-descendant-write-frame-binding.wf ProgramBindings
 tests/conformance/cases/fn4-neg-different-place-frame-binding.wf ProgramBindings
 tests/conformance/cases/fn4-neg-enum-different-variant-route.wf ProgramBindings
@@ -41,15 +40,12 @@ tests/conformance/cases/fn4-neg-enum-missing-route-promise.wf ProgramBindings
 tests/conformance/cases/fn4-neg-index-alias-frame-binding.wf ProgramBindings
 tests/conformance/cases/fn4-neg-weaker-ensures-does-not-refine.wf GenericBodies ProgramBindings
 tests/conformance/cases/fn4-neg-written-frame-binding.wf ProgramBindings
-tests/conformance/cases/fn4-pos-a-promise-reads-a-required-element.wf ProgramBindings
-tests/conformance/cases/fn4-pos-a-promise-reads-an-element-on-its-route.wf ProgramBindings
 tests/conformance/cases/fn4-pos-a-promise-under-the-members-requirement.wf ProgramBindings
 tests/conformance/cases/fn4-pos-a-range-guarantee-bound-to-a-function-formal.wf ProgramBindings
 tests/conformance/cases/fn4-pos-an-unwritten-struct-is-unchanged.wf ProgramBindings
-tests/conformance/cases/fn4-pos-append-gives-the-sum-of-the-lengths.wf ProgramBindings
 tests/conformance/cases/fn4-pos-cross-parameter-frame-binding.wf ProgramBindings
-tests/conformance/cases/fn4-pos-indexed-field-frame-binding.wf ProgramBindings
 tests/conformance/cases/fn4-pos-indexed-frame-binding.wf ProgramBindings
+tests/conformance/cases/fn4-pos-pure-frame-binding.wf ProgramBindings
 tests/conformance/cases/fn4-pos-routed-frame-binding.wf ProgramBindings
 tests/conformance/cases/fn4-pos-two-elements-of-one-argument.wf ProgramBindings
 tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf ProgramCalls

@@ -915,11 +915,18 @@ definedness of each of its reads, then its instance [REL-4]. A postcondition
 reads its routed fields through the result (`Ensures.atResult`). What the two
 states hold is `EntersBinding`'s and `LeavesBinding`'s; the obligations are
 the same whatever the actual promises. The formal's requirements owe no
-definedness here: its declaration owes that (`owedAtEntry`). -/
-def bindingOwed (formal actual : Contract) : List Obligation × List (Option String × List Obligation) :=
-  (owedAtCall actual (formal.params.map Term.name),
-   formal.ensures.zipIdx.map fun (e, i) =>
-     ((e.atResult formal.result).2, owedFrom .postcondition i [(e.atResult formal.result).1]))
+definedness here: its declaration owes that (`owedAtEntry`). `needed` are the
+type invariants the actual's parameters carry, over them, and `promised` those
+the formal's results and written referents carry, over its own names [REL-3]:
+the binding owes each beside the written clauses of its side. -/
+def bindingOwed (formal actual : Contract) (needed promised : List Stated := []) :
+    List Obligation × List (Option String × List Obligation) :=
+  let args := formal.params.map Term.name
+  (owedAtCall actual args ++ needed.zipIdx.map fun (s, i) =>
+      Obligation.holds .typeInvariant i (s.substMany (actual.params.zip args)) none,
+   (formal.ensures.zipIdx.map fun (e, i) =>
+      ((e.atResult formal.result).2, owedFrom .postcondition i [(e.atResult formal.result).1])) ++
+     promised.zipIdx.map fun (s, i) => (none, [Obligation.holds .typeInvariant i s none]))
 
 /-- The local invariant's obligation at its point, with its certificate. -/
 def owedAtInvariant (inv : LocalInvariant) : List Obligation :=
