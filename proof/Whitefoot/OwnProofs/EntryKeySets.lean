@@ -1264,7 +1264,7 @@ theorem row_selection (d : RowInput C P Ty) {b : Body Ty} {name : String} {ty : 
   intro frozen
   obtain ⟨q, k, a, source, live, position⟩ := old frozen
   have used := source
-  rw [if_pos read] at used
+  rw [ite_eq_left read] at used
   obtain ⟨protectedAt, current⟩ := inherited_segment d scope (prior := []) .entry
     (name := name) ⟨read, used, live⟩ position cut (Nat.zero_le _)
   exact ⟨q, k, a, source, protectedAt.live, current⟩

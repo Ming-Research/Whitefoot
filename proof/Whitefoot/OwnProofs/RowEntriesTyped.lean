@@ -381,7 +381,7 @@ theorem SupportedPosition.of_addresses {tc : TypeCells Ty} {s : Store} {rt : Roo
     refine ⟨a, e, project base rfl _ (RowEdit.storage_facts storage).1, elem, decl,
       fun q mem => project q ?_ _ (slots q mem)⟩
     obtain ⟨_, eq⟩ := positions q mem
-    exact congrArg Place.root eq
+    exact (congrArg Place.root eq).trans rfl
 
 theorem SupportedPosition.of_placed {tc : TypeCells Ty} {s : Store} {rt : Root → Option Ty}
     {hs : List Place} {t : Ty} {z : Sel}
@@ -710,7 +710,7 @@ theorem TypedSelection.used {u : Store} {rt' : Root → Option Ty}
     TypedSelection tc b start x u rt' t z := by
   apply typed.moved values
   intro q k a source live head
-  rw [if_pos read] at source
+  rw [ite_eq_left read] at source
   have same := (spared q k source live.handle).trans live.handle.symm
   exact ⟨same, (RowEdit.handleHead_kept same (address q k ⟨read, source, live⟩)).trans head⟩
 
