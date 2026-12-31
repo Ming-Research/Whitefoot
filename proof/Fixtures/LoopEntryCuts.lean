@@ -20,8 +20,15 @@ example : EveryRun fun R src s id fn row known used history =>
     BareHeaders R src fn row → HeadersUnderCuts R src s id fn row known used history :=
   headers_of_bare
 
+example : EveryRun fun R src s id fn row known used history =>
+    HeadersStored R src s id fn row known used history → HeadersUnderCuts R src s id fn row known used history :=
+  headers_of_stored
+
 #print axioms headers_of_bare
-#print axioms headers_of_shared
+#print axioms headers_of_stored
+#print axioms TypedWord.idle
+#print axioms windows_after
+#print axioms over_passed
 #print axioms PassedEntry.enter
 #print axioms PassedEntry.extend
 

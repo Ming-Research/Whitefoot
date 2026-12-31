@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayCuts
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayAt
 public import Whitefoot.DescribeProof.ReferentVersions.ListedPaths
+public import Whitefoot.DescribeProof.ReferentVersions.WordsKept
 public import Whitefoot.DescribeProof.ReferentVersions.Remaining
 public import Whitefoot.DescribeProof.ClauseReads.RootsCounter
 public import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
@@ -14,7 +15,7 @@ public import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
 
 namespace Kernel.ReferentVersions
 
-open DescribeProof FormsProof
+open StateProof StateProof.Growing DescribeProof DescribeProof.FormalsApart FormsProof
 
 /-- Check the declarations only for overlaid formals of this function.
 An untouched parameter may have arbitrary row entries. -/
@@ -67,16 +68,6 @@ theorem headers_of_bare :
     rw [state]
     rfl
 
-/-- For the parameters a header of the function overlays: no header lists the word
-of a measure of a range, and each write entry of an ordinary referent that ends at
-a measure has another entry above it. -/
-def SharedMeasures (R : Reader) (src : SourceProgram) (fn : String) (row : List RowEntry) : Prop :=
-  ∀ (q : SPt) e eacts h est, q.fn = fn →
-    SymCode.into (R.symbolic src) q = .header e eacts h → R.stateAt src e = some est →
-    ∀ r d, (est.applyAll eacts).formal? r = some d → r ∈ h.overlayRoots →
-      (d.mode.isSome = true → ∀ change ∈ h.placesOf r, change.word = none) ∧
-      (d.mode.isSome = false → MeasuresShared row d)
-
 /-- The first part of `HeaderCuts`, at each edge into a loop header. -/
 def HeadersStored (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId) (fn : String)
     (row : List RowEntry) (known : List (String × FormalReads)) (used : String → Prop)
@@ -92,13 +83,13 @@ def HeadersStored (R : Reader) (src : SourceProgram) (s : StrandId) (id : ActId)
         contentIn (evalAll (R.setting src) u (st.applyAll acts)) d.capture = some c →
         Tracked row alive r d → ReferentThere (R.setting src) mid.store ty c
 
-/-- The cuts of every header where no write entry ends at a measure alone. The declared
-path above each listed part comes from the formation of the header. -/
-theorem headers_of_shared :
+/-- The cuts of every header from what the store holds at the parameters it lists. The
+declared path above each listed part comes from the formation of the header. A listed
+measure that the row names alone has kept its value since the loop was entered. -/
+theorem headers_of_stored :
     EveryRun fun R src s id fn row known used history =>
-      SharedMeasures R src fn row → HeadersStored R src s id fn row known used history →
-        HeadersUnderCuts R src s id fn row known used history := by
-  intro _ formed _ _ _ _ R w permits src env start received H _ m prior _ s id g hg body row shared stored
+      HeadersStored R src s id fn row known used history → HeadersUnderCuts R src s id fn row known used history := by
+  intro covered formed _ _ _ _ R w permits src env start received H free m prior so s id g hg body row stored
     L ms p a inputs within traced name st state acts mid out taken q e eacts h est into enter edge
     alive lasting values v given cover entered
   have listed := RootsLive.into_listed H.reads into (by intro eq; cases eq)
@@ -136,21 +127,52 @@ theorem headers_of_shared :
     change (R.stateAt src p).map (·.applyAll acts) = _
     rw [state]
     rfl
-  have start : ∃ before, AtFormals (est.applyAll eacts) v (ValueAt (R.setting src) body.row alive before) := by
+  have know := runsKnown covered acceptedCodeFormed H.static
+  have here' : (p, some st, acts ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
+    rw [List.append_nil]
+    rcases edge with eq | next
+    · cases eq
+      exact goes_listed (a := mid) (out := out) H.reads state (.headerEnter h into)
+    · exact goes_listed (a := mid) (out := out) H.reads state (.headerNext e eacts h est into next enter)
+  obtain ⟨rows, types, physical, versions⟩ := windows_after H covered free so row hg traced.traced within name state here'
+    taken given cover
+  -- The arrival that entered the loop, with the values this edge still has of it.
+  have start : ∃ (b : ArrivalAt (R.setting src)) (initial : SValuation),
+      AtFormals (est.applyAll eacts) v (ValueAt (R.setting src) body.row alive b.store) ∧ mid.entry = b.entry ∧
+      RowStart (knownOf R src g) body id (est.applyAll eacts) b ∧ EntryTypes (R.cells src) b.entry body id ∧
+      Physical R src g body id b ∧ AtFormals (est.applyAll eacts) initial (Auxiliary R src body id b.entry b) ∧
+      CoversUnder (R.setting src) (est.applyAll eacts) b initial ∧ KeepsInputs (est.applyAll eacts) initial v ∧
+      (e, some est, eacts ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
     rcases edge with eq | next
     · cases eq
       cases enter.symm.trans state
-      exact ⟨mid.store, values v given cover⟩
-    · obtain ⟨_, _, _, b, _, _, _, _, _, _, first'⟩ := entered next
-      exact ⟨b.store, first'.carried first⟩
-  obtain ⟨before, start⟩ := start
+      exact ⟨mid, v, values v given cover, rfl, rows, types, physical, versions, cover, fun _ _ => rfl, here'⟩
+    · obtain ⟨ms', a', prior', b, out', initial, passed, taken', given', _, first'⟩ := entered next
+      obtain ⟨trace', sub, same'⟩ := over_passed know H.accepts traced _ passed
+      have listed' : (e, some est, eacts ++ []) ∈ (R.symbolic src).transfers (R.derives src) := by
+        rw [List.append_nil]
+        exact goes_listed (a := b) (out := out') H.reads enter (q := q) (.headerEnter h into)
+      obtain ⟨rows', types', physical', versions'⟩ := windows_after H covered free so row hg trace' (sub.trans within)
+        (own.trans (same.symm.trans name)) enter listed' taken' given' first'.cover
+      refine ⟨b, initial, first'.carried first, ?_, rows', types', physical', versions', first'.cover, first'.keeps, listed'⟩
+      exact (unplaced_kept taken ⟨v, given⟩).2.1.trans (same'.symm.trans (unplaced_kept taken' ⟨initial, given'⟩).2.1.symm)
+  obtain ⟨b, initial, start, entries, rows', types', physical', versions', cover', keeps, listed'⟩ := start
   refine HeaderCuts.of_declared H.laws first second atHeader.1.1.2 atHeader.2.2 side cover
     (values v given cover) start
     (stored L ms p a inputs within traced name st state acts mid out taken q e eacts h est into enter edge
-      alive lasting values v given cover) ?_
-  intro r d formal written part ev ty store z c root type held
-  have both := shared q e eacts h est (same.symm.trans name) into enter r d formal written
-  exact row.parts_declared H.static hg (own.trans (same.symm.trans name)) into enter formal root type held
-    atHeader.2.2 written part both.1 both.2
+      alive lasting values v given cover) (Alone := TypedWord R src body) ?_ ?_
+  · intro r d formal written part ev ty store z c root type held
+    exact row.parts_declared H free hg (own.trans (same.symm.trans name)) into enter formal root type held
+      atHeader.2.2 written part
+  intro r d formal _ _ ev ty base keys o x root type cap old actual left right c word
+  have carried : ∀ y, (est.applyAll eacts).has y = true →
+      contentIn (evalAll (R.setting src) v (est.applyAll eacts)) y =
+        contentIn (evalAll (R.setting src) initial (est.applyAll eacts)) y :=
+    fun _ has => content_carried first first (fun _ h => h) keeps has
+  rw [carried _ (has_of_isVal (wf_known first (r, d) (known_of_formal formal)).2)] at cap
+  unfold contentValue at old
+  rw [carried _ (has_of_isVer (wf_rootVer first (r, ev) (StateProof.mem_of_lookup _ root)))] at old
+  exact word.idle H entries rows' types' physical' versions' rows physical cover'
+    (transfer_params H.accepts H.reads H.laws listed') formal root cap old actual left right
 
 end Kernel.ReferentVersions

@@ -2752,9 +2752,11 @@ public import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
 public import Whitefoot.DescribeProof.ReferentVersions.BackedgeCuts
 public import Whitefoot.DescribeProof.ReferentVersions.StoredWhole
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayCuts
+public import Whitefoot.DescribeProof.ReferentVersions.IdleWords
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayPaths
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayAt
 public import Whitefoot.DescribeProof.ReferentVersions.ListedPaths
+public import Whitefoot.DescribeProof.ReferentVersions.WordsKept
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderRuns
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderDeclarations
 public import Whitefoot.DescribeProof.ReferentVersions.HeaderRows

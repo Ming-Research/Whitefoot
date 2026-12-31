@@ -62,19 +62,18 @@ theorem known_along (h : DescribePremises w permits src env start received) (hg 
     Extend.WF (st.applyAll pre) ∧ (st.applyAll pre).known = knownOf R src g :=
   known_along_static h.static hg listed name
 
-/-- Read the entry declaration at the referent type of a transfer prefix. -/
-theorem listed_at_entry (h : StaticPremises w permits src env start received)
+/-- The parameter of the declaration whose referent a transfer prefix has the
+version of, with the type the source fixes for it. -/
+theorem referent_fixed (h : StaticPremises w permits src env start received)
     (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
     (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name)
-    {i j : Nat} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {n : Nat} {o : OverlapAt R.BodyTy}
-    (node : w.nodeOf.node (entryOf g) = some (i, j)) (code : (R.bodies src)[i]? = some body)
-    (view : viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o))
     {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty}
     (formal : (st.applyAll pre).formal? r = some d) (root : (st.applyAll pre).rootVer r = some ver)
     (type : (st.applyAll pre).tyOf ver = some ty) :
-    letI := R.bodyTypes src
-    ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧ RegionReads.EntryListed (R.setting src) (R.cells src) fn.boundary o d ty t := by
-  letI := R.bodyTypes src
+    ∃ sig x xty, (R.stateParams src).entry g = some sig ∧ (x, xty, true) ∈ sig.params ∧
+      (R.setting src).referent xty = some ty ∧ d = formalReads (R.setting src) sig x ∧
+      ∀ rootTy pageTy, RootTypes.MapGiven (R.params src) (R.stateParams src) (R.source src) g rootTy pageTy →
+        rootTy x = some xty := by
   obtain ⟨wf, known⟩ := known_along_static h hg listed name
   have mem := formal
   rw [KnownReferents.formal_known wf, known] at mem
@@ -100,10 +99,46 @@ theorem listed_at_entry (h : StaticPremises w permits src env start received)
   have two : rootTy x = some u := two
   obtain rfl : t = xty := Option.some.inj ((one.symm.trans two).trans given.symm)
   obtain rfl : ty = rty := Option.some.inj (refers.symm.trans referent)
+  exact ⟨sig, x, _, entry, param, referent, rfl, fixed⟩
+
+/-- Read the entry declaration at the referent type of a transfer prefix. -/
+theorem listed_at_entry (h : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name)
+    {i j : Nat} {fn : Fn R.BodyTy R.Clause} {b : BodyView R.BodyTy} {n : Nat} {o : OverlapAt R.BodyTy}
+    (node : w.nodeOf.node (entryOf g) = some (i, j)) (code : (R.bodies src)[i]? = some body)
+    (view : viewAt (R.functions src) (R.nodeStates src) w.views i j = some (fn, b, n, o))
+    {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty}
+    (formal : (st.applyAll pre).formal? r = some d) (root : (st.applyAll pre).rootVer r = some ver)
+    (type : (st.applyAll pre).tyOf ver = some ty) :
+    letI := R.bodyTypes src
+    ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧ RegionReads.EntryListed (R.setting src) (R.cells src) fn.boundary o d ty t := by
+  letI := R.bodyTypes src
+  obtain ⟨sig, x, t, entry, param, referent, rfl, _⟩ := referent_fixed h hg listed name formal root type
   obtain ⟨_, member, region'⟩ := h.entries (entryOf g) sig
     (List.mem_filterMap.2 ⟨g, hg, by simp only [entry, Option.map_some]⟩) i j node body fn b n o code view
     x t ty param referent (h.ends p st pre post listed r _ formal)
   exact ⟨_, member, region'⟩
+
+/-- The type ownership declares a parameter with is the one of its referent. -/
+theorem owned_referent (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) (row : FnRow R w src g body)
+    (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name)
+    {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty} {b : R.BodyTy}
+    (formal : (st.applyAll pre).formal? r = some d) (root : (st.applyAll pre).rootVer r = some ver)
+    (type : (st.applyAll pre).tyOf ver = some ty) (param : (d.parameter, b, BindMode.ref) ∈ body.params) :
+    R.ownType src ty = some b := by
+  letI := R.bodyTypes src
+  obtain ⟨i, j, _, _, _, _, node, code, _⟩ := row
+  obtain ⟨sig, x, xty, _, _, referent, rfl, fixed⟩ := referent_fixed h.static hg listed name formal root type
+  obtain ⟨rootTy, pageTy, pages, given, each⟩ :=
+    h.bindings g hg (entryOf g) i j body (Formed.entry_point g).1 node code
+  have own : ((R.setting src).referent xty).bind (R.ownType src) = some b :=
+    each x xty b .ref (fixed rootTy pageTy ⟨pages, given⟩)
+      (StructuralRow.param_decl (boundNames_nodup (h.ownership.realizes free).2.1 (List.mem_of_getElem? code)) param)
+  rw [referent] at own
+  exact own
 
 /-- Each written region of a state of the function is under an entry of the
 row checked at the function's entry. The type a state has for a referent is
@@ -117,6 +152,29 @@ theorem FnRow.selected_static (row : FnRow R w src g body) (h : StaticPremises w
   intro r d ver ty formal root type region member _ _ _ held eval
   obtain ⟨_, _, region'⟩ := listed_at_entry h hg listed name node code view formal root type
   exact signature_entry same region' held member eval
+
+/-- The entry of the row for one written region, with the way it goes in the type of an
+ordinary parameter. -/
+theorem FnRow.written_route (row : FnRow R w src g body) (h : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}
+    (listed : (p, some st, pre ++ post) ∈ (R.symbolic src).transfers (R.derives src)) (name : p.fn = g.name)
+    {r ver : String} {d : FormalReads} {ty : (R.setting src).Ty}
+    (formal : (st.applyAll pre).formal? r = some d) (root : (st.applyAll pre).rootVer r = some ver)
+    (type : (st.applyAll pre).tyOf ver = some ty) {region : RowRegion} (member : region ∈ d.writes)
+    {store : Store} {z : Place} {c : Held} (held : captureTyped (R.setting src) ty d.mode store z c = true) :
+    ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
+      CutSelects (R.setting src) ty c (region.region fun _ => none) e.path ∧
+      (d.mode = none → ∃ t, (d.parameter, t, BindMode.ref) ∈ body.params ∧
+        RegionReads.Seen (R.setting src) (R.cells src) (Shaped (R.cells src)) (fun _ => some 0) (fun _ => 0) ty
+          (region.region fun _ => none) (e.path.steps.map (RowStep.toStepR (Ty := R.BodyTy))) ∧
+        ∃ ts, RegionReads.PathTyped (R.cells src) t ts ∧ e.path.steps.map (RowStep.toStepR (Ty := R.BodyTy)) <+: ts) := by
+  letI := R.bodyTypes src
+  obtain ⟨i, j, fn, b, n, o, node, code, view, same⟩ := row
+  obtain ⟨t, param, region'⟩ := listed_at_entry h hg listed name node code view formal root type
+  obtain ⟨e, mem, cat, named, cut, _, route⟩ := signature_route same region' held member fun _ => none
+  refine ⟨e, mem, cat, named, cut, fun mode => ?_⟩
+  obtain ⟨seen, ts, typed, pre, _⟩ := route mode
+  exact ⟨t, param, seen, ts, typed, pre⟩
 
 theorem FnRow.selected (row : FnRow R w src g body) (h : DescribePremises w permits src env start received)
     (hg : g ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)} {pre post : List (Act (R.setting src))}

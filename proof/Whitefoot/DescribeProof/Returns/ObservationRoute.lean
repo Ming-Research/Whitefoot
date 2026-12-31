@@ -178,8 +178,8 @@ theorem FnRow.edit_route {R : Reader} {w : Witness R} {permits : HostPermits} {s
     cases mode : d.mode with
     | none => rfl
     | some => simp [captureTyped, mode] at held
-  obtain ⟨seen, _, typed, ⟨tail, rfl⟩, noMeasure⟩ := route mode (by simpa using plain)
+  obtain ⟨seen, _, typed, ⟨tail, rfl⟩, noMeasure⟩ := route mode
   refine ⟨active_steps (steps := e.path.steps) (base := []) (idx := idx) seen ?_ mem terminal, tail, typed⟩
-  exact fun k hk => noMeasure k (List.mem_append_left _ hk)
+  exact fun k hk => noMeasure (by simpa using plain) k (List.mem_append_left _ hk)
 
 end Kernel.ReferentVersions

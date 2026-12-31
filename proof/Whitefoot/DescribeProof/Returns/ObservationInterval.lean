@@ -33,24 +33,6 @@ structure SupportWindow (w : Ongoing R) (c : Place) (j : Nat) (b : T) : Prop whe
   slot : j ≠ Layout.slots
 
 omit [Code C P] [DecidableEq T] in
-/-- Use the activation's own writes, selected once at entry. The
-foreign selection may meet a descendant of the auxiliary word. -/
-theorem SupportWindow.of_entries {e f : RowEntry} {q : Place} {i : Nat}
-    (chosen : ∀ y, w.chosen y → y ∈ writeEntryPlaces s w.body w.call.act)
-    (apart : ParameterWritesApart s w.body w.call.act)
-    (read : e ∈ w.body.row) (measured : UnderEntry s w.call.act e (c.below [i]))
-    (write : f ∈ w.body.row) (other : e.path.param ≠ f.path.param)
-    (foreign : UnderEntry s w.call.act f q) (hit : q.overlaps (c.below [j]) = true)
-    (old : w.Old c.root) (elem : R.tc.elem b = some u) (slot : j ≠ Layout.slots) : SupportWindow w c j b := by
-  refine ⟨old, ?_, ⟨u, elem⟩, slot⟩
-  intro y selected
-  obtain ⟨g, member, places⟩ := List.mem_flatMap.mp (chosen y selected)
-  by_cases writes : g.cat = .writes
-  · simp only [writes, beq_self_eq_true, ↓reduceIte] at places
-    exact parent_spared apart read measured write other foreign hit member writes ⟨y, places, ov_covers_refl y⟩
-  · simp [writes] at places
-
-omit [Code C P] [DecidableEq T] in
 theorem SupportWindow.spared (h : SupportWindow w c j b) (allowed : w.Allowed p) : p.covers c = false := by
   refine Bool.eq_false_iff.mpr fun hit => ?_
   obtain ⟨q, selected, over⟩ := allowed (by rw [← (ov_covers_iff.mp hit).1]; exact h.old)

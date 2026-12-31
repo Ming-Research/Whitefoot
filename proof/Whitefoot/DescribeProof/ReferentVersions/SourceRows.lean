@@ -393,9 +393,10 @@ theorem signature_route {row : RowRegion} {store : Store} {p : Place}
     (held : captureTyped σ ty d.mode store p h = true) (member : row ∈ d.writes) (eval : Term → Option Int) :
     ∃ e ∈ body.row, e.cat = .writes ∧ e.path.param = d.parameter ∧
       CutSelects σ ty h (row.region eval) e.path ∧ CutSelects σ ty h (row.reached.region eval) e.path ∧
-      (d.mode = none → row.measured = false →
+      (d.mode = none →
         Seen σ tc (Shaped tc) (fun _ => some 0) (fun _ => 0) ty (row.region eval) (e.path.place (Ty := T)).steps ∧
-        ∃ ts, PathTyped tc t ts ∧ (e.path.place (Ty := T)).steps <+: ts ∧ ∀ i, StepR.measure i ∉ ts) := by
+        ∃ ts, PathTyped tc t ts ∧ (e.path.place (Ty := T)).steps <+: ts ∧
+          (row.measured = false → ∀ i, StepR.measure i ∉ ts)) := by
   obtain ⟨c, hc, root, write, _, ts, resolved, goes, counted⟩ :=
     listed.rows _ _ constant_read row (List.mem_append_right _ member)
   have resolved : o.resolve ⟨.refParam c.root, c.steps⟩ = some (.path ⟨.refParam d.parameter, ts⟩) := by
@@ -404,11 +405,10 @@ theorem signature_route {row : RowRegion} {store : Store} {p : Place}
   obtain ⟨e, mem, cat, param, pre, direct, reached⟩ :=
     row_cut (eval := fun _ => some 0) same hc (write member) resolved goes held
   refine ⟨e, mem, cat, param, direct.offsets eval, reached.offsets eval, ?_⟩
-  intro mode plain
-  have whole := (counted member).2.1 plain
+  intro mode
   unfold RegionReads.Goes at goes
   rw [mode] at goes
-  refine ⟨?_, ts, goes.2, pre, whole.2.1⟩
+  refine ⟨?_, ts, goes.2, pre, fun plain => ((counted member).2.1 plain).2.1⟩
   refine seen_alike (steps := e.path.steps) ?_ (region_alike row (fun _ => some 0) eval)
   have eq : e.path.steps.map (RowStep.toStepR (Ty := T)) =
       ts.take (e.path.place (Ty := T)).steps.length := List.prefix_iff_eq_take.mp pre

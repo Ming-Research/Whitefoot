@@ -115,18 +115,18 @@ theorem Met.overlaid {q : Path} (met : Met N o y x q) : z.at? q = x.at? q := by
   rw [hw, hx, (mix_part mix hu hx hw).settled d l take grow]
 
 /-- The overlay holds what the store does along any path where the selected
-input does, given that a met path lies above each listed place. -/
+input does, given that above each listed place is a path where it does. -/
 theorem overlay_at {cut : Path}
-    (named : ∀ r, N (tagsTo (some o) r) → ∃ q, q <+: r ∧ Met N o y x q)
+    (named : ∀ r, N (tagsTo (some o) r) → ∃ q, q <+: r ∧ z.at? q = x.at? q)
     (below : (o.at? cut).isSome = true → ∀ s, N (tagsTo (some o) cut ++ s) ∨ R (tagsTo (some o) cut ++ s) →
-      StateProof.Reaches o cut ∨ ∃ q, q <+: cut ∧ Met N o y x q)
+      StateProof.Reaches o cut ∨ ∃ q, q <+: cut ∧ z.at? q = x.at? q)
     (same : y.at? cut = x.at? cut) : z.at? cut = x.at? cut := by
-  have higher : ∀ q, q <+: cut → Met N o y x q → z.at? cut = x.at? cut := by
-    rintro q ⟨r, rfl⟩ met
-    rw [rel_at?_append, rel_at?_append x, met.overlaid closed change laid takes room mix]
+  have higher : ∀ q, q <+: cut → z.at? q = x.at? q → z.at? cut = x.at? cut := by
+    rintro q ⟨r, rfl⟩ held
+    rw [rel_at?_append, rel_at?_append x, held]
   by_cases hit : N (tagsTo (some o) cut)
-  · obtain ⟨q, pre, met⟩ := named cut hit
-    exact higher q pre met
+  · obtain ⟨q, pre, held⟩ := named cut hit
+    exact higher q pre held
   have clear : ∀ r, r <+: cut → r ≠ cut → ¬ N (tagsTo (some o) r) := by
     rintro r ⟨s, rfl⟩ _ here
     apply hit
@@ -147,9 +147,9 @@ theorem overlay_at {cut : Path}
   cases Option.some.inj (hu.symm.trans hu')
   by_cases some_ : ∃ s, N (tagsTo (some o) cut ++ s) ∨ R (tagsTo (some o) cut ++ s)
   · obtain ⟨s, here⟩ := some_
-    rcases below (by rw [hu]; rfl) s here with reach | ⟨q, pre, met⟩
-    · exact higher cut (List.prefix_refl _) ⟨reach, clear, v, hv, same.symm.trans hv⟩
-    · exact higher q pre met
+    rcases below (by rw [hu]; rfl) s here with reach | ⟨q, pre, held⟩
+    · exact Met.overlaid closed change laid takes room mix ⟨reach, clear, v, hv, same.symm.trans hv⟩
+    · exact higher q pre held
   have names : ∀ s, ¬ placesBelow N (tagsTo (some o) cut) s := fun s h => some_ ⟨s, .inl h⟩
   have rooms : ∀ s, ¬ placesBelow R (tagsTo (some o) cut) s := fun s h => some_ ⟨s, .inr h⟩
   rw [hw, ← same, hv, ← nothing_differs d names rooms, ← nothing_differs l names rooms]
@@ -188,75 +188,138 @@ private theorem steps_prefix {projected : Bool} {t : σ.Ty} {P : SPath} {s : Tag
       exact ⟨.payload vn f :: P1, u, by simpa using clean, .payload hv hf hn more⟩
   | index => exact fun static => absurd List.mem_cons_self (static _)
 
+/-- A path to the slots of a typed window passes no map, so it is reached where
+the window is and it holds a value. -/
+private theorem slots_reached (laws : StateLaws σ) {t : σ.Ty} {P : SPath} {q r : Path}
+    (old : σ.typed o ty = true) (walk : walkPath σ (fun _ => none) o ty P = some (q, t))
+    (element : (σ.element t).isSome = true) (pre : r <+: σ.slotsPath t) (there : (o.at? (q ++ r)).isSome = true) :
+    StateProof.Reaches o (q ++ r) := by
+  obtain ⟨clear, _, v, held, typed⟩ := StateProof.walk_reaches laws old walk
+  obtain ⟨el, element⟩ := Option.isSome_iff_exists.mp element
+  have slots : v.unmapped (σ.slotsPath t ++ [0]) = true := (laws.parts_unmapped t v typed).2 el 0 element
+  obtain ⟨w, here⟩ := Option.isSome_iff_exists.mp there
+  refine reaches_cut (unmapped_iff.mpr ?_) here
+  intro p tail eq ne n at_
+  rcases List.append_eq_append_iff.mp eq with ⟨more, rfl, rest⟩ | ⟨more, front, _⟩
+  · rw [rel_at?_append, held, Option.bind_some] at at_
+    obtain ⟨last, whole⟩ := pre
+    exact unmapped_iff.mp slots more (tail ++ last ++ [0])
+      (by rw [← whole, rest]; simp only [List.append_assoc]) (by simp) n at_
+  · by_cases empty : more = []
+    · subst more
+      rw [List.append_nil] at front
+      subst p
+      obtain ⟨last, whole⟩ := pre
+      rw [held] at at_
+      exact unmapped_iff.mp slots [] (σ.slotsPath t ++ [0]) rfl (by simp) n (by simpa [Owned.at?] using at_)
+    · exact unmapped_iff.mp clear p more front empty n at_
+
 variable (laws : StateLaws σ) (old : σ.typed o ty = true) (new : σ.typed y ty = true)
-  (declared : DeclaredAbove row d ty cs)
+  (declared : ∀ c ∈ cs, PathDeclared row d ty c ∨ IdleWord σ row d ty c o x)
   (agrees : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → y.at? e.path.below = x.at? e.path.below)
   (differs : DiffersAt (namedAt σ cs false ty) (roomsAt σ cs false ty) o y)
 
-include laws old new declared agrees differs
+include laws old new agrees differs
 
 /-- Where a declared path above a listed place leads in the entering version,
 the shortest one above every listed place is met. -/
-private theorem declared_met : ∀ (n : Nat) (p : Path), p.length < n → ∀ {P : SPath} {t : Tagged} {u : σ.Ty},
-    (∀ x, SStep.index x ∉ P) → TagSteps σ false ty P t u →
-    (∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ Lands σ ty P e.path.below) →
-    t <+: tagsTo (some o) p → ∃ q, q <+: p ∧ Met (namedAt σ cs false ty) o y x q
-  | 0, _, lt, _, _, _, _, _, _, _ => absurd lt (Nat.not_lt_zero _)
-  | n + 1, p, lt, P, t, u, static, steps, entry, ⟨rest, eq⟩ => by
-    obtain ⟨q, pre, tags⟩ := tags_prefix eq.symm
-    by_cases higher : ∃ r, r <+: q ∧ r ≠ q ∧ namedAt σ cs false ty (tagsTo (some o) r)
-    · obtain ⟨r, le, ne, c, hc, s1, s2, split, names⟩ := higher
-      obtain ⟨P', path, entry'⟩ := declared c hc
-      obtain ⟨t1, t2, u', rfl, steps'⟩ := path.steps (.inl names)
-      have short : r.length < q.length :=
-        Nat.lt_of_le_of_ne le.length_le fun same => ne (le.eq_of_length same)
-      have bound := pre.length_le
-      obtain ⟨q', under, met⟩ := declared_met n r (by omega) path.static steps' entry'
-        ⟨t2 ++ s2, by rw [split, List.append_assoc]⟩
-      exact ⟨q', under.trans (le.trans pre), met⟩
-    have clear : ∀ r, r <+: q → r ≠ q → ¬ namedAt σ cs false ty (tagsTo (some o) r) :=
-      fun r le ne named => higher ⟨r, le, ne, named⟩
-    have first := walk_of_tags (idx := fun _ => none) laws steps static o q old tags.symm
-    have last := walk_of_tags (idx := fun _ => none) laws steps static y q new
-      ((tags_same differs q clear).trans tags).symm
-    obtain ⟨_, reach, _⟩ := StateProof.walk_reaches laws old first
-    obtain ⟨_, _, b, found, _⟩ := StateProof.walk_reaches laws new last
-    obtain ⟨e, mem, cat, param, lands⟩ := entry
-    have atCut : q = e.path.below := by
-      rw [← lands _ _ _ steps, ← tags, tagsTo_numbers]
-    refine ⟨q, pre, reach, clear, b, found, ?_⟩
-    rw [← found, atCut]
-    exact (agrees e mem cat param).symm
+private theorem DeclaredAt.met {q : Path} (at_ : DeclaredAt σ row d ty (namedAt σ cs false ty) o q) :
+    Met (namedAt σ cs false ty) o y x q := by
+  obtain ⟨P, u, static, steps⟩ := at_.steps
+  have first := walk_of_tags (idx := fun _ => none) laws steps static o q old rfl
+  have last := walk_of_tags (idx := fun _ => none) laws steps static y q new (tags_same differs q at_.clear).symm
+  obtain ⟨_, reach, _⟩ := StateProof.walk_reaches laws old first
+  obtain ⟨_, _, b, found, _⟩ := StateProof.walk_reaches laws new last
+  obtain ⟨e, mem, cat, param, atCut⟩ := at_.entry
+  refine ⟨reach, at_.clear, b, found, ?_⟩
+  rw [← found, atCut]
+  exact (agrees e mem cat param).symm
+
+include declared
 
 /-- The overlay of the entering version with the store holds what the store does
-at every path where the selected input does. Each listed place has a declared
-path above it. -/
+at every declared cut where the selected input does. -/
 theorem declared_overlay (plain : cs.any ChangedPlace.everyValue = false) {cut : Path}
+    (entry : ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ cut = e.path.below)
     (same : y.at? cut = x.at? cut) : (headerOverlay σ false o x ty cs).at? cut = x.at? cut := by
   obtain ⟨takes, room⟩ := overlay_takes laws plain false o x ty
-  refine overlay_at (named_closed _ _ _) differs (overlay_differs false o x ty cs) takes room
-    (headerOverlay_mix false o x ty cs) ?_ ?_ same
-  · rintro r ⟨c, hc, s1, s2, split, names⟩
-    obtain ⟨P, path, entry⟩ := declared c hc
-    obtain ⟨t1, t2, u, rfl, steps⟩ := path.steps (.inl names)
-    exact declared_met laws old new declared agrees differs (r.length + 1) r (Nat.lt_succ_self _)
-      path.static steps entry ⟨t2 ++ s2, by rw [split, List.append_assoc]⟩
-  · intro _ s here
-    have listed : ∃ c ∈ cs, ∃ s1 s2, tagsTo (some o) cut ++ s = s1 ++ s2 ∧
-        (FromEach σ (TagNames σ c) c false ty s1 ∨ FromEach σ (TagRooms σ c) c false ty s1) := by
-      rcases here with ⟨c, hc, s1, s2, eq, names⟩ | ⟨c, hc, rooms⟩
-      · exact ⟨c, hc, s1, s2, eq, .inl names⟩
-      · exact ⟨c, hc, _, [], (List.append_nil _).symm, .inr rooms⟩
-    obtain ⟨c, hc, s1, s2, split, names⟩ := listed
-    obtain ⟨P, path, entry⟩ := declared c hc
-    obtain ⟨t1, t2, u, rfl, steps⟩ := path.steps names
+  have laid := overlay_differs false o x ty cs
+  have mix := headerOverlay_mix false o x ty cs
+  have ends : ∀ {r : Path}, (∃ q, q <+: r ∧
+      (DeclaredAt σ row d ty (namedAt σ cs false ty) o q ∨ o.at? q = x.at? q)) →
+      ∃ q, q <+: r ∧ (headerOverlay σ false o x ty cs).at? q = x.at? q := by
+    rintro r ⟨q, pre, at_ | held⟩
+    · exact ⟨q, pre, (at_.met laws old new agrees differs).overlaid (named_closed _ _ _) differs laid takes room mix⟩
+    · exact ⟨q, pre, (mix.at_same held).trans held⟩
+  refine overlay_at (named_closed _ _ _) differs laid takes room mix
+    (fun r named => ends (named_declared declared named)) ?_ same
+  intro there s here
+  have listed : ∃ c ∈ cs, ∃ s1 s2, tagsTo (some o) cut ++ s = s1 ++ s2 ∧
+      (FromEach σ (TagNames σ c) c false ty s1 ∨ (s2 = [] ∧ FromEach σ (TagRooms σ c) c false ty s1)) := by
+    rcases here with ⟨c, hc, s1, s2, eq, names⟩ | ⟨c, hc, rooms⟩
+    · exact ⟨c, hc, s1, s2, eq, .inl names⟩
+    · exact ⟨c, hc, _, [], (List.append_nil _).symm, .inr ⟨rfl, rooms⟩⟩
+  obtain ⟨c, hc, s1, s2, split, names⟩ := listed
+  rcases declared c hc with ⟨P, path, entry⟩ | ⟨m, e, lead, i, t, I, idle⟩
+  · obtain ⟨t1, t2, u, rfl, steps⟩ := path.steps (names.imp id And.right)
     have front : t1 <+: tagsTo (some o) cut ++ s := ⟨t2 ++ s2, by rw [split, List.append_assoc]⟩
     rcases List.prefix_or_prefix_of_prefix front (List.prefix_append _ s) with inside | beyond
-    · exact .inr (declared_met laws old new declared agrees differs (cut.length + 1) cut (Nat.lt_succ_self _)
-        path.static steps entry inside)
+    · exact .inr (ends (first_declared declared (cut.length + 1) cut (Nat.lt_succ_self _) path.static steps entry inside))
     · obtain ⟨P1, u1, static, first⟩ := steps_prefix steps path.static _ beyond
       have walk := walk_of_tags (idx := fun _ => none) laws first static o cut old rfl
       exact .inl (StateProof.walk_reaches laws old walk).2.1
+  -- An entry strictly above the window would declare the listed measure.
+  obtain ⟨f, inRow, write, param, rfl⟩ := entry
+  have only : f.path.below <+: e.path.below → f.path.below = e.path.below := I.alone f inRow write param
+  rcases names with names | ⟨rfl, rooms⟩
+  · obtain ⟨s0, b, eq, _, front, last, _⟩ := I.names names
+    have nums : s1.map Prod.snd = e.path.below := by rw [eq, List.map_append, front, last, I.below]
+    have inside : s1 <+: tagsTo (some o) f.path.below := by
+      rcases List.prefix_or_prefix_of_prefix (⟨s2, split.symm⟩ : s1 <+: _) (List.prefix_append (tagsTo (some o) f.path.below) s)
+        with inside | beyond
+      · exact inside
+      have shorter := beyond.map Prod.snd
+      rw [tagsTo_numbers, nums] at shorter
+      have long := congrArg List.length (only shorter)
+      rw [← nums, List.length_map] at long
+      have count := congrArg List.length (tagsTo_numbers f.path.below (some o))
+      rw [List.length_map] at count
+      rw [beyond.eq_of_length (count.trans long)]
+      exact List.prefix_refl _
+    obtain ⟨rest, eq⟩ := inside
+    obtain ⟨under, held⟩ := I.word_same idle eq.symm names
+    exact .inr ⟨_, under, (mix.at_same held).trans held⟩
+  · obtain ⟨s0, b, rfl, steps, front, element, slots⟩ := I.rooms rooms
+    rw [List.append_nil] at split
+    have nums := congrArg (List.map Prod.snd) split
+    rw [List.map_append, tagsTo_numbers, List.map_append, front, slots] at nums
+    have pre : f.path.below <+: lead.map RowStep.part ++ σ.slotsPath t := ⟨_, nums⟩
+    rcases List.prefix_or_prefix_of_prefix pre (List.prefix_append _ _) with inside | ⟨r, eq⟩
+    · have long := congrArg List.length (only (by
+        rw [I.below]
+        exact inside.trans (List.prefix_append _ _)))
+      have short := inside.length_le
+      rw [I.below, List.length_append, List.length_singleton] at long
+      omega
+    have start : tagsTo (some o) (lead.map RowStep.part) = s0 := by
+      rcases List.prefix_or_prefix_of_prefix (⟨b, split.symm⟩ : s0 <+: _)
+        (List.prefix_append (tagsTo (some o) f.path.below) s) with ⟨rest, inside⟩ | beyond
+      · have := (tags_front inside.symm).2
+        rwa [front] at this
+      have shorter := beyond.map Prod.snd
+      rw [tagsTo_numbers, front] at shorter
+      have whole : f.path.below = lead.map RowStep.part := shorter.eq_of_length_le (by
+        rw [← eq, List.length_append]
+        omega)
+      have count := congrArg List.length (tagsTo_numbers f.path.below (some o))
+      have other := congrArg List.length front
+      rw [List.length_map] at count other
+      rw [← whole]
+      exact beyond.eq_of_length (by rw [count, other, whole])
+    have walk := walk_of_tags (idx := fun _ => none) laws steps I.route.static o _ old start.symm
+    refine .inl ?_
+    rw [← eq] at there pre ⊢
+    exact slots_reached laws old walk element ((List.prefix_append_right_inj _).mp pre) there
 
 end Declared
 
@@ -307,19 +370,25 @@ theorem HeaderCuts.of_declared (laws : StateLaws σ) (wf : entering.WellFormed =
     (kept : h.keptByNexts entering nexts = true) (edge : input = entering ∨ input ∈ nexts)
     (cover : CoversUnder σ input a v) (incoming : AtFormals input v (ValueAt σ row alive a.store))
     {before : Store} (start : AtFormals entering v (ValueAt σ row alive before))
+    {Alone : FormalReads → σ.Ty → ChangedPlace → Prop}
     (stored : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ∀ ty c,
       input.tyOf (entryVerName r) = some ty → contentIn (evalAll σ v input) d.capture = some c →
       Tracked row alive r d → ReferentThere σ a.store ty c)
     (declared : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots →
       (h.placesOf r).any ChangedPlace.whole = false → ∀ ev ty s p c, entering.rootVer r = some ev →
-        entering.tyOf ev = some ty → captureTyped σ ty d.mode s p c = true → PartsDeclared row d ty (h.placesOf r)) :
+        entering.tyOf ev = some ty → captureTyped σ ty d.mode s p c = true →
+          PartsDeclared row d ty (Alone d ty) (h.placesOf r))
+    (idle : ∀ r d, entering.formal? r = some d → Tracked row alive r d → d.mode.isSome = false →
+      ∀ ev ty base keys o x, entering.rootVer r = some ev → entering.tyOf ev = some ty →
+        contentIn (evalAll σ v entering) d.capture = some (.ref base keys) →
+        contentValue (evalAll σ v entering) ev = some o → captureContents a.store (.ref base keys) = some x →
+        σ.typed o ty = true → σ.typed x ty = true → ∀ c, Alone d ty c → IdleWord σ row d ty c o x) :
     HeaderCuts row alive entering input h nexts a v := by
   refine ⟨stored, ?_, ?_⟩
   · intro r d formal written part
     obtain ⟨ev, _, _, root, _⟩ := start r d formal
     obtain ⟨ty, c, p, type, _, _, _, _, _, held⟩ := entering_parts laws wf wi formed kept edge cover formal root
-    obtain ⟨e, mem, write, param, _⟩ := (declared r d formal written part ev ty _ p c root type held).written
-    exact ⟨e, mem, write, param⟩
+    exact (declared r d formal written part ev ty _ p c root type held).written
   intro r d formal written part ev ty c o x root type cap old actual
   obtain ⟨t, saved, p, type', inputTy, cap', formal', entryTy, capture, held⟩ :=
     entering_parts laws wf wi formed kept edge cover formal root
@@ -328,9 +397,23 @@ theorem HeaderCuts.of_declared (laws : StateLaws σ) (wf : entering.WellFormed =
   rw [tyEq] at inputTy entryTy held
   rw [capEq] at capture held
   have entries := declared r d formal written part ev ty _ p c root type held
-  obtain ⟨e, mem, write, param, bare⟩ := entries.written
+  obtain ⟨e, mem, write, param⟩ := entries.written
   by_cases projected : d.mode.isSome = true
-  · exact .inl ⟨projected, e, mem, write, param, bare projected⟩
+  · rcases entries.projected projected with whole | lengths
+    · exact .inl ⟨projected, whole⟩
+    by_cases whole : ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ e.path.steps = []
+    · exact .inl ⟨projected, whole⟩
+    obtain ⟨names, rooms⟩ := lengths_name_nothing (σ := σ) (ty := ty) lengths
+    rw [projected]
+    refine .inr ⟨fun p change => (change.elim (fun h => names _ h.1) fun h => rooms _ h.1).elim, ?_⟩
+    intro _ b hb cat same cut z path
+    refine absurd ⟨b, hb, cat, same, ?_⟩ whole
+    have single := Writes.capture_mode held
+    rw [projected] at single
+    cases c with
+    | owned => cases held
+    | ref => cases single
+    | range => exact path.1
   have mode := Bool.eq_false_iff.mpr projected
   have tracked : Tracked row alive r d := tracked_row mem write param
   obtain ⟨base, keys, rfl⟩ : ∃ base keys, c = .ref base keys := by
@@ -364,8 +447,18 @@ theorem HeaderCuts.of_declared (laws : StateLaws σ) (wf : entering.WellFormed =
       exact .same _
     · have made := backedge_differs laws wf wi formed kept next cover parts root root1 type old finish
       rwa [projection_mode formal] at made
-  have above := entries.above mode
-  refine .inr ⟨overlay_changes laws mode tracked entered value above change, ?_⟩
+  have first := entered.base tracked
+  have second := value.base tracked
+  rw [mode] at first second
+  obtain ⟨x', captured, typed⟩ := stored r d formal written ty _ entryTy capture tracked
+  have full : typedHeld σ (.owned x') ty = true := typed
+  rw [Option.some.inj (captured.symm.trans actual)] at full
+  have above : ∀ c ∈ h.placesOf r, PathDeclared row d ty c ∨ IdleWord σ row d ty c o x := by
+    intro c hc
+    exact (entries.above mode c hc).imp id (idle r d formal tracked mode ev ty base keys o x root type cap old actual
+      (first o rfl) (Bool.and_eq_true_iff.mp full).2 c)
+  refine .inr ⟨overlay_changes laws mode tracked entered value above change
+    (overlay_differs _ o x ty _) (headerOverlay_mix _ o x ty _), ?_⟩
   intro next b hb cat same cut z path
   left
   have agrees : ∀ b ∈ row, b.cat = .writes → b.path.param = d.parameter →
@@ -374,11 +467,9 @@ theorem HeaderCuts.of_declared (laws : StateLaws σ) (wf : entering.WellFormed =
     have right := agrees_entry a.store b (.ref base keys) b.path.below (base.below b.path.below) ⟨rfl, rfl⟩
     rw [actual] at right
     exact (value.agrees b hb cat same b.path.below (base.below b.path.below) ⟨rfl, rfl⟩).trans right.symm
-  have first := entered.base tracked
-  have second := value.base tracked
-  rw [mode] at first second change ⊢
+  rw [mode] at change ⊢
   have plain := (backedge_listed kept next parts root root1).1
-  exact declared_overlay laws (first o rfl) (second y rfl) above agrees change plain
+  exact declared_overlay laws (first o rfl) (second y rfl) above agrees change plain ⟨b, hb, cat, same, path.1⟩
     (by rw [path.1]; exact agrees b hb cat same)
 
 end Header

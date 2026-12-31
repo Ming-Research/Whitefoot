@@ -42,7 +42,7 @@ theorem auxiliary_step (S : RowStart (knownOf R src g) body id st a)
   · exact .inl fun q z cut f hf cat diff y under _ => clear q z cut f hf cat diff y under
   have known := S.formal formal
   have saved := (S.saved r d known).trans cap
-  have safe := site.safe S.apart
+  have safe := site.safe
   unfold Physical at after
   rw [last] at after
   obtain ⟨parents, value⟩ := before r d known base ks saved _ site.below safe

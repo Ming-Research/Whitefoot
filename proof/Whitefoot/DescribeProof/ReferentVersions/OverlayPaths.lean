@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.ReferentVersions.OverlayCuts
+public import Whitefoot.DescribeProof.ReferentVersions.IdleWords
 public import Whitefoot.DescribeProof.ReferentVersions.ReturnFields
 
 /-! # Typed cuts from a declared path above each listed change (#2263)
@@ -12,7 +13,8 @@ version have the same tags on the way and both have a value of one type there.
 The declaration compares the incoming part with the store.
 
 A payload of a variant that the entering version does not hold leads to no
-part. No replacement is needed for it.
+part. No replacement is needed for it. Neither is one for a listed measure
+that the row names alone (`IdleWord`).
 -/
 
 @[expose] public section
@@ -20,7 +22,7 @@ part. No replacement is needed for it.
 
 namespace Kernel.ReferentVersions
 
-open StateProof StateProof.HeaderPlaces DescribeProof
+open StateProof StateProof.HeaderPlaces StateProof.CallWrites DescribeProof
 
 variable {σ : StateSetting} {idx : String → Option Int}
 
@@ -189,17 +191,50 @@ leads to, whichever variants a value holds. -/
 def Lands (σ : StateSetting) (ty : σ.Ty) (P : SPath) (q : Path) : Prop :=
   ∀ projected s t, TagSteps σ projected ty P s t → s.map Prod.snd = q
 
-/-- Each listed change has a declared path at or above it. An entry that
-names only a measure is no such path. -/
-def DeclaredAbove (row : List RowEntry) (d : FormalReads) (ty : σ.Ty) (cs : List ChangedPlace) : Prop :=
-  ∀ c ∈ cs, ∃ P, PathAbove P c ∧ ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧
-    Lands σ ty P e.path.below
+/-- A write entry of the parameter for a path of fields and payloads at or
+above the listed place. -/
+def PathDeclared (row : List RowEntry) (d : FormalReads) (ty : σ.Ty) (c : ChangedPlace) : Prop :=
+  ∃ P, PathAbove P c ∧ ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ Lands σ ty P e.path.below
 
-/-- What the row says of the listed parts of a parameter: an ordinary referent
-has a declared path above each, and the row of a range writes it whole. -/
-structure PartsDeclared (row : List RowEntry) (d : FormalReads) (ty : σ.Ty) (cs : List ChangedPlace) : Prop where
-  written : ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ (d.mode.isSome = true → e.path.steps = [])
-  above : d.mode.isSome = false → DeclaredAbove row d ty cs
+/-- What the row says of the listed parts of a parameter. Where the row writes a
+range by its length alone, only that length is listed, and it is no part of
+the range's own content. An ordinary referent has a declared path above each
+part, or the part is a measure `Alone` holds of. -/
+structure PartsDeclared (row : List RowEntry) (d : FormalReads) (ty : σ.Ty) (Alone : ChangedPlace → Prop)
+    (cs : List ChangedPlace) : Prop where
+  written : ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter
+  projected : d.mode.isSome = true →
+    (∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ e.path.steps = []) ∨
+      ∀ c ∈ cs, c.above = none ∧ c.word.isSome = true ∧ c.path = []
+  above : d.mode.isSome = false → ∀ c ∈ cs, PathDeclared row d ty c ∨ Alone c
+
+/-- A list of the lengths of a range names no part of its content. -/
+theorem lengths_name_nothing {ty : σ.Ty} {cs : List ChangedPlace}
+    (lengths : ∀ c ∈ cs, c.above = none ∧ c.word.isSome = true ∧ c.path = []) :
+    (∀ s, ¬ namedAt σ cs true ty s) ∧ ∀ s, ¬ roomsAt σ cs true ty s := by
+  constructor
+  · rintro s ⟨c, hc, s1, s2, _, names⟩
+    obtain ⟨above, word, path⟩ := lengths c hc
+    unfold FromEach at names
+    rw [above] at names
+    dsimp only at names
+    cases names with
+    | part none_ => rw [none_] at word; cases word
+    | slots none_ => rw [none_] at word; cases word
+    | word _ deep steps _ =>
+      rw [path] at steps
+      cases steps
+      cases deep
+  · rintro s ⟨c, hc, names⟩
+    obtain ⟨above, _, path⟩ := lengths c hc
+    unfold FromEach at names
+    rw [above] at names
+    dsimp only at names
+    cases names with
+    | room _ deep steps _ _ _ =>
+      rw [path] at steps
+      cases steps
+      cases deep
 
 /-- The observation of a step that reads no position. A subscript is no
 step of a declared path of fields and payloads. -/
@@ -244,48 +279,75 @@ theorem CutAt.lands {ty : σ.Ty} {o : ObservationPath} {steps : List RowStep}
 variable {row : List RowEntry} {d : FormalReads} {ty : σ.Ty} {base : Place} {keys : List Place}
   {s : Store} {o y : Owned} {cs : List ChangedPlace}
 
-/-- The incoming version and the store are compared only at the declared
-cut itself, so another parameter may have changed the store beside it. -/
-theorem listed_typed_cut (laws : StateLaws σ) (mode : d.mode.isSome = false)
-    (old : σ.typed o ty = true) (new : σ.typed y ty = true)
-    (declared : DeclaredAbove row d ty cs)
-    (agrees : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → AgreesAt s e (.ref base keys) (some y))
-    (differs : DiffersAt (namedAt σ cs false ty) (roomsAt σ cs false ty) o y) :
-    ∀ (n : Nat) (p : Path), p.length < n →
-      (namedAt σ cs false ty (tagsTo (some o) p) ∨ roomsAt σ cs false ty (tagsTo (some o) p)) →
-      ∃ q, TypedCut σ row d ty (.ref base keys) o s q ∧ q <+: p
-  | 0, _, lt, _ => absurd lt (Nat.not_lt_zero _)
-  | n + 1, p, lt, here => by
-    have listed : ∃ c ∈ cs, ∃ s1 s2, tagsTo (some o) p = s1 ++ s2 ∧
-        (FromEach σ (TagNames σ c) c false ty s1 ∨ FromEach σ (TagRooms σ c) c false ty s1) := by
-      rcases here with ⟨c, hc, s1, s2, eq, names⟩ | ⟨c, hc, rooms⟩
-      · exact ⟨c, hc, s1, s2, eq, .inl names⟩
-      · exact ⟨c, hc, _, [], (List.append_nil _).symm, .inr rooms⟩
-    obtain ⟨c, hc, s1, s2, eq, names⟩ := listed
-    obtain ⟨P, path, e, mem, cat, param, lands⟩ := declared c hc
-    obtain ⟨t1, t2, u, rfl, steps⟩ := path.steps names
-    rw [List.append_assoc] at eq
-    obtain ⟨q, pre, tags⟩ := tags_prefix eq
+/-- A path in the first version where the shortest declaration above a listed
+place ends. Nothing on the way to it is listed. -/
+structure DeclaredAt (σ : StateSetting) (row : List RowEntry) (d : FormalReads) (ty : σ.Ty) (N : PlaceSet) (o : Owned)
+    (q : Path) : Prop where
+  steps : ∃ P u, (∀ x, SStep.index x ∉ P) ∧ TagSteps σ false ty P (tagsTo (some o) q) u
+  entry : ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ q = e.path.below
+  clear : ∀ r, r <+: q → r ≠ q → ¬ N (tagsTo (some o) r)
+
+variable {x : Owned}
+
+/-- At or above a declared path is the shortest declared path above a listed
+place, or a listed word that both versions hold. -/
+theorem first_declared (declared : ∀ c ∈ cs, PathDeclared row d ty c ∨ IdleWord σ row d ty c o x) :
+    ∀ (n : Nat) (p : Path), p.length < n → ∀ {P : SPath} {t : Tagged} {u : σ.Ty},
+      (∀ x, SStep.index x ∉ P) → TagSteps σ false ty P t u →
+      (∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter ∧ Lands σ ty P e.path.below) →
+      t <+: tagsTo (some o) p →
+      ∃ q, q <+: p ∧ (DeclaredAt σ row d ty (namedAt σ cs false ty) o q ∨ o.at? q = x.at? q)
+  | 0, _, lt, _, _, _, _, _, _, _ => absurd lt (Nat.not_lt_zero _)
+  | n + 1, p, lt, P, t, u, static, steps, entry, ⟨rest, eq⟩ => by
+    obtain ⟨q, pre, tags⟩ := tags_prefix eq.symm
     by_cases higher : ∃ r, r <+: q ∧ r ≠ q ∧ namedAt σ cs false ty (tagsTo (some o) r)
-    · obtain ⟨r, le, ne, named⟩ := higher
+    · obtain ⟨r, le, ne, c, hc, s1, s2, split, names⟩ := higher
       have short : r.length < q.length :=
         Nat.lt_of_le_of_ne le.length_le fun same => ne (le.eq_of_length same)
       have bound := pre.length_le
-      obtain ⟨cut, typed, under⟩ := listed_typed_cut laws mode old new declared agrees differs n r
-        (by omega) (.inl named)
-      exact ⟨cut, typed, under.trans (le.trans pre)⟩
-    have same := tags_same differs q fun r le ne named => higher ⟨r, le, ne, named⟩
-    have first := walk_of_tags (idx := fun _ => none) laws steps path.static o q old tags.symm
-    have last := walk_of_tags (idx := fun _ => none) laws steps path.static y q new (same.trans tags).symm
-    have atCut : q = e.path.below := by
-      rw [← lands _ _ _ steps, ← tags, tagsTo_numbers]
-    obtain ⟨clear, _, a, held, _⟩ := StateProof.walk_reaches laws old first
-    obtain ⟨_, _, b, found, fits⟩ := StateProof.walk_reaches laws new last
-    have cutPath : CutPath e (.ref base keys) q (base.below q) := ⟨atCut, rfl⟩
-    have stored := (agrees_entry s e (.ref base keys) q _ cutPath).trans (agrees e mem cat param q _ cutPath).symm
-    refine ⟨q, ⟨⟨e, mem, cat, param, _, cutPath⟩, fun _ => ⟨clear, b, ?_, ?_⟩⟩, pre⟩
-    · rw [stored, Option.bind_some, found]
-    · exact fits_path (ReferencesSelect.leads_of_walk _ _ _ _ _ first) (Option.isSome_iff_exists.mpr ⟨a, held⟩) fits
+      rcases declared c hc with ⟨P', path, entry'⟩ | ⟨m, e, lead, i, w, I, idle⟩
+      · obtain ⟨t1, t2, u', rfl, steps'⟩ := path.steps (.inl names)
+        obtain ⟨q', under, found⟩ := first_declared declared n r (by omega) path.static steps' entry'
+          ⟨t2 ++ s2, by rw [split, List.append_assoc]⟩
+        exact ⟨q', under.trans (le.trans pre), found⟩
+      · obtain ⟨under, same⟩ := I.word_same idle split names
+        exact ⟨_, under.trans (le.trans pre), .inr same⟩
+    obtain ⟨e, mem, cat, param, lands⟩ := entry
+    refine ⟨q, pre, .inl ⟨⟨P, u, static, by rw [tags]; exact steps⟩, ⟨e, mem, cat, param, ?_⟩,
+      fun r le ne named => higher ⟨r, le, ne, named⟩⟩⟩
+    rw [← lands _ _ _ steps, ← tags, tagsTo_numbers]
+
+/-- The same from a listed place. -/
+theorem named_declared (declared : ∀ c ∈ cs, PathDeclared row d ty c ∨ IdleWord σ row d ty c o x) {p : Path}
+    (named : namedAt σ cs false ty (tagsTo (some o) p)) :
+    ∃ q, q <+: p ∧ (DeclaredAt σ row d ty (namedAt σ cs false ty) o q ∨ o.at? q = x.at? q) := by
+  obtain ⟨c, hc, s1, s2, split, names⟩ := named
+  rcases declared c hc with ⟨P, path, entry⟩ | ⟨m, e, lead, i, w, I, idle⟩
+  · obtain ⟨t1, t2, u, rfl, steps⟩ := path.steps (.inl names)
+    exact first_declared declared (p.length + 1) p (Nat.lt_succ_self _) path.static steps entry
+      ⟨t2 ++ s2, by rw [split, List.append_assoc]⟩
+  · obtain ⟨under, same⟩ := I.word_same idle split names
+    exact ⟨_, under, .inr same⟩
+
+/-- The incoming version and the store are compared only at the declared
+cut itself, so another parameter may have changed the store beside it. -/
+theorem DeclaredAt.typed_cut (laws : StateLaws σ) (mode : d.mode.isSome = false)
+    (old : σ.typed o ty = true) (new : σ.typed y ty = true)
+    (agrees : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter → AgreesAt s e (.ref base keys) (some y))
+    (differs : DiffersAt (namedAt σ cs false ty) (roomsAt σ cs false ty) o y) {q : Path}
+    (at_ : DeclaredAt σ row d ty (namedAt σ cs false ty) o q) : TypedCut σ row d ty (.ref base keys) o s q := by
+  obtain ⟨P, u, static, steps⟩ := at_.steps
+  obtain ⟨e, mem, cat, param, atCut⟩ := at_.entry
+  have same := tags_same differs q at_.clear
+  have first := walk_of_tags (idx := fun _ => none) laws steps static o q old rfl
+  have last := walk_of_tags (idx := fun _ => none) laws steps static y q new same.symm
+  obtain ⟨clear, _, a, held, _⟩ := StateProof.walk_reaches laws old first
+  obtain ⟨_, _, b, found, fits⟩ := StateProof.walk_reaches laws new last
+  have cutPath : CutPath e (.ref base keys) q (base.below q) := ⟨atCut, rfl⟩
+  have stored := (agrees_entry s e (.ref base keys) q _ cutPath).trans (agrees e mem cat param q _ cutPath).symm
+  refine ⟨⟨e, mem, cat, param, _, cutPath⟩, fun _ => ⟨clear, b, ?_, ?_⟩⟩
+  · rw [stored, Option.bind_some, found]
+  · exact fits_path (ReferencesSelect.leads_of_walk _ _ _ _ _ first) (Option.isSome_iff_exists.mpr ⟨a, held⟩) fits
 
 /-- The replacement part of a header's cuts. On the entering edge the
 incoming version is the entering one, so `differs` is `DiffersAt.same`. -/
@@ -293,15 +355,32 @@ theorem overlay_changes (laws : StateLaws σ) {alive : String → Prop} {before 
     (mode : d.mode.isSome = false) (tracked : Tracked row alive r d)
     (entered : ValueAt σ row alive before r d ty (.ref base keys) (some o))
     (incoming : ValueAt σ row alive s r d ty (.ref base keys) (some y))
-    (declared : DeclaredAbove row d ty cs)
-    (differs : DiffersAt (namedAt σ cs d.mode.isSome ty) (roomsAt σ cs d.mode.isSome ty) o y) :
+    (declared : ∀ c ∈ cs, PathDeclared row d ty c ∨ IdleWord σ row d ty c o x)
+    (differs : DiffersAt (namedAt σ cs d.mode.isSome ty) (roomsAt σ cs d.mode.isSome ty) o y)
+    (laid : DiffersAt (namedAt σ cs d.mode.isSome ty) (roomsAt σ cs d.mode.isSome ty) o m) (mix : Mix o x m) :
     ∀ p, HeaderChange (namedAt σ cs d.mode.isSome ty) (roomsAt σ cs d.mode.isSome ty) o m p →
       ∃ q, TypedCut σ row d ty (.ref base keys) o s q ∧ q <+: p := by
   have old := entered.base tracked
   have new := incoming.base tracked
-  rw [mode] at old new differs ⊢
+  rw [mode] at old new differs laid ⊢
   intro p change
-  exact listed_typed_cut laws mode (old o rfl) (new y rfl) declared incoming.agrees differs (p.length + 1) p
-    (Nat.lt_succ_self _) (change.imp And.left And.left)
+  have ends : (∃ q, q <+: p ∧ (DeclaredAt σ row d ty (namedAt σ cs false ty) o q ∨ o.at? q = x.at? q)) →
+      ∃ q, TypedCut σ row d ty (.ref base keys) o s q ∧ q <+: p := by
+    rintro ⟨q, pre, at_ | same⟩
+    · exact ⟨q, at_.typed_cut laws mode (old o rfl) (new y rfl) incoming.agrees differs, pre⟩
+    obtain ⟨rest, rfl⟩ := pre
+    have kept : o.at? (q ++ rest) = m.at? (q ++ rest) :=
+      (mix.at_same (by rw [rel_at?_append, rel_at?_append x, same])).symm
+    rcases change with ⟨_, ne⟩ | ⟨_, ne⟩
+    · exact absurd kept ne
+    · exact absurd (by rw [shapeAt_some, shapeAt_some, kept]) ne
+  rcases change with ⟨named, _⟩ | ⟨⟨c, hc, rooms⟩, ne⟩
+  · exact ends (named_declared declared named)
+  rcases declared c hc with ⟨P, path, entry⟩ | ⟨m', e, lead, i, w, I, idle⟩
+  · obtain ⟨t1, t2, u, eq, steps⟩ := path.steps (.inr rooms)
+    exact ends (first_declared declared (p.length + 1) p (Nat.lt_succ_self _) path.static steps entry ⟨t2, eq.symm⟩)
+  by_cases named : namedAt σ cs false ty (tagsTo (some o) p)
+  · exact ends (named_declared declared named)
+  · exact absurd (room_shape (named_closed _ _ _) laid mix (I.room_same idle rooms) named) ne
 
 end Kernel.ReferentVersions

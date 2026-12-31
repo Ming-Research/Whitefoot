@@ -83,8 +83,7 @@ theorem shown_of_targets (h : DescribePremises w permits src env start received)
         exact List.mem_cons_self
       exact types.mutableRoot (base.below writer.path.below) write
     refine .inr (.inr ⟨base, ks, pre, j, rfl, auxPath, ⟨⟨d.parameter, t, ⟨ks, saved⟩, decl,
-      ⟨writer, hw, named, cat⟩, fixed, below, ?_, ⟨e, member, i, measured, f, hf, different, y, under, hit⟩,
-      slot, len⟩⟩⟩)
+      ⟨writer, hw, named, cat⟩, fixed, below, ?_, safe, slot⟩⟩⟩)
     refine support_address (R := R) (src := src) (e := e) typed support path ?_
     intro u before
     unfold shapeAt
