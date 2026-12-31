@@ -1,0 +1,79 @@
+# Temporary, while the proofs of one change are written: builds a part of the
+# Lean model past the modules that fail and prints the errors of all of them.
+name: tmp-keep
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  keep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - KnownReferents
+          - RootKeys ReferentVersions CalleeEnds
+          - Expressions Headers Forms
+          - top
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+            proof
+      - name: Restore the kept module timings
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-none
+          restore-keys: |
+            proof-times-${{ runner.os }}-
+      - name: Install the pinned Lean toolchain
+        working-directory: proof
+        run: |
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lake" --version
+      - name: Choose the kept build to start from
+        id: start
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: perl .github/proof-sources.pl select "$CONFIG" fast
+      - name: Restore the kept Lake build directory
+        if: ${{ steps.start.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.start.outputs.key }}
+          restore-keys: ${{ steps.start.outputs.restore_keys }}
+      - name: Build past the modules that fail
+        working-directory: proof
+        env:
+          PART: ${{ matrix.part }}
+          WHITEFOOT_CHECK_TIMEOUT: 7200
+          KEEP_LOGS: ${{ runner.temp }}/keep-logs
+        run: |
+          mkdir -p "$KEEP_LOGS"
+          lean=$(elan which lean)
+          mv "$lean" "$lean-own"
+          cp ../.github/tmp-keep.py "$lean"
+          cp ../.github/tmp-keep.lean "$(dirname "$lean")/keep.lean"
+          chmod 755 "$lean"
+          targets=$(for d in $PART; do if [ "$d" = top ]; then find Whitefoot/DescribeProof -maxdepth 1 -name '*.lean'; else find "Whitefoot/DescribeProof/$d" -name '*.lean'; fi; done | sed 's/\.lean$//; s,/,.,g')
+          perl ../.github/run-check.pl tmp-keep lake build $targets > "$RUNNER_TEMP/build.log" 2>&1 || true
+          grep -c Built "$RUNNER_TEMP/build.log" || true
+          grep -v 'Built\|Replayed\|RUNNING' "$RUNNER_TEMP/build.log" | tail -n 60
+      - name: Print the errors
+        if: ${{ !cancelled() }}
+        env:
+          KEEP_LOGS: ${{ runner.temp }}/keep-logs
+        run: python3 .github/tmp-keep.py report

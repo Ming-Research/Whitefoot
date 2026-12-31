@@ -416,7 +416,8 @@ theorem calm_good (hl : StateLaws σ) (S : F.Sound) {st : State σ} (w : WF st) 
     · exact g.held r R ver hr (old r ver hv)
     · have ne : y ≠ root := fun e => off (e ▸ hy)
       exact (lookup_filter_ne root y ne st.roots).trans (g.passed y hy)
-    · exact g.parts r ver hr (old r ver hv)
+    · obtain ⟨version, off⟩ := g.parts r ver hr (old r ver hv)
+      exact ⟨version, off.kept fun _ _ h => h⟩
 
 /-! ## A binding takes its reference -/
 
@@ -708,9 +709,9 @@ theorem WalksFrom.append {ok : String → Prop} {xs ys : List (Act σ)} (h : Wal
 theorem WalksFrom.after_calm {ys : List (Act σ)} : ∀ {xs : List (Act σ)} {ok : String → Prop}, (∀ a ∈ xs, Calm F a) →
     WalksFrom F (fun v => (∃ a ∈ xs, MakesPart F a v) ∨ ok v) ys → WalksFrom F ok (xs ++ ys)
   | [], _, _, h => h.mono fun _ h => h.elim (fun ⟨_, mem, _⟩ => by cases mem) id
-  | a :: xs, _, calm, h => by
-    refine .calm (calm a List.mem_cons_self)
-      (after_calm (fun b hb => calm b (List.mem_cons_of_mem _ hb)) (h.mono fun v h => ?_))
+  | a :: xs, _, each, h => by
+    refine .calm (each a List.mem_cons_self)
+      (after_calm (fun b hb => each b (List.mem_cons_of_mem _ hb)) (h.mono fun v h => ?_))
     rcases h with ⟨b, mem, makes⟩ | h
     · rcases List.mem_cons.1 mem with rfl | mem
       · exact .inr (.inl makes)
@@ -906,8 +907,9 @@ theorem Walks.keeps (hl : StateLaws σ) (S : F.Sound) {P : State σ → Prop}
     {as : List (Act σ)} (h : Walks F as) : ∀ {st : State σ}, WF st → Good F st → P st →
       st.actsFormed as = true → P (st.applyAll as) := by
   suffices all : ∀ (post pre : List (Act σ)) (st : State σ), as = pre ++ post → WF st → Good F st →
-      st.actsFormed as = true → P (st.applyAll pre) → P (st.applyAll as) from
-    fun w g p hf => all as [] _ rfl w g hf p
+      st.actsFormed as = true → P (st.applyAll pre) → P (st.applyAll as) by
+    intro st w g p hf
+    exact all as [] _ rfl w g hf p
   intro post
   induction post with
   | nil =>
