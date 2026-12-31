@@ -297,7 +297,9 @@ private def binderKept := program choiceDecl ["  let m = choose(count: 6_u64);",
   "      set m.Taken.amount = 9_u64;", "      set k = a;", "      set m = choose(count: 0_u64);", "      set k = b;",
   "    }", "  }"]
 
-private def allProblems : List String :=
+-- What takes `Unit` here is computed only by the checks below. Every file that
+-- imports this one would compute a plain value again as it loads.
+private def allProblems (_ : Unit) : List String :=
   problems "payload moved on" payloadMoved ++
   problems "binder kept over sets of its scrutinee" binderKept ++
   problems "field and subscript" fieldElement ++
@@ -314,7 +316,7 @@ private def allProblems : List String :=
   problems "checked operation, empty arm" (checkedSum []) (some (.named ["Sum"]))
 
 #eval show IO Unit from do
-  let bad := allProblems
+  let bad := allProblems ()
   unless bad.isEmpty do throw (IO.userError ("declared places: " ++ " | ".intercalate bad))
 
 -- The check sees a wrong read: with the payloads of `Far` and `Near` read

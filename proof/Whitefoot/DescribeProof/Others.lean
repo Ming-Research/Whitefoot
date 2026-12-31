@@ -8,7 +8,6 @@ public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.StateProof.Untouched
 public import Whitefoot.ConcurrencyProof.PlainPoints
 public import Whitefoot.ConcurrencyProof.StrandSteps
-public import Whitefoot.OwnProofs.MemberConclusions
 public import Whitefoot.OwnProofs.OtherStrands
 
 /-!

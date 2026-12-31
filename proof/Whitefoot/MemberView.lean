@@ -1,8 +1,8 @@
 module
 
-public import Whitefoot.RowsAlong
 public import Whitefoot.SourceSites
 public import Whitefoot.Objects
+public import Whitefoot.MemberExchange
 
 /-!
 # A machine as the source's statements read it

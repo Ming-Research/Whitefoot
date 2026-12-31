@@ -48,7 +48,7 @@ theorem prefixCallBasis {permits : HostPermits} (w : Witness R)
     PathsResolveByStep prog r → (∀ fn j, LawfulCells (r.states fn j).tc) →
     (∀ f ∈ prog, f.boundary.NamesNoSummary) → EntryCallMade c prog r e →
     OpensOnlyWhereWaiting prog r → CoversUnkeyed prog r →
-    RunsAgree w.views w.nodeOf.node r w.ownVal →
+    RunsAgree w.views w.nodeOf r w.ownVal →
     (∀ pt k j, w.nodeOf pt = some (k, j) → k < (R.bodies src).length) →
     CallProof.CallBasis prog c r e (R.cells src) (R.answers src) w.views w.nodeOf.node w.ownVal :=
   letI := R.bodyTypes src

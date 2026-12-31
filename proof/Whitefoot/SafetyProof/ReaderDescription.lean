@@ -3,6 +3,7 @@ module
 public import Whitefoot.SafetyProof.ReaderCalls
 public import Whitefoot.SafetyProof.SelectedMoments
 public import Whitefoot.SafetyProof.ReaderReturns
+public import Whitefoot.DescribeProof.Prefix
 public import Whitefoot.DescribeProof.StartsPrecede
 
 /-! # The local description and the measured edges of a Reader arrival -/
@@ -149,9 +150,7 @@ theorem selectedObjects {ms : Nat → Machine SourcePt} {ss : Nat → StepSource
     obtain ⟨rfl, rfl⟩ := List.cons.inj eq
     have lt := Nat.lt_succ_self i
     intro o there unheld
-    exact Kernel.UnheldStates.step_left_on (land.inputs.reached lt)
-      (land.inputs.path.cut (Nat.le_of_lt lt)).reaches (fun _ => rfl) (fun _ _ _ _ _ => rfl)
-      (land.inputs.path.taken i lt) unheld there
+    exact Kernel.UnheldStates.run_left (land.inputs.reached lt) (land.inputs.path.taken i lt) unheld there
 
 /-- Each store is justified by its own cut. The endpoint uses only
 arrival facts, before its running row has been proved. -/

@@ -36,8 +36,7 @@
 # The log names the CPU model.
 #
 # A build estimated at 300 seconds or more on one machine is divided over up to
-# eight, except in the engine's check of a waiting work before its turn
-# (decision `wide-lean-checks-build-on-eight-machines` in
+# eight (decision `wide-lean-checks-build-on-eight-machines` in
 # design/decisions/development/verification.md):
 #
 #   scope   chooses the kept build to start from and gives each module to
@@ -50,6 +49,9 @@
 #           (.github/proof-join.sh) and runs the five stages, the whole
 #           `lake build --wfail` first among Lean's. Lake compares hashes, so it
 #           builds here whatever a part did not finish or made from other bytes.
+#
+# The build of a main that a batch has checked, which only fills the cache, is
+# divided alike: until it is kept, every check from that main rebuilds the same.
 #
 # `proof` runs after a failed part too, so that every error of Lean is in its log
 # as it is for a build on one machine, and it alone keeps the build. In a run the
@@ -269,22 +271,15 @@ jobs:
       # `began` is before any part makes a file, and `part_jobs` names each
       # part's job for the check of the stage files.
       # A commit whose proof-check.sh cannot build a part is built on one
-      # machine. So is a waiting work that the engine checks before its turn:
-      # several are checked at once, and their parts would take the runners a
-      # lot's check needs. The engine says so in the input `kind`, `precheck`.
-      # The early run of the next lot (`ahead`) is divided, as that lot's check
-      # waits for it.
+      # machine.
       - name: Divide the build over the machines
         id: split
-        if: ${{ steps.scope.outputs.run == 'true' && steps.scope.outputs.build_only != 'true' }}
+        if: ${{ steps.scope.outputs.run == 'true' }}
         env:
           KEY: ${{ steps.start.outputs.key }}
-          KIND: ${{ inputs.kind }}
         run: |
           echo "began=$(date +%s)" >> "$GITHUB_OUTPUT"
-          if [[ $KIND == precheck ]]; then
-            echo "One machine builds it all: a waiting work's check before its turn."
-          elif grep -q WHITEFOOT_PROOF_TARGETS .github/proof-check.sh; then
+          if grep -q WHITEFOOT_PROOF_TARGETS .github/proof-check.sh; then
             GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" share "$KEY" 8 300 "$RUNNER_TEMP/plan"
             cat "$RUNNER_TEMP/split" >> "$GITHUB_OUTPUT"
             sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split" |

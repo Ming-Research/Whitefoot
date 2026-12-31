@@ -8,6 +8,7 @@ public import Whitefoot.OwnProofs.Joins
 public import Whitefoot.OwnProofs.ExitExclusive
 public import Whitefoot.OwnProofs.NodeAcceptance
 public import Std.Data.String.ToNat
+public import Whitefoot.OwnProofs.RowSteps
 
 /-!
 # Part L4, block H, part 2 (#1037) — scope exits and returns
@@ -281,9 +282,6 @@ theorem Ordered.concrete (hc : Ordered ok ls) (h : releasesMatch tc val store ac
 
 /-! ## The state left by a successful row -/
 
-def afterEvents (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :=
-  es.foldl (fun s e => (evStep c s e).1) a
-
 private theorem pass_after (c : Ctx Ty) (a : AState Ty) (es : List (Ev Ty)) :
     (passEvents c a es).1 = afterEvents c a es :=
   Joins.passEvents_fst c a es
@@ -427,41 +425,6 @@ private theorem exit_releases (row : RowEventsAgree) (frames : R.ReachableFrames
     exact whole
 
 /-! ## Returns -/
-
-/-- A successful program-wide event check holds at each event in the state left by its prefix. -/
-theorem check_at (ok : Nat → Body Ty → Ctx Ty → AState Ty → Ev Ty → Bool)
-    (hg : programEvsAll R.tc R.pr R.prog ok = true)
-    (hb : R.prog[fn]? = some b) (hj : b.nodes[j]? = some node) (ha : R.stateAt fn j = some a)
-    {pre post : List (Ev Ty)} {e : Ev Ty} (h : node.evs = pre ++ e :: post) :
-    let c := ctxAt R.tc (R.pr fn) b j
-    ok fn b c (afterEvents c a pre) e = true := by
-  have hi := Realized.ins_of_stateAt hb ha
-  obtain ⟨lt, _⟩ := List.getElem?_eq_some_iff.mp hb
-  obtain ⟨lj, _⟩ := List.getElem?_eq_some_iff.mp hj
-  unfold programEvsAll at hg
-  have hf := List.all_eq_true.mp hg fn (List.mem_range.mpr lt)
-  simp only [hb] at hf
-  have hn := List.all_eq_true.mp hf j (List.mem_range.mpr lj)
-  simp only [hi, hj, Option.bind_some, id, h] at hn
-  let c := ctxAt R.tc (R.pr fn) b j
-  let step := fun (acc : Bool × AState Ty) (d : Ev Ty) =>
-    (acc.1 && ok fn b c acc.2 d, (evStep c acc.2 d).1)
-  have state (es : List (Ev Ty)) (z : Bool × AState Ty) :
-      (es.foldl step z).2 = afterEvents c z.2 es := by
-    induction es generalizing z with
-    | nil => rfl
-    | cons d ds ih => exact ih (step z d)
-  have kept (es : List (Ev Ty)) (z : Bool × AState Ty) :
-      (es.foldl step z).1 = true → z.1 = true := by
-    induction es generalizing z with
-    | nil => exact id
-    | cons d ds ih => exact fun ht => (Bool.and_eq_true_iff.mp (ih (step z d) ht)).1
-  change ((pre ++ e :: post).foldl step (true, a)).1 = true at hn
-  rw [List.foldl_append, List.foldl_cons] at hn
-  have ht := (Bool.and_eq_true_iff.mp (kept post _ hn)).2
-  change ok fn b c (pre.foldl step (true, a)).2 e = true at ht
-  rw [state] at ht
-  exact ht
 
 omit [DecidableEq Ty] in
 private theorem primitive_quiet (law : LawfulCells tc) {t : Ty} (ht : tc.primitive t = true)

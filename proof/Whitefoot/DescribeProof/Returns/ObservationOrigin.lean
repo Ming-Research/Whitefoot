@@ -1,9 +1,9 @@
 module
 
 public import Whitefoot.OwnProofs.StartBegun
-public import Whitefoot.DescribeProof.Returns.ObservationSteps
 public import Whitefoot.DescribeProof.ClauseReads.Begins
 public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+public import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
 
 /-!
 # Starting a descriptor comparison in the declaring activation

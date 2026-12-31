@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.DescribeProof.Forms.Plain
 public import Whitefoot.DescribeProof.Expressions.HeldOrigins
 public import Whitefoot.DescribeProof.Forms.Start
 public import Whitefoot.DescribeProof.Forms.Taken

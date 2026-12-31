@@ -171,16 +171,6 @@ theorem lists_ok (reads : StateReading src prm sp bound) (laws : StateLaws σ) (
     | some c => exact R.before c called
   · exact (row_at reads laws hf map (exit_edge he).1 h).exit (exit_edge he).2 c called s
 
-theorem entry_formed (P : Placed prm sp src f settled c derives) (entry : sp.entry f = some sig) :
-    sig.formed = true := by
-  have mem : (({ fn := f.name, pos := [], tag := "entry" }, .entry sig) : SPt × Kernel.Into σ SPt) ∈
-      (buildFn prm sp src f settled).table := by
-    rw [buildFn_table prm sp src f settled entry]
-    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_append_left _ List.mem_cons_self))))
-  obtain ⟨st, hst⟩ := P.stated _ mem
-  exact (P.came mem hst).1
-
 /-! ## The program's code -/
 
 /-- What an accepted program's code has of a function's roots: the types its
