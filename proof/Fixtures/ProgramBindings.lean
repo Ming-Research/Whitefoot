@@ -1,3 +1,4 @@
+import Fixtures.ProgramCalls
 import Fixtures.ProgramStates
 import Whitefoot.ReadProgram.Bindings
 
@@ -166,5 +167,33 @@ def verdict (name : String) (src : SourceProgram) (refusedThere : Bool) : IO Uni
   (processBundle (include_str "../../tests/conformance/cases/fn4-neg-an-actual-guaranteeing-less-than-the-formal.wf")) true
 #eval verdict "fn4-neg-an-actual-requiring-more-than-the-formal"
   (processBundle (include_str "../../tests/conformance/cases/fn4-neg-an-actual-requiring-more-than-the-formal.wf")) true
+
+/-- PROBE -/
+def probe (src : SourceProgram) : List String :=
+  let b := builtOf given src
+  let o := outerOf b
+  let n := namedOf b o src
+  let I := chapterInput n.built n.outer (rowInputs b o (selectedOf b))
+  let toTy : MT → Option I.chapterSetting.Ty := some
+  n.bound.flatMap fun x => match x.pair with
+    | none => ["no pair"]
+    | some (f, a) =>
+      let u := f.piece b.parts
+      let toks := (Modules.indexed u.out.toks).map fun (i, t) => (spreadOf src [u]).tok 0 i t
+      let c := f.callable b.parts src
+      [s!"node {(f.node b.parts).isSome} decl {(declarationNode b.parts.trees f.scope.f f.scope.d).isSome} production {u.production} tokens {toks.map (·.text)} unread {reprStr (u.out.unread.map (·.form))}",
+       match derive u.production toks with
+        | .ok d => s!"derived; readable {d.tokens.all Tok.readable} shaped {d.paramsShaped} ascending {ascending 0 d.tokens}"
+        | .error _ => "does not derive",
+       s!"callable {reprStr (c.unread.map (·.form))} contract {reprStr (c.unreadContract.map (·.form))} named {(n.built.callable? f.name).isSome}",
+       s!"declared {(declaredOf n.built n.outer I.chapterSetting toTy c).isSome} actual {a.name}",
+       match a with
+        | .formal _ => "formal"
+        | .declared c => s!"function {reprStr (c.unread.map (·.form))} {(declaredOf n.built n.outer I.chapterSetting toTy c).isSome}"
+        | .supplied a s => s!"supplied {(suppliedOf I.chapterSetting toTy a s).isSome}"]
+
+#eval probe (entry wide wide)
+#eval probe (raw wide wide)
+#eval probe (usesSmall (closing "< 16_u64") "shared_close::<Small>" "")
 
 end Kernel.ReadProgram.Fixtures
