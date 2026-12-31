@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.HoldersKept
+public import Whitefoot.OwnProofs.UpdateEvents
 
 /-!
 # A reference a later argument of an update goes through is valid (part L8, #2033)

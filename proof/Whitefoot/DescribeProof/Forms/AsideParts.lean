@@ -298,7 +298,7 @@ theorem does_binds_beside (row : AtReads R src env entryStart m prior s f st0 st
               covers)
         (.step path move) (by rw [store]; exact beside')
         (by rw [store, State.applyAll_append]; exact vacant')
-        (by rw [State.applyAll_append]; exact valid'.2 valid)
+        (by rw [State.applyAll_append]; exact valid'.2.1 valid)
         fun c out t acc along places path beside valid kept => rest c out t acc along places path beside valid
           fun z mem => by
             rw [kept z mem, store]

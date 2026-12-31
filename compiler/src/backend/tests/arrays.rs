@@ -1020,7 +1020,11 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let failure = compile_rejection(source);
     assert_eq!(failure.rule_id(), Some("OP-4"));
-    assert!(failure.detail().contains("2_u64 < values.len"), "{}", failure.detail());
+    assert!(
+        failure.detail().contains("2_u64 < values.len"),
+        "{}",
+        failure.detail()
+    );
 }
 
 #[test]
@@ -1086,7 +1090,11 @@ fn main() -> status: std::process::ExitStatus pure {
 "#;
     let failure = compile_rejection(source);
     assert_eq!(failure.rule_id(), Some("OP-4"));
-    assert!(failure.detail().contains("2_u64 < values.len"), "{}", failure.detail());
+    assert!(
+        failure.detail().contains("2_u64 < values.len"),
+        "{}",
+        failure.detail()
+    );
 }
 
 #[test]

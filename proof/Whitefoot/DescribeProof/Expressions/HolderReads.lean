@@ -4,7 +4,6 @@ public import Whitefoot.DescribeProof.Complete
 public import Whitefoot.DescribeProof.Expressions.ReadsValid
 public import Whitefoot.DescribeProof.Since
 public import Whitefoot.OwnProofs.PartBoundaries
-public import Whitefoot.OwnProofs.RowStops
 
 /-!
 # A read of a row at an arrival on its edge (part L8, #2033)

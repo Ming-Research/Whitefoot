@@ -3,8 +3,8 @@
 use super::{
     CheckedBodyDisposition, CheckedContainerRoot, CheckedElement, CheckedEnumType,
     CheckedExpression, CheckedFunction, CheckedMatchType, CheckedOwnedTakeCleanup,
-    CheckedPlaceStep, CheckedRangeSource, CheckedSetTarget, CheckedStatement,
-    CheckedType, FunctionId,
+    CheckedPlaceStep, CheckedRangeSource, CheckedSetTarget, CheckedStatement, CheckedType,
+    FunctionId,
 };
 use crate::NodePath;
 
@@ -222,11 +222,7 @@ impl FunctionMentions {
     fn expression(&mut self, expression: &CheckedExpression) {
         self.types.push(expression.ty());
         match expression {
-            CheckedExpression::UserCall {
-                function,
-                call,
-                ..
-            } => {
+            CheckedExpression::UserCall { function, call, .. } => {
                 self.calls.push(MentionedCall {
                     callee: *function,
                     path: call.clone(),

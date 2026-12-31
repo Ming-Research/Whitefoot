@@ -89,8 +89,17 @@ pub(crate) fn judge(
             if invariant.inactive {
                 continue;
             }
-            let found = match goal(&mut state, at, &written, constructed.nominal, ordinal, invariant)? {
-                Some(goal) => derivation.judge(&mut state, at, &goal)?.map(|judged| judged.outcome),
+            let found = match goal(
+                &mut state,
+                at,
+                &written,
+                constructed.nominal,
+                ordinal,
+                invariant,
+            )? {
+                Some(goal) => derivation
+                    .judge(&mut state, at, &goal)?
+                    .map(|judged| judged.outcome),
                 None => None,
             };
             let found = match found {

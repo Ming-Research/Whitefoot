@@ -2,9 +2,9 @@ import Whitefoot.ReadProgram.ListShapes
 import Whitefoot.ReadProgram.Released
 import Whitefoot.ReadProgram.Equations
 import Whitefoot.ReadProgram.BorrowProjection
-import Fixtures.Review2427Laws
 import Whitefoot.ReadProgram.RowFit
 import Whitefoot.ReadProgram.Aggregates
+import Fixtures.Review2427Laws
 
 namespace Kernel.ReadProgram.Probes
 open Fixtures Review2427 Laws

@@ -35,8 +35,16 @@ fn at_least(n: u64, least: u64) -> result: unit pure contract {
 
 /// `probe` with `head` its parameters and `row` its effects.
 fn probe(head: &str, row: &str, contract: &str, body: &str) -> String {
-    let contract = if contract.is_empty() { String::new() } else { format!(" contract {{\n{contract}\n}}") };
-    let body = if body.is_empty() { String::new() } else { format!("{body}\n") };
+    let contract = if contract.is_empty() {
+        String::new()
+    } else {
+        format!(" contract {{\n{contract}\n}}")
+    };
+    let body = if body.is_empty() {
+        String::new()
+    } else {
+        format!("{body}\n")
+    };
     format!("fn probe({head}) -> result: unit {row}{contract} {{\n{body}  return unit;\n}}\n")
 }
 
@@ -48,19 +56,41 @@ fn assert_verdicts(programs: &[(&str, String, bool)]) {
     for (name, items, accepted) in programs {
         let source = format!("{NEED}{items}{MAIN}");
         let (verdict, made) = decisions(|| judge(&source));
-        let made = made.iter().filter(|(function, _)| function.starts_with("probe")).map(|(_, made)| made).collect::<Vec<_>>();
-        let decided = !made.is_empty() && made.iter().all(|made| **made == Decision::Decided { accepted: *accepted });
+        let made = made
+            .iter()
+            .filter(|(function, _)| function.starts_with("probe"))
+            .map(|(_, made)| made)
+            .collect::<Vec<_>>();
+        let decided = !made.is_empty()
+            && made.iter().all(|made| {
+                **made
+                    == Decision::Decided {
+                        accepted: *accepted,
+                    }
+            });
         let rule = verdict.as_ref().err().map(|failure| failure.rule_id());
         let expected = if *accepted { None } else { Some(Some("REL-6")) };
         if !decided || rule != expected {
-            let text = verdict.err().map_or_else(String::new, |failure| failure.to_string());
-            wrong.push(format!("== {name}: expected {}, {made:?}\n{text}", if *accepted { "accepted" } else { "REL-6" }));
+            let text = verdict
+                .err()
+                .map_or_else(String::new, |failure| failure.to_string());
+            wrong.push(format!(
+                "== {name}: expected {}, {made:?}\n{text}",
+                if *accepted { "accepted" } else { "REL-6" }
+            ));
         }
     }
-    assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), programs.len(), wrong.join("\n"));
+    assert!(
+        wrong.is_empty(),
+        "{} of {}:\n{}",
+        wrong.len(),
+        programs.len(),
+        wrong.join("\n")
+    );
 }
 
-const LOW: &str = "  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..v^.len): v^[k] < 4_u64;";
+const LOW: &str =
+    "  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..v^.len): v^[k] < 4_u64;";
 
 /// [REF-4, OWN-7] A slice's element is its base's at the sum of the start and
 /// the subscript, whichever of two slices, the base or a callee writes it.
@@ -91,20 +121,124 @@ fn a_range_requirement_of_a_slice_meets_each_write_of_its_elements() {
     };
     let within = "  requires i <= j;\n  requires j <= v^.len;\n  requires forall low(k in i..j): v^[k] < 4_u64;";
     assert_verdicts(&[
-        ("a write through an overlapping slice", v(LOW, "  let part = &v^[1_u64..3_u64];\n  let other = &v^[2_u64..4_u64];\n  set other^[0_u64] = 9_u64;\n  need(v: part);"), false),
-        ("a write through a slice beside it", v(LOW, "  let part = &v^[1_u64..3_u64];\n  let other = &v^[3_u64..4_u64];\n  set other^[0_u64] = 9_u64;\n  need(v: part);"), true),
-        ("a write of the base inside", v(LOW, "  let part = &v^[1_u64..3_u64];\n  set v^[2_u64] = 9_u64;\n  need(v: part);"), false),
-        ("a write of the base outside", v(LOW, "  let part = &v^[1_u64..3_u64];\n  set v^[3_u64] = 9_u64;\n  need(v: part);"), true),
-        ("symbolic ends, covered", probe(ends, "pure", within, "  need(v: &v^[i..j]);"), true),
-        ("symbolic ends, one short", probe(ends, "pure", &format!("  requires h == i + 1_u64;\n{}", within.replace("in i..j", "in h..j")), "  need(v: &v^[i..j]);"), false),
-        ("a write at the slice's symbolic start", at(&format!("{within}\n  requires i < j;"), "  set v^[i] = 9_u64;\n  need(v: &v^[i..j]);"), false),
-        ("the slice past a write at its symbolic start", at(&format!("{within}\n  requires i < j;"), "  set v^[i] = 9_u64;\n  let next = i + 1_u64;\n  need(v: &v^[next..j]);"), true),
-        ("ends captured before the variable changes", read("  requires v^.len == 4_u64;\n  requires forall low(k in 1_u64..v^.len): v^[k] < 4_u64;", "  let lo = 0_u64;\n  let part = &v^[lo..2_u64];\n  set lo = 1_u64;\n  need(v: part);"), false),
-        ("ends captured, covered", read("  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..2_u64): v^[k] < 4_u64;", "  let lo = 0_u64;\n  let part = &v^[lo..2_u64];\n  set lo = 1_u64;\n  need(v: part);"), true),
-        ("a callee fills the middle with a small value", filled("1_u64", LOW, "  fill(part: &v^[1_u64..3_u64]);\n  need(v: v);"), true),
-        ("a callee fills the middle with a large value", filled("9_u64", LOW, "  fill(part: &v^[1_u64..3_u64]);\n  need(v: v);"), false),
-        ("a filled slice says nothing of its base's rest", filled("1_u64", "  requires v^.len == 4_u64;", "  fill(part: &v^[1_u64..4_u64]);\n  need(v: v);"), false),
-        ("a filled slice seen through another", filled("1_u64", "  requires v^.len == 4_u64;", "  fill(part: &v^[1_u64..4_u64]);\n  need(v: &v^[2_u64..4_u64]);"), true),
+        (
+            "a write through an overlapping slice",
+            v(
+                LOW,
+                "  let part = &v^[1_u64..3_u64];\n  let other = &v^[2_u64..4_u64];\n  set other^[0_u64] = 9_u64;\n  need(v: part);",
+            ),
+            false,
+        ),
+        (
+            "a write through a slice beside it",
+            v(
+                LOW,
+                "  let part = &v^[1_u64..3_u64];\n  let other = &v^[3_u64..4_u64];\n  set other^[0_u64] = 9_u64;\n  need(v: part);",
+            ),
+            true,
+        ),
+        (
+            "a write of the base inside",
+            v(
+                LOW,
+                "  let part = &v^[1_u64..3_u64];\n  set v^[2_u64] = 9_u64;\n  need(v: part);",
+            ),
+            false,
+        ),
+        (
+            "a write of the base outside",
+            v(
+                LOW,
+                "  let part = &v^[1_u64..3_u64];\n  set v^[3_u64] = 9_u64;\n  need(v: part);",
+            ),
+            true,
+        ),
+        (
+            "symbolic ends, covered",
+            probe(ends, "pure", within, "  need(v: &v^[i..j]);"),
+            true,
+        ),
+        (
+            "symbolic ends, one short",
+            probe(
+                ends,
+                "pure",
+                &format!(
+                    "  requires h == i + 1_u64;\n{}",
+                    within.replace("in i..j", "in h..j")
+                ),
+                "  need(v: &v^[i..j]);",
+            ),
+            false,
+        ),
+        (
+            "a write at the slice's symbolic start",
+            at(
+                &format!("{within}\n  requires i < j;"),
+                "  set v^[i] = 9_u64;\n  need(v: &v^[i..j]);",
+            ),
+            false,
+        ),
+        (
+            "the slice past a write at its symbolic start",
+            at(
+                &format!("{within}\n  requires i < j;"),
+                "  set v^[i] = 9_u64;\n  let next = i + 1_u64;\n  need(v: &v^[next..j]);",
+            ),
+            true,
+        ),
+        (
+            "ends captured before the variable changes",
+            read(
+                "  requires v^.len == 4_u64;\n  requires forall low(k in 1_u64..v^.len): v^[k] < 4_u64;",
+                "  let lo = 0_u64;\n  let part = &v^[lo..2_u64];\n  set lo = 1_u64;\n  need(v: part);",
+            ),
+            false,
+        ),
+        (
+            "ends captured, covered",
+            read(
+                "  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..2_u64): v^[k] < 4_u64;",
+                "  let lo = 0_u64;\n  let part = &v^[lo..2_u64];\n  set lo = 1_u64;\n  need(v: part);",
+            ),
+            true,
+        ),
+        (
+            "a callee fills the middle with a small value",
+            filled(
+                "1_u64",
+                LOW,
+                "  fill(part: &v^[1_u64..3_u64]);\n  need(v: v);",
+            ),
+            true,
+        ),
+        (
+            "a callee fills the middle with a large value",
+            filled(
+                "9_u64",
+                LOW,
+                "  fill(part: &v^[1_u64..3_u64]);\n  need(v: v);",
+            ),
+            false,
+        ),
+        (
+            "a filled slice says nothing of its base's rest",
+            filled(
+                "1_u64",
+                "  requires v^.len == 4_u64;",
+                "  fill(part: &v^[1_u64..4_u64]);\n  need(v: v);",
+            ),
+            false,
+        ),
+        (
+            "a filled slice seen through another",
+            filled(
+                "1_u64",
+                "  requires v^.len == 4_u64;",
+                "  fill(part: &v^[1_u64..4_u64]);\n  need(v: &v^[2_u64..4_u64]);",
+            ),
+            true,
+        ),
     ]);
 }
 
@@ -120,7 +254,12 @@ fn a_range_requirement_over_parts_of_a_slice_s_elements() {
 }}
 
 {}",
-            probe("v: &[u64]", row, "  requires v^.len == 4_u64;\n  requires forall up(a in 0_u64..v^.len, b in a..v^.len): v^[a] <= v^[b];", body)
+            probe(
+                "v: &[u64]",
+                row,
+                "  requires v^.len == 4_u64;\n  requires forall up(a in 0_u64..v^.len, b in a..v^.len): v^[a] <= v^[b];",
+                body
+            )
         )
     };
     let rows = |bound: &str| {
@@ -132,7 +271,14 @@ fn a_range_requirement_over_parts_of_a_slice_s_elements() {
 }}
 
 {}",
-            probe("m: &[Array<u64, 4>]", "pure", &format!("  requires m^.len == 4_u64;\n  requires forall low(a in {bound}..m^.len, b in 0_u64..4_u64): m^[a][b] < 4_u64;"), "  need_rows(m: &m^[1_u64..3_u64]);")
+            probe(
+                "m: &[Array<u64, 4>]",
+                "pure",
+                &format!(
+                    "  requires m^.len == 4_u64;\n  requires forall low(a in {bound}..m^.len, b in 0_u64..4_u64): m^[a][b] < 4_u64;"
+                ),
+                "  need_rows(m: &m^[1_u64..3_u64]);"
+            )
         )
     };
     let lengths = |row: &str| {
@@ -144,17 +290,49 @@ fn a_range_requirement_over_parts_of_a_slice_s_elements() {
 }}
 
 {}",
-            probe("rows: &[Slots<u8, 8>]", "writes(rows)", "  requires rows^.len == 4_u64;\n  requires forall one(k in 0_u64..rows^.len): rows^[k].len == 1_u64;", &format!("  {row}\n  need_lengths(rows: &rows^[1_u64..3_u64]);"))
+            probe(
+                "rows: &[Slots<u8, 8>]",
+                "writes(rows)",
+                "  requires rows^.len == 4_u64;\n  requires forall one(k in 0_u64..rows^.len): rows^[k].len == 1_u64;",
+                &format!("  {row}\n  need_lengths(rows: &rows^[1_u64..3_u64]);")
+            )
         )
     };
     assert_verdicts(&[
-        ("a slice of a sorted run", sorted("pure", "  need_sorted(v: &v^[1_u64..3_u64]);"), true),
-        ("a slice of a sorted run after a write", sorted("writes(v)", "  set v^[2_u64] = 0_u64;\n  need_sorted(v: &v^[1_u64..3_u64]);"), false),
+        (
+            "a slice of a sorted run",
+            sorted("pure", "  need_sorted(v: &v^[1_u64..3_u64]);"),
+            true,
+        ),
+        (
+            "a slice of a sorted run after a write",
+            sorted(
+                "writes(v)",
+                "  set v^[2_u64] = 0_u64;\n  need_sorted(v: &v^[1_u64..3_u64]);",
+            ),
+            false,
+        ),
         ("rows of a slice", rows("1_u64"), true),
-        ("rows of a slice, the first not covered", rows("2_u64"), false),
-        ("a longer row of the slice", lengths("place_back(window: &rows^[2_u64], value: 7_u8);"), true),
-        ("a shorter row of the slice", lengths("let gone = take_back(window: &rows^[2_u64]);"), false),
-        ("a shorter row beside the slice", lengths("let gone = take_back(window: &rows^[3_u64]);"), true),
+        (
+            "rows of a slice, the first not covered",
+            rows("2_u64"),
+            false,
+        ),
+        (
+            "a longer row of the slice",
+            lengths("place_back(window: &rows^[2_u64], value: 7_u8);"),
+            true,
+        ),
+        (
+            "a shorter row of the slice",
+            lengths("let gone = take_back(window: &rows^[2_u64]);"),
+            false,
+        ),
+        (
+            "a shorter row beside the slice",
+            lengths("let gone = take_back(window: &rows^[3_u64]);"),
+            true,
+        ),
     ]);
 }
 
@@ -171,7 +349,12 @@ fn a_range_requirement_after_window_rows_joins_and_calls() {
 }}
 
 {}",
-            probe("s: &Slots<u64, 8>", "writes(s)", "  requires s^.len == 3_u64;\n  requires forall low(k in 0_u64..s^.len): s^[k] < 4_u64;", body)
+            probe(
+                "s: &Slots<u64, 8>",
+                "writes(s)",
+                "  requires s^.len == 3_u64;\n  requires forall low(k in 0_u64..s^.len): s^[k] < 4_u64;",
+                body
+            )
         )
     };
     let joined = |second: &str| {
@@ -185,26 +368,75 @@ fn a_range_requirement_after_window_rows_joins_and_calls() {
         let body = probe(
             "a: &Array<u64, 4>, b: &Array<u64, 4>, given: Bool",
             "pure",
-            &format!("  requires forall low(k in 0_u64..4_u64): a^[k] < 4_u64;\n  requires forall other(k in 0_u64..4_u64): b^[k] < {second};"),
+            &format!(
+                "  requires forall low(k in 0_u64..4_u64): a^[k] < 4_u64;\n  requires forall other(k in 0_u64..4_u64): b^[k] < {second};"
+            ),
             "  let chosen = &a^;\n  if given {\n    set chosen = &b^;\n  }\n  need_array(v: chosen);",
         );
         format!("{need_array}{body}")
     };
     let arm = |value: &str| {
-        probe("v: &[u64], given: Bool", "writes(v)", LOW, &format!("  if given {{\n    set v^[1_u64] = {value};\n  }} else {{\n    set v^[2_u64] = 0_u64;\n  }}\n  need(v: &v^[1_u64..3_u64]);"))
+        probe(
+            "v: &[u64], given: Bool",
+            "writes(v)",
+            LOW,
+            &format!(
+                "  if given {{\n    set v^[1_u64] = {value};\n  }} else {{\n    set v^[2_u64] = 0_u64;\n  }}\n  need(v: &v^[1_u64..3_u64]);"
+            ),
+        )
     };
     assert_verdicts(&[
-        ("a small element placed", window("  place_back(window: s, value: 1_u64);\n  need_window(s: s);"), true),
-        ("a large element placed", window("  place_back(window: s, value: 9_u64);\n  need_window(s: s);"), false),
-        ("a large element placed past the slice", window("  place_back(window: s, value: 9_u64);\n  need(v: &s^[0_u64..3_u64]);"), true),
-        ("a large element placed in the slice", window("  place_back(window: s, value: 9_u64);\n  need(v: &s^[1_u64..4_u64]);"), false),
-        ("a large element placed and taken", window("  place_back(window: s, value: 9_u64);\n  let gone = take_back(window: s);\n  need_window(s: s);"), true),
+        (
+            "a small element placed",
+            window("  place_back(window: s, value: 1_u64);\n  need_window(s: s);"),
+            true,
+        ),
+        (
+            "a large element placed",
+            window("  place_back(window: s, value: 9_u64);\n  need_window(s: s);"),
+            false,
+        ),
+        (
+            "a large element placed past the slice",
+            window("  place_back(window: s, value: 9_u64);\n  need(v: &s^[0_u64..3_u64]);"),
+            true,
+        ),
+        (
+            "a large element placed in the slice",
+            window("  place_back(window: s, value: 9_u64);\n  need(v: &s^[1_u64..4_u64]);"),
+            false,
+        ),
+        (
+            "a large element placed and taken",
+            window(
+                "  place_back(window: s, value: 9_u64);\n  let gone = take_back(window: s);\n  need_window(s: s);",
+            ),
+            true,
+        ),
         ("a joined reference, both small", joined("3_u64"), true),
         ("a joined reference, one large", joined("9_u64"), false),
         ("each arm writes a small value", arm("2_u64"), true),
         ("one arm writes a large value", arm("9_u64"), false),
-        ("the second of two calls", probe("v: &[u64]", "writes(v)", LOW, "  need(v: v);\n  set v^[0_u64] = 9_u64;\n  need(v: v);"), false),
-        ("two calls, the write after both", probe("v: &[u64]", "writes(v)", LOW, "  need(v: v);\n  need(v: v);\n  set v^[0_u64] = 9_u64;"), true),
+        (
+            "the second of two calls",
+            probe(
+                "v: &[u64]",
+                "writes(v)",
+                LOW,
+                "  need(v: v);\n  set v^[0_u64] = 9_u64;\n  need(v: v);",
+            ),
+            false,
+        ),
+        (
+            "two calls, the write after both",
+            probe(
+                "v: &[u64]",
+                "writes(v)",
+                LOW,
+                "  need(v: v);\n  need(v: v);\n  set v^[0_u64] = 9_u64;",
+            ),
+            true,
+        ),
     ]);
 }
 
@@ -223,13 +455,38 @@ fn an_own_range_postcondition_reads_each_version_the_contract_names() {
         )
     };
     let kept = |body: &str| {
-        probe("a: &Array<u64, 4>", "writes(a)", "  ensures forall same(k in 0_u64..4_u64): a^[k] == entry(a)^[k];", body)
+        probe(
+            "a: &Array<u64, 4>",
+            "writes(a)",
+            "  ensures forall same(k in 0_u64..4_u64): a^[k] == entry(a)^[k];",
+            body,
+        )
     };
     assert_verdicts(&[
-        ("filled with the passed value", made("  let cells = array_filled::<u64, 4>(value: n);\n  set n = 0_u64;\n  return cells;"), true),
-        ("filled with the changed value", made("  set n = 0_u64;\n  let cells = array_filled::<u64, 4>(value: n);\n  return cells;"), false),
-        ("one element replaced by another", kept("  set a^[0_u64] = a^[1_u64];"), false),
-        ("one element saved and restored", kept("  let saved = a^[0_u64];\n  set a^[0_u64] = 9_u64;\n  set a^[0_u64] = saved;"), true),
+        (
+            "filled with the passed value",
+            made(
+                "  let cells = array_filled::<u64, 4>(value: n);\n  set n = 0_u64;\n  return cells;",
+            ),
+            true,
+        ),
+        (
+            "filled with the changed value",
+            made(
+                "  set n = 0_u64;\n  let cells = array_filled::<u64, 4>(value: n);\n  return cells;",
+            ),
+            false,
+        ),
+        (
+            "one element replaced by another",
+            kept("  set a^[0_u64] = a^[1_u64];"),
+            false,
+        ),
+        (
+            "one element saved and restored",
+            kept("  let saved = a^[0_u64];\n  set a^[0_u64] = 9_u64;\n  set a^[0_u64] = saved;"),
+            true,
+        ),
     ]);
 }
 
@@ -238,7 +495,14 @@ fn an_own_range_postcondition_reads_each_version_the_contract_names() {
 /// written or a range clause bounds it.
 #[test]
 fn a_range_end_s_read_is_owed_by_the_clauses_before_it() {
-    let through = |contract: &str| probe("at: &[u64], rows: &[Slots<u8, 8>], v: &[u64]", "pure", contract, "");
+    let through = |contract: &str| {
+        probe(
+            "at: &[u64], rows: &[Slots<u8, 8>], v: &[u64]",
+            "pure",
+            contract,
+            "",
+        )
+    };
     let bounded = "  requires forall valid(i in 0_u64..at^.len): at^[i] < rows^.len;";
     let reads = "  requires forall low(i in 0_u64..at^.len, k in 0_u64..rows^[at^[i]].len) when k < v^.len: v^[k] < 4_u64;";
     let generic = |before: &str| {
@@ -252,11 +516,27 @@ fn a_range_end_s_read_is_owed_by_the_clauses_before_it() {
         )
     };
     assert_verdicts(&[
-        ("a stored subscript an earlier range clause bounds", through(&format!("{bounded}\n{reads}")), true),
-        ("a stored subscript a later range clause bounds", through(&format!("{reads}\n{bounded}")), false),
+        (
+            "a stored subscript an earlier range clause bounds",
+            through(&format!("{bounded}\n{reads}")),
+            true,
+        ),
+        (
+            "a stored subscript a later range clause bounds",
+            through(&format!("{reads}\n{bounded}")),
+            false,
+        ),
         ("a stored subscript no clause bounds", through(reads), false),
-        ("an element of an array of generic length", generic("  requires 2_u64 < n;\n"), true),
-        ("an element past an array of generic length", generic(""), false),
+        (
+            "an element of an array of generic length",
+            generic("  requires 2_u64 < n;\n"),
+            true,
+        ),
+        (
+            "an element past an array of generic length",
+            generic(""),
+            false,
+        ),
     ]);
 }
 
@@ -267,23 +547,52 @@ fn a_range_end_s_read_is_owed_by_the_clauses_before_it() {
 #[test]
 fn a_bound_is_strict_past_each_excluded_end_in_turn() {
     let sum = |head: &str, contract: &str, pick: &dyn Fn(&str, &str) -> String, claim: &str| {
-        let body = format!("  let left = 6_u64;\n  let right = 6_u64;\n{}{}  let total = left + right;\n  at_least(n: total, least: {claim});", pick("left", "x"), pick("right", "y"));
+        let body = format!(
+            "  let left = 6_u64;\n  let right = 6_u64;\n{}{}  let total = left + right;\n  at_least(n: total, least: {claim});",
+            pick("left", "x"),
+            pick("right", "y")
+        );
         probe(head, "pure", contract, &body)
     };
     let two = "  requires x <= 100_u64;\n  requires y <= 100_u64;\n  requires 4_u64 <= x;\n  requires 4_u64 <= y;";
     let tested = |target: &str, value: &str| {
-        format!("  if {value} != 4_u64 {{\n    if {value} != 5_u64 {{\n      set {target} = {value};\n    }}\n  }}\n")
+        format!(
+            "  if {value} != 4_u64 {{\n    if {value} != 5_u64 {{\n      set {target} = {value};\n    }}\n  }}\n"
+        )
     };
     let matched = |target: &str, value: &str| {
-        format!("  match {value} {{\n    4_u64 => {{\n    }}\n    5_u64 => {{\n    }}\n    else => {{\n      set {target} = {value};\n    }}\n  }}\n")
+        format!(
+            "  match {value} {{\n    4_u64 => {{\n    }}\n    5_u64 => {{\n    }}\n    else => {{\n      set {target} = {value};\n    }}\n  }}\n"
+        )
     };
     let head = "x: u64, y: u64";
     assert_verdicts(&[
         ("two disequalities", sum(head, two, &tested, "12_u64"), true),
-        ("two disequalities, one more claimed", sum(head, two, &tested, "13_u64"), false),
-        ("a match's other arm", sum(head, two, &matched, "12_u64"), true),
-        ("a match's other arm, one more claimed", sum(head, two, &matched, "13_u64"), false),
-        ("a gap below the end", sum(head, two, &|target, value| tested(target, value).replace("!= 4_u64", "!= 6_u64"), "12_u64"), false),
+        (
+            "two disequalities, one more claimed",
+            sum(head, two, &tested, "13_u64"),
+            false,
+        ),
+        (
+            "a match's other arm",
+            sum(head, two, &matched, "12_u64"),
+            true,
+        ),
+        (
+            "a match's other arm, one more claimed",
+            sum(head, two, &matched, "13_u64"),
+            false,
+        ),
+        (
+            "a gap below the end",
+            sum(
+                head,
+                two,
+                &|target, value| tested(target, value).replace("!= 4_u64", "!= 6_u64"),
+                "12_u64",
+            ),
+            false,
+        ),
     ]);
 }
 
@@ -296,7 +605,9 @@ fn a_join_bounds_the_length_of_one_row() {
             "rows: &Array<Slots<u8, 8>, 2>, i: u64, one: Bool, two: Bool",
             "writes(rows)",
             "  requires i < 2_u64;\n  requires rows^[i].len == 3_u64;",
-            &format!("  if one {{\n    {change}\n  }}\n  if two {{\n    {change}\n  }}\n  let count = rows^[i].len;\n  at_least(n: count, least: {least});"),
+            &format!(
+                "  if one {{\n    {change}\n  }}\n  if two {{\n    {change}\n  }}\n  let count = rows^[i].len;\n  at_least(n: count, least: {least});"
+            ),
         )
     };
     let place = "place_back(window: &rows^[i], value: 7_u8);";
@@ -305,19 +616,28 @@ fn a_join_bounds_the_length_of_one_row() {
         ("a row that may grow", row(place, "3_u64"), true),
         ("a row that may not grow", row(place, "4_u64"), false),
         ("a row that may shrink twice", row(take, "1_u64"), true),
-        ("a row that may shrink twice, one more claimed", row(take, "2_u64"), false),
+        (
+            "a row that may shrink twice, one more claimed",
+            row(take, "2_u64"),
+            false,
+        ),
     ]);
 }
 
 /// The value of `field` in a printed rejection.
 fn field<'t>(text: &'t str, field: &str) -> &'t str {
-    let start = text.find(&format!("\n  {field}: ")).unwrap_or_else(|| panic!("no {field}: {text}")) + field.len() + 5;
+    let start = text
+        .find(&format!("\n  {field}: "))
+        .unwrap_or_else(|| panic!("no {field}: {text}"))
+        + field.len()
+        + 5;
     text[start..].lines().next().unwrap_or_default()
 }
 
 /// The text of the REL-6 rejection of `items`.
 fn refused(items: &str) -> String {
-    let failure = judge(&format!("{items}{MAIN}")).expect_err("the range requirement is not derived");
+    let failure =
+        judge(&format!("{items}{MAIN}")).expect_err("the range requirement is not derived");
     assert_eq!(failure.rule_id(), Some("REL-6"), "{failure}");
     failure.to_string()
 }
@@ -367,7 +687,10 @@ fn relay(limit: u64) -> result: unit pure {
 }
 ",
     );
-    assert!(!field(&text, "mechanical_fix").contains("add an invariant"), "{text}");
+    assert!(
+        !field(&text, "mechanical_fix").contains("add an invariant"),
+        "{text}"
+    );
     let text = refused(
         "fn need(v: &Array<u64, 4>) -> result: unit pure contract {
   requires forall small(k in 0_u64..4_u64): v^[k] < 4_u64;
@@ -384,7 +707,10 @@ fn relay(cells: &Array<u64, 4>, limit: u64) -> result: unit writes(cells) {
 }
 ",
     );
-    assert!(field(&text, "mechanical_fix").contains("add an invariant"), "{text}");
+    assert!(
+        field(&text, "mechanical_fix").contains("add an invariant"),
+        "{text}"
+    );
 }
 
 /// [DER-1, STATE-4] The premises of a range requirement over slices joins
@@ -421,11 +747,31 @@ fn probe(v: &[u64], given: Bool, more: Bool) -> result: unit pure contract {{
     let again = "  if more {\n    set part = &v^[1_u64..3_u64];\n  }\n";
     let (once, both) = ("close(a: part, b: part)", "close(a: part, b: other)");
     assert_verdicts(&[
-        ("one slice passed twice", program("4_u64", "2_u64..4_u64", "", once), true),
-        ("two slices", program("4_u64", "2_u64..4_u64", "", both), true),
-        ("a slice two joins chose", program("4_u64", "2_u64..4_u64", again, both), true),
-        ("a longer slice in one arm", program("4_u64", "2_u64..5_u64", "", both), false),
-        ("elements of one arm unbounded", program("3_u64", "2_u64..4_u64", "", once), false),
+        (
+            "one slice passed twice",
+            program("4_u64", "2_u64..4_u64", "", once),
+            true,
+        ),
+        (
+            "two slices",
+            program("4_u64", "2_u64..4_u64", "", both),
+            true,
+        ),
+        (
+            "a slice two joins chose",
+            program("4_u64", "2_u64..4_u64", again, both),
+            true,
+        ),
+        (
+            "a longer slice in one arm",
+            program("4_u64", "2_u64..5_u64", "", both),
+            false,
+        ),
+        (
+            "elements of one arm unbounded",
+            program("3_u64", "2_u64..4_u64", "", once),
+            false,
+        ),
     ]);
 }
 
@@ -459,18 +805,29 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
         )
     };
     let pure = ") -> result: unit pure";
-    let local = |window: &str, relation: &str| chosen("", window, pure, &format!("  invariant last: {relation};\n"));
+    let local = |window: &str, relation: &str| {
+        chosen(
+            "",
+            window,
+            pure,
+            &format!("  invariant last: {relation};\n"),
+        )
+    };
     let header = |most: &str| {
         chosen(
             "",
             "Slots<u64, 8>",
             pure,
-            &format!("  let n = 0_u64;\n  for (\n    i in 0_u64..2_u64,\n    invariant kept: w^.len <= {most}\n  ) {{\n    set n = i;\n  }}\n"),
+            &format!(
+                "  let n = 0_u64;\n  for (\n    i in 0_u64..2_u64,\n    invariant kept: w^.len <= {most}\n  ) {{\n    set n = i;\n  }}\n"
+            ),
         )
     };
     let range = |most: &str| {
         chosen(
-            &format!("fn within(w: &Slots<u64, 8>) -> result: unit pure contract {{\n  requires forall small(k in 0_u64..w^.len): k < {most};\n}} {{\n  return unit;\n}}\n\n"),
+            &format!(
+                "fn within(w: &Slots<u64, 8>) -> result: unit pure contract {{\n  requires forall small(k in 0_u64..w^.len): k < {most};\n}} {{\n  return unit;\n}}\n\n"
+            ),
             "Slots<u64, 8>",
             pure,
             "  within(w: w);\n",
@@ -478,7 +835,9 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
     };
     let subscript = |length: &str, earlier: &str| {
         chosen(
-            &format!("fn within(w: &Slots<u64, 8>, t: &Array<Slots<u64, 8>, {length}>) -> result: unit pure contract {{\n{earlier}  requires t^[w^.len].len <= 8_u64;\n}} {{\n  return unit;\n}}\n\n"),
+            &format!(
+                "fn within(w: &Slots<u64, 8>, t: &Array<Slots<u64, 8>, {length}>) -> result: unit pure contract {{\n{earlier}  requires t^[w^.len].len <= 8_u64;\n}} {{\n  return unit;\n}}\n\n"
+            ),
             "Slots<u64, 8>",
             &format!(", t: &Array<Slots<u64, 8>, {length}>) -> result: unit pure"),
             "  within(w: w, t: t);\n",
@@ -489,12 +848,16 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
             "enum Held {\n  One(window: Ring<u64, 8>);\n  Nothing();\n}\n\n",
             "Held",
             ") -> result: unit reads(a), reads(b)",
-            &format!("  match w^ {{\n    One(window: x) => {{\n      invariant last: x^.head <= {most};\n    }}\n    Nothing() => {{\n    }}\n  }}\n"),
+            &format!(
+                "  match w^ {{\n    One(window: x) => {{\n      invariant last: x^.head <= {most};\n    }}\n    Nothing() => {{\n    }}\n  }}\n"
+            ),
         )
     };
     let element = |most: &str| {
         chosen(
-            &format!("enum Held {{\n  One(window: Slots<u64, 8>);\n  Nothing();\n}}\n\nfn within(hs: &Array<Held, 1>) -> result: unit pure contract {{\n  requires forall small(k in 0_u64..1_u64) when hs^[0_u64] is One: hs^[0_u64].One.window.len <= {most};\n}} {{\n  return unit;\n}}\n\n"),
+            &format!(
+                "enum Held {{\n  One(window: Slots<u64, 8>);\n  Nothing();\n}}\n\nfn within(hs: &Array<Held, 1>) -> result: unit pure contract {{\n  requires forall small(k in 0_u64..1_u64) when hs^[0_u64] is One: hs^[0_u64].One.window.len <= {most};\n}} {{\n  return unit;\n}}\n\n"
+            ),
             "Array<Held, 1>",
             pure,
             "  within(hs: w);\n",
@@ -502,21 +865,53 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
     };
     assert_verdicts(&[
         ("a head", local("Ring<u64, 8>", "w^.head <= 8_u64"), true),
-        ("a head, one less", local("Ring<u64, 8>", "w^.head <= 7_u64"), false),
-        ("a capacity known when the program runs", local("Slots<u64>", "w^.len <= w^.cap"), true),
-        ("another window's capacity", local("Slots<u64>", "w^.len <= a^.cap"), false),
-        ("a page count", local("Paged<u64>", "w^.pages.len <= w^.len"), true),
-        ("another storage's length", local("Paged<u64>", "w^.pages.len <= a^.len"), false),
+        (
+            "a head, one less",
+            local("Ring<u64, 8>", "w^.head <= 7_u64"),
+            false,
+        ),
+        (
+            "a capacity known when the program runs",
+            local("Slots<u64>", "w^.len <= w^.cap"),
+            true,
+        ),
+        (
+            "another window's capacity",
+            local("Slots<u64>", "w^.len <= a^.cap"),
+            false,
+        ),
+        (
+            "a page count",
+            local("Paged<u64>", "w^.pages.len <= w^.len"),
+            true,
+        ),
+        (
+            "another storage's length",
+            local("Paged<u64>", "w^.pages.len <= a^.len"),
+            false,
+        ),
         ("a loop's invariant", header("8_u64"), true),
         ("a loop's invariant, one less", header("7_u64"), false),
         ("the end of a range", range("8_u64"), true),
         ("the end of a range, one less", range("7_u64"), false),
         ("a subscript", subscript("9", ""), true),
-        ("a subscript, one less", subscript("8", "  requires w^.len < 8_u64;\n"), false),
+        (
+            "a subscript, one less",
+            subscript("8", "  requires w^.len < 8_u64;\n"),
+            false,
+        ),
         ("a payload's head", payload("8_u64"), true),
         ("a payload's head, one less", payload("7_u64"), false),
-        ("a length below a payload the clause names", element("8_u64"), true),
-        ("a length below a payload the clause names, one less", element("7_u64"), false),
+        (
+            "a length below a payload the clause names",
+            element("8_u64"),
+            true,
+        ),
+        (
+            "a length below a payload the clause names, one less",
+            element("7_u64"),
+            false,
+        ),
     ]);
 }
 
@@ -528,7 +923,14 @@ fn a_relation_s_read_of_a_measure_states_its_bound() {
 #[test]
 fn a_loop_s_write_through_a_slice_keeps_its_elements_other_field() {
     let looped = |contract: &str, write: &str| {
-        probe("v: &[Cell]", "writes(v)", contract, &format!("  let part = &v^[1_u64..3_u64];\n  for (i in 0_u64..2_u64) {{\n    set {write} = 9_u64;\n  }}\n  need_first(v: part);"))
+        probe(
+            "v: &[Cell]",
+            "writes(v)",
+            contract,
+            &format!(
+                "  let part = &v^[1_u64..3_u64];\n  for (i in 0_u64..2_u64) {{\n    set {write} = 9_u64;\n  }}\n  need_first(v: part);"
+            ),
+        )
     };
     let low = "  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..v^.len): v^[k].first < 4_u64;";
     let one = |write: &str| {
@@ -536,16 +938,42 @@ fn a_loop_s_write_through_a_slice_keeps_its_elements_other_field() {
             "v: &[Cell]",
             "writes(v)",
             "  requires v^.len == 4_u64;",
-            &format!("  let part = &v^[1_u64..3_u64];\n  let before = part^[0_u64].first;\n  for (i in 0_u64..2_u64) {{\n    set {write} = 9_u64;\n  }}\n  let after = part^[0_u64].first;\n  at_least(n: before, least: after);"),
+            &format!(
+                "  let part = &v^[1_u64..3_u64];\n  let before = part^[0_u64].first;\n  for (i in 0_u64..2_u64) {{\n    set {write} = 9_u64;\n  }}\n  let after = part^[0_u64].first;\n  at_least(n: before, least: after);"
+            ),
         )
     };
     assert_verdicts(&[
-        ("the other field, every element", looped(low, "part^[i].second"), true),
-        ("the same field, every element", looped(low, "part^[i].first"), false),
-        ("the other field written through the base, every element", looped(low, "v^[i].second"), true),
-        ("the other field, one element and no range clause", one("part^[i].second"), true),
-        ("the same field, one element and no range clause", one("part^[i].first"), false),
-        ("the other field written through the base, one element", one("v^[i].second"), true),
+        (
+            "the other field, every element",
+            looped(low, "part^[i].second"),
+            true,
+        ),
+        (
+            "the same field, every element",
+            looped(low, "part^[i].first"),
+            false,
+        ),
+        (
+            "the other field written through the base, every element",
+            looped(low, "v^[i].second"),
+            true,
+        ),
+        (
+            "the other field, one element and no range clause",
+            one("part^[i].second"),
+            true,
+        ),
+        (
+            "the same field, one element and no range clause",
+            one("part^[i].first"),
+            false,
+        ),
+        (
+            "the other field written through the base, one element",
+            one("v^[i].second"),
+            true,
+        ),
     ]);
 }
 
@@ -568,7 +996,12 @@ fn a_callee_s_range_postcondition_over_slices_reads_both_versions() {
 }}
 
 {}",
-            probe("v: &[u64]", "writes(v)", LOW, "  cut(part: &v^[1_u64..3_u64]);\n  need(v: v);")
+            probe(
+                "v: &[u64]",
+                "writes(v)",
+                LOW,
+                "  cut(part: &v^[1_u64..3_u64]);\n  need(v: v);"
+            )
         )
     };
     let copied = |contract: &str| {
@@ -594,10 +1027,30 @@ fn a_callee_s_range_postcondition_over_slices_reads_both_versions() {
     };
     let both = "  requires v^.len == 4_u64;\n  requires w^.len == 4_u64;\n";
     assert_verdicts(&[
-        ("no element grows", cut("part^[k] <= entry(part)^[k]", "first > 5_u64"), true),
-        ("no element shrinks", cut("entry(part)^[k] <= part^[k]", "first < 5_u64"), false),
-        ("copied from small elements", copied(&format!("{both}  requires forall low(k in 0_u64..2_u64): w^[k] < 4_u64;")), true),
-        ("copied from elements beside the small ones", copied(&format!("{both}  requires forall low(k in 1_u64..3_u64): w^[k] < 4_u64;")), false),
+        (
+            "no element grows",
+            cut("part^[k] <= entry(part)^[k]", "first > 5_u64"),
+            true,
+        ),
+        (
+            "no element shrinks",
+            cut("entry(part)^[k] <= part^[k]", "first < 5_u64"),
+            false,
+        ),
+        (
+            "copied from small elements",
+            copied(&format!(
+                "{both}  requires forall low(k in 0_u64..2_u64): w^[k] < 4_u64;"
+            )),
+            true,
+        ),
+        (
+            "copied from elements beside the small ones",
+            copied(&format!(
+                "{both}  requires forall low(k in 1_u64..3_u64): w^[k] < 4_u64;"
+            )),
+            false,
+        ),
     ]);
 }
 
@@ -620,7 +1073,12 @@ fn need_full(v: &[Slot]) -> result: unit pure contract {{
 }}
 
 {}",
-            probe("v: &[Slot]", "writes(v)", "  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..v^.len) when v^[k] is Full: v^[k].Full.n < 4_u64;", body)
+            probe(
+                "v: &[Slot]",
+                "writes(v)",
+                "  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..v^.len) when v^[k] is Full: v^[k].Full.n < 4_u64;",
+                body
+            )
         )
     };
     let inverse = |row: &str, body: &str| {
@@ -641,13 +1099,50 @@ fn need_full(v: &[Slot]) -> result: unit pure contract {{
         )
     };
     assert_verdicts(&[
-        ("a full slot of a small value written", guarded("  set v^[0_u64] = Slot::Full(n: 1_u64);\n  need_full(v: v);"), true),
-        ("a full slot of a large value written", guarded("  set v^[0_u64] = Slot::Full(n: 9_u64);\n  need_full(v: v);"), false),
-        ("a full slot of a large value written before the slice", guarded("  set v^[0_u64] = Slot::Full(n: 9_u64);\n  need_full(v: &v^[1_u64..3_u64]);"), true),
-        ("a slot emptied", guarded("  set v^[2_u64] = Slot::Empty();\n  need_full(v: &v^[1_u64..3_u64]);"), true),
-        ("an inverse of a slice from its start", inverse("pure", "  need_inverse(at: at, order: &order^[1_u64..3_u64], first: 1_u64);"), true),
-        ("an inverse of a slice from 0", inverse("pure", "  need_inverse(at: at, order: &order^[1_u64..3_u64], first: 0_u64);"), false),
-        ("an inverse after a write of the outer store", inverse("writes(at)", "  set at^[0_u64] = 9_u64;\n  need_inverse(at: at, order: &order^[1_u64..3_u64], first: 1_u64);"), false),
+        (
+            "a full slot of a small value written",
+            guarded("  set v^[0_u64] = Slot::Full(n: 1_u64);\n  need_full(v: v);"),
+            true,
+        ),
+        (
+            "a full slot of a large value written",
+            guarded("  set v^[0_u64] = Slot::Full(n: 9_u64);\n  need_full(v: v);"),
+            false,
+        ),
+        (
+            "a full slot of a large value written before the slice",
+            guarded("  set v^[0_u64] = Slot::Full(n: 9_u64);\n  need_full(v: &v^[1_u64..3_u64]);"),
+            true,
+        ),
+        (
+            "a slot emptied",
+            guarded("  set v^[2_u64] = Slot::Empty();\n  need_full(v: &v^[1_u64..3_u64]);"),
+            true,
+        ),
+        (
+            "an inverse of a slice from its start",
+            inverse(
+                "pure",
+                "  need_inverse(at: at, order: &order^[1_u64..3_u64], first: 1_u64);",
+            ),
+            true,
+        ),
+        (
+            "an inverse of a slice from 0",
+            inverse(
+                "pure",
+                "  need_inverse(at: at, order: &order^[1_u64..3_u64], first: 0_u64);",
+            ),
+            false,
+        ),
+        (
+            "an inverse after a write of the outer store",
+            inverse(
+                "writes(at)",
+                "  set at^[0_u64] = 9_u64;\n  need_inverse(at: at, order: &order^[1_u64..3_u64], first: 1_u64);",
+            ),
+            false,
+        ),
     ]);
 }
 
@@ -657,7 +1152,14 @@ fn need_full(v: &[Slot]) -> result: unit pure contract {{
 #[test]
 fn an_unchanged_claim_holds_of_the_elements_no_write_reaches() {
     let own = |guard: &str, body: &str| {
-        probe("v: &[Cell], i: u64", "writes(v)", &format!("  requires i < v^.len;\n  ensures forall kept(k in 0_u64..v^.len){guard}: v^[k] unchanged;"), body)
+        probe(
+            "v: &[Cell], i: u64",
+            "writes(v)",
+            &format!(
+                "  requires i < v^.len;\n  ensures forall kept(k in 0_u64..v^.len){guard}: v^[k] unchanged;"
+            ),
+            body,
+        )
     };
     let write = "  set v^[i] = Cell(first: 1_u64, second: 9_u64);";
     let called = |kept: &str, ensures: &str, body: &str| {
@@ -671,30 +1173,118 @@ fn an_unchanged_claim_holds_of_the_elements_no_write_reaches() {
 }}
 
 {}",
-            probe("v: &[Cell]", "writes(v)", &format!("  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..v^.len): v^[k].first < 4_u64;{ensures}"), body)
+            probe(
+                "v: &[Cell]",
+                "writes(v)",
+                &format!(
+                    "  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..v^.len): v^[k].first < 4_u64;{ensures}"
+                ),
+                body
+            )
         )
     };
-    let but = |index: &str| format!("\n  ensures forall kept(k in 0_u64..v^.len) when k != {index}: v^[k] unchanged;");
+    let but = |index: &str| {
+        format!("\n  ensures forall kept(k in 0_u64..v^.len) when k != {index}: v^[k] unchanged;")
+    };
     let through = "  put(part: &v^[1_u64..3_u64], i: 0_u64);";
     let part = "  let part = &v^[1_u64..3_u64];\n  put(part: part, i: 0_u64);";
-    let window = |body: &str| probe("s: &Slots<u64, 8>", "writes(s)", "  requires s^.len == 3_u64;\n  ensures forall kept(k in 0_u64..s^.len): s^[k] unchanged;", body);
+    let window = |body: &str| {
+        probe(
+            "s: &Slots<u64, 8>",
+            "writes(s)",
+            "  requires s^.len == 3_u64;\n  ensures forall kept(k in 0_u64..s^.len): s^[k] unchanged;",
+            body,
+        )
+    };
     assert_verdicts(&[
-        ("every element but the written one", own(" when k != i", write), true),
+        (
+            "every element but the written one",
+            own(" when k != i", write),
+            true,
+        ),
         ("every element", own("", write), false),
-        ("every element but the one whose field is written", own(" when k != i", "  set v^[i].second = 9_u64;"), true),
-        ("every element, the field of one written", own("", "  set v^[i].second = 9_u64;"), false),
-        ("the written element alone, one field of it", own(" when k == i", "  set v^[i].second = 9_u64;"), false),
-        ("every element past the written one", own(" when i < k", write), true),
-        ("every element from the written one on", own(" when i <= k", write), false),
-        ("the slice's written element is the base's second", called("part^[k] unchanged", &but("1_u64"), through), true),
-        ("the slice's written element is not the base's first", called("part^[k] unchanged", &but("0_u64"), through), false),
-        ("the callee's other element", called("part^[k].first unchanged", "", &format!("{part}\n  need_first(v: &part^[1_u64..2_u64]);")), true),
-        ("the callee's written element", called("part^[k].first unchanged", "", &format!("{part}\n  need_first(v: &part^[0_u64..1_u64]);")), false),
-        ("a slice past the callee's", called("part^[k].first unchanged", "", &format!("{through}\n  need_first(v: &v^[3_u64..4_u64]);")), true),
+        (
+            "every element but the one whose field is written",
+            own(" when k != i", "  set v^[i].second = 9_u64;"),
+            true,
+        ),
+        (
+            "every element, the field of one written",
+            own("", "  set v^[i].second = 9_u64;"),
+            false,
+        ),
+        (
+            "the written element alone, one field of it",
+            own(" when k == i", "  set v^[i].second = 9_u64;"),
+            false,
+        ),
+        (
+            "every element past the written one",
+            own(" when i < k", write),
+            true,
+        ),
+        (
+            "every element from the written one on",
+            own(" when i <= k", write),
+            false,
+        ),
+        (
+            "the slice's written element is the base's second",
+            called("part^[k] unchanged", &but("1_u64"), through),
+            true,
+        ),
+        (
+            "the slice's written element is not the base's first",
+            called("part^[k] unchanged", &but("0_u64"), through),
+            false,
+        ),
+        (
+            "the callee's other element",
+            called(
+                "part^[k].first unchanged",
+                "",
+                &format!("{part}\n  need_first(v: &part^[1_u64..2_u64]);"),
+            ),
+            true,
+        ),
+        (
+            "the callee's written element",
+            called(
+                "part^[k].first unchanged",
+                "",
+                &format!("{part}\n  need_first(v: &part^[0_u64..1_u64]);"),
+            ),
+            false,
+        ),
+        (
+            "a slice past the callee's",
+            called(
+                "part^[k].first unchanged",
+                "",
+                &format!("{through}\n  need_first(v: &v^[3_u64..4_u64]);"),
+            ),
+            true,
+        ),
         // Elements of two slices are told apart by the slices alone [OWN-7].
-        ("a slice that overlaps the callee's", called("part^[k].first unchanged", "", &format!("{through}\n  need_first(v: &v^[2_u64..4_u64]);")), false),
-        ("a window that lost its last element", window("  let gone = take_back(window: s);"), true),
-        ("a window whose last element was replaced", window("  let gone = take_back(window: s);\n  place_back(window: s, value: 9_u64);"), false),
+        (
+            "a slice that overlaps the callee's",
+            called(
+                "part^[k].first unchanged",
+                "",
+                &format!("{through}\n  need_first(v: &v^[2_u64..4_u64]);"),
+            ),
+            false,
+        ),
+        (
+            "a window that lost its last element",
+            window("  let gone = take_back(window: s);"),
+            true,
+        ),
+        (
+            "a window whose last element was replaced",
+            window("  let gone = take_back(window: s);\n  place_back(window: s, value: 9_u64);"),
+            false,
+        ),
     ]);
 }
 
@@ -727,12 +1317,18 @@ fn a_loop_s_range_invariant_reaches_its_exits_and_its_calls() {
             "v: &[u64]",
             "writes(v)",
             "  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..v^.len): v^[k] < 4_u64;",
-            &format!("  for (\n    i in 0_u64..3_u64,\n    invariant forall rest(q in i..4_u64): v^[q] < 4_u64\n  ) {{\n    need(v: &v^[i..4_u64]);\n    let next = i + 1_u64;\n    set v^[{at}] = 9_u64;\n  }}\n  need(v: &v^[3_u64..4_u64]);"),
+            &format!(
+                "  for (\n    i in 0_u64..3_u64,\n    invariant forall rest(q in i..4_u64): v^[q] < 4_u64\n  ) {{\n    need(v: &v^[i..4_u64]);\n    let next = i + 1_u64;\n    set v^[{at}] = 9_u64;\n  }}\n  need(v: &v^[3_u64..4_u64]);"
+            ),
         )
     };
     assert_verdicts(&[
         ("the first zero's index", search("i", "0_u64"), true),
-        ("the first zero's index and one", search("i + 1_u64", "0_u64"), false),
+        (
+            "the first zero's index and one",
+            search("i + 1_u64", "0_u64"),
+            false,
+        ),
         ("the first one's index", search("i", "1_u64"), false),
         ("each element spoiled after its last use", front("i"), true),
         ("each element spoiled before its use", front("next"), false),
@@ -788,21 +1384,66 @@ fn probe<T: copy>(v: &[T], value: T, other: T) -> result: unit {row} contract {{
 }}
 
 {}",
-            probe(&format!("v: &[{element}], limit: {element}"), "pure", head, &format!("  need_below::<{element}>(v: v, limit: {limit});"))
+            probe(
+                &format!("v: &[{element}], limit: {element}"),
+                "pure",
+                head,
+                &format!("  need_below::<{element}>(v: v, limit: {limit});")
+            )
         )
     };
     let below = "  requires forall low(k in 0_u64..v^.len): v^[k] < 4_u64;";
     let call = "  need_same::<T>(v: v, value: value);";
     assert_verdicts(&[
-        ("a symbolic requirement passed on", same("0_u64", "pure", call), true),
-        ("a symbolic requirement, the first element not covered", same("1_u64", "pure", call), false),
-        ("a symbolic requirement of the slice covered", same("1_u64", "pure", "  need_same::<T>(v: &v^[1_u64..4_u64], value: value);"), true),
-        ("a symbolic requirement after a write", same("0_u64", "writes(v)", &format!("  set v^[2_u64] = other;\n{call}")), false),
+        (
+            "a symbolic requirement passed on",
+            same("0_u64", "pure", call),
+            true,
+        ),
+        (
+            "a symbolic requirement, the first element not covered",
+            same("1_u64", "pure", call),
+            false,
+        ),
+        (
+            "a symbolic requirement of the slice covered",
+            same(
+                "1_u64",
+                "pure",
+                "  need_same::<T>(v: &v^[1_u64..4_u64], value: value);",
+            ),
+            true,
+        ),
+        (
+            "a symbolic requirement after a write",
+            same(
+                "0_u64",
+                "writes(v)",
+                &format!("  set v^[2_u64] = other;\n{call}"),
+            ),
+            false,
+        ),
         ("a symbolic invariant", filled("value"), true),
-        ("a symbolic invariant of another value", filled("other"), false),
-        ("an order at an integer, derived", ordered("u64", below, "5_u64"), true),
-        ("an order at an integer, not derived", ordered("u64", below, "3_u64"), false),
-        ("an order at a struct states nothing", ordered("Cell", "", "limit"), true),
+        (
+            "a symbolic invariant of another value",
+            filled("other"),
+            false,
+        ),
+        (
+            "an order at an integer, derived",
+            ordered("u64", below, "5_u64"),
+            true,
+        ),
+        (
+            "an order at an integer, not derived",
+            ordered("u64", below, "3_u64"),
+            false,
+        ),
+        (
+            "an order at a struct states nothing",
+            ordered("Cell", "", "limit"),
+            true,
+        ),
     ]);
 }
 
@@ -815,22 +1456,75 @@ fn a_range_requirement_reads_joined_slices_and_changed_ends() {
         probe(
             "v: &[u64], given: Bool",
             row,
-            &format!("  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..{low}): v^[k] < 4_u64;"),
-            &format!("  let part = &v^[0_u64..2_u64];\n  if given {{\n    set part = &v^[2_u64..4_u64];\n  }}\n{body}"),
+            &format!(
+                "  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..{low}): v^[k] < 4_u64;"
+            ),
+            &format!(
+                "  let part = &v^[0_u64..2_u64];\n  if given {{\n    set part = &v^[2_u64..4_u64];\n  }}\n{body}"
+            ),
         )
     };
-    let ended = |row: &str, body: &str| probe("v: &[u64], n: u64", row, "  requires n <= v^.len;\n  requires forall low(k in 0_u64..n): v^[k] < 4_u64;", body);
-    let excluded = |most: &str| probe("x: u64", "pure", &format!("  requires 4_u64 <= x;\n  requires x <= {most};"), "  match x {\n    4_u64 => {\n    }\n    5_u64 => {\n    }\n    else => {\n      at_least(n: 0_u64, least: 1_u64);\n    }\n  }");
+    let ended = |row: &str, body: &str| {
+        probe(
+            "v: &[u64], n: u64",
+            row,
+            "  requires n <= v^.len;\n  requires forall low(k in 0_u64..n): v^[k] < 4_u64;",
+            body,
+        )
+    };
+    let excluded = |most: &str| {
+        probe(
+            "x: u64",
+            "pure",
+            &format!("  requires 4_u64 <= x;\n  requires x <= {most};"),
+            "  match x {\n    4_u64 => {\n    }\n    5_u64 => {\n    }\n    else => {\n      at_least(n: 0_u64, least: 1_u64);\n    }\n  }",
+        )
+    };
     // A join bounds a measure where an input reads it [STATE-4], and neither
     // does, so the source states the length both slices have.
     let stated = "  invariant two: part^.len == 2_u64;\n  need(v: part);";
     assert_verdicts(&[
-        ("either slice, both small", joined("4_u64", "pure", stated), true),
-        ("either slice, one not known small", joined("2_u64", "pure", stated), false),
-        ("a write through either, the first read", joined("4_u64", "writes(v)", "  set part^[0_u64] = 9_u64;\n  need(v: &v^[0_u64..1_u64]);"), false),
-        ("a write through either, the second read", joined("4_u64", "writes(v)", "  set part^[0_u64] = 9_u64;\n  need(v: &v^[2_u64..3_u64]);"), false),
-        ("the end as passed", ended("pure", "  need(v: &v^[0_u64..n]);"), true),
-        ("the end as changed", ended("reads(v.len)", "  set n = v^.len;\n  need(v: &v^[0_u64..n]);"), false),
+        (
+            "either slice, both small",
+            joined("4_u64", "pure", stated),
+            true,
+        ),
+        (
+            "either slice, one not known small",
+            joined("2_u64", "pure", stated),
+            false,
+        ),
+        (
+            "a write through either, the first read",
+            joined(
+                "4_u64",
+                "writes(v)",
+                "  set part^[0_u64] = 9_u64;\n  need(v: &v^[0_u64..1_u64]);",
+            ),
+            false,
+        ),
+        (
+            "a write through either, the second read",
+            joined(
+                "4_u64",
+                "writes(v)",
+                "  set part^[0_u64] = 9_u64;\n  need(v: &v^[2_u64..3_u64]);",
+            ),
+            false,
+        ),
+        (
+            "the end as passed",
+            ended("pure", "  need(v: &v^[0_u64..n]);"),
+            true,
+        ),
+        (
+            "the end as changed",
+            ended(
+                "reads(v.len)",
+                "  set n = v^.len;\n  need(v: &v^[0_u64..n]);",
+            ),
+            false,
+        ),
         ("no value is left", excluded("5_u64"), true),
         ("one value is left", excluded("6_u64"), false),
     ]);
@@ -846,7 +1540,9 @@ fn a_range_requirement_reads_back_an_array_written_through_a_joined_reference() 
             "a: &Array<u64, 4>, b: &Array<u64, 4>, w: Array<u64, 4>, given: Bool",
             "writes(a), writes(b)",
             &format!("  requires forall low(k in 0_u64..4_u64): w[k] < {limit};"),
-            &format!("  let chosen = &a^;\n  if given {{\n    set chosen = &b^;\n  }}\n  set chosen^ = w;\n{body}"),
+            &format!(
+                "  let chosen = &a^;\n  if given {{\n    set chosen = &b^;\n  }}\n  set chosen^ = w;\n{body}"
+            ),
         );
         format!(
             "fn need_array(v: &Array<u64, 4>) -> result: unit pure contract {{
@@ -860,12 +1556,32 @@ fn a_range_requirement_reads_back_an_array_written_through_a_joined_reference() 
     };
     let slice = "  need(v: &chosen^[1_u64..3_u64]);";
     assert_verdicts(&[
-        ("the array read back, small", written("4_u64", "  need_array(v: chosen);"), true),
-        ("the array read back, one value too large", written("5_u64", "  need_array(v: chosen);"), false),
+        (
+            "the array read back, small",
+            written("4_u64", "  need_array(v: chosen);"),
+            true,
+        ),
+        (
+            "the array read back, one value too large",
+            written("5_u64", "  need_array(v: chosen);"),
+            false,
+        ),
         ("a slice of it, small", written("4_u64", slice), true),
-        ("a slice of it, one value too large", written("5_u64", slice), false),
-        ("a slice after a write beside it", written("4_u64", &format!("  set chosen^[3_u64] = 9_u64;\n{slice}")), true),
-        ("a slice after a write inside it", written("4_u64", &format!("  set chosen^[2_u64] = 9_u64;\n{slice}")), false),
+        (
+            "a slice of it, one value too large",
+            written("5_u64", slice),
+            false,
+        ),
+        (
+            "a slice after a write beside it",
+            written("4_u64", &format!("  set chosen^[3_u64] = 9_u64;\n{slice}")),
+            true,
+        ),
+        (
+            "a slice after a write inside it",
+            written("4_u64", &format!("  set chosen^[2_u64] = 9_u64;\n{slice}")),
+            false,
+        ),
     ]);
 }
 
@@ -877,7 +1593,9 @@ fn a_range_requirement_of_a_slice_keeps_the_elements_a_split_leaves() {
         probe(
             "s: &Slots<u64, 8>, d: &Slots<u64, 8>",
             "writes(s), writes(d)",
-            &format!("  requires s^.len == 3_u64;\n  requires d^.len == 0_u64;\n  requires forall low(k in 0_u64..{known}): s^[k] < 4_u64;"),
+            &format!(
+                "  requires s^.len == 3_u64;\n  requires d^.len == 0_u64;\n  requires forall low(k in 0_u64..{known}): s^[k] < 4_u64;"
+            ),
             "  split_off(source: s, index: 2_u64, destination: d);\n  need(v: &s^[0_u64..2_u64]);",
         )
     };
@@ -896,27 +1614,45 @@ fn a_whole_element_read_past_a_field_s_write_holds_what_was_written() {
         probe(
             "v: &[Cell], i: u64, j: u64",
             "writes(v)",
-            &format!("  requires i < v^.len;\n  requires j < v^.len;\n  requires forall low(k in 0_u64..v^.len): v^[k].first < 4_u64;{more}"),
+            &format!(
+                "  requires i < v^.len;\n  requires j < v^.len;\n  requires forall low(k in 0_u64..v^.len): v^[k].first < 4_u64;{more}"
+            ),
             body,
         )
     };
     let apart = "\n  requires i != j;";
-    let copied = "  set v^[i].first = 9_u64;\n  let c = v^[j];\n  at_least(n: 3_u64, least: c.first);";
+    let copied =
+        "  set v^[i].first = 9_u64;\n  let c = v^[j];\n  at_least(n: 3_u64, least: c.first);";
     let row = |index: &str| {
         probe(
             "m: &[Array<u64, 4>], i: u64, j: u64",
             "writes(m)",
             "  requires i < m^.len;\n  requires j < m^.len;\n  requires forall low(a in 0_u64..m^.len, b in 0_u64..4_u64): m^[a][b] < 4_u64;",
-            &format!("  set m^[i][0_u64] = 9_u64;\n  let r = m^[j];\n  at_least(n: 3_u64, least: r[{index}]);"),
+            &format!(
+                "  set m^[i][0_u64] = 9_u64;\n  let r = m^[j];\n  at_least(n: 3_u64, least: r[{index}]);"
+            ),
         )
     };
-    let moved = |body: &str| probe("v: &[Cell]", "writes(v)", "  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..v^.len): v^[k].first < 4_u64;", body);
-    let back = |slice: &str| moved(&format!("  set v^[0_u64].first = 9_u64;\n  let c = v^[0_u64];\n  set v^[1_u64] = c;\n  need_first(v: {slice});"));
+    let moved = |body: &str| {
+        probe(
+            "v: &[Cell]",
+            "writes(v)",
+            "  requires v^.len == 4_u64;\n  requires forall low(k in 0_u64..v^.len): v^[k].first < 4_u64;",
+            body,
+        )
+    };
+    let back = |slice: &str| {
+        moved(&format!(
+            "  set v^[0_u64].first = 9_u64;\n  let c = v^[0_u64];\n  set v^[1_u64] = c;\n  need_first(v: {slice});"
+        ))
+    };
     let kept = |guard: &str| {
         probe(
             "v: &[Cell], i: u64, j: u64",
             "writes(v)",
-            &format!("  requires i < v^.len;\n  requires j < v^.len;\n  ensures forall kept(k in 0_u64..v^.len) when {guard}: v^[k] unchanged;"),
+            &format!(
+                "  requires i < v^.len;\n  requires j < v^.len;\n  ensures forall kept(k in 0_u64..v^.len) when {guard}: v^[k] unchanged;"
+            ),
             "  set v^[i].first = 9_u64;\n  set v^[j].second = 9_u64;",
         )
     };
@@ -935,19 +1671,65 @@ fn a_whole_element_read_past_a_field_s_write_holds_what_was_written() {
     };
     assert_verdicts(&[
         ("the copy of another element", two(apart, copied), true),
-        ("the copy of an element that may be the written one", two("", copied), false),
-        ("the copy made before the write", two("", "  let c = v^[j];\n  set v^[i].first = 9_u64;\n  at_least(n: 3_u64, least: c.first);"), true),
-        ("the copy's other field", two("", "  set v^[i].second = 9_u64;\n  let c = v^[j];\n  at_least(n: 3_u64, least: c.first);"), true),
+        (
+            "the copy of an element that may be the written one",
+            two("", copied),
+            false,
+        ),
+        (
+            "the copy made before the write",
+            two(
+                "",
+                "  let c = v^[j];\n  set v^[i].first = 9_u64;\n  at_least(n: 3_u64, least: c.first);",
+            ),
+            true,
+        ),
+        (
+            "the copy's other field",
+            two(
+                "",
+                "  set v^[i].second = 9_u64;\n  let c = v^[j];\n  at_least(n: 3_u64, least: c.first);",
+            ),
+            true,
+        ),
         ("a copied row beside the written slot", row("1_u64"), true),
         ("a copied row at the written slot", row("0_u64"), false),
-        ("a written element copied into the slice", back("&v^[1_u64..2_u64]"), false),
-        ("a written element copied before the slice", back("&v^[2_u64..4_u64]"), true),
-        ("the elements beside both written ones", kept("k != i, k != j"), true),
-        ("the elements beside one of two written ones", kept("k != i"), false),
+        (
+            "a written element copied into the slice",
+            back("&v^[1_u64..2_u64]"),
+            false,
+        ),
+        (
+            "a written element copied before the slice",
+            back("&v^[2_u64..4_u64]"),
+            true,
+        ),
+        (
+            "the elements beside both written ones",
+            kept("k != i, k != j"),
+            true,
+        ),
+        (
+            "the elements beside one of two written ones",
+            kept("k != i"),
+            false,
+        ),
         ("elements moved down in a loop", shifted(""), true),
-        ("elements moved down and one spoiled", shifted("    set v^[next].first = 9_u64;\n"), false),
-        ("the field a loop does not write", looped("v^[k].first"), true),
-        ("the elements whose field a loop writes", looped("v^[k]"), false),
+        (
+            "elements moved down and one spoiled",
+            shifted("    set v^[next].first = 9_u64;\n"),
+            false,
+        ),
+        (
+            "the field a loop does not write",
+            looped("v^[k].first"),
+            true,
+        ),
+        (
+            "the elements whose field a loop writes",
+            looped("v^[k]"),
+            false,
+        ),
     ]);
 }
 
@@ -969,7 +1751,9 @@ fn a_range_requirement_of_a_slice_follows_the_elements_a_row_moves() {
                 "rows: &[Slots<u8, 8>]",
                 "writes(rows)",
                 "  requires rows^.len == 4_u64;\n  requires forall one(k in 0_u64..3_u64): rows^[k].len == 1_u64;",
-                &format!("  swap(first: &rows^[0_u64], second: &rows^[3_u64]);\n  need_long(rows: &rows^[{slice}]);")
+                &format!(
+                    "  swap(first: &rows^[0_u64], second: &rows^[3_u64]);\n  need_long(rows: &rows^[{slice}]);"
+                )
             )
         )
     };
@@ -977,35 +1761,85 @@ fn a_range_requirement_of_a_slice_follows_the_elements_a_row_moves() {
         probe(
             "s: &Slots<u64, 8>, i: u64",
             "writes(s)",
-            &format!("  requires s^.len == 3_u64;\n  requires i <= 3_u64;\n  requires forall low(k in 0_u64..3_u64){known}: s^[k] < 4_u64;"),
+            &format!(
+                "  requires s^.len == 3_u64;\n  requires i <= 3_u64;\n  requires forall low(k in 0_u64..3_u64){known}: s^[k] < 4_u64;"
+            ),
             body,
         )
     };
-    let insert = |at: &str, value: &str, slice: &str| window("", &format!("  insert_at(window: s, index: {at}, value: {value});\n  need(v: &s^[{slice}]);"));
-    let remove = |unknown: &str| window(&format!(" when k != {unknown}"), "  let gone = remove_at(window: s, index: 1_u64);\n  need(v: &s^[0_u64..2_u64]);");
+    let insert = |at: &str, value: &str, slice: &str| {
+        window(
+            "",
+            &format!(
+                "  insert_at(window: s, index: {at}, value: {value});\n  need(v: &s^[{slice}]);"
+            ),
+        )
+    };
+    let remove = |unknown: &str| {
+        window(
+            &format!(" when k != {unknown}"),
+            "  let gone = remove_at(window: s, index: 1_u64);\n  need(v: &s^[0_u64..2_u64]);",
+        )
+    };
     // The prelude's `append` bounds the length from below, so a slice past
     // the destination's own elements stands under a test of it.
     let append = |known: &str, slice: &str, most: &str| {
         probe(
             "d: &Slots<u64, 8>, s: &Slots<u64, 8>",
             "writes(d), writes(s)",
-            &format!("  requires d^.len == 3_u64;\n  requires s^.len <= 2_u64;\n  requires forall low(k in 0_u64..{known}): d^[k] < 4_u64;"),
-            &format!("  append(destination: d, source: s);\n  let n = d^.len;\n  if {most} <= n {{\n    need(v: &d^[{slice}]);\n  }}"),
+            &format!(
+                "  requires d^.len == 3_u64;\n  requires s^.len <= 2_u64;\n  requires forall low(k in 0_u64..{known}): d^[k] < 4_u64;"
+            ),
+            &format!(
+                "  append(destination: d, source: s);\n  let n = d^.len;\n  if {most} <= n {{\n    need(v: &d^[{slice}]);\n  }}"
+            ),
         )
     };
     assert_verdicts(&[
         ("the long end swapped in", swapped("1_u64..4_u64"), true),
         ("the unknown end swapped in", swapped("0_u64..2_u64"), false),
-        ("before the inserted element", insert("1_u64", "9_u64", "0_u64..1_u64"), true),
-        ("at the inserted element", insert("1_u64", "9_u64", "1_u64..3_u64"), false),
-        ("past the inserted element", insert("1_u64", "9_u64", "2_u64..4_u64"), true),
-        ("a small element inserted anywhere", insert("i", "1_u64", "0_u64..4_u64"), true),
-        ("a large element inserted anywhere", insert("i", "9_u64", "0_u64..4_u64"), false),
+        (
+            "before the inserted element",
+            insert("1_u64", "9_u64", "0_u64..1_u64"),
+            true,
+        ),
+        (
+            "at the inserted element",
+            insert("1_u64", "9_u64", "1_u64..3_u64"),
+            false,
+        ),
+        (
+            "past the inserted element",
+            insert("1_u64", "9_u64", "2_u64..4_u64"),
+            true,
+        ),
+        (
+            "a small element inserted anywhere",
+            insert("i", "1_u64", "0_u64..4_u64"),
+            true,
+        ),
+        (
+            "a large element inserted anywhere",
+            insert("i", "9_u64", "0_u64..4_u64"),
+            false,
+        ),
         ("the unknown element removed", remove("1_u64"), true),
         ("an unknown element moved down", remove("2_u64"), false),
-        ("the destination's own elements", append("3_u64", "0_u64..3_u64", "4_u64"), true),
-        ("the destination's own elements, one unknown", append("2_u64", "0_u64..3_u64", "4_u64"), false),
-        ("an element appended", append("3_u64", "2_u64..4_u64", "4_u64"), false),
+        (
+            "the destination's own elements",
+            append("3_u64", "0_u64..3_u64", "4_u64"),
+            true,
+        ),
+        (
+            "the destination's own elements, one unknown",
+            append("2_u64", "0_u64..3_u64", "4_u64"),
+            false,
+        ),
+        (
+            "an element appended",
+            append("3_u64", "2_u64..4_u64", "4_u64"),
+            false,
+        ),
     ]);
 }
 
@@ -1046,16 +1880,43 @@ fn a_routed_range_postcondition_is_owed_and_taken_on_its_route() {
 {}
 {}",
             find("find", "0_u64"),
-            probe("v: &[u64]", row, "  requires 1_u64 <= v^.len;", &format!("  match find(v: v) {{\n    None() => {{\n{none}    }}\n    Some(value: at) => {{\n{some}    }}\n  }}"))
+            probe(
+                "v: &[u64]",
+                row,
+                "  requires 1_u64 <= v^.len;",
+                &format!(
+                    "  match find(v: v) {{\n    None() => {{\n{none}    }}\n    Some(value: at) => {{\n{some}    }}\n  }}"
+                )
+            )
         )
     };
     let use_it = "      need_nonzero(v: &v^[0_u64..at]);\n";
     assert_verdicts(&[
-        ("the first zero's index in Some", find("probe", "0_u64"), true),
-        ("one past the first zero in Some", find("probe", "1_u64"), false),
+        (
+            "the first zero's index in Some",
+            find("probe", "0_u64"),
+            true,
+        ),
+        (
+            "one past the first zero in Some",
+            find("probe", "1_u64"),
+            false,
+        ),
         ("the fact in its arm", taken("reads(v)", "", use_it), true),
-        ("no fact in the other arm", taken("reads(v)", "      need_nonzero(v: v);\n", ""), false),
-        ("the fact after a write", taken("writes(v)", "", &format!("      set v^[0_u64] = 0_u64;\n{use_it}")), false),
+        (
+            "no fact in the other arm",
+            taken("reads(v)", "      need_nonzero(v: v);\n", ""),
+            false,
+        ),
+        (
+            "the fact after a write",
+            taken(
+                "writes(v)",
+                "",
+                &format!("      set v^[0_u64] = 0_u64;\n{use_it}"),
+            ),
+            false,
+        ),
     ]);
 }
 

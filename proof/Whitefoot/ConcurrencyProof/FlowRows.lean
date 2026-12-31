@@ -1,8 +1,9 @@
 module
 
 public import Whitefoot.ReferenceFlow
-public import Whitefoot.ConcurrencyProof.OwedRows
-public import Whitefoot.ConcurrencyProof.StandingFrames
+public import Whitefoot.ConcurrencyProof.CalleeEntries
+public import Whitefoot.SourceStarts
+public import Whitefoot.ConcurrencyProof.StepConditions
 
 /-!
 # A source's rows go on along the edges of its references' ways
@@ -545,7 +546,7 @@ local macro "flow_edges" : tactic => `(tactic| first
 
 set_option maxHeartbeats 8000000 in
 /-- The row of a statement at a phase that is no join and no completion. -/
-theorem stmtRow_flows (texts : ReaderTexts prm src) (C : Stands c src pt pi t)
+theorem stmtRow_flows (texts : OwedRows.TargetEntries prm src) (C : Stands c src pt pi t)
     (joins : ¬ (pt.phase = 5 ∨ pt.phase = 6)) (ends : ¬ (pt.phase = 7 ∨ pt.phase = 8))
     (leaving : leavePhase 0 ≤ pt.phase → k = pt.phase)
     (node : ¬ leavePhase 0 ≤ pt.phase → k = 3 ∨ k = 4 ∨ k = 0 ∧ pt.phase = 0) :
@@ -686,16 +687,16 @@ theorem stmtRow_flows (texts : ReaderTexts prm src) (C : Stands c src pt pi t)
          | exact map_next eq fun _ h => resumed (by flow_onward) (plain_ (by assumption) (by decide)) h)
     | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
        refine of_targetRow (by first
-         | exact OwedRows.instance_supplies texts (by assumption)
-         | exact OwedRows.bound_supplies texts (by assumption)) fun _ eq => ?_
+         | exact OwedRows.TargetEntries.instance_supplies texts (by assumption)
+         | exact OwedRows.TargetEntries.bound_supplies texts (by assumption)) fun _ eq => ?_
        first
          | exact some_next eq (own (by decide))
          | exact map_next eq fun _ h => resumed (by flow_onward) (plain_ (by assumption) (by decide)) h)
     | (with_reducible show RowFinishes _ (targetUpdateRow _ _ _ _ _ _ _ _)
-       exact of_targetUpdateRow (OwedRows.update_supplies texts (by assumption)) fun _ eq =>
+       exact of_targetUpdateRow (OwedRows.TargetEntries.update_supplies texts (by assumption)) fun _ eq =>
          map_next eq fun _ h => resumed (by flow_onward) (plain_ (by assumption) (by decide)) h)
     | (with_reducible show RowFinishes _ (startTargetRow _ _ _ _ _ _ _ _ _ _)
-       refine of_startTargetRow (OwedRows.instance_supplies texts (by assumption)) fun _ eq => ?_
+       refine of_startTargetRow (OwedRows.TargetEntries.instance_supplies texts (by assumption)) fun _ eq => ?_
        first
          | exact map_next eq fun _ h => goes (by flow_onward) (plain_ (by assumption) (by decide)) h
          | exact map_next eq fun _ h => resumed (by flow_onward) (plain_ (by assumption) (by decide)) h)
@@ -741,7 +742,7 @@ theorem of_holdRow {m : PartMove} {second : Nat} (h : c.LeadsFrom n { pt with ph
       simp only [holdAll]
       exact RowFinishes.of_withAtom fun v => .write _ v _ ih
 
-theorem of_listRow (texts : ReaderTexts prm src) {es : List Tree} {i : Nat} {second : Bool}
+theorem of_listRow (texts : OwedRows.TargetEntries prm src) {es : List Tree} {i : Nat} {second : Bool}
     (h : ∀ ph, ph = 17 ∨ 20 ≤ ph → c.LeadsFrom n { pt with phase := ph }) :
     RowFinishes (Flows c src n) (listRow (fun q _ => q) prm src pt act pi es i second) := by
   have after : c.LeadsFrom n { pt with phase := afterListed es.length i } :=
@@ -752,7 +753,7 @@ theorem of_listRow (texts : ReaderTexts prm src) {es : List Tree} {i : Nat} {sec
     | (with_reducible show RowFinishes _ (callRow _ _ _ _ _ _ _ _ _ _)
        exact of_callRow (OwedRows.callOf_fn (by assumption)) fun _ eq => some_next eq after)
     | (with_reducible show RowFinishes _ (targetRow _ _ _ _ _ _ _ _ _ _)
-       exact of_targetRow (OwedRows.instance_supplies texts (by assumption)) fun _ eq => some_next eq after)
+       exact of_targetRow (OwedRows.TargetEntries.instance_supplies texts (by assumption)) fun _ eq => some_next eq after)
     | exact of_holdRow (h _ (.inr (by omega)))
     | exact of_apply after
     | exact .write _ _ _ (.finish _ after)
@@ -779,7 +780,7 @@ theorem listStage_every {caller : String} {ph ph' : Nat} {r : List Tree × Nat �
 /-- The row of a source at a point goes on in its activation only where an edge
 leads from the point's node, and begins another only at a function's first
 point. -/
-theorem sourceRow_flows (texts : ReaderTexts prm c.src) (stages : listStage? prm = listStage? c.prm) (fn : c.src.fn? pt.fn = some c.f) :
+theorem sourceRow_flows_of_entries (texts : OwedRows.TargetEntries prm c.src) (stages : listStage? prm = listStage? c.prm) (fn : c.src.fn? pt.fn = some c.f) :
     RowFinishes (Flows c c.src (c.node pt.pos pt.phase)) (sourceRowWith (fun q _ => q) prm c.src posInfo pt act) := by
   cases plain : pt.caller with
   | some w =>
@@ -917,6 +918,10 @@ theorem sourceRow_flows (texts : ReaderTexts prm c.src) (stages : listStage? prm
           · exact .inl (ite_eq_right after)) rfl carried prod
       simp only [sourceRowWith, plain, fn, hi, stage, moves, ite_eq_right zero]
       simpa only [plain] using second
+
+theorem sourceRow_flows (texts : ReaderTexts prm c.src) (stages : listStage? prm = listStage? c.prm) (fn : c.src.fn? pt.fn = some c.f) :
+    RowFinishes (Flows c c.src (c.node pt.pos pt.phase)) (sourceRowWith (fun q _ => q) prm c.src posInfo pt act) :=
+  sourceRow_flows_of_entries ⟨texts.supplied⟩ stages fn
 
 end FlowRows
 

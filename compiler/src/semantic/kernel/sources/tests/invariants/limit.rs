@@ -17,7 +17,11 @@ use crate::semantic::model::{CheckedNominalKind, CheckedType};
 pub(super) fn fork(name: &str, base: &str, levels: usize) -> String {
     (1..=levels)
         .map(|level| {
-            let part = if level == 1 { base.to_owned() } else { format!("{name}{}", level - 1) };
+            let part = if level == 1 {
+                base.to_owned()
+            } else {
+                format!("{name}{}", level - 1)
+            };
             format!("struct {name}{level} {{\n  left: {part};\n  right: {part};\n}}\n\n")
         })
         .collect()
@@ -25,8 +29,12 @@ pub(super) fn fork(name: &str, base: &str, levels: usize) -> String {
 
 /// The form of a function over `items` that takes a reference to a `ty`.
 fn form_of(items: &str, ty: &str) -> KeptForm {
-    let items = format!("{LEAVES}{items}fn hold(value: &{ty}) -> r: unit pure {{\n  return unit;\n}}\n");
-    forms_of(&items, &["hold"]).into_iter().next().expect("hold's form")
+    let items =
+        format!("{LEAVES}{items}fn hold(value: &{ty}) -> r: unit pure {{\n  return unit;\n}}\n");
+    forms_of(&items, &["hold"])
+        .into_iter()
+        .next()
+        .expect("hold's form")
 }
 
 fn set_of(form: &KeptForm, ty: CheckedType) -> Arc<CarriedSet> {
@@ -58,12 +66,18 @@ fn a_fork_is_within_the_limit_at_eight_levels_and_over_it_at_nine() {
     let form = form_of(&fork("Fork", "Leaf", 9), "Fork9");
     let eight = carried(nominal(&form, "Fork8"), form.types(), &form.contracts);
     assert_eq!(eight.len(), 256, "2^8 paths, each once");
-    let distinct = eight.iter().map(|item| item.path.clone()).collect::<std::collections::HashSet<_>>();
+    let distinct = eight
+        .iter()
+        .map(|item| item.path.clone())
+        .collect::<std::collections::HashSet<_>>();
     assert_eq!(distinct.len(), 256, "no path twice");
     let set = set_of(&form, nominal(&form, "Fork9"));
     let excess = excess(&set);
     assert_eq!((excess.ways, excess.allowance()), (18, 288));
-    assert_eq!(named(&form, excess), ("Leaf".to_owned(), vec![Step::Field(0); 9]));
+    assert_eq!(
+        named(&form, excess),
+        ("Leaf".to_owned(), vec![Step::Field(0); 9])
+    );
 }
 
 /// [INV-2] forty levels hold 2^40 paths, which no listing finishes: the type
@@ -81,11 +95,21 @@ fn a_type_with_more_paths_than_can_be_listed_is_refused() {
 /// so however wide it is it stays within the limit.
 #[test]
 fn a_wide_struct_is_within_the_limit() {
-    let fields = (0..300).map(|field| format!("  leaf{field}: Leaf;\n")).collect::<String>();
+    let fields = (0..300)
+        .map(|field| format!("  leaf{field}: Leaf;\n"))
+        .collect::<String>();
     let form = form_of(&format!("struct Wide {{\n{fields}}}\n\n"), "Wide");
     let found = carried(nominal(&form, "Wide"), form.types(), &form.contracts);
-    let paths = found.iter().map(|item| item.path.clone()).collect::<Vec<_>>();
-    assert_eq!(paths, (0..300).map(|field| vec![Step::Field(field)]).collect::<Vec<_>>());
+    let paths = found
+        .iter()
+        .map(|item| item.path.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        paths,
+        (0..300)
+            .map(|field| vec![Step::Field(field)])
+            .collect::<Vec<_>>()
+    );
 }
 
 /// [INV-2] a refusal names the first item, in the carried set's order, of an
@@ -108,8 +132,15 @@ fn a_refusal_names_the_first_item_over_its_allowance() {
     for (ty, declaring) in [("Both", "Cap"), ("Swapped", "Leaf")] {
         let set = set_of(&form, nominal(&form, ty));
         let excess = excess(&set);
-        assert_eq!(named(&form, excess), (declaring.to_owned(), below(1)), "{ty}");
-        assert_eq!(excess.item.ordinal, 0, "{ty}: the first invariant its type declares");
+        assert_eq!(
+            named(&form, excess),
+            (declaring.to_owned(), below(1)),
+            "{ty}"
+        );
+        assert_eq!(
+            excess.item.ordinal, 0,
+            "{ty}: the first invariant its type declares"
+        );
     }
 }
 
@@ -121,10 +152,18 @@ fn a_segments_element_is_carried_through_two_subscripts() {
     let items = "struct Strip {\n  cells: Array<u64, 4>;\n  invariant(run): forall low(k in 0_u64..run^.cells.len): run^.cells[k] <= 9_u64;\n}\n\nstruct Rows {\n  leaves: Box<Segments<Leaf>>;\n  strips: Box<Segments<Strip>>;\n}\n\n";
     let form = form_of(items, "Rows");
     let found = carried(nominal(&form, "Rows"), form.types(), &form.contracts);
-    let paths = found.iter().map(|item| item.path.clone()).collect::<Vec<_>>();
+    let paths = found
+        .iter()
+        .map(|item| item.path.clone())
+        .collect::<Vec<_>>();
     assert_eq!(
         paths,
-        vec![vec![Step::Field(0), Step::Field(0), subscript(0), subscript(1)]],
+        vec![vec![
+            Step::Field(0),
+            Step::Field(0),
+            subscript(0),
+            subscript(1)
+        ]],
         "Leaf's invariant through the box, a segment and its element, and Strip's nowhere"
     );
 }
@@ -135,20 +174,35 @@ fn a_segments_element_is_carried_through_two_subscripts() {
 #[test]
 fn a_run_is_a_type_of_one_subscript() {
     let form = form_of(&fork("Fork", "Leaf", 9), "Fork9");
-    let set = |ty| form.contracts.carried(Owner::Run(nominal(&form, ty)), form.types());
+    let set = |ty| {
+        form.contracts
+            .carried(Owner::Run(nominal(&form, ty)), form.types())
+    };
     let CarriedSet::Within(two) = &*set("Fork1") else {
         panic!("two paths are within the limit");
     };
     let paths = two.iter().map(|item| item.path.clone()).collect::<Vec<_>>();
-    assert_eq!(paths, vec![vec![subscript(0), Step::Field(0)], vec![subscript(0), Step::Field(1)]]);
+    assert_eq!(
+        paths,
+        vec![
+            vec![subscript(0), Step::Field(0)],
+            vec![subscript(0), Step::Field(1)]
+        ]
+    );
     let nine = set("Fork9");
     assert_eq!((excess(&nine).ways, excess(&nine).allowance()), (19, 304));
 
-    let form = form_of("struct Rows {\n  leaves: Box<Segments<Leaf>>;\n}\n\n", "Rows");
+    let form = form_of(
+        "struct Rows {\n  leaves: Box<Segments<Leaf>>;\n}\n\n",
+        "Rows",
+    );
     let rows = nominal(&form, "Rows");
     assert_eq!(carried(rows, form.types(), &form.contracts).len(), 1);
     let set = form.contracts.carried(Owner::Run(rows), form.types());
-    assert!(matches!(&*set, CarriedSet::Within(none) if none.is_empty()), "{set:?}");
+    assert!(
+        matches!(&*set, CarriedSet::Within(none) if none.is_empty()),
+        "{set:?}"
+    );
 }
 
 /// [INV-2] a path meets no type twice: from a storage type whose element
@@ -174,14 +228,23 @@ fn a_path_ends_before_a_type_it_has_met() {
             .map(|item| item.path)
             .collect::<Vec<_>>()
     };
-    assert_eq!(paths(content.read()), vec![vec![subscript(0)]], "the slots' own elements and no further");
+    assert_eq!(
+        paths(content.read()),
+        vec![vec![subscript(0)]],
+        "the slots' own elements and no further"
+    );
     let ping = paths(nominal(&form, "Ping"));
     assert_eq!(ping.len(), 2, "Ping's leaf and its Pong's: {ping:?}");
     assert_eq!(ping[0], vec![Step::Field(1)]);
     assert!(
         matches!(
             ping[1].as_slice(),
-            [Step::Field(0), Step::Payload { field: 0, .. }, Step::Field(0), Step::Field(1)]
+            [
+                Step::Field(0),
+                Step::Payload { field: 0, .. },
+                Step::Field(0),
+                Step::Field(1)
+            ]
         ),
         "{ping:?}"
     );

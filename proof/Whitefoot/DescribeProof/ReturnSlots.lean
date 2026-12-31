@@ -46,7 +46,7 @@ private theorem early_result {st : State σ} {v : SValuation} {h : Held}
     slotsAgree σ st v a act (hiddenSlots prm sp source c row pt act) = true := by
   rw [SitePlaces.early_slots (show pt.phase < 4 ∨ 5 ≤ pt.phase ∧ pt.phase ≤ 7 by omega)]
   cases row <;> first | rfl | split
-  all_goals simp [slotsAgree, slot, value, sameHeld_self]
+  all_goals simp [slotsAgree, slotContent, slot, value, sameHeld_self]
 
 theorem return_slots (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
     (wf : st.WellFormed = true) (formed : info.formedIn st = true)
@@ -101,7 +101,7 @@ when the next row takes the whole list. -/
 theorem listed_slots (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
     {before after : List (Act σ)} {a1 a2 b now : ArrivalAt σ} {inputs args out : SValuation → Prop}
     {result : RootEntry σ.toRelSetting} {i : Nat} {names : List String}
-    {old : List (String × String × Option Nat)}
+    {old : List (String × String × Option (Nat × Nat))}
     (wf : st.WellFormed = true) (pre : st.actsFormed before = true)
     (formed : info.formedIn (st.applyAll before) = true)
     (post : (callContinuation σ (st.applyAll before) info).actsFormed after = true)
@@ -151,10 +151,10 @@ theorem listed_slots (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
       rw [held] at one
       have oldValue : contentIn (evalAll σ v st) (st.canon x) = some h := (sameHeld_eq one).symm
       have value := final.holds last (call.holds keep (grown.holds first oldValue))
-      simp only [value, sameHeld_self]
+      simp only [slotContent, value, sameHeld_self]
   · have eq := Option.some.inj (at_.symm.trans name)
     unfold listSlot at written
-    simp only [eq, written, resultValue, sameHeld_self]
+    simp only [slotContent, eq, written, resultValue, sameHeld_self]
 
 /-- The next stage lists one more slot. The final stage (17) lists
 all slots, and an intervening part move does not change the index. -/

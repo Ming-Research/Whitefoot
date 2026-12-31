@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Expressions.Values
 public import Whitefoot.DescribeProof.CallerRecords
 public import Whitefoot.OwnProofs.ExitHistory
 public import Whitefoot.OwnProofs.ExitHoldBase
+public import Whitefoot.DescribeProof.Expressions.Borrows
 
 /-!
 # Applying the common expression proof to a statement (#2182)

@@ -364,7 +364,10 @@ fn coro_end_void_supported(toolchain: &Toolchain, directory: &Path) -> io::Resul
          define void @probe() {\n  \
          call void @llvm.coro.end(ptr null, i1 false, token none)\n  ret void\n}\n",
     )?;
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let accepted = toolchain
         .command()
         .args([
@@ -397,7 +400,10 @@ fn preserve_none_supported(toolchain: &Toolchain, directory: &Path) -> io::Resul
          define preserve_nonecc i64 @p(i64 %a) {\n  \
          %r = musttail call preserve_nonecc i64 @q(i64 %a)\n  ret i64 %r\n}\n",
     )?;
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let accepted = toolchain
         .command()
         .args(["-x", "ir", "-c", "-o"])
@@ -423,7 +429,10 @@ fn no_capture_supported(toolchain: &Toolchain, directory: &Path) -> io::Result<b
         &probe,
         format!("define void @p(ptr {NEW} %v) {{\n  ret void\n}}\n"),
     )?;
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let accepted = toolchain
         .command()
         .args(["-x", "ir", "-c", "-o"])
@@ -438,7 +447,10 @@ fn no_capture_supported(toolchain: &Toolchain, directory: &Path) -> io::Result<b
 /// passing its address to an unknown callee prevents optimization from
 /// deleting or shrinking the allocation. No link or execution is needed.
 #[cfg(target_os = "macos")]
-fn darwin_stack_probe_helper_supported(toolchain: &Toolchain, directory: &Path) -> io::Result<bool> {
+fn darwin_stack_probe_helper_supported(
+    toolchain: &Toolchain,
+    directory: &Path,
+) -> io::Result<bool> {
     let probe = directory.join("darwin_stack_probe.ll");
     fs::write(
         &probe,
@@ -448,7 +460,10 @@ fn darwin_stack_probe_helper_supported(toolchain: &Toolchain, directory: &Path) 
          call void @consume(ptr %frame)\n  ret void\n}\n\n\
          attributes #0 = { \"probe-stack\"=\"__chkstk_darwin\" }\n",
     )?;
-    #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "host toolchain, not a test program"
+    )]
     let accepted = toolchain
         .command()
         .args(["-x", "ir", "-O2", "-c", "-o"])
@@ -479,12 +494,11 @@ fn probe_status(toolchain: &Toolchain, status: std::process::ExitStatus) -> io::
 ///
 /// Returns the failure to resolve the toolchain, write the module or start
 /// clang. A module the verifier refuses is an unsuccessful output.
-#[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
-pub fn verify_llvm(
-    directory: &Path,
-    name: &str,
-    module: &str,
-) -> io::Result<std::process::Output> {
+#[allow(
+    clippy::disallowed_methods,
+    reason = "host toolchain, not a test program"
+)]
+pub fn verify_llvm(directory: &Path, name: &str, module: &str) -> io::Result<std::process::Output> {
     let input = directory.join(format!("{name}.ll"));
     fs::write(&input, module)?;
     resolved_toolchain()
@@ -602,7 +616,10 @@ mod tests {
              ret i64 %result\n}\n",
         )
         .expect("write tail-call verification module");
-        #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
+        #[allow(
+            clippy::disallowed_methods,
+            reason = "host toolchain, not a test program"
+        )]
         let tail = toolchain
             .command()
             .args(["-x", "ir", "-c", "-o"])
@@ -624,7 +641,10 @@ mod tests {
     /// naming it anywhere else would pass through the host's clang instead.
     #[test]
     fn only_resolution_names_the_source_build_clang() {
-        let needles = [["/usr/bin/", "clang"].concat(), ["clang_", "executable"].concat()];
+        let needles = [
+            ["/usr/bin/", "clang"].concat(),
+            ["clang_", "executable"].concat(),
+        ];
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let resolution = root.join("src/toolchain/resolution.rs");
         let mut pending = vec![root.join("src"), root.join("tests")];

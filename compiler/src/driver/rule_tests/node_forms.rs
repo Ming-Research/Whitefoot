@@ -32,7 +32,12 @@ fn program(clauses: &str) -> String {
         "struct Span {\n  low: u64;\n}\n\nfn probe(i: u64, small: u32, p: Span, r: &Span, a: &Array<u64, 16>) -> result: u64 reads(a), writes(r) contract {\n  define d0 = i;\n",
     );
     for at in 1..=10 {
-        writeln!(source, "  define d{at} = d{before} + d{before};", before = at - 1).expect("a string takes text");
+        writeln!(
+            source,
+            "  define d{at} = d{before} + d{before};",
+            before = at - 1
+        )
+        .expect("a string takes text");
     }
     source.push_str("  define lesser = imin(i, i);\n  define wide = cvt::<u32, u64>(small);\n");
     source.push_str(clauses);
@@ -44,7 +49,11 @@ fn program(clauses: &str) -> String {
 /// `p.low`, and a sum with `d<k>`, which adds `2^(k + 1)` nodes, for each
 /// power left.
 fn sum(nodes: usize) -> String {
-    let (mut text, rest) = if nodes % 2 == 1 { ("i".to_owned(), nodes - 1) } else { ("p.low".to_owned(), nodes - 2) };
+    let (mut text, rest) = if nodes % 2 == 1 {
+        ("i".to_owned(), nodes - 1)
+    } else {
+        ("p.low".to_owned(), nodes - 2)
+    };
     for at in (0..=10).rev() {
         if rest & (1 << (at + 1)) != 0 {
             write!(text, " + d{at}").expect("a string takes text");
@@ -60,9 +69,17 @@ fn too_many(clauses: &str) -> bool {
         Ok(()) => false,
         Err(failure) => {
             let text = format!("{failure}\n");
-            let rule = failure.rule_id().unwrap_or_else(|| panic!("{clauses}{text}"));
-            assert!(!rule.starts_with("FORM-") && !rule.starts_with("GRAM-"), "{clauses}{text}");
-            assert!(!text.contains("reason: ") || text.contains("reason: TooManyNodes"), "{clauses}{text}");
+            let rule = failure
+                .rule_id()
+                .unwrap_or_else(|| panic!("{clauses}{text}"));
+            assert!(
+                !rule.starts_with("FORM-") && !rule.starts_with("GRAM-"),
+                "{clauses}{text}"
+            );
+            assert!(
+                !text.contains("reason: ") || text.contains("reason: TooManyNodes"),
+                "{clauses}{text}"
+            );
             text.contains("reason: TooManyNodes")
         }
     }
@@ -85,11 +102,24 @@ fn each_relation_counts_one_node_over_its_operands() {
     // `e<k>` has `2^(k + 1)` nodes.
     let mut even = String::from("  define e0 = p.low;\n");
     for at in 1..=10 {
-        writeln!(even, "  define e{at} = e{before} + d{before};", before = at - 1).expect("a string takes text");
+        writeln!(
+            even,
+            "  define e{at} = e{before} + d{before};",
+            before = at - 1
+        )
+        .expect("a string takes text");
     }
-    let negated = |left: &str, right: &str| format!("{even}  define below = {left} < {right};\n  requires bnot(below);\n");
+    let negated = |left: &str, right: &str| {
+        format!("{even}  define below = {left} < {right};\n  requires bnot(below);\n")
+    };
     assert!(!too_many(&negated("d10", "d10")), "2047 + 2047 + 2 nodes");
     assert!(too_many(&negated("e10", "d10")), "2048 + 2047 + 2 nodes");
-    assert!(!too_many(&format!("{even}  requires e10 +defined d10;\n")), "2048 + 2047 + 1 nodes");
-    assert!(too_many(&format!("{even}  requires e10 +defined e10;\n")), "2048 + 2048 + 1 nodes");
+    assert!(
+        !too_many(&format!("{even}  requires e10 +defined d10;\n")),
+        "2048 + 2047 + 1 nodes"
+    );
+    assert!(
+        too_many(&format!("{even}  requires e10 +defined e10;\n")),
+        "2048 + 2048 + 1 nodes"
+    );
 }

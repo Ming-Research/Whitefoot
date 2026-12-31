@@ -118,7 +118,6 @@ jobs:
             echo "::error::/usr/bin/clang is not LLVM $version, which .github/llvm-major pins"
             exit 1
           fi
-          rustup default stable
           redis-benchmark --version
 
       # A runner service starts without the login shell's PATH, where rustup
@@ -154,8 +153,7 @@ jobs:
             tree="$RUNNER_TEMP/tree-$name"
             git worktree add --detach "$tree" "${pair#*=}"
             echo "revision,$name,$(git -C "$tree" rev-parse HEAD)" | tee -a "$RUNNER_TEMP/compare/revisions.csv"
-            cargo fetch --locked --manifest-path "$tree/compiler/Cargo.toml"
-            make -C "$tree/compiler" build
+            (cd "$tree/compiler" && cargo fetch --locked && make build)
             "$tree/compiler/target/gate/whitefootc" --full-lto \
               --graph "$src/firn/modules.wfg" --entry firn -o "$RUNNER_TEMP/compare/$name"
             images="$images $name=$RUNNER_TEMP/compare/$name"
@@ -244,7 +242,6 @@ jobs:
                        -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang
           test -x /usr/bin/clang
           /usr/bin/clang --version
-          rustup default stable
           cargo --version
 
       - uses: actions/cache/restore@v6
@@ -374,7 +371,6 @@ jobs:
                        -o Dir::Etc::sourceparts=- install -y --no-install-recommends clang
           test -x /usr/bin/clang
           /usr/bin/clang --version
-          rustup default stable
           cargo --version
 
       - uses: actions/cache/restore@v6
@@ -461,7 +457,6 @@ jobs:
         run: |
           test -x /usr/bin/clang
           /usr/bin/clang --version
-          rustup default stable
           cargo --version
 
       - uses: actions/cache/restore@v6
@@ -570,7 +565,6 @@ jobs:
         run: |
           (Get-Command clang.exe).Source
           clang.exe --version
-          rustup default stable
           rustc.exe --version
           cargo.exe --version
 

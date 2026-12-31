@@ -19,8 +19,8 @@ use crate::semantic::kernel::relation::Site;
 use crate::semantic::kernel::sources::payloads::{ENTRY_READS, entry_held};
 use crate::semantic::kernel::state::Trial;
 
-use super::{checked, formed, invariant_point, over_values, values_of};
 use super::invariants::{Walked, walk};
+use super::{checked, formed, invariant_point, over_values, values_of};
 
 const CALLEES: &str = "fn at_most(value: u64, limit: u64) -> result: unit pure contract {\n  requires value <= limit;\n} {\n  return unit;\n}\n\nfn at_least(value: u64, limit: u64) -> result: unit pure contract {\n  requires value >= limit;\n} {\n  return unit;\n}\n\nfn below(value: u64, limit: u64) -> result: unit pure contract {\n  requires value < limit;\n} {\n  return unit;\n}\n\nfn coin(seed: u64) -> result: Bool pure {\n  return True();\n}\n\n";
 
@@ -137,7 +137,10 @@ fn samecond(k: usize) -> (String, usize) {
 }
 
 fn chainsym(k: usize) -> (String, usize) {
-    let mut probe = Probe::new("x0: u64, n: u64", &["x0 <= n".to_owned(), "n <= 1000_u64".to_owned()]);
+    let mut probe = Probe::new(
+        "x0: u64, n: u64",
+        &["x0 <= n".to_owned(), "n <= 1000_u64".to_owned()],
+    );
     probe.line(1, "let x = x0;");
     for i in 1..=k {
         probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
@@ -190,7 +193,10 @@ fn guarded_goals(k: usize) -> (String, usize) {
 
 /// q-chainsym with an inequality over the current value after each step.
 fn steps(k: usize) -> (String, usize) {
-    let mut probe = Probe::new("x0: u64, n: u64", &["x0 <= n".to_owned(), "n <= 1000_u64".to_owned()]);
+    let mut probe = Probe::new(
+        "x0: u64, n: u64",
+        &["x0 <= n".to_owned(), "n <= 1000_u64".to_owned()],
+    );
     probe.line(1, "let x = x0;");
     for i in 1..=k {
         probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
@@ -205,7 +211,10 @@ fn steps(k: usize) -> (String, usize) {
 /// one join's moves keep, without bounding it, is bounded at the joins that
 /// move it after.
 fn carry(k: usize) -> (String, usize) {
-    let mut probe = Probe::new("lo0: u64, hi0: u64", &["lo0 <= hi0".to_owned(), "hi0 <= 1000_u64".to_owned()]);
+    let mut probe = Probe::new(
+        "lo0: u64, hi0: u64",
+        &["lo0 <= hi0".to_owned(), "hi0 <= 1000_u64".to_owned()],
+    );
     probe.line(1, "let lo = lo0;");
     probe.line(1, "let hi = hi0;");
     probe.line(1, "if coin(seed: 0_u64) {");
@@ -225,7 +234,10 @@ fn carry(k: usize) -> (String, usize) {
 /// each take's requirement follows from the joins before it. The form
 /// through a deque's length waits for the call facts of #471.
 fn pop(k: usize) -> (String, usize) {
-    let mut probe = Probe::new("len0: u64", &[format!("len0 >= {k}_u64"), "len0 <= 1000_u64".to_owned()]);
+    let mut probe = Probe::new(
+        "len0: u64",
+        &[format!("len0 >= {k}_u64"), "len0 <= 1000_u64".to_owned()],
+    );
     probe.line(1, "let len = len0;");
     for i in 1..=k {
         probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
@@ -242,7 +254,13 @@ fn pop(k: usize) -> (String, usize) {
 /// two joins. The goal needs both later joins' bounds.
 fn reread(two: bool) -> (String, usize) {
     if two {
-        let mut probe = Probe::new("lo0: u64, hi0: u64", &["lo0 + 3_u64 <= hi0".to_owned(), "hi0 <= 1000_u64".to_owned()]);
+        let mut probe = Probe::new(
+            "lo0: u64, hi0: u64",
+            &[
+                "lo0 + 3_u64 <= hi0".to_owned(),
+                "hi0 <= 1000_u64".to_owned(),
+            ],
+        );
         probe.line(1, "let lo = lo0;");
         probe.line(1, "let hi = hi0;");
         probe.line(1, "if coin(seed: 1_u64) {");
@@ -283,7 +301,11 @@ fn reread(two: bool) -> (String, usize) {
 fn reread_far(keeping: usize) -> (String, usize) {
     let mut probe = Probe::new(
         "x0: u64, w: u64",
-        &["x0 >= 3_u64".to_owned(), "x0 + 3_u64 <= w".to_owned(), "w <= 1000_u64".to_owned()],
+        &[
+            "x0 >= 3_u64".to_owned(),
+            "x0 + 3_u64 <= w".to_owned(),
+            "w <= 1000_u64".to_owned(),
+        ],
     );
     probe.line(1, "let x = x0;");
     for seed in 1..=keeping {
@@ -326,7 +348,10 @@ fn two_moves(probe: &mut Probe, ahead: &[(&str, u64)], moves: &[(&str, u64, &str
 /// The first join records a form for each of them, or the second join has
 /// nothing to bound the later binding with.
 fn two_bindings() -> (String, usize) {
-    let mut probe = Probe::new("x: u64, n: u64", &["x < n".to_owned(), "n <= 1000_u64".to_owned()]);
+    let mut probe = Probe::new(
+        "x: u64, n: u64",
+        &["x < n".to_owned(), "n <= 1000_u64".to_owned()],
+    );
     probe.line(1, "let a = x;");
     probe.line(1, "let b = x;");
     two_moves(&mut probe, &[], &[("a", 1, "< n"), ("b", 2, "< n")]);
@@ -338,7 +363,10 @@ fn two_bindings() -> (String, usize) {
 /// A binding below a limit `n` that a second binding `m` holds and leaves.
 /// The first join records the form that keeps `n` beside the one with `m`.
 fn kept_limit() -> (String, usize) {
-    let mut probe = Probe::new("x: u64, n: u64", &["x < n".to_owned(), "n <= 1000_u64".to_owned()]);
+    let mut probe = Probe::new(
+        "x: u64, n: u64",
+        &["x < n".to_owned(), "n <= 1000_u64".to_owned()],
+    );
     probe.line(1, "let a = x;");
     probe.line(1, "let m = n;");
     two_moves(&mut probe, &[("m", 1)], &[("a", 1, "< n")]);
@@ -350,13 +378,20 @@ fn kept_limit() -> (String, usize) {
 /// kept in it. The form with `b` takes the first binding of `hi`, so the
 /// goal is proved where `f` is declared before `e` and not otherwise.
 fn later_with_later(f_first: bool) -> (String, usize) {
-    let mut probe = Probe::new("lo: u64, hi: u64", &["lo <= hi".to_owned(), "hi <= 1000_u64".to_owned()]);
+    let mut probe = Probe::new(
+        "lo: u64, hi: u64",
+        &["lo <= hi".to_owned(), "hi <= 1000_u64".to_owned()],
+    );
     probe.line(1, "let a = lo;");
     probe.line(1, "let b = lo;");
     for name in if f_first { ["f", "e"] } else { ["e", "f"] } {
         probe.line(1, &format!("let {name} = hi;"));
     }
-    two_moves(&mut probe, &[("e", 1), ("f", 2)], &[("a", 3, "<= e"), ("b", 4, "<= f")]);
+    two_moves(
+        &mut probe,
+        &[("e", 1), ("f", 2)],
+        &[("a", 3, "<= e"), ("b", 4, "<= f")],
+    );
     probe.goal(1, "b <= f");
     probe.finish()
 }
@@ -365,18 +400,26 @@ fn later_with_later(f_first: bool) -> (String, usize) {
 /// only after the joins is passed to a call before either is declared. The
 /// form with `b` takes `e` all the same.
 fn named_before_declared() -> (String, usize) {
-    let mut probe = Probe::new("lo: u64, hi: u64", &["lo <= hi".to_owned(), "hi <= 1000_u64".to_owned()]);
+    let mut probe = Probe::new(
+        "lo: u64, hi: u64",
+        &["lo <= hi".to_owned(), "hi <= 1000_u64".to_owned()],
+    );
     probe.line(1, "let p = &lo;");
     probe.line(1, "let early = peek(v: p);");
     for (name, value) in [("a", "lo"), ("b", "lo"), ("e", "hi"), ("f", "hi")] {
         probe.line(1, &format!("let {name} = {value};"));
     }
-    two_moves(&mut probe, &[("e", 1), ("f", 2)], &[("a", 3, "<= f"), ("b", 4, "<= e")]);
+    two_moves(
+        &mut probe,
+        &[("e", 1), ("f", 2)],
+        &[("a", 3, "<= f"), ("b", 4, "<= e")],
+    );
     probe.goal(1, "b <= e");
     probe.line(1, "set p = &f;");
     probe.line(1, "let late = peek(v: p);");
     let (source, goals) = probe.finish();
-    let peek = "fn peek(v: &u64) -> result: u64 reads(v) {\n  let seen = v^;\n  return seen;\n}\n\n";
+    let peek =
+        "fn peek(v: &u64) -> result: u64 reads(v) {\n  let seen = v^;\n  return seen;\n}\n\n";
     (format!("{peek}{source}"), goals)
 }
 
@@ -401,7 +444,18 @@ fn meeting_pairs(k: usize) -> (String, usize) {
         }
         probe.line(1, "}");
     }
-    let sum = |name: &str| (1..=k).map(|i| if name == "y" { name.to_owned() } else { format!("{name}{i}") }).collect::<Vec<_>>().join(" + ");
+    let sum = |name: &str| {
+        (1..=k)
+            .map(|i| {
+                if name == "y" {
+                    name.to_owned()
+                } else {
+                    format!("{name}{i}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" + ")
+    };
     probe.goal(1, &format!("{} <= {}", sum("y"), sum("b")));
     probe.finish()
 }
@@ -411,8 +465,19 @@ fn meeting_pairs(k: usize) -> (String, usize) {
 /// so its own transition form is recorded beside the state form the relation
 /// gives the second.
 fn meeting_apart() -> (String, usize) {
-    let requirements = ["x < y", "y <= p", "y <= q", "x + 10_u64 <= p", "x + 10_u64 <= q", "p <= 1000_u64", "q <= 1000_u64"];
-    let mut probe = Probe::new("x: u64, y: u64, p: u64, q: u64", &requirements.map(str::to_owned));
+    let requirements = [
+        "x < y",
+        "y <= p",
+        "y <= q",
+        "x + 10_u64 <= p",
+        "x + 10_u64 <= q",
+        "p <= 1000_u64",
+        "q <= 1000_u64",
+    ];
+    let mut probe = Probe::new(
+        "x: u64, y: u64, p: u64, q: u64",
+        &requirements.map(str::to_owned),
+    );
     for i in 1..=2 {
         probe.line(1, &format!("let a{i} = x;"));
         probe.line(1, &format!("let b{i} = y;"));
@@ -438,7 +503,11 @@ fn reread_kept(two: bool) -> (String, usize) {
     if two {
         let mut probe = Probe::new(
             "lo0: u64, hi0: u64",
-            &["lo0 >= 1_u64".to_owned(), "lo0 + 3_u64 <= hi0".to_owned(), "hi0 <= 1000_u64".to_owned()],
+            &[
+                "lo0 >= 1_u64".to_owned(),
+                "lo0 + 3_u64 <= hi0".to_owned(),
+                "hi0 <= 1000_u64".to_owned(),
+            ],
         );
         probe.line(1, "let lo = lo0;");
         probe.line(1, "let hi = hi0;");
@@ -457,7 +526,10 @@ fn reread_kept(two: bool) -> (String, usize) {
         probe.goal(1, "y + z >= 6_u64");
         return probe.finish();
     }
-    let mut probe = Probe::new("x0: u64", &["x0 >= 1_u64".to_owned(), "x0 <= 10_u64".to_owned()]);
+    let mut probe = Probe::new(
+        "x0: u64",
+        &["x0 >= 1_u64".to_owned(), "x0 <= 10_u64".to_owned()],
+    );
     probe.line(1, "let x = x0;");
     probe.line(1, "if coin(seed: 1_u64) {");
     probe.line(2, "set x = x - 1_u64;");
@@ -522,7 +594,11 @@ fn order(k: usize, y_first: bool) -> (String, usize) {
         .join(", ");
     let requirements = (1..=k).map(|i| format!("y{i} == w{i}")).collect::<Vec<_>>();
     let mut probe = Probe::new(&parameters, &requirements);
-    let groups = if y_first { [("okx", "y"), ("oky", "w")] } else { [("oky", "w"), ("okx", "y")] };
+    let groups = if y_first {
+        [("okx", "y"), ("oky", "w")]
+    } else {
+        [("oky", "w"), ("okx", "y")]
+    };
     for (flag, value) in groups {
         for i in 1..=k {
             probe.flag(&format!("{flag}{i}"), &format!("{value}{i} >= 5_u64"));
@@ -541,8 +617,13 @@ fn order(k: usize, y_first: bool) -> (String, usize) {
 }
 
 fn armfact(k: usize) -> (String, usize) {
-    let parameters = (1..=k).map(|j| format!("i{j}: u64, len{j}: u64")).collect::<Vec<_>>().join(", ");
-    let requirements = (1..=k).map(|j| format!("i{j} <= 1000_u64")).collect::<Vec<_>>();
+    let parameters = (1..=k)
+        .map(|j| format!("i{j}: u64, len{j}: u64"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let requirements = (1..=k)
+        .map(|j| format!("i{j} <= 1000_u64"))
+        .collect::<Vec<_>>();
     let mut probe = Probe::new(&parameters, &requirements);
     for j in 1..=k {
         probe.line(1, &format!("if coin(seed: {j}_u64) {{"));
@@ -563,7 +644,10 @@ fn armfact(k: usize) -> (String, usize) {
 }
 
 fn armcorr(k: usize) -> (String, usize) {
-    let parameters = (1..=k).map(|j| format!("y{j}: u64, z{j}: u64")).collect::<Vec<_>>().join(", ");
+    let parameters = (1..=k)
+        .map(|j| format!("y{j}: u64, z{j}: u64"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let requirements = (1..=k)
         .flat_map(|j| [format!("y{j} <= 1000_u64"), format!("z{j} <= 1000_u64")])
         .collect::<Vec<_>>();
@@ -589,7 +673,10 @@ fn armcorr(k: usize) -> (String, usize) {
 }
 
 fn tie(k: usize) -> (String, usize) {
-    let mut probe = Probe::new("lo0: u64, hi0: u64", &["lo0 <= hi0".to_owned(), "hi0 <= 1000_u64".to_owned()]);
+    let mut probe = Probe::new(
+        "lo0: u64, hi0: u64",
+        &["lo0 <= hi0".to_owned(), "hi0 <= 1000_u64".to_owned()],
+    );
     probe.line(1, "let lo = lo0;");
     probe.line(1, "let hi = hi0;");
     probe.line(1, "if coin(seed: 0_u64) {");
@@ -610,7 +697,9 @@ fn matchshapes(m: usize) -> (String, usize) {
         .chain((0..m).map(|i| format!("a{i}: u64")))
         .collect::<Vec<_>>()
         .join(", ");
-    let requirements = (0..m).map(|i| format!("a{i} <= 100_u64")).collect::<Vec<_>>();
+    let requirements = (0..m)
+        .map(|i| format!("a{i} <= 100_u64"))
+        .collect::<Vec<_>>();
     let mut probe = Probe::new(&parameters, &requirements);
     probe.line(1, "let x = 0_u64;");
     probe.line(1, "match t {");
@@ -647,7 +736,10 @@ fn minsel(k: usize, invariant: bool) -> (String, usize) {
 }
 
 fn flagscut() -> (String, usize) {
-    let mut probe = Probe::new("y1: u64, y2: u64, other: u64", &["other <= 10_u64".to_owned()]);
+    let mut probe = Probe::new(
+        "y1: u64, y2: u64, other: u64",
+        &["other <= 10_u64".to_owned()],
+    );
     probe.flag("ok1", "y1 >= 5_u64");
     probe.flag("ok2", "y2 >= 5_u64");
     probe.line(1, "invariant other_bound: other <= 10_u64;");
@@ -677,7 +769,11 @@ fn goals_proved(source: &str, goals: usize) -> (bool, Vec<(String, Outcome)>) {
         .iter()
         .filter(|(name, _)| name.starts_with("goal"))
         .count();
-    assert_eq!(reached, goals, "every goal is judged: {:?}\n{source}", walked.invariants);
+    assert_eq!(
+        reached, goals,
+        "every goal is judged: {:?}\n{source}",
+        walked.invariants
+    );
     let proved = walked
         .invariants
         .iter()
@@ -692,9 +788,14 @@ fn verdict(source: &str, goals: usize, expected: bool) {
     let (proved, outcomes) = goals_proved(source, goals);
     let own = outcomes
         .iter()
-        .filter(|(invariant, outcome)| !invariant.starts_with("goal") && *outcome != Outcome::Proved)
+        .filter(|(invariant, outcome)| {
+            !invariant.starts_with("goal") && *outcome != Outcome::Proved
+        })
         .collect::<Vec<_>>();
-    assert!(proved == expected && own.is_empty(), "proved {proved}, expected {expected}: {outcomes:?}\n{source}");
+    assert!(
+        proved == expected && own.is_empty(),
+        "proved {proved}, expected {expected}: {outcomes:?}\n{source}"
+    );
 }
 
 /// [DER-1, STATE-4] each probe of the derivation study gets the verdict
@@ -783,7 +884,10 @@ fn the_shortcut_proves_obligations_of_the_probes() {
         assert_eq!(off.work.shortcut, 0, "{source}");
         proved += on.work.shortcut;
     }
-    assert!(proved > 0, "the shortcut proves none of the probes' obligations");
+    assert!(
+        proved > 0,
+        "the shortcut proves none of the probes' obligations"
+    );
 }
 
 /// Probes, theory-step calls and literals handed to the theory step, the
@@ -833,7 +937,11 @@ fn grows_at_most_five_fold_over(name: &str, chain: Generator, lengths: [usize; 3
             .iter()
             .filter(|(invariant, _)| invariant.starts_with("goal"))
             .count();
-        assert!(proved && goals >= 1 && posed == goals, "{name} at {k}: {:?}", walked.invariants);
+        assert!(
+            proved && goals >= 1 && posed == goals,
+            "{name} at {k}: {:?}",
+            walked.invariants
+        );
         let now = counts(&walked.work);
         report.push(format!(
             "{k}\t{now:?}\tjoins {:?}\t{:.3} s",
@@ -841,7 +949,10 @@ fn grows_at_most_five_fold_over(name: &str, chain: Generator, lengths: [usize; 3
             elapsed.as_secs_f64()
         ));
         if let Some(before) = previous
-            && now.iter().zip(before).any(|(now, before)| *now > 5 * before.max(1))
+            && now
+                .iter()
+                .zip(before)
+                .any(|(now, before)| *now > 5 * before.max(1))
         {
             over.push(format!("at {k}: {now:?} after {before:?}"));
         }
@@ -885,7 +996,11 @@ fn a_chain_with_an_invariant_at_each_step_grows_at_most_five_fold_when_it_double
 fn moved_by_a_joined_part(k: usize) -> (String, usize) {
     let mut probe = Probe::new(
         "x0: u64, low: u64, high: u64",
-        &["x0 <= 1000_u64".to_owned(), "low <= 10_u64".to_owned(), "high <= 10_u64".to_owned()],
+        &[
+            "x0 <= 1000_u64".to_owned(),
+            "low <= 10_u64".to_owned(),
+            "high <= 10_u64".to_owned(),
+        ],
     );
     probe.line(1, "let s = Pair(low: low, high: high);");
     probe.line(1, "if coin(seed: 0_u64) {");
@@ -900,7 +1015,10 @@ fn moved_by_a_joined_part(k: usize) -> (String, usize) {
         probe.goal(1, &format!("x <= before{i} + s.low"));
     }
     let (source, goals) = probe.finish();
-    (format!("struct Pair {{\n  low: u64;\n  high: u64;\n}}\n\n{source}"), goals)
+    (
+        format!("struct Pair {{\n  low: u64;\n  high: u64;\n}}\n\n{source}"),
+        goals,
+    )
 }
 
 #[test]
@@ -921,7 +1039,13 @@ fn joined_lengths(k: usize) -> (String, usize) {
         probe.goal(1, &format!("now{i} <= 8_u64"));
     }
     let (source, goals) = probe.finish();
-    (source.replace("-> result: unit pure {\n  let count1", "-> result: unit writes(w) {\n  let count1"), goals)
+    (
+        source.replace(
+            "-> result: unit pure {\n  let count1",
+            "-> result: unit writes(w) {\n  let count1",
+        ),
+        goals,
+    )
 }
 
 #[test]
@@ -950,7 +1074,10 @@ fn left_out(k: usize) -> (String, usize) {
         } else {
             let last = i - 1;
             probe.line(1, &format!("if coin(seed: {i}_u64) {{"));
-            probe.line(2, &format!("set y{i} = between(a: before{last}, b: after{last});"));
+            probe.line(
+                2,
+                &format!("set y{i} = between(a: before{last}, b: after{last});"),
+            );
         }
         probe.line(1, "}");
         probe.line(1, &format!("let after{i} = y{i} *wrap w{i};"));
@@ -977,7 +1104,10 @@ fn a_chain_of_joins_that_leave_an_input_out_grows_at_most_five_fold_when_it_doub
 /// `k` sums, each of the two before it, the last passed by an arm: computed in
 /// the arm, or before the fork, which then names each of them.
 fn sums(k: usize, before: bool) -> (String, usize) {
-    let mut probe = Probe::new("a: u64, b: u64, c: Bool", &["a <= 8_u64".to_owned(), "b <= 8_u64".to_owned()]);
+    let mut probe = Probe::new(
+        "a: u64, b: u64, c: Bool",
+        &["a <= 8_u64".to_owned(), "b <= 8_u64".to_owned()],
+    );
     probe.line(1, "let y = a;");
     let level = if before { 1 } else { 2 };
     if !before {
@@ -1005,7 +1135,11 @@ fn terms_computed(source: &str) -> usize {
     AFFINE_COMPUTED.with(|computed| computed.set(0));
     let walked = walk(&kept, &mut state, Shortcuts::Off);
     assert!(
-        walked.invariants.iter().all(|(_, outcome)| *outcome == Outcome::Proved) && !walked.invariants.is_empty(),
+        walked
+            .invariants
+            .iter()
+            .all(|(_, outcome)| *outcome == Outcome::Proved)
+            && !walked.invariants.is_empty(),
         "{source}\n{:?}",
         walked.invariants
     );
@@ -1018,7 +1152,10 @@ fn terms_computed(source: &str) -> usize {
 #[test]
 fn a_join_computes_the_terms_of_each_shared_sum_once() {
     let computed = [6, 24].map(|k| terms_computed(&sums(k, false).0));
-    assert!(computed[0] > 0 && computed[1] <= 5 * computed[0], "terms computed at 6 and 24 sums: {computed:?}");
+    assert!(
+        computed[0] > 0 && computed[1] <= 5 * computed[0],
+        "terms computed at 6 and 24 sums: {computed:?}"
+    );
 }
 
 /// [STATE-4] a join opens sums its fork names down to the value a place held,
@@ -1027,7 +1164,10 @@ fn a_join_computes_the_terms_of_each_shared_sum_once() {
 #[test]
 fn a_join_opens_each_shared_sum_its_fork_names_once() {
     let computed = [6, 24].map(|k| terms_computed(&sums(k, true).0));
-    assert!(computed[0] >= 6 && computed[1] <= 5 * computed[0], "terms computed at 6 and 24 sums: {computed:?}");
+    assert!(
+        computed[0] >= 6 && computed[1] <= 5 * computed[0],
+        "terms computed at 6 and 24 sums: {computed:?}"
+    );
 }
 
 /// `k` sums, each of the one before it and an operand of its own, all named
@@ -1038,7 +1178,10 @@ fn a_join_opens_each_shared_sum_its_fork_names_once() {
 /// records, whose sum it must open.
 fn sums_passed_in_turn(k: usize) -> (String, usize) {
     let each = |text: &dyn Fn(usize) -> String| (1..=k).map(text).collect::<String>();
-    let parameters = format!("a: u64{}, pick: Pick", each(&|i| format!(", b{i}: u64, c{i}: Bool")));
+    let parameters = format!(
+        "a: u64{}, pick: Pick",
+        each(&|i| format!(", b{i}: u64, c{i}: Bool"))
+    );
     let mut requirements = vec!["a <= 8_u64".to_owned()];
     requirements.extend((1..=k).map(|i| format!("b{i} <= 8_u64")));
     let mut probe = Probe::new(&parameters, &requirements);
@@ -1065,7 +1208,10 @@ fn sums_passed_in_turn(k: usize) -> (String, usize) {
         probe.goal(1, &format!("z{i} <= x{i}"));
     }
     let (source, goals) = probe.finish();
-    (format!("enum Pick {{\n  First();\n  Second();\n  Third();\n}}\n\n{source}"), goals)
+    (
+        format!("enum Pick {{\n  First();\n  Second();\n  Third();\n}}\n\n{source}"),
+        goals,
+    )
 }
 
 /// [STATE-4] branch after branch, each join opens the sum it passes down to
@@ -1098,13 +1244,21 @@ fn a_value_of_shared_operands_is_read_once_at_each_depth() {
         let (kept, records) = checked(&source, "probe");
         let mut state = kept.state().expect("the state forms");
         let (point, node) = invariant_point(&kept, "goal1");
-        let goal = over_values(&mut state, point, formed(&records, Site::LocalInvariant, &node));
+        let goal = over_values(
+            &mut state,
+            point,
+            formed(&records, Site::LocalInvariant, &node),
+        );
         let [value] = values_of(&goal)[..] else {
             panic!("the goal names one value: {goal:?}");
         };
         ENTRY_READS.with(|reads| reads.set(0));
         assert_eq!(entry_held(&state, value), held, "{depth} operations");
-        assert_eq!(ENTRY_READS.with(std::cell::Cell::get), 17, "{depth} operations");
+        assert_eq!(
+            ENTRY_READS.with(std::cell::Cell::get),
+            17,
+            "{depth} operations"
+        );
     }
 }
 
@@ -1112,7 +1266,12 @@ fn a_value_of_shared_operands_is_read_once_at_each_depth() {
 /// them, and a goal on a place either may name.
 fn exchanged_references(k: usize) -> (String, usize) {
     let mut probe = Probe::new("n: u64", &[]);
-    for line in ["let a = 1_u64;", "let b = 2_u64;", "let q = &a;", "let r = &b;"] {
+    for line in [
+        "let a = 1_u64;",
+        "let b = 2_u64;",
+        "let q = &a;",
+        "let r = &b;",
+    ] {
         probe.line(1, line);
     }
     for step in 0..k {
@@ -1136,13 +1295,20 @@ fn a_write_through_repeatedly_joined_references_tries_cases_with_the_joins() {
         let (source, _) = exchanged_references(k);
         let walked = judged(&source, Shortcuts::Off);
         assert!(
-            walked.invariants.iter().all(|(_, outcome)| *outcome == Outcome::Proved) && !walked.invariants.is_empty(),
+            walked
+                .invariants
+                .iter()
+                .all(|(_, outcome)| *outcome == Outcome::Proved)
+                && !walked.invariants.is_empty(),
             "at {k}: {:?}",
             walked.invariants
         );
         walked.work.trials
     });
-    assert!(trials[1] <= 4 * trials[0].max(1), "trials at 4 and 8 exchanges: {trials:?}");
+    assert!(
+        trials[1] <= 4 * trials[0].max(1),
+        "trials at 4 and 8 exchanges: {trials:?}"
+    );
 }
 
 const SLOTS: &str = "enum Slot {\n  Found(index: u64);\n  Second(index: u64);\n  Absent();\n}\n\nfn seven(index: u64) -> result: Slot pure contract {\n  requires index <= 7_u64;\n  ensures when Found(index: at): at <= 7_u64;\n} {\n  return Slot::Found(index: index);\n}\n\n";
@@ -1191,7 +1357,12 @@ fn struct_chain(k: usize) -> (String, usize) {
     }
     probe.goal(1, &format!("s{k}.right <= 7_u64"));
     let (text, goals) = probe.finish();
-    (format!("struct Pair {{\n  left: u64;\n  right: u64;\n}}\n\nfn pair(a: u64, n: u64) -> result: Pair pure contract {{\n  requires a <= 7_u64;\n  requires a < n;\n  ensures result.left < n;\n  ensures result.right <= 7_u64;\n}} {{\n  return Pair(left: a, right: a);\n}}\n\n{text}"), goals)
+    (
+        format!(
+            "struct Pair {{\n  left: u64;\n  right: u64;\n}}\n\nfn pair(a: u64, n: u64) -> result: Pair pure contract {{\n  requires a <= 7_u64;\n  requires a < n;\n  ensures result.left < n;\n  ensures result.right <= 7_u64;\n}} {{\n  return Pair(left: a, right: a);\n}}\n\n{text}"
+        ),
+        goals,
+    )
 }
 
 /// `k` joins that each pass the enum value before or a new one, whose payload
@@ -1214,7 +1385,12 @@ fn enum_relative(k: usize) -> (String, usize) {
     probe.line(2, "}");
     probe.line(1, "}");
     let (text, goals) = probe.finish();
-    (format!("enum Slot {{\n  Found(index: u64);\n  Absent();\n}}\n\nfn under(index: u64, n: u64) -> result: Slot pure contract {{\n  requires index < n;\n  ensures when Found(index: at): at < n;\n}} {{\n  return Slot::Found(index: index);\n}}\n\n{text}"), goals)
+    (
+        format!(
+            "enum Slot {{\n  Found(index: u64);\n  Absent();\n}}\n\nfn under(index: u64, n: u64) -> result: Slot pure contract {{\n  requires index < n;\n  ensures when Found(index: at): at < n;\n}} {{\n  return Slot::Found(index: index);\n}}\n\n{text}"
+        ),
+        goals,
+    )
 }
 
 /// `k` joins of a struct, each of the one before or of one whose field is at
@@ -1231,7 +1407,12 @@ fn ladder(k: usize) -> (String, usize) {
     }
     probe.goal(1, &format!("s{k}.left >= 1_u64"));
     let (text, goals) = probe.finish();
-    (format!("struct Pair {{\n  left: u64;\n  right: u64;\n}}\n\nfn after(from: u64) -> result: Pair pure contract {{\n  ensures result.left >= from;\n}} {{\n  return Pair(left: from, right: from);\n}}\n\n{text}"), goals)
+    (
+        format!(
+            "struct Pair {{\n  left: u64;\n  right: u64;\n}}\n\nfn after(from: u64) -> result: Pair pure contract {{\n  ensures result.left >= from;\n}} {{\n  return Pair(left: from, right: from);\n}}\n\n{text}"
+        ),
+        goals,
+    )
 }
 
 /// One join of an enum of `k` variants of four integers each, every input a
@@ -1244,7 +1425,12 @@ fn enum_wide(k: usize) -> (String, usize) {
     text.push_str("}\n\nfn make(n: u64) -> result: Wide pure contract {\n  requires n <= 7_u64;\n");
     for v in 0..k {
         for (at, field) in ["a", "b", "c", "d"].iter().enumerate() {
-            let _ = writeln!(text, "  ensures when {}({field}: x{v}f{at}): x{v}f{at} <= {}_u64;", wide_name(v), 7 + at);
+            let _ = writeln!(
+                text,
+                "  ensures when {}({field}: x{v}f{at}): x{v}f{at} <= {}_u64;",
+                wide_name(v),
+                7 + at
+            );
         }
     }
     text.push_str("} {\n  return Wide::Caseaa(a: n, b: n, c: n, d: n);\n}\n\n");
@@ -1259,7 +1445,13 @@ fn enum_wide(k: usize) -> (String, usize) {
     }
     probe.line(1, "match s2 {");
     for v in 0..k {
-        probe.line(2, &format!("{}(a: got{v}a, b: got{v}b, c: got{v}c, d: got{v}d) => {{", wide_name(v)));
+        probe.line(
+            2,
+            &format!(
+                "{}(a: got{v}a, b: got{v}b, c: got{v}c, d: got{v}d) => {{",
+                wide_name(v)
+            ),
+        );
         if v == 0 {
             probe.goal(3, "got0a <= 7_u64");
         }
@@ -1272,7 +1464,9 @@ fn enum_wide(k: usize) -> (String, usize) {
 
 /// Two joins of a struct of `k` fields, each at most the next.
 fn pair_wide(k: usize) -> (String, usize) {
-    let names = (0..k).map(|n| wide_name(n).to_lowercase()).collect::<Vec<_>>();
+    let names = (0..k)
+        .map(|n| wide_name(n).to_lowercase())
+        .collect::<Vec<_>>();
     let mut text = String::from("struct Wide {\n");
     for name in &names {
         let _ = writeln!(text, "  {name}: u64;");
@@ -1281,7 +1475,11 @@ fn pair_wide(k: usize) -> (String, usize) {
     for two in names.windows(2) {
         let _ = writeln!(text, "  ensures result.{} <= result.{};", two[0], two[1]);
     }
-    let built = names.iter().map(|name| format!("{name}: n")).collect::<Vec<_>>().join(", ");
+    let built = names
+        .iter()
+        .map(|name| format!("{name}: n"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let _ = writeln!(text, "}} {{\n  return Wide({built});\n}}\n");
     let mut probe = Probe::new("", &[]);
     probe.line(1, "let s0 = make(n: 1_u64);");
@@ -1312,7 +1510,10 @@ fn own_ladder(k: usize) -> (String, usize) {
         probe.line(2, &format!("give move s{last};"));
         probe.line(1, "} else {");
         probe.line(2, &format!("let from = s{last}.len;"));
-        probe.line(2, &format!("release::<Slots<u8, 64>>(value: move s{last});"));
+        probe.line(
+            2,
+            &format!("release::<Slots<u8, 64>>(value: move s{last});"),
+        );
         probe.line(2, "give under(n: from);");
         probe.line(1, "}");
     }
@@ -1356,7 +1557,9 @@ fn box_reads(k: usize) -> (String, usize) {
             .strip_prefix("invariant ")
             .and_then(|stated| stated.split_once(": x.inner.len <= "))
         {
-            out.push_str(&format!("  let read_{name} = x.inner.len;\n  invariant {name}: read_{name} <= {limit}\n"));
+            out.push_str(&format!(
+                "  let read_{name} = x.inner.len;\n  invariant {name}: read_{name} <= {limit}\n"
+            ));
         } else {
             out.push_str(line);
             out.push('\n');
@@ -1425,7 +1628,10 @@ fn a_ladder_of_container_lengths_grows_at_most_five_fold_when_it_doubles() {
 /// `k` bindings of each side of a relation, each raised by its own amount in
 /// one input of a join.
 fn holders(k: usize) -> (String, usize) {
-    let mut probe = Probe::new("x: u64, n: u64", &["x < n".to_owned(), "n <= 1000_u64".to_owned()]);
+    let mut probe = Probe::new(
+        "x: u64, n: u64",
+        &["x < n".to_owned(), "n <= 1000_u64".to_owned()],
+    );
     let names = |side: &'static str| (1..=k).map(move |i| format!("{side}{i}"));
     for (side, value) in [("a", "x"), ("b", "n")] {
         for name in names(side) {
@@ -1445,7 +1651,10 @@ fn holders(k: usize) -> (String, usize) {
 /// raised by different amounts in one input of a join.
 fn held_terms(k: usize) -> (String, usize) {
     let parameters = (1..=k).map(|i| format!("x{i}: u64, ")).collect::<String>() + "n: u64";
-    let sum = (1..=k).map(|i| format!("x{i}")).collect::<Vec<_>>().join(" + ");
+    let sum = (1..=k)
+        .map(|i| format!("x{i}"))
+        .collect::<Vec<_>>()
+        .join(" + ");
     let mut requirements = vec![format!("{sum} <= n"), "n <= 1000_u64".to_owned()];
     requirements.extend((1..=k).map(|i| format!("x{i} >= 1_u64")));
     let mut probe = Probe::new(&parameters, &requirements);
@@ -1496,7 +1705,8 @@ fn meeting(k: usize) -> (String, usize) {
 }
 
 #[test]
-fn the_values_that_places_with_one_joined_value_held_grow_the_work_at_most_five_fold_when_they_double() {
+fn the_values_that_places_with_one_joined_value_held_grow_the_work_at_most_five_fold_when_they_double()
+ {
     grows_at_most_five_fold_over("q-meeting", meeting, [4, 8, 16]);
 }
 
@@ -1514,17 +1724,33 @@ fn wide(width: usize, joins: usize) -> String {
         let _ = writeln!(text, "  part{field}: u64;");
     }
     text.push_str("}\n\n");
-    let flags = (1..=joins).map(|join| format!("flag{join}: Bool")).collect::<Vec<_>>().join(", ");
-    let _ = writeln!(text, "fn probe({flags}, x: u64) -> result: Wide pure contract {{\n  requires x <= 1000_u64;\n}} {{");
+    let flags = (1..=joins)
+        .map(|join| format!("flag{join}: Bool"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let _ = writeln!(
+        text,
+        "fn probe({flags}, x: u64) -> result: Wide pure contract {{\n  requires x <= 1000_u64;\n}} {{"
+    );
     for input in 0..=joins {
-        let fields = (0..width).map(|field| format!("part{field}: {}_u64", field + input)).collect::<Vec<_>>().join(", ");
+        let fields = (0..width)
+            .map(|field| format!("part{field}: {}_u64", field + input))
+            .collect::<Vec<_>>()
+            .join(", ");
         let _ = writeln!(text, "  let b{input} = Wide({fields});");
     }
     text.push_str("  let k0 = b0;\n");
     for join in 1..=joins {
-        let _ = writeln!(text, "  let k{join} = if flag{join} {{\n    give b{join};\n  }} else {{\n    give k{};\n  }}", join - 1);
+        let _ = writeln!(
+            text,
+            "  let k{join} = if flag{join} {{\n    give b{join};\n  }} else {{\n    give k{};\n  }}",
+            join - 1
+        );
     }
-    let _ = writeln!(text, "  invariant goal1: x <= 2000_u64;\n  return k{joins};\n}}");
+    let _ = writeln!(
+        text,
+        "  invariant goal1: x <= 2000_u64;\n  return k{joins};\n}}"
+    );
     text
 }
 
@@ -1537,16 +1763,33 @@ fn wide(width: usize, joins: usize) -> String {
 fn the_parts_a_join_bounds_leave_an_unrelated_goal_within_the_atoms_ceiling() {
     let outcomes = [7, 8].map(|joins| {
         let (kept, _) = checked(&wide(8, joins), "probe");
-        let mut state = kept.state().expect("the state forms").tried(43, Trial::default()).bounding(4);
+        let mut state = kept
+            .state()
+            .expect("the state forms")
+            .tried(43, Trial::default())
+            .bounding(4);
         let walked = walk(&kept, &mut state, Shortcuts::On);
-        walked.invariants.into_iter().map(|(_, outcome)| outcome).collect::<Vec<_>>()
+        walked
+            .invariants
+            .into_iter()
+            .map(|(_, outcome)| outcome)
+            .collect::<Vec<_>>()
     });
-    assert_eq!(outcomes, [vec![Outcome::Proved], vec![Outcome::OverCeiling(Ceiling::Atoms)]]);
+    assert_eq!(
+        outcomes,
+        [
+            vec![Outcome::Proved],
+            vec![Outcome::OverCeiling(Ceiling::Atoms)]
+        ]
+    );
 }
 
 /// `k` conditions no fact decides, each reached where the one before holds.
 fn guarded_conditions(k: usize) -> (String, usize) {
-    let parameters = (0..=k).map(|j| format!("x{j}: u64")).collect::<Vec<_>>().join(", ");
+    let parameters = (0..=k)
+        .map(|j| format!("x{j}: u64"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let mut probe = Probe::new(&parameters, &[]);
     for j in 1..=k {
         probe.line(1, &format!("if x{} >= x{j} {{", j - 1));
@@ -1603,7 +1846,10 @@ fn all_parts_known(k: usize) -> (String, usize) {
 
 /// A condition of `k + 1` flags, the first `known` of them known true.
 fn parts(k: usize, known: usize) -> (String, usize) {
-    let parameters = (0..=k).map(|j| format!("p{j}: Bool")).collect::<Vec<_>>().join(", ");
+    let parameters = (0..=k)
+        .map(|j| format!("p{j}: Bool"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let mut probe = Probe::new(&format!("{parameters}, x: u64"), &["x <= 7_u64".to_owned()]);
     for j in 0..known {
         probe.line(1, &format!("if bnot(p{j}) {{"));
@@ -1636,7 +1882,10 @@ fn decided_alternating_rows(k: usize) -> (String, usize) {
 /// A condition of `k` nested rows, `band` and `bor` by turns, the first flag
 /// and the flags of the `band`s known true where `known`.
 fn alternating(k: usize, known: bool) -> (String, usize) {
-    let parameters = (0..=k).map(|j| format!("p{j}: Bool")).collect::<Vec<_>>().join(", ");
+    let parameters = (0..=k)
+        .map(|j| format!("p{j}: Bool"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let mut probe = Probe::new(&format!("{parameters}, x: u64"), &["x <= 7_u64".to_owned()]);
     if known {
         for j in (0..=k).step_by(2) {
@@ -1711,8 +1960,14 @@ fn a_condition_over_an_enum_s_equality_grows_at_most_five_fold_when_it_doubles()
 /// capacity of a window the arm reads: the length's bound gives each join the
 /// order of the two fields [STATE-2, STATE-4].
 fn measured_pair(k: usize) -> (String, usize) {
-    let parameters = (0..k).map(|i| format!("a{i}: &Slots<u64>")).collect::<Vec<_>>().join(", ");
-    let effects = (0..k).map(|i| format!("reads(a{i}.cap), reads(a{i}.len)")).collect::<Vec<_>>().join(", ");
+    let parameters = (0..k)
+        .map(|i| format!("a{i}: &Slots<u64>"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let effects = (0..k)
+        .map(|i| format!("reads(a{i}.cap), reads(a{i}.len)"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let mut probe = Probe::new(&parameters, &[]);
     probe.line(1, "let s0 = Both(n: 0_u64, most: 0_u64);");
     for i in 1..=k {
@@ -1729,8 +1984,15 @@ fn measured_pair(k: usize) -> (String, usize) {
     let (text, goals) = probe.finish();
     let pure = format!("fn probe({parameters}) -> result: unit pure");
     assert!(text.contains(&pure));
-    let text = text.replacen(&pure, &format!("fn probe({parameters}) -> result: unit {effects}"), 1);
-    (format!("struct Both {{\n  n: u64;\n  most: u64;\n}}\n\n{text}"), goals)
+    let text = text.replacen(
+        &pure,
+        &format!("fn probe({parameters}) -> result: unit {effects}"),
+        1,
+    );
+    (
+        format!("struct Both {{\n  n: u64;\n  most: u64;\n}}\n\n{text}"),
+        goals,
+    )
 }
 
 #[test]
@@ -1742,7 +2004,10 @@ fn fields_set_to_a_length_and_its_capacity_grow_the_work_at_most_five_fold_when_
 /// arm that reads its length: no statement reads a length, so each bound is
 /// one a relation's read states [STATE-2].
 fn lengths_relations_read(k: usize) -> (String, usize) {
-    let parameters = (0..=k).map(|i| format!("a{i}: &Slots<u64>")).collect::<Vec<_>>().join(", ");
+    let parameters = (0..=k)
+        .map(|i| format!("a{i}: &Slots<u64>"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let mut probe = Probe::new(&parameters, &[]);
     probe.line(1, "let w = a0;");
     for i in 1..=k {
@@ -1757,7 +2022,11 @@ fn lengths_relations_read(k: usize) -> (String, usize) {
 
 #[test]
 fn lengths_only_relations_read_grow_the_work_at_most_five_fold_when_the_joins_double() {
-    grows_at_most_five_fold_over("lengths-relations-read", lengths_relations_read, PART_LENGTHS);
+    grows_at_most_five_fold_over(
+        "lengths-relations-read",
+        lengths_relations_read,
+        PART_LENGTHS,
+    );
 }
 
 const PERHAPS: &str = "fn perhaps(n: u64) -> result: Option<Ring<u64, 8>> pure contract {\n  ensures when Some(value: got): got.head <= 100_u64;\n} {\n  let made = ring_new::<u64, 8>();\n  return Some<Ring<u64, 8>>(value: move made);\n}\n\n";
@@ -1771,7 +2040,10 @@ fn routed_reads(k: usize) -> (String, usize) {
     for i in 1..=k {
         let last = i - 1;
         probe.line(1, &format!("let s{i} = if coin(seed: {i}_u64) {{"));
-        probe.line(2, &format!("release::<Option<Ring<u64, 8>>>(value: move s{last});"));
+        probe.line(
+            2,
+            &format!("release::<Option<Ring<u64, 8>>>(value: move s{last});"),
+        );
         probe.line(2, &format!("let r{i} = perhaps(n: {i}_u64);"));
         probe.line(2, &format!("give move r{i};"));
         probe.line(1, "} else {");
@@ -1817,16 +2089,27 @@ fn separate_results(callee: &str, k: usize) -> String {
 /// the same calls with no postcondition. The calls themselves grow the work
 /// faster than that, with or without it.
 #[test]
-fn a_routed_postcondition_s_read_of_a_head_adds_at_most_two_and_a_half_fold_when_the_calls_double() {
-    let bare = PERHAPS.replace(" contract {\n  ensures when Some(value: got): got.head <= 100_u64;\n} {", " {");
+fn a_routed_postcondition_s_read_of_a_head_adds_at_most_two_and_a_half_fold_when_the_calls_double()
+{
+    let bare = PERHAPS.replace(
+        " contract {\n  ensures when Some(value: got): got.head <= 100_u64;\n} {",
+        " {",
+    );
     assert_ne!(bare, PERHAPS);
     let literals = |callee: &str, k: usize| {
         let walked = judged(&separate_results(callee, k), Shortcuts::Off);
-        let proved = walked.invariants.iter().filter(|(_, outcome)| *outcome == Outcome::Proved).count();
+        let proved = walked
+            .invariants
+            .iter()
+            .filter(|(_, outcome)| *outcome == Outcome::Proved)
+            .count();
         assert_eq!(proved, k, "{:?}", walked.invariants);
         counts(&walked.work)[2]
     };
     let added = PART_LENGTHS.map(|k| literals(PERHAPS, k).saturating_sub(literals(&bare, k)));
     assert!(added[0] > 0, "the postcondition adds nothing: {added:?}");
-    assert!(added.windows(2).all(|pair| 2 * pair[1] <= 5 * pair[0]), "the added literals: {added:?}");
+    assert!(
+        added.windows(2).all(|pair| 2 * pair[1] <= 5 * pair[0]),
+        "the added literals: {added:?}"
+    );
 }

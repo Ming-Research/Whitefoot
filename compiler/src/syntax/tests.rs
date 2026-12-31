@@ -2,9 +2,7 @@
 
 use crate::lexer::{LexLimits, LexOutcome, LexedBundle, lex};
 use crate::syntax::terminal::{ALL_FIXED_TERMINALS, FixedTerminal, TerminalPredicate};
-use crate::{
-    ACTIVE_KERNEL_SPEC_HASH, SourceBundle, SourceId, SourceInput, SourceLimits, SpecHash,
-};
+use crate::{ACTIVE_KERNEL_SPEC_HASH, SourceBundle, SourceId, SourceInput, SourceLimits, SpecHash};
 
 use crate::{
     TerminalInvocationFailure, TerminalIssueOwner, TerminalLimit, TerminalLimits, TerminalOutcome,

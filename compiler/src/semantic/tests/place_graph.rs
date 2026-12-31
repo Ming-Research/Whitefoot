@@ -20,7 +20,9 @@ use crate::semantic::kernel::state::sides::{Pages, Side};
 use crate::semantic::kernel::state::values::{Condition, Step, StepKind, ValueId};
 use crate::semantic::kernel::tallies::{Counting, Tally};
 use crate::semantic::model::CheckedMeasure;
-use crate::semantic::place_graph::{Judge, PlaceGraph, PlaceId, Position, Shared, Stands, counted, stands};
+use crate::semantic::place_graph::{
+    Judge, PlaceGraph, PlaceId, Position, Shared, Stands, counted, stands,
+};
 use crate::semantic::places::WindowPart;
 
 type Graph = PlaceGraph<IrRootId, Step>;
@@ -368,7 +370,10 @@ fn kind(step: Step) -> Option<StepKind> {
 type Prefixes = Vec<(u32, Vec<Vec<String>>, bool)>;
 
 fn in_order(steps: impl IntoIterator<Item = Step>) -> Vec<String> {
-    let mut steps = steps.into_iter().map(|step| format!("{step:?}")).collect::<Vec<_>>();
+    let mut steps = steps
+        .into_iter()
+        .map(|step| format!("{step:?}"))
+        .collect::<Vec<_>>();
     steps.sort();
     steps.dedup();
     steps
@@ -381,15 +386,24 @@ fn shared_of_listed(paths: &[Listed]) -> Prefixes {
     roots
         .into_iter()
         .map(|root| {
-            let below = paths.iter().filter(|(at, _)| at.0 == root).map(|(_, path)| path).collect::<Vec<_>>();
+            let below = paths
+                .iter()
+                .filter(|(at, _)| at.0 == root)
+                .map(|(_, path)| path)
+                .collect::<Vec<_>>();
             let mut length = 0;
             while let Some(first) = below[0].get(length).and_then(|step| kind(*step)) {
-                if below.iter().any(|path| path.get(length).and_then(|step| kind(*step)) != Some(first)) {
+                if below
+                    .iter()
+                    .any(|path| path.get(length).and_then(|step| kind(*step)) != Some(first))
+                {
                     break;
                 }
                 length += 1;
             }
-            let steps = (0..length).map(|at| in_order(below.iter().map(|path| path[at]))).collect();
+            let steps = (0..length)
+                .map(|at| in_order(below.iter().map(|path| path[at])))
+                .collect();
             (root, steps, below.iter().all(|path| path.len() == length))
         })
         .collect()
@@ -428,14 +442,23 @@ fn what_the_paths_of_a_node_share_is_what_listing_them_gives() {
             part += usize::from(!*all && !steps.is_empty());
             several += usize::from(steps.iter().any(|at| at.len() > 1));
         }
-        lacking_differs += usize::from(in_root_order(graph.shared(reference.lacking, kind)) != expected);
+        lacking_differs +=
+            usize::from(in_root_order(graph.shared(reference.lacking, kind)) != expected);
         let by_value = graph.shared(reference.node, |step| kind(step).map(|_| step));
         values_differ += usize::from(in_root_order(by_value) != expected);
     }
-    eprintln!("{whole} whole, {part} part, {several} with several values; {lacking_differs} and {values_differ} told apart");
-    assert!([whole, part, several].iter().all(|count| *count >= 100), "{whole}, {part}, {several}");
+    eprintln!(
+        "{whole} whole, {part} part, {several} with several values; {lacking_differs} and {values_differ} told apart"
+    );
+    assert!(
+        [whole, part, several].iter().all(|count| *count >= 100),
+        "{whole}, {part}, {several}"
+    );
     assert!(lacking_differs > 0, "a dropped arm is found");
-    assert!(values_differ > 0, "a prefix that stops at differing values is found");
+    assert!(
+        values_differ > 0,
+        "a prefix that stops at differing values is found"
+    );
 }
 
 /// [REF-1] finding what the paths of a descent of two-way choices of one kind
@@ -458,7 +481,10 @@ fn what_a_two_way_descent_shares_is_found_level_by_level() {
         counted::passed()
     });
     assert!(short >= 16, "{short}");
-    assert!(long <= 3 * short, "{short} nodes at 16 levels, {long} at 32");
+    assert!(
+        long <= 3 * short,
+        "{short} nodes at 16 levels, {long} at 32"
+    );
 }
 
 /// [SHARE-1, SHARE-2, REF-1] two keys of one map may be one key, two
@@ -823,7 +849,10 @@ fn the_pairs_met_on_a_worker_are_counted() {
         let root = graph.root(IrRootId(0));
         let arms = [0, 1].map(|arm| graph.step(root, Step::Index(ValueId(4 + arm))));
         let at = graph.join(arms).expect("two arms");
-        assert!(walked(&mut graph, at, at, false).overlap, "a place meets itself");
+        assert!(
+            walked(&mut graph, at, at, false).overlap,
+            "a place meets itself"
+        );
     };
     let caller = {
         let counting = Counting::start();
@@ -839,7 +868,11 @@ fn the_pairs_met_on_a_worker_are_counted() {
             meet();
         });
     });
-    assert_eq!(counting.of(Tally::PlacePair), caller, "counting follows the walk onto a worker");
+    assert_eq!(
+        counting.of(Tally::PlacePair),
+        caller,
+        "counting follows the walk onto a worker"
+    );
 }
 
 /// [OWN-7] a descent that may stop at any level names places of every length,
@@ -869,8 +902,10 @@ fn the_pairs_met_grow_with_the_levels_of_a_descent_that_may_stop() {
 /// `question`, stated on the paths themselves: `None` where they are apart.
 fn stated(question: Question, left: &[Step], right: &[Step]) -> Option<Found> {
     let one_state = |left, right| {
-        position(left, right, [None, None], &|_| true, |condition, _| Ok::<_, Infallible>(answer(&condition)))
-            .unwrap_or_else(|never| match never {})
+        position(left, right, [None, None], &|_| true, |condition, _| {
+            Ok::<_, Infallible>(answer(&condition))
+        })
+        .unwrap_or_else(|never| match never {})
     };
     let (mut surely, mut over, mut compared) = (true, false, true);
     // How many positions from the first on provably select one storage.
@@ -881,7 +916,11 @@ fn stated(question: Question, left: &[Step], right: &[Step]) -> Option<Found> {
         }
         match one_state(*left, *right) {
             Position::Apart => return None,
-            Position::Meet { surely: here, on, over: undecided } => {
+            Position::Meet {
+                surely: here,
+                on,
+                over: undecided,
+            } => {
                 surely &= here;
                 over |= undecided;
                 compared = on;
@@ -890,7 +929,12 @@ fn stated(question: Question, left: &[Step], right: &[Step]) -> Option<Found> {
         }
     }
     let shared = left.len().min(right.len());
-    let run = |step: &Step| matches!(step, Step::Range { .. } | Step::Page(_) | Step::All | Step::Entries(_));
+    let run = |step: &Step| {
+        matches!(
+            step,
+            Step::Range { .. } | Step::Page(_) | Step::All | Step::Entries(_)
+        )
+    };
     // A path's depth in storage: a run and the element taken of it are one
     // level, and a run with nothing taken lies half way [REF-2]. An element
     // taken of `all` is one of a segment, which is a level of its own.
@@ -903,7 +947,10 @@ fn stated(question: Question, left: &[Step], right: &[Step]) -> Option<Found> {
             + 2 * path.iter().enumerate().filter(passed).count()
             + usize::from(path.last().is_some_and(run))
     };
-    let unknown = left.iter().chain(right).any(|step| matches!(step, Step::Tail(_)));
+    let unknown = left
+        .iter()
+        .chain(right)
+        .any(|step| matches!(step, Step::Tail(_)));
     let open = match question {
         Question::Overlap => true,
         // [OWN-7] one length, and at every position two identical steps or two
@@ -921,12 +968,19 @@ fn stated(question: Question, left: &[Step], right: &[Step]) -> Option<Found> {
             };
             left.len() != right.len() || !left.iter().zip(right).all(elements)
         }
-        Question::Prefix { include_equal, key_sets } if unknown => {
-            let within = same == shared && (right.len() < left.len() || right.len() == left.len() && !key_sets);
+        Question::Prefix {
+            include_equal,
+            key_sets,
+        } if unknown => {
+            let within = same == shared
+                && (right.len() < left.len() || right.len() == left.len() && !key_sets);
             let holds = same == shared && left.len() <= right.len();
             !within || include_equal && holds
         }
-        Question::Prefix { include_equal, key_sets } => {
+        Question::Prefix {
+            include_equal,
+            key_sets,
+        } => {
             let (above, below) = (depth(left), depth(right) + if key_sets { 2 } else { 0 });
             above < below || include_equal && above == below
         }
@@ -944,7 +998,10 @@ fn each_question_is_answered_as_every_pair_of_paths_does() {
     let recording = States::keeping(&["probe"]);
     let source = "fn probe(one: &u64, two: &u64, three: &u64, i: u64, j: u64) -> result: u64 reads(one), reads(two), reads(three) {\n  let sum = one^ +wrap two^;\n  return sum +wrap three^;\n}\n\nfn main() -> status: std::process::ExitStatus pure {\n  return std::process::exit_status(code: 0_u8);\n}\n";
     with_semantics(source.as_bytes(), |outcome| {
-        assert!(matches!(outcome, crate::SemanticOutcome::Complete(_)), "{outcome:?}");
+        assert!(
+            matches!(outcome, crate::SemanticOutcome::Complete(_)),
+            "{outcome:?}"
+        );
     });
     let (_, kept) = recording.finish();
     let mut state = kept[0].state().expect("the state forms");
@@ -952,10 +1009,22 @@ fn each_question_is_answered_as_every_pair_of_paths_does() {
     let questions = [
         Question::Overlap,
         Question::Exchange,
-        Question::Prefix { include_equal: false, key_sets: false },
-        Question::Prefix { include_equal: true, key_sets: false },
-        Question::Prefix { include_equal: false, key_sets: true },
-        Question::Prefix { include_equal: true, key_sets: true },
+        Question::Prefix {
+            include_equal: false,
+            key_sets: false,
+        },
+        Question::Prefix {
+            include_equal: true,
+            key_sets: false,
+        },
+        Question::Prefix {
+            include_equal: false,
+            key_sets: true,
+        },
+        Question::Prefix {
+            include_equal: true,
+            key_sets: true,
+        },
     ];
     let mut random = Lcg(1826);
     let mut told = [[0_usize; 3]; 6];
@@ -966,17 +1035,32 @@ fn each_question_is_answered_as_every_pair_of_paths_does() {
         let [left, right] = references(&mut random, state.places_mut());
         // The length of a window's part is read from the state.
         let part = |step: &Step| matches!(step, Step::Part { .. });
-        if left.paths.iter().chain(&right.paths).any(|(_, path)| path.iter().any(part)) {
+        if left
+            .paths
+            .iter()
+            .chain(&right.paths)
+            .any(|(_, path)| path.iter().any(part))
+        {
             continue;
         }
         for (count, side) in of_all.iter_mut().zip([&left, &right]) {
-            let taken = |(_, path): &Listed| path.windows(2).any(|pair| matches!(pair, [Step::All, Step::Index(_)]));
+            let taken = |(_, path): &Listed| {
+                path.windows(2)
+                    .any(|pair| matches!(pair, [Step::All, Step::Index(_)]))
+            };
             *count += usize::from(side.paths.iter().any(taken));
         }
         for (index, question) in questions.into_iter().enumerate() {
             let storage = |(_, path): &&Listed| {
                 matches!(question, Question::Prefix { .. })
-                    || !matches!(path.as_slice(), [.., Step::Range { .. } | Step::Entries(_), Step::Measure(CheckedMeasure::Length)])
+                    || !matches!(
+                        path.as_slice(),
+                        [
+                            ..,
+                            Step::Range { .. } | Step::Entries(_),
+                            Step::Measure(CheckedMeasure::Length)
+                        ]
+                    )
             };
             let mut expected = Found::default();
             for (left_root, left) in left.paths.iter().filter(storage) {
@@ -989,9 +1073,19 @@ fn each_question_is_answered_as_every_pair_of_paths_does() {
                 }
             }
             let mut walk = |left, right| {
-                let side = |node| Side { node, pages: Pages::default(), leaf: false };
-                found(&mut state, question, (&side(left), &side(right)), at, &mut |_, condition| Ok(answer(&condition)))
-                    .expect("the walk answers")
+                let side = |node| Side {
+                    node,
+                    pages: Pages::default(),
+                    leaf: false,
+                };
+                found(
+                    &mut state,
+                    question,
+                    (&side(left), &side(right)),
+                    at,
+                    &mut |_, condition| Ok(answer(&condition)),
+                )
+                .expect("the walk answers")
             };
             let (answered, kept) = walk(left.node, right.node);
             assert_eq!(
@@ -1020,6 +1114,9 @@ fn each_question_is_answered_as_every_pair_of_paths_does() {
     }
     eprintln!("answered, open, surely not: {told:?}; {lacking_differs:?} told apart");
     assert!(told.iter().flatten().all(|count| *count >= 50), "{told:?}");
-    assert!(lacking_differs.iter().all(|count| *count > 0), "{lacking_differs:?}");
+    assert!(
+        lacking_differs.iter().all(|count| *count > 0),
+        "{lacking_differs:?}"
+    );
     assert!(of_all.iter().all(|count| *count >= 20), "{of_all:?}");
 }

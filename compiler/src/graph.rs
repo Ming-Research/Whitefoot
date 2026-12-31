@@ -298,8 +298,9 @@ impl GraphIssue {
             | GraphIssueKind::DuplicatePackage { .. }
             | GraphIssueKind::BindingCycle { .. } => "MOD-11",
             // A dependency rooted at a bound name.
-            GraphIssueKind::UnboundPackage { .. }
-            | GraphIssueKind::UnknownBoundModule { .. } => "MOD-16",
+            GraphIssueKind::UnboundPackage { .. } | GraphIssueKind::UnknownBoundModule { .. } => {
+                "MOD-16"
+            }
             // An entry's fresh name and registered module.
             GraphIssueKind::DuplicateEntry { .. }
             | GraphIssueKind::UnregisteredEntryModule { .. } => "MOD-9",
@@ -869,6 +870,22 @@ pub struct ModuleSourceFile {
     pub display_path: String,
     /// The record's exact bytes.
     pub bytes: Vec<u8>,
+}
+
+impl ModuleSourceFile {
+    /// Borrows the record with its module identity and the diagnostic path
+    /// used when it was read.
+    #[must_use]
+    pub fn input(&self) -> crate::SourceInput<'_> {
+        crate::SourceInput::from_host_path(&self.logical_path, &self.display_path, &self.bytes)
+            .in_module(self.module, self.role)
+    }
+
+    /// Borrows the record using the portable record name for diagnostics.
+    #[must_use]
+    pub fn input_with_logical_display(&self) -> crate::SourceInput<'_> {
+        crate::SourceInput::new(&self.logical_path, &self.bytes).in_module(self.module, self.role)
+    }
 }
 
 /// Why a package directory cannot supply a registered module's records.
