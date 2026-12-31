@@ -527,6 +527,22 @@ example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
     OrderedChecks i.code i.env (ms n) :=
   inputs.checks run limit done
 
+-- A reading that marks ends as the code does, as ReadProgram.Parallel does,
+-- meets the premise on member ends. One extra mark at a running frame fails it.
+example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
+    (same : d.memberEnd = i.code.code.memberEnd) : i.EndsAreCodeEnds d := by
+  intro m s st f name _ marked
+  rw [← same]
+  exact marked
+
+example {R : Reader} {i : SafetyAssembly.Input R} {d : SafetyAssembly.Reading R}
+    {m s st f name} (run : RunningFrame i.code i.env m s st f) (marked : d.memberEnd f.point = some name)
+    (none : i.code.code.memberEnd f.point = none) : ¬ i.EndsAreCodeEnds d := by
+  intro ends
+  have found := ends m s st f name run marked
+  rw [none] at found
+  cases found
+
 -- Chapter evidence preserves the node map of the supplied witness.
 example {R : Reader} (i : SafetyAssembly.Input R) (w : Witness R)
     (h : ChapterPremises w i.src i.env i.start i.base.entry.2.formed)
