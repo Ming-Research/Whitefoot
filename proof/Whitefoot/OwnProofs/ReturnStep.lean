@@ -7,6 +7,7 @@ public import Whitefoot.OwnProofs.RowControl
 public import Whitefoot.OwnProofs.SavedKeys
 public import Whitefoot.OwnProofs.StepSharesReturns
 public import Whitefoot.OwnProofs.UpdateReturn
+public import Whitefoot.OwnProofs.OtherStrandsAgree
 
 /-!
 # A return keeps the invariant (#1797)

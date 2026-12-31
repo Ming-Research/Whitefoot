@@ -5,6 +5,7 @@ public import Whitefoot.OwnProofs.RowOwners
 public import Whitefoot.OwnProofs.ExitQueue
 public import Whitefoot.OwnProofs.WordsKept
 public import Whitefoot.StateProof.Edges
+public import Whitefoot.OwnProofs.ReturnPlaces
 
 /-!
 # What a row leaves to its control

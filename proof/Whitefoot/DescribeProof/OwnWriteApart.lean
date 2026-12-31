@@ -7,7 +7,6 @@ public import Whitefoot.DescribeProof.Transfers
 public import Whitefoot.ConcurrencyProof.SerialJoins
 public import Whitefoot.OwnProofs.RowOperands
 public import Whitefoot.RowActsStatements
-public import Whitefoot.SafetyProof
 public import Whitefoot.StateProof.CallWrites.Roots
 public import Whitefoot.StateProof.OwnEntry
 public import Whitefoot.StateProof.RowTrail

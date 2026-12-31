@@ -3128,6 +3128,30 @@ public import Whitefoot.DescribeProof.WaysKept.Waiting
 public import Whitefoot.StateProof.Header.HeadsAbove
 public import Whitefoot.DescribeProof.SavedPlaces.Sources
 public import Whitefoot.DescribeProof.SavedPlaces.SourceNames
+public import Whitefoot.ConcurrencyProof.CalleeEntries
+public import Whitefoot.ConcurrencyProof.ControlEntries
+public import Whitefoot.ConcurrencyProof.Owing
+public import Whitefoot.ConcurrencyProof.StepConditions
+public import Whitefoot.DescribeProof.Expressions.Conditions
+public import Whitefoot.DescribeProof.Expressions.DescriptorCases
+public import Whitefoot.DescribeProof.Expressions.HolderTrace
+public import Whitefoot.DescribeProof.GoesAtOnce
+public import Whitefoot.DescribeProof.JoinSitePoints
+public import Whitefoot.DescribeProof.OffsetMade
+public import Whitefoot.DescribeProof.RootTypes.RowStatement
+public import Whitefoot.DescribeProof.RootTypes.ValueTypes
+public import Whitefoot.DescribeProof.SavedPlaces.SlotsPresent
+public import Whitefoot.Disposition
+public import Whitefoot.MemberExchange
+public import Whitefoot.OwnProofs.AnswersIn
+public import Whitefoot.OwnProofs.HolderFits
+public import Whitefoot.OwnProofs.LastEvents
+public import Whitefoot.OwnProofs.PlaceConditions
+public import Whitefoot.OwnProofs.RootSelection
+public import Whitefoot.OwnProofs.RowDoneQualified
+public import Whitefoot.OwnProofs.RowSnapshots
+public import Whitefoot.ReaderTexts
+public import Whitefoot.RenamedSelections
 
 /-!
 The model of the specification

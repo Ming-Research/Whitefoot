@@ -29,18 +29,6 @@ variable {T Ty K C P : Type}
 variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [DecidableEq Ty]
   {R : Realized C P Ty} {w : Ongoing R.run} {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P} {p j e : Nat}
 
-/-- No frame begun by a nonwaiting function has an open state. -/
-theorem DoesNotWait.unopened {c : C} {env : Env} {A : ActId} (calm : DoesNotWait prog r c env ms p A)
-    (M : RowPremises prog c r env ms p) (opens : OpensOnlyWhereWaiting prog r)
-    (le : e ≤ p) (o : ObjId) : ¬ OpenedUnder c env r ms p A e o := by
-  rintro ⟨t, y, h, fn, i, _, he, hy, hh, from_, site, _, a, ha, _⟩
-  have lt := Nat.le_trans he le
-  obtain ⟨gn, at_, began⟩ := (M.laid.frames_known M.paths.selfTail M.run t lt y hy).1 h hh
-  obtain ⟨rfl, f, b, hf, hb, hi⟩ := M.laid.at_site at_ site
-  have no := calm_below M.laid M.paths.selfTail M.run from_ calm lt began hf
-  rw [opens _ _ _ _ a hf hb hi (List.contains_iff_mem.mpr ha)] at no
-  cases no
-
 /-- At the first turn after a call, an open statement below the callee
 excludes waiting by the callee. This suffices throughout the call, including
 the stores before individual accesses within a row. -/

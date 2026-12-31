@@ -5,6 +5,7 @@ public import Whitefoot.FormedRows
 public import Whitefoot.SafetyProof.Ownership
 public import Whitefoot.SafetyPremises.Launched
 public import Whitefoot.ConcurrencyProof.PlainPoints
+public import Whitefoot.ConcurrencyProof.StatementStops
 
 @[expose] public section
 

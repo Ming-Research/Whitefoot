@@ -1,8 +1,8 @@
 import Fixtures.RowActsInstances
 import Whitefoot.OwnProofs.Consequences
 import Whitefoot.OwnProofs.MemberConclusions
-import Whitefoot.SafetyProof
 import Whitefoot.SecondCaseBodies
+import Whitefoot.SafetyProof.Ownership
 
 /-!
 # A read the row does not reach

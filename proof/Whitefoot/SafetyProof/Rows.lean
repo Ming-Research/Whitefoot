@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.SafetyProof.Contexts
 public import Whitefoot.OwnProofs.ReferenceTracking
+public import Whitefoot.OwnProofs.ReadsTyped
 
 @[expose] public section
 

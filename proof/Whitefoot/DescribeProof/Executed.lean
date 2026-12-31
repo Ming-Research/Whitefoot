@@ -4,10 +4,7 @@ public import Whitefoot.ConcurrencyProof.PlainPoints
 public import Whitefoot.DescribeProof.CallerRecords
 public import Whitefoot.DescribeStatements
 public import Whitefoot.OwnProofs.CountedRuns
-public import Whitefoot.SafetyProof.Calls
-public import Whitefoot.SafetyProof.States
 public import Whitefoot.SafetyProof.Contexts
-public import Whitefoot.SafetyProof.Rows
 
 /-!
 # What an executed prefix gives the description of its newest machine

@@ -75,22 +75,6 @@ theorem join_none {r : StrandReach} : ∀ {ids : List StrandId} {M M' : Machine 
       exact rest _ h
     · exact rest _ h
 
-theorem claims_objects : ∀ (as : List Access) (m : Machine P) {o : ObjId} {ob : Obj},
-    (o, ob) ∈ (m.noteClaims as).objects → ∃ ob', (o, ob') ∈ m.objects
-  | [], _, _, ob, h => ⟨ob, h⟩
-  | a :: as, m, o, ob, h => by
-    have ih := fun n : Machine P => claims_objects as n (o := o) (ob := ob)
-    unfold Machine.noteClaims at ih h
-    rw [List.foldl_cons] at h
-    obtain ⟨ob', h⟩ := ih _ h
-    split at h
-    · split at h
-      · obtain ⟨⟨i, x⟩, mem, eq⟩ := List.mem_map.mp h
-        simp only at eq
-        split at eq <;> · cases eq; exact ⟨_, mem⟩
-      · exact ⟨_, h⟩
-    · exact ⟨_, h⟩
-
 end Parts
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m m₂ : Machine P}

@@ -7,6 +7,8 @@ public import Whitefoot.OwnProofs.OpenStateRootTyped
 public import Whitefoot.OwnProofs.SavedKeys
 public import Whitefoot.OwnProofs.StepSharesReturns
 public import Whitefoot.OwnProofs.UpdateReturn
+public import Whitefoot.OwnProofs.RowAgrees
+public import Whitefoot.OwnProofs.CallSteps
 
 /-!
 # The places a host call writes take their values where its row ends (#1876)

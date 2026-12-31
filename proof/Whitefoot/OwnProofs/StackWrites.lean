@@ -1,6 +1,5 @@
 module
 
-public import Whitefoot.OwnProofs.CallReturn
 public import Whitefoot.OwnProofs.Suspended
 
 /-!

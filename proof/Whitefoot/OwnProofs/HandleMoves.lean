@@ -1,6 +1,9 @@
 module
 
-public import Whitefoot.OwnProofs.OpenStateShaped
+public import Whitefoot.OwnProofs.HandleCount
+public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.OwnProofs.WalkOrder
+public import Whitefoot.StateProof.Basics
 
 /-!
 # Where the parts of a step move handles

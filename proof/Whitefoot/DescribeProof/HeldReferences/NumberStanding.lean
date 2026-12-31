@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.HeldReferences.ActiveTables
+public import Whitefoot.DescribeProof.HeldReferences.NumberPoints
 
 /-! # Selection of live references in the mixed run induction -/
 

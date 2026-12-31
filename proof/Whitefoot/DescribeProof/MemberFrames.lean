@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.StrandStacks
 public import Whitefoot.MemberView
+public import Whitefoot.DescribeProof.SiteRows
 
 /-!
 # The stack of a strand that ran the members of any site in order (part L8)

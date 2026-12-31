@@ -4,6 +4,7 @@ public import Whitefoot.OwnProofs.CallerShaped
 public import Whitefoot.OwnProofs.HostPlaces
 public import Whitefoot.OwnProofs.OtherRoots
 public import Whitefoot.OwnProofs.UpdateReturn
+public import Whitefoot.OwnProofs.PlaceConditions
 
 /-!
 # The places outside every frame that frames write on their return
@@ -40,10 +41,6 @@ namespace ReturnPlaces
 open ExitFacts BinderSet Pr Strands ControlSame Hold OpenStates
 
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Machine P}
-
-/-- The place holds nothing whose release does work. -/
-def Quiet (s : Store) (p : Place) : Prop :=
-  ∀ h, s.get? p = some h → h.releaseWork = false
 
 /-- What a stack keeps of the places its frames write on their return: a place
 outside every frame is quiet and apart from the places of the frames above it, and the

@@ -6,6 +6,7 @@ public import Whitefoot.OwnProofs.ReleaseOwners
 public import Whitefoot.OwnProofs.ReturnWrites
 public import Whitefoot.OwnProofs.RowAgrees
 public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.OwnProofs.CountedRuns
 
 /-!
 # No strand is stuck at a release or at the write of a result (part L4)
