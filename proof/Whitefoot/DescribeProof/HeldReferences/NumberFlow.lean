@@ -67,7 +67,7 @@ theorem SelectsLength.wait (sel : SelectsLength st v s x q ks ty)
     (laws : StateLaws σ) {a : ArrivalAt σ} (cover : CoversUnder σ st a v)
     (same : Shared (coverPlaces σ st v a) s t)
     (tables : ∀ tg, (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)) = [tg] →
-      ((st.projectionOf tg.root).isSome && tg.path.isEmpty) = true → TablesKept s t (.ref q ks)) :
+      OwnTables st v s t tg (.ref q ks)) :
     SelectsLength st v t x q ks ty := by
   obtain ⟨tg, one, length, other, hit⟩ := sel
   exact ⟨tg, one, length, other, (length_shared laws cover same (tables tg one) length other hit).1⟩

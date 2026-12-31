@@ -223,9 +223,11 @@ theorem projected_borrow (laws : StateLaws σ) (wf : st.WellFormed = true)
   exact ⟨taken, value, sel, there⟩
 
 /-- Recover the original view from a projected target. This uses the
-capture of the formal, even if the holder used to borrow it has changed. -/
+capture of the formal, even if the holder used to borrow it has changed. A map at or
+below one of the elements has a table of its own there, and is no view of the formal. -/
 theorem projected_view (proj : st.projectionOf tg.root = some c) (path : tg.path = [])
     (length : tg.entriesLength = true) (other : tg.capture ≠ .plain)
+    (outside : ∀ g, contentIn (evalAll σ v st) c = some g → ∀ y ∈ heldPlaces g, y.covers w.map = false)
     (hit : targetAt σ st v s tg w.held (σ.int 64 false) = true) :
     ∃ ver u g, v.place tg.root = some w.map ∧ st.rootVer tg.root = some ver ∧ st.isVer ver = true ∧
       st.tyOf ver = some u ∧ contentIn (evalAll σ v st) c = some g ∧
@@ -241,7 +243,24 @@ theorem projected_view (proj : st.projectionOf tg.root = some c) (path : tg.path
   rw [proj] at hb check
   rw [path] at check
   have test : numberAt σ s true true par (some b) w.held w.place p = true := check
-  obtain ⟨z, saved, valid⟩ := (Option.any_eq_true _ _).mp (Bool.and_eq_true_iff.mp test).2
+  have own : (EntriesWord.saved σ (some p) (some par) (some b) w.held).any
+      (fun u => u.held == w.held && (ownedAt s u.map).any u.inMap) = true := by
+    rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp test).2 with own | below
+    · exact own
+    cases par with
+    | owned _ => cases below
+    | ref _ _ => cases below
+    | range b' es keys =>
+      obtain ⟨⟨r, x, el⟩, _, hit⟩ := List.any_eq_true.mp below
+      obtain ⟨u, saved, _⟩ := (Option.any_eq_true _ _).mp hit
+      obtain ⟨i, e, r, rfl, slot, at_⟩ := Kernel.WaysKept.MapPaths.part_below saved
+      rw [at_] at saved
+      obtain ⟨map, same, _⟩ := Kernel.WaysKept.MapPaths.saved_at saved
+      obtain rfl := Kernel.WaysKept.MapPaths.held_inj same
+      have no := outside _ hb e (List.mem_of_getElem? slot)
+      rw [map] at no
+      exact absurd (covers_append e r) (Bool.eq_false_iff.mp no)
+  obtain ⟨z, saved, valid⟩ := (Option.any_eq_true _ _).mp own
   obtain ⟨mapeq, same, _⟩ := Kernel.WaysKept.MapPaths.saved_at saved
   obtain rfl := Kernel.WaysKept.MapPaths.held_inj same
   subst p
@@ -266,6 +285,7 @@ theorem projected_alias_at (laws : StateLaws σ) (wf : st.WellFormed = true)
     (number : NumberAt st v a.store ref tg [] ver w)
     (type : (st.tyOf (st.canon ref)).bind σ.referent = some (σ.int 64 false))
     (proj : st.projectionOf tg.root = some c) (path : tg.path = []) (length : tg.entriesLength = true)
+    (outside : ∀ g, contentIn (evalAll σ v st) c = some g → ∀ y ∈ heldPlaces g, y.covers w.map = false)
     (hit : targetAt σ st v a.store tg w.held (σ.int 64 false) = true) :
     let act := Act.refPart (σ := σ) name ref [] ty
     let next := st.perform act
@@ -276,7 +296,7 @@ theorem projected_alias_at (laws : StateLaws σ) (wf : st.WellFormed = true)
   obtain ⟨taken, content, _⟩ := FormsProof.number_form_at laws wf formed chosen valid nonplain recorded number FormsProof.counted_nil
   have held := FormsProof.NumberRef.content (st := st) (v := v) (s := a.store) (ref := ref) (w := w)
     ⟨tg, ver, chosen, nonplain, by simp [RefTarget.writable, length], number⟩
-  obtain ⟨k, b, par, hp, hr, hv, ht, hb, view, table⟩ := projected_view proj path length nonplain hit
+  obtain ⟨k, b, par, hp, hr, hv, ht, hb, view, table⟩ := projected_view proj path length nonplain outside hit
   refine ⟨taken, content, ?_⟩
   have give : ∀ part, st.partTarget (st.canon ref) [] tg = some part → part.entriesLength = true →
       part.capture ≠ .plain → targetAt σ st v a.store part w.held (σ.int 64 false) = true →
@@ -315,13 +335,14 @@ theorem projected_alias (laws : StateLaws σ) (wf : st.WellFormed = true)
     (found : NumberFound st a v ref [] tg ver w)
     (type : (st.tyOf (st.canon ref)).bind σ.referent = some (σ.int 64 false))
     (proj : st.projectionOf tg.root = some c) (path : tg.path = []) (length : tg.entriesLength = true)
+    (outside : ∀ g, contentIn (evalAll σ v st) c = some g → ∀ y ∈ heldPlaces g, y.covers w.map = false)
     (hit : targetAt σ st v a.store tg w.held (σ.int 64 false) = true) :
     let act := Act.refPart (σ := σ) name ref [] ty
     let next := st.perform act
     ActTaken σ st v a a act ∧ contentIn (evalAll σ v next) (next.canon name) = some w.held ∧
       SelectsLength next v a.store (next.canon name) w.place w.keys (σ.int 64 false) := by
   obtain ⟨taken, value, sel, _⟩ := projected_alias_at laws wf formed found.one found.valid found.other
-    found.recorded found.number type proj path length hit
+    found.recorded found.number type proj path length outside hit
   exact ⟨taken, value, sel⟩
 
 end Kernel.DescribeProof.HeldReferences

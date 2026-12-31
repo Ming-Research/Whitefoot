@@ -87,8 +87,9 @@ theorem taken_alias_at (laws : StateLaws σ) (wf : st.WellFormed = true)
   have canon := canon_of_has wf (has_of_isVal read)
   obtain ⟨_, _, _, t, p, selected, place, _⟩ := taken
   obtain rfl : t = tg := List.singleton_inj.mp (selected.symm.trans one)
+  have outside := fun {c} (h : st.projectionOf t.root = some c) => root.outside h
   obtain ⟨nil, _, c, g, proj, cap, apart⟩ := root
-  obtain ⟨k, base, par, hp, hr, _, ht, hb, _, table⟩ := projected_view proj nil mark other hit
+  obtain ⟨k, base, par, hp, hr, _, ht, hb, _, table⟩ := projected_view proj nil mark other (outside proj) hit
   obtain rfl := Option.some.inj (cap.symm.trans hb)
   have immune := FormsProof.scalar_immutable (s := a.store) (st := st) (v := v) (ref := ref) (path := path) mark other
   unfold throughReadPlace at place
@@ -218,9 +219,10 @@ theorem taken_alias_tracks (laws : StateLaws σ) (wf : st.WellFormed = true)
   have addr := (Held.ref.inj eq).1
   rw [← addr] at root
   obtain ⟨rfl, ver, at_⟩ := taken_alias_at laws wf cover formed taken one held root mark other hit
+  have outside := fun {c} (h : st.projectionOf tg.root = some c) => root.outside h
   obtain ⟨nil, recorded, c, g, proj, parent, apart⟩ := root
   obtain ⟨_, value, sel, empty⟩ := projected_alias_at laws wf formed one taken.2.2.1 other (fun _ _ => recorded)
-    at_ (by rw [ht, Option.bind_some, hr]) proj nil mark hit
+    at_ (by rw [ht, Option.bind_some, hr]) proj nil mark (outside proj) hit
   obtain ⟨quiet, well⟩ := perform_quiet laws (wellFormed_iff.mp wf) _ formed rfl
   have has : st.has c = true := by
     cases e : st.has c with

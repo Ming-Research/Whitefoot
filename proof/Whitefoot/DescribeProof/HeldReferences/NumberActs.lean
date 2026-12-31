@@ -182,7 +182,7 @@ theorem TracksNumber.off (laws : StateLaws σ) (cover : CoversUnder σ S a u)
     have off := away_held cover away hit q (.inr List.mem_cons_self)
     have root : z.map.root = q.root := by change z.place.root = q.root; rw [(Held.ref.inj eq).1]
     exact wordlike_off agree sub (fun h => off (root.symm.trans h)) ((counted tg mem).2 z eq)
-  intro tg one _ word eq z at_ inside
+  intro tg one _ _ _ _ _ _ word eq z at_ inside
   obtain ⟨old, selected, _, _, hit⟩ := sel
   have off := away_held cover away hit q (.inr List.mem_cons_self)
   have root : word.map.root = q.root := by change word.place.root = q.root; rw [(Held.ref.inj eq).1]

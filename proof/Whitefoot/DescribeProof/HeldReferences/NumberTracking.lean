@@ -23,6 +23,18 @@ def NumberRoot (st : State σ) (v : SValuation) (tg : RefTarget) (q : Place) : P
   tg.path = [] ∧ tg.projection = st.projectionOf tg.root ∧ ∃ c g, st.projectionOf tg.root = some c ∧ contentIn (evalAll σ v st) c = some g ∧
     ∀ y ∈ heldPlaces g, y.overlaps q = false
 
+/-- No element of the captured run is at or above the map the number is of. -/
+theorem NumberRoot.outside {tg : RefTarget} {word : EntriesWord} {c : String} (root : NumberRoot st v tg word.place)
+    (proj : st.projectionOf tg.root = some c) (g : Held) (cap : contentIn (evalAll σ v st) c = some g) :
+    ∀ y ∈ heldPlaces g, y.covers word.map = false := by
+  obtain ⟨_, _, c', g', proj', cap', apart⟩ := root
+  obtain rfl := Option.some.inj (proj'.symm.trans proj)
+  obtain rfl := Option.some.inj (cap'.symm.trans cap)
+  intro y hy
+  refine Bool.eq_false_iff.mpr fun over => ?_
+  exact absurd (Bool.or_eq_true_iff.mpr (.inl (covers_through over (ov_covers_below word.map _))))
+    (Bool.eq_false_iff.mp (apart y hy))
+
 theorem NumberRoot.move {T : State σ} {w : SValuation} {tg : RefTarget} {q : Place}
     (was : NumberRoot st v tg q) (alike : ClauseReads.TargetAlike st T v w tg) : NumberRoot T w tg q := by
   obtain ⟨path, recorded, c, g, proj, value, separate⟩ := was
@@ -67,13 +79,13 @@ theorem TracksEither.selected (track : TracksEither st v s A x) (laws : StateLaw
     rw [(counted tg mem).1.1]
     exact fun _ h => nomatch h
 
-/-- Only an actual, marked scalar on the projected root needs a table
+/-- Only an actual, marked scalar of the projected root's own selection needs a table
 comparison beyond the ordinary covered places. -/
 def NumberTables (st : State σ) (v : SValuation) (s t : Store) (x : String) : Prop :=
   ∀ u ty, st.tyOf x = some u → σ.referent u = some ty → st.placesKnown x = true →
     ∀ q ks, contentIn (evalAll σ v st) x = some (.ref q ks) → SelectsLength st v s x q ks ty →
     ∀ tg, (st.targetsOf st.nodes.length x).filter (RefTarget.selected v (evalAll σ v st)) = [tg] →
-      ((st.projectionOf tg.root).isSome && tg.path.isEmpty) = true → TablesKept s t (.ref q ks)
+      OwnTables st v s t tg (.ref q ks)
 
 theorem TracksEither.wait (track : TracksEither st v s A x) (laws : StateLaws σ)
     {a : ArrivalAt σ} (cover : CoversUnder σ st a v) (same : Shared (coverPlaces σ st v a) s t)

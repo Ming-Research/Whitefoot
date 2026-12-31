@@ -936,12 +936,18 @@ theorem Held.holds_range {h : Held} {q : Place} (inside : h.holds q = true) :
 /-- A number belongs to the map the known path selects, or, where the
 selection was one a header's cover saved, to a map below that path. The path from a
 range formal selects one of its elements, below which a map has its own table. With
-no path the selection is the formal's own. -/
+no path the selection is the formal's own, or one of a map at or below one of its
+elements, which a name of the part of the run can select after its subscript has left
+the path. -/
 def numberAt (σ : StateSetting) (s : Store) (projected empty : Bool) (parent : Held)
     (mapTy : Option σ.Ty) (h : Held) (q m : Place) : Bool :=
   let holds := fun (w : EntriesWord) => w.held == h && (ownedAt s w.map).any w.inMap
   m.covers q && match projected && empty with
-    | true => (EntriesWord.saved σ (some m) (some parent) mapTy h).any holds
+    | true => (EntriesWord.saved σ (some m) (some parent) mapTy h).any holds ||
+      match mapTy, parent with
+      | some ty, .range _ es _ => (valuesBelow σ true (projectRange s es) ty []).any fun (r, _, el) =>
+          (EntriesWord.saved σ (partPlace (some m) (some parent) r) none (some el) h).any holds
+      | _, _ => false
     | false => (!projected || parent.holds q) && ((EntriesWord.saved σ (some m) none mapTy h).any holds ||
       match mapTy, ownedAt s m with
       | some ty, some v => (valuesBelow σ false v ty []).any fun (r, _, el) =>

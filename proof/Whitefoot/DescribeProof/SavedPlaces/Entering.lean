@@ -281,9 +281,10 @@ theorem placed_of_named {I : State σ} (laws : StateLaws σ) (wf : E.WellFormed 
   case inr =>
     obtain ⟨rfl, word, eq, _⟩ := HeldReferences.length_word laws mark other hit
     obtain ⟨rfl, rfl⟩ := Held.ref.inj eq
+    have outside := fun {c} (h : I.projectionOf u.root = some c) => info.outside h
     obtain ⟨nil, _, c, _, hc, _⟩ := info
     obtain ⟨k, bty, g, place, hv, _, ht, cap, view, _⟩ := HeldReferences.projected_view
-      (w := word) hc nil mark other hit
+      (w := word) hc nil mark other (outside hc) hit
     obtain ⟨ev, first⟩ := located
     obtain ⟨base, typed⟩ := HeaderInvariants.root_typed (Extend.wellFormed_iff.mp wf) first
     obtain ⟨k', ver', type'⟩ := A.roots _ _ _ first typed

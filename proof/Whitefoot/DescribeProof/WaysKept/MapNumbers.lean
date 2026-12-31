@@ -181,6 +181,18 @@ private theorem stored (tables : TablesKept s t h) (ok : holds s h w = true) : h
   obtain ⟨y, there, table⟩ := Option.bind_eq_some_iff.mp fixed
   exact Bool.and_eq_true_iff.mpr ⟨same, (Option.any_eq_true _ _).mpr ⟨y, there, inMap_iff.mpr table⟩⟩
 
+/-- A word saved at a part of a run lies at or below one of its elements. -/
+theorem part_below {es ks : List Place} {b : RunBase} {r : Path} {el : Option σ.Ty}
+    (saved : EntriesWord.saved σ (partPlace (some p) (some (.range b es ks)) r) none el h = some w) :
+    ∃ i e r', r = i :: r' ∧ es[i]? = some e ∧
+      partPlace (some p) (some (.range b es ks)) r = some (e.below r') := by
+  cases r with
+  | nil => simp [partPlace, EntriesWord.saved] at saved
+  | cons i r =>
+    cases slot : es[i]? with
+    | none => simp [partPlace, slot, EntriesWord.saved] at saved
+    | some e => exact ⟨i, e, r, rfl, slot, by simp [partPlace, slot]⟩
+
 /-- The physical test also identifies a projected parent as a range. -/
 theorem physical (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesKept s t h)
     {projected empty : Bool} {par : Held} {q : Place}
@@ -195,15 +207,47 @@ theorem physical (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : Table
     rw [yes] at ok
     cases empty with
     | true =>
-      obtain ⟨_, saved, _⟩ := (Option.any_eq_true _ _).mp ok
-      exact (saved_at saved).2.2 par rfl
+      rcases Bool.or_eq_true_iff.mp ok with own | below
+      · obtain ⟨_, saved, _⟩ := (Option.any_eq_true _ _).mp own
+        exact (saved_at saved).2.2 par rfl
+      cases ty with
+      | none => cases below
+      | some base =>
+        cases par with
+        | range b es ks => exact ⟨b, es, ks, rfl⟩
+        | _ => cases below
     | false =>
       obtain ⟨b, es, ks, eq, _⟩ := Held.holds_range (Bool.and_eq_true_iff.mp ok).1
       exact ⟨b, es, ks, eq⟩
   cases branch : projected && empty with
   | true =>
     rw [branch] at ok
-    obtain ⟨u, saved, good⟩ := (Option.any_eq_true _ _).mp ok
+    rcases Bool.or_eq_true_iff.mp ok with own | below
+    · obtain ⟨u, saved, good⟩ := (Option.any_eq_true _ _).mp own
+      exact Bool.or_eq_true_iff.mpr (.inl ((Option.any_eq_true _ _).mpr ⟨u, saved, stored tables good⟩))
+    refine Bool.or_eq_true_iff.mpr (.inr ?_)
+    cases ty with
+    | none => cases below
+    | some base =>
+    cases par with
+    | owned _ => cases below
+    | ref _ _ => cases below
+    | range b es ks =>
+    obtain ⟨⟨r, x, el⟩, mem, hit⟩ := List.any_eq_true.mp below
+    obtain ⟨u, saved, good⟩ := (Option.any_eq_true _ _).mp hit
+    obtain ⟨i, e, r, rfl, slot, at_⟩ := part_below saved
+    rw [at_] at saved
+    have map := (saved_at saved).1
+    have value := (valuesBelow_tags mem).1
+    change (projectRange s es).at? (i :: r) = some x at value
+    rw [projectRange_at, slot, Option.bind_some] at value
+    have atMap : ownedAt s u.map = some x := by rw [map]; exact value
+    obtain ⟨same, valid⟩ := Bool.and_eq_true_iff.mp good
+    rw [atMap] at valid
+    obtain ⟨y, listed, _⟩ := projected_member laws heads tables (eq_of_beq same) map slot mem valid
+    refine List.any_eq_true.mpr ⟨(i :: r, y, el), listed, ?_⟩
+    change (EntriesWord.saved σ (partPlace (some p) (some (.range b es ks)) (i :: r)) none (some el) h).any _ = true
+    rw [at_]
     exact (Option.any_eq_true _ _).mpr ⟨u, saved, stored tables good⟩
   | false =>
     rw [branch] at ok

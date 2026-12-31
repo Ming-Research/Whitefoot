@@ -57,6 +57,7 @@ theorem projected_arrival (A : Arrived E I h nexts a0 a v0 v w)
     (one : incomingTargets I v r = [tg]) (root : tg.root = l.root)
     (mark : tg.entriesLength = true) (other : tg.capture ≠ .plain) (nil : tg.path = [])
     (proj : I.projectionOf tg.root = some c)
+    (outside : ∀ g, contentIn (evalAll σ v I) c = some g → ∀ y ∈ heldPlaces g, y.covers word.map = false)
     (hit : targetAt σ I v a.store tg word.held (σ.int 64 false) = true) :
     let S := headerSummaries E h
     let memo := evalAll σ w S
@@ -67,7 +68,7 @@ theorem projected_arrival (A : Arrived E I h nexts a0 a v0 v w)
         (contentValue memo t.ver) ((t.choice.bind S.tyOf).bind σ.referent) word.place = true := by
   obtain ⟨exact_, empty⟩ := projected_exact A.formed A.describes hr hl nonplain hv one root mark nil
     (by rw [proj]; rfl)
-  obtain ⟨k, u, g, place, hv', _, ht, cap, view, table⟩ := projected_view proj nil mark other hit
+  obtain ⟨k, u, g, place, hv', _, ht, cap, view, table⟩ := projected_view proj nil mark other outside hit
   obtain ⟨_, selected⟩ := A.one_chosen hr hl hty hv hp valid content range one root.symm
   rw [root] at place hv' proj
   obtain ⟨ev, first⟩ := A.ok.located r ls hr l hl
@@ -117,7 +118,9 @@ theorem projected_input (A : Arrived E I h nexts a0 a v0 v w) (input : InputSele
     (stored : a.store.get? p = some (.ref q keys))
     (one : incomingTargets I v r = [tg]) (root : tg.root = l.root)
     (mark : tg.entriesLength = true) (other : tg.capture ≠ .plain) (nil : tg.path = [])
-    (proj : I.projectionOf tg.root = some c) :
+    (proj : I.projectionOf tg.root = some c)
+    (outside : ∀ g, contentIn (evalAll σ v I) c = some g →
+      ∀ word : EntriesWord, word.held = .ref q keys → ∀ y ∈ heldPlaces g, y.covers word.map = false) :
     let S := headerSummaries E h
     let memo := evalAll σ w S
     let t := h.target (headerBases E h) r l
@@ -143,7 +146,8 @@ theorem projected_input (A : Arrived E I h nexts a0 a v0 v w) (input : InputSele
   obtain ⟨addr, selectors⟩ := Held.ref.inj same
   subst q keys
   obtain ⟨sel, there, placed⟩ := projected_arrival A hr hl nonplain hty ref hv hp valid
-    (word := word) content range one root mark other nil proj hit
+    (word := word) content range one root mark other nil proj
+    (fun g cap => outside g cap word same) hit
   obtain ⟨_, empty⟩ := projected_exact A.formed A.describes hr hl nonplain hv one root mark nil (by rw [proj]; rfl)
   refine ⟨⟨(sel.facts A.laws).1, (by intro _ _ _ h; cases h), ?_, there⟩, placed⟩
   intro z mem _ x hx

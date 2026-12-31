@@ -168,7 +168,7 @@ theorem TracksEither.put_outside {A : Place → σ.Ty → Prop} (was : TracksEit
     have root : z.map.root = q.root := by change z.place.root = q.root; rw [(Held.ref.inj eq).1]
     exact table_of_put put (sep _ root) z rfl map here inside
   have now := length_shared_root laws cover (s := s) (t := t) (fun _ _ eq _ above =>
-    ownedAt_put put (sep _ ((covers_iff.mp above).1.trans eq))) (fun _ => tables) mark other hit
+    ownedAt_put put (sep _ ((covers_iff.mp above).1.trans eq))) (fun _ _ _ _ _ _ => tables) mark other hit
   refine ⟨⟨tg, one, mark, other, now.1⟩, fun z mem => ⟨(info z mem).1, fun w eq => ?_⟩⟩
   have root : w.map.root = q.root := by change w.place.root = q.root; rw [(Held.ref.inj eq).1]
   exact wordlike_put led put ((info z mem).2 w eq) (fun over => (off (root.symm.trans (covers_iff.mp over).1)).elim)

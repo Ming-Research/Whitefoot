@@ -63,7 +63,19 @@ theorem number_word {projected empty : Bool} {parent : Held} {ty : Option σ.Ty}
   unfold numberAt at found
   have hit := (Bool.and_eq_true_iff.mp found).2
   cases branch : projected && empty with
-  | true => rw [branch] at hit; exact take _ _ _ hit
+  | true =>
+    rw [branch] at hit
+    rcases Bool.or_eq_true_iff.mp hit with own | below
+    · exact take _ _ _ own
+    cases ty with
+    | none => cases below
+    | some ty =>
+      cases parent with
+      | owned _ => cases below
+      | ref _ _ => cases below
+      | range _ _ _ =>
+        obtain ⟨⟨_, _, _⟩, _, yes⟩ := List.any_eq_true.mp below
+        exact take _ _ _ yes
   | false =>
     rw [branch] at hit
     rcases Bool.or_eq_true_iff.mp (Bool.and_eq_true_iff.mp hit).2 with direct | below
@@ -138,8 +150,18 @@ theorem length_kept (laws : StateLaws σ) (heads : HeadsKept s t (.ref q ks))
   have now := length_target_moves laws heads tables walk length at_
   exact ⟨now, length_typed laws length other now⟩
 
+/-- What the number of a map's selected entries needs of a change of the store besides
+the covered places: where the map lies outside each element a range formal captured,
+its table stays. Only the length of the formal's own selection lies there. -/
+def OwnTables (st : State σ) (v : SValuation) (s t : Store) (tg : RefTarget) (h : Held) : Prop :=
+  ∀ c g, st.projectionOf tg.root = some c → contentIn (evalAll σ v st) c = some g → tg.path = [] →
+    (∀ u : EntriesWord, u.held = h → ∀ y ∈ heldPlaces g, y.covers u.map = false) → TablesKept s t h
+
 private theorem shared_number {parent : Held} {tp : Option σ.Ty} {m : Place} {proj empty : Bool}
-    (tables : (proj && empty) = true → TablesKept s t h) (base : (proj && empty) = false → ownedAt t m = ownedAt s m)
+    (shares : ∀ y ∈ heldPlaces parent, ∀ x : Place, y.covers x = true → ownedAt t x = ownedAt s x)
+    (tables : (proj && empty) = true →
+      (∀ u : EntriesWord, u.held = h → ∀ y ∈ heldPlaces parent, y.covers u.map = false) → TablesKept s t h)
+    (base : (proj && empty) = false → ownedAt t m = ownedAt s m)
     (ok : numberAt σ s proj empty parent tp h q m = true) :
     numberAt σ t proj empty parent tp h q m = true := by
   let holds := fun (a : Store) (u : EntriesWord) => u.held == h && (ownedAt a u.map).any u.inMap
@@ -163,15 +185,40 @@ private theorem shared_number {parent : Held} {tp : Option σ.Ty} {m : Place} {p
   cases branch : proj && empty with
   | true =>
     rw [branch] at hit
-    obtain ⟨u, at_, valid⟩ := (Option.any_eq_true _ _).mp hit
-    obtain ⟨same, table⟩ := Bool.and_eq_true_iff.mp valid
-    obtain ⟨x, here, good⟩ := (Option.any_eq_true _ _).mp table
-    have fixed := tables branch u (eq_of_beq same) x here good
-    unfold Place.below at fixed
-    rw [ownedAt_suffix] at fixed
-    obtain ⟨y, there, next⟩ := Option.bind_eq_some_iff.mp fixed
-    exact (Option.any_eq_true _ _).mpr ⟨u, at_, Bool.and_eq_true_iff.mpr ⟨same,
-      (Option.any_eq_true _ _).mpr ⟨y, there, MapPaths.inMap_iff.mpr next⟩⟩⟩
+    have keep : ∀ u : EntriesWord, MapPaths.holds s h u = true → MapPaths.holds t h u = true := by
+      intro u valid
+      obtain ⟨same, table⟩ := Bool.and_eq_true_iff.mp valid
+      by_cases over : ∃ y ∈ heldPlaces parent, y.covers u.map = true
+      · obtain ⟨y, hy, over⟩ := over
+        exact Bool.and_eq_true_iff.mpr ⟨same, by rw [shares y hy _ over]; exact table⟩
+      obtain ⟨x, here, good⟩ := (Option.any_eq_true _ _).mp table
+      have fixed := tables branch (fun z eq y hy => by
+        rw [MapPaths.held_inj (eq.trans (eq_of_beq same).symm)]
+        exact Bool.eq_false_iff.mpr fun yes => over ⟨y, hy, yes⟩) u (eq_of_beq same) x here good
+      unfold Place.below at fixed
+      rw [ownedAt_suffix] at fixed
+      obtain ⟨y, there, next⟩ := Option.bind_eq_some_iff.mp fixed
+      exact Bool.and_eq_true_iff.mpr ⟨same,
+        (Option.any_eq_true _ _).mpr ⟨y, there, MapPaths.inMap_iff.mpr next⟩⟩
+    rcases Bool.or_eq_true_iff.mp hit with own | below
+    · obtain ⟨u, at_, valid⟩ := (Option.any_eq_true _ _).mp own
+      exact Bool.or_eq_true_iff.mpr (.inl ((Option.any_eq_true _ _).mpr ⟨u, at_, keep u valid⟩))
+    refine Bool.or_eq_true_iff.mpr (.inr ?_)
+    cases tp with
+    | none => cases below
+    | some tp =>
+      cases parent with
+      | owned _ => cases below
+      | ref _ _ => cases below
+      | range b es keys =>
+        have slots : es.map (ownedAt t) = es.map (ownedAt s) :=
+          List.map_congr_left fun y hy => shares y hy y (covers_self _)
+        have run : projectRange t es = projectRange s es := by simp only [projectRange, projectSlots, slots]
+        change (valuesBelow σ true (projectRange t es) tp []).any _ = true
+        rw [run]
+        obtain ⟨⟨r, x, el⟩, mem, good⟩ := List.any_eq_true.mp below
+        obtain ⟨u, at_, valid⟩ := (Option.any_eq_true _ _).mp good
+        exact List.any_eq_true.mpr ⟨(r, x, el), mem, (Option.any_eq_true _ _).mpr ⟨u, at_, keep u valid⟩⟩
   | false =>
     rw [branch] at hit
     obtain ⟨inside, hit⟩ := Bool.and_eq_true_iff.mp hit
@@ -193,11 +240,11 @@ private theorem shared_number {parent : Held} {tp : Option σ.Ty} {m : Place} {p
         exact List.any_eq_true.mpr ⟨(r, x, el), mem, localMap r (some el) (base branch) good⟩
 
 /-- During a wait, agreement at the covered places gives the root walk and
-all the projected slots. Only the length of a projected root needs
+all the projected slots. Only the length of a projected root's own selection needs
 separate evidence about its fixed table. -/
 theorem length_shared_root (laws : StateLaws σ) {a : ArrivalAt σ}
     (cover : CoversUnder σ st a v) (same : ∀ y ∈ coverPlaces σ st v a, y.root = q.root → ∀ x : Place, y.covers x = true → ownedAt t x = ownedAt s x)
-    (tables : ((st.projectionOf tg.root).isSome && tg.path.isEmpty) = true → TablesKept s t (.ref q ks))
+    (tables : OwnTables st v s t tg (.ref q ks))
     (length : tg.entriesLength = true) (other : tg.capture ≠ .plain)
     (at_ : targetAt σ st v s tg (.ref q ks) ty = true) :
     targetAt σ st v t tg (.ref q ks) ty = true ∧ ReferentThere σ t ty (.ref q ks) := by
@@ -236,7 +283,12 @@ theorem length_shared_root (laws : StateLaws σ) {a : ArrivalAt σ}
           simp only [captureContents, projectRange, projectSlots, slots]
       exact captures
   obtain ⟨m, named, check⟩ := (Option.any_eq_true _ _).mp hit
-  have physical := shared_number (t := t) tables (by
+  have physical := shared_number (t := t) (fun y hy => same y (inside y hy) (roots y hy))
+    (fun own separate => by
+      obtain ⟨some_, nil⟩ := Bool.and_eq_true_iff.mp own
+      obtain ⟨c, hc⟩ := Option.isSome_iff_exists.mp some_
+      rw [hc] at hb
+      exact tables c parent hc hb (List.isEmpty_iff.mp nil) separate) (by
     intro nonempty
     split at named
     · next empty =>
@@ -278,7 +330,7 @@ theorem length_shared_root (laws : StateLaws σ) {a : ArrivalAt σ}
 
 theorem length_shared (laws : StateLaws σ) {a : ArrivalAt σ}
     (cover : CoversUnder σ st a v) (same : Shared (coverPlaces σ st v a) s t)
-    (tables : ((st.projectionOf tg.root).isSome && tg.path.isEmpty) = true → TablesKept s t (.ref q ks))
+    (tables : OwnTables st v s t tg (.ref q ks))
     (length : tg.entriesLength = true) (other : tg.capture ≠ .plain)
     (at_ : targetAt σ st v s tg (.ref q ks) ty = true) :
     targetAt σ st v t tg (.ref q ks) ty = true ∧ ReferentThere σ t ty (.ref q ks) := by
