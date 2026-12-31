@@ -29,6 +29,6 @@ jobs:
         working-directory: proof
         run: |
           perl ../.github/run-check.pl lean-probe lake build Whitefoot.ObligationProblem.DerivesProof \
-            Whitefoot.StateProof.CheckedSources Whitefoot.StateProof.CheckedTyping Whitefoot.LaunchSteps 2>&1 |
-            grep -v '^✔\|^== RUNNING' | tail -n 400
+            Whitefoot.StateProof.CheckedSources Whitefoot.StateProof.CheckedTyping Whitefoot.LaunchSteps Fixtures.ReferentVersions 2>&1 |
+            grep -A25 'error:\|warning:\|^==' | cut -c1-600
           exit "${PIPESTATUS[0]}"

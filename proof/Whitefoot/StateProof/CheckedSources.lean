@@ -323,9 +323,9 @@ theorem Chosen.agrees (laws : StateLaws σ) {st s t : State σ} {v : SValuation}
         evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history) (.measure b.base b.label) ∧
       ((evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
           (.measure b.base b.label)).isSome = true →
-        typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf
+        Kernel.typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf
             (.measure (.name b.checked) b.label) =
-          typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf (.measure b.base b.label))) ∧
+          Kernel.typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf (.measure b.base b.label))) ∧
       ((∃ x, b.base = .name x) ∨ (evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
           (.measure b.base b.label)).isSome = true →
         ∃ W ty, Holds1 t v b.checked W ty ∧ σ.typed W ty = true) from
@@ -362,9 +362,9 @@ theorem Chosen.agrees (laws : StateLaws σ) {st s t : State σ} {v : SValuation}
       positions typeOf partType absent held typed (Option.isSome_iff_exists.2 ⟨z, original⟩)
       chooses choice.one choice.version choice.projected choice.place choice.operands
       choice.reference choice.refTy choice.source stored
-    have same : typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf
+    have same : Kernel.typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf
           (.measure (.name b.checked) b.label) =
-        typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf (.measure b.base b.label) := by
+        Kernel.typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf (.measure b.base b.label) := by
       rw [ReadMapProof.typeOf_measure, ReadMapProof.typeOf_measure,
         held_type later actualPart entry now history, partOf]
     exact ⟨⟨(held_number later actualPart entry now history b.label).trans (number.symm.trans original),

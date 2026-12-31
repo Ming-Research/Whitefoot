@@ -379,7 +379,7 @@ theorem selected_occurrence (laws : StateLaws σ)
     ∃ u, Holds1 t v b.checked u ty ∧ σ.typed u ty = true ∧
       evalVal σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history)
         (.measure b.base b.label) = (σ.measure ty b.label u).map Val.int ∧
-      typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf b.base = some ty := by
+      Kernel.typeOf σ.toRelSetting (frameOf σ t (evalAll σ v t) entry now history).tyOf b.base = some ty := by
   obtain ⟨r, ty', u, walk, part, number, partOf⟩ := actual_walk later held found positions defined
   have named : ∀ i ∈ suffix.subscripts, st.has i = true :=
     fun i hi => has_of_isVal (List.all_eq_true.1 indices i hi)

@@ -720,7 +720,7 @@ theorem reading_of (B : Base E v entry now hist) {C : Ctx} {g : RelFrame σ.toRe
             | none => rw [ht] at like; cases like
             | some s =>
               rw [ht] at like
-              have eq : s = ty' := B.laws.same_ty _ _ like
+              have eq : s = ty' := (B.laws.same_ty _ _ like).symm
               rw [eq] at ht
               rw [← B.origin_mem U.toBelow _ _ o ho, ← B.origin_mem U.toBelow _ _ o' hx,
                 B.mem_named hyv hty, B.mem_named hxv ht]
