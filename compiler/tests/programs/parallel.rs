@@ -297,9 +297,10 @@ fn put(out: &u64, value: u64) -> result: unit writes(out) {
 "#;
 
 /// Loops in which one iteration alone writes a place declared outside them,
-/// by each form a body can write one, with what source order gives for
-/// `n = 4096` and `at = 3000`.
-const ONE_WRITER_LOOPS: [(&str, u64, &str); 18] = [
+/// by each form a body can write one, and nested loops that write a local
+/// array's elements, with what source order gives for `n = 4096` and
+/// `at = 3000`.
+const ONE_WRITER_LOOPS: [(&str, u64, &str); 21] = [
     ("element", 3000, r#"fn element(n: u64, at: u64) -> result: u64 pure {
   let cells = array_filled::<u64, 2>(value: 5_u64);
   for (i in 0_u64..n) {
@@ -523,14 +524,50 @@ const ONE_WRITER_LOOPS: [(&str, u64, &str); 18] = [
   return cells[7_u64];
 }
 "#),
+    ("grid_local", 14, r#"fn grid_local(n: u64, at: u64) -> result: u64 pure {
+  let row = array_filled::<u64, 8>(value: 5_u64);
+  let cells = array_filled::<Array<u64, 8>, 8>(value: row);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..8_u64) {
+      set cells[r][i] = r +wrap i;
+    }
+  }
+  return cells[7_u64][7_u64];
+}
+"#),
+    ("grid_after", 14, r#"fn grid_after(n: u64, at: u64) -> result: u64 pure {
+  let row = array_filled::<u64, 8>(value: 5_u64);
+  let cells = array_filled::<Array<u64, 8>, 8>(value: row);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..8_u64) {
+      set cells[r][i] = r +wrap i;
+    }
+    let extra = r +wrap 1_u64;
+  }
+  return cells[7_u64][7_u64];
+}
+"#),
+    ("straight_i", 7, r#"fn straight_i(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 8>(value: 5_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..8_u64) {
+      if r == 2_u64 {
+        set cells[i] = i;
+      }
+    }
+  }
+  return cells[7_u64];
+}
+"#),
 ];
 
 /// Loops in which one iteration alone changes which storage a local `Box`
 /// owns: by an exchange, in the body, through a reference variable or in a
 /// function it calls, and by a growth that may move the storage. The owner
-/// may lie in a struct or another `Box`, stand beside a sum, or be read by an
-/// inner loop after the change.
-const OWNER_LOOPS: [(&str, u64, &str); 13] = [
+/// may lie in a struct or another `Box`, stand beside a sum, or be read or
+/// counted through by inner loops after the change. `box_placed` changes only
+/// what the owner points to.
+const OWNER_LOOPS: [(&str, u64, &str); 17] = [
     ("box_swapped", 9, r#"fn box_swapped(n: u64, at: u64) -> result: u64 pure {
   let one = box_new::<u64>(value: 5_u64);
   let two = box_new::<u64>(value: 9_u64);
@@ -714,6 +751,75 @@ fn swapped_in_a_struct(n: u64, at: u64) -> result: u64 pure {
     }
   }
   return one.inner;
+}
+"#),
+    ("nested_run_swapped", 9, r#"fn nested_run_swapped(n: u64, at: u64) -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let two = box_array_filled::<u64>(count: 8_u64, value: 9_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          swap(first: &one, second: &two);
+        }
+      }
+    }
+  }
+  if 3_u64 < one.inner.len {
+    return one.inner[3_u64];
+  }
+  return 1_u64;
+}
+"#),
+    ("swapped_then_counted", 521, r#"fn swapped_then_counted(n: u64, at: u64) -> result: u64 pure {
+  let one = box_array_filled::<u64>(count: 8_u64, value: 5_u64);
+  let two = box_array_filled::<u64>(count: 8_u64, value: 9_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      swap(first: &one, second: &two);
+      if 8_u64 <= one.inner.len {
+        for (i in 0_u64..n) {
+          let bucket = i % 8_u64;
+          set one.inner[bucket] = one.inner[bucket] +wrap 1_u64;
+        }
+      }
+    }
+  }
+  if 3_u64 < one.inner.len {
+    return one.inner[3_u64];
+  }
+  return 1_u64;
+}
+"#),
+    ("swapped_above_two", 18, r#"fn swapped_above_two(n: u64, at: u64) -> result: u64 pure {
+  let one = box_new::<u64>(value: 5_u64);
+  let two = box_new::<u64>(value: 9_u64);
+  let cells = array_filled::<u64, 8>(value: 0_u64);
+  for (q in 0_u64..4_u64) {
+    if q == 1_u64 {
+      swap(first: &one, second: &two);
+      for (r in 0_u64..8_u64) {
+        for (i in 0_u64..n) {
+          if i == at {
+            set cells[r] = one.inner;
+          }
+        }
+      }
+    }
+  }
+  return cells[7_u64] +wrap one.inner;
+}
+"#),
+    ("box_placed", 1, r#"fn box_placed(n: u64, at: u64) -> result: u64 pure {
+  let small = box_slots_new::<u64>(capacity: 4_u64);
+  for (i in 0_u64..n) {
+    if i == at {
+      if small.inner.len < small.inner.cap {
+        place_back(window: &small.inner, value: i);
+      }
+    }
+  }
+  return small.inner.len;
 }
 "#),
 ];
