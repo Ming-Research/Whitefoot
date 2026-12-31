@@ -33,7 +33,7 @@ def GuardReadsCovered : Prop :=
     (r : Realization T P) (vm : ViewMap) (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P)
     (callers : List (Frame P)) (o : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : P) (fn : String)
     (i : Nat) (g : Fn T K) (v : BodyView T) (q : Place),
-    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → R.MemberFree →
+    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → ProjectionAgrees prog r → R.MemberFree →
     R.run.Reached m →
     HeadersMatchTheirStatements R → m.ended = none → m.strand? s = some st → st.pending = [] →
     st.mode = .atomic o h seen next → h.words[seen.length]? = none →
@@ -52,7 +52,7 @@ def GuardReadsDeclared : Prop :=
     (callers : List (Frame P)) (o : ObjId) (h : Atomic) (seen : List (Held × Nat)) (next : P) (fn : String)
     (i : Nat) (g : Fn T K) (v : BodyView T) (q : Place),
     Accepted prog r.states →
-    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → R.MemberFree →
+    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → ProjectionAgrees prog r → R.MemberFree →
     R.run.Reached m →
     HeadersMatchTheirStatements R → m.ended = none → m.strand? s = some st → st.pending = [] →
     st.mode = .atomic o h seen next → h.words[seen.length]? = none →
@@ -100,7 +100,7 @@ end ViewsProof
 open ViewsProof in
 /-- EFF-2 and SHARE-2: the reads of a waiting guard are covered. -/
 theorem guardReadsCovered : GuardReadsCovered := by
-  intro C P T K _ _ _ _ _ R prog r vm m s st f callers o h seen next fn i g v q va runs free reach headers live hs hp hm words
+  intro C P T K _ _ _ _ _ R prog r vm m s st f callers o h seen next fn i g v q va runs projection free reach headers live hs hp hm words
     others hf site hg hv attempts passed
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have agreed := allAgree_of_agreeing returnAgrees R.run m reach
@@ -172,15 +172,17 @@ theorem guardReadsCovered : GuardReadsCovered := by
   refine ⟨e, exhibits, fun n len => ?_⟩
   obtain ⟨anchored, path⟩ := cuts n len
   rw [path]
-  exact covers n anchored
+  obtain ⟨d, hd, over⟩ := covers n anchored
+  have matchCut := projection _ g v _ hg hv m f site y hy z root n anchored
+  exact ⟨d, matchCut.atNode hd, over⟩
 
 open ViewsProof in
 /-- EFF-2 and SHARE-2: the reads of a waiting guard lie under the declared row. -/
 theorem guardReadsDeclared : GuardReadsDeclared := by
-  intro C P T K _ _ _ _ _ R prog r vm m s st f callers o h seen next fn i g v q accepts va runs free reach headers live hs hp
+  intro C P T K _ _ _ _ _ R prog r vm m s st f callers o h seen next fn i g v q accepts va runs projection free reach headers live hs hp
     hm words others hf site hg hv attempts passed
   obtain ⟨e, member, covers⟩ := guardReadsCovered C P T K R prog r vm m s st f callers o h seen next fn i g v q va runs
-    free reach headers live hs hp hm words others hf site hg hv attempts passed
+    projection free reach headers live hs hp hm words others hf site hg hv attempts passed
   obtain ⟨w, hw, _, len, path⟩ := entry_states (accepted_function accepts (List.mem_of_find?_eq_some hg) hv).2.2 member
   refine ⟨w, hw, ?_⟩
   rw [← path]

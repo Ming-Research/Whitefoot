@@ -381,19 +381,19 @@ open ReadsTyped in
 their nodes do, each read of a row and of a guard gives a value of the kind
 chapter 7's view gives its place, once each event's reads do from the facts
 before it. -/
-theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P] [PointReading P]
+theorem flatReadsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C P] [PointReading P]
     [DecidableEq Ty] {R : Realized C P Ty} {runs : Nat → String → Option Bool} (free : R.MemberFree)
     (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.run.Reached m) (attempts : RowsAttemptTheirNode R)
     (headers : HeadersMatchTheirStatements R)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (refs : ReferencesKinded R runs) :
-    ReadsTyped R.code R.env R.tc R.pr R.prog R.nodeOf.node runs := by
+    FlatReadsTyped R.code R.env R.tc R.pr R.prog R.nodeOf.node runs R.val := by
   intro m s x f fs reach live look _ none_ frames
   refine ⟨fun run => ?_, fun o h seen next waits all others => ?_⟩
   · have running : R.run.Running m s x f := Realized.run_running.mpr ⟨reach, live, look, none_, run, fs, frames⟩
     obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of (reached m reach) running
     let d := RowPart.ofPrefix (reached m reach) (Realized.run_attempts free attempts) running point body atNode state .entry
     obtain ⟨_, along⟩ := refs m s x f fs fn j b reach live look none_ frames point body
-    exact ⟨fn, j, d.context, input, node, d.widths.key, point, d.nodeAtRow, row_answers d boundaries named
+    exact ⟨fn, j, d.context, input, node, point, d.nodeAtRow, row_answers d boundaries named
       (fun pre post e row u acc split path count =>
         along run input node pre post e row u acc d.nodeAtRow split path count) _ _ _ .entry⟩
   · have here := reached m reach
@@ -420,7 +420,7 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
     have header := Realized.run_headers free headers m s x f fs o h seen next fn j _ a node (Realized.run_at.mpr reach)
       Realized.run_calm live look none_ waits words others frames point
       found
-    refine ⟨fn, j, ctxAt R.tc (R.pr fn) b j, a, node, (keyWidths (R.val m f)).key, point, found,
+    refine ⟨fn, j, ctxAt R.tc (R.pr fn) b j, a, node, point, found,
       by simp [Node.beginsAtomic, only], ?_⟩
     refine test_answers (accs := guardReads (keyWidths (R.val m f)) (ctxAt R.tc (R.pr fn) b j) a node)
       (fun q k acc ok => ?_) _ [] header.2
@@ -434,5 +434,18 @@ theorem readsTyped_of (boundaries : PartBoundariesHold) {C P Ty : Type} [Code C 
     · exact (eventReadsTyped P Ty d entered).2 y p guard (h.held o) sa q v only bound
         (refs m s x f fs fn j b reach live look none_ frames point body).1 (List.mem_of_getElem? index)
         ⟨fun claim => by simp at claim, matched, held⟩ defined got
+
+/-- Only the source construct table owes the correspondence between the
+captured symbols and the operands of the walk. The generic proof above
+provides the typed answers under the very valuation used there. -/
+theorem readsTyped_of (boundaries : PartBoundariesHold) {Ty : Type} [DecidableEq Ty]
+    {R : Realized (Started SiteCode) SourcePt Ty} {types : SourceTypes Ty} {origins : KeyOrigins}
+    (free : R.MemberFree)
+    (reached : ∀ m, Reaches R.code R.env (Machine.start R.code) m → R.run.Reached m)
+    (attempts : RowsAttemptTheirNode R) (headers : HeadersMatchTheirStatements R)
+    (keys : KeysFollowTheirNode R.code R.env R.tc R.pr R.prog R.nodeOf.node types R.val origins)
+    (named : programPlacesNamed R.tc R.pr R.prog = true) (refs : ReferencesKinded R types.runs) :
+    ReadsTyped R.code R.env R.tc R.pr R.prog R.nodeOf.node types :=
+  ⟨R.val, origins, flatReadsTyped_of boundaries free reached attempts headers named refs, keys⟩
 
 end Kernel

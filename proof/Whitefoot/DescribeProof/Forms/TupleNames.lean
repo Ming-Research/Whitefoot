@@ -24,8 +24,8 @@ theorem name_text {w : String}
     (formed : (match formSegment 0 (bytesOf w) with
       | Except.ok [u] => u.shape == Shape.punct
       | _ => false) = true)
-    {x : Tok} (low : x.shape = .lower) (shaped : x.shaped = true) : x.text ≠ w := fun same => by
-  have punct := RootTypes.shaped_text formed shaped same
+    (plain : w.toList.head? ≠ some '@') {x : Tok} (low : x.shape = .lower) (readable : x.readable = true) : x.text ≠ w := fun same => by
+  have punct := RootTypes.readable_text formed plain readable same
   rw [low] at punct
   cases punct
 
@@ -73,7 +73,7 @@ theorem names_two {s0 : Tree} (is : s0.stmt.prod = "let_stmt") {k : String} (for
 theorem tuple_two {s0 : Tree} (derived : RootTypes.Each RootTypes.Derived s0.stmt) (is : s0.stmt.prod = "let_stmt")
     {w : String} (form : formOf s0.stmt = some (w, "tuple")) : 2 ≤ (bindsAfter s0).length := by
   obtain ⟨ks, eq⟩ := RootTypes.node_of is (by decide)
-  have shaped : ∀ t, Tree.leaf t ∈ ks → t.shaped = true := fun t mem =>
+  have readable : ∀ t, Tree.leaf t ∈ ks → t.readable = true := fun t mem =>
     (derived.kid (k := .leaf t) (by rw [eq]; exact mem)).self
   have grown : RootTypes.Derived (.node "let_stmt" ks) := by
     rw [← eq]
@@ -94,7 +94,7 @@ theorem tuple_two {s0 : Tree} (derived : RootTypes.Each RootTypes.Derived s0.stm
     obtain ⟨_, _, rfl, h3, _⟩ := inv_seqCons h2
     obtain ⟨x, rfl, sx⟩ := inv_term h3
     have low : x.shape = .lower := eq_of_beq (Bool.and_eq_true_iff.1 sx).1
-    have ne : x.text ≠ "(" := name_text RootTypes.paren_formed low (shaped x (by simp))
+    have ne : x.text ≠ "(" := name_text RootTypes.paren_formed (by decide) low (readable x (by simp))
     exact absurd one (by simp [formOf, ne, low])
   · obtain ⟨_, _, rfl, h3, rest3⟩ := inv_seqCons h2
     obtain ⟨p, rfl, _⟩ := inv_term h3
@@ -110,8 +110,8 @@ theorem tuple_two {s0 : Tree} (derived : RootTypes.Each RootTypes.Derived s0.stm
     have lx : x.shape = .lower := eq_of_beq (Bool.and_eq_true_iff.1 sx).1
     have ly : y.shape = .lower := eq_of_beq (Bool.and_eq_true_iff.1 sy).1
     refine names_two (a := a) (p := p) (x := x) (c := c) (y := y) (rest := more ++ last) is form
-      (by rw [eq]; simp [Tree.kids]) (name_text close_formed lx (shaped x (by simp))) (fun same => ?_)
-      (name_text close_formed ly (shaped y (by simp))) lx ly
+      (by rw [eq]; simp [Tree.kids]) (name_text close_formed (by decide) lx (readable x (by simp))) (fun same => ?_)
+      (name_text close_formed (by decide) ly (readable y (by simp))) lx ly
     rw [text_of_fixed sc] at same
     exact absurd same (by decide)
   · obtain ⟨_, _, rfl, h3, _⟩ := inv_seqCons h2
@@ -121,7 +121,7 @@ theorem tuple_two {s0 : Tree} (derived : RootTypes.Each RootTypes.Derived s0.stm
     · obtain ⟨t, rfl, st⟩ := inv_term h3
       have upper : t.shape = .upper := eq_of_beq st
       have ne : t.text ≠ "(" := fun same => by
-        have punct := RootTypes.shaped_text RootTypes.paren_formed (shaped t (by simp)) same
+        have punct := RootTypes.readable_text RootTypes.paren_formed (by decide) (readable t (by simp)) same
         rw [upper] at punct
         cases punct
       exact absurd one (by simp [formOf, ne, upper])
