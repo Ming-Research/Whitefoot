@@ -579,12 +579,12 @@ private def preparedClear : Bool := Id.run do
   let full := Held.owned (.fullArray [.int 8 false 7])
   let before : Store := { roots := [(p.root, full), (second.root, full)], acts := [([], 0)] }
   let args := TargetInstallation.bindings target [.ref p]
-  guard (args == [("window", .ref p), (entryName "window", .ref p)])
+  unless args == [("window", .ref p), (entryName "window", .ref p)] do return false
   let st := bindArgs before a args
   let changed := st.setRoot (.binding a "window") (some (.ref second))
   let .ok bad _ (.scopeExit [] [] _) := execRow {} (Code.rowAt c q a) changed [] | return false
-  guard (bad.get? p == some full && bad.get? second != some full &&
-    bad.get? (Place.binding a (entryName "window")) == some (.ref p))
+  unless bad.get? p == some full && bad.get? second != some full &&
+    bad.get? (Place.binding a (entryName "window")) == some (.ref p) do return false
   let .ok out _ (.scopeExit [] [] next) := execRow {} (Code.rowAt c q a) st [] | return false
   let some (.owned w) := out.get? p | return false
   let some v := (WindowLayout.machine false).view w | return false

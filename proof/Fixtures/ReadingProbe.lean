@@ -167,7 +167,6 @@ def probe (p : SourceProgram) : List String := Id.run do
 -- imports this one would compute a plain value again as it loads.
 def observations (_ : Unit) := samples.map probe
 #guard (observations ()).all (!·.contains "callee")
-#eval (observations ()).zipIdx -- TEMP-2301
 #guard observations () == [
   [], [], [], ["partial"], [], [], [], [], [], [],
   ["empty","partial","unread"], ["byteConstruct","TYPE-5"], ["nullary","partial"],
