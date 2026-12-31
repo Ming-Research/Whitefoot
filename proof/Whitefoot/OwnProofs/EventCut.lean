@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.FirstAccess
+public import Whitefoot.OwnProofs.KeyOrigins
 public import Whitefoot.OwnProofs.PartBoundaries
 public import Whitefoot.OwnProofs.StateLanding
 public import Whitefoot.OwnProofs.WriteSource
@@ -265,10 +266,9 @@ theorem readsKept_split {xs : List String} {A B : List (SAccess Ty)} (kept : rea
       simp [mem] at here
     · exact ih kept.2 first
 
-omit [DecidableEq Ty] in
 /-- The resolution of a written place reads each binding a captured value of it
 is of. -/
-theorem symbol_read {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps) (written : ∀ k, s ≠ .keys k) {i : Sym}
+theorem symbol_read (formed : originsFormed c.tc c.body = true) {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps) (written : ∀ k, s ≠ .keys k) {i : Sym}
     (hi : i ∈ s.syms) {x : Sym × String} (found : c.body.syms.find? (·.1 == i) = some x) :
     ∃ sa ∈ resolveAccesses kw c a p, sa.kind = .read ∧ bindingLoc x.2 ∈ sa.locs := by
   have mem : s ∈ (writtenSteps c p).2 := by
@@ -283,20 +283,25 @@ theorem symbol_read {p : RPlace Ty} {s : StepR Ty} (hs : s ∈ p.steps) (written
       rcases List.mem_cons.mp hs with rfl | hs
       · simp [StepR.syms] at hi
       · exact hs
+  obtain ⟨noKey,noOffset⟩ := originsFormed_saved formed found
+  unfold resolveAccesses resolveInputs
+  dsimp only
+  generalize hOff : foldKeyOrigins _ c.body.inlineOffsets (symRead c.body) = offsets
+  generalize hKey : foldKeyOrigins _ c.body.directKeys (keyAccesses kw c.body a) = keys
   have read : ∀ j, j = i →
-      (⟨.read, [bindingLoc x.2], false, none, none⟩ : SAccess Ty) ∈ symRead c.body j := by
+      (⟨.read, [bindingLoc x.2], false, none, none⟩ : SAccess Ty) ∈ offsets j := by
     rintro j rfl
-    unfold symRead
-    rw [found]
-    exact List.mem_singleton_self _
-  unfold resolveAccesses resolveWithKeys
+    rw [← hOff, fold_absent _ _ _ _ noOffset]
+    simp [symRead, found]
+  unfold resolveWithKeys
   generalize writtenSteps c p = w at mem ⊢
   obtain ⟨d, below⟩ := w
   obtain ⟨n, lt, at_⟩ := List.mem_iff_getElem.mp mem
   have here : below[n]? = some s := by rw [List.getElem?_eq_getElem lt, at_]
-  have key : ∀ j, j = i → s = .key j → ∃ sa ∈ keyAccesses kw c.body a j, sa.kind = .read ∧
+  have key : ∀ j, j = i → s = .key j → ∃ sa ∈ keys j, sa.kind = .read ∧
       bindingLoc x.2 ∈ sa.locs := by
     rintro j rfl _
+    rw [← hKey, fold_absent _ _ _ _ noKey]
     refine ⟨⟨.read, [bindingLoc x.2], false, none, some (.key ⟨some x.2, j, none⟩)⟩, ?_, rfl, List.mem_singleton_self _⟩
     simp [keyAccesses, Body.keyVar?, found]
   cases s <;> simp only [StepR.syms, List.mem_cons, List.not_mem_nil, or_false] at hi

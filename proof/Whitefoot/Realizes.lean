@@ -1541,6 +1541,14 @@ def directKeysOrdered (tc : TypeCells Ty) (b : Body Ty) :
         | _ => true) &&
       directKeysOrdered tc b (i :: prior) rest
 
+/-- A capture has one source. Computed offsets cannot shadow a
+binding, a direct byte operand or a previous computed offset. -/
+def originsFormed (tc : TypeCells Ty) (b : Body Ty) : Bool :=
+  directKeysOrdered tc b [] b.directKeys &&
+    decide (b.inlineOffsets.map Prod.fst).Nodup &&
+    (b.inlineOffsets.all fun x => (b.keyVar? x.1).isNone &&
+      !(b.directKeys.map Prod.fst).contains x.1)
+
 /-- An extension of a checked table cannot replace a previous result.
 This applies to judgments at a use as well as to lists of reads. -/
 theorem directKeysOrdered_keeps {α : Type} {tc : TypeCells Ty} {b : Body Ty}
@@ -1661,19 +1669,24 @@ path there, names a parameter its row reaches [EFF-1]. -/
 def callsTyped (tc : TypeCells Ty) (prog : OwnProgram Ty) : Bool :=
   (List.range prog.length).all fun fn =>
     match prog[fn]? with
-    | some b => directKeysOrdered tc b [] b.directKeys && b.nodes.all fun node => node.evs.all fun e =>
+    | some b => originsFormed tc b && b.nodes.all fun node => node.evs.all fun e =>
         evTyped tc prog fn b e && e.places.all (stepsTyped tc b) && e.places.all (layoutTyped tc b) &&
           (e.places ++ e.guardPlaces).all (keysTyped tc b)
     | none => true
 
 /-- Formation checks the direct operands even in a body with no nodes. -/
-theorem callsTyped_origins {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
+theorem callsTyped_formedOrigins {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
     {b : Body Ty} (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) :
-    directKeysOrdered tc b [] b.directKeys = true := by
+    originsFormed tc b = true := by
   unfold callsTyped at ht
   have h := List.all_eq_true.mp ht fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp hb).1)
   simp only [hb] at h
   exact (Bool.and_eq_true_iff.mp h).1
+
+theorem callsTyped_origins {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}
+    {b : Body Ty} (ht : callsTyped tc prog = true) (hb : prog[fn]? = some b) :
+    directKeysOrdered tc b [] b.directKeys = true :=
+  (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (callsTyped_formedOrigins ht hb)).1).1
 
 /-- The event and each of its operands are typed at the same program point. -/
 theorem callsTyped_at {tc : TypeCells Ty} {prog : OwnProgram Ty} {fn : Nat}

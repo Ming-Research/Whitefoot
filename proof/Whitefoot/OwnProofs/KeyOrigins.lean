@@ -15,7 +15,7 @@ namespace Kernel
 variable {Ty : Type} [DecidableEq Ty] {tc : TypeCells Ty} {b : Body Ty}
 
 omit [DecidableEq Ty] in
-private theorem fold_absent {α : Type} (make : (Sym → α) → Sym → RPlace Ty → α)
+theorem fold_absent {α : Type} (make : (Sym → α) → Sym → RPlace Ty → α)
     (env : Sym → α) (defs : List (Sym × RPlace Ty)) (j : Sym)
     (absent : j ∉ defs.map Prod.fst) :
     foldKeyOrigins make defs env j = env j := by
@@ -109,6 +109,24 @@ theorem originAccesses_direct (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty)
   rw [directKeysOrdered_at _ _ _ _ _ _ ordered, directAccesses]
   exact congrArg (· ++ _) (resolveWithKeys_agree c st p
     (fun _ dep => directKeysOrdered_agree _ _ before after i p ordered dep))
+
+theorem originsFormed_saved {i : Sym} {x : Sym × String}
+    (formed : originsFormed tc b = true)
+    (found : b.syms.find? (·.1 == i) = some x) :
+    i ∉ b.directKeys.map Prod.fst ∧ i ∉ b.inlineOffsets.map Prod.fst := by
+  have saved : b.keyVar? i = some x.2 := by simp [Body.keyVar?, found]
+  obtain ⟨ordered, offsets⟩ := Bool.and_eq_true_iff.mp formed
+  constructor
+  · intro mem
+    obtain ⟨⟨j,q⟩,here,eq⟩ := List.mem_map.mp mem
+    change j = i at eq
+    subst j
+    rw [((directKeysOrdered_lookup (Bool.and_eq_true_iff.mp ordered).1).2 i q here).2.1] at saved
+    cases saved
+  · intro mem
+    obtain ⟨y,here,eq⟩ := List.mem_map.mp mem
+    have empty := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp offsets y here)).1
+    simp [eq, saved] at empty
 
 theorem originAccesses_saved (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty)
     (ordered : directKeysOrdered c.tc c.body [] c.body.directKeys = true)

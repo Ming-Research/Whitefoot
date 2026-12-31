@@ -301,6 +301,7 @@ structure EventJudged (c : Ctx Ty) (a : AState Ty) (e : Ev Ty) : Prop where
     (evAccesses oneRead c a 0 e) = true
   apart : argumentsApart c a e = true
   later : laterArgumentRejections c a e = []
+  origins : originsFormed c.tc c.body = true
   typed : ∃ prog fn, evTyped c.tc prog fn c.body e = true
 
 /-- The judgment says so of each event of a node of a judged
@@ -323,7 +324,7 @@ theorem EventJudged.of_node {tc : TypeCells Ty} {pr : Nat → Nat → Query Ty �
   refine ⟨inv.events (prog := prog) (fn := fn) fun x hx => ok x (before x hx),
     RowBinding.good_after checked formed calls body atNode ins before, event_not_rejected checked at_ pre e post split,
     named.1, named.2, typed.2.1, (Bool.and_eq_true_iff.mp (RowOwners.evs_check _ places body atNode ins split)).2, ?_,
-    laterArguments_of_accepted checked body atNode ins split, _, _, typed.1⟩
+    laterArguments_of_accepted checked body atNode ins split, callsTyped_formedOrigins calls body, _, _, typed.1⟩
   unfold programArgsApart at apart
   have af := List.all_eq_true.mp apart fn (List.mem_range.mpr (List.getElem?_eq_some_iff.mp body).1)
   simp only [body] at af
@@ -394,7 +395,7 @@ theorem EventJudged.captured (J : EventJudged c a e) {A B : List (SAccess Ty)} (
   have written : ∀ k, s ≠ .keys k := by
     rintro k rfl
     exact no_keys (J.direct p hp) k hs
-  obtain ⟨sb, mem, reads, bound⟩ := symbol_read (kw := oneRead) (c := c) (a := a) hs written hi found
+  obtain ⟨sb, mem, reads, bound⟩ := symbol_read (kw := oneRead) (c := c) (a := a) J.origins hs written hi found
   refine readsKept_split kept first consumes hit (List.mem_filterMap.mpr ⟨i, ?_, by simp only [found, Option.map_some]⟩)
     (later sb mem) reads bound
   apply List.mem_append_left
