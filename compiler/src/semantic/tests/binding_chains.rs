@@ -188,8 +188,9 @@ fn holding(depth: usize) -> String {
 /// with the paths through it; and objects over two chains have two names.
 #[test]
 fn the_name_of_an_object_s_type_grows_with_its_chain_and_not_its_paths() {
-    let [short, long] = [8, 16].map(|depth| {
-        with_semantics(holding(depth).as_bytes(), |outcome| {
+    let [(short, few), (long, many)] = [8, 16].map(|depth| {
+        instance_work::take();
+        let bytes = with_semantics(holding(depth).as_bytes(), |outcome| {
             let SemanticOutcome::Complete(checked) = outcome else {
                 panic!("the program checks: {outcome:?}");
             };
@@ -211,11 +212,16 @@ fn the_name_of_an_object_s_type_grows_with_its_chain_and_not_its_paths() {
                 panic!("one target");
             };
             target.ledger_state.len()
-        })
+        });
+        (bytes, instance_work::take().diagnostic)
     });
     assert!(
         short > 0 && 2 * long <= 5 * short,
         "{short} bytes at 8 levels, {long} at 16"
+    );
+    assert!(
+        few > 0 && 2 * many <= 5 * few,
+        "{few} types displayed at 8 levels, {many} at 16"
     );
 }
 

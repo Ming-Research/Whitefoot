@@ -3112,13 +3112,21 @@ fn target_layout_qualifies_a_function_argument_by_its_module() {
     for (run, expected) in [
         ("same", "data.Giant<u8,fn same>"),
         ("pkg::data::same", "data.Giant<u8,fn data.same>"),
+        (
+            "pkg::data::mix::<pkg::data::Packet, Root>",
+            "data.Giant<u8,fn data.mix::<data.Packet,u8,fn same>>",
+        ),
+        (
+            "pkg::data::mix::<pkg::data::Packet, Data>",
+            "data.Giant<u8,fn data.mix::<data.Packet,u8,fn data.same>>",
+        ),
     ] {
         let main = format!(
-            "fn same(value: u8) -> result: u8 pure {{\n  return value;\n}}\n\nbinding Keep : pkg::data::Work<u8> {{\n  run = {run};\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let cells = box_slots_new::<pkg::data::Giant<Keep>>(capacity: 0_u64);\n  free_empty(window: move cells);\n  return std::process::exit_status(code: 0_u8);\n}}\n"
+            "fn same(value: u8) -> result: u8 pure {{\n  return value;\n}}\n\nbinding Root : pkg::data::Work<u8> {{\n  run = same;\n}}\n\nbinding Data : pkg::data::Work<u8> {{\n  run = pkg::data::same;\n}}\n\nbinding Keep : pkg::data::Work<u8> {{\n  run = {run};\n}}\n\nfn main() -> status: std::process::ExitStatus pure {{\n  let cells = box_slots_new::<pkg::data::Giant<Keep>>(capacity: 0_u64);\n  free_empty(window: move cells);\n  return std::process::exit_status(code: 0_u8);\n}}\n"
         );
         let records: &[(&str, &[u8])] = &[
-            ("data/module.wfm", b"public interface Work<T: copy> {\n  fn run(value: T) -> result: u8 pure;\n}\n\npublic fn same(value: u8) -> result: u8 pure doc \"Returns its argument.\";\n\npublic struct Giant<interface Work<T>> {\n  public words: Array<u64, 1152921504606846976>;\n}\n"),
-            ("data/body.wf", b"fn same(value: u8) -> result: u8 pure {\n  return value;\n}\n"),
+            ("data/module.wfm", b"public interface Work<T: copy> {\n  fn run(value: T) -> result: u8 pure;\n}\n\npublic fn same(value: u8) -> result: u8 pure doc \"Returns its argument.\";\n\npublic struct Packet {\n  public byte: u8;\n}\n\npublic fn mix<T: drop, interface Work<A>>(value: u8) -> result: u8 pure doc \"Returns its argument.\";\n\npublic struct Giant<interface Work<T>> {\n  public words: Array<u64, 1152921504606846976>;\n}\n"),
+            ("data/body.wf", b"fn same(value: u8) -> result: u8 pure {\n  return value;\n}\n\nfn mix<T: drop, interface Work<A>>(value: u8) -> result: u8 pure {\n  return value;\n}\n"),
             ("module.wfm", ROOT_INTERFACE),
             ("main.wf", main.as_bytes()),
         ];

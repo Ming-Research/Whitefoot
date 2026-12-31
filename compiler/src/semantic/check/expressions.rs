@@ -38,13 +38,16 @@ use super::{
 pub(super) struct DisplayMemo {
     qualified: bool,
     names: HashMap<CheckedType, TypeDisplay>,
+    /// Qualified function arguments. The bare ones are kept in
+    /// [`super::behavior`] for source diagnostics.
+    functions: HashMap<super::behavior::FunctionReferenceId, String>,
 }
 
 impl DisplayMemo {
     pub(super) fn target_layout() -> Self {
         Self {
             qualified: true,
-            names: HashMap::new(),
+            ..Self::default()
         }
     }
 }
@@ -2439,7 +2442,7 @@ impl<'unit> TypeContext<'unit> {
                     TypeDisplay::written(self.checked_const_name(value)?)
                 }
                 super::generics::GenericArgument::Function(function) => TypeDisplay::written(
-                    format!("fn {}", self.function_argument_spelling(function)?),
+                    format!("fn {}", self.function_argument_spelling(function, memo)?),
                 ),
             });
         }
@@ -2455,14 +2458,20 @@ impl<'unit> TypeContext<'unit> {
     fn function_argument_spelling(
         &self,
         function: super::behavior::FunctionArgument,
+        memo: &mut DisplayMemo,
     ) -> Result<String, CheckStop> {
         let reference = match function {
             super::behavior::FunctionArgument::Source { reference, .. } => Some(reference),
             super::behavior::FunctionArgument::Parameter(_) => None,
         };
-        if let Some(known) =
-            reference.and_then(|id| self.behavior.spellings.borrow().get(&id).cloned())
-        {
+        let known = reference.and_then(|id| {
+            if memo.qualified {
+                memo.functions.get(&id).cloned()
+            } else {
+                self.behavior.spellings.borrow().get(&id).cloned()
+            }
+        });
+        if let Some(known) = known {
             return Ok(known);
         }
         if let Some(signature) = self
@@ -2471,19 +2480,32 @@ impl<'unit> TypeContext<'unit> {
             .and_then(|instance| self.signatures.get(instance.0 as usize))
         {
             let unnamed = self.behavior.unnamed.get();
-            let mut spelling = self.render_function_instance(signature)?;
-            if spelling.len() > signature.name.len() + WRITTEN_ARGUMENTS {
+            let (name, mut spelling) = if memo.qualified {
+                let name = self
+                    .declarations
+                    .module_symbol_base(signature.declaration, &signature.name);
+                let spelling = self.render_function_instance_with_name(signature, &name, memo)?;
+                (name, spelling)
+            } else {
+                let spelling = self.render_function_instance(signature)?;
+                (signature.name.clone(), spelling)
+            };
+            if spelling.len() > name.len() + WRITTEN_ARGUMENTS {
                 let digest = crate::spec::sha256::digest(spelling.as_bytes());
-                spelling = format!("{}::<{}>", signature.name, argument_description(&digest));
+                spelling = format!("{name}::<{}>", argument_description(&digest));
             }
             // Below a function that has no instance yet the text may change.
             if let Some(id) = reference
                 && self.behavior.unnamed.get() == unnamed
             {
-                self.behavior
-                    .spellings
-                    .borrow_mut()
-                    .insert(id, spelling.clone());
+                if memo.qualified {
+                    memo.functions.insert(id, spelling.clone());
+                } else {
+                    self.behavior
+                        .spellings
+                        .borrow_mut()
+                        .insert(id, spelling.clone());
+                }
             }
             return Ok(spelling);
         }
@@ -2492,6 +2514,14 @@ impl<'unit> TypeContext<'unit> {
                 let reference = self.function_reference(reference)?;
                 if reference.substitution.len() > 0 {
                     self.behavior.unnamed.set(self.behavior.unnamed.get() + 1);
+                }
+                if memo.qualified {
+                    let name = self
+                        .declarations
+                        .declaration_spelling(reference.declaration)?;
+                    return Ok(self
+                        .declarations
+                        .module_symbol_base(reference.declaration, &name));
                 }
                 reference.declaration
             }
@@ -2515,7 +2545,11 @@ impl<'unit> TypeContext<'unit> {
         &self,
         signature: &FunctionSignature,
     ) -> Result<String, CheckStop> {
-        self.render_function_instance_with_name(signature, &signature.name)
+        self.render_function_instance_with_name(
+            signature,
+            &signature.name,
+            &mut DisplayMemo::default(),
+        )
     }
     /// The call's written path retains its module alias or package root;
     /// the checked substitution supplies the concrete instance arguments.
@@ -2530,12 +2564,13 @@ impl<'unit> TypeContext<'unit> {
             .first_child_with(call, Production::Callee)?
             .ok_or(SemanticCompilerFailure::InvalidCanonicalTree)?;
         let name = self.declarations.tree.source_spelling(callee)?;
-        self.render_function_instance_with_name(signature, &name)
+        self.render_function_instance_with_name(signature, &name, &mut DisplayMemo::default())
     }
     fn render_function_instance_with_name(
         &self,
         signature: &FunctionSignature,
         name: &str,
+        memo: &mut DisplayMemo,
     ) -> Result<String, CheckStop> {
         let Some(template) = self
             .templates_by_declaration
@@ -2557,7 +2592,7 @@ impl<'unit> TypeContext<'unit> {
             match self.generic_argument_spellings(
                 &template.generic_parameters,
                 &signature.substitution,
-                &mut DisplayMemo::default(),
+                memo,
             )? {
                 Some(arguments) => format!(
                     "{}::<{}>",
