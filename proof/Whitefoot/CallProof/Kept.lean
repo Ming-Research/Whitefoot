@@ -41,16 +41,6 @@ variable {T K C P Q : Type}
 
 /-! ## The store with a caller's references -/
 
-theorem roots_and {x : Sel} {A B : Root → Prop} (h : x.RootsIn A) (k : x.RootsIn B) :
-    x.RootsIn fun R => A R ∧ B R :=
-  ⟨fun p hp => ⟨h.1 p hp, k.1 p hp⟩, fun b hb => ⟨h.2 b hb, k.2 b hb⟩⟩
-
-theorem recalls_none {before now : Store} {act : ActId} {R : Root} (h : before.holdsReference R = false)
-    (k : now.holdsReference R = false) : before.recalls now act R = false := by
-  cases R with
-  | binding a x => simp [Store.recalls, h, k]
-  | _ => rfl
-
 /-- The references of a store that recalls a frame's are well formed for it. -/
 theorem recall_formed {before now : Store} {act : ActId} (nodup : (now.roots.map (·.1)).Nodup)
     (old : heldWellFormed before act = true) (ranges : rangesWellFormed now = true) :
@@ -239,6 +229,13 @@ variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] {prog : Prog T
 def PassedOn (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P)
     (j : Nat) : Prop :=
   ∀ s st g act gn k gf gb site callee, BeginsAt c env (ms j) s st g (ms (j + 1)) act →
+    AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
+    boundaryOf prog site.callee = some callee → PassedPathsStand r (ms j) g gn k callee site.args (ms (j + 1)) act
+
+/-- The call paths on that edge when the selected strand takes it. -/
+def PassedOnSelected (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P)
+    (sources : Nat → StepSource) (j : Nat) : Prop :=
+  ∀ s st g act gn k gf gb site callee, BeginsAt c env (ms j) s st g (ms (j + 1)) act → sources j = .strand s →
     AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
     boundaryOf prog site.callee = some callee → PassedPathsStand r (ms j) g gn k callee site.args (ms (j + 1)) act
 

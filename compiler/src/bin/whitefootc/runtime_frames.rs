@@ -14,7 +14,7 @@ use std::path::Path;
 
 use super::{
     HOST_OPTIMIZATION_ARGUMENTS, TARGET_COMPILE_ARGUMENTS, resolved_toolchain,
-    runtime_units, unit_arguments,
+    runtime_unit_arguments, runtime_units,
 };
 
 /// The guard page's size, the largest fixed frame that needs no probe.
@@ -110,22 +110,24 @@ fn compile(directory: &Path, relative_path: &str, probe: &[&str]) -> (String, St
     // One output per unit file name: `ordinary_values.c` and
     // `ordinary_values.ll` share a stem, and a unit that leaves no report
     // must not be read through the previous unit's.
-    let assembly = directory.join(format!("{relative_path}.s"));
+    let assembly_name = format!("{relative_path}.s");
+    let assembly = directory.join(&assembly_name);
     let mut command = resolved_toolchain().expect("the toolchain resolves").command();
+    command.current_dir(directory);
     if relative_path.ends_with(".ll") {
         command
             .args(TARGET_COMPILE_ARGUMENTS)
             .arg("-Wno-override-module")
             .args(["-x", "ir"]);
     } else {
-        unit_arguments(&mut command, directory, None, probe);
+        runtime_unit_arguments(&mut command, Path::new("."), None, probe);
     }
     #[allow(clippy::disallowed_methods, reason = "host toolchain, not a test program")]
     let output = command
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         .args(["-S", "-fstack-usage", "-o"])
-        .arg(&assembly)
-        .arg(directory.join(relative_path))
+        .arg(assembly_name)
+        .arg(relative_path)
         .output()
         .expect("start the host compiler");
     assert!(

@@ -104,7 +104,7 @@ impl DeclarationInventory<'_> {
 
     fn wait_site(&self, path: &NodePath) -> Option<SourceDescription> {
         let node = self.tree.node_with_path(path)?;
-        Some(self.lock_ledger_site(self.tree.coordinate(node).ok()?))
+        self.lock_ledger_site(self.tree.coordinate(node).ok()?)
     }
 
     fn bound_join_site(
@@ -130,6 +130,6 @@ impl DeclarationInventory<'_> {
             self.tree.production(owner).ok()?,
             Production::LoopStmt | Production::ForStmt
         );
-        Some((self.lock_ledger_site(coordinate), loop_body))
+        Some((self.lock_ledger_site(coordinate)?, loop_body))
     }
 }

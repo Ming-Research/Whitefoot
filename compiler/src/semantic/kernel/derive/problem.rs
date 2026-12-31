@@ -131,6 +131,42 @@ struct JoinCases {
     facts: Vec<(Vec<usize>, Vec<Literal>)>,
 }
 
+impl JoinCases {
+    fn selectors(&self, start: (usize, usize), arms: usize, omitted: &[usize], out: &mut Vec<Literal>) {
+        for arm in 0..arms {
+            if !omitted.contains(&arm) {
+                self.visit(arm, start, |literal| out.push(literal.clone()));
+            }
+        }
+    }
+
+    /// The input literals are selectors even before bypasses assembles the
+    /// final choice. Visiting one never asserts that its arm was taken.
+    fn visit(&self, arm: usize, (values, facts): (usize, usize), mut take: impl FnMut(&Literal)) {
+        for (value, inputs) in &self.values[values..] {
+            if let Some(input) = inputs.get(arm) {
+                take(&Literal::equal(value, input));
+            }
+        }
+        for (holding, conclusions) in &self.facts[facts..] {
+            if holding.contains(&arm) {
+                conclusions.iter().for_each(&mut take);
+            }
+        }
+    }
+}
+
+/// Prefixes already inspected and distinct indices per original family.
+/// Each polarity starts with an empty survey [DER-1, DER-2].
+#[derive(Default)]
+pub(crate) struct FamilyRounds {
+    given: usize,
+    choices: usize,
+    rules: usize,
+    joins: BTreeMap<(u8, u32), (usize, usize)>,
+    formed: Vec<BTreeSet<Num>>,
+}
+
 /// Which alternatives of a condition are taken.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Taken {
@@ -960,34 +996,45 @@ impl<'s, 'f> Former<'s, 'f> {
     /// varies with j, or names no atom, forms no instance. More than
     /// [`INSTANCES`] instances of one family put the problem over that
     /// ceiling [DER-2].
-    fn instantiate_families(&mut self, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
-        let families = std::mem::take(&mut self.families);
-        if families.is_empty() {
+    fn instantiate_families(&mut self, rounds: &mut FamilyRounds, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
+        if self.families.is_empty() {
             return Ok(());
         }
-        let literals = self
-            .problem
-            .given
-            .iter()
-            .map(|given| &given.literal)
-            .chain(self.problem.choices.iter().flat_map(|choice| choice.alternatives.iter().flatten()))
-            .chain(self.problem.rules.iter().flat_map(|rule| rule.guards.iter().chain(&rule.conclusions)))
-            .chain(goal.iter().flatten())
-            .cloned()
-            .collect::<Vec<_>>();
-        for (copy, under, when, then) in families {
+        // Freeze the round before emitting any rule, independent of family order.
+        let given = self.problem.given.len();
+        let choices = self.problem.choices.len();
+        let rules = self.problem.rules.len();
+        let mut inputs = Vec::new();
+        for (&key, cases) in &self.joins {
+            let start = rounds.joins.entry(key).or_default();
+            let end = (cases.values.len(), cases.facts.len());
+            if *start != end {
+                let join = IrBlockId(key.1);
+                cases.selectors(*start, self.state.arm_sources(join).len(), self.state.left_out(join), &mut inputs);
+                *start = end;
+            }
+        }
+        let families = std::mem::take(&mut self.families);
+        rounds.formed.resize_with(families.len(), BTreeSet::new);
+        for ((copy, under, when, then), formed) in families.iter().zip(&mut rounds.formed) {
+            let copy = *copy;
             self.set_copy(copy);
             if then.terms.iter().any(|(_, _, c1)| *c1 != 0) || then.constant.1 == 0 {
                 continue;
             }
-            let value = self.family_lin(&then, &Num::ZERO)?;
+            let value = self.family_lin(then, &Num::ZERO)?;
             if value.is_constant() {
                 continue;
             }
             // `then` at j is `value + k1 * j`.
             let step = Num::from(then.constant.1);
             let mut compared = BTreeSet::new();
-            for literal in &literals {
+            let literals = self.problem.given[rounds.given..given].iter().map(|g| &g.literal)
+                .chain(self.problem.choices[rounds.choices..choices].iter().flat_map(|c| c.alternatives.iter().flatten()))
+                .chain(self.problem.rules[rounds.rules..rules].iter().flat_map(|r| r.guards.iter().chain(&r.conclusions)))
+                .chain(&inputs)
+                .chain(goal.iter().flatten());
+            for literal in literals {
                 for bound in compared_bounds(&value, literal) {
                     // The instance's conclusion is `value - value.constant <=
                     // -(value.constant + k1 * j)`: the bound at j.
@@ -999,13 +1046,14 @@ impl<'s, 'f> Former<'s, 'f> {
                     }
                 }
             }
-            if compared.len() > INSTANCES {
-                self.over_instances = true;
-            }
             for j in compared {
-                let premise = Literal::at_most(&self.family_lin(&when, &j)?, &Lin::default());
-                let conclusion = Literal::at_most(&self.family_lin(&then, &j)?, &Lin::default());
-                let under = self.under(under)?;
+                if !formed.insert(j.clone()) {
+                    continue;
+                }
+                self.over_instances |= formed.len() > INSTANCES;
+                let premise = Literal::at_most(&self.family_lin(when, &j)?, &Lin::default());
+                let conclusion = Literal::at_most(&self.family_lin(then, &j)?, &Lin::default());
+                let under = self.under(*under)?;
                 self.problem.rules.push(Rule {
                     condition: Vec::new(),
                     under,
@@ -1014,6 +1062,10 @@ impl<'s, 'f> Former<'s, 'f> {
                 });
             }
         }
+        self.families = families;
+        rounds.given = given;
+        rounds.choices = choices;
+        rounds.rules = rules;
         self.set_copy(0);
         Ok(())
     }
@@ -1024,20 +1076,17 @@ impl<'s, 'f> Former<'s, 'f> {
         self.open_with(&[])
     }
 
-    /// Step 2, then step 1's families over the problem's literals and
-    /// `goal`'s, after every definition is added [DER-1], then step 2 for the
-    /// values the instances name, and the joins' choices.
+    /// The same two rounds as a ranged problem, with no clause selectors.
     pub(crate) fn open_with(&mut self, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
-        self.open_families(goal)?;
-        self.bypasses()
-    }
-
-    /// [`Self::open_with`] up to the joins' choices, to which a range
-    /// clause's instances can still add cases.
-    pub(crate) fn open_families(&mut self, goal: &[Vec<Literal>]) -> Result<(), StateFailure> {
         self.open_values()?;
-        self.instantiate_families(goal)?;
-        self.open_values()
+        if !self.families.is_empty() {
+            let mut rounds = FamilyRounds::default();
+            for compared in [goal, &[][..]] {
+                self.instantiate_families(&mut rounds, compared)?;
+                self.open_values()?;
+            }
+        }
+        self.bypasses()
     }
 
     /// Step 2 for the values the problem names and has not opened yet
@@ -1496,16 +1545,7 @@ impl<'s, 'f> Former<'s, 'f> {
             for arm in (0..=arms).filter(|arm| !left_out.contains(arm)) {
                 let mut case = vec![Literal::equal(&selector, &Lin::constant(Num::from(arm as i128)))];
                 if arm < arms {
-                    for (value, inputs) in &cases.values {
-                        if let Some(input) = inputs.get(arm) {
-                            case.push(Literal::equal(value, input));
-                        }
-                    }
-                    for (holding, conclusions) in &cases.facts {
-                        if holding.contains(&arm) {
-                            case.extend(conclusions.iter().cloned());
-                        }
-                    }
+                    cases.visit(arm, (0, 0), |literal| case.push(literal.clone()));
                 }
                 alternatives.push(case);
             }
@@ -1589,7 +1629,8 @@ pub(crate) fn constant_of(state: &State<'_>, key: AtomKey) -> Option<Num> {
 /// The bounds `B` at which `x <= B`, `x` being `value` without its constant,
 /// is `literal` or its negation, where `literal` compares that expression
 /// with a constant: a bound gives the one of its side, an equality or a
-/// disequality with `c` gives `c` and `c - 1`.
+/// disequality with `c` gives `c` and `c - 1`, including each member
+/// of an inclusion or exclusion.
 fn compared_bounds(value: &Lin, literal: &Literal) -> Vec<Num> {
     let (Some((first, along)), Some((literal_first, against))) = (value.terms.first(), literal.lin.terms.first())
     else {
@@ -1608,21 +1649,57 @@ fn compared_bounds(value: &Lin, literal: &Literal) -> Vec<Num> {
     {
         return Vec::new();
     }
-    // Times q * q > 0: `alpha * x + beta`.
-    let alpha = p.times(q);
-    let beta = literal.lin.constant.times(q).times(q);
-    match &literal.rel {
-        Rel::Le if alpha.is_positive() => beta.neg().div_floor(&alpha).into_iter().collect(),
-        Rel::Le => beta
-            .div_ceil(&alpha.neg())
-            .map(|least| least.minus(&Num::ONE))
+    // For equality with a label m, x = (m - k) * q / p must be integral.
+    let adjacent = |member: &Num| {
+        member.minus(&literal.lin.constant).times(q).div_exact(p)
             .into_iter()
-            .collect(),
-        Rel::Eq | Rel::Ne => beta
-            .neg()
-            .div_exact(&alpha)
-            .map(|c| vec![c.clone(), c.minus(&Num::ONE)])
-            .unwrap_or_default(),
-        _ => Vec::new(),
+            .flat_map(|c| [c.clone(), c.minus(&Num::ONE)])
+    };
+    match &literal.rel {
+        Rel::Le => {
+            // Times q * q > 0: `alpha * x + beta`.
+            let alpha = p.times(q);
+            let beta = literal.lin.constant.times(q).times(q);
+            let bound = if alpha.is_positive() {
+                beta.neg().div_floor(&alpha)
+            } else {
+                beta.div_ceil(&alpha.neg()).map(|least| least.minus(&Num::ONE))
+            };
+            bound.into_iter().collect()
+        }
+        Rel::Eq | Rel::Ne => adjacent(&Num::ZERO).collect(),
+        Rel::Excluded(set) | Rel::Included(set) => set.iter().flat_map(adjacent).collect(),
+        Rel::Domain { .. } => Vec::new(),
+    }
+}
+
+/// [DER-1] Only retained join inputs select bounds. An equality opened
+/// after round one selects both adjacent bounds, a varying offset neither.
+#[test]
+fn join_selectors_follow_the_round_and_the_retained_inputs() {
+    let k = Lin::atom(0);
+    let one = Lin::constant(Num::ONE);
+    let offset = Lin::atom(1).plus_constant(&Num::from(16));
+    let mut cases = JoinCases::default();
+    cases.facts.push((vec![0], vec![Literal::below(&one, &k)]));
+    let mut literals = Vec::new();
+    cases.selectors((0, 0), 2, &[0], &mut literals);
+    assert!(literals.is_empty());
+    cases.values.push((k.clone(), vec![one, offset]));
+    cases.selectors((0, 1), 2, &[], &mut literals);
+    assert_eq!(literals.len(), 2);
+    assert_eq!(compared_bounds(&k, &literals[0]), vec![Num::ONE, Num::ZERO]);
+    assert!(compared_bounds(&k, &literals[1]).is_empty());
+}
+
+/// [DER-1] Both polarities compare 7 - 2*k with each label. Only 1 and
+/// 5 have integer solutions, k = 3 and k = 1 respectively.
+#[test]
+fn set_comparisons_select_adjacent_integral_bounds() {
+    let k = Lin::atom(0);
+    let expression = k.scaled(&Num::from(-2)).plus_constant(&Num::from(7));
+    let excluded = Literal::excluded(expression, [Num::ONE, Num::from(2), Num::from(5)]);
+    for literal in [excluded.clone(), excluded.complement()] {
+        assert_eq!(compared_bounds(&k, &literal), vec![Num::from(3), Num::from(2), Num::ONE, Num::ZERO]);
     }
 }
