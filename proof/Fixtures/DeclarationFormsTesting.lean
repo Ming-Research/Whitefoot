@@ -89,6 +89,31 @@ def defined (block : String) : String := clauses "p: Pair, o: Outer" block
   ("a private field below a definition of a definition",
     defined "define q = o; define r = q.open; requires r.right == 0_u8;", private5 ["right"])]
 
+-- a definition's name stands for a place with any steps, and a prelude enum's
+-- variant selects its result by the type each result has [REL-1, REL-5]
+#eval demand <| ["left", "right"].flatMap fun field =>
+  let expected := if field == "left" then [] else private5 ["right"]
+  let reading (params row block : String) := s!"fn f({params}) -> result: unit {row} contract \{ {block} } \{ return unit; }"
+  let small (x : String) := s!"{x}.{field} == 0_u8;"
+  differing inClient [
+    ("a definition of a referent", reading "p: &Pair" "reads(p)" ("define q = p^; requires " ++ small "q"), expected),
+    ("a referent step after a definition", reading "p: &Pair" "reads(p)" ("define q = p; requires " ++ small "q^"), expected),
+    ("a definition of an element", reading "xs: &[Pair]" "reads(xs)" ("define q = xs^[0_u64]; requires " ++ small "q"), expected),
+    ("a definition in a range clause", reading "xs: &[Pair]" "reads(xs)"
+      ("define all = xs^; requires forall low(i in 0_u64..xs^.len): " ++ small "all[i]"), expected),
+    ("a definition in a postcondition's entry former", reading "p: &Pair" "writes(p)"
+      s!"define q = p; ensures entry(q^.{field}) == p^.left;", expected),
+    ("a prelude payload of the second result", clauses "" ("ensures when Some(value: q): " ++ small "q") "(n: u8, out: Option<Pair>)",
+      expected),
+    ("a prelude payload beside another prelude enum", clauses "" ("ensures when Some(value: q): " ++ small "q")
+      "(state: Result<u8, Overflow>, out: Option<Pair>)", expected),
+    ("a payload with its result named", clauses "" ("ensures when out is Some(value: q): " ++ small "q")
+      "(first: Option<Pair>, out: Option<Pair>)", expected)]
+
+#eval demand <| differing inClient [
+  ("a private payload below a definition", clauses "o: Outcome" "define q = o; requires q.Hidden.code == 0_u8;", private5 ["code"]),
+  ("a public payload below a definition", clauses "o: Outcome" "define q = o; requires q.Known.code == 0_u8;", [])]
+
 -- the steps of a read [REL-2] and of an effect path [EFF-1]
 #eval demand <| differing inClient [
   ("a private payload step", clauses "o: Outcome" "requires o.Hidden.code == 0_u8;", private5 ["code"]),
