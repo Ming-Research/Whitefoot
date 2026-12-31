@@ -1,5 +1,5 @@
 import Fixtures.MemberProbe
-import Whitefoot.CallProof.FrameReads
+import Whitefoot.CallProof.SourceNaming
 import Whitefoot.CallProof.MemberFrozen
 import Whitefoot.SiteLaunches
 
@@ -547,6 +547,15 @@ theorem entry_of_check {q : SitePlace} {name : String}
   · cases place
 
 /-- Neither side needs a target access to supply the comparison. -/
+/-- For any code, so that nothing unfolds the one at hand. -/
+private theorem compared_sides {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {g : Frame SourcePt}
+    {k l : Nat} {q d : SitePlace} {a b : Loc String} {u v : Valuation} (ne : k ≠ l)
+    (left : (c.code.launchView g.point).Lists k q) (right : (c.code.launchView g.point).Lists l d)
+    (sep : c.code.judges.separate q d = .proved) (qa : q.loc = a) (db : d.loc = b)
+    (va : SiteValue c env m g k q u) (vb : SiteValue c env m g l d v) :
+    (siteReading c env).Compared c.code.judges m g q d none a b u v :=
+  ⟨k, l, ⟨ne, left, right, sep, congrArg some qa, congrArg some db⟩, va, vb⟩
+
 theorem compared_of_check (run : RunTo code taking.unordered schedule p)
     (L : MemberLaunch code taking.unordered schedule p j st g xs cs next y k)
     (B : MemberLaunch code taking.unordered schedule p j st g xs cs next z l)
@@ -565,8 +574,7 @@ theorem compared_of_check (run : RunTo code taking.unordered schedule p)
   obtain ⟨right, row⟩ := Bool.and_eq_true_iff.mp first
   obtain ⟨⟨a, ha, _, _, _, pa⟩, qa, va⟩ := entry_of_check run L hq left
   obtain ⟨⟨b, hb, _, _, _, pb⟩, db, vb⟩ := entry_of_check run B hd right
-  exact ⟨q, d, row, k.index, l.index,
-    ⟨ne, ⟨a, ha, pa⟩, ⟨b, hb, pb⟩, of_decide_eq_true sep, congrArg some qa, congrArg some db⟩, va, vb⟩
+  exact ⟨q, d, row, compared_sides ne ⟨a, ha, pa⟩ ⟨b, hb, pb⟩ (of_decide_eq_true sep) qa db va vb⟩
 
 #print axioms compared_of_check
 
@@ -584,6 +592,7 @@ def entryGap (m : Machine SourcePt) (g : Frame SourcePt) (i : Nat) (slot : Place
 
 section
 attribute [local instance] PointReading.own
+attribute [-instance] instPointReadingSourcePt
 
 /-- No choice of the captured index can repair a missing entry root.
 The failure precedes any step of the assignment sibling. -/
@@ -598,7 +607,7 @@ theorem entryGap_not_standing {K : Type} {r : Realization String SourcePt}
     Option.isNone_iff_eq_none.mp (Bool.and_eq_true_iff.mp gap).1
   rintro ⟨⟨ch, passed, _⟩, _⟩
   obtain ⟨mem, _, selected, sel, _⟩ := passed "s" [path] arg
-  rw [List.mem_singleton.mp mem, Realization.selectedAt, OverlapAt.selected, resolved] at sel
+  rw [List.mem_singleton.mp mem, Realization.selectedSeen, OverlapAt.selected, resolved] at sel
   change concretize (r.states "work" n).tc (r.val m g) m.store g.act (element "a") = some selected at sel
   unfold concretize at sel
   rw [show (element "a").root = .refParam "a" from rfl, missing] at sel
@@ -630,14 +639,13 @@ end
 /-- Reuse the caller's naming and the captured index when the
 assignment has finished. Compare the resulting physical slot. -/
 def selectedSlot (g : Frame SourcePt) (before now : Store) (i : Nat) (slot : Place) : Bool :=
-  let names := FrameNames.ofFrame g
+  letI := SourceNaming.naming
   let loc := Loc.path (element "a")
   let val : Valuation := fun _ => i
   let targets : Nat × String → Option Sel := fun _ => none
-  let viewed := names.recalled before now
-  loc.heldAt siteCells val viewed g.act targets &&
-    loc.targetHeld siteCells val viewed g.act targets &&
-    (names.select siteCells val viewed targets loc).any fun
+  let viewed := g.recalled before now
+  loc.heldAt siteCells val viewed g.act targets && loc.targetHeld siteCells val viewed g.act targets &&
+    ((loc.select siteCells val viewed g.act targets).map g.seen).any fun
       | .one q => q == slot
       | _ => false
 
@@ -650,7 +658,7 @@ def entryOf (steps : List Turn) (now : Store) (y : StrandId) (act : ActId) (i : 
   let some f := st.frames.head? | return false
   let some (.one actual) := rootSel beginCall.post.store f.act (.refParam "s") | return false
   return f.act == act && actual == slot && g.point.fn == "work" && entryGap beginCall.pre g i slot &&
-    (FrameNames.ofFrame g).home (entryName "a") == g.readAct && g.readAct != g.act &&
+    SourceNaming.home g.point g.act (entryName "a") == g.readAct && g.readAct != g.act &&
     selectedSlot g beginCall.pre.store beginCall.post.store i slot &&
     selectedSlot g beginCall.pre.store now i slot &&
     !selectedSlot g beginCall.pre.store now (1 - i) slot
@@ -724,47 +732,56 @@ def rebound : Program :=
     sites := some [{ fn := "change", first := [1], form := .loop },
       { fn := "change", first := [1, 0, 0], count := 2, outer := [.iteration [1]] }] }
 
-def reboundEntry (m : Machine SourcePt) (g : Frame SourcePt) (slot : Place) : Bool := Id.run do
-  let some root := m.strand? [] | return false
-  let some outer := root.frames.find? (fun f => f.point.fn == "outer") | return false
-  let some owner := root.frames.find? (fun f => f.point.fn == "change") | return false
-  let names := FrameNames.ofFrame g
+/-- The conditions that fail at one call, by name. -/
+def reboundFaults (m : Machine SourcePt) (g : Frame SourcePt) (slot : Place) : List String := Id.run do
+  let some root := m.strand? [] | return ["root strand"]
+  let some outer := root.frames.find? (fun f => f.point.fn == "outer") | return ["outer frame"]
+  -- An ordered member's frame stands on the same strand, at a point of the same function.
+  let some owner := root.frames.find? (fun f => f.point.fn == "change" && f.point.memberOf.isNone)
+    | return ["function frame"]
+  let home := SourceNaming.home g.point g.act
+  let rename := swapOwner g.act home
   let saved := entryName "a"
   let x := Place.binding ([], 0) (binderName "x" [0])
   let y := Place.binding ([], 0) (binderName "y" [1])
   let z := Place.binding ([], 0) (binderName "z" [2])
-  let viewed := names.store m.store
-  let some (.one atEntry) := rootSel viewed names.act (.refParam "a") | return false
-  let some (.ref current _) := viewed.root? (.binding names.act "a") | return false
-  let some (.one wrong) := rootSel m.store outer.act (.refParam "a") | return false
-  return names.home saved == owner.act && g.readAct == owner.act && names.home "a" == g.act &&
-    (m.store.root? (.binding g.act saved)).isNone &&
-    atEntry.renamed names.exchange == x && current.renamed names.exchange == y &&
-    wrong == z && wrong != x && x != y && slot.root == y.root &&
-    [0, 1].any fun i =>
-      (names.select siteCells (fun _ => i) viewed (fun _ => none) (.path (element "b"))).any fun
+  let viewed := m.store.renamed rename
+  let some (.one atEntry) := rootSel viewed g.act (.refParam "a") | return ["saved reference"]
+  let some (.ref current _) := viewed.root? (.binding g.act "a") | return ["current reference"]
+  let some (.one wrong) := rootSel m.store outer.act (.refParam "a") | return ["outer reference"]
+  let checks := [("saved owner", home saved == owner.act), ("one owner", g.readAct == owner.act),
+    ("member's own a", home "a" == g.act),
+    ("no saved copy", (m.store.root? (.binding g.act saved)).isNone),
+    ("saved is x", atEntry.renamed rename == x), ("current is y", current.renamed rename == y),
+    ("outer is z", wrong == z && wrong != x && x != y), ("slot is in y", slot.root == y.root),
+    ("b selects the slot", [0, 1].any fun i =>
+      ((concretize siteCells (fun _ => i) viewed g.act (element "b")).map (MemberSelections.renamed rename)).any fun
         | .one q => q == slot
-        | _ => false
+        | _ => false)]
+  return checks.filterMap fun (name, ok) => if ok then none else some name
 
-def reboundCalls (c : Started SiteCode) (env : Env) : Nat → Machine SourcePt → Nat → Bool
-  | 0, _, _ => false
+def reboundCalls (c : Started SiteCode) (env : Env) : Nat → Machine SourcePt → Nat → List String
+  | 0, _, _ => ["fuel"]
   | n + 1, m, count => Id.run do
-    let some (s, u) := (strandSteps c env m).head? | return m.ended.isSome && count == 2
+    let some (s, u) := (strandSteps c env m).head?
+      | return if m.ended.isSome && count == 2 then [] else [s!"ended after {count} calls"]
     if !waiting m s && waiting u s then
-      let some caller := m.strand? s | return false
-      let some g := caller.frames.head? | return false
-      let some callee := u.strand? s | return false
-      let some f := callee.frames.head? | return false
-      let some (.one slot) := rootSel u.store f.act (.refParam "s") | return false
-      if !reboundEntry m g slot then return false
-      return reboundCalls c env n u (count + 1)
+      let some caller := m.strand? s | return ["caller strand"]
+      let some g := caller.frames.head? | return ["caller frame"]
+      let some callee := u.strand? s | return ["callee strand"]
+      let some f := callee.frames.head? | return ["callee frame"]
+      let some (.one slot) := rootSel u.store f.act (.refParam "s") | return ["passed slot"]
+      match reboundFaults m g slot with
+      | [] => return reboundCalls c env n u (count + 1)
+      | faults => return faults
     return reboundCalls c env n u count
 
 #eval show IO Unit from do
   let c : Started SiteCode := ⟨rebound.code, {}, EntryStart.formed_empty⟩
-  for env in [({} : Env).unordered, taking.unordered] do
-    unless reboundCalls c env fuel (Machine.start c) 0 do
-      throw <| IO.userError "saved a, current a and outer a must name three distinct arrays"
+  for (order, env) in [("ordered", ({} : Env).unordered), ("taken", taking.unordered)] do
+    let faults := reboundCalls c env fuel (Machine.start c) 0
+    unless faults.isEmpty do
+      throw <| IO.userError s!"{order}: saved a, current a and outer a must name three distinct arrays {faults}"
 
 end Pending
 
@@ -826,7 +843,7 @@ def callHome (steps : List Turn) (m : Machine SourcePt) (y : StrandId) : Bool :=
   m.members.any fun (s, k) => k.origin == y && isCall code.code m k == some true &&
     steps.any fun t => t.who == s && Pending.waiting t.post s && !Pending.waiting t.pre s &&
       (t.pre.strand? s).any fun st => st.frames.head?.any fun f =>
-        (FrameNames.ofFrame f).home binder == ([], 0) && f.act != ([], 0)
+        SourceNaming.home f.point f.act binder == ([], 0) && f.act != ([], 0)
 
 def twoIterations (steps : List Turn) (m : Machine SourcePt) : Bool := Id.run do
   let some (key, _) := m.launches.find? (fun (_, pt) =>

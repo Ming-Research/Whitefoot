@@ -175,7 +175,7 @@ theorem linked_at (paths : PathsResolveByStep prog r) {j n : Nat} {s₀ s : Stra
     rw [rootSel_recall] at hu
     obtain ⟨arg, roots, selected⟩ := through w cv x u mem root hu
     refine ⟨arg, roots_imp roots fun R miss => ?_, selected⟩
-    rw [recall_other miss.1, recall_other miss.2]
+    exact (recall_other miss.1).trans (recall_other miss.2).symm
   · intro w cv q x ts l' compared mem root res hq
     obtain ⟨l, us, hl, eq, shapes⟩ := paths.call gn gf gb k site f b i ch w cv q x ts l' at₀.fn at₀.body
       reached₀ node at'.fn at'.body reached compared root chosen res hq
