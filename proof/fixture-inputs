@@ -22,8 +22,10 @@ tests/conformance/cases/eff5-neg-a-rebound-parameter-names-the-other-argument.wf
 tests/conformance/cases/eff5-neg-one-argument-index-positions.wf ProgramCalls
 tests/conformance/cases/eff5-pos-window-operation-through-all.wf ProgramCalls
 tests/conformance/cases/fn10-pos-incoming-key-set-selection.wf ProgramCalls
+tests/conformance/cases/fn4-neg-weaker-ensures-does-not-refine.wf GenericBodies
 tests/conformance/cases/op4-pos-subscript-bound-by-caller-requirement.wf ProgramCalls
 tests/conformance/cases/own7-pos-index-outside-range-separate.wf ProgramCalls
+tests/conformance/cases/prov6-neg-a-linear-bounded-body-drops-its-value.wf GenericBodies
 tests/conformance/cases/ref4-pos-loop-cursor-length-kept-across-a-field-write.wf StateJudgmentsTesting
 tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-one-object.wf KeySelections SelectionLoop
 tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf ProgramCalls
