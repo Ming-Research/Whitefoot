@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.KnownReferents.ExactRuns
+public import Whitefoot.DescribeProof.RootTypes.Evaluated
 
 /-!
 # A walk over acts keeps where each run starts (part L8, #2272)
@@ -31,7 +32,9 @@ theorem passedRun_state (wf : WF st) (g : Good F st) (R : String) : F.passedRun 
   unfold Fixes.passedRun
   cases F.known.lookup R with
   | none => rfl
-  | some d => cases mode : d.mode <;> simp [mode]
+  | some d =>
+    show (d.mode.map fun _ => d.capture) = (do guard d.mode.isSome; return d.capture)
+    cases d.mode <;> rfl
 
 /-- The value `v` names is of a run whose start is a fixed place. -/
 def ExactName (F : Fixes) (types : String → σ.Ty → Prop) (st : State σ) (v : String) : Prop :=

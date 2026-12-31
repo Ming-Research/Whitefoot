@@ -86,9 +86,10 @@ def RunOf (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : Sour
 /-- The information about a function used by the induction over the code.
 The entry supplies the captures, while the source fixes the points-to relation
 and the names of the versions. -/
-def sourceFixes (cells : Tree → Option SelectorCells) (sp : SourceStateParams σ) (f : SourceFn) : Fixes where
+def sourceFixes (prm : RowParams) (src : Source) (sp : SourceStateParams σ) (f : SourceFn) : Fixes where
   refers := Points f
   part := PartOf (prm.storage src) f
+  run := RunOf prm src sp f
   version := Version f
   passed := fun y => y ∈ f.params ∧ Points f y (referentName y)
   stays := fun y => y ∈ f.params
