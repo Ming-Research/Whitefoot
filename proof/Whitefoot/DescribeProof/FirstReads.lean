@@ -291,6 +291,7 @@ private theorem begins_operands (prm : RowParams) (src : Source) (act : ActId) {
           | exact place _ _ fun q hq => hk _ (owned_at _)
           | exact place _ _ fun q hq => show N q.place.root from at_ref hq
           | exact runOf _ _ fun h _ => begins_count hk h
+          | exact atom _ _ fun h _ => begins_count hk h
           | split
       · exact begins_outside _
     · intro n k hk

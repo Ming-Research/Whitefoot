@@ -183,6 +183,7 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
           | exact place _ _ _ fun q => rel.read _ (rel.entriesLength _ _ fun _ _ => rel.read _ hk)
           | exact place _ _ _ fun _ => hk _
           | exact runOf _ _ _ (rel.count _ _ hk)
+          | exact atom _ _ _ (rel.count _ _ hk)
           | split
       · exact rel.outside _
     · intro n k l hk

@@ -371,6 +371,7 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
           | exact place _ _ fun q => .read _ _ (ends_entries fun _ _ => .read _ _ hk)
           | exact place _ _ fun _ => hk _
           | exact runOf _ _ (ends_count hk)
+          | exact atom _ _ (ends_count hk)
           | split
       · exact .outside _ (by decide +kernel)
     · intro n k hk

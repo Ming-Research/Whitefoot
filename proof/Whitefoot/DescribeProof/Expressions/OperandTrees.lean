@@ -410,7 +410,7 @@ theorem typed_sourced (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
   unfold typedTrees at he
   dsimp only at he
   simp only [List.mem_append] at he
-  rcases he with (((he | he) | he) | he) | he
+  rcases he with ((((he | he) | he) | he) | he) | he
   · have own := (List.mem_filter.1 he).1
     exact sourced_within W own (W.derived _ own (show "expr" ∈ exprNames by decide)).self
   · obtain ⟨n, hn, e⟩ := List.mem_map.1 he
@@ -430,6 +430,14 @@ theorem typed_sourced (reads : StateReading src prm sp bound) (hf : f ∈ src.fn
     have e : Tree.node "expr" _ = .node "expr" ks := e
     cases e
     exact (other _ rfl).elim
+  · obtain ⟨_, _, one⟩ := List.mem_flatMap.1 he
+    rcases List.mem_cons.1 one with e | one
+    · have e : Tree.node "expr" ks = .node "expr" [_] := e
+      cases e
+      exact (other _ rfl).elim
+    · have e : Tree.node "expr" ks = .node "expr" [_] := List.mem_singleton.1 one
+      cases e
+      exact (other _ rfl).elim
 
 /-- The operands of an expression the reading types are atoms, and it types each
 of them. -/

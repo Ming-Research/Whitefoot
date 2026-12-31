@@ -220,7 +220,7 @@ theorem atom_shape (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) 
   unfold typedTrees at he
   dsimp only at he
   simp only [List.mem_append] at he
-  rcases he with (((he | he) | he) | he) | he
+  rcases he with ((((he | he) | he) | he) | he) | he
   · exact own (W.kid (List.mem_filter.1 he).1 List.mem_cons_self (show "atom" ∈ exprNames by decide))
   · obtain ⟨n, hn, e⟩ := List.mem_map.1 he
     have e : Tree.node "expr" [n] = .node "expr" [.node "atom" ak] := e
@@ -260,6 +260,23 @@ theorem atom_shape (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) 
         cases hk
         exact (within hw).1
     · cases formed
+  · obtain ⟨w, hw, one⟩ := List.mem_flatMap.1 he
+    obtain ⟨p, hp, sel⟩ := List.mem_flatMap.1 hw
+    have is : w.prod = "place" := by
+      obtain ⟨_, _, _, _, rfl⟩ := RootTypes.mem_selectedRuns.1 sel
+      exact eq_of_beq (List.mem_filter.1 hp).2
+    have listed : placeExpr w ∈ typedTrees s := by
+      unfold typedTrees
+      dsimp only
+      exact List.mem_append_right _ (List.mem_flatMap.2 ⟨w, hw, List.mem_cons_of_mem _ List.mem_cons_self⟩)
+    rcases List.mem_cons.1 one with e | one
+    · have e : Tree.node "expr" [.node "atom" ak] =
+        .node "expr" [.node "atom" [.node "borrow_expr" [wordLeaf "&", w]]] := e
+      cases e
+      exact .inr (.inr (.inr ⟨_, w, rfl, is, .inr (all _ listed)⟩))
+    · have e : Tree.node "expr" [.node "atom" ak] = .node "expr" [.node "atom" [w]] := List.mem_singleton.1 one
+      cases e
+      exact .inr (.inr (.inl ⟨w, rfl, is⟩))
 
 /-- The kids the source wrote for an atom's borrow, where the reading types it. -/
 theorem borrow_back (reads : StateReading src prm sp bound) (hf : f ∈ src.fns) {m : PartMove}

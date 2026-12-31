@@ -242,11 +242,15 @@ theorem measure_last {rd : ActReads σ} {name : String} {fuel : Nat} {p b : Tree
       · obtain ⟨⟨as, _⟩, _, is⟩ := Option.map_eq_some_iff.1 found
         cases is
         exact ⟨as, _, rfl, rfl⟩
-      · obtain ⟨⟨as, q⟩, _, found⟩ := Option.bind_eq_some_iff.1 found
-        obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
-        obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
-        cases found
-        exact ⟨as, _, rfl, rfl⟩
+      · split at found
+        · obtain ⟨⟨as, _⟩, _, is⟩ := Option.map_eq_some_iff.1 found
+          cases is
+          exact ⟨as, _, rfl, rfl⟩
+        · obtain ⟨⟨as, q⟩, _, found⟩ := Option.bind_eq_some_iff.1 found
+          obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+          obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
+          cases found
+          exact ⟨as, _, rfl, rfl⟩
     | _ =>
       unfold measureActs at found
       obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found

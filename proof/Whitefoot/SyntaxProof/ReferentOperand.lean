@@ -224,9 +224,10 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
                   ((match runBorrow? b with
                     | some run => runKeepsStore n run
                     | none => true) &&
-                    match referentHolder? b with
-                    | some holder => placeKeepsStore n holder
-                    | none => true)
+                    ((match referentHolder? b with
+                      | some holder => placeKeepsStore n holder
+                      | none => true) &&
+                      atomKeepsStore n (borrowAtom b)))
               | none => true) = true) :
         Through R keep k l
           (match measured? prm src p with
@@ -238,7 +239,10 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
             | none =>
               match referentHolder? b with
               | some holder => withPlace prm src act scope n holder fun q => .read q.place (withCount k)
-              | none => .outside "a length of a place that is no run"
+              | none =>
+                match descriptorBorrow? (prm.storage src) b with
+                | some _ => withAtom prm src act scope n (borrowAtom b) (withCount k)
+                | none => .outside "a length of a place that is no run"
           | some (b, .entries) =>
             match referentHolder? b with
             | some holder =>
@@ -254,7 +258,10 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
             | none =>
               match referentHolder? b with
               | some holder => withPlace prm src act scope n holder fun q => .read q.place (withCount l)
-              | none => .outside "a length of a place that is no run"
+              | none =>
+                match descriptorBorrow? (prm.storage src) b with
+                | some _ => withAtom prm src act scope n (borrowAtom b) (withCount l)
+                | none => .outside "a length of a place that is no run"
           | some (b, .entries) =>
             match referentHolder? b with
             | some holder =>
@@ -269,12 +276,12 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
           | none => true) = true ∧
           (match referentHolder? b with
           | some holder => placeKeepsStore n holder
-          | none => true) = true := by
+          | none => true) = true ∧ atomKeepsStore n (borrowAtom b) = true := by
         have kept := (ok h).2
         obtain ⟨step, last⟩ := measured_last found
         rw [last] at kept
         have parts := Bool.and_eq_true_iff.mp kept
-        exact ⟨parts.1, Bool.and_eq_true_iff.mp parts.2⟩
+        exact ⟨parts.1, (Bool.and_eq_true_iff.mp parts.2).1, Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp parts.2).2⟩
       cases cell with
       | constant m =>
         exact via (place b (fun _ => k (.owned (.int 64 false m))) (fun _ => l (.owned (.int 64 false m)))
@@ -289,14 +296,18 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
           dsimp only
           cases holds : referentHolder? b with
           | some holder =>
-            exact via (place holder _ _ fun h => by simpa only [holds] using (base h).2.2)
+            exact via (place holder _ _ fun h => by simpa only [holds] using (base h).2.2.1)
               fun _ => reading fun h => counting h
-          | none => apply outside; decide
+          | none =>
+            dsimp only
+            cases descriptorBorrow? (prm.storage src) b with
+            | some _ => exact via (atom _ _ _ fun h => (base h).2.2.2) fun h => counting h
+            | none => apply outside; decide
       | entries =>
         dsimp only
         cases holds : referentHolder? b with
         | some holder =>
-          exact via (place holder _ _ fun h => by simpa only [holds] using (base h).2.2)
+          exact via (place holder _ _ fun h => by simpa only [holds] using (base h).2.2.1)
             fun _ => reading fun h => entriesLength (fun _ _ => reading fun v => doneAt v) h
         | none => apply outside; decide
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩

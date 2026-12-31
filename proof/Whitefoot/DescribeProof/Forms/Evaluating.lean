@@ -390,9 +390,11 @@ theorem argument_walks (rd : ActReads σ) : ∀ fuel, ArgumentWalks rd fuel
         unfold measureActs
         split
         · exact gives_map (ih.run _ _ _) fun _ h => argument_append h (argument_one rfl)
-        · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
-          refine gives_bind (gives_any _) fun _ _ => ?_
-          exact gives_bind (gives_any _) fun _ _ => gives_some (argument_append h (argument_one rfl))
+        · split
+          · exact gives_map (ih.atom _ _) fun _ h => argument_append h (argument_one rfl)
+          · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+            refine gives_bind (gives_any _) fun _ _ => ?_
+            exact gives_bind (gives_any _) fun _ _ => gives_some (argument_append h (argument_one rfl))
       | _ =>
         unfold measureActs
         refine gives_bind (gives_any _) fun _ _ => ?_
@@ -657,9 +659,11 @@ theorem measure_gives (rd : ActReads σ) (fuel : Nat) (name : String) (p b : Tre
       unfold measureActs
       split
       · exact gives_map (gives_any _) fun _ _ => gives_last rfl
-      · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-        refine gives_bind (gives_any _) fun _ _ => ?_
-        exact gives_bind (gives_any _) fun _ _ => gives_some (gives_last rfl)
+      · split
+        · exact gives_map (gives_any _) fun _ _ => gives_last rfl
+        · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+          refine gives_bind (gives_any _) fun _ _ => ?_
+          exact gives_bind (gives_any _) fun _ _ => gives_some (gives_last rfl)
     | _ =>
       unfold measureActs
       refine gives_bind (gives_any _) fun _ _ => ?_

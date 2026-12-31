@@ -358,9 +358,11 @@ theorem measure_sources (src : EvaluationSources f rd) (ih : Evaluated f rd fuel
     unfold measureActs
     split
     · exact gives_map (ih.run _ _ _) fun _ h => h.1.snoc (by intro _ _ e; cases e)
-    · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
-      refine gives_bind (gives_any _) fun _ _ => ?_
-      exact gives_bind (gives_any _) fun _ _ => gives_some (h.1.snoc (by intro _ _ e; cases e))
+    · split
+      · exact gives_map (ih.atom _ _) fun _ h => h.snoc (by intro _ _ e; cases e)
+      · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+        refine gives_bind (gives_any _) fun _ _ => ?_
+        exact gives_bind (gives_any _) fun _ _ => gives_some (h.1.snoc (by intro _ _ e; cases e))
   | _ =>
     intro result h
     unfold measureActs at h

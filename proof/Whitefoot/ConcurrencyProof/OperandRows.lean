@@ -290,7 +290,10 @@ private theorem graft_operands (prm : RowParams) (src : Source) (act : ActId) (s
           · split
             · refine (place _ _).trans (congrArg _ (funext fun q => ?_))
               simp only [graft, graft_count]
-            · rfl
+            · split
+              · refine (atom _ _).trans (congrArg _ (funext fun h => ?_))
+                exact graft_count k g h
+              · rfl
         · split
           · refine (place _ _).trans (congrArg _ (funext fun q => ?_))
             simp only [graft, graft_entries]

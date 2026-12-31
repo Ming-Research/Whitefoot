@@ -256,9 +256,11 @@ theorem walks_sourced (rd : ActReads σ) : ∀ fuel, WalksSourced rd fuel
         unfold measureActs
         split
         · exact gives_map (ih.run _ _ _) fun _ h => sourced_append h.1 (sourced_one rfl)
-        · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
-          refine gives_bind (gives_any _) fun _ _ => ?_
-          exact gives_bind (gives_any _) fun _ _ => gives_some (sourced_append h.1 (sourced_one rfl))
+        · split
+          · exact gives_map (ih.atom _ _) fun _ h => sourced_append h (sourced_one rfl)
+          · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+            refine gives_bind (gives_any _) fun _ _ => ?_
+            exact gives_bind (gives_any _) fun _ _ => gives_some (sourced_append h.1 (sourced_one rfl))
       | _ =>
         unfold measureActs
         refine gives_bind (gives_any _) fun _ _ => ?_

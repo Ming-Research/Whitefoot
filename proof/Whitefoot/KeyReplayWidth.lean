@@ -153,6 +153,7 @@ theorem pair (prm : RowParams) (src : Source) (a b : ActId) (sc : List (String Ã
         | exact atom _ _ _ (descriptor _ _ _ h)
         | exact descriptor _ _ _ h _ _ Like.owned
         | exact runOf _ _ _ (count h)
+        | exact atom _ _ _ (count h)
         | exact h _ _ Like.owned
         | exact h _ _ Like.ref
         | exact h _ _ (Like.range (by simp))

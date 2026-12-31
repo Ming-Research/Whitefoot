@@ -232,6 +232,7 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
           | exact place _ _ _ fun q => .read q.place fun v _ => entries_along (fun m _ => .read m fun w _ => hk w) v
           | exact place _ _ _ fun _ => hk (.owned _)
           | exact runOf _ _ _ fun v => count_along hk v
+          | exact atom _ _ _ fun v => count_along hk v
           | split
       · exact .outside _
     · intro n k l hk

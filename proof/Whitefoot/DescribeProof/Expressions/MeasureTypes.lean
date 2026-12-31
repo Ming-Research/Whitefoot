@@ -10,7 +10,7 @@ A place that ends in a measure names it by its last step, and its acts read the 
 the steps before it. `measure_selects` says that the setting has that measure as the row
 reads it, at the type the place's own steps lead to from its root or its reference.
 `length_typed` says that the reading types the borrow of a run whose length is read, one
-taken of another run included.
+taken of another run included. `selected_run_typed` says the same of a run a selector names.
 -/
 
 @[expose] public section
@@ -251,6 +251,145 @@ theorem length_typed (given : OperandPremises env start received m prior s f K f
       rw [← List.map_take, List.take_left' (by simp)]
   rw [back, written_borrow]
   exact all _ (run_typed fit0 le he (x := x) (steps := (steps ++ [run.step] ++ [last]).map mv.written)
+    (by rw [shape] <;> rfl) within).1
+
+/-- The map entries are selected of is the place before the last step. -/
+theorem entries_base {key : Tree → Option KeyOffset} {p map set : Tree} (h : entriesBorrow? key p = some (map, set)) :
+    map = .node p.prod p.kids.dropLast := by
+  unfold entriesBorrow? at h
+  obtain ⟨⟨map', step, set'⟩, last, h⟩ := Option.bind_eq_some_iff.1 h
+  dsimp only at h
+  split at h
+  · cases h
+    unfold placedLast? at last
+    split at last
+    · split at last
+      · cases last
+        rfl
+      · cases last
+    · cases last
+  · cases h
+
+/-- A place whose borrow has acts starts with a binding. -/
+theorem borrowed_begins {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel : Nat} {b : Tree}
+    {made : List (Act σ) × String} (ran : atomActs rd name fuel (borrowAtom b) = some made) (plain : runBorrow? b = none) :
+    ∃ x steps, b.kids = .node "pbase" [.leaf x] :: steps := by
+  have begins : ∀ {fl : Nat} {nm : String} {p : Tree} {res : List (Act σ) × PlaceAt}, placeActs rd nm fl p = some res →
+      ∃ x steps, p.kids = .node "pbase" [.leaf x] :: steps := by
+    intro fl nm p res found
+    cases fl with
+    | zero =>
+      unfold placeActs at found
+      cases found
+    | succ fl =>
+      obtain ⟨x, _, steps, kids, _⟩ := place_cases found
+      exact ⟨x, steps, kids⟩
+  have kids : (borrowAtom b).kids = [.node "borrow_expr" [wordLeaf "&", b]] := rfl
+  cases fuel with
+  | zero =>
+    unfold atomActs at ran
+    cases ran
+  | succ fuel =>
+  unfold atomActs at ran
+  simp only [kids, plain] at ran
+  split at ran
+  · next map set chosen =>
+    obtain ⟨_, found, _⟩ := Option.bind_eq_some_iff.1 ran
+    obtain ⟨x, steps, front⟩ := begins found
+    obtain rfl := entries_base chosen
+    have front : b.kids.dropLast = .node "pbase" [.leaf x] :: steps := front
+    cases whole : b.kids with
+    | nil =>
+      rw [whole] at front
+      cases front
+    | cons k ks =>
+      cases ks with
+      | nil =>
+        rw [whole] at front
+        cases front
+      | cons k' ks =>
+        rw [whole, List.dropLast_cons_cons] at front
+        injection front with head _
+        exact ⟨x, k' :: ks, by rw [head]⟩
+  · obtain ⟨_, found, _⟩ := Option.bind_eq_some_iff.1 ran
+    exact begins found
+
+/-- The reading types the borrow of a run a selector names, whose length a typed place reads. -/
+theorem selected_run_typed (given : OperandPremises env start received m prior s f K fn rd q written) {ps : List Tree}
+    {b : Tree} {how : MeasureRead}
+    (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (b, how))
+    (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn) {cells : Tree → Option SelectorCells}
+    {d : DescriptorBorrow} (selects : descriptorBorrow? cells b = some d)
+    (begins : ∃ x steps, b.kids = .node "pbase" [.leaf x] :: steps) : (q, written (borrowOf b)) ∈ typedExprs fn := by
+  obtain ⟨_, _, prem⟩ := given.premises
+  obtain ⟨tree, top, listed⟩ := given.reads
+  have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
+  obtain ⟨mv, held_, back, _, _⟩ := reading_written prem.reads hf listed
+  obtain ⟨last, o, g, parted, two, _⟩ := measured_parts measure
+  obtain ⟨bs, last', rfl, split_⟩ := measured_base measure
+  have same : last' = last := by
+    have both : bs ++ [last'] = bs ++ [last] := split_.symm.trans parted
+    exact List.cons.inj (List.append_cancel_left both) |>.1
+  subst same
+  subst split_
+  obtain ⟨sel, ends, form⟩ := descriptor_step selects
+  obtain ⟨front, whole⟩ := List.getLast?_eq_some_iff.1 ends
+  have whole : bs = front ++ [sel] := whole
+  subst whole
+  obtain ⟨x, steps0, kids⟩ := begins
+  have kids : front ++ [sel] = .node "pbase" [.leaf x] :: steps0 := kids
+  obtain ⟨steps, rfl⟩ : ∃ steps, front = .node "pbase" [.leaf x] :: steps := by
+    cases front with
+    | nil =>
+      have head : sel = .node "pbase" [.leaf x] := (List.cons.inj kids).1
+      subst head
+      rcases form with ⟨_, _, form, _⟩ | ⟨_, _, _, form⟩ <;> cases form
+    | cons a rest => exact ⟨rest, by rw [(List.cons.inj kids).1]⟩
+  clear kids
+  have source : mv.written (placeExpr (.node "place" (.node "pbase" [.leaf x] :: steps ++ [sel] ++ [last']))) =
+      placeExpr (mv.written (.node "place" (.node "pbase" [.leaf x] :: steps ++ [sel] ++ [last']))) :=
+    (written_expr (.node "atom" [.node "place" (.node "pbase" [.leaf x] :: steps ++ [sel] ++ [last'])])).trans
+      (congrArg atomExpr (written_single _))
+  rw [back, source] at mem
+  have fit : Each Fit (mv.written (.node "place" (.node "pbase" [.leaf x] :: steps ++ [sel] ++ [last']))) :=
+    ((typed_fit prem.reads hf _ mem).kid
+      (k := .node "atom" [mv.written (.node "place" (.node "pbase" [.leaf x] :: steps ++ [sel] ++ [last']))])
+      List.mem_cons_self).kid List.mem_cons_self
+  obtain ⟨_, suffix, shape, _⟩ := place_shape (x := x) (steps := steps ++ [sel] ++ [last']) held_ fit rfl
+  obtain ⟨s0, fit0, le, he, all⟩ := typed_root prem.reads hf _ mem
+  have selector : mayBeSelector (mv.written sel) = true := by
+    have parts := suffix_kids (m := mv) (suffix sel (List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)))
+    unfold mayBeSelector
+    rcases form with ⟨u, w, form, named⟩ | ⟨u, a, c, form⟩
+    · rw [parts, form, List.map_cons, List.map_cons, List.map_nil, written_leaf, written_leaf]
+      show (w.text == "all") = true
+      rw [named]
+      rfl
+    · obtain ⟨as, atom_⟩ := node_of (q := "atom") (written_prod held_ (.node "atom" a)) (by decide)
+      rw [parts, form, List.map_cons, List.map_cons, List.map_cons, List.map_nil, written_leaf, written_leaf, atom_]
+  have named : isNamedStep (mv.written last') = true := by
+    have parts := suffix_kids (m := mv) (suffix last' (List.mem_append_right _ List.mem_cons_self))
+    unfold isNamedStep
+    rw [parts, two, List.map_cons, List.map_cons, List.map_nil, written_leaf, written_leaf]
+  have within : mv.written (.node "place" (.node "pbase" [.leaf x] :: steps ++ [sel])) ∈
+      selectedRuns (mv.written (.node "place" (.node "pbase" [.leaf x] :: steps ++ [sel] ++ [last']))) := by
+    rw [written_node (p := "place") (by decide) (by decide), written_node (p := "place") (by decide) (by decide)]
+    generalize Tree.node "pbase" [.leaf x] :: steps = before
+    refine mem_selectedRuns.2 ⟨before.length, ?_, ?_, ?_, ?_⟩
+    · show _ < (List.map mv.written _).length
+      rw [List.length_map, List.length_append, List.length_append]
+      simp only [List.length_cons, List.length_nil]
+      omega
+    · show ((List.map mv.written (before ++ [sel] ++ [last']))[before.length]?).any _ = true
+      rw [List.getElem?_map, List.append_assoc, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self]
+      exact selector
+    · show ((List.map mv.written (before ++ [sel] ++ [last']))[before.length + 1]?).any _ = true
+      rw [List.getElem?_map, List.append_assoc, List.getElem?_append_right (by omega), Nat.add_sub_cancel_left]
+      exact named
+    · show Tree.node "place" _ = .node "place" ((List.map mv.written _).take _)
+      rw [← List.map_take, List.take_left' (by simp)]
+  rw [back, written_borrow]
+  exact all _ (selected_typed fit0 le he (x := x) (steps := (steps ++ [sel] ++ [last']).map mv.written)
     (by rw [shape] <;> rfl) within).1
 
 end DescribeProof

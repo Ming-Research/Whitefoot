@@ -111,6 +111,34 @@ theorem PlaceShape.measure {prm : RowParams} {src : Source} {p q m} (h : PlaceSh
         exact shorter steps
       · cases read
 
+/-- The step that names a measure has two tokens the base is without. -/
+theorem measured_shorter {prm : RowParams} {src : Source} {p q : Tree} {m : MeasureRead}
+    (read : measured? prm src p = some (q, m)) : q.tokens.length + 2 ≤ p.tokens.length := by
+  unfold measured? at read
+  obtain ⟨⟨b, s⟩, named, eq⟩ := Option.bind_eq_some_iff.1 read
+  obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.1 eq
+  cases eq
+  unfold namedLast? at named
+  split at named
+  · next z last =>
+    split at named
+    · next o f two =>
+      cases named
+      obtain ⟨init, shape⟩ := List.getLast?_eq_some_iff.1 last
+      cases p with
+      | leaf t => simp [Tree.kids] at last
+      | node pr ks =>
+        have shape : ks = init ++ [z] := shape
+        subst shape
+        cases z with
+        | leaf t => simp [Tree.kids] at two
+        | node zp zk =>
+          have two : zk = [.leaf o, .leaf f] := two
+          subst two
+          simp [Tree.kids, Tree.tokens, Tree.tokensList_append, Tree.tokensList]
+    · cases named
+  · cases named
+
 theorem PlaceShape.selection {key : Tree → Option KeyOffset} {p m q} (h : PlaceShape p)
     (read : entriesBorrow? key p = some (m, q)) :
     PlaceShape m ∧ m.tokens.length ≤ p.tokens.length ∧

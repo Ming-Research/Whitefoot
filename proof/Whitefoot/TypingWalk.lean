@@ -367,7 +367,10 @@ def atom : Nat → Tree → Walk T (Kind T)
         | none =>
           match referentHolder? b with
           | some holder => do place fuel holder; let κ ← next; count tc κ
-          | none => outside "a length of a place that is no run"
+          | none =>
+            match descriptorBorrow? (prm.storage src) b with
+            | some _ => do let κ ← atom fuel (borrowAtom b); count tc κ
+            | none => outside "a length of a place that is no run"
       | some (b, .entries) =>
         match referentHolder? b with
         | some holder => do place fuel holder; selected; next

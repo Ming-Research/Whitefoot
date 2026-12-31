@@ -46,6 +46,8 @@ theorem writing_calm {q : PlaceAt} (out : PathOutput F false q) (v ver : String)
 
 structure Evaluations (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) (fuel : Nat) : Prop where
   atom : ∀ name a, A a → Gives (atomActs rd name fuel a) fun x => Walks F x.1
+  borrow : ∀ name a amp p, a.kids = [.node "borrow_expr" [amp, p]] → PathInput F rd A false p →
+    Gives (atomActs rd name fuel a) fun x => Walks F x.1
   run : ∀ name run e, RunInput F rd A run →
     Gives (runActs rd name fuel run e) fun x => Walks F x.1 ∧ RunOutput F x.2
   measure : ∀ name p b how, PathInput F rd A false b → Gives (measureActs rd name fuel p b how) (Walks F)
@@ -94,6 +96,54 @@ theorem selecting_walks (I : Inputs F rd A) {name : String} {m set e : Tree} {as
   exact ((one.append (walks_one (forming_calm (map.root rfl) _ _ _ _ hm))).append
     (two.append (walks_one (forming_calm away _ _ _ _ hs)))).append (.calm trivial (walks_one trivial))
 
+/-- A borrow of a place whose steps are known, an operand of the source or the
+one whose length a measure reads. -/
+theorem borrow_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : String) (a amp p : Tree)
+    (hk : a.kids = [.node "borrow_expr" [amp, p]]) (path : PathInput F rd A false p) :
+    Gives (atomActs rd name (fuel + 1) a) fun x => Walks F x.1 := by
+  unfold atomActs
+  simp only [hk]
+  split
+  · next run hr => exact gives_map (ih.run _ _ _ (path.of_run hr)) fun _ h => h.1
+  split
+  · next m set chosen =>
+    obtain ⟨ofMap, ofSet⟩ := path.of_entries chosen
+    intro res h
+    obtain ⟨⟨as, p⟩, first, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨⟨bs, q⟩, second, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨acts, made, h⟩ := Option.bind_eq_some_iff.1 h
+    cases h
+    obtain ⟨x, steps, kids⟩ := place_has_base first
+    obtain ⟨one, map⟩ := ih.place _ _ ofMap _ first
+    obtain ⟨two, keys⟩ := ih.place _ _ (I.read _ _ (ofSet x steps kids) rfl) _ second
+    exact selecting_walks I one map two keys _ made
+  · refine gives_bind (ih.place _ _ path) fun ⟨as, q⟩ h => ?_
+    refine gives_bind (gives_any _) fun _ _ => ?_
+    dsimp only
+    split
+    · rename_i d _
+      refine gives_bind (Q := fun z => ¬ F.Whole z.1) ?_ fun ⟨root,path⟩ away => ?_
+      · intro z made
+        unfold PlaceAt.storageRoot at made
+        split at made
+        · rename_i r e
+          cases made
+          exact h.2.root rfl r e
+        · obtain ⟨rp,e,made⟩ := Option.bind_eq_some_iff.1 made
+          obtain ⟨_,_,made⟩ := Option.bind_eq_some_iff.1 made
+          cases made
+          exact h.2.place rp e
+      · refine gives_bind (gives_any _) fun ⟨_,_⟩ _ => ?_
+        exact gives_some (h.1.append (.calm trivial (walks_one ⟨away, by cases d.selector <;> trivial⟩)))
+    ·
+      unfold PlaceAt.forming
+      split
+      · next r hr =>
+        exact gives_bind (Q := Calm F) (gives_some (h.2.root rfl r (PlaceAt.formationRoot_known hr))) fun _ c =>
+          gives_some (h.1.append (walks_one c))
+      · exact gives_bind (Q := Calm F) (gives_map (gives_any _) fun _ _ => trivial) fun _ c =>
+          gives_some (h.1.append (walks_one c))
+
 theorem atom_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : String) (a : Tree) (ok : A a) :
     Gives (atomActs rd name (fuel + 1) a) fun x => Walks F x.1 := by
   unfold atomActs
@@ -102,47 +152,10 @@ theorem atom_walks (I : Inputs F rd A) (ih : Evaluations F rd A fuel) (name : St
     · exact gives_map (gives_any _) fun _ _ => walks_one trivial
     · exact gives_none
   · next amp p hk =>
-    have path := I.borrow a amp p ok hk
-    split
-    · next run hr => exact gives_map (ih.run _ _ _ (path.of_run hr)) fun _ h => h.1
-    split
-    · next m set chosen =>
-      obtain ⟨ofMap, ofSet⟩ := path.of_entries chosen
-      intro res h
-      obtain ⟨⟨as, p⟩, first, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨⟨bs, q⟩, second, h⟩ := Option.bind_eq_some_iff.1 h
-      obtain ⟨acts, made, h⟩ := Option.bind_eq_some_iff.1 h
-      cases h
-      obtain ⟨x, steps, kids⟩ := place_has_base first
-      obtain ⟨one, map⟩ := ih.place _ _ ofMap _ first
-      obtain ⟨two, keys⟩ := ih.place _ _ (I.read _ _ (ofSet x steps kids) rfl) _ second
-      exact selecting_walks I one map two keys _ made
-    · refine gives_bind (ih.place _ _ path) fun ⟨as, q⟩ h => ?_
-      refine gives_bind (gives_any _) fun _ _ => ?_
-      dsimp only
-      split
-      · rename_i d _
-        refine gives_bind (Q := fun z => ¬ F.Whole z.1) ?_ fun ⟨root,path⟩ away => ?_
-        · intro z made
-          unfold PlaceAt.storageRoot at made
-          split at made
-          · rename_i r e
-            cases made
-            exact h.2.root rfl r e
-          · obtain ⟨rp,e,made⟩ := Option.bind_eq_some_iff.1 made
-            obtain ⟨_,_,made⟩ := Option.bind_eq_some_iff.1 made
-            cases made
-            exact h.2.place rp e
-        · refine gives_bind (gives_any _) fun ⟨_,_⟩ _ => ?_
-          exact gives_some (h.1.append (.calm trivial (walks_one ⟨away, by cases d.selector <;> trivial⟩)))
-      ·
-        unfold PlaceAt.forming
-        split
-        · next r hr =>
-          exact gives_bind (Q := Calm F) (gives_some (h.2.root rfl r (PlaceAt.formationRoot_known hr))) fun _ c =>
-            gives_some (h.1.append (walks_one c))
-        · exact gives_bind (Q := Calm F) (gives_map (gives_any _) fun _ _ => trivial) fun _ c =>
-            gives_some (h.1.append (walks_one c))
+    have whole := borrow_walks I ih name a amp p hk (I.borrow a amp p ok hk)
+    unfold atomActs at whole
+    simp only [hk] at whole
+    exact whole
   · exact gives_none
   · next w p hk =>
     refine gives_bind (ih.place _ _ (I.move a w p ok hk)) fun ⟨as, q⟩ h => ?_
@@ -204,9 +217,11 @@ theorem measure_walks (ih : Evaluations F rd A fuel) (name : String) (p b : Tree
     unfold measureActs
     split
     · next run hr => exact gives_map (ih.run _ _ _ (path.of_run hr)) fun _ h => h.1.append (walks_one trivial)
-    · refine gives_bind (ih.place _ _ path) fun ⟨_, _⟩ h => ?_
-      refine gives_bind (gives_any _) fun _ _ => ?_
-      exact gives_bind (gives_any _) fun _ _ => gives_some (h.1.append (walks_one trivial))
+    · split
+      · exact gives_map (ih.borrow _ _ _ _ rfl path) fun _ h => h.append (walks_one trivial)
+      · refine gives_bind (ih.place _ _ path) fun ⟨_, _⟩ h => ?_
+        refine gives_bind (gives_any _) fun _ _ => ?_
+        exact gives_bind (gives_any _) fun _ _ => gives_some (h.1.append (walks_one trivial))
   | _ =>
     unfold measureActs
     refine gives_bind (gives_any _) fun _ _ => ?_
@@ -297,7 +312,9 @@ theorem steps_walks (ih : Evaluations F rd A fuel) (name : String) (j : Nat) (ss
 
 theorem evaluations (I : Inputs F rd A) : ∀ fuel, Evaluations F rd A fuel
   | 0 => by
-    refine ⟨fun _ _ _ => ?_, fun _ _ _ _ => ?_, fun _ _ _ _ _ => ?_, fun _ _ _ _ => ?_, fun _ _ _ _ => ?_⟩
+    refine ⟨fun _ _ _ => ?_, fun _ _ _ _ _ _ => ?_, fun _ _ _ _ => ?_, fun _ _ _ _ _ => ?_, fun _ _ _ _ => ?_,
+      fun _ _ _ _ => ?_⟩
+    · unfold atomActs; exact gives_none
     · unfold atomActs; exact gives_none
     · unfold runActs; exact gives_none
     · unfold measureActs; exact gives_none
@@ -305,6 +322,6 @@ theorem evaluations (I : Inputs F rd A) : ∀ fuel, Evaluations F rd A fuel
     · unfold stepsActs; exact gives_none
   | fuel + 1 => by
     have ih := evaluations I fuel
-    exact ⟨atom_walks I ih, run_walks ih, measure_walks ih, place_walks I ih, steps_walks ih⟩
+    exact ⟨atom_walks I ih, borrow_walks I ih, run_walks ih, measure_walks ih, place_walks I ih, steps_walks ih⟩
 
 end Kernel.DescribeProof.KnownReferents

@@ -119,7 +119,15 @@ private theorem read_ends (ih : Evaluation K prm src act scope fuel) {p} (h : Pl
         | none =>
           conv => arg 3; whnf
           cases held : referentHolder? b with
-          | none => exact .outside _ (by decide +kernel)
+          | none =>
+            conv => arg 3; whnf
+            cases descriptorBorrow? (prm.storage src) b with
+            | none => exact .outside _ (by decide +kernel)
+            | some d =>
+              refine ih.atom (.borrow _ rfl base) ?_ (count_ends hk)
+              have shorter := measured_shorter read
+              simp only [borrowAtom, wordLeaf, Tree.tokens, Tree.tokensList, List.append_nil, List.cons_append, List.nil_append, List.length_cons]
+              omega
           | some q =>
             obtain ⟨holder, len⟩ := base.holder held
             exact ih.place holder (by omega) fun _ => .read _ _ (count_ends hk)

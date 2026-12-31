@@ -128,16 +128,40 @@ def runsWithin (p : Tree) : List Tree :=
   ((List.range p.kids.length).filter fun k => (p.kids[k]?).any fun s => hasNode s.kids "range_tail").map fun k =>
     Tree.node p.prod (p.kids.take (k + 1))
 
+/-- A step that can select a run of a descriptor: a subscript by an atom, or the
+`all` of a table of segments (`descriptorBorrow?`). -/
+def mayBeSelector (s : Tree) : Bool :=
+  match s.kids with
+  | [.leaf _, .node "atom" _, .leaf _] => true
+  | [.leaf _, .leaf all] => all.text == "all"
+  | _ => false
+
+/-- A step that is a name, as a measure is. -/
+def isNamedStep (s : Tree) : Bool :=
+  match s.kids with
+  | [.leaf _, .leaf _] => true
+  | _ => false
+
+/-- The parts of a place that can be runs a selector names, where a name follows
+the selector: the length of such a run is that of the reference to it
+(`measureActs`). -/
+def selectedRuns (p : Tree) : List Tree :=
+  ((List.range p.kids.length).filter fun k =>
+    (p.kids[k]?).any mayBeSelector && (p.kids[k + 1]?).any isNamedStep).map fun k =>
+      Tree.node p.prod (p.kids.take (k + 1))
+
 /-- The expressions the acts of a statement may ask the type of: those it
 executes, each atom, call and place of them as one, each run a place goes on
-from as a borrow of its own, and the place a run is taken of. -/
+from as a borrow of its own, the place a run is taken of, and each part of a
+place that can be a run a selector names, as a place and as its borrow. -/
 def typedTrees (s : Tree) : List Tree :=
   let ns := ownNodes true ((s.tokens.length + 1) * 128) s
   let atoms := (ns.filter fun n => n.prod == "atom" || n.prod == "call").map atomExpr
   let places := ns.filter (·.prod == "place")
   let formed := (places.flatMap runsWithin).map borrowOf
   ns.filter (·.prod == "expr") ++ atoms ++ places.map placeExpr ++ formed ++
-    (atoms ++ formed).filterMap fun a => (borrowedRun a).map fun run => placeExpr run.base
+    ((atoms ++ formed).filterMap fun a => (borrowedRun a).map fun run => placeExpr run.base) ++
+    (places.flatMap selectedRuns).flatMap fun b => [borrowOf b, placeExpr b]
 
 /-- A statement up to its guard, if it has one. -/
 def beforeGuard (s0 : Tree) : Tree := .node s0.stmt.prod (s0.stmt.kids.takeWhile fun k => !k.isLeafOf "when")

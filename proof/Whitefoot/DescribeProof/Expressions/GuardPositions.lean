@@ -76,7 +76,7 @@ theorem original {e : Tree} (mem : e ∈ typedTrees g) {t : Tok} (pos : t.start 
   unfold typedTrees at mem
   dsimp only at mem
   simp only [List.mem_append] at mem
-  rcases mem with (((h | h) | h) | h) | h
+  rcases mem with ((((h | h) | h) | h) | h) | h
   · exact desc_tokens (own_desc (List.mem_filter.mp h).1) hit
   · exact atom _ (List.mem_append_left _ h) hit
   · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp h
@@ -98,6 +98,19 @@ theorem original {e : Tree} (mem : e ∈ typedTrees g) {t : Tok} (pos : t.start 
         subst ks
         simp [Tree.tokens, Tree.tokensList, base]
     · cases hr
+  · obtain ⟨w, hw, h⟩ := List.mem_flatMap.mp h
+    obtain ⟨p, hp, runs⟩ := List.mem_flatMap.mp hw
+    have inside : t ∈ w.tokens → t ∈ g.tokens := fun ht => by
+      obtain ⟨k, _, _, _, rfl⟩ := mem_selectedRuns.1 runs
+      exact desc_tokens (own_desc (List.mem_filter.mp hp).1) (subset (List.take_sublist _ _).subset ht)
+    rcases List.mem_cons.mp h with rfl | h
+    · simp only [borrowOf, Tree.tokens, Tree.tokensList, List.append_nil] at hit
+      change t ∈ { shape := Shape.lower, text := "&", start := 0, stop := 0 } :: w.tokens at hit
+      rcases List.mem_cons.mp hit with rfl | tail
+      · exact absurd pos (by decide)
+      · exact inside tail
+    · rw [List.mem_singleton.mp h] at hit
+      exact inside (by simpa [placeExpr, Tree.tokens, Tree.tokensList] using hit)
 
 private theorem firstChild : ∀ (pos : SPos) (body : List Tree) {u v : Tree},
     stmtAt body pos = some u → stmtAt body (pos ++ [0, 0]) = some v →

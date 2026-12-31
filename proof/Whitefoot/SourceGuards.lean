@@ -169,9 +169,10 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
                   ((match runBorrow? b with
                     | some run => runKeepsStore n run
                     | none => true) &&
-                    match referentHolder? b with
-                    | some holder => placeKeepsStore n holder
-                    | none => true)
+                    ((match referentHolder? b with
+                      | some holder => placeKeepsStore n holder
+                      | none => true) &&
+                      atomKeepsStore n (borrowAtom b)))
               | none => true) = true) (hk : ∀ h, OnlyReads (k h)) :
         OnlyReads
           (match measured? prm src p with
@@ -183,7 +184,10 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
             | none =>
               match referentHolder? b with
               | some holder => withPlace prm src act scope n holder fun q => .read q.place (withCount k)
-              | none => .outside "a length of a place that is no run"
+              | none =>
+                match descriptorBorrow? (prm.storage src) b with
+                | some _ => withAtom prm src act scope n (borrowAtom b) (withCount k)
+                | none => .outside "a length of a place that is no run"
           | some (b, .entries) =>
             match referentHolder? b with
             | some holder =>
@@ -198,12 +202,12 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
           | none => true) = true ∧
           (match referentHolder? b with
           | some holder => placeKeepsStore n holder
-          | none => true) = true := by
+          | none => true) = true ∧ atomKeepsStore n (borrowAtom b) = true := by
         have kept := ok.2
         obtain ⟨step, last⟩ := ReferentOperand.measured_last found
         rw [last] at kept
         have parts := Bool.and_eq_true_iff.mp kept
-        exact ⟨parts.1, Bool.and_eq_true_iff.mp parts.2⟩
+        exact ⟨parts.1, (Bool.and_eq_true_iff.mp parts.2).1, Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp parts.2).2⟩
       cases cell with
       | constant m => exact place b _ base.1 fun _ => hk _
       | word path => exact place b _ base.1 fun q => .read _ k hk
@@ -215,13 +219,17 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
           dsimp only
           cases holds : referentHolder? b with
           | some holder =>
-            exact place holder _ (by simpa only [holds] using base.2.2) fun q => .read q.place _ (reads_count hk)
-          | none => exact .outside _ (by decide +kernel)
+            exact place holder _ (by simpa only [holds] using base.2.2.1) fun q => .read q.place _ (reads_count hk)
+          | none =>
+            dsimp only
+            cases descriptorBorrow? (prm.storage src) b with
+            | some _ => exact atom _ _ base.2.2.2 (reads_count hk)
+            | none => exact .outside _ (by decide +kernel)
       | entries =>
         dsimp only
         cases holds : referentHolder? b with
         | some holder =>
-          exact place holder _ (by simpa only [holds] using base.2.2) fun q =>
+          exact place holder _ (by simpa only [holds] using base.2.2.1) fun q =>
             .read q.place _ (reads_entries fun p _ => .read p k hk)
         | none => exact .outside _ (by decide +kernel)
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩

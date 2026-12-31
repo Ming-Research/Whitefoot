@@ -46,7 +46,7 @@ theorem literal_desc {t : Tok} {g : Tree} (mem : Tree.node "expr" [.node "atom" 
   unfold typedTrees at mem
   dsimp only at mem
   simp only [List.mem_append] at mem
-  rcases mem with (((h | h) | h) | h) | h
+  rcases mem with ((((h | h) | h) | h) | h) | h
   · exact (Desc.kid List.mem_cons_self inner).trans (own_desc (List.mem_filter.1 h).1)
   · obtain ⟨n, hn, e⟩ := List.mem_map.1 h
     have e : Tree.node "expr" [n] = .node "expr" [.node "atom" [.leaf t]] := e
@@ -69,6 +69,16 @@ theorem literal_desc {t : Tok} {g : Tree} (mem : Tree.node "expr" [.node "atom" 
     · rw [run_base formed] at base
       cases base
     · cases formed
+  · obtain ⟨w, hw, one⟩ := List.mem_flatMap.1 h
+    obtain ⟨p, _, sel⟩ := List.mem_flatMap.1 hw
+    rcases List.mem_cons.1 one with e | one
+    · have e : Tree.node "expr" [.node "atom" [.leaf t]] =
+        .node "expr" [.node "atom" [.node "borrow_expr" [wordLeaf "&", w]]] := e
+      cases e
+    · have e : Tree.node "expr" [.node "atom" [.leaf t]] = .node "expr" [.node "atom" [w]] := List.mem_singleton.1 one
+      cases e
+      obtain ⟨_, _, _, _, shape⟩ := RootTypes.mem_selectedRuns.1 sel
+      cases shape
 
 /-- A literal a function types is a token of a declaration. -/
 theorem literal_token (reads : StateReading source prm sp bound) (hf : fn ∈ source.fns) {q : SPos} {t : Tok}

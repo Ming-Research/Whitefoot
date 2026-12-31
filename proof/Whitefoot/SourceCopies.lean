@@ -382,6 +382,7 @@ private theorem closed_operands (cl : WalkClosed G) (prm : RowParams) (src : Sou
               plain_entries cl (fun _ _ hm _ => cl.read hm hk) hh
           | exact place _ _ fun _ _ => hk _ (owned_plain _)
           | exact runOf _ _ fun h _ => plain_count cl hk h
+          | exact atom _ _ fun h _ => plain_count cl hk h
           | split
       · exact cl.outside _
     · intro n k hk

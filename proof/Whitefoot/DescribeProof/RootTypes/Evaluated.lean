@@ -741,13 +741,19 @@ theorem measure_value (hl : StateLaws σ) {rd : ActReads σ} {fuel : Nat} {name 
         obtain ⟨w', f, e⟩ := last_formed hl w hf
         rw [e]
         exact value_lengthOf hl w' f
-      · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
-        obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-        obtain ⟨ref, _, h⟩ := Option.bind_eq_some_iff.1 h
-        cases h
-        obtain ⟨w', f, e⟩ := last_formed hl w hf
-        rw [e]
-        exact value_lengthOf hl w' f
+      · split at h
+        · obtain ⟨⟨as, _⟩, _, h⟩ := Option.map_eq_some_iff.1 h
+          cases h
+          obtain ⟨w', f, e⟩ := last_formed hl w hf
+          rw [e]
+          exact value_lengthOf hl w' f
+        · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨ref, _, h⟩ := Option.bind_eq_some_iff.1 h
+          cases h
+          obtain ⟨w', f, e⟩ := last_formed hl w hf
+          rw [e]
+          exact value_lengthOf hl w' f
     | _ =>
       unfold measureActs at h
       obtain ⟨m, _, h⟩ := Option.bind_eq_some_iff.1 h

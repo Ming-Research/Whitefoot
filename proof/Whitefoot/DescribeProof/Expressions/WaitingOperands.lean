@@ -163,9 +163,11 @@ theorem walks_quiet (rd : ActReads σ) (ordinary : Ordinary rd) : ∀ fuel, Walk
         unfold measureActs
         split
         · exact gives_map (ih.run _ _ _) fun _ h => quiet_append h (quiet_one rfl)
-        · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
-          refine gives_bind (gives_any _) fun _ _ => ?_
-          exact gives_bind (gives_any _) fun _ _ => gives_some (quiet_append h (quiet_one rfl))
+        · split
+          · exact gives_map (ih.atom _ _) fun _ h => quiet_append h (quiet_one rfl)
+          · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+            refine gives_bind (gives_any _) fun _ _ => ?_
+            exact gives_bind (gives_any _) fun _ _ => gives_some (quiet_append h (quiet_one rfl))
       | _ =>
         unfold measureActs
         refine gives_bind (gives_any _) fun _ _ => ?_

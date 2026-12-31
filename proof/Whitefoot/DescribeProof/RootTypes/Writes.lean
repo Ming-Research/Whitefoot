@@ -416,11 +416,15 @@ theorem measure_result {rd : ActReads σ} {fuel : Nat} {name : String} {pl b : T
          · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.1 e
            cases e
            exact ⟨_, _, rfl, rfl⟩
-         · obtain ⟨_, _, e⟩ := Option.bind_eq_some_iff.1 e
-           obtain ⟨_, e⟩ := guarded e
-           obtain ⟨_, _, e⟩ := Option.bind_eq_some_iff.1 e
-           cases e
-           exact ⟨_, _, rfl, rfl⟩)
+         · split at e
+           · obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.1 e
+             cases e
+             exact ⟨_, _, rfl, rfl⟩
+           · obtain ⟨_, _, e⟩ := Option.bind_eq_some_iff.1 e
+             obtain ⟨_, e⟩ := guarded e
+             obtain ⟨_, _, e⟩ := Option.bind_eq_some_iff.1 e
+             cases e
+             exact ⟨_, _, rfl, rfl⟩)
       | (obtain ⟨_, _, e⟩ := Option.bind_eq_some_iff.1 e
          obtain ⟨⟨_, q⟩, _, e⟩ := Option.bind_eq_some_iff.1 e
          dsimp only at e

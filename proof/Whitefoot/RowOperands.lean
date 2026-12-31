@@ -254,7 +254,9 @@ theorem operands (r : Rules tc R) (sound : x.Sound tc prm src) (law : RowTypeTab
           · split <;> try simp only [*]
             · rename_i holder _
               exact (place holder).bind fun _ q _ => (Gives.read r q.place).bind fun _ _ fit => Gives.count r fit
-            · exact Gives.stop r _ _
+            · split <;> try simp only [*]
+              · exact (atom _).bind fun _ _ fit => Gives.count r fit
+              · exact Gives.stop r _ _
         · split <;> try simp only [*]
           · rename_i holder _
             exact (place holder).bind fun _ q _ => selected r q.place

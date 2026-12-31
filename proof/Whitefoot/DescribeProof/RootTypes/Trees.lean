@@ -511,6 +511,41 @@ theorem first_within {p w : Tree} (within : runWithin? p = some w) : w ∈ runsW
   have here := List.find?_some found
   exact mem_runsWithin.2 ⟨k, List.mem_range.1 (List.mem_of_find?_eq_some found), here, rfl⟩
 
+/-- A run a selector may name is a place's part up to the selector. -/
+theorem mem_selectedRuns {p w : Tree} : w ∈ selectedRuns p ↔ ∃ k, k < p.kids.length ∧
+    (p.kids[k]?).any mayBeSelector = true ∧ (p.kids[k + 1]?).any isNamedStep = true ∧
+      w = .node p.prod (p.kids.take (k + 1)) := by
+  unfold selectedRuns
+  constructor
+  · intro mem
+    obtain ⟨k, hk, rfl⟩ := List.mem_map.1 mem
+    obtain ⟨lt, here⟩ := List.mem_filter.1 hk
+    rw [Bool.and_eq_true] at here
+    exact ⟨k, List.mem_range.1 lt, here.1, here.2, rfl⟩
+  · rintro ⟨k, lt, here, next, rfl⟩
+    exact List.mem_map.2 ⟨k, List.mem_filter.2 ⟨List.mem_range.2 lt, by rw [here, next] <;> rfl⟩, rfl⟩
+
+/-- The last step of such a run is the selector. -/
+theorem selected_last {p w : Tree} (h : w ∈ selectedRuns p) : ∃ s, w.kids.getLast? = some s ∧ mayBeSelector s = true := by
+  obtain ⟨k, lt, here, _, rfl⟩ := mem_selectedRuns.1 h
+  obtain ⟨s, at_, is⟩ := (Option.any_eq_true _ _).1 here
+  refine ⟨s, ?_, is⟩
+  show (p.kids.take (k + 1)).getLast? = some s
+  rw [List.getLast?_eq_getElem?, List.length_take, Nat.min_eq_left (by omega), Nat.add_sub_cancel,
+    List.getElem?_take, ite_eq_left (by omega)]
+  exact at_
+
+/-- It is no run a range step takes. -/
+theorem selected_plain {p w : Tree} (h : w ∈ selectedRuns p) : runBorrow? w = none := by
+  obtain ⟨s, last, is⟩ := selected_last h
+  unfold mayBeSelector at is
+  unfold runBorrow?
+  rw [last]
+  split at is
+  · next kids => simp [kids, Tree.prod]
+  · next kids => simp [kids]
+  · cases is
+
 /-- What a statement types is fit where the statement is. -/
 theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit e := by
   have own : ∀ {x}, x ∈ ownNodes true ((s.tokens.length + 1) * 128) s → Each Fit x := fun hx => h.below (own_desc hx)
@@ -538,6 +573,13 @@ theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit
       show p.prod ≠ _
       rw [is]
       decide
+  have single : ∀ {p : Tree}, Each Fit p → p.prod = "place" → Each Fit (placeExpr p) := fun {p} fp is => by
+    refine fit_single (fit_single fp ?_ ?_) ?_ ?_
+    · rw [is]
+      decide
+    · rw [is]
+      decide
+    all_goals simp [Tree.prod]
   have base : ∀ {a : Tree} {run : RunBorrow}, Each Fit a → borrowedRun a = some run → Each Fit (placeExpr run.base) := by
     intro a run fa hr
     unfold borrowedRun at hr
@@ -561,23 +603,30 @@ theorem trees_fit {s : Tree} (h : Each Fit s) : ∀ e ∈ typedTrees s, Each Fit
   unfold typedTrees at he
   dsimp only at he
   simp only [List.mem_append] at he
-  rcases he with (((he | he) | he) | he) | he
+  rcases he with ((((he | he) | he) | he) | he) | he
   · exact own (List.mem_filter.1 he).1
   · exact atoms e he
   · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 he
     obtain ⟨fp, is⟩ := places p hp
-    refine fit_single (fit_single fp ?_ ?_) ?_ ?_
-    · rw [is]
-      decide
-    · rw [is]
-      decide
-    all_goals simp [Tree.prod]
+    exact single fp is
   · exact formed e he
   · obtain ⟨a, ha, hr⟩ := List.mem_filterMap.1 he
     obtain ⟨run, hrun, rfl⟩ := Option.map_eq_some_iff.1 hr
     rcases List.mem_append.1 ha with ha | ha
     · exact base (atoms a ha) hrun
     · exact base (formed a ha) hrun
+  · obtain ⟨w, hw, he⟩ := List.mem_flatMap.1 he
+    obtain ⟨p, hp, hw⟩ := List.mem_flatMap.1 hw
+    obtain ⟨fp, is⟩ := places p hp
+    obtain ⟨k, _, _, _, rfl⟩ := mem_selectedRuns.1 hw
+    rcases List.mem_cons.1 he with rfl | he
+    · refine fit_borrow (fit_take _ fp) ?_ ?_
+      all_goals
+        show p.prod ≠ _
+        rw [is]
+        decide
+    · rw [List.mem_singleton.1 he]
+      exact single (fit_take _ fp) is
 
 /-! ## The run a place forms -/
 
@@ -644,25 +693,19 @@ theorem index_first {P : Nat → Bool} {n k : Nat} (lt : k < n) (here : P k = tr
   rw [List.getElem_range, before j hj]
   rfl
 
-/-- The borrow of each run a typed place goes on from is typed at the same
-position, and so is the place the run is taken of. -/
-theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s)
+/-- A place that is typed is one of the statement's own, or a part of one. -/
+theorem typed_prefix {s p : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s)
     (le : DeliveryProof.size s ≤ (s.tokens.length + 1) * 128) (typed : placeExpr p ∈ typedTrees s)
-    (hk : p.kids = .node "pbase" [.leaf x] :: steps) (within : w ∈ runsWithin p) :
-    borrowOf w ∈ typedTrees s ∧ ∀ run, runBorrow? w = some run → placeExpr run.base ∈ typedTrees s := by
-  have of_own : ∀ {q : Tree}, q ∈ (ownNodes true ((s.tokens.length + 1) * 128) s).filter (·.prod == "place") →
-      w ∈ runsWithin q → borrowOf w ∈ ((((ownNodes true ((s.tokens.length + 1) * 128) s).filter
-        (·.prod == "place")).flatMap runsWithin).map borrowOf) := fun hq hw =>
-    List.mem_map.2 ⟨w, List.mem_flatMap.2 ⟨_, hq, hw⟩, rfl⟩
-  suffices h : borrowOf w ∈ ((((ownNodes true ((s.tokens.length + 1) * 128) s).filter
-      (·.prod == "place")).flatMap runsWithin).map borrowOf) by
-    unfold typedTrees
-    dsimp only
-    refine ⟨List.mem_append_left _ (List.mem_append_right _ h), fun run hr => List.mem_append_right _ ?_⟩
-    refine List.mem_filterMap.2 ⟨_, List.mem_append_right _ h, ?_⟩
-    have e : borrowedRun (borrowOf w) = some run := hr
-    rw [e]
-    rfl
+    (hk : p.kids = .node "pbase" [.leaf x] :: steps) :
+    ∃ q ∈ (ownNodes true ((s.tokens.length + 1) * 128) s).filter (·.prod == "place"), ∃ k,
+      p = .node q.prod (q.kids.take k) := by
+  have whole : ∀ q : Tree, q.kids ≠ [] → q = .node q.prod (q.kids.take q.kids.length) := fun q some_ => by
+    cases q with
+    | leaf _ => exact absurd rfl some_
+    | node pr ks => rw [List.take_length] <;> rfl
+  have some_ : p.kids ≠ [] := by
+    rw [hk]
+    exact List.cons_ne_nil _ _
   have base : ∀ {a : Tree} {run : RunBorrow}, borrowedRun a = some run → placeExpr run.base = placeExpr p →
       ∃ b q, a.kids = [.node "atom" [.node "borrow_expr" [b, q]]] ∧ runBorrow? q = some run ∧ p = .node q.prod q.kids.dropLast := by
     intro a run h e
@@ -678,27 +721,7 @@ theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s
       injection e with e _
       exact e.symm
     · cases h
-  unfold typedTrees at typed
-  dsimp only at typed
-  simp only [List.mem_append] at typed
-  rcases typed with (((he | he) | he) | he) | he
-  · refine of_own (atom_place fit le (own_child le (List.mem_filter.1 he).1 (y := .node "atom" [p]) List.mem_cons_self
-      (live_of (.inr (.inl rfl))) (apart_of (.inr (.inl rfl)))) List.mem_cons_self hk) within
-  · obtain ⟨n, hn, e⟩ := List.mem_map.1 he
-    unfold atomExpr placeExpr at e
-    injection e with _ e
-    injection e with e _
-    subst e
-    exact of_own (atom_place fit le (List.mem_filter.1 hn).1 List.mem_cons_self hk) within
-  · obtain ⟨q, hq, e⟩ := List.mem_map.1 he
-    unfold placeExpr at e
-    injection e with _ e
-    injection e with e _
-    injection e with _ e
-    injection e with e _
-    subst e
-    exact of_own hq within
-  · obtain ⟨q, _, e⟩ := List.mem_map.1 he
+  have never : ∀ q, borrowOf q ≠ placeExpr p := fun q e => by
     unfold borrowOf placeExpr at e
     injection e with _ e
     injection e with e _
@@ -706,22 +729,32 @@ theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s
     injection e with e _
     subst e
     cases hk
+  unfold typedTrees at typed
+  dsimp only at typed
+  simp only [List.mem_append] at typed
+  rcases typed with ((((he | he) | he) | he) | he) | he
+  · exact ⟨p, atom_place fit le (own_child le (List.mem_filter.1 he).1 (y := .node "atom" [p]) List.mem_cons_self
+      (live_of (.inr (.inl rfl))) (apart_of (.inr (.inl rfl)))) List.mem_cons_self hk, _, whole p some_⟩
+  · obtain ⟨n, hn, e⟩ := List.mem_map.1 he
+    unfold atomExpr placeExpr at e
+    injection e with _ e
+    injection e with e _
+    subst e
+    exact ⟨p, atom_place fit le (List.mem_filter.1 hn).1 List.mem_cons_self hk, _, whole p some_⟩
+  · obtain ⟨q, hq, e⟩ := List.mem_map.1 he
+    unfold placeExpr at e
+    injection e with _ e
+    injection e with e _
+    injection e with _ e
+    injection e with e _
+    subst e
+    exact ⟨q, hq, _, whole q some_⟩
+  · obtain ⟨q, _, e⟩ := List.mem_map.1 he
+    exact absurd e (never q)
   · obtain ⟨a, ha, hr⟩ := List.mem_filterMap.1 he
     obtain ⟨run, hr, e⟩ := Option.map_eq_some_iff.1 hr
     obtain ⟨b, q, hka, hrun, rfl⟩ := base hr e
     have hk : q.kids.dropLast = .node "pbase" [.leaf x] :: steps := hk
-    obtain ⟨k, lt, here, rfl⟩ := mem_runsWithin.1 within
-    have lt : k < q.kids.dropLast.length := lt
-    have entry : ∀ j, j ≤ k → (Tree.node q.prod q.kids.dropLast).kids[j]? = q.kids[j]? := fun j hj => by
-      show q.kids.dropLast[j]? = _
-      rw [List.dropLast_eq_take, List.getElem?_take, ite_eq_left]
-      rw [List.length_dropLast] at lt
-      omega
-    have same : .node q.prod ((Tree.node q.prod q.kids.dropLast).kids.take (k + 1)) ∈ runsWithin q := by
-      rw [List.length_dropLast] at lt
-      refine mem_runsWithin.2 ⟨k, by omega, by rw [← entry k (Nat.le_refl _)]; exact here, ?_⟩
-      show Tree.node q.prod (q.kids.dropLast.take (k + 1)) = _
-      rw [List.dropLast_eq_take, List.take_take, Nat.min_eq_left (by omega)]
     rcases List.mem_append.1 ha with ha | ha
     · obtain ⟨n, hn, rfl⟩ := List.mem_map.1 ha
       have hka : [n] = [.node "atom" [.node "borrow_expr" [b, q]]] := hka
@@ -735,27 +768,86 @@ theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s
         cases q with
         | leaf _ => cases mem
         | node _ l => exact fq.self.2.1 (has_kid mem rfl)
-      exact of_own (List.mem_filter.2 ⟨own_child le own (List.mem_cons_of_mem _ List.mem_cons_self) (live_of (.inl is)) (apart_of (.inl is)), by simp [is]⟩) same
+      exact ⟨q, List.mem_filter.2 ⟨own_child le own (List.mem_cons_of_mem _ List.mem_cons_self) (live_of (.inl is))
+        (apart_of (.inl is)), by simp [is]⟩, q.kids.length - 1, by rw [List.dropLast_eq_take]⟩
     · obtain ⟨w', hw', rfl⟩ := List.mem_map.1 ha
       cases hka
       obtain ⟨p', hp', hw'⟩ := List.mem_flatMap.1 hw'
-      obtain ⟨k', lt', _, rfl⟩ := mem_runsWithin.1 hw'
-      have at_ := entry k (Nat.le_refl _)
-      have short : k < k' := by
-        have : k < ((p'.kids.take (k' + 1)).dropLast).length := lt
-        rw [List.length_dropLast, List.length_take] at this
-        omega
-      have get : (p'.kids.take (k' + 1))[k]? = p'.kids[k]? := by
-        rw [List.getElem?_take, ite_eq_left (by omega)]
-      rw [at_] at here
-      have here : ((p'.kids.take (k' + 1))[k]?).any (fun s => hasNode s.kids "range_tail") = true := here
-      rw [get] at here
-      have cut : min (min (k + 1) ((p'.kids.take (k' + 1)).length - 1)) (k' + 1) = k + 1 := by
-        rw [List.length_take]
-        omega
-      refine List.mem_map.2 ⟨_, List.mem_flatMap.2 ⟨p', hp', mem_runsWithin.2 ⟨k, by omega, here, ?_⟩⟩, rfl⟩
-      show Tree.node p'.prod ((p'.kids.take (k' + 1)).dropLast.take (k + 1)) = _
-      rw [List.dropLast_eq_take, List.take_take, List.take_take, cut]
+      obtain ⟨k', _, _, rfl⟩ := mem_runsWithin.1 hw'
+      refine ⟨p', hp', min ((p'.kids.take (k' + 1)).length - 1) (k' + 1), ?_⟩
+      show Tree.node p'.prod (p'.kids.take (k' + 1)).dropLast = _
+      rw [List.dropLast_eq_take, List.take_take]
+  · obtain ⟨w, hw, he⟩ := List.mem_flatMap.1 he
+    obtain ⟨p', hp', hw⟩ := List.mem_flatMap.1 hw
+    obtain ⟨k', _, _, _, rfl⟩ := mem_selectedRuns.1 hw
+    rcases List.mem_cons.1 he with e | he
+    · exact absurd e.symm (never _)
+    · have e := List.mem_singleton.1 he
+      unfold placeExpr at e
+      injection e with _ e
+      injection e with e _
+      injection e with _ e
+      injection e with e _
+      exact ⟨p', hp', _, e⟩
+
+/-- The steps of a part of a place are the place's. -/
+theorem prefix_step {q p : Tree} {n j : Nat} (is : p = .node q.prod (q.kids.take n)) (lt : j < p.kids.length) :
+    j < q.kids.length ∧ p.kids[j]? = q.kids[j]? ∧ Tree.node p.prod (p.kids.take (j + 1)) = .node q.prod (q.kids.take (j + 1)) := by
+  subst is
+  have lt : j < (q.kids.take n).length := lt
+  rw [List.length_take] at lt
+  refine ⟨by omega, ?_, ?_⟩
+  · show (q.kids.take n)[j]? = _
+    rw [List.getElem?_take, ite_eq_left (by omega)]
+  · show Tree.node q.prod ((q.kids.take n).take (j + 1)) = _
+    rw [List.take_take, Nat.min_eq_left (by omega)]
+
+/-- The borrow of each run a typed place goes on from is typed at the same
+position, and so is the place the run is taken of. -/
+theorem run_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s)
+    (le : DeliveryProof.size s ≤ (s.tokens.length + 1) * 128) (typed : placeExpr p ∈ typedTrees s)
+    (hk : p.kids = .node "pbase" [.leaf x] :: steps) (within : w ∈ runsWithin p) :
+    borrowOf w ∈ typedTrees s ∧ ∀ run, runBorrow? w = some run → placeExpr run.base ∈ typedTrees s := by
+  obtain ⟨q, hq, n, is⟩ := typed_prefix fit le typed hk
+  obtain ⟨k, lt, here, rfl⟩ := mem_runsWithin.1 within
+  obtain ⟨lt', same, cut⟩ := prefix_step is lt
+  rw [same] at here
+  rw [cut]
+  have h : borrowOf (.node q.prod (q.kids.take (k + 1))) ∈ ((((ownNodes true ((s.tokens.length + 1) * 128) s).filter
+      (·.prod == "place")).flatMap runsWithin).map borrowOf) :=
+    List.mem_map.2 ⟨_, List.mem_flatMap.2 ⟨q, hq, mem_runsWithin.2 ⟨k, lt', here, rfl⟩⟩, rfl⟩
+  unfold typedTrees
+  dsimp only
+  refine ⟨List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ h)), fun run hr =>
+    List.mem_append_left _ (List.mem_append_right _ ?_)⟩
+  refine List.mem_filterMap.2 ⟨_, List.mem_append_right _ h, ?_⟩
+  have e : borrowedRun (borrowOf (.node q.prod (q.kids.take (k + 1)))) = some run := hr
+  rw [e]
+  rfl
+
+/-- Each part of a typed place that may be a run a selector names is typed there
+too, and so is its borrow. -/
+theorem selected_typed {s p w : Tree} {x : Tok} {steps : List Tree} (fit : Each Fit s)
+    (le : DeliveryProof.size s ≤ (s.tokens.length + 1) * 128) (typed : placeExpr p ∈ typedTrees s)
+    (hk : p.kids = .node "pbase" [.leaf x] :: steps) (selected : w ∈ selectedRuns p) :
+    borrowOf w ∈ typedTrees s ∧ placeExpr w ∈ typedTrees s := by
+  obtain ⟨q, hq, n, is⟩ := typed_prefix fit le typed hk
+  obtain ⟨k, lt, here, next, rfl⟩ := mem_selectedRuns.1 selected
+  have lt' : k + 1 < p.kids.length := by
+    obtain ⟨_, at_, _⟩ := (Option.any_eq_true _ _).1 next
+    exact (List.getElem?_eq_some_iff.1 at_).1
+  obtain ⟨_, after, _⟩ := prefix_step is lt'
+  obtain ⟨inside, same, cut⟩ := prefix_step is lt
+  rw [same] at here
+  rw [after] at next
+  rw [cut]
+  have h : Tree.node q.prod (q.kids.take (k + 1)) ∈ ((ownNodes true ((s.tokens.length + 1) * 128) s).filter
+      (·.prod == "place")).flatMap selectedRuns :=
+    List.mem_flatMap.2 ⟨q, hq, mem_selectedRuns.2 ⟨k, inside, here, next, rfl⟩⟩
+  unfold typedTrees
+  dsimp only
+  exact ⟨List.mem_append_right _ (List.mem_flatMap.2 ⟨_, h, List.mem_cons_self⟩),
+    List.mem_append_right _ (List.mem_flatMap.2 ⟨_, h, List.mem_cons_of_mem _ List.mem_cons_self⟩)⟩
 
 section Reading
 

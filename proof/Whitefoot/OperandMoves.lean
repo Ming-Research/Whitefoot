@@ -58,9 +58,10 @@ def atomKeepsStore : Nat → Tree → Bool
             ((match runBorrow? b with
               | some run => runKeepsStore fuel run
               | none => true) &&
-              match referentHolder? b with
-              | some holder => placeKeepsStore fuel holder
-              | none => true)
+              ((match referentHolder? b with
+                | some holder => placeKeepsStore fuel holder
+                | none => true) &&
+                atomKeepsStore fuel (borrowAtom b)))
         | none => true
     | _ => true
 

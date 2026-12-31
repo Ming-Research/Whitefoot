@@ -740,10 +740,16 @@ theorem move_place {word x : Tok} {p : Tree} {steps : List Tree}
     injection e with e _
     injection e with _ e
     cases e
+  have borrows : ∀ {a : Tree}, borrowOf a ≠ atomExpr (.node "atom" [.leaf word, p]) := fun e => by
+    unfold borrowOf atomExpr at e
+    injection e with _ e
+    injection e with e _
+    injection e with _ e
+    cases e
   unfold typedTrees at he
   dsimp only at he
   simp only [List.mem_append] at he
-  rcases he with (((he | he) | he) | he) | he
+  rcases he with ((((he | he) | he) | he) | he) | he
   · exact here (own_child le (List.mem_filter.1 he).1 (y := .node "atom" [.leaf word, p]) List.mem_cons_self
       (live_of (.inr (.inl rfl))) (apart_of (.inr (.inl rfl)))) rfl
   · obtain ⟨n, hn, e⟩ := List.mem_map.1 he
@@ -754,14 +760,14 @@ theorem move_place {word x : Tok} {p : Tree} {steps : List Tree}
   · obtain ⟨_, _, e⟩ := List.mem_map.1 he
     exact absurd e never
   · obtain ⟨_, _, e⟩ := List.mem_map.1 he
-    unfold borrowOf atomExpr at e
-    injection e with _ e
-    injection e with e _
-    injection e with _ e
-    cases e
+    exact absurd e borrows
   · obtain ⟨_, _, hr⟩ := List.mem_filterMap.1 he
     obtain ⟨_, _, e⟩ := Option.map_eq_some_iff.1 hr
     exact absurd e never
+  · obtain ⟨_, _, he⟩ := List.mem_flatMap.1 he
+    rcases List.mem_cons.1 he with e | he
+    · exact absurd e.symm borrows
+    · exact absurd (List.mem_singleton.1 he).symm never
 
 /-- The equations of an atom whose written tree the reading types. -/
 theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom" ak))) ∈ typedExprs f) :
@@ -878,7 +884,7 @@ theorem typed_prod : ∀ x ∈ typedExprs f, x.2.prod = "expr" := by
     unfold typedTrees at he
     dsimp only at he
     simp only [List.mem_append] at he
-    rcases he with (((he | he) | he) | he) | he
+    rcases he with ((((he | he) | he) | he) | he) | he
     · exact eq_of_beq (List.mem_filter.1 he).2
     · obtain ⟨_, _, rfl⟩ := List.mem_map.1 he
       rfl
@@ -889,6 +895,10 @@ theorem typed_prod : ∀ x ∈ typedExprs f, x.2.prod = "expr" := by
     · obtain ⟨_, _, hr⟩ := List.mem_filterMap.1 he
       obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 hr
       rfl
+    · obtain ⟨_, _, he⟩ := List.mem_flatMap.1 he
+      rcases List.mem_cons.1 he with rfl | he
+      · rfl
+      · rw [List.mem_singleton.1 he] <;> rfl
   unfold typedExprs at hx
   obtain ⟨⟨pos, s⟩, _, hx⟩ := List.mem_flatMap.1 hx
   rcases List.mem_append.1 hx with hx | hx

@@ -476,7 +476,9 @@ variable (c) in
 /-- The read of the measure, of the base `b`, takes `c.place`. -/
 def Measure (b : Tree) (how : MeasureRead) : Prop :=
   (∃ run, runBorrow? b = some run ∧ c.Run run ∧ (how = .elements ∨ how = .entries)) ∨
-    c.Way b ∧ (how = .elements ∨ how = .entries → runBorrow? b = none)
+    (c.Way b ∧ (how = .elements ∨ how = .entries → runBorrow? b = none ∧
+      ∀ d, descriptorBorrow? (c.prm.storage c.src) b = some d → entriesBorrow? (c.prm.key c.src) b = none)) ∨
+    c.Atom (borrowAtom b) ∧ runBorrow? b = none ∧ referentHolder? b = none ∧ (how = .elements ∨ how = .entries)
 
 theorem HitPlace.takes {t : Tree} (h : c.HitPlace t) (m : Nat) (k : KeyedPlace → Row P) :
     Takes c.place c.ends (withPlace c.prm c.src c.act c.scope m t k) := by
@@ -704,7 +706,8 @@ theorem bare (kids : n.kids = [t]) (leaf : ∀ x, t ≠ .leaf x) (borrow : ∀ w
       subst same
       have way : ∀ {b how}, measured? c.prm c.src t = some (b, how) → ¬ (how = .elements ∨ how = .entries) →
           c.Way b := fun found other =>
-        (measure _ _ found).elim (fun ⟨_, _, _, is⟩ => absurd is other) fun h => h.1
+        (measure _ _ found).elim (fun ⟨_, _, _, is⟩ => absurd is other) fun h =>
+          h.elim (fun h => h.1) fun ⟨_, _, _, is⟩ => absurd is other
       split
       · next b x found => exact (way found (by simp)).takes _ _
       · next b x found => exact (way found (by simp)).takes _ _
@@ -712,24 +715,34 @@ theorem bare (kids : n.kids = [t]) (leaf : ∀ x, t ≠ .leaf x) (borrow : ∀ w
         have h := measure _ _ found
         split
         · next run formed =>
-          rcases h with ⟨run', formed', takes, _⟩ | ⟨_, none_⟩
+          rcases h with ⟨run', formed', takes, _⟩ | ⟨_, none_⟩ | ⟨_, none_, _⟩
           · cases formed.symm.trans formed'
             obtain ⟨_, _, _, holder, _⟩ := run_shape formed
             exact takes.takes holder _ _
-          · cases formed.symm.trans (none_ (.inl rfl))
+          · cases formed.symm.trans (none_ (.inl rfl)).1
+          · cases formed.symm.trans none_
         · next formed =>
-          rcases h with ⟨_, formed', _⟩ | ⟨h, _⟩
+          rcases h with ⟨_, formed', _⟩ | ⟨h, other⟩ | ⟨h, _, none_, _⟩
           · cases formed.symm.trans formed'
           · split
             · next holder held => exact (h.no_holder held).elim
-            · exact .outside _
+            · split
+              · next d selects =>
+                exact borrowed_place (n := borrowAtom b) rfl formed ((other (.inl rfl)).2 d selects) h _ _
+              · exact .outside _
+          · split
+            · next holder held => cases none_.symm.trans held
+            · split
+              · exact h _ _
+              · exact .outside _
       · next b found =>
         have h := measure _ _ found
         split
         · next holder held =>
-          rcases h with ⟨_, formed, _⟩ | ⟨h, _⟩
+          rcases h with ⟨_, formed, _⟩ | ⟨h, _⟩ | ⟨_, _, none_, _⟩
           · exact (run_no_holder formed held).elim
           · exact (h.no_holder held).elim
+          · cases none_.symm.trans held
         · exact .outside _
       · next found => exact (plain found).takes _ _
     · exfalso; grind
@@ -931,7 +944,7 @@ structure WalksTake (c : Taking P) (rd : ActReads σ) (r : String) (fuel : Nat) 
   steps : ∀ name j ss, Gives (stepsActs rd name fuel j ss) fun x => Consumes r x.1 → c.Hit ss
 
 theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measured? c.prm c.src)
-    (keys : rd.key = c.prm.key c.src)
+    (keys : rd.key = c.prm.key c.src) (stores : rd.storage = c.prm.storage c.src)
     (at_ : ∀ x, List.lookup x c.scope = some r → c.place = Place.binding c.act r) : ∀ fuel, WalksTake c rd r fuel
   | 0 => by
     refine ⟨fun _ _ => ?_, fun _ _ _ => ?_, fun _ _ _ _ => ?_, fun _ _ => ?_, fun _ _ _ => ?_⟩
@@ -941,7 +954,7 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
     · unfold placeActs; exact gives_none
     · unfold stepsActs; exact gives_none
   | fuel + 1 => by
-    have ih := walks_take names measures keys at_ fuel
+    have ih := walks_take names measures keys stores at_ fuel
     refine ⟨fun name a => ?_, fun name run e => ?_, fun name p b how => ?_, fun name p => ?_, fun name j ss => ?_⟩
     · unfold atomActs
       split
@@ -1063,10 +1076,23 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
           exact gives_map (ih.run _ _ _) fun ⟨_, _⟩ h cons =>
             .inl ⟨run, formed, h (consumes_first cons (still_one fun _ e => by cases e)), by simp⟩
         · next formed =>
-          refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
-          refine gives_bind (gives_any _) fun _ _ => ?_
-          exact gives_bind (gives_any _) fun _ _ => gives_some fun cons =>
-            .inr ⟨h (consumes_first cons (still_one fun _ e => by cases e)), fun _ => formed⟩
+          split
+          · next d selects =>
+            exact gives_map (ih.atom _ _) fun _ h cons =>
+              .inr (.inr ⟨h (consumes_first cons (still_one fun _ e => by cases e)), formed,
+                descriptor_unheld (ActReads.descriptorFor_borrow selects), by simp⟩)
+          · next plain =>
+            refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+            refine gives_bind (gives_any _) fun _ _ => ?_
+            refine gives_bind (gives_any _) fun _ _ => gives_some fun cons =>
+              .inr (.inl ⟨h (consumes_first cons (still_one fun _ e => by cases e)), fun _ => ⟨formed, fun d selects => ?_⟩⟩)
+            unfold ActReads.descriptorFor at plain
+            split at plain
+            · next found =>
+              rw [measures] at found
+              exact measured_unselected found
+            · rw [stores] at plain
+              cases plain.symm.trans selects
       | _ =>
         unfold measureActs
         refine gives_bind (gives_any _) fun _ _ => ?_
@@ -1074,9 +1100,9 @@ theorem walks_take (names : rd.names = c.scope) (measures : rd.measure = measure
         dsimp only
         split
         · exact gives_some fun cons =>
-            .inr ⟨h (consumes_first cons (still_one fun _ e => by cases e)), fun is => by simp at is⟩
+            .inr (.inl ⟨h (consumes_first cons (still_one fun _ e => by cases e)), fun is => by simp at is⟩)
         · exact gives_bind (gives_any _) fun _ _ => gives_some fun cons =>
-            .inr ⟨h (consumes_first cons (still_one fun _ e => by cases e)), fun is => by simp at is⟩
+            .inr (.inl ⟨h (consumes_first cons (still_one fun _ e => by cases e)), fun is => by simp at is⟩)
     · unfold placeActs
       split
       · next x steps kids =>

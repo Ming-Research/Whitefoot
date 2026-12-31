@@ -1632,6 +1632,10 @@ def withDescriptor {Q : Type} (d : DescriptorBorrow) (q : KeyedPlace) (idx : Hel
       | some (lo, hi) =>
         withRun (some d.sub) q.borrowed (.owned (.int 64 false lo)) (.owned (.int 64 false hi)) k
 
+/-- The borrow of a place, as an atom. A run that a segment or a page selector
+names has the length of the reference this forms [REF-4]. -/
+def borrowAtom (p : Tree) : Tree := .node "atom" [.node "borrow_expr" [wordLeaf "&", p]]
+
 mutual
 -- spec TABLE.construct c51b75732f0b7220
 -- spec TABLE.construct 18c4208b99c1e6df
@@ -1644,7 +1648,8 @@ run of elements, naming those its endpoints select (`withRunOf`), the reads
 its formation makes being REF-1's and REF-4's [GRAM-13]. A place that
 ends in a measure reads only the storage that holds the measure: none for a
 constant, its word for a stored one, for a run's length the reference to
-the run, and for the length of selected entries the reference to them and the
+the run or, of a run a selector names, what forming that reference reads, and
+for the length of selected entries the reference to them and the
 map's number of them [OP-15]. A borrow of that length names the place of the
 number and keeps the key sets that selected the entries [REF-2]. -/
 def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : List (String × String)) : Nat → Tree → (Held → Row Q) → Row Q
@@ -1690,7 +1695,10 @@ def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
         | none =>
           match referentHolder? b with
           | some holder => withPlace prm src act scope fuel holder fun q => .read q.place (withCount k)
-          | none => .outside "a length of a place that is no run"
+          | none =>
+            match descriptorBorrow? (prm.storage src) b with
+            | some _ => withAtom prm src act scope fuel (borrowAtom b) (withCount k)
+            | none => .outside "a length of a place that is no run"
       | some (b, .entries) =>
         match referentHolder? b with
         | some holder =>

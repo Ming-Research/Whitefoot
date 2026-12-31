@@ -303,11 +303,11 @@ theorem entries_evaluated (given : OperandPremises env start received m prior s 
       rw [K.stays] at got
       exact (count_named given measures edge typed content stands (.inr ⟨p, rfl, got⟩)).2
 
-/-- An atom that is a length is the number of elements of the run its base forms, or of what
-its base's binding refers to. -/
+/-- An atom that is a length is the number of elements of the run its base forms or a selector
+names, or of what its base's binding refers to. -/
 theorem length_evaluated (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) (measures : MeasureFacts R src m prior s f fn rd q written)
-    {n : Nat} (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {ps : List Tree}
+    {n : Nat} (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n) {ps : List Tree}
     (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn)
     (origin : RowOrigin R src f fn rd q written (.node "place" ps)) {base : Tree} {how : MeasureRead}
     (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (base, how))
@@ -338,7 +338,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
         obtain ⟨bs, last, rfl, split_⟩ := measured_base measure
         rw [split_] at origin
         exact origin_prefix origin rfl (fun _ hk => List.mem_append_left _ hk)
-      refine (runs_found given facts atoms le (e := borrowOf base) borrow (length_typed given measure mem borrow ran)
+      refine (runs_found given facts atoms (by omega) (e := borrowOf base) borrow (length_typed given measure mem borrow ran)
         baseOrigin.borrow ran edge
         placed stands).bind (V := fun h (k : Held → Row Q) => withCount k h) ?_
       intro events h h' c out taken left value alike beside
@@ -350,7 +350,44 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
       rw [walk]
       exact .outside (by decide +kernel)
   | none =>
-    obtain ⟨fl, as, at_, ref, found, empty, through, rfl⟩ := measureActs_held length borrow made
+  cases selects : rd.descriptorFor base with
+  | some d =>
+    obtain ⟨fl, as, y, ran, rfl⟩ := measureActs_selected length borrow selects made
+    have desc : descriptorBorrow? ((R.params src).storage (R.source src)) base = some d := by
+      rw [← reading_storage listed]
+      exact ActReads.descriptorFor_borrow selects
+    have holder := descriptor_unheld desc
+    rcases length with rfl | rfl
+    · have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps]) :
+          (Held → Row Q) → Row Q) = fun k => withAtom (R.params src) (R.source src) f.readAct rd.names fuel
+            (borrowAtom base) fun h => withCount k h :=
+        funext fun k => (withAtom_elements measure k).trans (by rw [borrow, holder, desc] <;> rfl)
+      rw [walk] at stands ⊢
+      have baseOrigin : RowOrigin R src f fn rd q written base := by
+        obtain ⟨bs, last, rfl, split_⟩ := measured_base measure
+        rw [split_] at origin
+        exact origin_prefix origin rfl (fun _ hk => List.mem_append_left _ hk)
+      obtain rfl : y = name ++ " run" := (atom_named ran (by
+        intro w pl kids
+        cases kids)).1
+      rw [List.append_assoc] at edge
+      rcases atoms fuel le (borrowAtom base) rfl
+          ⟨selected_run_typed given measure mem desc (borrowed_begins ran borrow), baseOrigin.borrow.kid List.mem_cons_self⟩
+          fl _ as _ ran _ st b held acc _ edge placed stands with ⟨_, t, events, p, ks, ends, _⟩ | first
+      · exact .stops "a length of a value that is no range reference"
+          (K.bind (V := fun h (k : Held → Row Q) => withCount k h) (e := .stops _) ends (K.outside _ _))
+          fun operation => absurd operation (by decide +kernel)
+      · refine first.bind (V := fun h (k : Held → Row Q) => withCount k h) ?_
+        intro events h h' c out taken left value alike beside
+        exact count_evaluated given measures (K.edge_after ((Formed.walks_rootless rd fl).atom _ _ _ ran) edge taken)
+          (TypedAfter.after typed) (fun v holds covers => (value v holds covers).1) alike beside
+    · have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps]) :
+          (Held → Row Q) → Row Q) = fun _ => .outside "a length of a place that selects no entries" :=
+        funext fun k => (withAtom_entryCount measure k).trans (by rw [holder] <;> rfl)
+      rw [walk]
+      exact .outside (by decide +kernel)
+  | none =>
+    obtain ⟨fl, as, at_, ref, found, empty, through, rfl⟩ := measureActs_held length borrow selects made
     obtain ⟨y, r, t, e, kids, one, scope, rfl, rfl⟩ := held_base found empty through borrow
     obtain ⟨bs, _, rfl, _⟩ := measured_base measure
     have kids : bs = [.node "pbase" [.leaf y], e] := kids

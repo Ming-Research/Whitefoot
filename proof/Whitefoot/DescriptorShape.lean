@@ -41,4 +41,25 @@ theorem descriptor_shape {cells : Tree → Option SelectorCells} {p : Tree} {d :
       · contradiction
   · contradiction
 
+/-- The selector of a descriptor may be one by its form. -/
+theorem descriptor_step {cells : Tree → Option SelectorCells} {p : Tree} {d : DescriptorBorrow}
+    (found : descriptorBorrow? cells p = some d) :
+    ∃ s, p.kids.getLast? = some s ∧ ((∃ o f, s.kids = [.leaf o, .leaf f] ∧ f.text = "all") ∨
+      ∃ o a c, s.kids = [.leaf o, .node "atom" a, .leaf c]) := by
+  unfold descriptorBorrow? at found
+  obtain ⟨s, last, h⟩ := Option.bind_eq_some_iff.mp found
+  refine ⟨s, last, ?_⟩
+  dsimp only at h
+  split at h
+  · rename_i o f kids
+    obtain ⟨_, named, _⟩ := Option.bind_eq_some_iff.mp h
+    have both : (o.text == "." && f.text == "all") = true := by
+      unfold guard at named
+      split at named <;> first | assumption | cases named
+    rw [Bool.and_eq_true] at both
+    exact .inl ⟨o, f, kids, eq_of_beq both.2⟩
+  · rename_i o a c kids
+    exact .inr ⟨o, a, c, kids⟩
+  · contradiction
+
 end Kernel

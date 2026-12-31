@@ -196,6 +196,7 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
           | exact place _ _ fun q => .read _ _ (entriesEnds fun _ _ => .read _ _ hk)
           | exact place _ _ fun _ => hk _
           | exact runOf _ _ (countEnds hk)
+          | exact atom _ _ (countEnds hk)
           | split
       · exact .outside _ (by unfold L6Stuck; decide)
     · intro n k hk

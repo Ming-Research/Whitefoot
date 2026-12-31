@@ -76,7 +76,9 @@ theorem walks_more (rd : ActReads σ) : ∀ fuel, WalksMore rd fuel
         unfold measureActs
         split
         · exact same_map (ih.run _ _ _)
-        · exact same_bind (ih.place _ _) fun _ => same_refl _
+        · split
+          · exact same_map (ih.atom _ _)
+          · exact same_bind (ih.place _ _) fun _ => same_refl _
       | _ =>
         unfold measureActs
         exact same_bind (same_refl _) fun _ => same_bind (ih.place _ _) fun _ => same_refl _

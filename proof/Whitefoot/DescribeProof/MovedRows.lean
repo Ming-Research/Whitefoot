@@ -614,6 +614,48 @@ theorem borrow_stops {pl : Place} {o p : Tree} (place : ∃ x steps, p.kids = .n
       · exact .outside _
     · exact .outside _
 
+/-- A borrow of such a place consumes it too. -/
+theorem borrow_taken {a o p : Tree} (kids : a.kids = [.node "borrow_expr" [o, p]])
+    (there : Reaches prm src names root p) (act : ActId) (fuel : Nat) (k : Held → Row SourcePt) :
+    Taken (Place.binding act root) (withAtom prm src act names fuel a k) := by
+  cases fuel with
+  | zero => rw [withAtom]; exact .outside _
+  | succ fuel =>
+    simp only [withAtom, kids]
+    split
+    · rename_i run is
+      exact run_taken is there act fuel _
+    · split
+      · rename_i map set chosen
+        obtain ⟨rfl, last, o', c, hl, kids'⟩ := entries_shape chosen
+        by_cases moves : StepMoves prm src names root last
+        · refine Taken.of_withPlace fun _ => ?_
+          exact (moves.offset kids' (by simp [hasNode, Tree.prod])).2.2.2 set rfl act fuel _
+        · exact place_taken (there.shorter hl moves _) act fuel _
+      · split
+        · rename_i b measure
+          split
+          · rename_i holder is
+            exact place_taken (holder_reaches (measured_reaches measure there) is) act fuel _
+          · exact .outside _
+        · split
+          · rename_i d desc
+            obtain ⟨s,last,shape⟩ := descriptor_shape desc
+            rcases shape with ⟨_,_,pair,_,b⟩ | ⟨_,a,_,step,e,b⟩
+            · rw [b]
+              exact place_taken (there.shorter last (fun m => m.no_name pair) _) act fuel _
+            · by_cases moves : StepMoves prm src names root s
+              · rw [e]
+                refine Taken.of_withPlace fun _ => ?_
+                exact (moves.offset step (by simp [hasNode, Tree.prod])).2.1 act fuel _
+              · have prior := there.shorter last moves p.prod
+                rcases b with b | ⟨u,_,_,prev,pair,b⟩
+                · rw [b]
+                  exact place_taken prior act fuel _
+                · rw [b]
+                  exact place_taken (prior.shorter (s := u) prev (fun m => m.no_name pair) _) act fuel _
+          · exact place_taken there act fuel _
+
 /-- Where a place's steps consume the binding, so does each atom of the place: a
 move, a borrow, a read of it and of its measure. -/
 theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (∃ o, a.kids = [.leaf o, p]) ∨
@@ -633,6 +675,24 @@ theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (�
   cases fuel with
   | zero => rw [withAtom]; exact .outside _
   | succ fuel =>
+    by_cases borrow : ∃ o q, a.kids = [.node "borrow_expr" [o, q]]
+    · obtain ⟨o, q, kids⟩ := borrow
+      refine borrow_taken kids ?_ act (fuel + 1) k
+      rcases form with ⟨_, eq⟩ | ⟨_, eq⟩ | eq
+      · rw [kids] at eq; simp at eq
+      · rw [kids] at eq
+        cases eq
+        exact h.reaches
+      · rw [kids] at eq
+        cases eq
+        have kids0 : [o, q] = Tree.node "pbase" [.leaf x0] :: steps0 := kids0
+        cases kids0
+        rw [List.mem_singleton.1 mem0] at moves0
+        obtain ⟨_, _, _, kids1, _⟩ := moves0.shape
+        intro x steps kids2
+        rw [kids1] at kids2
+        cases kids2
+    have other : ∀ o q, a.kids ≠ [.node "borrow_expr" [o, q]] := fun o q kids => borrow ⟨o, q, kids⟩
     rw [withAtom]
     split
     · rename_i t kids
@@ -651,54 +711,7 @@ theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (�
       subst same
       exact place_taken h.reaches act fuel _
     · rename_i o p' kids
-      have there : Reaches prm src names root p' := by
-        rcases form with ⟨_, eq⟩ | ⟨_, eq⟩ | eq
-        · rw [kids] at eq; simp at eq
-        · rw [kids] at eq
-          cases eq
-          exact h.reaches
-        · rw [kids] at eq
-          cases eq
-          have kids0 : [o, p'] = Tree.node "pbase" [.leaf x0] :: steps0 := kids0
-          cases kids0
-          rw [List.mem_singleton.1 mem0] at moves0
-          obtain ⟨_, _, _, kids1, _⟩ := moves0.shape
-          intro x steps kids2
-          rw [kids1] at kids2
-          cases kids2
-      split
-      · rename_i run is
-        exact run_taken is there act fuel _
-      · split
-        · rename_i map set chosen
-          obtain ⟨rfl, last, o', c, hl, kids'⟩ := entries_shape chosen
-          by_cases moves : StepMoves prm src names root last
-          · refine Taken.of_withPlace fun _ => ?_
-            exact (moves.offset kids' (by simp [hasNode, Tree.prod])).2.2.2 set rfl act fuel _
-          · exact place_taken (there.shorter hl moves _) act fuel _
-        · split
-          · rename_i b measure
-            split
-            · rename_i holder is
-              exact place_taken (holder_reaches (measured_reaches measure there) is) act fuel _
-            · exact .outside _
-          · split
-            · rename_i d desc
-              obtain ⟨s,last,shape⟩ := descriptor_shape desc
-              rcases shape with ⟨_,_,pair,_,b⟩ | ⟨_,a,_,step,e,b⟩
-              · rw [b]
-                exact place_taken (there.shorter last (fun m => m.no_name pair) _) act fuel _
-              · by_cases moves : StepMoves prm src names root s
-                · rw [e]
-                  refine Taken.of_withPlace fun _ => ?_
-                  exact (moves.offset step (by simp [hasNode, Tree.prod])).2.1 act fuel _
-                · have prior := there.shorter last moves p'.prod
-                  rcases b with b | ⟨u,_,_,prev,pair,b⟩
-                  · rw [b]
-                    exact place_taken prior act fuel _
-                  · rw [b]
-                    exact place_taken (prior.shorter (s := u) prev (fun m => m.no_name pair) _) act fuel _
-            · exact place_taken there act fuel _
+      exact absurd kids (other _ _)
     · rename_i p' noBorrow noLeaf kids
       have same : p' = p := by
         rcases form with ⟨_, eq⟩ | ⟨o, eq⟩ | eq
@@ -726,7 +739,9 @@ theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (�
         · split
           · rename_i holder is
             exact place_taken (holder_reaches inner is) act fuel _
-          · exact .outside _
+          · split
+            · exact borrow_taken rfl inner act fuel _
+            · exact .outside _
       · rename_i b measure
         have inner := measured_reaches measure there
         split
@@ -869,6 +884,8 @@ holds an atom that does. -/
 structure WalksMoved (prm : RowParams) (src : Source) (rd : ActReads σ) (root : String) (fuel : Nat) : Prop where
   atom : ∀ name a, Gives (atomActs rd name fuel a) fun x => a.kids ≠ [] ∧
     (MovedAmong root x.1 → ArgMoves prm src rd.names root a)
+  borrow : ∀ name a o p, a.kids = [.node "borrow_expr" [o, p]] → Gives (atomActs rd name fuel a) fun x =>
+    MovedAmong root x.1 → PlaceMoves prm src rd.names root p
   run : ∀ name p run e, runBorrow? p = some run → Gives (runActs rd name fuel run e) fun x =>
     MovedAmong root x.1 → PlaceMoves prm src rd.names root p
   measure : ∀ name p b how, Gives (measureActs rd name fuel p b how) fun x =>
@@ -883,7 +900,9 @@ structure WalksMoved (prm : RowParams) (src : Source) (rd : ActReads σ) (root :
 theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src) (root : String) :
     ∀ fuel, WalksMoved prm src rd root fuel
   | 0 => by
-    refine ⟨fun _ _ => ?_, fun _ _ _ _ _ => ?_, fun _ _ _ _ => ?_, fun _ _ => ?_, fun _ _ _ => ?_⟩
+    refine ⟨fun _ _ => ?_, fun _ _ _ _ _ => ?_, fun _ _ _ _ _ => ?_, fun _ _ _ _ => ?_, fun _ _ => ?_,
+      fun _ _ _ => ?_⟩
+    · unfold atomActs; exact gives_none
     · unfold atomActs; exact gives_none
     · unfold runActs; exact gives_none
     · unfold measureActs; exact gives_none
@@ -891,7 +910,41 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
     · unfold stepsActs; exact gives_none
   | fuel + 1 => by
     have ih := walks_moved measure root fuel
-    refine ⟨fun name a => ?_, fun name p run e is => ?_, fun name p b how => ?_, fun name p => ?_, fun name j ss => ?_⟩
+    have borrowed : ∀ name a o p, a.kids = [.node "borrow_expr" [o, p]] → Gives (atomActs rd name (fuel + 1) a) fun x =>
+        MovedAmong root x.1 → PlaceMoves prm src rd.names root p := by
+      intro name a o p kids
+      unfold atomActs
+      simp only [kids]
+      split
+      · rename_i run is
+        exact gives_map (ih.run _ _ _ _ is) fun _ h => h
+      · split
+        · rename_i map set chosen
+          obtain ⟨rfl, last, o', c, hl, kids'⟩ := entries_shape chosen
+          refine gives_bind (ih.place _ _) fun ⟨_, _⟩ ofMap => ?_
+          refine gives_bind (ih.place _ _) fun ⟨_, _⟩ ofSet => ?_
+          refine gives_bind (selecting_moved root _ _ _ _ _ _ _ _ _) fun _ parts => gives_some fun m => ?_
+          rcases parts m with m | m
+          · exact (ofMap.2.1 m).longer
+          · obtain ⟨x, steps, front⟩ := ofMap.1
+            have front : p.kids.dropLast = .node "pbase" [.leaf x] :: steps := front
+            obtain ⟨init, eq⟩ := List.getLast?_eq_some_iff.1 hl
+            rw [eq, List.dropLast_concat] at front
+            exact ⟨x, steps ++ [last], by rw [eq, front, List.cons_append], last, by simp,
+              .inl ⟨o', .node "atom" [set], [.leaf c], kids', atom_moves (ofSet.2.1 m) (.inr (.inr rfl))⟩⟩
+        · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+          refine gives_bind (gives_any _) fun _ _ => ?_
+          dsimp only
+          split
+          · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+            refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
+            exact gives_some fun m => h.2.1 ((moved_append m).resolve_right (by
+              rintro ⟨_, mem⟩
+              simp [descriptorActs] at mem))
+          · exact gives_bind (forming_still root _ _ _ _) fun _ h' => gives_some fun m =>
+              h.2.1 ((moved_append m).resolve_right h')
+    refine ⟨fun name a => ?_, borrowed, fun name p run e is => ?_, fun name p b how => ?_, fun name p => ?_,
+      fun name j ss => ?_⟩
     · unfold atomActs
       split
       · rename_i t kids
@@ -900,37 +953,10 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
           exact absurd h (moved_one fun _ h => by cases h)
         · exact gives_none
       · rename_i o p kids
-        have some_ : a.kids ≠ [] := by simp [kids]
-        split
-        · rename_i run is
-          exact gives_map (ih.run _ _ _ _ is) fun _ h => ⟨some_, fun m => arg_moves (h m) (.inr (.inl ⟨o, kids⟩))⟩
-        · split
-          · rename_i map set chosen
-            obtain ⟨rfl, last, o', c, hl, kids'⟩ := entries_shape chosen
-            refine gives_bind (ih.place _ _) fun ⟨_, _⟩ ofMap => ?_
-            refine gives_bind (ih.place _ _) fun ⟨_, _⟩ ofSet => ?_
-            refine gives_bind (selecting_moved root _ _ _ _ _ _ _ _ _) fun _ parts => gives_some ⟨some_, fun m => ?_⟩
-            refine arg_moves ?_ (.inr (.inl ⟨o, kids⟩))
-            rcases parts m with m | m
-            · exact (ofMap.2.1 m).longer
-            · obtain ⟨x, steps, front⟩ := ofMap.1
-              have front : p.kids.dropLast = .node "pbase" [.leaf x] :: steps := front
-              obtain ⟨init, eq⟩ := List.getLast?_eq_some_iff.1 hl
-              rw [eq, List.dropLast_concat] at front
-              exact ⟨x, steps ++ [last], by rw [eq, front, List.cons_append], last, by simp,
-                .inl ⟨o', .node "atom" [set], [.leaf c], kids', atom_moves (ofSet.2.1 m) (.inr (.inr rfl))⟩⟩
-          · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
-            refine gives_bind (gives_any _) fun _ _ => ?_
-            dsimp only
-            split
-            · refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-              refine gives_bind (gives_any _) fun ⟨_, _⟩ _ => ?_
-              exact gives_some (⟨some_, fun m =>
-              arg_moves (h.2.1 ((moved_append m).resolve_right (by
-                rintro ⟨_, mem⟩
-                simp [descriptorActs] at mem))) (.inr (.inl ⟨o, kids⟩))⟩)
-            · exact gives_bind (forming_still root _ _ _ _) fun _ h' => gives_some ⟨some_, fun m =>
-                arg_moves (h.2.1 ((moved_append m).resolve_right h')) (.inr (.inl ⟨o, kids⟩))⟩
+        have moves := borrowed name a o p kids
+        unfold atomActs at moves
+        simp only [kids] at moves
+        exact fun x made => ⟨by simp [kids], fun m => arg_moves (moves x made m) (.inr (.inl ⟨o, kids⟩))⟩
       · exact gives_none
       · rename_i o p kids
         refine gives_bind (ih.place _ _) fun ⟨as, q⟩ h => ?_
@@ -1012,9 +1038,11 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
         split
         · rename_i run is
           exact gives_map (ih.run _ _ _ _ is) fun _ h => drop (fun _ h => by cases h) h
-        · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
-          refine gives_bind (gives_any _) fun _ _ => ?_
-          exact gives_bind (gives_any _) fun _ _ => gives_some (drop (fun _ h => by cases h) h.2.1)
+        · split
+          · exact gives_map (ih.borrow _ _ _ _ rfl) fun _ h => drop (fun _ h => by cases h) h
+          · refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
+            refine gives_bind (gives_any _) fun _ _ => ?_
+            exact gives_bind (gives_any _) fun _ _ => gives_some (drop (fun _ h => by cases h) h.2.1)
       | _ =>
         unfold measureActs
         refine gives_bind (gives_any _) fun _ _ => ?_

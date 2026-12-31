@@ -98,7 +98,7 @@ theorem steps_own {p : Tree} (is : p.prod = "place") (mem : placeExpr p ∈ type
   unfold typedTrees at mem
   dsimp only at mem
   simp only [List.mem_append] at mem
-  rcases mem with (((mem | mem) | mem) | mem) | mem
+  rcases mem with ((((mem | mem) | mem) | mem) | mem) | mem
   · have atom : Own t (.node "atom" [p]) :=
       W.kid (List.mem_filter.1 mem).1 (y := .node "atom" [p]) List.mem_cons_self (show "atom" ∈ exprNames by decide)
     exact .of_own W (W.kid atom List.mem_cons_self (by rw [is]; decide))
@@ -123,6 +123,17 @@ theorem steps_own {p : Tree} (is : p.prod = "place") (mem : placeExpr p ∈ type
     obtain ⟨_, own⟩ := borrowed_own W (List.mem_append.1 ha) kids
     rw [← e, run_base found]
     exact own.sub fun k hk => List.dropLast_subset _ hk
+  · obtain ⟨w, hw, one⟩ := List.mem_flatMap.1 mem
+    obtain ⟨p', hp, sel⟩ := List.mem_flatMap.1 hw
+    rcases List.mem_cons.1 one with e | one
+    · have e : Tree.node "expr" [.node "atom" [p]] =
+          .node "expr" [.node "atom" [.node "borrow_expr" [wordLeaf "&", w]]] := e
+      cases e
+      exact absurd (show "borrow_expr" = "place" from is) (by decide)
+    · have e : Tree.node "expr" [.node "atom" [p]] = .node "expr" [.node "atom" [w]] := List.mem_singleton.1 one
+      cases e
+      obtain ⟨_, _, _, _, rfl⟩ := RootTypes.mem_selectedRuns.1 sel
+      exact (StepsOwn.of_own W (List.mem_filter.1 hp).1).sub fun k hk => List.mem_of_mem_take hk
 
 /-- A run typed for the statement: its place has steps of the statement's own, and its
 base is typed. -/
@@ -142,7 +153,7 @@ theorem run_own {o p : Tree} {run : RunBorrow} (found : runBorrow? p = some run)
     refine ⟨is, own, ?_⟩
     unfold typedTrees
     dsimp only
-    refine List.mem_append_right _ (List.mem_filterMap.2 ⟨a, List.mem_append.2 ha, ?_⟩)
+    refine List.mem_append_left _ (List.mem_append_right _ (List.mem_filterMap.2 ⟨a, List.mem_append.2 ha, ?_⟩))
     have borrowed : borrowedRun a = some run := by
       unfold borrowedRun
       rw [kids]
@@ -152,7 +163,7 @@ theorem run_own {o p : Tree} {run : RunBorrow} (found : runBorrow? p = some run)
       placeExpr run.base ∈ typedTrees t := fun own =>
     done (a := atomExpr (.node "atom" [.node "borrow_expr" [o, p]])) rfl
       (.inl (List.mem_map.2 ⟨_, List.mem_filter.2 ⟨own, rfl⟩, rfl⟩))
-  rcases mem with (((mem | mem) | mem) | mem) | mem
+  rcases mem with ((((mem | mem) | mem) | mem) | mem) | mem
   · exact atoms (W.kid (List.mem_filter.1 mem).1 (y := .node "atom" [.node "borrow_expr" [o, p]]) List.mem_cons_self
       (show "atom" ∈ exprNames by decide))
   · exact done rfl (.inl mem)
@@ -172,6 +183,21 @@ theorem run_own {o p : Tree} {run : RunBorrow} (found : runBorrow? p = some run)
     rw [e, is] at base
     injection base with base _
     exact absurd base (by decide)
+  · obtain ⟨w, hw, one⟩ := List.mem_flatMap.1 mem
+    obtain ⟨p', hp, sel⟩ := List.mem_flatMap.1 hw
+    rcases List.mem_cons.1 one with e | one
+    · have e : Tree.node "expr" [.node "atom" [.node "borrow_expr" [o, p]]] =
+          .node "expr" [.node "atom" [.node "borrow_expr" [wordLeaf "&", w]]] := e
+      cases e
+      cases found.symm.trans (RootTypes.selected_plain sel)
+    · have e : Tree.node "expr" [.node "atom" [.node "borrow_expr" [o, p]]] = .node "expr" [.node "atom" [w]] :=
+        List.mem_singleton.1 one
+      cases e
+      obtain ⟨_, _, _, _, shape⟩ := RootTypes.mem_selectedRuns.1 sel
+      have is : p'.prod = "place" := eq_of_beq (List.mem_filter.1 hp).2
+      rw [is] at shape
+      injection shape with shape _
+      exact absurd shape (by decide)
 
 end Own
 

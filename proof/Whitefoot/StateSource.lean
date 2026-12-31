@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.DescriptorShape
 public import Whitefoot.StateCode
 public import Whitefoot.Rows
 public import Whitefoot.OpJudgments
@@ -292,6 +293,50 @@ def ActReads.descriptorFor {σ : StateSetting} (rd : ActReads σ) (p : Tree) : O
   | some (_, .entries) => none
   | _ => descriptorBorrow? rd.storage p
 
+/-- A place that ends in a selector is not read through a reference as a whole. -/
+theorem descriptor_unheld {cells : Tree → Option SelectorCells} {p : Tree} {d : DescriptorBorrow}
+    (found : descriptorBorrow? cells p = some d) : referentHolder? p = none := by
+  obtain ⟨s, last, shape⟩ := descriptor_step found
+  have no : isReferentStep s = false := by
+    unfold isReferentStep
+    rcases shape with ⟨_, _, kids, _⟩ | ⟨_, _, _, kids⟩ <;> rw [kids]
+  unfold referentHolder?
+  cases kids : p.kids with
+  | nil => rfl
+  | cons a more =>
+    cases more with
+    | nil => rfl
+    | cons a' more =>
+      rw [kids, List.getLast?_cons_cons] at last
+      show (if (a' :: more).getLast?.any isReferentStep = true then _ else none) = none
+      rw [last]
+      show (if isReferentStep s = true then _ else none) = none
+      rw [no]
+      rfl
+
+/-- A place that ends in a measure ends in no subscript by a key set. -/
+theorem measured_unselected {prm : RowParams} {src : Source} {key : Tree → Option KeyOffset} {p : Tree}
+    {r : Tree × MeasureRead} (h : measured? prm src p = some r) : entriesBorrow? key p = none := by
+  unfold measured? namedLast? at h
+  unfold entriesBorrow? placedLast?
+  cases last : p.kids.getLast? with
+  | none => rfl
+  | some s =>
+    rw [last] at h
+    dsimp only at h ⊢
+    split at h
+    · next two =>
+      rw [two]
+      rfl
+    · cases h
+
+theorem ActReads.descriptorFor_borrow {σ : StateSetting} {rd : ActReads σ} {p : Tree} {d : DescriptorBorrow}
+    (h : rd.descriptorFor p = some d) : descriptorBorrow? rd.storage p = some d := by
+  unfold ActReads.descriptorFor at h
+  split at h
+  · cases h
+  · exact h
+
 /-- The place walk already evaluated the subscript. Take its value name
 from the path, removing the selector from the storage path. -/
 def RunSelector.target (path : SPath) : RunSelector → Option (SPath × String)
@@ -407,18 +452,21 @@ def runActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Run
     return (as ++ ls ++ us ++ form, src)
 
 /-- The acts that read the measure a place `p` ends in, named `name`, its base
-being `b`: the length of a run or of selected entries, of the reference to it, which a range step forms
-first [REF-4]; a constant or a stored measure, of the place [OP-15], or of
+being `b`: the length of a run or of selected entries, of the reference to it, which a range step or a
+segment or page selector forms first [REF-4]; a constant or a stored measure, of the place [OP-15], or of
 what the reference value it is reached through gives. -/
 def measureActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tree → Tree → MeasureRead → Option (List (Act σ))
   | 0, _, _, _ => none
   | fuel + 1, _, b, .elements | fuel + 1, _, b, .entries =>
     match runBorrow? b with
     | some run => (runActs rd (name ++ " run") fuel run (borrowOf b)).map fun (as, _) => as ++ [.lengthOf name (name ++ " run")]
-    | none => do
-      let (as, q) ← placeActs rd name fuel b
-      guard q.path.isEmpty
-      return as ++ [.lengthOf name (← q.through)]
+    | none =>
+      match rd.descriptorFor b with
+      | some _ => (atomActs rd (name ++ " run") fuel (borrowAtom b)).map fun (as, _) => as ++ [.lengthOf name (name ++ " run")]
+      | none => do
+        let (as, q) ← placeActs rd name fuel b
+        guard q.path.isEmpty
+        return as ++ [.lengthOf name (← q.through)]
   | fuel + 1, p, b, _ => do
     let m ← p.tokens.getLast?
     let (as, q) ← placeActs rd name fuel b

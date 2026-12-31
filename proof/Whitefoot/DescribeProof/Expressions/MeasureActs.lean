@@ -421,10 +421,34 @@ theorem measureActs_run {p b : Tree} {how : MeasureRead} (length : how = .elemen
     obtain ⟨⟨as, made⟩, ran, is⟩ := Option.map_eq_some_iff.1 gives
     exact ⟨fuel, as, made, ran, is.symm⟩
 
+/-- The length of a run a selector names: the acts that form the reference to it, then one
+that reads its length. -/
+theorem measureActs_selected {p b : Tree} {how : MeasureRead} (length : how = .elements ∨ how = .entries)
+    (borrow : runBorrow? b = none) {d : DescriptorBorrow} (selects : rd.descriptorFor b = some d) {fuel : Nat}
+    {acts : List (Act σ)} (gives : measureActs rd name fuel p b how = some acts) :
+    ∃ fl as x, atomActs rd (name ++ " run") fl (borrowAtom b) = some (as, x) ∧
+      acts = as ++ [.lengthOf name (name ++ " run")] := by
+  cases fuel with
+  | zero =>
+    unfold measureActs at gives
+    cases gives
+  | succ fuel =>
+    have form : measureActs rd name (fuel + 1) p b how = (atomActs rd (name ++ " run") fuel (borrowAtom b)).map
+        fun x => x.1 ++ [.lengthOf name (name ++ " run")] := by
+      rcases length with rfl | rfl
+      all_goals
+        unfold measureActs
+        rw [borrow]
+        dsimp only
+        rw [selects] <;> rfl
+    rw [form] at gives
+    obtain ⟨⟨as, x⟩, ran, is⟩ := Option.map_eq_some_iff.1 gives
+    exact ⟨fuel, as, x, ran, is.symm⟩
+
 /-- The length of what a reference refers to: the acts that give the reference, then one
 that reads its length. -/
 theorem measureActs_held {p b : Tree} {how : MeasureRead} (length : how = .elements ∨ how = .entries)
-    (borrow : runBorrow? b = none) {fuel : Nat} {acts : List (Act σ)}
+    (borrow : runBorrow? b = none) (other : rd.descriptorFor b = none) {fuel : Nat} {acts : List (Act σ)}
     (gives : measureActs rd name fuel p b how = some acts) :
     ∃ fl as at_ ref, placeActs rd name fl b = some (as, at_) ∧ at_.path = [] ∧ at_.through = some ref ∧
       acts = as ++ [.lengthOf name ref] := by
@@ -439,6 +463,8 @@ theorem measureActs_held {p b : Tree} {how : MeasureRead} (length : how = .eleme
       all_goals
         unfold measureActs
         rw [borrow]
+        dsimp only
+        rw [other]
         cases placeActs rd name fuel b with
         | none => rfl
         | some x =>
@@ -529,7 +555,8 @@ theorem withAtom_word {path : Path} (measure : measured? prm source (.node "plac
     rw [measure]
   · grind
 
-/-- A length's walk: of the run its base forms, or of what its base's binding holds. -/
+/-- A length's walk: of the run its base forms, of what its base's binding holds, or of the
+reference to the run a selector names. -/
 theorem withAtom_elements (measure : measured? prm source (.node "place" ps) = some (b, .elements))
     (k : Held → Row Q) : withAtom prm source act names (fuel + 1) (.node "atom" [.node "place" ps]) k =
       match runBorrow? b with
@@ -537,7 +564,10 @@ theorem withAtom_elements (measure : measured? prm source (.node "place" ps) = s
       | none =>
         match referentHolder? b with
         | some holder => withPlace prm source act names fuel holder fun q => .read q.place (withCount k)
-        | none => .outside "a length of a place that is no run" := by
+        | none =>
+          match descriptorBorrow? (prm.storage source) b with
+          | some _ => withAtom prm source act names fuel (borrowAtom b) (withCount k)
+          | none => .outside "a length of a place that is no run" := by
   have kids : (Tree.node "atom" [.node "place" ps]).kids = [.node "place" ps] := rfl
   rw [withAtom, kids]
   split
