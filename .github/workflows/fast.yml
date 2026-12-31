@@ -7,7 +7,7 @@
 # gate's correctness groups `static` and `runtime` when it is given them as
 # checks, and the Lean model's check `proof`, the stages proof.yml runs
 # (.github/proof-check.sh). A Lean build estimated at 600 seconds or more is
-# divided over twelve, six or three machines while there is room (the jobs `proof-start`
+# divided over eight, six or three machines while there is room (the jobs `proof-start`
 # and `proof-part`), and `proof` alone judges the check, building nothing more
 # where a part did not pass. Every other check is the full workflows' (gate.yml,
 # io-hosts.yml, sanitizers.yml, proof.yml and the others of `[ci.full]`), which the check before a merge runs once on the commit
@@ -719,13 +719,13 @@ jobs:
             rm -f "$RUNNER_TEMP/split"
             GITHUB_OUTPUT="$RUNNER_TEMP/split" perl "$RUNNER_TEMP/proof-start.pl" share "$KEY" "$1" 600 "$RUNNER_TEMP/plan"
           }
-          divide 12
+          divide 8
           parts=$(sed -n '/^parts<</{n;p;}' "$RUNNER_TEMP/split")
           if [ "$parts" != '[]' ]; then
             : > "$RUNNER_TEMP/machines"
-            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 96 30 12 6 3; then
+            if GITHUB_OUTPUT="$RUNNER_TEMP/machines" bash "$RUNNER_TEMP/proof-room.sh" 96 30 8 6 3; then
               machines=$(sed -n 's/^machines=//p' "$RUNNER_TEMP/machines")
-              if [ "$machines" != 12 ]; then divide "$machines"; fi
+              if [ "$machines" != 8 ]; then divide "$machines"; fi
               echo "room=true" >> "$GITHUB_OUTPUT"
             fi
           fi
@@ -806,6 +806,7 @@ jobs:
           printf '%s' "$PART" > "$RUNNER_TEMP/share/machine"
           perl "$RUNNER_TEMP/proof-share.pl" install "$RUNNER_TEMP/share" "$(cd proof && elan which lean)"
       - name: Exchange products with the other machines
+        if: ${{ hashFiles('.github/actions/proof-share/action.yml') != '' }}
         uses: ./.github/actions/proof-share
         with:
           directory: ${{ runner.temp }}/share
