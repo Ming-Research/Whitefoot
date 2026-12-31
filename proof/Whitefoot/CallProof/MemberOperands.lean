@@ -242,8 +242,8 @@ theorem RowPremises.first_operand (R : RowPremises prog c r env ms p)
         rintro ⟨u, m, _, _, _, after, pre, _⟩
         unfold Precedes at pre
         omega
-      · exact (R.own_place lt (Nat.le_refl t) row no mem passed).elim
-    | closed q mem adm => exact (R.own_place lt (Nat.le_refl t) row no mem passed).elim
+      · exact (R.causes.own_place lt (Nat.le_refl t) row no mem passed).elim
+    | closed q mem adm => exact (R.causes.own_place lt (Nat.le_refl t) row no mem passed).elim
     | returned q mem vs ret adm =>
       have starts : BeginsAt c env (ms j) st.id st g (ms (j + 1)) fr.act := first.symm ▸ L.begins.begins
       have dest := (kept R.run t le z hy).dests fr hh q mem j st.id st g early starts

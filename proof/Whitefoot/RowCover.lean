@@ -256,19 +256,33 @@ def GuardReadsReachedAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (en
     ∃ q st₀ fn i f b, q ≤ t ∧ RunningFrame c env (ms q) s st₀ fr ∧ AtNode prog r fr.point fn i f b ∧
       NodeReaches prog r (ms q) fr (ms t).store fn i b false a.place
 
+/-- Activation `B` runs statements of the frames of `A` themselves: it is `A`, or
+a member that such an activation launched at a node that is no call. A call or a
+self-tail transfer between the two gives `B` parameters of its own, so neither
+is a step here. The name of a reference parameter in a statement that `B` runs
+is the one `A` was passed. -/
+inductive RunsWithin [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P)
+    (p : Nat) (A : ActId) : ActId → Prop
+  | self : RunsWithin c env prog r ms p A A
+  | member {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {gn : String} {k : Nat} {gf : Fn T K}
+      {gb : BodyView T} {B : ActId} : RunsWithin c env prog r ms p A g.act → BeginsAt c env (ms j) s st g (ms (j + 1)) B →
+      j < p → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = none → RunsWithin c env prog r ms p A B
+
 /-- Owed by #2118 [EFF-2, PAR-4]: what the join in the step after turn `t` reads
-and writes of the cells its members accumulated (`JoinReduces`), at a place its
-activation was passed, lies under a `writes` entry of the row of the activation's
-function, read in the store of that turn. A statement of a member contributes a
-write of the cell, and the member runs a node of the same function. The premise
-names the row and no node: the path of such a statement may go through a name of
-the member's own, as a loop's binder, and a cell is combined also where no member
-came to write it. -/
+and writes of the cells its members accumulated (`JoinReduces`), at a place that
+function `home` was passed, lies under a `writes` entry of the row of `home`,
+read in the store of that turn, where the joining activation runs a statement of
+`home` itself (`RunsWithin`). A member that joins members of its own has no
+parameters and no row, so the row is that of the function whose statement it
+runs. A statement of a member contributes a write of the cell, and the member
+runs a node of the same function. The premise names the row and no node: the
+path of such a statement may go through a name of the member's own, as a loop's
+binder, and a cell is combined also where no member came to write it. -/
 def JoinCoveredByRowAt [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p t : Nat) : Prop :=
-  ∀ (s : StrandId) (st : Strand P) (act : ActId) (d : Place), (ms t).strand? s = some st → st.actor = some act →
-    JoinReduces (ms t) s d → ¬ SuppliedRun r ms p act → PassedTo c env r ms p act t d →
-    RowCovers c env prog r ms t act (ms t).store true d
+  ∀ (s : StrandId) (st : Strand P) (act home : ActId) (d : Place), (ms t).strand? s = some st → st.actor = some act →
+    JoinReduces (ms t) s d → RunsWithin c env prog r ms p home act → FunctionAt c env ms p home →
+    ¬ SuppliedRun r ms p home → PassedTo c env r ms p home t d → RowCovers c env prog r ms t home (ms t).store true d
 
 /-- Each access made for a supplied definition's activation at a place it was
 passed is at a destination of its results or lies under a path that its
@@ -591,18 +605,6 @@ inductive RunsFor [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realizat
       {gb : BodyView T} {B : ActId} : RunsFor c env prog r ms p A g.act → BeginsAt c env (ms j) s st g (ms (j + 1)) B →
       j < p → AtNode prog r g.point gn k gf gb →
       ((gb.node k).callSite? = none ∨ ∃ site facts, gb.node k = .tail site facts) → RunsFor c env prog r ms p A B
-
-/-- Activation `B` runs statements of the frames of `A` themselves: it is `A`, or
-a member that such an activation launched at a node that is no call. A call or a
-self-tail transfer between the two gives `B` parameters of its own, so neither
-is a step here. The name of a reference parameter in a statement that `B` runs
-is the one `A` was passed. -/
-inductive RunsWithin [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P)
-    (p : Nat) (A : ActId) : ActId → Prop
-  | self : RunsWithin c env prog r ms p A A
-  | member {j : Nat} {s : StrandId} {st : Strand P} {g : Frame P} {gn : String} {k : Nat} {gf : Fn T K}
-      {gb : BodyView T} {B : ActId} : RunsWithin c env prog r ms p A g.act → BeginsAt c env (ms j) s st g (ms (j + 1)) B →
-      j < p → AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = none → RunsWithin c env prog r ms p A B
 
 /-- Apart from member handbacks and result destinations, for each access
 covered by `RowCoveredFromStart`, the node of the statement that `A`, or one that

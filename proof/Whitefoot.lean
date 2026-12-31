@@ -1261,6 +1261,7 @@ public import Whitefoot.CallProof.InputReach
 public import Whitefoot.CallProof.StepValues
 public import Whitefoot.CallProof.CopyValues
 public import Whitefoot.CallProof.StateReach
+public import Whitefoot.CallProof.MemberRuns
 public import Whitefoot.CallProof.WrapperReads
 public import Whitefoot.CallProof.HandBackNone
 public import Whitefoot.CallProof.PermittedHandBack

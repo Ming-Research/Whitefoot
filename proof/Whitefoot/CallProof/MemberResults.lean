@@ -213,11 +213,10 @@ theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
   have use : (ms t).hasFrame x → InUse c env ms t x := by
     rintro ⟨z, hz, fr, hf, rfl⟩
     exact ⟨z, hz, fr, hf, .self⟩
-  rcases R.base_cause lt made named begins hp no (passed.under above) with
+  rcases R.causes.base_cause lt made named begins hp no (passed.under above) with
       (⟨z, fr, fn, i, f, b, run, rfl, mine, at_⟩ |
        transfer) | ⟨res, _⟩ | ⟨_, dest⟩ |
-      ⟨red, now, q, s', z, fr, fn, i, _, b, qt, run, rfl, at_, e, he, _, cov⟩ |
-      ⟨q, z, fr, fn, i, f, b, qt, run, rfl, at_, _, ⟨w, o, h', seen, next, look, mode⟩, now, path⟩
+      ⟨red, now⟩ | guard
   · left
     exact R.running_source L lt made early ys fresh run mine at_ above passed function
       (fun first => summary z fr fn i f b run first at_)
@@ -230,12 +229,17 @@ theorem RowPremises.ordinary_source (R : RowPremises prog c r env ms p)
     exact R.named_source lt no above passed dest
   · left
     have other := join red
+    obtain ⟨w, look, act⟩ := made.actor
+    obtain ⟨q, s', z, fr, fn, i, _, b, qt, run, rfl, at_, e, he, _, cov⟩ :=
+      R.joins t lt s w x x a.place look act red .self function no (passed.under above)
     refine .inr ⟨other, t, fr.act, Nat.le_refl _, above, use now, other,
       R.recalled_entry qt tp run at_ he ?_⟩
     exact covers_same (fun w => (root_store_same (a := ⟨.refParam e.root, e.steps⟩) rfl
       (R.same_entry (Nat.le_trans qt tp) tp (running_has run) now e.root) w).symm)
       (covers_less (fun _ => rfl) (ov_covers_refl _) cov)
   · left
+    obtain ⟨q, z, fr, fn, i, f, b, qt, run, rfl, at_, _, ⟨w, o, h', seen, next, look, mode⟩, now, path⟩ :=
+      R.guard_path lt (passed.under above) guard
     have other := guarded w o h' seen next look mode
     obtain ⟨e, he, cov⟩ := R.node_entry at_ (path.less (w := false) (fun h => nomatch h) (ov_covers_refl _))
     refine .inr ⟨other, t, fr.act, Nat.le_refl _, above, use now, other,

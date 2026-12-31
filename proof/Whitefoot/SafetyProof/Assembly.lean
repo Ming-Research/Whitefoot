@@ -416,9 +416,11 @@ theorem chapters (covered : StepStaysCovered) (s : i.Static d) (h : i.Local d i.
               (run.before (Nat.le_of_lt lt)) (s.endsAt ms t) back).elim
         have laid : CallProof.Laid (R.functions i.src) i.code (i.calls d) :=
           ⟨i.accepts.calls, s.nodes, s.structural, s.members, i.base.supplied⟩
+        have causes : CallProof.CausePremises (R.functions i.src) i.code (i.calls d) i.env ms p :=
+          ⟨run, laid, s.paths, inputs.controls, fun t lt => CallProof.HandBackSources.of_members (owners t lt)⟩
         ⟨⟨inputs, run, laid,
             s.paths, s.written, CallProof.WrapperOperands.inputs callee run inputs.refs
-              ((b.reads ms p run endpoint before last cut).operands s.whole callee run tokens
+              ((b.reads ms p run endpoint before last cut).operands s.whole callee causes tokens
                 (s.stays (fun m reach => (all m reach).order.1) run) fun pos =>
                   siteCode_copiesUnnamedIn (c := i.code) s.names sites.plain
                     (s.stays (fun m reach => (all m reach).order.1) run pos)),

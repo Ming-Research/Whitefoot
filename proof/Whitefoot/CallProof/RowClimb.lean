@@ -237,13 +237,16 @@ theorem executing_times {c : C} {env : Env} {ms : Nat → Machine P} {p q e t : 
   rcases when with eq | ⟨eq, _⟩ <;> omega
 
 /-- At the first enclosing function boundary the access lies under a path of the
-launch's own node, or of a node that a member ran for it. A loop's node
-contributes nothing of its body, so an iteration needs the second. No parent
-path is needed for a starter's private root. -/
+launch's own node, or of a node that a member ran for it, or it is what a member
+that ran the function's statements combines as it joins members of its own. A
+loop's node contributes nothing of its body, so an iteration needs the second. A
+join executes no node, and the function's row covers it (`JoinCoveredByRowAt`).
+No parent path is needed for a starter's private root. -/
 def ParentPath (prog : Prog T K) (c : C) (r : Realization T P) (env : Env)
     (ms : Nat → Machine P) (p q t : Nat) (s : StrandId) (x : ActId) (g : Frame P) (a : Access) : Prop :=
   FunctionAt c env ms p g.act → PassedTo c env r ms p g.act t a.place →
-    LaunchPath prog r ms q g a ∨ MemberPath prog c r env ms p t s x g.act a
+    LaunchPath prog r ms q g a ∨ MemberPath prog c r env ms p t s x g.act a ∨
+      (JoinReduces (ms t) s a.place ∧ RunsWithin c env prog r ms p g.act x ∧ (ms t).hasFrame g.act)
 
 omit [TypeSys T] [ContractReads K] in
 /-- A path of the launch's node suffices. -/
@@ -292,6 +295,20 @@ structure RowPremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env
   unnamed : ∀ f ∈ prog, f.boundary.NamesNoSummary
   wrappers : WrapperInputs prog c r env ms p
   handBack : ∀ t, t < p → HandBackSource c r env ms p t
+
+/-- What tells the few causes of an access apart: the execution, the points of
+its program and where its transfers read. -/
+structure CausePremises (prog : Prog T K) (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine P) (p : Nat) :
+    Prop where
+  run : RunTo c env ms p
+  laid : Laid prog c r
+  paths : PathsResolveByStep prog r
+  controls : ∀ q, q < p → ControlsNameOwnAt c env prog r (ms q)
+  sources : ∀ t, t < p → HandBackSources c r env ms t
+
+theorem RowPremises.causes {prog : Prog T K} {c : C} {r : Realization T P} {env : Env} {ms : Nat → Machine P} {p : Nat}
+    (R : RowPremises prog c r env ms p) : CausePremises prog c r env ms p :=
+  ⟨R.run, R.laid, R.paths, R.controls, fun t lt => (R.handBack t lt).sources⟩
 
 /-- For this access alone, a covering write since first execution belongs
 to the same call tree. -/

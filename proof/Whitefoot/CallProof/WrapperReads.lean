@@ -3,6 +3,7 @@ module
 public import Whitefoot.CallProof.GivenNames
 public import Whitefoot.CallProof.CopyValues
 public import Whitefoot.CallProof.StateReach
+public import Whitefoot.CallProof.MemberRuns
 
 /-! # The operands of installed members, from the names their launch gave
 
@@ -22,7 +23,7 @@ namespace Kernel.CallProof
 
 open InputOperands ReadyArrivalsProof
 
-variable {T K : Type} [DecidableEq T] {prog : Prog T K} {c : Started SiteCode} {env : Env}
+variable {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K] {prog : Prog T K} {c : Started SiteCode} {env : Env}
   {r : Realization T SourcePt} {ms : Nat → Machine SourcePt} {p : Nat}
 
 /-- What the steps and the source reading still owe of the accesses that
@@ -33,17 +34,14 @@ installed members make outside themselves.
 - `states`: a row uses the state of an object only where its own frame opened
   it or a binding of its frame holds a reference over the place. So a member
   borrowed each state it was passed (`InputReach.borrowed`).
-- `parents`: the launch's node, or a node that a member ran for the access,
-  contributes it to the row of the function that launched the member. -/
+- `nodes`: the node of the frame that makes an access for a member contributes
+  a path over it to the row of the function whose body the member runs. The
+  execution gives the frame (`member_runs`). -/
 structure WrapperReads (prog : Prog T K) (c : Started SiteCode) (env : Env)
     (r : Realization T SourcePt) (ms : Nat → Machine SourcePt) (p : Nat) : Prop where
   copies : InputReach.RowsSpareCopies c env (ms p)
   states : InputReach.RowsTakeStates c env r (ms p)
-  parents : ∀ t n s x a j z st g A, t < p → MadeAt ms t n s x a → ¬ OwnRelease (ms t) s a →
-    ¬ PassedHandBack c r env ms t n s x a →
-    BeginsAt c env (ms j) z st g (ms (j + 1)) A → j < p →
-    BegunFrom c env ms p A x → PassedTo c env r ms p A t a.place →
-    ¬ FunctionAt c env ms p A → ParentPath prog c r env ms p j t s x g a
+  nodes : MemberNodesCover prog c r env ms p
 
 /-- An activation that a launch begins has no destination for a result, in
 either schedule. -/
@@ -61,12 +59,15 @@ theorem launched_noResult (run : RunTo c env ms p) {j : Nat} (jp : j < p) {z : S
 /-- **The operands of the installed members.** The launch and the execution
 give each part that does not rest on how the source reads a reference. -/
 theorem WrapperReads.operands {ty : SourceTyping} (reads : WrapperReads prog c env r ms p)
-    (whole : NamesWhole c.code r) (callee : CalleeRows.Inputs c ty) (run : RunTo c env ms p)
+    (whole : NamesWhole c.code r) (callee : CalleeRows.Inputs c ty) (causes : CausePremises prog c r env ms p)
     (tokens : ∀ f ∈ c.code.base.source.fns, FnNamesOf Unplaced f)
     (stay : 0 < p → RowsStayLocalIn c env (ms p)) (names : 0 < p → CopiesUnnamedIn c env (ms p)) :
     WrapperOperands prog c env r ms p := by
   intro t n s x a j z st g A lt made named ordinary begins jp below passed wrapper
-  refine ⟨?_, reads.parents t n s x a j z st g A lt made named ordinary begins jp below passed wrapper⟩
+  have run := causes.run
+  obtain ⟨_, _, _, _, _, _, _, _, launch, member, _⟩ := WrapperInput.launchOfWrapper run begins jp wrapper
+  obtain ⟨_, _, _, _, there, plain⟩ := launch_node run causes.laid causes.paths jp begins.running launch.1 member
+  refine ⟨?_, reads.nodes.parent causes lt made named ordinary begins jp there plain below⟩
   rintro entries cells next y i entry at_ index rfl
   by_cases given : ∃ name d, Supplied g entry name d ∧ a.place.root = .binding d name
   · obtain ⟨name, d, given, root⟩ := given
