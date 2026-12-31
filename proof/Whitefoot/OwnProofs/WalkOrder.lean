@@ -394,10 +394,9 @@ theorem step_walks {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex, hrm.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
-          obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
-          rw [hex] at hrz
+          have admitted := admitted_control hreal hrun hex
           simp only [hfr, hex] at hss
-          have walks := control_walks (stepRealizes_controls hrz) hss
+          have walks := control_walks admitted hss
           rw [claims_walks, emit_walks] at walks
           by_cases creates : ∃ k w v d n, ctl = .create k w v d n
           · obtain ⟨k, w, v, d, n, rfl⟩ := creates

@@ -65,8 +65,8 @@ def Realization.belowAt [PointReading P] [DecidableEq T] (r : Realization T P) (
     l.belowLength (r.states fn i).tc (r.val m fr) m.store fr.readAct (r.targets m fr)
 
 /-- EFF-5's judgment of one call, in the store of the machine that makes it:
-`site` is the call at node `i` of `fn`, `callee` its boundary and `args` what
-the step passes.
+`site` is the call at node `i` of `fn`, `callee` its boundary. The path comparison also applies
+when the host takes the arguments without entering a new activation.
 
 - `apart`: two compared effects of which one writes name places that do not
   overlap, where both stand.
@@ -79,11 +79,9 @@ the step passes.
 - `below`: what a compared range holds below the present length is apart from
   what the other effect of its pair selects, that one a range past the length
   or not, and lies around no storage a standing part of the other's path ends
-  at.
-- `positions`: a position of a compared path that is a by-value argument is
-  the integer passed for it. -/
-structure ArgumentsApart [PointReading P] [DecidableEq T] [TypeSys T] [ContractReads K] (r : Realization T P) (m : Machine P) (fr : Frame P)
-    (fn : String) (i : Nat) (site : CallSite) (callee : Boundary T K) (args : List (String × Held)) : Prop where
+  at. -/
+structure ComparedPathsApart [PointReading P] [DecidableEq T] [TypeSys T] [ContractReads K] (r : Realization T P) (m : Machine P) (fr : Frame P)
+    (fn : String) (i : Nat) (site : CallSite) (callee : Boundary T K) : Prop where
   apart : ∀ x y, (x, y) ∈ comparedPairs (callAccesses callee site.args) (footprint callee site.args) (keySetReads site) →
     (x.access.write || y.access.write) = true →
     r.standsAt m fr fn i x.access.path = true → r.standsAt m fr fn i y.access.path = true →
@@ -103,6 +101,12 @@ structure ArgumentsApart [PointReading P] [DecidableEq T] [TypeSys T] [ContractR
       r.belowAt m fr fn i y.access.path = some Y) → ∀ q ∈ Y.places, p.overlaps q = false) ∧
     ∀ n z, r.standsAt m fr fn i (y.access.path.upTo n) = true →
       r.selectedAt m fr fn i (y.access.path.upTo n) = some z → p.covers z.storage = false
+
+/-- For a call or start that passes bindings to a new activation, a position
+of a compared path that is a by-value argument is the integer passed for it. -/
+structure ArgumentsApart [PointReading P] [DecidableEq T] [TypeSys T] [ContractReads K] (r : Realization T P) (m : Machine P) (fr : Frame P)
+    (fn : String) (i : Nat) (site : CallSite) (callee : Boundary T K) (args : List (String × Held)) : Prop
+    extends ComparedPathsApart r m fr fn i site callee where
   positions : ∀ (k : Nat) (move : Bool) (place : Option CodePath) (offsets : List CodePath) (v : String)
       (bits : Nat) (signed : Bool) (z : Int),
     site.args[k]? = some (.byValue move place offsets v) →

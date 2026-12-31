@@ -2678,6 +2678,24 @@ def NodeMap.functionAt {P Ty : Type} (points : NodeMap P Ty) (p : P) : Option Na
   | some (fn, _) => some fn
   | none => (points.supplied p).map (·.fn)
 
+/-- An entering edge needs the first point of its declaration. A source
+node and a supplied mark at the same point would give conflicting origins. -/
+def NodeMap.entryFunction {P Ty : Type} (points : NodeMap P Ty) (p : P) : Option Nat :=
+  match points.node p, points.supplied p with
+  | some (fn, 0), none => some fn
+  | none, some a => if a.entry then some a.fn else none
+  | _, _ => none
+
+omit [DecidableEq Ty] in
+theorem NodeMap.entryFunction_source {P : Type} {points : NodeMap P Ty} {p : P} {fn actual : Nat}
+    (source : points p = some (fn, 0)) (entry : points.entryFunction p = some actual) :
+    fn = actual := by
+  unfold NodeMap.entryFunction at entry
+  rw [source] at entry
+  cases mark : points.supplied p with
+  | none => rw [mark] at entry; exact Option.some.inj entry
+  | some a => rw [mark] at entry; cases entry
+
 /-- A map of the points alone, for an entry that receives nothing. -/
 instance {P Ty : Type} : Coe (P → Option (Nat × Nat)) (NodeMap P Ty) := ⟨fun f => { node := f }⟩
 
@@ -2858,13 +2876,12 @@ def startResultWalk (tc : TypeCells Ty) (callee : Option (Body Ty)) (bound : Boo
     Option (Owned → List ObjId) :=
   if bound then none else (callee.bind (·.results.head?)).map (releaseWalk tc)
 
-/-- The local result-release contract of a start [WAIT-3]. It compares
-the walk as a function. `controlMatches` checks the entry, destination
-and presence of the walk. -/
+/-- A start must identify an entry even when no binding receives the
+result [WAIT-3]. Compare the walk as a function at that declaration. -/
 def StartWalkAgrees {P : Type} (tc : TypeCells Ty) (prog : OwnProgram Ty)
     (nodeOf : NodeMap P Ty) : Control P → Prop
   | .start entry _ dest _ walk =>
-    ∀ fn, nodeOf entry = some (fn, 0) →
+    ∃ fn, nodeOf.entryFunction entry = some fn ∧
       walk = startResultWalk tc prog[fn]? dest.isSome
   | _ => True
 

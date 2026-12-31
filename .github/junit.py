@@ -2648,7 +2648,7 @@ class Tests(unittest.TestCase):
         # The scripts the step takes, by its own list.
         taking = step_run(steps["Take the check's scripts"])
         [driver] = re.findall(r"^ *for script in (\S+\.sh) ", taking, re.M)
-        scripts = [name for name in sorted(set(re.findall(r"[\w-]+\.(?:sh|pl|py)\b", taking)))
+        scripts = [name for name in sorted(set(re.findall(r"[\w-]+\.(?:sh|pl|py|lean)\b", taking)))
                    if os.path.exists(os.path.join(ours, name))]
         for name in ("proof/Whitefoot.lean", *(".github/" + script for script in scripts)):
             with open(os.path.join(checkout, name), "w", encoding="utf-8") as handle:

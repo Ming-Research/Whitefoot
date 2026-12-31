@@ -561,13 +561,14 @@ private theorem noteClaims_record {P : Type} (as : List Access) (m : Machine P) 
 
 /-- The step that executes a row is what the row's control does in the machine
 that has the row's store and records. -/
-theorem row_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+theorem row_step_stack {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
     {strand : Strand P} {store : Store} {events : List RowEvent} {control : Control P} (ready : Ready n s g)
     (running : n.strand? s = some strand)
     (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events control)
     (step : stepBy c env n s = some n1) :
     strand.id = s ∧ strand.mode = .run ∧ strand.pending = [] ∧
-      ∃ callers eff N es, applyControl env (n.afterRow s store events) { strand with steps := strand.steps + 1 } g
+      ∃ callers eff N es, strand.frames = g :: callers ∧
+        applyControl env (n.afterRow s store events) { strand with steps := strand.steps + 1 } g
         callers control (RowEvent.accesses events) eff = .next N es ∧ n1 = commit N es := by
   obtain ⟨live, z, hz, going, pending, mode, callers, frames⟩ := ready
   obtain rfl := Option.some.inj (running.symm.trans hz)
@@ -580,7 +581,18 @@ theorem row_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandI
   simp only [frames, row] at raw
   rw [← frames] at raw
   subst sid
-  exact ⟨rfl, mode, pending, callers, _, N, es, raw, rfl⟩
+  exact ⟨rfl, mode, pending, callers, _, N, es, frames, raw, rfl⟩
+
+theorem row_step {C P : Type} [Code C P] {c : C} {n n1 : Machine P} {s : StrandId} {g : Frame P}
+    {strand : Strand P} {store : Store} {events : List RowEvent} {control : Control P} (ready : Ready n s g)
+    (running : n.strand? s = some strand)
+    (row : execRow strand.reach (Code.rowAt c g.point g.act) n.store [] = .ok store events control)
+    (step : stepBy c env n s = some n1) :
+    strand.id = s ∧ strand.mode = .run ∧ strand.pending = [] ∧
+      ∃ callers eff N es, applyControl env (n.afterRow s store events) { strand with steps := strand.steps + 1 } g
+        callers control (RowEvent.accesses events) eff = .next N es ∧ n1 = commit N es := by
+  obtain ⟨sid, mode, idle, callers, eff, N, es, _, raw, eq⟩ := row_step_stack ready running row step
+  exact ⟨sid, mode, idle, callers, eff, N, es, raw, eq⟩
 
 /-- After a row that goes on at a point the strand runs there and owes nothing,
 and the machine has the row's store and records. -/
