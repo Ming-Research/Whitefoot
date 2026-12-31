@@ -4,12 +4,16 @@ import Whitefoot.WalkRealizes
 import Whitefoot.ReadBodies.Body
 import Fixtures.CalleeNames
 import Fixtures.SuppliedCallConditions
+import Fixtures.SuppliedWaiting
 import Fixtures.EntryStartTesting
 import Fixtures.SafetyControls
 import Fixtures.ArgumentPaths
 import Whitefoot.TypeProof.ActualCells
 import Whitefoot.HandlePremises
 import Whitefoot.OwnProofs.MemberFrames
+import Whitefoot.OwnProofs.MemberTails
+import Whitefoot.OwnProofs.SuppliedCreation
+import Whitefoot.OwnProofs.WholeRuns
 
 /-! # Entry storage and the first supplied frame
 
@@ -308,6 +312,257 @@ private abbrev LC := Started (LinkedCode SourcePt)
 -- These linked calls have no overlap sites. Each supplied frame reads its own activation.
 local instance : PointReading LP := .own _
 
+/-- The fixture numbers main first, followed by the linked instances.
+The phase and the table index are checked independently of the name. -/
+private def turnMap (l : Linked) : NodeMap LP Ty where
+  node
+    | .source q => ((sourceSites l.src).site q).map fun x => (0, x.2)
+    | _ => none
+  supplied
+    | .source _ => none
+    | .enter i => l.code.definitions[i]?.map fun d =>
+      let creation := d.selected.bind fun sel => do
+        guard (sel.fn.name == "shared_new")
+        let [param] := sel.fn.boundary.params | none
+        return (sel.fn.name, param.type)
+      ⟨i+1, i, true, creation⟩
+    | .resume i => l.code.definitions[i]?.bind fun d =>
+      d.after.map fun _ => ⟨i+1, i, false, none⟩
+
+private def turnMatches (l : Linked) (pt : LP) (a : SuppliedPoint Ty) : Bool := Id.run do
+  let r := l.code.realization (sourceSites l.src) fun _ _ _ => 0
+  let i := a.instanceIndex
+  let some d := l.code.definitions[i]? | return false
+  let some sel := d.selected | return false
+  let expected : LP := if a.entry then .enter i else .resume i
+  return pt == expected && a.fn == i+1 && d.entry == .enter i &&
+    d.fn.name == s!"{sel.fn.name}#{i}" && !d.fn.host && d.fn.body.isNone &&
+    r.site pt == none && r.supplied pt == some d.fn.name &&
+    r.entry d.fn.name == some d.entry && (a.entry || d.after.isSome)
+
+private def privateEnd : Control LP → Bool
+  | .create .. | .close .. | .ret _ => true
+  | _ => false
+
+private theorem privateEnd_spec {ctl : Control LP} (ok : privateEnd ctl = true) :
+    (ownedByNoKind ctl ∨ ∃ values, ctl = .ret values) ∧
+    ∀ ms cells next, ctl ≠ .overlap ms cells next := by
+  cases ctl with
+  | create | close => exact ⟨.inl trivial, fun _ _ _ eq => by cases eq⟩
+  | ret values => exact ⟨.inr ⟨values, rfl⟩, fun _ _ _ eq => by cases eq⟩
+  | _ => cases ok
+
+/-- Check the member simulation at this row, independently of the
+declaration lookup. A fabricated source node must invalidate the witness. -/
+private def readyTurn (R : Realized LC LP Ty) (m : Machine LP) (st : Strand LP) (f : Frame LP) :
+    Option { pt : LP // pt = f.point ∧ InOrder.SuppliedTurn R m st f } := do
+  guard (pointsStayB f (R.result m st f) && joinsTakeUnboundStarts m f (R.result m st f))
+  if absent : R.nodeOf f.point = none then
+    match marked : R.nodeOf.supplied f.point, ran : R.result m st f with
+    | some a, .ok _ _ ctl =>
+      if ok : privateEnd ctl = true then
+        some ⟨f.point, rfl, absent, ⟨a, marked⟩, rfl, by
+          intro store events control same
+          rw [ran] at same
+          cases same
+          exact privateEnd_spec ok⟩
+      else none
+    | _, _ => none
+  else none
+
+/-- The declared row as the ownership proof reads it. That proof has no
+window parts, so an entry for a part covers the whole parameter. A path this
+does not read gives no declaration. -/
+private def declaredRow (row : EffRow) : Option (List RowEntry) :=
+  row.mapM fun e =>
+    let cat : RowCat := if e.cat == .writes then .writes else .reads
+    match e.steps with
+    | [] | [.part _] => some ⟨cat, ⟨e.root, []⟩⟩
+    | [.measure "len"] => some ⟨cat, ⟨e.root, [.measure Layout.len]⟩⟩
+    | _ => none
+
+/-- Main, then the declaration of each linked instance, numbered as `turnMap`
+numbers them. No library row reads main's body. -/
+private def declarations (l : Linked) : Option (OwnProgram Ty) := do
+  let supplied ← l.code.definitions.mapM fun d => do
+    let row ← declaredRow d.fn.boundary.row
+    return ({ params := d.fn.boundary.bodyParams, results := d.fn.boundary.results, row } : Body Ty)
+  return {} :: supplied
+
+private def returnsFit (b : Body Ty) : Control LP → Bool
+  | .ret values => values.length == b.results.length &&
+      (values.zip b.results).all fun x => fitsTy actual x.2 x.1
+  | _ => true
+
+private def takesInput : Control LP → Bool
+  | .input .. => true
+  | _ => false
+
+/-- A proof that this row of the execution is a library row of the ownership
+proof, with its declaration. None of these executions reads an input. -/
+private def suppliedRow? (R : SeqRun LC LP Ty) (cells : R.tc = actual) (m : Machine LP) (st : Strand LP)
+    (f : Frame LP) : Option (PLift (R.SuppliedRow m st f)) :=
+  match marked : R.nodeOf.supplied f.point, ran : R.result m st f with
+  | some a, .ok store evs ctl =>
+    match body : R.prog[a.fn]? with
+    | some b =>
+      if absent : R.nodeOf f.point = none then
+        if row : suppliedRowOk f.act evs ctl = true then
+          if input : takesInput ctl = false then
+            if stays : (ctl.continuations.all fun n => (R.nodeOf n).isNone &&
+                R.nodeOf.functionAt n == R.nodeOf.functionAt f.point) = true then
+              if returns : returnsFit b ctl = true then
+                if writes : (RowEvent.accesses evs).all
+                    (suppliedWriteOk f.act m.store (writeEntryPlaces m.store b f.act)) = true then
+                  have named : R.nodeOf.functionAt f.point = some a.fn := by
+                    simp only [NodeMap.functionAt, absent, marked, Option.map_some]
+                  some ⟨{
+                    absent
+                    marked := ⟨a, marked, by rw [body]; rfl⟩
+                    row := by
+                      intro s e c same
+                      rw [ran] at same
+                      cases same
+                      exact row
+                    input := by
+                      intro s e d n same
+                      rw [ran] at same
+                      cases same
+                      exact absurd input (by simp [takesInput])
+                    stays := by
+                      intro s e c same n mem
+                      rw [ran] at same
+                      cases same
+                      have one := List.all_eq_true.mp stays n mem
+                      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none, beq_iff_eq] at one
+                      exact one
+                    returns := by
+                      intro s e vs same fn b' at_ body'
+                      rw [ran] at same
+                      cases same
+                      rw [named] at at_
+                      cases at_
+                      rw [body] at body'
+                      cases body'
+                      simp only [returnsFit, Bool.and_eq_true, beq_iff_eq] at returns
+                      rw [cells]
+                      exact ⟨returns.1, List.all_eq_true.mp returns.2⟩
+                    writes := by
+                      intro s e c same fn b' at_ body'
+                      rw [ran] at same
+                      cases same
+                      rw [named] at at_
+                      cases at_
+                      rw [body] at body'
+                      cases body'
+                      exact writes }⟩
+                else none
+              else none
+            else none
+          else none
+        else none
+      else none
+    | none => none
+  | _, _ => none
+
+private def reading (c : LC) (env : Env) (prog : OwnProgram Ty) (nodes : NodeMap LP Ty) :
+    Realized LC LP Ty :=
+  ⟨c, env, actual, fun _ _ _ => false, prog, nodes, fun _ _ _ => 0⟩
+
+/-- The library row judged with these declarations and marks. The machine,
+the references passed and the row itself do not depend on them. -/
+private def acceptsRow (R : Realized LC LP Ty) (prog : OwnProgram Ty) (nodes : NodeMap LP Ty)
+    (m : Machine LP) (st : Strand LP) (f : Frame LP) : Bool :=
+  (suppliedRow? (reading R.code R.env prog nodes).run rfl m st f).isSome
+
+/-- The write condition also refuses another activation's binding, and a
+write that replaces a reference another root holds, even at a declared
+place. -/
+private def writesRefused (m : Machine LP) (f : Frame LP) : Bool :=
+  let other : Place := .binding (f.act.1, f.act.2 + 1) "x"
+  let write : Access := { kind := .write, place := other }
+  let holding := m.store.setRoot other.root (some (.ref other))
+  let empty := m.store.setRoot other.root none
+  !suppliedWriteOk f.act empty [] write &&
+    suppliedWriteOk f.act empty [other] write &&
+    !suppliedWriteOk f.act holding [other] write
+
+/-- The row is refused once its declaration only reads what it wrote. The
+frame still holds the same references. -/
+private def writesDeclared (R : Realized LC LP Ty) (m : Machine LP) (st : Strand LP) (f : Frame LP) : Bool :=
+  acceptsRow R R.prog R.nodeOf m st f &&
+    !acceptsRow R (R.prog.map fun b => { b with row := b.row.map fun e => { e with cat := .reads } })
+      R.nodeOf m st f
+
+/-- The row meets every condition of `SeqRun.SuppliedRow`. A mark that names
+no declaration, a continuation marked with another function, and a return
+with too few values or values of another type do not. Neither does a record
+that installs a reference, a call, or a place of another activation. -/
+private def privateRow (R : Realized LC LP Ty) (m : Machine LP) (st : Strand LP) (f : Frame LP) : Bool :=
+  match R.result m st f with
+  | .ok _ evs ctl =>
+    let other : ActId := (f.act.1, f.act.2 + 1)
+    let marks (change : SuppliedPoint Ty → SuppliedPoint Ty) : NodeMap LP Ty :=
+      { R.nodeOf with supplied := fun p => (R.nodeOf.supplied p).map change }
+    let results (change : List Ty → List Ty) : OwnProgram Ty :=
+      R.prog.map fun b => { b with results := change b.results }
+    let returned := match ctl with | .ret _ => true | _ => false
+    acceptsRow R R.prog R.nodeOf m st f &&
+      !acceptsRow R R.prog (marks fun a => { a with fn := R.prog.length }) m st f &&
+      (ctl.continuations.isEmpty ||
+        !acceptsRow R R.prog (marks fun a => if a.entry then a else { a with fn := a.fn + 1 }) m st f) &&
+      (!returned || (!acceptsRow R (results fun ts => byte :: ts) R.nodeOf m st f &&
+        !acceptsRow R (results fun ts => ts.map fun _ => byte) R.nodeOf m st f)) &&
+      writesRefused m f &&
+      !suppliedRowOk f.act (.refBind (.binding f.act "x") [] ⟨none, []⟩ :: evs) ctl &&
+      !suppliedRowOk f.act evs (.call f.point [] [] f.point) &&
+      ((ctl.pendingDest ++ ctl.closedPlaces).isEmpty || !suppliedRowOk other evs ctl)
+  | _ => false
+
+private def linkedTurns (p : SuppliedCallStates.Prog) (expected : List LP)
+    (edges : Linked → List (Machine SourcePt) → Bool) (writers : List LP := []) : Bool := Id.run do
+  let some l := p.linked | return false
+  let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
+  let start : Machine LP := Machine.start c
+  let ms := walk c p.env start 64 ⟨start, .refl _⟩
+  let some prog := declarations l | return false
+  let R := reading c p.env prog (turnMap l)
+  let fake := { R with nodeOf := { R.nodeOf with node := fun _ => some (0, 0) } }
+  let frames := ms.flatMap fun u => (readyOf u.val).filterMap fun (s,f) =>
+    match f.point with
+    | .source _ => none
+    | _ => some (u.val, s, f)
+  -- Include suspended frames, especially the close receiver during cleanup.
+  let mapped := ms.all fun u => u.val.strands.all fun st => st.frames.all fun f =>
+    linkedAt (pointOf f.point) == f.point &&
+    match f.point with
+    | .source _ => (R.nodeOf.supplied f.point).isNone
+    | _ => (R.nodeOf.supplied f.point).any fun a =>
+      turnMatches l f.point a &&
+      R.nodeOf.entryFunction f.point == (if a.entry then some a.fn else none) &&
+      (p.picks[a.instanceIndex]?).any fun (name, _, _) =>
+        (l.code.definitions[a.instanceIndex]?).any fun d =>
+          d.fn.name == s!"{name}#{a.instanceIndex}"
+  let projected := ms.map fun u => machineOf u.val
+  return mapped && edges l projected && !edges l projected.reverse &&
+    expected.all (fun pt => frames.any fun (_,_,f) => f.point == pt) &&
+    writers.all (fun pt => frames.any fun (m,s,f) =>
+      f.point == pt && (m.strand? s).any fun st => writesDeclared R m st f) &&
+    frames.all fun (m,s,f) =>
+      (m.strand? s).any fun st => ((turnMap l).supplied f.point).any fun a =>
+        turnMatches l f.point a &&
+        !turnMatches l f.point { a with entry := !a.entry } &&
+        !turnMatches l f.point { a with fn := 0 } &&
+        !turnMatches l f.point { a with instanceIndex := a.instanceIndex + 1 } &&
+        (readyTurn R m st f).isSome && (readyTurn fake m st f).isNone && privateRow R m st f
+
+#guard linkedTurns (placing 1) [.enter 0, .enter 1]
+  (_root_.SuppliedWaiting.windowEditAt (placing 1) none) (writers := [.enter 1])
+#guard linkedTurns (test false) [.enter 0, .resume 0, .enter 1, .resume 1]
+  (fun l ms => _root_.SuppliedWaiting.closeTraceAt (test false) l ms == some true)
+
+#print axioms Kernel.RunsAgree.supplied_start
+
 private def Conflict (c : LC) (env : Env) (r : Realization Ty LP) : Prop :=
   ∀ (vm : ViewMap) (nodes : NodeMap LP Ty) val pr bodies,
     RunsAgree vm nodes r val → ¬ RealizesRest c env actual pr bodies nodes val
@@ -364,9 +619,10 @@ private def sharedBirthAt (candidate : LP) (instanceName := "shared_new#0") (exp
   let c : LC := ⟨l.code, {}, formed_of_check (by decide +kernel)⟩
   let r := l.code.realization (sourceSites l.src) fun _ _ _ => 0
   let start : Machine LP := Machine.start c
-  let points : NodeMap LP Ty :=
-    { node := fun _ => none
-      supplied := fun | .enter 0 => some ⟨1, 0, true, some (op, byte)⟩ | _ => none }
+  -- The linked marks, with the constructor under test in place of its name.
+  let points := turnMap l
+  let points := { points with supplied := fun pt => (points.supplied pt).map fun a =>
+    { a with creation := a.creation.map fun x => (op, x.2) } }
   (walk c p.env start 64 ⟨start, .refl _⟩).findSome? fun u => do
     let m := u.val
     let st ← m.strand? []
@@ -378,6 +634,15 @@ private def sharedBirthAt (candidate : LP) (instanceName := "shared_new#0") (exp
     let .ok _ _ (.create .shared release v dest resume) :=
       execRow st.reach (Code.rowAt c f.point f.act) m.store [] | none
     guard (v == codeV 5 && (release v).isEmpty && dest == resultPlace f.act)
+    let defn ← l.code.definitions[0]?
+    let sel ← defn.selected
+    let [param] := sel.fn.boundary.params | none
+    let arg := (Place.binding f.act param.name).redirectBy st.reach.redirect
+    let emptied := m.store.setRoot arg.root none
+    guard (param.type == byte && m.store.get? arg == some (.owned v) &&
+      holdsFitExcept actual m.store param.type arg [] && fitsTy actual param.type v &&
+      !holdsFitExcept actual emptied param.type arg [] &&
+      !holdsFitExcept actual m.store (shared byte) arg [])
     let next ← stepBy c p.env m []
     let o := (f.origin, (m.counts f.origin).creations)
     guard (m.obj? o).isNone
@@ -396,7 +661,9 @@ private def sharedBirthAt (candidate : LP) (instanceName := "shared_new#0") (exp
       let input := { m with store := m.store.setRoot arg.root none }
       return (stepBy c p.env input []).isNone
     return strandCreation c [] points m st == some (o, expected) &&
-      r.supplied candidate == some "shared_new#0" && candidate == resume && candidate != f.point
+      r.supplied candidate == some "shared_new#0" && candidate == resume && candidate != f.point &&
+      points.creationResume 0 f.point candidate &&
+      (InOrder.nodes points).creationResume 0 (.own f.point) (.own candidate)
 
 private def sharedBirth := sharedBirthAt (.resume 0) (missing := false)
 

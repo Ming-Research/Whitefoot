@@ -230,7 +230,7 @@ theorem goto_arrival {R : Reader} {src : SourceProgram} {env : Env} {start : Ent
 
 /-- Use the very walk that evaluated the operation, with the list row's
 continuation. Its only remaining action is the write to the item's slot. -/
-theorem in_place_filled {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+theorem in_place_put {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
     {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
@@ -249,9 +249,10 @@ theorem in_place_filled {R : Reader} {src : SourceProgram} {env : Env} {start : 
     (straight : strand.redirect = [])
     {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
     (called : CalledInPlace R src made s g callee targs u own v)
-    (sc : ScopePlain scope) {ty : Option (R.setting src).Ty}
-    (typed : ∀ t, ty = some t → typedHeld (R.setting src) (.owned v) t = true) :
-    Filled (R.setting src) f.readAct i made.store m.store ty := by
+    (sc : ScopePlain scope) :
+    Earlier f.readAct i made.store m.store ∧
+      u.put (listSlot f.readAct i) (some (.owned v)) = some m.store ∧
+      events = own ++ [.access { kind := .write, place := listSlot f.readAct i } none] := by
   rw [(goto_arrival h free ex ready arrives row same).2.1]
   obtain ⟨_, _, _, _, _, _, _, found, named', read', item', ⟨_, decl, here, _⟩, _, walk⟩ := called
   cases row.running.symm.trans found
@@ -274,8 +275,66 @@ theorem in_place_filled {R : Reader} {src : SourceProgram} {env : Env} {start : 
     rw [Strand.reached_nil straight] at put
     rw [execRow] at ran
     cases ran
-    exact delivery_filled slots typed put
+    refine ⟨fun j lt => (earlier_slot put lt).trans (slots j lt), put, ?_⟩
+    let p := listSlot f.readAct i
+    change own ++ RowEvent.ofWrite { kind := .write, place := strand.reached p }
+      (strand.reached p) (.owned v) = _
+    rw [Strand.reached_nil straight]
+    rfl
   · cases ran
+
+/-- Read back the value delivered by the operation at the next ready frame. -/
+theorem in_place_written {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {next : SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.goto next))
+    (same : next.caller = g.point.caller)
+    {fn : SourceFn} {stmt e : Tree} {scope : List (String × String)} {fuel i : Nat}
+    (named : (R.source src).fn? g.point.fn = some fn)
+    (read : statementRead (R.params src) (R.source src) fn g.point = some (stmt, scope, fuel))
+    (item : (rowExprs stmt).head? = some e)
+    (shape : Code.rowAt (R.code src) g.point g.act =
+      withExpr (R.params src) (R.source src) g.readAct scope fuel e fun value =>
+        .write (listSlot f.readAct i) value (.finish (.goto next)))
+    (straight : strand.redirect = [])
+    {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
+    (called : CalledInPlace R src made s g callee targs u own v)
+    (sc : ScopePlain scope) :
+    Earlier f.readAct i made.store m.store ∧
+      m.store.get? (listSlot f.readAct i) = some (.owned v) := by
+  obtain ⟨slots, put, _⟩ := in_place_put h free ex ready arrives row same named read item shape straight called sc
+  exact ⟨slots, StateProof.get?_put_self put⟩
+
+/-- The type-only list interface forgets the identity of the delivered value.
+The continuation uses `in_place_written` directly to compare the named result. -/
+theorem in_place_filled {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {w : Witness R} {permits : HostPermits} (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env) {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env (m :: prior))
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) (arrives : Reader.Arrives (m :: prior) s f)
+    {made : Machine SourcePt} {earlier : List (Machine SourcePt)} {g : Frame SourcePt} {strand : Strand SourcePt}
+    {store : Store} {events : List RowEvent} {next : SourcePt}
+    (row : CallRow R src prior s f.readAct made earlier g strand store events (.goto next))
+    (same : next.caller = g.point.caller)
+    {fn : SourceFn} {stmt e : Tree} {scope : List (String × String)} {fuel i : Nat}
+    (named : (R.source src).fn? g.point.fn = some fn)
+    (read : statementRead (R.params src) (R.source src) fn g.point = some (stmt, scope, fuel))
+    (item : (rowExprs stmt).head? = some e)
+    (shape : Code.rowAt (R.code src) g.point g.act =
+      withExpr (R.params src) (R.source src) g.readAct scope fuel e fun value =>
+        .write (listSlot f.readAct i) value (.finish (.goto next)))
+    (straight : strand.redirect = [])
+    {callee : String} {targs : List String} {u : Store} {own : List RowEvent} {v : Owned}
+    (called : CalledInPlace R src made s g callee targs u own v)
+    (sc : ScopePlain scope) {ty : Option (R.setting src).Ty}
+    (typed : ∀ t, ty = some t → typedHeld (R.setting src) (.owned v) t = true) :
+    Filled (R.setting src) f.readAct i made.store m.store ty := by
+  obtain ⟨slots, written⟩ := in_place_written h free ex ready arrives row same named read item shape straight called sc
+  exact ⟨slots, v, written, typed⟩
 
 /-- A host target supplies the declared result type directly. No postcondition
 or fact about another call's return is needed to type its list slot. -/

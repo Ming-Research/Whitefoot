@@ -136,13 +136,7 @@ theorem step_waits {R : SeqRun C P Ty}
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex, hrm.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
-          have ok : (ctl.realizable || ctl.concurrent) = true := by
-            obtain ⟨fn, j, _, hrz⟩ := realizes_at hreal hrun
-            rw [hex] at hrz
-            obtain ⟨cx, st0, node, _, hacts, _⟩ := stepRealizes_ok hrz
-            unfold stepActs at hacts
-            simp only [Bool.and_eq_true] at hacts
-            exact controlMatches_realizable hacts.2
+          have ok := admitted_control hreal hrun hex
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hM1c, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
               (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
@@ -721,7 +715,13 @@ theorem supplied_at {R : SeqRun C P Ty}
     (row : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok store evs ctl)
     (here : R.At m → on m := by realized_here) :
     supplied R.env m f.origin ctl := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at hreal run
+  rcases running_cases hreal run with ⟨fn, j, point, hz⟩ | library
+  case inr =>
+    have control := library.control row
+    cases ctl with
+    | input dest n => exact library.input _ _ _ _ row
+    | host => exact (Bool.false_ne_true control).elim
+    | _ => exact trivial
   rw [row] at hz
   obtain ⟨cx, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hz
   obtain ⟨b, hb, _, hnd, rfl⟩ := nodeAt?_some hat
@@ -769,7 +769,7 @@ theorem written_value {R : SeqRun C P Ty}
       .ok store evs (.host name args waits dest writes n)) (q : Place) (hq : q ∈ writes)
     (here : R.At m → on m := by realized_here) :
     ∃ v, store.get? q = some (.owned v) := by
-  obtain ⟨fn, j, _, hz⟩ := realizes_at hreal run
+  obtain ⟨fn, j, _, hz⟩ := source_of_control hreal run row rfl
   rw [row] at hz
   obtain ⟨cx, st0, node, _, hacts, hleaves⟩ := stepRealizes_ok hz
   unfold stepActs at hacts
