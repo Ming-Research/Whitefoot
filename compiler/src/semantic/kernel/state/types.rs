@@ -197,7 +197,7 @@ impl Types<'_> {
         step: &Step,
         named: impl Fn(ValueId) -> Option<Named>,
     ) -> Result<Named, StateFailure> {
-        let none = || StateFailure(format!("the step {step:?} names nothing below {at:?}"));
+        let none = || StateFailure(format!("the step {step:?} names nothing below {at:?} {}", std::backtrace::Backtrace::force_capture()));
         Ok(match (at, *step) {
             // [REF-1] the unknown steps end at the reference's referent.
             (_, Step::Tail(identity)) => named(identity).ok_or_else(none)?,

@@ -1190,10 +1190,13 @@ fn a_nested_endpoint_reading_the_accumulator_denies_only_the_outer_loop() {
   return std::process::exit_status(code: 0_u8);
 }
 ";
+    let nonempty = std::str::from_utf8(source).unwrap().replace("total = 0_u64", "total = 2_u64");
+    let control = permission_of(nonempty.as_bytes());
+    eprintln!("nonempty {:?}", loops(&control, "main"));
     let table = permission_of(source);
     let judged = loops(&table, "main");
     assert_eq!(judged.len(), 2);
-    assert!(left_overlapping(&judged[0]));
+    assert!(left_overlapping(&judged[0]), "{judged:?}");
     assert_eq!(judged[1].verdict, Verdict::Granted);
 }
 
