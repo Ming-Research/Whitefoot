@@ -51,65 +51,18 @@ def measureGoal {σ : StateSetting} (label : String) (st : Kernel.State σ) (g :
   let x ← timed s!"{label} whole" (fun _ => derived st g)
   say s!"{label} result={x}"
 
-/-! ## Where an open question stays open -/
+/-! ## An open question with what it lacks supplied -/
 
-def affine (e : Affine) : String := s!"{e.const}{reprStr e.coeffs}"
-def showLit : Lit → String
-  | .eq e => "=" ++ affine e
-  | .le e => "≤" ++ affine e
-  | .ne e => "≠" ++ affine e
-  | .dom n es b => s!"dom{n}{es.map affine}{b}"
-  | _ => "other"
-def showRead (r : Kernel.Der.Read) : String :=
-  let step : Step → String
-    | .sel i => s!".{i}"
-    | .sub e => s!"[{affine e}]"
-  s!"{r.atom}=v{r.ver}" ++ String.join (r.path.map step)
+def one (a : Atom) : Lit := .eq (Affine.var a - Affine.ofConst 1)
+def same (ps : List (Atom × Atom)) : List Lit := ps.map fun p => .eq (Affine.var p.1 - Affine.var p.2)
 
-/-- What an open set lacks. -/
-def lacking (label : String) (c : Ctx) (p q : Held) : IO Unit := do
-  say s!"{label} added {(q.ls.drop p.ls.length).map showLit}"
-  for i in c.insts do
-    if !i.cond.all (c.follows q) then say s!"{label} condition not entailed {i.cond.map showLit} of {showLit i.concl}"
-    else
-      let ps := i.prem.filter fun l => !q.ls.contains l
-      if !ps.isEmpty then say s!"{label} premises not held {ps.map showLit} of {showLit i.concl}"
-  for i in c.facts do
-    if !(i.cond ++ i.prem).all (c.follows q) then
-      say s!"{label} fact not entailed {(i.cond ++ i.prem).map showLit} of {showLit i.concl}"
-  for j in c.choices do
-    let ws := j.cases.filter fun w => (c.add q w).isSome
-    if ws.length != 1 then say s!"{label} join {j.join} leaves {ws.length} near={c.near q.ls j}"
-  for d in c.defs do
-    let ws := d.filter fun w => (c.add q w).isSome
-    if ws.length != 1 then say s!"{label} definition leaves {ws.map (·.map showLit)}"
-
-def explore {σ : StateSetting} (label : String) (st : Kernel.State σ) (g : Stated) : IO Unit := do
+def supplied {σ : StateSetting} (label : String) (st : Kernel.State σ) (g : Stated)
+    (extras : List (String × List Lit)) : IO Unit := do
   let some prob := mapped st g | throw (IO.userError "mapping")
   let e := elaborate prob .negated
   let c := e.ctx e.sparseOrder
-  say s!"{label} reads {c.reads.map showRead}"
-  say s!"{label} root {e.st.lits.map showLit}"
-  for i in c.insts ++ c.facts do
-    say s!"{label} given {i.cond.map showLit} if {i.prem.map showLit} then {showLit i.concl}"
-  for d in c.defs do say s!"{label} def {d.map (·.map showLit)}"
-  for j in c.choices do say s!"{label} join {j.join} {j.cases.map (·.map showLit)}"
-  for r in c.pairs do say s!"{label} pair {showRead r.1} {showRead r.2}"
-  let some p := (c.start e.st.lits).bind (c.tries 0) | say s!"{label} refuted at 0"
-  let combos := c.choices.foldl (fun acc ch => acc.flatMap fun ls => ch.cases.map (ls ++ ·)) [[]]
-  let mut opens := 0
-  for w in combos do
-    if let some q := (c.add p w).bind (c.tries 0) then
-      opens := opens + 1
-      if opens ≤ 2 then
-        say s!"{label} open with every join fixed by {w.map showLit}"
-        lacking label c p q
-        for n in [1, 2] do say s!"{label} at level {n} refuted={(c.tries n q).isNone}"
-  say s!"{label} joins fixed: {combos.length} cases, {opens} open at level 0"
-  for x in c.items p.ls do
-    if x.any (holdsCase p.ls) then continue
-    let one := x.map fun w => ((c.add p w).bind (c.tries 1)).isNone
-    say s!"{label} item {x.map (·.map showLit)} refuted at level 1 {one}"
+  for (name, ls) in extras do
+    say s!"{label} with {name}: levels 0..3 {[0, 1, 2, 3].map fun n => c.answer n (e.st.lits ++ ls)}"
 
 /-! ## The remainder case of MemberClauses -/
 
@@ -153,32 +106,17 @@ open DerivedObligations (le at_)
 open RelProbe (lit)
 
 def run : IO Unit := do
-  let once := bumped RangeFactsTesting.Rebound.element "vr" "one"
-  let one := (eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0"]
-  let two := one.applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g1"]
-  for (label, st) in [("one", once), ("two", twice), ("again", RangeFactsTesting.Rebound.again),
-      ("joined", RangeFactsTesting.joined 2)] do
-    measureGoal (label ++ " length") st length
-    measureGoal (label ++ " hi i") st (.rel (le (hi (at_ "ws" "i")) (lit 5)))
-    measureGoal (label ++ " every") st RangeFactsTesting.Rebound.every
-  measureGoal "two hi i 4" twice (.rel (le (hi (at_ "ws" "i")) (lit 4)))
-  measureGoal "206" one (viaR 5)
-  measureGoal "207" two (viaR 5)
-  measureGoal "204" (thru 2 (eitherI 5)) (viaR 4)
-  measureGoal "calls hi i" Chains.calls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
-  measureGoal "calls lo i" Chains.calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
-  measureGoal "calls hi 5" Chains.calls (Elements.every hi 5)
-  measureGoal "calls hi 4" Chains.calls (Elements.every hi 4)
-  measureGoal "calls lo 4" Chains.calls (Elements.every lo 4)
-  measureGoal "143" (beside 2 (either [bound, hU "us" 5])) (viaR 5)
-  measureGoal "145" (beside 2 (either [bound, hU "us" 6])) (viaR 6)
-  measureGoal "198" (secret 2 (either [bound, hU "us" 5])) (viaR 5)
-  measureGoal "200" (thru 1 (eitherI 5)) (viaR 5)
-  measureGoal "201" (thru 2 (eitherI 5)) (viaR 5)
-  measureGoal "calls lo 5" Chains.calls (Elements.every lo 5)
-  remainder "3"
-  remainder "2"
-  explore "201" (thru 2 (eitherI 5)) (viaR 5)
-  explore "calls lo 5" Chains.calls (Elements.every lo 5)
+  let hiK := [(1004118, 1004144), (1004119, 1004147)]
+  let lens := [(27, 2), (28, 5)]
+  let holds := [(1004116, 1004138), (1004117, 1004141), (1004120, 1004150), (1004121, 1004153)]
+  supplied "201" (thru 2 (eitherI 5)) (viaR 5) [("nothing", []),
+    ("the first comparison true", [.eq (Affine.var 25)]), ("the first comparison false", [one 25]),
+    ("the second comparison true", [.eq (Affine.var 24)]), ("the second comparison false", [one 24]),
+    ("hi, lengths and presence kept", same (hiK ++ lens ++ holds)), ("hi only kept", same hiK),
+    ("lengths and presence kept", same (lens ++ holds))]
+  supplied "204" (thru 2 (eitherI 5)) (viaR 4) [("hi, lengths and presence kept", same (hiK ++ lens ++ holds))]
+  supplied "calls lo 5" Chains.calls (Elements.every lo 5) [("nothing", []), ("hi at i present", [one 1004126]),
+    ("lo at i present", [one 1004123]), ("the element at i present", [one 1004122]), ("hi at k present", [one 1004124])]
+  supplied "calls lo 4" Chains.calls (Elements.every lo 4) [("hi at i present", [one 1004126])]
   say "END"
 end Trial2137
