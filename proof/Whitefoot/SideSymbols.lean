@@ -1,5 +1,7 @@
-import Whitefoot.Interfaces
-import Whitefoot.Realizes
+module
+
+public import Whitefoot.Interfaces
+public import Whitefoot.Realizes
 
 /-!
 # Places with their captured symbols renamed
@@ -12,6 +14,9 @@ selects under a valuation is what the place selects under the valuation
 composed with the renaming (`Loc.select_mapSyms`), and so for its bounds, its
 shapes and what a call through it reaches.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

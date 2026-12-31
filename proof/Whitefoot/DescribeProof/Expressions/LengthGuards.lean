@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.LengthStages
-import Whitefoot.DescribeProof.KnownReferents.Holds
-import Whitefoot.StateProof.Edges
+module
+
+public import Whitefoot.DescribeProof.Expressions.LengthStages
+public import Whitefoot.DescribeProof.KnownReferents.Holds
+public import Whitefoot.StateProof.Edges
 
 /-!
 # Counts before an atomic guard (#2272)
@@ -9,6 +11,9 @@ The atomic opening is allowed to replace the store at the state root.
 Its base node contains an owned value. The binding that follows holds
 a plain reference, so neither act adds a range.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

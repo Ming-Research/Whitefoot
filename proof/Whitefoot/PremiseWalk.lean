@@ -1,7 +1,9 @@
-import Whitefoot.PremiseFormsProof
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.MemberHandles
+module
+
+public import Whitefoot.PremiseFormsProof
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.MemberHandles
 
 /-!
 # What a walk of every interleaving gives part L12's per-machine premises
@@ -36,6 +38,9 @@ facts of the execution (`sites`, `resources`), and `HandleFacts`.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery for part L14's first case of automatic overlap.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

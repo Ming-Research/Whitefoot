@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.ElementsKnown
-import Whitefoot.DescribeProof.Expressions.LengthsCounted
-import Whitefoot.DescribeProof.Expressions.PlaceMeasures
-import Whitefoot.DescribeProof.Expressions.PlaceThrough
+module
+
+public import Whitefoot.DescribeProof.Expressions.ElementsKnown
+public import Whitefoot.DescribeProof.Expressions.LengthsCounted
+public import Whitefoot.DescribeProof.Expressions.PlaceMeasures
+public import Whitefoot.DescribeProof.Expressions.PlaceThrough
 
 /-!
 # The step for places from its named premises (part L8, #2200)
@@ -10,6 +12,9 @@ import Whitefoot.DescribeProof.Expressions.PlaceThrough
 their cuts from `PlacesPremises`, and `places_next` is the step. `placesStep_of` says that
 `PlacesStep` follows once the premises hold wherever the step is taken (#2259).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

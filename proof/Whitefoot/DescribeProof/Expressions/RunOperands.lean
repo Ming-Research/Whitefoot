@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.HeldReferences.Named
-import Whitefoot.DescribeProof.Expressions.RunOrigins
-import Whitefoot.DescribeProof.Expressions.PlacePremises
-import Whitefoot.DescribeProof.PassedParents
-import Whitefoot.DescribeProof.ReferentVersions.RunOperands
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Named
+public import Whitefoot.DescribeProof.Expressions.RunOrigins
+public import Whitefoot.DescribeProof.Expressions.PlacePremises
+public import Whitefoot.DescribeProof.PassedParents
+public import Whitefoot.DescribeProof.ReferentVersions.RunOperands
 
 /-! # Parent operands at the formation cut (#2272)
 
@@ -10,6 +12,9 @@ A divided reference either has a valid holder at this cut or needs
 paths from its earlier producer. Only the latter case needs a walk
 back over the intervening acts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

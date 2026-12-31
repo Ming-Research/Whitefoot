@@ -1,6 +1,8 @@
-import Whitefoot.StateListed
-import Whitefoot.StateProof.Header.Differs
-import Whitefoot.StateProof.Header.Places
+module
+
+public import Whitefoot.StateListed
+public import Whitefoot.StateProof.Header.Differs
+public import Whitefoot.StateProof.Header.Places
 
 /-!
 # The places a header's list names, by the tags along their paths (STATE-5, #2128)
@@ -21,6 +23,9 @@ and the slot sequences the places of a list name, as sets of such paths.
 - `room_no_value`: the slot sequence of a window whose measure is listed is no
   value a path of the type leads to.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

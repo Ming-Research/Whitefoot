@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.Evaluated
-import Whitefoot.DescribeProof.Expressions.GuardWalks
-import Whitefoot.DescribeProof.Forms.Held
+module
+
+public import Whitefoot.DescribeProof.Expressions.Evaluated
+public import Whitefoot.DescribeProof.Expressions.GuardWalks
+public import Whitefoot.DescribeProof.Forms.Held
 
 /-!
 # The induction over atoms and places (part L8, #2182)
@@ -16,6 +18,9 @@ read a place or its measure. `Borrows.lean` proves the step for every other
 atom and puts the two together (`operands_taken`). Both may use what
 `OperandPremises` has.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

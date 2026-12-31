@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.AccessBlocks
-import Whitefoot.ConcurrencyProof.ReleasePrefix
+module
+
+public import Whitefoot.CallProof.AccessBlocks
+public import Whitefoot.ConcurrencyProof.ReleasePrefix
 
 /-! # What agrees at the same access on two paths to an endpoint -/
+
+@[expose] public section
+
 
 namespace Kernel.AccessComparison
 

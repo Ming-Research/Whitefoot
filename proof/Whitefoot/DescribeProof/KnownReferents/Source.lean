@@ -1,6 +1,8 @@
-import Whitefoot.BodyPositions
-import Whitefoot.DescribeProof.KnownReferents.Transfers
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.BodyPositions
+public import Whitefoot.DescribeProof.KnownReferents.Transfers
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # Which bindings hold one reference, from the source (part L8, #2193)
@@ -12,6 +14,9 @@ copy back to a parameter shows that the parameter itself is never rebound.
 `sourceFixes` uses the unique statement that introduces a local binding to
 give its version a single name, even when the statement runs in a loop.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.EntryOccupancy
+module
+
+public import Whitefoot.OwnProofs.EntryOccupancy
 
 /-!
 # What a chain of edits keeps of the places it protects
@@ -19,6 +21,9 @@ and holds no listed place (`Limits.still`, `Chain.root`).
 The comparison reads two stores only. Who made the edits, and why each one
 meets the conditions, is for its user to show.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StoreEdits
@@ -165,7 +170,7 @@ theorem Step.above (h : Step k tc rt s p t) (kept : k.kept z) {q : Place} (above
 
 /-- An edit passes the tests of a reference whose targets, and the slots of
 whose range's base, it keeps. -/
-private theorem Step.tests {w : RowSelection Ty} (st : Step k tc rt s p t)
+theorem Step.tests {w : RowSelection Ty} (st : Step k tc rt s p t)
     (targets : ∀ q ∈ w.targets, k.kept q) (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots])) :
     keepsPathTests ([] : StrandId) ([] : StrandId) { kind := .write, place := p } w = true := by
   simp only [keepsPathTests, invEvOf, Bool.and_eq_true, Bool.not_eq_true']
@@ -220,7 +225,7 @@ private theorem no_known_storage {b : Body Ty} {h : Holder Ty} {act : ActId} {va
   exact no_storage away held targets base above aboveBase
 
 /-- An edit is none the selection's own storages are read through. -/
-private theorem Step.known {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation} {w : RowSelection Ty}
+theorem Step.known {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation} {w : RowSelection Ty}
     (law : LawfulCells tc) (st : Step k tc rt s p t) (hd : .deref ∉ w.loc.known.steps)
     (binds : RowEdit.bindingsKept act h.name w.loc.root { kind := .write, place := p })
     (targets : ∀ q ∈ w.targets, k.kept q) (base : ∀ b ∈ w.held.base, k.kept (b.below [Layout.slots]))
@@ -235,7 +240,7 @@ private theorem Step.known {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Va
     (st.tests targets base) old st.effect form (fun _ _ h => h)).2.2
 
 /-- An edit is none the storages of the selection's anchor or suffix are read through. -/
-private theorem Step.witness {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation} {w : RowSelection Ty}
+theorem Step.witness {b : Body Ty} {h : Holder Ty} {act : ActId} {val : Valuation} {w : RowSelection Ty}
     {G : TargetMap} (law : LawfulCells tc) (st : Step k tc rt s p t) (hd : .deref ∉ w.loc.known.steps)
     (suffix : w.loc.suffixResolved)
     (binds : RowEdit.bindingsKept act h.name w.loc.root { kind := .write, place := p })
@@ -376,7 +381,7 @@ def readThrough (name : String) : SRoot → List String
 
 /-- An edit is in none of the bindings a reference is read through, where they
 are still. -/
-private theorem Step.binds {name : String} {act : ActId} {r : SRoot} (st : Step k tc rt s p t)
+theorem Step.binds {name : String} {act : ActId} {r : SRoot} (st : Step k tc rt s p t)
     (still : ∀ n ∈ readThrough name r, k.still (.binding act n)) :
     RowEdit.bindingsKept act name r { kind := .write, place := p } := by
   have off : ∀ n ∈ readThrough name r, p.root ≠ .binding act n := fun n mem => st.root (still n mem)

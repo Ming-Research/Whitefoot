@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.LengthTransfers
+module
+
+public import Whitefoot.DescribeProof.Expressions.LengthTransfers
 
 /-! # Counting the actual operand of a length read (#2272)
 
@@ -6,6 +8,9 @@ Start with the counts of the reached store. At a call continuation
 the store has already passed through the argument prefix. The next
 prefix is split at the producer of this particular length operand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Expressions.BindingKeys
-import Whitefoot.DescribeProof.Expressions.PlacePremises
-import Whitefoot.DescribeProof.KnownReferents.FixedSources
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.RootKeys.AtRead
+module
+
+public import Whitefoot.DescribeProof.Expressions.BindingKeys
+public import Whitefoot.DescribeProof.Expressions.PlacePremises
+public import Whitefoot.DescribeProof.KnownReferents.FixedSources
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.RootKeys.AtRead
 
 /-!
 # A known run at the producing read (#2272)
@@ -10,6 +12,9 @@ import Whitefoot.DescribeProof.RootKeys.AtRead
 The canonical node at a read of a fixed whole binding is the original
 formal capture, including after copies. No use after the cut is needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

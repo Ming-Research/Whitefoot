@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Coded
+module
+
+public import Whitefoot.DescribeProof.Forms.Coded
 
 /-!
 # The acts of an evaluation keep the state's roots (part L8, #2000)
@@ -8,6 +10,9 @@ of roots nor write a call's effects (`Rootless`). An edge that passes an
 invariant statement has them all in the list that starts at its point (`Begins`), and
 the arrival after them has each root where the one before them had it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

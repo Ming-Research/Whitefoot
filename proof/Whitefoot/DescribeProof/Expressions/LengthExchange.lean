@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.LengthAtoms
+module
+
+public import Whitefoot.DescribeProof.Expressions.LengthAtoms
 
 /-!
 # Counts after an exchange (#2272)
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.Expressions.LengthAtoms
 Both old values have been read when the first store is made. The second
 write uses the first value node, even if its original binding has changed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

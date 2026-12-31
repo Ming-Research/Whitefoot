@@ -1,3 +1,8 @@
+module
+
+
+
+@[expose] public section
 <<<<<<< 7f2dd810554606ca3c9961196900df9183c934ca
 import Whitefoot.DescribeProof.HeldReferences.Access
 =======

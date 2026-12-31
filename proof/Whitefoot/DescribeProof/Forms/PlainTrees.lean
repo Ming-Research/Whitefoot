@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Grown
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.RootTypes.Referents
-import Whitefoot.SyntaxProof.DeliveryTrees
+module
+
+public import Whitefoot.DescribeProof.Forms.Grown
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.RootTypes.Referents
+public import Whitefoot.SyntaxProof.DeliveryTrees
 
 /-!
 # The trees of the plain forms (part L8, #2025)
@@ -14,6 +16,9 @@ guard (`unguarded`). So its expression and its place are typed at its position
 type there (`condition_typed`). The source gives a delivered value a type, that of
 the binding it goes to (`delivered_given`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

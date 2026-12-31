@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.ConsumeKeeps
-import Whitefoot.OwnProofs.ExitControls
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.Exits
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.OwnProofs.StackNext
-import Whitefoot.OwnProofs.StateLanding
-import Whitefoot.OwnProofs.Suspended
+module
+
+public import Whitefoot.OwnProofs.ConsumeKeeps
+public import Whitefoot.OwnProofs.ExitControls
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.Exits
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.OwnProofs.StackNext
+public import Whitefoot.OwnProofs.StateLanding
+public import Whitefoot.OwnProofs.Suspended
 
 /-!
 # Part L4: what the steps that end a row have in common (#1799)
@@ -27,6 +29,9 @@ state its events left (`Realized.LeftWith`), for a relation judged there.
 strand that takes it, that of any strand it starts, and `OtherStrandsAgree`. It
 holds of every kind of step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

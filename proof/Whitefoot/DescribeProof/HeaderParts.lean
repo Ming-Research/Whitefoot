@@ -1,8 +1,10 @@
-import Whitefoot.StateProof.Header.Followed
-import Whitefoot.DescribeProof.AlikeOverlay
-import Whitefoot.DescribeProof.VersionsKept
-import Whitefoot.StateProof.CallWrites
-import Whitefoot.StateProof.Header.Backedge
+module
+
+public import Whitefoot.StateProof.Header.Followed
+public import Whitefoot.DescribeProof.AlikeOverlay
+public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.Header.Backedge
 
 /-!
 # A partially written referent at a loop's header (part L8, #2128)
@@ -11,6 +13,9 @@ The effect row gives presence of content through formal agreement.
 Agreement on the entire content outside other writing parameters comes
 from the input version and the comparison with the entering version.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace FormsProof

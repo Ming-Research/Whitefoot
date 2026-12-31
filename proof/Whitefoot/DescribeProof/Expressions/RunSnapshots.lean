@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.ReferentVersions.Origins
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Origins
 
 /-!
 # Formal versions at a slice without a projection (#2272)
@@ -7,6 +9,9 @@ A slice itself supplies no through path. Recover the version at the
 actual prefix, keeping the original capture's ordinals even when the
 selected reference was copied before its parameter was reassigned.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

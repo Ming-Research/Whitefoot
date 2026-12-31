@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.LengthGuards
-import Whitefoot.DescribeProof.Forms.ScrutineeRead
-import Whitefoot.DescribeProof.HeldReferences.Parameters
-import Whitefoot.StateProof.Join
+module
+
+public import Whitefoot.DescribeProof.Expressions.LengthGuards
+public import Whitefoot.DescribeProof.Forms.ScrutineeRead
+public import Whitefoot.DescribeProof.HeldReferences.Parameters
+public import Whitefoot.StateProof.Join
 
 /-!
 # Counts for staged operands (#2272)
@@ -10,6 +12,9 @@ A read of a synthetic formal root has a non-reference type, even if
 the parameter has since been assigned. A copied binding instead needs
 the count of the store at the read.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.InvariantRelations
+module
+
+public import Whitefoot.ReadProgram.InvariantRelations
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations.Transfer
 open RelRead DeliveryProof

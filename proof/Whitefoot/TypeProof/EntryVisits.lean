@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.InstanceChecks
-import Whitefoot.TypeProof.EntryChecks
+module
+
+public import Whitefoot.TypeProof.InstanceChecks
+public import Whitefoot.TypeProof.EntryChecks
 
 /-! # Nominal inspections for one entry (L3, piece 14.4)
 
 Seed every row before expanding fields. The queue keeps the first request
 of each nominal instance in discovery order.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3
@@ -223,7 +228,7 @@ theorem stable {fuel : Nat} (done : (drain ops fuel c q).2 = true) (more : Nat) 
 
 def restore (p : Modules.Program) (v : Visit) : Visit := (v.1, v.2.inProgram p)
 
-private def byRow (xs : Visits) (k : Nat) := xs.filter (fun v => v.1 == k)
+def byRow (xs : Visits) (k : Nat) := xs.filter (fun v => v.1 == k)
 
 private theorem grouped (xs : Visits) (n : Nat) :
     ((List.range n).flatMap (byRow xs)).Perm (xs.filter fun v => decide (v.1 < n)) := by
@@ -311,15 +316,15 @@ theorem inspected_first {p : Modules.Program} {xs : Visits}
 
 variable {rows : RowReader} {e : EntryCase} {vs : ClosureRows}
 
-private def cleared (e : EntryCase) := Modules.withEntries e.p []
+def cleared (e : EntryCase) := Modules.withEntries e.p []
 
-private def direct (ops : RequestOps) (e : EntryCase) :=
+def direct (ops : RequestOps) (e : EntryCase) :=
   ops.direct e.pr e.l3 (cleared e)
 
-private def initial (ops : RequestOps) (rows : RowReader) (e : EntryCase) (vs : ClosureRows) :=
+def initial (ops : RequestOps) (rows : RowReader) (e : EntryCase) (vs : ClosureRows) :=
   seeds ops rows e.pr e.l3 (cleared e) vs
 
-private structure Inputs (ops : RequestOps) (rows : RowReader) (e : EntryCase) (vs : ClosureRows) : Prop where
+structure Inputs (ops : RequestOps) (rows : RowReader) (e : EntryCase) (vs : ClosureRows) : Prop where
   enum : Enumerates ops e
   row : ∀ k, k < vs.length → ∀ i, recovered rows e vs k = some i →
     e.reaches i ∧ ∀ enc, ViewOf enc e.pr e.l3 e.p → vs[k]?.map Prod.fst = some (enc.pack i)
@@ -338,7 +343,7 @@ private theorem inputs (enum : Enumerates ops e) (recov : Recovers rows e vs) :
   rw [get, ← view.agree view' e.entry reach, ← pack]
   rfl
 
-private def Origin (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (v : Visit) : Prop :=
+def Origin (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (v : Visit) : Prop :=
   v.1 < vs.length ∧ v.2.scope.p = cleared e ∧
     ∃ i, recovered rows e vs v.1 = some i ∧ e.reaches i ∧ e.requests i (v.2.inProgram e.p)
 
@@ -360,7 +365,7 @@ private theorem mem_initial {k : Nat} {d : NominalDemand} :
   · rintro ⟨lt, i, hi, mem⟩
     exact ⟨k, lt, i, hi, d, mem, rfl, rfl⟩
 
-private theorem Inputs.seeded (a : Inputs ops rows e vs) :
+theorem Inputs.seeded (a : Inputs ops rows e vs) :
     ∀ v ∈ initial ops rows e vs, Origin rows e vs v := by
   rintro ⟨k, d⟩ mem
   obtain ⟨lt, i, read, listed⟩ := mem_initial.mp mem
@@ -369,7 +374,7 @@ private theorem Inputs.seeded (a : Inputs ops rows e vs) :
   obtain ⟨home, req⟩ := law.2.mp (law.1.mp listed)
   exact ⟨lt, home, i, read, reach, requested_iff.mpr (.inl req)⟩
 
-private theorem Inputs.step (a : Inputs ops rows e vs) :
+theorem Inputs.step (a : Inputs ops rows e vs) :
     Preserves ops (Origin rows e vs) := by
   rintro ⟨k, parent⟩ ⟨lt, home, i, read, reach, req⟩ w mem
   obtain ⟨d, listed, rfl⟩ := List.mem_map.mp mem
@@ -378,11 +383,11 @@ private theorem Inputs.step (a : Inputs ops rows e vs) :
   obtain ⟨scope, field⟩ := law.2.mp (law.1.mp listed)
   exact ⟨lt, scope, i, read, reach, requested_iff.mpr (.inr ⟨_, req, field⟩)⟩
 
-private theorem Inputs.home (a : Inputs ops rows e vs) {i : Instance} (reach : e.reaches i)
+theorem Inputs.home (a : Inputs ops rows e vs) {i : Instance} (reach : e.reaches i)
     {d : NominalDemand} (req : e.requests i d) : d.scope.p = e.p :=
   (((a.enum e.p (.inl rfl) i reach).2.2.2 d).mp req).1
 
-private theorem Inputs.seed (a : Inputs ops rows e vs) {k : Nat} (lt : k < vs.length)
+theorem Inputs.seed (a : Inputs ops rows e vs) {k : Nat} (lt : k < vs.length)
     {i : Instance} (read : recovered rows e vs k = some i) {d : NominalDemand}
     (req : DirectRequest e.pr e.l3 e.p i d) :
     (k, d.inProgram (cleared e)) ∈ initial ops rows e vs := by
@@ -393,7 +398,7 @@ private theorem Inputs.seed (a : Inputs ops rows e vs) {k : Nat} (lt : k < vs.le
   rw [roundTrip _ home]
   exact req
 
-private theorem Inputs.field (a : Inputs ops rows e vs) (origin : Origin rows e vs v)
+theorem Inputs.field (a : Inputs ops rows e vs) (origin : Origin rows e vs v)
     {d : NominalDemand} (req : FieldRequest e.pr e.l3 e.p (v.2.inProgram e.p) d) :
     (v.1, d.inProgram (cleared e)) ∈ children ops v := by
   obtain ⟨_, scope, i, _, reach, parent⟩ := origin
@@ -404,7 +409,7 @@ private theorem Inputs.field (a : Inputs ops rows e vs) (origin : Origin rows e 
   rw [roundTrip _ home]
   exact req
 
-private abbrev Inv (ops : RequestOps) (rows : RowReader) (e : EntryCase) (vs : ClosureRows) :=
+abbrev Inv (ops : RequestOps) (rows : RowReader) (e : EntryCase) (vs : ClosureRows) :=
   Invariant ops (initial ops rows e vs) (Origin rows e vs)
 
 private theorem complete (a : Inputs ops rows e vs) (h : Inv ops rows e vs q.items.length q)
@@ -440,10 +445,10 @@ private theorem complete (a : Inputs ops rows e vs) (h : Inv ops rows e vs q.ite
 
 /-! ## Completion and stability -/
 
-private def run (ops : RequestOps) (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (n : Nat) :=
+def run (ops : RequestOps) (rows : RowReader) (e : EntryCase) (vs : ClosureRows) (n : Nat) :=
   drain ops n 0 (batch ⟨[], []⟩ (initial ops rows e vs))
 
-private theorem Inputs.run_inv (a : Inputs ops rows e vs) (n : Nat) :
+theorem Inputs.run_inv (a : Inputs ops rows e vs) (n : Nat) :
     let out := run ops rows e vs n
     ∃ j, Inv ops rows e vs j out.1 ∧
       (out.2 = true → j = out.1.items.length) ∧
@@ -452,7 +457,7 @@ private theorem Inputs.run_inv (a : Inputs ops rows e vs) (n : Nat) :
 
 /-- A list enumerating Needed without duplicates charges one step per
 distinct key. -/
-private theorem Inputs.ends (a : Inputs ops rows e vs) (ks : List Argument)
+theorem Inputs.ends (a : Inputs ops rows e vs) (ks : List Argument)
     (cover : ∀ k, k ∈ ks ↔ Needed e.pr e.l3 e.p e.r k) : (run ops rows e vs ks.length).2 = true := by
   let out := run ops rows e vs ks.length
   obtain ⟨j, h, _, pending⟩ := a.run_inv ks.length
@@ -470,7 +475,7 @@ private theorem Inputs.ends (a : Inputs ops rows e vs) (ks : List Argument)
     rw [Nat.zero_add] at count
     exact (Nat.not_le_of_lt lt (count.symm ▸ le)).elim
 
-private def result (p : Modules.Program) (n : Nat) (out : Queue × Bool) :=
+def result (p : Modules.Program) (n : Nat) (out : Queue × Bool) :=
   ((group n out.1.items).map (List.map (NominalDemand.inProgram p)), out.2)
 
 private theorem stable_schedule {fuel : Nat} (done : (run ops rows e vs fuel).2 = true)

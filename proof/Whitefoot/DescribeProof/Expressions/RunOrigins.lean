@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Expressions.RunTaken
-import Whitefoot.DescribeProof.HeldReferences.Given
-import Whitefoot.DescribeProof.HeldReferences.Parameters
-import Whitefoot.DescribeProof.HeldReferences.Settle
-import Whitefoot.DescribeProof.KnownReferents.FixedSources
-import Whitefoot.DescribeProof.RootTypes.Evaluated
+module
+
+public import Whitefoot.DescribeProof.Expressions.RunTaken
+public import Whitefoot.DescribeProof.HeldReferences.Given
+public import Whitefoot.DescribeProof.HeldReferences.Parameters
+public import Whitefoot.DescribeProof.HeldReferences.Settle
+public import Whitefoot.DescribeProof.KnownReferents.FixedSources
+public import Whitefoot.DescribeProof.RootTypes.Evaluated
 
 /-!
 # Paths to the elements of a newly formed interval (#2272)
@@ -12,6 +14,9 @@ Fix the selected root before considering individual slots. A storage
 interval extends a path by one slot. A subrange keeps its parent's
 base, selectors and the paths of just the elements retained.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 
@@ -113,7 +118,7 @@ theorem RunOrigins.part {sub : Option Subscript} {b : RunBase} {es keys : List P
 
 /-- Both interval producers describe the retained slots by a list
 equation. Lift it with the same base and selectors, even for an empty list. -/
-private theorem RunOrigins.subrange {b : RunBase} {whole es ks : List Place} {l u : Int}
+theorem RunOrigins.subrange {b : RunBase} {whole es ks : List Place} {l u : Int}
     (from_ : RunOrigins st v a root (.range b whole ks) ty)
     (bound : u ≤ Int.ofNat whole.length)
     (slots : es = (whole.drop l.toNat).take (u.toNat - l.toNat)) :

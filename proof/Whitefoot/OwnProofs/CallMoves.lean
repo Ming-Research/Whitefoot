@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.StepActs
-import Whitefoot.OwnProofs.WritesUnder
-import Whitefoot.OwnProofs.CallWrites
-import Whitefoot.OwnProofs.ReturnPlaces
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.ConcurrencyProof.StepCounts
+module
+
+public import Whitefoot.ConcurrencyProof.StepActs
+public import Whitefoot.OwnProofs.WritesUnder
+public import Whitefoot.OwnProofs.CallWrites
+public import Whitefoot.OwnProofs.ReturnPlaces
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.ConcurrencyProof.StepCounts
 
 /-!
 # How a call changes the stores of its machines (#2030)
@@ -22,6 +24,9 @@ the callee's, whose return writes it, or is where the strand writes what it
 waits on the host for (`Ongoing.Present`). When the callee returns, no frame is
 above its own and its strand runs rows, so the place holds a value there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallWrites

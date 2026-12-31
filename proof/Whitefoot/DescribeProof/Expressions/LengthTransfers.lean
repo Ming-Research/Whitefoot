@@ -1,13 +1,18 @@
-import Whitefoot.DescribeProof.Expressions.LengthStatements
-import Whitefoot.DescribeProof.StartEdges
-import Whitefoot.DescribeProof.TransferShapes
-import Whitefoot.DescribeProof.RootTypes.Placed
+module
+
+public import Whitefoot.DescribeProof.Expressions.LengthStatements
+public import Whitefoot.DescribeProof.StartEdges
+public import Whitefoot.DescribeProof.TransferShapes
+public import Whitefoot.DescribeProof.RootTypes.Placed
 
 /-! # Locating the producing operands on generated transfers
 
 A call splits the transfer into two lists. An invariant can delay
 scope exits, but cannot delay an operand from the same expression.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.LengthEdges
 

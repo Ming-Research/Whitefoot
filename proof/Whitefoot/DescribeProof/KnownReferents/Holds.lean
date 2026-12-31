@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.KnownReferents.Targets
-import Whitefoot.DescribeProof.RootTypes.Code
-import Whitefoot.DescribeProof.RootTypes.Headers
-import Whitefoot.KnownReferents
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Targets
+public import Whitefoot.DescribeProof.RootTypes.Code
+public import Whitefoot.DescribeProof.RootTypes.Headers
+public import Whitefoot.KnownReferents
 
 /-!
 # The bindings that hold one reference (part L8, #2193)
@@ -15,6 +17,9 @@ preserves this (`Calm`),
 and so does the formation or the copy of a reference with the binding it is for
 (`Pair`). So it holds after each part of a list of such acts (`Walks.good`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

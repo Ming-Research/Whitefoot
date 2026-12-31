@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.RootKeys.GuardKeys
-import Whitefoot.DescribeProof.RootKeys.GuardTransfers
+module
+
+public import Whitefoot.DescribeProof.RootKeys.GuardKeys
+public import Whitefoot.DescribeProof.RootKeys.GuardTransfers
 
 /-!
 # From the version of the binding to the stored reference (part L8)
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootKeys
 

@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberFresh
+module
+
+public import Whitefoot.ConcurrencyProof.MemberFresh
 
 /-!
 # The accesses and object uses of two steps in turn (#1958)
@@ -12,6 +14,9 @@ the earlier step that is `InTurn.firstLast`.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace MemberStands

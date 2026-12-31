@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.HandleMoves
-import Whitefoot.OwnProofs.ReturnPlaces
-import Whitefoot.OwnProofs.StrandJoins
-import Whitefoot.OwnProofs.TypedRoots
-import Whitefoot.RaceByEvents
+module
+
+public import Whitefoot.OwnProofs.HandleMoves
+public import Whitefoot.OwnProofs.ReturnPlaces
+public import Whitefoot.OwnProofs.StrandJoins
+public import Whitefoot.OwnProofs.TypedRoots
+public import Whitefoot.RaceByEvents
 
 /-!
 # What a run's machines keep of their handles
@@ -32,6 +34,9 @@ without a list it says nothing of types, and its steps ask for nothing more.
 moves handles (`HandleMoves.Moves`) and what it does to the strand that takes
 it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StrandCount

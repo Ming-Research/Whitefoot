@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Evaluating
+module
+
+public import Whitefoot.DescribeProof.Forms.Evaluating
 
 /-!
 # Locating a range length in generated operand acts (#2272)
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.Forms.Evaluating
 Keep the exact suffix of the preceding acts that produced this operand.
 An earlier length can itself be in a subscript or either endpoint.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

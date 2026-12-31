@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.Expressions.LengthWalks
-import Whitefoot.DescribeProof.Expressions.PlacePremises
-import Whitefoot.DescribeProof.Expressions.EdgeTypes
-import Whitefoot.DescribeProof.Expressions.MeasureActs
-import Whitefoot.DescribeProof.Forms.ReferencesHome
-import Whitefoot.DescribeProof.WaysKept.CallActs
-import Whitefoot.DescribeProof.Expressions.RunParts
-import Whitefoot.DescribeProof.PassedLive
-import Whitefoot.DescribeProof.HeldReferences.Read
+module
+
+public import Whitefoot.DescribeProof.Expressions.LengthWalks
+public import Whitefoot.DescribeProof.Expressions.PlacePremises
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.Expressions.MeasureActs
+public import Whitefoot.DescribeProof.Forms.ReferencesHome
+public import Whitefoot.DescribeProof.WaysKept.CallActs
+public import Whitefoot.DescribeProof.Expressions.RunParts
+public import Whitefoot.DescribeProof.PassedLive
+public import Whitefoot.DescribeProof.HeldReferences.Read
 
 /-!
 # The two producers of a length operand (#2272)
@@ -14,6 +16,9 @@ import Whitefoot.DescribeProof.HeldReferences.Read
 A length of a whole binding reads its version, including when the read
 reuses a value node. A temporary has its own extent at formation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

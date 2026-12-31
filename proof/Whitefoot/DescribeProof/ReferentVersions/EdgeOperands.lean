@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.ReferentVersions.WrittenOperands
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.WrittenOperands
 
 /-! # Selection along an edge
 
 The temporary list licenses uses by later acts. Independently, a name
 already evaluated keeps its selection even if a consumption clears the
 list. Only a covered predecessor is needed, as supplied by FromAct. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

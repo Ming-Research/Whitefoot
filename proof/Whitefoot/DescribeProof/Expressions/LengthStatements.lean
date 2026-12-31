@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.LengthEdges
+module
+
+public import Whitefoot.DescribeProof.Expressions.LengthEdges
 
 /-! # Locating range measures in statements and call continuations
 
@@ -6,6 +8,9 @@ Follow both sides of each call independently. A trailing write of a
 dispatched expression may move to the arm, but the length read stays
 in the evaluated prefix.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.LengthEdges
 

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Holds
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Holds
 
 /-! # The value of a fixed declaration (#2272)
 
@@ -6,6 +8,9 @@ Retain the whole target list before any selection. A projection can
 alter each path, but cannot drop a joined alternative. The extent
 node following a range binding must leave the reference node intact.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

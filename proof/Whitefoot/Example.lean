@@ -1,4 +1,6 @@
-import Whitefoot.Lexer
+module
+
+public import Whitefoot.Lexer
 
 /-!
 # The worked example (EX-1)
@@ -9,6 +11,9 @@ that these lines are the bytes of the appendix's fence, and
 own canonical rendering and passes GIVE-1 (`WorkedExampleCanonical` states
 it).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.EntryCalls
-import Whitefoot.DescribeProof.Forms.Coded
+module
+
+public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.Forms.Coded
 
 /-!
 # The shape of a call's row (part L8, #2154)
@@ -11,6 +13,9 @@ starts a call is `startRow` (`stmtRow_starts`). The source has no place for
 such a row to go on at, or none that fits, only where the row stops itself, for
 a reason that is none of an operation's (`Leads`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallShape
 

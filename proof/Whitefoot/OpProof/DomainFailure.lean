@@ -1,8 +1,13 @@
-import Whitefoot.OpProof.Common
+module
+
+public import Whitefoot.OpProof.Common
 
 /-!
 # Domain failures of the operation table [OP-17]
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.RunOperands
-import Whitefoot.DescribeProof.Expressions.ElementsKnown
-import Whitefoot.DescribeProof.Expressions.PlacesJoined
-import Whitefoot.DescribeProof.HeldReferences.Access
+module
+
+public import Whitefoot.DescribeProof.Expressions.RunOperands
+public import Whitefoot.DescribeProof.Expressions.ElementsKnown
+public import Whitefoot.DescribeProof.Expressions.PlacesJoined
+public import Whitefoot.DescribeProof.HeldReferences.Access
 
 /-! # The parent of a subrange after both endpoints (#2272)
 
@@ -9,6 +11,9 @@ A name already read retains its value even when another operand
 consumes a binding. Its holder's validity at the last act is a
 separate obligation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

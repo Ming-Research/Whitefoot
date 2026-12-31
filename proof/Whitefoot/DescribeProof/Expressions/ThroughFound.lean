@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.LedPlaces
-import Whitefoot.DescribeProof.Expressions.PlaceSteps
+module
+
+public import Whitefoot.DescribeProof.Expressions.LedPlaces
+public import Whitefoot.DescribeProof.Expressions.PlaceSteps
 
 /-!
 # Where a path through a reference leads (part L8, #2200)
@@ -19,6 +21,9 @@ the state has of its root.
 That the locations of the reference name the place (`heldWithin`) is asked in the last
 two. Nothing here is of one edge or of the acts before it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

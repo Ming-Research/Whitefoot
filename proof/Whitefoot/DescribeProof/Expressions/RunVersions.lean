@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.RunForms
-import Whitefoot.DescribeProof.Expressions.StepWalks
-import Whitefoot.DescribeProof.SavedPlaces.Slots
-import Whitefoot.StateProof.Beside
+module
+
+public import Whitefoot.DescribeProof.Expressions.RunForms
+public import Whitefoot.DescribeProof.Expressions.StepWalks
+public import Whitefoot.DescribeProof.SavedPlaces.Slots
+public import Whitefoot.StateProof.Beside
 
 /-!
 # Checking a storage run against the selected root's version (#2272)
@@ -10,6 +12,9 @@ Use the path relative to the formal capture for a projected root.
 The slot check uses the parent aggregate even if the element itself
 is absent from an older version. No through access is required.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

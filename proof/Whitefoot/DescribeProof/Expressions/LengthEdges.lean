@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.LengthExchange
+module
+
+public import Whitefoot.DescribeProof.Expressions.LengthExchange
 
 /-!
 # Length occurrences in source transfers (#2272)
@@ -7,6 +9,9 @@ A sequence can end in arbitrary writes when no length follows them.
 Only sequences followed by more operands need the store count at exit.
 A transfer can change its reading, in particular on entering a guard.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.LengthEdges
 

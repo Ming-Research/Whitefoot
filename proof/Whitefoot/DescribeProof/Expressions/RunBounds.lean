@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.PlaceViews
-import Whitefoot.DescribeProof.Expressions.RunTaken
-import Whitefoot.DescribeProof.Operations
+module
+
+public import Whitefoot.DescribeProof.Expressions.PlaceViews
+public import Whitefoot.DescribeProof.Expressions.RunTaken
+public import Whitefoot.DescribeProof.Operations
 
 /-!
 # The bound on a storage interval at the act that forms it (#2272)
@@ -9,6 +11,9 @@ The row can return slot places without reading the storage length.
 Take the upper comparison from the judgment at the final act, with
 the projection already performed for a slice below a reference.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

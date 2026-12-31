@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootKeys.Guard
+module
+
+public import Whitefoot.DescribeProof.RootKeys.Guard
 
 /-!
 # Keys of the states bound for a guard
@@ -8,6 +10,9 @@ can only stay or be consumed. In particular the declaration cannot be
 preceded by a version of its binding. Afterwards the declaration's empty
 key sets persist as long as there is content to read.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootKeys
 

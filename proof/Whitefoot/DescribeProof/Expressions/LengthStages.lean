@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.LengthCounts
-import Whitefoot.DescribeProof.Forms.Holding
+module
+
+public import Whitefoot.DescribeProof.Expressions.LengthCounts
+public import Whitefoot.DescribeProof.Forms.Holding
 
 /-!
 # Range lengths in the first row of a part move (#2272)
@@ -8,6 +10,9 @@ Earlier held operands have already declared their bindings. Split at
 the exact occurrence in the current operand and compose the counts
 of completed declarations only.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 
