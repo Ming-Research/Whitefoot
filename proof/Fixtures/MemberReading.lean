@@ -512,3 +512,25 @@ example (accepted : R.Accepts src) (rows : RowPremises w src env start received)
   c.bindingWrite accepted rows formed ⟨x, .inr ⟨member, caller, by rw [home]⟩⟩
 
 end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry
+
+/-- A read or a marked or unmarked take can use the last assignment,
+including a component reached through another name. -/
+example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+    {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey} {w : Witness R}
+    {row} (c : FirstCut w src start received env m b y k row)
+    {p x v next s pre a added t h} {d : Path}
+    (useAt : (∃ cont, row = .read p cont) ∨ (∃ cont mark, row = .consume p cont mark))
+    (before : RowPrefix c.child.reach c.initial b.store (.write x v next) s pre)
+    (edit : RowAdvance c.child.reach (.write x v next) s a added next t)
+    (lt : (RowEvent.accesses pre).length < (RowEvent.accesses c.events).length)
+    (dest : c.child.reached p = a.place.below d)
+    (part : StorePut.descend (some v) d = some h)
+    (apart : ∀ u ∈ (RowEvent.accesses c.events).drop ((RowEvent.accesses pre).length + 1),
+      u.writes = true → u.place.overlaps (c.child.reached p) = false) :
+    c.t.get? (c.child.reached p) = some h ∧ CutOperands R src c.child c.f c.t row :=
+  c.useAfterWrite useAt before edit lt dest part apart
+
+end Probe.MemberReading
