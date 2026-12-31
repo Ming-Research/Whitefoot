@@ -305,7 +305,7 @@ theorem same_instance (base : RowParams) (entry : SourcePt) (info : CallInfo lay
   · intro bad
     rcases List.mem_cons.mp bad.listed with eq | rest
     · have nil_ : later = [] := congrArg (fun x => x.2.1) eq
-      cases nil_
+      exact List.cons_ne_nil _ _ nil_
     · have eq := List.mem_singleton.mp rest
       have pos : [0] = [1] := congrArg (fun x => x.1.pos) eq
       cases pos

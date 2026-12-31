@@ -110,7 +110,7 @@ theorem atArrival [Code C P] {c : C} {env : Env} {y : StrandId}
       ((∀ a ∈ RowEvent.accesses events, ∀ k, j ≤ k → k < p →
           StorePut.Agrees (ms k).store (ms (k+1)).store a.place) →
         ∃ u, RowPrefix st.reach (Code.rowAt c f.point f.act) (ms j).store (.outside why) u events) := by
-  obtain ⟨j, le, arrived, same⟩ := ready_since_arrival C P c env _ (actual run)
+  obtain ⟨j, le, arrived, same⟩ := ready_since_arrival C P c env _ (PrefixInduction.actual run)
     p (ms p) y f (historyAt ms p p (Nat.le_refl _)) ready
   refine ⟨j, le, arrived, ?_, ?_⟩
   · intro k lo hi

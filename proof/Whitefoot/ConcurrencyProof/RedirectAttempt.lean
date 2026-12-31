@@ -65,11 +65,11 @@ theorem redirectAdvance (step : RowAdvance a row s x added next u)
   cases step with
   | @read p _ _ _ _ ha hd hg =>
     subst x
-    exact ⟨_, _, .read (by rw [obs.target p rfl]; rfl) (obs.valid hd) ((obs.read (.inl (by decide))).trans hg)⟩
+    exact ⟨_, _, .read (by rw [obs.target p rfl]; rfl) (obs.valid hd) ((obs.read (.inl (by intro h; cases h))).trans hg)⟩
   | @consume p _ _ _ _ _ _ ha hd hg _ =>
     subst x
     obtain ⟨_, put⟩ := obs.put (h := none) rfl
-    exact ⟨_, _, .consume (by rw [obs.target p rfl]; rfl) (obs.valid hd) ((obs.read (.inl (by decide))).trans hg) put⟩
+    exact ⟨_, _, .consume (by rw [obs.target p rfl]; rfl) (obs.valid hd) ((obs.read (.inl (by intro h; cases h))).trans hg) put⟩
   | @write p v _ _ _ _ ha hd _ =>
     subst x
     obtain ⟨_, put⟩ := obs.put (h := some v) rfl

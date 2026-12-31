@@ -38,9 +38,11 @@ private theorem written (prm : RowParams) (src : Source) (pt : SourcePt) (act : 
   cases fn : src.fn? pt.fn with
   | none => exact .inl rfl
   | some f =>
+    dsimp only
     cases info : posInfo f pt.pos with
     | none => exact .inl rfl
     | some pi =>
+      dsimp only
       cases ch : atomicChoice prm src pt (atomicTargets pi.stmt).length with
       | error => exact .inl rfl
       | ok pair =>
@@ -84,7 +86,9 @@ theorem waiting {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
       RowPrefix { holding := hd.held o } row m.store (.outside why) m.store (reads.map guardEvent) := by
   obtain ⟨f, rest, frames, eq⟩ := waitingHeader_of_rows (c := c)
     c.code.givesHeaders reach (List.mem_of_find?_eq_some look) mode
-  have test : hd.test = (c.code.headerAt f.point f.act).test := congrArg Atomic.test eq
+  have test : hd.test = (c.code.headerAt f.point f.act).test := by
+    have same := congrArg Atomic.test eq
+    exact same
   rw [test] at path
   rcases header c.code f (seen.map (·.1)) with plain | ⟨row, site, which⟩
   · rw [plain] at path

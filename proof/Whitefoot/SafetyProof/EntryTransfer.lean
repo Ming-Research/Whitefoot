@@ -33,7 +33,7 @@ structure EntryTransfer (σ : StateSetting) (hist : Array Event → σ.History)
   given : ReturnArgs σ st info v params
   plain : ∀ p ∈ sig.params, referentBinding p.1 = none ∧ declaredInBody p.1 = false
   own : f.readAct = f.act
-  bound : Bound m store f.act args
+  bound : DescribeProof.EntryRows.Bound m store f.act args
   passed : ∀ e ∈ params, (e.name, e.held) ∈ args
   captures : ∀ e ∈ params, ∀ rty, σ.referent e.ty = some rty →
     ∃ q, captureTyped σ rty (sig.ranges.lookup e.name) store q e.held = true
