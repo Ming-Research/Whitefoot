@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.MemberHandles
-import Whitefoot.OwnProofs.FitEdit
-import Whitefoot.OwnProofs.TypedHandles
+module
+
+public import Whitefoot.ConcurrencyProof.MemberHandles
+public import Whitefoot.OwnProofs.FitEdit
+public import Whitefoot.OwnProofs.TypedHandles
 
 /-!
 # The typed handles of what a source gives
@@ -13,6 +15,9 @@ literal descriptor and its slots (`storage_good`), and with them what a source
 gives (`source_good`) and what an arm's binder takes (`arm_good`)
 [OWN-13, SET-1, WIN-1]. A literal holds none.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleTypes

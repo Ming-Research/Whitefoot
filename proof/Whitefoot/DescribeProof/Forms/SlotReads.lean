@@ -1,5 +1,7 @@
-import Whitefoot.CoverCheck
-import Whitefoot.DescribeProof.Forms.SetOrigin
+module
+
+public import Whitefoot.CoverCheck
+public import Whitefoot.DescribeProof.Forms.SetOrigin
 
 /-!
 # Reading a hidden slot (#2124)
@@ -9,6 +11,9 @@ an assignment at phase 1, the producing edge also gives the node a
 value of its type. A slot for part of a packed return only supplies
 that part, without a claim about the type of the whole.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

@@ -1,4 +1,9 @@
-import Whitefoot.RowActsStatements.Storage
+module
+
+public import Whitefoot.RowActsStatements.Storage
+
+@[expose] public section
+
 
 namespace Kernel
 

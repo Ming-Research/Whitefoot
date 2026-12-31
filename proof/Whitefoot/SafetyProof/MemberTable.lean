@@ -1,8 +1,13 @@
-import Whitefoot.SafetyProof.SourceValues
-import Whitefoot.SiteViewsFormed
-import Whitefoot.StateProof.JudgedViews
+module
+
+public import Whitefoot.SafetyProof.SourceValues
+public import Whitefoot.SiteViewsFormed
+public import Whitefoot.StateProof.JudgedViews
 
 /-! The member selected by a numbered launch and its independent judgment. -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberEntry
 open CallProof

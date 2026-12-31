@@ -1,8 +1,10 @@
-import Whitefoot.RowActsStatements
-import Whitefoot.StateProof.Beside
-import Whitefoot.StateProof.Selections
-import Whitefoot.StateProof.Extend.Acts
-import Whitefoot.StateProof.Bounds.Places
+module
+
+public import Whitefoot.RowActsStatements
+public import Whitefoot.StateProof.Beside
+public import Whitefoot.StateProof.Selections
+public import Whitefoot.StateProof.Extend.Acts
+public import Whitefoot.StateProof.Bounds.Places
 
 /-!
 # The read of a moved part (part L8, #2122)
@@ -11,6 +13,9 @@ The row of a move of a part takes the part out of its owner, where the acts
 read it. `read_taken` is that act: a read of an owned place of a root that is
 no formal is taken, whose value is what the arrival's store holds there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

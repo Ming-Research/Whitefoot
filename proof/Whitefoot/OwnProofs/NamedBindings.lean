@@ -1,11 +1,16 @@
-import Whitefoot.OwnProofs.NamedSelections
-import Whitefoot.OwnProofs.NamedPrefixes
+module
+
+public import Whitefoot.OwnProofs.NamedSelections
+public import Whitefoot.OwnProofs.NamedPrefixes
 
 /-! # The binding used by an ordered access
 
 A lookup uses the home of the requested name. Mapping the outer option
 preserves the distinction between absence and a failed last binding.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.MemberSelections
 

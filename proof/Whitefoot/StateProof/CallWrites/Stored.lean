@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.CallWrites.Roots
+module
+
+public import Whitefoot.StateProof.CallWrites.Roots
 
 /-!
 # A window a table row gives leaves a written root as the store has it
@@ -11,6 +13,9 @@ row gives at the store's operands (`rowExecuted`), and the two windows are
 alike where the state observes them (`windowAlike`), so the version still
 holds what the store holds (`holds_put`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

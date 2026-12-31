@@ -1,10 +1,15 @@
-import Whitefoot.FirstCaseProof.DivisionPart5
+module
+
+public import Whitefoot.FirstCaseProof.DivisionPart5
 
 /-! # Coverage checks for the guarded division
 
 The kernel checks the guarded variant's keys in parts (`FactsParts.lean`)
 joined here.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

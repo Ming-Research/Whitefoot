@@ -1,14 +1,19 @@
-import Whitefoot.ConcurrencyProof.CellLaws
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.JoinCopies
-import Whitefoot.ConcurrencyProof.OneCell
-import Whitefoot.SourceLaunches
+module
+
+public import Whitefoot.ConcurrencyProof.CellLaws
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.JoinCopies
+public import Whitefoot.ConcurrencyProof.OneCell
+public import Whitefoot.SourceLaunches
 
 /-! # Value domains at a source launch
 
 Recover the declaration from the row before choosing any replacement values.
 The current source reader emits one place per binding. Only the extraction
 from this reader uses that restriction. -/
+
+@[expose] public section
+
 
 namespace Kernel.SourceDomains
 

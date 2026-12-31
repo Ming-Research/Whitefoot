@@ -1,9 +1,12 @@
-import Whitefoot.DescribeProof.Expressions.AtomForms
-import Whitefoot.DescribeProof.Expressions.AtomShapes
-import Whitefoot.DescribeProof.Expressions.EdgeTypes
-import Whitefoot.DescribeProof.Expressions.Operands
-import Whitefoot.DescribeProof.Expressions.OperandTrees
-import Whitefoot.DescribeProof.Expressions.OperationRow
+module
+
+import all Init.Data.String.Defs
+public import Whitefoot.DescribeProof.Expressions.AtomForms
+public import Whitefoot.DescribeProof.Expressions.AtomShapes
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.Expressions.Operands
+public import Whitefoot.DescribeProof.Expressions.OperandTrees
+public import Whitefoot.DescribeProof.Expressions.OperationRow
 
 /-!
 # An expression that applies an operation (part L8, #2182)
@@ -17,6 +20,9 @@ computes, or is undefined where the row stops for a reason of an operation's:
 the operands' values are then outside the row's Domain [OP-17] (`row_ends`).
 `operation_taken` puts the two together.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

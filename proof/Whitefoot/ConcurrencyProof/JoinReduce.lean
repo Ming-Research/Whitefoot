@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.ConcurrencyProof.StorePut
+module
+
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.ConcurrencyProof.StorePut
 
 /-! # Reduction, removal of child activations and resumption (#1129)
 
@@ -9,6 +11,9 @@ The join takes its step from the available targets and returned copies.
 A chain from the in-order execution identifies the value left at a target
 but is not needed to produce the step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace JoinReduce
@@ -36,7 +41,7 @@ private theorem ownWrite {s : Store} {p : Place} (existsP : s.placeExists p = tr
 
 /-! ## One column of returned copies -/
 
-private def operand (h : Option Held) : Option Owned :=
+def operand (h : Option Held) : Option Owned :=
   match h with
   | some (.owned v) => some v
   | _ => none
@@ -127,7 +132,7 @@ private theorem idleChain {T : Owned → Prop} {f : Family} (law : f.Lawful T) :
     subst same
     exact idleChain law held more rest
 
-private def actsOf (ids : List StrandId) : List ActId := ids.map fun z => (z, 0)
+def actsOf (ids : List StrandId) : List ActId := ids.map fun z => (z, 0)
 
 private theorem operands (s : Store) (ids : List StrandId) (x : CellPart) :
     ((actsOf ids).filterMap fun a =>
@@ -139,6 +144,7 @@ private theorem operands (s : Store) (ids : List StrandId) (x : CellPart) :
   | cons z ids ih =>
     simp only [actsOf, returnedCopies, List.map_cons, List.filterMap_cons, operand] at ih ⊢
     rw [ih]
+    rfl
 
 private theorem marked (s : Store) (ids : List StrandId) (x : CellPart) :
     ((actsOf ids).any fun a => (s.get? (x.copy a)).isSome) =
@@ -148,16 +154,16 @@ private theorem marked (s : Store) (ids : List StrandId) (x : CellPart) :
 variable {P : Type} {m n u : Machine P} {st : Strand P} {ids : List StrandId}
   {T : CellDomain} {cl : CellPart}
 
-private structure Preserved (m n : Machine P) : Prop where
+structure Preserved (m n : Machine P) : Prop where
   strands : n.strands = m.strands
   ended : n.ended = m.ended
   members : n.members = m.members
   origins : n.origins = m.origins
   acts : n.store.acts = m.store.acts
 
-private theorem Preserved.refl (m : Machine P) : Preserved m m := ⟨rfl, rfl, rfl, rfl, rfl⟩
+theorem Preserved.refl (m : Machine P) : Preserved m m := ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-private theorem Preserved.trans (a : Preserved m n) (b : Preserved n u) : Preserved m u :=
+theorem Preserved.trans (a : Preserved m n) (b : Preserved n u) : Preserved m u :=
   ⟨b.strands.trans a.strands, b.ended.trans a.ended, b.members.trans a.members,
    b.origins.trans a.origins, b.acts.trans a.acts⟩
 
@@ -194,7 +200,7 @@ private theorem write (m : Machine P) (y : StrandId) (ks : List EvKind) (holding
   · rw [store]
     exact fun q away => PlaceFrame.put_observe put away
 
-private structure Available (T : CellDomain) (st : Strand P) (ids : List StrandId)
+structure Available (T : CellDomain) (st : Strand P) (ids : List StrandId)
     (s : Store) (cl : CellPart) : Prop where
   lawful : cl.family.Lawful (T cl)
   holds : cl.family.Holds (T cl) (s.get? (st.reached cl.cell))
@@ -203,7 +209,7 @@ private structure Available (T : CellDomain) (st : Strand P) (ids : List StrandI
   copies : ∀ h ∈ returnedCopies s ids cl, cl.family.Holds (T cl) h
   entries : cl.family.WritesTaken (s.takesAt (st.reached cl.cell)) (T cl)
 
-private def Endpoint (T : CellDomain) (st : Strand P) (ids : List StrandId)
+def Endpoint (T : CellDomain) (st : Strand P) (ids : List StrandId)
     (s t : Store) (cl : CellPart) : Prop :=
   ∀ last, cl.family.CopyChain (T cl) (returnedCopies s ids cl)
     (s.get? (st.reached cl.cell)) last → t.get? (st.reached cl.cell) = last
@@ -301,7 +307,7 @@ private theorem compose {s t u : Store} {p : Place} (a : PlaceAgrees s t p)
     (b : PlaceAgrees t u p) : PlaceAgrees s u p :=
   ⟨a.1.trans b.1, fun q h => (a.2 q h).trans (b.2 q h)⟩
 
-private theorem Available.move {s t : Store} (a : Available T st ids s cl)
+theorem Available.move {s t : Store} (a : Available T st ids s cl)
     (target : Agrees s t (st.reached cl.cell))
     (col : returnedCopies s ids cl = returnedCopies t ids cl) : Available T st ids t cl := by
   have takes : s.takesAt (st.reached cl.cell) = t.takesAt (st.reached cl.cell) := by
@@ -363,7 +369,7 @@ private theorem suffix (m : Machine P) (y : StrandId) (st : Strand P) (ids : Lis
 
 /-! ## Completion and removal of the child activations -/
 
-private def Complete (m : Machine P) (ids : List StrandId) : Prop :=
+def Complete (m : Machine P) (ids : List StrandId) : Prop :=
   ∀ z ∈ ids, ∃ child, m.strand? z = some child ∧ child.completed = true ∧ child.resultTo = none
 
 private theorem ready (done : Complete m ids) : waitingAtJoin m ids = none := by
@@ -393,7 +399,7 @@ private theorem dropActs (s : Store) (acts : List ActId) (a : ActId) :
     rw [List.foldl_cons, ih]
     simp [Store.dropActivation, and_assoc]
 
-private def keep (a : ActId) : Root → Bool
+def keep (a : ActId) : Root → Bool
   | .binding b _ => b != a
   | _ => true
 

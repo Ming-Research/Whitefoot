@@ -1,4 +1,6 @@
-import Whitefoot.RelReads
+module
+
+public import Whitefoot.RelReads
 
 /-!
 # The proofs of part L7
@@ -11,6 +13,9 @@ postcondition is owed only where its variant may be held. The two substitution
 statements and `FormalBindingRefines` are in `RelSubstitution.lean`.
 The read lemmas they use are in `RelReads.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

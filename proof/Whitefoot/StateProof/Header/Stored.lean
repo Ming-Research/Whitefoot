@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.Header.Listed
-import Whitefoot.StateProof.Header.Refill
-import Whitefoot.StateProof.Header.RowWindow
+module
+
+public import Whitefoot.StateProof.Header.Listed
+public import Whitefoot.StateProof.Header.Refill
+public import Whitefoot.StateProof.Header.RowWindow
 
 /-!
 # Closing a call's writes at a loop header (STATE-3, STATE-5)
@@ -9,6 +11,9 @@ A selected operand supplies its window from the version before the
 call. The row's result replaces the effects at that window. A target
 not selected leaves the old content, discharging just its condition.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

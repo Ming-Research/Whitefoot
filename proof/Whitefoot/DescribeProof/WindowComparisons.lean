@@ -1,11 +1,13 @@
-import Whitefoot.EntryReturnStatements
-import Whitefoot.SafetyProof.Ownership
-import Whitefoot.CallProof.Walks
-import Whitefoot.OwnProofs.Common
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.OwnProofs.RowComparison
-import Whitefoot.ViewsProof.Overlap
+module
+
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.SafetyProof.Ownership
+public import Whitefoot.CallProof.Walks
+public import Whitefoot.OwnProofs.Common
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.OwnProofs.RowComparison
+public import Whitefoot.ViewsProof.Overlap
 
 /-!
 # Window growth beside another parameter [EFF-5, WIN-2]
@@ -14,6 +16,9 @@ The ownership comparison cuts both paths before their slots. Its ground
 therefore excludes even a live index beside an append to the same window.
 This argument depends on the restriction on ownership entries (#2018).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

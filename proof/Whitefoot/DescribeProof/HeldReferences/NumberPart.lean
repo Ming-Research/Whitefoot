@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberBorrow
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberBorrow
 
 /-! # Classifying the selected part of a reference -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

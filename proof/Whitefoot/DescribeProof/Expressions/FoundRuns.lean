@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.DescribeProof.Expressions.FoundForms
-import Whitefoot.StateProof.Fits
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.DescribeProof.Expressions.FoundForms
+public import Whitefoot.StateProof.Fits
 
 /-!
 # Runs of elements formed at a place a walk has found (part L8, #2181)
@@ -18,6 +20,9 @@ to give (`selects`, `captured`). For storage the selector gives `TakesSlots`.
 For a part of another run, `selectionAt_run` gives the parent and the sublist
 of its elements. Their physical paths can differ from those of the version.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

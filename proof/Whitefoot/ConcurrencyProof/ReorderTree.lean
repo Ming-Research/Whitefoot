@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.LateSteps
-import Whitefoot.ConcurrencyProof.MemberHolders
-import Whitefoot.ConcurrencyProof.SerialBelow
-import Whitefoot.ConcurrencyProof.SerialOrder
+module
+
+public import Whitefoot.ConcurrencyProof.LateSteps
+public import Whitefoot.ConcurrencyProof.MemberHolders
+public import Whitefoot.ConcurrencyProof.SerialBelow
+public import Whitefoot.ConcurrencyProof.SerialOrder
 
 /-!
 # The members of taken sites as a tree of names (#1870)
@@ -16,6 +18,9 @@ starter takes no step while one of them has not completed (`starterWaits`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReorderTree

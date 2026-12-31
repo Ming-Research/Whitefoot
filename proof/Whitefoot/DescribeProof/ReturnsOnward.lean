@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.BodyDelivery
-import Whitefoot.DescribeProof.JoinDelivery
+module
+
+public import Whitefoot.DescribeProof.BodyDelivery
+public import Whitefoot.DescribeProof.JoinDelivery
 
 /-!
 # How ordinary calls and joined calls resume (part L8, #2187)
@@ -8,6 +10,9 @@ Use the callee's guarantees at the return. In the join case the arguments
 were evaluated earlier, so the proof also uses the description at each
 earlier machine and the entry of the child that was actually started.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

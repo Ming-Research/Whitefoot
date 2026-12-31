@@ -1,5 +1,7 @@
-import Whitefoot.OpProof.Common
-import Whitefoot.SyntaxProof.Rounding
+module
+
+public import Whitefoot.OpProof.Common
+public import Whitefoot.SyntaxProof.Rounding
 
 /-!
 # The proofs of part L5: the rounding of a float value and the float conversions' Domains
@@ -8,6 +10,9 @@ The finite candidates of OP-17 are read through `decode`. The binary
 exponent used to choose their spacing comes from the same `floorLog`
 that `roundBinary` uses for float literals.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Rounding
@@ -25,7 +30,7 @@ private theorem prec_twice (f : FloatFmt) :
 
 /-- The significand includes the implicit bit. Only at the least quantum
 can that bit be clear, including for either signed zero. -/
-private structure Fits (f : FloatFmt) (m : Nat) (q : Int) : Prop where
+structure Fits (f : FloatFmt) (m : Nat) (q : Int) : Prop where
   lower : f.qmin ≤ q
   upper : q ≤ f.emax - f.mbits
   bound : m < 2 ^ f.prec
@@ -49,7 +54,7 @@ private theorem finite_fields (f : FloatFmt) (b : Nat) (h : isNonFinite f b = fa
     · split at hd <;> contradiction
     · split at hd <;> simp only [FVal.fin.injEq] at hd <;> constructor <;> omega
 
-private def pack (f : FloatFmt) (s : Bool) (ex fr : Nat) : Nat :=
+def pack (f : FloatFmt) (s : Bool) (ex fr : Nat) : Nat :=
   zeroBits f s + ex * 2 ^ f.mbits + fr
 
 private theorem pack_fields (f : FloatFmt) (s : Bool) (ex fr : Nat)
@@ -114,7 +119,7 @@ private theorem encode_fields (s : Bool) {f : FloatFmt} {m : Nat} {q : Int} (h :
 /-! ### Distances with a common denominator -/
 
 /-- `z` is the integer coordinate of `v` in units of `1 / D`. -/
-private structure AtScale (D : Nat) (z : Int) (v : SignedRatio) : Prop where
+structure AtScale (D : Nat) (z : Int) (v : SignedRatio) : Prop where
   pos : 0 < v.den
   eqn : v.num * D = z * v.den
 
@@ -123,7 +128,7 @@ private theorem cancel_right (a b : Int) {k : Nat} (hk : 0 < k) :
   ⟨fun h => Int.le_of_mul_le_mul_right h (by omega),
    fun h => Int.mul_le_mul_of_nonneg_right h (by omega)⟩
 
-private theorem AtScale.le {D : Nat} {a b : Int} {v w : SignedRatio}
+theorem AtScale.le {D : Nat} {a b : Int} {v w : SignedRatio}
     (hv : AtScale D a v) (hw : AtScale D b w) (hD : 0 < D) :
     v.le w ↔ a ≤ b := by
   have hp := Nat.mul_pos hv.pos hw.pos
@@ -131,7 +136,7 @@ private theorem AtScale.le {D : Nat} {a b : Int} {v w : SignedRatio}
     hv.eqn, hw.eqn, Int.mul_assoc a, Int.mul_assoc b, Int.mul_comm (w.den : Int) (v.den : Int),
     ← Int.natCast_mul, cancel_right _ _ hp]
 
-private theorem AtScale.same {D : Nat} {a b : Int} {v w : SignedRatio}
+theorem AtScale.same {D : Nat} {a b : Int} {v w : SignedRatio}
     (hv : AtScale D a v) (hw : AtScale D b w) (hD : 0 < D) :
     v.same w ↔ a = b := by
   have both : v.same w ↔ v.le w ∧ w.le v := by
@@ -140,7 +145,7 @@ private theorem AtScale.same {D : Nat} {a b : Int} {v w : SignedRatio}
   rw [both, hv.le hw hD, hw.le hv hD]
   omega
 
-private theorem AtScale.dist {D : Nat} {a b : Int} {v w : SignedRatio}
+theorem AtScale.dist {D : Nat} {a b : Int} {v w : SignedRatio}
     (hv : AtScale D a v) (hw : AtScale D b w) :
     AtScale D (a - b).natAbs (v.dist w) := by
   refine ⟨Nat.mul_pos hv.pos hw.pos, ?_⟩
@@ -156,7 +161,7 @@ private theorem signed_mul (s : Bool) (n d : Nat) :
     signed s n * (d : Int) = signed s (n * d) := by
   cases s <;> simp [signed, Int.neg_mul]
 
-private def magnitude (n d : Nat) (e : Int) : Ratio :=
+def magnitude (n d : Nat) (e : Int) : Ratio :=
   if 0 ≤ e then ⟨n * 2 ^ e.toNat, d⟩ else ⟨n, d * 2 ^ (-e).toNat⟩
 
 private theorem magnitude_pos {n d : Nat} (hn : 0 < n) (hd : 0 < d) (e : Int) :
@@ -169,9 +174,9 @@ private theorem magnitude_pos {n d : Nat} (hn : 0 < n) (hd : 0 < d) (e : Int) :
 /-- Take the least spacing as unit, then clear the input denominator `d`.
 The input's coordinate is its numerator times `base`, and every finite
 significand at exponent `q` measures in multiples of `spacing f d q`. -/
-private def base (f : FloatFmt) : Nat := 2 ^ (-f.qmin).toNat
+def base (f : FloatFmt) : Nat := 2 ^ (-f.qmin).toNat
 
-private def spacing (f : FloatFmt) (d : Nat) (q : Int) : Nat :=
+def spacing (f : FloatFmt) (d : Nat) (q : Int) : Nat :=
   2 ^ (q - f.qmin).toNat * d
 
 private theorem input_scale (f : FloatFmt) (s : Bool) (n d : Nat) (e : Int)
@@ -202,7 +207,7 @@ private theorem dyadic_scale (s : Bool) (d m : Nat) {f : FloatFmt} {q : Int} (hq
     congr 1
     rb_ac
 
-private def lastExp (f : FloatFmt) : Int := f.emax - f.mbits
+def lastExp (f : FloatFmt) : Int := f.emax - f.mbits
 
 private theorem exp_range (f : FloatFmt) : f.qmin ≤ lastExp f := by cases f <;> decide
 
@@ -219,7 +224,7 @@ private theorem spacing_mono (d : Nat) {f : FloatFmt} {q t : Int} (h : q ≤ t) 
 
 /-- The magnitude of the extra candidate, in the same units. It is the
 carry out of the last binade. -/
-private def limit (f : FloatFmt) (d : Nat) : Nat := 2 ^ f.prec * spacing f d (lastExp f)
+def limit (f : FloatFmt) (d : Nat) : Nat := 2 ^ f.prec * spacing f d (lastExp f)
 
 private theorem big_scale (f : FloatFmt) (s : Bool) (d : Nat) :
     AtScale (d * base f) (signed s (limit f d)) ((Candidate.big s).value f) := by
@@ -231,7 +236,7 @@ private theorem big_scale (f : FloatFmt) (s : Bool) (d : Nat) :
   rw [spacing_shift d hr f.prec ht, Nat.one_mul] at h
   exact h
 
-private def OnGrid (f : FloatFmt) (d k : Nat) : Prop :=
+def OnGrid (f : FloatFmt) (d k : Nat) : Prop :=
   ∃ m q, f.qmin ≤ q ∧ q ≤ lastExp f ∧ m ≤ 2 ^ f.prec ∧ k = m * spacing f d q
 
 private theorem candidate_scale {f : FloatFmt} {c : Candidate} (hc : c.Valid f) (d : Nat) :
@@ -255,7 +260,7 @@ private theorem grid_limit {f : FloatFmt} {d k : Nat} (h : OnGrid f d k) :
 
 /-- The candidate at coordinate `k` produces `b`. A tie satisfying `p`
 certifies that the encoding is even. -/
-private def Chosen (f : FloatFmt) (s : Bool) (d k b : Nat) (p : Prop) : Prop :=
+def Chosen (f : FloatFmt) (s : Bool) (d k b : Nat) (p : Prop) : Prop :=
   ∃ c : Candidate, c.Valid f ∧ c.result f s = b ∧
     AtScale (d * base f) (signed s k) (c.value f) ∧ (p → c.even = true)
 
@@ -278,7 +283,7 @@ private theorem choose_big (f : FloatFmt) (s : Bool) (d : Nat) (p : Prop) :
     Chosen f s d (limit f d) (infBits f s) p :=
   ⟨.big s, trivial, rfl, big_scale f s d, fun _ => rfl⟩
 
-private def finish (f : FloatFmt) (s : Bool) (m : Nat) (q : Int) : Nat :=
+def finish (f : FloatFmt) (s : Bool) (m : Nat) (q : Int) : Nat :=
   match roundFinish f s m q with
   | some b => finBits f b
   | none => infBits f s
@@ -351,12 +356,12 @@ private theorem scale_eq (x : Ratio) {f : FloatFmt} {q : Int} (hq : f.qmin ≤ q
     _ = x.num * x.den * (2 ^ u * 2 ^ (q - f.qmin).toNat) := by rb_ac
     _ = _ := by rw [hp]; rb_ac
 
-private def mantissa (f : FloatFmt) (x : Ratio) : Nat :=
+def mantissa (f : FloatFmt) (x : Ratio) : Nat :=
   nearestEven (scaleNum x (roundExp f x)) (scaleDen x (roundExp f x))
 
 /-- At and below the first normal binade the spacing stays fixed.
 Above it the leading bit of the lower neighbor is set. -/
-private structure Cell (f : FloatFmt) (d a : Nat) (q : Int) (m : Nat) : Prop where
+structure Cell (f : FloatFmt) (d a : Nat) (q : Int) (m : Nat) : Prop where
   least : f.qmin ≤ q
   pos : 0 < spacing f d q
   near : NearOk m a (spacing f d q)
@@ -415,7 +420,7 @@ private theorem neighbors {a m u : Nat} (hu : 0 < u) (h : NearOk m a u) :
     omega
   omega
 
-private theorem Cell.bounds {f : FloatFmt} {d a m : Nat} {q : Int} (h : Cell f d a q m) :
+theorem Cell.bounds {f : FloatFmt} {d a m : Nat} {q : Int} (h : Cell f d a q m) :
     m ≤ 2 ^ f.prec ∧ (q = f.qmin ∨ 2 ^ f.mbits ≤ m) := by
   have hpair := neighbors h.pos h.near
   have ht := rb_lt_of_mul_lt (Nat.lt_of_le_of_lt (bracket a h.pos).1 h.upper)
@@ -433,7 +438,7 @@ private theorem finer {f : FloatFmt} (d : Nat) {t q : Int} (ht : f.qmin ≤ t) (
   rw [FloatFmt.prec, Nat.pow_add, Nat.mul_assoc]
   exact Nat.mul_le_mul_left _ hs
 
-private theorem Cell.over {f : FloatFmt} {d a m : Nat} {q : Int} (h : Cell f d a q m)
+theorem Cell.over {f : FloatFmt} {d a m : Nat} {q : Int} (h : Cell f d a q m)
     (ht : lastExp f < q) : limit f d ≤ a := by
   have hmin := exp_range f
   exact Nat.le_trans (finer d hmin ht) (h.lower (by omega))
@@ -457,11 +462,11 @@ private theorem grid_gap {f : FloatFmt} {d a m k : Nat} {q : Int}
 
 /-! ### Comparing the two neighbors with every candidate -/
 
-private def Best (a y z : Int) (p : Prop) : Prop :=
+def Best (a y z : Int) (p : Prop) : Prop :=
   (a - y).natAbs ≤ (a - z).natAbs ∧
     ((a - z).natAbs = (a - y).natAbs → z ≠ y → p)
 
-private theorem Best.reflect {a y z : Int} {p : Prop} (h : Best a y z p) :
+theorem Best.reflect {a y z : Int} {p : Prop} (h : Best a y z p) :
     Best (-a) (-y) (-z) p := by
   rw [Best, show -a - -y = -(a - y) by omega, show -a - -z = -(a - z) by omega,
     Int.natAbs_neg, Int.natAbs_neg]
@@ -551,7 +556,7 @@ open RoundingProof
 /-- When the input itself lies on the grid, its distance to the selected
 neighbor must be zero. Below the overflow candidate the neighbor then
 encodes directly, with no carry. -/
-private theorem Cell.decode_exact {f : FloatFmt} {d a m : Nat} {q : Int} (h : Cell f d a q m)
+theorem Cell.decode_exact {f : FloatFmt} {d a m : Nat} {q : Int} (h : Cell f d a q m)
     (s : Bool) (ha : 0 < a) (hg : OnGrid f d a) (hlt : a < limit f d) :
     decode f (finish f s m q) = .fin s m q ∧ a = m * spacing f d q := by
   have gap := grid_gap h hg

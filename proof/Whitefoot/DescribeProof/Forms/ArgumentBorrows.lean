@@ -1,10 +1,12 @@
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.Expressions.HolderReads
-import Whitefoot.OperandsFollow
-import Whitefoot.OwnProofs.EventBorrows
-import Whitefoot.RowActsStatements.ArgumentBorrows
-import Whitefoot.RowActsStatements.HostArgumentBorrows
+module
+
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.Expressions.HolderReads
+public import Whitefoot.OperandsFollow
+public import Whitefoot.OwnProofs.EventBorrows
+public import Whitefoot.RowActsStatements.ArgumentBorrows
+public import Whitefoot.RowActsStatements.HostArgumentBorrows
 
 /-!
 # The places a row's direct borrows name exist under a held value (#2231)
@@ -19,6 +21,9 @@ complete, so one proof serves `ArgumentBorrowsPresent` and
 is one the node forms there, so its place is in the store of the write too
 (`EventCut.held_present`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

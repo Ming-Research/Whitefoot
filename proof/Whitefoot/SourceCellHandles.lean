@@ -1,8 +1,13 @@
-import Whitefoot.SourceLaunches
-import Whitefoot.OpProof.AccumulateOperands
-import Whitefoot.ConcurrencyProof.HandleDelivery
+module
+
+public import Whitefoot.SourceLaunches
+public import Whitefoot.OpProof.AccumulateOperands
+public import Whitefoot.ConcurrencyProof.HandleDelivery
 
 /-! # Handle origins in reductions read from a source [PAR-4] -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -50,24 +55,39 @@ private theorem constant {prm : RowParams} {src : Source} {e : Tree} {v : Owned}
   repeat' split at h
   all_goals first | exact literal h | (cases h <;> rfl)
 
-theorem mark {c : MemberCtx} {r : String} {v : Owned} (mem : v ∈ c.marksOf r) : v.handles = [] := by
-  obtain ⟨p, _, h⟩ := List.mem_filterMap.mp mem
+/-- Keep the statement, scope and declaration that supplied the constant.
+The expression still needs a typing judgment at this point. -/
+theorem markSource {c : MemberCtx} {r : String} {v : Owned} (mem : v ∈ c.marksOf r) :
+    ∃ p ∈ c.member.positions c.f, ∃ n x e ty, c.stmt? p = some n ∧ wholeSet? n = some (x, e) ∧
+      (scopeAt c.f p).lookup x = some r ∧ (c.tys.lookup r).bind cellTy? = some ty ∧
+      constant? c.prm c.src e = some v := by
+  obtain ⟨p, pos, h⟩ := List.mem_filterMap.mp mem
   obtain ⟨⟨x, w⟩, atMark, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨n, _, found⟩ := Option.bind_eq_some_iff.mp atMark
+  obtain ⟨n, stmt, found⟩ := Option.bind_eq_some_iff.mp atMark
   unfold MemberCtx.markAt at found
-  obtain ⟨⟨_, e⟩, _, found⟩ := Option.bind_eq_some_iff.mp found
-  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
-  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨⟨name, e⟩, set_, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨_, binding, found⟩ := Option.bind_eq_some_iff.mp found
+  obtain ⟨ty, decl, found⟩ := Option.bind_eq_some_iff.mp found
   obtain ⟨_, value, eq⟩ := Option.map_eq_some_iff.mp found
   cases eq
   dsimp only at h
   split at h
-  · cases h
-    exact constant value
+  · rename_i same
+    cases h
+    cases eq_of_beq same
+    exact ⟨p, pos, n, name, e, ty, stmt, set_, binding, decl, value⟩
   · cases h
 
-private theorem chosen {prm : RowParams} {src : Source} {serves : Serves} {ms : List MemberCtx}
-    {r : String} {v : Owned} (h : cellHow prm src serves ms r = some (.mark v)) : v.handles = [] := by
+theorem mark {c : MemberCtx} {r : String} {v : Owned} (mem : v ∈ c.marksOf r) : v.handles = [] := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, value⟩ := markSource mem
+  exact constant value
+
+/-- Selection requires at least one assignment and compares every other
+assignment to it. Retain membership in the original member list. -/
+theorem chosenMarks {prm : RowParams} {src : Source} {serves : Serves} {ms : List MemberCtx}
+    {r : String} {v : Owned} (h : cellHow prm src serves ms r = some (.mark v)) :
+    (∃ c ∈ ms, v ∈ (c.withCells [r]).marksOf r) ∧
+    ∀ c ∈ ms, ∀ u ∈ (c.withCells [r]).marksOf r, u = v := by
   unfold cellHow at h
   dsimp only at h
   split at h
@@ -77,13 +97,37 @@ private theorem chosen {prm : RowParams} {src : Source} {serves : Serves} {ms : 
   · split at h
     · rename_i w vs eq
       split at h
-      · cases h
+      · rename_i accepted
+        cases h
         have mem : v ∈ (ms.map (·.withCells [r])).flatMap (·.marksOf r) := by rw [eq]; simp
-        obtain ⟨_, _, held⟩ := List.mem_flatMap.mp mem
-        exact mark held
+        obtain ⟨_, here, held⟩ := List.mem_flatMap.mp mem
+        obtain ⟨c, hc, rfl⟩ := List.mem_map.mp here
+        refine ⟨⟨c, hc, held⟩, ?_⟩
+        intro d hd u hu
+        have all : u ∈ (ms.map (·.withCells [r])).flatMap (·.marksOf r) :=
+          List.mem_flatMap.mpr ⟨_, List.mem_map.mpr ⟨d, hd, rfl⟩, hu⟩
+        rw [eq] at all
+        rcases List.mem_cons.mp all with same | later
+        · exact same
+        exact eq_of_beq (List.all_eq_true.mp (Bool.and_eq_true_iff.mp accepted).2 u later)
       · cases h
     · cases h
   · cases h
+
+theorem choice {prm : RowParams} {src : Source} {s : SourceSite} {x : SiteCell}
+    (mem : x ∈ s.cells prm src) :
+    ∃ f, src.fn? s.fn = some f ∧
+      cellHow prm src s.serves (s.solo.map fun m => MemberCtx.of prm src f s.outer m) x.root = some x.how := by
+  unfold SourceSite.cells at mem
+  split at mem
+  · rename_i f found
+    unfold cellsOf at mem
+    dsimp only at mem
+    obtain ⟨_, _, h⟩ := List.mem_filterMap.mp mem
+    obtain ⟨_, atCell, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact ⟨f, found, atCell⟩
+  · cases mem
 
 theorem cell {prm : RowParams} {src : Source} {s : SourceSite} {x : SiteCell}
     (mem : x ∈ s.cells prm src) : x.family.MakesNoHandle := by
@@ -96,15 +140,12 @@ theorem cell {prm : RowParams} {src : Source} {s : SourceSite} {x : SiteCell}
     rw [how] at family
     have eq : Family.mark v = x.family := Option.some.inj family
     rw [← eq]
-    unfold SourceSite.cells at mem
-    split at mem
-    · unfold cellsOf at mem
-      dsimp only at mem
-      obtain ⟨_, _, h⟩ := List.mem_filterMap.mp mem
-      obtain ⟨_, atCell, h⟩ := Option.bind_eq_some_iff.mp h
-      obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact chosen (atCell.trans (congrArg some how))
-    · cases mem
+    obtain ⟨_, _, atCell⟩ := choice mem
+    obtain ⟨_, _, held⟩ := (chosenMarks (atCell.trans (congrArg some how))).1
+    exact mark held
+
+#print axioms markSource
+#print axioms chosenMarks
 
 end SourceCellHandles
 

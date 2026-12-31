@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.ReadMap.Norm
+module
+
+public import Whitefoot.StateProof.ReadMap.Norm
 
 /-!
 # A term and its rewrite over values
@@ -14,6 +16,9 @@ rest of the use's observation, so the reads so far are alike along the steps tha
 (`Alike`), or are a range's referent and its private vector, which only a subscript follows
 (`Slot`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReadMapProof

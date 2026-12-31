@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.CallReturn
-import Whitefoot.OwnProofs.Suspended
+module
+
+public import Whitefoot.OwnProofs.CallReturn
+public import Whitefoot.OwnProofs.Suspended
 
 /-!
 # Writing a value where a stack of frames expects one (#1674, #1797, #1876)
@@ -19,6 +21,9 @@ these facts of another (`Write.site`) and what the frame's agreement rests on
 `Write.frame` is the agreement of one frame after the write, and `below_write`
 that of the frames that wait below it in a stack.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace UpdateReturn
