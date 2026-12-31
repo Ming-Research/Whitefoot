@@ -157,6 +157,22 @@ sub read_sources {
         preprocess => sub { grep { $_ ne '.lake' && $_ ne '.' && $_ ne '..' } @_ },
         no_chdir => 0,
     }, 'proof');
+    # Count the same input changes that the lakefile traces. Lake still
+    # decides what to rebuild. This record determines the time estimate.
+    return unless -f 'proof/fixture-inputs';
+    open my $inputs, '<', 'proof/fixture-inputs' or die "read fixture-inputs: $!\n";
+    while (<$inputs>) {
+        my ($path, @readers) = split;
+        $path =~ s/^\?//;
+        next unless -f $path;
+        open my $file, '<:raw', $path or die "read $path: $!\n";
+        my $digest = Digest::SHA->new(1)->addfile($file)->hexdigest;
+        for my $reader (@readers) {
+            my $source = "Fixtures/$reader.lean";
+            next unless exists $sha{$source};
+            $sha{$source} = Digest::SHA::sha1_hex("$sha{$source}\0$path\0$digest");
+        }
+    }
 }
 
 # When Lake last began a module (its setup file) and finished it (its trace).
