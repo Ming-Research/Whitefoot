@@ -28,7 +28,8 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
 running frame, up to the node `(i, j)` where its row asks. The operand reads
 are those of the frame's own row. No answer is part of it. -/
 structure FrameWalk (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart) (received : start.Formed)
-    {atNode : Nat → Nat → Option (State (R.setting src))} (sites : ArrivalValues.ReaderSites R src w.nodeOf.node atNode heads)
+    {atNode : Nat → Nat → Option (State (R.setting src))}
+    (sites : ArrivalValues.ReaderSites R src w.nodeOf.node atNode heads)
     (ms : Nat → Machine SourcePt) (ss : Nat → StepSource) (n : Nat) (vs : Nat → ActId → Valuation)
     (s : StrandId) (f : Frame SourcePt) (i j : Nat) (point : w.nodeOf.node f.point = some (i, j)) where
   first : Nat

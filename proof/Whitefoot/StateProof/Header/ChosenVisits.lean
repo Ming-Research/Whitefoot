@@ -327,8 +327,26 @@ theorem Carried.inputs (c : Carried (heads fn) S u val hs tracks Known saved) (p
       · cases lookup
     · cases lookup
 
+/-- The universal agreement, from the visits' reads at each aligned arrival. The
+valuation there is chosen before any question of the arrival. -/
+theorem headersAgree_of_visits {C P : Type} [Code C P] [BEq P] [PointReading P] {reading : ArrivalReading σ P}
+    {code : C} {env : Env} {nodeOf : P → Option (Nat × Nat)} {stAt : Nat → Nat → Option (State σ)}
+    {values : Machine P → Frame P → Valuation}
+    (arrivals : AtRunningArrivals reading code env nodeOf stAt fun m f fn j st a => a.store = m.store ∧
+      ∃ (hs : List (Holder T)) (tracks : Holder T → Loc T → Prop) (known : Sym → Prop)
+        (kept : Nat → String → Option Held) (u : SValuation),
+        Carried (heads fn) st u (values m f) hs tracks known kept ∧ ArrivalValues.AtPoint st a u ∧
+        (∀ b, prog[fn]? = some b → ArrivalValues.Formation b j st a f.readAct (values m f)) ∧
+        Asked tc prog heads pr fn j st a u f.readAct (values m f) known kept) :
+    HeadersAgree reading code env nodeOf stAt heads prog pr tc values := by
+  refine ArrivalValues.headersAgree_of_inputs fun m strand s f running prior run fn j st a aligned => ?_
+  obtain ⟨store, _, _, _, _, u, carried, point, formed, asked⟩ :=
+    arrivals m strand s f running prior run fn j st a aligned
+  exact ⟨u, point.cover, point.wf, store, carried.inputs point formed asked⟩
+
 end Asked
 
+#print axioms headersAgree_of_visits
 #print axioms visits_hold
 #print axioms Carried.inputs
 
