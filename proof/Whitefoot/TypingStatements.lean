@@ -354,16 +354,16 @@ structure SourceTyped {T K : Type} [DecidableEq T] (x : SourceTypes T) (code : S
   tables : RowTypeTables x tc code.base.params code.base.source
   rows : ∀ (pt : SourcePt) (act : ActId) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T),
     nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
-    (codeWalk x tc code pt act).sound (nodeTape sourceWidths c (x.runs fn) a node) = true
+    (codeWalk x tc code pt act).sound (nodeTape sourceWidths.reads c (x.runs fn) a node) = true
   guards : ∀ (pt : SourcePt) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T),
     nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) → node.beginsAtomic = true →
-    (headerWalk x tc code pt).sound (guardTape sourceWidths c (x.runs fn) a node) = true
+    (headerWalk x tc code pt).sound (guardTape sourceWidths.reads c (x.runs fn) a node) = true
   operands : ∀ (pt : SourcePt) (fn j : Nat) (c : Ctx T) (a : AState T) (node : Node T)
     (name : String) (i : Nat) (f : Fn T K) (b : BodyView T) (t : T),
     nodeOf pt = some (fn, j) → nodeAt? tc bodies pr fn j = some (c, a, node) →
     site pt = some (name, i) → fns.fn? name = some f → f.body = some b → i ≠ b.normalExit → i ≠ b.returnSink →
     operandType (b.node i) = some t →
-    match Walk.run (operandWalk x tc code pt) (nodeTape sourceWidths c (x.runs fn) a node) with
+    match Walk.run (operandWalk x tc code pt) (nodeTape sourceWidths.reads c (x.runs fn) a node) with
     | .ok (κ, _) => κ = .value t
     | .error e => e = .stops
 
@@ -486,11 +486,11 @@ def FlatReadsTyped {T C P : Type} [DecidableEq T] [Code C P] (c : C) (env : Env)
     x.frames = f :: fs →
     (x.mode = .run → ∃ fn j cx a node, nodeOf f.point = some (fn, j) ∧
       nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
-      RowAnswers tc x.reach (Code.rowAt c f.point f.act) (nodeTape (keyWidths (val m f)).key cx (runs fn) a node) m.store) ∧
+      RowAnswers tc x.reach (Code.rowAt c f.point f.act) (nodeTape (keyWidths (val m f)) cx (runs fn) a node) m.store) ∧
     ∀ o h seen next, x.mode = .atomic o h seen next → h.words.length ≤ seen.length →
       (h.held o).any (fun i => m.strands.any fun y => y.id != x.id && y.holding.contains i) = false →
       ∃ fn j cx a node, nodeOf f.point = some (fn, j) ∧ nodeAt? tc bodies pr fn j = some (cx, a, node) ∧
-        node.beginsAtomic = true ∧ TestAnswers tc (h.held o) (h.test (seen.map (·.1))) (guardTape (keyWidths (val m f)).key cx (runs fn) a node) m.store
+        node.beginsAtomic = true ∧ TestAnswers tc (h.held o) (h.test (seen.map (·.1))) (guardTape (keyWidths (val m f)) cx (runs fn) a node) m.store
 
 
 /-- Chapter 7's source captures per function, and their resolution at a

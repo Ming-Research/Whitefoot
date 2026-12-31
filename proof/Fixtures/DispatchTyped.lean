@@ -148,7 +148,7 @@ def handed (kw : KeyWidths) (pt : SourcePt) : Option (Kind FTy) :=
     match nodeAt? cells bodies noFacts fn j with
     | none => none
     | some (c, a, node) =>
-      match Walk.run (operandWalk types cells siteCode pt) (nodeTape kw c (types.runs fn) a node) with
+      match Walk.run (operandWalk types cells siteCode pt) (nodeTape kw.reads c (types.runs fn) a node) with
       | .ok (κ, _) => some κ
       | .error _ => none
 
@@ -176,7 +176,7 @@ def Operand (pt : SourcePt) : Prop :=
     (f : Fn FTy Clause) (b : BodyView FTy) (t : FTy),
     nodeOf pt = some (fn, j) → nodeAt? cells bodies noFacts fn j = some (c, a, node) →
     real.site pt = some (name, i) → prog.fn? name = some f → f.body = some b → i ≠ b.normalExit → i ≠ b.returnSink →
-    operandType (b.node i) = some t → Ends pt t (nodeTape kw c (types.runs fn) a node)
+    operandType (b.node i) = some t → Ends pt t (nodeTape kw.reads c (types.runs fn) a node)
 
 /-- The clause holds where the walk ends in the type of the node, and so with a
 value and not with another part's text. -/
@@ -199,7 +199,7 @@ theorem operand_of {pt : SourcePt} {t : FTy} (ends : ∀ kw, handed kw pt = some
   rw [is] at view
   cases view
   unfold Ends
-  cases run : Walk.run (operandWalk types cells siteCode pt) (nodeTape kw c (types.runs fn) a node) with
+  cases run : Walk.run (operandWalk types cells siteCode pt) (nodeTape kw.reads c (types.runs fn) a node) with
   | error e =>
     rw [run] at ends
     cases ends

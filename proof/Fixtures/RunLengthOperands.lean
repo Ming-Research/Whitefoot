@@ -45,9 +45,10 @@ def pages : Owned := rebox (.arrayParts 2 (Parts.ofList [some (u64V 8), some (u6
 
 /-- What a run of `main` gives: where a step differs from its node by the
 checks of `rowDifferences`, whether every step realizes its node after
-`change` altered what the step did, and the number returned. -/
+`change` altered what the step did and `stores` the stores that the statement
+after the first left behind each access, and the number returned. -/
 def compare (src : SourceProgram) (held : Owned) (n : Nat)
-    (change : RowResult SourcePt → RowResult SourcePt := id) : List String × Bool × Option Int := Id.run do
+    (change : RowResult SourcePt → RowResult SourcePt := id) (stores : Store → Store := id) : List String × Bool × Option Int := Id.run do
   let some inp := inputsOf src | return (["no inputs"], false, none)
   let r ← match ReadBodies.readBodies inp with
     | .ok r => r
@@ -73,8 +74,9 @@ def compare (src : SourceProgram) (held : Owned) (n : Nat)
       bad := bad ++ (OwnFixture.rowDifferences nodes code m st).map fun (p, why) => s!"{p}: {why}"
       let some (fn, j) := r.bodyNode f.point | return (["no node"], false, none)
       let res := change (execRow st.reach (Code.rowAt code f.point f.act) m.store [])
+      let before := fun k => (rowStoreBefore code m st f k).map (if f.point.pos == [1] then stores else id)
       same := same && stepRealizes inp.tc (value f) r.prog nodes.nodeOf nodes.answers fn j m.store f.act
-        (rowStoreBefore code m st f) (f :: rest) res
+        before (f :: rest) res
   let result := match ms.getLast?.bind (·.ended) with
     | some [.owned (.int _ _ v)] => some v
     | _ => none
@@ -114,10 +116,11 @@ def accessing (change : List RowEvent → List RowEvent) : RowResult SourcePt �
   | .ok s evs c => .ok s (change evs) c
   | r => r
 
-/-- A step that returns one more than it does. -/
-def oneMore : RowResult SourcePt → RowResult SourcePt
-  | .ok s evs (.ret [.int w g n]) => .ok s evs (.ret [.int w g (n + 1)])
-  | r => r
+/-- A store in which `n` holds one more. -/
+def oneMore (st : Store) : Store :=
+  { st with roots := st.roots.map fun (r, h) => match r, h with
+      | .binding _ "n", .owned (.int w g n) => (r, .owned (.int w g (n + 1)))
+      | _, _ => (r, h) }
 
 /-- Whether the only `return` of a length realizes its node after `change`. -/
 def returned (kind len : String) (held : Owned) (i : Nat) (change : RowResult SourcePt → RowResult SourcePt) : Bool :=
@@ -128,10 +131,11 @@ def readUnder (steps : List Nat) : RowEvent → Bool
   | .access a _ => a.kind == .read && a.place.path.drop (a.place.path.length - steps.length) == steps
   | _ => false
 
--- One more than the count is refused of each length.
+-- One more than the count is refused of the binding that keeps each length.
 #guard lengths.all fun (kind, len, held, i, _) =>
-  returned kind len held i id && !returned kind len held i oneMore
--- So is a read made twice, which the length's own path would add.
+  let bound := over kind "" ("let n = " ++ len ++ ";\n  return n;")
+  (compare bound held i).2.1 && !(compare bound held i id oneMore).2.1
+-- A read made twice is refused, which the length's own path would add.
 #guard lengths.all fun (kind, len, held, i, _) =>
   !returned kind len held i (accessing fun evs => match evs.getLast? with
     | some e => evs ++ [e]
@@ -213,15 +217,15 @@ def bounded (kind known len : String) : SourceProgram := bundle
 
 /-- A function over `kind` storage whose row is `row` and which returns `len`. -/
 def declaring (kind row known len : String) : SourceProgram := bundle
-  ("fn size(s: &" ++ kind ++ "<u64>, i: u64) -> result: u64 " ++ row ++ " contract {\n  requires " ++ known ++
+  ("fn size(s: &" ++ kind ++ "<u64>, i: u64, j: u64) -> result: u64 " ++ row ++ " contract {\n  requires " ++ known ++
     ";\n} {\n  return " ++ len ++ ";\n}\n\nfn main() -> result: unit pure {\n  return unit;\n}\n")
 
 /-- The four lengths, with the row that states exactly what each reads. -/
 def declared : List (String × String × String × String) := [
   ("Segments", "i < s^.len", "s^[i].len", "reads(s[i].len)"),
   ("Paged", "i < s^.pages.len", "s^.pages[i].len", "reads(s.len), reads(s.pages[i].len)"),
-  ("Paged", "i <= s^.len", "s^[0_u64..i].len", "reads(s.len)"),
-  ("Paged", "0_u64 <= i", "s^.pages.len", "reads(s.pages.len)")]
+  ("Paged", "i <= j;\n  requires j <= s^.len", "s^[i..j].len", "reads(s[i..j].len)"),
+  ("Paged", "i <= j", "s^.pages.len", "reads(s.pages.len)")]
 
 #eval expectNone "rows" <| declared.flatMap fun (kind, known, len, exact) =>
   [("pure", some ["EFF-2"]), (exact, some []), ("reads(s)", some [])].filterMap fun (row, want) =>

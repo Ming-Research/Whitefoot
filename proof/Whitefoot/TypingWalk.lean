@@ -125,13 +125,13 @@ effect list, it counts no extra read for a run's length. -/
 def sourceWidths : KeyWidths := fun _ => 1
 
 /-- What the reads and consumptions of a node's row give, in order. -/
-def nodeTape (kw : KeyWidths) (c : Ctx T) (runs : String → Option Bool) (st0 : AState T) (node : Node T) : Tape T :=
-  tapeOf c runs (nodeAccesses (KeyWidths.reads kw) c st0 node.evs)
+def nodeTape (kw : ReadWidths) (c : Ctx T) (runs : String → Option Bool) (st0 : AState T) (node : Node T) : Tape T :=
+  tapeOf c runs (nodeAccesses kw c st0 node.evs)
 
 /-- What the reads of the guard of a node's atomic statement give, in
 order. -/
-def guardTape (kw : KeyWidths) (c : Ctx T) (runs : String → Option Bool) (st0 : AState T) (node : Node T) : Tape T :=
-  tapeOf c runs (guardReads (KeyWidths.reads kw) c st0 node)
+def guardTape (kw : ReadWidths) (c : Ctx T) (runs : String → Option Bool) (st0 : AState T) (node : Node T) : Tape T :=
+  tapeOf c runs (guardReads kw c st0 node)
 
 /-! ## What the walk reads of typing -/
 
