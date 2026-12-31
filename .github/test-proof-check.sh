@@ -1555,7 +1555,7 @@ GITHUB_OUTPUT=$many/output perl "$sources" keep logs Linux-cfg fast none '' > ke
 many_key=$(sed -n '/^key<</{n;p;}' output)
 [[ $count = 60 && $many_key =~ -partial-60$ ]] || start_case fail "a build with 60 unfinished roots was kept as $many_key"
 
-# What a kept fast build supersedes (.github/proof-sources.pl supersede).
+# What a kept fast build supersedes (.github/proof-sources.pl sweep).
 #
 #   root (main) -- a1 -- a2 ------ a3 (merges b1) -- trial (merges; no trailer)
 #             \                  /
@@ -1564,7 +1564,7 @@ many_key=$(sed -n '/^key<</{n;p;}' output)
 #                \-- e1 (no change to proof/) -- e2
 #
 # Work W1 made a1 to a3, W2 b1, W3 c1, W4 d1 and d2 and W5 e1 and e2.
-over=$work/supersede
+over=$work/sweep
 mkdir -p "$over/proof"
 cd "$over"
 git -c init.defaultBranch=main init -q
@@ -1611,36 +1611,70 @@ git for-each-ref --format='%(refname):proof %(refname:strip=3)' refs/tags/tree \
     | git cat-file --batch-check='s/%(objectname)/%(rest)/g' > "$work/tree-names"
 printf 's/%s-Linux-cfg-/%s:/g\n' proof-lake-v2 formal fast-proof-v3 fast > "$work/names"
 cat "$work/tree-names" >> "$work/names"
-# expect_supersede CASE NAME[:SECONDS] COMMIT "DELETED ...": the entries deleted
-# when the fast build of NAME is kept by a check of COMMIT.
-expect_supersede() {
-    local name seconds key got
-    IFS=: read -r name seconds <<< "$2"
-    key=fast-proof-v3-Linux-cfg-$(tree_of "$name")${seconds:+-partial-$seconds}
+# expect_sweep CASE NAME[:SECONDS] COMMIT "DELETED ...": the entries deleted when
+# the fast build of NAME was just kept by a check of COMMIT, or where both are
+# empty by a sweep that knows of no check.
+expect_sweep() {
+    local name seconds got
+    local -a kept=()
+    if [ -n "$2" ]; then
+        IFS=: read -r name seconds <<< "$2"
+        kept=("fast-proof-v3-Linux-cfg-$(tree_of "$name")${seconds:+-partial-$seconds}" "$(git rev-parse "tree/$3")")
+    fi
     : > "$work/deleted"
-    GITHUB_REPOSITORY=o/r GITHUB_REF=${SUPERSEDE_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/entries FAKE_GH_DELETED=$work/deleted \
-        perl "$sources" supersede "$key" "$(git rev-parse "tree/$3")" > "$work/supersede.txt" 2>&1 \
-        || fail "$1: it failed: $(cat "$work/supersede.txt")"
+    GITHUB_REPOSITORY=o/r GITHUB_REF=${SWEEP_REF:-refs/heads/main} FAKE_GH_ENTRIES=$work/entries FAKE_GH_DELETED=$work/deleted \
+        perl "$sources" sweep ${kept[@]+"${kept[@]}"} > "$work/sweep.txt" 2>&1 \
+        || fail "$1: it failed: $(cat "$work/sweep.txt")"
     got=$(sed 's/^refs\/heads\/main //' "$work/deleted" | sed -f "$work/names" | LC_ALL=C sort | tr '\n' ' ')
-    [ "${got% }" = "$4" ] || fail "$1: deleted '${got% }', not '$4': $(cat "$work/supersede.txt")"
+    [ "${got% }" = "$4" ] || fail "$1: deleted '${got% }', not '$4': $(cat "$work/sweep.txt")"
 }
 entries fast:root fast:a1 fast:a2 fast:b1 fast:c1 fast:a3 fast:a3:9 formal:a2 other:fast:a1
-start_case expect_supersede "a work's older builds, not another's, main's or a formal one" a3 a3 'fast:a1 fast:a2 fast:a3-partial-9'
-start_case expect_supersede 'an older check finishing late' a2 a2 'fast:a1'
-start_case expect_supersede 'a failed build over a passed one of the same sources' a3:9 a3 'fast:a1 fast:a2'
-start_case expect_supersede 'a trial merge of a work' trial trial ''
-start_case expect_supersede 'a trial merge from a work' trial2 trial2 ''
+# No remote branch holds a work's commit here, so the build just kept is the only
+# one whose commit is known.
+start_case expect_sweep "a work's older builds, not another's, main's or a formal one" a3 a3 'fast:a1 fast:a2 fast:a3-partial-9'
+start_case expect_sweep 'an older check finishing late' a2 a2 'fast:a1'
+start_case expect_sweep 'a failed build over a passed one of the same sources' a3:9 a3 'fast:a1 fast:a2'
+start_case expect_sweep 'a trial merge of a work' trial trial ''
+start_case expect_sweep 'a trial merge from a work' trial2 trial2 ''
 entries fast:a1 fast:a3:5 fast:a3:9 fast:a3:12
-start_case expect_supersede 'a stopped build over less complete ones of the same sources only' a3:9 a3 'fast:a1 fast:a3-partial-12'
+start_case expect_sweep 'a stopped build over less complete ones of the same sources only' a3:9 a3 'fast:a1 fast:a3-partial-12'
 entries fast:b1 fast:d2
-start_case expect_supersede "sources another work's commit has too" d2 d2 ''
+start_case expect_sweep "sources another work's commit has too" d2 d2 ''
 entries fast:root fast:e2
-start_case expect_supersede "sources main has too" e2 e2 ''
+start_case expect_sweep "sources main has too" e2 e2 ''
 entries fast:a1 other:fast:a2
-SUPERSEDE_REF=refs/heads/other start_case expect_supersede "a run on another ref than main" a3 a3 'refs/heads/other fast:a2'
+SWEEP_REF=refs/heads/other start_case expect_sweep "a run on another ref than main" a3 a3 'refs/heads/other fast:a2'
 entries fast:a1 fast:a3
-FAKE_GH_DELETE_STATUS=1 start_case expect_supersede 'a deletion that fails' a3 a3 ''
-grep -q 'could not be deleted' "$work/supersede.txt" || start_case fail "a failed deletion was not said: $(cat "$work/supersede.txt")"
+FAKE_GH_DELETE_STATUS=1 start_case expect_sweep 'a deletion that fails' a3 a3 ''
+grep -q 'could not be deleted' "$work/sweep.txt" || start_case fail "a failed deletion was not said: $(cat "$work/sweep.txt")"
+# held NAME=COMMIT...: the remote branches beside main.
+held() {
+    git for-each-ref --format='delete %(refname)' refs/remotes/origin/held | git update-ref --stdin
+    for word in "$@"; do git update-ref "refs/remotes/origin/held/${word%%=*}" "${word#*=}"; done
+}
+entries fast:root fast:a1 fast:a2 fast:a3 fast:b1 fast:c1 fast:trial formal:a2 other:fast:a1
+start_case expect_sweep 'a sweep where no branch holds a commit' '' '' ''
+held w1=tree/a2 w3=tree/c1
+start_case expect_sweep 'an entry whose commit no branch holds supersedes nothing' '' '' 'fast:a1'
+start_case expect_sweep 'beside the older builds of others, those of the build just kept' a3 a3 'fast:a1 fast:a2'
+start_case expect_sweep "another work's check deletes them too" c1 c1 'fast:a1'
+held w1=tree/a3 w3=tree/c1 trial=tree/trial
+start_case expect_sweep 'every entry whose commit a branch holds' '' '' 'fast:a1 fast:a2'
+entries fast:a3:12 fast:a3:5 fast:a3:9
+start_case expect_sweep 'the most complete of the stopped builds of the same sources stays' '' '' 'fast:a3-partial-12 fast:a3-partial-9'
+entries fast:a3:12 fast:a3 fast:a3:5
+start_case expect_sweep 'the passed build of the same sources stays' '' '' 'fast:a3-partial-12 fast:a3-partial-5'
+# The newest commit goes back to the sources of a2.
+held w1="$(git commit-tree 'tree/a2^{tree}' -p tree/a3 -m back -m 'Work: W1')"
+entries fast:a2 fast:a3
+start_case expect_sweep 'two builds of which each is in the history of the other' '' '' 'fast:a3'
+start_case expect_sweep 'the older of them just kept' a3 a3 'fast:a2'
+entries fast:a1 fast:a2
+jq '.[0].key |= sub("Linux-cfg"; "Linux-other")' "$work/entries" > "$work/other-config"
+mv "$work/other-config" "$work/entries"
+start_case expect_sweep 'a build of another configuration' '' '' ''
+FAKE_GH_STATUS=1 start_case expect_sweep 'a list that cannot be read' '' '' ''
+grep -q 'No kept build is deleted: they could not be listed' "$work/sweep.txt" || start_case fail "a failed listing was not said: $(cat "$work/sweep.txt")"
 [ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice and keeping of kept builds failed"
 }
 
