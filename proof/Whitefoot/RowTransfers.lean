@@ -169,7 +169,6 @@ private theorem overlaid (s : State σ) (h : HeaderInfo) : RowsFrom s (headerBas
   refine RowsFrom.trans ?_ (fold ?_ _ _)
   · refine fold ?_ _ _
     intro s r
-    dsimp only
     split
     · split
       · exact same (addNode_facts _ _ _ _)
@@ -188,7 +187,7 @@ private theorem summarized (s : State σ) (h : HeaderInfo) : RowsFrom s (headerS
   · intro g mem row
     dsimp only [State.setRoot] at mem
     rw [addNode_facts] at mem
-    exact fold (fun s key => same (addNode_facts _ _ _ _)) _ _ g (before_value _ _ _ _ row mem) row
+    exact fold (fun s key => same (addNode_facts _ _ _ _)) _ _ g (value _ _ _ _ g mem row) row
   · exact refl _
 
 private theorem counted (s : State σ) (derive : State σ → Obligation → Bool) (h : HeaderInfo) :

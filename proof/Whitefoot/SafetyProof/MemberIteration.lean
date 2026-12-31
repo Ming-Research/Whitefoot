@@ -261,7 +261,7 @@ theorem siteCounts {prm : RowParams} {src : Source} {fn : SourceFn} {y e : SPt}
 #print axioms siteCounts
 
 /-- The chapter's scalar checker admits the entire unsigned counter range. -/
-private theorem siteCounterTyped (src : Source) (z : Int) (lo : 0 ≤ z) (hi : z < 2^64) :
+theorem siteCounterTyped (src : Source) (z : Int) (lo : 0 ≤ z) (hi : z < 2^64) :
     typedHeld (siteStateSetting src) (.owned (.int 64 false z))
       ((siteStateSetting src).int 64 false) = true := by
   refine Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
