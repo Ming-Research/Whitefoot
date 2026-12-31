@@ -62,27 +62,9 @@ theorem at_reading (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (t
   sets := sets
 
 /-- Only the expression that exchanges two places writes after its operands.
-The two writes are a property of the actual row. -/
+The two writes are a property of the actual row, so each subscript the expression
+changes comes from the rewrite this row evaluates (`RowOrigin`), as in `ValuesTake`. -/
 def RowExchanges (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
-    (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
-  ∀ s f strand, Ready m s f → m.strand? s = some strand → strand.reach.redirect = [] →
-    ∀ fn, (R.source src).fn? f.point.fn = some fn → ∀ tree rd fuel q written,
-      (tree, rd, fuel, q, written) ∈ rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point →
-    ∀ e, (q, written e) ∈ typedExprs fn → ∀ ck, e.kids = [.node "call" ck] →
-      resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange →
-    ∀ name acts x,
-      exprActs (R.params src) (R.stateParams src) (R.source src) rd (R.setting src).truth fuel name e = some (acts, x) →
-    ∀ st a held acc, InRow R src m prior s f acc acts st a held → ∀ k,
-      RowAt R src m s f strand False (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e k) acc st a →
-      WritesTake R src env start m prior →
-      ∃ fin, Walks (Q := SourcePt) strand.reach a.store
-          (withExpr (R.params src) (R.source src) f.readAct rd.names fuel e) fin ∧
-        WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
-          (fun _ v h => StandsFor rd (st.applyAll acts) e x v h) [] fin
-
-/-- The exchange case used by the expression induction, which already
-has the origin of the expression in the executing row. -/
-def RowExchangesAtOrigin (R : Reader) (src : SourceProgram) (env : Env) (start : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ s f strand, Ready m s f → m.strand? s = some strand → strand.reach.redirect = [] →
     ∀ fn, (R.source src).fn? f.point.fn = some fn → ∀ tree rd fuel q written,
@@ -99,20 +81,13 @@ def RowExchangesAtOrigin (R : Reader) (src : SourceProgram) (env : Env) (start :
         WalkTaken st acts a held (fun events a1 => ValidOn m s f.readAct acc events st a (st.applyAll acts) a1)
           (fun _ v h => StandsFor rd (st.applyAll acts) e x v h) [] fin
 
-theorem rowExchanges_at_origin (allRows : EveryDescribed RowExchanges) :
-    EveryDescribed RowExchangesAtOrigin := by
-  intro R w permits src env start received h free m prior so s f strand ready found plain fn lookup
-    tree rd fuel q written reads e inside _
-  exact allRows R w permits src env start received h free m prior so s f strand ready found plain fn lookup
-    tree rd fuel q written reads e inside
-
 theorem values_of_exchange (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm) (whole : SelectingSetsWhole)
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed) (typed : SourceRootsTyped)
     (ways : EveryDescribed KeepsWays) (selects : ReferencesSelect) (refs : ReferentsTyped)
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys)
     (writes : EveryDescribed WritesTake)
-    (others : OthersAndAtomic) (exchange : EveryDescribed RowExchangesAtOrigin) : EveryDescribed ValuesTake := by
+    (others : OthersAndAtomic) (exchange : EveryDescribed RowExchanges) : EveryDescribed ValuesTake := by
   intro R w permits src env start received h free m prior so s f strand ready found fn fn_ tree rd fuel q written
     reads e inside origin name acts x gives st a held acc row
   refine ⟨row.1.typed h.accepts h.reads h.laws fn_ reads inside gives, ?_⟩

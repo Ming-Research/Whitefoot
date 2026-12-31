@@ -11,7 +11,7 @@ public import Whitefoot.DescribeProof.HeldReferences.Known
 /-!
 # The exchange of a row, from its two located operands [OP-11]
 
-`exchanges_of_found` proves `RowExchangesAtOrigin` from the statements about places
+`exchanges_of_found` proves `RowExchanges` from the statements about places
 and references, and `values_of_found` supplies it to `values_of_exchange`.
 The two operand cuts supply local reference facts. Only the indirect
 second write uses the open statement `ExchangeSecondTarget`.
@@ -51,7 +51,7 @@ theorem exchanges_of_found (places : PlacesStep) (forms : ReferencesForm) (entri
     (known : ReferentsKnown) (led : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (others : OthersAndAtomic)
     (written_ : WrittenPlacesLed)
     (read : EveryDescribed PlacesRead) (inputs : EveryDescribed ExchangeInputs)
-    (target : ExchangeSecondTarget) : EveryDescribed RowExchangesAtOrigin := by
+    (target : ExchangeSecondTarget) : EveryDescribed RowExchanges := by
   intro R w permits src env start received h free m prior so s f strand ready found plain fn fn_ tree rd fuel q written
     listed e inside origin ck kids swap name acts result gives st a held acc row k stands takes
   have reach := newest_reached so.execution

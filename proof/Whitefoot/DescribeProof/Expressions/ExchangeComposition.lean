@@ -60,7 +60,7 @@ theorem exchanges_of_prefixes (places : PlacesStep)
     (loops : LoopsPassTheirEntry) (headers : LoopHeadersUnderCuts) (calls : CallWritesUnderCuts)
     (ended : EndedStayEnded) (there : WrittenReferentsThere) (uses : ParameterUsesChecked)
     (points : EveryDescribed ReadPoints) (before : EveryDescribed ExchangeBeforePoints)
-    (sources : ExchangeSourceFacts) : EveryDescribed RowExchangesAtOrigin :=
+    (sources : ExchangeSourceFacts) : EveryDescribed RowExchanges :=
   exchanges_of_found places forms entries selections whole covered formed typed ways selects refs known led
     keys others written (exchange_reads_of_points covered formed typed ways selects refs known loops headers calls ended
       there uses points) (exchange_inputs_of_points covered formed before) (exchange_second_of_sources sources)
@@ -92,7 +92,7 @@ theorem expressions_of_prefixes (places : PlacesStep)
   intro covered formed typed ways selects refs known led keys writes others
   have exchange := exchanges_of_prefixes places forms entries selections whole covered formed typed ways
     selects refs known led keys others written loops headers calls ended there uses points before sources
-  exact expressions_of_origin_walks places forms entries selections whole borrows matchHost exchange
+  exact expressions_of_walks places forms entries selections whole borrows matchHost exchange
     covered formed typed ways selects refs known led keys writes others
 
 #print axioms ExchangeSite.cuts
