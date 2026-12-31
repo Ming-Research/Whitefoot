@@ -1,12 +1,17 @@
-import Whitefoot.DescribeProof.ReferentVersions.OperandSelection
-import Whitefoot.DescribeProof.HeldReferences.Named
-import Whitefoot.DescribeProof.ReferentVersions.Entry
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.OperandSelection
+public import Whitefoot.DescribeProof.HeldReferences.Named
+public import Whitefoot.DescribeProof.ReferentVersions.Entry
 
 /-! # References formed while evaluating arguments (#2263)
 
 A reference used to make another reference supplies its selected target.
 Only the selection and its offsets are needed. The store may subsequently
 change before the call. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

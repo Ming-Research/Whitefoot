@@ -1,7 +1,10 @@
-import Whitefoot.DescribeProof.ClauseReads.Invariants
-import Whitefoot.DescribeProof.Headers.Apart
-import Whitefoot.DescribeProof.Headers.Chain
-import Whitefoot.DescribeProof.SavedPlaces.Further
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberStanding
+public import Whitefoot.DescribeProof.ClauseReads.Invariants
+public import Whitefoot.DescribeProof.Headers.Apart
+public import Whitefoot.DescribeProof.Headers.Chain
+public import Whitefoot.DescribeProof.SavedPlaces.Further
 
 /-!
 # Both edges of a loop header [STATE-5, REF-1]
@@ -11,6 +14,9 @@ root on a further iteration the preceding visit supplies the comparison
 with the first arrival, including for the counter. The new header need
 not yet cover the arrival.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 
@@ -27,7 +33,7 @@ def NamedInputs (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
     R.stateAt src p = some st → R.Traced src s act (m :: prior) p a inputs →
     ActsTaken (R.setting src) st acts a b inputs out →
     ∀ v, out v → CoversUnder (R.setting src) (st.applyAll acts) b v →
-      (∃ A, HeldReferences.Alive (R.setting src) (st.applyAll acts) v b A) ∧ PlacesNamed (st.applyAll acts) v b
+      (∃ A, HeldReferences.AliveNumbers (st.applyAll acts) v b A) ∧ PlacesNamed (st.applyAll acts) v b
 
 theorem visits {w : Witness R} {permits : HostPermits} {env : Env} {start : EntryStart} {received : start.Formed}
     (h : StaticPremises w permits src env start received) (covered : StepStaysCovered)

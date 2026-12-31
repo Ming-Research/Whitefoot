@@ -1,16 +1,21 @@
-import Whitefoot.ViewsProof.Consumed
-import Whitefoot.ViewsProof.Constants
-import Whitefoot.ViewsProof.Grounds
-import Whitefoot.ViewsProof.Overlap
-import Whitefoot.ViewsProof.Typed
-import Whitefoot.ViewsProof.Written
-import Whitefoot.ViewsStatements
+module
+
+public import Whitefoot.ViewsProof.Consumed
+public import Whitefoot.ViewsProof.Constants
+public import Whitefoot.ViewsProof.Grounds
+public import Whitefoot.ViewsProof.Overlap
+public import Whitefoot.ViewsProof.Typed
+public import Whitefoot.ViewsProof.Written
+public import Whitefoot.ViewsStatements
 
 /-!
 # Two agreeing views of an accepted program realize it
 
 The proofs of `ViewsStatements.lean`, each from the files beside this one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -49,12 +54,12 @@ theorem viewsRealize : ViewsRealize := by
   exact ⟨b, hb, apartGround_of_views h.agree h.rows hb hn hg hv answer one two⟩
 
 theorem viewsCoverWrites : ViewsCoverWrites := by
-  intro C P T K _ _ _ _ _ R prog r vm agree runs real
-  exact rowKind_of_views true agree runs real
+  intro C P T K _ _ _ _ _ R prog r vm agree runs projection real
+  exact rowKind_of_views true agree runs projection real
 
 theorem viewsCoverReads : ViewsCoverReads := by
-  intro C P T K _ _ _ _ _ R prog r vm agree runs real
-  exact rowKind_of_views false agree runs real
+  intro C P T K _ _ _ _ _ R prog r vm agree runs projection real
+  exact rowKind_of_views false agree runs projection real
 
 theorem viewsOverlapSound : ViewsOverlapSound := by
   intro C P T _ _ _ c env r m cells answers held

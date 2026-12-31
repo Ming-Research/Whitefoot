@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Rows
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Rows
 
 /-!
 # The types a row's acts give its roots (#2031)
@@ -9,6 +11,9 @@ rest. A binding takes its value from an evaluation, from a part of a value a
 root of the machine's own holds meanwhile, or from a part of a place, and each
 of the lemmas below says so of one of these.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 
@@ -478,19 +483,29 @@ theorem atom_named {rd : ActReads σ} {fuel : Nat} {name : String} {a : Tree} {x
         obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
         cases h
         exact ⟨rfl, selecting_result made⟩
-      · obtain ⟨⟨_, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
+      · obtain ⟨⟨as, q⟩, _, h⟩ := Option.bind_eq_some_iff.1 h
         obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.1 h
-        unfold PlaceAt.forming at h
+        dsimp only at h
         split at h
-        · obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
-          cases made
+        · obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.1 h
+          obtain ⟨⟨_,_⟩,_,h⟩ := Option.bind_eq_some_iff.1 h
           cases h
-          exact ⟨rfl, _, _, rfl, rfl⟩
-        · obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
-          obtain ⟨_, _, made⟩ := Option.map_eq_some_iff.1 made
-          cases made
-          cases h
-          exact ⟨rfl, _, _, rfl, rfl⟩
+          have pair (a b : Act σ) : as ++ [a,b] = as ++ [a] ++ [b] := by simp
+          unfold descriptorActs
+          rw [pair]
+          exact ⟨rfl,_,_,rfl,rfl⟩
+        ·
+          unfold PlaceAt.forming at h
+          split at h
+          · obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
+            cases made
+            cases h
+            exact ⟨rfl, _, _, rfl, rfl⟩
+          · obtain ⟨_, made, h⟩ := Option.bind_eq_some_iff.1 h
+            obtain ⟨_, _, made⟩ := Option.map_eq_some_iff.1 made
+            cases made
+            cases h
+            exact ⟨rfl, _, _, rfl, rfl⟩
     · cases h
     · next w pl hk => exact absurd hk (no _ _)
     · split at h

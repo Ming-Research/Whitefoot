@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Initializers
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Initializers
 
 /-!
 # Bindings for results and payloads (part L8, #2193)
@@ -6,6 +8,9 @@ import Whitefoot.DescribeProof.KnownReferents.Initializers
 The statements binding these values have no ordinary reference initializer.
 The machine's own bindings cannot be source bindings at all.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

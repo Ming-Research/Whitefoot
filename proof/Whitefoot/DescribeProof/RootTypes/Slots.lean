@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Stmt
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Stmt
 
 /-!
 # The rows that hold a part move's values, and those of a result list (#2031)
@@ -8,6 +10,9 @@ the atom it takes the value from (`parts_wanted`), and its second leaves them.
 A stage of a result list is one such row, or evaluates one value of the list
 (`listEdges_row`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 
@@ -28,8 +33,8 @@ def noMove : PartMove := { ended := [], held := [], stmt := .node "" [] }
 
 /-- What a row reads the names of a statement by. -/
 def scopeReads (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) (pos : SPos) : ActReads σ :=
-  { names := scopeAt f pos, referent := referentAt f pos, place := referentPlaceAt f pos, litTy := sp.litTy,
-    exprTy := sp.exprTy f pos, measure := measured? prm src, key := prm.key src,
+  { names := scopeAt f pos, referent := referentAt f pos, place := selectedReferent (prm.storage src) f pos, litTy := sp.litTy,
+    exprTy := sp.exprTy f pos, measure := measured? prm src, key := prm.key src, storage := prm.storage src,
     fixed := knownReference f }
 
 /-- What a second row reads them by: the held values first. -/

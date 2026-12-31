@@ -1,5 +1,6 @@
-import Whitefoot.DescribeProof.CallPoints
-import Whitefoot.DescribeProof.HeldReferences.CallTakes
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.CallTakes
 
 /-!
 # A call carried out where it stands moves out what its arguments' acts do
@@ -8,6 +9,9 @@ The row that applies an operation evaluates its operands first. The walk of
 that expression therefore consumes each binding the acts of the edge consume
 (`read_take`), as the row of a call does that ends with the call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 
@@ -170,12 +174,12 @@ theorem read_take {s0 : Tree} (stands : stmtAt f.body pt.pos = some s0) (named :
     obtain rfl : s0.stmt = stmt0 := Option.some.inj staged
     obtain ⟨s, rowed, e', aty⟩ : ∃ s, Rowed f pt s0 s ∧ ∃ e', RowCall s e' := by
       rcases symEdges_sited stands h (.inl (by rw [called]; exact Option.some_ne_none _)) with
-        ⟨five, _⟩ | ⟨_, s, _, _, rowed, _, _, x, sited, _, same, _⟩ | ⟨_, _, _, is⟩
-      · rw [(symEdges_joined stands five ed h).2] at cons
+        ⟨_, _, empty⟩ | ⟨_, s, _, _, rowed, _, _, x, sited, _, same, _⟩ | ⟨_, _, _, is⟩
+      · rw [empty] at cons
         exact (still_nil cons).elim
       · rw [called] at same
         obtain ⟨c', called', _⟩ := Option.map_eq_some_iff.1 same
-        rcases sited.1 c' called' with five | ⟨_, _, ⟨e', aty, _⟩, _⟩
+        rcases sited.1 c' called' with ⟨five, _⟩ | ⟨_, _, ⟨e', aty, _⟩, _⟩
         · cases five
         · exact ⟨s, rowed, e', aty⟩
       · rw [stage] at is

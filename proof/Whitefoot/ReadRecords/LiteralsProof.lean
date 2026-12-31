@@ -1,6 +1,10 @@
-import Whitefoot.ReadRecords.TypesProof
-import Whitefoot.ReadRecords.Values
-import Whitefoot.ReadRecords.Exprs
+module
+
+import all Init.Data.Int.Repr
+import all Init.Data.Repr
+public import Whitefoot.ReadRecords.TypesProof
+public import Whitefoot.ReadRecords.Values
+public import Whitefoot.ReadRecords.Exprs
 
 /-!
 # Literals and const values meet the source format
@@ -9,6 +13,9 @@ A literal's spelling is its text, `_` and its suffix, so the parts a reader
 gives spell the literal again, and a number written from its value has the
 shape of its literal's kind [FORM-5].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

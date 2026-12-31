@@ -1,9 +1,14 @@
-import Whitefoot.StateProof.JoinMeasures
-import Whitefoot.StateProof.Header
-import Whitefoot.StateProof.RunConstants
-import Whitefoot.DescribeProof.EdgeMeasures
+module
+
+public import Whitefoot.StateProof.JoinMeasures
+public import Whitefoot.StateProof.Header
+public import Whitefoot.StateProof.RunConstants
+public import Whitefoot.DescribeProof.EdgeMeasures
 
 /-! # Carry the sources of future join bounds across non-join transfers -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend

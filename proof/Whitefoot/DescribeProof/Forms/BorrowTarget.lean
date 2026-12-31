@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Evaluated
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Evaluated
 
 /-!
 # Assignment of a direct borrow (#2182)
@@ -7,6 +9,9 @@ The target is evaluated after the value. A subscript there could stop
 before any write is recorded. The accepted edge requires a reference
 to be stored in a whole binding, so this target has no such step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

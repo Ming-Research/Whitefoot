@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.LedTransfers
-import Whitefoot.DescribeProof.LedEntryRuns
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.DescribeProof.LedTransfers
+public import Whitefoot.DescribeProof.LedEntryRuns
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # The two starting arrivals for a path comparison (#2191)
@@ -11,6 +13,9 @@ A continuation has a new history and no state equation at the old
 point. Recover constants from the valuation of its argument acts.
 The store typing used below is always at the end of the taken prefix.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.CleanupSettle
-import Whitefoot.ConcurrencyProof.CleanupThenStep
-import Whitefoot.ConcurrencyProof.DrainedSquare
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupSettle
+public import Whitefoot.ConcurrencyProof.CleanupThenStep
+public import Whitefoot.ConcurrencyProof.DrainedSquare
 
 /-! # Two drained steps in either order (#1964)
 
@@ -22,6 +24,9 @@ say. The step of one strand makes no cleanup of what the other owes next
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DrainedExchange
 

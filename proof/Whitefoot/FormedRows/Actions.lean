@@ -1,6 +1,11 @@
-import Whitefoot.FormedRows.Phases
+module
+
+public import Whitefoot.FormedRows.Phases
 
 /-! # Resuming, dispatching and propagating a statement's value -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 
@@ -56,7 +61,7 @@ theorem Path.ends {p : Tree} (h : Path fuel p) {k : KeyedPlace → Row P}
     (ok : ∀ q, RowEnds K Other (k q)) : RowEnds K Other (withPlace prm src act scope fuel p k) :=
   (evaluation K prm src act scope fuel).place h.1 h.2 ok
 
-private theorem Expression.through_operand {e p : Tree} (h : Expression fuel e) (found : scrutineeThrough? e = some p) :
+theorem Expression.through_operand {e p : Tree} (h : Expression fuel e) (found : scrutineeThrough? e = some p) :
     PlaceShape p ∧ 2 * p.tokens.length + 4 ≤ fuel := by
   cases h with
   | atom atom =>

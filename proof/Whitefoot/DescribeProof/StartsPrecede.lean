@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.TakenFrom
-import Whitefoot.DescribeProof.StartEdges
-import Whitefoot.DescribeProof.SiteEdges
-import Whitefoot.DescribeProof.RootTypes.Placed
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.Walks
+module
+
+public import Whitefoot.DescribeProof.TakenFrom
+public import Whitefoot.DescribeProof.StartEdges
+public import Whitefoot.DescribeProof.SiteEdges
+public import Whitefoot.DescribeProof.RootTypes.Placed
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.Walks
 
 /-!
 # A start comes before the loops of its reach (part L8, #2063)
@@ -19,6 +21,9 @@ import Whitefoot.DescribeProof.Walks
   start (`header_leads`), so both the state on entering the loop and the one
   that comes back have what the start's acts left.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -381,7 +386,7 @@ theorem startedCallsPrecede : StartedCallsPrecede := by
     subst one
     rw [of_inj caller caller0 named same, S.alone] at here
     cases List.mem_singleton.1 here
-    rcases which with call | exit_
+    rcases which with ⟨_, call, _⟩ | exit_
     · rw [S.call] at call
       cases call
     · rw [(live_edge he0).2] at exit_

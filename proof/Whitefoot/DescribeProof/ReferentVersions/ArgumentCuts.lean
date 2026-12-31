@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.MeasureReturns
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
-import Whitefoot.TableOperands
-import Whitefoot.ViewsProof.Written
+module
+
+public import Whitefoot.DescribeProof.MeasureReturns
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
+public import Whitefoot.TableOperands
+public import Whitefoot.ViewsProof.Written
 
 /-! # Matching a table operand with a caller's write (#2263) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -150,14 +155,16 @@ theorem argument_entry {prog : Prog T K} {self callee : Boundary T K} {b : BodyV
   obtain ⟨y, hy, same, cuts⟩ := ViewsProof.exhibited_cut (self := self) bound contributed aligned.1
   obtain ⟨w, hw, cat, len, place⟩ := ViewsProof.entry_states eff hy
   obtain ⟨_, cut⟩ := cuts w.steps.length len
+  let access : PathAccess := ⟨true, substituted⟩
   have eq : (⟨.refParam w.root, w.steps⟩ : CodePath) =
-      ⟨path.root, substituted.steps.take w.steps.length⟩ := place.symm.trans cut
+      ⟨path.root, (b.rowSteps n access).take w.steps.length⟩ := place.symm.trans cut
   have root := congrArg CodePath.root eq
-  have steps : w.steps = substituted.steps.take w.steps.length := congrArg CodePath.steps eq
-  have pre : w.steps <+: substituted.steps := by
+  have pre : w.steps <+: b.rowSteps n access := by
     rw [List.prefix_iff_eq_take]
-    exact steps
-  have kept := ViewsProof.takeWhile_prefix RStep.isStatic pre
+    exact congrArg CodePath.steps eq
+  have kept : staticSteps w.steps <+: staticSteps access.path.steps := by
+    rw [← ViewsProof.row_static b n access]
+    exact ViewsProof.takeWhile_prefix RStep.isStatic pre
   change staticSteps w.steps <+: staticSteps (path.steps ++ e.steps.map (substStep callee site.args)) at kept
   rw [ViewsProof.static_append, shape, List.append_nil] at kept
   refine ⟨w, hw, cat same, ?_, kept.trans aligned.2⟩

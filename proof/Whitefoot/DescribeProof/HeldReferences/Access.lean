@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Put
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Put
 
 /-!
 # The places an access through a reference can reach
@@ -9,6 +11,9 @@ A reference that a valid binding holds selects its target as the binding does
 place is a word below a parameter whose row writes nothing (`reference_spots`), so a
 write through it is at a place that steps lead to (`through_led`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -267,14 +272,14 @@ theorem reference_spots (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
                 exact eq_of_beq cond.2
               rcases settled.places u spot with up | word
               · exact .inl up
-              · exact .inr ⟨word, by rw [← same]; exact settled.word u spot word⟩
+              · exact .inr ⟨word.beside, by rw [← same]; exact settled.word u spot word.beside⟩
             · cases spot
   · have tracked := tracked_ref laws wf cover al (referenceValid_held valid held) held
     obtain ⟨tg, one', settled⟩ := tracked_name canon tracked content typed ref' known
     obtain rfl : t = tg := (List.cons.inj (one.symm.trans one')).1
     rcases settled.places y mem with up | word
     · exact .inl ⟨y.1, y.2, up, ledFrom_self _ _ _⟩
-    · exact .inr ⟨word, settled.word y mem word⟩
+    · exact .inr ⟨word.beside, settled.word y mem word.beside⟩
 
 theorem readOnly_attributes {st : State σ} {a : ArrivalAt σ} {root : String} {p : Place} {step : Bool}
     (only : ReadOnly st root) : attributedWrite st a root p step = false := by

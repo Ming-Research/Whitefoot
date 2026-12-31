@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.Shared
+module
+
+public import Whitefoot.SyntaxProof.Shared
 
 /-!
 # What the proof that rendering and judgment are inverse reads of trees
@@ -12,6 +14,9 @@ derived record's judgment says of its segments; and the byte views of a
 rendering that `RenderInverseLayout.lean` and `RenderInverseChunks.lean`
 prove facts of.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

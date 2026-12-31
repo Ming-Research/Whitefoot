@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.ObjectRoots
+module
+
+public import Whitefoot.ConcurrencyProof.ObjectRoots
 
 /-! # The events that write and release an object's frozen root (#1640)
 
@@ -16,6 +18,9 @@ paths from them under any inputs:
 * `tracePrefix`: a machine's trace is a prefix of the trace of every machine
   reached from it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ObjectPlaces

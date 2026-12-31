@@ -1,4 +1,6 @@
-import Whitefoot.Rows
+module
+
+public import Whitefoot.Rows
 
 /-!
 # Call expressions selected by source rows
@@ -6,6 +8,9 @@ import Whitefoot.Rows
 The reading and the proofs of a row's control use the same classification
 of calls, starts and stages of result lists.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

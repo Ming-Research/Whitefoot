@@ -1,4 +1,7 @@
-import Whitefoot.FormedRows.Paths
+module
+
+public import Whitefoot.DescriptorShape
+public import Whitefoot.FormedRows.Paths
 
 /-!
 # Form through evaluation of operands
@@ -9,6 +12,9 @@ for the second row to replace each offset by a two-token move. The additive
 constants account for moving from an atom to a run or a place without
 necessarily passing a token.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 
@@ -125,6 +131,35 @@ private theorem read_ends (ih : Evaluation K prm src act scope fuel) {p} (h : Pl
           obtain ⟨holder, len⟩ := base.holder held
           exact ih.place holder (by omega) fun _ => .read _ _ (entries_ends fun _ _ => .read _ _ hk)
 
+private theorem before_step {p s : Tree} (h : PlaceShape p) (last : p.kids.getLast? = some s)
+    (many : 1 < s.kids.length) :
+    PlaceShape (.node p.prod p.kids.dropLast) ∧
+      (Tree.node p.prod p.kids.dropLast).tokens.length ≤ p.tokens.length ∧ StepShape s := by
+  cases h with
+  | base x ss steps =>
+    rcases List.eq_nil_or_concat ss with rfl | ⟨before,z,rfl⟩
+    · cases last
+      exact (Nat.lt_irrefl 1 many).elim
+    · rw [List.concat_eq_append] at steps last ⊢
+      simp only [Tree.kids, ← List.cons_append, List.getLast?_concat, Option.some.injEq] at last
+      subst s
+      refine ⟨?_,?_,steps z (by simp)⟩
+      · simp only [Tree.prod, Tree.kids, ← List.cons_append, List.dropLast_concat]
+        exact .base _ _ fun s mem => steps s (List.mem_append_left _ mem)
+      · simp only [Tree.kids, ← List.cons_append, List.dropLast_concat]
+        simp [Tree.tokens, Tree.tokensList_append, Tree.tokensList]
+
+private theorem descriptor_ends {d : DescriptorBorrow} {q : KeyedPlace} {i : Held}
+    {k : Held → Row P} (hk : ∀ v, RowEnds K Other (k v)) :
+    RowEnds K Other (withDescriptor d q i k) := by
+  unfold withDescriptor
+  split
+  · exact .outside _ (by decide +kernel)
+  · refine .read _ _ fun v => ?_
+    split
+    · exact .outside _ (by decide +kernel)
+    · exact run_ends hk
+
 private theorem borrow_ends (ih : Evaluation K prm src act scope fuel) {p} (h : PlaceShape p)
     (le : 2 * p.tokens.length + 3 ≤ fuel) {t : Tok} {k : Held → Row P} (hk : ∀ v, RowEnds K Other (k v)) :
     RowEnds K Other (withAtom prm src act scope (fuel + 1)
@@ -151,7 +186,28 @@ private theorem borrow_ends (ih : Evaluation K prm src act scope fuel) {p} (h : 
         | some q =>
           obtain ⟨holder, len⟩ := base.holder held
           exact ih.place holder (by omega) fun _ => .read _ _ (entries_ends fun _ _ => hk _)
-      · exact ih.place h (by omega) fun _ => hk _
+      · split
+        · rename_i d desc
+          obtain ⟨s,last,shape⟩ := descriptor_shape desc
+          rcases shape with ⟨_,_,kids,e,b⟩ | ⟨_,a,_,kids,e,b⟩
+          · obtain ⟨base,len,_⟩ := before_step h last (by simp [kids])
+            rw [b,e]
+            exact ih.place base (by omega) fun _ => descriptor_ends hk
+          · obtain ⟨base,len,step⟩ := before_step h last (by simp [kids])
+            have small := token_bound (List.mem_of_getLast? last)
+            have arg : AtomShape (.node "atom" a) ∧ (Tree.node "atom" a).tokens.length < p.tokens.length := by
+              cases step <;> simp [Tree.kids] at kids
+              obtain ⟨_,rfl,_⟩ := kids
+              exact ⟨by assumption, by simp [Tree.tokens, Tree.tokensList] at small ⊢; omega⟩
+            have good : PlaceShape d.base ∧ d.base.tokens.length ≤ p.tokens.length := by
+              rcases b with b | ⟨u,_,_,prev,pair,b⟩
+              · rw [b]; exact ⟨base,len⟩
+              · obtain ⟨owner,bound,_⟩ := before_step base (s := u) prev (by simp [pair])
+                rw [b]; exact ⟨owner,Nat.le_trans bound len⟩
+            rw [e]
+            exact ih.place good.1 (by have := good.2; omega) fun _ =>
+              ih.atom arg.1 (by have := arg.2; omega) fun _ => descriptor_ends hk
+        · exact ih.place h (by omega) fun _ => hk _
 
 private theorem range_ends (ih : Evaluation K prm src act scope fuel) {s ss} (hs : StepShape s)
     (range : hasNode s.kids "range_tail" = true) (tail : Steps ss)

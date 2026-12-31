@@ -1,7 +1,9 @@
-import Whitefoot.SecondCaseState
-import Whitefoot.TypeArguments
-import Whitefoot.ReadRecords.Items
-import Whitefoot.DeclaredInvariants
+module
+
+public import Whitefoot.SecondCaseState
+public import Whitefoot.TypeArguments
+public import Whitefoot.ReadRecords.Items
+public import Whitefoot.DeclaredInvariants
 
 /-!
 # Declarations at sites of a single source
@@ -12,9 +14,13 @@ the view supplies typed signatures and identities, the tree the invariant
 bodies. Visibility outside this module is immaterial to this reading.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 structure SiteSignature where
+  scope : NameScope
   params : List (String × MT)
   results : List (String × MT)
   supplied : Bool
@@ -26,20 +32,20 @@ structure SiteTypes where
 
 namespace SiteTypes
 
-private def file : Modules.FileId := ([], "source.wf")
+def file : Modules.FileId := ([], "source.wf")
 
 -- Only declaration lookup and elaboration are asked of this bundle. Neither
 -- uses the module heap walk or the inventory of operation spellings.
-private def modules : Modules.Params where
+def modules : Modules.Params where
   ownStorageOnHeap _ := false
   partStep _ := []
 
-private def typing : L3Params := { opNames := [] }
+def typing : L3Params := { opNames := [] }
 
 /-- A bundle by itself lacks the std graph. Use the ordinary elaborator
 for each readable subtree. When a host name needs the inventory, rebuild
 its enclosing constructors from the same TYPE-6 lookup and FN-2 arguments. -/
-private def linkedType (inv : Inventory) (src : Source) (sc : NameScope) :
+def linkedType (inv : Inventory) (src : Source) (sc : NameScope) :
     Nat → Modules.TyW → Option Ty
   | 0, _ => none
   | fuel + 1, w => do
@@ -94,7 +100,7 @@ def read (src : Source) : SiteTypes :=
                 if x.kind == "&" then MT.ref (RefKind.ofReferent u) else .owned u).getD t
             (x.name, resolved)
           let sig : SiteSignature :=
-            { params := d.header.params.map mode, results := d.header.results.map mode, supplied := !d.body }
+            { scope := sc, params := d.header.params.map mode, results := d.header.results.map mode, supplied := !d.body }
           some (d.name, sig)
       | _ => none
     { inv, table, signatures }
@@ -264,9 +270,23 @@ def sharedFree (d : SiteTypes) (t : Ty) : Bool :=
         | _ => true
       known && (tc.state u).isNone && (below tc u).all has
 
+/-- Elaborate the written type arguments in the caller's scope. The
+prelude checks the bounds in the same inventory that supplies the state
+fields, including for further handles and read-only views [SHARE-1]. -/
+def objectTy (d : SiteTypes) (prm : RowParams) (src : Source) (fn : String)
+    (env : List (String × MT)) (e : Tree) : Option MT := do
+  let some sig := d.signatures.lookup fn | firstCaseExprTyIn prm src env e
+  let [call] := e.kids | none
+  let [name] := src.expand (callPath call) | none
+  let args := ReadRecords.readTargs { file := file } (call.kids.find? (·.prod == "targs"))
+  let ts ← args.1.mapM fun a => declaredTy sig.scope (ReadRecords.spelledToks a)
+  let op ← Prelude.instanceOf name ts [] d.inv (boundsOf sig.scope sig.scope.d)
+  let [result] := op.boundary.results | none
+  return .owned result
+
 def expr (d : SiteTypes) (prm : RowParams) (src : Source) (caller : String)
     (env : List (String × MT)) (e : Tree) : Option MT :=
-  let ordinary := fun _ : Unit => exprTyWith prm src d.base.field (fun g => (d.result src g).map Prod.snd) env e
+  let ordinary := fun _ : Unit => exprTyWith prm src d.base.field (d.objectTy prm src caller) (fun g => (d.result src g).map Prod.snd) env e
   match instanceOf? prm src caller none e with
   | some (t, _) => do
     let decl ← src.linked.lookup t.name
@@ -284,11 +304,34 @@ def expr (d : SiteTypes) (prm : RowParams) (src : Source) (caller : String)
       | _ => ordinary ()
     | _ => ordinary ()
 
+/-- Read a handle through the same type cells as the state-opening edge. -/
+def stateOf (d : SiteTypes) (t : MT) : Option MT :=
+  t.ownedTy?.bind fun u => (d.cellsOf.cells.state u).map MT.owned
+
+/-- A block binding is in scope at its own block only. Its type is needed
+before reading any delivery from the block. -/
+def inside (d : SiteTypes) (prm : RowParams) (src : Source) (fn : String) (env : List (String × MT))
+    (p : SPos) (s : Tree) : List (String × MT) :=
+  if s.prod == "atomic_stmt" then
+    (atomicTargets s).filterMap fun (x, target) => do
+      let h ← placeTyWith d.base.field env target
+      let t ← firstCaseRefOf (← d.stateOf h)
+      return (binderName x (p ++ [0]), t)
+  else
+    let m := (valueForm? s).getD s
+    if m.prod != "match_stmt" && m.prod != "value_match" then [] else
+    let scrutinee := m.kids.find? (·.prod == "expr")
+    (armsOf s).zipIdx.flatMap fun (arm, i) =>
+      (armBinders arm).filterMap fun (field, x) => do
+        let e ← scrutinee
+        let t ← d.expr prm src fn env (dispatchedExpr e)
+        let v ← firstLeaf? arm.kids
+        let (_, u) ← d.base.payloadField t v.text field
+        let mode ← if (scrutineeThrough? e).isSome then firstCaseRefOf u else some u
+        return (binderName x (p ++ [i]), mode)
+
 def bindings (d : SiteTypes) (src : Source) (f : SourceFn) (prm : RowParams) : List (String × MT) :=
-  bindingsWith f (d.params src f.name) d.base.field (d.expr prm src f.name) fun t tag fld =>
-    match t with
-    | .owned (.named (.prelude "Result") ..) => (d.base.payloadField t tag fld).map Prod.snd
-    | _ => none
+  bindingsWith f (d.params src f.name) d.base.field (d.expr prm src f.name) (d.inside prm src f.name)
 
 def exprAt (d : SiteTypes) (prm : RowParams) (src : Source) (f : SourceFn) (pos : SPos) (e : Tree) : Option MT :=
   let tys := d.bindings src f prm

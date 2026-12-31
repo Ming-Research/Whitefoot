@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.CalleeEnds.Derived
-import Whitefoot.DescribeProof.ClauseReads.Declared
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.DescribeProof.Operations
-import Whitefoot.DescribeProof.PointEdges
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Derived
+public import Whitefoot.DescribeProof.ClauseReads.Declared
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.DescribeProof.Operations
+public import Whitefoot.DescribeProof.PointEdges
 
 /-!
 # What acceptance derived at a callee's exit (part L8, #2189)
@@ -11,6 +13,9 @@ The continuation and the exit judgment use the same declaration, including
 at the join of a started call. This identifies both the numbering of the
 variants and the type invariants among the obligations of this exit.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

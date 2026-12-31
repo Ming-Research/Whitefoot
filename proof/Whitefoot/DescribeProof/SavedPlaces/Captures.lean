@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.HeldReferences.Parameters
-import Whitefoot.DescribeProof.HeldReferences.Returns
-import Whitefoot.StateProof.ValuesFor
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberStanding
+public import Whitefoot.DescribeProof.HeldReferences.Parameters
+public import Whitefoot.DescribeProof.HeldReferences.Returns
+public import Whitefoot.StateProof.ValuesFor
 
 /-!
 # The captures of reference parameters inside a transfer [STATE-2, REF-3]
@@ -12,6 +15,9 @@ themselves are carried instead. No act changes the store at entry, and a
 new root is never a parameter, since the entry version of a parameter's
 name exists.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 
@@ -88,7 +94,7 @@ theorem Captured.opened (wf : S.WellFormed = true) (wt : T.WellFormed = true)
 
 /-- The captures along a transfer, with no condition on the act. -/
 theorem captured_step (laws : StateLaws σ) (entries : HasEntry S) (act : Act σ) :
-    StepAt (fun S v a _ => Captured S v a) S act := by
+    NumberStepAt (fun S v a _ => Captured S v a) S act := by
   intro made wf formed coded _ a b v w cover _ was from_ _
   obtain ⟨u, batch, eq, _, fresh, taken, output⟩ := from_
   change u = v at eq

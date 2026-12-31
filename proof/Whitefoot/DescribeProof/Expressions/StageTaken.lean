@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.StageRows
-import Whitefoot.DescribeProof.Expressions.OperationTaken
-import Whitefoot.DescribeProof.Expressions.InstanceGiven
+module
+
+public import Whitefoot.DescribeProof.Expressions.StageRows
+public import Whitefoot.DescribeProof.Expressions.OperationTaken
+public import Whitefoot.DescribeProof.Expressions.InstanceGiven
 
 /-!
 # Arguments of a call in a result list (#2154)
@@ -9,6 +11,9 @@ Each stage of a return evaluates one item over the list's reading. A function
 of the source, an instance or an operation takes its arguments from the same
 walk as at a statement, and writes its result to the item's own slot.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallTaken
 
@@ -38,7 +43,7 @@ theorem stage_at (H : Known w permits src env start received m prior) (ready : R
   rw [fn_]
   simp only [two, launch, leave, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
 
-theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits src env start received m prior)
+theorem stage_taken (borrows : HostArgumentBorrowsPresent) (matchHost : HostReferencesMatch) (H : Known w permits src env start received m prior)
     (described : R.Described src env start (m :: prior)) (ready : Ready m s f)
     (found : m.strand? s = some strand) (mem : fn ∈ (R.source src).fns)
     (call : StageCall R src f.point fn rd fuel written e dc before info)
@@ -80,7 +85,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
       unfold InstanceExpression
       rw [stage]
       exact ⟨rfl, item⟩) inst'
-    refine instance_read borrows H described ready found mem call.found reading state stands listed call.inside origin
+    refine instance_read borrows matchHost H described ready found mem call.found reading state stands listed call.inside origin
       declared inst count args stmtRead ⟨pi, pos, ?_⟩ (dest := listSlot f.readAct i) (resume := some next) ?_ ran
     · rw [stage]
       exact ⟨rfl, rfl, e, item, .target none_ inst'⟩
@@ -107,7 +112,7 @@ theorem stage_taken (borrows : HostArgumentBorrowsPresent) (H : Known w permits 
         (∀ fn args status dest, c ≠ .endExecution fn args status dest) := by
       refine ⟨?_, ?_, ?_, ?_⟩
       · rintro entry args dest resume rfl
-        obtain ⟨e', is, enters⟩ := fired
+        obtain ⟨e', is, enters, _⟩ := fired
         obtain rfl := same is
         exact CallShape.not_entered kids resolved enters
       · rintro entry args dest next walk rfl

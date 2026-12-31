@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Forms.Destructured
-import Whitefoot.DescribeProof.Forms.ResumedMatch
-import Whitefoot.DescribeProof.Forms.ResumedRows
-import Whitefoot.DescribeProof.Forms.ResumedSet
-import Whitefoot.DescribeProof.Forms.RowRead
-import Whitefoot.DescribeProof.Forms.TupleAfter
+module
+
+public import Whitefoot.DescribeProof.Forms.Destructured
+public import Whitefoot.DescribeProof.Forms.ResumedMatch
+public import Whitefoot.DescribeProof.Forms.ResumedRows
+public import Whitefoot.DescribeProof.Forms.ResumedSet
+public import Whitefoot.DescribeProof.Forms.RowRead
+public import Whitefoot.DescribeProof.Forms.TupleAfter
 
 /-!
 # Every statement at the row it is resumed at (part L8, #2122)
@@ -13,6 +15,9 @@ row is known (`Here.resumed_takes`). A form with no edge there has no point of
 an execution, and a `let` that destructures a place has none either: its first
 row goes straight to the statement that follows (`Here.apart_elsewhere`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 
@@ -63,7 +68,7 @@ theorem let_forms {s : Tree} (derived : Each RootTypes.Derived s) (is : s.prod =
     (form : formOf s = some o) :
     (o = ("let_stmt", "tuple") ∧ ∃ c ∈ s.kids, c.prod = "call") ∨ ∃ p ∈ s.kids, p.prod = "place" := by
   obtain ⟨ks, rfl⟩ := node_of is (by decide)
-  have shaped : ∀ t, Tree.leaf t ∈ ks → t.shaped = true := fun t mem => (derived.kid (k := .leaf t) mem).self
+  have readable : ∀ t, Tree.leaf t ∈ ks → t.readable = true := fun t mem => (derived.kid (k := .leaf t) mem).self
   obtain ⟨pr, hp, hk⟩ := derived.self
   rw [rhs_of chk_let hp] at hk
   obtain ⟨_, _, rfl, h1, rest1⟩ := inv_seqCons hk
@@ -77,7 +82,7 @@ theorem let_forms {s : Tree} (derived : Each RootTypes.Derived s) (is : s.prod =
     obtain ⟨_, _, rfl, h3, _⟩ := inv_seqCons h2
     obtain ⟨x, rfl, sx⟩ := inv_term h3
     have low : x.shape = .lower := eq_of_beq (Bool.and_eq_true_iff.1 sx).1
-    have ne : x.text ≠ "(" := name_text paren_formed low (shaped x (by simp))
+    have ne : x.text ≠ "(" := name_text paren_formed (by decide) low (readable x (by simp))
     exact absurd form (by simp [formOf, ne, low])
   · obtain ⟨_, _, rfl, h3, rest3⟩ := inv_seqCons h2
     obtain ⟨p, rfl, sp⟩ := inv_term h3

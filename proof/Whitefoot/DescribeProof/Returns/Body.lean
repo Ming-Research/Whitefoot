@@ -1,15 +1,17 @@
-import Whitefoot.DescribeProof.Returns.Ancestors
-import Whitefoot.DescribeProof.Returns.Covering
-import Whitefoot.DescribeProof.Returns.EntryNode
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.ClauseReads.Return
-import Whitefoot.DescribeProof.Returns.Reads
-import Whitefoot.DescribeProof.Returns.Selection
-import Whitefoot.DescribeProof.Returns.Shown
-import Whitefoot.DescribeProof.Returns.Source
-import Whitefoot.DescribeProof.Returns.Typed
-import Whitefoot.DescribeProof.Returns.Written
-import Whitefoot.DescribeProof.WaysKept.Slots
+module
+
+public import Whitefoot.DescribeProof.Returns.Ancestors
+public import Whitefoot.DescribeProof.Returns.Covering
+public import Whitefoot.DescribeProof.Returns.EntryNode
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.ClauseReads.Return
+public import Whitefoot.DescribeProof.Returns.Reads
+public import Whitefoot.DescribeProof.Returns.Selection
+public import Whitefoot.DescribeProof.Returns.Shown
+public import Whitefoot.DescribeProof.Returns.Source
+public import Whitefoot.DescribeProof.Returns.Typed
+public import Whitefoot.DescribeProof.Returns.Written
+public import Whitefoot.DescribeProof.WaysKept.Slots
 
 /-!
 # Combining the store and the argument facts of a body return
@@ -18,6 +20,9 @@ The arrival and its parameters are common to all valuations. The table
 equations are needed only for a callee with an operation row. The source
 of a clause read uses the entry copy, never the parameter's final value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
@@ -274,7 +279,7 @@ theorem body_kept {R : Reader} {w : Witness R} {permits : HostPermits} {src : So
   | true => exact number entries
   | false =>
   refine heads.target_from (fun p hp _ => present p hp) ?_ entries target
-  intro p a b el tp path suffix origin here there along walked
+  intro p a b el tp path suffix origin _ _ here there along walked
   exact WaysKept.slots_of_history h.laws live bound heads here there along
     (slots p a b el tp path suffix origin here there along walked i bound)
 

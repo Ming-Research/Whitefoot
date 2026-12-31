@@ -1,5 +1,7 @@
-import Whitefoot.StateSourceCode
-import Whitefoot.RootPlaces
+module
+
+public import Whitefoot.StateSourceCode
+public import Whitefoot.RootPlaces
 
 /-!
 # The valuation an activation's arrivals give (part L8)
@@ -29,6 +31,9 @@ machinery over part L8's state, read by the facts check (`FactsStep.lean`),
 by the state monitor of `Runs.lean`
 and by the first case's fixture (`Fixtures/FirstCaseStates.lean`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

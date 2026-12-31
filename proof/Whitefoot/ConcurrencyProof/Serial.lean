@@ -1,13 +1,15 @@
-import Whitefoot.ConcurrencyProof.SerialRows
-import Whitefoot.ConcurrencyProof.SerialCalls
-import Whitefoot.ConcurrencyProof.SerialPending
-import Whitefoot.ConcurrencyProof.SerialLaunch
-import Whitefoot.ConcurrencyProof.SerialOthers
-import Whitefoot.ConcurrencyProof.SerialBack
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.WalkChoice
+module
+
+public import Whitefoot.ConcurrencyProof.SerialRows
+public import Whitefoot.ConcurrencyProof.SerialCalls
+public import Whitefoot.ConcurrencyProof.SerialPending
+public import Whitefoot.ConcurrencyProof.SerialLaunch
+public import Whitefoot.ConcurrencyProof.SerialOthers
+public import Whitefoot.ConcurrencyProof.SerialBack
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.WalkChoice
 
 /-!
 # A serial execution gives the in-order result
@@ -20,6 +22,9 @@ overlaps nothing for (a). `Env.below env 0` is `env.inOrder`, and a finite
 execution under `env` is one under `Env.below env B` where every origin it
 reached is shorter than `B` (`Levels.Shallow`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Levels

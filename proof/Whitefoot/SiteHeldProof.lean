@@ -1,8 +1,10 @@
-import Whitefoot.SiteHeld
-import Whitefoot.CertProofs
-import Whitefoot.StateProof.Bounds.Contents
-import Whitefoot.StateProof.JoinStages
-import Whitefoot.StateProof.ReadMap
+module
+
+public import Whitefoot.SiteHeld
+public import Whitefoot.CertProofs
+public import Whitefoot.StateProof.Bounds.Contents
+public import Whitefoot.StateProof.JoinStages
+public import Whitefoot.StateProof.ReadMap
 
 /-!
 # What a type range supplies at a separation step
@@ -12,31 +14,34 @@ state that actually consumes the step and the versions bound there.
 The path's extra bound variables and guards stay in that fact.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.LaunchRange
 
 open StateProof
 
 variable {σ : StateSetting} {st : State σ} {f : RelFrame σ.toRelSetting}
-  {w : SValuation} {h : LaunchRange}
+  {w : SValuation} {g : Fact}
 
-theorem plain_in_state (hp : h.present st = true) :
-    h.fact ∈ st.facts ∧ h.fact.cond = [] ∧ h.fact.route = none := by
+theorem plain_in_state (hp : factPresent st g = true) :
+    g ∈ st.facts ∧ g.cond = [] ∧ g.route = none := by
   obtain ⟨hp, _⟩ := Bool.and_eq_true_iff.mp hp
   obtain ⟨plain, existsFact⟩ := Bool.and_eq_true_iff.mp hp
-  obtain ⟨g, mem, eq⟩ := List.any_eq_true.mp existsFact
-  rw [JoinStages.fact_same_eq g h.fact eq] at mem
+  obtain ⟨other, mem, eq⟩ := List.any_eq_true.mp existsFact
+  rw [JoinStages.fact_same_eq other g eq] at mem
   exact ⟨mem, by simpa [Fact.plain] using plain⟩
 
-theorem held_in_values (hp : h.present st = true) (model : ModelsUnder σ st f w) :
-    Holds σ.toRelSetting (frameOf σ st (evalAll σ w st) f.entry f.now f.history) h.fact.stated := by
+theorem held_in_values (hp : factPresent st g = true) (model : ModelsUnder σ st f w) :
+    Holds σ.toRelSetting (frameOf σ st (evalAll σ w st) f.entry f.now f.history) g.stated := by
   obtain ⟨mem, hc, hr⟩ := plain_in_state hp
   have facts : FactsHold σ st w f.entry f.now f.history := model.2.2.2.2.2.2
-  exact (facts h.fact mem (by rw [hc]; rfl)).1 (by unfold Fact.Selected; rw [hr]; trivial)
+  exact (facts g mem (by rw [hc]; rfl)).1 (by unfold Fact.Selected; rw [hr]; trivial)
 
 /-- Every root installed for a captured read has the content and type of
 that read in the frame of values. No default value stands for the read. -/
 theorem captured_read (laws : StateLaws σ) (wf : st.WellFormed = true) (model : ModelsUnder σ st f w)
-    (hp : h.present st = true) {x : String} (hx : x ∈ h.fact.stated.names)
+    (hp : factPresent st g = true) {x : String} (hx : x ∈ g.stated.names)
     {e : RootEntry σ.toRelSetting} (look : f.lookup (heldName x) = some e) :
     ∃ a, (frameOf σ st (evalAll σ w st) f.entry f.now f.history).lookup x = some a ∧
       e.held = a.held ∧ e.ty = a.ty ∧ typedHeld σ a.held a.ty = true := by
@@ -68,13 +73,13 @@ theorem captured_read (laws : StateLaws σ) (wf : st.WellFormed = true) (model :
 /-- The only coverage premise is that the captured reads are direct and
 have bindings in the consuming frame. Their agreement follows from the
 model of the state, independently of how the two members reached it. -/
-def BoundReads (σ : StateSetting) (f : RelFrame σ.toRelSetting) (h : LaunchRange) : Prop :=
-  ∀ u ∈ h.fact.stated.readUses, u.selection = none ∧ u.root ∈ h.fact.stated.names ∧
+def FactReads (σ : StateSetting) (f : RelFrame σ.toRelSetting) (g : Fact) : Prop :=
+  ∀ u ∈ g.stated.readUses, u.selection = none ∧ u.root ∈ g.stated.names ∧
     ∃ e, f.lookup (heldName u.root) = some e
 
 theorem agrees (laws : StateLaws σ) (wf : st.WellFormed = true) (model : ModelsUnder σ st f w)
-    (hp : h.present st = true) (reads : BoundReads σ f h) :
-    ReadMapAgrees σ saved h.fact.stated (frameOf σ st (evalAll σ w st) f.entry f.now f.history) f := by
+    (hp : factPresent st g = true) (reads : FactReads σ f g) :
+    ReadMapAgrees σ saved g.stated (frameOf σ st (evalAll σ w st) f.entry f.now f.history) f := by
   refine ⟨rfl, model.2.1, ?_⟩
   intro u hu
   obtain ⟨direct, hx, e, look⟩ := reads u hu
@@ -86,11 +91,11 @@ theorem agrees (laws : StateLaws σ) (wf : st.WellFormed = true) (model : Models
   exact ⟨a, e, ha, look, hv, ht, typed⟩
 
 theorem saved_holds (laws : StateLaws σ) (wf : st.WellFormed = true) (model : ModelsUnder σ st f w)
-    (hp : h.present st = true) (reads : BoundReads σ f h) (shape : ReadMapProof.StatedShaped h.fact.stated)
-    {actual : RangeClause} (savedAt : h.savedRange σ = some actual) :
+    (hp : factPresent st g = true) (reads : FactReads σ f g) (shape : ReadMapProof.StatedShaped g.stated)
+    {actual : RangeClause} (savedAt : savedFact σ g = some actual) :
     holdsRange σ.toRelSetting f actual := by
-  have checked : h.fact.stated.checkedValues σ saved = some (.range actual) := by
-    unfold savedRange at savedAt
+  have checked : g.stated.checkedValues σ saved = some (.range actual) := by
+    unfold savedFact at savedAt
     split at savedAt
     · rename_i c eq
       cases savedAt
@@ -98,6 +103,11 @@ theorem saved_holds (laws : StateLaws σ) (wf : st.WellFormed = true) (model : M
     · cases savedAt
   exact (ReadMapProof.means_shaped laws shape checked (agrees laws wf model hp reads)).mp
     (held_in_values hp model)
+
+def BoundReads (σ : StateSetting) (f : RelFrame σ.toRelSetting) (h : LaunchRange) : Prop :=
+  FactReads σ f h.fact
+
+variable {h : LaunchRange}
 
 /-- Formation and integer evaluation apply to the full lifted range.
 Its path arguments precede the written bound values. -/

@@ -1,6 +1,8 @@
-import Whitefoot.Concurrency
-import Whitefoot.WalkChoice
-import Whitefoot.WalkTests
+module
+
+public import Whitefoot.Concurrency
+public import Whitefoot.WalkChoice
+public import Whitefoot.WalkTests
 
 /-!
 # Forms that decide part L12's premises at one machine
@@ -43,6 +45,9 @@ and the files on them run these forms on hand-written codes, and
 Nothing here formalizes a sentence of the specification: these are forms of
 part L12's premises, for part L14's first case of automatic overlap.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

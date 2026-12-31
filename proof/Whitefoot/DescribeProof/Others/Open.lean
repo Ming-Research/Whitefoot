@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Formed.Targets
+module
+
+public import Whitefoot.DescribeProof.Formed.Targets
 
 /-!
 # The atomic statements open at a point
@@ -12,6 +14,9 @@ whose block it enters, are open (`follow_open`, `enter_open`, `join_open`,
 loop or initializer does where it does not leave the statement
 (`stays_open`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.AtomicPoints
 

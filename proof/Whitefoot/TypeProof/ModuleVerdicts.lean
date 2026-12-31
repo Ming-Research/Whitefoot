@@ -1,11 +1,16 @@
-import Whitefoot.TypeProof.Calls
-import Whitefoot.TypeProof.Instances
+module
+
+public import Whitefoot.TypeProof.Calls
+public import Whitefoot.TypeProof.Instances
 
 /-! # Part L3, piece 11, part 4a (#1269)
 
 MOD-15 transfers a graph entry's empty generic list to its implementation.
 In a bundle the invocation already names that implementation. The module
 reports, name resolution and field types have separate statements. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

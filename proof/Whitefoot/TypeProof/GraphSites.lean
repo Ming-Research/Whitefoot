@@ -1,12 +1,18 @@
-import Whitefoot.TypeProof.GraphPaths
-import Whitefoot.TypeProof.EntryRequests
-import Whitefoot.TypeProof.FullArguments
-import Whitefoot.TypeProof.ConstSources
+module
+
+import all Init.ShareCommon
+public import Whitefoot.TypeProof.GraphPaths
+public import Whitefoot.TypeProof.EntryRequests
+public import Whitefoot.TypeProof.FullArguments
+public import Whitefoot.TypeProof.ConstSources
 
 /-! # Supplying occurrences in the written graph
 
 The type argument reader supplies the semantic key. Root and token
 indices select its source occurrence independently of that key. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.WrittenGraph
 

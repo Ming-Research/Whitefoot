@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.Unreferred
-import Whitefoot.DescribeProof.RootTypes.Restored
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.DescribeProof.Forms.Unreferred
+public import Whitefoot.DescribeProof.RootTypes.Restored
+public import Whitefoot.SourceRowsProof
 
 /-!
 # The second row of a moved part consumes what the first one held (part L8, #2123)
@@ -14,6 +16,9 @@ row puts a reference anywhere (`Quiet`, `Spends`). An operand that is a borrow
 may use a held value as an offset; a row that asks for owned values stops there
 (`Stops`), so it consumes each held value or does not end (`restated_moved`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -313,8 +318,22 @@ theorem stops_borrow {a : Tree} (borrow : Borrowing a) {k : Held → Row P}
             · exact rest _ fun _ h => nomatch h
             · exact stops_outside _
           · exact stops_outside _
-        · exact (stops_operands.operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun q =>
-            rest (.ref q.place q.keys) fun _ h => nomatch h
+        · split
+          · rename_i d _
+            refine (stops_operands.operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun q => ?_
+            have stop (i : Held) : Stops r (withDescriptor d q i k) := by
+              unfold withDescriptor
+              split
+              · exact stops_outside _
+              · refine stops_operands.read (l := fun _ => .outside "") _ fun v => ?_
+                split
+                · exact stops_outside _
+                · exact run _ _ _ _
+            split
+            · exact (stops_operands.operands prm src act scope fuel).1 _ _ (fun _ => .outside "") stop
+            · exact stop _
+          · exact (stops_operands.operands prm src act scope fuel).2.1 _ _ (fun _ => .outside "") fun q =>
+              rest (.ref q.place q.keys) fun _ h => nomatch h
 
 /-- A row that ends only where its operands are owned values stops where one is a
 borrow. -/

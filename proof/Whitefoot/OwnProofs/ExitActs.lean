@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.ExitExclusive
-import Whitefoot.OwnProofs.StackOrder
+module
+
+public import Whitefoot.OwnProofs.ExitExclusive
+public import Whitefoot.OwnProofs.StackOrder
 
 /-!
 # Activations name one frame (#1584)
@@ -11,6 +13,9 @@ frames of a reached machine with one activation are one frame of one strand.
 A root of a binding of a frame's activation is therefore the binding of that
 frame alone, whichever strand's step names it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ExitActs

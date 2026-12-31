@@ -1,6 +1,8 @@
-import Whitefoot.CallProof.RowHits
-import Whitefoot.CallProof.Climb
-import Whitefoot.CallProof.RowComposes
+module
+
+public import Whitefoot.CallProof.RowHits
+public import Whitefoot.CallProof.Climb
+public import Whitefoot.CallProof.RowComposes
 
 /-!
 # The cuts of the paths a row and a call name [EFF-2, REF-1]
@@ -14,6 +16,9 @@ the argument's location with a beginning of the entry's steps (`path_cuts`).
 Nothing here formalizes a sentence of the specification: it is proof machinery
 for the statements of `RowCover.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof
@@ -400,12 +405,15 @@ theorem entry_named (accepted : Accepted prog r.states) (unnamed : f.boundary.Na
     {y : String} (root : x.path.root = .refParam y) :
     ∃ e ∈ f.boundary.row, (x.write = true → e.cat = .writes) ∧ ∀ n ≤ e.steps.length,
       n ≤ (anchorSteps x.path.steps).length ∧ n ≤ x.path.steps.length ∧
-        (⟨.refParam e.root, e.steps.take n⟩ : CodePath) = x.path.upTo n := by
+        (⟨.refParam e.root, e.steps.take n⟩ : CodePath) = (b.rowAccess i x).path.upTo n := by
   obtain ⟨e, he, rfl, pre, write⟩ := stated_by_row (accepted_row accepted at_.fn at_.body) bound mem root
   have pre := pre.trans (ViewsProof.staticPrefix_prefix _ _)
-  refine ⟨e, he, write, fun n le => ⟨Nat.le_trans le (prefix_anchor pre (unnamed.1 e he)),
-    Nat.le_trans le pre.length_le, ?_⟩⟩
-  unfold CodePath.upTo
+  have anchor := prefix_anchor pre (unnamed.1 e he)
+  have size := pre.length_le
+  rw [ViewsProof.row_anchor] at anchor
+  rw [ViewsProof.row_length] at size
+  refine ⟨e, he, write, fun n le => ⟨Nat.le_trans le anchor, Nat.le_trans le size, ?_⟩⟩
+  unfold CodePath.upTo BodyView.rowAccess
   rw [root]
   congr 1
   rw [List.prefix_iff_eq_take.mp pre, List.take_take, Nat.min_eq_left le]

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.Entry
-import Whitefoot.DescribeProof.SavedPlaces.Quiet
-import Whitefoot.StateProof.Header.HeldPlaces
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Entry
+public import Whitefoot.DescribeProof.SavedPlaces.Sources
+public import Whitefoot.StateProof.Header.HeldPlaces
 
 /-!
 # Naming each reference parameter's places [STATE-1, REF-4]
@@ -9,6 +11,9 @@ The entry version is the snapshot of the capture, even when the
 signature observes none of its parts. A plain parameter names the root
 itself. A run names each slot in the projection of its entry capture.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 
@@ -21,8 +26,7 @@ theorem parameter_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     (hp : (x, tx, true) ∈ sig.params) (at_ : a.place x = some p) (held : a.store.get? p = some g)
     (place : a.place (referentName x) = some q) (ref : σ.referent tx = some ty)
     (captured : captureTyped σ ty (sig.ranges.lookup x) a.entry q g = true) :
-    NamedReference (entryRoots σ sig) v a (entryVerName x) (referentName x) g
-      ((entryRoots σ sig).locationsOf (paramTarget σ sig x) (entryVerName x)) := by
+    NamedTarget (entryRoots σ sig) v a (entryVerName x) (paramTarget σ sig x) g := by
   let S := entryRoots σ sig
   have wf := entryRoots_wellFormed laws ha.1
   have node : (⟨entryVerName x, .ver (.value ("&" ++ x)), tx⟩ : SNode σ) ∈ S.nodes :=
@@ -60,6 +64,28 @@ theorem parameter_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
     rw [formal]
     show ((guard ((sig.ranges.lookup x).isSome = true) >>= fun _ => some ("&" ++ x)) : Option String) = _
     cases sig.ranges.lookup x <;> rfl
+  have sourced : Sourced S v a (paramTarget σ sig x) g := by
+    cases g with
+    | owned _ => cases captured
+    | ref y ks =>
+      simp only [captureTyped, Bool.and_eq_true] at captured
+      have mode : (formalReads σ sig x).mode = none := Option.isNone_iff_eq_none.1 captured.1.1
+      have plain : (paramTarget σ sig x).capture = .plain := by rw [paramTarget, mode]; rfl
+      exact sourced_place fun _ _ eq => by rw [plain] at eq; cases eq
+    | range b es ks =>
+      simp only [captureTyped, Bool.and_eq_true] at captured
+      obtain ⟨⟨⟨⟨some_, _⟩, apart⟩, _⟩, _⟩ := captured
+      obtain ⟨m, hm⟩ := Option.isSome_iff_exists.1 some_
+      have mode : (formalReads σ sig x).mode = some m := hm
+      have run : (paramTarget σ sig x).capture = .formal m := by rw [paramTarget, mode]; rfl
+      have parent : contentIn (evalAll σ v S) ("&" ++ x) = some (.range b es ks) := parts.capture
+      refine sourced_level (fun _ _ eq => by rw [run] at eq; cases eq) ?_
+      show Under (S.projectionOf (referentName x)) (v.place (referentName x))
+        ((S.projectionOf (referentName x)).bind (contentIn (evalAll σ v S))) _ _
+      rw [proj, hm, Option.map_some, Option.bind_some, parent]
+      exact under_capture apart fun _ h => h
+  refine ⟨(?_ : NamedReference (entryRoots σ sig) v a (entryVerName x) (referentName x) g
+    ((entryRoots σ sig).locationsOf (paramTarget σ sig x) (entryVerName x))), sourced⟩
   refine ⟨_, entryRoots_rootVer_ref ha.1 hp, ?_⟩
   rw [proj, rootTy, typed, snap, store, cover.2.1, place]
   cases g with
@@ -111,6 +137,7 @@ theorem entry_named (laws : StateLaws σ) (ha : EntryArrival σ sig a)
   rw [entry_ref_targets ha.1 hp ref] at one
   have eq : [paramTarget σ sig r] = [t] := one
   cases eq
+  apply Or.inl
   exact parameter_named laws ha cover hp at_ held place ref captured
 
 /-- Entry obligation of the shared induction over traced runs. -/

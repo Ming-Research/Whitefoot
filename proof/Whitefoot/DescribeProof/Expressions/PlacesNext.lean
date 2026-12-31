@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.ElementsKnown
-import Whitefoot.DescribeProof.Expressions.PlaceMeasures
-import Whitefoot.DescribeProof.Expressions.PlaceThrough
+module
+
+public import Whitefoot.DescribeProof.Expressions.ElementsKnown
+public import Whitefoot.DescribeProof.Expressions.PlaceMeasures
+public import Whitefoot.DescribeProof.Expressions.PlaceThrough
 
 /-!
 # The step for places from its named premises (part L8, #2200)
@@ -9,6 +11,9 @@ import Whitefoot.DescribeProof.Expressions.PlaceThrough
 their cuts from `PlacesPremises`, and `places_next` is the step. `placesStep_of` says that
 `PlacesStep` follows once the premises hold wherever the step is taken (#2259).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -139,7 +144,7 @@ theorem measure_facts (given : OperandPremises env start received m prior s f K 
 theorem places_next (given : OperandPremises env start received m prior s f K fn rd q written)
     (P : PlacesPremises R src m prior s f fn rd q written) {n : Nat} (atoms : AtomsTo K fn rd q written n) :
     PlacesTo K fn rd q written (n + 1) :=
-  places_of_facts given (cut_facts given P) (measure_facts given P) atoms
+  places_of_facts given (cut_facts given P) (measure_facts given P) (P.descriptors given atoms) atoms
 
 /-- The step holds wherever its premises do. -/
 theorem placesStep_of

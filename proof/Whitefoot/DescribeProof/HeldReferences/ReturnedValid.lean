@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.FrameRows
-import Whitefoot.DescribeProof.Forms.Scopes
-import Whitefoot.DescribeProof.HeldReferences.Arguments
-import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
-import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
+module
+
+public import Whitefoot.ConcurrencyProof.FrameRows
+public import Whitefoot.DescribeProof.Forms.Scopes
+public import Whitefoot.DescribeProof.HeldReferences.Arguments
+public import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
+public import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
 
 /-!
 # A reference valid after a call was valid before it
@@ -14,6 +16,9 @@ since. So where its reference is valid there, none of the moves ended it, and
 it was valid at the end of the evaluation (`returning_validity`). At the join
 of a started call there are no such acts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 
@@ -397,7 +402,7 @@ theorem call_recorded (h : DescribePremises w permits src env start received)
       a.history = R.history src made.trace ∧ a2.history = R.history src last.trace ∧
         Recorded pre act a made last := by
   obtain ⟨now, prior, made, earlier, g, strand, store, events, c, atEnd, params, within, row, rfl, rfl, ends, _,
-    leaves⟩ := ended
+    leaves, _⟩ := ended
   have sub := (List.suffix_cons now prior).trans within
   have reach := newest_reached (execution_suffix ms made earlier ex (row.before.trans sub))
   have reached := (h.runsAt free reach).owned.1

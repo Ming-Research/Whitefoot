@@ -1,6 +1,8 @@
-import Whitefoot.StateReading
-import Whitefoot.Calls
-import Whitefoot.RelLink
+module
+
+public import Whitefoot.StateReading
+public import Whitefoot.Calls
+public import Whitefoot.RelLink
 
 /-!
 # The two views of a call read one source (parts L6 and L8)
@@ -20,6 +22,9 @@ The paths of the two are compared by the tokens that write them, as `RowsRead`
 compares the rows, and the entries also by what each selects.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 /-! ## Paths by the tokens that write them -/
@@ -34,6 +39,11 @@ def EffStep.rowTokens : EffStep → List String
 /-- The tokens that write the steps of a path of chapter 9's. -/
 def stepTokens (steps : List RStep) : List String :=
   (steps.flatMap RStep.spell).flatMap EffStep.rowTokens
+
+/-- EFF-1 compares reads at the descriptor word supporting the measure.
+The original region still gives the spelling and the value of a page count. -/
+def RowRegion.readWord (r : RowRegion) : RowRegion :=
+  if r.selection = .measure "pages.len" then { r with selection := .measure "len" } else r
 
 namespace Boundary
 
@@ -53,7 +63,7 @@ def entriesOf (b : Boundary T K) (cat : Cat) : List (String × List RStep) :=
 its row, in order: those read below each reference parameter, and those written,
 each with its parameter. -/
 def regionsRead (σ : StateSetting) (name : String) (b : Boundary T K) : Bool :=
-  (b.refParams.all fun x => regionsWritten ((σ.rowPaths name x).map (x, ·)) ((b.entriesOf .reads).filter (·.1 == x))) &&
+  (b.refParams.all fun x => regionsWritten (((σ.rowPaths name x).map RowRegion.readWord).map (x, ·)) ((b.entriesOf .reads).filter (·.1 == x))) &&
     regionsWritten (σ.rowWrites name) (b.entriesOf .writes)
 
 /-- The paths below the parameter `x` a contract's reads are compared by, each

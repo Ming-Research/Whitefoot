@@ -1,7 +1,10 @@
-import Whitefoot.ExchangeOf
-import Whitefoot.Judgments
-import Whitefoot.MemberKinds
-import Whitefoot.ViewsTyped
+module
+
+public import Whitefoot.ExchangeOf
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.Judgments
+public import Whitefoot.MemberKinds
+public import Whitefoot.ViewsTyped
 
 /-!
 # What two views of one program give part L4
@@ -19,6 +22,9 @@ and `ViewsOverlapSound` its overlap answers. `GuardReadsCovered`
 statement's guard, whose reads are accesses of no row, and
 `GuardReadsDeclared` puts them under the declared one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -95,7 +101,7 @@ chapter 9's body. -/
 def ViewsCoverWrites : Prop :=
   ∀ (C P T K : Type) [Code C P] [PointReading P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
-    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
+    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → ProjectionAgrees prog r →
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
     ∀ m, NoneTaken m → RowKindCoveredAt true R.code R.env prog r m
 
@@ -105,7 +111,7 @@ that says which place a position of such a cut selects. -/
 def ViewsCoverReads : Prop :=
   ∀ (C P T K : Type) [Code C P] [PointReading P] [DecidableEq T] [TypeSys T] [ContractReads K] (R : Realized C P T) (prog : Prog T K)
     (r : Realization T P) (vm : ViewMap),
-    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val →
+    ViewsAgree R.tc R.pr R.prog prog r.states vm → RunsAgree vm R.nodeOf r R.val → ProjectionAgrees prog r →
     RealizesProgram R.code R.env R.tc R.pr R.prog R.nodeOf R.val →
     ∀ m, NoneTaken m → RowKindCoveredAt false R.code R.env prog r m
 

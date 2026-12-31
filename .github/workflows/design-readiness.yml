@@ -8,7 +8,7 @@
 # the design tree is recorded by its decisions and by git history). A draft
 # shows the job as skipped, so work in progress never turns it red; it runs
 # where its answer decides something: a pull request that is ready for
-# review, and main.
+# review, and main where the engine's verified check has not covered it.
 #
 # The wf-agents engine runs this workflow as one of its full workflows
 # (`ci.full` of wf-agents.toml), by hand on main's file, giving the commit to
@@ -71,7 +71,11 @@ jobs:
     # it is about to merge.
     if: github.event_name != 'pull_request' || (!github.event.pull_request.draft && (github.event.pull_request.head.repo.full_name != github.repository || !startsWith(github.head_ref, 'work-')))
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     outputs:
       lot: ${{ steps.base.outputs.lot }}
     steps:
@@ -84,9 +88,21 @@ jobs:
           # The design-tree skill's lint and CI base script, design/skill.
           submodules: true
 
+      - name: Look for the engine's check of this push
+        id: reuse
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WHITEFOOT_AGENTS_APP_ID: ${{ vars.WF_AGENTS_APP_ID }}
+          WHITEFOOT_PROOF_MACHINE: ${{ vars.WF_AGENTS_PROOF_MACHINE }}
+        run: |
+          action=$(python3 -B .github/lot-check.py design-readiness.yml)
+          echo "action=$action" >> "$GITHUB_OUTPUT"
+
       # The checks that compare a branch with main read the remote-tracking
       # ref origin/main (.github/merge-base.sh); no local main branch is made.
       - name: Fetch main
+        if: steps.reuse.outputs.action != 'skip'
         run: |
           git fetch --no-tags --prune origin +refs/heads/main:refs/remotes/origin/main
 
@@ -96,6 +112,7 @@ jobs:
       # design/skill/review-base.sh selects the review base.
       - name: Select the design review base
         id: base
+        if: steps.reuse.outputs.action != 'skip'
         env:
           PUSH_BEFORE: ${{ github.event.before }}
           ENGINE_COMMIT: ${{ inputs.commit }}
@@ -113,6 +130,7 @@ jobs:
           git log --oneline -1 "$design_review_base"
 
       - name: Require a specification log entry and no design log
+        if: steps.reuse.outputs.action != 'skip'
         run: make design-ready
 
   # Only in a run the engine asked for: how the check ended, as JUnit XML in

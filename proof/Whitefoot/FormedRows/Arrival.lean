@@ -1,7 +1,12 @@
-import Whitefoot.FormedRows.Redirect
-import Whitefoot.FormedRows.MemberCall
+module
+
+public import Whitefoot.FormedRows.Redirect
+public import Whitefoot.FormedRows.MemberCall
 
 /-! # Rows at every point reached from the entry -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 
