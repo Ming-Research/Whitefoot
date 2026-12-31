@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.Expressions.ExchangeEquations
+import Whitefoot.DescribeProof.Expressions.ExchangeTypes
 import Fixtures.CallPremises
 import Fixtures.FragmentRelations
 import Fixtures.OwnWrites
@@ -12,6 +12,25 @@ namespace ExchangeWalks
 
 open Kernel RelProbe StateProbe StateCounter.CallPremises
 open StateCounter.CallValues (slots unitTy)
+
+/-- The types of the two places of each exchange, each asked of the other. The
+library proves them one from the exchange's own event and takes no equation.
+These list what the source's typing says of the two arguments. -/
+def exchangeEquations {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn) :
+    List (Option σ.Ty × Option σ.Ty) :=
+  (typedExprs f).flatMap fun (pos, e) =>
+    match e.kids with
+    | [.node "call" ck] =>
+      match resolveCall prm src (.node "call" ck) with
+      | .exchange =>
+        match callArgs ck with
+        | [(_, a), (_, b)] =>
+          let x := exchangedTy sp f pos a
+          let y := exchangedTy sp f pos b
+          [(x, y), (y, x)]
+        | _ => []
+      | _ => []
+    | _ => []
 
 def operand (name index : String) : Tree :=
   .node "fieldinit" [wordLeaf name, wordLeaf ":",

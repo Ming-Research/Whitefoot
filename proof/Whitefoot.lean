@@ -2801,7 +2801,6 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeStore
 public import Whitefoot.DescribeProof.Expressions.ExchangeStops
 public import Whitefoot.DescribeProof.Expressions.ExchangeTaken
 public import Whitefoot.DescribeProof.Expressions.ExchangeThrough
-public import Whitefoot.DescribeProof.Expressions.ExchangeEquations
 public import Whitefoot.DescribeProof.Expressions.ExchangeTypes
 public import Whitefoot.DescribeProof.Expressions.GuardSite
 public import Whitefoot.DescribeProof.Expressions.Guards

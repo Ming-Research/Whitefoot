@@ -19,15 +19,14 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
 
 /-- The second operand's own walk witnesses the value at each consumption. -/
 theorem ExchangeSite.words (u : ExchangeSite R src m prior)
-    (typing : ExchangeTyping (R.source src) (R.params src) (R.stateParams src))
     (h : DescribePremises w permits src env start received) :
     ExchangeWords u.f.readAct u.b.store u.endWalk.store u.bs := by
   have four : OnEdge R src m prior u.s u.f (u.as ++ u.bs ++ [u.i,u.j,u.c,u.d]) u.st u.a u.held :=
     OnEdge.next (later := [.lit u.name .unit u.ty]) (by simpa using u.row.1)
-  have ordinary := (exchange_writes_on_edge h.accepts h.reads h.laws typing u.lookup four u.listed u.inside u.kids
-    u.swap u.args u.arg₁ u.arg₂ u.firstActs u.secondActs u.ri u.rj u.wc u.wd).2.1
-  obtain ⟨_,_,_,_,_,_,_,_,typed,_⟩ := exchange_source h.accepts h.reads h.laws typing u.lookup four u.listed
-    u.inside u.kids u.swap u.args
+  have ordinary := (exchange_writes_on_edge h.accepts h.reads h.laws u.lookup four u.listed u.inside u.kids
+    u.args u.arg₁ u.arg₂ u.firstActs u.secondActs u.ri u.rj u.wc u.wd).2.1
+  obtain ⟨_,_,_,_,_,_,_,_,typed⟩ := exchange_source h.accepts h.reads h.laws u.lookup four u.listed
+    u.inside u.kids
   rw [u.args] at typed
   exact exchange_operand_words (R := R) (program := src) (reading_key u.listed) (reading_measure u.listed)
     u.plain (typed u.right (List.mem_cons_of_mem _ List.mem_cons_self)).1 u.arg₂ ordinary u.secondActs u.secondWalk
@@ -45,7 +44,6 @@ structure BeforeExchange (u : ExchangeSite R src m prior) (v : SValuation)
       ∃ s, Emptied s u.b.store ∧ selectorBacked (s.get? key) = true
 
 theorem ExchangeSite.cuts (u : ExchangeSite R src m prior)
-    (typing : ExchangeTyping (R.source src) (R.params src) (R.stateParams src))
     (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
     (so : DescribedSoFar (R := R) src env start received m prior)
@@ -60,7 +58,7 @@ theorem ExchangeSite.cuts (u : ExchangeSite R src m prior)
     intro v hv cv x r scope
     exact OwnWriteApart.value_place (u.located.edge.placed v hv cv)
       (edge.named h.accepts h.reads h.laws u.lookup u.listed scope).2
-  have words := u.words typing h
+  have words := u.words h
   obtain ⟨wf,acts⟩ := edge.formed h.accepts h.reads h.laws
   obtain ⟨bs,last⟩ := RootTypes.formed_append acts
   have empties := (operands_empty u.rd u.fuel).place _ _ _ u.secondActs

@@ -46,3 +46,39 @@ run_cmd do
               if let .const statement [] := th.type then
                 if n == statement then exactProof := true
     logInfo m!"{n} is a closed statement, open file = {registered}, imported proof = {exactProof}"
+
+/-- Whether the statement or the value of `start`, or of a constant they name,
+names `target`. -/
+partial def dependsOn (env : Lean.Environment) (start target : Lean.Name) : Bool :=
+  let rec visit (todo : List Lean.Name) (seen : Lean.NameSet) : Bool :=
+    match todo with
+    | [] => false
+    | n :: rest =>
+      if n == target then true
+      else if seen.contains n then visit rest seen
+      else
+        let next := match env.find? n with
+          | some c =>
+            let value := (c.value? (allowOpaque := true)).map (·.getUsedConstants.toList) |>.getD []
+            let parts := match c with
+              | .inductInfo i => i.ctors
+              | _ => []
+            c.type.getUsedConstants.toList ++ value ++ parts
+          | none => []
+        visit (next ++ rest) (seen.insert n)
+  visit [start] {}
+
+-- The place of an exchange event is a premise of the proofs. What a reader
+-- accepts, the trusted base and the three guarantees do not name it.
+open Lean Elab Command in
+run_cmd do
+  let env ← getEnv
+  let premises := [``ExchangesAtTheirEvents, ``OwnershipPremises]
+  for n in premises do
+    unless env.contains n do throwError "{n} is missing"
+  unless dependsOn env ``OwnershipPremises ``ExchangesAtTheirEvents do
+    throwError "the search does not find the premise where it is stated"
+  for n in [``Reader.Accepts, ``Reader.TrustedBase, ``Reader.NeverStuck, ``Reader.FactsHold, ``Reader.RaceFree] do
+    unless env.contains n do throwError "{n} is missing"
+    for premise in premises do
+      if dependsOn env n premise then throwError "{n} depends on {premise}"

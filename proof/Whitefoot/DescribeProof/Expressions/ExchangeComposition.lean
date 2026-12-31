@@ -46,11 +46,10 @@ def ExchangeBeforePoints (R : Reader) (src : SourceProgram) (_ : Env) (_ : Entry
     ∀ v, u.mid v → CoversUnder (R.setting src) (u.st.applyAll u.as) u.b v →
       ∃ A, BeforeExchange u v A
 
-theorem exchange_inputs_of_points (types : EveryDescribed ExchangeTypesAt)
-    (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
+theorem exchange_inputs_of_points (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (points : EveryDescribed ExchangeBeforePoints) : EveryDescribed ExchangeInputs := by
   intro R w permits src env start received h free m prior so u indirect consumed
-  exact u.cuts (types R w permits src env start received h free m prior so) covered formed h so (points R w permits src env start received h free m prior so u indirect consumed)
+  exact u.cuts covered formed h so (points R w permits src env start received h free m prior so u indirect consumed)
 
 theorem exchanges_of_prefixes (types : EveryDescribed ExchangeTypesAt)
     (places : PlacesStep)
@@ -63,12 +62,9 @@ theorem exchanges_of_prefixes (types : EveryDescribed ExchangeTypesAt)
     (ended : EndedStayEnded) (there : WrittenReferentsThere) (uses : ParameterUsesChecked)
     (points : EveryDescribed ReadPoints) (before : EveryDescribed ExchangeBeforePoints)
     (sources : ExchangeSourceFacts) : EveryDescribed RowExchangesAtOrigin :=
-  exchanges_of_found types (fun R w permits src env start received h free m prior so =>
-    (sources covered formed typed ways selects refs known led keys written
-      R w permits src env start received h free m prior so).1)
-    places forms entries selections whole covered formed typed ways selects refs known led
+  exchanges_of_found types places forms entries selections whole covered formed typed ways selects refs known led
     keys others written (exchange_reads_of_points covered formed typed ways selects refs known loops headers calls ended
-      there uses points) (exchange_inputs_of_points types covered formed before) (exchange_second_of_sources sources)
+      there uses points) (exchange_inputs_of_points covered formed before) (exchange_second_of_sources sources)
 
 theorem values_of_prefixes (types : EveryDescribed ExchangeTypesAt)
     (places : PlacesStep)

@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Expressions.Exchange
-public import Whitefoot.DescribeProof.Expressions.ExchangeEquations
+public import Whitefoot.StateTypes
 
 /-!
 # The type of a saved operand at the opposite write [OP-11]
@@ -14,13 +14,25 @@ type of the same source path, even after a write has changed the version.
 @[expose] public section
 
 
+namespace Kernel
+
+/-- The type of the place an exchange argument names [OP-11]. A borrow
+writes the place itself. A reference binding supplies its referent type
+without inventing a dereference expression for the reader to type. -/
+def exchangedTy {σ : StateSetting} (sp : SourceStateParams σ) (f : SourceFn) (pos : SPos) (a : Tree) : Option σ.Ty :=
+  match borrowedOutright (atomExpr a) with
+  | some p => sp.exprTy f pos (placeExpr p)
+  | none => (operandTy sp f pos a).bind σ.referent
+
+end Kernel
+
 namespace Kernel.DescribeProof.RootTypes
 
 open StateProof StateProof.Extend _root_.Kernel.DescribeProof.Formed
 
 variable {σ : StateSetting} {rd : ActReads σ} {B : String → Option σ.Ty}
   {fuel : Nat} {name : String} {p : Tree} {acts : List (Act σ)} {q : PlaceAt}
-  {st S : State σ} {o : Option σ.Ty}
+  {st S : State σ} {o o' : Option σ.Ty}
 
 /-- The reference read while finding a known referent determines the type
 of the path used at a later write. -/
@@ -184,19 +196,22 @@ theorem exchange_operand_type (hl : StateLaws σ)
       exact saved
 
 
-/-- Both writes use the old operand names. In particular the type of the
-first name is carried over the second read and the first write. -/
+/-- Each operand is a single place with a type of its own. Both writes use
+the old operand names, so they are typed where the two saved values have one
+type. That of the first name is carried over the second read and the first
+write. -/
 theorem exchange_writes_typed (hl : StateLaws σ) {x y v z : String} {l r : Tree}
     {as bs : List (Act σ)} {left right : PlaceAt} {a b c d : Act σ}
     (lp : placeActs rd x fuel l = some (as, left)) (rp : placeActs rd y fuel r = some (bs, right))
     (ra : left.reading x = some a) (rb : right.reading y = some b)
     (wc : left.writing y v = some c) (wd : right.writing x z = some d)
     (w : WF st) (rooted : Rooted rd B st)
-    (lt : runBorrow? l = none → PlaceTyped rd B l o) (rt : runBorrow? r = none → PlaceTyped rd B r o)
+    (lt : runBorrow? l = none → PlaceTyped rd B l o) (rt : runBorrow? r = none → PlaceTyped rd B r o')
     (made : st.actsFormed (as ++ bs ++ [a, b, c, d]) = true) :
     let before := ((st.applyAll (as ++ bs)).perform a).perform b
     (runBorrow? l = none ∧ ¬ PlaceTyped rd B l none) ∧
-      (runBorrow? r = none ∧ ¬ PlaceTyped rd B r none) ∧ c.WritesTyped before ∧ d.WritesTyped (before.perform c) := by
+      (runBorrow? r = none ∧ ¬ PlaceTyped rd B r none) ∧
+      (valueTy before x = valueTy before y → c.WritesTyped before ∧ d.WritesTyped (before.perform c)) := by
   obtain ⟨ab, tail⟩ := formed_append made
   obtain ⟨fa, fb⟩ := formed_append ab
   let s := st.applyAll (as ++ bs)
@@ -216,17 +231,18 @@ theorem exchange_writes_typed (hl : StateLaws σ) {x y v z : String} {l r : Tree
     unfold s
     rw [State.applyAll_append]
     exact keeps_acts hl (applyAll_wf hl w fa) fb
-  obtain ⟨singleL, reachL, t, leftTy, ax, firstWrite⟩ := exchange_operand_type hl lp w fa rooted lt keep ws roots ra first.1
+  obtain ⟨singleL, reachL, t, _, ax, firstWrite⟩ := exchange_operand_type hl lp w fa rooted lt keep ws roots ra first.1
   have next : Keeps ((st.applyAll as).applyAll bs) (s.perform a) := by
     rw [← State.applyAll_append]
     exact keeps_act hl ws first.1
   have one : s.actsFormed [a] = true := Bool.and_eq_true_iff.mpr ⟨first.1, rfl⟩
-  obtain ⟨singleR, reachR, _, rightTy, by_, secondWrite⟩ := exchange_operand_type hl rp (applyAll_wf hl w fa) fb
+  obtain ⟨singleR, reachR, _, _, by_, secondWrite⟩ := exchange_operand_type hl rp (applyAll_wf hl w fa) fb
     (rooted.along hl w fa (place_rootless lp)) rt next wa (roots.along hl ws one (rootless_one noA)) rb second.1
-  cases leftTy.symm.trans rightTy
   have bc : (s.perform a).actsFormed [b, c] = true :=
     Bool.and_eq_true_iff.mpr ⟨second.1, Bool.and_eq_true_iff.mpr ⟨third.1, rfl⟩⟩
-  exact ⟨⟨singleL, reachL⟩, ⟨singleR, reachR⟩, firstWrite [a, b] (Bool.and_eq_true_iff.mpr ⟨first.1, Bool.and_eq_true_iff.mpr ⟨second.1, rfl⟩⟩)
+  refine ⟨⟨singleL, reachL⟩, ⟨singleR, reachR⟩, fun same => ?_⟩
+  cases ((keeps_act hl wa second.1).value ax).symm.trans (same.trans by_)
+  exact ⟨firstWrite [a, b] (Bool.and_eq_true_iff.mpr ⟨first.1, Bool.and_eq_true_iff.mpr ⟨second.1, rfl⟩⟩)
       (rootless_cons noA (rootless_one noB)) y v c wc by_,
     secondWrite [b, c] bc (rootless_cons noB (rootless_one noC)) x z d wd
       (((keeps_act hl wa second.1).trans (keeps_act hl wb third.1)).value ax)⟩
@@ -237,26 +253,23 @@ namespace Kernel.DescribeProof
 
 open RootTypes StateProof
 
-/-- Recover the source equation at the current state, even when a part move
+/-- Recover the typed source walk at the current state, even when a part move
 has replaced one of the source operands by a held name. -/
 theorem exchange_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {fn : SourceFn}
     {acts : List (Act (R.setting src))} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (typing : ExchangeTyping (R.source src) (R.params src) (R.stateParams src))
     (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f acts st a held)
     {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
     (mem : (q, written e) ∈ typedExprs fn) {ck : List Tree}
-    (kids : e.kids = [.node "call" ck]) (swap : resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange)
-    {n k : Option String} {l r : Tree} (args : callArgs ck = [(n, l), (k, r)]) :
+    (kids : e.kids = [.node "call" ck]) :
     ∃ rootTy pageTy mv B,
       MapRead (R.params src) (R.stateParams src) (R.source src) fn rootTy pageTy ∧
       WalkTypes (R.params src) (R.stateParams src) (R.source src) fn q mv rd rootTy B ∧
       Rooted rd B st ∧ (∀ t, written t = mv.written t) ∧
-      (∀ a ∈ (callArgs ck).map Prod.snd, a.prod = "atom" ∧ (q, mv.written (atomExpr a)) ∈ typedExprs fn) ∧
-      exchangedTy (R.stateParams src) fn q (mv.written l) = exchangedTy (R.stateParams src) fn q (mv.written r) := by
+      ∀ a ∈ (callArgs ck).map Prod.snd, a.prod = "atom" ∧ (q, mv.written (atomExpr a)) ∈ typedExprs fn := by
   obtain ⟨st0, _, before, after, _, transfer, rfl, _⟩ := edge
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   have named : (SPt.of f.point).fn = fn.name := (eq_of_beq (by have is := List.find?_some found; exact is)).symm
@@ -276,10 +289,6 @@ theorem exchange_source {R : Reader} {src : SourceProgram} {m : Machine SourcePt
     show Tree.node "expr" [mv.written (.node "call" ck)] = _
     rw [written_node (by decide) (by decide)]
   rw [shape] at mem
-  have writtenArgs : callArgs (ck.map mv.written) = [(n, mv.written l), (k, mv.written r)] := by
-    rw [args_back walk.atoms, args]
-    rfl
-  refine ⟨?_, typing.exchange hf mem rfl ((resolve_written walk.atoms ck).trans swap) writtenArgs⟩
   intro a ha
   have there : mv.written a ∈ (callArgs (ck.map mv.written)).map Prod.snd := by
     obtain ⟨⟨label, arg⟩, present, rfl⟩ := List.mem_map.mp ha
@@ -463,19 +472,19 @@ namespace Kernel.DescribeProof
 
 open RootTypes StateProof StateProof.Extend
 
-/-- The two write obligations on an edge follow from the source equation
-and formation, with the first write included in the second state. -/
+/-- Formation of an edge gives each operand a single place, and gives the two
+writes their types where the two saved values have one type, with the first
+write included in the second state. -/
 theorem exchange_writes_on_edge {R : Reader} {src : SourceProgram} {m : Machine SourcePt}
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {fn : SourceFn}
     {as bs : List (Act (R.setting src))} {i j c d : Act (R.setting src)} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (typing : ExchangeTyping (R.source src) (R.params src) (R.stateParams src))
     (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f (as ++ bs ++ [i, j, c, d]) st a held)
     {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
     (mem : (q, written e) ∈ typedExprs fn) {ck : List Tree}
-    (kids : e.kids = [.node "call" ck]) (swap : resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange)
+    (kids : e.kids = [.node "call" ck])
     {n k : Option String} {l r : Tree} (args : callArgs ck = [(n, l), (k, r)])
     {depth : Nat} {p t : Tree} (left : referredPlace? l = some p) (right : referredPlace? r = some t)
     {x y v z : String} {u w : PlaceAt}
@@ -486,15 +495,15 @@ theorem exchange_writes_on_edge {R : Reader} {src : SourceProgram} {m : Machine 
     (runBorrow? p = none ∧ ∀ o, l = .node "atom" [.node "borrow_expr" [o, p]] →
       measured? (R.params src) (R.source src) p = none) ∧
     (runBorrow? t = none ∧ ∀ o, r = .node "atom" [.node "borrow_expr" [o, t]] →
-      measured? (R.params src) (R.source src) t = none) ∧ c.WritesTyped before ∧ d.WritesTyped (before.perform c) := by
-  obtain ⟨_, _, _, _, map, walk, rooted, _, typed, same⟩ :=
-    exchange_source accepts reads laws typing found edge listed mem kids swap args
+      measured? (R.params src) (R.source src) t = none) ∧
+    (valueTy before x = valueTy before y → c.WritesTyped before ∧ d.WritesTyped (before.perform c)) := by
+  obtain ⟨_, _, _, _, map, walk, rooted, _, typed⟩ :=
+    exchange_source accepts reads laws found edge listed mem kids
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   rw [args] at typed
   have lt := fun lp => exchange_place_type reads laws hf map walk (typed l List.mem_cons_self) left lp first
   have rt := fun rp => exchange_place_type reads laws hf map walk (typed r (List.mem_cons_of_mem _ List.mem_cons_self))
     right rp second
-  rw [← same] at rt
   obtain ⟨wf, made⟩ := edge.formed accepts reads laws
   obtain ⟨⟨lp, lh⟩, ⟨rp, rh⟩, writes⟩ :=
     exchange_writes_typed laws first second ri rj wc wd (wellFormed_iff.1 wf) rooted lt rt made
@@ -516,18 +525,16 @@ theorem exchange_result_type {R : Reader} {src : SourceProgram} {m : Machine Sou
     {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt} {fn : SourceFn}
     {acts : List (Act (R.setting src))} {st : State (R.setting src)} {a : ArrivalAt (R.setting src)}
     {held : SValuation → Prop} (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
-    (typing : ExchangeTyping (R.source src) (R.params src) (R.stateParams src))
     (found : (R.source src).fn? f.point.fn = some fn) (edge : OnEdge R src m prior s f acts st a held)
     {tree : Tree} {rd : ActReads (R.setting src)} {fuel : Nat} {q : SPos} {written : Tree → Tree}
     (listed : (tree, rd, fuel, q, written) ∈
       rowReads (R.params src) (R.stateParams src) (R.source src) fn f.point) {e : Tree}
     (mem : (q, written e) ∈ typedExprs fn) {ck : List Tree}
     (kids : e.kids = [.node "call" ck]) (swap : resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange)
-    {n k : Option String} {l r : Tree} (args : callArgs ck = [(n, l), (k, r)])
     {ty : (R.setting src).Ty} (lit : rd.litTy .unit = some ty) :
     rd.exprTy e = some ty ∧ (R.setting src).typed .unit ty = true := by
   obtain ⟨_, _, _, _, map, walk, _, back, _⟩ :=
-    exchange_source accepts reads laws typing found edge listed mem kids swap args
+    exchange_source accepts reads laws found edge listed mem kids
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some found
   rw [back] at mem
   have typed := expr_typed reads laws hf map walk mem

@@ -20,7 +20,6 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
 Use the row's own event for selector and physical slot information. -/
 theorem exchange_site_held (covered : StepStaysCovered) (formed : AcceptedCodeFormed)
     (h : DescribePremises w permits src env start received)
-    (events : ExchangesAtTheirEvents (w.realized src env start received))
     (free : RaceFreeRuns (R.started src start received) env)
     (so : DescribedSoFar (R := R) src env start received m prior)
     (u : ExchangeSite R src m prior)
@@ -80,7 +79,7 @@ theorem exchange_site_held (covered : StepStaysCovered) (formed : AcceptedCodeFo
   let part := RowPart.ofPrefix good (h.tries free).attempts run point bodyAt nodeAt state prefix_
   obtain ⟨pre,post,l,r,⟨I⟩,count,x,y,gx,gy,_⟩ := EventCut.exchange_boundary part
     (h.tries free).headers h.ownership.named h.ownership.states
-    (fun a b more path => events _ _ _ _ _ _ _ _ _
+    (fun a b more path => h.ownership.exchanges free _ _ _ _ _ _ _ _ _
       (Realized.run_running.mp run) point part.nodeAtRow a b more _ _ path) u.plain rfl
   obtain ⟨dest,other⟩ := named v before cv
   rcases exchange_held_at I count u.plain rfl gx gy kept h.laws wf once alive u.wc

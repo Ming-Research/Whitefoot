@@ -11,8 +11,10 @@ references and subscripts. The row of `othersInstead` exchanges two bindings at
 a node with no exchange, whose events make the same accesses and give the same
 values in this run: `RowsAttemptTheirNode` accepts it, and OP-11 judges nothing
 there. `exchange_event_not_implied` checks this in the kernel with every premise
-about runs that `Tests` decides, so `ExchangesAtTheirEvents` follows from none
-of them.
+about runs that `Tests` decides, so `ExchangesAtTheirEvents` does not follow from
+them and is a field of its own of `OwnershipPremises`. The code has no complete
+`Reader`, and `views`, `keys` and `borrows` are not checked of it: it is no
+counterexample to all of `DescribePremises`.
 -/
 
 namespace ExchangeEvents
@@ -35,6 +37,7 @@ def stands (L : Lowered) (pt : Pt) : Option (Bool × Bool) := do
 exchange of the two. -/
 def numbers (evs : List (Ev T)) : Lowered :=
   { prog := [{
+      results := ["Status"],
       locals := [("x", "u64", .own), ("y", "u64", .own)],
       nodes := [
         nd [.init "x" (.leaf (lit (u 1))), .init "y" (.leaf (lit (u 2)))] [1],
@@ -59,7 +62,7 @@ def othersInstead : Lowered :=
 /-! ## The event does not follow from the other premises about runs -/
 
 open Probe.InOrderRuns (Tests)
-open Probe.MembersRealize (ExitsWith exits_none placeable releasesAt releasesAt_get)
+open Probe.MembersRealize (placeable releasesAt releasesAt_get)
 
 def othersStates : Probe.MembersRealize.States :=
   lit% othersInstead.prog.zipIdx.map fun (b, i) => (i, (analyzeBody cells (othersInstead.pr i) b).pass.ins)
@@ -106,11 +109,12 @@ theorem others_tests : Tests othersRun Sym.own othersListed.insOf placeable 60 w
       simpa [Realized.stateAt, Realized.analysis, othersRun, body'] using state
     have ran : execRow st.reach (othersListed.rowAt f.point f.act) s [] = .ok store evs ctl := ran
     rw [point] at ran
-    have finishes : RowFinishes (ExitsWith (releasesAt f.act
+    have finishes : RowFinishes (Probe.MembersRealize.ExitsWith (releasesAt f.act
         (nodeReleases (ctxAt cells (othersListed.pr fn) b j) a node.evs).1)) (othersListed.rowAt (fn, j) f.act) := by
       by_cases patched : ((fn, j) : Pt) = (0, 1)
       · rw [patched, others_row]
-        exact .read _ _ fun _ => .read _ _ fun _ => .write _ _ _ (.write _ _ _ (.finish _ (exits_none rfl)))
+        exact .read _ _ fun _ => .read _ _ fun _ =>
+          .write _ _ _ (.write _ _ _ (.finish _ (Probe.MembersRealize.exits_none rfl)))
       · rw [others_plain patched]
         exact Probe.MembersRealize.exits_nodeRow othersListed f.act body atNode input
     have same := own_execRow_finishes st.reach finishes ran rel carries
