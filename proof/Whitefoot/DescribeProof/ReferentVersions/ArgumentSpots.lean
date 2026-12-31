@@ -122,7 +122,7 @@ theorem argument_spot (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {
   obtain rfl : rty = rty' := Option.some.inj (refers.symm.trans refers')
   obtain ⟨qx, pathX, alike⟩ := paths x mem
   rw [root, Option.bind_some] at value
-  rw [held', type, value] at within
+  rw [held, type, value] at within
   obtain ⟨tp', l, qy, listed', pathY, names⟩ := held_named within (write_located wf parented ht) refers (typed_held listed)
   obtain rfl := typed_once listed listed'
   have pathY : pathOf st v t.root ref y = some qy := pathY
