@@ -232,6 +232,13 @@ def PassedOn (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : N
     AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
     boundaryOf prog site.callee = some callee → PassedPathsStand r (ms j) g gn k callee site.args (ms (j + 1)) act
 
+/-- The call paths on that edge when the selected strand takes it. -/
+def PassedOnSelected (c : C) (env : Env) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P)
+    (sources : Nat → StepSource) (j : Nat) : Prop :=
+  ∀ s st g act gn k gf gb site callee, BeginsAt c env (ms j) s st g (ms (j + 1)) act → sources j = .strand s →
+    AtNode prog r g.point gn k gf gb → (gb.node k).callSite? = some site →
+    boundaryOf prog site.callee = some callee → PassedPathsStand r (ms j) g gn k callee site.args (ms (j + 1)) act
+
 omit [TypeSys T] [ContractReads K] in
 theorem passedOn (run : RunTo c env ms p) (all : PassedPathsStandAt c env prog r (ms p))
     (j : Nat) (lt : j < p) : PassedOn c env prog r ms j :=

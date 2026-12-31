@@ -1,0 +1,393 @@
+import Fixtures.OuterReferencesRunTesting
+
+/-! # Hand-back through loops, aliases, calls and three layers
+
+The reference is [REF-1]: a reference names the place its formation evaluated,
+whatever the bindings and references it was formed from hold later. The machine's
+store holds that place, so at each use, launch and hand-back the path the ledger
+kept (`LastBound.whole`) must select the slots stored there. [PAR-1] gives the
+end: that of the source run in order (`MemberProbe.wrongWithSkipped`), with the
+slots written here.
+
+No rule of the source checks is taken for granted. The programs with loops,
+aliases and calls lie outside what `CheckedRoots` accepts, and the ledger must
+follow them all the same. -/
+
+namespace ReferenceHandBackTesting
+
+open Kernel DerivedSites MemberProbe
+
+/-- The slots that a kept path selects. Each offset of it is a literal. -/
+def recorded (st : Store) (act : ActId) (e : LastBound) : Option (List Place) :=
+  e.whole.bind fun q => (offsetValues (q.offsets.map (launchOffset {} act))).bind fun v =>
+    (concretize siteCells v st act q.place).map Sel.places
+
+def stored (st : Store) (act : ActId) (r : String) : Option (List Place) :=
+  (st.root? (.binding act r)).bind Held.targets
+
+structure Found where
+  problems : List String := []
+  returns : Nat := 0
+  launches : Nat := 0
+  uses : Nat := 0
+
+/-- One step compared with the store: the inputs of an ordinary row, the
+references a launch reads, and what a member's return leaves at its receiver. -/
+def judge (c : SiteCode) (flows : String → Option RefFlow) (L next : Ledger) (m : Machine SourcePt)
+    (s : StepSource) (after : Machine SourcePt) (acc : Found) : Found := Id.run do
+  let some f := rowFrame? m s | return acc
+  let some w := flows f.point.fn | return { acc with problems := acc.problems ++ ["no flow"] }
+  let mut acc := acc
+  let st := launchStore m f
+  match c.siteAt f.point with
+  | some site =>
+    if after.launches.length == m.launches.length then return acc
+    let here := L.atLaunch c.base.params c.base.source f
+    for (r, qs) in c.outerReferences site do
+      let held := stored st f.act r
+      let e := here.now w.reads f.act r
+      let live := held.any fun ps => !ps.isEmpty && ps.all st.placeExists
+      let listed := qs.all (·.isSome) && qs.any fun q => q.any fun q => formedTargets here st f.act q == held
+      if live && listed && recorded st f.act e == held then acc := { acc with launches := acc.launches + 1 }
+      else acc := { acc with problems := acc.problems ++
+        [s!"launch at {site.first}: {r} stored {reprStr held}, recorded {reprStr (recorded st f.act e)}, listed {listed}"] }
+  | none =>
+    if f.point.phase == memberReturnPhase then
+      if let some (.member v) := f.point.caller then
+        for r in v.bound do
+          let owner := v.owner f.act r
+          let some g := (after.strands.flatMap (·.facing)).find? (·.act == owner)
+            | acc := { acc with problems := acc.problems ++ [s!"no receiver of {r} from {v.region}"] }
+          let got := launchStore after g
+          let held := stored got owner r
+          let e := next.now w.reads owner r
+          if held.isSome && recorded got owner e == held then acc := { acc with returns := acc.returns + 1 }
+          else acc := { acc with problems := acc.problems ++
+            [s!"return from {v.region}: {r} stored {reprStr held}, recorded {reprStr (recorded got owner e)}"] }
+    else if f.point.phase == 0 then
+      for r in (usedRefs w.reads.f [f.point.pos]).filter w.names.contains do
+        if let some ps := stored st f.act r then
+          let e := L.now w.reads f.act r
+          if recorded st f.act e == some ps then acc := { acc with uses := acc.uses + 1 }
+          else acc := { acc with problems := acc.problems ++
+            [s!"use at {f.point.pos}: {r} stored {reprStr ps}, recorded {reprStr (recorded st f.act e)}"] }
+  return acc
+
+def follow (c : SiteCode) (flows : String → Option RefFlow) (env : Env) (pick : Nat → Nat → Nat) :
+    Nat → Ledger → Machine SourcePt → Found → Found
+  | 0, _, _, acc => { acc with problems := acc.problems ++ ["out of steps"] }
+  | n + 1, L, m, acc =>
+    let steps := (stepSources m).filterMap fun s => (stepAt c env m s).map (s, ·)
+    match steps[pick n steps.length]? with
+    | none => if m.ended.isSome then acc else { acc with problems := acc.problems ++ ["stopped"] }
+    | some (s, after) =>
+      let next := L.stepIn c (fun pt => flows pt.fn) m s after
+      follow c flows env pick n next after (judge c flows L next m s after acc)
+
+structure Case where
+  program : Program
+  skipped : List Listed := []
+  /-- How many bindings are handed back, and at least how many references
+  the launches read. -/
+  returns : Nat
+  launches : Nat
+
+/-- Compare every step under each choice of overlap for the outer and the
+inner sites, and each of the three schedules. -/
+def Case.wrong (x : Case) : List String :=
+  let p := x.program
+  let c := p.code
+  let table := p.source.fns.map fun f => (f.name, some (RefFlow.of (.of c.base.params p.source f)))
+  let flows := fun fn => (table.lookup fn).join
+  wrongWithSkipped p x.skipped ++
+    ([(false, false), (true, true), (true, false), (false, true)].flatMap fun (outer, inner) =>
+      let env : Env := { overlap := fun origin _ => if origin.isEmpty then outer else inner }
+      picks.zipIdx.flatMap fun (pick, i) =>
+        let got := follow c flows env.unordered pick fuel {} (Machine.start c) {}
+        let counts := if got.returns == x.returns && x.launches ≤ got.launches && 0 < got.uses then []
+          else [s!"{got.returns} returns, {got.launches} launches, {got.uses} uses"]
+        (got.problems.take 3 ++ counts).map fun msg =>
+          s!"{p.name}, outer {outer}, inner {inner}, schedule {i}: {msg}")
+
+def run (first : SPos) (count : Nat) : SourceSite := { fn := "main", first, count }
+
+def loops (range : String) (body : List String) : List String :=
+  [s!"  for (i in {range}) \{"] ++ body ++ ["  }"]
+
+/-- A member is a loop that rebinds the reference. -/
+def looped (range : String) (slot : Nat) : Program :=
+  { name := s!"a loop over {range} hands back its last binding"
+    source := mainOf ([array "a" 4, "  let r = &a[0_u64];"] ++ loops range ["    set r = &a[i];"] ++
+      ["  let k = 4_u64;", "  let v = r^;", "  let j = 5_u64;"])
+    sites := some [run [2] 2, run [4] 2]
+    watch := [("r", [1], refToElement [0] slot), ("v", [4], u64V 0)] }
+
+/-- The loop is a member of a group inside a member, so its header record
+crosses two hand-backs. The alias outlives the binding it was formed from. -/
+def aliased : Program :=
+  { name := "an alias of a loop's target crosses two layers after its source is rebound"
+    source := mainOf ([array "a" 4, "  let x = 1_u64;", "  let r = &a[0_u64];", "  let q = &a[0_u64];",
+      "  if x == 1_u64 {"] ++ loops "0_u64..3_u64" ["    set r = &a[i];"] ++
+      ["    let k = 4_u64;", "    set q = r;", "    set r = &a[3_u64];", "  }", "  let z = 3_u64;",
+        "  let v = q^;", "  let w = r^;"])
+    sites := some [run [4] 2, run [4, 0, 0] 2, run [6] 2]
+    watch := [("r", [2], refToElement [0] 3), ("q", [3], refToElement [0] 2)] }
+
+/-- The key belongs to a reference that ends with the member. -/
+def privateHolder : Program :=
+  { name := "the header record of a member's own reference goes with what was formed from it"
+    source := mainOf ([array "a" 4, "  let x = 1_u64;", "  let r = &a[0_u64];", "  if x == 1_u64 {",
+      "    let p = &a[0_u64];"] ++ loops "0_u64..3_u64" ["    set p = &a[i];"] ++
+      ["    set r = p;", "  }", "  let z = 3_u64;", "  let v = r^;", "  let j = 5_u64;"])
+    sites := some [run [3] 2, run [5] 2]
+    watch := [("r", [2], refToElement [0] 2)] }
+
+/-- The groups are launched again in each iteration. `q` keeps the target `r`
+had in the iteration before, and the header is reached again in between. -/
+def relaunched : Program :=
+  { name := "groups launched in each iteration hand back the binding of that iteration"
+    source := mainOf ([array "a" 4, "  let r = &a[3_u64];", "  let q = r;"] ++
+      loops "0_u64..3_u64" ["    set q = r;", "    let k = 4_u64;", "    set r = &a[i];", "    let m = 5_u64;",
+        "    let u = q^;", "    let n = 6_u64;"] ++ ["  let v = q^;", "  let w = r^;"])
+    sites := some [run [3, 0, 0] 2, run [3, 0, 2] 2, run [3, 0, 4] 2, run [4] 2]
+    watch := [("r", [1], refToElement [0] 2), ("q", [2], refToElement [0] 1)] }
+
+/-- The first statement of a plain loop's body passes the header. Here it
+launches a group, so preparation and launch both stand at the header. -/
+def headerLaunch : Program :=
+  { name := "a group launched at a plain loop's header, inside a member"
+    source := mainOf [array "a" 4, "  let k = 0_u64;", "  let r = &a[3_u64];", "  let q = &a[3_u64];", "  loop {",
+      "    set q = r;", "    let m = 1_u64;", "    set r = &a[k];", "    set k = k +wrap 1_u64;",
+      "    if k == 3_u64 {", "      break;", "    }", "  }", "  let z = 3_u64;", "  let v = q^;", "  let w = r^;"]
+    sites := some [run [4] 2, run [4, 0, 0] 2, run [6] 2]
+    watch := [("r", [2], refToElement [0] 2), ("q", [3], refToElement [0] 1)] }
+
+/-- The second round takes no assignment and must keep what the first handed back. -/
+def laterSkip : Program :=
+  { name := "a later round without an assignment keeps the binding handed back before"
+    source := mainOf ([array "a" 4, "  let r = &a[0_u64];", "  for (n in 0_u64..2_u64) {", "    if n == 0_u64 {"] ++
+      loops "0_u64..3_u64" ["      set r = &a[i];"] ++ ["    }", "    let k = 4_u64;", "    let u = r^;",
+        "    let m = 5_u64;", "  }", "  let v = r^;", "  let j = 5_u64;"])
+    sites := some [run [2, 0, 0] 2, run [2, 0, 2] 2, run [3] 2]
+    watch := [("r", [1], refToElement [0] 2)] }
+
+/-- Two references exchange their targets through a third. -/
+def exchange : Program :=
+  { name := "two references exchanged through a member's own copy"
+    source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[i];", "  let q = &a[2_u64];",
+      "  if i == 1_u64 {", "    let t = r;", "    set r = q;", "    set q = t;", "  }", "  let z = 3_u64;",
+      "  set i = 0_u64;", "  let v = r^;", "  let w = q^;"]
+    sites := some [run [4] 2, run [7] 2]
+    watch := [("r", [2], refToElement [0] 2), ("q", [3], refToElement [0] 1)] }
+
+/-- The groups stand in a function that a member of the caller's group calls. -/
+def called : Program :=
+  { name := "a group in a function called by a member"
+    source := programOf ["alias exit_status = std::process::exit_status;",
+      "fn f(p: &Array<u64, 4>) -> result: unit writes(p) {", "  let i = 2_u64;", "  let s = &p^[0_u64];",
+      "  set s = &p^[i];", "  let k = 4_u64;", "  set i = 3_u64;", "  set s^ = 7_u64;", "  let j = 5_u64;",
+      "  return unit;", "}", "fn main() -> status: std::process::ExitStatus pure {", array "a" 4,
+      "  f(p: &a);", "  let z = 1_u64;", "  return exit_status(code: 0_u8);", "}"]
+    sites := some [run [1] 2, { fn := "f", first := [2], count := 2 }, { fn := "f", first := [5], count := 2 }]
+    watch := [("a", [0], cells [0, 0, 7, 0])], refers := true }
+
+def outside : List Case := [
+  { program := looped "0_u64..3_u64" 2, returns := 1, launches := 1 },
+  { program := looped "2_u64..2_u64" 0, returns := 1, launches := 1 },
+  { program := aliased, returns := 3, launches := 2 },
+  { program := privateHolder, returns := 1, launches := 1 },
+  { program := relaunched, returns := 6, launches := 5 },
+  { program := headerLaunch, returns := 5, launches := 2 },
+  { program := laterSkip, returns := 2, launches := 3 },
+  { program := exchange, returns := 2, launches := 2 },
+  { program := called, returns := 1, launches := 1 }]
+
+/-! ## Groups that the source checks accept -/
+
+/-- Three layers, each handing the binding to the one that launched it. -/
+def threeLayers : Program :=
+  { name := "a binding crosses three layers"
+    source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  if i == 1_u64 {",
+      "    if i == 1_u64 {", "      set r = &a[i];", "      let k = 4_u64;", "    }", "    let m = 5_u64;", "  }",
+      "  let z = 3_u64;", "  set i = 2_u64;", "  let v = r^;", "  let j = 5_u64;"]
+    sites := some [run [3] 2, run [3, 0, 0] 2, run [3, 0, 0, 0, 0] 2, run [6] 2]
+    watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }
+
+/-- Both arms have a group. Only the second runs. -/
+def bothArms : Program :=
+  { name := "a group in each arm"
+    source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  if i == 0_u64 {",
+      "    set r = &a[3_u64];", "    let k = 4_u64;", "  } else {", "    set r = &a[i];", "    let k = 4_u64;", "  }",
+      "  let z = 3_u64;", "  set i = 2_u64;", "  let v = r^;", "  let j = 5_u64;"]
+    sites := some [run [3] 2, run [3, 0, 0] 2, run [3, 1, 0] 2, run [6] 2]
+    watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }
+
+/-- The writer is the last member of both groups, and more follows each. -/
+def lastWriter : Program :=
+  { name := "the last member of each group hands back"
+    source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let z = 3_u64;",
+      "  if i == 1_u64 {", "    let k = 4_u64;", "    set r = &a[i];", "    let m = 5_u64;", "  }", "  set i = 2_u64;",
+      "  let v = r^;", "  let j = 5_u64;"]
+    sites := some [run [3] 2, run [4, 0, 0] 2, run [6] 2]
+    watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }
+
+/-- Two members hand back different names, beside one that hands back none. -/
+def twoWriters : Program :=
+  { name := "two members of one group hand back two names"
+    source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let q = &a[0_u64];",
+      "  set r = &a[i];", "  set q = &a[2_u64];", "  let z = 3_u64;", "  set i = 3_u64;", "  let v = r^;",
+      "  let w = q^;"]
+    sites := some [run [4] 3, run [8] 2]
+    watch := [("r", [2], refToElement [0] 1), ("q", [3], refToElement [0] 2)] }
+
+/-- No binding ends with the block, so the inner group resumes behind it,
+outside the member that launched it. -/
+def endingBare : Program :=
+  { name := "the last statement of a member's block hands back and no binding ends"
+    source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let u = 0_u64;", "  let z = 3_u64;",
+      "  if i == 1_u64 {", "    set u = 4_u64;", "    set r = &a[i];", "  }", "  set i = 2_u64;", "  let v = r^;",
+      "  let j = 5_u64;"]
+    sites := some [run [4] 2, run [5, 0, 0] 2, run [7] 2]
+    watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }
+
+/-- The same block in no member's group. -/
+def endingAlone : Program :=
+  { endingBare with
+    name := "the last statement of a block in no group hands back"
+    sites := some [run [5, 0, 0] 2, run [7] 2] }
+
+def within : List Case := [
+  { program := threeLayers, returns := 3, launches := 1 },
+  { program := bothArms, skipped := [([3, 0, 0], 2, .run)], returns := 2, launches := 1 },
+  { program := lastWriter, returns := 2, launches := 1 },
+  { program := twoWriters, returns := 2, launches := 2 },
+  { program := endingAlone, returns := 1, launches := 1 }]
+
+/-! ## Groups that end their block with the writer
+
+The ledger follows them. The source checks refuse those whose block ends a
+binding, and those that stand in a member. -/
+
+/-- The inner group ends its block with the statement that binds `r`, and
+the block's end ends `k`. Control then resumes at that statement, to take its
+edge (`runLeavePhase`), a node the table reaches only from a statement that
+binds no reference declared outside it (`FnReads.keepsReferences`). The table
+has no target of `r` there, so `transfers` refuses the group. -/
+def endingWriter : Program :=
+  { name := "the last statement of a member's block hands back"
+    source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let z = 3_u64;",
+      "  if i == 1_u64 {", "    let k = 4_u64;", "    set r = &a[i];", "  }", "  set i = 2_u64;", "  let v = r^;",
+      "  let j = 5_u64;"]
+    sites := some [run [3] 2, run [4, 0, 0] 2, run [6] 2]
+    watch := [("r", [2], refToElement [0] 1), ("i", [1], u64V 2)] }
+
+/-- Without the outer group the block still leaves at the writer. -/
+def endingWriterAlone : Program :=
+  { endingWriter with
+    name := "the last statement of a block in no group hands back and a binding ends"
+    sites := some [run [4, 0, 0] 2, run [6] 2] }
+
+def ending : List Case := [
+  { program := endingWriter, returns := 2, launches := 1 },
+  { program := endingWriterAlone, returns := 1, launches := 1 },
+  { program := endingBare, returns := 2, launches := 1 }]
+
+#eval show IO Unit from do
+  let problems := (outside ++ within ++ ending).flatMap Case.wrong
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+/-- Whether a launch notices that the starter lacks the header records named
+after `holder`. The binding that needs them has another name. -/
+def needsHeader (p : Program) (holder : String) : Bool :=
+  let c := p.code
+  match flowOf c.base.params p.source p.source.entryPt with
+  | none => false
+  | some w =>
+    let cut := fun (L : Ledger) (act : ActId) (key : String) =>
+      if act == ([], 0) && key.startsWith (holder ++ "@") then none else L.headers act key
+    let without := fun (L : Ledger) => { L with headers := cut L }
+    let rec go : Nat → Ledger → Machine SourcePt → Bool
+      | 0, _, _ => false
+      | n + 1, L, m =>
+        match (stepSources m).findSome? fun s => (stepAt c taking.unordered m s).map (s, ·) with
+        | none => false
+        | some (s, after) =>
+          let next := L.stepIn c (fun _ => some w) m s after
+          let seen := judge c (fun _ => some w) (without L) next m s after {}
+          seen.problems.any (·.startsWith "launch") || go n next after
+    go fuel {} (Machine.start c)
+
+#guard needsHeader aliased "r"
+#guard needsHeader privateHolder "p"
+#guard !needsHeader threeLayers "r"
+
+/-- Every source condition of `CheckedRoots` that is computed. -/
+def accepted (c : SiteCode) (roots : List String) : Bool :=
+  c.separateOutputs && (c.siblingCopies && (c.transfers && (c.entryCopies && (c.hasRunRows &&
+    (c.nestedOutputs && (c.localEntries && (c.noAccumulations && (ReferenceControls.checked c &&
+      (c.visibleResume && (ReferenceRoots.sourceNames c && (ReferenceRoots.sharedNames c roots &&
+        (ReferenceRoots.memberWrites c roots && ReferenceRoots.outerChecked c roots))))))))))))
+
+/-- What `accepted` admits is what the listing theorem takes, with nothing
+left for the caller to supply. -/
+theorem listings {p : Program} {roots : List String} (ok : accepted p.code roots = true) :
+    ReferenceRoots.Listings p.code := by
+  simp only [accepted, Bool.and_eq_true] at ok
+  obtain ⟨sep, copies, pass, entry, rows, nested, near, direct, ctl, vis, names, shared, writes, outer⟩ := ok
+  exact ReferenceRoots.CheckedRoots.listings
+    ⟨⟨⟨sep, copies, pass, entry⟩, rows, nested, near, direct, OuterReferencesRunTesting.entries p⟩,
+      ctl, vis, names, shared, writes, outer⟩
+
+#print axioms listings
+
+def roots : List String := [binderName "a" [0], binderName "i" [1]]
+
+/-- The conditions that fail, by name. -/
+def refusals (c : SiteCode) (roots : List String) : List String :=
+  [("separateOutputs", c.separateOutputs), ("siblingCopies", c.siblingCopies), ("transfers", c.transfers),
+    ("entryCopies", c.entryCopies), ("hasRunRows", c.hasRunRows), ("nestedOutputs", c.nestedOutputs),
+    ("localEntries", c.localEntries), ("noAccumulations", c.noAccumulations),
+    ("controls", ReferenceControls.checked c), ("visibleResume", c.visibleResume),
+    ("sourceNames", ReferenceRoots.sourceNames c), ("sharedNames", ReferenceRoots.sharedNames c roots),
+    ("memberWrites", ReferenceRoots.memberWrites c roots),
+    ("outerChecked", ReferenceRoots.outerChecked c roots)].filterMap fun (name, ok) =>
+      if ok then none else some name
+
+#guard within.all fun x => accepted x.program.code roots
+#guard ending.all fun x => !accepted x.program.code roots
+
+-- Each group of `ending` fails one condition and meets all the others.
+#eval show IO Unit from do
+  let whole : List (Program × List String) := within.map fun x => (x.program, [])
+  let one : List (Program × List String) :=
+    [(endingWriter, ["transfers"]), (endingWriterAlone, ["transfers"]), (endingBare, ["visibleResume"])]
+  let problems := (whole ++ one).filterMap fun (p, expected) =>
+    let got := refusals p.code roots
+    if got == expected then none else some s!"{p.name}: refused by {got}, expected {expected}"
+  unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
+
+-- The proof does not follow loops, copies of a reference or calls, so the
+-- source checks must refuse the programs above that have them.
+#guard outside.all fun x => !accepted x.program.code roots &&
+  !accepted x.program.code [binderName "a" [0]] && !accepted x.program.code []
+
+/-- One line of a group changed at a time. Each breaks a condition that
+[REF-1] or [PAR-2] gives the group, so the checks must refuse it. -/
+def changed (writer sibling : String) : SiteCode :=
+  ({ twoWriters with
+      source := mainOf [array "a" 4, "  let i = 1_u64;", "  let r = &a[0_u64];", "  let q = &a[0_u64];",
+        writer, sibling, "  let z = 3_u64;", "  set i = 3_u64;", "  let v = r^;", "  let w = q^;"] } : Program).code
+
+#guard accepted (changed "  set r = &a[i];" "  set q = &a[2_u64];") roots
+-- Two writers of one name, in either order.
+#guard !accepted (changed "  set r = &a[i];" "  set r = &a[2_u64];") roots
+-- The second member reads, or forms from, what the first hands back.
+#guard !accepted (changed "  set r = &a[i];" "  set q = r;") roots
+#guard !accepted (changed "  set r = &a[i];" "  set q = &r^;") roots
+#guard !accepted (changed "  set r = &a[i];" "  let u = r^;") roots
+-- The first reads what the second hands back.
+#guard !accepted (changed "  let u = q^;" "  set q = &a[2_u64];") roots
+-- The new binding names what the sibling declares.
+#guard !accepted (changed "  let u = 7_u64;" "  set q = &u;") roots
+
+end ReferenceHandBackTesting

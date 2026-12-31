@@ -413,7 +413,7 @@ itself is still checked separately below. -/
 example (prior : ∀ j, j < 2 → CallsJudgedTrulyAt code takeAll prog real (ms j)) :
     CallProof.PathsKept prog code real takeAll entryCall ms 2 :=
   (CallProof.givenPaths basis (run_to.before (by decide)) none_yet
-    (J := judge) (R := launchReading) (fun _ le => (arrival le).toPathInputs) prior).kept
+    (J := judge) (R := launchReading) (fun _ le => (arrival le).toSeparationInputs) prior).kept
 
 -- The next step takes the permission.
 #guard (ms 3).members.any fun x => x.2.taken

@@ -9,21 +9,22 @@ use std::cmp::Reverse;
 
 use super::expand::{CountedLoop, Layout, Outlined, OutlinedFamily, retarget};
 use super::represent::{
-    Capture, CaptureSource, ChunkBlock, ChunkFamily, FamilyCaptures, PendingHelper, PendingSplit, represent, sources,
+    Capture, CaptureSource, ChunkBlock, ChunkFamily, FamilyCaptures, PendingHelper, PendingSplit,
+    represent, sources,
 };
 use super::storage::Storages;
 use super::{Groups, RewriteFailure, order, validated};
 use crate::ir::{IrIndexedFamilyKind, IrIndexedProjection, IrIndexedReduction, IrIndexedRoot};
 use crate::lowering::builder::{
-    LoweringContext, chunk_symbol, frame_decline_detail, frame_estimate, identity,
-    keep_captures, lower_scalar_constant, operation, split_detail, split_line, splitter, used_captures,
+    LoweringContext, chunk_symbol, frame_decline_detail, frame_estimate, identity, keep_captures,
+    lower_scalar_constant, operation, split_detail, split_line, splitter, used_captures,
 };
 use crate::lowering::lower_type;
 use crate::semantic::{CheckedFunction, IndexedFamilyKind, LoopActualization};
 use crate::target::{LANE_FRAME_BYTES, parallel_lane_frame_layout};
 use crate::{
-    IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrOperation, IrStep, IrTerminator, IrType,
-    IrNodeId, IrValueId,
+    IrBlock, IrBlockId, IrConstant, IrFunction, IrInstruction, IrNodeId, IrOperation, IrStep,
+    IrTerminator, IrType, IrValueId,
 };
 
 const U64: IrType = IrType::Integer {
@@ -130,15 +131,24 @@ pub(crate) fn complete<'c>(
     // In statement order: the declined loops and the helpers' sites that
     // come before a split's loop are noted and filed before the split is.
     for (number, outlined) in chunks.into_iter().enumerate() {
-        while let Some((statement, detail)) = declined.next_if(|(statement, _)| *statement < outlined.statement) {
-            context.synthesis.borrow_mut().note(split_line(symbol, &statement, &detail));
+        while let Some((statement, detail)) =
+            declined.next_if(|(statement, _)| *statement < outlined.statement)
+        {
+            context
+                .synthesis
+                .borrow_mut()
+                .note(split_line(symbol, &statement, &detail));
         }
         while let Some(helper) = helpers.next_if(|helper| helper.site < outlined.statement) {
             helper.file(function, context, symbol)?;
         }
         let mut split = splits
             .iter_mut()
-            .find(|split| split.as_ref().is_some_and(|split| split.chunk as usize == number))
+            .find(|split| {
+                split
+                    .as_ref()
+                    .is_some_and(|split| split.chunk as usize == number)
+            })
             .and_then(Option::take)
             .ok_or(RewriteFailure::malformed())?;
         let Outlined {
@@ -165,14 +175,19 @@ pub(crate) fn complete<'c>(
         };
         // A frame that fits keeps the whole capture interface and its helpers'
         // ordinals before any helper the chunk's body synthesizes.
-        let wide = estimate(&mut signature.captures.iter().map(|capture| capture.ty))? > LANE_FRAME_BYTES;
+        let wide =
+            estimate(&mut signature.captures.iter().map(|capture| capture.ty))? > LANE_FRAME_BYTES;
         let reserved = if wide {
             None
         } else {
             let mut synthesis = context.synthesis.borrow_mut();
             Some((
-                synthesis.reserve(symbol).map_err(RewriteFailure::Lowering)?,
-                synthesis.reserve(symbol).map_err(RewriteFailure::Lowering)?,
+                synthesis
+                    .reserve(symbol)
+                    .map_err(RewriteFailure::Lowering)?,
+                synthesis
+                    .reserve(symbol)
+                    .map_err(RewriteFailure::Lowering)?,
             ))
         };
         // The ledger's lines from here on are the chunk's own splits', which
@@ -230,7 +245,8 @@ pub(crate) fn complete<'c>(
                 matches!(capture.source, CaptureSource::Built(_)).then_some(*value)
             })
             .collect::<Vec<_>>();
-        let used = used_captures(&mut chunk, reconstructions, &retained).map_err(RewriteFailure::Lowering)?;
+        let used = used_captures(&mut chunk, reconstructions, &retained)
+            .map_err(RewriteFailure::Lowering)?;
         let needed = if wide {
             keep_captures(&mut chunk, &used).map_err(RewriteFailure::Lowering)?;
             used.clone()
@@ -239,8 +255,17 @@ pub(crate) fn complete<'c>(
         };
         validated(&chunk)?;
         for reduction in &mut reductions {
-            for at in [&mut reduction.capture, &mut reduction.private, &mut reduction.count] {
-                *at = needed.get(..*at).ok_or(RewriteFailure::malformed())?.iter().filter(|needed| **needed).count();
+            for at in [
+                &mut reduction.capture,
+                &mut reduction.private,
+                &mut reduction.count,
+            ] {
+                *at = needed
+                    .get(..*at)
+                    .ok_or(RewriteFailure::malformed())?
+                    .iter()
+                    .filter(|needed| **needed)
+                    .count();
             }
         }
         let captures = signature
@@ -254,7 +279,10 @@ pub(crate) fn complete<'c>(
             .zip(needed)
             .filter_map(|(used, needed)| needed.then_some(used))
             .collect::<Vec<_>>();
-        let capture_types = captures.iter().map(|capture| capture.ty).collect::<Vec<_>>();
+        let capture_types = captures
+            .iter()
+            .map(|capture| capture.ty)
+            .collect::<Vec<_>>();
         let bytes = estimate(&mut capture_types.iter().copied())?;
         if bytes > LANE_FRAME_BYTES
             && parallel_lane_frame_layout(
@@ -273,7 +301,11 @@ pub(crate) fn complete<'c>(
         {
             context.synthesis.borrow_mut().note_at(
                 ledger_start,
-                split_line(symbol, &statement, &frame_decline_detail(bytes, captures.len())),
+                split_line(
+                    symbol,
+                    &statement,
+                    &frame_decline_detail(bytes, captures.len()),
+                ),
             );
             completions.push((
                 split,
@@ -291,8 +323,12 @@ pub(crate) fn complete<'c>(
             None => {
                 let mut synthesis = context.synthesis.borrow_mut();
                 (
-                    synthesis.reserve(symbol).map_err(RewriteFailure::Lowering)?,
-                    synthesis.reserve(symbol).map_err(RewriteFailure::Lowering)?,
+                    synthesis
+                        .reserve(symbol)
+                        .map_err(RewriteFailure::Lowering)?,
+                    synthesis
+                        .reserve(symbol)
+                        .map_err(RewriteFailure::Lowering)?,
                 )
             }
         };
@@ -307,11 +343,24 @@ pub(crate) fn complete<'c>(
             // is not read to pass it.
             let reference = matches!(
                 (capture.source, capture.ty),
-                (CaptureSource::BoxSlot { .. } | CaptureSource::Payload { .. }, _)
-                    | (_, IrType::Address(_) | IrType::Range { .. } | IrType::Run { .. } | IrType::EntriesReference { .. })
+                (
+                    CaptureSource::BoxSlot { .. } | CaptureSource::Payload { .. },
+                    _
+                ) | (
+                    _,
+                    IrType::Address(_)
+                        | IrType::Range { .. }
+                        | IrType::Run { .. }
+                        | IrType::EntriesReference { .. }
+                )
             );
             if !used && reference {
-                values.push(define(function, &mut out, capture.ty, IrOperation::UnusedReference)?);
+                values.push(define(
+                    function,
+                    &mut out,
+                    capture.ty,
+                    IrOperation::UnusedReference,
+                )?);
                 continue;
             }
             values.push(match capture.source {
@@ -341,7 +390,8 @@ pub(crate) fn complete<'c>(
                     )?
                 }
                 CaptureSource::Built(at) => {
-                    let (instructions, value) = split.built.get(at).ok_or(RewriteFailure::malformed())?;
+                    let (instructions, value) =
+                        split.built.get(at).ok_or(RewriteFailure::malformed())?;
                     out.extend(instructions.iter().cloned());
                     *value
                 }
@@ -400,7 +450,10 @@ pub(crate) fn complete<'c>(
         completions.push((split, Completion::Kept(out)));
     }
     for (statement, detail) in declined {
-        context.synthesis.borrow_mut().note(split_line(symbol, &statement, &detail));
+        context
+            .synthesis
+            .borrow_mut()
+            .note(split_line(symbol, &statement, &detail));
     }
     for helper in helpers {
         helper.file(function, context, symbol)?;
@@ -413,7 +466,10 @@ pub(crate) fn complete<'c>(
     for (split, completion) in completions {
         match completion {
             Completion::Kept(out) => {
-                let block = function.blocks.get_mut(split.block).ok_or(RewriteFailure::malformed())?;
+                let block = function
+                    .blocks
+                    .get_mut(split.block)
+                    .ok_or(RewriteFailure::malformed())?;
                 sources::insert(block, split.at, split.node, out)?;
             }
             Completion::Refused(refused) => placed.push(splice(function, &split, *refused)?),
@@ -463,13 +519,15 @@ fn families(
         at,
     ) in indexed.iter().zip(captures)
     {
-        let element = match lower_type(context.erasure, family.root.ty).map_err(RewriteFailure::Lowering)? {
-            IrType::Array { element, .. } | IrType::Buffer { element } | IrType::Window { element, .. } => {
-                element
-            }
-            _ => return Err(RewriteFailure::malformed()),
-        };
-        let value_type = lower_type(context.erasure, family.value_type).map_err(RewriteFailure::Lowering)?;
+        let element =
+            match lower_type(context.erasure, family.root.ty).map_err(RewriteFailure::Lowering)? {
+                IrType::Array { element, .. }
+                | IrType::Buffer { element }
+                | IrType::Window { element, .. } => element,
+                _ => return Err(RewriteFailure::malformed()),
+            };
+        let value_type =
+            lower_type(context.erasure, family.value_type).map_err(RewriteFailure::Lowering)?;
         let projection = IrIndexedProjection {
             root_element: context
                 .elements
@@ -490,7 +548,11 @@ fn families(
             ),
             IndexedFamilyKind::Mark { constant } => {
                 let constant = lower_scalar_constant(constant).map_err(RewriteFailure::Lowering)?;
-                (IrIndexedFamilyKind::Mark { constant }, IrType::Bool, Some(constant))
+                (
+                    IrIndexedFamilyKind::Mark { constant },
+                    IrType::Bool,
+                    Some(constant),
+                )
             }
         };
         let block = match (owner, at.block) {
@@ -505,7 +567,10 @@ fn families(
         };
         let root = block.as_ref().map(|block| IrIndexedRoot {
             block_type: block.referent.ty(),
-            fields: owner.as_ref().map(|owner| owner.fields.clone()).unwrap_or_default(),
+            fields: owner
+                .as_ref()
+                .map(|owner| owner.fields.clone())
+                .unwrap_or_default(),
         });
         families.push(ChunkFamily {
             resolved: resolved.clone(),
@@ -580,7 +645,10 @@ fn splice(
     for (parameter, actual) in parameters.iter().zip([seed, split.lower, split.upper]) {
         values[parameter.index()] = actual;
     }
-    let entry = chunk.blocks.first_mut().ok_or(RewriteFailure::malformed())?;
+    let entry = chunk
+        .blocks
+        .first_mut()
+        .ok_or(RewriteFailure::malformed())?;
     let mut rebuilt = 0;
     for (parameter, capture) in parameters[3..].iter().zip(&captures) {
         let address = match capture.source {
@@ -590,12 +658,15 @@ fn splice(
             }
             // Defined after the seed, in the order of the captures.
             CaptureSource::Built(at) => {
-                let (instructions, value) = split.built.get(at).ok_or(RewriteFailure::malformed())?;
+                let (instructions, value) =
+                    split.built.get(at).ok_or(RewriteFailure::malformed())?;
                 out.extend(instructions.iter().cloned());
                 values[parameter.index()] = *value;
                 continue;
             }
-            CaptureSource::BoxSlot { address, .. } | CaptureSource::Payload { address, .. } => address,
+            CaptureSource::BoxSlot { address, .. } | CaptureSource::Payload { address, .. } => {
+                address
+            }
         };
         rebuilt += reconstruction_count(capture.source);
         let Some(IrInstruction::Define { result, .. }) = entry.instructions.get(rebuilt - 1) else {
@@ -616,7 +687,8 @@ fn splice(
         .map(|path| node_of(function, path))
         .collect::<Result<Vec<_>, _>>()?;
 
-    let continuation = IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::malformed())?;
+    let continuation =
+        IrBlockId::from_index(function.blocks.len()).ok_or(RewriteFailure::malformed())?;
     let first = continuation.index() + 1;
     let block = |original: IrBlockId| {
         IrBlockId::from_index(first + original.index()).ok_or(RewriteFailure::malformed())
@@ -630,12 +702,15 @@ fn splice(
         .blocks
         .get_mut(split.block)
         .ok_or(RewriteFailure::malformed())?;
-    if split.at > entered.instructions.len() || entered.sources.len() != entered.instructions.len() {
+    if split.at > entered.instructions.len() || entered.sources.len() != entered.instructions.len()
+    {
         return Err(RewriteFailure::malformed());
     }
     let after = entered.instructions.split_off(split.at);
     let after_sources = entered.sources.split_off(split.at);
-    entered.sources.extend(std::iter::repeat_n(Some(split.node), out.len()));
+    entered
+        .sources
+        .extend(std::iter::repeat_n(Some(split.node), out.len()));
     entered.instructions.extend(out);
     let terminator = std::mem::replace(
         &mut entered.terminator,
@@ -667,7 +742,9 @@ fn splice(
             }
         };
         for source in original.sources.iter_mut().flatten() {
-            *source = *nodes.get(source.index()).ok_or(RewriteFailure::malformed())?;
+            *source = *nodes
+                .get(source.index())
+                .ok_or(RewriteFailure::malformed())?;
         }
         function.blocks.push(original);
     }

@@ -23,7 +23,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::relation::{
-    Application, DomainSide, Formed, Linear, RangeClause, Read, Relation, Root, Shared, Step, Version,
+    Application, DomainSide, Formed, Linear, RangeClause, Read, Relation, Root, Shared, Step,
+    Version,
 };
 use super::sources::contracts::Contract;
 use super::state::Types;
@@ -56,7 +57,10 @@ pub(crate) struct Carried {
 impl Carried {
     /// How many subscripts the path has.
     fn subscripts(&self) -> usize {
-        self.path.iter().filter(|step| matches!(step, Step::Index(_))).count()
+        self.path
+            .iter()
+            .filter(|step| matches!(step, Step::Index(_)))
+            .count()
     }
 
     /// Whether the invariant would still be carried on a path with one
@@ -68,7 +72,9 @@ impl Carried {
     /// Whether the path selects a payload, so the invariant holds only
     /// where the value holds each payload's variant.
     fn through_payload(&self) -> bool {
-        self.path.iter().any(|step| matches!(step, Step::Payload { .. }))
+        self.path
+            .iter()
+            .any(|step| matches!(step, Step::Payload { .. }))
     }
 }
 
@@ -121,7 +127,11 @@ fn owned_parts(owner: Owner, types: Types<'_>) -> Vec<(OwnedStep, Owner)> {
         Owner::Run(element) => return vec![(OwnedStep::Subscript, Owner::Value(element))],
     };
     match ty {
-        CheckedType::Nominal(nominal) => match types.nominals.get(nominal.0 as usize).map(|nominal| &nominal.kind) {
+        CheckedType::Nominal(nominal) => match types
+            .nominals
+            .get(nominal.0 as usize)
+            .map(|nominal| &nominal.kind)
+        {
             Some(CheckedNominalKind::Struct { fields }) => (0..)
                 .zip(fields)
                 .map(|(position, field)| (OwnedStep::Field(position), Owner::Value(field.ty)))
@@ -146,12 +156,12 @@ fn owned_parts(owner: Owner, types: Types<'_>) -> Vec<(OwnedStep, Owner)> {
             }
             _ => Vec::new(),
         },
-        CheckedType::Array { element, .. } | CheckedType::Buffer { element } | CheckedType::Window { element, .. } => {
-            types
-                .element_type(element)
-                .map(|element| vec![(OwnedStep::Subscript, Owner::Value(element))])
-                .unwrap_or_default()
-        }
+        CheckedType::Array { element, .. }
+        | CheckedType::Buffer { element }
+        | CheckedType::Window { element, .. } => types
+            .element_type(element)
+            .map(|element| vec![(OwnedStep::Subscript, Owner::Value(element))])
+            .unwrap_or_default(),
         CheckedType::Segments { element } => types
             .element_type(element)
             .map(|element| vec![(OwnedStep::Subscript, Owner::Run(element))])
@@ -178,7 +188,8 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
     if !lifting.clause {
         return Ok(lifted);
     }
-    let path_binders = (0..subscripts).map(|_| (Linear::constant(0), Linear::constant(SUBSCRIPT_END)));
+    let path_binders =
+        (0..subscripts).map(|_| (Linear::constant(0), Linear::constant(SUBSCRIPT_END)));
     // INV-2 conditions the whole invariant on the carrying path. Reading
     // the binder itself keeps that path even when no term survived.
     let path_reads = vec![part(carried, subject)];
@@ -190,7 +201,11 @@ pub(crate) fn lift(carried: &Carried, subject: &Subject) -> Result<Formed<Read>,
             .invariant
             .reads
             .iter()
-            .filter(|(read, _)| read.steps.iter().any(|step| matches!(step, Step::Index(_) | Step::Payload { .. })))
+            .filter(|(read, _)| {
+                read.steps
+                    .iter()
+                    .any(|step| matches!(step, Step::Index(_) | Step::Payload { .. }))
+            })
             .map(|(read, _)| lifting.read(read))
             .collect(),
     };
@@ -235,7 +250,9 @@ pub(crate) fn of_parameter(invariant: Contract) -> Contract {
         applications: RefCell::default(),
     };
     let mut contract = invariant;
-    contract.formed = contract.formed.map(|formed| formed.map_keys(&mut |read| Linear::term(lifting.read(read))));
+    contract.formed = contract
+        .formed
+        .map(|formed| formed.map_keys(&mut |read| Linear::term(lifting.read(read))));
     for (read, _) in &mut contract.reads {
         *read = lifting.read(read);
     }
@@ -264,7 +281,12 @@ pub(crate) fn part(carried: &Carried, subject: &Subject) -> Read {
 /// `subject` through its path as [`lift`] reads it.
 pub(crate) fn carried_reads(carried: &Carried, subject: &Subject) -> Vec<Read> {
     let lifting = Lifting::of(carried, subject);
-    carried.invariant.reads.iter().map(|(read, _)| lifting.read(read)).collect()
+    carried
+        .invariant
+        .reads
+        .iter()
+        .map(|(read, _)| lifting.read(read))
+        .collect()
 }
 
 /// How one lift rewrites a read.
@@ -325,7 +347,11 @@ impl<'l> Lifting<'l> {
         Read {
             root,
             steps,
-            version: if binder { self.subject.version } else { read.version },
+            version: if binder {
+                self.subject.version
+            } else {
+                read.version
+            },
             domain: if self.clause {
                 DomainSide::HoldsWhereDefined
             } else {

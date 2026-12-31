@@ -15,12 +15,14 @@ use super::types::{Named, Types};
 use super::values::{Node, Path, Step, ValueId};
 use super::{Point, State, StateFailure};
 use crate::ir::{
-    IrAnalysisCall, IrAnalysisInstruction, IrConversionMode, IrInstruction, IrIntegerOperation, IrOperation, IrPlaceId,
-    IrRootId, IrRootKey, IrValueId,
+    IrAnalysisCall, IrAnalysisInstruction, IrConversionMode, IrInstruction, IrIntegerOperation,
+    IrOperation, IrPlaceId, IrRootId, IrRootKey, IrValueId,
 };
 use crate::semantic::CheckedPlaceRoot;
+use crate::semantic::model::{
+    BindingId, CheckedConstantId, CheckedMeasure, CheckedNominalKind, CheckedType, IntegerType,
+};
 use crate::semantic::place_graph::PlaceId;
-use crate::semantic::model::{BindingId, CheckedConstantId, CheckedMeasure, CheckedNominalKind, CheckedType, IntegerType};
 
 /// The value of each shared application and subscript offset one resolution
 /// has evaluated, so that each is evaluated once however many places name it
@@ -39,7 +41,11 @@ pub(crate) enum Below {
 impl Below {
     /// How a clause's reads are resolved at the values `bound`.
     const fn of(bound: &[ValueId]) -> Self {
-        if bound.is_empty() { Self::State } else { Self::Bound }
+        if bound.is_empty() {
+            Self::State
+        } else {
+            Self::Bound
+        }
     }
 }
 
@@ -88,7 +94,10 @@ pub(crate) struct Members {
 
 impl State<'_> {
     #[cfg(test)]
-    pub(crate) fn reference_path(&mut self, value: IrValueId) -> Result<Option<(IrRootId, Path)>, StateFailure> {
+    pub(crate) fn reference_path(
+        &mut self,
+        value: IrValueId,
+    ) -> Result<Option<(IrRootId, Path)>, StateFailure> {
         match self.naming_of(value)? {
             Some(naming) => self.single_path(&naming),
             None => Ok(None),
@@ -99,7 +108,11 @@ impl State<'_> {
     /// names one of several holds what the one it names holds, and a place
     /// that is not known has none. A run reference's own `len`, `r^.len`, is
     /// a value of the reference [REF-4], whichever places it names.
-    pub(crate) fn place_value(&mut self, point: Point, place: IrPlaceId) -> Result<Option<ValueId>, StateFailure> {
+    pub(crate) fn place_value(
+        &mut self,
+        point: Point,
+        place: IrPlaceId,
+    ) -> Result<Option<ValueId>, StateFailure> {
         if let Some(measure) = self.referent_measure_read(point, place)? {
             return Ok(Some(measure));
         }
@@ -125,7 +138,12 @@ impl State<'_> {
     }
 
     /// The checked type of the value at the place's first `keep` steps.
-    pub(crate) fn place_type(&mut self, point: Point, place: IrPlaceId, keep: usize) -> Result<Option<CheckedType>, StateFailure> {
+    pub(crate) fn place_type(
+        &mut self,
+        point: Point,
+        place: IrPlaceId,
+        keep: usize,
+    ) -> Result<Option<CheckedType>, StateFailure> {
         match self.place_naming(place, point, keep)? {
             Some(naming) => self.naming_type(&naming),
             None => Ok(None),
@@ -156,19 +174,33 @@ impl State<'_> {
         let Some(named) = self.root_named(root)? else {
             return Ok(None);
         };
-        Ok(match self.types.walk(named, &path, |value| self.values.named(value))? {
-            Named::Value(ty) | Named::Run(ty) => Some(ty),
-            Named::Tag(_) => Some(CheckedType::Integer(IntegerType::U32)),
-        })
+        Ok(
+            match self
+                .types
+                .walk(named, &path, |value| self.values.named(value))?
+            {
+                Named::Value(ty) | Named::Run(ty) => Some(ty),
+                Named::Tag(_) => Some(CheckedType::Integer(IntegerType::U32)),
+            },
+        )
     }
 
     /// Whether the place names one place at `point`, whichever way the
     /// function reached it: the arms of a join that name one element by equal
     /// subscripts name one place.
-    pub(crate) fn names_one_place(&mut self, point: Point, place: IrPlaceId) -> Result<bool, StateFailure> {
+    pub(crate) fn names_one_place(
+        &mut self,
+        point: Point,
+        place: IrPlaceId,
+    ) -> Result<bool, StateFailure> {
         Ok(self
             .resolve_place(place, point, Subscripts::Classes)?
-            .is_some_and(|placed| placed.unresolved.is_empty() && placed.node.is_some_and(|(node, _)| self.places.single(node))))
+            .is_some_and(|placed| {
+                placed.unresolved.is_empty()
+                    && placed
+                        .node
+                        .is_some_and(|(node, _)| self.places.single(node))
+            }))
     }
 
     /// The one root a place names at `point` and the path below it of the
@@ -191,7 +223,10 @@ impl State<'_> {
     /// where it names several or none known, or where a loop changes which
     /// one it is.
     #[cfg(test)]
-    pub(super) fn single_path(&mut self, naming: &Naming) -> Result<Option<(IrRootId, Path)>, StateFailure> {
+    pub(super) fn single_path(
+        &mut self,
+        naming: &Naming,
+    ) -> Result<Option<(IrRootId, Path)>, StateFailure> {
         let Some(target) = self.single_target(naming)? else {
             return Ok(None);
         };
@@ -204,27 +239,52 @@ impl State<'_> {
 
     /// The checked type the value at `path` below `root` has.
     #[cfg(test)]
-    pub(crate) fn path_type(&self, root: IrRootId, path: &[Step]) -> Result<Option<CheckedType>, StateFailure> {
+    pub(crate) fn path_type(
+        &self,
+        root: IrRootId,
+        path: &[Step],
+    ) -> Result<Option<CheckedType>, StateFailure> {
         let Some(named) = self.root_named(root)? else {
             return Ok(None);
         };
-        Ok(self.types.walk(named, path, |value| self.values.named(value))?.ty())
+        Ok(self
+            .types
+            .walk(named, path, |value| self.values.named(value))?
+            .ty())
     }
 
     /// The roots a place may name at `point`, through the references it
     /// reads there; `None` where they are not known.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the state's tests and recording read a place's roots"))]
-    pub(crate) fn place_roots(&mut self, point: Point, place: IrPlaceId) -> Result<Option<Vec<IrRootId>>, StateFailure> {
-        Ok(self.resolve_place(place, point, Subscripts::Classes)?.map(|placed| {
-            let mut roots = placed.node.map_or_else(Vec::new, |(node, _)| self.places.roots(node));
-            roots.extend(placed.unresolved);
-            roots
-        }))
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the state's tests and recording read a place's roots"
+        )
+    )]
+    pub(crate) fn place_roots(
+        &mut self,
+        point: Point,
+        place: IrPlaceId,
+    ) -> Result<Option<Vec<IrRootId>>, StateFailure> {
+        Ok(self
+            .resolve_place(place, point, Subscripts::Classes)?
+            .map(|placed| {
+                let mut roots = placed
+                    .node
+                    .map_or_else(Vec::new, |(node, _)| self.places.roots(node));
+                roots.extend(placed.unresolved);
+                roots
+            }))
     }
 
     /// Every place a place may name at `point`, as a root and a path below it.
     #[cfg(test)]
-    pub(crate) fn place_paths(&mut self, point: Point, place: IrPlaceId) -> Result<Option<Vec<(IrRootId, Path)>>, StateFailure> {
+    pub(crate) fn place_paths(
+        &mut self,
+        point: Point,
+        place: IrPlaceId,
+    ) -> Result<Option<Vec<(IrRootId, Path)>>, StateFailure> {
         let targets = match self.place_naming(place, point, usize::MAX)? {
             Some(naming) => self.targets(&naming)?,
             None => None,
@@ -243,7 +303,12 @@ impl State<'_> {
     }
 
     /// The value `root` holds at `path` at `point`, where it holds one.
-    pub(crate) fn value_at(&mut self, point: Point, root: IrRootId, path: &[Step]) -> Result<Option<ValueId>, StateFailure> {
+    pub(crate) fn value_at(
+        &mut self,
+        point: Point,
+        root: IrRootId,
+        path: &[Step],
+    ) -> Result<Option<ValueId>, StateFailure> {
         if let Some(constant) = self.constant_root(root) {
             let version = self.named_constant(constant)?;
             return self.sub(version, path.to_vec()).map(Some);
@@ -263,7 +328,11 @@ impl State<'_> {
     }
 
     /// The value `root` held at `path` where the body was entered.
-    pub(crate) fn entry_value(&mut self, root: IrRootId, path: &[Step]) -> Result<Option<ValueId>, StateFailure> {
+    pub(crate) fn entry_value(
+        &mut self,
+        root: IrRootId,
+        path: &[Step],
+    ) -> Result<Option<ValueId>, StateFailure> {
         match self.entry_content(root) {
             Some(content) => Ok(Some(self.leaf(content, path.to_vec())?)),
             None => Ok(None),
@@ -278,7 +347,11 @@ impl State<'_> {
     /// value here. A read keys a `Box`'s `inner` as field 0; the read's steps
     /// are walked down what the root names, and field 0 of a `Box` selects
     /// its content, as the table keys it.
-    pub(crate) fn value_of(&mut self, point: Point, read: &Read) -> Result<Option<ValueId>, StateFailure> {
+    pub(crate) fn value_of(
+        &mut self,
+        point: Point,
+        read: &Read,
+    ) -> Result<Option<ValueId>, StateFailure> {
         self.value_in(point, read, &mut Evaluated::new())
     }
 
@@ -315,14 +388,18 @@ impl State<'_> {
         if let Some(value) = evaluated.get(&(offset.address(), below)) {
             return Ok(*value);
         }
-        let value =
-            self.clause_linear(at, roots, bound, offset, SumOf::Subscript, evaluated)?;
+        let value = self.clause_linear(at, roots, bound, offset, SumOf::Subscript, evaluated)?;
         evaluated.insert((offset.address(), below), value);
         Ok(value)
     }
 
     /// Read with subscripts already resolved by the input's binder.
-    pub(crate) fn read_binding(&mut self, point: Point, read: &Read, subscripts: &[ValueId]) -> Result<Option<ValueId>, StateFailure> {
+    pub(crate) fn read_binding(
+        &mut self,
+        point: Point,
+        read: &Read,
+        subscripts: &[ValueId],
+    ) -> Result<Option<ValueId>, StateFailure> {
         self.binding_in(point, read, subscripts, &mut Evaluated::new())
     }
 
@@ -373,7 +450,9 @@ impl State<'_> {
             }
             // [MSR-6] a const generic is one symbolic constant wherever it is
             // read, in a certificate's step and a subscript as in a relation.
-            Root::ConstGeneric(declaration, ty) => return self.const_generic(*declaration, *ty).map(Some),
+            Root::ConstGeneric(declaration, ty) => {
+                return self.const_generic(*declaration, *ty).map(Some);
+            }
             Root::DerivedConst(id, ty) => return self.derived_const(*id, *ty).map(Some),
             Root::Float { ty, bits } => return self.float_constant(*ty, *bits),
             Root::Const(declaration) => {
@@ -398,9 +477,11 @@ impl State<'_> {
         // the variable holds at `point` for any other read. Every other read
         // begins at the binding's own storage.
         let entry = read.version == Version::Entry;
-        if let (Some(holder), Some(ReadStep::Referent), false) =
-            (self.root_of(IrRootKey::Holder(binding)), read.steps.first(), entry)
-        {
+        if let (Some(holder), Some(ReadStep::Referent), false) = (
+            self.root_of(IrRootKey::Holder(binding)),
+            read.steps.first(),
+            entry,
+        ) {
             let content = if parameter && read.version == Version::Exit {
                 self.entry_content(holder)
             } else {
@@ -450,10 +531,12 @@ impl State<'_> {
                 };
                 self.read_from(base, steps, subscripts)
             }
-            Some(Sought::Several(asked)) => match self.steps_below(asked.named, steps, subscripts)? {
-                Some(below) => self.held(naming, at, &below),
-                None => Ok(None),
-            },
+            Some(Sought::Several(asked)) => {
+                match self.steps_below(asked.named, steps, subscripts)? {
+                    Some(below) => self.held(naming, at, &below),
+                    None => Ok(None),
+                }
+            }
         }
     }
 
@@ -517,14 +600,20 @@ impl State<'_> {
         let (at, mut path) = match &base {
             ReadBase::Value(value) => match self.values.named(*value) {
                 Some(named) => (named, Vec::new()),
-                None if matches!(steps, [] | [ReadStep::WholeSelection]) => return Ok(Some(*value)),
+                None if matches!(steps, [] | [ReadStep::WholeSelection]) => {
+                    return Ok(Some(*value));
+                }
                 None => return Ok(None),
             },
             ReadBase::Root { root, path, .. } => {
                 let Some(named) = self.root_named(*root)? else {
                     return Ok(None);
                 };
-                (self.types.walk(named, path, |value| self.values.named(value))?, path.clone())
+                (
+                    self.types
+                        .walk(named, path, |value| self.values.named(value))?,
+                    path.clone(),
+                )
             }
         };
         let Some(below) = self.steps_below(at, steps, subscripts)? else {
@@ -532,7 +621,12 @@ impl State<'_> {
         };
         match base {
             ReadBase::Value(value) => Ok(Some(self.sub(value, below)?)),
-            ReadBase::Root { root, entry, at: point, .. } => {
+            ReadBase::Root {
+                root,
+                entry,
+                at: point,
+                ..
+            } => {
                 path.extend(below);
                 if entry {
                     self.entry_value(root, &path)
@@ -545,7 +639,11 @@ impl State<'_> {
 
     /// The members `path` selects below the storage `root`; `None` where a
     /// step is no field, `Box` content, element or measure.
-    pub(crate) fn members_of_root(&self, root: IrRootId, path: &[Step]) -> Result<Option<Members>, StateFailure> {
+    pub(crate) fn members_of_root(
+        &self,
+        root: IrRootId,
+        path: &[Step],
+    ) -> Result<Option<Members>, StateFailure> {
         match self.root_named(root)? {
             Some(named) => self.members(named, path),
             None => Ok(None),
@@ -562,7 +660,10 @@ impl State<'_> {
     ) -> Result<Option<Members>, StateFailure> {
         if let [Step::Measure(CheckedMeasure::Length)] = path
             && let Node::Opaque(reference) = *self.values.node(value)
-            && matches!(self.reference_named(reference, &mut HashMap::new())?, Some(Named::Run(_)))
+            && matches!(
+                self.reference_named(reference, &mut HashMap::new())?,
+                Some(Named::Run(_))
+            )
         {
             return Ok(None);
         }
@@ -576,24 +677,32 @@ impl State<'_> {
         let mut members = Members::default();
         for step in path {
             let (name, read) = match (step, at.ty().and_then(|ty| self.types.nominal(ty))) {
-                (Step::Field(field), Some(CheckedNominalKind::Struct { fields })) => match fields.get(*field as usize) {
-                    Some(declared) => (declared.name.as_str(), ReadStep::Field(*field)),
-                    None => return Ok(None),
-                },
+                (Step::Field(field), Some(CheckedNominalKind::Struct { fields })) => {
+                    match fields.get(*field as usize) {
+                        Some(declared) => (declared.name.as_str(), ReadStep::Field(*field)),
+                        None => return Ok(None),
+                    }
+                }
                 (Step::Deref, _) => ("inner", ReadStep::Field(0)),
                 (Step::Measure(measure), _) => (measure.spelling(), ReadStep::Measure(*measure)),
                 (Step::Index(index), _) => {
                     members.written.push(Member::Element(*index));
-                    members.steps.push(ReadStep::Index(Shared::new(Linear::constant(0))));
+                    members
+                        .steps
+                        .push(ReadStep::Index(Shared::new(Linear::constant(0))));
                     members.subscripts.push(*index);
-                    at = self.types.step(at, step, |value| self.values.named(value))?;
+                    at = self
+                        .types
+                        .step(at, step, |value| self.values.named(value))?;
                     continue;
                 }
                 _ => return Ok(None),
             };
             members.written.push(Member::Named(name.to_owned()));
             members.steps.push(read);
-            at = self.types.step(at, step, |value| self.values.named(value))?;
+            at = self
+                .types
+                .step(at, step, |value| self.values.named(value))?;
         }
         Ok(Some(members))
     }
@@ -601,7 +710,12 @@ impl State<'_> {
     /// The steps a read's `steps` take below what `at` names, `subscripts`
     /// holding the value of each of its subscripts in order; `None` where one
     /// names no value here.
-    fn steps_below(&self, mut at: Named, steps: &[ReadStep], subscripts: &[ValueId]) -> Result<Option<Path>, StateFailure> {
+    fn steps_below(
+        &self,
+        mut at: Named,
+        steps: &[ReadStep],
+        subscripts: &[ValueId],
+    ) -> Result<Option<Path>, StateFailure> {
         let mut subscripts = subscripts.iter().copied();
         let mut path = Vec::with_capacity(steps.len());
         let mut written = steps.iter();
@@ -619,7 +733,9 @@ impl State<'_> {
                     Some(ReadStep::Measure(_)) => Step::Measure(CheckedMeasure::Pages),
                     _ => return Ok(None),
                 },
-                ReadStep::Field(0) if at.ty().is_some_and(|ty| self.types.is_box(ty)) => Step::Deref,
+                ReadStep::Field(0) if at.ty().is_some_and(|ty| self.types.is_box(ty)) => {
+                    Step::Deref
+                }
                 ReadStep::Field(field) => Step::Field(*field),
                 ReadStep::Payload { variant, field } => Step::Payload {
                     variant: *variant,
@@ -642,7 +758,9 @@ impl State<'_> {
                 ReadStep::WholeSelection => continue,
                 ReadStep::Referent => return Ok(None),
             };
-            at = self.types.step(at, &step, |value| self.values.named(value))?;
+            at = self
+                .types
+                .step(at, &step, |value| self.values.named(value))?;
             path.push(step);
         }
         Ok(Some(path))
@@ -668,18 +786,24 @@ impl State<'_> {
             _ => steps,
         };
         let (call, position, at) = match root {
-            ClauseRoot::Value(value) => return self.read_from(ReadBase::Value(value), below, subscripts),
+            ClauseRoot::Value(value) => {
+                return self.read_from(ReadBase::Value(value), below, subscripts);
+            }
             ClauseRoot::Argument { call, position, at } => (call, position, at),
         };
         let form = self.form;
         let Some(IrInstruction::Analysis(
-            IrAnalysisInstruction::Call { call, .. } | IrAnalysisInstruction::ContextStart { call, .. },
+            IrAnalysisInstruction::Call { call, .. }
+            | IrAnalysisInstruction::ContextStart { call, .. },
         )) = form.blocks[call.block.index()].instructions.get(call.index)
         else {
-            return Err(StateFailure(format!("a range clause's argument is of no call at {call:?}")));
+            return Err(StateFailure(format!(
+                "a range clause's argument is of no call at {call:?}"
+            )));
         };
         // A run reference's `len` is the argument's own [REF-4].
-        if let ([ReadStep::Referent, ReadStep::Measure(measure)], Some(argument)) = (steps, call.arguments.get(position))
+        if let ([ReadStep::Referent, ReadStep::Measure(measure)], Some(argument)) =
+            (steps, call.arguments.get(position))
             && let Some(measure) = self.reference_measure(argument.value, *measure)?
         {
             return Ok(Some(measure));
@@ -731,7 +855,8 @@ impl State<'_> {
                         let mut operands = Vec::with_capacity(application.operands.len());
                         for (position, operand) in application.operands.iter().enumerate() {
                             let of = operations::operand_of(&application.row, position);
-                            let Some(value) = self.clause_linear(at, roots, bound, operand, of, evaluated)?
+                            let Some(value) =
+                                self.clause_linear(at, roots, bound, operand, of, evaluated)?
                             else {
                                 return Ok(None);
                             };
@@ -899,7 +1024,11 @@ impl State<'_> {
             SumOf::Operand(ty) => ty,
         };
         let Some(ty) = ty else {
-            return if terms.is_empty() { Ok(None) } else { self.affine(terms, constant) };
+            return if terms.is_empty() {
+                Ok(None)
+            } else {
+                self.affine(terms, constant)
+            };
         };
         if terms.is_empty() {
             return match constant.small() {
@@ -923,7 +1052,8 @@ impl State<'_> {
             Some(from @ CheckedType::Integer(_)) if from != to => from,
             _ => return Ok(value),
         };
-        let (Some(source_type), Some(destination_type)) = (self.ir_type(from), self.ir_type(to)) else {
+        let (Some(source_type), Some(destination_type)) = (self.ir_type(from), self.ir_type(to))
+        else {
             return Ok(value);
         };
         let row = IrOperation::NumericConversion {
@@ -940,7 +1070,11 @@ impl State<'_> {
     /// The value of `terms + constant` at its terms' integer type, as
     /// [`Self::affine_at`] gives one; a term that is the whole sum is that
     /// term, whatever its type.
-    pub(crate) fn affine(&mut self, terms: &[(ValueId, Num)], constant: &Num) -> Result<Option<ValueId>, StateFailure> {
+    pub(crate) fn affine(
+        &mut self,
+        terms: &[(ValueId, Num)],
+        constant: &Num,
+    ) -> Result<Option<ValueId>, StateFailure> {
         if let [(value, coefficient)] = terms
             && *coefficient == Num::ONE
             && constant.is_zero()
@@ -960,11 +1094,20 @@ impl State<'_> {
     /// the constant, and a term of any other coefficient enters as its
     /// product. `None` for a sum the phase names no such rows or constants
     /// for.
-    fn affine_at(&mut self, terms: &[(ValueId, Num)], constant: &Num, ty: IntegerType) -> Result<Option<ValueId>, StateFailure> {
+    fn affine_at(
+        &mut self,
+        terms: &[(ValueId, Num)],
+        constant: &Num,
+        ty: IntegerType,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let start = terms
             .iter()
             .position(|(_, coefficient)| *coefficient == Num::ONE)
-            .or_else(|| terms.iter().position(|(_, coefficient)| coefficient.is_positive()));
+            .or_else(|| {
+                terms
+                    .iter()
+                    .position(|(_, coefficient)| coefficient.is_positive())
+            });
         let mut sum = None;
         if let Some(start) = start {
             let (value, coefficient) = &terms[start];
@@ -1012,7 +1155,12 @@ impl State<'_> {
     }
 
     /// `value` taken `coefficient` times, `coefficient` being positive.
-    fn multiple(&mut self, ty: IntegerType, value: ValueId, coefficient: &Num) -> Result<Option<ValueId>, StateFailure> {
+    fn multiple(
+        &mut self,
+        ty: IntegerType,
+        value: ValueId,
+        coefficient: &Num,
+    ) -> Result<Option<ValueId>, StateFailure> {
         if *coefficient == Num::ONE {
             return Ok(Some(value));
         }
@@ -1022,11 +1170,21 @@ impl State<'_> {
         let Some(coefficient) = self.constant(ty, coefficient)? else {
             return Ok(None);
         };
-        self.exact(ty, IrIntegerOperation::MultiplyExact, vec![value, coefficient])
+        self.exact(
+            ty,
+            IrIntegerOperation::MultiplyExact,
+            vec![value, coefficient],
+        )
     }
 
     /// `left + right` where `adds`, else `left - right`.
-    fn added(&mut self, ty: IntegerType, left: ValueId, right: ValueId, adds: bool) -> Result<Option<ValueId>, StateFailure> {
+    fn added(
+        &mut self,
+        ty: IntegerType,
+        left: ValueId,
+        right: ValueId,
+        adds: bool,
+    ) -> Result<Option<ValueId>, StateFailure> {
         let operation = if adds {
             IrIntegerOperation::AddExact
         } else {
@@ -1070,10 +1228,12 @@ impl State<'_> {
     /// parameter order.
     pub(super) fn parameter_binding(&self, position: u32) -> Option<BindingId> {
         self.entry_roots()
-            .filter_map(|root| match self.form.analysis.roots.get(root.index())?.key {
-                IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) => Some(binding),
-                _ => None,
-            })
+            .filter_map(
+                |root| match self.form.analysis.roots.get(root.index())?.key {
+                    IrRootKey::Storage(CheckedPlaceRoot::Binding(binding)) => Some(binding),
+                    _ => None,
+                },
+            )
             .nth(position as usize)
     }
 
@@ -1085,7 +1245,9 @@ impl State<'_> {
             .into_iter()
             .flat_map(|block| &block.instructions)
             .filter_map(|instruction| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::EntryContent { root, .. }) => Some(*root),
+                IrInstruction::Analysis(IrAnalysisInstruction::EntryContent { root, .. }) => {
+                    Some(*root)
+                }
                 _ => None,
             })
     }
@@ -1100,14 +1262,16 @@ impl State<'_> {
     /// The content a root holds where the body is entered.
     pub(super) fn entry_content(&self, root: IrRootId) -> Option<crate::ir::IrValueId> {
         self.form.blocks.first().and_then(|block| {
-            block.instructions.iter().find_map(|instruction| match instruction {
-                IrInstruction::Analysis(IrAnalysisInstruction::EntryContent { result, root: entered })
-                    if *entered == root =>
-                {
-                    Some(*result)
-                }
-                _ => None,
-            })
+            block
+                .instructions
+                .iter()
+                .find_map(|instruction| match instruction {
+                    IrInstruction::Analysis(IrAnalysisInstruction::EntryContent {
+                        result,
+                        root: entered,
+                    }) if *entered == root => Some(*result),
+                    _ => None,
+                })
         })
     }
 }

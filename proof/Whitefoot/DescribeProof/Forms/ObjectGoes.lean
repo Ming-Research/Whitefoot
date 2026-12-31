@@ -326,7 +326,7 @@ theorem kept_goes {slot : String}
     obtain ⟨more, transfer⟩ := (making.onEdge h H).before.before
     have all := H.formed _ transfer
     rw [actsFormed_append, Bool.and_eq_true] at all
-    exact end_places H others h.laws (Opening.closed_rootless rootless) all.1 places
+    exact end_places H others (closed_roots h.laws (Opening.closed_rootless rootless) H.wellFormed all.1) places
   have apart := slot_apart (s := s) h plain ran rootless reserved unnamed home_
   have goes : ∀ o out1, ObjectTaken R src m prior s f st0 inputs m1
       { fn := f.point.fn, pos := q.1.1, phase := q.1.2 } (acts ++ [.own name ty]) a out1 →
@@ -351,7 +351,7 @@ theorem kept_goes {slot : String}
     dsimp only
     rw [there]
     dsimp only
-    rw [content v holds]
+    rw [slotContent, content v holds]
     exact held_itself _
   have known : ∀ o v, FromKnown (st0.applyAll acts) (.own name ty) a a out name (.owned (.handle o)) v →
       contentIn (evalAll (R.setting src) v (st0.applyAll (acts ++ [.own name ty])))
@@ -389,7 +389,7 @@ theorem slots_one {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams 
   rw [result_name]
   intro y mem
   have taken : ∀ p : Place, y ∈ (if p = Place.binding act (hiddenName "result" pos) then
-      [(hiddenName "result" pos, s!"{pos}.0 result", (none : Option Nat))] else []) →
+      [(hiddenName "result" pos, s!"{pos}.0 result", (none : Option (Nat × Nat)))] else []) →
       y = (hiddenName "result" pos, s!"{pos}.0 result", none) := fun p mem => by
     split at mem
     · exact List.mem_singleton.1 mem

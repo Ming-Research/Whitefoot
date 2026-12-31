@@ -23,8 +23,12 @@
 //! One judgment reads the first rejection of every function a stage rejects
 //! ([`Found::further`]) and, of a module program, of every module.
 
-use super::{CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, FormatGrammar};
-use super::{ModuleCheck, canonical_format, canonical_syntax, check, module_syntax, with_library_records};
+use super::{
+    CompilationFailure, CompilationFailureKind, CompilationStage, CompilerLimits, FormatGrammar,
+};
+use super::{
+    ModuleCheck, canonical_format, canonical_syntax, check, module_syntax, with_library_records,
+};
 use crate::resolution::{DeclarationRole, ResolvedTarget};
 use crate::semantic::kernel::redundancy::{Deletion, Repair, entry_deletion, steps_deletion};
 use crate::semantic::{DerivedDisposition, SemanticIssue, SemanticIssueKind, SemanticLocation};
@@ -32,7 +36,10 @@ use crate::syntax::NodeId;
 use crate::syntax::grammar::Production;
 use crate::syntax::kept_branch::{self, Bound, Left};
 use crate::syntax::views::{ConditionalAlternative, SyntaxView, SyntaxViewFailure};
-use crate::{CanonicalSyntaxUnit, ModuleGraph, NodePath, ResolutionOutcome, SourceBundle, SourceInput, SyntaxCoordinate, resolve};
+use crate::{
+    CanonicalSyntaxUnit, ModuleGraph, NodePath, ResolutionOutcome, SourceBundle, SourceInput,
+    SyntaxCoordinate, resolve,
+};
 
 /// The bytes `start..end` of the input whose ordinal is `source`.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -128,7 +135,9 @@ pub fn delete_redundant_sources(
     inputs: &[SourceInput<'_>],
     limits: CompilerLimits,
 ) -> Result<RedundantDeletion, CompilationFailure> {
-    delete_redundant(inputs, limits, &mut |current| judgment(current, check(current, limits).err()))
+    delete_redundant(inputs, limits, &mut |current| {
+        judgment(current, check(current, limits).err())
+    })
 }
 
 /// Runs the request over the records of a module program [DIAG-3], judging
@@ -142,12 +151,18 @@ pub fn delete_redundant_in_program(
     inputs: &[SourceInput<'_>],
     limits: CompilerLimits,
 ) -> Result<RedundantDeletion, CompilationFailure> {
-    delete_redundant(inputs, limits, &mut |current| judgment(current, module_failures(graph, current, limits)))
+    delete_redundant(inputs, limits, &mut |current| {
+        judgment(current, module_failures(graph, current, limits))
+    })
 }
 
 /// The failure of each module's own check, in module order, or the syntax
 /// failure that comes before them all [MOD-8].
-fn module_failures(graph: &ModuleGraph, inputs: &[SourceInput<'_>], limits: CompilerLimits) -> Vec<CompilationFailure> {
+fn module_failures(
+    graph: &ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+) -> Vec<CompilationFailure> {
     let inputs = &with_library_records(graph, inputs);
     let checks = graph
         .program_modules()
@@ -157,9 +172,15 @@ fn module_failures(graph: &ModuleGraph, inputs: &[SourceInput<'_>], limits: Comp
         Ok(prepared) => prepared,
         Err(failure) => return vec![failure],
     };
-    let work = checks.iter().zip(prepared.into_iter().map(std::sync::Mutex::new)).collect::<Vec<_>>();
+    let work = checks
+        .iter()
+        .zip(prepared.into_iter().map(std::sync::Mutex::new))
+        .collect::<Vec<_>>();
     crate::in_parallel(&work, |(check, prepared)| {
-        let prepared = prepared.lock().expect("one owner per prepared module").take();
+        let prepared = prepared
+            .lock()
+            .expect("one owner per prepared module")
+            .take();
         check.run_using(graph, limits, None, prepared).err()
     })
     .into_iter()
@@ -176,12 +197,21 @@ pub(crate) fn judgment(
     failures: impl IntoIterator<Item = CompilationFailure>,
 ) -> Judgment {
     let span = |site: Site| {
-        let source = inputs.iter().position(|input| input.display_path() == site.path)?;
-        Some(Span { source, start: site.start, end: site.end })
+        let source = inputs
+            .iter()
+            .position(|input| input.display_path() == site.path)?;
+        Some(Span {
+            source,
+            start: site.start,
+            end: site.end,
+        })
     };
     let mut redundant = Vec::new();
     for failure in failures {
-        let further = failure.redundant.as_ref().map_or(&[][..], |found| found.further.as_slice());
+        let further = failure
+            .redundant
+            .as_ref()
+            .map_or(&[][..], |found| found.further.as_slice());
         for rejection in std::iter::once(&failure).chain(further) {
             let repairs = rejection
                 .redundant
@@ -191,7 +221,10 @@ pub(crate) fn judgment(
                 .collect::<Option<Vec<_>>>()
                 .filter(|repairs| !repairs.is_empty());
             let Some(repairs) = repairs else {
-                return Judgment { redundant: Vec::new(), other: Some(rejection.clone()) };
+                return Judgment {
+                    redundant: Vec::new(),
+                    other: Some(rejection.clone()),
+                };
             };
             for repair in repairs {
                 if !redundant.contains(&repair) {
@@ -200,7 +233,10 @@ pub(crate) fn judgment(
             }
         }
     }
-    Judgment { redundant, other: None }
+    Judgment {
+        redundant,
+        other: None,
+    }
 }
 
 /// `repair` with each site as `at` gives it; `None` where it gives one none.
@@ -219,7 +255,11 @@ fn relocated<S, T: Default>(repair: Repair<S>, at: impl Fn(S) -> Option<T>) -> O
 /// condition's test [OP-5], a redundant certificate's steps [PRF-1], a
 /// covered row entry [EFF-1] or each entry no access exhibits, where none is
 /// missing [EFF-2]; none for any other rejection.
-pub(super) fn repairs(issue: &SemanticIssue, unit: &CanonicalSyntaxUnit, bundle: &SourceBundle) -> Vec<Repair<Site>> {
+pub(super) fn repairs(
+    issue: &SemanticIssue,
+    unit: &CanonicalSyntaxUnit,
+    bundle: &SourceBundle,
+) -> Vec<Repair<Site>> {
     let Ok(view) = SyntaxView::new(unit) else {
         return Vec::new();
     };
@@ -242,12 +282,22 @@ pub(super) fn repairs(issue: &SemanticIssue, unit: &CanonicalSyntaxUnit, bundle:
 }
 
 /// [`repairs`] of a rejection at the node `at`, by the paths of their sites.
-fn repairs_at(issue: &SemanticIssue, at: &NodePath, view: &SyntaxView<'_>) -> Option<Vec<Repair<NodePath>>> {
+fn repairs_at(
+    issue: &SemanticIssue,
+    at: &NodePath,
+    view: &SyntaxView<'_>,
+) -> Option<Vec<Repair<NodePath>>> {
     Some(match &issue.kind {
         SemanticIssueKind::RedundantCondition { repairs, .. } => repairs.clone(),
-        SemanticIssueKind::RejectedCertificate { disposition: Some(DerivedDisposition::Redundant), .. } => {
+        SemanticIssueKind::RejectedCertificate {
+            disposition: Some(DerivedDisposition::Redundant),
+            ..
+        } => {
             let mut node = view.node_with_path(at)?;
-            while !matches!(view.production(node).ok()?, Production::InvariantStmt | Production::ApartClause) {
+            while !matches!(
+                view.production(node).ok()?,
+                Production::InvariantStmt | Production::ApartClause
+            ) {
                 node = view.parent(node).ok()??;
             }
             vec![steps_deletion(view.path(node).ok()?.clone())]
@@ -259,7 +309,9 @@ fn repairs_at(issue: &SemanticIssue, at: &NodePath, view: &SyntaxView<'_>) -> Op
             let row = view.node_with_path(at)?;
             let mut found = Vec::new();
             for entry in view.children(row).ok()? {
-                if view.production(*entry).ok()? == Production::Effect && extra.contains(&view.source_spelling(*entry).ok()?) {
+                if view.production(*entry).ok()? == Production::Effect
+                    && extra.contains(&view.source_spelling(*entry).ok()?)
+                {
                     found.push(entry_deletion(view.path(*entry).ok()?.clone(), None).repair);
                 }
             }
@@ -309,11 +361,16 @@ pub(crate) fn delete_redundant(
         let next = applied.sources;
         if next == outcome.sources {
             if outcome.undeleted.is_empty() {
-                return Err(defect("a round of the redundant deletion request deleted nothing"));
+                return Err(defect(
+                    "a round of the redundant deletion request deleted nothing",
+                ));
             }
             return Ok(outcome);
         }
-        outcome.unread = match (outcome.unread, left_unread(&current, &applied.removed, limits)) {
+        outcome.unread = match (
+            outcome.unread,
+            left_unread(&current, &applied.removed, limits),
+        ) {
             (Some(mut listed), Some(found)) => {
                 listed.extend(found);
                 Some(listed)
@@ -340,7 +397,11 @@ fn shape(_: SyntaxViewFailure) -> CompilationFailure {
 }
 
 fn defect(message: &str) -> CompilationFailure {
-    CompilationFailure::new(CompilationStage::CanonicalSource, CompilationFailureKind::Compiler, message)
+    CompilationFailure::new(
+        CompilationStage::CanonicalSource,
+        CompilationFailureKind::Compiler,
+        message,
+    )
 }
 
 /// One replacement of the bytes `start..end` of a source by `text`, with
@@ -428,7 +489,10 @@ pub(crate) fn apply(
         .iter()
         .map(|unit| SyntaxView::new(unit).map_err(|_| defect("a source's syntax has no view")))
         .collect::<Result<Vec<_>, _>>()?;
-    let sources = Sources { inputs, views: &views };
+    let sources = Sources {
+        inputs,
+        views: &views,
+    };
     let mut carried_one = false;
     for repair in repairs {
         if repair.one_a_round && carried_one {
@@ -442,12 +506,22 @@ pub(crate) fn apply(
             }
             Deletion::RemoveUseBlock { .. } | Deletion::RemoveRowEntry { .. } => false,
         };
-        let deletion = if decided { None } else { sources.deletion(&repair.deletion)? };
+        let deletion = if decided {
+            None
+        } else {
+            sources.deletion(&repair.deletion)?
+        };
         let Some(deletion) = deletion else {
-            if let Deletion::RemoveTest { link, .. } | Deletion::ResolveValueIf { link, .. } = &repair.deletion {
+            if let Deletion::RemoveTest { link, .. } | Deletion::ResolveValueIf { link, .. } =
+                &repair.deletion
+            {
                 let node = sources.at(*link, &[Production::IfStmt, Production::ValueIf])?;
                 let bytes = sources.bytes(link.source, node)?;
-                let test = bytes.split(|byte| *byte == b'{').next().unwrap_or_default().trim_ascii();
+                let test = bytes
+                    .split(|byte| *byte == b'{')
+                    .next()
+                    .unwrap_or_default()
+                    .trim_ascii();
                 undeleted.push(format!(
                     "{}: {}",
                     inputs[link.source].display_path(),
@@ -468,7 +542,11 @@ pub(crate) fn apply(
                 String::from_utf8_lossy(bytes)
             ));
             if carried == Carried::Whole {
-                edits[statement.source].push(Edit::whole(statement.start, statement.end, Vec::new()));
+                edits[statement.source].push(Edit::whole(
+                    statement.start,
+                    statement.end,
+                    Vec::new(),
+                ));
             }
         }
     }
@@ -488,7 +566,11 @@ pub(crate) fn apply(
         }
         let mut bytes = input.bytes().to_vec();
         for edit in kept.into_iter().rev() {
-            removed.extend(edit.removed.iter().map(|&(start, end)| Span { source, start, end }));
+            removed.extend(
+                edit.removed
+                    .iter()
+                    .map(|&(start, end)| Span { source, start, end }),
+            );
             bytes.splice(edit.start..edit.end, edit.text).for_each(drop);
         }
         rendered.push(chained(input, bytes, limits)?);
@@ -509,9 +591,14 @@ pub(crate) fn apply(
 /// `else`: an empty one, or one holding only an `if` with no `else`, cannot
 /// deliver, which GIVE-1 judges. Each rewrite is judged on the canonical
 /// rendering, the one layout the syntax admits.
-fn chained(input: &SourceInput<'_>, bytes: Vec<u8>, limits: CompilerLimits) -> Result<Vec<u8>, CompilationFailure> {
+fn chained(
+    input: &SourceInput<'_>,
+    bytes: Vec<u8>,
+    limits: CompilerLimits,
+) -> Result<Vec<u8>, CompilationFailure> {
     let rendered = |bytes: &[u8]| -> Result<Vec<u8>, CompilationFailure> {
-        let formatted = canonical_format(&[input.with_bytes(bytes)], FormatGrammar::Program, limits)?;
+        let formatted =
+            canonical_format(&[input.with_bytes(bytes)], FormatGrammar::Program, limits)?;
         let [source] = <[crate::RenderedSource; 1]>::try_from(formatted)
             .map_err(|_| defect("one source renders as one source"))?;
         Ok(source.bytes)
@@ -520,10 +607,11 @@ fn chained(input: &SourceInput<'_>, bytes: Vec<u8>, limits: CompilerLimits) -> R
     loop {
         let edit = {
             let inputs = [input.with_bytes(&bytes)];
-            let bundle =
-                SourceBundle::with_limits(&inputs, limits.source).map_err(CompilationFailure::source_envelope)?;
+            let bundle = SourceBundle::with_limits(&inputs, limits.source)
+                .map_err(CompilationFailure::source_envelope)?;
             let unit = canonical_syntax(&bundle, limits, false)?;
-            let view = SyntaxView::new(&unit).map_err(|_| defect("a source's syntax has no view"))?;
+            let view =
+                SyntaxView::new(&unit).map_err(|_| defect("a source's syntax has no view"))?;
             let sources = Sources {
                 inputs: &inputs,
                 views: std::slice::from_ref(&view),
@@ -555,7 +643,10 @@ impl Sources<'_, '_, '_> {
             .coordinate(node)
             .map_err(|_| defect("a node has no extent"))?;
         let offset = |at: u64| usize::try_from(at).map_err(|_| defect("an offset outside memory"));
-        Ok((offset(coordinate.start().value())?, offset(coordinate.end().value())?))
+        Ok((
+            offset(coordinate.start().value())?,
+            offset(coordinate.end().value())?,
+        ))
     }
 
     fn production(&self, source: usize, node: NodeId) -> Result<Production, CompilationFailure> {
@@ -565,7 +656,9 @@ impl Sources<'_, '_, '_> {
     }
 
     fn parent(&self, source: usize, node: NodeId) -> Result<Option<NodeId>, CompilationFailure> {
-        self.views[source].parent(node).map_err(|_| defect("a node has no parent"))
+        self.views[source]
+            .parent(node)
+            .map_err(|_| defect("a node has no parent"))
     }
 
     /// Every node of a source, parents first.
@@ -608,7 +701,12 @@ impl Sources<'_, '_, '_> {
 
     /// What deleting the test of the link at `link` and keeping its `keep`
     /// branch leaves of that branch.
-    fn left(&self, link: Span, keep: bool, then_unreachable: &[Span]) -> Result<Left, CompilationFailure> {
+    fn left(
+        &self,
+        link: Span,
+        keep: bool,
+        then_unreachable: &[Span],
+    ) -> Result<Left, CompilationFailure> {
         let source = link.source;
         let node = self.at(link, &[Production::IfStmt, Production::ValueIf])?;
         let gone = |statement: NodeId| {
@@ -622,7 +720,11 @@ impl Sources<'_, '_, '_> {
     }
 
     /// The statements' bytes, one per line.
-    fn statements(&self, source: usize, statements: &[NodeId]) -> Result<Vec<u8>, CompilationFailure> {
+    fn statements(
+        &self,
+        source: usize,
+        statements: &[NodeId],
+    ) -> Result<Vec<u8>, CompilationFailure> {
         let mut text = Vec::new();
         for statement in statements {
             text.extend_from_slice(self.bytes(source, *statement)?);
@@ -682,7 +784,8 @@ impl Sources<'_, '_, '_> {
                     let inner = kept_branch::form_of(&self.views[source], *only).map_err(shape)?;
                     if self.production(source, inner)? != Production::IfStmt
                         || (production == Production::ValueIf
-                            && !kept_branch::has_final_else(&self.views[source], inner).map_err(shape)?)
+                            && !kept_branch::has_final_else(&self.views[source], inner)
+                                .map_err(shape)?)
                     {
                         continue;
                     }
@@ -707,19 +810,29 @@ impl Sources<'_, '_, '_> {
 
     /// The edits one deletion makes, by source; `None` for a decided value
     /// `if` whose kept branch leaves no form the binding can take.
-    fn deletion(&self, deletion: &Deletion<Span>) -> Result<Option<Vec<(usize, Edit)>>, CompilationFailure> {
+    fn deletion(
+        &self,
+        deletion: &Deletion<Span>,
+    ) -> Result<Option<Vec<(usize, Edit)>>, CompilationFailure> {
         match deletion {
             Deletion::RemoveTest { link, keep } => {
                 // A later link of a value `if` chain is a `value_if` [GRAM-7].
                 let node = self.at(*link, &[Production::IfStmt, Production::ValueIf])?;
-                Ok(self.test(*link, node, *keep, false)?.map(|edit| vec![(link.source, edit)]))
+                Ok(self
+                    .test(*link, node, *keep, false)?
+                    .map(|edit| vec![(link.source, edit)]))
             }
             Deletion::ResolveValueIf { link, keep } => {
                 let node = self.at(*link, &[Production::ValueIf])?;
-                Ok(self.test(*link, node, *keep, true)?.map(|edit| vec![(link.source, edit)]))
+                Ok(self
+                    .test(*link, node, *keep, true)?
+                    .map(|edit| vec![(link.source, edit)]))
             }
             Deletion::RemoveUseBlock { target } => {
-                let node = self.at(*target, &[Production::InvariantStmt, Production::ApartClause])?;
+                let node = self.at(
+                    *target,
+                    &[Production::InvariantStmt, Production::ApartClause],
+                )?;
                 let (start, end) = self.extent(target.source, node)?;
                 let bytes = self.bytes(target.source, node)?;
                 let open = bytes
@@ -727,10 +840,19 @@ impl Sources<'_, '_, '_> {
                     .position(|byte| *byte == b'{')
                     .ok_or_else(|| defect("an invariant with no certificate"))?;
                 // An `apart` clause keeps its braces when it holds no step.
-                let left: &[u8] = if self.production(target.source, node)? == Production::ApartClause { b" {}" } else { b";" };
+                let left: &[u8] =
+                    if self.production(target.source, node)? == Production::ApartClause {
+                        b" {}"
+                    } else {
+                        b";"
+                    };
                 Ok(Some(vec![(
                     target.source,
-                    Edit::whole(start + bytes[..open].trim_ascii_end().len(), end, left.to_vec()),
+                    Edit::whole(
+                        start + bytes[..open].trim_ascii_end().len(),
+                        end,
+                        left.to_vec(),
+                    ),
                 )]))
             }
             Deletion::RemoveRowEntry { entry } => self.row_entry(*entry).map(Some),
@@ -740,19 +862,33 @@ impl Sources<'_, '_, '_> {
     /// The edit that deletes the test of the link `node`, keeping the branch
     /// `keep` selects; `None` where the link binds a `let` that can take no
     /// form the kept branch leaves.
-    fn test(&self, site: Span, node: NodeId, keep: bool, value: bool) -> Result<Option<Edit>, CompilationFailure> {
+    fn test(
+        &self,
+        site: Span,
+        node: NodeId,
+        keep: bool,
+        value: bool,
+    ) -> Result<Option<Edit>, CompilationFailure> {
         let source = site.source;
         let (start, end) = self.extent(source, node)?;
         let link = Span { source, start, end };
         let blocks = self.views[source]
             .conditional_blocks(node)
             .map_err(|_| defect("a link has no blocks"))?;
-        let parent = self.parent(source, node)?.ok_or_else(|| defect("a link has no parent"))?;
-        let chained = matches!(self.production(source, parent)?, Production::IfStmt | Production::ValueIf);
+        let parent = self
+            .parent(source, node)?
+            .ok_or_else(|| defect("a link has no parent"))?;
+        let chained = matches!(
+            self.production(source, parent)?,
+            Production::IfStmt | Production::ValueIf
+        );
         // Every edit below carries the kept branch, or the next link, and
         // removes the rest of the link: its test and its dead branch.
         let extents = |nodes: &[NodeId]| -> Result<Vec<(usize, usize)>, CompilationFailure> {
-            nodes.iter().map(|node| self.extent(source, *node)).collect()
+            nodes
+                .iter()
+                .map(|node| self.extent(source, *node))
+                .collect()
         };
         let edit = |start: usize, end: usize, text: Vec<u8>, kept: Vec<(usize, usize)>| {
             Edit::keeping(start, end, text, (link.start, link.end), kept)
@@ -772,9 +908,10 @@ impl Sources<'_, '_, '_> {
                 (false, ConditionalAlternative::Absent) => {
                     // The link leaves its chain with its `else`.
                     let before = &self.inputs[source].bytes()[..link.start];
-                    let start = before.trim_ascii_end().strip_suffix(b"else").map_or(link.start, |kept| {
-                        kept.trim_ascii_end().len()
-                    });
+                    let start = before
+                        .trim_ascii_end()
+                        .strip_suffix(b"else")
+                        .map_or(link.start, |kept| kept.trim_ascii_end().len());
                     return Ok(Some(edit(start, link.end, Vec::new(), Vec::new())));
                 }
             };
@@ -795,17 +932,30 @@ impl Sources<'_, '_, '_> {
         let statement = kept_branch::statement_of(&self.views[source], node).map_err(shape)?;
         let (start, end) = self.extent(source, statement)?;
         if !value {
-            return Ok(Some(edit(start, end, self.statements(source, &kept)?, carried)));
+            return Ok(Some(edit(
+                start,
+                end,
+                self.statements(source, &kept)?,
+                carried,
+            )));
         }
         // A value `if` binds a `let` [GIVE-1]: the kept statements before
         // the first that delivers go before the binding, which takes what
         // delivers. A branch none of whose statements delivers never reaches
         // the binding's continuation, and its statements take the `let`'s
         // place.
-        let Some(first) = kept_branch::first_delivering(&self.views[source], &kept).map_err(shape)? else {
-            return Ok(Some(edit(start, end, self.statements(source, &kept)?, carried)));
+        let Some(first) =
+            kept_branch::first_delivering(&self.views[source], &kept).map_err(shape)?
+        else {
+            return Ok(Some(edit(
+                start,
+                end,
+                self.statements(source, &kept)?,
+                carried,
+            )));
         };
-        let Some(bound) = kept_branch::binds(&self.views[source], &kept[first..]).map_err(shape)? else {
+        let Some(bound) = kept_branch::binds(&self.views[source], &kept[first..]).map_err(shape)?
+        else {
             return Ok(None);
         };
         let mut text = self.statements(source, &kept[..first])?;
@@ -856,7 +1006,9 @@ impl Sources<'_, '_, '_> {
         });
         for source in counterparts {
             for signature in self.nodes(source)? {
-                if !self.module_level(source, signature)? || self.signature_name(source, signature)? != name {
+                if !self.module_level(source, signature)?
+                    || self.signature_name(source, signature)? != name
+                {
                     continue;
                 }
                 for candidate in self.nodes_under(source, signature)? {
@@ -887,13 +1039,18 @@ impl Sources<'_, '_, '_> {
     /// The edit that deletes one entry with its separator, or writes `pure`
     /// for the row's last entry.
     fn entry_edit(&self, source: usize, entry: NodeId) -> Result<Edit, CompilationFailure> {
-        let row = self.parent(source, entry)?.ok_or_else(|| defect("an entry stands in no row"))?;
+        let row = self
+            .parent(source, entry)?
+            .ok_or_else(|| defect("an entry stands in no row"))?;
         let entries = self.views[source]
             .children(row)
             .map_err(|_| defect("a row has no entries"))?
             .iter()
             .copied()
-            .filter(|child| self.production(source, *child).is_ok_and(|production| production == Production::Effect))
+            .filter(|child| {
+                self.production(source, *child)
+                    .is_ok_and(|production| production == Production::Effect)
+            })
             .collect::<Vec<_>>();
         let position = entries
             .iter()
@@ -906,14 +1063,21 @@ impl Sources<'_, '_, '_> {
         }
         Ok(match entries.get(position + 1) {
             Some(next) => Edit::whole(start, self.extent(source, *next)?.0, Vec::new()),
-            None => Edit::whole(self.extent(source, entries[position - 1])?.1, end, Vec::new()),
+            None => Edit::whole(
+                self.extent(source, entries[position - 1])?.1,
+                end,
+                Vec::new(),
+            ),
         })
     }
 
     /// The innermost function declaration or signature that holds `node`.
     fn function_of(&self, source: usize, node: NodeId) -> Result<NodeId, CompilationFailure> {
         let mut current = node;
-        while !matches!(self.production(source, current)?, Production::FnDecl | Production::FnSig) {
+        while !matches!(
+            self.production(source, current)?,
+            Production::FnDecl | Production::FnSig
+        ) {
             current = self
                 .parent(source, current)?
                 .ok_or_else(|| defect("an entry stands in no signature"))?;
@@ -921,7 +1085,11 @@ impl Sources<'_, '_, '_> {
         Ok(current)
     }
 
-    fn signature_name(&self, source: usize, signature: NodeId) -> Result<Vec<u8>, CompilationFailure> {
+    fn signature_name(
+        &self,
+        source: usize,
+        signature: NodeId,
+    ) -> Result<Vec<u8>, CompilationFailure> {
         let view = &self.views[source];
         let identifier = *view
             .direct_identifiers(signature)
@@ -938,7 +1106,11 @@ impl Sources<'_, '_, '_> {
 /// leave with no read, the `let` itself kept, as `path: name`; `None` where
 /// the sources do not resolve as one program. A `let` is told apart from
 /// another of its spelling by its declaration, not by its name.
-fn left_unread(inputs: &[SourceInput<'_>], removed: &[Span], limits: CompilerLimits) -> Option<Vec<String>> {
+fn left_unread(
+    inputs: &[SourceInput<'_>],
+    removed: &[Span],
+    limits: CompilerLimits,
+) -> Option<Vec<String>> {
     let bundle = SourceBundle::with_prelude(inputs, limits.source).ok()?;
     let canonical = canonical_syntax(&bundle, limits, false).ok()?;
     let ResolutionOutcome::Complete(resolved) = resolve(canonical) else {
@@ -973,7 +1145,9 @@ fn left_unread(inputs: &[SourceInput<'_>], removed: &[Span], limits: CompilerLim
     }
     let mut unread = Vec::new();
     for declaration in resolved.declarations() {
-        if declaration.role() != DeclarationRole::Let || reads.get(&declaration.id()) != Some(&(false, true)) {
+        if declaration.role() != DeclarationRole::Let
+            || reads.get(&declaration.id()) != Some(&(false, true))
+        {
             continue;
         }
         let at = span(declaration.origin().coordinate())?;
@@ -981,7 +1155,11 @@ fn left_unread(inputs: &[SourceInput<'_>], removed: &[Span], limits: CompilerLim
             continue;
         };
         if !gone(at) {
-            unread.push(format!("{}: {}", input.display_path(), declaration.spelling()));
+            unread.push(format!(
+                "{}: {}",
+                input.display_path(),
+                declaration.spelling()
+            ));
         }
     }
     Some(unread)

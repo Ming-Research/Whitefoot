@@ -101,9 +101,11 @@ private theorem does_handle (row : Evaluates R src env start m prior s f st stra
         (Formed.rootless_cons (Formed.reading_rootless _ _ _ reading) Formed.rootless_nil)
       have after := along.step taken (places_stay taken rootless)
       rw [← same] at stop path
-      refine (more i b out _ after ⟨path, ?_⟩).2 why stop owner
-      rw [State.applyAll_append, List.append_assoc]
-      exact left.2 stood.valid
+      refine (more i b out _ after ⟨path, ?_, ?_⟩).2 why stop owner
+      · rw [State.applyAll_append, List.append_assoc]
+        exact left.2.1 stood.valid
+      · rw [State.applyAll_append, List.append_assoc]
+        exact left.2.2 stood.entries
     · cases stop
       exact absurd owner (by decide +kernel)
 

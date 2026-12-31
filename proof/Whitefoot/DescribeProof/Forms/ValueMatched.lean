@@ -302,7 +302,7 @@ theorem value_dispatched
     root := by rw [store]; exact Store.root?_setRoot_self _ _ _
     own, now
     typed := typed1
-    valid := valid_of_trace history past f.readAct _ }
+    valid := (valid_of_trace history past f.readAct _).1 }
   -- They read the payloads there.
   obtain ⟨last, takenX, aside2, values⟩ := aside_parts row.atReads (full _ _ _ rfl) (zs.map part) along1 edgeD.before asideB
     fun y mem => by
@@ -435,7 +435,8 @@ theorem value_match_takes
       withExpr (R.params src) (R.source src) f.readAct pi.scope pi.fuel (dispatchedExpr c)
         (dispatched (R.params src) (R.source src) f.readAct fn ⟨name, pos, 0, caller⟩ pi.stmt [] pi.next none))
     (noMove : ∀ w pl, (dispatchedExpr c).kids ≠ [.node "atom" [.leaf w, pl]])
-    (inside : (f.point.pos, written (dispatchedExpr c)) ∈ typedExprs fn) {ty : (R.setting src).Ty}
+    (inside : (f.point.pos, written (dispatchedExpr c)) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd f.point.pos written (dispatchedExpr c)) {ty : (R.setting src).Ty}
     (type : rd.exprTy (dispatchedExpr c) = some ty)
     (noPlace : (∀ pl, (dispatchedExpr c).kids = [.node "atom" [pl]] → pl.prod ≠ "place") ∨
       ∀ v, (R.setting src).typed v ty = true → tagOf v = none)
@@ -477,9 +478,6 @@ theorem value_match_takes
   rw [steps, row.scope, row.fuels] at stood ⊢
   refine does_borrow (rd := rd) stood.path
     (fun _ _ _ _ _ _ => .inr (does_outside fun owner => absurd owner (by decide +kernel))) fun present => ?_
-  have origin : RowOrigin R src f fn rd f.point.pos written (dispatchedExpr c) := by
-    rw [row.whole rfl]
-    exact .plain
   refine does_expr_typed row.expressions row.ordinary row.ready row.at_ row.fn_ row.reads inside origin gives begun.along edge stood present
     fun h b out acc' along _ stood' says => ?_
   have typed := (row.expressions.values s f strand row.ready row.at_ fn row.fn_ _ _ _ _ _ row.reads (dispatchedExpr c) inside origin _ acts v

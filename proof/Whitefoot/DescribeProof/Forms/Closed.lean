@@ -51,15 +51,17 @@ that root's own binding: at a root that is no binding of the activation the
 arrival holds what the machine held before the row. -/
 theorem end_whole (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : RunsAt w permits src env entryStart received m)
-    (kept : OthersKeep R src env m prior) (closed : Opening.Closed made) (formed : st0.actsFormed made = true)
+    (kept : OthersKeep R src env m prior)
+    {T : State (R.setting src)}
+    (fromRow : ∀ r ∈ T.roots, referentBinding r.1 = none ∨ ∃ r' ∈ st0.roots, r'.1 = r.1)
     (places : ∀ r, a.place r = (R.reading src m prior s f).place r)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
-    {owed : List RowEvent} (left : RowLeaves m s f.readAct events t (st0.applyAll made) a extra aside owed) :
-    ∀ r ∈ (st0.applyAll made).roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
+    {owed : List RowEvent} (left : RowLeaves m s f.readAct events t T a extra aside owed) :
+    ∀ r ∈ T.roots, ∀ q, a.place r.1 = some q → ∀ held, a.store.get? q = some held →
       held.targets.isNone = false → q = .binding f.readAct r.1 := by
   intro r mem q at_ held there refers
   rw [places] at at_
-  rcases closed_roots premises.laws closed h.wellFormed formed r mem with own | ⟨r', mem', eq⟩
+  rcases fromRow r mem with own | ⟨r', mem', eq⟩
   · rw [reading_place own] at at_
     exact (Option.some.inj at_).symm
   rw [← eq] at at_ ⊢
@@ -142,8 +144,9 @@ theorem edge_closes_with_slots (h : Here R src m prior s f strand fn s0 st0 inpu
   have code := acceptedCodeFormed R src accepts reads
   have early : ∀ root, .leave root ∈ made → ∀ pos, root ∉ rootsBefore fn pos :=
     fun root mem pos => going.early root mem fn h.fn_ pos
-  have shut : Opening.Closed made := made_closed edge_ away going.acts
-  have on := edge_on h accepts reads edge_ noCall noExit going.acts early
+  obtain ⟨order, ordered, perm⟩ := going.acts
+  have shut : Opening.Closed made := made_closed edge_ away ordered
+  have on := edge_on h accepts reads edge_ noCall noExit ordered early
   have formed : st0.actsFormed made = true := by
     obtain ⟨after, mem⟩ := on
     have all := h.formed _ mem
@@ -153,29 +156,32 @@ theorem edge_closes_with_slots (h : Here R src m prior s f strand fn s0 st0 inpu
   have quiet := owed_unbound strand.reach (st0.applyAll e.acts) f.readAct c
   have hidden : ∀ {x}, ¬ OpenName x → Unreferred (m.afterRow s t events).trace (.binding f.readAct x) :=
     fun no => row_unreferred premises.static plain row no
+  have fromRow := closed_roots laws shut h.wellFormed formed
   refine {
-    places := end_places h kept laws shut formed going.places
+    places := end_places h kept fromRow going.places
     rooted := fun x mem none_ => ?_
-    empty := fun x _ mem => end_empty h premises row _ (going.extras x mem)
+    empty := fun x there mem => (going.extras x mem).elim (end_empty h premises row _) fun no => absurd there no.1
     away := fun p held there _ q sel x mem => ?_
-    whole := end_whole h premises kept shut formed going.places row going.left
+    whole := end_whole h premises kept fromRow going.places row going.left
     logged := logged
-    extras := fun x mem => owed_unreferred quiet (hidden (going.extras x mem).reserved)
+    extras := fun x mem => (going.extras x mem).elim
+      (fun only => (owed_unreferred quiet (hidden only.reserved)).unselected)
+      fun spent => owed_unselected (ExitHistory.recording premises.source) quiet spent.2
     formal := fun x mem => ((states_referents laws code (accepted_wellFormed R src accepts reads laws) _ _ h.state).acts
       laws (StateProof.Extend.wellFormed_iff.1 h.wellFormed) formed).own (going.bound x mem)
     follows := along_follows laws writes h.ready h.wellFormed h.formed h.follows going.along on
       (fun act mem => closed_no_effect (shut act mem)) (fun act mem cross => ?_)
       going.leaves
-    next := edge_next h accepts reads laws code edge_ noCall noExit going.acts early
+    next := edge_next h accepts reads laws code edge_ noCall noExit ordered early
     slots := slots
     gives := quiet_starts h.at_ row going.leads _ }
   · rcases List.mem_append.1 mem with mem | mem
     · rcases going.hidden x mem with ⟨no, _⟩ | ⟨⟨y, hy, eq⟩, _⟩
       · exact owed_unreferred quiet (hidden no)
-      · rw [going.acts] at hy
+      · rw [ordered] at hy
         exact absurd eq (none_ y (left_roots hy).1)
-    · obtain ⟨ver, there⟩ := edge_present h accepts reads laws code edge_ noCall noExit going.acts early x
-        (List.mem_append_right extra mem)
+    · obtain ⟨ver, there⟩ := edge_present h accepts reads laws code edge_ noCall noExit ordered early x
+        (perm.mem_iff.2 (List.mem_append_right extra mem))
       exact absurd rfl (none_ (x, ver) there)
   · have no : ¬ OpenName x := by
       rcases going.left.apart x mem with ⟨only, _⟩ | ⟨no, _⟩

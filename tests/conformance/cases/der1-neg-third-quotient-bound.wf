@@ -1,0 +1,15 @@
+fn probe(n: u64, d: u64) -> result: u64 pure contract {
+  requires 1_u64 <= d;
+  requires d <= 16_u64;
+  requires n < 8_u64 * d;
+} {
+  let q = n / d;
+  let k = q / 2_u64;
+  let h = k / 2_u64;
+  let a = array_filled::<u64, 2>(value: 0_u64);
+  return a[h];
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  return std::process::exit_status(code: 0_u8);
+}

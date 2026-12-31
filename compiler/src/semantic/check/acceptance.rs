@@ -1,4 +1,4 @@
-//! Acceptance of one analyzed function (`design/compiler/acceptance-records.md`):
+//! Acceptance of one analyzed function (`design/decisions/compiler/checker/acceptance-records.md`):
 //! every obligation record answered and discharged.
 //!
 //! The rule of an undischarged record was fixed where the checker formed it,
@@ -13,9 +13,7 @@ use crate::{
     SemanticLocation, SemanticRule,
 };
 
-use super::super::model::{
-    CheckedFunction, CheckedReferencePreservationUse, FunctionId,
-};
+use super::super::model::{CheckedFunction, CheckedReferencePreservationUse, FunctionId};
 use super::{CheckStop, repairs};
 
 impl<'unit> DeclarationInventory<'unit> {
@@ -127,7 +125,9 @@ impl<'unit> TypeContext<'unit> {
                     };
                     let actual = self.declarations.tree.source_spelling(atom)?;
                     if actual.is_empty()
-                        || !actual.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                        || !actual
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
                     {
                         continue;
                     }
@@ -151,10 +151,7 @@ impl<'unit> TypeContext<'unit> {
 
     /// [REL-5] the rejection of a postcondition no exit selects, at its
     /// `selector`.
-    pub(super) fn no_selected_exit(
-        &self,
-        selector: &NodePath,
-    ) -> Result<SemanticIssue, CheckStop> {
+    pub(super) fn no_selected_exit(&self, selector: &NodePath) -> Result<SemanticIssue, CheckStop> {
         let issue = SemanticIssue {
             rule: SemanticRule::Rel5,
             location: self.declarations.source_location(selector)?,
@@ -184,7 +181,10 @@ impl<'unit> TypeContext<'unit> {
 
 /// The rejection of a use an event leaves unproved: of a reference [REF-2],
 /// or of a value read where the event may have moved it out [OWN-1].
-pub(super) fn unpreserved_use(used: &CheckedReferencePreservationUse, event: &'static str) -> SemanticIssueKind {
+pub(super) fn unpreserved_use(
+    used: &CheckedReferencePreservationUse,
+    event: &'static str,
+) -> SemanticIssueKind {
     if used.value {
         SemanticIssueKind::UseAfterMove {
             mechanical_fix: used.repair,
