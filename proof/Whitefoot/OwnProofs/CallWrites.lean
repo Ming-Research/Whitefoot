@@ -958,7 +958,7 @@ private theorem owed_spares (at' : w.At m) (h : R.StepFrom m s st m')
         · exact .inl (by rw [kind]; trivial)
         · exact .inr (by rw [kind]; exact ⟨rfl, rfl, rfl⟩)
       · rw [List.mem_singleton.mp he]
-        refine ⟨fun _ _ _ e => (by cases e), fun w e _ => ?_, fun _ e => (by cases e), fun _ e => (by cases e)⟩
+        refine ⟨fun _ _ _ e => (by cases e), fun w e _ => ?_, fun _ e => (by cases e), fun _ e => (by cases e), fun _ e => (by cases e)⟩
         have e : EvKind.access { kind := .write, place := Place.binding f.act x } = .access w := e
         cases e
         exact top f callers stack x (source_name source)

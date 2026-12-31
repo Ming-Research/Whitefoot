@@ -5,6 +5,7 @@ public import Whitefoot.OwnProofs.ExitPending
 public import Whitefoot.OwnProofs.ExitHoldWait
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # One induction over a run for a fact of a frame and its callers
@@ -1555,6 +1556,7 @@ theorem step_binds (reach : R.ReachedWith K m) (step : stepStrand R.code R.env m
           have run : R.Running m st.id st f :=
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
+          replace step := reach.plain run hfr step
           obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
           rw [res] at hz
           obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
@@ -1622,6 +1624,7 @@ theorem step_records (reach : R.ReachedWith K m) (step : stepStrand R.code R.env
           have run : R.Running m s st f :=
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
+          replace step := reach.plain run hfr step
           obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
           rw [res] at hz
           obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
@@ -1844,6 +1847,7 @@ theorem control_after {es : List RowEvent} {ctl : Control P} {m' : Machine P} (r
     rw [show ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach from rfl] at hs
     have ran : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .ok u es ctl := res
     simp only [frames, ran] at hs
+    replace hs := reach.plain run frames hs
     obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
     rw [ran] at hz
     obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
@@ -1995,6 +1999,7 @@ private theorem strand (k : All T m.store m.trace m.strands) (reach : R.ReachedW
           have run : R.Running m s st f :=
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
+          replace step := reach.plain run hfr step
           exact row k reach run hfr hc res step after live
     · have steps := StackOrder.joining_filled hend hs hc hex hp mode
         (StackOrder.result_plain reach) step

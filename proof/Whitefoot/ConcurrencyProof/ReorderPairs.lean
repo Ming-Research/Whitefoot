@@ -26,7 +26,7 @@ machinery over part L1's machine.
 namespace Kernel
 namespace ReorderPairs
 
-open ReorderItems ReorderTree SerialOrder StrandTrace LateSteps
+open ReorderItems ReorderTree SerialOrder StrandTrace LateSteps ReorderEvents
 
 /-- What the rearrangement has of an execution up to the machine `b`. -/
 structure Given {C P Q : Type} [Code C P] (c : C) (env : Env) (J : Judges Q) (T : CellDomain)
@@ -367,13 +367,16 @@ theorem Given.goBack (G : Given c env J T b) (path : Confluence.Path (itemStep c
 
 theorem endsOf_alike (h : x.Alike y) (o : ObjId) : x.endsOf o = y.endsOf o := by
   have same := congrArg List.length (h.1.2.1.ordered (.handleEnd o))
-  rw [← List.countP_eq_length_filter, ← List.countP_eq_length_filter] at same
+  rw [orderedIn_length, orderedIn_length] at same
   exact same
 
 /-- How many host effects a label shows. -/
 def hosts (x : DrainedLabel) : Nat := (x.events.filter Event.host).length
 
-theorem hosts_alike (h : x.Alike y) : hosts x = hosts y := congrArg List.length (h.1.2.1.ordered .host)
+theorem hosts_alike (h : x.Alike y) : hosts x = hosts y := by
+  have same := h.1.2.1.ordered .host
+  rw [orderedIn_host, orderedIn_host] at same
+  exact congrArg List.length same
 
 /-- The turns of a step, by the kind of effect and its place among those of
 its kind. -/

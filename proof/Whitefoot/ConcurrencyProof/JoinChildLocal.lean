@@ -661,8 +661,8 @@ theorem rowCase {r : Machine P} {z : StrandId} {b0 u v : Machine P} {a : Strand 
   · cases step
   rename_i store events ctl run
   rw [← Machine.afterStampedRow_eq] at step
-  generalize rowStamp _ _ _ _ _ _ _ = stamp at step
-  generalize windowBoundary _ _ _ _ _ _ _ = boundary at step
+  generalize rowStamp c _ _ _ _ _ _ = stamp at step
+  generalize windowBoundary c _ _ _ _ _ _ = boundary at step
   have rr : Ordinary.RowStart r u a g gs := ⟨cur, frames, mode, pending⟩
   have exec : execRow a.reach (Code.rowAt c g.point g.act) u.store [] = .ok store events ctl := run
   obtain ⟨nw, src, _, ne⟩ := rows a g gs store events ctl found mode pending frames exec

@@ -472,8 +472,8 @@ theorem walkStep {env env' : Env} {x x' : Machine P} {base : Nat} {R : Machine P
       exact ⟨record.reach, record.member, Queue.ofOwes tail⟩
   · obtain ⟨f, fs, store, evs, ctl, frames, row, stepped⟩ := ChildEvents.rowSplit raw
     obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found (mode t found) hp frames row
-    generalize rowStamp _ _ _ _ _ _ _ = stamp at stepped
-    generalize windowBoundary _ _ _ _ _ _ _ = boundary at stepped
+    generalize rowStamp c _ _ _ _ _ _ = stamp at stepped
+    generalize windowBoundary c _ _ _ _ _ _ = boundary at stepped
     have first : Adds (Src t.id r b0) x (x.afterStampedRow t.id store evs stamp) := by
       rw [Machine.afterStampedRow_eq]
       refine Adds.claims (Adds.emit (Adds.store (Adds.refl x) store) ?_) _

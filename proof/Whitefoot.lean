@@ -1141,6 +1141,8 @@ public import Whitefoot.OwnProofs.SavedKeys
 public import Whitefoot.OwnProofs.CallSpares
 public import Whitefoot.OwnProofs.StepSharesReturns
 public import Whitefoot.OwnProofs.StepSharesWaits
+public import Whitefoot.OwnProofs.RecordlessRows
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.ReturnStep
 public import Whitefoot.OwnProofs.ReturnWrites
 public import Whitefoot.OwnProofs.WritesUnder

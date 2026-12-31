@@ -8,6 +8,7 @@ public import Whitefoot.OwnProofs.RowPrefixBindings
 public import Whitefoot.OwnProofs.RowPrefixReferences
 public import Whitefoot.OwnProofs.Strands
 public import Whitefoot.Reachability
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # Stack order for the waiting frames of block F
@@ -2722,6 +2723,7 @@ private theorem strandStep [Named] {low : Nat} {m u : Machine P} {sid : StrandId
         | ok t evs ctl =>
           have run : R.Running m sid st f := ⟨⟨h.2.2.1, h.2.2.1.busy_row res, h.2.2.1.calm hex⟩, hend, hs, hp, hmode, callers, hfr⟩
           simp only [hfr, res] at hu
+          replace hu := h.plain run hfr hu
           have post := (rowRecords h run (idle h run) inv.1 (fun o hd n eq i held => by
             rw [eq] at hu
             exact named m h.known i (noted_recorded (begun_recorded hu held))) res).1
@@ -2733,8 +2735,10 @@ private theorem strandStep [Named] {low : Nat} {m u : Machine P} {sid : StrandId
           have pushed := pushOf post (fun _ _ => tail_params h.1 hat) hcm (stepLeaves_parts hleaves).callArgsMatch
           have fresh : ∀ z v, (Root.binding (f.origin, (m.counts f.origin).acts) z, v) ∉ t.roots := by
             intro z v mem
-            have now : FrameStep.Inv (m.afterRow st.id t evs) := ((FrameStep.Rel.refl (s := st.id)
-              h.2.2.1.inv).row (y := st.id) res).now
+            have now : FrameStep.Inv (m.afterRow st.id t evs) := by
+              have rel := (FrameStep.Rel.refl (s := st.id) h.2.2.1.inv).row (y := st.id) (stamp := ⟨none, [], none⟩) res
+              rw [WindowStamp.kinds_none] at rel
+              exact rel.now
             have live : (t.root? (.binding (f.origin, (m.counts f.origin).acts) z)).isSome = true := by
               unfold Store.root?
               rw [Option.isSome_map, List.find?_isSome]

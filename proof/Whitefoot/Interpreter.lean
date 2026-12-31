@@ -917,6 +917,12 @@ def windowApplication [Code C P] (c : C) (before : Store) (st : Strand P)
   let operands ← names.mapM (windowOperand before st f.act op)
   return (op, operands, direct)
 
+/-- Whether the row of frame `f`, above the frames `callers`, runs in no call
+of a supplied window operation: then its return and its scope's end record
+no change of a window of their own. -/
+def appliesNoWindow [Code C P] (c : C) (f : Frame P) (callers : List (Frame P)) : Bool :=
+  callers.head?.all fun g => (Code.windowEntry c f.point g.point).isNone
+
 /-- A descriptor outside the strand's holding cannot contribute to its
 pending changes. This leaves the ordered operands on the event intact. -/
 def windowChange (after : Store) (st : Strand P) (p : Place) : Option WindowExtent :=

@@ -40,9 +40,9 @@ theorem group_simulation (sizes : Extra) {last : Machine P} (limit : NoneTaken l
     have before := after.before (originalPath R sizes start) (.step _ _ _ _ timed.1 (.refl _))
     exact pieces_turns R sizes last <| launch_passes (fun _ _ _ h => h) start timed finish running body check after
       (stands u (originalPath R sizes start) (.step _ _ _ _ timed.1 finish) before) (stands v reach finish after)
-  · intro u t v start timed finish after f below tail running exposed ends
+  · intro u t v start timed finish after f below tail running plain exposed ends
     have before := after.before (originalPath R sizes start) (.step _ _ _ _ timed.1 (.refl _))
-    exact pieces_turns R sizes last <| retire_passes R sizes last (fun _ _ _ h => h) start timed finish running exposed ends
+    exact pieces_turns R sizes last <| retire_passes R sizes last (fun _ _ _ h => h) start timed finish running plain exposed ends
       (stands u (originalPath R sizes start) (.step _ _ _ _ timed.1 finish) before t (List.mem_of_find?_eq_some running.lookup)).1
 
 /-- A machine of the execution that has taken no site is one of the run. -/

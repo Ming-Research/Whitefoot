@@ -24,7 +24,7 @@ machinery over part L1's machine.
 namespace Kernel
 namespace ReorderRuns
 
-open ReorderItems ReorderTree SerialOrder StrandTrace LateSteps ReorderPairs StepCounts
+open ReorderItems ReorderTree SerialOrder StrandTrace LateSteps ReorderPairs StepCounts ReorderEvents
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {T : CellDomain}
   {b m n q u v k : Machine P} {a s t z : StrandId} {i j : Item} {w sl tl : List Item} {r : Strand P}
@@ -357,7 +357,7 @@ structure Serial (c : C) (env : Env) (b : Machine P) (sl tl : List Item) (k u : 
   calm : b.OwesNothing → u.OwesNothing
   owed : ∀ t, Pend u t → ¬ ReorderTree.Late b t
   follows : ∀ f, Relevant b f →
-    u.trace.toList.filter (ordered f) = sl.flatMap fun x => x.label.events.filter (ordered f)
+    orderedIn f u.trace.toList = sl.flatMap fun x => orderedIn f x.label.events
   opens : ∀ a, Open u a → ¬ Open b a → ∃ j ∈ tl, a <+: j.origin
 
 theorem finished (last : Machine.AlikeButCleanup b.drain n)
@@ -435,7 +435,7 @@ theorem Given.serialPart (G : Given c env J T b)
     · exact fun h => early i hi ((itemStrand runs (.refl _) after.reaches like hi).2.mp h)
     · exact absurd bad start_calm
   have follows : ∀ f, Relevant b f →
-      u.trace.toList.filter (ordered f) = sl.flatMap fun x => x.label.events.filter (ordered f) :=
+      orderedIn f u.trace.toList = sl.flatMap fun x => orderedIn f x.label.events :=
     fun f rel => (runs.follows G.premises (.refl _) ((rel.bare like).back reach after.reaches)).trans
       (by rw [start_filter, List.nil_append])
   by_cases calm : b.OwesNothing
@@ -477,8 +477,8 @@ structure After (c : C) (env : Env) (b : Machine P) (tl : List Item) (n u v : Ma
   alike : Machine.AlikeButCleanup v.drain n
   distinct : n.Distinct
   calm : b.OwesNothing → v.OwesNothing
-  follows : ∀ f, Relevant b f → v.trace.toList.filter (ordered f) =
-    u.trace.toList.filter (ordered f) ++ tl.flatMap fun x => x.label.events.filter (ordered f)
+  follows : ∀ f, Relevant b f → orderedIn f v.trace.toList =
+    orderedIn f u.trace.toList ++ tl.flatMap fun x => orderedIn f x.label.events
   like : Bare b v
 
 theorem Given.latePart (G : Given c env J T b) (reach : Reaches c env.unordered (Machine.start c) u)
@@ -490,8 +490,8 @@ theorem Given.latePart (G : Given c env J T b) (reach : Reaches c env.unordered 
   have reachQ := reaches_append reach runs.reaches
   have like : Bare b q := G.bareEnd last reachQ alikeQ
   have live : q.ended = none := like.ended.symm.trans G.live
-  have follows : ∀ f, Relevant b f → q.trace.toList.filter (ordered f) =
-      u.trace.toList.filter (ordered f) ++ tl.flatMap fun x => x.label.events.filter (ordered f) :=
+  have follows : ∀ f, Relevant b f → orderedIn f q.trace.toList =
+      orderedIn f u.trace.toList ++ tl.flatMap fun x => orderedIn f x.label.events :=
     fun f rel => runs.follows G.premises reach (rel.bare like)
   have steps := lateRuns (b := b) G.premises runs reach late
   by_cases calm : b.OwesNothing

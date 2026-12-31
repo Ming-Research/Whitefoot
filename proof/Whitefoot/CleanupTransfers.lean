@@ -117,13 +117,13 @@ def Machine.splitCleanup (m : Machine P) : Option (ObjId × Bool) → List Event
 /-- The events of strand `s` but those of the cleanup of frozen and one-word
 objects, its window records left out (`unrecorded`). -/
 def Machine.ownEvents (m : Machine P) (s : StrandId) : List Event :=
-  (m.splitCleanup none (unrecorded (strandEvents m.trace s))).1
+  (m.splitCleanup none (Kernel.unrecorded (strandEvents m.trace s))).1
 
 /-- The kinds of the events of the cleanup of frozen and one-word objects, of
 every strand. -/
 def Machine.cleanupEvents (m : Machine P) : List EvKind :=
   ((m.trace.toList.map (·.strand)).eraseDups).flatMap fun s =>
-    (m.splitCleanup none (unrecorded (strandEvents m.trace s))).2
+    (m.splitCleanup none (Kernel.unrecorded (strandEvents m.trace s))).2
 
 /-- A strand's record without its count of steps and the window changes it
 carries to a return. -/
@@ -260,7 +260,8 @@ theorem DrainedLabel.MayExchange.congr {x x' y y' : DrainedLabel} (hx : x.Alike 
     obtain ⟨f, hf, alf⟩ := hy.1.2.1.mem hf' (congrArg EvKind.records kb)
     obtain ⟨_, ka⟩ := ale.access ka
     obtain ⟨_, kb⟩ := alf.access kb
-    exact ha e he f hf _ _ ka kb
+    have out := ha e he f hf _ _ ka kb
+    exact out
   · intro e' he' f' hf' o b b' ub ub'
     obtain ⟨e, he, ale⟩ := hx.1.2.1.mem he' (EvKind.records_of_use ub)
     obtain ⟨f, hf, alf⟩ := hy.1.2.1.mem hf' (EvKind.records_of_use ub')
@@ -272,7 +273,8 @@ theorem DrainedLabel.MayExchange.congr {x x' y y' : DrainedLabel} (hx : x.Alike 
     obtain ⟨f, hf, alf⟩ := hy.1.2.1.mem hf' (congrArg EvKind.records kb)
     obtain ⟨_, ka⟩ := ale.access ka
     obtain ⟨_, kb⟩ := alf.access kb
-    exact hw e he f hf _ _ w ka kb
+    have out := hw e he f hf _ _ w ka kb
+    exact out
 
 /-- The label without the event that ends the execution, which uses no place,
 no object and no binding. -/

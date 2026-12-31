@@ -51,7 +51,7 @@ theorem home {m : Machine SourcePt} {xs ys : List (ActId × MemberAt)} {a : ActI
 
 def renamed (g : Root → Root) : Sel → Sel
   | .one p => .one (p.renamed g)
-  | .elems b es => .elems ⟨b.toPlace.renamed g, b.keyed⟩ (es.map (Place.renamed g))
+  | .elems b es => .elems ⟨b.toPlace.renamed g, b.start⟩ (es.map (Place.renamed g))
 
 theorem capture (sel : Sel) : (renamed g sel).capture [] = (sel.capture []).renamed g := by
   cases sel <;> rfl

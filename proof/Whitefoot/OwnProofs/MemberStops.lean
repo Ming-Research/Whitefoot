@@ -95,6 +95,7 @@ theorem Ordered.end_moves (h : Ordered R sizes last)
       (last.store.activation a).any Held.releaseWork = false)
     {st : Strand P} (found : last.strand? st.id = some st) {f below : Frame P} {tail : List (Frame P)}
     (frames : st.frames = f :: below :: tail)
+    (plain_ : RowPlain R.code last st f (below :: tail))
     (ends : MemberControl.ends R.nodeOf f below (Code.rowAt R.code f.point f.act) = true) {why : String} :
     rowStep R.code R.env last { st with steps := st.steps + 1 } ≠ .stop (.stuck why) := by
   intro stop
@@ -122,7 +123,7 @@ theorem Ordered.end_moves (h : Ordered R sizes last)
     rw [home_frame p.reach p.finish found fMem]
     exact other.symm)
   rw [← held_member p.reach found fMem first other] at clean
-  have row := row_control (env := R.env) (m := last) (st := { st with steps := st.steps + 1 }) frames ran
+  have row := row_control (env := R.env) (m := last) (st := { st with steps := st.steps + 1 }) frames (.inr plain_) ran
   rw [row] at stop
   change applyControl R.env (last.afterRow st.id last.store []) _ f (below :: tail) (.ret []) _ _ = _ at stop
   rw [unchanged] at stop
@@ -198,7 +199,8 @@ theorem Ordered.stops (h : Ordered R sizes last)
           (site_bare (code := codeV) look work' md' none_).trans (site_bare found work md frames).symm⟩
       | cons f rest =>
         have running : RunningFrame R.code R.env last st.id st f := ⟨p.reach, live, found, work, md, rest, frames⟩
-        rcases h.rows last p.reach p.finish h.limit st.id st f rest running frames with
+        obtain ⟨plain_, checked⟩ := h.rows last p.reach p.finish h.limit st.id st f rest running frames
+        rcases checked with
           ⟨fn, j, c, a, node, atNode, _, ok⟩ | ⟨below, tail, rfl, ends⟩
         · have top := h.speaks_at p running frames (by rw [atNode]; simp)
           obtain ⟨g, gs, _, k⟩ := h.view_faces p running frames top
@@ -213,7 +215,7 @@ theorem Ordered.stops (h : Ordered R sizes last)
               rw [ran'] at res
               exact goes (stuck_at (f := g) (rest := gs) k.reads res)
             | ok store evs ctl =>
-              have row := row_control (env := R.env) (st := { st with steps := st.steps + 1 }) frames ran
+              have row := row_control (env := R.env) (st := { st with steps := st.steps + 1 }) frames (.inr plain_) ran
               have here := row.symm.trans here
               rw [ran] at ok
               obtain ⟨seen, read, _⟩ := checked_control ok
@@ -228,7 +230,7 @@ theorem Ordered.stops (h : Ordered R sizes last)
               · have single : ∀ ms cells next, ctl ≠ .overlap ms cells next :=
                   fun ms cells next eq => group ⟨ms, cells, next, eq⟩
                 obtain ⟨g', gs', shape, _, _, projected⟩ := projected_control (ofExtra sizes) R.nodeOf R.env
-                  (st := { st with steps := st.steps + 1 }) frames top ran
+                  (st := { st with steps := st.steps + 1 }) frames plain_ top ran
                 have same := same_checked (ofExtra sizes) R.nodeOf R.env (last.afterRow st.id store evs)
                   { st with steps := st.steps + 1 } f rest (RowEvent.accesses evs)
                   (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
@@ -240,7 +242,7 @@ theorem Ordered.stops (h : Ordered R sizes last)
             cases execRow st.reach (Code.rowAt R.code f.point f.act) last.store [] with
             | stuck => rfl
             | ok => exact control_site
-        · exact (h.end_moves quiet found frames ends here).elim
+        · exact (h.end_moves quiet found frames plain_ ends here).elim
     | joining ids cells next =>
       rw [md] at waits
       obtain ⟨rfl, plain⟩ := waits

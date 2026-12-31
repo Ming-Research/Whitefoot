@@ -67,27 +67,28 @@ theorem Merge.moreLeft {α : Type} {l r out : List α} (h : Merge l r out) (b : 
 /-- Alike lists of events hold the same host events. -/
 theorem EventsAlike.hosts {l l' : List Event} (h : EventsAlike l l') :
     l.filter Event.host = l'.filter Event.host := by
-  have keys := h.1
-  clear h
-  induction l generalizing l' with
-  | nil =>
-    cases l' with
-    | nil => rfl
-    | cons _ _ => simp at keys
-  | cons e l ih =>
-    cases l' with
-    | nil => simp at keys
-    | cons e' l' =>
-      simp only [List.map_cons, List.cons.injEq] at keys
-      have same : e.host = e'.host := by rw [← e.host_key, keys.1, e'.host_key]
-      cases he : e.host with
-      | false =>
-        rw [List.filter_cons_of_neg (by simp [he]), List.filter_cons_of_neg (by simp [← same, he])]
-        exact ih keys.2
-      | true =>
-        have he' : e'.host = true := same ▸ he
-        have eq : e = e' := by rw [← Event.key_of_host he, keys.1, Event.key_of_host he']
-        rw [List.filter_cons_of_pos he, List.filter_cons_of_pos he', ih keys.2, eq]
+  have key : ∀ e e' : Event, e.clear.shape = e'.clear.shape → e.clear.key = e'.clear.key :=
+    fun _ _ h => congrArg Prod.fst h
+  have host : ∀ e : Event, e.clear.key.host = e.host := fun e => e.clear.host_key.trans e.host_clear
+  have out : ∀ e : Event, e.host = true → e.clear.key = e := fun e he => by
+    rw [Event.key_of_host (e.host_clear.trans he)]
+    obtain ⟨_, k, _, _⟩ := e
+    cases k <;> first | rfl | cases he
+  have window : ∀ e : Event, e.kind.records = true → e.host = false := fun e he => by
+    obtain ⟨_, k, _, _⟩ := e
+    cases k <;> first | rfl | cases he
+  induction h using EventsAlike.induct with
+  | empty => rfl
+  | left some_ ih => rw [List.filter_cons_of_neg (by simp [window _ some_]), ih]
+  | right some_ ih => rw [List.filter_cons_of_neg (by simp [window _ some_]), ih]
+  | @both e e' l l' _ _ _ shape _ ih =>
+    have same : e.host = e'.host := by rw [← host e, key e e' shape, host e']
+    cases he : e.host with
+    | false => rw [List.filter_cons_of_neg (by simp [he]), List.filter_cons_of_neg (by simp [← same, he]), ih]
+    | true =>
+      have he' : e'.host = true := same ▸ he
+      have eq : e = e' := (out e he).symm.trans ((key e e' shape).trans (out e' he'))
+      rw [List.filter_cons_of_pos he, List.filter_cons_of_pos he', ih, eq]
 
 namespace LateSteps
 
@@ -565,8 +566,8 @@ theorem memberStep (all : ChoiceFaithful (P := P) c E J T) (reach : Reaches c E 
         | true =>
           exact (neverWaits all reach x'.id
             ⟨going, x', f, fs, store, evs, ctl, look, mem, active, hm, hp, frames, row, waits⟩).elim
-      generalize rowStamp _ _ _ _ _ _ _ = stamp at control
-      generalize windowBoundary _ _ _ _ _ _ _ = boundary at control
+      generalize rowStamp c _ _ _ _ _ _ = stamp at control
+      generalize windowBoundary c _ _ _ _ _ _ = boundary at control
       have first : ReplaySides.Adds (Writes u x' x'.id) u (u.afterStampedRow x'.id store evs stamp) := by
         rw [Machine.afterStampedRow_eq]
         refine ReplaySides.Adds.claims (ReplaySides.Adds.emit

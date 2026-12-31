@@ -81,10 +81,35 @@ end
 
 variable {R : Realized C P Ty}
 
+/-- While no site has been taken, an execution whose rows are in no call of a
+supplied window operation holds no window record. -/
+theorem bare_of_read {last m : Machine P}
+    (named : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u →
+      ∀ s st f rest, RunningFrame R.code R.env u s st f → st.frames = f :: rest →
+        appliesNoWindow R.code f rest = true)
+    (reach : Reaches R.code R.env (Machine.start R.code) m) (finish : Reaches R.code R.env m last)
+    (limit : NoneTaken m) : m.unrecorded = m := by
+  refine reaches_invariant (c := R.code) (env := R.env)
+    (fun m : Machine P => Reaches R.code R.env m last → NoneTaken m → m.unrecorded = m) ?_ ?_ reach finish limit
+  · intro _ _
+    exact Machine.start_unrecorded R.code
+  · intro u v src path ih step finish limit
+    have more : Reaches R.code R.env u last := .step _ _ _ _ step finish
+    have before : NoneTaken u := limit.before path (.step _ _ _ _ step (.refl _))
+    have bare := ih more before
+    cases src with
+    | strand s =>
+      exact stepBy_holds_none bare (fun st live found pending mode f rest frames =>
+        named u path more before s st f rest ⟨path, live, found, pending, mode, rest, frames⟩ frames) step
+    | host s => exact stepAt_holds_none bare (fun _ same => by cases same) step
+    | terminate => exact stepAt_holds_none bare (fun _ same => by cases same) step
+
 /-- A machine's rows as the relation reads them are as the simulation asks. -/
-theorem rows_of_read {u : Machine P} (stood : Stood R.nodeOf R.prog u)
+theorem rows_of_read {u : Machine P} (bare : u.unrecorded = u) (stood : Stood R.nodeOf R.prog u)
     (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : RowsAt R u := by
   intro s st f rest running frames
+  refine ⟨⟨Machine.bare_members bare, Machine.bare_strand bare running.2.2.1,
+    (rows s st f rest running frames).1.2⟩, ?_⟩
   rcases (rows s st f rest running frames).2 with ⟨fn, j, at_, ok, _⟩ | ends
   · obtain ⟨c, a, node, inBody⟩ := reads_node ok
     have stand := (stood st (List.mem_of_find?_eq_some running.2.2.1)).1
@@ -95,7 +120,7 @@ theorem rows_of_read {u : Machine P} (stood : Stood R.nodeOf R.prog u)
 theorem points_of_read {u : Machine P}
     (rows : RowsRealize R.code R.env R.tc R.pr R.prog R.nodeOf R.val u) : PointsRead R u := by
   intro s st f rest running frames store events ctl ran
-  have stay := (rows s st f rest running frames).1
+  have stay := (rows s st f rest running frames).1.1
   rw [show execRow st.reach (Code.rowAt R.code f.point f.act) u.store [] = .ok store events ctl from ran] at stay
   exact stay
 
@@ -108,12 +133,15 @@ theorem ordered_of_read {sizes : Extra} {last : Machine P}
     Ordered R sizes last := by
   have points : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → PointsRead R u :=
     fun u reach finish none_ => points_of_read ((rows u (.of_path reach finish)).1 none_)
+  have bare : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → u.unrecorded = u :=
+    fun u reach finish none_ => bare_of_read (fun u reach finish none_ s st f rest running frames =>
+      ((rows u (.of_path reach finish)).1 none_ s st f rest running frames).1.2) reach finish none_
   have stands : ∀ u, Reaches R.code R.env (Machine.start R.code) u → Reaches R.code R.env u last → NoneTaken u → Stood R.nodeOf R.prog u :=
     fun u reach finish none_ => stood_of entry
-      (fun u reach finish none_ stood => rows_of_read stood ((rows u (.of_path reach finish)).1 none_)) points
+      (fun u reach finish none_ stood => rows_of_read (bare u reach finish none_) stood ((rows u (.of_path reach finish)).1 none_)) points
       reach finish none_
   exact ⟨path, limit, entry, fun u reach finish none_ =>
-    rows_of_read (stands u reach finish none_) ((rows u (.of_path reach finish)).1 none_), points⟩
+    rows_of_read (bare u reach finish none_) (stands u reach finish none_) ((rows u (.of_path reach finish)).1 none_), points⟩
 
 /-! ## The rows of the run -/
 
@@ -168,6 +196,7 @@ theorem Ordered.rows_realize (h : Ordered R sizes last)
       stepRealizes R.tc ((S).val v g) R.prog (S).nodeOf R.pr fn j v.store g.act (rowStoreBefore (S).code v t g)
         t.frames ((S).result v t g) = true ∧
       joinsTakeUnboundStarts v g ((S).result v t g) = true ∧
+      appliesNoWindow (S).code g t.frames.tail = true ∧
       ∀ p q, R.pr fn j (.apart p q) = true → ∃ b, R.prog[fn]? = some b ∧
         apartGround R.tc (R.pr fn j) b ((S).val v g) v.store g.act p q = true := by
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
@@ -175,7 +204,7 @@ theorem Ordered.rows_realize (h : Ordered R sizes last)
     ⟨fn, j, at_, ok, joins⟩ | ⟨below, tail, eq, ends⟩
   · obtain ⟨c, a, node, inBody⟩ := reads_node ok
     have check := checked_of_read R.code k.stand inBody ok
-    refine ⟨fn, j, k.node.trans at_, ?_, k.joins ?_ joins, ?_⟩
+    refine ⟨fn, j, k.node.trans at_, ?_, k.joins ?_ joins, appliesNoWindow_free _ _ _, ?_⟩
     · obtain ⟨g', gs', shape, _, _, _, real⟩ :=
         projected_row (ofExtra sizes) R u st f rest fn j c a node k.frames k.top inBody check
       have reads := k.reads
@@ -346,7 +375,7 @@ theorem Ordered.keepsHandles (h : Ordered R sizes last) (keep : RowsKeepHandles 
   obtain ⟨ctl, row, rfl⟩ := k.ran ran
   have both := keep u s st f fn j store evs ctl ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) row
   have same : (control f.point (saved R.nodeOf f rest) ctl).carriedHandles = ctl.carriedHandles := by
-    rcases h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames with
+    rcases (h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames).2 with
       ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
     · rw [row] at ok
       obtain ⟨_, read, _⟩ := checked_control ok
@@ -414,7 +443,7 @@ theorem Ordered.copies (h : Ordered R sizes last) (copies : ReturnedCopiesOwnNot
   obtain rfl := control_ret eq
   have at' := k.node.symm.trans at_
   have here : f.readAct = f.act := by
-    rcases h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames with
+    rcases (h.rows u p.reach p.finish (h.untaken p) s st f rest k.running k.frames).2 with
       ⟨_, _, _, _, _, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
     · rw [row] at ok
       obtain ⟨_, read, _⟩ := checked_control ok

@@ -27,7 +27,7 @@ public import Whitefoot.OwnProofs.StackOrder
 public import Whitefoot.OwnProofs.StateHeld
 public import Whitefoot.OwnProofs.Store
 public import Whitefoot.OwnProofs.StructuralRow
-public import Whitefoot.StampedRow
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.Waiting
 public import Whitefoot.RelProofs
 
@@ -4097,52 +4097,6 @@ theorem SeqRun.StepFrom.returnValues {rest : List (Frame P)} {r : List Owned}
   · have hfit := (stepLeaves_parts hl).retFits
     rw [hc] at hfit
     exact fun x mem => List.all_eq_true.mp hfit x mem
-
-/-- A successful step with a defined row commits exactly the result of
-its control, after the row's writes and its recorded events. -/
-theorem SeqRun.StepFrom.control {rest : List (Frame P)} {ctl : Control P}
-    (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
-    (hs : st.frames = f :: rest) (hr : R.result m st f = .ok store evs ctl) :
-    ∃ n e, applyControl R.env (m.afterStampedRow st.id store evs (rowStamp R.code m store st f rest ctl))
-        (windowStrand { st with steps := st.steps + 1 } rest ctl (windowBoundary R.code m.store store st f rest ctl))
-        f rest ctl (RowEvent.accesses evs)
-        (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
-        = .next n e ∧ m' = commit n e := by
-  obtain ⟨_, _, hst, hstep, _⟩ := h
-  obtain ⟨n, e, hss⟩ := stepBy_next hstep
-  refine ⟨n, e, ?_, ?_⟩
-  · obtain ⟨hend, ⟨st', hst', hc⟩, hx⟩ := stepStrand_next_shape hss
-    rw [hst] at hst'
-    cases hst'
-    rw [stepStrand_row hend hst hc hx hp hm] at hss
-    unfold rowStep at hss
-    split at hss
-    · cases hss
-    · rename_i f' rest' frames
-      obtain ⟨rfl, rfl⟩ := List.cons.inj (hs.symm.trans frames)
-      split at hss
-      · cases hss
-      · rename_i row
-        cases hr.symm.trans row
-        rw [Machine.afterStampedRow_eq]
-        exact hss
-  · unfold stepBy at hstep
-    simp only [hss] at hstep
-    split at hstep
-    · exact (Option.some.inj hstep).symm
-    · cases hstep
-
-/-- A control that makes no record is applied right after the plain row. -/
-theorem SeqRun.StepFrom.controlPlain {rest : List (Frame P)} {ctl : Control P}
-    (h : R.StepFrom m s st m') (hp : st.pending = []) (hm : st.mode = .run)
-    (hs : st.frames = f :: rest) (hr : R.result m st f = .ok store evs ctl)
-    (plain : ctl.endsWindow = false := by rfl) :
-    ∃ n e, applyControl R.env (m.afterRow st.id store evs) { st with steps := st.steps + 1 } f rest
-      ctl (RowEvent.accesses evs) (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared)
-        = .next n e ∧ m' = commit n e := by
-  have run := h.control hp hm hs hr
-  rw [rowStamp_plain _ _ _ _ _ _ plain, windowStrand_plain _ _ _ plain] at run
-  exact run
 
 end
 

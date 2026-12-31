@@ -292,6 +292,12 @@ theorem valid_between {row₁ : Row P} {s₁ : Store} {acc₁ : List RowEvent}
       · refine ⟨by rw [read]; simp, ?_⟩
         simp [keepsTests, invEvOf, read]
       · exact keeps path a sa (by omega) (by omega) index matched checked kind mark read
+    have raw : a.deferred = [] := by
+      cases move with
+      | read ha => rw [ha]
+      | consume ha => rw [ha]
+      | write ha => rw [ha]
+      | claim ha => rw [ha]
     obtain ⟨v, rfl⟩ : ∃ v, added = [.access a v] := by
       cases move with
       | read => exact ⟨_, rfl⟩
@@ -299,7 +305,7 @@ theorem valid_between {row₁ : Row P} {s₁ : Store} {acc₁ : List RowEvent}
       | write ha => exact absurd (by rw [ha]) kept.1
       | claim ha => exact absurd (by rw [ha]) kept.1
     rw [logged_access]
-    exact ⟨by rw [Creation.last_push]; exact before, RowKept.valid_access before held kept.2⟩
+    exact ⟨by rw [Creation.last_push]; exact before, RowKept.valid_access before held kept.2 raw⟩
 
 omit [DecidableEq Ty] in
 /-- A consumption of a place in one binding of the activation keeps a

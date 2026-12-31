@@ -999,6 +999,7 @@ theorem EvKind.access_of_clear {k : EvKind} {a : Access} (h : k.clear = (EvKind.
   cases k with
   | access b =>
     refine ⟨b.deferred, congrArg EvKind.access ?_⟩
+    have h : EvKind.access { b with deferred := [] } = .access { a with deferred := [] } := h
     exact congrArg (fun x : Access => ({ x with deferred := b.deferred } : Access)) (EvKind.access.inj h)
   | _ => cases h
 
@@ -1164,7 +1165,8 @@ theorem StepLabel.Spares.congr {x x' y y' : StepLabel} (hx : x.Alike x') (hy : y
       refine ⟨fun i mem => ⟨fun point k => (h1 i mem).1 point (al.kind k (by simp)),
         fun k => (h1 i mem).2 (al.kind k (by simp))⟩, fun a k => ?_⟩
       obtain ⟨d, k⟩ := al.access k
-      exact h3 _ k
+      have out := h3 _ k
+      exact out
     · exact fun act ha name n => hn act ((hx.2.2.2 act).mpr ha) name (al.names n)
     · intro f' hf' rs' k' r mem n
       obtain ⟨f, hf, alf⟩ := hx.2.1.mem hf' (congrArg EvKind.records k')
@@ -1185,7 +1187,8 @@ theorem StepLabel.Independent.congr {x x' y y' : StepLabel} (hx : x.Alike x') (h
     obtain ⟨f, hf, alf⟩ := hy.2.1.mem hf' (congrArg EvKind.records kb)
     obtain ⟨_, ka⟩ := ale.access ka
     obtain ⟨_, kb⟩ := alf.access kb
-    exact ha e he f hf _ _ ka kb
+    have out := ha e he f hf _ _ ka kb
+    exact out
   · intro e' he' f' hf' o b b' ub ub'
     obtain ⟨e, he, ale⟩ := hx.2.1.mem he' (EvKind.records_of_use ub)
     obtain ⟨f, hf, alf⟩ := hy.2.1.mem hf' (EvKind.records_of_use ub')
@@ -1195,7 +1198,8 @@ theorem StepLabel.Independent.congr {x x' y y' : StepLabel} (hx : x.Alike x') (h
     obtain ⟨f, hf, alf⟩ := hy.2.1.mem hf' (congrArg EvKind.records kb)
     obtain ⟨_, ka⟩ := ale.access ka
     obtain ⟨_, kb⟩ := alf.access kb
-    exact hw e he f hf _ _ w ka kb
+    have out := hw e he f hf _ _ w ka kb
+    exact out
 
 /-- Under the environment with every order open, from a machine an execution
 reaches: the second of two steps that do not depend on each other, taken one

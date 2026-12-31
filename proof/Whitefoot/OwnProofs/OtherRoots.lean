@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.ConstantsKept
 public import Whitefoot.OwnProofs.OpenStateShaped
 
@@ -235,11 +236,12 @@ theorem step_root (reach : R.Reached m) (run : R.AgreedRun m) (hss : stepStrand 
           have origin : R.order.home f.origin = s := (((reached_inv1 reach.1 reach.2.2.1).2 st mem f top).2).trans id
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
-          obtain ⟨M1, accs, eff, pendingWindows, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access) (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)),
+          replace hss := reach.plain running hfr hss
+          obtain ⟨M1, accs, eff, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access) (eff : List Effect),
               (∀ o, M1.counts o = m.counts o) ∧ M1.store = store ∧
-              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f
+              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
                 callers ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, _, fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
+            ⟨_, _, _, fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach running res
           refine (row_other reach run running hfr res hy (by rw [id]; exact ne) read).trans ?_

@@ -7,6 +7,7 @@ public import Whitefoot.OwnProofs.OtherRoots
 public import Whitefoot.OwnProofs.WholeRuns
 public import Whitefoot.ConcurrencyProof.FrameStep
 public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.OwnProofs.RecordlessRows
 
 /-!
 # A strand lets go of an object only where an atomic statement completes (#2011)
@@ -72,7 +73,7 @@ theorem ends_step (reach : R.run.Reached m) (hss : stepStrand R.code R.env m s =
       | cons f callers =>
         have running : RunningFrame R.code R.env m s st f :=
           ⟨Realized.run_at.mp reach.2.2.1, hend, hs, hp, hmode, callers, hfr⟩
-        obtain ⟨store, evs, ctl, hex, hss⟩ := ReplaySteps.rowRaw hss hs hp hmode hfr
+        obtain ⟨store, evs, ctl, hex, hss⟩ := reach.rowRaw hss hs hp hmode hfr
         have res : R.result m st f = .ok store evs ctl := hex
         obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach (Realized.run_running.mpr running) res
         have never : ∀ {X : Strand P}, m₂.strands = setL (ReplaySteps.rowMachine m st.id store evs).strands X →

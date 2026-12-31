@@ -87,8 +87,7 @@ variable {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store} {M
 theorem call_inv {entry resume : P} {args : List (String × Held)} {dests : List Place}
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.call entry args dests resume) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.call entry args dests resume) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := call_strands hss
   rw [S.hM1s] at h2
@@ -172,8 +171,7 @@ theorem call_inv {entry resume : P} {args : List (String × Held)} {dests : List
 
 theorem ret_inv {r : List Owned} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.ret r) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.ret r) accs eff = .next m₂ e) : HoldInv R m₂ := by
   obtain ⟨lp, s0, r0, hlast⟩ := S.rf.edge
   have hfm : f ∈ st.frames := by rw [S.hfr]; exact List.mem_cons_self
@@ -265,8 +263,7 @@ theorem tail_inv {entry : P} {args : List (String × Held)} {rel : List (Place �
     {s : StrandId} {es' : List RowEvent} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
     (run : R.Running m s st f) (res : R.result m st f = .ok u es' (.tail entry args rel))
     (S : RowStep R m st f callers u (.tail entry args rel) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.tail entry args rel) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := tail_strands hss
   rw [S.hM1s] at h2
@@ -348,8 +345,7 @@ theorem start_out {entry n : P} {args : List (String × Held)} {dest : Option Pl
 theorem start_inv {entry n : P} {args : List (String × Held)} {dest : Option Place}
     {walk : Option (Owned → List ObjId)} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.start entry args dest n walk) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.start entry args dest n walk) accs eff = .next m₂ e) : HoldInv R m₂ := by
   obtain ⟨Sn, h2, hSid, hSfr, hSmode, hSpend, hShold⟩ := start_out hss
   rw [S.hM1s] at h2

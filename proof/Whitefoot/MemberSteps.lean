@@ -552,7 +552,9 @@ private theorem window_renamed (inj : ∀ a b, g a = g b → a = b)
     constructor
     · intro h
       have roots := inj p.root q.root (congrArg Place.root h)
-      have paths : p.path = q.path := congrArg Place.path h
+      have paths : p.path = q.path := by
+        have same := congrArg Place.path h
+        exact same
       cases p; cases q
       rw [Place.mk.injEq]
       exact ⟨roots, paths⟩
@@ -571,19 +573,24 @@ private theorem window_renamed (inj : ∀ a b, g a = g b → a = b)
     cases o <;> simp [Option.any, intoWindowAt, Place.renamed, beq_names inj]
   have lost : ∀ (x : WindowExtent) (p : Place), (x.renamed g).lost (p.renamed g) = x.lost p := by
     intro x p
-    simp only [WindowExtent.lost, WindowExtent.renamed, intoWindowAt, Place.renamed, beq_names inj]
+    simp only [WindowExtent.lost, WindowExtent.renamed, intoWindowAt, Place.renamed, beq_names inj] <;> rfl
   have atPlace : ∀ p : Place, (w.renamed g).endsAt (p.renamed g) = w.endsAt p := by
     intro p
-    cases op : w.operation <;>
-      simp [WindowBoundary.endsAt, WindowBoundary.renamed, op, Option.any, WinOp.invalidation,
-        List.any_map, Function.comp_def, inside, lost]
+    have ops : ∀ o : WinOp, o.invalidation (w.renamed g).operands (p.renamed g) = o.invalidation w.operands p := by
+      intro o
+      simp only [WinOp.invalidation, WindowBoundary.renamed, List.length_map, List.getElem?_map, inside]
+    have marks : (w.renamed g).changes.any (fun x => x.lost (p.renamed g)) = w.changes.any fun x => x.lost p := by
+      simp only [WindowBoundary.renamed, List.any_map, Function.comp_def, lost]
+    unfold WindowBoundary.endsAt
+    rw [marks]
+    simp only [ops] <;> rfl
   have lostRun : ∀ (y : WindowExtent) (x : RunBase),
       (y.renamed g).lostRun ⟨x.toPlace.renamed g, x.start⟩ ts.length = y.lostRun x ts.length := by
     intro y x
     unfold WindowExtent.lostRun
     rw [lost]
     change (_ || (y.base.renamed g == x.toPlace.renamed g && _)) = _
-    rw [equal]
+    rw [equal] <;> rfl
   have atRun : ∀ x : RunBase,
       (w.renamed g).endsRun ⟨x.toPlace.renamed g, x.start⟩ ts.length = w.endsRun x ts.length := by
     intro x
@@ -678,7 +685,7 @@ theorem survives_renamed (inj : ∀ a b, g a = g b → a = b) (r : Root) (ts : L
     simp only [Event.renamed, EvKind.renamed, EvKind.renameRoots, invEvOf, holders,
       window_renamed inj]
     cases w.holders.contains r <;>
-      simp [RefSupport.endedBy, support_places, List.any_map, Function.comp_def, invalidates]
+      simp [RefSupport.endedBy, support_places, List.any_map, Function.comp_def, invalidates] <;> rfl
   | scopeEnd rs =>
     have ended := both (scope rs) (contains_renamed inj rs r)
     exact ended

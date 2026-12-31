@@ -52,30 +52,41 @@ instance [Code C P] : RecordFree (Recordless C) P := ⟨fun _ _ _ => rfl⟩
 
 /-! ## A row that records nothing -/
 
+theorem appliesNoWindow_free [Code C P] [RecordFree C P] (c : C) (f : Frame P) (callers : List (Frame P)) :
+    appliesNoWindow c f callers = true := by
+  cases callers with
+  | nil => rfl
+  | cons g rest =>
+    show (Code.windowEntry c f.point g.point).isNone = true
+    rw [RecordFree.none]
+    rfl
+
+theorem windowBoundary_unapplied [Code C P] (c : C) (before after : Store) {st : Strand P}
+    (bare : st.windows = []) {f : Frame P} {callers : List (Frame P)} (named : appliesNoWindow c f callers = true)
+    (ctl : Control P) : windowBoundary c before after st f callers ctl = none := by
+  cases callers with
+  | nil => cases ctl <;> rfl
+  | cons g rest =>
+    have app : windowApplication c before st f g = none := by
+      have entry : Code.windowEntry c f.point g.point = none := Option.isNone_iff_eq_none.mp named
+      simp [windowApplication, entry]
+    cases ctl with
+    | ret results =>
+      unfold windowBoundary
+      dsimp only
+      rw [app, bare]
+      cases f.origin == g.origin <;> rfl
+    | scopeExit ends rel next =>
+      unfold windowBoundary
+      dsimp only
+      rw [app, bare]
+      cases f.origin == g.origin <;> rfl
+    | _ => rfl
+
 theorem windowBoundary_bare [Code C P] [RecordFree C P] (c : C) (before after : Store) {st : Strand P}
     (bare : st.windows = []) (f : Frame P) (callers : List (Frame P)) (ctl : Control P) :
-    windowBoundary c before after st f callers ctl = none := by
-  have app : ∀ g : Frame P, windowApplication c before st f g = none := by
-    intro g
-    simp [windowApplication, RecordFree.none]
-  cases ctl with
-  | ret results =>
-    cases callers with
-    | nil => rfl
-    | cons g rest =>
-      unfold windowBoundary
-      dsimp only
-      rw [app g, bare]
-      cases f.origin == g.origin <;> rfl
-  | scopeExit ends rel next =>
-    cases callers with
-    | nil => rfl
-    | cons g rest =>
-      unfold windowBoundary
-      dsimp only
-      rw [app g, bare]
-      cases f.origin == g.origin <;> rfl
-  | _ => rfl
+    windowBoundary c before after st f callers ctl = none :=
+  windowBoundary_unapplied c before after bare (appliesNoWindow_free c f callers) ctl
 
 theorem publishedWindow_bare (member : StrandId → Bool) (live : StrandId → List ActId)
     (holders : ActId → List Root) (extent : Place → Option WindowExtent) (origin : StrandId)
@@ -85,28 +96,48 @@ theorem publishedWindow_bare (member : StrandId → Bool) (live : StrandId → L
   | nil => simp [publishedWindow]
   | cons g rest => cases returns : ctl.returnsWindow <;> simp [publishedWindow, returns]
 
+theorem rowStamp_unapplied [Code C P] (c : C) {m : Machine P} (none_ : m.memberWindows = [])
+    (after : Store) {st : Strand P} (bare : st.windows = []) {f : Frame P} {callers : List (Frame P)}
+    (named : appliesNoWindow c f callers = true) (ctl : Control P) :
+    rowStamp c m after st f callers ctl = ⟨none, [], none⟩ := by
+  unfold rowStamp
+  simp only [windowBoundary_unapplied c m.store after bare named ctl, none_, publishedWindow_bare]
+
 theorem rowStamp_bare [Code C P] [RecordFree C P] (c : C) {m : Machine P} (none_ : m.memberWindows = [])
     (after : Store) {st : Strand P} (bare : st.windows = []) (f : Frame P) (callers : List (Frame P))
-    (ctl : Control P) : rowStamp c m after st f callers ctl = ⟨none, [], none⟩ := by
-  unfold rowStamp
-  simp only [windowBoundary_bare c m.store after bare f callers ctl, none_, publishedWindow_bare]
+    (ctl : Control P) : rowStamp c m after st f callers ctl = ⟨none, [], none⟩ :=
+  rowStamp_unapplied c none_ after bare (appliesNoWindow_free c f callers) ctl
 
 theorem windowStrand_none (st : Strand P) (callers : List (Frame P)) (ctl : Control P) :
     windowStrand st callers ctl none = st := by
   cases ctl <;> cases callers <;> rfl
 
-/-- A row of a code that names no window operation, from a machine that holds
+/-- A row in no call of a supplied window operation, from a machine that holds
 no record: its accesses, then its control. -/
+theorem rowStep_unapplied [Code C P] (c : C) (env : Env) {m : Machine P} (none_ : m.memberWindows = [])
+    {st : Strand P} (bare : st.windows = []) {f : Frame P} {callers : List (Frame P)}
+    (named : appliesNoWindow c f callers = true) (frames : st.frames = f :: callers) {store : Store} {evs : List RowEvent} {ctl : Control P}
+    (run : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl) :
+    rowStep c env m st = applyControl env (m.afterRow st.id store evs) st f callers ctl (RowEvent.accesses evs)
+      (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
+  unfold rowStep
+  simp only [frames, run, rowStamp_unapplied c none_ store bare named, WindowStamp.kinds_none,
+    windowBoundary_unapplied c m.store store bare named, windowStrand_none]
+  rfl
+
+/-- A machine and a strand that hold no window record, at a frame that is in no
+call of a supplied window operation: its row leaves none either. -/
+def RowPlain [Code C P] (c : C) (m : Machine P) (st : Strand P) (f : Frame P) (callers : List (Frame P)) : Prop :=
+  m.memberWindows = [] ∧ st.windows = [] ∧ appliesNoWindow c f callers = true
+
+/-- `rowStep_unapplied` of a code that names no window operation. -/
 theorem rowStep_bare [Code C P] [RecordFree C P] (c : C) (env : Env) {m : Machine P} (none_ : m.memberWindows = [])
     {st : Strand P} (bare : st.windows = []) {f : Frame P} {callers : List (Frame P)}
     (frames : st.frames = f :: callers) {store : Store} {evs : List RowEvent} {ctl : Control P}
     (run : execRow st.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl) :
     rowStep c env m st = applyControl env (m.afterRow st.id store evs) st f callers ctl (RowEvent.accesses evs)
-      (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
-  unfold rowStep
-  simp only [frames, run, rowStamp_bare c none_ store bare, WindowStamp.kinds_none,
-    windowBoundary_bare c m.store store bare, windowStrand_none]
-  rfl
+      (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) :=
+  rowStep_unapplied c env none_ bare (appliesNoWindow_free c f callers) frames run
 
 /-- The accesses of a row defer nothing: a stamp says which do. -/
 theorem execRow_plain {r : StrandReach} (row : Row P) {s s' : Store} {acc evs : List RowEvent} {ctl : Control P}
@@ -234,10 +265,11 @@ theorem unrecorded_events (s o : StrandId) (ks : List EvKind) :
     cases hr : k.records with
     | true =>
       exact (unrecorded_window (e := { strand := s, kind := k, origin := o }) hr _).trans
-        (ih.trans (congrArg (List.map _) (clearKinds_window hr ks)).symm)
+        (ih.trans (congrArg (List.map (fun k => ({ strand := s, kind := k, origin := o } : Event))) (clearKinds_window hr ks)).symm)
     | false =>
       exact (unrecorded_cons (e := { strand := s, kind := k, origin := o }) hr _).trans
-        ((congrArg (List.cons _) ih).trans (congrArg (List.map _) (clearKinds_cons hr ks)).symm)
+        ((congrArg (List.cons _) ih).trans (congrArg (List.map (fun k => ({ strand := s, kind := k, origin := o } : Event)))
+          (clearKinds_cons hr ks)).symm)
 
 theorem unrecorded_mark (l : List Event) :
     unrecorded (l.map fun e => { e with byHost := true }) =
@@ -248,15 +280,15 @@ theorem unrecorded_mark (l : List Event) :
     cases hr : e.kind.records with
     | true =>
       exact (unrecorded_window (e := { e with byHost := true }) hr _).trans
-        (ih.trans (congrArg (List.map _) (unrecorded_window hr l)).symm)
+        (ih.trans (congrArg (List.map (fun e : Event => { e with byHost := true })) (unrecorded_window hr l)).symm)
     | false =>
       exact (unrecorded_cons (e := { e with byHost := true }) hr _).trans
-        ((congrArg (List.cons _) ih).trans (congrArg (List.map _) (unrecorded_cons hr l)).symm)
+        ((congrArg (List.cons _) ih).trans (congrArg (List.map (fun e : Event => { e with byHost := true }))
+          (unrecorded_cons hr l)).symm)
 
 theorem Strand.unrecorded_of_bare {st : Strand P} (h : st.windows = []) : st.unrecorded = st := by
-  have e : ({ st with windows := st.windows } : Strand P) = st := rfl
-  rw [h] at e
-  exact e
+  show ({ st with windows := [] } : Strand P) = st
+  rw [← h]
 
 theorem Machine.unrecorded_setStrand (m : Machine P) (st : Strand P) :
     (m.setStrand st).unrecorded = m.unrecorded.setStrand st.unrecorded := by
@@ -311,7 +343,8 @@ theorem Machine.emit_trace (m : Machine P) (s : StrandId) (ks : List EvKind) :
         m.trace ++ (ks.map fun k => ({ strand := s, kind := k, origin := m.originOf s } : Event)).toArray :=
       congrArg Machine.trace (ite_eq_left yes)
     simp only [emitted, Array.toList_append, List.toList_toArray]
-  · have emitted : (m.emit s ks).trace = m.trace := congrArg Machine.trace (ite_eq_right yes)
+  · have same : m.emit s ks = m.noteBindings ks := ite_eq_right yes
+    have emitted : (m.emit s ks).trace = m.trace := congrArg Machine.trace same
     exact ⟨[], by rw [emitted, List.append_nil]⟩
 
 /-! ## The step -/
@@ -492,7 +525,7 @@ theorem stepAt_unrecorded_of [Code C P] [Code D P] [RecordFree D P] {d : D} {c :
 
 theorem stepAt_unrecorded [Code C P] (c : C) (env : Env) (m : Machine P) (src : StepSource) :
     stepAt (Recordless.mk c) env m.unrecorded src = (stepAt c env m src).map Machine.unrecorded :=
-  stepAt_unrecorded_of rfl env m src
+  stepAt_unrecorded_of (d := Recordless.mk c) (c := c) rfl env m src
 
 /-- An execution starts with no window record. -/
 theorem Machine.start_unrecorded [Code C P] (c : C) :
@@ -501,8 +534,8 @@ theorem Machine.start_unrecorded [Code C P] (c : C) :
     intro e mem
     have mem : e ∈ (startEvents (Code.entryStart (P := P) c)).map fun k =>
       ({ strand := [], kind := k, origin := [] } : Event) := mem
-    obtain ⟨k, mem, rfl⟩ := List.mem_map.mp mem
-    rcases List.mem_append.mp mem with mem | mem
+    obtain ⟨k, here, rfl⟩ := List.mem_map.mp mem
+    rcases List.mem_append.mp here with mem | mem
     · obtain ⟨_, _, mem⟩ := List.mem_flatMap.mp mem
       rcases List.mem_cons.mp mem with rfl | mem
       · rfl
@@ -563,5 +596,81 @@ theorem Machine.bare_strand {m : Machine P} (h : m.unrecorded = m) {s : StrandId
   have there := m.unrecorded_strand? s
   rw [h, found] at there
   exact congrArg Strand.windows (Option.some.inj there)
+
+/-- From a machine that holds no record, a row in no call of a supplied window
+operation is the row of the code with its window operations left out. -/
+theorem rowStep_recordless [Code C P] (c : C) (env : Env) {m : Machine P} (none_ : m.memberWindows = [])
+    {st : Strand P} (bare : st.windows = [])
+    (named : ∀ f callers, st.frames = f :: callers → appliesNoWindow c f callers = true) :
+    rowStep c env m st = rowStep (Recordless.mk c) env m st := by
+  cases frames : st.frames with
+  | nil =>
+    unfold rowStep
+    simp only [frames]
+  | cons f callers =>
+    cases run : execRow st.reach (Code.rowAt c f.point f.act) m.store [] with
+    | stuck why =>
+      have run' : execRow st.reach (Code.rowAt (Recordless.mk c) f.point f.act) m.store [] = .stuck why := run
+      unfold rowStep
+      simp only [frames, run, run']
+    | ok store evs ctl =>
+      rw [rowStep_unapplied c env none_ bare (named f callers frames) frames run]
+      exact (rowStep_bare (Recordless.mk c) env none_ bare frames run).symm
+
+/-- A machine that holds no record keeps holding none across a step of a
+strand whose row, where it runs one, is in no call of a supplied window
+operation. -/
+theorem stepBy_holds_none [Code C P] {c : C} {env : Env} {m m' : Machine P} {s : StrandId}
+    (bare : m.unrecorded = m)
+    (named : ∀ st, m.ended = none → m.strand? s = some st → st.pending = [] → st.mode = .run →
+      ∀ f callers, st.frames = f :: callers → appliesNoWindow c f callers = true)
+    (step : stepBy c env m s = some m') : m'.unrecorded = m' := by
+  have strand : stepStrand c env m s = stepStrand (Recordless.mk c) env m s := by
+    unfold stepStrand
+    cases live : m.ended with
+    | some _ => rfl
+    | none =>
+      cases found : m.strand? s with
+      | none => rfl
+      | some st =>
+        dsimp only
+        split
+        · rfl
+        · split
+          · rfl
+          · cases pending : st.pending with
+            | cons => rfl
+            | nil =>
+              cases mode : st.mode with
+              | run =>
+                exact rowStep_recordless c env (Machine.bare_members bare)
+                  (st := { st with steps := st.steps + 1 }) (Machine.bare_strand bare found)
+                  (named st live found pending mode)
+              | _ => rfl
+  have same : stepBy (Recordless.mk c) env m s = some m' := by
+    rw [← step]
+    unfold stepBy
+    rw [strand]
+  have there : stepBy (Recordless.mk c) env m.unrecorded s = (stepBy c env m s).map Machine.unrecorded :=
+    stepAt_unrecorded c env m (.strand s)
+  rw [bare, same, step] at there
+  exact (Option.some.inj there).symm
+
+/-- The host's steps keep a machine without records so. -/
+theorem stepAt_holds_none [Code C P] {c : C} {env : Env} {m m' : Machine P} {src : StepSource}
+    (bare : m.unrecorded = m) (host : ∀ s, src ≠ .strand s) (step : stepAt c env m src = some m') :
+    m'.unrecorded = m' := by
+  have same : stepAt (Recordless.mk c) env m src = some m' := by
+    cases src with
+    | strand s => exact absurd rfl (host s)
+    | host | terminate => exact step
+  have there := stepAt_unrecorded c env m src
+  rw [bare, same, step] at there
+  exact (Option.some.inj there).symm
+
+/-- An emission of events that are no records keeps a machine without records so. -/
+theorem Machine.emit_holds_none {m : Machine P} (bare : m.unrecorded = m) (s : StrandId) {ks : List EvKind}
+    (plain : StepCongr.Plain ks) : (m.emit s ks).unrecorded = m.emit s ks := by
+  rw [m.unrecorded_emit, clearKinds_plain plain, bare]
 
 end Kernel

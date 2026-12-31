@@ -3,6 +3,7 @@ module
 public import Whitefoot.CallProof.FrameMoves
 public import Whitefoot.OwnProofs.ExitTrace
 public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # The activations a step begins
@@ -196,6 +197,7 @@ theorem step_frames (reach : R.ReachedWith K m)
         have run : R.Running m s x f :=
           ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm room⟩, hend, found, owes, mode, callers, stack⟩
         simp only [stack, res] at raw
+        replace raw := reach.plain run stack raw
         obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
         rw [res] at hz
         obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz

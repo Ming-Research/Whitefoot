@@ -177,8 +177,7 @@ theorem onward (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m
 end Taken
 
 theorem goto {n : P} (T : Taken R m st f callers u evs (.goto n) M1 fn j b node hist hist' m₂)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers (.goto n)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers (.goto n)
       accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   have strands := goto_strands hss
   rw [T.row.hM1s] at strands
@@ -244,8 +243,7 @@ theorem Taken.further {o : ObjId} {dest : Place} {n : P}
 
 theorem create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
     (T : Taken R m st f callers u evs (.create k w v dest n) M1 fn j b node hist hist' m₂)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.create k w v dest n) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
   have strands := ctlCreate_strands hss
@@ -278,10 +276,10 @@ theorem create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Plac
   · rename_i M2 made
     rw [T.row.hM1c] at made
     obtain rfl := (StrandStep.next.inj hss).1
-    rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows }) T.row.hred] at made
+    rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred] at made
     obtain ⟨ks, wrote⟩ : ∃ ks, lifecycleWrite
         ((created M1 k (f.origin, (m.counts f.origin).creations) w v).emit st.id ks) st.id
-        ({ st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } : Strand P).writes dest
+        ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).writes dest
         (.owned (.handle (f.origin, (m.counts f.origin).creations))) = .ok M2 := ⟨_, made⟩
     have fresh : ∀ ob, ((f.origin, (m.counts f.origin).creations), ob) ∉ M1.objects := fun ob mem =>
       Nat.lt_irrefl _ (T.objects _ ob mem)
@@ -314,8 +312,7 @@ theorem create {k : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Plac
 
 theorem share {o : ObjId} {dest : Place} {n : P}
     (T : Taken R m st f callers u evs (.share o dest n) M1 fn j b node hist hist' m₂)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.share o dest n) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
   have strands := ctlShare_strands hss
@@ -329,7 +326,7 @@ theorem share {o : ObjId} {dest : Place} {n : P}
   split at hss
   · rename_i M2 made
     obtain rfl := (StrandStep.next.inj hss).1
-    rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows }) T.row.hred] at made
+    rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred] at made
     simp only [Kernel.share] at made
     split at made
     · rename_i ob found
@@ -382,8 +379,7 @@ theorem waits (T : Taken R m st f callers u evs ctl M1 fn j b node hist hist' m�
     · exact ⟨g, List.mem_cons_of_mem _ hg, rfl⟩
 
 theorem join {n : P} (T : Taken R m st f callers u evs (.join n) M1 fn j b node hist hist' m₂)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers (.join n)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers (.join n)
       accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   have strands := join_strands hss
   rw [T.row.hM1s] at strands
@@ -403,8 +399,7 @@ theorem join {n : P} (T : Taken R m st f callers u evs (.join n) M1 fn j b node 
   simp [to] at none_
 
 theorem joinOne {dest : Place} {n : P} (T : Taken R m st f callers u evs (.joinOne dest n) M1 fn j b node hist hist' m₂)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers (.joinOne dest n)
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers (.joinOne dest n)
       accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   obtain ⟨i, y, hi, at_, to, strands⟩ := joinOne_strands hss
   rw [T.row.hM1s] at strands at_
@@ -439,8 +434,7 @@ theorem joinOne {dest : Place} {n : P} (T : Taken R m st f callers u evs (.joinO
 
 theorem atomicBegin {o : ObjId} {hd : Atomic} {n : P}
     (T : Taken R m st f callers u evs (.atomicBegin o hd n) M1 fn j b node hist hist' m₂)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.atomicBegin o hd n) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
   obtain ⟨free, strands⟩ := ctlAtomicBegin_strands hss
@@ -503,8 +497,7 @@ theorem ended_statement {n : P} (T : Taken R m st f callers u evs (.atomicEnd n)
   exact ⟨xe, ((Pr.sh_cons_open T.row.rf.point T.row.rf.body ha hl).mp sh0).1, ha, hl⟩
 
 theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn j b node hist hist' m₂)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.atomicEnd n) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') : Count R (fun _ => 0) m₂ hist' := by
   obtain ⟨xe, _, ha, hl⟩ := ended_statement T
   have once : st.holding.Nodup := ((reached_inv1 T.reach.1 T.reach.2.2.1).1.2.2 st T.row.hmem).holding
@@ -521,7 +514,7 @@ theorem atomicEnd {n : P} (T : Taken R m st f callers u evs (.atomicEnd n) M1 fn
   obtain ⟨pend, M2, st', ends, eq, def_⟩ : ∃ (pend : List Pending) (M2 : Machine P) (st' : Strand P),
       Ends M1 M2 st.holding pend ∧ m₂ = M2.setStrand st' ∧
       st' = { st with
-        frames := { f with point := n } :: callers, steps := st.steps + 1, windows := pendingWindows, holding := [], readOnly := false
+        frames := { f with point := n } :: callers, steps := st.steps + 1, holding := [], readOnly := false
         pending := pend ++ st.pending } := by
     simp only [applyControl] at hss
     split at hss
@@ -594,8 +587,7 @@ leaves its strand owing an end of life that delivers the state, an object of
 the type its result is an option of. -/
 theorem close {handle dest : Place} {n : P}
     (T : Taken R m st f callers u evs (.close handle dest n) M1 fn j b node hist hist' m₂)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.close handle dest n) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
   obtain ⟨fn', j', b', node', x, y, _, point, body, atNode, last, rfl, rfl, _⟩ :=
@@ -616,19 +608,19 @@ theorem close {handle dest : Place} {n : P}
       | some t => exact ⟨tx, th, t, dx, dy, typed.1.1.1, state, by simpa [state] using typed.2⟩
     · cases typed
   obtain ⟨M, pend, closed, eq⟩ : ∃ M pend, Kernel.close M1 st.id
-        ({ st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } : Strand P).writes
+        ({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).writes
         (Place.binding f.act y) (Place.binding f.act x) = .ok (M, pend) ∧
       m₂ = M.setStrand { st with
-        frames := { f with point := n } :: callers, steps := st.steps + 1, windows := pendingWindows, pending := pend } := by
+        frames := { f with point := n } :: callers, steps := st.steps + 1, pending := pend } := by
     simp only [applyControl] at hss
     split at hss
     · rename_i M pend closed
       cases hss
-      rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows }) T.row.hred,
-        Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows }) T.row.hred] at closed
+      rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred,
+        Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred] at closed
       refine ⟨M, pend, closed, ?_⟩
       show M.setStrand { st with
-        frames := { f with point := n } :: callers, steps := st.steps + 1, windows := pendingWindows, pending := pend ++ st.pending } = _
+        frames := { f with point := n } :: callers, steps := st.steps + 1, pending := pend ++ st.pending } = _
       rw [T.row.hpend0, List.append_nil]
     · cases hss
   simp only [Kernel.close] at closed
@@ -640,7 +632,7 @@ theorem close {handle dest : Place} {n : P}
   have ends := one_end closed
   have here : M1.store.root? (.binding f.act y) = some (.owned (.handle o)) := get
   have strands : m₂.strands = setL m.strands { st with
-      frames := { f with point := n } :: callers, steps := st.steps + 1, windows := pendingWindows, pending := pend } := by
+      frames := { f with point := n } :: callers, steps := st.steps + 1, pending := pend } := by
     rw [eq, setStrand_strands, ends.strands, Machine.emit_strands]
     exact congrArg (setL · _) T.row.hM1s
   have mv : Moves R.order.home st.id st.holding [] [] pend (fun _ => 0) (fun _ => 0) m m₂ (says R hist' m₂.strands) := by
@@ -697,7 +689,7 @@ theorem close {handle dest : Place} {n : P}
     cases is
     refine ⟨_, _, x, fn, k, b, tx, t, rfl, rfl, next, T.row.rf.body, result_, result, ?_⟩
     have root : TypedRoot R H m₂.strands (.binding f.act y) th := by
-      refine .inl ⟨{ st with frames := { f with point := n } :: callers, steps := st.steps + 1, windows := pendingWindows, pending := pend }, ?_,
+      refine .inl ⟨{ st with frames := { f with point := n } :: callers, steps := st.steps + 1, pending := pend }, ?_,
         _, List.mem_cons_self, rfl, fn, k, next, ⟨b, T.row.rf.body, handle_⟩⟩
       rw [strands]
       exact List.mem_map.mpr ⟨st, T.row.hmem, by simp⟩
@@ -707,8 +699,7 @@ theorem close {handle dest : Place} {n : P}
 
 theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId))} {n : P}
     (exits : R.ExitsWalkTheirTypeAt m) (T : Taken R m st f callers u evs (.scopeExit es rs n) M1 fn j b node hist hist' m₂)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.scopeExit es rs n) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
   have strands := scopeExit_out hss
@@ -724,12 +715,12 @@ theorem scopeExit {es : List String} {rs : List (Place × (Owned → List ObjId)
     · cases hss
   have places := ScopeOwn.exit_places T.reach T.running T.res rfl
   have owes : st.pending ++ (rs.map fun (p, w) =>
-      (({ st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } : Strand P).reached p, w)).map
+      (({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached p, w)).map
         (fun (p, w) => Pending.release p w) = rs.map fun (p, w) => Pending.release p w := by
     rw [T.row.hpend0, List.nil_append, List.map_map]
     refine List.map_congr_left fun x _ => ?_
-    show Pending.release (({ st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } : Strand P).reached x.1) x.2 = _
-    rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows }) T.row.hred]
+    show Pending.release (({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached x.1) x.2 = _
+    rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred]
   obtain ⟨fn', j', b', node', a, J⟩ := judged T.reach T.running T.res
   refine T.count.one T.live T.nodup (T.moves.trans mv) T.row.hmem rfl (by exact rfl) strands rfl (fun q => ?_)
     (fun _ h no => (no h).elim) ⟨?_, fun p hp => ?_⟩ (fun _ h => by cases h)
@@ -855,8 +846,7 @@ theorem Taken.arguments {entry : P} {args : List (String × Held)} {a : ActId}
 
 theorem call {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (T : Taken R m st f callers u evs (.call entry args dests resume) M1 fn j b node hist hist' m₂)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.call entry args dests resume) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
   have strands := call_strands hss
@@ -939,8 +929,7 @@ theorem call {entry resume : P} {args : List (String × Held)} {dests : List Pla
 it enters, and owes the releases and the drop of the one it replaces. -/
 theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Owned → List ObjId))}
     (exits : R.ExitsWalkTheirTypeAt m) (T : Taken R m st f callers u evs (.tail entry args rs) M1 fn j b node hist hist' m₂)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.tail entry args rs) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
   have strands := tail_strands hss
@@ -987,15 +976,15 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
       (fun _ h => by simpa using h) (fun _ h => h) fun _ => by simp
   have places := ScopeOwn.exit_places T.reach T.running T.res rfl
   have owes : st.pending ++ (rs.map fun x =>
-      (({ st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } : Strand P).reached x.1, x.2)).map
+      (({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached x.1, x.2)).map
         (fun x => Pending.release x.1 x.2) ++ [Pending.drop f.act] =
       (rs.map fun (p, w) => Pending.release p w) ++ [.drop f.act] := by
     rw [T.row.hpend0, List.nil_append, List.map_map]
     refine congrArg (· ++ [Pending.drop f.act]) (List.map_congr_left fun x _ => ?_)
-    show Pending.release (({ st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } : Strand P).reached x.1) x.2 = _
-    rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows }) T.row.hred]
+    show Pending.release (({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached x.1) x.2 = _
+    rw [Strand.reached_nil (st := { st with frames := f :: callers, steps := st.steps + 1 }) T.row.hred]
   have left : ∀ p ∈ st.pending ++ (rs.map fun x =>
-      (({ st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } : Strand P).reached x.1, x.2)).map
+      (({ st with frames := f :: callers, steps := st.steps + 1 } : Strand P).reached x.1, x.2)).map
         (fun x => Pending.release x.1 x.2) ++ [Pending.drop f.act],
       p = .drop f.act ∨ ∃ q w x, p = .release q w ∧ q.root = .binding f.act x := by
     intro p hp
@@ -1090,8 +1079,7 @@ theorem tail {entry : P} {args : List (String × Held)} {rs : List (Place × (Ow
 
 theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place} {walk : Option (Owned → List ObjId)}
     (T : Taken R m st f callers u evs (.start entry args dest n walk) M1 fn j b node hist hist' m₂)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.start entry args dest n walk) accs eff = .next m₂ e) (back : Whole R st.id m m₂ hist') :
     Count R (fun _ => 0) m₂ hist' := by
   have strands := start_full hss
@@ -1171,9 +1159,9 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
     rw [T.row.hmode] at h
     cases h
   · obtain ⟨l, r, split, set⟩ := split_set nd (List.mem_append_left _ T.row.hmem) (st' := { st with
-      frames := { f with point := n, children := f.children ++ [child] } :: callers, steps := st.steps + 1, windows := pendingWindows }) rfl
+      frames := { f with point := n, children := f.children ++ [child] } :: callers, steps := st.steps + 1 }) rfl
     have moved : ∀ i, i ≠ child → (i ∈ claimed m.strands ↔ i ∈ claimed (l ++ { st with
-        frames := { f with point := n, children := f.children ++ [child] } :: callers, steps := st.steps + 1, windows := pendingWindows } :: r)) := by
+        frames := { f with point := n, children := f.children ++ [child] } :: callers, steps := st.steps + 1 } :: r)) := by
       intro i ne
       have same : i ∈ claimed m.strands ↔ i ∈ claimed (l ++ st :: r) := by
         rw [← split, claimed_append]
@@ -1182,13 +1170,13 @@ theorem start {entry n : P} {args : List (String × Held)} {dest : Option Place}
       simp only [claimed_append, claimed_cons, List.mem_append, T.kids_eq]
       simp [kids, awaited, T.row.hmode, ne]
     have all := hands_set nd T.row.hmem (st' := { st with
-      frames := { f with point := n, children := f.children ++ [child] } :: callers, steps := st.steps + 1, windows := pendingWindows }) rfl
+      frames := { f with point := n, children := f.children ++ [child] } :: callers, steps := st.steps + 1 }) rfl
       (fun S hS => by rw [List.mem_singleton.mp hS]; exact ⟨rfl, rfl, rfl⟩)
       (fun y hy _ => by rw [set]; exact moved y.id (apart y hy)) q
     have e1 : ∀ c, part c st q = mark st q := fun c => by simp [part, T.result, heldCount]
     have e2 : ∀ c, part c ({ st with
         frames := { f with point := n, children := f.children ++ [child] } :: callers
-        steps := st.steps + 1, windows := pendingWindows } : Strand P) q = mark st q := fun c => e1 c
+        steps := st.steps + 1 } : Strand P) q = mark st q := fun c => e1 c
     rw [e1, e2] at all
     have all : hands m₂.strands q + mark st q = hands m.strands q + mark st q := by
       rw [strands]

@@ -138,7 +138,7 @@ theorem Counted.key {p : Event → Bool} (h : Counted p) (e : Event) : p e.key =
 private theorem counted_kind {p : Event → Bool} {q : EvKind → Bool} (h : ∀ e, p e = q e.kind)
     (scope : ∀ rs, q (.scopeEnd rs) = q (.scopeEnd [])) (clear : ∀ k : EvKind, q k.clear = q k)
     (window : ∀ b, q (.window b) = false) : Counted p where
-  scope e rs k := by rw [h, h, k, scope]
+  scope e rs k := by rw [h, h, k, scope rs]
   clear e := by rw [h, h]; exact clear e.kind
   window e some_ := by
     rw [h]

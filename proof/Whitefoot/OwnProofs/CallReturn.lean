@@ -178,7 +178,7 @@ theorem SeqRun.StepFrom.callPlaced {entry resume : P} {args : List (String × He
       m'.store = bindArgs store act args ∧ m'.trace = (row.emit st.id (bindEvents act args)).trace := by
   have hrec := afterRow_record h.2.1.1 st.id store evs
   obtain ⟨hst, _, hstr⟩ := afterRow_state m st.id store evs
-  obtain ⟨n, e, hc, rfl⟩ := h.controlPlain hp hm hs hr
+  obtain ⟨n, e, hc, rfl⟩ := h.control hp hm hs hr
   simp only [applyControl] at hc
   cases hc
   refine ⟨installed_step _ _ (found_of_strands ?_ h.2.2.1) h.strandId hp hm ?_, ?_, ?_⟩
@@ -211,7 +211,7 @@ theorem SeqRun.StepFrom.callOthers {entry resume : P} {args : List (String × He
     (hs : st.frames = f :: fs) (hr : R.result m st f = .ok store evs (.call entry args dests resume))
     {t : StrandId} (ne : t ≠ s) : m'.strand? t = m.strand? t := by
   obtain ⟨_, _, hstr⟩ := afterRow_state m st.id store evs
-  obtain ⟨n, e, hc, rfl⟩ := h.controlPlain hp hm hs hr
+  obtain ⟨n, e, hc, rfl⟩ := h.control hp hm hs hr
   simp only [applyControl] at hc
   cases hc
   rw [ExitOthers.commit_strand?, ExitOthers.strand?_set_of_id (s := s) (by exact h.strandId) ne]

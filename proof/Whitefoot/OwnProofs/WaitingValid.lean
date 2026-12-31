@@ -97,10 +97,12 @@ private theorem ends_nothing {r : Root} {o : ObjId} {e : Event} (keeps : Keeps r
     · cases hev
       exact ⟨by simp [invalidates, machineRel], base, rfl⟩
     · rename_i takes
-      split at hev
-      · cases hev
+      dsimp only at hev
+      by_cases mark : (a.updateTarget || a.deferred.contains r) = true
+      · rw [ite_eq_left mark] at hev
+        cases hev
         exact ⟨by simp [invalidates, machineRel], base, rfl⟩
-      · rename_i mark
+      · rw [ite_eq_right mark] at hev
         cases hev
         refine ⟨?_, base, rfl⟩
         have away := keeps.2.1 a kind takes (by exact Bool.eq_false_iff.mpr fun ha => mark (by simp [ha]))
@@ -135,9 +137,8 @@ private theorem ends_nothing {r : Root} {o : ObjId} {e : Event} (keeps : Keeps r
       | false => rfl
       | true => exact absurd rfl (keeps.1.2.2.1 rs kind r (List.contains_iff_mem.mp has))
   · rename_i b kind
-    have off : b.holders.contains r = false :=
-      Bool.eq_false_iff.mpr fun hit => keeps.1.2.2.2.2 b kind r (List.contains_iff_mem.mp hit) rfl
-    simp [off] at hev
+    have away : r ∉ b.holders := fun hit => keeps.1.2.2.2.2 b kind r hit rfl
+    simp [away] at hev
   · simp at hev
 
 /-- An access at another root than `r`, and not of the whole state of `o`. -/
@@ -697,7 +698,7 @@ private theorem run_valid (reach : R.Reached m) (run : R.AgreedRun m) : Valid R 
       have more := extend [{ strand := [], kind := .hostTermination status, origin := [], byHost := true }] last
         (old here y mem _ g x waits) fun e he => by
           rw [List.mem_singleton.mp he]
-          exact ⟨⟨nofun, nofun, nofun, nofun⟩, nofun, nofun, nofun⟩
+          exact ⟨⟨nofun, nofun, nofun, nofun, nofun⟩, nofun, nofun, nofun⟩
       rw [grows run.agree.1]
       refine Eq.trans (congrArg (fun t => refValid t _) (Array.ext' ?_)) more
       simp

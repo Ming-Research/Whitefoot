@@ -8,6 +8,7 @@ public import Whitefoot.OwnProofs.Joins
 public import Whitefoot.OwnProofs.ExitExclusive
 public import Whitefoot.OwnProofs.NodeAcceptance
 public import Std.Data.String.ToNat
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # Part L4, block H, part 2 (#1037) — scope exits and returns
@@ -2126,19 +2127,17 @@ private theorem valid_set (others : ∀ z ∈ m.strands, z.id ≠ st.id → Soun
 private theorem emit_store (m : Machine P) (s : StrandId) (ks : List EvKind) :
     (m.emit s ks).store = m.store := by unfold Machine.emit; split <;> rfl
 
-private theorem after_row (m : Machine P) (s : StrandId) (store : Store) (es : List RowEvent) (w : WindowStamp) :
-    (m.afterStampedRow s store es w).store = store ∧ (m.afterStampedRow s store es w).origins = m.origins ∧
-      (m.afterStampedRow s store es w).strands = m.strands := by
-  have he : (m.afterStampedRow s store es w).store = store ∧
-      (m.afterStampedRow s store es w).origins = m.origins := by
-    rw [Machine.afterStampedRow_eq]
-    unfold Machine.noteClaims
+private theorem after_row (m : Machine P) (s : StrandId) (store : Store) (es : List RowEvent) :
+    (m.afterRow s store es).store = store ∧ (m.afterRow s store es).origins = m.origins ∧
+      (m.afterRow s store es).strands = m.strands := by
+  have he : (m.afterRow s store es).store = store ∧ (m.afterRow s store es).origins = m.origins := by
+    unfold Machine.afterRow Machine.noteClaims
     refine Joins.fold_inv (fun y : Machine P => y.store = store ∧ y.origins = m.origins) ?_ ?_
     · unfold Machine.emit
       split <;> exact ⟨rfl, rfl⟩
     · intro y hy a _
       split <;> (try split) <;> exact hy
-  exact ⟨he.1, he.2, by simp only [Machine.afterStampedRow_eq, Machine.noteClaims_strands, Machine.emit_strands]⟩
+  exact ⟨he.1, he.2, by simp only [Machine.afterRow, Machine.noteClaims_strands, Machine.emit_strands]⟩
 
 private theorem lifecycle_preserves {hs : List ObjId} {d : Place} {v : Held}
     (hd : Ordinary d.root) (h : lifecycleWrite m s hs d v = .ok m') :
@@ -3078,20 +3077,19 @@ private theorem valid_waits (row : RowEventsAgree) (frames : R.ReachableFrames)
           have run : R.Running y s st f := ⟨⟨hy, hy.busy_row hex, hy.calm hexh⟩, hend, hs, hp, mode, callers, hfr⟩
           obtain ⟨fn, j, hn, _⟩ := realizes_at reached.1 run
           simp only [hfr, hex] at hss
-          rw [← Machine.afterStampedRow_eq] at hss
-          generalize rowStamp _ _ _ _ _ _ _ = stamp at hss
-          generalize windowBoundary _ _ _ _ _ _ _ = boundary at hss
+          replace hss := reached.plain run hfr hss
           obtain ⟨b, node, a, facts⟩ := row_facts row frames reached run hn mine.stack hex
           have stack := mine.stack
           rw [hfr] at stack
           have active := stack.row facts.bindings
-          obtain ⟨hstore, _, hstr⟩ := after_row y st.id store evs stamp
+          obtain ⟨hstore, _, hstr⟩ := after_row y st.id store evs
           have hf := own st mem f (by rw [hfr]; exact .head _)
-          have now : FrameStep.Inv (y.afterStampedRow st.id store evs stamp) := by
-            rw [Machine.afterStampedRow_eq]
-            exact ((FrameStep.Rel.refl (s := st.id) inv).row (y := st.id) (stamp := stamp) hex).now
-          refine control_keeps (m := y.afterStampedRow st.id store evs stamp)
-            (st := windowStrand {st with steps := st.steps + 1, frames := f :: callers} callers ctl boundary)
+          have now : FrameStep.Inv (y.afterRow st.id store evs) := by
+            have rel := (FrameStep.Rel.refl (s := st.id) inv).row (y := st.id) (stamp := ⟨none, [], none⟩) hex
+            rw [WindowStamp.kinds_none] at rel
+            exact rel.now
+          refine control_keeps (m := y.afterRow st.id store evs)
+            (st := {st with steps := st.steps + 1, frames := f :: callers})
             now (by rw [hstr]; exact own) ?_ hf rfl form.redirect mine.to ?_ hn ?_
             facts.route hss
           · intro w hw ne

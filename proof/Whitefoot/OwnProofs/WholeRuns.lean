@@ -305,8 +305,9 @@ theorem run_rowsRealizeAt (free : R.MemberFree)
   have on := free.ordered running
   have own := free.own running
   obtain ⟨rest, frames⟩ := on.1.2.2.2.2.2
+  have named := (rows.1 on.2 s st f rest on.1 frames).1.2
   rcases (rows.1 on.2 s st f rest on.1 frames).2 with ⟨fn, j, at_, ok, joins⟩ | ⟨below, tail, _, ends⟩
-  · refine ⟨fn, j, at_, ?_, joins, fun p q yes => ?_⟩
+  · refine ⟨fn, j, at_, ?_, joins, by rw [frames]; exact named, fun p q yes => ?_⟩
     · unfold frameRealizes frameRealizesAt at ok
       obtain ⟨here, found, ok⟩ := (Option.any_eq_true _ _).mp ok
       obtain ⟨seen, saw, acts⟩ := (Option.any_eq_true _ _).mp ok

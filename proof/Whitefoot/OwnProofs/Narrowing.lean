@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.ArgumentWords
 public import Whitefoot.OwnProofs.CallCover
 public import Whitefoot.OwnProofs.ExitExclusive
@@ -866,19 +867,20 @@ private theorem step_at (h : R.Reached m) (hb : AtTransfer R w m b) (old : Withi
           simp only [stepActs, Bool.and_eq_true] at hacts
           have stays := controlMatches_stays hnd hacts.2
           simp only [hfr, res] at hu
-          obtain ⟨M, accs, eff, pendingWindows, hMs, hMc, hMt, applyCtl⟩ : ∃ (M : Machine P)
-              (accs : List Access) (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M.strands = m.strands ∧
+          replace hu := h.plain run hfr hu
+          obtain ⟨M, accs, eff, hMs, hMc, hMt, applyCtl⟩ : ∃ (M : Machine P)
+              (accs : List Access) (eff : List Effect), M.strands = m.strands ∧
               (∀ o, M.counts o = m.counts o) ∧ M.store = t ∧
-              applyControl R.env M { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows }
+              applyControl R.env M { st with frames := f :: callers, steps := st.steps + 1 }
                 f callers ctl accs eff = .next u effects :=
-            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hu⟩
           by_cases tail : ∃ entry args rel, ctl = .tail entry args rel
           · obtain ⟨entry, args, rel, rfl⟩ := tail
             have hb := hb run res
             refine transfer (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
-              (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows })
+              (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
               (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by rw [hMc]; exact (loc.allocated h).1)
               ?_ ?_ (by rw [hMs]; exact hs) hfr rfl point stays applyCtl deep
             · intro same
@@ -900,7 +902,7 @@ private theorem step_at (h : R.Reached m) (hb : AtTransfer R w m b) (old : Withi
               rw [eq, hMc] at lt
               exact Nat.lt_irrefl _ lt
           obtain ⟨kept, there⟩ := control (w := w) (b := b) (chosen := chosen) (sid := sid) (st := st)
-            (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows })
+            (m := M) (x := { st with frames := f :: callers, steps := st.steps + 1 })
             (by rw [hMt]; exact post) (by rw [hMs]; exact loc) (by
               have old := loc.allocated h
               exact ⟨by rw [hMc]; exact old.1,

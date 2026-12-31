@@ -12,16 +12,18 @@ namespace Kernel
 
 variable {P : Type}
 
+theorem WindowStamp.kind_none (waiting : List Root) (raw : Option WindowBoundary) :
+    (WindowStamp.mk none waiting raw).kind = RowEvent.toEvKind := by
+  funext e
+  cases e with
+  | refBind => rfl
+  | access a v =>
+    obtain ⟨kind, place, claim, update, deferred⟩ := a
+    cases kind <;> rfl
+
 theorem WindowStamp.kinds_none (waiting : List Root) (raw : Option WindowBoundary) (evs : List RowEvent) :
     (WindowStamp.mk none waiting raw).kinds evs = evs.map RowEvent.toEvKind := by
-  have same : (WindowStamp.mk none waiting raw).kind = RowEvent.toEvKind := by
-    funext e
-    cases e with
-    | refBind => rfl
-    | access a v =>
-      obtain ⟨kind, place, claim, update, deferred⟩ := a
-      cases kind <;> rfl
-  simp [WindowStamp.kinds, same]
+  simp [WindowStamp.kinds, WindowStamp.kind_none]
 
 theorem rowStamp_overlap {C : Type} [Code C P] (c : C) (m : Machine P) (store : Store)
     (st : Strand P) (f : Frame P) (fs : List (Frame P)) (es : List (P × List (String × Held)))
@@ -64,5 +66,16 @@ theorem Machine.afterStampedRow_eq (m : Machine P) (s : StrandId) (store : Store
   cases boundary with
   | some => rfl
   | none => rw [WindowStamp.kinds_none]; rfl
+
+/-- A row's control runs at the machine after the stamped row, and its strand
+is changed in the window changes alone. -/
+theorem Machine.stamped {env : Env} {m : Machine P} {s : StrandId} {store : Store} {evs : List RowEvent}
+    {w : WindowStamp} {st : Strand P} {f : Frame P} {fs rest : List (Frame P)} {ctl ctl' : Control P}
+    {b : Option WindowBoundary} {accs : List Access} {eff : List Effect} {r : StrandStep P}
+    (h : applyControl env ((({ m with store } : Machine P).emit s (w.kinds evs)).noteClaims (RowEvent.accesses evs))
+      (windowStrand st rest ctl' b) f fs ctl accs eff = r) :
+    ∃ (w : WindowStamp) (windows : List (ActId × List WindowExtent)),
+      applyControl env (m.afterStampedRow s store evs w) { st with windows } f fs ctl accs eff = r :=
+  ⟨w, (windowStrand st rest ctl' b).windows, by rw [Machine.afterStampedRow_eq]; exact h⟩
 
 end Kernel

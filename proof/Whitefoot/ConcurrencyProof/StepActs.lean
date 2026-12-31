@@ -487,7 +487,11 @@ theorem stepActs_sub {env' : Env} (reachM : Reaches c env (Machine.start c) m)
       have d : Drops n src.concerns act := ((begins stepN).kept act hn).resolve_left out
       have d : Drops m src.concerns act := by
         unfold Drops at d ⊢
-        rcases strand.out with ⟨hs, ht⟩ | ⟨_, _, hs, ht⟩ <;> rw [hs] at d <;> rw [ht] <;> exact d
+        rcases strand.out with ⟨hs, ht⟩ | ⟨_, _, hs, ht⟩ <;> rw [hs] at d <;> rw [ht]
+        · exact d
+        · obtain ⟨x, hx, rest⟩ := d
+          cases hx
+          exact ⟨_, rfl, rest⟩
       refine compared_of_drops d (Bool.eq_false_iff.mpr fun h => out ?_)
       exact (stays_iff.mp (live h)).2.1
     · have hn' : act ∈ n'.store.acts :=

@@ -536,8 +536,8 @@ theorem shape_step {env env' : Env} {x x' : Machine P} {s : StrandId} (rec : x.r
       subst eq
       exact Shape.of_tail restTail restNo
   · obtain ⟨f, fs, store, evs, ctl, frames, row, control⟩ := rowSplit (c := c) raw
-    generalize rowStamp _ _ _ _ _ _ _ = stamp at control
-    generalize windowBoundary _ _ _ _ _ _ _ = boundary at control
+    generalize rowStamp c _ _ _ _ _ _ = stamp at control
+    generalize windowBoundary c _ _ _ _ _ _ = boundary at control
     obtain ⟨calm, _, _, notEnd⟩ := rows t f fs store evs ctl found (mode t found) hp frames row
     have kept : ∀ t', (x.afterStampedRow t.id store evs stamp).strand? t.id = some t' → t'.pending = [] := by
       intro t' ht'

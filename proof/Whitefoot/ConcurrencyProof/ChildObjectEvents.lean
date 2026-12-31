@@ -239,8 +239,8 @@ theorem stepClass {z : StrandId} {env env' : Env} {x x' : Machine P} (valid : La
     · obtain ⟨es, tr, each⟩ := adds
       exact Or.inl (finish tr fun e he => Fine.of_nonAcc (each e he))
   · obtain ⟨f, fs, store, evs, ctl, frames, row, control⟩ := rowSplit (c := c) raw
-    generalize rowStamp _ _ _ _ _ _ _ = stamp at control
-    generalize windowBoundary _ _ _ _ _ _ _ = boundary at control
+    generalize rowStamp c _ _ _ _ _ _ = stamp at control
+    generalize windowBoundary c _ _ _ _ _ _ = boundary at control
     obtain ⟨calm, src, words, notEnd⟩ :=
       rows t f fs store evs ctl found (mode t found) hp frames row
     have hz : t.id <+: f.origin :=

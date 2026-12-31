@@ -675,7 +675,7 @@ theorem SeqRun.StepFrom.callEnded (h : R.StepFrom m s st m') (hp : st.pending = 
   have row : (m.afterRow st.id store evs).ended = m.ended := by
     unfold Machine.afterRow
     rw [noteClaims_ended, emit_ended]
-  obtain ⟨n, e, hc, rfl⟩ := h.controlPlain hp hm hs hr
+  obtain ⟨n, e, hc, rfl⟩ := h.control hp hm hs hr
   simp only [applyControl] at hc
   cases hc
   simp only [commit, Machine.setStrand, Machine.setCounts, emit_ended, row, hend]

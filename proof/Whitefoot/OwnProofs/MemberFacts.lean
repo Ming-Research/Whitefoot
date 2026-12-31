@@ -182,12 +182,13 @@ theorem Ordered.single (h : Ordered R sizes last) {u w : Machine P} (p : Passed 
   obtain ⟨_, _, next⟩ := stepBy_next timed.1
   obtain ⟨_, ⟨x, look, active⟩, room⟩ := stepStrand_next_shape next
   obtain rfl := Option.some.inj (look.symm.trans running.2.2.1)
-  rcases h.rows u p.reach p.finish (h.untaken p) s x f rest running frames with
+  obtain ⟨plain, checked⟩ := h.rows u p.reach p.finish (h.untaken p) s x f rest running frames
+  rcases checked with
     ⟨fn, j, c, a, node, _, _, ok⟩ | ⟨below, tail, rfl, ends⟩
   · rw [ran] at ok
     obtain ⟨seen, read, _⟩ := checked_control ok
     obtain ⟨entry, continues⟩ := h.points u p.reach p.finish (h.untaken p) s x f rest running frames store evs ctl ran
-    exact row_scheduled R.nodeOf timed running frames active room top ran (no_extra R running frames ran read one)
+    exact row_scheduled R.nodeOf timed running frames plain active room top ran (no_extra R running frames ran read one)
       (same_checked _ _ _ _ _ _ _ _ _ top read one entry continues)
   · exact (ends_silent top ends).elim
 
@@ -725,7 +726,7 @@ theorem facts_of_runs
       ⟨reach, live, strand?_of_nodup (distinct_of_reaches reach).strands mem, pending, md, rest, frames⟩
     have top : ∀ {sizes : Extra}, Ordered R sizes last → speaks R.nodeOf f rest := by
       intro sizes h
-      rcases h.rows last reach (.refl _) limit st.id st f rest running frames with ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩
+      rcases (h.rows last reach (.refl _) limit st.id st f rest running frames).2 with ⟨_, _, _, _, _, at_, _⟩ | ⟨_, _, _, ends⟩
       · exact h.speaks_at h.passed_last running frames (by rw [at_]; simp)
       · rw [(MemberControl.handover ends).1] at row
         cases row

@@ -396,7 +396,7 @@ theorem _root_.Kernel.SeqRun.StepFrom.tailControl {R : SeqRun C P Ty} {m m' : Ma
         X.frames = { point := entry, act, dests := f.dests, origin := f.origin } :: callers := by
   intro act
   obtain rfl := h.strandId
-  obtain ⟨n, e, hc, rfl⟩ := h.controlPlain hp hm hs hr
+  obtain ⟨n, e, hc, rfl⟩ := h.control hp hm hs hr
   have strands := Strands.tail_strands hc
   have stored := Strands.tail_store hc
   rw [Machine.afterRow_strands] at strands

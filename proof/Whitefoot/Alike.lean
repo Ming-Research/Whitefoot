@@ -332,7 +332,7 @@ theorem shapes_append (l l' : List Event) : shapes (l ++ l') = shapes l ++ shape
 
 /-- What holds of alike lists: of two empty ones; of two with a window record
 more in either; and of two with events of one shape more at their heads. -/
-theorem EventsAlike.induct {motive : List Event → List Event → Prop} (empty : motive [] [])
+private theorem alike_induct {motive : List Event → List Event → Prop} (empty : motive [] [])
     (left : ∀ {e : Event} {l l' : List Event}, e.kind.records = true → motive l l' → motive (e :: l) l')
     (right : ∀ {e' : Event} {l l' : List Event}, e'.kind.records = true → motive l l' → motive l (e' :: l'))
     (both : ∀ {e e' : Event} {l l' : List Event}, e.kind.records = false → e'.kind.records = false →
@@ -374,6 +374,25 @@ theorem EventsAlike.induct {motive : List Event → List Event → Prop} (empty 
           have parts := List.cons.inj h
           have rest := eventsAlike_iff.mpr parts.2
           exact both hr hr' parts.1 rest (ihl rest)
+
+/-- The same as an induction over the proof that two lists are alike. -/
+theorem EventsAlike.induct {motive : ∀ l l' : List Event, EventsAlike l l' → Prop}
+    (empty : ∀ {h : EventsAlike [] []}, motive [] [] h)
+    (left : ∀ {e : Event} {l l' : List Event} {h : EventsAlike l l'} {h' : EventsAlike (e :: l) l'},
+      e.kind.records = true → motive l l' h → motive (e :: l) l' h')
+    (right : ∀ {e' : Event} {l l' : List Event} {h : EventsAlike l l'} {h' : EventsAlike l (e' :: l')},
+      e'.kind.records = true → motive l l' h → motive l (e' :: l') h')
+    (both : ∀ {e e' : Event} {l l' : List Event} {h' : EventsAlike (e :: l) (e' :: l')}, e.kind.records = false →
+      e'.kind.records = false → e.clear.shape = e'.clear.shape → (h : EventsAlike l l') → motive l l' h →
+      motive (e :: l) (e' :: l') h') {l l' : List Event} (h : EventsAlike l l') : motive l l' h :=
+  alike_induct (motive := fun l l' => ∀ h : EventsAlike l l', motive l l' h) (fun _ => empty)
+    (fun {e l l'} some_ ih h =>
+      have rest : EventsAlike l l' := eventsAlike_iff.mpr ((shapes_window some_ l).symm.trans (eventsAlike_iff.mp h))
+      left some_ (ih rest))
+    (fun {e' l l'} some_ ih h =>
+      have rest : EventsAlike l l' := eventsAlike_iff.mpr ((eventsAlike_iff.mp h).trans (shapes_window some_ l'))
+      right some_ (ih rest))
+    (fun none_ none_' shape rest ih _ => both none_ none_' shape rest (ih rest)) h h
 
 theorem Event.source_key (e : Event) : e.key.source = e.source := by
   obtain ⟨_, k, _, _⟩ := e

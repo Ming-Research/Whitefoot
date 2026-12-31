@@ -58,7 +58,7 @@ theorem split_alike (m : Machine P) {l l' : List Event} (h : EventsAlike l l') :
     intro owed
     rw [unrecorded_window some_]
     exact ih owed
-  | @both e e' l l' real real' shape _ ih =>
+  | @both e e' l l' _ real real' shape _ ih =>
     intro owed
     have key : e.clear.key = e'.clear.key := congrArg Prod.fst shape
     have roots := fun r => congrFun (congrArg Prod.snd shape) r
@@ -328,7 +328,7 @@ theorem last_lists {m n : Machine P} {l l' : List Event} (h : EventsAlike l l') 
     intro same
     rw [List.filterMap_cons, lastOf_window some_]
     exact ih fun o ⟨e, he, k⟩ => same o ⟨e, List.mem_cons_of_mem _ he, k⟩
-  | @both e e' l l' _ _ shape _ ih =>
+  | @both e e' l l' _ _ _ shape _ ih =>
     intro same
     have ih := ih fun o ⟨e, he, k⟩ => same o ⟨e, List.mem_cons_of_mem _ he, k⟩
     have al : e.Alike e' := Event.alike_of_shape shape

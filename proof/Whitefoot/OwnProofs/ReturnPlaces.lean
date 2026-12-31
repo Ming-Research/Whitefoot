@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.OwnProofs.RecordlessRuns
 public import Whitefoot.OwnProofs.CallerShaped
 public import Whitefoot.OwnProofs.HostPlaces
 public import Whitefoot.OwnProofs.OtherRoots
@@ -311,8 +312,7 @@ variable {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
 /-- The control of a row, but for a host call, writes a root outside every frame that some strand
 reads only as a return to a place in it. -/
 theorem control_outer (reach : R.Reached m) (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers ctl
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e)
     (own : ctl.sends = false → ∀ q ∈ ctl.pendingDest, ∃ y, q = Place.binding f.act y)
     (noHost : ∀ name args waits d ws n, ctl ≠ .host name args waits d ws n)
@@ -348,8 +348,7 @@ theorem set_vacant_one {st' : Strand P} (reach : R.Reached m) (live : m.ended = 
 from them. -/
 theorem return_vacant (reach : R.Reached m) {g : Frame P} {rest : List (Frame P)} {r : List Owned}
     (S : Hold.RowStep R m st f (g :: rest) u (.ret r) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: g :: rest, steps := st.steps + 1, windows := pendingWindows } f (g :: rest) (.ret r)
+    (hss : applyControl env M1 { st with frames := f :: g :: rest, steps := st.steps + 1 } f (g :: rest) (.ret r)
       accs eff = .next m₂ e)
     (base : Vacant R u (f :: g :: rest)) : Vacant R m₂.store (g :: rest) := by
   obtain ⟨y, wrote, rfl, _⟩ := applyControl_ret_cons hss
@@ -369,7 +368,7 @@ theorem return_vacant (reach : R.Reached m) {g : Frame P} {rest : List (Frame P)
   · rintro ⟨p, w⟩ hw
     split at hw
     · obtain ⟨d, hd, eq⟩ := List.mem_map.mp (List.of_mem_zip hw).1
-      rw [Strand.reached_nil (st := { st with frames := f :: g :: rest, steps := st.steps + 1, windows := pendingWindows }) S.hred] at eq
+      rw [Strand.reached_nil (st := { st with frames := f :: g :: rest, steps := st.steps + 1 }) S.hred] at eq
       rw [← eq]
       exact head k hk d hd q hq out
     · cases hw
@@ -460,8 +459,7 @@ theorem host_vacant {name : String} {args : List Owned} {waits : Bool} {d : Plac
     (running : R.Running m s st f) (stack : st.frames = f :: callers)
     (res : R.result m st f = .ok u evs (.host name args waits d ws n))
     (S : Hold.RowStep R m st f callers u (.host name args waits d ws n) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.host name args waits d ws n) accs eff = .next m₂ e) : AllVacant R m₂ := by
   have live := running.2.1
   have wrote : HostPlaces.Written (d :: ws) u m₂.store := by
@@ -489,8 +487,7 @@ theorem control_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVac
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u evs ctl)
     (S : Hold.RowStep R m st f callers u ctl M1 fn j b node)
     (vals : HostCalls.supplied env M1 f.origin ctl)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers ctl
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers ctl
       accs eff = .next m₂ e) : AllVacant R m₂ := by
   by_cases calls : ∃ name args waits d ws n, ctl = .host name args waits d ws n
   · obtain ⟨name, args, waits, d, ws, n, rfl⟩ := calls
@@ -726,12 +723,13 @@ theorem step_vacant (reach : R.Reached m) (run : R.AgreedRun m) (old : AllVacant
             ⟨⟨reach.2.2.1, reach.2.2.1.busy_row hex, reach.2.2.1.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
           have res : R.result m st f = .ok store evs ctl := hex
           simp only [hfr, hex] at hss
-          obtain ⟨M1, accs, eff, pendingWindows, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
-              (eff : List Effect) (pendingWindows : List (ActId × List WindowExtent)), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
+          replace hss := reach.plain running hfr hss
+          obtain ⟨M1, accs, eff, hM1s, hM1c, hM1t, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
+              (eff : List Effect), M1.strands = m.strands ∧ (∀ o, M1.counts o = m.counts o) ∧
               M1.store = store ∧
-              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f
+              applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f
                 callers ctl accs eff = .next m₂ e :=
-            ⟨_, _, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
+            ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands],
               fun o => by rw [noteClaims_counts, StepWalk.counts_emit] <;> rfl,
               by simp only [Machine.noteClaims_store, Machine.emit_store], hss⟩
           obtain ⟨fn, j, b, node, rf⟩ := row_facts reach running res

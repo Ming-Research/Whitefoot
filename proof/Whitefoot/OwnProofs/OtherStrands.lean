@@ -11,6 +11,7 @@ public import Whitefoot.OwnProofs.Suspended
 public import Whitefoot.OwnProofs.TailArguments
 public import Whitefoot.OwnProofs.WaitingCreate
 public import Whitefoot.OwnProofs.WriteSource
+public import Whitefoot.OwnProofs.RecordlessRuns
 
 /-!
 # A step keeps what the other strands read (#1514)
@@ -497,13 +498,14 @@ theorem completed_events {os : List ObjId} {m : Machine P} {ps : List Pending} (
         refine ⟨first ++ (second ++ third), by rw [last, grown, begun]; simp [Array.append_assoc], fun e he => ?_⟩
         rcases List.mem_append.mp he with he | he
         · have kind := List.mem_singleton.mp (kinds e he)
-          refine ⟨fun q ts b eq => ?_, fun a eq => ?_, fun rs eq => ?_, fun x eq => ?_⟩
+          refine ⟨fun q ts b eq => ?_, fun a eq => ?_, fun rs eq => ?_, fun x eq => ?_, fun w eq => ?_⟩
           · rw [kind] at eq; cases eq
           · rw [kind] at eq; cases eq
           · rw [kind] at eq; cases eq
           · rw [kind] at eq
             cases eq
             exact states o List.mem_cons_self
+          · rw [kind] at eq; cases eq
         · exact (List.mem_append.mp he).elim (fun he => (apart e he).1) (others e)
 
 private theorem drops_store (acts : List ActId) (s : Store) (own : ∀ b ∈ acts, ∀ x, ¬ Z (.binding b x)) :
@@ -1303,6 +1305,7 @@ theorem step_quiet (hfrom : R.StepFrom m s st m') (pending : st.pending = []) (n
           ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm supplied⟩, live, found, pending, mode, callers, frames⟩
         have sid : st.id = s := ExitOthers.strand_id found
         simp only [frames, res] at step
+        replace step := reach.plain run frames step
         obtain ⟨un, kind⟩ := unread hfrom run frames res ne hother fun entry args dest n walk starts => by
           subst starts
           have started : R.order.home (f.origin ++ [((m.afterRow st.id store evs).counts f.origin).started]) =

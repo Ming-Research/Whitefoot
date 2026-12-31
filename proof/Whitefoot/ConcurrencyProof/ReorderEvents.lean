@@ -248,7 +248,7 @@ theorem listed (reach : Reaches c env (Machine.start c) m) (step : stepAt c env 
         rw [rowStamp_host] at control
         have start : Tally x.id m (m.afterRow x.id store evs)
             (((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared) := by
-          have made := rowTally hr store x.id evs ⟨none, [], none⟩
+          have made := rowTally hr store x.id evs (WindowStamp.mk none [] none)
           rw [WindowStamp.kinds_none] at made
           exact made
         have rec' : (m.afterRow x.id store evs).record = true := start.record.trans hr
@@ -325,27 +325,61 @@ theorem ordered_window (x : Effect) {e : Event} (h : e.kind.records = true) : or
 theorem ordered_scope (x : Effect) {e : Event} {rs : List Root} (h : e.kind = .scopeEnd rs) : ordered x e = false := by
   cases x <;> simp [ordered, Event.shared, Event.host, h]
 
-theorem clear_of_ordered {x : Effect} {e : Event} (h : ordered x e = true) : e.clear = e := by
+/-- The ordered effects of one kind among events, without the holders a
+window record defers a loss for. -/
+def orderedIn (x : Effect) (l : List Event) : List Event := (l.filter (ordered x)).map Event.clear
+
+theorem orderedIn_append (x : Effect) (l l' : List Event) :
+    orderedIn x (l ++ l') = orderedIn x l ++ orderedIn x l' := by
+  unfold orderedIn
+  rw [List.filter_append, List.map_append]
+
+theorem orderedIn_length (x : Effect) (l : List Event) : (orderedIn x l).length = l.countP (ordered x) := by
+  rw [orderedIn, List.length_map, List.countP_eq_length_filter]
+
+theorem orderedIn_origins (x : Effect) (l : List Event) :
+    (orderedIn x l).map (·.origin) = (l.filter (ordered x)).map (·.origin) := by
+  rw [orderedIn, List.map_map]
+  rfl
+
+theorem mem_orderedIn {x : Effect} {l : List Event} {e : Event} (h : e ∈ orderedIn x l) :
+    ∃ e' ∈ l, ordered x e' = true ∧ e'.clear = e := by
+  obtain ⟨e', mem, eq⟩ := List.mem_map.mp h
+  exact ⟨e', (List.mem_filter.mp mem).1, (List.mem_filter.mp mem).2, eq⟩
+
+theorem orderedIn_exact {x : Effect} (h : ∀ e, ordered x e = true → e.clear = e) (l : List Event) :
+    orderedIn x l = l.filter (ordered x) := by
+  refine (List.map_congr_left fun e mem => ?_).trans (List.map_id _)
+  exact h e (List.mem_filter.mp mem).2
+
+theorem clear_of_host {e : Event} (h : e.host = true) : e.clear = e := by
   obtain ⟨_, k, _, _⟩ := e
-  cases k <;> first | rfl | (cases x <;> cases h)
+  cases k <;> first | rfl | cases h
+
+theorem orderedIn_host (l : List Event) : orderedIn .host l = l.filter Event.host :=
+  orderedIn_exact (x := .host) (fun _ => clear_of_host) l
+
+theorem clear_of_handleEnd {e : Event} {o : ObjId} (h : e.kind = .handleEnd o) : e.clear = e := by
+  obtain ⟨_, k, _, _⟩ := e
+  cases h
+  rfl
 
 /-- Alike lists of events hold the same ordered effects. -/
 theorem _root_.Kernel.EventsAlike.ordered {l l' : List Event} (h : EventsAlike l l') (x : Effect) :
-    l.filter (StepCounts.ordered x) = l'.filter (StepCounts.ordered x) := by
+    orderedIn x l = orderedIn x l' := by
+  unfold orderedIn
   induction h using EventsAlike.induct with
   | empty => rfl
   | left some_ ih => rw [List.filter_cons_of_neg (by simp [ordered_window x some_]), ih]
   | right some_ ih => rw [List.filter_cons_of_neg (by simp [ordered_window x some_]), ih]
-  | @both e e' l l' _ _ shape _ ih =>
+  | @both e e' l l' _ _ _ shape _ ih =>
     rcases Event.alike_of_shape shape with same | ⟨rs, rs', k, k', _⟩
     · have count : StepCounts.ordered x e' = StepCounts.ordered x e := by
         rw [← ordered_clear x e, ← ordered_clear x e', same]
       cases he : StepCounts.ordered x e with
       | false => rw [List.filter_cons_of_neg (by simp [he]), List.filter_cons_of_neg (by simp [count, he]), ih]
       | true =>
-        have he' := count.trans he
-        have eq : e = e' := (clear_of_ordered he).symm.trans (same.symm.trans (clear_of_ordered he'))
-        rw [List.filter_cons_of_pos he, List.filter_cons_of_pos he', ih, eq]
+        rw [List.filter_cons_of_pos he, List.filter_cons_of_pos (count.trans he), List.map_cons, List.map_cons, ih, same]
     · rw [List.filter_cons_of_neg (by simp [ordered_scope x k]), List.filter_cons_of_neg (by simp [ordered_scope x k']),
         ih]
 

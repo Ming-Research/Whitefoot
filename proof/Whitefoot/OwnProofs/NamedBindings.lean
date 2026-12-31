@@ -36,7 +36,7 @@ theorem formation (start : NamedAs g ok entry source) (seen : NamedAs g ok s t)
   | _ => exact seen
 
 theorem record (ts : List Place) (b : Option RunBase) :
-    recordSel (ts.map (Place.renamed g)) (b.map fun x => ⟨x.toPlace.renamed g, x.keyed⟩) =
+    recordSel (ts.map (Place.renamed g)) (b.map fun x => ⟨x.toPlace.renamed g, x.start⟩) =
       (recordSel ts b).map (renamed g) := by
   cases b with
   | some => rfl

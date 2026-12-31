@@ -376,7 +376,9 @@ theorem external (step : stepAt c env.unterminated.unordered p g = some y)
     (events : EventsAlike (stepEvents p y) (stepEvents m w)) :
     history y.trace =
       history m.trace ++ ((stepEvents m p).filter Event.host ++ (stepEvents m w).filter Event.host) := by
-  have same : (stepEvents p y).filter Event.host = (stepEvents m w).filter Event.host := events.ordered .host
+  have same : (stepEvents p y).filter Event.host = (stepEvents m w).filter Event.host := by
+    have same := events.ordered .host
+    rwa [ReorderEvents.orderedIn_host, ReorderEvents.orderedIn_host] at same
   unfold history
   rw [StepSquare.traced A.reachP step, StepSquare.traced A.reach A.one, List.filter_append, List.filter_append,
     same, List.append_assoc]

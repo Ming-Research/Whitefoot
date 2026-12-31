@@ -185,7 +185,7 @@ theorem launch_after (running : Launch.Running c env m t f fs m.store [] (.overl
     rw [List.map_nil, Machine.emit_nil]
     rfl
   rw [stepBy, running_at running.live running.lookup running.active running.room
-    running.empty running.mode, row_control frames ran, unchanged] at step
+    running.empty running.mode, row_control frames (.inl rfl) ran, unchanged] at step
   simp only [applyControl, choice, Bool.false_eq_true, ↓reduceIte] at step
   let counted := m.setCounts f.origin { m.counts f.origin with sites := (m.counts f.origin).sites + 1 }
   let out := inOrderMembers counted f.origin (m.counts f.origin).sites 0 ms

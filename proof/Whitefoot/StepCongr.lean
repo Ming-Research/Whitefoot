@@ -333,14 +333,14 @@ theorem Plain.ofWrite {a : Access} {p : Place} {v : Held} (h : a.deferred = []) 
     rw [h]
     rfl
   intro k mem
-  obtain ⟨e, mem, rfl⟩ := List.mem_map.mp mem
-  unfold RowEvent.ofWrite at mem
-  split at mem
-  · rcases List.mem_cons.mp mem with rfl | mem
+  obtain ⟨e, here, rfl⟩ := List.mem_map.mp mem
+  unfold RowEvent.ofWrite at here
+  split at here
+  · rcases List.mem_cons.mp here with rfl | here
     · exact own
-    · rw [List.mem_singleton.mp mem]
+    · rw [List.mem_singleton.mp here]
       rfl
-  · rw [List.mem_singleton.mp mem]
+  · rw [List.mem_singleton.mp here]
     exact own
 
 theorem Plain.binds (act : ActId) (args : List (String × Held)) : Plain (bindEvents act args) := by
@@ -377,9 +377,9 @@ theorem Plain.point (h : Atomic) (o : ObjId) {reads : List Access} (none_ : ∀ 
   refine .append (fun k mem => ?_) fun k mem => ?_
   · obtain ⟨_, _, _, rfl⟩ := Atomic.effects_of mem
     rfl
-  · obtain ⟨a, mem, rfl⟩ := List.mem_map.mp mem
+  · obtain ⟨a, here, rfl⟩ := List.mem_map.mp mem
     show a.deferred.isEmpty = true
-    rw [none_ a mem]
+    rw [none_ a here]
     rfl
 
 /-! ## Two machines -/

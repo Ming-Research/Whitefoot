@@ -512,8 +512,7 @@ variable {st : Strand P} {f : Frame P} {callers : List (Frame P)} {u : Store} {M
 omit [Code C P] [DecidableEq Ty] in
 theorem goto_inv {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.goto n) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.goto n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := goto_strands hss
   rw [S.hM1s] at h2
@@ -549,8 +548,7 @@ theorem scopeExit_inv {es : List String} {rs : List (Place × (Owned → List Ob
     (run : R.Running m s st f)
     (res : R.result m st f = .ok u es' (.scopeExit es rs n))
     (S : RowStep R m st f callers u (.scopeExit es rs n) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.scopeExit es rs n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := scopeExit_out hss
   rw [S.hM1s] at h2
@@ -588,8 +586,7 @@ theorem scopeExit_inv {es : List String} {rs : List (Place × (Owned → List Ob
 omit [Code C P] [DecidableEq Ty] in
 theorem create_inv {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest : Place} {n : P}
     (hinv : HoldInv R m) (S : RowStep R m st f callers u (.create kind w v dest n) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.create kind w v dest n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := ctlCreate_strands hss
   rw [S.hM1s] at h2
@@ -617,8 +614,7 @@ theorem create_inv {kind : ObjKind} {w : Owned → List ObjId} {v : Owned} {dest
 omit [Code C P] [DecidableEq Ty] in
 theorem share_inv {o : ObjId} {dest : Place} {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.share o dest n) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.share o dest n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := ctlShare_strands hss
   rw [S.hM1s] at h2
@@ -647,8 +643,7 @@ theorem share_inv {o : ObjId} {dest : Place} {n : P} (hinv : HoldInv R m)
 close's handle is not. -/
 theorem close_inv {handle dest : Place} {n : P} {K : Machine P → Prop} (reach : R.ReachedWith K m)
     (hinv : HoldInv R m) (S : RowStep R m st f callers u (.close handle dest n) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.close handle dest n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   obtain ⟨m', pend, closed, _, h2⟩ := ctlClose_strands hss
   rw [S.hM1s] at h2
@@ -691,8 +686,7 @@ theorem close_inv {handle dest : Place} {n : P} {K : Machine P → Prop} (reach 
 omit [Code C P] [DecidableEq Ty] in
 theorem input_inv {dest : Place} {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.input dest n) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.input dest n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := ctlInput_strands hss
   rw [S.hM1s] at h2
@@ -725,8 +719,7 @@ theorem host_inv {name : String} {args : List Owned} {waits : Bool} {dest : Plac
     {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.host name args waits dest writes n) M1 fn j b node)
     (avoid : ∀ a x, Pr R m a x → ∀ q ∈ dest :: writes, q.path = [] → q.root ≠ .binding a x)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.host name args waits dest writes n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   obtain ⟨mode, h2, modes⟩ := ctlHost_strands hss
   rw [S.hM1s] at h2
@@ -764,8 +757,7 @@ omit [Code C P] [DecidableEq Ty] in
 /-- The end of the execution moves no strand and writes no place. -/
 theorem end_inv {name : String} {args : List Owned} {status : Held} {dest : Option Place} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.endExecution name args status dest) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.endExecution name args status dest) accs eff = .next m₂ e) : HoldInv R m₂ :=
   store_inv hinv ((ctlEnd_strands hss).trans S.hM1s) fun a x hp =>
     (S.roots a x hp).1.trans (RootKept.Same.of_eq ((StackOrder.end_store hss).trans S.hM1))
@@ -773,8 +765,7 @@ theorem end_inv {name : String} {args : List Owned} {status : Held} {dest : Opti
 omit [Code C P] [DecidableEq Ty] in
 theorem join_inv {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.join n) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.join n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   have h2 := join_strands hss
   rw [S.hM1s] at h2
@@ -794,8 +785,7 @@ theorem join_inv {n : P} (hinv : HoldInv R m)
 omit [Code C P] [DecidableEq Ty] in
 theorem joinOne_inv {dest : Place} {n : P} (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.joinOne dest n) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.joinOne dest n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   obtain ⟨i, y, hi, hy, hyr, h2⟩ := joinOne_strands hss
   rw [S.hM1s] at h2
@@ -814,8 +804,7 @@ theorem joinOne_inv {dest : Place} {n : P} (hinv : HoldInv R m)
 
 theorem atomicBegin_inv {o : ObjId} {hd : Atomic} {n : P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (hinv : HoldInv R m)
     (S : RowStep R m st f callers u (.atomicBegin o hd n) M1 fn j b node)
-    {pendingWindows : List (ActId × List WindowExtent)}
-    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1, windows := pendingWindows } f callers
+    (hss : applyControl env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
       (.atomicBegin o hd n) accs eff = .next m₂ e) : HoldInv R m₂ := by
   obtain ⟨_, h2⟩ := ctlAtomicBegin_strands hss
   rw [S.hM1s] at h2
