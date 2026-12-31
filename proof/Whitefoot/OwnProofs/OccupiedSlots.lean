@@ -1037,7 +1037,9 @@ private theorem entry_start {x : String} {a : AState Ty}
       | none => simp [rootSel, get] at hc
       | some held =>
         refine routes.entry x t (List.mem_of_find?_eq_some h) row held get sel ?_ heldFit
-        cases held <;> simpa [rootSel, get, Held.sel?] using hc
+        cases held with
+        | owned => simp [rootSel, get] at hc
+        | _ => simpa [rootSel, get, Held.sel?] using hc
 
 omit [DecidableEq Ty] in
 private theorem constant_start {x : String} {prog : OwnProgram Ty} {a : AState Ty}

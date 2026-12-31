@@ -12,9 +12,10 @@ the shape its place asks for, so it realizes its node and meets
 follows, whose object was created at another type than the handle's. What each
 argument, returned value and operation result is made from is therefore a
 premise of its own on the rows (`RowsKeepHandleTypes`), which each patched
-program breaks at the patched step; and that no literal is a handle is one on
-the program (`literalsWithoutHandles`), since a row that writes a literal
-handle writes what its node says.
+program breaks at the patched step. That no literal is a handle is one on the
+program (`literalsWithoutHandles`): a row that writes a literal handle writes
+what its node says, and the rows' premise finds it only where its type is one
+no handle to that object has when the row starts (`PrefixHandleOrigins`).
 -/
 
 namespace OwnCounter.HandleTypes
@@ -161,7 +162,9 @@ def throughAggregate (bad : Bool) : Lowered :=
 
 /-- An operation takes the first object's handle and gives a number, and the
 same node writes a literal handle to that object at the second handle type.
-The row hands on the same handles, so no premise on counts refuses it. -/
+The row hands on the same handles, so no premise on counts refuses it. The
+literal gives a type that no handle has when the row starts, which
+`PrefixHandleOrigins` refuses. -/
 def throughLiteral : Lowered :=
   { prog := [
       { locals := [("h", "Shared", .own), ("n", "u64", .own), ("k", "Shared<u8>", .own), ("w", "u8", .ref)]
@@ -288,8 +291,8 @@ private def atBegin (fn node : Nat) : List String :=
   ([false, true].map fun bad => (checkRun (throughOneResult bad)).of "RowsKeepHandleTypes")
   [[], ["function 0 node 2"]]
 
-#eval expectEq "a literal handle breaks the condition on the program and no premise on the rows"
-  (report throughLiteral) (true, some 0, atBegin 0 2, [], [], false)
+#eval expectEq "a literal handle at a new type breaks the condition on the program and the origins of the row's handles"
+  (report throughLiteral) (true, some 0, atBegin 0 2, [], ["function 0 node 1"], false)
 
 #eval expectEq "an aggregate's exchanged parts are found at its write"
   ((report (throughAggregate true)).2.2.1.head?) (some "function 0 node 2: what it writes")

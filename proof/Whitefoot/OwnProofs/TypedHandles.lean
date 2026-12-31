@@ -149,7 +149,7 @@ theorem mem_typed {ty : Ty} {v : Owned} {o : ObjId} {u : ObjKind × Ty} :
 /-- Below place `a`, a place of type `ty`, a handle of `o` stands at a handle
 type that names objects of kind and content type `u`. -/
 def HeldAt (tc : TypeCells Ty) (s : Store) (a : Place) (ty : Ty) (o : ObjId) (u : ObjKind × Ty) : Prop :=
-  ∃ l e, s.get? (a.below l) = some (.owned (.handle o)) ∧ walk tc s a ty l = some e ∧
+  ∃ l e, s.get? (a.below l) = some (.owned (.handle o)) ∧ RowKept.walk tc s a ty l = some e ∧
     tc.handle e = true ∧ tc.object e = some u
 
 /-- The handles below a place that holds a value are the value's. -/
@@ -223,7 +223,7 @@ theorem goodHeld_plain {H : List (ObjId × ObjKind × Ty)} {ty : Ty} {h : Held}
 
 /-- What a place of the root holds at its type, the root holds. -/
 theorem Good.read {H : List (ObjId × ObjKind × Ty)} {q : Place} {T ty : Ty} (good : Good tc H s q.root T)
-    (there : walk tc s ⟨q.root, []⟩ T q.path = some ty) {h : Held} (get : s.get? q = some h) :
+    (there : RowKept.walk tc s ⟨q.root, []⟩ T q.path = some ty) {h : Held} (get : s.get? q = some h) :
     GoodHeld tc H ty h := by
   intro o u mem
   cases h with
@@ -252,7 +252,7 @@ theorem setAt_handle {v : Owned} {l : Path} {w : Option Owned} {o : ObjId} (h : 
 or `w` holds it at the place's type. -/
 theorem Good.put {H : List (ObjId × ObjKind × Ty)} {q : Place} {T : Ty} {w : Option Held} (good : Good tc H s q.root T)
     (put : s.put q w = some t)
-    (new : ∀ h, w = some h → (∃ ty, walk tc s ⟨q.root, []⟩ T q.path = some ty ∧ GoodHeld tc H ty h) ∨
+    (new : ∀ h, w = some h → (∃ ty, RowKept.walk tc s ⟨q.root, []⟩ T q.path = some ty ∧ GoodHeld tc H ty h) ∨
       ∀ v, h = .owned v → ∀ l o, v.at? l ≠ some (.handle o)) : Good tc H t q.root T := by
   intro o u held
   obtain ⟨l, e, get, at_, handle, state⟩ := held
@@ -278,11 +278,11 @@ theorem Good.put {H : List (ObjId × ObjKind × Ty)} {q : Place} {T : Ty} {w : O
     obtain ⟨v, rfl, below⟩ := found
     rcases new _ rfl with ⟨ty, there, value⟩ | plain
     · have safe : Protected q q := protect fun _ => Nat.le_refl _
-      have there' : walk tc t ⟨q.root, []⟩ T q.path = some ty := by
+      have there' : RowKept.walk tc t ⟨q.root, []⟩ T q.path = some ty := by
         rw [← edit.walk safe tc q.path ⟨q.root, []⟩ T (by cases q; rfl)]
         exact there
       rw [walk_suffix k q.path there'] at at_
-      have at_ : walk tc t q ty k = some e := at_
+      have at_ : RowKept.walk tc t q ty k = some e := at_
       rw [walk_owned here] at at_
       exact value o u (mem_typed.mpr ⟨k, e, below, at_, handle, state⟩)
     · exact (plain v rfl k o below).elim
@@ -306,7 +306,7 @@ theorem Good.apart {H : List (ObjId × ObjKind × Ty)} {q : Place} {r : Root} {T
 /-- The root an address with a type is under, and the walk to it. -/
 theorem address_walk [DecidableEq Ty] {rt : Root → Option Ty} {q : Place} {ty : Ty}
     (typed : RowEdit.addressTy tc s rt q = some ty) (there : s.placeExists q = true) :
-    ∃ T, rt q.root = some T ∧ walk tc s ⟨q.root, []⟩ T q.path = some ty := by
+    ∃ T, rt q.root = some T ∧ RowKept.walk tc s ⟨q.root, []⟩ T q.path = some ty := by
   unfold RowEdit.addressTy at typed
   obtain ⟨T, root, route⟩ := Option.bind_eq_some_iff.mp typed
   exact ⟨T, root, RowLastBinding.route_walk q.path.length q.path (Nat.le_refl _) ⟨q.root, []⟩ T ty route
@@ -328,7 +328,7 @@ theorem frozenType_object {t u : Ty} (h : tc.frozenType t = some u) :
 place holds a value. -/
 theorem address_held [DecidableEq Ty] {rt : Root → Option Ty} {q : Place} {ty : Ty} {v : Owned}
     (typed : RowEdit.addressTy tc s rt q = some ty) (get : s.get? q = some (.owned v)) :
-    ∃ T, rt q.root = some T ∧ walk tc s ⟨q.root, []⟩ T q.path = some ty := by
+    ∃ T, rt q.root = some T ∧ RowKept.walk tc s ⟨q.root, []⟩ T q.path = some ty := by
   unfold RowEdit.addressTy at typed
   obtain ⟨T, root, route⟩ := Option.bind_eq_some_iff.mp typed
   refine ⟨T, root, RowLastBinding.route_walk q.path.length q.path (Nat.le_refl _) ⟨q.root, []⟩ T ty route

@@ -175,11 +175,14 @@ private def stateReport (L : Lowered) : Bool × List Finding :=
 
 -- The ring declaration moves a `Shared` handle into a binding of another
 -- handle type, which the event typing refuses at that initialization alone
--- (`srcTyped`); the run's own checks refuse the begin and the state after it.
+-- (`srcTyped`); the run's own checks refuse that row, whose handle has a type
+-- no handle to its object had on entry (`PrefixHandleOrigins`), the begin and
+-- the state after it.
 #eval expectEq "state at begin and after a take" ([(stateBegin false, 2), (stateBegin true, 2),
     (stateTake, 6)].map fun (L, j) => (stateShape L j (j == 6), stateReport L))
   [(some (true, true, true), true, []),
-   (some (false, true, false), false, [("realizes", "function 0 node 2: creation type"),
+   (some (false, true, false), false, [("RowsKeepHandleTypes", "function 0 node 1"),
+     ("realizes", "function 0 node 2: creation type"),
      ("realizes", "function 0 node 2: guard state"), ("realizes", "function 0 node 3: open state"),
      ("FrameAgrees", "function 0 node 3")]),
    (some (false, true, true), true, [])]

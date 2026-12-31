@@ -540,7 +540,7 @@ theorem filled_constant (d : RowInput C P Ty) {q : Place} {c : String} (root : q
       simp [Place.below] at path
 
 /-- A slot of a frozen value has no declared type to be a slot of. -/
-theorem filled_frozen (d : RowContext C P Ty) {s : Store} {q : Place} (frozen : q.root.isFrozen = true) :
+theorem filled_frozen (d : RowInput C P Ty) {s : Store} {q : Place} (frozen : q.root.isFrozen = true) :
     slotFilled d.R.tc s (d.R.rootTy d.st.frames s) q = true := by
   rcases slot_cases (tc := d.R.tc) q with filled | ⟨p, j, rfl⟩
   · exact filled _ _
