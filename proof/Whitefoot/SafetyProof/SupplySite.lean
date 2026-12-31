@@ -122,8 +122,10 @@ theorem bindsArguments {C : Type} [Code C SourcePt] {c : C} {env : Env} {m n : M
     simp [Store.rootExists, (PlaceFrame.rowFrame ran).1, no]
   obtain ⟨m₂, e, raw, done⟩ := ReplaySteps.rowNextOf edge.step look owes mode frames ran
   have mem₂ : y ∈ m₂.strands := by rw [done] at mem; exact mem
-  have stores : n.store = m₂.store := congrArg Machine.store done
-  have traces : n.trace = m₂.trace := congrArg Machine.trace done
+  have stores : n.store = m₂.store :=
+    (congrArg Machine.store done).trans rfl
+  have traces : n.trace = m₂.trace :=
+    (congrArg Machine.trace done).trans rfl
   have record₂ : (ReplaySteps.rowMachine m x.id out events).record = true := afterRow_record record _ _ _
   rcases enters with ⟨dests, resume, rfl⟩ | ⟨dest, next, walk, rfl⟩
   · have hs := Strands.call_strands raw
