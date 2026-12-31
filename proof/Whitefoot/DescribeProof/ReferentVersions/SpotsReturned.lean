@@ -122,7 +122,8 @@ type after the call, and covers no other place of the set. -/
 theorem spots_returned (laws : StateLaws σ) (ret : CallReturned σ st info v a b params result)
     {A : Place → σ.Ty → Prop} (aligned : Aligned σ a.store A) (held : SpotsHeld σ a.store A)
     (each : ∀ x ∈ callPlaces σ st info v a.store, (∀ z tz, A z tz → x.2.overlaps z = false) ∨
-      ∃ y tp u tu, y.covers x.2 = true ∧ A u tu ∧ LedFrom σ a.store u tu y tp ∧
+      ∃ (y : Place) (tp : σ.Ty) (u : Place) (tu : σ.Ty), y.covers x.2 = true ∧ A u tu ∧
+        LedFrom σ a.store u tu y tp ∧
         (∀ z tz, A z tz → x.2.covers z = true → z = u) ∧ (ownedAt a.store y).isSome = true ∧
         ∃ w, ownedAt b.store y = some w ∧ σ.typed w tp = true) :
     Aligned σ b.store A ∧ SpotsHeld σ b.store A := by
@@ -164,7 +165,8 @@ theorem spots_returned (laws : StateLaws σ) (ret : CallReturned σ st info v a 
       cases same
     | some d => exact ⟨d, rfl⟩
   refine ⟨d, right, ?_⟩
-  by_cases above : ∃ y tp u tu, y.covers z = true ∧ A u tu ∧ LedFrom σ a.store u tu y tp ∧
+  by_cases above : ∃ (y : Place) (tp : σ.Ty) (u : Place) (tu : σ.Ty),
+      y.covers z = true ∧ A u tu ∧ LedFrom σ a.store u tu y tp ∧
       ∃ w, ownedAt b.store y = some w ∧ σ.typed w tp = true
   · obtain ⟨y, tp, u, tu, over, hu, led, w, now, fits⟩ := above
     obtain ⟨q, eq, way⟩ := ledFrom_split laws led

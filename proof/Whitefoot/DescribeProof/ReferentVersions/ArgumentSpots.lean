@@ -64,7 +64,7 @@ argument gives it. -/
 theorem held_named {src : RangeSource} {base : Option Place} {parent : Option Held} {arg : Held} {refTy : Option σ.Ty}
     {rty ty : σ.Ty} {w : Owned} (within : src.within σ base parent (some arg) refTy (some ty) (some w) = true)
     (some_ : src.locs.isEmpty = false) (refers : refTy.bind σ.referent = some rty) {y : Place} (hy : y ∈ heldPlaces arg) :
-    ∃ tp l q, (y, tp) ∈ arg.typedPlaces rty ∧ src.versionPath base parent y = some q ∧
+    ∃ (tp : σ.Ty) (l : HeaderLoc) (q : Path), (y, tp) ∈ arg.typedPlaces rty ∧ src.versionPath base parent y = some q ∧
       l.names σ src.projection.isSome w ty tp q = true := by
   unfold RangeSource.within at within
   rw [some_, Bool.false_or, Option.any_some] at within

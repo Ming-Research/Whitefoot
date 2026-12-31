@@ -52,7 +52,8 @@ theorem return_spots (h : DescribePremises w permits src env start received) (co
       ∃ u tu, A u tu ∧ LedFrom (R.setting src) a1.store u tu y tp ∧ ∀ z tz, A z tz → x.covers z = true → z = u) :
     ∀ x ∈ callPlaces (R.setting src) (st.applyAll before) info v a1.store,
       (∀ z tz, A z tz → x.2.overlaps z = false) ∨
-      ∃ y tp u tu, y.covers x.2 = true ∧ A u tu ∧ LedFrom (R.setting src) a1.store u tu y tp ∧
+      ∃ (y : Place) (tp : (R.setting src).Ty) (u : Place) (tu : (R.setting src).Ty), y.covers x.2 = true ∧ A u tu ∧
+        LedFrom (R.setting src) a1.store u tu y tp ∧
         (∀ z tz, A z tz → x.2.covers z = true → z = u) ∧ (ownedAt a1.store y).isSome = true ∧
         ∃ w, ownedAt a2.store y = some w ∧ (R.setting src).typed w tp = true := by
   have know := runsKnown covered acceptedCodeFormed h.static
