@@ -26,7 +26,7 @@ variable {σ : StateSetting} {types : String → σ.Ty → Prop} {proj : String 
 /-- The base `b` is the one a run of storage at the place `path` below `root` starts at. -/
 def StartsBelow (types : String → σ.Ty → Prop) (proj : String → Option String) (st : State σ) (v : SValuation)
     (root : String) (path : SPath) (b : RunBase) : Prop :=
-  ∃ t ty, t.root = root ∧ t.path = path ∧ t.projection = proj root ∧ types root ty ∧
+  ∃ (t : RefTarget) (ty : σ.Ty), t.root = root ∧ t.path = path ∧ t.projection = proj root ∧ types root ty ∧
     t.startsAt σ (contentIndex (evalAll σ v st)) (v.place t.root) (t.projection.bind (contentIn (evalAll σ v st)))
       (some ty) b = true
 
@@ -68,7 +68,7 @@ theorem KnownReferents.ExactRun.starts (well : st.WellFormed = true)
               cases eq
             · cases fits
           · exact .inl ⟨whole, x, es, ks, from_, content⟩
-          · refine .inr ⟨t, base, target.root, target.path, same, is, ?_⟩
+          · refine .inr ⟨t, base, target.atRoot, target.steps, same, is, ?_⟩
             rw [← ofType]
             cases kind : t.capture with
             | interval mode lo hi parent =>

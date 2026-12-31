@@ -38,8 +38,8 @@ storage there, in a version of the root's type. `types` relates each root to its
 and `proj` gives the reference whose elements a root's paths start from. -/
 structure RunTarget (types : String → σ.Ty → Prop) (proj : String → Option String) (st : State σ) (root : String)
     (path : SPath) (x : String) (t : RefTarget) : Prop where
-  root : t.root = root
-  path : t.path = path
+  atRoot : t.root = root
+  steps : t.path = path
   kind : (∃ mode lo hi y, t.capture = .interval mode lo hi (some y)) ∨
     ((∃ mode, t.capture = .formal mode) ∧ path = [] ∧ proj root = some x) ∨
     (OfStorage t.capture ∧ t.projection = proj root ∧ ∃ ty, st.tyOf t.ver = some ty ∧ types root ty)
@@ -58,7 +58,7 @@ variable {types : String → σ.Ty → Prop} {proj : String → Option String} {
 
 theorem RunTarget.kept (k : NodesKept st T) {t : RefTarget} (h : RunTarget types proj st root path x t) :
     RunTarget types proj T root path x t := by
-  refine ⟨h.root, h.path, ?_⟩
+  refine ⟨h.atRoot, h.steps, ?_⟩
   rcases h.kind with divided | formal | ⟨of_, same, ty, typed, is⟩
   · exact .inl divided
   · exact .inr (.inl formal)
@@ -150,8 +150,8 @@ theorem formRange_exact (laws : StateLaws σ) (wf : WF st) {name len : String} {
             rw [canon]
         have one := List.all_eq_true.1 all t (by rw [targets]; exact inside)
         simp only [Bool.and_eq_true, beq_iff_eq] at one
-        have eqRoot : root' = root := at_.root.symm.trans one.1.1.1.1
-        have eqPath : path' = path.canonical st.canon := at_.path.symm.trans one.1.1.1.2
+        have eqRoot : root' = root := at_.atRoot.symm.trans one.1.1.1.1
+        have eqPath : path' = path.canonical st.canon := at_.steps.symm.trans one.1.1.1.2
         have kept := exact_.kept nodes
         rw [eqRoot, eqPath] at kept
         exact kept
