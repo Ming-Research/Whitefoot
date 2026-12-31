@@ -246,6 +246,7 @@ _repository-checks:
 
 _repository-cache:
 	@bash .github/test-measure-build-cache.sh
+	@bash .github/test-candidate-rust.sh
 
 _repository-locks:
 	@if [ "$$(uname -s)" = Linux ]; then $(PY) .github/test-measure-lock.py; fi

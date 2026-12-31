@@ -73,7 +73,12 @@ rustc() {
         fi
         dir=$(dirname "$dir")
     done
-    echo "stand-in rustc revision ${STAND_IN_RUSTC_VERSION:-1}"
+    # A declaration of `root-pin` selects a toolchain with a version of its own.
+    if grep -qs root-pin "$dir/rust-toolchain.toml"; then
+        echo "stand-in rustc revision ${STAND_IN_PINNED_VERSION:-1}"
+    else
+        echo "stand-in rustc revision ${STAND_IN_RUSTC_VERSION:-1}"
+    fi
 }
 export -f stand_in_clang rustc
 export MEASURE_CLANG=stand_in_clang
@@ -223,6 +228,23 @@ ok
 )
 ok
 
+# A commit that declares Rust only at its root: the key moves with the version
+# that declaration selects, and the build uses it.
+git -C "$repo" rm -q compiler/rust-toolchain.toml
+printf '[toolchain]\nchannel = "root-pin"\n' > "$repo/rust-toolchain.toml"
+git -C "$repo" add rust-toolchain.toml
+git -C "$repo" commit -q -m root-pin
+rooted=$(git -C "$repo" rev-parse HEAD)
+rooted_key=$(measure_tree_key "$rooted")
+[ "$(export STAND_IN_PINNED_VERSION=2; measure_tree_key "$rooted")" != "$rooted_key" ] || die "the key ignores the root declaration"
+(
+    export MEASURE_CACHE_ROOT=$work/root-pin-cache
+    export MEASURE_BUILD_COMMAND="$recording_build"
+    tree=$(measure_tree "$rooted" 2> /dev/null)
+    grep -Fxq 'channel = "root-pin"' "$tree/compiler/target/gate/rust-version" || die "the build did not use the root declaration"
+)
+ok
+
 echo "measure build cache: $passed checks passed"
 
 # Each mutant must fail this file's checks. A named diagnostic pins the failure
@@ -253,13 +275,15 @@ if [ -z "${TEST_HELPER:-}" ]; then
     # The key without the Rust toolchain.
     mutant rustc-out-of-key 's|^    rustc -vV$|    true|' "the key ignores the Rust toolchain"
     mutant caller-rust 's|^    cd "\$probe/compiler" .*|    :|' "the cache key selects Rust from the caller's tree"
+    # The key without the root's Rust declaration.
+    mutant root-pin-out-of-key 's|^    for path in rust-toolchain rust-toolchain.toml |    for path in |' "the key ignores the root declaration"
     # No trim.
     mutant no-trim 's|^    measure_cache_trim "\$root".*$|    true|'
     # An entry found is not refreshed.
     mutant no-refresh 's|^        touch "\$entry/done"$|        true|'
     # The build's length is not reported on the log.
     mutant no-built-line 's|^    echo "measure-build-cache: built .*$|    true|'
-    echo "measure build cache: 9 mutants were detected"
+    echo "measure build cache: 10 mutants were detected"
 fi
 
 # Run the workflow's prepare step with an incomplete entry and a real check
