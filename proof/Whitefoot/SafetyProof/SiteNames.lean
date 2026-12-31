@@ -81,36 +81,40 @@ theorem transfer_free {derives : SiteState src → Obligation → Bool} {lookup 
     (old : ∀ d ∈ into.deps, ∀ s, lookup d = some s → Free s) {st : SiteState src}
     (made : siteTransfer derives lookup into = some st) : Free st := by
   unfold siteTransfer at made
-  obtain ⟨t, made, rfl⟩ := Option.map_eq_some_iff.1 made
+  obtain ⟨t, ruled, same⟩ := Option.map_eq_some_iff.1 made
+  clear made
+  subst same
+  unfold siteTransferRule at ruled
+  dsimp only at ruled
   refine free_from (NamesFrom.readMeasures t) ?_
   cases into with
   | entry sig =>
-    cases made
+    cases ruled
     exact free_from (NamesFrom.entry sig) empty_free
   | step p as =>
-    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 made
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 ruled
     exact free_from (siteActs_named acts s) (old p List.mem_cons_self s at_)
   | header p as h =>
-    obtain ⟨u, made, rfl⟩ := Option.map_eq_some_iff.1 made
-    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 made
+    obtain ⟨u, arrived, rfl⟩ := Option.map_eq_some_iff.1 ruled
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 arrived
     exact free_from ((siteActs_named acts s).trans (NamesFrom.header derives _ makes))
       (old p List.mem_cons_self s at_)
   | invariant p as inv site =>
-    obtain ⟨u, made, rfl⟩ := Option.map_eq_some_iff.1 made
-    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 made
+    obtain ⟨u, arrived, rfl⟩ := Option.map_eq_some_iff.1 ruled
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 arrived
     exact free_from ((siteActs_named acts s).trans (NamesFrom.localInvariant derives _ inv site))
       (old p List.mem_cons_self s at_)
   | continuation p before info after =>
-    obtain ⟨u, made, rfl⟩ := Option.map_eq_some_iff.1 made
-    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 made
+    obtain ⟨u, arrived, rfl⟩ := Option.map_eq_some_iff.1 ruled
+    obtain ⟨s, at_, rfl⟩ := Option.map_eq_some_iff.1 arrived
     have first : Batch before := fun act mem => acts act (List.mem_append_left _ mem)
     have last : Batch after := fun act mem => acts act (List.mem_append_right _ mem)
     exact free_from (((siteActs_named first s).trans (NamesFrom.callContinuation _ makes)).trans
       (siteActs_named last _)) (old p List.mem_cons_self s at_)
   | join j fork inputs =>
-    obtain ⟨s, at_, made⟩ := Option.bind_eq_some_iff.1 made
-    obtain ⟨states, arms, made⟩ := Option.bind_eq_some_iff.1 made
-    cases made
+    obtain ⟨s, at_, ruled⟩ := Option.bind_eq_some_iff.1 ruled
+    obtain ⟨states, arms, ruled⟩ := Option.bind_eq_some_iff.1 ruled
+    cases ruled
     have each : ∀ u ∈ states, Free u := by
       refine gives_mapM inputs (fun x mem => ?_) states arms
       intro u made
@@ -130,7 +134,7 @@ theorem NamedCode.into {c : SrcCode (siteStateSetting src)} (h : NamedCode c) (q
   change TransferActs Shaped (((c.table.find? (·.1 == q)).map (·.2)).getD (.step q [])) ∧
     TransferNamed (((c.table.find? (·.1 == q)).map (·.2)).getD (.step q []))
   cases found : c.table.find? (·.1 == q) with
-  | none => exact ⟨fun _ mem => by cases mem, trivial⟩
+  | none => exact ⟨fun _ mem => (by cases mem), trivial⟩
   | some x =>
     obtain ⟨p, into⟩ := x
     have mem := List.mem_of_find?_eq_some found

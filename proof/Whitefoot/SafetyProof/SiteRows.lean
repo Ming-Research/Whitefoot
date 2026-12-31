@@ -207,7 +207,8 @@ theorem NamedCode.withholding {c : SrcCode σ} (h : NamedCode c) (w : Withheld) 
     · cases i with
       | continuation q before info after =>
         change Unlike (if _ then info.withoutPosts else info).result
-        split <;> exact old
+        repeat' split
+        all_goals exact old
       | _ => exact old
     · intro n hn x hx
       obtain ⟨n0, hn0, rfl⟩ := List.mem_map.1 hn
