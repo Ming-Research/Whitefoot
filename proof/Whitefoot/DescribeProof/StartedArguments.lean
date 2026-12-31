@@ -39,20 +39,20 @@ theorem start_passes (h : RunsAt w permits src env start received made)
     ∃ st inputs a1 values, PassedTo R src made earlier s g strand store events
       (.start entry args dest resume walk) entry args st acts info inputs a1 values := by
   have caller := Others.ready_plain h row.ready
-  obtain ⟨inputs, st, traced, state⟩ := ready_state h.static covered described row.ready stands
+  obtain ⟨inputs, st, walked, state⟩ := ready_state h.static covered described row.ready stands
   obtain ⟨fn, hf, named, s0, atStmt, e, fired, placed⟩ :=
     EntryCalls.row_fired h.accepts h.reads caller state
       (source_begins (ph := 0) caller (by exact fun no => no) row.ran)
   have owed : (SPt.of g.point, acts, info) ∈ (R.symbolic src).owedCalls := List.mem_append.2 (.inr listed)
   obtain ⟨names, given, _⟩ := EntryCalls.owed_enters h.reads caller hf named atStmt fired (.inl placed) owed
   obtain ⟨a1, values, taken⟩ := (calls.starts described s g strand row.ready row.found acts info st inputs
-    listed state traced store events entry args dest resume walk row.ran).2
+    listed state walked store events entry args dest resume walk row.ran).2
   have transfer := owed_transfer h.reads owed state
   rw [← List.append_nil acts] at transfer
   obtain ⟨well, folds, covers⟩ := transfer_covers covered R src h.accepts h.reads h.laws h.sound transfer state
-    (traced_run traced) taken.1
+    (traced_run walked.traced) taken.1
   exact ⟨st, inputs, a1, values, row.ready, row.found, row.ran, .inr ⟨_, _, _, rfl⟩, names,
-    state, traced, owed, given, taken, well, folds, covers⟩
+    state, walked.traced, owed, given, taken, well, folds, covers⟩
 
 /-- Prefixing an ordinary binding for a saved reference never adds
 the trailing dereference marker. -/
