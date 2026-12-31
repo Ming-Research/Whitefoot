@@ -131,6 +131,39 @@ def Realization.ArgumentStorage [DecidableEq T] [Code C P] (r : Realization T P)
   act = (startFrame (P := P) c).act ∧ ∃ (paths : List CodePath) (a : CodePath), .ref paths ∈ e.site.args ∧ a ∈ paths ∧
     e.state.StepsThrough e.val (Machine.start c : Machine P).store (ms p).store e.act (fun _ => none) a w
 
+/-- Path `a`, read with the values, the references and the store `before` that
+its frame of activation `act` had, still stands in the store `next`, and
+selects there what it selected in the store `now` or what that begins, where
+what it selected there is in a frozen object's value. -/
+def OverlapAt.KeepsFrozen [DecidableEq T] (o : OverlapAt T) (val : Valuation) (before now next : Store) (act : ActId)
+    (targets : Nat × String → Option Sel) (a : CodePath) : Prop :=
+  ∀ l u, o.resolve a = some l → l.heldAt o.tc val (before.recall now act) act targets = true →
+    l.targetHeld o.tc val (before.recall now act) act targets = true →
+    l.select o.tc val (before.recall now act) act targets = some u → u.inFrozen = true →
+    l.heldAt o.tc val (before.recall next act) act targets = true ∧
+      l.targetHeld o.tc val (before.recall next act) act targets = true ∧
+      ∃ u', l.select o.tc val (before.recall next act) act targets = some u' ∧ u.IsPrefix u'
+
+/-- The step after turn `p` keeps what each argument in use selects in a frozen
+object's value (`OverlapAt.KeepsFrozen`), for the paths of a call and for those
+of the call that starts the execution. What such a path selects lies in no
+storage it steps through before the handle it crosses, so
+`StorageChangesNamedAt` cannot be refuted from what the callee's row says of the
+referent alone. #2121 proves this from the caller's comparison with the
+prefixes the path resolves through, and removes it as a premise. -/
+def FrozenArgumentsKeptAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
+    (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop :=
+  (∀ act, InUse c env ms (p + 1) act → ∀ (j : Nat) (s : StrandId) (st : Strand P) (g : Frame P) (gn : String) (k : Nat)
+    (gf : Fn T K) (gb : BodyView T) (site : CallSite) (paths : List CodePath) (a : CodePath),
+    j < p → BeginsAt c env (ms j) s st g (ms (j + 1)) act → AtNode prog r g.point gn k gf gb →
+    (gb.node k).callSite? = some site → .ref paths ∈ site.args → a ∈ paths →
+    (r.states gn k).KeepsFrozen (r.val (ms j) g) (ms j).store (ms p).store (ms (p + 1)).store g.act
+      (r.targets (ms j) g) a) ∧
+  (InUse c env ms (p + 1) (startFrame (P := P) c).act → ∀ (paths : List CodePath) (a : CodePath),
+    .ref paths ∈ e.site.args → a ∈ paths →
+    e.state.KeepsFrozen e.val (Machine.start c : Machine P).store (ms p).store (ms (p + 1)).store e.act
+      (fun _ => none) a)
+
 /-- Owed by the reading of a program (#2170), the operations' rows (#2094) and
 part L4's paths that stand: where the step after turn `p` does not keep a
 storage that an argument's path steps through (`Realization.ArgumentStorage`)
@@ -153,10 +186,12 @@ immutable root admits reads only [EXEC-2], and one of these holds.
 - The frame returns, and a write shown at the node where the activation below
   it made a call names it: an update's target is one [OP-12].
 
-A release ends only what no argument in use names [STOR-3, FN-10]. -/
+A release ends only what no argument in use names [STOR-3, FN-10]. The last
+part, `FrozenArgumentsKeptAt`, is what #2121 still owes of arguments in frozen
+values. -/
 def StorageChangesNamedAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog : Prog T K) (r : Realization T P)
     (e : EntryCall T) (ms : Nat → Machine P) (p : Nat) : Prop :=
-  ∀ (act : ActId) (w : Place), InUse c env ms (p + 1) act → r.ArgumentStorage c env prog e ms p act w →
+  (∀ (act : ActId) (w : Place), InUse c env ms (p + 1) act → r.ArgumentStorage c env prog e ms p act w →
     (∀ fn i, Store.KeepsStorage (r.states fn i).tc (ms p).store (ms (p + 1)).store w) ∨
     ∃ (src : StepSource) (s : StrandId) (st : Strand P) (fr : Frame P) (rest : List (Frame P)),
       stepAt c env (ms p) src = some (ms (p + 1)) ∧ (src = .strand s ∨ src = .host s) ∧
@@ -171,7 +206,8 @@ def StorageChangesNamedAt [DecidableEq T] [Code C P] (c : C) (env : Env) (prog :
           ((next = fr.act ∧ ∃ fn, r.supplied fr.point = some fn) ∨
             ∃ below rest', rest = below :: rest' ∧ below.act = g.act ∧
               ∃ st', (ms (p + 1)).strand? s = some st' ∧ st'.frames = rest) ∧
-          r.WriteNames prog (ms j) g (ms p).store w)
+          r.WriteNames prog (ms j) g (ms p).store w)) ∧
+  FrozenArgumentsKeptAt c env prog r e ms p
 
 /-- Whether an activation has a frame at a machine. -/
 def Machine.hasFrame (m : Machine P) (act : ActId) : Prop := ∃ y ∈ m.strands, ∃ h ∈ y.frames, h.act = act

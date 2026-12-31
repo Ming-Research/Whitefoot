@@ -377,5 +377,34 @@ theorem location_keeps {l : Loc T} {targets : Nat × String → Option Sel} {x :
       · simp only [Loc.select, e]
         exact fold_steps walk
 
+/-- A location that selects outside every frozen value reached none through its
+target, so its storages alone keep it. -/
+theorem location_keeps_ordinary {l : Loc T} {targets : Nat × String → Option Sel} {x : Sel}
+    (hwf : rangesWellFormed s = true) (plain : PlainSteps l.allSteps)
+    (root : rootSel u act l.known.root = rootSel s act l.known.root)
+    (kept : ∀ (l' : Loc T) (step : StepR T) (ts : List (StepR T)) (w : Place),
+      ((l'.extend [step]).extend ts = l ∨ (l'.extend [step]).extend ts = .path l.known) → step.readsStorage = true →
+      l'.select tc val s act targets = some (.one w) → Store.KeepsStorage tc s u w)
+    (held : l.heldAt tc val s act targets = true) (target : l.targetHeld tc val s act targets = true)
+    (hx : l.select tc val s act targets = some x) (nf : x.inFrozen = false) :
+    l.heldAt tc val u act targets = true ∧ l.targetHeld tc val u act targets = true ∧
+      ∃ x', l.select tc val u act targets = some x' ∧ x.IsPrefix x' := by
+  refine location_keeps plain root kept held target hx ?_
+  intro a t suffix crossed sel y eq ht _ q mem _ entered
+  obtain ⟨_, _, _, o, frozen, _⟩ := entered
+  rw [eq] at held target hx
+  obtain ⟨sel', F⟩ := ViewsProof.fromTarget held target hx
+  obtain rfl := Option.some.inj (ht.symm.trans F.target)
+  have sibs := (ViewsProof.formed_sibs F.formed).1
+  have inside : sel.inFrozen = true := by
+    rcases mem with mem | ⟨b, hb, at_⟩
+    · exact (ov_place_frozen sibs mem).symm.trans (congrArg Root.isFrozen frozen)
+    · cases sel with
+      | one => cases hb
+      | elems c es =>
+        cases hb
+        exact (congrArg (fun p : Place => p.root.isFrozen) at_).symm.trans (congrArg Root.isFrozen frozen)
+  exact absurd (ov_fold_frozen hwf sibs F.noDeref F.walk (.inl inside)) (by simp [nf])
+
 end CallProof
 end Kernel

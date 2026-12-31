@@ -963,11 +963,41 @@ theorem storage_at {twice : Bool} {q : Nat} {act : ActId} {w : Place}
   cases sel
   rfl
 
+/-- A step from a storage outside every frozen value that crosses no handle
+selects nothing in one. -/
+theorem step_outside {tc : TypeCells FTy} {val : Valuation} {st : Store} {w : Place} {a : StepR FTy} {u : Sel}
+    (ordinary : w.root.isFrozen = false) (nd : a ≠ .deref) (nc : a ≠ .content)
+    (sel : ovStep tc val st (some (.one w)) a = some u) : u.inFrozen = false :=
+  (ov_step_side (sel := .one w) trivial nd nc sel).trans ordinary
+
 theorem changes (twice : Bool) :
     ∀ q, q < 5 → StorageChangesNamedAt (code twice) {} prog real entryCall (ms twice) q := by
-  intro q lt act w _ storage
-  obtain rfl := storage_at storage
-  exact .inl fun _ _ => keeps_of (window_kept twice q lt)
+  intro q lt
+  refine ⟨fun act w _ storage => ?_, fun act _ j s st g gn k gf gb site paths a _ begins at₀ node arg mem l u res _
+    _ sel frozen => ?_, fun _ paths a arg => ?_⟩
+  · obtain rfl := storage_at storage
+    exact .inl fun _ _ => keeps_of (window_kept twice q lt)
+  · -- Both paths passed start at `a`, and at most one step selects an element.
+    obtain ⟨_, _, _, rfl⟩ := begins_at begins
+    obtain ⟨rfl, rfl, rfl⟩ := call_at at₀ node
+    have outside : u.inFrozen = false := by
+      rcases List.mem_cons.mp arg with e | arg
+      · cases e
+        obtain rfl := List.mem_singleton.mp mem
+        obtain rfl := (exact_some (p := loc "a" [.index "i"]) res).2
+        exact step_outside (w := .binding (head (ms twice 1)).act "a") (a := placed (.index "i")) rfl
+          (fun e => by cases e) (fun e => by cases e) sel
+      · rcases List.mem_cons.mp arg with e | arg
+        · cases e
+          obtain rfl := List.mem_singleton.mp mem
+          obtain rfl := (exact_some (p := loc "a") res).2
+          have sel : some (Sel.one (Place.binding (head (ms twice 1)).act "a")) = some u := sel
+          cases sel
+          rfl
+        · cases arg
+    rw [outside] at frozen
+    cases frozen
+  · cases (show CallArg.ref paths ∈ ([] : List CallArg) from arg)
 
 /-! ### The positions, the answers and the references -/
 

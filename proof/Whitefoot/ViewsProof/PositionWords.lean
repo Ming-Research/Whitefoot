@@ -229,6 +229,56 @@ theorem wordOf {l wl : Loc T} {x sel : Sel} {w : Place} (h : l.heldAt tc val st 
       rw [← List.foldl_append, List.take_append_drop, whole]
       exact (encloses_self (st := st) x).outside
 
+/-- The storage of an owner cut lies over what the location selects, where that
+is outside every frozen value. -/
+theorem owner_covers {l : Loc T} {x : Sel} {q : Place} (h : l.heldAt tc val st act targets = true)
+    (ht : l.targetHeld tc val st act targets = true) (hx : l.select tc val st act targets = some x)
+    (nf : x.inFrozen = false) (owner : OwnerCut tc val st act targets l q) : q.covers x.storage = true := by
+  have use : ∀ {o : Option Sel}, Encloses o x.places x.base? → o = some (.one q) → q.covers x.storage = true := by
+    intro o enc eq
+    rw [eq] at enc
+    have all := storage_covers enc
+    cases x with
+    | one a => exact all.1 a (List.mem_singleton.mpr rfl) nf
+    | elems b es => exact all.2 b rfl nf
+  have known : ∀ p : RPlace T, p.root = l.known.root → p.steps <+: l.known.steps →
+      concretize tc val st act p = some (.one q) → q.covers x.storage = true := by
+    rintro ⟨r, ss⟩ root steps sel
+    have eq : l.known.take ss.length = ⟨r, ss⟩ := by
+      show (⟨l.known.root, l.known.steps.take ss.length⟩ : RPlace T) = ⟨r, ss⟩
+      rw [← (show r = l.known.root from root), ← List.prefix_iff_eq_take.mp (show ss <+: l.known.steps from steps)]
+    have enc := (cut_of_held h ht hx ss.length).facts.2.1.outside
+    rw [eq] at enc
+    exact use enc sel
+  obtain ⟨c, cut, sel⟩ := owner
+  cases l with
+  | path p =>
+    cases c with
+    | path p' => exact known p' cut.1 cut.2 sel
+    | cover => exact cut.elim
+  | cover a t suf crossed =>
+    cases c with
+    | path p' => exact known p' cut.1 cut.2 sel
+    | cover a' t' s' crossed' =>
+      obtain ⟨_, et, rest, es⟩ := cut
+      have nd : ∀ s ∈ rest, s ≠ .deref := by
+        intro s hs e
+        subst e
+        have mem : StepR.deref ∈ suf := es ▸ List.mem_append_right _ hs
+        simp only [Loc.heldAt, Bool.and_eq_true, Bool.not_eq_true'] at h
+        rw [List.contains_iff_mem.mpr mem] at h
+        exact absurd h.1.2 (by simp)
+      have start : s'.foldl (ovStep tc val st) (targets t) = some (.one q) := by
+        rw [← et]
+        exact sel
+      have whole : (s' ++ rest).foldl (ovStep tc val st) (targets t) = some x := by
+        rw [es]
+        exact hx
+      refine use (o := s'.foldl (ovStep tc val st) (targets t)) ?_ start
+      refine enclose_prefix (tc := tc) (v := val) (st := st) rest _ nd ?_
+      rw [← List.foldl_append, whole]
+      exact (encloses_self (st := st) x).outside
+
 /-- The keyed lengths table is in reach. Its proper descendants are
 held, but equality with the table needs the separate layout fact. -/
 theorem cut_spares {y : Sel} {z q : Place} (hz : z ∈ y.reach) (nf : z.root.isFrozen = false)

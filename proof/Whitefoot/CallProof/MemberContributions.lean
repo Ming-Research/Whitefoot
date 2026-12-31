@@ -62,7 +62,7 @@ at member entry. The companion is another contribution of the same
 node and is needed only for the two length-dependent steps. -/
 theorem MemberInputs.cutGrounds (I : MemberInputs c env r J view ms p)
     (R : RowPremises prog c r env ms p) (L : MemberLaunch c env ms p j st g members cells next y k)
-    {s : StrandId} {z : Strand SourcePt} {f : Fn T K}
+    (free : ¬ Race (ms j).trace) {s : StrandId} {z : Strand SourcePt} {f : Fn T K}
     (passed : PassedTo c env r ms p (y, 0) t a.place)
     (refers : RefersTo (ms (j + 1)).store (y, 0) a.place.root)
     (qp : q ≤ p) (run : RunningFrame c env (ms q) s z fr) (first : fr.act = (y, 0))
@@ -89,7 +89,14 @@ theorem MemberInputs.cutGrounds (I : MemberInputs c env r J view ms p)
   · obtain ⟨_, _, _, _, _, listed, _, _, together⟩ := C.reading
     have before := R.initial_walk I.rows L qp run first at_ (C.named f) C.root C.resolved
       (.inl rfl) C.held C.target selected
-    exact listed.base together route held target selected before here cut
+    have launch : LaunchingAt c env (ms j) g :=
+      ⟨L.begins.begins.running.1, free, _, _, _, _, L.site⟩
+    have nf := (I.spared _ _ launch).2 _ _ _ _ _ ⟨_, listed.mem, listed.resolved⟩ listed.named listed.value
+      listed.stands listed.selected
+    refine listed.base together route held target selected before ?_ here cut
+    unfold Sel.inFrozen at nf ⊢
+    rw [← (together.path _ before).1, view.frozen]
+    exact nf
   · intro needs
     obtain ⟨plain, nd, valid, _, _, D, names⟩ := lengths h step here needs
     have root := (ov_covers_iff.mp covers).1
@@ -126,7 +133,7 @@ theorem MemberInputs.listed_contribution (I : MemberInputs c env r J view ms p)
     ListedAt view.views (launchDenotes view) (ms p) (ms j) g y k d := by
   have path : Route (r.states fn i).tc whole l := route.imp_right And.right
   have tp := Nat.le_of_lt lt
-  have grounds := I.cutGrounds (a := a) R L passed refers (Nat.le_trans qu (Nat.le_trans ut tp)) run first at_ C path start
+  have grounds := I.cutGrounds (a := a) R L free passed refers (Nat.le_trans qu (Nat.le_trans ut tp)) run first at_ C path start
   have found := I.member_hit R cut lt made named history L ys fresh outer from_ passed refers free
     qu ut run live first at_ (C.named f) C.root C.resolved path C.held C.target grounds hit
   obtain ⟨_, _, _, _, _, listed, ordinary, writes, together⟩ := C.reading
