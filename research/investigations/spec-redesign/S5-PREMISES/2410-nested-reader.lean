@@ -104,11 +104,11 @@ def outsideWrite (c : Started SiteCode) (env : Env) (y z : StrandId) :
       IO.println s!"{tag} readable={a.readable p} accepts={checksPass a p} entry={SafetyControls.entryChecked a p {}}"
       for s in c.code.sites do
         IO.println s!"{tag} site fn={s.fn} first={s.first} count={s.count} loop={s.form == .loop} within={s.outer.length} permitted={sitePermitted c.code.base.params c.code.base.source s}"
-      let some (origin, start, y, _, outerTaken) := launchOf c [] x.outer x.index 64 (Machine.start c) |
+      let some (origin, start, y, _, outerTaken) := launchOf c [] x.outer x.index 600 (Machine.start c) |
         IO.println s!"{tag} the outer member did not start"
         continue
       let fn := ((rowFrame? origin (.strand [])).map (·.point.fn)).getD ""
-      let some (before, children, z, _, innerTaken) := launchOf c y x.inner 1 32 start |
+      let some (before, children, z, _, innerTaken) := launchOf c y x.inner 1 64 start |
         IO.println s!"{tag} the inner member did not start"
         continue
       IO.println s!"{tag} outerTaken={outerTaken} innerTaken={innerTaken} raceBefore={races children.trace}"
