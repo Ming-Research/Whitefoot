@@ -617,7 +617,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       ⟨fun g hg => ?_, result, owes, mode⟩
     rcases List.mem_cons.mp hg with rfl | hg
     · exact good.2
-    · exact here _ rfl g hg
+    · exact here { f with point := resume } rfl g hg
   | ret results =>
     have sent := emit hm st.id (activationEnd m f.act)
     have gone : (Machine.dropActivation (m.emit st.id (activationEnd m f.act)) f.act).Unopened X :=
@@ -712,7 +712,7 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
       refine set (noted (emit all _ _) _ _ _) ⟨fun g hg => ?_, result, owes, mode⟩
       rcases List.mem_append.mp hg with hg | hg
       · exact fresh g hg
-      · exact here _ rfl g hg
+      · exact here { f with point := next } rfl g hg
   | create kind walk v dest next =>
     simp only [applyControl] at h
     split at h
@@ -791,7 +791,8 @@ private theorem control {env : Env} {st : Strand P} {f : Frame P} {callers : Lis
     split at h
     · cases h
     · cases h
-      exact counted (emit (keep hm rfl rfl) _ _) _ _
+      refine counted (emit ?_ _ _) _ _
+      exact ⟨hm.store, hm.strands⟩
 
 private theorem owed {st : Strand P} {p : Pending} {e : List Effect} (h : pendingStep m st p = .next n e)
     (hm : m.Unopened X) (hst : st.Unopened) (to : ∀ o d, p = .endOfLife o (some d) → d.Unopened) :
