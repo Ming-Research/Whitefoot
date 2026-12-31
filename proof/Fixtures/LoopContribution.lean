@@ -15,7 +15,7 @@ def writesParameter (pos : SPos) : Option (Bool × Bool) := do
   let data ← program.calls.toOption
   let f ← program.built.callables.find? (·.inst.fn.name == "f")
   let rd ← data.readings.lookup f.name
-  let nodes := (List.range 8).filterMap fun phase =>
+  let nodes := (List.range 32).filterMap fun phase =>
     (data.points.bodies.nodeAt f.name (pos, phase)).map (·.2)
   return (!nodes.isEmpty, nodes.any fun j => (rd.view.contributes j).any fun a =>
     a.write && a.path.root == .refParam "r")
