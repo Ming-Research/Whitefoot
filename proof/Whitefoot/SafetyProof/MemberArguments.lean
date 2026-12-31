@@ -1,6 +1,7 @@
 module
 
 import all Init.Data.String.Defs
+public import Whitefoot.CallProof.Forwarding
 public import Whitefoot.DescribeProof.RootTypes.Backed
 public import Whitefoot.DescribeProof.RootTypes.Names
 public import Whitefoot.DescribeProof.LoopHeader
@@ -1244,4 +1245,68 @@ theorem guardInput {code : Started SiteCode} {env : Env} {ms : Nat → Machine S
       · simpa [MemberAt.place, Place.binding, homeIn] using high
 
 #print axioms guardInput
+end Kernel.MemberEntry
+
+namespace Kernel.MemberEntry
+open CallProof
+
+private theorem lastArrival (present : Nat → Prop) (absent : ¬ present 0)
+    {j : Nat} (here : present j) :
+    ∃ n : Fin j, ¬ present n.val ∧ ∀ l, n.val < l → l ≤ j → present l := by
+  induction j with
+  | zero => exact (absent here).elim
+  | succ j ih =>
+    by_cases prev : present j
+    · obtain ⟨n,changed,stable⟩ := ih prev
+      refine ⟨⟨n.val, Nat.lt_succ_of_lt n.isLt⟩,changed,?_⟩
+      intro l after upto
+      rcases Nat.eq_or_lt_of_le upto with rfl | lt
+      · exact here
+      · exact stable l after (Nat.le_of_lt_succ lt)
+    · refine ⟨⟨j, Nat.lt_succ_self j⟩,prev,?_⟩
+      intro l after upto
+      exact (Nat.le_antisymm upto (Nat.succ_le_of_lt after)).symm ▸ here
+
+/-- Locate the arrival of the actual starter record on this numbered
+history. If it replaced a running strand, only that strand could have
+taken the turn. A creation or resumption needs separate inversion. -/
+theorem launchPredecessor {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {p j : Nat} {st : Strand SourcePt} {g : Frame SourcePt} {es : Entries}
+    {cs : List Cell} {q : SourcePt} {y : StrandId} {k : MemberKey}
+    (run : RunTo code env ms p)
+    (L : MemberLaunch code env ms p j st g es cs q y k)
+    (need : g.point.refs ≠ [] ∨ ∃ site, code.code.siteAt g.point = some site ∧ site.form ≠ .run) :
+    ∃ n : Fin j, ∃ source, stepAt code env (ms n.val) source = some (ms (n.val+1)) ∧
+      (ms n.val).strand? st.id ≠ some st ∧
+      (∀ l, n.val < l → l ≤ j → (ms l).strand? st.id = some st) ∧
+      (∀ parent, (ms n.val).strand? st.id = some parent → parent.mode = .run →
+        stepBy code env (ms n.val) st.id = some (ms (n.val+1))) := by
+  have absent : (ms 0).strand? st.id ≠ some st := by
+    rw [run.1]
+    intro eq
+    have mem := List.mem_of_find?_eq_some eq
+    change st ∈ [{ id := [], frames := [{point := Code.entry code, act := code.start.act, origin := []}] }] at mem
+    obtain ⟨fs, frames⟩ := L.site.2.2.2.1
+    rw [List.mem_singleton.mp mem] at frames
+    have point : (Code.entry code : SourcePt) = g.point :=
+      congrArg Frame.point (List.cons.inj frames).1
+    have plain : g.point.caller = none := by rw [← point]; exact code.code.entry_caller
+    rcases need with refs | ⟨site,atSite,loop⟩
+    · exact refs (by simp [SourcePt.refs, plain])
+    · have found := List.find?_some atSite
+      cases form : site.form <;> simp [form, plain] at found <;> exact loop form
+  obtain ⟨n,changed,stable⟩ :=
+    lastArrival (fun i => (ms i).strand? st.id = some st) absent L.site.1
+  have earlier := Nat.lt_trans n.isLt L.begins.lt
+  obtain ⟨source,step⟩ := run.2 n.val earlier
+  refine ⟨n,source,step,changed,stable,?_⟩
+  intro parent prior running
+  by_cases own : source = .strand st.id
+  · subst source
+    exact step
+  have kept := other_step (run.started (Nat.le_of_lt earlier)) step prior running own
+  have now := stable (n.val+1) (Nat.lt_succ_self _) (Nat.succ_le_of_lt n.isLt)
+  exact (changed (prior.trans (kept.symm.trans now))).elim
+
+#print axioms launchPredecessor
 end Kernel.MemberEntry
