@@ -526,7 +526,8 @@ theorem control_kept {m' : Machine P} (reach : R.Reached m) (run : R.AgreedRun m
         rw [List.getLast?_cons_cons]
         exact last
       · have lent := StackOrder.callerAct_of_typed reach typed
-        refine return_root reach run from_ running stack res S hss
+        obtain ⟨_, _, _, _, rf⟩ := row_facts reach running res
+        refine return_root reach run from_ running stack res ⟨S, rf⟩ hss
           (outer_binding reach S.hmem here (.inr ⟨_, x, rfl, lent⟩)) (fun _ h => nomatch h) ?_ ?_
         · rw [caller_type reach S.hmem (gs := g :: rest) (fun k hk => by rw [stack]; exact List.mem_cons_of_mem _ hk) lent]
           exact typed
