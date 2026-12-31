@@ -296,6 +296,7 @@ private theorem walkFacts : ReadingFacts walkSource walkRows walkParams where
   noSeparation := by decide +kernel
   noCarried := by decide +kernel
   arguments := by decide +kernel
+  returned := by decide +kernel
 
 private theorem walkQueries : QueriesRead walkSetting.toRelSetting MT.ownedTy? where
   ints _ _ := rfl
