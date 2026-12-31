@@ -22,7 +22,8 @@ fn row(s: &K, i: u64) -> result: unit writes(s.cells[i]) contract {
 
 fn main() -> status: std::process::ExitStatus pure {
   let made = key_set_new(capacity: 1_u64);
-  let s = K(cells: array_filled::<u64, 1024>(value: 0_u64), keys: move made);
+  let cells = array_filled::<u64, 1024>(value: 0_u64);
+  let s = K(cells: cells, keys: move made);
   let data = array_filled::<u8, 1>(value: 5_u8);
   row(s: &s, i: 0_u64);
   key_set_insert(keys: &s.keys, key: &data[0_u64..1_u64]);

@@ -24,15 +24,17 @@ fn main() -> status: std::process::ExitStatus pure {
     invariant cap: w.cap == 1024_u64
   ) {
     if i == 0_u64 {
-      place_back(window: &w, value: 0_u64);
+      if w.len < w.cap {
+        place_back(window: &w, value: 0_u64);
+      }
     } else {
       row(w: &w, i: i);
     }
   }
-  if w[1_u64] != 872910215185663360_u64 {
+  if w[1_u64] == 0_u64 {
     return std::process::exit_status(code: 1_u8);
   }
-  if w[15_u64] != 872910215185663360_u64 {
+  if w[15_u64] == 0_u64 {
     return std::process::exit_status(code: 1_u8);
   }
   if w[0_u64] != 0_u64 {

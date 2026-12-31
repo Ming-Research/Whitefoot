@@ -21,7 +21,8 @@ fn row(p: &P, i: u64) -> result: unit writes(p.cells.inner[i]) contract {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let p = P(tag: 0_u64, cells: box_array_filled::<u64>(count: 1024_u64, value: 0_u64));
+  let cells = box_array_filled::<u64>(count: 1024_u64, value: 0_u64);
+  let p = P(tag: 0_u64, cells: move cells);
   for (
     k in 0_u64..50_u64,
     invariant len: p.cells.inner.len == 1024_u64

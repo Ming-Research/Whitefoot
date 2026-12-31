@@ -21,7 +21,9 @@ fn row(s: &S, i: u64) -> result: unit writes(s.cells[i]) contract {
 }
 
 fn main() -> status: std::process::ExitStatus pure {
-  let s = S(cells: array_filled::<u64, 1024>(value: 0_u64), log: slots_new::<u64, 64>());
+  let cells = array_filled::<u64, 1024>(value: 0_u64);
+  let log = slots_new::<u64, 64>();
+  let s = S(cells: cells, log: move log);
   for (
     k in 0_u64..50_u64,
     invariant low: s.log.len == k,
