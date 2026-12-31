@@ -17,6 +17,14 @@ fn wait_for<V: drop>(store: Shared<ConcurrentHashMap<V>>) -> result: u64 pure wa
   return count;
 }
 
+fn insert_one(store: Shared<ConcurrentHashMap<Stamp>>, stamp: Stamp) -> result: unit pure waits {
+  let name = &key[0_u64..1_u64];
+  atomic table = &store {
+    set table^[name] = Some<Stamp>(value: move stamp);
+  }
+  return unit;
+}
+
 fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
   let std::process::Inputs(cwd: directory, handles: factory, wall_clock: wall, ..) = move inputs;
   let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
@@ -27,10 +35,7 @@ fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure w
   let watched = shared_share::<ConcurrentHashMap<Stamp>>(shared: &store);
   let waiting = spawn wait_for::<Stamp>(store: move watched);
   let stamp = Stamp(wall: move wall);
-  let name = &key[0_u64..1_u64];
-  atomic table = &store {
-    set table^[name] = Some<Stamp>(value: move stamp);
-  }
+  spawn insert_one(store: move store, stamp: move stamp);
   if waiting == 1_u64 {
     return std::process::exit_status(code: 0_u8);
   }

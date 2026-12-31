@@ -105,6 +105,68 @@ fn main() -> status: std::process::ExitStatus pure waits {
 "#,
         ],
     },
+    // [SHARE-2, PRE-2] an unmarked callee that writes the clock it reads.
+    RepairPair {
+        name: "atomic-guard-writes-a-clock.wf",
+        rejected: br#"struct Progress {
+  n: u64;
+}
+
+fn reached(clock: &std::time::Clock, deadline: std::time::Instant) -> result: Bool writes(clock) {
+  let reading = std::time::now(clock: clock);
+  return std::time::instant_reached(deadline: deadline, instant: reading);
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  let std::process::Inputs(cwd: directory, handles: factory, clock: clock, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let start = std::time::now(clock: &clock);
+  let deadline = std::time::instant_after(instant: start, nanoseconds: 1000000_u64);
+  let initial = Progress(n: 0_u64);
+  let state = shared_new::<Progress>(value: initial);
+  atomic g = &state when reached(clock: &clock, deadline: deadline) {
+    set g^.n = 1_u64;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+        rule: "SHARE-2",
+        sentences: &[
+            "]: AtomicGuardNotRepeatable\n",
+            "\n  mechanical_fix: make the update in the block, and have the guard read the state itself or call a repeatable function whose row writes nothing; or, to wait for a time, wait for the time outside the guard: call `std::time::sleep_until` with the deadline before the statement, or spawn a context that sleeps until the deadline and then fires a cancellation source, and give the statement a target on that source's `cancel_state` whose `fired` the guard reads\n",
+        ],
+        repaired: &[
+            // Slept until the deadline.
+            br#"struct Progress {
+  n: u64;
+}
+
+fn main(inputs: std::process::Inputs) -> status: std::process::ExitStatus pure waits {
+  let std::process::Inputs(cwd: directory, handles: factory, clock: clock, ..) = move inputs;
+  let std::fs::Directory(read: directory_read, write: directory_write) = move directory;
+  std::fs::close_directory_write(factory: &factory, directory: move directory_write);
+  std::fs::close_directory(factory: &factory, directory: move directory_read);
+  let start = std::time::now(clock: &clock);
+  let deadline = std::time::instant_after(instant: start, nanoseconds: 1000000_u64);
+  let never = std::time::cancel_never();
+  std::time::sleep_until(deadline: deadline, cancel: &never);
+  std::time::close_cancel_watch(watch: move never);
+  let initial = Progress(n: 0_u64);
+  let state = shared_new::<Progress>(value: initial);
+  atomic g = &state {
+    set g^.n = 1_u64;
+  }
+  return std::process::exit_status(code: 0_u8);
+}
+"#,
+            // Woken by a cancellation.
+            include_bytes!(
+                "../../../../tests/conformance/cases/share-run-guard-deadline-through-a-cancel-watch.wf"
+            ),
+        ],
+    },
     // [REP-1] a call of a function that only lacks the word.
     RepairPair {
         name: "repeatable-calls-an-unmarked-function.wf",
