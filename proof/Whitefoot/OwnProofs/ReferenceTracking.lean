@@ -354,7 +354,12 @@ def referenceTracking (R : SeqRun C P Ty) (runs : Nat → String → Option Bool
   landing {m s st f callers u es ctl} reach run stack res idle input := by
     have counted := reach.2.1.2
     have reach := uncounted reach
-    obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
+    rcases Hold.row_facts_cases reach run res with ⟨fn, j, b, node, rf⟩ | library
+    rotate_left
+    · refine FrameSteps.Lands.library (library.control res) fun n mem fn j b point => ?_
+      change R.nodeOf n = some (fn, j) at point
+      rw [(library.stays _ _ _ res n mem).1] at point
+      cases point
     have kept : ∀ fn j b, R.nodeOf f.point = some (fn, j) → R.prog[fn]? = some b →
         RecordedSo b (runs fn) u (m.afterRow s u es).trace f.act := fun fn j b point body =>
       (row_held named formed counted reach run stack res

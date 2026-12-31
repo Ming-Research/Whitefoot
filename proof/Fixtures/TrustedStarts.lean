@@ -367,12 +367,18 @@ private def readyTurn (R : Realized LC LP Ty) (m : Machine LP) (st : Strand LP) 
     | _, _ => none
   else none
 
-/-- The row keeps to the ownership facts of a library body. A record that
-installs a reference, a call, and places of another activation do not. -/
+/-- The row keeps to the ownership facts of a library body and goes on within
+its definition. A record that installs a reference, a call, places of another
+activation, and a continuation marked with another function do not. -/
 private def privateRow (R : Realized LC LP Ty) (m : Machine LP) (st : Strand LP) (f : Frame LP) : Bool :=
   match R.result m st f with
   | .ok _ evs ctl =>
     let other : ActId := (f.act.1, f.act.2 + 1)
+    let stays (nodes : NodeMap LP Ty) : Bool := ctl.continuations.all fun n =>
+      (nodes.node n).isNone && nodes.functionAt n == nodes.functionAt f.point
+    let moved : NodeMap LP Ty := { R.nodeOf with
+      supplied := fun p => (R.nodeOf.supplied p).map fun a => if a.entry then a else { a with fn := a.fn + 1 } }
+    stays R.nodeOf && (ctl.continuations.isEmpty || !stays moved) &&
     suppliedRowOk f.act evs ctl &&
       !suppliedRowOk f.act (.refBind (.binding f.act "x") [] ⟨none, []⟩ :: evs) ctl &&
       !suppliedRowOk f.act evs (.call f.point [] [] f.point) &&

@@ -236,11 +236,26 @@ theorem other_row {es : List RowEvent} {ctl : Control P}
   obtain ⟨_, eq⟩ := own _ _ _ (mem _ record)
   exact (ne (Root.binding.inj eq).1).elim
 
+/-- A library row goes on at no node, where the frame's references are asked
+nothing. -/
+private theorem landed_library {es : List RowEvent} {ctl : Control P} (library : R.SuppliedRow m st f)
+    (res : R.result m st f = .ok u es ctl) : Landing R u f ctl := by
+  have next : ∀ n ∈ ctl.continuations, RootAligned R u { f with point := n } := by
+    intro n mem fn j b a pt _ _
+    exact nomatch (library.stays _ _ _ res n mem).1.symm.trans pt
+  have kind := library.control res
+  cases ctl <;> first
+    | exact (Bool.false_ne_true kind).elim
+    | exact next _ (by simp [Control.continuations])
+    | exact True.intro
+
 theorem row_landing {es : List RowEvent} {ctl : Control P}
     {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) (input : RootAligned R m.store f) :
     Landing R u f ctl ∧ StackOrder.Passed m.counts f.origin ctl := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+  rcases row_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rotate_left
+  · exact ⟨landed_library library res, StackOrder.Passed.library (library.control res)⟩
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz

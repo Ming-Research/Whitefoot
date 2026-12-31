@@ -627,6 +627,18 @@ def Lands (At Wait : Store → History → List ObjId → Frame P → List (Fram
   | .ret _ | .tail .. | .endExecution .. => True
   | _ => False
 
+/-- A library row waits nowhere, so it leaves a frame's fact where it holds at
+each point the row goes on at. -/
+theorem Lands.library {At Wait : Store → History → List ObjId → Frame P → List (Frame P) → Prop}
+    {u : Store} {t : History} {h : List ObjId} {f : Frame P} {callers : List (Frame P)} {ctl : Control P}
+    (kind : ctl.suppliedRow = true)
+    (next : ∀ n ∈ ctl.continuations, At u t h { f with point := n } callers) :
+    Lands At Wait u t h f callers ctl := by
+  cases ctl <;> first
+    | exact (Bool.false_ne_true kind).elim
+    | exact next _ (by simp [Control.continuations])
+    | exact True.intro
+
 variable [Code C P] [DecidableEq Ty]
 
 /-- A fact of a frame, read with the frames below it, and what each step

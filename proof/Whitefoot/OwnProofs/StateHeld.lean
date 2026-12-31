@@ -396,11 +396,48 @@ theorem tracked_in (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.Re
   obtain ⟨_, k⟩ := (ready.running run.2.2.2.2.1).mem f (by rw [stack]; exact List.mem_cons_self)
   exact k
 
+/-- A library row installs no reference and ends with none of the controls
+that pass or open a state. -/
+private theorem library_leaves {K : Machine P → Prop} (library : R.SuppliedRow m st f)
+    (reach : R.ReachedWith K m) (res : R.result m st f = .ok u es ctl) :
+    RowLeaves R m s st f callers u es ctl where
+  names o named := by
+    rcases named with ⟨x, k, ts, base, last, sel⟩ | saved
+    · change lastBind (m.afterRow s u es).trace _ = _ at last
+      rw [RowKept.trace_after _ (recording reach)] at last
+      rcases bound_or_old _ _ last with new | old
+      · obtain ⟨ev, hev, eq⟩ := List.mem_map.mp new
+        cases ev with
+        | access => cases eq
+        | refBind => exact (library.noBinds res hev).elim
+      · exact .inl ⟨x, k, ts, base, old, sel⟩
+    · exact .inr saved
+  ends _ eq := by
+    subst eq
+    exact (Bool.false_ne_true (library.control res)).elim
+  uses _ _ _ _ eq := by
+    subst eq
+    exact (Bool.false_ne_true (library.control res)).elim
+  calls _ _ _ _ eq := by
+    subst eq
+    exact (Bool.false_ne_true (library.control res)).elim
+  tails _ _ _ eq := by
+    subst eq
+    exact (Bool.false_ne_true (library.control res)).elim
+  hosts _ _ _ _ _ _ eq := by
+    subst eq
+    exact (Bool.false_ne_true (library.control res)).elim
+  starts _ _ _ _ _ eq := by
+    subst eq
+    exact (Bool.false_ne_true (library.control res)).elim
+
 /-- What the row of a running frame leaves. -/
 theorem row_leaves (H : AtomicStackHolds) {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (stack : st.frames = f :: callers) (res : R.result m st f = .ok u es ctl) :
     RowLeaves R m s st f callers u es ctl := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+  rcases row_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rotate_left
+  · exact library_leaves library reach res
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz

@@ -48,11 +48,13 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {K : Ma
 /-! ## A fact of the points of a stack -/
 
 /-- A fact of a frame that reads its point and the frames below it alone. Its
-steps are the moves of the frame within its function and the calls it makes. -/
+steps are the moves of the frame within its function, among source nodes or
+among the points of a library body, and the calls it makes. -/
 def pointTracking (R : SeqRun C P Ty) (K : Machine P → Prop) (F : P → List (Frame P) → Prop)
     (empty : ∀ p, F p [])
     (goes : ∀ {p n : P} {rest : List (Frame P)} {fn j k : Nat}, R.nodeOf p = some (fn, j) →
       R.nodeOf n = some (fn, k) → F p rest → F n rest)
+    (library : ∀ {p n : P} {rest : List (Frame P)}, R.nodeOf n = none → F p rest → F n rest)
     (calls : ∀ {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       {u : Store} {es : List RowEvent} {entry n : P} {args : List (String × Held)} {dests : List Place},
       R.ReachedWith K m → R.Running m s st f → st.frames = f :: callers →
@@ -75,7 +77,10 @@ def pointTracking (R : SeqRun C P Ty) (K : Machine P → Prop) (F : P → List (
   closed _ _ _ _ _ _ := trivial
   initial _ := empty _
   landing {m s st f callers u es ctl} reach run _ res _idle input := by
-    obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
+    rcases Hold.row_facts_cases reach run res with ⟨fn, j, b, node, rf⟩ | supplied
+    rotate_left
+    · exact FrameSteps.Lands.library (supplied.control res) fun n mem =>
+        library (supplied.stays _ _ _ res n mem).1 input
     have go : ∀ n, (∃ k, R.nodeOf n = some (fn, k)) → F n callers := fun _ ⟨_, hk⟩ => goes rf.point hk input
     have to : ∀ {n}, Strands.EdgeTo R.nodeOf fn node n → F n callers := fun ⟨k, hk, _⟩ => go _ ⟨k, hk⟩
     have edge := rf.edge
@@ -148,7 +153,7 @@ def Stated (R : SeqRun C P Ty) (g : Frame P) : Prop :=
 there along an edge of its call's node. -/
 def statedTracking (R : SeqRun C P Ty) (K : Machine P → Prop) : FrameSteps.Tracking R K :=
   pointTracking R K (fun _ rest => ∀ x ∈ rest, Stated R x) (fun _ _ hx => absurd hx List.not_mem_nil)
-    (fun _ _ k => k) (by
+    (fun _ _ k => k) (fun _ k => k) (by
       intro m s st f callers u es entry n args dests reach run _ res input x hx
       rcases List.mem_cons.mp hx with rfl | below
       · obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
@@ -224,6 +229,10 @@ def waitingTracking {waits : Nat → Bool} (formed : WaitsFormed waits R.prog) (
       intro p n rest fn j k hp hn input fn' k' point waiting
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj (hn.symm.trans point))
       exact input fn j hp waiting)
+    (by
+      intro p n rest absent _ fn j point
+      rw [absent] at point
+      cases point)
     (by
       intro m s st f callers u es entry n args dests reach run stack res input callee i enters waiting x hx
       obtain ⟨⟨fn, j, point, here⟩, closed⟩ := caller_closed formed reach run stack res enters waiting

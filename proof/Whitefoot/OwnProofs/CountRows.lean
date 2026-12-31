@@ -227,7 +227,10 @@ theorem argument_names (reach : R.Reached m) (running : R.Running m s st f)
       have formed : namesFormed R.prog = true := reach.1.2.2.2.2.2.2.2.2.1
       have h := List.all_eq_true.mp formed b (List.mem_of_getElem? hb)
       exact of_decide_eq_true (Bool.and_eq_true_iff.mp h).1
-  obtain ⟨fn, j, b, node, a, J⟩ := judged reach running res
+  have outside : ctl.suppliedRow = false := by
+    rcases is with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
+  obtain ⟨fn, j, point, _⟩ := source_of_control reach.1 running res outside
+  obtain ⟨b, node, a, J⟩ := judged_at reach running res point
   have hc := J.control
   rcases is with ⟨entry, dests, n, rfl⟩ | ⟨entry, dest, n, w, rfl⟩ | ⟨entry, rel, rfl⟩
   rotate_right
@@ -262,7 +265,10 @@ theorem return_length {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reach
     (running : R.Running m s st f) (res : R.result m st f = .ok store evs (.ret r))
     (point : R.nodeOf.functionAt f.point = some fn) (body : R.prog[fn]? = some b) :
     r.length = b.results.length ∨ (b.results = [] ∧ r.length ≤ 1) := by
-  obtain ⟨fn', j, b', node, a, J⟩ := judged reach running res
+  rcases row_cases reach.1 running with ⟨fn', j, at_, _⟩ | library
+  rotate_left
+  · exact .inl (library.returns _ _ _ res fn b point body).1
+  obtain ⟨b', node, a, J⟩ := judged_at reach running res at_
   simp only [NodeMap.functionAt, J.point] at point
   obtain rfl := Option.some.inj point
   obtain rfl := Option.some.inj (J.body.symm.trans body)
@@ -285,7 +291,10 @@ theorem return_fits {r : List Owned} {fn : Nat} {b : Body Ty} (reach : R.Reached
     (running : R.Running m s st f)
     (res : R.result m st f = .ok store evs (.ret r)) (point : R.nodeOf.functionAt f.point = some fn)
     (body : R.prog[fn]? = some b) : ∀ x ∈ r.zip b.results, fitsTy R.tc x.2 x.1 = true := by
-  obtain ⟨fn', j, b', node, a, J⟩ := judged reach running res
+  rcases row_cases reach.1 running with ⟨fn', j, at_, _⟩ | library
+  rotate_left
+  · exact (library.returns _ _ _ res fn b point body).2
+  obtain ⟨b', node, a, J⟩ := judged_at reach running res at_
   simp only [NodeMap.functionAt, J.point] at point
   obtain rfl := Option.some.inj point
   obtain rfl := Option.some.inj (J.body.symm.trans body)

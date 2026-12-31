@@ -270,13 +270,16 @@ variable {m N : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {u : Sto
 
 private theorem frame_at {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) :
-    ∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+    (∃ fn j b a, R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ R.stateAt fn j = some a) ∨
+      R.SuppliedRow m st f := by
+  rcases row_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rotate_left
+  · exact .inr library
   unfold Realized.result at res
   rw [res] at hz
   obtain ⟨_, a, _, hat, _, _⟩ := stepRealizes_ok hz
   obtain ⟨b, body, hi, _, rfl⟩ := nodeAt?_some hat
-  exact ⟨fn, j, b, a, point, body, Realized.stateAt_of body hi⟩
+  exact .inl ⟨fn, j, b, a, point, body, Realized.stateAt_of body hi⟩
 
 theorem top_frame {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f) :
     RootAligned R m.store f ∧ FrameStep.Allocated m f.act := by
@@ -538,7 +541,11 @@ def stateTracking {K : Machine P → Prop} (H : AtomicStackHolds) (L : StateOrig
     · obtain ⟨held, ts, get, ht, uses⟩ := sel
       exact absurd uses (start_uses_none get ht o)
   landing reach run stack res _ input := by
-    obtain ⟨fn, j, b, a, pt, hb, ha⟩ := frame_at reach run res
+    rcases frame_at reach run res with ⟨fn, j, b, a, pt, hb, ha⟩ | library
+    rotate_left
+    · refine Lands.library (library.control res) fun n mem => ?_
+      intro fn j b a pt _ _
+      exact nomatch (library.stays _ _ _ res n mem).1.symm.trans pt
     exact lands_of pt hb ha (L H _ _ _ R _ _ _ _ _ fn j b a _ _ _ reach run stack pt hb ha
       (input fn j b a pt hb ha) res)
   call reach run _ res _ reachN hN _ _ := call_entry reach run res reachN hN _

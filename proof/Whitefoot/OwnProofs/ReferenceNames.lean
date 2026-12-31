@@ -272,12 +272,15 @@ theorem ordinary_names (d : RowWhole C P Ty) (input : Names d.m.store d.f.act d.
   · rw [(Root.binding.inj eq).2]
     exact .inl (RowBinding.binding_declared (d := d.toRowRun) (e := e) (by simp [split]) (List.mem_of_getElem? binder))
 
-/-- A row keeps the names of its activation's references, and goes on in the
-same function. -/
+/-- A row of a source node keeps the names of its activation's references, and
+goes on in the same function. -/
 theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) (input : NamesAt R m.store f) :
-    ∃ fn, ∃ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b ∧ Names u f.act b ∧ Strands.ControlStays R.nodeOf fn node ctl := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+    (∃ fn, ∃ (b : Body Ty) (node : Node Ty), R.prog[fn]? = some b ∧ Names u f.act b ∧
+      Strands.ControlStays R.nodeOf fn node ctl) ∨ R.SuppliedRow m st f := by
+  rcases row_cases reach.1 run with ⟨fn, j, point, hz⟩ | library
+  rotate_left
+  · exact .inr library
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -287,7 +290,7 @@ theorem row_names {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedW
   simp only [stepActs, Bool.and_eq_true] at control
   have stays : Strands.ControlStays R.nodeOf fn node ctl :=
     Strands.controlMatches_stays (cx := ctxAt R.tc (R.pr fn) b j) hn control.2
-  refine ⟨fn, b, node, body, ?_, stays⟩
+  refine .inl ⟨fn, b, node, body, ?_, stays⟩
   obtain ⟨_, pass⟩ := Joins.final_pass reach.1.1 reach.1.2.1 body
   have lt := (List.getElem?_eq_some_iff.mp hn).1
   let d : RowWhole C P Ty := StepRow.whole
@@ -452,8 +455,11 @@ def nameTracking {K : Machine P → Prop} (R : SeqRun C P Ty) : FrameSteps.Track
       exact .inl ⟨t, by rw [Body.decl?, look]; rfl⟩
     · exact .inr ⟨y, rfl⟩
   landing reach run _ res _ input := by
-    obtain ⟨_, _, _, body, names, stays⟩ := row_names reach run res input
-    exact lands_of body names stays
+    rcases row_names reach run res input with ⟨_, _, _, body, names, stays⟩ | library
+    · exact lands_of body names stays
+    · refine FrameSteps.Lands.library (library.control res) fun n mem => ?_
+      intro fn j b pt _
+      exact nomatch (library.stays _ _ _ res n mem).1.symm.trans pt
   call reach run _ res _ _ hN _ _ := by
     rw [hN]
     exact call_names reach run res
@@ -466,7 +472,9 @@ def nameTracking {K : Machine P → Prop} (R : SeqRun C P Ty) : FrameSteps.Track
   Gone u _ a g := NamesAt R u { g with act := a }
   keepGone hk k := fun fn j b pt hb x r p => k fn j b pt hb x r (hk.1 x r p)
   replaced reach run _ res input := by
-    obtain ⟨fn, b, node, body, names, stays⟩ := row_names reach run res input
+    rcases row_names reach run res input with ⟨fn, b, node, body, names, stays⟩ | library
+    rotate_left
+    · exact (Bool.false_ne_true (library.control res)).elim
     intro fn' j' b' pt hb
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj ((show R.nodeOf _ = some (fn, 0) from stays).symm.trans pt))
     obtain rfl : b = b' := Option.some.inj (body.symm.trans hb)

@@ -959,7 +959,9 @@ theorem realizes_at {C P : Type} [Code C P] {on : Machine P → Prop}
 
 /-- A running frame at a point of a library definition's body. The point has
 no source node and is marked with the definition it belongs to, a function of
-the program, and a completed row keeps to `suppliedRowOk`. -/
+the program. A completed row keeps to `suppliedRowOk` and goes on among the
+points of that function, and a return carries one value for each of its
+results, of the declared type. -/
 structure SeqRun.SuppliedRow {C P : Type} [Code C P] (R : SeqRun C P Ty) (m : Machine P) (st : Strand P)
     (f : Frame P) : Prop where
   absent : R.nodeOf f.point = none
@@ -967,6 +969,11 @@ structure SeqRun.SuppliedRow {C P : Type} [Code C P] (R : SeqRun C P Ty) (m : Ma
   row : ∀ store evs ctl, R.result m st f = .ok store evs ctl → suppliedRowOk f.act evs ctl = true
   input : ∀ store evs dest next, R.result m st f = .ok store evs (.input dest next) →
     (R.env.inputs.inputValue f.origin (m.counts f.origin).inputs).targets = none
+  stays : ∀ store evs ctl, R.result m st f = .ok store evs ctl → ∀ n ∈ ctl.continuations,
+    R.nodeOf n = none ∧ R.nodeOf.functionAt n = R.nodeOf.functionAt f.point
+  returns : ∀ store evs values, R.result m st f = .ok store evs (.ret values) →
+    ∀ fn b, R.nodeOf.functionAt f.point = some fn → R.prog[fn]? = some b →
+      values.length = b.results.length ∧ ∀ x ∈ values.zip b.results, fitsTy R.tc x.2 x.1 = true
 
 namespace SeqRun.SuppliedRow
 variable {C P : Type} [Code C P] {R : SeqRun C P Ty} {m : Machine P} {st : Strand P} {f : Frame P}

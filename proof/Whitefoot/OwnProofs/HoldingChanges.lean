@@ -274,20 +274,13 @@ theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
         | stuck why => simp [hfr, hex] at hss
         | ok store evs ctl =>
           have hrun : R.Running m s st f := ⟨⟨hrm, hrm.busy_row hex, hrm.calm hexh⟩, hend, hs, hp, hmode, callers, hfr⟩
-          obtain ⟨fn, j, hfn, hrz⟩ := realizes_at hreal hrun
-          rw [hex] at hrz
+          have admitted := admitted_control hreal hrun hex
           simp only [hfr, hex] at hss
           obtain ⟨M1, accs, eff, hM1s, hss⟩ : ∃ (M1 : Machine P) (accs : List Access)
               (eff : List Effect), M1.strands = m.strands ∧
               applyControl R.env M1 { st with frames := f :: callers, steps := st.steps + 1 } f callers
                 ctl accs eff = .next m₂ e :=
             ⟨_, _, _, by simp only [Machine.noteClaims_strands, Machine.emit_strands], hss⟩
-          obtain ⟨cx, st0, node, hat, hacts, hleaves⟩ := stepRealizes_ok hrz
-          obtain ⟨b, hb, _, hnd, rfl⟩ := nodeAt?_some hat
-          unfold stepActs at hacts
-          simp only [Bool.and_eq_true] at hacts
-          have hcm := hacts.2
-          have stays := controlMatches_stays hnd hcm
           cases ctl with
           | goto n =>
             have h2 := goto_strands hss
@@ -341,7 +334,14 @@ theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
             rw [hM1s] at h2
             exact HoldingStep.same hst h2 rfl rfl
           | atomicEnd n =>
-            obtain ⟨k, hn⟩ := stays
+            obtain ⟨fn, j, hfn, hrz⟩ := source_of_control hreal hrun hex rfl
+            rw [hex] at hrz
+            obtain ⟨cx, st0, node, hat, hacts, _⟩ := stepRealizes_ok hrz
+            obtain ⟨b, hb, _, hnd, rfl⟩ := nodeAt?_some hat
+            unfold stepActs at hacts
+            simp only [Bool.and_eq_true] at hacts
+            have hcm := hacts.2
+            obtain ⟨k, hn⟩ := controlMatches_stays hnd hcm
             obtain ⟨x, hl⟩ := controlMatches_atomicEnd hcm
             obtain ⟨ps, h2⟩ := ctlAtomicEnd_strands hss
             rw [hM1s] at h2
@@ -361,7 +361,7 @@ theorem step_holds {Ty : Type} [DecidableEq Ty] {C : Type} [Code C P] {R : SeqRu
             have h2 := tail_strands hss
             rw [hM1s] at h2
             exact HoldingStep.same hst h2 rfl rfl
-          | overlap => exact False.elim stays
+          | overlap => simp [Control.realizable, Control.concurrent] at admitted
     · obtain ⟨st', h2, hid, hres, hred, hwit, hhold, hcp, hrs, hmd, hfr'⟩ :=
         joining_strands hend hs hcomp hexh hp hmode hfr hss
       exact HoldingStep.same hst h2 hid hhold

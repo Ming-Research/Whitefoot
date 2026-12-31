@@ -88,10 +88,12 @@ structure RowFacts (R : SeqRun C P Ty) (f : Frame P) (u : Store) (ctl : Control 
   tail : ∀ entry args rel, ctl = .tail entry args rel → LastPlain node ∧
     ∀ x, (b.opensOnEntry[j]?).bind id ≠ some (some x)
 
-theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
-    {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
-    (res : R.result m st f = .ok u es ctl) : ∃ fn j b node, RowFacts R f u ctl fn j b node := by
-  obtain ⟨fn, j, point, hz⟩ := realizes_at reach.1 run
+/-- The facts of a row whose point has a known source node. -/
+theorem row_facts_at {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {ctl : Control P} {K : Machine P → Prop} {fn j : Nat} (reach : R.ReachedWith K m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok u es ctl) (point : R.nodeOf f.point = some (fn, j)) :
+    ∃ b node, RowFacts R f u ctl fn j b node := by
+  have hz := realizes_at_node reach.1 run point
   have exec := res
   unfold Realized.result at exec
   rw [exec] at hz
@@ -103,7 +105,7 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
   have edge := controlMatches_edge hnd hcm
   have closed := closed_of_form reach.1.2.1 hb
   have ct := reach.1.2.2.2.1
-  refine ⟨fn, j, b, node, ⟨point, hb, hnd, Guards.steps_of_formed formed, edge,
+  refine ⟨b, node, ⟨point, hb, hnd, Guards.steps_of_formed formed, edge,
     fun lp => plain_of_formed formed lp,
     fun x hl => Guards.open_label closed hnd hl formed, ?_, closed, edges_of_form reach.1.2.1 hb,
     ?_, ?_, ?_, ?_, ?_⟩⟩
@@ -163,6 +165,23 @@ theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es :
     · have quiet := Guards.open_label_noTail closed hnd label formed
       rw [edge.1] at quiet
       cases quiet
+
+/-- A completed row has the facts of its source node, or is a library body's. -/
+theorem row_facts_cases {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok u es ctl) :
+    (∃ fn j b node, RowFacts R f u ctl fn j b node) ∨ R.SuppliedRow m st f := by
+  rcases row_cases reach.1 run with ⟨fn, j, point, _⟩ | library
+  · obtain ⟨b, node, facts⟩ := row_facts_at reach run res point
+    exact .inl ⟨fn, j, b, node, facts⟩
+  · exact .inr library
+
+theorem row_facts {s : StrandId} {st : Strand P} {f : Frame P} {u : Store} {es : List RowEvent}
+    {ctl : Control P} {K : Machine P → Prop} (reach : R.ReachedWith K m) (run : R.Running m s st f)
+    (res : R.result m st f = .ok u es ctl) : ∃ fn j b node, RowFacts R f u ctl fn j b node := by
+  obtain ⟨fn, j, point, _⟩ := realizes_at reach.1 run
+  obtain ⟨b, node, facts⟩ := row_facts_at reach run res point
+  exact ⟨fn, j, b, node, facts⟩
 
 /-! ## Where a frame is -/
 

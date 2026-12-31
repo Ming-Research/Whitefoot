@@ -712,8 +712,14 @@ def writableTracking (R : SeqRun C P Ty) (readOnly : readOnlyStatesKept R.tc R.p
       obtain ⟨us, hu, uses⟩ := RowOperands.held_uses hz (row_uses root e.path.steps z hq)
       exact absurd (.inl uses) (start_uses_none (Machine.start_arg (record := true) arg) hu o)
   landing {m s st f callers u es ctl} reach run stack res idle input := by
-    obtain ⟨fn, j, b, node, rf⟩ := Hold.row_facts reach run res
     have lift := Above.keep (R := R) (below_quiet reach run stack res)
+    rcases Hold.row_facts_cases reach run res with ⟨fn, j, b, node, rf⟩ | library
+    rotate_left
+    · refine FrameSteps.Lands.library (library.control res) fun n mem =>
+        ⟨fun fn j b point => ?_, fun q hq o root => lift o (input.2 q hq o root)⟩
+      change R.nodeOf n = some (fn, j) at point
+      rw [(library.stays _ _ _ res n mem).1] at point
+      cases point
     have kept : Records (Above R (m.afterRow s u es).trace callers) u (m.afterRow s u es).trace f.act b :=
       Records.mono lift <| within_records (recordedAfter reach run res)
         (CallScope.Within.row (records_within (recordedAt reach) (input.1 fn j b rf.point rf.body))
