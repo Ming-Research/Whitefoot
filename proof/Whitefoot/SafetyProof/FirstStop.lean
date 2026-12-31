@@ -69,7 +69,7 @@ theorem launchFresh (run : RunTo c env ms p) (L : MemberLaunch c env ms p j st g
   intro old
   obtain ⟨i, _, _, _, _, _, M⟩ :=
     member_launched (run.before (Nat.le_of_lt L.begins.lt)) old L.begins.taken
-  have eq := (launched_together run (M.within L.begins.lt) L rfl rfl).1
+  have eq := (launched_together run (M.within (Nat.lt_trans M.begins.lt L.begins.lt)) L rfl rfl).1
   have lt := M.begins.lt
   omega
 
