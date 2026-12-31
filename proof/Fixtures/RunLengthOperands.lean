@@ -1,5 +1,5 @@
 import Fixtures.ReadBodyRows
-import Fixtures.ProgramStates
+import Fixtures.ProgramCalls
 import Fixtures.ProgramRows
 
 /-!
@@ -14,7 +14,6 @@ makes and the values it writes, passes or returns.
 namespace Kernel.RunLengthOperands
 
 open ReadProgram ReadProgram.Fixtures
-open ReadBodies (Inputs)
 open OwnFixture (expectEq expectNone)
 
 local instance : DecidableEq Ty := Ty.decEq
@@ -32,7 +31,7 @@ def over (kind helpers body : String) : SourceProgram := bundle
 
 /-- What the ownership bodies of a program are read from, with the rows'
 parameters of the same program. -/
-def inputsOf (src : SourceProgram) : Option (Inputs Ty) :=
+def inputsOf (src : SourceProgram) : Option (ReadBodies.Inputs Ty) :=
   let b := builtOf given src
   let o := outerOf b
   let prm := rowInputs b o (selectedOf b)
@@ -189,8 +188,8 @@ def underived (src : SourceProgram) : Option (List String) := do
   let sp := stateParams b o prm I
   return ((stateRejections sp b.source (srcCode prm sp b.source) ObligationProblem.derives).map fun r =>
     match r.fault with
-    | .obligation (.holds _ _ (.rel (.cmp _ _ (.measure _ m))) _) => "below " ++ m
-    | .obligation (.holds _ _ (.rel (.cmp ..)) _) => "order"
+    | .obligation (.entails _ (.rel (.cmp _ _ (.measure _ m)))) => "below " ++ m
+    | .obligation (.entails _ (.rel (.cmp ..))) => "order"
     | _ => "other").eraseDups
 
 /-- One function over `kind` storage of which `known` holds. -/

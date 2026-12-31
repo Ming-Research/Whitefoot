@@ -160,7 +160,7 @@ theorem byte_at {T : Type} {block : KeyFormation} {r : StrandReach} {seen : List
 theorem saved_expansion {T : Type} [DecidableEq T] (block : KeyFormation)
     (b : Body T) (st : AState T) (i : Sym) (x : String) (kw : KeyWidths)
     (name : b.keyVar? i = some x) (width : kw i = block.places.length) :
-    keyAccesses ⟨kw, false⟩ b st i =
+    keyAccesses kw.reads b st i =
       ⟨.read, [bindingLoc x], false, none, some (.key ⟨x, i, none⟩)⟩ ::
       block.expansion x i (resolve st (keyPlace x)) := by
   simp only [keyAccesses, name, width]
