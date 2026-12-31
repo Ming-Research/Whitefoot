@@ -1,6 +1,8 @@
-import Whitefoot.ClauseReadStatements
-import Whitefoot.DescribeProof.ClauseReads.Entry
-import Whitefoot.DescribeProof.ClauseReads.FormedUses
+module
+
+public import Whitefoot.ClauseReadStatements
+public import Whitefoot.DescribeProof.ClauseReads.Entry
+public import Whitefoot.DescribeProof.ClauseReads.FormedUses
 
 /-!
 # What an invariant reads is there in a state that covers the arrival (part L8)
@@ -14,6 +16,9 @@ point frame (`available_at`), and each read of a root holds a value
 (`held_at`). With the target the state selects for each reference it reads
 through, that is `ReadSources` (`sources_at`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ClauseReads

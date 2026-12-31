@@ -1,6 +1,8 @@
-import Whitefoot.StateProof.Header.KeptPlaces
-import Whitefoot.StateProof.CallWrites.Fold
-import Whitefoot.StateProof.CallWrites.Observed
+module
+
+public import Whitefoot.StateProof.Header.KeptPlaces
+public import Whitefoot.StateProof.CallWrites.Fold
+public import Whitefoot.StateProof.CallWrites.Observed
 
 /-!
 # Places kept by the writes of a call [STATE-3, STATE-6]
@@ -11,6 +13,9 @@ from the root. Other paths have their old shapes. This includes overlapping
 entries of the row, in either order. The windows a table row then gives are
 followed in `WindowPlaces.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

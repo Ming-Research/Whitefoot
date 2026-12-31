@@ -1,9 +1,14 @@
-import Whitefoot.ReadRecords.Types
-import Whitefoot.Literals
+module
+
+public import Whitefoot.ReadRecords.Types
+public import Whitefoot.Literals
 
 /-!
 # Atoms, places, expressions and calls of a body (GRAM-5)
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

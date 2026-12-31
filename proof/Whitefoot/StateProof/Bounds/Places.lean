@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.JoinStages
+module
+
+public import Whitefoot.StateProof.JoinStages
 
 /-!
 # What the bounds need of the states a join is made from (piece 7 of part L8's proofs)
@@ -14,6 +16,9 @@ there the name and the type it has in the result (`node?_below`,
 join makes only add nodes, aliases and facts of other sources than a join
 (`Grown`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

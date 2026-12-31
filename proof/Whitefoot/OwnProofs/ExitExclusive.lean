@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.HeldApart
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.OwnProofs.Strands
-import Whitefoot.OwnProofs.Interface
-import Whitefoot.OwnProofs.HostCalls
+module
+
+public import Whitefoot.ConcurrencyProof.HeldApart
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.OwnProofs.Strands
+public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.OwnProofs.HostCalls
 
 /-!
 # The objects strands hold are disjoint (#1584)
@@ -21,6 +23,9 @@ start begins the started strand's first activation in its own identity. A step
 of the induction has the cases of `step_shape`, which `controlMatches`
 restricts to the controls a realized step ends with (`ControlStays`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Strands

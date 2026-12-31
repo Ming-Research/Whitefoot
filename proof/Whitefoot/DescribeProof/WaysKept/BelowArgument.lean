@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.Returns
-import Whitefoot.DescribeProof.HeldReferences.WriteTyped
-import Whitefoot.DescribeProof.WaysKept.Occupancy
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Returns
+public import Whitefoot.DescribeProof.HeldReferences.WriteTyped
+public import Whitefoot.DescribeProof.WaysKept.Occupancy
 
 /-!
 # A surviving reference below a written argument [TYPE-12, REF-2]
@@ -9,6 +11,9 @@ What a typed value holds where steps of its type lead has their type (`leads_typ
 also after a call, since a reference that is still valid keeps the tags above what it
 refers to (`below_argument`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

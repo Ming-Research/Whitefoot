@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Basics
+module
+
+public import Whitefoot.StateProof.Basics
 
 /-!
 # Reads of a clause and of its rewrite over values, step by step
@@ -17,6 +19,9 @@ subscript or a measure (`TermStep`), and equal lists give the next step's lists 
 so far that reads a value at a type is then read alike, along the steps that remain, in the
 two frames (`ObsRel`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReadMapProof

@@ -1,10 +1,15 @@
-import Whitefoot.StateProof.PlainMeasures
-import Whitefoot.StateProof.ReadMap.Measured
-import Whitefoot.StateProof.MeasureInputs
-import Whitefoot.StateProof.Invariant
-import Whitefoot.StateProof.Untouched
+module
+
+public import Whitefoot.StateProof.PlainMeasures
+public import Whitefoot.StateProof.ReadMap.Measured
+public import Whitefoot.StateProof.MeasureInputs
+public import Whitefoot.StateProof.Invariant
+public import Whitefoot.StateProof.Untouched
 
 /-! # Measure demands of clauses at their actual input batch -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

@@ -1,6 +1,8 @@
-import Whitefoot.Interfaces
-import Whitefoot.WrittenGraph
-import Whitefoot.LayoutReports
+module
+
+public import Whitefoot.Interfaces
+public import Whitefoot.WrittenGraph
+public import Whitefoot.LayoutReports
 
 /-!
 # Chapter 6's judgments on a program (part L3)
@@ -14,6 +16,9 @@ the instance check of an entry's composition (`chapter6InstanceCheck`). A
 program's verdict is part L13's `check` with them, on the program whose
 typing-given view fields this part fills (`Program.typed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -417,7 +422,7 @@ def intermediateQuestions (cx : TCtx) (S : PlaceTable) (i : Nat) (stmt : StmtW)
 nested ones, before filtering for exchanges. In rawItems the signatures
 of function parameters immediately follow the declaration's written types.
 Only those signatures belong to positions in the generic list. -/
-private def formalOwners (d : DeclView) : Array (Option Nat) :=
+def formalOwners (d : DeclView) : Array (Option Nat) :=
   let formals := (indexed d.header.generics).flatMap fun (i, g) =>
     (g.fnSig.toList.flatMap L3.signatureTypes).flatMap fun w =>
       (L3.rawIn none d.site w).map fun _ => some i

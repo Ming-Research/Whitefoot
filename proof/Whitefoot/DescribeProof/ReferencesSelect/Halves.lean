@@ -1,4 +1,6 @@
-import Whitefoot.DescribeStatements
+module
+
+public import Whitefoot.DescribeStatements
 
 /-!
 # The two halves of what a live reference selects
@@ -8,6 +10,9 @@ the place it holds, and that a read through it finds that target. The first is
 `ReferencesSelectSources`, and the second holds of every reference
 (`SelectedTargetsKept`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

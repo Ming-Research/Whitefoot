@@ -1,8 +1,10 @@
-import Whitefoot.Chapter6
-import Whitefoot.ChapterSetting
-import Whitefoot.Ownership
-import Whitefoot.ReadRecords.Bodies
-import Whitefoot.Rows
+module
+
+public import Whitefoot.Chapter6
+public import Whitefoot.ChapterSetting
+public import Whitefoot.Ownership
+public import Whitefoot.ReadRecords.Bodies
+public import Whitefoot.Rows
 
 /-!
 # The types a reader of bodies asks for (TYPE-5, FN-2)
@@ -16,6 +18,9 @@ and gives every type at the actuals of one instance.
 A question without an answer is `none`: no type is made up for it. An atomic
 guard uses the point inside the binding scope, its handles the outer point.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadBodies
 

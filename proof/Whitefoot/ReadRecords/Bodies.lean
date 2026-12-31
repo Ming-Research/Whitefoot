@@ -1,5 +1,7 @@
-import Whitefoot.ReadRecords.Exprs
-import Whitefoot.ReadRecords.Clauses
+module
+
+public import Whitefoot.ReadRecords.Exprs
+public import Whitefoot.ReadRecords.Clauses
 
 /-!
 # The statements of a body (GRAM-4)
@@ -9,6 +11,9 @@ body, and a statement takes the numbers of its blocks before the statements
 inside them do. A conditional takes two, its `else` block's too when it writes
 none. A value initializer takes one for the block its deliveries leave.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

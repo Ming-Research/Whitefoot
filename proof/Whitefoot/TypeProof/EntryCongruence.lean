@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.ReadCongruence
-import Whitefoot.TypeProof.ScopeCongruence
+module
+
+public import Whitefoot.TypeProof.ReadCongruence
+public import Whitefoot.TypeProof.ScopeCongruence
 
 /-!
 # The inputs to typing under a change of entries
@@ -10,6 +12,9 @@ At a fixed inventory, a typing context keeps the new program in its scope
 and gives the same types and uses. Graph formation and the choice of that
 inventory are handled in EntryViews.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.EntryChange
 open Modules (Program EntryDecl withEntries FileId ModId DirId GraphRecord walkFuel Binding
@@ -32,7 +37,7 @@ theorem stdEq : (withEntries p es).stdRoot = p.stdRoot := by
 theorem recordsEq : (withEntries p es).records = p.records := by
   cases h : p.main <;> simp [withEntries, h]
 
-private def replace (r : DirId) (es : List EntryDecl) (x : DirId × GraphRecord) :=
+def replace (r : DirId) (es : List EntryDecl) (x : DirId × GraphRecord) :=
   if x.1 == r then (x.1, { x.2 with entries := es }) else x
 
 private theorem lookup_replace (gs : List (DirId × GraphRecord)) (r d : DirId) :
@@ -333,7 +338,7 @@ private theorem namedConstEq (m : ModId) (n : String) :
 
 /-! ## Typing at a fixed inventory -/
 
-private def inContext (es : List EntryDecl) (cx : TCtx) : TCtx :=
+def inContext (es : List EntryDecl) (cx : TCtx) : TCtx :=
   { cx with sc := inScope es cx.sc }
 
 variable (cx : TCtx)
@@ -615,7 +620,7 @@ contains reports and uses. Change only the context in each loop result,
 leaving the state and the pending initializers intact.
 -/
 
-private def post {α β : Type} (f : α → β) (x : TM α) : TM β :=
+def post {α β : Type} (f : α → β) (x : TM α) : TM β :=
   fun s => (f (x s).1, (x s).2)
 
 private theorem postBind {α β : Type} (f : β → β) (x : TM α) (k : α → TM β) :
@@ -624,7 +629,7 @@ private theorem postBind {α β : Type} (f : β → β) (x : TM α) (k : α → 
 private theorem bindPost {α β : Type} (f : α → α) (x : TM α) (k : α → TM β) :
     (post f x >>= k) = (x >>= fun a => k (f a)) := rfl
 
-private def stepMap {β : Type} (f : β → β) : ForInStep β → ForInStep β
+def stepMap {β : Type} (f : β → β) : ForInStep β → ForInStep β
   | .done b => .done (f b)
   | .yield b => .yield (f b)
 
@@ -642,9 +647,9 @@ private theorem loopMap {α β : Type} (f : β → β) (xs : List α) (b : β)
     | done => rfl
     | yield y => exact ih y
 
-private abbrev Pending := List (List Nat × String × Point × List Nat)
+abbrev Pending := List (List Nat × String × Point × List Nat)
 
-private def inLoop (es : List EntryDecl) (a : TCtx × Pending) : TCtx × Pending :=
+def inLoop (es : List EntryDecl) (a : TCtx × Pending) : TCtx × Pending :=
   (inContext es a.1, a.2)
 
 private theorem bodyMap (xs : List (Nat × StmtW))

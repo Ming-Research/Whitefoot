@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.Embedded
+module
+
+public import Whitefoot.SyntaxProof.Embedded
 
 /-!
 # The certificates of the grammar's shape
@@ -25,28 +27,31 @@ evaluates" of `research/investigations/spec-redesign/LEAN-L2.md` found the
 kernel fast at; its row 871 names the piece's statements.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 /-! ## Computing the certificates -/
 
 /-- Whether a symbol is a nonterminal flagged in `nul`. -/
-private def certSymNul (nul : Array Bool) : ISym → Bool
+def certSymNul (nul : Array Bool) : ISym → Bool
   | .t _ => false
   | .n b => nul.getD b false
 
 /-- The empty-derivation bound of a symbol under `e`; a terminal's is 0. -/
-private def certSymEps (e : Array Nat) : ISym → Nat
+def certSymEps (e : Array Nat) : ISym → Nat
   | .t _ => 0
   | .n b => e.getD b 0
 
 /-- The rank of a symbol under `rk`; a terminal's is 4095. -/
-private def certSymRank (rk : Array Nat) : ISym → Nat
+def certSymRank (rk : Array Nat) : ISym → Nat
   | .t _ => 4095
   | .n b => rk.getD b 4095
 
 /-- The nonterminals that derive the empty string: the least set that holds
 the left side of each rule whose right side is all such nonterminals. -/
-private def certNullable (rules : List (Nat × List ISym)) (n : Nat) : Array Bool := Id.run do
+def certNullable (rules : List (Nat × List ISym)) (n : Nat) : Array Bool := Id.run do
   let mut nul := Array.replicate n false
   for _ in [0:n + 1] do
     let mut changed := false
@@ -59,7 +64,7 @@ private def certNullable (rules : List (Nat × List ISym)) (n : Nat) : Array Boo
 
 /-- The least empty-derivation bounds with `2 + Σ e(rhs) ≤ e(a)` for each
 rule whose right side is all nullable nonterminals. -/
-private def certEps (rules : List (Nat × List ISym)) (nul : Array Bool) (n : Nat) : Array Nat := Id.run do
+def certEps (rules : List (Nat × List ISym)) (nul : Array Bool) (n : Nat) : Array Nat := Id.run do
   let mut e := Array.replicate n 0
   for _ in [0:n + 1] do
     let mut changed := false
@@ -74,7 +79,7 @@ private def certEps (rules : List (Nat × List ISym)) (nul : Array Bool) (n : Na
 
 /-- The greatest ranks, at most 4095, with `R(a) + 2 + Σ e(others) ≤ R(s)`
 for each position `s` of a rule whose other positions are all nullable. -/
-private def certRank (rules : List (Nat × List ISym)) (nul : Array Bool) (e : Array Nat) (n : Nat) :
+def certRank (rules : List (Nat × List ISym)) (nul : Array Bool) (e : Array Nat) (n : Nat) :
     Array Nat := Id.run do
   let mut rk := Array.replicate n 4095
   for _ in [0:n + 1] do
@@ -92,18 +97,18 @@ private def certRank (rules : List (Nat × List ISym)) (nul : Array Bool) (e : A
   return rk
 
 /-- The first two symbols of strings one after the other. -/
-private def certCat (strs : List (List Nat)) : List Nat :=
+def certCat (strs : List (List Nat)) : List Nat :=
   strs.foldr (fun s acc => (s ++ acc).take 2) []
 
 /-- The certified `FIRST_2` string of a symbol, when it has one. -/
-private def certFirstSym (w : Array (Option (List Nat × Nat))) : ISym → Option (List Nat)
+def certFirstSym (w : Array (Option (List Nat × Nat))) : ISym → Option (List Nat)
   | .t x => some [x]
   | .n c => (w.getD c none).map (·.1)
 
 /-- Each nonterminal's `FIRST_2` string and order: in round `k`, each
 nonterminal with none takes the string of the first of its rules whose
 nonterminals had one before the round, and the order `k`. -/
-private def certFirst (rules : List (Nat × List ISym)) (n : Nat) : Array (Option (List Nat × Nat)) := Id.run do
+def certFirst (rules : List (Nat × List ISym)) (n : Nat) : Array (Option (List Nat × Nat)) := Id.run do
   let mut w : Array (Option (List Nat × Nat)) := Array.replicate n none
   for round in [1:n + 2] do
     let prev := w
@@ -121,7 +126,7 @@ private def certFirst (rules : List (Nat × List ISym)) (n : Nat) : Array (Optio
 from the first position of a rule whose left side had one before the round,
 the first two symbols of what follows the position and then that string, and
 the order `k`. -/
-private def certFollow (rules : List (Nat × List ISym)) (n : Nat) (starts : List Nat) (eof : Nat)
+def certFollow (rules : List (Nat × List ISym)) (n : Nat) (starts : List Nat) (eof : Nat)
     (fw : Array (Option (List Nat × Nat))) : Array (Option (List Nat × Nat)) := Id.run do
   let mut w : Array (Option (List Nat × Nat)) := Array.replicate n none
   for s in starts do
@@ -141,13 +146,13 @@ private def certFollow (rules : List (Nat × List ISym)) (n : Nat) (starts : Lis
   return w
 
 /-- Numbers as one number, `w` bits each, the first lowest. -/
-private def certPack (w : Nat) : List Nat → Nat
+def certPack (w : Nat) : List Nat → Nat
   | [] => 0
   | v :: vs => v + 2 ^ w * certPack w vs
 
 /-- A string of at most two symbols below 256 as a number: its length, then
 each symbol in eight bits. -/
-private def certStrCode : List Nat → Nat
+def certStrCode : List Nat → Nat
   | [] => 0
   | [x] => 1 + 4 * x
   | [x, y] => 2 + 4 * x + 1024 * y
@@ -155,7 +160,7 @@ private def certStrCode : List Nat → Nat
 
 /-- The numbers of both certificates, in the order `shapeCertNats`
 describes. -/
-private def certNats : List Nat :=
+def certNats : List Nat :=
   let rules := iRules.toList
   let n := ntNames.length
   let nul := certNullable rules n

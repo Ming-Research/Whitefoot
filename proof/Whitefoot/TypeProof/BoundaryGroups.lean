@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.BoundaryConsts
-import Whitefoot.TypeProof.ArgumentHeads
-import Whitefoot.TypeProof.ModuleInputCompose
+module
+
+public import Whitefoot.TypeProof.BoundaryConsts
+public import Whitefoot.TypeProof.ArgumentHeads
+public import Whitefoot.TypeProof.ModuleInputCompose
 
 /-! # The group introductions of an interface declaration and its definition (#1607)
 
@@ -11,6 +13,9 @@ declaration names the interface the definition's does, and FN-3 checks each
 binder's spelling against that one interface. This file reads that comparison
 off `normalize`, the checks off `groupFaults`, and the one resolution off
 `resolvePath`. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

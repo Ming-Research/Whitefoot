@@ -1,7 +1,9 @@
-import Whitefoot.StateProof.Edges
-import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.Values
-import Whitefoot.StateProof.ValuesFor
+module
+
+public import Whitefoot.StateProof.Edges
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.StateProof.Values
+public import Whitefoot.StateProof.ValuesFor
 
 /-!
 # Composition of the L8 proofs (#893)
@@ -9,6 +11,9 @@ import Whitefoot.StateProof.ValuesFor
 The value and edge proofs together establish `SourceFactsHold` for acts
 other than writes. Writes have their own statement, `WriteKeepsCovered`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

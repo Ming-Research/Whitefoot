@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Returns.Compared
-import Whitefoot.DescribeProof.Returns.Parameters
-import Whitefoot.OwnProofs.ConstantsKept
-import Whitefoot.StateCallsAgree
-import Whitefoot.StateProof.Entry
+module
+
+public import Whitefoot.DescribeProof.Returns.Compared
+public import Whitefoot.DescribeProof.Returns.Parameters
+public import Whitefoot.OwnProofs.ConstantsKept
+public import Whitefoot.StateCallsAgree
+public import Whitefoot.StateProof.Entry
 
 /-!
 # The comparison at a declaration and at the call
@@ -12,6 +14,9 @@ signature omits that list. The comparison takes the projection from
 the argument value and needs only the types of the entry nodes, so the
 mode of a formal does not affect the result.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

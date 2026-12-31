@@ -1,26 +1,31 @@
-import Whitefoot.ReadRecords.Headers
-import Whitefoot.Modules.Written
-import Whitefoot.Rows
-import Whitefoot.Delivery
+module
+
+public import Whitefoot.ReadRecords.Headers
+public import Whitefoot.Modules.Written
+public import Whitefoot.Rows
+public import Whitefoot.Delivery
 
 /-! # Written field selections in annotations [MOD-5, MOD-14] -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 
 open Modules (DeclView SelectionW SelectionBase SelectionStep Role)
 
-private def selectionStep (w : Where) (s : Tree) : SelectionStep :=
+def selectionStep (w : Where) (s : Tree) : SelectionStep :=
   if (child? s "range_tail").isSome || (child? s "erange").isSome then .range
   else if writes s "[" then .index
   else match leaf? s .ident with
     | some x => .field ((leaf? s .typeid).map (·.text)) x.text (tokSpan w.file x)
     | none => .deref
 
-private abbrev Roots := List (String × SelectionBase × List SelectionStep)
+abbrev Roots := List (String × SelectionBase × List SelectionStep)
 
 /-- A routed binder continues at the selected payload. Its declaration
 already accounts for the payload field even if the binder is unused. -/
-private def paths (w : Where) (role : Role) (env : Roots) (n : Tree) : List SelectionW :=
+def paths (w : Where) (role : Role) (env : Roots) (n : Tree) : List SelectionW :=
   n.subtrees.filterMap fun p => do
     let row := p.prod == "effect_path"
     guard (row || p.prod == "place")
@@ -32,7 +37,7 @@ private def paths (w : Where) (role : Role) (env : Roots) (n : Tree) : List Sele
     return { role, base, name := x.text, site := tokSpan w.file x,
              steps := before ++ (if row then [.deref] else []) ++ steps }
 
-private def signatureSelections (w : Where) (formal : Bool) (sig : Modules.FnSigW) (n : Tree) : List SelectionW :=
+def signatureSelections (w : Where) (formal : Bool) (sig : Modules.FnSigW) (n : Tree) : List SelectionW :=
   let env : Roots := (sig.params ++ sig.results).map fun p => (p.name, .parameter p, [])
   let rows := (child? n "effects").toList.flatMap (paths w (if formal then .fnFormal else .effectRow) env)
   let role : Role := if formal then .fnFormal else .contract
@@ -50,7 +55,7 @@ private def signatureSelections (w : Where) (formal : Bool) (sig : Modules.FnSig
     routes.map (·.2) ++ paths w role (bound ++ env) clause
 
 /-- Match the row reader's binding keys to chapter 6 statement indices. -/
-private def bindingRoots (w : Where) (d : DeclView) (fn : SourceFn) (positions : List SPos) : Roots :=
+def bindingRoots (w : Where) (d : DeclView) (fn : SourceFn) (positions : List SPos) : Roots :=
   let statements := Modules.indexed d.stmts
   positions.flatMap fun pos => Id.run do
     let some s := stmtAt fn.body pos | return []
@@ -72,7 +77,7 @@ private def bindingRoots (w : Where) (d : DeclView) (fn : SourceFn) (positions :
     return locals ++ inner.zipIdx.flatMap fun (k, j) =>
       (boundIn s j (pos ++ [j])).map fun (_, key) => (key, .localAt i (st.scope ++ [k]), [])
 
-private def bodySelections (w : Where) (d : DeclView) (n : Tree) : List SelectionW := Id.run do
+def bodySelections (w : Where) (d : DeclView) (n : Tree) : List SelectionW := Id.run do
   if !d.body then return []
   let fn := Kernel.readFn n
   let positions := bodyPositions fn.body

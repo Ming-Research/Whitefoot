@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Coded
+module
+
+public import Whitefoot.DescribeProof.Forms.Coded
 
 /-!
 # The edges of a point the program reaches (part L8, #2000)
@@ -7,6 +9,9 @@ A machine point with a state is its function's first point or one an edge
 arrives at (`point_reached`), and the acts of each edge of such a point that
 has one listed are on a transfer that starts there (`point_coded`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

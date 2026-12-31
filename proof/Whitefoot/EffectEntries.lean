@@ -1,6 +1,11 @@
-import Whitefoot.Rows
+module
+
+public import Whitefoot.Rows
 
 /-! # Source effect rows shared by parallel sites and atomic guards -/
+
+@[expose] public section
+
 
 namespace Kernel
 

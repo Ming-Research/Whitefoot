@@ -1,8 +1,13 @@
-import Whitefoot.ReadRecords.Clauses
+module
+
+public import Whitefoot.ReadRecords.Clauses
 
 /-!
 # Generic lists, signatures and contracts (GRAM-2, EFF-1)
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

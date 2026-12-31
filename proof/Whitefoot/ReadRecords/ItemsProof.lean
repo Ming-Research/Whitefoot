@@ -1,5 +1,7 @@
-import Whitefoot.ReadRecords.BodiesProof
-import Whitefoot.ReadRecords.Items
+module
+
+public import Whitefoot.ReadRecords.BodiesProof
+public import Whitefoot.ReadRecords.Items
 
 /-!
 # Every item a derivation gives meets the source format (GRAM-2)
@@ -9,6 +11,9 @@ hypothesis but the item's derivation, and `unread_reported` says that the
 reader leaves no form out in silence: what it reports is the entry former, and every other form has its
 arm.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

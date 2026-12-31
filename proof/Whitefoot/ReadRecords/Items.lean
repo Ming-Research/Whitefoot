@@ -1,7 +1,9 @@
-import Whitefoot.ReadRecords.Bodies
-import Whitefoot.ReadRecords.Selections
-import Whitefoot.ReadRecords.Values
-import Whitefoot.Modules.Written
+module
+
+public import Whitefoot.ReadRecords.Bodies
+public import Whitefoot.ReadRecords.Selections
+public import Whitefoot.ReadRecords.Values
+public import Whitefoot.Modules.Written
 
 /-!
 # The items of a source record (GRAM-2)
@@ -9,6 +11,9 @@ import Whitefoot.Modules.Written
 `readItem` gives an item's view with the uses of its paths, and `unreadIn` the
 forms of it that the view does not hold. Both are parts of one walk.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

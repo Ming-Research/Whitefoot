@@ -1,6 +1,11 @@
-import Whitefoot.CalleeSuspension
+module
+
+public import Whitefoot.CalleeSuspension
 
 /-! # The saved caller survives all rows above its callee -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

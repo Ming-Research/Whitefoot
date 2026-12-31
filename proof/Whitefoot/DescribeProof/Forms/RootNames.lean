@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.NamesKept
-import Whitefoot.StateProof.Bounds.Places
+module
+
+public import Whitefoot.DescribeProof.Forms.NamesKept
+public import Whitefoot.StateProof.Bounds.Places
 
 /-!
 # The roots the acts of an evaluation leave (part L8, #2123)
@@ -10,6 +12,9 @@ another version (`rootless_roots`). So what is known of where the roots of a
 point's state are placed holds of the state after the acts of an expression, a
 place or a write's target too.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

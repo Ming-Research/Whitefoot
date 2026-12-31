@@ -1,5 +1,7 @@
-import Whitefoot.ReadRecords.TypesProof
-import Whitefoot.ReadRecords.Clauses
+module
+
+public import Whitefoot.ReadRecords.TypesProof
+public import Whitefoot.ReadRecords.Clauses
 
 /-!
 # Clauses meet the source format (REL-1)
@@ -7,6 +9,9 @@ import Whitefoot.ReadRecords.Clauses
 Each path a clause writes is one name or a use, in the domain its last name
 selects or, in a function argument with no member, as a function.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

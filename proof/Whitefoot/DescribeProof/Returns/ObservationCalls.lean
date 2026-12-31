@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.MeasureCallInputs
-import Whitefoot.DescribeProof.Returns.ObservationActs
-import Whitefoot.DescribeProof.ReferentVersions.Calls
+module
+
+public import Whitefoot.DescribeProof.MeasureCallInputs
+public import Whitefoot.DescribeProof.Returns.ObservationActs
+public import Whitefoot.DescribeProof.ReferentVersions.Calls
 
 /-!
 # Read cuts across an earlier call's region writes
@@ -9,6 +11,9 @@ A write above the observed prefix supplies its entire new subtree.
 Otherwise the version and the actual capture each keep their shape
 there. A foreign write below a sibling need not preserve its value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

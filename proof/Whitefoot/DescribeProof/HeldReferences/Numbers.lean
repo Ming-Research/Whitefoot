@@ -1,13 +1,18 @@
-import Whitefoot.DescribeProof.HeldReferences.Settle
-import Whitefoot.DescribeProof.WaysKept.SelectedLength
-import Whitefoot.DescribeProof.Expressions.PlaceIs
-import Whitefoot.DescribeProof.ClauseReads.Selected
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Settle
+public import Whitefoot.DescribeProof.WaysKept.SelectedLength
+public import Whitefoot.DescribeProof.Expressions.PlaceIs
+public import Whitefoot.DescribeProof.ClauseReads.Selected
 
 /-! # A reference to the number of selected entries
 
 The scalar is in a fixed table, outside the version paths of a projected
 range. Its physical check suffices for typing even at an empty selection.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

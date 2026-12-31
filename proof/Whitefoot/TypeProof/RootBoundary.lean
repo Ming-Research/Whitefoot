@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.ScopeTypes
+module
+
+public import Whitefoot.TypeProof.ScopeTypes
 
 /-! # The signature selected by a source call
 
@@ -6,6 +8,9 @@ A call reads the declaration in its own file, with that file's aliases.
 The inventory also reads that file, including when it omits a separate
 implementation of the same function.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.RootValues
 

@@ -1,19 +1,21 @@
-import Whitefoot.OwnProofs.ArgumentWords
-import Whitefoot.OwnProofs.ExitControlSame
-import Whitefoot.OwnProofs.ExitHolding
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.KeySetCalls
-import Whitefoot.OwnProofs.KeySetEdits
-import Whitefoot.OwnProofs.KeySetHeads
-import Whitefoot.OwnProofs.RowHeldFit
-import Whitefoot.OwnProofs.RowKeySets
-import Whitefoot.OwnProofs.RowPrefixPositions
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.OwnProofs.StateHeld
-import Whitefoot.OwnProofs.StructuralRow
-import Whitefoot.OwnProofs.Suspended
-import Whitefoot.OwnProofs.TargetIdentities
+module
+
+public import Whitefoot.OwnProofs.ArgumentWords
+public import Whitefoot.OwnProofs.ExitControlSame
+public import Whitefoot.OwnProofs.ExitHolding
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.KeySetCalls
+public import Whitefoot.OwnProofs.KeySetEdits
+public import Whitefoot.OwnProofs.KeySetHeads
+public import Whitefoot.OwnProofs.RowHeldFit
+public import Whitefoot.OwnProofs.RowKeySets
+public import Whitefoot.OwnProofs.RowPrefixPositions
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.StructuralRow
+public import Whitefoot.OwnProofs.Suspended
+public import Whitefoot.OwnProofs.TargetIdentities
 
 /-!
 # What a step keeps of the shared targets
@@ -33,6 +35,9 @@ argument was passed with is known by the parameter's entry binding, which no
 step of the frame writes, and what the frame may write stays apart from it
 (`apart_kept`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace SharesKept

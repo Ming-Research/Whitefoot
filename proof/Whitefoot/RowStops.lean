@@ -1,4 +1,6 @@
-import Whitefoot.StuckOwners
+module
+
+public import Whitefoot.StuckOwners
 
 /-!
 # What an executed row is stuck for
@@ -7,6 +9,9 @@ A row's execution is stuck at an access that is not defined, which chapter 7
 excludes, or at an end the row itself gives. So a judgment of a row's own ends
 (`RowEnds`) speaks of every reason its execution has.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

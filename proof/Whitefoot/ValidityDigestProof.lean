@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.History
-import Whitefoot.ValidityDigest
+module
+
+public import Whitefoot.DescribeProof.History
+public import Whitefoot.ValidityDigest
 
 /-!
 # A digest answers as its trace does
@@ -9,6 +11,9 @@ every trace, by one invariant of the entries (`Keeps`): each entry is its
 root's last binding with its validity, and a root has one while its reference
 is valid or a range was bound to it last.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ValidityDigest

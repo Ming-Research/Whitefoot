@@ -1,11 +1,16 @@
-import Whitefoot.ReadRecords.ClausesProof
-import Whitefoot.ReadRecords.ExprsProof
-import Whitefoot.ReadRecords.ValuesProof
-import Whitefoot.ReadRecords.Headers
+module
+
+public import Whitefoot.ReadRecords.ClausesProof
+public import Whitefoot.ReadRecords.ExprsProof
+public import Whitefoot.ReadRecords.ValuesProof
+public import Whitefoot.ReadRecords.Headers
 
 /-!
 # Signatures and generic lists meet the source format (GRAM-2, EFF-1)
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

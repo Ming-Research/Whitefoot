@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.RowPrefixPositions
+module
+
+public import Whitefoot.OwnProofs.RowOwners
+public import Whitefoot.OwnProofs.RowPrefixPositions
 
 /-!
 # What each write of a row leaves (part L4, block D, part 4c)
@@ -9,6 +11,9 @@ gives it. There is one entry for each such access (`evWrites_length`), and a
 realized row meets the check of every event at the event's place in the row
 (`RowRun.event_writes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

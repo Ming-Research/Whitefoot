@@ -1,11 +1,16 @@
-import Whitefoot.Chapter6
-import Whitefoot.Modules.Statements
+module
+
+public import Whitefoot.Chapter6
+public import Whitefoot.Modules.Statements
 
 /-! # Inputs of a single chapter 6 module check
 
 The graph grants naming permissions. A bundle can name every registered
 library module, but only the modules it selects supply interface records.
 The larger closure view is used for comparing programs in MOD-8. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

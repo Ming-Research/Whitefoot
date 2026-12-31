@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.HeldOffsets
-import Whitefoot.DescribeProof.Forms.SecondStatement
+module
+
+public import Whitefoot.DescribeProof.Forms.HeldOffsets
+public import Whitefoot.DescribeProof.Forms.SecondStatement
 
 /-!
 # Operands evaluated after a part move (#2122)
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.Forms.SecondStatement
 The temporary bindings used by the rewritten statement occur in
 the actual operands, including the offsets of a borrow.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 
