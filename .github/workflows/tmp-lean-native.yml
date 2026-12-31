@@ -6,53 +6,123 @@ permissions:
   contents: read
   actions: read
 jobs:
-  first:
+  start:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    outputs:
+      parts: ${{ steps.a.outputs.parts }}
+    steps:
+      - id: a
+        run: echo 'parts=[]' >> "$GITHUB_OUTPUT"
+  judge:
+    name: ${{ needs.start.outputs.parts != '[]' && 'proof' || 'proof after the parts' }}
+    needs: start
+    if: ${{ needs.start.outputs.parts != '[]' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: 'true'
+  names:
+    needs: [start, judge]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 25017f544b878f8fc149a2af087dd6345260d5cc
+          persist-credentials: false
+      - run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs" -q '.jobs[]|[.name,.status,.conclusion,.started_at]|@tsv'
+          time git fetch --quiet --no-tags --depth=1 --filter=blob:none origin "$GITHUB_SHA"
+          time for f in .github/proof-share.pl .github/proof-sources.pl .github/actions/proof-share/action.yml .github/actions/proof-share/dist/index.js; do git show "$GITHUB_SHA:$f" | wc -c; done
+          time git fetch --quiet --no-tags --refetch --depth=1 --no-filter origin c3776a6e75c8ff 2>&1 | tail -1 || true
+          time git fetch --quiet --no-tags --depth=1 --no-filter origin refs/heads/main
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
       - uses: actions/cache/restore@v6
         with:
           path: proof/whitefoot-times
           key: proof-times-${{ runner.os }}-none
           restore-keys: proof-times-${{ runner.os }}-
-      - name: Compile the edited modules first, on paper
+      - run: mv proof/whitefoot-times "$RUNNER_TEMP/times-1"
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-8c78729c45
+          restore-keys: proof-times-${{ runner.os }}-8c78729c45
+      - run: mv proof/whitefoot-times "$RUNNER_TEMP/times-2" || true
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-889399770f
+          restore-keys: proof-times-${{ runner.os }}-889399770f
+      - run: mv proof/whitefoot-times "$RUNNER_TEMP/times-3" || true
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-da97a1ff71
+          restore-keys: proof-times-${{ runner.os }}-da97a1ff71
+      - run: mv proof/whitefoot-times "$RUNNER_TEMP/times-4" || true
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-${{ runner.os }}-99fff8954c
+          restore-keys: proof-times-${{ runner.os }}-99fff8954c
+      - run: mv proof/whitefoot-times "$RUNNER_TEMP/times-5" || true
+      - name: Replay
         run: |
           export api=repos/$GITHUB_REPOSITORY/actions T=$RUNNER_TEMP
-          cp .github/proof-sources.pl research/investigations/test-economy/lean-*.pl proof/whitefoot-times "$T/"
+          gh api "$api/caches?key=proof-times-Linux-&sort=created_at&direction=desc&per_page=100" -q '.actions_caches[]|[.created_at,.key,.ref]|@tsv' | head -6
+          cp .github/proof-sources.pl research/investigations/test-economy/lean-replay.pl "$T/"
+          cp "$T/times-1" "$T/times-new"
+          for how in min median; do HOW=$how perl -e 'my %t; for my $f (@ARGV) { open my $i, "<", $f or next; while (<$i>) { /^(\d+) (.+)$/ or next; push @{$t{$2}}, $1 } } for (sort keys %t) { my @v = sort { $a <=> $b } @{$t{$_}}; print $ENV{HOW} eq "min" ? $v[0] : $v[@v/2], " $_\n" }' "$T"/times-[1-5] > "$T/times-$how"; done
+          for f in "$T"/times-*; do awk -v f="${f##*/}" '{s+=$1} END {print f, NR, s/1000}' "$f"; done
+          wc -l "$T"/times-*
           for page in 1 2 3; do gh api "$api/workflows/fast.yml/runs?status=completed&per_page=100&page=$page" -q '.workflow_runs[].id'; done > ids
+          jobs() { gh api "$api/runs/$1/jobs?filter=latest&per_page=100" > "$T/j-$1.json" || true; }
+          export -f jobs; xargs -P 12 -I{} bash -c 'jobs {}' < ids
+          for r in $(cat ids); do jq -e '[.jobs[]|select(.name|startswith("Lean part ("))]|length==8 and all(.conclusion=="success")' "$T/j-$r.json" > /dev/null 2>&1 && echo "$r"; done | head -12 > chosen
+          wc -l < chosen
           one() {
-            j=$T/j-$1.json; gh api "$api/runs/$1/jobs?filter=latest&per_page=100" > "$j" || return 0
-            [ "$(jq '[.jobs[]|select(.name|startswith("Lean part ("))|select(.conclusion=="success" or .conclusion=="failure")]|length' "$j")" -ge 6 ] || return 0
-            mkdir -p "$T/logs/$1"; gh api "$api/runs/$1/logs" > "$T/$1.zip" && unzip -q -o "$T/$1.zip" -d "$T/logs/$1" || true
+            r=$1; d=$T/r-$r; mkdir -p "$d"
+            gh api "$api/runs/$r/logs" > "$d/l.zip" && unzip -q -o "$d/l.zip" -d "$d/logs"
+            commit=$(grep -hoE 'ref: [0-9a-f]{40}' "$d"/logs/*part*0*.txt | head -1 | cut -c6-)
+            gh api "$api/runs/$r/artifacts?per_page=100&name=x" > /dev/null || true
+            for p in 0 1 2 3 4 5 6 7; do
+              id=$(gh api "$api/runs/$r/artifacts?name=proof-part-$p" -q '.artifacts[0].id')
+              gh api "$api/artifacts/$id/zip" > "$d/$p.zip" && unzip -q -p "$d/$p.zip" part.tar.zst | zstd -dc | tar --full-time -tvf - | grep -E '\.(setup\.json|trace)$' > "$d/$p.list"; rm -f "$d/$p.zip"
+            done
+            echo "$commit" > "$d/commit"
           }
-          export -f one; xargs -P 16 -I{} bash -c 'one {}' < ids
-          ls "$T/logs" | sort -rn | head -64 > chosen
-          for r in $(cat chosen); do
-            d=$T/logs/$r
-            grep -hoE 'ref: [0-9a-f]{40}' "$d"/*part*0*.txt | head -1 | cut -c6- > "$d/commit"
-            grep -hoE 'Cache restored from key: \S+' "$d"/*part*0*.txt | head -1 | sed -E 's/.*key: //' > "$d/key"
-            grep -hE '✖ \[[0-9]+/[0-9]+\] Building [^ :]+( |$)' "$d"/*part*.txt | sed -E 's/.*Building ([^ ]+).*/\1/' | sort -u > "$d/failed"
-          done
-          cat "$T"/logs/*/commit | sort -u | xargs -n 20 git fetch -q --no-tags origin || true
-          for r in $(cat chosen); do git worktree add -q --no-checkout --detach "$T/w-$r" "$(cat "$T/logs/$r/commit")" && git -C "$T/w-$r" sparse-checkout set proof 2>/dev/null; done
+          export -f one; xargs -P 4 -I{} bash -c 'one {}' < chosen
+          cat > "$T/own.pl" <<'P'
+          use strict; use Time::Local; my ($d, $jobs) = @ARGV; my %speed; my ($busy, %own);
+          for my $f (glob "$d/logs/*part*.txt") { open my $i, '<', $f; while (<$i>) { $speed{$1} = $2 if /Machine (\d+) takes ([0-9.]+) times the mean/ } }
+          for my $p (0 .. 7) { my %t; open my $i, '<', "$d/$p.list" or next; while (<$i>) {
+            my ($day, $time, $name) = /(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d(?:\.\d+)?) (\S+)$/ or next; my @d = split /-/, $day; my ($h, $m, $s) = split /:/, $time;
+            my $at = timegm(0, $m, $h, $d[2], $d[1] - 1, $d[0]) + $s;
+            if ($name =~ m{build/ir/(.+)\.setup\.json$}) { $t{$1}[0] = $at } elsif ($name =~ m{build/lib/lean/(.+)\.trace$}) { $t{$1}[1] = $at } }
+            for (keys %t) { my ($a, $b) = @{ $t{$_} }; next unless $a && $b && $b >= $a; $busy += $b - $a; $own{$_} = 1000 * ($b - $a) / ($speed{$p} || 1) } }
+          open my $o, '>', "$d/own"; printf {$o} "%d %s.lean\n", $own{$_}, $_ for sort keys %own;
+          printf "%d modules, %.0f s of Lean, speeds %s\n", scalar keys %own, $busy, join ' ', map { $speed{$_} // '-' } 0 .. 7;
+          P
+          sed -i 's/^          //' "$T/own.pl"
+          perl -v | sed -n 2p
+          # Fetched one after another, as they share the repository.
+          for r in $(cat chosen); do c=$(cat "$T/r-$r/commit"); git fetch -q --no-tags --depth 1 origin "$c" && git worktree add -q --detach "$T/w-$r" "$c" || echo "no commit of $r"; done
           two() {
-            r=$1; d=$T/logs/$r; cd "$T/w-$r" && git checkout -q 2>/dev/null
-            tree=$(grep -oE -- '-[0-9a-f]{40}(-partial-.*)?$' "$d/key" | cut -c2-41)
-            [ -n "$tree" ] || { echo "$r no start" > "$d/said"; return 0; }
-            git cat-file -e "$tree" 2>/dev/null || git fetch -q origin "$tree" 2>/dev/null
-            git diff --no-renames --name-only "$tree" HEAD:proof > "$d/changed" 2>/dev/null || { echo "$r no tree" > "$d/said"; return 0; }
-            work=$(perl "$T/lean-part-work.pl" "$d" | tail -1 | cut -f5-7)
-            jobs=$(jq '[.jobs[]|select(.name|startswith("Lean part ("))|((.completed_at|fromdate)-(.started_at|fromdate))]|add' "$T/j-$r.json")
-            wall=$(jq '[.jobs[]|select(.name|startswith("Lean part ("))|((.completed_at|fromdate)-(.started_at|fromdate))]|max' "$T/j-$r.json")
-            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$r" "$(grep -q partial "$d/key" && echo partial || echo passed)" "$jobs" "$wall" "$work" "$(timeout 60 perl "$T/lean-first-modules.pl" "$T/proof-sources.pl" "$T/whitefoot-times" "$d/changed" "$d/failed" 2>&1 | tail -1)" > "$d/said"
+            r=$1; d=$T/r-$r
+            { echo "RUN $r"; perl "$T/own.pl" "$d"
+              jq -r '[.jobs[]|select(.name|startswith("Lean part ("))]|"build steps s \([.[].steps[]|select(.name=="Build this machine'"'"'s modules")|((.completed_at|fromdate)-(.started_at|fromdate))]|join(" "))  jobs s \([.[]|((.completed_at|fromdate)-(.started_at|fromdate))]|join(" "))"' "$T/j-$r.json"
+              cd "$T/w-$r" && for k in new min median; do echo "by $k"; timeout 100 perl "$T/lean-replay.pl" "$T/proof-sources.pl" "$T/times-$k" "$d/own" 8; done; } > "$d/said" 2>&1
           }
-          export -f two; xargs -P 6 -I{} bash -c 'two {}' < chosen
-          printf 'run\tstart\tparts_s\tlongest_s\tbuilt\tfailed\tlean_s\tedited\tedited_s\trejected\trejected_edited\trebuilt\test_before\test_after\n'
-          cat "$T"/logs/*/said
+          export -f two; xargs -P 4 -I{} bash -c 'two {}' < chosen
+          echo "modules Lean_s chain | end by kept,own for 8"
+          cat "$T"/r-*/said
