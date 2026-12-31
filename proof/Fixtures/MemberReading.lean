@@ -751,22 +751,17 @@ example {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
     SavedTurn.guardBefore inputs run L atSite loop
   exact ⟨n, parent, frame, fs, events, look, stack, name, pos, phase, ran⟩
 
-/-- `BeforeLaunch` for every launch at this edge, with no recorded read
-or header among the inputs. -/
+/-- `BeforeLaunch` for every launch at this edge, with no recorded read,
+header or separation of the loop's binder among the inputs. -/
 theorem historyFromRun {R : Reader} {src : SourceProgram} {start : EntryStart}
     {received : start.Formed} {env : Env} (w : Witness R)
     {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
     (accepted : R.Accepts src) (rows : RowPremises w src env start received)
-    (formed : SitesFormed (R.code src))
+    (formed : SitesFormed (R.code src)) (reads : R.Reads src)
+    (names : ReaderNames (R.code src).base.params (R.code src).base.source)
     (rest : ∀ ms p j st g es cs q, ms p = m → ms (j+1) = b →
       ∀ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
       EndpointsTyped (R.started src start received) ms j st g ∧
-      (∀ s, (R.code src).siteAt g.point = some s → s.form ≠ .run →
-        ∀ fn pi, (R.source src).fn? s.fn = some fn → posInfo fn s.first = some pi →
-          (loopBinder pi.stmt s.first).startsWith copyPrefix = false ∧
-          loopBinder pi.stmt s.first ∉
-            ((loopMember s.fn fn g.point.inside g.act s.first pi (g.point.refs.map (·.1))).inputs ++
-              g.point.refs).map Prod.fst) ∧
       (∀ x v prior rest, g.point.refs = prior ++ (x,v)::rest → x ∉ rest.map Prod.fst →
         ∀ c a place, Uses w src (es[k.index]'L.index).1 c a place x → ∀ ts, v.targets = some ts →
         ∃ root i, (ms j).store.rootExists root = true ∧
@@ -776,8 +771,8 @@ theorem historyFromRun {R : Reader} {src : SourceProgram} {start : EntryStart}
             Trail w src (R.started src start received) env ms j root ts v i bound h (ms j).trace a)) :
     BeforeLaunch w src start received env m b y k := by
   intro ms p j run last post st g es cs q L _ _ _
-  obtain ⟨typed, fresh, trail⟩ := rest ms p j st g es cs q last post L
-  exact starterHistory w (CalleeRows.inputs rows accepted.contexts formed) run L typed fresh trail
+  obtain ⟨typed, trail⟩ := rest ms p j st g es cs q last post L
+  exact starterHistory w (CalleeRows.inputs rows accepted.contexts formed) run L reads names typed trail
 
 #print axioms historyFromRun
 end Probe.MemberReading
