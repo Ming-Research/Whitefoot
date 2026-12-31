@@ -106,10 +106,37 @@ def spot (p : SitePlace) : SitePlace :=
 theorem never_spot {src : Source} (R : SoloReader src) (p q : SitePlace) :
     siteNever R none p q = siteNever R none (spot p) (spot q) := rfl
 
+theorem term_spot (p q : SitePlace) (a : Sym) : offsetTerm p q a = offsetTerm (spot p) (spot q) a := by
+  have side : ∀ c : Bool, (if c then q else p).offsets = (if c then spot q else spot p).offsets := by
+    intro c
+    cases c <;> rfl
+  cases a with
+  | «at» n =>
+    unfold offsetTerm
+    dsimp only
+    rw [side]
+  | header => rfl
+
+theorem pair_spot (p q : SitePlace) (op : Cmp) (a b : Sym) :
+    questionRel.pair p q op a b = questionRel.pair (spot p) (spot q) op a b := by
+  unfold questionRel.pair
+  rw [term_spot p q a, term_spot p q b]
+
 theorem answers_spot {src : Source} (R : SoloReader src) (p q : SitePlace) {x : Query String} (plain : x.isApart = false) :
     siteAnswers R none p q x = siteAnswers R none (spot p) (spot q) x := by
-  cases x <;> first
-    | rfl
-    | cases plain
+  have of_rel : questionRel p q x = questionRel (spot p) (spot q) x := by
+    cases x with
+    | ne a b => exact pair_spot p q .ne a b
+    | lt a b => exact pair_spot p q .lt a b
+    | le a b => exact pair_spot p q .le a b
+    | _ => rfl
+  have states : pairStates R none p q = pairStates R none (spot p) (spot q) := rfl
+  have by_rel : ∀ (p q : SitePlace) (holds : Rel → Bool), answered src p q holds x = (questionRel p q x).any holds := by
+    intro p q holds
+    cases x with
+    | apart a b => exact Bool.noConfusion plain
+    | _ => rfl
+  unfold siteAnswers answersIn
+  rw [by_rel, by_rel, of_rel, states]
 
 end MemberProbe.CopyCases
