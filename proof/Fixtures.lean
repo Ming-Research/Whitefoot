@@ -42,6 +42,7 @@ import Fixtures.Calls
 import Fixtures.CallsTesting
 import Fixtures.CallInvariantsTesting
 import Fixtures.RowLengthsTesting
+import Fixtures.RunLengthOperands
 import Fixtures.DispatchValues
 import Fixtures.ExactFit
 import Fixtures.LibraryValues
