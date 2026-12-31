@@ -1,0 +1,94 @@
+name: Show that the controls catch the old rules
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+jobs:
+  instances:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Leave out the relations, the added classes and the parent rule
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.core_pattern=core
+          curl -sSfL --retry 5 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh -o "$RUNNER_TEMP/elan-init.sh"
+          sh "$RUNNER_TEMP/elan-init.sh" -y --default-toolchain none
+          export PATH="$HOME/.elan/bin:$PATH"
+          python3 - <<'PY'
+          p = 'proof/StandardAxioms.lean'
+          s = open(p).read()
+          for old, new in ((' ``Dvd, ``NatPow, ``HomogeneousPow,', ''), (' ``HasEquiv, ``Setoid,', ''),
+                           ('``LT, ``LE, ', ''), (', ``Functor, ``Pure, ``Bind, ``Seq, ``SeqLeft, ``SeqRight', ''),
+                           ('.any fun p => !(operands p).isEmpty then', '.any fun _ => false then')):
+              assert s.count(old) == 1, old
+              s = s.replace(old, new)
+          open(p, 'w').write(s)
+          PY
+          status=0
+          bash .github/test-standard-instances.sh > old 2>&1 || status=$?
+          echo "without the added classes: exit $status"
+          grep 'error:' old
+          test "$status" != 0
+          grep -q 'prohibited Fixtures Other.globalBad ' old
+          for name in customLt customLe customDvd customPow customSetoid customBind customOrder; do
+            if grep "prohibited Fixtures Other.$name " old; then exit 1; fi
+            echo "missed $name"
+          done
+          git restore proof
+          status=0
+          bash .github/test-standard-instances.sh > new 2>&1 || status=$?
+          grep 'error:' new
+          echo "with them: exit $status"
+          exit "$status"
+  scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Restore one old rule at a time
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.core_pattern=core
+          share=.github/actions/proof-share
+          tried=0
+          # try NAME MESSAGE COMMAND...: the command fails and says the message.
+          try() {
+            local name=$1 said=$2
+            shift 2
+            git diff --quiet && { echo "$name changed nothing"; exit 1; }
+            local status=0
+            "$@" > out 2>&1 || status=$?
+            echo "== $name: exit $status"
+            grep -m2 -F "$said" out || { tail -40 out; exit 1; }
+            [ "$status" != 0 ] || exit 1
+            tried=$((tried + 1))
+            git restore .
+          }
+          exchange() { rm -rf ../work; mkdir ../work; node "$share/test.mjs" "$PWD/../work"; }
+          controls() { perl .github/run-check.pl repository-invariants bash .github/test-proof-check.sh; }
+          exchange
+          echo "== the exchange as it is: exit 0"
+          sed -i '/^export function pause/a\  lasts = 95 * 60000;' "$share/exchange.mjs"
+          try 'exchange left at 95 minutes' 'a machine with room for 316 gave' exchange
+          git show fabcf47225:$share/dist/index.js > "$share/dist/index.js"
+          try 'bundle not rebuilt' 'the bundle took' exchange
+          sed -i 's/, String(minutes)\]/]/' "$share/dist/index.js"
+          try 'minutes lost at the child' "the process of the bundle said" exchange
+          sed -i '/^          minutes: 155$/d' .github/workflows/fast.yml
+          try 'fast.yml gives no minutes' 'the exchange of fast.yml does not last' controls
+          sed -i '/then KEPT=none; fi$/d' .github/workflows/fast.yml
+          try 'an old kept state' 'mixed fallback: kept as' controls
+          sed -i 's/if \[ "\$RESULT" != success \] || \[ -n "\$ended" \]; then/if [ "$RESULT" != success ]; then/' .github/workflows/fast.yml
+          try 'only the matrix is asked' 'ended in unknown' python3 -B .github/junit.py --self-test
+          sed -i "s/^        if: .*needs.proof-part.result == 'success' && steps.join.outputs.failed == 'false'.*/        if: \${{ needs.proof-part.result == 'success' || needs.proof-part.result == 'skipped' }}/" .github/workflows/fast.yml
+          try 'a build after an unlisted part' 'AssertionError' python3 -B .github/junit.py --self-test
+          echo "$tried old rules were caught"
+          test "$tried" = 7
