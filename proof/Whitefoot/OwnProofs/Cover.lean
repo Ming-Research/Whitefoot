@@ -59,7 +59,7 @@ theorem OffWord.map {α : Type} {f : α → SAccess Ty} {xs : List α} (h : ∀ 
   exact h x
 
 /-- Resolving a place accesses no cell's word. -/
-private theorem OffWord.basic {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (resolveWithKeys (keyAccesses kw c.body st) c st p) := by
+theorem OffWord.basic {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (resolveWithKeys (keyAccesses kw c.body st) c st p) := by
   have sym (i : Sym) : OffWord (symRead (Ty := Ty) c.body i) := by
     unfold symRead
     split

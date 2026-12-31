@@ -391,7 +391,7 @@ theorem operands_strike (I : Inside d pre post e) {xs : List (Arg Ty)}
     rintro y hy q m rfl z hz
     rcases (I.typed.2 q (places _ hy q rfl)).root with ⟨w, hw⟩ | ⟨w, hw⟩ <;> rw [hw] at hz <;> cases hz
   rw [hx] at clean rooted
-  obtain ⟨_, _, _, owns⟩ := operands_at l (.start I.inv I.good.liveNodup)
+  obtain ⟨_, _, _, owns, _, _⟩ := operands_at l (.start I.inv I.good.liveNodup)
     (fun y hy => rooted y (List.mem_append_left _ hy)) clean
   have hs := I.since eq count low high at_
   rw [before] at hs

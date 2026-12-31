@@ -1235,6 +1235,32 @@ theorem direct_forms_range {tc : TypeCells T} {body : Body T} {i : Sym}
         exact check.1.1.1
       · exact ih _ h.2 m
 
+/-- The read of a byte of a direct key is of an element of the range its
+operand forms, and what the element holds, if anything, is a byte. -/
+theorem direct_fresh (ordered : directKeysOrdered c.tc c.body [] c.body.directKeys = true)
+    {i : Sym} (defn : (i,p) ∈ c.body.directKeys) {n : Nat} {ls : List (Loc T)}
+    (held : accessHeld c val entry s rt act prior acc
+      ⟨.read, ls, false, none, some (.key ⟨none,i,some n⟩)⟩ = true) :
+    ∃ b es, RowEdit.fresh c val entry s rt act (boundSoFar act prior) p = some (.elems b es) ∧ acc.place ∈ es ∧
+      ∀ v, s.get? acc.place = some (.owned v) → (Prelude.KeySet.byte (some v)).isSome = true := by
+  obtain ⟨_,var,found⟩ := (directKeysOrdered_lookup ordered).2 i p defn
+  simp only [accessHeld, Option.all_some, keyHeld, KeyRead.selection, KeyRead.operand?,
+    var, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, found, Option.bind_some] at held
+  cases fresh : RowEdit.fresh c val entry s rt act (boundSoFar act prior) p with
+  | none => simp [fresh] at held
+  | some z =>
+    cases z with
+    | one q => simp [fresh] at held
+    | elems b es =>
+      simp only [fresh] at held
+      obtain ⟨_,_,ok⟩ := any_witness held
+      have mem : acc.place ∈ es := List.mem_of_getElem? (beq_iff_eq.mp (Bool.and_eq_true_iff.mp ok).1)
+      refine ⟨b, es, rfl, mem, fun v get => ?_⟩
+      have value := (Bool.and_eq_true_iff.mp ok).2
+      simp only [get] at value
+      rw [beq_iff_eq.mp value]
+      rfl
+
 theorem direct_key_there (law : LawfulCells c.tc)
     (ordered : directKeysOrdered c.tc c.body [] c.body.directKeys = true)
     {i : Sym} (defn : (i,p) ∈ c.body.directKeys)
@@ -1247,21 +1273,9 @@ theorem direct_key_there (law : LawfulCells c.tc)
       ⟨.read, ls, false, none, some (.key ⟨none,i,some n⟩)⟩ = true) :
     OwnOrigin c s act (boundSoFar act prior) p acc.place.root ∧
       s.placeExists acc.place = true ∧ s.holds acc.place = true := by
-  obtain ⟨_,var,found⟩ := (directKeysOrdered_lookup ordered).2 i p defn
-  have range := direct_forms_range ordered defn
-  simp only [accessHeld, Option.all_some, keyHeld, KeyRead.selection, KeyRead.operand?,
-    var, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, found, Option.bind_some] at held
-  cases fresh : RowEdit.fresh c val entry s rt act (boundSoFar act prior) p with
-  | none => simp [fresh] at held
-  | some z =>
-    cases z with
-    | one q => simp [fresh] at held
-    | elems b es =>
-      simp only [fresh] at held
-      obtain ⟨_,_,ok⟩ := any_witness held
-      have mem : acc.place ∈ es := List.mem_of_getElem? (beq_iff_eq.mp (Bool.and_eq_true_iff.mp ok).1)
-      obtain ⟨_,typed⟩ := direct_address range sibs fresh
-      exact direct_there law ground beside parts root fresh mem (typed _ mem)
+  obtain ⟨_, _, fresh, mem, _⟩ := direct_fresh ordered defn held
+  obtain ⟨_,typed⟩ := direct_address (direct_forms_range ordered defn) sibs fresh
+  exact direct_there law ground beside parts root fresh mem (typed _ mem)
 
 end Kernel.PlaceReads
 
