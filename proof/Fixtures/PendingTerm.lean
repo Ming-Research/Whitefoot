@@ -5,7 +5,7 @@ import Fixtures.RowsRealized
 /-! # The code of the pending case as a term
 
 The kernel reads the source and its sites here from literals. The equalities
-that relate them to `Pending.program` are checked beside their use. -/
+that relate them to `Pending.program` are evaluated here, not proved. -/
 
 namespace MemberProbe.CopyCases.Pending
 
@@ -33,6 +33,10 @@ elab "pending_sites%" : term => return listExpr (Lean.mkConst ``SourceSite) (pro
 
 def src : Source := pending_source%
 def sites : List SourceSite := pending_sites%
+
+-- `sourceExpr` leaves out only the linked declarations, and there are none.
+#guard sourceExpr src == sourceExpr program.source && program.source.linked.isEmpty
+#guard sites.map siteExpr == program.code.sites.map siteExpr
 
 /-- The rows of the program, with the walks that release a call statement's
 result. `codeOf` gives none, so there a call of a `unit` function has no

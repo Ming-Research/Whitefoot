@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        piece: [Evals, Launch0, Launch9, Launch11, Parts9, Declared0, Declared9, Declared11, Negatives]
+        piece: [Evals, Launch0, Launch9, Launch11, Parts9, Declared0, Declared9, Declared11, Files]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -64,9 +64,7 @@ jobs:
           if piece.startswith('Launch'):
               text = launches + opts + thm('whole', f'launchOk {piece[6:]}')
           elif piece.startswith('Declared'):
-              text = defs + opts + thm('whole', f'contributesWith declared {piece[8:]}')
-          elif piece == 'Negatives':
-              text = defs + opts + 'theorem undeclared_fails' + rest.split('theorem undeclared_fails', 1)[1]
+              text = defs + opts + thm('whole', f'contributesAt {piece[8:]}')
           elif piece == 'Parts9':
               def each(body): return f'match head (ms 9) (who 9) with | none => false | some g => (placesOf g 0).all fun p => (placesOf g 1).all fun q => {body}'
               text = launches + opts
@@ -101,7 +99,7 @@ jobs:
           #eval show IO Unit from do
             for j in launches do
               timed s!"launch {j}" fun _ => launchOk j
-              timed s!"declared {j}" fun _ => contributesWith declared j
+              timed s!"declared {j}" fun _ => contributesAt j
               let some g := head (ms j) (who j) | IO.println s!"no head {j}"
               for k in [0, 1] do
                 for a in declared g.point k do
@@ -119,4 +117,10 @@ jobs:
           open('probe.lean', 'w').write(text if text.rstrip().endswith('end MemberProbe.CopyCases.Pending') else text + tail)
           EOF
           ulimit -c 0
+          if [ "$PIECE" = Files ]; then
+            for n in PendingTerm ExternalBindings PendingEntry PendingOmitted; do
+              sudo systemd-run --quiet --scope --uid="$(id -u)" -p MemoryMax=14G -p MemorySwapMax=0 env PATH="$PATH" HOME="$HOME" timeout 700 lake build --wfail "Fixtures.$n" 2>&1 | grep -v "Replayed\|✔" | cut -c1-900 | head -200 ; echo "$n ended with ${PIPESTATUS[0]}"
+            done
+            exit 0
+          fi
           sudo systemd-run --quiet --scope --uid="$(id -u)" -p MemoryMax=14G -p MemorySwapMax=0 env PATH="$PATH" HOME="$HOME" timeout 1500 /usr/bin/time -v lake env lean probe.lean 2>&1 | grep -v "Page size\|Average\|Swaps\|Socket\|Signals\|faults\|context\|File system" | cut -c1-900 | head -500 ; echo "$PIECE ended with ${PIPESTATUS[0]}"

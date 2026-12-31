@@ -119,11 +119,15 @@ import Fixtures.RowPlaces
 import Fixtures.FrozenBorrow
 import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
+import Fixtures.AskedOffsets
+import Fixtures.ExternalBindings
 import Fixtures.PendingProgram
 import Fixtures.PendingApplied
 import Fixtures.PendingContributions
+import Fixtures.PendingEntry
 import Fixtures.PendingLaunches
 import Fixtures.PendingNames
+import Fixtures.PendingOmitted
 import Fixtures.PendingPaths
 import Fixtures.PendingRealizes
 import Fixtures.PendingRun

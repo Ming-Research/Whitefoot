@@ -1,3 +1,4 @@
+import Fixtures.AskedOffsets
 import Fixtures.PendingProgram
 import Whitefoot.CallProof.SourceNaming
 import Whitefoot.CallProof.MemberFrozen
@@ -745,12 +746,27 @@ def arrayPath : RPlace String := ⟨.binding binder, [.index arrayCell (.at 0)]�
 def atIndex (start : Machine SourcePt) (y : StrandId) (i : Nat) (q : SitePlace) : Bool :=
   q.place == arrayPath && q.current.isNone && offsetOK code taking.unordered start y q i
 
+abbrev reader : SoloReader code.code.base.source := memberReads code.code.base.params code.code.base.source
+
+/-- What the judge answers of two places is true of the indices `i` and `j`, and
+no answer comes from a row. -/
+def answersTrue (i j : Nat) (q d : SitePlace) : Bool :=
+  decide (q.offsets.length ≤ 1) && decide (d.offsets.length ≤ 1) && (code.code.same q d).isEmpty &&
+    !rowSeparates code.code.base.source q d && queries.all fun x => told i j q d x || !siteAnswers reader none q d x
+
 def across (start : Machine SourcePt) (g : Frame SourcePt) (y z : StrandId) (i j : Nat) : Bool :=
   let view := code.code.launchView g.point
-  let reader := memberReads code.code.base.params code.code.base.source
   (Pending.entriesFor (view.member i).accesses).any fun q => atIndex start y i q &&
     (Pending.entriesFor (view.member j).accesses).any fun d => atIndex start z j d &&
-      separatedBy (code.code.same q d) (siteAnswers reader none q d) q d
+      separatedBy (code.code.same q d) (siteAnswers reader none q d) q d && answersTrue i j q d
+
+/-- The answers the judge has of the element at `i` and the one at `j`. -/
+structure Answers (i j : Nat) (ans : Query String → Bool) : Prop where
+  holds : ∀ x : Query String, x.isApart = false → ans x = true → ∀ (tc : TypeCells String) (st : Store) (act : ActId),
+    x.holds tc (joinSides (fun _ => i) (fun _ => j)) st act = true
+  rowless : ∀ x y, ans (.apart x y) = false
+  judged : judgeLoc siteCells ans (.path ⟨.binding binder, [.index arrayCell (.at 0)]⟩)
+    (.path ⟨.binding binder, [.index arrayCell (.at 1)]⟩) = .disjoint
 
 /-- Check both sides at the common loop launch, including the actual
 member that supplies each solo execution of the nested statement. -/
@@ -766,17 +782,25 @@ theorem compared {ms p j st g xs cs next y z k l}
       (code.code.launchView g.point).Lists k.index q ∧ (code.code.launchView g.point).Lists l.index d ∧
       SiteValue code taking.unordered (ms j) g k.index q (fun _ => k.index) ∧
       SiteValue code taking.unordered (ms j) g l.index d (fun _ => l.index) ∧
-      judgeLoc siteCells (siteAnswers (memberReads code.code.base.params code.code.base.source) none q d)
-        (q.loc.mapSyms (siteSide (code.code.same q d) false))
-        (d.loc.mapSyms (siteSide (code.code.same q d) true)) = .disjoint := by
+      Answers k.index l.index (siteAnswers reader none q d) := by
   have old : FrameStep.Allocated (ms j) ([], 0) := start_allocated run (Nat.le_of_lt L.begins.lt)
   refine ⟨old, fun h => begun_after run L.begins.begins L.begins.lt h old,
     fun h => begun_after run B.begins.begins B.begins.lt h old, ?_⟩
   simp only [across, List.any_eq_true, Bool.and_eq_true, atIndex, beq_iff_eq,
     Option.isNone_iff_eq_none, separatedBy] at ok
-  obtain ⟨q, mq, ⟨⟨pq, cq⟩, vq⟩, d, md, ⟨⟨pd, cd⟩, vd⟩, sep, _⟩ := ok
-  refine ⟨q, d, by simp [SitePlace.loc, cq, pq], by simp [SitePlace.loc, cd, pd],
-    ?_, ?_, value_of_check run L vq, value_of_check run B vd, sep⟩
+  obtain ⟨q, mq, ⟨⟨pq, cq⟩, vq⟩, d, md, ⟨⟨⟨pd, cd⟩, vd⟩, sep, _⟩, truth⟩ := ok
+  have lq : q.loc = .path arrayPath := by simp [SitePlace.loc, cq, pq]
+  have ld : d.loc = .path arrayPath := by simp [SitePlace.loc, cd, pd]
+  refine ⟨q, d, lq, ld, ?_, ?_, value_of_check run L vq, value_of_check run B vd, ?_⟩
+  rotate_left 2
+  · unfold answersTrue at truth
+    simp only [Bool.and_eq_true, decide_eq_true_eq, List.isEmpty_iff, Bool.not_eq_true'] at truth
+    obtain ⟨⟨⟨⟨small, small'⟩, same⟩, rowless⟩, all⟩ := truth
+    rw [same, lq, ld] at sep
+    refine ⟨fun x plain yes tc st act => ?_, fun _ _ => rowless, sep⟩
+    have one := List.all_eq_true.mp all x (query_known small small' plain yes)
+    rw [yes, Bool.not_true, Bool.or_false] at one
+    exact told_holds (fun _ => rfl) (fun _ => rfl) one tc st act
   · obtain ⟨a, mem, ha⟩ := List.mem_filterMap.mp mq
     split at ha
     · exact ⟨a, mem, ha⟩

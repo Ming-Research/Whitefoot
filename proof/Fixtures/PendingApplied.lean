@@ -1,4 +1,5 @@
 import Fixtures.PendingContributions
+import Fixtures.PendingEntry
 import Fixtures.PendingLaunches
 import Fixtures.PendingNames
 import Fixtures.PendingPaths
@@ -41,7 +42,7 @@ theorem contributions (n : Nat) (lt : n < 16) : ContributionsAt prog termCode en
   obtain ⟨turn, _, at_⟩ := site_turn lj L.site
   obtain ⟨_, small, same⟩ := member_starts turn at_ (launch_starts run_n L)
   have ok := contributes j turn
-  unfold contributesWith at ok
+  unfold contributesAt at ok
   rw [at_] at ok
   have member : ∀ k < 2, k ∈ [0, 1] := by decide
   obtain ⟨hy, hf⟩ := running_mem run
@@ -145,8 +146,7 @@ theorem put_passed : rootSel (ms 13).store ([2, 0], 1) (.refParam "s") = some (.
 element `put` was given, though `put` has made no access through it. -/
 theorem argument_kept : ∃ st g, BeginsAt termCode env (ms 12) [2, 0] st g (ms 13) ([2, 0], 1) ∧
     real.StillSelects (ms 12) g "work" 7 (ms 16).store (Pending.at_ "a") (.one slotAt) := by
-  obtain ⟨st, g, begins, _⟩ := begun_at (j := 12) (a := ([2, 0], 0)) (act := ([2, 0], 1)) (by decide)
-  have begins : BeginsAt termCode env (ms 12) [2, 0] st g (ms 13) ([2, 0], 1) := begins
+  obtain ⟨st, g, begins, _, node', _⟩ := entry_begins
   refine ⟨st, g, begins, ?_⟩
   -- `put` runs at turn 13.
   have here := put_runs 13 (by decide) (Nat.le_refl _)
@@ -181,16 +181,6 @@ theorem argument_kept : ∃ st g, BeginsAt termCode env (ms 12) [2, 0] st g (ms 
     refine ⟨sp', List.mem_of_find?_eq_some look', fr', List.mem_of_head? first', ?_⟩
     rw [eq_of_beq (Bool.and_eq_true_iff.mp here').1]
     exact .self
-  -- The step ran the call node.
-  have caller : real.site g.point = some ("work", 7) := by
-    cases passes_spec (begins_passes begins (FiniteRun.onward run_to (by decide) (Nat.le_refl _))) with
-    | launch at_ none_ =>
-      have calls : ((head (ms 12) (who 12)).any fun g => real.site g.point == some ("work", 7)) = true := by decide +kernel
-      rw [(begins_at (j := 12) begins (by decide)).2.2] at calls
-      exact eq_of_beq calls
-    | put at_ _ _ _ => exact at_
-    | work _ is _ _ _ => exact absurd is (by decide)
-  have node' : AtNode prog real g.point "work" 7 workF workBody := ⟨caller, by kernel_rfl, rfl⟩
   have kept := (keeps (Nat.le_refl _) used 13 [2, 0] sp fr "put" 0 putF putBody (by decide) run is node).1
     12 [2, 0] st g "work" 7 workF workBody putSite (by rw [is]; exact begins) (by decide) node' rfl rfl
   obtain ⟨_, ch, passed, all⟩ := kept
