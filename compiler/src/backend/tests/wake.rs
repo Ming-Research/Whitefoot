@@ -600,9 +600,8 @@ fn a_first_group_parks_and_asks_again_as_an_acquire_does() {
     assert_eq!(main.matches(&reset).count(), 1, "{main}");
     assert!(setup.contains(&reset), "{main}");
     for index in 0..2 {
-        let slot = format!(
-            "getelementptr {{ i64, [2 x ptr] }}, ptr {record}, i64 0, i32 1, i32 {index}"
-        );
+        let slot =
+            format!("getelementptr {{ i64, [2 x ptr] }}, ptr {record}, i64 0, i32 1, i32 {index}");
         assert!(setup.contains(&slot), "{main}");
     }
     // Its release needs the record and count alone, with no map tag.

@@ -73,22 +73,21 @@ impl Kept {
             },
             _ => one_value(value),
         };
-        self.graph
-            .map(id, &|root| root, &|kept| KeptStep {
-                step: match kept.step {
-                    PlaceStep::Index(value) => PlaceStep::Index(one_index(value)),
-                    PlaceStep::Page(value) => PlaceStep::Page(one_index(value)),
-                    PlaceStep::Entries(value) => PlaceStep::Entries(one_value(value)),
-                    PlaceStep::Range(range) if range.all => PlaceStep::Range(range.goal_identity()),
-                    PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
-                        start: one_value(range.start),
-                        end: one_value(range.end),
-                        all: range.all,
-                    }),
-                    step => step,
-                },
-                supplied: false,
-            })
+        self.graph.map(id, &|root| root, &|kept| KeptStep {
+            step: match kept.step {
+                PlaceStep::Index(value) => PlaceStep::Index(one_index(value)),
+                PlaceStep::Page(value) => PlaceStep::Page(one_index(value)),
+                PlaceStep::Entries(value) => PlaceStep::Entries(one_value(value)),
+                PlaceStep::Range(range) if range.all => PlaceStep::Range(range.goal_identity()),
+                PlaceStep::Range(range) => PlaceStep::Range(CapturedRange {
+                    start: one_value(range.start),
+                    end: one_value(range.end),
+                    all: range.all,
+                }),
+                step => step,
+            },
+            supplied: false,
+        })
     }
 
     fn place(&self, root: PlaceRoot, path: &[KeptStep]) -> KeptPath {
