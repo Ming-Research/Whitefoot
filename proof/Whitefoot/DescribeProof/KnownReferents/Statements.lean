@@ -488,7 +488,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         · exact edges_nil
     · exact edges_nil
   · have back := row.other (by rw [dispatched]; decide)
-    have named : ∀ (k : Nat) t, nm s!"arm {k} {t}" = s!"{pt.pos}.{0} {s!"arm {k} {t}"}" := by
+    have named : ∀ (k : Nat) (t : String), nm s!"arm {k} {t}" = s!"{pt.pos}.{0} {s!"arm {k} {t}"}" := by
       intro k t
       simp only [nm, at_]
     have heldOK : Formed.Gives (some (Matched.value (σ := σ) held (nm0 "result"))) (MatchOK (sourceFixes (prm.storage src) sp f)) :=
@@ -502,7 +502,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         split
         · exact hCall _ _ _ _ hAgain ok .nil
         · have fit := arm_fit reads hf hs back dispatched
-            (opt := some (Matched.value (σ := σ) held (nm0 "result"))) (N := fun k t => nm s!"arm {k} {t}")
+            (opt := some (Matched.value (σ := σ) held (nm0 "result"))) (N := fun (k : Nat) t => nm s!"arm {k} {t}")
             fun c' p expr through => by
               cases found.symm.trans expr
               rw [called_through called] at through
@@ -514,7 +514,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
         · next acts v made =>
           have w := expr_walks I input.read made
           have fit := arm_fit reads hf hs back dispatched
-            (opt := matchedOf rd sp.refOf fuel held v c) (N := fun k t => nm s!"arm {k} {t}")
+            (opt := matchedOf rd sp.refOf fuel held v c) (N := fun (k : Nat) t => nm s!"arm {k} {t}")
             fun c' p expr through => ⟨named, by
               cases found.symm.trans expr
               exact matched_parts through (RootTypes.back_dispatch reads hf hs back dispatched expr through).1⟩
@@ -524,7 +524,7 @@ theorem statement_walks (reads : StateReading src prm sp consts) (hf : f ∈ src
   · have back := row.other (by rw [dispatched]; decide)
     obtain ⟨c, dc, found, called⟩ := held1 at_ dispatched
     have fit := arm_fit reads hf hs back dispatched
-      (opt := some (Matched.value (σ := σ) held (nm0 "result"))) (N := fun k t => nm s!"arm {k} {t}")
+      (opt := some (Matched.value (σ := σ) held (nm0 "result"))) (N := fun (k : Nat) t => nm s!"arm {k} {t}")
       fun c' p expr through => by
         cases found.symm.trans expr
         rw [called_through called] at through
