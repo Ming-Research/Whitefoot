@@ -158,7 +158,7 @@ theorem field_step (L : I.Lawful) {s v : Ty} {i : Nat} {tag : Option Nat} (open_
 
 /-- A payload field chapter 7's cells give a variant of a type is one of the
 setting's. -/
-theorem payload_step (L : I.Lawful) (plain : StructsPlain I) {s v : Ty} {i tag : Nat} {us : List Ty}
+theorem payload_step (L : I.Lawful) {s v : Ty} {i tag : Nat} {us : List Ty}
     (variant : (I.cells.variants s)[tag]? = some us) (at_ : us[i]? = some v) (mode : partMode v = some (.owned v)) :
     TypeStep I.chapterSetting (some tag) (.owned s) [i] (.owned v) := by
   have listed : (L3.payloadTypes I.inv s)[tag]? = some us := variant
@@ -173,7 +173,7 @@ theorem payload_step (L : I.Lawful) (plain : StructsPlain I) {s v : Ty} {i tag :
       have found : I.inv.find? id = some d := decl
       cases parts : (rowOf I.inv (.named id ts cs fs)).parts with
       | fieldsOwned =>
-        have empty := plain id d found (fields_struct parts found)
+        have empty := L.plain id d found (fields_struct parts found)
         have none_ : d.variantsByTag id = [] := by
           unfold Decl.variantsByTag
           split <;> simp [empty]
@@ -208,7 +208,7 @@ theorem payload_step (L : I.Lawful) (plain : StructsPlain I) {s v : Ty} {i tag :
     split at listed <;> first | contradiction | simp at listed
 
 /-- Each step of chapter 7's cells from a type of a value is one of the setting's. -/
-theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapterSetting I.cells I.placeTy where
+theorem stepsCover (L : I.Lawful) : StepsCover I.chapterSetting I.cells I.placeTy where
   parts t s v w i known open_ _ part := by
     obtain ⟨rfl, ok⟩ := placeTy_spec known
     cases w with
@@ -226,7 +226,7 @@ theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapte
         | some us =>
           have at_ : us[i]? = some v := by simpa [variant] using at_
           have below := ok.child (.inr (.inl ⟨us, List.mem_of_getElem? variant, List.mem_of_getElem? at_⟩))
-          exact ⟨_, placeTy_owned below, payload_step L plain variant at_ (below v (.here v))⟩
+          exact ⟨_, placeTy_owned below, payload_step L variant at_ (below v (.here v))⟩
     | _ => cases part
   slots t s v tag k known _ elem := by
     obtain ⟨rfl, ok⟩ := placeTy_spec known

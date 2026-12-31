@@ -186,7 +186,7 @@ private theorem compare (L : I.Lawful) (n : Nat) {m : Nat} {t : Ty} {a b : Owned
           | some ts =>
             rw [at_] at l r
             have held : (I.cells.variants t)[tag]? = some ts := by rw [vs, at_]
-            have result := agree ts l.2 r.2 (fun _ _ h mode => payload_step L L.plain held h mode)
+            have result := agree ts l.2 r.2 (fun _ _ h mode => payload_step L held h mode)
             simp [eqValue, l.1, r.1, result]
 
 theorem equal_values (L : I.Lawful) : EqualValues I.chapterSetting := by

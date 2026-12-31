@@ -141,8 +141,8 @@ def StructsPlain (I : ChapterInput) : Prop :=
   ∀ id d, I.inv.find? id = some d → d.kind = .struct → d.variants = []
 
 /-- What the program's records owe the laws: its inventory is the prelude's,
-the hosts' and its own declarations; no enum declares a variant twice, and no
-struct or variant a field [TYPE-6]; and a constant's name holds none of the
+the hosts' and its own declarations; no struct declares a variant [GRAM-4];
+no enum declares a variant twice, and no struct or variant a field [TYPE-6]; and a constant's name holds none of the
 characters the names of a state's symbols have. A row leaves in its windows what
 its record's effect row does not write (`RowKeeps`), and changes in them what
 its record lists (`RowChanges`). The setting computes the windows. The
