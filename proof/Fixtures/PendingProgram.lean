@@ -1,4 +1,5 @@
 import Fixtures.MemberProbe
+import Whitefoot.SourceSiblings
 
 /-! # A write beside a call that has entered and not yet accessed [PAR-1, PAR-4]
 
@@ -56,7 +57,6 @@ def schedule : Nat → Machine SourcePt
     let m := schedule n
     (stepBy code taking.unordered m (pick m)).getD m
 
-open Kernel.CallProof in
 theorem prefix_run {p : Nat}
     (active : ∀ i, i < p → (stepBy code taking.unordered (schedule i) (pick (schedule i))).isSome = true) :
     RunTo code taking.unordered schedule p := by
