@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.DescribeProof.Returns.Compared
 
 /-! Transfer a call judgment to a freshly installed supplied frame. -/
 
@@ -12,7 +12,9 @@ open DescribeProof.EntryRows
 /-- The caller's local judgment and observations at the issuing turn.
 The state is the one used to judge the call, which need not be the
 state recorded at the corresponding sequential program point. What the
-machine binds is not listed: `Issue.bound` reads it off the row. -/
+machine binds is not listed: `Issue.bound` reads it off the row. The
+comparison is the caller's, over the arguments where they were evaluated.
+`meets` takes it to the installed frame. -/
 structure EntryTransfer (σ : StateSetting) (hist : Array Event → σ.History)
     (m : Machine SourcePt) (s : StrandId) (f : Frame SourcePt) (sig : EntrySig σ) where
   st : State σ
@@ -45,8 +47,7 @@ structure EntryTransfer (σ : StateSetting) (hist : Array Event → σ.History)
   source : ∀ e ∈ params, ∀ r rty, info.refs.lookup e.name = some r → σ.referent e.ty = some rty →
     st.readsTarget r = true → SelectedSource σ st v caller.store r e.held rty
   counted : ∀ e ∈ params, e.held.counted
-  compared : comparedApart σ sig m.store
-    (entryFrame σ sig (arrivalRead σ hist referentBinding none s f m)).roots = true
+  compared : comparedApart σ sig caller.store params = true
 
 theorem EntryTransfer.meets {σ : StateSetting} {hist : Array Event → σ.History}
     {m : Machine SourcePt} {s : StrandId} {f : Frame SourcePt} {sig : EntrySig σ}
@@ -97,17 +98,27 @@ theorem EntryTransfer.meets {σ : StateSetting} {hist : Array Event → σ.Histo
       refine ⟨q, ?_, now⟩
       rw [place, referent_place (plain _ listed).2]
       exact captured_referred (held e he) now
-  refine ⟨EntryFrame.parameters_given t.formed t.given entered arrived, t.compared,
+  have constants : ∀ x ty k, σ.constant x = some (ty, k) →
+      t.caller.store.get? ⟨.constant x, []⟩ = m.store.get? ⟨.constant x, []⟩ := by
+    intro x ty k hk
+    obtain ⟨_, before, after⟩ := t.constants x ty k hk
+    exact before.trans after.symm
+  have compared : comparedApart σ sig a.entry (entryFrame σ sig a).roots = true := by
+    have here := t.compared
+    unfold comparedApart at here ⊢
+    rw [DescribeProof.Returns.comparison_same sig
+      (fun e he q hq => (t.kept e he q hq).trans (kept e he q hq)) constants] at here
+    rw [DescribeProof.Returns.entry_roots entered t.given arrived,
+      DescribeProof.Returns.comparison_rebind]
+    exact here
+  refine ⟨EntryFrame.parameters_given t.formed t.given entered arrived, compared,
     EntryFrame.clauses_split entered.formed (EntryFrame.arrival_clauses t.laws t.read t.sound
       t.wf t.covers t.folds ?_ t.apart t.formed entered t.derived t.given arrived
-      (fun e he q hq => (t.kept e he q hq).trans (kept e he q hq)) ?_ t.source t.counted)⟩
+      (fun e he q hq => (t.kept e he q hq).trans (kept e he q hq)) constants t.source t.counted)⟩
   · intro x hx
     obtain ⟨⟨ty, k⟩, hk⟩ := Option.isSome_iff_exists.1 hx
     obtain ⟨_, there, _⟩ := t.constants x ty k hk
     rw [there]
     rfl
-  · intro x ty k hk
-    obtain ⟨_, before, after⟩ := t.constants x ty k hk
-    exact before.trans after.symm
 
 end Kernel.SuppliedOrigin
