@@ -202,7 +202,8 @@ theorem atomic_brings (stands : stmtAt f.body pt.pos = some t) (kind : t.stmt.pr
             · exact absurd is (RootTypes.binding_no_referent reads hf root _)
             · refine ⟨_, ?_, is.trans same⟩
               unfold bindsIn
-              rw [kind]
+              dsimp only
+              rw [kind, ite_eq_right (by decide), ite_eq_left (by decide)]
               exact List.mem_map.mpr ⟨_, target, rfl⟩
         · refine absurd has (makes_rootless (Opening.gives_use (Q := Rootless) guard_ ?_))
           split
@@ -378,19 +379,20 @@ theorem symEdges_brings (accepts : sourceRejections prm src ty = []) (pt : Sourc
         rcases List.mem_append.mp mem with mem | mem
         · obtain ⟨x, there, mem⟩ := List.mem_flatten.mp mem
           have slots := gives_mapM (P := fun acts : List (Act σ) => ∀ a ∈ acts, Roots a r → RootTypes.Slot r) _
-            (fun ⟨z, a⟩ hz => ?_) holds held x there act mem is
-          · exact RootTypes.slot_no_binding reads hf slots root
-          obtain ⟨i, at_⟩ := List.getElem?_of_mem hz
-          unfold FormsProof.heldActs
-          dsimp only
-          refine gives_bind (gives_any _) fun _ _ => ?_
-          refine gives_bind (fun x found => atom_rootless (x := x.2) found) fun ⟨_, _⟩ ha =>
-            gives_some fun a mem is => ?_
-          rcases List.mem_append.mp mem with mem | mem
-          · exact absurd ⟨a, mem, is⟩ (makes_rootless ha)
-          · obtain rfl := List.mem_singleton.mp mem
-            have is : r = binderName z pt.pos := is
-            exact ⟨i, pt.pos, is.trans (congrArg (binderName · pt.pos) (n i (z, a) at_))⟩
+            (fun ⟨z, a⟩ hz => by
+              obtain ⟨i, at_⟩ := List.getElem?_of_mem hz
+              unfold FormsProof.heldActs
+              dsimp only
+              refine gives_bind (gives_any _) fun _ _ => ?_
+              refine gives_bind (fun x found => atom_rootless (x := x.2) found) fun ⟨_, _⟩ ha =>
+                gives_some fun a mem is => ?_
+              rcases List.mem_append.mp mem with mem | mem
+              · exact absurd ⟨a, mem, is⟩ (makes_rootless ha)
+              · obtain rfl := List.mem_singleton.mp mem
+                have is : r = binderName z pt.pos := is
+                exact ⟨i, pt.pos, is.trans (congrArg (binderName · pt.pos) (n i (z, _) at_))⟩)
+            holds held x there act mem is
+          exact RootTypes.slot_no_binding reads hf slots root
         · obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
           exact is
       · cases no
@@ -453,6 +455,7 @@ noncomputable def goneOf (f : SourceFn) (e : SymEdge σ) : List String :=
   (bindingRoots f).filter fun r => decide ¬Kept f e.dst.pos e.dst.phase r
 
 omit reads hf in
+open Classical in
 theorem gone_iff {e : SymEdge σ} : r ∈ goneOf f e ↔ r ∈ bindingRoots f ∧ ¬Kept f e.dst.pos e.dst.phase r := by
   unfold goneOf
   rw [List.mem_filter, decide_eq_true_iff]
@@ -468,7 +471,7 @@ omit reads hf in
 /-- Acts that bring on the roots `D` keeps let every other one leave. -/
 theorem does_bring (laws : StateLaws σ) {passes : Prop} {W : String → σ.Ty → Prop} {gone0 gone : List String}
     {Q : State σ → Prop} {s : State σ} {acts : List (Act σ)} {P D : String → Prop}
-    (old : RootTypes.Does passes W gone0 Q s acts) (w : WF s)
+    (old : RootTypes.Does passes W gone0 Q s acts) (w : StateProof.Extend.WF s)
     (typed : ∀ r ty, s.rootTyOf r = some ty → r ∈ bindingRoots f → P r)
     (brings : ∃ core left, acts = core ++ leaving left ∧
       ∀ r ∈ bindingRoots f, P r ∨ Makes acts r → r ∈ left ∨ D r)
@@ -572,7 +575,7 @@ theorem scope_walk (laws : StateLaws σ) (accepts : sourceRejections prm src ty 
         f _).mpr param) fun y => RootTypes.param_binder reads hf param y _
     · exact absurd same (RootTypes.binding_no_referent reads hf root _)
   · have old := O.edge e he st hst (known e he st hst)
-    obtain ⟨core, left, acts, brings⟩ := symEdges_brings reads hf accepts e.src e (live_at he).1 (live_edge he).2
+    obtain ⟨core, left, acts, brings⟩ := symEdges_brings reads hf accepts e.src e (live_at _ _ _ _ he).1 (live_edge he).2
     refine ⟨fun called => ?_, fun _ _ _ => AtomicPoints.wanted_of (fun _ _ _ _ _ _ => trivial) _,
       fun call called hf' hi => ?_⟩
     · rw [called] at acts
@@ -625,7 +628,7 @@ theorem root_kept (R : Reader) (src : SourceProgram) (accepts : R.Accepts src) (
       At (Want (R.params src) (R.stateParams src) (R.source src) f)
         (Reached (R.params src) (R.stateParams src) (R.source src) f) e.src.pos e.src.phase st := by
     intro e he st hst
-    obtain ⟨_, efn, ecaller⟩ := live_at he
+    obtain ⟨_, efn, ecaller⟩ := live_at _ _ _ _ he
     rw [SPt.of_plain ecaller] at hst
     exact (base_all laws P entry O _ st hst efn).1 (.inl tagClass_empty) st hst
   have W := scope_walk reads hf laws accepts.contexts entry (entry_formed P entry) O known
