@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Returns.ObservationCuts
 public import Whitefoot.DescribeProof.Returns.ObservationSelectors
+public import Whitefoot.DescribeProof.Returns.ObservationArguments
 
 /-!
 # The declaration cut of an observation after the call

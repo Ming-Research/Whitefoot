@@ -16,7 +16,7 @@ call's arguments [FN-10].
 
 namespace OperandsFollowTesting
 
-open Kernel OwnFixture OwnHost OwnStopsTesting PartialRowsTesting OperandsFollow
+open Kernel OwnFixture OwnStopsTesting PartialRowsTesting OperandsFollow
 
 /-! ## The comparison -/
 

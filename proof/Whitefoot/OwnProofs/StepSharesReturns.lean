@@ -515,7 +515,7 @@ theorem _root_.Kernel.returnShares : ReturnShares := by
     have rowTypes : R.rootTy (g :: rest) u = R.rootTy (g :: rest) store := rootTy_same bindings
     have takes : ∀ d ∈ f.dests, Takes R (g :: rest) u d := by
       intro d saved
-      obtain ⟨_, _, _, T, _, _, _, position⟩ := pending.ready d saved
+      obtain ⟨_, _, T, _, _, _, position⟩ := pending.ready d saved
       rw [Machine.afterRow_store] at position
       have far := StackOrder.destsBelow reach mem f top d saved
       refine ⟨⟨T, ?_⟩, ?_, ?_⟩

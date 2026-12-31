@@ -3,6 +3,8 @@ module
 public import Whitefoot.DescribeProof.Forms.Coded
 public import Whitefoot.DescribeProof.Forms.NamesKept
 public import Whitefoot.DescribeProof.RootTypes.Kept
+public import Whitefoot.DescribeProof.RootTypes.ValueTypes
+public import Whitefoot.DescribeProof.Forms.Held
 
 /-!
 # The types of the roots along a walk's points (#2031)
@@ -112,9 +114,6 @@ theorem code_induction {c : SrcCode σ} {derives : State σ → Obligation → B
   exact ⟨mem, from_, each p mem st h from_⟩
 
 /-! ## What a value's type is kept by -/
-
-/-- The type of the value a name stands for in a state. -/
-def valueTy (st : State σ) (x : String) : Option σ.Ty := st.tyOf (st.canon x)
 
 /-- `T` has what `st` has: its nodes, and its names of values. -/
 structure Keeps (st T : State σ) : Prop where

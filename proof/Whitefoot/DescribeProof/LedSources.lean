@@ -1,6 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.LedProduced
+public import Whitefoot.DescribeProof.LedOrigins
+public import Whitefoot.DescribeProof.LedOne
 public import Whitefoot.RowActsStatements.Writes
 
 /-!
