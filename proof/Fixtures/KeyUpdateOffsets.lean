@@ -105,3 +105,19 @@ private def check (j : String) (distinct : Bool) : List String := Id.run do
 #eval OwnFixture.expectEq "only a proved distinct slot can supply the key"
   [check "i" true, check "j" false, check "j" true] [["OWN-17"], ["OWN-17"], []]
 end Kernel.ReadBodies.Fixtures.KeyUpdateSlots
+
+/-! An inline offset is read when its argument is evaluated. Its place has
+to hold a value then, also where the update's own target is only read. -/
+namespace Kernel.ReadBodies.Fixtures.KeyUpdateArguments
+private def program (before gone : String) :=
+  "fn pick(old: u64, gone: Array<Box<u64>, 2>, seen: &Option<u8>) -> result: u64 pure { return old; }
+   fn turn(m: &ConcurrentHashMap<u8>, names: Array<u8, 2>, v: Array<Box<u64>, 2>,
+       w: Array<Box<u64>, 2>, x: u64) -> result: unit pure {
+     " ++ before ++ "
+     set x = pick(old: x, gone: move " ++ gone ++ ", seen: &m^[&names[0_u64..v.len]]);
+     return unit;
+   }"
+#eval OwnFixture.expectEq "an endpoint in a dead owner, in one an earlier argument moves, and in a live one"
+  [verdictOf (program "let old = move v;" "w"), verdictOf (program "" "v"), verdictOf (program "" "w")]
+  [["OWN-17"], ["OWN-17"], []]
+end Kernel.ReadBodies.Fixtures.KeyUpdateArguments
