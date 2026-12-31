@@ -1,7 +1,12 @@
-import Whitefoot.TypeProof.Dependencies
-import Whitefoot.OpTable
+module
+
+public import Whitefoot.TypeProof.Dependencies
+public import Whitefoot.OpTable
 
 /-! # Sources of the premises supplied to type and instance judgments -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

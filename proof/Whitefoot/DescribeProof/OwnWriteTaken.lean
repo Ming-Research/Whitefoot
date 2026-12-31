@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.OwnWriteApart
-import Whitefoot.DescribeProof.OwnWriteHistory
-import Whitefoot.OwnProofs.ConstantsKept
-import Whitefoot.SyntaxProof.ReferentOperand
+module
+
+public import Whitefoot.DescribeProof.OwnWriteApart
+public import Whitefoot.DescribeProof.OwnWriteHistory
+public import Whitefoot.OwnProofs.ConstantsKept
+public import Whitefoot.SyntaxProof.ReferentOperand
 
 /-!
 # A row's own write is taken (part L8, #2010)
@@ -16,6 +18,9 @@ no named constant changes (`makes_no_constant`), and which references the arriva
 it counts as valid (`OwnWriteHistory.lean`). That what the state then observes is typed
 is a hypothesis here, which `OwnWriteTyped.lean` gives.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.OwnWriteTaken

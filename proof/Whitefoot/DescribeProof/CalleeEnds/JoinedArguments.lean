@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.CalleeEnds.Body
-import Whitefoot.DescribeProof.StartsPrecede
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Body
+public import Whitefoot.DescribeProof.StartsPrecede
 
 /-!
 # Recovering a child's arguments at its join (#2189)
@@ -8,6 +10,9 @@ At phase 5 the continuation evaluates nothing. Its valuation therefore
 reads each argument in the state where StartedHold still relates the
 argument name to the value passed at launch.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

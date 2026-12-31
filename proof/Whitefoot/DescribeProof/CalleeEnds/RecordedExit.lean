@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Landing
-import Whitefoot.DescribeProof.RootTypes.Rowed
+module
+
+public import Whitefoot.DescribeProof.Forms.Landing
+public import Whitefoot.DescribeProof.RootTypes.Rowed
 
 /-!
 # Reading the statement at an exit (part L8, #2189)
@@ -8,6 +10,9 @@ A list stage only computes one component. A part move can end the
 activation on its second row, where the statement reads the held values.
 The exit description uses that statement even after the scopes are left.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 

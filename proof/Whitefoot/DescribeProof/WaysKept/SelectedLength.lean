@@ -1,7 +1,12 @@
-import Whitefoot.DescribeProof.WaysKept.MapNumbers
-import Whitefoot.StateProof.Header.Binder
+module
+
+public import Whitefoot.DescribeProof.WaysKept.MapNumbers
+public import Whitefoot.StateProof.Header.Binder
 
 /-! # A reference to the number of selected entries in two stores (#2316) -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberModes
+module
+
+public import Whitefoot.OwnProofs.MemberModes
 
 /-!
 # Joining ordinary contexts in the sequential run
@@ -6,6 +8,9 @@ import Whitefoot.OwnProofs.MemberModes
 A wait for contexts has no reduction cells. It can still deliver results
 to the bindings that started those contexts and end their activations.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

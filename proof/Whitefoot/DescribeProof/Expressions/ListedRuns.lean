@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.TargetReads
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.RowActsStatements.Common
+module
+
+public import Whitefoot.DescribeProof.Expressions.TargetReads
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.RowActsStatements.Common
 
 /-!
 # A range parameter's version lists its elements wherever an edge is taken up to
@@ -11,6 +13,9 @@ parameter's referent, its entry says that the parameter is a range, and
 every later version of the root keeps the entry's type (`sourceRootsTyped`). So
 it follows from the reading of the entries alone (`StateReading.listed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

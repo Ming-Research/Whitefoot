@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.CallWay
-import Whitefoot.DescribeProof.JoinStore
-import Whitefoot.DescribeProof.JoinWrite
-import Whitefoot.DescribeProof.ResultDeclaration
+module
+
+public import Whitefoot.DescribeProof.CallWay
+public import Whitefoot.DescribeProof.JoinStore
+public import Whitefoot.DescribeProof.JoinWrite
+public import Whitefoot.DescribeProof.ResultDeclaration
 
 /-!
 # Declaring the result at the end of a wait (part L8, #2187)
@@ -11,6 +13,9 @@ result binding. Other strands can have changed the machine's store.
 Agreement on the caller's readable roots suffices for the declaration,
 including every place a still valid reference selects.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Arrivals
 

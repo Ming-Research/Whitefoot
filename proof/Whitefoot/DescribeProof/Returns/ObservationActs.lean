@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Returns.ObservationEdits
-import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationEdits
+public import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
 
 /-!
 # Agreement through argument evaluation
@@ -8,6 +10,9 @@ Use the row of the activation at each intermediate state of a listed
 transfer. A binding can change the store outside the existing captures.
 For a write, the source supplies its kind even when the old slot is vacant.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

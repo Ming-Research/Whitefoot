@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.HandleOrder
-import Whitefoot.OwnProofs.HandleCount
+module
+
+public import Whitefoot.ConcurrencyProof.HandleOrder
+public import Whitefoot.OwnProofs.HandleCount
 
 /-! # The steps that end handles (#1949)
 
@@ -11,6 +13,9 @@ from the count of its object (`ending_split`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleSteps

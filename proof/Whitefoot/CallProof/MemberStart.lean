@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.MemberWalk
-import Whitefoot.SourceLaunches
+module
+
+public import Whitefoot.CallProof.MemberWalk
+public import Whitefoot.SourceLaunches
 
 /-! # A taken member's first frame and store [PAR-1, WAIT-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

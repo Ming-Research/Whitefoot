@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.ComponentsProof
-import Whitefoot.ReadRecords.GraphsProof
+module
 
-import Whitefoot.ReadProgram.BoundaryInputs
+public import Whitefoot.ReadProgram.ComponentsProof
+public import Whitefoot.ReadRecords.GraphsProof
+
+public import Whitefoot.ReadProgram.BoundaryInputs
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 namespace BoundaryGraph

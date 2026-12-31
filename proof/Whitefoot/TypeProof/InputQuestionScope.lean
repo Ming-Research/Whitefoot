@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.InputConstSlots
-import Whitefoot.TypeProof.InputExpand
+module
+
+public import Whitefoot.TypeProof.InputConstSlots
+public import Whitefoot.TypeProof.InputExpand
 
 /-! # The written types TYPE-9's questions read on a module's restricted input (#1662)
 
@@ -9,6 +11,9 @@ the type an exchange carries. `callTypeSites` expands a call's type
 arguments one at a time in one memo and keeps the site of each. Both read the
 same in the restricted program and in the original, and give types that name
 only nominals the two inventories agree on. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

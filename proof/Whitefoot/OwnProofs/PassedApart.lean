@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.PassedValid
+module
+
+public import Whitefoot.OwnProofs.PassedValid
 
 /-!
 # What a call writes ends no reference its contract reads (#2030)
@@ -19,6 +21,9 @@ sets are `RowDone.calleeKeysApart`. `passed_kept` gives `passed_valid` from it.
 `argument_target_apart`, `target_apart` and `dest_apart` say the same of a place the row left empty for
 the result.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallWrites

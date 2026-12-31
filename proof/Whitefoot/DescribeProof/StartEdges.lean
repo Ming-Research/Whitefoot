@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Formed.Inputs
-import Whitefoot.DescribeProof.StartedCalls
+module
+
+public import Whitefoot.DescribeProof.Formed.Inputs
+public import Whitefoot.DescribeProof.StartedCalls
 
 /-!
 # The edge that starts a call (part L8, #2063)
@@ -11,6 +13,9 @@ evaluate the arguments, then the roots that leave scope (`start_edge`). A
 statement that moves a part starts its call from its second row
 (`afterPartMove`), to which its first row has its only edge.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

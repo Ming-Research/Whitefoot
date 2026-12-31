@@ -1,7 +1,9 @@
-import Whitefoot.LedPlaces
-import Whitefoot.StateProof.Edges
-import Whitefoot.StateProof.Beside
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.LedPlaces
+public import Whitefoot.StateProof.Edges
+public import Whitefoot.StateProof.Beside
+public import Whitefoot.StateProof.Selections
 
 /-!
 # The parts that steps of a type lead to
@@ -16,6 +18,9 @@ replaces no value above a path leaves the steps to it (`leads_put`).
 Two such paths of one value go by the same steps as far as they go together
 (`leads_split`), and none is a word of a layout or below one (`typeStep_word`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

@@ -1,4 +1,6 @@
-import Whitefoot.StatementsL3
+module
+
+public import Whitefoot.StatementsL3
 
 /-! # Value equality and release
 
@@ -7,6 +9,9 @@ equality type hypothesis, since a float does not even compare equal to itself
 with `eqValue`. Both reflexivity and absence of release work pass from a
 value's type to the parts that the value actually holds.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -57,11 +62,11 @@ private theorem elements_held (inv : Inventory) (e : Ty) (n : Nat) :
     change e ∈ [e]
     exact List.mem_cons_self
 
-private def ValueFacts (inv : Inventory) (t : Ty) (v : Owned) : Prop :=
+def ValueFacts (inv : Inventory) (t : Ty) (v : Owned) : Prop :=
   (IsEqType inv [] t → eqValue v v = true) ∧
   (¬ ReleaseWorks inv [] t → v.handles = [] ∧ v.allocations = 0)
 
-private def PartsFacts (inv : Inventory) (ts : List Ty) (ps : Parts) : Prop :=
+def PartsFacts (inv : Inventory) (ts : List Ty) (ps : Parts) : Prop :=
   ((∀ u ∈ ts, IsEqType inv [] u) → eqParts ps ps = true) ∧
   ((∀ u ∈ ts, ¬ ReleaseWorks inv [] u) → ps.handles = [] ∧ ps.allocations = 0)
 

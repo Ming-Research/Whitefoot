@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Held
+module
+
+public import Whitefoot.DescribeProof.Forms.Held
 
 /-!
 # A value of its own that an edge makes (part L8, #2123)
@@ -8,6 +10,9 @@ own (`Act.own`), which can have any content of its type (`own_taken`). A run
 takes the act with the handle its row made (`taken_own`), and each valuation it
 admits from there on has that content (`own_known`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

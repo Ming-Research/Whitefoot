@@ -1,5 +1,7 @@
-import Whitefoot.StateCode
-import Whitefoot.OpTable
+module
+
+public import Whitefoot.StateCode
+public import Whitefoot.OpTable
 
 /-!
 # The reference operands and writes of window records
@@ -8,6 +10,9 @@ PRE-1 gives the order of operands and of effect entries. OP-17 returns
 windows in reference order, omitting value operands. The two orders differ
 at split_off, whose index lies between the source and destination.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WindowRecords
 

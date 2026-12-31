@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.ReferentVersions.ReadOperands
-import Whitefoot.DescribeProof.Forms.Taken
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.ReadOperands
+public import Whitefoot.DescribeProof.Forms.Taken
 
 /-! # Reference bindings after one act
 
 The only new version with known targets is a whole copy. The edge
 check gives its source among the temporaries made on this edge.
 A conditional update through a reference has no known targets. -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

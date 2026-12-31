@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ResultTaken
-import Whitefoot.DescribeProof.TupleResult
+module
+
+public import Whitefoot.DescribeProof.ResultTaken
+public import Whitefoot.DescribeProof.TupleResult
 
 /-!
 # A body's results bound to a list of names (part L8, #2187)
@@ -9,6 +11,9 @@ to a name the machine never has, declare each field, and end that name first
 (`CallerBack.lists`). Between the two the arrival holds what the machine does
 at every other root of the caller, and no reference selects the packed list.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

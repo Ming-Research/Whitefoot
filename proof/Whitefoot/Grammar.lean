@@ -1,3 +1,5 @@
+module
+
 /-!
 # The grammar as data (GRAM-1 to GRAM-5)
 
@@ -14,6 +16,9 @@ rules (L3, L6, L7).
 A terminal is a predicate over one formed token, not a token kind [GRAM-1];
 `Terminals.lean` says which tokens satisfy each.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

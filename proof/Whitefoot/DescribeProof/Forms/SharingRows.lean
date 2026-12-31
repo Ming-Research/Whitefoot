@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.DeliveryScope
-import Whitefoot.DescribeProof.Forms.ObjectStatements
-import Whitefoot.DescribeProof.Forms.SharingHead
-import Whitefoot.DescribeProof.Forms.SharingJumps
-import Whitefoot.DescribeProof.Forms.StartGoes
+module
+
+public import Whitefoot.DescribeProof.Forms.DeliveryScope
+public import Whitefoot.DescribeProof.Forms.ObjectStatements
+public import Whitefoot.DescribeProof.Forms.SharingHead
+public import Whitefoot.DescribeProof.Forms.SharingJumps
+public import Whitefoot.DescribeProof.Forms.StartGoes
 
 /-!
 # The source expression behind a sharing row (part L8, #2123)
@@ -11,6 +13,9 @@ A return of several expressions on one row needs ordinary evaluation acts
 for every expression. Neither making a handle nor launching a call has such
 acts. A list with a separate row per expression goes through `SharingHead.listed`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 
@@ -134,7 +139,7 @@ private theorem direct_call {ck : List Tree} (call : e.kids = [.node "call" ck])
 
 /-- A tuple binding needs a declared call. An object or start in that
 position would leave the point without an edge. -/
-private theorem OpenAt.sharing_form (row : OpenAt prm sp src fn pt s0 pi rd fuel written gone)
+theorem OpenAt.sharing_form (row : OpenAt prm sp src fn pt s0 pi rd fuel written gone)
     (root : RootTypes.Root s0.stmt) (mem : e ∈ rowExprs pi.stmt)
     (makes : (∃ op args, objectOf prm src e = some (op, args)) ∨
       ∃ callee args, startedCall? prm src pt.fn e = some (callee, args))

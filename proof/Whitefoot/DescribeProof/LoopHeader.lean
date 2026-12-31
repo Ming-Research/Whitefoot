@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.LoopControl
+module
+
+public import Whitefoot.DescribeProof.LoopControl
 
 /-! Entering or leaving a site, including sites run by another member. -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Loop
 

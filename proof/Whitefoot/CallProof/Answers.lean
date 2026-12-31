@@ -1,5 +1,7 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.OwnProofs.RowCuts
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.OwnProofs.RowCuts
 
 /-!
 # The answers a verdict of OWN-7 stands on
@@ -9,6 +11,9 @@ the two locations it compares, so its verdict stays where every other such
 answer is left out (`judgeLoc_atRoots`). `callsJudgedTruly` gives the premise
 `CallsJudgedTrulyAt` where every answer of the state is true.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

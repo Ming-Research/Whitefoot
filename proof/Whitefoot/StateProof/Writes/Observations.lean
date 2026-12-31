@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Selections
-import Whitefoot.StateProof.Edges
+module
+
+public import Whitefoot.StateProof.Selections
+public import Whitefoot.StateProof.Edges
 
 /-!
 # A write below an observed part keeps two contents' observations equal (piece 2b)
@@ -19,6 +21,9 @@ selector may name a slot no subscript selects. Two slots are the same or
 apart by their paths, and `StateLaws.slots_apart` keeps the layout words out
 of the slot.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

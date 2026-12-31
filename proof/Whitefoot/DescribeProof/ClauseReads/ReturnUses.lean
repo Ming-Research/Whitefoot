@@ -1,6 +1,9 @@
-import Whitefoot.DescribeProof.ClauseReads.Entry
-import Whitefoot.StateProof.CallReads
-import Whitefoot.StateCallsAgree
+module
+
+import all Whitefoot.DescribeProof.ClauseReads.Uses
+public import Whitefoot.DescribeProof.ClauseReads.Entry
+public import Whitefoot.StateProof.CallReads
+public import Whitefoot.StateCallsAgree
 
 /-!
 # What the clauses of a call's return read (part L8)
@@ -17,6 +20,9 @@ store the read selects holds a value of its type at what it names
 (`return_available`). Where every parameter is passed by value nothing is left
 to show (`return_available_values`), as for a call that a row makes in place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

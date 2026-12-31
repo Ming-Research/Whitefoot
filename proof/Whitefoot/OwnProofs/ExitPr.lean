@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.ExitBinderSet
-import Whitefoot.OwnProofs.ExitControls
-import Whitefoot.OwnProofs.ExitGuards
+module
+
+public import Whitefoot.OwnProofs.ExitBinderSet
+public import Whitefoot.OwnProofs.ExitControls
+public import Whitefoot.OwnProofs.ExitGuards
 
 /-!
 # The roots of atomic statements' bindings that hold references (#1584)
@@ -15,6 +17,9 @@ combinators over `stackHolding` the proof reads: the label a frame has is what
 frame pushed at the entry of a function, a frame popped and the beginning
 and end of a statement move `stackHolding` the way they move the stack.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Pr

@@ -1,6 +1,11 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberTyped
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberTyped
 
 /-! # Referent types at the next act -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences.WithNumbers
 

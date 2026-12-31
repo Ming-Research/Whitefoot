@@ -1,6 +1,8 @@
-import Whitefoot.Graph
-import Whitefoot.Calls
-import Whitefoot.Match
+module
+
+public import Whitefoot.Graph
+public import Whitefoot.Calls
+public import Whitefoot.Match
 
 /-!
 # Chapter 9's judgments of a function
@@ -10,6 +12,9 @@ node of its body passes the rule that judges its kind, its row is well
 formed, and its row is exact. A rejection names its rule, its site and its
 payload.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

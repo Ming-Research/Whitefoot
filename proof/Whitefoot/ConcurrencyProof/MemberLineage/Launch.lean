@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Origins
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Origins
 
 /-! # Allocation of member origins
 
@@ -6,6 +8,9 @@ Both choices at a site reserve a consecutive interval of the launching
 origin's child numbers. The taken choice starts a strand per child. The
 in-order choice pushes a frame per child onto the executing strand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

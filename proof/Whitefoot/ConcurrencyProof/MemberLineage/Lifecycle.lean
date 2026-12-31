@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Locality
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Locality
 
 /-! # Accesses made outside a row
 
@@ -6,6 +8,9 @@ Object operations have no binding roots of their own. A release or close
 can use the operand saved when it was queued. At a join each extra binding
 belongs to a joined child or is the saved result destination.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

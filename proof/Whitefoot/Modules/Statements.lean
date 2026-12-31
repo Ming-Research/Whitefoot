@@ -1,4 +1,6 @@
-import Whitefoot.Modules.Composition
+module
+
+public import Whitefoot.Modules.Composition
 
 /-!
 # The statements of part L13
@@ -7,6 +9,9 @@ The sentences of chapter 5 that state a consequence rather than a
 definition, each written as a closed `Prop`. `lake exe theorems` says which are
 proved.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules
 

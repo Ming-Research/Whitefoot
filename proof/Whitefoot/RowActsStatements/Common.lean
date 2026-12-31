@@ -1,7 +1,9 @@
-import Whitefoot.SyntaxProof.DeliveryBasics
-import Whitefoot.DescribeStatements
-import Whitefoot.KnownReferents
-import Whitefoot.PathStands
+module
+
+public import Whitefoot.SyntaxProof.DeliveryBasics
+public import Whitefoot.DescribeStatements
+public import Whitefoot.KnownReferents
+public import Whitefoot.PathStands
 
 /-!
 # The walks and writes of a row (part L8)
@@ -14,6 +16,9 @@ A walk reads the expressions and places at the positions where they are typed
 `DescribeProof/Rows.lean` uses the walk and write statements to prove
 `RowTakesActs` and combines the two form statements into `FormsTakeActs`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

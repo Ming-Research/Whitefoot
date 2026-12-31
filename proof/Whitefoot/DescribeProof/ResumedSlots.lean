@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CallLanding
-import Whitefoot.DescribeProof.Forms.Landing
-import Whitefoot.DescribeProof.RootTypes.Arrive
+module
+
+public import Whitefoot.DescribeProof.CallLanding
+public import Whitefoot.DescribeProof.Forms.Landing
+public import Whitefoot.DescribeProof.RootTypes.Arrive
 
 /-!
 # The slots listed where a call resumes (part L8, #2187)
@@ -10,6 +12,9 @@ statement. Only the row that takes the value from the statement's own slot
 reads one there (`again`). After a declaration, a write back or a call whose
 results are released, the row lists none.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallLanding
 

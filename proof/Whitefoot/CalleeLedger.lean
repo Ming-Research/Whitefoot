@@ -1,10 +1,15 @@
-import Whitefoot.CalleeRoles
-import Whitefoot.ConcurrencyProof.WaitOrigins
+module
+
+public import Whitefoot.CalleeRoles
+public import Whitefoot.ConcurrencyProof.WaitOrigins
 
 /-! # Member identities along a history with changes of environment
 
 Read earlier frames against the member list at the end of the history.
 Once an origin is reserved, no further step adds it as a member. -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

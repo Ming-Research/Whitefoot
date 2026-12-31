@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.ReferentVersions.Entry
-import Whitefoot.DescribeProof.VersionsKept
-import Whitefoot.DescribeProof.RootTypes.Kept
-import Whitefoot.DescribeProof.RootsFrom
+module
+
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.ReferentVersions.Entry
+public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.DescribeProof.RootTypes.Kept
+public import Whitefoot.DescribeProof.RootsFrom
 
 /-!
 # The versions kept by a join and by transfers that keep the roots (#2199)
@@ -12,6 +14,9 @@ and the content of the selected arm are unchanged. This carries both the
 type of a content and its agreement with the store at the places the
 parameter writes. The input need only give them for the arm taken.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReferentVersions

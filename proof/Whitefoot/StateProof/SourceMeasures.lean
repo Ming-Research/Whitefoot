@@ -1,7 +1,12 @@
-import Whitefoot.StateProof.ActMeasures
-import Whitefoot.DescribeProof.Forms.Evaluating
+module
+
+public import Whitefoot.StateProof.ActMeasures
+public import Whitefoot.DescribeProof.Forms.Evaluating
 
 /-! # Measure demands of source evaluations -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open Extend Growing DescribeProof.Formed
