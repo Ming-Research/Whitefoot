@@ -398,9 +398,11 @@ theorem member_row (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Runni
     exact freed.elim
   · refine ⟨?_, fun current prior => by
       obtain ⟨inside, apart⟩ := SerialMemberCalls.window_frames h run.first
-      exact SerialMemberCalls.continued_windows c m.store below
+      have goes_ := SerialMemberCalls.continued_windows c m.store below
         (later.flatMap (·.frames) ++ (Strand.goto o.site.starter o.site.next).frames)
-        prior framesX inside apart goV⟩
+        prior framesX inside apart goV
+      rw [← List.append_assoc] at goes_
+      exact ⟨goes_.1, goes_.2⟩⟩
     show ({ y with
         windows := nextM.windows
         steps := 0

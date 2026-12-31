@@ -151,7 +151,7 @@ theorem stampedWritesTo {es : List RowEvent} {w : WindowStamp}
   obtain ⟨x, mem, rfl⟩ := w.mem.mp hk
   obtain ⟨e, he, eq⟩ := List.mem_filterMap.mp mem
   cases e <;> cases eq
-  exact h _ (List.mem_map_of_mem he) _ rfl writes
+  exact h _ (List.mem_map_of_mem he) x rfl writes
 
 theorem stillWritesTo {ks : List EvKind} (h : ∀ k ∈ ks, k.writes = false) :
     ∀ k ∈ ks, WritesTo W k := by

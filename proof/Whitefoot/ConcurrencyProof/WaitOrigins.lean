@@ -100,8 +100,8 @@ theorem fresh (step : stepAt c env m src = some n) (mem : (y,k) ∈ n.members) (
   · exact (new (same ▸ mem)).elim
   refine ⟨st, f, es, cs, q, rfl, site, ?_⟩
   obtain ⟨look, empty, mode, ⟨fs, frames⟩, t, evs, row⟩ := site
-  obtain ⟨u, e, control, rfl⟩ := ReplaySteps.rowNextOf
-    (show stepBy c env m st.id = some n from step) look empty mode frames row
+  obtain ⟨u, e, control, rfl⟩ := ReplaySteps.rowNextOfPlain
+    (show stepBy c env m st.id = some n from step) look empty mode frames row rfl
   obtain ⟨b, batch⟩ := overlap control
   have kept : (ReplaySteps.rowMachine m st.id t evs).kept = m.kept :=
     ((EndOf.noteClaims_kept _ _).trans (EndOf.emit_kept _ _ _)).trans rfl

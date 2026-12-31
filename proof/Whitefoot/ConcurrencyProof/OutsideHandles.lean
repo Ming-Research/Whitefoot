@@ -718,7 +718,7 @@ theorem stepper (g : Premised c env J V den T u) (running : u.ended = none)
         rw [Lineage.foundId look, at_] at below
         have := Lineage.lengthLe below
         simp at this
-      · obtain ⟨m₂, eff, run, _⟩ := ReplaySteps.rowNextOf step look pending mode frames row
+      · obtain ⟨m₂, eff, run, _⟩ := ReplaySteps.rowNextOfPlain step look pending mode frames row rfl
         simp [applyControl, isMember] at run
 
 end OutsideHandles

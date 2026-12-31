@@ -409,6 +409,8 @@ theorem member_launch (faithful : ChoiceFaithful (P := P) c env J T) (run : m.Ru
   -- The two runs alone take the same step, so the entries are as many.
   obtain rfl := launched_of (by exact fun _ => Bool.false_ne_true) ctlA
   obtain rfl := launched_of (by exact fun _ => Bool.false_ne_true) ctlV
+  have doneV : v₁ = commit (launched (rowMachine o.varied v.id alone evs') { v with steps := v.steps + 1 } f fs es'
+    next') ev := doneV
   have originsV : o.varied.counts f.origin = o.actual.counts f.origin := by
     unfold Machine.counts
     rw [h.twin.origins]

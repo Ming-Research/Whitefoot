@@ -239,7 +239,7 @@ theorem repeatedStep {C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
     Edits (fun p w => FrameStep.WrittenAt (stepEvents m n) p w ∧
       (p = q → ∃ u, w = some (.owned u) ∧ T u)) q.root m.store n.store := by
   obtain ⟨store, log, accesses⟩ := CellDelivery.transferStep reach step look idle mode frames run transfer
-  refine ⟨fun e he a ha => exactAccesses run source a (accesses e he a ha),
+  refine ⟨fun e he a ha => (exactAccesses run source).recorded (accesses e he a ha),
     fun _ _ edit => edit.typed log law mark first source, ?_⟩
   rw [store]
   exact repeatedEdits run log law mark first source
