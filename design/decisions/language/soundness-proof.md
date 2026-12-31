@@ -117,11 +117,11 @@ The Lean state reads a call's type invariants as postconditions over the result 
 
 ### decision lean-forwarded-measures-share-the-direct-read
 A forwarded protected measure in Lean shares the atom and scalar of the direct read on the same version and path when every arm has them, and the actual observation supplies its type evidence.
-- rejected: an agent proposed linking separate measure reads by derivation equalities; the owner rejected it, because they consume the atom allowance and leave distinct readings at a join.
+- rejected: an agent proposed linking separate measure reads by added derivation equalities; the architect rejected it for the owner, because the equalities would use up the derivation's allowance.
 
 ### decision lean-forwarded-measures-check-each-observation
 Lean defines each protected contract measure only where the observed and selected readings give one number, an entry read selecting the version before the call's writes and an exit read the one after.
-- rejected: an agent proposed checking agreement only when supplying return observations; the owner rejected it, because later valuations could shift both lengths while preserving their difference.
+- rejected: an agent proposed a condition on the whole symbolic state that active observations agree with their versions; the architect rejected it for the owner, because every state change, join and derivation proof would carry it, and it could constrain arms not taken.
 
 ### decision l8-lookups-take-only-whether-a-length-admits-the-index
 A Lean call comparison takes of the length an element or a segment is looked up by only whether it admits the index, and leaves out no accepted call for a length.

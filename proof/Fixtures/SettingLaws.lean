@@ -90,6 +90,7 @@ def ofRuns : MT := .owned (arrayTy (.run false (.int 8 false)) 1)
 /-- The second program's setting with the elements of every array. -/
 def nested : StateSetting :=
   { secondCaseStateSetting with
+    listedLayout := fun _ => none
     element := fun t => match t with
       | .owned (.named (.prelude "Array") [e] [.lit _] _) => some (MT.owned e)
       | t => secondCaseStateSetting.element t }
