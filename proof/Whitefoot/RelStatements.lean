@@ -114,17 +114,17 @@ structure EntersBinding (σ : RelSetting) (typed : RootEntry σ → Prop) (param
 /-- What a call of the actual entered at the frame `g` gives at its exit
 `f`, both named by the formal's parameters and result binder: the entry
 version is the store before the call, each of the actual's postconditions
-holds where its route selects it, so do the type invariants `given` that REL-3
+holds where its route selects it, so do the type invariants `granted` that REL-3
 gives the call, and each read of `unwritten`, which the actual's own row
 writes nothing overlapping, has the contents it had. -/
-structure LeavesBinding (σ : RelSetting) (formal actual : Contract) (given : List Stated) (unwritten : List Term)
+structure LeavesBinding (σ : RelSetting) (formal actual : Contract) (granted : List Stated) (unwritten : List Term)
     (g f : RelFrame σ) : Prop where
   entry : f.entry = g.now
   promised : ∀ e ∈ actual.ensures, ExitHolds σ f formal.result
     ((e.atResult actual.result).1.substMany
         ((actual.result, Term.name formal.result) :: actual.params.zip (formal.params.map Term.name)),
       (e.atResult actual.result).2)
-  given : ∀ s ∈ given, Holds σ f s
+  granted : ∀ s ∈ granted, Holds σ f s
   kept : ∀ t ∈ unwritten, evalRel σ f (.unchanged t) = some true
 
 /-- REL-6, third bullet: a binding is judged as one call. Where a sound
@@ -141,18 +141,18 @@ referents. -/
 def FormalBindingRefines : Prop :=
   ∀ (σ : RelSetting) (D : Derivation σ) (before : D.State) (after : Option String → D.State)
     (typed : RootEntry σ → Prop) (params : List (String × σ.Ty)) (formal actual : Contract)
-    (carried needed given promised : List Stated) (unwritten : List Term),
+    (carried needed granted promised : List Stated) (unwritten : List Term),
     DerivationSound σ D →
     (∀ o ∈ (bindingOwed formal actual needed promised).1, D.derives before o = true) →
     (∀ p ∈ (bindingOwed formal actual needed promised).2, ∀ o ∈ p.2, D.derives (after p.1) o = true) →
     (∀ g, EntersBinding σ typed params formal carried g → D.models before g) →
-    (∀ v g f, EntersBinding σ typed params formal carried g → LeavesBinding σ formal actual given unwritten g f →
+    (∀ v g f, EntersBinding σ typed params formal carried g → LeavesBinding σ formal actual granted unwritten g f →
       (∀ w, v = some w → evalRel σ f (.isV (.name formal.result) false w) = some true) →
       D.models (after v) f) →
     ∀ g, EntersBinding σ typed params formal carried g →
       (∀ r ∈ actual.requires ++ needed,
         Holds σ g (r.substMany (actual.params.zip (formal.params.map Term.name)))) ∧
-        ∀ f, LeavesBinding σ formal actual given unwritten g f →
+        ∀ f, LeavesBinding σ formal actual granted unwritten g f →
           (∀ e ∈ formal.ensures,
             (∀ w, (e.atResult formal.result).2 = some w →
               evalRel σ f (.isV (.name formal.result) false w) = some true) →

@@ -4839,7 +4839,7 @@ open RelSubst in
 /-- A binding judged as one call refines (`FormalBindingRefines`): each state
 describes every frame its call has, so what is derived there holds in it. -/
 theorem formalBindingRefines : FormalBindingRefines := by
-  intro σ D before after typed params formal actual carried needed given promised unwritten hD hcall hexit hbefore
+  intro σ D before after typed params formal actual carried needed granted promised unwritten hD hcall hexit hbefore
     hafter g hg
   refine ⟨fun r hr => ?_, fun f hf => ⟨fun e he hv => ?_, fun s hs => ?_⟩⟩
   · rcases List.mem_append.1 hr with hr | hr
