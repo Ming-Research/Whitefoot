@@ -108,5 +108,7 @@ const log = () => fs.readFileSync(path.join(left, 'exchange.log'), 'utf8');
 const until = Date.now() + 30000;
 while (!log().includes('room for') && Date.now() < until) await new Promise((done) => setTimeout(done, 50));
 const said = log();
-fs.rmSync(left, { recursive: true });
+// Under its old name the process may still write there while it is emptied.
+fs.renameSync(left, `${left}-ended`);
+fs.rmSync(`${left}-ended`, { recursive: true });
 assert.match(said, /room for 475 over 155 minutes/, `the process of the bundle said: ${said}`);

@@ -347,3 +347,9 @@ at `c8219f6352` put the old rules back one at a time. With the duration
 left at 95 minutes the exchange's test failed, as one of three machines
 gave 327 artifacts of its 316 in 155 minutes. With the old bundle it
 failed because that bundle took a start without a duration.
+
+[53004003416](https://github.com/Ming-Research/Whitefoot/actions/runs/53004003416)
+at `9ca4bbd9c3` went on with the rest. The controls failed where the bundle
+lost the duration on its way to the detached process, where `fast.yml` gave
+none, where an old kept state suppressed a partial save, and where only the
+matrix's result was asked while a part was unknown or skipped.
