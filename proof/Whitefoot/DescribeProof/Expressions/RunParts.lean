@@ -122,8 +122,9 @@ theorem probe_place (p : ActPath) : (probe p : Act σ).place? = some p := by
 /-- A read's site is none of an operation's. -/
 theorem probe_site {st : State σ} {v : SValuation} (p : ActPath) : ¬ SiteUndefined σ st v (probe p) := by
   obtain ⟨base, path⟩ := p
-  rintro (⟨_, _, _, _, _, is, _⟩ | ⟨_, _, _, _, _, is, _⟩)
+  rintro (⟨_, _, _, _, _, is, _⟩ | past | ⟨_, _, _, _, _, is, _⟩)
   · cases base <;> cases is
+  · cases base <;> cases past
   · cases base <;> cases is
 
 /-- A walk whose place one of the acts `form` uses, after acts `mid` that name nothing the

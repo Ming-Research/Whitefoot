@@ -63,13 +63,16 @@ theorem apart_roots {p q : Place} (hp : p.path = []) (h : q.overlaps p = false) 
   cases h
 
 /-- What a write asks of a reference that it puts in a binding. -/
-structure Puts (σ : StateSetting) (S : State σ) (u : SValuation) (s : Store) (A : Place → σ.Ty → Prop) (root : String)
+structure PutsWith (S : State σ) (tr : String → Prop) (root : String)
     (place : SPath) (x : String) : Prop where
   whole : place = []
   binding : S.formal? root = none
   plain : referentBinding root = none
   beside : ∀ t ∈ S.targetsOf S.nodes.length x, t.root ≠ root
-  tracked : Tracked σ S u s A (S.canon x)
+  tracked : tr (S.canon x)
+
+abbrev Puts (σ : StateSetting) (S : State σ) (u : SValuation) (s : Store) (A : Place → σ.Ty → Prop) :=
+  PutsWith S (Tracked σ S u s A)
 
 theorem gone_of_gives {S : State σ} {memo : List (String × Option Held)} {c : Option Held}
     {wk : WriteKind} (known_ : wk ≠ .effect) (gives : WriteGives S memo c wk) :
@@ -103,17 +106,17 @@ theorem write_value_type (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed
 
 /-- A reference assigned to a binding points outside the binding's store root.
 This separates both its targets and their contents from the write. -/
-theorem Puts.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuation} {a : ArrivalAt σ}
-    (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
+theorem PutsWith.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuation} {a : ArrivalAt σ}
+    (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S u a A track)
     {r old x : String} {ty : σ.Ty} (hr : S.rootVer r = some old) (ht : S.tyOf old = some ty)
     (ref : (σ.referent ty).isSome = true) {p : Place} (under : placeUnder σ S u r [] = some p)
-    (apart : PlaceApart S a r p) (asks : Puts σ S u a.store A r [] x) (hasS : S.has (S.canon x) = true)
+    (apart : PlaceApart S a r p) (asks : PutsWith S track r [] x) (hasS : S.has (S.canon x) = true)
     {tg : RefTarget} {h : Held} {el : σ.Ty}
     (one : (S.targetsOf S.nodes.length (S.canon x)).filter (RefTarget.selected u (evalAll σ u S)) = [tg])
-    (settled : Settled σ S u a.store A tg h el) :
+    (hit : targetAt σ S u a.store tg h el = true) :
     ∀ z, z ∈ anchors h ∨ z ∈ heldPlaces h → z.root ≠ p.root := by
   have memOld := mem_of_lookup _ hr
-  obtain ⟨p', ver', at', hv', inside⟩ := target_root cover settled.at_
+  obtain ⟨p', ver', at', hv', inside⟩ := target_root cover hit
   have among : tg ∈ S.targetsOf S.nodes.length x := by
     rw [← targetsOf_canon _ (canon_of_has wS hasS)]
     exact (List.mem_filter.1 (by rw [one]; exact List.mem_cons_self)).1
@@ -146,14 +149,69 @@ theorem Puts.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuation} 
   rw [inside z mem]
   exact rootsApart
 
-theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {root ver : String} {place : SPath}
+theorem Puts.outside {S : State σ} (wS : S.WellFormed = true) {u : SValuation} {a : ArrivalAt σ}
+    (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop} (al : Alive σ S u a A)
+    {r old x : String} {ty : σ.Ty} (hr : S.rootVer r = some old) (ht : S.tyOf old = some ty)
+    (ref : (σ.referent ty).isSome = true) {p : Place} (under : placeUnder σ S u r [] = some p)
+    (apart : PlaceApart S a r p) (asks : Puts σ S u a.store A r [] x) (hasS : S.has (S.canon x) = true)
+    {tg : RefTarget} {h : Held} {el : σ.Ty}
+    (one : (S.targetsOf S.nodes.length (S.canon x)).filter (RefTarget.selected u (evalAll σ u S)) = [tg])
+    (settled : Settled σ S u a.store A tg h el) :
+    ∀ z, z ∈ anchors h ∨ z ∈ heldPlaces h → z.root ≠ p.root := by
+  exact PutsWith.outside wS cover al hr ht ref under apart asks hasS one settled.at_
+
+abbrev Tracking (σ : StateSetting) :=
+  State σ → SValuation → Store → (Place → σ.Ty → Prop) → String → Prop
+
+def AfterWith (tr : Tracking σ) (S : State σ) (u : SValuation) (a : ArrivalAt σ) (A : Place → σ.Ty → Prop)
+    (act : Act σ) (w : SValuation) (b : ArrivalAt σ) (B : Place → σ.Ty → Prop) : Prop :=
+  AliveWith σ (S.perform act) w b B (tr (S.perform act) w b.store B) ∧ ∀ x, S.has x = true →
+    (∀ h, contentIn (evalAll σ u S) x = some h → ∀ ev, act.ends S u a = some ev → h.endedBy ev = false) →
+    tr S u a.store A x → tr (S.perform act) w b.store B x
+
+/-- Existing names survive an event. For a value being assigned, the
+destination binding is outside the target's root instead. -/
+structure WriteRules (tr : Tracking σ) : Prop where
+  ordinary : ∀ {T w s B z}, Inactive T w z → tr T w s B z
+  copy : ∀ {T w s B x y}, tr T w s B y →
+    T.targetsOf T.nodes.length x = T.targetsOf T.nodes.length y →
+    T.placesKnown x = T.placesKnown y → T.tyOf x = T.tyOf y →
+    contentIn (evalAll σ w T) x = contentIn (evalAll σ w T) y → tr T w s B x
+  source : ∀ {T w s B x}, tr T w s B x → ∀ h t ty, contentIn (evalAll σ w T) x = some h →
+    T.tyOf x = some t → σ.referent t = some ty → T.placesKnown x = true → SelectedSource σ T w s x h ty
+  move : ∀ {S T : State σ} {u w : SValuation} {a b : ArrivalAt σ} {A : Place → σ.Ty → Prop}
+    {p : Place} {tp : σ.Ty} {y : Option Held} {k : WriteKind},
+    S.WellFormed = true → T.WellFormed = true → (∀ n ∈ S.nodes, n ∈ T.nodes) →
+    (∀ r, T.formal? r = S.formal? r) → KeepsInputs S u w → w.took = u.took → w.place = u.place →
+    CoversUnder σ S a u → b.entry = a.entry →
+    (∀ r x t, S.rootVer r = some x → S.tyOf x = some t → ∃ z, T.rootVer r = some z ∧ T.tyOf z = some t) →
+    Aligned σ a.store A → Reached σ a.store A p tp → a.store.put p y = some b.store → (y = none → k = .consumed) →
+    ∀ x, S.has x = true → ((∀ h, contentIn (evalAll σ u S) x = some h → h.endedBy (k.event p) = false) ∨
+      (∀ h, contentIn (evalAll σ u S) x = some h → ∀ z, z ∈ anchors h ∨ z ∈ heldPlaces h → z.root ≠ p.root)) →
+      tr S u a.store A x → tr T w b.store (Spared p A) x
+
+theorem write_ordinary (laws : StateLaws σ) : WriteRules (σ := σ) (Tracked σ) := by
+  refine ⟨Inactive.tracked, ?_, ?_, ?_⟩
+  · intro T w s B x y old targets known types content
+    unfold Tracked at *
+    rw [targets, known, types, content]
+    exact old
+  · intro T w s B x old h t ty hc ht hr hk
+    obtain ⟨tg, one, settled⟩ := old h t ty hc ht hr hk
+    exact ⟨tg, one, settled.at_⟩
+  · intro S T u w a b A p tp y k wf well sub formal keeps took place _ entry types al led put gone x has spare
+    refine (carried_put laws wf well sub formal keeps took place entry types al led put).tracked x has ?_
+    intro h eq
+    exact spare.elim (fun ev => spares_of_event gone (ev h eq)) (fun away => spares_apart (away h eq))
+
+theorem aliveWith_write {tr : Tracking σ} (rules : WriteRules tr) (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {root ver : String} {place : SPath}
     {wk : WriteKind} (formed : (Act.write root place wk ver).formedIn S = true) (known_ : wk ≠ .effect)
     {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop}
-    (al : Alive σ S u a A) (taken : ActTaken σ S u a b (.write root place wk ver))
+    (al : AliveWith σ S u a A (tr S u a.store A)) (taken : ActTaken σ S u a b (.write root place wk ver))
     (output : ActOutput S (.write root place wk ver) u w) (coverT : CoversUnder σ (S.perform (.write root place wk ver)) b w)
     (puts : ∀ x t, wk = .value x → S.tyOf (S.canon x) = some t → (σ.referent t).isSome = true →
-      Puts σ S u a.store A root place x) :
-    ∃ B, After σ S u a A (.write root place wk ver) w b B := by
+      PutsWith S (tr S u a.store A) root place x) :
+    ∃ B, AfterWith tr S u a A (.write root place wk ver) w b B := by
   have wf := wellFormed_iff.1 wS
   have wT := (perform_addsWF laws wf _ formed).2
   obtain ⟨p, c, valid, under, gives, put, same, attributed, apart, typed, hist, alike, _⟩ := taken
@@ -194,7 +252,7 @@ theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
     show (placeUnder σ S u root place).map wk.event = _
     rw [under]
     rfl
-  unfold After
+  unfold AfterWith
   generalize S.perform (.write root place wk ver) = T at *
   have sub := rooted.adds.nodes
   have formals : ∀ r, T.formal? r = S.formal? r := formal?_of_eq rooted.known rooted.names
@@ -214,9 +272,10 @@ theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
     · exact ⟨k', (other r eq).trans hk, by
         rw [tyOf_cases wS wT.wellFormed sub (.inl (has_of_isVer (wf_rootVer wS _ (mem_of_lookup _ hk))))]
         exact hty⟩
-  have carried := carried_put laws wS wT.wellFormed sub formals output.1 took places same.1 types al.aligned led put
-  refine ⟨Spared p A, alive_put laws wS wT.wellFormed sub formals output.1 took places cover same al types led put apart
-    gone hist ?_ ?_ ?_, fun x has kept was => carried.tracked x has (fun h content => ?_) was⟩
+  have move := rules.move wS wT.wellFormed sub formals output.1 took places cover same.1 types al.aligned led put gone
+  refine ⟨Spared p A, aliveWith_put laws wS wT.wellFormed sub formals output.1 took places cover same al types led put apart
+    gone hist ?_ ?_ ?_ (fun _ => rules.ordinary) (fun x has keep => move x has (.inl keep)),
+    fun x has kept => move x has (.inl fun h content => kept h content _ ends)⟩
   · intro x here has
     by_cases eq : x = root
     · subst eq
@@ -262,25 +321,20 @@ theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
           rw [← known_in wS wT.wellFormed sub hasS, ← known]
           exact here
         have formalT : T.formal? r = none := (formals r).trans asks.binding
-        have still : Tracked σ T w b.store (Spared p A) (S.canon x) := by
-          refine carried.tracked _ hasS (fun h content => ?_) asks.tracked
+        have still : tr T w b.store (Spared p A) (S.canon x) := by
+          refine move _ hasS (.inr fun h content => ?_) asks.tracked
           cases ref_ : σ.referent ty with
           | none => rw [ref_] at ref; cases ref
           | some el =>
-          obtain ⟨tg, one, settled⟩ := asks.tracked h ty el content typeX ref_ knownX
-          exact spares_apart (asks.outside wS cover al hr ht ref under apart hasS one settled)
+          obtain ⟨tg, one, hit⟩ := rules.source asks.tracked h ty el content typeX ref_ knownX
+          exact PutsWith.outside wS cover al hr ht ref under apart asks hasS one hit
         have contents : contentIn (evalAll σ w T) v = contentIn (evalAll σ w T) (S.canon x) :=
           content_node wT w node rfl
         have typeXT : T.tyOf (S.canon x) = some ty := by
           rw [tyOf_cases wS wT.wellFormed sub (.inl hasS)]
           exact typeX
-        have through : Tracked σ T w b.store (Spared p A) v := by
-          intro h t el content typed' ref' known'
-          rw [typeT] at typed'
-          rw [contents] at content
-          rw [known] at known'
-          obtain ⟨tg, one, settled⟩ := still h t el content (typeXT.trans typed') ref' known'
-          exact ⟨tg, by rw [targets]; exact one, settled⟩
+        have through : tr T w b.store (Spared p A) v := by
+          exact rules.copy still targets known (typeT.trans typeXT.symm) contents
         refine ⟨⟨formalT, asks.plain⟩, through, fun z content => ?_, ?_⟩
         rotate_left
         · rw [contents, content_kept wS wT.wellFormed sub output.1 hasS, ← gives.1]
@@ -288,8 +342,7 @@ theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
         cases ref_ : σ.referent ty with
         | none => rw [ref_] at ref; cases ref
         | some el =>
-          obtain ⟨tg, _, settled⟩ := through _ ty el content typeT ref_ here
-          have := settled.at_
+          obtain ⟨tg, _, this⟩ := rules.source through _ ty el content typeT ref_ here
           rw [target_refers] at this
           cases this
       · refine ⟨fun n old y here kind => ?_, .inl (unknown_of_kind wT.wellFormed (node?_mem node).1 nothing)⟩
@@ -299,7 +352,16 @@ theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = tr
         rw [kind] at nothing
         exact nothing ⟨rfl, y, rfl⟩
     · exact .inl ⟨old', ne⟩
-  · exact spares_of_event gone (kept h content _ ends)
+
+theorem alive_write (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {root ver : String} {place : SPath}
+    {wk : WriteKind} (formed : (Act.write root place wk ver).formedIn S = true) (known_ : wk ≠ .effect)
+    {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop}
+    (al : Alive σ S u a A) (taken : ActTaken σ S u a b (.write root place wk ver))
+    (output : ActOutput S (.write root place wk ver) u w) (coverT : CoversUnder σ (S.perform (.write root place wk ver)) b w)
+    (puts : ∀ x t, wk = .value x → S.tyOf (S.canon x) = some t → (σ.referent t).isSome = true →
+      Puts σ S u a.store A root place x) :
+    ∃ B, After σ S u a A (.write root place wk ver) w b B := by
+  exact aliveWith_write (write_ordinary laws) laws wS formed known_ cover al taken output coverT puts
 
 /-! ## A write through a reference -/
 
@@ -383,20 +445,25 @@ theorem past_through {S : State σ} {ref ver : String} {place : SPath} {wk : Wri
   rw [← writeThrough_eq] at P
   exact ⟨all, passed, P⟩
 
-theorem alive_through (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {ref ver : String} {place : SPath}
+theorem aliveWith_through {tr : Tracking σ} (rules : WriteRules tr) (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {ref ver : String} {place : SPath}
     {wk : WriteKind} (formed : (Act.through ref place wk ver).formedIn S = true) (known_ : wk ≠ .effect)
     {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop}
-    (al : Alive σ S u a A) (taken : ActTaken σ S u a b (.through ref place wk ver))
+    (al : AliveWith σ S u a A (tr S u a.store A)) (taken : ActTaken σ S u a b (.through ref place wk ver))
     (output : ActOutput S (.through ref place wk ver) u w)
     (coverT : CoversUnder σ (S.perform (.through ref place wk ver)) b w) :
-    ∃ B, After σ S u a A (.through ref place wk ver) w b B := by
+    (∀ t p, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected u (evalAll σ u S)) = [t] →
+      referenceValid S a u ref = true → TemporaryResolves σ S u a ref → S.placesKnown ref = true →
+      throughPlace σ S u a.store ref t place = some p → attributedWrite S a t.root p true = true →
+      ∃ tp, Reached σ a.store A p tp) →
+    ∃ B, AfterWith tr S u a A (.through ref place wk ver) w b B := by
+  intro path
   have wf := wellFormed_iff.1 wS
   have wT := (perform_addsWF laws wf _ formed).2.wellFormed
   obtain ⟨t, p, c, among, _, one, valid, under, gives, put, same, attributed, apart, typed, hist, resolves, _⟩ := taken
   have F := through_formed wf formed
   simp only [Act.formedIn, Bool.and_eq_true] at formed
   obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, h3⟩, _⟩, _⟩, _⟩, knownRef⟩ := formed
-  obtain ⟨tp, led⟩ := through_led laws wS cover al (has_of_isVal h1) valid resolves knownRef one under attributed
+  obtain ⟨tp, led⟩ := path t p one valid resolves knownRef under attributed
   obtain ⟨all, passed, P⟩ := past_through (place := place) (wk := wk) wf F
   have I := (fold_stage F _ 0 S (fun _ h => h) (by omega) (Stage.start wf ver)).1
   rw [← writeThrough_eq] at I
@@ -410,7 +477,7 @@ theorem alive_through (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     rfl
   change Past S (S.perform (.through ref place wk ver)) all at P
   change Stage S (S.perform (.through ref place wk ver)) ver _ at I
-  unfold After
+  unfold AfterWith
   generalize S.perform (.through ref place wk ver) = T at *
   have rooted := I.inv.rooted
   have sub := rooted.adds.nodes
@@ -425,9 +492,10 @@ theorem alive_through (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
     rw [hk] at rootO
     obtain rfl := Option.some.inj rootO
     exact ⟨n, here, typeO.trans hty⟩
-  have carried := carried_put laws wS wT sub formals output.1 took places same.1 types al.aligned led put
-  refine ⟨Spared p A, alive_put laws wS wT sub formals output.1 took places cover same al types led put apart gone hist
-    ?_ ?_ ?_, fun x has kept was => carried.tracked x has (fun h content => ?_) was⟩
+  have move := rules.move wS wT sub formals output.1 took places cover same.1 types al.aligned led put gone
+  refine ⟨Spared p A, aliveWith_put laws wS wT sub formals output.1 took places cover same al types led put apart gone hist
+    ?_ ?_ ?_ (fun _ => rules.ordinary) (fun x has keep => move x has (.inl keep)),
+    fun x has kept => move x has (.inl fun h content => kept h content _ ends)⟩
   · intro x here has
     obtain ⟨o, rootO, _, rfl | new⟩ := P.ver x _ here
     · exact rootO
@@ -448,7 +516,19 @@ theorem alive_through (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = 
       rw [node] at here
       obtain rfl := Option.some.inj here
       cases kind
-  · exact spares_of_event gone (kept h content _ ends)
+
+theorem alive_through (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {ref ver : String} {place : SPath}
+    {wk : WriteKind} (formed : (Act.through ref place wk ver).formedIn S = true) (known_ : wk ≠ .effect)
+    {u w : SValuation} {a b : ArrivalAt σ} (cover : CoversUnder σ S a u) {A : Place → σ.Ty → Prop}
+    (al : Alive σ S u a A) (taken : ActTaken σ S u a b (.through ref place wk ver))
+    (output : ActOutput S (.through ref place wk ver) u w)
+    (coverT : CoversUnder σ (S.perform (.through ref place wk ver)) b w) :
+    ∃ B, After σ S u a A (.through ref place wk ver) w b B := by
+  refine aliveWith_through (write_ordinary laws) laws wS formed known_ cover al taken output coverT ?_
+  intro t p one valid resolves knownRef under attributed
+  simp only [Act.formedIn, Bool.and_eq_true] at formed
+  obtain ⟨⟨⟨⟨⟨⟨h1, _⟩, _⟩, _⟩, _⟩, _⟩, _⟩ := formed
+  exact through_led laws wS cover al (has_of_isVal h1) valid resolves knownRef one under attributed
 
 end HeldReferences
 end DescribeProof

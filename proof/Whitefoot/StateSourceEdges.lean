@@ -853,8 +853,8 @@ def symEdgesOf {σ : StateSetting} (prm : RowParams) (sp : SourceStateParams σ)
     let scope := scopeAt f pt.pos
     let fuel := s.tokens.length * 4 + 8
     let rd : ActReads σ :=
-      { names := scope, referent := referentAt f pt.pos, place := referentPlaceAt f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos,
-        measure := measured? prm src, key := prm.key src,
+      { names := scope, referent := referentAt f pt.pos, place := selectedReferent (prm.storage src) f pt.pos, litTy := sp.litTy, exprTy := sp.exprTy f pt.pos,
+        measure := measured? prm src, key := prm.key src, storage := prm.storage src,
         fixed := knownReference f }
     if let some (es, i, second) := listStage? prm src f.name s pt.phase then
       listEdges prm sp src f pt rd fuel es i second

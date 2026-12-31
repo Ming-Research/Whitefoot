@@ -449,7 +449,7 @@ theorem target_moves {st : State σ} {v : SValuation} {s t : Store} {r : RefTarg
 the store: a target of one type that is so in a second store with some type is so there
 with its own. -/
 theorem target_retyped {st : State σ} {v : SValuation} {s t : Store} {r : RefTarget} {h : Held} {ty ty' : σ.Ty}
-    (noLength : r.entriesLength = false) (at_ : targetAt σ st v s r h ty = true) (now : targetAt σ st v t r h ty' = true) :
+    (at_ : targetAt σ st v s r h ty = true) (now : targetAt σ st v t r h ty' = true) :
     targetAt σ st v t r h ty = true := by
   cases hp : v.place r.root with
   | none => simp [targetAt, hp] at at_
@@ -494,6 +494,27 @@ theorem target_retyped {st : State σ} {v : SValuation} {s t : Store} {r : RefTa
         simp [targetAt, hp, hr, hv, hty, hb, plain]
       rw [eq, Bool.and_eq_true] at at_ now ⊢
       exact ⟨at_.1, now.2⟩
+    cases noLength : r.entriesLength with
+    | true =>
+      cases saved : r.capture.isSaved with
+      | true =>
+        simp [targetAt, hp, hr, hv, hty, hb, plain, saved, noLength] at at_ now ⊢
+        exact ⟨⟨now.1.1, at_.1.2⟩, now.2⟩
+      | false =>
+        cases taken : r.capture with
+        | plain => exact absurd taken plain
+        | saved _ => rw [taken] at saved; cases saved
+        | element source below =>
+          cases hs : (st.tyOf source).bind σ.referent with
+          | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, Capture.isSaved] at at_
+          | some sourceTy =>
+          cases hg : contentIn (evalAll σ v st) source with
+          | none => simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, Capture.isSaved] at at_
+          | some g =>
+            simp [targetAt, hp, hr, hv, hty, hb, taken, hs, hg, noLength, Capture.isSaved] at at_ now ⊢
+            exact ⟨⟨now.1.1, at_.1.2⟩, now.2⟩
+        | _ => simp [targetAt, hp, hr, hv, hty, hb, taken, Capture.isSaved] at at_
+    | false =>
     cases saved : r.capture.isSaved with
     | true =>
       have eq : ∀ S u, targetAt σ st v S r (.ref q ks) u =
