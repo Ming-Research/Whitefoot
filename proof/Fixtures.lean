@@ -435,6 +435,9 @@ import Fixtures.HeaderInputsTesting
 import Fixtures.HeaderInputsCorners
 import Fixtures.ReferenceContent
 import Fixtures.JoinPartBounds
+import Fixtures.JoinMeasures
+import Fixtures.StateComposition
+import Fixtures.StateVisits
 import Fixtures.JoinRunLengths
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
@@ -450,6 +453,7 @@ import Fixtures.HeaderFunctionArguments
 import Fixtures.HeaderFunctionArgumentsTesting
 import Fixtures.DeclaredPlaces
 import Fixtures.InPlaceEnds
+import Fixtures.InPlaceExitTrace
 import Fixtures.BindingKeyReads
 import Fixtures.InPlaceMoments
 import Fixtures.InPlaceOrder
@@ -616,6 +620,7 @@ import Fixtures.CountedEndpoints
 import Fixtures.RowGroups
 import Fixtures.StartedArguments
 import Fixtures.StartedArgumentsTesting
+import Fixtures.ListCalls
 import Fixtures.ConstantBindingsTesting
 import Fixtures.TakenParts
 import Fixtures.JoinHistories
@@ -723,6 +728,7 @@ import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits
 import Fixtures.SelectionCuts
+import Fixtures.HostWriteBack
 import Fixtures.MemberJudgments
 import Fixtures.MemberSelection
 import Fixtures.ActualPlaces

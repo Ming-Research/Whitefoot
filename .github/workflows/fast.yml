@@ -755,12 +755,12 @@ jobs:
       matrix:
         part: ${{ fromJSON(needs.proof-start.outputs.parts) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 160
     steps:
-      # The build ends 5 minutes before the deadline, by minute 50
+      # The build ends 5 minutes before the deadline, by minute 150
       # (.github/proof-check.sh), which leaves 10 to upload what it made.
       - name: Set the stage's deadline
-        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 55 * 60 ))" >> "$GITHUB_ENV"
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 155 * 60 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:
@@ -808,6 +808,8 @@ jobs:
         uses: ./.github/actions/proof-share
         with:
           directory: ${{ runner.temp }}/share
+          # The stage's deadline above.
+          minutes: 155
 
       - name: Restore the kept Lake build directory
         id: lake-cache
@@ -931,7 +933,7 @@ jobs:
     needs: [proof-start, proof-part]
     if: ${{ !cancelled() && contains(fromJSON(inputs.checks || '[]'), 'proof') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 240
     # Listing the run's artifacts needs the read scope.
     permissions:
       contents: read
@@ -942,11 +944,11 @@ jobs:
       kept: ${{ steps.kept.outputs.cache-hit == 'true' && steps.keep.outputs.key || '' }}
       commit: ${{ steps.keep.outputs.commit }}
     steps:
-      # The job's 90 minutes: the build ends by minute 75 and the later stages
-      # by minute 80, which leaves 10 to save the build directory and report
+      # The job's 240 minutes: the build ends by minute 225 and the later stages
+      # by minute 230, which leaves 10 to save the build directory and report
       # (.github/proof-check.sh).
       - name: Set the stages' deadline
-        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 80 * 60 ))" >> "$GITHUB_ENV"
+        run: echo "WHITEFOOT_PROOF_DEADLINE=$(( $(date +%s) + 230 * 60 ))" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v7
         with:
@@ -1012,7 +1014,7 @@ jobs:
           restore-keys: |
             proof-times-${{ runner.os }}-
 
-      # The build the job `proof-start` chose, which every part started from too.
+      # A divided join needs the selected base, not a second work build.
       - name: Restore the kept Lake build directory
         id: lake-cache
         if: ${{ needs.proof-start.outputs.key != '' }}
@@ -1020,15 +1022,41 @@ jobs:
         with:
           path: proof/.lake
           key: ${{ needs.proof-start.outputs.key }}
-          restore-keys: ${{ needs.proof-start.outputs.restore_keys }}
+          restore-keys: ${{ needs.proof-start.outputs.parts == '[]' && needs.proof-start.outputs.restore_keys || '' }}
+
+      - name: Find main builds after a join cache miss
+        id: fallback
+        if: ${{ needs.proof-start.outputs.parts != '[]' && needs.proof-start.outputs.key != '' && steps.lake-cache.outputs.cache-matched-key == '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SELECTED: ${{ needs.proof-start.outputs.key }}
+          CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
+        run: |
+          echo "Join cache miss for $SELECTED. Looking for a build in main history."
+          perl "$RUNNER_TEMP/proof-start.pl" main-keys "$CONFIG"
+
+      - name: Restore the latest available main build
+        id: main-cache
+        if: ${{ steps.fallback.outputs.key != '' }}
+        uses: actions/cache/restore@v6
+        with:
+          path: proof/.lake
+          key: ${{ steps.fallback.outputs.key }}
+          restore-keys: ${{ steps.fallback.outputs.restore_keys }}
 
       - name: Name the kept build directory
-        if: ${{ steps.lake-cache.outputs.cache-matched-key != '' }}
+        id: base
         env:
-          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key || steps.main-cache.outputs.cache-matched-key }}
+          FALLBACK: ${{ steps.fallback.outcome }}
         run: |
-          echo "Restored $MATCHED"
-          echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+          echo "matched=$MATCHED" >> "$GITHUB_OUTPUT"
+          if [ -n "$MATCHED" ]; then
+            echo "Restored $MATCHED"
+            echo "WHITEFOOT_PROOF_CACHE=restored" >> "$GITHUB_ENV"
+          elif [ "$FALLBACK" = success ]; then
+            echo "No main build restored. Joining the parts without a cached base."
+          fi
 
       - name: Put the parts' products together
         id: join
@@ -1037,14 +1065,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PARTS: ${{ needs.proof-start.outputs.parts }}
           BEGAN: ${{ needs.proof-start.outputs.began }}
-          PLANNED: ${{ steps.lake-cache.outputs.cache-matched-key != '' && 'classify' || 'cold' }}
-          START: ${{ steps.lake-cache.outputs.cache-matched-key == needs.proof-start.outputs.key && 'chosen' || 'other' }}
-          FAILED: ${{ (needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') && 'true' || '' }}
+          PLANNED: ${{ steps.base.outputs.matched != '' && 'classify' || 'cold' }}
+          START: ${{ steps.base.outputs.matched == needs.proof-start.outputs.key && 'chosen' || 'other' }}
+          FAST_FALLBACK: ${{ steps.main-cache.outputs.cache-matched-key != '' && '1' || '' }}
+          FAILED: ${{ needs.proof-part.result != 'success' && 'true' || 'false' }}
         run: bash "$RUNNER_TEMP/proof-join.sh"
 
       - name: Report what the parts found
         id: report
-        if: ${{ !cancelled() && (needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') }}
+        if: ${{ !cancelled() && (steps.join.outputs.failed == 'true' || needs.proof-part.result == 'failure' || needs.proof-part.result == 'cancelled') }}
         run: |
           python3 -B "$PROOF_CHECK/junit.py" lean-parts --proof proof --parts "$RUNNER_TEMP/parts.txt" \
             --dir "$RUNNER_TEMP/parts" --left "$RUNNER_TEMP/parts-left" \
@@ -1053,7 +1082,8 @@ jobs:
       - name: Name the time-budget record
         run: echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
 
-      # Every stage may take 15 minutes and the build the later of 21 minutes
+      # Other stages get 15 minutes. A build gets 90 without an estimate,
+      # otherwise the later of 21 minutes
       # and 5 minutes past its budget, both cut by the deadline the job's first
       # step set; after a stopped build no later stage starts
       # (research/investigations/test-economy/proof-build-cache.md, "The
@@ -1061,9 +1091,11 @@ jobs:
       # pass; the parts are skipped where the build was not divided.
       - name: proof
         id: stage
-        if: ${{ needs.proof-part.result == 'success' || needs.proof-part.result == 'skipped' }}
+        if: ${{ (needs.proof-part.result == 'success' && steps.join.outputs.failed == 'false') || (needs.proof-part.result == 'skipped' && steps.join.outcome == 'skipped') }}
         env:
           WHITEFOOT_CHECK_TIMEOUT: 900
+          # Older checked drivers may only know the estimated build minimum.
+          WHITEFOOT_PROOF_UNESTIMATED_TIMEOUT: 5400
           WHITEFOOT_PROOF_BUILD_TIMEOUT: 1260
         run: |
           bash "$PROOF_CHECK/proof-check.sh" "$RUNNER_TEMP/proof-logs"
@@ -1094,8 +1126,11 @@ jobs:
         env:
           CONFIG: ${{ runner.os }}-${{ hashFiles('proof/lean-toolchain', 'proof/lakefile.lean') }}
           KEPT: ${{ needs.proof-start.outputs.kept }}
-          MATCHED: ${{ steps.lake-cache.outputs.cache-matched-key }}
+          FALLBACK: ${{ steps.fallback.outcome }}
+          MATCHED: ${{ steps.base.outputs.matched }}
         run: |
+          # After a miss only the actual match can establish a kept build.
+          if [ "$FALLBACK" = success ]; then KEPT=none; fi
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           perl "$RUNNER_TEMP/proof-start.pl" keep "$RUNNER_TEMP/proof-logs" "$CONFIG" fast "$KEPT" "$MATCHED"
 
@@ -1167,11 +1202,11 @@ jobs:
         run: |
           if [ -f "$RUNNER_TEMP/parts-report" ]; then cat "$RUNNER_TEMP/parts-report"; fi
           said=
-          if [ "$RESULT" != success ]; then
-            ended=
-            if [ -f "$RUNNER_TEMP/parts.txt" ]; then
-              ended=$(awk '$2 != "success" { printf "%s%s ended in %s", sep, $1, $2; sep = ", " }' "$RUNNER_TEMP/parts.txt")
-            fi
+          ended=
+          if [ -f "$RUNNER_TEMP/parts.txt" ]; then
+            ended=$(awk '$2 != "success" { printf "%s%s ended in %s", sep, $1, $2; sep = ", " }' "$RUNNER_TEMP/parts.txt")
+          fi
+          if [ "$RESULT" != success ] || [ -n "$ended" ]; then
             said="not every Lean part passed: ${ended:-the parts together ended in $RESULT}"
             if [ "$UNDIVIDED" = true ]; then
               said="$said; the division of the build, which machine 0 makes, did not reach every machine, and one without it builds nothing"

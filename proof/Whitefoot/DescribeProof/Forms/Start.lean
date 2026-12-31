@@ -315,6 +315,17 @@ theorem row (h : Here R src m prior s f strand fn s0 st0 inputs) :
     exact .inr ⟨phase, own_execRow_finishes r
       (loopHeaderRow_finishes (Q := fun c => ∃ q, c = .goto q) (fun q => ⟨q, rfl⟩) _ _ _) ran⟩
 
+/-- A row that ends otherwise than at a launch prepares nothing. -/
+theorem unprepared (h : Here R src m prior s f strand fn s0 st0 inputs)
+    {r : StrandReach} {before store : Store} {events : List RowEvent} {ctl : Control SourcePt}
+    (ran : execRow r (Code.rowAt (R.code src) f.point f.act) before [] = .ok store events ctl)
+    (ordinary : ∀ q, ctl = .goto q → q.caller = none) : (R.code src).preparationNames f.point = none := by
+  cases role : (R.code src).preparationNames f.point with
+  | none => rfl
+  | some names =>
+    obtain ⟨_, eq⟩ := ((h.preparing names role).2 _ _).1 _ _ _ ran
+    cases ordinary _ eq
+
 /-- A site can only prepare a jump. Object creation and atomic entry and
 completion therefore use the row of the source statement. -/
 theorem source_of_non_goto (h : Here R src m prior s f strand fn s0 st0 inputs)
