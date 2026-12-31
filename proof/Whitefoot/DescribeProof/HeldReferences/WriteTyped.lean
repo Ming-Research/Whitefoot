@@ -177,7 +177,7 @@ theorem temporary_there (laws : StateLaws σ) {S : State σ} {v : SValuation} {a
 
 /-- What a reference that a write goes through refers to holds a value of its type. -/
 theorem used_there (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true) {v : SValuation} {a : ArrivalAt σ}
-    (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} (al : Alive σ S v a A) (was : TypedAt S v a) {ref : String}
+    (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S v a A track) (was : TypedAt S v a) {ref : String}
     (valid : referenceValid S a v ref = true) (resolves : TemporaryResolves σ S v a ref)
     (known : S.placesKnown ref = true) {h : Held} {tr ty : σ.Ty}
     (content : contentIn (evalAll σ v S) (S.canon ref) = some h) (typed : S.tyOf (S.canon ref) = some tr)
@@ -238,7 +238,7 @@ theorem replaces_of (laws : StateLaws σ) {s : Store} {A : Place → σ.Ty → P
 is no whole root. -/
 theorem write_place (laws : StateLaws σ) {S : State σ} (wf : S.WellFormed = true) (params : FormalTypes S)
     {root ver : String} {path : SPath} {wk : WriteKind} (formed : (Act.write root path wk ver).formedIn S = true)
-    {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} (al : Alive σ S v a A)
+    {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ S a v) {A : Place → σ.Ty → Prop} {track : String → Prop} (al : AliveWith σ S v a A track)
     (was : TypedAt S v a) (valid : formalValid S a root = true) {p : Place} (under : placeUnder σ S v root path = some p)
     (attributed : attributedWrite S a root p true = true) (alike : leadsAlike σ S v a root path = true) :
     ∃ tq, Reached σ a.store A p tq ∧ S.versionType root path = some tq ∧ (path = [] → S.formal? root = none → p.path = []) ∧

@@ -171,7 +171,7 @@ theorem not_wordlike {s : Store} {A : Place → σ.Ty → Prop} {x : Place} {ty 
 arrival reads through, or words where nothing is written through the root. A path of a
 referent root leads where one from what the parameter was passed does. -/
 theorem root_spots {st : State σ} (wf : st.WellFormed = true) {v : SValuation} {a : ArrivalAt σ} (cover : CoversUnder σ st a v)
-    {A : Place → σ.Ty → Prop} (al : Alive σ st v a A) {root ver : String} {baseTy : σ.Ty} (hr : st.rootVer root = some ver)
+    {A : Place → σ.Ty → Prop} {tr : String → Prop} (al : AliveWith σ st v a A tr) {root ver : String} {baseTy : σ.Ty} (hr : st.rootVer root = some ver)
     (hty : st.tyOf ver = some baseTy) (valid : formalValid st a root = true) (kept : st.passedKept root = true) :
     ∃ p parent, Stand σ st v root p baseTy parent ∧ a.place root = some p ∧
       (∀ y ∈ parent.typedPlaces baseTy, Placed σ a.store A y ∧ (Wordlike σ a.store A y.1 → ReadOnly st root)) ∧
