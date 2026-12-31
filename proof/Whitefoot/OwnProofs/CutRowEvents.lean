@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.OwnProofs.KeyOrigins
+
 public import Whitefoot.OwnProofs.CutRowChecks
 
 /-!
@@ -77,6 +79,12 @@ private theorem unmarked_resolve (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
 omit [DecidableEq Ty] in
 private theorem unmarked_valueRead (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : Unmarked (valueRead kw c st p) :=
   fun _ h => by rw [valueRead_mem h]
+
+omit [DecidableEq Ty] in
+theorem unmarked_inputs (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
+    Unmarked (resolveInputs kw c st p) :=
+  resolveInputs_all (fun s => s.updateTarget = false) (unmarked_resolve c st)
+    (unmarked_valueRead c st) (fun _ _ _ => rfl)
 
 attribute [local simp] unmarked_resolve unmarked_valueRead
 

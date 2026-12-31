@@ -251,3 +251,27 @@ theorem origin_resolution_valid [DecidableEq T] {c : Ctx T} {st : AState T} {p :
     (fun _ _ _ valid key here => access_direct_operand ordered valid key here) mem
 
 end Kernel
+
+namespace Kernel
+
+/-- A property common to every basic resolution, every computed
+value and every byte also holds of their ordered expansion. -/
+theorem resolveInputs_all {T : Type} {kw : ReadWidths} {c : Ctx T} {a : AState T}
+    {p : RPlace T} (P : SAccess T → Prop)
+    (plain : ∀ q, ∀ s ∈ resolveWithKeys (keyAccesses kw c.body a) c a q, P s)
+    (value : ∀ q, ∀ s ∈ valueRead kw c a q, P s)
+    (byte : ∀ q i n, P ⟨.read, resolve a q, false, none, some (.key ⟨none,i,some n⟩)⟩) :
+    ∀ s ∈ resolveInputs kw c a p, P s := by
+  intro s mem
+  have origin : ∀ q, s ∈ resolveWithKeys (originAccesses kw c a) c a q → P s := by
+    intro q h
+    rcases origin_resolution_cases h with h | ⟨i, r, _, h | ⟨n, _, rfl⟩⟩
+    · exact plain _ _ h
+    · exact plain _ _ h
+    · exact byte r i n
+  rcases resolveInputs_cases mem with h | ⟨_,r,_,h | h⟩
+  · exact origin _ h
+  · exact origin _ h
+  · exact value _ _ h
+
+end Kernel

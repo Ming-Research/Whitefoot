@@ -99,34 +99,6 @@ theorem originAccesses_read (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) :
     · exact h i
 
 omit [DecidableEq Ty] in
-/-- Resolving a place only reads. -/
-theorem resolveAccesses_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
-    {sa : SAccess Ty} (h : sa ∈ resolveAccesses kw c st p) : sa.kind = .read := by
-  exact resolveWithKeys_read (savedAccesses_read kw c st) h
-
-/-- Whether a written place is the length of the run of elements a reference
-variable names, `r^.len`: the count the reference captured when it was formed,
-which no place holds. -/
-def isCapturedLength (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
-  match p.root, p.steps with
-  | .binding r, [.deref, .measure w] =>
-    w == Layout.len &&
-      match b.decl? r with
-      | some (t, .ref) => tc.run t
-      | _ => false
-  | _, _ => false
-
-/-- Whether a list with the widths `kw` holds no read at `p` itself. -/
-def lengthOmitted (kw : ReadWidths) (c : Ctx Ty) (p : RPlace Ty) : Bool :=
-  !kw.length && isCapturedLength c.tc c.body p
-
-/-- The read of a written place by value, after those that resolve it: none
-where it is a captured length the list leaves out, for reading a measure reads
-only the storage that holds it [OP-15], here the reference. -/
-def valueRead (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
-  if lengthOmitted kw c p then [] else [⟨.read, resolve st p, false, some p, none⟩]
-
-omit [DecidableEq Ty] in
 theorem valueRead_cases (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     valueRead kw c st p = [] ∨ valueRead kw c st p = [⟨.read, resolve st p, false, some p, none⟩] := by
   unfold valueRead
@@ -147,6 +119,162 @@ omit [DecidableEq Ty] in
 theorem valueRead_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} {sa : SAccess Ty}
     (h : sa ∈ valueRead kw c st p) : sa.kind = .read := by
   rw [valueRead_mem h]
+
+section
+variable {T : Type} {s : SAccess T}
+private theorem fold_related (R : List (SAccess T) → List (SAccess T) → Prop)
+    {m n : (Sym → List (SAccess T)) → Sym → RPlace T → List (SAccess T)}
+    {f g : Sym → List (SAccess T)} {defs : List (Sym × RPlace T)}
+    (base : ∀ i, R (f i) (g i))
+    (step : ∀ u v, (∀ i, R (u i) (v i)) → ∀ j p, R (m u j p) (n v j p)) :
+    ∀ i, R (foldKeyOrigins m defs f i) (foldKeyOrigins n defs g i) := by
+  induction defs generalizing f g with
+  | nil => exact base
+  | cons pair rest ih =>
+    obtain ⟨j,p⟩ := pair
+    rw [foldKeyOrigins, foldKeyOrigins]
+    apply ih
+    intro i
+    split
+    · exact step _ _ base j p
+    · exact base i
+
+theorem resolveInputs_related (R : List (SAccess T) → List (SAccess T) → Prop)
+    (kw sw : ReadWidths) (c : Ctx T) (a : AState T) (q : RPlace T)
+    (append : ∀ {x y u v}, R x y → R u v → R (x ++ u) (y ++ v))
+    (symbols : ∀ i, R (symRead c.body i) (symRead c.body i))
+    (keys : ∀ i, R (keyAccesses kw c.body a i) (keyAccesses sw c.body a i))
+    (reads : ∀ p, R (valueRead kw c a p) (valueRead sw c a p))
+    (bytes : ∀ i (p : RPlace T),
+      R ((List.range (kw.key i)).map (fun n => (⟨.read, resolve a p, false, none, some (.key ⟨none, i, some n⟩)⟩ : SAccess T)))
+        ((List.range (sw.key i)).map (fun n => (⟨.read, resolve a p, false, none, some (.key ⟨none, i, some n⟩)⟩ : SAccess T))))
+    (lift : ∀ k l f g, (∀ i, R (k i) (l i)) → (∀ i, R (f i) (g i)) → ∀ p,
+      R (resolveWithKeys k c a p f) (resolveWithKeys l c a p g)) :
+    R (resolveInputs kw c a q) (resolveInputs sw c a q) := by
+  let expanded := fun (w : ReadWidths) (f : Sym → List (SAccess T)) =>
+    foldKeyOrigins (fun prior i p =>
+      resolveWithKeys prior c a p f ++ (List.range (w.key i)).map fun n =>
+        ⟨.read, resolve a p, false, none, some (.key ⟨none, i, some n⟩)⟩)
+      c.body.directKeys (keyAccesses w c.body a)
+  have compare : ∀ f g, (∀ i, R (f i) (g i)) → ∀ p,
+      R (resolveWithKeys (expanded kw f) c a p f)
+        (resolveWithKeys (expanded sw g) c a p g) := by
+    intro f g h p
+    refine lift _ _ _ _ ?_ h p
+    unfold expanded
+    refine fold_related R keys ?_
+    intro u v ok j r
+    exact append (lift _ _ _ _ ok h r) (bytes j r)
+  unfold resolveInputs
+  dsimp only
+  apply compare
+  refine fold_related R symbols ?_
+  intro u v ok j r
+  exact append (compare _ _ ok r) (reads r)
+
+private theorem liftInputs {c : Ctx T} {a : AState T} {k l f g : Sym → List (SAccess T)}
+    (keys : ∀ i, s ∈ k i → s ∈ l i) (offsets : ∀ i, s ∈ f i → s ∈ g i)
+    (p : RPlace T) (mem : s ∈ resolveWithKeys k c a p f) :
+    s ∈ resolveWithKeys l c a p g := by
+  unfold resolveWithKeys at mem ⊢
+  generalize writtenSteps c p = w at mem ⊢
+  obtain ⟨d, ss⟩ := w
+  dsimp only at mem ⊢
+  rcases List.mem_append.mp mem with h | h
+  · exact List.mem_append_left _ h
+  obtain ⟨n, hn, hit⟩ := List.mem_flatMap.mp h
+  refine List.mem_append_right _ (List.mem_flatMap.mpr ⟨n, hn, ?_⟩)
+  cases e : ss[n]? with
+  | none => simp [e] at hit
+  | some step =>
+    rw [e] at hit
+    cases step <;> simp only [List.mem_append] at hit ⊢ <;>
+      first | exact hit | exact keys _ hit | grind
+
+private theorem liftOrigins {c : Ctx T} {a : AState T} {kw : ReadWidths}
+    {f : Sym → List (SAccess T)} (offsets : ∀ i, s ∈ f i → s ∈ symRead c.body i) (p : RPlace T)
+    (mem : s ∈ resolveWithKeys (foldKeyOrigins (fun prior i q =>
+        resolveWithKeys prior c a q f ++ (List.range (kw.key i)).map fun n =>
+          ⟨.read, resolve a q, false, none, some (.key ⟨none, i, some n⟩)⟩)
+        c.body.directKeys (keyAccesses kw c.body a)) c a p f) :
+    s ∈ resolveWithKeys (originAccesses kw c a) c a p := by
+  refine liftInputs ?_ offsets p mem
+  unfold originAccesses
+  generalize c.body.directKeys = defs
+  suffices ∀ u v : Sym → List (SAccess T), (∀ i, s ∈ u i → s ∈ v i) →
+      ∀ i, s ∈ foldKeyOrigins (fun prior i q =>
+        resolveWithKeys prior c a q f ++ (List.range (kw.key i)).map fun n =>
+          ⟨.read, resolve a q, false, none, some (.key ⟨none, i, some n⟩)⟩) defs u i →
+        s ∈ foldKeyOrigins (directAccesses kw c a) defs v i from
+    this _ _ (fun _ h => h)
+  induction defs with
+  | nil => exact fun _ _ h => h
+  | cons pair rest ih =>
+    obtain ⟨i,q⟩ := pair
+    intro u v h
+    rw [foldKeyOrigins,foldKeyOrigins]
+    apply ih
+    intro j
+    split
+    · intro hit
+      exact List.mem_append.mpr ((List.mem_append.mp hit).imp (liftInputs h offsets q) id)
+    · exact h j
+
+/-- A read comes from the outer place or a computed offset. In the
+second case distinguish locating the offset from reading its value. -/
+theorem resolveInputs_cases {c : Ctx T} {a : AState T} {kw : ReadWidths} {p : RPlace T}
+    (mem : s ∈ resolveInputs kw c a p) :
+    s ∈ resolveWithKeys (originAccesses kw c a) c a p ∨
+      ∃ i q, (i,q) ∈ c.body.inlineOffsets ∧
+        (s ∈ resolveWithKeys (originAccesses kw c a) c a q ∨ s ∈ valueRead kw c a q) := by
+  by_cases extra : ∃ i q, (i,q) ∈ c.body.inlineOffsets ∧
+      (s ∈ resolveWithKeys (originAccesses kw c a) c a q ∨ s ∈ valueRead kw c a q)
+  · exact .inr extra
+  left
+  unfold resolveInputs at mem
+  dsimp only at mem
+  refine liftOrigins ?_ p mem
+  generalize eq : c.body.inlineOffsets = defs
+  have sub : defs ⊆ c.body.inlineOffsets := by rw [eq]; exact List.Subset.refl _
+  clear eq
+  have initial : ∀ i, s ∈ symRead c.body i → s ∈ symRead c.body i := fun _ h => h
+  generalize envEq : symRead c.body = env
+  suffices ∀ u : Sym → List (SAccess T), (∀ i, s ∈ u i → s ∈ symRead c.body i) →
+      ∀ i, s ∈ foldKeyOrigins (fun prior _ q =>
+        resolveWithKeys (foldKeyOrigins (fun earlier j r =>
+          resolveWithKeys earlier c a r prior ++ (List.range (kw.key j)).map fun n =>
+            ⟨.read, resolve a r, false, none, some (.key ⟨none, j, some n⟩)⟩)
+          c.body.directKeys (keyAccesses kw c.body a)) c a q prior ++ valueRead kw c a q)
+        defs u i → s ∈ symRead c.body i by
+    subst env
+    exact this _ initial
+  induction defs with
+  | nil => exact fun _ h => h
+  | cons pair rest ih =>
+    obtain ⟨j,q⟩ := pair
+    intro u h
+    rw [foldKeyOrigins]
+    apply ih (fun _ h => sub (List.mem_cons_of_mem _ h))
+    intro i hit
+    split at hit
+    · exact (extra ⟨j,q,sub List.mem_cons_self,
+        (List.mem_append.mp hit).imp (liftOrigins h q) id⟩).elim
+    · exact h i hit
+
+theorem resolveInputs_read {T : Type} {c : Ctx T} {a : AState T} {kw : ReadWidths}
+    {p : RPlace T} {s : SAccess T} (mem : s ∈ resolveInputs kw c a p) : s.kind = .read := by
+  rcases resolveInputs_cases mem with h | ⟨_,q,_,h | h⟩
+  · exact resolveWithKeys_read (originAccesses_read kw c a) h
+  · exact resolveWithKeys_read (originAccesses_read kw c a) h
+  · exact valueRead_read h
+
+end
+
+omit [DecidableEq Ty] in
+/-- Resolving a place only reads. -/
+theorem resolveAccesses_read {kw : ReadWidths} {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty}
+    {sa : SAccess Ty} (h : sa ∈ resolveAccesses kw c st p) : sa.kind = .read := by
+  exact resolveWithKeys_read (savedAccesses_read kw c st) h
 
 omit [DecidableEq Ty] in
 /-- The static list holds the read of every place read by value. -/

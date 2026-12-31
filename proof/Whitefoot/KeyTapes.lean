@@ -101,6 +101,32 @@ theorem value (c : Ctx T) (st : AState T) (p : RPlace T) :
   · exact .plain _ (fun _ => nofun)
 
 
+theorem inputs {kw : KeyWidths} (c : Ctx T) (a : AState T) (q : RPlace T) :
+    AccessBlocks kw (resolveInputs ⟨sourceWidths, false⟩ c a q) (resolveInputs ⟨kw, false⟩ c a q) := by
+  refine resolveInputs_related (AccessBlocks kw) _ _ c a q AccessBlocks.append ?_
+    (saved c.body a) (value c a) (fun i p => .bytes none i (resolve a p)) ?_
+  · intro i
+    unfold symRead
+    split
+    · exact .plain _ (fun _ => nofun)
+    · exact .nil
+  intro k l f g keys sym p
+  unfold resolveWithKeys
+  generalize writtenSteps c p = w
+  obtain ⟨d, ss⟩ := w
+  dsimp only
+  refine .append ?_ (.flatMap fun n => ?_)
+  · split <;> first | exact .nil | exact .plain _ (fun _ => nofun)
+  · split
+    all_goals
+      repeat' first
+        | exact keys _
+        | exact sym _
+        | exact .nil
+        | apply AccessBlocks.append
+        | refine AccessBlocks.cons (fun _ => nofun) ?_
+        | split
+
 theorem leaf (c : Ctx T) (st : AState T) (l : Leaf T) :
     AccessBlocks kw (leafAccesses ⟨sourceWidths, false⟩ c st l) (leafAccesses ⟨kw, false⟩ c st l) := by
   cases l with

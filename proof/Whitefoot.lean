@@ -1708,6 +1708,7 @@ public import Whitefoot.OwnProofs.AccessAdmission
 public import Whitefoot.OwnProofs.EntryWrites
 public import Whitefoot.OwnProofs.EventAccesses
 public import Whitefoot.OwnProofs.EventPlaces
+public import Whitefoot.OwnProofs.OffsetReads
 public import Whitefoot.OwnProofs.EventStores
 public import Whitefoot.OwnProofs.PlaceWrites
 public import Whitefoot.OwnProofs.EventSelections

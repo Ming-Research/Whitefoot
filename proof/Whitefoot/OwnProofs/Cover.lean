@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.OwnProofs.KeyOrigins
+
 public import Whitefoot.OwnProofs.Consequences
 public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.OwnProofs.RowSteps
@@ -91,6 +93,10 @@ theorem OffWord.resolve {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord 
 theorem OffWord.value {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (valueRead kw c st p) := fun sa h => by
   rw [valueRead_mem h]
   rfl
+
+theorem OffWord.inputs {c : Ctx Ty} {st : AState Ty} {p : RPlace Ty} : OffWord (resolveInputs kw c st p) :=
+  resolveInputs_all (fun s => s.isWord = false) (fun _ => OffWord.resolve)
+    (fun _ => OffWord.value) (fun _ _ _ => rfl)
 
 theorem OffWord.leaf {c : Ctx Ty} {st : AState Ty} (l : Leaf Ty) : OffWord (leafAccesses kw c st l) := by
   cases l with

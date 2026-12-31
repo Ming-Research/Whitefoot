@@ -41,3 +41,22 @@ private def indirect (offset source : String) :=
   [false, false, true]
 
 end KeyUpdateInputs
+
+namespace OffsetOrder
+open Kernel OwnCounter OwnFixture
+private def endpoint := at_ "v" [.index "Slots<u8>" 1, .measure Layout.len]
+private def b : Body T := {
+  params := [("m", "map", .ref)]
+  syms := [(1,"j")]
+  inlineOffsets := [(7, endpoint)]
+  directKeys := [(5, at_ "names" [.range "A" 6 7])] }
+private def c := ctxAt cells (fun _ _ => false) b 0
+private def order (width : Nat) :=
+  let reads := resolveInputs ⟨fun _ => width, false⟩ c {} (at_ "m" [.deref, .key 5])
+  let initial := symRead b 1
+  let expected := [bindingLoc "m"] :: initial.map (·.locs) ++
+    [resolve {} endpoint] ++ List.replicate width (resolve {} (at_ "names" [.range "A" 6 7]))
+  decide (reads.map (·.locs) = expected)
+
+#eval expectEq "map, slot index, length, then bytes" ([0,1,2].map order) [true,true,true]
+end OffsetOrder

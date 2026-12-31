@@ -468,7 +468,9 @@ def update (at_ : At Ty) (name : String) (place : Tree) (moves : Bool) (rest : L
   let sp ← if moves then at_.moveOf place p else pure .bare
   checkUse at_ p t sp
   access
+  modify fun m => { m with laterArgument := true }
   let args ← callArguments at_ rest
+  modify fun m => { m with laterArgument := false }
   emit (.update p i args (writesOf cb args 1))
   if at_.inp.windowRow name then modify fun m => { m with rowCall := true }
   resume at_ at_.next

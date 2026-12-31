@@ -308,3 +308,21 @@ theorem origin_position_at {T : Type} {kw : ReadWidths} {c : Ctx T} {st : AState
   exact ⟨p, hp, ViewsProof.origin_position mem word other⟩
 
 end Kernel.ViewsProof
+
+namespace Kernel.ViewsProof
+/-- A descriptor in a resolution is either an explicit
+offset value or a position read of the operand supplying it. -/
+theorem resolveInputs_position {T : Type} {kw : ReadWidths} {c : Ctx T}
+    {st : AState T} {p : RPlace T} {a : SAccess T} {w : Nat} {q : RPlace T}
+    (mem : a ∈ resolveInputs kw c st p)
+    (word : a.place = some (q.extend [.measure w])) (other : w ≠ Layout.len) :
+    ∃ r, (r = p ∨ ∃ i, (i,r) ∈ c.body.inlineOffsets) ∧
+      (a ∈ valueRead kw c st r ∨
+        ∃ base, (base = r ∨ ∃ i, (i,base) ∈ c.body.directKeys) ∧
+          ∀ l ∈ a.locs, ∃ parent ∈ resolve st base, l ∈ parent.positionReads c.tc) := by
+  rcases resolveInputs_cases mem with h | ⟨i,r,hr,h | h⟩
+  · exact ⟨p,.inl rfl,.inr (origin_position h word other)⟩
+  · exact ⟨r,.inr ⟨i,hr⟩,.inr (origin_position h word other)⟩
+  · exact ⟨r,.inr ⟨i,hr⟩,.inl h⟩
+
+end Kernel.ViewsProof

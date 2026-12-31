@@ -937,7 +937,7 @@ theorem target_key_apart (J : EventJudged c a (.update p f args ws)) (take : tar
     {x : Arg Ty} (hx : x ∈ args) {q : RPlace Ty} (hq : FirstEvent.argPlace x = some q) :
     ∀ s ∈ laterKeyReads c a q, ∀ l ∈ resolve a p, ∀ r ∈ s.locs,
       overlapsLoc c.tc c.proves l r = false := by
-  have one := List.all_eq_true.mp (laterArgumentChecks take J.later).2 x hx
+  have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp (laterArgumentChecks take J.later).2).2 x hx
   cases x with
   | ref t =>
     simp [FirstEvent.argPlace] at hq

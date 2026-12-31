@@ -271,6 +271,8 @@ structure Body (Ty : Type) where
   /-- Byte ranges written directly as map operands. A saved reference
   instead contributes its binding to `syms`. -/
   directKeys : List (Sym × RPlace Ty) := []
+  /-- Computed offsets evaluated inside later update arguments, in capture order. -/
+  inlineOffsets : List (Sym × RPlace Ty) := []
 
 /-- A program: its functions, function 0 the entry. -/
 abbrev OwnProgram (Ty : Type) := List (Body Ty)

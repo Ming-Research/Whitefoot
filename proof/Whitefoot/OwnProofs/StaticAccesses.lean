@@ -96,15 +96,46 @@ theorem originAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) :
       exact ⟨_, List.mem_map.mpr ⟨0, by simp [oneRead], rfl⟩, rfl, rfl, rfl⟩
     · simpa only [eq, ↓reduceIte] using h i
 
-theorem resolveAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
-    Listed (resolveAccesses kw c st p) (resolveAccesses oneRead c st p) := by
-  exact resolveWithKeys_listed (keyAccesses_listed c.body st) c st p
-
 theorem valueRead_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
     Listed (valueRead kw c st p) (valueRead oneRead c st p) := by
   intro a ha
   rw [valueRead_static, valueRead_mem ha]
   exact ⟨_, List.mem_singleton_self _, rfl, rfl, rfl⟩
+
+section
+variable {T : Type}
+private theorem inputs_listed {k l f g : Sym → List (SAccess T)}
+    (keys : ∀ i, Listed (k i) (l i)) (offsets : ∀ i, Listed (f i) (g i))
+    (c : Ctx T) (a : AState T) (p : RPlace T) :
+    Listed (resolveWithKeys k c a p f) (resolveWithKeys l c a p g) := by
+  unfold resolveWithKeys
+  generalize writtenSteps c p = w
+  obtain ⟨d, ss⟩ := w
+  dsimp only
+  refine .append (.refl _) (.flatMap fun n => ?_)
+  cases ss[n]? with
+  | none => exact .refl _
+  | some step =>
+    cases step <;> repeat' first
+      | exact keys _
+      | exact offsets _
+      | exact Listed.refl _
+      | apply Listed.append
+
+theorem resolveInputs_listed (kw : ReadWidths) (c : Ctx T) (a : AState T) (q : RPlace T) :
+    Listed (resolveInputs kw c a q) (resolveInputs oneRead c a q) := by
+  refine resolveInputs_related Listed kw oneRead c a q Listed.append (fun _ => .refl _)
+    (keyAccesses_listed c.body a) (valueRead_listed c a) ?_
+    (fun _ _ _ _ k f => inputs_listed k f c a)
+  intro i p s hs
+  obtain ⟨_,_,rfl⟩ := List.mem_map.mp hs
+  exact ⟨_, List.mem_map.mpr ⟨0, by simp [oneRead], rfl⟩, rfl, rfl, rfl⟩
+
+end
+
+theorem resolveAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) :
+    Listed (resolveAccesses kw c st p) (resolveAccesses oneRead c st p) := by
+  exact resolveWithKeys_listed (keyAccesses_listed c.body st) c st p
 
 theorem leafAccesses_listed {kw : ReadWidths} (c : Ctx Ty) (st : AState Ty) (l : Leaf Ty) :
     Listed (leafAccesses kw c st l) (leafAccesses oneRead c st l) := by

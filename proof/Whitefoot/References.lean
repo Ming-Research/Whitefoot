@@ -1733,7 +1733,8 @@ words, a ring's `head` or a segment's boundaries: each is one of
 (`resolveAccesses_position`), so a row that covers a read of the location
 covers them. The `len` a page or a window part reads is not, and a path names
 it. -/
-def resolveWithKeys (keys : Sym → List (SAccess Ty)) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+def resolveWithKeys (keys : Sym → List (SAccess Ty)) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty)
+    (offsets : Sym → List (SAccess Ty) := symRead c.body) : List (SAccess Ty) :=
   let head : List (SAccess Ty) :=
     match holderOf c p, p.root with
     | some r, _ => [⟨.read, [bindingLoc r], false, none, none⟩]
@@ -1748,12 +1749,12 @@ def resolveWithKeys (keys : Sym → List (SAccess Ty)) (c : Ctx Ty) (st : AState
     let reads := fun (t : Ty) =>
       if one && (c.tc.subscript t).reads then [wordRead pre base Layout.head, wordRead pre base Layout.cap] else []
     match written[n]? with
-    | some (.index t i) => symRead c.body i ++ reads t
+    | some (.index t i) => offsets i ++ reads t
     | some (.key i) => keys i
-    | some (.segment _ i) => symRead c.body i ++ (if last then [wordRead pre base Layout.bounds] else [])
+    | some (.segment _ i) => offsets i ++ (if last then [wordRead pre base Layout.bounds] else [])
     | some (.segAll _) => if last then [wordRead pre base Layout.cap] else []
-    | some (.range t lo hi) => symRead c.body lo ++ symRead c.body hi ++ reads t
-    | some (.page t k) => symRead c.body k ++ [wordRead pre base Layout.len] ++ reads t
+    | some (.range t lo hi) => offsets lo ++ offsets hi ++ reads t
+    | some (.page t k) => offsets k ++ [wordRead pre base Layout.len] ++ reads t
     | some (.part _ _) =>
       [wordRead pre base Layout.len, wordRead pre base Layout.head, wordRead pre base Layout.cap]
     | _ => []
@@ -1768,6 +1769,64 @@ def directAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty)
 def originAccesses (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : Sym → List (SAccess Ty) :=
   foldKeyOrigins (directAccesses kw c st) c.body.directKeys (keyAccesses kw c.body st)
 
+/-- Whether a written place is the length of the run of elements a reference
+variable names, `r^.len`: the count the reference captured when it was formed,
+which no place holds. -/
+def isCapturedLength (tc : TypeCells Ty) (b : Body Ty) (p : RPlace Ty) : Bool :=
+  match p.root, p.steps with
+  | .binding r, [.deref, .measure w] =>
+    w == Layout.len &&
+      match b.decl? r with
+      | some (t, .ref) => tc.run t
+      | _ => false
+  | _, _ => false
+
+/-- Whether a list with the widths `kw` holds no read at `p` itself. -/
+def lengthOmitted (kw : ReadWidths) (c : Ctx Ty) (p : RPlace Ty) : Bool :=
+  !kw.length && isCapturedLength c.tc c.body p
+
+/-- The read of a written place by value, after those that resolve it: none
+where it is a captured length the list leaves out, for reading a measure reads
+only the storage that holds it [OP-15], here the reference. -/
+def valueRead (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) : List (SAccess Ty) :=
+  if lengthOmitted kw c p then [] else [⟨.read, resolve st p, false, some p, none⟩]
+
+/-- At a computed offset, replay the earlier offsets used to locate
+its place, then read the value. A key can contain offsets and an
+offset can itself contain a key. -/
+def resolveInputs (kw : ReadWidths) (c : Ctx Ty) (st : AState Ty) : RPlace Ty → List (SAccess Ty) :=
+  let expand := fun offsets =>
+    let keys := foldKeyOrigins (fun prior i p =>
+      resolveWithKeys prior c st p offsets ++ (List.range (kw.key i)).map fun n =>
+        ⟨.read, resolve st p, false, none, some (.key ⟨none, i, some n⟩)⟩)
+      c.body.directKeys (keyAccesses kw c.body st)
+    fun p => resolveWithKeys keys c st p offsets
+  let offsets := foldKeyOrigins (fun prior _ p =>
+    expand prior p ++ valueRead kw c st p) c.body.inlineOffsets (symRead c.body)
+  expand offsets
+
+def offsetInputs (b : Body Ty) (prior : Sym → List (RPlace Ty)) (p : RPlace Ty) :=
+  let inputs := fun (keys : Sym → List (RPlace Ty)) (q : RPlace Ty) =>
+    q.steps.flatMap fun
+      | .key i => keys i
+      | s => s.syms.flatMap prior
+  let keys := foldKeyOrigins (fun earlier _ q => inputs earlier q) b.directKeys (fun _ => [])
+  inputs keys p
+
+def computedInputs (b : Body Ty) (defs : List (Sym × RPlace Ty)) (q : RPlace Ty) :=
+  offsetInputs b (foldKeyOrigins (fun prior _ p => offsetInputs b prior p ++ [p]) defs (fun _ => [])) q
+
+/-- The later argument reads each computed offset at its use, after the take.
+This list is for the overlap comparison only. -/
+def offsetChecks (c : Ctx Ty) (st : AState Ty) (target : RPlace Ty) (args : List (Arg Ty)) :=
+  let valid := fun q =>
+    ((computedInputs c.body c.body.inlineOffsets q).all fun p => (accessRejection c st p).isNone) &&
+    (resolveInputs oneRead c st q).all fun a =>
+      (resolve st target).all fun l => a.locs.all fun r => !overlapsLoc c.tc c.proves l r
+  args.all fun
+    | .ref q | .own (.use q _) => valid q
+    | .own (.lit _) => true
+
 /-- A later argument can read a key before reaching its own place.
 One symbolic range covers every byte read from that range. -/
 def laterKeyReads (c : Ctx Ty) (st : AState Ty) (q : RPlace Ty) : List (SAccess Ty) :=
@@ -1778,7 +1837,7 @@ def laterKeyReads (c : Ctx Ty) (st : AState Ty) (q : RPlace Ty) : List (SAccess 
 def laterKeysApart (c : Ctx Ty) (st : AState Ty) (p : RPlace Ty) (args : List (Arg Ty)) : Bool :=
   let free := fun q => (laterKeyReads c st q).all fun a =>
     (resolve st p).all fun l => a.locs.all fun r => !overlapsLoc c.tc c.proves l r
-  args.all fun
+  offsetChecks c st p args && args.all fun
     | .ref q | .own (.use q _) => free q
     | .own (.lit _) => true
 

@@ -24,14 +24,25 @@ private def program (endpoint : String) :=
 #eval OwnFixture.expectEq "literal and previously read endpoints pass ownership"
   (["1_u64", "n"].map fun ep => verdictOf (program ep)) [[], []]
 
+private def judgeOffsets (inp : Inputs Ty) (distinct : Bool) : List String := Id.run do
+  let .ok r := readBodies inp | return [showUnread (unreadBodies inp)]
+  let pr := fun (fn _ : Nat) (query : Query Ty) =>
+    let syms := (r.prog[fn]?.map (·.syms)).getD []
+    match query with
+    | .ne x y => distinct && syms.lookup x == some "i" && syms.lookup y == some "j"
+    | .lt _ _ => false
+    | _ => true
+  return (checkOwnership inp.tc pr r.prog).map (·.rule)
+
 #eval show IO Unit from do
   for ep in ["v[i].len", "v[j].len"] do
     let some inp := inputsOf (program ep) | throw (IO.userError "no program")
-    OwnFixture.expectEq "the inline endpoint is reached after the map binding"
-      ((unreadBodies inp).map (·.why == .order)) [true]
+    OwnFixture.expectEq "only a proved distinct slot may supply the endpoint"
+      ([false,true].map (judgeOffsets inp))
+      [["OWN-17"], if ep == "v[i].len" then ["OWN-17"] else []]
 
 -- The fixture's provisional prelude uses one signature per operation.
--- Only inspect the source spans where the reader reports an order gap.
+-- The comparisons below concern the later arguments of the updates.
 private def stands :=
   "fn slots_new_at() -> result: Slots<Slots<u8, 2>, 2> pure { loop { } }
    fn place_back_at(window: &Slots<Slots<u8, 2>, 2>, value: Slots<u8, 2>) -> result: unit
@@ -40,13 +51,11 @@ private def stands :=
 #eval show IO Unit from do
   let text ← IO.FS.readFile "../tests/conformance/cases/own1-pos-update-reads-offsets-of-another-slot-for-later-arguments.wf"
   let some inp := inputsWith text stands [] | throw (IO.userError "no program")
-  let gaps := (unreadBodies inp).filterMap fun u => do
-    guard (u.why == .order)
-    let (a, b) ← u.span inp.src
-    return String.ofList ((text.toList.drop a).take (b - a))
-  OwnFixture.expectEq "computed offsets of a later key and an ordinary index"
-    gaps ["set v[i] = keeps(old: move v[i], seen: &m^[&names[0_u64..v[j].len]]);",
-          "set v[i] = picked(old: move v[i], seen: &codes[v[j].len]);"]
+  OwnFixture.expectEq "inline offsets in both updates are readable" (showUnread (unreadBodies inp)) ""
+  OwnFixture.expectEq "the later argument reads the other slot" (judgeOffsets inp true) []
+  let same := text.replace "&names[0_u64..v[j].len]" "&names[0_u64..v[i].len]"
+  let some bad := inputsWith same stands [] | throw (IO.userError "no same-slot program")
+  OwnFixture.expectEq "the endpoint reads the taken slot" (judgeOffsets bad true) ["OWN-17"]
 
 end Kernel.ReadBodies.Fixtures.KeyUpdateOffsets
 

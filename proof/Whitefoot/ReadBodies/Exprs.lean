@@ -124,6 +124,9 @@ structure Made (Ty : Type) where
   captures : List (Sym × SPos × Nat × Tree) := []
   /-- Each direct byte key, with its base and captured endpoints. -/
   directKeys : List (Sym × RPlace Ty) := []
+  /-- Computed offsets evaluated inside later update arguments, in capture order. -/
+  inlineOffsets : List (Sym × RPlace Ty) := []
+  laterArgument : Bool := false
   /-- The key set each selection of a map's entries reads. -/
   selections : List (Sym × RPlace Ty) := []
   locals : List (String × Ty × BindMode) := []
@@ -387,6 +390,11 @@ def offsetOf (at_ : At Ty) : Nat → Tree → Rd Ty Sym
         capture at_ a (some r)
       | none => capture at_ a none
     | _ => do
+      if (← get).laterArgument then
+        let .val (.use p .bare) ← atomOf at_ fuel a | throw .order
+        let i ← capture at_ a none
+        modify fun m => { m with inlineOffsets := m.inlineOffsets ++ [(i, p)] }
+        return i
       if (← get).accessed then throw .order
       match ← atomOf at_ fuel a with
       | .val (.lit _) => pure ()
