@@ -4,7 +4,7 @@ public import Whitefoot.ReadProgram.Hosts
 public import Whitefoot.TypeProof.Expansion
 public import Whitefoot.TypeProof.Sources
 public import Whitefoot.TypeProof.Execution
-public import Whitefoot.ReadProgram.MemberContracts
+public import Whitefoot.ReadProgram.DeclarationChecks
 public import Whitefoot.TypeProof.EntryRequests
 public import Whitefoot.TypeProof.EntryRows
 public import Whitefoot.TypeProof.EntryVisits
@@ -60,7 +60,8 @@ at its concrete instances [FN-2]. Its body under symbolic bounds and the
 calls through its function parameters [FN-5] are left to #2267, so a generic
 function with no instance does not keep a program from a verdict. -/
 def complete (g : Given) (p : SourceProgram) : Bool :=
-  (readParallel g p).toOption.any fun r => r.unread.isEmpty && r.memberFailures.isSome && certificatesRead r.built r.outer r.code.base.params
+  (readParallel g p).toOption.any fun r => r.unread.isEmpty && r.memberFailures.isSome &&
+    certificatesRead r.built r.outer r.code.base.params && r.declarationsFit
 
 /-- Total projections for the Reader interface. The domain check reads the
 original Except, so the error branch cannot supply an acceptance. -/

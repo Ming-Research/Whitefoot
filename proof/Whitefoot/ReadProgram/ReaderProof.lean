@@ -26,7 +26,7 @@ theorem projected (h : (reader g std).Accepts p) :
   | error => simp [eq, Except.toOption] at available
   | ok r =>
     rw [show project g p = r by unfold project; rw [eq]]
-    exact ⟨rfl, by simp only [eq, Except.toOption, Option.any_some] at available; simpa using (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp available).1).1⟩
+    exact ⟨rfl, by simp only [eq, Except.toOption, Option.any_some] at available; simpa using (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp available).1).1).1⟩
 
 attribute [local irreducible] project
 
@@ -291,6 +291,14 @@ theorem contracts_checked (h : (reader g std).Accepts p) :
     (project g p).contractFailures = [] :=
   (List.append_eq_nil_iff.mp h.invariants).2
 
+theorem declarations_fit (h : (reader g std).Accepts p) : (project g p).declarationsFit = true := by
+  have base : (decide (p.stdRoot = std) && complete g p) = true :=
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp h.read).1).1
+  have pass := (Bool.and_eq_true_iff.mp base).2
+  unfold complete at pass
+  rw [(projected h).1] at pass
+  exact (Bool.and_eq_true_iff.mp pass).2
+
 theorem members_checked (h : (reader g std).Accepts p) :
     (project g p).memberFailures = some [] := by
   have base : (decide (p.stdRoot = std) && complete g p) = true :=
@@ -299,7 +307,7 @@ theorem members_checked (h : (reader g std).Accepts p) :
   unfold complete at pass
   rw [(projected h).1] at pass
   have available : (project g p).memberFailures.isSome = true :=
-    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).1).2
+    (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp pass).1).1).2
   have clear : ((project g p).memberFailures.getD []) = [] :=
     (List.append_eq_nil_iff.mp (List.append_eq_nil_iff.mp h.invariants).1).2
   cases eq : (project g p).memberFailures with
