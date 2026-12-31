@@ -27,7 +27,7 @@ open RootTypes (Finishing leaving AllWanted Typed WalkOk At EdgeKeeps Want Clean
   base_all part_placed walk_ok entry_formed)
 open AtomicPoints (leaving_inj)
 open StateProof
-open _root_.Kernel.DescribeProof.Formed hiding Plain Goes Lands
+open _root_.Kernel.DescribeProof.Formed hiding Plain Goes
 
 variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt} {t s : Tree} {r : String} {est : List String}
 

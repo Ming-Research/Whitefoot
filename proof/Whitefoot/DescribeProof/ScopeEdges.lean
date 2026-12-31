@@ -19,7 +19,7 @@ namespace Kernel.DescribeProof.ScopeRoots
 
 open FormsProof (leavingScope)
 open RootTypes (Finishing leaving)
-open _root_.Kernel.DescribeProof.Formed hiding Plain Goes Lands
+open _root_.Kernel.DescribeProof.Formed hiding Plain Goes
 
 variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt} {t : Tree} {r : String} {est : List String}
 
@@ -237,7 +237,7 @@ theorem aims_loop {q : SPos} (kind : ((stmtAt f.body q).map (·.stmt.prod) == so
     Aims f pt (some ((q, 3), [])) := fun _ e => by
   cases e
   exact quiet.goes (show (3 : Nat) ≠ 11 by decide) fun v =>
-    absurd v (other_valued (beq_iff_eq.mp kind) (by decide))
+    absurd v (other_valued (p := "for_stmt") (beq_iff_eq.mp kind) (by decide))
 
 end Places
 
