@@ -371,7 +371,7 @@ theorem SelectedCallArrival.replaceValues
     · rintro u t x g z gn k gf gb site ch w cv q y ts l us begins ⟨j,lt,rfl,rfl,src⟩ node call callee paths
       have eq := same j (Nat.le_of_lt lt)
       have before : PassedPaths r (ms j) g gn k f.boundary site.args (ms (j+1)) fr.act ch := by
-        unfold PassedPaths Realization.selectedAt
+        unfold PassedPaths Realization.selectedSeen
         rw [← eq]
         exact paths
       intro compared root here there tail

@@ -328,10 +328,10 @@ theorem Naming.present {steps : List (StepR T)} {y : Sel}
   rcases h with h | ⟨front, t, lo, hi, z, eq, h, there⟩
   · obtain ⟨x, eq, h⟩ := (N.stands root).mp h
     exact ⟨x, eq, .inl h⟩
-  · obtain ⟨z', rfl, h⟩ := (N.stands root).mp h
+  · obtain ⟨z', rfl, held⟩ := (N.stands root).mp h
     rw [N.below] at there
     obtain ⟨x, hx, eq'⟩ := Option.map_eq_some_iff.mp there
-    exact ⟨x, eq'.symm, .inr ⟨front, t, lo, hi, z', eq, h, hx⟩⟩
+    exact ⟨x, eq'.symm, .inr ⟨front, t, lo, hi, z', eq, held, hx⟩⟩
 
 /-! ## Covers -/
 
@@ -343,29 +343,29 @@ theorem Naming.covers (entry : ∀ x, g (.binding a (entryName x)) = .binding b 
   have root := fun x => N.param (s := s) x (entry x)
   refine ⟨?_, ?_, ?_⟩
   · intro v' w x y xs ys xs' ys' cx cy rx ry ne kx ky write Y hY
-    obtain ⟨Y, rfl, hY⟩ := N.present (root y) hY
-    obtain ⟨one, two⟩ := H.reached v' w x y xs ys xs' ys' cx cy rx ry ne kx ky write Y hY
+    obtain ⟨Y, rfl, atY⟩ := N.present (root y) hY
+    obtain ⟨one, two⟩ := H.reached v' w x y xs ys xs' ys' cx cy rx ry ne kx ky write Y atY
     refine ⟨fun X hX => ?_, fun k Z hZ => ?_⟩
-    · obtain ⟨X, rfl, hX⟩ := N.present (root x) hX
-      exact N.apart (one X hX)
-    · obtain ⟨Z, rfl, hZ⟩ := (N.stands (root x)).mp hZ
-      exact N.clears (two k Z hZ)
+    · obtain ⟨X, rfl, atX⟩ := N.present (root x) hX
+      exact N.apart (one X atX)
+    · obtain ⟨Z, rfl, atZ⟩ := (N.stands (root x)).mp hZ
+      exact N.clears (two k Z atZ)
   · intro v' w x y xs ys t p cx cy ne kx ky write last W hW
-    obtain ⟨W', eq, hW⟩ := (N.stands (root y)).mp hW
+    obtain ⟨W', eq, atW⟩ := (N.stands (root y)).mp hW
     cases W' with
     | elems => cases eq
     | one W' =>
       cases eq
-      obtain ⟨one, two⟩ := H.removed v' w x y xs ys t p cx cy ne kx ky write last W' hW
+      obtain ⟨one, two⟩ := H.removed v' w x y xs ys t p cx cy ne kx ky write last W' atW
       refine ⟨fun k Z plain hZ => ?_, fun X plain hX => ?_⟩
-      · obtain ⟨Z, rfl, hZ⟩ := (N.stands (root x)).mp hZ
-        exact N.outside (one k Z plain hZ)
-      · obtain ⟨X, rfl, hX⟩ := (N.stands (root x)).mp hX
-        exact N.apart (two X plain hX)
+      · obtain ⟨Z, rfl, atZ⟩ := (N.stands (root x)).mp hZ
+        exact N.outside (one k Z plain atZ)
+      · obtain ⟨X, rfl, atX⟩ := (N.stands (root x)).mp hX
+        exact N.apart (two X plain atX)
   · intro e he cat u hu
     rw [root] at hu
-    obtain ⟨u, hu, rfl⟩ := Option.map_eq_some_iff.mp hu
-    refine roots_renamed (H.constant e he cat u hu) fun R no k eq => no k ?_
+    obtain ⟨u, was, rfl⟩ := Option.map_eq_some_iff.mp hu
+    refine roots_renamed (H.constant e he cat u was) fun R no k eq => no k ?_
     exact N.inj _ _ (eq.trans (N.names.constant k).symm)
 
 end
@@ -412,21 +412,21 @@ theorem Naming.locSelect (root : rootSel (s.renamed g) b l.known.root =
 theorem Naming.formed (x : Sel) : (MemberSelections.renamed g x).wellFormed = x.wellFormed := by
   have go : ∀ {g back : Root → Root} (_ : Naming g back) (x : Sel), x.wellFormed = true →
       (MemberSelections.renamed g x).wellFormed = true := by
-    intro g back N x ok
+    intro g back N x valid
     cases x with
     | one => rfl
     | elems c es =>
       have ok : (es.all (fun e => e == c.toPlace.below [Layout.slots, e.path.getLastD 0]) &&
-        distinctPlaces es) = true := ok
+        distinctPlaces es) = true := valid
       change ((es.map (Place.renamed g)).all (fun e =>
         e == (c.toPlace.renamed g).below [Layout.slots, e.path.getLastD 0]) &&
           distinctPlaces (es.map (Place.renamed g))) = true
       obtain ⟨slots, diff⟩ := Bool.and_eq_true_iff.mp ok
       refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr ?_, ?_⟩
       · intro p hp
-        obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hp
-        exact beq_iff_eq.mpr (congrArg (Place.renamed g) (beq_iff_eq.mp (List.all_eq_true.mp slots p hp)))
-      · clear slots ok
+        obtain ⟨q, mem, rfl⟩ := List.mem_map.mp hp
+        exact beq_iff_eq.mpr (congrArg (Place.renamed g) (beq_iff_eq.mp (List.all_eq_true.mp slots q mem)))
+      · clear slots ok valid
         induction es with
         | nil => rfl
         | cons p es ih =>
