@@ -8,6 +8,10 @@ The specification's soundness is evidenced by Lean 4 proofs over an executable m
 - rejected: an agent proposed a faithful model in Isabelle/HOL; the owner rejected it, because the model would run the conformance cases only through code generated in another language, and agents write Isabelle far less well than Lean.
 - rejected: an agent proposed an executable model tested with no proof, as the end state; the owner rejected it, because testing finds counterexamples but cannot show there are none.
 
+### decision lean-records-joins-in-edge-order
+Lean uses one ordered list of join inputs and invariant reads per machine edge for symbolic states and arrival records. Each read sees only choices made so far.
+- rejected: an agent proposed adding machine points at intermediate joins; the architect rejected it for the owner, because extra steps would require new proofs about scope exits and concurrent scheduling.
+
 ### decision soundness-proof-is-checked-in-the-same-work
 `proof.yml` gates each change to the specification or its model: every covered rule line is marked or listed with its hash, and every theorem uses only Lean's three standard axioms.
 - rejected: an agent proposed bringing the model and proofs up to date before each release; the owner rejected it, because a defect admitted by a changed rule would reach downstream pins before the proof saw it, and the catch-up is a separate cadence of its own.
@@ -24,7 +28,7 @@ The model and its fixtures share one precompiled Lean library, and each has a ro
 
 ### decision lean-model-files-are-lean-modules
 Every file of the Lean model is a Lean module with its definitions exposed, so what imports it does not depend on its proofs; the fixtures are ordinary files.
-- replaced: Keeping the model files outside Lean's module system was on main; the owner changed it, because a change inside one proof rebuilt every file that imports it, 748 s against 21 s (data: `research/investigations/test-economy/lean-rebuilds.md`).
+- replaced: Keeping model files outside Lean's module system was on main; the owner changed it, because a change inside one proof rebuilt every file that imports it, 748 s against 21 s (data: `research/investigations/test-economy/lean-rebuilds.md`).
 
 ### decision the-host-layer-is-modeled-once
 The model has one host call layer; appendix B's host functions and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
@@ -1129,6 +1133,11 @@ The heap case separates the window model, the statements, the acceptance and exe
 ### decision lean-page-counts-use-one-layout-per-element-type
 The Lean chapter setting interprets each unknown element layout consistently across page counts, proves the bounds for every interpretation and uses the actual layout when known.
 - rejected: an agent proposed evaluating only concrete Paged values and judging generic page counts separately; the architect rejected it for the owner, because that would restrict generic construction and require a second proof of the bounds.
+
+### decision built-in-instances-must-match-standard-implementations
+Literal, operator, order and BEq instances on built-ins in the Lean model must unfold to independently synthesized standard ones; a Decidable value needs no check, as its type fixes it.
+- rejected: an agent proposed checking only registrations as they happen; the architect rejected it for the owner, because checking declarations covers local instances and structure projections without hooks in each module (data: `research/investigations/spec-proof/instance-types.md`).
+- rejected: an agent proposed that a Decidable value unfold to the standard one too; the architect rejected it for the owner, because four proved list decisions would be rewritten to catch no further change of meaning (data: `research/investigations/spec-proof/instance-types.md`).
 
 ### decision lean-key-reads-keep-source-boundaries
 The Lean proof records each byte key in evaluation order with its source occurrence and ordered places, even for empty keys, and checks them against execution and ownership.

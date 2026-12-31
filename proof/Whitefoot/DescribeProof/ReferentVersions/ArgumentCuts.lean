@@ -229,8 +229,21 @@ theorem continuation_listed
   refine List.mem_filterMap.mpr ⟨_, HeaderCounters.into_mem into (by intro eq; cases eq), ?_⟩
   simp only [found, Option.map_some]
 
-/-- Translate the chosen boundary entry at the function's entry view.
-No symbolic transfer at the contributing node is required. -/
+/-- Translate a write of the caller's boundary to the region the setting
+lists for it. No symbolic transfer at the contributing node is required. -/
+theorem region_of_boundary (H : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) {caller : Fn R.BodyTy R.Clause}
+    (boundary : boundaryOf (R.functions src) g.name = some caller.boundary)
+    {e : Entry} (mem : e ∈ caller.boundary.row) (write : e.cat = .writes) :
+    ∃ region, (e.root, region) ∈ (R.setting src).rowWrites g.name ∧ writtenAs region e.steps = true := by
+  letI := R.bodyTypes src
+  obtain ⟨_, reading⟩ := H.callsRead
+  obtain ⟨_, _, agree, _⟩ := stateCallsAgree H.reads reading hg boundary
+  have listed : (e.root, e.steps) ∈ caller.boundary.entriesOf .writes :=
+    List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨mem, by simp [write]⟩, rfl⟩
+  exact regionsWritten_right (Bool.and_eq_true_iff.mp agree.regions).2 listed
+
+/-- The boundary at a node of the function's entry. -/
 theorem boundary_region (H : StaticPremises w permits src env start received)
     (hg : g ∈ (R.source src).fns) {fn j n : Nat} {caller b o} {e : Entry}
     (node : w.nodeOf.node (entryOf g) = some (fn, j))
@@ -242,11 +255,34 @@ theorem boundary_region (H : StaticPremises w permits src env start received)
   have boundary : boundaryOf (R.functions src) g.name = some caller.boundary := by
     rw [key, boundaryOf, (ViewsProof.viewAt_some view).1]
     rfl
-  obtain ⟨_, reading⟩ := H.callsRead
-  obtain ⟨_, _, agree, _⟩ := stateCallsAgree H.reads reading hg boundary
-  have listed : (e.root, e.steps) ∈ caller.boundary.entriesOf .writes :=
-    List.mem_map.mpr ⟨e, List.mem_filter.mpr ⟨mem, by simp [write]⟩, rfl⟩
-  exact regionsWritten_right (Bool.and_eq_true_iff.mp agree.regions).2 listed
+  exact region_of_boundary H hg boundary mem write
+
+/-- Translate an exhibited caller write back to the formal's declared
+region. This direction needs no selected element of the actual argument. -/
+theorem region_of_entry (H : StaticPremises w permits src env start received)
+    (hg : g ∈ (R.source src).fns) (name : pt.fn = g.name)
+    (into : SymCode.into (R.symbolic src) next = .continuation pt before call after)
+    (state : R.stateAt src pt = some initial)
+    {r : String} (formal : (initial.applyAll before).formal? r = some d)
+    {caller : Fn R.BodyTy R.Clause}
+    (boundary : boundaryOf (R.functions src) g.name = some caller.boundary)
+    {e : Entry} (mem : e ∈ caller.boundary.row) (write : e.cat = .writes) (root : e.root = d.parameter) :
+    ∃ region ∈ d.writes, writtenAs region e.steps = true := by
+  letI := R.bodyTypes src
+  obtain ⟨region, rowMem, written⟩ := region_of_boundary H hg boundary mem write
+  obtain ⟨sig, atSig, fnName, _⟩ := H.reads.entry g hg
+  have transfer := (CallWriteApart.call_formed H.accepts H.reads into state).2
+  obtain ⟨wf, known⟩ := known_along_static H hg (pre := before) (post := []) (by simpa using transfer) name
+  rw [KnownReferents.formal_known wf, known] at formal
+  have here : knownOf R src g = (entryRoots (R.setting src) sig).known :=
+    (KnownReferents.source_entry H.reads hg atSig).known
+  rw [here] at formal
+  obtain ⟨param, _, _, _, _, rfl⟩ := EntryArguments.known_param
+    (EntryRows.entry_formed H.accepts H.reads hg atSig) (mem_of_lookup _ formal)
+  refine ⟨region, ?_, written⟩
+  change e.root = param at root
+  rw [root, ← fnName] at rowMem
+  exact List.mem_filterMap.mpr ⟨_, rowMem, by simp⟩
 
 /-- Recover the write of the caller's formal from the declared effect,
 keeping the path of that particular write among all writes of the root. -/
@@ -266,20 +302,13 @@ theorem FnRow.argument_region (row : FnRow R w src g body)
   obtain ⟨fn, j, caller, b, n, o, node, _, view, _⟩ := row
   obtain ⟨e, mem, write, root, pre⟩ := listed_argument_entry H hg name node view
     (continuation_listed into state) table operand formal ordinary
-  obtain ⟨region, rowMem, written⟩ := boundary_region H hg node view mem write
-  obtain ⟨sig, atSig, fnName, _⟩ := H.reads.entry g hg
-  have transfer := (CallWriteApart.call_formed H.accepts H.reads into state).2
-  obtain ⟨wf, known⟩ := known_along_static H hg (pre := before) (post := []) (by simpa using transfer) name
-  rw [KnownReferents.formal_known wf, known] at formal
-  have here : knownOf R src g = (entryRoots (R.setting src) sig).known :=
-    (KnownReferents.source_entry H.reads hg atSig).known
-  rw [here] at formal
-  obtain ⟨param, _, _, _, _, rfl⟩ := EntryArguments.known_param
-    (EntryRows.entry_formed H.accepts H.reads hg atSig) (mem_of_lookup _ formal)
-  refine ⟨region, ?_, e.steps, written, pre⟩
-  change e.root = param at root
-  rw [root, ← fnName] at rowMem
-  exact List.mem_filterMap.mpr ⟨_, rowMem, by simp⟩
+  have key := (H.callees.functions (entryOf g) fn j node).source g hg (Formed.entry_point g).1
+  have boundary : boundaryOf (R.functions src) g.name = some caller.boundary := by
+    rw [key, boundaryOf, (ViewsProof.viewAt_some view).1]
+    rfl
+  obtain ⟨region, member, written⟩ :=
+    region_of_entry H hg name into state formal (caller := caller) boundary mem write root
+  exact ⟨region, member, e.steps, written, pre⟩
 
 end Caller
 

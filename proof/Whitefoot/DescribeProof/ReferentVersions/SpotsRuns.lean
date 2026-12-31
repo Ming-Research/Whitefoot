@@ -25,7 +25,7 @@ the store at each edge into it (`headersStored_of`).
 namespace Kernel.ReferentVersions
 
 open StateProof FormsProof DescribeProof DescribeProof.FormalsApart DescribeProof.RootsMade DescribeProof.Formed
-open DescribeProof.HeldReferences (leads_typed point_entry formal_type_at beginsAt_later callEnded_later)
+open DescribeProof.HeldReferences (leads_typed point_entry capture_types_of_entry beginsAt_later callEnded_later)
 open DescribeProof.ReferencesSelect (tagsAt_owned)
 
 variable {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram} {env : Env}
@@ -312,7 +312,7 @@ theorem fixed_held (know : RunsKnown R src) (h : DescribePremises w permits src 
   have formed := transfers_formed R src h.accepts h.reads _ _ _ listed
   rw [FormsProof.actsFormed_append, Bool.and_eq_true] at formed
   obtain ⟨wf, sig, hf, nodes, known⟩ := (point_entry know p st state).acts h.laws formed.1
-  obtain ⟨places, refers⟩ := formal_type_at h.laws hf wf cover nodes known r ver d ty root formal F.verTy
+  obtain ⟨places, refers⟩ := capture_types_of_entry h.laws hf wf cover nodes known r ver d ty root formal F.verTy
   exact ⟨use.own, StateProof.mem_of_lookup _ kept, plain, F.parameter, places, Option.bind_eq_some_iff.1 refers⟩
 
 /-- **A parameter the function never assigns refers to values of its type while it is

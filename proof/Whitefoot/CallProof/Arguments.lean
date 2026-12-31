@@ -203,6 +203,31 @@ theorem argumentsDoNotInterfere : ArgumentsDoNotInterfere := by
         (ViewsProof.comparedTargetsHeld targets paths run at_ hf hb call noSummary mem hx) hlz tlz hly tly
         (selects res hZ) sY
 
+/-- The paths compared at a call are separated in the calling store.
+This part of EFF-5 needs no activation or parameter bindings. -/
+theorem comparedPathsApartAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P] {prog : Prog T K}
+    {c : C} {r : Realization T P} {env : Env} {m : Machine P} (accepted : Accepted prog r.states)
+    (paths : PathsResolveByStep prog r)
+    (cells : ∀ fn i, LawfulCells (r.states fn i).tc) (written : ∀ f ∈ prog, f.boundary.NamesNoSummary)
+    (answers : AnswersHoldAt c env r m) (held : ReferencesHeldAt c env m) (targets : CoverTargetsHeldAt c env prog r m)
+    (rows : RowApartHoldsAt c env prog r m) (ranges : RowRangesApartHoldsAt c env prog r m) {s : StrandId}
+    {st : Strand P} {fr : Frame P} {fn : String} {i : Nat}
+    {f : Fn T K} {b : BodyView T} {site : CallSite} {callee : Boundary T K}
+    (run : RunningFrame c env m s st fr)
+    (at_ : r.site fr.point = some (fn, i)) (hf : prog.fn? fn = some f) (hb : f.body = some b)
+    (call : (b.node i).callSite? = some site) (resolved : boundaryOf prog site.callee = some callee) :
+    ComparedPathsApart r m fr fn i site callee := by
+  have both := fun x y => argumentsDoNotInterfere T K C P prog c r env m s st fr fn i f b site callee x y accepted paths
+    cells written answers held targets rows run at_ hf hb call resolved
+  refine ⟨fun x y pair writes sx sy p hp q hq => ?_, fun x y pair wy sy n z sz hz q hq => ?_,
+    fun x y pair writes X hX p hp => rangesDoNotInterfere accepted paths cells written answers held targets rows ranges run
+      at_ hf hb call resolved x y pair writes X hX p hp⟩
+  · obtain ⟨X, hX, memX⟩ := ViewsProof.mem_places hp
+    obtain ⟨Y, hY, memY⟩ := ViewsProof.mem_places hq
+    exact ((both x y (.inl pair) writes sy Y hY).1 X sx hX).beside.1 p memX q memY
+  · obtain ⟨Y, hY, memY⟩ := ViewsProof.mem_places hq
+    exact clears_places ((both x y pair (by rw [wy, Bool.or_true]) sy Y hY).2 n z sz hz) q memY
+
 /-- EFF-5's judgment of an accepted call in the store of the machine that
 makes it, and the integers it passes by value. -/
 theorem argumentsApartAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P] {prog : Prog T K}
@@ -218,19 +243,10 @@ theorem argumentsApartAt {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractR
     (call : (b.node i).callSite? = some site) (resolved : boundaryOf prog site.callee = some callee)
     (ran : execRow st.reach (Code.rowAt c fr.point fr.act) m.store [] = .ok store evs ctl)
     (passed : ctl.passed = some args) : ArgumentsApart r m fr fn i site callee args := by
-  have both := fun x y => argumentsDoNotInterfere T K C P prog c r env m s st fr fn i f b site callee x y accepted paths
-    cells written answers held targets rows run at_ hf hb call resolved
-  refine ⟨fun x y pair writes sx sy p hp q hq => ?_, fun x y pair wy sy n z sz hz q hq => ?_,
-    fun x y pair writes X hX p hp => rangesDoNotInterfere accepted paths cells written answers held targets rows ranges run
-      at_ hf hb call resolved x y pair writes X hX p hp, ?_⟩
-  · obtain ⟨X, hX, memX⟩ := ViewsProof.mem_places hp
-    obtain ⟨Y, hY, memY⟩ := ViewsProof.mem_places hq
-    exact ((both x y (.inl pair) writes sy Y hY).1 X sx hX).beside.1 p memX q memY
-  · obtain ⟨Y, hY, memY⟩ := ViewsProof.mem_places hq
-    exact clears_places ((both x y pair (by rw [wy, Bool.or_true]) sy Y hY).2 n z sz hz) q memY
-  · intro k move place offsets v bits signed z arg value e _ n q l t last res end_
-    exact values s st fr fn i f b site store evs ctl args run at_ hf hb call ran passed k move place offsets v
-      bits signed z arg value _ q l t last res end_
+  refine ⟨comparedPathsApartAt accepted paths cells written answers held targets rows ranges run at_ hf hb call resolved, ?_⟩
+  intro k move place offsets v bits signed z arg value e _ n q l t last res end_
+  exact values s st fr fn i f b site store evs ctl args run at_ hf hb call ran passed k move place offsets v
+    bits signed z arg value _ q l t last res end_
 
 theorem argumentsApart {T K C P : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [PointReading P] {prog : Prog T K}
     {c : C} {r : Realization T P} {env : Env} {m : Machine P} (accepted : Accepted prog r.states)

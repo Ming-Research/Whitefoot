@@ -72,6 +72,7 @@ label                           epyc-7763  epyc-9v74  epyc-9v45  xeon-8573c  xeo
 
 # gate.yml, static group
 check/static                    120        120        105        115         120         470    -
+rust-format                      10         10         10         10          10          15    -
 repository-invariants           50         55         40         60          35          165    -
 # test-fast-state, the test of .github/fast-state.sh, ran inside
 # repository-invariants until 2026-11-26 and is a stage of its own since. Its

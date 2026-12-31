@@ -122,6 +122,8 @@ The specification states these limits itself. Each quotation is verbatim from th
 | Resource availability | “The availability of resources is outside the source outcome model: exhaustion of the heap, of a stack, of an operating-system quota or of a resource the runtime needs to start may stop an execution [EXEC-8] with no value, status or release of the language.” | `SCOPE-3` |
 | Freedom from undefined behavior if the trusted base is wrong | “The safety statement [SAFE-1, SAFE-2, SAFE-3] holds on the condition that the trusted base is correct” | `SCOPE-3` |
 
+Shared objects can retain one another through a cycle of handles. An object in an intact cycle never reaches its last handle end, so its storage is not reclaimed. SHARE-1 rules out the self-handle type for linear state, and EXEC-2 ties reclamation to the last handle ending. The accepted case `share1-pos-droppable-generic-state-holds-its-own-handle` exercises admission of the droppable type.
+
 A contract states what its author wrote down. Nothing on this page says an accepted program computes what its author meant.
 
 ## The trusted base

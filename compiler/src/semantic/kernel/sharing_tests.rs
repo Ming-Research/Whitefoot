@@ -191,7 +191,11 @@ fn a_chain_of_applications_is_built_and_evaluated_once_per_define() {
 fn a_chain_of_sums_below_a_row_is_built_and_evaluated_once_per_define() {
     for (first, step, tallies) in [
         ("n + n", None, [Tally::Define, Tally::Application]),
-        ("iand(n, 7_u64)", Some("7_u64"), [Tally::Define, Tally::Application]),
+        (
+            "iand(n, 7_u64)",
+            Some("7_u64"),
+            [Tally::Define, Tally::Application],
+        ),
     ] {
         let program = |size: usize| {
             let mut defines = format!("  define d0 = {first};\n");
@@ -204,8 +208,18 @@ fn a_chain_of_sums_below_a_row_is_built_and_evaluated_once_per_define() {
             }
             let last = size - 1;
             defines.push_str(&format!("  define low = iand(d{last}, 7_u64);\n"));
-            let need = function("need", "n: u64", &format!("{defines}  requires low < 4_u64;\n"), "");
-            let relay = function("relay", "n: u64", &format!("{defines}  requires low < 4_u64;\n"), "  need(n: n);\n");
+            let need = function(
+                "need",
+                "n: u64",
+                &format!("{defines}  requires low < 4_u64;\n"),
+                "",
+            );
+            let relay = function(
+                "relay",
+                "n: u64",
+                &format!("{defines}  requires low < 4_u64;\n"),
+                "  need(n: n);\n",
+            );
             format!("{need}{relay}{MAIN}")
         };
         let said = grows_with_the_chain(&tallies, |size| counted(&program(size)));
@@ -237,14 +251,20 @@ fn the_names_of_a_restatement_are_indexed_once_and_only_for_a_rejection() {
         .map(|name| function(name, "v: &[u64], n: u64", "", "  need(v: v, n: n);\n"))
         .concat();
     let (said, counting) = counted(&format!("{levels}{need}{callers}{MAIN}"));
-    assert!(said.contains("restate the requirement of `need`"), "{said:.2000}");
+    assert!(
+        said.contains("restate the requirement of `need`"),
+        "{said:.2000}"
+    );
     assert_eq!(counting.of(Tally::NameIndex), 1);
 }
 
 /// [REL-1, REL-2] Each extra definition doubles the number of occurrences
 /// after substitution. At 8, 9 and 10 definitions we are below the node
 /// ceiling but above the threshold for writing the expansion in a message.
-fn check_doubled_definitions(program: impl Fn(&str, &str) -> String, check_answer: impl Fn(&str, &str)) {
+fn check_doubled_definitions(
+    program: impl Fn(&str, &str) -> String,
+    check_answer: impl Fn(&str, &str),
+) {
     let readings = [8, 9, 10].map(|size| {
         let defines = chain(size, "n + n", |d| format!("{d} + {d}"));
         let last = format!("d{}", size - 1);
@@ -253,8 +273,14 @@ fn check_doubled_definitions(program: impl Fn(&str, &str) -> String, check_answe
         (counts.of(Tally::Define), said.len())
     });
     let [(first, short), (middle, between), (last, long)] = readings;
-    assert!(first > 0 && middle <= 2 * first && last <= 2 * first, "{readings:?}");
-    assert!(between <= 2 * short && long <= 2 * short && long < 8_000, "{readings:?}");
+    assert!(
+        first > 0 && middle <= 2 * first && last <= 2 * first,
+        "{readings:?}"
+    );
+    assert!(
+        between <= 2 * short && long <= 2 * short && long < 8_000,
+        "{readings:?}"
+    );
 }
 
 /// [REL-6] A caller cannot use the callee's definition as a local name.
@@ -263,15 +289,22 @@ fn check_doubled_definitions(program: impl Fn(&str, &str) -> String, check_answe
 fn a_call_describes_the_value_of_a_long_chain_in_the_callee() {
     check_doubled_definitions(
         |defines, last| {
-            let clauses = format!("{defines}  requires forall small(k in 0_u64..v^.len): v^[k] < {last};\n");
+            let clauses =
+                format!("{defines}  requires forall small(k in 0_u64..v^.len): v^[k] < {last};\n");
             let need = function("need", "v: &[u64], n: u64", &clauses, "");
             let caller = function("caller", "v: &[u64], m: u64", "", "  need(v: v, n: m);\n");
             need + &caller
         },
         |said, last| {
             let described = format!("‹the value {last} that the callee's contract defines›");
-            assert!(said.contains("REL-6") && said.contains(&described), "{said:.2000}");
-            assert!(said.contains("restate the requirement of `need`"), "{said:.2000}");
+            assert!(
+                said.contains("REL-6") && said.contains(&described),
+                "{said:.2000}"
+            );
+            assert!(
+                said.contains("restate the requirement of `need`"),
+                "{said:.2000}"
+            );
         },
     );
 }
@@ -281,9 +314,11 @@ fn a_call_describes_the_value_of_a_long_chain_in_the_callee() {
 #[test]
 fn a_type_invariant_follows_from_a_shared_chain_in_a_requirement() {
     check_doubled_definitions(
-        |defines, last| format!(
-            "struct Limited {{\n  value: u64;\n  invariant small(item): item.value <= 1024_u64;\n}}\n\nfn make(n: u64) -> r: Limited pure contract {{\n{defines}  requires {last} <= 1024_u64;\n}} {{\n  return Limited(value: n);\n}}\n\n"
-        ),
+        |defines, last| {
+            format!(
+                "struct Limited {{\n  value: u64;\n  invariant small(item): item.value <= 1024_u64;\n}}\n\nfn make(n: u64) -> r: Limited pure contract {{\n{defines}  requires {last} <= 1024_u64;\n}} {{\n  return Limited(value: n);\n}}\n\n"
+            )
+        },
         |said, _| assert_eq!(said, "accepted"),
     );
 }
@@ -292,10 +327,12 @@ fn a_type_invariant_follows_from_a_shared_chain_in_a_requirement() {
 #[test]
 fn an_interface_member_shares_the_definitions_of_its_contract() {
     check_doubled_definitions(
-        |defines, last| format!(
-            "interface Bound {{\n  fn limit(n: u64) -> r: u64 pure contract {{\n{}    requires {last} <= 1024_u64;\n  }};\n}}\n\n",
-            defines.replace("  define ", "    define ")
-        ),
+        |defines, last| {
+            format!(
+                "interface Bound {{\n  fn limit(n: u64) -> r: u64 pure contract {{\n{}    requires {last} <= 1024_u64;\n  }};\n}}\n\n",
+                defines.replace("  define ", "    define ")
+            )
+        },
         |said, _| assert_eq!(said, "accepted"),
     );
 }

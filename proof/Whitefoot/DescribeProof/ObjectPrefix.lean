@@ -81,11 +81,9 @@ def HandsBack (R : Reader) (src : SourceProgram) (ms : List (Machine SourcePt)) 
 /-- The types used to open an object in this execution prefix. -/
 abbrev WaitsAs (R : Reader) := R.ShareWaits
 
-/-- What the step from `m`, with `rest` before it, to `m'` did to the shared
-objects, and the one type each object made so far is waited for at. -/
-structure ObjectStep (R : Reader) (src : SourceProgram) (env : Env) (m' m : Machine SourcePt)
+/-- The local evidence about handing back, creating and waiting for objects. -/
+structure ObjectActions (R : Reader) (src : SourceProgram) (env : Env) (m' m : Machine SourcePt)
     (rest : List (Machine SourcePt)) : Prop where
-  left : ∀ o, m.obj? o ≠ none → (∀ y ∈ m.strands, o ∉ y.holding) → Kernel.UnheldStates.Left o m m'
   handed : ∀ o, ∀ y ∈ m.strands, o ∈ y.holding → (∀ y ∈ m'.strands, o ∉ y.holding) → HandsBack R src (m :: rest) m' o
   born : ∀ s f o, Birth R src env m m' s f o → ∀ (acts : List (Act (R.setting src))) (x : String)
     (st : State (R.setting src)) (ty : (R.setting src).Ty), (SPt.of f.point, acts, x) ∈ (R.symbolic src).objects →
@@ -96,9 +94,14 @@ structure ObjectStep (R : Reader) (src : SourceProgram) (env : Env) (m' m : Mach
       (SPt.of p, acts, x) ∈ (R.symbolic src).objects → R.stateAt src (SPt.of p) = some st →
       (st.applyAll acts).tyOf ((st.applyAll acts).canon x) = some ty → R.ownType src ty = some own →
       WaitsAs R src (m :: rest) o own
-
   supplied : ∀ s f o, Birth R src env m m' s f o → ∀ ty own,
     R.SuppliedShare src m s f o ty own → R.StateMeets src m' o ty
+
+/-- What the step from `m`, with `rest` before it, to `m'` did to the shared
+objects, and the one type each object made so far is waited for at. -/
+structure ObjectStep (R : Reader) (src : SourceProgram) (env : Env) (m' m : Machine SourcePt)
+    (rest : List (Machine SourcePt)) : Prop extends ObjectActions R src env m' m rest where
+  left : ∀ o, m.obj? o ≠ none → (∀ y ∈ m.strands, o ∉ y.holding) → Kernel.UnheldStates.Left o m m'
 
 /-- A previously recorded object either stays unheld or is handed back.
 In the latter case use the type at the statement's own wait. -/

@@ -30,21 +30,6 @@ theorem missing (x : Owned) (e : RowEntry) (z : Place)
   have len : ps.length = 0 := Option.some.inj empty
   exact Nat.not_lt_of_ge (Nat.le_trans (Nat.le_of_eq len) (Nat.zero_le 1)) lt
 
-/-- Check the two branches separately on the actual overlay and capture.
-The occupied case proves each proper prefix using the unmapped path. -/
-private def checked (m x : Owned) (cut : Path) : Bool :=
-  ((m.at? cut).isNone && (x.at? cut).isNone) ||
-    (m.unmapped cut && (m.at? cut).isSome && x.unmapped cut && (x.at? cut).isSome)
-
-theorem checked_sound {m x : Owned} {cut : Path} (ok : checked m x cut = true) :
-    m.at? cut = x.at? cut ∨
-    (StateProof.Reaches m cut ∧ StateProof.Reaches x cut) := by
-  simp only [checked, Bool.or_eq_true, Bool.and_eq_true, Option.isNone_iff_eq_none,
-    Option.isSome_iff_exists] at ok
-  rcases ok with ⟨left, right⟩ | ⟨⟨⟨left, y, hy⟩, right⟩, z, hz⟩
-  · exact .inl (left.trans right.symm)
-  exact .inr ⟨Kernel.ReferentVersions.reaches_cut left hy, Kernel.ReferentVersions.reaches_cut right hz⟩
-
 private def inspectLoop (n : Nat) : Except String Owned := do
   let text := sourceText n
   let bad := DeclaredPlaces.problems "payload" text ++ DeclaredPlaces.unfinished "payload" text
@@ -101,8 +86,6 @@ private def inspectLoop (n : Nat) : Except String Owned := do
         first := some old
         let overlay := headerOverlay (tracedOf r.d) false old x (.named ["Bundle"]) (h.placesOf "p^")
         unless overlay == x && old.at? [0] == x.at? [0] do throw "unexpected overlay"
-        unless checked overlay x [0, 1] && checked overlay x [1] do
-          throw "missing evidence at a declared cut"
         unless (x.at? [1]).isSome do throw "missing count"
         last := some x
         counts := counts ++ [x.at? [1]]
@@ -115,14 +98,13 @@ private def inspectLoop (n : Nat) : Except String Owned := do
 private def compareLoops : Except String Unit := do
   let inactive ← inspectLoop 0
   let active ← inspectLoop 6
-  if checked active inactive [0, 1] || checked inactive active [0, 1] ||
-      active.at? [0, 1] == inactive.at? [0, 1] then
-    throw "a part in one version alone admitted"
+  if active.at? [0, 1] == inactive.at? [0, 1] then
+    throw "the payload is in both variants"
 
 #eval show IO Unit from do
   if let .error why := compareLoops then throw (IO.userError why)
 
-#print axioms checked_sound
+#print axioms Kernel.ReferentVersions.ComparedAt.overlay
 #print axioms Kernel.ReferentVersions.ValueAt.header
 #print axioms Kernel.ReferentVersions.AtFormals.headerEdges
 

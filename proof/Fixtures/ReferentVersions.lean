@@ -479,6 +479,14 @@ def copiedThenEnded := calling (pairDecl ++ "struct Outer {\n  inner: Pair;\n  t
   ["let a = &p^;", "let z = Pair(left: 5_u64, right: 6_u64);", "let o = Outer(inner: z, tag: 1_u64);",
    "set p = &o.inner;", "set o = Outer(inner: z, tag: 2_u64);", "let b = a^.right;", "return b;"] pair "p: &s"
 
+/-- Write through the old copy after the new holder ends. The final read
+also checks the version after a nested call has returned. -/
+private def writeOldCopy (write : String) := calling
+  (pairDecl ++ "struct Outer {\n  inner: Pair;\n  tag: u64;\n}\n\n" ++ bumpDecl)
+  "p: &Pair" "writes(p.left)"
+  ["let a = &p^;", "let z = Pair(left: 5_u64, right: 6_u64);", "let o = Outer(inner: z, tag: 1_u64);",
+   "set p = &o.inner;", "set o = Outer(inner: z, tag: 2_u64);", write, "return a^.left;"] pair "p: &s"
+
 /-- The same, where the copy reads a measure. -/
 def copiedMeasure := calling ("struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n\n" ++
     "struct Outer {\n  inner: Row;\n  tag: u64;\n}\n\n") "p: &Row" "reads(p.cells)"
@@ -488,9 +496,15 @@ def copiedMeasure := calling ("struct Row {\n  used: u64;\n  cells: Array<u64, 3
   ["  let c = array_filled::<u64, 3>(value: 1_u64);", "  let s = Row(used: 2_u64, cells: c);"] "p: &s"
 
 #eval show IO Unit from do
+  let aims := fun (ss : List (String × List Seen)) => ss.any (·.2.any fun s => s.aimed == [("p^", false, true)])
   let through := fun (ss : List (String × List Seen)) => ss.any (·.2.any fun s =>
     s.aimed == [("p^", false, true)] && s.snapshots.contains "p^")
-  let bad := report "copied, then ended" "f" copiedThenEnded through ++
+  let afterWrite := fun (ss : List (String × List Seen)) =>
+    aims ss && ss.all (·.2.all fun s => s.unlike.isEmpty)
+  let bad := report "write old copy" "f" (writeOldCopy "set a^.left = 9_u64;") afterWrite ++
+    report "pass old copy" "f" (writeOldCopy "let c = bump(slot: &a^.left);") (fun ss =>
+      afterWrite ss && (ss.flatMap fun e => e.2.filterMap (·.returnedWrites)) == [([("p^", [0])], [], true)]) ++
+    report "copied, then ended" "f" copiedThenEnded through ++
     report "copied, then ended, a measure" "f" copiedMeasure through
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 

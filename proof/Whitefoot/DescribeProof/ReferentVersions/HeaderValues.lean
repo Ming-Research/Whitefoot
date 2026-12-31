@@ -64,7 +64,8 @@ theorem ValueAt.whole {p : Place} (held : captureTyped σ ty d.mode a.entry p c 
     (there : Tracked row alive r d → ReferentThere σ a.store ty c) :
     ValueAt σ row alive a.store r d ty c (captureContents a.store c) :=
   ⟨fun tracked => there_typed held (there tracked), fun tracked => Option.isSome_iff_exists.mpr ((there tracked).imp fun _ h => h.1),
-    fun tracked => filled_there (there tracked), fun e _ _ _ => agrees_entry _ e _⟩
+    fun mode => by obtain ⟨_, _, _, rfl⟩ := range_of_capture held mode; rfl,
+    fun tracked => filled_there (there tracked), fun e _ _ _ => ComparedAt.entry _ e _⟩
 
 variable {entering input : State σ} {h : HeaderInfo} {nexts : List (State σ)}
 
@@ -218,7 +219,7 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
     · rw [no_write_value laws hE formed formalE unsummarized unchanged kept edge shares.wf cover
         first prevRoot (old_.present tracked) (before.present tracked)]
       exact before
-    · exact .untracked tracked range
+    · exact .untracked tracked range old_.counted
   · have named : ver = versionName h r := named
     have value : w.own (versionName h r) = rootContent entering a r := by
       refine own (versionName h r, _) (List.mem_filterMap.2 ⟨r, written, ?_⟩)
@@ -247,22 +248,33 @@ theorem AtFormals.atHeader {before_ : Store} (laws : StateLaws σ) (derives : St
       rw [actual]
       exact ValueAt.whole (a := a) F.held thereIf
     | false =>
+      have over : ∀ o x, contentValue (evalAll σ v entering) ev = some o → captureContents a.store c' = some x →
+          contentIn (evalAll σ w T) (versionName h r) =
+            some (.owned (headerOverlay σ d.mode.isSome o x t (patterns h r))) := by
+        intro o x old now
+        have hasEv := has_of_isVer (wf_rootVer hE (r, ev) (mem_of_lookup _ root))
+        have old' : contentValue (evalAll σ w T) ev = some o := by
+          unfold contentValue
+          rw [content_carried hE made.wf made.enters keeps hasEv]
+          exact old
+        rw [now, Option.map_some] at read
+        rw [header_over made.wf w node' (by simp [whole]) old'
+          ((tyOf_cases hE made.wf made.enters (.inl hasEv)).trans typed) read, projection_mode formalE]
       by_cases tracked : Tracked row alive r d
-      case neg => exact .untracked tracked range
+      case neg =>
+        refine .untracked tracked range fun mode => ?_
+        obtain ⟨base, es, ks, rfl⟩ := range mode
+        obtain ⟨_, _, _, oldRoot, _, _, old_⟩ := start r d formalE
+        cases Option.some.inj (oldRoot.symm.trans root)
+        obtain ⟨o, old⟩ := Option.isSome_iff_exists.mp (old_.counted mode)
+        exact (congrArg Option.isSome (contentValue_map (o := some _) (over o _ old rfl))).trans rfl
       have there := thereIf tracked
       have applyOverlay := overlay r d formalE written whole tracked ev t c' prev root typed prevRoot entryTy cap before
         there range
       obtain ⟨x, now, _⟩ := there
       obtain ⟨o, old, done_⟩ := applyOverlay x now
-      have hasEv := has_of_isVer (wf_rootVer hE (r, ev) (mem_of_lookup _ root))
-      have typed' := (tyOf_cases hE made.wf made.enters (.inl hasEv)).trans typed
-      have old' : contentValue (evalAll σ w T) ev = some o := by
-        unfold contentValue
-        rw [content_carried hE made.wf made.enters keeps hasEv]
-        exact old
-      rw [now, Option.map_some] at read
       unfold contentValue
-      rw [header_over made.wf w node' (by simp [whole]) old' typed' read, projection_mode formalE]
+      rw [over o x old now]
       exact done_
 
 end Kernel.ReferentVersions

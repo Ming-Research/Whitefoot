@@ -15,7 +15,11 @@ use crate::{CompilationFailure, CompilerLimits, SourceInput};
 
 macro_rules! case {
     ($name:literal) => {
-        include_str!(concat!("../../../../tests/conformance/cases/", $name, ".wf"))
+        include_str!(concat!(
+            "../../../../tests/conformance/cases/",
+            $name,
+            ".wf"
+        ))
     };
 }
 
@@ -26,7 +30,9 @@ const RESULT: &str = "  ensures r <= a^[b^[i].len].len;\n";
 
 /// `name` over [`PLACES`] with `contract`, returning 0.
 fn declared(name: &str, contract: &str) -> String {
-    format!("fn {name}({PLACES}) -> r: u64 pure contract {{\n{BOUNDS}{contract}}} {{\n  return 0_u64;\n}}\n")
+    format!(
+        "fn {name}({PLACES}) -> r: u64 pure contract {{\n{BOUNDS}{contract}}} {{\n  return 0_u64;\n}}\n"
+    )
 }
 
 /// The program of `items` and an empty `main`.
@@ -58,15 +64,30 @@ fn a_nested_subscript_is_bounded_where_its_clause_is_owed() {
     }
     let outer = "b^[i].len < a^.len";
     let unbounded = |place, bounds: &str, contract: &str, at: &str| {
-        (place, program(&[&declared("probe", contract).replace(BOUNDS, bounds)]), at.to_owned())
+        (
+            place,
+            program(&[&declared("probe", contract).replace(BOUNDS, bounds)]),
+            at.to_owned(),
+        )
     };
     for (place, source, cited) in [
-        ("Requirement", case!("rel4-neg-a-nested-subscript-in-a-requires-unbounded").to_owned(), "[b^[i].len]".to_owned()),
-        ("Postcondition", case!("rel4-neg-a-nested-subscript-in-an-ensures-unbounded").to_owned(), "[b^[i].len]".to_owned()),
+        (
+            "Requirement",
+            case!("rel4-neg-a-nested-subscript-in-a-requires-unbounded").to_owned(),
+            "[b^[i].len]".to_owned(),
+        ),
+        (
+            "Postcondition",
+            case!("rel4-neg-a-nested-subscript-in-an-ensures-unbounded").to_owned(),
+            "[b^[i].len]".to_owned(),
+        ),
         unbounded("Requirement", "", AT_MOST, "[i]"),
         unbounded("Postcondition", "", RESULT, "[i]"),
     ] {
-        let name = ["narrow", "width", "probe"].into_iter().find(|name| source.contains(&format!("fn {name}("))).expect("a name");
+        let name = ["narrow", "width", "probe"]
+            .into_iter()
+            .find(|name| source.contains(&format!("fn {name}(")))
+            .expect("a name");
         let failure = decided_of(&source, name).expect_err(&source);
         let text = failure.to_string();
         assert_eq!(failure.rule_id(), Some("REL-6"), "{text}");
@@ -91,7 +112,9 @@ fn a_nested_requirement_holds_after_it_and_no_earlier() {
     assert_eq!(&source[span(&failure)], "[a^[b^[i].len].len]", "{failure}");
     // A requirement whose read the nested one before it bounds.
     let formed = "  requires b^[k].len <= 2_u64;\n";
-    let with_k = |contract: &str| program(&[&declared("probe", contract)]).replace("i: u64)", "i: u64, k: u64)");
+    let with_k = |contract: &str| {
+        program(&[&declared("probe", contract)]).replace("i: u64)", "i: u64, k: u64)")
+    };
     let below = "  requires a^[b^[i].len].len < b^.len;\n  requires k <= a^[b^[i].len].len;\n";
     let source = with_k(&format!("{below}{formed}"));
     assert!(decided(&source).is_ok(), "{source}");
@@ -138,7 +161,11 @@ fn a_binding_of_a_nested_clause_is_judged_as_a_call() {
         format!(
             "interface Narrow {{\n  fn apply({PLACES}) -> r: u64 pure contract {{\n{}{}  }};\n}}\n\n{}\nbinding First : Narrow {{\n  apply = narrow;\n}}\n{MAIN}",
             BOUNDS.replace("  requires", "    requires"),
-            if formal.is_empty() { String::new() } else { format!("  {formal}") },
+            if formal.is_empty() {
+                String::new()
+            } else {
+                format!("  {formal}")
+            },
             declared("narrow", actual)
         )
     };
@@ -146,8 +173,16 @@ fn a_binding_of_a_nested_clause_is_judged_as_a_call() {
         ("", "", None),
         ("", AT_MOST, Some("FN-4")),
         (AT_MOST, AT_MOST, None),
-        ("  requires a^[b^[i].len].len <= 4_u64;\n", AT_MOST, Some("REL-6")),
-        ("  requires b^[0_u64].len < a^.len;\n    requires a^[b^[0_u64].len].len <= 3_u64;\n", AT_MOST, Some("FN-4")),
+        (
+            "  requires a^[b^[i].len].len <= 4_u64;\n",
+            AT_MOST,
+            Some("REL-6"),
+        ),
+        (
+            "  requires b^[0_u64].len < a^.len;\n    requires a^[b^[0_u64].len].len <= 3_u64;\n",
+            AT_MOST,
+            Some("FN-4"),
+        ),
         (RESULT, "", Some("REL-6")),
         (RESULT, "  ensures r == 0_u64;\n", None),
     ] {
@@ -158,7 +193,11 @@ fn a_binding_of_a_nested_clause_is_judged_as_a_call() {
                 assert_eq!(failure.rule_id(), refused, "{source}{failure}");
                 assert_eq!(&source[span(&failure)], "apply = narrow;", "{failure}");
                 if refused == Some("FN-4") {
-                    assert_eq!(field(&failure.to_string(), "place"), "a^[b^[i].len].len", "{failure}");
+                    assert_eq!(
+                        field(&failure.to_string(), "place"),
+                        "a^[b^[i].len].len",
+                        "{failure}"
+                    );
                 }
             }
         }
@@ -176,7 +215,10 @@ fn a_nested_read_beside_a_written_argument_is_separated_by_its_element() {
         )
     };
     let tested = source("rows", "reads(b), writes(rows)");
-    for apart in [&tested, &source("spare", "reads(rows), reads(b), writes(spare)")] {
+    for apart in [
+        &tested,
+        &source("spare", "reads(rows), reads(b), writes(spare)"),
+    ] {
         let verdict = decided(apart);
         assert!(verdict.is_ok(), "{apart}{verdict:?}");
     }
@@ -199,7 +241,10 @@ fn a_loop_invariant_s_computed_offset_is_judged() {
             "  let n = 0_u64;\n  loop @l (\n    invariant low: {read}\n  ) {{\n    set n = n +wrap 1_u64;\n    if n > 4_u64 {{\n      break @l;\n    }}\n  }}\n"
         )
     };
-    for (offset, bound) in [("b^[i].len", ""), ("b^.len", "  requires b^.len < a^.len;\n")] {
+    for (offset, bound) in [
+        ("b^[i].len", ""),
+        ("b^.len", "  requires b^.len < a^.len;\n"),
+    ] {
         let read = format!("0_u64 <= a^[{offset}].len");
         let alone = source(bound, &looped(&read));
         let verdict = decided(&alone);
@@ -214,32 +259,52 @@ fn a_loop_invariant_s_computed_offset_is_judged() {
 #[test]
 fn a_nested_requirement_resting_on_the_iterations_before_denies_the_loop_its_permission() {
     let source = |body: &str| {
-        let narrow = declared("narrow", "  requires a^[b^[i].len].len <= most;\n").replace("i: u64)", "i: u64, most: u64)");
+        let narrow = declared("narrow", "  requires a^[b^[i].len].len <= most;\n")
+            .replace("i: u64)", "i: u64, most: u64)");
         let probe = format!(
             "fn probe(count: u64, a: &[Slots<u8, 8>], b: &[Slots<u8, 8>], seen: &[u64], out: &[u64]) -> r: u64 reads(a), reads(b), reads(seen), writes(out) contract {{\n  requires count <= seen^.len;\n  requires count <= out^.len;\n}} {{\n  if 0_u64 < b^.len {{\n    let at = b^[0_u64].len;\n    if at < a^.len {{\n      let size = a^[at].len;\n      for (\n        k in 0_u64..count,\n        invariant forall low(x in 0_u64..k): size <= seen^[x]\n      ) {{\n        if 0_u64 < k {{\n          let before = k - 1_u64;\n          let most = seen^[before];\n{body}        }}\n        let here = seen^[k];\n        if size > here {{\n          loop @spin {{\n            let idle = 0_u64;\n          }}\n        }}\n      }}\n    }}\n  }}\n  return 0_u64;\n}}\n"
         );
         program(&[&narrow, &probe])
     };
-    let called = "          let v = narrow(a: a, b: b, i: 0_u64, most: most);\n          set out^[k] = v;\n";
+    let called =
+        "          let v = narrow(a: a, b: b, i: 0_u64, most: most);\n          set out^[k] = v;\n";
     let tested = "          if size <= most {\n            let v = narrow(a: a, b: b, i: 0_u64, most: most);\n            set out^[k] = v;\n          }\n";
     for (body, granted) in [(called, false), (tested, true)] {
         let source = source(body);
         let recording = Recording::start();
         let verdict = decided(&source);
         assert!(verdict.is_ok(), "{source}{verdict:?}");
-        let mut functions = recording.finish().into_iter().filter(|group| group.concrete).flat_map(|group| group.functions);
-        let record = functions.find(|record| record.function == "probe").expect("the checker judges the loop");
-        let permissions = record.permissions.as_ref().unwrap_or_else(|failure| panic!("{}", failure.0));
-        let [counted] = permissions.loops.as_slice() else { panic!("{source}{permissions:?}") };
+        let mut functions = recording
+            .finish()
+            .into_iter()
+            .filter(|group| group.concrete)
+            .flat_map(|group| group.functions);
+        let record = functions
+            .find(|record| record.function == "probe")
+            .expect("the checker judges the loop");
+        let permissions = record
+            .permissions
+            .as_ref()
+            .unwrap_or_else(|failure| panic!("{}", failure.0));
+        let [counted] = permissions.loops.as_slice() else {
+            panic!("{source}{permissions:?}")
+        };
         let as_expected = match &counted.verdict {
             Verdict::Granted => granted,
             Verdict::Rests(Resting::Obligation { at, what }) => {
                 let named = record.spell(at);
-                !granted && *what == "a requirement of a call" && named.contains("narrow(a: a") && !named.contains("for (")
+                !granted
+                    && *what == "a requirement of a call"
+                    && named.contains("narrow(a: a")
+                    && !named.contains("for (")
             }
             _ => false,
         };
-        assert!(as_expected, "{source}{}", texts(permissions, |node| record.spell(node)).join("\n"));
+        assert!(
+            as_expected,
+            "{source}{}",
+            texts(permissions, |node| record.spell(node)).join("\n")
+        );
     }
 }
 
@@ -260,7 +325,10 @@ impl ProofReceipts for Kept {
         receipt
     }
     fn store(&self, key: &[u8], receipt: &[u8]) {
-        self.receipts.lock().expect("receipts").insert(key.to_vec(), receipt.to_vec());
+        self.receipts
+            .lock()
+            .expect("receipts")
+            .insert(key.to_vec(), receipt.to_vec());
     }
     fn missed(&self, keyed: bool) {
         self.missed.lock().expect("misses").push(keyed);
@@ -289,7 +357,12 @@ impl Kept {
 #[test]
 fn an_edit_of_a_callee_s_nested_clause_judges_its_caller_again() {
     let receipts = Kept::default();
-    let check = |bound: &str| receipts.check(&program(&[&declared("narrow", &AT_MOST.replace("3_u64", bound)), &caller("narrow", "3_u64")]));
+    let check = |bound: &str| {
+        receipts.check(&program(&[
+            &declared("narrow", &AT_MOST.replace("3_u64", bound)),
+            &caller("narrow", "3_u64"),
+        ]))
+    };
     let (first, _) = check("3_u64");
     assert!(first.is_ok(), "{first:?}");
     let (again, reused) = check("3_u64");

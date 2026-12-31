@@ -168,12 +168,12 @@ theorem level_kept {m₀ : Machine P} {before : List (Machine P)} (first : Frame
       exact ⟨level_step reach step at_ (stays n _ since (List.suffix_refl _)),
         fun i b lt h => FrameReach.stays_one reach step lt at_.deep (lower i b lt h)⟩
 
-/-- A step that changes a strand that executes a row next, and does not end the
-execution, is the strand's own. -/
-theorem own_step (reach : Reaches c env (Machine.start c) m) {g : Frame P} (ready : Ready m s g)
+/-- A strand in run mode can change only by its own step, including
+when it still owes pending releases. -/
+theorem run_step (reach : Reaches c env (Machine.start c) m) {st : Strand P}
+    (running : m.strand? s = some st) (hm : st.mode = .run)
     (step : stepAt c env m from_ = some n) (live : n.ended = none) (changed : ¬ n.strand? s = m.strand? s) :
     stepBy c env m s = some n := by
-  obtain ⟨_, st, running, _, _, hm, _⟩ := ready
   have own : from_.concerns = s := by
     by_cases own : from_.concerns = s
     · exact own
@@ -194,6 +194,14 @@ theorem own_step (reach : Reaches c env (Machine.start c) m) {g : Frame P} (read
   | strand t =>
     obtain rfl : t = s := own
     exact step
+
+/-- A step that changes a strand that executes a row next, and does not end the
+execution, is the strand's own. -/
+theorem own_step (reach : Reaches c env (Machine.start c) m) {g : Frame P} (ready : Ready m s g)
+    (step : stepAt c env m from_ = some n) (live : n.ended = none) (changed : ¬ n.strand? s = m.strand? s) :
+    stepBy c env m s = some n := by
+  obtain ⟨_, st, running, _, _, hm, _⟩ := ready
+  exact run_step reach running hm step live changed
 
 /-- The frames that a call leaves its strand. -/
 theorem call_stack (step : stepBy c env m s = some n) {st : Strand P} {f : Frame P} {callers : List (Frame P)}

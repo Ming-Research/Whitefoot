@@ -104,7 +104,11 @@ fn a_payload_s_head_is_within_its_ring_s_capacity_after_a_join() {
     };
     let within = |bound: u64| format!("      holds(left: head, right: {bound}_u64);\n");
     // 24 times the first factor fits a `u64`, and 24 times the second does not.
-    let scaled = |factor: u64| format!("      let scaled = head * {factor}_u64;\n      holds(left: scaled, right: scaled);\n");
+    let scaled = |factor: u64| {
+        format!(
+            "      let scaled = head * {factor}_u64;\n      holds(left: scaled, right: scaled);\n"
+        )
+    };
     let mut refused = Vec::new();
     for joins in [1, 2] {
         for body in [within(24), scaled(768_614_336_404_564_650)] {
@@ -117,6 +121,10 @@ fn a_payload_s_head_is_within_its_ring_s_capacity_after_a_join() {
     assert!(refused.is_empty(), "{}", refused.join("\n"));
     for joins in [1, 2] {
         rejects("<=", &probe(joins, &within(23)), "REL-6");
-        rejects("<=", &probe(joins, &scaled(768_614_336_404_564_651)), "OP-17");
+        rejects(
+            "<=",
+            &probe(joins, &scaled(768_614_336_404_564_651)),
+            "OP-17",
+        );
     }
 }

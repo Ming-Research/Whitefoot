@@ -45,8 +45,7 @@ example : LoopHeadersUnderCuts := loopHeadersUnderCuts
 
 #print axioms CutAt.lands
 #print axioms overlay_changes
-#print axioms overlay_at
-#print axioms declared_overlay
+#print axioms ComparedAt.overlay
 #print axioms HeaderCuts.of_declared
 #print axioms listed_entry
 #print axioms listed_above

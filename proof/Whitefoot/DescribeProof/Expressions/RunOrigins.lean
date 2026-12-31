@@ -242,7 +242,7 @@ theorem RunOrigins.formal (laws : StateLaws σ) (entry : HasEntry st)
   obtain ⟨_, _, _, _, recorded, value, _⟩ := formal_captured cover (mem_of_lookup _ current) formal
   cases recorded.symm.trans capture
   obtain ⟨wf, sig, hf, nodes, known⟩ := entry
-  obtain ⟨places, refers⟩ := formal_type_at laws hf wf cover nodes known root ver d ty current formal type
+  obtain ⟨places, refers⟩ := capture_types_of_entry laws hf wf cover nodes known root ver d ty current formal type
   obtain ⟨x, tr, hp, rfl, rfl⟩ := entry_observed_of_mem hf (known _ (known_of_formal formal))
   obtain ⟨_, ref⟩ := Option.isSome_iff_exists.1 (show (σ.referent tr).isSome = true from
     ((params_apart hf).2.2 _ hp).2)
