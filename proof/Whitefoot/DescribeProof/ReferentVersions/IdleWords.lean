@@ -83,6 +83,16 @@ theorem beside (route : MeasureRoute σ m ty P lead i t) {a : Owned} (named : σ
   cases eq
   exact ne
 
+private theorem held_above {store : Store} {p : Place} {q : Path} (there : (ownedAt store (p.below q)).isSome = true) :
+    (ownedAt store p).isSome = true := by
+  have same : ownedAt store (p.below q) = (ownedAt store p).bind fun w => w.at? q := ownedAt_suffix store p q
+  rw [same] at there
+  cases held : ownedAt store p with
+  | some => rfl
+  | none =>
+    rw [held] at there
+    cases there
+
 /-- Where a store holds a value at the end of the positions, and the tags on the
 way are those of the path, every step of the row is an active one. -/
 theorem active (route : MeasureRoute σ m ty P lead i t) : ∀ {projected : Bool} {s : Tagged} {store : Store} {p : Place},
@@ -102,10 +112,7 @@ theorem active (route : MeasureRoute σ m ty P lead i t) : ∀ {projected : Bool
       rw [show ((ownedAt store p).bind fun a => a.at? [k]) = ownedAt store (p.below [k]) from
         (ownedAt_suffix store p [k]).symm] at tail
       refine .field ?_ (ih rest tail there)
-      rw [ownedAt_suffix, ownedAt_suffix] at there
-      cases held : ownedAt store p with
-      | some => rfl
-      | none => rw [held] at there; cases there
+      exact held_above (held_above there)
   | @payload ty el t vn f vs v k P lead i variants_ index atField _ ih =>
     intro _ s store p h eq there
     cases h with
