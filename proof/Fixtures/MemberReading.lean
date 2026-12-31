@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.Expressions.OperationShape
 import Whitefoot.SafetyProof.FirstHomes
 import Whitefoot.SiteLaunches
 import Fixtures.SafetyControls
@@ -559,17 +560,17 @@ namespace Probe.MemberReading
 open Kernel Kernel.MemberEntry Kernel.CallProof
 
 /-- Include the finish cut, where the loop body can be empty. -/
-example {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
+theorem finishContext {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {w : Witness R} {e : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey}
-    {ctl} (c : FirstCut w src start received e m b y k (.finish ctl))
-    {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    {given : ReadProgram.Given} {r : ReadProgram.Parallel} {ctl : Control SourcePt}
+    (cut : FirstCut w src start received e m b y k (.finish ctl))
     (read : ReadProgram.readParallel given src = .ok r) (complete : r.unread = [])
     (same : R.code src = r.code)
-    (permission : (R.views src c.g.point).permits (R.judges src) = true →
-      (r.views c.g.point).permits r.judges = true) :
-    ∃ s fn member, MemberEntry.Indexed r.code c.g.point s k.index fn member ∧
+    (permission : (R.views src cut.g.point).permits (R.judges src) = true →
+      (r.views cut.g.point).permits r.judges = true) :
+    ∃ s fn member, MemberEntry.Indexed r.code cut.g.point s k.index fn member ∧
       (context r.code s fn member).proved = true := by
-  obtain ⟨s,fn,member,idx,ok⟩ := c.birthContext read complete same permission
+  obtain ⟨s,fn,member,idx,ok⟩ := cut.birthContext read complete same permission
   exact ⟨s,fn,member,idx,ok⟩
 
 end Probe.MemberReading
@@ -641,4 +642,25 @@ theorem committedOrigins (w : Witness R)
     fun _ _ _ fresh seen kind => first.originAt exec fresh seen kind⟩
 
 #print axioms committedOrigins
+end Probe.MemberReading
+
+namespace Probe.MemberReading
+open Kernel Kernel.MemberEntry Kernel.DescribeProof Kernel.DescribeProof.RootTypes
+
+theorem selectedHost {code : SiteCode} {pt : SourcePt} {w : MemberAt}
+    {act : ActId} {reach : StrandReach} {s t : Store} {events : List RowEvent}
+    {f : SourceFn} {pi : PosInfo} {fn args dest ps q}
+    (plain : code.siteAt pt = none) (member : pt.caller = some (.member w))
+    (inside : code.hasMember w = true) (phase : pt.phase = 0)
+    (found : code.base.source.fn? pt.fn = some f) (atPos : posInfo f pt.pos = some pi)
+    (one : pi.stmt.prod = "let_stmt" → (among letParts pi.stmt.kids).length ≤ 1)
+    (outside : pi.stmt.prod ≠ "value_match")
+    (path : RowPrefix reach (code.rowAt pt act) s (.finish (.host fn args false dest ps q)) t events) :
+    ∃ offset target writes, HostSite code.base.params code.base.source pt offset target ∧
+      code.base.params.target pt.fn offset = some target ∧
+      target.kind = .host fn writes false ∧ target.waits = false := by
+  obtain ⟨offset,target,writes,site,kind,waits⟩ :=
+    memberHostSite plain member inside phase found atPos one outside path
+  exact ⟨offset,target,writes,site,site.lookup,kind,waits⟩
+
 end Probe.MemberReading
