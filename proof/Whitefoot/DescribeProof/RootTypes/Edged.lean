@@ -53,21 +53,19 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
       AllGood (Clean prm sp src f) st (edge k q acts (some { info, after := [put] }) owns) := by
     intro k q dc param place acts info put owns h
     obtain ⟨quiet, still⟩ := update_rootless h
-    exact call_good quiet fun _ _ => good_rootless (rootless_one still)
+    exact call_good quiet fun _ _ _ => good_rootless (rootless_one still)
   have hJoin : ∀ (k : Nat) q info after owns, (∀ t, WF t → valueTy t info.result = some info.resultTy →
       Good (Passes q) (Clean prm sp src f) t after) →
       AllGood (Clean prm sp src f) st (edge k q [] (some { info, after }) owns) := by
     intro k q info after owns h
-    refine call_good rootless_nil fun hf hi => ?_
-    obtain ⟨w', val⟩ := called_value laws X.wf rootless_nil hf hi
-    exact h _ w' val
+    exact call_good rootless_nil h
   have hWith : ∀ est (k : Nat) q dc after, (∀ t, WF t → valueTy t (nm0 "result") = some dc.decl.resultTy →
       Good (Passes q) (Clean prm sp src f) t after) →
       AllGood (Clean prm sp src f) st (callEdgeWith est k q dc after) := by
     intro est k q dc after h
     simp only [callEdgeWith]
     split
-    · next made => exact named_good laws X.wf made h
+    · next made => exact named_good made h
     · exact good_nil
   have hCall : ∀ (k : Nat) q dc after, (∀ t, WF t → valueTy t (nm0 "result") = some dc.decl.resultTy →
       Good (Passes q) (Clean prm sp src f) t after) →
