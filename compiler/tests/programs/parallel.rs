@@ -9,7 +9,10 @@ use super::support::{
     program_permission_ledger, read_program,
 };
 use crate::support::run_command;
-use whitefoot::{FragmentGranularity, module_requires_parallel_runtime, split_module};
+use whitefoot::{
+    CompilerLimits, FragmentGranularity, OverlapLowering, SourceInput, compile_with_overlap,
+    module_requires_parallel_runtime, split_module,
+};
 
 /// The recursive corpus program publishes one byte sequence whatever the
 /// recursion budget cuts, and whatever width it was cut for.
@@ -280,10 +283,8 @@ fn a_range_cut_from_a_per_iteration_origin_keeps_every_update() {
     }
 }
 
-/// Loops in which one iteration alone writes a place declared outside them,
-/// by each form a body can write one. The status numbers the function whose
-/// result differs from the one source order gives.
-const ONE_WRITER_PROGRAM: &str = r#"struct Pair {
+/// What the programs below share.
+const ONE_WRITER_ITEMS: &str = r#"struct Pair {
   left: u64;
   right: u64;
 }
@@ -293,7 +294,13 @@ fn put(out: &u64, value: u64) -> result: unit writes(out) {
   return unit;
 }
 
-fn element(n: u64, at: u64) -> result: u64 pure {
+"#;
+
+/// Loops in which one iteration alone writes a place declared outside them,
+/// by each form a body can write one, with what source order gives for
+/// `n = 4096` and `at = 3000`.
+const ONE_WRITER_LOOPS: [(&str, u64, &str); 13] = [
+    ("element", 3000, r#"fn element(n: u64, at: u64) -> result: u64 pure {
   let cells = array_filled::<u64, 2>(value: 5_u64);
   for (i in 0_u64..n) {
     if i == at {
@@ -302,8 +309,8 @@ fn element(n: u64, at: u64) -> result: u64 pure {
   }
   return cells[0_u64];
 }
-
-fn scalar_set(n: u64, at: u64) -> result: u64 pure {
+"#),
+    ("scalar_set", 3000, r#"fn scalar_set(n: u64, at: u64) -> result: u64 pure {
   let last = 5_u64;
   for (i in 0_u64..n) {
     if i == at {
@@ -312,8 +319,8 @@ fn scalar_set(n: u64, at: u64) -> result: u64 pure {
   }
   return last;
 }
-
-fn scalar_call(n: u64, at: u64) -> result: u64 pure {
+"#),
+    ("scalar_call", 3000, r#"fn scalar_call(n: u64, at: u64) -> result: u64 pure {
   let last = 5_u64;
   for (i in 0_u64..n) {
     if i == at {
@@ -322,8 +329,8 @@ fn scalar_call(n: u64, at: u64) -> result: u64 pure {
   }
   return last;
 }
-
-fn field_set(n: u64, at: u64) -> result: u64 pure {
+"#),
+    ("field_set", 3007, r#"fn field_set(n: u64, at: u64) -> result: u64 pure {
   let pair = Pair(left: 5_u64, right: 7_u64);
   for (i in 0_u64..n) {
     if i == at {
@@ -332,8 +339,8 @@ fn field_set(n: u64, at: u64) -> result: u64 pure {
   }
   return pair.left +wrap pair.right;
 }
-
-fn field_call(n: u64, at: u64) -> result: u64 pure {
+"#),
+    ("field_call", 3007, r#"fn field_call(n: u64, at: u64) -> result: u64 pure {
   let pair = Pair(left: 5_u64, right: 7_u64);
   for (i in 0_u64..n) {
     if i == at {
@@ -342,8 +349,8 @@ fn field_call(n: u64, at: u64) -> result: u64 pure {
   }
   return pair.left +wrap pair.right;
 }
-
-fn summed(n: u64, at: u64) -> result: u64 pure {
+"#),
+    ("summed", 6010, r#"fn summed(n: u64, at: u64) -> result: u64 pure {
   let total = 5_u64;
   let seen = array_filled::<u64, 1>(value: 0_u64);
   for (i in 0_u64..n) {
@@ -354,8 +361,8 @@ fn summed(n: u64, at: u64) -> result: u64 pure {
   }
   return total +wrap seen[0_u64];
 }
-
-fn whole_array(n: u64, at: u64) -> result: u64 pure {
+"#),
+    ("whole_array", 3000, r#"fn whole_array(n: u64, at: u64) -> result: u64 pure {
   let cells = array_filled::<u64, 4>(value: 5_u64);
   for (i in 0_u64..n) {
     if i == at {
@@ -364,8 +371,8 @@ fn whole_array(n: u64, at: u64) -> result: u64 pure {
   }
   return cells[2_u64];
 }
-
-fn exchanged(n: u64, at: u64) -> result: u64 pure {
+"#),
+    ("exchanged", 0, r#"fn exchanged(n: u64, at: u64) -> result: u64 pure {
   let one = slots_new::<u64, 4>();
   let two = slots_new::<u64, 4>();
   place_back(window: &one, value: 5_u64);
@@ -376,8 +383,8 @@ fn exchanged(n: u64, at: u64) -> result: u64 pure {
   }
   return one.len;
 }
-
-fn placed(n: u64, at: u64) -> result: u64 pure {
+"#),
+    ("placed", 1, r#"fn placed(n: u64, at: u64) -> result: u64 pure {
   let window = slots_new::<u64, 4>();
   for (i in 0_u64..n) {
     if i == at {
@@ -388,8 +395,8 @@ fn placed(n: u64, at: u64) -> result: u64 pure {
   }
   return window.len;
 }
-
-fn nested(n: u64, at: u64) -> result: u64 pure {
+"#),
+    ("nested", 3002, r#"fn nested(n: u64, at: u64) -> result: u64 pure {
   let cells = array_filled::<u64, 2>(value: 5_u64);
   for (r in 0_u64..8_u64) {
     for (i in 0_u64..n) {
@@ -402,67 +409,98 @@ fn nested(n: u64, at: u64) -> result: u64 pure {
   }
   return cells[0_u64];
 }
-
-fn main() -> status: std::process::ExitStatus pure {
-  let v1 = element(n: 4096_u64, at: 3000_u64);
-  if v1 != 3000_u64 {
-    return std::process::exit_status(code: 1_u8);
+"#),
+    ("nested_call", 3002, r#"fn nested_call(n: u64, at: u64) -> result: u64 pure {
+  let last = 5_u64;
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        if r == 2_u64 {
+          let sum = i +wrap r;
+          put(out: &last, value: sum);
+        }
+      }
+    }
   }
-  let v2 = scalar_set(n: 4096_u64, at: 3000_u64);
-  if v2 != 3000_u64 {
-    return std::process::exit_status(code: 2_u8);
-  }
-  let v3 = scalar_call(n: 4096_u64, at: 3000_u64);
-  if v3 != 3000_u64 {
-    return std::process::exit_status(code: 3_u8);
-  }
-  let v4 = field_set(n: 4096_u64, at: 3000_u64);
-  if v4 != 3007_u64 {
-    return std::process::exit_status(code: 4_u8);
-  }
-  let v5 = field_call(n: 4096_u64, at: 3000_u64);
-  if v5 != 3007_u64 {
-    return std::process::exit_status(code: 5_u8);
-  }
-  let v6 = summed(n: 4096_u64, at: 3000_u64);
-  if v6 != 6010_u64 {
-    return std::process::exit_status(code: 6_u8);
-  }
-  let v7 = whole_array(n: 4096_u64, at: 3000_u64);
-  if v7 != 3000_u64 {
-    return std::process::exit_status(code: 7_u8);
-  }
-  let v8 = exchanged(n: 4096_u64, at: 3000_u64);
-  if v8 != 0_u64 {
-    return std::process::exit_status(code: 8_u8);
-  }
-  let v9 = placed(n: 4096_u64, at: 3000_u64);
-  if v9 != 1_u64 {
-    return std::process::exit_status(code: 9_u8);
-  }
-  let v10 = nested(n: 4096_u64, at: 3000_u64);
-  if v10 != 3002_u64 {
-    return std::process::exit_status(code: 10_u8);
-  }
-  return std::process::exit_status(code: 0_u8);
+  return last;
 }
-"#;
+"#),
+    ("nested_rows", 3007, r#"fn nested_rows(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 8>(value: 5_u64);
+  for (r in 0_u64..8_u64) {
+    for (i in 0_u64..n) {
+      if i == at {
+        set cells[r] = i +wrap r;
+      }
+    }
+  }
+  return cells[7_u64];
+}
+"#),
+    ("loop_in_branch", 3007, r#"fn loop_in_branch(n: u64, at: u64) -> result: u64 pure {
+  let cells = array_filled::<u64, 8>(value: 5_u64);
+  for (r in 0_u64..8_u64) {
+    if r == 2_u64 {
+      for (i in 0_u64..8_u64) {
+        set cells[i] = at +wrap i;
+      }
+    }
+  }
+  return cells[7_u64];
+}
+"#),
+];
+
+/// The program that runs `loops`: its status is one past the position of the
+/// first whose result is not the one source order gives.
+fn one_writer_program(loops: &[&(&str, u64, &str)]) -> String {
+    let mut program = ONE_WRITER_ITEMS.to_owned();
+    let mut main = String::from("fn main() -> status: std::process::ExitStatus pure {\n");
+    for (at, (name, expected, source)) in (1..).zip(loops) {
+        program.push_str(source);
+        program.push('\n');
+        main.push_str(&format!(
+            "  let v{at} = {name}(n: 4096_u64, at: 3000_u64);\n  if v{at} != {expected}_u64 {{\n    return std::process::exit_status(code: {at}_u8);\n  }}\n"
+        ));
+    }
+    program + &main + "  return std::process::exit_status(code: 0_u8);\n}\n"
+}
 
 /// [PAR-1, PAR-2] two iterations with `i == at` cannot both be, so these loops
-/// may overlap, and every place then holds what source order leaves in it. A
-/// leaf of a split must not keep the write to itself.
+/// may overlap. Each compiles with that lowering, and every place then holds
+/// what source order leaves in it: a leaf of a split must not keep the write
+/// to itself. Those that compile alone still run beside one that does not.
 #[test]
 fn the_write_only_one_iteration_makes_outlives_a_split_loop() {
-    let module = super::support::compile_sources_with_cli_parallel_defaults(&[("one_writer.wf", ONE_WRITER_PROGRAM.as_bytes())]);
-    let names = ["element", "scalar_call", "field_call", "exchanged", "placed", "nested"];
-    let split = split_loops(&module, names);
-    assert!(split.iter().all(|(_, split)| *split), "{split:?}");
+    let mut wrong = Vec::new();
+    let mut compiled = Vec::new();
+    for item in &ONE_WRITER_LOOPS {
+        let source = one_writer_program(&[item]);
+        match compile_with_overlap(
+            &[SourceInput::new("one_writer.wf", source.as_bytes())],
+            CompilerLimits::default(),
+            OverlapLowering::OnWithCallGrain,
+        ) {
+            Ok(_) => compiled.push(item),
+            Err(failure) => wrong.push(format!("{} does not compile: {failure}", item.0)),
+        }
+    }
+    let source = one_writer_program(&compiled);
+    let module = super::support::compile_sources_with_cli_parallel_defaults(&[("one_writer.wf", source.as_bytes())]);
+    for name in ["element", "scalar_call", "field_call", "exchanged", "placed"] {
+        if !definition(&module, name).contains("@wf__par_split_") {
+            wrong.push(format!("{name} is not split"));
+        }
+    }
     let program = build_program(&module);
     for workers in ["1", "4"] {
         let output = program.run_with_settings(Some(workers), &[("WF_SPLIT_WORK", "1")]);
-        assert_eq!(output.status.code(), Some(0), "workers={workers}: {output:?}");
-        assert!(output.stderr.is_empty(), "workers={workers}: {output:?}");
+        if output.status.code() != Some(0) || !output.stderr.is_empty() {
+            let names = compiled.iter().map(|item| item.0).collect::<Vec<_>>();
+            wrong.push(format!("workers={workers}, of {names:?}: {output:?}"));
+        }
     }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 /// Loops and calls over the elements of one `s.all`: a map through a run
