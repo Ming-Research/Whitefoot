@@ -22,7 +22,7 @@ def NamesStep (R : Reader) (src : SourceProgram) : Prop :=
     NamesAct (S.applyAll pre) act
 
 theorem transfer_saved (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : TypesStep R src) (step : NamesStep R src)
+    (plain : R.NoEntrySelections src) (types : WithNumbers.TypesStep R src) (step : NamesStep R src)
     {p : SPt} {S : State (R.setting src)} {acts : List (Act (R.setting src))}
     (mem : (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src))
     (wf : S.WellFormed = true) {a b : ArrivalAt (R.setting src)} {inputs out : SValuation → Prop}
@@ -36,11 +36,11 @@ theorem transfer_saved (know : FormalsApart.RunsKnown R src) (accepts : R.Accept
 
 theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (ways : KeepsWays R src env start m prior) (sources : ArgumentsHeld R src (m :: prior))
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
-    (types : TypesStep R src) (step : NamesStep R src)
+    (plain : R.NoEntrySelections src)
+    (types : WithNumbers.TypesStep R src) (step : NamesStep R src)
     (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
     {s : StrandId} {act : ActId}
-    (live : RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True))
+    (live : RunKeeps R src s act (m :: prior) (fun _ => WithNumbers.AtActivation act True))
     (p q : SPt) (a b a1 a2 : ArrivalAt (R.setting src)) (inputs args out : SValuation → Prop)
     (trace : R.Traced src s act (m :: prior) p a inputs)
     (back : SymReturn (R.symbolic src) (R.derives src) p a inputs a1 args a2 q b out)
@@ -73,14 +73,14 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     have saved := transfer_saved know accepts plain types step listed wf taken
       (fun x hx cx => saved_at know at_ cx (point x hx cx).2 (ih S at_ x hx cx)) v hv cv
     have named := saved.named
-    have startAt : AtPoint True (S.applyAll pre) v a1 := ⟨saved.alive, fun _ => saved.typed⟩
+    have startAt : NumberPoint True (S.applyAll pre) v a1 := ⟨saved.alive, fun _ => saved.typed⟩
     have binding : ∀ r, referentBinding r = none → a1.place r = some (Place.binding act r) :=
       fun _ own => call_binding know.reads ended into taken ⟨v, hv, cv⟩ own
     obtain ⟨callBack, given⟩ := returned v hv cv
-    obtain ⟨A, al, written⟩ := call_written know accepts plain into at_ taken
+    obtain ⟨A, al, written⟩ := number_call_written know accepts plain into at_ taken (fun _ act _ _ => number_act laws act)
       (fun x hx cx => (saved_at know at_ cx (point x hx cx).2 (ih S at_ x hx cx)).alive) hv cv
       callBack (sources s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv)
-    have kept := survives_call (.of_ways ways) trace ended into at_ taken returned hv cv binding al written startAt.2
+    have kept := numbers_survive (.of_ways ways) trace ended into at_ taken returned hv cv binding al written startAt.2
     have above : ReturnedHeads (S.applyAll pre) v a1 a2 := by
       intro r x z g root formal own place before still content
       obtain rfl := Option.some.inj (place.symm.trans (binding r own))
@@ -88,21 +88,21 @@ theorem return_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
         returned v hv cv r x g root place ((ordinary_held cv root formal place).1.trans content) before still content).2.2
     have valid := validity s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken v hv cv
     refine ⟨?_, captured_call laws grown call keeps saved.captured callBack.1.1 callBack.1.2.1,
-      typed_call laws grown call keeps (kept.typed cv al callBack.1.2.1 valid trivial), ?_⟩
+      typed_call laws grown call keeps (WithNumbers.survives_typed kept cv al callBack.1.2.1 valid trivial), ?_⟩
     · have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
         params result v u A hv callBack given entry cv al keeps hu cu
-      have restored := restore_places grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
+      have restored := restore_numbers grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
         (fun r x z g root formal own place before still content y hy d over ne =>
           (above r x z g root formal own place before still content y hy d over ne).tag)
-      exact ⟨_, alive_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
+      exact ⟨_, aliveNumbers_call laws grown call keeps (cu.1.trans (callBack.1.2.2.1.trans cv.1.symm))
         (cu.2.1.trans (callBack.1.2.1.trans cv.2.1.symm)) restored⟩
     · exact named.call laws grown call cv callBack cu keeps hu.2.2 al valid kept trivial above
 
 /-- A previously visited header has coverage. Recover the live input
 from the transfer ending there and use the actual summary choices. -/
 theorem header_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src) (types : TypesStep R src)
-    (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True)) :
+    (plain : R.NoEntrySelections src) (types : WithNumbers.TypesStep R src)
+    (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => WithNumbers.AtActivation act True)) :
     HeaderNames R src (m :: prior) := by
   intro s act q e eacts h est p acts st a b before out into entering input state trace taken named
     T target w from_ covers
@@ -128,9 +128,9 @@ theorem header_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
     · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
       exact .headerEnter h into
     exact .headerNext e eacts h into next
-  have start : HoldsInState R src (AtPoint True) p a before :=
+  have start : HoldsInState R src (NumberPoint True) p a before :=
     fun S hs u hu cu => (traced_keeps (live s act) trace (List.suffix_refl _) S hs u hu cu).2
-  obtain ⟨A, alive⟩ := (incoming_points know accepts plain (fun _ => types) transfer state taken start v hv cover).1
+  obtain ⟨A, alive⟩ := (WithNumbers.incoming_points know accepts plain (fun _ => types) transfer state taken start v hv cover).1
   rcases input with eq | next
   · obtain ⟨rfl, rfl⟩ := Prod.mk.inj eq
     obtain rfl := Option.some.inj (state.symm.trans entering)
@@ -149,10 +149,10 @@ theorem header_names (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts 
 transfer, before choosing any valuation for the new header. -/
 theorem inputs_named (know : FormalsApart.RunsKnown R src) (accepts : R.Accepts src)
     (ways : KeepsWays R src env start m prior) (sources : ArgumentsHeld R src (m :: prior))
-    (plain : R.NoLengthReferences src ∧ R.NoEntrySelections src)
-    (types : TypesStep R src) (step : NamesStep R src)
+    (plain : R.NoEntrySelections src)
+    (types : WithNumbers.TypesStep R src) (step : NamesStep R src)
     (validity : ReturningValidity R src (m :: prior)) (resume : ReturningEmptyTags R src (m :: prior))
-    (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => AtActivation act True)) :
+    (live : ∀ s act, RunKeeps R src s act (m :: prior) (fun _ => WithNumbers.AtActivation act True)) :
     NamedInputs R src m prior := by
   have keep := actsKeep_of know accepts plain types live step
   refine namedInputs_of keep fun s act =>

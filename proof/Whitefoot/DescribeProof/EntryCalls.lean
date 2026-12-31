@@ -586,7 +586,7 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
     p' = SPt.of p ∧ ∃ s, Rowed f p s0 s ∧
       ((∃ dc q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after ∧
           declaredCall? (R.params src) (R.stateParams src) (R.source src) f.name e = some dc ∧
-          GivenBy (R.params src) (R.source src) (rowNames f p.pos s0) (referentPlaceAt f p.pos)
+          GivenBy (R.params src) (R.source src) (rowNames f p.pos s0) (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
             (R.stateParams src) dc before info) ∨
         ∃ args, (SPt.of p, before, info) ∈ (R.symbolic src).starts ∧
           CallEdges.Given (R.stateParams src) before info ∧ RowStart s e ∧
@@ -614,7 +614,7 @@ theorem placed_listed (reads : R.Reads src) {p : SourcePt} (caller : p.caller = 
   -- The edge's own call or start, as the edges of the statement's row say it.
   · have edgeCall : ∀ c, e'.call = some c → ∃ dc, Making (R.params src) (R.stateParams src) (R.source src) f'.name s' dc ∧
         GivenBy (R.params src) (R.source src) (rowNames f' e'.src.pos s0)
-          (referentPlaceAt f' e'.src.pos) (R.stateParams src) dc e'.acts c.info := by
+          (selectedReferent ((R.params src).storage (R.source src)) f' e'.src.pos) (R.stateParams src) dc e'.acts c.info := by
       intro c called
       rw [called] at callEq
       obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
@@ -674,7 +674,7 @@ theorem placed_makes (accepts : R.Accepts src) (reads : R.Reads src) {p : Source
     ∃ s, Rowed f p s0 s ∧ ∃ before info, (SPt.of p, before, info) ∈ (R.symbolic src).owedCalls ∧
       ((∃ dc q after, SymCode.into (R.symbolic src) q = .continuation (SPt.of p) before info after ∧
           declaredCall? (R.params src) (R.stateParams src) (R.source src) f.name e = some dc ∧
-          GivenBy (R.params src) (R.source src) (rowNames f p.pos s0) (referentPlaceAt f p.pos)
+          GivenBy (R.params src) (R.source src) (rowNames f p.pos s0) (selectedReferent ((R.params src).storage (R.source src)) f p.pos)
             (R.stateParams src) dc before info) ∨
         ∃ args, (SPt.of p, before, info) ∈ (R.symbolic src).starts ∧
           CallEdges.Given (R.stateParams src) before info ∧ RowStart s e ∧
