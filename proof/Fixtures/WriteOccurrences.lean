@@ -88,7 +88,9 @@ example : ConcretePath cells "Ring<Slots<u64>>" (full [empty 1]) [Layout.len] (s
   ⟨_, rfl, .inr ⟨rfl, [], Layout.len, _, rfl, by decide, rfl, rfl, rfl⟩⟩
 
 example : ¬ ConcretePath cells "Ring<Slots<u64>>" (full [empty 1]) [Layout.len] (some "bool") := by
-  rintro ⟨_, rfl, part | ⟨word, _⟩⟩
+  rintro ⟨_, same, how⟩
+  cases same
+  rcases how with part | ⟨word, _⟩
   · exact absurd part (by decide)
   · exact absurd word (by decide)
 
@@ -99,7 +101,9 @@ private def chosen (tag : Nat) : Owned := .agg false tag (.full (OwnFixture.u 1)
 example : ConcretePath cells "TokenOrCell" (chosen 1) [0] (some "Cell") := ⟨_, rfl, .inl rfl⟩
 
 example : ¬ ConcretePath cells "TokenOrCell" (chosen 0) [0] (some "Cell") := by
-  rintro ⟨_, rfl, part | ⟨word, _⟩⟩
+  rintro ⟨_, same, how⟩
+  cases same
+  rcases how with part | ⟨word, _⟩
   · exact absurd part (by decide)
   · exact absurd word (by decide)
 
@@ -123,8 +127,8 @@ example : ((slot 0).below [0]).covers (slot 0) = false := by decide
 example : root.covers (slot 0) = true := by decide
 
 -- An earlier strict ancestor is therefore selected before the slot.
-example {ms : Nat → Machine SourcePt} {j t n u h v i : Nat} {y z s : StrandId}
-    {x e : ActId} {a b d : Access}
+example {ms : Nat → Machine SourcePt} {j t n u h v : Nat} {y z : StrandId}
+    {x : ActId} {a b d : Access}
     (shortest : ∀ i h z x e, CoveringWrite ms j t n y a i h z x e →
       b.place.path.length ≤ e.place.path.length)
     (above : CoveringWrite ms j t n y a u h z x d) (less : d.place.path.length < v)
