@@ -12,8 +12,9 @@
 # merge (`commit`) and a value only its request knows (`call`), which the
 # run's name holds. The scope job uses the verified manifest base for a batch
 # dispatch and the merge base with origin/main for an engine dispatch without
-# a manifest. The sanitizers run only when the change touches the paths listed
-# below. The engine run has its own concurrency group and reports each job as
+# a manifest. The sanitizers run only when the change touches the paths the
+# column map-sanitizers of .github/change-scope.sh names. This workflow runs on
+# Linux and map-sanitizers-macos.yml on macOS. The engine run has its own concurrency group and reports each job as
 # JUnit XML in the `test-results` artifact.
 name: map-sanitizers
 
@@ -95,21 +96,10 @@ jobs:
           else
             base=$(sh .github/merge-base.sh)
           fi
-          if git diff --quiet "$base" HEAD -- \
-            compiler/src/backend/concurrent_map.c \
-            compiler/src/backend/concurrent_map.h \
-            compiler/src/backend/concurrent_map_layout.h \
-            compiler/src/backend/concurrent_map_test.c \
-            compiler/src/backend/keyed_table.c \
-            compiler/src/backend/completion/bridge.h \
-            compiler/Makefile \
-            .github/workflows/map-sanitizers.yml; then
-            echo "The change from $base touches none of the map's paths."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "The change from $base touches the map's paths."
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
+          changes=$(git -c core.quotePath=false diff --name-only --no-renames "$base" HEAD)
+          scope=$(printf '%s\n' "$changes" | sh .github/change-scope.sh --decide map-sanitizers "$base")
+          echo "$scope"
+          echo "$scope" | sed -n 's/^needed=/run=/p' >> "$GITHUB_OUTPUT"
 
   sanitizers:
     name: map sanitizers (${{ matrix.os }})
@@ -125,8 +115,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
-    # Clang on both hosts: GCC's ThreadSanitizer refuses the map's
+        os: [ubuntu-24.04]
+    # Clang: GCC's ThreadSanitizer refuses the map's
     # atomic_thread_fence under -Werror (-Wtsan).
     env:
       CC: clang
@@ -140,10 +130,10 @@ jobs:
         run: |
           echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
           echo "WHITEFOOT_TIME_BUDGET_RECORD=$RUNNER_TEMP/time-budget-overruns.txt" >> "$GITHUB_ENV"
-      - name: AddressSanitizer and UndefinedBehaviorSanitizer
-        run: perl .github/run-check.pl map-asan make -C compiler concurrent-map-test-sanitized
-      - name: ThreadSanitizer
-        run: perl .github/run-check.pl map-tsan make -C compiler concurrent-map-test-tsan
+      - name: AddressSanitizer with UndefinedBehaviorSanitizer, and ThreadSanitizer
+        run: |
+          grep -q '^map-sanitizers:' compiler/Makefile || { echo '::error::This branch lacks the make target map-sanitizers, which main has. Merge main into the branch.'; exit 1; }
+          make -C compiler map-sanitizers CC=clang
       # run-check.pl appended every stage over its budget in
       # .github/time-budgets.txt, or without one, to this record; the stages
       # themselves kept their own statuses.
