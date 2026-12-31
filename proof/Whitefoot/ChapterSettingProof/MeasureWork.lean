@@ -203,8 +203,10 @@ theorem declared (ty : MT) (t : Term) (m : String) (link : Bool)
     change (if link then I.measureFacts (.owned a) m (.measure t m) ++
       (I.measureLink (.owned a) m).relations t (.measure t m)
       else I.measureFacts (.owned a) m (.measure t m)) ≠ [] at ne
+    by_cases ready : I.measureReady a = true
+    case neg => simp [ChapterInput.measureFacts, ChapterInput.measureLink, ready, MeasureLink.relations] at ne
     cases found : I.measureCell (.owned a) m with
-    | none => simp [ChapterInput.measureFacts, ChapterInput.measureLink, found, MeasureLink.relations] at ne
+    | none => simp [ChapterInput.measureFacts, ChapterInput.measureLink, ready, found, MeasureLink.relations] at ne
     | some c =>
       apply List.mem_filter.mpr
       refine ⟨?_, ?_⟩
@@ -213,10 +215,10 @@ theorem declared (ty : MT) (t : Term) (m : String) (link : Bool)
           simpa using List.find?_some found
         rw [← name]
         cases c <;> simp [MeasureCell.name]
-        simp [ChapterInput.measureFacts, ChapterInput.measureLink, found,
+        simp [ChapterInput.measureFacts, ChapterInput.measureLink, ready, found,
           MeasureLink.relations, MeasureCell.facts] at ne
-      · change (I.measureCell (.owned a) m).isSome = true
-        rw [found]; rfl
+      · change ((I.measureCell (.owned a) m).isSome && I.measureReady a) = true
+        exact Bool.and_eq_true_iff.2 ⟨Option.isSome_iff_exists.mpr ⟨c, found⟩, ready⟩
   | _ => cases link <;> exact False.elim (ne rfl)
 
 theorem chapter (ty : MT) (t : Term) (m : String) (link : Bool) :
@@ -227,6 +229,8 @@ theorem chapter (ty : MT) (t : Term) (m : String) (link : Bool) :
     cases ty with
     | owned a =>
       simp only [ChapterInput.measureFacts]
+      split
+      case isFalse => exact within_nil _
       cases I.measureCell (.owned a) m with
       | none => exact within_nil _
       | some c => exact cell t m _ _ c

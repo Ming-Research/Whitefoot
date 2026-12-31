@@ -172,6 +172,7 @@ import Fixtures.SiteCornersTesting
 import Fixtures.SiteLaunches
 import Fixtures.LaunchReferences
 import Fixtures.FormedReferences
+import Fixtures.LaunchTargets
 import Fixtures.SharedOffsets
 import Fixtures.ParallelReading
 import Fixtures.ParallelBoundary
@@ -435,6 +436,9 @@ import Fixtures.HeaderInputsTesting
 import Fixtures.HeaderInputsCorners
 import Fixtures.ReferenceContent
 import Fixtures.JoinPartBounds
+import Fixtures.JoinMeasures
+import Fixtures.StateComposition
+import Fixtures.StateVisits
 import Fixtures.JoinRunLengths
 import Fixtures.CombinedBoundsTesting
 import Fixtures.OpJudgmentCases
