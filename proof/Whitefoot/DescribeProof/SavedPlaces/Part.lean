@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.SavedPlaces.Slots
-import Whitefoot.StateProof.Header.Written
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Slots
+public import Whitefoot.StateProof.Header.Written
 
 /-!
 # Places of a reference taken below a selected target [REF-1]
@@ -8,6 +10,9 @@ The path below the selected place is shared by the store and the
 version. The location may already be below an earlier run or a
 loop summary. Neither requires looking up its binding again.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

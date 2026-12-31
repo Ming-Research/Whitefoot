@@ -1,11 +1,16 @@
-import Whitefoot.CalleeExecution
-import Whitefoot.CallProof.StrandTurns
+module
+
+public import Whitefoot.CalleeExecution
+public import Whitefoot.CallProof.StrandTurns
 
 /-! # The local history of an outstanding operation
 
 Keep the actual pre-row machine and the strand the control installed.
 A strand that owes work cannot run another row until it discharges it.
 The environment may change at the boundary of an isolated run. -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

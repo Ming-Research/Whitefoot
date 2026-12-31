@@ -1,11 +1,16 @@
-import Whitefoot.CalleeLedger
-import Whitefoot.ConcurrencyProof.JoinLaunch
+module
+
+public import Whitefoot.CalleeLedger
+public import Whitefoot.ConcurrencyProof.JoinLaunch
 
 /-! # The frames from a running strand through its waiting starters
 
 Only a function's origin must be a prefix of those above it. Two adjacent
 member frames can be siblings. Each such frame reads in the same body as
 the next frame below it, on this stack or on its starter's stack. -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

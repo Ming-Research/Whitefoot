@@ -1,6 +1,11 @@
-import Whitefoot.StateProof.Header.Targets
+module
+
+public import Whitefoot.StateProof.Header.Targets
 
 /-! # The opaque indices of a selected header path (REF-1) -/
+
+@[expose] public section
+
 
 namespace Kernel.HeaderPaths
 open StateProof StateProof.HeaderArrived StateProof.HeaderSummary StateProof.SavedPaths

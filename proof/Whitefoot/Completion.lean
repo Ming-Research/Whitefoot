@@ -1,4 +1,6 @@
-import Whitefoot.Theory
+module
+
+public import Whitefoot.Theory
 
 /-!
 # Steps 1 and 2 of the one derivation (DER-1, DER-2)
@@ -26,6 +28,9 @@ What the model makes of three of DER-1's sentences (recorded in
   over the conclusions, of that conclusion's own reads defined and the
   conclusion false. Refuting it adds the clause as a range fact.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der
 

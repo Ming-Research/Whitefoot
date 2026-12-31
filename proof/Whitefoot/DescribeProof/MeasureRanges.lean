@@ -1,9 +1,11 @@
-import Whitefoot.ChapterSetting
-import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.StateProof.EntriesWord
-import Whitefoot.StateProof.Header.Observed
-import Whitefoot.StateProof.Header.Written
-import Whitefoot.StateProof.MeasureInputs
+module
+
+public import Whitefoot.ChapterSetting
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.StateProof.EntriesWord
+public import Whitefoot.StateProof.Header.Observed
+public import Whitefoot.StateProof.Header.Written
+public import Whitefoot.StateProof.MeasureInputs
 
 /-!
 # Reading a range length and reading below a range
@@ -12,6 +14,9 @@ The length name denotes a word even when the selected leg never
 materializes a vector. The vector, where present, is a projection.
 Use its source paths to type elements in the original capture.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 

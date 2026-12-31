@@ -1,12 +1,14 @@
-import Whitefoot.OwnProofs.ExitFacts
-import Whitefoot.OwnProofs.Store
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.OwnProofs.StartStore
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.Consequences
-import Whitefoot.RelProofs
-import Std.Data.String.ToNat
+module
+
+public import Whitefoot.OwnProofs.ExitFacts
+public import Whitefoot.OwnProofs.Store
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.OwnProofs.StartStore
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.Consequences
+public import Whitefoot.RelProofs
+public import Std.Data.String.ToNat
 
 /-!
 # Part L4, block D, part 3: steps within a function and data shared with creation
@@ -29,6 +31,9 @@ and where a goto goes on. A populated root's activation exists
 (`RootsExist`), so reading a value at a reference target also establishes
 that the target exists.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

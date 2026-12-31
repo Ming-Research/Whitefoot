@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Basics
-import Whitefoot.CoverCheck
+module
+
+public import Whitefoot.StateProof.Basics
+public import Whitefoot.CoverCheck
 
 /-!
 # Piece 12 of part L8's proofs: a step of another source (#1649)
@@ -14,6 +16,9 @@ capture, and the clauses, which are stable in a well-formed state and so
 read only named constants (`factsHold_of_agreement`,
 `carriedHold_of_agreement`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

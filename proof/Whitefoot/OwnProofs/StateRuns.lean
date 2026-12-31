@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.ExitFrames
-import Whitefoot.OwnProofs.StateOrigins
-import Whitefoot.OwnProofs.StateLanding
-import Whitefoot.OwnProofs.HoldingChanges
-import Whitefoot.OwnProofs.CallCover
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+module
+
+public import Whitefoot.OwnProofs.ExitFrames
+public import Whitefoot.OwnProofs.StateOrigins
+public import Whitefoot.OwnProofs.StateLanding
+public import Whitefoot.OwnProofs.HoldingChanges
+public import Whitefoot.OwnProofs.CallCover
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 
 /-!
 # The origins of state selections along a run (#1642)
@@ -23,6 +25,9 @@ begins an atomic statement leaves the facts of its other frames as they were:
 `AtomicStackHolds` leaves no statement open below the top while the strand
 holds nothing.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateRuns
 

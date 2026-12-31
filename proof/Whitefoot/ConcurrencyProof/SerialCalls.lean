@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.SerialReturn
+module
+
+public import Whitefoot.ConcurrencyProof.SerialReturn
 
 /-!
 # Calls and returns between two adjacent levels
@@ -10,6 +12,9 @@ taken member leaves to the join, and by `Family.Leaves` the reduction of its
 copy gives what `LevelSite.varied` left in the cell (`member_returned`). Every
 other step of the kind leaves the member running (`member_called`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

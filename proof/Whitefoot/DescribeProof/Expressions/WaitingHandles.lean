@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.WaitingPrefix
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.DescribeProof.KnownReferents.Atomic
-import Whitefoot.DescribeProof.SiteReturns
+module
+
+public import Whitefoot.DescribeProof.Expressions.WaitingPrefix
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.DescribeProof.KnownReferents.Atomic
+public import Whitefoot.DescribeProof.SiteReturns
 
 /-!
 # Every handle a waiting strand finds again (#2225)
@@ -14,6 +16,9 @@ bindings are written after it, and nothing selects a state's fallback name.
 `handles_read_at` takes the steps that led to the waiting machine (`LandsAt`),
 and `handlesRead_of_waiting` applies it at every described machine of a run.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

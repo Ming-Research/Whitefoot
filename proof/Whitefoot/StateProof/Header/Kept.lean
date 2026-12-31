@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Header.Backedge
-import Whitefoot.StateProof.Header.Followed
+module
+
+public import Whitefoot.StateProof.Header.Backedge
+public import Whitefoot.StateProof.Header.Followed
 
 /-!
 # The header's versions follow every arrival (STATE-5, #1743, #2265)
@@ -15,6 +17,9 @@ store, is what the store holds: of an ordinary root the content itself
 (`owned_settled`), and of a formal's referent what is observed of it
 (`observed_settled`). The earlier iterations have no part in this.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

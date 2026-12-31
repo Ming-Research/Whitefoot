@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Acts
-import Whitefoot.StateProof.Alike
-import Whitefoot.StateProof.ExitView
-import Whitefoot.StateProof.Writes
+module
+
+public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.StateProof.Alike
+public import Whitefoot.StateProof.ExitView
+public import Whitefoot.StateProof.Writes
 
 /-!
 # The versions follow the store after a write (part L8, #2010)
@@ -17,6 +19,9 @@ root the state observes no referent at changes none (`Beside`). So nothing here
 asks that the write be apart from what another root reads. A declared binding is
 apart from every referent (`FreshPlacement`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

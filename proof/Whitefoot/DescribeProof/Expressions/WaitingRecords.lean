@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Inside
-import Whitefoot.DescribeProof.Expressions.WaitingEdge
+module
+
+public import Whitefoot.DescribeProof.Forms.Inside
+public import Whitefoot.DescribeProof.Expressions.WaitingEdge
 
 /-!
 # Previous openings in a waiting activation
@@ -9,6 +11,9 @@ from an earlier iteration. Its place is still a state root. The
 fallback when no iteration opened it is a synthetic binding.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.DescribeProof.WaitingCuts
 
 open ReadyArrivalsProof AtomicInside CallProof Home Others StrandLocal Opening _root_.Kernel.DescribeProof.Formed Began
@@ -16,7 +21,7 @@ open ReadyArrivalsProof AtomicInside CallProof Home Others StrandLocal Opening _
 variable {R : Reader} {src : SourceProgram} {env : Env} {entryStart : EntryStart} {received : entryStart.Formed}
   {w : Witness R} {permits : HostPermits}
 
-private def States (r : ArrivalRecord SourcePt) : Prop :=
+def States (r : ArrivalRecord SourcePt) : Prop :=
   ∀ name p, r.opened.lookup name = some p → ∃ o, p = ⟨.state o, []⟩
 
 /-- What an arrival at a statement's block records at a name is a state

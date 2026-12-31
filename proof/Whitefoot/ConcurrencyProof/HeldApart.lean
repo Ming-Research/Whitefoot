@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.StepWalk
-import Whitefoot.ConcurrencyProof.OwnStep
+module
+
+public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.ConcurrencyProof.OwnStep
 
 /-! # No object is held by two strands
 
@@ -18,6 +20,9 @@ counted here: it is the holding of the strand that started the member.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HeldApart

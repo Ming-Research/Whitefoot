@@ -1,6 +1,8 @@
-import Whitefoot.DerivationProof.Affine
-import Whitefoot.DerivationProof.Names
-import Whitefoot.DerivationStatements
+module
+
+public import Whitefoot.DerivationProof.Affine
+public import Whitefoot.DerivationProof.Names
+public import Whitefoot.DerivationStatements
 
 /-!
 # The proofs of DER-1 step 4 and of the basis
@@ -34,6 +36,9 @@ set (`dead_sides`): every case of its definition but one is refuted, each by a
 trial at the level below, so the set holds the case left, that its truth value
 holds the other variant.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.Decide
 

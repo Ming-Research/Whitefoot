@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.Storage
-import Whitefoot.StatementsL3
-import Whitefoot.OpProof.WindowFacts
+module
+
+public import Whitefoot.TypeProof.Storage
+public import Whitefoot.StatementsL3
+public import Whitefoot.OpProof.WindowFacts
 
 /-! # Ownership's premises on the type property table
 
@@ -10,12 +12,15 @@ The shared list of segment lengths gives ordered extents directly.
 The other cells and the reader of segment lengths are arbitrary.
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 namespace L3
 
 /-- Rows that offer a range, page or segment, and a window's row, mark the slot
 map injective, and no window's row gives a segment offset. -/
-private abbrev SelectorsInjective (r : TypeRow) : Prop :=
+abbrev SelectorsInjective (r : TypeRow) : Prop :=
   (r.origin ≠ .noOrigin → (slotCell r).injective = true) ∧
   (r.subscript.contains .page = true → (slotCell r).injective = true) ∧
   (r.subscript.contains .segmentOffset = true → (slotCell r).injective = true) ∧
@@ -41,7 +46,7 @@ private theorem rowOf_selectors (inv : Inventory) (t : Ty) :
     · decide
 
 /-- An enum's row ends no handle and measures no bytes. -/
-private abbrev PayloadRow (r : TypeRow) : Prop :=
+abbrev PayloadRow (r : TypeRow) : Prop :=
   r.parts = .payloadFieldsOwned → (r.release == .handle) = false ∧ r.measures.contains .bytesBounded = false
 
 private theorem named_payload {d : DeclId} {cs : List CArg} {r : TypeRow}

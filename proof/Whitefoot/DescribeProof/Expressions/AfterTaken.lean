@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.PartReads
-import Whitefoot.DescribeProof.Expressions.StoresLeft
-import Whitefoot.DescribeProof.RootsFrom
-import Whitefoot.StateProof.Header.SavedPaths
+module
+
+public import Whitefoot.DescribeProof.Expressions.PartReads
+public import Whitefoot.DescribeProof.Expressions.StoresLeft
+public import Whitefoot.DescribeProof.RootsFrom
+public import Whitefoot.StateProof.Header.SavedPaths
 
 /-!
 # A reference after a subscript has been taken (part L8, #2200)
@@ -16,6 +18,9 @@ was found to be where it was formed still holds after the acts of the subscript
 - its input at a join is kept (`kept_after`);
 - it lies within the places its target names (`within_after`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

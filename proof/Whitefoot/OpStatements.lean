@@ -1,5 +1,7 @@
-import Whitefoot.OpJudgments
-import Whitefoot.Sparse
+module
+
+public import Whitefoot.OpJudgments
+public import Whitefoot.Sparse
 
 /-!
 # The statements of part L5
@@ -10,6 +12,9 @@ the item `research/investigations/spec-redesign/LEAN-L5.md` names with the
 statements that item may take as premises. The lemmas before the proofs
 compute which rows a family has (`Op.rows`), by evaluation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

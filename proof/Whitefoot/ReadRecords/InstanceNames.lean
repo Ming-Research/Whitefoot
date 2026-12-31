@@ -1,4 +1,6 @@
-import Whitefoot.Modules.Composition
+module
+
+public import Whitefoot.Modules.Composition
 
 /-!
 # The name of a concrete instance (FN-2, FN-6, PROG-3)
@@ -9,6 +11,9 @@ function actuals, each part in a frame of its own (`Modules.frame`), so two
 instances with one name are one instance. It starts with `@`, which no
 declaration's name and no name of the machine does.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 
