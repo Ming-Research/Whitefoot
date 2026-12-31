@@ -201,8 +201,8 @@ theorem pendingHeld_roots {C : Type} {R : SeqRun C P Ty} {m m' : Machine P} {fra
   refine ⟨⟨fn, j, b, a, hn, hb, hs, fun z hz hinv x hx => ?_⟩, fun i d hd => ?_, distinct⟩
   · rw [hSame.root _ (hframes g hg z.name)] at hx
     exact hfree z hz hinv x hx
-  · obtain ⟨fa, ja, b', t', h1, h2, h3, hpos⟩ := hpend i d hd
-    refine ⟨fa, ja, b', t', h1, h2, h3, ?_⟩
+  · obtain ⟨fa, b', t', h1, h2, h3, hpos⟩ := hpend i d hd
+    refine ⟨fa, b', t', h1, h2, h3, ?_⟩
     have hsub : ∀ x ∈ g :: rest, x ∈ frames := by
       intro x hx
       rcases List.mem_cons.mp hx with rfl | hx

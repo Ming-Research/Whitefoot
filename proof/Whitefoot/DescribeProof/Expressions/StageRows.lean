@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.DescribeProof.Expressions.CallPoints
 public import Whitefoot.DescribeProof.Expressions.OperationShape
+public import Whitefoot.DescribeProof.RootTypes.Slots
 
 /-!
 # The call of a stage of a result list (part L8, #2154)

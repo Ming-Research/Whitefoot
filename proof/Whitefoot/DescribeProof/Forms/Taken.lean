@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Runs
 public import Whitefoot.DescribeProof.Forms.Evaluating
 public import Whitefoot.DescribeProof.Forms.Walks
 public import Whitefoot.StateProof.Basics
+public import Whitefoot.RowActsStatements.Evaluation
 
 /-!
 # A row beside the acts of its edge (part L8, #2000)

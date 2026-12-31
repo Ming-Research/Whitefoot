@@ -119,6 +119,35 @@ theorem creates_at {K : Machine P → Prop} {n : Machine P} (reached : R.run.Rea
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨walks, _⟩, _⟩ := reached.1
   exact walks n (.inr ⟨trivial, rfl⟩)
 
+/-- Recover the source sharing event from a creation at a source node. -/
+theorem source_creation_at {K : Machine P → Prop} {n : Machine P} (reached : R.run.ReachedWith K n) :
+    ∀ (s : StrandId) (st : Strand P) (f : Frame P) (store : Store) (evs : List RowEvent)
+      (k : ObjKind) (w : Owned → List ObjId) (v : Owned) (d : Place) (p : P),
+      RunningFrame R.code R.env n s st f →
+      execRow st.reach (Code.rowAt R.code f.point f.act) n.store [] = .ok store evs (.create k w v d p) →
+      R.nodeOf f.point ≠ none →
+      ∃ (fn j : Nat) (b : Body Ty) (node : Node Ty) (x : String) (src : Src Ty) (t : Ty),
+        R.nodeOf f.point = some (fn, j) ∧ R.prog[fn]? = some b ∧ b.nodes[j]? = some node ∧
+        node.evs.getLast? = some (.share x src t) ∧ w = releaseWalk R.tc t := by
+  intro s st f store evs k w v d p run row source
+  obtain ⟨t, origin, walk⟩ := creates_at reached s st f store evs k w v d p (Realized.run_running.mpr run) row
+  change R.nodeOf.creationType R.prog f.point k = some t at origin
+  unfold NodeMap.creationType at origin
+  obtain ⟨⟨fn, j⟩, point⟩ := Option.ne_none_iff_exists'.mp source
+  rw [point] at origin
+  cases body : R.prog[fn]? with
+  | none => simp [body] at origin
+  | some b =>
+    cases atNode : b.nodes[j]? with
+    | none => simp [body, atNode] at origin
+    | some node =>
+      cases last : node.evs.getLast? with
+      | none => simp [body, atNode, last] at origin
+      | some e =>
+        cases e <;> simp [body, atNode, last] at origin
+        subst t
+        exact ⟨fn, j, b, node, _, _, _, point, body, atNode, last, walk⟩
+
 /-- An object the newest machine of an execution records is one of the start, or a
 row of the execution made it. -/
 theorem born {o : ObjId} :

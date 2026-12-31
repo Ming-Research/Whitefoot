@@ -4,6 +4,7 @@ public import Whitefoot.ReadProgram.Admission
 public import Whitefoot.ReadProgram.Functions
 public import Whitefoot.ChapterSettingProof.Windows
 public import Whitefoot.OpProof.Values
+public import Whitefoot.RowTypeTables
 
 /-! # Reading both outcomes of an accepted propagation -/
 
@@ -22,6 +23,8 @@ structure ResultCells (I : ChapterInput) (t s e : Ty) : Prop where
   ordinary : I.cells.elem t = none
   aggregate : I.cells.primitive t = false
   unshared : I.cells.handle t = false
+  failed : ∀ y, fitsTy I.cells e y = true →
+    fitsTy I.cells t (.agg false 1 (Parts.ofList [some y])) = true
 
 private theorem resultCells {I : ChapterInput} {carried : Ty → String → Bool → List FootRead}
     {t s e : Ty} (inv : ProgramInventory I.inv)
@@ -51,7 +54,12 @@ private theorem resultCells {I : ChapterInput} {carried : Ty → String → Bool
     rw [find?_append_of_some _ _ (find?_append_of_some _ _ Values.prelude_result)]
     rfl
   have cells : I.cells.variants t = [[s],[e]] := types
-  refine ⟨?_,?_,?_,cells,slotType_enum parts,?_,payload_no_handle parts⟩
+  have primitive : I.cells.primitive t = false := by
+    change rowPrimitive I.inv t = false
+    cases t <;> simp_all only [L3.isResult, Bool.false_eq_true, rowPrimitive, beq_self_eq_true] <;> rfl
+  have elem : I.cells.elem t = none := slotType_enum parts
+  have shared : I.cells.handle t = false := payload_no_handle parts
+  refine ⟨?_,?_,?_,cells,elem,primitive,shared,?_⟩
   · unfold ChapterInput.variants
     rw [tag]; rfl
   · intro mode
@@ -66,12 +74,38 @@ private theorem resultCells {I : ChapterInput} {carried : Ty → String → Bool
     change (I.cells.variants t)[1]?.bind (fun us => us[0]?.bind fun u => (partMode u).map fun m => (0,m)) = _
     rw [cells]
     exact congrArg (Option.map fun m => (0,m)) mode
-  · change rowPrimitive I.inv t = false
-    cases t <;> simp_all only [L3.isResult, Bool.false_eq_true, rowPrimitive, beq_self_eq_true] <;> rfl
+  · intro y fit
+    have view : I.cells.entryView t = none := by
+      change (if (rowOf I.inv t).parts == .entriesReached then L3.slotType I.inv t else none) = none
+      rw [parts]
+      rfl
+    have keys : I.cells.keySet t = false := by
+      apply Bool.eq_false_iff.mpr
+      intro key
+      have eq := (RowTypeTables.keyRow I.inv t key).1
+      rw [parts] at eq
+      cases eq
+    have cell : I.cells.cell t = false := by
+      change isCell I.inv t = false
+      rw [isCell, parts]
+      rfl
+    have value : I.cells.noValue t = false := by
+      change L3.rowNoValue I.inv t = false
+      cases t with
+      | run _ _ => exact nomatch (show false = true from name)
+      | _ =>
+        change ((rowOf I.inv _).parts == .payloadFieldsOwned && (L3.payloadTypes I.inv _).isEmpty) = false
+        rw [types]
+        exact Bool.and_false _
+    have fields : Kernel.fieldTypes I.cells t 1 = some [e] := by
+      simp [Kernel.fieldTypes, primitive, shared, view, elem, cells]
+    have flags : flagsFit I.cells t false 1 = true := by
+      simp [flagsFit, value, elem, cell, keys, cells]
+    exact (RowTypeTables.construct fields flags).2 [y] (by simp [allFit, fit])
 
 private theorem onePart {I : ChapterInput} {n : Nat} {u : Ty} {ps : Kernel.Parts}
     (fit : partsFitF (fitsF I.cells n) [] 0 [u] ps = true) :
-    ∃ w, ps = .full w .nil ∧ partMode u = some (.owned u) := by
+    ∃ w, ps = .full w .nil ∧ partMode u = some (.owned u) ∧ fitsTy I.cells u w = true := by
   cases ps with
   | nil | vacant => cases fit
   | full w tail =>
@@ -80,7 +114,7 @@ private theorem onePart {I : ChapterInput} {n : Nat} {u : Ty} {ps : Kernel.Parts
     have first : fitsF I.cells n u w [] = true := (Bool.and_eq_true_iff.mp fit).1
     have value : I.typed w (.owned u) = true := FitEdit.fits_fuel ⟨n,first⟩ (Nat.lt_succ_self _)
     have plain := ChapterInput.typed_no_run value
-    exact ⟨w,rfl,by cases u <;> first | rfl | cases plain⟩
+    exact ⟨w,rfl,(by cases u <;> first | rfl | cases plain),value⟩
 
 private theorem decodeOutcomes {I : ChapterInput} {t s e r z : Ty} {w : Owned}
     (b : Built) (o : Outer) (sel : Selected)
@@ -92,22 +126,18 @@ private theorem decodeOutcomes {I : ChapterInput} {t s e r z : Ty} {w : Owned}
   · rw [a.unshared] at h; cases h
   obtain ⟨rfl,fs,get,values⟩ := parts a.ordinary (by rw [a.payload]; simp)
   rw [a.payload] at get
-  refine ⟨_, k, ps, a.variants, rfl, ?_, ?_⟩
-  · intro eq
-    have same : 0 = k := Option.some.inj eq
-    subst k
-    cases get
-    obtain ⟨y,rfl,mode⟩ := onePart values
-    exact ⟨0,y,congrArg (Option.map Prod.fst) (a.success mode),rfl,rfl⟩
-  · intro eq
-    have same : 1 = k := Option.some.inj eq
-    subst k
-    cases get
-    obtain ⟨y,rfl,mode⟩ := onePart values
-    refine ⟨0,y,.owned r,1,congrArg (Option.map Prod.fst) (a.failure mode),rfl,rfl,?_,
-      congrArg (Option.map Prod.fst) (ret.failure mode),rfl⟩
+  refine ⟨_, k, ps, a.variants, rfl, ?_⟩
+  rcases k with _ | _ | k
+  · cases get
+    obtain ⟨y,rfl,mode,_⟩ := onePart values
+    exact .inl ⟨rfl,0,y,congrArg (Option.map Prod.fst) (a.success mode),rfl,rfl⟩
+  · cases get
+    obtain ⟨y,rfl,mode,fits⟩ := onePart values
+    refine .inr ⟨rfl,0,y,.owned r,1,congrArg (Option.map Prod.fst) (a.failure mode),rfl,rfl,?_,
+      congrArg (Option.map Prod.fst) (ret.failure mode),ret.failed y fits,rfl⟩
     change (I.variants (.owned r)).bind _ = _
     rw [ret.variants]; rfl
+  · cases get
 
 
 variable (b : Built) (o : Outer) (sel : Selected) (I : ChapterInput)

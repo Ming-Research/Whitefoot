@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.KnownReferents.Source
+public import Whitefoot.DescribeProof.RootTypes.Taken
 
 /-!
 # The roots of places found through references (part L8, #2193)

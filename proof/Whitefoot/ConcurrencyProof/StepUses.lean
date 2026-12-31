@@ -3,6 +3,7 @@ module
 public import Whitefoot.ConcurrencyProof.ChildQueue
 public import Whitefoot.ConcurrencyProof.StorePut
 public import Whitefoot.ConcurrencyProof.WordAccess
+public import Whitefoot.ConcurrencyProof.StepConditions
 
 /-! # What each use of an object in a step comes from (#1931)
 
@@ -486,14 +487,6 @@ end
 
 section
 variable {C P : Type} [Code C P]
-
-/-- The strand of record `x` runs a row at `m`, which gives the control. -/
-structure Ran (c : C) (m : Machine P) (x : Strand P) (f : Frame P) (callers : List (Frame P))
-    (store : Store) (evs : List RowEvent) (ctl : Control P) : Prop where
-  owes : x.pending = []
-  mode : x.mode = .run
-  frames : x.frames = f :: callers
-  row : execRow x.reach (Code.rowAt c f.point f.act) m.store [] = .ok store evs ctl
 
 /-- The strand of record `x` ends handles in its step at `m`: it owes a
 release, or runs a row whose control ends them. -/

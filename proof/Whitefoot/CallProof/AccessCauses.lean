@@ -1,8 +1,8 @@
 module
 
-public import Whitefoot.ConcurrencyProof.MemberTogether
 public import Whitefoot.ConcurrencyProof.StepUses
 public import Whitefoot.RowCover
+public import Whitefoot.ConcurrencyProof.MemberBeside
 
 /-! # What makes each access of a step (#2158)
 
