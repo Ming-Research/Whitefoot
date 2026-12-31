@@ -2829,6 +2829,7 @@ public import Whitefoot.DescribeProof.Expressions.PlaceReads
 public import Whitefoot.DescribeProof.Expressions.PlacePremises
 public import Whitefoot.DescribeProof.Expressions.PlaceReferences
 public import Whitefoot.DescribeProof.Expressions.PlaceThrough
+public import Whitefoot.DescribeProof.Expressions.RunsNamed
 public import Whitefoot.DescribeProof.Expressions.ElementsKnown
 public import Whitefoot.DescribeProof.Expressions.MeasureActs
 public import Whitefoot.DescribeProof.Expressions.LengthCounts
