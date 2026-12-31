@@ -19,17 +19,17 @@ between the two, and none is part of the trusted base:
 - `DeclarationsAgree` and `HostArgumentsAgree` (#2173): the two declarations are
   one, but for what a close of a shared object hands back, and a host call's
   written postconditions hold with the arguments its row passed.
-- `TableRowsFollowed` (#2301): a library function that is a row of the operation
+- `TableRowsFollowed` (#2452): a library function that is a row of the operation
   table does what the row's cells say.
-- `ClosesHandBackState` (#2301): a close of the last handle gives the value the
+- `ClosesHandBackState` (#2452): a close of the last handle gives the value the
   object's state held while no strand held the object.
-- `SuppliedKeepsParameters` (#2301): a library function leaves the references it
+- `SuppliedKeepsParameters` (#2452): a library function leaves the references it
   was passed as they were, and values of their types behind them.
-- `SuppliedGuardsDefined` (#2301): a guard a library function waits at is
+- `SuppliedGuardsDefined` (#2452): a guard a library function waits at is
   defined.
 
 They are stated for the definitions the code runs. `Reader.code` links none yet
-(`whyUnlinked`, #2301), so the last four speak of no step of a program today.
+(`whyUnlinked`, #2452), so the last four speak of no step of a program today.
 -/
 
 @[expose] public section
@@ -200,7 +200,7 @@ cells say [OP-17]: where a call entered with its conditions met returns, the
 windows its parameters name hold what the row gives at the operands they had,
 and the result is the row's (`rowExecuted`). Its postconditions speak of the
 windows' lengths alone, so this says more than the trusted base does. It holds
-of a function that is no row without a premise. #2301 proves it of the
+of a function that is no row without a premise. #2452 proves it of the
 definitions it links. -/
 def TableRowsFollowed : Prop :=
   ∀ m₀ s₀ st₀ f₀ m s st f fn sig ty written,
@@ -244,7 +244,7 @@ structure HandedBack (σ : RelSetting) (args : List (RootEntry σ)) (first last 
   value : ∃ v, closedState? σ ty result = some v ∧ n.store.get? { root := .state o, path := [] } = some (.owned v)
 
 /-- Every selected Some route gives a handback, including the existence of
-its payload. The invariant follows separately from ObjectStatesHold. #2301
+its payload. The invariant follows separately from ObjectStatesHold. #2452
 proves this of the definition it links. -/
 def ClosesHandBackState (received : start.Formed) : Prop :=
   CloseReturns R src env start received fun args first last result ty _ =>
@@ -299,7 +299,7 @@ of no binding of its own and allows it to take what it may write, and a
 postcondition need not say what a written place holds. A reference no clause
 reads through is left out, since a write through another parameter may end it.
 It speaks of the definition's own steps alone: that no other strand ends such a
-reference is proved (`DescribeProof/SuppliedReferences.lean`). #2301 proves it of
+reference is proved (`DescribeProof/SuppliedReferences.lean`). #2452 proves it of
 the definitions it links, entered with their conditions met. -/
 def SuppliedKeepsParameters : Prop :=
   ∀ m₀ s₀ st₀ f₀ fn sig ty written,

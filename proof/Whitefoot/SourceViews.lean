@@ -117,57 +117,6 @@ def innerNodes (f : SourceFn) (q : SPos) : List Tree :=
     | some s => s.stmt.own
     | none => []
 
-/-- Does this function occurrence declare any write? For a linked
-call use the installed name at this caller and token. Missing evidence
-is distinct from an empty write row. This checks effects alone, not
-whether a fresh input or an observable action is possible. -/
-def guardFunctionWrites? (prm : RowParams) (src : Source) (caller : String) (c : Tree) : Option Bool := do
-  match prm.callee src (callPath c) with
-  | .function name =>
-    let d ← src.decls.find? fun d => d.prod == "fn_decl" && (readFn d).name == name
-    return !(writtenEffects d "writes").isEmpty
-  | .external _ =>
-    let t ← instanceAt prm caller c
-    let d ← src.linked.lookup t.name
-    return d.effects.any Prod.fst
-  | _ => none
-
-/-- The source declaration selected for a read-only call has no
-written path, including paths below a reference parameter. -/
-theorem guard_source_reads {prm : RowParams} {src : Source} {caller name : String} {c : Tree}
-    (fn : prm.callee src (callPath c) = .function name)
-    (read : guardFunctionWrites? prm src caller c = some false) :
-    ∃ d ∈ src.decls, d.prod = "fn_decl" ∧ (readFn d).name = name ∧ writtenEffects d "writes" = [] := by
-  cases found : src.decls.find? (fun d => d.prod == "fn_decl" && (readFn d).name == name) with
-  | none => simp [guardFunctionWrites?, fn, found] at read
-  | some d =>
-    have matches_ := List.find?_some found
-    simp only [Bool.and_eq_true, beq_iff_eq] at matches_
-    refine ⟨d, List.mem_of_find?_eq_some found, matches_.1, matches_.2, ?_⟩
-    cases writes : writtenEffects d "writes" with
-    | nil => rfl
-    | cons w ws => simp [guardFunctionWrites?, fn, found, writes] at read
-
-/-- An external read-only result identifies a real target and excludes
-every write in the declaration selected by that occurrence. -/
-theorem guard_external_reads {prm : RowParams} {src : Source} {caller name : String} {c : Tree}
-    (external : prm.callee src (callPath c) = .external name)
-    (read : guardFunctionWrites? prm src caller c = some false) :
-    ∃ t d, instanceAt prm caller c = some t ∧ src.linked.lookup t.name = some d ∧
-      ∀ e ∈ d.effects, e.1 = false := by
-  cases target : instanceAt prm caller c with
-  | none => simp [guardFunctionWrites?, external, target] at read
-  | some t =>
-    cases decl : src.linked.lookup t.name with
-    | none => simp [guardFunctionWrites?, external, target, decl] at read
-    | some d =>
-      refine ⟨t, d, rfl, decl, fun e mem => ?_⟩
-      cases flag : e.1 with
-      | false => rfl
-      | true =>
-        have writes : d.effects.any Prod.fst = true := List.any_eq_true.mpr ⟨e, mem, flag⟩
-        simp [guardFunctionWrites?, external, target, decl, writes] at read
-
 /-- What the guard of the atomic statement `s` of the function `caller` writes:
 through the exchange or a function with a reference parameter, or by a `move`,
 a consumption being a write [EXEC-3]. -/

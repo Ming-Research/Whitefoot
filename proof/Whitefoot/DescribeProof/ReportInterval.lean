@@ -98,7 +98,6 @@ theorem LinkedSites.report_interval {c : LinkedSites} {env : Env} {inv : Invento
     (returned : DescribeProof.RanRow c last y endSt g rest out events ctl) :
     let q := st.reached (resultPlace f.act)
     let report := env.inputs.inputValue f.origin (m.counts f.origin).inputs
-    GuardAllocation.between? (m.counts f.origin) (n.counts f.origin) = none ∧
     ∃ value t hs es u, ctl = .ret [value] ∧ last.store.get? q = some report ∧
       last.store.put q none = some t ∧
       ArgumentSteps (executionCells inv env.inputs) g.act endSt.reach t sel.fn.boundary.params hs es u ∧
@@ -108,7 +107,7 @@ theorem LinkedSites.report_interval {c : LinkedSites} {env : Env} {inv : Invento
       .ok m.store [] (.input (resultPlace f.act) (resumePt i)) := by
     rw [entry, report_entry (c := c) linked index chosen name]
     rfl
-  obtain ⟨wrote, _, _, changed, stacks⟩ := input_dispatch step found empty mode stack row
+  obtain ⟨wrote, _, _, stacks⟩ := input_dispatch step found empty mode stack row
   let resumed := { f with point := resumePt i }
   let waiting := { st with steps := st.steps + 1, frames := resumed :: below }
   have installed : n.strand? s = some waiting :=
@@ -146,6 +145,6 @@ theorem LinkedSites.report_interval {c : LinkedSites} {env : Env} {inv : Invento
   rw [redirect] at got put body
   have eq := Option.some.inj (got.symm.trans (kept.trans wrote))
   subst report
-  exact ⟨changed, value, t, hs, es, u, retEq, got, put, args, body⟩
+  exact ⟨value, t, hs, es, u, retEq, got, put, args, body⟩
 
 end Kernel.Prelude

@@ -1131,32 +1131,12 @@ The Lean chapter setting interprets each unknown element layout consistently acr
 - rejected: an agent proposed evaluating only concrete Paged values and judging generic page counts separately; the architect rejected it for the owner, because that would restrict generic construction and require a second proof of the bounds.
 
 ### decision lean-links-library-definitions-for-each-execution
-Lean prepares the supplied definitions and release walks with the execution's map inputs and proves that acceptance, source meaning and instance identity are independent of those inputs.
+Lean prepares the supplied definitions and release walks with the execution's map inputs; their names, declarations and entry points are the same for every input.
 - rejected: an agent proposed one table of definitions that takes the inputs at each operation and release; the architect rejected it for the owner, because that would thread map inputs through the common execution and lifetime rules as well as the map operations.
-
-### decision lean-selects-an-arm-before-binding-its-payload
-Lean evaluates the operand of a match or propagation once and selects the branch before a separate step binds the selected payload.
-- rejected: an agent proposed describing different bindings on each edge leaving one ownership node; the architect rejected it for the owner, because every consumer of the common ownership transfer would have to handle several sets of outgoing bindings.
-
-### decision lean-guard-calls-use-the-ordinary-stack
-A guard call uses the ordinary Lean call stack under temporary exclusive access to the target states, with cleanup before a false attempt resumes waiting and a distinct effect point on success.
-- rejected: an agent proposed a separate resumable evaluator with isolated temporary storage; the architect rejected it for the owner, because calls, returns, release and exhaustion would each need a correspondence proof with ordinary execution.
-
-### decision lean-proves-every-guard-attempt-safe
-Lean proves each attempt's accesses safe, including interrupted attempts, and derives events from that history, with successful reads at effect and no shared effects from failures.
-- rejected: an agent proposed proving race freedom and determinism directly on the steps of each attempt; the architect rejected it for the owner, because every comparison of executions would have to account for attempts occurring in only one execution.
-
-### decision lean-guard-allocations-become-public-at-effect
-Each guard attempt allocates privately from its origins' public counters, advancing those counters by its allocations once at effect and leaving them unchanged on failure.
-- rejected: an agent proposed permanent internal identifiers with separate numbers presented to executable rows; the architect rejected it for the owner, because every argument, reference, object and return would need a consistent translation between the two numberings.
 
 ### decision lean-identifies-invocations-by-installation
 Lean identifies an invocation by the frame's installation and uninterrupted presence on that execution's stack, even when a later attempt reuses its number.
 - rejected: an agent proposed storing a permanent invocation identifier in the machine; the architect rejected it for the owner, because calls, cleanup, waits and parallel members would have to carry it and the proof would have to exclude its influence on behavior.
-
-### decision lean-judges-sustained-truth-at-complete-states
-Lean judges sustained truth by finite guard evaluation on the complete states reconstructed in effect order, including for a waiter that never acquired its targets.
-- rejected: an agent proposed storing a second copy of each object's last complete state with its effect point; the architect rejected it for the owner, because the machine would have to maintain those copies and still prove that states of several objects describe one instant.
 
 ### decision built-in-instances-must-match-standard-implementations
 Literal, operator, order and BEq instances on built-ins in the Lean model must unfold to independently synthesized standard ones; a Decidable value needs no check, as its type fixes it.

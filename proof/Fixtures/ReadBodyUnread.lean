@@ -21,7 +21,6 @@ def kindOf : Unread → String
   | .untyped _ => "untyped"
   | .order => "order"
   | .guardCall => "guardCall"
-  | .arrayLength => "arrayLength"
   | .runLength => "runLength"
   | .key => "key"
   | .pages => "pages"
@@ -34,7 +33,8 @@ def listed {T : Type} [DecidableEq T] (whole : String) (inp : Inputs T) : List (
   (unreadForms inp fun _ a b => some ⟨file, a, b⟩).map fun u =>
     (kindOf u.form, (u.site.map fun s => String.ofList ((whole.toList.drop s.start).take (s.stop - s.start))).getD "")
 
-/-- Programs with the forms left unread. -/
+/-- Programs with the forms left unread. The length of a fixed array is a
+stored word [TYPE-12], so the three programs with one leave nothing. -/
 def leaving : List (String × List (String × String)) := [
   ("fn f(p: &Array<u64, 3>, xs: Array<u8, 2>) -> result: u64 reads(p) { return p^[xs.len]; }",
     [("order", "return p^[xs.len];")]),

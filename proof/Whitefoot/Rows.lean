@@ -146,17 +146,6 @@ def readFn (n : Tree) : SourceFn :=
   { name, params, results, body := ((bracedBlocks kids).headD []).filter (·.prod == "stmt"),
     waits := hasLeaf kids "waits", refParams, rangeParams, resultTypes }
 
-/-- The entries of one category that a declaration's effect row writes, in
-order, each its parameter and the tokens after it [EFF-1]. -/
-def writtenEffects (decl : Tree) (category : String) : List (String × List String) :=
-  match decl.kids.find? (·.prod == "effects") with
-  | some es => (es.kids.filter fun e => e.prod == "effect" && hasLeaf e.kids category).filterMap fun e =>
-      (e.kids.find? (·.prod == "effect_path")).bind fun p =>
-        match p.tokens.map (·.text) with
-        | x :: rest => some (x, rest)
-        | [] => none
-  | none => []
-
 /-- The name a field or payload field node declares: the IDENT before its
 `:`. -/
 def fieldName (n : Tree) : Option String :=

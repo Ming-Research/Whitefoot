@@ -1890,8 +1890,6 @@ public import Whitefoot.FrameSlot
 public import Whitefoot.FrameHistory
 public import Whitefoot.FrameRetirement
 public import Whitefoot.ReturningFrame
-public import Whitefoot.GuardAllocation
-public import Whitefoot.GuardDispatch
 public import Whitefoot.SafetyMachine
 public import Whitefoot.InvariantReads
 public import Whitefoot.WriteActs

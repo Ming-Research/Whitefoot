@@ -1,4 +1,3 @@
-import Whitefoot.GuardDispatch
 import Whitefoot.Determinism
 import Whitefoot.FrameHistory
 import Whitefoot.PremiseForms
@@ -25,7 +24,8 @@ of list orders, or one that leaves an object's walk out, would get wrong, and
 section 8 shows that the first two premises on what a strand may touch
 (`StrandsKeepApart`) are needed. Section 9 shows that safety has to be asked
 of the executions the host does not terminate. Section 10 checks the
-activation number an ordinary callee actually sees. A change of the machine that
+activation number an ordinary callee actually sees and when a frame counts as
+installed anew. A change of the machine that
 breaks one of them fails the build here.
 
 Each test below is a `Bool` and says in its comment which `Prop` of the
@@ -1014,43 +1014,6 @@ private def tailBirth (record : Bool) : Option Bool := do
     (old.born? [done, n, m]).isNone
 
 #guard [false, true].all fun record => tailBirth record == some true
-
-/-- Exercise the counter boundary with two actual call and return
-steps. The script itself has no guard. Only the allocation component
-is published here, independently of stack and event publication. -/
-private def allocationBoundary (record : Bool) : Option Bool := do
-  let c := parityAfter 1
-  let env : Env := { inputs := {} }
-  let start := Machine.start c record
-  let called ← stepBy c env start []
-  let returned ← stepBy c env called []
-  let base := start.counts []
-  let final := returned.counts []
-  let used ← GuardAllocation.between? base final
-  let other := start.setCounts [0] { acts := 9, inputs := 3, hostCalls := 4 }
-  let published ← used.publish? other []
-  let stale := other.setCounts [] { base with sites := base.sites + 1 }
-  return (called.counts []).acts == 2 && final.acts == 2 &&
-    (other.counts []).acts == 1 && (published.counts []).acts == 2 &&
-    (published.counts [0]).acts == 9 && (published.counts [0]).inputs == 3 &&
-    (published.counts [0]).hostCalls == 4 && (used.publish? published []).isNone &&
-    (used.publish? stale []).isNone &&
-    (GuardAllocation.between? base { final with inputs := 1 }).isNone &&
-    (GuardAllocation.between? base { final with hostCalls := 1 }).isNone &&
-    (GuardAllocation.between? final base).isNone
-
-#guard [false, true].all fun record => allocationBoundary record == some true
-
-example {P C : Type} [Code C P] {c : C} {env : Env} {m n : Machine P}
-    {s : StrandId} {st : Strand P} {f : Frame P} {below : List (Frame P)}
-    {out : Store} {events : List RowEvent} {entry resume : P}
-    (step : stepBy c env m s = some n) (found : m.strand? s = some st)
-    (empty : st.pending = []) (mode : st.mode = .run) (stack : st.frames = f :: below)
-    (row : execRow st.reach (Code.rowAt c f.point f.act) m.store [] =
-      .ok out events (.call entry [] [] resume)) :
-    history n.trace = history m.trace ∧
-      (GuardAllocation.between? (m.counts f.origin) (n.counts f.origin)).isSome = true :=
-  (GuardAllocation.call step found empty mode stack row).checked
 
 -- Even if two cuts have equal machine contents, they must agree on
 -- the entire prior history to identify the same installation.

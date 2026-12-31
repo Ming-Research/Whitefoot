@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.Prelude.LinkedReports
-public import Whitefoot.GuardAllocation
+public import Whitefoot.ConcurrencyProof.StepWalk
 public import Whitefoot.ConcurrencyProof.ReplaySteps
 
 /-! # The actual input index at a supplied report instruction -/
@@ -27,8 +27,8 @@ private theorem written {v : Held} {holding : List ObjId}
     exact StateProof.get?_put_self put
   · cases write
 
-/-- A report advances just the issuing origin's input stream. Even an
-input equal to the preceding one cannot count as a private allocation. -/
+/-- A report advances just the issuing origin's input stream, by one,
+whatever the values of the two inputs. -/
 theorem input_dispatch (step : stepBy c env m s = some n)
     (found : m.strand? s = some st) (empty : st.pending = []) (mode : st.mode = .run)
     (stack : st.frames = f :: below)
@@ -38,7 +38,6 @@ theorem input_dispatch (step : stepBy c env m s = some n)
     n.store.get? (st.reached dest) = some (env.inputs.inputValue f.origin k.inputs) ∧
     n.counts f.origin = { k with inputs := k.inputs + 1 } ∧
     (∀ y, y ≠ f.origin → n.counts y = m.counts y) ∧
-    GuardAllocation.between? k (n.counts f.origin) = none ∧
     n.strands = Strands.setL m.strands { st with
       steps := st.steps + 1, frames := { f with point := next } :: below } := by
   obtain ⟨z, e, control, rfl⟩ := ReplaySteps.rowNextOf step found empty mode stack row
@@ -54,16 +53,11 @@ theorem input_dispatch (step : stepBy c env m s = some n)
     let used := { k with inputs := k.inputs + 1 }
     have same : k = m.counts f.origin := ReplaySteps.rowMachine_counts _ _ _ _ _
     have updated := StepWalk.counts_setCounts u f.origin used
-    refine ⟨got, ?_, ?_, ?_, stacks⟩
+    refine ⟨got, ?_, ?_, stacks⟩
     · exact updated.trans (by unfold used; rw [same])
     · intro y ne
       exact (StepWalk.counts_setCounts_other u used ne).trans
         ((StepWalk.lifecycleWrite_counts write y).trans (ReplaySteps.rowMachine_counts _ _ _ _ y))
-    · change GuardAllocation.between? (m.counts f.origin) ((u.setCounts f.origin used).counts f.origin) = none
-      rw [updated]
-      unfold used
-      rw [same]
-      simp [GuardAllocation.between?]
   · cases control
 
 end Kernel.Prelude

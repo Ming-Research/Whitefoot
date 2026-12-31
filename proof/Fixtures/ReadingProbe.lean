@@ -166,6 +166,7 @@ def probe (p : SourceProgram) : List String := Id.run do
 -- What takes `Unit` here is computed only by the checks below. Every file that
 -- imports this one would compute a plain value again as it loads.
 def observations (_ : Unit) := samples.map probe
+-- The length of a fixed array is a stored word [TYPE-12], so `&xs.len` is read.
 #guard (observations ()).all (!·.contains "callee")
 #guard observations () == [
   [], [], [], ["partial"], [], [], [], [], [], [],

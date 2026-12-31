@@ -17,7 +17,7 @@ Here each is met by small programs that make such calls, and each has a program
 or a change it refuses.
 
 `linkedReader` reads the program with the definitions its calls name.
-`Reader.code` links no definition yet (`whyUnlinked`, #2301). So `contexts` and
+`Reader.code` links no definition yet (`whyUnlinked`, #2452). So `contexts` and
 `modes` are the premise's own statements of that reader, while `rows` and
 `evaluated` read the row and the run from the linked code, at the points and
 with the operands of the reader.

@@ -590,6 +590,23 @@ example (a : ActId) (next : SourcePt) (q : Place)
   SuppliedAction.binding (a := a) (ctl := .close (Place.binding a "shared") (resultPlace a) next)
     ⟨⟨"shared", rfl⟩, rfl⟩ mem
 
+-- `supply_after_returns` excludes this row at a continuation: it asks for
+-- another input and goes on at its own point. Its control is private and
+-- its point exists, so only the claim that nothing follows refuses it.
+private def reentering (i : Nat) : ActId → Row SourcePt :=
+  fun a => .finish (.input (resultPlace a) (resumePt i))
+
+example (i : Nat) (a : ActId) : Fine (Ends (resumePt i) True a) (reentering i a) :=
+  .finish _ (.inl ⟨.input, trivial⟩)
+
+example (i : Nat) (a : ActId) : ¬ Fine (Ends (resumePt i) False a) (reentering i a) := by
+  intro fine
+  rcases fine.exec (reach := {}) (s := {}) (acc := [])
+    (show execRow {} (reentering i a) {} [] = .ok {} [] (.input (resultPlace a) (resumePt i)) from rfl) with
+    ⟨_, impossible⟩ | ⟨_, returned⟩
+  · exact impossible
+  · cases returned
+
 -- Use the real supplied address decoder, but substitute a faulty row.
 -- Its reachable wait fails the operations condition even though the
 -- row itself finishes and the target exists.
