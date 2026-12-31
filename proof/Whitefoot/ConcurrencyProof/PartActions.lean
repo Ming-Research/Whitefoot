@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.PartSteps
+module
+
+public import Whitefoot.ConcurrencyProof.PartSteps
 
 /-! # Supplying a row step to the comparison
 
@@ -6,6 +8,9 @@ A row changes at most one listed part. The other parts may share its
 root. At control transfer their lookups must survive, but the temporary
 mask may shrink when an activation returns.
 -/
+
+@[expose] public section
+
 namespace Kernel.Varied
 variable {P C I : Type} {b : I} {s t : I → Store} {W : Place → Prop}
   {r : StrandReach} {D : PartsAt} {row : Row P} {ctl : Control P} {events : List RowEvent}

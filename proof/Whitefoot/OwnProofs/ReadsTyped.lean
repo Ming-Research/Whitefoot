@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.EventReadsTyped
-import Whitefoot.OwnProofs.PartBoundaries
-import Whitefoot.OwnProofs.RowEntries
-import Whitefoot.OwnProofs.WholeRuns
+module
+
+public import Whitefoot.OwnProofs.EventReadsTyped
+public import Whitefoot.OwnProofs.PartBoundaries
+public import Whitefoot.OwnProofs.RowEntries
+public import Whitefoot.OwnProofs.WholeRuns
 
 /-!
 # Each read of a reached row gives a value of its place's kind (part L4)
@@ -18,6 +20,9 @@ does each read of a guard a strand evaluates (`readsTyped_of`).
 - `moves_from` finds the boundary before the event a cut lies in, and the
   accesses the event has made since.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReadsTyped

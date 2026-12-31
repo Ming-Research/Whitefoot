@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.RowPrefixPositions
-import Whitefoot.OwnProofs.StatesApart
-import Whitefoot.OwnProofs.RowComparison
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.OwnProofs.CallReplay
+module
+
+public import Whitefoot.OwnProofs.RowPrefixPositions
+public import Whitefoot.OwnProofs.StatesApart
+public import Whitefoot.OwnProofs.RowComparison
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.OwnProofs.CallReplay
 
 /-!
 # Part L4, block D, part 5c4c4. Windows and covering selections
@@ -14,6 +16,9 @@ the one resolved before, so it writes the length the take first read.
 For a positive separation answer, the caller's comparison covers the
 current selections, including the base of an empty range.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

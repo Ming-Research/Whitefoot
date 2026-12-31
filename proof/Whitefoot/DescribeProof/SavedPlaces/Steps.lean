@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.HeldReferences.Parameters
-import Whitefoot.DescribeProof.SavedPlaces.Continuation
-import Whitefoot.DescribeProof.SavedPlaces.Opened
-import Whitefoot.DescribeProof.SavedPlaces.Ranges
-import Whitefoot.DescribeProof.SavedPlaces.TakenPart
-import Whitefoot.DescribeProof.SavedPlaces.Written
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Parameters
+public import Whitefoot.DescribeProof.SavedPlaces.Continuation
+public import Whitefoot.DescribeProof.SavedPlaces.Opened
+public import Whitefoot.DescribeProof.SavedPlaces.Ranges
+public import Whitefoot.DescribeProof.SavedPlaces.TakenPart
+public import Whitefoot.DescribeProof.SavedPlaces.Written
 
 /-!
 # Every act of a program keeps the places named
@@ -11,6 +13,9 @@ import Whitefoot.DescribeProof.SavedPlaces.Written
 The type of a parameter's capture comes from the entry roots, which every state
 of the code extends (`HasEntry`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

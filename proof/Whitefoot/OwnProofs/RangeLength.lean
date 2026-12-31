@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.Consequences
+module
+
+public import Whitefoot.OwnProofs.Consequences
 
 /-!
 # Part L4, block G, part 4. Range and page lengths [REF-4]
@@ -7,6 +9,9 @@ The last formation resolves its base with the selections captured by
 earlier bindings in the node. A re-slice is bounded by that selection,
 and a page reads the descriptor of the place selected at that event.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

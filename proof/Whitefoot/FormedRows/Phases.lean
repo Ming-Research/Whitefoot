@@ -1,5 +1,7 @@
-import Whitefoot.FormedRows.Listed
-import Whitefoot.DescribeProof.Formed.Targets
+module
+
+public import Whitefoot.FormedRows.Listed
+public import Whitefoot.DescribeProof.Formed.Targets
 
 /-! # What the phase of an arriving point promises
 
@@ -7,6 +9,9 @@ At phase 3 the statement can be either the update of a counted loop or
 the release of results of a call. Phase 15 releases a single result.
 Both releases look up the call in the statement after any part move.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

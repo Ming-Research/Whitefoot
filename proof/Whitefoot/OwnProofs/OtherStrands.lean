@@ -1,14 +1,16 @@
-import Whitefoot.OwnProofs.OwedRetire
-import Whitefoot.OwnProofs.ReferenceNames
-import Whitefoot.OwnProofs.StateHeld
-import Whitefoot.OwnProofs.ExitHoldWait
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.RowAgrees
-import Whitefoot.OwnProofs.RowSelection
-import Whitefoot.OwnProofs.Suspended
-import Whitefoot.OwnProofs.TailArguments
-import Whitefoot.OwnProofs.WaitingCreate
-import Whitefoot.OwnProofs.WriteSource
+module
+
+public import Whitefoot.OwnProofs.OwedRetire
+public import Whitefoot.OwnProofs.ReferenceNames
+public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.ExitHoldWait
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.RowAgrees
+public import Whitefoot.OwnProofs.RowSelection
+public import Whitefoot.OwnProofs.Suspended
+public import Whitefoot.OwnProofs.TailArguments
+public import Whitefoot.OwnProofs.WaitingCreate
+public import Whitefoot.OwnProofs.WriteSource
 
 /-!
 # A step keeps what the other strands read (#1514)
@@ -32,6 +34,9 @@ statement's binding is such a reference (`WaitingValid.lean`).
 
 `OtherStrandsAgree.lean` concludes the other strands' agreement.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

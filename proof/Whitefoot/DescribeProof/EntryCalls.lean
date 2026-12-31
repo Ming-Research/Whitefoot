@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.CallEdges
-import Whitefoot.DescribeProof.PointEdges
-import Whitefoot.DescribeProof.RootTypes.Trees
+module
+
+public import Whitefoot.DescribeProof.CallEdges
+public import Whitefoot.DescribeProof.PointEdges
+public import Whitefoot.DescribeProof.RootTypes.Trees
 
 /-!
 # The edge of a row's call (part L8, #1992)
@@ -17,6 +19,9 @@ starts for a start. A stage of a result list has the edges of its own expression
 alone (`CallEdges.symEdges_stage`), so there the edge the point goes on by
 (`Formed.point_edge`) has the call. No edge makes the marked call of a self-tail transfer (`no_transfer`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.EntryCalls
 

@@ -1,6 +1,8 @@
-import Whitefoot.WriteActs
-import Whitefoot.StateCallsAgree
-import Whitefoot.DescribeProof.Returns.Positions
+module
+
+public import Whitefoot.WriteActs
+public import Whitefoot.StateCallsAgree
+public import Whitefoot.DescribeProof.Returns.Positions
 
 /-!
 # From declared regions to substituted effects (EFF-1, EFF-5)
@@ -9,6 +11,9 @@ A region has at most one selection. Its code forgets whether an index
 selects a segment, but keeps every position name. The supporting word of
 a page count has already been chosen by Boundary.regionsRead.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallPlaces
 

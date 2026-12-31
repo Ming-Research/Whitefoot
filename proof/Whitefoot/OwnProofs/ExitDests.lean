@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.ExitRowAcc
-import Whitefoot.OwnProofs.RowOwners
+module
+
+public import Whitefoot.OwnProofs.ExitRowAcc
+public import Whitefoot.OwnProofs.RowOwners
 
 /-!
 # The places a control writes after its row (#1584)
@@ -13,6 +15,9 @@ type, and `pendingFit` says it holds no reference. So no pending destination is 
 a root that holds a reference and is the binding of an atomic statement, even
 at the end of the row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

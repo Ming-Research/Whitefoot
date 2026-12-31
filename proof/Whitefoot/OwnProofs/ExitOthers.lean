@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.StackLocal
-import Whitefoot.OwnProofs.ExitSeparate
-import Whitefoot.Reachability
-import Whitefoot.OwnProofs.RowOperands
+module
+
+public import Whitefoot.OwnProofs.StackLocal
+public import Whitefoot.OwnProofs.ExitSeparate
+public import Whitefoot.Reachability
+public import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # A stack no root of which a step changes (#1586)
@@ -14,6 +16,9 @@ references stay well formed, `t`'s stack keeps the frame invariant
 `OwnProofs/OtherStrands.lean` gives those premises for every step of another
 strand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ExitOthers

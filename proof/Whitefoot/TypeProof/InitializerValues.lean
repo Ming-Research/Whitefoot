@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.Instances
+module
+
+public import Whitefoot.TypeProof.Instances
 
 /-! # Constructor occurrences in accepted const values (L3, part 4c)
 
 CONST-2 sees a parsed value with its identifiers renamed. Recover evidence
 for every constructor in the original prefix stream, including the values
 of list elements and payload fields. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.Resolution
 open Modules (Params ModId FileId DeclView DeclRef CVTok CallW)
@@ -15,10 +20,10 @@ variable {pr : Params} {l3 : L3Params} {p : Modules.Program} {m : ModId}
 
 /-! ## From the module verdict to a successful evaluation -/
 
-private def Evaluates (inv : Inventory) (v : CValue) : Prop :=
+def Evaluates (inv : Inventory) (v : CValue) : Prop :=
   ∃ env t x, evalCV inv env v t = .ok x
 
-private def Missing (name : String) (env : ConstEnv) : Prop :=
+def Missing (name : String) (env : ConstEnv) : Prop :=
   ∀ x ∈ env, x.1 ≠ name
 
 theorem preserveConstEnv {α : Type} {P : ConstEnv → Prop} {xs : List α}
@@ -115,10 +120,10 @@ theorem inventory_mem (mem : (f,d) ∈ moduleDecls p m) (kind : d.kind ≠ .func
     cases hk : d.kind <;> first | rfl | exact (kind hk).elim
   simp [ne]
 
-private def itemOf (sc : NameScope) (v : CValue) : ConstItem :=
+def itemOf (sc : NameScope) (v : CValue) : ConstItem :=
   ⟨sc.d.name, elabTy! sc none sc.d.constTy, v⟩
 
-private def readItem (pr : Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
+def readItem (pr : Params) (l3 : L3Params) (p : Modules.Program) (m : ModId)
     (x : FileId × DeclView) : Option ConstItem :=
   let sc := NameScope.of pr l3 p m x.1 x.2
   (cvalueOf sc x.2.cvalue (x.2.cvalue.length + 1)).map fun (v, _) =>
@@ -207,7 +212,7 @@ private theorem evaluated {v : CValue} (checks : ModuleReports pr l3 p m)
 
 variable {env : ConstEnv} {vs : List CValue} {xs : List Owned} {rename : String → String}
 
-private def Children (inv : Inventory) (vs : List CValue) (rename : String → String) : Prop :=
+def Children (inv : Inventory) (vs : List CValue) (rename : String → String) : Prop :=
   ∀ v ∈ vs, Evaluates inv (v.renameIdents rename)
 
 private theorem list_children {t : Ty}
@@ -367,10 +372,10 @@ private theorem construction_values {q : Modules.Path} {args : List Modules.TyW}
       · contradiction
     · contradiction
 
-private def Occurs (c : CallW) (ts : List CVTok) : Prop :=
+def Occurs (c : CallW) (ts : List CVTok) : Prop :=
   ∃ fields, CVTok.construct c.callee c.bare c.member fields ∈ ts
 
-private def Reads (sc : NameScope) (inv : Inventory) (c : CallW) (fuel : Nat) : Prop :=
+def Reads (sc : NameScope) (inv : Inventory) (c : CallW) (fuel : Nat) : Prop :=
   ∀ (n : Nat) (ts : List CVTok), values (n+1) ts = true → ts.length ≤ fuel →
     ∃ v rest, cvalueOf sc ts fuel = some (v,rest) ∧ values n rest = true ∧ rest.length < ts.length ∧
       ∀ rename, Evaluates inv (v.renameIdents rename) → Occurs c ts →

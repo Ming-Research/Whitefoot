@@ -1,10 +1,12 @@
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.LiveTargets
-import Whitefoot.OwnProofs.Resolution
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OpProof.WindowFacts
+module
+
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.LiveTargets
+public import Whitefoot.OwnProofs.Resolution
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OpProof.WindowFacts
 
 /-!
 # Release work after a row [OWN-17, STOR-3]
@@ -14,6 +16,9 @@ under it can introduce work, even though a claim may in fact do nothing.
 Taking a part can only remove work. Taking the whole clears the binding,
 including work introduced earlier in this row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.RowOwners
 
@@ -202,9 +207,9 @@ private theorem vacant_part {v w : Owned} {i : Nat} {rest q : Path}
       · have ho := hq.resolve_left (fun e => hk (List.cons.inj e).1)
         simpa only [Owned.at?, WinFacts.get?_set?_ne ps i (some y) qs k h hk] using ho
 
-private def work (s : Store) (r : Root) := (s.root? r).any Held.releaseWork
+def work (s : Store) (r : Root) := (s.root? r).any Held.releaseWork
 
-private def track (r : Root) (b : Bool) (a : Access) : Bool :=
+def track (r : Root) (b : Bool) (a : Access) : Bool :=
   match a.kind with
   | .read => b
   | .write => a.place.root == r || b
@@ -328,7 +333,7 @@ theorem vacant_put {s t : Store} {p q : Place} (hp : s.put p none = some t)
         simpa [Store.get?, hv] using hq
       simp [Store.get?, Store.root?_setRoot_self, vacant_part hw ho]
 
-private def vacant (q : Place) (b : Bool) (a : Access) : Bool :=
+def vacant (q : Place) (b : Bool) (a : Access) : Bool :=
   match a.kind with
   | .write => false
   | .read => b
@@ -1078,7 +1083,7 @@ end
 /-! ## The events of a node -/
 
 /-- A binding whose whole value a node's releases release. -/
-private def Owed (rels : List (Loc Ty × Ty)) (x : String) : Prop := ∃ t, (bindingLoc x, t) ∈ rels
+def Owed (rels : List (Loc Ty × Ty)) (x : String) : Prop := ∃ t, (bindingLoc x, t) ∈ rels
 
 section
 variable [DecidableEq Ty]
@@ -1720,7 +1725,7 @@ omit [DecidableEq Ty] in
 /-- The bindings an event leaves to something other than the state after it: one
 it writes a reference to, and the one whose handle its control consumes
 [EXEC-2]. -/
-private def handsOff (e : Ev Ty) : List String := refWrites e ++ e.closes
+def handsOff (e : Ev Ty) : List String := refWrites e ++ e.closes
 
 /-- One event: a binding that may hold release work after its accesses is
 live after it, released by its node, or bound, passed or closed by it; or it was
@@ -1939,7 +1944,7 @@ private theorem tt_prefix (c : Ctx Ty) (post : List (Ev Ty)) : ∀ (pre : List (
     exact ⟨h.1, ih _ h.2⟩
 
 /-- The facts of a node and its step that the walk over its events reads. -/
-private structure Facts (c : Ctx Ty) (prog : OwnProgram Ty) (fn : Nat) (val : Valuation) (s : Store)
+structure Facts (c : Ctx Ty) (prog : OwnProgram Ty) (fn : Nat) (val : Valuation) (s : Store)
     (act : ActId) (dests : List Place) (evs : List (Ev Ty)) (a : AState Ty) (as : List Access) : Prop where
   pass : passedRefsOutside s act = true
   body : prog[fn]? = some c.body

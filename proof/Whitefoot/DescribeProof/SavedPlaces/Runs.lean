@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.SavedPlaces.Acts
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Acts
 
 /-!
 # Stored places along a traced run [STATE-3, STATE-5]
@@ -7,6 +9,9 @@ A join needs the places of just the branch taken. Its valuation
 records the choice after the branch's acts. At a loop the entering
 state and the state providing the current input may be different.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

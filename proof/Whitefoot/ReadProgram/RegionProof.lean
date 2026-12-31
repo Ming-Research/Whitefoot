@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.StateInputs
-import Whitefoot.CallPlaces
+module
+
+public import Whitefoot.ReadProgram.StateInputs
+public import Whitefoot.CallPlaces
 
 /-! # Complete paths of the declared row (EFF-1) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
@@ -73,10 +78,10 @@ private theorem paired {inv : Inventory} {e : RowEntry} (h : e.formedAt inv) :
     subst_vars
     simp [eq, count, RowRegion.readWord, cat, same]
 
-private def byCat (xs : List RowEntry) (cat : Cat) :=
+def byCat (xs : List RowEntry) (cat : Cat) :=
   (xs.filter (·.entry.cat == cat)).map fun e => (e.entry.root, e.region)
 
-private def paths (xs : List RowEntry) (cat : Cat) :=
+def paths (xs : List RowEntry) (cat : Cat) :=
   ((xs.map (·.entry)).filter (·.cat == cat)).map fun e => (e.root, e.steps)
 
 private theorem writes {inv : Inventory} (xs : List RowEntry) (ok : ∀ e ∈ xs, e.formedAt inv) :

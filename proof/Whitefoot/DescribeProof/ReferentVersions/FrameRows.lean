@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.OwnWriteApart
-import Whitefoot.DescribeProof.ReferentVersions.SourceRows
+module
+
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.OwnWriteApart
+public import Whitefoot.DescribeProof.ReferentVersions.SourceRows
 
 /-!
 # The ownership row of a running frame (#2199)
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.ReferentVersions.SourceRows
 The source node gives the entries for the state's written regions. The
 machine gives their separation and the saved arguments they are read from.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

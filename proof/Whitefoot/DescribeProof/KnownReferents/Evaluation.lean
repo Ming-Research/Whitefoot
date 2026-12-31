@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Inputs
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Inputs
 
 /-!
 # Evaluation keeps fixed references (part L8, #2193)
@@ -8,6 +10,9 @@ the acts, keep track of the roots a place and a run can name. Thus even a
 range that a subscript forms on the way through a place cannot give a
 reference to a fixed binding. No case needs the acts to be formed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

@@ -1,5 +1,7 @@
-import Whitefoot.ReadProgram.Instances
-import Whitefoot.TypeProof.Instances
+module
+
+public import Whitefoot.ReadProgram.Instances
+public import Whitefoot.TypeProof.Instances
 
 /-!
 # What the instances of a program cover (FN-6, MOD-8)
@@ -9,6 +11,9 @@ of the bound unit with a body has an instance in it or is a generic one that
 none is of, and the callee of each call in an instance's body is an instance
 of the list.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

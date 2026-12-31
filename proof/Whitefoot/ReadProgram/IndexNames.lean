@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.Parallel
+module
+
+public import Whitefoot.ReadProgram.Parallel
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 variable {σ : StateSetting}

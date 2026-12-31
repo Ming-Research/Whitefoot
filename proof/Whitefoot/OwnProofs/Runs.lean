@@ -1,5 +1,7 @@
-import Whitefoot.StatementHeaders
-import Whitefoot.Determinism
+module
+
+public import Whitefoot.StatementHeaders
+public import Whitefoot.Determinism
 
 /-!
 # The runs the invariants of part L4 are proved over
@@ -20,6 +22,9 @@ run alone; `RunStops.lean` has those that speak of attempts and stops.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L4's relation and part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

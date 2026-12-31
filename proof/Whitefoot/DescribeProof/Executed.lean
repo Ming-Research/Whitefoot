@@ -1,11 +1,13 @@
-import Whitefoot.ConcurrencyProof.PlainPoints
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeStatements
-import Whitefoot.OwnProofs.CountedRuns
-import Whitefoot.SafetyProof.Calls
-import Whitefoot.SafetyProof.States
-import Whitefoot.SafetyProof.Contexts
-import Whitefoot.SafetyProof.Rows
+module
+
+public import Whitefoot.ConcurrencyProof.PlainPoints
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeStatements
+public import Whitefoot.OwnProofs.CountedRuns
+public import Whitefoot.SafetyProof.Calls
+public import Whitefoot.SafetyProof.States
+public import Whitefoot.SafetyProof.Contexts
+public import Whitefoot.SafetyProof.Rows
 
 /-!
 # What an executed prefix gives the description of its newest machine
@@ -32,6 +34,9 @@ members run in order as well (`MemberConclusions.lean`); #2253 describes them he
 The old premises give the new ones at every reachable machine
 (`DescribePremises.runsAt`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.RunStops
-import Whitefoot.OwnProofs.ExitHolding
-import Whitefoot.OwnProofs.ExitSeparate
-import Whitefoot.OwnProofs.OpenStateRootTyped
-import Whitefoot.OwnProofs.RowShape
-import Whitefoot.OwnProofs.StateRuns
-import Whitefoot.OwnProofs.StepSharesWaits
-import Whitefoot.OwnProofs.Suspended
+module
+
+public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.OwnProofs.ExitHolding
+public import Whitefoot.OwnProofs.ExitSeparate
+public import Whitefoot.OwnProofs.OpenStateRootTyped
+public import Whitefoot.OwnProofs.RowShape
+public import Whitefoot.OwnProofs.StateRuns
+public import Whitefoot.OwnProofs.StepSharesWaits
+public import Whitefoot.OwnProofs.Suspended
 
 /-!
 # The state of an open statement on entry to a row
@@ -35,6 +37,9 @@ On entry to a row of the frame the statement is open in no frame is above it,
 so no place is left out: `openStateShapedOnEntry`. With it the first boundary
 of every row is shaped (`rowShapeStart`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace OpenStates

@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberMachines
+module
+
+public import Whitefoot.OwnProofs.MemberMachines
 
 /-!
 # Scheduled effects at a boundary
@@ -7,6 +9,9 @@ Orders name the origin of the top frame. Reading a member with the
 starter's activation keeps the member's origin, so the same strand has
 the turn for each effect, including a host production.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

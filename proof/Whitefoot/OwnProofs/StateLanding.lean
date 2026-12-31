@@ -1,9 +1,11 @@
-import Whitefoot.OwnProofs.StateOrigins
-import Whitefoot.OwnProofs.ExitLanding
-import Whitefoot.OwnProofs.HoldingChanges
-import Whitefoot.OwnProofs.RowLastBinding
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.StackOrder
+module
+
+public import Whitefoot.OwnProofs.StateOrigins
+public import Whitefoot.OwnProofs.ExitLanding
+public import Whitefoot.OwnProofs.HoldingChanges
+public import Whitefoot.OwnProofs.RowLastBinding
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.StackOrder
 
 /-!
 # Part L4, block E: one row keeps where a frame's state selections come from
@@ -32,6 +34,9 @@ a row that does not transfer. The statement open at a node is read from the
 forward pass's label: an edge carries it when the node neither begins nor ends
 a statement, and a begin and an end stand alone in their nodes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateLanding

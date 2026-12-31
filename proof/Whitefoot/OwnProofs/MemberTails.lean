@@ -1,6 +1,8 @@
-import Whitefoot.ViewsAgree
-import Whitefoot.OwnProofs.MemberControls
-import Whitefoot.ConcurrencyProof.StrandOrigins
+module
+
+public import Whitefoot.ViewsAgree
+public import Whitefoot.OwnProofs.MemberControls
+public import Whitefoot.ConcurrencyProof.StrandOrigins
 
 /-!
 # Origins at self-tail calls
@@ -10,6 +12,9 @@ activation. A self-tail call must keep the origin of the activation it
 replaces. The control check excludes such a call in a member, and an empty
 return has no row in the projection.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

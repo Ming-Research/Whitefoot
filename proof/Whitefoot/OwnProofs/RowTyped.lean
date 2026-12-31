@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.EventHandles
+module
+
+public import Whitefoot.OwnProofs.EventHandles
 
 /-!
 # A row keeps the types of the handles it moves
@@ -13,6 +15,9 @@ type of its handle and of each binding that names it (`begin_typed`), so the
 statement bindings of a frame that name one object are declared alike
 (`names_alike`). Both ask only that the run reaches the machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleTypes
@@ -195,7 +200,7 @@ theorem carried_kept {d : RowInput C P Ty} {pre post : List (Ev Ty)} {e : Ev Ty}
 /-! ## A begin -/
 
 /-- The accesses of a begin before those that write its bindings. -/
-private abbrev beginReads (d : RowRun C P Ty) (x : String) (h : RPlace Ty) (g : AtomicHead Ty) : List (SAccess Ty) :=
+abbrev beginReads (d : RowRun C P Ty) (x : String) (h : RPlace Ty) (g : AtomicHead Ty) : List (SAccess Ty) :=
   (g.named x h).flatMap fun y => resolveAccesses d.widths d.context (d.captures []).input y.2 ++
     [⟨.read, resolve (d.captures []).input y.2, false, some y.2, none⟩]
 

@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.JoinStart
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.JoinCopies
+module
+
+public import Whitefoot.ConcurrencyProof.JoinStart
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.JoinCopies
 
 /-! # Replay in entry order and the accumulated values (#1163)
 
@@ -22,6 +24,9 @@ at each (`Family.Leaves`), and a binding that holds a value belongs to an
 activation that exists (`FrameStep.Inv`). The returns from the two starts
 have the same activations.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

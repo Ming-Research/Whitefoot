@@ -1,5 +1,7 @@
-import Whitefoot.StateStatements
-import Whitefoot.StateProof.Extend.Reads
+module
+
+public import Whitefoot.StateStatements
+public import Whitefoot.StateProof.Extend.Reads
 
 /-!
 # The reads of names in scope: `ValuesForExtends` and `LocalInvariantExtends`
@@ -17,6 +19,9 @@ loop's next header take them too. Only the first maps a name, and to a value
 of the state (`valuesFor_name_isVal`). `valuesFor_empty` says what names read
 with no request add, as a counted loop's header reads its endpoints.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

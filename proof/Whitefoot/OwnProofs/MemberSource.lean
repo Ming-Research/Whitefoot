@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.MemberReading
-import Whitefoot.OwnProofs.MemberRun
+module
+
+public import Whitefoot.OwnProofs.MemberReading
+public import Whitefoot.OwnProofs.MemberRun
 
 /-!
 # The execution a run of the induction reads
@@ -10,6 +12,9 @@ executes there is the frame of the execution that runs its row, read in the
 activation that reached the group (`Faces`). The premises of chapter 7 pass
 to the run, and its conclusions back, through these facts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

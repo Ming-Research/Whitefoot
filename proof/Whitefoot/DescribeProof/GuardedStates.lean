@@ -1,15 +1,17 @@
-import Whitefoot.ConcurrencyProof.GuardPoints
-import Whitefoot.SourceRowsProof
-import Whitefoot.DescribeProof.EndedStates
-import Whitefoot.DescribeProof.Forms.Waiting
-import Whitefoot.DescribeProof.ListedActs
-import Whitefoot.DescribeProof.ObjectSites
-import Whitefoot.DescribeProof.Others.Begun
-import Whitefoot.DescribeProof.UnheldStates
-import Whitefoot.OwnProofs.AtomicBegins
-import Whitefoot.OwnProofs.WordsThere
-import Whitefoot.DescribeProof.ObjectPrefix
-import Whitefoot.DescribeProof.ObjectsMade
+module
+
+public import Whitefoot.ConcurrencyProof.GuardPoints
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.DescribeProof.EndedStates
+public import Whitefoot.DescribeProof.Forms.Waiting
+public import Whitefoot.DescribeProof.ListedActs
+public import Whitefoot.DescribeProof.ObjectSites
+public import Whitefoot.DescribeProof.Others.Begun
+public import Whitefoot.DescribeProof.UnheldStates
+public import Whitefoot.OwnProofs.AtomicBegins
+public import Whitefoot.OwnProofs.WordsThere
+public import Whitefoot.DescribeProof.ObjectPrefix
+public import Whitefoot.DescribeProof.ObjectsMade
 
 /-!
 # The state a waiting atomic statement will read is of its type (#2011)
@@ -28,6 +30,9 @@ was described, and one of these holds there:
 So the state is a value of the statement's type and meets what that type carries
 (`guardedStatesTyped`) [SHARE-2, SHARE-3, INV-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,7 +1,9 @@
-import Whitefoot.StateProof.Bounds.Places
-import Whitefoot.StateProof.Header.Iterations
-import Whitefoot.StateProof.Header.Overlaid
-import Whitefoot.StateProof.Header.Written
+module
+
+public import Whitefoot.StateProof.Bounds.Places
+public import Whitefoot.StateProof.Header.Iterations
+public import Whitefoot.StateProof.Header.Overlaid
+public import Whitefoot.StateProof.Header.Written
 
 /-!
 # What the version check gives at a loop's back edge (STATE-5)
@@ -11,6 +13,9 @@ gives the type of that version and a description of what may differ from
 it. `listed_induction` reads those descriptions in the input's valuation.
 The root need not be a parameter, or have any written place.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

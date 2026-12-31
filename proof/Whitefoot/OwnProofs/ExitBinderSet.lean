@@ -1,12 +1,14 @@
-import Whitefoot.OwnProofs.ExitRowKept
-import Whitefoot.OwnProofs.ExitGuards
-import Whitefoot.OwnProofs.Consequences
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.Common
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.ExitActs
-import Whitefoot.OwnProofs.ExitLabels
-import Whitefoot.OwnProofs.RowNext
+module
+
+public import Whitefoot.OwnProofs.ExitRowKept
+public import Whitefoot.OwnProofs.ExitGuards
+public import Whitefoot.OwnProofs.Consequences
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.Common
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.ExitActs
+public import Whitefoot.OwnProofs.ExitLabels
+public import Whitefoot.OwnProofs.RowNext
 
 /-!
 # The roots of atomic statements' bindings (#1584)
@@ -20,6 +22,9 @@ only event that writes it whole is the begin of its statement.
 * The label of a node that names an open statement names a binder of the body
   (`label_binder`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

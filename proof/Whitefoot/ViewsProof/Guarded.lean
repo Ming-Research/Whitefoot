@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.GuardReads
-import Whitefoot.OwnProofs.WholeRuns
-import Whitefoot.ViewsProof.Written
+module
+
+public import Whitefoot.OwnProofs.GuardReads
+public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.ViewsProof.Written
 
 /-!
 # A guard's reads lie under what its body exhibits
@@ -10,6 +12,9 @@ statement, so no statement about a row's accesses speaks of its reads. Each is
 one of the statement's guard (`HeadersMatchTheirStatements`), which the two
 views' agreement judges with the accesses of the node (`accessesAt`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

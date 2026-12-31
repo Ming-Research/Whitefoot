@@ -1,11 +1,13 @@
-import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.ExitQueue
-import Whitefoot.OwnProofs.ExitStacks
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.StackNext
-import Whitefoot.OwnProofs.Store
+module
+
+public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.ExitQueue
+public import Whitefoot.OwnProofs.ExitStacks
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.StackNext
+public import Whitefoot.OwnProofs.Store
 
 /-!
 # Part L4, block E: a scope exit keeps the frame invariant
@@ -27,6 +29,9 @@ The theorem here takes no premise on the run beyond the three statements it
 names, and is of every program: the machine after the step is read through
 the strand's identity, not through a run of one strand.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ScopeExit

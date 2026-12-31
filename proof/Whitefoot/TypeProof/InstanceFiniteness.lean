@@ -1,15 +1,20 @@
-import Whitefoot.TypeProof.WrittenCycles
-import Whitefoot.TypeProof.WrittenUses
-import Whitefoot.TypeProof.Generated
-import Whitefoot.TypeProof.Graph
-import Whitefoot.TypeProof.Calls
-import Whitefoot.TypeProof.PartTypes
+module
+
+public import Whitefoot.TypeProof.WrittenCycles
+public import Whitefoot.TypeProof.WrittenUses
+public import Whitefoot.TypeProof.Generated
+public import Whitefoot.TypeProof.Graph
+public import Whitefoot.TypeProof.Calls
+public import Whitefoot.TypeProof.PartTypes
 
 /-! # Instance finiteness (FN-6)
 
 Generated terms cover reachable functions and the types they request.
 For owned parts the field-only bound suffices.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3
@@ -40,7 +45,7 @@ private theorem generated_requested {i : Instance} {d : NominalDemand}
 
 /-- Project a cover of terms to one of functions. Non-functions may
 repeat the entry since the cover is restricted and deduplicated below. -/
-private def functionInstance (r : Modules.DeclRef) : Argument → Instance
+def functionInstance (r : Modules.DeclRef) : Argument → Instance
   | .function fn args => ⟨fn, args⟩
   | _ => root r
 

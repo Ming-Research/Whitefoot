@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.HandleCounts
-import Whitefoot.OwnProofs.OwedDelivery
-import Whitefoot.OwnProofs.SuppliedCreation
-import Whitefoot.OwnProofs.SuppliedWaiting
-import Whitefoot.OwnProofs.CountSteps
-import Whitefoot.OwnProofs.StepSharesWaits
+module
+
+public import Whitefoot.ConcurrencyProof.HandleCounts
+public import Whitefoot.OwnProofs.OwedDelivery
+public import Whitefoot.OwnProofs.SuppliedCreation
+public import Whitefoot.OwnProofs.SuppliedWaiting
+public import Whitefoot.OwnProofs.CountSteps
+public import Whitefoot.OwnProofs.StepSharesWaits
 
 /-!
 # Private results, release work and handoff
@@ -11,6 +13,9 @@ import Whitefoot.OwnProofs.StepSharesWaits
 All the transitions here are machine transitions. No source node or
 source row realization is needed for the private binding.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SuppliedWaiting
 open Prelude HandleCount HandleTypes

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Points
-import Whitefoot.DescribeProof.Formed.Inputs
+module
+
+public import Whitefoot.DescribeProof.Forms.Points
+public import Whitefoot.DescribeProof.Formed.Inputs
 
 /-!
 # Where the way from a point between two machine points ends (part L8, #2028)
@@ -13,6 +15,9 @@ edges that pass one header arrive at one point (`header_target`). So a way that
 is at such a point ends where `Toward` says (`way_ends`), and an invariant's
 site on it is one of an edge that arrives there.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

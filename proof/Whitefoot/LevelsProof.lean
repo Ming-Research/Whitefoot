@@ -1,7 +1,9 @@
-import Whitefoot.Concurrency
-import Whitefoot.Levels
-import Whitefoot.ForgetProof
-import Whitefoot.WalkSafe
+module
+
+public import Whitefoot.Concurrency
+public import Whitefoot.Levels
+public import Whitefoot.ForgetProof
+public import Whitefoot.WalkSafe
 
 /-!
 # What a true check of the levels proves
@@ -20,6 +22,9 @@ projection (`stepBy_forget_events`). The next level keeps, for each machine a
 step leads to, an entry whose machine `same` finds alike, which `fix` makes
 equal. The proof reads nothing of the numbers the entries carry.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

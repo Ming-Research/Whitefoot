@@ -1,5 +1,8 @@
-import Whitefoot.TypeProof.Domains
-import Whitefoot.LayoutSearch
+module
+
+import all Whitefoot.LayoutSearch
+public import Whitefoot.TypeProof.Domains
+public import Whitefoot.LayoutSearch
 
 /-! # Recorded paths are dependency paths (TYPE-2 condition 4)
 
@@ -7,6 +10,9 @@ import Whitefoot.LayoutSearch
 destination. Every stored path is a dependency path from the start,
 since `frontier` extends a path only along an arc. Field retention
 (#1562) and the obstruction law of the search (#1563) both read it. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.LayoutSearch
 

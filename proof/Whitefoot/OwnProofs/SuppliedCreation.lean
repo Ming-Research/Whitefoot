@@ -1,9 +1,11 @@
-import Whitefoot.CreationFlow
-import Whitefoot.OwnProofs.MemberRows
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.TypedHandles
-import Whitefoot.OwnProofs.WalkOrder
-import Whitefoot.Prelude.Linked
+module
+
+public import Whitefoot.CreationFlow
+public import Whitefoot.OwnProofs.MemberRows
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.TypedHandles
+public import Whitefoot.OwnProofs.WalkOrder
+public import Whitefoot.Prelude.Linked
 
 /-!
 # Creation by linked decision cell, shared and frozen definitions
@@ -11,6 +13,9 @@ import Whitefoot.Prelude.Linked
 The release walk belongs to the row even if no transition is scheduled.
 Only a taken step contributes an object to the execution's history.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -94,7 +99,7 @@ theorem linked {inv : Inventory} {inputs : Inputs} {start : P} {apps : List Appl
     exact supply
   · cases supply
 
-private theorem Entry.rows {i : Nat} (link : Entry c tc (.enter i)) :
+theorem Entry.rows {i : Nat} (link : Entry c tc (.enter i)) :
     (∀ a, Code.rowAt c (.enter i) a = .finish (.create .word (releaseWalk tc content)
       initial (resultPlace a) (.resume i))) ∧
     ∀ a, Code.rowAt c (.resume i) a = takeResult a := by

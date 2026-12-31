@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
-import Whitefoot.OwnProofs.WrittenFits
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+public import Whitefoot.OwnProofs.WrittenFits
 
 /-!
 # The arguments a call writes through, at its end
@@ -9,6 +11,9 @@ row in chapter 7 names the parameter (`writesParam`), so what the call passed
 for it holds values of its type at the callee's end (`written_fits`), and the
 values above it keep their shape (`written_above`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

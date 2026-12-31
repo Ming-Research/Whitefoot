@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.OwnWriteTyped
-import Whitefoot.DescribeProof.CreatedStates
-import Whitefoot.DescribeProof.EdgeLeaves
-import Whitefoot.DescribeProof.SuppliedEntry
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.OwnWriteTyped
+public import Whitefoot.DescribeProof.CreatedStates
+public import Whitefoot.DescribeProof.EdgeLeaves
+public import Whitefoot.DescribeProof.SuppliedEntry
 
 /-!
 # The unheld states in the description of a run (#2011)
@@ -14,6 +16,9 @@ statement that waited fixes which type was checked. A created object's type
 agrees by the recorded creation, and a brought object's by the agreement at
 waits [SHARE-1, SHARE-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof.ObjectStates

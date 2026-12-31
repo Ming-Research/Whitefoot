@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.EntryRecords
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.Returns.Statements
-import Whitefoot.DescribeProof.Returns.Signature
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
-import Whitefoot.OwnProofs.ConstantsKept
-import Whitefoot.DescribeProof.InPlaceReturns
+module
+
+public import Whitefoot.DescribeProof.EntryRecords
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.Returns.Statements
+public import Whitefoot.DescribeProof.Returns.Signature
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+public import Whitefoot.OwnProofs.ConstantsKept
+public import Whitefoot.DescribeProof.InPlaceReturns
 
 /-!
 # The source of a reference read by a return clause
@@ -13,6 +15,9 @@ Use the caller's transfer at the argument evaluation, including for a
 temporary reference. Only a read of the final store needs the path to
 survive the body. Availability supplies a value at each of its targets.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

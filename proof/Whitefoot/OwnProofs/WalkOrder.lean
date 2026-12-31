@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.Consequences
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.Determinism
+module
+
+public import Whitefoot.OwnProofs.Consequences
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.Determinism
 
 /-!
 # Part L4, block G, part 7. Derived release walks [STOR-3]
@@ -16,6 +18,9 @@ atomic statement's step add no record, and a realized row step ends with a
 control `controlMatches` admits (`stepRealizes_controls`), of which only the
 creation adds one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace WalkOrder

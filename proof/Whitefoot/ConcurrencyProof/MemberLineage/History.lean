@@ -1,6 +1,11 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
 
 /-! # Project the history of a member from its actual birth step -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

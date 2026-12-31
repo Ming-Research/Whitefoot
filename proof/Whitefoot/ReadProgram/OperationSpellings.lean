@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.StateInputs
-import Whitefoot.ReadRecords.InstanceNamesProof
+module
+
+public import Whitefoot.ReadProgram.StateInputs
+public import Whitefoot.ReadRecords.InstanceNamesProof
 
 /-! # A scalar row is never the name of a declared function -/
+
+@[expose] public section
+
 namespace Kernel.ReadProgram.Laws
 
 private theorem spelling {hosts path src r} (h : calleeAt hosts src path = .operation r) :

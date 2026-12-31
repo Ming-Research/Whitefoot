@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.LedLengths
-import Whitefoot.DescribeProof.Forms.NamesKept
-import Whitefoot.DescribeProof.Transfers
+module
+
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.LedLengths
+public import Whitefoot.DescribeProof.Forms.NamesKept
+public import Whitefoot.DescribeProof.Transfers
 
 /-!
 # Recovering the valuation at a subscript (part L8, #2191)
@@ -10,6 +12,9 @@ Use the witnesses of the acts that led to the given valuation. Choosing
 an arbitrary covered valuation at the earlier state would lose the link
 to the offset that the later walk uses.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

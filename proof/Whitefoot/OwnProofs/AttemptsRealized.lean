@@ -1,13 +1,15 @@
-import Whitefoot.Attempts
-import Whitefoot.StateProof.Basics
-import Whitefoot.CarriedProofs
-import Whitefoot.OwnProofs.RowBegins
-import Whitefoot.OwnProofs.RowWrites
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.RowOperands
+module
+
+public import Whitefoot.Attempts
+public import Whitefoot.StateProof.Basics
+public import Whitefoot.CarriedProofs
+public import Whitefoot.OwnProofs.RowBegins
+public import Whitefoot.OwnProofs.RowWrites
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OwnProofs.RowOperands
 
 /-!
 # A completed row attempts its node's accesses (part L4)
@@ -25,6 +27,9 @@ from them (`reference_stored`): a binding the node forms has its record at its
 own access (`RowRun.source_records`), and an atomic statement's binding the
 record of its row's only write.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace AttemptsRealized

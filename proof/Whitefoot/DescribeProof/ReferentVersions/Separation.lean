@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.Values
-import Whitefoot.DescribeProof.FormalsApart
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.Values
+public import Whitefoot.DescribeProof.FormalsApart
 
 /-!
 # The other parameters at an edit (#2199)
@@ -8,6 +10,9 @@ For a local or an opened state, separation is by placement. For a
 parameter use its actual attributed region and the other parameter's
 cut entry. The two captures themselves need not be disjoint.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 

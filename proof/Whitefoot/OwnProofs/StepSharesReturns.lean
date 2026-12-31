@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.SavedKeys
-import Whitefoot.OwnProofs.StepSharesBinds
-import Whitefoot.OwnProofs.Suspended
-import Whitefoot.OwnProofs.OpenBelow
+module
+
+public import Whitefoot.OwnProofs.SavedKeys
+public import Whitefoot.OwnProofs.StepSharesBinds
+public import Whitefoot.OwnProofs.Suspended
+public import Whitefoot.OwnProofs.OpenBelow
 
 /-!
 # The shared targets across a return
@@ -22,6 +24,9 @@ written where the ones before it changed nothing (`low_puts`).
 The last return of a strand leaves it no frame. It drops the activation or
 writes the discarded result in it, which no other strand reads.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StepShares

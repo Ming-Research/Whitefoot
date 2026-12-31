@@ -1,4 +1,6 @@
-import Whitefoot.Heap
+module
+
+public import Whitefoot.Heap
 
 /-!
 # The machine's state, objects and their lifecycle (EXEC-2, EXEC-6)
@@ -9,6 +11,9 @@ by shares, loses them by consumption, close or release, and ends its life in
 a step of its own after its last handle ends. A release consumes a place and
 ends each handle the value is or holds.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

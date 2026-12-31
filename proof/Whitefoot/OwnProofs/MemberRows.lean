@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.MemberFrames
+module
+
+public import Whitefoot.OwnProofs.MemberFrames
 
 /-!
 # Reading a member as a row of the activation that launched it
@@ -8,6 +10,9 @@ member runs in the starter's frame, using its own machine activation to
 look up its row. The row executes the same operations and keeps the same
 record even at a cut inside an event. Only the final control changes.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

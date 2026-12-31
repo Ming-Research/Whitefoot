@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.HandlePremises
-import Whitefoot.OwnProofs.ReleaseWalks
-import Whitefoot.ReadyArrivalsProof
+module
+
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.HandlePremises
+public import Whitefoot.OwnProofs.ReleaseWalks
+public import Whitefoot.ReadyArrivalsProof
 
 /-!
 # Part L4's facts as premises on handles
@@ -9,6 +11,9 @@ import Whitefoot.ReadyArrivalsProof
 `RowsKeepHandles` gives what `HandlesNotMade` asks of each completed row, and the derived release's walk is of the kind
 `CreationsListHandles` asks.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleBridges

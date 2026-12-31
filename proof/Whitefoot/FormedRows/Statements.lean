@@ -1,6 +1,11 @@
-import Whitefoot.FormedRows.Actions
+module
+
+public import Whitefoot.FormedRows.Actions
 
 /-! # The expressions a statement selects before and after a part move -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

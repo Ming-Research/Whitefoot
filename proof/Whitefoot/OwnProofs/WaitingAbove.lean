@@ -1,5 +1,7 @@
-import Whitefoot.StopStatements
-import Whitefoot.OwnProofs.OpenBelow
+module
+
+public import Whitefoot.StopStatements
+public import Whitefoot.OwnProofs.OpenBelow
 
 /-!
 # A statement begins where its strand holds nothing and names no state
@@ -22,6 +24,9 @@ the states its strand names (`outsideState_of_unheld`).
 Both hold whatever is known of the machines passed, so the proof of the
 facts of `MachineFacts` reads them at each machine it reaches.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

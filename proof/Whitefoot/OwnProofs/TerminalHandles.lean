@@ -1,8 +1,10 @@
-import Whitefoot.OwnProofs.HandleCount
-import Whitefoot.OwnProofs.Owed
-import Whitefoot.OwnProofs.ExitStoreSame
-import Whitefoot.OwnProofs.CountHost
-import Whitefoot.OwnProofs.WordsKept
+module
+
+public import Whitefoot.OwnProofs.HandleCount
+public import Whitefoot.OwnProofs.Owed
+public import Whitefoot.OwnProofs.ExitStoreSame
+public import Whitefoot.OwnProofs.CountHost
+public import Whitefoot.OwnProofs.WordsKept
 
 /-!
 # The states of a sequential program hold older objects (#1039)
@@ -14,6 +16,9 @@ states of the objects that exist before the entry starts do. No object then
 leads back to itself through the states, which `HandlesAtEnd.lean` uses to say
 which handles are left when the entry returns.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -33,7 +38,7 @@ variable {P : Type}
 An update can keep old handles or install handles from the new value.
 This includes filling a vacant part and consuming a proper subplace. -/
 
-private def Below (n : Nat) (xs : List ObjId) : Prop := ∀ o ∈ xs, o.2 < n
+def Below (n : Nat) (xs : List ObjId) : Prop := ∀ o ∈ xs, o.2 < n
 
 private theorem below_append {n : Nat} {xs ys : List ObjId} :
     Below n (xs ++ ys) ↔ Below n xs ∧ Below n ys := by
@@ -256,13 +261,13 @@ The frame list is explicit because a control installs its new strand only
 after acting on the store. During creation, the fresh object has already been
 appended when the counter is still to be advanced. -/
 
-private structure Clean (st : Strand P) : Prop where
+structure Clean (st : Strand P) : Prop where
   id : st.id = []
   mode : st.mode = .run ∨ st.atHost
   holding : st.holding = []
   within : st.within = []
 
-private structure Safe (m : Machine P) (fs : List (Frame P)) (extra : Nat := 0) : Prop where
+structure Safe (m : Machine P) (fs : List (Frame P)) (extra : Nat := 0) : Prop where
   one : ∃ st, m.strands = [st] ∧ Clean st
   origins : ∀ f ∈ fs, f.origin = []
   older : StatesOlder m.store
@@ -270,7 +275,7 @@ private structure Safe (m : Machine P) (fs : List (Frame P)) (extra : Nat := 0) 
 
 variable {m m' : Machine P} {extra : Nat}
 
-private theorem Clean.writes {st : Strand P} (h : Clean st) : st.writes = [] := by
+theorem Clean.writes {st : Strand P} (h : Clean st) : st.writes = [] := by
   simp [Strand.writes, Strand.reach, StrandReach.writeHolding, h.holding, h.within]
 
 private theorem emit_counts (m : Machine P) (y : StrandId) (ks : List EvKind) :
@@ -278,14 +283,14 @@ private theorem emit_counts (m : Machine P) (y : StrandId) (ks : List EvKind) :
   unfold Machine.emit
   split <;> rfl
 
-private theorem Safe.same (h : Safe m fs extra) (strands : m'.strands = m.strands) (store : m'.store = m.store)
+theorem Safe.same (h : Safe m fs extra) (strands : m'.strands = m.strands) (store : m'.store = m.store)
     (counts : m'.counts [] = m.counts []) : Safe m' fs extra :=
   ⟨by rw [strands]; exact h.one, h.origins, by rw [store]; exact h.older, by rw [counts, store]; exact h.below⟩
 
-private theorem Safe.emit (h : Safe m fs extra) (ks : List EvKind) : Safe (m.emit [] ks) fs extra :=
+theorem Safe.emit (h : Safe m fs extra) (ks : List EvKind) : Safe (m.emit [] ks) fs extra :=
   h.same (Machine.emit_strands _ _ _) (Machine.emit_store _ _ _) (emit_counts _ _ _)
 
-private theorem Safe.write (h : Safe m fs extra) {d : Place} {v : Held}
+theorem Safe.write (h : Safe m fs extra) {d : Place} {v : Held}
     (hv : Below ((m.counts []).creations + extra) v.handleList)
     (hw : lifecycleWrite m [] [] d v = .ok m') : Safe m' fs extra := by
   simp only [lifecycleWrite] at hw
@@ -300,7 +305,7 @@ private theorem Safe.write (h : Safe m fs extra) {d : Place} {v : Held}
       below_put h.below (fun _ he => by cases he; exact hv) hp⟩
   · cases hw
 
-private theorem Safe.mark (h : Safe m fs extra) (n : Nat) : Safe (m.markHost n) fs extra :=
+theorem Safe.mark (h : Safe m fs extra) (n : Nat) : Safe (m.markHost n) fs extra :=
   h.same rfl rfl rfl
 
 private theorem below_bare {n : Nat} {v : Held} (h : v.handleList = []) : Below n v.handleList := by
@@ -318,7 +323,7 @@ private theorem write_counts {s : StrandId} {hs : List ObjId} {d : Place} {v : H
   · cases h
 
 /-- Writes of values without a handle keep the bounds. -/
-private theorem Safe.writes : ∀ (ws : List (Place × Held)) {m m' : Machine P}, Safe m fs extra →
+theorem Safe.writes : ∀ (ws : List (Place × Held)) {m m' : Machine P}, Safe m fs extra →
     (∀ w ∈ ws, w.2.handleList = []) → writePairs m [] [] ws = .ok m' → Safe m' fs extra
   | [], _, _, h, _, wrote => by
     simp only [writePairs] at wrote
@@ -332,12 +337,12 @@ private theorem Safe.writes : ∀ (ws : List (Place × Held)) {m m' : Machine P}
         (fun w hw => bare w (List.mem_cons_of_mem _ hw)) wrote
     · cases wrote
 
-private theorem Safe.set_counts (h : Safe m fs extra) (c : Counts)
+theorem Safe.set_counts (h : Safe m fs extra) (c : Counts)
     (he : c.creations = (m.counts []).creations + extra) : Safe (m.setCounts [] c) fs := by
   have hc : (m.setCounts [] c).counts [] = c := by simp [Machine.setCounts, Machine.counts]
   exact ⟨h.one, h.origins, h.older, by rw [hc, he, Nat.add_zero]; exact h.below⟩
 
-private theorem Safe.create {k : ObjKind} (h : Safe m fs) (v : Owned) (walk : Owned → List ObjId) (d : Place)
+theorem Safe.create {k : ObjKind} (h : Safe m fs) (v : Owned) (walk : Owned → List ObjId) (d : Place)
     (hv : Below (m.counts []).creations v.handles)
     (hc : create m [] [] ([], (m.counts []).creations) k walk v d = .ok m') :
     Safe (m'.setCounts [] {m.counts [] with creations := (m.counts []).creations + 1}) fs := by
@@ -402,11 +407,11 @@ private theorem ends_counts {y : StrandId} {os : List ObjId} {m m' : Machine P} 
         cases h
         exact (ih h2).trans (end_counts h1)
 
-private theorem Safe.ends (h : Safe m fs) {os : List ObjId} {more : List Pending}
+theorem Safe.ends (h : Safe m fs) {os : List ObjId} {more : List Pending}
     (he : endHandles m [] os = .ok (m', more)) : Safe m' fs :=
   h.same (endHandles_strands he) (HandleCount.many_ends he).store (ends_counts he)
 
-private theorem Safe.life (h : Safe m fs) {o : ObjId} {more : List Pending} {r : Option Place}
+theorem Safe.life (h : Safe m fs) {o : ObjId} {more : List Pending} {r : Option Place}
     (dest : ∀ d, r = some d → ∃ a x, d = Place.binding a x)
     (he : endOfLife m [] o r = .ok (m', more)) : Safe m' fs := by
   have counts : m'.counts [] = m.counts [] := by
@@ -431,7 +436,7 @@ private theorem Safe.life (h : Safe m fs) {o : ObjId} {more : List Pending} {r :
       rw [Held.received_handleList]
       exact below_entry h.below (root_mem root)
 
-private theorem Safe.release {p : Place} {walk : Owned → List ObjId} {more : List Pending}
+theorem Safe.release {p : Place} {walk : Owned → List ObjId} {more : List Pending}
     (h : Safe m fs) (he : release walk m [] p = .ok (m', more)) : Safe m' fs := by
   simp only [Kernel.release] at he
   split at he
@@ -446,7 +451,7 @@ private theorem Safe.release {p : Place} {walk : Owned → List ObjId} {more : L
       | exact hc.ends he
   · cases he
 
-private theorem Safe.pendingDrop (h : Safe m fs) (a : ActId) : Safe (m.dropActivation a) fs := by
+theorem Safe.pendingDrop (h : Safe m fs) (a : ActId) : Safe (m.dropActivation a) fs := by
   refine ⟨h.one, h.origins, fun k q v hv => h.older k q v (List.mem_filter.mp hv).1, ?_⟩
   intro o ho
   obtain ⟨x, hx, hm⟩ := List.mem_flatMap.mp ho
@@ -454,10 +459,10 @@ private theorem Safe.pendingDrop (h : Safe m fs) (a : ActId) : Safe (m.dropActiv
 
 /-- The states hold older objects, and while the execution runs its one
 strand is as a control expects it. -/
-private def Inv (m : Machine P) : Prop :=
+def Inv (m : Machine P) : Prop :=
   StatesOlder m.store ∧ (m.ended = none → ∃ st, m.strands = [st] ∧ Clean st ∧ Safe m st.frames)
 
-private theorem Safe.install {st : Strand P} (h : Safe m st.frames) (hc : Clean st) : Inv (m.setStrand st) := by
+theorem Safe.install {st : Strand P} (h : Safe m st.frames) (hc : Clean st) : Inv (m.setStrand st) := by
   obtain ⟨x, hx, cx⟩ := h.one
   have hs : (m.setStrand st).strands = [st] := by
     simp [Machine.setStrand, hx, cx.id, hc.id]
@@ -496,10 +501,10 @@ private theorem pending {st : Strand P} {p : Pending} {eff : List Effect} (hc : 
 
 /-! ## Controls and rows -/
 
-private theorem Safe.frames {gs : List (Frame P)} (h : Safe m fs) (origins : ∀ g ∈ gs, g.origin = []) : Safe m gs :=
+theorem Safe.frames {gs : List (Frame P)} (h : Safe m fs) (origins : ∀ g ∈ gs, g.origin = []) : Safe m gs :=
   ⟨h.one, origins, h.older, h.below⟩
 
-private theorem Safe.advance {f : Frame P} (h : Safe m (f :: fs)) (next : P) :
+theorem Safe.advance {f : Frame P} (h : Safe m (f :: fs)) (next : P) :
     Safe m ({f with point := next} :: fs) := by
   refine h.frames fun g hg => ?_
   rcases List.mem_cons.mp hg with rfl | hg
@@ -518,7 +523,7 @@ private theorem bind_ok (args : List (String × Held)) (a : ActId) (hs : StatesO
     refine ih (s := s.setRoot (.binding a x) (some v)) (fun k => older_set (hs k) fun _ _ root _ => by cases k <;> cases root) ?_ hw.2
     exact below_set hb _ _ (fun _ he => by cases he; exact hw.1)
 
-private theorem Safe.call (h : Safe m fs) (g : Frame P) (hg : g.origin = [])
+theorem Safe.call (h : Safe m fs) (g : Frame P) (hg : g.origin = [])
     (args : List (String × Held)) (hw : Below (m.counts []).creations (args.flatMap fun x => x.2.handleList)) :
     Safe {m with store := bindArgs m.store g.act args} (g :: fs) := by
   have hargs := bind_ok (s := m.store.beginActivation g.act) args g.act h.older h.below hw
@@ -528,7 +533,7 @@ private theorem Safe.call (h : Safe m fs) (g : Frame P) (hg : g.origin = [])
   · exact hg
   · exact h.origins _ hf
 
-private theorem Safe.writeResults (h : Safe m fs) (ds : List Place) (vs : List Owned)
+theorem Safe.writeResults (h : Safe m fs) (ds : List Place) (vs : List Owned)
     (hb : Below (m.counts []).creations (vs.flatMap Owned.handles))
     (he : writePairs m [] [] (ds.zip (vs.map Held.owned)) = .ok m') : Safe m' fs := by
   induction vs generalizing m ds with
@@ -768,7 +773,7 @@ private theorem row {C Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty
     exact control hy cc (stepRealizes_realizable hseq hrz)
       (by rw [counts, emit_counts]; exact hb₂) (by rw [counts, emit_counts, left]; exact none_) he
 
-private theorem Inv.commit_ok {eff : List Effect} (h : Inv m) : Inv (commit m eff) :=
+theorem Inv.commit_ok {eff : List Effect} (h : Inv m) : Inv (commit m eff) :=
   ⟨h.1, fun live => by
     obtain ⟨st, hs, hc, h⟩ := h.2 live
     exact ⟨st, hs, hc, h.one, h.origins, h.older, h.below⟩⟩

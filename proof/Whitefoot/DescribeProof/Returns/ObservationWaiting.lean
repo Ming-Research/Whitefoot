@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Returns.ObservationBody
-import Whitefoot.ConcurrencyProof.CleanupMachines
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationBody
+public import Whitefoot.ConcurrencyProof.CleanupMachines
 
 /-!
 # Waiting for a host operation
@@ -8,6 +10,9 @@ The caller cannot have returned before the recorded production.
 At the call its control is a host call. A later return would give a
 later ready row of the very activation that made the call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
