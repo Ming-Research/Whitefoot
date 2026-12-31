@@ -2948,7 +2948,8 @@ for (const room of [79, 118, 158]) {
     }
   }
 }
-for (const one of wrong) console.log(`wrong: ${one}`);
+// The exchange keeps most lines from the standard output.
+for (const one of wrong) console.error(`wrong: ${one}`);
 process.exit(wrong.length ? 1 : 0);
 JS
     node "$work/faults/faults.mjs" "$(dirname "$script")" "$work/faults" > "$work/faults/log" 2>&1 \
