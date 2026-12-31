@@ -20,12 +20,6 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
   {R : SeqRun C P Ty} {m n : Machine P} {src : StepSource}
   {ms : Nat → Machine P} {ss : Nat → StepSource} {i k : Nat}
 
-/-- A strand at a join or at the guard of an atomic statement. A strand that
-waits for the host already stands at its continuation and has no such record. -/
-inductive Halted (y : Strand P) : Prop where
-  | join {ids : List StrandId} {cells : List Cell} {p : P} (mode : y.mode = .joining ids cells p)
-  | guard {o : ObjId} {hd : Atomic} {seen : List (Held × Nat)} {p : P} (mode : y.mode = .atomic o hd seen p)
-
 theorem Halted.not_run {y : Strand P} (h : Halted y) : y.mode ≠ .run := by
   cases h with
   | join mode | guard mode => rw [mode]; exact fun eq => nomatch eq
@@ -39,11 +33,6 @@ theorem Halted.same {x y : Strand P} (h : Halted y) (eq : y.mode = x.mode) : Hal
   cases h with
   | join mode => exact .join (eq.symm.trans mode)
   | guard mode => exact .guard (eq.symm.trans mode)
-
-theorem Paused.halted {d : RowDone C P Ty} {p : P} {y : Strand P} (h : Paused d p y) : Halted y := by
-  cases h.mode with
-  | all _ mode | one _ _ _ _ mode => exact .join mode
-  | guard _ mode => exact .guard mode
 
 private theorem replaced {s : StrandId} {X y : Strand P} (set : n.strands = Strands.setL m.strands X)
     (id : X.id = s) (look : n.strand? s = some y) : y = X :=
@@ -185,6 +174,15 @@ theorem halted_control (d : RowDone C P Ty) {rest : List (Frame P)} (stack : d.s
     · exact waits (eq ▸ halted)
     · exact (ne rfl).elim
     · exact ((eq ▸ halted : Halted S).not_run mode).elim
+
+/-- A turn cannot both leave an activation where it stood and complete a row of
+it that goes on. -/
+theorem Idle.excludes [PointReading P] (d : RowDone C P Ty) {rest : List (Frame P)}
+    (stack : d.st.frames = d.f :: rest) (step : stepBy d.R.code d.R.env d.m d.strand = some n)
+    (leaves : ¬ Halts d.ctl) (idle : Idle d.m n (.strand d.strand) d.f.act) {y : Strand P}
+    (look : n.strand? d.strand = some y) {g : Frame P} (mem : g ∈ speakers y.frames) : g.readAct ≠ d.f.act :=
+  fun same => leaves (halted_control d stack step look (idle _ _ _ _ rfl d.running.2.2.1 stack rfl
+    (.inl d.running.2.2.2.2.1) d.running.2.2.2.1 y look ⟨g, mem, same⟩))
 
 /-- A strand that a row starts runs rows. -/
 theorem created_runs (d : RowDone C P Ty) {rest : List (Frame P)} (stack : d.st.frames = d.f :: rest)

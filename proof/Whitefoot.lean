@@ -1995,6 +1995,7 @@ public import Whitefoot.SafetyProof.ReaderFrames
 public import Whitefoot.SafetyProof.ReaderRace
 public import Whitefoot.SafetyProof.ReaderSteps
 public import Whitefoot.SafetyProof.CaptureTurns
+public import Whitefoot.SafetyProof.ChosenAnswers
 public import Whitefoot.SafetyProof.ReaderWindows
 public import Whitefoot.SafetyProof.ReaderReturns
 public import Whitefoot.SafetyProof.States
@@ -2820,6 +2821,7 @@ public import Whitefoot.StateProof.Header.VisitValues
 public import Whitefoot.StateProof.Header.CarriedReads
 public import Whitefoot.StateProof.Header.RowPaths
 public import Whitefoot.StateProof.Header.ChosenVisits
+public import Whitefoot.StateProof.Header.CutVisits
 public import Whitefoot.QueryOperations
 public import Whitefoot.QueryOrigins
 public import Whitefoot.QueryAnswers

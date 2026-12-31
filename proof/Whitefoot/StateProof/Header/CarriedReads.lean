@@ -122,6 +122,7 @@ theorem identity {l : Nat} {g head : String} {root : SRoot} {tags : List StepTag
       rw [val]
     · rfl
 
+omit B in
 /-- The index an identity names is a node of the shared state. -/
 theorem identity_has {l : Nat} {g : String} {root : SRoot} {tags : List StepTag} {e : Nat} {x : String}
     (key : identityIn heads E (.header l g root tags e) = some x) : E.has x = true := by

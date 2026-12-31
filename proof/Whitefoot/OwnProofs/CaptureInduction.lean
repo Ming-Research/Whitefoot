@@ -123,10 +123,10 @@ theorem OriginStep.withVal {m n : Machine P} {src : StepSource} {act : ActId} {o
     {prior origin : Holder Ty → Loc Ty → Prop} (h : OriginStep Q m n src act old next prior origin)
     (val : Machine P → Frame P → Valuation) : OriginStep (Q.withVal val) m n src act old next prior origin := by
   cases h with
-  | kept value => exact .kept value
+  | kept value idle => exact .kept value idle
   | entry fresh found top same point decl => exact .entry fresh found top same point decl
-  | edge d k G program source turn step same read goes =>
-    exact .edge d k G program source turn step same read goes
+  | edge d k G program source turn step same read goes point leaves renews =>
+    exact .edge d k G program source turn step same read goes point leaves renews
 
 omit [PointReading P] in
 theorem TurnOrigin.withVal {act : ActId} {old next : Valuation}
@@ -134,21 +134,41 @@ theorem TurnOrigin.withVal {act : ActId} {old next : Valuation}
     (val : Machine P → Frame P → Valuation) : TurnOrigin (Q.withVal val) ms ss i act old next prior origin := by
   cases h with
   | ordinary source => exact .ordinary (source.withVal val)
-  | delayed program same value wait turn found run saved point =>
-    exact .delayed program same value wait turn found run saved point
+  | delayed program same value wait turn found run saved point renews =>
+    exact .delayed program same value wait turn found run saved point renews
+
+omit [PointReading P] in
+theorem TurnTaken.withVal {act : ActId} {old next : Valuation}
+    {prior origin : Holder Ty → Loc Ty → Prop} (h : TurnTaken Q ms ss reads i act old next prior origin)
+    (val : Machine P → Frame P → Valuation) : TurnTaken (Q.withVal val) ms ss reads i act old next prior origin :=
+  ⟨h.origin.withVal val, h.draws⟩
 
 /-- The choices up to a turn, with the turn that made each of them. -/
 structure Cut (Q : Realized C P Ty) (ms : Nat → Machine P) (ss : Nat → StepSource) (b : Body Ty)
     (reads : Nat → ActId → List (Nat × Nat)) (i : Nat)
     (tracks : Nat → ActId → Holder Ty → Loc Ty → Prop) (vs : Nat → ActId → Valuation) : Prop where
   chosen : Chosen Q ms ss tracks reads i vs
-  history : ∀ j < i, ∀ a, TurnOrigin Q ms ss j a (vs j a) (vs (j+1) a) (tracks j a) (tracks (j+1) a)
+  history : ∀ j < i, ∀ a, TurnTaken Q ms ss reads j a (vs j a) (vs (j+1) a) (tracks j a) (tracks (j+1) a)
   entry : ∀ a, tracks 0 a = FromArgument b (ms 0).store a
+  started : ∀ a, CaptureFresh.Draws (reads 0 a) (fun _ => 0) (vs 0 a)
   steady : Steady ms tracks vs i
 
 theorem Cut.cut (h : Cut Q ms ss b reads n tracks vs) (le : i ≤ n) : Cut Q ms ss b reads i tracks vs :=
-  ⟨h.chosen.cut le, fun j lt => h.history j (Nat.lt_of_lt_of_le lt le), h.entry,
+  ⟨h.chosen.cut le, fun j lt => h.history j (Nat.lt_of_lt_of_le lt le), h.entry, h.started,
     fun j lt => h.steady j (Nat.lt_of_lt_of_le lt le)⟩
+
+theorem Cut.withVal (h : Cut Q ms ss b reads n tracks vs) (val : Machine P → Frame P → Valuation) :
+    Cut (Q.withVal val) ms ss b reads n tracks vs :=
+  ⟨h.chosen.withVal val, fun j lt a => (h.history j lt a).withVal val, h.entry, h.started, h.steady⟩
+
+/-- Every value of a cut has what holds of zero and of each integer read. -/
+theorem Cut.small (h : Cut Q ms ss b reads n tracks vs) {small : Nat → Prop} (zero : small 0)
+    (read : ∀ j ≤ n, ∀ a, ∀ p ∈ reads j a, small p.2) : ∀ j ≤ n, ∀ a i, small (vs j a i) := by
+  intro j
+  induction j with
+  | zero => exact fun _ a => (h.started a).holds (read 0 (Nat.zero_le n) a) fun _ => zero
+  | succ j ih =>
+    exact fun le a => (h.history j le a).draws.holds (read (j+1) le a) (ih (Nat.le_of_succ_le le) a)
 
 /-- An assignment holds the choices of a cut. -/
 def Assigns (val : Machine P → Frame P → Valuation) (ms : Nat → Machine P) (vs : Nat → ActId → Valuation)
@@ -229,11 +249,11 @@ theorem initial : ∃ tracks vs, Cut Q ms ss b reads 0 tracks vs := by
   have first := initial_accounts (R := Q.run) s.checks.toEntryChecks s.body plain (reads 0) s.consistent
   refine ⟨fun _ act => FromArgument b (ms 0).store act, fun _ act => (first act).choose,
     ⟨?_, fun _ no => (Nat.not_lt_zero _ no).elim⟩, fun _ no => (Nat.not_lt_zero _ no).elim,
-    fun _ => rfl, fun _ no => (Nat.not_lt_zero _ no).elim⟩
+    fun _ => rfl, fun act => (first act).choose_spec.2, fun _ no => (Nat.not_lt_zero _ no).elim⟩
   intro j hj act
   obtain rfl := Nat.eq_zero_of_le_zero hj
   rw [s.path.start]
-  exact (first act).choose_spec
+  exact (first act).choose_spec.1
 
 /-- What a turn already chosen gives before its own step is judged. -/
 theorem turnsAt (cut : Cut Q ms ss b reads i tracks vs) (lt : i < N) (live : (ms i).ended = none)
@@ -278,10 +298,13 @@ theorem turn (cut : Cut Q ms ss b reads i tracks vs) (lt : i < N) (live : (ms i)
   intro next
   rcases outcome with ⟨ended, _⟩ | ⟨_, origins, ws, result, _, same, fixed, history⟩
   · exact (ended next).elim
-  refine ⟨origins, ws, ⟨result.withVal Q.val, fun j hj a => (history j hj a).withVal Q.val, ?_, ?_⟩, same⟩
+  refine ⟨origins, ws, ⟨result.withVal Q.val, fun j hj a => (history j hj a).withVal Q.val, ?_, ?_, ?_⟩, same⟩
   · intro a
     rw [(same 0 (Nat.zero_le i)).1]
     exact cut.entry a
+  · intro a
+    rw [(same 0 (Nat.zero_le i)).2]
+    exact cut.started a
   · intro j hj t y look halted g mem
     rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hj) with older | rfl
     · rw [(same j (Nat.le_of_lt older)).1, (same j (Nat.le_of_lt older)).2, (same (j+1) older).1,
@@ -412,19 +435,19 @@ theorem Cut.delivered (h : Cut Q ms ss b reads n tracks vs) (a : ActId) :
   | zero => exact fun _ => ⟨0, Nat.le_refl 0, rfl, .start (h.entry a)⟩
   | succ i ih =>
     intro le
-    have turn := h.history i le a
+    have turn := (h.history i le a).origin
     generalize now : tracks (i+1) a = origin at turn
     cases turn with
     | ordinary source =>
       cases source with
-      | kept _ =>
+      | kept _ _ =>
         obtain ⟨j, hj, same, delivered⟩ := ih (Nat.le_of_succ_le le)
         exact ⟨j, Nat.le_succ_of_le hj, same, delivered⟩
       | entry fresh found top same point decl =>
         exact ⟨i+1, Nat.le_refl _, now.symm, .entry found top same point decl now⟩
-      | edge d l G program source turn step same read goes =>
+      | edge d l G program source turn step same read goes _ _ _ =>
         exact ⟨i+1, Nat.le_refl _, now.symm, .row program source turn same read goes now⟩
-    | delayed program same value wait turn found run saved point =>
+    | delayed program same value wait turn found run saved point _ =>
       exact ⟨i+1, Nat.le_refl _, now.symm, .waited program wait turn same value point now⟩
 
 /-- A holder in use at a live machine has one path. Where it has that path from

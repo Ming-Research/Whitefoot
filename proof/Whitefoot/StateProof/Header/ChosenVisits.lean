@@ -90,33 +90,31 @@ def RowFrom {C P : Type} [Code C P] (d : RowDone C P T) (p : VisitPoint σ T) (u
   ∃ at_ reads, at_ 0 = p.state ∧ reads 0 = u ∧ RowStates d at_ reads (d.R.val d.m d.f) ∧
     at_ d.node.evs.length = I ∧ reads d.node.evs.length = v ∧ Between p.state p.state I u v
 
-/-- One turn of the run, as the activation sees it. -/
-inductive VisitStep (C P : Type) [Code C P] (heads : Nat → Option String) (p q : VisitPoint σ T)
-    (old next : Valuation) (before after : Holder T → Loc T → Prop) : Prop where
-  /-- Another activation ran, or this one waits. -/
-  | stays (headers : ∀ k g root tags e, next (.header k g root tags e) = old (.header k g root tags e))
-      (value : ∀ g ∈ p.holders, ∀ L ∈ g.targets, ∀ i ∈ L.syms, next i = old i) (origin : after = before) (state : q.state = p.state)
-      (holders : q.holders = p.holders) (known : q.known = p.known) (saved : q.saved = p.saved)
-      (moves : ∀ u, p.admits u → ∃ w, q.admits w ∧ Between p.state p.state p.state u w ∧
-        ∀ g ∈ p.holders, g.invalid = none → Follows p.state p.state u w g.name)
-  /-- A row of this activation came to a node that renames no path. -/
-  | passes (d : RowDone C P T) (l : Nat) (G : TargetMap) (value : d.R.val d.m d.f = old)
-      (origin : after = Arrived d l G before next) (renewed : Update d.b l old next)
-      (input : d.input.holders = p.holders)
+/-- The state side of a turn that leaves the activation at its node: the values
+of the run there may be read anew, but every target and index stays. -/
+structure StayTurn (p q : VisitPoint σ T) : Prop where
+  state : q.state = p.state
+  holders : q.holders = p.holders
+  known : q.known = p.known
+  saved : q.saved = p.saved
+  moves : ∀ u, p.admits u → ∃ w, q.admits w ∧ Between p.state p.state p.state u w ∧
+    ∀ g ∈ p.holders, g.invalid = none → Follows p.state p.state u w g.name
+
+/-- The state side of a completed row and the edge it takes to the node `l`. It
+says nothing of the values the ownership side gives that node. -/
+inductive RowTurn {C P : Type} [Code C P] (heads : Nat → Option String) (p q : VisitPoint σ T)
+    (d : RowDone C P T) (l : Nat) : Prop where
+  /-- The node renames no path in use. -/
+  | passes
       (usable : ∀ x ∈ q.holders, x.invalid = none → ∀ g ∈ d.output.holders, g.name = x.name → g.invalid = none)
       (quiet : ∀ x ∈ q.holders, x.invalid = none → x.name ∉ reboundAt d.b l)
       (known : ∀ i, q.known i → p.known i ∧ ∀ g root tags e, i ≠ .header l g root tags e)
       (saved : ∀ k g y, q.saved k g = some y → p.saved k g = some y)
       (row : ∀ u, p.admits u → ∃ I v w, RowFrom d p u I v ∧ q.admits w ∧ Between I I q.state v w ∧
         ∀ x ∈ q.holders, x.invalid = none → Follows I q.state v w x.name)
-  /-- A row of this activation came to the header `l`. -/
-  | visits (d : RowDone C P T) (l : Nat) (G : TargetMap) (value : d.R.val d.m d.f = old)
-      (origin : after = Arrived d l G before next) (renewed : Update d.b l old next)
-      (input : d.input.holders = p.holders) (dest : AState T) (holders : q.holders = dest.holders)
+  /-- The node is a header. -/
+  | visits (dest : AState T) (holders : q.holders = dest.holders)
       (usable : ∀ x ∈ dest.holders, x.invalid = none → ∀ g ∈ d.output.holders, g.name = x.name → g.invalid = none)
-      (chosen : ∀ x ∈ dest.holders, x.invalid = none → ∃ L ∈ x.targets, after x L)
-      (fits : ∀ i, HeaderSyms d.b l dest i →
-        inTypeRange σ (.owned (.int 64 false (Int.ofNat (next i)))) (σ.int 64 false) = true)
       (tc : TypeCells T) (own : σ.Ty → Option T) (rt : Root → Option T) (pr : Nat → Query T → Bool)
       (E : State σ) (h : HeaderInfo) (nexts : List (State σ)) (act : ActId)
       (state : q.state = headerSummaries E h)
@@ -127,6 +125,19 @@ inductive VisitStep (C P : Type) [Code C P] (heads : Nat → Option String) (p q
         HeaderEdge tc own rt d.b pr l heads dest E I h nexts q.arrival act v ∧
         ∀ w, CoversUnder σ q.state q.arrival w → Kernel.HeaderInputs σ E h q.arrival v w →
           SummaryFrom σ E I h v w q.arrival → q.admits w)
+
+/-- One turn of the run on both sides. -/
+inductive VisitStep (C P : Type) [Code C P] (heads : Nat → Option String) (p q : VisitPoint σ T)
+    (old next : Valuation) (before after : Holder T → Loc T → Prop) : Prop where
+  | stays (headers : ∀ k g root tags e, next (.header k g root tags e) = old (.header k g root tags e))
+      (value : ∀ g ∈ p.holders, ∀ L ∈ g.targets, ∀ i ∈ L.syms, next i = old i) (origin : after = before)
+      (turn : StayTurn p q)
+  | row (d : RowDone C P T) (l : Nat) (G : TargetMap) (value : d.R.val d.m d.f = old)
+      (origin : after = Arrived d l G before next) (renewed : Update d.b l old next)
+      (input : d.input.holders = p.holders)
+      (chosen : ∀ x ∈ q.holders, x.invalid = none → ∃ L ∈ x.targets, after x L)
+      (fits : ∀ i, inTypeRange σ (.owned (.int 64 false (Int.ofNat (next i)))) (σ.int 64 false) = true)
+      (turn : RowTurn heads p q d l)
 
 omit [DecidableEq T] in
 /-- A header's own symbols are the only header symbols an arrival there renews. -/
@@ -145,17 +156,19 @@ header symbols and the paths of its references. -/
 theorem resumes_same {C P : Type} [Code C P] {R : Realized C P T} {n : Machine P} {act : ActId}
     {old next : Valuation} (value : Resumes R n act old next) :
     (∀ k g root tags e, next (.header k g root tags e) = old (.header k g root tags e)) ∧
-      ∀ {x : AState T}, (∀ s st g fn k c, n.strand? s = some st → g ∈ st.frames → g.act = act →
+      ∀ {hs : List (Holder T)}, (∀ s st g fn k c, n.strand? s = some st → g ∈ st.frames → g.act = act →
         R.nodeOf g.point = some (fn, k) → R.prog[fn]? = some c →
-          (analyzeBody R.tc (R.pr fn) c).pass.ins[k]? = some (some x)) →
-        ∀ g ∈ x.holders, ∀ L ∈ g.targets, ∀ i ∈ L.syms, next i = old i := by
+          ∃ x, (analyzeBody R.tc (R.pr fn) c).pass.ins[k]? = some (some x) ∧ x.holders = hs) →
+        ∀ g ∈ hs, ∀ L ∈ g.targets, ∀ i ∈ L.syms, next i = old i := by
   rcases value with rfl | ⟨s, st, g, fn, k, c, reads, found, mem, same, point, body, shape, comp, rfl⟩
   · exact ⟨fun _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ => rfl⟩
   · refine ⟨fun l g root tags e => ?_, fun settled x mem' L hL i hi => ?_⟩
     · exact CaptureTransport.unchanged k (fun _ => (none : Option (Loc T))) old (.header l g root tags e)
         (fun _ _ hit => by cases hit)
-    · exact CaptureFresh.resumed shape (settled s st g fn k c found mem same point body) comp old mem' hL i hi
+    · obtain ⟨a, state, rfl⟩ := settled s st g fn k c found mem same point body
+      exact CaptureFresh.resumed shape state comp old mem' hL i hi
 
+omit [DecidableEq T] in
 /-- What a known symbol is, for a visit still in force. -/
 theorem Carried.header {heads : Nat → Option String} {S : State σ} {u : SValuation} {val : Valuation}
     {hs : List (Holder T)} {tracks : Holder T → Loc T → Prop} {Known : Sym → Prop}
@@ -186,7 +199,8 @@ theorem VisitStep.holds (step : VisitStep C P heads p q old next before after) (
     q.Holds heads next after := by
   obtain ⟨u, admitted, c⟩ := here
   cases step with
-  | stays headers value origin state holders known saved moves =>
+  | stays headers value origin turn =>
+    obtain ⟨state, holders, known, saved, moves⟩ := turn
     obtain ⟨w, ok, B, follows⟩ := moves u admitted
     refine ⟨w, ok, ?_⟩
     rw [origin, state, holders, known, saved]
@@ -197,42 +211,44 @@ theorem VisitStep.holds (step : VisitStep C P heads p q old next before after) (
     · intro g mem valid L hL track
       exact (c.paths g mem valid L hL track).moved (follows g mem valid) (fun _ => rfl) rfl (List.prefix_refl _)
         fun i hi => value g mem L hL i (Loc.mem_syms_of_known hi)
-  | passes d l G value origin renewed input usable quiet known saved row =>
-    obtain ⟨I, v, w, from_, ok, B, follows⟩ := row u admitted
-    have done := from_.carries value input c
-    refine ⟨w, ok, done.grown B (fun i now => (known i now).1) saved ?_ ?_⟩
-    · intro i now
-      exact update_other renewed (c.header (known i now).1) (known i now).2
-    · intro x mem valid L _ track
-      rw [origin] at track
-      exact carried_over B.formalAfter (by rw [value]; exact done.paths) track (quiet x mem valid)
-        (usable x mem valid) (follows x mem valid)
-  | visits d l G value origin renewed input dest holders usable chosen fits tc own rt pr E h nexts act state known saved
-      row =>
-    obtain ⟨I, v, from_, edge, admits⟩ := row u admitted
-    have done := from_.carries value input c
-    obtain ⟨_, _, A⟩ := arrived edge.arrives edge.describes
-    obtain ⟨cover, _, summary⟩ := covered edge.arrives A edge.selecting edge.led edge.resolved
-    have paths := correspondence (rt := rt) (act := act) edge.read edge.slots edge.arrives edge.describes
-      edge.selecting cover summary
-    obtain ⟨w, now, inputs, origins, result⟩ := done.visited (act := act) (tracks := after) (next := next) edge.read A
-      edge.arrives summary edge.distinct edge.nodes chosen
-      (fun g mem req L _ track => by
-        have parts := Bool.and_eq_true_iff.1 req
-        have valid : g.invalid = none := by simpa using parts.1
+  | row d l G value origin renewed input chosen fits turn =>
+    cases turn with
+    | passes usable quiet known saved row =>
+      obtain ⟨I, v, w, from_, ok, B, follows⟩ := row u admitted
+      have done := from_.carries value input c
+      refine ⟨w, ok, done.grown B (fun i now => (known i now).1) saved ?_ ?_⟩
+      · intro i now
+        exact update_other renewed (c.header (known i now).1) (known i now).2
+      · intro x mem valid L _ track
         rw [origin] at track
-        exact edge_selects A paths (by rw [value]; exact done.paths) mem req (edge.bound g mem req)
-          (edge.live g mem req) (edge.facts g mem req) track (List.contains_iff_mem.1 parts.2) (usable g mem valid))
-      (fun w inputs B g mem valid off L _ track => by
-        rw [origin] at track
-        exact carried_over (fun x => (B.formalAfter x).trans (B.formalBefore x).symm) (by rw [value]; exact done.paths)
-          track off (usable g mem valid) (edge.kept w inputs g mem valid off))
-      edge.bound fits
-      (fun i before other => update_other renewed (c.header before) other)
-    refine ⟨w, admits w (state ▸ now) inputs origins, ?_⟩
-    rw [state, holders]
-    exact ⟨result.paths, fun i yes => result.named i (known i yes), fun i yes => result.reads i (known i yes),
-      fun k g head y loop stored => result.ranges k g head y loop (saved k g y stored)⟩
+        exact carried_over B.formalAfter (by rw [value]; exact done.paths) track (quiet x mem valid)
+          (usable x mem valid) (follows x mem valid)
+    | visits dest holders usable tc own rt pr E h nexts act state known saved row =>
+      rw [holders] at chosen
+      obtain ⟨I, v, from_, edge, admits⟩ := row u admitted
+      have done := from_.carries value input c
+      obtain ⟨_, _, A⟩ := arrived edge.arrives edge.describes
+      obtain ⟨cover, _, summary⟩ := covered edge.arrives A edge.selecting edge.led edge.resolved
+      have paths := correspondence (rt := rt) (act := act) edge.read edge.slots edge.arrives edge.describes
+        edge.selecting cover summary
+      obtain ⟨w, now, inputs, origins, result⟩ := done.visited (act := act) (tracks := after) (next := next) edge.read A
+        edge.arrives summary edge.distinct edge.nodes chosen
+        (fun g mem req L _ track => by
+          have parts := Bool.and_eq_true_iff.1 req
+          have valid : g.invalid = none := by simpa using parts.1
+          rw [origin] at track
+          exact edge_selects A paths (by rw [value]; exact done.paths) mem req (edge.bound g mem req)
+            (edge.live g mem req) (edge.facts g mem req) track (List.contains_iff_mem.1 parts.2) (usable g mem valid))
+        (fun w inputs B g mem valid off L _ track => by
+          rw [origin] at track
+          exact carried_over (fun x => (B.formalAfter x).trans (B.formalBefore x).symm) (by rw [value]; exact done.paths)
+            track off (usable g mem valid) (edge.kept w inputs g mem valid off))
+        edge.bound (fun i _ => fits i)
+        (fun i before other => update_other renewed (c.header before) other)
+      refine ⟨w, admits w (state ▸ now) inputs origins, ?_⟩
+      rw [state, holders]
+      exact ⟨result.paths, fun i yes => result.named i (known i yes), fun i yes => result.reads i (known i yes),
+        fun k g head y loop stored => result.ranges k g head y loop (saved k g y stored)⟩
 
 /-- The agreement at every turn from the activation's start. -/
 theorem visits_hold {points : Nat → VisitPoint σ T} {val : Nat → Valuation} {tracks : Nat → Holder T → Loc T → Prop}
@@ -261,7 +277,7 @@ structure Asked (tc : TypeCells T) (prog : OwnProgram T) (heads : Nat → Nat �
     (val : Valuation) (Known : Sym → Prop) (saved : Nat → String → Option Held) : Prop where
   fixed : ∀ b q clause, prog[fn]? = some b → pr fn j q = true → q.toObligation b j S = none →
     q.toValues (heads fn) b j S = some clause → ∀ n, Sym.at n ∈ q.compared.1 →
-      OffsetAt b j S (.at n) ∧ ∀ r, b.syms.lookup (.at n) = some r → S.formal? r = none
+      ArrivalValues.OffsetAt b j S (.at n) ∧ ∀ r, b.syms.lookup (.at n) = some r → S.formal? r = none
   known : ∀ b q clause, prog[fn]? = some b → pr fn j q = true → q.toObligation b j S = none →
     q.toValues (heads fn) b j S = some clause → ∀ l g root tags e, Sym.header l g root tags e ∈ q.compared.1 →
       Known (.header l g root tags e)
