@@ -377,7 +377,10 @@ private theorem rowSource {n : Nat} (here : RunsAt w permits src env start recei
     simp [record, RowEvent.toEvKind]
   rcases listedSource matched record with
     ⟨left, ev, right, e, b, h, split, index, name, found, slot, own, targets, root_⟩ | ⟨begun, h, root_, found⟩
-  · refine ⟨h, _, .inl ⟨n, st, fr, _, input, node.evs, Nat.lt_succ_self _, checked, store, rows, ctl, res, le, below,
+  · refine ⟨h, (evStep (ctxAt (R.cells src) (R.answers src fn) body k)
+      (capturesThrough (ctxAt (R.cells src) (R.answers src fn) body k) (w.ownVal (ms n) fr) fr.act
+        (Row.storeBefore st.reach fr.point (Code.rowAt (R.started src start received) fr.point fr.act) (ms n).store)
+        input left).input ev).1, .inl ⟨n, st, fr, _, input, node.evs, Nat.lt_succ_self _, checked, store, rows, ctl, res, le, below,
       record, _, event, rfl, rfl, ?_⟩⟩
     exact ⟨matched, left, ev, right, e, b, split, index, name, rfl, found, slot, own, targets, root_⟩
   · exact ⟨h, _, .inr ⟨n, st, fr, _, input, node.evs, Nat.lt_succ_self _, checked, store, rows, ctl, res, le, below,
