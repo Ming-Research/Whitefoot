@@ -1543,6 +1543,47 @@ def MemberControl (m n : Machine P) (st t : Strand P) : Prop :=
   st.mode = .run ∧ t.mode = .run ∧ st.id = t.id ∧ st.member = true ∧ t.member = true ∧
   st.resultTo = none ∧ t.resultTo = none
 
+/-- What the rows and guard tests of an execution keep with no read of a
+handle, by routes alone. -/
+theorem RowsStayLocalIn.keptBy {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
+    (h : RowsStayLocalIn c env m) : RowsKeptBy FrozenBorrow.Order.Keeps c env m := by
+  refine ⟨fun m₀ st f callers s' evs ctl taken mem run idle frames row => ?_,
+    fun m₀ st f callers o hd seen next b reads taken mem mode frames len eq => ?_⟩
+  · have here := h.1 m₀ st f callers s' evs ctl taken mem run idle frames row
+    exact ⟨here.2.2.1, here.2.2.2.1⟩
+  · obtain ⟨reached, v, step, rest⟩ := id taken
+    exact (h.2.2.2 m₀ st f callers o hd seen next b reads
+      ⟨reached, .step _ _ _ (.strand st.id) step rest⟩ mem mode frames len eq).1 taken
+
+/-- An object with a live root is live. -/
+theorem Machine.liveAt_of_root {P : Type} {m : Machine P} {o : ObjId} {r : Root}
+    (h : m.liveRoot o r = true) : m.liveAt o = true := by
+  unfold Machine.liveRoot at h
+  unfold Machine.liveAt
+  cases found : m.obj? o with
+  | none => simp [found] at h
+  | some ob =>
+    simp only [found, Option.any_some, Bool.and_eq_true] at h ⊢
+    exact h.1.2
+
+/-- A handle at a place of a route is one the store holds. -/
+theorem FrozenBorrow.Link.stored {l : FrozenBorrow.Link} {s : Store} (at_ : l.atStore s) :
+    ∃ q h, s.get? q = some h ∧ l.obj ∈ h.handleList :=
+  ⟨l.place, .owned (.handle l.obj), at_, List.mem_cons_self⟩
+
+/-- The object that a route keeps alive has a handle in the store. -/
+theorem FrozenBorrow.Order.Keeps.stored {P : Type} {m : Machine P} {actor : StrandId} {o : ObjId}
+    (h : FrozenBorrow.Order.Keeps m actor o) : ∃ q h, m.store.get? q = some h ∧ o ∈ h.handleList := by
+  obtain ⟨ls, route⟩ := h
+  obtain ⟨l, mem, rfl⟩ := route.path.chain.last
+  exact (route.path.links l mem).1.stored
+
+theorem FrozenBorrow.Order.Keeps.live {P : Type} {m : Machine P} {actor : StrandId} {o : ObjId}
+    (h : FrozenBorrow.Order.Keeps m actor o) : m.liveAt o = true := by
+  obtain ⟨ls, route⟩ := h
+  obtain ⟨l, mem, rfl⟩ := route.path.chain.last
+  exact (route.path.links l mem).2
+
 /-- Storage the isolated step may need. The object of a frozen access has a
 handle in the store, whether the frame reads it or a caller keeps it. -/
 def MemberStorage (n : Machine P) (t : Strand P) (p : Place) : Prop :=

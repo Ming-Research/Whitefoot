@@ -491,7 +491,7 @@ theorem outer_no_rise (conf : AllConfined w start y hz u) (other : ¬ Same w y x
   subst src'
   obtain rfl : x = x' := Option.some.inj (h.look.symm.trans here)
   have sources := h.beside.rows.1 u x f fs s evs ctl ⟨h.before.1, v, taken, h.to⟩ h.mem mode pending frames row
-  have selects : SelectsHandle u.store x f (ReadIn (RowEvent.accesses evs)) o := by
+  have selects : SelectsHandle (FrozenBorrow.Order.Keeps u x.id) u.store x f (ReadIn (RowEvent.accesses evs)) o := by
     have picked := sources.2.2.2.1
     rcases adds with ⟨d, next, rfl⟩ | ⟨t, hd, next, rfl, named⟩
     · exact picked
@@ -521,7 +521,7 @@ theorem outer_no_rise (conf : AllConfined w start y hz u) (other : ¬ Same w y x
           · exact other ((h.mine in_).1 reach)
           · exact h.fresh_unheld conf new h.mem h.active reach
     | ref | range => simp [Held.handleList] at has
-  | @frozen t p held _ _ _ root get has =>
+  | @frozen t p held _ _ _ root get has | @field t p held _ _ _ root get has =>
     cases held with
     | owned value =>
       obtain ⟨q, cover, leaf⟩ := HandleLeaves.below get has

@@ -699,6 +699,7 @@ public import Whitefoot.ConcurrencyProof.StepUses
 public import Whitefoot.ConcurrencyProof.StepHistory
 public import Whitefoot.ConcurrencyProof.HandlePlaces
 public import Whitefoot.ConcurrencyProof.HandleOrder
+public import Whitefoot.ConcurrencyProof.HandlesOrdered
 public import Whitefoot.ConcurrencyProof.HandleStores
 public import Whitefoot.ConcurrencyProof.HandleHolders
 public import Whitefoot.ConcurrencyProof.HandleTurns
@@ -709,6 +710,7 @@ public import Whitefoot.ConcurrencyProof.HolderOrder
 public import Whitefoot.ConcurrencyProof.BorrowTake
 public import Whitefoot.ConcurrencyProof.BorrowCleanup
 public import Whitefoot.ConcurrencyProof.BorrowHome
+public import Whitefoot.ConcurrencyProof.BorrowLoan
 public import Whitefoot.ConcurrencyProof.BorrowEntry
 public import Whitefoot.ConcurrencyProof.BorrowOrder
 public import Whitefoot.ConcurrencyProof.BorrowCreation

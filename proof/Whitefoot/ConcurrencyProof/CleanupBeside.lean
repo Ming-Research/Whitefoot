@@ -63,9 +63,28 @@ theorem get_counts {p : Place} {v : Held} {o : ObjId} (shown : g.root p.root = f
   obtain ⟨w, stored, has⟩ := Store.handleAtRoot get ho
   exact stored_counts live counted stored has
 
+/-- An object that a route keeps alive still has a handle: the route starts at
+a binding or a state, whose roots are both here, and each further place is in
+an object that has a handle. -/
+theorem kept_counts {actor : StrandId} {o : ObjId} (keeps : FrozenBorrow.Order.Keeps m actor o) :
+    0 < n.outstanding o := by
+  obtain ⟨ls, route⟩ := keeps
+  obtain ⟨chain, links⟩ := route.path
+  clear route
+  induction chain with
+  | first l base =>
+    refine get_counts h live counted ?_ (links l List.mem_cons_self).1 List.mem_cons_self
+    rcases base with ⟨a, x, root⟩ | ⟨t, root⟩ <;> rw [root]
+    · exact h.fits.binding a x
+    · exact h.fits.state t
+  | inner l _ root ih =>
+    exact get_counts h live counted
+      (shown_of acc (.inl root) (ih fun x mem => links x (List.mem_cons_of_mem _ mem)))
+      (links l List.mem_cons_self).1 List.mem_cons_self
+
 /-- An object a step selects a handle of still has one. -/
-theorem selected_counts {st : Strand P} {f : Frame P} {src : Place → Prop} {o : ObjId}
-    (sel : SelectsHandle m.store st f src o) : 0 < n.outstanding o := by
+theorem selected_counts {actor : StrandId} {st : Strand P} {f : Frame P} {src : Place → Prop} {o : ObjId}
+    (sel : SelectsHandle (FrozenBorrow.Order.Keeps m actor) m.store st f src o) : 0 < n.outstanding o := by
   induction sel with
   | selected _ _ get mem root =>
     refine get_counts h live counted ?_ get mem
@@ -74,9 +93,11 @@ theorem selected_counts {st : Strand P} {f : Frame P} {src : Place → Prop} {o 
     · exact h.fits.state t
   | frozen _ _ root get mem ih =>
     exact get_counts h live counted (shown_of acc (.inl root) ih) get mem
+  | field keeps _ root get mem =>
+    exact get_counts h live counted (shown_of acc (.inl root) (kept_counts h acc live counted keeps)) get mem
 
-theorem source_shown {st : Strand P} {f : Frame P} {prior : List Access} {p : Place}
-    (src : HandleSource m st f prior p) : g.root p.root = false := by
+theorem source_shown {actor : StrandId} {st : Strand P} {f : Frame P} {prior : List Access} {p : Place}
+    (src : HandleSource (FrozenBorrow.Order.Keeps m actor) m st f prior p) : g.root p.root = false := by
   cases gone : g.root p.root with
   | false => rfl
   | true =>
@@ -84,8 +105,9 @@ theorem source_shown {st : Strand P} {f : Frame P} {prior : List Access} {p : Pl
     rw [← gone]
     refine shown_of acc root ?_
     unfold HandleSource at src
-    rcases root with root | root <;> simp only [root] at src <;>
-      exact selected_counts h acc live counted src.1
+    rcases root with root | root <;> simp only [root] at src
+    · exact src.1.elim (selected_counts h acc live counted) (kept_counts h acc live counted)
+    · exact selected_counts h acc live counted src.1
 
 /-- A word that a guard reads is one a stored handle names. -/
 theorem word_shown {act : ActId} {p : Place} (src : m.guardWordSource act p = true) : g.root p.root = false := by

@@ -61,13 +61,13 @@ theorem Store.handleAtRoot {store : Store} {p : Place} {h : Held} {o : ObjId}
 
 /-- The lifetime conclusion of object protection for a concrete handle read,
 of a frozen value or a word. -/
-theorem ObjectRetained.of_handle {P : Type} {m n : Machine P} {o : ObjId} {r : Root}
+theorem ObjectRetained.of_handle {P : Type} {m n : Machine P} {o : ObjId}
     (actual : ∃ ob, m.obj? o = some ob ∧ ob.live = true ∧ 0 < ob.handles)
-    (solo : n.liveRoot o r = true) : ObjectRetained m n o := by
+    (solo : n.liveAt o = true) : ObjectRetained m n o := by
   obtain ⟨ob, found, live, _⟩ := actual
   simp only [ObjectRetained, found]
   refine ⟨live, ?_⟩
-  unfold Machine.liveRoot at solo
+  unfold Machine.liveAt at solo
   cases h : n.obj? o with
   | none => simp [h] at solo
   | some other =>
@@ -103,21 +103,37 @@ theorem handleOfAgreement (pos : MemberPosition c env m y k st start n)
   omega
 
 /-- Ordinary agreement starts the induction. For a frozen field the
-preceding read supplies actual liveness before protection is needed. -/
+preceding read, or the route that keeps the value it lies in, supplies actual
+liveness before protection is needed. -/
 theorem selectedHandleOfReads (pos : MemberPosition c env m y k st start n)
-    (facts : MemberFacts c env J V den T m) (here : n.strand? y = some t)
+    (facts : MemberFacts c env J V den T m) (here : n.strand? y = some t) {kept : ObjId → Prop}
     {reads prior : List Access} {words : List Place}
-    (sources : HandleSources n t f reads words) (earlier : prior ⊆ reads)
+    (sources : HandleSources kept n t f reads words) (earlier : prior ⊆ reads)
+    (borrowed : ∀ i, kept i → ∃ ob, m.obj? i = some ob ∧ ob.live = true ∧ 0 < ob.handles)
     (ordinary : ∀ p, ReadIn prior p → MemberStorage n t p → OrdinaryRoot p.root →
       PlaceAgrees m.store n.store p)
     (frozen : ∀ p, ReadIn prior p → ∀ i, p.root = .frozen i →
-      n.liveRoot i (.frozen i) = true → (m.obj? i).map Obj.live = some true →
+      n.liveAt i = true → (m.obj? i).map Obj.live = some true →
       OutsidePreserves c env start m y p)
-    (selected : SelectsHandle n.store t f (ReadIn prior) o) :
+    (selected : SelectsHandle kept n.store t f (ReadIn prior) o) :
     ∃ ob, m.obj? o = some ob ∧ ob.live = true ∧ 0 < ob.handles := by
   obtain ⟨u, lookup, _, agree⟩ := pos.control
   have same : u = t := Option.some.inj (lookup.symm.trans here)
   subst u
+  have through {p : Place} {h : Held} {i j : ObjId} (read : ReadIn prior p) (root : p.root = .frozen i)
+      (get : n.store.get? p = some h) (has : j ∈ h.handleList)
+      (outer : ∃ ob, m.obj? i = some ob ∧ ob.live = true ∧ 0 < ob.handles) :
+      ∃ ob, m.obj? j = some ob ∧ ob.live = true ∧ 0 < ob.handles := by
+    have mem : ReadIn reads p := earlier read
+    obtain ⟨before, rest, splitAt⟩ := List.append_of_mem mem
+    have source := sources.1 before _ rest splitAt
+    change HandleSource kept n t f before p at source
+    have solo := Machine.liveAt_of_root (source.live (.inl root))
+    have live : (m.obj? i).map Obj.live = some true := by
+      obtain ⟨ob, lookup, alive, _⟩ := outer
+      simp [lookup, alive]
+    refine pos.handleOfAgreement facts (agree p ?_ (frozen p read i root solo live)) get has
+    simpa only [MemberRetained, root] using ObjectRetained.of_handle outer solo
   induction selected with
   | @selected p h obj read _ get has root =>
     have base : OrdinaryRoot p.root ∧ MemberStorage n t p := by
@@ -125,29 +141,20 @@ theorem selectedHandleOfReads (pos : MemberPosition c env m y k st start n)
       · simp [OrdinaryRoot, MemberStorage, hr]
       · simp [OrdinaryRoot, MemberStorage, hr, held]
     exact pos.handleOfAgreement facts (ordinary p read base.2 base.1) get has
-  | @frozen obj p h o _ read root get has ih =>
-    have mem : ReadIn reads p := earlier read
-    obtain ⟨before, rest, splitAt⟩ := List.append_of_mem mem
-    have source := sources.1 before _ rest splitAt
-    change HandleSource n t f before p at source
-    simp only [HandleSource, root] at source
-    have live : (m.obj? obj).map Obj.live = some true := by
-      obtain ⟨ob, lookup, alive, _⟩ := ih
-      simp [lookup, alive]
-    have outside := frozen p read obj root source.2 live
-    refine pos.handleOfAgreement facts (agree p ?_ outside) get has
-    simpa only [MemberRetained, root] using ObjectRetained.of_handle ih source.2
+  | frozen _ read root get has ih => exact through read root get has ih
+  | field here read root get has => exact through read root get has (borrowed _ here)
 
 /-- Only the sources of the selection need protection. Each can be a
 subvalue, including a field of an intermediate frozen object. -/
 theorem selectedHandle (pos : MemberPosition c env m y k st start n)
-    (facts : MemberFacts c env J V den T m) (here : n.strand? y = some t)
+    (facts : MemberFacts c env J V den T m) (here : n.strand? y = some t) {kept : ObjId → Prop}
     {reads prior : List Access} {words : List Place}
-    (sources : HandleSources n t f reads words) (earlier : prior ⊆ reads)
+    (sources : HandleSources kept n t f reads words) (earlier : prior ⊆ reads)
+    (borrowed : ∀ i, kept i → ∃ ob, m.obj? i = some ob ∧ ob.live = true ∧ 0 < ob.handles)
     (outside : ∀ p, ReadIn prior p → OutsidePreserves c env start m y p)
-    (selected : SelectsHandle n.store t f (ReadIn prior) o) :
+    (selected : SelectsHandle kept n.store t f (ReadIn prior) o) :
     ∃ ob, m.obj? o = some ob ∧ ob.live = true ∧ 0 < ob.handles := by
-  refine pos.selectedHandleOfReads facts here sources earlier ?_ (fun p read _ _ _ _ =>
+  refine pos.selectedHandleOfReads facts here sources earlier borrowed ?_ (fun p read _ _ _ _ =>
     outside p read) selected
   intro p read storage kind
   obtain ⟨u, lookup, _, agree⟩ := pos.control
@@ -163,8 +170,9 @@ theorem selectedHandle (pos : MemberPosition c env m y k st start n)
 /-- The frozen accesses in the isolated row have the agreement required
 by `MemberNeeds`. Only reads before this access can justify it. -/
 theorem frozenAccess (pos : MemberPosition c env m y k st start n)
-    (facts : MemberFacts c env J V den T m) (here : n.strand? y = some t)
-    {reads : List Access} {words : List Place} (sources : HandleSources n t f reads words)
+    (facts : MemberFacts c env J V den T m) (here : n.strand? y = some t) {kept : ObjId → Prop}
+    {reads : List Access} {words : List Place} (sources : HandleSources kept n t f reads words)
+    (borrowed : ∀ i, kept i → ∃ ob, m.obj? i = some ob ∧ ob.live = true ∧ 0 < ob.handles)
     (outside : ∀ p, ReadIn reads p → OutsidePreserves c env start m y p)
     {a : Access} (mem : a ∈ reads) (root : a.place.root = .frozen o)
     (safe : OutsidePreserves c env start m y a.place) :
@@ -175,21 +183,23 @@ theorem frozenAccess (pos : MemberPosition c env m y k st start n)
     exact fun _ h => List.mem_append_left _ h
   have source := sources.1 prior a rest splitAt
   simp only [HandleSource, root] at source
-  have actual := pos.selectedHandle facts here sources earlier
-    (fun p read => outside p (earlier read)) source.1
+  have actual := source.1.elim (pos.selectedHandle facts here sources earlier borrowed
+    (fun p read => outside p (earlier read))) (borrowed o)
   obtain ⟨u, _, _, agree⟩ := pos.control
   refine agree _ ?_ safe
-  simpa only [MemberRetained, root] using ObjectRetained.of_handle actual source.2
+  simpa only [MemberRetained, root] using ObjectRetained.of_handle actual (Machine.liveAt_of_root source.2)
 
 /-- A share selects its argument through the full list of row reads. -/
 theorem shareSource (pos : MemberPosition c env m y k st start n)
     (facts : MemberFacts c env J V den T m) (here : n.strand? y = some t)
     {evs : List RowEvent} {dest : Place} {next : P}
     (row : RowSources env n t f evs (.share o dest next))
+    (borrowed : ∀ i, FrozenBorrow.Order.Keeps n t.id i →
+      ∃ ob, m.obj? i = some ob ∧ ob.live = true ∧ 0 < ob.handles)
     (outside : ∀ p, ReadIn (RowEvent.accesses evs) p → OutsidePreserves c env start m y p) :
     ∃ ob, m.obj? o = some ob ∧ ob.live = true ∧ 0 < ob.handles :=
   pos.selectedHandle (prior := RowEvent.accesses evs) facts here row.2.2.1
-    (fun _ h => h) outside row.2.2.2.1
+    (fun _ h => h) borrowed outside row.2.2.2.1
 
 end MemberPosition
 end Kernel

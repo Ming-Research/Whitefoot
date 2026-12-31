@@ -54,14 +54,8 @@ theorem object_root {x : ObjId} {kind : ObjKind} (h : kind.root x = .frozen o �
     x = o := by
   cases kind <;> simp [ObjKind.root] at h <;> exact h
 
-theorem live_of_root {r : Root} (h : m.liveRoot o r = true) : m.liveAt o = true := by
-  unfold Machine.liveRoot at h
-  unfold Machine.liveAt
-  cases found : m.obj? o with
-  | none => simp [found] at h
-  | some ob =>
-    simp only [found, Option.any_some, Bool.and_eq_true] at h ⊢
-    exact h.1.2
+theorem live_of_root {r : Root} (h : m.liveRoot o r = true) : m.liveAt o = true :=
+  Machine.liveAt_of_root h
 
 theorem there_of_live (h : m.liveAt o = true) : ∃ ob, m.obj? o = some ob ∧ ob.live = true := by
   unfold Machine.liveAt at h

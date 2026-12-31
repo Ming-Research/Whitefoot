@@ -23,68 +23,29 @@ variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q}
 
 /-- Project only after fixing the route. The stored handle at return
 is the last crossing of that very chain. -/
-theorem Chain.returnStorage (chain : Chain ls o) {p : Place} {t : Strand P}
+theorem Chain.memberStorage (chain : Chain ls o) {p : Place} {t : Strand P}
     (root : p.root = .frozen o) (links : ∀ l ∈ ls, l.atStore m.store) :
-    ReplayStorageProof.ReturnStorage m t p := by
+    MemberStorage m t p := by
   obtain ⟨l, hl, eq⟩ := chain.last
   subst o
-  simp only [ReplayStorageProof.ReturnStorage, root]
+  simp only [MemberStorage, root]
   exact ⟨l.place, .owned (.handle l.obj), links l hl, List.mem_cons_self⟩
 
-theorem Source.returnStorage {ctx : Context P} {es store p route}
+theorem Source.memberStorage {ctx : Context P} {es store p route}
     (source : Source ctx es store p route o) :
-    ReplayStorageProof.ReturnStorage ctx.machine ctx.strand p :=
-  source.chain.1.returnStorage source.root fun l hl => (source.chain.2 l hl).1
+    MemberStorage ctx.machine ctx.strand p :=
+  source.chain.1.memberStorage source.root fun l hl => (source.chain.2 l hl).1
 
-theorem Protected.returnStorage {store h loan} (safe : Protected m store h loan)
+theorem Protected.memberStorage {store h loan} (safe : Protected m store h loan)
     {idx : Nat} {d : Dependency} (occ : loan.others[idx]? = some d) (t : Strand P) :
-    ReplayStorageProof.ReturnStorage m t d.place := by
+    MemberStorage m t d.place := by
   obtain ⟨⟨_, root, chain⟩, _, _, _, look⟩ := safe.dependencies d (List.mem_of_getElem? occ)
-  exact chain.returnStorage root fun l hl => (look l hl).2.1
-
-/-- Keep the agreed physical occurrence as well as the count. -/
-def Link.agreed (l : Link) (m n : Machine P) : Prop :=
-  PlaceAgrees m.store n.store l.place ∧ l.atStore m.store ∧
-    ∃ ob, m.obj? l.obj = some ob ∧ ob.live = true ∧ 0 < ob.handles
-
-private theorem transferLink (facts : MemberFacts c env J V den T m)
-    (pos : MemberPosition c env m y k st start n) {l : Link}
-    (get : l.atStore n.store) (same : PlaceAgrees m.store n.store l.place) :
-    l.agreed m n := by
-  have has : l.obj ∈ (Held.owned (.handle l.obj)).handleList := List.mem_cons_self
-  exact ⟨same, (same.2 _ (ov_covers_refl _)).trans get,
-    pos.handleOfAgreement facts same get has⟩
-
-theorem Chain.agreement (chain : Chain ls o) (facts : MemberFacts c env J V den T m)
-    (hist : MemberHistory c env start m y k st) (pos : MemberPosition c env m y k st start n)
-    (links : ∀ l ∈ ls, l.atStore n.store ∧ n.liveRoot l.obj (.frozen l.obj) = true)
-    (layers : ∀ l ∈ ls, OrdinaryRoot l.place.root →
-      Ordinary.HolderLayers c env V den start m n y st l.place) :
-    ∀ l ∈ ls, l.agreed m n := by
-  induction chain with
-  | first l base =>
-    have ord : OrdinaryRoot l.place.root := by
-      rcases base with ⟨_, _, root⟩ | ⟨_, root⟩ <;> rw [root] <;> trivial
-    intro x hx
-    obtain rfl := List.mem_singleton.mp hx
-    exact transferLink facts pos (links _ List.mem_cons_self).1
-      ((layers _ List.mem_cons_self ord).agrees facts hist pos)
-  | @inner tail u l outer root ih =>
-    have prior := ih (fun x hx => links x (List.mem_cons_of_mem _ hx))
-      (fun x hx => layers x (List.mem_cons_of_mem _ hx))
-    intro x hx
-    rcases List.mem_cons.mp hx with rfl | mem
-    · obtain ⟨container, hc, eq⟩ := outer.last
-      subst u
-      have live := (links container (List.mem_cons_of_mem _ hc)).2
-      exact transferLink facts pos (links _ List.mem_cons_self).1
-        (ObjectPlaces.frozenAgreement facts hist pos root live (prior container hc).2.2)
-    · exact prior x mem
+  exact chain.memberStorage root fun l hl => (look l hl).2.1
 
 /-- Supply both the place and the lifetime used when replay pauses. -/
 theorem Chain.field (chain : Chain ls o) (facts : MemberFacts c env J V den T m)
     (hist : MemberHistory c env start m y k st) (pos : MemberPosition c env m y k st start n)
-    (links : ∀ l ∈ ls, l.atStore n.store ∧ n.liveRoot l.obj (.frozen l.obj) = true)
+    (links : ∀ l ∈ ls, l.atStore n.store ∧ n.liveAt l.obj = true)
     (layers : ∀ l ∈ ls, OrdinaryRoot l.place.root →
       Ordinary.HolderLayers c env V den start m n y st l.place)
     {p : Place} (root : p.root = .frozen o) :
@@ -110,7 +71,7 @@ theorem Source.memberField {ctx : Context P} {es store p route}
     (∀ l ∈ route.links o, l.agreed m ctx.machine) ∧ OutsidePreserves c env start m y p ∧
       ObjectRetained m ctx.machine o ∧ PlaceAgrees m.store ctx.machine.store p :=
   source.chain.1.field facts hist pos
-    (fun l hl => ⟨(source.chain.2 l hl).1, source.allLive res l hl⟩) layers source.root
+    (source.anchored res).links layers source.root
 
 /-- Select by occurrence in the remaining dependencies, even if the
 same place also occurs elsewhere in the list. -/
@@ -126,7 +87,7 @@ theorem Protected.memberField {store h loan} (safe : Protected n store h loan)
   have mem := List.mem_of_getElem? occ
   obtain ⟨⟨u, root, chain⟩, _, _, _, look⟩ := safe.dependencies dep mem
   exact ⟨u, root, chain.field facts hist pos
-    (fun l hl => ⟨(look l hl).2.1, safe.live res mem hl⟩) layers root⟩
+    (fun l hl => ⟨(look l hl).2.1, Machine.liveAt_of_root (safe.live res mem hl)⟩) layers root⟩
 
 /-- Compare every occurrence of a borrowed operand at the final row
 prefix. A nested read can use a different object from the borrowed one. -/
@@ -157,7 +118,7 @@ theorem Checked.memberLoan {ctx : Context P} {ev : Evaluation} {loan u bound}
   have sub := Route.inherited_links via
   obtain ⟨_, _, oldLife, oldField⟩ := formed.1.field facts hist pos
     (fun l hl => ⟨(checked.source.chain.2 l (sub l hl)).1,
-      checked.source.allLive res l (sub l hl)⟩)
+      Machine.liveAt_of_root (checked.source.allLive res l (sub l hl))⟩)
     (fun l hl => selected l (sub l hl)) formed.2.2.2
   exact ⟨formed, le, kept, safe, same, field, life, oldField, oldLife,
     fun idx d occ => safe.memberField res occ facts hist pos (others idx d occ)⟩

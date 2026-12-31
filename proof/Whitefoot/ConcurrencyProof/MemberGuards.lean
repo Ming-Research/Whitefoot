@@ -1,8 +1,10 @@
 module
 
+public import Whitefoot.ConcurrencyProof.BorrowHome
 public import Whitefoot.ConcurrencyProof.JoinFrozen
 public import Whitefoot.ConcurrencyProof.MemberScopes
 public import Whitefoot.ConcurrencyProof.ObjectEvents
+public import Whitefoot.ConcurrencyProof.StepHistory
 public import Whitefoot.ConcurrencyProof.StepKeeps
 
 /-! # A member's step leaves what a guard outside the member reads (#1959)
@@ -581,20 +583,50 @@ theorem storedAlive {i : ObjId} {q : Place} {h : Held} (live : StoredHandlesLive
   obtain ⟨w, stored, has'⟩ := Store.handleAtRoot get has
   exact live _ stored i has'
 
+/-- An object a route at `u` keeps alive is alive at `w` too, where the places
+of its first handles have the values they have at `u`. -/
+theorem routeAlive {ls : List FrozenBorrow.Link} {i : ObjId} (chain : FrozenBorrow.Chain ls i)
+    (still : ∀ t, HeldLive.Alive u t → HeldLive.Alive w t →
+      w.store.root? (.frozen t) = u.store.root? (.frozen t))
+    (liveU : StoredHandlesLive u) (liveW : StoredHandlesLive w) :
+    (∀ l ∈ ls, l.atStore u.store) →
+    (∀ l ∈ ls, ((∃ act name, l.place.root = .binding act name) ∨ ∃ t, l.place.root = .state t) →
+      w.store.get? l.place = u.store.get? l.place) → HeldLive.Alive u i ∧ HeldLive.Alive w i := by
+  have self (l : FrozenBorrow.Link) : l.obj ∈ (Held.owned (.handle l.obj)).handleList := List.mem_cons_self
+  induction chain with
+  | first l base =>
+    intro links base'
+    have get := links l List.mem_cons_self
+    exact ⟨storedAlive liveU get (self l),
+      storedAlive liveW ((base' l List.mem_cons_self base).trans get) (self l)⟩
+  | @inner ls t l _ root ih =>
+    intro links base'
+    have get := links l List.mem_cons_self
+    have outer := ih (fun x h => links x (List.mem_cons_of_mem _ h)) fun x h => base' x (List.mem_cons_of_mem _ h)
+    have same : w.store.get? l.place = u.store.get? l.place := by
+      simp only [Store.get?, root, still t outer.1 outer.2]
+    exact ⟨storedAlive liveU get (self l), storedAlive liveW (same.trans get) (self l)⟩
+
 /-- An object a strand selects at `u` through the places it reads is alive at
 `w` too, where those places have the values they have at `u`. -/
-theorem selectsAlive {f : Frame P} {source : Place → Prop} {i : ObjId}
+theorem selectsAlive {kept : ObjId → Prop} {f : Frame P} {source : Place → Prop} {i : ObjId}
     (base : ∀ q, LocalTo [u.store] f.act st.reach.redirect q →
       ((∃ act name, q.root = .binding act name) ∨ ∃ t, q.root = .state t ∧ t ∈ st.reach.holding) →
       w.store.get? q = u.store.get? q)
     (still : ∀ t, HeldLive.Alive u t → HeldLive.Alive w t →
       w.store.root? (.frozen t) = u.store.root? (.frozen t))
     (liveU : StoredHandlesLive u) (liveW : StoredHandlesLive w)
-    (sel : SelectsHandle u.store st f source i) : HeldLive.Alive u i ∧ HeldLive.Alive w i := by
+    (borrowed : ∀ t, kept t → HeldLive.Alive u t ∧ HeldLive.Alive w t)
+    (sel : SelectsHandle kept u.store st f source i) : HeldLive.Alive u i ∧ HeldLive.Alive w i := by
   induction sel with
   | selected _ loc get has root =>
     exact ⟨storedAlive liveU get has, storedAlive liveW ((base _ loc root).trans get) has⟩
   | @frozen t q h i _ _ root get has ih =>
+    have same : w.store.get? q = u.store.get? q := by
+      simp only [Store.get?, root, still t ih.1 ih.2]
+    exact ⟨storedAlive liveU get has, storedAlive liveW (same.trans get) has⟩
+  | @field t q h i here _ root get has =>
+    have ih := borrowed t here
     have same : w.store.get? q = u.store.get? q := by
       simp only [Store.get?, root, still t ih.1 ih.2]
     exact ⟨storedAlive liveU get has, storedAlive liveW (same.trans get) has⟩
@@ -703,6 +735,27 @@ theorem Zone.keeps (zone : Zone c env last m p z a b k) (facts : Facts (P := P) 
     rintro ⟨i, eq, held⟩
     rw [holding] at held
     exact ⟨i, held, eq⟩
+  -- A route of the strand starts at a binding: it holds no state while it waits.
+  have borrowed {x : Machine P} (reachX : StoredHandlesLive x)
+      (still : ∀ i, HeldLive.Alive ub i → HeldLive.Alive x i → x.store.root? (.frozen i) = ub.store.root? (.frozen i))
+      (same : ∀ q, (∃ i ∈ g.objects, Base last b (m.originOf b) i q.root) → x.store.get? q = ub.store.get? q) :
+      ∀ i, FrozenBorrow.Order.Keeps ub st.id i → HeldLive.Alive ub i ∧ HeldLive.Alive x i := by
+    rintro i ⟨ls, route⟩
+    refine routeAlive route.path.chain still (handles ub reachB) reachX (fun l h => (route.path.links l h).1) ?_
+    rintro l h (⟨act, name, root⟩ | ⟨t, root⟩)
+    · refine same _ ⟨o, targeted, .inl ⟨act, name, root, ?_, ?_⟩⟩
+      · have here := (route.origin l h).later reachB restB
+          ((FrameStep.inv_reaches reachB (FrameStep.inv_start c)).ids st mem) (route.path.links l h).1 root
+        rw [id] at here
+        exact here
+      · have near := (route.origin l h).near act name root
+        rw [id, origin] at near
+        exact near
+    · obtain ⟨x, look, _, holds⟩ := route.holding l h t root
+      rw [id, test.look] at look
+      cases look
+      rw [StepHistory.waitsUnheld reachB b st _ _ _ _ test.look test.mode] at holds
+      cases holds
   refine ⟨fun e he => ?_, fun r hr => under _ (places r hr)⟩
   refine ⟨fun i _ => zone.calm toA step tail concerns strand e he i,
     fun acc kind => ⟨fun claim q hq same => ?_, fun writes r hr => ?_⟩⟩
@@ -755,12 +808,15 @@ theorem Zone.keeps (zone : Zone c env last m p z a b k) (facts : Facts (P := P) 
       have source := sources.1 prior r rest split
       unfold HandleSource at source
       rw [root] at source
-      obtain ⟨_, aliveA⟩ := selectsAlive (st := { st with holding := g.objects }) (w := ua)
+      obtain ⟨_, aliveA⟩ := source.1.elim (selectsAlive (st := { st with holding := g.objects }) (w := ua)
         (fun q loc base => baseA q (selected q loc base)) stillA
-        (handles ub reachB) (handles ua reachA) source.1
-      obtain ⟨_, aliveV⟩ := selectsAlive (st := { st with holding := g.objects }) (w := va)
+        (handles ub reachB) (handles ua reachA) (borrowed (handles ua reachA) stillA baseA))
+        (borrowed (handles ua reachA) stillA baseA i)
+      have fromV := fun q base => (sameV q base).trans (baseA q base)
+      obtain ⟨_, aliveV⟩ := source.1.elim (selectsAlive (st := { st with holding := g.objects }) (w := va)
         (fun q loc base => (sameV q (selected q loc base)).trans (baseA q (selected q loc base))) stillV
-        (handles ub reachB) (handles va reachV) source.1
+        (handles ub reachB) (handles va reachV) (borrowed (handles va reachV) stillV fromV))
+        (borrowed (handles va reachV) stillV fromV i)
       obtain ⟨_, foundV, liveV⟩ := aliveV
       have absent := (ObjectPlaces.frozenEvents reachA (.step _ _ _ _ step (.refl _)) i
         (by simp [foundV, liveV]) e he acc kind (same.trans root)

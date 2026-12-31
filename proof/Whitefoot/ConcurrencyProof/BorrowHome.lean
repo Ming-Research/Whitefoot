@@ -34,6 +34,16 @@ private theorem sameLater {x y : StrandId} (reach : Reaches c env (Machine.start
   exact ⟨fun h => (same z (old (left.above h))).mp h,
     fun h => (same z (old (right.above h))).mpr h⟩
 
+/-- A binding on the actor's side of each context boundary stays there. -/
+theorem BindingOrigin.later {y : StrandId} (basis : BindingOrigin m y l.place)
+    (reach : Reaches c env (Machine.start c) m) (path : Reaches c env m v) (current : Lineage.Reserved m y)
+    (held : l.atStore m.store) (root : l.place.root = .binding act name) : Ordinary.Same v y act.1 := by
+  unfold Link.atStore at held
+  have handle : m.heldAt l.obj (.place l.place) = true := decide_eq_true held
+  have live := HandleSteps.held_act reach handle root
+  exact sameLater reach path current ((FrameStep.inv_reaches reach (FrameStep.inv_start c)).acts act live).2
+    (basis.localRoot act name root)
+
 theorem BindingOrigin.atEvent (basis : BindingOrigin m src.concerns l.place)
     (reach : Reaches c env (Machine.start c) m) (move : stepAt c env m src = some n)
     (path : Reaches c env n v) (held : l.atStore m.store)
@@ -51,11 +61,7 @@ theorem BindingOrigin.atEvent (basis : BindingOrigin m src.concerns l.place)
     have used := inv.ids st (List.mem_of_find?_eq_some lookup)
     rw [StepWalk.found_id lookup] at used
     exact used
-  unfold Link.atStore at held
-  have handle : m.heldAt l.obj (.place l.place) = true := decide_eq_true held
-  have live := HandleSteps.held_act reach handle root
-  exact ⟨sameLater reach (.step _ _ _ _ move path) current (inv.acts act live).2
-    (basis.localRoot act name root), ⟨0, (basis.near act name root).trans (List.prefix_append _ _)⟩⟩
+  exact ⟨basis.later reach (.step _ _ _ _ move path) current held root, ⟨0, (basis.near act name root).trans (List.prefix_append _ _)⟩⟩
 
 /-- Only the writer needs isolation, on the already completed cut. -/
 theorem writerContext (g : HolderOrder.Good c env J V den v)

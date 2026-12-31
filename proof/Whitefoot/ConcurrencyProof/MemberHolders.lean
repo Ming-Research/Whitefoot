@@ -195,14 +195,15 @@ theorem heldRoot (reach : Reaches c env (Machine.start c) u) (frozen : FrozenHol
 
 /-- A step that selects a handle of a shared object reads a place above one
 that holds it. -/
-theorem selectsPlace {f : Frame P} {source : Place → Prop} (reach : Reaches c env (Machine.start c) u)
-    (frozen : FrozenHoldsNoShared u) (shared : OfShared u o) (sel : SelectsHandle u.store y f source o) :
+theorem selectsPlace {kept : ObjId → Prop} {f : Frame P} {source : Place → Prop} (reach : Reaches c env (Machine.start c) u)
+    (frozen : FrozenHoldsNoShared u) (shared : OfShared u o) (sel : SelectsHandle kept u.store y f source o) :
     ∃ p q, source p ∧ p.covers q = true ∧ u.heldAt o (.place q) = true := by
   cases sel with
   | selected from' _ get has _ =>
     obtain ⟨q, cov, held⟩ := HandlePlaces.handle_place get has
     exact ⟨_, q, from', cov, held⟩
-  | frozen _ _ root get has => exact absurd ⟨_, .inl root⟩ (heldRoot reach frozen shared get has)
+  | frozen _ _ root get has | field _ _ root get has =>
+    exact absurd ⟨_, .inl root⟩ (heldRoot reach frozen shared get has)
 
 /-- An object that a step gives its record was created from the origin the
 step runs in. -/

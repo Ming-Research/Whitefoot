@@ -270,9 +270,9 @@ theorem accesses (match' : MemberPrefixesMatch) (defined : TakenMemberStepsDefin
     have r' : a'.place.root = .frozen i := same.symm.trans r
     have rows₁ := T.law.rows m₁ T.reach₁
     have rows₂ := T.law.rows m₂ T.reach₂
-    cases valueUse T.reach T.first rows₁ T.own he kind (.inl r) with
+    cases valueUse T.reach T.first rows₁ rows₁.keptBy T.own he kind (.inl r) with
     | made _ absent there =>
-      cases valueUse T.reach T.second rows₂ T.own' he' kind' (.inl r') with
+      cases valueUse T.reach T.second rows₂ rows₂.keptBy T.own' he' kind' (.inl r') with
       | made _ _ there' => exact (T.notBoth absent there there').elim
       | selected _ _ _ _ _ alive =>
         obtain ⟨_, found, _⟩ := HandleOrder.there_of_live (HandleOrder.live_of_root alive)
@@ -280,7 +280,7 @@ theorem accesses (match' : MemberPrefixesMatch) (defined : TakenMemberStepsDefin
         cases found
       | guard _ _ _ source => simp [Machine.guardWordSource, r'] at source
     | selected _ _ _ _ _ alive _ frozen =>
-      cases valueUse T.reach T.second rows₂ T.own' he' kind' (.inl r') with
+      cases valueUse T.reach T.second rows₂ rows₂.keptBy T.own' he' kind' (.inl r') with
       | made _ absent _ =>
         obtain ⟨_, found, _⟩ := HandleOrder.there_of_live (HandleOrder.live_of_root alive)
         rw [absent] at found
