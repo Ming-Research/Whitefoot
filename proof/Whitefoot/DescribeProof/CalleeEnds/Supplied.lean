@@ -101,7 +101,9 @@ theorem supplied_result {R : Reader} {src : SourceProgram} (laws : StateLaws (R.
     (close : t.closes = true → ∀ e ∈ Prelude.closedInvariants (R.setting src) ty,
       ExitHolds (R.setting src).toRelSetting
         (returnFrame (R.setting src) params result a1.store a2.store a2.history)
-        info.contract.result (e.atResult info.contract.result)) :
+        info.contract.result (returnClause (R.setting src) info.contract
+          (returnFrame (R.setting src) params result a1.store a2.store a2.history)
+          (e.atResult info.contract.result))) :
     ResultGiven R src info a1 a2 params result := by
   have promised := contract.trans decl.contract
   have name : info.contract.result = sig.contract.result := by

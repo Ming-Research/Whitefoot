@@ -224,7 +224,7 @@ theorem returnedB_sound (constants : ∀ x, σ.constant x = none) {st : State σ
     simp only [Bool.and_eq_true] at e
     exact e
   · obtain ⟨no, held⟩ := namesRead_sound uses (List.mem_flatMap.mpr ⟨(s, tag), hs, hu⟩)
-    refine ⟨held, fun atEntry some_ => ?_⟩
+    refine .inl ⟨held, fun atEntry some_ => ?_⟩
     rw [no] at some_
     cases some_
 

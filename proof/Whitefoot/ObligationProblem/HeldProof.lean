@@ -1084,15 +1084,15 @@ theorem heldType_held (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc :
         have hv : (Cursor.place s q).value? = some w := (Frozen.place_value s q).trans ho
         simp only [stepIndex, he, hv, hk, h2, Option.map_some]
       · cases h
-  | .lit .., _, _, _, h => by unfold heldType at h; cases h
-  | .flt .., _, _, _, h => by unfold heldType at h; cases h
-  | .name _, _, _, _, h => by unfold heldType at h; cases h
-  | .entry _, _, _, _, h => by unfold heldType at h; cases h
-  | .measure .., _, _, _, h => by unfold heldType at h; cases h
-  | .row .., _, _, _, h => by unfold heldType at h; cases h
-  | .add .., _, _, _, h => by unfold heldType at h; cases h
-  | .sub .., _, _, _, h => by unfold heldType at h; cases h
-  | .mul .., _, _, _, h => by unfold heldType at h; cases h
+  | .lit .., _, _, h => by unfold heldType at h; cases h
+  | .flt .., _, _, h => by unfold heldType at h; cases h
+  | .name _, _, _, h => by unfold heldType at h; cases h
+  | .entry _, _, _, h => by unfold heldType at h; cases h
+  | .measure .., _, _, h => by unfold heldType at h; cases h
+  | .row .., _, _, h => by unfold heldType at h; cases h
+  | .add .., _, _, h => by unfold heldType at h; cases h
+  | .sub .., _, _, h => by unfold heldType at h; cases h
+  | .mul .., _, _, h => by unfold heldType at h; cases h
 
 theorem heldValue_val (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : CountedSources σ st v f us)
     {ask : List Stated → Stated → Bool} (hask : AskSound (Backed f us) f ask) {bs : List Binder} {gs : List Rel}
