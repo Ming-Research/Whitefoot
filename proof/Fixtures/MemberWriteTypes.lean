@@ -92,7 +92,7 @@ example (r : Root) : RowKept.Protected ⟨r, [1]⟩ ⟨r, [0, 0]⟩ :=
 
 example (r : Root) : ¬ RowKept.Protected ⟨r, [0]⟩ ⟨r, [0, 0]⟩ := by
   intro safe
-  exact safe ⟨r, [0]⟩ (by simp [Place.covers]) (by decide) (ov_covers_refl _)
+  exact safe ⟨r, [0]⟩ (by simp [Place.covers]) (by simp) (ov_covers_refl _)
 
 /-- Check that the reduced input can discharge the actual handle-view
 boundary, with the same physical reading and type table. -/

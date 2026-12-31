@@ -79,13 +79,14 @@ theorem RedirectRows.memberWritesTyped {H : Machine SourcePt → Prop} (D : Redi
     (mutable.imp_left fun ⟨act, name, root, _⟩ => ⟨act, name, root⟩)
     fun u ut h z w d prior writes named => (all u (Nat.lt_of_le_of_lt ut lt) h z w d prior writes named).2
   obtain ⟨copies⟩ := sources.copies
+  obtain ⟨ctx, member, frames, statements⟩ :=
+    sources.statements _ _ _ _ _ _ _ _ L free _ (List.getElem?_eq_getElem L.index)
   refine ⟨ext, fun ty read => ?_⟩
   refine L.write_at_launch run jt lt made write program below writers (xs[k.index]'L.index).1
     D.cells free live types read active ?_
   intro d u m z v b latest hit shortest
-  exact (sources.sources _ _ _ _ _ _ _ _ L free _ _ _ _ _ far ty read _
-    (List.getElem?_eq_getElem L.index) d u m z v b latest hit shortest).imp_right
-      fun ran => ran.source L run rows end_ live types copies D.cells free
+  exact (statements.source frames member L run end_ far read latest hit shortest).imp_right
+    fun ran => ran.source L run rows end_ live types copies D.cells free
 
 #print axioms RedirectRows.memberWritesTyped
 

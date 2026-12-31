@@ -5,7 +5,7 @@ import Fixtures.WordCalls
 
 namespace WordPrivacy
 
-open Kernel Kernel.WordOrigins Kernel.RootChanges Kernel.HandleTypes
+open Probe.Concurrency Kernel Kernel.WordOrigins Kernel.RootChanges Kernel.HandleTypes
 
 /-- A struct whose one field is a shared handle, the handle, the cell that is
 the shared object's state, and a scalar. -/
@@ -41,8 +41,8 @@ def follow : BNode → List BNode
   | .type 1 => [.type 2]
   | _ => []
 
-def judges : Judges Probe.Path' :=
-  { Probe.Concurrency.pathJudges with
+def judges : Judges Path' :=
+  { pathJudges with
     nodes := [.callable 0, .callable 1, .type 0, .type 1], next := follow, oneWord := fun t => t == 2 }
 
 def number : Ty → Nat
@@ -111,7 +111,7 @@ theorem parcel_reaches : judges.reachesWord [.callable 0] = true :=
 
 /-- A graph that stops at the handle type, as a walk of the owned parts
 does, is no `TypeNodes`. -/
-example {J : Judges Probe.Path'} {node : Ty → Nat → Prop} {i : Nat} (at_ : node .shared i)
+example {J : Judges Path'} {node : Ty → Nat → Prop} {i : Nat} (at_ : node .shared i)
     (stops : J.next (.type i) = []) : ¬ TypeNodes cells J node := by
   intro nodes
   obtain ⟨_, _, edge⟩ := nodes.state .shared i .shared .cell at_ rfl (by decide)
