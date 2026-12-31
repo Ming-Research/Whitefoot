@@ -405,7 +405,7 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
           rcases cell : measured? prm src p with _ | ⟨b, how⟩
           · exact whole
           cases how with
-          | constant | elements | word => exact whole
+          | constant | elements | word | pages => exact whole
           | entries =>
             dsimp only
             cases holds : referentHolder? b with

@@ -288,6 +288,7 @@ private theorem graft_operands (prm : RowParams) (src : Source) (act : ActId) (s
               · exact place _ _
       · split
         · exact place _ _
+        · exact place _ _
         · split
           · refine (place _ _).trans (congrArg _ (funext fun q => ?_))
             simp only [graft, graft_pages]

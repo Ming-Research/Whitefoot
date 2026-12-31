@@ -282,6 +282,8 @@ def stepsOf (at_ : At Ty) : Nat → Tree → Nat → RPlace Ty → List Tree →
       -- The type gives this length: the atom that names it is a value.
       | none, some (.constant _) => if rest.isEmpty then return p else throw (.form "a step below a length")
       | none, some (.word _) => throw (.form "a measure below a word")
+      -- A type's own measures name no page count, which only a page selector does.
+      | none, some (.pages ..) => throw (.form "a page count without a page selector")
       | none, none =>
         if x.text == "all" && at_.inp.tc.segmented t then
           access

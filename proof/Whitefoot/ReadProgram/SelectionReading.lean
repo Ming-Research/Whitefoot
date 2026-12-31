@@ -50,7 +50,7 @@ private theorem placeApart {b : Built} {fn : String} {bt : BodyTypes Ty} (h : b.
   dsimp only at eq
   split at eq
   · split at eq <;> cases eq
-    · rfl
+    · split <;> rfl
     · exact stepApart h _ _ _ hm
   · obtain ⟨t, _, e⟩ := Option.map_eq_some_iff.mp (Prod.mk.inj eq).2
     cases e
