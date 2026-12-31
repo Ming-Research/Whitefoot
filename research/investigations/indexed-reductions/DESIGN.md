@@ -631,3 +631,53 @@ and in none of 20 with no race after it (run 53046354833).
 
 Marks, paged storage and an outer loop that runs in order were right before.
 What the extra branch costs a dense join was not measured.
+
+## Open: the reads a split adds
+
+A program built with `--par` can still have a data race after the repair of
+the join. Before its first iteration a split loop reads storage that the
+source does not read there: the length of the array it accumulates into, which
+sizes the private cells; every measure and `Box` pointer of the owner, where a
+call makes the updates and each leaf is given a copy of the owner; the
+pointers its captures go through; and lengths that only price the split. PAR-1
+and PAR-2 judge the accesses of the source, so they rightly grant the overlap
+with a statement or an iteration that writes one of these. The race is the
+implementation's.
+
+Four shapes show it, each with the repaired join, a hosted runner of four
+cores and four workers. All 30 results of each were right; the races are those
+of one run under ThreadSanitizer.
+
+| Program in `added-reads/` | What is read early | What writes it | Races | Run |
+|---|---|---|---|---|
+| `append_beside_split.wf` | the length of `w` | an adjacent `place_back` on `w` | 1 | 53039312628 |
+| `sibling_window.wf` | the length of `s.log`, for the copy of `s` | an adjacent `place_back` on `s.log` | 1 | 53042008801 |
+| `records.wf` | the length of every `t[i].gate`, for the copy of `t` | another outer iteration's `place_back` | 16 | 53041545060 |
+| `replaced_box.wf` | the pointer in `cells^` | the outer iteration that replaces the `Box` | 2 | 53042480302 |
+
+In the last shape the length may also be read through the replaced pointer,
+from a block already released. That is inferred from the code and was not
+observed.
+
+To run one, build it with `--par --sanitize thread` and set `WF_WORKERS=4`.
+
+### What the code shows about a repair
+
+A repair must judge these reads beside the accesses of the source. Reading the
+code for it showed four things; none was tried:
+
+- A loop with a separation certificate is judged on a path of its own
+  (`semantic/kernel/permission/apart.rs`), with the certificate's steps as
+  facts and its two iterations ordered. The added reads need the same there.
+- A helper may accumulate under a row as wide as `writes(flags)`, which covers
+  the length too. Compared as written, it would take the inner split away from
+  nested loops that are right, such as those of
+  `tests/programs/parallel/indexed_calls.wf`. An accumulating write reaches no
+  measure (PAR-4), so such writes have to be told apart first.
+- Whole bodies are emitted for the overlapped or the sequential world. Nothing
+  lets one call in a chunk alone enter the sequential clone of its callee.
+- The permission is judged before it is settled which loops split and which
+  arrays get private cells. A conflict therefore has to name the function and
+  the loop its read comes from, to be dropped where that loop does not split,
+  and the kept permissions of an incremental check have to hold the reads they
+  were judged with.
