@@ -24,7 +24,7 @@ The model and its fixtures share one precompiled Lean library, and each has a ro
 
 ### decision lean-model-files-are-lean-modules
 Every file of the Lean model is a Lean module with its definitions exposed, so what imports it does not depend on its proofs; the fixtures are ordinary files.
-- replaced: Model files outside Lean's module system were on main; the owner changed it, because a change inside one proof rebuilt every file that imports it, 748 s against 21 s (data: `research/investigations/test-economy/lean-rebuilds.md`).
+- replaced: Keeping the model's files outside Lean's module system was on main; the owner changed it, because a change inside one proof rebuilt every file that imports it, 748 s against 21 s (data: `research/investigations/test-economy/lean-rebuilds.md`).
 
 ### decision the-host-layer-is-modeled-once
 The model has one host call layer; appendix B's host functions and the outcomes and histories it permits are outside, a parameter of each theorem that depends on them.
@@ -1084,7 +1084,7 @@ The Lean proof for paths below a reference parameter assumes the row or contract
 
 ### decision lean-unwritten-parameters-keep-their-entry-contents
 In the Lean proof a parameter's version keeps its entry contents where the row writes nothing of it, and has content of its type where the row does, even after the parameter ended or was assigned.
-- replaced: typed content was claimed only while the parameter is valid and never assigned, and for what a used reference selects; the architect changed it for the owner, because a loop no longer takes an unwritten parameter's version from the store.
+- replaced: claiming typed content only while the parameter is valid and never assigned, and for what a used reference selects, was on main; the architect changed it for the owner, because a loop no longer takes an unwritten parameter's version from the store.
 - rejected: an agent proposed that a loop's list keep every referent in scope and that a proof show an accepted loop lists no unwritten one; the architect rejected it for the owner, because it needs three more links between the list and the row.
 
 ### decision lean-a-read-names-a-value-of-its-type
