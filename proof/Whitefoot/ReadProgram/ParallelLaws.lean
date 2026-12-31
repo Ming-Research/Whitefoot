@@ -12,58 +12,14 @@ public import Whitefoot.SiteStates
 
 namespace Kernel
 
-theorem measureInside : ChapterMeasureInside := by
-  intro I _ ty a m eq
-  change I.measurePath ty m = some [] at eq
-  unfold ChapterInput.measurePath at eq
-  obtain ⟨c, _, h⟩ := Option.bind_eq_some_iff.mp eq
-  obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp h
-  cases h
-
-theorem projectionSlots : ChapterProjectionRowSlots := by
-  intro I _ ty el a b sel idx he counts
-  change I.element ty = some el at he
-  change I.rowSlots (I.projectionTy ty) a sel idx = I.rowSlots (I.projectionTy ty) b sel idx
-  cases ty with
-  | ref | unread => cases he
-  | owned t =>
-    obtain ⟨_, e, _, h⟩ := ChapterInput.element_spec he
-    obtain ⟨rfl, _⟩ := ChapterInput.partMode_some h
-    simp only [ChapterInput.projectionTy, he, ChapterInput.rowSlots, MT.isRun, ↓reduceIte, counts]
-
-/-- These are the outstanding chapter laws, independent of a choice of
-source or a site. Both chapter inputs use the same proofs. -/
-structure PartLaws : Prop where
-  ranges : ChapterRanges
-  parts : ChapterParts
-  replaced : ChapterPartReplaced
-  present : ChapterPartPresent
-  slots : ChapterSlotsTyped
-  entries : ChapterEntriesTyped
-  slotInside : ChapterSlotInside
-  measured : ChapterMeasurePresent
-  equal : ChapterEqualValues
-
-theorem PartLaws.state {I : ChapterInput} (h : PartLaws) (law : I.Lawful) :
-    StateLaws I.chapterSetting :=
-  ChapterInput.stateLaws law h.ranges h.parts h.replaced measureInside projectionSlots
-    h.present h.slots h.entries h.slotInside h.measured h.equal
-
-theorem PartLaws.site {src : Source} (h : PartLaws) (law : (siteInput src).Lawful) :
-    StateLaws (siteStateSetting src) := h.state law
+/-- The state laws of the setting of a source, for a lawful input. -/
+theorem siteStateLaws {src : Source} (law : (siteInput src).Lawful) :
+    StateLaws (siteStateSetting src) := ChapterInput.stateLaws law
 
 theorem sitePayload {src : Source} {t u : MT} {v f : String} {i : Nat}
     (read : (siteStateSetting src).payloadField t v f = some (i, u)) :
     (.payload v f, u) ∈ (siteStateSetting src).partSteps t :=
   ChapterInput.steps_payloads (I := siteInput src) t v f i u read
-
-theorem chapterInts (I : ChapterInput) : I.chapterSetting.toRelSetting.IntsHaveNoParts := by
-  intro b s
-  refine ⟨ChapterInput.int_no_field (I := I) b s, ChapterInput.int_no_payload (I := I) b s,
-    rfl, rfl, ChapterInput.int_no_element (I := I) b s, fun m => ?_⟩
-  change ((measuresOf I.inv (.int b s)).find? (·.name == m)).isSome = false
-  unfold measuresOf rowOf
-  split <;> first | rfl | contradiction
 
 /-- This includes a source containing only the prelude types, even when
 it has functions, loops and arithmetic and the signature cache is empty. -/
@@ -85,7 +41,16 @@ theorem siteInput_lawful {src : Source} (simple : src.structs = []) (enums : src
     change (src.linked.lookup fn).bind (·.operation) = some op at h
     rw [linked] at h
     cases h
-  exact ⟨by rw [inv]; exact ⟨[], rfl⟩, fun i d h => (found i d h).1, fun i d h => (found i d h).2,
+  have kinds : (Inventory.of []).decls.all
+      (fun (_, d) => !(decide (d.kind = .struct)) || d.variants.isEmpty) = true := by decide +kernel
+  have plain : (siteInput src).StructsPlain := by
+    intro id d h kind
+    rw [inv] at h
+    obtain ⟨⟨_, _⟩, he, rfl⟩ := Option.map_eq_some_iff.mp h
+    have ok := List.all_eq_true.mp kinds _ (List.mem_of_find?_eq_some he)
+    simp at ok
+    exact ok.resolve_left (fun other => other kind)
+  exact ⟨by rw [inv]; exact ⟨[], rfl⟩, plain, fun i d h => (found i d h).1, fun i d h => (found i d h).2,
     (fun _ h => nomatch (show false = true from h)),
     fun f op _ _ _ _ _ _ _ _ _ h => (no f op h).elim,
     fun f op _ _ _ _ _ _ _ _ _ h => (no f op h).elim⟩
@@ -139,32 +104,33 @@ theorem siteInventory (src : Source) : L3.ProgramInventory (siteInput src).inv :
       simpa using inventoryWithResults pr l3 p [] (by simp)
     exact inv _ _ _
 
-theorem siteLawful (src : Source)
+theorem siteLawful (src : Source) (plain : (siteInput src).StructsPlain)
     (variants : ∀ id d, (siteInput src).inv.find? id = some d → (d.variants.map (·.name)).Nodup)
     (fields : ∀ id d, (siteInput src).inv.find? id = some d → (d.fields.map (·.name)).Nodup ∧
       ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup)
     (records : WindowRecords.RecordRows (siteStateSetting src)) :
     (siteInput src).Lawful := by
   have inv := siteInventory src
-  exact ⟨inv, variants, fields, (fun _ h => nomatch (show false = true from h)),
+  exact ⟨inv, plain, variants, fields, (fun _ h => nomatch (show false = true from h)),
     ChapterInput.row_keeps inv records, ChapterInput.row_changes inv records⟩
 
 theorem programLawful (g : Given) (p : SourceProgram) (prm : RowParams) :
     let b := builtOf g p
     let I := chapterInput b (outerOf b) prm
+    I.StructsPlain →
     (∀ id d, b.inv.find? id = some d → (d.variants.map (·.name)).Nodup) →
     (∀ id d, b.inv.find? id = some d → (d.fields.map (·.name)).Nodup ∧
       ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup) →
     (∀ x, (constantTable b.constants x).isSome = true → ∀ c ∈ x.toList, c ∉ [' ', '#', '?', '^', '&']) →
     I.Lawful := by
-  intro b I variants fields names
+  intro b I plain variants fields names
   have inv := programInventory g p
   obtain ⟨keeps, changes⟩ := chapterInput_windows g p prm inv
-  exact ⟨inv, variants, fields, names, keeps, changes⟩
+  exact ⟨inv, plain, variants, fields, names, keeps, changes⟩
 
 end ReadProgram
 #print axioms siteInput_lawful
-#print axioms PartLaws.site
+#print axioms siteStateLaws
 end Kernel
 
 namespace Kernel.ReadProgram
@@ -291,12 +257,12 @@ theorem siteRecords {src : Source} (ok : windowsRead src = true) :
     cases h
     rfl
 
-theorem siteLawfulOfRecords (src : Source)
+theorem siteLawfulOfRecords (src : Source) (plain : (siteInput src).StructsPlain)
     (variants : ∀ id d, (siteInput src).inv.find? id = some d → (d.variants.map (·.name)).Nodup)
     (fields : ∀ id d, (siteInput src).inv.find? id = some d → (d.fields.map (·.name)).Nodup ∧
       ∀ v ∈ d.variants, (v.fields.map (·.name)).Nodup)
     (checked : windowsRead src = true) : (siteInput src).Lawful :=
-  siteLawful src variants fields (siteRecords checked)
+  siteLawful src plain variants fields (siteRecords checked)
 
 theorem sourceRecords (g : Given) (p : SourceProgram) :
     RecordRows (siteStateSetting (sourceOf g p)) :=

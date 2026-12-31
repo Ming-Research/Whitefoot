@@ -67,16 +67,16 @@ variable (c : MemberCtx) (p : SPos)
 /-- `K` holds of each access that names no cell, and of each one the reading
 gives of a resolved place, a write of a cell that a call makes among them. -/
 structure Holds (K : FootAccess SitePlace → Prop) : Prop where
-  plain : ∀ a, a.use.cell? = none → K a
+  plain : ∀ a, a.use.cell? = none → a.place = none → K a
   access : ∀ (p : SPos) (u : Use) (q : ResolvedPlace) (d : Bool), u.cell? = none → K { c.access p u q with defines := d }
   call : ∀ (p : SPos) (u : Use) (q : ResolvedPlace) (i : Nat) (g x : String), u.cell? = none → c.cellOf q = some i →
     K { c.access p u q with use := .callWrite i g x }
 
 variable {c}
 
-theorem unresolved (h : Holds c K) : EachAccess K [unresolvedWrite] := one (h.plain _ rfl)
+theorem unresolved (h : Holds c K) : EachAccess K [unresolvedWrite] := one (h.plain _ rfl rfl)
 
-theorem unplaced (h : Holds c K) (k : AccessKind) : EachAccess K (Kernel.unplaced k) := one (h.plain _ (footUse k))
+theorem unplaced (h : Holds c K) (k : AccessKind) : EachAccess K (Kernel.unplaced k) := one (h.plain _ (footUse k) rfl)
 
 theorem kindsAt (h : Holds c K) {ks : Option (List AccessKind)} {give : AccessKind → List (FootAccess SitePlace)}
     (each : ∀ k, EachAccess K (give k)) : EachAccess K (Kernel.kindsAt ks give) := by
@@ -93,7 +93,7 @@ theorem placeAccess (h : Holds c K) (entry : Bool) (k : AccessKind) (t : Tree) :
   refine flatMap fun q _ => ?_
   split
   · exact one (h.access p (Kernel.footUse k) _ false (footUse k))
-  · exact append (one (h.plain _ (footUse k))) (one (h.plain _ rfl))
+  · exact append (one (h.plain _ (footUse k) rfl)) (one (h.plain _ rfl rfl))
 
 theorem throughRead (h : Holds c K) (t : Tree) : EachAccess K (c.throughRead p t) := by
   unfold MemberCtx.throughRead
@@ -101,7 +101,7 @@ theorem throughRead (h : Holds c K) (t : Tree) : EachAccess K (c.throughRead p t
   · split
     · split
       · exact one (h.access p .read _ false rfl)
-      · exact one (h.plain _ rfl)
+      · exact one (h.plain _ rfl rfl)
     · exact nil
   · exact nil
 
@@ -112,7 +112,7 @@ theorem borrowAccess (h : Holds c K) (entry : Bool) (t : Tree) : EachAccess K (c
   · split
     · exact one (h.access p .read _ false rfl)
     · exact nil
-  · exact one (h.plain _ rfl)
+  · exact one (h.plain _ rfl rfl)
 
 theorem calleeRow (h : Holds c K) (entry : Bool) (name : String) (args : List (String × Tree)) :
     EachAccess K (c.calleeRow p entry name args) := by
@@ -122,7 +122,7 @@ theorem calleeRow (h : Holds c K) (entry : Bool) (name : String) (args : List (S
   · refine flatMap fun e _ => map fun q => ?_
     have use : (if e.writes = true then Use.write else Use.read).cell? = none := by split <;> rfl
     cases q with
-    | none => exact h.plain _ use
+    | none => exact h.plain _ use rfl
     | some q =>
       dsimp only
       split
@@ -134,7 +134,7 @@ theorem calleeRow (h : Holds c K) (entry : Bool) (name : String) (args : List (S
 
 theorem dependencyReads (h : Holds c K) (entry : Bool) (g : List String) (args : List (String × Tree)) :
     EachAccess K (c.dependencyReads p entry g args) :=
-  map fun _ => h.plain _ rfl
+  map fun _ => h.plain _ rfl rfl
 
 theorem linkedRow (h : Holds c K) (entry : Bool) (n : Tree) :
     EachAccess K (c.linkedRow p entry n) := by
@@ -144,7 +144,7 @@ theorem linkedRow (h : Holds c K) (entry : Bool) (n : Tree) :
   · refine append (flatMap fun e _ => map fun q => ?_) (dependencyReads p h _ _ _)
     have use : (if e.1 = true then Use.write else Use.read).cell? = none := by split <;> rfl
     cases q with
-    | none => exact h.plain _ use
+    | none => exact h.plain _ use rfl
     | some q => exact h.access p _ q false use
 
 theorem declares (h : Holds c K) (k : AccessKind) : EachAccess K (c.declares p k) := by
@@ -285,7 +285,7 @@ theorem access (bindings : c.through = false) {u : Use} (plain : u.cell? = none)
     exact access_place c p bindings of u
 
 theorem holds (bindings : c.through = false) : EachAccess.Holds c (CellTold c.cells) where
-  plain := fun _ h => of_none h
+  plain := fun _ h _ => of_none h
   access := fun p _ q _ plain => access c p bindings plain q
   call := fun p u q i _ _ _ of j hj => by
     cases hj
