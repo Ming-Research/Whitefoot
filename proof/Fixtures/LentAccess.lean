@@ -47,7 +47,7 @@ the name was given for, where resolved paths go through no reference. -/
 theorem named_root (plain : ∀ fn i a l, (r.states fn i).resolve a = some l → l.known.hasDeref = false)
     (h : NamedOperand c r env ms j g name d a) : a.place.root = .binding d name := by
   obtain ⟨_, names, mapped, fn, k, raw, _, steps, l, resolved, path, sel, select, z, mem, covers⟩ := h
-  have nd : .deref ∉ steps := deref_of.mp (p := ⟨.binding name, steps⟩) (plain _ _ _ _ resolved)
+  have nd : .deref ∉ steps := (deref_of (p := ⟨.binding name, steps⟩)).mp (plain _ _ _ _ resolved)
   have shape : ∃ ss, l = .path ⟨.binding name, ss⟩ ∧ .deref ∉ ss := by
     rcases path with rfl | ⟨_, word⟩
     · exact ⟨steps, rfl, nd⟩

@@ -22,7 +22,8 @@ def writesParameter (pos : SPos) : Option (Bool × Bool) := do
 
 -- The assignment's own node contributes the write, and no node of the loop
 -- statement does.
-#guard writesParameter [0, 0] == some (true, true)
+#guard writesParameter [0, 0, 0] == some (true, true)
 #guard writesParameter [0] == some (true, false)
+#guard (writesParameter [0, 0]).any fun found => !found.2
 
 end Kernel.ReadProgram.Fixtures
