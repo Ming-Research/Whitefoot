@@ -1,5 +1,5 @@
 #!/bin/sh
-# Decide whether a run of gate.yml, io-hosts.yml or sanitizers.yml checks its
+# Decide whether a run of gate.yml, an I/O host workflow or sanitizers.yml checks its
 # revision. Prints `run=` and `reason=` lines for $GITHUB_OUTPUT; every one of
 # them calls it, so they make one decision.
 #
