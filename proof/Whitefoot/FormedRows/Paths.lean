@@ -128,9 +128,9 @@ theorem measured_shorter {prm : RowParams} {src : Source} {p q : Tree} {m : Meas
       cases p with
       | leaf t => simp [Tree.kids] at last
       | node pr ks =>
-        have shape : ks = init ++ [z] := shape
+        have shape : ks = init ++ [s] := shape
         subst shape
-        cases z with
+        cases s with
         | leaf t => simp [Tree.kids] at two
         | node zp zk =>
           have two : zk = [.leaf o, .leaf f] := two

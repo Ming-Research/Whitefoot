@@ -165,7 +165,7 @@ theorem blocked_excludes (program : SourceProgram) (read : readParallel given pr
   exact badPath_blocks r hf hx h
 
 #guard (arrays.map blocked) == [false,true,true,true,false,false]
-#guard (arrays.map check) == [[],[],[],["ownership"],["partial"],[]]
+#guard (arrays.map check) == [[],[],[],["ownership"],[],[]]
 #guard (moreSlices.map blocked) == [true,true,true,false]
 #guard moreSlices.all fun u => clean u && (prefixProbe u).isSome
 #guard (arrays[1]?).any fun u => clean u && prefixProbe u == some [false,true,false,true,false,true]
@@ -257,8 +257,14 @@ def nestedArray := small "let d = array_filled::<u16, 3>(value: 7_u16);\n  let a
 def repeated := arr "a[0_u64..4_u64][1_u64..4_u64][2_u64]"
 def boxParam := bundle "fn main(a: &Array<Box<u16>, 4>) -> result: u16 reads(a) {\n  return a^[1_u64..4_u64][2_u64].inner;\n}\n"
 def runParam := bundle "fn main(a: &Run<u16>) -> result: unit reads(a) {\n  if 4_u64 <= a^.len {\n    let x = a^[1_u64..4_u64][2_u64];\n  }\n  return unit;\n}\n"
-#guard [direct,throughRef,sliceField,boxParam].all fun p =>
+#guard [direct,throughRef].all fun p =>
   check p == [] && prefixProbe p == some [false,true,false,true,false,true]
+-- The element before a name is itself a place whose reading is typed.
+#eval [direct,throughRef,sliceField,boxParam].map fun p => (check p, prefixProbe p)
+#eval arrays.map check
+#eval (sources.drop 6).map check
+#guard [sliceField,boxParam].all fun p =>
+  check p == [] && prefixProbe p == some [false,true,false,true,false,true,false,true]
 #guard runSource sliceField == some 7
 #guard check runParam == [] && prefixProbe runParam == some (List.replicate 6 false)
 #guard check nestedArray == [] &&

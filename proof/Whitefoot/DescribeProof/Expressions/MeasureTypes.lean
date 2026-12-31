@@ -367,6 +367,7 @@ theorem selected_run_typed (given : OperandPremises env start received m prior s
       rfl
     · obtain ⟨as, atom_⟩ := node_of (q := "atom") (written_prod held_ (.node "atom" a)) (by decide)
       rw [parts, form, List.map_cons, List.map_cons, List.map_cons, List.map_nil, written_leaf, written_leaf, atom_]
+      rfl
   have named : isNamedStep (mv.written last') = true := by
     have parts := suffix_kids (m := mv) (suffix last' (List.mem_append_right _ List.mem_cons_self))
     unfold isNamedStep

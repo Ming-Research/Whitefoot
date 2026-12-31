@@ -129,6 +129,8 @@ def deepReading (field below : Option MT) : SourceStateParams shelves where
     match String.join (e.tokens.map (·.text)) with
     | "k" | "j" | "a" => some word
     | "p^.pages[k][j].pages" => field
+    | "p^.pages[k][j]" => some item
+    | "&p^.pages[k][j]" => some (.ref (.one itemTy))
     | "p^.pages[k][j].deep.pages[j]" => below
     | "&p^.pages[k][j].deep.pages[j]" => some pageRef
     | "p^.pages[k][j].deep.pages.len" => some word
