@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.AtomForms
-import Whitefoot.DescribeProof.Expressions.LaterUses
+module
+
+public import Whitefoot.DescribeProof.Expressions.AtomForms
+public import Whitefoot.DescribeProof.Expressions.LaterUses
 
 /-!
 # The keys of a borrow through a known binding (part L8, #2182)
@@ -9,6 +11,9 @@ a reference. The version and the validity of the binding belong at the read.
 The key sets of the parameter come from its entry capture. This lets us
 compare them across the offsets even when an offset consumes a value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

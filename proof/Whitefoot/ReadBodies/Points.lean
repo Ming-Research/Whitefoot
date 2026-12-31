@@ -1,4 +1,6 @@
-import Whitefoot.ReadBodies.Launches
+module
+
+public import Whitefoot.ReadBodies.Launches
 
 /-!
 # The source of a numbered ownership node
@@ -6,6 +8,9 @@ import Whitefoot.ReadBodies.Launches
 The program and its point tables are two projections of the same signature
 list. A signature alone supplies a body in the program but no source point.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadBodies
 

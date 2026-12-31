@@ -1,5 +1,10 @@
-import Whitefoot.FirstCaseDivision
-import Whitefoot.FirstCaseSchedules
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+public import Whitefoot.FirstCaseDivision
+public import Whitefoot.FirstCaseSchedules
 
 /-!
 # The division variants on one schedule
@@ -20,6 +25,9 @@ context's step that begins the statement leaves it waiting at its guard,
 the state being 0. As a control, on the guarded variant the schedule to
 that machine runs and the started context's next step there is not stuck.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

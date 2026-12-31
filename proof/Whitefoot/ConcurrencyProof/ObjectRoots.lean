@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.MemberObjectPlaces
-import Whitefoot.ConcurrencyProof.FrameStep
+module
+
+public import Whitefoot.ConcurrencyProof.MemberObjectPlaces
+public import Whitefoot.ConcurrencyProof.FrameStep
 
 /-! # How a step changes an object's record and roots (#1599)
 
@@ -22,6 +24,9 @@ holds no object at the launch. A replayed sibling takes steps only under
 its own origin, which no other sibling's origin extends, so the cuts before
 a child's turn hold none either.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ObjectPlaces

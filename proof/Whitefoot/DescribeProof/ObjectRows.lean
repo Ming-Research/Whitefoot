@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.EntryCalls
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.RootTypes.Evaluated
+module
+
+public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.RootTypes.Evaluated
 
 /-!
 # The rows and the edges that make an object (#2011)
@@ -16,6 +18,9 @@ evaluates.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the symbolic code.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ObjectRows
 

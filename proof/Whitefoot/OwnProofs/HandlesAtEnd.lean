@@ -1,6 +1,8 @@
-import Whitefoot.OwnProofs.CountSteps
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.TerminalHandles
+module
+
+public import Whitefoot.OwnProofs.CountSteps
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.TerminalHandles
 
 /-!
 # The handles an execution ends with
@@ -27,6 +29,9 @@ caller lent no storage none is left (`HandlesEndedOrKept.allEnded`). A
 sequential program forms no such state (`fromCaller_of_sequential`,
 `allHandlesEnded_of_sequential`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandlesAtEnd

@@ -1,4 +1,6 @@
-import Whitefoot.PartReadsListed
+module
+
+public import Whitefoot.PartReadsListed
 
 /-!
 # From a row or a current contract read to a path's selection steps
@@ -6,6 +8,9 @@ import Whitefoot.PartReadsListed
 An observation can extend beyond the step. A shorter observation must
 name a whole part. Compare only the offsets already evaluated at the step.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

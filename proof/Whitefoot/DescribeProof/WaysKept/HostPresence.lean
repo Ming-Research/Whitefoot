@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.WaysKept.HostWait
-import Whitefoot.DescribeProof.WaysKept.HostEvents
+module
+
+public import Whitefoot.DescribeProof.WaysKept.HostWait
+public import Whitefoot.DescribeProof.WaysKept.HostEvents
 
 /-!
 # Occupancy through the host's actual writes [HOST-2, HOST-3]
@@ -8,6 +10,9 @@ A host can produce fewer values than it has write targets. For every
 pair it does produce, a surviving reference excludes a strict ancestor
 write. A write at the selected place supplies a new owned value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.WaysKept
 

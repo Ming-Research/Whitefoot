@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.Alive
-import Whitefoot.DescribeProof.Others
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Alive
+public import Whitefoot.DescribeProof.Others
 
 /-!
 # A change of the store in one root alone
@@ -9,6 +11,9 @@ change the store in one of its roots only, or leave it as it is. A reference tha
 to no place there keeps its target (`settled_off`). Every place a reference refers to
 lies in the store root its target's root is placed in (`target_root`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

@@ -1,7 +1,10 @@
-import Whitefoot.TypeProof.ArgumentFunctionKinds
-import Whitefoot.TypeProof.ApplicationConstructions
-import Whitefoot.TypeProof.SelectedArguments
-import Whitefoot.TypeProof.Capabilities
+module
+
+import all Init.Data.Repr
+public import Whitefoot.TypeProof.ArgumentFunctionKinds
+public import Whitefoot.TypeProof.ApplicationConstructions
+public import Whitefoot.TypeProof.SelectedArguments
+public import Whitefoot.TypeProof.Capabilities
 
 /-! # Types of the arguments a use holds
 
@@ -10,6 +13,9 @@ names only the writer's parameters. Its nominals fit their headers and
 name a struct or enum of a unit module, a prelude or a host type, so the
 inventory holds the declaration the header was read from, the first one of
 that identity. Its integers and floats come from primitive keywords. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

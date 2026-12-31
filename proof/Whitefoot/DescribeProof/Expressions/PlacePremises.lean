@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.DescriptorCuts
-import Whitefoot.DescribeProof.Expressions.PlaceCuts
+module
+
+public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
+public import Whitefoot.DescribeProof.Expressions.PlaceCuts
 
 /-!
 # What the step for places takes from other works (part L8, #2200)
@@ -25,6 +27,9 @@ speak of other references (`AddressesAlike.address`, `TargetsWithin`), and of th
 No premise says that a walk goes on, that a place is found, or that the place found is the
 one the acts name.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

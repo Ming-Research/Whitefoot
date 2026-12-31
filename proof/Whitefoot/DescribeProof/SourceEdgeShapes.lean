@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.EdgeMeasures
-import Whitefoot.DescribeProof.RootTypes.Edges
+module
+
+public import Whitefoot.DescribeProof.EdgeMeasures
+public import Whitefoot.DescribeProof.RootTypes.Edges
 
 /-! # Shapes of the acts before and after a source call
 
@@ -7,6 +9,9 @@ Follow the source constructors, including the acts that move to a
 continuation when a call is present. The expression cases use the
 same induction that establishes root preservation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof.SourceEdges
 open DescribeProof.Formed

@@ -1,5 +1,7 @@
-import Whitefoot.StateCode
-import Whitefoot.ReadyArrivals
+module
+
+public import Whitefoot.StateCode
+public import Whitefoot.ReadyArrivals
 
 /-!
 # The statements of part L8
@@ -40,6 +42,9 @@ pieces of part L8 take of one another as premises
 proofs"). `lake exe theorems`
 says which are proved.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

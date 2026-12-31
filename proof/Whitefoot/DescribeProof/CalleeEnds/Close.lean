@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.CalleeEnds.Supplied
-import Whitefoot.DescribeProof.ClauseReads.Carried
+module
+
+public import Whitefoot.DescribeProof.CalleeEnds.Supplied
+public import Whitefoot.DescribeProof.ClauseReads.Carried
 
 /-!
 # Reading the handed-back state with the caller's arguments (#2189)
@@ -9,6 +11,9 @@ that scope restricts free names to the binder and constants. Substitution
 turns the binder into the result's payload. No argument can hide a
 constant, and the call's formation rules out dereferencing the result.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CalleeEnds
 
@@ -52,7 +57,7 @@ private theorem through_name {x : String} : ∀ s : Stated, StatedThrough x s �
 
 variable {σ : StateSetting}
 
-private def InScope (σ : StateSetting) (r x : String) : Prop :=
+def InScope (σ : StateSetting) (r x : String) : Prop :=
   x = r ∨ (σ.constant x).isSome = true
 
 private theorem substitute_name {b r : String} {t : Term} (plain : NoEntry t) (occ : Frames.occ t = [r])

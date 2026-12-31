@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Slots
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Slots
 
 /-!
 # An assignment writes a value of its place's type (part L8, #2025)
@@ -10,6 +12,9 @@ it (`target_written`). So the act that writes is one of the type of its place
 (`assigned_typed`), as what takes a write asks (`Act.WritesTyped`). The source gives
 the value a type, since it gives one to each place the acts find (`assigned_given`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

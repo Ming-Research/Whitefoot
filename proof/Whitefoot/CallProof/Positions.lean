@@ -1,4 +1,6 @@
-import Whitefoot.Calls
+module
+
+public import Whitefoot.Calls
 
 /-!
 # Sources of positions in a substituted cover
@@ -6,6 +8,9 @@ import Whitefoot.Calls
 The ordinal used to select an argument also names its captured length.
 The chosen path alone cannot identify that length [REF-4, EFF-5].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

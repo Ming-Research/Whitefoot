@@ -1,6 +1,8 @@
-import Whitefoot.StateCallsAgree
-import Whitefoot.ViewsProof.Pairs
-import Whitefoot.ViewsProof.ReadApart
+module
+
+public import Whitefoot.StateCallsAgree
+public import Whitefoot.ViewsProof.Pairs
+public import Whitefoot.ViewsProof.ReadApart
 
 /-!
 # The accesses of a call from its selected signature
@@ -9,6 +11,9 @@ These implications use the selected boundary and no source body. They
 therefore apply to a supplied instance too. They locate the static access
 for each argument path, leaving its selection in a store to the caller.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.CallViewsAgree
 

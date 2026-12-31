@@ -1,9 +1,11 @@
-import Whitefoot.HandlePremises
-import Whitefoot.SourceCopies
-import Whitefoot.SourceLaunches
-import Whitefoot.ConcurrencyProof.HandleLeaves
-import Whitefoot.ConcurrencyProof.LaunchAccesses
-import Whitefoot.ConcurrencyProof.SerialBelow
+module
+
+public import Whitefoot.HandlePremises
+public import Whitefoot.SourceCopies
+public import Whitefoot.SourceLaunches
+public import Whitefoot.ConcurrencyProof.HandleLeaves
+public import Whitefoot.ConcurrencyProof.LaunchAccesses
+public import Whitefoot.ConcurrencyProof.SerialBelow
 
 /-!
 # The premises on handles that the views give, of a source's code
@@ -37,6 +39,9 @@ where:
 `siteCode_handleViews` gives both facts at one pair of views and places. All
 three hold whatever the entry receives (`Started`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

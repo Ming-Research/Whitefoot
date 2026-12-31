@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ClauseReads.Uses
-import Whitefoot.StateProof.Header.Invariants
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Uses
+public import Whitefoot.StateProof.Header.Invariants
 
 /-!
 # The uses and the reads of a formed invariant (part L8)
@@ -11,6 +13,9 @@ each read of a root it makes (`Stated.rootReads`) is of the name of one of its
 uses, or of the referent that name selects where the use selects it
 (`formed_uses`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ClauseRoots
@@ -32,15 +37,15 @@ def ReadsAt (r : Term) (u : ReadUse) : Prop :=
 
 /-- The uses and the reads of one part of a clause, with the variables `V`
 bound around it. -/
-private structure Paired (V : List String) (us : List ReadUse) (rs : List Term) : Prop where
+structure Paired (V : List String) (us : List ReadUse) (rs : List Term) : Prop where
   plain : ∀ u ∈ us, Plain u
   read : ∀ u ∈ us, ∃ r ∈ rs, r.rootName? = some u.root
   used : ∀ r ∈ rs, ∀ y, r.rootName? = some y → y ∉ V → ∃ u ∈ us, ReadsAt r u
 
-private theorem Paired.nil {V : List String} : Paired V [] [] := by
+theorem Paired.nil {V : List String} : Paired V [] [] := by
   exact ⟨fun _ h => (by cases h), fun _ h => (by cases h), fun _ h => (by cases h)⟩
 
-private theorem Paired.append {V : List String} {us us' : List ReadUse} {rs rs' : List Term}
+theorem Paired.append {V : List String} {us us' : List ReadUse} {rs rs' : List Term}
     (h : Paired V us rs) (h' : Paired V us' rs') : Paired V (us ++ us') (rs ++ rs') := by
   refine ⟨fun u hu => ?_, fun u hu => ?_, fun r hr y hy hv => ?_⟩
   · exact (List.mem_append.1 hu).elim (h.plain u) (h'.plain u)
@@ -56,7 +61,7 @@ private theorem Paired.append {V : List String} {us us' : List ReadUse} {rs rs' 
       exact ⟨u, List.mem_append_right _ hu, e⟩
 
 /-- A read of a part is no read of a root. -/
-private theorem Paired.step {V : List String} {us : List ReadUse} {rs : List Term} {r : Term}
+theorem Paired.step {V : List String} {us : List ReadUse} {rs : List Term} {r : Term}
     (h : Paired V us rs) (hr : r.rootName? = none) : Paired V us (rs ++ [r]) := by
   refine ⟨h.plain, fun u hu => ?_, fun r' hr' y hy hv => ?_⟩
   · obtain ⟨r', hr', e⟩ := h.read u hu

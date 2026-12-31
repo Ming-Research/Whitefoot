@@ -1,9 +1,11 @@
-import Whitefoot.CallProof.Standing
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.Others.Holds
-import Whitefoot.OwnProofs.CutRow
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.StartStore
+module
+
+public import Whitefoot.CallProof.Standing
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.Others.Holds
+public import Whitefoot.OwnProofs.CutRow
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.StartStore
 
 /-!
 # Where a reference parameter pointed as its activation began (part L8, #2021)
@@ -31,6 +33,9 @@ references as it gives any other activation.
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over the machine's steps.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

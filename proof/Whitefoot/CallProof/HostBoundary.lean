@@ -1,6 +1,8 @@
-import Whitefoot.Prelude.LinkedSource
-import Whitefoot.SuppliedConditions
-import Whitefoot.DescribeStatements.Premises
+module
+
+public import Whitefoot.Prelude.LinkedSource
+public import Whitefoot.SuppliedConditions
+public import Whitefoot.DescribeStatements.Premises
 
 /-!
 # Reading a host boundary at the selected call
@@ -9,6 +11,9 @@ The caller and token offset select a host function before any arguments are
 installed. Its parameter order and range modes come from that function and
 the declaration at the same lookup.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

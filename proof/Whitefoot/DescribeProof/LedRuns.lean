@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.LedReads
+module
+
+public import Whitefoot.DescribeProof.LedReads
 
 /-!
 # Paths below a captured run (part L8, #2191)
@@ -8,6 +10,9 @@ A slot is a part even when vacant. Only a continued path needs the
 version's element, and only at the selected offset. The existence of
 the physical root comes from the prefix of the running row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace LedAlike

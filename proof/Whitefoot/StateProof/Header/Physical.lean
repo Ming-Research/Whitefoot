@@ -1,6 +1,11 @@
-import Whitefoot.StateProof.Header.Slots
+module
+
+public import Whitefoot.StateProof.Header.Slots
 
 /-! # Replaying a state's path in the ownership store (REF-1) -/
+
+@[expose] public section
+
 
 namespace Kernel.HeaderPaths
 open StateProof.PlacesAgree

@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.InputArgumentApplications
-import Whitefoot.TypeProof.InputArgumentEntries
+module
+
+public import Whitefoot.TypeProof.InputArgumentApplications
+public import Whitefoot.TypeProof.InputArgumentEntries
 
 /-! # The argument reports of a module's input: types (#1660)
 
@@ -8,6 +10,9 @@ compares its arguments' kinds with the constructor's header. TYPE-8's
 `writtenType8Faults` elaborates the written types of a declaration and
 judges each against the inventory, which agrees at every known type. Each
 read is one the declaration's record covers. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 

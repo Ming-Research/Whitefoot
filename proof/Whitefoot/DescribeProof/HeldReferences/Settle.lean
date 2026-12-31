@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.DescribeProof.HeldReferences.Resolved
+module
+
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.DescribeProof.HeldReferences.Resolved
 
 /-!
 # What others do while an activation stands at a point
@@ -10,6 +12,9 @@ taken of are walked from such places (`target_shared`), so each reference keeps 
 (`alive_settled`). A valuation that covers the later arrival covers the earlier one too,
 as what a referent's place was at entry is no valuation's to say (`covers_before`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

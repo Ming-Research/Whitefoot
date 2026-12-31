@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Executed
-import Whitefoot.DescribeProof.ClauseReads.AtHeader
-import Whitefoot.DescribeProof.Runs
-import Whitefoot.DescribeProof.Transfers
+module
+
+public import Whitefoot.DescribeProof.Executed
+public import Whitefoot.DescribeProof.ClauseReads.AtHeader
+public import Whitefoot.DescribeProof.Runs
+public import Whitefoot.DescribeProof.Transfers
 
 /-!
 # What the invariants read is there (part L8): `InvariantsReadThere` (#2029)
@@ -21,6 +23,9 @@ are read in records.
   what the counter and the summaries hold, and `ReferencesSelect` that each
   reference selects its target in the state the edge leads from.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

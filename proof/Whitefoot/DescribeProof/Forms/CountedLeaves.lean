@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Formed.Targets
-import Whitefoot.DescribeProof.RootTypes.Rowed
+module
+
+public import Whitefoot.DescribeProof.Formed.Targets
+public import Whitefoot.DescribeProof.RootTypes.Rowed
 
 /-!
 # Leaving a counted loop ends a scope (part L8, #2122)
@@ -10,6 +12,9 @@ that leaves the loop from the header ends a scope, and goes to the phase that
 does so before it goes on (`leaves_loop`). The header of a loop that is a site
 goes there itself where its range is empty.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

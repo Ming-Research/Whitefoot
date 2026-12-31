@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.EventCut
+module
+
+public import Whitefoot.OwnProofs.EventCut
 
 /-!
 # The place each access of an event reads (part L4)
@@ -24,6 +26,9 @@ where the event has done no more than that (`judged_place`). The proof that a
 row goes on and the proof that its reads are typed both use these lemmas, and
 neither a row nor a store occurs in them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace EventCut

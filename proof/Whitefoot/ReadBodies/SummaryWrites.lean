@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.HeaderPaths
-import Whitefoot.OwnProofs.RowPart
-import Whitefoot.ViewsProof.Covered
+module
+
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.HeaderPaths
+public import Whitefoot.OwnProofs.RowPart
+public import Whitefoot.ViewsProof.Covered
 
 /-! # Loop writes, including changes contributed by other branches [STATE-5, EFF-2] -/
+
+@[expose] public section
+
 
 namespace Kernel
 
