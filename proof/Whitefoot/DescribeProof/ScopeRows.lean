@@ -302,7 +302,9 @@ theorem stmtEdges_brings (stands : stmtAt f.body pt.pos = some t) (self : s.stmt
     simp only [callEdgeWith]
     split
     · next made =>
-      exact mk_brings reads hf stands h h' (named_rootless (Opening.call_rootless made)) fun _ e => by cases e; exact h''
+      exact mk_brings reads hf stands h h' (named_rootless (Opening.call_rootless made)) fun _ e => by
+        cases e
+        exact h''
     · exact bring_nil
   have hCall : ∀ (k : Nat) q dc after, Aims f pt q → Named f pt [] after → AllBring f pt (callEdge k q dc after) :=
     fun k q dc after h h' => hWith [] k q dc after h no_est h'
@@ -520,7 +522,8 @@ theorem stmtEdges_brings (stands : stmtAt f.body pt.pos = some t) (self : s.stmt
   have hParts : ∀ {l : List (Tree × Nat)} {g : Tree × Nat → Option (List (Act σ) × String)}
       {parts : List (List (Act σ) × String)}, l.mapM g = some parts →
       (∀ x ∈ l, Gives (g x) fun y => Rootless y.1) → Named f pt [] (parts.flatMap (·.1)) :=
-    fun made each => named_flat fun x hx => named_rootless (gives_mapM (P := fun y => Rootless y.1) _ each _ made x hx)
+    fun made each => named_flat fun x hx =>
+      named_rootless (gives_mapM (P := fun y => Rootless y.1) _ each _ made x hx)
   have some_part : ∀ {xs ys : List (Act σ)}, Rootless ys → (∀ a ∈ xs, a ∈ ys) → ∀ est, Named f pt est xs :=
     fun h sub _ => named_rootless fun a mem => h a (sub a mem)
   have test_apart : ∀ {d : String}, (testKind? s).getD s.prod = d → d = "match_stmt" →
@@ -535,7 +538,7 @@ theorem stmtEdges_brings (stands : stmtAt f.body pt.pos = some t) (self : s.stmt
     exact hEdge _ _ _ _ _ (aims_test quiet) named_nil (no_call _)
   rw [ite_eq_right leaving]
   clear leaving
-  generalize dispatched : (testKind? s).getD s.prod = d at now
+  generalize dispatched : (testKind? s).getD s.prod = d at now ⊢
   generalize at_ : pt.phase = phase
   split
   -- Each branch is a few matches around edges of the shapes above.
@@ -660,8 +663,8 @@ theorem stmtEdges_finish (stands : stmtAt f.body pt.pos = some t) (prod : s.prod
     startEdge edge apart site listed discarding alone succeeded failed returned
   rw [ite_eq_right small]
   clear small
-  generalize (testKind? s).getD s.prod = d at tests
-  generalize at_ : pt.phase = phase at tests
+  generalize (testKind? s).getD s.prod = d at tests ⊢
+  generalize at_ : pt.phase = phase at tests ⊢
   split
   all_goals first
     | with_reducible exact hEnding _ _ _

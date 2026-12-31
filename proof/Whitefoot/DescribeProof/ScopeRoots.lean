@@ -248,6 +248,7 @@ theorem here_out {twelve : Bool} (stands : stmtAt f.body pos = some t) (h : Here
     · exact mem
   · exact mem
 
+omit reads hf in
 theorem receiver_out (small : phase < 20) (h : Receives f pos r) : r ∈ outgoing f pos phase false := by
   obtain ⟨t, q, x, stands, kind, init, rfl⟩ := h
   obtain ⟨i, info, stmt, _⟩ := point_info stands
@@ -261,6 +262,7 @@ theorem receiver_out (small : phase < 20) (h : Receives f pos r) : r ∈ outgoin
   rw [stmt, ite_eq_right low, value, kind, init]
   exact List.mem_append_right _ List.mem_cons_self
 
+omit reads hf in
 /-- A root in scope where an edge arrives is one that point keeps, unless it is
 the late name of a statement with a block for its value. -/
 theorem there_kept (h : r ∈ leavingScope f d ph) (part : ph ≠ afterPartMove)
@@ -330,7 +332,7 @@ theorem keeps_to (stands : stmtAt f.body pos = some t)
       exact last ⟨is, kind⟩⟩
   by_cases quiet : (d == pos && (phase == 0 && ph == 1 || phase == 12)) = true
   · rcases has with own | receives | here
-    · exact (leaves (by rw [ite_eq_left quiet]; exact own)).imp_right fun h => there_kept reads hf h part late
+    · exact (leaves (by rw [ite_eq_left quiet]; exact own)).imp_right fun h => there_kept h part late
     all_goals
       right
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at quiet
@@ -356,7 +358,7 @@ theorem keeps_to (stands : stmtAt f.body pos = some t)
       unfold Kept
       rw [own.1.2, own.1.1, ite_eq_right (by decide)]
       exact .inr (.inl ⟨by decide, own.2⟩)
-    refine (leaves (est := est) ?_).imp_right fun h => there_kept reads hf h part late
+    refine (leaves (est := est) ?_).imp_right fun h => there_kept h part late
     rw [ite_eq_right quiet]
     rcases has with own' | ⟨small, receives⟩ | here
     · exact List.mem_append_left _ own'
@@ -367,7 +369,7 @@ theorem keeps_to (stands : stmtAt f.body pos = some t)
         simp only [Bool.and_eq_true, beq_iff_eq] at is
         exact own ⟨is, receives⟩
       rw [no]
-      exact receiver_out reads hf small receives
+      exact receiver_out small receives
     · exact List.mem_append_right _ (out rfl here)
 
 end Source

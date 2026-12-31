@@ -29,16 +29,25 @@ variable {σ : StateSetting} {f : SourceFn} {pt : SourcePt} {t : Tree} {r : Stri
 def Given (f : SourceFn) (pt : SourcePt) (est : List String) (r : String) : Prop :=
   r ∈ est ∨ (pt.phase < 20 ∧ Receives f pt.pos r) ∨ Here f pt.pos pt.phase r
 
+/-- The act gives the state the root. -/
+def Roots : Act σ → String → Prop
+  | .declare _ root _ _, r => r = root
+  | .atomic root _ _ _, r => r = root
+  | .constant _ k, r => r = State.constRootName k
+  | _, _ => False
+
 /-- An act gives a root to no binding but one of those. -/
 def Fair (f : SourceFn) (pt : SourcePt) (est : List String) : Act σ → Prop
   | .declare _ r _ _ => r ∈ bindingRoots f → Given f pt est r
+  | .atomic r _ _ _ => r ∈ bindingRoots f → Given f pt est r
+  | .constant _ k => State.constRootName k ∈ bindingRoots f → Given f pt est (State.constRootName k)
   | _ => True
 
 def Named (f : SourceFn) (pt : SourcePt) (est : List String) (acts : List (Act σ)) : Prop :=
   ∀ act ∈ acts, Fair f pt est act
 
-/-- The acts give the root to a binding. -/
-def Makes (acts : List (Act σ)) (r : String) : Prop := ∃ x v ver, Act.declare x r v ver ∈ acts
+/-- One of the acts gives the state the root. -/
+def Makes (acts : List (Act σ)) (r : String) : Prop := ∃ act ∈ acts, Roots act r
 
 theorem named_nil : Named (σ := σ) f pt est [] := fun _ h => by cases h
 
@@ -70,17 +79,28 @@ theorem Named.wider {acts : List (Act σ)} (h : Named f pt [] acts) : Named f pt
 
 theorem Named.made {acts : List (Act σ)} (h : Named f pt est acts) (root : r ∈ bindingRoots f)
     (made : Makes acts r) : Given f pt est r := by
-  obtain ⟨_, _, _, mem⟩ := made
-  exact h _ mem root
+  obtain ⟨act, mem, is⟩ := made
+  have fair := h act mem
+  cases act <;> first
+    | exact False.elim is
+    | (cases is
+       exact fair root)
 
 theorem makes_append {xs ys : List (Act σ)} : Makes (xs ++ ys) r → Makes xs r ∨ Makes ys r := by
-  rintro ⟨x, v, ver, mem⟩
-  exact (List.mem_append.mp mem).imp (fun h => ⟨x, v, ver, h⟩) fun h => ⟨x, v, ver, h⟩
+  rintro ⟨act, mem, is⟩
+  exact (List.mem_append.mp mem).imp (fun h => ⟨act, h, is⟩) fun h => ⟨act, h, is⟩
 
 theorem makes_leaving {left : List String} : ¬Makes (leaving (σ := σ) left) r := by
-  rintro ⟨_, _, _, mem⟩
-  obtain ⟨_, _, no⟩ := List.mem_map.mp mem
-  cases no
+  rintro ⟨_, mem, is⟩
+  obtain ⟨_, _, rfl⟩ := List.mem_map.mp mem
+  exact is
+
+theorem makes_rootless {acts : List (Act σ)} (h : Rootless acts) : ¬Makes acts r := by
+  rintro ⟨act, mem, is⟩
+  have still := h act mem
+  cases act <;> first
+    | exact False.elim is
+    | exact absurd still (by simp [rooting])
 
 /-! ## Where an edge goes -/
 
