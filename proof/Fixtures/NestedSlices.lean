@@ -26,6 +26,9 @@ private def rowDecl := "struct Row {\n  used: u64;\n  cells: Array<u64, 3>;\n}\n
   "fn make_row(first: u64) -> made: Row pure {\n  let zeros = array_filled::<u64, 3>(value: first);\n" ++
   "  return Row(used: 2_u64, cells: zeros);\n}\n\n"
 
+/-- A number the caller knows nothing of, so that neither arm it selects is ruled out. -/
+private def pickDecl := "fn pick() -> made: u64 pure {\n  return 1_u64;\n}\n\n"
+
 private def tableDecl := "struct Table {\n  used: u64;\n  cells: Array<Array<u64, 3>, 2>;\n}\n\n"
 
 /-- A callee that passes on a slice of a row of its own run. -/
@@ -64,8 +67,6 @@ private def gridCase (what : String) (body : List String) (written : List Path) 
   { what, text := program (markDecl ++ decls) (grid ++ body ++ ["  let e = 1_u64;"]), written, parents }
 
 private def cases : List Case := [
-  cubeCase "a slice below two selected rows" [call "&cube[0_u64..2_u64][1_u64][0_u64..2_u64][0_u64][1_u64..3_u64]"]
-    (slot 1 ++ cell 0 1),
   cubeCase "a slice below two selected rows, each bound"
     ["  let outer = &cube[1_u64..2_u64];", "  let inner = &outer^[0_u64][0_u64..2_u64];",
      "  let tail = &inner^[1_u64][2_u64..3_u64];", call "tail"] (slot 1 ++ cell 1 2),
@@ -85,14 +86,14 @@ private def cases : List Case := [
       call "&r^.cells[0_u64..2_u64][1_u64][1_u64..3_u64]", "  let e = 1_u64;"])
     binding := "table", pos := [2], cells := gridCells.map ([1] ++ ·), written := [[1] ++ cell 1 1] },
   gridCase "a slice of a row from either arm of a branch"
-    ["  let k = 1_u64;", "  let part = if k == 1_u64 {", "    give &grid[0_u64..2_u64][1_u64][1_u64..3_u64];", "  } else {",
-     "    give &grid[0_u64..1_u64][0_u64][0_u64..2_u64];", "  }", call "part"] [cell 1 1] 2,
+    ["  let k = pick();", "  let part = if k == 1_u64 {", "    give &grid[0_u64..2_u64][1_u64][1_u64..3_u64];", "  } else {",
+     "    give &grid[0_u64..1_u64][0_u64][0_u64..2_u64];", "  }", call "part"] [cell 1 1] 2 pickDecl,
   gridCase "a slice of a row from one arm and of a whole array from the other"
-    ["  let k = 1_u64;", "  let part = if k == 1_u64 {", "    give &grid[0_u64..2_u64][1_u64][1_u64..3_u64];", "  } else {",
-     "    give &v[0_u64..2_u64];", "  }", call "part"] [cell 1 1],
+    ["  let k = pick();", "  let part = if k == 1_u64 {", "    give &grid[0_u64..2_u64][1_u64][1_u64..3_u64];", "  } else {",
+     "    give &v[0_u64..2_u64];", "  }", call "part"] [cell 1 1] 1 pickDecl,
   gridCase "a slice of what two arms deliver"
-    ["  let k = 1_u64;", "  let part = if k == 1_u64 {", "    give &grid[0_u64..2_u64][1_u64][1_u64..3_u64];", "  } else {",
-     "    give &v[0_u64..2_u64];", "  }", call "&part^[1_u64..2_u64]"] [cell 1 2] 2,
+    ["  let k = pick();", "  let part = if k == 1_u64 {", "    give &grid[0_u64..2_u64][1_u64][1_u64..3_u64];", "  } else {",
+     "    give &v[0_u64..2_u64];", "  }", call "&part^[1_u64..2_u64]"] [cell 1 2] 2 pickDecl,
   gridCase "a slice of a row a loop's binder selects"
     ["  for (i in 0_u64..2_u64) {", "  " ++ call "&grid[0_u64..2_u64][i][1_u64..3_u64]", "  }"] [cell 0 1, cell 1 1],
   gridCase "a slice of a row a loop binds again, used in the loop and after it"
@@ -103,7 +104,7 @@ private def cases : List Case := [
     ["  let part = &grid[0_u64..2_u64][0_u64][0_u64..2_u64];", "  for (i in 0_u64..2_u64) {",
      "  " ++ call "&part^[1_u64..2_u64]", "    set part = &grid[0_u64..2_u64][1_u64][1_u64..3_u64];", "  }"]
     [cell 0 1, cell 1 2],
-  gridCase "a slice of a row of a parameter's run" ["  let y = edit(part: &grid[0_u64..2_u64]);"] [cell 1 1] 1
+  gridCase "a slice of a row of a parameter's run" ["  let y = edit(part: &grid[0_u64..2_u64]);"] [cell 1 1] 0
     (editDecl "&part^[1_u64][1_u64..3_u64]"),
   gridCase "a slice of a row of a slice of a parameter's run" ["  let y = edit(part: &grid[0_u64..2_u64]);"] [cell 1 1] 1
     (editDecl "&part^[0_u64..2_u64][1_u64][1_u64..3_u64]")]
@@ -162,8 +163,22 @@ private def problemsOf (c : Case) : List String :=
       | .ok fs => (fs.filter fun f => f.live && f.known).map SelectedReferences.Failure.text) ++
     unfinished "the code" c.text
 
+private def report (cs : List Case) : IO Unit := do
+  let bad := cs.flatMap fun c => (problemsOf c).map fun x => s!"{c.what}: {x}"
+  unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
+
+#eval report cases
+
+-- The same slice as in the case with each run bound, written as one place.
+#eval report [
+  cubeCase "a slice below two selected rows" [call "&cube[0_u64..2_u64][1_u64][0_u64..2_u64][0_u64][1_u64..3_u64]"]
+    (slot 1 ++ cell 0 1)]
+
+-- The element that place's base leads to, with no slice of it and no call.
 #eval show IO Unit from do
-  let bad := cases.flatMap fun c => (problemsOf c).map fun x => s!"{c.what}: {x}"
+  let text := program "" (cube ++ ["  let a = cube[0_u64..2_u64][1_u64][0_u64..2_u64][0_u64][2_u64];", "  let e = a;"])
+  if (treeOf text).isNone then throw (IO.userError "no source tree")
+  let bad := unfinished "an element below two ranges" text
   unless bad.isEmpty do throw (IO.userError ("\n".intercalate bad))
 
 end NestedSlices
