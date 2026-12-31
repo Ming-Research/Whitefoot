@@ -1,9 +1,18 @@
-import Whitefoot.FirstCaseProof.DivisorRead
-import Whitefoot.FactsStep
-import Whitefoot.FirstCaseState
-import Whitefoot.OpJudgments
-import Whitefoot.WalkChoice
-import Whitefoot.ObligationProblem.Translate
+module
+
+import all Init.Data.Repr
+import all Init.Data.ToString.Extra
+import all Init.Data.String.Defs
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Pattern.Basic
+public import Whitefoot.FirstCaseProof.DivisorRead
+public import Whitefoot.FactsStep
+public import Whitefoot.FirstCaseState
+public import Whitefoot.OpJudgments
+public import Whitefoot.WalkChoice
+public import Whitefoot.ObligationProblem.Translate
 
 /-!
 # The division as judged (part L14)
@@ -44,6 +53,9 @@ stopped because the row's Domain fails.
 The states are those of the first case's setting, whose theory step is the
 one derivation's (`firstCaseStateSetting`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.MeasureTypes
+module
+
+public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
+public import Whitefoot.DescribeProof.Expressions.MeasureTypes
 
 /-!
 # The measures of a place, and the step for places (part L8, #2200)
@@ -16,6 +19,9 @@ takes besides:
 - `counted`: a reference whose length is read is valid, and its number of elements is a value
   of the type a length is read at; a map stores the number of the entries selected.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -433,13 +439,27 @@ theorem reads_found (given : OperandPremises env start received m prior s f K fn
 /-- The step for places, from what the cuts of the edge have. -/
 theorem places_of_facts (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) (measures : MeasureFacts R src m prior s f fn rd q written)
-    {n : Nat} (atoms : AtomsTo K fn rd q written n) : PlacesTo K fn rd q written (n + 1) where
+    {n : Nat} (cuts : DescriptorCuts K fn rd q written (n+1)) (atoms : AtomsTo K fn rd q written n) : PlacesTo K fn rd q written (n + 1) where
   places := fun _ le _ is walked origin _ _ _ _ found _ _ _ _ _ _ edge placed stands =>
     Evaluated.map (g := fun h => h) (g' := fun h => h)
       (places_found given facts atoms le is (.of_selection is walked origin) found edge placed stands)
       (fun _ _ _ _ h => ⟨fun there => h.2.1 (.inl there), h.2.2⟩) fun _ _ same => same
   runs := fun _ le _ _ borrowed mem origin _ _ _ _ gives _ _ _ _ _ _ edge placed stands =>
     runs_found given facts atoms le borrowed mem origin gives edge placed stands
+  descriptors := by
+    intro fuel le o p d run one sel mem origin fuel' name as at_ ty root path base i found typed rooted selected
+      later st b held acc k edge placed stands
+    obtain ⟨says,first,named⟩ := cuts fuel le o p d run one sel mem origin fuel' name as at_ ty root path
+      base i found typed rooted selected later st b held acc k edge placed stands
+    refine first.bind_walk (V := descriptorSlots d) (.inl rfl) ?_
+    intro events x y c out walk taken _ value same row
+    subst y
+    obtain ⟨_,_,prem⟩ := given.premises
+    obtain ⟨well, formed⟩ := (given.edge (K.edge_first edge)).formed prem.accepts prem.reads prem.laws
+    rw [actsFormed_append, Bool.and_eq_true] at formed
+    have atCut := StateProof.Extend.wellFormed_iff.2 (RootTypes.applyAll_wf prem.laws (StateProof.Extend.wellFormed_iff.1 well) formed.1)
+    exact descriptor_evaluated prem.laws (descriptor_refers formed.2) typed
+      (descriptor_named prem.laws atCut formed.2 (named x c out events walk row taken value)) row
   reads := fun _ le _ is mem origin => reads_found given facts measures atoms le is mem origin
 
 end Measures

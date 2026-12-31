@@ -1,6 +1,8 @@
-import Whitefoot.ContextParts
-import Whitefoot.SourceRowsProof
-import Whitefoot.StuckOwners
+module
+
+public import Whitefoot.ContextParts
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.StuckOwners
 
 /-!
 # The reasons and the points a source's rows give
@@ -20,6 +22,9 @@ their declarations say (`ReaderTexts`); and each point a row goes on at is of
 the source, of a member of a site, or the launch of one (`SiteCode.Placed`).
 `ConcurrencyProof/SourceStops.lean` carries both along an execution.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -358,7 +363,23 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
             · split
               · exact place _ _ fun _ => .read _ _ (ends_entries fun q ks => hk (.ref q ks))
               · exact .outside _ (by decide +kernel)
-            · exact place _ _ fun q => hk q.borrowed
+            · split
+              · refine place _ _ fun q => ?_
+                split
+                · refine atom _ _ fun _ => ?_
+                  unfold withDescriptor
+                  repeat' first
+                    | exact .outside _ (by decide +kernel)
+                    | exact ends_run hk
+                    | refine RowEnds.read _ _ fun _ => ?_
+                    | split
+                · unfold withDescriptor
+                  repeat' first
+                    | exact .outside _ (by decide +kernel)
+                    | exact ends_run hk
+                    | refine RowEnds.read _ _ fun _ => ?_
+                    | split
+              · exact place _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _ (by decide +kernel)
@@ -694,7 +715,7 @@ private theorem ends_updateRow (good : ∀ q ps, q.caller = none → G (mk q ps)
   | some r => exact .finish _ ⟨good _ _ (entryWith_caller _), hr r rfl⟩
 
 /-- A supplied definition's entry is no member's. -/
-private abbrev PlainEntry (t : CallTarget) : Prop := ∀ entry, t.kind = .supplied entry → entry.caller = none
+abbrev PlainEntry (t : CallTarget) : Prop := ∀ entry, t.kind = .supplied entry → entry.caller = none
 
 private theorem instance_plain (texts : ReaderTexts prm src) {caller : String} {marked : Option String} {e : Tree}
     {t : CallTarget} {as : List Tree} (h : instanceOf? prm src caller marked e = some (t, as)) : PlainEntry t := by

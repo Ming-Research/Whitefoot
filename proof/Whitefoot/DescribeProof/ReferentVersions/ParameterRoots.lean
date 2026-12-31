@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.ReferentVersions.EntryKept
-import Whitefoot.SyntaxProof.ReferentOperand
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.EntryKept
+public import Whitefoot.SyntaxProof.ReferentOperand
 
 /-!
 # Every state has a root for each parameter (#2199)
@@ -10,6 +12,9 @@ the capture of each referent a state observes is read at a root the state
 has (`parameter_roots`), also where the parameter no longer keeps the version
 it was entered with. The comparison across another strand's change needs it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -283,7 +288,7 @@ theorem params_there (accepts : R.Accepts src) (reads : R.Reads src) {f : Source
   | none => rfl
   | some e =>
     have named : d.parameter = referentName e.parameter := (names _ (StateProof.mem_of_lookup _ other)).2
-    have own : referentBinding d.parameter = none := ClauseReads.parameter_own reads hf (names _ mem).1
+    have own : referentBinding d.parameter = none := (FormsProof.params_own reads hf _ (names _ mem).1).1
     rw [named, referentBinding_referentName] at own
     cases own
 

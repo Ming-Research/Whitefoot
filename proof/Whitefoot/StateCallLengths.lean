@@ -1,5 +1,7 @@
-import Whitefoot.StateCallsAgree
-import Whitefoot.Judge
+module
+
+public import Whitefoot.StateCallsAgree
+public import Whitefoot.Judge
 
 /-!
 # An accepted row names the lengths its regions lie by (parts L6 and L8)
@@ -11,6 +13,9 @@ of it, and a write entry of any measure but the length of a window.
 `rowLengths` gives both of the regions the setting has for the function, so
 that EFF-5 compared the length a region lies by with every write of the call.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -205,12 +210,12 @@ private theorem step_byLength {step : RStep} {s : SRowSelection} (h : declaredSt
 /-! ## The regions of a function's row -/
 
 /-- The regions a function's row names below the parameter `x`, read or
-written. -/
+written, at the supporting word of each measure [EFF-1]. -/
 def rowRegions (σ : StateSetting) (name x : String) : List RowRegion :=
-  σ.rowPaths name x ++ ((σ.rowWrites name).filter (·.1 == x)).map (·.2)
+  (σ.rowPaths name x).map RowRegion.readWord ++ ((σ.rowWrites name).filter (·.1 == x)).map (·.2)
 
 theorem mem_rowRegions {σ : StateSetting} {name x : String} {r : RowRegion} :
-    r ∈ rowRegions σ name x ↔ (x, r) ∈ σ.rowWrites name ∨ r ∈ σ.rowPaths name x := by
+    r ∈ rowRegions σ name x ↔ (x, r) ∈ σ.rowWrites name ∨ r ∈ (σ.rowPaths name x).map RowRegion.readWord := by
   unfold rowRegions
   rw [List.mem_append]
   constructor
@@ -225,6 +230,17 @@ theorem mem_rowRegions {σ : StateSetting} {name x : String} {r : RowRegion} :
   · rintro (h | h)
     · exact .inr (List.mem_map.mpr ⟨(x, r), List.mem_filter.mpr ⟨h, beq_self_eq_true x⟩, rfl⟩)
     · exact .inl h
+
+private theorem original_region {σ : StateSetting} {name x : String} {r : RowRegion}
+    (h : r ∈ rowRegions σ name x) (ne : r.selection ≠ .measure "len") :
+    (x, r) ∈ σ.rowWrites name ∨ r ∈ σ.rowPaths name x := by
+  rcases mem_rowRegions.mp h with hw | hr
+  · exact .inl hw
+  obtain ⟨q, hq, eq⟩ := List.mem_map.mp hr
+  unfold RowRegion.readWord at eq
+  split at eq
+  · exact absurd (congrArg RowRegion.selection eq.symm) ne
+  · exact .inr (eq ▸ hq)
 
 /-- What an accepted function's rows say of lengths.
 
@@ -265,9 +281,10 @@ private theorem region_entry (agrees : CallViewsAgree name sig tyOf b) (form : e
   rcases mem_rowRegions.mp h with h | h
   · obtain ⟨e, he, _, root, hw⟩ := write_entry agrees h
     exact ⟨e, he, root, hw⟩
-  · have tokens : r.rowTokens ∈ ((b.rowEntries .reads).filter (·.1 == x)).map fun e => some e.2 := by
+  · obtain ⟨q, hq, _⟩ := List.mem_map.mp h
+    have tokens : q.rowTokens ∈ ((b.rowEntries .reads).filter (·.1 == x)).map fun e => some e.2 := by
       rw [← agrees.reads x]
-      exact List.mem_map.mpr ⟨r, h, rfl⟩
+      exact List.mem_map.mpr ⟨q, hq, rfl⟩
     obtain ⟨p, hp, _⟩ := List.mem_map.mp tokens
     obtain ⟨hp, same⟩ := List.mem_filter.mp hp
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hp
@@ -447,8 +464,8 @@ theorem rowLengths {σ : StateSetting} {T K : Type} [DecidableEq T] [TypeSys T] 
         simp [SRowSelection.declared]
       obtain ⟨front, back, all, hfront, _⟩ := List.map_eq_append_iff.mp h.symm
       rw [inl_inj hfront, List.append_assoc] at all
-      obtain ⟨p, hp, ep, _, t, ht, _, elements, _⟩ := placed x r (mem_rowRegions.mp hr)
-      obtain ⟨p', hp', ep', _, t', ht', typed, _, selects⟩ := placed x r' (mem_rowRegions.mp hr')
+      obtain ⟨p, hp, ep, _, t, ht, _, elements, _⟩ := placed x r (original_region hr (by intro e; rw [e] at hs; cases hs))
+      obtain ⟨p', hp', ep', _, t', ht', typed, _, selects⟩ := placed x r' (original_region hr' (by rw [segment]; nofun))
       obtain ⟨sig', he', _, names, _⟩ := reading.entry f hf
       rw [he] at he'
       cases he'

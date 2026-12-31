@@ -1,5 +1,7 @@
-import Whitefoot.ArgumentCuts
-import Whitefoot.Attempts
+module
+
+public import Whitefoot.ArgumentCuts
+public import Whitefoot.Attempts
 
 /-!
 # A direct borrow is its node's argument (#2231)
@@ -21,6 +23,9 @@ that write, at the place the row borrowed.
 
 Neither half says that the place exists or holds anything.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

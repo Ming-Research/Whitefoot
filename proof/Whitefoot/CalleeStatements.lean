@@ -1,5 +1,7 @@
-import Whitefoot.CellStatements
-import Whitefoot.CalleeCover
+module
+
+public import Whitefoot.CellStatements
+public import Whitefoot.CalleeCover
 
 /-!
 # The statements of a called function that touch an accumulated cell (PAR-4)
@@ -19,6 +21,9 @@ write (`Judges.Accepts.body`), or passes the referent as an argument
 (`calleeCode_touchesAccumulate`). Passing alone does not establish a write.
 For a reported member call, `cellAcc_accepts` gives acceptance.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -486,14 +491,25 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (entry : Bool) (t : Tree),
     · rw [ite_eq_left rhs, ite_eq_left rhs]
       exact Told.append (Told.kindsAt fun u => declares_told p u) (visit entry kids fun k hk => .inl hk)
     rw [ite_eq_right rhs, ite_eq_right rhs]
+    by_cases branch : (prod == "value_match" || prod == "match_stmt") = true
+    · rw [ite_eq_left branch, ite_eq_left branch]
+      refine Told.append (Told.append (Told.append ?_ ?_) ?_) (visit entry kids fun k hk => .inl hk)
+      · split
+        · exact declares_told p _
+        · exact Told.nil
+      · unfold MemberCtx.armWrites
+        refine Told.flatMap fun a _ => Told.map fun b => ?_
+        exact binding_off (c := c) p _ .write (binderName b.2 (p ++ [a.2])) _ false
+      · unfold MemberCtx.dispatchTag
+        split
+        · exact placeAccess_told one through p _ _ _
+        · exact Told.nil
+    rw [ite_eq_right branch, ite_eq_right branch]
     by_cases value : (prod == "value_if") = true
     · rw [ite_eq_left value, ite_eq_left value]
       exact Told.append (declares_told p _) (visit entry kids fun k hk => .inl hk)
     rw [ite_eq_right value, ite_eq_right value]
-    have same : c.bare.localResult p kids = c.localResult p kids := rfl
-    rw [same]
-    by_cases block : (prod == "if_stmt" || prod == "for_stmt" ||
-        (prod == "match_stmt" && c.localResult p kids)) = true
+    by_cases block : (prod == "if_stmt" || prod == "for_stmt") = true
     · rw [ite_eq_left block, ite_eq_left block]
       exact visit entry kids fun k hk => .inl hk
     rw [ite_eq_right block, ite_eq_right block]

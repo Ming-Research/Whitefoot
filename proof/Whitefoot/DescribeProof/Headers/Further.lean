@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsLive
-import Whitefoot.DescribeProof.Headers.Placing
-import Whitefoot.DescribeProof.Headers.Records
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsLive
+public import Whitefoot.DescribeProof.Headers.Placing
+public import Whitefoot.DescribeProof.Headers.Records
 
 /-!
 # What a further iteration keeps but for contents (part L8, #2183)
@@ -9,6 +11,9 @@ The acts of a further iteration's edge leave each root of the header where the
 stretch since its last visit left it (`next_places`). So the counter's root, which
 is also the root of its next value, is at one place at both (`next_binder`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

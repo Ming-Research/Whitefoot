@@ -1,7 +1,9 @@
-import Whitefoot.BindingKeys
-import Whitefoot.ContractPlaces
-import Whitefoot.Typing
-import Whitefoot.Equality
+module
+
+public import Whitefoot.BindingKeys
+public import Whitefoot.ContractPlaces
+public import Whitefoot.Typing
+public import Whitefoot.Equality
 
 /-!
 # Generics and const arguments (part L3)
@@ -11,6 +13,9 @@ function against its formal, and CONST-1's const arguments: their names' types, 
 mode words, and their exact evaluation under `const-reject`, where they are
 written and, for one that names a const generic, at each instance.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -703,7 +708,7 @@ def rawArgFaults (sc : NameScope) (inv : Inventory) (pt : Point) (site : Site) (
       else (writtenActualBounds sc inv target pt site ps items).map fun r => (Modules.Stage.semantic, r)
   match fnArgTarget sc q pt site qualifier with
   | .error miss =>
-    if q.single?.isSome && sc.l3.opNames.contains ((q.comps.getLast?).getD "") then
+    if q.single?.isSome && sc.l3.namesOperation ((q.comps.getLast?).getD "") then
       [(Modules.Stage.semantic, condRej "FN-3" 6 site [q.text, "an operation"])]
     else fnArgNameFaults sc q pt site (qualifierSite.getD site) qualifier miss
   | .ok target =>

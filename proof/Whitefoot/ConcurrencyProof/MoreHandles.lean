@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.CleanupMachines
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.StepCongr
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.StepCongr
 
 /-!
 # A step where some objects are cleaned up already
@@ -18,6 +20,9 @@ before it do. The traces they began with are each followed by the same events.
 (`CleanupBeside.lean`). The proof splits the step function as
 `StepCongr.lean` does, whose operations these follow.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

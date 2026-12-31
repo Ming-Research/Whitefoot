@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.OwnProofs.StackOrder
+module
+
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.OwnProofs.StackOrder
 
 /-!
 # The last binding of a stored reference
@@ -9,6 +11,9 @@ range. This fact holds even for invalidated references. Prove it for the
 whole store so that a step of any strand can use it without a premise about
 the frames that step leaves waiting.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ExitHistory
@@ -34,7 +39,7 @@ theorem Logged.push (h : Logged u t) (e : Event)
   rw [last_push]
   cases hk : e.kind <;> first | rfl | exact (quiet _ _ _ hk).elim
 
-private theorem Logged.quiet (h : Logged u t) (ks : List EvKind)
+theorem Logged.quiet (h : Logged u t) (ks : List EvKind)
     (hq : ∀ k ∈ ks, ∀ r ts b, k ≠ .refBind r ts b) :
     Logged u (appendEvents t s a ks) := by
   induction ks generalizing t with
@@ -51,11 +56,11 @@ theorem Logged.plain (h : Logged u t) {p : Place} {w : Option Held}
   · rw [hw _ eq] at ht
     cases ht
 
-private theorem Logged.set (h : Logged u t) (r : Root) (w : Option Held)
+theorem Logged.set (h : Logged u t) (r : Root) (w : Option Held)
     (hw : ∀ x, w = some x → x.targets = none) : Logged (u.setRoot r w) t :=
   h.plain (Store.put_root u r w) hw
 
-private theorem Logged.bind (h : Logged u t) {r : Root} {x : Held} {ts : List Place}
+theorem Logged.bind (h : Logged u t) {r : Root} {x : Held} {ts : List Place}
     (hx : x.targets = some ts) :
     Logged (u.setRoot r (some x)) (t.push ⟨s, .refBind r ts x.support, a, false⟩) := by
   intro q y ys hq hy
@@ -70,7 +75,7 @@ private theorem Logged.bind (h : Logged u t) {r : Root} {x : Held} {ts : List Pl
   rw [Store.root?_setRoot_other u _ e] at hq
   exact keep_record (h _ _ _ hq hy) _ (by simp [last_push, Ne.symm e])
 
-private theorem Logged.args (h : Logged u t) (act : ActId) (args : List (String × Held)) :
+theorem Logged.args (h : Logged u t) (act : ActId) (args : List (String × Held)) :
     Logged (bindArgs u act args) (appendEvents t s a (bindEvents act args)) := by
   suffices aux : ∀ (xs : List (String × Held)) (v : Store) (tr : History), Logged v tr →
       Logged (xs.foldl (fun z p => z.setRoot (.binding act p.1) (some p.2)) v)
@@ -115,7 +120,7 @@ theorem Logged.write (h : Logged u t) {p : Place} {x : Held} {acc : Access}
 /-- One access of a row. A claim records the access alone. Realization rules
 out a reference as its result, including when the row is inside an atomic
 statement. -/
-private theorem Logged.advance {reach : StrandReach} {row next : Row P} {acc : Access} {added : List RowEvent}
+theorem Logged.advance {reach : StrandReach} {row next : Row P} {acc : Access} {added : List RowEvent}
     (h : Logged u t) (step : RowAdvance reach row u acc added next v)
     (claims : ∀ b w, RowEvent.access b (some w) ∈ added → b.claim = true → w.targets = none) :
     Logged v (appendEvents t s a (added.map RowEvent.toEvKind)) := by
@@ -132,7 +137,7 @@ private theorem Logged.advance {reach : StrandReach} {row next : Row P} {acc : A
       have hx := claims acc x (by simp) (by rw [ha])
       exact h.plain hp (by rintro _ ⟨⟩; exact hx)
 
-private theorem Logged.row {reach : StrandReach} {row : Row P} {es : List RowEvent} {ctl : Control P}
+theorem Logged.row {reach : StrandReach} {row : Row P} {es : List RowEvent} {ctl : Control P}
     (h : Logged u t) (run : execRow reach row u [] = .ok v es ctl)
     (claims : ∀ acc w, RowEvent.access acc (some w) ∈ es → acc.claim = true → w.targets = none) :
     Logged v (appendEvents t s a (es.map RowEvent.toEvKind)) := by
@@ -154,10 +159,10 @@ theorem Logged.upto {reach : StrandReach} {start row : Row P} {es : List RowEven
     exact (ih fun b x hb => claims b x (List.mem_append_left _ hb)).advance step
       fun b x hb => claims b x (List.mem_append_right _ hb)
 
-private theorem Logged.drop (h : Logged u t) (act : ActId) : Logged (u.dropActivation act) t :=
+theorem Logged.drop (h : Logged u t) (act : ActId) : Logged (u.dropActivation act) t :=
   fun _ _ _ hr ht => h _ _ _ (Store.root?_of_dropActivation hr) ht
 
-private theorem Logged.drops (h : Logged u t) (acts : List ActId) :
+theorem Logged.drops (h : Logged u t) (acts : List ActId) :
     Logged (acts.foldl Store.dropActivation u) t := by
   induction acts generalizing u with
   | nil => exact h
@@ -165,18 +170,18 @@ private theorem Logged.drops (h : Logged u t) (acts : List ActId) :
 
 /-! ## Steps outside a row -/
 
-private def Kept (m : Machine P) : Prop := m.record = true ∧ Logged m.store m.trace
+def Kept (m : Machine P) : Prop := m.record = true ∧ Logged m.store m.trace
 
 variable {m n : Machine P} {ps : List Pending}
 
-private theorem Kept.emit (h : Kept m) (sid : StrandId) (ks : List EvKind)
+theorem Kept.emit (h : Kept m) (sid : StrandId) (ks : List EvKind)
     (hq : ∀ k ∈ ks, ∀ r ts b, k ≠ .refBind r ts b) : Kept (m.emit sid ks) := by
   simp only [Machine.emit, h.1, ↓reduceIte]
   exact ⟨rfl, h.2.quiet _ hq⟩
 
-private theorem Kept.replace (h : Kept m) (o : ObjId) (ob : Obj) : Kept (m.setObj o ob) := h
+theorem Kept.replace (h : Kept m) (o : ObjId) (ob : Obj) : Kept (m.setObj o ob) := h
 
-private theorem Kept.lifecycle (h : Kept m) {holding : List ObjId} {dest : Place} {x : Held}
+theorem Kept.lifecycle (h : Kept m) {holding : List ObjId} {dest : Place} {x : Held}
     (he : lifecycleWrite m s holding dest x = .ok n) : Kept n := by
   simp only [lifecycleWrite] at he
   split at he
@@ -186,7 +191,7 @@ private theorem Kept.lifecycle (h : Kept m) {holding : List ObjId} {dest : Place
     exact ⟨rfl, h.2.write hp⟩
   · cases he
 
-private theorem Kept.pairs (h : Kept m) {holding : List ObjId} {xs : List (Place × Held)}
+theorem Kept.pairs (h : Kept m) {holding : List ObjId} {xs : List (Place × Held)}
     (he : writePairs m s holding xs = .ok n) : Kept n := by
   induction xs generalizing m with
   | nil => simp only [writePairs] at he; cases he; exact h
@@ -198,7 +203,7 @@ private theorem Kept.pairs (h : Kept m) {holding : List ObjId} {xs : List (Place
       exact ih (h.lifecycle hw) he
     · cases he
 
-private theorem Kept.joined (h : Kept m) {reach : StrandReach} {ids : List StrandId}
+theorem Kept.joined (h : Kept m) {reach : StrandReach} {ids : List StrandId}
     (he : joinResults m s reach ids = .ok n) : Kept n := by
   induction ids generalizing m with
   | nil => simp only [joinResults] at he; cases he; exact h
@@ -210,7 +215,7 @@ private theorem Kept.joined (h : Kept m) {reach : StrandReach} {ids : List Stran
       | exact ih h he
       | exact ih (h.lifecycle ‹lifecycleWrite _ _ _ _ _ = .ok _›) he
 
-private theorem Kept.created (h : Kept m) {holding : List ObjId} {o : ObjId} {k : ObjKind}
+theorem Kept.created (h : Kept m) {holding : List ObjId} {o : ObjId} {k : ObjKind}
     {walk : Owned → List ObjId} {v : Owned} {d : Place}
     (he : create m s holding o k walk v d = .ok n) : Kept n := by
   unfold create at he
@@ -218,7 +223,7 @@ private theorem Kept.created (h : Kept m) {holding : List ObjId} {o : ObjId} {k 
   refine Kept.emit ?_ _ _ (by simp)
   exact ⟨h.1, h.2.set _ (some (.owned v)) (by rintro _ ⟨⟩; rfl)⟩
 
-private theorem Kept.shared (h : Kept m) {holding : List ObjId} {o : ObjId} {d : Place}
+theorem Kept.shared (h : Kept m) {holding : List ObjId} {o : ObjId} {d : Place}
     (he : share m s holding o d = .ok n) : Kept n := by
   simp only [share] at he
   repeat' split at he
@@ -226,7 +231,7 @@ private theorem Kept.shared (h : Kept m) {holding : List ObjId} {o : ObjId} {d :
     | (cases he; done)
     | exact ((h.replace _ _).emit _ _ (by simp)).lifecycle he
 
-private theorem Kept.endOne (h : Kept m) {o : ObjId} {recv : Option Place}
+theorem Kept.endOne (h : Kept m) {o : ObjId} {recv : Option Place}
     (he : endHandle m s o recv = .ok (n, ps)) : Kept n := by
   simp only [endHandle] at he
   repeat' split at he
@@ -234,7 +239,7 @@ private theorem Kept.endOne (h : Kept m) {o : ObjId} {recv : Option Place}
     | (cases he; done)
     | (cases he; exact (h.replace _ _).emit _ _ (by simp))
 
-private theorem Kept.endMany (h : Kept m) {os : List ObjId}
+theorem Kept.endMany (h : Kept m) {os : List ObjId}
     (he : endHandles m s os = .ok (n, ps)) : Kept n := by
   induction os generalizing m ps with
   | nil => simp only [endHandles] at he; cases he; exact h
@@ -249,7 +254,7 @@ private theorem Kept.endMany (h : Kept m) {os : List ObjId}
         cases he
         exact ih (h.endOne hy) hz
 
-private theorem Kept.complete (h : Kept m) {os : List ObjId}
+theorem Kept.complete (h : Kept m) {os : List ObjId}
     (he : completeStatement m s os = .ok (n, ps)) : Kept n := by
   induction os generalizing m ps with
   | nil => simp only [completeStatement] at he; cases he; exact h
@@ -264,7 +269,7 @@ private theorem Kept.complete (h : Kept m) {os : List ObjId}
         cases he
         exact ih ((h.emit _ [.atomicEnd o] (by simp)).endOne hy) hz
 
-private theorem Kept.close (h : Kept m) {holding : List ObjId} {p d : Place}
+theorem Kept.close (h : Kept m) {holding : List ObjId} {p d : Place}
     (he : Kernel.close m s holding p d = .ok (n, ps)) : Kept n := by
   simp only [Kernel.close] at he
   split at he
@@ -275,7 +280,7 @@ private theorem Kept.close (h : Kept m) {holding : List ObjId} {p d : Place}
   · cases he
   · cases he
 
-private theorem Kept.release (h : Kept m) {p : Place} {walk : Owned → List ObjId}
+theorem Kept.release (h : Kept m) {p : Place} {walk : Owned → List ObjId}
     (he : Kernel.release walk m s p = .ok (n, ps)) : Kept n := by
   simp only [Kernel.release] at he
   split at he
@@ -290,7 +295,7 @@ private theorem Kept.release (h : Kept m) {p : Place} {walk : Owned → List Obj
       | exact ha.endMany he
   · cases he
 
-private theorem Kept.life {now : Prop} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
+theorem Kept.life {now : Prop} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
     (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedOver now K m) {o : ObjId} {recv : Option Place}
     (he : endOfLife m s o recv = .ok (n, ps)) : Kept n := by
   simp only [endOfLife] at he
@@ -320,7 +325,7 @@ private theorem Kept.life {now : Prop} [Code C P] [DecidableEq Ty] {R : SeqRun C
               exact ⟨ha.1, (ha.2.set _ none (by intros; contradiction)).plain hp
                 (by rintro _ ⟨⟩; exact (Held.received_targets _).trans plain)⟩
 
-private theorem Kept.drop (h : Kept m) (sid : StrandId) (act : ActId) :
+theorem Kept.drop (h : Kept m) (sid : StrandId) (act : ActId) :
     Kept ((m.emit sid (activationEnd m act)).dropActivation act) := by
   have hs := h.emit sid (activationEnd m act) (by
     intro k hk
@@ -328,13 +333,13 @@ private theorem Kept.drop (h : Kept m) (sid : StrandId) (act : ActId) :
     simp)
   exact ⟨hs.1, hs.2.drop act⟩
 
-private theorem Kept.lastReturn (h : Kept m) (sid : StrandId) (act : ActId) :
+theorem Kept.lastReturn (h : Kept m) (sid : StrandId) (act : ActId) :
     Kept (m.lastReturn sid act) := by
   rcases Machine.lastReturn_cases m sid act with ⟨_, eq⟩ | ⟨_, eq⟩ <;> rw [eq]
   · exact h
   · exact h.drop sid act
 
-private theorem Kept.ret (h : Kept m) {env : Env} {st : Strand P} {f : Frame P}
+theorem Kept.ret (h : Kept m) {env : Env} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {r : List Owned} {accs : List Access} {eff e : List Effect}
     (hc : applyControl env m st f callers (.ret r) accs eff = .next n e) : Kept n := by
   cases callers <;> simp only [applyControl] at hc
@@ -348,7 +353,7 @@ private theorem Kept.ret (h : Kept m) {env : Env} {st : Strand P} {f : Frame P}
       | (rename_i he; cases hc; have kept := (h.drop st.id f.act).pairs he; exact kept)
       | (cases hc; refine Kept.emit ?_ _ _ (by simp); exact h)
 
-private theorem Kept.beginAtomic (h : Kept m) {os : List ObjId}
+theorem Kept.beginAtomic (h : Kept m) {os : List ObjId}
     (he : beginStatements m s os = .ok n) : Kept n := by
   refine beginStatements_keeps (R := Kept) (fun _ h he => ?_) h he
   simp only [beginStatement] at he
@@ -357,19 +362,19 @@ private theorem Kept.beginAtomic (h : Kept m) {os : List ObjId}
     | (cases he; done)
     | (cases he; exact (h.replace _ _).emit _ _ (by simp))
 
-private theorem Logged.startArgs (h : Logged u t) (child : StrandId) (args : List (String × Held)) :
+theorem Logged.startArgs (h : Logged u t) (child : StrandId) (args : List (String × Held)) :
     Logged (bindArgs u (child, 0) args)
       (appendEvents t s a (.start child :: bindEvents (child, 0) args)) := by
   rw [append_cons]
   exact (h.push _ (by simp)).args _ args
 
-private theorem Kept.install (h : Kept m) (x : Strand P) : Kept (m.setStrand x) := h
+theorem Kept.install (h : Kept m) (x : Strand P) : Kept (m.setStrand x) := h
 
-private theorem Kept.counted (h : Kept m) (o : StrandId) (k : Counts) : Kept (m.setCounts o k) := h
+theorem Kept.counted (h : Kept m) (o : StrandId) (k : Counts) : Kept (m.setCounts o k) := h
 
 /-- What the host does is recorded with the host as its source, which changes
 no selection the trace records. -/
-private theorem Kept.mark (h : Kept m) (n : Nat) : Kept (m.markHost n) := by
+theorem Kept.mark (h : Kept m) (n : Nat) : Kept (m.markHost n) := by
   refine ⟨h.1, fun r x ts hr ht => ?_⟩
   obtain ⟨i, low, last, e, at', kind⟩ := h.2 r x ts hr ht
   have kinds := HostCalls.mark_kinds m n
@@ -379,7 +384,7 @@ private theorem Kept.mark (h : Kept m) (n : Nat) : Kept (m.markHost n) := by
   obtain ⟨e', found, eq⟩ := Option.map_eq_some_iff.mp same
   exact ⟨e', found, eq.trans kind⟩
 
-private theorem Kept.control (h : Kept m) {env : Env} {st : Strand P} {f : Frame P}
+theorem Kept.control (h : Kept m) {env : Env} {st : Strand P} {f : Frame P}
     {callers : List (Frame P)} {ctl : Control P} {accs : List Access} {eff e : List Effect}
     (ok : (ctl.realizable || ctl.concurrent) = true)
     (hc : applyControl env m st f callers ctl accs eff = .next n e) : Kept n := by
@@ -500,7 +505,7 @@ private theorem Kept.control (h : Kept m) {env : Env} {st : Strand P} {f : Frame
       exact (ended.emit _ _ (by simp)).counted _ _
   all_goals simp [Control.realizable, Control.concurrent] at ok
 
-private theorem Kept.join (h : Kept m) (sid : StrandId) (ids : List StrandId) (reach : StrandReach)
+theorem Kept.join (h : Kept m) (sid : StrandId) (ids : List StrandId) (reach : StrandReach)
     (he : joinResults (m.emit sid (ids.map EvKind.join)) sid reach ids = .ok n) :
     let acts := ids.map fun i => (i, 0)
     Kept ((n.emit sid (acts.flatMap (activationEnd n))).dropActivations acts) := by
@@ -517,7 +522,7 @@ private theorem Kept.join (h : Kept m) (sid : StrandId) (ids : List StrandId) (r
 
 variable [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty}
 
-private theorem Kept.after (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedWith K m) {st : Strand P} {f : Frame P}
+theorem Kept.after (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedWith K m) {st : Strand P} {f : Frame P}
     {es : List RowEvent} {ctl : Control P} (run : R.Running m s st f)
     (res : R.result m st f = .ok u es ctl) (id : StrandId) :
     Kept (m.afterRow id u es) ∧ (ctl.realizable || ctl.concurrent) = true := by
@@ -531,7 +536,7 @@ private theorem Kept.after (h : Kept m) {K : Machine P → Prop} (reach : R.Reac
   rw [Machine.afterRow_store, RowKept.trace_after _ h.1]
   exact h.2.row res claims
 
-private theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedWith K m) {e : List Effect}
+theorem Kept.strand (h : Kept m) {K : Machine P → Prop} (reach : R.ReachedWith K m) {e : List Effect}
     (step : stepStrand R.code R.env m s = .next n e) : Kept n := by
   have shape := reached_strands reach.1 reach.2.2.1
   obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape step

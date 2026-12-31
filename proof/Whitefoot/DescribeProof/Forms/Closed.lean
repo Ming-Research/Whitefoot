@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.ClauseReads.RootsAfter
-import Whitefoot.DescribeProof.Forms.Closing
-import Whitefoot.DescribeProof.Forms.EdgeRoots
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.RowAgrees
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.RootsAfter
+public import Whitefoot.DescribeProof.Forms.Closing
+public import Whitefoot.DescribeProof.Forms.EdgeRoots
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.RowAgrees
 
 /-!
 # The end of an edge is closed (part L8, #2025)
@@ -18,11 +20,22 @@ empty in the row's store (`end_empty`), and nothing refers into such a root or
 into a binding the row fills for itself (`row_unreferred`).
 -/
 
+@[expose] public section
+
+
 namespace Kernel
 
 namespace FormsProof
 
 open DescribeProof DescribeProof.Formed
+
+/-- The machine reserves the names of the roots only acts have. -/
+theorem ActsOnly.percent {x : String} (only : ActsOnly x) : x.startsWith "%" = true := by
+  rw [String.startsWith_string_iff]
+  obtain ⟨pos, rfl | rfl | rfl⟩ := only
+  · exact List.IsPrefix.trans (by decide +kernel) (binder_starts "%scrutinee" pos)
+  · exact List.IsPrefix.trans (by decide +kernel) (binder_starts "%outcome" pos)
+  · exact List.IsPrefix.trans (by decide +kernel) (binder_starts "%results" pos)
 
 section Closed
 
@@ -73,18 +86,26 @@ theorem end_whole (h : Here R src m prior s f strand fn s0 st0 inputs)
     exact there
   · exact absurd ⟨y, by rw [name, h.own]⟩ own
 
+/-- Nor has the machine anything there when an activation arrives. -/
+theorem arrival_empty (premises : DescribePremises w permits src env entryStart received)
+    (free : RaceFreeRuns (R.started src entryStart received) env)
+    (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
+    {s : StrandId} {f : Frame SourcePt} (ready : Ready m s f) {x : String} (only : ActsOnly x) :
+    m.store.root? (.binding f.act x) = none := by
+  obtain ⟨live, strand, found, _, _, _, callers, frames⟩ := ready
+  exact noPercentHeld (R := (w.realized src env entryStart received).run)
+    (rowEventsAgree_of_shared rowEventsAgreeShared fun _ _ _ _ _ R => allAgree_of_agreeing returnAgrees R)
+    (fun m' reach' => (allAgree_of_agreeing returnAgrees _ m' reach').agree)
+    (premises.runsAt free reach).source live (List.mem_of_find?_eq_some found)
+    (by rw [frames]; exact List.mem_cons_self) only.percent
+
 /-- The row's store has nothing at a root only acts have. -/
 theorem end_empty (h : Here R src m prior s f strand fn s0 st0 inputs)
     (premises : RunsAt w permits src env entryStart received m)
     (row : execRow strand.reach (Code.rowAt (R.code src) f.point f.act) m.store [] = .ok t events c)
     (owed : List RowEvent) {x : String} (only : ActsOnly x) :
     (rowStore t owed).root? (.binding f.readAct x) = none := by
-  have start : x.startsWith "%" = true := by
-    rw [String.startsWith_string_iff]
-    obtain ⟨pos, rfl | rfl | rfl⟩ := only
-    · exact List.IsPrefix.trans (by decide +kernel) (binder_starts "%scrutinee" pos)
-    · exact List.IsPrefix.trans (by decide +kernel) (binder_starts "%outcome" pos)
-    · exact List.IsPrefix.trans (by decide +kernel) (binder_starts "%results" pos)
+  have start := only.percent
   obtain ⟨running, strand', found, _, owes, mode, callers, frames⟩ := h.ready
   obtain rfl := Option.some.inj (h.at_.symm.trans found)
   have run : RunningFrame (R.started src entryStart received) env m s strand f :=

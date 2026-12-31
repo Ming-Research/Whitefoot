@@ -1,8 +1,13 @@
-import Whitefoot.ConcurrencyProof.CommutingSteps
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ContextParts
+module
+
+public import Whitefoot.ConcurrencyProof.CommutingSteps
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ContextParts
 
 /-! # A ready step beside a step that records no events -/
+
+@[expose] public section
+
 
 namespace Kernel.AccessComparison
 

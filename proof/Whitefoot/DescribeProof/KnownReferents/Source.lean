@@ -1,6 +1,8 @@
-import Whitefoot.BodyPositions
-import Whitefoot.DescribeProof.KnownReferents.Transfers
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.BodyPositions
+public import Whitefoot.DescribeProof.KnownReferents.Transfers
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # Which bindings hold one reference, from the source (part L8, #2193)
@@ -12,6 +14,9 @@ copy back to a parameter shows that the parameter itself is never rebound.
 `sourceFixes` uses the unique statement that introduces a local binding to
 give its version a single name, even when the statement runs in a loop.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 
@@ -310,7 +315,7 @@ theorem let_site (hs : stmtAt f.body q = some s) {p : Tree} (h : FromLet s.stmt 
     cases e
     rfl
   subst x'
-  have shaped : x.shaped = true := (D.kid (k := .leaf x) (by rw [hk]; simp)).self
+  have shaped : x.readable = true := (D.kid (k := .leaf x) (by rw [hk]; simp)).self
   refine ⟨s, x.text, hs, .inl ⟨?_, eq.symm⟩⟩
   rw [let_binds shape low shaped]
   exact List.mem_cons_self

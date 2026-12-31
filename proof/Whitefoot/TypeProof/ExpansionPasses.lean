@@ -1,10 +1,15 @@
-import Whitefoot.TypeProof.ExpansionCover
-import Whitefoot.TypeProof.Interfaces
+module
+
+public import Whitefoot.TypeProof.ExpansionCover
+public import Whitefoot.TypeProof.Interfaces
 
 /-! # The limit in a passing unit
 
 Each module's check has the limit as a judgment, so a unit that passes gives
 every module the premises that the bound on its input's instances takes. -/
+
+@[expose] public section
+
 
 namespace Kernel
 

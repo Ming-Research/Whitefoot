@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.LedPaths
-import Whitefoot.DescribeProof.LedParts
+module
+
+public import Whitefoot.DescribeProof.LedPaths
+public import Whitefoot.DescribeProof.LedParts
 
 /-!
 # Part selection from one observation (part L8, #2191)
@@ -7,6 +9,9 @@ import Whitefoot.DescribeProof.LedParts
 A whole observation can end above the step. Otherwise the step is
 itself observed, even when the row entry goes on below it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

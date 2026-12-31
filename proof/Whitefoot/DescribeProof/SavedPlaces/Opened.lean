@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.SavedPlaces.Written
-import Whitefoot.DescribeProof.HeldReferences.Opened
+module
+
+public import Whitefoot.DescribeProof.SavedPlaces.Written
+public import Whitefoot.DescribeProof.HeldReferences.Opened
 
 /-!
 # Saved places as roots come and go [REF-1, ATOM-1]
@@ -9,6 +11,9 @@ that leaves ends the references into it. In both cases a reference that
 stays leads to another root, whose version and store content are as they
 were.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 
@@ -57,27 +62,27 @@ theorem formal_beside (wf : S.WellFormed = true) (wt : T.WellFormed = true)
 
 /-- A reference the state had leads to a root it had, so a new root is
 beside it. -/
-theorem NamedReference.opened {t : RefTarget} {x r : String} {g : Held} (wf : S.WellFormed = true)
+theorem NamedTarget.opened {t : RefTarget} {x : String} {g : Held} (wf : S.WellFormed = true)
     (wt : T.WellFormed = true) (sub : ∀ n ∈ S.nodes, n ∈ T.nodes) (keeps : KeepsInputs S v w)
     (cover : CoversUnder σ S a v) (after : CoversUnder σ T b w) (caps : Captured S v a) (capsT : Captured T w b)
     (op : Opening S a T b root ver) (fresh : S.rootVer root = none)
     (known : T.known = S.known ∨ T.known = S.known.filter (·.1 != root)) (hx : S.has x = true)
-    (n : NamedReference S v a x r g (S.locationsOf t x)) : NamedReference T w b x r g (T.locationsOf t x) := by
-  obtain ⟨ev, is, _⟩ := id n
-  have ne : r ≠ root := fun eq => by
+    (n : NamedTarget S v a x t g) : NamedTarget T w b x t g := by
+  obtain ⟨ev, is, _⟩ := id n.1
+  have ne : t.root ≠ root := fun eq => by
     rw [eq, fresh] at is
     cases is
   have formal := formal_beside wf wt known ne
-  have now : T.rootVer r = some ev := by
+  have now : T.rootVer t.root = some ev := by
     unfold State.rootVer at is ⊢
-    rw [op.roots, List.lookup_cons, show (r == root) = false from beq_eq_false_iff_ne.2 ne]
-    exact (lookup_filter_ne root r ne _).trans is
+    rw [op.roots, List.lookup_cons, show (t.root == root) = false from beq_eq_false_iff_ne.2 ne]
+    exact (lookup_filter_ne root t.root ne _).trans is
   obtain ⟨z, away, agree⟩ := op.off
   refine n.carried wf wt sub keeps hx ?_ formal ?_ fun ev' is' => ?_
   · rw [after.2.1, cover.2.1]
-    exact op.places r ne
+    exact op.places t.root ne
   · exact root_off wf wt sub keeps cover caps capsT (mem_of_lookup _ is) (mem_of_lookup _ now) formal
-      (op.places r ne) away agree
+      (op.places t.root ne) away agree
   · obtain rfl := Option.some.inj (is.symm.trans is')
     exact ⟨ev, now, rfl, rfl⟩
 
@@ -99,7 +104,7 @@ theorem declare_names (laws : StateLaws σ) (x root y ver : String) :
   obtain ⟨A, al, follows⟩ := lasts
   obtain ⟨adds, wellT⟩ := perform_addsWF laws (wellFormed_iff.1 wf) _ formed
   have wt := wellT.wellFormed
-  obtain ⟨op, ty, ht, node⟩ := (alive_declare laws wf formed cover al taken output after
+  obtain ⟨op, ty, ht, node⟩ := (aliveWith_declare (opening_numbers laws) laws wf formed cover al taken output after
     (fun t typed refers => (follows _ (kept.binds y rfl (by rw [typed]; exact refers))).2)
     (fun t typed refers => (follows _ (kept.binds y rfl (by rw [typed]; exact refers))).1.2 t typed refers) coded).2
   obtain ⟨_, _, _, _, _, _, known, _⟩ := declare_state formed
@@ -109,9 +114,8 @@ theorem declare_names (laws : StateLaws σ) (x root y ver : String) :
   obtain ⟨⟨_, placed⟩, reads⟩ := formed
   have fresh := (placementFresh_parts placed).1
   have step : ∀ x' t g el, S.has x' = true → True → targetAt σ S v a.store t g el = true →
-      ReferentThere σ b.store el g → NamedReference S v a x' t.root g (S.locationsOf t x') →
-      NamedReference (S.perform (.declare x root y ver)) w b x' t.root g
-        ((S.perform (.declare x root y ver)).locationsOf t x') := fun _ _ _ _ hx _ _ _ n =>
+      ReferentThere σ b.store el g → NamedTarget S v a x' t g →
+      NamedTarget (S.perform (.declare x root y ver)) w b x' t g := fun _ _ _ _ hx _ _ _ n =>
     n.opened wf wt adds.nodes output.1 cover after was.captured capsT op fresh (.inl known) hx
   have temporaries : ∀ z ∈ made, NamedValue (S.perform (.declare x root y ver)) w b z := fun z hz =>
     NamedValue.carry (fun _ => True) wf wt adds.nodes output.1 took step (follows z hz).1.1 (follows z hz).2
@@ -144,7 +148,7 @@ theorem atomic_names (laws : StateLaws σ) (root ver : String) (ty : σ.Ty) (sit
   obtain ⟨A, al, _⟩ := lasts
   obtain ⟨adds, wellT⟩ := perform_addsWF laws (wellFormed_iff.1 wf) _ formed
   have wt := wellT.wellFormed
-  obtain ⟨op, unknown⟩ := (alive_atomic laws wf formed cover al taken output after).2
+  obtain ⟨op, unknown⟩ := (aliveWith_atomic (opening_numbers laws) laws wf formed cover al taken output after).2
   have known := (RootsMade.atomic_from S root ver ty site).1
   obtain ⟨_, _, _, _, took', _⟩ := taken
   have took : w.took = v.took := after.1.trans (took'.trans cover.1.symm)

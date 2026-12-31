@@ -1,4 +1,7 @@
-import Whitefoot.DescribeProof.Expressions.PlaceCuts
+module
+
+public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
+public import Whitefoot.DescribeProof.Expressions.PlaceCuts
 
 /-!
 # What the step for places takes from other works (part L8, #2200)
@@ -24,6 +27,9 @@ speak of other references (`AddressesAlike.address`, `TargetsWithin`), and of th
 No premise says that a walk goes on, that a place is found, or that the place found is the
 one the acts name.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -326,6 +332,9 @@ structure PlacesPremises : Prop where
   settles : PayloadsSettled R src f rd
   through : ThroughPremises R src m prior s f fn rd q written
   held : RunsHeld R src m prior s f fn rd q written
+  descriptors : ∀ {env start} {received : EntryStart.Formed start} {Q E} {K : Walking (R.setting src) Q f.readAct E},
+    OperandPremises env start received m prior s f K fn rd q written →
+    ∀ {n}, AtomsTo K fn rd q written n → DescriptorCuts K fn rd q written (n+1)
   runs : RunsNamed R src m prior s f fn rd q written
   valid : LengthsValid R src m prior s f
   counted : LengthsCounted R src m prior s f

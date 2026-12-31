@@ -1,7 +1,12 @@
-import Whitefoot.StateProof.ReadMap
-import Whitefoot.StateProof.Measures
+module
+
+public import Whitefoot.StateProof.ReadMap
+public import Whitefoot.StateProof.Measures
 
 /-! # Bare names measured after rewriting a relation -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadMapProof
 open RelSubst

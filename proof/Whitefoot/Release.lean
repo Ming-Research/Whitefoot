@@ -1,4 +1,6 @@
-import Whitefoot.References
+module
+
+public import Whitefoot.References
 
 /-!
 # The derived release (STOR-3)
@@ -10,6 +12,9 @@ the code a construct row produces carries the releases of each edge that
 leaves a scope (`Control.scopeExit`), so the machine releases exactly where
 and in the order these say.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

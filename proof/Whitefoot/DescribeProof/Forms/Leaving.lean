@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Edges
+module
+
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # Roots leave scope in any order (part L8, #2025)
@@ -11,6 +13,9 @@ The first arrival, which has the history the acts before gave it, counts the
 same as that trace where nothing refers into the bindings that are ended there
 already (`leaves_first`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -118,12 +123,12 @@ theorem leaves_first
 
 /-- A root leaves scope: the next arrival has as its history the trace with the
 ends of all that have left. The root is a binding whose end the row has on this
-way, or one no valid reference of the trace selects a place of, as those that only acts
-have. -/
-theorem leave_step {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {root : String}
+way, or one no valid reference of the activation selects a place of, as those that only
+acts have. -/
+theorem leave_step_own {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {root : String}
     (valid : Reader.validAt st act t ends a = true) (refs : RefsLast st act t a)
     (place : a.place root = some (.binding act root))
-    (known : Root.binding act root ∈ ends ∨ Unselected t (.binding act root)) :
+    (known : Root.binding act root ∈ ends ∨ OwnUnselected t act (.binding act root)) :
     ∃ h, historyLeft st a { a with history := h } root = true ∧
       Reader.validAt (st.leave root) act t ends { a with history := h } = true ∧
       RefsLast (st.leave root) act t { a with history := h } := by
@@ -174,6 +179,17 @@ theorem leave_step {hist : Array Event → σ.History} (reads : ReadsTrace σ hi
             rw [mine] at eq
             exact (mem_leave.1 hx).2 (Root.binding.inj eq).2.symm
           · exact absurd mine (known _ _ _ _ last was q sel)
+
+/-- `leave_step_own` where no valid reference of any activation selects a place of
+the root. -/
+theorem leave_step {hist : Array Event → σ.History} (reads : ReadsTrace σ hist) {root : String}
+    (valid : Reader.validAt st act t ends a = true) (refs : RefsLast st act t a)
+    (place : a.place root = some (.binding act root))
+    (known : Root.binding act root ∈ ends ∨ Unselected t (.binding act root)) :
+    ∃ h, historyLeft st a { a with history := h } root = true ∧
+      Reader.validAt (st.leave root) act t ends { a with history := h } = true ∧
+      RefsLast (st.leave root) act t { a with history := h } :=
+  leave_step_own reads valid refs place (known.imp_right fun un => un.own)
 
 end Leaves
 

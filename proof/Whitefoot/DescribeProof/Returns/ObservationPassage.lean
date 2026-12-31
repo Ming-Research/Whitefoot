@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Returns.ObservationAddress
-import Whitefoot.DescribeProof.Returns.ObservationEnd
-import Whitefoot.DescribeProof.Returns.ObservationTrace
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationAddress
+public import Whitefoot.DescribeProof.Returns.ObservationEnd
+public import Whitefoot.DescribeProof.Returns.ObservationTrace
 
 /-!
 # An auxiliary observation through a completed earlier call
@@ -9,6 +11,9 @@ Use the activation's own fixed selections. The history identifies the
 entry machine, while the original valuation determines which writes
 to compare with that call's physical endpoint.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReferentVersions
 
@@ -135,7 +140,7 @@ theorem support_passage (h : DescribePremises w permits src env start received)
     exact ov_covers_refl _
   have apart := initial.apart
   obtain ⟨now, prev, made, earlier, f, strand, store, events, ctl, atEnd, actual,
-    sub, call, rfl, rfl, ends, passed, leaves⟩ := ended
+    sub, call, rfl, rfl, ends, passed, leaves, _⟩ := ended
   have history := sub.trans within
   have tail : prev <:+ prior := List.suffix_of_suffix_length_le
     ((List.suffix_cons _ _).trans history) (List.suffix_cons _ _) (by

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.HeldReferences.Read
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Read
 
 /-!
 # The acts of an edge
@@ -10,6 +12,9 @@ run of one, takes it of a binding that is valid or of the references the acts be
 that is live after some acts (`LiveReference`) is one a valid binding holds or one of those
 (`live_tracked`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof
@@ -24,15 +29,17 @@ variable {σ : StateSetting}
 /-- What the code of an edge says of an act beside what `Act.formedIn` asks: no act writes
 an effect or reads a constant, one that consumes takes a whole binding that is no
 parameter's referent, none has a parameter's root leave, none declares a root of a
-referent's name, and none forms a map selection or refers to a length of selected entries. -/
-def Coded (S : State σ) : Act σ → Prop
+referent's name, and none forms a map selection. The part rule is separate. -/
+def CodedWith (part : State σ → String → SPath → Prop) (S : State σ) : Act σ → Prop
   | .write root path w _ => w ≠ .effect ∧ (w = .consumed → path = [] ∧ S.formal? root = none)
   | .through _ _ w _ => w ≠ .effect ∧ w ≠ .consumed
   | .constant .. | .entries .. => False
   | .leave root => S.formal? root = none
   | .declare _ root .. => referentBinding root = none
-  | .refPart _ ref path _ => PartOrdinary S ref path
+  | .refPart _ ref path _ => part S ref path
   | _ => True
+
+abbrev Coded (S : State σ) := CodedWith PartOrdinary S
 
 /-- What `State.temporariesKept` asks of an act, where `made` are the references the acts
 before it made. -/
@@ -62,11 +69,10 @@ theorem divided (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) 
   · exact tracked_ref laws wS cover al (valid held) held h t ty content typed refers known
   · exact tracked _ mem h t ty content typed refers known
 
-theorem ActKept.puts {S : State σ} {made : List String} {root x ver : String} {place : SPath}
-    (kept : ActKept S made (.write root place (.value x) ver)) {u : SValuation} {s : Store}
-    {A : Place → σ.Ty → Prop} (tracked : ∀ y ∈ made, Tracked σ S u s A y)
+theorem ActKept.putsWith {S : State σ} {made : List String} {root x ver : String} {place : SPath}
+    (kept : ActKept S made (.write root place (.value x) ver)) {tr : String → Prop} (tracked : ∀ y ∈ made, tr y)
     {t : σ.Ty} (typed : S.tyOf (S.canon x) = some t) (refers : (σ.referent t).isSome = true) :
-    Puts σ S u s A root place x := by
+    PutsWith S tr root place x := by
   have isRef : ((S.tyOf (S.canon x)).bind σ.referent).isSome = true := by rw [typed]; exact refers
   have whole : (((S.tyOf (S.canon x)).bind σ.referent).isNone ||
       place.isEmpty && ((S.formal? root).isNone && (referentBinding root).isNone) &&
@@ -78,6 +84,12 @@ theorem ActKept.puts {S : State σ} {made : List String} {root x ver : String} {
   exact ⟨List.isEmpty_iff.1 whole.1.1, Option.isNone_iff_eq_none.1 whole.1.2.1,
     Option.isNone_iff_eq_none.1 whole.1.2.2,
     fun t mem => bne_iff_ne.1 (List.all_eq_true.1 whole.2 t mem), tracked _ (kept.binds x rfl isRef)⟩
+
+theorem ActKept.puts {S : State σ} {made : List String} {root x ver : String} {place : SPath}
+    (kept : ActKept S made (.write root place (.value x) ver)) {u : SValuation} {s : Store}
+    {A : Place → σ.Ty → Prop} (tracked : ∀ y ∈ made, Tracked σ S u s A y)
+    {t : σ.Ty} (typed : S.tyOf (S.canon x) = some t) (refers : (σ.referent t).isSome = true) :
+    Puts σ S u s A root place x := kept.putsWith tracked typed refers
 
 /-- An act leaves the references it does not end settled, and settles the one it makes. -/
 theorem act_alive (laws : StateLaws σ) {S : State σ} (wS : S.WellFormed = true) {made : List String} {act : Act σ}
@@ -157,20 +169,25 @@ def madeAfter : State σ → List String → List (Act σ) → List String
   | S, made, act :: acts => madeAfter (S.perform act) (madeNext S made act) acts
 
 /-- What the code says of each act of an edge. -/
-def ActsKept : State σ → List String → List (Act σ) → Prop
+def ActsKeptWith (part : State σ → String → SPath → Prop) : State σ → List String → List (Act σ) → Prop
   | _, _, [] => True
-  | S, made, act :: acts => act.formedIn S = true ∧ Coded S act ∧ ActKept S made act ∧
-      ActsKept (S.perform act) (madeNext S made act) acts
+  | S, made, act :: acts => act.formedIn S = true ∧ CodedWith part S act ∧ ActKept S made act ∧
+      ActsKeptWith part (S.perform act) (madeNext S made act) acts
 
-theorem actsKept_append : ∀ {xs ys : List (Act σ)} {S : State σ} {made : List String}, ActsKept S made (xs ++ ys) →
-    ActsKept S made xs ∧ ActsKept (S.applyAll xs) (madeAfter S made xs) ys
+abbrev ActsKept (S : State σ) := ActsKeptWith PartOrdinary S
+
+theorem actsKept_append {part : State σ → String → SPath → Prop} : ∀ {xs ys : List (Act σ)} {S : State σ} {made : List String}, ActsKeptWith part S made (xs ++ ys) →
+    ActsKeptWith part S made xs ∧ ActsKeptWith part (S.applyAll xs) (madeAfter S made xs) ys
   | [], _, _, _, h => ⟨trivial, h⟩
   | _ :: xs, _, _, _, ⟨formed, coded, kept, rest⟩ =>
     ⟨⟨formed, coded, kept, (actsKept_append (xs := xs) rest).1⟩, (actsKept_append (xs := xs) rest).2⟩
 
 /-- The arrival is one whose references are settled, those of the names `made` too. -/
-def Lasts (σ : StateSetting) (S : State σ) (v : SValuation) (a : ArrivalAt σ) (made : List String) : Prop :=
-  ∃ A, Alive σ S v a A ∧ ∀ x ∈ made, Follows σ S v a.store A x
+def LastsWith (tr : Tracking σ) (S : State σ) (v : SValuation) (a : ArrivalAt σ) (made : List String) : Prop :=
+  ∃ A, AliveWith σ S v a A (tr S v a.store A) ∧
+    ∀ x ∈ made, (S.has x = true ∧ Present σ S v x) ∧ tr S v a.store A x
+
+abbrev Lasts (σ : StateSetting) := LastsWith (Tracked σ)
 
 theorem ends_supply {S : State σ} {v : SValuation} {batch : List (String × Option Held)}
     (fresh : ∀ n ∈ S.nodes, batch.lookup n.name = none) (a : ArrivalAt σ) (act : Act σ) :
@@ -366,7 +383,7 @@ theorem spared_alive (laws : StateLaws σ) {h : Held} {S : State σ} {acts : Lis
     exact spares v holds cover ev ends
 
 theorem kept_wf (laws : StateLaws σ) {xs : List (Act σ)} {S : State σ} {made : List String}
-    (wf : S.WellFormed = true) (ok : ActsKept S made xs) : (S.applyAll xs).WellFormed = true := by
+    (wf : S.WellFormed = true) {part : State σ → String → SPath → Prop} (ok : ActsKeptWith part S made xs) : (S.applyAll xs).WellFormed = true := by
   induction xs generalizing S made with
   | nil => exact wf
   | cons act xs ih => exact ih (perform_addsWF laws (wellFormed_iff.1 wf) act ok.1).2.wellFormed ok.2.2.2

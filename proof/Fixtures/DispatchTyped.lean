@@ -148,7 +148,7 @@ def handed (kw : KeyWidths) (pt : SourcePt) : Option (Kind FTy) :=
     match nodeAt? cells bodies noFacts fn j with
     | none => none
     | some (c, a, node) =>
-      match StateT.run (operandWalk types cells siteCode pt) (nodeTape kw c (types.runs fn) a node) with
+      match Walk.run (operandWalk types cells siteCode pt) (nodeTape kw c (types.runs fn) a node) with
       | .ok (κ, _) => some κ
       | .error _ => none
 
@@ -166,7 +166,7 @@ def dispatchedOn (pt : SourcePt) : Option FTy :=
 
 /-- What the clause `operands` says of the walk's end over a tape. -/
 def Ends (pt : SourcePt) (t : FTy) (tape : Tape FTy) : Prop :=
-  match StateT.run (operandWalk types cells siteCode pt) tape with
+  match Walk.run (operandWalk types cells siteCode pt) tape with
   | .ok (κ, _) => κ = .value t
   | .error e => e = .stops
 
@@ -199,7 +199,7 @@ theorem operand_of {pt : SourcePt} {t : FTy} (ends : ∀ kw, handed kw pt = some
   rw [is] at view
   cases view
   unfold Ends
-  cases run : StateT.run (operandWalk types cells siteCode pt) (nodeTape kw c (types.runs fn) a node) with
+  cases run : Walk.run (operandWalk types cells siteCode pt) (nodeTape kw c (types.runs fn) a node) with
   | error e =>
     rw [run] at ends
     cases ends
@@ -228,11 +228,11 @@ theorem operands_typed : Operand propagatePt ∧ Operand resultPt ∧ Operand su
 /-- One read, which gives a `u64`. -/
 def wrong : Tape FTy := [some (.value .u64)]
 
-theorem propagate_wrong : StateT.run (operandWalk types cells siteCode propagatePt) wrong = .ok (.value .u64, []) := by
+theorem propagate_wrong : Walk.run (operandWalk types cells siteCode propagatePt) wrong = .ok (.value .u64, []) := by
   kernel_rfl
-theorem result_wrong : StateT.run (operandWalk types cells siteCode resultPt) wrong = .ok (.value .u64, []) := by
+theorem result_wrong : Walk.run (operandWalk types cells siteCode resultPt) wrong = .ok (.value .u64, []) := by
   kernel_rfl
-theorem sum_wrong : StateT.run (operandWalk types cells siteCode sumPt) wrong = .error .fault := by kernel_rfl
+theorem sum_wrong : Walk.run (operandWalk types cells siteCode sumPt) wrong = .error .fault := by kernel_rfl
 
 /-- The clause fails at each point where its read gives a `u64`: the two that
 take a result hand on a value of the wrong type, and `+wrap` takes no `u64`

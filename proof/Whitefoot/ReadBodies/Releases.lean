@@ -1,5 +1,7 @@
-import Whitefoot.ReadBodies.Body
-import Whitefoot.Interface.Constructs
+module
+
+public import Whitefoot.ReadBodies.Body
+public import Whitefoot.Interface.Constructs
 
 /-!
 # The releases the rows ask of a body (STOR-3, WIN-3, WIN-4)
@@ -11,6 +13,9 @@ point, with the scope and liveness the body's events give (`lifeOf`). In a
 body that chapter 7 accepts these are the analysis's own (`analyzeBody_life`),
 so they depend on no answer of the derivation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadBodies
 

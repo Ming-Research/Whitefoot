@@ -1,7 +1,9 @@
-import Whitefoot.StateTypes
-import Whitefoot.StateCode
-import Whitefoot.Places
-import Whitefoot.Interfaces
+module
+
+public import Whitefoot.StateTypes
+public import Whitefoot.StateCode
+public import Whitefoot.Places
+public import Whitefoot.Interfaces
 
 /-!
 # The effect rows and calls a reading gives are those the source writes
@@ -22,6 +24,9 @@ the step is taken from says which one it is, by the cells REF-4 resolves a
 selection with (`σ.rangeCells`), so `RowRegion.Selects` asks for the one that
 type has, and that the setting's `rowSlots` give the slots those cells do.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -62,6 +67,7 @@ def SStep.rowTokens : SStep → List String
 effect path names every element by a step. -/
 def SRowSelection.rowTokens : SRowSelection → Option (List String)
   | .whole => some []
+  | .measure "pages.len" => some [".", "pages", ".", "len"]
   | .measure m => some [".", m]
   | .interval lo hi => some ["[", lo, "..", hi, "]"]
   | .page i => some [".", "pages", "[", i, "]"]

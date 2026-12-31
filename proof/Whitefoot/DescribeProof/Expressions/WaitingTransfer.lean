@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Expressions.WaitingCuts
+module
+
+public import Whitefoot.DescribeProof.Expressions.WaitingCuts
 
 /-!
 # The acts selected at an atomic entry
@@ -7,6 +9,9 @@ Only the first piece of a chain starts at an ordinary source point.
 Passing an invariant can filter leaves out of that piece, preserving
 the relative order of all remaining occurrences.
 -/
+
+@[expose] public section
+
 namespace Kernel.DescribeProof.WaitingCuts
 
 open _root_.Kernel.DescribeProof.Formed
@@ -14,12 +19,12 @@ open _root_.Kernel.DescribeProof.Formed
 variable {σ : StateSetting} {prm : RowParams} {sp : SourceStateParams σ} {src : Source}
   {f : SourceFn} {z : SPt}
 
-private def Piece (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
+def Piece (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     (f : SourceFn) (z p : SPt) (as : List (Act σ)) : Prop :=
   z = p → ∃ e, (e ∈ liveEdges prm sp src f ∨ e ∈ exitEdges prm sp src f) ∧
     z = SPt.of e.src ∧ as.Sublist e.acts
 
-private def Pieces (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
+def Pieces (prm : RowParams) (sp : SourceStateParams σ) (src : Source)
     (f : SourceFn) (z : SPt) : Into σ SPt → Prop
   | .entry _ => True
   | .step p as | .header p as _ | .invariant p as _ _ => Piece prm sp src f z p as

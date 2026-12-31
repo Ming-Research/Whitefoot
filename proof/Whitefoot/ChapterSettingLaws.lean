@@ -1,7 +1,9 @@
-import Whitefoot.ChapterSettingProof.RangeWords
-import Whitefoot.ChapterSettingProof.CountWords
-import Whitefoot.ChapterSettingProof.Rows
-import Whitefoot.CarriedNames
+module
+
+public import Whitefoot.ChapterSettingProof.RangeWords
+public import Whitefoot.ChapterSettingProof.CountWords
+public import Whitefoot.ChapterSettingProof.Rows
+public import Whitefoot.CarriedNames
 
 /-! # The chapters' state laws
 
@@ -9,6 +11,9 @@ The operation table laws are proved in `ChapterSettingProof/Rows.lean`.
 The remaining arguments of `ChapterInput.stateLaws` concern types, measures
 and parts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -121,6 +126,11 @@ def ChapterSlotsTyped : Prop := ChapterLaw fun σ =>
   ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.element ty = some el →
     a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
 
+/-- Each present entry of a typed map has its entry type [TYPE-12]. -/
+def ChapterEntriesTyped : Prop := ChapterLaw fun σ =>
+  ∀ (ty el : σ.Ty) (a c : Owned) (k : Nat), σ.typed a ty = true → σ.entry ty = some el →
+    a.at? (σ.toRelSetting.slotPath ty k) = some c → σ.typed c el = true
+
 /-- Where a subscript selects one element, each offset below the length selects
 a slot. -/
 def ChapterSlotInside : Prop := ChapterLaw fun σ =>
@@ -151,7 +161,8 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
     (ranges : ChapterRanges) (parts : ChapterParts)
     (partReplaced : ChapterPartReplaced)
     (measureInside : ChapterMeasureInside) (projectionRowSlots : ChapterProjectionRowSlots)
-    (partPresent : ChapterPartPresent) (slotsTyped : ChapterSlotsTyped) (slotInside : ChapterSlotInside)
+    (partPresent : ChapterPartPresent) (slotsTyped : ChapterSlotsTyped) (entriesTyped : ChapterEntriesTyped)
+    (slotInside : ChapterSlotInside)
     (measurePresent : ChapterMeasurePresent) (equalValues : ChapterEqualValues) :
     StateLaws I.chapterSetting where
   theory_sound := (ChapterInput.theory_laws (I := I)).1
@@ -171,6 +182,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   variants := ChapterInput.variants_law
   parts := parts I L
   part_replaced := partReplaced I L
+  entry_alone := ChapterInput.entry_alone
   literal_measures := ChapterInput.measures_law
   measures ty m x y f w z hx read hy typed agree r hr :=
     (List.mem_append.mp hr).elim (ChapterInput.measures_law ty m x y f w z hx read hy r)
@@ -209,6 +221,7 @@ theorem ChapterInput.stateLaws {I : ChapterInput} (L : I.Lawful)
   part_present := partPresent I L
   part_inside := ChapterInput.part_inside
   slots_typed := slotsTyped I L
+  entries_typed := entriesTyped I L
   slot_inside := slotInside I L
   run_slots := ChapterInput.run_slots
   slots_aligned := ChapterInput.slots_aligned

@@ -1,9 +1,11 @@
-import Whitefoot.SiteReading
-import Whitefoot.SiteHeld
-import Whitefoot.MergedStates
-import Whitefoot.SideSymbols
-import Whitefoot.Permission
-import Whitefoot.RelRead
+module
+
+public import Whitefoot.SiteReading
+public import Whitefoot.SiteHeld
+public import Whitefoot.MergedStates
+public import Whitefoot.SideSymbols
+public import Whitefoot.Permission
+public import Whitefoot.RelRead
 
 /-!
 # What the judges of a source's overlap sites answer (PAR-1 to PAR-3)
@@ -44,6 +46,9 @@ steps name, as the launch holds them [PRF-2]. The verdict on a certificate
 (`CertifiedAt.verdict`) does not ask that the iteration proves its other
 obligations: what rests on one it does not prove is withheld from the two.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -717,6 +722,7 @@ def scope : Scope (siteStateSetting src).toRelSetting :=
     | some (a, b), some t => [(a, t), (b, t)]
     | _, _ => []
   { ctx := { live := named ++ live, pending := pendingAt l.f l.loop }
+    concrete := if prm.concrete l.f.name then some (fun _ => false) else none
     requires := (((siteStateParams src prm).entry l.f).map (·.contract.requires)).getD []
     headers := (enclosing l.loop).flatMap fun q => (siteHeaderInvariants prm src l.f q).filterMap id }
 
@@ -808,9 +814,9 @@ def siteJudges (prm : RowParams) (src : Source) (unproved : List (Member SitePla
   identity := fun _ => rowHasIdentity
   body := bodyUses prm src
   callees := src.fns.flatMap fun f => f.refParams.map (f.name, ·)
-  next := fun _ => []
-  oneWord := fun _ => true
-  nodes := []
+  next := fun x => (prm.boundaries.bind fun g => g.edges.lookup x).getD []
+  oneWord := fun i => (prm.boundaries.bind fun g => g.words[i]?).getD true
+  nodes := (prm.boundaries.map fun g => g.edges.map Prod.fst).getD []
   holdsHandle := fun
     | some p => p.mayHold
     | none => true

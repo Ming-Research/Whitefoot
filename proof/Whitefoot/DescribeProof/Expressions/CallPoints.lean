@@ -1,8 +1,10 @@
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.Expressions.HeldOrigins
-import Whitefoot.DescribeProof.Expressions.OperandTrees
-import Whitefoot.DescribeProof.Expressions.CallShape
-import Whitefoot.DescribeProof.Expressions.CallCloses
+module
+
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.Expressions.HeldOrigins
+public import Whitefoot.DescribeProof.Expressions.OperandTrees
+public import Whitefoot.DescribeProof.Expressions.CallShape
+public import Whitefoot.DescribeProof.Expressions.CallCloses
 
 /-!
 # The row of an edge's call (part L8, #2154)
@@ -14,6 +16,9 @@ names (`At`): the statement at the position, or the one the second row of a
 part's move carries out. So the edge and the row have one call (`call_at`,
 `start_at`), and the reading types it (`call_inside`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.CallPoints
 
@@ -290,7 +295,7 @@ theorem edge_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
       cases here
   rcases symEdges_sited stands here has with five | ⟨stage, s, rd, fuel, rowed, _, ⟨written, named, listed⟩, x, sited⟩ |
       ⟨es, i, second, stage⟩
-  · exact .inl ⟨.inl five.1, five.2⟩
+  · exact .inl ⟨.inl five.1, five.2.1⟩
   · have found : (R.source src).fn? p.fn = some f := by
       rw [edgeFn]
       exact found_fn reads hf
@@ -343,7 +348,7 @@ theorem call_at (reads : R.Reads src) {p : SourcePt} (caller : p.caller = none) 
     · exact .inr (.inl ⟨f, hf, e, stage, acts, c, called, given⟩)
   · rw [called] at callEq
     obtain ⟨c', called', infoEq⟩ := Option.map_eq_some_iff.1 callEq
-    rcases sited.1 c' called' with five | ⟨_, dc, ⟨y, aty, made⟩, read⟩
+    rcases sited.1 c' called' with ⟨five, _⟩ | ⟨_, dc, ⟨y, aty, made⟩, read⟩
     · cases five
     · have infoEq : c'.info = info := infoEq.trans given.symm
       rw [actsEq some_, infoEq, ← acts] at read

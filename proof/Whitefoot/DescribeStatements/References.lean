@@ -1,4 +1,9 @@
-import Whitefoot.DescribeStatements.Rows
+module
+
+public import Whitefoot.DescribeStatements.Rows
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -84,8 +89,8 @@ def State.formsNoLength (st : State σ) : List (Act σ) → Bool
 end Live
 
 /-- No act of the program's code refers to a length of selected entries. The draft lets a
-program form such a reference, so this is false of some. The induction over held
-references takes it: the number is at no place that steps of types lead to. -/
+program form such a reference, so this is false of some. The ordinary specialization of the induction
+uses it because no steps of types lead to the number. -/
 def Reader.NoLengthReferences (R : Reader) (src : SourceProgram) : Prop :=
   ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) → S.formsNoLength acts = true
 
@@ -95,8 +100,8 @@ def Act.selectsEntries {σ : StateSetting} : Act σ → Bool
   | _ => false
 
 /-- The held-reference induction uses steps of the map's type to reach each
-entry. Until those steps are available, it covers transfers without this
-formation. This is independent of borrowing a length. -/
+entry. Until the induction handles the selection act (#2257), it covers
+transfers without this formation. This is independent of borrowing a length. -/
 def Reader.NoEntrySelections (R : Reader) (src : SourceProgram) : Prop :=
   ∀ p S acts, (p, some S, acts) ∈ (R.symbolic src).transfers (R.derives src) →
     ∀ act ∈ acts, act.selectsEntries = false
@@ -115,14 +120,14 @@ type for each root of the store, each parameter's binding has a root to itself, 
 parameter's type, and what is passed for a reference parameter `x` refers to places
 that steps lead to from the types of their roots (`PlaceLed`). A write below such a
 place is then of no word of a layout. A parameter the row does not write through may
-refer to the word of a measure [TYPE-2]. Each element of a run passed lies in a slot
+refer to a descriptor word, at a word's type [TYPE-2]. Each element of a run passed lies in a slot
 below the place the run is taken of, and so is not that whole place [REF-4]. -/
 def ArgumentsLed (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Prop :=
   (∃ T : Root → Option σ.Ty,
     (∀ x ty isRef p, (x, ty, isRef) ∈ sig.params → a.place x = some p → p.path = [] ∧ T p.root = some ty) ∧
     ∀ x tx p h ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some h →
       σ.referent tx = some ty → ∀ u ∈ h.typedPlaces ty, PlaceLed σ T a.store u.1 u.2 ∨
-        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1) ∧
+        (∀ row, (x, row) ∉ σ.rowWrites sig.fn) ∧ PlaceWord σ T a.store u.1 ∧ WordType σ u.2) ∧
   ∀ x tx p b es ks ty, (x, tx, true) ∈ sig.params → a.place x = some p → a.store.get? p = some (.range b es ks) →
     σ.referent tx = some ty → ∀ e ∈ es, b.covers e = true ∧ (slotUnder σ ty (e.path.drop b.path.length)).isSome = true
 
@@ -130,8 +135,8 @@ def ArgumentsLed (σ : StateSetting) (sig : EntrySig σ) (a : ArrivalAt σ) : Pr
 references select, since the machine did it in another activation.
 
 - `enters`: the references an activation begins with (`ArgumentsLed`).
-- `returns`: a call leaves each reference that was valid before it and is valid
-  after it its way: a target that resolved to the place it holds does so still
+- `returns`: a call leaves each reference that a binding of the activation holds,
+  and that was valid before it and is valid after it, its way: a target that resolved to the place it holds does so still
   (`targetAt`), and where it referred to values of its type it does so still
   (`ReferentThere`). An event that changes a word above such a place ends the
   reference: the rows that move a window's start or remove an element write
@@ -141,9 +146,17 @@ references select, since the machine did it in another activation.
   nothing out, and the callee's row writes no prefix of the target [OP-12]. So a
   reference to a value the target is part of refers to a whole value before the
   call and after it, until the act that writes the result.
-  Nor does the call change the tag of a value above a place the reference holds
-  (`tagAt`), for a write of a whole variant ends what refers into it. So steps lead
-  still to the place, and to each place above it.
+  Nor does the call change the tag of a value above a place the reference holds, or
+  the number of its parts, for a write of a whole variant or of a whole window ends
+  what refers into it. So steps lead still to the place, and to each place above it,
+  and a slot of a storage above it is one still.
+  The target and the values are said of a version whose places the state knows
+  (`State.placesKnown`). Of another the state does not know on every
+  path to the point which place it names, so nothing says by which types a target
+  of it was reached. The tags and the numbers of parts come from the
+  events alone, and are said of every version.
+  It asks nothing of the acts after the call. A write through a reference among them
+  takes the way the reference has there (`ActTaken`), which this gives.
 
 Between a strand's own rows the state's reads say it: `Untouched` compares the
 whole content of each root and of each formal's referent. -/
@@ -151,26 +164,112 @@ structure KeepsWays (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart
     (prior : List (Machine SourcePt)) : Prop where
   enters : ∀ s act p sig a, SymCode.into (R.symbolic src) p = .entry sig → EntryArrival (R.setting src) sig a →
     R.BeginsAt src s act (m :: prior) p a → ArgumentsLed (R.setting src) sig a
-  returns : ∀ s act p q (a a1 a2 b : ArrivalAt (R.setting src)) inputs args out,
+  returns : ∀ s act p q (a a1 a2 : ArrivalAt (R.setting src)) inputs args,
+    R.Traced src s act (m :: prior) p a inputs →
+    R.CallEnded src s act (m :: prior) p q a a1 args a2 →
+    ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
+      R.stateAt src p = some st → ActsTaken (R.setting src) st before a a1 inputs args →
+    ∀ params result, (∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+      CallReturned (R.setting src) (st.applyAll before) info v a1 a2 params result ∧
+        ReturnArgs (R.setting src) (st.applyAll before) info v params) →
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ∀ root ver h, (root, ver) ∈ (st.applyAll before).roots → a1.place root = some (.binding act root) →
+      a1.store.get? (.binding act root) = some h → (R.setting src).refValid a1.history (.binding act root) = true →
+      (R.setting src).refValid a2.history (.binding act root) = true →
+      contentIn (evalAll (R.setting src) v (st.applyAll before)) ver = some h →
+      ((st.applyAll before).placesKnown ver = true →
+        ∀ t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ver,
+        t.selected v (evalAll (R.setting src) v (st.applyAll before)) = true →
+        ∀ ty, targetAt (R.setting src) (st.applyAll before) v a1.store t h ty = true →
+          targetAt (R.setting src) (st.applyAll before) v a2.store t h ty = true) ∧
+      ((st.applyAll before).placesKnown ver = true →
+        ∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
+        ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
+      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p →
+        (ownedAt a2.store d).map (fun w => (w.tag?, w.partCount)) = (ownedAt a1.store d).map (fun w => (w.tag?, w.partCount))
+
+/-- What a call keeps of the ways, for a return whose acts after the call were taken. -/
+theorem KeepsWays.returned_heads {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (keeps : KeepsWays R src env start m prior) :
+  ∀ s act p q (a a1 a2 b : ArrivalAt (R.setting src)) inputs args out,
     R.Traced src s act (m :: prior) p a inputs →
     SymReturn (R.symbolic src) (R.derives src) p a inputs a1 args a2 q b out →
     R.CallEnded src s act (m :: prior) p q a a1 args a2 →
     ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
       R.stateAt src p = some st →
     ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
-    ∀ root ver at_ h, (root, ver) ∈ (st.applyAll before).roots → a1.place root = some at_ →
-      (R.setting src).refValid a1.history at_.root = true → (R.setting src).refValid a2.history at_.root = true →
+    ∀ root ver h, (root, ver) ∈ (st.applyAll before).roots → a1.place root = some (.binding act root) →
+      a1.store.get? (.binding act root) = some h → (R.setting src).refValid a1.history (.binding act root) = true →
+      (R.setting src).refValid a2.history (.binding act root) = true →
       contentIn (evalAll (R.setting src) v (st.applyAll before)) ver = some h →
-      (∀ t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ver,
+      ((st.applyAll before).placesKnown ver = true →
+        ∀ t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ver,
         t.selected v (evalAll (R.setting src) v (st.applyAll before)) = true →
         ∀ ty, targetAt (R.setting src) (st.applyAll before) v a1.store t h ty = true →
           targetAt (R.setting src) (st.applyAll before) v a2.store t h ty = true) ∧
-      (∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
+      ((st.applyAll before).placesKnown ver = true →
+        ∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
         ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
-      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p → tagAt a2.store d = tagAt a1.store d
+      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p →
+        (ownedAt a2.store d).map (fun w => (w.tag?, w.partCount)) = (ownedAt a1.store d).map (fun w => (w.tag?, w.partCount)) := by
+  intro s act p q a a1 a2 b inputs args out traced back ended before info after st into at_
+  cases back with
+  | mk _ _ _ _ _ _ _ _ _ _ _ _ _ params result into' at' taken returned _ _ _ _ =>
+    rw [into] at into'
+    cases into'
+    cases Option.some.inj (at_.symm.trans at')
+    exact keeps.returns s act p q a a1 a2 inputs args traced ended _ _ _ _ into at_ taken params result returned
 
-/-- #2136. It is to be proved of the machine's own steps, from chapter 7's typing
-of the store, and so takes no statement of what a row's acts are: those rest on
+/-- Values of one tag and one number of parts have one tag. -/
+theorem tagAt_of_heads {s t : Store} {d : Place}
+    (same : (ownedAt t d).map (fun w => (w.tag?, w.partCount)) = (ownedAt s d).map (fun w => (w.tag?, w.partCount))) :
+    tagAt t d = tagAt s d := by
+  unfold tagAt
+  generalize ownedAt t d = x at same ⊢
+  generalize ownedAt s d = y at same ⊢
+  cases x with
+  | none =>
+    cases y with
+    | none => rfl
+    | some => simp at same
+  | some =>
+    cases y with
+    | none => simp at same
+    | some => exact congrArg Prod.fst (Option.some.inj same)
+
+/-- The same with the tags alone above the places the reference holds. The steps of
+types read no more of the values there. -/
+theorem KeepsWays.returned {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {m : Machine SourcePt}
+    {prior : List (Machine SourcePt)} (keeps : KeepsWays R src env start m prior) :
+  ∀ s act p q (a a1 a2 b : ArrivalAt (R.setting src)) inputs args out,
+    R.Traced src s act (m :: prior) p a inputs →
+    SymReturn (R.symbolic src) (R.derives src) p a inputs a1 args a2 q b out →
+    R.CallEnded src s act (m :: prior) p q a a1 args a2 →
+    ∀ before info after st, SymCode.into (R.symbolic src) q = .continuation p before info after →
+      R.stateAt src p = some st →
+    ∀ v, args v → CoversUnder (R.setting src) (st.applyAll before) a1 v →
+    ∀ root ver h, (root, ver) ∈ (st.applyAll before).roots → a1.place root = some (.binding act root) →
+      a1.store.get? (.binding act root) = some h → (R.setting src).refValid a1.history (.binding act root) = true →
+      (R.setting src).refValid a2.history (.binding act root) = true →
+      contentIn (evalAll (R.setting src) v (st.applyAll before)) ver = some h →
+      ((st.applyAll before).placesKnown ver = true →
+        ∀ t ∈ (st.applyAll before).targetsOf (st.applyAll before).nodes.length ver,
+        t.selected v (evalAll (R.setting src) v (st.applyAll before)) = true →
+        ∀ ty, targetAt (R.setting src) (st.applyAll before) v a1.store t h ty = true →
+          targetAt (R.setting src) (st.applyAll before) v a2.store t h ty = true) ∧
+      ((st.applyAll before).placesKnown ver = true →
+        ∀ t ty, (st.applyAll before).tyOf ver = some t → (R.setting src).referent t = some ty →
+        ReferentThere (R.setting src) a1.store ty h → ReferentThere (R.setting src) a2.store ty h) ∧
+      ∀ p ∈ heldPlaces h, ∀ d : Place, d.covers p = true → d ≠ p → tagAt a2.store d = tagAt a1.store d := by
+  intro s act p q a a1 a2 b inputs args out traced back ended before info after st into at_ v hv covers root ver h mem place holds
+    valid1 valid2 content
+  obtain ⟨target, there, heads⟩ := keeps.returned_heads s act p q a a1 a2 b inputs args out traced back ended before info after
+    st into at_ v hv covers root ver h mem place holds valid1 valid2 content
+  exact ⟨target, there, fun z hz d over ne => tagAt_of_heads (heads z hz d over ne)⟩
+
+/-- Each execution keeps the ways to what its valid references select. The proof
+(`waysKept_of`, given the table comparisons and `Reader.NoEntrySelections`) is of the machine's own steps, from chapter 7's typing of the store,
+and takes no statement of what a row's acts are: those rest on
 `ReferencesSelect`, which takes this. -/
 def WaysKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays
@@ -291,7 +390,7 @@ def SelectedTargetsKept : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsTargets
 
 /-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
-`Reader.NoLengthReferences` and `Reader.NoEntrySelections`, from what an act leaves of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
+`Reader.NoEntrySelections` and table preservation during calls, from what an act leaves of the history (`historyAfter`) and `DescribePremises.validity`. What other activations leave
 of the ways to the targets is `KeepsWays`, which `WaysKept` gives. -/
 def ReferencesSelectSources : Prop :=
   StepStaysCovered → AcceptedCodeFormed → EveryDescribed KeepsWays → EveryDescribed SelectsSources
@@ -323,7 +422,7 @@ def TypesReferents (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
       (st.applyAll pre).placesKnown ver = true → ReferentThere (R.setting src) a1.store ty h
 
 /-- `DescribeProof/HeldReferences/Proved.lean` proves it of a program with
-`Reader.NoLengthReferences` and `Reader.NoEntrySelections`, by the run that gives `ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
+`Reader.NoEntrySelections` and table preservation during calls, by the run that gives `ReferencesSelect`. That run finds the type of an argument in the entry's own capture, so
 the proof uses neither `SourceRootsTyped` nor `ReferencesSelect`, which its users have. -/
 def ReferentsTyped : Prop :=
   StepStaysCovered → AcceptedCodeFormed → SourceRootsTyped → EveryDescribed KeepsWays → ReferencesSelect →

@@ -1,4 +1,6 @@
-import Whitefoot.DerivationProof.Compose
+module
+
+public import Whitefoot.DerivationProof.Compose
 
 /-!
 # The decision evaluated with fewer trials
@@ -19,6 +21,9 @@ two facts of the decision:
 `provedFast` in its place, by the equation `provedBy_eq_fast`; the kernel and
 every statement read DER-1's own decision.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der
 

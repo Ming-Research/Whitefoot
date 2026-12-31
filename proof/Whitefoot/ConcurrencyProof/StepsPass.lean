@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.AdjacentRace
-import Whitefoot.ConcurrencyProof.ForeignNames
-import Whitefoot.ConcurrencyProof.HeldApart
-import Whitefoot.ConcurrencyProof.ReorderEvents
-import Whitefoot.ConcurrencyProof.StepAfter
-import Whitefoot.ConcurrencyProof.UseSources
+module
+
+public import Whitefoot.ConcurrencyProof.AdjacentRace
+public import Whitefoot.ConcurrencyProof.ForeignNames
+public import Whitefoot.ConcurrencyProof.HeldApart
+public import Whitefoot.ConcurrencyProof.ReorderEvents
+public import Whitefoot.ConcurrencyProof.StepAfter
+public import Whitefoot.ConcurrencyProof.UseSources
 
 /-!
 # A step after another strand's does not depend on it (#779)
@@ -29,6 +31,9 @@ conflict (`Pair.apart`), and the second does not depend on the first
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.StepsPass
 

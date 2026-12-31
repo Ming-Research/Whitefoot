@@ -1,6 +1,8 @@
-import Whitefoot.Equality
-import Whitefoot.Layout
-import Whitefoot.Float
+module
+
+public import Whitefoot.Equality
+public import Whitefoot.Layout
+public import Whitefoot.Float
 
 /-!
 # Const items (CONST-2)
@@ -9,6 +11,9 @@ A const item's value, which its `cvalue` totally defines, is immutable static
 storage for the program's lifetime: a root of its own that admits only reads
 (`Access.admitted`, `Root.constant`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

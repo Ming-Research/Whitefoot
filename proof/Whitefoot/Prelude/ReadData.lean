@@ -1,5 +1,9 @@
-import Whitefoot.SyntaxProof.WorkedChars
-import Whitefoot.Prelude.Records
+module
+
+public meta import Whitefoot.Literal
+public meta import Whitefoot.SyntaxProof.WorkedData
+public import Whitefoot.SyntaxProof.WorkedChars
+public import Whitefoot.Prelude.Records
 
 /-!
 # The function fence as literal data
@@ -10,6 +14,9 @@ worked example: the kernel cannot run the recognizer on the fence. Nothing
 here is trusted. No program runs the literals, so they are noncomputable and
 Lean compiles none of them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 
@@ -24,15 +31,15 @@ noncomputable def fenceBytes : Bytes := nats% bytesOf ("\n".intercalate function
 
 /-- Items `i` to `i + k` of the derivation tree the model gives the fence,
 evaluated only natively. -/
-private def derivedItems (i k : Nat) : List CTree :=
+def derivedItems (i k : Nat) : List CTree :=
   ((CTree.ofTreeList (((parseFence functionLines).map Tree.kids).getD [])).drop i).take k
 
-private noncomputable def items0 : List CTree := lit% derivedItems 0 8
-private noncomputable def items1 : List CTree := lit% derivedItems 8 8
-private noncomputable def items2 : List CTree := lit% derivedItems 16 8
-private noncomputable def items3 : List CTree := lit% derivedItems 24 8
-private noncomputable def items4 : List CTree := lit% derivedItems 32 8
-private noncomputable def items5 : List CTree := lit% derivedItems 40 1000
+noncomputable def items0 : List CTree := lit% derivedItems 0 8
+noncomputable def items1 : List CTree := lit% derivedItems 8 8
+noncomputable def items2 : List CTree := lit% derivedItems 16 8
+noncomputable def items3 : List CTree := lit% derivedItems 24 8
+noncomputable def items4 : List CTree := lit% derivedItems 32 8
+noncomputable def items5 : List CTree := lit% derivedItems 40 1000
 
 /-- The items of the fence's first half. -/
 noncomputable def fenceFront : List CTree := items0 ++ (items1 ++ items2)
@@ -47,7 +54,7 @@ noncomputable def fenceItems : List CTree := fenceFront ++ fenceBack
 abbrev Spelled := Shape × List Char
 
 /-- Each spelling once, the most frequent first, evaluated only natively. -/
-private def countedSpellings : List Spelled :=
+def countedSpellings : List Spelled :=
   let all := (CTree.ctoksList (derivedItems 0 1000)).map fun t => (t.shape, t.chars)
   ((all.eraseDups.map fun s => (all.count s, s)).mergeSort fun a b => a.1 ≥ b.1).map (·.2)
 

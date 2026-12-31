@@ -1,5 +1,7 @@
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.RowEntriesApart
+module
+
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.RowEntriesApart
 
 /-!
 # Places under distinct reference parameters' cut entries (#2199)
@@ -10,6 +12,9 @@ kept in the frame by `rowsApartHeld`. Use the entry bindings, including
 when a source assignment has changed a reference variable. For a run
 selected whole, every captured slot is compared.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

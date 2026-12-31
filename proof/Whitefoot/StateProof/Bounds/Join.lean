@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Bounds.Fold
+module
+
+public import Whitefoot.StateProof.Bounds.Fold
 
 /-!
 # What the bounds need of a join (piece 7 of part L8's proofs)
@@ -9,6 +11,9 @@ input has as a node, the input's value of it, which has the joined value's
 content and type under a valuation that took that input, and its value where
 the inputs fork, which the input has.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof
