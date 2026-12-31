@@ -23,6 +23,9 @@ structure RowResults (R : Reader) (src : SourceProgram) (env : Env) (start : Ent
     (m : Machine SourcePt) (xs : List (Machine SourcePt)) : Prop where
   steps : StepsTakeEdges R src env start m xs
   expressions : ExpressionsTake R src env start m xs
+  /-- The entry of the linked definition that runs here. The general theorem
+  takes race freedom of every run, so it is asked at this machine instead. -/
+  library : LibraryEntered R src env start m xs
   rows : RowsTake R src env start m xs
 
 /-- Local inputs shared with the description. No step coverage theorem
@@ -70,6 +73,7 @@ theorem Transfers.partsAt (t : Transfers R src env start track m xs)
   launch := fun s f ready atSite => (plain s f ready atSite).elim
   steps := fun u ys sub => (priorRows u ys sub).steps
   expressions := fun u ys eq => (priorRows u ys (by rw [eq]; exact List.suffix_refl _)).expressions
+  library := fun u ys eq => (priorRows u ys (by rw [eq]; exact List.suffix_refl _)).library
   localReturns := t.localReturns
   externalReturns := t.externalReturns
   invariants := t.invariants
