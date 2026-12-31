@@ -183,7 +183,7 @@ private theorem walkPlaces : PlacesRead walkSource walkRows walkParams := by
   refine PlacesRead.of_places (rootTy := walkRoot) (fun _ => rfl) PageTypes.none
     (fun f hf => gives_of_givesB (List.all_eq_true.mp walkTyping.expressions f hf))
     ?_ (fun _ _ _ => rfl) (by decide +kernel) (by decide +kernel) walkTyping.single
-    ?_ (fun _ _ _ => rfl) (fun _ _ => rfl)
+    ?_ (fun _ _ _ => rfl) (fun _ _ => rfl) (noDescriptors (fun _ => rfl))
   · intro f hf x hx p hp b held steps base
     have all : (walkSource.fns.all fun g => (typedExprs g).all (walkPlace g)) = true := by decide +kernel
     have one := List.all_eq_true.mp (List.all_eq_true.mp all f hf) x hx
