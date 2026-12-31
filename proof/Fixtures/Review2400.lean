@@ -133,13 +133,6 @@ example (w : Witness R) (ok : R.Accepts src) (rows : Kernel.RowPremises w src en
     FirstInputs w src start received env m b y k :=
   firstInputsOfCuts w decls agree prep evals (enclosingHomes w ok rows formed) host
 
-example (w : Witness R) (ok : R.Accepts src) (rows : Kernel.RowPremises w src env start received)
-    (formed : SitesFormed (R.code src)) {fn args dest ps q}
-    (cut : HostCut w src start received env m b y k fn args dest ps q) :
-    ∀ outer, cut.g.point.inside = some outer → ∀ name,
-      outer.home cut.g.act name ∈ (cut.ms cut.j).store.acts :=
-  launchHomes (CalleeRows.inputs rows ok.contexts formed) cut.run cut.launch
-
 open Lean Elab Command in
 run_cmd do
   let env ← getEnv

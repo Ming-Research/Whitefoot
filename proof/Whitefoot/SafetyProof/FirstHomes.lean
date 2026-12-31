@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.SafetyProof.LaunchHomes
-public import Whitefoot.SafetyProof.HostFinish
+public import Whitefoot.SafetyProof.SourceFirst
 
 /-! # The enclosing homes that a member's first step uses -/
 
