@@ -17,15 +17,17 @@ namespace Kernel.FrozenBorrow.Order
 variable {C P Q : Type} [Code C P] {c : C} {env : Env}
   {V : Views Q} {den : Denotes Q} {m : Machine P} {p : Place}
 
-/-- At one missing layer, even a covered immutable use cannot
-supply an external caller binding. No substituted paths are available
-in this comparison. -/
+/-- At one missing layer, even a covered immutable use cannot supply an
+external caller binding: the member's view lists nothing, and the other
+member's view declares a write whose place it does not resolve. -/
 theorem missingActualLayer {b : MemberSite P} {y z : StrandId} {k l : MemberKey}
     (site : b.Occurs c env m) (left : b.Starts y k) (right : b.Starts z l)
     (ne : k.index ≠ l.index) (hy : (y, k) ∈ m.members) (hz : (z, l) ∈ m.members)
     (external : ¬ OwnRoot y p.root) (mutableRoot : p.root.immutableB = false)
-    (empty : ((V k.origin k.site).member k.index).accesses = []) :
-    ¬ Layers c env V den (fun _ _ _ => False) m y p := by
+    (empty : ((V k.origin k.site).member k.index).accesses = [])
+    (anywhere : ∃ u ∈ ((V l.origin l.site).member l.index).accesses,
+      u.own = false ∧ u.use.writes = true ∧ u.place = none) :
+    ¬ Layers c env V den m y p := by
   intro layers
   rcases layers b y z k l site left right ne hy hz (List.prefix_refl _) with
     ⟨a, cov, cover⟩ | own | caller
@@ -35,8 +37,10 @@ theorem missingActualLayer {b : MemberSite P} {y z : StrandId} {k l : MemberKey}
     rw [← root] at view
     simp [mutableRoot, empty] at view
   · exact external own
-  · obtain ⟨_, _, _, impossible, _⟩ := caller.boundary
-    exact impossible
+  · obtain ⟨u, listed, foreign, writes, unresolved⟩ := anywhere
+    obtain ⟨q, resolved, _⟩ := caller.apart u listed foreign writes
+    rw [unresolved] at resolved
+    cases resolved
 
 end Kernel.FrozenBorrow.Order
 

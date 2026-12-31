@@ -3,6 +3,7 @@ module
 public import Whitefoot.ConcurrencyProof.EntryRoutes
 public import Whitefoot.OwnProofs.CallerWrites
 public import Whitefoot.OwnProofs.MemberConclusions
+public import Whitefoot.SafetyProof.FirstLayers
 
 /-! # An entry's borrows while members run in order [PROG-3, REF-2, SHARE-1]
 
@@ -56,5 +57,30 @@ theorem EntryPaths.retaining {env : Env} {actor : StrandId}
   obtain ⟨ls, chain⟩ := paths x t h param arg p at_ o root
   rw [named, ite_eq_left rfl] at chain
   exact ⟨ls, chain.retaining path (serial_writes reach body chain.lent) stored same⟩
+
+/-- Every frozen place an entry's reference rests on has its route and layers
+at each step up to the first taken permission: the place read, its other
+targets, its range base and the key sets that selected it. With
+`Order.LoanLayered.each`, one access through the parameter then comes before
+the first take on every one of them. -/
+theorem Entry.loanLayered {Q : Type} {env : Env} {n : Machine P} {actor : StrandId} {y : Strand P}
+    {x : String} {loan : Loan} {o : ObjId} (entry : Entry b (Code.entryStart (P := P) R.code) x loan o)
+    (named : b.row.any (·.path.param == x) = true)
+    (none : PrefixInduction.Before R.code env PrefixInduction.NoneTaken n) (taken : StepTaken R.code env n m actor)
+    (look : m.strand? actor = some y)
+    (reach : (inOrder R sizes m).Reached (InOrder.project (ofExtra sizes) R.nodeOf m))
+    (body : R.prog[0]? = some b) (stored : StoredHandlesLive m) (same : Ordinary.Same m actor [])
+    (V : Views Q) (den : Denotes Q) : Order.LoanLayered R.code env V den n m actor loan o := by
+  have route : ∀ {ls : List Link} {u : ObjId}, EntryChain (Code.entryStart (P := P) R.code)
+      (if b.row.any (·.path.param == x) then startWrites b (Code.entryStart (P := P) R.code) else []) ls u →
+      Order.Layered R.code env V den n m actor ls u := by
+    intro ls u chain
+    rw [named, ite_eq_left rfl] at chain
+    exact PrefixInduction.layered_of_none none taken look V den
+      (chain.retaining taken.1 (serial_writes reach body chain.lent) stored same)
+  refine ⟨entry.root, route entry.path, fun d hd u root => ?_⟩
+  obtain ⟨i, at_, _, _, chain⟩ := entry.otherPaths d hd
+  cases Root.frozen.inj (root.symm.trans at_)
+  exact route chain
 
 end Kernel.FrozenBorrow

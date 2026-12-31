@@ -731,6 +731,7 @@ public import Whitefoot.ConcurrencyProof.EntryRoutes
 public import Whitefoot.ConcurrencyProof.BorrowOrder
 public import Whitefoot.ConcurrencyProof.BorrowCreation
 public import Whitefoot.ConcurrencyProof.BorrowLasting
+public import Whitefoot.ConcurrencyProof.BorrowDependencies
 public import Whitefoot.ConcurrencyProof.BorrowMember
 public import Whitefoot.ConcurrencyProof.BorrowReplay
 public import Whitefoot.ConcurrencyProof.BorrowBinding

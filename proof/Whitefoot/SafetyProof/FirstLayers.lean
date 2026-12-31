@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.SafetyProof.PrefixInduction
 public import Whitefoot.CallProof.MemberTrace
+public import Whitefoot.ConcurrencyProof.BorrowDependencies
 public import Whitefoot.ConcurrencyProof.MemberBeside
 public import Whitefoot.ConcurrencyProof.OwnStep
 
@@ -44,6 +45,16 @@ theorem not_under_first (none : Before c env NoneTaken m) {m₀ : Machine P} {ac
     have := used _ _ pre
     omega
 
+/-- So each route such a step keeps has its layers, for any views and any
+reading of their places. -/
+theorem layered_of_none (none : Before c env NoneTaken m) {m₀ : Machine P} {actor : StrandId}
+    (taken : StepTaken c env m m₀ actor) {x : Strand P} (look : m₀.strand? actor = some x)
+    (V : Views Q) (den : Denotes Q) {ls : List FrozenBorrow.Link} {o : ObjId}
+    (route : FrozenBorrow.Order.Retaining m₀ actor ls o) :
+    FrozenBorrow.Order.Layered c env V den m m₀ actor ls o :=
+  ⟨route, fun _ _ _ _ y _ _ _ _ left _ _ memY _ pre =>
+    (not_under_first none taken look memY left.2.2.1 pre).elim⟩
+
 /-- Row locality alone gives the layered routes at such an endpoint, for any
 views and any reading of their places. -/
 theorem layeredOfNone (none : Before c env NoneTaken m) (rows : RowsStayLocalIn c env m)
@@ -52,15 +63,11 @@ theorem layeredOfNone (none : Before c env NoneTaken m) (rows : RowsStayLocalIn 
   have lift : ∀ (m₀ : Machine P) (st : Strand P), StepTaken c env m m₀ st.id → st ∈ m₀.strands →
       ∀ o, FrozenBorrow.Order.Keeps m₀ st.id o → FrozenBorrow.Order.Supported c env V den m m₀ st.id o := by
     rintro m₀ st taken mem o ⟨ls, route⟩
-    have look := strand?_of_nodup (strandIds_nodup taken.1) mem
-    exact ⟨ls, route, fun _ _ _ _ y _ _ _ _ left _ _ memY _ pre =>
-      (not_under_first none taken look memY left.2.2.1 pre).elim⟩
+    exact ⟨ls, layered_of_none none taken (strand?_of_nodup (strandIds_nodup taken.1) mem) V den route⟩
   have plain := rows.keptBy
   exact ⟨fun m₀ st f callers s' evs ctl taken mem run idle frames row =>
       (plain.1 m₀ st f callers s' evs ctl taken mem run idle frames row).mono (lift m₀ st taken mem),
     fun m₀ st f callers o h seen next b reads taken mem mode frames len eq =>
       (plain.2 m₀ st f callers o h seen next b reads taken mem mode frames len eq).mono (lift m₀ st taken mem)⟩
-
-#print axioms layeredOfNone
 
 end Kernel.PrefixInduction

@@ -132,6 +132,7 @@ import Fixtures.CellDomains
 import Fixtures.RowPlaces
 import Fixtures.FrozenBorrow
 import Fixtures.FrozenOrder
+import Fixtures.FrozenLayers
 import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
 import Fixtures.MemberCopies
