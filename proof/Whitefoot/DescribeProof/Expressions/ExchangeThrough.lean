@@ -248,7 +248,7 @@ theorem exchange_selector_blocks {a b : ArrivalAt σ} {r ver ref : String} {y : 
     have ended : g.support.endedBy (.write p) = true := List.any_eq_true.2 ⟨key, support, hit⟩
     rw [Held.endedBy, ended, Bool.or_true] at kept
     cases kept
-  · exact nonempty (temporary_unheld (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 temp).1).1)
+  · exact nonempty (temporary_unheld (Bool.and_eq_true_iff.1 temp).1)
 
 /-- Specialize the obstruction to the two successive write acts. The
 first act determines the history and the placement at the second cut.

@@ -23,8 +23,6 @@ inside this activation must be backed by a key set before consumption. -/
 structure BeforeExchange (u : ExchangeSite R src m prior) (v : SValuation)
     (A : Place → (R.setting src).Ty → Prop) : Prop where
   alive : AliveNumbers (u.st.applyAll u.as) v u.b A
-  unbound : ∀ ref, u.l.through = some ref → (u.st.applyAll u.as).holdersOf ref = [] →
-    ((u.b.place ref).bind u.b.store.get?).isNone = true
   selectors : ∀ r k pos g, (r,k) ∈ (u.st.applyAll u.as).roots → u.b.place r = some pos →
     (R.setting src).refValid u.b.history pos.root = true → u.b.store.get? pos = some g →
     ∀ key ∈ g.selectors, outsideAct u.f.readAct key = true ∨
@@ -93,12 +91,8 @@ theorem ExchangeSite.cuts (u : ExchangeSite R src m prior)
       · exact exchange_index_misses (same.symm.trans old) backed
       rw [gone] at old; cases old
     by_cases empty : S.holdersOf ref = []
-    · have none_ := facts.unbound ref via empty
-      have temp : S.temporaryReference (S.canon ref) = true := by
-        rcases exchange_unheld_source empty valid content with ⟨p,loc,_,stored⟩ | now
-        · rw [loc,Option.bind_some,stored] at none_; cases none_
-        exact now.1
-      refine ⟨(exchange_temporary_after h.laws u.secondActs bs after cv cz content typed temp none_).1,?_⟩
+    · have temp := u.first_temporary h hv cv via empty
+      refine ⟨(exchange_temporary_after h.laws u.secondActs bs after content typed temp).1,?_⟩
       intro _ g' tr' ty' value type refers
       have carry := after.carried
       have name := carry.names ref (known_of_content content)

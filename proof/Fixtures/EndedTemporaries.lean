@@ -65,7 +65,7 @@ def sig : EntrySig σ :=
     contract := { params := ["x"], result := "result", requires := [], ensures := [] } }
 
 /-- The place of `b` has the reference that the acts make under that name, as chapter 7
-places a temporary, so a write through `b` passes `referenceValid`. No act writes `b`. -/
+places a temporary. No act writes `b`, and `referenceValid` does not need it (`stale`). -/
 def entered : ArrivalAt σ :=
   let s := storeOf [("x", .ref (pl "obj")), ("obj", .owned (arrV [1, 2])),
     ("b", .ref ((pl "obj").below (σ.toRelSetting.slotPath (T.arr u64) 0)))]
@@ -168,6 +168,46 @@ def through (again : Bool) (zs : List Int) : Bool :=
 #guard resolved false [] == some (true, true, false)
 #guard resolved true [5] == some (true, true, false)
 #guard through false []
+
+/-! ## A binding of the same name
+
+No program names a binding as the acts name what they make, but no statement here says
+so of the store, and none needs it. A temporary counts as valid by its content alone,
+which its act gave (`temporary_valid`). -/
+
+/-- The arrival where the store still has a reference under the name `b`, to the whole
+array, of a binding that has ended. -/
+def stale : ArrivalAt σ :=
+  let s := storeOf [("x", .ref (pl "obj")), ("obj", .owned (arrV [1, 2])), ("b", .ref (pl "obj"))]
+  { entered with store := s, entry := s, history := ([rootOf "x"] : List Root) }
+
+/-- `resolved` from that arrival. -/
+def besideStale (again : Bool) (zs : List Int) : Option (Bool × Bool × Bool) :=
+  (takeActs (values zs) start (before again zs) stale (values zs)).map fun (a, v) =>
+    let st := start.applyAll (before again zs)
+    (referenceValid st a v "b", selectsB st v a.store "b", refusesB st v a "b")
+
+-- The temporary refers to the element its act took, whatever the store has under its name.
+#guard besideStale false [] == some (true, true, false)
+-- Once the write has ended it, it still has its content, and the write through it is
+-- refused because it does not resolve. A binding of it is refused by `judged` above,
+-- which reads no store.
+#guard besideStale true [] == some (true, false, true)
+
+/-- After a binding `r` has it: whether it counts as valid where the bindings of
+`history` have not ended, and whether it is a temporary still. -/
+def onceHeld (history : List Root) : Option (Bool × Bool) :=
+  (takeActs (values [5]) start (before false [5]) stale (values [5])).map fun (a, v) =>
+    let st := (start.applyAll (before false [5])).perform kept
+    let element := Held.ref ((pl "obj").below (σ.toRelSetting.slotPath (T.arr u64) 0))
+    let a := { a with store := a.store.setRoot (rootOf "r") (some element), history }
+    (referenceValid st a v "b", st.temporaryReference (st.canon "b"))
+
+-- A reference that a binding holds ends with it. It is no temporary, so its content does
+-- not count.
+#guard onceHeld [rootOf "x", rootOf "r"] == some (true, false)
+#guard onceHeld [rootOf "x"] == some (false, false)
+#guard onceHeld [rootOf "x", rootOf "b"] == some (false, false)
 
 /-! ## Which acts an edge has -/
 

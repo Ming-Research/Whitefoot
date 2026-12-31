@@ -223,7 +223,7 @@ theorem reads_at (laws : StateLaws σ) {st : State σ} {a : ArrivalAt σ} {v : S
         unfold referenceValid at valid
         rcases Bool.or_eq_true_iff.1 valid with one | one
         · exact one
-        · exact absurd (temporary_unheld (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 one).1).1) unheld
+        · exact absurd (temporary_unheld (Bool.and_eq_true_iff.1 one).1) unheld
     exact ⟨valid, h, rty, content, refers, both.1, both.2, fun ty leads =>
       selected_value_typed laws there (selected_through content refers place) leads got⟩
 

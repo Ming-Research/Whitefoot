@@ -220,6 +220,21 @@ theorem source_content {st : State σ} {a : ArrivalAt σ} {memo : List (String �
       simp only [Option.any_some, Bool.and_eq_true] at valid
       exact valid.1.2
 
+/-- Whether a temporary counts as valid is whether it has a content, at every arrival
+alike. What the store has at a place of its name, and whether that binding has ended,
+make no difference. Whether it still refers to something there is `TemporaryResolves`. -/
+theorem temporary_valid {st : State σ} (a : ArrivalAt σ) {v : SValuation} {ref : String}
+    (temporary : st.temporaryReference (st.canon ref) = true) :
+    referenceValid st a v ref = (contentIn (evalAll σ v st) (st.canon ref)).isSome := by
+  unfold referenceValid
+  rw [temporary, Bool.true_and]
+  cases held : heldReferenceValid st a v ref with
+  | false => rfl
+  | true =>
+    obtain ⟨_, content⟩ := source_content held
+    rw [content]
+    rfl
+
 theorem ParentValid.content {st : State σ} {a : ArrivalAt σ} {v : SValuation} {ref : String}
     (valid : ParentValid st a v ref) (idem : st.canon (st.canon ref) = st.canon ref) :
     ∃ h, contentIn (evalAll σ v st) (st.canon ref) = some h := by
@@ -237,7 +252,7 @@ theorem holder_valid_of {st : State σ} {a : ArrivalAt σ} {v : SValuation} {ref
     (holders : st.holdersOf ref ≠ []) : heldReferenceValid st a v ref = true := by
   rcases valid with valid | valid
   · unfold referenceValid at valid
-    rw [holder_not_temporary holders, Bool.false_and, Bool.false_and, Bool.or_false] at valid
+    rw [holder_not_temporary holders, Bool.false_and, Bool.or_false] at valid
     exact valid
   · have same : st.holdersOf (st.canon ref) = st.holdersOf ref := by
       unfold State.holdersOf

@@ -30,7 +30,6 @@ theorem ExchangePrefix.ordinary (c : ExchangePrefix u)
       ∀ a ∈ c.T.holdersOf c.ref, ∀ b ∈ c.T.holdersOf c.ref, a.1 ≠ b.1 →
       ∀ loc, u.endWalk.place a.1 = some loc → (R.setting src).refValid u.endWalk.history loc.root = true)
     (temporary : c.T.holdersOf c.ref = [] →
-      ((u.endWalk.place c.ref).bind u.endWalk.store.get?).isNone = true ∧
       TracksEither c.T c.v u.endWalk.store A (c.T.canon c.ref) ∧
       ∀ run es ks, contentIn (evalAll (R.setting src) c.v c.T) (c.T.canon c.ref) = some (.range run es ks) →
         ExchangeSlots run.toPlace es) :
@@ -42,7 +41,7 @@ theorem ExchangePrefix.ordinary (c : ExchangePrefix u)
       c.write.rooted.known,fun _ _ => by rw [c.write.rooted.canon],fun _ _ => by rw [c.memo],c.took,c.places⟩
   have same := (filter_carried carry (known_of_content content) (has_of_tyOf typed)).trans one
   apply c.target covered formed h free so (A := A)
-  refine ⟨alive,?_,?_,fun e => (temporary e).1,fun e => (temporary e).2.1,fun e => (temporary e).2.2,?_,?_,?_⟩
+  refine ⟨alive,?_,?_,fun e => (temporary e).1,fun e => (temporary e).2,?_,?_,?_⟩
   · intro _ g key got mem
     rw [keys g got] at mem
     cases mem

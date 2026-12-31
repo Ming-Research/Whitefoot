@@ -277,7 +277,7 @@ theorem exchange_across {act : ActId} {S T : State σ} {a b : ArrivalAt σ} {v w
     · refine cuts.source v hv before ref through empty ?_ g tr ty content typed refers
       rcases Bool.or_eq_true_iff.1 valid with held | tmp
       · exact held
-      · exact absurd (temporary_unheld (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 tmp).1).1) empty
+      · exact absurd (temporary_unheld (Bool.and_eq_true_iff.1 tmp).1) empty
   have ordinary : ∀ u, (S.targetsOf S.nodes.length ref).filter (RefTarget.selected v (evalAll σ v S)) = [u] →
       u.capture ≠ .plain → u.entriesLength = false := by
     intro u only _

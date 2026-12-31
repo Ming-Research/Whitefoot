@@ -180,7 +180,7 @@ theorem referenceValid_held {S : State σ} {a : ArrivalAt σ} {u : SValuation} {
   unfold referenceValid at valid
   rcases Bool.or_eq_true_iff.1 valid with one | one
   · exact one
-  · exact absurd (holder_kept (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 one).1).1) held
+  · exact absurd (holder_kept (Bool.and_eq_true_iff.1 one).1) held
 
 /-- A name and its canonical value select the same target. -/
 theorem tracked_name {st : State σ} {v : SValuation} {s : Store} {A : Place → σ.Ty → Prop} {ref : String}

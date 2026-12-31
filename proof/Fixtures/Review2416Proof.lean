@@ -82,3 +82,13 @@ run_cmd do
     unless env.contains n do throwError "{n} is missing"
     for premise in premises do
       if dependsOn env n premise then throwError "{n} depends on {premise}"
+
+-- `referenceValid` says when an act may use a reference. What a reader accepts, the
+-- trusted base and the three guarantees do not name it either.
+open Lean Elab Command in
+run_cmd do
+  let env ← getEnv
+  unless dependsOn env ``ActTaken ``referenceValid do
+    throwError "the search does not find the definition where it is used"
+  for n in [``Reader.Accepts, ``Reader.TrustedBase, ``Reader.NeverStuck, ``Reader.FactsHold, ``Reader.RaceFree] do
+    if dependsOn env n ``referenceValid then throwError "{n} depends on referenceValid"

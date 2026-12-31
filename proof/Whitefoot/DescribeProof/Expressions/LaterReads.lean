@@ -150,7 +150,7 @@ theorem reads_later {S T : State σ} {v w : SValuation} (h : Later S T v w) {a :
     unfold referenceValid at valid'
     rcases Bool.or_eq_true_iff.1 valid' with one | one
     · exact one
-    · exact absurd (temporary_unheld (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 one).1).1) unheld
+    · exact absurd (temporary_unheld (Bool.and_eq_true_iff.1 one).1) unheld
 
 end State
 

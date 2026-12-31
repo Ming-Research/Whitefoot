@@ -702,13 +702,13 @@ def State.temporaryReference {σ : StateSetting} (st : State σ) (x : String) : 
 
 /-- Whether an access through a reference value may use it: a valid binding
 holds it, or it is a temporary, as the run `v[lo..hi]` in `v[lo..hi][i]` is, which
-no binding has held, so its content is all there is to ask for. The step that
+no binding has held, so its content is all there is to ask for. What the store has at
+a place of the same name is no part of the reference. The step that
 forms a temporary uses it before any event that could end it [REF-1, REF-2]. -/
 def referenceValid {σ : StateSetting} (st : State σ) (a : ArrivalAt σ) (v : SValuation)
     (ref : String) : Bool :=
   heldReferenceValid st a v ref ||
-    (st.temporaryReference (st.canon ref) && ((a.place ref).bind a.store.get?).isNone &&
-      (contentIn (evalAll σ v st) (st.canon ref)).isSome)
+    (st.temporaryReference (st.canon ref) && (contentIn (evalAll σ v st) (st.canon ref)).isSome)
 
 /-- The reference a root's paths are selected through at an arrival: one to the
 place of an ordinary root, and what the parameter of a formal's referent

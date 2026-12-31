@@ -73,4 +73,20 @@ private def aliases (history : List Root) (input := false) : Option (Nat × Bool
 #guard aliases [] true == some (2,false,false)
 #guard (aliases []).isNone
 
+-- After both writes the copy counts as valid while a binding of it is, and no longer
+-- once both have ended. It has been held, so it is no temporary.
+private def afterBoth (history : List Root) : Option (Bool × Bool) := do
+  let (initial, a, v) := exchanging 0 2
+  let read := initial.perform (.read "saved" "p" [])
+  let st := read.perform (.declare "alias" "alias" "saved" "bound")
+  let s ← a.store.put (pl "alias") (some (.ref (pl "xs")))
+  let arrival := { a with store := s, history := [rootOf "p", rootOf "alias"] }
+  let (final, b, w) ← (exchange true).foldlM taken (st, arrival, v)
+  return (referenceValid final { b with history := history } w "saved",
+    final.temporaryReference (final.canon "saved"))
+
+#guard afterBoth [rootOf "p"] == some (true, false)
+#guard afterBoth [rootOf "alias"] == some (true, false)
+#guard afterBoth [] == some (false, false)
+
 end StateCounter.ExchangePrefix

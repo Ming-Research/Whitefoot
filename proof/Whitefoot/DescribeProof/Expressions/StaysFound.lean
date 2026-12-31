@@ -736,8 +736,8 @@ theorem valid_later (h : Later S T v w) {ref : String} (known : Known S ref) (ha
   rcases Bool.or_eq_true_iff.1 valid with one | one
   · rw [one]
     rfl
-  · rw [Bool.and_eq_true, Bool.and_eq_true] at one
-    rw [temporary_later h has_ one.1.1, one.1.2, one.2]
+  · rw [Bool.and_eq_true] at one
+    rw [temporary_later h has_ one.1, one.2]
     exact Bool.or_true _
 
 /-- A reference resolves later in the store it resolves in. -/

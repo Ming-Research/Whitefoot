@@ -12,7 +12,7 @@ namespace Kernel.DescribeProof
 open StateProof StateProof.Growing StateProof.Extend FormsProof HeldReferences
 
 variable {σ : StateSetting} {S : State σ} {v w : SValuation} {a b : ArrivalAt σ}
-  {p : Place} {x y : Owned} {g : Held} {ref right ver : String} {op : Act σ} {l : PlaceAt}
+  {p : Place} {y : Owned} {g : Held} {ref right ver : String} {op : Act σ} {l : PlaceAt}
 
 private theorem all_added {test : SNode σ → Bool} {name : String} {kind : NodeKind} {ty : σ.Ty}
     (ok : test ⟨name,kind,ty⟩ = true) (old : S.nodes.all test = true) :
@@ -68,26 +68,17 @@ private theorem unbound_write (made : l.writing right ver = some op)
       · exact old
     · exact old
 
-/-- A first write stores an owned value, so it cannot bind the
-reference. A previously empty direct name can acquire a value only
-if it denotes a strict descendant of the written place. -/
+/-- A first write stores an owned value, so it cannot bind the reference. -/
 theorem exchange_temporary_write (wf : S.WellFormed = true)
     (made : l.writing right ver = some op)
-    {prior out : SValuation → Prop} (taken : ActsTaken σ S [op] a b prior out)
-    (given : prior v) (cv : CoversUnder σ S a v) (dest : l.Is S a v p)
-    (first : a.store.get? p = some (.owned x))
     (saved : contentIn (evalAll σ v S) (S.canon right) = some (.owned y))
     (content : contentIn (evalAll σ v S) (S.canon ref) = some g)
     (refers : g.targets.isNone = false)
     (temp : S.temporaryReference (S.canon ref) = true)
-    (empty : ((a.place ref).bind a.store.get?).isNone = true)
     {root old : String} {ty : σ.Ty} {base : Place} {steps : Path}
     (write : Writes.Wrote S (S.perform op) a w root old ty base p steps (some (.owned y)))
     (memo : evalAll σ w S = evalAll σ v S) :
-    (S.perform op).holdersOf ref = [] ∧
-      (referenceValid (S.perform op) b w ref = true ∨
-       ∃ h, a.place ref = some h ∧ p.covers h = true ∧ p ≠ h) := by
-  obtain ⟨put,places,_⟩ := exchange_first_history made taken given cv dest saved
+    (S.perform op).holdersOf ref = [] ∧ referenceValid (S.perform op) b w ref = true := by
   have ne : S.canon right ≠ S.canon ref := by
     intro eq
     rw [eq,content] at saved
@@ -97,28 +88,8 @@ theorem exchange_temporary_write (wf : S.WellFormed = true)
   have now : (S.perform op).temporaryReference ((S.perform op).canon ref) = true := by
     rw [write.rooted.canon]
     exact unbound_write made ne temp (node?_cases wf write.wf.wellFormed write.rooted.adds.nodes (.inl has_))
-  refine ⟨holder_kept now,?_⟩
-  by_cases below : ∃ h, a.place ref = some h ∧ p.covers h = true ∧ p ≠ h
-  · exact .inr below
-  left
-  refine Bool.or_eq_true_iff.2 (.inr (Bool.and_eq_true_iff.2 ⟨Bool.and_eq_true_iff.2 ⟨now,?_⟩,?_⟩))
-  · rw [places]
-    cases loc : a.place ref with
-    | none => rfl
-    | some h =>
-      rw [loc,Option.bind_some,Option.isNone_iff_eq_none] at empty
-      have off : p.covers h = false := Bool.eq_false_iff.2 fun hit =>
-        below ⟨h,loc,hit,fun eq => by subst h; rw [first] at empty; cases empty⟩
-      have above : h.covers p = false := by
-        apply Bool.eq_false_iff.2
-        intro hit
-        obtain ⟨same,tail,path⟩ := covers_iff.1 hit
-        have gone := get?_below (r := h.root) (path := h.path) empty tail
-        rw [path, ← same] at gone
-        exact absurd (gone.symm.trans first) (by simp)
-      rw [Option.bind_some,get?_put_apart put (by simp [Place.overlaps,off,above]),empty]
-      rfl
-  · rw [write.rooted.canon,write.same.content _ has_,memo,content]
-    rfl
+  refine ⟨holder_kept now,Bool.or_eq_true_iff.2 (.inr (Bool.and_eq_true_iff.2 ⟨now,?_⟩))⟩
+  rw [write.rooted.canon,write.same.content _ has_,memo,content]
+  rfl
 
 end Kernel.DescribeProof

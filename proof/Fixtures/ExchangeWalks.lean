@@ -217,18 +217,6 @@ def crossed (other : T) : Option (Bool × Bool × Bool) := do
 #guard crossed u64 == some (true, true, true)
 #guard crossed T.bool == some (true, false, false)
 
--- At the store level an absent place can acquire a value. The
--- temporary proof must account for descendants of the first write.
-private def filledBelow (q : Place) : Bool := Id.run do
-  let s := (exchanging 0 2).2.1.store.beginActivation act0
-  let p := pl "i"
-  let some t := s.put p (some (.owned (.agg false 1 (.full (.int 64 false 7) .nil)))) | return false
-  return (s.get? p).isSome && (s.get? q).isNone && (t.get? q).isSome
-
-#guard filledBelow ((pl "i").below [0])
-#guard !filledBelow ((pl "j").below [0])
-#guard !filledBelow (pl "i")
-
 /-! ## The type equations at the written exchange -/
 
 def argument (x : String) (borrow : Bool) : Tree :=
