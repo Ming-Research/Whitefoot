@@ -228,6 +228,14 @@ theorem returnedB_sound (constants : ∀ x, σ.constant x = none) {st : State σ
     rw [no] at some_
     cases some_
 
+/-- A clause decided true at a return holds there, whatever its route. -/
+theorem exitHolds_of_decide {τ : RelSetting} {f : RelFrame τ} {result : String} {p : Stated × Option String}
+    (h : decideStated τ f p.1 = true) : ExitHolds τ f result p := by
+  obtain ⟨s, tag⟩ := p
+  cases tag with
+  | none => exact decideStated_holds h
+  | some _ => exact fun _ => decideStated_holds h
+
 /-- The inputs of the versions a call's writes make are what the store holds. -/
 def inputsB (st : State σ) (info : CallInfo σ) (a' : ArrivalAt σ) (w : SValuation) : Bool :=
   (callWritten σ st info).nodes.all fun n => st.has n.name ||
@@ -493,8 +501,9 @@ def goesOnFrom (st1 to_ : State secondCaseStateSetting) (info : CallInfo secondC
       (untouchedB secondCaseStateSetting next v2 a2 { a2 with store := t' } &&
       (secondCaseStateSetting.typed r info.resultTy &&
       ((info.contract.ensures.all fun e => decideStated secondCaseStateSetting.toRelSetting frame
-          (e.atResult info.contract.result).1) &&
-      ((info.carriedPosts.all (decideStated secondCaseStateSetting.toRelSetting frame)) &&
+          (returnClause secondCaseStateSetting info.contract frame (e.atResult info.contract.result)).1) &&
+      ((info.carriedPosts.all fun s => decideStated secondCaseStateSetting.toRelSetting frame
+          (s.withCounts (contractCount secondCaseStateSetting info.contract frame))) &&
       (coversB st1 a1 v1 && (keepsB st1 (placed v1 a1) v2 &&
       (sameHeld (contentIn (evalAll secondCaseStateSetting v2 next) info.result) (some (.owned r)) &&
       (inputsB st1 info a2 v2 &&
@@ -548,12 +557,7 @@ theorem returnB_sound {t : Store} {k0 k : FactsCarry} {m : Machine SourcePt} {f 
     · intro y _ _ hy
       rw [noConstants y] at hy
       cases hy
-    · have holds := decideStated_holds (List.all_eq_true.mp posts e he)
-      generalize e.atResult info.contract.result = clause at holds ⊢
-      obtain ⟨s, tag⟩ := clause
-      cases tag with
-      | none => exact holds
-      | some _ => exact fun _ => holds
+    · exact exitHolds_of_decide (List.all_eq_true.mp posts e he)
     · exact decideStated_holds (List.all_eq_true.mp invs s hs)
     · exact of_decide_eq_true (List.all_eq_true.mp places y hy)
   · cases h

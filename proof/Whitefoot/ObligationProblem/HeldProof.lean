@@ -1335,7 +1335,7 @@ theorem heldUnder_known (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc
       refine heldUnder_known laws hm hsrc hask c guards concl rest _ (pre ++ [b])
         (by rw [List.append_assoc]; exact hb) h1 (each_snoc pre f ?_)
       have kept : StatedKept (Backed f us) (endsOwed pre b) :=
-        range_kept ⟨hpre, fun _ h => by cases h⟩ fun r hr => by
+        rangeRels_kept ⟨hpre, fun _ h => by cases h⟩ fun r hr => by
           rcases List.mem_cons.1 hr with rfl | hr
           · exact cmp_kept hbk.1 hbk.1
           · rw [List.mem_singleton.1 hr]

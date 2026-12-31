@@ -127,6 +127,7 @@ theorem retained_of_counts {f : RelFrame σ.toRelSetting} (free : f.bound = [])
   unfold contractCount
   rw [found]
   simp [param, ref, ordinary, value]
+  rfl
 
 /-- A joined call has no reference arguments. -/
 theorem counts_of_plain {st : State σ} {v : SValuation}

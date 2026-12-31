@@ -162,7 +162,7 @@ theorem row_compared {R : Reader} {w : Witness R} {permits : HostPermits} {src :
     have nodeName : fn.name = w.views.name fa :=
       (h.callees.functions entry fa 0 enter).source fn mem (by rw [atEntry]; exact (Formed.entry_point fn).1)
     have callee : info.callee = fn.name :=
-      (h.callees.calls g.point i j b node ev fa ws here body atNode last called q before info after at_.into).trans
+      (h.callees.calls g.point i j b node ev fa ws here body atNode last called _ before info after at_.into).trans
         nodeName.symm
     have actual : boundaryOf (R.functions src) fn.name = some boundary := by rw [nodeName]; exact boundaryAt
     obtain ⟨_, reading⟩ := h.callsRead

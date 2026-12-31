@@ -659,7 +659,7 @@ structure ScopeKept (L : String → Bool → Prop) (bs : List Binder) (gs : List
   binders : ∀ b ∈ bs, BinderKept L b
   guards : ∀ g ∈ gs, RelKept L g
 
-theorem range_kept {name : String} {bs : List Binder} {gs rs : List Rel} (scope : ScopeKept L bs gs)
+theorem rangeRels_kept {name : String} {bs : List Binder} {gs rs : List Rel} (scope : ScopeKept L bs gs)
     (h : ∀ r ∈ rs, RelKept L r) :
     StatedKept L (.range { name := name, binders := bs, guards := gs, concl := rs }) := by
   intro u hu
@@ -680,7 +680,7 @@ theorem inScope_kept {bs : List Binder} {gs : List Rel} {r : Rel} (scope : Scope
   unfold inScope
   split
   · exact h []
-  · exact range_kept scope fun q hq => by
+  · exact rangeRels_kept scope fun q hq => by
       rw [List.mem_singleton.1 hq]
       exact h
 
@@ -694,7 +694,7 @@ theorem knownAt_kept {bs : List Binder} {gs rs : List Rel} (scope : ScopeKept L 
   · split at hs
     · cases hs
     · rw [List.mem_singleton.1 hs]
-      exact range_kept scope h
+      exact rangeRels_kept scope h
 
 /-- The terms of a clause's uses are kept. -/
 theorem StatedKept.terms {s : Stated} (h : StatedKept L s) : ∀ u ∈ s.readUses, Kept L u.term := by
