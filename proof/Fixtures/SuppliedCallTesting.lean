@@ -124,7 +124,8 @@ def claiming (p : Prog) (claim : String) : Prog :=
 def takenOnce : Prog := windowed "a value placed and taken once" [slotsNew, place, take]
   [placeOf "&w" "7_u8", "  let x = take_back(window: &w);"]
 
-/-- Claims a source makes of what it took, each with the refusal of the invariant, named by the point before it, where it is wrong. -/
+/-- Claims a source makes of what it took. A wrong one has the refusal of its invariant,
+named by the point before it. -/
 def claims : List (Prog × String × Option String) := [
   (takenOnce, "x == 7_u8", none), (takenOnce, "x == 9_u8", some "main at [2], phase 0, edge 0 invariant 0: refused"),
   (byVariable, "x == 7_u8", none), (byVariable, "x == 9_u8", some "main at [3], phase 0, edge 0 invariant 0: refused"),
