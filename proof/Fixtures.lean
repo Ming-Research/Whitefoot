@@ -690,7 +690,6 @@ import Fixtures.KnownReferents
 import Fixtures.MeasureJoin
 import Fixtures.MeasuredSelections
 import Fixtures.ReferentVersions
-import Fixtures.HeaderContributions
 import Fixtures.HeaderJoinPaths
 import Fixtures.DeclaredHeaderWrites
 import Fixtures.InactivePayload
