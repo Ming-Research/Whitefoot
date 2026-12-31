@@ -62,10 +62,10 @@ theorem handBackHead {x : String} {xs : List String}
     refine ⟨v, get, ?_⟩
     split at ran
     · rename_i skip
-      rw [if_pos (show departing own v = true from skip)]
+      rw [ite_eq_left (show departing own v = true from skip)]
       exact ran
     · rename_i put
-      rw [if_neg (show ¬ departing own v = true from put)]
+      rw [ite_eq_right (show ¬ departing own v = true from put)]
       simp only [execRow, plain] at ran
       split at ran
       · rename_i next _ stored
@@ -152,13 +152,13 @@ theorem Handed.transfer {ns : List String} (h : Handed w own ns t u)
     have eq : x = n := (List.mem_cons.mp mem).resolve_right later
     subst n
     refine ⟨v, get, ?_⟩
-    rw [if_pos leaves]
-    exact rest.keeps _ (by intro y hy e; cases e; exact later hy)
+    rw [ite_eq_left leaves]
+    exact rest.keeps _ (by intro y hy e; exact later ((Root.binding.inj e).2 ▸ hy))
   | @put n ns s _ v get stays rest ih =>
     by_cases eq : x = n
     · subst n
       refine ⟨v, get, ?_⟩
-      rw [if_neg (by simp [stays])]
+      rw [ite_eq_right (by simp [stays])]
       by_cases later : x ∈ ns
       · obtain ⟨z, found, result⟩ := ih later
         have same : z = v := by
@@ -170,7 +170,7 @@ theorem Handed.transfer {ns : List String} (h : Handed w own ns t u)
             exact Option.some.inj (found.symm.trans get)
         subst z
         simpa [stays] using result
-      · rw [rest.keeps _ (by intro y hy e; cases e; exact later hy)]
+      · rw [rest.keeps _ (by intro y hy e; exact later ((Root.binding.inj e).2 ▸ hy))]
         exact Store.root?_setRoot_self _ _ _
     · obtain ⟨z, found, result⟩ := ih ((List.mem_cons.mp mem).resolve_left eq)
       rw [Store.root?_setRoot_other _ _ (by simp [eq])] at found

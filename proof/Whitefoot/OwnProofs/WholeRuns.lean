@@ -424,7 +424,7 @@ theorem run_starts (free : R.MemberFree) (walks : StartsWalkTheirType R) : R.run
 
 theorem run_attempts (free : R.MemberFree) (attempts : RowsAttemptTheirNode R) : R.run.RowsAttemptTheirNode := by
   intro m s st f fn j c a node running at_ inBody
-  have ok := attempts m s st f fn j c a node (free.ordered running) at_ inBody
+  have ok := (attempts m s st f fn j c a node (free.ordered running) at_ inBody).1
   rw [free.own running, free.frames running] at ok
   exact ok
 

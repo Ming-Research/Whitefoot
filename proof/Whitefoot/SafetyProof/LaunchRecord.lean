@@ -80,7 +80,7 @@ theorem orderedRecord (t : History) (s o : StrandId) (act : ActId)
       some (t.size + before.length + (bindEvents act prior).length, ts, v.support) := by
   rw [append_more, noRebind_last _ _ _ _ _ quiet, append_more,
     finalBindingAt _ _ _ _ _ _ _ _ _ targets last]
-  simp [appendEvents]
+  simp [appendEvents, Nat.add_assoc]
 
 theorem writeRecord (t : History) (s o : StrandId) (r : Root) (a : Access)
     (v : Held) (ts : List Place) (targets : v.targets = some ts)

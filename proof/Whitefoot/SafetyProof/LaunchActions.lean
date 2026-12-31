@@ -61,7 +61,7 @@ theorem prefixMatchAt {tc : TypeCells Ty} {val : Valuation} {st : Store} {act : 
             exact ih (Bool.and_eq_true_iff.mp matched).2 record atSlot
           · rename_i different
             rw [ite_eq_right different] at atSlot
-            exact ih (Bool.and_eq_true_iff.mp matched).2 record atSlot
+            exact ih matched record atSlot
 
 theorem attemptedCapture {P : Type} {c : Ctx Ty} {prog : OwnProgram Ty} {nodeOf : NodeMap P Ty}
     {r : StrandReach} {frames : List (Frame P)} {val : Valuation} {entry : Store} {act : ActId}

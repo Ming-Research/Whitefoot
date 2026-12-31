@@ -33,7 +33,7 @@ variable {x : String} {xs ys : List (Holder Ty)}
 /-! ## The events of a node -/
 
 theorem bound_kept (x : String) (input : List (Holder Ty)) :
-    EntryHolder.HolderKept x fun hs => BoundIn x hs → BoundIn x input where
+    EntryHolder.HolderKept x fun hs : List (Holder Ty) => BoundIn x hs → BoundIn x input where
   filter _ ha := fun ⟨h, mem, is⟩ => ha ⟨h, (List.mem_filter.mp mem).1, is⟩
   invalid p why ha := by
     rintro ⟨h, mem, name, bound⟩
@@ -162,7 +162,7 @@ private theorem bound_added {j : Nat} {h y : Holder Ty} {s : AState Ty} (name : 
 
 /-- Nor did a backedge miss it. -/
 theorem bound_back {allow : SRoot → Prop} {j : Nat} {live rb : List String} {cur seed : List (Holder Ty)}
-    {bs : List (AState Ty)} (hold : Holders allow xs) (hcur : Holders allow cur) (hb : ∀ s ∈ bs, Good allow s)
+    {bs : List (AState Ty)} (hold : Holders allow xs) (hcur : Holders allow cur) (hb : ∀ s ∈ bs, Joins.Good allow s)
     (he : cur = (enterHolders j live seed xs).map (Holder.joinKeySets j rb))
     (hfix : keepHolders xs (headerHolders xs cur j bs) = xs) {s : AState Ty} (hm : s ∈ bs)
     (after : BoundIn x cur) : BoundIn x s.holders := by

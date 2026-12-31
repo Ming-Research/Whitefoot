@@ -741,7 +741,7 @@ open Stops in
 `rowStopsExcluded` (`RowStops.lean`) proves. -/
 theorem SeqRun.ownershipStepsProgress_of (rows : SeqRun.RowStopsExcluded) : SeqRun.OwnershipStepsProgress := by
   intro C P Ty _ _ R real holds consts free attempt headers named states results keep quiet walks
-    starts edges owners copies waiting contents types literals prepared
+    starts edges owners copies waiting contents types literals
     m s why path step owned
   have premises : R.premises m := SeqRun.premises_of_realizes real holds consts keep quiet walks starts waiting contents
     types literals m path (free m path)
@@ -749,7 +749,7 @@ theorem SeqRun.ownershipStepsProgress_of (rows : SeqRun.RowStopsExcluded) : SeqR
   have stop : ∀ g, siteGroup site why = g → StopsAt R.code R.env m s why g := fun g hg =>
     ⟨step, owned, site, hsite, hg⟩
   cases hg : siteGroup site why with
-  | rows => exact rows C P Ty R m s why premises attempt headers named states prepared (stop _ hg)
+  | rows => exact rows C P Ty R m s why premises attempt headers named states (stop _ hg)
   | handles => exact SeqRun.handleStopsExcluded C P Ty R m s why premises keep quiet walks starts (stop _ hg)
   | releases =>
     exact SeqRun.releaseStopsExcluded C P Ty R m s why premises attempt headers states results keep quiet walks starts edges

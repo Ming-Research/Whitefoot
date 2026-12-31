@@ -98,6 +98,38 @@ theorem row_goes (h : RunsAt w permits src env start received m) (tries : Attemp
     (RowPart.ofPrefix good tries.attempts run point body atNode state path)
     tries.headers h.ownership.named h.ownership.states
 
+/-- The node of a point whose row reads no outer references for a launch prepares
+none: the row of one that does goes to a point that saves what it read
+(`savesPrepared`), and only a preparation goes to such a point. -/
+theorem ordinary_node (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received)
+    (ordinary : (R.code src).preparationNames f.point = none) (ready : Ready m s f)
+    (found : m.strand? s = some strand) {fn j : Nat} {b : Body R.BodyTy} {node : Node R.BodyTy} {input : AState R.BodyTy}
+    (point : (w.realized src env start received).nodeOf f.point = some (fn, j))
+    (body : (w.realized src env start received).prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
+    (state : (w.realized src env start received).run.stateAt fn j = some input) : node.Ordinary := by
+  obtain ⟨good, run⟩ := row_runs h ready found
+  let d := RowPart.ofPrefix good tries.attempts run point body atNode state .entry
+  rcases d.role with none_ | alone
+  · exact none_
+  obtain ⟨last, now, all, path, ends⟩ := Row.comes_to_end (fun _ _ _ path =>
+    (RowPart.ofPrefix good tries.attempts run point body atNode state path).preparation_goes alone) _ _ _ .entry
+  have saved : savesPrepared f.readAct node last now = true := Row.attempts_here (path.attemptsAll
+    (tries.saves m s strand f fn j _ _ node run point d.nodeAtRow))
+  unfold savesPrepared at saved
+  rcases Bool.or_eq_true_iff.mp saved with none_ | goes
+  · exact fun e he => Option.isNone_iff_eq_none.mp (List.all_eq_true.mp none_ e he)
+  rcases ends with ⟨ctl, rfl⟩ | ⟨_, rfl⟩
+  · cases ctl with
+    | goto q =>
+      have unsaved := PlainPoints.goto_unsaved (c := R.started src start received) (sourceJudged h.accepts)
+        h.contexts.sites (sitesFollow_of_formed h.contexts.sites) h.rows.texts h.rows.once (q := q)
+        (Realized.run_running.mp run) (ready_plain h ready) ordinary path.runs
+      change (PointReading.saved q).any _ = true at goes
+      rw [unsaved] at goes
+      cases goes
+    | _ => cases goes
+  · cases goes
+
 /-- Where a row reads a place, the read finds a value, and the row goes on with
 it. -/
 theorem row_reads (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received) (ready : Ready m s f)
@@ -144,12 +176,9 @@ theorem row_reads_valid (h : RunsAt w permits src env start received m) (tries :
   rw [read_ready h.toLandsAt ready] at starts holds ⊢
   obtain ⟨good, run⟩ := row_runs h ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
-  have role := tries.selected.roles m s strand f fn j _ _ node (Realized.run_running.mp run) point
-    (RowPart.ofPrefix good tries.attempts run point body atNode state path).nodeAtRow
-  rw [ordinary] at role
   have valid := EventCut.read_valid
     (RowPart.ofPrefix good tries.attempts run point body atNode state path)
-    (fun _ mem => Body.ordinary_event role mem) tries.headers h.ownership.named h.ownership.states starts ⟨unwritten, rfl, holds⟩
+    (ordinary_node h tries ordinary ready found point body atNode state) tries.headers h.ownership.named h.ownership.states starts ⟨unwritten, rfl, holds⟩
   refine valid.imp_right fun now => ?_
   have record : m.record = true := ExitHistory.recording good
   have trace : (m.emit s (acc.map RowEvent.toEvKind)).trace =

@@ -334,7 +334,7 @@ theorem Ordered.attempts (h : Ordered R sizes last) (attempt : RowsAttemptTheirN
     (S).RowsAttemptTheirNode := by
   intro v s t g fn j c a node running at_ inBody
   obtain ⟨u, st, f, rest, gs, rfl, p, k⟩ := h.source running
-  have ok := attempt u s st f fn j c a node ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) inBody
+  have ok := (attempt u s st f fn j c a node ⟨k.running, h.untaken p⟩ (k.node.symm.trans at_) inBody).1
   change (Code.rowAt (Program.mk R.code) g.point g.act).attemptsAll t.reach _ u.store [] = true
   rw [k.code, ← ok, show t.reach = st.reach by rw [k.same]; rfl]
   refine attemptsAll_row _ _ (fun x store acc => ?_) _ _ _

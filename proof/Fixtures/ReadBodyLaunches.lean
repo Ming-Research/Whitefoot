@@ -434,6 +434,16 @@ private def callCopies (param : Bool) : Except String Unit := do
           !b.matchesPreparation expected [] && !b.matchesPreparation expected (nd.evs ++ nd.evs) &&
           !b.matchesPreparation expected [.prepareRef (x ++ "!")] do
         throw "preparation role or name control"
+    let saves := fun evs => (Code.rowAt c pt f.act).attemptsAll st.reach
+      (fun row now _ => savesPrepared f.readAct ({ nd with evs } : Node Ty) row now) m.store []
+    unless saves nd.evs do throw "the row does not save what its node prepares"
+    -- A preparation in place of the node of any row but its own is refused,
+    -- as is one of another name, order or number.
+    match expected with
+    | none => if saves [.prepareRef (binderName "r" [2])] then throw "a preparation at an ordinary row"
+    | some names =>
+      if saves (nd.evs ++ nd.evs) || saves (names.map fun x => .prepareRef (x ++ "!")) then
+        throw "a preparation of other names"
     let res := execRow st.reach (Code.rowAt c pt f.act) m.store []
     let ok := frameRealizes inp.tc (fun _ => 0) r.prog nodes inRange fn j m.store
       (rowStoreBefore c m st f) f rest (m.counts f.origin).started res
