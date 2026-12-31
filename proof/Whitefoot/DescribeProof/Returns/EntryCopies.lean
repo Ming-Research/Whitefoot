@@ -37,7 +37,8 @@ private theorem absent {m : Machine P} (h : Inv m) {p : Place} {a : ActId} {x : 
 
 /-- A binding in an older activation either belongs to the store at both
 ends or is absent at both. An activation number is never reused. -/
-theorem alive_or_absent (begun : CallWrites.Begun w first before args)
+theorem alive_or_absent (under : w.At first) (arrived : R.run.Reached first)
+    (active : w.call.act ∈ first.store.acts)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth first n)
     (reach : R.run.Reached n) (run : RunningFrame R.code R.env n w.call.strand st f)
     (ran : R.result n st f = .ok store evs ctl)
@@ -45,10 +46,10 @@ theorem alive_or_absent (begun : CallWrites.Begun w first before args)
     {z d : Place} (old : w.Old z.root) (above : d.covers z = true) :
     StepHeads.Alive first (n.afterRow w.call.strand store evs) z ∨
       (first.store.get? d = none ∧ store.get? d = none) := by
-  have start := begun.reached.2.2.1.inv
+  have start := arrived.2.2.1.inv
   have last := inv_reaches run.1 (inv_start R.code)
   by_cases stands : Standing z.root first.store
-  · have stays := (begun.under.moves begun.reached.2.2.1 (Realized.run_passesAbove.mpr path) reach (fun _ => run.2.1) old stands).1
+  · have stays := (under.moves arrived.2.2.1 (Realized.run_passesAbove.mpr path) reach (fun _ => run.2.1) old stands).1
     refine .inl fun a x eq => ⟨stands a x eq, ?_⟩
     rw [Machine.afterRow_store, RowFormedStep.row_acts ran]
     exact stays a x eq
@@ -59,20 +60,22 @@ theorem alive_or_absent (begun : CallWrites.Begun w first before args)
     have here := (ov_covers_iff.mp above).1.symm.trans root
     rw [root] at old
     obtain ⟨same, lt⟩ : a.1 = w.call.act.1 ∧ a.2 < w.first.val := old
-    rw [begun.first] at lt
-    have active : w.call.act ∈ first.store.acts := by
-      rw [begun.stored, (FrameStep.bindArgs_roots _ _ _).1]
-      exact List.mem_cons_self
+    have upto : w.first.val ≤ w.call.act.2 := w.first.property
     obtain ⟨count, reserved⟩ := start.acts _ active
     have used : Allocated first a := by
       unfold Allocated
       rw [same]
-      exact ⟨Nat.lt_trans lt count, reserved⟩
+      exact ⟨Nat.lt_trans (Nat.lt_of_lt_of_le lt upto) count, reserved⟩
     have ended : a ∉ (n.afterRow w.call.strand store evs).store.acts :=
       fun mem => (steps.numbered a mem).elim gone (fun fresh => fresh used)
     have final : Inv (n.afterRow w.call.strand store evs) :=
       ((FrameStep.Rel.refl (s := w.call.strand) last).row (y := w.call.strand) ran).now
     exact ⟨absent start here gone, by simpa only [Machine.afterRow_store] using absent final here ended⟩
+
+/-- The activation an entry begins is in its store. -/
+theorem begun_active (begun : CallWrites.Begun w first before args) : w.call.act ∈ first.store.acts := by
+  rw [begun.stored, (FrameStep.bindArgs_roots _ _ _).1]
+  exact List.mem_cons_self
 
 /-- A passed reference has an entry copy even when no return clause
 reads it. The copy need only exist at entry to locate the older root. -/
@@ -169,7 +172,7 @@ theorem copy_heads (begun : CallWrites.Begun w first before args)
     rw [(ov_covers_iff.mp above).1, eq] at older
     exact Ongoing.young (w := w) (a := w.call.act) (x := y) (Nat.le_refl _) older
   rw [← get?_of_root (q := d) same]
-  rcases alive_or_absent begun path reach run ran steps (old z mem) above with live | ⟨a, b⟩
+  rcases alive_or_absent begun.under begun.reached (begun_active begun) path reach run ran steps (old z mem) above with live | ⟨a, b⟩
   · rcases part with ⟨target, ne⟩ | support
     · have lt : d.path.length < z.path.length := Nat.lt_of_not_ge fun le => ne (FitEdit.same_of_cover above le)
       rw [← Machine.afterRow_store n w.call.strand store evs]

@@ -190,16 +190,12 @@ end
 
 /-! ## The places a call's written paths select -/
 
-/-- A place a written entry selects from what the call passed is at a root that
-the parameter refers to, and at no member's copy where the store holds no
-reference to one. -/
-theorem written_refers {S store : Store} {act : ActId} {args : List (String × Held)} (names : (args.map Prod.fst).Nodup)
-    (stored : S = bindArgs store act args) {path : RowPath} {x : String} {h : Held} (given : (entryName x, h) ∈ args)
-    {q : Place} (mem : q ∈ heldRowPlaces path (some h)) :
+/-- A place a written entry selects from what a parameter's entry binding holds
+is at a root that the parameter refers to, and at no member's copy where the
+store holds no reference to one. -/
+theorem held_refers {S : Store} {act : ActId} {path : RowPath} {x : String} {h : Held}
+    (root : S.root? (.binding act (entryName x)) = some h) {q : Place} (mem : q ∈ heldRowPlaces path (some h)) :
     RefersTo S act q.root ∧ (StorePlain S → ¬ CopyRoot q.root) := by
-  have root : S.root? (.binding act (entryName x)) = some h := by
-    rw [stored]
-    exact bindArgs_lookup store act args names given
   obtain ⟨z, hz, rfl⟩ := heldRowPlaces_target mem
   constructor
   · cases h with
@@ -217,11 +213,18 @@ theorem written_refers {S store : Store} {act : ActId} {args : List (String × H
       exact List.prefix_append _ _
     exact Bool.false_ne_true (plainName.symm.trans starts)
 
+/-- `held_refers` of what a call passed. -/
+theorem written_refers {S store : Store} {act : ActId} {args : List (String × Held)} (names : (args.map Prod.fst).Nodup)
+    (stored : S = bindArgs store act args) {path : RowPath} {x : String} {h : Held} (given : (entryName x, h) ∈ args)
+    {q : Place} (mem : q ∈ heldRowPlaces path (some h)) :
+    RefersTo S act q.root ∧ (StorePlain S → ¬ CopyRoot q.root) :=
+  held_refers (by rw [stored]; exact bindArgs_lookup store act args names given) mem
+
 /-! ## The writes of a call -/
 
 section
 variable {T K C P Ty : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] [DecidableEq Ty]
-  {R : Realized C P Ty} {w : Ongoing R.run} {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P} {p j e : Nat}
+  {R : Realized C P Ty} {w : Ongoing R.run} {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P} {p j a₀ e : Nat}
 
 omit [DecidableEq T] [TypeSys T] [ContractReads K] in
 /-- The actual transfer begins exactly one activation. A delivery through
@@ -287,8 +290,11 @@ theorem transfer_delivery {s : StrandId} {st : Strand P} {k : Nat} (le : w.call.
     · exact (new y was g hg rfl).elim
 
 /-- A call that the step from turn `j` makes and that is under way until turn
-`e`, at which its callee's last row runs. -/
-structure CallTurns (w : Ongoing R.run) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P) (p j e : Nat) :
+`e`, at which its callee's last row runs. The activation first runs at turn
+`a₀`, which follows the step at an ordinary call and the cleanup of the
+replaced activation at a transfer. -/
+structure CallTurns (w : Ongoing R.run) (prog : Prog T K) (r : Realization T P) (ms : Nat → Machine P)
+    (p j a₀ e : Nat) :
     Prop where
   premises : RowPremises prog R.code r R.env ms p
   untouched : ∀ i s st g A, BeginsAt R.code R.env (ms i) s st g (ms (i + 1)) A → i < p → ¬ SuppliedRun r ms p A →
@@ -297,7 +303,7 @@ structure CallTurns (w : Ongoing R.run) (prog : Prog T K) (r : Realization T P) 
   reached : R.run.Reached (ms p)
   rows : RowsStayLocalIn R.code R.env (ms p)
   begins : ∃ s st g, BeginsAt R.code R.env (ms j) s st g (ms (j + 1)) w.call.act
-  first : FirstRuns R.code R.env ms j w.call.act (j + 1)
+  first : FirstRuns R.code R.env ms j w.call.act a₀
   after : j < e
   last : e < p
   initial : w.At (ms (j + 1))
@@ -308,7 +314,7 @@ structure CallTurns (w : Ongoing R.run) (prog : Prog T K) (r : Realization T P) 
   unopened : ∀ o, w.Old (.state o) → ¬ OpenedUnder R.code R.env r ms p w.call.act e o
   standing : WritesStandAtEntry R.code R.env prog r ms p
 
-theorem CallTurns.run (F : CallTurns w prog r ms p j e) : RunTo R.code R.env ms p := F.premises.run
+theorem CallTurns.run (F : CallTurns w prog r ms p j a₀ e) : RunTo R.code R.env ms p := F.premises.run
 
 /-- Turn the call that chapter 7 tracks (`call_begun`) into the interval
 used for the effect proof. The call itself allocates the next number of
@@ -331,7 +337,7 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     {under : Strand P} {fr : Frame P} {fn : String} {i : Nat} {f : Fn T K} {b : BodyView T}
     (entryFrame : RunningFrame R.code R.env (ms (j + 1)) s under fr)
     (act : fr.act = (g.origin, ((ms j).counts g.origin).acts)) (node : AtNode prog r fr.point fn i f b) :
-    CallTurns (calling R.run (ms j) s st g callers store resume args writes callee body pos) prog r ms p j e := by
+    CallTurns (calling R.run (ms j) s st g callers store resume args writes callee body pos) prog r ms p j (j + 1) e := by
   let A : ActId := (g.origin, ((ms j).counts g.origin).acts)
   obtain ⟨y, h, ready, is⟩ := begun.running
   have starts : BeginsAt R.code R.env (ms j) s st g (ms (j + 1)) A := by
@@ -362,11 +368,11 @@ theorem CallTurns.of_begun {s : StrandId} {st : Strand P} {g : Frame P} {callers
     exact ⟨refers, outside plain⟩
 
 /-- The places the callee's `writes` entries lead to where it first runs. -/
-def CallTurns.Covered (_ : CallTurns w prog r ms p j e) (d : Place) : Prop :=
-  StandsUnderRow R.code R.env prog r (ms (j + 1)) w.call.act d
+def CallTurns.Covered (_ : CallTurns w prog r ms p j a₀ e) (d : Place) : Prop :=
+  StandsUnderRow R.code R.env prog r (ms a₀) w.call.act d
 
 /-- A step inside the call keeps its strand above the caller's depth. -/
-theorem CallTurns.more (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j < i) (lt : i < e) :
+theorem CallTurns.more (F : CallTurns w prog r ms p j a₀ e) {i : Nat} (gt : j < i) (lt : i < e) :
     R.run.PassesAbove w.call.strand w.call.depth (ms i) (ms (i + 1)) ∧ R.run.Reached (ms i) ∧
     R.run.Reached (ms (i + 1)) ∧ (ms (i + 1)).ended = none := by
   have ip : i + 1 < p := Nat.lt_of_le_of_lt lt F.last
@@ -382,7 +388,7 @@ theorem CallTurns.more (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j < i) 
 
 /-- The activation now at the original depth descends from the first.
 Any result delivery owed by the first is still owed by this activation. -/
-theorem CallTurns.progress (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) :
+theorem CallTurns.progress (F : CallTurns w prog r ms p j a₀ e) (i : Nat) (gt : j < i) :
     i ≤ e → (∃ k le, (w.atNumber k le).At (ms i) ∧
       BegunFrom R.code R.env ms p w.call.act (w.atNumber k le).call.act ∧
       ∀ t n, t < p → Leaves R.code R.env ms t n w.call.act →
@@ -412,7 +418,7 @@ theorem CallTurns.progress (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j <
 
 /-- Between turns the original roots stay protected, even if the
 entry bindings of a replaced activation are dropped. -/
-theorem CallTurns.spares (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) (lt : i < e) :
+theorem CallTurns.spares (F : CallTurns w prog r ms p j a₀ e) (i : Nat) (gt : j < i) (lt : i < e) :
     ∃ k le, ∀ ev ∈ stepEvents (ms i) (ms (i + 1)), (w.atNumber k le).Spares ev := by
   obtain ⟨k, le, at_, _⟩ := (F.progress i gt (Nat.le_of_lt lt)).1
   obtain ⟨_, here, next, live⟩ := F.more gt lt
@@ -425,7 +431,7 @@ theorem CallTurns.spares (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i
 /-- **A write of the call's strand at a root of before the call** lies under an
 entry of the callee's row, up to the callee's last row and through its own
 accesses. -/
-theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (gt : j < t) (le : t ≤ e) {x : ActId}
+theorem CallTurns.write_covered (F : CallTurns w prog r ms p j a₀ e) {t n : Nat} (gt : j < t) (le : t ≤ e) {x : ActId}
     {a : Access} (made : MadeAt ms t n w.call.strand x a) (writes : a.writes = true) (old : w.Old a.place.root)
     (moves : ∀ k, a.place.root ≠ .constant k) (under : ∃ d, w.chosen d ∧ d.covers a.place = true)
     (before : t = e → ∀ st f store evs ctl, RunningFrame R.code R.env (ms e) w.call.strand st f →
@@ -513,23 +519,24 @@ theorem CallTurns.write_covered (F : CallTurns w prog r ms p j e) {t n : Nat} (g
     rw [ExitOthers.strand_id running.2.2.1, ExitOthers.strand_id there] at same
     have many := before rfl st f store evs ctl (same ▸ running) ran
     omega
-  · obtain rfl : e₀ = j + 1 := by
-      have after := first.after
-      rcases Nat.lt_or_ge (j + 1) e₀ with less | ge
+  · obtain rfl : e₀ = a₀ := by
+      rcases Nat.lt_trichotomy a₀ e₀ with less | eq | more
       · obtain ⟨s₁, st₁, fr₁, running, is⟩ := F.first.runs
-        exact (first.first (j + 1) s₁ st₁ fr₁ (Nat.lt_succ_self j) less running is).elim
-      · omega
+        exact (first.first a₀ s₁ st₁ fr₁ F.first.after less running is).elim
+      · exact eq.symm
+      · obtain ⟨s₁, st₁, fr₁, running, is⟩ := first.runs
+        exact (F.first.first e₀ s₁ st₁ fr₁ first.after more running is).elim
     rw [writes] at rest
-    exact F.standing j w.call.act (j + 1) F.first t n _ x a lt made from_ passed writes
+    exact F.standing j w.call.act e₀ F.first t n _ x a lt made from_ passed writes
       ⟨q, s, st, fr, fn, i, f, b, le', rest⟩
 
 /-- The roots of before the call whose places it can change. -/
-def CallTurns.Kept (_ : CallTurns w prog r ms p j e) (q : Root) : Prop :=
+def CallTurns.Kept (_ : CallTurns w prog r ms p j a₀ e) (q : Root) : Prop :=
   w.Old q ∧ (∀ k, q ≠ .constant k) ∧ Standing q (ms (j + 1)).store
 
 /-- Each write of a step within the call at such a root lies under an entry of
 the callee's row. -/
-theorem CallTurns.step_under (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j < i) (lt : i < e) :
+theorem CallTurns.step_under (F : CallTurns w prog r ms p j a₀ e) {i : Nat} (gt : j < i) (lt : i < e) :
     StepUnder F.Kept F.Covered (ms i) (ms (i + 1)) := by
   intro ev he a kind writes old
   have ip : i < p := Nat.lt_trans lt F.last
@@ -589,7 +596,7 @@ theorem CallTurns.step_under (F : CallTurns w prog r ms p j e) {i : Nat} (gt : j
     | terminate => exact live rfl
 
 /-- Every intermediate store, including the one before the last row. -/
-theorem CallTurns.beforeRow (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j < i) (le : i ≤ e) :
+theorem CallTurns.beforeRow (F : CallTurns w prog r ms p j a₀ e) (i : Nat) (gt : j < i) (le : i ≤ e) :
     KeptOutside F.Kept F.Covered (ms (j + 1)).store (ms i).store :=
   outside_kept (Z := F.Kept) (D := F.Covered) (j := j + 1) (F.run.before (Nat.le_of_lt F.last))
     (fun q hq n after upto => (F.progress n after upto).2 q hq.1 hq.2.2)
@@ -597,7 +604,7 @@ theorem CallTurns.beforeRow (F : CallTurns w prog r ms p j e) (i : Nat) (gt : j 
 
 /-- At each old root, the edits through the last row lie under entries of the
 callee's row in the store it began in. -/
-theorem CallTurns.keeps_outside (F : CallTurns w prog r ms p j e)
+theorem CallTurns.keeps_outside (F : CallTurns w prog r ms p j a₀ e)
     {st : Strand P} {f : Frame P} {store : Store} {evs : List RowEvent} {ctl : Control P}
     (running : RunningFrame R.code R.env (ms e) w.call.strand st f)
     (step : stepBy R.code R.env (ms e) w.call.strand = some (ms (e + 1)))

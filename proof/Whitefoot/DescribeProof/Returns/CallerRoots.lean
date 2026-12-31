@@ -199,7 +199,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
     {before a : Store} {args : List (String × Held)} {entry resume : SourcePt} {dests : List Place} {events : List RowEvent}
     (handles : R.run.RowsKeepHandles) (quiet : R.run.HostValuesHoldNoHandle)
     (walks : R.run.ExitsWalkTheirType) (starts : R.run.StartsWalkTheirType)
-    (F : CallTurns w prog r ms p j e) (begun : CallWrites.Begun w (ms (j + 1)) before args)
+    (F : CallTurns w prog r ms p j (j + 1) e) (begun : CallWrites.Begun w (ms (j + 1)) before args)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth (ms (j + 1)) (ms e))
     (run : RunningFrame R.code R.env (ms e) w.call.strand st f)
     (waits : ∃ y rest, st.frames = f :: y :: rest ∧ ∃ g ∈ w.below, y.act = g.act)
@@ -273,7 +273,7 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
       refine FrameStep.Edits.trans (t := (ms (j + 1)).store) (.same .refl (fromEntry was)) ?_
       have steps := StepHeads.reaches_path path.reaches start
       have steps := steps.row start finish ran w.call.strand
-      rcases alive_or_absent begun path reach run ran steps (z := ⟨.binding b x, []⟩) was
+      rcases alive_or_absent begun.under begun.reached (begun_active begun) path reach run ran steps (z := ⟨.binding b x, []⟩) was
           (ov_covers_refl _) with live | ⟨empty, gone⟩
       · exact edits (.binding b x) ⟨was, ⟨(fun _ eq => by cases eq), fun u y eq => (live u y eq).1⟩⟩
       · exact .same .refl (gone.trans empty.symm)
@@ -284,5 +284,55 @@ theorem caller_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
         (ms e).store [] store evs (.ret rs) ran finish.bound
       have out' : b ∉ store.acts := by rwa [acts']
       exact .same .refl ((root_absent bound out' x).trans (root_absent boundBefore away x).symm)
+
+/-- From the store a transfer's arguments were evaluated in to the end of the
+last row, the edits at the roots older than the activation replaced lie under
+the new activation's row as it selected when it first ran. The replaced
+activation's bindings go away between, and are among no such root. Nothing is
+delivered here, so nothing is vacated. -/
+theorem transfer_roots {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads K]
+    {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P} {p j a₀ e : Nat}
+    {before : Store} {args : List (String × Held)} {ctl : Control P}
+    (F : CallTurns w prog r ms p j a₀ e) (stored : (ms (j + 1)).store = bindArgs before w.call.act args)
+    (path : ReachesAbove R.code R.env w.call.strand w.call.depth (ms (j + 1)) (ms e))
+    (run : RunningFrame R.code R.env (ms e) w.call.strand st f)
+    (step : stepBy R.code R.env (ms e) w.call.strand = some (ms (e + 1)))
+    (ran : R.result (ms e) st f = .ok store evs ctl) :
+    KeptOutside w.Old (fun q => (F.Covered q ∧ ParentsThere (ms (j + 1)).store q) ∧ F.Kept q.root) before store := by
+  have jp : j + 1 ≤ p := Nat.le_trans F.after (Nat.le_of_lt F.last)
+  have first : R.run.Reached (ms (j + 1)) := F.reached.earlier (Realized.run_at.mpr (F.run.started jp))
+    (Realized.run_passes.mpr (F.run.reaches jp (Nat.le_refl p)))
+  have reach : R.run.Reached (ms e) := F.reached.earlier (Realized.run_at.mpr run.1)
+    (Realized.run_passes.mpr (F.run.reaches (Nat.le_of_lt F.last) (Nat.le_refl p)))
+  have active : w.call.act ∈ (ms (j + 1)).store.acts := by
+    rw [stored, (FrameStep.bindArgs_roots _ _ _).1]
+    exact List.mem_cons_self
+  have edits := (keep_with_parents (F.keeps_outside run step ran)).widen
+    (B := fun q => (F.Covered q ∧ ParentsThere (ms (j + 1)).store q) ∧ F.Kept q.root)
+    fun q covered kept => ⟨q, ⟨covered, kept⟩, ov_covers_refl q⟩
+  intro root old
+  have entry : (ms (j + 1)).store.root? root = before.root? root := by
+    rw [stored]
+    apply bindArgs_other
+    rintro x rfl
+    exact Ongoing.young (w := w) (a := w.call.act) (x := x) (Nat.le_refl _) old
+  refine FrameStep.Edits.trans (t := (ms (j + 1)).store) (.same .refl entry) ?_
+  cases root with
+  | frozen _ | word _ => exact False.elim old
+  | state o =>
+    exact edits (.state o) ⟨old, ⟨(fun _ eq => by cases eq), fun _ _ eq => by cases eq⟩⟩
+  | constant k =>
+    have firstC := (reaches_keeps_constants (Realized.run_at.mp first.2.2.1)).1 k
+    have endC := (reaches_keeps_constants run.1).1 k
+    have rowC := ConstantsKept.execRow_consts st.reach (Code.rowAt R.code f.point f.act) ran k
+    exact .same .refl (rowC.trans (endC.trans firstC.symm))
+  | binding b x =>
+    have start := first.2.2.1.inv
+    have finish := FrameStep.inv_reaches run.1 (FrameStep.inv_start R.code)
+    have steps := (StepHeads.reaches_path path.reaches start).row start finish ran w.call.strand
+    rcases alive_or_absent F.initial first active path reach run ran steps (z := ⟨.binding b x, []⟩) old
+        (ov_covers_refl _) with live | ⟨empty, gone⟩
+    · exact edits (.binding b x) ⟨old, ⟨(fun _ eq => by cases eq), fun u y eq => (live u y eq).1⟩⟩
+    · exact .same .refl (gone.trans empty.symm)
 
 end Kernel.DescribeProof.Returns

@@ -41,6 +41,34 @@ theorem DoesNotWait.unopened {c : C} {env : Env} {A : ActId} (calm : DoesNotWait
   rw [opens _ _ _ _ a hf hb hi (List.contains_iff_mem.mpr ha)] at no
   cases no
 
+/-- At a turn at which the callee runs over the frames that wait for it, an
+open statement below it excludes waiting by the callee. -/
+theorem unopened_at {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Frame P} {a k : Nat} {u : StrandId}
+    {y : Strand P} {h : Frame P} {rest : List (Frame P)}
+    (M : RowPremises prog R.code r R.env ms p) (agree : RunsAgree vm R.nodeOf.node r R.val)
+    (waiting : WaitsDeclared R.prog prog vm) (opens : OpensOnlyWhereWaiting prog r)
+    (starts : BeginsAt R.code R.env (ms j) s st g (ms (j + 1)) w.call.act) (lt : j < p) (ap : a ≤ p)
+    (reached : R.run.Reached (ms a)) (active : R.run.Running (ms a) u y h) (is : h.act = w.call.act)
+    (stack : y.frames = h :: rest) (below : ∀ x ∈ w.below, x ∈ rest)
+    (point : R.nodeOf h.point = some (w.call.fn, k)) (le : e ≤ p) :
+    ∀ o, w.Old (.state o) → ¬ OpenedUnder R.code R.env r ms p w.call.act e o := by
+  intro o old
+  obtain ⟨_, x, hx, opened⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, StateHeld.Opened R.run x := old
+  obtain ⟨waits, formed, declared⟩ := waiting
+  have shut : WaitingAbove.Above R.run waits h.point rest :=
+    WaitingAbove.at_top (WaitingAbove.waitingTracking formed _) reached active stack
+  have first := (M.laid.began M.paths.selfTail (M.run.before ap) (Realized.run_running.mp active)
+    (agree.1 _ _ _ point)).1
+  rw [is] at first
+  refine DoesNotWait.unopened ?_ M opens le o
+  intro t fn f bound began found
+  obtain rfl := Began.same M.run starts lt began bound first ap
+  cases waitsF : f.boundary.waits with
+  | false => rfl
+  | true =>
+    have closed := shut _ _ point ((declared _ _ found).trans waitsF) x (below x hx)
+    exact (StateHeld.closed_opened closed opened).elim
+
 /-- At the first turn after a call, an open statement below the callee
 excludes waiting by the callee. This suffices throughout the call, including
 the stores before individual accesses within a row. -/
@@ -51,9 +79,6 @@ theorem unopened_of_begun {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Fra
     (starts : BeginsAt R.code R.env (ms j) s st g (ms (j + 1)) w.call.act) (lt : j < p)
     (begun : CallWrites.Begun w (ms (j + 1)) store args) (le : e ≤ p) :
     ∀ o, w.Old (.state o) → ¬ OpenedUnder R.code R.env r ms p w.call.act e o := by
-  intro o old
-  obtain ⟨_, x, hx, opened⟩ : o ∈ w.held ∧ ∃ x ∈ w.below, StateHeld.Opened R.run x := old
-  obtain ⟨waits, formed, declared⟩ := waiting
   obtain ⟨y, h, ready, is⟩ := begun.running
   obtain ⟨rest, stack⟩ := ready.2.2.2.2.2
   obtain ⟨above, fr, shape, act, ⟨k, point⟩, _⟩ := begun.under.parts ready.2.2.1
@@ -64,18 +89,6 @@ theorem unopened_of_begun {vm : ViewMap} {s : StrandId} {st : Strand P} {g : Fra
   subst fr
   have active : R.run.Running (ms (j + 1)) w.call.strand y h :=
     ⟨⟨ready.1, rfl, Realized.run_calm⟩, ready.2⟩
-  have shut : WaitingAbove.Above R.run waits h.point rest :=
-    WaitingAbove.at_top (WaitingAbove.waitingTracking formed _) begun.reached active stack
-  have first := (M.laid.began M.paths.selfTail (M.run.before (show j + 1 ≤ p from lt)) (Realized.run_running.mp active)
-    (agree.1 _ _ _ point)).1
-  rw [is] at first
-  refine DoesNotWait.unopened ?_ M opens le o
-  intro t fn f bound began found
-  obtain rfl := Began.same M.run starts lt began bound first lt
-  cases waitsF : f.boundary.waits with
-  | false => rfl
-  | true =>
-    have closed := shut _ _ point ((declared _ _ found).trans waitsF) x (below x hx)
-    exact (StateHeld.closed_opened closed opened).elim
+  exact unopened_at M agree waiting opens starts lt lt begun.reached active is stack below point le
 
 end Kernel.CallProof

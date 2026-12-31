@@ -1226,6 +1226,7 @@ public import Whitefoot.CallProof.Walks
 public import Whitefoot.CallProof.Removals
 public import Whitefoot.CallProof.KeptPaths
 public import Whitefoot.CallProof.CallWritten
+public import Whitefoot.CallProof.TransferWritten
 public import Whitefoot.CallProof.OutsideKept
 public import Whitefoot.CallProof.Standing
 public import Whitefoot.CallProof.Answers
