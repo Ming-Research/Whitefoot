@@ -728,7 +728,7 @@ theorem DescribeProof.entriesAndReturns_of_passed (ways : WaysKept) (references 
     (passed : RowsPassArguments) (entered : SuppliedEntriesMeet)
     (suppliedReads : SuppliedReturnsReadThere) (closed : ClosedStatesHold)
     (writes : CallWritesApart) (frames : FramesAgree) (reach : ParametersReachStorage)
-    (led : CallPlacesLed) (transfer : Returns.SuppliedTableTransfer) (supplied : Returns.SuppliedCallsKept)
+    (led : CallPlacesLed) (named : Returns.ArgumentPlacesNamed)
     (resolve : Returns.WrittenPartsResolve) (lengths : Returns.LengthsFollowed)
     (store : ReturnsKeepStore)
     (guarantees : ReturnsGiveGuarantees) (windows : CallsHoldWindows) (back : CallsWriteBack)
@@ -737,7 +737,7 @@ theorem DescribeProof.entriesAndReturns_of_passed (ways : WaysKept) (references 
     (alike : ReferentsLedAlike) (keys : EveryDescribed KeepsRootKeys) (written : EveryDescribed WritesTake)
     (expressions : ExpressionsTakeActs) (started : StartedCallsPrecede) : EntriesAndReturns :=
   entriesAndReturns ways references passed entryArgumentsApart entered suppliedReads closed entriesDescribed writes frames
-    reach led transfer supplied resolve lengths store guarantees windows back rowCalls hosts hostBack targets alike keys written
+    reach led named resolve lengths store guarantees windows back rowCalls hosts hostBack targets alike keys written
     expressions started
 
 end Kernel

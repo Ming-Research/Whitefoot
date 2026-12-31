@@ -7,6 +7,11 @@ lib/std/net/module.wfm Whitefoot/ReadProgram/StandardInterfaces
 lib/std/process/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramCalls
 lib/std/text/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFiles
 lib/std/time/module.wfm Whitefoot/ReadProgram/StandardInterfaces ProgramFiles ProgramHosts
+proof/Fixtures/JoinPaths/chosen.wf JoinPaths
+proof/Fixtures/JoinPaths/equal.wf JoinPaths
+proof/Fixtures/JoinPaths/exits.wf JoinPaths
+proof/Fixtures/JoinPaths/nested.wf JoinPaths
+proof/Fixtures/JoinPaths/truth.wf JoinPaths
 proof/Fixtures/RunLengths/06-passed-A.wf StateJudgmentsTesting
 proof/Fixtures/RunLengths/06-past-len-R.wf StateJudgmentsTesting
 proof/Fixtures/RunLengths/06-up-to-len-A.wf StateJudgmentsTesting
@@ -35,3 +40,4 @@ tests/conformance/cases/share2-pos-entries-length-reference-across-loop-rounds-o
 tests/conformance/cases/state3-pos-a-parameter-reference-read-before-it-is-rebound.wf ProgramCalls
 tests/programs/bound_context_block_end.wf ProgramCalls
 tests/programs/heap_run.wf HeaderFactsTesting PartialWrites
+tests/programs/payload_subruns.wf SubRunsTesting
