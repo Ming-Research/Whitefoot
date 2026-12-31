@@ -8,7 +8,8 @@ public import Whitefoot.DescribeProof.Expressions.MeasureActs
 
 A place that ends in a measure names it by its last step, and its acts read the place of
 the steps before it. `measure_selects` says that the setting has that measure as the row
-reads it, at the type the place's own steps lead to from its root or its reference.
+reads it, at the type the place's own steps lead to from its root or its reference;
+`pages_selects` says it of a page count, whose place is the one before the page selector.
 `length_typed` says that the reading types the borrow of a run whose length is read, one
 taken of another run included. `selected_run_typed` says the same of a run a selector names.
 -/
@@ -60,41 +61,43 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
   {K : Walking (R.setting src) Q f.readAct E} {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos}
   {written : Tree → Tree}
 
-/-- The setting has the measure the row reads at the type the base's steps lead to. -/
-theorem measure_selects (given : OperandPremises env start received m prior s f K fn rd q written) {ps : List Tree}
-    {b : Tree} {how : MeasureRead} {t : Tok}
-    (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (b, how))
-    (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn)
-    (last : (Tree.node "place" ps).tokens.getLast? = some t) {name : String} {act : Act (R.setting src)} {at_ : PlaceAt}
+/-- What the setting says of the last steps of a typed place, each a name, it says at the type
+the steps before them lead to. -/
+theorem base_selects (given : OperandPremises env start received m prior s f K fn rd q written) {b : Tree}
+    {more : List Tree} (some_ : more ≠ []) (named : ∀ s ∈ more, ∃ o g, s.kids = [.leaf o, .leaf g])
+    (mem : (q, written (placeExpr (.node "place" (b.kids ++ more)))) ∈ typedExprs fn) {name label : String}
+    {act : Act (R.setting src)} {at_ : PlaceAt}
     {later : List (Act (R.setting src))} {st : State (R.setting src)} {c : ArrivalAt (R.setting src)}
     {out : SValuation → Prop} (cut : FoundCut R src m prior s f fn rd q written b at_ (act :: later) st c out)
-    (measuring : at_.measuring name t.text = some act) {ty : (R.setting src).Ty} (type : at_.TypeAt st ty) :
-    MeasureSelects (R.setting src) ty t.text how := by
+    (measuring : at_.measuring name label = some act) {ty : (R.setting src).Ty} (type : at_.TypeAt st ty)
+    {C : (R.setting src).Ty → Prop} (ends : ∀ ty, StepsSelect (R.params src) (R.source src) (R.setting src) ty more → C ty) :
+    C ty := by
   obtain ⟨_, _, prem⟩ := given.premises
   obtain ⟨tree, top, listed⟩ := given.reads
   have hf : fn ∈ (R.source src).fns := List.mem_of_find?_eq_some given.fn_
-  obtain ⟨e, o, g, split_, kids, reads⟩ := measured_parts measure
-  have split_ : ps = b.kids ++ [e] := split_
-  subst split_
-  have same : g = t := Option.some.inj ((last_token kids).symm.trans last)
-  subst same
-  have typedPlace : (q, written (placeExpr (.node b.prod (b.kids ++ [e])))) ∈ typedExprs fn := by
+  have typedPlace : (q, written (placeExpr (.node b.prod (b.kids ++ more)))) ∈ typedExprs fn := by
     rw [cut.is]
     exact mem
-  have self_ : [e].map written = [e] := by
+  have self_ : more.map written = more := by
     obtain ⟨mv, _, is, _⟩ := reading_scope prem.reads hf listed
-    have own : mv.written e = e := written_words fun k mem => by
+    have own : ∀ s ∈ more, mv.written s = id s := fun s inside => written_words fun k mem => by
+      obtain ⟨o, g, kids⟩ := named s inside
       rw [kids] at mem
       simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
       rcases mem with rfl | rfl <;> exact ⟨_, rfl⟩
-    rw [is, List.map_cons, List.map_nil, own]
-  have plain : ([e].take 1).any isReferentStep = false := by
-    have no : isReferentStep e = false := by
-      unfold isReferentStep
-      rw [kids]
-    show (isReferentStep e || false) = false
-    rw [no]
-    rfl
+    rw [is]
+    exact (List.map_congr_left own).trans (List.map_id _)
+  have plain : (more.take 1).any isReferentStep = false := by
+    cases more with
+    | nil => rfl
+    | cons e rest =>
+      obtain ⟨o, g, kids⟩ := named e List.mem_cons_self
+      have no : isReferentStep e = false := by
+        unfold isReferentStep
+        rw [kids]
+      show (isReferentStep e || false) = false
+      rw [no]
+      rfl
   obtain ⟨name', fuel, acts, st0, b0, held, found, edge, placed, taken, is⟩ := cut.acts
   have edge1 := onEdge_after edge taken
   rw [← is] at edge1
@@ -121,7 +124,7 @@ theorem measure_selects (given : OperandPremises env start received m prior s f 
         found through root at_ver typed
       cases is_ plain
       rw [self_] at selects
-      exact selects.measure as_ type kids reads
+      exact selects.ends some_ ends as_ type
     | some ref =>
       cases fuel with
       | zero =>
@@ -142,20 +145,20 @@ theorem measure_selects (given : OperandPremises env start received m prior s f 
         obtain ⟨on, is_, selects⟩ := selects base start_
         cases is_ (fun no => by cases no)
         rw [ite_eq_left rfl, self_] at selects
-        exact selects.measure held_ type kids reads
+        exact selects.ends some_ ends held_ type
       · rw [root] at none_
         cases none_
   | none =>
     obtain ⟨ref, rty, through, refers, leads⟩ := type.2 root
     rw [pathTy_canonical] at leads
     obtain ⟨refTy, selects⟩ : ∃ refTy, RefSelects (R.params src) (R.source src) (R.setting src) st ref
-        (reachedSteps (b.kids.drop 1)) [e] at_.path refTy := by
+        (reachedSteps (b.kids.drop 1)) more at_.path refTy := by
       have selects := edge.ref_selects prem.accepts prem.reads prem.laws given.fn_ listed (.inl typedPlace) cut.walked.2 found through
       rw [self_, ← is] at selects
       exact selects
     rw [selects.type, Option.bind_some] at refers
     rcases selects.one with one | run
-    · exact (one rty refers).measure as_ leads kids reads
+    · exact (one rty refers).ends some_ ends as_ leads
     · -- The measure of an element of a run: a run has no measure read by a path of its own.
       obtain ⟨_, ts, ty', node, some_, each⟩ := run
       simp only [PlaceAt.measuring, root, through, Option.map_some, Option.some.injEq] at measuring
@@ -179,7 +182,45 @@ theorem measure_selects (given : OperandPremises env start received m prior s f 
           obtain ⟨_, rest, steps, _⟩ := steps_indexed as_
           have next := selects.element rty el i tail refers element path
           rw [steps] at next as_
-          exact StepsSelectedOn.measure next as_.2 leads kids reads
+          exact StepsSelectedOn.ends some_ ends next as_.2 leads
+
+/-- The setting has the measure the row reads at the type the base's steps lead to. -/
+theorem measure_selects (given : OperandPremises env start received m prior s f K fn rd q written) {ps : List Tree}
+    {b : Tree} {how : MeasureRead} {t : Tok}
+    (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (b, how))
+    (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn)
+    (last : (Tree.node "place" ps).tokens.getLast? = some t) {name : String} {act : Act (R.setting src)} {at_ : PlaceAt}
+    {later : List (Act (R.setting src))} {st : State (R.setting src)} {c : ArrivalAt (R.setting src)}
+    {out : SValuation → Prop} (cut : FoundCut R src m prior s f fn rd q written b at_ (act :: later) st c out)
+    (measuring : at_.measuring name t.text = some act) {ty : (R.setting src).Ty} (type : at_.TypeAt st ty) :
+    MeasureSelects (R.setting src) ty t.text how := by
+  obtain ⟨e, o, g, split_, kids, reads⟩ := measured_parts measure
+  have split_ : ps = b.kids ++ [e] := split_
+  subst split_
+  have same : g = t := Option.some.inj ((last_token kids).symm.trans last)
+  subst same
+  exact base_selects given (List.cons_ne_nil _ _) (fun s inside => by
+    rw [List.mem_singleton.1 inside]
+    exact ⟨_, _, kids⟩) mem cut measuring type fun ty selects => (measure_ends kids reads ty selects).1
+
+/-- The setting has the page count the row reads at the type of the container, which the steps
+before the page selector lead to. -/
+theorem pages_selects (given : OperandPremises env start received m prior s f K fn rd q written) {b sel e : Tree}
+    {o d : Tok} {below : List Nat} {size : Nat} (selKids : sel.kids = [.leaf o, .leaf d]) (dot : o.text = ".")
+    (paging : d.text = "pages") (measure : ∃ o' g, e.kids = [.leaf o', .leaf g] ∧
+      (R.params src).measure (R.source src) e = some (.pages below size))
+    (mem : (q, written (placeExpr (.node "place" (b.kids ++ [sel, e])))) ∈ typedExprs fn)
+    {name label : String} {act : Act (R.setting src)} {at_ : PlaceAt}
+    {later : List (Act (R.setting src))} {st : State (R.setting src)} {c : ArrivalAt (R.setting src)}
+    {out : SValuation → Prop} (cut : FoundCut R src m prior s f fn rd q written b at_ (act :: later) st c out)
+    (measuring : at_.measuring name label = some act) {ty : (R.setting src).Ty} (type : at_.TypeAt st ty) :
+    MeasureSelects (R.setting src) ty MeasureCell.pageCount.name (.pages below size) := by
+  obtain ⟨o', g, kids, reads⟩ := measure
+  exact base_selects given (List.cons_ne_nil _ _) (fun s inside => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at inside
+    rcases inside with rfl | rfl
+    · exact ⟨_, _, selKids⟩
+    · exact ⟨_, _, kids⟩) mem cut measuring type fun ty selects => page_ends selKids dot paging kids reads ty selects
 
 /-- The reading types the borrow of a run whose length a typed place reads. -/
 theorem length_typed (given : OperandPremises env start received m prior s f K fn rd q written) {ps : List Tree}

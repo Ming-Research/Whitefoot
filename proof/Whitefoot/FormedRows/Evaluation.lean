@@ -36,6 +36,13 @@ private theorem count_ends {k : Held → Row P} (hk : ∀ v, RowEnds K Other (k 
   · exact hk _
   · exact .outside _ (by decide +kernel)
 
+private theorem pages_end {size : Nat} {k : Held → Row P} (hk : ∀ v, RowEnds K Other (k v)) (v : Held) :
+    RowEnds K Other (withPageCount size k v) := by
+  unfold withPageCount
+  split
+  · exact hk _
+  · exact .outside _ (by decide +kernel)
+
 private theorem entries_ends {k : Place → List Place → Row P} (hk : ∀ p ks, RowEnds K Other (k p ks)) (v : Held) :
     RowEnds K Other (withEntriesLength k v) := by
   unfold withEntriesLength
@@ -112,6 +119,13 @@ private theorem read_ends (ih : Evaluation K prm src act scope fuel) {p} (h : Pl
       cases m with
       | constant => exact ih.place base (by omega) fun _ => hk _
       | word => exact ih.place base (by omega) fun _ => .read _ _ hk
+      | pages path size =>
+        conv => arg 3; whnf
+        cases paged : pagedOwner? b with
+        | none => exact .outside _ (by decide +kernel)
+        | some owner =>
+          obtain ⟨owned, len⟩ := base.paged paged
+          exact ih.place owned (by omega) fun _ => .read _ _ (pages_end hk)
       | elements =>
         conv => arg 3; whnf
         cases run : runBorrow? b with
@@ -126,7 +140,7 @@ private theorem read_ends (ih : Evaluation K prm src act scope fuel) {p} (h : Pl
             | some d =>
               refine ih.atom (.borrow _ rfl base) ?_ (count_ends hk)
               have shorter := measured_shorter read
-              simp only [borrowAtom, wordLeaf, Tree.tokens, Tree.tokensList, List.append_nil, List.cons_append, List.nil_append, List.length_cons]
+              simp only [Tree.tokens, Tree.tokensList, List.append_nil, List.cons_append, List.nil_append, List.length_cons]
               omega
           | some q =>
             obtain ⟨holder, len⟩ := base.holder held

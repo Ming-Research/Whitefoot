@@ -425,32 +425,60 @@ theorem StepsSelectedOn.tail {s : Tree} {rest on : List Tree} {ty el : σ.Ty} {i
     cases reach
     exact selects
 
-/-- A measure that ends a place is read as the row reads it, at the type the steps before
-it lead to. A place that ends in a page selector has no type by that path. -/
-theorem steps_measure {s : Tree} {o m : Tok} {how : MeasureRead} (kids : s.kids = [.leaf o, .leaf m])
-    (measure : prm.measure src s = some how) : ∀ (steps : List Tree) {path : SPath} {ty t : σ.Ty},
-      StepsSelect prm src σ ty (steps ++ [s]) → DescribeProof.RootTypes.StepsAs steps path →
-        pathTy σ ty path = some t → MeasureSelects σ t m.text how
+/-- A measure that ends a place is read as the row reads it, at the type before it, and is no
+page count. -/
+theorem measure_ends {s : Tree} {o m : Tok} {how : MeasureRead} (kids : s.kids = [.leaf o, .leaf m])
+    (measure : prm.measure src s = some how) (ty : σ.Ty) (selects : StepsSelect prm src σ ty [s]) :
+    MeasureSelects σ ty m.text how ∧ ∀ path size, how ≠ .pages path size := by
+  cases paged : pageStep σ ty s with
+  | true =>
+    rw [StepsSelect, ite_eq_left paged, PagesSelect] at selects
+    exact selects.2.2.elim
+  | false =>
+    rw [stepsSelect_cons paged] at selects
+    have here := selects.1
+    unfold StepSelects at here
+    rw [kids] at here
+    dsimp only at here
+    rw [show (if ([] : List Tree).isEmpty = true then prm.measure src s else none) = prm.measure src s from rfl,
+      measure] at here
+    exact here.2
+
+/-- The page count that ends a place after the page selector is read as the row reads it, at
+the type before the selector. -/
+theorem page_ends {sel s : Tree} {o d o' m : Tok} {below : List Nat} {size : Nat} (selKids : sel.kids = [.leaf o, .leaf d])
+    (dot : o.text = ".") (named : d.text = "pages") (kids : s.kids = [.leaf o', .leaf m])
+    (measure : prm.measure src s = some (.pages below size)) (ty : σ.Ty) (selects : StepsSelect prm src σ ty [sel, s]) :
+    MeasureSelects σ ty MeasureCell.pageCount.name (.pages below size) := by
+  have wild : wildStep sel = some (.field "pages") := by
+    unfold wildStep
+    rw [selKids]
+    show (if (o.text == ".") = true then some (SStep.field d.text) else none) = _
+    rw [dot, named]
+    rfl
+  cases paged : pageStep σ ty sel with
+  | true =>
+    rw [StepsSelect, ite_eq_left paged, PagesSelect, kids] at selects
+    exact (selects.2.2.2.2.2 _ measure).2
+  | false =>
+    rw [stepsSelect_cons paged] at selects
+    obtain ⟨u, _, next⟩ := selects.2.2 (by rw [selKids]; rfl) (List.cons_ne_nil _ _) _ wild
+    exact absurd rfl ((measure_ends kids measure u next).2 below size)
+
+/-- What the setting says of a place's last steps, `more`, at the type they are read at, it says
+at the type the steps before them lead to. A place that ends in a page selector has no type by
+that path. -/
+theorem steps_end {more : List Tree} (some_ : more ≠ []) {C : σ.Ty → Prop}
+    (ends : ∀ ty, StepsSelect prm src σ ty more → C ty) : ∀ (steps : List Tree) {path : SPath} {ty t : σ.Ty},
+      StepsSelect prm src σ ty (steps ++ more) → DescribeProof.RootTypes.StepsAs steps path →
+        pathTy σ ty path = some t → C t
   | [], [], ty, t, selects, _, leads => by
     have same : some ty = some t := leads
     cases same
-    have selects : StepsSelect prm src σ ty [s] := selects
-    cases paged : pageStep σ ty s with
-    | true =>
-      rw [StepsSelect, ite_eq_left paged, PagesSelect] at selects
-      exact selects.2.2.elim
-    | false =>
-      rw [stepsSelect_cons paged] at selects
-      have here := selects.1
-      unfold StepSelects at here
-      rw [kids] at here
-      dsimp only at here
-      rw [show (if ([] : List Tree).isEmpty = true then prm.measure src s else none) = prm.measure src s from rfl,
-        measure] at here
-      exact here.2
+    exact ends ty selects
   | [], _ :: _, _, _, _, as_, _ => as_.elim
   | _ :: _, [], _, _, _, as_, _ => as_.elim
-  | k :: rest, step :: path, ty, t, selects, ⟨as_, more⟩, leads => by
+  | k :: rest, step :: path, ty, t, selects, ⟨as_, others⟩, leads => by
     obtain ⟨step', wild, same⟩ : ∃ step', wildStep k = some step' ∧ pathTy σ ty [step] = pathTy σ ty [step'] := by
       cases step with
       | field f => exact ⟨_, as_.2.2, rfl⟩
@@ -459,7 +487,7 @@ theorem steps_measure {s : Tree} {o m : Tok} {how : MeasureRead} (kids : s.kids 
     rw [pathTy_cons] at leads
     obtain ⟨u, first, leads⟩ := Option.bind_eq_some_iff.1 leads
     rw [same] at first
-    have selects : StepsSelect prm src σ ty (k :: (rest ++ [s])) := selects
+    have selects : StepsSelect prm src σ ty (k :: (rest ++ more)) := selects
     cases paged : pageStep σ ty k with
     | true =>
       exfalso
@@ -479,16 +507,16 @@ theorem steps_measure {s : Tree} {o m : Tok} {how : MeasureRead} (kids : s.kids 
       | index _ => cases paged
     | false =>
       rw [stepsSelect_cons paged] at selects
-      obtain ⟨u', reach, next⟩ := selects.2.2 as_.1 (by simp) _ wild
+      obtain ⟨u', reach, next⟩ := selects.2.2 as_.1 (by simp [some_]) _ wild
       rw [reachTy_of_path first] at reach
       cases reach
-      exact steps_measure kids measure rest next more leads
+      exact steps_end some_ ends rest next others leads
 
-/-- So is one that ends a place whose steps the source may write otherwise. -/
-theorem StepsSelectedOn.measure {s : Tree} {o m : Tok} {how : MeasureRead} {steps : List Tree} {path : SPath}
-    {ty t : σ.Ty} (selects : StepsSelectedOn prm src σ ty steps [s]) (as_ : DescribeProof.RootTypes.StepsAs steps path)
-    (leads : pathTy σ ty path = some t) (kids : s.kids = [.leaf o, .leaf m]) (measure : prm.measure src s = some how) :
-    MeasureSelects σ t m.text how := by
+/-- The same of a place whose steps before the last the source may write otherwise. -/
+theorem StepsSelectedOn.ends {more : List Tree} (some_ : more ≠ []) {C : σ.Ty → Prop}
+    (ends : ∀ ty, StepsSelect prm src σ ty more → C ty) {steps : List Tree} {path : SPath}
+    {ty t : σ.Ty} (selects : StepsSelectedOn prm src σ ty steps more) (as_ : DescribeProof.RootTypes.StepsAs steps path)
+    (leads : pathTy σ ty path = some t) : C t := by
   obtain ⟨g, same, selects⟩ := selects
   have all : ∀ (steps : List Tree) (path : SPath), (∀ s ∈ steps, ∀ step, DescribeProof.RootTypes.StepAs s step →
       DescribeProof.RootTypes.StepAs (g s) step) → DescribeProof.RootTypes.StepsAs steps path →
@@ -502,7 +530,7 @@ theorem StepsSelectedOn.measure {s : Tree} {o m : Tok} {how : MeasureRead} {step
       | nil => exact as_.elim
       | cons step path =>
         exact ⟨same k List.mem_cons_self _ as_.1, ih path (fun x mem => same x (List.mem_cons_of_mem _ mem)) as_.2⟩
-  exact steps_measure kids measure _ selects (all _ _ (fun s mem => (same s mem).2) as_) leads
+  exact steps_end some_ ends _ selects (all _ _ (fun s mem => (same s mem).2) as_) leads
 
 theorem StepsSelected.walk (laws : StateLaws σ) {steps : List Tree} {w : Owned} {ty : σ.Ty} {path : SPath} {q : Path}
     (selects : StepsSelected prm src σ ty steps) (typed : σ.typed w ty = true) (row : RowLeads prm src idx w steps path q)

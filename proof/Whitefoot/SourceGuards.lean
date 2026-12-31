@@ -106,6 +106,13 @@ private theorem reads_count {k : Held → Row P} (hk : ∀ h, OnlyReads (k h)) (
   · exact hk _
   · exact .outside _ (by decide +kernel)
 
+private theorem reads_pages {size : Nat} {k : Held → Row P} (hk : ∀ h, OnlyReads (k h)) (h : Held) :
+    OnlyReads (withPageCount size k h) := by
+  simp only [withPageCount]
+  split
+  · exact hk _
+  · exact .outside _ (by decide +kernel)
+
 private theorem reads_entries {k : Place → List Place → Row P} (hk : ∀ p ks, OnlyReads (k p ks)) (h : Held) :
     OnlyReads (withEntriesLength k h) := by
   simp only [withEntriesLength]
@@ -172,12 +179,17 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
                     ((match referentHolder? b with
                       | some holder => placeKeepsStore n holder
                       | none => true) &&
-                      atomKeepsStore n (borrowAtom b)))
+                      (atomKeepsStore n (borrowAtom b) && placeKeepsStore n ((pagedOwner? b).getD b))))
               | none => true) = true) (hk : ∀ h, OnlyReads (k h)) :
         OnlyReads
           (match measured? prm src p with
           | some (b, .constant m) => withPlace prm src act scope n b fun _ => k (.owned (.int 64 false m))
           | some (b, .word path) => withPlace prm src act scope n b fun q => .read (q.below path).place k
+          | some (b, .pages path size) =>
+            match pagedOwner? b with
+            | some owner =>
+              withPlace prm src act scope n owner fun q => .read (q.below path).place (withPageCount size k)
+            | none => .outside "a page count of a place that selects no pages"
           | some (b, .elements) =>
             match runBorrow? b with
             | some run => withRunOf prm src act scope n run (withCount k)
@@ -202,15 +214,24 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
           | none => true) = true ∧
           (match referentHolder? b with
           | some holder => placeKeepsStore n holder
-          | none => true) = true ∧ atomKeepsStore n (borrowAtom b) = true := by
+          | none => true) = true ∧ atomKeepsStore n (borrowAtom b) = true ∧
+          placeKeepsStore n ((pagedOwner? b).getD b) = true := by
         have kept := ok.2
         obtain ⟨step, last⟩ := ReferentOperand.measured_last found
         rw [last] at kept
         have parts := Bool.and_eq_true_iff.mp kept
-        exact ⟨parts.1, (Bool.and_eq_true_iff.mp parts.2).1, Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp parts.2).2⟩
+        have more := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp parts.2).2
+        exact ⟨parts.1, (Bool.and_eq_true_iff.mp parts.2).1, more.1, Bool.and_eq_true_iff.mp more.2⟩
       cases cell with
       | constant m => exact place b _ base.1 fun _ => hk _
       | word path => exact place b _ base.1 fun q => .read _ k hk
+      | pages path size =>
+        dsimp only
+        cases held : pagedOwner? b with
+        | some owner =>
+          exact place owner _ (by simpa only [held, Option.getD_some] using base.2.2.2.2) fun q =>
+            .read _ _ (reads_pages hk)
+        | none => exact .outside _ (by decide +kernel)
       | elements =>
         dsimp only
         cases run : runBorrow? b with
@@ -223,7 +244,7 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
           | none =>
             dsimp only
             cases descriptorBorrow? (prm.storage src) b with
-            | some _ => exact atom _ _ base.2.2.2 (reads_count hk)
+            | some _ => exact atom _ _ base.2.2.2.1 (reads_count hk)
             | none => exact .outside _ (by decide +kernel)
       | entries =>
         dsimp only
@@ -280,7 +301,7 @@ private theorem reads_operands (prm : RowParams) (src : Source) (act : ActId) (s
           rcases cell : measured? prm src p with _ | ⟨b, how⟩
           · exact whole
           cases how with
-          | constant | elements | word => exact whole
+          | constant | elements | word | pages => exact whole
           | entries =>
             dsimp only
             cases holds : referentHolder? b with

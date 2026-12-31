@@ -93,6 +93,23 @@ theorem PlaceShape.holder {p q} (h : PlaceShape p) (held : referentHolder? p = s
         exact shorter steps
       · cases held
 
+/-- So is the container a page selector is of. -/
+theorem PlaceShape.paged {p q} (h : PlaceShape p) (selects : pagedOwner? p = some q) :
+    PlaceShape q ∧ q.tokens.length ≤ p.tokens.length := by
+  cases h with
+  | base x ss steps =>
+    unfold pagedOwner? at selects
+    rcases List.eq_nil_or_concat ss with rfl | ⟨before, z, rfl⟩
+    · cases selects
+    · rw [List.concat_eq_append] at steps selects ⊢
+      simp only [Tree.kids, Tree.prod, ← List.cons_append, List.getLast?_concat, List.dropLast_concat] at selects
+      split at selects
+      · split at selects
+        · cases selects
+          exact shorter steps
+        · cases selects
+      · cases selects
+
 theorem PlaceShape.measure {prm : RowParams} {src : Source} {p q m} (h : PlaceShape p)
     (read : measured? prm src p = some (q, m)) :
     PlaceShape q ∧ q.tokens.length ≤ p.tokens.length := by

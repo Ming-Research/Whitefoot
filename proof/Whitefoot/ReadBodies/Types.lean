@@ -59,7 +59,8 @@ def held : MT → Option (Ty × BindMode)
 
 /-- How a measure is read: the entries a selection reaches are counted by
 their map, a run's elements are its length, and a constant is the type's. The
-page count is no word of the value, and no row reads it. A name that is a
+page count is no word of the value; the step after the page selector reads it
+(`ReadProgram.placeReads`). A name that is a
 field of the type is no measure here: its place is the field's [MSR-1]. -/
 def measureOf (I : ChapterInput) (t : Ty) (m : String) : Option MeasureRead :=
   if (I.field (.owned t) m).isSome then none

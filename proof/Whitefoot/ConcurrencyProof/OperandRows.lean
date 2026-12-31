@@ -154,6 +154,11 @@ theorem graft_count (k : Held → Row Q) (g : Held → Row Held) (h : Held) :
   unfold withCount
   split <;> rfl
 
+theorem graft_pages (k : Held → Row Q) (size : Nat) (g : Held → Row Held) (h : Held) :
+    graft k (withPageCount size g h) = withPageCount size (fun h => graft k (g h)) h := by
+  unfold withPageCount
+  split <;> rfl
+
 theorem graft_entries (k : Held → Row Q) (g : Place → List Place → Row Held) (h : Held) :
     graft k (withEntriesLength g h) = withEntriesLength (fun p ks => graft k (g p ks)) h := by
   unfold withEntriesLength
@@ -283,7 +288,10 @@ private theorem graft_operands (prm : RowParams) (src : Source) (act : ActId) (s
               · exact place _ _
       · split
         · exact place _ _
-        · exact place _ _
+        · split
+          · refine (place _ _).trans (congrArg _ (funext fun q => ?_))
+            simp only [graft, graft_pages]
+          · rfl
         · split
           · refine (runOf _ _).trans (congrArg _ (funext fun h => ?_))
             exact graft_count k g h

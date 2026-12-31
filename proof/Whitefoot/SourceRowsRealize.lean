@@ -103,6 +103,11 @@ private theorem countEnds {k : Held → Row P} (hk : ∀ h, Fine ctl (k h)) (h :
   simp only [withCount]
   split <;> first | exact hk _ | exact .outside _ (by unfold L6Stuck; decide)
 
+private theorem pagesEnds {size : Nat} {k : Held → Row P} (hk : ∀ h, Fine ctl (k h)) (h : Held) :
+    Fine ctl (withPageCount size k h) := by
+  simp only [withPageCount]
+  split <;> first | exact hk _ | exact .outside _ (by unfold L6Stuck; decide)
+
 private theorem entriesEnds {k : Place → List Place → Row P} (hk : ∀ q ks, Fine ctl (k q ks)) (h : Held) :
     Fine ctl (withEntriesLength k h) := by
   simp only [withEntriesLength]
@@ -193,6 +198,7 @@ private theorem operandEnds (ctl : Control P → Prop) (prm : RowParams) (src : 
           | exact .outside _ (by unfold L6Stuck; decide)
           | exact place _ _ fun q => .read _ _ hk
           | exact place _ _ fun q => .read _ _ (countEnds hk)
+          | exact place _ _ fun q => .read _ _ (pagesEnds hk)
           | exact place _ _ fun q => .read _ _ (entriesEnds fun _ _ => .read _ _ hk)
           | exact place _ _ fun _ => hk _
           | exact runOf _ _ (countEnds hk)

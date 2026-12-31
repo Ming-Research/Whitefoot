@@ -107,6 +107,15 @@ theorem count_along {k l : Held → Row P} (hk : ∀ h, Along f C (k h) (l (h.re
     simp only [withCount, Held.renamed, derefStep, List.length_map]
     exact hk (.owned _)
 
+theorem pages_along (size : Nat) {k l : Held → Row P} (hk : ∀ h, Along f C (k h) (l (h.renamed f))) (h : Held) :
+    Along f C (withPageCount size k h) (withPageCount size l (h.renamed f)) := by
+  have word : selectorWord (h.renamed f) = selectorWord h := by cases h <;> rfl
+  unfold withPageCount
+  rw [word]
+  split
+  · exact hk (.owned _)
+  · exact .outside _
+
 theorem entries_along {k l : Place → List Place → Row P}
     (hk : ∀ q ks, Along f C (k q ks) (l (q.renamed f) (ks.map (Place.renamed f)))) (h : Held) :
     Along f C (withEntriesLength k h) (withEntriesLength l (h.renamed f)) := by
@@ -229,6 +238,7 @@ theorem operands_along (prm : RowParams) (src : Source) (scope : List (String ×
           | exact place _ _ _ fun q => .read q.place fun v _ => hk v
           | exact place _ _ _ fun q => .read (q.below _).place fun v _ => hk v
           | exact place _ _ _ fun q => .read q.place fun v _ => count_along hk v
+          | exact place _ _ _ fun q => .read (q.below _).place fun v _ => pages_along _ hk v
           | exact place _ _ _ fun q => .read q.place fun v _ => entries_along (fun m _ => .read m fun w _ => hk w) v
           | exact place _ _ _ fun _ => hk (.owned _)
           | exact runOf _ _ _ fun v => count_along hk v

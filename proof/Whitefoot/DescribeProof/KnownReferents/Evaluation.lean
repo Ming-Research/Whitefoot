@@ -225,7 +225,7 @@ theorem measure_walks (ih : Evaluations F rd A fuel) (name : String) (p b : Tree
   | _ =>
     unfold measureActs
     refine gives_bind (gives_any _) fun _ _ => ?_
-    refine gives_bind (ih.place _ _ path) fun ⟨_, _⟩ h => ?_
+    refine gives_bind (ih.place _ _ (path.of_measure _)) fun ⟨_, _⟩ h => ?_
     dsimp only
     split
     · exact gives_some (h.1.append (walks_one trivial))

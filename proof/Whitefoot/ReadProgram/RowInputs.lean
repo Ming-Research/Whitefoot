@@ -77,7 +77,8 @@ def stepRead (tc : TypeCells Ty) (bt : BodyTypes Ty) (t : Ty) (s : Tree) : StepR
 
 /-- The steps of a place, each with what it selects, and none where the place
 before it has no type. The step after the page selector takes the cell of the
-paged type; the page count is no word the rows read. -/
+paged type, or names the page count, which the type's page length and the
+container's stored length give [TYPE-12]. -/
 def placeReads (tc : TypeCells Ty) (bt : BodyTypes Ty) (pos : SPos) (p : Tree) : List (Tree × Option StepRead) :=
   let steps := p.kids.drop 1
   let base (n : Nat) : Option Ty := (bt.place pos p n).map (·.1)
@@ -86,7 +87,8 @@ def placeReads (tc : TypeCells Ty) (bt : BodyTypes Ty) (pos : SPos) (p : Tree) :
       (base (n - 1)).filter fun t => (steps[n - 1]?).any (selectsPages tc bt t)
     match after with
     | some t => (s, some (match s.kids with
-        | [.leaf _, .leaf _] => {}
+        | [.leaf _, .leaf x] =>
+          if x.text == "len" then { measure := some (.pages [Layout.len] (tc.pageSize t)) } else {}
         | _ => stepRead tc bt t s))
     | none => (s, (base n).map (stepRead tc bt · s))
 

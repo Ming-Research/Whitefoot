@@ -76,6 +76,22 @@ theorem PathInput.base (h : PathInput F rd A bare p) (eq : p.kids = b.kids ++ [s
     | nil => simp [off] at first
     | cons _ _ => exact first
 
+/-- The container a page selector is of starts as the place does. -/
+theorem PathInput.of_measure {b : Tree} (how : MeasureRead) (h : PathInput F rd A false b) :
+    PathInput F rd A false (how.owner b) := by
+  cases how with
+  | pages path size =>
+    simp only [MeasureRead.owner]
+    cases paged : pagedOwner? b with
+    | none => exact h
+    | some owner =>
+      obtain ⟨rfl, s, o, f, last, kids, _⟩ := paged_shape paged
+      obtain ⟨front, e⟩ := List.getLast?_eq_some_iff.1 last
+      refine h.base (s := s) ?_ (by rw [isReferentStep, kids])
+      show b.kids = b.kids.dropLast ++ [s]
+      rw [e, List.dropLast_concat]
+  | _ => exact h
+
 /-- A selection of entries evaluates two places: that of the map, a part of the
 whole, and that of the key set. -/
 def EntriesInput (F : Fixes) (rd : ActReads σ) (A : Tree → Prop) (m set : Tree) : Prop :=

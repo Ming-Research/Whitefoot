@@ -97,6 +97,11 @@ theorem count (rel : OperandRelation R) (k : Held → Row P) (l : Held → Row P
   simp only [withCount]
   split <;> first | exact hk _ | exact rel.outside _
 
+theorem pages (rel : OperandRelation R) (size : Nat) (k : Held → Row P) (l : Held → Row P')
+    (hk : ∀ h, R (k h) (l h)) (h : Held) : R (withPageCount size k h) (withPageCount size l h) := by
+  simp only [withPageCount]
+  split <;> first | exact hk _ | exact rel.outside _
+
 theorem entriesLength (rel : OperandRelation R) (k : Place → List Place → Row P) (l : Place → List Place → Row P')
     (hk : ∀ q ks, R (k q ks) (l q ks)) (h : Held) : R (withEntriesLength k h) (withEntriesLength l h) := by
   simp only [withEntriesLength]
@@ -180,6 +185,7 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
           | exact rel.outside _
           | exact place _ _ _ fun q => rel.read _ hk
           | exact place _ _ _ fun q => rel.read _ (rel.count _ _ hk)
+          | exact place _ _ _ fun q => rel.read _ (rel.pages _ _ _ hk)
           | exact place _ _ _ fun q => rel.read _ (rel.entriesLength _ _ fun _ _ => rel.read _ hk)
           | exact place _ _ _ fun _ => hk _
           | exact runOf _ _ _ (rel.count _ _ hk)

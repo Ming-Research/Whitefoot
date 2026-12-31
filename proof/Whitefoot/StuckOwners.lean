@@ -138,6 +138,8 @@ def stopTable : List (StopOwner × List ReasonText) :=
      .exact "a length of a place that selects no entries",
      .exact "a length of a value that is no reference to selected entries",
      .exact "a subscript offset that is no u64",
+     .exact "a page count of a length that is no u64",
+     .exact "a page count of a place that selects no pages",
      .exact "a map subscript needs a map and a byte range",
      .exact "a key element must be a byte",
      .exact "a key element must be owned",

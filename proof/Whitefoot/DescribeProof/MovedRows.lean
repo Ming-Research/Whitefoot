@@ -571,6 +571,27 @@ theorem measured_reaches {p b : Tree} {how : MeasureRead} (h : measured? prm src
   obtain ⟨rfl, s, o, t, last, kids⟩ := measured_shape h
   exact reaches.shorter last (fun m => m.no_name kids) _
 
+theorem paged_reaches {b owner : Tree} (h : pagedOwner? b = some owner)
+    (reaches : Reaches prm src names root b) : Reaches prm src names root owner := by
+  obtain ⟨rfl, s, o, t, last, kids, _⟩ := paged_shape h
+  exact reaches.shorter last (fun m => m.no_name kids) _
+
+/-- What moves in the place a measure is of moves in the measure's base. -/
+theorem owner_moves {b : Tree} (how : MeasureRead) (h : PlaceMoves prm src names root (how.owner b)) :
+    PlaceMoves prm src names root b := by
+  cases how with
+  | pages path size =>
+    simp only [MeasureRead.owner] at h
+    cases paged : pagedOwner? b with
+    | none =>
+      rw [paged] at h
+      exact h
+    | some owner =>
+      rw [paged] at h
+      obtain ⟨rfl, _⟩ := paged_shape paged
+      exact PlaceMoves.longer h
+  | _ => exact h
+
 /-- What a borrow of the entries a key set selects is made of. -/
 theorem entries_shape {key : Tree → Option KeyOffset} {p map set : Tree} (h : entriesBorrow? key p = some (map, set)) :
     map = .node p.prod p.kids.dropLast ∧ ∃ last o c, p.kids.getLast? = some last ∧
@@ -731,6 +752,11 @@ theorem atom_moves {a p : Tree} (h : PlaceMoves prm src names root p) (form : (�
         exact place_taken (measured_reaches measure there) act fuel _
       · rename_i b path measure
         exact place_taken (measured_reaches measure there) act fuel _
+      · rename_i b path size measure
+        split
+        · rename_i owner is
+          exact place_taken (paged_reaches is (measured_reaches measure there)) act fuel _
+        · exact .outside _
       · rename_i b measure
         have inner := measured_reaches measure there
         split
@@ -1049,8 +1075,9 @@ theorem walks_moved {rd : ActReads σ} (measure : rd.measure = measured? prm src
         refine gives_bind (ih.place _ _) fun ⟨_, _⟩ h => ?_
         dsimp only
         split
-        · exact gives_some (drop (fun _ h => by cases h) h.2.1)
-        · exact gives_bind (gives_any _) fun _ _ => gives_some (drop (fun _ h => by cases h) h.2.1)
+        · exact gives_some (drop (fun _ h => by cases h) fun m => owner_moves _ (h.2.1 m))
+        · exact gives_bind (gives_any _) fun _ _ => gives_some (drop (fun _ h => by cases h) fun m =>
+            owner_moves _ (h.2.1 m))
     · unfold placeActs
       split
       · rename_i x steps kids

@@ -273,6 +273,13 @@ private theorem ends_count {k : Held → Row P} (hk : ∀ h, RowEnds K RowFine (
   · exact hk _
   · exact .outside _ (by decide +kernel)
 
+private theorem ends_pages {size : Nat} {k : Held → Row P} (hk : ∀ h, RowEnds K RowFine (k h)) (h : Held) :
+    RowEnds K RowFine (withPageCount size k h) := by
+  simp only [withPageCount]
+  split
+  · exact hk _
+  · exact .outside _ (by decide +kernel)
+
 private theorem ends_entries {k : Place → List Place → Row P} (hk : ∀ q ks, RowEnds K RowFine (k q ks)) (h : Held) :
     RowEnds K RowFine (withEntriesLength k h) := by
   simp only [withEntriesLength]
@@ -368,6 +375,7 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
           | exact .outside _ (by decide +kernel)
           | exact place _ _ fun q => .read _ _ hk
           | exact place _ _ fun q => .read _ _ (ends_count hk)
+          | exact place _ _ fun q => .read _ _ (ends_pages hk)
           | exact place _ _ fun q => .read _ _ (ends_entries fun _ _ => .read _ _ hk)
           | exact place _ _ fun _ => hk _
           | exact runOf _ _ (ends_count hk)

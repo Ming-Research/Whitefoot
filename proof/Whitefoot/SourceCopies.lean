@@ -263,6 +263,13 @@ private theorem plain_count (cl : WalkClosed G) {k : Held → Row P} (hk : ∀ h
   · exact hk _ (owned_plain _)
   · exact cl.outside _
 
+private theorem plain_pages (cl : WalkClosed G) {size : Nat} {k : Held → Row P} (hk : ∀ h : Held, h.Plain → G (k h))
+    (h : Held) : G (withPageCount size k h) := by
+  simp only [withPageCount]
+  split
+  · exact hk _ (owned_plain _)
+  · exact cl.outside _
+
 private theorem plain_entries (cl : WalkClosed G) {k : Place → List Place → Row P}
     (hk : ∀ q ks, q.Open → (∀ p ∈ ks, p.Open) → G (k q ks)) {h : Held}
     (hh : h.Plain) : G (withEntriesLength k h) := by
@@ -378,6 +385,8 @@ private theorem closed_operands (cl : WalkClosed G) (prm : RowParams) (src : Sou
           | exact place _ _ fun q hq => cl.read (ref_place hq) hk
           | exact place _ _ fun q hq => cl.read (Place.open_of_root (p := q.place) rfl (ref_place hq)) hk
           | exact place _ _ fun q hq => cl.read (ref_place hq) fun h _ => plain_count cl hk h
+          | exact place _ _ fun q hq => cl.read (Place.open_of_root (p := q.place) rfl (ref_place hq)) fun h _ =>
+              plain_pages cl hk h
           | exact place _ _ fun q hq => cl.read (ref_place hq) fun h hh =>
               plain_entries cl (fun _ _ hm _ => cl.read hm hk) hh
           | exact place _ _ fun _ _ => hk _ (owned_plain _)

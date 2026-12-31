@@ -7,8 +7,8 @@ public import Whitefoot.DescribeProof.Expressions.PlaceReads
 
 What the walk of a measure and its acts are, and what the last of them names:
 
-- `measureActs_stored`, `measureActs_run`, `measureActs_held`: the acts of a constant or a
-  stored measure, of the length of a run the base forms, and of the length of what a binding
+- `measureActs_stored`, `measureActs_run`, `measureActs_held`: the acts of a constant, a
+  stored measure or a page count, of the length of a run the base forms, and of the length of what a binding
   refers to.
 - `withAtom_constant`, `withAtom_word`, `withAtom_count` and the like: the walks of the rows.
 - `measure_names`: a measure of the value at the place found names what the store has.
@@ -365,35 +365,37 @@ theorem atomActs_measured {ps : List Tree} {b : Tree} {how : MeasureRead} {fuel 
   cases is
   exact ⟨rfl, made⟩
 
-/-- A constant's or a stored measure's acts: the base's, then one that reads the measure. -/
+/-- The acts of a constant, a stored measure or a page count: those of the place the measure
+is of, then one that reads the measure. -/
 theorem measureActs_stored {p b : Tree} {how : MeasureRead}
-    (stored : (∃ z, how = .constant z) ∨ ∃ path, how = .word path) {fuel : Nat} {acts : List (Act σ)}
+    (stored : how ≠ .elements ∧ how ≠ .entries) {fuel : Nat} {acts : List (Act σ)}
     (gives : measureActs rd name fuel p b how = some acts) :
-    ∃ fl t as at_ act, p.tokens.getLast? = some t ∧ placeActs rd name fl b = some (as, at_) ∧
-      at_.measuring name t.text = some act ∧ acts = as ++ [act] := by
+    ∃ fl t as at_ act, p.tokens.getLast? = some t ∧ placeActs rd name fl (how.owner b) = some (as, at_) ∧
+      at_.measuring name (how.name t.text) = some act ∧ acts = as ++ [act] := by
   cases fuel with
   | zero =>
     unfold measureActs at gives
     cases gives
   | succ fuel =>
     have form : measureActs rd name (fuel + 1) p b how = p.tokens.getLast?.bind fun t =>
-        (placeActs rd name fuel b).bind fun x => (x.2.measuring name t.text).map fun act => x.1 ++ [act] := by
-      rcases stored with ⟨z, rfl⟩ | ⟨path, rfl⟩
-      all_goals
+        (placeActs rd name fuel (how.owner b)).bind fun x =>
+          (x.2.measuring name (how.name t.text)).map fun act => x.1 ++ [act] := by
+      cases how with
+      | elements => exact absurd rfl stored.1
+      | entries => exact absurd rfl stored.2
+      | _ =>
         unfold measureActs
         cases p.tokens.getLast? with
         | none => rfl
         | some t =>
-          cases placeActs rd name fuel b with
-          | none => rfl
-          | some x =>
-            obtain ⟨as, root, path, through, referent⟩ := x
-            cases root with
-            | some r => rfl
-            | none =>
-              cases through with
-              | none => rfl
-              | some ref => rfl
+          refine congrArg (Option.bind _) (funext fun x => ?_)
+          obtain ⟨as, root, path, through, referent⟩ := x
+          cases root with
+          | some r => rfl
+          | none =>
+            cases through with
+            | none => rfl
+            | some ref => rfl
     rw [form] at gives
     obtain ⟨t, last, gives⟩ := Option.bind_eq_some_iff.1 gives
     obtain ⟨⟨as, at_⟩, found, gives⟩ := Option.bind_eq_some_iff.1 gives
@@ -553,6 +555,24 @@ theorem withAtom_word {path : Path} (measure : measured? prm source (.node "plac
     simp only [List.cons.injEq, and_true] at same
     subst same
     rw [measure]
+  · grind
+
+theorem withAtom_pages {path : Path} {size : Nat}
+    (measure : measured? prm source (.node "place" ps) = some (b, .pages path size)) (k : Held → Row Q) :
+    withAtom prm source act names (fuel + 1) (.node "atom" [.node "place" ps]) k =
+      match pagedOwner? b with
+      | some owner => withPlace prm source act names fuel owner fun q => .read (q.below path).place (withPageCount size k)
+      | none => .outside "a page count of a place that selects no pages" := by
+  have kids : (Tree.node "atom" [.node "place" ps]).kids = [.node "place" ps] := rfl
+  rw [withAtom, kids]
+  split
+  · grind
+  · grind
+  · grind
+  · rename_i p same
+    simp only [List.cons.injEq, and_true] at same
+    subst same
+    rw [measure] <;> rfl
   · grind
 
 /-- A length's walk: of the run its base forms, of what its base's binding holds, or of the

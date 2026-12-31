@@ -454,7 +454,7 @@ def runActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Run
 /-- The acts that read the measure a place `p` ends in, named `name`, its base
 being `b`: the length of a run or of selected entries, of the reference to it, which a range step or a
 segment or page selector forms first [REF-4]; a constant or a stored measure, of the place [OP-15], or of
-what the reference value it is reached through gives. -/
+what the reference value it is reached through gives; a page count, of the container before the selector. -/
 def measureActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat → Tree → Tree → MeasureRead → Option (List (Act σ))
   | 0, _, _, _ => none
   | fuel + 1, _, b, .elements | fuel + 1, _, b, .entries =>
@@ -467,12 +467,12 @@ def measureActs {σ : StateSetting} (rd : ActReads σ) (name : String) : Nat →
         let (as, q) ← placeActs rd name fuel b
         guard q.path.isEmpty
         return as ++ [.lengthOf name (← q.through)]
-  | fuel + 1, p, b, _ => do
+  | fuel + 1, p, b, how => do
     let m ← p.tokens.getLast?
-    let (as, q) ← placeActs rd name fuel b
+    let (as, q) ← placeActs rd name fuel (how.owner b)
     match q.root with
-    | some root => return as ++ [.measureAt name root q.path m.text]
-    | none => return as ++ [.measureThrough name (← q.through) q.path m.text]
+    | some root => return as ++ [.measureAt name root q.path (how.name m.text)]
+    | none => return as ++ [.measureThrough name (← q.through) q.path (how.name m.text)]
 
 /-- The acts that evaluate a place's steps, with the place they reach: its
 base binding's root, or the read of the reference binding and its root

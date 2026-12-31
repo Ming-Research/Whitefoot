@@ -476,7 +476,7 @@ variable (c) in
 /-- The read of the measure, of the base `b`, takes `c.place`. -/
 def Measure (b : Tree) (how : MeasureRead) : Prop :=
   (∃ run, runBorrow? b = some run ∧ c.Run run ∧ (how = .elements ∨ how = .entries)) ∨
-    (c.Way b ∧ (how = .elements ∨ how = .entries → runBorrow? b = none ∧
+    (c.Way (how.owner b) ∧ (how = .elements ∨ how = .entries → runBorrow? b = none ∧
       ∀ d, descriptorBorrow? (c.prm.storage c.src) b = some d → entriesBorrow? (c.prm.key c.src) b = none)) ∨
     c.Atom (borrowAtom b) ∧ runBorrow? b = none ∧ referentHolder? b = none ∧ (how = .elements ∨ how = .entries)
 
@@ -705,12 +705,19 @@ theorem bare (kids : n.kids = [t]) (leaf : ∀ x, t ≠ .leaf x) (borrow : ∀ w
       simp only [List.cons.injEq, and_true] at same
       subst same
       have way : ∀ {b how}, measured? c.prm c.src t = some (b, how) → ¬ (how = .elements ∨ how = .entries) →
-          c.Way b := fun found other =>
+          c.Way (how.owner b) := fun found other =>
         (measure _ _ found).elim (fun ⟨_, _, _, is⟩ => absurd is other) fun h =>
           h.elim (fun h => h.1) fun ⟨_, _, _, is⟩ => absurd is other
       split
       · next b x found => exact (way found (by simp)).takes _ _
       · next b x found => exact (way found (by simp)).takes _ _
+      · next b x size found =>
+        have h := way found (by simp)
+        split
+        · next owner held =>
+          simp only [MeasureRead.owner, held, Option.getD_some] at h
+          exact h.takes _ _
+        · exact .outside _
       · next b found =>
         have h := measure _ _ found
         split

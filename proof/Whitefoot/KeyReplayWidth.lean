@@ -115,6 +115,16 @@ theorem count {k l} (h : Both k l) : Both (withCount k) (withCount l) := by
   | range e => simp only [withCount,derefStep,e]; exact h _ _ .owned
   | _ => exact .stop
 
+theorem pages (size : Nat) {k l} (h : Both k l) : Both (withPageCount size k) (withPageCount size l) := by
+  intro v w f
+  cases f with
+  | owned =>
+    simp only [withPageCount]
+    split
+    · exact h _ _ .owned
+    · exact .stop
+  | _ => exact .stop
+
 theorem descriptor (d : DescriptorBorrow) (p q : KeyedPlace) {k l} (h : Both k l) :
     Both (fun v => withDescriptor d p v k) (fun w => withDescriptor d q w l) := by
   intro v w like
@@ -159,6 +169,7 @@ theorem pair (prm : RowParams) (src : Source) (a b : ActId) (sc : List (String �
         | exact h _ _ (Like.range (by simp))
         | exact h _ _ (same _)
         | exact count h _ _ (same _)
+        | exact pages _ h _ _ (same _)
         | (apply place; intro p q)
         | (apply Pair.read; intro; try unfold withEntriesLength)
         | (apply Pair.consume; intro)

@@ -37,11 +37,14 @@ variable {σ : StateSetting}
 /-- The setting agrees with the rows on constants and on words stored at
 nonempty paths below a value. An ordinary range reference carries its
 length, so reading it selects no place. For a selection of `n` map entries,
-the rows read the count at `[Layout.lengths, n]` in the map's read-only table. -/
+the rows read the count at `[Layout.lengths, n]` in the map's read-only table.
+A page count is that of the length stored below the container [TYPE-12]. -/
 def MeasureSelects (σ : StateSetting) (t : σ.Ty) (m : String) : MeasureRead → Prop
   | .constant n => σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true → σ.measure t m w = some (n : Int)
   | .word path => path ≠ [] ∧ σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true →
       ∃ z, w.at? path = some (.int 64 false z) ∧ σ.measure t m w = some z
+  | .pages path size => path ≠ [] ∧ σ.hasMeasure t m = true ∧ ∀ w, σ.typed w t = true →
+      ∃ z : Nat, w.at? path = some (.int 64 false z) ∧ σ.measure t m w = some (pageCount size z : Int)
   | .elements | .entries => True
 
 /-- The setting selects the slot of each offset below the length that a
@@ -69,12 +72,13 @@ def KeySelects (prm : RowParams) (src : Source) (σ : StateSetting) (t : σ.Ty) 
 /-- The setting takes a place's step from a base of the type `t` as the rows
 do. A name is a measure only as a place's last step (`measured?`), and one the
 rows read as a measure is no field of the type [MSR-1], so a place that ends in
-one has no part a write could go to. -/
+one has no part a write could go to. Only a step after the page selector names
+the page count (`PagesSelect`). -/
 def StepSelects (prm : RowParams) (src : Source) (σ : StateSetting) (t : σ.Ty) (last : Bool) (s : Tree) : Prop :=
   match s.kids with
   | [.leaf _, .leaf f] =>
     match (if last then prm.measure src s else none) with
-    | some how => σ.field t f.text = none ∧ MeasureSelects σ t f.text how
+    | some how => σ.field t f.text = none ∧ MeasureSelects σ t f.text how ∧ ∀ path size, how ≠ .pages path size
     | none => ∀ i, prm.step src s = some i → (σ.field t f.text).map (·.1) = some i
   | [.leaf _, .leaf v, .leaf _, .leaf f] =>
     ∀ i, prm.step src s = some i → (σ.payloadField t v.text f.text).map (·.1) = some i

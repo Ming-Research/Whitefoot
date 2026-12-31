@@ -129,6 +129,13 @@ private theorem counting {k : Held → Row P} {l : Held → Row Q} (h : Held) :
   · exact doneAt _
   · apply outside; decide
 
+private theorem paging {size : Nat} {k : Held → Row P} {l : Held → Row Q} (h : Held) :
+    Through R keep k l (withPageCount size k h) (withPageCount size l h) := by
+  simp only [withPageCount]
+  split
+  · exact doneAt _
+  · apply outside; decide
+
 private theorem entriesLength {g : Place → List Place → Row P} {g' : Place → List Place → Row Q}
     {k : α → Row P} {l : α → Row Q} (next : ∀ q ks, Through R keep k l (g q ks) (g' q ks)) (h : Held) :
     Through R keep k l (withEntriesLength g h) (withEntriesLength g' h) := by
@@ -227,12 +234,17 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
                     ((match referentHolder? b with
                       | some holder => placeKeepsStore n holder
                       | none => true) &&
-                      atomKeepsStore n (borrowAtom b)))
+                      (atomKeepsStore n (borrowAtom b) && placeKeepsStore n ((pagedOwner? b).getD b))))
               | none => true) = true) :
         Through R keep k l
           (match measured? prm src p with
           | some (b, .constant m) => withPlace prm src act scope n b fun _ => k (.owned (.int 64 false m))
           | some (b, .word path) => withPlace prm src act scope n b fun q => .read (q.below path).place k
+          | some (b, .pages path size) =>
+            match pagedOwner? b with
+            | some owner =>
+              withPlace prm src act scope n owner fun q => .read (q.below path).place (withPageCount size k)
+            | none => .outside "a page count of a place that selects no pages"
           | some (b, .elements) =>
             match runBorrow? b with
             | some run => withRunOf prm src act scope n run (withCount k)
@@ -252,6 +264,11 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
           (match measured? prm src p with
           | some (b, .constant m) => withPlace prm src act scope n b fun _ => l (.owned (.int 64 false m))
           | some (b, .word path) => withPlace prm src act scope n b fun q => .read (q.below path).place l
+          | some (b, .pages path size) =>
+            match pagedOwner? b with
+            | some owner =>
+              withPlace prm src act scope n owner fun q => .read (q.below path).place (withPageCount size l)
+            | none => .outside "a page count of a place that selects no pages"
           | some (b, .elements) =>
             match runBorrow? b with
             | some run => withRunOf prm src act scope n run (withCount l)
@@ -276,17 +293,26 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
           | none => true) = true ∧
           (match referentHolder? b with
           | some holder => placeKeepsStore n holder
-          | none => true) = true ∧ atomKeepsStore n (borrowAtom b) = true := by
+          | none => true) = true ∧ atomKeepsStore n (borrowAtom b) = true ∧
+          placeKeepsStore n ((pagedOwner? b).getD b) = true := by
         have kept := (ok h).2
         obtain ⟨step, last⟩ := measured_last found
         rw [last] at kept
         have parts := Bool.and_eq_true_iff.mp kept
-        exact ⟨parts.1, (Bool.and_eq_true_iff.mp parts.2).1, Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp parts.2).2⟩
+        have more := Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp parts.2).2
+        exact ⟨parts.1, (Bool.and_eq_true_iff.mp parts.2).1, more.1, Bool.and_eq_true_iff.mp more.2⟩
       cases cell with
       | constant m =>
         exact via (place b (fun _ => k (.owned (.int 64 false m))) (fun _ => l (.owned (.int 64 false m)))
           fun h => (base h).1) fun _ => doneAt _
       | word path => exact via (place b _ _ fun h => (base h).1) fun _ => reading fun v => doneAt v
+      | pages path size =>
+        dsimp only
+        cases held : pagedOwner? b with
+        | some owner =>
+          exact via (place owner _ _ fun h => by simpa only [held, Option.getD_some] using (base h).2.2.2.2)
+            fun _ => reading fun h => paging h
+        | none => apply outside; decide
       | elements =>
         dsimp only
         cases run : runBorrow? b with
@@ -301,7 +327,7 @@ private theorem paths (prm : RowParams) (src : Source) (act : ActId) (scope : Li
           | none =>
             dsimp only
             cases descriptorBorrow? (prm.storage src) b with
-            | some _ => exact via (atom _ _ _ fun h => (base h).2.2.2) fun h => counting h
+            | some _ => exact via (atom _ _ _ fun h => (base h).2.2.2.1) fun h => counting h
             | none => apply outside; decide
       | entries =>
         dsimp only

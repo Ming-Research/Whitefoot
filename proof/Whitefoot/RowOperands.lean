@@ -57,6 +57,31 @@ theorem selected (r : Rules tc R) {A B : Type} {rel : A → B → Prop}
       exact give (m.below [Layout.lengths, es.length]) deps bound ok k cont
   · exact absurd (by decide +kernel) ((outside ..).mp ok).1
 
+/-- The word a page count is taken of. A number of pages is at most that word. -/
+theorem counted (r : Rules tc R) (sound : x.Sound tc prm src) (size : Nat) (p : Place) :
+    Gives R (Admits tc) (do Walk.word tc "a page count of a length that is no u64"; pure (.value tc.word))
+      (fun k => .read p (withPageCount size k)) := by
+  intro s post _ h k cont
+  rw [bind, Walk.word, bind] at h
+  apply read r h
+  intro a t ok v fit
+  split at ok
+  · rename_i eq
+    subst a
+    obtain ⟨z, rfl, inside⟩ := word sound fit
+    simp [inRange] at inside
+    have le : pageCount size z.toNat ≤ z.toNat := by
+      rcases Nat.eq_zero_or_pos size with rfl | some_
+      · simp [pageCount]
+      · exact (pageCount_bounds none size z.toNat some_).2.2
+    have found : selectorWord (.owned (.int 64 false z)) = some z.toNat := by simp [selectorWord, inside]
+    simp only [withPageCount, found]
+    apply cont (.value tc.word) t ok
+    refine And.intro rfl ((sound.word _).mpr ?_)
+    simp [Owned.isInt, inRange]
+    omega
+  · exact absurd (by decide +kernel) ((outside ..).mp ok).1
+
 theorem skip {s : WalkState T} {post : Unit → WalkState T → Prop} (h : Check Walk.skip s post) :
     ∃ a t, s.rest = a :: t ∧ a ≠ some .keyByte ∧ post () (advance s t) := by
   obtain ⟨rest,off,sites⟩ := s
@@ -248,6 +273,10 @@ theorem operands (r : Rules tc R) (sound : x.Sound tc prm src) (law : RowTypeTab
           · exact fun _ _ _ h => (untyped _ _ h).elim
         · rename_i b path _
           exact (place b).bind fun _ q _ => Gives.read r (q.below path).place
+        · split <;> try simp only [*]
+          · rename_i owner _
+            exact (place owner).bind fun _ q _ => counted r sound _ (q.below _).place
+          · exact Gives.stop r _ _
         · split <;> try simp only [*]
           · rename_i b _
             exact (runOf b).bind fun _ _ fit => Gives.count r fit

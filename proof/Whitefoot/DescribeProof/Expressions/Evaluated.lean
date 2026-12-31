@@ -165,6 +165,55 @@ theorem Evaluated.read_there {p : Place} (row : K.Stands (.read p k) acc st a)
   · obtain ⟨out, taken, value⟩ := named x there exists_ valid
     exact .gives evs x y a out walk taken (left _ roots) value alike (K.stands_kept next roots)
 
+/-- The word a page count is taken of. -/
+theorem selectorWord_int {h : Held} {n : Nat} (word : selectorWord h = some n) : h = .owned (.int 64 false n) := by
+  unfold selectorWord at word
+  split at word
+  · split at word
+    · next inside =>
+      rw [← Option.some.inj word, Int.toNat_of_nonneg inside.1]
+    · cases word
+  · cases word
+
+/-- The walk reads a length at a place that exists and goes on with the number of pages that
+hold it, which an act names. -/
+theorem Evaluated.read_pages {p : Place} {size : Nat} (row : K.Stands (.read p (withPageCount size k)) acc st a)
+    (roots : (st.applyAll [one]).roots = st.roots)
+    (named : ∀ n : Nat, a.store.get? (K.where_ p) = some (.owned (.int 64 false n)) →
+      a.store.placeExists (K.where_ p) = true →
+      ∃ out, ActsTaken σ st [one] a a held out ∧ ∀ v, out v → CoversUnder σ (st.applyAll [one]) a v →
+        says (st.applyAll [one]) a v (.owned (.int 64 false (pageCount size n)))) :
+    Evaluated K (fun k => .read p (withPageCount size k)) k [one] says (Alike E) target acc st a held := by
+  rcases K.read row with ⟨why, owner, walk⟩ | ⟨evs, x, y, there, exists_, walk, alike, next, left, _⟩
+  · exact .stops why (K.bind_stops (V := fun x k => withPageCount size k x) walk) fun operation => absurd operation owner
+  · cases word : selectorWord x with
+    | none =>
+      have same : (fun k : Held → Row Q => withPageCount size k x) =
+          fun _ => .outside "a page count of a length that is no u64" := by
+        funext k
+        simp only [withPageCount, word]
+      refine .stops "a page count of a length that is no u64"
+        (K.bind (V := fun x k => withPageCount size k x) (e := .stops _) walk ?_) fun operation =>
+          absurd operation (by decide +kernel)
+      show K.Ends a.store (fun k => withPageCount size k x) _
+      rw [same]
+      exact K.outside _ _
+    | some n =>
+      cases selectorWord_int word
+      have same := alike.leaf rfl
+      subst same
+      have goes : ∀ k : Held → Row Q, withPageCount size k (.owned (.int 64 false n)) =
+          k (.owned (.int 64 false (pageCount size n))) := fun k => by simp only [withPageCount, word]
+      obtain ⟨out, taken, value⟩ := named n there exists_
+      have here : K.Ends a.store (fun k => withPageCount size k (.owned (.int 64 false n)))
+          (.gives a.store [] (.owned (.int 64 false (pageCount size n)))) := by
+        rw [funext goes]
+        exact K.here _ _
+      have both := K.bind (V := fun x k => withPageCount size k x) walk here
+      simp only [WalkEnd.after, List.append_nil] at both
+      rw [goes] at next
+      exact .gives evs _ _ a out both taken (left _ roots) value (Alike.refl _) (K.stands_kept next roots)
+
 theorem Evaluated.read {p : Place} (row : K.Stands (.read p k) acc st a)
     (roots : (st.applyAll [one]).roots = st.roots)
     (named : ∀ x, a.store.get? (K.where_ p) = some x →

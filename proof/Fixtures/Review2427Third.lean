@@ -193,7 +193,7 @@ def advanced := [small "let z = if True() {\n    give 2_u8;\n  } else {\n    giv
 #guard (atomicCases ++ advanced.drop 4).all fun u => check u == ["partial"]
 #guard (sources.take 3).all fun u => clean u && (prefixProbe u).isSome
 #guard ((sources.drop 4).take 2).all fun u => clean u && (prefixProbe u).isSome
-#guard (sources.drop 6).all fun u => check u == ["partial"]
+#guard (sources.drop 6).all fun u => check u == []
 
 -- A bracket after a slice has no cell, which is allowed by the actual
 -- StepSelects requirement, including when the range keeps its base type.
@@ -260,8 +260,7 @@ def runParam := bundle "fn main(a: &Run<u16>) -> result: unit reads(a) {\n  if 4
 #guard [direct,throughRef].all fun p =>
   check p == [] && prefixProbe p == some [false,true,false,true,false,true]
 -- The element before a name is itself a place whose reading is typed.
-#eval [direct,throughRef,sliceField,boxParam].map fun p => (check p, prefixProbe p)
-#eval arrays.map check
+#guard arrays.map check == [[],[],[],["ownership"],[],[]]
 #eval (sources.drop 6).map check
 #guard [sliceField,boxParam].all fun p =>
   check p == [] && prefixProbe p == some [false,true,false,true,false,true,false,true]

@@ -40,6 +40,10 @@ variable {σ : StateSetting}
 def measureOk (σ : StateSetting) (t : σ.Ty) (m : String) (ws : List Owned) : MeasureRead → Bool
   | .constant n => σ.hasMeasure t m && ws.all fun w => !σ.typed w t || σ.measure t m w == some (n : Int)
   | .word path => !path.isEmpty && σ.hasMeasure t m && ws.all fun w => !σ.typed w t || (σ.measure t m w).isSome
+  | .pages path size => !path.isEmpty && σ.hasMeasure t m && ws.all fun w => !σ.typed w t ||
+      match w.at? path with
+      | some (.int 64 false z) => σ.measure t m w == some (pageCount size z.toNat : Int)
+      | _ => false
   | .elements | .entries => true
 
 theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Owned) (h : MeasureSelects σ t m how) :
@@ -60,6 +64,15 @@ theorem measureOk_of {t : σ.Ty} {m : String} {how : MeasureRead} (ws : List Own
     | true =>
       obtain ⟨z, _, hz⟩ := each w ht
       simp [hz]
+  | pages path size =>
+    obtain ⟨below, has, each⟩ := h
+    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨by simpa using below, has⟩,
+      List.all_eq_true.mpr fun w _ => ?_⟩
+    cases ht : σ.typed w t with
+    | false => rfl
+    | true =>
+      obtain ⟨z, stored, counted⟩ := each w ht
+      simp [stored, counted]
 
 /-- `SlotSelects` at the values `ws` and the offset `z`, for a cell that reads
 no word of the value. -/

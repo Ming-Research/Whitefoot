@@ -11,7 +11,7 @@ public import Whitefoot.PointReading
 public import Whitefoot.Interface.Deref
 public import Whitefoot.Float
 public import Whitefoot.StateSetting
-public import Whitefoot.Types
+public import Whitefoot.PropertyTable
 public import Std.Data.HashMap
 
 /-!
@@ -401,13 +401,16 @@ inductive TargetValue where
 /-- How a measure of a place is read [OP-15]: it is a constant of the place's
 type; it is the number of elements of the run the place's last step reaches;
 it is the number of selected entries of a map the place's last step reaches,
-which the map keeps (`Layout.lengths`); or it is the word at a path below the
-place. -/
+which the map keeps (`Layout.lengths`); it is the word at a path below the
+place; or it is the number of pages, of `size` elements each, that the length
+at a path below the container holds, the container being the place before the
+page selector [TYPE-12]. -/
 inductive MeasureRead where
   | constant (n : Nat)
   | elements
   | entries
   | word (path : List Nat)
+  | pages (path : List Nat) (size : Nat)
 
 /-- How a bracket subscript selects of a map [OP-4]: the one entry under a key's
 bytes, or the entries under the keys a `KeySet` place holds. -/
@@ -1539,6 +1542,46 @@ is read, where it names one [MSR-1]. -/
 def measured? (prm : RowParams) (src : Source) (p : Tree) : Option (Tree × MeasureRead) :=
   (namedLast? p).bind fun (b, s) => (prm.measure src s).map (b, ·)
 
+/-- The container a place's last step selects the pages of, where that step is
+the page selector [TYPE-10]. -/
+def pagedOwner? (p : Tree) : Option Tree :=
+  match p.kids.getLast? with
+  | some s =>
+    match s.kids with
+    | [.leaf dot, .leaf f] =>
+      if dot.text == "." && f.text == "pages" then some (.node p.prod p.kids.dropLast) else none
+    | _ => none
+  | none => none
+
+/-- The container a page selector is of. -/
+theorem paged_shape {b owner : Tree} (h : pagedOwner? b = some owner) :
+    owner = .node b.prod b.kids.dropLast ∧ ∃ s o t, b.kids.getLast? = some s ∧ s.kids = [.leaf o, .leaf t] ∧
+      o.text = "." ∧ t.text = "pages" := by
+  unfold pagedOwner? at h
+  split at h
+  · rename_i s last
+    split at h
+    · rename_i o t kids
+      split at h
+      · rename_i named
+        obtain ⟨dot, pages⟩ := Bool.and_eq_true_iff.1 named
+        cases h
+        exact ⟨rfl, s, o, t, last, kids, eq_of_beq dot, eq_of_beq pages⟩
+      · cases h
+    · cases h
+  · cases h
+
+/-- The place a measure's word or type is that of: the measure's base, and for a
+page count the container its pages are of. -/
+def MeasureRead.owner (b : Tree) : MeasureRead → Tree
+  | .pages .. => (pagedOwner? b).getD b
+  | _ => b
+
+/-- The name a type's Measures cell has for a measure whose step names `m`. -/
+def MeasureRead.name (m : String) : MeasureRead → String
+  | .pages .. => MeasureCell.pageCount.name
+  | _ => m
+
 /-- The place that holds the reference a place's last step reads through. -/
 def referentHolder? (p : Tree) : Option Tree :=
   if (p.kids.drop 1).getLast?.any isReferentStep then some (.node p.prod p.kids.dropLast) else none
@@ -1564,6 +1607,13 @@ def withCount {Q : Type} (k : Held → Row Q) (h : Held) : Row Q :=
   match derefStep h .len with
   | some (.inr n) => k (.owned (.int 64 false n))
   | _ => .outside "a length of a value that is no range reference"
+
+/-- Go on from the number of pages of `size` elements that hold as many elements
+as a container's length says [TYPE-12]. -/
+def withPageCount {Q : Type} (size : Nat) (k : Held → Row Q) (h : Held) : Row Q :=
+  match selectorWord h with
+  | some n => k (.owned (.int 64 false (pageCount size n)))
+  | none => .outside "a page count of a length that is no u64"
 
 /-- Go on from the place that holds the number of the map entries a reference
 names, with the key sets that selected them (`Layout.lengths`). -/
@@ -1689,6 +1739,11 @@ def withAtom {Q : Type} (prm : RowParams) (src : Source) (act : ActId) (scope : 
       match measured? prm src p with
       | some (b, .constant n) => withPlace prm src act scope fuel b fun _ => k (.owned (.int 64 false n))
       | some (b, .word path) => withPlace prm src act scope fuel b fun q => .read (q.below path).place k
+      | some (b, .pages path size) =>
+        match pagedOwner? b with
+        | some owner =>
+          withPlace prm src act scope fuel owner fun q => .read (q.below path).place (withPageCount size k)
+        | none => .outside "a page count of a place that selects no pages"
       | some (b, .elements) =>
         match runBorrow? b with
         | some run => withRunOf prm src act scope fuel run (withCount k)

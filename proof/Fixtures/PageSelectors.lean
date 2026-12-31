@@ -576,6 +576,36 @@ theorem length_word : MeasureSelects setting paged "len" (.word [Layout.len]) :=
   rw [ite_eq_left rfl, ite_eq_left (by decide), hn]
   rfl
 
+/-- Rows that take the page count of the length that word stores, at the type's page length,
+read what the setting counts. -/
+theorem count_read {prm : RowParams} (selector : prm.step src pages = none) (step : prm.step src len = none)
+    (count : prm.measure src len = some (.pages [Layout.len] (cells.pageSize paged))) :
+    StepsSelect prm src setting paged [pages, len] := by
+  rw [StepsSelect, ite_eq_left (pages_selects (by decide +kernel))]
+  refine ⟨by decide +kernel, selector, ?_⟩
+  show "len" = "len" ∧ ([] : List Tree) = [] ∧ prm.step src len = none ∧ ∀ how, prm.measure src len = some how →
+    how ≠ .elements ∧ MeasureSelects setting paged MeasureCell.pageCount.name how
+  refine ⟨rfl, rfl, step, fun how e => ?_⟩
+  rw [count] at e
+  cases e
+  refine ⟨by simp, by simp, by decide +kernel, fun w fits => ?_⟩
+  have fits : typed w paged = true := fits
+  unfold typed at fits
+  rw [ite_eq_left rfl, Bool.and_eq_true, Bool.and_eq_true] at fits
+  obtain ⟨n, hn⟩ := Option.isSome_iff_exists.1 fits.1.1
+  refine ⟨n, stored_word hn, ?_⟩
+  show (if paged = paged then
+      if ("pages.len" == "len") = true then (stored w Layout.len).map Int.ofNat
+      else if ("pages.len" == "cap") = true then (stored w Layout.cap).map Int.ofNat
+      else if ("pages.len" == "head") = true then (stored w Layout.head).map Int.ofNat
+      else if ("pages.len" == "pages.len") = true then
+        (stored w Layout.len).map fun n => Int.ofNat (pageCount (cells.pageSize paged) n)
+      else none
+    else none) = some (pageCount (cells.pageSize paged) n : Int)
+  rw [ite_eq_left rfl, ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
+    ite_eq_left (by decide), hn]
+  rfl
+
 /-- Changing only the path to the whole container loses the length word. -/
 theorem length_empty_refused : ¬ MeasureSelects setting paged "len" (.word []) :=
   fun selects => selects.1 rfl

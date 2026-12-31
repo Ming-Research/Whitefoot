@@ -112,6 +112,18 @@ theorem WordLayout.admitted {t : Ty} {m : String} {c : MeasureCell}
     rw [cap]
     exact List.all_eq_true.mp (Bool.and_eq_true_iff.mp fit).2 c mem
 
+/-- What the type reader answers by the type alone is no page count. -/
+theorem measureOf_never {t : Ty} {m : String} {path : List Nat} {size : Nat} :
+    measureOf I t m ≠ some (.pages path size) := by
+  unfold measureOf
+  split
+  · simp
+  split
+  · split <;> simp
+  intro h
+  obtain ⟨c,_,h⟩ := Option.bind_eq_some_iff.mp h
+  cases c <;> simp [MeasureCell.part,Option.map_eq_some_iff] at h
+
 theorem measureAnswer {t : Ty} {m : String} {how : MeasureRead}
     (answer : measureOf I t m = some how)
     (words : ∀ path, how = .word path → WordLayout r t) :
@@ -231,7 +243,8 @@ theorem prefixSelects {g : Given} {program : SourceProgram} (read : readParallel
       cases h : measureOf I t x.text with
       | none => exact fun _ e => e
       | some how =>
-        exact measureAnswer r h (fun path eq => words path (h.trans (congrArg some eq)))
+        obtain ⟨absent,selects⟩ := measureAnswer r h (fun path eq => words path (h.trans (congrArg some eq)))
+        exact ⟨absent,selects,fun _ _ eq => measureOf_never r (h.trans (congrArg some eq))⟩
   | payload a v d x shape body found stored =>
     have eq := payloadCell r body t v.text x.text stored
     simp only [StepSelects,shape,step,found,Option.bind_some,stepRead]
@@ -277,8 +290,12 @@ inductive SliceRun : Ty → List Tree → Prop
       (elem : (I).element (.owned t) = some u)
       (next : Prefixes u rest) : SliceRun t (s :: rest)
 inductive PageCells : Ty → List Tree → Prop
-  | count {t s a x} (shape : s.kids = [.leaf a,.leaf x]) (len : x.text = "len")
-      (empty : indexedStep r s = some {}) : PageCells t [s]
+  | count {t s a x el pair} (shape : s.kids = [.leaf a,.leaf x]) (len : x.text = "len")
+      (words : WordLayout r t)
+      (counted : (I).measureCell (.owned t) MeasureCell.pageCount.name = some .pageCount)
+      (paged : (rowOf (I).inv t).subscript.contains .page = true)
+      (elem : elementType (I).inv t = some el) (bound : layoutOf (I).inv el = some pair)
+      (cell : indexedStep r s = some { measure := some (.pages [Layout.len] ((I).cells.pageSize t)) }) : PageCells t [s]
   | sub {t s a n ks more rest} (shape : s.kids = .leaf a :: .node n ks :: more)
       (plain : hasNode s.kids "range_tail" = false)
       (cell : (indexedStep r s).bind StepRead.subscript = some ((I).cells.subscript t))
@@ -350,7 +367,7 @@ theorem sliceRunSelect (laws : SlotBounds r.input) {t : Ty} {xs : List Tree} (h 
     erw [StepsSelect,ite_eq_right (by simp [plain])]
     refine ⟨?_,fun _ => True.intro,fun _ ne => (ne rfl).elim⟩
     simp only [StepSelects,shape,len,(stepCells r read s).2.2,cell,Option.bind_some]
-    exact ⟨absent,True.intro⟩
+    exact ⟨absent,True.intro,fun _ _ => by simp⟩
   | range shape empty tail next =>
     have plain := (sliceBracket read shape empty (.owned t) true).1
     erw [StepsSelect,ite_eq_right (by simp [plain])]
@@ -370,12 +387,22 @@ termination_by xs.length
 theorem pageCellsSelect (laws : SlotBounds r.input) {t : Ty} {xs : List Tree} (h : PageCells r t xs) :
     PagesSelect p src σ (.owned t) xs := by
   cases h with
-  | count shape len empty =>
+  | count shape len words counted paged elem bound cell =>
     erw [PagesSelect,shape]
-    refine ⟨len,rfl,(stepCells r read _).1.trans (by rw [empty]; rfl),?_⟩
+    refine ⟨len,rfl,(stepCells r read _).1.trans (by rw [cell]; rfl),?_⟩
     intro how e
-    rw [(stepCells r read _).2.2,empty] at e
+    rw [(stepCells r read _).2.2,cell] at e
     cases e
+    refine ⟨by simp,by simp,?_,fun w typed => ?_⟩
+    · change (r.input.measureCell (.owned t) MeasureCell.pageCount.name).isSome = true
+      rw [counted]; rfl
+    have ok := WordLayout.admitted r words counted w typed
+    simp only [MeasureCell.admits,MeasureCell.part,Option.all_some] at ok
+    obtain ⟨n,word,_⟩ := (Option.any_eq_true _ _).mp ok
+    refine ⟨n,Owned.at_of_wordAt word,?_⟩
+    change (r.input.measureNat (.owned t) MeasureCell.pageCount.name w).map Int.ofNat = _
+    simp only [ChapterInput.measureNat,counted,Option.bind_some,MeasureCell.read,Owned.wordAt_number word,
+      Option.map_some,(ChapterInput.measurePage_concrete paged elem bound).1] <;> rfl
   | sub shape plain cell next =>
     erw [PagesSelect,shape]
     rw [shape] at plain

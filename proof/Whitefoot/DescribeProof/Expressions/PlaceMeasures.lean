@@ -59,31 +59,30 @@ variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {re
 taken and names what the row goes on with, where the base holds a value of that measure. -/
 theorem stored_named (given : OperandPremises env start received m prior s f K fn rd q written)
     (facts : CutFacts R src m prior s f fn rd q written) (measures : MeasureFacts R src m prior s f fn rd q written)
-    {ps bs : List Tree} {how : MeasureRead} {t : Tok} {name : String} {act : Act (R.setting src)}
-    (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn)
-    (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (.node "place" bs, how))
-    (last : (Tree.node "place" ps).tokens.getLast? = some t) {fuel : Nat} {as : List (Act (R.setting src))} {at_ : PlaceAt}
+    {bs : List Tree} {how : MeasureRead} {label name : String} {act : Act (R.setting src)} {fuel : Nat} {as : List (Act (R.setting src))} {at_ : PlaceAt}
     (walked : WalkedOn R src f fn rd q written (.node "place" bs))
-    (found : placeActs rd name fuel (.node "place" bs) = some (as, at_)) (measuring : at_.measuring name t.text = some act)
+    (found : placeActs rd name fuel (.node "place" bs) = some (as, at_)) (measuring : at_.measuring name label = some act)
     {later st b c held out} (edge : K.Edge (as ++ act :: later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
-    (taken : ActsTaken (R.setting src) st as b c held out) {row : Row Q} {evs : List RowEvent}
+    (taken : ActsTaken (R.setting src) st as b c held out)
+    (selects : FoundCut R src m prior s f fn rd q written (.node "place" bs) at_ (act :: later) (st.applyAll as) c out →
+      ∀ ty, at_.TypeAt (st.applyAll as) ty → MeasureSelects (R.setting src) ty label how) {row : Row Q} {evs : List RowEvent}
     (beside : K.Stands row evs (st.applyAll as) c) {kp : KeyedPlace}
     (value : ∀ v, out v → CoversUnder (R.setting src) (st.applyAll as) c v →
       Reached (R.params src) (R.source src) f.readAct at_ (reachedSteps ((Tree.node "place" bs).kids.drop 1))
           (st.applyAll as) c v kp ∧
         (PlaceThere c.store kp.place → at_.InUse (st.applyAll as) (act :: later) →
           at_.Reads (st.applyAll as) c v kp) ∧ at_.Keys (st.applyAll as) v kp.keys)
-    (typed : TypedAfter rd (st.applyAll as) [act] (atomExpr (.node "atom" [.node "place" ps])) name) {h : Held}
+    {e : Tree} (typed : TypedAfter rd (st.applyAll as) [act] e name) {h : Held}
     (has : FoundCut R src m prior s f fn rd q written (.node "place" bs) at_ (act :: later) (st.applyAll as) c out →
       at_.InUse (st.applyAll as) (act :: later) → ∀ v, out v → CoversUnder (R.setting src) (st.applyAll as) c v →
         ∃ u, c.store.get? kp.place = some (.owned u) ∧
-          ∀ ty, (R.setting src).typed u ty = true → MeasureSelects (R.setting src) ty t.text how →
-            (R.setting src).hasMeasure ty t.text = true ∧
-              ∃ z, (R.setting src).measure ty t.text u = some z ∧ h = .owned (.int 64 false z)) :
+          ∀ ty, (R.setting src).typed u ty = true → MeasureSelects (R.setting src) ty label how →
+            (R.setting src).hasMeasure ty label = true ∧
+              ∃ z, (R.setting src).measure ty label u = some z ∧ h = .owned (.int 64 false z)) :
     ((st.applyAll as).applyAll [act]).roots = (st.applyAll as).roots ∧
       ∃ last, ActsTaken (R.setting src) (st.applyAll as) [act] c c out last ∧
         ∀ w, last w → CoversUnder (R.setting src) ((st.applyAll as).applyAll [act]) c w →
-          StandsFor rd ((st.applyAll as).applyAll [act]) (atomExpr (.node "atom" [.node "place" ps])) name w h := by
+          StandsFor rd ((st.applyAll as).applyAll [act]) e name w h := by
   obtain ⟨w, permits, prem⟩ := given.premises
   have rootless : Formed.Rootless as := (Formed.walks_rootless rd fuel).place _ _ _ found
   have edge1 := K.edge_after rootless edge taken
@@ -100,7 +99,7 @@ theorem stored_named (given : OperandPremises env start received m prior s f K f
   obtain ⟨last', taken', named⟩ := measure_names (h := h) prem.laws
     (fun z inType => prem.laws.count_words.whole z (prem.laws.count_range z inType)) well
     ((given.edge edge1).runs_listed prem.accepts prem.reads prem.laws given.fn_) measuring formed
-    (fun _ type => measure_selects given measure mem last cut measuring type) fun v holds covers => by
+    (selects cut) fun v holds covers => by
       obtain ⟨u, got, says⟩ := has cut use v holds covers
       obtain ⟨reached, reads, _⟩ := value v holds covers
       rcases reads (.inr ⟨u, got⟩) use with is_ | ⟨w, at_w, _, number⟩
@@ -120,9 +119,9 @@ theorem stored_named (given : OperandPremises env start received m prior s f K f
         have leads : some rty = some ty := leads
         injection leads with eqTy
         subst ty
-        obtain ⟨_, _, value', _⟩ := says rty (fits rty refers) (measure_selects given measure mem last cut measuring type)
-        have none_ : (R.setting src).measure rty t.text w.value = none :=
-          prem.laws.count_words.unmeasured _ _ _ rty t.text (fits rty refers)
+        obtain ⟨_, _, value', _⟩ := says rty (fits rty refers) (selects cut _ type)
+        have none_ : (R.setting src).measure rty label w.value = none :=
+          prem.laws.count_words.unmeasured _ _ _ rty label (fits rty refers)
         rw [none_] at value'
         cases value'
   exact ⟨measuring_roots prem.laws well measuring formed, last', taken',
@@ -150,7 +149,12 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
     (given.edge edge).next.typed prem.accepts prem.reads prem.laws given.fn_ listed (e := atomExpr
     (.node "atom" [.node "place" ps])) mem (exprActs_atom.trans gives)
   obtain ⟨rfl, made⟩ := atomActs_measured (by rw [reading_measure listed]; exact measure) gives
-  obtain ⟨fl, t, as, at_, act, last, found, measuring, rfl⟩ := measureActs_stored stored made
+  have owns : how.owner base = base ∧ ∀ k, how.name k = k := by
+    rcases stored with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> exact ⟨rfl, fun _ => rfl⟩
+  obtain ⟨fl, t, as, at_, act, last, found, measuring, rfl⟩ := measureActs_stored
+    (by rcases stored with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> exact ⟨by simp, by simp⟩) made
+  rw [owns.1] at found
+  rw [owns.2] at measuring
   obtain ⟨bs, e, rfl, split_⟩ := measured_base measure
   have walked : WalkedOn R src f fn rd q written (.node "place" bs) := by
     rw [split_] at origin
@@ -169,8 +173,9 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
     refine (places_found given facts atoms le rfl walked found edge_ placed stands).bind_used
       (V := fun _ (k : Held → Row Q) => k (.owned (.int 64 false z))) (.inr ⟨act, [], goes, rfl, at_place, among⟩) ?_
     intro events y y' c out taken left value alike beside
-    obtain ⟨roots, last', taken', named⟩ := stored_named given facts measures mem measure last walked found measuring
-      edge_ placed taken beside value (TypedAfter.after typed) (h := .owned (.int 64 false z)) fun cut use v holds covers => by
+    obtain ⟨roots, last', taken', named⟩ := stored_named given facts measures walked found measuring
+      edge_ placed taken (fun cut _ type => measure_selects given measure mem last cut measuring type) beside value
+      (TypedAfter.after typed) (h := .owned (.int 64 false z)) fun cut use v holds covers => by
         obtain ⟨u, got⟩ := measures.present measure mem cut use v holds covers y (value v holds covers).1
         refine ⟨u, got, fun ty fits selects => ?_⟩
         obtain ⟨measured, each⟩ := selects
@@ -184,8 +189,9 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
       (V := fun y (k : Held → Row Q) => .read (y.below path).place k) (.inr ⟨act, [], goes, rfl, at_place, among⟩) ?_
     intro events y y' c out taken left value alike beside
     cases alike
-    have named := fun (h : Held) => stored_named (h := h) given facts measures mem measure last walked found measuring
-      edge_ placed taken beside value (TypedAfter.after typed)
+    have named := fun (h : Held) => stored_named (h := h) given facts measures walked found measuring
+      edge_ placed taken (fun cut _ type => measure_selects given measure mem last cut measuring type) beside value
+      (TypedAfter.after typed)
     have rootless : Formed.Rootless as := (Formed.walks_rootless rd fl).place _ _ _ found
     obtain ⟨well, formed⟩ := (given.edge (K.edge_after rootless edge_ taken)).formed prem.accepts prem.reads prem.laws
     have formed : act.formedIn (st.applyAll as) = true := by
@@ -202,6 +208,99 @@ theorem stored_evaluated (given : OperandPremises env start received m prior s f
     obtain ⟨_, measured, each⟩ := selects
     obtain ⟨z, at_z, value'⟩ := each u fits
     exact ⟨measured, z, value', Option.some.inj (got.symm.trans (get_part whole at_z))⟩
+
+/-- An atom that is a page count is the number of pages of the length the row finds stored in the
+container, the place before the page selector. -/
+theorem pages_evaluated (given : OperandPremises env start received m prior s f K fn rd q written)
+    (facts : CutFacts R src m prior s f fn rd q written) (measures : MeasureFacts R src m prior s f fn rd q written)
+    {n : Nat} (atoms : AtomsTo K fn rd q written n) {fuel : Nat} (le : fuel ≤ n + 1) {ps : List Tree}
+    (mem : (q, written (placeExpr (.node "place" ps))) ∈ typedExprs fn)
+    (origin : RowOrigin R src f fn rd q written (.node "place" ps)) {base : Tree} {path : List Nat} {size : Nat}
+    (measure : measured? (R.params src) (R.source src) (.node "place" ps) = some (base, .pages path size))
+    {fuel' : Nat} {name x : String} {acts : List (Act (R.setting src))}
+    (gives : atomActs rd name (fuel' + 1) (.node "atom" [.node "place" ps]) = some (acts, x)) {later st b held acc}
+    {k : Held → Row Q} (edge : K.Edge (acts ++ later) st b held) (placed : NamesPlaced rd.names f.readAct st b held)
+    (stands : K.Stands (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
+      (.node "atom" [.node "place" ps]) k) acc st b) :
+    Evaluated K (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps])) k
+      acts (fun st _ v h => StandsFor rd st (atomExpr (.node "atom" [.node "place" ps])) x v h) (Alike E) [] acc st b
+      held := by
+  obtain ⟨w, permits, prem⟩ := given.premises
+  obtain ⟨tree, top, listed⟩ := given.reads
+  have typed : TypedAfter rd st acts (atomExpr (.node "atom" [.node "place" ps])) x :=
+    (given.edge edge).next.typed prem.accepts prem.reads prem.laws given.fn_ listed (e := atomExpr
+    (.node "atom" [.node "place" ps])) mem (exprActs_atom.trans gives)
+  obtain ⟨rfl, made⟩ := atomActs_measured (by rw [reading_measure listed]; exact measure) gives
+  cases paged : pagedOwner? base with
+  | none =>
+    have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps]) :
+        (Held → Row Q) → Row Q) = fun _ => .outside "a page count of a place that selects no pages" :=
+      funext fun k => (withAtom_pages measure k).trans (by rw [paged] <;> rfl)
+    rw [walk]
+    exact .outside (by decide +kernel)
+  | some owner =>
+  obtain ⟨fl, t, as, at_, act, _, found, measuring, rfl⟩ := measureActs_stored ⟨by simp, by simp⟩ made
+  have owns : (MeasureRead.pages path size).owner base = owner := by simp only [MeasureRead.owner, paged, Option.getD_some]
+  rw [owns] at found
+  have measuring : at_.measuring name MeasureCell.pageCount.name = some act := measuring
+  have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1) (.node "atom" [.node "place" ps]) :
+      (Held → Row Q) → Row Q) = fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel owner
+        fun y => .read (y.below path).place (withPageCount size k) :=
+    funext fun k => (withAtom_pages measure k).trans (by rw [paged] <;> rfl)
+  rw [walk] at stands ⊢
+  obtain ⟨last, o', g, parted, lastKids, reads⟩ := measured_parts measure
+  obtain ⟨bs, _, rfl, _⟩ := measured_base measure
+  obtain ⟨rfl, sel, o, d, final, selKids, dot, paging⟩ := paged_shape paged
+  obtain ⟨front, whole⟩ := List.getLast?_eq_some_iff.1 final
+  have whole : bs = front ++ [sel] := whole
+  subst whole
+  have owner_ : Tree.node (Tree.node "place" (front ++ [sel])).prod (Tree.node "place" (front ++ [sel])).kids.dropLast =
+      .node "place" front := by
+    show Tree.node "place" (front ++ [sel]).dropLast = _
+    rw [List.dropLast_concat]
+  rw [owner_] at found stands ⊢
+  have parted : ps = front ++ [sel, last] := by
+    have parted : ps = front ++ [sel] ++ [last] := parted
+    rw [parted, List.append_assoc]
+    rfl
+  have mem_ : (q, written (placeExpr (.node "place" (front ++ [sel, last])))) ∈ typedExprs fn := by
+    rw [← parted]
+    exact mem
+  have walked : WalkedOn R src f fn rd q written (.node "place" front) := by
+    rw [parted] at origin
+    exact ⟨⟨[sel, last], .inl mem_⟩, origin_prefix origin rfl (fun _ hk => List.mem_append_left _ hk)⟩
+  have edge_ : K.Edge (as ++ act :: later) st b held := by
+    rw [show as ++ act :: later = as ++ [act] ++ later by simp]
+    exact edge
+  obtain ⟨goes, at_place, among⟩ := measuring_goes measuring
+  refine (places_found given facts atoms le rfl walked found edge_ placed stands).bind_used
+    (V := fun y (k : Held → Row Q) => .read (y.below path).place (withPageCount size k))
+    (.inr ⟨act, [], goes, rfl, at_place, among⟩) ?_
+  intro events y y' c out taken left value alike beside
+  cases alike
+  have selects := fun (cut : FoundCut R src m prior s f fn rd q written (.node "place" front) at_ (act :: later)
+      (st.applyAll as) c out) ty (type : at_.TypeAt (st.applyAll as) ty) =>
+    pages_selects given (b := .node "place" front) selKids dot paging ⟨o', g, lastKids, reads⟩ mem_ cut measuring type
+  have named := fun (h : Held) => stored_named (h := h) given facts measures walked found measuring
+    edge_ placed taken selects beside value (TypedAfter.after typed)
+  have rootless : Formed.Rootless as := (Formed.walks_rootless rd fl).place _ _ _ found
+  obtain ⟨well, formed⟩ := (given.edge (K.edge_after rootless edge_ taken)).formed prem.accepts prem.reads prem.laws
+  have formed : act.formedIn (st.applyAll as) = true := by
+    simp only [State.actsFormed, Bool.and_eq_true] at formed
+    exact formed.1
+  show Evaluated K (fun k => .read (y.below path).place (withPageCount size k)) k [act] _ _ _ _ _ _ _
+  refine .read_pages beside (measuring_roots prem.laws well measuring formed) fun h got there => ?_
+  rw [K.stays] at got there
+  obtain ⟨ty, type⟩ := measuring_typeAt measuring formed
+  have below : path ≠ [] := (selects (foundCut_of given rfl walked found edge_ placed taken beside) ty type).1
+  obtain ⟨u, whole, _⟩ := exists_front (p := y.place) below there
+  refine (named _ fun _ _ _ _ _ => ⟨u, whole, fun ty fits selects => ?_⟩).2
+  obtain ⟨_, measured, each⟩ := selects
+  obtain ⟨z, at_z, value'⟩ := each u fits
+  have same := Option.some.inj (got.symm.trans (get_part whole at_z))
+  simp only [Held.owned.injEq, Owned.int.injEq, true_and, Int.natCast_inj] at same
+  subst same
+  exact ⟨measured, _, value', rfl⟩
 
 /-- Where a reference's length is read next, the act is taken and names the number of
 elements of the run it refers to. -/
@@ -367,7 +466,7 @@ theorem length_evaluated (given : OperandPremises env start received m prior s f
         obtain ⟨bs, last, rfl, split_⟩ := measured_base measure
         rw [split_] at origin
         exact origin_prefix origin rfl (fun _ hk => List.mem_append_left _ hk)
-      obtain rfl : y = name ++ " run" := (atom_named ran (by
+      obtain rfl : y = name ++ " run" := (RootTypes.atom_named ran (by
         intro w pl kids
         cases kids)).1
       rw [List.append_assoc] at edge
@@ -468,6 +567,8 @@ theorem reads_found (given : OperandPremises env start received m prior s f K fn
       | word path =>
         exact stored_evaluated given facts measures atoms (by omega) mem origin measure (.inr ⟨path, rfl⟩) gives
           edge placed stands
+      | pages path size =>
+        exact pages_evaluated given facts measures atoms (by omega) mem origin measure gives edge placed stands
       | elements =>
         exact length_evaluated given facts measures atoms (by omega) mem origin measure (.inl rfl) gives edge placed stands
       | entries =>

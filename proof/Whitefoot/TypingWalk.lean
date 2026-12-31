@@ -361,6 +361,13 @@ def atom : Nat → Tree → Walk T (Kind T)
       match measured? prm src p with
       | some (b, .constant n) => do place fuel b; wordOf tc n
       | some (b, .word _) => do place fuel b; next
+      | some (b, .pages ..) =>
+        match pagedOwner? b with
+        | some owner => do
+          place fuel owner
+          word tc "a page count of a length that is no u64"
+          pure (.value tc.word)
+        | none => outside "a page count of a place that selects no pages"
       | some (b, .elements) =>
         match runBorrow? b with
         | some r => do let κ ← runOf fuel r; count tc κ

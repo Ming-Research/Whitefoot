@@ -61,7 +61,7 @@ def atomKeepsStore : Nat → Tree → Bool
               ((match referentHolder? b with
                 | some holder => placeKeepsStore fuel holder
                 | none => true) &&
-                atomKeepsStore fuel (borrowAtom b)))
+                (atomKeepsStore fuel (borrowAtom b) && placeKeepsStore fuel ((pagedOwner? b).getD b))))
         | none => true
     | _ => true
 
