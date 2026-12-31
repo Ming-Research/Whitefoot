@@ -1,0 +1,34 @@
+struct K {
+  cells: Array<u64, 1024>;
+  keys: KeySet;
+}
+
+fn add(cells: &Array<u64, 1024>, i: u64, x: u64) -> result: unit writes(cells[i]) contract {
+  requires i < 1024_u64;
+} {
+  set cells^[i] = cells^[i] +wrap x;
+  return unit;
+}
+
+fn row(s: &K, i: u64) -> result: unit writes(s.cells[i]) contract {
+  requires i < 1024_u64;
+} {
+  for (j in 0_u64..2000000_u64) {
+    let x = j *wrap 11400714819323198485_u64;
+    add(cells: &s^.cells, i: i, x: x);
+  }
+  return unit;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  let made = key_set_new(capacity: 1_u64);
+  let s = K(cells: array_filled::<u64, 1024>(value: 0_u64), keys: move made);
+  let data = array_filled::<u8, 1>(value: 5_u8);
+  row(s: &s, i: 0_u64);
+  key_set_insert(keys: &s.keys, key: &data[0_u64..1_u64]);
+  row(s: &s, i: 1_u64);
+  if s.cells[0_u64] != s.cells[1_u64] {
+    return std::process::exit_status(code: 1_u8);
+  }
+  return std::process::exit_status(code: 0_u8);
+}
