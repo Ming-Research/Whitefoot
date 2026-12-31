@@ -138,7 +138,7 @@ theorem update_other {b : Body T} {l : Nat} {old next : Valuation} (renewed : Up
   · obtain ⟨k, g, root, tags, e, rfl⟩ := header
     have ne : k ≠ l := fun same => other g root tags e (same ▸ rfl)
     rw [eq]
-    simp [CaptureFresh.renew, CaptureFresh.combine, ne]
+    simp [CaptureFresh.renew, CaptureTransport.combine, ne]
 
 /-- Installing the operands of the node an activation resumes at leaves its
 header symbols and the paths of its references. -/
@@ -152,7 +152,7 @@ theorem resumes_same {C P : Type} [Code C P] {R : Realized C P T} {n : Machine P
   rcases value with rfl | ⟨s, st, g, fn, k, c, reads, found, mem, same, point, body, shape, comp, rfl⟩
   · exact ⟨fun _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ => rfl⟩
   · refine ⟨fun l g root tags e => ?_, fun settled x mem' L hL i hi => ?_⟩
-    · exact CaptureFresh.unchanged k (fun _ => (none : Option (Loc T))) old (.header l g root tags e)
+    · exact CaptureTransport.unchanged k (fun _ => (none : Option (Loc T))) old (.header l g root tags e)
         (fun _ _ hit => by cases hit)
     · exact CaptureFresh.resumed shape (settled s st g fn k c found mem same point body) comp old mem' hL i hi
 
