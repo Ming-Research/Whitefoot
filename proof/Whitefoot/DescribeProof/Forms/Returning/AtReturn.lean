@@ -105,7 +105,7 @@ theorem Here.given_apart (h : Here R src m prior s f strand fn s0 st0 inputs)
     (ex : Execution (R.started src entryStart received) env (m :: prior))
     {aside : List String} (kept : ∀ y ∈ aside, Kept pos y) : GivenApart R src m prior s f aside := by
   obtain ⟨v, holds, _⟩ := h.admits
-  obtain ⟨n, mem, entry⟩ := traced_entry h.traced ⟨v, holds⟩
+  obtain ⟨n, mem, entry⟩ := traced_entry h.walked.traced ⟨v, holds⟩
   obtain ⟨later, earlier, eq⟩ := List.append_of_mem mem
   have plain := reached_plain premises free (newest_reached (execution_suffix _ n earlier ex ⟨later, eq.symm⟩))
   intro _ _ _ _ _ _ p held _ got _ q sel y hy

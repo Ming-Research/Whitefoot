@@ -63,7 +63,7 @@ structure CreationSitesRead (w : Witness R) (src : SourceProgram) (env : Env)
       ∃ ty, R.SuppliedShare src m s f (f.origin, (m.counts f.origin).creations) ty own
 
 /-- At the handback, the type carried by Some.value is the object's one
-recorded state type. #2303 owes this correspondence for the actual close. -/
+recorded state type. #2301 owes this correspondence for the actual close. -/
 def CloseHandleTyped (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) : Prop :=
   CloseReturns R src env start received fun args first last result ty state =>
@@ -281,8 +281,8 @@ It has the limit the calls have (#2018).
 The last seven are of the functions with no source body
 (`SuppliedConditions.lean`): `declarations` and `hostArguments`, that a caller's
 state and the trusted base agree on the declaration, and on the postconditions and the places written with
-the arguments passed (#2169); `tableRows` (#2303), `keeps` and `guards` (#2302), what
-a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2303).
+the arguments passed (#2173); `tableRows`, `keeps` and `guards`, what
+a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2301).
 `suppliedTables` says what the store after a library call takes of the declarations, the linked rows and
 the operation table (`SuppliedTables.lean`; #2173 and #2301).
 

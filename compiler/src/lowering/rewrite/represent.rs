@@ -104,6 +104,18 @@ pub(crate) enum CaptureSource {
     Built(usize),
 }
 
+impl CaptureSource {
+    /// Replaces the value the capture is taken from.
+    fn remap(&mut self, map: impl Fn(IrValueId) -> IrValueId) {
+        match self {
+            Self::Direct(value) => *value = map(*value),
+            Self::BoxSlot { address, .. } | Self::Payload { address, .. } => *address = map(*address),
+            // The instructions that define it are remapped where they are kept.
+            Self::Built(_) => {}
+        }
+    }
+}
+
 /// One capture of a split: its root, how it is passed, the type passed, and
 /// whether it is a reference parameter only read.
 #[derive(Clone, Copy, Debug)]
@@ -396,6 +408,11 @@ pub(crate) fn represent<'c>(
         split.lower = resolve(split.lower);
         split.upper = resolve(split.upper);
         split.seed = split.seed.map(resolve);
+        // In a chunk, the slot of a root it was given the address of is that
+        // address, however the split passes the root on.
+        for capture in &mut split.signature.captures {
+            capture.source.remap(resolve);
+        }
         for (instructions, value) in &mut split.built {
             for instruction in instructions {
                 instruction.remap_operands(resolve);
@@ -2366,13 +2383,14 @@ impl Representation<'_, '_> {
                     lower,
                     upper,
                     captures,
+                    replaced,
                     accumulator,
                     new_contents,
                     indexed,
                 } => {
                     let mut captures = captures
                         .iter()
-                        .map(|root| self.capture(*root, &state, block))
+                        .map(|root| self.capture(*root, &state, block, replaced.contains(root)))
                         .collect::<Result<Vec<_>, _>>()?;
                     let outlined = self
                         .outlined_families
@@ -3707,8 +3725,10 @@ impl Representation<'_, '_> {
     /// How root `root`, whose content at a split is in `state`, is captured:
     /// a root held as a value by its content, a `Box` owner kept in a slot by
     /// the owner, a `Box` of a runtime array by its element base, and any
-    /// other root kept in a slot by the slot's address.
-    fn capture(&self, root: IrRootId, state: &State, block: usize) -> Result<Capture, RewriteFailure> {
+    /// other root kept in a slot by the slot's address. So is an owner the
+    /// loop may replace, as `replaced` says: what follows the loop goes on
+    /// with the owner the loop leaves in the slot [PAR-1].
+    fn capture(&self, root: IrRootId, state: &State, block: usize, replaced: bool) -> Result<Capture, RewriteFailure> {
         let (source, ty, readonly) = match self.storage(root)? {
             Storage::Value => {
                 let value = self.resolve(
@@ -3727,7 +3747,7 @@ impl Representation<'_, '_> {
             Storage::Address => {
                 let (address, referent) = self.address(root)?;
                 let boxed = match referent {
-                    IrAddressed::Nominal(nominal) => match self.context.nominals.get(nominal.index()) {
+                    IrAddressed::Nominal(nominal) if !replaced => match self.context.nominals.get(nominal.index()) {
                         Some(crate::IrNominal {
                             kind: IrNominalKind::Box { referent: inner, .. },
                             ..
