@@ -241,7 +241,6 @@ public import Whitefoot.DescribeProof.MeasuredJoin
 public import Whitefoot.DescribeProof.MeasuredPoint
 public import Whitefoot.DescribeProof.MeasuredLoops
 public import Whitefoot.DescribeProof.MeasuredEdges
-public import Whitefoot.DescribeProof.MeasuredWalk
 public import Whitefoot.DescribeProof.MeasuredTrace
 public import Whitefoot.StateProof.BoundReads
 public import Whitefoot.StateProof.WholeMeasures
@@ -305,6 +304,7 @@ public import Whitefoot.StateProof.Untouched
 public import Whitefoot.StateProof.RunConstants
 public import Whitefoot.StateProof.Alike
 public import Whitefoot.StateProof.Follows
+public import Whitefoot.StateProof.Pinned
 public import Whitefoot.StateProof.PlacesAgree
 public import Whitefoot.StateProof.PlacesSeen
 public import Whitefoot.StateProof.MidRow
@@ -1873,6 +1873,16 @@ public import Whitefoot.SafetyProof
 public import Whitefoot.SafetyProof.Composition
 public import Whitefoot.SafetyProof.CallPrefix
 public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.SafetyProof.RaceInputs
+public import Whitefoot.SafetyProof.StatePath
+public import Whitefoot.SafetyProof.JointInduction
+public import Whitefoot.SafetyProof.ReaderAnswers
+public import Whitefoot.SafetyProof.PinnedEdges
+public import Whitefoot.SafetyProof.ReaderPath
+public import Whitefoot.SafetyProof.WalkPath
+public import Whitefoot.SafetyProof.EdgeFacts
+public import Whitefoot.SafetyProof.ArgumentWindows
+public import Whitefoot.SafetyProof.SelectedMoments
 public import Whitefoot.SafetyProof.SelectedPrefix
 public import Whitefoot.SafetyProof.SelectedLanding
 public import Whitefoot.SafetyProof.MemberOwnership
@@ -1924,6 +1934,14 @@ public import Whitefoot.SafetyProof.MemberLayers
 public import Whitefoot.SafetyProof.Start
 public import Whitefoot.SafetyProof.Contexts
 public import Whitefoot.SafetyProof.LaunchOrder
+public import Whitefoot.SafetyProof.ReaderCalls
+public import Whitefoot.SafetyProof.ReaderConclusions
+public import Whitefoot.SafetyProof.ReaderDescription
+public import Whitefoot.SafetyProof.ReaderFrames
+public import Whitefoot.SafetyProof.ReaderRace
+public import Whitefoot.SafetyProof.ReaderSteps
+public import Whitefoot.SafetyProof.ReaderWindows
+public import Whitefoot.SafetyProof.ReaderReturns
 public import Whitefoot.SafetyProof.States
 public import Whitefoot.SafetyProof.Calls
 public import Whitefoot.SafetyProof.Ownership
@@ -3085,6 +3103,7 @@ public import Whitefoot.ValidityDigest
 public import Whitefoot.ValidityDigestProof
 public import Whitefoot.ChapterSetting
 public import Whitefoot.ChapterSettingProof.Parts
+public import Whitefoot.ChapterSettingProof.TableRows
 public import Whitefoot.ChapterSettingProof.OwnTypes
 public import Whitefoot.ChapterSettingProof.OwnPlaces
 public import Whitefoot.ChapterSettingProof.MeasureSources
@@ -3137,6 +3156,7 @@ public import Whitefoot.DescribeProof.WaysKept.Words
 public import Whitefoot.DescribeProof.WaysKept.WordReturned
 public import Whitefoot.DescribeProof.WaysKept.Written
 public import Whitefoot.WholeCaseSettings
+public import Whitefoot.SecondCaseLaws
 public import Whitefoot.ReadRecords.Core
 public import Whitefoot.ReadRecords.Types
 public import Whitefoot.ReadRecords.Values
