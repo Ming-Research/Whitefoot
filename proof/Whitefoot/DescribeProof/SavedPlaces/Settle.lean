@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.NumberStanding
 import Whitefoot.DescribeProof.HeldReferences.Edges
 import Whitefoot.DescribeProof.SavedPlaces.Entering
 
@@ -46,7 +47,7 @@ theorem PlacesNamed.settled (rooted : S.formalsRooted = true) (cover : CoversUnd
     (entry : b.entry = a.entry) (place : b.place = a.place) (kept : Untouched σ S v a b)
     (valid : ∀ r ver p, (r, ver) ∈ S.roots → referentBinding r = none → a.place r = some p →
       σ.refValid b.history p.root = true → σ.refValid a.history p.root = true)
-    {A : Place → σ.Ty → Prop} (alive : Alive σ S v a A) (n : PlacesNamed S v a) :
+    {A : Place → σ.Ty → Prop} (alive : AliveNumbers S v a A) (n : PlacesNamed S v a) :
     PlacesNamed S v b := by
   intro r x hx known ref p at_ live t one g held
   have mem : (r, x) ∈ S.roots := hx
@@ -69,10 +70,17 @@ theorem PlacesNamed.settled (rooted : S.formalsRooted = true) (cover : CoversUnd
   rw [place] at at_
   have inside : p ∈ coverPlaces σ S v a := cover_mem.2 ⟨r, x, mem, .inl ⟨plain, at_⟩⟩
   have get := (sameHeld_eq (List.all_eq_true.1 kept.1 p inside)).trans held
-  obtain ⟨ev, ver, names⟩ := n r x hx known ref p at_ (valid r x p mem own at_ live) t one g get
-  refine ⟨ev, ver, ?_⟩
-  rw [root_untouched rooted cover entry place kept (mem_of_lookup _ ver)]
-  exact names
+  have move : ∀ {y : String} {k : Held} {ls : List HeaderLoc},
+      NamedReference S v a y t.root k ls → NamedReference S v b y t.root k ls := by
+    rintro y k ls ⟨ev, ver, names⟩
+    refine ⟨ev, ver, ?_⟩
+    rw [root_untouched rooted cover entry place kept (mem_of_lookup _ ver)]
+    exact names
+  refine (n r x hx known ref p at_ (valid r x p mem own at_ live) t one g get).map ?_
+  rintro ⟨own, level, source⟩
+  refine ⟨move own, level, fun y below cap => ?_⟩
+  obtain ⟨k, has, value, some_, under, names⟩ := source y below cap
+  exact ⟨k, has, value, some_, under, move names⟩
 
 /-- The settlement obligation of the run induction. The invariant of
 the reference selection proof excludes synthetic roots as holders. -/
@@ -81,7 +89,7 @@ theorem settled_holds {R : Reader} {src : SourceProgram} (know : FormalsApart.Ru
     {a b : ArrivalAt (R.setting src)} {inputs : SValuation → Prop} (trace : R.Traced src s act ms p a inputs)
     (settled : Settles (R.symbolic src) (R.derives src) p inputs a b) (valid : R.ValidFrom src act p a b)
     (took : b.took = a.took) (read : ∃ m prior f, f.readAct = act ∧ b = R.reading src m prior s f)
-    (lasts : HoldsInState R src (fun st v a => Lasts (R.setting src) st v a []) p a inputs)
+    (lasts : HoldsInState R src (fun st v a => NumberLasts st v a []) p a inputs)
     (was : HoldsInState R src PlacesNamed p a inputs) : HoldsInState R src PlacesNamed p b inputs := by
   intro st state v holds cover
   obtain ⟨entry, place, kept⟩ := settled
