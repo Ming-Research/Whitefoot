@@ -2,6 +2,7 @@ module
 
 import all Init.Data.String.Defs
 public import Whitefoot.SafetyProof.MemberJudgments
+public import Whitefoot.ReadProgram.ScalarReading
 
 /-! # One cut of a member under its own judgment [PAR-1]
 
@@ -121,6 +122,39 @@ theorem rowOccurrence {src : Source} {prm : RowParams} {s : SiteState src} {r : 
       · obtain ⟨raw, read, eq⟩ := Option.map_eq_some_iff.mp here
         exact ⟨raw, read, congrArg some eq.symm⟩
 
+/-- `array_filled` has a reading of its own and no row of the table. -/
+theorem filledName : OpFamily.ofSpelling? "array_filled" = none := by decide +kernel
+
+theorem alwaysNamed {src : Source} {s : SiteState src} {r : String} {args : List String}
+    (total : siteRowReading src s r args = some .always) : (rowKeyParts r).1 = "array_filled" := by
+  unfold siteRowReading at total
+  split at total
+  · rename_i named
+    exact eq_of_beq named
+  · obtain ⟨_, _, eq⟩ := Option.map_eq_some_iff.mp total
+    cases eq
+
+/-- The setting applies table rows only. A row read as total therefore has
+no result there, and no premise may ask for one. -/
+theorem alwaysOutside {src : Source} {s : SiteState src} {r : String} {args : List String}
+    (total : siteRowReading src s r args = some .always) (ws : List Owned) :
+    (siteStateSetting src).apply r ws = none := by
+  have spelled : OpFamily.ofSpelling? (rowKeyParts r).1 = none :=
+    (congrArg OpFamily.ofSpelling? (alwaysNamed total)).trans filledName
+  change (tableOperation (rowKeyParts r).1 (rowKeyParts r).2 ws).toOption = none
+  unfold tableOperation
+  split
+  · rename_i eq
+    cases spelled.symm.trans eq
+  · rename_i eq
+    cases spelled.symm.trans eq
+  · rfl
+
+theorem siteLengths {src : Source} (n : Nat) (k : Int) (ty : (siteStateSetting src).Ty)
+    (typed : (siteStateSetting src).typed (.int 64 false k) ty = true) (le : (n : Int) ≤ k) :
+    typedHeld (siteStateSetting src) (.owned (.int 64 false n)) ((siteStateSetting src).int 64 false) = true :=
+  ReadProgram.Laws.StateReading.lengths (siteInput src) n k ty typed le
+
 variable {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMember}
   {c : SrcCode (siteStateSetting src)} {p : SPt} {st : SiteState src}
   {pre rest post : List (Act (siteStateSetting src))} {act : Act (siteStateSetting src)}
@@ -129,13 +163,8 @@ variable {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMember}
 transfer. The state is the member's after the acts before the cut. The
 original program's recorded facts and the success of the row are not inputs. -/
 theorem cutDefined (laws : StateLaws (siteStateSetting src))
-    (lengths : ∀ (n : Nat) (k : Int) (ty : (siteStateSetting src).Ty),
-      (siteStateSetting src).typed (.int 64 false k) ty = true → (n : Int) ≤ k →
-        typedHeld (siteStateSetting src) (.owned (.int 64 false n)) ((siteStateSetting src).int 64 false) = true)
-    (always : ∀ (s : SiteState src) (r : String) (args : List String),
-      (siteStateParams src prm).rowReading s r args = some .always → ∀ ws : List Owned, ws.length = args.length →
-        (∀ x w, (x, w) ∈ args.zip ws → ∃ t, s.tyOf (s.canon x) = some t ∧ (siteStateSetting src).typed w t = true) →
-        ((siteStateSetting src).apply r ws).isSome = true)
+    (table : ∀ name r args ty, act = .row name r args ty →
+      ∃ o, OpFamily.ofSpelling? (rowKeyParts r).1 = some (.op o))
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
     (edge : (p, some st, (pre ++ rest) ++ act :: post) ∈ siteEdges c (siteStatesOf c (siteDerivationFor src c)))
     {a : ArrivalAt (siteStateSetting src)} {v : SValuation}
@@ -143,14 +172,14 @@ theorem cutDefined (laws : StateLaws (siteStateSetting src))
     (views : ∀ t, Asked (siteActs st pre) act t → Instances t) :
     ¬ UndefinedBefore (siteStateSetting src) (siteActs st pre) v pre rest act := by
   refine cutExcluded ?_ ?_ ?_ ?_
-  · rintro rfl name r args ty ws rfl len held failed
+  · rintro rfl name r args ty ws rfl len held _
     rw [List.append_nil] at edge
     have judged := rowAt ok here edge
     rcases rowOccurrence judged with total | ⟨raw, read, reading⟩
-    · have some_ := always _ r args total ws len.symm fun x w hx =>
-        (held x w hx).2.elim fun t ht => ⟨t, ht.1, typedHeld_owned ht.2⟩
-      rw [failed] at some_
-      cases some_
+    · obtain ⟨o, spelled⟩ := table name r args ty rfl
+      have here : siteRowReading src (siteActs st pre) r args = some .always := total
+      rw [alwaysNamed here, filledName] at spelled
+      cases spelled
     · obtain ⟨spelling, types, _⟩ := readOccurrence_spec read
       exact ⟨raw.op, raw.targs, spelling, types,
         siteOccurrence_domain laws (ReadProgram.Laws.queries (siteInput src)) wf cover fold read reading
@@ -188,7 +217,7 @@ theorem cutDefined (laws : StateLaws (siteStateSetting src))
       cases hcap
       obtain ⟨b, ks, content⟩ := runElements_captured wf rfl hes
       by_cases hle : (es.length : Int) ≤ h
-      · have e := asked_length (op := .le) laws sound lengths wf cover fold content hhi hle
+      · have e := asked_length (op := .le) laws sound siteLengths wf cover fold content hhi hle
           (madeName_of (by decide)) (madeName_of (by decide)) e ask
         simpa [Cmp.eval] using e
       · omega
@@ -197,7 +226,7 @@ theorem cutDefined (laws : StateLaws (siteStateSetting src))
     have len : (siteActs st (evaluating ((⟨base, .index i :: tl⟩ : ActPath).namesTo 1) (pre ++ rest))).lengthAt
         ⟨base, []⟩ = some r := len
     rw [at_] at len
-    exact runBound laws lengths wf cover fold starts elements offset len (views _ (.index place len)) ask
+    exact runBound laws siteLengths wf cover fold starts elements offset len (views _ (.index place len)) ask
 
 #print axioms cutDefined
 

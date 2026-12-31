@@ -1,5 +1,6 @@
 import Whitefoot.SafetyProof.OverlapStops
 import Whitefoot.SafetyProof.MemberCut
+import Whitefoot.SafetyProof.FirstStop
 import Whitefoot.OpTable
 import Whitefoot.DescribeProof.Operations
 import Fixtures.AppendBirth
@@ -378,20 +379,28 @@ example {src : Source} {prm : RowParams} {f : SourceFn} {m : SoloMember}
     {c : SrcCode (siteStateSetting src)} {p : SPt} {st : SiteState src}
     {pre rest post : List (Act (siteStateSetting src))} {act : Act (siteStateSetting src)}
     (laws : StateLaws (siteStateSetting src))
-    (lengths : ∀ (n : Nat) (k : Int) (ty : (siteStateSetting src).Ty),
-      (siteStateSetting src).typed (.int 64 false k) ty = true → (n : Int) ≤ k →
-        typedHeld (siteStateSetting src) (.owned (.int 64 false n)) ((siteStateSetting src).int 64 false) = true)
-    (always : ∀ (s : SiteState src) (r : String) (args : List String),
-      (siteStateParams src prm).rowReading s r args = some .always → ∀ ws : List Owned, ws.length = args.length →
-        (∀ x w, (x, w) ∈ args.zip ws → ∃ t, s.tyOf (s.canon x) = some t ∧ (siteStateSetting src).typed w t = true) →
-        ((siteStateSetting src).apply r ws).isSome = true)
+    (table : ∀ name r args ty, act = .row name r args ty →
+      ∃ o, OpFamily.ofSpelling? (rowKeyParts r).1 = some (.op o))
     (ok : m.owesNothing prm src f c = true) (here : m.holds f.name p = true)
     (edge : (p, some st, (pre ++ rest) ++ act :: post) ∈ siteEdges c (siteStatesOf c (siteDerivationFor src c)))
     {a : ArrivalAt (siteStateSetting src)} {v : SValuation}
     (wf : (siteActs st pre).WellFormed = true) (cover : CoversUnder _ (siteActs st pre) a v) (fold : StoresFold a)
     (plain : ∀ t, SoloMember.Asked (siteActs st pre) act t → ∀ x ∈ t.facts, rowFamily x = none) :
     ¬ UndefinedBefore (siteStateSetting src) (siteActs st pre) v pre rest act :=
-  SoloMember.cutDefined laws lengths always ok here edge wf cover fold fun t asked => .ofPlain (plain t asked)
+  SoloMember.cutDefined laws table ok here edge wf cover fold fun t asked => .ofPlain (plain t asked)
+
+/-- Asking the setting for a result of every row read as total would
+contradict itself at the first such row. -/
+example {src : Source} {s : SiteState src} {r : String} {args : List String} (ws : List Owned)
+    (total : siteRowReading src s r args = some .always) :
+    ¬ ((siteStateSetting src).apply r ws).isSome = true := by
+  rw [SoloMember.alwaysOutside total ws]
+  decide
+
+/-- A member granted by its syntax alone has no judged subscript. -/
+example {ctx : MemberCtx} (free : ctx.owesNothing = true) (d : MemberEntry.ActInput ctx) : False :=
+  let ⟨_, _, node, suffix⟩ := d.suffix
+  MemberCtx.noSuffix free node suffix
 
 #print axioms DescribeProof.cutDefined
 #print axioms SoloMember.cutDefined

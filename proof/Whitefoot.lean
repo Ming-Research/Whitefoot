@@ -1903,6 +1903,7 @@ public import Whitefoot.SafetyProof.LaunchCapture
 public import Whitefoot.SafetyProof.FirstCopies
 public import Whitefoot.SafetyProof.FirstDestination
 public import Whitefoot.SafetyProof.SourceFirst
+public import Whitefoot.SafetyProof.FirstStop
 public import Whitefoot.SafetyProof.FirstJudgments
 public import Whitefoot.SafetyProof.FirstHistory
 public import Whitefoot.SafetyProof.FirstPhysical
