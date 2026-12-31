@@ -1,4 +1,5 @@
 import Fixtures.HiddenSlots
+import Whitefoot.RowActsStatements.Forms
 import Fixtures.SelectedReferences
 
 /-!

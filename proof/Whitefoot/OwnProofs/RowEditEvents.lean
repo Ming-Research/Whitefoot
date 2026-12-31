@@ -975,7 +975,7 @@ theorem update_shape (c : Ctx Ty) (a : AState Ty) (p : RPlace Ty) (f : Nat) (arg
     generalize hC : callStep c a args writes [] = C
     obtain ⟨st, rs⟩ := C
     dsimp only
-    cases h2 : accessRejection c st p with
+    cases h2 : placeRejection c st p with
     | some r =>
       intro clean
       simp only at clean

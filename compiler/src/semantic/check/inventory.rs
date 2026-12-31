@@ -17,7 +17,11 @@ use crate::semantic::model::CheckedShared;
 #[derive(Clone, Default)]
 pub(super) struct InventoryView {
     pub(super) nominals: Vec<NominalId>,
+    /// The nominals whose layout is not yet known to hold no cycle.
+    pub(super) layout_pending: Vec<NominalId>,
     nominal_members: HashSet<NominalId>,
+    /// Only a completed non-object can leave this list permanently.
+    pub(super) object_candidates: Vec<NominalId>,
     pub(super) functions: Vec<FunctionId>,
     function_members: HashSet<FunctionId>,
 }
@@ -32,6 +36,8 @@ impl InventoryView {
             return false;
         }
         self.nominals.push(id);
+        self.object_candidates.push(id);
+        self.layout_pending.push(id);
         true
     }
 

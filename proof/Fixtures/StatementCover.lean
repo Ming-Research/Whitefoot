@@ -1,4 +1,4 @@
-import Fixtures.MemberProbe
+import Fixtures.MemberProbe.Programs
 import Whitefoot.CallProof.MemberTrace
 import Whitefoot.SiteLaunches
 import Whitefoot.StatementCover
