@@ -1,6 +1,6 @@
 module
 
-public import Whitefoot.SafetyProof.SourceFirst
+public import Whitefoot.SafetyProof.FirstOperands
 public import Whitefoot.SafetyProof.MemberAttempt
 public import Whitefoot.SafetyProof.MemberCut
 
@@ -139,6 +139,72 @@ def StopReading (w : Witness R) (src : SourceProgram) (start : EntryStart)
         UndefinedBefore (siteStateSetting (context (R.code src) s fn member).src)
           (siteActs d.start d.pre) (val _ c d.point) d.pre d.rest d.act
 
+/-- The formation of a run as an act judged at once. -/
+def RangeInput.toAct {ctx : MemberCtx} (d : RangeInput ctx) : ActInput ctx where
+  point := d.point
+  mine := d.mine
+  start := d.start
+  pre := d.before
+  rest := []
+  post := d.after
+  act := d.act
+  edge := by
+    intro c
+    rw [List.append_nil]
+    exact d.edge
+  notRow := by
+    intro name r args ty eq
+    have asks := d.asks
+    rw [eq] at asks
+    cases asks
+  suffix := ⟨_, _, d.listed, d.suffix⟩
+
+/-- Where a cut that stops at an operation stops, with no bound taken as
+known: at a row of the table, at a run whose operands are evaluated, or at a
+subscript, which forms no run. -/
+def OutsideStop (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey)
+    (val : CutValuation w src start received env m b y k) : Prop :=
+  ∀ why, ∀ c : FirstCut w src start received env m b y k (.outside why), stuckOwner why = some .operations →
+    ∀ s fn member, c.Judged s fn member →
+      (∃ name targs ws, c.operationAt (context (R.code src) s fn member) name targs ws ∧
+        (R.params src).operation name targs ws = .error why) ∨
+      (∃ form node ws, (c.f.point.pos, node) ∈ (context (R.code src) s fn member).nodes ∧
+        c.formsRange (context (R.code src) s fn member) form node ws ∧
+        ∀ d : RangeInput (context (R.code src) s fn member), c.rangeAt val d form → d.node = node → d.ws = ws →
+          d.toAct.LocalModel (val _ c d.point) ∧
+          SiteUndefined (siteStateSetting (context (R.code src) s fn member).src) d.here (val _ c d.point) d.act) ∨
+      ∃ d : ActInput (context (R.code src) s fn member),
+        d.point.fn = c.f.point.fn ∧ d.point.pos = c.f.point.pos ∧ d.LocalModel (val _ c d.point) ∧
+        UndefinedBefore (siteStateSetting (context (R.code src) s fn member).src)
+          (siteActs d.start d.pre) (val _ c d.point) d.pre d.rest d.act
+
+/-- `OutsideOperation` admits the first case only. A proof of it already
+excludes the other two. -/
+theorem outsideStop {w : Witness R} {val : CutValuation w src start received env m b y k}
+    (outside : OutsideOperation w src start received env m b y k) :
+    OutsideStop w src start received env m b y k val := by
+  intro why c _ s fn member judged
+  obtain ⟨name, targs, ws, here, failed, _⟩ := outside why c s fn member judged
+  exact .inl ⟨name, targs, ws, here, failed⟩
+
+theorem stopReading {w : Witness R} {val : CutValuation w src start received env m b y k}
+    (operations : OperationReading w src start received env m b y k val)
+    (ranges : RangeReading w src start received env m b y k val)
+    (outside : OutsideStop w src start received env m b y k val) :
+    StopReading w src start received env m b y k val := by
+  intro why c owner s fn member judged
+  rcases outside why c owner s fn member judged with
+    ⟨name, targs, ws, here, failed⟩ | ⟨form, node, ws, listed, here, undefined⟩ | subscript
+  · obtain ⟨d, args, key, values⟩ := operations _ c s fn member judged name targs ws here
+    refine .inl ⟨d, args, ?_⟩
+    rw [key, values]
+    exact failed
+  · obtain ⟨d, atRange, sameNode, sameValues⟩ := ranges _ c s fn member judged form node ws listed here
+    obtain ⟨model, bad⟩ := undefined d atRange sameNode sameValues
+    exact .inr ⟨d.toAct, atRange.2.1, atRange.2.2.1, model, Or.inl ⟨rfl, bad⟩⟩
+  · exact .inr subscript
+
 /-- The member's own judgment excludes the cut, whichever of the four
 operation failures it is. -/
 theorem stopExcluded {w : Witness R}
@@ -212,6 +278,8 @@ theorem firstStopExcluded (w : Witness R) (accepted : R.Accepts src)
 #print axioms launchFresh
 #print axioms launchEdge
 #print axioms stoppedCut
+#print axioms outsideStop
+#print axioms stopReading
 #print axioms stopExcluded
 #print axioms firstStopExcluded
 
