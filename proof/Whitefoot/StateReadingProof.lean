@@ -213,7 +213,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
         σ.typed w t = true → ∃ z, w = .int bits signed z) ∧
       QueriesRead σ.toRelSetting ownTy ∧
       ∀ (st : State σ) (r : String) (args : List String) (inv : Inventory) (bounds : List Bound) (occ : Occurrence),
-        sp.rowReading st r args = some (.occurrence inv bounds occ) → readOccurrence ownTy st r args = some occ)
+        sp.rowReading st r args = some (.occurrence inv bounds occ) →
+        ∃ raw, readOccurrence ownTy st r args = some raw ∧ (occ = raw ∨ occ = withIntervals st args raw))
     (always : ∀ (st : State σ) (r : String) (args : List String), sp.rowReading st r args = some .always →
       ∀ ws : List Owned, ws.length = args.length →
         (∀ x w, (x, w) ∈ args.zip ws → ∃ t, st.tyOf (st.canon x) = some t ∧ σ.typed w t = true) →
@@ -739,7 +740,7 @@ theorem firstCaseReading (bound : List (String × Owned)) :
     (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
-  · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ _ h => occurrence_of_map h⟩
+  · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ occ h => ⟨occ, occurrence_of_map h, .inl rfl⟩⟩
     intro t bits signed w ht hw
     cases ownedTy_some ht
     exact mtTyped_int hw
@@ -891,7 +892,7 @@ theorem secondCaseReadingTrue (bound : List (String × Owned)) :
       unfold secondCaseRowReading at h'
       split at h'
       · split at h' <;> exact absurd h' (by simp)
-      · exact occurrence_of_map h'
+      · exact ⟨occ, occurrence_of_map h', .inl rfl⟩
   · intro st r args h ws hl hw
     have h' : secondCaseRowReading st r args = some .always := h
     unfold secondCaseRowReading at h'

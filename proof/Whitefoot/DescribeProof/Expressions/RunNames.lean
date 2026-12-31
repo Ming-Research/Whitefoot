@@ -299,15 +299,25 @@ theorem atom_last {rd : ActReads σ} {name x : String} {fuel : Nat} {a : Tree} {
           rfl
         · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
           obtain ⟨_, _, gives⟩ := Option.bind_eq_some_iff.1 gives
-          obtain ⟨form, one, gives⟩ := Option.bind_eq_some_iff.1 gives
-          cases gives
-          refine ⟨as, form, [], by rw [List.append_nil], ?_, .inl rfl⟩
-          unfold PlaceAt.forming at one
-          split at one
-          · cases one
-            rfl
-          · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 one
-            rfl
+          dsimp only at gives
+          split at gives
+          · obtain ⟨⟨_,_⟩,_,gives⟩ := Option.bind_eq_some_iff.1 gives
+            obtain ⟨⟨_,_⟩,_,gives⟩ := Option.bind_eq_some_iff.1 gives
+            cases gives
+            have pair (a b : Act σ) : as ++ [a,b] = as ++ [a] ++ [b] := by simp
+            unfold descriptorActs
+            rw [pair]
+            exact ⟨_,_,[],by rw [List.append_nil],rfl,.inl rfl⟩
+          ·
+            obtain ⟨form, one, gives⟩ := Option.bind_eq_some_iff.1 gives
+            cases gives
+            refine ⟨as, form, [], by rw [List.append_nil], ?_, .inl rfl⟩
+            unfold PlaceAt.forming at one
+            split at one
+            · cases one
+              rfl
+            · obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 one
+              rfl
     · cases gives
     · obtain ⟨⟨as, q⟩, _, gives⟩ := Option.bind_eq_some_iff.1 gives
       dsimp only at gives

@@ -1,3 +1,22 @@
+import Fixtures.Review2427
+import Fixtures.Review2427Laws
+import Fixtures.Review2427Again
+import Fixtures.Review2427Third
+import Fixtures.Review2427Fourth
+import Fixtures.ReadingLaws
+import Fixtures.ReadingProbe
+import Fixtures.ReadingAdmission
+import Fixtures.ReadingAfter
+import Fixtures.ReadingEdges
+import Fixtures.ReadingRows
+import Fixtures.Review2428
+import Fixtures.Review2424Again
+import Fixtures.Review1926Again
+import Fixtures.Review2424Third
+import Fixtures.Review2268Runs
+import Fixtures.Review2268Tables
+import Fixtures.DescriptorBorrows
+import Fixtures.DescriptorPrograms
 import Fixtures.Provisional
 import Fixtures.Prelude
 import Fixtures.PreludeCalls
@@ -30,6 +49,8 @@ import Fixtures.PassedValues
 import Fixtures.RowOperands
 import Fixtures.RowPrograms
 import Fixtures.TypedRows
+import Fixtures.TypingLimits
+import Fixtures.ConstructionTables
 import Fixtures.MemberTails
 import Fixtures.FirstCaseTyped
 import Fixtures.EventReadCases
@@ -113,6 +134,8 @@ import Fixtures.SiteStates
 import Fixtures.MemberQuotients
 import Fixtures.MemberResultCases
 import Fixtures.MemberResults
+import Fixtures.MemberClauseChecks
+import Fixtures.MemberClauseCases
 import Fixtures.MemberClauses
 import Fixtures.DerivedSites
 import Fixtures.NestedSites
@@ -397,6 +420,7 @@ import Fixtures.HeaderChanges
 import Fixtures.HeaderIdentities
 import Fixtures.ArrivalValues
 import Fixtures.QueryAnswers
+import Fixtures.QueryOrigins
 import Fixtures.ChangedParts
 import Fixtures.CallValues
 import Fixtures.HeaderPartsGrown
@@ -574,6 +598,7 @@ import Fixtures.ProgramCallables
 import Fixtures.ProgramCalls
 import Fixtures.ProgramRows
 import Fixtures.ProgramStates
+import Fixtures.DeclarationReading
 import Fixtures.ProgramSource
 import Fixtures.ReadBodyUnread
 import Fixtures.ReadBodyWrites
@@ -653,3 +678,4 @@ import Fixtures.LocalRanges
 import Fixtures.ReadRegions
 import Fixtures.WindowInputs
 import Fixtures.BoundaryWalk
+import Fixtures.RangeInterference
