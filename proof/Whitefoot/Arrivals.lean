@@ -140,12 +140,11 @@ def placesAt (entry : Store) (opened : List (String × Place)) (act : ActId) (re
     | none => if declaredInBody x then some (Place.binding act r) else referredPlace entry act x
   | none => some (Place.binding act r)
 
-/-- What an activation's arrivals so far give the next: the store at its
-first arrival, its entry; the point of its latest arrival; for each join
-point it arrived at, named by `joinOf`, the index among that point's
-predecessors of the point it came from at its latest arrival there; and for
-each root an atomic statement opened, named by `opens`, its place since the
-statement's block was last entered. -/
+/-- An activation keeps its entry store and latest machine point. For each
+symbolic join, `took` keeps the most recently selected input index. A single
+machine edge can select inputs at several joins without stopping at them.
+For each root opened by an atomic statement, `opened` keeps its place since
+the last entry into the statement's block. -/
 structure ArrivalRecord (P : Type) where
   entry : Store
   last : P
@@ -180,6 +179,60 @@ def setTook (took : List (String × Nat)) (j : String) : Option Nat → List (St
     else took ++ [(j, i)]
   | none => took.filter (·.1 != j)
 
+/-- Events in order between two machine points. A read observes the
+choices so far, including those retained from earlier transitions. -/
+inductive EdgeEvent where
+  | choose (selector : String) (input : Nat)
+  | read (pos : List Nat)
+  deriving DecidableEq, Repr
+
+abbrev Choices := List (String × Nat)
+
+def EdgeEvent.advance (taken : Choices) : EdgeEvent → Choices
+  | .choose j i => setTook taken j (some i)
+  | .read _ => taken
+
+def recordEdge (taken : Choices) (events : List EdgeEvent) : Choices :=
+  events.foldl EdgeEvent.advance taken
+
+/-- Each read paired with the record it observes. Keep occurrences in
+order even when two reads have the same choices. -/
+def edgeReads (taken : Choices) : List EdgeEvent → List (List Nat × Choices)
+  | [] => []
+  | .choose j i :: rest => edgeReads (setTook taken j (some i)) rest
+  | .read pos :: rest => (pos, taken) :: edgeReads taken rest
+
+theorem edgeReads_append (taken : Choices) (xs ys : List EdgeEvent) :
+    edgeReads taken (xs ++ ys) = edgeReads taken xs ++ edgeReads (recordEdge taken xs) ys := by
+  induction xs generalizing taken with
+  | nil => rfl
+  | cons x xs ih =>
+    cases x <;> simp only [List.cons_append, edgeReads, ih, recordEdge, List.foldl_cons, EdgeEvent.advance]
+
+theorem edgeReads_prefix (taken : Choices) (xs ys : List EdgeEvent) (pos : List Nat) :
+    (edgeReads taken (xs ++ .read pos :: ys))[(edgeReads taken xs).length]? =
+      some (pos, recordEdge taken xs) := by
+  rw [edgeReads_append, List.getElem?_append_right (Nat.le_refl _), Nat.sub_self, edgeReads]
+  rfl
+
+/-- An edge's itinerary lists its symbolic choices and reads in order.
+Only when the itinerary is absent does `JoinMap.record` consult `terminal`
+and look up the source in the destination's predecessor list. -/
+structure JoinMap (P : Type) where
+  terminal : P → Option String
+  itinerary : P → P → Option (List EdgeEvent) := fun _ _ => none
+
+instance {P : Type} : CoeFun (JoinMap P) (fun _ => P → Option String) := ⟨JoinMap.terminal⟩
+
+def JoinMap.record {P : Type} [BEq P] (joins : JoinMap P) (preds : P → List P)
+    (src dst : P) (taken : Choices) : Choices :=
+  match joins.itinerary src dst with
+  | some events => recordEdge taken events
+  | none =>
+    match joins.terminal dst with
+    | some j => setTook taken j ((preds dst).findIdx? (· == src))
+    | none => taken
+
 /-- The places of the roots atomic statements opened, `opened`, after
 activation `act` enters a block in `store`: `pairs` lists each root the
 statement opens with the statement's binding, and the root is where that
@@ -197,15 +250,16 @@ it. -/
 def joinPoint {P : Type} [BEq P] [PointReading P] (last here : P) : P :=
   if PointReading.statement here == PointReading.statement last then here else PointReading.statement here
 
-/-- The records after arrival `a`, in machine `m`. The record of the arrival's
-strand and activation (`recordKey`) begins with `m`'s store as its entry where it has none;
-at a join point (`joinPoint`), the join took the edge from the activation's latest point;
-where that point enters an atomic statement's block, the statement's state is
-where its binding points in `m` (`openedAfter`, by the pairs `opens` gives the
-point); the arrival's point becomes the latest. An edge from an overlap
-member's return is its statement's, so the latest point is compared with a
-join's predecessors as its statement. -/
-def arrivalStep {P : Type} [BEq P] [PointReading P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String))
+/-- The first arrival for a strand and activation (`recordKey`) saves the
+entry store. On later arrivals the previous point's statement and `joinPoint`
+identify the machine edge, accounting for overlap members. `JoinMap.record`
+replays its itinerary in order. Each choice updates that join's input and
+each read sees the choices so far. Even an empty itinerary is complete.
+Only if there is no itinerary and the destination has a terminal join does
+the source's position in `preds` supply the index. A missing source then
+clears that join's choice. `openedAfter` records the places opened by the
+previous statement. The current point becomes the latest. -/
+def arrivalStep {P : Type} [BEq P] [PointReading P] (joinOf : JoinMap P) (preds : P → List P) (opens : P → List (String × String))
     (w : ArrivalState P) (a : StepArrival P) (m : Machine P) : ArrivalState P :=
   let here := a.frame.point
   let next : ArrivalRecord P :=
@@ -213,21 +267,19 @@ def arrivalStep {P : Type} [BEq P] [PointReading P] (joinOf : P → Option Strin
     | none => { entry := m.store, last := here, took := [], opened := [] }
     | some r =>
       { entry := r.entry, last := here,
-        took := match joinOf (joinPoint r.last here) with
-          | some j => setTook r.took j ((preds (joinPoint r.last here)).findIdx? (· == PointReading.statement r.last))
-          | none => r.took,
+        took := joinOf.record preds (PointReading.statement r.last) (joinPoint r.last here) r.took,
         opened := openedAfter m.store a.frame.readAct (opens (PointReading.statement r.last)) r.opened }
   w.put (recordKey a.strand a.frame) next
 
 /-- The records after the arrivals `as` of one step, into machine `m`, in
 order. -/
-def arrivalsInto {P : Type} [BEq P] [PointReading P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String))
+def arrivalsInto {P : Type} [BEq P] [PointReading P] (joinOf : JoinMap P) (preds : P → List P) (opens : P → List (String × String))
     (w : ArrivalState P) (as : List (StepArrival P)) (m : Machine P) : ArrivalState P :=
   as.foldl (fun w a => arrivalStep joinOf preds opens w a m) w
 
 /-- The records after each step of an execution, from machine `m` on to the
 machines `rest`, from the records `w` after the step into `m`. -/
-def recordsAfter {P : Type} [BEq P] [PointReading P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String)) :
+def recordsAfter {P : Type} [BEq P] [PointReading P] (joinOf : JoinMap P) (preds : P → List P) (opens : P → List (String × String)) :
     ArrivalState P → Machine P → List (Machine P) → List (ArrivalState P)
   | _, _, [] => []
   | w, m, m' :: rest =>
@@ -237,7 +289,7 @@ def recordsAfter {P : Type} [BEq P] [PointReading P] (joinOf : P → Option Stri
 /-- The records of an execution whose machines `l` lists from its start, in
 one pass over it: at index `j`, those after the arrivals of steps `0` to
 `j`. -/
-def arrivalRecords {P : Type} [BEq P] [PointReading P] (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String)) :
+def arrivalRecords {P : Type} [BEq P] [PointReading P] (joinOf : JoinMap P) (preds : P → List P) (opens : P → List (String × String)) :
     List (Machine P) → List (ArrivalState P)
   | [] => []
   | m₀ :: rest =>
@@ -264,7 +316,7 @@ def arrivalRead {P : Type} [PointReading P] (σ : StateSetting) (hist : Array Ev
 with its point and what STATE-1 reads of it, from the records after its
 step. -/
 def arrivalsOf {P : Type} [BEq P] [PointReading P] (σ : StateSetting) (hist : Array Event → σ.History)
-    (joinOf : P → Option String) (preds : P → List P) (opens : P → List (String × String)) (referent : String → Option String)
+    (joinOf : JoinMap P) (preds : P → List P) (opens : P → List (String × String)) (referent : String → Option String)
     (l : List (Machine P)) : List (P × ArrivalAt σ) :=
   let records := arrivalRecords joinOf preds opens l
   (List.range l.length).flatMap fun j =>

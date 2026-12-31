@@ -93,7 +93,70 @@ theorem held_decl {scope : List (String × String)} {move : PartMove}
   exact (kids.moved (n := withOperands (.node "expr" [.node "call" ck]) ops) written.prod
     (fun c h => by cases h; exact withOperands_one _ ops)).rows
 
+/-- Replacing operands by held names preserves the declaration. This
+also recovers the source type for the ordinary second row of a move. -/
+theorem moved_declaration {scope : List (String × String)} {stmt : Tree} {m : PartMove}
+    (moves : partMove? scope stmt = some m) (kids : RowKids e stmt) (written : RootTypes.Written e)
+    (decl : declaredCall? prm sp src caller ((rowExprs m.stmt).headD e) = some dc) :
+    ∃ d, declaredCall? prm sp src caller e = some d ∧ d.decl = dc.decl := by
+  obtain ⟨ops, rewritten, _, _, _, atoms, _⟩ := moved_written moves kids.rows written
+  have rows : rowExprs m.stmt = [withOperands e ops] := by
+    rw [rewritten]
+    refine (kids.moved (n := withOperands e ops) written.prod ?_).rows
+    intro c eq
+    rw [eq]
+    exact withOperands_one c ops
+  rw [rows] at decl
+  change declaredCall? prm sp src caller (withOperands e ops) = some dc at decl
+  obtain ⟨ck', call, _⟩ := declared_decl decl
+  obtain ⟨ck, original, rfl⟩ := withOperands_call written.prod atoms call
+  obtain ⟨ks, rfl⟩ := node_of written.prod (by decide)
+  obtain rfl : ks = [.node "call" ck] := original
+  have same := same_decl prm sp src caller ck ops
+  have mapped := same.symm.trans (congrArg (Option.map DeclaredCall.decl) decl)
+  obtain ⟨d, found, sameDecl⟩ := Option.map_eq_some_iff.1 mapped
+  exact ⟨d, found, sameDecl⟩
+
+/-- Recover the declaration needed to name a stage from its actual
+symbolic call, including when the machine reads a rewritten expression. -/
+theorem original_decl {scope : List (String × String)} {es : List Tree} {i : Nat}
+    {second : Bool} {value : Tree} (item : es[i]? = some e) (written : RootTypes.Written e)
+    (listed : listedExpr scope es i second = some value)
+    (decl : declaredCall? prm sp src caller value = some dc) :
+    ∃ d, declaredCall? prm sp src caller e = some d := by
+  simp only [listedExpr, item, Option.bind_some] at listed
+  cases moves : partMove? scope (.node "return_stmt" [e]) with
+  | none =>
+    simp only [moves, Option.some.injEq] at listed
+    subst value
+    exact ⟨_, decl⟩
+  | some m =>
+    have kids : RowKids e (.node "return_stmt" [e]) := .returns _ (by simp [written.prod])
+    cases second with
+    | false => simp [moves] at listed
+    | true =>
+      simp only [moves, ↓reduceIte, Option.some.injEq] at listed
+      subst value
+      obtain ⟨d, found, _⟩ := moved_declaration moves kids written decl
+      exact ⟨d, found⟩
+
 open SourceNames MovedRows
+
+/-- The names used for a list item include its saved operands only
+when the original expression has a partial move. -/
+theorem stage_scope {pt : SourcePt} {pi : PosInfo} {es : List Tree} {i : Nat} {second : Bool}
+    (plain : InfoPlain pi) (stage : listStage? prm src pt.fn pi.stmt pt.phase = some (es, i, second))
+    (item : es[i]? = some e) : ScopePlain (stageNames pi.scope pt.pos es i) := by
+  simp only [stageNames, item, Option.bind_some]
+  cases moves : partMove? pi.scope (.node "return_stmt" [e]) with
+  | none => exact plain.scope
+  | some m =>
+    have inside : e ∈ pi.stmt.kids.filter (·.prod == "expr") := by
+      rw [← (EntryCalls.stage_facts stage).2.1]
+      exact List.mem_of_getElem? item
+    have clean := kid plain.stmt (List.mem_filter.1 inside).1
+    have held := (partMove_plain plain.scope (single clean) moves).2.1
+    exact (SourceNames.heldNames held pt.pos).append plain.scope
 
 /-- At the stage that evaluates the item, the machine and the symbolic
 edge read the same expression under the same names. The earlier stage
@@ -119,17 +182,14 @@ theorem read_item {fn : SourceFn} {pt : SourcePt} {pi : PosInfo} {es : List Tree
     simpa [rowExprs, Tree.prod, Tree.kids] using written.prod
   | some m =>
     obtain ⟨x, dc', rows, made, same⟩ := held_decl moves written decl
-    have inside : e ∈ pi.stmt.kids.filter (·.prod == "expr") := by
-      rw [← (EntryCalls.stage_facts stage).2.1]
-      exact List.mem_of_getElem? item
-    have clean := kid plain.stmt (List.mem_filter.1 inside).1
-    have held := (partMove_plain plain.scope (single clean) moves).2.1
+    have scopePlain := stage_scope (pt := pt) plain stage item
+    simp only [stageNames, item, Option.bind_some, moves] at scopePlain
     cases second with
     | false => simp [moves] at listed
     | true =>
       simp [moves, rows] at listed
       subst value
-      exact ⟨_, dc', rfl, by rw [rows]; rfl, (SourceNames.heldNames held pt.pos).append plain.scope, made, same⟩
+      exact ⟨_, dc', rfl, by rw [rows]; rfl, scopePlain, made, same⟩
 
 /-- A row without a listed expression only holds operands. Its successor
 is the second row of this item, before the stage for the next item. -/

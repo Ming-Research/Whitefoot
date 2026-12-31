@@ -392,6 +392,36 @@ structure Recorded (pre : List (Act (R.setting src))) (act : ActId) (a : Arrival
   moves : ∀ r ver p, Act.write r [] .consumed ver ∈ pre → a.place r = some p →
     ∃ e ∈ stepEvents made last, e.kind = EvKind.access { kind := .consume, place := p }
 
+/-- A delayed production is in the execution. For immediate production,
+the intermediate machine is recovered from the writes in the same step. -/
+theorem host_logs (h : DescribePremises w permits src env start received)
+    (free : RaceFreeRuns (R.started src start received) env)
+    {ms prior : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
+    {now made atEnd : Machine SourcePt} (within : (now :: prior) <:+ ms)
+    {s : StrandId} {act : ActId} {earlier : List (Machine SourcePt)} {g : Frame SourcePt}
+    {strand : Strand SourcePt} {store : Store} {events : List RowEvent}
+    {fn : HostFn} {inputs : List Owned} {waits : Bool} {dest : Place} {writes : List Place}
+    {next : SourcePt} {result : Held} {values : List Held}
+    (row : CallRow R src prior s act made earlier g strand store events (.host fn inputs waits dest writes next))
+    (record : made.record = true)
+    (wrote : HostWrote (now :: prior) s made earlier g strand store events fn inputs waits dest writes next
+      result values atEnd) : (made.afterRow s store events).trace.toList <+: atEnd.trace.toList := by
+  have sub := (List.suffix_cons now prior).trans within
+  cases waits with
+  | true =>
+    simp only [HostWrote, ↓reduceIte, List.tail_cons] at wrote
+    obtain ⟨before, later, _, _, sub', lt, _⟩ := wrote
+    obtain ⟨_, _, _, step⟩ := next_machine ms atEnd (before :: later) ex (sub'.trans sub)
+      (Nat.lt_of_le_of_lt sub'.length_le (Nat.lt_of_lt_of_le (Nat.lt_succ_self _) within.length_le))
+    exact called_logs h free ex sub row trivial sub' (Nat.lt_succ_of_lt lt)
+      (ReadyArrivalsProof.running_of_stepAt step)
+  | false =>
+    simp only [HostWrote, Bool.false_eq_true, ↓reduceIte] at wrote
+    obtain ⟨_, _, run⟩ := wrote
+    obtain ⟨es, trace, _⟩ :=
+      (WaysKept.immediate_writes ((Machine.afterRow_record _ _ _ _).trans record) run).logs
+    exact ⟨es, trace.symm⟩
+
 theorem call_recorded (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
     {ms : List (Machine SourcePt)} (ex : Execution (R.started src start received) env ms)
@@ -434,21 +464,7 @@ theorem call_recorded (h : DescribePremises w permits src env start received)
   | host fn inputs waits dest writes next running result values found host wrote =>
     obtain rfl := Option.some.inj (row.running.symm.trans found)
     have quiet := WaysKept.host_quiet h free ex sub row host wrote
-    refine entered trivial ?_ quiet
-    cases waits with
-    | true =>
-      simp only [HostWrote, ↓reduceIte, List.tail_cons] at wrote
-      obtain ⟨before, later, _, _, sub', lt, _⟩ := wrote
-      obtain ⟨_, _, _, step⟩ := next_machine ms atEnd (before :: later) ex (sub'.trans sub)
-        (Nat.lt_of_le_of_lt sub'.length_le (Nat.lt_of_lt_of_le (Nat.lt_succ_self _) within.length_le))
-      exact called_logs h free ex sub row trivial sub' (Nat.lt_succ_of_lt lt)
-        (ReadyArrivalsProof.running_of_stepAt step)
-    | false =>
-      simp only [HostWrote, Bool.false_eq_true, ↓reduceIte] at wrote
-      obtain ⟨_, _, run⟩ := wrote
-      obtain ⟨es, trace, _⟩ :=
-        (WaysKept.immediate_writes ((Machine.afterRow_record _ _ _ _).trans record) run).logs
-      exact ⟨es, trace.symm⟩
+    exact entered trivial (host_logs h free ex within row record wrote) quiet
   | joined =>
     refine ⟨List.prefix_refl _, fun _ => rfl, fun r ver p mem _ => ?_⟩
     have phase : g.point.phase = 5 :=
