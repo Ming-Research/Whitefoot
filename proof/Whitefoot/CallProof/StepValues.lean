@@ -588,7 +588,7 @@ theorem fed {z : Machine P} {src : StepSource} (stays : RowsStayLocalIn c env z)
           have found' : n'.store.root? R = some h := by
             rw [eq] at found
             exact found
-          have how := from_ ((receives_counts (ReplaySteps.rowMachine_counts _ _ _ _) ctl).trans value) R h found' ne
+          have how := from_ ((receives_counts (ReplaySteps.rowMachine_counts _ _ _ _ _) ctl).trans value) R h found' ne
           rw [ReplaySteps.rowMachine_store] at how
           rcases how with old | ⟨⟨v, passed, same⟩, b, i, root, fresh⟩
           · exact ((row_recorded valid ran).2 R h old ne).imp id fun bound =>
