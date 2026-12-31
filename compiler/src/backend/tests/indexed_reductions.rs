@@ -315,7 +315,7 @@ fn {name}_called() -> made: Box<Array<{ty}, 8>> pure {{
 /// The join reads and writes no element its leaf left at the identity: an
 /// enclosing split may be writing it meanwhile. It compares the private cell
 /// with the identity of the operation before it reads or writes the element. A
-/// wrong constant there seldom changes a value, so no run of a program shows it.
+/// wrong constant there may leave every value right, so the code is checked.
 #[test]
 fn the_join_decides_from_the_private_cell_before_it_touches_the_element() {
     let module = emit_with_overlap(joined_source().as_bytes());
