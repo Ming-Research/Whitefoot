@@ -1,0 +1,31 @@
+name: tmp-lean-estimate
+on:
+  push:
+    branches: ['wf-try/**']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  snapshot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - uses: actions/cache/restore@v6
+        with:
+          path: proof/whitefoot-times
+          key: proof-times-Linux-none
+          restore-keys: proof-times-Linux-
+      - name: One list, main's select and share, and the estimate
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: python3 -B .github/workflows/tmp-lean-estimate.py snapshot
+  finished:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with: {fetch-depth: 0}
+      - name: The estimate of runs that have finished
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: python3 -B .github/workflows/tmp-lean-estimate.py finished
