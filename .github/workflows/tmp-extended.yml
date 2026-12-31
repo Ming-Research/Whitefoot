@@ -19,7 +19,7 @@ jobs:
           python3 .github/tmp-lab.py "$GITHUB_WORKSPACE" "$lab"
           cd "$lab"
           compiler="$GITHUB_WORKSPACE/compiler/target/gate/whitefootc"
-          for m in pkg::extended pkg::float_text std::extended std::float_text; do
+          for m in pkg::driver pkg::extended pkg::float_text std::extended std::float_text; do
             status=0
             timeout 900 "$compiler" --graph modules.wfg --check-module $m --report --diagnostic-format json > out 2> err || status=$?
             echo "@@ $m exit $status"

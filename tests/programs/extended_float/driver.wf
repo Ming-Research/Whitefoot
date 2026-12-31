@@ -343,10 +343,8 @@ fn guard_intact(guard: &[u8], from_index: u64, to_index: u64) -> intact: Bool re
     let before_end = index < to_index;
     let inside = band(at_or_after, before_end);
     if inside {
-    } else {
-      if guard^[index] != 88_u8 {
-        return False();
-      }
+    } else if guard^[index] != 88_u8 {
+      return False();
     }
   }
   return True();

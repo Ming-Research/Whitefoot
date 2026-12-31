@@ -19,4 +19,7 @@ for name in ("float_text", "extended"):
         (target / record.name).write_text(text)
     interface = target / "module.wfm"
     interface.write_text(interface.read_text() + moved)
-(out / "modules.wfg").write_text("pkg::extended: [];\npkg::float_text: [std::extended];\n")
+(out / "modules.wfg").write_text("pkg::extended: [];\npkg::float_text: [std::extended];\npkg::driver: [std::extended, std::float_text, std::fs, std::io, std::process, std::time];\n")
+(out / "driver").mkdir()
+(out / "driver/module.wfm").write_text("\n")
+(out / "driver/driver.wf").write_text((root / "tests/programs/extended_float/driver.wf").read_text())
