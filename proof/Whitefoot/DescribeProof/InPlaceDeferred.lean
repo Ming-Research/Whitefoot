@@ -72,7 +72,7 @@ theorem deferred_completion {act : ActId} {reach : StrandReach} {u store : Store
     have one : fn.results.length = 1 := single_count count
     have single : ((List.range 1).map (returnedSlot act pt.pos)).zip [Held.owned v] =
         [(returnedSlot act pt.pos 0, .owned v)] := rfl
-    rw [one, single, ite_eq_left inside, ite_eq_right (by simp [phase])] at ran
+    rw [one, single, ite_eq_right (by simp [phase])] at ran
     change execRow reach (.write (returnedSlot act pt.pos 0) (.owned v)
       (edge (fun q _ => q) prm posInfo fn act pt.pos pt.phase [] (some ((pt.pos, 12), [])))) u own = _ at ran
     rw [execRow] at ran
@@ -331,7 +331,7 @@ theorem Saving.goes (o : Saving R src m prior s f S inputs cut done a held u acc
         .goto ⟨f.point.fn, f.point.pos, 14, none⟩
       rw [here.caller]
     have acts : d.acts = done := by rw [mem]
-    refine ⟨[], [], _, a, held, .nil _ _ _, {
+    refine ⟨[], [], hiddenName s!"ret{0}" f.point.pos :: temps, a, held, .nil _ _ _, {
       acts := ⟨[], by rw [acts, List.map_nil, List.append_nil], .refl _⟩
       ordered := by rw [acts, List.nil_append, List.map_nil, List.append_nil]
       only := fun _ no => nomatch no
