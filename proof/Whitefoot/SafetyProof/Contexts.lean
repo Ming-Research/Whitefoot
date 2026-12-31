@@ -2,7 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.SourceWaits
 public import Whitefoot.FormedRows
-public import Whitefoot.SafetyProof.Ownership
+public import Whitefoot.SafetyProof.OwnershipContents
 public import Whitefoot.SafetyPremises.Launched
 public import Whitefoot.ConcurrencyProof.PlainPoints
 public import Whitefoot.ConcurrencyProof.StatementStops

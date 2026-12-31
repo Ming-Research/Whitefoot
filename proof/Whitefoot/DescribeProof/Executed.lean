@@ -5,7 +5,6 @@ public import Whitefoot.DescribeProof.CallerRecords
 public import Whitefoot.DescribeStatements
 public import Whitefoot.OwnProofs.CountedRuns
 public import Whitefoot.SafetyProof.Contexts
-public import Whitefoot.SafetyProof.OwnershipContents
 
 /-!
 # What an executed prefix gives the description of its newest machine
