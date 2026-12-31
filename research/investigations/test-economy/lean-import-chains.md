@@ -74,7 +74,8 @@ So most of each file is needed, through other files, by most of what imports it.
 Dividing pays where many lines are not: Interface, where 398 of the 890 lines
 changed since 2026-12-24 lie in that part, and StateCode, with 260 of 1,389.
 
-Two imports carry much of the difference. `OwnStatements` imports
+Two imports carry much of the difference (the three root files are left out of
+these two counts). `OwnStatements` imports
 `Interface.Constructs` and uses nothing of it: without it Rows reaches 2,502.
 `StateCode` without its unused imports lowers Realizes to 3,245.
 
