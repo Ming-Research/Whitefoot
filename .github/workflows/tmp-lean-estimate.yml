@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runs: [fast.yml fast 1, fast.yml fast 2, proof.yml formal 1]
+        runs: [fast.yml fast 1, fast.yml fast 2, fast.yml fast 3, fast.yml fast 4, proof.yml formal 1]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

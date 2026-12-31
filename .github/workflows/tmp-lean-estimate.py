@@ -93,7 +93,7 @@ def one(run_check):
     if first not in text: return 'log without the choice'
     listed = LINE.findall(text[first]); commit = re.search(r'^\s*ref: ([0-9a-f]{40})$', text[first], re.M)
     if not listed or not commit: return 'no list in the log'
-    builders = [text[n] for n in (parts or [last]) if n in text]
+    builders = [text[n] for n in [*parts, last] if n in text and (n in parts or jobs[last]['conclusion'] in ('success', 'failure'))]
     if not builders: return 'no log of a build'
     built, failed = set(), set()
     for t in builders:
@@ -103,8 +103,13 @@ def one(run_check):
     count = re.search(r'(\d+) of (\d+) modules to rebuild \((\d+) changed', whole)
     restored = re.search(r'^(?:Cache restored from key: |Restored )((?:proof-lake-v2|fast-proof-v3)-\S+)$', builders[0], re.M)
     ends = sorted({jobs[n]['conclusion'] for n in (parts or [last])})
+    joined = re.search(r'^Restored (\S+)$', whole, re.M)
+    from datetime import datetime
+    at = lambda t: datetime.fromisoformat(t.replace('Z', '+00:00'))
+    took = [(at(x['completed_at']) - at(x['started_at'])).seconds for n in parts for x in jobs[n]['steps']
+            if x['name'] == "Build this machine's modules" and x['completed_at'] and x['started_at']]
     return dict(run=run['id'], at=run['created_at'], check=check, commit=commit[1], listed=listed, parts=len(parts), ends='+'.join(ends),
-                count=count and count.groups(), restored=restored and restored[1], built=built, failed=failed)
+                count=count and count.groups(), restored=restored and restored[1], built=built, failed=failed, joined=joined and joined[1], took=max(took, default='-'))
 def importers(commit):
     r = sh('git', 'grep', '-E', r'^ *(public +)?(meta +)?import +', commit, '--', 'proof/*.lean')
     of = collections.defaultdict(set)
@@ -121,7 +126,7 @@ def closure(names, of):
 def finished(wf, check, page):
     print(json.loads(ask('rate_limit'))['rate'])
     ids = {}
-    for r in json.loads(ask(f'repos/{REPO}/actions/workflows/{wf}/runs?per_page={100 if check == "fast" else 40}&status=completed&page={page}') or b'{}').get('workflow_runs', []):
+    for r in json.loads(ask(f'repos/{REPO}/actions/workflows/{wf}/runs?per_page=50&status=completed&page={page}') or b'{}').get('workflow_runs', []):
         ids[r['id']] = (r, check)
     for n in NAMED if (check, page) == ('fast', '1') else ():
         r = ask(f'repos/{REPO}/actions/runs/{n}')
@@ -131,7 +136,7 @@ def finished(wf, check, page):
     print(len(ids), 'finished runs searched,', len(found), 'with a choice and a build;', collections.Counter(x for x in got if isinstance(x, str)))
     print(failures)
     tally = collections.Counter()
-    print('\t'.join('run at check commit state start order parts ends estimate select record lake_built lake_failed stopped_by_failure unchanged_products beyond uncounted'.split()))
+    print('\t'.join('run at check commit state start order parts ends estimate select record lake_built lake_failed stopped_by_failure unchanged_products beyond uncounted build_s join codes'.split()))
     there = {f['commit'] for f in found if have(f['commit'])}
     def judge(f):
         if not f['restored']: tally['no restored key'] += 1; return
@@ -149,14 +154,20 @@ def finished(wf, check, page):
         kind = 'failed' if '-partial-' in r else 'passed'
         made = f['built'] | f['failed']
         # What imports a module that failed is not made; the rest that is not made is as it was.
-        stopped = closure(f['failed'], importers(f['commit'])) - made
-        left = None if e is None else e - len(made | stopped)
+        # A failed module of the library also stops what loads the library.
+        of = importers(f['commit'])
+        library = lambda n: n.split('.')[0] in ('Whitefoot', 'Fixtures')
+        stopped = closure(f['failed'], of)
+        if any(map(library, stopped)): stopped |= {n for n in closure({x for x in of if library(x)}, of) if not library(n)}
+        stopped -= made
+        u = a.get('uncounted')
+        left = None if e is None else e + u - len(made | stopped)
         row = [f['run'], f['at'], f['check'], f['commit'][:10], a['state'], kind, order, f['parts'], f['ends'], e, chose.get(r),
                f['count'][0] if f['count'] else '-', len(f['built']), len(f['failed']), len(stopped), max(left, 0) if left is not None else '-',
-               max(-left, 0) if left is not None else '-', a.get('uncounted')]
+               max(-left, 0) if left is not None else '-', u, f['took'], 'other-join' if f['joined'] and f['joined'] != r else '-', ' '.join(x for x in a['uncertain'] if x in ('fixture_inputs', 'shared_library', 'failed_build_without_roots'))]
         print('\t'.join(map(str, row)) + '\n', end='', flush=True)
-        tally[f['check'], kind, order, 'select equal' if e == chose.get(r) else 'SELECT DIFFERS'] += 1
+        tally[f['check'], kind, order, 'select equal' if e == chose.get(r) else 'SELECT DIFFERS', 'within' if left is not None and left >= 0 else 'BEYOND'] += 1
     with ThreadPoolExecutor(4) as pool: list(pool.map(judge, found))
     for k, v in sorted(tally.items(), key=str): print(v, k)
-NAMED = [53035972170, 53029075708, 53029260272, 53029294507, 53029499592, 53030094603, 53030420575]
+NAMED = [53042479669, 53042482730, 53035972170, 53029075708, 53029260272, 53029294507, 53029499592, 53030094603, 53030420575]
 globals()[sys.argv[1]](*sys.argv[2:])
