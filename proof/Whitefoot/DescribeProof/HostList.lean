@@ -166,6 +166,7 @@ theorem host_list_delivery {R : Reader} {w : Witness R} {permits : HostPermits} 
     (history : a2.history = R.history src atEnd.trace)
     (delivery : Arrivals.JoinWrite (Readable id s strand.holding) atEnd.trace m.trace (listSlot f.readAct i)) :
     ReceivesDelivery R src m prior s f ed c st a1 args a2 result := by
+  unfold ReceivesDelivery
   intro S vs follow
   have refs := host_refs h covered free so row granted wrote at_ land.arguments places replay
   have before := soFar_before so row.before

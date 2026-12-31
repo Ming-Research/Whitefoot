@@ -116,6 +116,7 @@ example {R : Reader} {w : Witness R} {src : SourceProgram} {made : Machine Sourc
         HostCalls.PlainReference state x.1 t e.held ∨
           (heldPlaces e.held = [] ∧ state.formal? t.root = none)) :
     HostCalls.HostWriteInputs w src made earlier s g st pre inputs info a1 out params := by
+  unfold HostCalls.HostWriteInputs
   intro state v hv cov e he region listed x actual t only indirect
   obtain ⟨empty, ordinary⟩ :=
     (simple v hv cov e he region listed x actual t only).resolve_left indirect
@@ -443,7 +444,7 @@ private def rangeResult (values : List Held) (claimed : Option (List Held) := no
   guard (atEnd.store.get? dest).isNone
   return (targets.map Prod.fst == cells && hostWritesFit p.setting targets values,
     cells.map (read atEnd.store), cells.map (read call.moment.store),
-    read call.moment.store dest))
+    read call.moment.store dest)
 
 #eval StartedArguments.expect "a full range write" (rangeResult [byte 10, byte 11])
   (some (true, [some 10, some 11], [some 10, some 11], some 7))
