@@ -285,18 +285,18 @@ theorem header_open (accepts : R.Accepts src) (reads : R.Reads src) (laws : Stat
     (∃ x ∈ f.params, r = referentName x) ∨ ∃ b, AtomicPoints.RootAt f b r ∧ AtomicPoints.Around f.body b pos := by
   obtain ⟨settled, sig, entry, counts, P, _⟩ := RootTypes.part_placed R src accepts reads laws hf
   obtain ⟨rootTy, pageTy, map⟩ := RootTypes.map_read reads hf
-  have O := RootTypes.walk_ok (c := R.symbolic src) (derives := R.derives src) reads laws hf map entry
-    (RootTypes.entry_formed P entry) counts
+  have O := RootTypes.walk_ok (S := stateAt (R.symbolic src) (R.derives src)) (jump := fun _ _ => False) reads
+    laws hf map entry (RootTypes.entry_formed P entry) counts
   have known : ∀ e ∈ liveEdges (R.params src) (R.stateParams src) (R.source src) f, ∀ st,
       stateAt (R.symbolic src) (R.derives src) (SPt.of e.src) = some st →
-      RootTypes.At (RootTypes.Want (R.params src) (R.stateParams src) (R.source src) f)
+      RootTypes.At (RootTypes.WantArrived (R.params src) (R.stateParams src) (R.source src) f)
         (RootTypes.Reached (R.params src) (R.stateParams src) (R.source src) f) e.src.pos e.src.phase st := by
     intro e he st hst
     obtain ⟨_, efn, ecaller⟩ := live_at _ _ _ _ he
     rw [SPt.of_plain ecaller] at hst
-    exact (RootTypes.base_all laws P entry O _ st hst efn).1 (.inl tagClass_empty) st hst
+    exact (RootTypes.base_all laws P.states entry O _ st hst efn).1 (.inl tagClass_empty) st hst
   have W := open_walk reads laws hf (not_nested accepts.contexts hf) entry (RootTypes.entry_formed P entry) O known
-  have typed := (RootTypes.base_all laws P entry W _ st state rfl).2.2 tagClass_header st state
+  have typed := (RootTypes.base_all laws P.states entry W _ st state rfl).2.2 tagClass_header st state
   obtain ⟨ty, ht⟩ := Writes.version_typed (Extend.wellFormed_iff.1 (accepted_wellFormed R src accepts reads laws _ _ state)) has
   exact typed r ty (RootTypes.rootTyOf_some has ht) ref
 

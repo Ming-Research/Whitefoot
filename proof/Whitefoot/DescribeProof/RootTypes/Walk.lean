@@ -284,8 +284,9 @@ variable (sig : EntrySig σ) (c : SrcCode σ) (derives : State σ → Obligation
 
 /-- What the edges of a function owe, for the types its points want.
 
-`clean` says what the header of a loop, at the loop's position, or a function's
-entry, at no position, keeps of the types of the roots.
+The table `S` gives the states of the points. `clean` says what the header of a
+loop, at the loop's position, or a function's entry, at no position, keeps of
+the types of the roots.
 
 - `wantWay`: what a point wants may come on the way from it.
 - `cleanEntry` and `cleanHead`: the first point wants what the entry keeps, and
@@ -295,11 +296,12 @@ entry, at no position, keeps of the types of the roots.
   passes keeps.
 - `binder`: a counted loop's own edge passes nothing before the header, makes no
   call, and gives the binder's root a version.
-- `moved`: what a statement's first point wants of the types is nothing of the
-  statement's own, so the first point of another may take the same state.
+- `moved`: where the first point of one statement takes the state of another's,
+  as `jump` says, what the types there are to be is the same.
 - `resPlain`, `resHeader` and `resJoin`: what `Res` says beside the types is
   nothing at a statement's first point, past a header, and where two edges meet. -/
-structure WalkOk (want way : SPos → Nat → String → σ.Ty → Prop) (clean : SPos → String → σ.Ty → Prop)
+structure WalkOk (S : SPt → Option (State σ)) (jump : SPos → SPos → Prop)
+    (want way : SPos → Nat → String → σ.Ty → Prop) (clean : SPos → String → σ.Ty → Prop)
     (Res : SPos → Nat → State σ → Prop) (gone : SymEdge σ → List String) : Prop where
   cleanEntry : ∀ r ty, clean [] r ty → want (entryOf f).pos (entryOf f).phase r ty
   cleanHead : ∀ e ∈ liveEdges prm sp src f, ∀ q, Formed.headerOf e.passed = some q → ∀ r ty, clean q r ty →
@@ -307,18 +309,19 @@ structure WalkOk (want way : SPos → Nat → String → σ.Ty → Prop) (clean 
   wantWay : ∀ pos phase r ty, want pos phase r ty → way pos phase r ty
   stable : ∀ pos phase, Stable (Res pos phase)
   entry : ∀ r ty, (stateAtEntry σ sig).rootTyOf r = some ty → clean [] r ty
-  moved : ∀ pos pos' r ty, want pos 0 r ty → want pos' 0 r ty
+  moved : ∀ pos pos', jump pos pos' → ∀ r ty, want pos 0 r ty → want pos' 0 r ty
   resPlain : ∀ pos st, Res pos 0 st
   resHeader : ∀ e ∈ liveEdges prm sp src f, Formed.headerOf e.passed ≠ none → ∀ st, Res e.dst.pos e.dst.phase st
   resJoin : ∀ e ∈ liveEdges prm sp src f, ∀ e' ∈ liveEdges prm sp src f, e.dst = e'.dst → e.src ≠ e'.src →
     ∀ st, Res e.dst.pos e.dst.phase st
-  edge : ∀ e ∈ liveEdges prm sp src f, ∀ st, At want Res e.src.pos e.src.phase st → EdgeKeeps way Res (gone e) e st
+  edge : ∀ e ∈ liveEdges prm sp src f, ∀ st, S (SPt.of e.src) = some st → At want Res e.src.pos e.src.phase st →
+    EdgeKeeps way Res (gone e) e st
   left : ∀ e ∈ liveEdges prm sp src f, ∀ r ty, way e.src.pos e.src.phase r ty → r ∉ gone e →
     want e.dst.pos e.dst.phase r ty ∧ ∀ q, Formed.headerOf e.passed = some q → clean q r ty
   binder : ∀ e ∈ liveEdges prm sp src f, ∀ q o b, entersOwn e q = true → Formed.headerOf e.passed = some q →
     Kernel.headerOf prm sp src f q e.dst (liveEdges prm sp src f) = some o →
     (headerInfo f settled q o).counted = some b → e.call = none ∧ (∃ rest, e.passed = .header q :: rest) ∧
-      ∀ st, At want Res e.src.pos e.src.phase st → st.actsFormed e.acts = true →
+      ∀ st, S (SPt.of e.src) = some st → At want Res e.src.pos e.src.phase st → st.actsFormed e.acts = true →
         ∃ ty, (st.applyAll e.acts).rootTyOf b.root = some ty
 
 /-- What the edges of a function owe beside, for the states on the way through a
@@ -337,11 +340,12 @@ structure ListsOk (want way : SPos → Nat → String → σ.Ty → Prop) (clean
 
 /-- Where the state of a point of the function comes from: what its entry in the
 function's code takes, or, where a member is entered from its launch alone,
-the state of another statement's first point. -/
-def ArisesAt (S : SPt → Option (State σ)) (P : SPt → State σ → Prop) (p : SPt) (st : State σ) : Prop :=
+the state of another statement's first point, which `jump` allows. -/
+def ArisesAt (S : SPt → Option (State σ)) (jump : SPos → SPos → Prop) (P : SPt → State σ → Prop)
+    (p : SPt) (st : State σ) : Prop :=
   (∃ i, (p, i) ∈ (buildFn prm sp src f settled).table ∧ TableFrom S derives P st i) ∨
   ∃ a b : SourcePt, p = SPt.of b ∧ (a.fn = f.name ∧ a.caller = none ∧ a.phase = 0) ∧
-    (b.fn = f.name ∧ b.caller = none ∧ b.phase = 0) ∧
+    (b.fn = f.name ∧ b.caller = none ∧ b.phase = 0) ∧ jump a.pos b.pos ∧
     ∃ s, S (SPt.of a) = some s ∧ P (SPt.of a) s ∧ Measured s st
 
 /-- An entry of a point on the way of an edge, which no member's entrance
@@ -351,12 +355,12 @@ def OnWay : Into σ SPt → Prop
   | _ => False
 
 /-- A table of states over the function's code. A point may have none. -/
-structure StateTable (S : SPt → Option (State σ)) : Prop where
+structure StateTable (S : SPt → Option (State σ)) (jump : SPos → SPos → Prop) : Prop where
   wf : ∀ p st, S p = some st → WF st
   came : ∀ x ∈ (buildFn prm sp src f settled).table, ∀ st, S x.1 = some st → OnWay x.2 →
     TableFrom S derives (fun _ _ => True) st x.2
   induct : ∀ P : SPt → State σ → Prop,
-    (∀ p st, S p = some st → (p.fn = f.name → ArisesAt prm sp src f settled derives S P p st) → P p st) →
+    (∀ p st, S p = some st → (p.fn = f.name → ArisesAt prm sp src f settled derives S jump P p st) → P p st) →
       ∀ p st, S p = some st → P p st
 
 /-- The function's code is a part of a formed code. -/
@@ -367,7 +371,7 @@ structure Placed : Prop where
   stated : ∀ x ∈ (buildFn prm sp src f settled).table, ∃ st, stateAt c derives x.1 = some st
   only : ∀ p ∈ SymCode.order c, p.fn = f.name → ∃ i, (p, i) ∈ (buildFn prm sp src f settled).table
 
-variable {prm sp src f settled sig c derives} {S : SPt → Option (State σ)}
+variable {prm sp src f settled sig c derives} {S : SPt → Option (State σ)} {jump : SPos → SPos → Prop}
 
 theorem Placed.came (P : Placed prm sp src f settled c derives) {x : SPt × Into σ SPt}
     (hx : x ∈ (buildFn prm sp src f settled).table) {st : State σ} (h : stateAt c derives x.1 = some st) :
@@ -376,7 +380,7 @@ theorem Placed.came (P : Placed prm sp src f settled c derives) {x : SPt × Into
   rwa [P.into x hx] at this
 
 theorem Placed.states (P : Placed prm sp src f settled c derives) :
-    StateTable prm sp src f settled derives (stateAt c derives) where
+    StateTable prm sp src f settled derives (stateAt c derives) jump where
   wf := P.wf
   came := fun _ hx _ h _ => (P.came hx h).comes
   induct := fun Q each p st h => by
@@ -410,8 +414,8 @@ theorem call_typed (hl : StateLaws σ) {W : String → σ.Ty → Prop} {s u : St
 /-- An edge's chain from a state at its source: the acts before each invariant
 statement give what may come on the way, and at the end the roots `gone` are
 still to leave or gone. -/
-theorem edge_ready (hl : StateLaws σ) (P : StateTable prm sp src f settled derives S)
-    (O : WalkOk prm sp src f settled sig want way clean Res gone) {e : SymEdge σ}
+theorem edge_ready (hl : StateLaws σ) (P : StateTable prm sp src f settled derives S jump)
+    (O : WalkOk prm sp src f settled sig S jump want way clean Res gone) {e : SymEdge σ}
     (he : e ∈ liveEdges prm sp src f)
     (chainIn : ∀ x ∈ (chainOf f (sp.localInvariant f) e).2.1, x ∈ (buildFn prm sp src f settled).table)
     (here : ∀ s, S (SPt.of e.src) = some s → At want Res e.src.pos e.src.phase s) :
@@ -428,7 +432,7 @@ theorem edge_ready (hl : StateLaws σ) (P : StateTable prm sp src f settled deri
         exact P.came x (chainIn x hx) st hst (by rw [eq]; trivial))
       (fun x hx => by cases hx) fun s hs => ?_
     have A := here s hs
-    exact ⟨A.wf, fun r ty h => O.wantWay _ _ r ty (A.typed r ty h), (O.edge e he s A).acts called⟩
+    exact ⟨A.wf, fun r ty h => O.wantWay _ _ r ty (A.typed r ty h), (O.edge e he s hs A).acts called⟩
   | some call =>
     obtain ⟨keep, plain, shape⟩ := chainOf_some f (sp.localInvariant f) e called
     rw [shape] at chainIn ⊢
@@ -447,7 +451,7 @@ theorem edge_ready (hl : StateLaws σ) (P : StateTable prm sp src f settled deri
         P.came (e.callPoint, .continuation (SPt.of e.src) e.acts call.info (call.after.partition keep).2)
           (chainIn _ (by rw [list]; exact List.mem_append_left _ List.mem_cons_self)) s hs trivial
       have A := here s0 h0
-      have K := O.edge e he s0 A
+      have K := O.edge e he s0 h0 A
       obtain ⟨w2, t2⟩ := call_typed hl A.wf (fun r ty h => O.wantWay _ _ r ty (A.typed r ty h)) hf
         (K.before call called hf) apart hi
       obtain ⟨core, left, e', plain', cond⟩ := K.after call called _ w2
@@ -485,7 +489,7 @@ theorem edge_ready (hl : StateLaws σ) (P : StateTable prm sp src f settled deri
         exact O.stable _ _ _ _ (keeps_acts hl w3 ha'.2) q
 
 /-- A walk with no acts from a point whose state has the types `W` allows. -/
-theorem still_ready (hl : StateLaws σ) (P : StateTable prm sp src f settled derives S) {b : SPt} {label : String}
+theorem still_ready (hl : StateLaws σ) (P : StateTable prm sp src f settled derives S jump) {b : SPt} {label : String}
     {rest : List Passed} {W : String → σ.Ty → Prop}
     (chainIn : ∀ x ∈ (passChain (σ := σ) f (sp.localInvariant f) b label (b, []) rest 0 []).1,
       x ∈ (buildFn prm sp src f settled).table)
@@ -568,7 +572,7 @@ theorem rootTyOf_versionType {st : State σ} (w : WF st) {r : String} {ty : σ.T
   exact ht
 
 /-- The state after an edge's last acts has what its target wants. -/
-theorem edge_arrives (hl : StateLaws σ) (O : WalkOk prm sp src f settled sig want way clean Res gone)
+theorem edge_arrives (hl : StateLaws σ) (O : WalkOk prm sp src f settled sig S jump want way clean Res gone)
     {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) {s : State σ} {acts : List (Act σ)}
     (ready : Pending False (way e.src.pos e.src.phase) (gone e) (Res e.dst.pos e.dst.phase) s acts)
     (hf : s.actsFormed acts = true) : At want Res e.dst.pos e.dst.phase (s.applyAll acts) ∧
@@ -582,7 +586,7 @@ theorem edge_arrives (hl : StateLaws σ) (O : WalkOk prm sp src f settled sig wa
     exact (left r ty h1 h2).2 q headed
 
 /-- A loop's own edge ends in a state its header keeps clean. -/
-theorem header_clean (hl : StateLaws σ) (O : WalkOk prm sp src f settled sig want way clean Res gone)
+theorem header_clean (hl : StateLaws σ) (O : WalkOk prm sp src f settled sig S jump want way clean Res gone)
     {e : SymEdge σ} (he : e ∈ liveEdges prm sp src f) {q : SPos} {o : OpenHeader σ} (own : entersOwn e q = true)
     (headed : Formed.headerOf e.passed = some q)
     (opened : Kernel.headerOf prm sp src f q e.dst (liveEdges prm sp src f) = some o)
@@ -600,7 +604,7 @@ theorem header_clean (hl : StateLaws σ) (O : WalkOk prm sp src f settled sig wa
       rw [chainOf_none f _ e called, passes]
       rfl
     rw [last] at hs hf apart
-    obtain ⟨ty0, h0⟩ := has s (here s hs) hf
+    obtain ⟨ty0, h0⟩ := has s hs (here s hs) hf
     have h0 := (apart.rootTyOf b.root).trans h0
     obtain ⟨rl, ru, vl, vu, tl, C⟩ := HeaderBinder.countedOk_of hl hh hb
     have e1 := C.root ty0 (rootTyOf_versionType w h0)
@@ -612,8 +616,9 @@ theorem header_clean (hl : StateLaws σ) (O : WalkOk prm sp src f settled sig wa
 
 /-- A point of a function's code says what the state its walk starts from
 has. -/
-theorem base_all (hl : StateLaws σ) (P : StateTable prm sp src f settled derives S) (entry : sp.entry f = some sig)
-    (O : WalkOk prm sp src f settled sig want way clean Res gone) :
+theorem base_all (hl : StateLaws σ) (P : StateTable prm sp src f settled derives S jump)
+    (entry : sp.entry f = some sig)
+    (O : WalkOk prm sp src f settled sig S jump want way clean Res gone) :
     ∀ p st, S p = some st → Base f S want clean Res p := by
   have table := buildFn_table prm sp src f settled entry
   have entryIn : ∀ x ∈ (entryChain (σ := σ) (sp.localInvariant f) f).1, x ∈ (buildFn prm sp src f settled).table := by
@@ -634,7 +639,8 @@ theorem base_all (hl : StateLaws σ) (P : StateTable prm sp src f settled derive
   refine P.induct (fun p _ => Base f S want clean Res p) ?_
   intro p st hst came fn
   refine (?_ : Base f S want clean Res p) fn
-  rcases came fn with ⟨i, hi, from_⟩ | ⟨a, b, rfl, ⟨afn, acaller, aphase⟩, ⟨_, bcaller, bphase⟩, s, hs, base, m⟩
+  rcases came fn with ⟨i, hi, from_⟩ |
+    ⟨a, b, rfl, ⟨afn, acaller, aphase⟩, ⟨_, bcaller, bphase⟩, jumps, s, hs, base, m⟩
   rotate_left
   · -- Another statement's first point takes the state.
     have A := (base (by rw [SPt.of_plain acaller]; exact afn)).1
@@ -651,7 +657,7 @@ theorem base_all (hl : StateLaws σ) (P : StateTable prm sp src f settled derive
       dsimp only at want ⊢
       rw [aphase] at want
       rw [bphase]
-      exact O.moved _ _ r ty want
+      exact O.moved _ _ jumps r ty want
     · dsimp only
       rw [bphase]
       exact O.resPlain _ _
@@ -977,8 +983,9 @@ theorem Placed.lists (P : Placed prm sp src f settled c derives) {t : SPt × Int
 
 /-- Every state on the way through a list of acts of a function's code has the
 types that may come on the way from its point. -/
-theorem lists_typed (hl : StateLaws σ) (P : StateTable prm sp src f settled derives S) (entry : sp.entry f = some sig)
-    (O : WalkOk prm sp src f settled sig want way clean Res gone)
+theorem lists_typed (hl : StateLaws σ) (P : StateTable prm sp src f settled derives S jump)
+    (entry : sp.entry f = some sig)
+    (O : WalkOk prm sp src f settled sig S jump want way clean Res gone)
     (L : ListsOk prm sp src f want way clean Res) :
     (∀ t ∈ (buildFn prm sp src f settled).table, ∀ x, EntryList S t.2 x → Fine f way x) ∧
     (∀ n ∈ (buildFn prm sp src f settled).nexts, ∀ x ∈ n.2, Fine f way (x.1, S x.1, x.2)) ∧
@@ -1061,12 +1068,12 @@ theorem lists_typed (hl : StateLaws σ) (P : StateTable prm sp src f settled der
           refine fine_acts hl ofFn fun s hs hf => ?_
           have A := source e.src caller efn s hs
           rw [SPt.of_plain caller]
-          exact ⟨A.wf, wayed A, (O.edge e he s A).before call called hf⟩
+          exact ⟨A.wf, wayed A, (O.edge e he s hs A).before call called hf⟩
         · subst hx
           refine fine_acts hl ofFn fun s hs ha => ?_
           cases hs
           have A := source e.src caller efn s0 h0
-          have K := O.edge e he s0 A
+          have K := O.edge e he s0 h0 A
           rw [SPt.of_plain caller]
           obtain ⟨w, typed⟩ := call_typed hl A.wf (wayed A) hf (K.before call called hf) apart hi
           obtain ⟨core, left, e', plain', cond⟩ := K.after call called _ w

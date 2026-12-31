@@ -680,11 +680,11 @@ theorem Here.resumed_list (h : Here R src m prior s f strand fn s0 st0 inputs)
       (RootTypes.rowStmt fn f.point.pos s0) f.point.pos st0 := by
     obtain ⟨_, sig, entry, counts, P, _⟩ := part_placed R src premises.accepts premises.reads premises.laws h.mem
     obtain ⟨_, _, map⟩ := RootTypes.map_read premises.reads h.mem
-    have walk := walk_ok (c := R.symbolic src) (derives := R.derives src) premises.reads premises.laws h.mem map entry
-      (entry_formed P entry) counts
+    have walk := walk_ok (S := stateAt (R.symbolic src) (R.derives src)) (jump := fun _ _ => False) premises.reads
+      premises.laws h.mem map entry (entry_formed P entry) counts
     have state := h.state
     rw [SPt.of_plain h.caller] at state
-    have at_ := (base_all premises.laws P entry walk _ st0 state h.named).1 (.inl Formed.tagClass_empty) st0 state
+    have at_ := (base_all premises.laws P.states entry walk _ st0 state h.named).1 (.inl Formed.tagClass_empty) st0 state
     exact at_.res.result one s0 h.stands taking
   rw [← is] at returned
   have called := returned.named test tuple
