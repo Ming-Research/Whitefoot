@@ -1105,7 +1105,7 @@ fn compile_executable(
         }
         let linking = std::time::Instant::now();
         let mut command = resolved_toolchain()?.link_command();
-        command.current_dir(&directory);
+        run_in(&mut command, &directory)?;
         runtime_unit_arguments(&mut command, Path::new("."), sanitizer, probe);
         for relative_path in &compiled {
             command
@@ -1122,6 +1122,25 @@ fn compile_executable(
     })();
     let _ = std::fs::remove_dir_all(&directory);
     result
+}
+
+/// Runs a host compiler command in a private staging directory, which keeps
+/// its inputs' names free of the caller's paths. A relative temporary directory
+/// names a place under the caller's working directory, so the child is given it
+/// as an absolute path. `TMP` and `TEMP` are the names Windows reads.
+fn run_in(command: &mut Command, directory: &Path) -> Result<(), String> {
+    command.current_dir(directory);
+    for name in ["TMPDIR", "TMP", "TEMP"] {
+        let Some(value) = std::env::var_os(name) else {
+            continue;
+        };
+        if !value.is_empty() && Path::new(&value).is_relative() {
+            let absolute = std::path::absolute(&value)
+                .map_err(|error| format!("cannot resolve {name}: {error}"))?;
+            command.env(name, absolute);
+        }
+    }
+    Ok(())
 }
 
 /// The arguments a sanitized build adds to every compile and its link.
@@ -1264,8 +1283,8 @@ fn link_cached_objects(
     report.compile = compiling.elapsed().saturating_sub(report.split);
     let linking = std::time::Instant::now();
     let mut command = resolved_toolchain()?.link_command();
+    run_in(&mut command, directory)?;
     command
-        .current_dir(directory)
         .args(TARGET_COMPILE_ARGUMENTS)
         .args(sanitizing)
         .args(HOST_OPTIMIZATION_ARGUMENTS)
@@ -1419,8 +1438,8 @@ fn cached_object(
     }
     let mut command = resolved_toolchain()?.command();
     configure(&mut command)?;
+    run_in(&mut command, object.parent().expect("staged object directory"))?;
     command
-        .current_dir(object.parent().expect("staged object directory"))
         .args(HOST_OPTIMIZATION_ARGUMENTS)
         .arg("-c")
         .arg("-o")
