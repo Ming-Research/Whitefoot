@@ -281,6 +281,7 @@ theorem good_entry (hl : StateLaws σ) {sig : EntrySig σ} (hf : sig.formed = tr
         obtain ⟨p, _, e⟩ := List.mem_map.1 mem'
         obtain ⟨e1, e2⟩ := Prod.mk.inj e
         rw [← e2, referentName_inj (e1.trans whole)]
+    refine ⟨?_, fun _ => ⟨_, found, rfl⟩⟩
     unfold Fixes.capture
     rw [found]
     rfl
