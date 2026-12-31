@@ -2,17 +2,21 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::support::{
-    build_program, compile_and_run, compile_program, fixture_directory, run_command,
+    CompiledProgram, build_program, compile_and_run, compile_program, fixture_directory,
+    run_command,
 };
 
-const ORACLE_FAMILIES: [&str; 7] = [
-    "named_read",
-    "named_write",
-    "sweep_decimal_reads",
-    "sweep_decimal_writes",
-    "sweep_midpoints",
-    "sweep_powers",
-    "sweep_random",
+/// The oracle's families in two halves of about equal work.
+const ORACLE_HALVES: [&[&str]; 2] = [
+    &["sweep_decimal_writes"],
+    &[
+        "named_read",
+        "named_write",
+        "sweep_decimal_reads",
+        "sweep_midpoints",
+        "sweep_powers",
+        "sweep_random",
+    ],
 ];
 
 /// The directory of this module's programs and its oracle.
@@ -105,34 +109,41 @@ fn integers_are_written_as_decimal_text_into_the_callers_window() {
 #[test]
 fn reads_and_writes_agree_with_the_exact_rational_oracle() {
     let directory = fixture_directory();
-    // The oracle and the compiler share nothing, so they run side by side.
+    // The oracle's halves and the compiler share nothing, so they run side by side.
     let (program, generated) = std::thread::scope(|scope| {
-        let oracle = scope.spawn(|| {
-            run_command(
-                Command::new("python3")
-                    .arg("-I")
-                    .arg("-B")
-                    .arg(float_text_directory().join("reference.py"))
-                    .arg("generate")
-                    .arg(directory.path()),
-            )
+        let halves = ORACLE_HALVES.map(|families| {
+            let directory = directory.path();
+            scope.spawn(move || {
+                run_command(
+                    Command::new("python3")
+                        .arg("-I")
+                        .arg("-B")
+                        .arg(float_text_directory().join("reference.py"))
+                        .arg("generate")
+                        .arg(directory)
+                        .args(families),
+                )
+            })
         });
         let program = build_program(&compile_program("float_text/driver.wf"));
-        (program, oracle.join().expect("the oracle's thread"))
+        let generated = halves.map(|half| half.join().expect("an oracle thread"));
+        (program, generated)
     });
-    assert!(
-        generated.status.success(),
-        "{}",
-        String::from_utf8_lossy(&generated.stderr)
-    );
-    assert!(
-        generated.stdout.is_empty(),
-        "the oracle printed unexpected output"
-    );
-    assert!(
-        generated.stderr.is_empty(),
-        "the oracle printed unexpected errors"
-    );
+    for half in generated {
+        assert!(
+            half.status.success(),
+            "{}",
+            String::from_utf8_lossy(&half.stderr)
+        );
+        assert!(
+            half.stdout.is_empty(),
+            "the oracle printed unexpected output"
+        );
+        assert!(
+            half.stderr.is_empty(),
+            "the oracle printed unexpected errors"
+        );
+    }
     let mut families: Vec<PathBuf> = std::fs::read_dir(directory.path())
         .expect("read the generated families")
         .map(|entry| entry.expect("a generated file").path())
@@ -148,35 +159,42 @@ fn reads_and_writes_agree_with_the_exact_rational_oracle() {
                 .expect("an ASCII family name")
         })
         .collect();
-    assert_eq!(
-        names, ORACLE_FAMILIES,
-        "the oracle's required families changed"
-    );
-    for requests in families {
-        let name = requests.display().to_string();
-        let asked = std::fs::read_to_string(&requests).expect("read the requests");
-        let expected =
-            std::fs::read_to_string(requests.with_extension("out")).expect("read the replies");
-        assert!(!asked.is_empty(), "{name}: no requests");
-        assert_eq!(
-            asked.lines().count(),
-            expected.lines().count(),
-            "{name}: the oracle omitted a reply"
-        );
-        let output = program.run_with_piped_input(asked.as_bytes(), true);
-        assert!(
-            output.status.success(),
-            "{name}: {:?}: {}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(
-            output.stderr.is_empty(),
-            "{name}: unexpected standard error"
-        );
-        let actual = String::from_utf8(output.stdout).expect("the replies are text");
-        if let Some(difference) = first_difference(&asked, &expected, &actual) {
-            panic!("{name}: {difference}");
+    let mut required = ORACLE_HALVES.concat();
+    required.sort_unstable();
+    assert_eq!(names, required, "the oracle's required families changed");
+    std::thread::scope(|scope| {
+        for requests in &families {
+            let program = &program;
+            scope.spawn(move || compare_family(program, requests));
         }
+    });
+}
+
+/// Answers one family's requests with the driver and compares every reply.
+fn compare_family(program: &CompiledProgram, requests: &Path) {
+    let name = requests.display().to_string();
+    let asked = std::fs::read_to_string(requests).expect("read the requests");
+    let expected =
+        std::fs::read_to_string(requests.with_extension("out")).expect("read the replies");
+    assert!(!asked.is_empty(), "{name}: no requests");
+    assert_eq!(
+        asked.lines().count(),
+        expected.lines().count(),
+        "{name}: the oracle omitted a reply"
+    );
+    let output = program.run_with_piped_input(asked.as_bytes(), true);
+    assert!(
+        output.status.success(),
+        "{name}: {:?}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        output.stderr.is_empty(),
+        "{name}: unexpected standard error"
+    );
+    let actual = String::from_utf8(output.stdout).expect("the replies are text");
+    if let Some(difference) = first_difference(&asked, &expected, &actual) {
+        panic!("{name}: {difference}");
     }
 }

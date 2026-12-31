@@ -8,9 +8,10 @@ library under test. Standard library only; run with `python3 -I`.
                                            # correctly rounded repr and %g
     python3 -I reference.py cases          # print the named writer cases
     python3 -I reference.py selfcheck      # exact rounding landmarks
-    python3 -I reference.py generate DIR [SCALE]
+    python3 -I reference.py generate DIR [FAMILY...]
                                            # write the request and expected
-                                           # reply files of every family
+                                           # reply files of the families
+                                           # named, or of every family
 
 `generate` writes FAMILY.in and FAMILY.out into DIR: one request per line for
 driver.wf and the reply line it must print. The line formats are those of
@@ -698,32 +699,29 @@ def check_writers(families):
                 raise SystemExit(f'{pattern:016x} precision {precision}: expected {expected}, got {actual}')
 
 
-def generate(directory, scale):
+# Each family's requests and, for a sweep, how many there must be.
+FAMILIES = {
+    'named_read': (named_reads, None),
+    'named_write': (named_writes, None),
+    'sweep_random': (lambda: sweep_random(10000), 7 * 10000),
+    'sweep_decimal_reads': (sweep_decimal_reads, 999 * 61),
+    'sweep_decimal_writes': (sweep_decimal_writes, 2 * 999 * 61),
+    'sweep_powers': (sweep_powers, 2 * 3 * (1024 + 1074)),
+    'sweep_midpoints': (lambda: sweep_midpoints(100), 5 * (15 + 100)),
+}
+
+
+def generate(directory, names):
     os.makedirs(directory, exist_ok=True)
-    if hasattr(sys, 'set_int_max_str_digits'):
-        sys.set_int_max_str_digits(0)
-    families = [
-        ('named_read', named_reads()),
-        ('named_write', named_writes()),
-        ('sweep_random', sweep_random(10000 * scale)),
-        ('sweep_decimal_reads', sweep_decimal_reads()),
-        ('sweep_decimal_writes', sweep_decimal_writes()),
-        ('sweep_powers', sweep_powers()),
-        ('sweep_midpoints', sweep_midpoints(100 * scale)),
-    ]
-    grid = 999 * 61
-    sizes = {
-        'sweep_random': 7 * 10000 * scale,
-        'sweep_decimal_reads': grid,
-        'sweep_decimal_writes': 2 * grid,
-        'sweep_powers': 2 * 3 * (1024 + 1074),
-        'sweep_midpoints': 5 * (15 + 100 * scale),
-    }
     if len(CASES) != 23:
         raise SystemExit('incomplete named float cases')
-    for name, pairs in families:
-        if name in sizes and len(pairs) != sizes[name]:
-            raise SystemExit(f'{name}: expected {sizes[name]} requests, got {len(pairs)}')
+    families = []
+    for name in names:
+        requests_of, size = FAMILIES[name]
+        pairs = requests_of()
+        if size is not None and len(pairs) != size:
+            raise SystemExit(f'{name}: expected {size} requests, got {len(pairs)}')
+        families.append((name, pairs))
     check_writers(families)
     for name, pairs in families:
         with open(os.path.join(directory, name + '.in'), 'w',
@@ -746,7 +744,7 @@ if __name__ == '__main__':
         selfcheck()
         sys.exit(0)
     if sys.argv[1] == 'generate':
-        generate(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 1)
+        generate(sys.argv[2], sys.argv[3:] or list(FAMILIES))
         sys.exit(0)
     for name, d in CASES:
         print('|', name, '|', d.hex(), '|', shortest_text(d), '|',
