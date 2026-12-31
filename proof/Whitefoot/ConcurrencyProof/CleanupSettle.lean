@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.ConcurrencyProof.CleanupOrder
 public import Whitefoot.ConcurrencyProof.CleanupReached
+public import Whitefoot.ConcurrencyProof.CleanupSteps
 
 /-!
 # Cleanups settle

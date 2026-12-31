@@ -214,7 +214,9 @@ private def rejected : List (String × Option Tree) := [
     inMain (lets [("n", 2), ("m", 2)] ++ ["  let p = &n;", "  set p = &m;", "  set p^ = 5_u64;"]) "m")
 ]
 
-private def unsound : List String :=
+-- What takes `Unit` here is computed only by the checks below. Every file that
+-- imports this one would compute a plain value again as it loads.
+private def unsound (_ : Unit) : List String :=
   rejected.filterMap fun (name, tree) =>
     match tree with
     | none => some s!"{name}: not derived"
@@ -241,19 +243,19 @@ private def outward (target : String) : Option Tree :=
 #guard (outward "t").any fun tree => !(checkTree tree).unformedSteps.isEmpty && !(checkTree tree).accepts
 #guard (outward "m").any fun tree => (checkTree tree).unformedSteps.isEmpty && (checkTree tree).accepts
 
-private def problems : List String :=
+private def problems (_ : Unit) : List String :=
   (cases ++ loops ++ written ++ controls).filterMap fun (name, tree, fn, passes) =>
     (check tree fn passes).map fun why => s!"{name}: {why}"
 
 #eval show IO Unit from do
-  unless problems.isEmpty do
-    throw (IO.userError ("rebinding cases:\n" ++ "\n".intercalate problems))
+  unless (problems ()).isEmpty do
+    throw (IO.userError ("rebinding cases:\n" ++ "\n".intercalate (problems ())))
 
 #eval show IO Unit from do
-  unless unsound.isEmpty do
-    throw (IO.userError ("accepted though 5 is reachable: " ++ " | ".intercalate unsound))
+  unless (unsound ()).isEmpty do
+    throw (IO.userError ("accepted though 5 is reachable: " ++ " | ".intercalate (unsound ())))
 
-#guard unsound.isEmpty
-#guard problems.isEmpty
+#guard (unsound ()).isEmpty
+#guard (problems ()).isEmpty
 
 end SecondCaseRuns.Rebinding
