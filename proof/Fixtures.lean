@@ -303,6 +303,7 @@ import Fixtures.CountedSubscripts
 import Fixtures.ReleaseWalkCells
 import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
+import Fixtures.NestedCaptures
 import Fixtures.OwnershipTargets
 import Fixtures.ExchangeRuns
 import Fixtures.ExchangeTargets
@@ -337,6 +338,8 @@ import Fixtures.ReferenceGaps
 import Fixtures.ReferenceGapsTesting
 import Fixtures.StateRootsHeld
 import Fixtures.NodeSteps
+import Fixtures.TerminalCaptures
+import Fixtures.CaptureWaits
 import Fixtures.RelationSubstitution
 import Fixtures.ConcurrencyPremises
 import Fixtures.ConcurrencyCounterexamples
@@ -704,6 +707,7 @@ import Fixtures.EndedTemporariesTesting
 import Fixtures.HeldSubscriptsTesting
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
+import Fixtures.ReferenceHandBackTesting
 import Fixtures.KnownReferents
 import Fixtures.MeasureJoin
 import Fixtures.MeasuredSelections

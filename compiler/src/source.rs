@@ -2,7 +2,7 @@ use core::fmt;
 
 mod description;
 pub use description::SourceDescription;
-pub(crate) use description::{DescriptionPart, DescriptionPosition, SourceReading};
+pub(crate) use description::{DescriptionPart, DescriptionPosition, SourceReading, source_basename};
 
 /// Dense source ordinal interpreted within an accompanying source context.
 ///

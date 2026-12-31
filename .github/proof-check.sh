@@ -155,7 +155,7 @@
 # proof.yml and fast.yml divide a large rebuild over several machines. On each
 # of them they set WHITEFOOT_PROOF_TARGETS to the modules that machine builds, as
 # Lake's targets, and WHITEFOOT_PROOF_ESTIMATE to their estimated seconds
-# (`split` of .github/proof-sources.pl). The script then runs one stage,
+# (`assign` of .github/proof-sources.pl). The script then runs one stage,
 # `proof-build-part`, which is `lake build --wfail` of those targets, held to a
 # scaled row of its own by that estimate, and leaves no record of the sources:
 # the last machine puts the products together, records what they hold and runs

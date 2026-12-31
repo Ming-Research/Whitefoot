@@ -37,7 +37,7 @@ pub use diagnostic::{
 };
 pub use redundant_deletion::{RedundantDeletion, delete_redundant_in_program, delete_redundant_sources};
 pub use packages::{
-    FormattedFile, ModuleProgramFailure, form_module_program_graph,
+    FormattedFile, ModuleProgramFailure, form_module_program_graph, read_module_program,
     format_module_program,
 };
 
@@ -53,49 +53,7 @@ use crate::{
     parse_graph, render_canonical, resolve,
 };
 
-/// Host-compiler optimization arguments for every Whitefoot executable.
-///
-/// One definition serves the driver executable and every test that links an
-/// emitted module, so no path can silently link an unoptimized binary while
-/// another links an optimized one. There is no writer-facing switch: the
-/// optimization level cannot change which programs are accepted, discharge a
-/// static source obligation, or insert a runtime proof fallback,
-/// so no writer decision exists and the default shape is the only shape. The
-/// level is provisional and may move once a measurement asks for it.
-///
-/// `-falign-functions=64` starts every function of the compiler-owned C
-/// runtime on a 64-byte boundary, as the emitter's own definitions do, so a
-/// change elsewhere in the image cannot move the runtime's code within those
-/// lines (design/compiler/code-alignment.md). Clang ignores it for the emitted
-/// module, which is LLVM input and carries its alignment in its own text.
-pub const HOST_OPTIMIZATION_ARGUMENTS: &[&str] = &["-O2", "-falign-functions=64"];
-
-/// The host libraries a link of an emitted module names, for the same
-/// one-definition reason.
-///
-/// A Whitefoot module reaches libm without asking for it: the backend lowers a
-/// rounding to `roundevenf` and a fused multiply-add to `fma`, and the host
-/// optimizer is free to turn ordinary float arithmetic into another of that
-/// library's entry points. Darwin serves those from the same library as
-/// `write` and needs nothing said; an ELF host keeps them in `libm` and the
-/// link fails with an undefined symbol. Naming the library on both hosts is
-/// one link path instead of a per-target one, and on Darwin it resolves to a
-/// stub that is already linked.
-///
-/// Every link that builds an executable from an emitted module belongs on this
-/// constant rather than on its own library list — the shipped driver's, the
-/// backend's linked-executable helper, the program-corpus harness, and the
-/// conformance adapter all take it from here. A link that builds only
-/// compiler-owned C units, such as the exhaustion floor fixture, reaches no
-/// entry point the emitter chose and does not need it. A link that should have
-/// named it and did not fails loudly with an undefined symbol on an ELF host;
-/// it never changes a verdict or an outcome, which is why the shipped path is
-/// the one this constant has to reach.
-///
-/// Found by running the program corpus on an x86-64 Linux runner in batch
-/// 0090: `grayscale_pixels` and `feedback_controller` compile there and did
-/// not link, in the shipped driver's own link path.
-pub const HOST_LINK_LIBRARIES: &[&str] = &["-lm"];
+pub use crate::backend::{HOST_LINK_LIBRARIES, HOST_OPTIMIZATION_ARGUMENTS};
 
 /// Explicit implementation ceilings for one compiler invocation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -683,7 +641,10 @@ impl CompilationFailure {
         core::iter::once(self).chain(self.additional.iter())
     }
 
-    /// Returns the source coordinate of this record, when it has one.
+    /// Returns the coordinate in the source inventory used by this judgment.
+    /// An individual module check only numbers the records it reads.
+    /// Program-wide syntax rejections use the program's record order. For
+    /// a displayed path, use [`Self::location`] and [`SourceLocation::path`].
     #[must_use]
     pub const fn source_coordinate(&self) -> Option<crate::SyntaxCoordinate> {
         self.coordinate
@@ -1034,9 +995,7 @@ pub fn check_module_program(
     inputs: &[SourceInput<'_>],
     limits: CompilerLimits,
 ) -> Result<(), CompilationFailure> {
-    let inputs = &with_library_records(graph, inputs);
-    let modules = graph.program_modules().collect::<Vec<_>>();
-    require_module_verdicts(graph, inputs, &modules, limits, None)
+    check_module_program_using(graph, inputs, limits, None)
 }
 
 /// Checks a module program through the same DIAG-1 program-wide syntax gate
@@ -1053,9 +1012,18 @@ pub fn check_module_program_with_cache(
     limits: CompilerLimits,
     cache: &BuildCache,
 ) -> Result<(), CompilationFailure> {
+    check_module_program_using(graph, inputs, limits, Some(cache))
+}
+
+fn check_module_program_using(
+    graph: &crate::ModuleGraph,
+    inputs: &[SourceInput<'_>],
+    limits: CompilerLimits,
+    cache: Option<&BuildCache>,
+) -> Result<(), CompilationFailure> {
     let inputs = &with_library_records(graph, inputs);
     let modules = graph.program_modules().collect::<Vec<_>>();
-    require_module_verdicts(graph, inputs, &modules, limits, Some(cache))
+    require_module_verdicts(graph, inputs, &modules, limits, cache)
 }
 
 /// Checks one module against the interfaces it may name [MOD-8]: the
@@ -1731,22 +1699,22 @@ impl<'input> ModuleCheck<'input> {
                 .collect())
         };
         let scope = crate::VerdictScope::Module(self.target);
-        match prepared {
-            Some(canonical) => with_canonical_program_using(
-                canonical,
-                scope,
-                cache.map(|cache| cache as &dyn ProofReceipts),
-                continuation,
-            ),
-            None => with_checked_program_using(
-                &self.selected,
-                Some(graph.modules()),
-                limits,
-                cache,
-                scope,
-                continuation,
-            ),
-        }
+        let canonical = match prepared {
+            Some(canonical) => canonical,
+            None => {
+                let canonical = canonical_program(&self.selected, Some(graph.modules()), limits)?;
+                if let Some(cache) = cache {
+                    entry_records::remember_meanings(cache, self.target, &canonical);
+                }
+                canonical
+            }
+        };
+        with_canonical_program_using(
+            canonical,
+            scope,
+            cache.map(|cache| cache as &dyn ProofReceipts),
+            continuation,
+        )
     }
 
     /// Records an acceptance under the module's own records and graph facts,
@@ -2153,8 +2121,9 @@ fn composition_material(
     graph: &crate::ModuleGraph,
     selection: &Selection<'_>,
     (modules, selected): (&[crate::ModuleId], &[SourceInput<'_>]),
+    limits: CompilerLimits,
 ) -> Vec<u8> {
-    let mut material = format!("{family} 2\n").into_bytes();
+    let mut material = format!("{family} 3\nlimits {limits:?}\n").into_bytes();
     push_selection(&mut material, graph, selection);
     push_graph_facts(&mut material, graph, modules);
     push_records(&mut material, graph, selected);
@@ -2289,6 +2258,7 @@ pub fn entry_verdict(
         graph,
         &selection,
         (&modules, &selected),
+        limits,
     );
     // Program-wide syntax diagnostics retain the input unit's source ordinals,
     // so even records outside this entry fix their mapping in a cached rejection.
@@ -2301,22 +2271,8 @@ pub fn entry_verdict(
         reading.extend_from_slice(&fields.into_bytes());
         reading.push(b'\n');
     }
-    // [MOD-8] an acceptance stands while every implementation record is
-    // unchanged and every interface record means what it meant: an edited
-    // `doc` string decides nothing a composition concludes.
-    let acceptance = composition_acceptance(graph, &selection, (&modules, &selected), limits);
-    if let Some(cache) = cache
-        && cache.load(COMPOSITION_VERDICTS, &acceptance).is_some()
-    {
-        return Ok(CheckVerdict {
-            subject,
-            outcome: CheckOutcome::Accepted {
-                pending: Vec::new(),
-            },
-            reused: true,
-        });
-    }
-    let verdict = recorded_verdict(
+    let mut reused_meaning = false;
+    let mut verdict = recorded_verdict(
         &subject,
         cache,
         COMPOSITION_VERDICTS,
@@ -2367,7 +2323,28 @@ pub fn entry_verdict(
                     return Ok(verdict.outcome);
                 }
             }
-            outcome_of(
+            // Custom syntax work limits can distinguish two different doc
+            // spellings, so only their exact composition can be reused.
+            let acceptance = cache
+                .filter(|_| limits == CompilerLimits::default())
+                .map(|cache| {
+                    composition_acceptance(graph, &selection, (&modules, &selected), limits, cache)
+                });
+            if let Some((cache, acceptance)) = cache.zip(acceptance.as_ref())
+                && cache.load(COMPOSITION_VERDICTS, acceptance).as_deref() == Some(b"accepted")
+            {
+                // Composition combines records that separate module checks
+                // admitted. Validate its aggregate source limits as well.
+                crate::SourceBundle::with_prelude_and_modules(
+                    &selected,
+                    graph.modules().to_vec(),
+                    limits.source,
+                )
+                .map_err(CompilationFailure::source_envelope)?;
+                reused_meaning = true;
+                return Ok(CheckOutcome::Accepted { pending: Vec::new() });
+            }
+            let outcome = outcome_of(
                 with_checked_program_using(
                     &selected,
                     Some(graph.modules()),
@@ -2378,38 +2355,32 @@ pub fn entry_verdict(
                 )
                 .map(|()| Vec::new()),
                 &selected,
-            )
+            )?;
+            if let Some((cache, acceptance)) = cache.zip(acceptance.as_ref())
+                && matches!(outcome, CheckOutcome::Accepted { .. })
+            {
+                let _ = cache.store(COMPOSITION_VERDICTS, acceptance, b"accepted");
+            }
+            Ok(outcome)
         },
     )?;
-    if let Some(cache) = cache
-        && matches!(verdict.outcome, CheckOutcome::Accepted { .. })
-    {
-        // A failed publication costs only a later recomputation.
-        let _ = cache.store(COMPOSITION_VERDICTS, &acceptance, b"accepted");
-    }
+    verdict.reused |= reused_meaning;
     Ok(verdict)
 }
 
 /// [MOD-8] the key material of an accepted composition: the selection and
-/// its requirement, the graph facts its modules read, every implementation
-/// record exactly, and every interface record by its text with each `doc`
-/// string emptied, which only a reworded `doc` string leaves unchanged. An
-/// interface record the syntax stages refuse enters exactly.
+/// its requirement, the graph facts its modules read, and only the meanings
+/// of the already admitted records. Records whose meaning is unavailable
+/// can match only their exact bytes.
 fn composition_acceptance(
     graph: &crate::ModuleGraph,
     selection: &Selection<'_>,
     (modules, selected): (&[crate::ModuleId], &[SourceInput<'_>]),
     limits: CompilerLimits,
+    cache: &BuildCache,
 ) -> Vec<u8> {
-    let mut material = b"composition-acceptance 2\n".to_vec();
-    push_module_line(&mut material, "entry-module", graph, selection.module);
-    material.extend_from_slice(
-        format!(
-            "function {}\nno_heap {}\nnamed {}\n",
-            selection.name, selection.no_heap, selection.public
-        )
-        .as_bytes(),
-    );
+    let mut material = format!("composition-acceptance 3\nlimits {limits:?}\n").into_bytes();
+    push_selection(&mut material, graph, selection);
     push_graph_facts(&mut material, graph, modules);
     let mut records = selected
         .iter()
@@ -2417,13 +2388,14 @@ fn composition_acceptance(
             let mut fields = Fields::default();
             fields
                 .push(module_name(graph, input.module()).as_bytes())
-                .push(input.logical_path().as_bytes());
-            let meaning = (input.role() == crate::SourceRole::Interface)
-                .then(|| reads::record_meaning(input.bytes(), limits))
-                .flatten();
-            match meaning {
+                .push(input.logical_path().as_bytes())
+                .push(match input.role() {
+                    crate::SourceRole::Interface => b"interface".as_slice(),
+                    crate::SourceRole::Implementation => b"implementation".as_slice(),
+                });
+            match entry_records::recorded_meaning(cache, input.bytes()) {
                 Some(meaning) => {
-                    fields.push(b"interface").push(&meaning);
+                    fields.push(b"meaning").push(&meaning);
                 }
                 None => {
                     fields.push(b"exact").push(input.bytes());
@@ -3541,7 +3513,7 @@ fn finish_syntax(
 /// Runs the one source front end and hands its checked program, with the
 /// resolved unit it was checked over, to one projection. Both `check` and
 /// `compile` enter here; neither reconstructs a source verdict.
-fn with_checked_program<T, F>(
+pub(crate) fn with_checked_program<T, F>(
     inputs: &[SourceInput<'_>],
     modules: Option<&[crate::ModuleRecord]>,
     limits: CompilerLimits,
@@ -3599,6 +3571,15 @@ fn with_program_receipts<T, F>(
 where
     F: FnOnce(CheckedProgram, &ResolvedSyntaxUnit) -> Result<T, CompilationFailure>,
 {
+    let canonical = canonical_program(inputs, modules, limits)?;
+    with_canonical_program_using(canonical, scope, receipts, continuation)
+}
+
+fn canonical_program(
+    inputs: &[SourceInput<'_>],
+    modules: Option<&[crate::ModuleRecord]>,
+    limits: CompilerLimits,
+) -> Result<CanonicalSyntaxUnit, CompilationFailure> {
     let bundle = match modules {
         Some(modules) => SourceBundle::with_prelude_and_modules(
             inputs,
@@ -3608,8 +3589,7 @@ where
         None => SourceBundle::with_prelude(inputs, limits.source),
     }
     .map_err(CompilationFailure::source_envelope)?;
-    let canonical = canonical_syntax(&bundle, limits, false)?;
-    with_canonical_program_using(canonical, scope, receipts, continuation)
+    canonical_syntax(&bundle, limits, false)
 }
 
 /// Resumes the ordinary front end after all records have passed DIAG-1's
