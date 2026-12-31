@@ -37,19 +37,32 @@ def branch : Case :=
     text := fun r => around r (mainOf ("  let x = 0_u64;\n  let y = 0_u64;\n  if 0_u64 < 1_u64 {\n" ++
       "    spin();\n    put(s: &x, v: 1_u64);\n  } else {\n    let z = 0_u64;\n  }\n  put(s: &y, v: 2_u64);\n")) }
 
+/-- Each iteration writes its own element of a filled array. -/
+def elements : Case :=
+  { name := "elements", fn := "main", outer := [1], form := .loop, index := 1, inner := [1, 0, 0], later := [1, 0, 1]
+    text := fun r => around r (mainOf ("  let a = array_filled::<u64, 2>(value: 0_u64);\n" ++
+      "  for (i in 0_u64..2_u64) {\n    spin();\n    put(s: &a[i], v: i);\n  }\n")) }
+
+/-- The same through a reference parameter. -/
+def passed : Case :=
+  { name := "passed", fn := "work", outer := [0], form := .loop, index := 1, inner := [0, 0, 0], later := [0, 0, 1]
+    text := fun r => around r ("fn work(a: &Array<u64, 2>) -> result: unit writes(a) {\n" ++
+      "  for (i in 0_u64..2_u64) {\n    spin();\n    put(s: &a^[i], v: i);\n  }\n  return unit;\n}\n\n" ++
+      mainOf ("  let a = array_filled::<u64, 2>(value: 0_u64);\n  work(a: &a);\n")) }
+
 /-- One step that keeps the machine's key repeats for ever, since the solo
 environment always lets this strand go on. The reader renames functions, so no name is compared. -/
 def repeats (m u : Machine SourcePt) : Bool :=
   plainCycle m.forget && plainCycle u.forget && m.forget.sameKeyB u.forget
 
 /-- Some true at the statement, some false at a repeat, none if neither comes. -/
-def soloProbeAt (x : Case) (c : Started SiteCode) (env : Env) (y : StrandId) : Nat → Machine SourcePt → Option Bool
+def soloProbeAt (fn : String) (x : Case) (c : Started SiteCode) (env : Env) (y : StrandId) : Nat → Machine SourcePt → Option Bool
   | 0, _ => none
   | n + 1, m =>
-    if standsAt y x.fn x.later m then some true
+    if standsAt y fn x.later m then some true
     else match stepBy c env.solo m y with
       | none => none
-      | some u => if repeats m u then some false else soloProbeAt x c env y n u
+      | some u => if repeats m u then some false else soloProbeAt fn x c env y n u
 
 /-- Step the starter up to the launch of one member. Where it waits, let the
 members of earlier sites go on. -/
@@ -78,7 +91,7 @@ def outsideWrite (c : Started SiteCode) (env : Env) (y z : StrandId) :
     return (a, races m.trace, tab.next y m z, told)
 
 #eval show IO Unit from do
-  for x in [branch] do
+  for x in [branch, elements, passed] do
     for returns in [true, false] do
       let p := x.text returns
       let a := R p
@@ -87,9 +100,10 @@ def outsideWrite (c : Started SiteCode) (env : Env) (y z : StrandId) :
       IO.println s!"{tag} readable={a.readable p} accepts={checksPass a p} entry={SafetyControls.entryChecked a p {}}"
       for s in c.code.sites do
         IO.println s!"{tag} site fn={s.fn} first={s.first} count={s.count} loop={s.form == .loop} within={s.outer.length} permitted={sitePermitted c.code.base.params c.code.base.source s}"
-      let some (_, start, y, _, outerTaken) := launchOf c [] x.outer x.index 64 (Machine.start c) |
+      let some (origin, start, y, _, outerTaken) := launchOf c [] x.outer x.index 64 (Machine.start c) |
         IO.println s!"{tag} the outer member did not start"
         continue
+      let fn := ((rowFrame? origin (.strand [])).map (·.point.fn)).getD ""
       let some (before, children, z, _, innerTaken) := launchOf c y x.inner 1 32 start |
         IO.println s!"{tag} the inner member did not start"
         continue
@@ -102,6 +116,6 @@ def outsideWrite (c : Started SiteCode) (env : Env) (y z : StrandId) :
         | none => IO.println s!"{tag} ordinary={ordinary} no outside write"
         | some (acc, race, pt, told) =>
           IO.println s!"{tag} ordinary={ordinary} write={(reprStr acc.place).replace "\n" " "} race={race} statement={pt.map (·.pos)} told={told}"
-      IO.println s!"{tag} aloneReaches={soloProbeAt x c taking.unordered y 64 start}"
+      IO.println s!"{tag} aloneReaches={soloProbeAt fn x c taking.unordered y 64 start}"
 
 end NestedReader

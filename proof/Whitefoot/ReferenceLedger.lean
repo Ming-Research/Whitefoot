@@ -254,8 +254,38 @@ def Ledger.row (L : Ledger) (c : SiteCode) (w : RefFlow) (f : Frame SourcePt) (s
       else L.ordinary w f st
     | _ => L.ordinary w f st
 
-/-- The first activation of each new member inherits the launcher's
-records. A new call starts with its own entry targets. -/
+/-- What the row of a frame leaves, whichever strand holds the frame. The first
+activation of each new member inherits the launcher's records. A new call
+starts with its own entry targets. -/
+def Ledger.stepFrame (c : SiteCode) (flow : SourcePt → Option RefFlow) (m : Machine SourcePt) (f : Frame SourcePt)
+    (n : Machine SourcePt) (L : Ledger) : Ledger :=
+  match flow f.point with
+  | none =>
+    { opened := fun act => if act ∈ m.store.acts then L.opened act else []
+      refs := fun act r => if act ∈ m.store.acts then L.refs act r else none
+      headers := fun act key => if act ∈ m.store.acts then L.headers act key else none
+      saved := fun act key => decide (act ∈ m.store.acts) && L.saved act key
+      owed := fun act => if act ∈ m.store.acts then L.owed act else none }
+  | some w =>
+    let left := L.leave w f
+    let updated := L.row c w f m.store
+    { opened := fun act =>
+        if act ∈ m.store.acts then L.opened act
+        else if firstAmong (n.members.drop m.members.length) act then L.opened f.act
+        else []
+      refs := fun act r =>
+        if act ∈ m.store.acts then updated.refs act r
+        else if firstAmong (n.members.drop m.members.length) act then left.refs f.act r
+        else none
+      headers := fun act key =>
+        if act ∈ m.store.acts then updated.headers act key
+        else if firstAmong (n.members.drop m.members.length) act then left.headers f.act key
+        else none
+      saved := fun act key => decide (act ∈ m.store.acts) && updated.saved act key
+      owed := fun act => if act ∈ m.store.acts then updated.owed act
+        else c.delivery f (n.members.drop m.members.length) act }
+
+/-- A ledger after a step whose frame's functions `flow` describes. -/
 def Ledger.stepIn (c : SiteCode) (flow : SourcePt → Option RefFlow) (m : Machine SourcePt) (s : StepSource)
     (n : Machine SourcePt) (L : Ledger) : Ledger :=
   -- An ending step leaves the frames at their input points. There is no
@@ -264,36 +294,22 @@ def Ledger.stepIn (c : SiteCode) (flow : SourcePt → Option RefFlow) (m : Machi
     match rowFrame? m s with
     | none => { L with opened := L.entered flow m s n }
     | some f =>
-      match flow f.point with
-      | none =>
-        { opened := fun act => if act ∈ m.store.acts then L.opened act else []
-          refs := fun act r => if act ∈ m.store.acts then L.refs act r else none
-          headers := fun act key => if act ∈ m.store.acts then L.headers act key else none
-          saved := fun act key => decide (act ∈ m.store.acts) && L.saved act key
-          owed := fun act => if act ∈ m.store.acts then L.owed act else none }
-      | some w =>
-        let left := L.leave w f
-        let updated := L.row c w f m.store
-        { opened := fun act =>
-            if act ∈ m.store.acts then L.opened act
-            else if firstAmong (n.members.drop m.members.length) act then L.opened f.act
-            else []
-          refs := fun act r =>
-            if act ∈ m.store.acts then updated.refs act r
-            else if firstAmong (n.members.drop m.members.length) act then left.refs f.act r
-            else none
-          headers := fun act key =>
-            if act ∈ m.store.acts then updated.headers act key
-            else if firstAmong (n.members.drop m.members.length) act then left.headers f.act key
-            else none
-          saved := fun act key => decide (act ∈ m.store.acts) && updated.saved act key
-          owed := fun act => if act ∈ m.store.acts then updated.owed act
-            else c.delivery f (n.members.drop m.members.length) act }
+      L.stepFrame c flow m f n
   else L
 
 /-- A ledger after a step of a source's code. -/
 def Ledger.step (c : SiteCode) (m : Machine SourcePt) (s : StepSource) (n : Machine SourcePt)
     (L : Ledger) : Ledger := L.stepIn c (flowOf c.base.params c.base.source) m s n
+
+/-- The ledger a launch of frame `f` leaves. The frame can be that of an
+in-order member, which its parent's strand holds. -/
+def Ledger.handoff (c : SiteCode) (m : Machine SourcePt) (f : Frame SourcePt) (n : Machine SourcePt)
+    (L : Ledger) : Ledger :=
+  if n.ended = none then L.stepFrame c (flowOf c.base.params c.base.source) m f n else L
+
+theorem Ledger.handoff_eq {c : SiteCode} {m n : Machine SourcePt} {f : Frame SourcePt} {s : StepSource}
+    {L : Ledger} (frame : rowFrame? m s = some f) : L.handoff c m f n = L.step c m s n := by
+  simp only [Ledger.handoff, Ledger.step, Ledger.stepIn, frame]
 
 /-- The ledgers that the executions to a machine leave. The entry's references
 are what it has on entry, whatever it receives. -/

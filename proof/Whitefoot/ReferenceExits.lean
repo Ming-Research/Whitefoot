@@ -206,7 +206,7 @@ theorem AtExit.step {src : StepSource}
     past.reached move on ?_ ?_ ?_).resolve_left (fun bad => bad live)
   · rintro empty _ _ ⟨y, hy, h, hh, rfl, rfl⟩
     have same : L.step c.code m src n = { L with opened := L.entered (flowOf c.code.base.params c.code.base.source) m src n } := by
-      unfold Ledger.step Ledger.stepIn
+      unfold Ledger.step Ledger.stepIn Ledger.stepFrame
       rw [ite_eq_left live, empty]
     rw [same]
     intro w role last d due

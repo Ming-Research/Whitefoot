@@ -1,5 +1,5 @@
-import Whitefoot.MemberVisit
 import Fixtures.MemberProbe
+import Fixtures.PreviousVisit
 
 /-! # Visits to a statement that enter an inner site or stay
 
@@ -62,14 +62,14 @@ def read (c : Started SiteCode) (os : List SiteOffset) (a : Stage) : List (Optio
 launches an inner site. -/
 def arrivals (own : StrandId → Machine SourcePt → Bool) (c : Started SiteCode) (x : Case) (os : List SiteOffset)
     (regions : List SPos) (b : Birth) : List Arrival :=
-  let first : Stage := ⟨b.child, b.start, seenOf b.child x.fn os b.start [], b.ledger⟩
+  let first : Stage := ⟨b.child, b.start, seenAt b.child x.fn os b.start [], b.ledger⟩
   ((stages own c x.env x.fn os regions 200 first).filterMap fun a =>
-    if arrives a.strand x.fn x.here a.machine then some (a.strand != b.child, read c os a) else none).eraseDups
+    if standsAt a.strand x.fn x.here a.machine then some (a.strand != b.child, read c os a) else none).eraseDups
 
-/-- What `SiteValue` takes of the member's own run. -/
+/-- What `PreviousVisit.Value` takes of the member's own run. -/
 def present (c : Started SiteCode) (x : Case) (os : List SiteOffset) (b : Birth) : List (List (Option Nat)) :=
   ((stages (fun _ _ => false) c x.env x.fn os [] 200 ⟨b.child, b.start, [], b.ledger⟩).filterMap fun a =>
-    if standsAt a.strand x.fn x.here a.machine then some (os.map (offsetAt a.strand x.fn a.machine)) else none).eraseDups
+    if PreviousVisit.standsAt a.strand x.fn x.here a.machine then some (os.map (PreviousVisit.offsetAt a.strand x.fn a.machine)) else none).eraseDups
 
 /-- The code, the birth, the offsets to read and the inner regions. -/
 def opened (x : Case) : Except String (Started SiteCode × Birth × List SiteOffset) := do
@@ -165,7 +165,7 @@ def programs : List Case := [
   unless failures.isEmpty do throw <| IO.userError ("\n".intercalate failures)
 
 /-- A visit takes no value of a deeper activation at the same statement.
-`SiteValue` takes one where the member itself is the recursive call. An entry
+`PreviousVisit.Value` takes one where the member itself is the recursive call. An entry
 that does not ask that the launching strand is in the member's own statements
 takes one where the call is a member inside the member. An entry by the region of
 the sibling does not reach the statement. -/

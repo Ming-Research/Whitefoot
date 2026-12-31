@@ -156,7 +156,7 @@ theorem RefersAsListed.noRow {src : StepSource} (before : RefersAsListed c env m
     (fun _ frame => by rw [empty] at frame; contradiction)).resolve_left (fun bad => bad live)
   apply h.standing step live
   · intro name _
-    unfold Ledger.step Ledger.stepIn
+    unfold Ledger.step Ledger.stepIn Ledger.stepFrame
     rw [ite_eq_left live, empty]
   · rintro _ _ _ _ _ _ ⟨_, _, _, frame, _⟩
     rw [empty] at frame
@@ -688,7 +688,7 @@ theorem starterFrame {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     have crosses : L.row c.code w f m.store = L.leave w f := by
       apply Ledger.launched here
       simpa only [w, RefFlow.of_reads, FnReads.of] using ready
-    simp only [Ledger.now, Ledger.step, Ledger.stepIn, live, frame, initial, alive, ↓reduceIte,
+    simp only [Ledger.now, Ledger.step, Ledger.stepIn, Ledger.stepFrame, live, frame, initial, alive, ↓reduceIte,
       crosses, Ledger.leave, node, Option.getD_some]
     exact pass
 
@@ -852,7 +852,7 @@ theorem preparation {s : SourceSite} {refs : List (String × Held)}
     simp only [FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
     exact List.mem_cons_self
   have kept : (L.step c.code m (.strand t.id) n).refs f.act r = L.refs f.act r := by
-    simp only [Ledger.step, Ledger.stepIn, live, frame, found, alive, ↓reduceIte,
+    simp only [Ledger.step, Ledger.stepIn, Ledger.stepFrame, live, frame, found, alive, ↓reduceIte,
       Ledger.prepared here form (reads w found)]
   have calls := (siteNode here rooted w).2.2.1
   rcases listed.running past run calls ends found closed r with ok | unused

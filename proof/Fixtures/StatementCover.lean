@@ -1,6 +1,7 @@
 import Whitefoot.MachineKey
 import Whitefoot.Delivery
 import Fixtures.MemberProbe
+import Fixtures.PreviousVisit
 import Whitefoot.CallProof.MemberTrace
 import Whitefoot.SiteLaunches
 import Whitefoot.SoloOffsets
@@ -309,7 +310,7 @@ theorem inOrder_requires_unresolved {c : Started SiteCode} {env : Env} {m : Mach
     u.place = none := by
   have empty : ∀ b f q v, Reaches c env.inOrder (Machine.start c) b →
       ¬ SiteValue c env.inOrder b f k q v := by
-    rintro b f q v reach ⟨_, y, start, _, _, begins, _⟩
+    rintro b f q v reach ⟨_, y, start, _, _, _, begins, _⟩
     obtain ⟨st, _, _, step⟩ := begins.launch
     obtain ⟨key, mem, _, taken⟩ := begins.member
     obtain ⟨ms, p, _, run, last, _⟩ :=
@@ -357,8 +358,8 @@ namespace StatementCover.NestedStall
 open Kernel DerivedSites MemberProbe
 
 theorem samePoint (m : Machine SourcePt) (y : StrandId) (fn : String) (pos : SPos) :
-    standsAt y fn pos m.forget = standsAt y fn pos m := by
-  simp only [standsAt, rowFrame?, Machine.forget_strand?]
+    PreviousVisit.standsAt y fn pos m.forget = PreviousVisit.standsAt y fn pos m := by
+  simp only [PreviousVisit.standsAt, rowFrame?, Machine.forget_strand?]
   cases m.strand? y <;> rfl
 
 /-- A sufficient invariant for ruling out a valuation. The invariant must
@@ -369,9 +370,11 @@ theorem noOuterVisit {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
     (I : StrandId → Machine SourcePt → Prop)
     (birth : ∀ y start, MemberStarts c env m g k y start → I y start.forget)
     (closed : ∀ y u v, I y u → (stepBy c env.solo u y).map Machine.forget = some v → I y v)
-    (miss : ∀ y u, I y u → standsAt y q.fn q.here u = false) :
-    ∀ history, ¬ Nonempty (SoloOffset.Visit c env m g k q history) := by
-  rintro history ⟨⟨y, start, u, seen, L, begins, path, here⟩⟩
+    (miss : ∀ y u, I y u → PreviousVisit.standsAt y q.fn q.here u = false) :
+    ∀ initial : StrandId → Machine SourcePt → Ledger, ¬ ∃ y start u seen L, MemberStarts c env m g k y start ∧
+      PreviousVisit.OffsetsSeen c env y q.fn q.offsets start (initial y start) u seen L ∧
+      PreviousVisit.standsAt y q.fn q.here u = true := by
+  rintro initial ⟨y, start, u, seen, L, begins, path, here⟩
   have kept : I y u.forget := by
     clear here
     induction path with
@@ -387,11 +390,12 @@ theorem noValue {c : Started SiteCode} {env : Env} {m : Machine SourcePt}
     (I : StrandId → Machine SourcePt → Prop)
     (birth : ∀ y start, MemberStarts c env m g k y start → I y start.forget)
     (closed : ∀ y u v, I y u → (stepBy c env.solo u y).map Machine.forget = some v → I y v)
-    (miss : ∀ y u, I y u → standsAt y q.fn q.here u = false) :
-    ∀ v, ¬ SiteValue c env m g k q v := by
+    (miss : ∀ y u, I y u → PreviousVisit.standsAt y q.fn q.here u = false) :
+    ∀ v, ¬ PreviousVisit.Value c env m g k q v := by
   intro v value
-  obtain ⟨visit, _⟩ := SoloOffset.actual value
-  exact noOuterVisit (q := q) I birth closed miss _ ⟨visit⟩
+  obtain ⟨_, y, start, u, seen, begins, L, path, here, _⟩ := value
+  exact noOuterVisit (q := q) I birth closed miss
+    (fun _ start => (ledgerAt c env m).step c.code m (.strand g.act.1) start) ⟨y, start, u, seen, L, begins, path, here⟩
 
 #print axioms noOuterVisit
 
@@ -400,12 +404,12 @@ unresolved write or a valuation at the launch chosen for this endpoint. -/
 theorem necessary {c : Started SiteCode} {env : Env} {m last : Machine SourcePt}
     {y s : StrandId} {k : MemberKey} {pt : Option SourcePt} {a : Access}
     (outside : ¬ OwnRoot y (m.standsFor a.place).root) (write : a.writes = true)
-    (cover : StatementAccessCovered c.code (denotesAt c env (launchDenotes (siteReading c env)) last)
+    (cover : StatementAccessCovered c.code (denotesAt c env (launchDenotes (PreviousVisit.reading c env)) last)
       m y s k pt a) :
     ∃ x p, c.code.ctxOf? m y = some x ∧ pt = some p ∧ ∃ u ∈ c.code.tells x p,
       u.own = false ∧ u.use.writes = true ∧
       (u.place = none ∨ ∃ q b g v, u.place = some q ∧
-        Launched c env last k.origin k.site b g ∧ SiteValue c env b g k.index q v) := by
+        Launched c env last k.origin k.site b g ∧ PreviousVisit.Value c env b g k.index q v) := by
   have ext := (cover.resolve_left outside).2
   have mutableRoot : (m.standsFor a.place).root.immutableB = false := by
     cases h : (m.standsFor a.place).root.immutableB with
@@ -442,7 +446,7 @@ def spinRepeat (y : StrandId) (m u : Machine SourcePt) : Bool :=
 def soloProbe (c : Started SiteCode) (env : Env) (y : StrandId) : Nat → Machine SourcePt → Option Bool
   | 0, _ => none
   | n + 1, m =>
-    if standsAt y "main" later m then some true
+    if PreviousVisit.standsAt y "main" later m then some true
     else match stepBy c env.solo m y with
       | none => none
       | some u => if spinRepeat y m u then some false else soloProbe c env y n u

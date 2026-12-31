@@ -327,7 +327,7 @@ theorem exitRecord {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     apply List.mem_append_left
     simp only [FrameReach.keys, run.frames, List.map_cons, FrameReach.key]
     exact List.mem_cons_self
-  simp [Ledger.step, Ledger.stepIn, live, frame, flow, alive, Ledger.row, away, role, ordinary,
+  simp [Ledger.step, Ledger.stepIn, Ledger.stepFrame, live, frame, flow, alive, Ledger.row, away, role, ordinary,
     Ledger.ordinary]
 
 #print axioms exitRecord
@@ -417,7 +417,7 @@ theorem memberEdge {c : Started SiteCode} {env : Env} {m n : Machine SourcePt}
     exact List.mem_cons_self
   have record : (L.step c.code m (.strand t.id) n).refs f.act r =
       (L.ordinary w f m.store).refs f.act r := by
-    simp [Ledger.step, Ledger.stepIn, live, frame, flow, alive, Ledger.row, away, role, ordinary]
+    simp [Ledger.step, Ledger.stepIn, Ledger.stepFrame, live, frame, flow, alive, Ledger.row, away, role, ordinary]
   by_cases unused : UnusedAt c env m L f.act f.point w r
   · obtain ⟨pos, caller⟩ := within w flow r unused
     have kept := record.trans (UnusedAt.ordinary (f := f) unused)

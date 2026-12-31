@@ -161,7 +161,7 @@ theorem Followed.freeActivation {c : Started SiteCode} {env : Env} {m : Machine 
           noRootLookup (fun k mem => absent k (List.mem_of_mem_drop mem))
         simp [SiteCode.delivery, root, missing]
       · simp [SiteCode.delivery, later]
-    unfold Ledger.step Ledger.stepIn
+    unfold Ledger.step Ledger.stepIn Ledger.stepFrame
     split
     · split
       · exact ih

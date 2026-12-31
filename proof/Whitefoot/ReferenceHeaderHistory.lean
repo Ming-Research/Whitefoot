@@ -93,7 +93,7 @@ theorem CheckedRoots.saved (ok : CheckedRoots c.code roots) (past : Followed c e
   | start => exact fun _ _ => rfl
   | @step u z R src _ _ ih =>
     intro a k
-    unfold Ledger.step Ledger.stepIn
+    unfold Ledger.step Ledger.stepIn Ledger.stepFrame
     split
     · cases frame : rowFrame? u src with
       | none => exact ih a k

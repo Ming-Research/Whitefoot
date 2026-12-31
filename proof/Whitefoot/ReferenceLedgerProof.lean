@@ -1401,7 +1401,7 @@ theorem Followed.noOwed {c : Started SiteCode} {env : Env} {m : Machine SourcePt
   | start => exact fun _ => rfl
   | @step m n L src _ _ ih =>
     intro a
-    unfold Ledger.step Ledger.stepIn
+    unfold Ledger.step Ledger.stepIn Ledger.stepFrame
     split
     · split
       · exact ih a
@@ -1478,7 +1478,7 @@ theorem FollowedRefs.launchStep {c : SiteCode} {m n : Machine SourcePt} {src : S
       (fun act => act ∉ m.store.acts ∧ firstAmong (n.members.drop m.members.length) act = true) := by
     refine ⟨known, ?_⟩
     intro act which r
-    unfold Ledger.step Ledger.stepIn
+    unfold Ledger.step Ledger.stepIn Ledger.stepFrame
     rw [ite_eq_left runs, frame]
     dsimp only
     rw [flow_of known]
@@ -1538,7 +1538,7 @@ theorem FollowedRefs.Moves.ordinaryStep {c : SiteCode} {m n : Machine SourcePt} 
     rfl
   have reads := RefFlow.of_reads (FnReads.of c.base.params c.base.source f0)
   refine ⟨known, fun r => ?_, fun act new_ r => ?_, fun act new_ r => ?_⟩
-  · unfold Ledger.step Ledger.stepIn
+  · unfold Ledger.step Ledger.stepIn Ledger.stepFrame
     rw [ite_eq_left runs, frame]
     dsimp only
     rw [eq]
@@ -1551,14 +1551,14 @@ theorem FollowedRefs.Moves.ordinaryStep {c : SiteCode} {m n : Machine SourcePt} 
     unfold RefFlow.nodeAt
     rw [reads]
     rfl
-  · unfold Ledger.step Ledger.stepIn
+  · unfold Ledger.step Ledger.stepIn Ledger.stepFrame
     rw [ite_eq_left runs, frame]
     dsimp only
     rw [eq]
     dsimp only
     rw [ite_eq_right new_.1, new_.2]
     rfl
-  · unfold Ledger.step Ledger.stepIn
+  · unfold Ledger.step Ledger.stepIn Ledger.stepFrame
     rw [ite_eq_left runs, frame]
     dsimp only
     rw [eq]
@@ -1639,12 +1639,12 @@ theorem referencesListed {c : Started SiteCode} (quiet : c.code.NoOutputs)
         cases s <;> simp [stepAt, stepBy, stepStrand, Machine.hostMay, ended] at step
     refine (StandingFrames.step reach step (on live) (fun none_ act p h => ?_) (fun f frame act p alive other h => ?_)
       fun f frame alive before => ?_).resolve_left fun no => no runs
-    · unfold Ledger.step Ledger.stepIn
+    · unfold Ledger.step Ledger.stepIn Ledger.stepFrame
       rw [ite_eq_left runs, none_]
       exact h
     · have same : ∀ r, (L.step c.code m s n).refs act r = L.refs act r := by
         intro r
-        unfold Ledger.step Ledger.stepIn
+        unfold Ledger.step Ledger.stepIn Ledger.stepFrame
         rw [ite_eq_left runs, frame]
         dsimp only
         split
@@ -1677,7 +1677,7 @@ theorem referencesListed {c : Started SiteCode} (quiet : c.code.NoOutputs)
           have found : c.code.base.source.fn? site.fn = some f0 := by rw [name, known]
           have same : ∀ r, (L.step c.code m s n).refs f.act r = L.refs f.act r := by
             intro r
-            unfold Ledger.step Ledger.stepIn
+            unfold Ledger.step Ledger.stepIn Ledger.stepFrame
             rw [ite_eq_left runs, frame]
             dsimp only
             rw [eq]
@@ -1837,7 +1837,7 @@ theorem Followed.beforeEnd {c : Started SiteCode} {env : Env} {m : Machine Sourc
         cases src <;> simp [stepAt, stepBy, stepStrand, Machine.hostMay, ended] at step
     have same := (Invariants.endKeeps step live done).1
     have kept : L.step c.code u src m = L := by
-      unfold Ledger.step Ledger.stepIn
+      unfold Ledger.step Ledger.stepIn Ledger.stepFrame
       rw [ite_eq_right done]
     rw [kept]
     refine ⟨u, src, past, live, step, same, past.reached, ?_, ?_⟩

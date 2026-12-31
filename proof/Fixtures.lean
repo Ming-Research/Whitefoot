@@ -145,6 +145,7 @@ import Fixtures.Review2391Launch
 import Fixtures.Review2391Axioms
 import Fixtures.CellControls
 import Fixtures.StatementCover
+import Fixtures.PreviousVisit
 import Fixtures.NestedVisit
 import Fixtures.MemberVisit
 import Fixtures.CellComparison

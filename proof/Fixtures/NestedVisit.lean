@@ -3,7 +3,11 @@ import Whitefoot.CallProof.LocalHistory
 import Fixtures.StatementCover
 import Whitefoot.SafetyProof.Contexts
 
-/-! # What a write by the later child requires of the enclosing iteration -/
+/-! # What a write by the later child requires of the enclosing iteration
+
+The enclosing iteration's own run, which `SiteValue` once took alone
+(`Fixtures/PreviousVisit.lean`), does not reach the write where the earlier
+child never returns. -/
 
 namespace StatementCover.NestedStall
 
@@ -19,7 +23,7 @@ def ClosedBeforePut (c : Started SiteCode) (env : Env) (last : Machine SourcePt)
     ∃ states : StrandId → Machine SourcePt → Prop,
       (∀ w start, MemberStarts c env b g k.index w start → states w start.forget) ∧
       (∀ w u, states w u → ∀ v, (stepBy c env.solo u w).map Machine.forget = some v → states w v) ∧
-      ∀ w u, states w u → standsAt w "main" later u = false
+      ∀ w u, states w u → PreviousVisit.standsAt w "main" later u = false
 
 /-- Check the two machines themselves. No equality of release functions
 across unrelated rows or reachability in a different environment is needed. -/
@@ -59,11 +63,11 @@ example (x : Strand SourcePt) (walk : Owned → List ObjId) :
 theorem probe_closed {fuel : Nat} (looped : soloProbe c env y fuel m = some false) :
     ∃ states : List (Machine SourcePt), m.forget ∈ states ∧
       (∀ u ∈ states, ∀ v, (stepBy c env.solo u y).map Machine.forget = some v → v ∈ states) ∧
-      ∀ u ∈ states, standsAt y "main" later u = false := by
+      ∀ u ∈ states, PreviousVisit.standsAt y "main" later u = false := by
   induction fuel generalizing m with
   | zero => cases looped
   | succ fuel ih =>
-    cases here : standsAt y "main" later m with
+    cases here : PreviousVisit.standsAt y "main" later m with
     | true => simp [soloProbe, here] at looped
     | false =>
       have miss := (samePoint m y "main" later).trans here
@@ -116,7 +120,7 @@ theorem closed_of_probes
   let safe := fun (w : StrandId) (u : Machine SourcePt) =>
     ∃ states : List (Machine SourcePt), u ∈ states ∧
       (∀ t ∈ states, ∀ v, (stepBy c env.solo t w).map Machine.forget = some v → v ∈ states) ∧
-      ∀ t ∈ states, standsAt w "main" later t = false
+      ∀ t ∈ states, PreviousVisit.standsAt w "main" later t = false
   refine ⟨safe, ?_, ?_, ?_⟩
   · intro w birth begins
     obtain ⟨_, looped⟩ := checks b g launched w birth begins
@@ -313,7 +317,7 @@ variable {n : Nat} {e : Event} {a : Access}
 
 theorem ChildWrite.excludes (w : ChildWrite c m post y z tab n e a)
     (closed : ClosedBeforePut c env last k)
-    (cover : StatementCovers c.code (denotesAt c env (launchDenotes (siteReading c env)) last)
+    (cover : StatementCovers c.code (denotesAt c env (launchDenotes (PreviousVisit.reading c env)) last)
       m post y z k (tab.next y m z)) : False := by
   have one := cover _ e a (Nat.le_add_right _ _) w.event w.kind w.program w.origin
   obtain ⟨x, p, ctx, pt, u, mem, external, writes, why⟩ := necessary w.outside w.write one
@@ -336,7 +340,7 @@ theorem ChildWrite.run (w : ChildWrite c m post y z tab n e a)
     (hist : ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) m tab)
     (free : ¬ Race m.trace) (member : (y, k) ∈ m.members)
     (step : stepBy c env m z = some post) (closed : ClosedBeforePut c env post k) :
-    ¬ StatementsCovered c env (launchDenotes (siteReading c env)) := by
+    ¬ StatementsCovered c env (launchDenotes (PreviousVisit.reading c env)) := by
   intro covers
   exact w.excludes closed (covers.run y k m post tab z hist free member step).1
 
@@ -350,7 +354,7 @@ theorem ChildWrite.alone {before birth : Machine SourcePt} {g : Frame SourcePt}
     (pre : ExecutingRuns c env y (fun _ => True) (Machine.start c) (fun _ => none) birth initial)
     (solo : ExecutingRuns c env.solo y (· = z) birth initial m tab)
     (step : stepBy c env.solo m z = some post) (closed : ClosedBeforePut c env birth k) :
-    ¬ StatementsCovered c env (launchDenotes (siteReading c env)) := by
+    ¬ StatementsCovered c env (launchDenotes (PreviousVisit.reading c env)) := by
   intro covers
   obtain ⟨st, _, _, edge⟩ := born.launch
   obtain ⟨child, mem, fresh, taken, _⟩ := born.member
@@ -442,7 +446,7 @@ theorem ChildStart.ordinary (b : ChildStart c env before birth g i y z k initial
     (ran : replay c.code env y schedule birth initial = some (m, tab))
     (w : ChildWrite c m post y z tab n e a) (free : ¬ Race m.trace)
     (step : stepBy c env m z = some post) (closed : ClosedBeforePut c env post k) :
-    ¬ StatementsCovered c env (launchDenotes (siteReading c env)) := by
+    ¬ StatementsCovered c env (launchDenotes (PreviousVisit.reading c env)) := by
   obtain ⟨st, _, _, edge⟩ := b.born.launch
   have reached := b.reach.tail (s := .strand st.id) edge
   obtain ⟨path, history⟩ := replay_from (c := c) (who := fun _ => True) (fun _ _ => trivial) ran _ _ b.lead
@@ -455,7 +459,7 @@ theorem ChildStart.isolated (b : ChildStart c env before birth g i y z k initial
     (ran : replay c.code env.solo y schedule birth initial = some (m, tab))
     (w : ChildWrite c m post y z tab n e a) (free : ¬ Race before.trace)
     (step : stepBy c env.solo m z = some post) (closed : ClosedBeforePut c env birth k) :
-    ¬ StatementsCovered c env (launchDenotes (siteReading c env)) := by
+    ¬ StatementsCovered c env (launchDenotes (PreviousVisit.reading c env)) := by
   have solo := (replay_sound (c := c) (who := (· = z)) allowed ran).2
   exact w.alone b.reach free b.born b.outer b.under b.lead solo step closed
 
@@ -529,14 +533,14 @@ theorem readerChild {R : Reader} {src : SourceProgram} {start : EntryStart}
 the ledger updates from the specified birth. -/
 theorem probe_arrival {fuel : Nat} {os : List SiteOffset} {birth : Machine SourcePt}
     {initial L : Ledger} {seen : List (Option Nat)}
-    (priorPath : OffsetsSeen c env y "main" os birth initial m seen L)
+    (priorPath : PreviousVisit.OffsetsSeen c env y "main" os birth initial m seen L)
     (arrived : soloProbe c env y fuel m = some true) :
-    ∃ u values result, OffsetsSeen c env y "main" os birth initial u values result ∧
-      standsAt y "main" later u = true := by
+    ∃ u values result, PreviousVisit.OffsetsSeen c env y "main" os birth initial u values result ∧
+      PreviousVisit.standsAt y "main" later u = true := by
   induction fuel generalizing m seen L with
   | zero => cases arrived
   | succ fuel ih =>
-    cases here : standsAt y "main" later m with
+    cases here : PreviousVisit.standsAt y "main" later m with
     | true => exact ⟨m, seen, L, priorPath, here⟩
     | false =>
       cases step : stepBy c env.solo m y with
@@ -552,13 +556,13 @@ theorem probe_arrival {fuel : Nat} {os : List SiteOffset} {birth : Machine Sourc
 of that same offset, including an observation made at birth. -/
 theorem current_read {fn : String} {os : List SiteOffset} {birth : Machine SourcePt}
     {initial L : Ledger} {seen : List (Option Nat)} {j value : Nat} {o : SiteOffset}
-    (priorPath : OffsetsSeen c env y fn os birth initial m seen L)
-    (index : os[j]? = some o) (read : offsetAt y fn m o = some value) :
+    (priorPath : PreviousVisit.OffsetsSeen c env y fn os birth initial m seen L)
+    (index : os[j]? = some o) (read : PreviousVisit.offsetAt y fn m o = some value) :
     seen[j]?.join = some value := by
-  have update : ∀ u prior, offsetAt y fn u o = some value →
-      (seenAt y fn os u prior)[j]?.join = some value := by
+  have update : ∀ u prior, PreviousVisit.offsetAt y fn u o = some value →
+      (PreviousVisit.seenAt y fn os u prior)[j]?.join = some value := by
     intro u prior hit
-    simp [seenAt, List.getElem?_zipIdx, index, hit]
+    simp [PreviousVisit.seenAt, List.getElem?_zipIdx, index, hit]
   cases priorPath with
   | start => exact update _ _ read
   | step => exact update _ _ read
@@ -568,8 +572,8 @@ the statement. A pending sibling frame cannot supply this observation. -/
 theorem index_at_put {os : List SiteOffset} {birth : Machine SourcePt}
     {initial L : Ledger} {seen : List (Option Nat)} {j value : Nat} {r : String}
     {g : Frame SourcePt}
-    (priorPath : OffsetsSeen c env y "main" os birth initial m seen L)
-    (here : standsAt y "main" later m = true)
+    (priorPath : PreviousVisit.OffsetsSeen c env y "main" os birth initial m seen L)
+    (here : PreviousVisit.standsAt y "main" later m = true)
     (index : os[j]? = some (.value r later))
     (head : rowFrame? m (.strand y) = some g)
     (binding : countIn m.store g r = some value) :
@@ -585,10 +589,10 @@ theorem index_at_put {os : List SiteOffset} {birth : Machine SourcePt}
       · exact head
       · contradiction
     obtain ⟨rest, stack⟩ := List.head?_eq_some_iff.mp first
-    simp only [standsAt, head, lookup, Option.any_some, Bool.and_eq_true] at here
+    simp only [PreviousVisit.standsAt, head, lookup, Option.any_some, Bool.and_eq_true] at here
     obtain ⟨⟨⟨fn, pos⟩, phase⟩, callers⟩ := here
     rw [stack] at callers
-    simp only [offsetAt, lookup, Option.bind_some, stack, callers, fn, pos, phase,
+    simp only [PreviousVisit.offsetAt, lookup, Option.bind_some, stack, callers, fn, pos, phase,
       Bool.and_true, ↓reduceIte, binding]
 
 #print axioms probe_arrival
@@ -602,14 +606,14 @@ def advance (c : Started SiteCode) (env : Env) (y : StrandId) (q : SitePlace) :
   | 0, u, seen, L => some (u, seen, L)
   | n + 1, u, seen, L => do
     let v ← stepBy c env.solo u y
-    advance c env y q n v (seenAt y q.fn q.offsets v seen)
+    advance c env y q n v (PreviousVisit.seenAt y q.fn q.offsets v seen)
       (L.step c.code u (.strand y) v)
 
 theorem advance_sound {birth u : Machine SourcePt} {q : SitePlace}
     {initial L result : Ledger} {seen final : List (Option Nat)}
-    (path : OffsetsSeen c env y q.fn q.offsets birth initial u seen L)
+    (path : PreviousVisit.OffsetsSeen c env y q.fn q.offsets birth initial u seen L)
     (steps : advance c env y q n u seen L = some (m, final, result)) :
-    OffsetsSeen c env y q.fn q.offsets birth initial m final result := by
+    PreviousVisit.OffsetsSeen c env y q.fn q.offsets birth initial m final result := by
   induction n generalizing u seen L with
   | zero =>
     rw [advance] at steps
@@ -629,7 +633,7 @@ theorem returningValue {b birth : Machine SourcePt} {f g : Frame SourcePt}
     {i : Nat} {q : SitePlace} {v : Valuation} {seen : List (Option Nat)}
     {L : Ledger} {st : Strand SourcePt}
     (born : MemberStarts c env b f i y birth)
-    (steps : advance c env y q n birth (seenAt y q.fn q.offsets birth [])
+    (steps : advance c env y q n birth (PreviousVisit.seenAt y q.fn q.offsets birth [])
       ((ledgerAt c env b).step c.code b (.strand f.act.1) birth) =
         some (m, seen, L))
     (head : rowFrame? m (.strand y) = some g)
@@ -639,16 +643,16 @@ theorem returningValue {b birth : Machine SourcePt} {f g : Frame SourcePt}
       launchOffset (launchLedger c env b f) f.act o = some (v (.at j)))
     (localValues : ∀ j o, q.offsets[j]? = some o → q.localOffset o = true →
       memberOffset c.code.base.params c.code.base.source m L y seen j o = some (v (.at j))) :
-    SiteValue c env b f i q v := by
+    PreviousVisit.Value c env b f i q v := by
   refine ⟨fixed, y, birth, m, seen, born, L, advance_sound .start steps, ?_, localValues⟩
-  simp [standsAt, head, fn, pos, phase, actor, frames]
+  simp [PreviousVisit.standsAt, head, fn, pos, phase, actor, frames]
 
 /-- At the returning put, every local offset that the statement
 reads now can be established directly by the machine binding. -/
 theorem returningIndices {b birth : Machine SourcePt} {f g : Frame SourcePt}
     {i : Nat} {q : SitePlace} {v : Valuation} {seen : List (Option Nat)} {L : Ledger}
     (born : MemberStarts c env b f i y birth)
-    (steps : advance c env y q n birth (seenAt y q.fn q.offsets birth [])
+    (steps : advance c env y q n birth (PreviousVisit.seenAt y q.fn q.offsets birth [])
       ((ledgerAt c env b).step c.code b (.strand f.act.1) birth) =
         some (m, seen, L))
     (fn : q.fn = "main") (pos : q.here = later)
@@ -660,15 +664,15 @@ theorem returningIndices {b birth : Machine SourcePt} {f g : Frame SourcePt}
       launchOffset (launchLedger c env b f) f.act o = some (v (.at j)))
     (bindings : ∀ j o, q.offsets[j]? = some o → q.localOffset o = true →
       ∃ r, o = .value r later ∧ countIn m.store g r = some (v (.at j))) :
-    SiteValue c env b f i q v := by
+    PreviousVisit.Value c env b f i q v := by
   refine returningValue born steps head (name.trans fn.symm) (atPut.trans pos.symm)
     phase actor frames fixed ?_
   intro j o hit localRead
   obtain ⟨r, rfl, binding⟩ := bindings j o hit localRead
   have path := advance_sound .start steps
   rw [fn] at path
-  have here : standsAt y "main" later m = true := by
-    simp [standsAt, head, name, atPut, phase, actor, frames]
+  have here : PreviousVisit.standsAt y "main" later m = true := by
+    simp [PreviousVisit.standsAt, head, name, atPut, phase, actor, frames]
   exact index_at_put path here hit head binding
 
 #print axioms returningIndices

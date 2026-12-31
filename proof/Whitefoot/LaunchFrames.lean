@@ -36,7 +36,7 @@ variable {c : Started SiteCode} {env : Env} {m : Machine SourcePt} {f : Frame So
 
 theorem running (launch : LaunchingAt c env m f) {k : Nat} {p : SitePlace} {v : Valuation}
     (value : SiteValue c env m f k p v) : ∃ st, RunningFrame c env m st.id st f := by
-  obtain ⟨_, _, _, _, start, _⟩ := value.2
+  obtain ⟨_, _, _, _, _, start, _⟩ := value.2
   obtain ⟨_, _, _, step⟩ := start.launch
   obtain ⟨st, _, _, _, lookup, pending, mode, top, _⟩ := launch.site
   exact ⟨st, launch.reached, ended_of_stepBy step, lookup, pending, mode, top⟩

@@ -387,7 +387,7 @@ theorem Routed.away (prior : Routed c.code m L f.act f.point)
         cases get : (n.members.drop m.members.length).lookup b.1 <;>
           simp [SiteCode.delivery, get, noSite]
       cases flow : flowOf c.code.base.params c.code.base.source f.point <;>
-        simp [Ledger.step, Ledger.stepIn, live, frame, flow, new_, absent] at due
+        simp [Ledger.step, Ledger.stepIn, Ledger.stepFrame, live, frame, flow, new_, absent] at due
     apply StandingFrames.leadsAt_of_leadsTo
     refine own_execRow_finishes t.reach ?_ run.row
     cases known : c.code.base.source.fn? f.point.fn with
@@ -439,7 +439,7 @@ theorem Routed.reached (ok : ReferenceRun c.code) (tested : ReferenceControls.ch
       before.reached step (ih active) ?_ ?_ ?_).resolve_left (fun bad => bad live)
     · intro empty b p prior
       have same : R.step c.code u source z = { R with opened := R.entered (flowOf c.code.base.params c.code.base.source) u source z } := by
-        unfold Ledger.step Ledger.stepIn
+        unfold Ledger.step Ledger.stepIn Ledger.stepFrame
         rw [ite_eq_left live, empty]
       rw [same]
       intro debt due

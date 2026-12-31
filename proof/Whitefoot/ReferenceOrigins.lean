@@ -278,7 +278,7 @@ theorem along (past : Followed c env m L) (live : m.ended = none)
       ?_).resolve_left (fun bad => bad live)
     · intro empty act p prior
       have same : R.step c.code u src v = { R with opened := R.entered (flowOf c.code.base.params c.code.base.source) u src v } := by
-        unfold Ledger.step Ledger.stepIn
+        unfold Ledger.step Ledger.stepIn Ledger.stepFrame
         rw [ite_eq_left live, empty]
       rw [same]
       exact prior
@@ -357,7 +357,7 @@ theorem away (before : RunFrame c.code L f.act f.point) (old : f.act ∈ m.store
       have absent : c.code.delivery f (n.members.drop m.members.length) a = none := by
         cases get : (n.members.drop m.members.length).lookup a.1 <;>
           simp [SiteCode.delivery, get, noSite]
-      simp [Ledger.step, Ledger.stepIn, live, frame, flowOf, known, new_, absent]
+      simp [Ledger.step, Ledger.stepIn, Ledger.stepFrame, live, frame, flowOf, known, new_, absent]
     rw [show Code.rowAt c f.point f.act = c.code.rowAt f.point f.act from rfl]
     rcases before.2.1 noSite with role | ⟨v, role⟩
     · simp only [SiteCode.rowAt, noSite, role]

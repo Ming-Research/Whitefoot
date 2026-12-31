@@ -4,6 +4,7 @@ public import Whitefoot.LaunchPlacesProof
 public import Whitefoot.RootNames
 public import Whitefoot.OwnProofs.Overlap
 public import Whitefoot.ReferenceLedger
+public import Whitefoot.StatementCover
 public import Whitefoot.TypeProof.Subscripts
 
 /-!
@@ -12,14 +13,15 @@ public import Whitefoot.TypeProof.Subscripts
 The reading of a source's sites that `launchDenotes` takes (`siteReading`),
 for a run, a counted loop and one with a certificate alike. The containers of
 a place are selected in the store of the launching machine. An offset has the
-value its member's own run from the launch reads where the statement that
-evaluates it begins (`OffsetsSeen`), by the time the run stands where it makes
-the access (`standsAt`), so an offset an iteration computes has
-the value that iteration gives it, and not one the launch would. An offset that
+value a visit of its member (`MemberVisits`) reads where the statement that
+evaluates it begins, by the time the visit stands where the access is made
+(`standsAt`), so an offset an iteration computes has
+the value that iteration gives it, and not one the launch would. A visit runs
+the member alone from the launch and may go on as a member of a site inside it. An offset that
 the formation of an outer reference captured has the value it had at that
 formation. A header outside the member gives its last selection at launch
 (`launchOffset`, `headerTarget`). A header within the member gives its
-offsets at the last arrival in the solo run. A private unknown tail is
+offsets at the last arrival in the visit. A private unknown tail is
 covered by its known prefix in the launch store.
 
 A site inside a member of another is launched by a frame whose activation holds
@@ -229,11 +231,13 @@ structure MemberStarts (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) 
 
 /-- Whether strand `y` stands, in a member's own statements, at the beginning of
 the statement at `here` of function `fn`. Pending work can already have
-the next position on the stack before its row is ready to run. -/
+the next position on the stack before its row is ready to run. A function that
+a statement calls can reach the same position of the same function with other
+values, so every frame has to be of the member (`SourcePt.memberRole`). -/
 def standsAt (y : StrandId) (fn : String) (here : SPos) (u : Machine SourcePt) : Bool :=
   (rowFrame? u (.strand y)).any fun g =>
     g.point.fn == fn && g.point.pos == here && g.point.phase == 0 &&
-      (u.strand? y).any fun st => st.frames.all (·.point.caller.isSome)
+      (u.strand? y).any fun st => st.frames.all (·.point.memberRole)
 
 /-- The value of an offset of a place of function `fn` that strand `y` reads at
 a machine: a literal's own, or, where the strand's member stands at the
@@ -247,7 +251,7 @@ def offsetAt (y : StrandId) (fn : String) (u : Machine SourcePt) : SiteOffset �
       match st.frames with
       | [] => none
       | g :: _ =>
-        if st.frames.all (·.point.caller.isSome) && g.point.fn == fn && g.point.pos == here && g.point.phase == 0 then
+        if st.frames.all (·.point.memberRole) && g.point.fn == fn && g.point.pos == here && g.point.phase == 0 then
           countIn u.store g r
         else none
   | _ => none
@@ -267,6 +271,50 @@ inductive OffsetsSeen (y : StrandId) (fn : String) (os : List SiteOffset) (start
       OffsetsSeen y fn os start initial u' (seenAt y fn os u' seen)
         (L.step c.code u (.strand y) u')
 
+/-- Whether no frame of a strand is of a function that a statement called, nor
+of a launch outside every member. -/
+def ownStatements (y : StrandId) (u : Machine SourcePt) : Bool :=
+  (u.strand? y).any fun st => st.frames.all (·.point.memberRole)
+
+/-- The regions of the members inside the site's member that the statement
+of a place lies in, the outermost first. -/
+def SitePlace.nestedRegions (q : SitePlace) : List SPos :=
+  (q.path.drop (q.depth + 1)).map SoloMember.region
+
+/-- Whether a strand begins a member with one of the regions. -/
+def beginsIn (fn : String) (regions : List SPos) (z : StrandId) (u : Machine SourcePt) : Bool :=
+  (rowFrame? u (.strand z)).any fun g =>
+    g.point.inside.any fun w => w.fn == fn && regions.contains w.region
+
+/-- Strand `y`, in the member's own statements, launches a site of which `z`
+begins a member that the statement lies in. The machine need not be one an
+execution from the entry reaches. -/
+structure MemberEnters (fn : String) (regions : List SPos) (u : Machine SourcePt) (y : StrandId)
+    (v : Machine SourcePt) (z : StrandId) : Prop where
+  own : ownStatements y u = true
+  stands : (rowFrame? u (.strand y)).isSome = true
+  step : stepBy c env u y = some v
+  child : ∃ key : MemberKey, (z, key) ∈ v.members ∧ (z, key) ∉ u.members ∧ key.taken = true
+  fresh : u.strand? z = none
+  region : beginsIn fn regions z v = true
+
+/-- The runs from a member's birth to a machine, by the strand that runs
+last: what each offset read last, and the ledger. The strand may take its next
+step alone, which runs an inner site in order, or launch the site and go on as
+one of the members begun there, which an earlier member that never returns
+does not hold up. A launch hands the new member its references as any other
+step of the ledger does. -/
+inductive MemberVisits (fn : String) (os : List SiteOffset) (regions : List SPos) (first : StrandId)
+    (start : Machine SourcePt) (initial : Ledger) :
+    StrandId → Machine SourcePt → List (Option Nat) → Ledger → Prop
+  | start : MemberVisits fn os regions first start initial first start (seenAt first fn os start []) initial
+  | stay {y : StrandId} {u v : Machine SourcePt} {seen : List (Option Nat)} {L : Ledger} :
+      MemberVisits fn os regions first start initial y u seen L → stepBy c env.solo u y = some v →
+      MemberVisits fn os regions first start initial y v (seenAt y fn os v seen) (L.step c.code u (.strand y) v)
+  | enter {y z : StrandId} {u v : Machine SourcePt} {seen : List (Option Nat)} {L : Ledger} :
+      MemberVisits fn os regions first start initial y u seen L → MemberEnters c env fn regions u y v z →
+      MemberVisits fn os regions first start initial z v (seenAt z fn os v seen) (L.step c.code u (.strand y) v)
+
 /-- A plain loop's first statement passes the header itself. Include this
 arrival before the row binds anything, just as at a launch. The trace
 continues from the original ledger, advancing once for each actual step. -/
@@ -277,14 +325,14 @@ def memberOffset (prm : RowParams) (src : Source) (u : Machine SourcePt) (L : Le
     launchOffset (L.atLaunch prm src g) (y, 0) o
 
 /-- The values the symbols of a place may have for member `k` of the site
-launched at `m₀`, where its own run makes the access: the run stands at the
+launched at `m₀`, where a visit makes the access: its last strand stands at the
 access's statement. Only values already fixed at launch use its ledger. -/
 def SiteValue (m₀ : Machine SourcePt) (f : Frame SourcePt) (k : Nat) (q : SitePlace) (v : Valuation) : Prop :=
   (∀ i o, q.offsets[i]? = some o → q.localOffset o = false →
     launchOffset (launchLedger c env m₀ f) f.act o = some (v (.at i))) ∧
-  ∃ y start u seen, MemberStarts c env m₀ f k y start ∧
-    ∃ L, OffsetsSeen c env y q.fn q.offsets start
-      ((ledgerAt c env m₀).step c.code m₀ (.strand f.act.1) start) u seen L ∧
+  ∃ first start y u seen, MemberStarts c env m₀ f k first start ∧
+    ∃ L, MemberVisits c env q.fn q.offsets q.nestedRegions first start
+      ((ledgerAt c env m₀).handoff c.code m₀ f start) y u seen L ∧
       standsAt y q.fn q.here u = true ∧
       ∀ i o, q.offsets[i]? = some o → q.localOffset o = true →
         memberOffset c.code.base.params c.code.base.source u L y seen i o = some (v (.at i))

@@ -44,7 +44,7 @@ theorem keepsBeside (alive : a ∈ m.store.acts)
     (other : ∀ f, rowFrame? m src = some f → a ≠ f.act)
     (apart : ¬Writes c.code m L src a r) :
     (L.step c.code m src n).refs a r = L.refs a r := by
-  unfold Ledger.step Ledger.stepIn
+  unfold Ledger.step Ledger.stepIn Ledger.stepFrame
   split
   · cases frame : rowFrame? m src with
     | none => rfl
@@ -140,7 +140,7 @@ theorem Pending.facts (h : Pending c env r m L a d u input) :
     have crosses : L.row c.code w f m.store = L.leave w f := by
       apply Ledger.launched here
       simpa only [w, RefFlow.of_reads, FnReads.of] using ready
-    simp only [Ledger.step, Ledger.stepIn, live, frame, flow, alive, ↓reduceIte, crosses, Ledger.atLaunch]
+    simp only [Ledger.step, Ledger.stepIn, Ledger.stepFrame, live, frame, flow, alive, ↓reduceIte, crosses, Ledger.atLaunch]
   | @during m n L a d u input src _ step live apart own ih =>
     obtain ⟨past, wait, due, name, old⟩ := ih
     have reach := past.reached
