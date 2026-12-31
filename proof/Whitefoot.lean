@@ -1900,6 +1900,8 @@ public import Whitefoot.SafetyProof.MemberLaunch
 public import Whitefoot.SafetyProof.LaunchResources
 public import Whitefoot.SafetyProof.LaunchBatch
 public import Whitefoot.SafetyProof.SourceBirth
+public import Whitefoot.SafetyProof.LaunchHomes
+public import Whitefoot.SafetyProof.FirstHomes
 public import Whitefoot.SafetyProof.MemberFirstRow
 public import Whitefoot.SafetyProof.MemberOperands
 public import Whitefoot.SafetyProof.MemberArguments
@@ -2596,6 +2598,7 @@ public import Whitefoot.DescribeProof.ObjectPrefix
 public import Whitefoot.DescribeProof.ListedActs
 public import Whitefoot.DescribeProof.ObjectRows
 public import Whitefoot.DescribeProof.ObjectSites
+public import Whitefoot.DescribeProof.CreationTypes
 public import Whitefoot.DescribeProof.ObjectsMade
 public import Whitefoot.DescribeProof.GuardedStates
 public import Whitefoot.DescribeProof.CreatedStates
@@ -2975,6 +2978,8 @@ public import Whitefoot.ValidityDigest
 public import Whitefoot.ValidityDigestProof
 public import Whitefoot.ChapterSetting
 public import Whitefoot.ChapterSettingProof.Parts
+public import Whitefoot.ChapterSettingProof.OwnTypes
+public import Whitefoot.ChapterSettingProof.OwnPlaces
 public import Whitefoot.ChapterSettingProof.MeasureSources
 public import Whitefoot.ChapterSettingProof.MeasureWork
 public import Whitefoot.ChapterSettingProof.Layout
