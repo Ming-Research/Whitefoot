@@ -8,12 +8,14 @@ public import Whitefoot.CallProof.WriteOrigins
 
 One conditional theorem from an indexed write of a launched member to
 `WriteAtLaunch`. For each occurrence that can be selected as the shortest
-covering write the caller supplies its source. A source names the turn,
-the ordinal and the strand of that occurrence and holds the execution of
-the statement which made it (WriteOrigins.lean). The write of a callee is
-thus no source for an assignment to the same root that ran in another
-turn. A source also says what the statement's operand selects at the
-launch. None states that the member's view covers the write. -/
+covering write the caller supplies its source. No source is asked for a
+longer write: a member may move a binding out and set it whole before it
+sets a field, and that field had no parent value in between. A source
+names the turn, the ordinal and the strand of that occurrence and holds
+the execution of the statement which made it (WriteOrigins.lean). The
+write of a callee is thus no source for an assignment to the same root
+that ran in another turn. A source also says what the statement's operand
+selects at the launch. None states that the member's view covers the write. -/
 
 @[expose] public section
 
@@ -95,7 +97,10 @@ theorem MemberLaunch.write_at_launch [DecidableEq T]
     (types : MemberDeclarationTypes tc typeOf outside rootTy ext corresponds)
     (read : rootTy (ms t) a.place.root = some ty)
     (active : ∀ i, j ≤ i → i ≤ t → a.place.root.inLifetime (ms i))
-    (sources : ∀ d u m z v b, j ≤ d → CoveringWrite ms d t n y a u m z v b →
+    (sources : ∀ d u m z v b,
+      LastCompleted (RootInstallation ms y a.place.root fun i _ _ _ _ => Completes c ms w y i) j t d →
+      CoveringWrite ms d t n y a u m z v b →
+      (∀ i h x e' b', CoveringWrite ms d t n y a i h x e' b' → b.place.path.length ≤ b'.place.path.length) →
       (b.place.path = [] ∧ Completes c ms w y u ∧ LetSource c view typeOf ty ms j u m z g k b ∧
         (ms j).store.root? b.place.root = none) ∨
       OrdinarySource c view typeOf rootTy corresponds ms j d u m z st cells g k b) :
@@ -108,7 +113,7 @@ theorem MemberLaunch.write_at_launch [DecidableEq T]
   have alive : ∀ i, j ≤ i → i ≤ t → b.place.root.inLifetime (ms i) := by
     rw [← root]
     exact active
-  rcases sources d u m z v b last.start hit with
+  rcases sources d u m z v b last hit shortest with
     ⟨path, completes, source, vacant⟩ | source
   · have now : u = t := same completes path
     subst now

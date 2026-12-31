@@ -254,7 +254,8 @@ theorem applies_sound {rootTy : Machine SourcePt → Root → Option String}
   refine L.write_at_launch (view := siteReading c env) run after lt made write ordinary
     (List.prefix_refl _) writers has names clear live types
     (read t (Nat.le_of_lt after) (Nat.le_refl _)) active ?_
-  intro d u m z v b start hit
+  intro d u m z v b last hit _
+  have start := last.start
   obtain ⟨here, ran⟩ := Bool.and_eq_true_iff.mp (eachCover_sound covers start hit)
   have eq : b.place = a.place := of_decide_eq_true here
   have lo := hit.after

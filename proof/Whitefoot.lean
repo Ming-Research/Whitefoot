@@ -1888,6 +1888,7 @@ public import Whitefoot.EntryHandleTypes
 public import Whitefoot.CreationTypes
 public import Whitefoot.RetainedHandles
 public import Whitefoot.CallProof.WriteConflicts
+public import Whitefoot.CallProof.WriteWriters
 public import Whitefoot.CallProof.WriteSelection
 public import Whitefoot.CallProof.WriteInputs
 public import Whitefoot.CallProof.WriteEndpoints
