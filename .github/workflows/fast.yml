@@ -1,8 +1,7 @@
 # The fast workflow of the wf-agents engine (`ci.fast` of wf-agents.toml):
 # what an agent waits for when it asks the engine to run tests while it
 # writes, and what the engine's check before a merge runs again of the tests
-# the full workflows failed. That check also runs here, beside the full
-# workflows, the checks `[ci.full]` lists in `first_checks` (`static`). This
+# the full workflows failed. This
 # workflow runs only when the engine asks, by hand, and
 # runs only what it is asked for: the Rust tests it is given by name, the
 # gate's correctness groups `static` and `runtime` when it is given them as
@@ -11,8 +10,7 @@
 # divided over six or three machines while there is room (the jobs `proof-start`
 # and `proof-part`), and `proof` alone judges the check, building nothing more
 # where a part did not pass. Every other check is the full workflows' (gate.yml,
-# io-hosts.yml, sanitizers.yml, proof.yml, map-sanitizers.yml and
-# design-readiness.yml), which the check before a merge runs once on the commit
+# io-hosts.yml, sanitizers.yml, proof.yml and the others of `[ci.full]`), which the check before a merge runs once on the commit
 # to merge.
 #
 # A test is named by the name libtest gives it in `cargo test`'s output, the
