@@ -631,8 +631,10 @@ theorem chapterInts (I : ChapterInput) : I.chapterSetting.toRelSetting.IntsHaveN
   intro b s
   refine ⟨ChapterInput.int_no_field (I := I) b s, ChapterInput.int_no_payload (I := I) b s,
     rfl, rfl, ChapterInput.int_no_element (I := I) b s, fun m => ?_⟩
-  change ((measuresOf I.inv (.int b s)).find? (·.name == m)).isSome = false
-  unfold measuresOf rowOf
-  split <;> first | rfl | contradiction
+  have none_ : ((measuresOf I.inv (.int b s)).find? (·.name == m)).isSome = false := by
+    unfold measuresOf rowOf
+    split <;> first | rfl | contradiction
+  change (((measuresOf I.inv (.int b s)).find? (·.name == m)).isSome && I.measureReady (.int b s)) = false
+  rw [none_, Bool.false_and]
 
 end Kernel
