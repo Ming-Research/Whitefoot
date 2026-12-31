@@ -362,15 +362,17 @@ def stuckWithPremises (codes : List (String × Lowered)) : List String :=
    some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret),
    some (whyWriteUndefined, reprStr StopSite.row), some (whyWriteUndefined, reprStr StopSite.ret)]
 
--- One premise alone refuses each suspect, so without it the suspect is a
--- counterexample, but for two kinds whose value has no shape of the entry's
--- type, which typing and realization both read (`fitsF`): an update whose
--- callee returns a value with the heap flag, typed where it returns, and a
--- map whose entries have a third variant.
+-- The target is taken before the later argument reads its offset.
+-- Both the overlap check and the naming check detect that use [OWN-17].
+#eval expectEq "the update takes the binding its later subscript reads"
+  (OwnCounter.rejectionsOf (updatesSubscript "i")) ["OWN-17 at node 3"]
+
+-- Also check the independent typing and realization failures for
+-- the heap flag and the third variant of a map entry.
 #eval expectEq "the premise that refuses each suspect" (suspects.map fun (_, L) => missed L)
   [["HeadersMatchTheirStatements"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"], ["resultsReceived"],
    ["resultsReceived"], ["resultsReceived"], ["readOnlyStatesKept"], ["readOnlyStatesKept"],
-   ["readOnlyStatesKept"], ["readOnlyStatesKept"], ["HeadersMatchTheirStatements"], ["programPlacesNamed"],
+   ["readOnlyStatesKept"], ["readOnlyStatesKept"], ["HeadersMatchTheirStatements"], ["accepted", "programPlacesNamed"],
    ["programPlacesNamed"], ["RowsAttemptTheirNode"], ["RowsAttemptTheirNode"], ["RowsAttemptTheirNode"],
    ["RowsAttemptTheirNode"], ["readOnlyStatesKept"], ["callsTyped"], ["callsTyped", "realizes"],
    ["callsTyped", "realizes"], ["callsTyped", "realizes"]]

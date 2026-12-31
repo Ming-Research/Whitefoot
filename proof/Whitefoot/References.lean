@@ -1858,7 +1858,7 @@ def laterArgumentRejections (c : Ctx Ty) (st : AState Ty) : Ev Ty → List OwnRe
         s.invalidate c (.consume l) "the update took its path or a prefix of it before this argument") st
       let errors := (callStep c taken args [] []).2
       if errors.isEmpty && !laterKeysApart c st p args then
-        [c.reject "OWN-17" "a later key reads the taken target"]
+        [c.reject "OWN-17" "a later argument reads the taken target"]
       else errors
     else []
   | _ => []

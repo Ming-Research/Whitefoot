@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.OwnProofs.KeyNames
 public import Whitefoot.OwnProofs.PlaceReads
 public import Whitefoot.OwnProofs.ReferenceReads
 public import Whitefoot.OwnProofs.RowPart
@@ -363,15 +364,26 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
   have checked := RowOwners.evs_check _ named body atNode input (pre := []) (post := []) only
   have begun := (callsTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
     (show Ev.atomicBegin x p guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _)).1
-  have judged : ∀ q ∈ guard.guard,
+  let event := Ev.atomicBegin x p guard
+  let ctx := ctxAt R.tc (R.pr fn) b j
+  let stateIn := a.bindStates (guard.named x p)
+  have order := callsTyped_origins reach.1.2.2.2.1 body
+  have eventMem : event ∈ node.evs := by rw [only]; exact List.mem_singleton_self _
+  have original : ∀ q ∈ guard.guard, accessRejection ctx stateIn q = none :=
+    fun q hq => List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 q hq
+  let source := fun q => q ∈ guard.guard ∨ ∃ i, (i,q) ∈ b.directKeys ∧ q ∈ event.keyInputs b
+  have capturedAt : ∀ {q}, source q → ∀ {e}, e ∈ q.steps → ∀ {i}, i ∈ e.syms → i ∈ event.capturesIn b := by
+    rintro q (hq | ⟨_,_,hq⟩) e he i hi
+    · exact List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
+        ⟨q, List.mem_append_right _ hq, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩))
+    · exact Ev.input_capture hq he hi
+  have judged : ∀ q, source q → accessRejection ctx stateIn q = none →
       (∀ W, Ground (ctxAt R.tc (R.pr fn) b j) m.store (R.rootTy st.frames m.store) f.act (boundSoFar f.act []) [] W q) ∧
       namesPart q = false ∧ stepsTyped R.tc b q = true ∧
       ((∃ y, q.root = .binding y) ∨ ∃ y, q.root = .constant y) ∧
       ∀ y, Through (ctxAt R.tc (R.pr fn) b j) q y →
         FirstEvent.Valid (a.bindStates (guard.named x p)).holders y := by
-    intro q hq
-    have ok : accessRejection (ctxAt R.tc (R.pr fn) b j) (a.bindStates (guard.named x p)) q = none :=
-      List.filterMap_eq_nil_iff.mp (List.append_eq_nil_iff.mp clean).2 q hq
+    intro q hq ok
     have ready := FirstEvent.access ok
     simp only [Bool.and_eq_true, List.all_eq_true] at checked
     obtain ⟨⟨⟨named, captured⟩, _⟩, _⟩ := checked
@@ -403,8 +415,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
         obtain rfl := Option.some.inj hz
         exact .inl (good.1 d hd).2.2
       syms := fun e he i hi y hy => by
-        have alive := captured i (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
-          ⟨q, List.mem_append_right _ hq, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩)))
+        have alive := captured i (capturedAt hq he hi)
         have hy : b.syms.find? (·.1 == i) = some y := hy
         rw [hy] at alive
         have alive : a.readable y.2 = true := alive
@@ -412,9 +423,13 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
     · cases parts : namesPart q with
       | false => rfl
       | true => simp [accessRejection, placeRejection, parts] at ok
-    · simp only [evTyped, Bool.and_eq_true, List.all_eq_true] at begun
-      exact begun.1.2 q hq
-    · have root := named q (List.mem_append_left _ (List.mem_append_right _ hq))
+    · rcases hq with hq | ⟨_,defn,_⟩
+      · simp only [evTyped, Bool.and_eq_true, List.all_eq_true] at begun
+        exact begun.1.2 q hq
+      · exact FirstAccess.directSteps order defn
+    · have root := named q (show q ∈ event.places ++ event.guardPlaces ++ event.keyInputs b from
+        hq.elim (fun h => List.mem_append_left _ (List.mem_append_right _ h))
+          fun ⟨_,_,h⟩ => List.mem_append_right _ h)
       split at root
       · rename_i y hy
         exact .inl ⟨y, hy⟩
@@ -430,8 +445,40 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
   obtain ⟨matched, held⟩ := Bool.and_eq_true_iff.mp ok
   have member := List.mem_of_getElem? index
   simp only [guardReads, only, Ev.guardAccesses] at member
-  obtain ⟨g, inside, member⟩ := List.mem_flatMap.mp member
-  obtain ⟨ground, parts, steps, rooted, valid⟩ := judged g inside
+  obtain ⟨outer, inside, member⟩ := List.mem_flatMap.mp member
+  let kw := keyWidths (R.val m f)
+  have guardOnly : computedInputs b b.inlineOffsets outer = [] := by
+    have formed := callsTyped_formedOrigins reach.1.2.2.2.1 body
+    have all := (Bool.and_eq_true_iff.mp (Bool.and_eq_true_iff.mp formed).1).2
+    have nodes := (Bool.and_eq_true_iff.mp all).2
+    have atEv := List.all_eq_true.mp (List.all_eq_true.mp nodes node (List.mem_of_getElem? atNode)) event eventMem
+    exact List.isEmpty_iff.mp (List.all_eq_true.mp atEv outer inside)
+  -- Keep the actual supplying place, even when the outer map and the
+  -- operand have different roots and the range contains another key.
+  have supply : ∃ g, source g ∧ accessRejection ctx stateIn g = none ∧
+      ((sa ∈ resolveWithKeys (keyAccesses kw b stateIn) ctx stateIn g ∨
+        ∃ i n, (i,g) ∈ b.directKeys ∧ sa = ⟨.read,resolve stateIn g,false,none,some (.key ⟨none,i,some n⟩)⟩) ∨
+        sa ∈ valueRead kw ctx stateIn g) := by
+    have clear := original outer inside
+    change sa ∈ resolveInputs kw ctx stateIn outer ++ valueRead kw ctx stateIn outer at member
+    rcases List.mem_append.mp member with h | h
+    · rcases resolveInputs_cases h with h | ⟨r,used,_⟩
+      · let P := fun r => event.checksInputs b r ∧ accessRejection ctx stateIn r = none ∧
+          (r = outer ∨ r ∈ event.keyInputs b)
+        have base : P outer := ⟨Ev.checksInputs_start (List.mem_append_right _ inside),clear,.inl rfl⟩
+        have step : ∀ r i u, P r → .key i ∈ (writtenSteps ctx r).2 → (i,u) ∈ b.directKeys → P u := by
+          intro r i u prev atKey defn
+          obtain ⟨mem,sub⟩ := Ev.checksInputs_step order prev.1 (written_sub atKey) defn
+          exact ⟨sub,access_direct_operand order prev.2.1 atKey defn,.inr mem⟩
+        rcases origin_resolution_induction P base step h with plain | ⟨i,g,defn,valid,what⟩
+        · exact ⟨outer,.inl inside,clear,.inl (.inl plain)⟩
+        have src : source g := valid.2.2.elim (fun eq => .inl (eq.symm ▸ inside))
+          (fun hg => .inr ⟨i,defn,hg⟩)
+        exact ⟨g,src,valid.2.1,.inl (what.imp_right fun ⟨n,_,eq⟩ => ⟨i,n,defn,eq⟩)⟩
+      · exact absurd used (by change r ∉ computedInputs b b.inlineOffsets outer; simp [guardOnly])
+    · exact ⟨outer,.inl inside,clear,.inr h⟩
+  obtain ⟨g,src,clear,member⟩ := supply
+  obtain ⟨ground, parts, steps, rooted, valid⟩ := judged g src clear
   -- a reference that it reads is one the guard's place goes through
   have begins : ∀ y ∈ (Ev.atomicBegin x p guard).begun, Pr.BeginAt R f y := fun y hy =>
     ⟨fn, j, b, node, point, body, atNode, _, by rw [only]; rfl, hy⟩
@@ -442,7 +489,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
   have valid_ : ∀ y held, q = Place.binding f.act y → m.store.get? q = some held → held.targets = none ∨
       refValid m.trace (.binding f.act y) = true ∨ Pr.BeginAt R f y := by
     intro y held_ at_ get
-    rcases List.mem_append.mp member with resolving | itself
+    rcases member with resolving | itself
     rotate_left
     · rw [valueRead_mem itself] at held
       obtain ⟨w, owned⟩ := (place_itself (acc := { kind := .read, place := q }) law (ground q) roots (by simp) parts
@@ -458,10 +505,20 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
       have keyed : ∀ i, .key i ∈ g.steps → ∀ x, (ctxAt R.tc (R.pr fn) b j).body.keyVar? i = some x →
           KeyTyped (ctxAt R.tc (R.pr fn) b j) x := by
         intro i hi x var
-        have keys := keysTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
-          (show Ev.atomicBegin _ _ guard ∈ node.evs by rw [only]; exact List.mem_singleton_self _)
-          (List.mem_append_right _ inside)
-        exact keysTyped_saved keys hi var
+        rcases src with hg | ⟨_,defn,_⟩
+        · have keys := keysTyped_at reach.1.2.2.2.1 body (List.mem_of_getElem? atNode)
+            eventMem (List.mem_append_right _ hg)
+          exact keysTyped_saved keys hi var
+        · exact FirstAccess.input_key_typed order defn hi var
+      rcases resolving with resolving | ⟨i,n,_,rfl⟩
+      rotate_left
+      · simp only [accessHeld, Option.all_some, keyHeld] at held
+        split at held
+        · obtain ⟨_,_,ok⟩ := any_witness held
+          have value := (Bool.and_eq_true_iff.mp ok).2
+          simp only [get] at value
+          cases held_ <;> first | cases targets | cases value
+        · cases held
       have names := reference_named (acc := { kind := .read, place := q }) at_
         (by rw [← at_, get]; simp) (fun v owned => by
           rw [← at_, get] at owned
@@ -478,8 +535,7 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
           exact .inr (begins w.1 (List.mem_map.mpr ⟨w, hw, rfl⟩))
       · simp only [Bool.and_eq_true, List.all_eq_true] at checked
         obtain ⟨⟨⟨_, captured⟩, _⟩, _⟩ := checked
-        have alive := captured i (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr
-          ⟨g, List.mem_append_right _ inside, List.mem_flatMap.mpr ⟨e, he, hi⟩⟩)))
+        have alive := captured i (capturedAt src he hi)
         have found : b.syms.find? (·.1 == i) = some (z, y) := found
         rw [found] at alive
         have alive : a.readable y = true := alive
@@ -499,8 +555,29 @@ theorem GuardReads.attempts_checked {C P Ty : Type} [Code C P] [DecidableEq Ty] 
           rw [← name]
           exact .inl (kept z (List.mem_of_find?_eq_some found) (Option.isNone_iff_eq_none.mp ok))
   have found : There (ctxAt R.tc (R.pr fn) b j) m.store f.act (boundSoFar f.act []) g q := by
-    rcases List.mem_append.mp member with resolving | itself
-    · exact resolved_there (acc := { kind := .read, place := q }) law (fun _ => ground q)
+    rcases member with resolving | itself
+    · rcases resolving with resolving | ⟨i,n,defn,rfl⟩
+      rotate_left
+      · have sibs : SibsO (RowOperands.startSel ctx (formationStore m.store m.store f.act g.root)
+            f.act (boundSoFar f.act []) g) := by
+          have ranges := ExitOthers.rangesWellFormed_of_frameAgrees agree
+          have same : formationStore m.store m.store f.act g.root = m.store := by
+            rcases rooted with ⟨_,h⟩ | ⟨_,h⟩ <;> rw [h] <;> rfl
+          rw [same, RowOperands.startSel]
+          cases through : holderOf ctx g with
+          | none => exact (ov_root_sibs ranges _).1
+          | some y =>
+            obtain ⟨v,z,root,sel,_⟩ := holds y (valid y (.inl through))
+            change SibsO ((m.store.root? (.binding f.act y)).bind Held.sel?)
+            rw [root,Option.bind_some,sel]
+            cases v with
+            | owned => cases sel
+            | ref => cases sel; trivial
+            | range => cases sel; exact (ov_root_range ranges root).1
+        obtain ⟨origin,all⟩ := direct_key_there (acc := { kind := .read, place := q })
+          law order defn sibs (ground q) (by simp) parts rooted held
+        exact ⟨origin.origin,all⟩
+      exact resolved_there (acc := { kind := .read, place := q }) law (fun _ => ground q)
         (fun k base es ref _ selects within _ => by
           obtain ⟨v, sel, bound, selected, good⟩ := holds k (valid k (.inr ref))
           have selects : (m.store.root? (.binding f.act k)).bind Held.sel? = some (.elems base es) := selects

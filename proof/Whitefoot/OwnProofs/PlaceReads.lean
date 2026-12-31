@@ -1264,3 +1264,55 @@ theorem direct_key_there (law : LawfulCells c.tc)
       exact direct_there law ground beside parts root fresh mem (typed _ mem)
 
 end Kernel.PlaceReads
+
+namespace Kernel.FirstAccess
+open PlaceReads
+variable {T : Type} [DecidableEq T] {c : Ctx T} {i j : Sym} {p : RPlace T} {x : String}
+
+theorem directSteps {tc : TypeCells T} {b : Body T} {prior : List Sym}
+    {defs : List (Sym × RPlace T)} {i : Sym} {q : RPlace T}
+    (order : directKeysOrdered tc b prior defs = true) (defn : (i, q) ∈ defs) :
+    stepsTyped tc b q = true := by
+  induction defs generalizing prior with
+  | nil => cases defn
+  | cons pair rest ih =>
+    obtain ⟨j, r⟩ := pair
+    simp only [directKeysOrdered, directByteRange, Bool.and_eq_true] at order
+    rcases List.mem_cons.mp defn with eq | later
+    · cases eq
+      exact order.1.1.2.1.1.2
+    · exact ih order.2 later
+
+/-- The primitive element check follows the saved dependency even
+when the current key is a direct range. -/
+theorem input_key_typed {defs : List (Sym × RPlace T)} {prior : List Sym}
+    (order : directKeysOrdered c.tc c.body prior defs = true)
+    (mem : (i, p) ∈ defs) (step : .key j ∈ p.steps) (saved : c.body.keyVar? j = some x) :
+    KeyTyped c x := by
+  induction defs generalizing prior with
+  | nil => cases mem
+  | cons pair rest ih =>
+    obtain ⟨k, q⟩ := pair
+    simp only [directKeysOrdered, Bool.and_eq_true] at order
+    rcases List.mem_cons.mp mem with eq | later
+    · cases eq
+      have available : keyAvailable c.tc c.body prior j = true :=
+        List.all_eq_true.mp order.1.2 _ step
+      unfold Body.keyVar? at saved
+      rw [← List.head?_filter] at saved
+      unfold keyAvailable at available
+      split at available
+      · rename_i empty
+        rw [empty] at saved
+        cases saved
+      · rename_i _ y only
+        rw [only] at saved
+        obtain rfl : y = x := Option.some.inj saved
+        split at available
+        · rename_i t decl
+          exact ⟨t, decl, (Bool.and_eq_true_iff.mp available).2⟩
+        · cases available
+      · cases available
+    · exact ih order.2 later
+
+end Kernel.FirstAccess
