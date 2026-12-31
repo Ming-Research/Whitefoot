@@ -1,0 +1,13 @@
+fn f(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires p^.len > 1_u64;
+} {
+  let r = &p^;
+  invariant some: r^.len > 0_u64 {
+    use (r^.len > 1_u64);
+  }
+  return r^.len;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}

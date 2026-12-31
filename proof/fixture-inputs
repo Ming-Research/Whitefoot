@@ -2,8 +2,13 @@
 ?proof/Whitefoot/open/ChapterProjectionRowSlots ParallelExact
 lib/std/process/module.wfm ProgramCalls
 proof/Fixtures/Forwarded/append.wf ReferentVersions
+proof/Fixtures/Forwarded/domains.wf ForwardedPrograms
 proof/Fixtures/Forwarded/element.wf ReferentVersions
+proof/Fixtures/Forwarded/quotient.wf ForwardedPrograms
+proof/Fixtures/Forwarded/references.wf ForwardedPrograms
+proof/Fixtures/Forwarded/step.wf ForwardedPrograms
 proof/Fixtures/Forwarded/take.wf ReferentVersions
+proof/Fixtures/Forwarded/windows.wf ForwardedPrograms
 proof/Fixtures/RunLengths/06-passed-A.wf StateJudgmentsTesting
 proof/Fixtures/RunLengths/06-past-len-R.wf StateJudgmentsTesting
 proof/Fixtures/RunLengths/06-up-to-len-A.wf StateJudgmentsTesting

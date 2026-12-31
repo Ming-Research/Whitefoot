@@ -1,0 +1,96 @@
+fn gap(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires w^.len -defined 2_u64;
+} {
+  return w^.len;
+}
+
+fn least(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires imin(w^.len, 3_u64) < 2_u64;
+} {
+  return w^.len;
+}
+
+fn parity(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires iand(w^.len, 1_u64) == 0_u64;
+} {
+  return w^.len;
+}
+
+fn either(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires bor(w^.len == 0_u64, w^.len == 2_u64);
+} {
+  return w^.len;
+}
+
+fn scaled(w: &Slots<u64, 4>) -> n: u64 reads(w.len) contract {
+  requires 2_u64 * w^.len <= 5_u64;
+} {
+  return w^.len;
+}
+
+fn every(w: &Slots<u64, 4>, q: &Array<u64, 4>) -> n: u64 reads(w.len), reads(q) contract {
+  requires forall small(k in 0_u64..w^.len): q^[k] < 5_u64;
+} {
+  let a = q^[0_u64];
+  return w^.len;
+}
+
+fn below(w: &Slots<u64, 4>, q: &Array<u64, 4>) -> n: u64 reads(w.len), reads(q) contract {
+  requires forall small(k in 0_u64..4_u64) when k < w^.len: q^[k] < 5_u64;
+} {
+  let a = q^[0_u64];
+  return w^.len;
+}
+
+fn by_gap(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires p^.len -defined 2_u64;
+} {
+  let n = gap(w: p);
+  return n;
+}
+
+fn by_least(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires imin(p^.len, 3_u64) < 2_u64;
+} {
+  let n = least(w: p);
+  return n;
+}
+
+fn by_parity(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires iand(p^.len, 1_u64) == 0_u64;
+} {
+  let n = parity(w: p);
+  return n;
+}
+
+fn by_either(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires bor(p^.len == 0_u64, p^.len == 2_u64);
+} {
+  let n = either(w: p);
+  return n;
+}
+
+fn by_scaled(p: &Slots<u64, 4>) -> n: u64 reads(p.len) contract {
+  requires 2_u64 * p^.len <= 5_u64;
+} {
+  let n = scaled(w: p);
+  return n;
+}
+
+fn by_every(p: &Slots<u64, 4>, q: &Array<u64, 4>) -> n: u64 reads(p.len), reads(q) contract {
+  requires forall small(k in 0_u64..p^.len): q^[k] < 5_u64;
+} {
+  let n = every(w: p, q: q);
+  return n;
+}
+
+fn by_below(p: &Slots<u64, 4>, q: &Array<u64, 4>) -> n: u64 reads(p.len), reads(q) contract {
+  requires forall small(k in 0_u64..4_u64) when k < p^.len: q^[k] < 5_u64;
+} {
+  let n = below(w: p, q: q);
+  return n;
+}
+
+fn main() -> result: unit pure {
+  return unit;
+}
