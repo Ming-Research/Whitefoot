@@ -37,17 +37,18 @@ jobs:
           path: proof/.lake
           key: ${{ steps.start.outputs.key }}
           restore-keys: ${{ steps.start.outputs.restore_keys }}
-      - name: Build what the probes import
+      - name: Build the library
         working-directory: proof
-        run: time lake build Fixtures.PendingTerm
-      - name: Time each probe
+        run: time lake build --wfail Whitefoot.CallProof.MemberFrozen Fixtures.StepwisePaths Fixtures.PendingTerm
+      - name: Time each new module
+        if: always()
         working-directory: proof
         run: |
-          for n in 1 3 7 4 5 6 2; do
-            echo "== probe $n"
-            ( ulimit -v 14000000; /usr/bin/time -f "%e s, %M kB" timeout 480 lake build "Fixtures.PendingProbe$n" ) 2>&1 || echo "probe $n failed with $?"
+          for n in PendingProbe1 PendingRealizes; do
+            echo "== $n"
+            ( ulimit -v 14000000; /usr/bin/time -f "%e s, %M kB" timeout 900 lake build "Fixtures.$n" ) 2>&1 || echo "$n failed with $?"
           done
       - name: Check the modules not yet checked
         if: always()
         working-directory: proof
-        run: time timeout 1500 lake build --wfail Fixtures.MemberCopies Fixtures.InheritedCopies Fixtures.SiblingsApplied
+        run: time timeout 1500 lake build --wfail Fixtures.MemberCopies Fixtures.SiblingsApplied Fixtures.HostWritesPassed Fixtures.ArgumentPathsTesting

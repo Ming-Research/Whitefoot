@@ -242,7 +242,10 @@ private theorem judge_pair {tc : TypeCells T} {ans : Query T → Bool} (a d : Lo
 
 /-- The joining valuation preserves positions used by the enclosing
 row. Only its reference comparisons come from the row. The other
-answers are read at the launch, with the two members' own offsets. -/
+answers are read at the launch, with the two members' own offsets. The
+site's cells and the function's need not be one table: they may differ in
+what no place reads, such as which types have copy. What the site's separate
+under those answers, the function's do. -/
 def ComparisonAt (prog : Prog T K) (r : Realization T SourcePt) (J : Judges Q)
     (view : LaunchReading SourcePt Q T) (m : Machine SourcePt) (g : Frame SourcePt) : Prop :=
   ∀ fn i f b, AtNode prog r g.point fn i f b → ∀ p q ask a d v v',
@@ -250,9 +253,11 @@ def ComparisonAt (prog : Prog T K) (r : Realization T SourcePt) (J : Judges Q)
     let val := view.joined p q v v'
     let o := r.states fn i
     let ans := view.answers g.point ask p q
-    view.cells g.point = o.tc ∧
+    let a' := a.mapSyms (view.side p q false)
+    let d' := d.mapSyms (view.side p q true)
+    (judgeLoc (view.cells g.point) ans a' d' = .disjoint → judgeLoc o.tc ans a' d' = .disjoint) ∧
     (∀ x : Query T, x.isApart = false → ans x = true → view.Holds m g val x → x.holds o.tc val (g.view m.store) g.act = true) ∧
-    (let ps := comparedPaths (a.mapSyms (view.side p q false)) (d.mapSyms (view.side p q true))
+    (let ps := comparedPaths a' d'
      ans (.apart ps.1 ps.2) = true → rowApart f.boundary o ps.1 ps.2 = true) ∧
     ∀ mode cv name ts, (mode, cv) ∈ comparedCovers f.boundary → cv.root = .refParam name →
       o.resolve cv = some (.path ⟨.refParam name, ts⟩) → SamePositions val (r.val m g) ts ts
@@ -370,9 +375,9 @@ private theorem compared_touches (H : Setting prog c r env e ms n)
     ⟨ne, ⟨a, A.listed, A.place⟩, ⟨d, B.listed, B.place⟩, asked, A.resolved, B.resolved⟩
   have comp : view.Compared J (ms j) g q q' ask loc loc' v v' := ⟨_, _, pair, A.value, B.value⟩
   obtain ⟨left, right⟩ := facts.joins _ _ _ _ _ _ _ comp
-  obtain ⟨cellsEq, answers, rows, offsets⟩ := align _ _ _ _ at_ _ _ _ _ _ _ _ comp
-  have judged := (sep _ _ _ _ _ _ _ pair).resolve_left (Bool.eq_false_iff.mp (facts.made _ _ _ _ _ _ _ comp))
-  rw [cellsEq, ← judge_pair] at judged
+  obtain ⟨carried, answers, rows, offsets⟩ := align _ _ _ _ at_ _ _ _ _ _ _ _ comp
+  have judged := carried ((sep _ _ _ _ _ _ _ pair).resolve_left (Bool.eq_false_iff.mp (facts.made _ _ _ _ _ _ _ comp)))
+  rw [← judge_pair] at judged
   have lt := L.begins.lt
   have le := Nat.le_of_lt lt
   have running := L.begins.begins.running

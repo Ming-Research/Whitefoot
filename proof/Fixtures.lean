@@ -120,6 +120,9 @@ import Fixtures.FrozenBorrow
 import Fixtures.AccumulatedForms
 import Fixtures.CalleeCover
 import Fixtures.PendingProgram
+import Fixtures.PendingRealizes
+import Fixtures.PendingTerm
+import Fixtures.StepwisePaths
 import Fixtures.MemberCopies
 import Fixtures.InheritedCopies
 import Fixtures.JoinCopies
