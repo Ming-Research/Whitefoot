@@ -1,6 +1,8 @@
-import Whitefoot.TypeProof.ConstSources
-import Whitefoot.TypeProof.SelectedItems
-import Whitefoot.TypeProof.SelectedNames
+module
+
+public import Whitefoot.TypeProof.ConstSources
+public import Whitefoot.TypeProof.SelectedItems
+public import Whitefoot.TypeProof.SelectedNames
 
 /-! # Written positions along an application
 
@@ -8,6 +10,9 @@ Keep the declaring record when crossing a binding. Its application
 and its entries each have their own root, while an argument inside
 either one keeps that root and advances through the prefix stream.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ApplicationReports
 
@@ -133,7 +138,7 @@ theorem entryLocated {i : Nat} {e : BindEntry} (v : InRecord src) (hd : src.d = 
   rw [entryItem, ite_eq_left ok, List.nil_append, List.append_nil]
   exact entry_at hit
 
-private def memberTypes (m : Modules.MemberView) :=
+def memberTypes (m : Modules.MemberView) :=
   (signatureTypes m.sig).map fun t => ((none : Point), t, m.site)
 
 private theorem signatures (d : DeclView) :
@@ -204,7 +209,7 @@ theorem Located.nominalRole {n : Nat} (h : Located o (.name q n :: w)) :
 
 /-! ## Binding dependencies at their written tokens -/
 
-private def InBinding (d : DeclView) (site : Site) (w : TyW) : Prop :=
+def InBinding (d : DeclView) (site : Site) (w : TyW) : Prop :=
   (site = d.site ∧ ∃ iface items, d.bindsTo = some (iface, items) ∧ w ∈ items) ∨
     ∃ e ∈ d.entries, site = e.site ∧ w ∈ e.qualifier ++ e.targs
 

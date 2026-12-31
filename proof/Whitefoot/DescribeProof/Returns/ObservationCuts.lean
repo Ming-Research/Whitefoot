@@ -1,7 +1,9 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.DescribeProof.ReferentVersions.SourceRows
-import Whitefoot.StateProof.RowTrail
-import Whitefoot.ViewsProof.Grounds
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.DescribeProof.ReferentVersions.SourceRows
+public import Whitefoot.StateProof.RowTrail
+public import Whitefoot.ViewsProof.Grounds
 
 /-!
 # The row above an observation beside another parameter's write
@@ -10,6 +12,9 @@ The current scope of the proof includes RowAloneSeparates. It supplies
 a covering row even for a contract path compared with another parameter's
 write. No element need have been selected in the old store.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

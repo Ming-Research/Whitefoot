@@ -1,4 +1,6 @@
-import Whitefoot.RegionReads
+module
+
+public import Whitefoot.RegionReads
 
 /-!
 # The regions a call compares of a function's parameters
@@ -14,6 +16,9 @@ a state's, with the entry of the row each region is. It speaks of the program
 alone. `EntryPositionsRead` says of one activation that the two readings give each
 position of them one value.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RegionReads

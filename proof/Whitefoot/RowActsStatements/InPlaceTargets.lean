@@ -1,4 +1,6 @@
-import Whitefoot.RowActsStatements.Forms
+module
+
+public import Whitefoot.RowActsStatements.Forms
 
 /-!
 # A stop in the target of an assignment whose value a call made in place gives (#2122)
@@ -19,6 +21,9 @@ state holds at the store the call left. #2259 proves it from the parts of
 (#1995) that need the call's value alone. A row that stops after the call
 completes no row, so nothing said of a completed row applies to it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

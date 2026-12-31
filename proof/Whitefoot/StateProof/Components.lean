@@ -1,16 +1,21 @@
-import Whitefoot.StateProof.Compose
-import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.Invariant
-import Whitefoot.StateProof.ReadMap
-import Whitefoot.StateProof.JoinParts
-import Whitefoot.StateProof.Header
-import Whitefoot.StateProof.Header.Invariants
-import Whitefoot.StateProof.Header.Binder
-import Whitefoot.StateProof.Header.Kept
-import Whitefoot.StateProof.Header.Summaries
-import Whitefoot.StateProof.Call
-import Whitefoot.StateProof.CallReads
-import Whitefoot.StateProof.CallWrites
+module
+
+public import Whitefoot.StateProof.Compose
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.StateProof.Invariant
+public import Whitefoot.StateProof.ReadMap
+public import Whitefoot.StateProof.JoinParts
+public import Whitefoot.StateProof.Header
+public import Whitefoot.StateProof.Header.Invariants
+public import Whitefoot.StateProof.Header.Binder
+public import Whitefoot.StateProof.Header.Kept
+public import Whitefoot.StateProof.Header.Summaries
+public import Whitefoot.StateProof.Call
+public import Whitefoot.StateProof.CallReads
+public import Whitefoot.StateProof.CallWrites
+
+@[expose] public section
+
 
 namespace Kernel
 

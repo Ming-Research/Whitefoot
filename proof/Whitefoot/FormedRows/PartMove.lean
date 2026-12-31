@@ -1,14 +1,19 @@
-import Whitefoot.FormedRows.Held
+module
+
+public import Whitefoot.FormedRows.Held
 
 /-! # The first row saves operands, the second reads expressions -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 
 variable {fuel : Nat} {scope : List (String × String)} {ended : List String}
 
-private abbrev State := List Tree × List (String × Tree)
+abbrev State := List Tree × List (String × Tree)
 
-private def collect (scope : List (String × String)) (ended : List String) : State → Tree → State :=
+def collect (scope : List (String × String)) (ended : List String) : State → Tree → State :=
   fun (done, held) a =>
     let (a', held) := holdOperand scope ended held a
     (done ++ [a'], held)
@@ -35,7 +40,7 @@ private theorem collect_all {xs : List Tree} (args : Atoms (fuel / 2) xs) {st : 
     simp only [collect, List.length_append, List.length_cons, List.length_nil]
     omega
 
-private def replace (scope : List (String × String)) (ended : List String) (skip : Nat) : State → Tree → State :=
+def replace (scope : List (String × String)) (ended : List String) (skip : Nat) : State → Tree → State :=
   fun (done, held) e =>
     let ops := operandsOf e
     let (ops', held) := (ops.drop skip).foldl (collect scope ended) (ops.take skip, held)

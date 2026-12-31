@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.ClauseReads.Joined
-import Whitefoot.DescribeProof.ClauseReads.RootsKept
-import Whitefoot.DescribeProof.KnownReferents.Proved
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.Joined
+public import Whitefoot.DescribeProof.ClauseReads.RootsKept
+public import Whitefoot.DescribeProof.KnownReferents.Proved
 
 /-!
 # What a function's entry records stays in each of its states (part L8, #2189)
@@ -12,6 +14,9 @@ and a version of each of these roots, since no act lets one leave scope
 (`recorded_states`). So a state that covers an arrival keeps the activation's
 entry in the sense of `EntryKept` (`entry_kept`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

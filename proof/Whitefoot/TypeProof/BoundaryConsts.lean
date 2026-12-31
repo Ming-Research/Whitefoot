@@ -1,8 +1,14 @@
-import Whitefoot.TypeProof.ModuleInputCompose
-import Whitefoot.TypeProof.Sources
-import Whitefoot.TypeProof.Calls
-import Whitefoot.TypeProof.Names
-import Whitefoot.TypeProof.ConstSources
+module
+
+import all Init.Data.String.TakeDrop
+import all Init.Data.String.Slice
+import all Init.Data.String.Pattern.String
+import all Init.Data.String.Pattern.Basic
+public import Whitefoot.TypeProof.ModuleInputCompose
+public import Whitefoot.TypeProof.Sources
+public import Whitefoot.TypeProof.Calls
+public import Whitefoot.TypeProof.Names
+public import Whitefoot.TypeProof.ConstSources
 
 /-! # A defined function's interface declaration and its definition (#1554)
 
@@ -14,6 +20,9 @@ pair, the cover of its local questions' slots and its group part
 (`boundaryConstsQuiet_of`). `interfaceSlotsCovered` of `BoundarySlots.lean`
 proves the cover, `interfaceGroupsQuiet` of `BoundaryGroups.lean` the group
 part, and `BoundaryTypes.lean` composes them. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

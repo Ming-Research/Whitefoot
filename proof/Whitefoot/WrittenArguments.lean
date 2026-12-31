@@ -1,10 +1,15 @@
-import Whitefoot.ArgumentReader
-import Whitefoot.Typing
+module
+
+public import Whitefoot.ArgumentReader
+public import Whitefoot.Typing
 
 /-! # Ordered arguments at written uses
 
 The module judgment and entry discovery read the same written argument
 lists, before any concrete call is instantiated. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 open Modules (Site TyW CallW DeclRef)

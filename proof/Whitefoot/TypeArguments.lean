@@ -1,10 +1,15 @@
-import Whitefoot.Types
+module
+
+public import Whitefoot.Types
 
 /-! # Expanded generic positions and arguments
 
 FN-3 expands a group in place. FN-6 compares positions in that list.
 Substitution uses separate indices for the three kinds of parameters.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

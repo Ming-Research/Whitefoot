@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.SerialLevels
-import Whitefoot.ConcurrencyProof.FrameSample
-import Whitefoot.ConcurrencyProof.JoinSegments
-import Whitefoot.ConcurrencyProof.JoinChildSources
-import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
-import Whitefoot.StateProof.Header
+module
+
+public import Whitefoot.ConcurrencyProof.SerialLevels
+public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.ConcurrencyProof.JoinSegments
+public import Whitefoot.ConcurrencyProof.JoinChildSources
+public import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
+public import Whitefoot.StateProof.Header
 
 /-!
 # A differing site just launched
@@ -21,6 +23,9 @@ member's copies in `varied` hold what the cells hold, so putting them in place
 changes no cell either (`put_back`). A family of cells has no list of all its
 elements: the site is compared at those the given places reach (`siteParts`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace LaunchSite
@@ -419,7 +424,7 @@ theorem Began.strandOf (w : Began c env b fs evs) {st : Strand P} (mem : st ∈ 
 
 /-- Each part a join may combine as the launch needs it: the starter may write
 it, and what it holds is what a member's copy may start from. -/
-private def CellHeld (T : CellDomain) (b : MemberSite P) (cl : CellPart) : Prop :=
+def CellHeld (T : CellDomain) (b : MemberSite P) (cl : CellPart) : Prop :=
   ({ kind := .write, place := b.starter.reached cl.cell } : Access).defined b.store
       b.starter.writes = true ∧
     (∀ e f, cl.family = .op e f → ∃ v, b.store.get? (b.starter.reached cl.cell) = some (.owned v)) ∧
@@ -636,7 +641,7 @@ private theorem ordered (w : Began c env b fs evs) {env' : Env} {q : Machine P}
   exact ⟨orderedExact row choice step, (orderedLaunch w.valid row choice step).1⟩
 
 /-- The roots that hold a copy of a member of the site. -/
-private def isCopy (b : MemberSite P) : Root → Bool
+def isCopy (b : MemberSite P) : Root → Bool
   | .binding (y, 0) name => (born b).contains y && name.startsWith copyPrefix
   | _ => false
 

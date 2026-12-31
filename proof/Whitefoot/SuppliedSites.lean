@@ -1,11 +1,16 @@
-import Whitefoot.Delivery
-import Whitefoot.RowExpressions
+module
+
+public import Whitefoot.Delivery
+public import Whitefoot.RowExpressions
 
 /-! # The callee token at the point of a call or start
 
 The declaration reading and the proof about the executed row use
 the same occurrence, including the phase of a staged result list.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 

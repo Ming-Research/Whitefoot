@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.ResumedRows
+module
+
+public import Whitefoot.DescribeProof.Forms.ResumedRows
 
 /-!
 # The release of a call statement's results (part L8, #2122)
@@ -9,6 +11,9 @@ bindings with the edge to the next statement (`Here.results_released`). The
 state has no root of such a binding (`results_apart`), so the edge has no act
 for it, and the row owes the releases of no owner the state has.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

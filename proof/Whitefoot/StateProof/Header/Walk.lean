@@ -1,6 +1,11 @@
-import Whitefoot.StateProof.Header.Indices
+module
+
+public import Whitefoot.StateProof.Header.Indices
 
 /-! # Ownership checks along a plain header path (REF-1) -/
+
+@[expose] public section
+
 
 namespace Kernel.HeaderPaths
 
@@ -21,11 +26,11 @@ inductive Walk (tc : TypeCells T) (val : Valuation) (s : Store) (rt : Root → O
     RowEdit.slotBase tc s rt x a = true →
     Walk tc val s rt y rest p → Walk tc val s rt x (a :: rest) p
 
-private def replay (tc : TypeCells T) (val : Valuation) (s : Store) (z : Sel)
+def replay (tc : TypeCells T) (val : Valuation) (s : Store) (z : Sel)
     (ps : List (StepR T)) : Option Sel :=
   ps.foldl (fun acc a => acc.bind fun x => selStep tc val s x a) (some z)
 
-private theorem Walk.finish (h : Walk tc val s rt z ps q) :
+theorem Walk.finish (h : Walk tc val s rt z ps q) :
     replay tc val s z ps = some (.one q) ∧ basesTyped tc val s rt (some z) ps = true := by
   induction h with
   | done => exact ⟨rfl, rfl⟩
@@ -33,7 +38,7 @@ private theorem Walk.finish (h : Walk tc val s rt z ps q) :
     rw [replay, List.foldl_cons, Option.bind_some, move, basesTyped, base, move, Bool.true_and]
     exact ih
 
-private theorem Walk.before (h : Walk tc val s rt z ps q) {n : Nat} {a : StepR T}
+theorem Walk.before (h : Walk tc val s rt z ps q) {n : Nat} {a : StepR T}
     (ha : ps[n]? = some a) :
     ∃ x, replay tc val s z (ps.take n) = some x ∧ plainStep a = true ∧
       x.stepBound tc val s a = true ∧ x.stepShaped tc val s a = true := by

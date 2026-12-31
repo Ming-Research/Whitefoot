@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.HeldSteps
-import Whitefoot.ConcurrencyProof.MemberAccumulates
+module
+
+public import Whitefoot.ConcurrencyProof.HeldSteps
+public import Whitefoot.ConcurrencyProof.MemberAccumulates
 
 /-! # The row at which a called function accumulates a cell
 
@@ -15,6 +17,9 @@ is one of those `HeldStep` lists, as a member's own accumulation is
 Nothing here formalizes a sentence of the specification: it is proof machinery
 over part L2's rows for the comparison of runs in part L12 (#2186).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Varied

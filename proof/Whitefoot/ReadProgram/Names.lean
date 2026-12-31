@@ -1,5 +1,7 @@
-import Whitefoot.ReadRecords.InstanceNames
-import Whitefoot.Types
+module
+
+public import Whitefoot.ReadRecords.InstanceNames
+public import Whitefoot.Types
 
 /-!
 # The names of constants and nominal types in the source the rows run
@@ -12,6 +14,9 @@ Every such name starts with `@` and a letter, which no written name and no
 instance's name does. A prelude type keeps its spelling, which no program
 declares again.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.ArgumentKinds
+module
+
+public import Whitefoot.TypeProof.ArgumentKinds
 
 /-! # Headers of the nominals a use holds
 
@@ -7,6 +9,9 @@ prelude or host type, so its identity has a header once every registered
 module's interface record is listed. A construction's identity has one by
 `ConstructionKnown`, which `ConstructionHeaders.lean` proves. Expansion reads
 other scopes of the same program, whose headers are the same. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3
 

@@ -1,4 +1,6 @@
-import Whitefoot.HeaderIdentities
+module
+
+public import Whitefoot.HeaderIdentities
 
 /-! # Reading the two descriptions of a loop header (REF-1, STATE-5)
 
@@ -6,6 +8,9 @@ The ownership input is the settled pass's input, including the entry
 edge. Only locations with an incoming source need a corresponding path.
 The comparison uses the declared types, without a store or a valuation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.HeaderPaths
 

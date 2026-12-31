@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.Evaluating
+module
+
+public import Whitefoot.DescribeProof.Forms.Evaluating
 
 /-!
 # Where the reference a run is formed of comes from (part L8, #2162)
@@ -8,6 +10,9 @@ knows, names that reference as its parent. The walks that evaluate an argument
 take the parent from a binding the code knows the place of, read whole before, or
 from a run they formed before (`Sourced`, `call_sourced`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Formed
 

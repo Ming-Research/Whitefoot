@@ -1,9 +1,11 @@
-import Whitefoot.DescribeProof.Expressions.KnownMeasures
-import Whitefoot.DescribeProof.Expressions.PartReads
-import Whitefoot.DescribeProof.Expressions.TargetReads
-import Whitefoot.ObligationProblem.ZoneProof
-import Whitefoot.RelProofs
-import Whitefoot.StateProof.Frozen
+module
+
+public import Whitefoot.DescribeProof.Expressions.KnownMeasures
+public import Whitefoot.DescribeProof.Expressions.PartReads
+public import Whitefoot.DescribeProof.Expressions.TargetReads
+public import Whitefoot.ObligationProblem.ZoneProof
+public import Whitefoot.RelProofs
+public import Whitefoot.StateProof.Frozen
 
 /-!
 # One path in the version of a referent and in the store (part L8, #2191)
@@ -23,6 +25,9 @@ is one of three things:
 
 The lemmas speak of one state and one path and of no edge.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

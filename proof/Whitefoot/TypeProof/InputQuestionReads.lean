@@ -1,5 +1,7 @@
-import Whitefoot.TypeProof.InputQuestionInventory
-import Whitefoot.TypeProof.InputTyping
+module
+
+public import Whitefoot.TypeProof.InputQuestionInventory
+public import Whitefoot.TypeProof.InputTyping
 
 /-! # TYPE-9's questions on a module's restricted input (#1662)
 
@@ -10,6 +12,9 @@ templates and the written type arguments. `questions_eq` gives the same list
 for the restricted context and the original one, given `Reads`, which typing
 needs, and `PlaceReads`, what the questions read beyond it. `questions_known`
 says that every type a question places names only nominals in `key`. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.InputTyping
 

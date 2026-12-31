@@ -1,4 +1,6 @@
-import Whitefoot.TypeProof.ExpansionSteps
+module
+
+public import Whitefoot.TypeProof.ExpansionSteps
 
 /-! # Written streams on a module's restricted input
 
@@ -10,6 +12,9 @@ alike in both programs: the application a binding supplies
 token of a kept declaration's streams is covered in its record
 (`TokCov`), and a reader passes on only tokens of its input, so the runs
 of both programs agree from every memo (`Alike`). -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ModuleInput
 
@@ -697,13 +702,13 @@ end Streams
 
 /-- What binding cycles read of a row: its module, its declaration and
 the bindings it depends on. -/
-private def triple (x : NameScope × DeclView) : ModId × DeclView × List DeclRef :=
+def triple (x : NameScope × DeclView) : ModId × DeclView × List DeclRef :=
   (x.1.m, x.2, bindingDeps x.1 x.2)
 
-private def depsOf (ts : List (ModId × DeclView × List DeclRef)) (r : DeclRef) : List DeclRef :=
+def depsOf (ts : List (ModId × DeclView × List DeclRef)) (r : DeclRef) : List DeclRef :=
   ((ts.find? fun t => t.2.1.kind == .binding && DeclRef.decl t.1 t.2.1.name == r).map fun t => t.2.2).getD []
 
-private def cyclesOf (ts : List (ModId × DeclView × List DeclRef)) : List Staged :=
+def cyclesOf (ts : List (ModId × DeclView × List DeclRef)) : List Staged :=
   ts.filterMap fun t =>
     let succ := (depsOf ts (DeclRef.decl t.1 t.2.1.name)).eraseDups
     if t.2.1.kind == .binding then

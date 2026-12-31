@@ -1,15 +1,17 @@
-import Whitefoot.TypeProof.ConstApplications
-import Whitefoot.TypeProof.ArgumentChecks
-import Whitefoot.TypeProof.ArgumentWitnesses
-import Whitefoot.TypeProof.ApplicationChecks
-import Whitefoot.TypeProof.ApplicationItems
-import Whitefoot.TypeProof.WrittenUses
-import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.ModuleInputCompose
-import Whitefoot.TypeProof.ModuleVerdicts
-import Whitefoot.TypeProof.ConstSources
-import Whitefoot.TypeProof.Names
-import Whitefoot.TypeProof.RootFields
+module
+
+public import Whitefoot.TypeProof.ConstApplications
+public import Whitefoot.TypeProof.ArgumentChecks
+public import Whitefoot.TypeProof.ArgumentWitnesses
+public import Whitefoot.TypeProof.ApplicationChecks
+public import Whitefoot.TypeProof.ApplicationItems
+public import Whitefoot.TypeProof.WrittenUses
+public import Whitefoot.TypeProof.ModuleResolution
+public import Whitefoot.TypeProof.ModuleInputCompose
+public import Whitefoot.TypeProof.ModuleVerdicts
+public import Whitefoot.TypeProof.ConstSources
+public import Whitefoot.TypeProof.Names
+public import Whitefoot.TypeProof.RootFields
 
 /-! # Complete expansion of const applications (L3, piece 14.4.2, #1383)
 
@@ -26,6 +28,9 @@ initializer's construction, a call's explicit or construction list, a
 destructuring, a binding entry or a literal suffix. A head inside a root
 is found again in the derivation of the root's expansion. The source
 shape gives every item complete boundaries. -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace L3

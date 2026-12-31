@@ -1,6 +1,8 @@
-import Whitefoot.TypingStatements
-import Whitefoot.ReadRecords.Derived
-import Whitefoot.BodyPositions
+module
+
+public import Whitefoot.TypingStatements
+public import Whitefoot.ReadRecords.Derived
+public import Whitefoot.BodyPositions
 
 /-!
 # The grammar at a source position
@@ -8,6 +10,9 @@ import Whitefoot.BodyPositions
 Follow the same block indices as `stmtAt`. A block holds wrapped statements,
 except for a chained conditional, which occupies a block by itself.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 

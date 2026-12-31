@@ -1,9 +1,11 @@
-import Whitefoot.DerivationProof.Affine
-import Whitefoot.DerivationProof.Solve
-import Whitefoot.DerivationProof.FM
-import Whitefoot.DerivationProof.Theory
-import Whitefoot.DerivationProof.Decide
-import Whitefoot.DerivationStatements
+module
+
+public import Whitefoot.DerivationProof.Affine
+public import Whitefoot.DerivationProof.Solve
+public import Whitefoot.DerivationProof.FM
+public import Whitefoot.DerivationProof.Theory
+public import Whitefoot.DerivationProof.Decide
+public import Whitefoot.DerivationStatements
 
 /-!
 # The proof that the derivation's outcome is the same under every strategy
@@ -25,6 +27,9 @@ no strategy refutes at a level, none refutes at a lower one or with fewer
 literals (`refutes_mono`), and two strategies settle one set to the same
 literals.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Der.Order
 

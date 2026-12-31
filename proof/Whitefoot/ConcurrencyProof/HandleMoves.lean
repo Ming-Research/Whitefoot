@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.EndingSteps
-import Whitefoot.ConcurrencyProof.HandleHolders
-import Whitefoot.ConcurrencyProof.HandleTurns
-import Whitefoot.ConcurrencyProof.IndependentReads
-import Whitefoot.ConcurrencyProof.StateAccesses
-import Whitefoot.ConcurrencyProof.StepSquare
+module
+
+public import Whitefoot.ConcurrencyProof.EndingSteps
+public import Whitefoot.ConcurrencyProof.HandleHolders
+public import Whitefoot.ConcurrencyProof.HandleTurns
+public import Whitefoot.ConcurrencyProof.IndependentReads
+public import Whitefoot.ConcurrencyProof.StateAccesses
+public import Whitefoot.ConcurrencyProof.StepSquare
 
 /-! # How a step moves handles (#1949)
 
@@ -20,6 +22,9 @@ before the end takes.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleSteps

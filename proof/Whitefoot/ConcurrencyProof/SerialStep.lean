@@ -1,8 +1,10 @@
-import Whitefoot.ConcurrencyProof.SerialLike
-import Whitefoot.ConcurrencyProof.FrameSites
-import Whitefoot.ConcurrencyProof.MemberRowControl
-import Whitefoot.ConcurrencyProof.Guards
-import Whitefoot.ConcurrencyProof.MemberPending
+module
+
+public import Whitefoot.ConcurrencyProof.SerialLike
+public import Whitefoot.ConcurrencyProof.FrameSites
+public import Whitefoot.ConcurrencyProof.MemberRowControl
+public import Whitefoot.ConcurrencyProof.Guards
+public import Whitefoot.ConcurrencyProof.MemberPending
 
 /-!
 # One step of a strand, at two adjacent levels
@@ -12,6 +14,9 @@ step at both, and leaves them alike, if what it uses is outside the open sites
 (`control`, `atomic`, `owed`, `joined`, `resumed`). `Uses` says what a row's control
 uses.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialStep
 

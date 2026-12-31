@@ -1,7 +1,12 @@
-import Whitefoot.QuerySites
-import Whitefoot.SafetyProof.PrefixInduction
+module
+
+public import Whitefoot.QuerySites
+public import Whitefoot.SafetyProof.PrefixInduction
 
 /-! # State and row answers along the supplied prefix [SAFE-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues
 
