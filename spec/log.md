@@ -26,6 +26,7 @@ outgoing version with every amendment; git holds the rest of the history.
 Rules: changed SHARE-2, OWN-1, PRE-2
 
 Summary: The owner chose operation-site refusal outside the declaring module, preserving reads through mutable handles (#2330). Consumption at such a path belongs to SHARE-2 alone. A last close can hand back an owned cancellation state. Observing true implies a prior firing and its ordering guarantee only for an initially false object, preserving general entry and creation (#2402).
+
 ## 2026-12-29 Select quotient bounds in both instantiation rounds
 
 Rules: changed DER-1

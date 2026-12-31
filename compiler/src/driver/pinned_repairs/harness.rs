@@ -630,7 +630,9 @@ fn cancellation_write_lists_both_repairs() {
     for operation in ["s^.fired", "std::time::cancel_fire("] {
         assert!(
             pair.repaired.iter().any(|source| {
-                std::str::from_utf8(source).expect("repair source").contains(operation)
+                std::str::from_utf8(source)
+                    .expect("repair source")
+                    .contains(operation)
             }),
             "missing cancellation repair using {operation}"
         );

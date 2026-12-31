@@ -214,11 +214,15 @@ impl Checker<'_, '_> {
                 .ok_or(SemanticCompilerFailure::InvalidResolution)?;
             // Count targets by type, but judge each binding's authority at
             // this instance, even for a sole or repeated handle [SHARE-2].
+            let declared_here = if let CheckedType::Nominal(id) = state {
+                let module = self.types.nominal_module(id);
+                module.is_some() && module == check_context.writing_module
+            } else {
+                false
+            };
             local.read_only_state = if read_only {
                 Some(super::super::StateRestriction::SharedRead)
-            } else if settles && !matches!(state, CheckedType::Nominal(id)
-                if self.types.nominal_module(id).is_some_and(|m| check_context.writing_module == Some(m)))
-            {
+            } else if settles && !declared_here {
                 Some(super::super::StateRestriction::ExternalSettling)
             } else {
                 None

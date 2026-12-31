@@ -22,8 +22,16 @@ fn marks(failure: &CompilationFailure, source: &str, before: &str, place: &str) 
     let start = source.find(before).expect(source) + before.len();
     assert!(source[start..].starts_with(place), "{source}");
     let span = failure.source_coordinate().expect("the offending place");
-    assert_eq!(usize::try_from(span.start().value()).unwrap(), start, "{failure}");
-    assert_eq!(usize::try_from(span.end().value()).unwrap(), start + place.len(), "{failure}");
+    assert_eq!(
+        usize::try_from(span.start().value()).unwrap(),
+        start,
+        "{failure}"
+    );
+    assert_eq!(
+        usize::try_from(span.end().value()).unwrap(),
+        start + place.len(),
+        "{failure}"
+    );
 }
 
 /// Both operands are writes even when the exchange leaves storage unchanged.
@@ -62,7 +70,11 @@ fn consumption_reports_the_authority_of_the_resolved_state() {
         );
         let failure = rejected(&source, "SHARE-2", "ReadonlyWriteTarget");
         marks(&failure, &source, "move ", &format!("{target}^"));
-        rejected(&source.replace("SharedRead", "Shared"), "OWN-1", "MoveThroughReference");
+        rejected(
+            &source.replace("SharedRead", "Shared"),
+            "OWN-1",
+            "MoveThroughReference",
+        );
     }
 }
 

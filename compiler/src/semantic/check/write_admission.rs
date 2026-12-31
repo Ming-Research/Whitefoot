@@ -196,7 +196,8 @@ impl TypeContext<'_> {
         path: &ResolvedPlace,
         bindings: &HashMap<DeclarationId, LocalBinding>,
     ) -> Result<(), CheckStop> {
-        if let Some(reason) = bindings.values()
+        if let Some(reason) = bindings
+            .values()
             .find(|local| path.root == PlaceRoot::Binding(local.binding))
             .and_then(|local| local.read_only_state)
         {
