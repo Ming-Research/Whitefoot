@@ -1,9 +1,14 @@
-import Whitefoot.SiteStates
+module
+
+public import Whitefoot.SiteStates
 
 /-! # Lookups in a member's rewritten transfer table [PAR-1, PAR-2]
 
 The backwards pass marks the inputs of each needed transfer. Keep
 agreement only on those inputs as the two forward walks proceed. -/
+
+@[expose] public section
+
 
 namespace Kernel.SoloTable
 
@@ -33,14 +38,14 @@ theorem transfer_eq {left right : SPt → Option (SiteState src)}
     have arms := walk inputs fun x h => same x.1 (List.mem_cons_of_mem _ (List.mem_map_of_mem h))
     simp only [siteTransfer, siteTransferRule, same fork List.mem_cons_self, arms]
 
-private abbrev Table (src : Source) := List (SPt × SiteState src)
+abbrev Table (src : Source) := List (SPt × SiteState src)
 
-private def add (acc : Table src) (p : SPt) : Table src :=
+def add (acc : Table src) (p : SPt) : Table src :=
   match siteTransfer derives (fun q => acc.lookup q) (SymCode.into c p) with
   | some st => (p, st) :: acc
   | none => acc
 
-private def mark (seen : List SPt) (p : SPt) :=
+def mark (seen : List SPt) (p : SPt) :=
   if seen.contains p then (SymCode.into c p).deps ++ seen else seen
 
 private theorem keeps (seen : List SPt) (p : SPt) {d : SPt} (mem : d ∈ seen) :
@@ -215,10 +220,10 @@ theorem lookup_induction (P : SPt → SiteState src → Prop)
 #print axioms at_point
 #print axioms lookup_induction
 
-private def Redirect (p first : SPt) (code : SrcCode (siteStateSetting src)) : Prop :=
+def Redirect (p first : SPt) (code : SrcCode (siteStateSetting src)) : Prop :=
   p ∈ code.order ∧ code.table.find? (·.1 == p) = some (p, .step first [])
 
-private theorem Redirect.without {p first : SPt} (h : Redirect p first c)
+theorem Redirect.without {p first : SPt} (h : Redirect p first c)
     (dropped : List (SPt × Nat)) : Redirect p first (c.without dropped) := by
   unfold SrcCode.without
   split
@@ -227,7 +232,7 @@ private theorem Redirect.without {p first : SPt} (h : Redirect p first c)
     simp only [List.find?_map, Function.comp_def, h.2]
     <;> rfl
 
-private theorem Redirect.withholding {p first : SPt} (h : Redirect p first c)
+theorem Redirect.withholding {p first : SPt} (h : Redirect p first c)
     (w : Withheld) : Redirect p first (c.withholding w) := by
   unfold SrcCode.withholding
   split
@@ -304,7 +309,7 @@ def Entrance (fn : String) (order : List SPt) : SoloMember → Prop
     ∀ pre post, order = pre ++ { fn, pos := here } :: post →
       ({ fn, pos := first } : SPt) ∈ pre
 
-private def Fits (order : List SPt) (p : SPt) (i : Into σ SPt) : Prop :=
+def Fits (order : List SPt) (p : SPt) (i : Into σ SPt) : Prop :=
   (∀ pre post, order = pre ++ p :: post → ∀ d ∈ i.deps, d ∈ pre) ∧
   ((i.deps = [] ∨ ∃ d ∈ i.incoming, d ∈ order) → p ∈ order)
 
@@ -315,7 +320,7 @@ private theorem same_inputs {order : List SPt} {p : SPt} {i j : Into σ SPt}
   rw [deps, incoming]
   exact old
 
-private def InOrder (order : List SPt) (table : List (SPt × Into σ SPt)) : Prop :=
+def InOrder (order : List SPt) (table : List (SPt × Into σ SPt)) : Prop :=
   order.Nodup ∧ ∀ p, Fits order p (((table.find? (·.1 == p)).map (·.2)).getD (.step p []))
 
 private theorem inOrder_iff (c : SrcCode σ) : SymCode.Ordered c ↔ InOrder c.order c.table := by
@@ -428,12 +433,12 @@ namespace Kernel.SoloTable
 
 variable {σ : StateSetting}
 
-private def PrivateHeader (c : SrcCode σ) (p e : SPt) (acts : List (Act σ)) (h : HeaderInfo) : Prop :=
+def PrivateHeader (c : SrcCode σ) (p e : SPt) (acts : List (Act σ)) (h : HeaderInfo) : Prop :=
   c.table.find? (·.1 == p) =
     some (p, .header e acts { h with writes := [], summaries := [], invariants := [] }) ∧
   ∀ x ∈ c.nexts, x.1 ≠ p
 
-private theorem PrivateHeader.without {c : SrcCode σ} {p e : SPt} {acts : List (Act σ)}
+theorem PrivateHeader.without {c : SrcCode σ} {p e : SPt} {acts : List (Act σ)}
     {h : HeaderInfo} (base : PrivateHeader c p e acts h) (drop : List (SPt × Nat)) :
     PrivateHeader (c.without drop) p e acts h := by
   unfold SrcCode.without
@@ -443,7 +448,7 @@ private theorem PrivateHeader.without {c : SrcCode σ} {p e : SPt} {acts : List 
   simp only [List.find?_map, Function.comp_def, base.1]
   <;> rfl
 
-private theorem PrivateHeader.withholding {c : SrcCode σ} {p e : SPt} {acts : List (Act σ)}
+theorem PrivateHeader.withholding {c : SrcCode σ} {p e : SPt} {acts : List (Act σ)}
     {h : HeaderInfo} (base : PrivateHeader c p e acts h) (w : Withheld) :
     PrivateHeader (c.withholding w) p e (acts.map (Act.withholding w.rows)) h := by
   unfold SrcCode.withholding

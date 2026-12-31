@@ -1,8 +1,10 @@
-import Whitefoot.ReadRecords.Core
-import Whitefoot.SyntaxProof.DeliveryBasics
-import Whitefoot.SyntaxProof.DeliveryTrees
-import Whitefoot.TypeProof.BoundaryNames
-import Whitefoot.TypeProof.SourceFormat
+module
+
+public import Whitefoot.ReadRecords.Core
+public import Whitefoot.SyntaxProof.DeliveryBasics
+public import Whitefoot.SyntaxProof.DeliveryTrees
+public import Whitefoot.TypeProof.BoundaryNames
+public import Whitefoot.TypeProof.SourceFormat
 
 /-!
 # What a derivation gives a reader
@@ -14,6 +16,9 @@ have at most (`refsE`, `termsE`). Each is evaluated on the grammar's data for
 a named production, so a reader's lemma does not repeat a right-hand side it
 only looks into.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadRecords
 

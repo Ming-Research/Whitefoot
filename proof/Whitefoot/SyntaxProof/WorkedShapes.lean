@@ -1,4 +1,6 @@
-import Whitefoot.SyntaxProof.WorkedChars
+module
+
+public import Whitefoot.SyntaxProof.WorkedChars
 
 /-!
 # The worked example's items are derivations of `item`
@@ -8,6 +10,9 @@ item of the worked example's tree, with the literal reserved words; its
 soundness is proved in `WorkedSound.lean`, and `LiteralRecord.lean` reads
 the check (`item_shapes`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

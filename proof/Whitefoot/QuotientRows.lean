@@ -1,6 +1,8 @@
-import Whitefoot.QuotientPublication
-import Whitefoot.StateProof.JudgedViews
-import Whitefoot.StateProof.Values
+module
+
+public import Whitefoot.QuotientPublication
+public import Whitefoot.StateProof.JudgedViews
+public import Whitefoot.StateProof.Values
 
 /-! # The actual producers of quotient clauses [OP-17]
 
@@ -8,9 +10,12 @@ Follow the scalar row's facts and the extra facts from singleton
 operands separately. Recover the whole original family, including the
 substitution performed by a remainder or shift before publication. -/
 
+@[expose] public section
+
+
 namespace Kernel.QuotientProof
 
-private def familyFlag : ResultFact → Bool
+def familyFlag : ResultFact → Bool
   | .plain _ => false
   | .family _ => true
   | .whenC _ f | .whenG _ f | .onOk f => familyFlag f

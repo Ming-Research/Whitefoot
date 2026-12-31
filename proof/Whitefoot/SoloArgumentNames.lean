@@ -1,12 +1,17 @@
-import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.StateProof.Growing
-import Whitefoot.SiteStates
+module
+
+public import Whitefoot.DescribeProof.Forms.Evaluating
+public import Whitefoot.StateProof.Growing
+public import Whitefoot.SiteStates
 
 /-! # Names introduced while evaluating operands [STATE-2, OP-17]
 
 An operand walk extends the point's name at every recursive call. A dot
 in the original name therefore rules out the quotient binder even for
 nested offsets and temporary references. -/
+
+@[expose] public section
+
 
 namespace Kernel.SoloArgumentNames
 

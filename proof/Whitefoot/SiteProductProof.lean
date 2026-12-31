@@ -1,9 +1,14 @@
-import Whitefoot.OpProof.FactsExact
-import Whitefoot.StateProof.Growing
-import Whitefoot.CertProofs
-import Whitefoot.SiteStates
+module
+
+public import Whitefoot.OpProof.FactsExact
+public import Whitefoot.StateProof.Growing
+public import Whitefoot.CertProofs
+public import Whitefoot.SiteStates
 
 /-! # Products on the selected path through a site [PRF-1, STATE-3] -/
+
+@[expose] public section
+
 
 namespace Kernel.SiteProductProof
 

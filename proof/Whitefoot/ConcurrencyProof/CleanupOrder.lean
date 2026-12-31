@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.CleanupMachines
-import Whitefoot.Confluence
-import Whitefoot.OwnProofs.StrandLocal
-import Whitefoot.SyntaxProof.Select
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.Confluence
+public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.SyntaxProof.Select
 
 /-!
 # Cleanups in any order
@@ -30,6 +32,9 @@ object that lives and once for an owed release, which bounds the drain.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine for part L12's simulation.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

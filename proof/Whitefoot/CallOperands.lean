@@ -1,7 +1,12 @@
-import Whitefoot.CallPlaces
-import Whitefoot.Permission
+module
+
+public import Whitefoot.CallPlaces
+public import Whitefoot.Permission
 
 /-! # The places used while evaluating arguments (EFF-5, PAR-1, PAR-4) -/
+
+@[expose] public section
+
 
 namespace Kernel.CallPlaces
 

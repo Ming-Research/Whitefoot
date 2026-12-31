@@ -1,8 +1,10 @@
-import Whitefoot.ChapterSetting
-import Whitefoot.ObligationProblem.TheoryProof
-import Whitefoot.StateProof.JoinParts
-import Whitefoot.TypeProof.ActualCells
-import Whitefoot.ValidityDigestProof
+module
+
+public import Whitefoot.ChapterSetting
+public import Whitefoot.ObligationProblem.TheoryProof
+public import Whitefoot.StateProof.JoinParts
+public import Whitefoot.TypeProof.ActualCells
+public import Whitefoot.ValidityDigestProof
 
 /-!
 # The laws of the chapters' setting on types and parts
@@ -14,6 +16,9 @@ of `StateLaws` proved here are of `ChapterInput.chapterSetting` over every
 input that is `ChapterInput.Lawful`; `Layout.lean` proves those of slots and
 words.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

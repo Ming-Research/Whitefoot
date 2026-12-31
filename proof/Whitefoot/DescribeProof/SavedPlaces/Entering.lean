@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberSummary
-import Whitefoot.DescribeProof.HeldReferences.NumberArrival
-import Whitefoot.StateProof.Header.TargetLocations
-import Whitefoot.StateProof.Header.ReturnedPlaces
-import Whitefoot.StateProof.Header.HeadsAbove
-import Whitefoot.DescribeProof.VersionsKept
-import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberSummary
+public import Whitefoot.DescribeProof.HeldReferences.NumberArrival
+public import Whitefoot.StateProof.Header.TargetLocations
+public import Whitefoot.StateProof.Header.ReturnedPlaces
+public import Whitefoot.StateProof.Header.HeadsAbove
+public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
 
 /-!
 # Naming the incoming places on entering a loop [REF-1, STATE-5]
@@ -14,6 +16,9 @@ version and the store. On entering a loop the version being overlaid
 is the input's own, so the resulting version has those witnesses too.
 This does not use coverage of the header.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

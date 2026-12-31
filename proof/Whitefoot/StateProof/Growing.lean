@@ -1,4 +1,6 @@
-import Whitefoot.StateProof.Beside
+module
+
+public import Whitefoot.StateProof.Beside
 
 /-!
 # Growing a state by values and their types' facts (shared by pieces of part L8's proofs)
@@ -9,6 +11,9 @@ covering to the larger state (`kept_covers`), say what a read of a version
 adds (`readVer_spec`) and what it holds (`holdsRead_link`), and give the
 names `State.unused` makes. No lemma names a transfer's caller.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

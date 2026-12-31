@@ -1,8 +1,13 @@
-import Whitefoot.SiteJudges
-import Whitefoot.StateProof.Header.Binder
-import Whitefoot.StateProof.Edges
+module
+
+public import Whitefoot.SiteJudges
+public import Whitefoot.StateProof.Header.Binder
+public import Whitefoot.StateProof.Edges
 
 /-! # One interpretation of the values shared at a launch [PAR-1, PAR-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.SoloState
 open StateProof StateProof.HeaderBinder

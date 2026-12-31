@@ -1,8 +1,13 @@
-import Whitefoot.SoloReadSources
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.SafetyMachine
+module
+
+public import Whitefoot.SoloReadSources
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.SafetyMachine
 
 /-! # Header records along a member's own steps [PAR-1, PAR-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.OffsetsSeen
 

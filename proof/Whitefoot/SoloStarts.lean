@@ -1,20 +1,25 @@
-import Whitefoot.SiteWithdrawal
-import Whitefoot.QuotientRows
-import Whitefoot.SoloArgumentNames
-import Whitefoot.DescribeProof.Returns.Signature
-import Whitefoot.DescribeProof.InPlaceCalls
-import Whitefoot.DescribeProof.CallEdges
-import Whitefoot.DescribeProof.StartEdges
-import Whitefoot.DescribeProof.Forms.Coded
-import Whitefoot.StateProof.Call
-import Whitefoot.StateProof.CallWrites
-import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.ReadMap
+module
+
+public import Whitefoot.SiteWithdrawal
+public import Whitefoot.QuotientRows
+public import Whitefoot.SoloArgumentNames
+public import Whitefoot.DescribeProof.Returns.Signature
+public import Whitefoot.DescribeProof.InPlaceCalls
+public import Whitefoot.DescribeProof.CallEdges
+public import Whitefoot.DescribeProof.StartEdges
+public import Whitefoot.DescribeProof.Forms.Coded
+public import Whitefoot.StateProof.Call
+public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.StateProof.ReadMap
 
 /-! # Started calls in a solo member [WAIT-3, PAR-1]
 
 A start's argument list survives withholding unchanged. Recover the
 source edge that produced it to rule out a row in that list. -/
+
+@[expose] public section
+
 
 namespace Kernel.SiteWithdrawal
 
@@ -196,7 +201,7 @@ theorem retained_regions {σ : StateSetting} (info : CallInfo σ) (x : String)
 
 #print axioms retained_regions
 
-private def Retained (a b : Option (List ComparedPart)) : Prop :=
+def Retained (a b : Option (List ComparedPart)) : Prop :=
   ∀ refs, b = some refs → ∃ kept, a = some kept ∧ kept.Sublist refs
 
 private theorem same_input {α : Type} {input : Option α}

@@ -1,11 +1,13 @@
-import Whitefoot.DescribeProof.Expressions.AfterTaken
-import Whitefoot.DescribeProof.Expressions.FoundBefore
-import Whitefoot.DescribeProof.Expressions.ListedRuns
-import Whitefoot.DescribeProof.Expressions.OffsetReads
-import Whitefoot.DescribeProof.Expressions.PlacesJoined
-import Whitefoot.DescribeProof.Expressions.PlaceTypes
-import Whitefoot.DescribeProof.Expressions.PlaceViews
-import Whitefoot.DescribeProof.Transfers
+module
+
+public import Whitefoot.DescribeProof.Expressions.AfterTaken
+public import Whitefoot.DescribeProof.Expressions.FoundBefore
+public import Whitefoot.DescribeProof.Expressions.ListedRuns
+public import Whitefoot.DescribeProof.Expressions.OffsetReads
+public import Whitefoot.DescribeProof.Expressions.PlacesJoined
+public import Whitefoot.DescribeProof.Expressions.PlaceTypes
+public import Whitefoot.DescribeProof.Expressions.PlaceViews
+public import Whitefoot.DescribeProof.Transfers
 
 /-!
 # The cuts where the steps of a place are judged (part L8, #2200)
@@ -24,6 +26,9 @@ there holds of the value found:
   a payload step names the variant the enum has;
 - `own_base`: what the walk of a place takes of an ordinary root.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

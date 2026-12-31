@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.Control
-import Whitefoot.ReadProgram.Unread
+module
+
+public import Whitefoot.ReadProgram.Control
+public import Whitefoot.ReadProgram.Unread
 
 /-! # Chapter 9 functions and the answers at their nodes -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
@@ -25,14 +30,14 @@ def CallReading.nodeStates (c : CallReading) (name : String) (j : Nat) : Overlap
   ((c.readings.lookup name).bind fun r => r.states[j]?).getD
     { tc := c.cells, opened := [], resolve := fun _ => none, pr := fun _ => false }
 
-private def RecordBody.boundaryCalls (r : RecordBody) (i : Nat) (stmt : Modules.StmtW) :
+def RecordBody.boundaryCalls (r : RecordBody) (i : Nat) (stmt : Modules.StmtW) :
     Option (List Modules.CallW) := do
   let kinds ← stmt.calls.mapM (r.callKind i)
   return (stmt.calls.zip kinds).filterMap fun (c, k) => if k == .boundary then some c else none
 
 /-- The call marker, the result list and the row that discards unused
 results determine how many bindings the call establishes. -/
-private def destinations (ps : Points) (pt : SourcePt) (stmt : Modules.StmtW)
+def destinations (ps : Points) (pt : SourcePt) (stmt : Modules.StmtW)
     (site : CallSite) : Nat :=
   match stmt.kind with
   | .letList xs _ => xs.length
@@ -43,7 +48,7 @@ private def destinations (ps : Points) (pt : SourcePt) (stmt : Modules.StmtW)
     | none => 1
   | _ => 1
 
-private def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
+def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
     (prog : Prog Ty RelClause) (I : ChapterInput) (flow : ReferenceFacts)
     (pt : SourcePt) (i : Nat) (stmt : Modules.StmtW) (tree : Tree) (c : Modules.CallW)
     (use : CallUse) : Option (NodeView Ty) := do
@@ -59,7 +64,7 @@ private def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
 /-- A call's ordinal in the record selects the corresponding occurrence
 in the shared numbering. Only its location and event offset come from
 the ownership pass. A missing occurrence cannot erase a recorded call. -/
-private def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
+def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
     (inputs : RecordBody → ReadBodies.ReadBody Ty → Boundary Ty RelClause → Nat → PointInputs) (prog : Prog Ty RelClause)
     (f : SourceFn) : Option FunctionReading := do
   let r ← recordBody b f

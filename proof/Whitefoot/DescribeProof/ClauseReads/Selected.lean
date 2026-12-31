@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Header.Invariants
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.StateProof.Header.Invariants
+public import Whitefoot.StateProof.Selections
 
 /-!
 # The target a reference selects in two states that share it (part L8)
@@ -12,6 +14,9 @@ version of one type in two of them, the reference selects one target in both
 (`selected_move`): `targetAt` reads of a state the type of that version, the
 captures of its formals and what the nodes on the path hold.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ClauseReads

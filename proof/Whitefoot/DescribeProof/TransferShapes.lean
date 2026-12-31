@@ -1,11 +1,16 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.DescribeProof.Runs
-import Whitefoot.DescribeProof.TransfersFormed
-import Whitefoot.DescribeProof.SourceEdgeShapes
-import Whitefoot.DescribeProof.Forms.Points
-import Whitefoot.DescribeProof.Formed.Order
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.DescribeProof.Runs
+public import Whitefoot.DescribeProof.TransfersFormed
+public import Whitefoot.DescribeProof.SourceEdgeShapes
+public import Whitefoot.DescribeProof.Forms.Points
+public import Whitefoot.DescribeProof.Formed.Order
 
 /-! # Retain source shapes when splitting edges at invariant and header points -/
+
+@[expose] public section
+
 
 namespace Kernel.StateProof
 open DescribeProof.Formed SourceEdges

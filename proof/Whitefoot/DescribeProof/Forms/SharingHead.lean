@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.Forms.SecondRow
+module
+
+public import Whitefoot.DescribeProof.Forms.SecondRow
 
 /-!
 # The opening points of the sharing group (part L8, #2123)
@@ -8,6 +10,9 @@ second row. An object in a result list only belongs here at the first
 expression, before any part move. Keep the position, expression and slot
 information from the classification together for the row proofs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof
 

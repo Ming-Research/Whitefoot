@@ -1,5 +1,7 @@
-import Whitefoot.Realizes
-import Whitefoot.StateCode
+module
+
+public import Whitefoot.Realizes
+public import Whitefoot.StateCode
 
 /-!
 # What a state says of the identities a loop head names (REF-1, parts L4, L8 and L9)
@@ -27,6 +29,9 @@ variable's run, or its place below that prefix, as one saved reference. The
 length of a run is a value all the same, the element count of that reference
 (`rangeLength`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

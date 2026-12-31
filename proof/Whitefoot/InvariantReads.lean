@@ -1,5 +1,7 @@
-import Whitefoot.Ownership
-import Whitefoot.StateSourceCode
+module
+
+public import Whitefoot.Ownership
+public import Whitefoot.StateSourceCode
 
 /-!
 # That a body lists what its invariants read
@@ -20,6 +22,9 @@ chapter 7 asks of a read of an own-mode binding that it is live and of a read
 through a reference that it is valid (`accessRejection`), and nothing of a
 name the body declares neither way.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

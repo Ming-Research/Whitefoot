@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SourceJoins
-import Whitefoot.Unlaunched
+module
+
+public import Whitefoot.ConcurrencyProof.SourceJoins
+public import Whitefoot.Unlaunched
 
 /-!
 # No strand stands at a member's point before the first launch
@@ -16,6 +18,9 @@ execution that launches no parallel group (`launchFree_of_none`), which chapter 
 described programs take as a premise (`DescribePremises.unlaunched`); #2253
 removes that premise.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

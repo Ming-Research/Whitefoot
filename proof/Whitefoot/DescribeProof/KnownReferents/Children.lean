@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.KnownReferents.Initializers
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Initializers
 
 /-!
 # Expressions immediately inside a statement (part L8, #2193)
@@ -7,6 +9,9 @@ The row can wrap a call in an expression, or take a condition from the
 value form of a binding. In each case trace the operands to the children
 of the source statement, restoring moves of held values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

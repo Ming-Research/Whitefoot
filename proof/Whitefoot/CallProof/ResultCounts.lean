@@ -1,5 +1,7 @@
-import Whitefoot.CallProof.Points
-import Whitefoot.CallProof.Reasons
+module
+
+public import Whitefoot.CallProof.Points
+public import Whitefoot.CallProof.Reasons
 
 /-!
 # A return has one result for each destination
@@ -11,6 +13,9 @@ values as there are destinations, and at no point where a member ends
 transfer keeps the destinations and the function. The invariant is a second
 induction over `step_moves`, beside the one of `Points.lean`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

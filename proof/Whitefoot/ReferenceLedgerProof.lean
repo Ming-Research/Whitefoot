@@ -1,8 +1,10 @@
-import Whitefoot.SiteLaunches
-import Whitefoot.SourceRowsProof
-import Whitefoot.SourceSitesFormed
-import Whitefoot.ConcurrencyProof.FlowRows
-import Whitefoot.ConcurrencyProof.StandingFrames
+module
+
+public import Whitefoot.SiteLaunches
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceSitesFormed
+public import Whitefoot.ConcurrencyProof.FlowRows
+public import Whitefoot.ConcurrencyProof.StandingFrames
 
 /-!
 # What a reference variable was last bound to is one of its listed targets (REF-1)
@@ -25,6 +27,9 @@ strand that launches a run goes past its statements, which bind no reference a
 later one names (`FnReads.keepsReferences`), and a member finds the variables
 as the strand that launched it did.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -225,7 +230,7 @@ theorem passed_other (h : w.names.contains r = false) (all : List BoundTarget) (
       simp [this] at h
     · rfl
 
-private theorem Closes.transfer (C : Closes w) {now : String → BoundTarget} (h : ∀ r, now r ∈ w.at_ n r)
+theorem Closes.transfer (C : Closes w) {now : String → BoundTarget} (h : ∀ r, now r ∈ w.at_ n r)
     (edge : n' ∈ w.reads.flowEdges n) (r : String) (x : BoundTarget)
     (other : w.names.contains r = false → x = now r)
     (mem : x ∈ w.reads.allAfter n.1 (w.reads.stepAt w.names n) (bypass w.reads n n') (w.at_ n) (w.at_ n) r) :
@@ -422,7 +427,7 @@ section
 
 variable {prm : RowParams} {src : Source} {L : Ledger} {f0 : SourceFn} {act : ActId} {pt q : SourcePt}
 
-private abbrev flow (prm : RowParams) (src : Source) (f0 : SourceFn) : RefFlow := .of (.of prm src f0)
+abbrev flow (prm : RowParams) (src : Source) (f0 : SourceFn) : RefFlow := .of (.of prm src f0)
 
 private theorem flow_of (fn : src.fn? pt.fn = some f0) : flowOf prm src pt = some (flow prm src f0) := by
   unfold flowOf

@@ -1,4 +1,6 @@
-import Whitefoot.OwnProofs.EntryKeySets
+module
+
+public import Whitefoot.OwnProofs.EntryKeySets
 
 /-!
 # The places calls save cover no key set of a waiting frame
@@ -17,6 +19,9 @@ every valid reference, without a premise.
 * While the frame waits, the references it holds are among those it held
   before (`RefsFrom`), and the places saved above it stay the same.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace SavedKeys

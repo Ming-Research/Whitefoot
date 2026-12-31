@@ -1,3110 +1,3145 @@
-import Whitefoot.ReadProgram.Admission
-import Whitefoot.ReadProgram.LiteralOrigins
-import Whitefoot.ReadProgram.Written
-import Whitefoot.ReadProgram.BorrowProjection
-import Whitefoot.ReadProgram.Equations
-import Whitefoot.ReadProgram.ForwardReading
-import Whitefoot.ReadProgram.Aggregates
-import Whitefoot.ReadProgram.ListShapes
-import Whitefoot.ReadProgram.RowFit
-import Whitefoot.ReadProgram.BinaryResult
-import Whitefoot.ReadProgram.Released
-import Whitefoot.ReadProgram.JudgedKeys
-import Whitefoot.ReadProgram.ReadingEvidence
-import Whitefoot.ReadProgram.PrefixReading
-import Whitefoot.ReadProgram.FormReading
-import Whitefoot.ReadProgram.StateEvidence
-import Whitefoot.ReadProgram.RowSelection
-import Whitefoot.ReadProgram.RowReading
-import Whitefoot.ReadProgram.ScalarReading
-import Whitefoot.ReadProgram.SelectionReading
-import Whitefoot.ReadProgram.SlotReading
-import Whitefoot.ReadProgram.OperationSpellings
-import Whitefoot.ReadProgram.DescriptorCells
-import Whitefoot.ChapterSettingProof.OwnSteps
-import Whitefoot.DescribeProof.Expressions.DescriptorActs
-import Whitefoot.DescribeProof.Expressions.DescriptorCase
-import Whitefoot.DescribeProof.Expressions.DescriptorCuts
-import Whitefoot.DescribeProof.Expressions.DescriptorReplay
-import Whitefoot.DescribeProof.MeasureBound
-import Whitefoot.DescribeProof.WaysKept.WindowLayout
-import Whitefoot.DescribeProof.WaysKept.WindowEnds
-import Whitefoot.DescribeProof.WaysKept.ContainerTypes
-import Whitefoot.DescribeProof.WaysKept.Bridge
-import Whitefoot.DescriptorBorrow
-import Whitefoot.DescriptorFormation
-import Whitefoot.DescriptorShape
-import Whitefoot.PlaceTypes
-import Whitefoot.LayoutWords
-import Whitefoot.Value
-import Whitefoot.Scalars
-import Whitefoot.Sparse
-import Whitefoot.ElementKeys
-import Whitefoot.Prelude.Maps
-import Whitefoot.Prelude.MapRows
-import Whitefoot.Store
-import Whitefoot.Start
-import Whitefoot.Step
-import Whitefoot.Strand
-import Whitefoot.Execution
-import Whitefoot.Heap
-import Whitefoot.Objects
-import Whitefoot.RowPrefix
-import Whitefoot.Interpreter
-import Whitefoot.Statements
-import Whitefoot.HappensBefore
-import Whitefoot.RaceByEvents
-import Whitefoot.Grammar
-import Whitefoot.Lexer
-import Whitefoot.Literals
-import Whitefoot.Terminals
-import Whitefoot.Analysis
-import Whitefoot.Derive
-import Whitefoot.Segments
-import Whitefoot.Front
-import Whitefoot.Render
-import Whitefoot.Delivery
-import Whitefoot.Constructs
-import Whitefoot.Forward
-import Whitefoot.Rows
-import Whitefoot.RowExpressions
-import Whitefoot.Forms
-import Whitefoot.Example
-import Whitefoot.Embed
-import Whitefoot.Literal
-import Whitefoot.Prelude.Text
-import Whitefoot.Prelude.Read
-import Whitefoot.Prelude.Records
-import Whitefoot.Prelude.Boundary
-import Whitefoot.Prelude.Storage
-import Whitefoot.Prelude.Supplied
-import Whitefoot.Prelude.LinkedSource
-import Whitefoot.Prelude.Statements
-import Whitefoot.Prelude.ReadData
-import Whitefoot.Prelude.ReadBytes
-import Whitefoot.Prelude.ReadTokens
-import Whitefoot.Prelude.ReadItems
-import Whitefoot.Prelude.ReadProof
-import Whitefoot.Prelude.Linked
-import Whitefoot.Prelude.Cancellation
-import Whitefoot.SyntaxProof.Lowered
-import Whitefoot.SyntaxProof.Embedded
-import Whitefoot.SyntaxProof.FloatInterval
-import Whitefoot.SyntaxStatements
-import Whitefoot.SyntaxProof.Shared
-import Whitefoot.SyntaxProof.Lexer
-import Whitefoot.SyntaxProof.Spelling
-import Whitefoot.SyntaxProof.Rounding
-import Whitefoot.SyntaxProof.FloatLeast
-import Whitefoot.SyntaxProof.GrammarDataKernel
-import Whitefoot.SyntaxProof.GrammarData
-import Whitefoot.SyntaxProof.TablesCert
-import Whitefoot.SyntaxProof.TablesFirstAuxCheck
-import Whitefoot.SyntaxProof.TablesFollowAuxCheck
-import Whitefoot.SyntaxProof.TablesFirstCheck
-import Whitefoot.SyntaxProof.TablesFollowCheck
-import Whitefoot.SyntaxProof.TablesArmsCheck
-import Whitefoot.SyntaxProof.TablesBits
-import Whitefoot.SyntaxProof.TablesPacked
-import Whitefoot.SyntaxProof.TablesAux
-import Whitefoot.SyntaxProof.TablesModel
-import Whitefoot.SyntaxProof.Tables
-import Whitefoot.SyntaxProof.ShapeCert
-import Whitefoot.SyntaxProof.Shape
-import Whitefoot.SyntaxProof.SelectData
-import Whitefoot.SyntaxProof.Select
-import Whitefoot.SyntaxProof.LoweringNames
-import Whitefoot.SyntaxProof.Lowering
-import Whitefoot.SyntaxProof.Recognize
-import Whitefoot.SyntaxProof.DeliveryGrammar
-import Whitefoot.SyntaxProof.DeliveryBasics
-import Whitefoot.SyntaxProof.DeliveryShape
-import Whitefoot.SyntaxProof.DeliveryWalk
-import Whitefoot.SyntaxProof.DeliveryBlocks
-import Whitefoot.SyntaxProof.DeliveryLeaves
-import Whitefoot.SyntaxProof.DeliveryCore
-import Whitefoot.SyntaxProof.DeliveryTrees
-import Whitefoot.SyntaxProof.Delivery
-import Whitefoot.SyntaxProof.RenderLexTables
-import Whitefoot.SyntaxProof.RenderLex
-import Whitefoot.SyntaxProof.RenderInverseLex
-import Whitefoot.SyntaxProof.RenderInverseTree
-import Whitefoot.SyntaxProof.RenderInverseLayout
-import Whitefoot.SyntaxProof.RenderInverseChunks
-import Whitefoot.SyntaxProof.RenderInverse
-import Whitefoot.SyntaxProof.WorkedData
-import Whitefoot.SyntaxProof.WorkedChars
-import Whitefoot.SyntaxProof.WorkedFacts
-import Whitefoot.SyntaxProof.WorkedTables
-import Whitefoot.SyntaxProof.WorkedBytes
-import Whitefoot.SyntaxProof.WorkedTokens
-import Whitefoot.SyntaxProof.WorkedShapes
-import Whitefoot.SyntaxProof.WorkedSegments
-import Whitefoot.SyntaxProof.WorkedRender
-import Whitefoot.SyntaxProof.WorkedGive
-import Whitefoot.SyntaxProof.WorkedSound
-import Whitefoot.SyntaxProof.WorkedToks
-import Whitefoot.SyntaxProof.WorkedCanon
-import Whitefoot.SyntaxProof.LiteralRecord
-import Whitefoot.SyntaxProof.Worked
-import Whitefoot.SyntaxProof.Compose
-import Whitefoot.RelSetting
-import Whitefoot.Relation
-import Whitefoot.RelMeaning
-import Whitefoot.Contract
-import Whitefoot.ContractPlaces
-import Whitefoot.RelStatements
-import Whitefoot.RelReads
-import Whitefoot.RelProofs
-import Whitefoot.RelFrames
-import Whitefoot.RelRead
-import Whitefoot.ThroughNames
-import Whitefoot.RelSubstitution
-import Whitefoot.Products
-import Whitefoot.StateSetting
-import Whitefoot.State
-import Whitefoot.TypeSteps
-import Whitefoot.StateSources
-import Whitefoot.StateJoin
-import Whitefoot.StateCall
-import Whitefoot.StateListed
-import Whitefoot.StateCode
-import Whitefoot.StateSource
-import Whitefoot.StateSourceEdges
-import Whitefoot.StateSummaries
-import Whitefoot.StateSourceCode
-import Whitefoot.StateStatements
-import Whitefoot.StateProof.Basics
-import Whitefoot.StateProof.Beside
-import Whitefoot.StateProof.Growing
-import Whitefoot.StateProof.Selections
-import Whitefoot.StateProof.EntriesWord
-import Whitefoot.StateProof.Fits
-import Whitefoot.StateProof.Values
-import Whitefoot.StateProof.Edges
-import Whitefoot.StateProof.Writes.Observations
-import Whitefoot.StateProof.Writes.Contents
-import Whitefoot.StateProof.Writes
-import Whitefoot.StateProof.WholeTyped
-import Whitefoot.StateProof.Extend
-import Whitefoot.StateProof.Extend.Base
-import Whitefoot.StateProof.Extend.Reads
-import Whitefoot.StateProof.Extend.Writes
-import Whitefoot.StateProof.Extend.ValuesFor
-import Whitefoot.StateProof.Extend.Acts
-import Whitefoot.StateProof.Extend.Call
-import Whitefoot.StateProof.Extend.Entry
-import Whitefoot.StateProof.Extend.Header
-import Whitefoot.StateProof.Extend.JoinForms
-import Whitefoot.StateProof.Extend.Join
-import Whitefoot.StateProof.ReadMap.Steps
-import Whitefoot.StateProof.ReadMap.Source
-import Whitefoot.StateProof.ReadMap.Norm
-import Whitefoot.StateProof.ReadMap.Through
-import Whitefoot.StateProof.ReadMap.Read
-import Whitefoot.StateProof.ReadMap.Clause
-import Whitefoot.StateProof.ReadMap.Measured
-import Whitefoot.StateProof.ReadMap
-import Whitefoot.StateProof.Frozen
-import Whitefoot.StateProof.FrozenValue
-import Whitefoot.StateProof.ReadKey
-import Whitefoot.StateProof.PointReads
-import Whitefoot.StateProof.ValuesFor
-import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.MeasureInputs
-import Whitefoot.DescribeProof.MeasureCalls
-import Whitefoot.DescribeProof.MeasureCuts
-import Whitefoot.DescribeProof.MeasureHeaders
-import Whitefoot.DescribeProof.MeasureActs
-import Whitefoot.DescribeProof.MeasureSources
-import Whitefoot.DescribeProof.MeasurePrefixes
-import Whitefoot.DescribeProof.MeasureRanges
-import Whitefoot.DescribeProof.MeasureTransfers
-import Whitefoot.StateProof.JoinStages
-import Whitefoot.StateProof.Join
-import Whitefoot.StateProof.Bounds.Lin
-import Whitefoot.StateProof.Bounds.Forms
-import Whitefoot.StateProof.Bounds.Places
-import Whitefoot.StateProof.Bounds.Contents
-import Whitefoot.StateProof.Bounds.Fold
-import Whitefoot.StateProof.Bounds.Join
-import Whitefoot.StateProof.Bounds
-import Whitefoot.StateProof.JoinParts
-import Whitefoot.StateProof.JoinMeasures
-import Whitefoot.StateProof.CarriedMeasures
-import Whitefoot.StateProof.MeasuredArrival
-import Whitefoot.StateProof.MeasuredHeader
-import Whitefoot.DescribeProof.MeasuredJoin
-import Whitefoot.DescribeProof.MeasuredPoint
-import Whitefoot.DescribeProof.MeasuredLoops
-import Whitefoot.DescribeProof.MeasuredEdges
-import Whitefoot.DescribeProof.MeasuredWalk
-import Whitefoot.DescribeProof.MeasuredTrace
-import Whitefoot.StateProof.BoundReads
-import Whitefoot.StateProof.WholeMeasures
-import Whitefoot.StateProof.Header
-import Whitefoot.StateProof.Header.Binder
-import Whitefoot.StateProof.Header.Invariants
-import Whitefoot.StateProof.Header.Iterations
-import Whitefoot.StateProof.Header.LookupBackedge
-import Whitefoot.StateProof.Header.LookupLed
-import Whitefoot.StateProof.Header.LookupRoots
-import Whitefoot.StateProof.Header.LookupEntry
-import Whitefoot.StateProof.Header.Lookup
-import Whitefoot.StateProof.Header.Observed
-import Whitefoot.StateProof.Header.SavedNames
-import Whitefoot.StateProof.Header.SavedPaths
-import Whitefoot.StateProof.Header.Differs
-import Whitefoot.StateProof.Header.Names
-import Whitefoot.StateProof.Header.Refill
-import Whitefoot.StateProof.Header.Overlaid
-import Whitefoot.StateProof.Header.Followed
-import Whitefoot.StateProof.Header.Written
-import Whitefoot.StateProof.Header.Inside
-import Whitefoot.StateProof.Header.Lists
-import Whitefoot.StateProof.Header.RowWindow
-import Whitefoot.StateProof.Header.Listed
-import Whitefoot.StateProof.Header.Stored
-import Whitefoot.StateProof.Header.Backedge
-import Whitefoot.StateProof.Header.Present
-import Whitefoot.StateProof.Header.Kept
-import Whitefoot.StateProof.Header.Summaries
-import Whitefoot.StateProof.Header.SummaryInputs
-import Whitefoot.StateProof.Header.Windows
-import Whitefoot.StateProof.Call
-import Whitefoot.StateProof.CallReads
-import Whitefoot.StateProof.CallWrites.Observed
-import Whitefoot.StateProof.CallWrites.Mixed
-import Whitefoot.StateProof.Header.Places
-import Whitefoot.StateProof.Header.NamedPlaces
-import Whitefoot.StateProof.Header.NamedOverlay
-import Whitefoot.StateProof.Header.Locations
-import Whitefoot.StateProof.Header.TargetLocations
-import Whitefoot.StateProof.Header.JoinedLocations
-import Whitefoot.StateProof.Header.SavedInput
-import Whitefoot.StateProof.Header.HeldPlaces
-import Whitefoot.StateProof.Header.KeptPlaces
-import Whitefoot.StateProof.Header.ReturnedPlaces
-import Whitefoot.StateProof.Header.WindowPlaces
-import Whitefoot.StateProof.Header.WrittenPlaces
-import Whitefoot.StateProof.CallWrites.Places
-import Whitefoot.StateProof.CallWrites.Fold
-import Whitefoot.StateProof.CallWrites.Roots
-import Whitefoot.StateProof.CallWrites.Stored
-import Whitefoot.StateProof.CallWrites
-import Whitefoot.StateProof.ExitView
-import Whitefoot.StateProof.Exit
-import Whitefoot.StateProof.CarriedOwed
-import Whitefoot.StateProof.Invariant
-import Whitefoot.StateProof.Compose
-import Whitefoot.StateProof.Described
-import Whitefoot.StateProof.Untouched
-import Whitefoot.StateProof.RunConstants
-import Whitefoot.StateProof.Alike
-import Whitefoot.StateProof.Follows
-import Whitefoot.StateProof.PlacesAgree
-import Whitefoot.StateProof.PlacesSeen
-import Whitefoot.StateProof.MidRow
-import Whitefoot.StateProof.TypedPath
-import Whitefoot.StateProof.UnderRow
-import Whitefoot.StateProof.AwayMidRow
-import Whitefoot.StateProof.RowPlaces
-import Whitefoot.StateProof.OwnEntry
-import Whitefoot.StateProof.Reached
-import Whitefoot.StateProof.RowTrail
-import Whitefoot.StateProof.CallSpared
-import Whitefoot.StateProof.CallAttributed
-import Whitefoot.CoverCheck
-import Whitefoot.Carried
-import Whitefoot.CarriedStatements
-import Whitefoot.CarriedNames
-import Whitefoot.CarriedProofs
-import Whitefoot.CarriedLimit
-import Whitefoot.CarriedLimitSearch
-import Whitefoot.CarriedLimitPaths
-import Whitefoot.CarriedLimitGraph
-import Whitefoot.CarriedLimitFork
-import Whitefoot.CarriedLimitLink
-import Whitefoot.CarriedLimitDecide
-import Whitefoot.CarriedLimitCompletion
-import Whitefoot.CarriedLimitCosts
-import Whitefoot.CarriedLimitProofs
-import Whitefoot.DeclaredInvariants
-import Whitefoot.DeclaredInvariantStatements
-import Whitefoot.DeclaredInvariantProofs
-import Whitefoot.StepShape
-import Whitefoot.Confluence
-import Whitefoot.Rearrange
-import Whitefoot.Alike
-import Whitefoot.StepCongr
-import Whitefoot.Determinism
-import Whitefoot.FairEnd
-import Whitefoot.Walk
-import Whitefoot.WalkSplit
-import Whitefoot.WalkSafe
-import Whitefoot.WalkChoice
-import Whitefoot.Forget
-import Whitefoot.ForgetProof
-import Whitefoot.WalkClosure
-import Whitefoot.MachineKey
-import Whitefoot.MachineKeyProof
-import Whitefoot.Levels
-import Whitefoot.LevelsProof
-import Whitefoot.FirstCaseProof.Fixed
-import Whitefoot.WalkTests
-import Whitefoot.OpenOrders
-import Whitefoot.CertSetting
-import Whitefoot.NamedStep
-import Whitefoot.Certificate
-import Whitefoot.CertStatements
-import Whitefoot.CertProofs
-import Whitefoot.PathStands
-import Whitefoot.Permission
-import Whitefoot.Sharing
-import Whitefoot.Concurrency
-import Whitefoot.LaunchViews
-import Whitefoot.ContextParts
-import Whitefoot.RowPlaceParts
-import Whitefoot.FrozenBorrow
-import Whitefoot.LaunchPlaces
-import Whitefoot.SideSymbols
-import Whitefoot.SourceSitesFormed
-import Whitefoot.SiteViewsFormed
-import Whitefoot.SourceSitesFollow
-import Whitefoot.RowReasons
-import Whitefoot.CopyNames
-import Whitefoot.BodyPositions
-import Whitefoot.StatementNodes
-import Whitefoot.SourceNames
-import Whitefoot.OperandMoves
-import Whitefoot.SourceViews
-import Whitefoot.SourceStarts
-import Whitefoot.SourceGuards
-import Whitefoot.PointReading
-import Whitefoot.MemberKinds
-import Whitefoot.Arrivals
-import Whitefoot.RootPlaces
-import Whitefoot.StateWitness
-import Whitefoot.ReadyArrivals
-import Whitefoot.FirstCase
-import Whitefoot.FirstCaseState
-import Whitefoot.ObligationProblem.Theory
-import Whitefoot.ObligationProblem.Leaf
-import Whitefoot.ObligationProblem.Translate
-import Whitefoot.ArrayRows
-import Whitefoot.SecondCase
-import Whitefoot.ThirdCase
-import Whitefoot.ThirdCaseState
-import Whitefoot.ThirdCaseExecution
-import Whitefoot.ThirdCaseChecks
-import Whitefoot.ThirdCaseBodies
-import Whitefoot.ThirdCaseStatements
-import Whitefoot.Prelude.LinkedPoints
-import Whitefoot.Prelude.LinkedSites
-import Whitefoot.SecondCaseState
-import Whitefoot.StateAnswers
-import Whitefoot.StateAcceptance
-import Whitefoot.StateJudgments
-import Whitefoot.StateTypes
-import Whitefoot.StatePlaces
-import Whitefoot.StateRows
-import Whitefoot.ReadTrees
-import Whitefoot.ReadTreesProof
-import Whitefoot.ArgumentCuts
-import Whitefoot.StateReading
-import Whitefoot.StateTypesProof
-import Whitefoot.StatePlacesProof
-import Whitefoot.StateRowsProof
-import Whitefoot.StateReadingProof
-import Whitefoot.SecondCaseBodies
-import Whitefoot.SecondCaseStatements
-import Whitefoot.SecondCaseProof.Parses
-import Whitefoot.SecondCaseProof.Acceptance
-import Whitefoot.SecondCaseWalk
-import Whitefoot.SecondCaseOwnership
-import Whitefoot.FirstCaseProbe
-import Whitefoot.FirstCaseProof.Prelude
-import Whitefoot.FirstCaseProof.Tokens
-import Whitefoot.FirstCaseProof.Items
-import Whitefoot.FirstCaseProof.Segments
-import Whitefoot.FirstCaseProof.Give
-import Whitefoot.FirstCaseProof.Refused
-import Whitefoot.FirstCaseProof.Parses
-import Whitefoot.FirstCaseProof.Joins
-import Whitefoot.FirstCaseProof.Mutant
-import Whitefoot.FirstCaseProof.Division
-import Whitefoot.ConcurrencyLemmas
-import Whitefoot.CleanupTransfers
-import Whitefoot.ConcurrencyProof.Judgments
-import Whitefoot.ConcurrencyProof.FrameReads
-import Whitefoot.ConcurrencyProof.FrameRows
-import Whitefoot.ConcurrencyProof.FrameObjects
-import Whitefoot.ConcurrencyProof.FrameSites
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.Invariants
-import Whitefoot.ConcurrencyProof.Guards
-import Whitefoot.ConcurrencyProof.HeldApart
-import Whitefoot.ConcurrencyProof.Holding
-import Whitefoot.ConcurrencyProof.Separation
-import Whitefoot.ConcurrencyProof.StrandOrder
-import Whitefoot.ConcurrencyProof.StrandTrace
-import Whitefoot.ConcurrencyProof.StateAccesses
-import Whitefoot.ConcurrencyProof.StateOrder
-import Whitefoot.ConcurrencyProof.HandleWitness
-import Whitefoot.ConcurrencyProof.RaceFree
-import Whitefoot.ConcurrencyProof.Exchange
-import Whitefoot.ConcurrencyProof.PlacesAbove
-import Whitefoot.ConcurrencyProof.SerialLevels
-import Whitefoot.ConcurrencyProof.SerialShared
-import Whitefoot.ConcurrencyProof.SerialJoins
-import Whitefoot.ConcurrencyProof.SerialApart
-import Whitefoot.ConcurrencyProof.SerialOrder
-import Whitefoot.ConcurrencyProof.SerialOutside
-import Whitefoot.ConcurrencyProof.SerialBelow
-import Whitefoot.ConcurrencyProof.SerialOutsideRow
-import Whitefoot.ConcurrencyProof.SerialLike
-import Whitefoot.ConcurrencyProof.SerialStep
-import Whitefoot.ConcurrencyProof.SerialChildren
-import Whitefoot.ConcurrencyProof.SerialLower
-import Whitefoot.ConcurrencyProof.SerialReduce
-import Whitefoot.ConcurrencyProof.SerialBeside
-import Whitefoot.ConcurrencyProof.SerialMemberRow
-import Whitefoot.ConcurrencyProof.SerialFirst
-import Whitefoot.ConcurrencyProof.SerialMember
-import Whitefoot.ConcurrencyProof.SerialMemberStart
-import Whitefoot.ConcurrencyProof.SerialControl
-import Whitefoot.ConcurrencyProof.SerialMemberPlaces
-import Whitefoot.ConcurrencyProof.SerialMemberTwin
-import Whitefoot.ConcurrencyProof.SerialMemberStep
-import Whitefoot.ConcurrencyProof.SerialMemberOwed
-import Whitefoot.ConcurrencyProof.SerialMemberShared
-import Whitefoot.ConcurrencyProof.SerialMemberCalls
-import Whitefoot.ConcurrencyProof.SerialReturn
-import Whitefoot.ConcurrencyProof.SerialEffects
-import Whitefoot.ConcurrencyProof.SerialMemberEffect
-import Whitefoot.ConcurrencyProof.SerialMemberRuns
-import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
-import Whitefoot.ConcurrencyProof.SerialAbove
-import Whitefoot.ConcurrencyProof.SerialMemberClose
-import Whitefoot.ConcurrencyProof.SerialRowShared
-import Whitefoot.ConcurrencyProof.SerialRowStore
-import Whitefoot.ConcurrencyProof.SerialRowMember
-import Whitefoot.ConcurrencyProof.SerialRows
-import Whitefoot.ConcurrencyProof.SerialCalls
-import Whitefoot.ConcurrencyProof.SerialPending
-import Whitefoot.ConcurrencyProof.SerialLaunch
-import Whitefoot.ConcurrencyProof.SerialLaunchSite
-import Whitefoot.ConcurrencyProof.SerialLaunchMember
-import Whitefoot.ConcurrencyProof.SerialJoin
-import Whitefoot.ConcurrencyProof.SerialOthers
-import Whitefoot.ConcurrencyProof.SerialBack
-import Whitefoot.ConcurrencyProof.Serial
-import Whitefoot.ConcurrencyProof.SerialBackProof
-import Whitefoot.ConcurrencyProof.CleanupSteps
-import Whitefoot.ConcurrencyProof.CleanupMachines
-import Whitefoot.ConcurrencyProof.HandleCounts
-import Whitefoot.ConcurrencyProof.HandleCells
-import Whitefoot.ConcurrencyProof.HandleRoom
-import Whitefoot.ConcurrencyProof.RecountSide
-import Whitefoot.ConcurrencyProof.FrameRepeated
-import Whitefoot.ConcurrencyProof.CleanupOrder
-import Whitefoot.ConcurrencyProof.CleanupReached
-import Whitefoot.ConcurrencyProof.CleanupSettle
-import Whitefoot.ConcurrencyProof.MoreHandles
-import Whitefoot.ConcurrencyProof.OwedEnds
-import Whitefoot.ConcurrencyProof.StepQueue
-import Whitefoot.ConcurrencyProof.CleanupBeside
-import Whitefoot.ConcurrencyProof.CleanedMachines
-import Whitefoot.ConcurrencyProof.CleanupsAfterStep
-import Whitefoot.ConcurrencyProof.CleanupsDone
-import Whitefoot.ConcurrencyProof.HostWaits
-import Whitefoot.ConcurrencyProof.StepReadings
-import Whitefoot.ConcurrencyProof.CleanupThenStep
-import Whitefoot.ConcurrencyProof.MemberSteps
-import Whitefoot.ConcurrencyProof.DrainedSquare
-import Whitefoot.ConcurrencyProof.DrainedExchange
-import Whitefoot.ConcurrencyProof.EquivalentSteps
-import Whitefoot.ConcurrencyProof.MemberBeside
-import Whitefoot.ConcurrencyProof.MemberCleanup
-import Whitefoot.ConcurrencyProof.MemberObjects
-import Whitefoot.ConcurrencyProof.MemberRowPairs
-import Whitefoot.ConcurrencyProof.MemberStands
-import Whitefoot.ConcurrencyProof.MemberFresh
-import Whitefoot.ConcurrencyProof.MemberHolders
-import Whitefoot.ConcurrencyProof.MemberInTurn
-import Whitefoot.ConcurrencyProof.MemberOutside
-import Whitefoot.ConcurrencyProof.MemberSharedHandles
-import Whitefoot.ConcurrencyProof.MemberLastEnds
-import Whitefoot.ConcurrencyProof.MemberRepeat
-import Whitefoot.ConcurrencyProof.HandleEnds
-import Whitefoot.ConcurrencyProof.MemberTogether
-import Whitefoot.ConcurrencyProof.MemberStepsApart
-import Whitefoot.ConcurrencyProof.OwedReceivers
-import Whitefoot.ConcurrencyProof.MemberWords
-import Whitefoot.ConcurrencyProof.Reorder
-import Whitefoot.ConcurrencyProof.ReorderEvents
-import Whitefoot.ConcurrencyProof.ReorderItems
-import Whitefoot.ConcurrencyProof.ReorderTree
-import Whitefoot.ConcurrencyProof.ReorderPairs
-import Whitefoot.ConcurrencyProof.ReorderOrders
-import Whitefoot.ConcurrencyProof.ReorderRuns
-import Whitefoot.ConcurrencyProof.LateSteps
-import Whitefoot.ConcurrencyProof.Observables
-import Whitefoot.ConcurrencyProof.HostTermination
-import Whitefoot.ConcurrencyProof.MemberHandles
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
-import Whitefoot.ConcurrencyProof.MemberLineage.Locality
-import Whitefoot.ConcurrencyProof.MemberLineage.Lifecycle
-import Whitefoot.ConcurrencyProof.MemberLineage.Origins
-import Whitefoot.ConcurrencyProof.MemberLineage.Lookup
-import Whitefoot.ConcurrencyProof.MemberLineage.Launch
-import Whitefoot.ConcurrencyProof.MemberLineage.Access
-import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
-import Whitefoot.ConcurrencyProof.MemberLineage.Advance
-import Whitefoot.ConcurrencyProof.MemberLineage.Ordinary
-import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
-import Whitefoot.ConcurrencyProof.MemberLineage.Rows
-import Whitefoot.ConcurrencyProof.MemberLineage.Frames
-import Whitefoot.ConcurrencyProof.MemberLineage.Allocation
-import Whitefoot.ConcurrencyProof.MemberLineage.Context
-import Whitefoot.ConcurrencyProof.MemberLineage.InOrder
-import Whitefoot.ConcurrencyProof.MemberLineage.Taken
-import Whitefoot.ConcurrencyProof.MemberLineage.Controls
-import Whitefoot.ConcurrencyProof.MemberLineage.Paths
-import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
-import Whitefoot.ConcurrencyProof.MemberLineage.History
-import Whitefoot.ConcurrencyProof.MemberLineage
-import Whitefoot.ConcurrencyProof.MembersNeverWait
-import Whitefoot.ConcurrencyProof.MemberScopes
-import Whitefoot.ConcurrencyProof.MemberGuards
-import Whitefoot.ConcurrencyProof.MemberSpares
-import Whitefoot.ConcurrencyProof.MemberPlaceSources
-import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
-import Whitefoot.ConcurrencyProof.MemberOrdinaryData
-import Whitefoot.ConcurrencyProof.MemberOrdinaryPath
-import Whitefoot.ConcurrencyProof.MemberOrdinaryStep
-import Whitefoot.ConcurrencyProof.MemberOrdinaryModes
-import Whitefoot.ConcurrencyProof.MemberOrdinaryLaunch
-import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
-import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
-import Whitefoot.ConcurrencyProof.MemberObjectPlaces
-import Whitefoot.ConcurrencyProof.MemberPlaces
-import Whitefoot.ConcurrencyProof.MemberTakes
-import Whitefoot.ConcurrencyProof.MemberRows
-import Whitefoot.ConcurrencyProof.MemberPending
-import Whitefoot.ConcurrencyProof.MemberTransfer
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.ConcurrencyProof.JoinLaunch
-import Whitefoot.ConcurrencyProof.JoinWrites
-import Whitefoot.ConcurrencyProof.Redirects
-import Whitefoot.PhysicalReading
-import Whitefoot.ConcurrencyProof.JoinAvailable
-import Whitefoot.ConcurrencyProof.StepEvents
-import Whitefoot.ConcurrencyProof.LaunchAccesses
-import Whitefoot.ConcurrencyProof.JoinReduce
-import Whitefoot.ConcurrencyProof.ReplaySides
-import Whitefoot.ConcurrencyProof.ReplayEntry
-import Whitefoot.ConcurrencyProof.ReplayAccess
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.ConcurrencyProof.ReplayEffects
-import Whitefoot.ConcurrencyProof.ReplayControl
-import Whitefoot.ConcurrencyProof.ReplayPlaces
-import Whitefoot.ConcurrencyProof.ReplayRows
-import Whitefoot.ConcurrencyProof.ReplayKeep
-import Whitefoot.ConcurrencyProof.ReplayTurn
-import Whitefoot.ConcurrencyProof.ReplayMatch
-import Whitefoot.ConcurrencyProof.ReplayEdits
-import Whitefoot.ConcurrencyProof.MemberEdits
-import Whitefoot.ConcurrencyProof.MemberParents
-import Whitefoot.ConcurrencyProof.MemberRowRun
-import Whitefoot.ConcurrencyProof.MemberRowControl
-import Whitefoot.ConcurrencyProof.ReplayOwed
-import Whitefoot.ConcurrencyProof.ObjectBirths
-import Whitefoot.ConcurrencyProof.ReplayAdvance
-import Whitefoot.ConcurrencyProof.SoloHeld
-import Whitefoot.ConcurrencyProof.ReplayCleanup
-import Whitefoot.ConcurrencyProof.ReplayRelease
-import Whitefoot.ConcurrencyProof.ReplayChildWrites
-import Whitefoot.ConcurrencyProof.ReplayStorage
-import Whitefoot.ConcurrencyProof.JoinReplay
-import Whitefoot.ConcurrencyProof.JoinStart
-import Whitefoot.ConcurrencyProof.JoinPaths
-import Whitefoot.ConcurrencyProof.JoinChildWalk
-import Whitefoot.ConcurrencyProof.JoinChildSources
-import Whitefoot.ConcurrencyProof.JoinChildLocal
-import Whitefoot.ConcurrencyProof.JoinLaunchInputs
-import Whitefoot.ConcurrencyProof.JoinSiblingsApart
-import Whitefoot.ConcurrencyProof.SoloAccessesApart
-import Whitefoot.ConcurrencyProof.JoinInputs
-import Whitefoot.ConcurrencyProof.JoinObjects
-import Whitefoot.ConcurrencyProof.ObjectRoots
-import Whitefoot.ConcurrencyProof.ObjectEvents
-import Whitefoot.ConcurrencyProof.ChildEventsFine
-import Whitefoot.ConcurrencyProof.ChildEventsControl
-import Whitefoot.ConcurrencyProof.ChildQueue
-import Whitefoot.ConcurrencyProof.ChildObjectEvents
-import Whitefoot.ConcurrencyProof.ReleasePrefix
-import Whitefoot.ConcurrencyProof.SilentFork
-import Whitefoot.ConcurrencyProof.SilentPaths
-import Whitefoot.ConcurrencyProof.SilentReplay
-import Whitefoot.ConcurrencyProof.JoinObjectInputs
-import Whitefoot.ConcurrencyProof.JoinFrozen
-import Whitefoot.ConcurrencyProof.JoinWords
-import Whitefoot.ConcurrencyProof.JoinSegments
-import Whitefoot.ConcurrencyProof.JoinStorage
-import Whitefoot.ConcurrencyProof.JoinCopies
-import Whitefoot.ConcurrencyProof.CopyEntries
-import Whitefoot.ConcurrencyProof.OneCell
-import Whitefoot.ConcurrencyProof.ElementJoin
-import Whitefoot.ConcurrencyProof.JoinOrder
-import Whitefoot.ConcurrencyProof.MemberJoin
-import Whitefoot.ConcurrencyProof.StepWalk
-import Whitefoot.ConcurrencyProof.OrderedMembers
-import Whitefoot.ConcurrencyProof.ShiftWalk
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ConcurrencyProof.MemberBirths
-import Whitefoot.ConcurrencyProof.FrameStep
-import Whitefoot.ConcurrencyProof.OwnStep
-import Whitefoot.ConcurrencyProof.AlikeProof
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.StrandOrigins
-import Whitefoot.ConcurrencyProof.RunningFrames
-import Whitefoot.ConcurrencyProof.StepReasons
-import Whitefoot.ConcurrencyProof.FirstFrames
-import Whitefoot.ConcurrencyProof.SourceStops
-import Whitefoot.ConcurrencyProof.PlainPoints
-import Whitefoot.ConcurrencyProof.TraceKinds
-import Whitefoot.ConcurrencyProof.ReferencesOpen
-import Whitefoot.ConcurrencyProof.CopiesUnnamed
-import Whitefoot.SourceCopies
-import Whitefoot.ConcurrencyProof.DeterminismSteps
-import Whitefoot.ConcurrencyProof.StepActs
-import Whitefoot.ConcurrencyProof.StepCounts
-import Whitefoot.ConcurrencyProof.StrandSteps
-import Whitefoot.ConcurrencyProof.StepOrders
-import Whitefoot.ConcurrencyProof.StepKeeps
-import Whitefoot.ConcurrencyProof.StepSquare
-import Whitefoot.ConcurrencyProof.WordAccess
-import Whitefoot.ConcurrencyProof.StepUses
-import Whitefoot.ConcurrencyProof.StepHistory
-import Whitefoot.ConcurrencyProof.HandlePlaces
-import Whitefoot.ConcurrencyProof.HandleOrder
-import Whitefoot.ConcurrencyProof.HandleStores
-import Whitefoot.ConcurrencyProof.HandleHolders
-import Whitefoot.ConcurrencyProof.HandleTurns
-import Whitefoot.ConcurrencyProof.EndingSteps
-import Whitefoot.ConcurrencyProof.HandleMoves
-import Whitefoot.ConcurrencyProof.HolderJoins
-import Whitefoot.ConcurrencyProof.HolderOrder
-import Whitefoot.ConcurrencyProof.HolderSources
-import Whitefoot.ConcurrencyProof.HolderSteps
-import Whitefoot.ConcurrencyProof.IndependentReads
-import Whitefoot.ConcurrencyProof.FrameSample
-import Whitefoot.ReadyArrivalsProof
-import Whitefoot.FactsStep
-import Whitefoot.FactsClosure
-import Whitefoot.FirstCaseSchedules
-import Whitefoot.FirstCaseProgress
-import Whitefoot.FirstCaseProof.WalkTest
-import Whitefoot.FirstCaseProof.WalkPart0
-import Whitefoot.FirstCaseProof.WalkPart1
-import Whitefoot.FirstCaseProof.WalkPart2
-import Whitefoot.FirstCaseProof.WalkPart3
-import Whitefoot.FirstCaseWalk
-import Whitefoot.FirstCaseRealizes
-import Whitefoot.FirstCaseSafety
-import Whitefoot.WaitRestoration
-import Whitefoot.WaitingChild
-import Whitefoot.WaitingChildKept
-import Whitefoot.RelayCase
-import Whitefoot.RelayLevels
-import Whitefoot.FirstCaseDivision
-import Whitefoot.FirstCaseDivisionStuck
-import Whitefoot.ReferentOperand
-import Whitefoot.SyntaxProof.ReferentOperand
-import Whitefoot.FirstCaseProof.DivisorRead
-import Whitefoot.FirstCaseDivisionWalk
-import Whitefoot.FirstCasePredicted
-import Whitefoot.FirstCaseDivisionFacts
-import Whitefoot.FirstCaseFacts
-import Whitefoot.FirstCaseProof.FactsParts
-import Whitefoot.FirstCaseProof.FactsPart0
-import Whitefoot.FirstCaseProof.FactsPart1
-import Whitefoot.FirstCaseProof.FactsPart2
-import Whitefoot.FirstCaseProof.FactsPart3
-import Whitefoot.FirstCaseProof.FactsPart4
-import Whitefoot.FirstCaseProof.FactsPart5
-import Whitefoot.FirstCaseProof.FactsClosure
-import Whitefoot.FirstCaseProof.DivisionPart0
-import Whitefoot.FirstCaseProof.DivisionPart1
-import Whitefoot.FirstCaseProof.DivisionPart2
-import Whitefoot.FirstCaseProof.DivisionPart3
-import Whitefoot.FirstCaseProof.DivisionPart4
-import Whitefoot.FirstCaseProof.DivisionPart5
-import Whitefoot.FirstCaseProof.DivisionClosure
-import Whitefoot.FirstCaseWhole
-import Whitefoot.MemberRows
-import Whitefoot.MemberRowsProof
-import Whitefoot.RootNames
-import Whitefoot.RowsAlong
-import Whitefoot.MemberView
-import Whitefoot.MemberSteps
-import Whitefoot.MemberSelections
-import Whitefoot.OwnProofs.NamedSelections
-import Whitefoot.OwnProofs.NamedPrefixes
-import Whitefoot.OwnProofs.NamedBindings
-import Whitefoot.OwnProofs.NamedTypes
-import Whitefoot.OwnProofs.NamedLocations
-import Whitefoot.OwnProofs.NamedAccess
-import Whitefoot.OwnProofs.NamedAnswers
-import Whitefoot.OwnProofs.NamedGrounds
-import Whitefoot.OwnProofs.NamedRows
-import Whitefoot.OwnProofs.NamedFrame
-import Whitefoot.MemberReaders
-import Whitefoot.MergedStates
-import Whitefoot.SiteCells
-import Whitefoot.SiteJudges
-import Whitefoot.ReferenceFlow
-import Whitefoot.ReferenceLedger
-import Whitefoot.SiteReading
-import Whitefoot.OperandIntervals
-import Whitefoot.SiteStates
-import Whitefoot.SoloTable
-import Whitefoot.SiteProductProof
-import Whitefoot.QuotientProof
-import Whitefoot.QuotientPublication
-import Whitefoot.QuotientRows
-import Whitefoot.QuotientValues
-import Whitefoot.SiteTypes
-import Whitefoot.SiteTypesProof
-import Whitefoot.SiteHeld
-import Whitefoot.SiteHeldProof
-import Whitefoot.SiteJudgesProof
-import Whitefoot.LaunchSteps
-import Whitefoot.SoloOffsets
-import Whitefoot.SoloReadSources
-import Whitefoot.SoloHeader
-import Whitefoot.SoloAgreement
-import Whitefoot.SiteCallProof
-import Whitefoot.SiteWithdrawal
-import Whitefoot.SoloArgumentNames
-import Whitefoot.SoloStarts
-import Whitefoot.SourceSites
-import Whitefoot.OverlapCase
-import Whitefoot.OverlapCaseWalk
-import Whitefoot.OverlapCaseResults
-import Whitefoot.OverlapStall
-import Whitefoot.OverlapCaseProof.Judged
-import Whitefoot.OverlapCaseProof.Parses
-import Whitefoot.SourceSitesProof
-import Whitefoot.SourceRowsProof
-import Whitefoot.SourceCallRows
-import Whitefoot.SourceRowsRealize
-import Whitefoot.SourceArguments
-import Whitefoot.OverlapCaseProof.Choice
-import Whitefoot.PremiseForms
-import Whitefoot.PremiseFormsProof
-import Whitefoot.PremiseWalk
-import Whitefoot.OverlapCaseProof.PremisesTest
-import Whitefoot.OverlapCaseProof.PremisesPart0
-import Whitefoot.OverlapCaseProof.PremisesPart1
-import Whitefoot.OverlapCasePremisesWalk
-import Whitefoot.OverlapCasePremises
-import Whitefoot.OverlapCaseTrees
-import Whitefoot.ConcurrencyProof.MemberOtherSteps
-import Whitefoot.ConcurrencyProof.MemberPrefixes
-import Whitefoot.ConcurrencyProof.MemberPrefixInduction
-import Whitefoot.ConcurrencyProof.MemberDefined
-import Whitefoot.ConcurrencyProof.AdjacentRace
-import Whitefoot.ConcurrencyProof.TakenTurns
-import Whitefoot.ConcurrencyProof.ForeignNames
-import Whitefoot.ConcurrencyProof.GuardPoints
-import Whitefoot.ConcurrencyProof.StepAfter
-import Whitefoot.ConcurrencyProof.UseSources
-import Whitefoot.ConcurrencyProof.StepsPass
-import Whitefoot.ConcurrencyProof.RowSplits
-import Whitefoot.ConcurrencyProof.CommutingSteps
-import Whitefoot.ConcurrencyProof.KeptEnds
-import Whitefoot.ConcurrencyProof.Theorems
-import Whitefoot.ConcurrencyProof.HandleLeaves
-import Whitefoot.ConcurrencyProof.HandleSources
-import Whitefoot.ConcurrencyProof.RootChanges
-import Whitefoot.ConcurrencyProof.CleanupOwned
-import Whitefoot.ConcurrencyProof.StepHandles
-import Whitefoot.ConcurrencyProof.BesideObjects
-import Whitefoot.ConcurrencyProof.OutsideHandles
-import Whitefoot.ConcurrencyProof.HandlesFaithful
-import Whitefoot.ConcurrencyProof.HandleBridges
-import Whitefoot.ConcurrencyProof.HandleRows
-import Whitefoot.ConcurrencyProof.HandleDelivery
-import Whitefoot.ConcurrencyProof.StarterPlaces
-import Whitefoot.ConcurrencyProof.SourceMembers
-import Whitefoot.ConcurrencyProof.VariedStore
-import Whitefoot.ConcurrencyProof.VariedParts
-import Whitefoot.ConcurrencyProof.OperandRows
-import Whitefoot.ConcurrencyProof.AccumulatingRow
-import Whitefoot.ConcurrencyProof.CellRows
-import Whitefoot.ConcurrencyProof.VariedStep
-import Whitefoot.ConcurrencyProof.CellSteps
-import Whitefoot.ConcurrencyProof.CellRuns
-import Whitefoot.ConcurrencyProof.PartRuns
-import Whitefoot.ConcurrencyProof.PartRows
-import Whitefoot.ConcurrencyProof.PartComparison
-import Whitefoot.ConcurrencyProof.PartSteps
-import Whitefoot.ConcurrencyProof.PartActions
-import Whitefoot.ConcurrencyProof.HeldValues
-import Whitefoot.ConcurrencyProof.HeldRuns
-import Whitefoot.ConcurrencyProof.HeldRows
-import Whitefoot.ConcurrencyProof.SettledRows
-import Whitefoot.ConcurrencyProof.HeldEnds
-import Whitefoot.ConcurrencyProof.HeldSteps
-import Whitefoot.ConcurrencyProof.CalleeAccumulates
-import Whitefoot.ConcurrencyProof.CellLaws
-import Whitefoot.ConcurrencyProof.MemberAccumulates
-import Whitefoot.ConcurrencyProof.MemberKeeps
-import Whitefoot.Types
-import Whitefoot.TypeArguments
-import Whitefoot.ArgumentTable
-import Whitefoot.PropertyTable
-import Whitefoot.Summaries
-import Whitefoot.Layout
-import Whitefoot.Equality
-import Whitefoot.Constants
-import Whitefoot.Judgments
-import Whitefoot.StatementsL3
-import Whitefoot.TypeCells
-import Whitefoot.Places
-import Whitefoot.Ownership
-import Whitefoot.OwnLiterals
-import Whitefoot.References
-import Whitefoot.Release
-import Whitefoot.Realizes
-import Whitefoot.WalkRealizes
-import Whitefoot.WaitingForm
-import Whitefoot.FirstCaseBodies
-import Whitefoot.Interface.Deref
-import Whitefoot.Interface.Relations
-import Whitefoot.Interface.Constructs
-import Whitefoot.OwnStatements
-import Whitefoot.StatementHeaders
-import Whitefoot.HandlePremises
-import Whitefoot.HandlePremiseForms
-import Whitefoot.SourceHandles
-import Whitefoot.OwnProofs.Store
-import Whitefoot.OwnProofs.Runs
-import Whitefoot.OwnProofs.Common
-import Whitefoot.OwnProofs.Strands
-import Whitefoot.OwnProofs.ConstantsKept
-import Whitefoot.OwnProofs.NodeAcceptance
-import Whitefoot.OwnProofs.Interface
-import Whitefoot.OwnProofs.RowEdit
-import Whitefoot.OwnProofs.RowEditAccess
-import Whitefoot.OwnProofs.RowEditFacts
-import Whitefoot.OwnProofs.RowEditClass
-import Whitefoot.OwnProofs.RowEditEvents
-import Whitefoot.OwnProofs.RowEditShares
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.OwnProofs.SuffixOverlap
-import Whitefoot.OwnProofs.Static
-import Whitefoot.OwnProofs.RowInput
-import Whitefoot.OwnProofs.RowSteps
-import Whitefoot.OwnProofs.RowPrefixPositions
-import Whitefoot.OwnProofs.RowPrefixBindings
-import Whitefoot.OwnProofs.RowPrefixReferences
-import Whitefoot.OwnProofs.StatesApart
-import Whitefoot.OwnProofs.RowBinding
-import Whitefoot.OwnProofs.RowPrefixWindows
-import Whitefoot.OwnProofs.RowPrefixes
-import Whitefoot.OwnProofs.RowEstablished
-import Whitefoot.OwnProofs.RowEntryHolder
-import Whitefoot.OwnProofs.RowNext
-import Whitefoot.OwnProofs.RowCreate
-import Whitefoot.OwnProofs.RowKept
-import Whitefoot.OwnProofs.WordPlaces
-import Whitefoot.OwnProofs.ArgumentWords
-import Whitefoot.OwnProofs.Joins
-import Whitefoot.OwnProofs.TargetIdentities
-import Whitefoot.OwnProofs.SelectorIdentities
-import Whitefoot.OwnProofs.KeySetCalls
-import Whitefoot.OwnProofs.KeySetEdges
-import Whitefoot.OwnProofs.KeySetEdits
-import Whitefoot.OwnProofs.KeySetHeads
-import Whitefoot.OwnProofs.RowKeyEdits
-import Whitefoot.OwnProofs.RowKeySets
-import Whitefoot.OwnProofs.RowComparison
-import Whitefoot.OwnProofs.RowCuts
-import Whitefoot.OwnProofs.RowPopComparison
-import Whitefoot.OwnProofs.RowPop
-import Whitefoot.OwnProofs.RowLastBinding
-import Whitefoot.OwnProofs.TypedHandles
-import Whitefoot.OwnProofs.CreationTrail
-import Whitefoot.OwnProofs.TypedRoots
-import Whitefoot.OwnProofs.RowFound
-import Whitefoot.OwnProofs.EventHandles
-import Whitefoot.OwnProofs.RowTyped
-import Whitefoot.OwnProofs.ExitFacts
-import Whitefoot.OwnProofs.ExitStacks
-import Whitefoot.OwnProofs.ExitExclusive
-import Whitefoot.OwnProofs.ExitLabels
-import Whitefoot.OwnProofs.ExitControls
-import Whitefoot.OwnProofs.ExitWholeNames
-import Whitefoot.OwnProofs.ExitRootKept
-import Whitefoot.OwnProofs.ExitRowKept
-import Whitefoot.OwnProofs.ExitGuards
-import Whitefoot.OwnProofs.ExitBinderSet
-import Whitefoot.OwnProofs.WordsKept
-import Whitefoot.OwnProofs.ExitStoreSame
-import Whitefoot.OwnProofs.ExitControlSame
-import Whitefoot.OwnProofs.ExitScopeOwn
-import Whitefoot.OwnProofs.ExitRowAcc
-import Whitefoot.OwnProofs.ExitPr
-import Whitefoot.OwnProofs.ExitDests
-import Whitefoot.OwnProofs.ExitHoldBase
-import Whitefoot.OwnProofs.ExitHoldPend
-import Whitefoot.OwnProofs.ExitHoldWait
-import Whitefoot.OwnProofs.ExitHoldHead
-import Whitefoot.OwnProofs.ExitHoldRow
-import Whitefoot.OwnProofs.ExitHoldEnd
-import Whitefoot.OwnProofs.ExitHoldCall
-import Whitefoot.OwnProofs.ExitHolding
-import Whitefoot.OwnProofs.ExitActs
-import Whitefoot.OwnProofs.HoldingChanges
-import Whitefoot.OwnProofs.ExitRoots
-import Whitefoot.OwnProofs.ExitQueue
-import Whitefoot.OwnProofs.ExitPending
-import Whitefoot.OwnProofs.ExitTrace
-import Whitefoot.OwnProofs.ExitLanding
-import Whitefoot.OwnProofs.FrameKept
-import Whitefoot.OwnProofs.FrameSteps
-import Whitefoot.OwnProofs.ExitFrames
-import Whitefoot.OwnProofs.ExitHistory
-import Whitefoot.OwnProofs.StrandLocal
-import Whitefoot.OwnProofs.StackLocal
-import Whitefoot.OwnProofs.ExitSeparate
-import Whitefoot.OwnProofs.ExitOthers
-import Whitefoot.OwnProofs.LiveTargets
-import Whitefoot.OwnProofs.LiveSelectors
-import Whitefoot.OwnProofs.ValidRootsLive
-import Whitefoot.OwnProofs.ReleaseWork
-import Whitefoot.OwnProofs.RowOwners
-import Whitefoot.OwnProofs.StackNext
-import Whitefoot.OwnProofs.Exits
-import Whitefoot.OwnProofs.Owed
-import Whitefoot.OwnProofs.PendingObjectsEnded
-import Whitefoot.OwnProofs.ConsumeKeeps
-import Whitefoot.OwnProofs.OwedBinding
-import Whitefoot.OwnProofs.OwedNoStore
-import Whitefoot.OwnProofs.OwedRelease
-import Whitefoot.OwnProofs.OwedObject
-import Whitefoot.OwnProofs.OwedRetire
-import Whitefoot.OwnProofs.StaticAccesses
-import Whitefoot.OwnProofs.Cover
-import Whitefoot.OwnProofs.CallAccess
-import Whitefoot.OwnProofs.CallFill
-import Whitefoot.OwnProofs.CallPosition
-import Whitefoot.OwnProofs.CallProjection
-import Whitefoot.OwnProofs.CallReplay
-import Whitefoot.OwnProofs.CallEntry
-import Whitefoot.OwnProofs.StackCalls
-import Whitefoot.OwnProofs.CallHistory
-import Whitefoot.OwnProofs.CallWaits
-import Whitefoot.OwnProofs.CallReturn
-import Whitefoot.OwnProofs.CallSteps
-import Whitefoot.OwnProofs.StackOrder
-import Whitefoot.OwnProofs.UnmadeObjects
-import Whitefoot.OwnProofs.UnmadeBindings
-import Whitefoot.OwnProofs.StackWrites
-import Whitefoot.OwnProofs.RowEntries
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.OwnProofs.RowEntriesApart
-import Whitefoot.OwnProofs.RowEntriesTyped
-import Whitefoot.OwnProofs.SlotFilled
-import Whitefoot.OwnProofs.RowOccupied
-import Whitefoot.OwnProofs.FormedFit
-import Whitefoot.OwnProofs.RowWrites
-import Whitefoot.OwnProofs.RowFormed
-import Whitefoot.OwnProofs.SlotOfFit
-import Whitefoot.OwnProofs.WriteSource
-import Whitefoot.OwnProofs.WrittenFits
-import Whitefoot.OwnProofs.WrittenRoots
-import Whitefoot.OwnProofs.EntryOccupancy
-import Whitefoot.OwnProofs.StoreEdits
-import Whitefoot.OwnProofs.RowEdits
-import Whitefoot.OwnProofs.RowOuterEntry
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.RowInvalidation
-import Whitefoot.OwnProofs.CopiedTarget
-import Whitefoot.OwnProofs.RowHeldFit
-import Whitefoot.PreludeFit
-import Whitefoot.OwnProofs.RowFits
-import Whitefoot.OwnProofs.RowDests
-import Whitefoot.OwnProofs.StatementBindingsTyped
-import Whitefoot.OwnProofs.OpenStateRootTyped
-import Whitefoot.OwnProofs.RowFormedStep
-import Whitefoot.OwnProofs.CallCover
-import Whitefoot.OwnProofs.StructuralRow
-import Whitefoot.OwnProofs.Narrowing
-import Whitefoot.OwnProofs.FitEdit
-import Whitefoot.OwnProofs.SourceHandles
-import Whitefoot.OwnProofs.RowReads
-import Whitefoot.OwnProofs.RowKeeps
-import Whitefoot.OwnProofs.RowShape
-import Whitefoot.OwnProofs.RowSelection
-import Whitefoot.OwnProofs.RowBoundary
-import Whitefoot.OwnProofs.RowBegins
-import Whitefoot.OwnProofs.Waiting
-import Whitefoot.OwnProofs.WaitingCreate
-import Whitefoot.OwnProofs.Aliasing
-import Whitefoot.OwnProofs.Consequences
-import Whitefoot.OwnProofs.Resolution
-import Whitefoot.OwnProofs.OccupiedSlots
-import Whitefoot.OwnProofs.RangeLength
-import Whitefoot.OwnProofs.DistinctReleases
-import Whitefoot.OwnProofs.OccupiedReleases
-import Whitefoot.OwnProofs.WalkOrder
-import Whitefoot.OwnProofs.Handles
-import Whitefoot.OwnProofs.ReleaseOwners
-import Whitefoot.OwnProofs.ReleaseWalks
-import Whitefoot.OwnProofs.HandleCount
-import Whitefoot.OwnProofs.StrandJoins
-import Whitefoot.OwnProofs.CallerShaped
-import Whitefoot.OwnProofs.ReturnPlaces
-import Whitefoot.OwnProofs.HandleMoves
-import Whitefoot.OwnProofs.StrandCount
-import Whitefoot.OwnProofs.CountRows
-import Whitefoot.OwnProofs.CountControls
-import Whitefoot.OwnProofs.CountReturns
-import Whitefoot.OwnProofs.CountSteps
-import Whitefoot.Reachability
-import Whitefoot.OwnProofs.TerminalHandles
-import Whitefoot.OwnProofs.HandlesAtEnd
-import Whitefoot.OwnProofs.StateOrigins
-import Whitefoot.OwnProofs.StateLanding
-import Whitefoot.OwnProofs.StateRuns
-import Whitefoot.OwnProofs.StateHeld
-import Whitefoot.OwnProofs.BegunFrames
-import Whitefoot.OwnProofs.ReferenceNames
-import Whitefoot.OwnProofs.OpenBelow
-import Whitefoot.OwnProofs.WaitingAbove
-import Whitefoot.OwnProofs.WritableStates
-import Whitefoot.OwnProofs.WaitingWrites
-import Whitefoot.OwnProofs.WaitingKept
-import Whitefoot.OwnProofs.SuppliedWaiting
-import Whitefoot.OwnProofs.SuppliedResults
-import Whitefoot.OwnProofs.SuppliedCreation
-import Whitefoot.OwnProofs.Suspended
-import Whitefoot.OwnProofs.RowControl
-import Whitefoot.OwnProofs.RowStatements
-import Whitefoot.OwnProofs.StartStep
-import Whitefoot.OwnProofs.ShareStep
-import Whitefoot.OwnProofs.OtherStrands
-import Whitefoot.OwnProofs.RowStepsAgree
-import Whitefoot.OwnProofs.UpdateTarget
-import Whitefoot.OwnProofs.UpdateReturn
-import Whitefoot.OwnProofs.AtomicEnds
-import Whitefoot.OwnProofs.AtomicBegins
-import Whitefoot.OwnProofs.HoldingEnds
-import Whitefoot.OwnProofs.HostCalls
-import Whitefoot.OwnProofs.HostPlaces
-import Whitefoot.OwnProofs.HostWrites
-import Whitefoot.OwnProofs.OpenStateShaped
-import Whitefoot.OwnProofs.OpenStateRow
-import Whitefoot.OwnProofs.SharesKept
-import Whitefoot.OwnProofs.WaitingValid
-import Whitefoot.OwnProofs.HostSites
-import Whitefoot.OwnProofs.HostNow
-import Whitefoot.OwnProofs.HostWaits
-import Whitefoot.OwnProofs.HostSteps
-import Whitefoot.OwnProofs.HostLeft
-import Whitefoot.OwnProofs.OtherRoots
-import Whitefoot.OwnProofs.UnheldStates
-import Whitefoot.OwnProofs.CountHost
-import Whitefoot.OwnProofs.OtherSteps
-import Whitefoot.OwnProofs.SharesBound
-import Whitefoot.OwnProofs.SharesReached
-import Whitefoot.OwnProofs.ShiftsKeep
-import Whitefoot.OwnProofs.WordsThere
-import Whitefoot.OwnProofs.StartAgrees
-import Whitefoot.OwnProofs.StartStore
-import Whitefoot.OwnProofs.Arrivals
-import Whitefoot.OwnProofs.CountedRuns
-import Whitefoot.OwnProofs.StepShares
-import Whitefoot.OwnProofs.StepSharesBinds
-import Whitefoot.OwnProofs.StepSharesCalls
-import Whitefoot.OwnProofs.TailArguments
-import Whitefoot.OwnProofs.TailPassed
-import Whitefoot.OwnProofs.TailSteps
-import Whitefoot.OwnProofs.StepSharesOwed
-import Whitefoot.OwnProofs.SavedKeys
-import Whitefoot.OwnProofs.CallSpares
-import Whitefoot.OwnProofs.StepSharesReturns
-import Whitefoot.OwnProofs.StepSharesWaits
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.ReturnWrites
-import Whitefoot.OwnProofs.WritesUnder
-import Whitefoot.OwnProofs.CallWrites
-import Whitefoot.OwnProofs.CallMoves
-import Whitefoot.OwnProofs.CallKeeps
-import Whitefoot.OwnProofs.CallBegins
-import Whitefoot.OwnProofs.PassedValid
-import Whitefoot.OwnProofs.PassedApart
-import Whitefoot.OwnProofs.OwnedMoves
-import Whitefoot.OwnProofs.PassedFits
-import Whitefoot.OwnProofs.StartBegun
-import Whitefoot.OwnProofs.EntryKeySets
-import Whitefoot.OwnProofs.RowAgrees
-import Whitefoot.Numeric
-import Whitefoot.Float
-import Whitefoot.Ops
-import Whitefoot.OpLayout
-import Whitefoot.OpFacts
-import Whitefoot.OpRows
-import Whitefoot.OpRowsFloat
-import Whitefoot.OpWindows
-import Whitefoot.OpTable
-import Whitefoot.OpMeaning
-import Whitefoot.OpJudgments
-import Whitefoot.ExchangeOf
-import Whitefoot.OpStatements
-import Whitefoot.OpProof.Common
-import Whitefoot.OpProof.DomainFailure
-import Whitefoot.OpProof.Groups
-import Whitefoot.OpProof.Hull
-import Whitefoot.OpProof.FactsExact
-import Whitefoot.OpProof.FactsOther
-import Whitefoot.OpProof.Values
-import Whitefoot.OpProof.Rounding
-import Whitefoot.OpProof.Accumulate
-import Whitefoot.OpProof.AccumulateOperands
-import Whitefoot.OpProof.WindowFacts
-import Whitefoot.PartUpdates
-import Whitefoot.OpProof.Windows
-import Whitefoot.OpProof.Singles
-import Whitefoot.OpProof.Compose
-import Whitefoot.OpProof.JudgedDomain
-import Whitefoot.OperandViews
-import Whitefoot.StateProof.OperandViews
-import Whitefoot.StateProof.DomainAtom
-import Whitefoot.Interfaces
-import Whitefoot.Boundary
-import Whitefoot.RelLink
-import Whitefoot.Graph
-import Whitefoot.Effects
-import Whitefoot.Calls
-import Whitefoot.Match
-import Whitefoot.Judge
-import Whitefoot.Host
-import Whitefoot.Realize
-import Whitefoot.ArgumentPaths
-import Whitefoot.RowCover
-import Whitefoot.CallRuns
-import Whitefoot.SiblingStatements
-import Whitefoot.ArgumentStatements
-import Whitefoot.Renaming
-import Whitefoot.CallStatements
-import Whitefoot.MatchProof
-import Whitefoot.CellTypes
-import Whitefoot.OpFit
-import Whitefoot.CallProof.Dedup
-import Whitefoot.CallProof.ExecutionEnd
-import Whitefoot.CallProof.HostHistory
-import Whitefoot.CallProof.HostWrites
-import Whitefoot.CallProof.MatchArms
-import Whitefoot.CallProof.Transfers
-import Whitefoot.CallProof.Graph
-import Whitefoot.CallProof.FrameMoves
-import Whitefoot.CallProof.Children
-import Whitefoot.CallProof.ActivationPoints
-import Whitefoot.CallProof.NodeEnds
-import Whitefoot.CallProof.Points
-import Whitefoot.CallProof.Reasons
-import Whitefoot.CallProof.Arms
-import Whitefoot.CallProof.ResultCounts
-import Whitefoot.CallProof.Progress
-import Whitefoot.CallProof.Forwarding
-import Whitefoot.CallProof.SavedFailure
-import Whitefoot.CallProof.SavedFailureSource
-import Whitefoot.CallProof.PropagationExecution
-import Whitefoot.CallProof.Walks
-import Whitefoot.CallProof.Removals
-import Whitefoot.CallProof.KeptPaths
-import Whitefoot.CallProof.CallWritten
-import Whitefoot.CallProof.OutsideKept
-import Whitefoot.CallProof.Standing
-import Whitefoot.CallProof.Answers
-import Whitefoot.CallProof.Widened
-import Whitefoot.CallProof.Covers
-import Whitefoot.CallProof.KeyAnswers
-import Whitefoot.CallProof.Beginnings
-import Whitefoot.CallProof.RowApart
-import Whitefoot.CallProof.Named
-import Whitefoot.CallProof.Climb
-import Whitefoot.CallProof.Touches
-import Whitefoot.CallProof.Launches
-import Whitefoot.CallProof.Members
-import Whitefoot.CallProof.ClosedStates
-import Whitefoot.CallProof.RowWalks
-import Whitefoot.CallProof.AccessCauses
-import Whitefoot.CallProof.StrandTurns
-import Whitefoot.CallProof.RowPlaces
-import Whitefoot.CallProof.RowHits
-import Whitefoot.CallProof.RowPaths
-import Whitefoot.CallProof.RowSources
-import Whitefoot.CallProof.RowClimb
-import Whitefoot.CallProof.RowCovered
-import Whitefoot.CallProof.MemberTrace
-import Whitefoot.CallProof.AccessBlocks
-import Whitefoot.CallProof.AccessTurns
-import Whitefoot.CallProof.MemberPairs
-import Whitefoot.CallProof.PhysicalLaunch
-import Whitefoot.CallProof.MemberRedirect
-import Whitefoot.CallProof.MemberCells
-import Whitefoot.CallProof.MemberHistory
-import Whitefoot.CallProof.MemberWalk
-import Whitefoot.CallProof.MemberStart
-import Whitefoot.CallProof.MemberTouches
-import Whitefoot.CallProof.MemberLengths
-import Whitefoot.CallProof.MemberReleases
-import Whitefoot.CallProof.MemberOrigins
-import Whitefoot.CallProof.MemberLive
-import Whitefoot.CallProof.MemberResults
-import Whitefoot.CallProof.MemberSupplied
-import Whitefoot.CallProof.MemberClimb
-import Whitefoot.CallProof.MemberInitial
-import Whitefoot.CallProof.MemberExternal
-import Whitefoot.CallProof.MemberHit
-import Whitefoot.CallProof.MemberListed
-import Whitefoot.CallProof.MemberCuts
-import Whitefoot.CallProof.MemberCompanion
-import Whitefoot.CallProof.MemberWindow
-import Whitefoot.CallProof.MemberContributions
-import Whitefoot.CallProof.MemberFull
-import Whitefoot.CallProof.MemberWrites
-import Whitefoot.CallProof.MemberChildren
-import Whitefoot.CallProof.MemberOperands
-import Whitefoot.CallProof.MemberRoots
-import Whitefoot.CallProof.CopyOrigins
-import Whitefoot.CallProof.MemberInherited
-import Whitefoot.CallProof.MemberLayer
-import Whitefoot.ConcurrencyProof.SourceStarts
-import Whitefoot.ConcurrencyProof.SourceTargets
-import Whitefoot.ConcurrencyProof.SourceDomains
-import Whitefoot.ConcurrencyProof.SourceCopyWrites
-import Whitefoot.CallProof.MemberHandleReads
-import Whitefoot.CallProof.MemberHandleMoves
-import Whitefoot.CallProof.MemberHandleSources
-import Whitefoot.CallProof.MemberHandleJoins
-import Whitefoot.CallProof.MemberBesideCall
-import Whitefoot.CallProof.MemberHolderLayers
-import Whitefoot.CallProof.MemberHolderStates
-import Whitefoot.CallProof.MemberHolderAccess
-import Whitefoot.CallProof.MemberFrozen
-import Whitefoot.CallProof.MemberBases
-import Whitefoot.CallProof.OtherAccesses
-import Whitefoot.CallProof.RowOutside
-import Whitefoot.CallProof.Unopened
-import Whitefoot.CallProof.RowNodes
-import Whitefoot.CallProof.Kept
-import Whitefoot.CallProof.RangeVerdict
-import Whitefoot.CallProof.RangeElements
-import Whitefoot.CallProof.OwnEntries
-import Whitefoot.CallProof.Arguments
-import Whitefoot.CallProof.RowComposes
-import Whitefoot.Problem
-import Whitefoot.Theory
-import Whitefoot.Completion
-import Whitefoot.Naming
-import Whitefoot.Derivation
-import Whitefoot.DerivationStatements
-import Whitefoot.DerivationParts
-import Whitefoot.DerivationProof.Affine
-import Whitefoot.DerivationProof.Solve
-import Whitefoot.DerivationProof.FM
-import Whitefoot.DerivationProof.Theory
-import Whitefoot.DerivationProof.Elaborate
-import Whitefoot.DerivationProof.Names
-import Whitefoot.DerivationProof.Decide
-import Whitefoot.DerivationProof.Choice
-import Whitefoot.DerivationProof.Setwise
-import Whitefoot.DerivationProof.Compose
-import Whitefoot.DerivationProof.PartBounds
-import Whitefoot.DerivationProof.PartTheory
-import Whitefoot.DerivationProof.PartPairs
-import Whitefoot.DerivationProof.PartGains
-import Whitefoot.DerivationProof.PartTrials
-import Whitefoot.DerivationProof.PartSettle
-import Whitefoot.DerivationProof.Parts
-import Whitefoot.DerivationProof.Evaluate
-import Whitefoot.ObligationProblem.TheoryProof
-import Whitefoot.ObligationProblem.LeafProof
-import Whitefoot.ObligationProblem.TermProof
-import Whitefoot.ObligationProblem.RelProof
-import Whitefoot.ObligationProblem.MeasureProof
-import Whitefoot.ObligationProblem.Interp
-import Whitefoot.ObligationProblem.KeptProof
-import Whitefoot.ObligationProblem.HeaderProof
-import Whitefoot.ObligationProblem.ZoneProof
-import Whitefoot.ObligationProblem.WindowProof
-import Whitefoot.ObligationProblem.ModelProof
-import Whitefoot.ObligationProblem.SameProof
-import Whitefoot.ObligationProblem.FactProof
-import Whitefoot.ObligationProblem.LeftProof
-import Whitefoot.ObligationProblem.ClauseProof
-import Whitefoot.ObligationProblem.ValuesProof
-import Whitefoot.ObligationProblem.Derives
-import Whitefoot.ObligationProblem.HeldProof
-import Whitefoot.ObligationProblem.DerivesProof
-import Whitefoot.HeaderIdentities
-import Whitefoot.HeaderPaths
-import Whitefoot.StateProof.Header.Targets
-import Whitefoot.StateProof.Header.Indices
-import Whitefoot.StateProof.Header.Walk
-import Whitefoot.StateProof.Header.Slots
-import Whitefoot.StateProof.Header.Descriptor
-import Whitefoot.StateProof.Header.Physical
-import Whitefoot.StateProof.Header.Roots
-import Whitefoot.StateProof.Header.Correspondence
-import Whitefoot.StateProof.Identities
-import Whitefoot.StateProof.HeaderAnswers
-import Whitefoot.StateProof.Measures
-import Whitefoot.StateProof.PlainMeasures
-import Whitefoot.StateProof.MappedMeasures
-import Whitefoot.StateProof.HeaderMeasures
-import Whitefoot.StateProof.ActMeasures
-import Whitefoot.StateProof.AtomicMeasures
-import Whitefoot.StateProof.SourceMeasures
-import Whitefoot.DescribeProof.EdgeMeasures
-import Whitefoot.DescribeProof.TransferShapes
-import Whitefoot.DescribeProof.SourceEdgeShapes
-import Whitefoot.DescribeProof.MeasureCells
-import Whitefoot.StateProof.ReturnMeasures
-import Whitefoot.Modules.View
-import Whitefoot.Modules.Written
-import Whitefoot.Modules.Graph
-import Whitefoot.Modules.Selection
-import Whitefoot.Modules.Inventory
-import Whitefoot.Modules.Resolution
-import Whitefoot.Modules.Correspondence
-import Whitefoot.Modules.Composition
-import Whitefoot.Modules.Statements
-import Whitefoot.Modules.Acyclic
-import Whitefoot.Modules.ClosedWorld
-import Whitefoot.Modules.HeapComponents
-import Whitefoot.Modules.GraphFacts
-import Whitefoot.Modules.ScopedReads
-import Whitefoot.Modules.Locality
-import Whitefoot.Modules.ResolutionProof
-import Whitefoot.Modules.CompositionProof
-import Whitefoot.Names
-import Whitefoot.TypeShapes
-import Whitefoot.BindingKeys
-import Whitefoot.ArgumentReader
-import Whitefoot.Declarations
-import Whitefoot.Typing
-import Whitefoot.Generics
-import Whitefoot.WrittenArguments
-import Whitefoot.WrittenGraph
-import Whitefoot.TypeLayers
-import Whitefoot.LayoutSearch
-import Whitefoot.LayoutReports
-import Whitefoot.Chapter6
-import Whitefoot.ModuleInputs
-import Whitefoot.TypeProof.Domains
-import Whitefoot.TypeProof.SourceFormat
-import Whitefoot.TypeProof.Expansion
-import Whitefoot.TypeProof.ArgumentScopes
-import Whitefoot.TypeProof.NominalOrigins
-import Whitefoot.TypeProof.Dependencies
-import Whitefoot.TypeProof.ArgumentChecks
-import Whitefoot.TypeProof.ArgumentTable
-import Whitefoot.TypeProof.ArgumentExpansion
-import Whitefoot.TypeProof.ArgumentReplay
-import Whitefoot.TypeProof.ArgumentHeads
-import Whitefoot.TypeProof.ArgumentOccurrences
-import Whitefoot.TypeProof.ArgumentBindings
-import Whitefoot.TypeProof.ArgumentCallables
-import Whitefoot.TypeProof.ArgumentSlices
-import Whitefoot.TypeProof.ArgumentLists
-import Whitefoot.TypeProof.ArgumentInduction
-import Whitefoot.TypeProof.ArgumentTraces
-import Whitefoot.TypeProof.ArgumentStream
-import Whitefoot.TypeProof.ArgumentChildren
-import Whitefoot.TypeProof.ArgumentItems
-import Whitefoot.TypeProof.ArgumentConstForms
-import Whitefoot.TypeProof.ArgumentRawForms
-import Whitefoot.TypeProof.ArgumentSignatureForms
-import Whitefoot.TypeProof.ArgumentPositions
-import Whitefoot.TypeProof.ArgumentRoots
-import Whitefoot.TypeProof.ArgumentRows
-import Whitefoot.TypeProof.ArgumentReaders
-import Whitefoot.TypeProof.ArgumentReferents
-import Whitefoot.TypeProof.ArgumentParameters
-import Whitefoot.TypeProof.ArgumentWitnesses
-import Whitefoot.TypeProof.ApplicationReports
-import Whitefoot.TypeProof.ApplicationHeaders
-import Whitefoot.TypeProof.ApplicationDirect
-import Whitefoot.TypeProof.ApplicationConstructions
-import Whitefoot.TypeProof.ApplicationOrigins
-import Whitefoot.TypeProof.ApplicationPositions
-import Whitefoot.TypeProof.ApplicationTrace
-import Whitefoot.TypeProof.ApplicationChecks
-import Whitefoot.TypeProof.ArgumentKinds
-import Whitefoot.TypeProof.ArgumentHeaders
-import Whitefoot.TypeProof.ConstructionHeaders
-import Whitefoot.TypeProof.ArgumentParamScopes
-import Whitefoot.TypeProof.ArgumentFunctionKinds
-import Whitefoot.TypeProof.ArgumentTypes
-import Whitefoot.TypeProof.ArgumentComposition
-import Whitefoot.TypeProof.SelectedArguments
-import Whitefoot.TypeProof.SelectedItems
-import Whitefoot.TypeProof.SelectedNames
-import Whitefoot.TypeProof.Sources
-import Whitefoot.TypeProof.Execution
-import Whitefoot.TypeProof.Storage
-import Whitefoot.Chapter6Statements
-import Whitefoot.TypeProof.SelectedCalls
-import Whitefoot.TypeProof.ConstArgs
-import Whitefoot.TypeProof.ConstSources
-import Whitefoot.TypeProof.Interface
-import Whitefoot.TypeProof.FixedPoint
-import Whitefoot.TypeProof.Closure
-import Whitefoot.TypeProof.ClosureWalk
-import Whitefoot.TypeProof.InstanceChecks
-import Whitefoot.TypeProof.FullArguments
-import Whitefoot.TypeProof.BindingTable
-import Whitefoot.TypeProof.ApplicationItems
-import Whitefoot.TypeProof.BindingApplications
-import Whitefoot.TypeProof.ExpansionMemo
-import Whitefoot.TypeProof.ArgumentResolution
-import Whitefoot.TypeProof.ArgumentProjection
-import Whitefoot.TypeProof.EntryRows
-import Whitefoot.TypeProof.EntryVisits
-import Whitefoot.TypeProof.EntryReports
-import Whitefoot.TypeProof.ActualCells
-import Whitefoot.TypeProof.Composition
-import Whitefoot.TypeProof.CopiedValues
-import Whitefoot.TypeProof.ScopeCongruence
-import Whitefoot.TypeProof.RequestCoverage
-import Whitefoot.TypeProof.Subscripts
-import Whitefoot.TypeProof.Segments
-import Whitefoot.TypeProof.Typing
-import Whitefoot.TypeProof.Roots
-import Whitefoot.TypeProof.RootBoundary
-import Whitefoot.TypeProof.IntegerReceivers
-import Whitefoot.TypeProof.RootProjection
-import Whitefoot.TypeProof.RootRows
-import Whitefoot.TypeProof.ValueSources
-import Whitefoot.TypeProof.RootValues
-import Whitefoot.TypeProof.RootFields
-import Whitefoot.TypeProof.TypingState
-import Whitefoot.TypeProof.TypingPrefix
-import Whitefoot.TypeProof.ScopeTypes
-import Whitefoot.TypeProof.Constants
-import Whitefoot.TypeProof.ReadCongruence
-import Whitefoot.TypeProof.ViewHeaders
-import Whitefoot.TypeProof.ViewResolution
-import Whitefoot.TypeProof.ViewSlots
-import Whitefoot.TypeProof.ViewValues
-import Whitefoot.TypeProof.Views
-import Whitefoot.TypeProof.EntryCongruence
-import Whitefoot.TypeProof.EntryViews
-import Whitefoot.TypeProof.EntryChecks
-import Whitefoot.TypeProof.EntryRequests
-import Whitefoot.TypeProof.GraphPaths
-import Whitefoot.ExpansionLimit
-import Whitefoot.ExpansionLimitStatements
-import Whitefoot.TypeProof.ExpansionTable
-import Whitefoot.TypeProof.ExpansionLimit
-import Whitefoot.TypeProof.GraphSites
-import Whitefoot.TypeProof.GraphEdges
-import Whitefoot.TypeProof.ExpansionCover
-import Whitefoot.TypeProof.Graph
-import Whitefoot.TypeProof.EntryRequestTransport
-import Whitefoot.TypeProof.Cells
-import Whitefoot.TypeProof.Instances
-import Whitefoot.TypeProof.WrittenCycles
-import Whitefoot.TypeProof.BindingCycles
-import Whitefoot.TypeProof.WrittenUses
-import Whitefoot.TypeProof.Generated
-import Whitefoot.TypeProof.Calls
-import Whitefoot.TypeProof.Names
-import Whitefoot.TypeProof.ModuleVerdicts
-import Whitefoot.TypeProof.ReportModules
-import Whitefoot.TypeProof.ReportStages
-import Whitefoot.TypeProof.ModuleReports
-import Whitefoot.TypeProof.Interfaces
-import Whitefoot.TypeProof.ExpansionFuel
-import Whitefoot.TypeProof.ExpansionSteps
-import Whitefoot.TypeProof.ExpansionReads
-import Whitefoot.TypeProof.ExpansionRuns
-import Whitefoot.TypeProof.ModuleEnvironments
-import Whitefoot.TypeProof.InputInventory
-import Whitefoot.TypeProof.InputTables
-import Whitefoot.TypeProof.InputRecords
-import Whitefoot.TypeProof.InputTyping
-import Whitefoot.TypeProof.InputReads
-import Whitefoot.TypeProof.InputFound
-import Whitefoot.TypeProof.ElabProducts
-import Whitefoot.TypeProof.InputElab
-import Whitefoot.TypeProof.InputScopes
-import Whitefoot.TypeProof.InputParams
-import Whitefoot.TypeProof.InputNominals
-import Whitefoot.TypeProof.InputFields
-import Whitefoot.TypeProof.InputGroups
-import Whitefoot.TypeProof.InputExpand
-import Whitefoot.TypeProof.InputHeaders
-import Whitefoot.TypeProof.InputDecl
-import Whitefoot.TypeProof.InputCalls
-import Whitefoot.TypeProof.RecursionGraph
-import Whitefoot.TypeProof.RecursionReads
-import Whitefoot.TypeProof.RecursionSources
-import Whitefoot.TypeProof.ExpansionModules
-import Whitefoot.TypeProof.ExpansionPasses
-import Whitefoot.TypeProof.InputDeclState
-import Whitefoot.TypeProof.InputDeclReports
-import Whitefoot.TypeProof.InputArgumentReports
-import Whitefoot.TypeProof.InputArgumentBindings
-import Whitefoot.TypeProof.InputArgumentRoots
-import Whitefoot.TypeProof.InputArgumentApplications
-import Whitefoot.TypeProof.InputArgumentEntries
-import Whitefoot.TypeProof.InputArgumentTypes
-import Whitefoot.TypeProof.InputArgumentRefine
-import Whitefoot.TypeProof.InputArgumentCompose
-import Whitefoot.TypeProof.InputConstants
-import Whitefoot.TypeProof.InputConstSlots
-import Whitefoot.TypeProof.InputQuestionInventory
-import Whitefoot.TypeProof.InputQuestionReads
-import Whitefoot.TypeProof.InputQuestionScope
-import Whitefoot.TypeProof.InputPlacement
-import Whitefoot.TypeProof.InputDeclCompose
-import Whitefoot.TypeProof.ModuleInputCompose
-import Whitefoot.TypeProof.InitializerValues
-import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.ModuleInputView
-import Whitefoot.TypeProof.ModuleLookups
-import Whitefoot.TypeProof.ModuleOperations
-import Whitefoot.TypeProof.ModuleFields
-import Whitefoot.TypeProof.Finite
-import Whitefoot.TypeProof.Subst
-import Whitefoot.TypeProof.Rows
-import Whitefoot.TypeProof.ArgumentColumns
-import Whitefoot.TypeProof.ArgumentEncoding
-import Whitefoot.TypeProof.Arguments
-import Whitefoot.TypeProof.Placement
-import Whitefoot.TypeProof.Values
-import Whitefoot.TypeProof.FullTypes
-import Whitefoot.TypeProof.ReaderTransport
-import Whitefoot.TypeProof.ElaboratedShapes
-import Whitefoot.TypeProof.Shapes
-import Whitefoot.TypeProof.PartTypes
-import Whitefoot.TypeProof.Capabilities
-import Whitefoot.TypeProof.Layout
-import Whitefoot.TypeProof.Release
-import Whitefoot.TypeProof.InstanceFiniteness
-import Whitefoot.TypeProof.PartsWalk
-import Whitefoot.TypeProof.EntryConsts
-import Whitefoot.TypeProof.ConstApplications
-import Whitefoot.TypeProof.WrittenConsts
-import Whitefoot.TypeProof.RootArguments
-import Whitefoot.TypeProof.ConstsTraced
-import Whitefoot.TypeProof.ConstPaths
-import Whitefoot.TypeProof.ForwardedTokens
-import Whitefoot.TypeProof.ConstPositions
-import Whitefoot.TypeProof.ConstExpansions
-import Whitefoot.TypeProof.ConstReceivers
-import Whitefoot.TypeProof.FunctionChecks
-import Whitefoot.TypeProof.RootInstances
-import Whitefoot.TypeProof.RootCycles
-import Whitefoot.TypeProof.Cycles
-import Whitefoot.TypeProof.CycleReports
-import Whitefoot.TypeProof.ModuleTables
-import Whitefoot.TypeProof.InputOrder
-import Whitefoot.TypeProof.ModuleTableInputs
-import Whitefoot.TypeProof.CycleRoutes
-import Whitefoot.TypeProof.CycleFields
-import Whitefoot.TypeProof.CycleSearch
-import Whitefoot.TypeProof.BoundaryConsts
-import Whitefoot.TypeProof.BoundaryDecode
-import Whitefoot.TypeProof.BoundaryGroups
-import Whitefoot.TypeProof.BoundaryNames
-import Whitefoot.TypeProof.BoundaryRoots
-import Whitefoot.TypeProof.BoundaryScopes
-import Whitefoot.TypeProof.BoundarySlots
-import Whitefoot.TypeProof.BoundaryTypes
-import Whitefoot.TypeProof.ViewSources
-import Whitefoot.TypeProof.CallArguments
-import Whitefoot.TypeProof.SourceTokens
-import Whitefoot.TypeProof.ConstNames
-import Whitefoot.StuckOwners
-import Whitefoot.Attempts
-import Whitefoot.OperandsFollow
-import Whitefoot.StopStatements
-import Whitefoot.RowStops
-import Whitefoot.RowPoints
-import Whitefoot.TypingWalk
-import Whitefoot.TypingStatements
-import Whitefoot.RowTypeTables
-import Whitefoot.ReadingTables
-import Whitefoot.ConstructionReading
-import Whitefoot.EventReads
-import Whitefoot.TypingProof
-import Whitefoot.WalkPrefix
-import Whitefoot.RowProgress
-import Whitefoot.RowOperands
-import Whitefoot.ExpressionProgress
-import Whitefoot.GuardProgress
-import Whitefoot.StatementProgress
-import Whitefoot.ResultProgress
-import Whitefoot.BranchProgress
-import Whitefoot.StatementCases
-import Whitefoot.SiteProgress
-import Whitefoot.RowAnswersPrefix
-import Whitefoot.KeyReplayWidth
-import Whitefoot.KeyCursor
-import Whitefoot.ByteProgress
-import Whitefoot.PrefixExecution
-import Whitefoot.CodeProgress
-import Whitefoot.FormedRows
-import Whitefoot.FormedRows.Syntax
-import Whitefoot.FormedRows.Operands
-import Whitefoot.FormedRows.Paths
-import Whitefoot.FormedRows.Evaluation
-import Whitefoot.FormedRows.Expressions
-import Whitefoot.FormedRows.Refill
-import Whitefoot.FormedRows.Held
-import Whitefoot.FormedRows.PartMove
-import Whitefoot.FormedRows.Atomic
-import Whitefoot.FormedRows.Calls
-import Whitefoot.FormedRows.Flow
-import Whitefoot.FormedRows.Listed
-import Whitefoot.FormedRows.Phases
-import Whitefoot.FormedRows.Actions
-import Whitefoot.FormedRows.Statements
-import Whitefoot.FormedRows.Updates
-import Whitefoot.FormedRows.Store
-import Whitefoot.FormedRows.Branches
-import Whitefoot.FormedRows.Begin
-import Whitefoot.FormedRows.Returns
-import Whitefoot.FormedRows.Bindings
-import Whitefoot.FormedRows.BindParts
-import Whitefoot.FormedRows.Let
-import Whitefoot.FormedRows.Discard
-import Whitefoot.FormedRows.Source
-import Whitefoot.FormedRows.Plain
-import Whitefoot.FormedRows.Points
-import Whitefoot.FormedRows.Launch
-import Whitefoot.FormedRows.Arrival
-import Whitefoot.FormedRows.Redirect
-import Whitefoot.FormedRows.MemberCall
-import Whitefoot.OwnProofs.AttemptsRealized
-import Whitefoot.OwnProofs.RowPart
-import Whitefoot.OwnProofs.PlaceReads
-import Whitefoot.OwnProofs.ReferenceReads
-import Whitefoot.OwnProofs.FirstAccess
-import Whitefoot.OwnProofs.GuardReads
-import Whitefoot.OwnProofs.CutRowChecks
-import Whitefoot.OwnProofs.CutRowEvents
-import Whitefoot.OwnProofs.PartRows
-import Whitefoot.OwnProofs.CutRow
-import Whitefoot.OwnProofs.PartBoundaries
-import Whitefoot.OwnProofs.EventCut
-import Whitefoot.OwnProofs.AccessAdmission
-import Whitefoot.OwnProofs.EntryWrites
-import Whitefoot.OwnProofs.EventAccesses
-import Whitefoot.OwnProofs.EventPlaces
-import Whitefoot.OwnProofs.EventStores
-import Whitefoot.OwnProofs.PlaceWrites
-import Whitefoot.OwnProofs.EventSelections
-import Whitefoot.OwnProofs.TakenPlaces
-import Whitefoot.OwnProofs.ExchangeEvents
-import Whitefoot.OwnProofs.PopEvents
-import Whitefoot.OwnProofs.UpdateEvents
-import Whitefoot.OwnProofs.LaterAccesses
-import Whitefoot.OwnProofs.EventBorrows
-import Whitefoot.OwnProofs.EventReadsTyped
-import Whitefoot.OwnProofs.ReadsTyped
-import Whitefoot.OwnProofs.ReferenceKinds
-import Whitefoot.OwnProofs.ReferenceTracking
-import Whitefoot.OwnProofs.LeftNode
-import Whitefoot.OwnProofs.ObjectWalks
-import Whitefoot.OwnProofs.Stops
-import Whitefoot.OwnProofs.ReadOnlyStrands
-import Whitefoot.OwnProofs.HostLands
-import Whitefoot.OwnProofs.HostStops
-import Whitefoot.OwnProofs.RowStops
-import Whitefoot.OwnProofs.HandleStops
-import Whitefoot.ConcurrencyProof.StatementStops
-import Whitefoot.ConcurrencyProof.OwedJoins
-import Whitefoot.ConcurrencyProof.OwedEdges
-import Whitefoot.ConcurrencyProof.SourceTails
-import Whitefoot.ConcurrencyProof.JoinsOwed
-import Whitefoot.ConcurrencyProof.OwedPoints
-import Whitefoot.ConcurrencyProof.OwedRows
-import Whitefoot.ConcurrencyProof.AtomicInside
-import Whitefoot.ConcurrencyProof.SourceJoins
-import Whitefoot.OwnProofs.ReleaseStops
-import Whitefoot.OwnProofs.RunStops
-import Whitefoot.OwnProofs.WholeRuns
-import Whitefoot.OwnProofs.DirectRuns
-import Whitefoot.OwnProofs.MemberFrames
-import Whitefoot.OwnProofs.MemberRows
-import Whitefoot.OwnProofs.MemberControls
-import Whitefoot.OwnProofs.MemberStack
-import Whitefoot.OwnProofs.MemberMachines
-import Whitefoot.OwnProofs.MemberClock
-import Whitefoot.OwnProofs.MemberOrder
-import Whitefoot.OwnProofs.MemberLaunch
-import Whitefoot.OwnProofs.MemberTails
-import Whitefoot.OwnProofs.MemberPaths
-import Whitefoot.OwnProofs.MemberEffects
-import Whitefoot.OwnProofs.MemberPending
-import Whitefoot.OwnProofs.MemberSchedule
-import Whitefoot.OwnProofs.MemberModes
-import Whitefoot.OwnProofs.MemberJoins
-import Whitefoot.OwnProofs.MemberActions
-import Whitefoot.OwnProofs.MemberCalls
-import Whitefoot.OwnProofs.MemberCaptures
-import Whitefoot.OwnProofs.MemberObjects
-import Whitefoot.OwnProofs.MemberReturns
-import Whitefoot.OwnProofs.MemberBegins
-import Whitefoot.OwnProofs.MemberDispatch
-import Whitefoot.OwnProofs.MemberReading
-import Whitefoot.OwnProofs.MemberRetire
-import Whitefoot.OwnProofs.MemberHandover
-import Whitefoot.OwnProofs.MemberUnheld
-import Whitefoot.OwnProofs.MemberOrigins
-import Whitefoot.OwnProofs.MemberPieces
-import Whitefoot.OwnProofs.MemberEnter
-import Whitefoot.OwnProofs.MemberRun
-import Whitefoot.OwnProofs.MemberFacts
-import Whitefoot.OwnProofs.UnnamedRoots
-import Whitefoot.OwnProofs.MemberQuiet
-import Whitefoot.OwnProofs.MemberStops
-import Whitefoot.OwnProofs.MemberConclusions
-import Whitefoot.OwnProofs.MemberAliasing
-import Whitefoot.OwnProofs.MemberRelation
-import Whitefoot.OwnProofs.MemberSource
-import Whitefoot.OwnProofs.MemberStanding
-import Whitefoot.OwnProofs.CloseStep
-import Whitefoot.OwnProofs.OpenedBinding
-import Whitefoot.OwnProofs.OtherStrandsAgree
-import Whitefoot.OwnProofs.OwedDelivery
-import Whitefoot.OwnProofs.Receivers
-import Whitefoot.OwnProofs.StepSharesClose
-import Whitefoot.TargetLayout
-import Whitefoot.StartTyped
-import Whitefoot.OwnTypes
-import Whitefoot.Safety
-import Whitefoot.SafetyMachine
-import Whitefoot.InvariantReads
-import Whitefoot.WriteActs
-import Whitefoot.TableOperands
-import Whitefoot.PartReadsListed
-import Whitefoot.RegionReads
-import Whitefoot.EntryRegions
-import Whitefoot.LaunchViewsProof
-import Whitefoot.SourceLaunches
-import Whitefoot.SourceCellHandles
-import Whitefoot.EntryHandleTypes
-import Whitefoot.CreationTypes
-import Whitefoot.RetainedHandles
-import Whitefoot.LiveRootTypes
-import Whitefoot.ConcurrencyProof.StandingFrames
-import Whitefoot.ConcurrencyProof.WaitOrigins
-import Whitefoot.ConcurrencyProof.WaitFrames
-import Whitefoot.ConcurrencyProof.WaitCalls
-import Whitefoot.ConcurrencyProof.WaitEntries
-import Whitefoot.ConcurrencyProof.WaitRows
-import Whitefoot.ConcurrencyProof.WaitSilent
-import Whitefoot.ConcurrencyProof.WaitPoints
-import Whitefoot.ConcurrencyProof.WaitLaunch
-import Whitefoot.ConcurrencyProof.SourceWaits
-import Whitefoot.ConcurrencyProof.FlowRows
-import Whitefoot.ReferenceLedgerProof
-import Whitefoot.StatementCover
-import Whitefoot.CalleeCover
-import Whitefoot.CalleeRows
-import Whitefoot.CalleeHistory
-import Whitefoot.CalleeRoles
-import Whitefoot.CalleeLedger
-import Whitefoot.CalleeStack
-import Whitefoot.CalleeInstall
-import Whitefoot.CalleeControl
-import Whitefoot.CalleeSteps
-import Whitefoot.CalleeExecution
-import Whitefoot.CalleeTrail
-import Whitefoot.CalleeWork
-import Whitefoot.CalleeSchedule
-import Whitefoot.CalleeSuspension
-import Whitefoot.CalleeWaiting
-import Whitefoot.CalleeReading
-import Whitefoot.CalleeDescendants
-import Whitefoot.CalleeInterval
-import Whitefoot.CellStatements
-import Whitefoot.CalleeStatements
-import Whitefoot.SourceSiblings
-import Whitefoot.ViewsProof.DuringCall
-import Whitefoot.LaunchPlacesProof
-import Whitefoot.SiteLaunches
-import Whitefoot.LaunchFrames
-import Whitefoot.LaunchRows
-import Whitefoot.LaunchAnswers
-import Whitefoot.LaunchPrefix
-import Whitefoot.SafetyPremises
-import Whitefoot.SafetyPremises.Common
-import Whitefoot.SafetyPremises.Ownership
-import Whitefoot.SafetyPremises.Calls
-import Whitefoot.SafetyPremises.States
-import Whitefoot.SafetyPremises.Contexts
-import Whitefoot.SafetyPremises.Rows
-import Whitefoot.SafetyPremises.Composition
-import Whitefoot.SafetyPremises.Launched
-import Whitefoot.SuppliedConditions
-import Whitefoot.SafetyProof
-import Whitefoot.SafetyProof.Composition
-import Whitefoot.SafetyProof.CallPrefix
-import Whitefoot.SafetyProof.PrefixInduction
-import Whitefoot.SafetyProof.SelectedPrefix
-import Whitefoot.SafetyProof.SelectedLanding
-import Whitefoot.SafetyProof.MemberOwnership
-import Whitefoot.SafetyProof.MemberEntry
-import Whitefoot.SafetyProof.LaunchBindings
-import Whitefoot.SafetyProof.LaunchPositions
-import Whitefoot.SafetyProof.LaunchActions
-import Whitefoot.SafetyProof.LaunchParameters
-import Whitefoot.SafetyProof.LaunchSelection
-import Whitefoot.SafetyProof.LaunchRecord
-import Whitefoot.SafetyProof.LaunchTrace
-import Whitefoot.SafetyProof.LaunchHeader
-import Whitefoot.SafetyProof.LaunchInputs
-import Whitefoot.SafetyProof.LaunchValues
-import Whitefoot.SafetyProof.LaunchCopies
-import Whitefoot.SafetyProof.LaunchCapture
-import Whitefoot.SafetyProof.SourceValues
-import Whitefoot.SafetyProof.MemberLaunch
-import Whitefoot.SafetyProof.LaunchResources
-import Whitefoot.SafetyProof.LaunchBatch
-import Whitefoot.SafetyProof.SourceBirth
-import Whitefoot.SafetyProof.Start
-import Whitefoot.SafetyProof.Contexts
-import Whitefoot.SafetyProof.LaunchOrder
-import Whitefoot.SafetyProof.States
-import Whitefoot.SafetyProof.Calls
-import Whitefoot.SafetyProof.Ownership
-import Whitefoot.SafetyProof.Rows
-import Whitefoot.SafetyProof.SequentialArrivals
-import Whitefoot.SafetyProof.ArrivalOrder
-import Whitefoot.StateCallsAgree
-import Whitefoot.StateCallLengths
-import Whitefoot.WindowRecords
-import Whitefoot.CallPlaces
-import Whitefoot.CallPlacesProof
-import Whitefoot.ReadProgram.RegionProof
-import Whitefoot.ReadProgram.WindowProof
-import Whitefoot.ReadProgram.ComponentsProof
-import Whitefoot.ReadProgram.BoundaryInputs
-import Whitefoot.ReadProgram.BoundaryGraph
-import Whitefoot.CallOperands
-import Whitefoot.LocalRanges
-import Whitefoot.ComparedCalls
-import Whitefoot.StateProof.ComparedCalls
-import Whitefoot.StateProof.SuppliedComparison
-import Whitefoot.ViewsProof.Overlap
-import Whitefoot.ViewsProof.Targets
-import Whitefoot.ViewsAgree
-import Whitefoot.Unlaunched
-import Whitefoot.WrittenPaths
-import Whitefoot.ViewsProof.Order
-import Whitefoot.ViewsProof.Program
-import Whitefoot.ViewsProof.Pairs
-import Whitefoot.ViewsProof.Arguments
-import Whitefoot.ViewsProof.Consumed
-import Whitefoot.ViewsProof.Constants
-import Whitefoot.ViewsProof.Positions
-import Whitefoot.ViewsProof.PositionWords
-import Whitefoot.ViewsProof.Covered
-import Whitefoot.ViewsTyped
-import Whitefoot.ViewsProof.Formed
-import Whitefoot.ViewsProof.Typed
-import Whitefoot.ViewsProof.Projection
-import Whitefoot.ViewsProof.Written
-import Whitefoot.ViewsProof.Guarded
-import Whitefoot.ViewsProof.Grounds
-import Whitefoot.ViewsProof.ReadApart
-import Whitefoot.ViewsStatements
-import Whitefoot.ViewsProof.Realized
-import Whitefoot.SourceRootTypes
-import Whitefoot.KnownReferents
-import Whitefoot.RowWalks
-import Whitefoot.LedPlaces
-import Whitefoot.DescribeStatements
-import Whitefoot.DescribeStatements.Began
-import Whitefoot.DescribeStatements.Common
-import Whitefoot.SuppliedSites
-import Whitefoot.DescribeStatements.SuppliedOperands
-import Whitefoot.DescribeStatements.Premises
-import Whitefoot.DescribeStatements.Formed
-import Whitefoot.DescribeStatements.Others
-import Whitefoot.DescribeStatements.Rows
-import Whitefoot.DescribeStatements.References
-import Whitefoot.DescribeStatements.Objects
-import Whitefoot.DescribeStatements.Operations
-import Whitefoot.DescribeStatements.ClauseReads
-import Whitefoot.DescribeStatements.Entries
-import Whitefoot.DescribeStatements.Headers
-import Whitefoot.DescribeStatements.Sites
-import Whitefoot.DescribeStatements.StartedCalls
-import Whitefoot.DescribeStatements.Composition
-import Whitefoot.RowActsStatements
-import Whitefoot.RowActsStatements.Common
-import Whitefoot.RowActsStatements.Evaluation
-import Whitefoot.RowActsStatements.Writes
-import Whitefoot.RowActsStatements.Storage
-import Whitefoot.RowActsStatements.WriteComposition
-import Whitefoot.RowActsStatements.Forms
-import Whitefoot.RowActsStatements.SecondRows
-import Whitefoot.RowActsStatements.InPlaceTargets
-import Whitefoot.DescribeProof.Forms.ArgumentPrefix
-import Whitefoot.RowActsStatements.HostArgumentBorrows
-import Whitefoot.RowActsStatements.HostReferences
-import Whitefoot.RowActsStatements.ArgumentBorrows
-import Whitefoot.DescribeProof.Forms.ArgumentBorrows
-import Whitefoot.RowActsStatements.Arrivals
-import Whitefoot.RowActsStatements.Composition
-import Whitefoot.ReferentVersions
-import Whitefoot.CallReadStatements
-import Whitefoot.DescribeProof.ComparedCalls
-import Whitefoot.StateProof.EntryApart
-import Whitefoot.ClauseReadStatements
-import Whitefoot.HeaderStatements
-import Whitefoot.DescribeProof.History
-import Whitefoot.DescribeProof.Complete
-import Whitefoot.DescribeProof.LedAlike
-import Whitefoot.DescribeProof.LedBounds
-import Whitefoot.DescribeProof.LedParts
-import Whitefoot.DescribeProof.LedReads
-import Whitefoot.DescribeProof.LedRuns
-import Whitefoot.DescribeProof.LedThrough
-import Whitefoot.DescribeProof.LedCaptures
-import Whitefoot.DescribeProof.LedParameters
-import Whitefoot.DescribeProof.LedTransfers
-import Whitefoot.DescribeProof.LedEntries
-import Whitefoot.DescribeProof.LedEntrySteps
-import Whitefoot.DescribeProof.LedEntryRuns
-import Whitefoot.DescribeProof.LedStarts
-import Whitefoot.DescribeProof.LedOne
-import Whitefoot.DescribeProof.LedSupplied
-import Whitefoot.DescribeProof.LedOrigins
-import Whitefoot.DescribeProof.LedSources
-import Whitefoot.DescribeProof.LedProduced
-import Whitefoot.DescribeProof.LedWild
-import Whitefoot.DescribeProof.LedEvaluation
-import Whitefoot.DescribeProof.LedExpressions
-import Whitefoot.DescribeProof.LedCalls
-import Whitefoot.DescribeProof.LedEdges
-import Whitefoot.DescribeProof.LedRows
-import Whitefoot.DescribeProof.LedCode
-import Whitefoot.DescribeProof.LedResults
-import Whitefoot.DescribeProof.LedArms
-import Whitefoot.DescribeProof.LedBindings
-import Whitefoot.DescribeProof.LedAtomic
-import Whitefoot.DescribeProof.LedStatements
-import Whitefoot.DescribeProof.LedPaths
-import Whitefoot.DescribeProof.LedObservations
-import Whitefoot.DescribeProof.LedMatches
-import Whitefoot.DescribeProof.LedLengths
-import Whitefoot.DescribeProof.LedCounts
-import Whitefoot.DescribeProof.LedCuts
-import Whitefoot.DescribeProof.LedOffsets
-import Whitefoot.DescribeProof.LedPositions
-import Whitefoot.DescribeProof.LedChecked
-import Whitefoot.DescribeProof.Rows
-import Whitefoot.WriteBackStatements
-import Whitefoot.EntryReturnStatements
-import Whitefoot.DescribeProof.Runs
-import Whitefoot.DescribeProof.StartedCalls
-import Whitefoot.DescribeProof.ExitReads
-import Whitefoot.DescribeProof.Compose
-import Whitefoot.DescribeProof.Continued
-import Whitefoot.DescribeProof.AfterReturn
-import Whitefoot.DescribeProof.ClauseReads.InPlace
-import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.DescribeProof.ClauseReads.Uses
-import Whitefoot.DescribeProof.ClauseReads.FormedUses
-import Whitefoot.DescribeProof.ClauseReads.Selected
-import Whitefoot.DescribeProof.ClauseReads.Entry
-import Whitefoot.DescribeProof.ClauseReads.Carried
-import Whitefoot.DescribeProof.ClauseReads.ReturnUses
-import Whitefoot.DescribeProof.ClauseReads.Joined
-import Whitefoot.DescribeProof.ClauseReads.Declared
-import Whitefoot.DescribeProof.ClauseReads.PassedReferences
-import Whitefoot.DescribeProof.ClauseReads.Begins
-import Whitefoot.DescribeProof.ClauseReads.OwedReads
-import Whitefoot.DescribeProof.ClauseReads.RootedReads
-import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
-import Whitefoot.DescribeProof.ClauseReads.Return
-import Whitefoot.DescribeProof.ClauseReads.Host
-import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
-import Whitefoot.DescribeProof.ClauseReads.PassedTyped
-import Whitefoot.DescribeProof.ClauseReads.EntryFree
-import Whitefoot.DescribeProof.ClauseReads.AtState
-import Whitefoot.DescribeProof.ClauseReads.HeaderReads
-import Whitefoot.DescribeProof.ClauseReads.AtHeader
-import Whitefoot.DescribeProof.ClauseReads.Invariants
-import Whitefoot.DescribeProof.ClauseReads.RootsSites
-import Whitefoot.DescribeProof.ClauseReads.RootsExit
-import Whitefoot.DescribeProof.ClauseReads.RootsHeld
-import Whitefoot.DescribeProof.ClauseReads.RootsJudged
-import Whitefoot.DescribeProof.ClauseReads.RootsToward
-import Whitefoot.DescribeProof.ClauseReads.RootsKept
-import Whitefoot.DescribeProof.ClauseReads.RootsBefore
-import Whitefoot.DescribeProof.ClauseReads.RootsLeft
-import Whitefoot.DescribeProof.ClauseReads.RootsAfter
-import Whitefoot.DescribeProof.ClauseReads.RootsCounter
-import Whitefoot.DescribeProof.ClauseReads.RootsLive
-import Whitefoot.DescribeProof.Headers.Along
-import Whitefoot.DescribeProof.HeldReferences.ActiveTables
-import Whitefoot.DescribeProof.HeldReferences.NumberActs
-import Whitefoot.DescribeProof.HeldReferences.NumberAlias
-import Whitefoot.DescribeProof.HeldReferences.NumberArguments
-import Whitefoot.DescribeProof.HeldReferences.NumberBase
-import Whitefoot.DescribeProof.HeldReferences.NumberBorrow
-import Whitefoot.DescribeProof.HeldReferences.NumberEdge
-import Whitefoot.DescribeProof.HeldReferences.NumberEntry
-import Whitefoot.DescribeProof.HeldReferences.NumberHeaders
-import Whitefoot.DescribeProof.HeldReferences.NumberPart
-import Whitefoot.DescribeProof.HeldReferences.NumberPaths
-import Whitefoot.DescribeProof.HeldReferences.NumberPoints
-import Whitefoot.DescribeProof.HeldReferences.NumberQuiet
-import Whitefoot.DescribeProof.HeldReferences.NumberRuns
-import Whitefoot.DescribeProof.HeldReferences.NumberSite
-import Whitefoot.DescribeProof.HeldReferences.NumberStanding
-import Whitefoot.DescribeProof.HeldReferences.NumberSteps
-import Whitefoot.DescribeProof.HeldReferences.NumberSummary
-import Whitefoot.DescribeProof.HeldReferences.NumberThrough
-import Whitefoot.DescribeProof.HeldReferences.NumberTracking
-import Whitefoot.DescribeProof.HeldReferences.NumberTyped
-import Whitefoot.DescribeProof.HeldReferences.NumberTypedSteps
-import Whitefoot.DescribeProof.HeldReferences.Runs
-import Whitefoot.DescribeProof.HeldReferences.Spots
-import Whitefoot.DescribeProof.HeldReferences.Kept
-import Whitefoot.DescribeProof.HeldReferences.Targets
-import Whitefoot.DescribeProof.HeldReferences.Known
-import Whitefoot.DescribeProof.HeldReferences.Alive
-import Whitefoot.DescribeProof.HeldReferences.Apart
-import Whitefoot.DescribeProof.HeldReferences.Next
-import Whitefoot.DescribeProof.HeldReferences.Retained
-import Whitefoot.DescribeProof.HeldReferences.Put
-import Whitefoot.DescribeProof.HeldReferences.Access
-import Whitefoot.DescribeProof.HeldReferences.Written
-import Whitefoot.DescribeProof.HeldReferences.Opened
-import Whitefoot.DescribeProof.HeldReferences.Resolved
-import Whitefoot.DescribeProof.HeldReferences.Formed
-import Whitefoot.DescribeProof.HeldReferences.Parts
-import Whitefoot.DescribeProof.HeldReferences.Made
-import Whitefoot.DescribeProof.HeldReferences.Given
-import Whitefoot.DescribeProof.HeldReferences.Named
-import Whitefoot.DescribeProof.HeldReferences.Read
-import Whitefoot.DescribeProof.HeldReferences.Acts
-import Whitefoot.DescribeProof.HeldReferences.Settle
-import Whitefoot.DescribeProof.HeldReferences.Edges
-import Whitefoot.DescribeProof.SavedPlaces.Acts
-import Whitefoot.DescribeProof.SavedPlaces.Captures
-import Whitefoot.DescribeProof.SavedPlaces.Part
-import Whitefoot.DescribeProof.SavedPlaces.Paths
-import Whitefoot.DescribeProof.SavedPlaces.TakenPart
-import Whitefoot.DescribeProof.SavedPlaces.Direct
-import Whitefoot.DescribeProof.SavedPlaces.Ranges
-import Whitefoot.DescribeProof.SavedPlaces.Prefix
-import Whitefoot.DescribeProof.SavedPlaces.Backedge
-import Whitefoot.DescribeProof.SavedPlaces.Further
-import Whitefoot.DescribeProof.SavedPlaces.Visits
-import Whitefoot.DescribeProof.SavedPlaces.Edges
-import Whitefoot.DescribeProof.SavedPlaces.Entering
-import Whitefoot.DescribeProof.SavedPlaces.Entry
-import Whitefoot.DescribeProof.SavedPlaces.Join
-import Whitefoot.DescribeProof.SavedPlaces.Quiet
-import Whitefoot.DescribeProof.SavedPlaces.Read
-import Whitefoot.DescribeProof.SavedPlaces.Written
-import Whitefoot.DescribeProof.SavedPlaces.Opened
-import Whitefoot.DescribeProof.SavedPlaces.Returns
-import Whitefoot.DescribeProof.SavedPlaces.Rows
-import Whitefoot.DescribeProof.SavedPlaces.Continuation
-import Whitefoot.DescribeProof.SavedPlaces.Covered
-import Whitefoot.StateProof.Header.SummaryPlaces
-import Whitefoot.DescribeProof.SavedPlaces.Runs
-import Whitefoot.DescribeProof.SavedPlaces.Settle
-import Whitefoot.DescribeProof.SavedPlaces.Steps
-import Whitefoot.DescribeProof.SavedPlaces.Whole
-import Whitefoot.DescribeProof.SavedPlaces.Slice
-import Whitefoot.DescribeProof.SavedPlaces.Slots
-import Whitefoot.DescribeProof.HeldReferences.Entry
-import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
-import Whitefoot.DescribeProof.HeldReferences.Join
-import Whitefoot.DescribeProof.HeldReferences.Header
-import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
-import Whitefoot.DescribeProof.HeldReferences.HeaderRoots
-import Whitefoot.DescribeProof.HeldReferences.Continuation
-import Whitefoot.DescribeProof.HeldReferences.Typed
-import Whitefoot.DescribeProof.HeldReferences.TypedRuns
-import Whitefoot.DescribeProof.HeldReferences.WriteTyped
-import Whitefoot.DescribeProof.HeldReferences.TypedOpen
-import Whitefoot.DescribeProof.HeldReferences.Parameters
-import Whitefoot.DescribeProof.HeldReferences.Points
-import Whitefoot.DescribeProof.HeldReferences.Steps
-import Whitefoot.DescribeProof.HeldReferences.Standing
-import Whitefoot.DescribeProof.HeldReferences.ReturnTags
-import Whitefoot.DescribeProof.HeldReferences.CallVersions
-import Whitefoot.DescribeProof.PassedLive
-import Whitefoot.DescribeProof.HeldReferences.Arguments
-import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
-import Whitefoot.DescribeProof.HeldReferences.Returns
-import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
-import Whitefoot.DescribeProof.HeldReferences.CallTakes
-import Whitefoot.DescribeProof.HeldReferences.Consumed
-import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
-import Whitefoot.DescribeProof.HeldReferences.WritePaths
-import Whitefoot.DescribeProof.HeldReferences.Proved
-import Whitefoot.DescribeProof.HeldReferences.Numbers
-import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
-import Whitefoot.DescribeProof.HeldReferences.NumberFlow
-import Whitefoot.DescribeProof.HeldReferences.NumberHeader
-import Whitefoot.DescribeProof.HeldReferences.NumberWrites
-import Whitefoot.DescribeProof.HeldReferences.NumberTaken
-import Whitefoot.DescribeProof.HeldReferences.NumberArrival
-import Whitefoot.DescribeProof.Headers.Apart
-import Whitefoot.DescribeProof.Headers.Back
-import Whitefoot.DescribeProof.Headers.Binder
-import Whitefoot.DescribeProof.Headers.Body
-import Whitefoot.DescribeProof.Headers.Carry
-import Whitefoot.DescribeProof.Headers.Chain
-import Whitefoot.DescribeProof.Headers.Effects
-import Whitefoot.DescribeProof.Headers.Entries
-import Whitefoot.DescribeProof.Headers.Further
-import Whitefoot.DescribeProof.Headers.Nested
-import Whitefoot.DescribeProof.Headers.Passed
-import Whitefoot.DescribeProof.Headers.Returned
-import Whitefoot.DescribeProof.Headers.Count
-import Whitefoot.DescribeProof.Headers.Bound
-import Whitefoot.DescribeProof.Headers.Increment
-import Whitefoot.DescribeProof.Headers.Iterations
-import Whitefoot.DescribeProof.Headers.Unwritten
-import Whitefoot.DescribeProof.Headers.Placing
-import Whitefoot.DescribeProof.Headers.Present
-import Whitefoot.DescribeProof.Headers.Records
-import Whitefoot.DescribeProof.Headers.Stretch
-import Whitefoot.DescribeProof.Headers.Stays
-import Whitefoot.DescribeProof.Headers.Took
-import Whitefoot.DescribeProof.Headers.Whole
-import Whitefoot.DescribeProof.Prefix
-import Whitefoot.DescribeProof.ClauseReads.CallsKeep
-import Whitefoot.DescribeProof.ReferencesSelect.Halves
-import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
-import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
-import Whitefoot.DescribeProof.ReferencesSelect.JoinRecords
-import Whitefoot.DescribeProof.ReferencesSelect.Leads
-import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
-import Whitefoot.DescribeProof.Walks
-import Whitefoot.DescribeProof.Forms.Walks
-import Whitefoot.DescribeProof.Forms.ArgumentPresence
-import Whitefoot.DescribeProof.Forms.ArgumentUpdate
-import Whitefoot.DescribeProof.Forms.Writing
-import Whitefoot.DescribeProof.Forms.Counted
-import Whitefoot.DescribeProof.Forms.CounterStep
-import Whitefoot.DescribeProof.Forms.CounterTest
-import Whitefoot.DescribeProof.Forms.CountedRows
-import Whitefoot.DescribeProof.Forms.CountedLeaves
-import Whitefoot.DescribeProof.Forms.CountedHeader
-import Whitefoot.DescribeProof.Forms.Resumed
-import Whitefoot.DescribeProof.Forms.Slots
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.Forms.Stores
-import Whitefoot.DescribeProof.Forms.Unreferred
-import Whitefoot.DescribeProof.Forms.Acts
-import Whitefoot.DescribeProof.Forms.Held
-import Whitefoot.DescribeProof.Forms.HeldSlots
-import Whitefoot.DescribeProof.Forms.Owned
-import Whitefoot.DescribeProof.Forms.Placed
-import Whitefoot.DescribeProof.Forms.Made
-import Whitefoot.DescribeProof.Forms.ObjectEnd
-import Whitefoot.DescribeProof.Forms.HandleSlot
-import Whitefoot.DescribeProof.Forms.ObjectEdge
-import Whitefoot.DescribeProof.Forms.HeldOffsets
-import Whitefoot.DescribeProof.Forms.SecondOperands
-import Whitefoot.DescribeProof.Forms.SecondValues
-import Whitefoot.DescribeProof.Forms.ListStages
-import Whitefoot.DescribeProof.Forms.ListObjects
-import Whitefoot.DescribeProof.Forms.ListDelivery
-import Whitefoot.DescribeProof.Forms.ListHolding
-import Whitefoot.DescribeProof.Forms.ListReady
-import Whitefoot.DescribeProof.Forms.ListArguments
-import Whitefoot.DescribeProof.Forms.Holes
-import Whitefoot.DescribeProof.Forms.Eaten
-import Whitefoot.DescribeProof.Forms.Moving
-import Whitefoot.DescribeProof.Forms.Emptied
-import Whitefoot.DescribeProof.Forms.EndedOwners
-import Whitefoot.DescribeProof.Forms.Holding
-import Whitefoot.DescribeProof.Forms.PartMoves
-import Whitefoot.DescribeProof.Forms.ListRows
-import Whitefoot.DescribeProof.Forms.ListArrival
-import Whitefoot.DescribeProof.Forms.ObjectArgs
-import Whitefoot.DescribeProof.Forms.SecondStatement
-import Whitefoot.DescribeProof.Forms.ListTypes
-import Whitefoot.DescribeProof.Forms.ListJump
-import Whitefoot.DescribeProof.Forms.ListValues
-import Whitefoot.DescribeProof.Forms.ConditionOrigin
-import Whitefoot.DescribeProof.Forms.ResumedRows
-import Whitefoot.DescribeProof.Forms.ResumedMatch
-import Whitefoot.DescribeProof.Forms.ResumedSet
-import Whitefoot.DescribeProof.Forms.RowRead
-import Whitefoot.DescribeProof.Forms.TupleAfter
-import Whitefoot.DescribeProof.Forms.TupleNames
-import Whitefoot.DescribeProof.Forms.ResumedForms
-import Whitefoot.DescribeProof.Forms.StageForms
-import Whitefoot.DescribeProof.Forms.HeldSources
-import Whitefoot.DescribeProof.Forms.SetTargets
-import Whitefoot.DescribeProof.Forms.SetHistory
-import Whitefoot.DescribeProof.Forms.SetResult
-import Whitefoot.DescribeProof.Forms.Returning.ListTargets
-import Whitefoot.DescribeProof.Forms.Returning.ListArrived
-import Whitefoot.DescribeProof.Forms.PartsTaken
-import Whitefoot.DescribeProof.Forms.DeliveryScope
-import Whitefoot.DescribeProof.Forms.Edges
-import Whitefoot.DescribeProof.Forms.Start
-import Whitefoot.DescribeProof.Forms.SlotValues
-import Whitefoot.DescribeProof.Forms.ResultOrigin
-import Whitefoot.DescribeProof.Forms.SetOrigin
-import Whitefoot.DescribeProof.Forms.SlotReads
-import Whitefoot.DescribeProof.Forms.Params
-import Whitefoot.DescribeProof.Forms.Grown
-import Whitefoot.DescribeProof.Forms.Following
-import Whitefoot.DescribeProof.Forms.Leaving
-import Whitefoot.DescribeProof.Forms.RowEnd
-import Whitefoot.DescribeProof.Forms.Plain
-import Whitefoot.DescribeProof.Forms.Scopes
-import Whitefoot.DescribeProof.Forms.Coded
-import Whitefoot.DescribeProof.Forms.DestructureRead
-import Whitefoot.DescribeProof.Forms.Completed
-import Whitefoot.DescribeProof.Forms.AtomicFacts
-import Whitefoot.DescribeProof.Forms.AtomicNodes
-import Whitefoot.DescribeProof.Forms.ParameterActs
-import Whitefoot.DescribeProof.Forms.ParameterRoots
-import Whitefoot.DescribeProof.Forms.ParameterStates
-import Whitefoot.DescribeProof.Forms.ParameterTransfers
-import Whitefoot.DescribeProof.Forms.AtomicOpening
-import Whitefoot.DescribeProof.Forms.AtomicParameters
-import Whitefoot.DescribeProof.Forms.AtomicPhases
-import Whitefoot.DescribeProof.Forms.AtomicStops
-import Whitefoot.DescribeProof.Forms.AtomicStore
-import Whitefoot.DescribeProof.Forms.AtomicTaken
-import Whitefoot.DescribeProof.Forms.Opening
-import Whitefoot.DescribeProof.Forms.Began
-import Whitefoot.DescribeProof.Forms.Came
-import Whitefoot.DescribeProof.Forms.Inside
-import Whitefoot.DescribeProof.Forms.Evaluating
-import Whitefoot.DescribeProof.Forms.Names
-import Whitefoot.DescribeProof.Forms.NamesKept
-import Whitefoot.DescribeProof.Forms.Points
-import Whitefoot.DescribeProof.Forms.PartReads
-import Whitefoot.DescribeProof.Forms.FoundRoots
-import Whitefoot.DescribeProof.Forms.PlaceTaken
-import Whitefoot.DescribeProof.Forms.Destructured
-import Whitefoot.DescribeProof.Forms.Selection
-import Whitefoot.DescribeProof.Forms.Returning.Aside
-import Whitefoot.DescribeProof.Forms.SetAfter
-import Whitefoot.DescribeProof.Forms.Routes
-import Whitefoot.DescribeProof.Forms.Chain
-import Whitefoot.DescribeProof.Forms.Narrowing
-import Whitefoot.DescribeProof.Forms.Carrying
-import Whitefoot.DescribeProof.Others.Open
-import Whitefoot.DescribeProof.Others.Nesting
-import Whitefoot.DescribeProof.Others.Stages
-import Whitefoot.DescribeProof.Forms.BeginApart
-import Whitefoot.DescribeProof.Forms.BeginBinding
-import Whitefoot.DescribeProof.Forms.BeginReads
-import Whitefoot.DescribeProof.Others.LastBegan
-import Whitefoot.DescribeProof.Others.Home
-import Whitefoot.DescribeProof.Others.Holds
-import Whitefoot.DescribeProof.Others.Edges
-import Whitefoot.DescribeProof.Others.Roots
-import Whitefoot.DescribeProof.Others.Parameters
-import Whitefoot.DescribeProof.Arrivals
-import Whitefoot.DescribeProof.Moments
-import Whitefoot.DescribeProof.ArrivalReads
-import Whitefoot.DescribeProof.GuardPassed
-import Whitefoot.DescribeProof.EdgeArrivals
-import Whitefoot.DescribeProof.CallWay
-import Whitefoot.DescribeProof.EdgeLeaves
-import Whitefoot.DescribeProof.Forms.Binding
-import Whitefoot.DescribeProof.Forms.BoundRoots
-import Whitefoot.DescribeProof.Forms.SpentRows
-import Whitefoot.DescribeProof.Forms.BorrowTarget
-import Whitefoot.DescribeProof.Forms.Simple
-import Whitefoot.DescribeProof.Forms.Waiting
-import Whitefoot.DescribeProof.Forms.HandleReads
-import Whitefoot.DescribeProof.Forms.ObjectRows
-import Whitefoot.DescribeProof.Forms.StartArgs
-import Whitefoot.DescribeProof.Forms.StartEnd
-import Whitefoot.DescribeProof.Forms.LaunchFinish
-import Whitefoot.DescribeProof.Forms.StartGoes
-import Whitefoot.DescribeProof.Forms.StartScope
-import Whitefoot.DescribeProof.Forms.ObjectForms
-import Whitefoot.DescribeProof.Forms.ObjectGoes
-import Whitefoot.DescribeProof.Forms.ReferencesHome
-import Whitefoot.DescribeProof.Forms.ObjectStatements
-import Whitefoot.DescribeProof.Forms.HeldObjects
-import Whitefoot.DescribeProof.Forms.Shared
-import Whitefoot.DescribeProof.Forms.Entering
-import Whitefoot.DescribeProof.Forms.EdgeEnd
-import Whitefoot.DescribeProof.Forms.EdgeRoots
-import Whitefoot.DescribeProof.Forms.Closing
-import Whitefoot.DescribeProof.Forms.Hidden
-import Whitefoot.DescribeProof.Forms.HeldOffsets
-import Whitefoot.DescribeProof.Forms.HeldSlots
-import Whitefoot.DescribeProof.Forms.ObjectArgs
-import Whitefoot.DescribeProof.Forms.SecondOperands
-import Whitefoot.DescribeProof.Forms.SecondStatement
-import Whitefoot.DescribeProof.Forms.RootNames
-import Whitefoot.DescribeProof.Forms.ListSlots
-import Whitefoot.DescribeProof.Forms.PlainTrees
-import Whitefoot.DescribeProof.Forms.Landing
-import Whitefoot.DescribeProof.Forms.ListObject
-import Whitefoot.DescribeProof.Forms.PlainRows
-import Whitefoot.DescribeProof.Forms.ArmEdges
-import Whitefoot.DescribeProof.Forms.PlaceMatched
-import Whitefoot.DescribeProof.Forms.PlaceNamed
-import Whitefoot.DescribeProof.Forms.AsideParts
-import Whitefoot.DescribeProof.Forms.ValueMatched
-import Whitefoot.DescribeProof.Forms.ResultMatched
-import Whitefoot.DescribeProof.Forms.ReferenceMatched
-import Whitefoot.DescribeProof.Forms.PlacePremises
-import Whitefoot.DescribeProof.Forms.MatchTrees
-import Whitefoot.DescribeProof.Forms.MatchRows
-import Whitefoot.DescribeProof.Forms.ScrutineeRead
-import Whitefoot.DescribeProof.Forms.DestructureOpening
-import Whitefoot.DescribeProof.Forms.MatchOpening
-import Whitefoot.DescribeProof.Forms.RootsApart
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Forms.FoundHandle
-import Whitefoot.DescribeProof.Forms.BeginReplay
-import Whitefoot.DescribeProof.Forms.WaitingHandle
-import Whitefoot.DescribeProof.Forms.WaitingOrigin
-import Whitefoot.DescribeProof.Forms.WaitingBinder
-import Whitefoot.DescribeProof.Forms.WaitingEdge
-import Whitefoot.DescribeProof.Forms.WaitingRead
-import Whitefoot.DescribeProof.Forms.Closed
-import Whitefoot.DescribeProof.Forms.CallStops
-import Whitefoot.DescribeProof.Others.Places
-import Whitefoot.DescribeProof.Others.Origins
-import Whitefoot.DescribeProof.Forms.PlainGroup
-import Whitefoot.DescribeProof.Forms.TakingLanding
-import Whitefoot.DescribeProof.Forms.ReleasedResults
-import Whitefoot.DescribeProof.Forms.HeldStages
-import Whitefoot.DescribeProof.Forms.FirstForms
-import Whitefoot.DescribeProof.Forms.TakingGroup
-import Whitefoot.DescribeProof.Forms.SecondRow
-import Whitefoot.DescribeProof.Forms.SharingCases
-import Whitefoot.DescribeProof.Forms.SharingHead
-import Whitefoot.DescribeProof.Forms.SharingJumps
-import Whitefoot.DescribeProof.Forms.SharingRows
-import Whitefoot.DescribeProof.Forms.OpeningFollows
-import Whitefoot.DescribeProof.Forms.WaitingOpened
-import Whitefoot.DescribeProof.Forms.AtomicEnters
-import Whitefoot.DescribeProof.Forms.SharingGroup
-import Whitefoot.DescribeProof.CallerRecords
-import Whitefoot.DescribeProof.CallPath
-import Whitefoot.DescribeProof.PassedArguments
-import Whitefoot.DescribeProof.PassedParents
-import Whitefoot.DescribeProof.PassedGiven
-import Whitefoot.DescribeProof.PassedCapture
-import Whitefoot.DescribeProof.PassedEntry
-import Whitefoot.DescribeProof.PassedStore
-import Whitefoot.DescribeProof.PassedBase
-import Whitefoot.DescribeProof.PassedHost
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.DescribeProof.EntryRecords
-import Whitefoot.DescribeProof.HeaderCounters
-import Whitefoot.DescribeProof.RootsFrom
-import Whitefoot.DescribeProof.RootsOnce
-import Whitefoot.DescribeProof.FormalsApart
-import Whitefoot.DescribeProof.OwnWriteApart
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.OwnWriteHistory
-import Whitefoot.DescribeProof.OwnWriteTaken
-import Whitefoot.DescribeProof.OwnWriteTyped
-import Whitefoot.DescribeProof.ResultDeclaration
-import Whitefoot.DescribeProof.EdgeBegins
-import Whitefoot.DescribeProof.WritesFollow
-import Whitefoot.DescribeProof.EntrySteps
-import Whitefoot.DescribeProof.PointsLaid
-import Whitefoot.DescribeProof.EntryWay
-import Whitefoot.DescribeProof.DeclaredCalls
-import Whitefoot.DescribeProof.InstanceArguments
-import Whitefoot.DescribeProof.RowCalls
-import Whitefoot.DescribeProof.MovedRows
-import Whitefoot.DescribeProof.RangeSources
-import Whitefoot.DescribeProof.CalleeNames
-import Whitefoot.DescribeProof.CallEdges
-import Whitefoot.DescribeProof.PointEdges
-import Whitefoot.DescribeProof.EntryCalls
-import Whitefoot.DescribeProof.CallLanding
-import Whitefoot.DescribeProof.ListLanding
-import Whitefoot.DescribeProof.BodyEdges
-import Whitefoot.DescribeProof.BlockBindings
-import Whitefoot.DescribeProof.DeliveryScope
-import Whitefoot.DescribeProof.OwedMoves
-import Whitefoot.DescribeProof.CalmRows
-import Whitefoot.DescribeProof.RangeOrigins
-import Whitefoot.DescribeProof.PassedRows
-import Whitefoot.DescribeProof.CallPoints
-import Whitefoot.DescribeProof.EntryRows
-import Whitefoot.DescribeProof.EntryFrame
-import Whitefoot.DescribeProof.EntryGiven
-import Whitefoot.DescribeProof.EntryArrivals
-import Whitefoot.DescribeProof.EntriesProof
-import Whitefoot.DescribeProof.FrameLevels
-import Whitefoot.DescribeProof.ReturnEntry
-import Whitefoot.DescribeProof.SuppliedEntry
-import Whitefoot.DescribeProof.SuppliedReferences
-import Whitefoot.DescribeProof.SuppliedReturns
-import Whitefoot.DescribeProof.ClosedStates
-import Whitefoot.DescribeProof.InPlaceCalls
-import Whitefoot.DescribeProof.InPlaceReturns
-import Whitefoot.StateProof.FramesAlike
-import Whitefoot.StateProof.StoresAlike
-import Whitefoot.StateProof.ViewTargets
-import Whitefoot.DescribeProof.EntryArguments
-import Whitefoot.DescribeProof.BoundEntry
-import Whitefoot.DescribeProof.BodyKept
-import Whitefoot.DescribeProof.BodyWrites
-import Whitefoot.DescribeProof.WriteBackStore
-import Whitefoot.DescribeProof.WriteBackTaken
-import Whitefoot.DescribeProof.ReturnApart
-import Whitefoot.DescribeProof.ArgumentVersions
-import Whitefoot.DescribeProof.BodyDelivery
-import Whitefoot.DescribeProof.HeldCalls
-import Whitefoot.DescribeProof.ReturnSlots
-import Whitefoot.DescribeProof.UpdateResult
-import Whitefoot.DescribeProof.TupleArity
-import Whitefoot.DescribeProof.TupleResult
-import Whitefoot.DescribeProof.TupleReturn
-import Whitefoot.DescribeProof.BodyResult
-import Whitefoot.DescribeProof.ResultTaken
-import Whitefoot.DescribeProof.ResumedSlots
-import Whitefoot.DescribeProof.ReturnFinish
-import Whitefoot.DescribeProof.CallerBack
-import Whitefoot.DescribeProof.ReturnLeaves
-import Whitefoot.DescribeProof.ReturnTrace
-import Whitefoot.DescribeProof.ReturnVersions
-import Whitefoot.DescribeProof.WaysKept.Heads
-import Whitefoot.DescribeProof.WaysKept.MapNumbers
-import Whitefoot.DescribeProof.WaysKept.MapPaths
-import Whitefoot.DescribeProof.WaysKept.Paths
-import Whitefoot.DescribeProof.WaysKept.SelectedLength
-import Whitefoot.DescribeProof.WaysKept.Slots
-import Whitefoot.DescribeProof.WaysKept.Walks
-import Whitefoot.DescribeProof.Returns.Ancestors
-import Whitefoot.DescribeProof.Returns.Arrival
-import Whitefoot.DescribeProof.Returns.BeforeCall
-import Whitefoot.DescribeProof.Returns.Body
-import Whitefoot.DescribeProof.Returns.CallerRoots
-import Whitefoot.DescribeProof.Returns.Compared
-import Whitefoot.DescribeProof.Returns.Covering
-import Whitefoot.DescribeProof.Returns.End
-import Whitefoot.DescribeProof.Returns.Delivery
-import Whitefoot.DescribeProof.Returns.EntryCopies
-import Whitefoot.DescribeProof.Returns.EntryNode
-import Whitefoot.DescribeProof.Returns.Interval
-import Whitefoot.DescribeProof.Returns.Kept
-import Whitefoot.DescribeProof.Returns.Listed
-import Whitefoot.DescribeProof.Returns.ObservationActs
-import Whitefoot.DescribeProof.Returns.ObservationArguments
-import Whitefoot.DescribeProof.Returns.ObservationCalls
-import Whitefoot.DescribeProof.Returns.ObservationCuts
-import Whitefoot.DescribeProof.Returns.ObservationEdits
-import Whitefoot.DescribeProof.Returns.ObservationEntry
-import Whitefoot.DescribeProof.Returns.ObservationWindow
-import Whitefoot.DescribeProof.Returns.ObservationSubtree
-import Whitefoot.DescribeProof.Returns.ObservationInterval
-import Whitefoot.DescribeProof.Returns.ObservationSteps
-import Whitefoot.DescribeProof.Returns.ObservationOrigin
-import Whitefoot.DescribeProof.Returns.ObservationAddress
-import Whitefoot.DescribeProof.Returns.ObservationRoute
-import Whitefoot.DescribeProof.Returns.ObservationBody
-import Whitefoot.DescribeProof.Returns.ObservationWaiting
-import Whitefoot.DescribeProof.Returns.ObservationEnd
-import Whitefoot.DescribeProof.Returns.ObservationPassage
-import Whitefoot.DescribeProof.Returns.ObservationProtection
-import Whitefoot.DescribeProof.Returns.ObservationPhysical
-import Whitefoot.DescribeProof.Returns.ObservationHistory
-import Whitefoot.DescribeProof.Returns.ObservationAuxiliary
-import Whitefoot.DescribeProof.Returns.ObservationRestored
-import Whitefoot.DescribeProof.Returns.ObservationResult
-import Whitefoot.DescribeProof.Returns.ObservationEdges
-import Whitefoot.DescribeProof.Returns.ObservationHeader
-import Whitefoot.DescribeProof.Returns.ObservationOverlay
-import Whitefoot.DescribeProof.Returns.ObservationPaths
-import Whitefoot.DescribeProof.Returns.ObservationSelectors
-import Whitefoot.DescribeProof.Returns.ObservationTrace
-import Whitefoot.DescribeProof.Returns.Parameters
-import Whitefoot.DescribeProof.Returns.PartsReplaced
-import Whitefoot.DescribeProof.Returns.Positions
-import Whitefoot.DescribeProof.Returns.Reads
-import Whitefoot.DescribeProof.Returns.Supplied
-import Whitefoot.DescribeProof.Returns.Restore
-import Whitefoot.DescribeProof.Returns.Selection
-import Whitefoot.DescribeProof.Returns.Shown
-import Whitefoot.DescribeProof.Returns.Signature
-import Whitefoot.DescribeProof.Returns.Source
-import Whitefoot.DescribeProof.Returns.Statements
-import Whitefoot.DescribeProof.Returns.Taken
-import Whitefoot.DescribeProof.Returns.Turns
-import Whitefoot.DescribeProof.Returns.Typed
-import Whitefoot.DescribeProof.Returns.TypedStore
-import Whitefoot.DescribeProof.Returns.Physical
-import Whitefoot.DescribeProof.Returns.Written
-import Whitefoot.DescribeProof.Returns.WrittenArguments
-import Whitefoot.DescribeProof.Others
-import Whitefoot.DescribeProof.UnheldStates
-import Whitefoot.DescribeProof.LeftStates
-import Whitefoot.DescribeProof.ObjectRoots
-import Whitefoot.DescribeProof.EndedStates
-import Whitefoot.DescribeProof.ObjectPrefix
-import Whitefoot.DescribeProof.ListedActs
-import Whitefoot.DescribeProof.ObjectRows
-import Whitefoot.DescribeProof.ObjectSites
-import Whitefoot.DescribeProof.ObjectsMade
-import Whitefoot.DescribeProof.GuardedStates
-import Whitefoot.DescribeProof.CreatedStates
-import Whitefoot.DescribeProof.ObjectStates
-import Whitefoot.DescribeProof.Others.Begun
-import Whitefoot.DescribeProof.Others.Proved
-import Whitefoot.DescribeProof.SiteRows
-import Whitefoot.DescribeProof.StrandStacks
-import Whitefoot.DescribeProof.SiteFrames
-import Whitefoot.DescribeProof.MemberFrames
-import Whitefoot.DescribeProof.LoopRows
-import Whitefoot.DescribeProof.LoopLaunch
-import Whitefoot.DescribeProof.LoopSteps
-import Whitefoot.DescribeProof.LoopIdentity
-import Whitefoot.DescribeProof.LoopControl
-import Whitefoot.DescribeProof.LoopHeader
-import Whitefoot.DescribeProof.FirstReads
-import Whitefoot.DescribeProof.SiteEdges
-import Whitefoot.DescribeProof.StatementOpens
-import Whitefoot.DescribeProof.SiteWays
-import Whitefoot.DescribeProof.SitePlaces
-import Whitefoot.DescribeProof.SiteLaunch
-import Whitefoot.DescribeProof.SiteHistory
-import Whitefoot.DescribeProof.SiteBegins
-import Whitefoot.DescribeProof.ViewedArrivals
-import Whitefoot.DescribeProof.RunLaunches
-import Whitefoot.ArrivalValues
-import Whitefoot.QueryReads
-import Whitefoot.QueryComparison
-import Whitefoot.QueryPath
-import Whitefoot.QueryBase
-import Whitefoot.QueryMeasures
-import Whitefoot.QuerySites
-import Whitefoot.QueryOperations
-import Whitefoot.QueryOrigins
-import Whitefoot.QueryAnswers
-import Whitefoot.DescribeProof.SitePrepares
-import Whitefoot.DescribeProof.SiteReturn
-import Whitefoot.DescribeProof.SiteResume
-import Whitefoot.DescribeProof.SiteTargets
-import Whitefoot.DescribeProof.SiteOnward
-import Whitefoot.DescribeProof.TransfersFormed
-import Whitefoot.DescribeProof.SiteReturns
-import Whitefoot.DescribeProof.AlikeContents
-import Whitefoot.DescribeProof.AlikeOverlay
-import Whitefoot.DescribeProof.Executed
-import Whitefoot.DescribeProof.VersionsKept
-import Whitefoot.DescribeProof.HeaderParts
-import Whitefoot.DescribeProof.Since
-import Whitefoot.DescribeProof.Formed.Arrivals
-import Whitefoot.DescribeProof.Formed.Targets
-import Whitefoot.DescribeProof.Formed.Later
-import Whitefoot.DescribeProof.Formed.Entered
-import Whitefoot.DescribeProof.Formed.Edges
-import Whitefoot.DescribeProof.Formed.Released
-import Whitefoot.DescribeProof.Formed.Order
-import Whitefoot.DescribeProof.Formed.Keys
-import Whitefoot.DescribeProof.Formed
-import Whitefoot.DescribeProof.Expressions.AfterTaken
-import Whitefoot.DescribeProof.Expressions.FoundBefore
-import Whitefoot.DescribeProof.Expressions.Listed
-import Whitefoot.DescribeProof.Expressions.EdgeTypes
-import Whitefoot.DescribeProof.Expressions.HoldersKept
-import Whitefoot.DescribeProof.Expressions.ThroughMeasures
-import Whitefoot.DescribeProof.Expressions.TakenApart
-import Whitefoot.DescribeProof.Expressions.MovedTarget
-import Whitefoot.DescribeProof.Expressions.TakenAsRead
-import Whitefoot.DescribeProof.Expressions.UpdateKept
-import Whitefoot.DescribeProof.Expressions.ReadsValid
-import Whitefoot.DescribeProof.Expressions.ReadingRoots
-import Whitefoot.DescribeProof.Expressions.HolderReads
-import Whitefoot.DescribeProof.Expressions.RowReads
-import Whitefoot.DescribeProof.Expressions.Walking
-import Whitefoot.DescribeProof.Expressions.Evaluated
-import Whitefoot.DescribeProof.Expressions.ActsRead
-import Whitefoot.DescribeProof.Expressions.OperationRow
-import Whitefoot.DescribeProof.Expressions.Atoms
-import Whitefoot.DescribeProof.Expressions.GuardWalks
-import Whitefoot.DescribeProof.Forms.MovedRead
-import Whitefoot.DescribeProof.Expressions.Entries
-import Whitefoot.DescribeProof.Expressions.FoundPlaces
-import Whitefoot.DescribeProof.Expressions.ReadRoutes
-import Whitefoot.DescribeProof.Expressions.TargetReads
-import Whitefoot.DescribeProof.Expressions.FoundForms
-import Whitefoot.DescribeProof.Expressions.FormedTargets
-import Whitefoot.DescribeProof.Expressions.FoundMeasures
-import Whitefoot.DescribeProof.Expressions.KnownMeasures
-import Whitefoot.DescribeProof.Expressions.FoundReads
-import Whitefoot.DescribeProof.Expressions.FoundRuns
-import Whitefoot.DescribeProof.Expressions.StaysFound
-import Whitefoot.DescribeProof.Expressions.LaterReads
-import Whitefoot.DescribeProof.Expressions.LaterUses
-import Whitefoot.DescribeProof.Expressions.PartReads
-import Whitefoot.DescribeProof.Expressions.LedPlaces
-import Whitefoot.DescribeProof.ReferentVersions.Apart
-import Whitefoot.DescribeProof.ReferentVersions.Entry
-import Whitefoot.DescribeProof.ReferentVersions.Carry
-import Whitefoot.DescribeProof.ReferentVersions.InPlace
-import Whitefoot.DescribeProof.ReferentVersions.Slots
-import Whitefoot.DescribeProof.ReferentVersions.Writes
-import Whitefoot.DescribeProof.ReferentVersions.ObservedEdits
-import Whitefoot.DescribeProof.ReferentVersions.Replacements
-import Whitefoot.DescribeProof.ReferentVersions.Cuts
-import Whitefoot.DescribeProof.ReferentVersions.Agreement
-import Whitefoot.DescribeProof.ReferentVersions.Values
-import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
-import Whitefoot.DescribeProof.ReferentVersions.Calls
-import Whitefoot.DescribeProof.ReferentVersions.Headers
-import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
-import Whitefoot.DescribeProof.ReferentVersions.Regions
-import Whitefoot.DescribeProof.ReferentVersions.CallSeparation
-import Whitefoot.DescribeProof.MeasureReturns
-import Whitefoot.DescribeProof.MeasureCallInputs
-import Whitefoot.DescribeProof.ReferentVersions.SourceRows
-import Whitefoot.DescribeProof.ReferentVersions.FrameRows
-import Whitefoot.DescribeProof.ReferentVersions.OperandSelection
-import Whitefoot.DescribeProof.ReferentVersions.CreatedOperands
-import Whitefoot.DescribeProof.ReferentVersions.EntryOperands
-import Whitefoot.DescribeProof.ReferentVersions.SummaryOperands
-import Whitefoot.DescribeProof.ReferentVersions.BindingOperands
-import Whitefoot.DescribeProof.ReferentVersions.ReadOperands
-import Whitefoot.DescribeProof.ReferentVersions.WrittenOperands
-import Whitefoot.DescribeProof.ReferentVersions.EdgeOperands
-import Whitefoot.DescribeProof.ReferentVersions.PointOperands
-import Whitefoot.DescribeProof.ReferentVersions.RunOperands
-import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
-import Whitefoot.DescribeProof.ReferentVersions.ProjectedFields
-import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
-import Whitefoot.DescribeProof.ReferentVersions.HeaderStart
-import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
-import Whitefoot.DescribeProof.ReferentVersions.Outer
-import Whitefoot.DescribeProof.ReferentVersions.Stored
-import Whitefoot.DescribeProof.ReferentVersions.Separation
-import Whitefoot.DescribeProof.ReferentVersions.Acts
-import Whitefoot.DescribeProof.ReferentVersions.Settles
-import Whitefoot.DescribeProof.ReferentVersions.Steps
-import Whitefoot.DescribeProof.ReferentVersions.Trace
-import Whitefoot.DescribeProof.ReferentVersions.Origins
-import Whitefoot.DescribeProof.ReferentVersions.EntryKept
-import Whitefoot.DescribeProof.ReferentVersions.EvaluatedFields
-import Whitefoot.DescribeProof.ReferentVersions.OwnWrites
-import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
-import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots
-import Whitefoot.DescribeProof.ReferentVersions.RunSupport
-import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
-import Whitefoot.DescribeProof.ReferentVersions.ArgumentFields
-import Whitefoot.DescribeProof.ReferentVersions.RunCases
-import Whitefoot.DescribeProof.ReferentVersions.Validity
-import Whitefoot.DescribeProof.ReferentVersions.Uses
-import Whitefoot.DescribeProof.ReferentVersions.Ended
-import Whitefoot.DescribeProof.ReferentVersions.Remaining
-import Whitefoot.DescribeProof.Expressions.ObservedMeasures
-import Whitefoot.DescribeProof.Expressions.Operands
-import Whitefoot.DescribeProof.Expressions.OwnNames
-import Whitefoot.DescribeProof.Expressions.AtomForms
-import Whitefoot.DescribeProof.Expressions.OperationShape
-import Whitefoot.DescribeProof.Expressions.OperationRest
-import Whitefoot.DescribeProof.Expressions.OperationTaken
-import Whitefoot.DescribeProof.Expressions.OperandTrees
-import Whitefoot.DescribeProof.Expressions.Operations
-import Whitefoot.DescribeProof.Expressions.Arguments
-import Whitefoot.DescribeProof.Expressions.ArgumentStops
-import Whitefoot.DescribeProof.Expressions.CallCloses
-import Whitefoot.DescribeProof.Expressions.HeldOrigins
-import Whitefoot.DescribeProof.Expressions.CallPoints
-import Whitefoot.DescribeProof.Expressions.CallRows
-import Whitefoot.DescribeProof.Expressions.CallShape
-import Whitefoot.DescribeProof.Expressions.CallTaken
-import Whitefoot.DescribeProof.Expressions.InstanceStarts
-import Whitefoot.DescribeProof.Expressions.InstanceEnds
-import Whitefoot.DescribeProof.Expressions.HostPresence
-import Whitefoot.DescribeProof.Expressions.UpdateTrees
-import Whitefoot.DescribeProof.Expressions.UpdateArguments
-import Whitefoot.DescribeProof.Expressions.UpdateGiven
-import Whitefoot.DescribeProof.Expressions.InstanceGiven
-import Whitefoot.DescribeProof.Expressions.StageRows
-import Whitefoot.DescribeProof.Expressions.StageTaken
-import Whitefoot.DescribeProof.Expressions.Calls
-import Whitefoot.DescribeProof.Expressions.CallWalk
-import Whitefoot.DescribeProof.Expressions.Composition
-import Whitefoot.DescribeProof.Expressions.AtomShapes
-import Whitefoot.DescribeProof.Expressions.BindingKeys
-import Whitefoot.DescribeProof.Expressions.SelectedEntries
-import Whitefoot.DescribeProof.Expressions.Borrows
-import Whitefoot.DescribeProof.Expressions.Formation
-import Whitefoot.DescribeProof.Expressions.Constructions
-import Whitefoot.DescribeProof.Expressions.Values
-import Whitefoot.DescribeProof.Expressions.BorrowStores
-import Whitefoot.DescribeProof.Expressions.Taken
-import Whitefoot.DescribeProof.Expressions.GuardSite
-import Whitefoot.DescribeProof.Expressions.Guards
-import Whitefoot.DescribeProof.Expressions.GuardPositions
-import Whitefoot.DescribeProof.Expressions.Handles
-import Whitefoot.DescribeProof.Expressions.ListedRuns
-import Whitefoot.DescribeProof.Expressions.PlaceSteps
-import Whitefoot.DescribeProof.Expressions.OffsetReads
-import Whitefoot.DescribeProof.Expressions.PayloadVariants
-import Whitefoot.DescribeProof.Expressions.StoresLeft
-import Whitefoot.DescribeProof.Expressions.PlaceOffsets
-import Whitefoot.DescribeProof.Expressions.StepWalks
-import Whitefoot.DescribeProof.Expressions.RunWalks
-import Whitefoot.DescribeProof.Expressions.PlaceRows
-import Whitefoot.DescribeProof.Expressions.PlaceWalks
-import Whitefoot.DescribeProof.Expressions.ReadsFound
-import Whitefoot.DescribeProof.Expressions.ThroughFound
-import Whitefoot.DescribeProof.Expressions.RunForms
-import Whitefoot.DescribeProof.Expressions.RunTaken
-import Whitefoot.DescribeProof.Expressions.RunParts
-import Whitefoot.DescribeProof.Expressions.RunNames
-import Whitefoot.DescribeProof.Expressions.RunsFormed
-import Whitefoot.DescribeProof.Expressions.RunStops
-import Whitefoot.DescribeProof.Expressions.ElementStops
-import Whitefoot.DescribeProof.Expressions.WildNames
-import Whitefoot.DescribeProof.Expressions.PlaceTypes
-import Whitefoot.DescribeProof.Expressions.PlaceIs
-import Whitefoot.DescribeProof.Expressions.PlaceViews
-import Whitefoot.DescribeProof.Expressions.PlacesJoined
-import Whitefoot.DescribeProof.Expressions.PlaceCuts
-import Whitefoot.DescribeProof.Expressions.PlaceReads
-import Whitefoot.DescribeProof.Expressions.PlacePremises
-import Whitefoot.DescribeProof.Expressions.PlaceReferences
-import Whitefoot.DescribeProof.Expressions.PlaceThrough
-import Whitefoot.DescribeProof.Expressions.ElementsKnown
-import Whitefoot.DescribeProof.Expressions.MeasureActs
-import Whitefoot.DescribeProof.Expressions.MeasureTypes
-import Whitefoot.DescribeProof.Expressions.PlaceMeasures
-import Whitefoot.DescribeProof.Expressions.PlacesNext
-import Whitefoot.DescribeProof.Expressions.BeginResolution
-import Whitefoot.DescribeProof.Expressions.ResolutionWalk
-import Whitefoot.DescribeProof.Expressions.WaitingEdge
-import Whitefoot.DescribeProof.Expressions.WaitingHandles
-import Whitefoot.DescribeProof.Expressions.WaitingLookup
-import Whitefoot.DescribeProof.Expressions.WaitingMachine
-import Whitefoot.DescribeProof.Expressions.WaitingOperands
-import Whitefoot.DescribeProof.Expressions.WaitingPrefix
-import Whitefoot.DescribeProof.Expressions.WaitingRecords
-import Whitefoot.DescribeProof.Expressions.WaitingStore
-import Whitefoot.DescribeProof.Expressions.WaitingTransfer
-import Whitefoot.DescribeProof.Expressions.WaitingCuts
-import Whitefoot.StateProof.JudgedViews
-import Whitefoot.StateProof.ValueFrames
-import Whitefoot.StateProof.NamedClauses
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.DescribeProof.Operations
-import Whitefoot.DescribeProof.Formed.Inputs
-import Whitefoot.DescribeProof.StartEdges
-import Whitefoot.DescribeProof.TakenFrom
-import Whitefoot.DescribeProof.StartsPrecede
-import Whitefoot.DescribeProof.JoinEdges
-import Whitefoot.DescribeProof.JoinTarget
-import Whitefoot.DescribeProof.JoinArguments
-import Whitefoot.DescribeProof.JoinStarts
-import Whitefoot.DescribeProof.JoinStore
-import Whitefoot.DescribeProof.ChildReturn
-import Whitefoot.DescribeProof.JoinWait
-import Whitefoot.DescribeProof.JoinWrite
-import Whitefoot.DescribeProof.BindingRows
-import Whitefoot.DescribeProof.BindingSteps
-import Whitefoot.DescribeProof.BoundRoots
-import Whitefoot.DescribeProof.BoundStates
-import Whitefoot.DescribeProof.JoinDeclaration
-import Whitefoot.DescribeProof.JoinDelivery
-import Whitefoot.DescribeProof.ReturnsOnward
-import Whitefoot.DescribeProof.RootTypes.Kept
-import Whitefoot.DescribeProof.RootTypes.Headers
-import Whitefoot.DescribeProof.RootTypes.Code
-import Whitefoot.DescribeProof.RootTypes.Walk
-import Whitefoot.DescribeProof.RootTypes.Placed
-import Whitefoot.DescribeProof.RootTypes.Values
-import Whitefoot.DescribeProof.RootTypes.Selected
-import Whitefoot.DescribeProof.RootTypes.Trees
-import Whitefoot.DescribeProof.RootTypes.Written
-import Whitefoot.DescribeProof.RootTypes.Evaluated
-import Whitefoot.DescribeProof.RootTypes.Typed
-import Whitefoot.DescribeProof.RootTypes.Names
-import Whitefoot.DescribeProof.RootTypes.Operands
-import Whitefoot.DescribeProof.RootTypes.Referents
-import Whitefoot.DescribeProof.RootTypes.Restored
-import Whitefoot.DescribeProof.RootTypes.Roots
-import Whitefoot.DescribeProof.RootTypes.Arrive
-import Whitefoot.DescribeProof.RootTypes.Wants
-import Whitefoot.DescribeProof.RootTypes.Calls
-import Whitefoot.DescribeProof.RootTypes.Backed
-import Whitefoot.DescribeProof.RootTypes.Shapes
-import Whitefoot.DescribeProof.RootTypes.Fuel
-import Whitefoot.DescribeProof.RootTypes.Rows
-import Whitefoot.DescribeProof.RootTypes.Writes
-import Whitefoot.DescribeProof.RootTypes.Edges
-import Whitefoot.DescribeProof.RootTypes.Stmt
-import Whitefoot.DescribeProof.RootTypes.Edged
-import Whitefoot.DescribeProof.RootTypes.Slots
-import Whitefoot.DescribeProof.RootTypes.Assigned
-import Whitefoot.DescribeProof.RootTypes.Taken
-import Whitefoot.DescribeProof.RootTypes.Rowed
-import Whitefoot.DescribeProof.RootTypes.Proved
-import Whitefoot.DescribeProof.KnownReferents.Targets
-import Whitefoot.DescribeProof.KnownReferents.Holds
-import Whitefoot.DescribeProof.KnownReferents.Transfers
-import Whitefoot.DescribeProof.KnownReferents.Code
-import Whitefoot.DescribeProof.KnownReferents.Source
-import Whitefoot.DescribeProof.KnownReferents.Places
-import Whitefoot.DescribeProof.KnownReferents.Typed
-import Whitefoot.DescribeProof.KnownReferents.Captures
-import Whitefoot.DescribeProof.KnownReferents.Declarations
-import Whitefoot.DescribeProof.KnownReferents.Inputs
-import Whitefoot.DescribeProof.KnownReferents.Evaluation
-import Whitefoot.DescribeProof.KnownReferents.Expressions
-import Whitefoot.DescribeProof.KnownReferents.Atomic
-import Whitefoot.DescribeProof.KnownReferents.Scopes
-import Whitefoot.DescribeProof.KnownReferents.Destinations
-import Whitefoot.DescribeProof.KnownReferents.Edges
-import Whitefoot.DescribeProof.KnownReferents.Operands
-import Whitefoot.DescribeProof.KnownReferents.Syntax
-import Whitefoot.DescribeProof.KnownReferents.Initializers
-import Whitefoot.DescribeProof.KnownReferents.Results
-import Whitefoot.DescribeProof.KnownReferents.UpdateArgument
-import Whitefoot.DescribeProof.KnownReferents.SetTargets
-import Whitefoot.DescribeProof.KnownReferents.Assignments
-import Whitefoot.DescribeProof.KnownReferents.Parts
-import Whitefoot.DescribeProof.KnownReferents.Lists
-import Whitefoot.DescribeProof.KnownReferents.Dispatch
-import Whitefoot.DescribeProof.KnownReferents.Arms
-import Whitefoot.DescribeProof.KnownReferents.Children
-import Whitefoot.DescribeProof.KnownReferents.Destructure
-import Whitefoot.DescribeProof.KnownReferents.Row
-import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
-import Whitefoot.DescribeProof.KnownReferents.Headers
-import Whitefoot.DescribeProof.KnownReferents.Functions
-import Whitefoot.DescribeProof.KnownReferents.Statements
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.CalleeEnds.Arguments
-import Whitefoot.DescribeProof.CalleeEnds.Available
-import Whitefoot.DescribeProof.CalleeEnds.Checked
-import Whitefoot.DescribeProof.CalleeEnds.Close
-import Whitefoot.DescribeProof.CalleeEnds.Delivery
-import Whitefoot.DescribeProof.CalleeEnds.Derived
-import Whitefoot.DescribeProof.CalleeEnds.EntryRecord
-import Whitefoot.DescribeProof.CalleeEnds.ExitSources
-import Whitefoot.DescribeProof.CalleeEnds.Expression
-import Whitefoot.DescribeProof.CalleeEnds.Library
-import Whitefoot.DescribeProof.CalleeEnds.Operation
-import Whitefoot.DescribeProof.CalleeEnds.OwedUses
-import Whitefoot.DescribeProof.CalleeEnds.Produced
-import Whitefoot.DescribeProof.CalleeEnds.RecordedExit
-import Whitefoot.DescribeProof.CalleeEnds.ReturnRow
-import Whitefoot.DescribeProof.CalleeEnds.Propagation
-import Whitefoot.DescribeProof.CalleeEnds.Statements
-import Whitefoot.DescribeProof.CalleeEnds.TraceSteps
-import Whitefoot.DescribeProof.CalleeEnds.Incoming
-import Whitefoot.DescribeProof.CalleeEnds.Following
-import Whitefoot.DescribeProof.CalleeEnds.FinalStep
-import Whitefoot.DescribeProof.CalleeEnds.ReturnTypes
-import Whitefoot.DescribeProof.CalleeEnds.Routes
-import Whitefoot.DescribeProof.CalleeEnds.Single
-import Whitefoot.DescribeProof.CalleeEnds.Source
-import Whitefoot.DescribeProof.CalleeEnds.BodyEntry
-import Whitefoot.DescribeProof.CalleeEnds.Body
-import Whitefoot.DescribeProof.CalleeEnds.JoinedArguments
-import Whitefoot.DescribeProof.CalleeEnds.Child
-import Whitefoot.DescribeProof.CalleeEnds.JoinedEntry
-import Whitefoot.DescribeProof.CalleeEnds.Joined
-import Whitefoot.DescribeProof.CalleeEnds.Guarantees
-import Whitefoot.DescribeProof.CalleeEnds.Supplied
-import Whitefoot.DescribeProof.CalleeEnds.Tags
-import Whitefoot.DescribeProof.CalleeEnds.Transport
-import Whitefoot.DescribeProof.RootKeys.Acts
-import Whitefoot.DescribeProof.RootKeys.Transfers
-import Whitefoot.DescribeProof.RootKeys.Steps
-import Whitefoot.DescribeProof.RootKeys.Readings
-import Whitefoot.DescribeProof.RootKeys.Guard
-import Whitefoot.DescribeProof.RootKeys.GuardKeys
-import Whitefoot.DescribeProof.RootKeys.GuardTransfers
-import Whitefoot.DescribeProof.RootKeys.AtRead
-import Whitefoot.DescribeProof.RootKeys.Runs
-import Whitefoot.TypeProof.PreludeSignatures
-import Whitefoot.ValidityDigest
-import Whitefoot.ValidityDigestProof
-import Whitefoot.ChapterSetting
-import Whitefoot.ChapterSettingProof.Parts
-import Whitefoot.ChapterSettingProof.MeasureSources
-import Whitefoot.ChapterSettingProof.MeasureWork
-import Whitefoot.ChapterSettingProof.Layout
-import Whitefoot.ChapterSettingProof.Values
-import Whitefoot.HostMeetsFit
-import Whitefoot.ChapterSettingProof.Windows
-import Whitefoot.ChapterSettingProof.RangeWords
-import Whitefoot.ChapterSettingProof.CountWords
-import Whitefoot.ChapterSettingProof.Inside
-import Whitefoot.ChapterSettingProof.TableRows
-import Whitefoot.ChapterSettingProof.Rows
-import Whitefoot.ChapterSettingProof.Stored
-import Whitefoot.ChapterSettingProof.WindowOverlay
-import Whitefoot.ChapterSettingProof.WindowLayout
-import Whitefoot.ChapterSettingProof.WindowSpare
-import Whitefoot.ChapterSettingProof.WindowOperands
-import Whitefoot.ChapterSettingProof.RowWindows
-import Whitefoot.ChapterSettingLaws
-import Whitefoot.DescribeProof.WaysKept.Bridge
-import Whitefoot.ChapterSettingProof.OwnSteps
-import Whitefoot.DescribeProof.WaysKept.Arguments
-import Whitefoot.DescribeProof.WaysKept.BelowArgument
-import Whitefoot.DescribeProof.WaysKept.BodyReferent
-import Whitefoot.DescribeProof.WaysKept.BodyTarget
-import Whitefoot.DescribeProof.WaysKept.CallActs
-import Whitefoot.DescribeProof.WaysKept.Callers
-import Whitefoot.DescribeProof.WaysKept.CallWords
-import Whitefoot.DescribeProof.WaysKept.CallerTarget
-import Whitefoot.DescribeProof.WaysKept.Enters
-import Whitefoot.DescribeProof.WaysKept.HostEvents
-import Whitefoot.DescribeProof.WaysKept.HostPresence
-import Whitefoot.DescribeProof.WaysKept.HostWait
-import Whitefoot.DescribeProof.WaysKept.HostTargets
-import Whitefoot.DescribeProof.WaysKept.HostLayout
-import Whitefoot.DescribeProof.WaysKept.HostReferent
-import Whitefoot.DescribeProof.WaysKept.Kept
-import Whitefoot.DescribeProof.WaysKept.KeptFits
-import Whitefoot.DescribeProof.WaysKept.Occupancy
-import Whitefoot.DescribeProof.WaysKept.Operands
-import Whitefoot.DescribeProof.WaysKept.Returned
-import Whitefoot.DescribeProof.WaysKept.ReturnKept
-import Whitefoot.DescribeProof.WaysKept.ReturnedParts
-import Whitefoot.DescribeProof.WaysKept.Returns
-import Whitefoot.DescribeProof.WaysKept.Stack
-import Whitefoot.DescribeProof.WaysKept.Waiting
-import Whitefoot.DescribeProof.WaysKept.WindowStart
-import Whitefoot.DescribeProof.WaysKept.Words
-import Whitefoot.DescribeProof.WaysKept.WordReturned
-import Whitefoot.DescribeProof.WaysKept.Written
-import Whitefoot.WholeCaseSettings
-import Whitefoot.ReadRecords.Core
-import Whitefoot.ReadRecords.Types
-import Whitefoot.ReadRecords.Values
-import Whitefoot.ReadRecords.Exprs
-import Whitefoot.ReadRecords.Clauses
-import Whitefoot.ReadRecords.Headers
-import Whitefoot.ReadRecords.Bodies
-import Whitefoot.ReadRecords.Items
-import Whitefoot.ReadRecords.Graphs
-import Whitefoot.ReadRecords.Program
-import Whitefoot.ReadRecords.InstanceNames
-import Whitefoot.ReadRecords.Derived
-import Whitefoot.ReadRecords.Facts
-import Whitefoot.ReadRecords.TypesProof
-import Whitefoot.ReadRecords.LiteralsProof
-import Whitefoot.ReadRecords.ValuesProof
-import Whitefoot.ReadRecords.ClausesProof
-import Whitefoot.ReadRecords.ExprsProof
-import Whitefoot.ReadRecords.HeadersProof
-import Whitefoot.ReadRecords.BodiesProof
-import Whitefoot.ReadRecords.ItemsProof
-import Whitefoot.ReadRecords.GraphsProof
-import Whitefoot.ReadRecords.ProgramProof
-import Whitefoot.ReadRecords.InstanceNamesProof
-import Whitefoot.ReadBodies.Body
-import Whitefoot.ReadBodies.Exprs
-import Whitefoot.ReadBodies.Launches
-import Whitefoot.ReadBodies.Life
-import Whitefoot.ReadBodies.Releases
-import Whitefoot.ReadBodies.Stmts
-import Whitefoot.ReadBodies.Types
-import Whitefoot.ReadProgram.Applications
-import Whitefoot.ReadProgram.Boundaries
-import Whitefoot.ReadProgram.Callables
-import Whitefoot.ReadProgram.Calls
-import Whitefoot.ReadProgram.Control
-import Whitefoot.ReadProgram.Functions
-import Whitefoot.ReadProgram.Apart
-import Whitefoot.ReadProgram.ParallelAccess
-import Whitefoot.ReadProgram.ParallelLaws
-import Whitefoot.ReadProgram.ParallelTransfers
-import Whitefoot.ReadProgram.Parallel
-import Whitefoot.ReadProgram.IndexNames
-import Whitefoot.ReadProgram.MemberCalls
-import Whitefoot.SafetyProof.MemberTable
-import Whitefoot.SafetyProof.MemberActions
-import Whitefoot.SafetyProof.MemberIntervals
-import Whitefoot.ReadProgram.Occurrences
-import Whitefoot.ReadProgram.Carries
-import Whitefoot.ReadProgram.ClauseAccess
-import Whitefoot.ReadProgram.Constants
-import Whitefoot.ReadProgram.Instances
-import Whitefoot.ReadProgram.InstancesProof
-import Whitefoot.ReadProgram.Names
-import Whitefoot.ReadProgram.NamesProof
-import Whitefoot.ReadProgram.RowInputs
-import Whitefoot.ReadProgram.Source
-import Whitefoot.ReadProgram.SourceProof
-import Whitefoot.ReadProgram.StateInputs
-import Whitefoot.ReadProgram.Unread
-import Whitefoot.ReadProgram.BindingNames
-import Whitefoot.ReadProgram.CallableLaws
-import Whitefoot.ReadProgram.Carried
-import Whitefoot.ReadProgram.CarrierLaws
-import Whitefoot.ReadProgram.ClauseLaws
-import Whitefoot.ReadProgram.ContextLaws
-import Whitefoot.ReadProgram.ContractBlockLaws
-import Whitefoot.ReadProgram.DeclarationLaws
-import Whitefoot.ReadProgram.InvariantAtoms
-import Whitefoot.ReadProgram.InvariantCalls
-import Whitefoot.ReadProgram.InvariantChildren
-import Whitefoot.ReadProgram.InvariantConstants
-import Whitefoot.ReadProgram.InvariantConstruction
-import Whitefoot.ReadProgram.InvariantLaws
-import Whitefoot.ReadProgram.InvariantParsing
-import Whitefoot.ReadProgram.InvariantPaths
-import Whitefoot.ReadProgram.InvariantRanges
-import Whitefoot.ReadProgram.InvariantRelations
-import Whitefoot.ReadProgram.InvariantRewrite
-import Whitefoot.ReadProgram.InvariantSites
-import Whitefoot.ReadProgram.InvariantStruct
-import Whitefoot.ReadProgram.InvariantSums
-import Whitefoot.ReadProgram.InvariantTransport
-import Whitefoot.ReadProgram.InvariantWalk
-import Whitefoot.ReadProgram.OperationNames
-import Whitefoot.ReadProgram.ParameterNames
-import Whitefoot.ReadProgram.ReaderLinks
-import Whitefoot.ReadProgram.RecordOrigins
-import Whitefoot.ReadProgram.SignatureLaws
-import Whitefoot.ReadProgram.SignatureNames
-import Whitefoot.ReadBodies.Unread
-import Whitefoot.SourceCallRows
-import Whitefoot.DescribeProof.WaysKept.CallActs
-import Whitefoot.DescribeProof.WaysKept.Callers
-import Whitefoot.DescribeProof.WaysKept.HostEvents
-import Whitefoot.DescribeProof.WaysKept.Operands
-import Whitefoot.DescribeProof.WaysKept.Returned
-import Whitefoot.DescribeProof.WaysKept.Returns
-import Whitefoot.DescribeProof.WaysKept.Stack
-import Whitefoot.DescribeProof.WaysKept.Waiting
-import Whitefoot.StateProof.Header.HeadsAbove
-import Whitefoot.DescribeProof.SavedPlaces.Sources
-import Whitefoot.DescribeProof.SavedPlaces.SourceNames
+module
+
+public import Whitefoot.ReadProgram.Admission
+public import Whitefoot.ReadProgram.LiteralOrigins
+public import Whitefoot.ReadProgram.Written
+public import Whitefoot.ReadProgram.BorrowProjection
+public import Whitefoot.ReadProgram.Equations
+public import Whitefoot.ReadProgram.ForwardReading
+public import Whitefoot.ReadProgram.Aggregates
+public import Whitefoot.ReadProgram.ListShapes
+public import Whitefoot.ReadProgram.RowFit
+public import Whitefoot.ReadProgram.BinaryResult
+public import Whitefoot.ReadProgram.Released
+public import Whitefoot.ReadProgram.JudgedKeys
+public import Whitefoot.ReadProgram.ReadingEvidence
+public import Whitefoot.ReadProgram.PrefixReading
+public import Whitefoot.ReadProgram.FormReading
+public import Whitefoot.ReadProgram.StateEvidence
+public import Whitefoot.ReadProgram.RowSelection
+public import Whitefoot.ReadProgram.RowReading
+public import Whitefoot.ReadProgram.ScalarReading
+public import Whitefoot.ReadProgram.SelectionReading
+public import Whitefoot.ReadProgram.SlotReading
+public import Whitefoot.ReadProgram.OperationSpellings
+public import Whitefoot.ReadProgram.DescriptorCells
+public import Whitefoot.ChapterSettingProof.OwnSteps
+public import Whitefoot.DescribeProof.Expressions.DescriptorActs
+public import Whitefoot.DescribeProof.Expressions.DescriptorCase
+public import Whitefoot.DescribeProof.Expressions.DescriptorCuts
+public import Whitefoot.DescribeProof.Expressions.DescriptorReplay
+public import Whitefoot.DescribeProof.MeasureBound
+public import Whitefoot.DescribeProof.WaysKept.WindowLayout
+public import Whitefoot.DescribeProof.WaysKept.WindowEnds
+public import Whitefoot.DescribeProof.WaysKept.ContainerTypes
+public import Whitefoot.DescribeProof.WaysKept.Bridge
+public import Whitefoot.DescriptorBorrow
+public import Whitefoot.DescriptorFormation
+public import Whitefoot.DescriptorShape
+public import Whitefoot.PlaceTypes
+public import Whitefoot.LayoutWords
+public import Whitefoot.Value
+public import Whitefoot.Scalars
+public import Whitefoot.Sparse
+public import Whitefoot.ElementKeys
+public import Whitefoot.Prelude.Maps
+public import Whitefoot.Prelude.MapRows
+public import Whitefoot.Store
+public import Whitefoot.Start
+public import Whitefoot.Step
+public import Whitefoot.Strand
+public import Whitefoot.Execution
+public import Whitefoot.Heap
+public import Whitefoot.Objects
+public import Whitefoot.RowPrefix
+public import Whitefoot.Interpreter
+public import Whitefoot.Statements
+public import Whitefoot.HappensBefore
+public import Whitefoot.RaceByEvents
+public import Whitefoot.Grammar
+public import Whitefoot.Lexer
+public import Whitefoot.Literals
+public import Whitefoot.Terminals
+public import Whitefoot.Analysis
+public import Whitefoot.Derive
+public import Whitefoot.Segments
+public import Whitefoot.Front
+public import Whitefoot.Render
+public import Whitefoot.Delivery
+public import Whitefoot.Constructs
+public import Whitefoot.Forward
+public import Whitefoot.Rows
+public import Whitefoot.RowExpressions
+public import Whitefoot.Forms
+public import Whitefoot.Example
+public import Whitefoot.Embed
+public import Whitefoot.Literal
+public import Whitefoot.Prelude.Text
+public import Whitefoot.Prelude.Read
+public import Whitefoot.Prelude.Records
+public import Whitefoot.Prelude.Boundary
+public import Whitefoot.Prelude.Storage
+public import Whitefoot.Prelude.Supplied
+public import Whitefoot.Prelude.LinkedSource
+public import Whitefoot.Prelude.Statements
+public import Whitefoot.Prelude.ReadData
+public import Whitefoot.Prelude.ReadBytes
+public import Whitefoot.Prelude.ReadTokens
+public import Whitefoot.Prelude.ReadItems
+public import Whitefoot.Prelude.ReadProof
+public import Whitefoot.Prelude.Linked
+public import Whitefoot.Prelude.Cancellation
+public import Whitefoot.SyntaxProof.Lowered
+public import Whitefoot.SyntaxProof.Embedded
+public import Whitefoot.SyntaxProof.FloatInterval
+public import Whitefoot.SyntaxStatements
+public import Whitefoot.SyntaxProof.Shared
+public import Whitefoot.SyntaxProof.Lexer
+public import Whitefoot.SyntaxProof.Spelling
+public import Whitefoot.SyntaxProof.Rounding
+public import Whitefoot.SyntaxProof.FloatLeast
+public import Whitefoot.SyntaxProof.GrammarDataKernel
+public import Whitefoot.SyntaxProof.GrammarData
+public import Whitefoot.SyntaxProof.TablesCert
+public import Whitefoot.SyntaxProof.TablesFirstAuxCheck
+public import Whitefoot.SyntaxProof.TablesFollowAuxCheck
+public import Whitefoot.SyntaxProof.TablesFirstCheck
+public import Whitefoot.SyntaxProof.TablesFollowCheck
+public import Whitefoot.SyntaxProof.TablesArmsCheck
+public import Whitefoot.SyntaxProof.TablesBits
+public import Whitefoot.SyntaxProof.TablesPacked
+public import Whitefoot.SyntaxProof.TablesAux
+public import Whitefoot.SyntaxProof.TablesModel
+public import Whitefoot.SyntaxProof.Tables
+public import Whitefoot.SyntaxProof.ShapeCert
+public import Whitefoot.SyntaxProof.Shape
+public import Whitefoot.SyntaxProof.SelectData
+public import Whitefoot.SyntaxProof.Select
+public import Whitefoot.SyntaxProof.LoweringNames
+public import Whitefoot.SyntaxProof.Lowering
+public import Whitefoot.SyntaxProof.Recognize
+public import Whitefoot.SyntaxProof.DeliveryGrammar
+public import Whitefoot.SyntaxProof.DeliveryBasics
+public import Whitefoot.SyntaxProof.DeliveryShape
+public import Whitefoot.SyntaxProof.DeliveryWalk
+public import Whitefoot.SyntaxProof.DeliveryBlocks
+public import Whitefoot.SyntaxProof.DeliveryLeaves
+public import Whitefoot.SyntaxProof.DeliveryCore
+public import Whitefoot.SyntaxProof.DeliveryTrees
+public import Whitefoot.SyntaxProof.Delivery
+public import Whitefoot.SyntaxProof.RenderLexTables
+public import Whitefoot.SyntaxProof.RenderLex
+public import Whitefoot.SyntaxProof.RenderInverseLex
+public import Whitefoot.SyntaxProof.RenderInverseTree
+public import Whitefoot.SyntaxProof.RenderInverseLayout
+public import Whitefoot.SyntaxProof.RenderInverseChunks
+public import Whitefoot.SyntaxProof.RenderInverse
+public import Whitefoot.SyntaxProof.WorkedData
+public import Whitefoot.SyntaxProof.WorkedChars
+public import Whitefoot.SyntaxProof.WorkedFacts
+public import Whitefoot.SyntaxProof.WorkedTables
+public import Whitefoot.SyntaxProof.WorkedBytes
+public import Whitefoot.SyntaxProof.WorkedTokens
+public import Whitefoot.SyntaxProof.WorkedShapes
+public import Whitefoot.SyntaxProof.WorkedSegments
+public import Whitefoot.SyntaxProof.WorkedRender
+public import Whitefoot.SyntaxProof.WorkedGive
+public import Whitefoot.SyntaxProof.WorkedSound
+public import Whitefoot.SyntaxProof.WorkedToks
+public import Whitefoot.SyntaxProof.WorkedCanon
+public import Whitefoot.SyntaxProof.LiteralRecord
+public import Whitefoot.SyntaxProof.Worked
+public import Whitefoot.SyntaxProof.Compose
+public import Whitefoot.RelSetting
+public import Whitefoot.Relation
+public import Whitefoot.RelMeaning
+public import Whitefoot.Contract
+public import Whitefoot.ContractPlaces
+public import Whitefoot.RelStatements
+public import Whitefoot.RelReads
+public import Whitefoot.RelProofs
+public import Whitefoot.RelFrames
+public import Whitefoot.RelRead
+public import Whitefoot.ThroughNames
+public import Whitefoot.RelSubstitution
+public import Whitefoot.Products
+public import Whitefoot.StateSetting
+public import Whitefoot.State
+public import Whitefoot.TypeSteps
+public import Whitefoot.StateSources
+public import Whitefoot.StateJoin
+public import Whitefoot.StateCall
+public import Whitefoot.StateListed
+public import Whitefoot.StateCode
+public import Whitefoot.StateSource
+public import Whitefoot.StateSourceEdges
+public import Whitefoot.StateSummaries
+public import Whitefoot.StateSourceCode
+public import Whitefoot.StateStatements
+public import Whitefoot.StateProof.Basics
+public import Whitefoot.StateProof.Beside
+public import Whitefoot.StateProof.Growing
+public import Whitefoot.StateProof.Selections
+public import Whitefoot.StateProof.EntriesWord
+public import Whitefoot.StateProof.Fits
+public import Whitefoot.StateProof.Values
+public import Whitefoot.StateProof.Edges
+public import Whitefoot.StateProof.Writes.Observations
+public import Whitefoot.StateProof.Writes.Contents
+public import Whitefoot.StateProof.Writes
+public import Whitefoot.StateProof.WholeTyped
+public import Whitefoot.StateProof.Extend
+public import Whitefoot.StateProof.Extend.Base
+public import Whitefoot.StateProof.Extend.Reads
+public import Whitefoot.StateProof.Extend.Writes
+public import Whitefoot.StateProof.Extend.ValuesFor
+public import Whitefoot.StateProof.Extend.Acts
+public import Whitefoot.StateProof.Extend.Call
+public import Whitefoot.StateProof.Extend.Entry
+public import Whitefoot.StateProof.Extend.Header
+public import Whitefoot.StateProof.Extend.JoinForms
+public import Whitefoot.StateProof.Extend.Join
+public import Whitefoot.StateProof.ReadMap.Steps
+public import Whitefoot.StateProof.ReadMap.Source
+public import Whitefoot.StateProof.ReadMap.Norm
+public import Whitefoot.StateProof.ReadMap.Through
+public import Whitefoot.StateProof.ReadMap.Read
+public import Whitefoot.StateProof.ReadMap.Clause
+public import Whitefoot.StateProof.ReadMap.Measured
+public import Whitefoot.StateProof.ReadMap
+public import Whitefoot.StateProof.Frozen
+public import Whitefoot.StateProof.FrozenValue
+public import Whitefoot.StateProof.ReadKey
+public import Whitefoot.StateProof.PointReads
+public import Whitefoot.StateProof.ValuesFor
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.StateProof.MeasureInputs
+public import Whitefoot.DescribeProof.MeasureCalls
+public import Whitefoot.DescribeProof.MeasureCuts
+public import Whitefoot.DescribeProof.MeasureHeaders
+public import Whitefoot.DescribeProof.MeasureActs
+public import Whitefoot.DescribeProof.MeasureSources
+public import Whitefoot.DescribeProof.MeasurePrefixes
+public import Whitefoot.DescribeProof.MeasureRanges
+public import Whitefoot.DescribeProof.MeasureTransfers
+public import Whitefoot.StateProof.JoinStages
+public import Whitefoot.StateProof.Join
+public import Whitefoot.StateProof.Bounds.Lin
+public import Whitefoot.StateProof.Bounds.Forms
+public import Whitefoot.StateProof.Bounds.Places
+public import Whitefoot.StateProof.Bounds.Contents
+public import Whitefoot.StateProof.Bounds.Fold
+public import Whitefoot.StateProof.Bounds.Join
+public import Whitefoot.StateProof.Bounds
+public import Whitefoot.StateProof.JoinParts
+public import Whitefoot.StateProof.JoinMeasures
+public import Whitefoot.StateProof.CarriedMeasures
+public import Whitefoot.StateProof.MeasuredArrival
+public import Whitefoot.StateProof.MeasuredHeader
+public import Whitefoot.DescribeProof.MeasuredJoin
+public import Whitefoot.DescribeProof.MeasuredPoint
+public import Whitefoot.DescribeProof.MeasuredLoops
+public import Whitefoot.DescribeProof.MeasuredEdges
+public import Whitefoot.DescribeProof.MeasuredWalk
+public import Whitefoot.DescribeProof.MeasuredTrace
+public import Whitefoot.StateProof.BoundReads
+public import Whitefoot.StateProof.WholeMeasures
+public import Whitefoot.StateProof.Header
+public import Whitefoot.StateProof.Header.Binder
+public import Whitefoot.StateProof.Header.Invariants
+public import Whitefoot.StateProof.Header.Iterations
+public import Whitefoot.StateProof.Header.LookupBackedge
+public import Whitefoot.StateProof.Header.LookupLed
+public import Whitefoot.StateProof.Header.LookupRoots
+public import Whitefoot.StateProof.Header.LookupEntry
+public import Whitefoot.StateProof.Header.Lookup
+public import Whitefoot.StateProof.Header.Observed
+public import Whitefoot.StateProof.Header.SavedNames
+public import Whitefoot.StateProof.Header.SavedPaths
+public import Whitefoot.StateProof.Header.Differs
+public import Whitefoot.StateProof.Header.Names
+public import Whitefoot.StateProof.Header.Refill
+public import Whitefoot.StateProof.Header.Overlaid
+public import Whitefoot.StateProof.Header.Followed
+public import Whitefoot.StateProof.Header.Written
+public import Whitefoot.StateProof.Header.Inside
+public import Whitefoot.StateProof.Header.Lists
+public import Whitefoot.StateProof.Header.RowWindow
+public import Whitefoot.StateProof.Header.Listed
+public import Whitefoot.StateProof.Header.Stored
+public import Whitefoot.StateProof.Header.Backedge
+public import Whitefoot.StateProof.Header.Present
+public import Whitefoot.StateProof.Header.Kept
+public import Whitefoot.StateProof.Header.Summaries
+public import Whitefoot.StateProof.Header.SummaryInputs
+public import Whitefoot.StateProof.Header.Windows
+public import Whitefoot.StateProof.Call
+public import Whitefoot.StateProof.CallReads
+public import Whitefoot.StateProof.CallWrites.Observed
+public import Whitefoot.StateProof.CallWrites.Mixed
+public import Whitefoot.StateProof.Header.Places
+public import Whitefoot.StateProof.Header.NamedPlaces
+public import Whitefoot.StateProof.Header.NamedOverlay
+public import Whitefoot.StateProof.Header.Locations
+public import Whitefoot.StateProof.Header.TargetLocations
+public import Whitefoot.StateProof.Header.JoinedLocations
+public import Whitefoot.StateProof.Header.SavedInput
+public import Whitefoot.StateProof.Header.HeldPlaces
+public import Whitefoot.StateProof.Header.KeptPlaces
+public import Whitefoot.StateProof.Header.ReturnedPlaces
+public import Whitefoot.StateProof.Header.WindowPlaces
+public import Whitefoot.StateProof.Header.WrittenPlaces
+public import Whitefoot.StateProof.CallWrites.Places
+public import Whitefoot.StateProof.CallWrites.Fold
+public import Whitefoot.StateProof.CallWrites.Roots
+public import Whitefoot.StateProof.CallWrites.Stored
+public import Whitefoot.StateProof.CallWrites
+public import Whitefoot.StateProof.ExitView
+public import Whitefoot.StateProof.Exit
+public import Whitefoot.StateProof.CarriedOwed
+public import Whitefoot.StateProof.Invariant
+public import Whitefoot.StateProof.Compose
+public import Whitefoot.StateProof.Described
+public import Whitefoot.StateProof.Untouched
+public import Whitefoot.StateProof.RunConstants
+public import Whitefoot.StateProof.Alike
+public import Whitefoot.StateProof.Follows
+public import Whitefoot.StateProof.PlacesAgree
+public import Whitefoot.StateProof.PlacesSeen
+public import Whitefoot.StateProof.MidRow
+public import Whitefoot.StateProof.TypedPath
+public import Whitefoot.StateProof.UnderRow
+public import Whitefoot.StateProof.AwayMidRow
+public import Whitefoot.StateProof.RowPlaces
+public import Whitefoot.StateProof.OwnEntry
+public import Whitefoot.StateProof.Reached
+public import Whitefoot.StateProof.RowTrail
+public import Whitefoot.StateProof.CallSpared
+public import Whitefoot.StateProof.CallAttributed
+public import Whitefoot.CoverCheck
+public import Whitefoot.Carried
+public import Whitefoot.CarriedStatements
+public import Whitefoot.CarriedNames
+public import Whitefoot.CarriedProofs
+public import Whitefoot.CarriedLimit
+public import Whitefoot.CarriedLimitSearch
+public import Whitefoot.CarriedLimitPaths
+public import Whitefoot.CarriedLimitGraph
+public import Whitefoot.CarriedLimitFork
+public import Whitefoot.CarriedLimitLink
+public import Whitefoot.CarriedLimitDecide
+public import Whitefoot.CarriedLimitCompletion
+public import Whitefoot.CarriedLimitCosts
+public import Whitefoot.CarriedLimitProofs
+public import Whitefoot.DeclaredInvariants
+public import Whitefoot.DeclaredInvariantStatements
+public import Whitefoot.DeclaredInvariantProofs
+public import Whitefoot.StepShape
+public import Whitefoot.Confluence
+public import Whitefoot.Rearrange
+public import Whitefoot.Alike
+public import Whitefoot.StepCongr
+public import Whitefoot.Determinism
+public import Whitefoot.FairEnd
+public import Whitefoot.Walk
+public import Whitefoot.WalkSplit
+public import Whitefoot.WalkSafe
+public import Whitefoot.WalkChoice
+public import Whitefoot.Forget
+public import Whitefoot.ForgetProof
+public import Whitefoot.WalkClosure
+public import Whitefoot.MachineKey
+public import Whitefoot.MachineKeyProof
+public import Whitefoot.Levels
+public import Whitefoot.LevelsProof
+public import Whitefoot.FirstCaseProof.Fixed
+public import Whitefoot.WalkTests
+public import Whitefoot.OpenOrders
+public import Whitefoot.CertSetting
+public import Whitefoot.NamedStep
+public import Whitefoot.Certificate
+public import Whitefoot.CertStatements
+public import Whitefoot.CertProofs
+public import Whitefoot.PathStands
+public import Whitefoot.Permission
+public import Whitefoot.Sharing
+public import Whitefoot.Concurrency
+public import Whitefoot.LaunchViews
+public import Whitefoot.ContextParts
+public import Whitefoot.RowPlaceParts
+public import Whitefoot.FrozenBorrow
+public import Whitefoot.LaunchPlaces
+public import Whitefoot.SideSymbols
+public import Whitefoot.SourceSitesFormed
+public import Whitefoot.SiteViewsFormed
+public import Whitefoot.SourceSitesFollow
+public import Whitefoot.RowReasons
+public import Whitefoot.CopyNames
+public import Whitefoot.BodyPositions
+public import Whitefoot.StatementNodes
+public import Whitefoot.SourceNames
+public import Whitefoot.OperandMoves
+public import Whitefoot.SourceViews
+public import Whitefoot.SourceStarts
+public import Whitefoot.SourceGuards
+public import Whitefoot.PointReading
+public import Whitefoot.MemberKinds
+public import Whitefoot.Arrivals
+public import Whitefoot.RootPlaces
+public import Whitefoot.StateWitness
+public import Whitefoot.ReadyArrivals
+public import Whitefoot.FirstCase
+public import Whitefoot.FirstCaseState
+public import Whitefoot.ObligationProblem.Theory
+public import Whitefoot.ObligationProblem.Leaf
+public import Whitefoot.ObligationProblem.Translate
+public import Whitefoot.ArrayRows
+public import Whitefoot.SecondCase
+public import Whitefoot.ThirdCase
+public import Whitefoot.ThirdCaseState
+public import Whitefoot.ThirdCaseExecution
+public import Whitefoot.ThirdCaseChecks
+public import Whitefoot.ThirdCaseBodies
+public import Whitefoot.ThirdCaseStatements
+public import Whitefoot.Prelude.LinkedPoints
+public import Whitefoot.Prelude.LinkedSites
+public import Whitefoot.SecondCaseState
+public import Whitefoot.StateAnswers
+public import Whitefoot.StateAcceptance
+public import Whitefoot.StateJudgments
+public import Whitefoot.StateTypes
+public import Whitefoot.StatePlaces
+public import Whitefoot.StateRows
+public import Whitefoot.ReadTrees
+public import Whitefoot.ReadTreesProof
+public import Whitefoot.ArgumentCuts
+public import Whitefoot.StateReading
+public import Whitefoot.StateTypesProof
+public import Whitefoot.StatePlacesProof
+public import Whitefoot.StateRowsProof
+public import Whitefoot.StateReadingProof
+public import Whitefoot.SecondCaseBodies
+public import Whitefoot.SecondCaseStatements
+public import Whitefoot.SecondCaseProof.Parses
+public import Whitefoot.SecondCaseProof.Acceptance
+public import Whitefoot.SecondCaseWalk
+public import Whitefoot.SecondCaseOwnership
+public import Whitefoot.FirstCaseProbe
+public import Whitefoot.FirstCaseProof.Prelude
+public import Whitefoot.FirstCaseProof.Tokens
+public import Whitefoot.FirstCaseProof.Items
+public import Whitefoot.FirstCaseProof.Segments
+public import Whitefoot.FirstCaseProof.Give
+public import Whitefoot.FirstCaseProof.Refused
+public import Whitefoot.FirstCaseProof.Parses
+public import Whitefoot.FirstCaseProof.Joins
+public import Whitefoot.FirstCaseProof.Mutant
+public import Whitefoot.FirstCaseProof.Division
+public import Whitefoot.ConcurrencyLemmas
+public import Whitefoot.CleanupTransfers
+public import Whitefoot.ConcurrencyProof.Judgments
+public import Whitefoot.ConcurrencyProof.FrameReads
+public import Whitefoot.ConcurrencyProof.FrameRows
+public import Whitefoot.ConcurrencyProof.FrameObjects
+public import Whitefoot.ConcurrencyProof.FrameSites
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.Invariants
+public import Whitefoot.ConcurrencyProof.Guards
+public import Whitefoot.ConcurrencyProof.HeldApart
+public import Whitefoot.ConcurrencyProof.Holding
+public import Whitefoot.ConcurrencyProof.Separation
+public import Whitefoot.ConcurrencyProof.StrandOrder
+public import Whitefoot.ConcurrencyProof.StrandTrace
+public import Whitefoot.ConcurrencyProof.StateAccesses
+public import Whitefoot.ConcurrencyProof.StateOrder
+public import Whitefoot.ConcurrencyProof.HandleWitness
+public import Whitefoot.ConcurrencyProof.RaceFree
+public import Whitefoot.ConcurrencyProof.Exchange
+public import Whitefoot.ConcurrencyProof.PlacesAbove
+public import Whitefoot.ConcurrencyProof.SerialLevels
+public import Whitefoot.ConcurrencyProof.SerialShared
+public import Whitefoot.ConcurrencyProof.SerialJoins
+public import Whitefoot.ConcurrencyProof.SerialApart
+public import Whitefoot.ConcurrencyProof.SerialOrder
+public import Whitefoot.ConcurrencyProof.SerialOutside
+public import Whitefoot.ConcurrencyProof.SerialBelow
+public import Whitefoot.ConcurrencyProof.SerialOutsideRow
+public import Whitefoot.ConcurrencyProof.SerialLike
+public import Whitefoot.ConcurrencyProof.SerialStep
+public import Whitefoot.ConcurrencyProof.SerialChildren
+public import Whitefoot.ConcurrencyProof.SerialLower
+public import Whitefoot.ConcurrencyProof.SerialReduce
+public import Whitefoot.ConcurrencyProof.SerialBeside
+public import Whitefoot.ConcurrencyProof.SerialMemberRow
+public import Whitefoot.ConcurrencyProof.SerialFirst
+public import Whitefoot.ConcurrencyProof.SerialMember
+public import Whitefoot.ConcurrencyProof.SerialMemberStart
+public import Whitefoot.ConcurrencyProof.SerialControl
+public import Whitefoot.ConcurrencyProof.SerialMemberPlaces
+public import Whitefoot.ConcurrencyProof.SerialMemberTwin
+public import Whitefoot.ConcurrencyProof.SerialMemberStep
+public import Whitefoot.ConcurrencyProof.SerialMemberOwed
+public import Whitefoot.ConcurrencyProof.SerialMemberShared
+public import Whitefoot.ConcurrencyProof.SerialMemberCalls
+public import Whitefoot.ConcurrencyProof.SerialReturn
+public import Whitefoot.ConcurrencyProof.SerialEffects
+public import Whitefoot.ConcurrencyProof.SerialMemberEffect
+public import Whitefoot.ConcurrencyProof.SerialMemberRuns
+public import Whitefoot.ConcurrencyProof.SerialMemberRebuilt
+public import Whitefoot.ConcurrencyProof.SerialAbove
+public import Whitefoot.ConcurrencyProof.SerialMemberClose
+public import Whitefoot.ConcurrencyProof.SerialRowShared
+public import Whitefoot.ConcurrencyProof.SerialRowStore
+public import Whitefoot.ConcurrencyProof.SerialRowMember
+public import Whitefoot.ConcurrencyProof.SerialRows
+public import Whitefoot.ConcurrencyProof.SerialCalls
+public import Whitefoot.ConcurrencyProof.SerialPending
+public import Whitefoot.ConcurrencyProof.SerialLaunch
+public import Whitefoot.ConcurrencyProof.SerialLaunchSite
+public import Whitefoot.ConcurrencyProof.SerialLaunchMember
+public import Whitefoot.ConcurrencyProof.SerialJoin
+public import Whitefoot.ConcurrencyProof.SerialOthers
+public import Whitefoot.ConcurrencyProof.SerialBack
+public import Whitefoot.ConcurrencyProof.Serial
+public import Whitefoot.ConcurrencyProof.SerialBackProof
+public import Whitefoot.ConcurrencyProof.CleanupSteps
+public import Whitefoot.ConcurrencyProof.CleanupMachines
+public import Whitefoot.ConcurrencyProof.HandleCounts
+public import Whitefoot.ConcurrencyProof.HandleCells
+public import Whitefoot.ConcurrencyProof.HandleRoom
+public import Whitefoot.ConcurrencyProof.RecountSide
+public import Whitefoot.ConcurrencyProof.FrameRepeated
+public import Whitefoot.ConcurrencyProof.CleanupOrder
+public import Whitefoot.ConcurrencyProof.CleanupReached
+public import Whitefoot.ConcurrencyProof.CleanupSettle
+public import Whitefoot.ConcurrencyProof.MoreHandles
+public import Whitefoot.ConcurrencyProof.OwedEnds
+public import Whitefoot.ConcurrencyProof.StepQueue
+public import Whitefoot.ConcurrencyProof.CleanupBeside
+public import Whitefoot.ConcurrencyProof.CleanedMachines
+public import Whitefoot.ConcurrencyProof.CleanupsAfterStep
+public import Whitefoot.ConcurrencyProof.CleanupsDone
+public import Whitefoot.ConcurrencyProof.HostWaits
+public import Whitefoot.ConcurrencyProof.StepReadings
+public import Whitefoot.ConcurrencyProof.CleanupThenStep
+public import Whitefoot.ConcurrencyProof.MemberSteps
+public import Whitefoot.ConcurrencyProof.DrainedSquare
+public import Whitefoot.ConcurrencyProof.DrainedExchange
+public import Whitefoot.ConcurrencyProof.EquivalentSteps
+public import Whitefoot.ConcurrencyProof.MemberBeside
+public import Whitefoot.ConcurrencyProof.MemberCleanup
+public import Whitefoot.ConcurrencyProof.MemberObjects
+public import Whitefoot.ConcurrencyProof.MemberRowPairs
+public import Whitefoot.ConcurrencyProof.MemberStands
+public import Whitefoot.ConcurrencyProof.MemberFresh
+public import Whitefoot.ConcurrencyProof.MemberHolders
+public import Whitefoot.ConcurrencyProof.MemberInTurn
+public import Whitefoot.ConcurrencyProof.MemberOutside
+public import Whitefoot.ConcurrencyProof.MemberSharedHandles
+public import Whitefoot.ConcurrencyProof.MemberLastEnds
+public import Whitefoot.ConcurrencyProof.MemberRepeat
+public import Whitefoot.ConcurrencyProof.HandleEnds
+public import Whitefoot.ConcurrencyProof.MemberTogether
+public import Whitefoot.ConcurrencyProof.MemberStepsApart
+public import Whitefoot.ConcurrencyProof.OwedReceivers
+public import Whitefoot.ConcurrencyProof.MemberWords
+public import Whitefoot.ConcurrencyProof.Reorder
+public import Whitefoot.ConcurrencyProof.ReorderEvents
+public import Whitefoot.ConcurrencyProof.ReorderItems
+public import Whitefoot.ConcurrencyProof.ReorderTree
+public import Whitefoot.ConcurrencyProof.ReorderPairs
+public import Whitefoot.ConcurrencyProof.ReorderOrders
+public import Whitefoot.ConcurrencyProof.ReorderRuns
+public import Whitefoot.ConcurrencyProof.LateSteps
+public import Whitefoot.ConcurrencyProof.Observables
+public import Whitefoot.ConcurrencyProof.HostTermination
+public import Whitefoot.ConcurrencyProof.MemberHandles
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+public import Whitefoot.ConcurrencyProof.MemberLineage.Locality
+public import Whitefoot.ConcurrencyProof.MemberLineage.Lifecycle
+public import Whitefoot.ConcurrencyProof.MemberLineage.Origins
+public import Whitefoot.ConcurrencyProof.MemberLineage.Lookup
+public import Whitefoot.ConcurrencyProof.MemberLineage.Launch
+public import Whitefoot.ConcurrencyProof.MemberLineage.Access
+public import Whitefoot.ConcurrencyProof.MemberLineage.Invariant
+public import Whitefoot.ConcurrencyProof.MemberLineage.Advance
+public import Whitefoot.ConcurrencyProof.MemberLineage.Ordinary
+public import Whitefoot.ConcurrencyProof.MemberLineage.Schedule
+public import Whitefoot.ConcurrencyProof.MemberLineage.Rows
+public import Whitefoot.ConcurrencyProof.MemberLineage.Frames
+public import Whitefoot.ConcurrencyProof.MemberLineage.Allocation
+public import Whitefoot.ConcurrencyProof.MemberLineage.Context
+public import Whitefoot.ConcurrencyProof.MemberLineage.InOrder
+public import Whitefoot.ConcurrencyProof.MemberLineage.Taken
+public import Whitefoot.ConcurrencyProof.MemberLineage.Controls
+public import Whitefoot.ConcurrencyProof.MemberLineage.Paths
+public import Whitefoot.ConcurrencyProof.MemberLineage.Divergence
+public import Whitefoot.ConcurrencyProof.MemberLineage.History
+public import Whitefoot.ConcurrencyProof.MemberLineage
+public import Whitefoot.ConcurrencyProof.MembersNeverWait
+public import Whitefoot.ConcurrencyProof.MemberScopes
+public import Whitefoot.ConcurrencyProof.MemberGuards
+public import Whitefoot.ConcurrencyProof.MemberSpares
+public import Whitefoot.ConcurrencyProof.MemberPlaceSources
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryMachine
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryData
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryPath
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryStep
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryModes
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryLaunch
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryControl
+public import Whitefoot.ConcurrencyProof.MemberOrdinaryPlaces
+public import Whitefoot.ConcurrencyProof.MemberObjectPlaces
+public import Whitefoot.ConcurrencyProof.MemberPlaces
+public import Whitefoot.ConcurrencyProof.MemberTakes
+public import Whitefoot.ConcurrencyProof.MemberRows
+public import Whitefoot.ConcurrencyProof.MemberPending
+public import Whitefoot.ConcurrencyProof.MemberTransfer
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.ConcurrencyProof.JoinLaunch
+public import Whitefoot.ConcurrencyProof.JoinWrites
+public import Whitefoot.ConcurrencyProof.Redirects
+public import Whitefoot.PhysicalReading
+public import Whitefoot.ConcurrencyProof.JoinAvailable
+public import Whitefoot.ConcurrencyProof.StepEvents
+public import Whitefoot.ConcurrencyProof.LaunchAccesses
+public import Whitefoot.ConcurrencyProof.JoinReduce
+public import Whitefoot.ConcurrencyProof.ReplaySides
+public import Whitefoot.ConcurrencyProof.ReplayEntry
+public import Whitefoot.ConcurrencyProof.ReplayAccess
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.ConcurrencyProof.ReplayEffects
+public import Whitefoot.ConcurrencyProof.ReplayControl
+public import Whitefoot.ConcurrencyProof.ReplayPlaces
+public import Whitefoot.ConcurrencyProof.ReplayRows
+public import Whitefoot.ConcurrencyProof.ReplayKeep
+public import Whitefoot.ConcurrencyProof.ReplayTurn
+public import Whitefoot.ConcurrencyProof.ReplayMatch
+public import Whitefoot.ConcurrencyProof.ReplayEdits
+public import Whitefoot.ConcurrencyProof.MemberEdits
+public import Whitefoot.ConcurrencyProof.MemberParents
+public import Whitefoot.ConcurrencyProof.MemberRowRun
+public import Whitefoot.ConcurrencyProof.MemberRowControl
+public import Whitefoot.ConcurrencyProof.ReplayOwed
+public import Whitefoot.ConcurrencyProof.ObjectBirths
+public import Whitefoot.ConcurrencyProof.ReplayAdvance
+public import Whitefoot.ConcurrencyProof.SoloHeld
+public import Whitefoot.ConcurrencyProof.ReplayCleanup
+public import Whitefoot.ConcurrencyProof.ReplayRelease
+public import Whitefoot.ConcurrencyProof.ReplayChildWrites
+public import Whitefoot.ConcurrencyProof.ReplayStorage
+public import Whitefoot.ConcurrencyProof.JoinReplay
+public import Whitefoot.ConcurrencyProof.JoinStart
+public import Whitefoot.ConcurrencyProof.JoinPaths
+public import Whitefoot.ConcurrencyProof.JoinChildWalk
+public import Whitefoot.ConcurrencyProof.JoinChildSources
+public import Whitefoot.ConcurrencyProof.JoinChildLocal
+public import Whitefoot.ConcurrencyProof.JoinLaunchInputs
+public import Whitefoot.ConcurrencyProof.JoinSiblingsApart
+public import Whitefoot.ConcurrencyProof.SoloAccessesApart
+public import Whitefoot.ConcurrencyProof.JoinInputs
+public import Whitefoot.ConcurrencyProof.JoinObjects
+public import Whitefoot.ConcurrencyProof.ObjectRoots
+public import Whitefoot.ConcurrencyProof.ObjectEvents
+public import Whitefoot.ConcurrencyProof.ChildEventsFine
+public import Whitefoot.ConcurrencyProof.ChildEventsControl
+public import Whitefoot.ConcurrencyProof.ChildQueue
+public import Whitefoot.ConcurrencyProof.ChildObjectEvents
+public import Whitefoot.ConcurrencyProof.ReleasePrefix
+public import Whitefoot.ConcurrencyProof.SilentFork
+public import Whitefoot.ConcurrencyProof.SilentPaths
+public import Whitefoot.ConcurrencyProof.SilentReplay
+public import Whitefoot.ConcurrencyProof.JoinObjectInputs
+public import Whitefoot.ConcurrencyProof.JoinFrozen
+public import Whitefoot.ConcurrencyProof.JoinWords
+public import Whitefoot.ConcurrencyProof.JoinSegments
+public import Whitefoot.ConcurrencyProof.JoinStorage
+public import Whitefoot.ConcurrencyProof.JoinCopies
+public import Whitefoot.ConcurrencyProof.CopyEntries
+public import Whitefoot.ConcurrencyProof.OneCell
+public import Whitefoot.ConcurrencyProof.ElementJoin
+public import Whitefoot.ConcurrencyProof.JoinOrder
+public import Whitefoot.ConcurrencyProof.MemberJoin
+public import Whitefoot.ConcurrencyProof.StepWalk
+public import Whitefoot.ConcurrencyProof.OrderedMembers
+public import Whitefoot.ConcurrencyProof.ShiftWalk
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ConcurrencyProof.MemberBirths
+public import Whitefoot.ConcurrencyProof.FrameStep
+public import Whitefoot.ConcurrencyProof.CellWriteValues
+public import Whitefoot.ConcurrencyProof.CellWriteback
+public import Whitefoot.ConcurrencyProof.CellDelivery
+public import Whitefoot.ConcurrencyProof.CellTransfer
+public import Whitefoot.ConcurrencyProof.CellPrefixValues
+public import Whitefoot.ConcurrencyProof.CellReturnValues
+public import Whitefoot.ConcurrencyProof.CellTargetAccess
+public import Whitefoot.ConcurrencyProof.OwnStep
+public import Whitefoot.ConcurrencyProof.AlikeProof
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.StrandOrigins
+public import Whitefoot.ConcurrencyProof.RunningFrames
+public import Whitefoot.ConcurrencyProof.StepReasons
+public import Whitefoot.ConcurrencyProof.FirstFrames
+public import Whitefoot.ConcurrencyProof.SourceStops
+public import Whitefoot.ConcurrencyProof.PlainPoints
+public import Whitefoot.ConcurrencyProof.TraceKinds
+public import Whitefoot.ConcurrencyProof.ReferencesOpen
+public import Whitefoot.ConcurrencyProof.CopiesUnnamed
+public import Whitefoot.SourceCopies
+public import Whitefoot.ConcurrencyProof.DeterminismSteps
+public import Whitefoot.ConcurrencyProof.StepActs
+public import Whitefoot.ConcurrencyProof.StepCounts
+public import Whitefoot.ConcurrencyProof.StrandSteps
+public import Whitefoot.ConcurrencyProof.StepOrders
+public import Whitefoot.ConcurrencyProof.StepKeeps
+public import Whitefoot.ConcurrencyProof.StepSquare
+public import Whitefoot.ConcurrencyProof.WordAccess
+public import Whitefoot.ConcurrencyProof.StepUses
+public import Whitefoot.ConcurrencyProof.StepHistory
+public import Whitefoot.ConcurrencyProof.HandlePlaces
+public import Whitefoot.ConcurrencyProof.HandleOrder
+public import Whitefoot.ConcurrencyProof.HandleStores
+public import Whitefoot.ConcurrencyProof.HandleHolders
+public import Whitefoot.ConcurrencyProof.HandleTurns
+public import Whitefoot.ConcurrencyProof.EndingSteps
+public import Whitefoot.ConcurrencyProof.HandleMoves
+public import Whitefoot.ConcurrencyProof.HolderJoins
+public import Whitefoot.ConcurrencyProof.HolderOrder
+public import Whitefoot.ConcurrencyProof.HolderSources
+public import Whitefoot.ConcurrencyProof.HolderSteps
+public import Whitefoot.ConcurrencyProof.IndependentReads
+public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.ReadyArrivalsProof
+public import Whitefoot.FactsStep
+public import Whitefoot.FactsClosure
+public import Whitefoot.FirstCaseSchedules
+public import Whitefoot.FirstCaseProgress
+public import Whitefoot.FirstCaseProof.WalkTest
+public import Whitefoot.FirstCaseProof.WalkPart0
+public import Whitefoot.FirstCaseProof.WalkPart1
+public import Whitefoot.FirstCaseProof.WalkPart2
+public import Whitefoot.FirstCaseProof.WalkPart3
+public import Whitefoot.FirstCaseWalk
+public import Whitefoot.FirstCaseRealizes
+public import Whitefoot.FirstCaseSafety
+public import Whitefoot.WaitRestoration
+public import Whitefoot.WaitingChild
+public import Whitefoot.WaitingChildKept
+public import Whitefoot.RelayCase
+public import Whitefoot.RelayLevels
+public import Whitefoot.FirstCaseDivision
+public import Whitefoot.FirstCaseDivisionStuck
+public import Whitefoot.ReferentOperand
+public import Whitefoot.SyntaxProof.ReferentOperand
+public import Whitefoot.FirstCaseProof.DivisorRead
+public import Whitefoot.FirstCaseDivisionWalk
+public import Whitefoot.FirstCasePredicted
+public import Whitefoot.FirstCaseDivisionFacts
+public import Whitefoot.FirstCaseFacts
+public import Whitefoot.FirstCaseProof.FactsParts
+public import Whitefoot.FirstCaseProof.FactsPart0
+public import Whitefoot.FirstCaseProof.FactsPart1
+public import Whitefoot.FirstCaseProof.FactsPart2
+public import Whitefoot.FirstCaseProof.FactsPart3
+public import Whitefoot.FirstCaseProof.FactsPart4
+public import Whitefoot.FirstCaseProof.FactsPart5
+public import Whitefoot.FirstCaseProof.FactsClosure
+public import Whitefoot.FirstCaseProof.DivisionPart0
+public import Whitefoot.FirstCaseProof.DivisionPart1
+public import Whitefoot.FirstCaseProof.DivisionPart2
+public import Whitefoot.FirstCaseProof.DivisionPart3
+public import Whitefoot.FirstCaseProof.DivisionPart4
+public import Whitefoot.FirstCaseProof.DivisionPart5
+public import Whitefoot.FirstCaseProof.DivisionClosure
+public import Whitefoot.FirstCaseWhole
+public import Whitefoot.MemberRows
+public import Whitefoot.MemberRowsProof
+public import Whitefoot.RootNames
+public import Whitefoot.RowsAlong
+public import Whitefoot.MemberView
+public import Whitefoot.MemberSteps
+public import Whitefoot.MemberSelections
+public import Whitefoot.OwnProofs.NamedSelections
+public import Whitefoot.OwnProofs.NamedPrefixes
+public import Whitefoot.OwnProofs.NamedBindings
+public import Whitefoot.OwnProofs.NamedTypes
+public import Whitefoot.OwnProofs.NamedLocations
+public import Whitefoot.OwnProofs.NamedAccess
+public import Whitefoot.OwnProofs.NamedAnswers
+public import Whitefoot.OwnProofs.NamedGrounds
+public import Whitefoot.OwnProofs.NamedRows
+public import Whitefoot.OwnProofs.NamedFrame
+public import Whitefoot.MemberReaders
+public import Whitefoot.MergedStates
+public import Whitefoot.SiteCells
+public import Whitefoot.SiteJudges
+public import Whitefoot.ReferenceFlow
+public import Whitefoot.ReferenceLedger
+public import Whitefoot.SiteReading
+public import Whitefoot.OperandIntervals
+public import Whitefoot.SiteStates
+public import Whitefoot.SoloTable
+public import Whitefoot.SiteProductProof
+public import Whitefoot.QuotientProof
+public import Whitefoot.QuotientPublication
+public import Whitefoot.QuotientRows
+public import Whitefoot.QuotientValues
+public import Whitefoot.SiteTypes
+public import Whitefoot.SiteTypesProof
+public import Whitefoot.SiteHeld
+public import Whitefoot.SiteHeldProof
+public import Whitefoot.SiteJudgesProof
+public import Whitefoot.LaunchSteps
+public import Whitefoot.SoloOffsets
+public import Whitefoot.SoloReadSources
+public import Whitefoot.SoloHeader
+public import Whitefoot.SoloAgreement
+public import Whitefoot.SiteCallProof
+public import Whitefoot.SiteWithdrawal
+public import Whitefoot.SoloArgumentNames
+public import Whitefoot.SoloStarts
+public import Whitefoot.SourceSites
+public import Whitefoot.OverlapCase
+public import Whitefoot.OverlapCaseWalk
+public import Whitefoot.OverlapCaseResults
+public import Whitefoot.OverlapStall
+public import Whitefoot.OverlapCaseProof.Judged
+public import Whitefoot.OverlapCaseProof.Parses
+public import Whitefoot.SourceSitesProof
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.SourceCallRows
+public import Whitefoot.SourceRowsRealize
+public import Whitefoot.SourceArguments
+public import Whitefoot.OverlapCaseProof.Choice
+public import Whitefoot.PremiseForms
+public import Whitefoot.PremiseFormsProof
+public import Whitefoot.PremiseWalk
+public import Whitefoot.OverlapCaseProof.PremisesTest
+public import Whitefoot.OverlapCaseProof.PremisesPart0
+public import Whitefoot.OverlapCaseProof.PremisesPart1
+public import Whitefoot.OverlapCasePremisesWalk
+public import Whitefoot.OverlapCasePremises
+public import Whitefoot.OverlapCaseTrees
+public import Whitefoot.ConcurrencyProof.MemberOtherSteps
+public import Whitefoot.ConcurrencyProof.MemberPrefixes
+public import Whitefoot.ConcurrencyProof.MemberPrefixInduction
+public import Whitefoot.ConcurrencyProof.MemberDefined
+public import Whitefoot.ConcurrencyProof.AdjacentRace
+public import Whitefoot.ConcurrencyProof.TakenTurns
+public import Whitefoot.ConcurrencyProof.ForeignNames
+public import Whitefoot.ConcurrencyProof.GuardPoints
+public import Whitefoot.ConcurrencyProof.StepAfter
+public import Whitefoot.ConcurrencyProof.UseSources
+public import Whitefoot.ConcurrencyProof.StepsPass
+public import Whitefoot.ConcurrencyProof.RowSplits
+public import Whitefoot.ConcurrencyProof.CommutingSteps
+public import Whitefoot.ConcurrencyProof.KeptEnds
+public import Whitefoot.ConcurrencyProof.Theorems
+public import Whitefoot.ConcurrencyProof.HandleLeaves
+public import Whitefoot.ConcurrencyProof.HandleSources
+public import Whitefoot.ConcurrencyProof.RootChanges
+public import Whitefoot.ConcurrencyProof.CleanupOwned
+public import Whitefoot.ConcurrencyProof.StepHandles
+public import Whitefoot.ConcurrencyProof.BesideObjects
+public import Whitefoot.ConcurrencyProof.OutsideHandles
+public import Whitefoot.ConcurrencyProof.HandlesFaithful
+public import Whitefoot.ConcurrencyProof.HandleBridges
+public import Whitefoot.ConcurrencyProof.HandleRows
+public import Whitefoot.ConcurrencyProof.HandleDelivery
+public import Whitefoot.ConcurrencyProof.StarterPlaces
+public import Whitefoot.ConcurrencyProof.SourceMembers
+public import Whitefoot.ConcurrencyProof.VariedStore
+public import Whitefoot.ConcurrencyProof.VariedParts
+public import Whitefoot.ConcurrencyProof.OperandRows
+public import Whitefoot.ConcurrencyProof.AccumulatingRow
+public import Whitefoot.ConcurrencyProof.CellRows
+public import Whitefoot.ConcurrencyProof.VariedStep
+public import Whitefoot.ConcurrencyProof.CellSteps
+public import Whitefoot.ConcurrencyProof.CellRuns
+public import Whitefoot.ConcurrencyProof.PartRuns
+public import Whitefoot.ConcurrencyProof.PartRows
+public import Whitefoot.ConcurrencyProof.PartComparison
+public import Whitefoot.ConcurrencyProof.PartSteps
+public import Whitefoot.ConcurrencyProof.PartActions
+public import Whitefoot.ConcurrencyProof.HeldValues
+public import Whitefoot.ConcurrencyProof.HeldRuns
+public import Whitefoot.ConcurrencyProof.HeldRows
+public import Whitefoot.ConcurrencyProof.SettledRows
+public import Whitefoot.ConcurrencyProof.HeldEnds
+public import Whitefoot.ConcurrencyProof.HeldSteps
+public import Whitefoot.ConcurrencyProof.CalleeAccumulates
+public import Whitefoot.ConcurrencyProof.CellLaws
+public import Whitefoot.ConcurrencyProof.MemberAccumulates
+public import Whitefoot.ConcurrencyProof.MemberKeeps
+public import Whitefoot.Types
+public import Whitefoot.TypeArguments
+public import Whitefoot.ArgumentTable
+public import Whitefoot.PropertyTable
+public import Whitefoot.Summaries
+public import Whitefoot.Layout
+public import Whitefoot.Equality
+public import Whitefoot.Constants
+public import Whitefoot.Judgments
+public import Whitefoot.StatementsL3
+public import Whitefoot.TypeCells
+public import Whitefoot.Places
+public import Whitefoot.Ownership
+public import Whitefoot.OwnLiterals
+public import Whitefoot.References
+public import Whitefoot.Release
+public import Whitefoot.Realizes
+public import Whitefoot.WalkRealizes
+public import Whitefoot.WaitingForm
+public import Whitefoot.FirstCaseBodies
+public import Whitefoot.Interface.Deref
+public import Whitefoot.Interface.Relations
+public import Whitefoot.Interface.Constructs
+public import Whitefoot.OwnStatements
+public import Whitefoot.StatementHeaders
+public import Whitefoot.HandlePremises
+public import Whitefoot.HandlePremiseForms
+public import Whitefoot.SourceHandles
+public import Whitefoot.OwnProofs.Store
+public import Whitefoot.OwnProofs.Runs
+public import Whitefoot.OwnProofs.Common
+public import Whitefoot.OwnProofs.Strands
+public import Whitefoot.OwnProofs.ConstantsKept
+public import Whitefoot.OwnProofs.NodeAcceptance
+public import Whitefoot.OwnProofs.Interface
+public import Whitefoot.OwnProofs.RowEdit
+public import Whitefoot.OwnProofs.RowEditAccess
+public import Whitefoot.OwnProofs.RowEditFacts
+public import Whitefoot.OwnProofs.RowEditClass
+public import Whitefoot.OwnProofs.RowEditEvents
+public import Whitefoot.OwnProofs.RowEditShares
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.OwnProofs.SuffixOverlap
+public import Whitefoot.OwnProofs.Static
+public import Whitefoot.OwnProofs.RowInput
+public import Whitefoot.OwnProofs.RowSteps
+public import Whitefoot.OwnProofs.RowPrefixPositions
+public import Whitefoot.OwnProofs.RowPrefixBindings
+public import Whitefoot.OwnProofs.RowPrefixReferences
+public import Whitefoot.OwnProofs.StatesApart
+public import Whitefoot.OwnProofs.RowBinding
+public import Whitefoot.OwnProofs.RowPrefixWindows
+public import Whitefoot.OwnProofs.RowPrefixes
+public import Whitefoot.OwnProofs.RowEstablished
+public import Whitefoot.OwnProofs.RowEntryHolder
+public import Whitefoot.OwnProofs.RowNext
+public import Whitefoot.OwnProofs.RowCreate
+public import Whitefoot.OwnProofs.RowKept
+public import Whitefoot.OwnProofs.WordPlaces
+public import Whitefoot.OwnProofs.ArgumentWords
+public import Whitefoot.OwnProofs.Joins
+public import Whitefoot.OwnProofs.TargetIdentities
+public import Whitefoot.OwnProofs.SelectorIdentities
+public import Whitefoot.OwnProofs.KeySetCalls
+public import Whitefoot.OwnProofs.KeySetEdges
+public import Whitefoot.OwnProofs.KeySetEdits
+public import Whitefoot.OwnProofs.KeySetHeads
+public import Whitefoot.OwnProofs.RowKeyEdits
+public import Whitefoot.OwnProofs.RowKeySets
+public import Whitefoot.OwnProofs.RowComparison
+public import Whitefoot.OwnProofs.RowCuts
+public import Whitefoot.OwnProofs.RowPopComparison
+public import Whitefoot.OwnProofs.RowPop
+public import Whitefoot.OwnProofs.RowLastBinding
+public import Whitefoot.OwnProofs.TypedHandles
+public import Whitefoot.OwnProofs.CreationTrail
+public import Whitefoot.OwnProofs.TypedRoots
+public import Whitefoot.OwnProofs.RowFound
+public import Whitefoot.OwnProofs.EventHandles
+public import Whitefoot.OwnProofs.RowTyped
+public import Whitefoot.OwnProofs.ExitFacts
+public import Whitefoot.OwnProofs.ExitStacks
+public import Whitefoot.OwnProofs.ExitExclusive
+public import Whitefoot.OwnProofs.ExitLabels
+public import Whitefoot.OwnProofs.ExitControls
+public import Whitefoot.OwnProofs.ExitWholeNames
+public import Whitefoot.OwnProofs.ExitRootKept
+public import Whitefoot.OwnProofs.ExitRowKept
+public import Whitefoot.OwnProofs.ExitGuards
+public import Whitefoot.OwnProofs.ExitBinderSet
+public import Whitefoot.OwnProofs.WordsKept
+public import Whitefoot.OwnProofs.ExitStoreSame
+public import Whitefoot.OwnProofs.ExitControlSame
+public import Whitefoot.OwnProofs.ExitScopeOwn
+public import Whitefoot.OwnProofs.ExitRowAcc
+public import Whitefoot.OwnProofs.ExitPr
+public import Whitefoot.OwnProofs.ExitDests
+public import Whitefoot.OwnProofs.ExitHoldBase
+public import Whitefoot.OwnProofs.ExitHoldPend
+public import Whitefoot.OwnProofs.ExitHoldWait
+public import Whitefoot.OwnProofs.ExitHoldHead
+public import Whitefoot.OwnProofs.ExitHoldRow
+public import Whitefoot.OwnProofs.ExitHoldEnd
+public import Whitefoot.OwnProofs.ExitHoldCall
+public import Whitefoot.OwnProofs.ExitHolding
+public import Whitefoot.OwnProofs.ExitActs
+public import Whitefoot.OwnProofs.HoldingChanges
+public import Whitefoot.OwnProofs.ExitRoots
+public import Whitefoot.OwnProofs.ExitQueue
+public import Whitefoot.OwnProofs.ExitPending
+public import Whitefoot.OwnProofs.ExitTrace
+public import Whitefoot.OwnProofs.ExitLanding
+public import Whitefoot.OwnProofs.FrameKept
+public import Whitefoot.OwnProofs.FrameSteps
+public import Whitefoot.OwnProofs.ExitFrames
+public import Whitefoot.OwnProofs.ExitHistory
+public import Whitefoot.OwnProofs.StrandLocal
+public import Whitefoot.OwnProofs.StackLocal
+public import Whitefoot.OwnProofs.ExitSeparate
+public import Whitefoot.OwnProofs.ExitOthers
+public import Whitefoot.OwnProofs.LiveTargets
+public import Whitefoot.OwnProofs.LiveSelectors
+public import Whitefoot.OwnProofs.ValidRootsLive
+public import Whitefoot.OwnProofs.ReleaseWork
+public import Whitefoot.OwnProofs.RowOwners
+public import Whitefoot.OwnProofs.StackNext
+public import Whitefoot.OwnProofs.Exits
+public import Whitefoot.OwnProofs.Owed
+public import Whitefoot.OwnProofs.PendingObjectsEnded
+public import Whitefoot.OwnProofs.ConsumeKeeps
+public import Whitefoot.OwnProofs.OwedBinding
+public import Whitefoot.OwnProofs.OwedNoStore
+public import Whitefoot.OwnProofs.OwedRelease
+public import Whitefoot.OwnProofs.OwedObject
+public import Whitefoot.OwnProofs.OwedRetire
+public import Whitefoot.OwnProofs.StaticAccesses
+public import Whitefoot.OwnProofs.Cover
+public import Whitefoot.OwnProofs.CallAccess
+public import Whitefoot.OwnProofs.CallFill
+public import Whitefoot.OwnProofs.CallPosition
+public import Whitefoot.OwnProofs.CallProjection
+public import Whitefoot.OwnProofs.CallReplay
+public import Whitefoot.OwnProofs.CallEntry
+public import Whitefoot.OwnProofs.StackCalls
+public import Whitefoot.OwnProofs.CallHistory
+public import Whitefoot.OwnProofs.CallWaits
+public import Whitefoot.OwnProofs.CallReturn
+public import Whitefoot.OwnProofs.CallSteps
+public import Whitefoot.OwnProofs.StackOrder
+public import Whitefoot.OwnProofs.UnmadeObjects
+public import Whitefoot.OwnProofs.UnmadeBindings
+public import Whitefoot.OwnProofs.StackWrites
+public import Whitefoot.OwnProofs.RowEntries
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.OwnProofs.RowEntriesApart
+public import Whitefoot.OwnProofs.RowEntriesTyped
+public import Whitefoot.OwnProofs.SlotFilled
+public import Whitefoot.OwnProofs.RowOccupied
+public import Whitefoot.OwnProofs.FormedFit
+public import Whitefoot.OwnProofs.RowWrites
+public import Whitefoot.OwnProofs.RowFormed
+public import Whitefoot.OwnProofs.SlotOfFit
+public import Whitefoot.OwnProofs.WriteSource
+public import Whitefoot.OwnProofs.WrittenFits
+public import Whitefoot.OwnProofs.WrittenRoots
+public import Whitefoot.OwnProofs.EntryOccupancy
+public import Whitefoot.OwnProofs.StoreEdits
+public import Whitefoot.OwnProofs.RowEdits
+public import Whitefoot.OwnProofs.RowOuterEntry
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.RowInvalidation
+public import Whitefoot.OwnProofs.CopiedTarget
+public import Whitefoot.OwnProofs.RowHeldFit
+public import Whitefoot.PreludeFit
+public import Whitefoot.OwnProofs.RowFits
+public import Whitefoot.OwnProofs.RowDests
+public import Whitefoot.OwnProofs.StatementBindingsTyped
+public import Whitefoot.OwnProofs.OpenStateRootTyped
+public import Whitefoot.OwnProofs.RowFormedStep
+public import Whitefoot.OwnProofs.CallCover
+public import Whitefoot.OwnProofs.StructuralRow
+public import Whitefoot.OwnProofs.Narrowing
+public import Whitefoot.OwnProofs.FitEdit
+public import Whitefoot.OwnProofs.SourceHandles
+public import Whitefoot.OwnProofs.RowReads
+public import Whitefoot.OwnProofs.RowKeeps
+public import Whitefoot.OwnProofs.RowShape
+public import Whitefoot.OwnProofs.RowSelection
+public import Whitefoot.OwnProofs.RowBoundary
+public import Whitefoot.OwnProofs.RowBegins
+public import Whitefoot.OwnProofs.Waiting
+public import Whitefoot.OwnProofs.WaitingCreate
+public import Whitefoot.OwnProofs.Aliasing
+public import Whitefoot.OwnProofs.Consequences
+public import Whitefoot.OwnProofs.Resolution
+public import Whitefoot.OwnProofs.OccupiedSlots
+public import Whitefoot.OwnProofs.RangeLength
+public import Whitefoot.OwnProofs.DistinctReleases
+public import Whitefoot.OwnProofs.OccupiedReleases
+public import Whitefoot.OwnProofs.WalkOrder
+public import Whitefoot.OwnProofs.Handles
+public import Whitefoot.OwnProofs.ReleaseOwners
+public import Whitefoot.OwnProofs.ReleaseWalks
+public import Whitefoot.OwnProofs.HandleCount
+public import Whitefoot.OwnProofs.StrandJoins
+public import Whitefoot.OwnProofs.CallerShaped
+public import Whitefoot.OwnProofs.ReturnPlaces
+public import Whitefoot.OwnProofs.HandleMoves
+public import Whitefoot.OwnProofs.StrandCount
+public import Whitefoot.OwnProofs.CountRows
+public import Whitefoot.OwnProofs.CountControls
+public import Whitefoot.OwnProofs.CountReturns
+public import Whitefoot.OwnProofs.CountSteps
+public import Whitefoot.Reachability
+public import Whitefoot.OwnProofs.TerminalHandles
+public import Whitefoot.OwnProofs.HandlesAtEnd
+public import Whitefoot.OwnProofs.StateOrigins
+public import Whitefoot.OwnProofs.StateLanding
+public import Whitefoot.OwnProofs.StateRuns
+public import Whitefoot.OwnProofs.StateHeld
+public import Whitefoot.OwnProofs.BegunFrames
+public import Whitefoot.OwnProofs.ReferenceNames
+public import Whitefoot.OwnProofs.OpenBelow
+public import Whitefoot.OwnProofs.WaitingAbove
+public import Whitefoot.OwnProofs.WritableStates
+public import Whitefoot.OwnProofs.WaitingWrites
+public import Whitefoot.OwnProofs.WaitingKept
+public import Whitefoot.OwnProofs.SuppliedWaiting
+public import Whitefoot.OwnProofs.SuppliedResults
+public import Whitefoot.OwnProofs.SuppliedCreation
+public import Whitefoot.OwnProofs.Suspended
+public import Whitefoot.OwnProofs.RowControl
+public import Whitefoot.OwnProofs.RowStatements
+public import Whitefoot.OwnProofs.StartStep
+public import Whitefoot.OwnProofs.ShareStep
+public import Whitefoot.OwnProofs.OtherStrands
+public import Whitefoot.OwnProofs.RowStepsAgree
+public import Whitefoot.OwnProofs.UpdateTarget
+public import Whitefoot.OwnProofs.UpdateReturn
+public import Whitefoot.OwnProofs.AtomicEnds
+public import Whitefoot.OwnProofs.AtomicBegins
+public import Whitefoot.OwnProofs.HoldingEnds
+public import Whitefoot.OwnProofs.HostCalls
+public import Whitefoot.OwnProofs.HostPlaces
+public import Whitefoot.OwnProofs.HostWrites
+public import Whitefoot.OwnProofs.OpenStateShaped
+public import Whitefoot.OwnProofs.OpenStateRow
+public import Whitefoot.OwnProofs.SharesKept
+public import Whitefoot.OwnProofs.WaitingValid
+public import Whitefoot.OwnProofs.HostSites
+public import Whitefoot.OwnProofs.HostNow
+public import Whitefoot.OwnProofs.HostWaits
+public import Whitefoot.OwnProofs.HostSteps
+public import Whitefoot.OwnProofs.HostLeft
+public import Whitefoot.OwnProofs.OtherRoots
+public import Whitefoot.OwnProofs.UnheldStates
+public import Whitefoot.OwnProofs.CountHost
+public import Whitefoot.OwnProofs.OtherSteps
+public import Whitefoot.OwnProofs.SharesBound
+public import Whitefoot.OwnProofs.SharesReached
+public import Whitefoot.OwnProofs.ShiftsKeep
+public import Whitefoot.OwnProofs.WordsThere
+public import Whitefoot.OwnProofs.StartAgrees
+public import Whitefoot.OwnProofs.StartStore
+public import Whitefoot.OwnProofs.Arrivals
+public import Whitefoot.OwnProofs.CountedRuns
+public import Whitefoot.OwnProofs.StepShares
+public import Whitefoot.OwnProofs.StepSharesBinds
+public import Whitefoot.OwnProofs.StepSharesCalls
+public import Whitefoot.OwnProofs.TailArguments
+public import Whitefoot.OwnProofs.TailPassed
+public import Whitefoot.OwnProofs.TailSteps
+public import Whitefoot.OwnProofs.StepSharesOwed
+public import Whitefoot.OwnProofs.SavedKeys
+public import Whitefoot.OwnProofs.CallSpares
+public import Whitefoot.OwnProofs.StepSharesReturns
+public import Whitefoot.OwnProofs.StepSharesWaits
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.ReturnWrites
+public import Whitefoot.OwnProofs.WritesUnder
+public import Whitefoot.OwnProofs.CallWrites
+public import Whitefoot.OwnProofs.CallMoves
+public import Whitefoot.OwnProofs.CallKeeps
+public import Whitefoot.OwnProofs.CallBegins
+public import Whitefoot.OwnProofs.PassedValid
+public import Whitefoot.OwnProofs.PassedApart
+public import Whitefoot.OwnProofs.OwnedMoves
+public import Whitefoot.OwnProofs.PassedFits
+public import Whitefoot.OwnProofs.StartBegun
+public import Whitefoot.OwnProofs.EntryKeySets
+public import Whitefoot.OwnProofs.RowAgrees
+public import Whitefoot.Numeric
+public import Whitefoot.Float
+public import Whitefoot.Ops
+public import Whitefoot.OpLayout
+public import Whitefoot.OpFacts
+public import Whitefoot.OpRows
+public import Whitefoot.OpRowsFloat
+public import Whitefoot.OpWindows
+public import Whitefoot.OpTable
+public import Whitefoot.OpMeaning
+public import Whitefoot.OpJudgments
+public import Whitefoot.ExchangeOf
+public import Whitefoot.OpStatements
+public import Whitefoot.OpProof.Common
+public import Whitefoot.OpProof.DomainFailure
+public import Whitefoot.OpProof.Groups
+public import Whitefoot.OpProof.Hull
+public import Whitefoot.OpProof.FactsExact
+public import Whitefoot.OpProof.FactsOther
+public import Whitefoot.OpProof.Values
+public import Whitefoot.OpProof.Rounding
+public import Whitefoot.OpProof.Accumulate
+public import Whitefoot.OpProof.AccumulateOperands
+public import Whitefoot.OpProof.WindowFacts
+public import Whitefoot.PartUpdates
+public import Whitefoot.OpProof.Windows
+public import Whitefoot.OpProof.Singles
+public import Whitefoot.OpProof.Compose
+public import Whitefoot.OpProof.JudgedDomain
+public import Whitefoot.OperandViews
+public import Whitefoot.StateProof.OperandViews
+public import Whitefoot.StateProof.DomainAtom
+public import Whitefoot.Interfaces
+public import Whitefoot.Boundary
+public import Whitefoot.RelLink
+public import Whitefoot.Graph
+public import Whitefoot.Effects
+public import Whitefoot.Calls
+public import Whitefoot.Match
+public import Whitefoot.Judge
+public import Whitefoot.Host
+public import Whitefoot.Realize
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.RowCover
+public import Whitefoot.CallRuns
+public import Whitefoot.SiblingStatements
+public import Whitefoot.ArgumentStatements
+public import Whitefoot.Renaming
+public import Whitefoot.CallStatements
+public import Whitefoot.MatchProof
+public import Whitefoot.CellTypes
+public import Whitefoot.OpFit
+public import Whitefoot.CallProof.Dedup
+public import Whitefoot.CallProof.ExecutionEnd
+public import Whitefoot.CallProof.HostHistory
+public import Whitefoot.CallProof.HostWrites
+public import Whitefoot.CallProof.MatchArms
+public import Whitefoot.CallProof.Transfers
+public import Whitefoot.CallProof.Graph
+public import Whitefoot.CallProof.FrameMoves
+public import Whitefoot.CallProof.Children
+public import Whitefoot.CallProof.ActivationPoints
+public import Whitefoot.CallProof.NodeEnds
+public import Whitefoot.CallProof.Points
+public import Whitefoot.CallProof.Reasons
+public import Whitefoot.CallProof.Arms
+public import Whitefoot.CallProof.ResultCounts
+public import Whitefoot.CallProof.Progress
+public import Whitefoot.CallProof.Forwarding
+public import Whitefoot.CallProof.SavedFailure
+public import Whitefoot.CallProof.SavedFailureSource
+public import Whitefoot.CallProof.PropagationExecution
+public import Whitefoot.CallProof.Walks
+public import Whitefoot.CallProof.Removals
+public import Whitefoot.CallProof.KeptPaths
+public import Whitefoot.CallProof.CallWritten
+public import Whitefoot.CallProof.OutsideKept
+public import Whitefoot.CallProof.Standing
+public import Whitefoot.CallProof.Answers
+public import Whitefoot.CallProof.Widened
+public import Whitefoot.CallProof.Covers
+public import Whitefoot.CallProof.KeyAnswers
+public import Whitefoot.CallProof.Beginnings
+public import Whitefoot.CallProof.RowApart
+public import Whitefoot.CallProof.Named
+public import Whitefoot.CallProof.Climb
+public import Whitefoot.CallProof.Touches
+public import Whitefoot.CallProof.Launches
+public import Whitefoot.CallProof.Members
+public import Whitefoot.CallProof.ClosedStates
+public import Whitefoot.CallProof.RowWalks
+public import Whitefoot.CallProof.AccessCauses
+public import Whitefoot.CallProof.StrandTurns
+public import Whitefoot.CallProof.RowPlaces
+public import Whitefoot.CallProof.RowHits
+public import Whitefoot.CallProof.RowPaths
+public import Whitefoot.CallProof.RowSources
+public import Whitefoot.CallProof.RowClimb
+public import Whitefoot.CallProof.RowCovered
+public import Whitefoot.CallProof.MemberTrace
+public import Whitefoot.CallProof.AccessBlocks
+public import Whitefoot.CallProof.AccessTurns
+public import Whitefoot.CallProof.MemberPairs
+public import Whitefoot.CallProof.PhysicalLaunch
+public import Whitefoot.CallProof.MemberRedirect
+public import Whitefoot.CallProof.MemberCells
+public import Whitefoot.CallProof.MemberHistory
+public import Whitefoot.CallProof.MemberWalk
+public import Whitefoot.CallProof.MemberStart
+public import Whitefoot.CallProof.MemberTouches
+public import Whitefoot.CallProof.MemberLengths
+public import Whitefoot.CallProof.MemberReleases
+public import Whitefoot.CallProof.MemberOrigins
+public import Whitefoot.CallProof.MemberLive
+public import Whitefoot.CallProof.MemberResults
+public import Whitefoot.CallProof.MemberSupplied
+public import Whitefoot.CallProof.MemberClimb
+public import Whitefoot.CallProof.MemberInitial
+public import Whitefoot.CallProof.MemberExternal
+public import Whitefoot.CallProof.MemberHit
+public import Whitefoot.CallProof.MemberListed
+public import Whitefoot.CallProof.MemberCuts
+public import Whitefoot.CallProof.MemberCompanion
+public import Whitefoot.CallProof.MemberWindow
+public import Whitefoot.CallProof.MemberContributions
+public import Whitefoot.CallProof.MemberFull
+public import Whitefoot.CallProof.MemberWrites
+public import Whitefoot.CallProof.MemberChildren
+public import Whitefoot.CallProof.MemberOperands
+public import Whitefoot.CallProof.MemberRoots
+public import Whitefoot.CallProof.CopyOrigins
+public import Whitefoot.CallProof.MemberInherited
+public import Whitefoot.CallProof.MemberLayer
+public import Whitefoot.ConcurrencyProof.SourceStarts
+public import Whitefoot.ConcurrencyProof.SourceTargets
+public import Whitefoot.ConcurrencyProof.SourceDomains
+public import Whitefoot.ConcurrencyProof.SourceCopyWrites
+public import Whitefoot.ConcurrencyProof.SourceCopyValues
+public import Whitefoot.ConcurrencyProof.SourceTargetRights
+public import Whitefoot.CallProof.MemberHandleReads
+public import Whitefoot.CallProof.MemberHandleMoves
+public import Whitefoot.CallProof.MemberHandleSources
+public import Whitefoot.CallProof.MemberHandleJoins
+public import Whitefoot.CallProof.MemberBesideCall
+public import Whitefoot.CallProof.MemberHolderLayers
+public import Whitefoot.CallProof.MemberHolderStates
+public import Whitefoot.CallProof.MemberHolderAccess
+public import Whitefoot.CallProof.MemberFrozen
+public import Whitefoot.CallProof.MemberBases
+public import Whitefoot.CallProof.OtherAccesses
+public import Whitefoot.CallProof.RowOutside
+public import Whitefoot.CallProof.Unopened
+public import Whitefoot.CallProof.RowNodes
+public import Whitefoot.CallProof.Kept
+public import Whitefoot.CallProof.RangeVerdict
+public import Whitefoot.CallProof.RangeElements
+public import Whitefoot.CallProof.OwnEntries
+public import Whitefoot.CallProof.Arguments
+public import Whitefoot.CallProof.RowComposes
+public import Whitefoot.Problem
+public import Whitefoot.Theory
+public import Whitefoot.Completion
+public import Whitefoot.Naming
+public import Whitefoot.Derivation
+public import Whitefoot.DerivationStatements
+public import Whitefoot.DerivationParts
+public import Whitefoot.DerivationProof.Affine
+public import Whitefoot.DerivationProof.Solve
+public import Whitefoot.DerivationProof.FM
+public import Whitefoot.DerivationProof.Theory
+public import Whitefoot.DerivationProof.Elaborate
+public import Whitefoot.DerivationProof.Names
+public import Whitefoot.DerivationProof.Decide
+public import Whitefoot.DerivationProof.Choice
+public import Whitefoot.DerivationProof.Setwise
+public import Whitefoot.DerivationProof.Compose
+public import Whitefoot.DerivationProof.PartBounds
+public import Whitefoot.DerivationProof.PartTheory
+public import Whitefoot.DerivationProof.PartPairs
+public import Whitefoot.DerivationProof.PartGains
+public import Whitefoot.DerivationProof.PartTrials
+public import Whitefoot.DerivationProof.PartSettle
+public import Whitefoot.DerivationProof.Parts
+public import Whitefoot.DerivationProof.Evaluate
+public import Whitefoot.ObligationProblem.TheoryProof
+public import Whitefoot.ObligationProblem.LeafProof
+public import Whitefoot.ObligationProblem.TermProof
+public import Whitefoot.ObligationProblem.RelProof
+public import Whitefoot.ObligationProblem.MeasureProof
+public import Whitefoot.ObligationProblem.Interp
+public import Whitefoot.ObligationProblem.KeptProof
+public import Whitefoot.ObligationProblem.HeaderProof
+public import Whitefoot.ObligationProblem.ZoneProof
+public import Whitefoot.ObligationProblem.WindowProof
+public import Whitefoot.ObligationProblem.ModelProof
+public import Whitefoot.ObligationProblem.SameProof
+public import Whitefoot.ObligationProblem.FactProof
+public import Whitefoot.ObligationProblem.LeftProof
+public import Whitefoot.ObligationProblem.ClauseProof
+public import Whitefoot.ObligationProblem.ValuesProof
+public import Whitefoot.ObligationProblem.Derives
+public import Whitefoot.ObligationProblem.HeldProof
+public import Whitefoot.ObligationProblem.DerivesProof
+public import Whitefoot.HeaderIdentities
+public import Whitefoot.HeaderPaths
+public import Whitefoot.StateProof.Header.Targets
+public import Whitefoot.StateProof.Header.Indices
+public import Whitefoot.StateProof.Header.Walk
+public import Whitefoot.StateProof.Header.Slots
+public import Whitefoot.StateProof.Header.Descriptor
+public import Whitefoot.StateProof.Header.Physical
+public import Whitefoot.StateProof.Header.Roots
+public import Whitefoot.StateProof.Header.Correspondence
+public import Whitefoot.StateProof.Identities
+public import Whitefoot.StateProof.HeaderAnswers
+public import Whitefoot.StateProof.Measures
+public import Whitefoot.StateProof.PlainMeasures
+public import Whitefoot.StateProof.MappedMeasures
+public import Whitefoot.StateProof.HeaderMeasures
+public import Whitefoot.StateProof.ActMeasures
+public import Whitefoot.StateProof.AtomicMeasures
+public import Whitefoot.StateProof.SourceMeasures
+public import Whitefoot.DescribeProof.EdgeMeasures
+public import Whitefoot.DescribeProof.TransferShapes
+public import Whitefoot.DescribeProof.SourceEdgeShapes
+public import Whitefoot.DescribeProof.MeasureCells
+public import Whitefoot.StateProof.ReturnMeasures
+public import Whitefoot.Modules.View
+public import Whitefoot.Modules.Written
+public import Whitefoot.Modules.Graph
+public import Whitefoot.Modules.Selection
+public import Whitefoot.Modules.Inventory
+public import Whitefoot.Modules.Resolution
+public import Whitefoot.Modules.Correspondence
+public import Whitefoot.Modules.Composition
+public import Whitefoot.Modules.Statements
+public import Whitefoot.Modules.Acyclic
+public import Whitefoot.Modules.ClosedWorld
+public import Whitefoot.Modules.HeapComponents
+public import Whitefoot.Modules.GraphFacts
+public import Whitefoot.Modules.ScopedReads
+public import Whitefoot.Modules.Locality
+public import Whitefoot.Modules.ResolutionProof
+public import Whitefoot.Modules.CompositionProof
+public import Whitefoot.Names
+public import Whitefoot.TypeShapes
+public import Whitefoot.BindingKeys
+public import Whitefoot.ArgumentReader
+public import Whitefoot.Declarations
+public import Whitefoot.Typing
+public import Whitefoot.Generics
+public import Whitefoot.WrittenArguments
+public import Whitefoot.WrittenGraph
+public import Whitefoot.TypeLayers
+public import Whitefoot.LayoutSearch
+public import Whitefoot.LayoutReports
+public import Whitefoot.Chapter6
+public import Whitefoot.ModuleInputs
+public import Whitefoot.TypeProof.Domains
+public import Whitefoot.TypeProof.SourceFormat
+public import Whitefoot.TypeProof.Expansion
+public import Whitefoot.TypeProof.ArgumentScopes
+public import Whitefoot.TypeProof.NominalOrigins
+public import Whitefoot.TypeProof.Dependencies
+public import Whitefoot.TypeProof.ArgumentChecks
+public import Whitefoot.TypeProof.ArgumentTable
+public import Whitefoot.TypeProof.ArgumentExpansion
+public import Whitefoot.TypeProof.ArgumentReplay
+public import Whitefoot.TypeProof.ArgumentHeads
+public import Whitefoot.TypeProof.ArgumentOccurrences
+public import Whitefoot.TypeProof.ArgumentBindings
+public import Whitefoot.TypeProof.ArgumentCallables
+public import Whitefoot.TypeProof.ArgumentSlices
+public import Whitefoot.TypeProof.ArgumentLists
+public import Whitefoot.TypeProof.ArgumentInduction
+public import Whitefoot.TypeProof.ArgumentTraces
+public import Whitefoot.TypeProof.ArgumentStream
+public import Whitefoot.TypeProof.ArgumentChildren
+public import Whitefoot.TypeProof.ArgumentItems
+public import Whitefoot.TypeProof.ArgumentConstForms
+public import Whitefoot.TypeProof.ArgumentRawForms
+public import Whitefoot.TypeProof.ArgumentSignatureForms
+public import Whitefoot.TypeProof.ArgumentPositions
+public import Whitefoot.TypeProof.ArgumentRoots
+public import Whitefoot.TypeProof.ArgumentRows
+public import Whitefoot.TypeProof.ArgumentReaders
+public import Whitefoot.TypeProof.ArgumentReferents
+public import Whitefoot.TypeProof.ArgumentParameters
+public import Whitefoot.TypeProof.ArgumentWitnesses
+public import Whitefoot.TypeProof.ApplicationReports
+public import Whitefoot.TypeProof.ApplicationHeaders
+public import Whitefoot.TypeProof.ApplicationDirect
+public import Whitefoot.TypeProof.ApplicationConstructions
+public import Whitefoot.TypeProof.ApplicationOrigins
+public import Whitefoot.TypeProof.ApplicationPositions
+public import Whitefoot.TypeProof.ApplicationTrace
+public import Whitefoot.TypeProof.ApplicationChecks
+public import Whitefoot.TypeProof.ArgumentKinds
+public import Whitefoot.TypeProof.ArgumentHeaders
+public import Whitefoot.TypeProof.ConstructionHeaders
+public import Whitefoot.TypeProof.ArgumentParamScopes
+public import Whitefoot.TypeProof.ArgumentFunctionKinds
+public import Whitefoot.TypeProof.ArgumentTypes
+public import Whitefoot.TypeProof.ArgumentComposition
+public import Whitefoot.TypeProof.SelectedArguments
+public import Whitefoot.TypeProof.SelectedItems
+public import Whitefoot.TypeProof.SelectedNames
+public import Whitefoot.TypeProof.Sources
+public import Whitefoot.TypeProof.Execution
+public import Whitefoot.TypeProof.Storage
+public import Whitefoot.Chapter6Statements
+public import Whitefoot.TypeProof.SelectedCalls
+public import Whitefoot.TypeProof.ConstArgs
+public import Whitefoot.TypeProof.ConstSources
+public import Whitefoot.TypeProof.Interface
+public import Whitefoot.TypeProof.FixedPoint
+public import Whitefoot.TypeProof.Closure
+public import Whitefoot.TypeProof.ClosureWalk
+public import Whitefoot.TypeProof.InstanceChecks
+public import Whitefoot.TypeProof.FullArguments
+public import Whitefoot.TypeProof.BindingTable
+public import Whitefoot.TypeProof.ApplicationItems
+public import Whitefoot.TypeProof.BindingApplications
+public import Whitefoot.TypeProof.ExpansionMemo
+public import Whitefoot.TypeProof.ArgumentResolution
+public import Whitefoot.TypeProof.ArgumentProjection
+public import Whitefoot.TypeProof.EntryRows
+public import Whitefoot.TypeProof.EntryVisits
+public import Whitefoot.TypeProof.EntryReports
+public import Whitefoot.TypeProof.ActualCells
+public import Whitefoot.TypeProof.Composition
+public import Whitefoot.TypeProof.CopiedValues
+public import Whitefoot.TypeProof.ScopeCongruence
+public import Whitefoot.TypeProof.RequestCoverage
+public import Whitefoot.TypeProof.Subscripts
+public import Whitefoot.TypeProof.Segments
+public import Whitefoot.TypeProof.Typing
+public import Whitefoot.TypeProof.Roots
+public import Whitefoot.TypeProof.RootBoundary
+public import Whitefoot.TypeProof.IntegerReceivers
+public import Whitefoot.TypeProof.RootProjection
+public import Whitefoot.TypeProof.RootRows
+public import Whitefoot.TypeProof.ValueSources
+public import Whitefoot.TypeProof.RootValues
+public import Whitefoot.TypeProof.RootFields
+public import Whitefoot.TypeProof.TypingState
+public import Whitefoot.TypeProof.TypingPrefix
+public import Whitefoot.TypeProof.ScopeTypes
+public import Whitefoot.TypeProof.Constants
+public import Whitefoot.TypeProof.ReadCongruence
+public import Whitefoot.TypeProof.ViewHeaders
+public import Whitefoot.TypeProof.ViewResolution
+public import Whitefoot.TypeProof.ViewSlots
+public import Whitefoot.TypeProof.ViewValues
+public import Whitefoot.TypeProof.Views
+public import Whitefoot.TypeProof.EntryCongruence
+public import Whitefoot.TypeProof.EntryViews
+public import Whitefoot.TypeProof.EntryChecks
+public import Whitefoot.TypeProof.EntryRequests
+public import Whitefoot.TypeProof.GraphPaths
+public import Whitefoot.ExpansionLimit
+public import Whitefoot.ExpansionLimitStatements
+public import Whitefoot.TypeProof.ExpansionTable
+public import Whitefoot.TypeProof.ExpansionLimit
+public import Whitefoot.TypeProof.GraphSites
+public import Whitefoot.TypeProof.GraphEdges
+public import Whitefoot.TypeProof.ExpansionCover
+public import Whitefoot.TypeProof.Graph
+public import Whitefoot.TypeProof.EntryRequestTransport
+public import Whitefoot.TypeProof.Cells
+public import Whitefoot.TypeProof.Instances
+public import Whitefoot.TypeProof.WrittenCycles
+public import Whitefoot.TypeProof.BindingCycles
+public import Whitefoot.TypeProof.WrittenUses
+public import Whitefoot.TypeProof.Generated
+public import Whitefoot.TypeProof.Calls
+public import Whitefoot.TypeProof.Names
+public import Whitefoot.TypeProof.ModuleVerdicts
+public import Whitefoot.TypeProof.ReportModules
+public import Whitefoot.TypeProof.ReportStages
+public import Whitefoot.TypeProof.ModuleReports
+public import Whitefoot.TypeProof.Interfaces
+public import Whitefoot.TypeProof.ExpansionFuel
+public import Whitefoot.TypeProof.ExpansionSteps
+public import Whitefoot.TypeProof.ExpansionReads
+public import Whitefoot.TypeProof.ExpansionRuns
+public import Whitefoot.TypeProof.ModuleEnvironments
+public import Whitefoot.TypeProof.InputInventory
+public import Whitefoot.TypeProof.InputTables
+public import Whitefoot.TypeProof.InputRecords
+public import Whitefoot.TypeProof.InputTyping
+public import Whitefoot.TypeProof.InputReads
+public import Whitefoot.TypeProof.InputFound
+public import Whitefoot.TypeProof.ElabProducts
+public import Whitefoot.TypeProof.InputElab
+public import Whitefoot.TypeProof.InputScopes
+public import Whitefoot.TypeProof.InputParams
+public import Whitefoot.TypeProof.InputNominals
+public import Whitefoot.TypeProof.InputFields
+public import Whitefoot.TypeProof.InputGroups
+public import Whitefoot.TypeProof.InputExpand
+public import Whitefoot.TypeProof.InputHeaders
+public import Whitefoot.TypeProof.InputDecl
+public import Whitefoot.TypeProof.InputCalls
+public import Whitefoot.TypeProof.RecursionGraph
+public import Whitefoot.TypeProof.RecursionReads
+public import Whitefoot.TypeProof.RecursionSources
+public import Whitefoot.TypeProof.ExpansionModules
+public import Whitefoot.TypeProof.ExpansionPasses
+public import Whitefoot.TypeProof.InputDeclState
+public import Whitefoot.TypeProof.InputDeclReports
+public import Whitefoot.TypeProof.InputArgumentReports
+public import Whitefoot.TypeProof.InputArgumentBindings
+public import Whitefoot.TypeProof.InputArgumentRoots
+public import Whitefoot.TypeProof.InputArgumentApplications
+public import Whitefoot.TypeProof.InputArgumentEntries
+public import Whitefoot.TypeProof.InputArgumentTypes
+public import Whitefoot.TypeProof.InputArgumentRefine
+public import Whitefoot.TypeProof.InputArgumentCompose
+public import Whitefoot.TypeProof.InputConstants
+public import Whitefoot.TypeProof.InputConstSlots
+public import Whitefoot.TypeProof.InputQuestionInventory
+public import Whitefoot.TypeProof.InputQuestionReads
+public import Whitefoot.TypeProof.InputQuestionScope
+public import Whitefoot.TypeProof.InputPlacement
+public import Whitefoot.TypeProof.InputDeclCompose
+public import Whitefoot.TypeProof.ModuleInputCompose
+public import Whitefoot.TypeProof.InitializerValues
+public import Whitefoot.TypeProof.ModuleResolution
+public import Whitefoot.TypeProof.ModuleInputView
+public import Whitefoot.TypeProof.ModuleLookups
+public import Whitefoot.TypeProof.ModuleOperations
+public import Whitefoot.TypeProof.ModuleFields
+public import Whitefoot.TypeProof.Finite
+public import Whitefoot.TypeProof.Subst
+public import Whitefoot.TypeProof.Rows
+public import Whitefoot.TypeProof.ArgumentColumns
+public import Whitefoot.TypeProof.ArgumentEncoding
+public import Whitefoot.TypeProof.Arguments
+public import Whitefoot.TypeProof.Placement
+public import Whitefoot.TypeProof.Values
+public import Whitefoot.TypeProof.FullTypes
+public import Whitefoot.TypeProof.ReaderTransport
+public import Whitefoot.TypeProof.ElaboratedShapes
+public import Whitefoot.TypeProof.Shapes
+public import Whitefoot.TypeProof.PartTypes
+public import Whitefoot.TypeProof.Capabilities
+public import Whitefoot.TypeProof.Layout
+public import Whitefoot.TypeProof.Release
+public import Whitefoot.TypeProof.InstanceFiniteness
+public import Whitefoot.TypeProof.PartsWalk
+public import Whitefoot.TypeProof.EntryConsts
+public import Whitefoot.TypeProof.ConstApplications
+public import Whitefoot.TypeProof.WrittenConsts
+public import Whitefoot.TypeProof.RootArguments
+public import Whitefoot.TypeProof.ConstsTraced
+public import Whitefoot.TypeProof.ConstPaths
+public import Whitefoot.TypeProof.ForwardedTokens
+public import Whitefoot.TypeProof.ConstPositions
+public import Whitefoot.TypeProof.ConstExpansions
+public import Whitefoot.TypeProof.ConstReceivers
+public import Whitefoot.TypeProof.FunctionChecks
+public import Whitefoot.TypeProof.RootInstances
+public import Whitefoot.TypeProof.RootCycles
+public import Whitefoot.TypeProof.Cycles
+public import Whitefoot.TypeProof.CycleReports
+public import Whitefoot.TypeProof.ModuleTables
+public import Whitefoot.TypeProof.InputOrder
+public import Whitefoot.TypeProof.ModuleTableInputs
+public import Whitefoot.TypeProof.CycleRoutes
+public import Whitefoot.TypeProof.CycleFields
+public import Whitefoot.TypeProof.CycleSearch
+public import Whitefoot.TypeProof.BoundaryConsts
+public import Whitefoot.TypeProof.BoundaryDecode
+public import Whitefoot.TypeProof.BoundaryGroups
+public import Whitefoot.TypeProof.BoundaryNames
+public import Whitefoot.TypeProof.BoundaryRoots
+public import Whitefoot.TypeProof.BoundaryScopes
+public import Whitefoot.TypeProof.BoundarySlots
+public import Whitefoot.TypeProof.BoundaryTypes
+public import Whitefoot.TypeProof.ViewSources
+public import Whitefoot.TypeProof.CallArguments
+public import Whitefoot.TypeProof.SourceTokens
+public import Whitefoot.TypeProof.ConstNames
+public import Whitefoot.StuckOwners
+public import Whitefoot.Attempts
+public import Whitefoot.OperandsFollow
+public import Whitefoot.StopStatements
+public import Whitefoot.RowStops
+public import Whitefoot.RowPoints
+public import Whitefoot.TypingWalk
+public import Whitefoot.TypingStatements
+public import Whitefoot.RowTypeTables
+public import Whitefoot.ReadingTables
+public import Whitefoot.ConstructionReading
+public import Whitefoot.EventReads
+public import Whitefoot.TypingProof
+public import Whitefoot.WalkPrefix
+public import Whitefoot.RowProgress
+public import Whitefoot.RowOperands
+public import Whitefoot.ExpressionProgress
+public import Whitefoot.GuardProgress
+public import Whitefoot.StatementProgress
+public import Whitefoot.ResultProgress
+public import Whitefoot.BranchProgress
+public import Whitefoot.StatementCases
+public import Whitefoot.SiteProgress
+public import Whitefoot.RowAnswersPrefix
+public import Whitefoot.KeyReplayWidth
+public import Whitefoot.KeyCursor
+public import Whitefoot.ByteProgress
+public import Whitefoot.PrefixExecution
+public import Whitefoot.CodeProgress
+public import Whitefoot.FormedRows
+public import Whitefoot.FormedRows.Syntax
+public import Whitefoot.FormedRows.Operands
+public import Whitefoot.FormedRows.Paths
+public import Whitefoot.FormedRows.Evaluation
+public import Whitefoot.FormedRows.Expressions
+public import Whitefoot.FormedRows.Refill
+public import Whitefoot.FormedRows.Held
+public import Whitefoot.FormedRows.PartMove
+public import Whitefoot.FormedRows.Atomic
+public import Whitefoot.FormedRows.Calls
+public import Whitefoot.FormedRows.Flow
+public import Whitefoot.FormedRows.Listed
+public import Whitefoot.FormedRows.Phases
+public import Whitefoot.FormedRows.Actions
+public import Whitefoot.FormedRows.Statements
+public import Whitefoot.FormedRows.Updates
+public import Whitefoot.FormedRows.Store
+public import Whitefoot.FormedRows.Branches
+public import Whitefoot.FormedRows.Begin
+public import Whitefoot.FormedRows.Returns
+public import Whitefoot.FormedRows.Bindings
+public import Whitefoot.FormedRows.BindParts
+public import Whitefoot.FormedRows.Let
+public import Whitefoot.FormedRows.Discard
+public import Whitefoot.FormedRows.Source
+public import Whitefoot.FormedRows.Plain
+public import Whitefoot.FormedRows.Points
+public import Whitefoot.FormedRows.Launch
+public import Whitefoot.FormedRows.Arrival
+public import Whitefoot.FormedRows.Redirect
+public import Whitefoot.FormedRows.MemberCall
+public import Whitefoot.OwnProofs.AttemptsRealized
+public import Whitefoot.OwnProofs.RowPart
+public import Whitefoot.OwnProofs.PlaceReads
+public import Whitefoot.OwnProofs.ReferenceReads
+public import Whitefoot.OwnProofs.FirstAccess
+public import Whitefoot.OwnProofs.GuardReads
+public import Whitefoot.OwnProofs.CutRowChecks
+public import Whitefoot.OwnProofs.CutRowEvents
+public import Whitefoot.OwnProofs.PartRows
+public import Whitefoot.OwnProofs.CutRow
+public import Whitefoot.OwnProofs.PartBoundaries
+public import Whitefoot.OwnProofs.EventCut
+public import Whitefoot.OwnProofs.AccessAdmission
+public import Whitefoot.OwnProofs.EntryWrites
+public import Whitefoot.OwnProofs.EventAccesses
+public import Whitefoot.OwnProofs.EventPlaces
+public import Whitefoot.OwnProofs.EventStores
+public import Whitefoot.OwnProofs.PlaceWrites
+public import Whitefoot.OwnProofs.EventSelections
+public import Whitefoot.OwnProofs.TakenPlaces
+public import Whitefoot.OwnProofs.ExchangeEvents
+public import Whitefoot.OwnProofs.PopEvents
+public import Whitefoot.OwnProofs.UpdateEvents
+public import Whitefoot.OwnProofs.LaterAccesses
+public import Whitefoot.OwnProofs.EventBorrows
+public import Whitefoot.OwnProofs.EventReadsTyped
+public import Whitefoot.OwnProofs.ReadsTyped
+public import Whitefoot.OwnProofs.ReferenceKinds
+public import Whitefoot.OwnProofs.ReferenceTracking
+public import Whitefoot.OwnProofs.LeftNode
+public import Whitefoot.OwnProofs.ObjectWalks
+public import Whitefoot.OwnProofs.Stops
+public import Whitefoot.OwnProofs.ReadOnlyStrands
+public import Whitefoot.OwnProofs.HostLands
+public import Whitefoot.OwnProofs.HostStops
+public import Whitefoot.OwnProofs.RowStops
+public import Whitefoot.OwnProofs.HandleStops
+public import Whitefoot.ConcurrencyProof.StatementStops
+public import Whitefoot.ConcurrencyProof.OwedJoins
+public import Whitefoot.ConcurrencyProof.OwedEdges
+public import Whitefoot.ConcurrencyProof.SourceTails
+public import Whitefoot.ConcurrencyProof.JoinsOwed
+public import Whitefoot.ConcurrencyProof.OwedPoints
+public import Whitefoot.ConcurrencyProof.OwedRows
+public import Whitefoot.ConcurrencyProof.AtomicInside
+public import Whitefoot.ConcurrencyProof.SourceJoins
+public import Whitefoot.OwnProofs.ReleaseStops
+public import Whitefoot.OwnProofs.RunStops
+public import Whitefoot.OwnProofs.WholeRuns
+public import Whitefoot.OwnProofs.DirectRuns
+public import Whitefoot.OwnProofs.MemberFrames
+public import Whitefoot.OwnProofs.MemberRows
+public import Whitefoot.OwnProofs.MemberControls
+public import Whitefoot.OwnProofs.MemberStack
+public import Whitefoot.OwnProofs.MemberMachines
+public import Whitefoot.OwnProofs.MemberClock
+public import Whitefoot.OwnProofs.MemberOrder
+public import Whitefoot.OwnProofs.MemberLaunch
+public import Whitefoot.OwnProofs.MemberTails
+public import Whitefoot.OwnProofs.MemberPaths
+public import Whitefoot.OwnProofs.MemberEffects
+public import Whitefoot.OwnProofs.MemberPending
+public import Whitefoot.OwnProofs.MemberSchedule
+public import Whitefoot.OwnProofs.MemberModes
+public import Whitefoot.OwnProofs.MemberJoins
+public import Whitefoot.OwnProofs.MemberActions
+public import Whitefoot.OwnProofs.MemberCalls
+public import Whitefoot.OwnProofs.MemberCaptures
+public import Whitefoot.OwnProofs.MemberObjects
+public import Whitefoot.OwnProofs.MemberReturns
+public import Whitefoot.OwnProofs.MemberBegins
+public import Whitefoot.OwnProofs.MemberDispatch
+public import Whitefoot.OwnProofs.MemberReading
+public import Whitefoot.OwnProofs.MemberRetire
+public import Whitefoot.OwnProofs.MemberHandover
+public import Whitefoot.OwnProofs.MemberUnheld
+public import Whitefoot.OwnProofs.MemberOrigins
+public import Whitefoot.OwnProofs.MemberPieces
+public import Whitefoot.OwnProofs.MemberEnter
+public import Whitefoot.OwnProofs.MemberRun
+public import Whitefoot.OwnProofs.MemberFacts
+public import Whitefoot.OwnProofs.UnnamedRoots
+public import Whitefoot.OwnProofs.MemberQuiet
+public import Whitefoot.OwnProofs.MemberStops
+public import Whitefoot.OwnProofs.MemberConclusions
+public import Whitefoot.OwnProofs.MemberAliasing
+public import Whitefoot.OwnProofs.MemberRelation
+public import Whitefoot.OwnProofs.MemberSource
+public import Whitefoot.OwnProofs.MemberStanding
+public import Whitefoot.OwnProofs.CloseStep
+public import Whitefoot.OwnProofs.OpenedBinding
+public import Whitefoot.OwnProofs.OtherStrandsAgree
+public import Whitefoot.OwnProofs.OwedDelivery
+public import Whitefoot.OwnProofs.Receivers
+public import Whitefoot.OwnProofs.StepSharesClose
+public import Whitefoot.TargetLayout
+public import Whitefoot.StartTyped
+public import Whitefoot.OwnTypes
+public import Whitefoot.Safety
+public import Whitefoot.SafetyMachine
+public import Whitefoot.InvariantReads
+public import Whitefoot.WriteActs
+public import Whitefoot.TableOperands
+public import Whitefoot.PartReadsListed
+public import Whitefoot.RegionReads
+public import Whitefoot.EntryRegions
+public import Whitefoot.LaunchViewsProof
+public import Whitefoot.SourceLaunches
+public import Whitefoot.SourceCellHandles
+public import Whitefoot.EntryHandleTypes
+public import Whitefoot.CreationTypes
+public import Whitefoot.RetainedHandles
+public import Whitefoot.LiveRootTypes
+public import Whitefoot.ConcurrencyProof.StandingFrames
+public import Whitefoot.ConcurrencyProof.WaitOrigins
+public import Whitefoot.ConcurrencyProof.WaitFrames
+public import Whitefoot.ConcurrencyProof.WaitCalls
+public import Whitefoot.ConcurrencyProof.WaitEntries
+public import Whitefoot.ConcurrencyProof.WaitRows
+public import Whitefoot.ConcurrencyProof.WaitSilent
+public import Whitefoot.ConcurrencyProof.WaitPoints
+public import Whitefoot.ConcurrencyProof.WaitLaunch
+public import Whitefoot.ConcurrencyProof.SourceWaits
+public import Whitefoot.ConcurrencyProof.FlowRows
+public import Whitefoot.ReferenceLedgerProof
+public import Whitefoot.StatementCover
+public import Whitefoot.CalleeCover
+public import Whitefoot.CalleeRows
+public import Whitefoot.CalleeHistory
+public import Whitefoot.CalleeRoles
+public import Whitefoot.CalleeLedger
+public import Whitefoot.CalleeStack
+public import Whitefoot.CalleeInstall
+public import Whitefoot.CalleeControl
+public import Whitefoot.CalleeSteps
+public import Whitefoot.CalleeExecution
+public import Whitefoot.CalleeTrail
+public import Whitefoot.CalleeWork
+public import Whitefoot.CalleeSchedule
+public import Whitefoot.CalleeSuspension
+public import Whitefoot.CalleeWaiting
+public import Whitefoot.CalleeReading
+public import Whitefoot.CalleeDescendants
+public import Whitefoot.CalleeInterval
+public import Whitefoot.CellStatements
+public import Whitefoot.CalleeStatements
+public import Whitefoot.SourceSiblings
+public import Whitefoot.ViewsProof.DuringCall
+public import Whitefoot.LaunchPlacesProof
+public import Whitefoot.SiteLaunches
+public import Whitefoot.LaunchFrames
+public import Whitefoot.LaunchRows
+public import Whitefoot.LaunchAnswers
+public import Whitefoot.LaunchPrefix
+public import Whitefoot.SafetyPremises
+public import Whitefoot.SafetyPremises.Common
+public import Whitefoot.SafetyPremises.Ownership
+public import Whitefoot.SafetyPremises.Calls
+public import Whitefoot.SafetyPremises.States
+public import Whitefoot.SafetyPremises.Contexts
+public import Whitefoot.SafetyPremises.Rows
+public import Whitefoot.SafetyPremises.Composition
+public import Whitefoot.SafetyPremises.Launched
+public import Whitefoot.SuppliedConditions
+public import Whitefoot.SafetyProof
+public import Whitefoot.SafetyProof.Composition
+public import Whitefoot.SafetyProof.CallPrefix
+public import Whitefoot.SafetyProof.PrefixInduction
+public import Whitefoot.SafetyProof.SelectedPrefix
+public import Whitefoot.SafetyProof.SelectedLanding
+public import Whitefoot.SafetyProof.MemberOwnership
+public import Whitefoot.SafetyProof.MemberEntry
+public import Whitefoot.SafetyProof.MemberFirst
+public import Whitefoot.SafetyProof.MemberControl
+public import Whitefoot.SafetyProof.MemberControlOrder
+public import Whitefoot.SafetyProof.MemberOccurrence
+public import Whitefoot.SafetyProof.FirstControl
+public import Whitefoot.SafetyProof.FirstHost
+public import Whitefoot.SafetyProof.FirstLaunch
+public import Whitefoot.SafetyProof.LaunchBindings
+public import Whitefoot.SafetyProof.LaunchPositions
+public import Whitefoot.SafetyProof.LaunchActions
+public import Whitefoot.SafetyProof.LaunchParameters
+public import Whitefoot.SafetyProof.LaunchSelection
+public import Whitefoot.SafetyProof.LaunchRecord
+public import Whitefoot.SafetyProof.LaunchTrace
+public import Whitefoot.SafetyProof.LaunchHeader
+public import Whitefoot.SafetyProof.LaunchInputs
+public import Whitefoot.SafetyProof.LaunchValues
+public import Whitefoot.SafetyProof.LaunchCopies
+public import Whitefoot.SafetyProof.LaunchCapture
+public import Whitefoot.SafetyProof.FirstCopies
+public import Whitefoot.SafetyProof.FirstDestination
+public import Whitefoot.SafetyProof.SourceFirst
+public import Whitefoot.SafetyProof.FirstJudgments
+public import Whitefoot.SafetyProof.FirstHistory
+public import Whitefoot.SafetyProof.FirstPhysical
+public import Whitefoot.SafetyProof.FirstReturn
+public import Whitefoot.SafetyProof.FirstScope
+public import Whitefoot.SafetyProof.FirstShare
+public import Whitefoot.SafetyProof.SourceValues
+public import Whitefoot.SafetyProof.MemberLaunch
+public import Whitefoot.SafetyProof.LaunchResources
+public import Whitefoot.SafetyProof.LaunchBatch
+public import Whitefoot.SafetyProof.SourceBirth
+public import Whitefoot.SafetyProof.MemberFirstRow
+public import Whitefoot.SafetyProof.MemberOperands
+public import Whitefoot.SafetyProof.MemberArguments
+public import Whitefoot.SafetyProof.MemberIteration
+public import Whitefoot.SafetyProof.MemberSelection
+public import Whitefoot.SafetyProof.MemberOldValue
+public import Whitefoot.SafetyProof.MemberBinder
+public import Whitefoot.SafetyProof.MemberLayers
+public import Whitefoot.SafetyProof.Start
+public import Whitefoot.SafetyProof.Contexts
+public import Whitefoot.SafetyProof.LaunchOrder
+public import Whitefoot.SafetyProof.States
+public import Whitefoot.SafetyProof.Calls
+public import Whitefoot.SafetyProof.Ownership
+public import Whitefoot.SafetyProof.Rows
+public import Whitefoot.SafetyProof.SequentialArrivals
+public import Whitefoot.SafetyProof.ArrivalOrder
+public import Whitefoot.StateCallsAgree
+public import Whitefoot.StateCallLengths
+public import Whitefoot.WindowRecords
+public import Whitefoot.CallPlaces
+public import Whitefoot.CallPlacesProof
+public import Whitefoot.ReadProgram.RegionProof
+public import Whitefoot.ReadProgram.WindowProof
+public import Whitefoot.ReadProgram.ComponentsProof
+public import Whitefoot.ReadProgram.BoundaryInputs
+public import Whitefoot.ReadProgram.BoundaryGraph
+public import Whitefoot.CallOperands
+public import Whitefoot.LocalRanges
+public import Whitefoot.ComparedCalls
+public import Whitefoot.StateProof.ComparedCalls
+public import Whitefoot.StateProof.SuppliedComparison
+public import Whitefoot.ViewsProof.Overlap
+public import Whitefoot.ViewsProof.Targets
+public import Whitefoot.ViewsAgree
+public import Whitefoot.Unlaunched
+public import Whitefoot.WrittenPaths
+public import Whitefoot.ViewsProof.Order
+public import Whitefoot.ViewsProof.Program
+public import Whitefoot.ViewsProof.Pairs
+public import Whitefoot.ViewsProof.Arguments
+public import Whitefoot.ViewsProof.Consumed
+public import Whitefoot.ViewsProof.Constants
+public import Whitefoot.ViewsProof.Positions
+public import Whitefoot.ViewsProof.PositionWords
+public import Whitefoot.ViewsProof.Covered
+public import Whitefoot.ViewsTyped
+public import Whitefoot.ViewsProof.Formed
+public import Whitefoot.ViewsProof.Typed
+public import Whitefoot.ViewsProof.Projection
+public import Whitefoot.ViewsProof.Written
+public import Whitefoot.ViewsProof.Guarded
+public import Whitefoot.ViewsProof.Grounds
+public import Whitefoot.ViewsProof.ReadApart
+public import Whitefoot.ViewsStatements
+public import Whitefoot.ViewsProof.Realized
+public import Whitefoot.SourceRootTypes
+public import Whitefoot.KnownReferents
+public import Whitefoot.RowWalks
+public import Whitefoot.LedPlaces
+public import Whitefoot.DescribeStatements
+public import Whitefoot.DescribeStatements.Began
+public import Whitefoot.DescribeStatements.Common
+public import Whitefoot.SuppliedSites
+public import Whitefoot.DescribeStatements.SuppliedOperands
+public import Whitefoot.DescribeStatements.Premises
+public import Whitefoot.DescribeStatements.Formed
+public import Whitefoot.DescribeStatements.Others
+public import Whitefoot.DescribeStatements.Rows
+public import Whitefoot.DescribeStatements.References
+public import Whitefoot.DescribeStatements.Objects
+public import Whitefoot.DescribeStatements.Operations
+public import Whitefoot.DescribeStatements.ClauseReads
+public import Whitefoot.DescribeStatements.Entries
+public import Whitefoot.DescribeStatements.Headers
+public import Whitefoot.DescribeStatements.Sites
+public import Whitefoot.DescribeStatements.StartedCalls
+public import Whitefoot.DescribeStatements.Composition
+public import Whitefoot.RowActsStatements
+public import Whitefoot.RowActsStatements.Common
+public import Whitefoot.RowActsStatements.Evaluation
+public import Whitefoot.RowActsStatements.Writes
+public import Whitefoot.RowActsStatements.Storage
+public import Whitefoot.RowActsStatements.WriteComposition
+public import Whitefoot.RowActsStatements.Forms
+public import Whitefoot.RowActsStatements.SecondRows
+public import Whitefoot.RowActsStatements.InPlaceTargets
+public import Whitefoot.DescribeProof.Forms.ArgumentPrefix
+public import Whitefoot.RowActsStatements.HostArgumentBorrows
+public import Whitefoot.RowActsStatements.HostReferences
+public import Whitefoot.RowActsStatements.ArgumentBorrows
+public import Whitefoot.DescribeProof.Forms.ArgumentBorrows
+public import Whitefoot.RowActsStatements.Arrivals
+public import Whitefoot.RowActsStatements.Composition
+public import Whitefoot.ReferentVersions
+public import Whitefoot.CallReadStatements
+public import Whitefoot.DescribeProof.ComparedCalls
+public import Whitefoot.StateProof.EntryApart
+public import Whitefoot.ClauseReadStatements
+public import Whitefoot.HeaderStatements
+public import Whitefoot.DescribeProof.History
+public import Whitefoot.DescribeProof.Complete
+public import Whitefoot.DescribeProof.LedAlike
+public import Whitefoot.DescribeProof.LedBounds
+public import Whitefoot.DescribeProof.LedParts
+public import Whitefoot.DescribeProof.LedReads
+public import Whitefoot.DescribeProof.LedRuns
+public import Whitefoot.DescribeProof.LedThrough
+public import Whitefoot.DescribeProof.LedCaptures
+public import Whitefoot.DescribeProof.LedParameters
+public import Whitefoot.DescribeProof.LedTransfers
+public import Whitefoot.DescribeProof.LedEntries
+public import Whitefoot.DescribeProof.LedEntrySteps
+public import Whitefoot.DescribeProof.LedEntryRuns
+public import Whitefoot.DescribeProof.LedStarts
+public import Whitefoot.DescribeProof.LedOne
+public import Whitefoot.DescribeProof.LedSupplied
+public import Whitefoot.DescribeProof.LedOrigins
+public import Whitefoot.DescribeProof.LedSources
+public import Whitefoot.DescribeProof.LedProduced
+public import Whitefoot.DescribeProof.LedWild
+public import Whitefoot.DescribeProof.LedEvaluation
+public import Whitefoot.DescribeProof.LedExpressions
+public import Whitefoot.DescribeProof.LedCalls
+public import Whitefoot.DescribeProof.LedEdges
+public import Whitefoot.DescribeProof.LedRows
+public import Whitefoot.DescribeProof.LedCode
+public import Whitefoot.DescribeProof.LedResults
+public import Whitefoot.DescribeProof.LedArms
+public import Whitefoot.DescribeProof.LedBindings
+public import Whitefoot.DescribeProof.LedAtomic
+public import Whitefoot.DescribeProof.LedStatements
+public import Whitefoot.DescribeProof.LedPaths
+public import Whitefoot.DescribeProof.LedObservations
+public import Whitefoot.DescribeProof.LedMatches
+public import Whitefoot.DescribeProof.LedLengths
+public import Whitefoot.DescribeProof.LedCounts
+public import Whitefoot.DescribeProof.LedCuts
+public import Whitefoot.DescribeProof.LedOffsets
+public import Whitefoot.DescribeProof.LedPositions
+public import Whitefoot.DescribeProof.LedChecked
+public import Whitefoot.DescribeProof.Rows
+public import Whitefoot.WriteBackStatements
+public import Whitefoot.EntryReturnStatements
+public import Whitefoot.DescribeProof.Runs
+public import Whitefoot.DescribeProof.StartedCalls
+public import Whitefoot.DescribeProof.ExitReads
+public import Whitefoot.DescribeProof.Compose
+public import Whitefoot.DescribeProof.Continued
+public import Whitefoot.DescribeProof.AfterReturn
+public import Whitefoot.DescribeProof.ClauseReads.InPlace
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.DescribeProof.ClauseReads.Uses
+public import Whitefoot.DescribeProof.ClauseReads.FormedUses
+public import Whitefoot.DescribeProof.ClauseReads.Selected
+public import Whitefoot.DescribeProof.ClauseReads.Entry
+public import Whitefoot.DescribeProof.ClauseReads.Carried
+public import Whitefoot.DescribeProof.ClauseReads.ReturnUses
+public import Whitefoot.DescribeProof.ClauseReads.Joined
+public import Whitefoot.DescribeProof.ClauseReads.Declared
+public import Whitefoot.DescribeProof.ClauseReads.PassedReferences
+public import Whitefoot.DescribeProof.ClauseReads.Begins
+public import Whitefoot.DescribeProof.ClauseReads.OwedReads
+public import Whitefoot.DescribeProof.ClauseReads.RootedReads
+public import Whitefoot.DescribeProof.ClauseReads.ReturnedValid
+public import Whitefoot.DescribeProof.ClauseReads.Return
+public import Whitefoot.DescribeProof.ClauseReads.Host
+public import Whitefoot.DescribeProof.ClauseReads.PassedAtEnd
+public import Whitefoot.DescribeProof.ClauseReads.PassedTyped
+public import Whitefoot.DescribeProof.ClauseReads.EntryFree
+public import Whitefoot.DescribeProof.ClauseReads.AtState
+public import Whitefoot.DescribeProof.ClauseReads.HeaderReads
+public import Whitefoot.DescribeProof.ClauseReads.AtHeader
+public import Whitefoot.DescribeProof.ClauseReads.Invariants
+public import Whitefoot.DescribeProof.ClauseReads.RootsSites
+public import Whitefoot.DescribeProof.ClauseReads.RootsExit
+public import Whitefoot.DescribeProof.ClauseReads.RootsHeld
+public import Whitefoot.DescribeProof.ClauseReads.RootsJudged
+public import Whitefoot.DescribeProof.ClauseReads.RootsToward
+public import Whitefoot.DescribeProof.ClauseReads.RootsKept
+public import Whitefoot.DescribeProof.ClauseReads.RootsBefore
+public import Whitefoot.DescribeProof.ClauseReads.RootsLeft
+public import Whitefoot.DescribeProof.ClauseReads.RootsAfter
+public import Whitefoot.DescribeProof.ClauseReads.RootsCounter
+public import Whitefoot.DescribeProof.ClauseReads.RootsLive
+public import Whitefoot.DescribeProof.Headers.Along
+public import Whitefoot.DescribeProof.HeldReferences.ActiveTables
+public import Whitefoot.DescribeProof.HeldReferences.NumberActs
+public import Whitefoot.DescribeProof.HeldReferences.NumberAlias
+public import Whitefoot.DescribeProof.HeldReferences.NumberArguments
+public import Whitefoot.DescribeProof.HeldReferences.NumberBase
+public import Whitefoot.DescribeProof.HeldReferences.NumberBorrow
+public import Whitefoot.DescribeProof.HeldReferences.NumberEdge
+public import Whitefoot.DescribeProof.HeldReferences.NumberEntry
+public import Whitefoot.DescribeProof.HeldReferences.NumberHeaders
+public import Whitefoot.DescribeProof.HeldReferences.NumberPart
+public import Whitefoot.DescribeProof.HeldReferences.NumberPaths
+public import Whitefoot.DescribeProof.HeldReferences.NumberPoints
+public import Whitefoot.DescribeProof.HeldReferences.NumberQuiet
+public import Whitefoot.DescribeProof.HeldReferences.NumberRuns
+public import Whitefoot.DescribeProof.HeldReferences.NumberSite
+public import Whitefoot.DescribeProof.HeldReferences.NumberStanding
+public import Whitefoot.DescribeProof.HeldReferences.NumberSteps
+public import Whitefoot.DescribeProof.HeldReferences.NumberSummary
+public import Whitefoot.DescribeProof.HeldReferences.NumberThrough
+public import Whitefoot.DescribeProof.HeldReferences.NumberTracking
+public import Whitefoot.DescribeProof.HeldReferences.NumberTyped
+public import Whitefoot.DescribeProof.HeldReferences.NumberTypedSteps
+public import Whitefoot.DescribeProof.HeldReferences.Runs
+public import Whitefoot.DescribeProof.HeldReferences.Spots
+public import Whitefoot.DescribeProof.HeldReferences.Kept
+public import Whitefoot.DescribeProof.HeldReferences.Targets
+public import Whitefoot.DescribeProof.HeldReferences.Known
+public import Whitefoot.DescribeProof.HeldReferences.Alive
+public import Whitefoot.DescribeProof.HeldReferences.Apart
+public import Whitefoot.DescribeProof.HeldReferences.Next
+public import Whitefoot.DescribeProof.HeldReferences.Retained
+public import Whitefoot.DescribeProof.HeldReferences.Put
+public import Whitefoot.DescribeProof.HeldReferences.Access
+public import Whitefoot.DescribeProof.HeldReferences.Written
+public import Whitefoot.DescribeProof.HeldReferences.Opened
+public import Whitefoot.DescribeProof.HeldReferences.Resolved
+public import Whitefoot.DescribeProof.HeldReferences.Formed
+public import Whitefoot.DescribeProof.HeldReferences.Parts
+public import Whitefoot.DescribeProof.HeldReferences.Made
+public import Whitefoot.DescribeProof.HeldReferences.Given
+public import Whitefoot.DescribeProof.HeldReferences.Named
+public import Whitefoot.DescribeProof.HeldReferences.Read
+public import Whitefoot.DescribeProof.HeldReferences.Acts
+public import Whitefoot.DescribeProof.HeldReferences.Settle
+public import Whitefoot.DescribeProof.HeldReferences.Edges
+public import Whitefoot.DescribeProof.SavedPlaces.Acts
+public import Whitefoot.DescribeProof.SavedPlaces.Captures
+public import Whitefoot.DescribeProof.SavedPlaces.Part
+public import Whitefoot.DescribeProof.SavedPlaces.Paths
+public import Whitefoot.DescribeProof.SavedPlaces.TakenPart
+public import Whitefoot.DescribeProof.SavedPlaces.Direct
+public import Whitefoot.DescribeProof.SavedPlaces.Ranges
+public import Whitefoot.DescribeProof.SavedPlaces.Prefix
+public import Whitefoot.DescribeProof.SavedPlaces.Backedge
+public import Whitefoot.DescribeProof.SavedPlaces.Further
+public import Whitefoot.DescribeProof.SavedPlaces.Visits
+public import Whitefoot.DescribeProof.SavedPlaces.Edges
+public import Whitefoot.DescribeProof.SavedPlaces.Entering
+public import Whitefoot.DescribeProof.SavedPlaces.Entry
+public import Whitefoot.DescribeProof.SavedPlaces.Join
+public import Whitefoot.DescribeProof.SavedPlaces.Quiet
+public import Whitefoot.DescribeProof.SavedPlaces.Read
+public import Whitefoot.DescribeProof.SavedPlaces.Written
+public import Whitefoot.DescribeProof.SavedPlaces.Opened
+public import Whitefoot.DescribeProof.SavedPlaces.Returns
+public import Whitefoot.DescribeProof.SavedPlaces.Rows
+public import Whitefoot.DescribeProof.SavedPlaces.Continuation
+public import Whitefoot.DescribeProof.SavedPlaces.Covered
+public import Whitefoot.StateProof.Header.SummaryPlaces
+public import Whitefoot.DescribeProof.SavedPlaces.Runs
+public import Whitefoot.DescribeProof.SavedPlaces.Settle
+public import Whitefoot.DescribeProof.SavedPlaces.Steps
+public import Whitefoot.DescribeProof.SavedPlaces.Whole
+public import Whitefoot.DescribeProof.SavedPlaces.Slice
+public import Whitefoot.DescribeProof.SavedPlaces.Slots
+public import Whitefoot.DescribeProof.HeldReferences.Entry
+public import Whitefoot.DescribeProof.HeldReferences.InPlaceTakes
+public import Whitefoot.DescribeProof.HeldReferences.Join
+public import Whitefoot.DescribeProof.HeldReferences.Header
+public import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
+public import Whitefoot.DescribeProof.HeldReferences.HeaderRoots
+public import Whitefoot.DescribeProof.HeldReferences.Continuation
+public import Whitefoot.DescribeProof.HeldReferences.Typed
+public import Whitefoot.DescribeProof.HeldReferences.TypedRuns
+public import Whitefoot.DescribeProof.HeldReferences.WriteTyped
+public import Whitefoot.DescribeProof.HeldReferences.TypedOpen
+public import Whitefoot.DescribeProof.HeldReferences.Parameters
+public import Whitefoot.DescribeProof.HeldReferences.Points
+public import Whitefoot.DescribeProof.HeldReferences.Steps
+public import Whitefoot.DescribeProof.HeldReferences.Standing
+public import Whitefoot.DescribeProof.HeldReferences.ReturnTags
+public import Whitefoot.DescribeProof.HeldReferences.CallVersions
+public import Whitefoot.DescribeProof.PassedLive
+public import Whitefoot.DescribeProof.HeldReferences.Arguments
+public import Whitefoot.DescribeProof.HeldReferences.ArgumentsHeld
+public import Whitefoot.DescribeProof.HeldReferences.Returns
+public import Whitefoot.DescribeProof.HeldReferences.ReturnedValid
+public import Whitefoot.DescribeProof.HeldReferences.CallTakes
+public import Whitefoot.DescribeProof.HeldReferences.Consumed
+public import Whitefoot.DescribeProof.HeldReferences.ConsumedRows
+public import Whitefoot.DescribeProof.HeldReferences.WritePaths
+public import Whitefoot.DescribeProof.HeldReferences.Proved
+public import Whitefoot.DescribeProof.HeldReferences.Numbers
+public import Whitefoot.DescribeProof.HeldReferences.ProjectedNumbers
+public import Whitefoot.DescribeProof.HeldReferences.NumberFlow
+public import Whitefoot.DescribeProof.HeldReferences.NumberHeader
+public import Whitefoot.DescribeProof.HeldReferences.NumberWrites
+public import Whitefoot.DescribeProof.HeldReferences.NumberTaken
+public import Whitefoot.DescribeProof.HeldReferences.NumberArrival
+public import Whitefoot.DescribeProof.Headers.Apart
+public import Whitefoot.DescribeProof.Headers.Back
+public import Whitefoot.DescribeProof.Headers.Binder
+public import Whitefoot.DescribeProof.Headers.Body
+public import Whitefoot.DescribeProof.Headers.Carry
+public import Whitefoot.DescribeProof.Headers.Chain
+public import Whitefoot.DescribeProof.Headers.Effects
+public import Whitefoot.DescribeProof.Headers.Entries
+public import Whitefoot.DescribeProof.Headers.Further
+public import Whitefoot.DescribeProof.Headers.Nested
+public import Whitefoot.DescribeProof.Headers.Passed
+public import Whitefoot.DescribeProof.Headers.Returned
+public import Whitefoot.DescribeProof.Headers.Count
+public import Whitefoot.DescribeProof.Headers.Bound
+public import Whitefoot.DescribeProof.Headers.Increment
+public import Whitefoot.DescribeProof.Headers.Iterations
+public import Whitefoot.DescribeProof.Headers.Unwritten
+public import Whitefoot.DescribeProof.Headers.Placing
+public import Whitefoot.DescribeProof.Headers.Present
+public import Whitefoot.DescribeProof.Headers.Records
+public import Whitefoot.DescribeProof.Headers.Stretch
+public import Whitefoot.DescribeProof.Headers.Stays
+public import Whitefoot.DescribeProof.Headers.Took
+public import Whitefoot.DescribeProof.Headers.Whole
+public import Whitefoot.DescribeProof.Prefix
+public import Whitefoot.DescribeProof.ClauseReads.CallsKeep
+public import Whitefoot.DescribeProof.ReferencesSelect.Halves
+public import Whitefoot.DescribeProof.ReferencesSelect.InputsKept
+public import Whitefoot.DescribeProof.ReferencesSelect.JoinNames
+public import Whitefoot.DescribeProof.ReferencesSelect.JoinRecords
+public import Whitefoot.DescribeProof.ReferencesSelect.Leads
+public import Whitefoot.DescribeProof.ReferencesSelect.WalksKept
+public import Whitefoot.DescribeProof.Walks
+public import Whitefoot.DescribeProof.Forms.Walks
+public import Whitefoot.DescribeProof.Forms.ArgumentPresence
+public import Whitefoot.DescribeProof.Forms.ArgumentUpdate
+public import Whitefoot.DescribeProof.Forms.Writing
+public import Whitefoot.DescribeProof.Forms.Counted
+public import Whitefoot.DescribeProof.Forms.CounterStep
+public import Whitefoot.DescribeProof.Forms.CounterTest
+public import Whitefoot.DescribeProof.Forms.CountedRows
+public import Whitefoot.DescribeProof.Forms.CountedLeaves
+public import Whitefoot.DescribeProof.Forms.CountedHeader
+public import Whitefoot.DescribeProof.Forms.Resumed
+public import Whitefoot.DescribeProof.Forms.Slots
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.Forms.Stores
+public import Whitefoot.DescribeProof.Forms.Unreferred
+public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.DescribeProof.Forms.Held
+public import Whitefoot.DescribeProof.Forms.HeldSlots
+public import Whitefoot.DescribeProof.Forms.Owned
+public import Whitefoot.DescribeProof.Forms.Placed
+public import Whitefoot.DescribeProof.Forms.Made
+public import Whitefoot.DescribeProof.Forms.ObjectEnd
+public import Whitefoot.DescribeProof.Forms.HandleSlot
+public import Whitefoot.DescribeProof.Forms.ObjectEdge
+public import Whitefoot.DescribeProof.Forms.HeldOffsets
+public import Whitefoot.DescribeProof.Forms.SecondOperands
+public import Whitefoot.DescribeProof.Forms.SecondValues
+public import Whitefoot.DescribeProof.Forms.ListStages
+public import Whitefoot.DescribeProof.Forms.ListObjects
+public import Whitefoot.DescribeProof.Forms.ListDelivery
+public import Whitefoot.DescribeProof.Forms.ListHolding
+public import Whitefoot.DescribeProof.Forms.ListReady
+public import Whitefoot.DescribeProof.Forms.ListArguments
+public import Whitefoot.DescribeProof.Forms.Holes
+public import Whitefoot.DescribeProof.Forms.Eaten
+public import Whitefoot.DescribeProof.Forms.Moving
+public import Whitefoot.DescribeProof.Forms.Emptied
+public import Whitefoot.DescribeProof.Forms.EndedOwners
+public import Whitefoot.DescribeProof.Forms.Holding
+public import Whitefoot.DescribeProof.Forms.PartMoves
+public import Whitefoot.DescribeProof.Forms.ListRows
+public import Whitefoot.DescribeProof.Forms.ListArrival
+public import Whitefoot.DescribeProof.Forms.ObjectArgs
+public import Whitefoot.DescribeProof.Forms.SecondStatement
+public import Whitefoot.DescribeProof.Forms.ListTypes
+public import Whitefoot.DescribeProof.Forms.ListJump
+public import Whitefoot.DescribeProof.Forms.ListValues
+public import Whitefoot.DescribeProof.Forms.ConditionOrigin
+public import Whitefoot.DescribeProof.Forms.ResumedRows
+public import Whitefoot.DescribeProof.Forms.ResumedMatch
+public import Whitefoot.DescribeProof.Forms.ResumedSet
+public import Whitefoot.DescribeProof.Forms.RowRead
+public import Whitefoot.DescribeProof.Forms.TupleAfter
+public import Whitefoot.DescribeProof.Forms.TupleNames
+public import Whitefoot.DescribeProof.Forms.ResumedForms
+public import Whitefoot.DescribeProof.Forms.StageForms
+public import Whitefoot.DescribeProof.Forms.HeldSources
+public import Whitefoot.DescribeProof.Forms.SetTargets
+public import Whitefoot.DescribeProof.Forms.SetHistory
+public import Whitefoot.DescribeProof.Forms.SetResult
+public import Whitefoot.DescribeProof.Forms.Returning.ListTargets
+public import Whitefoot.DescribeProof.Forms.Returning.ListArrived
+public import Whitefoot.DescribeProof.Forms.PartsTaken
+public import Whitefoot.DescribeProof.Forms.DeliveryScope
+public import Whitefoot.DescribeProof.Forms.Edges
+public import Whitefoot.DescribeProof.Forms.Start
+public import Whitefoot.DescribeProof.Forms.SlotValues
+public import Whitefoot.DescribeProof.Forms.ResultOrigin
+public import Whitefoot.DescribeProof.Forms.SetOrigin
+public import Whitefoot.DescribeProof.Forms.SlotReads
+public import Whitefoot.DescribeProof.Forms.Params
+public import Whitefoot.DescribeProof.Forms.Grown
+public import Whitefoot.DescribeProof.Forms.Following
+public import Whitefoot.DescribeProof.Forms.Leaving
+public import Whitefoot.DescribeProof.Forms.RowEnd
+public import Whitefoot.DescribeProof.Forms.Plain
+public import Whitefoot.DescribeProof.Forms.Scopes
+public import Whitefoot.DescribeProof.Forms.Coded
+public import Whitefoot.DescribeProof.Forms.DestructureRead
+public import Whitefoot.DescribeProof.Forms.Completed
+public import Whitefoot.DescribeProof.Forms.AtomicFacts
+public import Whitefoot.DescribeProof.Forms.AtomicNodes
+public import Whitefoot.DescribeProof.Forms.ParameterActs
+public import Whitefoot.DescribeProof.Forms.ParameterRoots
+public import Whitefoot.DescribeProof.Forms.ParameterStates
+public import Whitefoot.DescribeProof.Forms.ParameterTransfers
+public import Whitefoot.DescribeProof.Forms.AtomicOpening
+public import Whitefoot.DescribeProof.Forms.AtomicParameters
+public import Whitefoot.DescribeProof.Forms.AtomicPhases
+public import Whitefoot.DescribeProof.Forms.AtomicStops
+public import Whitefoot.DescribeProof.Forms.AtomicStore
+public import Whitefoot.DescribeProof.Forms.AtomicTaken
+public import Whitefoot.DescribeProof.Forms.Opening
+public import Whitefoot.DescribeProof.Forms.Began
+public import Whitefoot.DescribeProof.Forms.Came
+public import Whitefoot.DescribeProof.Forms.Inside
+public import Whitefoot.DescribeProof.Forms.Evaluating
+public import Whitefoot.DescribeProof.Forms.Names
+public import Whitefoot.DescribeProof.Forms.NamesKept
+public import Whitefoot.DescribeProof.Forms.Points
+public import Whitefoot.DescribeProof.Forms.PartReads
+public import Whitefoot.DescribeProof.Forms.FoundRoots
+public import Whitefoot.DescribeProof.Forms.PlaceTaken
+public import Whitefoot.DescribeProof.Forms.Destructured
+public import Whitefoot.DescribeProof.Forms.Selection
+public import Whitefoot.DescribeProof.Forms.Returning.Aside
+public import Whitefoot.DescribeProof.Forms.SetAfter
+public import Whitefoot.DescribeProof.Forms.Routes
+public import Whitefoot.DescribeProof.Forms.Chain
+public import Whitefoot.DescribeProof.Forms.Narrowing
+public import Whitefoot.DescribeProof.Forms.Carrying
+public import Whitefoot.DescribeProof.Others.Open
+public import Whitefoot.DescribeProof.Others.Nesting
+public import Whitefoot.DescribeProof.Others.Stages
+public import Whitefoot.DescribeProof.Forms.BeginApart
+public import Whitefoot.DescribeProof.Forms.BeginBinding
+public import Whitefoot.DescribeProof.Forms.BeginReads
+public import Whitefoot.DescribeProof.Others.LastBegan
+public import Whitefoot.DescribeProof.Others.Home
+public import Whitefoot.DescribeProof.Others.Holds
+public import Whitefoot.DescribeProof.Others.Edges
+public import Whitefoot.DescribeProof.Others.Roots
+public import Whitefoot.DescribeProof.Others.Parameters
+public import Whitefoot.DescribeProof.Arrivals
+public import Whitefoot.DescribeProof.Moments
+public import Whitefoot.DescribeProof.ArrivalReads
+public import Whitefoot.DescribeProof.GuardPassed
+public import Whitefoot.DescribeProof.EdgeArrivals
+public import Whitefoot.DescribeProof.CallWay
+public import Whitefoot.DescribeProof.EdgeLeaves
+public import Whitefoot.DescribeProof.Forms.Binding
+public import Whitefoot.DescribeProof.Forms.BoundRoots
+public import Whitefoot.DescribeProof.Forms.SpentRows
+public import Whitefoot.DescribeProof.Forms.BorrowTarget
+public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.DescribeProof.Forms.Waiting
+public import Whitefoot.DescribeProof.Forms.HandleReads
+public import Whitefoot.DescribeProof.Forms.ObjectRows
+public import Whitefoot.DescribeProof.Forms.StartArgs
+public import Whitefoot.DescribeProof.Forms.StartEnd
+public import Whitefoot.DescribeProof.Forms.LaunchFinish
+public import Whitefoot.DescribeProof.Forms.StartGoes
+public import Whitefoot.DescribeProof.Forms.StartScope
+public import Whitefoot.DescribeProof.Forms.ObjectForms
+public import Whitefoot.DescribeProof.Forms.ObjectGoes
+public import Whitefoot.DescribeProof.Forms.ReferencesHome
+public import Whitefoot.DescribeProof.Forms.ObjectStatements
+public import Whitefoot.DescribeProof.Forms.HeldObjects
+public import Whitefoot.DescribeProof.Forms.Shared
+public import Whitefoot.DescribeProof.Forms.Entering
+public import Whitefoot.DescribeProof.Forms.EdgeEnd
+public import Whitefoot.DescribeProof.Forms.EdgeRoots
+public import Whitefoot.DescribeProof.Forms.Closing
+public import Whitefoot.DescribeProof.Forms.Hidden
+public import Whitefoot.DescribeProof.Forms.HeldOffsets
+public import Whitefoot.DescribeProof.Forms.HeldSlots
+public import Whitefoot.DescribeProof.Forms.ObjectArgs
+public import Whitefoot.DescribeProof.Forms.SecondOperands
+public import Whitefoot.DescribeProof.Forms.SecondStatement
+public import Whitefoot.DescribeProof.Forms.RootNames
+public import Whitefoot.DescribeProof.Forms.ListSlots
+public import Whitefoot.DescribeProof.Forms.PlainTrees
+public import Whitefoot.DescribeProof.Forms.Landing
+public import Whitefoot.DescribeProof.Forms.ListObject
+public import Whitefoot.DescribeProof.Forms.PlainRows
+public import Whitefoot.DescribeProof.Forms.ArmEdges
+public import Whitefoot.DescribeProof.Forms.PlaceMatched
+public import Whitefoot.DescribeProof.Forms.PlaceNamed
+public import Whitefoot.DescribeProof.Forms.AsideParts
+public import Whitefoot.DescribeProof.Forms.ValueMatched
+public import Whitefoot.DescribeProof.Forms.ResultMatched
+public import Whitefoot.DescribeProof.Forms.ReferenceMatched
+public import Whitefoot.DescribeProof.Forms.PlacePremises
+public import Whitefoot.DescribeProof.Forms.MatchTrees
+public import Whitefoot.DescribeProof.Forms.MatchRows
+public import Whitefoot.DescribeProof.Forms.ScrutineeRead
+public import Whitefoot.DescribeProof.Forms.DestructureOpening
+public import Whitefoot.DescribeProof.Forms.MatchOpening
+public import Whitefoot.DescribeProof.Forms.RootsApart
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.FoundHandle
+public import Whitefoot.DescribeProof.Forms.BeginReplay
+public import Whitefoot.DescribeProof.Forms.WaitingHandle
+public import Whitefoot.DescribeProof.Forms.WaitingOrigin
+public import Whitefoot.DescribeProof.Forms.WaitingBinder
+public import Whitefoot.DescribeProof.Forms.WaitingEdge
+public import Whitefoot.DescribeProof.Forms.WaitingRead
+public import Whitefoot.DescribeProof.Forms.Closed
+public import Whitefoot.DescribeProof.Forms.CallStops
+public import Whitefoot.DescribeProof.Others.Places
+public import Whitefoot.DescribeProof.Others.Origins
+public import Whitefoot.DescribeProof.Forms.PlainGroup
+public import Whitefoot.DescribeProof.Forms.TakingLanding
+public import Whitefoot.DescribeProof.Forms.ReleasedResults
+public import Whitefoot.DescribeProof.Forms.HeldStages
+public import Whitefoot.DescribeProof.Forms.FirstForms
+public import Whitefoot.DescribeProof.Forms.TakingGroup
+public import Whitefoot.DescribeProof.Forms.SecondRow
+public import Whitefoot.DescribeProof.Forms.SharingCases
+public import Whitefoot.DescribeProof.Forms.SharingHead
+public import Whitefoot.DescribeProof.Forms.SharingJumps
+public import Whitefoot.DescribeProof.Forms.SharingRows
+public import Whitefoot.DescribeProof.Forms.OpeningFollows
+public import Whitefoot.DescribeProof.Forms.WaitingOpened
+public import Whitefoot.DescribeProof.Forms.AtomicEnters
+public import Whitefoot.DescribeProof.Forms.SharingGroup
+public import Whitefoot.DescribeProof.CallerRecords
+public import Whitefoot.DescribeProof.CallPath
+public import Whitefoot.DescribeProof.PassedArguments
+public import Whitefoot.DescribeProof.PassedParents
+public import Whitefoot.DescribeProof.PassedGiven
+public import Whitefoot.DescribeProof.PassedCapture
+public import Whitefoot.DescribeProof.PassedEntry
+public import Whitefoot.DescribeProof.PassedStore
+public import Whitefoot.DescribeProof.PassedBase
+public import Whitefoot.DescribeProof.PassedHost
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.DescribeProof.EntryRecords
+public import Whitefoot.DescribeProof.HeaderCounters
+public import Whitefoot.DescribeProof.RootsFrom
+public import Whitefoot.DescribeProof.RootsOnce
+public import Whitefoot.DescribeProof.FormalsApart
+public import Whitefoot.DescribeProof.OwnWriteApart
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.OwnWriteHistory
+public import Whitefoot.DescribeProof.OwnWriteTaken
+public import Whitefoot.DescribeProof.OwnWriteTyped
+public import Whitefoot.DescribeProof.ResultDeclaration
+public import Whitefoot.DescribeProof.EdgeBegins
+public import Whitefoot.DescribeProof.WritesFollow
+public import Whitefoot.DescribeProof.EntrySteps
+public import Whitefoot.DescribeProof.PointsLaid
+public import Whitefoot.DescribeProof.EntryWay
+public import Whitefoot.DescribeProof.DeclaredCalls
+public import Whitefoot.DescribeProof.InstanceArguments
+public import Whitefoot.DescribeProof.RowCalls
+public import Whitefoot.DescribeProof.MovedRows
+public import Whitefoot.DescribeProof.RangeSources
+public import Whitefoot.DescribeProof.CalleeNames
+public import Whitefoot.DescribeProof.CallEdges
+public import Whitefoot.DescribeProof.PointEdges
+public import Whitefoot.DescribeProof.EntryCalls
+public import Whitefoot.DescribeProof.CallLanding
+public import Whitefoot.DescribeProof.ListLanding
+public import Whitefoot.DescribeProof.BodyEdges
+public import Whitefoot.DescribeProof.BlockBindings
+public import Whitefoot.DescribeProof.DeliveryScope
+public import Whitefoot.DescribeProof.OwedMoves
+public import Whitefoot.DescribeProof.CalmRows
+public import Whitefoot.DescribeProof.RangeOrigins
+public import Whitefoot.DescribeProof.PassedRows
+public import Whitefoot.DescribeProof.CallPoints
+public import Whitefoot.DescribeProof.EntryRows
+public import Whitefoot.DescribeProof.EntryFrame
+public import Whitefoot.DescribeProof.EntryGiven
+public import Whitefoot.DescribeProof.EntryArrivals
+public import Whitefoot.DescribeProof.EntriesProof
+public import Whitefoot.DescribeProof.FrameLevels
+public import Whitefoot.DescribeProof.ReturnEntry
+public import Whitefoot.DescribeProof.SuppliedEntry
+public import Whitefoot.DescribeProof.SuppliedReferences
+public import Whitefoot.DescribeProof.SuppliedReturns
+public import Whitefoot.DescribeProof.ClosedStates
+public import Whitefoot.DescribeProof.InPlaceCalls
+public import Whitefoot.DescribeProof.InPlaceReturns
+public import Whitefoot.StateProof.FramesAlike
+public import Whitefoot.StateProof.StoresAlike
+public import Whitefoot.StateProof.ViewTargets
+public import Whitefoot.DescribeProof.EntryArguments
+public import Whitefoot.DescribeProof.BoundEntry
+public import Whitefoot.DescribeProof.BodyKept
+public import Whitefoot.DescribeProof.BodyWrites
+public import Whitefoot.DescribeProof.WriteBackStore
+public import Whitefoot.DescribeProof.WriteBackTaken
+public import Whitefoot.DescribeProof.ReturnApart
+public import Whitefoot.DescribeProof.ArgumentVersions
+public import Whitefoot.DescribeProof.BodyDelivery
+public import Whitefoot.DescribeProof.HeldCalls
+public import Whitefoot.DescribeProof.ReturnSlots
+public import Whitefoot.DescribeProof.UpdateResult
+public import Whitefoot.DescribeProof.TupleArity
+public import Whitefoot.DescribeProof.TupleResult
+public import Whitefoot.DescribeProof.TupleReturn
+public import Whitefoot.DescribeProof.BodyResult
+public import Whitefoot.DescribeProof.ResultTaken
+public import Whitefoot.DescribeProof.ResumedSlots
+public import Whitefoot.DescribeProof.ReturnFinish
+public import Whitefoot.DescribeProof.CallerBack
+public import Whitefoot.DescribeProof.ReturnLeaves
+public import Whitefoot.DescribeProof.ReturnTrace
+public import Whitefoot.DescribeProof.ReturnVersions
+public import Whitefoot.DescribeProof.WaysKept.Heads
+public import Whitefoot.DescribeProof.WaysKept.MapNumbers
+public import Whitefoot.DescribeProof.WaysKept.MapPaths
+public import Whitefoot.DescribeProof.WaysKept.Paths
+public import Whitefoot.DescribeProof.WaysKept.SelectedLength
+public import Whitefoot.DescribeProof.WaysKept.Slots
+public import Whitefoot.DescribeProof.WaysKept.Walks
+public import Whitefoot.DescribeProof.Returns.Ancestors
+public import Whitefoot.DescribeProof.Returns.Arrival
+public import Whitefoot.DescribeProof.Returns.BeforeCall
+public import Whitefoot.DescribeProof.Returns.Body
+public import Whitefoot.DescribeProof.Returns.CallerRoots
+public import Whitefoot.DescribeProof.Returns.Compared
+public import Whitefoot.DescribeProof.Returns.Covering
+public import Whitefoot.DescribeProof.Returns.End
+public import Whitefoot.DescribeProof.Returns.Delivery
+public import Whitefoot.DescribeProof.Returns.EntryCopies
+public import Whitefoot.DescribeProof.Returns.EntryNode
+public import Whitefoot.DescribeProof.Returns.Interval
+public import Whitefoot.DescribeProof.Returns.Kept
+public import Whitefoot.DescribeProof.Returns.Listed
+public import Whitefoot.DescribeProof.Returns.ObservationActs
+public import Whitefoot.DescribeProof.Returns.ObservationArguments
+public import Whitefoot.DescribeProof.Returns.ObservationCalls
+public import Whitefoot.DescribeProof.Returns.ObservationCuts
+public import Whitefoot.DescribeProof.Returns.ObservationEdits
+public import Whitefoot.DescribeProof.Returns.ObservationEntry
+public import Whitefoot.DescribeProof.Returns.ObservationWindow
+public import Whitefoot.DescribeProof.Returns.ObservationSubtree
+public import Whitefoot.DescribeProof.Returns.ObservationInterval
+public import Whitefoot.DescribeProof.Returns.ObservationSteps
+public import Whitefoot.DescribeProof.Returns.ObservationOrigin
+public import Whitefoot.DescribeProof.Returns.ObservationAddress
+public import Whitefoot.DescribeProof.Returns.ObservationRoute
+public import Whitefoot.DescribeProof.Returns.ObservationBody
+public import Whitefoot.DescribeProof.Returns.ObservationWaiting
+public import Whitefoot.DescribeProof.Returns.ObservationEnd
+public import Whitefoot.DescribeProof.Returns.ObservationPassage
+public import Whitefoot.DescribeProof.Returns.ObservationProtection
+public import Whitefoot.DescribeProof.Returns.ObservationPhysical
+public import Whitefoot.DescribeProof.Returns.ObservationHistory
+public import Whitefoot.DescribeProof.Returns.ObservationAuxiliary
+public import Whitefoot.DescribeProof.Returns.ObservationRestored
+public import Whitefoot.DescribeProof.Returns.ObservationResult
+public import Whitefoot.DescribeProof.Returns.ObservationEdges
+public import Whitefoot.DescribeProof.Returns.ObservationHeader
+public import Whitefoot.DescribeProof.Returns.ObservationOverlay
+public import Whitefoot.DescribeProof.Returns.ObservationPaths
+public import Whitefoot.DescribeProof.Returns.ObservationSelectors
+public import Whitefoot.DescribeProof.Returns.ObservationTrace
+public import Whitefoot.DescribeProof.Returns.Parameters
+public import Whitefoot.DescribeProof.Returns.PartsReplaced
+public import Whitefoot.DescribeProof.Returns.Positions
+public import Whitefoot.DescribeProof.Returns.Reads
+public import Whitefoot.DescribeProof.Returns.Supplied
+public import Whitefoot.DescribeProof.Returns.Restore
+public import Whitefoot.DescribeProof.Returns.Selection
+public import Whitefoot.DescribeProof.Returns.Shown
+public import Whitefoot.DescribeProof.Returns.Signature
+public import Whitefoot.DescribeProof.Returns.Source
+public import Whitefoot.DescribeProof.Returns.Statements
+public import Whitefoot.DescribeProof.Returns.Taken
+public import Whitefoot.DescribeProof.Returns.Turns
+public import Whitefoot.DescribeProof.Returns.Typed
+public import Whitefoot.DescribeProof.Returns.TypedStore
+public import Whitefoot.DescribeProof.Returns.Physical
+public import Whitefoot.DescribeProof.Returns.Written
+public import Whitefoot.DescribeProof.Returns.WrittenArguments
+public import Whitefoot.DescribeProof.Others
+public import Whitefoot.DescribeProof.UnheldStates
+public import Whitefoot.DescribeProof.LeftStates
+public import Whitefoot.DescribeProof.ObjectRoots
+public import Whitefoot.DescribeProof.EndedStates
+public import Whitefoot.DescribeProof.ObjectPrefix
+public import Whitefoot.DescribeProof.ListedActs
+public import Whitefoot.DescribeProof.ObjectRows
+public import Whitefoot.DescribeProof.ObjectSites
+public import Whitefoot.DescribeProof.ObjectsMade
+public import Whitefoot.DescribeProof.GuardedStates
+public import Whitefoot.DescribeProof.CreatedStates
+public import Whitefoot.DescribeProof.ObjectStates
+public import Whitefoot.DescribeProof.Others.Begun
+public import Whitefoot.DescribeProof.Others.Proved
+public import Whitefoot.DescribeProof.SiteRows
+public import Whitefoot.DescribeProof.StrandStacks
+public import Whitefoot.DescribeProof.SiteFrames
+public import Whitefoot.DescribeProof.MemberFrames
+public import Whitefoot.DescribeProof.LoopRows
+public import Whitefoot.DescribeProof.LoopLaunch
+public import Whitefoot.DescribeProof.LoopSteps
+public import Whitefoot.DescribeProof.LoopIdentity
+public import Whitefoot.DescribeProof.LoopControl
+public import Whitefoot.DescribeProof.LoopHeader
+public import Whitefoot.DescribeProof.FirstReads
+public import Whitefoot.DescribeProof.SiteEdges
+public import Whitefoot.DescribeProof.StatementOpens
+public import Whitefoot.DescribeProof.SiteWays
+public import Whitefoot.DescribeProof.SitePlaces
+public import Whitefoot.DescribeProof.SiteLaunch
+public import Whitefoot.DescribeProof.SiteHistory
+public import Whitefoot.DescribeProof.SiteBegins
+public import Whitefoot.DescribeProof.ViewedArrivals
+public import Whitefoot.DescribeProof.RunLaunches
+public import Whitefoot.ArrivalValues
+public import Whitefoot.QueryReads
+public import Whitefoot.QueryComparison
+public import Whitefoot.QueryPath
+public import Whitefoot.QueryBase
+public import Whitefoot.QueryMeasures
+public import Whitefoot.QuerySites
+public import Whitefoot.QueryOperations
+public import Whitefoot.QueryOrigins
+public import Whitefoot.QueryAnswers
+public import Whitefoot.DescribeProof.SitePrepares
+public import Whitefoot.DescribeProof.SiteReturn
+public import Whitefoot.DescribeProof.SiteResume
+public import Whitefoot.DescribeProof.SiteTargets
+public import Whitefoot.DescribeProof.SiteOnward
+public import Whitefoot.DescribeProof.TransfersFormed
+public import Whitefoot.DescribeProof.SiteReturns
+public import Whitefoot.DescribeProof.AlikeContents
+public import Whitefoot.DescribeProof.AlikeOverlay
+public import Whitefoot.DescribeProof.Executed
+public import Whitefoot.DescribeProof.VersionsKept
+public import Whitefoot.DescribeProof.HeaderParts
+public import Whitefoot.DescribeProof.Since
+public import Whitefoot.DescribeProof.Formed.Arrivals
+public import Whitefoot.DescribeProof.Formed.Targets
+public import Whitefoot.DescribeProof.Formed.Later
+public import Whitefoot.DescribeProof.Formed.Entered
+public import Whitefoot.DescribeProof.Formed.Edges
+public import Whitefoot.DescribeProof.Formed.Released
+public import Whitefoot.DescribeProof.Formed.Order
+public import Whitefoot.DescribeProof.Formed.Keys
+public import Whitefoot.DescribeProof.Formed
+public import Whitefoot.DescribeProof.Expressions.AfterTaken
+public import Whitefoot.DescribeProof.Expressions.FoundBefore
+public import Whitefoot.DescribeProof.Expressions.Listed
+public import Whitefoot.DescribeProof.Expressions.EdgeTypes
+public import Whitefoot.DescribeProof.Expressions.HoldersKept
+public import Whitefoot.DescribeProof.Expressions.ThroughMeasures
+public import Whitefoot.DescribeProof.Expressions.TakenApart
+public import Whitefoot.DescribeProof.Expressions.MovedTarget
+public import Whitefoot.DescribeProof.Expressions.TakenAsRead
+public import Whitefoot.DescribeProof.Expressions.UpdateKept
+public import Whitefoot.DescribeProof.Expressions.ReadsValid
+public import Whitefoot.DescribeProof.Expressions.ReadingRoots
+public import Whitefoot.DescribeProof.Expressions.HolderReads
+public import Whitefoot.DescribeProof.Expressions.RowReads
+public import Whitefoot.DescribeProof.Expressions.Walking
+public import Whitefoot.DescribeProof.Expressions.Evaluated
+public import Whitefoot.DescribeProof.Expressions.ActsRead
+public import Whitefoot.DescribeProof.Expressions.OperationRow
+public import Whitefoot.DescribeProof.Expressions.Atoms
+public import Whitefoot.DescribeProof.Expressions.GuardWalks
+public import Whitefoot.DescribeProof.Forms.MovedRead
+public import Whitefoot.DescribeProof.Expressions.Entries
+public import Whitefoot.DescribeProof.Expressions.FoundPlaces
+public import Whitefoot.DescribeProof.Expressions.ReadRoutes
+public import Whitefoot.DescribeProof.Expressions.TargetReads
+public import Whitefoot.DescribeProof.Expressions.FoundForms
+public import Whitefoot.DescribeProof.Expressions.FormedTargets
+public import Whitefoot.DescribeProof.Expressions.FoundMeasures
+public import Whitefoot.DescribeProof.Expressions.KnownMeasures
+public import Whitefoot.DescribeProof.Expressions.FoundReads
+public import Whitefoot.DescribeProof.Expressions.FoundRuns
+public import Whitefoot.DescribeProof.Expressions.StaysFound
+public import Whitefoot.DescribeProof.Expressions.LaterReads
+public import Whitefoot.DescribeProof.Expressions.LaterUses
+public import Whitefoot.DescribeProof.Expressions.PartReads
+public import Whitefoot.DescribeProof.Expressions.LedPlaces
+public import Whitefoot.DescribeProof.ReferentVersions.Apart
+public import Whitefoot.DescribeProof.ReferentVersions.Entry
+public import Whitefoot.DescribeProof.ReferentVersions.Carry
+public import Whitefoot.DescribeProof.ReferentVersions.InPlace
+public import Whitefoot.DescribeProof.ReferentVersions.Slots
+public import Whitefoot.DescribeProof.ReferentVersions.Writes
+public import Whitefoot.DescribeProof.ReferentVersions.ObservedEdits
+public import Whitefoot.DescribeProof.ReferentVersions.Replacements
+public import Whitefoot.DescribeProof.ReferentVersions.Cuts
+public import Whitefoot.DescribeProof.ReferentVersions.Agreement
+public import Whitefoot.DescribeProof.ReferentVersions.Values
+public import Whitefoot.DescribeProof.ReferentVersions.CutTransfers
+public import Whitefoot.DescribeProof.ReferentVersions.Calls
+public import Whitefoot.DescribeProof.ReferentVersions.Headers
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderValues
+public import Whitefoot.DescribeProof.ReferentVersions.Regions
+public import Whitefoot.DescribeProof.ReferentVersions.CallSeparation
+public import Whitefoot.DescribeProof.MeasureReturns
+public import Whitefoot.DescribeProof.MeasureCallInputs
+public import Whitefoot.DescribeProof.ReferentVersions.SourceRows
+public import Whitefoot.DescribeProof.ReferentVersions.FrameRows
+public import Whitefoot.DescribeProof.ReferentVersions.OperandSelection
+public import Whitefoot.DescribeProof.ReferentVersions.CreatedOperands
+public import Whitefoot.DescribeProof.ReferentVersions.EntryOperands
+public import Whitefoot.DescribeProof.ReferentVersions.SummaryOperands
+public import Whitefoot.DescribeProof.ReferentVersions.BindingOperands
+public import Whitefoot.DescribeProof.ReferentVersions.ReadOperands
+public import Whitefoot.DescribeProof.ReferentVersions.WrittenOperands
+public import Whitefoot.DescribeProof.ReferentVersions.EdgeOperands
+public import Whitefoot.DescribeProof.ReferentVersions.PointOperands
+public import Whitefoot.DescribeProof.ReferentVersions.RunOperands
+public import Whitefoot.DescribeProof.ReferentVersions.WindowOperands
+public import Whitefoot.DescribeProof.ReferentVersions.ProjectedFields
+public import Whitefoot.DescribeProof.ReferentVersions.ProjectedHeader
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderStart
+public import Whitefoot.DescribeProof.ReferentVersions.HeaderEdges
+public import Whitefoot.DescribeProof.ReferentVersions.Outer
+public import Whitefoot.DescribeProof.ReferentVersions.Stored
+public import Whitefoot.DescribeProof.ReferentVersions.Separation
+public import Whitefoot.DescribeProof.ReferentVersions.Acts
+public import Whitefoot.DescribeProof.ReferentVersions.Settles
+public import Whitefoot.DescribeProof.ReferentVersions.Steps
+public import Whitefoot.DescribeProof.ReferentVersions.Trace
+public import Whitefoot.DescribeProof.ReferentVersions.Origins
+public import Whitefoot.DescribeProof.ReferentVersions.EntryKept
+public import Whitefoot.DescribeProof.ReferentVersions.EvaluatedFields
+public import Whitefoot.DescribeProof.ReferentVersions.OwnWrites
+public import Whitefoot.DescribeProof.ReferentVersions.ActivationRows
+public import Whitefoot.DescribeProof.ReferentVersions.ParameterRoots
+public import Whitefoot.DescribeProof.ReferentVersions.RunSupport
+public import Whitefoot.DescribeProof.ReferentVersions.ArgumentCuts
+public import Whitefoot.DescribeProof.ReferentVersions.ArgumentFields
+public import Whitefoot.DescribeProof.ReferentVersions.RunCases
+public import Whitefoot.DescribeProof.ReferentVersions.Validity
+public import Whitefoot.DescribeProof.ReferentVersions.Uses
+public import Whitefoot.DescribeProof.ReferentVersions.Ended
+public import Whitefoot.DescribeProof.ReferentVersions.Remaining
+public import Whitefoot.DescribeProof.Expressions.ObservedMeasures
+public import Whitefoot.DescribeProof.Expressions.Operands
+public import Whitefoot.DescribeProof.Expressions.OwnNames
+public import Whitefoot.DescribeProof.Expressions.AtomForms
+public import Whitefoot.DescribeProof.Expressions.OperationShape
+public import Whitefoot.DescribeProof.Expressions.OperationRest
+public import Whitefoot.DescribeProof.Expressions.OperationTaken
+public import Whitefoot.DescribeProof.Expressions.OperandTrees
+public import Whitefoot.DescribeProof.Expressions.Operations
+public import Whitefoot.DescribeProof.Expressions.Arguments
+public import Whitefoot.DescribeProof.Expressions.ArgumentStops
+public import Whitefoot.DescribeProof.Expressions.CallCloses
+public import Whitefoot.DescribeProof.Expressions.HeldOrigins
+public import Whitefoot.DescribeProof.Expressions.CallPoints
+public import Whitefoot.DescribeProof.Expressions.CallRows
+public import Whitefoot.DescribeProof.Expressions.CallShape
+public import Whitefoot.DescribeProof.Expressions.CallTaken
+public import Whitefoot.DescribeProof.Expressions.InstanceStarts
+public import Whitefoot.DescribeProof.Expressions.InstanceEnds
+public import Whitefoot.DescribeProof.Expressions.HostPresence
+public import Whitefoot.DescribeProof.Expressions.UpdateTrees
+public import Whitefoot.DescribeProof.Expressions.UpdateArguments
+public import Whitefoot.DescribeProof.Expressions.UpdateGiven
+public import Whitefoot.DescribeProof.Expressions.InstanceGiven
+public import Whitefoot.DescribeProof.Expressions.StageRows
+public import Whitefoot.DescribeProof.Expressions.StageTaken
+public import Whitefoot.DescribeProof.Expressions.Calls
+public import Whitefoot.DescribeProof.Expressions.CallWalk
+public import Whitefoot.DescribeProof.Expressions.Composition
+public import Whitefoot.DescribeProof.Expressions.AtomShapes
+public import Whitefoot.DescribeProof.Expressions.BindingKeys
+public import Whitefoot.DescribeProof.Expressions.SelectedEntries
+public import Whitefoot.DescribeProof.Expressions.Borrows
+public import Whitefoot.DescribeProof.Expressions.Formation
+public import Whitefoot.DescribeProof.Expressions.Constructions
+public import Whitefoot.DescribeProof.Expressions.Values
+public import Whitefoot.DescribeProof.Expressions.BorrowStores
+public import Whitefoot.DescribeProof.Expressions.Taken
+public import Whitefoot.DescribeProof.Expressions.GuardSite
+public import Whitefoot.DescribeProof.Expressions.Guards
+public import Whitefoot.DescribeProof.Expressions.GuardPositions
+public import Whitefoot.DescribeProof.Expressions.Handles
+public import Whitefoot.DescribeProof.Expressions.ListedRuns
+public import Whitefoot.DescribeProof.Expressions.PlaceSteps
+public import Whitefoot.DescribeProof.Expressions.OffsetReads
+public import Whitefoot.DescribeProof.Expressions.PayloadVariants
+public import Whitefoot.DescribeProof.Expressions.StoresLeft
+public import Whitefoot.DescribeProof.Expressions.PlaceOffsets
+public import Whitefoot.DescribeProof.Expressions.StepWalks
+public import Whitefoot.DescribeProof.Expressions.RunWalks
+public import Whitefoot.DescribeProof.Expressions.PlaceRows
+public import Whitefoot.DescribeProof.Expressions.PlaceWalks
+public import Whitefoot.DescribeProof.Expressions.ReadsFound
+public import Whitefoot.DescribeProof.Expressions.ThroughFound
+public import Whitefoot.DescribeProof.Expressions.RunForms
+public import Whitefoot.DescribeProof.Expressions.RunTaken
+public import Whitefoot.DescribeProof.Expressions.RunParts
+public import Whitefoot.DescribeProof.Expressions.RunNames
+public import Whitefoot.DescribeProof.Expressions.RunsFormed
+public import Whitefoot.DescribeProof.Expressions.RunStops
+public import Whitefoot.DescribeProof.Expressions.ElementStops
+public import Whitefoot.DescribeProof.Expressions.WildNames
+public import Whitefoot.DescribeProof.Expressions.PlaceTypes
+public import Whitefoot.DescribeProof.Expressions.PlaceIs
+public import Whitefoot.DescribeProof.Expressions.PlaceViews
+public import Whitefoot.DescribeProof.Expressions.PlacesJoined
+public import Whitefoot.DescribeProof.Expressions.PlaceCuts
+public import Whitefoot.DescribeProof.Expressions.PlaceReads
+public import Whitefoot.DescribeProof.Expressions.PlacePremises
+public import Whitefoot.DescribeProof.Expressions.PlaceReferences
+public import Whitefoot.DescribeProof.Expressions.PlaceThrough
+public import Whitefoot.DescribeProof.Expressions.ElementsKnown
+public import Whitefoot.DescribeProof.Expressions.MeasureActs
+public import Whitefoot.DescribeProof.Expressions.MeasureTypes
+public import Whitefoot.DescribeProof.Expressions.PlaceMeasures
+public import Whitefoot.DescribeProof.Expressions.PlacesNext
+public import Whitefoot.DescribeProof.Expressions.BeginResolution
+public import Whitefoot.DescribeProof.Expressions.ResolutionWalk
+public import Whitefoot.DescribeProof.Expressions.WaitingEdge
+public import Whitefoot.DescribeProof.Expressions.WaitingHandles
+public import Whitefoot.DescribeProof.Expressions.WaitingLookup
+public import Whitefoot.DescribeProof.Expressions.WaitingMachine
+public import Whitefoot.DescribeProof.Expressions.WaitingOperands
+public import Whitefoot.DescribeProof.Expressions.WaitingPrefix
+public import Whitefoot.DescribeProof.Expressions.WaitingRecords
+public import Whitefoot.DescribeProof.Expressions.WaitingStore
+public import Whitefoot.DescribeProof.Expressions.WaitingTransfer
+public import Whitefoot.DescribeProof.Expressions.WaitingCuts
+public import Whitefoot.StateProof.JudgedViews
+public import Whitefoot.StateProof.ValueFrames
+public import Whitefoot.StateProof.NamedClauses
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.DescribeProof.Operations
+public import Whitefoot.DescribeProof.Formed.Inputs
+public import Whitefoot.DescribeProof.StartEdges
+public import Whitefoot.DescribeProof.TakenFrom
+public import Whitefoot.DescribeProof.StartsPrecede
+public import Whitefoot.DescribeProof.JoinEdges
+public import Whitefoot.DescribeProof.JoinTarget
+public import Whitefoot.DescribeProof.JoinArguments
+public import Whitefoot.DescribeProof.JoinStarts
+public import Whitefoot.DescribeProof.JoinStore
+public import Whitefoot.DescribeProof.ChildReturn
+public import Whitefoot.DescribeProof.JoinWait
+public import Whitefoot.DescribeProof.JoinWrite
+public import Whitefoot.DescribeProof.BindingRows
+public import Whitefoot.DescribeProof.BindingSteps
+public import Whitefoot.DescribeProof.BoundRoots
+public import Whitefoot.DescribeProof.BoundStates
+public import Whitefoot.DescribeProof.JoinDeclaration
+public import Whitefoot.DescribeProof.JoinDelivery
+public import Whitefoot.DescribeProof.ReturnsOnward
+public import Whitefoot.DescribeProof.RootTypes.Kept
+public import Whitefoot.DescribeProof.RootTypes.Headers
+public import Whitefoot.DescribeProof.RootTypes.Code
+public import Whitefoot.DescribeProof.RootTypes.Walk
+public import Whitefoot.DescribeProof.RootTypes.Placed
+public import Whitefoot.DescribeProof.RootTypes.Values
+public import Whitefoot.DescribeProof.RootTypes.Selected
+public import Whitefoot.DescribeProof.RootTypes.Trees
+public import Whitefoot.DescribeProof.RootTypes.Written
+public import Whitefoot.DescribeProof.RootTypes.Evaluated
+public import Whitefoot.DescribeProof.RootTypes.Typed
+public import Whitefoot.DescribeProof.RootTypes.Names
+public import Whitefoot.DescribeProof.RootTypes.Operands
+public import Whitefoot.DescribeProof.RootTypes.Referents
+public import Whitefoot.DescribeProof.RootTypes.Restored
+public import Whitefoot.DescribeProof.RootTypes.Roots
+public import Whitefoot.DescribeProof.RootTypes.Arrive
+public import Whitefoot.DescribeProof.RootTypes.Wants
+public import Whitefoot.DescribeProof.RootTypes.Calls
+public import Whitefoot.DescribeProof.RootTypes.Backed
+public import Whitefoot.DescribeProof.RootTypes.Shapes
+public import Whitefoot.DescribeProof.RootTypes.Fuel
+public import Whitefoot.DescribeProof.RootTypes.Rows
+public import Whitefoot.DescribeProof.RootTypes.Writes
+public import Whitefoot.DescribeProof.RootTypes.Edges
+public import Whitefoot.DescribeProof.RootTypes.Stmt
+public import Whitefoot.DescribeProof.RootTypes.Edged
+public import Whitefoot.DescribeProof.RootTypes.Slots
+public import Whitefoot.DescribeProof.RootTypes.Assigned
+public import Whitefoot.DescribeProof.RootTypes.Taken
+public import Whitefoot.DescribeProof.RootTypes.Rowed
+public import Whitefoot.DescribeProof.RootTypes.Proved
+public import Whitefoot.DescribeProof.KnownReferents.Targets
+public import Whitefoot.DescribeProof.KnownReferents.Holds
+public import Whitefoot.DescribeProof.KnownReferents.Transfers
+public import Whitefoot.DescribeProof.KnownReferents.Code
+public import Whitefoot.DescribeProof.KnownReferents.Source
+public import Whitefoot.DescribeProof.KnownReferents.Places
+public import Whitefoot.DescribeProof.KnownReferents.Typed
+public import Whitefoot.DescribeProof.KnownReferents.Captures
+public import Whitefoot.DescribeProof.KnownReferents.Declarations
+public import Whitefoot.DescribeProof.KnownReferents.Inputs
+public import Whitefoot.DescribeProof.KnownReferents.Evaluation
+public import Whitefoot.DescribeProof.KnownReferents.Expressions
+public import Whitefoot.DescribeProof.KnownReferents.Atomic
+public import Whitefoot.DescribeProof.KnownReferents.Scopes
+public import Whitefoot.DescribeProof.KnownReferents.Destinations
+public import Whitefoot.DescribeProof.KnownReferents.Edges
+public import Whitefoot.DescribeProof.KnownReferents.Operands
+public import Whitefoot.DescribeProof.KnownReferents.Syntax
+public import Whitefoot.DescribeProof.KnownReferents.Initializers
+public import Whitefoot.DescribeProof.KnownReferents.Results
+public import Whitefoot.DescribeProof.KnownReferents.UpdateArgument
+public import Whitefoot.DescribeProof.KnownReferents.SetTargets
+public import Whitefoot.DescribeProof.KnownReferents.Assignments
+public import Whitefoot.DescribeProof.KnownReferents.Parts
+public import Whitefoot.DescribeProof.KnownReferents.Lists
+public import Whitefoot.DescribeProof.KnownReferents.Dispatch
+public import Whitefoot.DescribeProof.KnownReferents.Arms
+public import Whitefoot.DescribeProof.KnownReferents.Children
+public import Whitefoot.DescribeProof.KnownReferents.Destructure
+public import Whitefoot.DescribeProof.KnownReferents.Row
+public import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
+public import Whitefoot.DescribeProof.KnownReferents.Headers
+public import Whitefoot.DescribeProof.KnownReferents.Functions
+public import Whitefoot.DescribeProof.KnownReferents.Statements
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.CalleeEnds.Arguments
+public import Whitefoot.DescribeProof.CalleeEnds.Available
+public import Whitefoot.DescribeProof.CalleeEnds.Checked
+public import Whitefoot.DescribeProof.CalleeEnds.Close
+public import Whitefoot.DescribeProof.CalleeEnds.Delivery
+public import Whitefoot.DescribeProof.CalleeEnds.Derived
+public import Whitefoot.DescribeProof.CalleeEnds.EntryRecord
+public import Whitefoot.DescribeProof.CalleeEnds.ExitSources
+public import Whitefoot.DescribeProof.CalleeEnds.Expression
+public import Whitefoot.DescribeProof.CalleeEnds.Library
+public import Whitefoot.DescribeProof.CalleeEnds.Operation
+public import Whitefoot.DescribeProof.CalleeEnds.OwedUses
+public import Whitefoot.DescribeProof.CalleeEnds.Produced
+public import Whitefoot.DescribeProof.CalleeEnds.RecordedExit
+public import Whitefoot.DescribeProof.CalleeEnds.ReturnRow
+public import Whitefoot.DescribeProof.CalleeEnds.Propagation
+public import Whitefoot.DescribeProof.CalleeEnds.Statements
+public import Whitefoot.DescribeProof.CalleeEnds.TraceSteps
+public import Whitefoot.DescribeProof.CalleeEnds.Incoming
+public import Whitefoot.DescribeProof.CalleeEnds.Following
+public import Whitefoot.DescribeProof.CalleeEnds.FinalStep
+public import Whitefoot.DescribeProof.CalleeEnds.ReturnTypes
+public import Whitefoot.DescribeProof.CalleeEnds.Routes
+public import Whitefoot.DescribeProof.CalleeEnds.Single
+public import Whitefoot.DescribeProof.CalleeEnds.Source
+public import Whitefoot.DescribeProof.CalleeEnds.BodyEntry
+public import Whitefoot.DescribeProof.CalleeEnds.Body
+public import Whitefoot.DescribeProof.CalleeEnds.JoinedArguments
+public import Whitefoot.DescribeProof.CalleeEnds.Child
+public import Whitefoot.DescribeProof.CalleeEnds.JoinedEntry
+public import Whitefoot.DescribeProof.CalleeEnds.Joined
+public import Whitefoot.DescribeProof.CalleeEnds.Guarantees
+public import Whitefoot.DescribeProof.CalleeEnds.Supplied
+public import Whitefoot.DescribeProof.CalleeEnds.Tags
+public import Whitefoot.DescribeProof.CalleeEnds.Transport
+public import Whitefoot.DescribeProof.RootKeys.Acts
+public import Whitefoot.DescribeProof.RootKeys.Transfers
+public import Whitefoot.DescribeProof.RootKeys.Steps
+public import Whitefoot.DescribeProof.RootKeys.Readings
+public import Whitefoot.DescribeProof.RootKeys.Guard
+public import Whitefoot.DescribeProof.RootKeys.GuardKeys
+public import Whitefoot.DescribeProof.RootKeys.GuardTransfers
+public import Whitefoot.DescribeProof.RootKeys.AtRead
+public import Whitefoot.DescribeProof.RootKeys.Runs
+public import Whitefoot.TypeProof.PreludeSignatures
+public import Whitefoot.ValidityDigest
+public import Whitefoot.ValidityDigestProof
+public import Whitefoot.ChapterSetting
+public import Whitefoot.ChapterSettingProof.Parts
+public import Whitefoot.ChapterSettingProof.MeasureSources
+public import Whitefoot.ChapterSettingProof.MeasureWork
+public import Whitefoot.ChapterSettingProof.Layout
+public import Whitefoot.ChapterSettingProof.Values
+public import Whitefoot.HostMeetsFit
+public import Whitefoot.ChapterSettingProof.Windows
+public import Whitefoot.ChapterSettingProof.RangeWords
+public import Whitefoot.ChapterSettingProof.CountWords
+public import Whitefoot.ChapterSettingProof.Inside
+public import Whitefoot.ChapterSettingProof.TableRows
+public import Whitefoot.ChapterSettingProof.Rows
+public import Whitefoot.ChapterSettingProof.Stored
+public import Whitefoot.ChapterSettingProof.WindowOverlay
+public import Whitefoot.ChapterSettingProof.WindowLayout
+public import Whitefoot.ChapterSettingProof.WindowSpare
+public import Whitefoot.ChapterSettingProof.WindowOperands
+public import Whitefoot.ChapterSettingProof.RowWindows
+public import Whitefoot.ChapterSettingLaws
+public import Whitefoot.DescribeProof.WaysKept.Bridge
+public import Whitefoot.ChapterSettingProof.OwnSteps
+public import Whitefoot.DescribeProof.WaysKept.Arguments
+public import Whitefoot.DescribeProof.WaysKept.BelowArgument
+public import Whitefoot.DescribeProof.WaysKept.BodyReferent
+public import Whitefoot.DescribeProof.WaysKept.BodyTarget
+public import Whitefoot.DescribeProof.WaysKept.CallActs
+public import Whitefoot.DescribeProof.WaysKept.Callers
+public import Whitefoot.DescribeProof.WaysKept.CallWords
+public import Whitefoot.DescribeProof.WaysKept.CallerTarget
+public import Whitefoot.DescribeProof.WaysKept.Enters
+public import Whitefoot.DescribeProof.WaysKept.HostEvents
+public import Whitefoot.DescribeProof.WaysKept.HostPresence
+public import Whitefoot.DescribeProof.WaysKept.HostWait
+public import Whitefoot.DescribeProof.WaysKept.HostTargets
+public import Whitefoot.DescribeProof.WaysKept.HostLayout
+public import Whitefoot.DescribeProof.WaysKept.HostReferent
+public import Whitefoot.DescribeProof.WaysKept.Kept
+public import Whitefoot.DescribeProof.WaysKept.KeptFits
+public import Whitefoot.DescribeProof.WaysKept.Occupancy
+public import Whitefoot.DescribeProof.WaysKept.Operands
+public import Whitefoot.DescribeProof.WaysKept.Returned
+public import Whitefoot.DescribeProof.WaysKept.ReturnKept
+public import Whitefoot.DescribeProof.WaysKept.ReturnedParts
+public import Whitefoot.DescribeProof.WaysKept.Returns
+public import Whitefoot.DescribeProof.WaysKept.Stack
+public import Whitefoot.DescribeProof.WaysKept.Waiting
+public import Whitefoot.DescribeProof.WaysKept.WindowStart
+public import Whitefoot.DescribeProof.WaysKept.Words
+public import Whitefoot.DescribeProof.WaysKept.WordReturned
+public import Whitefoot.DescribeProof.WaysKept.Written
+public import Whitefoot.WholeCaseSettings
+public import Whitefoot.ReadRecords.Core
+public import Whitefoot.ReadRecords.Types
+public import Whitefoot.ReadRecords.Values
+public import Whitefoot.ReadRecords.Exprs
+public import Whitefoot.ReadRecords.Clauses
+public import Whitefoot.ReadRecords.Headers
+public import Whitefoot.ReadRecords.Bodies
+public import Whitefoot.ReadRecords.Items
+public import Whitefoot.ReadRecords.Graphs
+public import Whitefoot.ReadRecords.Program
+public import Whitefoot.ReadRecords.InstanceNames
+public import Whitefoot.ReadRecords.Derived
+public import Whitefoot.ReadRecords.Facts
+public import Whitefoot.ReadRecords.TypesProof
+public import Whitefoot.ReadRecords.LiteralsProof
+public import Whitefoot.ReadRecords.ValuesProof
+public import Whitefoot.ReadRecords.ClausesProof
+public import Whitefoot.ReadRecords.ExprsProof
+public import Whitefoot.ReadRecords.HeadersProof
+public import Whitefoot.ReadRecords.BodiesProof
+public import Whitefoot.ReadRecords.ItemsProof
+public import Whitefoot.ReadRecords.GraphsProof
+public import Whitefoot.ReadRecords.ProgramProof
+public import Whitefoot.ReadRecords.InstanceNamesProof
+public import Whitefoot.ReadBodies.Body
+public import Whitefoot.ReadBodies.Exprs
+public import Whitefoot.ReadBodies.Launches
+public import Whitefoot.ReadBodies.Life
+public import Whitefoot.ReadBodies.Releases
+public import Whitefoot.ReadBodies.Stmts
+public import Whitefoot.ReadBodies.Types
+public import Whitefoot.ReadProgram.Applications
+public import Whitefoot.ReadProgram.Boundaries
+public import Whitefoot.ReadProgram.Callables
+public import Whitefoot.ReadProgram.Calls
+public import Whitefoot.ReadProgram.Control
+public import Whitefoot.ReadProgram.Functions
+public import Whitefoot.ReadProgram.Apart
+public import Whitefoot.ReadProgram.ParallelAccess
+public import Whitefoot.ReadProgram.ParallelLaws
+public import Whitefoot.ReadProgram.ParallelTransfers
+public import Whitefoot.ReadProgram.Parallel
+public import Whitefoot.ReadProgram.IndexNames
+public import Whitefoot.ReadProgram.MemberCalls
+public import Whitefoot.SafetyProof.MemberTable
+public import Whitefoot.SafetyProof.MemberActions
+public import Whitefoot.SafetyProof.MemberIntervals
+public import Whitefoot.ReadProgram.Occurrences
+public import Whitefoot.ReadProgram.Carries
+public import Whitefoot.ReadProgram.ClauseAccess
+public import Whitefoot.ReadProgram.Constants
+public import Whitefoot.ReadProgram.Instances
+public import Whitefoot.ReadProgram.InstancesProof
+public import Whitefoot.ReadProgram.Names
+public import Whitefoot.ReadProgram.NamesProof
+public import Whitefoot.ReadProgram.RowInputs
+public import Whitefoot.ReadProgram.Source
+public import Whitefoot.ReadProgram.SourceProof
+public import Whitefoot.ReadProgram.StateInputs
+public import Whitefoot.ReadProgram.Unread
+public import Whitefoot.ReadProgram.BindingNames
+public import Whitefoot.ReadProgram.CallableLaws
+public import Whitefoot.ReadProgram.Carried
+public import Whitefoot.ReadProgram.CarrierLaws
+public import Whitefoot.ReadProgram.ClauseLaws
+public import Whitefoot.ReadProgram.ContextLaws
+public import Whitefoot.ReadProgram.ContractBlockLaws
+public import Whitefoot.ReadProgram.DeclarationLaws
+public import Whitefoot.ReadProgram.InvariantAtoms
+public import Whitefoot.ReadProgram.InvariantCalls
+public import Whitefoot.ReadProgram.InvariantChildren
+public import Whitefoot.ReadProgram.InvariantConstants
+public import Whitefoot.ReadProgram.InvariantConstruction
+public import Whitefoot.ReadProgram.InvariantLaws
+public import Whitefoot.ReadProgram.InvariantParsing
+public import Whitefoot.ReadProgram.InvariantPaths
+public import Whitefoot.ReadProgram.InvariantRanges
+public import Whitefoot.ReadProgram.InvariantRelations
+public import Whitefoot.ReadProgram.InvariantRewrite
+public import Whitefoot.ReadProgram.InvariantSites
+public import Whitefoot.ReadProgram.InvariantStruct
+public import Whitefoot.ReadProgram.InvariantSums
+public import Whitefoot.ReadProgram.InvariantTransport
+public import Whitefoot.ReadProgram.InvariantWalk
+public import Whitefoot.ReadProgram.OperationNames
+public import Whitefoot.ReadProgram.ParameterNames
+public import Whitefoot.ReadProgram.ReaderLinks
+public import Whitefoot.ReadProgram.RecordOrigins
+public import Whitefoot.ReadProgram.SignatureLaws
+public import Whitefoot.ReadProgram.SignatureNames
+public import Whitefoot.ReadBodies.Unread
+public import Whitefoot.SourceCallRows
+public import Whitefoot.DescribeProof.WaysKept.CallActs
+public import Whitefoot.DescribeProof.WaysKept.Callers
+public import Whitefoot.DescribeProof.WaysKept.HostEvents
+public import Whitefoot.DescribeProof.WaysKept.Operands
+public import Whitefoot.DescribeProof.WaysKept.Returned
+public import Whitefoot.DescribeProof.WaysKept.Returns
+public import Whitefoot.DescribeProof.WaysKept.Stack
+public import Whitefoot.DescribeProof.WaysKept.Waiting
+public import Whitefoot.StateProof.Header.HeadsAbove
+public import Whitefoot.DescribeProof.SavedPlaces.Sources
+public import Whitefoot.DescribeProof.SavedPlaces.SourceNames
 
 /-!
 The model of the specification

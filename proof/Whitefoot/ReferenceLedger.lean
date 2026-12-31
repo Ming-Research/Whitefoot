@@ -1,5 +1,7 @@
-import Whitefoot.SourceSites
-import Whitefoot.OwnProofs.Common
+module
+
+public import Whitefoot.SourceSites
+public import Whitefoot.OwnProofs.Common
 
 /-!
 # What the reference variables of an execution were last bound to (REF-1)
@@ -22,6 +24,9 @@ name: a callee's parameter is what it is given.
 No step of the machine reads a ledger. `Followed` says which ledgers an
 execution to a machine leaves; `ledgerAt` is one of them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

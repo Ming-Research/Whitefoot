@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Arrivals
-import Whitefoot.DescribeProof.Since
+module
+
+public import Whitefoot.DescribeProof.Arrivals
+public import Whitefoot.DescribeProof.Since
 
 /-!
 # What is valid at an arrival was valid at its moment (part L8)
@@ -17,6 +19,9 @@ after the row. Between that machine and the arrival the strand waits, and what i
 can read is the same (`joined_since`). An object it does not hold can change
 while it waits.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

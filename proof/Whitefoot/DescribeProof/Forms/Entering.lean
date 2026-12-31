@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Expressions.GuardWalks
-import Whitefoot.DescribeProof.Expressions.FoundPlaces
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.Forms.Plain
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.Forms.Waiting
-import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
+module
+
+public import Whitefoot.DescribeProof.Expressions.GuardWalks
+public import Whitefoot.DescribeProof.Expressions.FoundPlaces
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.Forms.Plain
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.Forms.Waiting
+public import Whitefoot.DescribeProof.KnownReferents.AtomicSyntax
 
 /-!
 # The walks of the edge into an atomic statement's block (part L8, #2123)
@@ -15,6 +17,9 @@ finds that place again, from the reading of the machine that tests the guard. Th
 run that stands there (`waiting_run`) starts the edge with no record of a row, as
 `ExpressionsTake.handles` asks.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

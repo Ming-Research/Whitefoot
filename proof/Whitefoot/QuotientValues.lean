@@ -1,10 +1,15 @@
-import Whitefoot.QuotientRows
-import Whitefoot.OpProof.Compose
+module
+
+public import Whitefoot.QuotientRows
+public import Whitefoot.OpProof.Compose
 
 /-! # Values of nested operation facts on a member path [OP-17]
 
 An evaluation of a row reads the types of its operands. Thus the
 intermediate shift needs type agreement as well as value agreement. -/
+
+@[expose] public section
+
 
 namespace Kernel.QuotientProof
 

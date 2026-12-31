@@ -1,4 +1,6 @@
-import Whitefoot.SiteCallProof
+module
+
+public import Whitefoot.SiteCallProof
 
 /-! # Exhaustion of row and call withdrawals [PAR-1]
 
@@ -6,18 +8,21 @@ Count original occurrences still eligible for withdrawal. One name may
 remove multiple occurrences, and repeated failures at one call site need
 only one slot in the bound. -/
 
+@[expose] public section
+
+
 namespace Kernel.SiteWithdrawal
 
 variable {σ : StateSetting} {src : Source}
 
-private def actions (i : Into σ SPt) : List (Act σ) :=
+def actions (i : Into σ SPt) : List (Act σ) :=
   match i with
   | .entry _ => []
   | .step _ as | .header _ as _ | .invariant _ as _ _ => as
   | .join _ _ inputs => inputs.flatMap (·.2)
   | .continuation _ before _ after => before ++ after
 
-private def body (c : SrcCode σ) : List (Act σ) :=
+def body (c : SrcCode σ) : List (Act σ) :=
   c.table.flatMap (fun x => actions x.2) ++ c.nexts.flatMap fun x => x.2.flatMap (·.2)
 
 private theorem act_mem {st here : SiteState src} {a : Act (siteStateSetting src)}
@@ -106,7 +111,7 @@ def AtomicStarts (c : SrcCode σ) : Prop :=
   ∀ p acts info, (p, acts, info) ∈ c.starts →
     ∀ n r args ty, Act.row n r args ty ∉ acts
 
-private def names (c : SrcCode σ) : List String :=
+def names (c : SrcCode σ) : List String :=
   (body c).filterMap fun | .row n .. => some n | _ => none
 
 private theorem refused_row {m : SoloMember} {fn : String} {c : SrcCode (siteStateSetting src)}
@@ -138,7 +143,7 @@ private theorem refused_row {m : SoloMember} {fn : String} {c : SrcCode (siteSta
   · rw [starts_eq] at start
     exact False.elim (atom _ _ _ start _ _ _ _ inArgs)
 
-private def pred (i : Into σ SPt) : Option SPt :=
+def pred (i : Into σ SPt) : Option SPt :=
   match i with
   | .continuation p .. => some p
   | _ => none
@@ -201,7 +206,7 @@ private theorem refused_call {m : SoloMember} {fn : String} {c : SrcCode (siteSt
   simp only [same_pred, starts_eq, order] at prev
   exact ⟨(call_mem c x.1).mpr prev, by simpa using (Bool.and_eq_true.mp fresh).2⟩
 
-private def left {α : Type} [DecidableEq α] (xs gone : List α) :=
+def left {α : Type} [DecidableEq α] (xs gone : List α) :=
   (xs.filter fun x => decide (x ∉ gone)).length
 
 private theorem decreases {α : Type} [DecidableEq α] (xs gone more : List α)
@@ -230,7 +235,7 @@ private theorem decreases {α : Type} [DecidableEq α] (xs gone more : List α)
       by_cases g : y ∈ gone <;> by_cases m : y ∈ more <;>
         simp [left, g, m] at h ⊢ <;> omega
 
-private def remaining (c : SrcCode σ) (w : Withheld) :=
+def remaining (c : SrcCode σ) (w : Withheld) :=
   left (names c) w.rows + left (c.owedCalls.map Prod.fst) w.calls
 
 private theorem settles (m : SoloMember) (fn : String) (c : SrcCode (siteStateSetting src))
@@ -365,7 +370,7 @@ private theorem failures (s : HeaderWalkState src) (point : SPt) :
 
 /-- Count occurrences in the original table. Several entries may have
 the same key, but losing that key removes all of them from the bound. -/
-private def candidates (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src)) :=
+def candidates (fn : String) (m : SoloMember) (c : SrcCode (siteStateSetting src)) :=
   c.table.flatMap fun (p, i) => match i with
     | .header _ _ h =>
       if m.holds fn p then h.invariants.zipIdx.map (fun x => (p, x.2)) else []
@@ -407,13 +412,13 @@ private theorem listed_header {p e : SPt} {acts : List (Act (siteStateSetting sr
     subst i
     exact List.mem_of_find?_eq_some found
 
-private def Adds (keys old new : List (SPt × Nat)) : Prop :=
+def Adds (keys old new : List (SPt × Nat)) : Prop :=
   ∃ extra, new = old ++ extra ∧ ∀ x ∈ extra, x ∈ keys ∧ x ∉ old
 
-private theorem Adds.refl (keys old : List (SPt × Nat)) : Adds keys old old :=
+theorem Adds.refl (keys old : List (SPt × Nat)) : Adds keys old old :=
   ⟨[], (List.append_nil _).symm, by simp⟩
 
-private theorem Adds.trans {keys a b d : List (SPt × Nat)}
+theorem Adds.trans {keys a b d : List (SPt × Nat)}
     (first : Adds keys a b) (second : Adds keys b d) : Adds keys a d := by
   obtain ⟨xs, rfl, left⟩ := first
   obtain ⟨ys, rfl, right⟩ := second

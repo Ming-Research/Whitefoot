@@ -1,17 +1,22 @@
-import Whitefoot.StateProof.Growing
-import Whitefoot.StateProof.Extend.ValuesFor
-import Whitefoot.StateProof.Selections
-import Whitefoot.StateProof.JoinStages
-import Whitefoot.StateProof.JudgedViews
-import Whitefoot.QuotientProof
-import Whitefoot.SoloTable
-import Whitefoot.OpMeaning
+module
+
+public import Whitefoot.StateProof.Growing
+public import Whitefoot.StateProof.Extend.ValuesFor
+public import Whitefoot.StateProof.Selections
+public import Whitefoot.StateProof.JoinStages
+public import Whitefoot.StateProof.JudgedViews
+public import Whitefoot.QuotientProof
+public import Whitefoot.SoloTable
+public import Whitefoot.OpMeaning
 
 /-! # Publishing the unsigned division family [OP-17]
 
 The recognizer sees the shape at zero. The table proves the implication
 at every natural number. Use the latter at the integer bound by the clause,
 including on the selected payload of a checked result. -/
+
+@[expose] public section
+
 
 namespace Kernel.QuotientProof
 
@@ -21,7 +26,7 @@ def divisionAt (x y result : Term) (j : Nat) : ResultFact :=
 
 def division := divisionAt (tOpd 0) (tOpd 1) tR
 
-private def idx : String := "%quotient bound"
+def idx : String := "%quotient bound"
 
 def clause (a b q : Term) : RangeClause :=
   { name := "", binders := [⟨idx, tK 0, tK (2 ^ 64)⟩],
@@ -336,16 +341,16 @@ private theorem added {st : State σ} {f : Fact} {id : String} {cond : Cond}
   · exact .inl hit
   · simpa only [List.mem_append, List.mem_singleton] using hit
 
-private abbrev ResultEntry := Stated × Option (String × String)
+abbrev ResultEntry := Stated × Option (String × String)
 
-private def putResult (name : String) (x : ResultEntry × Nat) (out : State σ) :
+def putResult (name : String) (x : ResultEntry × Nat) (out : State σ) :
     Id (ForInStep (State σ)) :=
   let ((s, route), i) := x
   if !out.facts.any (fun f => f.plain && route.isNone && f.stated.same s) then
     pure (.yield (out.addFact s!"{name}:result{i}" [] s .row route))
   else pure (.yield out)
 
-private def putApplication (name v : String) (x : (Cond × Term) × Nat) (out : State σ) :
+def putApplication (name v : String) (x : (Cond × Term) × Nat) (out : State σ) :
     Id (ForInStep (State σ)) :=
   let ((cond, app), i) := x
   pure (.yield (out.addFact s!"{name}:application{i}" cond (.rel (rEq (.name v) app)) .row))

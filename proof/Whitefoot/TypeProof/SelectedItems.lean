@@ -1,9 +1,14 @@
-import Whitefoot.TypeProof.Dependencies
+module
+
+public import Whitefoot.TypeProof.Dependencies
 
 /-! # Paths retained while reading an argument
 
 Reading prefix notation partitions the original tokens. This lets every
 nested application use the path list of the record that wrote it. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.Selection
 
@@ -166,7 +171,7 @@ private theorem tail_written (h : Written d ts) : Written d ts.tail := by
 
 /-- The tokens of a root come from the declaring record, whole or after a
 head that names one of the record's paths. -/
-private def RootTokens (d : DeclView) (ts : TyW) : Prop :=
+def RootTokens (d : DeclView) (ts : TyW) : Prop :=
   Written d ts ∨ ∃ t rest, ts = t :: rest ∧ Written d rest ∧ ∀ q, t.path? = some q → q ∈ d.paths
 
 private theorem type_root {r : ConstRoot} (h : r ∈ d.writtenTypes) : RootTokens d r.2.1 := by

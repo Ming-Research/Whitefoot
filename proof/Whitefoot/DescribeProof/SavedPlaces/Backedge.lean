@@ -1,7 +1,9 @@
-import Whitefoot.StateProof.CallWrites.Roots
-import Whitefoot.StateProof.Header.NamedOverlay
-import Whitefoot.StateProof.Header.Present
-import Whitefoot.DescribeProof.SavedPlaces.Entering
+module
+
+public import Whitefoot.StateProof.CallWrites.Roots
+public import Whitefoot.StateProof.Header.NamedOverlay
+public import Whitefoot.StateProof.Header.Present
+public import Whitefoot.DescribeProof.SavedPlaces.Entering
 
 /-!
 # Places in the version on a further iteration [STATE-5]
@@ -9,6 +11,9 @@ import Whitefoot.DescribeProof.SavedPlaces.Entering
 A parameter's version may differ from storage. Follow each held
 path in both, including slots added by a window growth.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.SavedPlaces
 

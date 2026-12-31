@@ -1,11 +1,16 @@
-import Whitefoot.ObligationProblem.DerivesProof
-import Whitefoot.SiteStates
-import Whitefoot.CertProofs
+module
+
+public import Whitefoot.ObligationProblem.DerivesProof
+public import Whitefoot.SiteStates
+public import Whitefoot.CertProofs
 
 /-! # Specializing the quotient families of a site [DER-1, OP-17]
 
 The choice of a trigger affects which indices are tried. Only the final
 filter and the original family determine whether an instance is true. -/
+
+@[expose] public section
+
 
 namespace Kernel.QuotientProof
 
@@ -30,9 +35,9 @@ def Origin (fs : List Fact) (g : Fact) : Prop :=
   g ∈ fs ∨ ∃ f ∈ fs, ∃ c x q j, rowFamily f = some (c, x, q) ∧ j < 2 ^ 64 ∧
     g = quotientInstance f c x j
 
-private abbrev Row := Fact × RangeClause × String × Der.Atom × List Nat
+abbrev Row := Fact × RangeClause × String × Der.Atom × List Nat
 
-private def Collected (fs : List Fact) (rs : List Row) : Prop :=
+def Collected (fs : List Fact) (rs : List Row) : Prop :=
   ∀ f c x a js, (f, c, x, a, js) ∈ rs → f ∈ fs ∧ ∃ q, rowFamily f = some (c, x, q)
 
 private theorem collect {fs : List Fact} {rs : List Row} {f : Fact} {c : RangeClause}
@@ -44,7 +49,7 @@ private theorem collect {fs : List Fact} {rs : List Row} {f : Fact} {c : RangeCl
   · cases eq; exact ⟨mem, q, found⟩
   · exact old g d y b ks tail
 
-private def FromFacts (s t : State σ) : Prop :=
+def FromFacts (s t : State σ) : Prop :=
   (∃ fs, t = { s with facts := fs }) ∧ ∀ g ∈ t.facts, Origin s.facts g
 
 private theorem insert {g : Fact} (old : FromFacts s t) (newFact : Origin s.facts g) :

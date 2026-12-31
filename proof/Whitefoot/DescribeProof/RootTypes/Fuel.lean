@@ -1,4 +1,6 @@
-import Whitefoot.DescribeProof.RootTypes.Evaluated
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Evaluated
 
 /-!
 # The walks that give an evaluation's acts at more fuel (#2031)
@@ -8,6 +10,9 @@ with fuel. A walk that ends gives the same acts with more fuel
 (`walks_more`), so what a `match` reads of its scrutinee's place is what the
 scrutinee's evaluation read (`scrutinee_acts`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.RootTypes
 

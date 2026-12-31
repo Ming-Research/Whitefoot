@@ -1,11 +1,16 @@
-import Whitefoot.SoloOffsets
-import Whitefoot.CallProof.Climb
-import Whitefoot.ConcurrencyProof.FrameSample
-import Whitefoot.SafetyProof.SelectedPrefix
-import Whitefoot.SafetyProof.MemberLaunch
-import Whitefoot.SafetyProof.LaunchValues
+module
+
+public import Whitefoot.SoloOffsets
+public import Whitefoot.CallProof.Climb
+public import Whitefoot.ConcurrencyProof.FrameSample
+public import Whitefoot.SafetyProof.SelectedPrefix
+public import Whitefoot.SafetyProof.MemberLaunch
+public import Whitefoot.SafetyProof.LaunchValues
 
 /-! # Reading a member on a chosen launch history [PAR-1, PAR-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.SoloOffset.Visit
 open CallProof

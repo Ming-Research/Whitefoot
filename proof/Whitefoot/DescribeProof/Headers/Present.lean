@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Headers.Effects
-import Whitefoot.DescribeProof.RootKeys.GuardKeys
-import Whitefoot.StateProof.Header.Inside
-import Whitefoot.StateProof.Header.Lists
+module
+
+public import Whitefoot.DescribeProof.Headers.Effects
+public import Whitefoot.DescribeProof.RootKeys.GuardKeys
+public import Whitefoot.StateProof.Header.Inside
+public import Whitefoot.StateProof.Header.Lists
 
 /-!
 # A listed version has parts where the loop's first one does (part L8, #2265)
@@ -12,6 +14,9 @@ was made by writes below the root, and such a write needs a value there and
 leaves one. `Good` says so of the version a root has at an arrival: under each
 valuation the run admits, it has a value just where the version `old` has one.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Headers
 

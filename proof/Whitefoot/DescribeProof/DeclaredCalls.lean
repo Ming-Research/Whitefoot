@@ -1,4 +1,6 @@
-import Whitefoot.StateSource
+module
+
+public import Whitefoot.StateSource
 
 /-!
 # What a call of a declared function is (part L8, #2023)
@@ -8,6 +10,9 @@ instance of a library or host function, or an operation the rows carry out where
 the call stands (`declared_cases`); one that starts a call starts a function of
 the source or an instance (`started_cases`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof
 
