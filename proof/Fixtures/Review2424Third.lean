@@ -103,11 +103,11 @@ def guardedChains := vsel.map fun sel => variant sel protectedChain
   some (true,[(k,k == RunSelector.page 4096,["y","^",".","inner"])])
 #guard (wrappers ++ elements).all fun p => typingRefusals p == []
 
--- Reading the page count on its own also encounters the body reader's existing limitation.
+-- The body reader reads the page count on its own.
 def pageCount := bundle ("fn inspect(s: &Paged<u16>, j: u64) -> result: u64 reads(s) {\n" ++
   "  if j < s^.pages.len {\n    return 1_u64;\n  } else {\n    return 0_u64;\n  }\n}\n\n" ++
   "fn main() -> result: unit pure {\n  return unit;\n}\n")
-#guard typingRefusals pageCount == [] && (refused pageCount).map Prod.fst == ["unread body Kernel.ReadBodies.Unread.pages"]
+#guard typingRefusals pageCount == [] && refused pageCount == []
 
 -- Giving a recognized segment the old individual cell still rules out PlacesRead.
 example {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ}

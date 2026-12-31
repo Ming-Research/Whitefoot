@@ -8841,9 +8841,10 @@ def partRefTy : WinPart → T
 
 /-- A reference to a window's part `next` or `free`. Typing admits `next` with
 the element's type alone, and `free`, as every range, with a type whose elements
-a range reaches (`tyAgrees`), so never with the window's own (`callsTyped`). The judgment refuses it: a place that
-names a window's part is no program's to reference [TYPE-10], which
-`formationRejection` raises through `accessRejection`. -/
+a range reaches (`tyAgrees`), so never with the window's own (`callsTyped`).
+The judgment refuses it: a place that names a window's part is no program's to
+reference [TYPE-10], which `formationRejection` raises through
+`accessRejection`. -/
 def partLocal (t : T) (part : WinPart) : Lowered :=
   { prog := [{
       locals := [("w", "Slots<u64>", .own), ("r", t, .ref)]
