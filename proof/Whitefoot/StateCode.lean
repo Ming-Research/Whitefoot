@@ -1550,7 +1550,7 @@ theorem ReadUse.CountAvailable.contract {σ : StateSetting} {f : RelFrame σ.toR
   refine ⟨n, ?_⟩
   unfold contractCount
   rw [found]
-  simp [param, ref, captured, value]
+  simp [guard, param, ref, captured, value]
 
 /-- L3 and L4 evidence for a read, before any rewriting. The
 reference binding has a valid history, the appropriate store contains
@@ -2790,30 +2790,21 @@ theorem contractCount_spec {σ : StateSetting} {c : Contract} {f : RelFrame σ.t
     List.lookup x f.bound = none ∧ ∃ e ty b es ks, f.lookup x = some e ∧ σ.referent e.ty = some ty ∧
       σ.capturesLength ty = true ∧ e.held = .range b es ks ∧ b.keyed = false ∧ n = Int.ofNat es.length := by
   unfold contractCount RelFrame.retainedLength at h
-  cases hp : c.params.contains x with
-  | false => simp [hp, guard] at h
-  | true =>
-    cases hl : f.lookup x with
-    | none => simp [hp, hl, guard] at h
-    | some e =>
-      cases hr : σ.referent e.ty with
-      | none => simp [hp, hl, hr, guard] at h
-      | some ty =>
-        cases hk : σ.capturesLength ty with
-        | false => simp [hp, hl, hr, hk, guard] at h
-        | true =>
-          cases hb : List.lookup x f.bound with
-          | some z => simp [hp, hl, hr, hk, hb, guard] at h
-          | none =>
-            cases hh : e.held with
-            | owned _ => simp [hp, hl, hr, hk, hb, hh, guard] at h
-            | ref _ _ => simp [hp, hl, hr, hk, hb, hh, guard] at h
-            | range b es ks =>
-              cases hq : b.keyed with
-              | true => simp [hp, hl, hr, hk, hb, hh, hq, guard] at h
-              | false =>
-                simp [hp, hl, hr, hk, hb, hh, hq, guard] at h
-                exact ⟨rfl, e, ty, b, es, ks, rfl, hr, hk, hh, hq, h.symm⟩
+  have made : ∀ {p : Prop} [Decidable p] {u : Unit}, (guard p : Option Unit) = some u → p := by
+    intro p _ u h
+    by_cases hp : p
+    · exact hp
+    · simp [guard, hp] at h
+  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨_, _, e, look, ty, refers, _, captured, _, free, e', look', _, _, h⟩ := h
+  obtain rfl : e = e' := Option.some.inj (look.symm.trans look')
+  refine ⟨Option.isNone_iff_eq_none.1 (made free), e, ty, ?_⟩
+  split at h
+  · next b es ks held =>
+    simp only [Option.bind_eq_some_iff] at h
+    obtain ⟨_, plain, count⟩ := h
+    exact ⟨b, es, ks, look, refers, made captured, held, by simpa using made plain, (Option.some.inj count).symm⟩
+  · cases h
 
 /-- A symbolic code's order lists no point twice, lists each point after the
 points its state is computed from, includes the entries and is closed
