@@ -990,9 +990,8 @@ jobs:
           done
           # What writes the results is this workflow's too.
           git show "$GITHUB_SHA:.github/junit.py" > "$RUNNER_TEMP/proof-check/junit.py"
-          for script in proof-past.sh proof-past.lean; do
-            git show "$GITHUB_SHA:.github/$script" > "$RUNNER_TEMP/proof-check/$script"
-          done
+          git show "$GITHUB_SHA:.github/proof-past.sh" > "$RUNNER_TEMP/proof-check/proof-past.sh"
+          git show "$GITHUB_SHA:.github/proof-past.lean" > "$RUNNER_TEMP/proof-check/proof-past.lean"
           echo "PROOF_CHECK=$RUNNER_TEMP/proof-check" >> "$GITHUB_ENV"
 
       # elan installs the release `proof/lean-toolchain` pins, as in proof.yml.
