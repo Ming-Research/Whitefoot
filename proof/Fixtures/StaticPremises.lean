@@ -112,39 +112,63 @@ def cases : IO (List String) := do
       | _ :: rest :: _ => (rest.splitOn "\"").head?
       | _ => none
 
-def report : IO String := do
-  let ids := (← cases).toArray
-  let start ← IO.monoMsNow
-  let mut lines : Array String := #[]
-  let mut seen := 0
-  let mut absent := 0
-  let mut failed := 0
-  let mut unread := 0
-  let mut good := 0
-  for k in [:ids.size] do
-    if (← IO.monoMsNow) - start > 480000 then break
-    let id := ids[(k * 997) % ids.size]!
-    let path := s!"../tests/conformance/cases/{id}.wf"
-    if !(← System.FilePath.pathExists path) then
-      absent := absent + 1
-      continue
-    seen := seen + 1
-    let src := processBundle (← IO.FS.readFile path)
-    match readParallel (Review2428.choose src) src with
-    | .error _ => failed := failed + 1
-    | .ok r =>
-      if !r.unread.isEmpty then
-        unread := unread + 1
-        continue
-      let t ← IO.monoMsNow
-      let bad := broken r
-      if bad.isEmpty then good := good + 1
-      else lines := lines.push s!"{id}: {bad.take 12} judged {Review2428.judge r}"
-      let spent := (← IO.monoMsNow) - t
-      if spent > 20000 then lines := lines.push s!"{id} took {spent} ms"
-  return s!"of {ids.size}: seen {seen}, absent {absent}, not read {failed}, unread {unread}, hold {good}\n" ++
-    "\n".intercalate lines.toList
+/-- What the evaluation has found so far. -/
+structure Found where
+  next : Nat := 0
+  absent : Nat := 0
+  failed : Nat := 0
+  unread : Nat := 0
+  good : Nat := 0
+  lines : Array String := #[]
+  running : List String := []
 
-#eval show IO Unit from do throw (IO.userError (← report))
+/-- One worker: it takes the next case until none is left. -/
+partial def work (ids : Array String) (found : IO.Ref Found) : IO Unit := do
+  let k ← found.modifyGet fun f => (f.next, { f with next := f.next + 1 })
+  if h : k < ids.size then
+    let id := ids[k]
+    found.modify fun f => { f with running := id :: f.running }
+    let start ← IO.monoMsNow
+    let src := processBundle (← IO.FS.readFile s!"../tests/conformance/cases/{id}.wf")
+    match readParallel (Review2428.choose src) src with
+    | .error _ => found.modify fun f => { f with failed := f.failed + 1 }
+    | .ok r =>
+      if !r.unread.isEmpty then found.modify fun f => { f with unread := f.unread + 1 }
+      else
+        let read ← IO.monoMsNow
+        let bad := broken r
+        if bad.isEmpty then found.modify fun f => { f with good := f.good + 1 }
+        else
+          let line := s!"{id}: {bad.take 12} judged {Review2428.judge r}"
+          found.modify fun f => { f with lines := f.lines.push line }
+        let done ← IO.monoMsNow
+        if done - start > 20000 then
+          found.modify fun f => { f with lines := f.lines.push s!"{id} read {read - start} ms, all {done - start} ms" }
+    found.modify fun f => { f with running := f.running.erase id }
+    work ids found
+
+def report : IO Unit := do
+  let mut sized : Array (Nat × String) := #[]
+  let mut absent := 0
+  for id in ← cases do
+    let path := s!"../tests/conformance/cases/{id}.wf"
+    if ← System.FilePath.pathExists path then
+      sized := sized.push ((← IO.FS.readFile path).length, id)
+    else absent := absent + 1
+  let ids := (sized.qsort fun a b => a.1 < b.1).map (·.2)
+  let found ← IO.mkRef { absent : Found }
+  let workers ← (List.range 4).mapM fun _ => IO.asTask (prio := .dedicated) (work ids found)
+  let start ← IO.monoMsNow
+  while (← IO.monoMsNow) - start < 600000 && !(← workers.allM fun w => IO.hasFinished w) do
+    IO.sleep 500
+  let f ← found.get
+  let text := s!"of {ids.size}: taken {f.next}, absent {f.absent}, not read {f.failed}, unread {f.unread}, hold {f.good}\n" ++
+    s!"running {f.running}\n" ++ "\n".intercalate f.lines.toList
+  let printed ← IO.asTask (prio := .dedicated) do
+    IO.eprintln text
+    IO.Process.exit 1
+  discard <| IO.wait printed
+
+#eval report
 
 end Kernel.ReadProgram.Fixtures.StaticPremises
