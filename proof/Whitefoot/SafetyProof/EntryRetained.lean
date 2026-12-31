@@ -66,7 +66,7 @@ the first take on every one of them. -/
 theorem Entry.loanLayered {Q : Type} {env : Env} {n : Machine P} {actor : StrandId} {y : Strand P}
     {x : String} {loan : Loan} {o : ObjId} (entry : Entry b (Code.entryStart (P := P) R.code) x loan o)
     (named : b.row.any (·.path.param == x) = true)
-    (none : PrefixInduction.Before R.code env PrefixInduction.NoneTaken n) (taken : StepTaken R.code env n m actor)
+    (none : PrefixInduction.Before R.code env NoneTaken n) (taken : StepTaken R.code env n m actor)
     (look : m.strand? actor = some y)
     (reach : (inOrder R sizes m).Reached (InOrder.project (ofExtra sizes) R.nodeOf m))
     (body : R.prog[0]? = some b) (stored : StoredHandlesLive m) (same : Ordinary.Same m actor [])

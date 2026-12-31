@@ -52,7 +52,7 @@ theorem layered_of_none (none : Before c env NoneTaken m) {m₀ : Machine P} {ac
     (V : Views Q) (den : Denotes Q) {ls : List FrozenBorrow.Link} {o : ObjId}
     (route : FrozenBorrow.Order.Retaining m₀ actor ls o) :
     FrozenBorrow.Order.Layered c env V den m m₀ actor ls o :=
-  ⟨route, fun _ _ _ _ y _ _ _ _ left _ _ memY _ pre =>
+  ⟨route, fun _ _ _ _ _ _ _ _ _ left _ _ memY _ pre =>
     (not_under_first none taken look memY left.2.2.1 pre).elim⟩
 
 /-- Row locality alone gives the layered routes at such an endpoint, for any
