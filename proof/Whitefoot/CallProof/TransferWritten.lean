@@ -27,6 +27,7 @@ older than the call stay those of the activation it replaced. -/
 def Ongoing.transferred (w : Ongoing R.run) (n : Nat) (later : w.call.act.2 ≤ n) (s : Store) : Ongoing R.run :=
   { w.atNumber n later with chosen := fun c => c ∈ writeEntryPlaces s w.body (w.call.act.1, n) }
 
+omit [DecidableEq Ty] in
 /-- The transfer's step leaves the new activation on top with nothing written
 through it yet, so its own selections bound it from there. -/
 theorem Ongoing.At.transferred {n : Nat} {later : w.call.act.2 ≤ n} {m : Machine P} {st : Strand P} {g : Frame P}
@@ -56,7 +57,7 @@ variable {T K C P Ty : Type} [DecidableEq T] [TypeSys T] [ContractReads K] [Code
   {R : Realized C P Ty} {w : Ongoing R.run} {prog : Prog T K} {r : Realization T P} {ms : Nat → Machine P}
   {p j a₀ e : Nat}
 
-omit [Code C P] in
+omit [Code C P] [DecidableEq Ty] in
 /-- What an activation's written entries select from its entry bindings lies at
 roots its parameters refer to. -/
 theorem selected_refers {S : Store} {b : Body Ty} {act : ActId} {q : Place} (mem : q ∈ writeEntryPlaces S b act) :

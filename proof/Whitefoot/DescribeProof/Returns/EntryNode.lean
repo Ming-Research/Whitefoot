@@ -41,7 +41,7 @@ theorem running_same {C P : Type} [Code C P] {c : C} {env : Env} {m : Machine P}
 regions as the state does, with the arguments the row passed. The row is a call or a
 self transfer, whose releases may separate it from this node. -/
 theorem passed_readings {R : Reader} {w : Witness R} {permits : HostPermits} {src : SourceProgram}
-    {env : Env} {start : EntryStart} {received : start.Formed} {made next : Machine SourcePt}
+    {env : Env} {start : EntryStart} {received : start.Formed} {made next recent : Machine SourcePt}
     {earlier history : List (Machine SourcePt)} {s : StrandId} {g f : Frame SourcePt}
     {strand y : Strand SourcePt} {store : Store} {events : List RowEvent} {ctl : Control SourcePt}
     {passed : List (String × Held)} {before : List (Act (R.setting src))} {info : CallInfo (R.setting src)}
@@ -52,13 +52,13 @@ theorem passed_readings {R : Reader} {w : Witness R} {permits : HostPermits} {sr
     (ways : EveryDescribed KeepsWays) (references : ReferencesSelect)
     (h : DescribePremises w permits src env start received)
     (free : RaceFreeRuns (R.started src start received) env)
-    (firstSo : DescribedSoFar (R := R) src env start received next history)
+    (firstSo : DescribedSoFar (R := R) src env start received next (recent :: history))
     (handed : EntryRows.Passed R src made earlier s g strand store events ctl fn passed st before info inputs a1 args)
     (gives : ArgumentsPassed R src st before info (R.reading src made earlier s g) inputs store (entryOf fn) passed
       a1 args)
     (run : RunningFrame (R.started src start received) env next s y f) (at_ : f.point = entryOf fn)
     (distinct : (passed.map (·.1)).Nodup) (bound : EntryRows.Received next store f.act passed)
-    (arrives : Reader.Arrives (next :: history) s f) (first : R.lastPoint src history s f = none)
+    (arrives : Reader.Arrives (next :: recent :: history) s f) (first : R.lastPoint src (recent :: history) s f = none)
     (entrySig : (R.stateParams src).entry fn = some sig) :
     letI := R.bodyTypes src
     EntryReadings (R.started src start received) env (R.functions src) (w.realization src) next f.act sig

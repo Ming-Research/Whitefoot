@@ -121,8 +121,8 @@ theorem support_waiting {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd :
   have segment := (until_next_row lands ex during row (fun _ eq => by cases eq)
     (fun _ _ _ eq => by cases eq) _ _ sub within).1
   have total := append_path origin.path segment
-  have a := h.from_entry origin.during initial here origin.chosen fixed origin.path atCall.source (fun _ => row.ready.1) addr
-  have z := h.from_entry origin.during initial here origin.chosen fixed total last.source (fun _ => live) addr
+  have a := h.from_entry origin.during initial here origin.first origin.chosen fixed origin.path atCall.source (fun _ => row.ready.1) addr
+  have z := h.from_entry origin.during initial here origin.first origin.chosen fixed total last.source (fun _ => live) addr
   exact z.2.trans a.2.symm
 
 private theorem now_pairs {s : StrandId} {seen atEnd : Machine SourcePt}
@@ -178,7 +178,7 @@ theorem support_immediate {base c : Place} {j : Nat} {b : R.BodyTy} {first atEnd
   have allowed := host_allowed d W stack (above := []) (g := f) ⟨rfl, ours, point⟩
     during.body during.live.1 control
   obtain ⟨_, _, initial, act⟩ := origin.running
-  have before := h.from_entry origin.during initial act origin.chosen fixed origin.path atCall.source (fun _ => live) addr
+  have before := h.from_entry origin.during initial act origin.first origin.chosen fixed origin.path atCall.source (fun _ => live) addr
   obtain ⟨_, same, window, _⟩ := SupportWindow.row d h during rfl stack before.1
   rw [← HostSites.all_types stack call] at window
   simp only [HostWrote, Bool.false_eq_true, ↓reduceIte] at wrote

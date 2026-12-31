@@ -1233,23 +1233,29 @@ def ReachedFrom (src : SourceProgram) (m : Machine SourcePt) (prior : List (Mach
 
 /-- What a function's end reads of its parameters is there as the machine has
 it. `last` is the arrival at the end, `a` the one at the row that returns, and
-`atEnd` the machine after the row's own events. The two arrivals have one entry
-store and one place of each parameter. Where a parameter was given a reference,
-the store of `last` holds at each place of it what `atEnd` holds, and its
-history counts the reference valid as the trace of `atEnd` does: at the binding
+`finish` and `view` the store after the row's own events and the history its
+postconditions read. The two arrivals have one entry store and one place of
+each parameter. Where a parameter was given a reference, the store of `last`
+holds at each place of it what `finish` holds, and its history counts the
+reference valid as `view` does: at the binding
 that keeps what the function was given (`entryName`), where a postcondition
 reads it [MSR-3]. Of another root or another place nothing is said. The two
 histories need not be equal: `last` reads the row's events by the acts of an
 edge. -/
-def EndReads (src : SourceProgram) (act : ActId) (fn : String) (last a : ArrivalAt (R.setting src))
-    (atEnd : Machine SourcePt) : Prop :=
+def EndReadsIn (src : SourceProgram) (act : ActId) (fn : String) (last a : ArrivalAt (R.setting src))
+    (finish : Store) (view : (R.setting src).History) : Prop :=
   last.entry = a.entry ∧
     ∀ start sig, SymCode.into (R.symbolic src) start = .entry sig → start.fn = fn → ∀ x ∈ sig.params.map (·.1),
       last.place x = a.place x ∧
         ∀ p h, last.place x = some p → last.entry.get? p = some h → (∀ w, h ≠ .owned w) →
-          (∀ q ∈ heldPlaces h, last.store.get? q = atEnd.store.get? q) ∧
+          (∀ q ∈ heldPlaces h, last.store.get? q = finish.get? q) ∧
             (R.setting src).refValid last.history (.binding act (entryName x)) =
-              (R.setting src).refValid (R.history src atEnd.trace) (.binding act (entryName x))
+              (R.setting src).refValid view (.binding act (entryName x))
+
+/-- `EndReadsIn` of the machine `atEnd` after the function's own return row. -/
+def EndReads (src : SourceProgram) (act : ActId) (fn : String) (last a : ArrivalAt (R.setting src))
+    (atEnd : Machine SourcePt) : Prop :=
+  R.EndReadsIn src act fn last a atEnd.store (R.history src atEnd.trace)
 
 /-- The activation of a frame, whose row returns `rs` from the machine `n`,
 with `later` before it, is at an end of the symbolic code that names the value

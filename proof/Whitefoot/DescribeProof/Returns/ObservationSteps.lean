@@ -57,7 +57,7 @@ def BindersOutside (w : Ongoing R.run) : Prop :=
 
 theorem binders_at_entry {st : Strand P} {f : Frame P} (during : w.At m)
     (reach : R.run.Reached m) (run : RunningFrame R.code R.env m w.call.strand st f)
-    (here : f.act = w.call.act)
+    (here : f.act = w.call.act) (began : w.first.val = R.run.order.rank w.call.act)
     (chosen : ∀ q, w.chosen q → q ∈ writeEntryPlaces m.store w.body w.call.act) :
     BindersOutside w := by
   obtain ⟨callers, stack⟩ := run.2.2.2.2.2
@@ -72,9 +72,9 @@ theorem binders_at_entry {st : Strand P} {f : Frame P} (during : w.At m)
   obtain ⟨j, node⟩ := point
   intro k hk fk jk bk at' body x binder
   constructor
-  · show k.act.1 = w.call.act.1 ∧ k.act.2 < w.call.act.2
-    rw [← here]
-    exact (List.pairwise_cons.mp order.acts).1 k hk
+  · have older := (List.pairwise_cons.mp order.acts).1 k hk
+    rw [here] at older
+    exact ⟨older.1, by rw [began]; exact older.2⟩
   · intro q hq
     have write : WaitingWrites.Writes R.run m id f q :=
       ⟨_, _, _, node, during.body, by rw [here]; exact chosen q hq⟩
@@ -97,6 +97,7 @@ private theorem below_types (during : w.At m) (binders : BindersOutside w)
   exact CallKeeps.edits_none edits fun p _ ⟨q, chosen, over⟩ eq =>
     free q chosen ((ov_covers_iff.mp over).1.symm.trans eq)
 
+omit [DecidableEq T] in
 /-- The window of a call is one of each activation that takes its place. -/
 theorem SupportWindow.at_number (h : SupportWindow w c j b) (k : Nat) (le : w.call.act.2 ≤ k) :
     SupportWindow (w.atNumber k le) c j b :=
@@ -134,7 +135,7 @@ theorem SupportWindow.steps (h : SupportWindow w c j b) (during : w.At m)
     obtain ⟨stands, edits, _⟩ := during.moves here.2.2.1 (Realized.run_passesAbove.mpr one) next going h.old there
     have moved : RowEdit.addressTy R.tc m'.store (R.run.rootTy w.below m'.store) c = some b := by
       have types : R.run.rootTy w.below m'.store = R.run.rootTy w.below m.store :=
-        below_types during binders start one next going
+        below_types (w := w.atNumber k le) during binders start one next going
       rw [types]
       exact (WritesUnder.address_after edits rfl spared).trans addr
     obtain ⟨last, same⟩ := ih (start.tail step) reach goes stands moved _ (Nat.le_trans le more) now
@@ -163,6 +164,7 @@ about writes to the waiting stack is required. -/
 theorem SupportWindow.from_entry {st : Strand P} {f : Frame P}
     (h : SupportWindow w c j b) (during : w.At m)
     (run : RunningFrame R.code R.env m w.call.strand st f) (here : f.act = w.call.act)
+    (began : w.first.val = R.run.order.rank w.call.act)
     (chosen : ∀ q, w.chosen q → q ∈ writeEntryPlaces m.store w.body w.call.act)
     (fixed : ∀ y, c.root ≠ .constant y)
     (path : ReachesAbove R.code R.env w.call.strand w.call.depth m n) (reach : R.run.Reached n)
@@ -174,7 +176,7 @@ theorem SupportWindow.from_entry {st : Strand P} {f : Frame P}
   obtain ⟨above, g, shape, _⟩ := during.parts run.2.2.1
   have low : w.below <:+ st.frames := by rw [shape]; exact ⟨above ++ [g], by simp⟩
   obtain ⟨_, root⟩ := RowHeldFit.root_typed addr
-  exact h.steps during fixed (binders_at_entry during entry run here chosen) run.1 path reach goes
+  exact h.steps during fixed (binders_at_entry during entry run here began chosen) run.1 path reach goes
     (CallKeeps.typed_standing entry run.2.2.1 low root) addr
 
 end Kernel.ReferentVersions

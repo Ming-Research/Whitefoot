@@ -309,7 +309,7 @@ theorem return_points {w : Witness R} {permits : HostPermits} {received : start.
     refine ⟨?_, fun hp => typed_call laws grown call keeps (survives_typed kept cv al callBack.1.2.1 valid hp)⟩
     have empty := resume s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken
       params result view v u A hv callBack given entry cv al keeps hu cu
-    have restored := restore_numbers grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
+    have restored := restore_numbers (b := a2) grown cv al callBack.1.1 callBack.1.2.1 valid kept empty
       (fun r x z g root formal own place before still content => by
         obtain rfl := Option.some.inj (place.symm.trans (binding r own))
         exact (keep s act p q a a1 args a2 ended pre info post S into at_ inputs trace taken params result view returned

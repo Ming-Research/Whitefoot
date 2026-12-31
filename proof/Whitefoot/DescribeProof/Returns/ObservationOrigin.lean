@@ -50,6 +50,7 @@ structure ObservationOrigin (w : Ongoing R.run) (m n : Machine P) (base : Place)
   during : w.At m
   chosen : ∀ q, w.chosen q → q ∈ writeEntryPlaces m.store w.body w.call.act
   running : ∃ st f, RunningFrame R.code R.env m w.call.strand st f ∧ f.act = w.call.act
+  first : w.first.val = R.run.order.rank w.call.act
   old : w.Old base.root
   path : ReachesAbove R.code R.env w.call.strand w.call.depth m n
 
@@ -61,7 +62,7 @@ theorem origin_of_ready {before : Store} {args : List (String × Held)} (begun :
   obtain ⟨st, f, run, here⟩ := begun.running
   have during := at_row_choices begun
   have old := during.passed_old begun.first begun.reached run here root (ts := [base]) rfl
-  exact ⟨during, fun _ h => h, ⟨st, f, ⟨Realized.run_at.mp run.1, run.2⟩, here⟩, old.1 base List.mem_cons_self, path⟩
+  exact ⟨during, fun _ h => h, ⟨st, f, ⟨Realized.run_at.mp run.1, run.2⟩, here⟩, begun.first, old.1 base List.mem_cons_self, path⟩
 
 /-- At the next ready row of this activation the same lower frames
 determine its depth, and the running node belongs to the saved body. -/

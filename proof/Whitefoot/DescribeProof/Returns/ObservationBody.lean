@@ -70,8 +70,8 @@ theorem SupportWindow.through_row {st : Strand P} {f : Frame P} {callers : List 
   have start := reach.earlier (Realized.run_at.mpr (initial.1.trans origin.path.reaches))
     (CallScope.reaches_of_above (Realized.run_passesAbove.mpr path))
   have live := goes_before start.2.2.1 (Realized.run_passesAbove.mpr path) run.2.1
-  have before := h.from_entry origin.during initial here origin.chosen fixed origin.path start (fun _ => live) addr
-  have after := h.from_entry origin.during initial here origin.chosen fixed total reach (fun _ => run.2.1) addr
+  have before := h.from_entry origin.during initial here origin.first origin.chosen fixed origin.path start (fun _ => live) addr
+  have after := h.from_entry origin.during initial here origin.first origin.chosen fixed total reach (fun _ => run.2.1) addr
   obtain ⟨_, le, during⟩ :=
     origin.during.along (Realized.run_at.mpr initial.1) (Realized.run_passesAbove.mpr total) reach
   have run := (Realized.run_running (R := R)).mpr run

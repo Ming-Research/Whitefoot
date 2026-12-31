@@ -2942,6 +2942,7 @@ public import Whitefoot.DescribeProof.CalleeEnds.EntryRecord
 public import Whitefoot.DescribeProof.CalleeEnds.ExitSources
 public import Whitefoot.DescribeProof.CalleeEnds.Expression
 public import Whitefoot.DescribeProof.CalleeEnds.Library
+public import Whitefoot.DescribeProof.CalleeEnds.LogicalEnd
 public import Whitefoot.DescribeProof.CalleeEnds.Operation
 public import Whitefoot.DescribeProof.CalleeEnds.OwedUses
 public import Whitefoot.DescribeProof.CalleeEnds.Produced

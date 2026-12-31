@@ -63,22 +63,21 @@ theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedRetu
   intro writes covered formed typed others rows ways references reads R w permits src env start received pr free m prior so
     s caller readyCaller arrives made earlier g strand store events entry passed dests resume row
     q before info after st inputs a1 args at_ given a2 params result atEnd h rs kept
-  obtain ⟨under, n, later, below, callers, ret, lt, frames, waits⟩ := kept.ends.returns
-  obtain ⟨first, f, sub, ready, point, same, fresh, bound, _⟩ :=
-    returned_entry pr free covered so row ret lt frames waits
   have atMade := soFar_before so row.before
-  have atFirst := soFar_before so (sub.trans ret.before)
-  have atLast := soFar_before so ret.before
   obtain ⟨handed, gives⟩ := body_passed pr free covered so
     (rowsPassArguments covered formed typed others rows R w permits src env start received pr free made earlier atMade)
     row at_ given
   by_cases inside : R.InSource src entry
-  · exact body_source pr free covered so
-      (returned covered formed typed others rows ways references R w permits src env start received pr free m prior so)
-      row at_ handed gives kept ret sub ready point same fresh bound
-      (rows covered formed typed others R w permits src env start received pr free n later atLast).toFormsTake
-      (inPlace supplied writes covered formed typed others rows ways references reads R w permits src env start received
-        pr free n later atLast).1 inside
+  · obtain ⟨fn, point, source⟩ := handed.source pr.declarations inside
+    obtain ⟨first, n, later, k, sub, bound, own, initial, end_⟩ := body_ends returned supplied inPlace writes covered
+      formed typed others rows ways references reads pr free so row at_ given kept.ends source.mem point source.callee
+    exact body_source pr free covered so row at_ handed gives kept sub bound source.mem point source.callee own initial
+      end_
+  obtain ⟨under, n, later, below, callers, ret, lt, frames, waits⟩ := kept.ends.returns
+  obtain ⟨first, f, sub, ready, point, same, began, fresh, bound, _⟩ :=
+    returned_entry pr free inside so row ret lt frames waits
+  have atFirst := soFar_before so (sub.trans ret.before)
+  have atLast := soFar_before so ret.before
   subst entry
   obtain ⟨offset, t, top, sig, ty, written, target, _, name, signed, _, began⟩ :=
     supplied_entry pr free atFirst.execution
@@ -104,17 +103,21 @@ theorem body_gives (returned : ReturnedReferencesValid) (supplied : SuppliedRetu
   have arrived := (passed_arrived lands atFirst.execution bound handed gives ready arrives firstRow signed hv cover
     argsAt mem).1
   rw [entry_reading atFirst.execution arrives firstRow] at arrived
-  have atEntry := body_parameters pr free covered so row kept.ended (sub.trans ret.before) ready
+  have atEntry := body_parameters kept.ended began
   rw [same] at atEntry
   have initial := argument_constants pr.reads (newest_reached atFirst.execution) (newest_reached atMade.execution)
     at_.taken hv
   have ending := argument_constants pr.reads (newest_reached atLast.execution) (newest_reached atMade.execution)
     at_.taken hv
+  -- A library function's body runs no transfer, so its contract is read at its end.
+  have viewed : bodyHistory R src (m :: prior) made earlier g h atEnd = R.history src atEnd.trace := by
+    show R.history src (contractHistory _ h.act _ atEnd.trace) = _
+    rw [contractHistory, ite_eq_left (same.symm.trans began)]
   exact library_result pr.base pr.laws pr.reads valid
     (closed covered formed typed others rows ways references reads R w permits src env start received pr free m prior so)
     ret agrees contract ctx resultTy (fun closing => ⟨_, _, _, target, name, closing⟩) run at_.into signed.entered
     formedCall argsAt kept.named kept.returned arrived (Others.read_ready lands ready)
     (fun p hp => (signed.plain p hp).1) atEntry initial (final_constants ret ending kept.same) ending
-    (entry_agrees gives hv cover argForm argsAt signed.signature bound) (fun _ _ _ => kept.history) kept.reads
+    (entry_agrees gives hv cover argForm argsAt signed.signature bound) (fun _ _ _ => viewed) kept.reads
 
 end Kernel.DescribeProof.CalleeEnds
