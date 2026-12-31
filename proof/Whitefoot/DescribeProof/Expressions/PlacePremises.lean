@@ -1,4 +1,8 @@
+<<<<<<< 7f2dd810554606ca3c9961196900df9183c934ca
 import Whitefoot.DescribeProof.HeldReferences.Access
+=======
+import Whitefoot.DescribeProof.Expressions.DescriptorCuts
+>>>>>>> de7dcff8b2
 import Whitefoot.DescribeProof.Expressions.PlaceCuts
 
 /-!
@@ -434,6 +438,9 @@ structure PlacesPremises : Prop where
   settles : PayloadsSettled R src f rd
   through : ThroughPremises R src m prior s f fn rd q written
   held : RunsHeld R src m prior s f fn rd q written
+  descriptors : ∀ {env start} {received : EntryStart.Formed start} {Q E} {K : Walking (R.setting src) Q f.readAct E},
+    OperandPremises env start received m prior s f K fn rd q written →
+    ∀ {n}, AtomsTo K fn rd q written n → DescriptorCuts K fn rd q written (n+1)
   runs : RunsNamed R src m prior s f fn rd q written
   valid : LengthsValid R src m prior s f
   entries : EntriesCounted R src m prior s f

@@ -1,3 +1,4 @@
+import Whitefoot.DescribeProof.HeldReferences.NumberStanding
 import Whitefoot.DescribeProof.HeldReferences.Parameters
 import Whitefoot.DescribeProof.HeldReferences.Returns
 import Whitefoot.StateProof.ValuesFor
@@ -88,7 +89,7 @@ theorem Captured.opened (wf : S.WellFormed = true) (wt : T.WellFormed = true)
 
 /-- The captures along a transfer, with no condition on the act. -/
 theorem captured_step (laws : StateLaws σ) (entries : HasEntry S) (act : Act σ) :
-    StepAt (fun S v a _ => Captured S v a) S act := by
+    NumberStepAt (fun S v a _ => Captured S v a) S act := by
   intro made wf formed coded _ a b v w cover _ was from_ _
   obtain ⟨u, batch, eq, _, fresh, taken, output⟩ := from_
   change u = v at eq

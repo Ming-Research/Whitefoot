@@ -293,7 +293,8 @@ theorem written_by_node [PointReading P] {c : C} {env : Env} {prog : Prog T K} {
 calling body exhibits [EFF-2, OP-12, HOST-3]. -/
 theorem writtenBackCovered [PointReading P] {c : C} {env : Env} {prog : Prog T K} {r : Realization T P} {m : Machine P}
     (accepts : Accepted prog r.states) (real : RealizesCalls c env prog r)
-    (paths : writtenPathsResolve prog r.states = true) (targets : CoverTargetsStoredAt c env prog r m) :
+    (paths : writtenPathsResolve prog r.states = true) (projection : ProjectionAgrees prog r)
+    (targets : CoverTargetsStoredAt c env prog r m) :
     WrittenBackCoveredAt c env prog r m := by
   intro s st fr fn i f b store evs ctl run site hf hb result d hd passed
   obtain ⟨bound, y, contributed, write, ⟨z, root⟩, _, over⟩ :=
@@ -302,6 +303,12 @@ theorem writtenBackCovered [PointReading P] {c : C} {env : Env} {prog : Prog T K
   refine ⟨e, member, same.trans write, fun n len => ?_⟩
   obtain ⟨anchored, path'⟩ := cuts n len
   rw [path']
+  have aligned := projection fn f b i hf hb m fr site y contributed z root n anchored
+  unfold Realization.placesAt
+  have eq := aligned.places m.store fr.readAct (r.targets m fr)
+  change ∃ q ∈ (r.states fn i).places (r.val m fr) m.store fr.readAct (r.targets m fr)
+    ((b.rowAccess i y).path.upTo n), q.covers d = true
+  rw [← eq]
   exact over n anchored
 
 /-- EFF-2, EFF-5 and HOST-3: rows compose. -/
