@@ -47,7 +47,7 @@ theorem member_calls_calm (laid : Laid prog c r)
     (launched : ∀ j st g members cells next, j < n → AtSite c (ms j) st g members cells next →
       env.overlap g.origin ((ms j).counts g.origin).sites = true →
       stepAt c env (ms j) (.strand st.id) = some (ms (j + 1)) → (R.views g.point).permits J = true)
-    (reads : PathRuns c env prog r J R ms n) {j t : Nat} {s₀ s : StrandId} {st₀ st : Strand P} {g fr : Frame P}
+    (reads : RunsRead c env prog r J R ms n) {j t : Nat} {s₀ s : StrandId} {st₀ st : Strand P} {g fr : Frame P}
     {y : StrandId} {key : MemberKey} {act : ActId} {fn : String} {i : Nat} {f callee : Fn T K} {b : BodyView T}
     {site : CallSite} (begins : MemberBegins c env ms n j s₀ st₀ g y key) (lt : t < n)
     (begins' : BeginsAt c env (ms t) s st fr (ms (t + 1)) act) (own : fr.act = (y, 0))
@@ -147,7 +147,7 @@ theorem callee_waits_not (laid : Laid prog c r)
     (launched : ∀ j st g members cells next, j < n → AtSite c (ms j) st g members cells next →
       env.overlap g.origin ((ms j).counts g.origin).sites = true →
       stepAt c env (ms j) (.strand st.id) = some (ms (j + 1)) → (R.views g.point).permits J = true)
-    (reads : PathRuns c env prog r J R ms n) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g₀ : Frame P}
+    (reads : RunsRead c env prog r J R ms n) {j : Nat} {s₀ : StrandId} {st₀ : Strand P} {g₀ : Frame P}
     {y : StrandId} {key : MemberKey} (begins : MemberBegins c env ms n j s₀ st₀ g₀ y key) {a : ActId}
     (h : BegunFrom c env ms n (y, 0) a) : a ≠ (y, 0) → ∀ {t : Nat} {fn : String} {f : Fn T K}, t ≤ n →
       Began prog r c env ms t a fn → prog.fn? fn = some f → f.boundary.waits = false := by
@@ -173,7 +173,7 @@ theorem calleesOpenNoState (laid : Laid prog c r)
     (launched : ∀ j st g members cells next, j < n → AtSite c (ms j) st g members cells next →
       env.overlap g.origin ((ms j).counts g.origin).sites = true →
       stepAt c env (ms j) (.strand st.id) = some (ms (j + 1)) → (R.views g.point).permits J = true)
-    (reads : PathRuns c env prog r J R ms n) : CalleesOpenNoStateAt c env r ms n := by
+    (reads : RunsRead c env prog r J R ms n) : CalleesOpenNoStateAt c env r ms n := by
   intro j t s₀ s st₀ st g fr y key fn i a begins le running from_ no site
   obtain ⟨began, f, b, at_, reached⟩ := laid.began self (run.before le) running site
   have calm := callee_waits_not laid self run launched reads begins from_ no le began at_.fn

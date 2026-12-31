@@ -382,7 +382,7 @@ theorem keeps_prepared {made m : Machine SourcePt} {earlier : List (Machine Sour
   obtain ⟨r', record', entry, took, opened⟩ := arrival_record (strandIds_nodup reach) mem (r := r)
     (by rw [← same]; exact record)
     (by rw [last]; exact stays) (by rw [last]; exact closed)
-    (SiteEdges.joinOf_marked reads (by rw [role]; exact Option.some_ne_none _))
+    (by rw [role]; exact Option.some_ne_none _) (SiteEdges.joinOf_marked reads (by rw [role]; exact Option.some_ne_none _))
   obtain ⟨entry, place, took⟩ := reading_kept record record' same entry took opened
   have kept : SameOn (fun _ => True) made.store m.store := by
     rw [store]

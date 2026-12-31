@@ -159,21 +159,17 @@ def MembersPassNoStateAt [DecidableEq T] [ContractReads K] [Code C P] (c : C) (e
 turn `n`, for judges `J`: each launch of a run whose permission is taken was
 judged on grounds that hold there, and the view of the run lists what its
 members do. -/
-structure RunsReadBy [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (ms : Nat → Machine P) (n : Nat) (needed : Nat → Prop) : Prop where
+structure RunsRead [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
+    (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (ms : Nat → Machine P) (n : Nat) : Prop where
   viewed : ∀ j, j < n → RunsViewedAt c env prog r R (ms j)
   separates : ∀ j s st g members cells next, j < n → RunningFrame c env (ms j) s st g →
     AtSite c (ms j) st g members cells next → env.overlap g.origin ((ms j).counts g.origin).sites = true →
     R.SeparatesAt J g.point
-  judged : ∀ j, needed j → LaunchesJudgedTrulyAt c env prog r J R (ms j)
+  judged : ∀ j, j < n → LaunchesJudgedTrulyAt c env prog r J R (ms j)
   listed : MembersListedAt c env prog r R ms n
   calls : MembersCallAt c env prog r ms n
   waits : MembersWaitAsViewedAt c env prog r R ms n
   opens : OpensOnlyWhereWaiting prog r
   passes : MembersPassNoStateAt c env prog r ms n
-
-abbrev RunsRead [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
-    (r : Realization T P) (J : Judges Q) (R : RunReading P Q T) (ms : Nat → Machine P) (n : Nat) :=
-  RunsReadBy c env prog r J R ms n (fun j => j < n)
 
 end Kernel

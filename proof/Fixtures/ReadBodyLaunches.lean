@@ -34,6 +34,25 @@ example (b : Body Ty) (x y : String) (first : b.isRef x = true)
     b.matchesPreparation (some [x, y]) [.prepareRef x] = false := by
   simp [Body.matchesPreparation, Ev.preparedName, first, second, different, Ne.symm different]
 
+/-- A row that ends by saving `a` as `r` and then `b` as `s`, where `r` refers to
+`x` and `s` to `y`, judged as the end of a node with these events. -/
+private def savesTwo (evs : List (Ev Ty)) (a b : Place) : Bool :=
+  let act : ActId := ([], 0)
+  let store : Store :=
+    { roots := [(.binding act "r", .ref (Place.binding act "x")), (.binding act "s", .ref (Place.binding act "y"))],
+      acts := [act] }
+  let refs : List (String × Held) := [("r", .ref a), ("s", .ref b)]
+  let pt : SourcePt := { fn := "main", pos := [0], caller := some (.launch none refs none) }
+  savesPrepared act ({ evs } : Node Ty) (.finish (.goto pt)) store
+
+#guard savesTwo [.prepareRef "r", .prepareRef "s"] (Place.binding ([], 0) "x") (Place.binding ([], 0) "y")
+-- The events in another order, and one of them missing.
+#guard !savesTwo [.prepareRef "s", .prepareRef "r"] (Place.binding ([], 0) "x") (Place.binding ([], 0) "y")
+#guard !savesTwo [.prepareRef "r"] (Place.binding ([], 0) "x") (Place.binding ([], 0) "y")
+-- The two values under each other's names, and one of another target.
+#guard !savesTwo [.prepareRef "r", .prepareRef "s"] (Place.binding ([], 0) "y") (Place.binding ([], 0) "x")
+#guard !savesTwo [.prepareRef "r", .prepareRef "s"] (Place.binding ([], 0) "x") (Place.binding ([], 0) "z")
+
 /-- The reference-kind table alone cannot type a preparation read.
 This is a store-level control, with no reachability claim. -/
 example (c : Ctx Ty) (runs : String → Option Bool) (s : Store) (act : ActId)
@@ -294,7 +313,11 @@ def launched : List (String × String × List (String × DerivedSites.Listed)) :
     [("main", [0], 2, .run), ("main", [4], 2, .run)]),
   ("a loop that uses an outer reference", withMain "" ("let a = array_filled::<u64, 4>(value: 0_u64); let r = &a; " ++
       "for (i in 0_u64 .. 4_u64) { set r^[i] = 1_u64; }"),
-    [("main", [2], 1, .loop)])]
+    [("main", [2], 1, .loop)]),
+  ("a run in a loop that uses a reference bound outside it", withMain store ("let left = 0_u64; let right = 0_u64; " ++
+      "let r = &left; loop { store(slot: r, value: 3_u64); store(slot: &right, value: 5_u64); " ++
+      "if left == 3_u64 { break; } }"),
+    [("main", [0], 2, .run), ("main", [3, 0, 0], 2, .run)])]
 
 #eval expectNone "launches that differ from the bodies read with them" <| launched.flatMap fun (what, text, sites) =>
   (launchDifferences text sites).map fun d => s!"{what}: {d}\n"
@@ -645,12 +668,18 @@ private def callCopies (param : Bool) : Except String Unit := do
       (fun row now _ => savesPrepared f.readAct ({ nd with evs } : Node Ty) row now) m.store []
     unless saves nd.evs do throw "the row does not save what its node prepares"
     -- A preparation in place of the node of any row but its own is refused,
-    -- as is one of another name, order or number.
+    -- as is one of another name or number, and a saved value that is not the
+    -- one the variable holds.
     match expected with
     | none => if saves [.prepareRef (binderName "r" [2])] then throw "a preparation at an ordinary row"
     | some names =>
       if saves (nd.evs ++ nd.evs) || saves (names.map fun x => .prepareRef (x ++ "!")) then
         throw "a preparation of other names"
+      let savesOver := fun held => (Code.rowAt c pt f.act).attemptsAll st.reach
+        (fun row now _ => savesPrepared f.readAct nd row
+          (names.foldl (fun s x => s.setRoot (.binding f.readAct x) held) now)) m.store []
+      if savesOver (some (.ref (Place.binding f.act "other"))) || savesOver none then
+        throw "a saved value the variable does not hold"
     let res := execRow st.reach (Code.rowAt c pt f.act) m.store []
     let ok := frameRealizes inp.tc (fun _ => 0) r.prog nodes inRange fn j m.store
       (rowStoreBefore c m st f) f rest (m.counts f.origin).started res

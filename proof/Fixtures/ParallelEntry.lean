@@ -54,8 +54,8 @@ end ParallelEntry
 namespace ParallelEntry
 open Kernel Kernel.ReadProgram Kernel.Prelude
 
-example : ChapterMeasureInside := measureInside
-example : ChapterProjectionRowSlots := projectionSlots
+example : ChapterMeasureInside := chapterMeasureInside
+example : ChapterProjectionRowSlots := chapterProjectionRowSlots
 
 private def realWindow : Option Bool := do
   let byte := Ty.int 8 false

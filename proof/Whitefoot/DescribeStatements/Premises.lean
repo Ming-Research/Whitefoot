@@ -1,12 +1,12 @@
 module
 
-public import Whitefoot.StopStatements
 public import Whitefoot.PlaceTypes
 public import Whitefoot.TableOperands
 public import Whitefoot.SuppliedSites
 public import Whitefoot.StateProof.SuppliedComparison
 public import Whitefoot.CallRuns
 public import Whitefoot.DescribeStatements.SuppliedOperands
+public import Whitefoot.DescribeStatements.SuppliedTables
 public import Whitefoot.Unlaunched
 public import Whitefoot.PartReadsListed
 public import Whitefoot.SafetyPremises.Calls
@@ -63,7 +63,7 @@ structure CreationSitesRead (w : Witness R) (src : SourceProgram) (env : Env)
       ∃ ty, R.SuppliedShare src m s f (f.origin, (m.counts f.origin).creations) ty own
 
 /-- At the handback, the type carried by Some.value is the object's one
-recorded state type. #2303 owes this correspondence for the actual close. -/
+recorded state type. #2301 owes this correspondence for the actual close. -/
 def CloseHandleTyped (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) : Prop :=
   CloseReturns R src env start received fun args first last result ty state =>
@@ -278,11 +278,13 @@ chapter 7's, `fitsTy` (#2087). `entryReads` is EFF-5's comparison of the
 entry's own arguments (`EntryReadsApart`), which no call in the program makes.
 It has the limit the calls have (#2018).
 
-The last seven are of the functions with no source body
-(`SuppliedConditions.lean`): `declarations` and `hostArguments`, that a caller's
+The last eight are of the functions with no source body
+(`SuppliedConditions.lean` and `SuppliedTables.lean`): `declarations` and `hostArguments`, that a caller's
 state and the trusted base agree on the declaration, and on the postconditions and the places written with
-the arguments passed (#2169); `tableRows` (#2303), `keeps` and `guards` (#2302), what
-a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2303).
+the arguments passed (#2173); `tableRows`, `keeps` and `guards`, what
+a library function does beyond its declaration, and `closes` and `closeTypes`, the state a close hands back and its type (#2301).
+`suppliedTables` says what the store after a library call takes of the declarations, the linked rows and
+the operation table (#2173 and #2301).
 
 `types` and `bindings` say that chapter 7's view of the program gives its
 types and bindings the types this part's view does (`Reader.ownType`). The
@@ -380,6 +382,7 @@ structure SitePremises (w : Witness R) (permits : HostPermits) (src : SourceProg
   declarations : DeclarationsAgree R src
   hostArguments : HostArgumentsAgree R src env start
   tableRows : TableRowsFollowed R src env start
+  suppliedTables : DescribeProof.Returns.SuppliedTables R src env start
   closes : ClosesHandBackState R src env start received
   closeTypes : CloseHandleTyped w src env start received
   keeps : SuppliedKeepsParameters R src env start
