@@ -460,6 +460,17 @@ public import Whitefoot.ConcurrencyProof.PlacesAbove
 public import Whitefoot.ConcurrencyProof.SerialLevels
 public import Whitefoot.ConcurrencyProof.SerialShared
 public import Whitefoot.ConcurrencyProof.SerialJoins
+public import Whitefoot.ConcurrencyProof.CopyEdits
+public import Whitefoot.ConcurrencyProof.CopyLifetime
+public import Whitefoot.ConcurrencyProof.CopyLayer
+public import Whitefoot.ConcurrencyProof.CopyAccess
+public import Whitefoot.ConcurrencyProof.CopyProgress
+public import Whitefoot.ConcurrencyProof.CopyRedirect
+public import Whitefoot.ConcurrencyProof.CopyReturn
+public import Whitefoot.ConcurrencyProof.CopyWriteback
+public import Whitefoot.ConcurrencyProof.SourceCopyProgress
+public import Whitefoot.ConcurrencyProof.JoinHistory
+public import Whitefoot.ConcurrencyProof.JoinReads
 public import Whitefoot.ConcurrencyProof.SerialApart
 public import Whitefoot.ConcurrencyProof.SerialOrder
 public import Whitefoot.ConcurrencyProof.SerialOutside
@@ -1987,6 +1998,7 @@ public import Whitefoot.SafetyProof.MemberBinder
 public import Whitefoot.SafetyProof.MemberLayers
 public import Whitefoot.SafetyProof.Start
 public import Whitefoot.SafetyProof.Contexts
+public import Whitefoot.SafetyProof.CopyStops
 public import Whitefoot.SafetyProof.LaunchOrder
 public import Whitefoot.SafetyProof.ReaderCalls
 public import Whitefoot.SafetyProof.ReaderConclusions
