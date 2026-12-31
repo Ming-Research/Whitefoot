@@ -85,11 +85,12 @@ theorem statement_entries (rules : SiteRules src) {base : SrcCode (siteStateSett
       ∃ start, siteAt code (siteDerivationFor src code) { fn := f.name, pos := here } = some start ∧
         CoversUnder (siteStateSetting src) start a v ∧ StoresFold a ∧ SitePoint row alive start a prior v := by
   obtain ⟨s, v, look, point, _⟩ := run_covered rules ordered sound run
-  refine ⟨v, fun here w code formed same edge => ?_⟩
+  refine ⟨v, ?_⟩
+  intro here w code formed same edge
   have found : siteAt code (siteDerivationFor src code) { fn := f.name, pos := first } = some s :=
     same.symm.trans look
   by_cases eq : first = here
-  · subst eq
+  · rw [← eq]
     exact ⟨s, found, point.measured.covered, point.measured.stores, point⟩
   · obtain ⟨present, made⟩ := edge eq
     have next := SoloTable.later prm src f outer w first here eq formed present made
