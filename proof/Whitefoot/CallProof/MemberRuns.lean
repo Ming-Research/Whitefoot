@@ -277,8 +277,8 @@ theorem quiet_control [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (
     exact (Option.some_ne_none _ node).elim
   · exact ⟨rfl, fun _ _ _ e => by cases e⟩
   · cases ctl <;> first
-      | exact ⟨rfl, fun _ _ _ e => by cases e⟩
       | exact False.elim owned
+      | exact ⟨rfl, fun _ _ _ e => by cases e⟩
 
 variable [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P]
 
