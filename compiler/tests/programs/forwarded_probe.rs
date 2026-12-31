@@ -51,6 +51,11 @@ fn prints_the_verdicts() {
         .replace("bor(n <= 3_u64, w^.len == 0_u64)", "n <= 3_u64")
         .replace("bor(x <= 7_u64, p^.len == 0_u64)", "x <= 7_u64");
     run("quotient alone", &alone);
+    let slice = quotient.replace("Slots<u64, 4>", "[u64]");
+    run("slice", &slice);
+    run("slice, one more", &slice.replace("x <= 7_u64", "x <= 8_u64"));
+    run("slice, no window", &slice.replace("bor(n <= 3_u64, w^.len == 0_u64)", "n <= 3_u64")
+        .replace("bor(x <= 7_u64, p^.len == 0_u64)", "bor(x <= 7_u64, x == 6_u64);\n  requires p^.len >= 0_u64"));
     for name in ["domains", "windows", "references", "quotient", "step", "again"] {
         run(name, &text(name));
     }

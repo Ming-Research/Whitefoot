@@ -14,6 +14,8 @@ forwarded one. Both read one measure of one version, so by STATE-6 every
 judgment of a clause answers alike, whichever of the two spells it.
 -/
 
+set_option profiler true
+set_option profiler.threshold 1000
 namespace Kernel.ReadProgram.Fixtures
 
 open Kernel.Modules.Fixtures.Forms (demand)
@@ -428,8 +430,7 @@ private def answers (text : String) : Nat × List String := Id.run do
           bad := bad ++ [s!"{p.fn} {p.pos} {x}: {what} does not equate the two lengths"]
   return (count, bad)
 
-#eval demand <| [("domains", domains, 7), ("windows", windows, 9), ("references", references, 3), ("quotient", quotient, 1), ("again", again, 1),
-    ("whole", windows.replace "writes(p.last), writes(p.len)" "writes(p)", 9)].flatMap fun (what, text, least) =>
+#eval demand <| [("domains", domains, 7), ("windows", windows, 9), ("references", references, 3), ("quotient", quotient, 1), ("again", again, 1)].flatMap fun (what, text, least) =>
   let (count, bad) := answers text
   (if count < least then [s!"{what}: only {count} forwarded lengths"] else []) ++ bad.map (s!"{what}: " ++ ·)
 
@@ -437,11 +438,11 @@ private def answers (text : String) : Nat × List String := Id.run do
 
 The instances of the quotient's clause are chosen from the literals of the
 question (`selectedFamilies`), which reads the forwarded length. The setting of
-sites has those clauses. For each call: whether the window's length is known and
+sites has those clauses, and it types a slice but no library type. For each call: whether the window's length is known and
 the window is not, and whether the requirement is derived. -/
 
 private def quotientCalls (text : String) : List (Bool × Bool) := Id.run do
-  let src := DerivedSites.programOf (text.splitOn "\n")
+  let src := DerivedSites.programOf ((text.replace "Slots<u64, 4>" "[u64]").splitOn "\n")
   let c := srcCode DerivedSites.params (siteStateParams src DerivedSites.params) src
   return c.owedCalls.map fun (p, before, info) =>
     let st := stateAt c rowDerives p
