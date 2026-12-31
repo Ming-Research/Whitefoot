@@ -813,7 +813,7 @@ theorem body_holds {f : ResultFact} (h : Body ns f) (reads : Reads fr lay env ns
 theorem shape_holds {f : ResultFact} (h : Shape ns f)
     (reads : Reads fr lay env ns (binding v args false))
     (under : ∀ z, Reads (fr.bind "%quotient bound" z) lay env ns (binding v args false))
-    (paid : ∀ z, (List.lookup "r" env).map (·.1) = some (okValue z) →
+    (paid : (∃ make, f = .onOk make) → ∀ z, (List.lookup "r" env).map (·.1) = some (okValue z) →
       Reads fr lay (okEnv env z) ns (binding v args true) ∧
       ∀ j, Reads (fr.bind "%quotient bound" j) lay (okEnv env z) ns (binding v args true))
     (table : f.Holds (Inventory.of []) [] lay env)
@@ -825,7 +825,7 @@ theorem shape_holds {f : ResultFact} (h : Shape ns f)
   | body shape => exact .inl (body_holds shape reads under table mem)
   | payload shape =>
     exact .inr ⟨⟨_, rfl⟩, fun z eq =>
-      body_holds shape (paid z eq).1 (paid z eq).2 (table z eq) mem⟩
+      body_holds shape (paid ⟨_, rfl⟩ z eq).1 (paid ⟨_, rfl⟩ z eq).2 (table z eq) mem⟩
 
 end Published
 
