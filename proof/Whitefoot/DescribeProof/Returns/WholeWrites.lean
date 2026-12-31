@@ -39,8 +39,8 @@ theorem plain_unmapped {σ : StateSetting} {st : State σ} {a : ArrivalAt σ} {v
 private theorem whole_range_places {base : RunBase} {es ks : List Place} {s : Store}
     (typed : captureTyped σ ty mode s p (.range base es ks) = true) (idx : String → Option Int) :
     ∃ ps, RowRegion.places σ { path := [] } idx ty (.range base es ks) (some (projectRange s es)) = some ps ∧
-      ∀ z ∈ ps, ∃ i q tail, es[i]? = some q ∧ z = q.below tail ∧
-        Takes (projectRange s es) (projectRange s es) (i :: tail) := by
+      ∀ z ∈ ps, ∃ (i : Nat) (q : Place) (tail : Path), es[i]? = some q ∧ z = q.below tail ∧
+        StateProof.CallWrites.Takes (projectRange s es) (projectRange s es) (i :: tail) := by
   have elements : ElementsHeld σ s ty es := by
     rw [captureTyped, Bool.and_eq_true] at typed
     obtain ⟨el, elem, all⟩ := (Option.any_eq_true _ _).mp typed.2

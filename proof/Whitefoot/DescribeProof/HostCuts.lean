@@ -62,8 +62,8 @@ theorem RootWrite.of_index {σ : StateSetting} {st : State σ} {t : RefTarget} {
   cases way <;> cases eq <;> rw [path] <;> rfl
 
 private theorem root_anchor {root : SRoot} {steps known : List RStep} {whole : Bool}
-    (aligned : CodePath.isAt ⟨root, steps.map RStep.duringCall⟩ (known.map RStep.duringCall) whole = true)
-    (force : match known with | [] => whole = true | s :: _ => s.isStatic = false) :
+    (force : match known with | [] => whole = true | s :: _ => s.isStatic = false)
+    (aligned : CodePath.isAt ⟨root, steps.map RStep.duringCall⟩ (known.map RStep.duringCall) whole = true) :
     staticSteps steps = [] := by
   cases steps with
   | nil => rfl
@@ -141,7 +141,7 @@ private theorem static_zip {steps known : List RStep}
         subst t
         simp only [staticSteps, List.takeWhile_cons_of_pos fixed]
         exact List.cons_prefix_cons.mpr ⟨rfl, ih pairs.2 (Nat.le_of_succ_le_succ len)⟩
-    · simp only [staticSteps, List.takeWhile_cons, fixed, ↓reduceIte]
+    · simp only [staticSteps, List.takeWhile_cons, fixed]
       exact List.nil_prefix
 
 /-- A complete path whose static part is already in the argument.
@@ -231,9 +231,12 @@ theorem host_writer (h : DescribePremises w permits src env start received)
     unfold CodePath.isAt at matched
     obtain ⟨pairs, bound⟩ := Bool.and_eq_true_iff.mp matched
     simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at bound
-    have prefixPath : e.steps <+: y.path.steps := List.prefix_iff_eq_take.mpr
+    have prefixPath : e.steps <+: b.rowSteps n y := List.prefix_iff_eq_take.mpr
       (congrArg CodePath.steps (path.symm.trans (cuts e.steps.length len).2))
-    exact ⟨r, hr, e.steps, written, (ViewsProof.takeWhile_prefix RStep.isStatic prefixPath).trans
+    have prefixStatic : staticSteps e.steps <+: staticSteps y.path.steps := by
+      rw [← ViewsProof.row_static b n y]
+      exact ViewsProof.takeWhile_prefix RStep.isStatic prefixPath
+    exact ⟨r, hr, e.steps, written, prefixStatic.trans
       ((static_zip (steps := y.path.steps) (known := known ++ steps) pairs bound.1).trans pre)⟩
   intro force f hf fname callerBody row
   obtain ⟨k, l, other, _, _, overlap, entry, _, view, same⟩ := row
@@ -246,11 +249,11 @@ theorem host_writer (h : DescribePremises w permits src env start received)
   subst other
   have anchor := root_anchor (root := y.path.root) (steps := y.path.steps)
     (known := if whole then known ++ steps else known) (whole := whole)
-    (Bool.and_eq_true_iff.mp aligned).2 (first force)
+    (first force) (Bool.and_eq_true_iff.mp aligned).2
   have empty : staticSteps e.steps = [] := by
-    have prefixEq : e.steps = y.path.steps.take e.steps.length :=
+    have prefixEq : e.steps = (b.rowSteps n y).take e.steps.length :=
       congrArg CodePath.steps (path.symm.trans (cuts e.steps.length len).2)
-    exact (congrArg staticSteps prefixEq).trans (static_prefix_nil anchor _)
+    exact (congrArg staticSteps prefixEq).trans (static_prefix_nil ((ViewsProof.row_static b n y).trans anchor) _)
   unfold OverlapAt.sameRow at same
   have one := List.all_eq_true.mp (Bool.and_eq_true_iff.mp same).1 e he
   obtain ⟨c, hc, matches_⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp one).1

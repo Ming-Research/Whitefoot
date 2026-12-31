@@ -14,6 +14,7 @@ public import Whitefoot.DescribeProof.RootTypes.Wants
 namespace Kernel.DescribeProof
 
 open FormsProof
+open _root_.Kernel.DescribeProof.Formed (liveEdges)
 
 /-! ## The names a statement keeps its results under -/
 

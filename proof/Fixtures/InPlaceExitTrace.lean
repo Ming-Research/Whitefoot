@@ -1,4 +1,4 @@
-import Whitefoot.DescribeProof.InPlaceExit
+import Whitefoot.DescribeStatements.Common
 
 /-!
 # A call on the first and last row of an activation (#2192)

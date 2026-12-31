@@ -587,6 +587,7 @@ import Fixtures.CountedEndpoints
 import Fixtures.RowGroups
 import Fixtures.StartedArguments
 import Fixtures.StartedArgumentsTesting
+import Fixtures.ListCalls
 import Fixtures.ConstantBindingsTesting
 import Fixtures.TakenParts
 import Fixtures.JoinHistories
@@ -675,7 +676,6 @@ import Fixtures.ParentRuns
 import Fixtures.HeldSubscripts
 import Fixtures.PlacePremises
 import Fixtures.PayloadPlaces
-import Fixtures.EndedTemporariesTesting
 import Fixtures.HeldSubscriptsTesting
 import Fixtures.OuterReferencesTesting
 import Fixtures.OuterReferencesRunTesting
@@ -694,7 +694,6 @@ import Fixtures.FormationCuts
 import Fixtures.SourceWaits
 import Fixtures.InPlaceExitTrace
 import Fixtures.HostWriteBack
-import Fixtures.ListCalls
 import Fixtures.SelectionCuts
 import Fixtures.ActualPlaces
 import Fixtures.LocalRanges

@@ -48,7 +48,7 @@ theorem replay_readable {Z : Root → Prop} {initial store before finish replay 
   refine Returns.emptied_same ?_ ?_ ?_
   · intro d hd
     obtain ⟨mem, empty⟩ := List.mem_filter.mp hd
-    obtain rfl := List.mem_singleton.mp mem
+    rw [List.mem_singleton.mp mem] at empty ⊢
     have hole := Option.isNone_iff_eq_none.mp empty
     rw [puts_apart writes values actual (q := dest) (fun p hp =>
       (StateProof.overlaps_comm p dest).trans (away p hp hole)), get?_same kept (q := dest) read, hole]

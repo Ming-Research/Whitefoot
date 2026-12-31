@@ -34,7 +34,7 @@ open Kernel Fixture CallForms CallFormsTesting SuppliedCallStates ReturnedWrites
 open Kernel.DescribeProof
 
 -- An argument prefix can pass the syntactic check and still fail
--- ActsKept. This example makes no claim that a host call reaches it.
+-- NumberList. This example makes no claim that a host call reaches it.
 private def entryOperand {σ : StateSetting} (ty : σ.Ty) : Act σ :=
   .entries "x" "length" "map" "set" ty (.name "count")
 

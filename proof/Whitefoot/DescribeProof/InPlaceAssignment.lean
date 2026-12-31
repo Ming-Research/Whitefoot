@@ -272,7 +272,7 @@ theorem assignment_walk {env : Env} {entryStart : EntryStart} {strand : Strand S
     (mkEdge fn f.point [] 0 (followingWith fn.body f.point.pos) after none []) after [] []
   have went : post store events ctl := by
     refine (after_assignment (Post := post) h free reach here at_ edgeFrom rfl typed kind target expr decl built writes
-      row go stood ?_ ?_).1 _ _ _ ran
+      row .plain go stood ?_ ?_).1 _ _ _ ran
     · intro d vs es more valid
       unfold go assignmentEdge
       rw [← phase]

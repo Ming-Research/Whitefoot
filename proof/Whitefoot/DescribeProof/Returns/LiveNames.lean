@@ -94,8 +94,8 @@ private theorem fresh_argument (arg : Formed.argumentAct act = true)
 leaves every place it holds disjoint from the move in both directions. -/
 private theorem move_argument (laws : StateLaws σ) (entry : HasEntry S)
     {root ver : String} (formed : (Act.write root [] .consumed ver).formedIn S = true)
-    (coded : Coded S (.write root [] .consumed ver))
-    (cover : CoversUnder σ S a v) (lasts : Lasts σ S v a made) (was : SavedWith S v a made)
+    (coded : NumberCode S (.write root [] .consumed ver))
+    (cover : CoversUnder σ S a v) (lasts : NumberLasts S v a made) (was : SavedWith S v a made)
     (taken : ActTaken σ S v a b (.write root [] .consumed ver))
     (output : ActOutput S (.write root [] .consumed ver) v w)
     (after : CoversUnder σ (S.perform (.write root [] .consumed ver)) b w)
@@ -143,12 +143,12 @@ private theorem move_argument (laws : StateLaws σ) (entry : HasEntry S)
   obtain ⟨ty, ht⟩ := Option.isSome_iff_exists.1 ref
   obtain ⟨tr, type, refer⟩ := Option.bind_eq_some_iff.1 ht
   have n := named known ref t one g content
-  exact (n.quiet wf wf (.refl S) output.1 place has).wrote wf W coverW after
+  exact n.map fun n => (n.quiet wf wf (.refl S) output.1 place has).wrote wf W coverW after
     (was.captured.quiet wf wf (.refl S) output.1) caps put has (spared g content)
     (here g tr ty content type refer known)
 
 private theorem entry_after (laws : StateLaws σ) (entry : HasEntry S)
-    {acts : List (Act σ)} (ok : HeldReferences.ActsKept S made acts) : HasEntry (S.applyAll acts) := by
+    {acts : List (Act σ)} (ok : HeldReferences.NumberList S made acts) : HasEntry (S.applyAll acts) := by
   apply entry.acts laws
   clear entry
   induction acts generalizing S made with
@@ -157,31 +157,31 @@ private theorem entry_after (laws : StateLaws σ) (entry : HasEntry S)
 
 private theorem saved_arguments (laws : StateLaws σ) (entry : HasEntry S)
     {acts : List (Act σ)} {prior out : SValuation → Prop}
-    (ok : HeldReferences.ActsKept S made acts) (taken : ActsTaken σ S acts a b prior out)
-    (start : ∀ u, prior u → CoversUnder σ S a u → Lasts σ S u a made ∧ SavedWith S u a made) :
+    (ok : HeldReferences.NumberList S made acts) (taken : ActsTaken σ S acts a b prior out)
+    (start : ∀ u, prior u → CoversUnder σ S a u → NumberLasts S u a made ∧ SavedWith S u a made) :
     ∀ u, out u → CoversUnder σ (S.applyAll acts) b u →
-      Lasts σ (S.applyAll acts) u b (madeAfter S made acts) ∧
+      NumberLasts (S.applyAll acts) u b (madeAfter S made acts) ∧
       SavedWith (S.applyAll acts) u b (madeAfter S made acts) := by
-  refine acts_with laws SavedWith taken entry.1 ok ?_ start
+  refine number_acts laws SavedWith taken entry.1 ok ?_ start
   intro pre op post eq
   subst acts
   have e := entry_after laws entry (actsKept_append (xs := pre) ok).1
-  exact saved_step laws e (typed_step laws (fun cover => e.params laws cover) op) (act_names laws e op)
+  exact saved_step laws e (WithNumbers.typed_step laws (fun cover => e.params laws cover) op) (act_names laws e op)
 
 /-- Keep one additional argument independently of the temporary list.
 Use the predecessor that produced this valuation, including supplied inputs. -/
 theorem spared_argument (laws : StateLaws σ) {h : Held} {acts : List (Act σ)}
     {prior out : SValuation → Prop} (taken : TakenSparing h S acts a b prior out)
-    (entry : HasEntry S) (ok : HeldReferences.ActsKept S made acts) (args : Formed.ArgumentActs acts) (has : S.has x = true)
+    (entry : HasEntry S) (ok : HeldReferences.NumberList S made acts) (args : Formed.ArgumentActs acts) (has : S.has x = true)
     (start : ∀ u, prior u → CoversUnder σ S a u → contentIn (evalAll σ u S) x = some h →
-      Lasts σ S u a made ∧ SavedWith S u a made ∧ TypedName S u a.store x ∧ NamedValue S u a x) :
+      NumberLasts S u a made ∧ SavedWith S u a made ∧ TypedName S u a.store x ∧ NamedValue S u a x) :
     ∀ w, out w → CoversUnder σ (S.applyAll acts) b w →
       contentIn (evalAll σ w (S.applyAll acts)) x = some h → NamedValue (S.applyAll acts) w b x := by
   induction taken generalizing made with
   | nil => exact fun w hw cov content => (start w hw cov content).2.2.2
   | cons S op ops a c b prior mid out spare head _ ih =>
     obtain ⟨formed, coded, kept, rest⟩ := ok
-    have single : HeldReferences.ActsKept S made [op] := ⟨formed, coded, kept, trivial⟩
+    have single : HeldReferences.NumberList S made [op] := ⟨formed, coded, kept, trivial⟩
     have wf := entry.1
     obtain ⟨adds, well⟩ := perform_addsWF laws (wellFormed_iff.1 wf) op formed
     refine ih (entry_after laws entry single) rest (fun y hy => args y (List.mem_cons_of_mem _ hy))
@@ -189,19 +189,19 @@ theorem spared_argument (laws : StateLaws σ) {h : Held} {acts : List (Act σ)}
     intro w hw after content
     obtain ⟨u, batch, hu, cover, fresh, took, gives⟩ := FormsProof.from_one head w hw
     have one : FromAct S op a c (fun z => z = u) w := ⟨u, batch, rfl, cover, fresh, took, gives⟩
-    obtain ⟨z, eq, _, contents, follow⟩ := act_follows laws wf formed coded kept one after
+    obtain ⟨z, eq, _, contents, follow⟩ := number_follows laws (number_act laws op) wf formed coded kept one after
     change z = u at eq
     subst z
     have old := (contents x has).symm.trans content
     obtain ⟨lasts, saved, typed, named⟩ := start u hu cover old
-    have step := saved_step laws entry (typed_step laws (fun cv => entry.params laws cv) op) (act_names laws entry op)
+    have step := saved_step laws entry (WithNumbers.typed_step laws (fun cv => entry.params laws cv) op) (act_names laws entry op)
     have now := step made wf formed coded kept a c u w cover lasts saved one after
     obtain ⟨A, al, follows⟩ := lasts
     obtain ⟨B, alive, stay, makes, _⟩ := follow A al follows
-    refine ⟨⟨B, alive, next_follows follows stay makes⟩, now, ?_⟩
+    refine ⟨⟨B, alive, number_next follows stay makes⟩, now, ?_⟩
     have supply : KeepsInputs S u (u.supply batch) := fun _ _ => by rw [evalAll_supply u S batch fresh]
     rcases PassedLive.argument_act_cases (args op List.mem_cons_self) with ⟨root, ver, rfl⟩ | ⟨quiet, _⟩
-    · obtain ⟨al', types⟩ := typed_supply wf cover ⟨A, al, follows⟩ saved.typed fresh
+    · obtain ⟨al', types⟩ := WithNumbers.typed_supply wf cover ⟨A, al, follows⟩ saved.typed fresh
       have before : SavedWith S (u.supply batch) a made :=
         ⟨saved.captured.quiet wf wf (.refl S) supply, types, saved.named.supply wf fresh ⟨A, al, follows⟩⟩
       refine move_argument laws entry formed coded (coversUnder_supply batch fresh cover) al' before took gives
@@ -223,8 +223,8 @@ theorem spared_argument (laws : StateLaws σ) {h : Held} {acts : List (Act σ)}
 argument consumes a different binding. -/
 theorem live_argument (laws : StateLaws σ) (entry : HasEntry S)
     {acts : List (Act σ)} {prior out : SValuation → Prop}
-    (ok : HeldReferences.ActsKept S made acts) (args : Formed.ArgumentActs acts)
-    (start : ∀ u, prior u → CoversUnder σ S a u → Lasts σ S u a made ∧ SavedWith S u a made)
+    (ok : HeldReferences.NumberList S made acts) (args : Formed.ArgumentActs acts)
+    (start : ∀ u, prior u → CoversUnder σ S a u → NumberLasts S u a made ∧ SavedWith S u a made)
     (taken : ActsTaken σ S acts a b prior out) (given : out v) (cover : CoversUnder σ (S.applyAll acts) b v)
     (live : LiveReference S a prior acts b out v x) :
     NamedValue (S.applyAll acts) v b ((S.applyAll acts).canon x) := by
@@ -235,7 +235,7 @@ theorem live_argument (laws : StateLaws σ) (entry : HasEntry S)
   | made before since op b c d there after out v ref h first one gives old new _ content sparing =>
     obtain ⟨pre, formed, coded, kept, rest⟩ := actsKept_append ok
     have e := entry_after laws entry pre
-    have single : HeldReferences.ActsKept (S.applyAll before) (madeAfter S made before) [op] := ⟨formed, coded, kept, trivial⟩
+    have single : HeldReferences.NumberList (S.applyAll before) (madeAfter S made before) [op] := ⟨formed, coded, kept, trivial⟩
     have e' := entry_after laws e single
     have split : S.applyAll (before ++ op :: since) = ((S.applyAll before).perform op).applyAll since :=
       List.foldl_append

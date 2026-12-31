@@ -148,9 +148,9 @@ theorem host_version_inputs (covered : StepStaysCovered) (roots : SourceRootsTyp
 /-- Facts at the caller's reading, before later moves clear temporary names. -/
 def HostNameStart {σ : StateSetting} (st : State σ) (pre : List (Act σ))
     (a : ArrivalAt σ) (inputs : SValuation → Prop) : Prop :=
-  ∃ made, HeldReferences.ActsKept st made pre ∧
+  ∃ made, HeldReferences.NumberList st made pre ∧
     ∀ u, inputs u → CoversUnder σ st a u →
-      HeldReferences.Lasts σ st u a made ∧ SavedPlaces.SavedWith st u a made
+      HeldReferences.NumberLasts st u a made ∧ SavedPlaces.SavedWith st u a made
 
 /-- Only the selected formal roots use the caller's version cuts.
 The ordinary plain case is handled directly in resolve_whole. -/

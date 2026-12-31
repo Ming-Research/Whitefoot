@@ -464,7 +464,7 @@ theorem host_delivered {R : Reader} {src : SourceProgram} {env : Env} {start : E
         let resume : Event := ⟨s, .hostResume (made.counts g.origin).hostCalls, u.originOf s, false⟩
         refine ⟨new ++ [resume], ?_, ?_⟩
         · unfold Machine.emit
-          simp [record, trace, resume, Array.append_assoc]
+          simp [record, trace, resume]
         · intro x hx
           rcases List.mem_append.mp hx with old | lastEvent
           · exact apart x old

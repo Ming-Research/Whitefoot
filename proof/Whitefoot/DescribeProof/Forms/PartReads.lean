@@ -170,7 +170,7 @@ theorem PlaceReads.typed (row : AtReads R src env entryStart m prior s f st0 str
   have along := found.along.step taken fun _ => rfl
   obtain ⟨after, listed⟩ := edge
   obtain ⟨_, w, holds, covers⟩ := acts_covered row.laws along.taken row.wellFormed (row.formed _ after listed)
-    (Along.admits along)
+    along.admits
   obtain ⟨content, typed⟩ := value w holds covers
   have held := typed _ _ content type
   unfold typedHeld at held

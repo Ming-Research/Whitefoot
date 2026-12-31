@@ -80,7 +80,9 @@ theorem past_target (row : AtRow R src env entryStart m prior s f st0 strand fn 
       · obtain ⟨path, mem, used⟩ := writing_place writes
         exact ⟨act, path, mem, used, edge⟩
       · exact rest h' act (done ++ as) b out acc s1 along' past (List.append_assoc _ _ _)
-          (target_written row found writes edge walked value is)
+          (target_written row.laws row.wellFormed found writes (by
+            obtain ⟨after, mem⟩ := edge
+            exact row.formed _ after mem) walked value is)
 
 /-- What the acts of the target write has the type of its place [TYPE-5]. -/
 def TargetFits {σ : StateSetting} (st : State σ) (rd : ActReads σ) (fuel : Nat) (pos : SPos) (p : Tree) : Prop :=
@@ -154,7 +156,7 @@ theorem set_after_takes (row : AtRow R src env entryStart m prior s f st0 strand
           rw [List.map_nil, List.append_nil] at mem
           exact mem)
       rw [List.append_nil] at went
-      exact went
+      exact forget_cut went
     unfold Takes
     have stood := begun.stood
     revert stood

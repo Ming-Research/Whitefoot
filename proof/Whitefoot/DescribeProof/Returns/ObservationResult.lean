@@ -154,7 +154,7 @@ theorem shown_of_window_cuts
       StaticPremises w permits src env start received → g ∈ (R.source src).fns → FnRow R w src g body →
       EarlierTargets R src g body) : ShownPartsAlike := by
   intro frames reach _ _ _ _ _ covered _ _ _ _ _ _ R w permits src env start received h free m prior so b
-  apply b.shown_of_targets h covered free so reach
+  apply b.shown_of_targets h covered free so frames reach
   exact fun _ hg _ _ row => cuts h.static hg row
 
 /-- Every earlier table call uses the operands selected by its own
