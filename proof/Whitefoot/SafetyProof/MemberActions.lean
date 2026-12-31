@@ -1,8 +1,8 @@
 module
 
 public import Whitefoot.DescribeProof.PointEdges
-public import Whitefoot.SafetyProof.MemberTable
-public import Whitefoot.ReadProgram.ParallelLaws
+public import Whitefoot.ChapterSettingProof.Layout
+public import Whitefoot.StateProof.JudgedViews
 
 /-! Transfers retained when entering a member on its own. -/
 

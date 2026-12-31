@@ -1,7 +1,7 @@
 module
 
-public import Whitefoot.DescribeProof.Forms.AtomicStops
 public import Whitefoot.DescribeProof.Forms.WaitingOrigin
+public import Whitefoot.DescribeProof.Forms.Entering
 
 /-!
 # The acts of an atomic statement's opening edge (part L8, #2123)

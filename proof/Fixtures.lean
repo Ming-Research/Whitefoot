@@ -68,6 +68,8 @@ import Fixtures.CallViews
 import Fixtures.CallReadings
 import Fixtures.ComparedCalls
 import Fixtures.BoundAppend
+import Fixtures.AppendReading
+import Fixtures.SuppliedRows
 import Fixtures.CheckedWindow
 import Fixtures.EntryRanges
 import Fixtures.EntryPositions
@@ -354,7 +356,9 @@ import Fixtures.OverlapCaseTrees
 import Fixtures.OverlapStates
 import Fixtures.OwnPlaces
 import Fixtures.OpenObjects
+import Fixtures.ReturnArgumentStops
 import Fixtures.ReturnReads
+import Fixtures.ReturnSlotModes
 import Fixtures.OverlapStatesTesting
 import Fixtures.OverlapFacts
 import Fixtures.OverlapFacts.Early
@@ -404,6 +408,7 @@ import Fixtures.MemberOldValue
 import Fixtures.MemberBinder
 import Fixtures.MemberLayers
 import Fixtures.LaunchValues
+import Fixtures.LaunchHomes
 import Fixtures.LaunchRows
 import Fixtures.MemberLaunch
 import Fixtures.JoinOrderParts
@@ -506,10 +511,14 @@ import Fixtures.SuppliedCallStates
 import Fixtures.ThirdCase
 import Fixtures.SuppliedCallTesting
 import Fixtures.CalleeNames
+import Fixtures.CallEntry
+import Fixtures.AppendHistory
 import Fixtures.TrustedStarts
 import Fixtures.SuppliedFrame
 import Fixtures.SuppliedWaiting
 import Fixtures.SuppliedCreation
+import Fixtures.JoinAppend
+import Fixtures.SuppliedOccurrence
 import Fixtures.SuppliedReturnBoundary
 import Fixtures.DescribeCounterexamples
 import Fixtures.ReturnEndCounterexamples
@@ -518,6 +527,7 @@ import Fixtures.ReferenceCounterexamples
 import Fixtures.SettingLaws
 import Fixtures.ValidityDigest
 import Fixtures.ChapterSetting
+import Fixtures.ChapterOwnTypes
 import Fixtures.EntrySelectors
 import Fixtures.ChapterRowsTesting
 import Fixtures.ArrivalMoments
@@ -579,9 +589,12 @@ import Fixtures.WaitingReads
 import Fixtures.HandleTransfers
 import Fixtures.WaitingRange
 import Fixtures.RootTypes
+import Fixtures.ReturnScopes
 import Fixtures.MovedMeasures
 import Fixtures.RangeElements
 import Fixtures.HiddenSlots
+import Fixtures.ListCallSlots
+import Fixtures.ListCallValues
 import Fixtures.EdgesTaken
 import Fixtures.ObjectEdges
 import Fixtures.CountedEndpoints
@@ -694,6 +707,8 @@ import Fixtures.RootKeys
 import Fixtures.FormationCuts
 import Fixtures.SourceWaits
 import Fixtures.SelectionCuts
+import Fixtures.MemberJudgments
+import Fixtures.MemberSelection
 import Fixtures.ActualPlaces
 import Fixtures.LocalRanges
 import Fixtures.ReadRegions
@@ -704,3 +719,7 @@ import Fixtures.Review2391SecondSource
 import Fixtures.Review2391SecondVariants
 import Fixtures.Review2358Again
 import Fixtures.Review2358Ordinary
+import Fixtures.CertificatePrograms
+import Fixtures.Review2400
+import Fixtures.Review2400Lookup
+import Fixtures.Review2400Trace

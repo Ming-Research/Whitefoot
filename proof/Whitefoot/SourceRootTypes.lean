@@ -1,7 +1,7 @@
 module
 
-public import Whitefoot.SafetyPremises
 public import Whitefoot.StateReading
+public import Whitefoot.Safety
 
 /-!
 # The types of a state's roots are the source's (part L8)

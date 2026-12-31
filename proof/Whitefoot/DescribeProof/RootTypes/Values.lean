@@ -1,6 +1,7 @@
 module
 
-public import Whitefoot.DescribeProof.RootTypes.Code
+public import Whitefoot.DescribeProof.RootTypes.Kept
+public import Whitefoot.DescribeProof.RootTypes.ValueTypes
 
 /-!
 # The types of the values acts make (#2031)

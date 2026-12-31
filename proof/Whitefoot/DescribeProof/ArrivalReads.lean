@@ -419,7 +419,7 @@ theorem header_slots (reads : R.Reads src) {fn : SourceFn} (hf : fn ∈ (R.sourc
 it has at the activation's bindings, under a valuation each name of a value
 stands for the same as. -/
 theorem slots_back {σ : StateSetting} {S T : State σ} {u w : SValuation} {a b : ArrivalAt σ} {act : ActId}
-    {slots : List (String × String × Option Nat)}
+    {slots : List (String × String × Option (Nat × Nat))}
     (store : ∀ x, b.store.get? (Place.binding act x) = a.store.get? (Place.binding act x))
     (names : ∀ x h, contentIn (evalAll σ u S) (S.canon x) = some h → contentIn (evalAll σ w T) (T.canon x) = some h)
     (agree : slotsAgree σ S u a act slots = true) : slotsAgree σ T w b act slots = true := by
@@ -434,33 +434,37 @@ theorem slots_back {σ : StateSetting} {S T : State σ} {u w : SValuation} {a b 
   | none => rfl
   | some h =>
     rw [held] at one
-    dsimp only at one ⊢
-    cases value : contentIn (evalAll σ u S) (S.canon x) with
-    | some c =>
-      have same : contentIn (evalAll σ w T) (T.canon x) = contentIn (evalAll σ u S) (S.canon x) :=
-        (names x c value).trans value.symm
-      cases part with
+    have given : slotContent (evalAll σ w T) (T.canon x) part = slotContent (evalAll σ u S) (S.canon x) part := by
+      cases value : contentIn (evalAll σ u S) (S.canon x) with
+      | some c =>
+        have same : contentIn (evalAll σ w T) (T.canon x) = contentIn (evalAll σ u S) (S.canon x) :=
+          (names x c value).trans value.symm
+        cases part with
+        | none => exact same
+        | some i =>
+          have whole : contentValue (evalAll σ w T) (T.canon x) = contentValue (evalAll σ u S) (S.canon x) := by
+            unfold contentValue
+            rw [same]
+          show (contentValue _ _).bind _ = (contentValue _ _).bind _
+          rw [whole]
       | none =>
-        dsimp only at one ⊢
-        rw [same]
-        exact one
-      | some i =>
-        have whole : contentValue (evalAll σ w T) (T.canon x) = contentValue (evalAll σ u S) (S.canon x) := by
-          unfold contentValue
-          rw [same]
-        dsimp only at one ⊢
-        rw [whole]
-        exact one
-    | none =>
-      exfalso
-      cases part with
-      | none =>
-        simp [value, sameHeld] at one
-      | some i =>
-        have whole : contentValue (evalAll σ u S) (S.canon x) = none := by
-          unfold contentValue
-          rw [value]
-        simp [whole, sameHeld] at one
+        exfalso
+        have lacks : slotContent (evalAll σ u S) (S.canon x) part = none := by
+          cases part with
+          | none => exact value
+          | some i =>
+            have whole : contentValue (evalAll σ u S) (S.canon x) = none := by
+              unfold contentValue
+              rw [value]
+            show (contentValue _ _).bind _ = none
+            rw [whole]
+            rfl
+        replace one : sameHeld (some h) (slotContent (evalAll σ u S) (S.canon x) part) = true := one
+        rw [lacks] at one
+        cases one
+    show sameHeld (some h) (slotContent (evalAll σ w T) (T.canon x) part) = true
+    rw [given]
+    exact one
 
 end Slots
 

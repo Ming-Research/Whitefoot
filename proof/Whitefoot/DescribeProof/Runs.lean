@@ -1,9 +1,9 @@
 module
 
-public import Whitefoot.DescribeStatements
 public import Whitefoot.ReadyArrivalsProof
 public import Whitefoot.FactsStep
 public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.DescribeStatements.Common
 
 /-!
 # Runs that read an execution, and the executions before it (part L8)

@@ -1401,3 +1401,23 @@ theorem lists_typed (hl : StateLaws σ) (P : Placed prm sp src f settled c deriv
 end Function
 
 end Kernel.DescribeProof.RootTypes
+
+namespace Kernel.DescribeProof.RootTypes
+
+open _root_.Kernel.DescribeProof.Formed (buildFn_table)
+
+variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateParams σ} {f : SourceFn}
+  {settled : List (SPt × HeaderInfo)} {sig : EntrySig σ} {c : SrcCode σ}
+  {derives : State σ → Obligation → Bool}
+
+theorem entry_formed (P : Placed prm sp src f settled c derives) (entry : sp.entry f = some sig) :
+    sig.formed = true := by
+  have mem : (({ fn := f.name, pos := [], tag := "entry" }, .entry sig) : SPt × Kernel.Into σ SPt) ∈
+      (buildFn prm sp src f settled).table := by
+    rw [buildFn_table prm sp src f settled entry]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _ List.mem_cons_self))))
+  obtain ⟨st, hst⟩ := P.stated _ mem
+  exact (P.came mem hst).1
+
+end Kernel.DescribeProof.RootTypes

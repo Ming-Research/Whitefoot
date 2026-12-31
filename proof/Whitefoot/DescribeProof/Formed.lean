@@ -1,10 +1,10 @@
 module
 
 public import Whitefoot.DescribeProof.Formed.Keys
-public import Whitefoot.DescribeStatements
 public import Whitefoot.StateAcceptance
 public import Whitefoot.StateProof.Extend
 public import Whitefoot.StateProof.Measures
+public import Whitefoot.DescribeStatements.Formed
 
 /-!
 # The symbolic code of an accepted program is formed (#1910)

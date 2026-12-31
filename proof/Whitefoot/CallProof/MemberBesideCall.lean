@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.CallProof.MemberHandleJoins
+public import Whitefoot.CallProof.MemberExternal
 
 /-! # Comparing a step with a sibling that may have returned [WAIT-2] -/
 

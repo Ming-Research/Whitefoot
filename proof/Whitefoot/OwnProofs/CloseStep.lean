@@ -3,6 +3,7 @@ module
 public import Whitefoot.OwnProofs.ExitFrames
 public import Whitefoot.OwnProofs.ExitQueue
 public import Whitefoot.OwnProofs.ShareStep
+public import Whitefoot.OwnProofs.SharesKept
 
 /-!
 # Part L4: the step that closes a handle (#1899)

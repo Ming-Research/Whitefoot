@@ -6,6 +6,7 @@ import Fixtures.DeclaredPlaces
 import Whitefoot.OpJudgments
 import Whitefoot.StateReadingProof
 import Whitefoot.TypingStatements
+import Whitefoot.RowAnswersPrefix
 
 /-!
 # Selecting a map's entries from the source [OP-4, PRE-1]

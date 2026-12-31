@@ -410,7 +410,7 @@ theorem body_signature (h : DescribePremises w permits src env start received) {
   have rows := ViewsProof.functionsAll_at clauses.rows body found
   try dsimp only at signature rows
   have row : (R.nodeStates src (w.views.name k) (w.views.node k n)).sameRow F.boundary.row b.row = true :=
-    List.all_eq_true.1 rows n (List.mem_range.2 (List.getElem?_eq_some_iff.1 atNode).1)
+    List.all_eq_true.1 (Bool.and_eq_true_iff.mp rows).1 n (List.mem_range.2 (List.getElem?_eq_some_iff.1 atNode).1)
   have params : b.params = F.boundary.bodyParams :=
     of_decide_eq_true (Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 signature).1).2
   obtain ⟨tyOf, reading⟩ := h.callsRead
