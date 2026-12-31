@@ -60,8 +60,45 @@ def paths (p : SourceProgram) : Option (List (List String) × List (List String)
 
 def parameters := ["Index", "Holder", "Array<Index, 3>", "[Index]", "Run<Index>", "Option<Index>", "Slots<Index, 3>"]
 
-#eval parameters.map fun p => (p, Review2428.faults (over p), paths (over p))
-#eval ["spare", "value"].map fun w => (w, callVerdicts (beside w), Review2428.faults (beside w), paths (beside w))
+-- Each declaration is accepted.
+#guard parameters.all fun p => Review2428.faults (over p) == []
+
+/-- Whether the boundaries of the program are what its source writes. -/
+def read (p : SourceProgram) : Bool :=
+  (readParallel (Review2428.choose p) p).toOption.any fun r =>
+    letI := r.built.typeSys
+    letI : DecidableEq r.input.chapterSetting.Ty := inferInstanceAs (DecidableEq MT)
+    callReading r.built.source r.params MT.owned r.calls.functions
+
+-- Through fields alone the two chapters list the same reads.
+#guard paths (over "Index") == some ([[".", "value"]], [[".", "value"]])
+#guard paths (over "Holder") == some ([[".", "part", ".", "value"]], [[".", "part", ".", "value"]])
+#guard ["Index", "Holder"].all fun p => read (over p)
+
+-- Below a subscript a state reads the length as well, and below a payload what
+-- holds the variant. So `BoundaryRead.contract` is false of these boundaries.
+#guard ["Array<Index, 3>", "[Index]", "Run<Index>", "Slots<Index, 3>"].all fun p =>
+  paths (over p) == some ([[".", "len"], []], [[]]) && !read (over p)
+#guard paths (over "Option<Index>") ==
+  some ([[], [".", "Some", ".", "value", ".", "value"]], [[".", "Some", ".", "value", ".", "value"]])
+#guard !read (over "Option<Index>")
+
+-- EFF-5 admits a write beside the field that the invariant reads.
+#guard callVerdicts (beside "spare") == some []
+#guard callVerdicts (beside "value") == some ["EFF-5 f(a: o, b: &it^.value);"]
+
+/-- The same callee given two references of the caller's own. -/
+def separate (payload : String) : SourceProgram := Declarations.extra (types ++ "fn f(a: &Option<" ++ payload ++ ">, b: &u64) -> r: unit writes(b) {
+  set b^ = 1_u64;
+  return unit;
+}
+
+fn g(o: &Option<" ++ payload ++ ">, c: &u64) -> r: unit writes(c) {
+  f(a: o, b: c);
+  return unit;
+}")
+
+#eval ["Index", "u64"].map fun p => (p, callVerdicts (separate p), Review2428.faults (separate p))
 
 deriving instance Repr for ObservationStep
 
