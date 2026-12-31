@@ -1241,6 +1241,9 @@ public import Whitefoot.CallProof.Widened
 public import Whitefoot.CallProof.Covers
 public import Whitefoot.CallProof.KeyAnswers
 public import Whitefoot.CallProof.Beginnings
+public import Whitefoot.CallProof.Incoming
+public import Whitefoot.CallProof.IncomingPaths
+public import Whitefoot.CallProof.LinkedEntry
 public import Whitefoot.CallProof.RowApart
 public import Whitefoot.CallProof.Named
 public import Whitefoot.CallProof.Climb
