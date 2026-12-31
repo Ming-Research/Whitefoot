@@ -438,7 +438,7 @@ theorem clearing_bound {w : Witness R} {permits : HostPermits} {m : Machine Sour
     have here : f ∈ st.frames := by rw [ran.frames]; exact List.mem_cons_self
     have fid := (ExitHistory.frame_ids runs.source live (List.mem_of_find?_eq_some ran.found) f here).trans
       (ReplaySteps.foundId ran.found)
-    have leaves := StateHeld.row_leaves atomicStackHolds runs.source run ran.frames
+    have leaves := StateHeld.row_leaves atomicStackHolds runs.source (Realized.run_running.mpr run) ran.frames
       (show (w.realized src env entryStart received).result made st f =
         .ok store events (.tail g.point args rel) from ran.ran)
     have states : ExitFacts.rootsOf ts v.support (ExitFacts.stateHeld y.holding) := by

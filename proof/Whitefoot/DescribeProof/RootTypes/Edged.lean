@@ -409,7 +409,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     · split
       · split
         · exact hReturningCall _ _ _ fun _ => silent_wanted
-            (rootless_silent (by unfold heldAtTransfer; exact list_rootless fun _ => rfl))
+            (rootless_silent (by unfold heldAtTransfer; exact list_rootless fun ⟨_, _⟩ => rfl))
         · exact good_nil
       · exact good_nil
     · exact good_nil

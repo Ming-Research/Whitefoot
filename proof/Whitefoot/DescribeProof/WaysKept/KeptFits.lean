@@ -208,7 +208,7 @@ theorem passed_reference {w : Ongoing R.run} {m₁ : Machine P} {before : Store}
   unfold Body.boundNames at named
   rcases List.mem_append.mp named with direct | copy
   · obtain ⟨⟨x, t, mode⟩, mem, rfl⟩ := List.mem_map.mp direct
-    obtain rfl := h.reference checked mem (h.root given) fun a eq => by rw [eq] at ht; cases ht
+    obtain rfl := h.ready.reference checked mem (h.root given) fun a eq => by rw [eq] at ht; cases ht
     obtain ⟨u, one, two, _⟩ := entry_pair checked.bind.names checked.bind.copies mem
     obtain rfl : v = u := Option.some.inj ((h.root given).symm.trans (h.root one))
     exact ⟨x, t, mem, one, two⟩
