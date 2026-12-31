@@ -23,7 +23,7 @@ variable {σ : StateSetting} {xs ys : List (Act σ)} {rd : ActReads σ}
 def DropsLeaves (keep : Act σ → Bool) : Prop :=
   ∀ a, keep a = false → ∃ r, a = .leave r
 
-theorem unchanged {keep : Act σ → Bool} (drops : DropsLeaves keep) (ev : Evaluated xs) :
+theorem unchanged {keep : Act σ → Bool} (drops : DropsLeaves keep) (ev : _root_.Kernel.DescribeProof.Formed.Evaluated xs) :
     xs.filter keep = xs := by
   apply List.filter_eq_self.2
   intro a mem
@@ -119,31 +119,31 @@ theorem moved {pos : SPos} {nm : String → String} {m : PartMove}
     (made : partMoveActs rd fuel pos m nm = some xs) : Located xs := by
   intro keep drops
   have same : xs.filter keep = xs := by
-    suffices Gives (partMoveActs rd fuel pos m nm) (fun as => as.filter keep = as) from this _ made
-    unfold partMoveActs
-    refine gives_bind (Q := fun holds => ∀ x ∈ holds, x.filter keep = x)
-      (gives_mapM _ fun ⟨_, _⟩ _ => ?_) fun holds each => ?_
-    · dsimp only
-      refine gives_bind (gives_any _) fun _ _ => ?_
-      refine gives_bind ((walks_evaluated rd fuel).atom _ _) fun ⟨_, _⟩ ev => gives_some ?_
-      rw [List.filter_append, unchanged drops ev, List.filter_eq_self.mpr]
-      intro a mem
-      cases h : keep a with
-      | true => rfl
-      | false =>
-        obtain ⟨_, rfl⟩ := drops _ h
-        simp at mem
-    · refine gives_some (List.filter_eq_self.mpr ?_)
-      intro a mem
-      rcases List.mem_append.1 mem with left | right
-      · obtain ⟨as, there, mem⟩ := List.mem_flatten.1 left
-        exact List.filter_eq_self.1 (each as there) a mem
+    obtain ⟨holds, held, shape⟩ := FormsProof.partMoveActs_some made
+    have each : ∀ x ∈ holds, x.filter keep = x := by
+      refine gives_mapM (P := fun x => x.filter keep = x) m.held ?_ holds held
+      rintro ⟨_, _⟩ _ acts gives
+      obtain ⟨as, _, evaluated, rfl, _⟩ := FormsProof.heldActs_some gives
+      have quiet : as.filter keep = as := unchanged drops ((walks_evaluated rd fuel).atom _ _ _ evaluated)
+      refine List.filter_eq_self.2 fun a mem => ?_
+      rcases List.mem_append.1 mem with mem | mem
+      · exact List.filter_eq_self.1 quiet a mem
       · cases h : keep a with
         | true => rfl
         | false =>
           obtain ⟨_, rfl⟩ := drops _ h
-          obtain ⟨_, _, eq⟩ := List.mem_map.1 right
-          cases eq
+          simp at mem
+    rw [shape, List.filter_eq_self.mpr]
+    intro a mem
+    rcases List.mem_append.1 mem with left | right
+    · obtain ⟨as, there, mem⟩ := List.mem_flatten.1 left
+      exact List.filter_eq_self.1 (each as there) a mem
+    · cases h : keep a with
+      | true => rfl
+      | false =>
+        obtain ⟨_, rfl⟩ := drops _ h
+        obtain ⟨_, _, eq⟩ := List.mem_map.1 right
+        cases eq
   rw [same]
   intro st laws entry formed first rest name ref eq
   exact ⟨rd, part_move_at_entry laws entry made formed first rest name ref eq⟩
