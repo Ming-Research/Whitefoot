@@ -89,7 +89,7 @@ class Direct(unittest.TestCase):
         tree = SCRIPT.resolve().parents[1]
         with patch.dict(sandbox.__globals__, {"MAIN": tree}):
             # A whole check lands everyone's work: at a tenth of a direct check's weight one got a single core.
-            for kind, weight, memory in (({}, 100, 10), (dict(reach=True), 20, 28), (dict(whole=True), 100, 28),
+            for kind, weight, memory in (({}, 100, 10), (dict(reach=True), 20, 28), (dict(whole=True), 100, 64),
                                          (dict(warm=True), 2, 28)):
                 args = sandbox(tree, tree, 3, **kind)
                 self.assertIn(f"CPUWeight={weight}", args)
@@ -561,6 +561,26 @@ print('b'*50000)"""
             # The next request builds what changed from here on, and still owes what this one did not build.
             self.assertEqual(json.loads((Path(tmp) / "proof").read_text()),
                              {"since": REQUEST["commit"], "pending": ["Whitefoot.A"]})
+
+    def test_a_machine_kept_for_batches_hands_every_other_work_over(self):
+        main = direct["main"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root, ran = Path(tmp), Mock(return_value=(0, "ran"))
+            def ask(kind, **changed):
+                line = json.dumps(dict(REQUEST, **changed)).encode() + b"\n"
+                with patch.dict(main.__globals__, ROOT=root, run=ran), patch("builtins.print"), \
+                        patch.object(sys, "argv", ["direct-check", kind]), \
+                        patch.object(sys, "stdin", Mock(buffer=Mock(readline=Mock(return_value=line)))):
+                    return main({})
+            self.assertEqual(ask("run"), 0)
+            (root / "batches-only").touch()
+            self.assertEqual([ask("run"), ask("reach")], [75, 75])
+            self.assertEqual(ran.call_count, 1)
+            self.assertEqual(ask("whole", checks=["proof.yml"]), 0)
+            with patch.dict(main.__globals__, ROOT=root):
+                direct["batch_dir"](REQUEST).mkdir(parents=True)
+            self.assertEqual(ask("run"), 0)
+            self.assertEqual(ask("run", work=2), 75)
 
     def test_space_check_refuses_a_new_tree(self):
         run = direct["run"]
