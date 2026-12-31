@@ -127,9 +127,26 @@ Both passed every stage. GitHub gave them different machines.
 | jobs of the parts | 2,172 to 2,248 s | 2,057 to 2,112 s |
 | modules made by the two 7763 | 491, 527 | 645, 610 |
 | their estimated seconds at equal speed | 3,335, 4,040 | 2,698, 2,976 |
-| longest queue of modules for a place on the 7763 | 84, 87 | 81, 127 |
-| longest queue on any 9V45 | 3 | 4 |
 | pieces of a machine | 77 to 83 | 85 to 107 |
+
+The modules that waited for one of the four places of a machine, looked at every
+30 s from its first module to its last, median and most:
+
+| before | modules made | waiting | after | modules made | waiting |
+| --- | ---: | ---: | --- | ---: | ---: |
+| 7763 | 491 | 53 / 84 | 7763 | 645 | 28 / 81 |
+| 7763 | 527 | 58 / 87 | 7763 | 610 | 81 / 127 |
+| 8370C | 487 | 0 / 9 | 9V74 | 454 | 0 / 3 |
+| 8370C | 502 | 12 / 39 | 9V74 | 482 | 0 / 4 |
+| 9V74 | 485 | 0 / 7 | 6973P-C | 426 | 0 / 0 |
+| 8573C | 377 | 0 / 4 | 9V45 | 463 | 0 / 3 |
+| 9V45 | 540 | 0 / 3 | 9V45 | 353 | 0 / 3 |
+| 9V45 | 458 | 0 / 1 | 9V45 | 434 | 0 / 4 |
+
+After the change only the two 7763 have a queue. It is not shorter as a whole: a
+median of 28 and 81 against 53 and 58, though both had less work by the estimate.
+[Why the gain is smaller than forecast](#why-the-gain-is-smaller-than-forecast)
+says what the estimate leaves out.
 
 The time from the end of a module to Lake's line for it on a machine that took
 it, median and 90th percentile:

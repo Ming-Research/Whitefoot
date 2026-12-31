@@ -30,11 +30,12 @@ class Run {
   constructor() { this.store = at(`run-${runs++}`); this.artifacts = []; this.tried = []; fs.mkdirSync(this.store); }
 
   // A machine's client. `upload` says what becomes of an upload: '' is stored,
-  // 'answer' is stored with no answer, and 'lost' is not stored.
-  client(upload) {
+  // 'answer' is stored with no answer, and 'lost' is not stored. `download` may
+  // fail, or never end, for an artifact by its name.
+  client(upload, download) {
     return {
       listArtifacts: async () => ({ artifacts: [...this.artifacts] }),
-      downloadArtifact: async (id, { path: into }) => { const { file, base } = this.artifacts[id]; fs.copyFileSync(file, path.join(into, base)); return {}; },
+      downloadArtifact: async (id, { path: into }) => { const { name, file, base } = this.artifacts[id]; await download(name); fs.copyFileSync(file, path.join(into, base)); return {}; },
       uploadArtifact: async (name, [file]) => {
         this.tried.push(name);
         const fate = upload(name);
@@ -51,7 +52,7 @@ class Run {
   // One attempt on the machines of `speeds`, null for one that did not time the
   // sample. `starts` delays a machine, and `without` is one that never starts.
   // Gives what each machine that ran has to build by, '' for nothing.
-  async attempt(number, speeds, { upload = () => '', starts = {}, without = -1, decideAfter = 20000, until = Infinity } = {}) {
+  async attempt(number, speeds, { upload = () => '', download = () => {}, starts = {}, without = -1, decideAfter = 20000, until = Infinity } = {}) {
     process.env.GITHUB_RUN_ATTEMPT = String(number);
     const machines = [0, 1, 2].filter((one) => one !== without);
     const place = (one) => path.join(this.store, `${number}-${one}`);
@@ -63,7 +64,7 @@ class Run {
       fs.copyFileSync(sources, path.join(own, 'proof-sources.pl'));
       if (speeds[one] !== null) fs.writeFileSync(path.join(own, 'speed'), `${speeds[one]}\n`);
       await new Promise((done) => setTimeout(done, starts[one] ?? 0));
-      await exchange(own, this.client((name) => upload(one, name)), { pieceEvery: 100, decideAfter, lookEvery: 50 });
+      await exchange(own, this.client((name) => upload(one, name), download), { pieceEvery: 100, decideAfter, lookEvery: 50 });
     });
     const divided = () => machines.every((one) => fs.existsSync(path.join(place(one), 'plan')));
     const late = Date.now() + Math.min(until, 30000);
@@ -101,6 +102,16 @@ await Promise.all([
       { upload: (one, name) => (one === 2 && name.includes('-speed-') ? 'lost' : ''), decideAfter: 500 }));
     assert.ok(made[2] < made[0], `a machine that told no speed makes as much as the fastest: ${made}`);
   })(),
+  // Machine 1's speed is listed before machine 2's and never comes.
+  ...Object.entries({
+    fails: () => { throw new Error('cannot be fetched'); },
+    'never ends': () => new Promise(() => {}),
+  }).map(async ([how, download]) => {
+    const made = alike(`the download of a speed ${how}`, await new Run().attempt(1, [2, 2, 4],
+      { download: (name) => (openings(toDivide).readSpeed(name)?.from === '1' ? download() : undefined), starts: { 2: 200 }, decideAfter: 1500 }));
+    assert.equal(made[1], made[2], `a speed that never came does not count as the slowest known: ${made}`);
+    assert.ok(made[1] < made[0], `the speed of a machine after the one that never came was not read: ${made}`);
+  }),
   (async () => {
     const made = alike('a machine tells its speed late', await new Run().attempt(1, [2, 4, 2], { starts: { 2: 1500 }, decideAfter: 500 }));
     assert.ok(made[2] < made[0], `a speed told after the division changed it: ${made}`);

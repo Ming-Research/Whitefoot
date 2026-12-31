@@ -14,12 +14,13 @@
 // **The division.** Two machines must never build by different plans. An
 // artifact's name settles nothing: several jobs can upload one name, and readers
 // then see different contents. So machine 0 alone divides. It waits until every
-// machine has told its speed, or DECIDE after its start, runs `assign` once and
-// uploads what that wrote; an upload that fails goes out again with the same
-// bytes. Where the run has a plan already, of an attempt before, it takes that
-// one, and where it cannot list the artifacts it decides nothing. Every machine,
-// machine 0 too, builds only by what it downloaded, and builds nothing where no
-// plan comes (`wait` of .github/proof-share.pl).
+// machine has told its speed, or DECIDE after its start whatever it could not
+// fetch, runs `assign` once and uploads what that wrote; an upload that fails
+// goes out again with the same bytes. Where the run has a plan already, of an
+// attempt before, it takes that one, and where it cannot list the artifacts it
+// decides nothing. Every machine, machine 0 too, builds only by what it
+// downloaded, and builds nothing where no plan comes (`wait` of
+// .github/proof-share.pl).
 //
 // **The products.** A product is known only by its line in the plan,
 // and a run started again may divide its build anew, so a machine takes only what
@@ -121,6 +122,7 @@ async function divide({ at, say, client, machine, attempt, decideAfter, every })
   let decided = false;
   let given = false;
   const speeds = new Map([[machine, own]]);
+  const coming = new Set();
   const fetch = async (one, file) => {
     const into = at(`unpacked-${one.name}`);
     fs.rmSync(into, { recursive: true, force: true });
@@ -156,9 +158,15 @@ async function divide({ at, say, client, machine, attempt, decideAfter, every })
       if (machine === '0' && !decided) {
         for (const one of listed) {
           const said = name.readSpeed(one.name);
-          if (!said || said.attempt !== attempt || speeds.has(said.from)) continue;
-          speeds.set(said.from, (await fetch(one, 'speed.txt')).trim());
-          say(`machine ${said.from} told its speed, ${speeds.get(said.from)}`);
+          if (!said || said.attempt !== attempt || speeds.has(said.from) || coming.has(said.from)) continue;
+          // Not waited for: a speed that cannot be fetched holds up neither the
+          // others nor the decision, and a later turn tries it again.
+          coming.add(said.from);
+          fetch(one, 'speed.txt').then((text) => {
+            speeds.set(said.from, text.trim());
+            say(`machine ${said.from} told its speed, ${text.trim()}`);
+          }).catch((error) => say(`the speed of machine ${said.from} is not here yet: ${error.message}`))
+            .finally(() => coming.delete(said.from));
         }
         if (speeds.size >= all || Date.now() - began >= decideAfter) {
           const missing = [...Array(all).keys()].filter((one) => !speeds.has(String(one)));
