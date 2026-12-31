@@ -96,4 +96,20 @@ theorem query_known {src : Source} {R : SoloReader src} {ask : Option (List Stat
   | apart => cases plain
   | _ => cases h
 
+/-- Where a place is accessed and the offsets it has, without what it names. The
+judge's questions about two offsets, and about whether both accesses are made,
+read no more. -/
+def spot (p : SitePlace) : SitePlace :=
+  { place := ⟨.binding "", []⟩, offsets := p.offsets, fn := p.fn, path := p.path, depth := p.depth, here := p.here,
+    withheld := p.withheld }
+
+theorem never_spot {src : Source} (R : SoloReader src) (p q : SitePlace) :
+    siteNever R none p q = siteNever R none (spot p) (spot q) := rfl
+
+theorem answers_spot {src : Source} (R : SoloReader src) (p q : SitePlace) {x : Query String} (plain : x.isApart = false) :
+    siteAnswers R none p q x = siteAnswers R none (spot p) (spot q) x := by
+  cases x <;> first
+    | rfl
+    | cases plain
+
 end MemberProbe.CopyCases

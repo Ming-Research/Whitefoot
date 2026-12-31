@@ -359,29 +359,26 @@ theorem start_apart {st : Store} {act : ActId} {ps : RPlace String × RPlace Str
       (fun x h => ⟨_, concretize_plain two hQ h, rfl⟩)
   · cases roots
 
-/-- What is asked of two places of different members, where the judgment
-separates them. -/
-def pairOk (j k k' : Nat) (g : Frame SourcePt) (p q : SitePlace) : Bool :=
+/-- What is asked of two places of different members: neither offset stands for
+the other's, and where the function's row separates them, their arrays differ. -/
+def pairOk (j : Nat) (g : Frame SourcePt) (p q : SitePlace) : Bool :=
   let a := p.loc.mapSyms (siteSide [] false)
   let b := q.loc.mapSyms (siteSide [] true)
   let ps := comparedPaths a b
   let wide := comparedPaths (p.loc.duringCall.mapSyms (siteSide [] false)) (q.loc.duringCall.mapSyms (siteSide [] true))
-  judgesOfCase.separate p q != .proved || (!siteNever reader none p q && (termCode.code.same p q).isEmpty &&
-    (queries.all fun x => told (numbers j k) (numbers j k') p q x || !siteAnswers reader none p q x) &&
-    judgeLoc cellsOf (siteAnswers reader none p q) a b == .disjoint &&
+  !(p.ranged && q.ranged) &&
     (!rowSeparates termCode.code.base.source p q || (startApart (launchStore (ms j) g) g.act ps &&
       startApart (launchStore (ms j) g) g.act wide &&
       match real.site g.point with
       | none => false
-      | some (fn, i) => (prog.fn? fn).any fun f => rowApart f.boundary (real.states fn i) ps.1 ps.2)))
+      | some (fn, i) => (prog.fn? fn).any fun f => rowApart f.boundary (real.states fn i) ps.1 ps.2))
 
 def placesOf (g : Frame SourcePt) (k : Nat) : List SitePlace :=
   (((shown g.point).member k).accesses.filterMap (·.place)).eraseDups
 
-def launchOk (j : Nat) : Bool := match head (ms j) (who j) with
-  | none => false
-  | some g => !inAtomicBody termCode.code.base.source g.point && heldWellFormed (launchStore (ms j) g) g.act &&
-    [0, 1].all fun k => (placesOf g k).all fun p => offsetsOk j k p &&
-      [0, 1].all fun k' => k == k' || (placesOf g k').all (pairOk j k k' g p)
+/-- Where the places of a member are accessed. -/
+def spotsFound (j k : Nat) : List SitePlace := match head (ms j) (who j) with
+  | none => []
+  | some g => ((placesOf g k).map spot).eraseDups
 
 end MemberProbe.CopyCases.Pending
