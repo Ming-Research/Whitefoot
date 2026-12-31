@@ -693,6 +693,7 @@ import Fixtures.ReferentVersions
 import Fixtures.HeaderContributions
 import Fixtures.HeaderJoinPaths
 import Fixtures.DeclaredHeaderWrites
+import Fixtures.ProbeHeaders
 import Fixtures.InactivePayload
 import Fixtures.LoopEntryCuts
 import Fixtures.ReferentCombinations

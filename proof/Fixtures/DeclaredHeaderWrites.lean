@@ -130,8 +130,8 @@ private def right : ChangedPlace := { path := [.field "right"] }
 #eval check "nested" (processBundle (include_str "DeclaredHeaderWrites/nested.wf")) [("w", left)]
   [⟨"w", left, { path := [.field "right"] }⟩] (loops := 2)
 
-/- The invariant shows that the branch is not taken, and the row still has to
-declare what it writes [EFF-2]. -/
+/- The reference of the write is joined of two targets, and the row declares
+the write of each [EFF-2]. -/
 #eval check "joined" (processBundle (include_str "DeclaredHeaderWrites/joined.wf")) [("p", left), ("q", right)]
   [⟨"p", left, { path := [.field "right"] }⟩, ⟨"q", right, { path := [.field "left"] }⟩]
 #guard !(refused (processBundle (include_str "DeclaredHeaderWrites/joined-undeclared.wf"))).isEmpty
@@ -155,7 +155,9 @@ private def inner : ChangedPlace := { path := [.field "inner"] }
 
 #eval check "a ring placed at the front" (processBundle (include_str
   "../../tests/conformance/cases/state5-pos-front-loop-keeps-capacity.wf"))
-  [("cell", inner)] [⟨"cell", inner, { path := [.field "inner"], selection := .measure "cap" }⟩] "turn"
+  [("cell", { inner with word := some "len" }), ("cell", { inner with word := some "head" }),
+    ("cell", { path := [.field "inner", .index "*"] })]
+  [⟨"cell", { path := [.field "inner", .index "*"] }, { path := [.field "inner"], selection := .measure "cap" }⟩] "turn"
 
 /- The one write is on the way out of the loop, so its header lists none. -/
 #eval check "an index written before the break" (processBundle (include_str

@@ -6,8 +6,8 @@ enum Slot {
 fn f(w: &Slot) -> result: unit reads(w), writes(w.Held.count) {
   for (i in 0_u64..2_u64) {
     match w^ {
-      Held(count: count, ..) => {
-        set count^ = i;
+      Held(count: seen, ..) => {
+        set seen^ = i;
       }
       Wide(..) => {
       }
