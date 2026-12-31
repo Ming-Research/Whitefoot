@@ -57,7 +57,7 @@ theorem ProjectedHeader.assembled (run : ProjectedHeader row d h o)
     (actual : captureContents t h = some x) (there : ReferentThere σ t ty h)
     (mix : Mix o x m)
     (agree : ∀ e ∈ row, e.cat = .writes → e.path.param = d.parameter →
-      AgreesAt t e h (some m)) : ValueAt σ row alive t root d ty h (some m) := by
+      ComparedAt t e h (some m)) : ValueAt σ row alive t root d ty h (some m) := by
   have full := filled_there there
   rw [actual] at full
   refine ⟨fun tracked => ?_, fun _ => rfl, fun tracked => (before.filled tracked).mixed full mix, agree⟩
@@ -75,7 +75,7 @@ theorem ProjectedHeader.assembled (run : ProjectedHeader row d h o)
   intro i y found
   cases slot : es[i]? with
   | some p =>
-    have match_ : m.at? [i] = ownedAt t p := agree e mem cat param [i] p ⟨whole, i, rfl, slot⟩
+    have match_ : m.at? [i] = ownedAt t p := (agree e mem cat param).values [i] p ⟨whole, i, rfl, slot⟩
     obtain ⟨_, held, fit⟩ := each p (List.mem_of_getElem? slot)
     cases found.symm.trans (match_.trans held)
     exact typed_of_typedHeld fit

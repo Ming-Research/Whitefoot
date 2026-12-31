@@ -10,6 +10,7 @@ import Whitefoot.Prelude.LinkedLayout
 import Whitefoot.Prelude.LinkInputs
 import Whitefoot.Prelude.LinkedWait
 import Whitefoot.Prelude.LinkedPlaces
+import Whitefoot.Prelude.LinkedSupply
 import Whitefoot.Prelude.LinkedWindows
 
 /-!
@@ -521,6 +522,9 @@ example {c : LinkedSites} {inv : Inventory} {inputs : Inputs} {apps : List Prelu
       WindowExit (executionCells inv inputs) a
         (sel.fn.boundary.params.map (·.type)) row out (resumePt i) ctl :=
   (LinkedSites.window_entry linked index chosen lookup kept ran).2
+
+#print axioms LinkedSites.rowsFromSupplyFor
+#print axioms LinkedSites.entry_reading
 
 /-- An ordinary point keeps its site. A supplied name only labels
 rows that actually exist, even if the source fallback labels every point. -/

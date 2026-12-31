@@ -1,0 +1,40 @@
+struct Pair {
+  left: u64;
+  right: u64;
+}
+
+fn four() -> made: u64 pure {
+  doc "Gives a number its caller does not know.";
+  return 4_u64;
+}
+
+fn pick() -> r: u64 pure {
+  doc "Leaves a loop by two ways after one conditional.";
+  let s = Pair(left: 1_u64, right: 2_u64);
+  let q = &s.left;
+  let z = four();
+  let y = four();
+  for @scan (i in 0_u64..2_u64) {
+    if z == 4_u64 {
+      if y == 4_u64 {
+        set q = &s.right;
+      } else {
+        set q = &s.left;
+      }
+      if i == 1_u64 {
+        break @scan;
+      }
+    } else {
+      set q = &s.left;
+    }
+    if y == 5_u64 {
+      break @scan;
+    }
+  }
+  return q^;
+}
+
+fn main() -> status: std::process::ExitStatus pure {
+  doc "Ends with success.";
+  return std::process::exit_status(code: 0_u8);
+}

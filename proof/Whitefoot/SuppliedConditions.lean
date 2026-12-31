@@ -16,7 +16,7 @@ base says that the definition, or the host, does what the declaration
 `Reader.declaration` gives says (`SuppliedMeets`, `HostMeets`). These facts stand
 between the two, and none is part of the trusted base:
 
-- `DeclarationsAgree` and `HostArgumentsAgree` (#2169): the two declarations are
+- `DeclarationsAgree` and `HostArgumentsAgree` (#2173): the two declarations are
   one, but for what a close of a shared object hands back, and a host call's
   written postconditions hold with the arguments its row passed.
 - `TableRowsFollowed` (#2301): a library function that is a row of the operation
@@ -123,7 +123,7 @@ structure DeclarationAgrees (t : CallTarget) (sig : EntrySig (R.setting src)) (t
     (R.setting src).rowOp t.name = none
 
 /-- Each instance that a call of the source names has both declarations, and
-they agree (`DeclarationAgrees`). #2169 proves it. -/
+they agree (`DeclarationAgrees`). #2173 proves it. -/
 def DeclarationsAgree : Prop :=
   ∀ caller offset t, (R.params src).target caller offset = some t →
     ∃ sig ty written d, R.declaration src t.name = some (sig, ty, written) ∧
@@ -166,7 +166,7 @@ theorem hostPostsAgree_empty {σ : StateSetting} {sig : EntrySig σ} (empty : si
   intro after history v h
   exact ⟨h.1, h.2.1, fun e he => by rw [empty] at he; cases he⟩
 
-/-- What `Reader.hostArguments` reads agrees with what the caller passed. #2169
+/-- What `Reader.hostArguments` reads agrees with what the caller passed. #2173
 owes both halves. The postconditions read the same (including the start and end
 of an I/O call), and the parameters the row writes through select the same
 places, of the same types (`hostTargets?`), so what the trusted base says of each
