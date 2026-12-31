@@ -327,8 +327,9 @@ theorem direct {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
     rw [place] at root
     cases root
   · have identity : MemberSelections.renamed id = id := by
+      have place : Place.renamed id = id := funext Place.renamed_id
       funext sel
-      cases sel <;> simp [MemberSelections.renamed, Place.renamed_id, List.map_id']
+      cases sel <;> simp [MemberSelections.renamed, place]
     rw [Store.renamed_id, identity, mode]
     exact listed
   · intro _
