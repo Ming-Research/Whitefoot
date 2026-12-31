@@ -70,18 +70,18 @@ theorem write_contributed {st : State σ} {info : CallInfo σ} {contributed : Li
   have here := List.all_eq_true.1 listed (ref, row) mem
   dsimp only at here
   have each := List.all_eq_true.1 here t target
-  dsimp only at each
   rw [formal] at each
   dsimp only at each
   cases code : row.code with
   | none =>
-    rw [code] at each
+    rw [code, Option.any_none] at each
     cases each
   | some steps =>
-    rw [code] at each
+    rw [code, Option.any_some] at each
     obtain ⟨⟨known, whole⟩, there⟩ := target_steps st t []
-    obtain ⟨p, member, both⟩ := List.any_eq_true.1 (List.all_eq_true.1
-      (show (st.targetSteps t []).all _ = true from each) _ there)
+    have one := List.all_eq_true.1 each _ there
+    dsimp only at one
+    obtain ⟨p, member, both⟩ := List.any_eq_true.1 one
     exact ⟨p, member, eq_of_beq (Bool.and_eq_true_iff.1 both).1⟩
 
 end Steps
@@ -183,7 +183,7 @@ theorem FnRow.call_written (row : FnRow R w src g body) (h : DescribePremises w 
   letI := R.bodyTypes src
   obtain ⟨now, before, made, earlier, f, _, _, _, _, _, _, sub, called, point, _⟩ := ended
   have so' := so_at so (called.before.trans ((List.suffix_cons _ _).trans (sub.trans within)))
-  obtain ⟨i', j', _, fn', b', n', o', K⟩ := nodeRow_of (h.runsAt free (newest_reached so'.execution))
+  obtain ⟨i', j', _, fn', b', n', o', K⟩ := OwnWriteApart.nodeRow_of (h.runsAt free (newest_reached so'.execution))
     (h.rowsApart free so'.inOrder) called.ready
   have node : w.nodeOf.node f.point = some (i', j') := K.node
   obtain ⟨path, contributed, root⟩ := write_contributed

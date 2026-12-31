@@ -25,8 +25,9 @@ variable {σ : StateSetting} {st T : State σ} {a b : ArrivalAt σ} {v u : SValu
 /-- The parameters whose referent keeps a content for as long as the activation
 runs: those the row writes, which no other write can end, and those of `alive`,
 which a later use finds valid. A parameter the row does not name can end by a
-write through another one, and a loop's header may then take its version from a
-store that holds nothing at its place, or something of another type. -/
+write through another one, and the store then holds nothing at its place, or
+something of another type. Its version keeps the entry contents
+(`EntryContent`). -/
 def Tracked (row : List RowEntry) (alive : String → Prop) (r : String) (d : FormalReads) : Prop :=
   alive r ∨ ∃ e ∈ row, e.cat = .writes ∧ e.path.param = d.parameter
 
@@ -36,7 +37,7 @@ theorem tracked_row {e : RowEntry} (mem : e ∈ row) (cat : e.cat = .writes) (pa
 
 /-- The type of the complete version and the comparisons needed when a
 later update uses the contents of a window. All is said of the parameters that are
-`Tracked`: a version of any other can hold nothing, or a value of another type. -/
+`Tracked`. `EntryContent` says of the others what they had at the entry. -/
 structure ValueAt (σ : StateSetting) (row : List RowEntry) (alive : String → Prop) (s : Store) (r : String)
     (d : FormalReads) (ty : σ.Ty) (h : Held) (x : Option Owned) : Prop where
   base : Tracked row alive r d → ReadBase σ ty x d.mode.isSome

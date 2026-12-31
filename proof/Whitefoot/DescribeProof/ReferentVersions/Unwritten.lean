@@ -68,10 +68,10 @@ theorem AtFormals.unwritten {P : String → FormalReads → σ.Ty → Held → O
   have sameVer := Option.some.inj (was.symm.trans (eq.symm.trans root))
   subst sameVer
   have hasCap := has_of_isVal (wf_known well (r, d) (known_of_formal formal)).2
-  have sameHeld := Option.some.inj (cap.symm.trans ((content_carried well after sub keeps hasCap).trans held))
+  have sameHeld := Option.some.inj (cap.symm.trans ((FormsProof.content_carried well after sub keeps hasCap).trans held))
   subst sameHeld
   have hasVer := has_of_isVer (wf_rootVer well (r, old) (mem_of_lookup _ was))
-  rw [Writes.contentValue_eq, content_carried well after sub keeps hasVer, ← Writes.contentValue_eq]
+  rw [Writes.contentValue_eq, FormsProof.content_carried well after sub keeps hasVer, ← Writes.contentValue_eq]
   exact holds clear
 
 theorem entry_contents (laws : StateLaws σ) {sig : EntrySig σ} (arrives : EntryArrival σ sig a)
@@ -159,7 +159,7 @@ theorem header_unwritten {P : String → FormalReads → σ.Ty → Held → Opti
     (before : AtFormals entering v (EntryContent σ row entry)) (keeps : KeepsInputs entering v w)
     (listed : ∀ r d, entering.formal? r = some d → r ∈ h.overlayRoots → ¬ Unwritten row d) :
     AtFormals (header σ derives entering h).readMeasures w (EntryContent σ row entry) := by
-  have made := header_made laws derives well formed
+  have made := FormsProof.header_made laws derives well formed
   refine shape.unwritten before well made.wf made.enters ?_ keeps
   intro r d current clear
   have formal : entering.formal? r = some d :=
