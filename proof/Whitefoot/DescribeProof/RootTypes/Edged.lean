@@ -35,6 +35,13 @@ theorem parts_rootless {fuel : Nat} {N : Nat → String} {es : List Tree} {parts
   exact Formed.gives_mapM (P := fun x : List (Act σ) × String => Rootless x.1) _
     (fun ⟨_, _⟩ _ ⟨_, _⟩ e => expr_rootless e) parts h x hx
 
+/-- The releases before a transfer give no root a type. -/
+theorem held_silent (f : SourceFn) (pos : SPos) : Silent (σ := σ) (heldAtTransfer f pos) := by
+  intro a mem st r ty gives
+  unfold heldAtTransfer at mem
+  obtain ⟨⟨_, root⟩, _, rfl⟩ := List.mem_map.1 mem
+  exact gives
+
 set_option maxHeartbeats 4000000 in
 theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws σ) (hf : f ∈ src.fns) (fuel : Nat)
     (X : RowAt prm sp src f pt P rd B W s st) :
@@ -409,7 +416,7 @@ theorem stmtEdges_good (reads : StateReading src prm sp bound) (laws : StateLaws
     · split
       · split
         · exact hReturningCall _ _ _ fun _ => silent_wanted
-            (rootless_silent (by unfold heldAtTransfer; exact list_rootless fun ⟨_, _⟩ => by with_unfolding_all rfl))
+            (held_silent f pt.pos)
         · exact good_nil
       · exact good_nil
     · exact good_nil

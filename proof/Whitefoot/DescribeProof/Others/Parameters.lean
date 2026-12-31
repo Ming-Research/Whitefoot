@@ -423,17 +423,17 @@ theorem transfer_typed (d : RowDone C P Ty) {entry : P} {args : List (String × 
 /-- At installation, the new references reach only the surviving stack,
 its open states, constants and the entry caller. This needs no running
 turn of the replacement, whose pending queue still includes the drop. -/
-theorem transferred_given (reach : R.Reached m) (agreed : R.AgreedRun m)
-    (run : RunningFrame R.code R.env m s st f) (stack : st.frames = f :: fs)
+theorem transferred_given (reach : R.run.Reached m) (agreed : R.run.AgreedRun m)
+    (run : R.run.Running m s st f) (stack : st.frames = f :: fs)
     {entry : P} {args : List (String × Held)} {rel : List (Place × (Owned → List ObjId))}
-    (res : R.result m st f = .ok u evs (.tail entry args rel)) {n : Machine P} (after : R.Arrived n)
+    (res : R.result m st f = .ok u evs (.tail entry args rel)) {n : Machine P} (after : R.run.Arrived n)
     (store : n.store = bindArgs u (f.origin, (m.counts f.origin).acts) args)
     {x : String} {p : Place} (h : PointsTo n.store (f.origin, (m.counts f.origin).acts) x p) :
     Pointed R st.holding (f.origin, (m.counts f.origin).acts) fs p := by
   obtain ⟨v, ts, bound, targets, place⟩ := h
   have reaches := StackOrder.targetsAt after bound targets
   have unbegun : (f.origin, (m.counts f.origin).acts) ∉ m.store.acts := fun inside =>
-    Nat.lt_irrefl _ ((PlaceFrame.reached reach.2.2.1).2.2.number _ inside)
+    Nat.lt_irrefl _ ((PlaceFrame.reached (Realized.run_at.mp reach.2.2.1)).2.2.number _ inside)
   rw [store] at bound
   have mem := EntryKeys.bound_value (StatementBindings.fresh_root reach res unbegun x) bound
   have passes : StackOrder.ArgumentsOutside (f.origin, (m.counts f.origin).acts) args :=
@@ -446,7 +446,7 @@ theorem transferred_given (reach : R.Reached m) (agreed : R.AgreedRun m)
   obtain ⟨_, _, _, _, _, _, at'⟩ := SharesKept.at_of reach run res
   let d : RowDone C P Ty := SharesKept.contextOf reach agreed run stack res at'
   have ctl : d.ctl = .tail entry args rel := rfl
-  obtain ⟨T, typed⟩ : ∃ T, R.rootTy fs u p.root = some T :=
+  obtain ⟨T, typed⟩ : ∃ T, R.run.rootTy fs u p.root = some T :=
     transfer_typed d stack ctl mem targets (points_selects place)
   refine ⟨?_, fun y same => ?_, fun o root => ?_, fun a y root => ?_, fun c root => ?_⟩
   · rcases points_place place with here | here
@@ -456,12 +456,12 @@ theorem transferred_given (reach : R.Reached m) (agreed : R.AgreedRun m)
   · have uses : ExitFacts.UsesState ts v.support o := .inl (root ▸ points_selects place)
     have named := (StateHeld.row_leaves atomicStackHolds reach run stack res).tails entry args rel rfl o
       ⟨x, v, ts, mem, targets, uses⟩
-    have ready := FrameSteps.ready (StateHeld.heldTracking atomicStackHolds R) reach run.2.1
+    have ready := FrameSteps.ready (StateHeld.heldTracking atomicStackHolds R.run) reach run.2.1
       (List.mem_of_find?_eq_some run.2.2.1)
     have frames := ready.running run.2.2.2.2.1
     rw [stack] at frames
     simp only [FrameSteps.Stack] at frames
-    exact (show StateHeld.NamesHeld R _ _ _ _ from frames.1.2.2) o named
+    exact (show StateHeld.NamesHeld R.run _ _ _ _ from frames.1.2.2) o named
   · rw [root] at typed
     exact typed_value reach typed
   · rw [root] at typed

@@ -84,7 +84,7 @@ theorem tail_apart {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P 
     intro y u old
     have none : d.store.root? (.binding act y) = none :=
       StatementBindings.fresh_root d.reached d.ran (fun inside =>
-        Nat.lt_irrefl _ ((PlaceFrame.reached d.reached.2.2.1).2.2.number _ inside)) y
+        Nat.lt_irrefl _ (d.reached.2.2.1.placed.2.2.number _ inside)) y
     unfold Store.root? at none
     have no := List.find?_eq_none.mp (Option.map_eq_none_iff.mp none) _ old
     simp at no
@@ -173,7 +173,7 @@ theorem tail_apart {C P Ty : Type} [Code C P] [DecidableEq Ty] (d : RowDone C P 
     obtain ⟨extra, judged⟩ := read.judged k _ a written eq actual (l.extend (f.path.steps.map RowStep.toStepR))
       (by rw [RowComparison.resolve_row_subst]; exact List.mem_map_of_mem hl) r hr
     have proper := RowComparison.cutNoProper (c := d.context) facts roots (fun p q answer => d.grounded p q answer)
-      (StatesApart.at_boundary d.toRowContext cut) read.order left right dl dr judged
+      (StatesApart.at_boundary d.toRowContext.toInput cut) read.order left right dl dr judged
     exact ⟨fun q hq => proper.1 c hy q (sel.1 ▸ hq), fun b hb => proper.2 c hy b (sel.2.symm.trans hb)⟩
 
 end Kernel.CallWrites
@@ -218,7 +218,7 @@ theorem tail_read_apart {T K : Type} [DecidableEq T] [TypeSys T] [ContractReads 
       (.call fn args ws dest false) = true := arg
   exact readApart_of_views (callee := callee) (e := .call fn args ws dest false) (fa := fn) (ws := ws) (j₀ := i)
     va limit hb hn checked rfl hb view ca.makes (by rw [named]; exact calls)
-    (appends f v n o view) written located hrd idx
+    (appends f v n o view) written located (.inr ⟨rd, hrd, rfl⟩) idx
 
 end Kernel.ViewsProof
 
