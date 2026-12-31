@@ -470,6 +470,8 @@ theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
       rw [h2] at h
       cases h
       exact e
+  -- The length, named so that the recursive call below still knows it.
+  obtain ⟨size, hsize⟩ : ∃ n, n = above.length := ⟨_, rfl⟩
   have after : AfterElement prm src σ baseTy_ next more := by
     cases walk with
     | @plain _ held path _ reach =>
@@ -495,6 +497,9 @@ theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
       obtain ⟨prevTy, previous, refers⟩ := Option.bind_eq_some_iff.1 ht
       have full : p.kids = .node "pbase" [.leaf x] :: (front ++ first :: k :: (mid ++ s :: next :: more)) := by
         rw [hk, List.append_assoc] <;> rfl
+      have shorter : size = front.length + (mid.length + 2) := by
+        rw [hsize]
+        simp only [List.length_append, List.length_cons]
       obtain ⟨t', el', ref', element, _, sel⟩ :=
         run_steps reads laws hf map typed full hb prior ranged initial index previous
       rw [refers] at ref'
@@ -505,8 +510,9 @@ theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
   exact ⟨target, el, h1, hel, after el (h4.symm.trans hel)⟩
 termination_by above.length
 decreasing_by
-  simp only [List.length_append, List.length_cons]
-  omega
+  all_goals first
+    | omega
+    | (simp only [List.length_append, List.length_cons]; omega)
 
 /-- Below a run, the steps after the next subscript start from an element of what
 the run's borrow refers to, and the path after its first offset reaches there the
