@@ -500,6 +500,12 @@ private theorem selected (h : pagedAt σ t = true) (steps : StepsSelect prm src 
     σ.field t "pages" = none ∧ prm.step src pages = none ∧ PagesSelect prm src σ t rest := by
   rwa [StepsSelect, ite_eq_left (pages_selects h)] at steps
 
+private theorem selects_pages (h : pagedAt σ t = true) (field : σ.field t "pages" = none)
+    (step : prm.step src pages = none) (after : PagesSelect prm src σ t rest) :
+    StepsSelect prm src σ t (pages :: rest) := by
+  rw [StepsSelect, ite_eq_left (pages_selects h)]
+  exact ⟨field, step, after⟩
+
 /-- A setting that gives a paged type a field `pages`. -/
 theorem field_refused (h : pagedAt σ t = true) {x : Nat × σ.Ty} (field : σ.field t "pages" = some x) :
     ¬ StepsSelect prm src σ t (pages :: rest) := by
@@ -581,8 +587,7 @@ read what the setting counts. -/
 theorem count_read {prm : RowParams} (selector : prm.step src pages = none) (step : prm.step src len = none)
     (count : prm.measure src len = some (.pages [Layout.len] (cells.pageSize paged))) :
     StepsSelect prm src setting paged [pages, len] := by
-  rw [StepsSelect, ite_eq_left (pages_selects (by decide +kernel))]
-  refine ⟨by decide +kernel, selector, ?_⟩
+  refine selects_pages (by decide +kernel) (by decide +kernel) selector ?_
   show "len" = "len" ∧ ([] : List Tree) = [] ∧ prm.step src len = none ∧ ∀ how, prm.measure src len = some how →
     how ≠ .elements ∧ MeasureSelects setting paged MeasureCell.pageCount.name how
   refine ⟨rfl, rfl, step, fun how e => ?_⟩

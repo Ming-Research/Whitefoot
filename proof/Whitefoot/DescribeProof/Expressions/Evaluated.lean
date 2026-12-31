@@ -199,13 +199,13 @@ theorem Evaluated.read_pages {p : Place} {size : Nat} (row : K.Stands (.read p (
       rw [same]
       exact K.outside _ _
     | some n =>
-      cases selectorWord_int word
-      have same := alike.leaf rfl
+      have is := selectorWord_int word
+      have same : x = y := alike.leaf (by rw [is]; rfl)
       subst same
-      have goes : ∀ k : Held → Row Q, withPageCount size k (.owned (.int 64 false n)) =
+      have goes : ∀ k : Held → Row Q, withPageCount size k x =
           k (.owned (.int 64 false (pageCount size n))) := fun k => by simp only [withPageCount, word]
-      obtain ⟨out, taken, value⟩ := named n there exists_
-      have here : K.Ends a.store (fun k => withPageCount size k (.owned (.int 64 false n)))
+      obtain ⟨out, taken, value⟩ := named n (is ▸ there) exists_
+      have here : K.Ends a.store (fun k => withPageCount size k x)
           (.gives a.store [] (.owned (.int 64 false (pageCount size n)))) := by
         rw [funext goes]
         exact K.here _ _

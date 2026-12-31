@@ -58,7 +58,7 @@ theorem selected (r : Rules tc R) {A B : Type} {rel : A → B → Prop}
   · exact absurd (by decide +kernel) ((outside ..).mp ok).1
 
 /-- The word a page count is taken of. A number of pages is at most that word. -/
-theorem counted (r : Rules tc R) (sound : x.Sound tc prm src) (size : Nat) (p : Place) :
+theorem counted [DecidableEq T] (r : Rules tc R) (sound : x.Sound tc prm src) (size : Nat) (p : Place) :
     Gives R (Admits tc) (do Walk.word tc "a page count of a length that is no u64"; pure (.value tc.word))
       (fun k => .read p (withPageCount size k)) := by
   intro s post _ h k cont
