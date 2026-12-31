@@ -267,20 +267,26 @@ def misborrowed : SourceStateParams firstCaseStateSetting :=
 /-- Each borrow of a true reading has the type of a reference to its place. -/
 theorem borrows_of_types {σ : StateSetting} [DecidableEq σ.Ty] {src : Source} {prm : RowParams}
     {sp : SourceStateParams σ} (types : TypesRead src prm sp) :
-    (src.fns.all fun f => (typedExprs f).all (borrowRead sp f)) = true := by
+    (src.fns.all fun f => (typedExprs f).all (borrowRead prm src sp f)) = true := by
   refine List.all_eq_true.mpr fun f hf => List.all_eq_true.mpr fun x hx => ?_
   unfold borrowRead
   split
   · rename_i p ty hp he
     obtain ⟨t, ht, h⟩ := types.borrows f hf x hx p ty hp he
-    simp [ht, h]
+    refine (Option.any_eq_true _ _).mpr ⟨t, ht, ?_⟩
+    unfold BorrowTarget at h
+    cases e : descriptorBorrow? (prm.storage src) p with
+    | none => simp only [e, decide_eq_true_eq] at h ⊢; exact h
+    | some d =>
+      cases sel : d.selector <;>
+        simp only [e, sel, Bool.and_eq_true, Option.any_eq_true, decide_eq_true_eq] at h ⊢ <;> exact h
   · rfl
 
 /-- The borrow program's own reading passes the check of its borrows, so what
 follows is of the changed type. -/
 theorem unusedBorrow_borrows : (unusedBorrow.fns.all fun f =>
     (typedExprs f).any (fun x => (borrowedOutright x.2).isSome) &&
-      (typedExprs f).all (borrowRead (stateParamsOf firstCaseParams unusedBorrow) f)) = true := by
+      (typedExprs f).all (borrowRead firstCaseParams unusedBorrow (stateParamsOf firstCaseParams unusedBorrow) f)) = true := by
   decide +kernel
 
 /-- A value of the misread type is passed on nowhere, so no other condition

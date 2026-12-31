@@ -147,7 +147,7 @@ theorem header_binding (laws : StateLaws σ) (derives : State σ → Obligation 
     (own : h.binderOwn E (HeaderInvariants.clauseNames h) = true)
     (described : h.describesInput I = true) (retained : I = E ∨ h.keptBy E I = true)
     {v w : SValuation} {a : ArrivalAt σ} {P : Place → σ.Ty → Prop}
-    (cover : CoversUnder σ I a v) (al : Alive σ I v a P)
+    (cover : CoversUnder σ I a v) {track : String → Prop} (al : AliveWith σ I v a P track)
     (after : CoversUnder σ (header σ derives E h).readMeasures a w)
     {r x : String} {t ty : σ.Ty} (mem : (r, x) ∈ (header σ derives E h).readMeasures.roots)
     (typed : (header σ derives E h).readMeasures.tyOf x = some t) (ref : σ.referent t = some ty)
@@ -172,7 +172,7 @@ theorem typed_header (laws : StateLaws σ) (derives : State σ → Obligation �
     (own : h.binderOwn E (HeaderInvariants.clauseNames h) = true)
     (described : h.describesInput I = true) (retained : I = E ∨ h.keptBy E I = true)
     {v w : SValuation} {a : ArrivalAt σ} {P : Place → σ.Ty → Prop}
-    (cover : CoversUnder σ I a v) (al : Alive σ I v a P) (was : TypedAt I v a)
+    (cover : CoversUnder σ I a v) {track : String → Prop} (al : AliveWith σ I v a P track) (was : TypedAt I v a)
     (after : CoversUnder σ (header σ derives E h).readMeasures a w) :
     TypedAt (header σ derives E h).readMeasures w a := by
   intro r x p g t ty mem place valid content typed ref known

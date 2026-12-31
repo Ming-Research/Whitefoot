@@ -15,7 +15,7 @@ open StateProof StateProof.Growing StateProof.Extend StateProof.ValueActs
 variable {σ : StateSetting} {S : State σ} {v w : SValuation} {a b : ArrivalAt σ} {made : List String}
 
 theorem typed_run (laws : StateLaws σ) (wf : S.WellFormed = true) {act : Act σ}
-    (formed : act.formedIn S = true) (quiet : act.quiet = true) (lasts : Lasts σ S v a made)
+    (formed : act.formedIn S = true) (quiet : act.quiet = true) {tr : Tracking σ} (lasts : LastsWith tr S v a made)
     (was : TypedWith S v a made) (taken : ActTaken σ S v a b act) (output : ActOutput S act v w)
     {name : String} (makes : act.makesReference? = some name) {ts : List RefTarget} {t ty : σ.Ty}
     (node : (S.perform act).node? name = some ⟨name, .val (.ref ts), t⟩)
@@ -45,7 +45,7 @@ theorem typed_run (laws : StateLaws σ) (wf : S.WellFormed = true) {act : Act σ
 theorem typed_slice (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name len ref lo hi : String} {mode : RangeMode} {t : σ.Ty} {e : Term}
     (formed : (Act.slice name len ref mode lo hi t e : Act σ).formedIn S = true)
-    (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    {tr : Tracking σ} (lasts : LastsWith tr S v a made) (was : TypedWith S v a made)
     (taken : ActTaken σ S v a b (.slice name len ref mode lo hi t e))
     (output : ActOutput S (.slice name len ref mode lo hi t e) v w) :
     TypedWith (S.perform (.slice name len ref mode lo hi t e)) w b
@@ -74,7 +74,7 @@ theorem typed_slice (laws : StateLaws σ) (wf : S.WellFormed = true)
 theorem typed_formRange (laws : StateLaws σ) (wf : S.WellFormed = true)
     {name len root : String} {path : SPath} {t : σ.Ty} {sel : Capture} {e : Term}
     (formed : (Act.formRange name len root path t sel e : Act σ).formedIn S = true)
-    (lasts : Lasts σ S v a made) (was : TypedWith S v a made)
+    {tr : Tracking σ} (lasts : LastsWith tr S v a made) (was : TypedWith S v a made)
     (taken : ActTaken σ S v a b (.formRange name len root path t sel e))
     (output : ActOutput S (.formRange name len root path t sel e) v w) :
     TypedWith (S.perform (.formRange name len root path t sel e)) w b

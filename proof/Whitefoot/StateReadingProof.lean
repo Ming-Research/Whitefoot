@@ -1,3 +1,4 @@
+import Whitefoot.ReadTreesProof
 import Whitefoot.SourceRowsProof
 import Whitefoot.StateReading
 import Whitefoot.StateTypesProof
@@ -28,14 +29,14 @@ namespace Kernel
 
 theorem readSource_derived {kind : RecordKind} {bs : Bytes} {tree : Tree} {toks : List Tok}
     (h : judgeRecord kind bs = .derived tree toks) :
-    ∀ d ∈ (readSource tree).decls, ∃ (kind : RecordKind) (bs : Bytes) (tree : Tree) (toks : List Tok),
-      judgeRecord kind bs = .derived tree toks ∧ ∃ item ∈ tree.kids, d ∈ item.kids := by
+    ∀ d ∈ (readSource tree).decls, d.Readable := by
   intro d hd
   have hd' : d ∈ tree.kids.filterMap fun item => (item.kids.filter (·.prod != "")).head? := hd
   obtain ⟨item, hi, he⟩ := List.mem_filterMap.mp hd'
   obtain ⟨rest, hr⟩ := List.head?_eq_some_iff.mp he
   have hm : d ∈ item.kids.filter (·.prod != "") := by rw [hr]; exact List.mem_cons_self
-  exact ⟨kind, bs, tree, toks, h, item, hi, (List.mem_filter.mp hm).1⟩
+  obtain ⟨hk, node⟩ := List.mem_filter.mp hm
+  exact ReadTrees.readable_of_derived h hi hk (by simpa using node)
 
 theorem readSource_functions (tree : Tree) :
     ∀ f ∈ (readSource tree).fns, ∃ d ∈ (readSource tree).decls, d.prod = "fn_decl" ∧ readFn d = f := by
@@ -212,7 +213,8 @@ theorem StateReading.of_facts {tree : Tree} {prm : RowParams} {sp : SourceStateP
         σ.typed w t = true → ∃ z, w = .int bits signed z) ∧
       QueriesRead σ.toRelSetting ownTy ∧
       ∀ (st : State σ) (r : String) (args : List String) (inv : Inventory) (bounds : List Bound) (occ : Occurrence),
-        sp.rowReading st r args = some (.occurrence inv bounds occ) → readOccurrence ownTy st r args = some occ)
+        sp.rowReading st r args = some (.occurrence inv bounds occ) →
+        ∃ raw, readOccurrence ownTy st r args = some raw ∧ (occ = raw ∨ occ = withIntervals st args raw))
     (always : ∀ (st : State σ) (r : String) (args : List String), sp.rowReading st r args = some .always →
       ∀ ws : List Owned, ws.length = args.length →
         (∀ x w, (x, w) ∈ args.zip ws → ∃ t, st.tyOf (st.canon x) = some t ∧ σ.typed w t = true) →
@@ -738,7 +740,7 @@ theorem firstCaseReading (bound : List (String × Owned)) :
     (fun _ _ _ _ => mtTyped_integer) (fun _ _ _ _ => rfl)
   · obtain ⟨toks, h⟩ := firstCaseParses
     exact ⟨_, _, toks, h⟩
-  · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ _ h => occurrence_of_map h⟩
+  · refine ⟨MT.ownedTy?, ?_, firstCaseQueries, fun _ _ _ _ _ occ h => ⟨occ, occurrence_of_map h, .inl rfl⟩⟩
     intro t bits signed w ht hw
     cases ownedTy_some ht
     exact mtTyped_int hw
@@ -890,7 +892,7 @@ theorem secondCaseReadingTrue (bound : List (String × Owned)) :
       unfold secondCaseRowReading at h'
       split at h'
       · split at h' <;> exact absurd h' (by simp)
-      · exact occurrence_of_map h'
+      · exact ⟨occ, occurrence_of_map h', .inl rfl⟩
   · intro st r args h ws hl hw
     have h' : secondCaseRowReading st r args = some .always := h
     unfold secondCaseRowReading at h'

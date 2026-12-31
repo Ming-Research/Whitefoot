@@ -1,4 +1,9 @@
-"""Read the engine's adopted runs before reusing checks on a push to main."""
+"""Verify the entire check before reusing any part of it on a push to main.
+
+Print the record URL for gate-scope.sh, or the action (skip or build) for a
+named workflow. No output means check as usual. Only a lot with publication
+disabled may use gate-scope.sh's old merge heuristic.
+"""
 
 from datetime import datetime
 import io
@@ -45,7 +50,7 @@ def timestamp(value):
     if isinstance(value, str):
         date = datetime.fromisoformat(value)
         if date.utcoffset() is not None:
-            return date.timestamp()
+            return int(date.timestamp())
     raise ValueError("a batch check or push timestamp is missing or has no time zone")
 
 
@@ -82,7 +87,19 @@ def checked_run(entry, actor, tail, digest):
         raise ValueError(f"batch artifact for run {run} attempt {attempt} differs from the record")
 
 
-def adopted_check(workflows):
+def checked_machine(entry, full):
+    workflow, machine, call = fields(entry, "workflow", "machine", "call").values()
+    trusted = os.environ.get("WHITEFOOT_PROOF_MACHINE", "")
+    whole = full.get("whole", {}).get("workflows")
+    if workflow != "proof.yml" or not isinstance(whole, list) or workflow not in whole:
+        raise ValueError(f"{workflow} cannot be checked on the machine")
+    if not trusted.strip() or machine != trusted:
+        raise ValueError("the proof machine is missing or untrusted")
+    if not isinstance(call, str) or not re.fullmatch(r"[0-9a-f]{32}", call):
+        raise ValueError("invalid proof machine call")
+
+
+def adopted_check(full):
     app_id = os.environ.get("WHITEFOOT_AGENTS_APP_ID", "")
     if not re.fullmatch(r"[1-9][0-9]*", app_id):
         raise ValueError("the engine's GitHub App ID is unavailable")
@@ -96,27 +113,39 @@ def adopted_check(workflows):
     found = only(matches, f"{NAME} record from the engine's GitHub App")
     if found.get("head_sha") != tail or found.get("status") != "completed" or found.get("conclusion") != "success":
         raise ValueError("the check record does not report success on the pushed commit")
-    # The original push payload survives re-runs. Its second-resolution time
-    # cannot establish whether a record completed in the same second came first.
+    # The engine publishes then pushes, often in one GitHub timestamp second.
+    # A tie cannot substitute another change: the App's record must still match
+    # both ends of this push, the manifest digest and every workflow below.
     pushed_at = event["repository"].get("pushed_at")
     if not number(pushed_at):
         pushed_at = timestamp(pushed_at)
-    if timestamp(found.get("completed_at")) >= pushed_at:
-        raise ValueError("the check record did not complete before this push")
+    if timestamp(found.get("completed_at")) > pushed_at:
+        raise ValueError("the check record completed after this push's timestamp second")
     slug = found["app"]["slug"]
     if not isinstance(slug, str) or not re.fullmatch(r"[a-zA-Z0-9-]+", slug) or not number(found.get("id")):
         raise ValueError("the check record lacks a GitHub App slug or check run ID")
     record = fields(parse(found["output"]["text"]), "version", "manifest", "sha256", "runs")
-    if type(record["version"]) is not int or record["version"] != 1:
+    version = record["version"]
+    if type(version) is not int or version not in (1, 2):
         raise ValueError("unsupported check record version")
     digest = record["sha256"]
     manifest = manifest_with_digest(record["manifest"], digest)
     if manifest["tail"] != tail or manifest["base"] != event["before"]:
         raise ValueError("the recorded batch does not match the push's base and head")
+    workflows = full["workflows"]
     if not isinstance(record["runs"], list) or not workflows or [run["workflow"] for run in record["runs"]] != workflows:
         raise ValueError("the record does not name the declared full workflows in order")
+    if len(set(workflows)) != len(workflows):
+        raise ValueError("duplicate full workflow")
+    machine = False
     for run in record["runs"]:
-        checked_run(run, f"{slug}[bot]", tail, digest)
+        if version == 2 and "machine" in run:
+            checked_machine(run, full)
+            machine = True
+        else:
+            checked_run(run, f"{slug}[bot]", tail, digest)
+    if version == 2 and not machine:
+        raise ValueError("version 2 requires a machine entry")
     server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
     return f"{server}/{os.environ['GITHUB_REPOSITORY']}/runs/{found['id']}"
 
@@ -124,12 +153,25 @@ def adopted_check(workflows):
 def main():
     declaration = Path(__file__).resolve().parent.parent / "wf-agents.toml"
     with declaration.open("rb") as config:
-        full = tomllib.load(config).get("ci", {}).get("full", {})
-    if full.get("publish_runs") is not True:
+        project = tomllib.load(config)
+    full = project.get("ci", {}).get("full", {})
+    # Batches always publish. Only lots can opt into the old merge heuristic.
+    if full.get("publish_runs") is not True and project.get("pull_request", {}).get("batches") is not True:
         print("disabled")
         return
     try:
-        print(adopted_check(full["workflows"]))
+        if len(sys.argv) == 1:
+            workflow = Path(os.environ["GITHUB_WORKFLOW_REF"].split("@", 1)[0]).name
+        else:
+            workflow, = sys.argv[1:]
+        if workflow not in full["workflows"]:
+            raise ValueError(f"{workflow} was not checked")
+        url = adopted_check(full)
+        if len(sys.argv) == 1:
+            print(url)
+        else:
+            print(f"Verified batch check {url}", file=sys.stderr)
+            print("build" if workflow == "proof.yml" else "skip")
     except (KeyError, TypeError, AttributeError, ValueError, zipfile.BadZipFile, RuntimeError) as error:
         print(f"batch check record: {error}", file=sys.stderr)
 
