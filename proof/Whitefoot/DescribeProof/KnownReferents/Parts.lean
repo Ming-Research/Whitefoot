@@ -59,7 +59,7 @@ theorem moved_row (hs : stmtAt f.body q = some s) (R : RootTypes.Root s.stmt)
 
 theorem moved_clear (use : copiesReferences f q (atomExpr a) = true) (atom : a.prod = "atom")
     (move : movedPart? a = some y) (name : (scopeAt f q).lookup y = some r) :
-    ¬ (sourceFixes sp f).Whole r := by
+    ¬ (sourceFixes (prm.storage src) sp f).Whole r := by
   intro whole
   obtain ⟨ks, rfl⟩ := RootTypes.node_of atom (by decide)
   unfold movedPart? at move
@@ -101,7 +101,7 @@ variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
 include reads hf
 
 theorem ended_clear (hs : stmtAt f.body q = some s) (held : m ∈ heldMoves prm src f q ph) (mem : r ∈ m.ended) :
-    ¬ (sourceFixes sp f).Whole r := by
+    ¬ (sourceFixes (prm.storage src) sp f).Whole r := by
   have R := root_of (stmt_derived reads hf hs)
   obtain ⟨all, t, moves, sub⟩ := moved_row hs R held
   obtain ⟨e, he, atom, ha, x, move, name⟩ := ended_from moves mem
@@ -147,12 +147,12 @@ theorem slot_atoms (hs : stmtAt f.body q = some s) (held : m ∈ heldMoves prm s
   exact fun x hx => ⟨(all x hx).1, (all x hx).2.1⟩
 
 theorem partMove_walks (hs : stmtAt f.body q = some s) (held : m ∈ heldMoves prm src f q ph) {nm : String → String}
-    (got : partMoveActs (scopeReads prm sp src f q) fuel q m nm = some acts) : Walks (sourceFixes sp f) acts := by
+    (got : partMoveActs (scopeReads prm sp src f q) fuel q m nm = some acts) : Walks (sourceFixes (prm.storage src) sp f) acts := by
   have I := source_inputs reads hf (scope_names reads hf q)
   have atoms := slot_atoms reads hf hs held
   unfold partMoveActs at got
   obtain ⟨holds, made, got⟩ := Option.bind_eq_some_iff.1 got
-  have each : ∀ l ∈ holds, Walks (sourceFixes sp f) l := by
+  have each : ∀ l ∈ holds, Walks (sourceFixes (prm.storage src) sp f) l := by
     refine gives_mapM _ (fun ⟨x, a⟩ hx l h => ?_) holds made
     dsimp only at h
     obtain ⟨_, h⟩ := RootTypes.guarded h

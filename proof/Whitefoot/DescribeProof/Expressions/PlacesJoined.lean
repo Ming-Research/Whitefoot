@@ -122,7 +122,8 @@ structure CutFacts : Prop where
       ∀ r, z.toNat ≤ u.toNat → RunMade ((R.params src).subscript (R.source src) run.step) c.store z u h r →
         RunFormed ((st.applyAll bs).applyAll (ls ++ us)) form name r c out
   /-- A place through a reference to a run starts in it, at each cut of the acts after
-  those that give the reference; and a place the code knows it to be is of a run. -/
+  those that give the reference; and a place the code knows it to be, with every
+  subscript, is of a run. -/
   elements : ∀ {p name fuel before as at_ later st b c held out ref rb es ks i tail}, p.prod = "place" →
     WalkedOn R src f fn rd q written p → placeActs rd name fuel p = some (before ++ as, at_) → at_.through = some ref →
     ActsMake before ref → OnEdge R src m prior s f (before ++ (as ++ later)) st b held →
@@ -133,7 +134,7 @@ structure CutFacts : Prop where
     at_.path = .index i :: tail →
     (∀ t ∈ at_.paths, RunsAt (st.applyAll before) as c out es t.base) ∧
       ((∃ v, out v ∧ CoversUnder (R.setting src) (st.applyAll before) c v) → at_.root = none →
-        ∀ rp, at_.referent = some rp → rp.run = true)
+        ∀ rp, at_.referent = some rp → rp.path.contains (.index "*") = false → rp.run = true)
 
 end Cuts
 
@@ -141,7 +142,8 @@ end Cuts
 where that place starts in a run. -/
 def UsesAt (at_ : PlaceAt) (target : List ActPath) : Prop :=
   ∀ ref i tail, at_.through = some ref → at_.path = .index i :: tail →
-    target ≠ [] ∧ ((at_.root = none → ∀ rp, at_.referent = some rp → rp.run = true) → ∀ t ∈ target, t ∈ at_.paths)
+    target ≠ [] ∧ ((at_.root = none → ∀ rp, at_.referent = some rp → rp.path.contains (.index "*") = false → rp.run = true) →
+      ∀ t ∈ target, t ∈ at_.paths)
 
 theorem uses_self (at_ : PlaceAt) : UsesAt at_ at_.paths := by
   intro ref i tail through _
@@ -212,7 +214,7 @@ theorem base_uses {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel :
     exact ⟨List.cons_ne_nil _ _, fun x hx => by rw [List.mem_singleton.1 hx]; exact mem⟩
   obtain ⟨_, _, _, _, _, _, _, ways⟩ := source_cases parts.source
   have forms := parts.forms
-  rcases ways with ⟨_, none_, _⟩ | ⟨_, ⟨r, root, place, _⟩ | ⟨root, _, rp, is, _, plain, _⟩ | ⟨_, none_, below, parent, goes, is⟩⟩
+  rcases ways with ⟨_, none_, _⟩ | ⟨_, ⟨r, root, place, _⟩ | ⟨root, _, rp, is, named, plain, _⟩ | ⟨_, none_, below, parent, goes, is⟩⟩
   · exact absurd none_ steps
   · cases forms with
     | known root' path' place' =>
@@ -225,7 +227,7 @@ theorem base_uses {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel :
     | below _ _ none_ =>
       rw [place] at none_
       cases none_
-  · have run_ := known root rp is
+  · have run_ := known root rp is named
     rw [plain] at run_
     cases run_
   · cases forms with

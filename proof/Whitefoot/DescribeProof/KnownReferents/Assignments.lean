@@ -28,7 +28,7 @@ variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
 include reads hf hs b names same is
 
 theorem assignment_input (left : s.kids.find? (·.prod == "place") = some target) :
-    PathInput (sourceFixes sp f) rd (Operand f q m) false target := by
+    PathInput (sourceFixes (prm.storage src) sp f) rd (Operand f q m) false target := by
   have original := b.prod.symm.trans is
   have found := b.find left
   have kind := eq_of_beq (List.find?_some (p := fun t : Tree => t.prod == "place") found)
@@ -40,12 +40,12 @@ theorem assignment_input (left : s.kids.find? (·.prod == "place") = some target
 
 theorem update_input (left : s.kids.find? (·.prod == "place") = some target)
     (found : s.kids.find? (·.prod == "expr") = some e) (seen : Seen f q (m.written e))
-    (got : updatedBy? prm src f.name s = some (param, place)) : PathInput (sourceFixes sp f) rd (Operand f q m) false place := by
+    (got : updatedBy? prm src f.name s = some (param, place)) : PathInput (sourceFixes (prm.storage src) sp f) rd (Operand f q m) false place := by
   have expr := eq_of_beq (List.find?_some (p := fun t : Tree => t.prod == "expr") found)
   have args := seen_args b.atoms seen expr
   have I := source_inputs reads hf names
   have input : ∀ {a moves}, FirstArgument e a → isInPlaceUpdate s.kids = true →
-      updatedPlace? a = some (place, moves) → PathInput (sourceFixes sp f) rd (Operand f q m) false place := by
+      updatedPlace? a = some (place, moves) → PathInput (sourceFixes (prm.storage src) sp f) rd (Operand f q m) false place := by
     intro a moves first update picked
     obtain ⟨ck, n, tail, hk, head⟩ := first
     have operand : Operand f q m a := args_call args hk _ (by rw [head]; exact List.mem_cons_self)

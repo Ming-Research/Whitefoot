@@ -310,7 +310,7 @@ theorem binding (start : WF st ∧ KnownReferents.Good (G f) st ∧ At (G f) st 
   obtain ⟨wt, gt⟩ := walk.good D.laws S wf g formed pre post eq
   obtain ⟨ver, hv⟩ := Option.isSome_iff_exists.1 present
   refine (held r root ver refers hv h ?_).trans (keys_eq S wt gt cover refers valid)
-  rw [stored S wt gt cover ⟨root, refers⟩ hv, there]
+  rw [stored S wt gt cover ((G f).whole_of refers) hv, there]
   exact get
 
 end Paths

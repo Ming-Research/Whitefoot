@@ -61,34 +61,35 @@ theorem fixed_direct (d : Direct prm sp src f q s0 s rd) {p : Tree}
   · cases ref
 
 /-- The two obligations of an ordinary declaration: its operands are
-source operands, and if it is fixed it has the single atom and the
-scope needed to pair its last two acts. -/
+source operands, and if it is fixed it takes a reference of the source and has
+the single atom and the scope needed to pair its last two acts. -/
 structure Initializer (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f : SourceFn)
     (q : SPos) (m : PartMove) (rd : ActReads σ) (s0 rhs e : Tree) (r : String) : Prop where
   args : Args (Operand f q m) e
   site : AtStmt f r q
-  fixed : (sourceFixes sp f).Whole r → rd = scopeReads prm sp src f q ∧
-    s0.stmt.kids.find? (·.prod == "ordinary_let_rhs") = some rhs ∧ ∃ ak, e.kids = [.node "atom" ak]
+  fixed : (sourceFixes (prm.storage src) sp f).Whole r → rd = scopeReads prm sp src f q ∧
+    s0.stmt.kids.find? (·.prod == "ordinary_let_rhs") = some rhs ∧ (∃ p, FromLet s0.stmt q r p) ∧
+      ∃ ak, e.kids = [.node "atom" ak]
 
 theorem Initializer.call (h : Initializer prm sp src f q m rd s0 rhs e r)
-    {ck : List Tree} (eq : e.kids = [.node "call" ck]) : ¬ (sourceFixes sp f).Whole r := by
+    {ck : List Tree} (eq : e.kids = [.node "call" ck]) : ¬ (sourceFixes (prm.storage src) sp f).Whole r := by
   intro whole
-  obtain ⟨_, _, _, atom⟩ := h.fixed whole
+  obtain ⟨_, _, _, _, atom⟩ := h.fixed whole
   have bad : ("atom" : String) = "call" := congrArg Tree.prod (List.cons.inj (atom.symm.trans eq)).1
   exact absurd bad (by decide)
 
 theorem Initializer.declared (h : Initializer prm sp src f q m rd s0 rhs e r)
-    {dc : DeclaredCall σ} (eq : declaredCall? prm sp src f.name e = some dc) : ¬ (sourceFixes sp f).Whole r := by
+    {dc : DeclaredCall σ} (eq : declaredCall? prm sp src f.name e = some dc) : ¬ (sourceFixes (prm.storage src) sp f).Whole r := by
   intro whole
-  obtain ⟨_, _, _, atom⟩ := h.fixed whole
+  obtain ⟨_, _, _, _, atom⟩ := h.fixed whole
   unfold declaredCall? callOf instanceOf? at eq
   rw [atom] at eq
   cases eq
 
 theorem Initializer.object (h : Initializer prm sp src f q m rd s0 rhs e r)
-    {obj : ObjectOp × List Tree} (eq : objectOf prm src e = some obj) : ¬ (sourceFixes sp f).Whole r := by
+    {obj : ObjectOp × List Tree} (eq : objectOf prm src e = some obj) : ¬ (sourceFixes (prm.storage src) sp f).Whole r := by
   intro whole
-  obtain ⟨_, _, _, atom⟩ := h.fixed whole
+  obtain ⟨_, _, _, _, atom⟩ := h.fixed whole
   rw [objectOf, atom] at eq
   cases eq
 
@@ -134,13 +135,14 @@ theorem ordinary_init (direct : Direct prm sp src f q s0 s rd) (is : s.prod = "l
   · exact absurd (RootTypes.binder_position arm) (by simp)
   obtain ⟨same, scope⟩ := fixed_direct direct init root
   rw [same] at right
+  have origin : ∃ p, FromLet s0.stmt q (binderName x.text q) p := ⟨p, init⟩
   obtain ⟨_, _, _, _, _, _, ak, _, _, right', expr', atom, _⟩ := init
   cases right.symm.trans right'
   cases expr.symm.trans expr'
-  exact ⟨scope, right, ak, atom⟩
+  exact ⟨scope, right, origin, ak, atom⟩
 
 theorem joined_clear (direct : Direct prm sp src f q s0 s rd) {y : String} {ck : List Tree}
-    (found : spawnBinding? s = some (y, ck)) : ¬ (sourceFixes sp f).Whole (binderName y q) := by
+    (found : spawnBinding? s = some (y, ck)) : ¬ (sourceFixes (prm.storage src) sp f).Whole (binderName y q) := by
   have self := RootTypes.stmt_same (s := s) (by rw [b.prod]; exact RootTypes.stmt_bare_at reads hf hs)
   obtain ⟨is, _, _, _, _, _, kids, rfl, right, expr, call⟩ := RootTypes.spawn_let found self
   exact (ordinary_init reads hf hs b direct is kids right expr).call call
@@ -151,12 +153,29 @@ theorem initialized {sig : EntrySig σ} (entry : sp.entry f = some sig) (formed 
     (init : Initializer prm sp src f q m rd s0 rhs e r) (expr : rhs.kids.find? (·.prod == "expr") = some e)
     {fuel : Nat} {name v : String} {acts : List (Act σ)}
     (made : exprActs prm sp src rd σ.truth fuel name e = some (acts, v)) (y : String) :
-    Walks (sourceFixes sp f) (acts ++ [.declare y r v s!"{q}.{0} {"version"}"]) := by
-  by_cases fixed : (sourceFixes sp f).Whole r
-  · obtain ⟨rfl, right, _⟩ := init.fixed fixed
+    Walks (sourceFixes (prm.storage src) sp f) (acts ++ [.declare y r v s!"{q}.{0} {"version"}"]) := by
+  by_cases fixed : (sourceFixes (prm.storage src) sp f).Whole r
+  · obtain ⟨rfl, right, ⟨p0, origin⟩, _⟩ := init.fixed fixed
     rcases fixed with ⟨_, point⟩ | part
     · exact fixed_declaration reads hf entry formed hs is init.site right expr point made y
-    · exact part.elim
+    · have part : PartOf (prm.storage src) f r := part
+      obtain ⟨p, payload, z, b, steps, from_, kids, hb, plain, copied⟩ := part_site reads hf part init.site hs
+      have from_ : FromLet s0.stmt q r p ∧ payload = [] := by
+        rcases from_ with h | arm
+        · exact h
+        · exact (arm_apart reads hf hs arm (.inr ⟨p0, origin⟩)).elim
+      obtain ⟨let_, rfl⟩ := from_
+      have version : Version f r s!"{q}.{0} {"version"}" :=
+        .inr ⟨q, s0, init.site, hs, .inl ⟨.inr ⟨p, let_⟩, by rw [is]; rfl⟩⟩
+      have walks := expr_walks (source_inputs reads hf names) init.args made
+      obtain ⟨_, _, _, _, _, _, ak, _, _, right', expr', atom, refers⟩ := let_
+      cases right.symm.trans right'
+      cases expr.symm.trans expr'
+      rw [exprActs, atom] at made
+      change atomActs (scopeReads prm sp src f q) name fuel (.node "atom" ak) = some (acts, v) at made
+      obtain ⟨as, a, rfl, makes⟩ := part_acts (F := sourceFixes (prm.storage src) sp f) refers kids hb plain
+        (copied rfl) made
+      exact walks.bind_last makes part version fun R point => part_apart reads hf part R point
   · exact (expr_walks (source_inputs reads hf names) init.args made).append (walks_one fixed)
 
 end Kernel.DescribeProof.KnownReferents

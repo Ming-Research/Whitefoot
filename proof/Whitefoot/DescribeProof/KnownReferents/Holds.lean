@@ -782,6 +782,39 @@ theorem WalksFrom.kinds {ok : String → Prop} {as : List (Act σ)} (h : WalksFr
     · exact .inr ⟨x, r, v, ver, rfl⟩
     · exact ih a mem
 
+theorem WalksFrom.take {ok : String → Prop} {as : List (Act σ)} (h : WalksFrom F ok as) (n : Nat) : WalksFrom F ok (as.take n) := by
+  induction h generalizing n with
+  | nil => rw [List.take_nil]; exact .nil
+  | calm c _ ih =>
+    cases n with
+    | zero => exact .nil
+    | succ n => exact .calm c (ih n)
+  | pair c p _ ih =>
+    cases n with
+    | zero => exact .nil
+    | succ n =>
+      cases n with
+      | zero => exact .calm c .nil
+      | succ n => exact .pair c p (ih n)
+  | part p v a o _ ih =>
+    cases n with
+    | zero => exact .nil
+    | succ n => exact .part p v a o (ih n)
+
+theorem Walks.take {as : List (Act σ)} (h : Walks F as) (n : Nat) : Walks F (as.take n) := WalksFrom.take h n
+
+/-- The reference the last act of such a list gives can be bound after it. -/
+theorem Walks.bind_last {as : List (Act σ)} {a : Act σ} {x r v ver : String} (h : Walks F (as ++ [a]))
+    (makes : MakesPart F a v) (part : F.part r) (version : F.version r ver) (apart : ∀ R, ¬ F.refers r R) :
+    Walks F (as ++ [a] ++ [.declare x r v ver]) := by
+  have before : Walks F as := by simpa using h.take as.length
+  have calm : Calm F a := by
+    rcases h.kinds a (List.mem_append_right _ List.mem_cons_self) with c | ⟨_, _, _, _, rfl⟩
+    · exact c
+    · rcases makes with ⟨_, _, _, bad⟩ | ⟨_, _, _, bad⟩ | ⟨_, bad, _⟩ <;> cases bad
+  rw [List.append_assoc]
+  exact WalksFrom.append before (Walks.bind calm makes part version apart .nil)
+
 theorem walks_all : ∀ {as : List (Act σ)}, (∀ a ∈ as, Calm F a) → Walks F as
   | [], _ => .nil
   | a :: _, h => .calm (h a List.mem_cons_self) (walks_all fun b hb => h b (List.mem_cons_of_mem _ hb))

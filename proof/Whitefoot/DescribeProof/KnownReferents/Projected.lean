@@ -49,16 +49,19 @@ theorem part_apart {σ : StateSetting} {src : Source} {prm : RowParams} {sp : So
   · next whole => exact below (List.isEmpty_iff.1 (Bool.and_eq_true_iff.1 whole).1)
   · cases point
 
-/-- What the acts read of a binding, where it is no run and no subscript is unknown. -/
+/-- What the acts read of a binding, where it is no run, no subscript is unknown and the
+acts know no root of it. -/
 theorem selected_part {rp : ReferentPlace} (h : selectedReferent cells f pos r = some rp) (off : rp.run = false)
-    (known : rp.path.contains (.index "*") = false) : (Points f r rp.root ∧ rp.path = []) ∨ PartOf cells f r := by
+    (known : rp.path.contains (.index "*") = false) (nowhere : referentAt f pos r = none) : PartOf cells f r := by
   obtain ⟨old, hit, eq⟩ := Option.map_eq_some_iff.1 h
   split at eq
   · next owner =>
     cases eq
-    by_cases path : old.path = []
-    · exact .inl ⟨⟨pos, by simp [referentAt, hit, path, off]⟩, path⟩
-    · exact .inr ⟨_, pos, old, Nat.le_refl _, hit, path, known, off, owner⟩
+    by_cases path : rp.path = []
+    · have root : referentAt f pos r = some rp.root := by simp [referentAt, hit, path, off]
+      rw [nowhere] at root
+      cases root
+    · exact ⟨_, pos, rp, Nat.le_refl _, hit, path, known, off, owner⟩
   · cases eq
     cases off
 
@@ -96,7 +99,8 @@ theorem last_plain {below : List Tree} {path : SPath} {last : Tree} (sel : wildP
     | true =>
       rw [List.partition_eq_filter_filter] at none_
       have bad : last ∈ below.filter fun s => hasNode s.kids "range_tail" := List.mem_filter.2 ⟨mem, yes⟩
-      rw [List.isEmpty_iff.1 none_] at bad
+      have empty : (below.filter fun s => hasNode s.kids "range_tail") = [] := List.isEmpty_iff.1 none_
+      rw [empty] at bad
       cases bad
   unfold wildPath at sel
   obtain ⟨step, inside, named⟩ := mapM_mem sel last (List.mem_filter.2 ⟨mem, by rw [single]; rfl⟩)
@@ -131,6 +135,13 @@ theorem last_plain {below : List Tree} {path : SPath} {last : Tree} (sel : wildP
           exact named.2
         exact absurd (eq ▸ inside) known
       · cases placed
+
+/-- Two empty steps after a path take none of it away. -/
+theorem take_empty (l : SPath) : (l ++ ([] : SPath) ++ ([] : SPath)).take
+    ((l ++ ([] : SPath) ++ ([] : SPath)).length - (([] : SPath).length + ([] : SPath).length)) = l := by
+  have e : l ++ ([] : SPath) ++ ([] : SPath) = l := (List.append_nil _).trans (List.append_nil _)
+  rw [e]
+  simp
 
 theorem guard_off {b : Bool} {α : Type} {v : α}
     (h : ((guard (b = true) : Option Unit) >>= fun _ => some v) = none) : b = false := by
@@ -235,9 +246,9 @@ theorem part_source (h : PartOf cells f r) : ∃ q s p payload y b steps, stmtAt
           subst none_
           have empty : path = [] := by simpa [wildPath] using sel.symm
           subst empty
-          have before := prior head b hb
-          simp only [List.append_nil, List.length_nil, Nat.add_zero, Nat.sub_zero, List.take_length]
-            at before below known
+          have before : bindingOwner cells f n b above.path = none :=
+            (congrArg (bindingOwner cells f n b) (take_empty above.path)).symm.trans (prior head b hb)
+          simp only [List.append_nil] at below known
           exact ⟨n, q, above, Nat.le_trans (Nat.le_succ n) le, earlier, below, known, aboveOff, before⟩
         · next no =>
           obtain ⟨_, start, found⟩ := Option.bind_eq_some_iff.1 found

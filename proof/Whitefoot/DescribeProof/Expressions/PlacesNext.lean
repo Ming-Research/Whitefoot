@@ -37,7 +37,7 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
   own := fun cut direct r root use v holds covers kp reached w here =>
     own_base given (measures_of_reading given) P.settles cut direct r root use v holds covers kp reached w here
   through := fun cut _ _ goes use _ holds covers ordinary _ reached content =>
-    ref_base given P.held.run (measures_of_reading given) P.settles P.through cut goes use holds covers ordinary reached content
+    ref_base given P.held (measures_of_reading given) P.settles P.through cut goes use holds covers ordinary reached content
   number := fun cut _ _ goes empty use _ holds covers n =>
     number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n
   formal := by
@@ -52,7 +52,7 @@ theorem cut_facts (given : OperandPremises env start received m prior s f K fn r
         cases goes'
         exact ⟨_, content⟩
     obtain ⟨refTy, ty, base⟩ :=
-      ref_base given P.held.run (measures_of_reading given) P.settles P.through cut goes use holds covers (fun empty w n => by
+      ref_base given P.held (measures_of_reading given) P.settles P.through cut goes use holds covers (fun empty w n => by
         have none_ := (number_read_of P.through ((cut.through goes use).whole empty) empty holds covers n).1.1
         rw [root] at none_
         cases none_) reached content
@@ -111,7 +111,7 @@ theorem constant_present (given : OperandPremises env start received m prior s f
       · obtain ⟨empty, w, n⟩ := number
         exact ⟨w.value, by rw [(reached.number goes empty n).1]; exact number_stored n.table⟩
       obtain ⟨_, _, base⟩ :=
-        ref_base given P.held.run (measures_of_reading given) P.settles P.through cut goes use holds covers
+        ref_base given P.held (measures_of_reading given) P.settles P.through cut goes use holds covers
           (fun empty w n => number ⟨empty, w, n⟩) reached content
       exact (base.found prem.laws says).2
     rcases reached with ⟨r, none_, root, says⟩ | ⟨ref, goes, ⟨p, ks, content, says⟩ | ⟨b', es, ks, content, says⟩⟩

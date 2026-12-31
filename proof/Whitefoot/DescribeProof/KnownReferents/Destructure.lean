@@ -67,7 +67,7 @@ theorem taken_apart (reads : StateReading src prm sp consts) (hf : f ∈ src.fns
     (kids : s.kids = s0.stmt.kids.map fun k => if k.prod == "place" then v else k)
     (kind : v.prod = "place")
     (origin : RootTypes.PlaceOrigin m p v) :
-    TakenApart (sourceFixes sp f) rd (Operand f q m) s q v := by
+    TakenApart (sourceFixes (prm.storage src) sp f) rd (Operand f q m) s q v := by
   have R := root_of (stmt_derived reads hf hs)
   constructor
   · rcases origin with same | ⟨y, rfl, held, _⟩

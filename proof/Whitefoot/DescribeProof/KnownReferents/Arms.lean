@@ -8,8 +8,9 @@ public import Whitefoot.DescribeProof.KnownReferents.Scopes
 /-!
 # A match keeps fixed references (part L8, #2193)
 
-An arm binds payloads, never a whole referent. On a consuming match
-the final write waits until after the payloads have been read.
+An arm binds payloads, never a whole referent: one that a match through a reference
+binds refers to a fixed part where the source knows the place matched on. On a
+consuming match the final write waits until after the payloads have been read.
 -/
 
 @[expose] public section
@@ -23,24 +24,20 @@ variable {σ : StateSetting} {src : Source} {prm : RowParams} {sp : SourceStateP
   {consts : List (String × Owned)} {f : SourceFn} {q : SPos} {m : PartMove}
   {s s0 : Tree} {F : Fixes} {v : String} {as : List (Act σ)}
 
-def ArmClear (F : Fixes) (s : Tree) (pos : SPos) : Prop :=
-  ∀ k arm, (armsOf s)[k]? = some arm → ∀ p ∈ armBinders arm, ¬F.Whole (binderName p.2 (pos ++ [k]))
+/-- Each binder of an arm refers to nothing the source fixes, or to a fixed part
+that its payload gives; `N` names the arm's versions. -/
+def ArmFit (F : Fixes) (s : Tree) (pos : SPos) (opt : Option (Matched σ)) (N : Nat → String → String) : Prop :=
+  ∀ k arm, (armsOf s)[k]? = some arm → ∀ b ∈ armBinders arm, ¬ F.Whole (binderName b.2 (pos ++ [k])) ∨
+    F.part (binderName b.2 (pos ++ [k])) ∧ F.version (binderName b.2 (pos ++ [k])) (N k s!"version {b.2}") ∧
+      (∀ R, ¬ F.refers (binderName b.2 (pos ++ [k])) R) ∧
+      ∀ m, opt = some m → ∀ name variant field take, m.payload name variant field = some take → MakesPart F take name
 
-theorem arm_clear (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
-    (hs : stmtAt f.body q = some s0) (b : RootTypes.Back s0 m s)
-    (kind : (testKind? s).getD s.prod = "match_stmt") : ArmClear (sourceFixes sp f) s q := by
-  have kind := RootTypes.matched_kind kind
+/-- No arm binds a reference to the whole of a root. -/
+theorem arm_no_root (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) (hs : stmtAt f.body q = some s0)
+    (orig : (matched s0.stmt).prod = "match_stmt" ∨ (matched s0.stmt).prod = "value_match") {r R : String}
+    (site : AtStmt f r q) : ¬ Points f r R := by
+  intro point
   have D := stmt_derived reads hf hs
-  obtain ⟨plain, _, _, _, prod, kids, _⟩ := matched_back b (RootTypes.root_of D) kind
-  have orig : (matched s0.stmt).prod = "match_stmt" ∨ (matched s0.stmt).prod = "value_match" := by
-    rw [prod]
-    exact kind
-  rintro k arm ha p hp (⟨_, point⟩ | part)
-  rotate_left
-  · exact part.elim
-  obtain ⟨ha0, hp0, _⟩ := RootTypes.arm_back b plain kids ha hp
-  have site : AtStmt f (binderName p.2 (q ++ [k])) q :=
-    ⟨s0, p.2, hs, RootTypes.arm_binding orig ha0 hp0⟩
   have origin := Points.localOrigin reads hf point site hs
   unfold matched at orig
   cases form : valueForm? s0.stmt with
@@ -59,9 +56,54 @@ theorem arm_clear (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
     rw [RootTypes.let_alone D.self is mem (RootTypes.right_part _ right) (by decide) ne] at found
     cases found
 
+/-- The binders of a match's arms, its edges being those of phase 0 where one refers
+to a fixed part: the scrutinee is then a place, which phase 1 never matches. -/
+theorem arm_fit (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
+    (hs : stmtAt f.body q = some s0) (b : RootTypes.Back s0 m s)
+    (kind : (testKind? s).getD s.prod = "match_stmt") {opt : Option (Matched σ)} {N : Nat → String → String}
+    (gives : ∀ c p, (matched s).kids.find? (·.prod == "expr") = some c → scrutineeThrough? c = some p →
+      (∀ k t, N k t = s!"{q}.{0} {s!"arm {k} {t}"}") ∧
+      Formed.Gives opt fun m => ∀ name variant field take, m.payload name variant field = some take →
+        MakesPart (sourceFixes (prm.storage src) sp f) take name) :
+    ArmFit (sourceFixes (prm.storage src) sp f) s q opt N := by
+  have kind := RootTypes.matched_kind kind
+  have D := stmt_derived reads hf hs
+  obtain ⟨plain, _, _, _, prod, kids, only⟩ := matched_back b (RootTypes.root_of D) kind
+  have orig : (matched s0.stmt).prod = "match_stmt" ∨ (matched s0.stmt).prod = "value_match" := by
+    rw [prod]
+    exact kind
+  intro k arm ha p hp
+  obtain ⟨ha0, hp0, _⟩ := RootTypes.arm_back b plain kids ha hp
+  have site : AtStmt f (binderName p.2 (q ++ [k])) q :=
+    ⟨s0, p.2, hs, RootTypes.arm_binding orig ha0 hp0⟩
+  have root := fun R => arm_no_root reads hf hs orig (R := R) site
+  by_cases part : PartOf (prm.storage src) f (binderName p.2 (q ++ [k]))
+  rotate_left
+  · exact .inl fun whole => whole.elim (fun ⟨R, point⟩ => root R point) part
+  obtain ⟨p0, payload, _, _, _, from_, _⟩ := part_site reads hf part site hs
+  have from_ : RootTypes.FromArm s0.stmt q (binderName p.2 (q ++ [k])) p0 payload := by
+    rcases from_ with ⟨⟨_, _, _, _, _, _, _, _, name, _⟩, _⟩ | arm
+    · exact absurd (RootTypes.binder_position name) (by simp)
+    · exact arm
+  have version := from_
+  obtain ⟨e0, _, _, _, _, _, expr0, through0, _⟩ := from_
+  have expr0 : (matched s0.stmt).kids.find? (·.prod == "expr") = some e0 := expr0
+  have back := expr0
+  rw [kids, RootTypes.find_back b.atoms] at back
+  obtain ⟨c, expr, rfl⟩ := Option.map_eq_some_iff.1 back
+  have same := (RootTypes.dispatched_back b.atoms (RootTypes.found_prod expr) (b.plain.imp id fun ⟨e, he, moves⟩ => by
+    rw [(only _ expr0).2 e he] at moves
+    exact moves)).2
+  rw [through0, Option.isSome_some] at same
+  obtain ⟨p1, through⟩ := Option.isSome_iff_exists.1 same
+  obtain ⟨names, makes⟩ := gives c p1 expr through
+  refine .inr ⟨part, ?_, root, makes⟩
+  show Version f _ _
+  exact .inr ⟨q, s0, site, hs, .inr ⟨k, p.2, p0, payload, version, rfl, names k _⟩⟩
+
 theorem value_ok (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) (formal : FormalRoots sp f)
     (q : SPos) (v : String) :
-    MatchOK (sourceFixes sp f) (Matched.value (σ := σ) (binderName "%scrutinee" q) v) :=
+    MatchOK (sourceFixes (prm.storage src) sp f) (Matched.value (σ := σ) (binderName "%scrutinee" q) v) :=
   ⟨.calm (machine_clear reads hf (x := "%scrutinee") (by decide) q) .nil,
     walks_one (local_leave reads hf formal _ _), fun _ h => by cases h⟩
 
@@ -76,42 +118,32 @@ theorem walks_pairs {before after : List (Act σ)} {pairs : List (Act σ × Act 
     obtain ⟨l, hl, rfl⟩ := List.mem_map.1 ha
     exact (each l hl).2
 
-theorem arm_walks {opt : Option (Matched σ)} (safe : Formed.Gives opt (MatchOK F))
-    (clear : ArmClear F s q) {after : List (Act σ)} (u : Walks F after) (step : RootTypes.ArmStep s q v opt after as) : Walks F as := by
+theorem arm_walks {opt : Option (Matched σ)} {N : Nat → String → String} (safe : Formed.Gives opt (MatchOK F))
+    (fit : ArmFit F s q opt N) {after : List (Act σ)} (u : Walks F after)
+    (step : RootTypes.ArmNamed s q v opt N after as) : Walks F as := by
   obtain ⟨a, k, _, _, ha, rfl | ⟨x, _, _, takes, hx, _, rfl, all⟩⟩ := step
   · exact .calm trivial u
   have ok := safe x hx
-  refine .calm trivial ((walks_pairs ok.hold ?_ u).append ok.drop)
-  intro l hl
-  obtain ⟨b, hb, name, take, _, pay, rfl⟩ := all l hl
-  exact ⟨ok.payload name _ b.1 take pay, clear k a ha b hb⟩
+  refine .calm trivial (Walks.append ?_ ok.drop)
+  rw [List.append_assoc, List.append_assoc]
+  refine ok.hold.append (WalksFrom.after_calm ?_ (WalksFrom.append (u.from _) (WalksFrom.declares ?_)))
+  · intro d hd
+    obtain ⟨l, hl, rfl⟩ := List.mem_map.1 hd
+    obtain ⟨b, _, name, take, pay, rfl⟩ := all l hl
+    exact ok.payload name _ b.1 take pay
+  · intro d hd
+    obtain ⟨l, hl, rfl⟩ := List.mem_map.1 hd
+    obtain ⟨b, hb, name, take, pay, rfl⟩ := all l hl
+    rcases fit k a ha b hb with clear | ⟨part, version, apart, makes⟩
+    · exact .inl clear
+    · exact .inr ⟨_, _, _, _, rfl, part, version, apart,
+        .inl ⟨take, List.mem_map.2 ⟨_, hl, rfl⟩, makes x hx _ _ _ _ pay⟩⟩
 
 theorem arm_locals {est : List String} (h : est = [] ∨ ∃ k, est = (boundIn s k (q ++ [k])).map (·.2)) :
     Locals est := by
   rcases h with rfl | ⟨k, rfl⟩
   · exact fun _ h => by cases h
   · exact bound_locals _ _ _
-
-theorem WalksFrom.take {ok : String → Prop} (h : WalksFrom F ok as) (n : Nat) : WalksFrom F ok (as.take n) := by
-  induction h generalizing n with
-  | nil => rw [List.take_nil]; exact .nil
-  | calm c _ ih =>
-    cases n with
-    | zero => exact .nil
-    | succ n => exact .calm c (ih n)
-  | pair c p _ ih =>
-    cases n with
-    | zero => exact .nil
-    | succ n =>
-      cases n with
-      | zero => exact .calm c .nil
-      | succ n => exact .pair c p (ih n)
-  | part p v a o _ ih =>
-    cases n with
-    | zero => exact .nil
-    | succ n => exact .part p v a o (ih n)
-
-theorem Walks.take (h : Walks F as) (n : Nat) : Walks F (as.take n) := WalksFrom.take h n
 
 theorem Walks.writes (h : Walks F as) {r path what ver} (mem : .write r path what ver ∈ as) :
     Calm F (Act.write (σ := σ) r path what ver) := by

@@ -141,7 +141,7 @@ theorem through_first {y : Tok} {steps : List Tree} (use : throughReferent f pos
 /-- Even a source place whose path or run prevents the whole-root shortcut
 cannot start at a fixed reference binding. -/
 theorem within_clear : ∀ n pos r rp, referentWithin f (fnPositions f) n pos r = some rp →
-    ¬ (sourceFixes sp f).Whole rp.root := by
+    ¬ (sourceFixes (prm.storage src) sp f).Whole rp.root := by
   intro n
   induction n with
   | zero => intro pos r rp h; unfold referentWithin at h; cases h
@@ -188,9 +188,9 @@ theorem within_clear : ∀ n pos r rp, referentWithin f (fnPositions f) n pos r 
       · cases h
 
 theorem place_clear {rp : ReferentPlace} (h : referentPlaceAt f pos r = some rp) :
-    ¬ (sourceFixes sp f).Whole rp.root := within_clear reads hf _ _ _ rp h
+    ¬ (sourceFixes (prm.storage src) sp f).Whole rp.root := within_clear reads hf _ _ _ rp h
 
-theorem referent_clear {root : String} (h : referentAt f pos r = some root) : ¬ (sourceFixes sp f).Whole root := by
+theorem referent_clear {root : String} (h : referentAt f pos r = some root) : ¬ (sourceFixes (prm.storage src) sp f).Whole root := by
   unfold referentAt at h
   obtain ⟨rp, found, h⟩ := Option.bind_eq_some_iff.1 h
   split at h
@@ -203,7 +203,7 @@ omit reads hf in
 earlier position of the function. -/
 theorem set_clear {x : Tok} (hs : stmtAt f.body pos = some s) (is : s.stmt.prod = "set_stmt")
     (found : s.stmt.kids.find? (·.prod == "place") = some p) (bare : p.kids = [.node "pbase" [.leaf x]])
-    (named : (scopeAt f pos).lookup x.text = some r) : ¬ (sourceFixes sp f).Whole r := by
+    (named : (scopeAt f pos).lookup x.text = some r) : ¬ (sourceFixes (prm.storage src) sp f).Whole r := by
   intro whole
   have yes : rebindsRoot f (fnPositions f) r = true := by
     unfold rebindsRoot
@@ -248,7 +248,7 @@ theorem scope_apart {x : String} (named : (scopeAt f pos).lookup x = some r) (y 
     exact RootTypes.binder_no_referent x y p
 
 theorem released_clear {pt : SourcePt} {gone : List String} (fn : pt.fn = f.name)
-    (mem : r ∈ releasedRoots prm pt gone) : ¬ (sourceFixes sp f).Whole r := by
+    (mem : r ∈ releasedRoots prm pt gone) : ¬ (sourceFixes (prm.storage src) sp f).Whole r := by
   intro whole
   have no := reads.known.released f hf pt gone fn r mem
   exact Bool.noConfusion ((whole_known whole).symm.trans no)

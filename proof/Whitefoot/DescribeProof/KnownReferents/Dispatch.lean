@@ -36,7 +36,7 @@ theorem dispatch (reads : StateReading src prm sp consts) (hf : f ∈ src.fns)
     (hs : stmtAt f.body q = some s0) (b : Back s0 m s) (names : RowNames sp f q m rd)
     (kind : (testKind? s).getD s.prod = "match_stmt")
     (expr : (matched s).kids.find? (·.prod == "expr") = some e) :
-    Dispatch (sourceFixes sp f) rd (Operand f q m) e := by
+    Dispatch (sourceFixes (prm.storage src) sp f) rd (Operand f q m) e := by
   have R := root_of (stmt_derived reads hf hs)
   obtain ⟨_, other, node, _, _, kids, only⟩ := matched_back b R (RootTypes.matched_kind kind)
   have found : (matched s0.stmt).kids.find? (·.prod == "expr") = some (m.written e) := by
@@ -91,6 +91,64 @@ theorem MatchOK.payload {m : Matched σ} (ok : MatchOK F m) (name variant field 
   · split
     · exact Formed.gives_some trivial
     · exact Formed.gives_map (Formed.gives_any _) fun _ _ => trivial
+
+/-- A call names no place to dispatch on. -/
+theorem called_through {caller : String} {dc : DeclaredCall σ} (called : declaredCall? prm sp src caller e = some dc) :
+    scrutineeThrough? e = none := by
+  have no : ∀ ak, e.kids ≠ [.node "atom" ak] := by
+    intro ak atom
+    unfold declaredCall? callOf instanceOf? at called
+    rw [atom] at called
+    cases called
+  unfold scrutineeThrough?
+  split
+  · next hk => exact absurd hk (no _)
+  · next hk => exact absurd hk (no _)
+  · rfl
+
+/-- A match through a reference gives each binder a reference to the payload: of
+the place's root, or below the reference that reaches it. -/
+theorem matched_parts {refOf : σ.Ty → Option σ.Ty} (through : scrutineeThrough? e = some p) (is : p.prod = "place") :
+    Gives (matchedOf rd refOf fuel tmp v e) fun m => ∀ name variant field take,
+      m.payload name variant field = some take → MakesPart F take name := by
+  have shape : (dispatchedExpr e).kids = [.node "atom" [p]] := by
+    rw [dispatchedExpr, through]
+    rfl
+  unfold matchedOf
+  extract_lets byRef place
+  have on : byRef = true := by simp [byRef, through]
+  have good : ∀ p, Gives (place p) fun m => ∀ name variant field take,
+      m.payload name variant field = some take → MakesPart F take name := by
+    intro p
+    simp only [place]
+    refine Formed.gives_bind (Formed.gives_any _) fun ⟨_, at_⟩ _ => ?_
+    dsimp only
+    cases hx : at_.through.or (if byRef then some v else none) with
+    | none => cases h : at_.through <;> simp [h, on] at hx
+    | some y =>
+      cases root : at_.root with
+      | none =>
+        refine Formed.gives_some fun name variant field take pay => ?_
+        unfold Matched.payload at pay
+        simp only [on, Bool.not_true, Bool.false_eq_true, ite_false] at pay
+        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 pay
+        exact .inr (.inl ⟨_, _, _, rfl⟩)
+      | some r =>
+        refine Formed.gives_some fun name variant field take pay => ?_
+        unfold Matched.payload at pay
+        simp only at pay
+        obtain ⟨_, _, rfl⟩ := Option.map_eq_some_iff.1 pay
+        exact .inl ⟨_, _, _, rfl⟩
+  split
+  · next w p' hk =>
+    rw [shape] at hk
+    cases hk
+  · next p' hk =>
+    rw [shape] at hk
+    have same : p' = p := (List.cons.inj (Tree.node.inj (List.cons.inj hk).1).2).1.symm
+    rw [same, ite_eq_left (show (p.prod == "place") = true by rw [is]; rfl)]
+    exact good p
+  · next no => exact absurd shape (no _)
 
 theorem matched_ok (I : Inputs F rd A) (input : Dispatch F rd A e) {refOf : σ.Ty → Option σ.Ty}
     (held : MatchOK F (Matched.value (σ := σ) tmp v)) :

@@ -161,7 +161,7 @@ theorem place_inputs {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {
   obtain ⟨initial, _, done, rest, _, transfer, rfl, _, _⟩ := edge
   have hf : f ∈ (R.source src).fns := List.mem_of_find?_eq_some fn
   have nameEq : (SPt.of frame.point).fn = f.name := (RootTypes.named_fn fn).symm
-  have along := walked_along (G := sourceFixes (R.stateParams src)) accepts reads laws
+  have along := walked_along (G := sourceFixes ((R.params src).storage (R.source src)) (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) hf (SPt.of frame.point) initial
     (done ++ (walked ++ uses) ++ rest)
   obtain ⟨⟨wf, _⟩, walk⟩ := along done ((walked ++ uses) ++ rest) transfer nameEq (List.append_assoc _ _ _)

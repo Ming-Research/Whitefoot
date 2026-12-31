@@ -49,7 +49,7 @@ variable (reads : StateReading src prm sp consts) (hf : f ∈ src.fns) (formal :
 include reads hf formal
 
 theorem held_leaves (m : PartMove) (q : SPos) :
-    Walks (sourceFixes sp f) ((m.names q).map fun (_, r) => Act.leave (σ := σ) r) := by
+    Walks (sourceFixes (prm.storage src) sp f) ((m.names q).map fun (_, r) => Act.leave (σ := σ) r) := by
   refine walks_all fun a ha => ?_
   obtain ⟨_, mem, rfl⟩ := List.mem_map.1 ha
   obtain ⟨⟨x, _⟩, _, rfl⟩ := List.mem_map.1 mem
@@ -57,18 +57,18 @@ theorem held_leaves (m : PartMove) (q : SPos) :
 
 theorem list_walks (hs : stmtAt f.body pt.pos = some s)
     (stage : listStage? prm src f.name s.stmt pt.phase = some (es, i, second)) (fuel : Nat) :
-    EdgeList (sourceFixes sp f) (listEdges prm sp src f pt (scopeReads prm sp src f pt.pos) fuel es i second) := by
+    EdgeList (sourceFixes (prm.storage src) sp f) (listEdges prm sp src f pt (scopeReads prm sp src f pt.pos) fuel es i second) := by
   have held := RootTypes.stage_held hs stage
   obtain ⟨is, list⟩ := stage_list stage
   have R := root_of (stmt_derived reads hf hs)
   unfold listEdges
   extract_lets nm value
   have hValue : ∀ {m : PartMove} {rd e leaves}, RowNames sp f pt.pos m rd →
-      Args (Operand f pt.pos m) e → Walks (sourceFixes sp f) leaves →
-      EdgeList (sourceFixes sp f) (value rd e leaves) := by
+      Args (Operand f pt.pos m) e → Walks (sourceFixes (prm.storage src) sp f) leaves →
+      EdgeList (sourceFixes (prm.storage src) sp f) (value rd e leaves) := by
     intro m rd e leaves names args done
     have I := source_inputs reads hf names
-    have quiet : ∀ {acts owns}, Walks (sourceFixes sp f) acts → EdgeList (sourceFixes sp f)
+    have quiet : ∀ {acts owns}, Walks (sourceFixes (prm.storage src) sp f) acts → EdgeList (sourceFixes (prm.storage src) sp f)
         (mkEdge f pt [] 0 (some ((pt.pos, afterListed es.length i), [])) (acts ++ leaves) none owns) :=
       fun w => edge_walk reads hf formal (fun _ h => by cases h)
         (literal_site _ (by unfold afterListed; split <;> omega)) (w.append done)

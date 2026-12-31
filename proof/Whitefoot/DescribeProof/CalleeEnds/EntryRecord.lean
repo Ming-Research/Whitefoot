@@ -206,11 +206,11 @@ theorem recorded_states (accepts : R.Accepts src) (reads : R.Reads src) (laws : 
     {f : SourceFn} (hf : f ∈ (R.source src).fns) {sig : EntrySig (R.setting src)}
     (entry : (R.stateParams src).entry f = some sig) :
     ∀ p st, stateAt (R.symbolic src) (R.derives src) p = some st → p.fn = f.name →
-      Recorded (sourceFixes (R.stateParams src) f) (entryRoots (R.setting src) sig) st := by
+      Recorded (sourceFixes ((R.params src).storage (R.source src)) (R.stateParams src) f) (entryRoots (R.setting src) sig) st := by
   intro p st h
   refine (RootTypes.code_induction (acceptedCodeFormed R src accepts reads)
     (fun p st => p.fn = f.name →
-      Recorded (sourceFixes (R.stateParams src) f) (entryRoots (R.setting src) sig) st)
+      Recorded (sourceFixes ((R.params src).storage (R.source src)) (R.stateParams src) f) (entryRoots (R.setting src) sig) st)
     (fun p _ st h came fn => ?_) p st h).2.2
   obtain ⟨i, mem⟩ := stated_entry reads h
   have I := (part_walks R src (source_walks R src accepts reads laws f hf) entry).1 _ (in_part reads hf mem fn)
@@ -250,10 +250,10 @@ theorem parameter_ordinary (accepts : R.Accepts src) (reads : R.Reads src) (laws
     {f : SourceFn} (hf : f ∈ (R.source src).fns) {p : SPt} {st : State (R.setting src)}
     (at_ : stateAt (R.symbolic src) (R.derives src) p = some st) (fn : p.fn = f.name) {x : String}
     (param : x ∈ f.params) : st.formal? x = none := by
-  obtain ⟨w, good⟩ := good_states (G := sourceFixes (R.stateParams src)) accepts reads laws
+  obtain ⟨w, good⟩ := good_states (G := sourceFixes ((R.params src).storage (R.source src)) (R.stateParams src)) accepts reads laws
     (source_sound accepts reads laws) (source_walks R src accepts reads laws) p st at_ f hf fn
   rw [formal_known w, good.known]
-  cases found : (sourceFixes (R.stateParams src) f).known.lookup x with
+  cases found : (sourceFixes ((R.params src).storage (R.source src)) (R.stateParams src) f).known.lookup x with
   | none => rfl
   | some d =>
     obtain ⟨_, _, entry, _, placed, _⟩ := RootTypes.part_placed R src accepts reads laws hf
