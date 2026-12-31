@@ -130,6 +130,27 @@ above: the cache is the caller's, and an inactive cache directory can be
 removed as a unit. This answers the check-only workload for a small program,
 not for a large one.
 
+## The historical x86-64 AddressSanitizer crash
+
+This is a record of earlier evidence, not a new reproduction. Item 238's
+unmerged branch emitted dispatch calls with `preserve_nonecc` and the
+`no_callee_saved_registers` attribute. With the host LLVM 22 on x86-64, in
+check run 45865199275, the program of
+`programs::heap::owned_link_cursors_walk_edit_and_reset_lists_and_trees`
+built under AddressSanitizer ended on SIGSEGV with the instruction pointer
+equal to a data address. The calling function had a realigned frame
+(`andq $-32, %rsp`) and saved RBP around the attributed call. Commit
+0e3f19dc0f on that branch avoided the shape with an entry function. Two small
+programs did not reproduce the crash: a direct attributed call from a
+function with an over-aligned local, and a read of the stack pointer at the
+first instruction of the called part. There is therefore no minimal witness,
+and whether it is an LLVM defect is not established.
+
+The current emitter writes `preserve_nonecc` calls without that attribute.
+`preserve_none_dispatch_has_no_conflicting_callee_saved_register_contract`
+keeps the combination out of generated dispatch. It does not show that the
+combination was the cause.
+
 ## Runtime storage boundaries
 
 The concurrent map retains spare cell arrays only after the last table user
