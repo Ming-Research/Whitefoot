@@ -333,3 +333,15 @@ operators, order and `BEq`. A trial of the same rule on conversions between
 built-in types also rejected harmless new ones such as `Coe Nat (List Nat)`,
 for which Lean has no standard instance to compare with. Whether to restrict
 conversions, and how far, is a choice of its own.
+
+## Loops and state
+
+On 2026-12-31 each of these compiled with the pinned Lean, in a file of its own,
+and `#print axioms` reported none. The check examines none of the classes.
+
+| Replacement | What it proves by `rfl` |
+| --- | --- |
+| `ForIn m (List Nat) Nat` that returns its start | a `for` loop that adds `[1,2,3]` gives 0 |
+| `ForIn' m (List Nat) Nat` that does so | the same, with and without `h :`, as `ForIn` of a list comes from it |
+| `MonadStateOf Nat (StateM Nat)` whose `get` gives 7 | `get` run at 1 gives 7 |
+| `MonadState Nat (StateM Nat)` whose `get` gives 9 | `get` run at 1 gives 9 |

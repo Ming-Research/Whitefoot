@@ -1,0 +1,113 @@
+# Where the machine time of the Lean checks goes
+
+For #2320, read on December 31, 2026, after the division by measured speeds
+(#2436) and the longer limits (#2378) had merged. The question was how much
+machine time a divided Lean build repeats, and which change would save some.
+
+## The load
+
+The engine's records of the fast workflow cover 10.1 hours of that day:
+
+| checks with `proof` | runs | jobs | machine minutes |
+| --- | ---: | ---: | ---: |
+| one machine, `proof` alone | 157 | 542 | 1,035 |
+| one machine, with other checks | 253 | 1,180 | 2,608 |
+| divided, `proof` alone | 90 | 1,059 | 7,551 |
+| divided, with other checks | 242 | 3,077 | 27,964 |
+
+The parts alone took 31,073 minutes, about 51 machines on the average. Of 200
+divided runs of 41 works, each on a commit of its own, 158 had a failed part.
+Of the 159 pairs of runs that follow each other in one work, 21 began within 10
+minutes, 87 within 30, and 11 began before the parts of the run before had ended.
+Those 11 earlier runs took 1,382 of the 20,879 minutes. The records do not say
+whether anybody used their results.
+
+## Work that several machines repeat
+
+Lean itself compiles each module once since #2436. Each machine still compiles
+and links the C code of the modules it takes. `lean-part-costs.pl` sums the times
+Lake prints for that, as elapsed times, over the four processors of every machine
+from its first to its last line (`lean-part-costs-2026-12-31.tsv`):
+
+| runs | repeated seconds | of the capacity | median run |
+| --- | ---: | ---: | ---: |
+| 40 recent divided fast checks | 8,848 | 1.2% | 0.5% |
+| 75 divided formal checks | 89,085 | 3.6% | 0.6% |
+| 52998463903, from nothing | 28,771 | 44% | |
+
+(Runs 53035901578 and 53039428391. Some of the formal checks predate #2436.) The
+C code of a module changes seldom: a changed proof or an importer rebuilt for it
+leaves the `.c` file as it was, and Lake keeps the compiled code. The two fifths
+measured in lean-machine-speeds.md are those of a build from nothing, which only
+a new toolchain or lakefile asks for. Machines that also exchanged these files
+would save about 1% in daily use, so this is not done.
+
+## Other numbers of machines
+
+`lean-replay.pl` takes the seconds of each module from the products of twelve
+passed runs, divided by the speed of its machine, and ends them on 3, 4, 6 and 8
+equal machines with the workflow's own division. A part spends about 105 s
+outside the build. Together the twelve end after 6,747 s on eight machines and
+7,977 s on six: six take about 13% less machine time and 18% longer to build.
+The decision for eight was taken on such numbers, and these do not change it.
+
+## Steadier times to divide by
+
+The kept times of one module differ between builds. With the times of the run
+itself, which no record can know, the twelve builds would end after 6,050 s
+instead of 6,747 s, 10% sooner. The shortest of the last five records gives
+6,613 s (2%), their median 6,691 s (1%). That is not worth keeping several records.
+
+## Compiling the edited modules first
+
+Of 211 divided runs, 82 compiled under 2,400 s of Lean, which one machine does in
+ten minutes. In 79 of them a module failed and what imports it was never
+compiled. One machine could compile the edited modules before the build is
+divided. `lean-first-modules.pl` works out what would be left for 63 runs
+(`lean-first-modules-2026-12-31.tsv`): where the edited modules take at most 120 s,
+45 runs would do this, 8 would then need one machine instead of eight, and 37
+would begin their parts about 114 s later. The machine time saved is 1.1%. In
+many of the short runs the module that failed was not an edited one. This is
+not done either.
+
+An estimate counts every importer of an edited module. Run 53035972170 was
+estimated at about 300 s on each of eight machines and compiled 3 modules in 6 s.
+
+## The fixed cost of a machine
+
+Means of the 318 passed parts of the fast checks sampled:
+
+| step | seconds |
+| --- | ---: |
+| build | 591.5 |
+| restore the kept build | 53.0 |
+| install Lean | 14.5 |
+| check out | 11.9 |
+| take the scripts of the exchange | 9.0 |
+| measure the speed | 5.6 |
+
+The scripts are five files of the workflow's own commit, for which the step
+fetches that commit whole. In run 53041002556 the fetch took 11.1 s, and 0.46 s
+with `--filter=blob:none`, with 0.02 s to read the files.
+
+## The jobs around a check on one machine
+
+A check of `proof` alone on one machine takes four jobs: the choice of the start
+(21 s), the check (363 s), the results and, where a build was kept, the deletion
+of older ones. The check waited 12 s for its machine, and from the first job's
+creation to the last one's end 436 s passed.
+
+One job for everything would have to bear the name `proof`, and so would the last
+job of a divided check, since the first job learns only while it runs whether
+the build is divided. The engine sorts the jobs of a run by name and keeps the
+first of each name (`Reading::normalised` in wf-agents), so its records would hold
+the short first job and lose the result of the last. Two jobs of different
+names need no change there.
+
+A skipped job whose name is an expression is listed with the expression as its
+name (run 53041002556).
+
+## To repeat it
+
+The workflows that ran the scripts are `.github/workflows/tmp-lean-native.yml` at
+`7691d1e6cf`, `d862141a0a`, `c3b502394b`, `e562b95873` and `255274dad2`.
