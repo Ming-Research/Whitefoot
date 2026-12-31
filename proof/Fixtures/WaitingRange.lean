@@ -1,4 +1,6 @@
-import Fixtures.HandleTransfers
+import Fixtures.DeclaredPlaces
+import Fixtures.OwnershipCounterexamples
+import Whitefoot.Attempts
 
 /-!
 # Resolving an indexed handle in a single atomic begin

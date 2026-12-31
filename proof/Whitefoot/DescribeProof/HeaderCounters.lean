@@ -1,7 +1,7 @@
 module
 
 public import Whitefoot.DescribeProof.Formed
-public import Whitefoot.DescribeProof.Forms.Simple
+public import Whitefoot.DescribeProof.Forms.Edges
 
 /-!
 # The root of a loop's counter (part L8)

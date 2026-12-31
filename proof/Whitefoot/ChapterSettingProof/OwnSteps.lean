@@ -9,10 +9,9 @@ public import Whitefoot.DescribeProof.WaysKept.Bridge
 # The chapters' setting has every step chapter 7's cells have
 
 `ChapterInput.stepsCover`: from a type of a value, each part `I.cells` gives is one
-a step of the chapters' setting leads to. A type of a value is one no part of
-which is a reference's run or a view of a map's entries, for no value holds a
-reference [EXEC-1] (`Placeable`). `ChapterInput.stepsWithin`: the setting has no
-other step from such a type.
+a step of the chapters' setting leads to. No part of a stored type is a
+reference's run [TYPE-8] (`Placeable`). `ChapterInput.stepsWithin`: the setting
+has no other step from such a type.
 -/
 
 @[expose] public section
@@ -32,9 +31,9 @@ inductive PartType (tc : TypeCells Ty) : Ty → Ty → Prop
   | here (t : Ty) : PartType tc t t
   | part {t u v : Ty} : Child tc t u → PartType tc u v → PartType tc t v
 
-/-- No part of a type is a reference's run or a view of a map's entries. -/
+/-- No part of a stored type is a reference's run. -/
 def Placeable (I : ChapterInput) (t : Ty) : Prop :=
-  ∀ u, PartType I.cells t u → partMode u = some (.owned u) ∧ I.cells.entryView u = none
+  ∀ u, PartType I.cells t u → partMode u = some (.owned u)
 
 theorem Placeable.child {t u : Ty} (ok : Placeable I t) (step : Child I.cells t u) : Placeable I u :=
   fun v part => ok v (.part step part)
@@ -219,7 +218,7 @@ theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapte
         have at_ : (I.cells.fields s)[i]? = some v := by simpa [partTy, vs] using part
         have below := ok.child (.inl (List.mem_of_getElem? at_))
         exact ⟨_, placeTy_owned below,
-          field_step L (Bool.or_eq_false_iff.1 open_).1 vs at_ (below v (.here v)).1⟩
+          field_step L (Bool.or_eq_false_iff.1 open_).1 vs at_ (below v (.here v))⟩
       | cons first more =>
         have at_ : (((I.cells.variants s)[tag]?).getD [])[i]? = some v := by simpa [partTy, vs] using part
         cases variant : (I.cells.variants s)[tag]? with
@@ -227,16 +226,16 @@ theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapte
         | some us =>
           have at_ : us[i]? = some v := by simpa [variant] using at_
           have below := ok.child (.inr (.inl ⟨us, List.mem_of_getElem? variant, List.mem_of_getElem? at_⟩))
-          exact ⟨_, placeTy_owned below, payload_step L plain variant at_ (below v (.here v)).1⟩
+          exact ⟨_, placeTy_owned below, payload_step L plain variant at_ (below v (.here v))⟩
     | _ => cases part
   slots t s v tag k known _ elem := by
     obtain ⟨rfl, ok⟩ := placeTy_spec known
     have below := ok.child (.inr (.inr elem))
-    have mode := (below v (.here v)).1
+    have mode := below v (.here v)
     have own := ok s (.here s)
     have path : I.chapterSetting.toRelSetting.slotPath (.owned s) k = [Layout.slots, k] := by
       show (if (MT.owned s).isRun then [] else [Layout.slots]) ++ [k] = _
-      rw [(partMode_some own.1).2]
+      rw [(partMode_some own).2]
       rfl
     refine ⟨_, placeTy_owned below, ?_⟩
     rw [← path]
@@ -257,7 +256,7 @@ theorem stepsCover (L : I.Lawful) (plain : StructsPlain I) : StepsCover I.chapte
   words t s z known word := by
     obtain ⟨rfl, ok⟩ := placeTy_spec known
     show (!(MT.owned s).isRun && wordPath I.cells s z) = true
-    rw [(partMode_some (ok s (.here s)).1).2, Bool.not_false, Bool.true_and]
+    rw [(partMode_some (ok s (.here s))).2, Bool.not_false, Bool.true_and]
     exact word
 
 /-- No row with parts is a handle's. -/
@@ -420,7 +419,7 @@ theorem stepsWithin (plain : StructsPlain I) : StepsWithin I.chapterSetting I.ce
   apply stepsWithinMap plain
   · intro m t h
     obtain ⟨rfl, ok⟩ := placeTy_spec h
-    exact ⟨rfl, (partMode_some (ok t (.here t)).1).2⟩
+    exact ⟨rfl, (partMode_some (ok t (.here t))).2⟩
   · intro s v h step _
     exact placeTy_owned ((placeTy_spec h).2.child step)
 
@@ -429,10 +428,9 @@ theorem placeTy_word (I : ChapterInput) : ∃ u, I.placeTy u = some I.cells.word
   have fields : I.cells.fields (.int 64 false) = [] := rfl
   have variants : I.cells.variants (.int 64 false) = [] := rfl
   have elem : I.cells.elem (.int 64 false) = none := rfl
-  have view : I.cells.entryView (.int 64 false) = none := rfl
   refine ⟨.owned (.int 64 false), placeTy_owned fun u part => ?_⟩
   cases part with
-  | here => exact ⟨rfl, view⟩
+  | here => rfl
   | part child _ =>
     exfalso
     rcases child with field | ⟨vs, variant, _⟩ | slot
@@ -462,7 +460,7 @@ theorem windowSteps (I : ChapterInput) : WindowSteps I.chapterSetting I.cells I.
     obtain ⟨rfl, ok⟩ := placeTy_spec known
     have slot : I.slot (.owned u) a z = some k := selected
     obtain ⟨n, measure, nonneg, inside, position⟩ := slot_spec slot
-    refine ⟨slotPath_stored (I := I) (partMode_some (ok u (.here u)).1).2 k, nonneg, ?_, ?_⟩
+    refine ⟨slotPath_stored (I := I) (partMode_some (ok u (.here u))).2 k, nonneg, ?_, ?_⟩
     · intro h c head cap
       rcases position with ⟨plain, eq⟩ | ⟨_, c', h', cap', head', _, eq⟩
       · exact (plain_slot plain h c _).trans eq.symm

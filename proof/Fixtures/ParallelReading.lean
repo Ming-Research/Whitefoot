@@ -1,3 +1,4 @@
+import Whitefoot.ReadProgram.ParallelLaws
 import Whitefoot.ReadProgram.Parallel
 import Whitefoot.SafetyProof.MemberActions
 import Fixtures.SharedOffsets
