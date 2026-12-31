@@ -1,11 +1,13 @@
 # The longest chain of Lean imports and the reach of the widely used files
 
 Read on 2026-12-31 for #2434, on main `56e1eb489a` (proof tree `05615d6824`),
-which has the shorter chain of PR #1638.
+which has the shorter chain of PR #1638. The slow files on the chain are divided
+since, and some imports narrowed: [what the division changed](#what-the-division-changed).
+The sections between describe the tree before it.
 
 ## How it is computed
 
-`lean-import-chain.py PROOF TIMES [MODULE...]` reads the imports from the
+`lean-import-chain.py PROOF TIMES[,TIMES...] [MODULE...]` reads the imports from the
 headers. A module weighs its recorded seconds, at least 1 s. The longest chain
 is the path of imports with the largest sum. A module's reach is itself and all
 that import it, directly or not.
@@ -128,13 +130,83 @@ the built library in the same run.
 Dropping every unused import in the model besides dividing the slow files would
 shorten the modeled chain by 3 s more, from 570 s to 567 s.
 
-## A model of the divided chain
+## What the division changed
 
-The parts' weights are assumed, not measured: 94 s for the proofs of
-`ReadProgram/Parallel`, 133 s for that of `DescriptorPrograms`, and 170 s in three
-files in series for the operand, row and last site lemmas of `RowReasons`. The
-other site lemmas of `RowReasons` need none of those. With them in the same file
-as the last site lemmas the chain is 570 s, and with a file of their own, of 10 to
-20 s, 544 s, since `SourceGuards` then does not wait for the rest. With
-`RowReasons` left whole it is 620 s. Dividing `Fixtures/MemberProbe` too changes
-none of these: it is 544 s with and without.
+The parts of a divided file, and the slow part's place in it:
+
+| File | Parts |
+| --- | --- |
+| RowReasons | `Defs`; `Sites`, the lemmas on the points of a code with sites; `Operands`, then `Rows`, the slow ones; the last lemmas in the file itself |
+| ReadProgram/Parallel | `Defs`; the theorems in the file itself; `Entry`, one slow theorem that nothing uses |
+| Fixtures/DescriptorPrograms | `Programs`; the slow proof in the file itself |
+| Fixtures/MemberProbe | `Programs`; the two long runs in the file itself |
+| OwnProofs/Interface | the obligations for each kind of step in `OwnProofs/StepObligations` |
+
+Every importer names the part it uses. So do the importers of
+`DescribeStatements` and `RowActsStatements`; only the root still imports the two
+lists. `StateCode`, `OwnStatements`, `RowProgress`, `CutRowChecks`,
+`Fixtures/EntryArguments` and `Fixtures/ReadingProbe` each lost one import they did not use, and the files
+below them import what they had through it.
+
+### The weights of the parts
+
+No build recorded the parts. Each whole file and each part was compiled alone,
+twice, in one hosted job
+([53011191947](https://github.com/Ming-Research/Whitefoot/actions/runs/53011191947));
+the shorter time counts. A part weighs the whole file's recorded seconds times
+its own time over the whole file's. `lean-import-times-divided.txt` holds the
+result, which takes the place of the first file's lines for the same modules.
+
+| File | Recorded (s) | Alone (s) | Parts alone (s) |
+| --- | ---: | ---: | --- |
+| RowReasons | 223.6 | 105.1 | Defs 3.4, Operands 42.0, Rows 59.4, Sites 1.7, itself 3.0 |
+| ReadProgram/Parallel | 100.2 | 40.0 | Defs 1.5, itself 1.6, Entry 39.9 |
+| Fixtures/DescriptorPrograms | 138.6 | 41.2 | Programs 2.8, itself 39.7 |
+| Fixtures/MemberProbe | 120.9 | 45.3 | Programs 2.4, itself 39.4 |
+| OwnProofs/Interface | 5.3 | 3.1 | itself 2.9, StepObligations 0.7 |
+
+### The longest chain
+
+It is 701.3 s before, on `56e1eb489a` and on the main `ffec8784b2` that the
+division starts from, and 531.3 s after. It now runs through `RowReasons` and
+`DescriptorPrograms` to `Review2424Third`. Without the division of `MemberProbe`
+the chain would run through `MemberProbe` and `NestedSites`, 541.6 s. The next
+chain ends in `SiteCertificates`, one `#eval`, at 530.4 s, so dividing more
+proofs of the model alone would gain less than 1 s.
+
+These are sums of the recorded and scaled seconds above, a lower bound under the
+limits given with the method, not a measured build.
+
+### The reach
+
+Before is main `ffec8784b2`, which has five modules more than the tree of the tables above.
+
+| Module | Before | After |
+| --- | ---: | ---: |
+| StateCode | 2,971 | 2,976 |
+| Realizes | 3,410 | 3,270 |
+| Rows | 3,084 | 2,513 |
+| State | 2,990 | 2,995 |
+| OwnProofs/StackOrder | 2,166 | 2,158 |
+| OwnProofs/Interface | 2,658 | 2,656, and StepObligations 1,319 |
+| RowReasons | 1,459 | Defs 1,360, Sites 1,336, Operands 946, Rows 945, itself 944 |
+| ReadProgram/Parallel | 58 | Defs 60, itself 44, Entry 4 |
+| Fixtures/DescriptorPrograms | 11 | Programs 12, itself 5 |
+| Fixtures/MemberProbe | 41 | Programs 42, itself 3 |
+| DescribeStatements/Headers | 1,366 | 711 |
+| DescribeStatements/StartedCalls | 1,364 | 798 |
+| DescribeStatements/ClauseReads | 1,246 | 672 |
+| DescribeStatements/Entries | 1,245 | 598 |
+| DescribeStatements/Sites | 1,245 | 608 |
+| DescribeStatements/Objects | 1,245 | 653 |
+| RowActsStatements/Storage | 1,182 | 656 |
+| RowActsStatements/Forms | 1,182 | 684 |
+| RowActsStatements/WriteComposition | 1,179 | 160 |
+| SafetyPremises | 11 | 11 |
+
+StateCode and State reach five modules more because the divided files count
+separately.
+
+### Nothing but the place changed
+
+@CHECK@

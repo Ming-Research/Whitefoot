@@ -7,9 +7,9 @@ permissions:
 env:
   BASE: ffec8784b267e732abac3b7b824242318de92704
   BASE_TREE: 940427aadfe100668cd96770c86ab37b478e23ee
-  HEAD_TREE: ec231c7ca680d463d4f0be525089b6d150232cac
-  PREVIOUS_TREE: 198ace561c31a4627e3fb69723ce7d1a2050851c
-  TIME: 'yes'
+  HEAD_TREE: 5159ef15519a212e347a5baa2f74e683cd2a2959
+  PREVIOUS_TREE: ec231c7ca680d463d4f0be525089b6d150232cac
+  TIME: 'no'
 jobs:
   moves:
     runs-on: ubuntu-24.04
@@ -32,10 +32,10 @@ jobs:
           open Lean
 
           def numbered (s p : String) : Bool :=
-            s.startsWith p && s.length > p.length && (s.drop p.length).all Char.isDigit
+            s.startsWith p && s.length > p.length && (s.drop p.length).all fun c => c.isDigit || c == '_'
 
           def exact : List String := ["eq_def", "eq_unfold", "congr_simp", "splitter", "else_eq", "induct",
-            "induct_unfolding", "fun_cases", "fun_cases_unfolding", "mutual_induct", "ofNat_ctorIdx"]
+            "induct_unfolding", "fun_cases", "fun_cases_unfolding", "mutual_induct", "ofNat_ctorIdx", "noConfusion", "noConfusionType"]
 
           /-- A name the compiler makes, of a user name. -/
           def generated : Name → Bool
