@@ -116,6 +116,7 @@ import Fixtures.OverlapArguments
 import Fixtures.MemberProbe
 import Fixtures.HandBackNone
 import Fixtures.LentAccess
+import Fixtures.LoopContribution
 import Fixtures.CellDomains
 import Fixtures.RowPlaces
 import Fixtures.FrozenBorrow

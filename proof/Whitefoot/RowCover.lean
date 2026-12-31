@@ -473,9 +473,41 @@ def ReturnLayer (c : C) (r : Realization T P) (env : Env) (ms : Nat → Machine 
     (j : Nat) (st : Strand P) (g : Frame P) (t n : Nat) (s : StrandId) (x : ActId) (a : Access) : Prop :=
   PassedHandBack c r env ms t n s x a ∧ ∃ members cells next, AtSite c (ms j) st g members cells next
 
-/-- This member has no saved function parameters. Its installed reference
-names the starter's operand. Check the actual launch index, access mode
-and the selected place, including the read of a position word. A member
+/-- Place `q` is one that activation `A` borrowed by its binding `key`, up to
+turn `p`: it lies under a place that the reference `key` held as `A` began, in
+the step to turn `j + 1`, names, or under one that a reference held later at a
+binding so borrowed names. -/
+inductive LentBy (ms : Nat → Machine P) (j p : Nat) (A : ActId) (key : String) : Place → Prop
+  | given {h : Held} {z q : Place} (found : (ms (j + 1)).store.root? (.binding A key) = some h)
+      (mem : z ∈ h.places) (over : z.covers q = true) : LentBy ms j p A key q
+  | through {t : Nat} {z w q : Place} {b : ActId} {name : String} {h : Held} (via : LentBy ms j p A key z)
+      (root : z.root = .binding b name) (after : j < t) (before : t < p)
+      (found : (ms t).store.root? (.binding b name) = some h) (mem : w ∈ h.places) (over : w.covers q = true) :
+      LentBy ms j p A key q
+
+/-- The starter's operand behind an access of a member: the source name
+`name`, whose binding stands at home `d`, resolves at the launch, and what it
+selects in the launch store covers the access. Check the access mode and the
+selected place, including the read of a position word. -/
+def NamedOperand [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
+    (ms : Nat → Machine P) (j : Nat) (g : Frame P) (name : String) (d : ActId) (a : Access) : Prop :=
+  HandBackPath c env ms j d g.act ∧
+  ∃ names : Root → Root, names (.binding g.act name) = .binding d name ∧
+  ∃ fn k raw, r.site g.point = some (fn, k) ∧
+    ∃ steps : List (StepR T), ∃ l : Loc T,
+    let tc := (r.states fn k).tc
+    let val := r.val (ms j) g
+    let targets := r.targets (ms j) g
+    let whole : Loc T := .path ⟨.binding name, steps⟩
+    (r.states fn k).resolve ⟨.binding name, raw⟩ = some whole ∧
+    (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc) ∧
+    ∃ sel, l.duringCall.select tc val ((ms j).store.renamed names) g.act targets = some sel ∧
+      ∃ z ∈ (MemberSelections.renamed names sel).accessed a.writes, z.covers a.place = true
+
+/-- This member has no saved function parameters. Check the actual launch
+index and the input installed there. The access is at the starter's operand
+that the input names, or at a place that one of the member's bindings borrowed
+as it began. The second says nothing of what the launch lists. A member
 run in order may wait for its siblings, so its first turn can come after
 the launch. The saved parameters are also absent at that turn. -/
 def InstalledLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
@@ -489,18 +521,7 @@ def InstalledLayer [DecidableEq T] (c : C) (r : Realization T P) (env : Env)
       A = (g.origin ++ [((ms j).counts g.origin).started + i], 0) ∧
       (bindArgs {} A entry.2).root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
       (ms (j + 1)).store.root? (.binding A ("%arg." ++ name)) = some (.ref (Place.binding d name)) ∧
-      HandBackPath c env ms j d g.act ∧
-      ∃ names : Root → Root, names (.binding g.act name) = .binding d name ∧
-      ∃ fn k raw, r.site g.point = some (fn, k) ∧
-        ∃ steps : List (StepR T), ∃ l : Loc T,
-        let tc := (r.states fn k).tc
-        let val := r.val (ms j) g
-        let targets := r.targets (ms j) g
-        let whole : Loc T := .path ⟨.binding name, steps⟩
-        (r.states fn k).resolve ⟨.binding name, raw⟩ = some whole ∧
-        (l = whole ∨ a.writes = false ∧ l ∈ whole.positionReads tc) ∧
-        ∃ sel, l.duringCall.select tc val ((ms j).store.renamed names) g.act targets = some sel ∧
-          ∃ z ∈ (MemberSelections.renamed names sel).accessed a.writes, z.covers a.place = true
+      (NamedOperand c r env ms j g name d a ∨ ∃ key, LentBy ms j (t + 1) A key a.place)
 
 end
 end CallProof
@@ -510,8 +531,8 @@ end CallProof
 /-- Each access made for activation `A`, which begins in the step from turn `j`
 and is of a function with a body, or made for one begun from it, at a place `A`
 was passed, a guard's reads, a host's production and what a join combines
-included, except an object's own release, uses an installed member operand, is a recorded handback at a
-member launch, is in a destination of `A`'s own results,
+included, except an object's own release, uses an installed member operand or a place the member
+borrowed as it began, is a recorded handback at a member launch, is in a destination of `A`'s own results,
 or lies under an entry of its function's row read in the
 store in which it first runs (`FirstRuns`, `RowCovers`), the one its beginning
 leaves where a call began it [EFF-2, EFF-5]. -/
@@ -580,7 +601,7 @@ before the step at which its statement takes effect, since other statements may
 have changed the state until then. What a join combines is left out where the
 joining activation is itself one that runs `A`'s function: it executes no node
 that names the cell. In a function called from there the call's node covers it.
-A member can use its installed argument. A handback at a member launch carries its own source and access index. -/
+A member can use its installed argument or a place it borrowed as it began. A handback at a member launch carries its own source and access index. -/
 def NodesCoverAccesses [DecidableEq T] [TypeSys T] [ContractReads K] [Code C P] (c : C) (env : Env) (prog : Prog T K)
     (r : Realization T P) (ms : Nat → Machine P) (p : Nat) : Prop :=
   ∀ (j : Nat) (s₀ : StrandId) (st₀ : Strand P) (g : Frame P) (A : ActId) (t n : Nat) (s : StrandId) (x : ActId)

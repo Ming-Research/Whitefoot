@@ -8,7 +8,8 @@ public import Whitefoot.ConcurrencyProof.PlacesAbove
 An activation reaches a binding that neither it nor one begun from it has
 through what its own bindings held as it began: under a place a reference
 there names, or under one that such a place, holding a reference itself,
-leads to (`Lent`). `holds` keeps this of each reference held under the
+leads to (`Lent`, and `LentBy` with the binding that held the first). `holds`
+keeps this of each reference held under the
 activation, and `accesses` gives it of each access made there. A destination
 of the activation's own results is the one other place.
 
@@ -93,26 +94,37 @@ theorem row_local (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p))
 
 /-! ## The places an activation's first bindings lead to -/
 
-/-- Place `q` is one that activation `A` was lent as it began, in the step to
-turn `j + 1`: it lies under a place that a reference one of its bindings held
-then names, or under one that a reference held later at a lent binding, or in
-a member's copy of a cell, names. -/
-inductive Lent (ms : Nat → Machine P) (j p : Nat) (A : ActId) : Place → Prop
-  | given {name : String} {h : Held} {z q : Place} (found : (ms (j + 1)).store.root? (.binding A name) = some h)
-      (mem : z ∈ h.places) (over : z.covers q = true) : Lent ms j p A q
-  | through {t : Nat} {z w q : Place} {b : ActId} {name : String} {h : Held} (via : Lent ms j p A z)
-      (root : z.root = .binding b name) (after : j < t) (before : t < p)
-      (found : (ms t).store.root? (.binding b name) = some h) (mem : w ∈ h.places) (over : w.covers q = true) :
-      Lent ms j p A q
-  | copied {t i : Nat} {w q : Place} {b : ActId} {h : Held} (after : j < t) (before : t < p)
-      (found : (ms t).store.root? (.binding b (copyName i)) = some h) (mem : w ∈ h.places) (over : w.covers q = true) :
-      Lent ms j p A q
+/-- Place `q` is one that activation `A` was lent as it began: one of its
+bindings then held the reference that leads to it. -/
+def Lent (ms : Nat → Machine P) (j p : Nat) (A : ActId) (q : Place) : Prop := ∃ key, LentBy ms j p A key q
 
-theorem Lent.less {z q : Place} (h : Lent ms j p A z) (over : z.covers q = true) : Lent ms j p A q := by
+/-- No member's copy of a cell holds a reference at a turn before `p`: a cell
+is accumulated by an operation on values [PAR-4]. -/
+def CopiesHoldNone (ms : Nat → Machine P) (p : Nat) : Prop :=
+  ∀ t b i h, t < p → (ms t).store.root? (.binding b (copyName i)) = some h → h.places = []
+
+theorem _root_.Kernel.CallProof.LentBy.less {key : String} {z q : Place} (h : LentBy ms j p A key z)
+    (over : z.covers q = true) : LentBy ms j p A key q := by
   cases h with
   | given found mem cov => exact .given found mem (ov_covers_trans cov over)
   | through via root after before found mem cov => exact .through via root after before found mem (ov_covers_trans cov over)
-  | copied after before found mem cov => exact .copied after before found mem (ov_covers_trans cov over)
+
+theorem Lent.less {z q : Place} (h : Lent ms j p A z) (over : z.covers q = true) : Lent ms j p A q := by
+  obtain ⟨key, lent⟩ := h
+  exact ⟨key, lent.less over⟩
+
+/-- Places closed under covering that hold what the reference `key` names as
+`A` begins, and what each reference held at one of them later names, hold all
+that `A` borrowed by `key`. -/
+theorem _root_.Kernel.CallProof.LentBy.within {key : String} {ok : Place → Prop}
+    (less : ∀ {z q : Place}, ok z → z.covers q = true → ok q)
+    (first : ∀ h, (ms (j + 1)).store.root? (.binding A key) = some h → ∀ z ∈ h.places, ok z)
+    (later : ∀ t z b name h, j < t → t < p → ok z → z.root = .binding b name →
+      (ms t).store.root? (.binding b name) = some h → ∀ w ∈ h.places, ok w)
+    {q : Place} (lent : LentBy ms j p A key q) : ok q := by
+  induction lent with
+  | given found mem over => exact less (first _ found _ mem) over
+  | through _ root after before found mem over ih => exact less (later _ _ _ _ _ after before ih root found _ mem) over
 
 /-- A binding that `A` or an activation begun from it reaches is one of theirs,
 a member's copy, or under a lent place. -/
@@ -163,7 +175,7 @@ theorem holds_first (run : RunTo c env ms p) {z : StrandId} {st : Strand P} {g :
   have al : FrameStep.Allocated (ms (j + 1)) b := w.inv.acts b (w.inv.bound b i (by rw [found]; rfl))
   have early := begun_at run jp below al
   cases early with
-  | self => exact fun _ _ _ => .inr (.inr (.given found hq (ov_covers_refl q)))
+  | self => exact fun _ _ _ => .inr (.inr ⟨i, .given found hq (ov_covers_refl q)⟩)
   | step before begins' lt' =>
     have old := running_allocated begins'.running
     exact absurd (allocated_along begins'.running.1 (run.reaches (Nat.le_of_lt_succ lt') (Nat.le_of_lt jp)) old)
@@ -228,7 +240,7 @@ theorem begun_running (run : RunTo c env ms p) (lt : t < p) (al : FrameStep.Allo
   · exact absurd (same ▸ al) fresh
   · exact is ▸ before
 
-theorem Holds.step (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p))
+theorem Holds.step (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p)) (copies : CopiesHoldNone ms p)
     (after : j < t) (lt : t < p) (al : FrameStep.Allocated (ms t) A) (H : Holds c env ms j p A t) :
     Holds c env ms j p A (t + 1) := by
   intro b i h below found q hq
@@ -255,8 +267,10 @@ theorem Holds.step (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p)
       · exact H d k h under held q hq
       · rw [root] at copy
         rw [copy] at held
-        exact fun _ _ _ => .inr (.inr (.copied after lt held hq (ov_covers_refl q)))
-      · exact fun _ _ _ => .inr (.inr (.through lent root after lt held hq (ov_covers_refl q)))
+        rw [copies t d' n h lt held] at hq
+        cases hq
+      · obtain ⟨key, via⟩ := lent
+        exact fun _ _ _ => .inr (.inr ⟨key, .through via root after lt held hq (ov_covers_refl q)⟩)
   rcases own with rfl | fresh | handed
   · exact passes below
   · have w' := FrameReach.struct_reaches (run.started lt)
@@ -266,7 +280,7 @@ theorem Holds.step (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p)
 
 /-- Each reference held under `A` names reached places, at every turn after
 `A` began. -/
-theorem holds (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p))
+theorem holds (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p)) (copies : CopiesHoldNone ms p)
     {z : StrandId} {st : Strand P} {g : Frame P} (begins : BeginsAt c env (ms j) z st g (ms (j + 1)) A)
     (after : j < t) (upto : t ≤ p) : Holds c env ms j p A t := by
   have jp : j < p := Nat.lt_of_lt_of_le after upto
@@ -279,7 +293,7 @@ theorem holds (run : RunTo c env ms p) (stay : RowsStayLocalIn c env (ms p))
   | succ k ih =>
     have less : j + 1 + k < p := upto
     have since : j < j + 1 + k := Nat.lt_of_lt_of_le (Nat.lt_succ_self j) (Nat.le_add_right _ _)
-    refine Holds.step run stay since less ?_ (ih since (Nat.le_of_lt less))
+    refine Holds.step run stay copies since less ?_ (ih since (Nat.le_of_lt less))
     exact allocated_along (run.started jp) (run.reaches (Nat.le_add_right _ _) (Nat.le_of_lt less)) first
 
 /-! ## The places a later step still has to write or release -/
@@ -381,6 +395,7 @@ structure Setting (c : C) (env : Env) (ms : Nat → Machine P) (j p : Nat) (A : 
   stay : RowsStayLocalIn c env (ms p)
   begun : ∃ z st g, BeginsAt c env (ms j) z st g (ms (j + 1)) A
   before : j < p
+  copies : CopiesHoldNone ms p
 
 namespace Setting
 
@@ -389,7 +404,7 @@ include S
 
 theorem held (after : j < t) (upto : t ≤ p) : Holds c env ms j p A t := by
   obtain ⟨_, _, _, begins⟩ := S.begun
-  exact holds S.run S.stay begins after upto
+  exact holds S.run S.stay S.copies begins after upto
 
 theorem later {b : ActId} (below : BegunFrom c env ms p A b) (upto : t ≤ p) (al : FrameStep.Allocated (ms t) b) :
     j < t := by

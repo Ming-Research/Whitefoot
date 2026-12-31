@@ -393,7 +393,7 @@ theorem MemberLaunch.wrapper_layer (L : MemberLaunch c env ms p j st g members c
   have installed := (L.argument ("%arg." ++ name) apart).trans bound
   exact ⟨ordinary, ⟨j + 1, jt, L.first run (Nat.lt_of_le_of_lt jt lt), empty⟩, empty, members, cells, next, L.site,
     k.index, _, name, d, List.getElem?_eq_getElem L.index, congrArg (fun v => (v, 0)) L.id,
-    bound, installed, back, names, mapped, fn, i, raw, site, steps, l, resolved, path, operand installed⟩
+    bound, installed, .inl ⟨back, names, mapped, fn, i, raw, site, steps, l, resolved, path, operand installed⟩⟩
 
 omit [TypeSys T] [ContractReads K] in
 /-- Recover the actual caller before comparing a wrapper selection.
