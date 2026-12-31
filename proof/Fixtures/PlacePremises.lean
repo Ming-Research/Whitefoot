@@ -770,7 +770,7 @@ def trial (src : String) (visits : Option (List RangeVisit) := none) : Except St
       kinds := kinds ++ [s!"length {z}"]
     if takesHeld c.act then
       if let .write root .. := c.act then
-        let some x := ["#held0", "#held1", "#held2"].find? (fun x => root == binderName x [4])
+        let some x := ["#held0", "#held1", "#held2", "#held3"].find? (fun x => root == binderName x [4])
           | throw s!"unexpected held binding {root}"
         kinds := kinds ++ [x]
   return kinds
@@ -784,7 +784,8 @@ def passedTrace := ["path 0 size 4", "parent size 3", "length 3", "parent size 2
   { fn := "main", pos := [7], count := 2 }]))
 #eval expectRun "projected range" (· == ["path 0 size 2", "projected size 2"]) (trial below
   (some [{ fn := "main", pos := [3] }, { fn := "main", pos := [5] }]))
-#eval expectRun "held offsets" (· == ["#held0", "#held1", "path 0 size 2", "#held2"]) (trial beside
+-- The last held value is the part the call takes, after the place is complete.
+#eval expectRun "held offsets" (· == ["#held0", "#held1", "path 0 size 2", "#held2", "#held3"]) (trial beside
   (some [{ fn := "main", pos := [4], phase := afterPartMove }]))
 #eval expectRun "empty range" (· == ["path 0 size 2", "parent size 0", "length 0"]) (trial emptyPart
   (some [{ fn := "main", pos := [1] }, { fn := "main", pos := [2], count := 2 }]))
