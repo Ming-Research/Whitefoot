@@ -1,0 +1,17 @@
+name: Print the pinned rustfmt patch
+on:
+  push:
+    branches: ['wf-try/**']
+
+jobs:
+  patch:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          cargo fmt --manifest-path compiler/Cargo.toml --all
+          git diff --stat
+          echo PATCH-BEGIN
+          git diff --binary | gzip -9n | base64 -w 76
+          echo PATCH-END
+          git diff | sha256sum
