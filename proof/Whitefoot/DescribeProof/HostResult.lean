@@ -135,8 +135,11 @@ theorem result_in_stores {σ : StateSetting} {sig : EntrySig σ} {ty : σ.Ty}
       returnClause σ sig.contract (returnFrame σ params result a1.store a2.store a2.history) clause := rfl
   have holds : ExitHolds σ.toRelSetting (returnFrame σ params result before after history) sig.contract.result
       (returnClause σ sig.contract (returnFrame σ params result before after history) clause) := meets.2.2 e he
-  have moved := stable_exit (g := returnFrame σ params result a1.store a2.store a2.history)
-    ⟨rfl, rfl, entry, now⟩ _ _ (counts_stable _ _ (stable e he)) holds
+  have frames : StateProof.StableFrame (returnFrame σ params result before after history)
+      (returnFrame σ params result a1.store a2.store a2.history) := ⟨rfl, rfl, entry, now⟩
+  have moved : ExitHolds σ.toRelSetting (returnFrame σ params result a1.store a2.store a2.history) sig.contract.result
+      (returnClause σ sig.contract (returnFrame σ params result before after history) clause) :=
+    stable_exit frames _ _ (counts_stable _ _ (stable e he)) holds
   rw [same] at moved
   exact moved
 
