@@ -1406,6 +1406,7 @@ public import Whitefoot.ObligationProblem.SameProof
 public import Whitefoot.ObligationProblem.FactProof
 public import Whitefoot.ObligationProblem.LeftProof
 public import Whitefoot.ObligationProblem.ClauseProof
+public import Whitefoot.ObligationProblem.SlotProof
 public import Whitefoot.ObligationProblem.ValuesProof
 public import Whitefoot.ObligationProblem.Derives
 public import Whitefoot.ObligationProblem.HeldProof
@@ -2496,6 +2497,10 @@ public import Whitefoot.DescribeProof.Forms.Returning.CallRows
 public import Whitefoot.DescribeProof.Forms.Returning.Steps
 public import Whitefoot.DescribeProof.Forms.Scopes
 public import Whitefoot.DescribeProof.Forms.Coded
+public import Whitefoot.DescribeProof.Forms.ReadOrder
+public import Whitefoot.DescribeProof.ClauseReads.WalkInputs
+public import Whitefoot.DescribeProof.Forms.ReadPath
+public import Whitefoot.DescribeProof.Forms.HeaderEntry
 public import Whitefoot.DescribeProof.Forms.DestructureRead
 public import Whitefoot.DescribeProof.Forms.Completed
 public import Whitefoot.DescribeProof.Forms.AtomicFacts
@@ -2847,6 +2852,7 @@ public import Whitefoot.DescribeProof.SiteReturn
 public import Whitefoot.DescribeProof.SiteResume
 public import Whitefoot.DescribeProof.SiteTargets
 public import Whitefoot.DescribeProof.SiteOnward
+public import Whitefoot.DescribeProof.SiteReadOrder
 public import Whitefoot.DescribeProof.TransfersFormed
 public import Whitefoot.DescribeProof.SiteReturns
 public import Whitefoot.DescribeProof.AlikeContents
