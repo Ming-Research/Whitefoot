@@ -441,7 +441,7 @@ sites has those clauses. For each call: whether the window's length is known and
 the window is not, and whether the requirement is derived. -/
 
 private def quotientCalls (text : String) : List (Bool × Bool) := Id.run do
-  let src := readSource (.node "program" (judgedItems (linesBytes (text.splitOn "\n"))))
+  let src := DerivedSites.programOf (text.splitOn "\n")
   let c := srcCode DerivedSites.params (siteStateParams src DerivedSites.params) src
   return c.owedCalls.map fun (p, before, info) =>
     let st := stateAt c rowDerives p
