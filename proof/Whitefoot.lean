@@ -2795,6 +2795,9 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeLocated
 public import Whitefoot.DescribeProof.Expressions.ExchangeMiddle
 public import Whitefoot.DescribeProof.Expressions.ExchangeOperands
 public import Whitefoot.DescribeProof.Expressions.ExchangeOperandTypes
+public import Whitefoot.DescribeProof.Expressions.ExchangeOneType
+public import Whitefoot.DescribeProof.Expressions.NoValuation
+public import Whitefoot.DescribeProof.Expressions.ReachedTypes
 public import Whitefoot.DescribeProof.Expressions.ExchangePaths
 public import Whitefoot.DescribeProof.Expressions.ExchangeRange
 public import Whitefoot.DescribeProof.Expressions.ExchangeProved

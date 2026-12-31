@@ -3,6 +3,7 @@ module
 public import Whitefoot.DescribeProof.Expressions.ExchangeProved
 public import Whitefoot.DescribeProof.Expressions.ExchangeSecond
 public import Whitefoot.DescribeProof.Expressions.ExchangeBorrow
+public import Whitefoot.DescribeProof.Expressions.ExchangeOneType
 public import Whitefoot.DescribeProof.Expressions.ExchangeReadAt
 
 /-! # The first exchange operand across the walk of the second [OP-11] -/
@@ -16,20 +17,6 @@ open FormsProof StateProof StateProof.Growing StateProof.Extend RootTypes HeldRe
 variable {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart}
   {received : start.Formed} {w : Witness R} {permits : HostPermits}
   {m : Machine SourcePt} {prior : List (Machine SourcePt)}
-
-/-- The second operand's own walk witnesses the value at each consumption. -/
-theorem ExchangeSite.words (u : ExchangeSite R src m prior)
-    (h : DescribePremises w permits src env start received) :
-    ExchangeWords u.f.readAct u.b.store u.endWalk.store u.bs := by
-  have four : OnEdge R src m prior u.s u.f (u.as ++ u.bs ++ [u.i,u.j,u.c,u.d]) u.st u.a u.held :=
-    OnEdge.next (later := [.lit u.name .unit u.ty]) (by simpa using u.row.1)
-  have ordinary := (exchange_writes_on_edge h.accepts h.reads h.laws u.lookup four u.listed u.inside u.kids
-    u.args u.arg₁ u.arg₂ u.firstActs u.secondActs u.ri u.rj u.wc u.wd).2.1
-  obtain ⟨_,_,_,_,_,_,_,_,typed⟩ := exchange_source h.accepts h.reads h.laws u.lookup four u.listed
-    u.inside u.kids
-  rw [u.args] at typed
-  exact exchange_operand_words (R := R) (program := src) (reading_key u.listed) (reading_measure u.listed)
-    u.plain (typed u.right (List.mem_cons_of_mem _ List.mem_cons_self)).1 u.arg₂ ordinary u.secondActs u.secondBegins.walk
 
 /-- The properties required here precede the second walk. A selector
 inside this activation must be backed by a key set before consumption. -/

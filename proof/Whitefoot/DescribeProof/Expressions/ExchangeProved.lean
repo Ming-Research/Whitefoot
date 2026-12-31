@@ -4,6 +4,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeApart
 public import Whitefoot.DescribeProof.Expressions.ExchangeKept
 public import Whitefoot.DescribeProof.Expressions.ExchangeTaken
 public import Whitefoot.DescribeProof.Expressions.ListedRuns
+public import Whitefoot.DescribeProof.Expressions.NoValuation
 public import Whitefoot.DescribeProof.HeldReferences.Known
 
 /-!
@@ -43,10 +44,11 @@ def ExchangeInputs (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
 
 /-- The two old values of an exchange have one type [OP-11]. This is said of an
 exchange the row stands at: no event of the node is known before that, nor
-where an operand stops. -/
+where an operand stops. Where no valuation covers the arrival, nothing is asked. -/
 def ExchangeTypesAt (R : Reader) (src : SourceProgram) (_ : Env) (_ : EntryStart)
     (m : Machine SourcePt) (prior : List (Machine SourcePt)) : Prop :=
   ∀ u : ExchangeSite R src m prior,
+    (∃ v, u.out v ∧ CoversUnder (R.setting src) ((u.st.applyAll u.as).applyAll u.bs) u.endWalk v) →
     let read := (((u.st.applyAll u.as).applyAll u.bs).perform u.i).perform u.j
     RootTypes.valueTy read (u.name ++ " operand 0") = RootTypes.valueTy read (u.name ++ " operand 1")
 
@@ -91,9 +93,12 @@ theorem exchanges_of_found (types : EveryDescribed ExchangeTypesAt)
   obtain ⟨x, y, rfl, rfl, safe⟩ := exchange_places_apart h free reach ready found plain at_.stands po qo
   let site : ExchangeSite R src m prior :=
     ⟨s, f, strand, ready, found, plain, fn, fn_, tree, rd, fuel, q, written, listed, e, inside, origin, ck, kids,
-      swap, _, _, _, _, args, _, _, left, right, name, ty, unit, as, bs, l, r, i, j, c, d, firstActs, secondActs,
-      ri, rj, wc, wd, st, a, b, c', held, mid, out, acc, es, es', p, p', ks, ks', _, row, at_, firstBegins, secondBegins, x, y, existsP, po, qo, safe⟩
-  obtain ⟨tc, td⟩ := writesTyped (types R w permits src env start received h free m prior so site)
+      swap, _, _, _, _, args, _, _, left, right, firstSingle, secondSingle, name, ty, unit, as, bs, l, r, i, j, c, d, firstActs, secondActs,
+      ri, rj, wc, wd, st, a, b, c', held, mid, out, acc, es, es', p, p', ks, ks', _, row, at_, firstBegins, secondBegins, x, y, existsP,
+      there, po, qo, safe⟩
+  by_cases some_ : ∃ v, out v ∧ CoversUnder (R.setting src) ((st.applyAll as).applyAll bs) c' v
+  case neg => exact walk_without h.validity fun v hv cover => some_ ⟨v, hv, cover⟩
+  obtain ⟨tc, td⟩ := writesTyped (types R w permits src env start received h free m prior so site some_)
   have inRow : InRow R src m prior s f (acc ++ es ++ es') [i, j, c, d, .lit name .unit ty]
       ((st.applyAll as).applyAll bs) c' out :=
     ⟨at_.last.on, by rw [List.append_assoc]; exact at_.valid.1, at_.last.placed⟩

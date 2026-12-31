@@ -187,7 +187,8 @@ theorem binding_declared {P Ty : Type} {prog : OwnProgram Ty} {nodeOf : NodeMap 
     (typed : stackRootTy prog nodeOf (f :: callers) store (.binding f.act x) = some t) :
     ∃ n j b, nodeOf f.point = some (n, j) ∧ prog[n]? = some b ∧ b.decl? x = some (t, .own) := by
   unfold stackRootTy at typed
-  have first : (f :: callers).find? (·.act == f.act) = some f := by simp [List.find?_cons]
+  dsimp only at typed
+  have first : (f :: callers).find? (·.act == f.act) = some f := by simp
   rw [first] at typed
   dsimp only at typed
   split at typed

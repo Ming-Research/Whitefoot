@@ -82,6 +82,8 @@ structure ExchangeSite (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   second : Tree
   arg₁ : referredPlace? left = some first
   arg₂ : referredPlace? right = some second
+  firstSingle : rd.descriptorFor first = none
+  secondSingle : rd.descriptorFor second = none
   name : String
   ty : (R.setting src).Ty
   unit : rd.litTy .unit = some ty
@@ -123,6 +125,7 @@ structure ExchangeSite (R : Reader) (src : SourceProgram) (m : Machine SourcePt)
   x : Owned
   y : Owned
   existsP : endWalk.store.placeExists p = true
+  existsQ : endWalk.store.placeExists q = true
   px : endWalk.store.get? p = some (.owned x)
   qy : endWalk.store.get? q = some (.owned y)
   safe : p.covers q = true → p = q
