@@ -2207,6 +2207,7 @@ impl<'check, 'unit> Checker<'check, 'unit> {
                 waits: signature.waits,
                 ..std::mem::take(&mut self.body.waiting)
             },
+            repeatable: signature.repeatable,
             obligations: Vec::new(),
         };
         Ok(CheckedFunctionInventory {
