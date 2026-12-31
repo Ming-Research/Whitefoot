@@ -74,8 +74,8 @@ theorem RunActsOf.through_ends (given : OperandPremises env start received m pri
     ⟨name, fuel, bs, ls ++ us, [], ls ++ us, st, b, held, by rw [List.append_nil]; exact parts.base,
       (place_made parts.base).2 x through, empties, (List.append_nil _).symm, whole, placed, base.append ends,
       (State.applyAll_append _ _ _).symm⟩,
-    ⟨fun none_ => by rw [through] at none_; cases none_, .inl path, fun _ y same => ?_⟩,
-    ⟨onEdge_after (onEdge_after edge base) ends, fun _ inside => by cases inside, c, out, recorded, .nil _ _ _, row⟩⟩
+    ⟨fun none_ => (Option.some_ne_none x (through.symm.trans none_)).elim, .inl path, fun _ y same => ?_⟩,
+    ⟨onEdge_after (onEdge_after edge base) ends, fun _ inside => (List.not_mem_nil inside).elim, c, out, recorded, .nil _ _ _, row⟩⟩
   cases through.symm.trans same
   exact known
 
