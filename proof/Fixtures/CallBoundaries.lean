@@ -45,6 +45,18 @@ def runsAgree (r : Parallel) : Bool :=
 #guard [Review2428.runTy, Review2428.rangeTy, Review2428.validIndex].all fun p =>
   testRead p fun r => marksEqual r && runsAgree r
 
+/-- A row that reads the length of a range and none of its elements. -/
+def rangeLength : SourceProgram := Declarations.extra "fn count(a: &[u8]) -> r: u64 reads(a.len) {\n  return a^.len;\n}"
+
+-- The two chapters read one entry of it, which ends at the length.
+#guard Review2428.faults rangeLength == []
+#guard testRead rangeLength fun r =>
+  ((r.calls.points.bodies.parts.lookup "count").join).any fun b =>
+    b.body.row.map (·.path) == [{ param := "a", steps := [.measure Layout.len] }] &&
+      (boundaryOf r.calls.functions "count").any fun d =>
+        letI : DecidableEq Ty := Ty.decEq
+        (r.calls.nodeStates "count" 0).sameRow d.row b.body.row
+
 /-- A function of this boundary with no source body, as a host call names it. -/
 def hostOf (r : Parallel) (d : Tree) (b : Boundary Ty RelClause) : CallTarget :=
   Prelude.hostTarget r.input.cells { name := (readFn d).name, boundary := b, body := none, host := true } false

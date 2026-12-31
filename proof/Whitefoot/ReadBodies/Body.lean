@@ -304,7 +304,8 @@ def ReadBodies.bodyNode (r : ReadBodies Ty) (pt : SourcePt) : Option (Nat × Nat
 
 /-- The path of an effect row's entry below a parameter of a type: its fields,
 payload fields and stored measures, cut before the first step of another kind,
-which widens it to the place before [EFF-5]. -/
+which widens it to the place before [EFF-5]. The length of a range is named as
+a read of it is (`stepsOf`). -/
 def rowSteps (I : ChapterInput) : MT → List Tree → List RowStep
   | _, [] => []
   | t, s :: rest =>
@@ -317,6 +318,7 @@ def rowSteps (I : ChapterInput) : MT → List Tree → List RowStep
         | .owned u => match measureOf I u x.text with
           | some (.word [w]) => [.measure w]
           | _ => []
+        | .ref (.run ..) => if x.text == "len" then [.measure Layout.len] else []
         | _ => []
     | [.leaf _, .leaf v, .leaf _, .leaf x] =>
       match (I.tagged t).bind (fun vs => indexIn v.text (vs.map (·.name))), I.payloadField t v.text x.text with

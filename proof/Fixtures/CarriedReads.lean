@@ -98,9 +98,7 @@ fn g(o: &Option<" ++ payload ++ ">, c: &u64) -> r: unit writes(c) {
   return unit;
 }")
 
-#eval ["Index", "u64"].map fun p => (p, callVerdicts (separate p), Review2428.faults (separate p))
-
-deriving instance Repr for ObservationStep
+#guard ["Index", "u64"].all fun p => callVerdicts (separate p) == some []
 
 /-- The regions a caller compares of `a` for its contract alone. -/
 def regions (p : SourceProgram) : Option (List ObservationPath) :=
@@ -109,6 +107,12 @@ def regions (p : SourceProgram) : Option (List ObservationPath) :=
       (r.params.entry (readFn d)).map fun sig =>
         (RegionReads.clausesOf (formalReads r.input.chapterSetting sig "a")).regions r.input.chapterSetting (fun _ => none) true else none
 
-#eval parameters.map fun p => (p, repr (regions (over p)))
+#guard regions (over "Index") == some [[.field "value"]]
+#guard regions (over "Holder") == some [[.field "part", .field "value"]]
+#guard ["Array<Index, 3>", "[Index]", "Run<Index>", "Slots<Index, 3>"].all fun p =>
+  regions (over p) == some [[.measure "len"], [.every, .field "value"]]
+
+-- The guard's read is of the whole value, whose parts the caller may write.
+#guard regions (over "Option<Index>") == some [[], [.payload "Some" "value", .field "value"]]
 
 end Kernel.ReadProgram.Fixtures.CarriedReads
