@@ -334,6 +334,7 @@ theorem host_receives {R : Reader} {src : SourceProgram} {env : Env} {start : En
     obtain ⟨name, rfl, savedName⟩ := List.map_eq_singleton_iff.mp ds.symm
     have reserved := (hidden name List.mem_cons_self).reserved
     have destEq : dest = Place.binding f.readAct name := by rw [own]; exact savedName.symm
+    clear savedName
     subst dest
     have empty : initial = [] := takes
     subst initial
