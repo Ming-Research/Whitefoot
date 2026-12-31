@@ -1334,10 +1334,7 @@ expect_start() {
     [ $# -lt 4 ] || [ "$got" = "$4" ] || fail "$1: the cost is '$got', not '$4'"
     # `estimate` makes the same choice from a saved list, and none where the list
     # or the history is not whole.
-    request "$2" "$work/request.json"
-    if [ -n "${FAKE_GH_STATUS:-}" ]; then
-        edit_request 'del(.caches.pages) | .caches.error = "HTTP 503"'
-    fi
+    request "$2" "$work/request.json" "${FAKE_GH_STATUS:+del(.caches.pages) | .caches.error = \"HTTP 503\" | }."
     estimated
     if [ -n "${FAKE_GH_STATUS:-}" ] || [ -e .git/shallow ]; then
         expect_answer "$1" '.state == "unknown" and .candidates == [] and .modules == null'
@@ -1349,23 +1346,25 @@ expect_start() {
         + (.candidates[0].work_seconds | if . == null then "" else round | tostring end)' "$work/answer.json" | sed -f "$work/names")
     [ "$got" = "$wanted" ] || fail "$1: the estimate chose '$got', not '$wanted'"
 }
-# request USE OUT: what a check of HEAD would be estimated from, with the entries of
-# $work/entries and the kept timings. The model names no toolchain, so the
-# configuration in its keys is empty.
+# request USE OUT [OPTIONS] [CHANGE]: what a check of HEAD would be estimated from,
+# with the entries of $work/entries and the kept timings, changed by the jq filter
+# CHANGE. The model names no toolchain, so the configuration in its keys is empty.
 request() {
-    local head main base
-    head=$(git rev-parse HEAD)
-    main=$(git rev-parse --verify --quiet refs/remotes/origin/main) || main=$head
-    base=$(git rev-list --max-parents=0 HEAD)
-    jq -n --arg use "$1" --arg repository "$PWD" --arg commit "$head" --arg main "$main" --arg base "${base##*$'\n'}" \
+    local use=$1 out=$2 head main base='' change=.
+    shift 2
+    if [ $# -gt 0 ]; then change=${!#}; set -- "${@:1:$#-1}"; fi
+    { read -r head; read -r main || main=$head; } <<< "$(git rev-parse --revs-only HEAD refs/remotes/origin/main)"
+    [ "$use" = fast ] || base=$(git rev-list --max-parents=0 HEAD)
+    jq -n "$@" --arg use "$use" --arg repository "$PWD" --arg commit "$head" --arg main "$main" --arg base "${base##*$'\n'}" \
         --slurpfile entries "$work/entries" '
         def page($prefix): [$entries[0] | to_entries[] | {id: .key} + .value | .key |= sub("Linux-cfg-"; "Linux--") | select(.key | startswith($prefix))]
             | [{total_count: length, actions_caches: .}];
-        {version: 1, repository: $repository, commit: $commit, main: $main, check: $use, base: $base, ref: "refs/heads/try",
+        {version: 1, repository: $repository, commit: $commit, main: $main, check: $use, ref: "refs/heads/try",
          caches: {read_at: "2026-12-31T00:00:00Z", pages: ({"proof-times-Linux-": [{total_count: 1, actions_caches:
              [{id: 99, key: "proof-times-Linux-1", ref: "refs/heads/main", created_at: "2026-12-31T00:00:00Z"}]}]}
              + ([("proof-lake-v2-Linux-", "fast-proof-v3-Linux-") | {key: ., value: page(.)}] | from_entries))},
-         timings: {path: "proof/whitefoot-times", key: "proof-times-Linux-1"}}' > "$2"
+         timings: {path: "proof/whitefoot-times", key: "proof-times-Linux-1"}}
+        | if $base == "" then . else .base = $base end | '"$change" > "$out"
 }
 edit_request() {
     jq "$@" "$work/request.json" > "$work/edited.json"
@@ -1373,17 +1372,18 @@ edit_request() {
 }
 # The estimate may run neither `gh` nor a Git command that fetches. Git names in
 # the trace each command that it or the estimate starts.
-mkdir "$work/offline"
-printf '#!/bin/sh\necho "$0 $*" >> "%s"\nexit 1\n' "$work/asked" > "$work/offline/gh"
-chmod +x "$work/offline/gh"
+offline=$work/offline asked=$work/asked
+mkdir "$offline"
+printf '#!/bin/sh\necho "$0 $*" >> "%s"\nexit 1\n' "$asked" > "$offline/gh"
+chmod +x "$offline/gh"
 asks_nothing() {
-    [ ! -e "$work/asked" ] && ! grep -Eq 'git (.* )?(fetch|fetch-pack|clone|pull|ls-remote|remote-[a-z]+)( |$)' "$work/git-trace"
+    [ ! -e "$asked" ] && ! grep -Eq 'git (.* )?(fetch|fetch-pack|clone|pull|ls-remote|remote-[a-z]+)( |$)' "$work/git-trace"
 }
 echo 'trace: built-in: git -C there fetch origin' > "$work/git-trace"
 ! asks_nothing || fail 'a fetch in the trace was not told'
 estimated() {
     : > "$work/git-trace"
-    GIT_TRACE=$work/git-trace PATH=$work/offline:$PATH perl "$sources" estimate "$work/request.json" > "$work/answer.json" 2> "$work/answer.txt" \
+    GIT_TRACE=$work/git-trace PATH=$offline:$PATH perl "$sources" estimate "$work/request.json" > "$work/answer.json" 2> "$work/answer.txt" \
         || fail "the estimate failed: $(cat "$work/answer.txt")"
     asks_nothing || fail "the estimate asked for more than it was given: $(cat "$work/git-trace")"
 }
@@ -1542,10 +1542,19 @@ entries fast:head formal:main1
 start_case expect_start 'a history that cannot be fetched, the same sources' fast 'full fast:head'
 cd "$starts"
 
-# What else `estimate` answers.
-no_seconds='([.work_seconds, .chain_seconds, .one_machine_seconds, .candidates[].work_seconds] | all(. == null))'
+# What else `estimate` answers. These two sets of cases need nothing of each other
+# or of what follows, and run beside it.
+beside=
+run_beside() {
+    mkdir "$work/$1"
+    cp "$work/tree-names" "$work/names" "$work/$1/"
+    (work=$work/$1; "$1") &
+    beside="$beside $!"
+}
+no_seconds='([.work_seconds, .chain_seconds, .one_machine_seconds, .candidates[].work_seconds] | all(. == null))
+    and (.division | tostring | test("seconds|[0-9] s ") | not)'
 estimate_cases() {
-    local case filter wanted script
+    local filter wanted script made
     entries fast:head formal:main1
     request fast "$work/request.json"
     cp "$work/request.json" "$work/whole.json"
@@ -1567,7 +1576,7 @@ estimate_cases() {
     estimated
     expect_answer 'a passed build of other sources' '.state == "rebuild" and .modules.rebuild == 2 and .work_seconds == 25
         and (.uncertain | index("importers_may_stay")) != null
-        and .chain_seconds == 20 and .one_machine_seconds == 20 and .timings == {key: "proof-times-Linux-1", ci_key: "proof-times-Linux-1", known: 2}'
+        and (.uncertain | index("excluded_time")) != null and .chain_seconds == 20 and .one_machine_seconds == 20 and .timings == {key: "proof-times-Linux-1", ci_key: "proof-times-Linux-1", known: 2}'
     [ "$(jq -r .start.commit "$work/answer.json")" = "$(git rev-parse tree/main1)" ] || fail 'the start names another commit'
     # The first choice is evicted: the second one with the cost it had.
     wanted=$(jq -c '.candidates[1]' "$work/answer.json")
@@ -1575,8 +1584,7 @@ estimate_cases() {
     estimated
     [ "$(jq -c '.candidates[0]' "$work/answer.json")" = "$wanted" ] || fail "an evicted start: not $wanted: $(cat "$work/answer.json" "$work/request.json")"
     # Without times nothing is said in seconds, and never 0.
-    cp "$work/whole.json" "$work/request.json"
-    edit_request 'del(.timings)'
+    jq 'del(.timings)' "$work/whole.json" > "$work/request.json"
     estimated
     expect_answer 'no timings' ".state == \"complete\" and .missing == [\"timings\"] and .modules.rebuild == 0 and $no_seconds"
     entries
@@ -1588,18 +1596,18 @@ estimate_cases() {
     expect_answer 'an empty list and no timings' ".state == \"cold\" and .modules.rebuild == 5 and $no_seconds"
     # Solo has no time and takes the median of the others, 25 s.
     sed '/Solo/d' proof/whitefoot-times > "$work/fewer-times"
-    request fast "$work/request.json"
-    edit_request --arg path "$work/fewer-times" '.timings = {path: $path, key: "proof-times-Linux-2"}'
+    request fast "$work/request.json" --arg path "$work/fewer-times" '.timings = {path: $path, key: "proof-times-Linux-2"}'
     estimated
     expect_answer 'a module with no time' '.work_seconds == 125 and .timings.known == 4 and (.uncertain | contains(["median_times", "timings_differ"]))'
 
-    # A list that is not whole is no list, and no history no choice.
-    while IFS='|' read -r case filter; do
-        cp "$work/whole.json" "$work/request.json"
-        edit_request "$filter"
-        estimated
-        expect_answer "$case" '.state == "unknown" and .reason != null and .missing != [] and .candidates == [] and .modules == null and .work_seconds == null'
-    done <<'UNKNOWN'
+    # A list that is not whole is no list, and no history no choice. One jq makes
+    # the requests of a table, a file for each, and one reads the answers.
+    requests_of() {
+        filter=$(sed 's/^[^|]*|\(.*\)$/($whole | \1),/' | tr '\n' ' ')
+        rm -f "$work"/changed.*
+        jq -c ". as \$whole | ${filter%, }" "$work/whole.json" | split -l 1 -a 1 - "$work/changed."
+    }
+    cat > "$work/unknown" <<'UNKNOWN'
 an entry missing|.caches.pages["proof-lake-v2-Linux-"][0].total_count = 2
 pages that count differently|.caches.pages["proof-lake-v2-Linux-"] += [{total_count: 7, actions_caches: []}]
 an entry listed twice|.caches.pages["fast-proof-v3-Linux-"][0] |= (.actions_caches += .actions_caches | .total_count = 2)
@@ -1611,44 +1619,52 @@ a main that is not there|.main = "0123456789012345678901234567890123456789"
 no such repository|.repository = "/nowhere"
 a formal check with no base|.check = "formal" | del(.base)
 UNKNOWN
-    while IFS= read -r filter; do
-        cp "$work/whole.json" "$work/request.json"
-        edit_request "$filter"
-        ! perl "$sources" estimate "$work/request.json" > "$work/answer.json" 2> /dev/null || fail "a request with $filter was answered"
-        [ ! -s "$work/answer.json" ] || fail "a request with $filter printed an answer"
-    done <<'MALFORMED'
-.version = 2
-.commit = "HEAD"
-.check = "both"
-del(.caches.pages)
+    requests_of < "$work/unknown"
+    : > "$work/answers"
+    for made in "$work"/changed.*; do
+        mv "$made" "$work/request.json"
+        estimated
+        cat "$work/answer.json" >> "$work/answers"
+    done
+    wanted=$(jq -rs --rawfile cases "$work/unknown" '. as $answers | $cases | rtrimstr("\n") | split("\n") | to_entries[]
+        | (.value | split("|")[0]) as $case | $answers[.key]
+        | select((.state == "unknown" and .reason != null and .missing != [] and .candidates == [] and .modules == null and .work_seconds == null) | not)
+        | "\($case): \(tojson)"' "$work/answers")
+    [ -z "$wanted" ] || fail "not unknown: $wanted"
+    requests_of <<'MALFORMED'
+|.version = 2
+|.commit = "HEAD"
+|.check = "both"
+|del(.caches.pages)
 MALFORMED
-    status=0
-    echo '{' > "$work/request.json"
-    perl "$sources" estimate "$work/request.json" > /dev/null 2>&1 || status=$?
-    [ "$status" -eq 2 ] || fail "a request that is no JSON exited $status"
+    echo '{' > "$work/changed.e"
+    for made in "$work"/changed.*; do
+        status=0
+        perl "$sources" estimate "$made" > "$work/answer.json" 2> /dev/null || status=$?
+        [ "$status" -eq 2 ] && [ ! -s "$work/answer.json" ] || fail "a malformed request exited $status: $(cat "$made" "$work/answer.json")"
+    done
+    [ "$made" = "$work/changed.e" ] || fail "the last malformed request is $made"
 
     # What builds no model.
-    cp "$work/whole.json" "$work/request.json"
-    edit_request '.requested = false'
+    jq '.requested = false' "$work/whole.json" > "$work/request.json"
     estimated
     expect_answer 'a fast check of other names' '.state == "not_needed"'
-    request formal "$work/request.json"
-    edit_request '.base = .commit'
+    request formal "$work/request.json" '.base = .commit'
     estimated
     expect_answer 'a commit of main with itself as its base' '.state == "not_needed"'
 }
-start_case estimate_cases
+run_beside estimate_cases
 
 # The estimate of commits that have more than modules, on a copy of the history:
 # a toolchain, inputs of the modules, scripts and a link that nothing may use.
 estimated_inputs() {
-    local made built hash
-    git clone -q --branch work "file://$starts" "$work/inputs"
+    local made built hash check
+    git clone -q --branch work "$starts" "$work/inputs"
     cd "$work/inputs"
     git config user.name test
     git config user.email test@example.invalid
     git config commit.gpgsign false
-    commit() { git add -f . && git commit -q -m "$1"; }
+    commit() { git commit -q -a -m "$1"; }
     mkdir -p proof/Fixtures lib .github
     echo 'toolchain' > proof/lean-toolchain
     echo 'lakefile' > proof/lakefile.lean
@@ -1660,16 +1676,17 @@ estimated_inputs() {
     for made in proof-check.sh proof-sources.pl change-scope.sh; do printf 'touch "%s"\n' "$work/ran" > ".github/$made"; done
     ln -s "$work/secret" proof/Linked.lean
     echo 'import Base' > "$work/secret"
+    git add -f .
     commit first
     built=$(git rev-parse HEAD:proof)
     echo unrelated > other
+    git add other
     commit unrelated
     hash=$(python3 -B -c 'import hashlib, sys
 print(hashlib.sha256(b"".join(hashlib.sha256(open(p, "rb").read()).digest() for p in sys.argv[1:])).hexdigest())' proof/lean-toolchain proof/lakefile.lean)
     inputs_request() {
         jq -n --arg key "proof-lake-v2-Linux-$hash-$1" '[{id: 1, key: $key, ref: "refs/heads/main"}]' > "$work/entries"
-        request fast "$work/request.json"
-        edit_request --arg path "$starts/proof/whitefoot-times" '.timings.path = $path'
+        request fast "$work/request.json" --arg path "$starts/proof/whitefoot-times" '.timings.path = $path'
         estimated
     }
     inputs_request "$built"
@@ -1707,15 +1724,13 @@ print(hashlib.sha256(b"".join(hashlib.sha256(open(p, "rb").read()).digest() for 
     inputs_request "$built"
     expect_answer 'an input that the list lost' '.state == "rebuild" and .modules.rebuild == 0 and .uncounted == 2 and (.uncertain | index("fixture_inputs")) != null'
     # A clone that has the contents of no commit's input, nor of an older list.
-    for made in three four; do
-        echo "$made" > lib/input.wfm
-        commit "$made"
-    done
+    echo three > lib/input.wfm
+    commit partial
     git config uploadpack.allowFilter true
     git clone -q --no-checkout --filter=blob:none "file://$PWD" "$work/partial"
     cd "$work/partial"
     git checkout -q HEAD -- proof .github
-    for made in HEAD:lib/input.wfm HEAD~1:lib/input.wfm HEAD~2:lib/input.wfm HEAD~3:proof/fixture-inputs; do
+    for made in HEAD:lib/input.wfm HEAD~1:lib/input.wfm HEAD~2:proof/fixture-inputs; do
         ! GIT_NO_LAZY_FETCH=1 git cat-file -e "$made" 2> /dev/null || fail "the partial clone has $made"
     done
     inputs_request "$(git rev-parse HEAD:proof)"
@@ -1723,10 +1738,11 @@ print(hashlib.sha256(b"".join(hashlib.sha256(open(p, "rb").read()).digest() for 
     inputs_request "$built"
     expect_answer 'a kept build whose list is not here' '.state == "unknown" and .missing == ["history"]'
     cd "$work/inputs"
-    git reset -q --hard HEAD~4
+    git reset -q --hard HEAD~3
     # A program that imports one module of the library is made again with any other.
     printf 'import Far\nimport Solo\n' > proof/Whitefoot.lean
     echo 'import Far' > proof/Program.lean
+    git add proof
     commit program
     built=$(git rev-parse HEAD:proof)
     echo '-- changed again' >> proof/Solo.lean
@@ -1756,24 +1772,23 @@ print(hashlib.sha256(b"".join(hashlib.sha256(open(p, "rb").read()).digest() for 
         echo "import M$made" >> proof/Whitefoot.lean
         echo "100000 M$made.lean" >> "$work/wide-times"
     done
+    git add proof
     commit wide
     jq -n '[]' > "$work/entries"
-    for made in fast formal; do
-        request "$made" "$work/request.json"
-        edit_request --arg path "$work/wide-times" '.timings.path = $path'
+    # `share` divides it over as many machines, whichever check it is.
+    cp "$work/wide-times" proof/whitefoot-times
+    GITHUB_OUTPUT=$work/wide-output perl "$sources" share '' 8 300 "$work/wide-base" > "$work/share.txt" || fail 'share failed'
+    read -r _ made < "$work/wide-base"
+    rm proof/whitefoot-times
+    for check in fast formal; do
+        request "$check" "$work/request.json" --arg path "$work/wide-times" '.timings.path = $path'
         estimated
-        expect_answer "a wide $made check" '.state == "cold" and .one_machine_seconds > 1000 and .division.by_machines[0].machines == 8
-            and .division.by_machines[0].seconds < .one_machine_seconds'
-        # `share` divides it over as many machines.
-        cp "$work/wide-times" proof/whitefoot-times
-        GITHUB_OUTPUT=$work/wide-output perl "$sources" share '' 8 300 "$work/wide-base" > "$work/share.txt" || fail 'share failed'
-        [ "machines $(jq .division.by_machines[0].used "$work/answer.json")" = "$(head -n 1 "$work/wide-base")" ] \
-            || fail "share divides otherwise: $(head -n 1 "$work/wide-base")"
-        rm proof/whitefoot-times
+        expect_answer "a wide $check check" '.state == "cold" and .one_machine_seconds > 1000 and .division.by_machines[0].machines == 8
+            and .division.by_machines[0].seconds < .one_machine_seconds and .division.by_machines[0].used == '"$made"
     done
     expect_answer 'the machines of a formal check' '[.division.by_machines[].machines] == [8]'
 }
-start_case estimated_inputs
+run_beside estimated_inputs
 cd "$starts"
 
 # What the workflows keep: expect_keep CASE USE KEPT MATCHED STATUS CLASS UNFINISHED KEY [FINISHED]
@@ -1953,6 +1968,7 @@ SUPERSEDE_REF=refs/heads/other start_case expect_supersede "a run on another ref
 entries fast:a1 fast:a3
 FAKE_GH_DELETE_STATUS=1 start_case expect_supersede 'a deletion that fails' a3 a3 ''
 grep -q 'could not be deleted' "$work/supersede.txt" || start_case fail "a failed deletion was not said: $(cat "$work/supersede.txt")"
+for made in $beside; do wait "$made" || start_failures=$((start_failures + 1)); done
 [ "$start_failures" -eq 0 ] || fail "$start_failures cases of the choice and keeping of kept builds failed"
 }
 
