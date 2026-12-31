@@ -19,6 +19,9 @@ runner under each sanitizer, idle and beside busy loops:
 
 Exploratory: it looks for the cause and accepts no change by itself.
 
+`probe.py` and `under-load.py` are in commit 44009dd53f, `broken.py` in
+21b05ce505.
+
 ## Results (2026-12-31, hosted `ubuntu-24.04`, 4 processors)
 
 `probe.py`, 200 runs a cell, run
@@ -108,3 +111,44 @@ for a processor and judges lateness less that time; 250, which stands for any
 longer time, is never reduced. Accept it if no run of the runtime as it is
 fails beside any load, and every fault that a witness notices alone still
 fails there under the new verdict. Otherwise reject it.
+
+### Results (2026-12-31)
+
+Run [53051717229](https://github.com/Ming-Research/Whitefoot/actions/runs/53051717229)
+on adbd67ea44, seven hosted runners with 4 processors. The runtime as it is,
+ten cells, both sanitizers, three runners:
+
+| Beside | Runs | Over the limit | Of these the host's | Failing |
+|---|---:|---:|---:|---:|
+| nothing | 42,340 | 0 | 0 | 0 |
+| 12 busy loops | 14,475 | 1 | 1 | 0 |
+| 32 busy loops at nice 10 | 22,830 | 0 | 0 | 0 |
+
+The late run was 67 ms late and its threads had waited 1,037 ms in all. One
+more run ended with 251. Alone, the threads waited at most 27 ms a run.
+
+Broken runtimes alone, 30 runs a cell and sanitizer (10 where every run hung):
+
+| Fault | Cells that notice it | Failing |
+|---|---|---|
+| no handoff | changed ready 1 and 2, read | every run |
+| no monitor | lone at one driver (hangs), changed ready 1 and 2, map 1, read | every run |
+| nothing served after a yield | lone at one driver (132 to 133 ms), map 1 (88 to 90 ms) | every run |
+| nothing served at takeover | none, also in 240 s a load and sanitizer | none |
+
+The last fault needs a race these witnesses do not force; its own C tests in
+`driver_service_test.c` guard it. The verdict meets its criterion.
+
+Its limit: the time waited is that of the whole run and of all threads, more
+than what delayed the measured step. Beside 12 or 32 loops the fault after a
+yield made the lone witness late by 45 to 134 ms in some cells, and every one
+of those runs was the host's by this count. A run excused so must therefore not count toward
+the runs a case needs. Faults that hold a context until the computation ends
+read as 250 and failed beside every load.
+
+`map 1` had no run over 44 ms beside 12 loops (0 of 1,447). Before the change
+of 2e596db296 it had 7 to 13 of 600
+(`../../experiments/map-bounded-wait-yield/README.md`).
+
+The 46 ms run itself stays without a measured cause: it was not traced, and no
+run here repeats it on the build machine. The new report line would tell.
