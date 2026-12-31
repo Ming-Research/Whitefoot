@@ -378,8 +378,8 @@ def SitesRunCalls (c : SiteCode) : Prop :=
 
 namespace DescribeProof
 
-/-- Evidence for the node actually selected at this point, before
-the first attempt. A prepared row also needs its physical lookups. -/
+/-- The node of a point prepares the names the point's row reads, and none where
+it reads none. -/
 structure SelectedRows (w : Witness R) (src : SourceProgram) (env : Env) (start : EntryStart)
     (received : start.Formed) : Prop where
   roles : ∀ m s st f fn j c a node,
@@ -388,9 +388,6 @@ structure SelectedRows (w : Witness R) (src : SourceProgram) (env : Env) (start 
     nodeAt? (w.realized src env start received).tc (w.realized src env start received).prog
       (w.realized src env start received).pr fn j = some (c, a, node) →
     c.body.matchesPreparation ((R.code src).preparationNames f.point) node.evs = true
-  reads : ∀ m s st f names, RunningFrame (R.started src start received) env m s st f →
-    (R.code src).preparationNames f.point = some names →
-    Row.Prepared st.reach m.store (Code.rowAt (R.code src) f.point f.act)
 
 end DescribeProof
 

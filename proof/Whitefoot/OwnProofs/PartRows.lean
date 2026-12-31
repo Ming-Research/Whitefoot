@@ -244,7 +244,6 @@ theorem ready_after_init {x : String} {src : Src Ty} {rest : List (Ev Ty)}
 /-- A row of an initialization with literals and an event of one access goes
 on at each of its cuts. -/
 theorem literal_init_goes {x : String} {src : Src Ty} {e : Ev Ty}
-    (ordinary : d.node.Ordinary)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true) (form : d.node.evs = [.init x src, e])
     (quiet : src.leaves.flatMap (leafAccesses d.widths d.context d.input) = [])
     (single : (evAccesses d.widths d.context (d.after [.init x src]) 1 e).length = 1) :
@@ -252,8 +251,8 @@ theorem literal_init_goes {x : String} {src : Src Ty} {e : Ev Ty}
   have first : nodeAccesses d.widths d.context d.input [.init x src] = [⟨.write, [bindingLoc x], false, none, none⟩] := by
     simp only [nodeAccesses, nodeAccessesFrom, evAccesses, quiet, List.nil_append, List.append_nil]
   rcases (by omega : d.made = 0 ∨ d.made = 1 ∨ 2 ≤ d.made) with none_ | one | more
-  · exact d.start_defined ordinary named none_
-  · refine first_defined ordinary named (pre := [.init x src]) (post := []) form ⟨⟨[e], form.symm⟩, by rw [first, one]; rfl⟩ ?_
+  · exact d.start_defined named none_
+  · refine first_defined named (pre := [.init x src]) (post := []) form ⟨⟨[e], form.symm⟩, by rw [first, one]; rfl⟩ ?_
       (d.ready_after_init form quiet one)
     intro none_
     rw [show evAccesses d.widths d.context (d.after [.init x src]) 1 e = [] from none_] at single
@@ -380,7 +379,6 @@ theorem ready_after_select {y x : String} {v i : Nat} {rest : List (Ev Ty)}
 /-- A row of a selection that takes a whole binding and binds one field, and
 an event of one access, goes on at each of its cuts. -/
 theorem selection_goes {y x : String} {v i : Nat} {e : Ev Ty}
-    (ordinary : d.node.Ordinary)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (form : d.node.evs = [.select (.use (wholeOf y) .move) v [(x, i)] [], e])
     (single : (evAccesses d.widths d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e).length = 1) :
@@ -398,7 +396,7 @@ theorem selection_goes {y x : String} {v i : Nat} {e : Ev Ty}
     simp only [nodeAccessesFrom, List.append_nil]
     rfl
   rcases (by omega : d.made = 0 ∨ d.made = 1 ∨ d.made = 2 ∨ 3 ≤ d.made) with none_ | one | two | more
-  · exact d.start_defined ordinary named none_
+  · exact d.start_defined named none_
   · cases starts : d.row.attempt d.st.reach with
     | finish => simp only [Row.StartsDefined, starts]
     | outside why => simpa only [Row.StartsDefined, starts] using d.outside starts
@@ -410,7 +408,7 @@ theorem selection_goes {y x : String} {v i : Nat} {e : Ev Ty}
       have kind : a.kind = .write := (matched_kind matched).1
       simp only [Row.StartsDefined, starts]
       exact binding_defined d.active starts (unclaimed marked rfl) (at_binding matched rfl) fun nw => absurd kind nw
-  · refine first_defined ordinary named (pre := [.select (.use (wholeOf y) .move) v [(x, i)] []]) (post := []) form
+  · refine first_defined named (pre := [.select (.use (wholeOf y) .move) v [(x, i)] []]) (post := []) form
       ⟨⟨[e], form.symm⟩, by rw [first, two]; rfl⟩ ?_ (d.ready_after_select form two)
     intro none_
     rw [show evAccesses d.widths d.context (d.after [.select (.use (wholeOf y) .move) v [(x, i)] []]) 1 e = [] from none_]
@@ -432,7 +430,6 @@ variable {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqRun C P Ty} {m : Ma
 do, a row of an initialization with literals and an event of one access is
 stuck for no reason of chapter 7's. -/
 theorem literal_init_not_stuck {x : String} {src : Src Ty} {e : Ev Ty} (reached : R.Reached m)
-    (ordinary : node.Ordinary)
     (attempt : R.RowsAttemptTheirNode)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (run : R.Running m s st f)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
@@ -443,12 +440,11 @@ theorem literal_init_not_stuck {x : String} {src : Src Ty} {e : Ev Ty} (reached 
     ∀ why, execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .stuck why →
       stuckOwner why ≠ some .ownership :=
   Row.not_stuck (fun _ _ _ path => (RowPart.ofPrefix reached attempt run point body atNode state path).literal_init_goes
-    ordinary named form quiet single) _ _ _ .entry
+    named form quiet single) _ _ _ .entry
 
 /-- OWN-1, OWN-17 and STATE-2: the same of a row of a selection that takes a
 whole binding and binds one field, and an event of one access. -/
 theorem selection_not_stuck {y x : String} {v i : Nat} {e : Ev Ty} (reached : R.Reached m)
-    (ordinary : node.Ordinary)
     (attempt : R.RowsAttemptTheirNode)
     (named : programPlacesNamed R.tc R.pr R.prog = true) (run : R.Running m s st f)
     (point : R.nodeOf f.point = some (fn, j)) (body : R.prog[fn]? = some b) (atNode : b.nodes[j]? = some node)
@@ -459,7 +455,7 @@ theorem selection_not_stuck {y x : String} {v i : Nat} {e : Ev Ty} (reached : R.
     ∀ why, execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] = .stuck why →
       stuckOwner why ≠ some .ownership :=
   Row.not_stuck (fun _ _ _ path => (RowPart.ofPrefix reached attempt run point body atNode state path).selection_goes
-    ordinary named form single) _ _ _ .entry
+    named form single) _ _ _ .entry
 
 end
 

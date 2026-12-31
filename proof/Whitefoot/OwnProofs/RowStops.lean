@@ -41,7 +41,7 @@ holds between a row's events, an event's later accesses, and a guard's
 reads. -/
 theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAccessesDefined)
     (guard : GuardReadsDefined) : SeqRun.RowStopsExcluded := by
-  intro C P Ty _ _ R m s why premises attempt headers named states prepared ⟨step, owned, site, hsite, hgroup⟩
+  intro C P Ty _ _ R m s why premises attempt headers named states ⟨step, owned, site, hsite, hgroup⟩
   have reach := SeqRun.reached_of_premises premises
   obtain ⟨live, st, hs, hc, hx⟩ := stuck_at step
   have found : st ∈ m.strands := List.mem_of_find?_eq_some hs
@@ -83,12 +83,10 @@ theorem rowStopsExcluded_of (boundaries : PartBoundariesHold) (later : LaterAcce
             exact absurd owned (by decide +kernel)
         have run : R.Running m s st f := ⟨⟨reach.2.2.1, busy, reach.2.2.1.calm hx⟩, live, hs, hp, hm, callers, hf⟩
         obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of reach run
-        have role := prepared m s st f fn j _ _ node run point
-          (RowPart.ofPrefix reach attempt run point body atNode state .entry).nodeAtRow
         have goes : ∀ row u acc, RowPrefix st.reach (Code.rowAt R.code f.point f.act) m.store row u acc →
             row.StartsDefined st.reach u := fun row u acc path =>
           part_goes boundaries later
-            (RowPart.ofPrefix reach attempt run point body atNode state path) headers named states role
+            (RowPart.ofPrefix reach attempt run point body atNode state path) headers named states
         cases hr : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck w =>
           have same : w = why := by

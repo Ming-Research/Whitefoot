@@ -378,6 +378,16 @@ def Ev.preparedName : Ev Ty → Option String
   | .prepareRef x => some x
   | _ => none
 
+omit [DecidableEq Ty] in
+theorem Ev.prepareRef_of_name {e : Ev Ty} (named : e.preparedName.isSome = true) : ∃ x, e = .prepareRef x := by
+  cases e with
+  | prepareRef x => exact ⟨x, rfl⟩
+  | _ => simp [Ev.preparedName] at named
+
+/-- A node that prepares no reference. -/
+def Node.Ordinary (node : Node Ty) : Prop :=
+  ∀ e ∈ node.evs, e.preparedName = none
+
 /-- A node that prepares references does nothing else: every event copies a
 reference variable, or none does [PAR-1]. -/
 def preparationsAlone (events : List (Ev Ty)) : Bool :=

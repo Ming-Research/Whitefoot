@@ -131,6 +131,15 @@ def Row.StartsDefined (r : StrandReach) (row : Row P) (s : Store) : Prop :=
   | .outside why => stuckOwner why ≠ some .ownership
   | .finish => True
 
+/-- A preparation can advance through all its reads. The target of
+the saved reference need not be accessible through it. -/
+inductive Row.Prepared {P : Type} (r : StrandReach) (s : Store) : Row P → Prop where
+  | finish (ctl : Control P) : Prepared r s (.finish ctl)
+  | read {p : Place} {k : Held → Row P} {v : Held}
+      (allowed : ({ kind := .read, place := p.redirectBy r.redirect } : Access).defined s r.holding = true)
+      (found : s.get? (p.redirectBy r.redirect) = some v)
+      (ref : v.targets.isSome = true) (rest : Prepared r s (k v)) : Prepared r s (.read p k)
+
 theorem Row.Prepared.advance {x : Row P} (h : Row.Prepared r s x)
     (move : RowAdvance r x s a added next t) : Row.Prepared r t next := by
   cases h with

@@ -643,13 +643,21 @@ theorem no_pop {mid : List (Ev Ty)} {b : RPlace Ty} {x : String} (I : Inside d p
 
 /-- No read or consumption of a row that writes whole bindings overlaps a part
 of a binding that the row took before. -/
-theorem parts_apart (d : RowPart C P Ty) (ordinary : d.node.Ordinary) (headers : d.R.HeadersMatchTheirStatements)
+theorem parts_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true)
     (whole : ∀ w v, RowEvent.access w v ∈ d.events → w.kind = .write → w.place.path = [])
     (starts : d.row.attempt d.st.reach = .access acc value) (reads : acc.kind ≠ .write) {x : Access} {v : Option Held}
     (made : RowEvent.access x v ∈ d.events) (kind : x.kind = .consume) (part : x.place.path ≠ []) :
     x.place.overlaps acc.place = false := by
+  rcases d.role with ordinary | alone
+  case inr =>
+    obtain ⟨i, at_⟩ := List.getElem?_of_mem (show x ∈ RowEvent.accesses d.events from
+      List.mem_filterMap.mpr ⟨_, made, rfl⟩)
+    obtain ⟨sb, _, _, index, same, _⟩ := record_at d at_
+    obtain ⟨_, _, _, _, read⟩ := d.prepared_access alone index
+    subst read
+    cases same.symm.trans kind
   obtain ⟨sa, marked, index, matched, held, stores, _⟩ := d.next starts
   have T : Tries d acc value sa := ⟨starts, marked, matched, held, stores⟩
   obtain ⟨i, at_⟩ := List.getElem?_of_mem (show x ∈ RowEvent.accesses d.events from
@@ -721,24 +729,12 @@ theorem operands_apart_row (h : DescribePremises w permits src env entryStart re
       ∀ x v, RowEvent.access x v ∈ acc → x.kind = .write → x.place.path = []) :
     OperandsApart strand.reach (Code.rowAt (R.code src) f.point f.act) m.store := by
   intro row u acc c added next t path move reads x v made kind part
-  by_cases preparing : ∃ names, (R.code src).preparationNames f.point = some names
-  · obtain ⟨_, prep⟩ := preparing
-    have read := preparation_reads prep path x (List.mem_filterMap.mpr ⟨_, made, rfl⟩)
-    rw [kind] at read
-    cases read
   obtain ⟨good, run⟩ := row_runs (h.runsAt free reach) ready found
   obtain ⟨fn, j, b, node, input, point, body, atNode, state⟩ := RowPart.node_of good run
   obtain ⟨value, starts, _⟩ := move.attempted
-  have role := (h.tries free).selected.roles m s strand f fn j _ _ node (Realized.run_running.mp run) point
-    (RowPart.ofPrefix good (h.tries free).attempts run point body atNode state path).nodeAtRow
-  have plain : (R.code src).preparationNames f.point = none := by
-    cases prep : (R.code src).preparationNames f.point with
-    | some names => exact (preparing ⟨names, prep⟩).elim
-    | none => rfl
-  rw [plain] at role
   exact EventCut.parts_apart
     (RowPart.ofPrefix good (h.tries free).attempts run point body atNode state path)
-    (fun _ mem => Body.ordinary_event role mem) (h.tries free).headers h.ownership.named h.ownership.states (whole row u acc path) starts
+    (h.tries free).headers h.ownership.named h.ownership.states (whole row u acc path) starts
     reads made kind part
 
 /-! ## A row that writes whole bindings -/

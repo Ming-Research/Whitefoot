@@ -87,16 +87,6 @@ theorem row_runs (h : RunsAt w permits src env start received m) (ready : Ready 
   subst same
   exact ⟨h.source, Realized.run_running.mpr ⟨h.reaches, live, found, pending, mode, callers, frames⟩⟩
 
-theorem SelectedRows.progress (selected : SelectedRows w src env start received) :
-    (w.realized src env start received).run.PreparationRows := by
-  intro m s st f fn j c a node running point found
-  cases prep : (R.code src).preparationNames f.point with
-  | some names => exact .inr (selected.reads m s st f names (Realized.run_running.mp running) prep)
-  | none =>
-    have role := selected.roles m s st f fn j c a node (Realized.run_running.mp running) point found
-    rw [prep] at role
-    exact .inl fun _ mem => Body.ordinary_event role mem
-
 /-- What a row does next is defined, wherever it came to stand. -/
 theorem row_goes (h : RunsAt w permits src env start received m) (tries : AttemptsMatch w src env start received) (ready : Ready m s f)
     (found : m.strand? s = some strand)
@@ -107,8 +97,6 @@ theorem row_goes (h : RunsAt w permits src env start received m) (tries : Attemp
   exact RowStops.part_goes partBoundariesHold laterAccessesDefined
     (RowPart.ofPrefix good tries.attempts run point body atNode state path)
     tries.headers h.ownership.named h.ownership.states
-    (tries.selected.progress m s strand f fn j _ _ node run point
-      (RowPart.ofPrefix good tries.attempts run point body atNode state path).nodeAtRow)
 
 /-- Where a row reads a place, the read finds a value, and the row goes on with
 it. -/

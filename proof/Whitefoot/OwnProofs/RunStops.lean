@@ -21,11 +21,6 @@ namespace Kernel.SeqRun
 section
 variable {C P Ty : Type} [Code C P] [DecidableEq Ty]
 
-def PreparationRows (R : SeqRun C P Ty) : Prop :=
-  ∀ m s st f fn j c a node, R.Running m s st f →
-    R.nodeOf f.point = some (fn, j) → nodeAt? R.tc R.prog R.pr fn j = some (c, a, node) →
-    node.Ordinary ∨ Row.Prepared st.reach m.store (Code.rowAt R.code f.point f.act)
-
 /-- `Kernel.RowsAttemptTheirNode` at the machines of the run. -/
 def RowsAttemptTheirNode (R : SeqRun C P Ty) : Prop :=
   ∀ (m : Machine P) (s : StrandId) (st : Strand P) (f : Frame P) (fn j : Nat) (c : Ctx Ty) (a : AState Ty)
@@ -57,7 +52,7 @@ def RowStopsExcluded : Prop :=
     (why : String),
     R.premises m → R.RowsAttemptTheirNode → R.HeadersMatchTheirStatements →
     programPlacesNamed R.tc R.pr R.prog = true → readOnlyStatesKept R.tc R.pr R.prog = true →
-    R.PreparationRows → ¬ StopsAt R.code R.env m s why .rows
+    ¬ StopsAt R.code R.env m s why .rows
 
 /-- `Kernel.HandleStopsExcluded` of the run's machines. -/
 def HandleStopsExcluded : Prop :=
@@ -103,7 +98,7 @@ def OwnershipStepsProgress : Prop :=
     programReleasesOwners R.tc R.pr R.prog = true → R.ReturnedCopiesOwnNothing →
     (∃ waits, WaitsFormed waits R.prog) → R.StateContentsFit →
     R.RowsKeepHandleTypes → literalsWithoutHandles R.prog = true →
-    R.PreparationRows → ∀ (m : Machine P) (s : StrandId) (why : String), R.At m →
+    ∀ (m : Machine P) (s : StrandId) (why : String), R.At m →
       stepStrand R.code R.env m s = .stop (.stuck why) → stuckOwner why ≠ some .ownership
 
 end Kernel.SeqRun
