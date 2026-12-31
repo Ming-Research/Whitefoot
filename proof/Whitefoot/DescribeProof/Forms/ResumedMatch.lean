@@ -162,19 +162,22 @@ theorem arm_binds {s : Tree} (self : s.stmt = s) (loops : s.prod ≠ "for_stmt")
   dsimp only
   rw [ite_eq_right fun is => loops (eq_of_beq is), ite_eq_right fun is => holds (eq_of_beq is)]
 
+/-- A declared call supplies the value, never a path through a reference. -/
+theorem call_not_through {c : Tree} {dc : DeclaredCall σ} {name : String}
+    (called : declaredCall? prm sp src name c = some dc) : scrutineeThrough? c = none := by
+  obtain ⟨_, kids, _⟩ := declared_decl called
+  unfold scrutineeThrough?
+  rw [kids]
+  split
+  · next e => simp at e
+  · next e => simp at e
+  · rfl
+
 /-- A call is dispatched on as it stands. -/
 theorem call_dispatched {c : Tree} {dc : DeclaredCall σ} {name : String}
     (called : declaredCall? prm sp src name c = some dc) : dispatchedExpr c = c := by
-  obtain ⟨ck, kids, _⟩ := declared_decl called
-  have none_ : scrutineeThrough? c = none := by
-    unfold scrutineeThrough?
-    rw [kids]
-    split
-    · next e => simp at e
-    · next e => simp at e
-    · rfl
   unfold dispatchedExpr
-  rw [none_]
+  rw [call_not_through called]
 
 end Trees
 

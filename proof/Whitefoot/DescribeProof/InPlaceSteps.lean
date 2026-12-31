@@ -1,5 +1,7 @@
 module
 
+public import Whitefoot.DescribeProof.Forms.ListArrival
+public import Whitefoot.DescribeProof.Forms.SecondRow
 public import Whitefoot.DescribeProof.Forms.RootsApart
 public import Whitefoot.DescribeProof.Forms.Hidden
 public import Whitefoot.DescribeProof.ListCallTypes
@@ -26,6 +28,61 @@ open FormsProof
 variable {R : Reader} {src : SourceProgram} {m : Machine SourcePt} {prior : List (Machine SourcePt)}
   {s : StrandId} {f : Frame SourcePt} {st : State (R.setting src)} {inputs : SValuation → Prop}
   {a : ArrivalAt (R.setting src)}
+
+/-- The local phase of an opening is zero even when its actual row
+follows a partial move. Use the predecessor of the actual frame to
+select the same restoration that supplied the row reading. -/
+theorem opening_origin {strand : Strand SourcePt} {fn : SourceFn} {stmt item : Tree}
+    {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
+    {written : Tree → Tree} {gone : List String}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (here : Here R src m prior s f strand fn stmt st inputs)
+    (row : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point stmt pi rd fuel written gone)
+    (inside : RootTypes.Each (HeldOrigin.Contains pi.stmt) item) :
+    RowOrigin R src f fn rd f.point.pos written item := by
+  have source : HeldOrigin.FromRow (R.params src) (R.source src) fn f.point pi.stmt written item := by
+    rcases row.either with ⟨_, _, id_, _⟩ | ⟨move, second, moves, _, back, same, _⟩
+    · exact .inl id_
+    · exact .inr ⟨(none, move), ListStage.second_held here accepts reads laws second moves,
+        (by intro ph eq; cases eq), (here.listed accepts reads).2.2, back, same, inside⟩
+  exact source.origin row.reads
+
+/-- A target and an expression in the rewritten statement both supply
+their own suffixes. A sibling's subscript cannot stand for this one. -/
+theorem opening_place_origin {strand : Strand SourcePt} {fn : SourceFn} {stmt item : Tree}
+    {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
+    {written : Tree → Tree} {gone : List String}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (here : Here R src m prior s f strand fn stmt st inputs)
+    (row : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point stmt pi rd fuel written gone)
+    (mem : item ∈ ownNodes true (pi.stmt.size + 1) pi.stmt)
+    (kind : item.prod = "place" ∨ item.prod = "expr") :
+    RowOrigin R src f fn rd f.point.pos written item := by
+  refine opening_origin accepts reads laws here row fun k below _ => ⟨item, mem, ?_, below⟩
+  rcases kind with eq | eq <;> rw [eq] <;> decide
+
+/-- The operation operand and the subsequent destination belong to
+the same assignment row, including when its operands were held. -/
+theorem opening_set_origins {strand : Strand SourcePt} {fn : SourceFn} {stmt p e : Tree}
+    {pi : PosInfo} {rd : ActReads (R.setting src)} {fuel : Nat}
+    {written : Tree → Tree} {gone : List String}
+    (accepts : R.Accepts src) (reads : R.Reads src) (laws : StateLaws (R.setting src))
+    (here : Here R src m prior s f strand fn stmt st inputs)
+    (row : OpenAt (R.params src) (R.stateParams src) (R.source src) fn f.point stmt pi rd fuel written gone)
+    (kind : pi.stmt.prod = "set_stmt")
+    (target : pi.stmt.kids.find? (·.prod == "place") = some p)
+    (expr : pi.stmt.kids.find? (·.prod == "expr") = some e) :
+    RowOrigin R src f fn rd f.point.pos written e ∧ RowOrigin R src f fn rd f.point.pos written p := by
+  have live : Listed.erased true pi.stmt.prod = false := by rw [kind]; decide
+  have place := RootTypes.found_prod target
+  have value := RootTypes.found_prod expr
+  constructor
+  · exact opening_place_origin accepts reads laws here row
+      (RootTypes.own_child (Nat.le_succ _) (Listed.own_self live) (List.mem_of_find?_eq_some expr)
+        (by rw [value]; decide) (by simp [Listed.nestedIn, value])) (.inr value)
+  · exact opening_place_origin accepts reads laws here row
+      (RootTypes.own_child (Nat.le_succ _) (Listed.own_self live) (List.mem_of_find?_eq_some target)
+        (by rw [place]; decide) (by simp [Listed.nestedIn, place])) (.inl place)
 
 /-- A continuation starts with no further acts taken. -/
 theorem after_call (edge : EdgeFrom R src m prior s f st a inputs)
@@ -122,7 +179,7 @@ theorem after_target {env : Env} {entryStart : EntryStart} {strand : Strand Sour
     (edge : EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info) b
       (FromCall (st.applyAll before) info a b result.held args))
     (places : b.place = a.place) (typed : ResultEntry (R.setting src) info result)
-    {p : Tree} {tag : String} (sourceRow : RowOrigin R src f fn rd f.point.pos written p)
+    {p : Tree} {tag : String} (sourceOrigin : RowOrigin R src f fn rd f.point.pos written p)
     (inside : Walked fn f.point.pos written p) (place : p.prod = "place")
     (target : targetActs rd fuel tag info.result p = some after)
     {acc : List RowEvent} {k : KeyedPlace → Row SourcePt}
@@ -142,7 +199,7 @@ theorem after_target {env : Env} {entryStart : EntryStart} {strand : Strand Sour
   have formed := (call_transfer accepts reads at_.into at_.state).2.2
   have listed := after_listed at_
   have onEdge : FormsProof.OnEdge R src f S after := ⟨tail, listed⟩
-  exact does_target (h := result.held) (k := k) row sourceRow inside place target (after_call edge (places.trans at_.place)) onEdge good
+  exact does_target (h := result.held) (k := k) row sourceOrigin inside place target (after_call edge (places.trans at_.place)) onEdge good
     (after_prefix accepts reads at_)
     (fun _ from_ _ => ResultDeclaration.result_value row.laws wf formed typed from_) stood rest
 
@@ -198,37 +255,29 @@ theorem assignment_typed {strand : Strand SourcePt} {fn : SourceFn} {s0 p e : Tr
 /-- The target and the write share the ordinary assignment rules, including
 the release of a displaced value. Only the final edge remains. -/
 theorem after_assignment {env : Env} {entryStart : EntryStart} {strand : Strand SourcePt}
-    {fn : SourceFn} {pi : PosInfo} {s0 p e : Tree}
+    {fn : SourceFn} {pi : PosInfo} {p : Tree} {pt : SourcePt}
+    {rd : ActReads (R.setting src)} {fuel : Nat} {written : Tree → Tree} {tag : String}
     {w : Witness R} {permits : HostPermits} {received : entryStart.Formed}
     (h : DescribePremises w permits src env entryStart received)
     (free : RaceFreeRuns (R.started src entryStart received) env)
     (reach : Reaches (R.started src entryStart received) env (Machine.start (R.started src entryStart received)) m)
-    {reading : SValuation → Prop}
-    (here : Here R src m prior s f strand fn s0 st reading)
     (at_ : ArgumentsAt R src m prior s f start before info (after ++ tail) st inputs a args)
     (edge : EdgeFrom R src m prior s f (callContinuation (R.setting src) (st.applyAll before) info) b
       (FromCall (st.applyAll before) info a b result.held args))
     (places : b.place = a.place) (typed : ResultEntry (R.setting src) info result)
-    (kind : s0.stmt.prod = "set_stmt")
-    (target : s0.stmt.kids.find? (·.prod == "place") = some p)
-    (expr : s0.stmt.kids.find? (·.prod == "expr") = some e)
-    {dc : DeclaredCall (R.setting src)}
-    (decl : declaredCall? (R.params src) (R.stateParams src) (R.source src) fn.name e = some dc)
-    {fuel : Nat} {tag resultName site : String} {nm : String → String}
-    (built : callInfoOf (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-      fuel dc nm resultName site = some (before, info))
-    (writes : targetActs (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point)
-      fuel tag info.result p = some after)
-    (row : AtRow R src env entryStart m prior s f st strand fn f.point pi
-      (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) fuel id)
-    (origin : RowOrigin R src f fn
-      (actReads (R.params src) (R.stateParams src) (R.source src) fn f.point) f.point.pos id p)
+    (writes : targetActs rd fuel tag info.result p = some after)
+    (row : AtRow R src env entryStart m prior s f st strand fn pt pi rd fuel written)
+    (origin : RowOrigin R src f fn rd f.point.pos written p)
+    (inside : Walked fn f.point.pos written p) (place : p.prod = "place")
+    (slots : SlotsApart (callContinuation (R.setting src) (st.applyAll before) info))
+    (fits : ∀ done act, done ++ [act] = after →
+      act.WritesTyped ((callContinuation (R.setting src) (st.applyAll before) info).applyAll done))
     {acc : List RowEvent} {Post : Store → List RowEvent → Control SourcePt → Prop}
     (go : List (Place × (Owned → List ObjId)) → Row SourcePt) :
     let S := callContinuation (R.setting src) (st.applyAll before) info
     let out := FromCall (st.applyAll before) info a b result.held args
-    let old := (R.params src).displaced (R.source src) f.point f.readAct
-    let walk := withPlace (R.params src) (R.source src) f.readAct (scopeAt fn f.point.pos) fuel p fun q =>
+    let old := (R.params src).displaced (R.source src) pt f.readAct
+    let walk := withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun q =>
       assignmentRow old f.readAct q.place result.held go
     Stood R src m s f S strand walk acc [] b →
     (∀ d vs es, AlongFrom R src m prior s f S out (some b) after d vs →
@@ -240,8 +289,6 @@ theorem after_assignment {env : Env} {entryStart : EntryStart} {strand : Strand 
       Does strand.reach Post True (go [(Place.binding f.readAct displacedName, release)]) t es) →
     Does strand.reach Post True walk b.store acc := by
   intro S out old walk stood vacant occupied
-  obtain ⟨inside, place, slots, fits⟩ :=
-    assignment_typed here h.accepts h.reads h.laws at_ kind target expr decl built writes
   have spare : Spare R src m f strand := spare_of h.static (machine_plain h.static (fun u src before step => h.contexts.places u _ src before (free u before) step) reach)
   refine after_target (k := fun q => assignmentRow old f.readAct q.place result.held go)
     row h.accepts h.reads at_ edge places typed origin inside place writes stood ?_

@@ -35,9 +35,10 @@ proved.
   (proved in `DescribeProof/CalleeEnds/Guarantees.lean`, #2189) and
   `ReturnsGoOn` (#2187), which takes the first. Of a join both take that it is
   in the reach of its start (`JoinsReachTheirStarts`, #2187).
-- `InPlaceCallsDescribed` (#2192) combines the two open statements for
-  operations completed in the row (`RowCallsDescribed`, #2384) and host
-  calls (`HostCallsDescribed`, #2385). What the call made in place leaves its caller is
+- `InPlaceCallsDescribed` (#2192) combines the statements for operations
+  completed in the row (`RowCallsDescribed`, proved in
+  `DescribeProof/InPlaceDescribed.lean`, #2384) and host calls
+  (`HostCallsDescribed`, open, #2385). What the call made in place leaves its caller is
   proved (`DescribeProof/InPlaceReturns.lean`, #1995).
 
 The last three owe that a call's writes are apart from what every other root

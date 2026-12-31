@@ -546,7 +546,7 @@ theorem call_targets {C P Ty : Type} [Code C P] [DecidableEq Ty] {A : SeqRun C P
     {store : Store} {events : List RowEvent} {entry resume : P} {args : List (String × Held)} {dests : List Place}
     (res : A.result m strand f = .ok store events (.call entry args dests resume)) :
     ∀ x p keys, (x, Held.ref p keys) ∈ args → store.borrowedThere p = true := by
-  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of reach run res
+  obtain ⟨fn, j, b, node, a, out, here⟩ := SharesKept.at_of_outside reach run res
   obtain ⟨_, fa, e, ws, _, _, enter, last, calls, _⟩ :=
     callEdge (R := A) (m := m) (f := f) here.atNode here.control
   obtain ⟨_, stack⟩ := run.2.2.2.2.2

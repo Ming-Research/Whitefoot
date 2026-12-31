@@ -282,10 +282,10 @@ theorem frameAgreesAt_local {R : SeqRun C P Ty} {m m' : Machine P} {frames : Lis
     hz hrange origins hstates hnew hval ha
 
 omit [Code C P] in
-theorem waitsHeldAt_local {R : SeqRun C P Ty} {m m' : Machine P} {g above : Frame P}
+theorem waitsHeldAt_local {edge : Option WaitEdge} {R : SeqRun C P Ty} {m m' : Machine P} {g above : Frame P}
     (h : SameOn Z m.store m'.store) (hg : ∀ n, Z (.binding g.act n))
-    (ha : ∀ n, Z (.binding above.act n)) (hw : R.WaitsHeldAt m g above) :
-    R.WaitsHeldAt m' g above := by
+    (ha : ∀ n, Z (.binding above.act n)) (hw : R.WaitsHeldAt m g above edge) :
+    R.WaitsHeldAt m' g above edge := by
   obtain ⟨fn, r, fa, h1, h2, h3⟩ := hw
   refine ⟨fn, r, fa, h1, h2, ?_⟩
   rw [waitsHeld_congr h hg ha]
