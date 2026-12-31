@@ -102,9 +102,33 @@ end RangeFactsTesting
 
 namespace Trial2137
 open KeptFactsCornersTesting KeptFactsCornersTesting.Ranges RangeFactsTesting.Rebound
-open DerivedObligationsTesting (hi lo)
+open DerivedObligationsTesting (eq hi lo)
 open DerivedObligations (le at_)
 open RelProbe (lit)
+
+/-- The other refusals `1205.md` leaves to #2137, each given two minutes on a thread of its own. -/
+def bounded (label : String) (f : Unit → Bool) : IO Unit := do
+  let t ← IO.monoMsNow
+  let task ← IO.asTask (IO.lazyPure f) .dedicated
+  for _ in [0:12000] do
+    if ← IO.hasFinished task then break
+    IO.sleep 10
+  let u ← IO.monoMsNow
+  if ← IO.hasFinished task then
+    say s!"{label} whole {u-t} ms result={← IO.ofExcept (← IO.wait task)}"
+  else say s!"{label} not finished in {u-t} ms"
+
+def loHigh : Stated := Elements.every lo 9
+def others : IO Unit := do
+  for m in [1, 2] do
+    bounded s!"next element, {m}" fun _ => derived (beside m (base [shifted])) shifted
+    bounded s!"others hi 5, {m}" fun _ => derived (hiOnce (beside m (base [bound]))) (except h 5)
+    bounded s!"back, {m}" fun _ => derived (beside m (base [inside, inverse])) (back)
+    bounded s!"inverse, {m}" fun _ => derived (beside m (base [inside, inverse])) inverse
+  bounded "lo 9, 2" fun _ => derived (beside 2 (base [loHigh])) loHigh
+  bounded "copy at i" fun _ => derived (copyOf "ws" "t" (beside 2 (base [inside, inverse]))) (.rel (eq (hi (.index (n "t") (hi (at_ "t" "i")))) (n "i")))
+  bounded "copy" fun _ => derived (copyOf "ws" "t" (beside 2 (base [inside, inverse]))) (mixed "t" "t")
+  bounded "paid c 9" fun _ => derived (paid 2 "c") (pays 9)
 
 def run : IO Unit := do
   let hiK := [(1004118, 1004144), (1004119, 1004147)]
@@ -119,5 +143,6 @@ def run : IO Unit := do
   supplied "calls lo 5" Chains.calls (Elements.every lo 5) [("nothing", []), ("hi at i present", [one 1004126]),
     ("lo at i present", [one 1004123]), ("the element at i present", [one 1004122]), ("hi at k present", [one 1004124])]
   supplied "calls lo 4" Chains.calls (Elements.every lo 4) [("hi at i present", [one 1004126])]
+  others
   say "END"
 end Trial2137

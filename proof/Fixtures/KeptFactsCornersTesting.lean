@@ -1037,11 +1037,12 @@ def ranged (m : Nat) : St := (List.range m).foldl (fun st i => iff i (acts [elem
 #guard (ranged 2).WellFormed && derived (ranged 2) (.rel (le (hi (at_ "ws" "i")) (lit 5)))
 /-- `bump(p: &ws[i]);` in two branches. The type of `ws[i]` carries `lo <= hi`, so
 `lo <= 5` still follows after each call. That relation is lost at the second join
-(`limit`, #2093), and only a bound below the entry's is false. -/
+(`limit`, #2093), at `i` and so for every element, and only a bound below the entry's is false. -/
 def calls : St := (List.range 2).foldl (fun st i => iff i (fun st => callContinuation stSetting st
     { call "bump" "p" "ri" .pair with result := s!"b{i}", site := s!"call{i}" }) id st) ((ranged 0).applyAll [.form "ri" "ws" [.index "vi"] (.ref .pair) none])
 #guard derived calls (.rel (le (hi (at_ "ws" "i")) (lit 5)))
 #guard limit calls (.rel (le (lo (at_ "ws" "i")) (lit 5)))
+#guard limit calls (Elements.every lo 5)
 #guard !derived calls (.rel (le (lo (at_ "ws" "i")) (lit 4)))
 #guard derived calls (Elements.every hi 5)
 #guard !derived calls (Elements.every hi 4)
@@ -1247,7 +1248,16 @@ def thru (m : Nat) (st : St) : St := (List.range m).foldl (fun st i => iff i (ac
 #guard derived (thru 2 (eitherI 5)) bound
 #guard !derived (thru 2 (eitherI 5)) (viaRi 4)
 #guard derived ((eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0"]) (viaR 5)
+#guard derived ((eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0",
+  .through "vr" [.index "vi", .field "lo"] (.value "one") "g1"]) (viaR 5)
 #guard derived (loop' "L" "lo" [] (eitherI 5)) (viaR 5)
+#guard derived (beside 2 (either [bound, hU "us" 5])) (viaR 5)
+#guard derived (beside 2 (either [bound, hU "us" 6])) (viaR 6)
+#guard derived (secret 2 (either [bound, hU "us" 5])) (viaR 5)
+#guard derived (thru 1 (eitherI 5)) (viaR 5)
+-- The write through `r` under a second condition: each `hi` is one value still (#2093).
+#guard limit (thru 2 (eitherI 5)) (viaR 5)
+#guard !derived (thru 2 (eitherI 5)) (viaR 4)
 
 end Ranges
 
