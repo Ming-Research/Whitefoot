@@ -1105,7 +1105,7 @@ theorem Base.clause_holds (B : Base E v entry now hist) {I : Interp} (hI : Below
       subst hcl'
       have D := relTr_den B.laws R r x hx
       have h1 := hs (fun _ hd => by cases hd) xs hlen hr (fun l hl => by
-        have hl' : l ∈ gs.map (·.lit) ++ made.flatten := hl
+        have hl' : l ∈ gs.map (·.lit) ++ (hs0 ++ ps0).flatten := hl
         rcases List.mem_append.1 hl' with hl' | hl'
         · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hl'
           obtain ⟨g0, hg0, hy'⟩ := tr_mapM_mem hgs' hy

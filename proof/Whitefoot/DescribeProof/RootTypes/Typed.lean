@@ -485,7 +485,7 @@ theorem run_steps (reads : StateReading src prm sp bound) (laws : StateLaws σ) 
       rw [ht0, Option.bind_some] at reached
       exact after_range map.pages range sub _ path t0 baseTy_ sel reach.2 reached
     | @part front first k mid rb j path prior start ranged initial index steps =>
-      have selected := selected_after reads hf based rfl hb start initial
+      have selected := selected_after (rootTy := rootTy) (pageTy := pageTy) reads hf based rfl hb start initial
         (path' := .index j :: path) ⟨index, steps⟩
       have reached := agrees _ selected
       unfold reachedTy startTy at reached
@@ -915,7 +915,7 @@ theorem atom_typed {ak : List Tree} (mem : (q, atomExpr (m.written (.node "atom"
             have hu : some t' = some u := hu
             exact (w.held x a held mem t' (by rw [← name]; exact ht)).trans hu
           | cons _ _ => exact False.elim as
-        · intro x' above s rest _ _ _ _ _ _ _ hk
+        · intro x' above s rest _ _ _ _ _ hk
           have hk : [] = above ++ s :: rest := (List.cons.inj hk).2
           cases above <;> cases hk
   · intro p hk hm

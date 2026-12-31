@@ -22,12 +22,12 @@ open DerivedObligationsTesting (eq lo hi all small ite derived limit)
 open KeptFactsTesting (defined call)
 
 def is (t : Term) (z : Int) : Stated := .rel (eq t (lit z))
-/-- Whether each element a clause's conclusions read is defined at each tuple of its
+/-- Whether each element, field and payload a clause's conclusions read is defined at each tuple of its
 binders, which is an obligation of its own [REL-4]. -/
 def readsDefined {σ : StateSetting} (st : State σ) : Stated → Bool
   | .rel _ => false
   | .range c => st.WellFormed && (c.concl.flatMap Rel.reads).all fun t => match t with
-    | .index .. => ObligationProblem.derives st (.scopedDefined .localInvariant 0 c.binders t)
+    | .index .. | .field .. | .payload .. => ObligationProblem.derives st (.scopedDefined .localInvariant 0 c.binders t)
     | _ => true
 def again (info : CallInfo stSetting) : CallInfo stSetting := { info with result := "got2", site := "call2" }
 
@@ -412,7 +412,7 @@ def follows (viaRef : Bool) : List (List Stated × Stated) :=
 #timed (follows true)[3]?.any fun x => derived (array true x.1) x.2
 #timed (follows true)[4]?.any fun x => derived (array true x.1) x.2
 #timed (follows true)[5]?.any fun x => derived (array true x.1) x.2
-#timed [false, true].all fun r => !derived (array r [clause r 9]) (clause r 8) && !derived (array r [clause r 9]) (clause r 9 []) &&
+#timed [false, true].all fun r => !derived (array r [clause r 9]) (clause r 8) && derived (array r [clause r 9]) (clause r 9 []) && !readsDefined (array r [clause r 9]) (clause r 9 []) &&
   !derived (array r [under r, branch (el r "i"), clause r 9]) (.rel (le (bc (el r "i")) (lit 8))) && !derived (array r [under r, branches r]) (.rel (ge (bc (el r "i")) (lit 1)))
 
 /-- `match v^ { .. }`, whose arm says which variant `v^` holds. -/
@@ -462,8 +462,7 @@ def room (v : Term) : Stated := .rel (le (.add (n "i") (lit 4)) (len v))
 #timed derived (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 3)
 #timed derived (on (.arr u64) []) (nonneg (deref "v") even 3)
 #timed !readsDefined (on (.arr u64) [four (deref "v")]) (nonneg (deref "v") even 3)
-#timed !derived (on (.arr u64) [four (deref "v")]) (.range { name := "all", binders := [{ var := "k", lo := lit 0, hi := lit 3 }],
-  guards := [], concl := [ge (.index (deref "v") even) (lit 1)] })
+#timed !derived (on (.arr u64) [four (deref "v")]) (all "k" (lit 3) (ge (.index (deref "v") even) (lit 1)))
 #timed derived (owned [room (n "v")]) (nonneg (n "v") shift)
 #timed derived (on (.arr u64) [room (deref "v")]) (nonneg (deref "v") shift)
 #timed derived (on (.arr u64) [room (deref "v")]) (nonneg (deref "v") shift 5)
@@ -860,7 +859,8 @@ def noHalt (r : Bool) : Stated := all "k" (Payloads.top r) (isNot r "k" "Halt")
 def excluded (r : Bool) (gs : List String) : Stated := all "k" (Payloads.top r) (pos (bc (Payloads.el r "k"))) (gs.map (isNot r "k"))
 #timed derived (ops false []) (excluded false ["Halt", "Jump"])
 #timed derived (ops true []) (excluded true ["Halt", "Jump"])
-#timed !derived (ops true []) (excluded true ["Halt"])
+-- A `Jump` has no `Branch.c`: the clause holds where that is read, and its read is not defined.
+#timed derived (ops true []) (excluded true ["Halt"]) && !readsDefined (ops true []) (excluded true ["Halt"])
 
 /-- `setSecond(q: &q^[i].Branch.t);`, a variant's field of an element of a parameter's referent. -/
 def item (x : String) : Term := .index (deref "q") (n x)
@@ -1176,22 +1176,26 @@ def back (op : Cmp := .eq) : Stated := .rel (.cmp op (h (h (n "i"))) (n "i"))
 #timed !derived (beside 2 (base [inside])) inverse
 /-- Two elements with one `hi` are one element. -/
 def distinct : Stated := two [.cmp .ne (h (n "x")) (h (n "y"))] [.cmp .ne (n "x") (n "y")] (len (n "ws")) (len (n "ws"))
--- `hi` is one to one where it is its own inverse, as before the branches (#2093).
-#timed limit (beside 2 (base [inside, inverse])) distinct
+-- `hi` is one to one where it is its own inverse, as before the branches.
+#timed derived (beside 2 (base [inside, inverse])) distinct
+#timed !derived (beside 2 (base [inside])) distinct
 def owed (t : Term) : Obligation := .scopedDefined .localInvariant 0 [{ var := "k", lo := lit 0, hi := len (n "ws") }] t
--- Each `hi` is a subscript, so its read under a binder is defined (#2093).
-#timed !ObligationProblem.derives (beside 2 (base [inside])) (owed (h (h (n "k"))))
+-- Each `hi` is a subscript, so its read under a binder is defined.
+#timed ObligationProblem.derives (beside 2 (base [inside])) (owed (h (h (n "k"))))
 #timed !ObligationProblem.derives (beside 2 (base [])) (owed (h (h (n "k"))))
 
 /-! Reads in guards. -/
 def ifLo (z : Int) : Stated := eachW (le (h (n "k")) (lit 5)) [le (l (n "k")) (lit z)]
 def secret (m : Nat) (st : St) : St := times m "ws" [.index "vi", .field "secret"] st
--- A guard that reads a field, once a branch wrote beside it, or wrote it a value that only narrows the guard (#2093).
-#timed limit (secret 1 (base [ifLo 3])) (ifLo 3)
+-- A guard that reads a field, once a branch wrote beside it, or wrote it a value that only narrows the guard.
+#timed derived (secret 1 (base [ifLo 3])) (ifLo 3)
 #timed !derived (secret 3 (base [ifLo 3])) (ifLo 4)
 -- A changed guard: `lo` is 9 at `i`, so the clause still holds there.
-#timed limit (beside 1 (base [ifLo 3])) (ifLo 3)
-#timed limit ((base [ifLo 3]).applyAll [.write "ws" [.index "vi", .field "lo"] (.value "one") "wsx"]) (ifLo 3)
+#timed derived (beside 1 (base [ifLo 3])) (ifLo 3)
+#timed !derived (beside 1 (base [ifLo 3])) (ifLo 9)
+def nine (st : St) : St := st.applyAll [.write "ws" [.index "vi", .field "lo"] (.value "one") "wsx"]
+#timed derived (nine (base [ifLo 3])) (ifLo 3)
+#timed !derived (nine (base [ifLo 3])) (ifLo 9)
 def ifHigh : Stated := eachW (le (h (n "k")) (lit 5)) [ge (l (n "k")) (lit 4)]
 #timed !derived (beside 2 (base [ifHigh])) ifHigh
 def except (f : Term → Term) (z : Int) : Stated := eachW (le (f (n "k")) (lit z)) [.cmp .ne (n "k") (n "i")]
@@ -1248,8 +1252,9 @@ def grid (m : Nat) : St := times m "g" [.index "vi", .index "vj", .field "lo"] (
 #timed derived (grid 2) (cellHi 5)
 #timed !derived (grid 2) (cellHi 4)
 def rowOf (m : Nat) : St := (grid m).applyAll [.read "vrow" "g" [.index "vi"], .declare "t" "t" "vrow" "t0"]
--- `let t = g[i];` holds what the clause over `g` says of its row (#2093).
-#timed limit (rowOf 1) (hU "t" 5)
+-- `let t = g[i];` holds what the clause over `g` says of its row.
+#timed derived (rowOf 1) (hU "t" 5)
+#timed !derived (rowOf 1) (hU "t" 4)
 #timed !derived (rowOf 2) (hU "t" 4)
 
 /-! A variant's field. -/
@@ -1301,6 +1306,8 @@ def eitherI (z : Int) : St := either [bound, hU "us" z, .rel (lt (n "i") (len (n
 #timed derived (beside 1 (eitherI 6)) (viaR 6)
 def thru (m : Nat) (st : St) : St := (List.range m).foldl (fun st i => iff i (acts [.through "vr" [.index "vi", .field "lo"] (.value "one") s!"g{i}"]) id st) st
 #timed derived (thru 2 (eitherI 5)) bound
+#timed derived (thru 2 (eitherI 5)) (viaR 5)
+#timed !derived (thru 2 (eitherI 5)) (viaR 4)
 #timed !derived (thru 2 (eitherI 5)) (viaRi 4)
 #timed derived ((eitherI 5).applyAll [.through "vr" [.index "vi", .field "lo"] (.value "one") "g0"]) (viaR 5)
 #timed derived (loop' "L" "lo" [] (eitherI 5)) (viaR 5)

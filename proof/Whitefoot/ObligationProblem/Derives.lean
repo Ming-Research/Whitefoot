@@ -311,6 +311,12 @@ def derivesHeld (st : State σ) (ps : List Stated) (g : Stated) : Bool :=
         (heldReferent true st us u.root a).isSome) &&
       derivesFrom st us ps ((ps ++ [g]).foldl (heldIn st us fun hs ks => asks st us ps (hs ++ ks)) []) g
 
+/-- Whether each range of some binders is shown to have a value under those
+before it. -/
+def rangesValued (ask : List Stated → Stated → Bool) : List Binder → List Binder → Bool
+  | _, [] => true
+  | pre, b :: rest => ask [] (endsOwed pre b) && rangesValued ask (pre ++ [b]) rest
+
 /-- What holds of a read wherever it is defined [REL-4]: its subscript selects an
 existing element, and the value whose payload it reads holds that variant. -/
 def definedGuards : Term → List Rel
@@ -352,6 +358,8 @@ def derives (st : State σ) : Obligation → Bool
     !t.hasStep || rangeReferent st t || derivesStated st [] [] (.rel (.paired t t)) ||
       heldValue st (t.readUses []) (asks st (t.readUses []) []) [] [] t
   | .scopedDefined _ _ bs t =>
-    derivesHeld st [] (.range { name := "", binders := bs, guards := [], concl := [.paired t t] })
+    let g := Stated.range { name := "", binders := bs, guards := [], concl := [.paired t t] }
+    let ask := asks st g.readUses []
+    derivesHeld st [] g || (rangesValued ask [] bs && heldValue st g.readUses ask bs [] t)
 
 end Kernel.ObligationProblem

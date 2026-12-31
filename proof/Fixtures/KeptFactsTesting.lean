@@ -343,8 +343,8 @@ def sorted (converse := false) : Stated :=
 #timed derived (on (.arr u64) [four, sorted]) sorted
 #timed !derived (on (.arr u64) [four, sorted]) (sorted true)
 
-/-- `forall k in 0..4, h in 0..k: v^[h] <= z`. No read has the subscript `k`, so
-no instance of what is known of `v^[h]` under both variables is formed [DER-1]: it is known at the goal's own values. -/
+/-- `forall k in 0..4, h in 0..k: v^[h] <= z`. The state's own reads of `v^` are made
+outside both variables, and `v^[h]` below two of them is a read of its own. -/
 def below2 (z : Int) : Stated :=
   .range { name := "all", binders := [{ var := "k", lo := lit 0, hi := lit 4 }, { var := "h", lo := lit 0, hi := n "k" }],
            guards := [], concl := [le (.index (deref "v") (n "h")) (lit z)] }
@@ -356,7 +356,7 @@ def below2 (z : Int) : Stated :=
 
 -- A read in a guard is defined by the binders alone.
 #timed derived (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)])
-#timed limit (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)] 5)
+#timed derived (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)] 5)
 #timed !derived (on (.arr u64) [four]) (all "k" (lit 5) (le (.index (deref "v") (n "k")) (lit 8)) [le (.index (deref "v") (n "k")) (lit 9)])
 
 /-- `forall k in 0..4: p^[v^[k]] >= 0`, each `v^[k]` below 8 and `z` elements in `p^`. -/

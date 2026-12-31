@@ -742,11 +742,9 @@ theorem derives_sound (laws : StateLaws σ) : DerivesSound σ derives := by
         fun _ hx => by cases hx
       exact defined_of_val hx
   | scopedDefined p i bs t =>
-    have h1 := derivesHeld_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h
-    · refine definedFrom_of bs f (eachTuple_mono (fun g hg => ?_) bs f h1)
-      exact defined_of_paired (hg _ (List.mem_singleton.2 rfl) fun _ h => by cases h)
-    · obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
-      rw [List.mem_singleton.1 hs] at hu
+    have uses : ∀ u ∈ (Stated.range { name := "", binders := bs, guards := [], concl := [.paired t t] }).readUses,
+        u ∈ (Obligation.scopedDefined p i bs t).readUses := by
+      intro u hu
       rcases List.mem_append.1 (show u ∈ binderUses [] bs ++
         ([] ++ [Rel.paired t t]).flatMap (Rel.readUses bs) from hu) with hu | hu
       · exact List.mem_append_left _ hu
@@ -754,6 +752,20 @@ theorem derives_sound (laws : StateLaws σ) : DerivesSound σ derives := by
         rw [List.mem_singleton.1 hr] at hu
         exact List.mem_append_right _
           ((List.mem_append.1 (show u ∈ t.readUses bs ++ t.readUses bs from hu)).elim id id)
+    rcases Bool.or_eq_true_iff.1 (show (derivesHeld st [] _ || _) = true from h) with h | h
+    · have h1 := derivesHeld_sound laws h hm (sources fun u hu => ?_) hfold fun _ h => by cases h
+      · refine definedFrom_of bs f (eachTuple_mono (fun g hg => ?_) bs f h1)
+        exact defined_of_paired (hg _ (List.mem_singleton.2 rfl) fun _ h => by cases h)
+      · obtain ⟨s, hs, hu⟩ := List.mem_flatMap.1 hu
+        rw [List.mem_singleton.1 hs] at hu
+        exact uses u hu
+    · have hs := sources uses
+      have hask := asks_sound laws hm hs hfold (ps := []) (fun u hu => by cases hu) fun p hp => by cases hp
+      obtain ⟨h1, h2⟩ := Bool.and_eq_true_iff.1 h
+      refine definedFrom_of bs f (eachTuple_mono (fun g hg => ?_) bs f
+        (heldValue_val laws hm hs hask (gs := []) (rangesValued_each hask bs [] trivial h1) h2))
+      obtain ⟨x, hx⟩ := hg fun _ h => by cases h
+      exact defined_of_val hx
 
 end Kernel.ObligationProblem
 

@@ -1141,6 +1141,25 @@ theorem heldUnder_owed (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc 
         int_of_le (hg _ (List.mem_cons_of_mem _ List.mem_cons_self) fun _ hx => by cases hx)⟩) _ _ h2
     · exact h1
 
+/-- Each range of some binders has a value where `rangesValued` says so. -/
+theorem rangesValued_each {ask : List Stated → Stated → Bool} (hask : AskSound f ask) :
+    ∀ (rest pre : List Binder), eachTuple σ.toRelSetting (fun _ => True) f pre → rangesValued ask pre rest = true →
+      eachTuple σ.toRelSetting (fun _ => True) f (pre ++ rest)
+  | [], pre, hb, _ => by
+    rw [List.append_nil]
+    exact hb
+  | b :: rest, pre, hb, h => by
+    unfold rangesValued at h
+    obtain ⟨ha, hr⟩ := Bool.and_eq_true_iff.1 h
+    have h2 : Owed σ.toRelSetting f
+        { name := "", binders := pre, guards := [], concl := [.cmp .le b.lo b.lo, .cmp .le b.hi b.hi] } :=
+      hask [] _ (fun _ h => by cases h) ha
+    have h3 := rangesValued_each hask rest (pre ++ [b]) (each_snoc pre f
+      (eachTuple_mono (fun g hg => ⟨int_of_le (hg _ List.mem_cons_self fun _ hx => by cases hx),
+        int_of_le (hg _ (List.mem_cons_of_mem _ List.mem_cons_self) fun _ hx => by cases hx)⟩) _ _ h2)) hr
+    rw [List.append_assoc] at h3
+    exact h3
+
 theorem heldIn_owed (laws : StateLaws σ) (hm : ModelsUnder σ st f v) (hsrc : FrameSources σ st v f us)
     {ask : List Stated → List Stated → Stated → Bool} (hask : ∀ hs, AllOwed f hs → AskSound f (ask hs)) :
     ∀ (ss hs : List Stated), AllOwed f hs → AllOwed f (ss.foldl (heldIn st us ask) hs)

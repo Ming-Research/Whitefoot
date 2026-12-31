@@ -8,6 +8,8 @@ import all Whitefoot.ArrayRows
 import all Init.Data.String.Defs
 import all Init.Data.Repr
 import all Init.Data.ToString.Extra
+public import Lean
+public meta import Lean
 public import Whitefoot.SecondCaseStatements
 
 /-! What the kernel decides of the second program's bounds, step by step. Removed before the
@@ -37,22 +39,47 @@ def mapped (x : Option (State secondCaseStateSetting × Stated)) : Option Der.Pr
   let g' ← g.checkedValues secondCaseStateSetting m []
   problemOf t (mappedTyped st t m us) [] false g' [] (mappedMade m us)
 
-set_option maxRecDepth 100000
 
-theorem state : (asked 1 3).isSome = true := by decide +kernel
-theorem problem : (mapped (asked 1 3)).isSome = true := by decide +kernel
-theorem doms : (mapped (asked 1 3)).any (·.domains.isEmpty) = true := by decide +kernel
-theorem facts : (mapped (asked 1 3)).any (fun p => p.facts.length > 0) = true := by decide +kernel
-theorem schemas : (mapped (asked 1 3)).any (fun p => p.schemas.length < 100) = true := by decide +kernel
-theorem formed : (mapped (asked 1 3)).any (fun p => decide p.WellFormed) = true := by decide +kernel
-theorem lits : (mapped (asked 1 3)).any (fun p => (Der.elaborate p .negated).st.allLits.length > 0) = true := by
-  decide +kernel
-theorem bounds : (mapped (asked 1 3)).any (fun p => (Der.elaborate p .negated).st.bounds.length < 1000) = true := by
-  decide +kernel
-theorem proved : (mapped (asked 1 3)).any (fun p => Der.provedBy p) = true := by decide +kernel
-theorem answer : (asked 1 3).any (fun x => derivesHolds x.1 [] x.2) = true := by decide +kernel
-theorem second : (asked 2 3).any (fun x => derivesHolds x.1 [] x.2) = true := by decide +kernel
-theorem pr1 : (question 1 3).any (secondCasePr 1 3) = true := by decide +kernel
-theorem pr2 : (question 2 3).any (secondCasePr 2 3) = true := by decide +kernel
+def state : Bool := (asked 1 3).isSome
+def problem : Bool := (mapped (asked 1 3)).isSome
+def doms : Bool := (mapped (asked 1 3)).any (·.domains.isEmpty)
+def facts : Bool := (mapped (asked 1 3)).any (fun p => p.facts.length > 0)
+def schemas : Bool := (mapped (asked 1 3)).any (fun p => p.schemas.length < 100)
+def formed : Bool := (mapped (asked 1 3)).any (fun p => decide p.WellFormed)
+def lits : Bool := (mapped (asked 1 3)).any (fun p => (Der.elaborate p .negated).st.allLits.length > 0)
+def bounds : Bool := (mapped (asked 1 3)).any (fun p => (Der.elaborate p .negated).st.bounds.length < 1000)
+def proved : Bool := (mapped (asked 1 3)).any (fun p => Der.provedBy p)
+def answer : Bool := (asked 1 3).any (fun x => derivesHolds x.1 [] x.2)
+def second : Bool := (asked 2 3).any (fun x => derivesHolds x.1 [] x.2)
+def pr1 : Bool := (question 1 3).any (secondCasePr 1 3)
+def pr2 : Bool := (question 2 3).any (secondCasePr 2 3)
+
+open Lean Meta in
+/-- What the kernel says of a constant that should be `true`, at some limits. -/
+meta def says (c : Name) : MetaM Unit := do
+  for depth in [512, 8192, 65536, 1000000] do
+    let ty ← mkEq (mkConst c) (mkConst ``Bool.true)
+    let pf := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
+    let said ← try
+        withTheReader Core.Context (fun x => { x with maxRecDepth := depth }) do
+          addDecl (.thmDecl { name := (c ++ `holds).appendIndexAfter depth, levelParams := [], type := ty, value := pf })
+        pure "true"
+      catch ex => pure ((← ex.toMessageData.toString).take 200).toString
+    logInfo m!"KERNEL {c} at {depth}: {said}"
+    if said == "true" then return
+
+run_meta says ``state
+run_meta says ``problem
+run_meta says ``doms
+run_meta says ``facts
+run_meta says ``schemas
+run_meta says ``formed
+run_meta says ``lits
+run_meta says ``bounds
+run_meta says ``proved
+run_meta says ``answer
+run_meta says ``second
+run_meta says ``pr1
+run_meta says ``pr2
 
 end Probe2093Kernel

@@ -127,6 +127,11 @@ open Parameter in
 open Parameter in
 #eval whereShown "guardRead" (on (.arr u64) [four]) (nonneg (n "k") [le (.index (deref "v") (n "k")) (lit 9)] 5)
 
+#eval IO.println <| show' "one" Elements.one (Elements.every lo 5)
+#eval IO.println s!"one: {ObligationProblem.derivesStated Elements.one [] [] (Elements.every lo 5)} held {ObligationProblem.derivesHeld Elements.one [] (Elements.every lo 5)}"
+#eval whereShown "one" Elements.one (Elements.every lo 5)
+#eval whereShown "apart" (Forms.over true [Clauses.four (Forms.vs true), all "k" (len (Forms.vs true)) (le (Forms.at' true (n "k")) (lit 5))]) (Forms.apart 5)
+
 #eval IO.println s!"second case: accepts {secondCaseDecision.accepts} unread {secondCaseDecision.unreadableContracts.length} without {secondCaseUnboundDecision.accepts}"
 
 end Probe2093
