@@ -145,7 +145,7 @@ theorem owed_until_return {a : ActId} {d : ReferenceDelivery} {src : StepSource}
     (cleared : (L.step c.code m src n).owed a ≠ some d) :
     ∃ g v, rowFrame? m src = some g ∧ g.act = a ∧ c.code.siteAt g.point = none ∧
       g.point.caller = some (.member v) ∧ c.code.hasMember v = true ∧ g.point.phase = memberReturnPhase := by
-  unfold step stepIn at cleared
+  unfold step stepIn stepFrame at cleared
   split at cleared
   · cases frame : rowFrame? m src with
     | none => simp [frame, owed] at cleared

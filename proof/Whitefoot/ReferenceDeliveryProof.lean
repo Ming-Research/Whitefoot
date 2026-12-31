@@ -118,7 +118,7 @@ theorem atBirth (live : n.ended = none) (frame : rowFrame? m src = some f)
     let next := L.step c m src n
     next.refs a = (L.leave w f).refs f.act ∧ next.headers a = (L.leave w f).headers f.act ∧
     (∀ key, next.saved a key = false) ∧ next.owed a = c.delivery f (n.members.drop m.members.length) a := by
-  simp [step, stepIn, live, frame, flow, fresh, born]
+  simp [step, stepIn, stepFrame, live, frame, flow, fresh, born]
 
 /-- A hand-back discharges this member alone. A nested starter that in
 turn owes a binding to its parent retains that obligation. -/
@@ -135,7 +135,7 @@ theorem atReturn (live : n.ended = none) (frame : rowFrame? m src = some f)
       then L.headers f.act key else L.headers a key) := by
   have back : L.row c w f m.store = L.deliver v f.act m.store :=
     returning outside role member last due
-  simp [step, stepIn, live, frame, flow, alive, back, deliver]
+  simp [step, stepIn, stepFrame, live, frame, flow, alive, back, deliver]
 
 end Ledger
 

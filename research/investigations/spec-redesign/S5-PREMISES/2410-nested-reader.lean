@@ -11,7 +11,7 @@ read, judged and run by the same reader. -/
 
 namespace NestedReader
 open Kernel Kernel.ReadProgram Kernel.ReadProgram.Fixtures
-open ProgramReader StatementCover.NestedStall DerivedSites MemberProbe
+open ProgramReader DerivedSites MemberProbe
 
 /-- One child spins or returns. The next one writes. -/
 def around (returns : Bool) (rest : String) : SourceProgram := bundle (
@@ -49,6 +49,10 @@ def passed : Case :=
     text := fun r => around r ("fn work(a: &Array<u64, 2>) -> result: unit writes(a) {\n" ++
       "  for (i in 0_u64..2_u64) {\n    spin();\n    put(s: &a^[i], v: i);\n  }\n  return unit;\n}\n\n" ++
       mainOf ("  let a = array_filled::<u64, 2>(value: 0_u64);\n  work(a: &a);\n")) }
+
+def plainCycle (m : Machine SourcePt) : Bool :=
+  m.walks.isEmpty && m.strands.all fun x =>
+    x.pending.isEmpty && x.resultRelease.isNone && x.mode.sameB x.mode
 
 /-- One step that keeps the machine's key repeats for ever, since the solo
 environment always lets this strand go on. The reader renames functions, so no name is compared. -/

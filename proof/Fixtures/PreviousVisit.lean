@@ -139,7 +139,7 @@ theorem value_iff (frame : rowFrame? m₀ (.strand f.act.1) = some f) (own : Own
   rintro ⟨fixed, y, start, z, u, seen, born, L, path, here, values⟩
   rw [flat, Ledger.handoff_eq frame] at path
   obtain ⟨rfl, path⟩ := path.flat
-  exact ⟨fixed, _, start, u, seen, born, L, path.before fun u seen L h => (own _ start born u seen L h).1,
+  exact ⟨fixed, _, start, u, seen, born, L, OffsetsSeen.before (fun u seen L h => (own _ start born u seen L h).1) path,
     stands_before here, values⟩
 
 #print axioms Value.now

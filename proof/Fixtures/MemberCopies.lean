@@ -1,6 +1,6 @@
 import Fixtures.MemberProbe
 import Whitefoot.CallProof.MemberFrozen
-import Whitefoot.SiteLaunches
+import Whitefoot.SoloOffsets
 
 /-! # A call beside a mark in each iteration [PAR-1, PAR-4] -/
 

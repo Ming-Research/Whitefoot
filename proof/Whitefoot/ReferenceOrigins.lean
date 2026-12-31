@@ -24,7 +24,7 @@ may remove one, even when the strand continues with another frame. -/
 theorem Ledger.owedBefore {code : SiteCode} {m n : Machine SourcePt} {src : StepSource}
     {L : Ledger} {a : ActId} {d : ReferenceDelivery} (old : a ∈ m.store.acts)
     (due : (L.step code m src n).owed a = some d) : L.owed a = some d := by
-  unfold step stepIn at due
+  unfold step stepIn stepFrame at due
   split at due
   · split at due
     · exact due
