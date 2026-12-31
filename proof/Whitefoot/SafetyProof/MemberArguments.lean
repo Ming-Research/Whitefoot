@@ -6,6 +6,7 @@ public import Whitefoot.DescribeProof.RootTypes.Names
 public import Whitefoot.DescribeProof.LoopHeader
 public import Whitefoot.DescribeProof.MemberFrames
 public import Whitefoot.SafetyProof.MemberOldValue
+public import Whitefoot.SafetyProof.FirstReturn
 public import Whitefoot.DescribeProof.Expressions.Borrows
 public import Whitefoot.DescribeProof.Expressions.Operations
 public import Whitefoot.RowPrefix
@@ -1109,6 +1110,61 @@ end Kernel.MemberEntry
 
 namespace Kernel.MemberEntry
 
+private theorem advanceEndpoint {r : StrandReach} {initial : Row SourcePt} {s : Store}
+    {before after : List RowEvent} {p : Place} {next : Held → Row SourcePt} {dest : SourcePt}
+    (path : RowPrefix r initial s (.read p next) s before)
+    (ran : execRow r (.read p next) s before = .ok s after (.goto dest)) :
+    ∃ h pre, RowPrefix r initial s (next h) s pre ∧
+      execRow r (next h) s pre = .ok s after (.goto dest) := by
+  rw [execRow] at ran
+  split at ran
+  · rename_i h defined got
+    exact ⟨h, _, path.step (.read rfl defined got), ran⟩
+  · cases ran
+
+private theorem headerEvidence {code : Started SiteCode} {env : Env} {ms : Nat → Machine SourcePt}
+    {j : Nat} {st parent : Strand SourcePt} {g frame : Frame SourcePt} {fs : List (Frame SourcePt)}
+    {n : Fin j} (starter : (ms n.val).strand? st.id = some parent)
+    (frames : parent.frames = frame :: fs)
+    (step : stepBy code env (ms n.val) st.id = some (ms (n.val+1)))
+    {lower upper home names next leave events}
+    (row : Code.rowAt code frame.point frame.act = headerReads lower upper home names next leave)
+    (ran : execRow parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store [] =
+      .ok (ms n.val).store events (.goto g.point))
+    (distinct : leave ≠ g.point)
+    (saves : ∀ lo hi refs, ∃ inside, (next lo hi refs).caller = some (.launch (some (lo,hi)) refs inside))
+    (low : UnsignedAt (ms n.val).store (parent.reached lower))
+    (high : UnsignedAt (ms n.val).store (parent.reached upper)) :
+    HeaderInput code env ms j st g ∧
+      (∀ p, RunTo code env ms p → j < p →
+        (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) →
+        Preparation code env ms j st g) := by
+  refine ⟨⟨n.val,parent,frame,fs,_,_,_,_,_,events,_,n.isLt,starter,frames,step,row,ran,
+    distinct,saves,low,high⟩, ?_⟩
+  intro p run lt stable x v mem
+  have path : RowPrefix parent.reach (Code.rowAt code frame.point frame.act) (ms n.val).store
+      (headerReads lower upper home names next leave) (ms n.val).store [] := by
+    rw [row]
+    exact .entry
+  rw [row] at ran
+  unfold headerReads at path ran
+  obtain ⟨_,_,first,rest⟩ := advanceEndpoint path ran
+  obtain ⟨_,_,second,finish⟩ := advanceEndpoint first rest
+  split at finish
+  · rename_i lo hi
+    split at finish
+    · rename_i less
+      rw [ite_eq_left less] at second
+      obtain ⟨a,z,whole⟩ := reachedWholeBinding
+        (run.started (Nat.le_of_lt (Nat.lt_trans n.isLt lt))) starter (home x) x
+      refine ⟨n.val,.binding a z,parent,frame,fs,home,names,_,events,next lo hi,
+        n.isLt,starter,step,stable,frames,second,finish,?_,whole,mem⟩
+      exact fun refs => ⟨some (lo,hi), saves lo hi refs⟩
+    · simp only [execRow] at finish
+      cases finish
+      exact absurd rfl distinct
+  · cases finish
+
 /-- Recover the header instruction at the strict predecessor. The
 destination's site rules out the exit continuation. The same instruction
 determines which names could have been copied into the launch. -/
@@ -1134,7 +1190,10 @@ theorem guardInput {code : Started SiteCode} {env : Env} {ms : Nat → Machine S
     HeaderInput code env ms j st g ∧
       Code.rowAt code frame.point frame.act = DescribeProof.Loop.withinFrame frame.point.inside
         frame.act (loopHeaderRow fn {frame.point with caller := none} frame.act) ∧
-      g.point.refs.map Prod.fst ⊆ usedRefs fn [site.first] := by
+      g.point.refs.map Prod.fst ⊆ usedRefs fn [site.first] ∧
+      (∀ p, RunTo code env ms p → j < p →
+        (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) →
+        Preparation code env ms j st g) := by
   have isLoop : code.code.isLoop frame.point.fn frame.point.pos = true := by
     apply List.any_eq_true.mpr
     exact ⟨site, List.mem_of_find?_eq_some atSite, by simp [name, pos, loop]⟩
@@ -1147,7 +1206,14 @@ theorem guardInput {code : Started SiteCode} {env : Env} {ms : Nat → Machine S
   have row := (DescribeProof.Loop.atHeader (b := code) (g := frame) valid (.inl phase) body isLoop).2
   rw [ite_eq_left phase] at row
   have info' : posInfo fn frame.point.pos = some pi := pos.symm ▸ info
-  refine ⟨?_, row, ?_⟩
+  have names : g.point.refs.map Prod.fst ⊆ usedRefs fn [site.first] := by
+    rw [row] at ran
+    rw [← pos]
+    exact guardNames (pt := frame.point) info' ran
+  suffices evidence : HeaderInput code env ms j st g ∧
+      (∀ p, RunTo code env ms p → j < p →
+        (∀ l, n.val < l → l < j → (ms l).strand? st.id = some st) →
+        Preparation code env ms j st g) from ⟨evidence.1, row, names, evidence.2⟩
   · have caller := List.find?_some atSite
     have plainExit : g.point.caller ≠ none := by
       intro eq
@@ -1162,13 +1228,12 @@ theorem guardInput {code : Started SiteCode} {env : Env} {ms : Nat → Machine S
     · have inside : frame.point.inside = none := by simp [SourcePt.inside, plain]
       rw [inside, DescribeProof.Loop.withinFrame] at row
       rw [inside] at low high
-      exact ⟨n.val,parent,frame,fs,_,_,_,_,_,events,_,n.isLt,starter,frames,step,row,ran,
-        fun eq => plainExit (congrArg SourcePt.caller eq.symm), fun _ _ _ => ⟨none,rfl⟩,low,high⟩
+      exact headerEvidence (n := n) starter frames step row ran
+        (fun eq => plainExit (congrArg SourcePt.caller eq.symm)) (fun _ _ _ => ⟨none,rfl⟩) low high
     · have inside : frame.point.inside = some w := by simp [SourcePt.inside, member]
       rw [inside, DescribeProof.Loop.withinFrame, nestedHeader] at row
       rw [inside] at low high
-      refine ⟨n.val,parent,frame,fs,_,_,_,_,_,events,_,n.isLt,starter,frames,step,row,ran,
-        ?_, ?_, ?_, ?_⟩
+      refine headerEvidence (n := n) starter frames step row ran ?_ ?_ ?_ ?_
       · intro eq
         apply memberExit w
         rw [← eq]
@@ -1177,9 +1242,6 @@ theorem guardInput {code : Started SiteCode} {env : Env} {ms : Nat → Machine S
         exact ⟨some w, by simp [MemberAt.next, region]⟩
       · simpa [MemberAt.place, Place.binding, homeIn] using low
       · simpa [MemberAt.place, Place.binding, homeIn] using high
-  · rw [row] at ran
-    rw [← pos]
-    exact guardNames (pt := frame.point) info' ran
 
 #print axioms guardInput
 end Kernel.MemberEntry
