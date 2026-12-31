@@ -70,6 +70,7 @@ class Named where
 
 /-- Following a handle cannot introduce a shared state. Only the frozen
 case needs to exclude that number from the results of handle walks. -/
+@[instance_reducible]
 def excluding (k : ObjKind) (o : ObjId) : Named where
   admits := (· ≠ o)
   frozen := fun i => k = .frozen → i ≠ o
@@ -320,6 +321,7 @@ theorem Refs.closed [Named] {s : Store} (h : Refs ord old s) (a : ActId) (reg : 
 
 /-- A raw walk bounds activation and shared roots. Only the recorded
 selection has a typing witness for its frozen root. -/
+@[instance_reducible]
 def Named.walk (n : Named) : Named :=
   ⟨n.admits, fun _ => True, fun _ _ => True.intro⟩
 
@@ -331,15 +333,18 @@ theorem Before.walk [n : Named] {a : ActId} {r : Root} (h : Before ord a r) :
 
 theorem Refs.walk [n : Named] {s : Store} (h : Refs ord old s) (a : ActId) :
     @Closed n.walk ord a s := by
-  letI : Named := n.walk
   refine ⟨fun _ _ _ => True.intro, ?_⟩
   intro r v hv hr
   cases ht : v.targets with
-  | none => exact Selected.of_none ht
+  | none =>
+    letI : Named := n.walk
+    exact Selected.of_none ht
   | some ts =>
     obtain ⟨b, x, rfl, tg, _⟩ := h r v hv ts ht
     have bounds := tg.trans (show Le ord b a from hr)
-    exact (selected_iff ht).mpr ⟨fun q mem => (bounds.1 q mem).walk, fun z eq => (bounds.2 z eq).walk⟩
+    letI : Named := n.walk
+    exact (selected_iff ht).mpr
+      ⟨fun q mem => Before.walk (n := n) (bounds.1 q mem), fun z eq => Before.walk (n := n) (bounds.2 z eq)⟩
 
 def TypedCut [Named] [Code C P] [DecidableEq Ty] (R : SeqRun C P Ty)
     (st : Strand P) (s : Store) : Prop :=
@@ -866,7 +871,7 @@ private theorem captureSelectors_keys [n : Named] [Code C P] (d : RowRun C P Ty)
   | some p =>
     simp only [captureSelectors, hp]
     split
-    · rename_i y m keys i he
+    · rename_i y m keys i
       split
       · rename_i q' heq
         intro q hq
@@ -877,7 +882,6 @@ private theorem captureSelectors_keys [n : Named] [Code C P] (d : RowRun C P Ty)
         · exact inh _ q hq
         · exact cross _ q hq
         · rw [hq]
-          rw [he] at events
           obtain ⟨_, _, _, _, typed⟩ := d.keys_checked events boundary heq
           refine restore_selection d (p := keys) (a := d.captures pre) (z := .one q') reg
             (placed_of_typed typed) ?_
@@ -1172,11 +1176,11 @@ private theorem runRefs [n : Named] [Code C P] (d : RowWhole C P Ty)
           exact captures_selected (c := d.context) (val := d.R.val d.m d.f) (act := d.f.act)
             (before := d.snapshot) (Le.refl d.f.act) pre ⟨d.input, 0, 0, []⟩
             (fun _ hy => by simp [CaptureState.refs] at hy)
-            (fun k now hk hn => (q.1 k now (Nat.le_trans hk hle) hn).walk d.f.act)
+            (fun k now hk hn => Refs.walk (n := n) (q.1 k now (Nat.le_trans hk hle) hn) d.f.act)
         have snapRefs := q.1 _ _ hle hsnap
         have raw : @Selected n.walk d.R.order d.f.act (some sel) := by
           letI : Named := n.walk
-          exact formed_selected (Le.refl _) caps (fun u hu => by cases hu; exact snapRefs.walk _) hcap
+          exact formed_selected (Le.refl _) caps (fun u hu => by cases hu; exact Refs.walk (n := n) snapRefs _) hcap
         have restored := restore_selection d.toRowRun (p := p) (a := d.captures pre)
           (reg _ _ hsnap) (placed_of_source layout) raw
         refine ⟨d.f.act, name, hr, recordSel_targets hrec restored, ?_, by simp [entry], fun c hc => (free c hc).elim⟩
