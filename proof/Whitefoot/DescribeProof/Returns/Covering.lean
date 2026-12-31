@@ -45,10 +45,11 @@ theorem covering_root (K : RowFacts R w permits src env entryStart received m pr
       ∀ d, (st0.applyAll before).formal? z.1 = some d →
         UnderRow.Placed fn.boundary o (w.callVal m f) m.store f.act d.parameter z.2 := by
     intro z hz d hd
-    obtain ⟨ver, _, mem, hver, _, _⟩ := place_root K.premises.laws cover hz
+    obtain ⟨ver, _, mem, hver, at_, root⟩ := place_root K.premises.laws cover hz
     obtain ⟨_, _, _, _, _, hty, F, content, _⟩ := formal_at K on cover rooted mem hd (trail.at_ mem hd)
     refine placed_of_attributed (step := false) K.node.lawful K.node.cells trail.wrote F K.node.whole K.node.below
-      trail.since hd hver hty ?_
+      trail.since hd hver hty
+      (by rw [root]; exact formal_ordinary K on cover rooted mem hd at_) ?_
     rw [attributed_at (a := a) (b := { a with store := t }) hd F.held F.held rfl rfl content]
     exact auth z hz
   intro x hx y hy over

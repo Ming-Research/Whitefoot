@@ -99,7 +99,7 @@ def store (lo : Nat) : Store :=
 
 def holders : List (Holder String) :=
   [{ name := "r", targets := [.path HeaderIdentity.range] },
-   { name := "c", targets := [(.cover ⟨.binding "xs", [.index "Array<u64>" 0]⟩ (0, "c") [] false :
+   { name := "c", targets := [(.cover ⟨.binding "xs", [.index "Array<u64>" 0]⟩ (0, "c") [] {} :
        Loc String).atHeader 2 "c"] },
    { name := "d", targets := [.path ((⟨.binding "xs", [.range "Array<u64>" 0 1, .index "Range<u64>" 2]⟩ :
        RPlace String).atHeader 2 "d")] }]

@@ -110,7 +110,7 @@ theorem body_word (h : DescribePremises w permits src env start received)
   · -- The frozen value stays while the reference the call was passed names it.
     have still := begun.frozen_kept checked (path.onRun (w.realized src env start received)) ownedₙ runₙ resₙ param copy ht
       target frozen
-    rw [Machine.afterRow_store, FrameStep.get?_of_root (q := p.below [i]) (s := storeₙ) (t := store)
+    rw [Machine.afterRow_store, FrameStep.get?_of_root (q := p.below [i]) (t' := storeₙ) (t := store)
       (by simpa only [Place.below, inRoot] using still)]
     exact .same _
   rw [← inRoot] at older

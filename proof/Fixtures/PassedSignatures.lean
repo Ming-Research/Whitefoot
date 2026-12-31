@@ -74,8 +74,8 @@ theorem borrows_of {fn x : String} {D : Realized (Started SiteCode) SourcePt R.B
   obtain ⟨g, tree, found, read, phase⟩ := source
   exact arguments names fuel args k u acc ⟨g, tree, found, read, phase_of phase⟩
 
-theorem stepWay_of {fn x : String} {passes : SPt → ArrivalAt (R.setting src) → Prop} {p q : SPt}
-    {a b : ArrivalAt (R.setting src)} {before after : SValuation → Prop}
+theorem stepWay_of {fn x : String} {passes : SPt → ArrivalAt ((shadow R fn x).setting src) → Prop} {p q : SPt}
+    {a b : ArrivalAt ((shadow R fn x).setting src)} {before after : SValuation → Prop}
     (h : (shadow R fn x).StepWay src passes p a before q b after) : R.StepWay src passes p a before q b after := by
   induction h with
   | here p a inputs tag ok => exact .here p a inputs tag ok

@@ -249,6 +249,7 @@ theorem caller_back {R : Reader} {w : Witness R} {permits : HostPermits} {src : 
       exact List.mem_cons_self
     rw [← savedN] at hd
     have near := OtherRoots.dest_readable (R := Q.run) ownedN liveN mem top hd
+      (FrozenFrames.all_dests_unfrozen ownedN (h.runsAt free reachN).owned.2 liveN runningN top d hd)
     rw [ExitOthers.strand_id runningN] at near
     exact ⟨near, fun x eq => Nat.lt_irrefl _ ((StackOrder.destsBelow ownedN mem k top d hd).2 k.act x eq)⟩
 
