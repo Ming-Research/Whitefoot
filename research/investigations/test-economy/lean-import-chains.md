@@ -182,6 +182,7 @@ result, which takes the place of the first file's lines for the same modules.
 | `56e1eb489a`, the tables above | 701.3 | not divided |
 | Main `d91b06f8f1` | 701.3 | 531.3 |
 | Main `0581f0a0f3` | 701.3 | 549.3 |
+| Main `771166b354` | 701.3 | 549.3 |
 
 On `d91b06f8f1` it runs through `RowReasons` and `DescriptorPrograms` to
 `Review2424Third`. Without the division of `MemberProbe` the chain would run
@@ -231,7 +232,8 @@ Before is main `0581f0a0f3`, 192 modules more than the tree of the tables above.
 StateCode and State reach five modules more because the new files count
 separately. The counts grow with the model: on main `d91b06f8f1`, 102 modules
 fewer, StepObligations reached 1,304 of Interface's 2,743 before, Headers 777 in
-place of 1,446, and Rows 2,596 in place of 3,168.
+place of 1,446, and Rows 2,596 in place of 3,168. On main `771166b354`, 15 modules
+more, they are 1,388 of 2,857, 823 in place of 1,500, and 2,699 in place of 3,284.
 
 ### Nothing but the place changed
 
