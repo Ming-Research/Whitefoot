@@ -591,4 +591,33 @@ def judged (L : Lowered) : List String × Bool := (OwnCounter.rejectionsOf L, pr
       judged (subscriptThrough [] use))
   [([], true), (["REF-2 at node 4"], true)]
 
+/-! ## The preparation of a reference
+
+The caller of an overlapped launch copies a reference variable a member uses
+before any member starts [PAR-1]: a node of `Ev.prepareRef` events, whose row
+reads each variable's own binding. A variable that no path has bound holds no
+value to copy. -/
+
+/-- A body whose first node prepares the reference variable `r`, after the
+nodes `before`, each of which goes to the next. -/
+def prepares (before : List (List (Ev T))) : Lowered :=
+  { prog := [
+      { results := ["Status"],
+        locals := [("x", "u64", .own), ("r", "u64", .ref)],
+        nodes := (before.zipIdx.map fun (evs, i) => nd evs [i + 1]) ++
+          [nd [.prepareRef "r"] [before.length + 1], nd [.scopeExit [["r", "x"]]] [before.length + 2],
+           nd [retStatus 0] []] }] }
+
+/-- `r` is declared and nothing binds it before its preparation. -/
+def preparesUnbound : Lowered := prepares []
+
+/-- `r` refers to `x` before its preparation. -/
+def preparesBound : Lowered :=
+  prepares [[.init "x" (.leaf (lit (u 1)))], [.formRef "r" (B "x")]]
+
+-- The unbound one meets every premise and is stuck at the copy.
+#eval expectEq "the preparation of a reference: its stop and the premises missed"
+  ([preparesUnbound, preparesBound].map fun L => ((OwnStops.stop L).map (·.1), missed L))
+  [(some noRead, []), (none, [])]
+
 end OwnStopsTesting
