@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.SerialMemberStep
-import Whitefoot.ConcurrencyProof.JoinWrites
-import Whitefoot.ConcurrencyProof.MemberPending
+module
+
+public import Whitefoot.ConcurrencyProof.SerialMemberStep
+public import Whitefoot.ConcurrencyProof.JoinWrites
+public import Whitefoot.ConcurrencyProof.MemberPending
 
 /-!
 # The step the running member owes, below
@@ -12,6 +14,9 @@ starter's below empty places that hold the same (`memberPendingLowers`). The
 cleanup of an object is of a root that no cell is in, for a cell's object is
 held by a strand that waits (`memberCleanupLowers`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.SerialMemberOwed
 

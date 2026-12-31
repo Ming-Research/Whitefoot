@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.KnownReferents.Functions
-import Whitefoot.DescribeProof.KnownReferents.Arms
-import Whitefoot.DescribeProof.KnownReferents.Children
-import Whitefoot.DescribeProof.KnownReferents.Headers
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Functions
+public import Whitefoot.DescribeProof.KnownReferents.Arms
+public import Whitefoot.DescribeProof.KnownReferents.Children
+public import Whitefoot.DescribeProof.KnownReferents.Headers
 
 /-!
 # The walks of each statement (part L8, #2193)
@@ -11,6 +13,9 @@ An ordinary initializer can introduce a fixed reference. The other results,
 including those read out of a tuple or an outcome, cannot. Atomic bindings
 have their own introduction rule.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

@@ -1,7 +1,9 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.OwnProofs.Overlap
-import Whitefoot.RegionReads
-import Whitefoot.StateProof.PlacesAgree
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.OwnProofs.Overlap
+public import Whitefoot.RegionReads
+public import Whitefoot.StateProof.PlacesAgree
 
 /-!
 # Every part a state observes lies where chapter 9's path goes
@@ -21,6 +23,9 @@ has them.
 A window is taken to fit its type only where a step goes through it
 (`FitsAlong`), since a value has holes while a statement runs.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

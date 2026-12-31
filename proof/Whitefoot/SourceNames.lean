@@ -1,5 +1,7 @@
-import Whitefoot.CopyNames
-import Whitefoot.StatementNodes
+module
+
+public import Whitefoot.CopyNames
+public import Whitefoot.StatementNodes
 
 /-!
 # The names a source's statements bind
@@ -13,6 +15,9 @@ operand of a statement that moves a part (`posInfo_plain`, `partMove_plain`).
 The bindings an edge leaves can be temporaries, and are no copies
 (`leaving_plain`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 
@@ -720,7 +725,7 @@ private theorem withRowExprs {s : Tree} {es : List Tree} (h : s.Clean) (hes : �
   · exact refilled _ _ (fun k hk => kid h hk) hes
 
 /-- The bindings that hold operands have open names. -/
-private def Holds (held : List (String × Tree)) : Prop := ∀ e ∈ held, OpenName e.1
+def Holds (held : List (String × Tree)) : Prop := ∀ e ∈ held, OpenName e.1
 
 private theorem heldName (n : Nat) : OpenName s!"#held{n}" := by
   show OpenName ("#held" ++ toString n)
@@ -744,7 +749,7 @@ private theorem moveOf {x : String} (h : OpenName x) : (Kernel.moveOf x).Clean :
 
 /-- An operand as the second row reads it, with the bindings that hold
 operands so far. -/
-private abbrev Read (r : Tree × List (String × Tree)) : Prop := r.1.Clean ∧ Holds r.2
+abbrev Read (r : Tree × List (String × Tree)) : Prop := r.1.Clean ∧ Holds r.2
 
 private theorem holdAtom {scope : List (String × String)} {ended : List String} {held : List (String × Tree)}
     {a : Tree} (hh : Holds held) (ha : a.Clean) :
@@ -760,7 +765,7 @@ private theorem holdAtom {scope : List (String × String)} {ended : List String}
 
 /-- What a fold over a statement's trees keeps: the trees it gave so far are
 clean and the bindings that hold operands have open names. -/
-private def Kept (st : List Tree × List (String × Tree)) : Prop := (∀ x ∈ st.1, x.Clean) ∧ Holds st.2
+def Kept (st : List Tree × List (String × Tree)) : Prop := (∀ x ∈ st.1, x.Clean) ∧ Holds st.2
 
 private theorem snoc {done : List Tree} {held held' : List (String × Tree)} {x : Tree} (h : Kept (done, held))
     (hx : x.Clean) (hh : Holds held') : Kept (done ++ [x], held') := by

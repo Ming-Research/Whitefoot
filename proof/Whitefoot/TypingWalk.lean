@@ -1,6 +1,8 @@
-import Whitefoot.StopStatements
-import Whitefoot.SourceSites
-import Whitefoot.CellTypes
+module
+
+public import Whitefoot.StopStatements
+public import Whitefoot.SourceSites
+public import Whitefoot.CellTypes
 
 /-!
 # What a row's reads give, and the walk that types a source by it (parts L2 and L3)
@@ -28,6 +30,9 @@ functions of those values. This file states what the rows ask of them.
 A walk that ends with a text of chapter 6's found a typing fault. One that
 ends with another part's text did not: that part excludes the text.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.Entry
-import Whitefoot.DescribeProof.HeldReferences.TypedRuns
-import Whitefoot.DescribeProof.HeldReferences.WriteTyped
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Entry
+public import Whitefoot.DescribeProof.HeldReferences.TypedRuns
+public import Whitefoot.DescribeProof.HeldReferences.WriteTyped
 
 /-!
 # Referent types at entry, after waiting and when a root comes into scope
@@ -8,6 +10,9 @@ import Whitefoot.DescribeProof.HeldReferences.WriteTyped
 A declaration can bind a reference supplied by an earlier act. Its
 referent, like those of old bindings, lies outside the new root.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

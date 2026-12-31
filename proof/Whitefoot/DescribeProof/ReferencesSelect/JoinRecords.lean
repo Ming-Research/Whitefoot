@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.EntryWay
-import Whitefoot.DescribeProof.VersionsKept
+module
+
+public import Whitefoot.DescribeProof.EntryWay
+public import Whitefoot.DescribeProof.VersionsKept
 
 /-!
 # Where a state's records of joins come from
@@ -11,6 +13,9 @@ record's inputs as they are (`records_headed`): an act, a loop's header, a call'
 continuation and an invariant statement keep the joins, and a later join keeps each
 of an input's records, one that not every input has under the input it is of.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.ReferencesSelect
 

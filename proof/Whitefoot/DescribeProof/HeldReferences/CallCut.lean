@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.HeldReferences.WriteCut
-import Whitefoot.DescribeProof.Returns.Written
+module
+
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.HeldReferences.WriteCut
+public import Whitefoot.DescribeProof.Returns.Written
 
 /-!
 # Paths of references passed to a writing parameter
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

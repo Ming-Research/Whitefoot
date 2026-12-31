@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.Returns.AfterReads
-import Whitefoot.StateProof.CallSpared
+module
+
+public import Whitefoot.DescribeProof.Returns.AfterReads
+public import Whitefoot.StateProof.CallSpared
 
 /-!
 # The compared parameter path at an observed length
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

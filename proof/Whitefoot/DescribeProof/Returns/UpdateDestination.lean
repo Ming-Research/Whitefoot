@@ -1,10 +1,15 @@
-import Whitefoot.DescribeProof.Returns.ResultPath
-import Whitefoot.DescribeProof.Expressions.InstanceGiven
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.DescribeProof.Returns.ResultPath
+public import Whitefoot.DescribeProof.Expressions.InstanceGiven
+public import Whitefoot.SourceRowsProof
 
 /-!
 # The result of the update whose first operand was read
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
@@ -28,7 +33,7 @@ inductive UpdateTail (dest : Place) : Row SourcePt → Prop
 
 /-- A terminal host control records the destination but cannot
 supply a returning continuation. Host effect writes never enter this list. -/
-private def Saves (dest : Place) (ctl : Control SourcePt) : Prop :=
+def Saves (dest : Place) (ctl : Control SourcePt) : Prop :=
   ctl.pendingDest = [dest] ∧
     match ctl with
     | .call .. | .host .. | .endExecution .. => True
@@ -44,7 +49,7 @@ private theorem target_saves {t : CallTarget} {hs : List Held} {dest : Place} {r
     | dsimp only
     | split
 
-private theorem UpdateTail.saves {dest : Place} {tail : Row SourcePt} (update : UpdateTail dest tail) :
+theorem UpdateTail.saves {dest : Place} {tail : Row SourcePt} (update : UpdateTail dest tail) :
     RowFinishes (Saves dest) tail := by
   cases update with
   | source _ _ _ _ _ _ resume _ =>

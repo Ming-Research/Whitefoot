@@ -1,6 +1,8 @@
-import Whitefoot.SourceCopies
-import Whitefoot.DescribeProof.Forms.Closing
-import Whitefoot.DescribeProof.Forms.Writing
+module
+
+public import Whitefoot.SourceCopies
+public import Whitefoot.DescribeProof.Forms.Closing
+public import Whitefoot.DescribeProof.Forms.Writing
 
 /-!
 # The construct table's temporaries are unreferred (part L8, #2025)
@@ -12,6 +14,9 @@ No reference an execution holds or records selects a place of a temporary
 which it keeps the value it displaces (`spare_of`), and what the end of an edge
 asks of the roots the acts do not have.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

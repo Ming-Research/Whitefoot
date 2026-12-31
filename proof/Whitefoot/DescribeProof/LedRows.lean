@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.LedStatements
-import Whitefoot.DescribeProof.RootTypes.Proved
+module
+
+public import Whitefoot.DescribeProof.LedStatements
+public import Whitefoot.DescribeProof.RootTypes.Proved
 
 /-!
 # The reading at each reached statement (#2191)
@@ -8,6 +10,9 @@ Only a second row that evaluates the rewritten statement at phase zero
 needs the types of the held operands. Obtain its part moves from the
 incoming edge. The function entry cannot be this second row.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.LedAlike
 

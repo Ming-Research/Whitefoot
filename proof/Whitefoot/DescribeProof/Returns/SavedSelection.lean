@@ -1,14 +1,19 @@
-import Whitefoot.DescribeProof.RootTypes.Evaluated
-import Whitefoot.DescribeProof.Transfers
-import Whitefoot.DescribeProof.Forms.SlotValues
-import Whitefoot.DescribeProof.Returns.UpdateDestination
-import Whitefoot.DescribeProof.Expressions.TargetReads
-import Whitefoot.DescribeProof.Expressions.StaysFound
-import Whitefoot.DescribeProof.WaysKept.Walks
+module
+
+public import Whitefoot.DescribeProof.RootTypes.Evaluated
+public import Whitefoot.DescribeProof.Transfers
+public import Whitefoot.DescribeProof.Forms.SlotValues
+public import Whitefoot.DescribeProof.Returns.UpdateDestination
+public import Whitefoot.DescribeProof.Expressions.TargetReads
+public import Whitefoot.DescribeProof.Expressions.StaysFound
+public import Whitefoot.DescribeProof.WaysKept.Walks
 
 /-!
 # Comparing a saved destination with a successful continuation selection
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

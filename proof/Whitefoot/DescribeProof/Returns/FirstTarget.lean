@@ -1,12 +1,17 @@
-import Whitefoot.DescribeProof.Expressions.LaterReads
-import Whitefoot.DescribeProof.Expressions.PlaceReads
-import Whitefoot.DescribeProof.HeldReferences.Kept
-import Whitefoot.DescribeProof.PassedLive
-import Whitefoot.DescribeProof.Returns.SavedSelection
+module
+
+public import Whitefoot.DescribeProof.Expressions.LaterReads
+public import Whitefoot.DescribeProof.Expressions.PlaceReads
+public import Whitefoot.DescribeProof.HeldReferences.Kept
+public import Whitefoot.DescribeProof.PassedLive
+public import Whitefoot.DescribeProof.Returns.SavedSelection
 
 /-!
 # The first operand's place before a source or host update
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

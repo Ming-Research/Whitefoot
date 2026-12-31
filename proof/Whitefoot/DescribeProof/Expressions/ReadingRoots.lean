@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Expressions.HolderReads
-import Whitefoot.DescribeProof.Forms.Walks
-import Whitefoot.OwnProofs.EventCut
-import Whitefoot.OwnProofs.StrandLocal
+module
+
+public import Whitefoot.DescribeProof.Expressions.HolderReads
+public import Whitefoot.DescribeProof.Forms.Walks
+public import Whitefoot.OwnProofs.EventCut
+public import Whitefoot.OwnProofs.StrandLocal
 
 /-!
 # Populated roots at an actual read (part L8, #2122)
@@ -10,6 +12,9 @@ A successful lookup does not by itself exhibit a live activation. Use the
 prefix of the running row. This includes its call in place, whose walk ends
 at the continuation's store. No claim about arbitrary symbolic acts is needed.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

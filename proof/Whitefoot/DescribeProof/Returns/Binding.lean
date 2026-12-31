@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.OwnWriteApart
-import Whitefoot.EntryReturnStatements
+module
+
+public import Whitefoot.DescribeProof.OwnWriteApart
+public import Whitefoot.EntryReturnStatements
 
 /-!
 # Separation for continuation writes to ordinary bindings
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

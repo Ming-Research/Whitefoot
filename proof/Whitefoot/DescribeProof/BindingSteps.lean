@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.BoundStates
-import Whitefoot.OwnProofs.BegunFrames
+module
+
+public import Whitefoot.DescribeProof.BoundStates
+public import Whitefoot.OwnProofs.BegunFrames
 
 /-!
 # The step that records a new reference (part L8, #2187)
@@ -8,6 +10,9 @@ A record can belong to the activation the step calls, or to the
 activation executing the row. In the former case the argument's
 selection comes from the calling frame. A start passes only values.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.BoundStates
 

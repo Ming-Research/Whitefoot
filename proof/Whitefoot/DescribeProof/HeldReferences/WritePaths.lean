@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.Continuation
-import Whitefoot.RowActsStatements.Storage
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Continuation
+public import Whitefoot.RowActsStatements.Storage
 
 /-!
 # Paths from the selected root to the places of a write
@@ -8,6 +10,9 @@ The target identifies the enclosing root even for a saved range. The
 alignment of the live places then recovers the type of each physical
 step, independently of the operation that will write the element.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

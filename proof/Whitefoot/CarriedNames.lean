@@ -1,6 +1,8 @@
-import Whitefoot.Carried
-import Whitefoot.RelFrames
-import Std.Data.String.ToNat
+module
+
+public import Whitefoot.Carried
+public import Whitefoot.RelFrames
+public import Std.Data.String.ToNat
 
 /-!
 # The names a carried invariant's subscripts take (part L11)
@@ -17,6 +19,9 @@ point of it (`pathTerm_append`), and binding names a term does not hold
 leaves its read as it was (`readAt_bindAll`). The helpers are in namespace
 `Kernel.Carry`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace Carry

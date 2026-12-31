@@ -1,5 +1,7 @@
-import Whitefoot.Walk
-import Whitefoot.Determinism
+module
+
+public import Whitefoot.Walk
+public import Whitefoot.Determinism
 
 /-!
 # What a true walk proves of stuck strands, ends and every environment
@@ -30,6 +32,9 @@ Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine, for part L14's first case and its
 variants.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,9 +1,11 @@
-import Whitefoot.OverlapCasePremisesWalk
-import Whitefoot.PremiseWalk
-import Whitefoot.OverlapCaseResults
-import Whitefoot.OverlapCaseProof.Choice
-import Whitefoot.SourceRowsProof
-import Whitefoot.SafetyMachine
+module
+
+public import Whitefoot.OverlapCasePremisesWalk
+public import Whitefoot.PremiseWalk
+public import Whitefoot.OverlapCaseResults
+public import Whitefoot.OverlapCaseProof.Choice
+public import Whitefoot.SourceRowsProof
+public import Whitefoot.SafetyMachine
 
 /-!
 # Part L12's per-machine premises on the first case of automatic overlap
@@ -32,6 +34,9 @@ three pieces' premises speak only of an execution the host did not terminate
 (`HostTerminated`): the host may terminate it while a member runs, and part
 L12's pieces take that premise (`TakenFaithful`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

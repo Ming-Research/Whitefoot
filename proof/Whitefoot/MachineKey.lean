@@ -1,4 +1,6 @@
-import Whitefoot.WalkClosure
+module
+
+public import Whitefoot.WalkClosure
 
 /-!
 # Comparing machines after restoring the functions their code supplies
@@ -7,6 +9,9 @@ A stored machine may have no execution leading to it. A positive comparison
 therefore gives equality after restoring the functions on *both* sides.
 The code's separate obligation concerns only machines its executions reach.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

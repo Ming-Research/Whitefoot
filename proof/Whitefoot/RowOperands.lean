@@ -1,6 +1,11 @@
-import Whitefoot.RowProgress
+module
+
+public import Whitefoot.RowProgress
 
 /-! # Following atoms, places, selections and borrows through the same walk -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 variable {T P I : Type} [Journal T] {tc : TypeCells T} {R : WalkState T → (I → Row P) → Prop}

@@ -1,12 +1,17 @@
-import Whitefoot.CallProof.OutsideKept
-import Whitefoot.DescribeProof.ClauseReads.Shape
-import Whitefoot.DescribeProof.Returns.SavedSelection
-import Whitefoot.DescribeProof.SavedPlaces.Paths
-import Whitefoot.DescribeProof.WaysKept.Paths
+module
+
+public import Whitefoot.CallProof.OutsideKept
+public import Whitefoot.DescribeProof.ClauseReads.Shape
+public import Whitefoot.DescribeProof.Returns.SavedSelection
+public import Whitefoot.DescribeProof.SavedPlaces.Paths
+public import Whitefoot.DescribeProof.WaysKept.Paths
 
 /-!
 # A saved walk beside edits to the caller's store
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

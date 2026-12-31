@@ -1,16 +1,22 @@
-import Whitefoot.TypeProof.Interface
-import Whitefoot.TypeProof.Capabilities
-import Whitefoot.TypeProof.InitializerValues
-import Whitefoot.TypeProof.Names
-import Whitefoot.TypeProof.ScopeTypes
-import Whitefoot.OpProof.Values
-import Whitefoot.SyntaxProof.FloatLeast
+module
+
+import all Init.Data.Repr
+public import Whitefoot.TypeProof.Interface
+public import Whitefoot.TypeProof.Capabilities
+public import Whitefoot.TypeProof.InitializerValues
+public import Whitefoot.TypeProof.Names
+public import Whitefoot.TypeProof.ScopeTypes
+public import Whitefoot.OpProof.Values
+public import Whitefoot.SyntaxProof.FloatLeast
 
 /-! # Types of evaluated constants (CONST-2)
 
 Evaluation only extends its environment with successful results. The
 interface traversal supplies that invariant for the seed, even at a depth
 where some dependencies have no value yet. -/
+
+@[expose] public section
+
 
 namespace Kernel
 open L3
@@ -170,7 +176,7 @@ private theorem fieldTypes {id ts cs fas d} (decls : Declarations inv)
 
 /-! ## The three mutually recursive evaluations -/
 
-private def Sound (inv : Inventory) (env : ConstEnv) (c : CValue) : Prop :=
+def Sound (inv : Inventory) (env : ConstEnv) (c : CValue) : Prop :=
   ∀ t v, Applied inv t → evalCV inv env c t = .ok v → HasType inv t v
 
 private theorem elements {cs : List CValue} {vs : List Owned} (ih : ∀ c ∈ cs, Sound inv env c)

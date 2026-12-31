@@ -1,12 +1,14 @@
-import Whitefoot.DescribeProof.BodyKept
-import Whitefoot.DescribeProof.ClauseReads.PassedTyped
-import Whitefoot.DescribeProof.Returns.Arrival
-import Whitefoot.DescribeProof.Returns.Covering
-import Whitefoot.DescribeProof.Returns.TypedStore
-import Whitefoot.DescribeProof.Returns.Written
-import Whitefoot.DescribeProof.Returns.WrittenArguments
-import Whitefoot.DescribeProof.Returns.Supplied
-import Whitefoot.StateProof.Follows
+module
+
+public import Whitefoot.DescribeProof.BodyKept
+public import Whitefoot.DescribeProof.ClauseReads.PassedTyped
+public import Whitefoot.DescribeProof.Returns.Arrival
+public import Whitefoot.DescribeProof.Returns.Covering
+public import Whitefoot.DescribeProof.Returns.TypedStore
+public import Whitefoot.DescribeProof.Returns.Written
+public import Whitefoot.DescribeProof.Returns.WrittenArguments
+public import Whitefoot.DescribeProof.Returns.Supplied
+public import Whitefoot.StateProof.Follows
 
 /-!
 # The store a body call leaves holds values of its types
@@ -18,6 +20,9 @@ the parameter's referent type at the call and at the callee's end
 argument's target names, so the whole root holds a value of its type
 (`store_typed`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.KnownReferents.Dispatch
-import Whitefoot.DescribeProof.KnownReferents.Parts
-import Whitefoot.DescribeProof.KnownReferents.Results
-import Whitefoot.DescribeProof.KnownReferents.Scopes
+module
+
+public import Whitefoot.DescribeProof.KnownReferents.Dispatch
+public import Whitefoot.DescribeProof.KnownReferents.Parts
+public import Whitefoot.DescribeProof.KnownReferents.Results
+public import Whitefoot.DescribeProof.KnownReferents.Scopes
 
 /-!
 # A match keeps fixed references (part L8, #2193)
@@ -9,6 +11,9 @@ import Whitefoot.DescribeProof.KnownReferents.Scopes
 An arm binds payloads, never a whole referent. On a consuming match
 the final write waits until after the payloads have been read.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.KnownReferents
 

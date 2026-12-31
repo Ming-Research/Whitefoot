@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.ReferentVersions.RunCases
-import Whitefoot.DescribeProof.Returns.Contribution
-import Whitefoot.DescribeProof.HeldReferences.Proved
-import Whitefoot.DescribeProof.HeldReferences.WritePaths
+module
+
+public import Whitefoot.DescribeProof.ReferentVersions.RunCases
+public import Whitefoot.DescribeProof.Returns.Contribution
+public import Whitefoot.DescribeProof.HeldReferences.Proved
+public import Whitefoot.DescribeProof.HeldReferences.WritePaths
 
 /-!
 # The typed reference just before a write through it
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

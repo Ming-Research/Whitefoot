@@ -1,15 +1,20 @@
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.Expressions.Atoms
-import Whitefoot.RowActsStatements.Writes
-import Whitefoot.DescribeProof.Forms.Formals
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.Others.Roots
-import Whitefoot.DescribeProof.PointEdges
-import Whitefoot.DescribeProof.Returns.Binding
+module
+
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.Expressions.Atoms
+public import Whitefoot.RowActsStatements.Writes
+public import Whitefoot.DescribeProof.Forms.Formals
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.Others.Roots
+public import Whitefoot.DescribeProof.PointEdges
+public import Whitefoot.DescribeProof.Returns.Binding
 
 /-!
 # Ordinary bindings at every cut of the continuation
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

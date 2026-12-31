@@ -1,10 +1,15 @@
-import Whitefoot.CallProof.RowWalks
-import Whitefoot.CallProof.RangeElements
-import Whitefoot.DescribeProof.Returns.Typed
+module
+
+public import Whitefoot.CallProof.RowWalks
+public import Whitefoot.CallProof.RangeElements
+public import Whitefoot.DescribeProof.Returns.Typed
 
 /-!
 # Transport the caller's physical comparisons to a candidate return
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

@@ -1,13 +1,18 @@
-import Whitefoot.DescribeProof.Executed
-import Whitefoot.DescribeProof.Forms.ObjectEnd
-import Whitefoot.DescribeProof.Returns.Turns
-import Whitefoot.DescribeProof.Entries
-import Whitefoot.CallProof.RowComposes
-import Whitefoot.DescribeProof.Returns.Contribution
+module
+
+public import Whitefoot.DescribeProof.Executed
+public import Whitefoot.DescribeProof.Forms.ObjectEnd
+public import Whitefoot.DescribeProof.Returns.Turns
+public import Whitefoot.DescribeProof.Entries
+public import Whitefoot.CallProof.RowComposes
+public import Whitefoot.DescribeProof.Returns.Contribution
 
 /-!
 # The caller's own path for a saved result
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

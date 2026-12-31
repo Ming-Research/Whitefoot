@@ -1,5 +1,7 @@
-import Whitefoot.ConcurrencyProof.SerialReturn
-import Whitefoot.ConcurrencyProof.LateSteps
+module
+
+public import Whitefoot.ConcurrencyProof.SerialReturn
+public import Whitefoot.ConcurrencyProof.LateSteps
 
 /-!
 # What a join does to the elements of an array
@@ -11,6 +13,9 @@ members' contributions give in member order (`combined_op`,
 `combined_contributions`, `combined_mark`, `combined_marks`). A site needs the
 places of the parts apart from each other and from the members' copies.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ElementJoin
 

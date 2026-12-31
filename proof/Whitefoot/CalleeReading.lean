@@ -1,9 +1,14 @@
-import Whitefoot.CalleeWaiting
+module
+
+public import Whitefoot.CalleeWaiting
 
 /-! # A call made in a member on behalf of an enclosing function
 
 The physical caller and the body being read have different slots.
 Use the body's table throughout, including at the time of issue. -/
+
+@[expose] public section
+
 
 namespace Kernel.CalleeRows
 

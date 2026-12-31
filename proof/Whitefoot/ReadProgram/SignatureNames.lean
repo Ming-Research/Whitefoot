@@ -1,8 +1,13 @@
-import Whitefoot.ReadProgram.CallableLaws
-import Whitefoot.ReadProgram.RecordOrigins
-import Whitefoot.ReadProgram.BindingNames
-import Whitefoot.TypeProof.Calls
-import Whitefoot.DescribeProof.Forms.Params
+module
+
+public import Whitefoot.ReadProgram.CallableLaws
+public import Whitefoot.ReadProgram.RecordOrigins
+public import Whitefoot.ReadProgram.BindingNames
+public import Whitefoot.TypeProof.Calls
+public import Whitefoot.DescribeProof.Forms.Params
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Declarations
 open Header

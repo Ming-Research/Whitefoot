@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.Forms.Taken
-import Whitefoot.DescribeProof.History
+module
+
+public import Whitefoot.DescribeProof.Forms.Taken
+public import Whitefoot.DescribeProof.History
 
 /-!
 # A root that no reference selects a place of (part L8, #2025)
@@ -13,6 +15,9 @@ as valid as it was (`valid_access_apart`), and so do a row's records there
 references into it, and then none of them is valid (`Unselected`), which is all
 that a leaving asks.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

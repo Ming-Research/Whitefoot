@@ -1,7 +1,9 @@
-import Whitefoot.OwnProofs.MemberFacts
-import Whitefoot.OwnProofs.SharesReached
-import Whitefoot.OwnProofs.ReturnStep
-import Whitefoot.OwnProofs.UnnamedRoots
+module
+
+public import Whitefoot.OwnProofs.MemberFacts
+public import Whitefoot.OwnProofs.SharesReached
+public import Whitefoot.OwnProofs.ReturnStep
+public import Whitefoot.OwnProofs.UnnamedRoots
 
 /-!
 # A member that ends holds nothing to release
@@ -13,6 +15,9 @@ an owner it still holds. The numbering of the steps before the last machine can
 leave out a step the strand would take there (`cleared`), as a strand that stops
 takes none.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.InOrder
 

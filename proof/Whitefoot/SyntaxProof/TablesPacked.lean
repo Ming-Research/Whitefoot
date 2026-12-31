@@ -1,5 +1,7 @@
-import Whitefoot.SyntaxProof.TablesCert
-import Whitefoot.SyntaxProof.TablesBits
+module
+
+public import Whitefoot.SyntaxProof.TablesCert
+public import Whitefoot.SyntaxProof.TablesBits
 
 /-!
 # What the kernel's check of the grammar's tables says
@@ -11,6 +13,9 @@ it should, a subset test holds of the strings, and a widened row holds every
 pair of symbols one pair of tokens can match with a pair of the row. Nothing
 here reads the model's tables.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.TablesProof
 

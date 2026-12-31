@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Locality
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Locality
 
 /-! # Which strand owns an activation
 
@@ -6,6 +8,9 @@ The child counter bounds every edge of an allocated origin, including
 edges for members executed in order. Only some origins have strands.
 The owner of a frame is the longest strand prefix of its origin.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

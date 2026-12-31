@@ -1,4 +1,6 @@
-import Whitefoot.ConcurrencyProof.MemberLineage.Rows
+module
+
+public import Whitefoot.ConcurrencyProof.MemberLineage.Rows
 
 /-! # Calls and returns
 
@@ -6,6 +8,9 @@ Calls and self-tail transfers use the next activation number of the
 running origin. A transfer queues the replaced activation for release.
 A return with a caller drops the top frame and writes its results in order.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Lineage
 

@@ -1,11 +1,16 @@
-import Whitefoot.DescribeProof.CallWriteApart
-import Whitefoot.DescribeProof.ClauseReads.Return
-import Whitefoot.DescribeProof.InPlaceReturns
-import Whitefoot.DescribeProof.Returns.AfterReads
+module
+
+public import Whitefoot.DescribeProof.CallWriteApart
+public import Whitefoot.DescribeProof.ClauseReads.Return
+public import Whitefoot.DescribeProof.InPlaceReturns
+public import Whitefoot.DescribeProof.Returns.AfterReads
 
 /-!
 # The comparison for joins and operations evaluated in the caller
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

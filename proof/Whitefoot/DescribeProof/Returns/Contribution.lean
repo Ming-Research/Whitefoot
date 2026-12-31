@@ -1,9 +1,14 @@
-import Whitefoot.DescribeProof.Returns.ObservationCuts
-import Whitefoot.DescribeProof.CallWriteApart
+module
+
+public import Whitefoot.DescribeProof.Returns.ObservationCuts
+public import Whitefoot.DescribeProof.CallWriteApart
 
 /-!
 # The parameter contributing a continuation write
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 
