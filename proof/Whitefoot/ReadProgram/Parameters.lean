@@ -1,7 +1,12 @@
-import Whitefoot.CallProof.KeyAnswers
-import Whitefoot.ReadProgram.Diagnostics
-import Whitefoot.ReadProgram.Targets
-import Whitefoot.SafetyPremises.Rows
+module
+
+public import Whitefoot.CallProof.KeyAnswers
+public import Whitefoot.ReadProgram.Diagnostics
+public import Whitefoot.ReadProgram.Targets
+public import Whitefoot.SafetyPremises.Rows
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

@@ -1,4 +1,6 @@
-import Whitefoot.DescribeStatements
+module
+
+public import Whitefoot.DescribeStatements
 
 /-!
 # The parts of `JoinsAndHeaders` (part L8)
@@ -19,6 +21,9 @@ and the first takes two statements more.
 `LoopsGoOn` takes `HeaderPartsFollow` (#2128), which the first part has no use
 for.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

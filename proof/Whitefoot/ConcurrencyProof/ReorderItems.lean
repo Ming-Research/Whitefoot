@@ -1,9 +1,11 @@
-import Whitefoot.ConcurrencyProof.CleanupSettle
-import Whitefoot.ConcurrencyProof.MemberSteps
-import Whitefoot.ConcurrencyProof.MemberBeside
-import Whitefoot.ConcurrencyProof.ReorderEvents
-import Whitefoot.ConcurrencyProof.SerialOrder
-import Whitefoot.Rearrange
+module
+
+public import Whitefoot.ConcurrencyProof.CleanupSettle
+public import Whitefoot.ConcurrencyProof.MemberSteps
+public import Whitefoot.ConcurrencyProof.MemberBeside
+public import Whitefoot.ConcurrencyProof.ReorderEvents
+public import Whitefoot.ConcurrencyProof.SerialOrder
+public import Whitefoot.Rearrange
 
 /-!
 # The steps of an execution as items to rearrange (#1870)
@@ -24,6 +26,9 @@ its items (`projected`, `Runs.follows`).
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ReorderItems

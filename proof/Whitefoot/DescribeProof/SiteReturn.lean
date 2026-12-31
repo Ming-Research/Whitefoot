@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.SiteLaunch
-import Whitefoot.DescribeProof.SiteHistory
-import Whitefoot.DescribeProof.ObjectsMade
+module
+
+public import Whitefoot.DescribeProof.SiteLaunch
+public import Whitefoot.DescribeProof.SiteHistory
+public import Whitefoot.DescribeProof.ObjectsMade
 
 /-!
 # The step by which a member's frame returns (part L8, #2024)
@@ -13,6 +15,9 @@ at which it arrives again (`returned`). The store is as it was at the bindings
 above the origin that reached the site, and each reference of that activation
 is as valid as it was.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

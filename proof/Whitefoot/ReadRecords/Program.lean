@@ -1,8 +1,10 @@
-import Fixtures.StandardInterfaces
-import Whitefoot.ReadRecords.Graphs
-import Whitefoot.ReadRecords.Items
-import Whitefoot.Safety
-import Whitefoot.TypeProof.SourceFormat
+module
+
+public import Fixtures.StandardInterfaces
+public import Whitefoot.ReadRecords.Graphs
+public import Whitefoot.ReadRecords.Items
+public import Whitefoot.Safety
+public import Whitefoot.TypeProof.SourceFormat
 
 /-!
 # The program a build's input gives (PROG-1, PROG-2, MOD-2)
@@ -11,19 +13,22 @@ import Whitefoot.TypeProof.SourceFormat
 gives nothing here, and its own judgment refuses it.
 -/
 
+@[expose] public section
+
+
 namespace Kernel.ReadRecords
 
 open Modules (FileId ModId)
 
 /-- Cache the syntax of the standard interfaces by exact byte identity.
 The cache knows nothing about the identity or authority of a module. -/
-private def interfaceTrees (names : List String) : List (Bytes × Thunk (Option Tree)) :=
+def interfaceTrees (names : List String) : List (Bytes × Thunk (Option Tree)) :=
   names.filterMap fun name => do
     let (face,_) ← ReadProgram.hostInterface [name]
     let bs := bytesOf face
     return (bs, Thunk.mk fun _ => treeOf .source bs)
 
-private def cachedTree (table : List (Bytes × Thunk (Option Tree))) (kind : RecordKind) (bs : Bytes) : Option Tree :=
+def cachedTree (table : List (Bytes × Thunk (Option Tree))) (kind : RecordKind) (bs : Bytes) : Option Tree :=
   match kind with
   | .source => match (table.find? (·.1 == bs)).map (·.2) with
     | some t => t.get
@@ -49,8 +54,8 @@ private theorem cached_eq (names : List String) : treeOf = cachedTree (interface
       rfl
   · rfl
 
-private def standardTable := interfaceTrees ["time","io","text","fs","net","process"]
-private def standardTrees := cachedTree standardTable
+def standardTable := interfaceTrees ["time","io","text","fs","net","process"]
+def standardTrees := cachedTree standardTable
 
 @[csimp] theorem treeOf_cached : treeOf = standardTrees := cached_eq _
 

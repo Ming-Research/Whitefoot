@@ -1,7 +1,12 @@
-import Whitefoot.RowAnswersPrefix
-import Whitefoot.KeyReplayWidth
+module
+
+public import Whitefoot.RowAnswersPrefix
+public import Whitefoot.KeyReplayWidth
 
 /-! # Relating a source offset to the answers already used -/
+
+@[expose] public section
+
 
 namespace Kernel.RowProgress
 variable {T : Type} [Journal T] {tc : TypeCells T}

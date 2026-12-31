@@ -1,9 +1,11 @@
-import Whitefoot.CallStatements
-import Whitefoot.ConcurrencyProof.FrameReach
-import Whitefoot.ConcurrencyProof.HeldLive
-import Whitefoot.ConcurrencyProof.ReplayEffects
-import Whitefoot.ConcurrencyProof.StepCounts
-import Whitefoot.SafetyMachine
+module
+
+public import Whitefoot.CallStatements
+public import Whitefoot.ConcurrencyProof.FrameReach
+public import Whitefoot.ConcurrencyProof.HeldLive
+public import Whitefoot.ConcurrencyProof.ReplayEffects
+public import Whitefoot.ConcurrencyProof.StepCounts
+public import Whitefoot.SafetyMachine
 
 /-! # The shape of an execution's external history (HOST-2)
 
@@ -17,6 +19,9 @@ host event leaves the counts of host calls and brings no strand to a host
 call (`Calm`), and each of the others adds the one or two events its case
 names.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HostHistory

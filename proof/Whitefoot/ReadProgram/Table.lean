@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.NamesAgree
-import Whitefoot.ReadProgram.Targets
+module
+
+public import Whitefoot.ReadProgram.NamesAgree
+public import Whitefoot.ReadProgram.Targets
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

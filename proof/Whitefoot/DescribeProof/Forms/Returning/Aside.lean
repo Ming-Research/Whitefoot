@@ -1,10 +1,12 @@
-import Whitefoot.DescribeProof.Forms.Acts
-import Whitefoot.DescribeProof.Forms.Eaten
-import Whitefoot.DescribeProof.Forms.Holes
-import Whitefoot.DescribeProof.Forms.MovedRead
-import Whitefoot.DescribeProof.Forms.Moving
-import Whitefoot.DescribeProof.Forms.Unreferred
-import Whitefoot.StateProof.ExitView
+module
+
+public import Whitefoot.DescribeProof.Forms.Acts
+public import Whitefoot.DescribeProof.Forms.Eaten
+public import Whitefoot.DescribeProof.Forms.Holes
+public import Whitefoot.DescribeProof.Forms.MovedRead
+public import Whitefoot.DescribeProof.Forms.Moving
+public import Whitefoot.DescribeProof.Forms.Unreferred
+public import Whitefoot.StateProof.ExitView
 
 /-!
 # A binding only the acts have (part L8, #2124)
@@ -16,6 +18,9 @@ place of the binding (`Spares`): the binding's coming to exist
 (`declare_aside`) and its leaving (`leave_aside`) then leave the arrival the
 references the row's trace has. `outcome_read` is the way to the payload.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

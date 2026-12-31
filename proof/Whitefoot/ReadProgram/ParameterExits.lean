@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.ViewParts
-import Whitefoot.ReadProgram.BodySignatures
+module
+
+public import Whitefoot.ReadProgram.ViewParts
+public import Whitefoot.ReadProgram.BodySignatures
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

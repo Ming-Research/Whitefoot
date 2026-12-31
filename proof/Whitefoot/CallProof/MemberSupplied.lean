@@ -1,6 +1,11 @@
-import Whitefoot.CallProof.MemberResults
+module
+
+public import Whitefoot.CallProof.MemberResults
 
 /-! # A supplied implementation in a call member [PRE-1, EFF-2] -/
+
+@[expose] public section
+
 
 namespace Kernel.CallProof
 

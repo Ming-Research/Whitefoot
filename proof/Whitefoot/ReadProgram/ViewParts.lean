@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.ViewBounds
+module
+
+public import Whitefoot.ReadProgram.ViewBounds
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

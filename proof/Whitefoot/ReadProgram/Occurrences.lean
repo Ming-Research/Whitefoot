@@ -1,13 +1,18 @@
-import Whitefoot.ReadProgram.LocalProofs
-import Whitefoot.QuerySites
-import Whitefoot.ReadProgram.Calls
-import Whitefoot.ReadBodies.Launches
-import Whitefoot.ReadBodies.Releases
-import Whitefoot.ReadBodies.Unread
-import Whitefoot.ViewsAgree
-import Whitefoot.StateSourceCode
+module
+
+public import Whitefoot.ReadProgram.LocalProofs
+public import Whitefoot.QuerySites
+public import Whitefoot.ReadProgram.Calls
+public import Whitefoot.ReadBodies.Launches
+public import Whitefoot.ReadBodies.Releases
+public import Whitefoot.ReadBodies.Unread
+public import Whitefoot.ViewsAgree
+public import Whitefoot.StateSourceCode
 
 /-! # The ownership input and reference facts at a recorded call -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
@@ -15,7 +20,7 @@ local instance : DecidableEq Ty := Ty.decEq
 
 /-- A supplied signature has no declaration tree. Its static row ends
 at the first selection that depends on the actual arguments. -/
-private def externalRow (I : ChapterInput) (f : Fn Ty RelClause) (e : Entry) :
+def externalRow (I : ChapterInput) (f : Fn Ty RelClause) (e : Entry) :
     Option Kernel.RowEntry := do
   let p ← f.boundary.params.find? (·.name == e.root)
   let mut t := p.type
@@ -114,7 +119,7 @@ structure PositionFacts where
   captures : List (Modules.Site × Sym)
   terms : List (Sym × Term)
 
-private def argumentTerm {σ : StateSetting} (st : State σ) (r : RecordBody) (i : Nat) (pos : SPos) :
+def argumentTerm {σ : StateSetting} (st : State σ) (r : RecordBody) (i : Nat) (pos : SPos) :
     Modules.AtomW → Option Term
   | .lit text [.prim suffix] _ => do
     let (_, bits, signed) ← intSuffixes.find? (·.1 == suffix)

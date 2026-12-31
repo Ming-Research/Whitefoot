@@ -1,6 +1,9 @@
-import Whitefoot.Modules.HeapComponents
-import Whitefoot.Modules.Locality
-import Whitefoot.Modules.ResolutionProof
+module
+
+import all Init.ShareCommon
+public import Whitefoot.Modules.HeapComponents
+public import Whitefoot.Modules.Locality
+public import Whitefoot.Modules.ResolutionProof
 
 /-!
 # What an accepted entry's closure holds (part L13)
@@ -10,6 +13,9 @@ unit declares, so its definition exists or the build supplies it; when the
 entry states the no-heap requirement none of them uses the heap; and the
 other entries of the graph take no part.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.Modules
 
@@ -68,7 +74,7 @@ def Inst.refsList : List Inst → List DeclRef
   | i :: is => Inst.refs i ++ Inst.refsList is
 end
 
-private def Within (D : DeclRef → Prop) (i : Inst) : Prop := ∀ r ∈ i.refs, D r
+def Within (D : DeclRef → Prop) (i : Inst) : Prop := ∀ r ∈ i.refs, D r
 
 private theorem within_list {D : DeclRef → Prop} :
     ∀ {xs : List Inst}, (∀ r ∈ Inst.refsList xs, D r) ↔ ∀ i ∈ xs, Within D i
@@ -88,7 +94,7 @@ private theorem within_fns {D : DeclRef → Prop} {i : Inst} (h : Within D i) : 
   obtain ⟨r, tys, fns⟩ := i
   exact within_mk.mp h
 
-private def MemoOk (D : DeclRef → Prop) (memo : ActualMemo) : Prop := ∀ x ∈ memo, Within D x.2
+def MemoOk (D : DeclRef → Prop) (memo : ActualMemo) : Prop := ∀ x ∈ memo, Within D x.2
 
 section actuals
 variable {D : DeclRef → Prop} {i : Inst}

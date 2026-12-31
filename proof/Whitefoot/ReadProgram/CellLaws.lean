@@ -1,6 +1,11 @@
-import Whitefoot.ReadProgram.Parameters
-import Whitefoot.ChapterSettingProof.Layout
-import Whitefoot.SourceRowsProof
+module
+
+public import Whitefoot.ReadProgram.Parameters
+public import Whitefoot.ChapterSettingProof.Layout
+public import Whitefoot.SourceRowsProof
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

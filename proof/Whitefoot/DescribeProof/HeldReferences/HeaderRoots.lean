@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.HeldReferences.Retained
-import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
-import Whitefoot.DescribeProof.HeldReferences.Parameters
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Retained
+public import Whitefoot.DescribeProof.HeldReferences.HeaderPaths
+public import Whitefoot.DescribeProof.HeldReferences.Parameters
 
 /-!
 # The roots at a loop's header
@@ -9,6 +11,9 @@ A version inherited from the entering state need only be a member of
 the root list. For a new version, the summary or overlay records the
 type of the root looked up in that state [STATE-5].
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

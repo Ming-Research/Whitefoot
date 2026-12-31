@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Expressions.ActsRead
-import Whitefoot.DescribeProof.Expressions.Evaluated
-import Whitefoot.DescribeProof.Forms.Names
+module
+
+public import Whitefoot.DescribeProof.Expressions.ActsRead
+public import Whitefoot.DescribeProof.Expressions.Evaluated
+public import Whitefoot.DescribeProof.Forms.Names
 
 /-!
 # The atoms that read at most one binding (part L8, #2033)
@@ -9,6 +11,9 @@ A literal, whose row reads nothing, a name, whose row reads the whole binding,
 and a `move` of one, whose row takes it: the atoms no other walk is part of
 (`literal_evaluated`, `name_evaluated`, `move_evaluated`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

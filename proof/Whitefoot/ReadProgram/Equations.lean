@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.Written
-import Whitefoot.ReadRecords.GraphsProof
+module
+
+public import Whitefoot.ReadProgram.Written
+public import Whitefoot.ReadRecords.GraphsProof
 
 /-! # Types shared across statements, expressions and selections -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram.Laws
 local instance equationDecEq : DecidableEq Ty := Ty.decEq

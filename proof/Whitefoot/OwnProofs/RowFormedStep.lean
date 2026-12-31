@@ -1,12 +1,14 @@
-import Whitefoot.OwnProofs.FormedFit
-import Whitefoot.OwnProofs.RowFormed
-import Whitefoot.OwnProofs.RowShares
-import Whitefoot.OwnProofs.EntryOccupancy
-import Whitefoot.OwnProofs.RowOuterEntry
-import Whitefoot.OwnProofs.RowHeldFit
-import Whitefoot.OwnProofs.StateLanding
-import Whitefoot.OwnProofs.OpenStateRootTyped
-import Whitefoot.ConcurrencyProof.MemberPlaceFrame
+module
+
+public import Whitefoot.OwnProofs.FormedFit
+public import Whitefoot.OwnProofs.RowFormed
+public import Whitefoot.OwnProofs.RowShares
+public import Whitefoot.OwnProofs.EntryOccupancy
+public import Whitefoot.OwnProofs.RowOuterEntry
+public import Whitefoot.OwnProofs.RowHeldFit
+public import Whitefoot.OwnProofs.StateLanding
+public import Whitefoot.OwnProofs.OpenStateRootTyped
+public import Whitefoot.ConcurrencyProof.MemberPlaceFrame
 
 /-!
 # The places a formation selects exist and fit (part L4, block D, part 4c, #1638)
@@ -40,6 +42,9 @@ the boundary (`KeySetsHeld`), and the formation reads the last there
 entry targets and the open state, without the pending destination that
 `FormedPlacesPresentAt` also exempts.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RowFormedStep

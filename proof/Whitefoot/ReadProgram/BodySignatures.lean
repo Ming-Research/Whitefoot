@@ -1,16 +1,21 @@
-import Whitefoot.ReadProgram.BodyProof
-import Whitefoot.ReadProgram.InventoryExtension
-import Whitefoot.ReadProgram.Table
+module
+
+public import Whitefoot.ReadProgram.BodyProof
+public import Whitefoot.ReadProgram.InventoryExtension
+public import Whitefoot.ReadProgram.Table
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 open Modules (Inst ModId FileId DeclView)
 attribute [local irreducible] project
 local instance signatureEq : DecidableEq Ty := Ty.decEq
 
-private def heldParam (x : String × MT) :=
+def heldParam (x : String × MT) :=
   (ReadBodies.held x.2).map fun (t,mode) => (x.1,t,mode)
 
-private def heldResult : MT → Option Ty
+def heldResult : MT → Option Ty
   | .owned t => some t
   | t => (ReadBodies.held t).map Prod.fst
 

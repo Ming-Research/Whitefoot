@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.AcceptedBindings
+module
+
+public import Whitefoot.ReadProgram.AcceptedBindings
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

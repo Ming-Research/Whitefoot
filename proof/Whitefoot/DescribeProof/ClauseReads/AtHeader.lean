@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.ClauseReads.AtState
-import Whitefoot.DescribeProof.ClauseReads.HeaderReads
-import Whitefoot.DescribeProof.ClauseReads.RootsHeld
-import Whitefoot.StateProof.Bounds.Places
+module
+
+public import Whitefoot.DescribeProof.ClauseReads.AtState
+public import Whitefoot.DescribeProof.ClauseReads.HeaderReads
+public import Whitefoot.DescribeProof.ClauseReads.RootsHeld
+public import Whitefoot.StateProof.Bounds.Places
 
 /-!
 # What a loop's invariants read is ready at its header (part L8)
@@ -22,6 +24,9 @@ to the three (`batch_ready`, `header_ready`).
 - The counter names another root in each state, of an integer's type
   (`HeaderInfo.binderOwn`), so no invariant reads through it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ClauseReads

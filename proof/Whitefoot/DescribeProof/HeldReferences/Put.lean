@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.Next
-import Whitefoot.StateProof.Writes
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.Next
+public import Whitefoot.StateProof.Writes
 
 /-!
 # A write of the store at one place
@@ -10,6 +12,9 @@ The references the event ends are the ones the write lies above the places of, s
 valid after it keep their targets. A version the write gives a root is unknown, or it is
 of a binding that a reference is put in whole.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace DescribeProof

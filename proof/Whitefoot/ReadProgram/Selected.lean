@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.HostLookup
+module
+
+public import Whitefoot.ReadProgram.HostLookup
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project
@@ -48,7 +53,7 @@ private theorem applied_signature {b : Built} {o : Outer} {I : ChapterInput}
   cases hs
   exact (supplied_params (I := I) hd).2.2.2
 
-private def sameModes (sig : List (String × MT × Bool)) (ps : List (String × PassMode)) : Prop :=
+def sameModes (sig : List (String × MT × Bool)) (ps : List (String × PassMode)) : Prop :=
   sig.map Prod.fst = ps.map Prod.fst ∧ sig.map (·.2.2) = ps.map (·.2 != .owned)
 
 private theorem applied_modes (ps : List (BoundaryParam Ty)) :

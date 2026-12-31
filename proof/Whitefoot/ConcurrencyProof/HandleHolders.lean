@@ -1,7 +1,9 @@
-import Whitefoot.ConcurrencyProof.HandleLeaves
-import Whitefoot.ConcurrencyProof.HandleStores
-import Whitefoot.ConcurrencyProof.StorePut
-import Whitefoot.OwnProofs.StrandCount
+module
+
+public import Whitefoot.ConcurrencyProof.HandleLeaves
+public import Whitefoot.ConcurrencyProof.HandleStores
+public import Whitefoot.ConcurrencyProof.StorePut
+public import Whitefoot.OwnProofs.StrandCount
 
 /-! # Comparing how many handles two machines hold (#1949)
 
@@ -15,6 +17,9 @@ leave of an object's count.
 Nothing here formalizes a sentence of the specification: it is proof
 machinery over part L1's machine.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace HandleSteps

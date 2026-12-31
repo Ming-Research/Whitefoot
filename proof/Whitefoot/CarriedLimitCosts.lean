@@ -1,4 +1,6 @@
-import Whitefoot.CarriedLimitDecide
+module
+
+public import Whitefoot.CarriedLimitDecide
 
 /-!
 # The work of the limit on carried invariants
@@ -8,6 +10,9 @@ gives it: a search, the children of a path and a completion for one path, and
 the decision by the width of its levels, which an invariant's allowance
 bounds before a level is expanded (`over_costs`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

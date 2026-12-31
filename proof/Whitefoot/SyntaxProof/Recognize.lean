@@ -1,5 +1,7 @@
-import Lean
-import Whitefoot.SyntaxProof.Shared
+module
+
+public import Lean
+public import Whitefoot.SyntaxProof.Shared
 
 /-!
 # The proofs that the recognizer decides derivation
@@ -31,6 +33,9 @@ with `extract_all`; and two trees of one token sequence are both the output
 of one run of `sim`, with a string of the production's `FOLLOW_2`
 (`GrammarFollowsInhabited`) as the sets after it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

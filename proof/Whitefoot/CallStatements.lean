@@ -1,8 +1,10 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.Renaming
-import Whitefoot.Statements
-import Whitefoot.Concurrency
-import Whitefoot.Rows
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.Renaming
+public import Whitefoot.Statements
+public import Whitefoot.Concurrency
+public import Whitefoot.Rows
 
 /-!
 # The statements of part L6
@@ -12,6 +14,9 @@ rather than a definition, each written as a closed `Prop`. A statement
 about executions takes `RealizesCalls` and the premises other parts owe
 (`Realize.lean`), each by its name, and holds for every input.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.PreludeParams
-import Whitefoot.DescribeProof.Forms.Params
+module
+
+public import Whitefoot.ReadProgram.PreludeParams
+public import Whitefoot.DescribeProof.Forms.Params
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

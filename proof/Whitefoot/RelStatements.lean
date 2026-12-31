@@ -1,4 +1,6 @@
-import Whitefoot.Contract
+module
+
+public import Whitefoot.Contract
 
 /-!
 # The statements of part L7
@@ -9,6 +11,9 @@ other chapters give (`RelSetting`) and every derivation (`Derivation`), so
 that the parts that define them later make each an instance. `lake exe theorems`
 says which are proved.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

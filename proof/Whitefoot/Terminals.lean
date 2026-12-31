@@ -1,4 +1,6 @@
-import Whitefoot.Literals
+module
+
+public import Whitefoot.Literals
 
 /-!
 # Terminal membership (FORM-3, FORM-5, FORM-7, GRAM-1)
@@ -9,6 +11,9 @@ keeps every match [FORM-3]. A token with no match rejects its record. A
 token that satisfies `literal` or `STRING` then has its value judged
 [FORM-7].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.NamesAgree
-import Whitefoot.ReadProgram.BoundaryProof
+module
+
+public import Whitefoot.ReadProgram.NamesAgree
+public import Whitefoot.ReadProgram.BoundaryProof
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

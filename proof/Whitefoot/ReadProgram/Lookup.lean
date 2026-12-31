@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.WrittenTypes
+module
+
+public import Whitefoot.ReadProgram.WrittenTypes
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

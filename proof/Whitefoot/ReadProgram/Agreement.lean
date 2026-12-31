@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.HostWrites
-import Whitefoot.SuppliedConditions
+module
+
+public import Whitefoot.ReadProgram.HostWrites
+public import Whitefoot.SuppliedConditions
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

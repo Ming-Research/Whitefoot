@@ -1,11 +1,16 @@
-import Whitefoot.ReadProgram.CallableNames
+module
+
+public import Whitefoot.ReadProgram.CallableNames
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 open Modules (Program DeclRef Inst FileId ModId DeclView BoundUnit)
 attribute [local irreducible] project
 variable {g : Given} {std : Modules.DirId} {p : SourceProgram}
 
-private def parameterLocal (d : DeclView) (x : Modules.Param) : Modules.LocalName :=
+def parameterLocal (d : DeclView) (x : Modules.Param) : Modules.LocalName :=
   { name := x.name, domain := some .value, sort := .param, pos := .header, site := d.site }
 
 private theorem parameters_sublist (d : DeclView) : (d.header.params.map (parameterLocal d)).Sublist d.localDecls := by

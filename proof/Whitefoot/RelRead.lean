@@ -1,5 +1,7 @@
-import Whitefoot.Rows
-import Whitefoot.RelMeaning
+module
+
+public import Whitefoot.Rows
+public import Whitefoot.RelMeaning
 
 /-!
 # Chapter 10's relations read off the derivation tree
@@ -21,6 +23,9 @@ read's roots. A value that is no constant, read
 or row result, a `move` or a borrow, and a run of elements give none, as no
 production of chapter 10 yields them [REL-2].
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace RelRead

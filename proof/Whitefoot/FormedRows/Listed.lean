@@ -1,7 +1,12 @@
-import Whitefoot.FormedRows.Flow
-import Whitefoot.FormedRows.PartMove
+module
+
+public import Whitefoot.FormedRows.Flow
+public import Whitefoot.FormedRows.PartMove
 
 /-! # A return evaluated one result at a time -/
+
+@[expose] public section
+
 
 namespace Kernel.FormedRows
 
@@ -37,7 +42,7 @@ private theorem listed_move {e : Tree} (orig : Original fuel e)
   | nil => exact orig.1
   | cons x rest => exact all x (by rw [ls]; exact List.mem_cons_self)
 
-private def listedValue (prm : RowParams) (src : Source) (act : ActId) (caller : String)
+def listedValue (prm : RowParams) (src : Source) (act : ActId) (caller : String)
     (fuel i : Nat) (q : SourcePt) (scope : List (String × String)) (e : Tree) : Row SourcePt :=
   match callOf prm src e with
   | some (g, as) => callRow (fun p _ => p) prm src act scope fuel g as [listSlot act i] (some q)

@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.Distinct
+module
+
+public import Whitefoot.ReadProgram.Distinct
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

@@ -1,40 +1,45 @@
-import Whitefoot.ReadProgram.Reader
+module
+
+public import Whitefoot.ReadProgram.Reader
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 open Modules
 
-private def Keeps {A : Type} (x y : Option A) := ∀ a, x = some a → y = some a
+def Keeps {A : Type} (x y : Option A) := ∀ a, x = some a → y = some a
 
-private theorem Keeps.same {A : Type} (x : Option A) : Keeps x x := fun _ h => h
-private theorem Keeps.map {A B : Type} {x y : Option A} (h : Keeps x y) (f : A → B) :
+theorem Keeps.same {A : Type} (x : Option A) : Keeps x x := fun _ h => h
+theorem Keeps.map {A B : Type} {x y : Option A} (h : Keeps x y) (f : A → B) :
     Keeps (x.map f) (y.map f) := by
   intro b hb
   obtain ⟨a,ha,rfl⟩ := Option.map_eq_some_iff.mp hb
   rw [h a ha]
   rfl
 
-private theorem Keeps.bind {A B : Type} {x y : Option A} {f g : A → Option B}
+theorem Keeps.bind {A B : Type} {x y : Option A} {f g : A → Option B}
     (h : Keeps x y) (k : ∀ a, Keeps (f a) (g a)) : Keeps (x.bind f) (y.bind g) := by
   intro b hb
   obtain ⟨a,ha,hb⟩ := Option.bind_eq_some_iff.mp hb
   rw [h a ha]
   exact k a _ hb
 
-private theorem Keeps.fold {A : Type} {f g : Option A → Nat → Option A}
+theorem Keeps.fold {A : Type} {f g : Option A → Nat → Option A}
     (k : ∀ a b j, Keeps a b → Keeps (f a j) (g b j)) (js : List Nat) {x y : Option A}
     (h : Keeps x y) : Keeps (js.foldl f x) (js.foldl g y) := by
   induction js generalizing x y with
   | nil => exact h
   | cons j js ih => exact ih (k x y j h)
 
-private theorem Keeps.whole {A : Type} {x y : Option (A × TyRef)} (h : Keeps x y) :
+theorem Keeps.whole {A : Type} {x y : Option (A × TyRef)} (h : Keeps x y) :
     Keeps (readWhole x) (readWhole y) := by
   intro a read
   cases x with
   | none => cases read
   | some p => rw [h p rfl]; exact read
 
-private theorem Keeps.each {A B : Type} {f g : A → Option B}
+theorem Keeps.each {A B : Type} {f g : A → Option B}
     (h : ∀ x, Keeps (f x) (g x)) (xs : List A) : Keeps (xs.mapM f) (xs.mapM g) := by
   induction xs with
   | nil => exact .same _

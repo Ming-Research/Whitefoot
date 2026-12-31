@@ -1,6 +1,11 @@
-import Whitefoot.ReadProgram.HostParameters
-import Whitefoot.ReadProgram.Parameters
-import Whitefoot.StateProof.Entry
+module
+
+public import Whitefoot.ReadProgram.HostParameters
+public import Whitefoot.ReadProgram.Parameters
+public import Whitefoot.StateProof.Entry
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

@@ -1,5 +1,7 @@
-import Whitefoot.DescribeProof.HeldReferences.NumberTracking
-import Whitefoot.StateProof.Edges
+module
+
+public import Whitefoot.DescribeProof.HeldReferences.NumberTracking
+public import Whitefoot.StateProof.Edges
 
 /-! # A surviving length across a write
 
@@ -7,6 +9,9 @@ The binding's validity protects the path to the map and the keys.
 The write must also miss the table itself. Entry writes can change
 the map without touching its table.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.HeldReferences
 

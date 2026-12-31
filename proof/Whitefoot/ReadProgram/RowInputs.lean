@@ -1,7 +1,9 @@
-import Whitefoot.Forward
-import Whitefoot.OpTable
-import Whitefoot.ReadBodies.Types
-import Whitefoot.ReadProgram.BoundaryInputs
+module
+
+public import Whitefoot.Forward
+public import Whitefoot.OpTable
+public import Whitefoot.ReadBodies.Types
+public import Whitefoot.ReadProgram.BoundaryInputs
 
 /-!
 # What the rows ask of a program's types and names (GRAM-13, TYPE-6, OP-4)
@@ -15,6 +17,9 @@ which the row reports, and is listed as unread.
 The releases an edge owes depend on the bodies of chapter 7, which read these
 parameters, and are not among them.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

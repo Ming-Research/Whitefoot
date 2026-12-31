@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.BoundaryProof
-import Whitefoot.ReadProgram.Table
+module
+
+public import Whitefoot.ReadProgram.BoundaryProof
+public import Whitefoot.ReadProgram.Table
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

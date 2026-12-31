@@ -1,12 +1,17 @@
-import Whitefoot.Delivery
-import Whitefoot.Types
-import Whitefoot.Prelude.Text
+module
+
+public import Whitefoot.Delivery
+public import Whitefoot.Types
+public import Whitefoot.Prelude.Text
 
 /-! # PRE-1 declaration records
 
 The record punctuation is GRAM-2's bodyless declaration. Use the token and
 derivation judgments directly, before any source placement or layout checks.
 Retain the contract subtree for the relation reader above L13. -/
+
+@[expose] public section
+
 
 namespace Kernel.Prelude
 
@@ -21,10 +26,10 @@ structure Function where
 
 def children (n : Tree) (p : String) := n.kids.filter (·.prod == p)
 
-private def text (n : Tree) := n.tokens.map (·.text)
+def text (n : Tree) := n.tokens.map (·.text)
 
 /-- The type forms used in PRE-1, in the record view's prefix order. -/
-private def writtenType : Nat → Tree → Option TyW
+def writtenType : Nat → Tree → Option TyW
   | 0, _ => none
   | fuel + 1, t => do
     match t with
@@ -37,7 +42,7 @@ private def writtenType : Nat → Tree → Option TyW
       return .name ⟨.here, [x.text]⟩ args.length :: args.flatten
     | _ => none
 
-private def generic (g : Tree) : Option Generic := do
+def generic (g : Tree) : Option Generic := do
   match g.kids with
   | [.leaf x] => return { name := x.text }
   | [.leaf x, _, b] =>
@@ -47,7 +52,7 @@ private def generic (g : Tree) : Option Generic := do
     return { name := x.text, kind := "const", ty := ← writtenType (t.tokens.length + 2) t }
   | _ => none
 
-private def parameter (p : Tree) : Option Param := do
+def parameter (p : Tree) : Option Param := do
   let .leaf n :: _ :: tail := p.kids | none
   let fuel := p.tokens.length * 2 + 2
   match tail with
@@ -58,25 +63,25 @@ private def parameter (p : Tree) : Option Param := do
 
 /-- Each effect retains its direction, formal root and ordered suffixes.
 Parentheses and separators belong to the production. -/
-private def effect (e : Tree) : Option (List STok) := do
+def effect (e : Tree) : Option (List STok) := do
   let [dir, _, path, _] := e.kids | none
   let [mode] := text dir | none
   let base :: rest := path.kids | none
   let [name] := text base | none
   return .lit mode :: .binder name :: rest.map fun k => .lit (String.join (text k))
 
-private def namesInRange (r : Tree) : Option (List String) := do
+def namesInRange (r : Tree) : Option (List String) := do
   let _ :: .leaf x :: _ := r.kids | none
   let bs ← (children r "range_binder").mapM fun b => (text b).head?
   return x.text :: bs
 
 /-- A clause's tokens. The word after a `.` selects a field, so it is no
 binder even where one has its name. -/
-private def clauseToks (binders : List String) (selects : Bool) : List String → List STok
+def clauseToks (binders : List String) (selects : Bool) : List String → List STok
   | [] => []
   | t :: ts => (if binders.contains t && !selects then .binder t else .lit t) :: clauseToks binders (t == ".") ts
 
-private def clause (binders : List String) (n : Tree) : Option Clause := do
+def clause (binders : List String) (n : Tree) : Option Clause := do
   let toks := clauseToks binders false ((text n).drop 1).dropLast
   match n.prod with
   | "requires_clause" => return .requires toks

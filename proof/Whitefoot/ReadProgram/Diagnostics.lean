@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.Reader
-import Whitefoot.ReadRecords.InstanceNamesProof
+module
+
+public import Whitefoot.ReadProgram.Reader
+public import Whitefoot.ReadRecords.InstanceNamesProof
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 open ReadRecords (frame_injective component_injective natChars_injective)

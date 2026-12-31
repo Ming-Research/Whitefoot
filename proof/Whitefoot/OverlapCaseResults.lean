@@ -1,6 +1,8 @@
-import Whitefoot.OverlapCaseWalk
-import Whitefoot.ConcurrencyProof.MemberRestrict
-import Whitefoot.ConcurrencyProof.FrameStep
+module
+
+public import Whitefoot.OverlapCaseWalk
+public import Whitefoot.ConcurrencyProof.MemberRestrict
+public import Whitefoot.ConcurrencyProof.FrameStep
 
 /-!
 # The first case of automatic overlap: what its executions do
@@ -45,6 +47,9 @@ not.
   and `right` do not hold 0 and 5; the host's termination keeps the store
   (`terminate_shape`).
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

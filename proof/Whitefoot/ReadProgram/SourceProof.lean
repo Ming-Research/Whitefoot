@@ -1,7 +1,9 @@
-import Whitefoot.ReadProgram.InstancesProof
-import Whitefoot.ReadProgram.Source
-import Whitefoot.ReadRecords.InstanceNamesProof
-import Whitefoot.ReadTreesProof
+module
+
+public import Whitefoot.ReadProgram.InstancesProof
+public import Whitefoot.ReadProgram.Source
+public import Whitefoot.ReadRecords.InstanceNamesProof
+public import Whitefoot.ReadTreesProof
 
 /-!
 # What holds of the source the reader builds (GRAM-1, FN-6)
@@ -10,6 +12,9 @@ Each of its declarations is a tree the recognizer builds from tokens that were
 checked, so it is readable; its functions are those of its declarations; and
 no two of them have one name, since each is an instance's.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

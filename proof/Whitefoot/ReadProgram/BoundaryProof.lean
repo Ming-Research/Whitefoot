@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.Reader
+module
+
+public import Whitefoot.ReadProgram.Reader
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

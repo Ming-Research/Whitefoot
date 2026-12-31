@@ -1,6 +1,11 @@
-import Whitefoot.ReadProgram.Diagnostics
-import Whitefoot.ReadRecords.ProgramProof
-import Whitefoot.TypeProof.BoundaryGroups
+module
+
+public import Whitefoot.ReadProgram.Diagnostics
+public import Whitefoot.ReadRecords.ProgramProof
+public import Whitefoot.TypeProof.BoundaryGroups
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 open Modules (BoundUnit ModId FileId DeclView)

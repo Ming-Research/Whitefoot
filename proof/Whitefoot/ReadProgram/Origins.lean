@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.Table
-import Whitefoot.ReadProgram.AnswerSources
+module
+
+public import Whitefoot.ReadProgram.Table
+public import Whitefoot.ReadProgram.AnswerSources
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

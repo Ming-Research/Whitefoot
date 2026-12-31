@@ -1,7 +1,9 @@
-import Whitefoot.DescribeProof.Returns.Taken
-import Whitefoot.StateProof.Entry
-import Whitefoot.StateProof.Follows
-import Whitefoot.StateProof.Selections
+module
+
+public import Whitefoot.DescribeProof.Returns.Taken
+public import Whitefoot.StateProof.Entry
+public import Whitefoot.StateProof.Follows
+public import Whitefoot.StateProof.Selections
 
 /-!
 # Physical parents of the places resolved at a call
@@ -10,6 +12,9 @@ A version starts at a captured value or projects a run. Above that
 value a physical path may pass through a map. Within the version the
 row checks the shape of every parent even when the final slot is empty.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.DescribeProof.Returns
 

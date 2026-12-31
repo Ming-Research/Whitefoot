@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.Origins
+module
+
+public import Whitefoot.ReadProgram.Origins
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues
 

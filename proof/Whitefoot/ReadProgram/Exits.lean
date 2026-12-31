@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.ReaderProof
+module
+
+public import Whitefoot.ReadProgram.ReaderProof
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
@@ -13,7 +18,7 @@ def ReleasesAtExit (prm : RowParams) : Prop :=
 section
 variable {T : Type} [DecidableEq T]
 
-private def walkAt (tc : TypeCells T) (b : Body T) (st : AState T) (x : String) :
+def walkAt (tc : TypeCells T) (b : Body T) (st : AState T) (x : String) :
     Option (Owned → List ObjId) :=
   match b.decl? x with
   | some (t, .own) => if st.live.contains x then some (releaseWalk tc t) else none

@@ -1,6 +1,8 @@
-import Whitefoot.DescribeProof.Forms.ParameterTransfers
-import Whitefoot.DescribeProof.KnownReferents.Proved
-import Whitefoot.DescribeProof.LedEntries
+module
+
+public import Whitefoot.DescribeProof.Forms.ParameterTransfers
+public import Whitefoot.DescribeProof.KnownReferents.Proved
+public import Whitefoot.DescribeProof.LedEntries
 
 /-!
 # Parameter observations at the source point (part L8, #2123)
@@ -9,6 +11,9 @@ Follow the same source walks as the known-referent proof. The extra
 invariant also covers parameters passed by value, whose versions need
 not be the versions at function entry.
 -/
+
+@[expose] public section
+
 
 namespace Kernel.FormsProof.ParameterRoots
 

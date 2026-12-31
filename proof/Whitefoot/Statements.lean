@@ -1,4 +1,6 @@
-import Whitefoot.Alike
+module
+
+public import Whitefoot.Alike
 
 /-!
 # The statements of part L1
@@ -7,6 +9,9 @@ The sentences of chapter 2 that state a consequence rather than a definition,
 each written as a closed `Prop`. `lake exe theorems`
 says which are proved.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

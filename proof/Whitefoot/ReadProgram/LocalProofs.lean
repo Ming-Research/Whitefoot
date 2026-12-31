@@ -1,15 +1,20 @@
-import Whitefoot.ReadProgram.Calls
-import Whitefoot.LocalRanges
+module
+
+public import Whitefoot.ReadProgram.Calls
+public import Whitefoot.LocalRanges
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
-private def sameUse : ProofUse → ProofUse → Bool
+def sameUse : ProofUse → ProofUse → Bool
   | .cmp o x y, .cmp p u v => o == p && x == u && y == v
   | .named n xs, .named m ys => n == m && xs == ys
   | .scaled n o x y, .scaled m p u v => n == m && o == p && x == u && y == v
   | _, _ => false
 
-private def afterProducts {σ : StateSetting} (sp : SourceStateParams σ)
+def afterProducts {σ : StateSetting} (sp : SourceStateParams σ)
     (st : State σ) (acts : List (Act σ)) (made : HeldProducts) : HeldProducts := Id.run do
   let mut here := st
   let mut acc := made
@@ -24,7 +29,7 @@ private def afterProducts {σ : StateSetting} (sp : SourceStateParams σ)
     here := next
   return acc
 
-private def incomingProducts {σ : StateSetting} (sp : SourceStateParams σ)
+def incomingProducts {σ : StateSetting} (sp : SourceStateParams σ)
     (states : List (SPt × State σ)) (available : List (SPt × HeldProducts))
     (into : Into σ SPt) : HeldProducts :=
   let arms : List HeldProducts := into.edges.map fun (q, acts) =>
@@ -42,7 +47,7 @@ private def incomingProducts {σ : StateSetting} (sp : SourceStateParams σ)
 
 /-- Match the actual plain entry and delivery facts with their lifted
 declarations. Bind the saved values, including indices of copied parts. -/
-private def capturedRanges (b : Built) (o : Outer) (prm : RowParams)
+def capturedRanges (b : Built) (o : Outer) (prm : RowParams)
     (f : SourceFn) {σ : StateSetting} (st : State σ) : Option (List LaunchRange) := do
   if !st.facts.any (fun g => g.plain && (g.source == .entry || g.source == .call) &&
       (g.stated matches .range _)) then return []
@@ -73,7 +78,7 @@ private def capturedRanges (b : Built) (o : Outer) (prm : RowParams)
     guard (i.name == inv.name && i.binder == inv.binder && i.stated.same inv.stated)
     return { origin, rank, receiver, fact := g }
 
-private def localBase (made : HeldProducts) (b : Built) (I : ChapterInput)
+def localBase (made : HeldProducts) (b : Built) (I : ChapterInput)
     (ctx : PlaceCtx I.chapterSetting.toRelSetting) (ranges : List LaunchRange) :
     CertSetting I.chapterSetting.toRelSetting (stateDerivation I.chapterSetting ObligationProblem.derives) where
   basis := fun (st : State I.chapterSetting) => basisDecides st
@@ -89,7 +94,7 @@ private def localBase (made : HeldProducts) (b : Built) (I : ChapterInput)
 
 /-- Resolve the certificate's source offset before looking up any saved
 facts. Also check that the target and uses are the ones at that point. -/
-private def withProducts (made : HeldProducts) (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput)
+def withProducts (made : HeldProducts) (b : Built) (o : Outer) (prm : RowParams) (I : ChapterInput)
     (st : State I.chapterSetting) (ob : Obligation) : Bool :=
   match ob with
   | .holds .localInvariant offset target (some steps) =>

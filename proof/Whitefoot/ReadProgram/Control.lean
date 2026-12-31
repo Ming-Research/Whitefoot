@@ -1,6 +1,11 @@
-import Whitefoot.ReadProgram.Occurrences
+module
+
+public import Whitefoot.ReadProgram.Occurrences
 
 /-! # Structural control over the shared point numbering (FN-11) -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
@@ -18,7 +23,7 @@ def Points.starterEdge (ps : Points) (s : SourceSite) : Option (Nat × Nat) := d
   guard (fn == other)
   return (start, resume)
 
-private def controlTargets (ss : List Modules.StmtW) : List RecordTarget :=
+def controlTargets (ss : List Modules.StmtW) : List RecordTarget :=
   let children := (Modules.indexed ss).flatMap fun (i, s) =>
     let block := fun k => RecordTarget.block (s.scope ++ [k])
     match s.kind with
@@ -49,7 +54,7 @@ def RecordBody.controlPoint (r : RecordBody) (pt : ReadBodies.BodyPt) : Option (
 
 /-- Local invariants have no execution node. Insert them before the next
 statement of their own block, or before its exit for a trailing group. -/
-private def RecordBody.afterInvariant (r : RecordBody) (pos : SPos) : Option RecordTarget := do
+def RecordBody.afterInvariant (r : RecordBody) (pos : SPos) : Option RecordTarget := do
   let block := pos.dropLast
   let ss ← blockAt r.fn.body block
   let next := (← pos.getLast?) + 1

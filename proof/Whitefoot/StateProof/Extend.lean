@@ -1,7 +1,9 @@
-import Whitefoot.StateProof.Extend.Call
-import Whitefoot.StateProof.Extend.Entry
-import Whitefoot.StateProof.Extend.Header
-import Whitefoot.StateProof.Extend.Join
+module
+
+public import Whitefoot.StateProof.Extend.Call
+public import Whitefoot.StateProof.Extend.Entry
+public import Whitefoot.StateProof.Extend.Header
+public import Whitefoot.StateProof.Extend.Join
 
 /-!
 # Piece 3 of part L8's proofs: every transfer only adds and keeps a state well formed (#896)
@@ -25,6 +27,9 @@ together.
 `research/investigations/spec-redesign/LEAN-L8.md`, "The pieces of the
 proofs", says what each proves and what it may take.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

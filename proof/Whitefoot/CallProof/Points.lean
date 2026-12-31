@@ -1,7 +1,9 @@
-import Whitefoot.CallProof.FrameMoves
-import Whitefoot.CallProof.NodeEnds
-import Whitefoot.CallStatements
-import Whitefoot.OwnProofs.Common
+module
+
+public import Whitefoot.CallProof.FrameMoves
+public import Whitefoot.CallProof.NodeEnds
+public import Whitefoot.CallStatements
+public import Whitefoot.OwnProofs.Common
 
 /-!
 # The function of each activation, and the chain of waiting functions
@@ -15,6 +17,9 @@ statement a strand is at stops for no reason chapter 9 excludes (`Chained`,
 `chained`). The
 invariant is one induction over `step_moves`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

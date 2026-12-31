@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.ViewAgreement
-import Whitefoot.ObligationProblem.KeptProof
+module
+
+public import Whitefoot.ReadProgram.ViewAgreement
+public import Whitefoot.ObligationProblem.KeptProof
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

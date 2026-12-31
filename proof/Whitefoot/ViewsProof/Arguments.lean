@@ -1,4 +1,6 @@
-import Whitefoot.ViewsProof.Pairs
+module
+
+public import Whitefoot.ViewsProof.Pairs
 
 /-!
 # A call's arguments, from chapter 9's judgments
@@ -7,6 +9,9 @@ Where the two views agree, FN-10's judgment of a marked transfer gives
 `tailArgsFromParams`, and EFF-5's of a call with the callee's row cut to what
 chapter 7 states (`cutCallOk`) gives `refArgsApart`.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace ViewsProof

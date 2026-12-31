@@ -1,5 +1,7 @@
-import Whitefoot.RelMeaning
-import Whitefoot.Modules.View
+module
+
+public import Whitefoot.RelMeaning
+public import Whitefoot.Modules.View
 
 /-!
 # Where a relation is written, when it is formed, and what it owes
@@ -12,6 +14,9 @@ to REL-5's seven conditions. An owed instance is an obligation, and so is the
 definedness of each read it owes; whether an obligation is derived is the
 derivation's (chapter 11, parts L8 and L9), which `Derivation` stands for.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

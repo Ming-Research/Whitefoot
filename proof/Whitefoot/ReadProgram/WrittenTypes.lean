@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.DeclarationRows
-import Whitefoot.StateCallLengths
+module
+
+public import Whitefoot.ReadProgram.DeclarationRows
+public import Whitefoot.StateCallLengths
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

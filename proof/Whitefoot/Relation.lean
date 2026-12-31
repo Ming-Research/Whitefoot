@@ -1,4 +1,6 @@
-import Whitefoot.RelSetting
+module
+
+public import Whitefoot.RelSetting
 
 /-!
 # The relation language's syntax (REL-1, REL-2)
@@ -10,6 +12,9 @@ the two parts merges second. A written read keeps its names: a field, a
 variant and a measure are named as written, and the setting resolves them
 when the read is formed or evaluated.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 

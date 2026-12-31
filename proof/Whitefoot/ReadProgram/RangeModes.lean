@@ -1,12 +1,17 @@
-import Whitefoot.ReadProgram.DeclarationTypes
-import Whitefoot.DescribeProof.Formed.Keys
-import Whitefoot.StateProof.ExitView
+module
+
+public import Whitefoot.ReadProgram.DeclarationTypes
+public import Whitefoot.DescribeProof.Formed.Keys
+public import Whitefoot.StateProof.ExitView
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project
 variable {g : Given} {std : Modules.DirId} {p : SourceProgram}
 
-private def selectedRange (q : BoundaryParam Ty) : Option (String × RangeMode) :=
+def selectedRange (q : BoundaryParam Ty) : Option (String × RangeMode) :=
   match q.mode, q.type with
   | .rangeRef, .run false _ => some (q.name, .contiguous)
   | .rangeRef, _ | .ref, .named (.prelude "Entries") _ _ _ => some (q.name, .run)

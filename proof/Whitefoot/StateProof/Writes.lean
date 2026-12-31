@@ -1,5 +1,7 @@
-import Whitefoot.StateProof.Writes.Contents
-import Std.Data.String.ToNat
+module
+
+public import Whitefoot.StateProof.Writes.Contents
+public import Std.Data.String.ToNat
 
 /-!
 # A write keeps the arrival covered: `WriteKeepsCovered` (piece 2b)
@@ -17,6 +19,9 @@ versions alone, for a step's place, a range's slot and a call's effect region
 alike. `Wrote` is what a step's write, at a root or through a reference, makes
 of the state, and `Wrote.covers` the arrival's coverage after it.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace StateProof

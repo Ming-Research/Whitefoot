@@ -1,6 +1,11 @@
-import Whitefoot.ReadProgram.ViewBounds
-import Whitefoot.OwnProofs.RowOperands
-import Whitefoot.ObligationProblem.KeptProof
+module
+
+public import Whitefoot.ReadProgram.ViewBounds
+public import Whitefoot.OwnProofs.RowOperands
+public import Whitefoot.ObligationProblem.KeptProof
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

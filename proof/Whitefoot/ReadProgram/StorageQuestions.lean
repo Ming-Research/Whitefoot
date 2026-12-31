@@ -1,5 +1,10 @@
-import Whitefoot.ReadProgram.Origins
-import Whitefoot.ReadProgram.ViewBounds
+module
+
+public import Whitefoot.ReadProgram.Origins
+public import Whitefoot.ReadProgram.ViewBounds
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project
@@ -9,7 +14,7 @@ def storageQuestion : Query Ty → Bool
   | .ltLen .. | .leLen .. | .ltPageCount .. | .pageFilled .. | .variant .. => true
   | _ => false
 
-private def candidate (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
+def candidate (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
     (r : RecordBody) (part : ReadBodies.ReadBody Ty) (self : Boundary Ty RelClause) (fn j : Nat)
     (q : Query Ty) : Bool :=
   let prm := ps.code.base.params

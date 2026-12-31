@@ -1,12 +1,17 @@
-import Whitefoot.ConcurrencyProof.SourceDomains
-import Whitefoot.ConcurrencyProof.PartActions
-import Whitefoot.ConcurrencyProof.OrderedMembers
+module
+
+public import Whitefoot.ConcurrencyProof.SourceDomains
+public import Whitefoot.ConcurrencyProof.PartActions
+public import Whitefoot.ConcurrencyProof.OrderedMembers
 
 /-! # Starting the member comparison at source cells
 
 Both alternatives use the declaration of the actual launch. An isolated
 member may replace entire private roots, even for a family of elements.
 The ordered comparison varies only the selected position. -/
+
+@[expose] public section
+
 
 namespace Kernel.SourceDomains
 

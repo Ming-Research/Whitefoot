@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.AcceptedSignatures
+module
+
+public import Whitefoot.ReadProgram.AcceptedSignatures
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

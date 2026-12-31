@@ -1,6 +1,11 @@
-import Whitefoot.ReadProgram.Remaining
-import Whitefoot.ReadProgram.AcceptedBindings
-import Whitefoot.SourceCopies
+module
+
+public import Whitefoot.ReadProgram.Remaining
+public import Whitefoot.ReadProgram.AcceptedBindings
+public import Whitefoot.SourceCopies
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project

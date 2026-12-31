@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.DeclarationTypes
+module
+
+public import Whitefoot.ReadProgram.DeclarationTypes
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 attribute [local irreducible] project
@@ -57,7 +62,7 @@ variable {g : Given} {std : Modules.DirId} {p : SourceProgram}
 def writtenType {I : ChapterInput} (sig : EntrySig I.chapterSetting) (name : String) : Option MT :=
   (sig.params.find? (·.1 == name)).bind fun q => I.chapterSetting.referent q.2.1
 
-private def refsOf (ps : List (String × MT)) :=
+def refsOf (ps : List (String × MT)) :=
   ps.filterMap fun (x,t) => (referentOf t).map (x,·)
 
 private theorem refs_lookup (ps : List (String × MT)) {x : String} {u : MT} {t : Ty}

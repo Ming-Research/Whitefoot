@@ -1,9 +1,11 @@
-import Whitefoot.TypeProof.Arguments
-import Whitefoot.TypeProof.ExpansionLimit
-import Whitefoot.TypeProof.Generated
-import Whitefoot.TypeProof.GraphEdges
-import Whitefoot.TypeProof.ScopeTypes
-import Whitefoot.TypeProof.WrittenUses
+module
+
+public import Whitefoot.TypeProof.Arguments
+public import Whitefoot.TypeProof.ExpansionLimit
+public import Whitefoot.TypeProof.Generated
+public import Whitefoot.TypeProof.GraphEdges
+public import Whitefoot.TypeProof.ScopeTypes
+public import Whitefoot.TypeProof.WrittenUses
 
 /-! # The limit bounds the instances of a module's input
 
@@ -11,6 +13,9 @@ Every generated application starts at a declaration's own parameters or at a
 closed application, and open applications carry it on. A trace from closed
 arguments is the image of a trace from the parameters, so the vectors the
 search found for the parameters bound those of every closed start. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ExpansionLimit
 

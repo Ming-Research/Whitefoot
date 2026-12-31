@@ -1,14 +1,19 @@
-import Whitefoot.TypeProof.Arguments
-import Whitefoot.TypeProof.ModuleFields
-import Whitefoot.TypeProof.ModuleResolution
-import Whitefoot.TypeProof.ModuleVerdicts
-import Whitefoot.TypeProof.ValueSources
+module
+
+public import Whitefoot.TypeProof.Arguments
+public import Whitefoot.TypeProof.ModuleFields
+public import Whitefoot.TypeProof.ModuleResolution
+public import Whitefoot.TypeProof.ModuleVerdicts
+public import Whitefoot.TypeProof.ValueSources
 
 /-! # Value types of the declarations of one accepted program
 
 The view substitutes an instance's arguments into the types its declaration
 records. The types lie in that declaration's scope. The operation table and
 the prelude templates give the results of its operations and calls. -/
+
+@[expose] public section
+
 
 namespace Kernel.L3.ViewProof
 open Modules (Params)

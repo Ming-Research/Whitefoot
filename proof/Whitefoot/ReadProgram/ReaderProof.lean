@@ -1,10 +1,15 @@
-import Whitefoot.ReadProgram.SourceProof
-import Whitefoot.ReadProgram.ParallelLaws
-import Whitefoot.SourceCopies
-import Whitefoot.ReadProgram.Reader
-import Whitefoot.SiteViewsFormed
-import Whitefoot.FormedRows
-import Whitefoot.DescribeStatements.Premises
+module
+
+public import Whitefoot.ReadProgram.SourceProof
+public import Whitefoot.ReadProgram.ParallelLaws
+public import Whitefoot.SourceCopies
+public import Whitefoot.ReadProgram.Reader
+public import Whitefoot.SiteViewsFormed
+public import Whitefoot.FormedRows
+public import Whitefoot.DescribeStatements.Premises
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 local instance : DecidableEq Ty := Ty.decEq

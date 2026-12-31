@@ -1,6 +1,11 @@
-import Whitefoot.ReadProgram.Composition
-import Whitefoot.ReadProgram.Lookup
-import Whitefoot.TypeProof.CallArguments
+module
+
+public import Whitefoot.ReadProgram.Composition
+public import Whitefoot.ReadProgram.Lookup
+public import Whitefoot.TypeProof.CallArguments
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 open Modules (Program DeclRef Inst FileId ModId DeclView BoundUnit FunctionDeclared)

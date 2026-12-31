@@ -1,4 +1,9 @@
-import Whitefoot.QueryAnswers
+module
+
+public import Whitefoot.QueryAnswers
+
+@[expose] public section
+
 
 namespace Kernel.ArrivalValues
 

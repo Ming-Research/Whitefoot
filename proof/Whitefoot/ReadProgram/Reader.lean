@@ -1,12 +1,17 @@
-import Whitefoot.ReadProgram.Hosts
-import Whitefoot.TypeProof.Expansion
-import Whitefoot.TypeProof.Sources
-import Whitefoot.TypeProof.Execution
-import Whitefoot.ReadProgram.Parallel
-import Whitefoot.TypeProof.EntryRequests
-import Whitefoot.TypeProof.EntryRows
-import Whitefoot.TypeProof.EntryVisits
-import Whitefoot.QueryAnswers
+module
+
+public import Whitefoot.ReadProgram.Hosts
+public import Whitefoot.TypeProof.Expansion
+public import Whitefoot.TypeProof.Sources
+public import Whitefoot.TypeProof.Execution
+public import Whitefoot.ReadProgram.Parallel
+public import Whitefoot.TypeProof.EntryRequests
+public import Whitefoot.TypeProof.EntryRows
+public import Whitefoot.TypeProof.EntryVisits
+public import Whitefoot.QueryAnswers
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 

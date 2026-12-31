@@ -1,6 +1,8 @@
-import Whitefoot.ConcurrencyProof.HostWaits
-import Whitefoot.ConcurrencyProof.ReplaySteps
-import Whitefoot.Realize
+module
+
+public import Whitefoot.ConcurrencyProof.HostWaits
+public import Whitefoot.ConcurrencyProof.ReplaySteps
+public import Whitefoot.Realize
 
 /-!
 # What one step does to a strand's frames and mode
@@ -12,6 +14,9 @@ of one frame (`Born`), each new activation one no step before numbered
 controls is here alone; an invariant of each strand's frames is an induction
 over these moves. The lemma names no program, layout or body.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

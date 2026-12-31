@@ -1,7 +1,12 @@
-import Whitefoot.ReadProgram.Control
-import Whitefoot.ReadProgram.Unread
+module
+
+public import Whitefoot.ReadProgram.Control
+public import Whitefoot.ReadProgram.Unread
 
 /-! # Chapter 9 functions and the answers at their nodes -/
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 
@@ -25,14 +30,14 @@ def CallReading.nodeStates (c : CallReading) (name : String) (j : Nat) : Overlap
   ((c.readings.lookup name).bind fun r => r.states[j]?).getD
     { tc := c.cells, opened := [], resolve := fun _ => none, pr := fun _ => false }
 
-private def RecordBody.boundaryCalls (r : RecordBody) (i : Nat) (stmt : Modules.StmtW) :
+def RecordBody.boundaryCalls (r : RecordBody) (i : Nat) (stmt : Modules.StmtW) :
     Option (List Modules.CallW) := do
   let kinds ← stmt.calls.mapM (r.callKind i)
   return (stmt.calls.zip kinds).filterMap fun (c, k) => if k == .boundary then some c else none
 
 /-- The call marker, the result list and the row that discards unused
 results determine how many bindings the call establishes. -/
-private def destinations (ps : Points) (pt : SourcePt) (stmt : Modules.StmtW)
+def destinations (ps : Points) (pt : SourcePt) (stmt : Modules.StmtW)
     (site : CallSite) : Nat :=
   match stmt.kind with
   | .letList xs _ => xs.length
@@ -43,7 +48,7 @@ private def destinations (ps : Points) (pt : SourcePt) (stmt : Modules.StmtW)
     | none => 1
   | _ => 1
 
-private def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
+def RecordBody.callNode (r : RecordBody) (ps : Points) (o : Outer)
     (prog : Prog Ty RelClause) (I : ChapterInput) (flow : ReferenceFacts)
     (pt : SourcePt) (i : Nat) (stmt : Modules.StmtW) (tree : Tree) (c : Modules.CallW)
     (use : CallUse) : Option (NodeView Ty) := do
@@ -70,7 +75,7 @@ private theorem positionInput (r : RecordBody) (I : ChapterInput) (body : Body T
 def openedBy (body : Body Ty) : List (String × Ty) :=
   body.atomicBinders.filterMap fun x => (body.decl? x).map fun d => (x,d.1)
 
-private def nodeUse (r : RecordBody) (I : ChapterInput) (flow : ReferenceFacts)
+def nodeUse (r : RecordBody) (I : ChapterInput) (flow : ReferenceFacts)
     (pos : SPos) (i j prior : Nat) (positions : List (String × Sym))
     (captures : List (Modules.Site × Sym)) (raw : Query Ty → Bool) :
     Option { u : CallUse // NodeInput I.cells u.node ∧ u.node.opened = openedBy flow.body ∧ ∀ q, u.node.pr q = (!q.isApart && raw q) } :=
@@ -83,12 +88,12 @@ private def nodeUse (r : RecordBody) (I : ChapterInput) (flow : ReferenceFacts)
       · cases eq
         exact ⟨⟨congrArg ChapterInput.cells (positionInput _ _ _ _ _ _ _ _), fun _ _ => rfl⟩, rfl, fun _ => rfl⟩⟩
 
-private def recorded {α : Type} (o : Option α) : Option { x // o = some x } :=
+def recorded {α : Type} (o : Option α) : Option { x // o = some x } :=
   match o with
   | some x => some ⟨x,rfl⟩
   | none => none
 
-private abbrev InputAt := RecordBody → ReadBodies.ReadBody Ty → Boundary Ty RelClause → Nat → PointInputs
+abbrev InputAt := RecordBody → ReadBodies.ReadBody Ty → Boundary Ty RelClause → Nat → PointInputs
 
 def ReadAt (tc : TypeCells Ty) (b : Built) (ps : Points) (inputs : InputAt) (name : String)
     (j : Nat) (s : OverlapAt Ty) : Prop :=
@@ -112,7 +117,7 @@ private theorem record_name {b : Built} {f : SourceFn} {r : RecordBody}
   cases h
   rfl
 
-private abbrev CheckedBody (tc : TypeCells Ty) (b : Built) (ps : Points) (inputs : InputAt) (name : String) :=
+abbrev CheckedBody (tc : TypeCells Ty) (b : Built) (ps : Points) (inputs : InputAt) (name : String) :=
   { f : FunctionReading // ViewRead ps name f ∧ ∀ j s, f.states[j]? = some s → ReadAt tc b ps inputs name j s }
 
 private theorem mapped_index {α β : Type} {xs : List α} {ys : List β} {f : α → Option β}
@@ -140,7 +145,7 @@ private theorem size_mapM {α β : Type} {xs : List α} {ys : List β} {f : α �
     cases eq
     exact congrArg Nat.succ (ih rest)
 
-private abbrev AnswerAt (tc : TypeCells Ty) (points : PointInputs) :=
+abbrev AnswerAt (tc : TypeCells Ty) (points : PointInputs) :=
   { x : Nat × OverlapAt Ty // NodeInput tc x.2 ∧ x.2.opened = openedBy points.flow.body ∧ ∀ q, x.2.pr q = (!q.isApart && points.raw x.1 q) }
 
 private theorem answerAt {tc : TypeCells Ty} {points : PointInputs} {n : Nat}
@@ -159,7 +164,7 @@ private theorem answerAt {tc : TypeCells Ty} {points : PointInputs} {n : Nat}
 /-- A call's ordinal in the record selects the corresponding occurrence
 in the shared numbering. Only its location and event offset come from
 the ownership pass. A missing occurrence cannot erase a recorded call. -/
-private def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
+def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput)
     (inputs : RecordBody → ReadBodies.ReadBody Ty → Boundary Ty RelClause → Nat → PointInputs) (prog : Prog Ty RelClause)
     (f : SourceFn) : Option (CheckedBody I.cells b ps inputs f.name) := do
   let record ← recorded (recordBody b f)
@@ -247,10 +252,10 @@ private def readFunction (ps : Points) (b : Built) (o : Outer) (I : ChapterInput
     have h := answerAt (n := nodes.length) (answers := answers) states.property get
     exact ⟨h.1, f, r, part, self, fn.val, rfl, record.property, boundary.property, fn.property, partAt.property, h.2⟩⟩
 
-private abbrev ResultAt (tc : TypeCells Ty) (b : Built) (ps : Points) (inputs : InputAt) :=
+abbrev ResultAt (tc : TypeCells Ty) (b : Built) (ps : Points) (inputs : InputAt) :=
   Σ name : String, Option (CheckedBody tc b ps inputs name)
 
-private def readingsOf {tc b ps inputs} (xs : List (ResultAt tc b ps inputs)) :=
+def readingsOf {tc b ps inputs} (xs : List (ResultAt tc b ps inputs)) :=
   xs.filterMap fun x => x.2.map fun f => (x.1, f.val)
 
 private theorem lookupInput {tc b ps inputs} (name : String) (f : FunctionReading)

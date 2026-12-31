@@ -1,5 +1,10 @@
-import Fixtures.StandardInterfaces
-import Whitefoot.ReadProgram.Source
+module
+
+public import Fixtures.StandardInterfaces
+public import Whitefoot.ReadProgram.Source
+
+@[expose] public section
+
 namespace Kernel.ReadProgram
 
 def suppliedByBuild (std : Modules.DirId) : Modules.DeclRef → Bool

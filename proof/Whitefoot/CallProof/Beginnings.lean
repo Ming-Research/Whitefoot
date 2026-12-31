@@ -1,6 +1,8 @@
-import Whitefoot.ArgumentPaths
-import Whitefoot.CallProof.Points
-import Whitefoot.ConcurrencyProof.FrameReach
+module
+
+public import Whitefoot.ArgumentPaths
+public import Whitefoot.CallProof.Points
+public import Whitefoot.ConcurrencyProof.FrameReach
 
 /-!
 # How each activation of an execution began
@@ -12,6 +14,9 @@ from an activation back to the start, with the function each is of, and
 `Laid.began` gives it for each running frame, along one execution (`RunTo`). An argument over activations is
 an induction over `Began`; it needs no induction over steps of its own.
 -/
+
+@[expose] public section
+
 
 namespace Kernel
 namespace CallProof

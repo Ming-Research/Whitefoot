@@ -1,4 +1,9 @@
-import Whitefoot.ReadProgram.ReaderProof
+module
+
+public import Whitefoot.ReadProgram.ReaderProof
+
+@[expose] public section
+
 
 namespace Kernel.ReadProgram
 variable {g : Given} {std : Modules.DirId} {p : SourceProgram}
