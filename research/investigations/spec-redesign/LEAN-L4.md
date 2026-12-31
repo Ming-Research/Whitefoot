@@ -10871,7 +10871,7 @@ whole run before the other.
   history keeps `Reached` of the machine its row ran at (`CallHistory.lean`).
 - **The joint theorem.** `reached_of_realizes` (`CountedRuns.lean`) gives
   `Reached`, the agreed run and the count at every machine a realized run
-  reaches, from the realization, `FrameAnswersThroughout`, the constants, the three
+  reaches, from the realization, `ProvesHolds`, the constants, the three
   facts of the rows `countHandles` takes, that no value passed to or from the
   host holds a handle (`HostValuesHoldNoHandle`) and, since #1943, which
   functions wait and the fit of the states' contents. Since #1952 it also takes
@@ -16070,11 +16070,11 @@ in a step of its own (`discardPhase`), where the parameters give the releases
 - **Several results.** The rows give one value for each declared result, as
   chapter 9 asks. Chapter 7's bodies list the results, and `controlMatches`
   compares a return's values and a call's destinations with them in order
-  ([#1891](LEAN-L4/1891.md)). The entry has at most one (`entryReturnsOne`,
-  #2017).
+  ([#1891](LEAN-L4/1891.md)). The entry delivers the full list in order.
+  [#2017](S5-PREMISES/2017.md) counts handles in every result.
 
-**What stays open.** Every other program (#1225), the constructs
-`controlMatches` does not admit (#1890, #1899), and bodies read off
+**What stays open.** Every other program (#1225), the executions that take a
+parallel group's permission (#2118), and bodies read off
 the source in place of hand-written ones (#762).
 
 ## The frame proofs for several strands (#1514)
@@ -16280,11 +16280,13 @@ its site and its text. `stopSites` gives each with its rules, and
 | releases | a return that leaves release work in its activation or in a result nothing receives; a scope exit's or a self-tail call's place that does not admit its consumption; release work left in an activation a self-tail call replaced; a release of a place with no value; an undefined write by a return, a creation, a share or a joined result; work left after a discarded result | `ReleaseStopsExcluded`, proved (`ReleaseStops.lean`, [#1895](LEAN-L4/1895.md)) |
 | machine | an end of life of no object, a second one, and one with no walk | `MachineStopsExcluded`, proved for any code |
 | hosts | an undefined write of a host call, at its step or at its resume, or of an input | `HostStopsExcluded`, proved (#1876) |
-| unadmitted | an undefined write of a reduction | `UnadmittedStopsExcluded`, proved while `controlMatches` admits no reduction |
+| unadmitted | an undefined write of a reduction | `UnadmittedStopsExcluded`, proved at the machines where no launch has taken a site's permission; #2118 after one ([#1890](LEAN-L4/1890.md)) |
 
-An item that has `controlMatches` admit one of the last group's controls owes
-the exclusion of its reasons: #1890 for overlapped members. #1889 did so for
-the tail control, whose two reasons are now of the group of releases.
+An item that has the relation admit one of the last group's controls owes the
+exclusion of its reasons. The relation accepts a parallel group whose members
+run in order, and #2118 owes the reduction of one that is overlapped. #1889
+did so for the tail control, whose two reasons are now of the group of
+releases.
 
 **Set aside.**
 

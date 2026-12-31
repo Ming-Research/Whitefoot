@@ -198,6 +198,27 @@ theorem bind_passed {t : History} {x : Machine P} (base : x.trace = t) (sid : St
       cases old
   · cases (new name).symm.trans last
 
+/-- A last binding after the binding events of a call or a start is the one
+before them, or that of an argument. -/
+theorem bind_origin {t : History} {x : Machine P} (base : x.trace = t) (sid : StrandId) (act : ActId)
+    (args : List (String × Held)) (more : List EvKind) (plain : ∀ k ∈ more, ∀ r ts b, k ≠ .refBind r ts b)
+    {r : Root} {i : Nat} {ts : List Place} {b : RefSupport}
+    (last : lastBind (x.emit sid (more ++ bindEvents act args)).trace r = some (i, ts, b)) :
+    lastBind t r = some (i, ts, b) ∨ ∃ z ∈ args, z.2.targets = some ts ∧ z.2.support = b := by
+  subst base
+  unfold Machine.emit at last
+  split at last
+  · rcases bound_or_old _ _ last with mem | old
+    · rcases List.mem_append.mp mem with mem | mem
+      · exact (plain _ mem _ _ _ rfl).elim
+      · obtain ⟨⟨y, v⟩, hv, eq⟩ := List.mem_filterMap.mp mem
+        obtain ⟨ts', ht, eq⟩ := Option.map_eq_some_iff.mp eq
+        simp only [EvKind.refBind.injEq] at eq
+        obtain ⟨_, rfl, rfl⟩ := eq
+        exact .inr ⟨(y, v), hv, ht, rfl⟩
+    · exact .inl old
+  · exact .inl last
+
 /-! ## Steps that make no binding event -/
 
 variable {m n : Machine P}
@@ -293,7 +314,7 @@ private theorem end_step {env : Env} {st : Strand P} {f : Frame P} {callers : Li
   · cases hc
     refine ⟨?_, emit_silent (by rfl) _ _ (by simp)⟩
     intro live
-    change (({ m with ended := some status } : Machine P).emit _ _).ended = none at live
+    change (({ m with ended := some [status] } : Machine P).emit _ _).ended = none at live
     unfold Machine.emit at live
     split at live <;> cases live
 
@@ -609,7 +630,7 @@ of a realized run needs to keep it. `At` reads a frame at its point, `Wait`
 a waiting frame at its own point, `Closed` a frame that reads no holding, and
 `Gone` an activation a self-tail transfer replaced with a frame, while the
 strand owes its end. -/
-structure Tracking (R : Realized C P Ty) (K : Machine P → Prop) where
+structure Tracking (R : SeqRun C P Ty) (K : Machine P → Prop) where
   At : Store → History → List ObjId → Frame P → List (Frame P) → Prop
   Wait : Store → History → List ObjId → Frame P → List (Frame P) → Prop
   Closed : Frame P → Prop
@@ -623,6 +644,10 @@ structure Tracking (R : Realized C P Ty) (K : Machine P → Prop) where
       (c : List StrandId), At u t h g rest → At u t h { g with children := c } rest
   childrenWait : ∀ {u : Store} {t : History} {h : List ObjId} {g : Frame P} {rest : List (Frame P)}
       (c : List StrandId), Wait u t h g rest → Wait u t h { g with children := c } rest
+  /-- A fact reads the point of its frame through the node alone. -/
+  move : ∀ {u : Store} {t : History} {h : List ObjId} {g : Frame P} {rest : List (Frame P)} {fn j : Nat}
+      (p : P) (o : StrandId), R.nodeOf g.point = some (fn, j) → R.nodeOf p = some (fn, j) →
+    At u t h g rest → At u t h { g with point := p, origin := o } rest
   reheld : ∀ {u : Store} {t : History} {h : List ObjId} {g : Frame P} {rest : List (Frame P)}
       (h' : List ObjId), Closed g → (∀ x ∈ rest, Closed x) → At u t h g rest → At u t h' g rest
   closed : ∀ {N : Machine P} {sid : StrandId} {y : Strand P}, R.ReachedOver False K N → N.ended = none →
@@ -632,14 +657,14 @@ structure Tracking (R : Realized C P Ty) (K : Machine P → Prop) where
     { point := Code.entry R.code, act := (Code.entryStart R.code).act, origin := [] } []
   landing : ∀ {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       {u : Store} {es : List RowEvent} {ctl : Control P},
-    R.ReachedWith K m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+    R.ReachedWith K m → R.Running m s st f → st.frames = f :: callers →
     R.result m st f = .ok u es ctl → (∀ o hd n, ctl = .atomicBegin o hd n → st.holding = []) →
     At m.store m.trace st.holding f callers →
     Lands At Wait u (m.afterRow s u es).trace st.holding f callers ctl
   call : ∀ {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       {u : Store} {es : List RowEvent} {entry n : P} {args : List (String × Held)} {dests : List Place}
       {N : Machine P},
-    R.ReachedWith K m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+    R.ReachedWith K m → R.Running m s st f → st.frames = f :: callers →
     R.result m st f = .ok u es (.call entry args dests n) → At m.store m.trace st.holding f callers →
     R.ReachedOver False K N → N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args →
     Passed N.trace (f.origin, (m.counts f.origin).acts) args →
@@ -650,7 +675,7 @@ structure Tracking (R : Realized C P Ty) (K : Machine P → Prop) where
   start : ∀ {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       {u : Store} {es : List RowEvent} {entry n : P} {args : List (String × Held)} {dest : Option Place}
       {walk : Option (Owned → List ObjId)} {N : Machine P},
-    R.ReachedWith K m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+    R.ReachedWith K m → R.Running m s st f → st.frames = f :: callers →
     R.result m st f = .ok u es (.start entry args dest n walk) → At m.store m.trace st.holding f callers →
     R.ReachedOver False K N → N.store = bindArgs u (f.origin ++ [(m.counts f.origin).started], 0) args →
     Passed N.trace (f.origin ++ [(m.counts f.origin).started], 0) args →
@@ -661,7 +686,7 @@ structure Tracking (R : Realized C P Ty) (K : Machine P → Prop) where
   tail : ∀ {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       {u : Store} {es : List RowEvent} {entry : P} {args : List (String × Held)}
       {rel : List (Place × (Owned → List ObjId))} {N : Machine P},
-    R.ReachedWith K m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+    R.ReachedWith K m → R.Running m s st f → st.frames = f :: callers →
     R.result m st f = .ok u es (.tail entry args rel) → At m.store m.trace st.holding f callers →
     R.ReachedOver False K N → N.store = bindArgs u (f.origin, (m.counts f.origin).acts) args →
     Passed N.trace (f.origin, (m.counts f.origin).acts) args →
@@ -675,13 +700,13 @@ structure Tracking (R : Realized C P Ty) (K : Machine P → Prop) where
   replaced : ∀ {m : Machine P} {s : StrandId} {st : Strand P} {f : Frame P} {callers : List (Frame P)}
       {u : Store} {es : List RowEvent} {entry : P} {args : List (String × Held)}
       {rel : List (Place × (Owned → List ObjId))},
-    R.ReachedWith K m → RunningFrame R.code R.env m s st f → st.frames = f :: callers →
+    R.ReachedWith K m → R.Running m s st f → st.frames = f :: callers →
     R.result m st f = .ok u es (.tail entry args rel) → At m.store m.trace st.holding f callers →
     Gone u (m.afterRow s u es).trace f.act
       { point := entry, act := (f.origin, (m.counts f.origin).acts), dests := f.dests,
         origin := f.origin } := by intros; trivial
 
-variable {R : Realized C P Ty} {K : Machine P → Prop} (T : Tracking R K)
+variable {R : SeqRun C P Ty} {K : Machine P → Prop} (T : Tracking R K)
 
 /-! ## The frames of a strand -/
 
@@ -689,7 +714,7 @@ variable {R : Realized C P Ty} {K : Machine P → Prop} (T : Tracking R K)
 frames below it. -/
 def Stack (u : Store) (t : History) (h : List ObjId) (s : StrandId) : List (Frame P) → Prop
   | [] => True
-  | g :: rest => (g.act.1 = s ∧ g.origin = s ∧ T.At u t h g rest) ∧ Stack u t h s rest
+  | g :: rest => (R.order.home g.act.1 = s ∧ R.order.home g.origin = s ∧ T.At u t h g rest) ∧ Stack u t h s rest
 
 /-- The top frame of a waiting strand, read at its own point. -/
 def WaitTop (u : Store) (t : History) (h : List ObjId) : List (Frame P) → Prop
@@ -719,7 +744,7 @@ def Ready (u : Store) (t : History) (st : Strand P) : Prop :=
 /-- Each activation the strand owes the end of, while it has a frame, is one of
 its own that its first frame replaced. -/
 def Owing (u : Store) (t : History) (st : Strand P) : Prop :=
-  ∀ a g rest, Pending.drop a ∈ st.pending → st.frames = g :: rest → a.1 = st.id ∧ T.Gone u t a g
+  ∀ a g rest, Pending.drop a ∈ st.pending → st.frames = g :: rest → R.order.home a.1 = st.id ∧ T.Gone u t a g
 
 /-- What holds of a strand between its steps. -/
 def Tracked (u : Store) (t : History) (st : Strand P) : Prop := Ready T u t st ∧ Owing T u t st
@@ -734,7 +759,7 @@ private def Others (u : Store) (t : History) (xs : List (Strand P)) (s : StrandI
 variable {T} {s : StrandId} {fs : List (Frame P)} {f : Frame P} {xs : List (Strand P)}
   {st : Strand P} {e : List Effect} {u v : Store} {t t' : History} {h : List ObjId}
 
-theorem Stack.ids (k : Stack T u t h s fs) : ∀ g ∈ fs, g.act.1 = s := by
+theorem Stack.ids (k : Stack T u t h s fs) : ∀ g ∈ fs, R.order.home g.act.1 = s := by
   induction fs with
   | nil => intro _ hg; cases hg
   | cons g rest ih =>
@@ -756,7 +781,7 @@ theorem Stack.mem (k : Stack T u t h s fs) : ∀ g ∈ fs, ∃ rest, T.At u t h 
     · exact ih k.2 x hx
 
 theorem Stack.keep (k : Stack T u t h s fs)
-    (hk : ∀ x ∈ fs, x.act.1 = s → Holds u t v t' x.act) :
+    (hk : ∀ x ∈ fs, R.order.home x.act.1 = s → Holds u t v t' x.act) :
     Stack T v t' h s fs := by
   have ids := k.ids
   induction fs with
@@ -778,15 +803,15 @@ theorem Stack.reheld (k : Stack T u t h s fs) (h' : List ObjId) (closed : ∀ g 
         (fun x hx => closed x (List.mem_cons_of_mem g hx)) at_g⟩,
       ih tail fun x hx => closed x (List.mem_cons_of_mem g hx)⟩
 
-theorem WaitTop.keep (k : WaitTop T u t h fs) (ids : ∀ x ∈ fs, x.act.1 = s)
-    (hk : ∀ a : ActId, a.1 = s → fs ≠ [] → Holds u t v t' a) : WaitTop T v t' h fs := by
+theorem WaitTop.keep (k : WaitTop T u t h fs) (ids : ∀ x ∈ fs, R.order.home x.act.1 = s)
+    (hk : ∀ a : ActId, R.order.home a.1 = s → fs ≠ [] → Holds u t v t' a) : WaitTop T v t' h fs := by
   cases fs with
   | nil => trivial
   | cons g rest =>
     simp only [WaitTop] at k ⊢
     exact T.keepWait (fun x hx => hk x.act (ids x hx) (List.cons_ne_nil g rest)) k
 
-theorem resume_ids {p : P} (k : Stack T u t h s (resume p fs)) : ∀ x ∈ fs, x.act.1 = s := by
+theorem resume_ids {p : P} (k : Stack T u t h s (resume p fs)) : ∀ x ∈ fs, R.order.home x.act.1 = s := by
   cases fs with
   | nil => intro _ hx; cases hx
   | cons g rest =>
@@ -809,7 +834,8 @@ theorem Ready.pending (k : Ready T u t st) (nonempty : st.pending ≠ []) : st.m
   cases mode : st.mode <;> simp [mode, nonempty] at k ⊢
 
 theorem Ready.keep (k : Ready T u t st)
-    (hk : ∀ a : ActId, a.1 = st.id → st.frames ≠ [] → Holds u t v t' a) :
+    (hk : ∀ a : ActId, R.order.home a.1 = st.id → st.frames ≠ [] →
+      Holds u t v t' a) :
     Ready T v t' st := by
   have busy {p : P} {g : Frame P} (hg : g ∈ resume p st.frames) : st.frames ≠ [] := by
     intro none_
@@ -837,13 +863,13 @@ theorem Owing.empty (h : st.pending = []) : Owing T u t st :=
   .none_ fun a mem => by rw [h] at mem; cases mem
 
 theorem Tracked.keep (k : Tracked T u t st)
-    (hk : ∀ a : ActId, a.1 = st.id → st.frames ≠ [] → Holds u t v t' a) : Tracked T v t' st :=
+    (hk : ∀ a : ActId, R.order.home a.1 = st.id → st.frames ≠ [] → Holds u t v t' a) : Tracked T v t' st :=
   ⟨k.1.keep hk, fun a g rest mem frames =>
     have ⟨own, gone⟩ := k.2 a g rest mem frames
     ⟨own, T.keepGone (hk a own (by rw [frames]; exact List.cons_ne_nil g rest)) gone⟩⟩
 
 /-- Every frame of a strand belongs to it, wherever the strand is. -/
-theorem Ready.ids (k : Ready T u t st) : ∀ g ∈ st.frames, g.act.1 = st.id := by
+theorem Ready.ids (k : Ready T u t st) : ∀ g ∈ st.frames, R.order.home g.act.1 = st.id := by
   unfold Ready at k
   cases mode : st.mode with
   | run => simp only [mode] at k; exact k.ids
@@ -858,7 +884,7 @@ private theorem All.keep (k : All T u t xs) (hk : ∀ a, Holds u t v t' a) : All
   fun y mem => (k y mem).keep fun a _ _ => hk a
 
 private theorem Others.keep (k : Others T u t xs s)
-    (hk : ∀ y ∈ xs, y.id ≠ s → ∀ a : ActId, a.1 = y.id → y.frames ≠ [] → Holds u t v t' a) :
+    (hk : ∀ y ∈ xs, y.id ≠ s → ∀ a : ActId, R.order.home a.1 = y.id → y.frames ≠ [] → Holds u t v t' a) :
     Others T v t' xs s :=
   fun y mem ne => (k y mem ne).keep (hk y mem ne)
 
@@ -893,12 +919,6 @@ private theorem emit_end (x : Machine P) (id : StrandId) (ks : List EvKind) :
   split <;> rfl
 
 private theorem commit_store (x : Machine P) (e : List Effect) : (commit x e).store = x.store := rfl
-
-private theorem origin_ne_child (o : StrandId) (k : Nat) : o ≠ o ++ [k] := by
-  intro eq
-  have len : o.length = (o ++ [k]).length := congrArg List.length eq
-  rw [List.length_append, List.length_singleton] at len
-  omega
 
 /-- The strand a step installs, at the machine the step commits. -/
 private theorem installed_at {x : Machine P} {e : List Effect} {z y : Strand P} {i : StrandId}
@@ -943,7 +963,8 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     {y : Strand P}
     (old : Others T m.store m.trace m.strands st.id)
     (mode : st.mode = .run) (empty : st.pending = []) (stack : st.frames = f :: fs)
-    (id : f.act.1 = st.id) (origin : f.origin = st.id) (below : Stack T m.store m.trace st.holding st.id fs)
+    (id : R.order.home f.act.1 = st.id) (origin : R.order.home f.origin = st.id)
+      (below : Stack T m.store m.trace st.holding st.id fs)
     (land : Lands T.At T.Wait m.store m.trace st.holding f fs ctl)
     (fresh : ∀ g ∈ f :: fs, g.act ≠ (f.origin, (m.counts f.origin).acts))
     (unborn : ∀ z ∈ m.strands, z.id ≠ f.origin ++ [(m.counts f.origin).started])
@@ -1024,7 +1045,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
         ((({ m with store := bindArgs m.store g.act args } : Machine P).emit st.id
           (bindEvents g.act args))).trace a :=
       fun a ne => ⟨Keeps.bind a ne, bind_quiet (by rfl) st.id g.act args [] (by simp) ne⟩
-    have mine : ∀ x ∈ { f with point := p } :: fs, x.act.1 = st.id → x.act ≠ g.act := by
+    have mine : ∀ x ∈ { f with point := p } :: fs, R.order.home x.act.1 = st.id → x.act ≠ g.act := by
       intro x hx _
       rcases List.mem_cons.mp hx with rfl | hx
       · exact fresh f List.mem_cons_self
@@ -1034,7 +1055,7 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     simp only [installed, installed_trace, counts_store, counts_trace, Machine.emit_store,
       setStrand_strands, setCounts_strands, Machine.emit_strands]
     exact (old.keep (fun z _ ne a ha _ => k a fun eq =>
-      ne (ha.symm.trans ((congrArg Prod.fst eq).trans origin)))).set rfl ⟨Ready.run mode frames, owing rfl⟩
+      ne (ha.symm.trans ((congrArg (R.order.home ·.1) eq).trans origin)))).set rfl ⟨Ready.run mode frames, owing rfl⟩
   case tail entry args rel =>
     have installed_strands := tail_strands hc
     obtain ⟨gone, replace⟩ := replace entry args rel rfl
@@ -1062,13 +1083,14 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
       ⟨⟨origin, origin, new⟩, below.keep fun x hx _ => k x.act (fresh x (List.mem_cons_of_mem f hx))⟩
     rw [installed_strands, installed, installed_trace, counts_store, counts_trace, Machine.emit_store]
     refine (old.keep (fun z _ ne a ha _ => k a fun eq =>
-      ne (ha.symm.trans ((congrArg Prod.fst eq).trans origin)))).set rfl ⟨Ready.run mode frames, ?_⟩
+      ne (ha.symm.trans ((congrArg (R.order.home ·.1) eq).trans origin)))).set rfl ⟨Ready.run mode frames, ?_⟩
     intro a g' rest mem eq
     obtain ⟨rfl, _⟩ := List.cons.inj eq
     have only : a = f.act := by simpa [empty] using mem
     rw [only]
     exact ⟨id, T.keepGone (k f.act (fresh f List.mem_cons_self)) gone⟩
   case start entry args dest p walk =>
+    have started := hc
     simp only [applyControl] at hc
     cases hc
     let child := f.origin ++ [(m.counts f.origin).started]
@@ -1087,12 +1109,13 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
           f.origin { m.counts f.origin with started := (m.counts f.origin).started + 1 }).emit st.id
           (.start child :: bindEvents g.act args)).trace a :=
       fun a ne => ⟨Keeps.bind a ne, bind_quiet (by rfl) st.id g.act args [.start child] (by simp) ne⟩
-    have born' : Tracked T _ _ z := ⟨Ready.run rfl ⟨⟨rfl, rfl, new⟩, trivial⟩, .empty rfl⟩
+    have own : R.order.home child = child := started_home started fun _ => after.2.2.1.home
+    have born' : Tracked T _ _ z := ⟨Ready.run rfl ⟨⟨own, own, new⟩, trivial⟩, .empty rfl⟩
     have mine : ∀ x ∈ { f with point := p, children := f.children ++ [child] } :: fs,
-        x.act.1 = st.id → x.act ≠ g.act := by
+        R.order.home x.act.1 = st.id → x.act ≠ g.act := by
       intro x _ same eq
-      exact origin_ne_child f.origin (m.counts f.origin).started
-        (origin.trans (same.symm.trans (congrArg Prod.fst eq)))
+      exact unborn y (strandAt_some found).1
+        (yid.trans (same.symm.trans ((congrArg (R.order.home ·.1) eq).trans own)))
     have top := T.children (f.children ++ [child]) land
     have frames : Stack T _ _ st.holding st.id
         ({ f with point := p, children := f.children ++ [child] } :: fs) :=
@@ -1102,7 +1125,8 @@ private theorem control {env : Env} {ctl : Control P} {accs : List Access} {eff 
     simp only [installed, installed_trace, counts_store, Machine.emit_store,
       setStrand_strands, setCounts_strands, Machine.emit_strands]
     exact ((old.keep (fun w hw _ a ha _ => k a fun eq =>
-      unborn w hw (ha.symm.trans (congrArg Prod.fst eq)))).start born').set rfl ⟨Ready.run mode frames, owing rfl⟩
+      unborn w hw (ha.symm.trans ((congrArg (R.order.home ·.1) eq).trans own)))).start born').set rfl
+        ⟨Ready.run mode frames, owing rfl⟩
   case join p =>
     simp only [applyControl] at hc
     cases hc
@@ -1260,7 +1284,7 @@ private theorem pending {p : Pending}
 
 /-- The binding events of a row are of bindings of its frame's activation. -/
 theorem row_binds {es : List RowEvent} {ctl : Control P} (reach : R.ReachedWith K m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) :
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) :
     ∀ r ts b, RowEvent.refBind r ts b ∈ es → ∃ name, r = .binding f.act name := by
   obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
   unfold Realized.result at res
@@ -1276,7 +1300,7 @@ theorem row_binds {es : List RowEvent} {ctl : Control P} (reach : R.ReachedWith 
 
 /-- The row's events make no binding of another activation. -/
 theorem row_quiet {es : List RowEvent} {ctl : Control P} (reach : R.ReachedWith K m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) (id : StrandId)
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) (id : StrandId)
     {a : ActId} (ne : a ≠ f.act) : Quiet a m.trace (m.afterRow id u es).trace := by
   rw [RowKept.trace_after _ (recording reach)]
   apply quiet_append
@@ -1293,7 +1317,7 @@ theorem row_quiet {es : List RowEvent} {ctl : Control P} (reach : R.ReachedWith 
 
 /-- A row leaves every other activation as it was. -/
 theorem row_holds {es : List RowEvent} {ctl : Control P} (reach : R.ReachedWith K m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl) (id : StrandId)
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl) (id : StrandId)
     {a : ActId} (ne : a ≠ f.act) : Holds m.store m.trace u (m.afterRow id u es).trace a :=
   ⟨other_row reach run res ne, row_quiet reach run res id ne⟩
 
@@ -1344,13 +1368,20 @@ theorem PassesTo.fresh {origin : StrandId} {ctl : Control P} {a : ActId} {args :
   · exact Nat.lt_irrefl _ (old.2 origin _ (List.prefix_refl _))
   · exact Nat.lt_irrefl _ old.1
 
-/-- A control records bindings only of an activation it begins, and those are
-of the arguments. -/
-private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access} {eff : List Effect}
+/-- The control passes `args` to an activation it begins. -/
+def Begins (ctl : Control P) (args : List (String × Held)) : Prop :=
+  (∃ e ds p, ctl = .call e args ds p) ∨ (∃ e d p w, ctl = .start e args d p w) ∨
+    ∃ e rel, ctl = .tail e args rel
+
+/-- A control records no binding, or begins an activation and records only the
+bindings of its arguments. -/
+private theorem control_records {env : Env} {ctl : Control P} {accs : List Access} {eff : List Effect}
     (ok : (ctl.realizable || ctl.concurrent) = true) (vals : HostCalls.supplied env m f.origin ctl)
-    (hc : applyControl env m st f fs ctl accs eff = .next n e) (a : ActId) :
-    Quiet a m.trace n.trace ∨ a ∈ n.store.acts ∧ ∃ args, PassesTo m.counts f.origin ctl a args ∧
-      (Unrecorded m.trace a → Passed n.trace a args) := by
+    (hc : applyControl env m st f fs ctl accs eff = .next n e) :
+    Silent m.trace n.trace ∨ ∃ act args, PassesTo m.counts f.origin ctl act args ∧
+      act ∈ n.store.acts ∧ (Unrecorded m.trace act → Passed n.trace act args) ∧
+      (∀ a, a ≠ act → Quiet a m.trace n.trace) ∧ ∀ r i ts b, lastBind n.trace r = some (i, ts, b) →
+        lastBind m.trace r = some (i, ts, b) ∨ ∃ z ∈ args, z.2.targets = some ts ∧ z.2.support = b := by
   cases ctl
   case goto =>
     simp only [applyControl] at hc
@@ -1364,24 +1395,23 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
       rw [installed_trace]
       split
       · exact fun _ => rfl
-      · exact (emit_silent (by rfl) _ _ (by simp)).quiet a
+      · exact emit_silent (by rfl) _ _ (by simp)
     · cases hc
-  case ret => exact .inl ((ret_silent hc).quiet a)
+  case ret => exact .inl (ret_silent hc)
   case call entry args dests p =>
     simp only [applyControl] at hc
     cases hc
-    by_cases eq : a = (f.origin, (m.counts f.origin).acts)
-    · right
-      refine ⟨?_, args, .inl ⟨_, _, _, rfl, eq⟩, fun new => ?_⟩
-      · rw [installed, counts_store, Machine.emit_store]
-        rw [PlaceFrame.bind_acts, ← eq]
-        exact List.mem_cons_self
-      · rw [installed_trace, counts_trace]
-        subst eq
-        exact bind_passed (t := m.trace) (by rfl) _ _ args [] (by simp) new
-    · left
-      rw [installed_trace, counts_trace]
-      exact bind_quiet (by rfl) _ _ args [] (by simp) eq
+    refine .inr ⟨(f.origin, (m.counts f.origin).acts), args, .inl ⟨_, _, _, rfl, rfl⟩, ?_, ?_, fun a ne => ?_,
+      fun r i ts b last => ?_⟩
+    · rw [installed, counts_store, Machine.emit_store]
+      rw [PlaceFrame.bind_acts]
+      exact List.mem_cons_self
+    · rw [installed_trace, counts_trace]
+      exact bind_passed (t := m.trace) (by rfl) _ _ args [] (by simp)
+    · rw [installed_trace, counts_trace]
+      exact bind_quiet (by rfl) _ _ args [] (by simp) ne
+    · rw [installed_trace, counts_trace] at last
+      exact bind_origin (by rfl) _ _ args [] (by simp) last
   case tail entry args rel =>
     simp only [applyControl] at hc
     split at hc
@@ -1389,33 +1419,31 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
     split at hc
     · cases hc
     cases hc
-    by_cases eq : a = (f.origin, (m.counts f.origin).acts)
-    · right
-      refine ⟨?_, args, .inr (.inr ⟨_, _, rfl, eq⟩), fun new => ?_⟩
-      · rw [installed, counts_store, Machine.emit_store]
-        rw [PlaceFrame.bind_acts, ← eq]
-        exact List.mem_cons_self
-      · rw [installed_trace, counts_trace]
-        subst eq
-        exact bind_passed (t := m.trace) (by rfl) _ _ args [] (by simp) new
-    · left
-      rw [installed_trace, counts_trace]
-      exact bind_quiet (by rfl) _ _ args [] (by simp) eq
+    refine .inr ⟨(f.origin, (m.counts f.origin).acts), args, .inr (.inr ⟨_, _, rfl, rfl⟩), ?_, ?_, fun a ne => ?_,
+      fun r i ts b last => ?_⟩
+    · rw [installed, counts_store, Machine.emit_store]
+      rw [PlaceFrame.bind_acts]
+      exact List.mem_cons_self
+    · rw [installed_trace, counts_trace]
+      exact bind_passed (t := m.trace) (by rfl) _ _ args [] (by simp)
+    · rw [installed_trace, counts_trace]
+      exact bind_quiet (by rfl) _ _ args [] (by simp) ne
+    · rw [installed_trace, counts_trace] at last
+      exact bind_origin (by rfl) _ _ args [] (by simp) last
   case start entry args dest p walk =>
     simp only [applyControl] at hc
     cases hc
-    by_cases eq : a = (f.origin ++ [(m.counts f.origin).started], 0)
-    · right
-      refine ⟨?_, args, .inr (.inl ⟨_, _, _, _, rfl, eq⟩), fun new => ?_⟩
-      · rw [installed, Machine.emit_store, counts_store]
-        rw [PlaceFrame.bind_acts, ← eq]
-        exact List.mem_cons_self
-      · rw [installed_trace]
-        subst eq
-        exact bind_passed (t := m.trace) (by rfl) _ _ args [.start _] (by simp) new
-    · left
-      rw [installed_trace]
-      exact bind_quiet (by rfl) _ _ args [.start _] (by simp) eq
+    refine .inr ⟨(f.origin ++ [(m.counts f.origin).started], 0), args, .inr (.inl ⟨_, _, _, _, rfl, rfl⟩), ?_, ?_,
+      fun a ne => ?_, fun r i ts b last => ?_⟩
+    · rw [installed, Machine.emit_store, counts_store]
+      rw [PlaceFrame.bind_acts]
+      exact List.mem_cons_self
+    · rw [installed_trace]
+      exact bind_passed (t := m.trace) (by rfl) _ _ args [.start _] (by simp)
+    · rw [installed_trace]
+      exact bind_quiet (by rfl) _ _ args [.start _] (by simp) ne
+    · rw [installed_trace] at last
+      exact bind_origin (by rfl) _ _ args [.start _] (by simp) last
   case join =>
     simp only [applyControl] at hc
     cases hc
@@ -1432,7 +1460,7 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
     · rename_i hy
       cases hc
       rw [installed_trace, counts_trace]
-      exact .inl ((created_silent hy).quiet a)
+      exact .inl (created_silent hy)
     · cases hc
   case share =>
     simp only [applyControl] at hc
@@ -1440,7 +1468,7 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
     · rename_i hy
       cases hc
       rw [installed_trace]
-      exact .inl ((shared_silent hy).quiet a)
+      exact .inl (shared_silent hy)
     · cases hc
   case close =>
     simp only [applyControl] at hc
@@ -1448,7 +1476,7 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
     · rename_i hy
       cases hc
       rw [installed_trace]
-      exact .inl ((closed_silent hy).quiet a)
+      exact .inl (closed_silent hy)
     · cases hc
   case atomicBegin =>
     simp only [applyControl] at hc
@@ -1458,7 +1486,7 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
       · rename_i hy
         cases hc
         rw [installed_trace]
-        exact .inl ((begins_silent hy).quiet a)
+        exact .inl (begins_silent hy)
       · cases hc
   case atomicEnd =>
     simp only [applyControl] at hc
@@ -1466,21 +1494,106 @@ private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access}
     · rename_i hy
       cases hc
       rw [installed_trace]
-      exact .inl ((complete_silent hy).quiet a)
+      exact .inl (complete_silent hy)
     · cases hc
-  case input => exact .inl ((input_step vals hc).2.quiet a)
-  case host => exact .inl ((host_step vals hc).2.quiet a)
-  case endExecution => exact .inl ((end_step hc).2.quiet a)
+  case input => exact .inl (input_step vals hc).2
+  case host => exact .inl (host_step vals hc).2
+  case endExecution => exact .inl (end_step hc).2
   all_goals simp [Control.realizable, Control.concurrent] at ok
 
+/-- A control records bindings only of an activation it begins, and those are
+of the arguments. -/
+private theorem control_quiet {env : Env} {ctl : Control P} {accs : List Access} {eff : List Effect}
+    (ok : (ctl.realizable || ctl.concurrent) = true) (vals : HostCalls.supplied env m f.origin ctl)
+    (hc : applyControl env m st f fs ctl accs eff = .next n e) (a : ActId) :
+    Quiet a m.trace n.trace ∨ a ∈ n.store.acts ∧ ∃ args, PassesTo m.counts f.origin ctl a args ∧
+      (Unrecorded m.trace a → Passed n.trace a args) := by
+  rcases control_records ok vals hc with silent | ⟨act, args, passes, begun, passed, others, _⟩
+  · exact .inl (silent.quiet a)
+  by_cases eq : a = act
+  · subst a
+    exact .inr ⟨begun, args, passes, passed⟩
+  · exact .inl (others a eq)
+
+/-- A last binding after a step of a strand is the one before it, or comes from
+the row the step runs: the trace after the row has it, or the row's control passes
+it to the activation it begins. A row begins an atomic statement only on objects
+with a record. -/
+theorem step_binds (reach : R.ReachedWith K m) (step : stepStrand R.code R.env m s = .next n e) {r : Root}
+    {i : Nat} {ts : List Place} {b : RefSupport} (last : lastBind n.trace r = some (i, ts, b)) :
+    lastBind m.trace r = some (i, ts, b) ∨ ∃ st f u es ctl, R.Running m s st f ∧
+      R.result m st f = .ok u es ctl ∧ (∀ o hd p, ctl = .atomicBegin o hd p → ∀ i ∈ hd.held o, m.obj? i ≠ none) ∧
+      (lastBind (m.afterRow s u es).trace r = some (i, ts, b) ∨
+        ∃ args, Begins ctl args ∧ ∃ z ∈ args, z.2.targets = some ts ∧ z.2.support = b) := by
+  obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape step
+  obtain rfl : st.id = s := by
+    simpa using List.find?_some (show m.strands.find? (·.id == s) = some st from hs)
+  have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
+  have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
+  cases hp : st.pending with
+  | cons p ps =>
+    rw [stepStrand_pending hend hs hc hex hp] at step
+    exact .inl ((pending_silent step r).symm.trans last)
+  | nil =>
+    rcases shape.mode with mode | ⟨g, rest, ids, next, hfr, mode, _⟩ |
+        ⟨g, rest, o, hd, seen, next, hfr, mode, _, _⟩ | ⟨g, rest, k', dest, writes, produced, hfr, mode⟩
+    · rw [stepStrand_row hend hs hc hex hp mode] at step
+      unfold rowStep at step
+      have hr : ({ st with steps := st.steps + 1 } : Strand P).reach = st.reach := rfl
+      rw [hr] at step
+      cases hfr : st.frames with
+      | nil => simp [hfr] at step
+      | cons f callers =>
+        cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
+        | stuck why => simp [hfr, res] at step
+        | ok store es ctl =>
+          have run : R.Running m st.id st f :=
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
+          simp only [hfr, res] at step
+          obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
+          rw [res] at hz
+          obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
+          simp only [stepActs, Bool.and_eq_true] at acts
+          have vals := HostCalls.supplied_counts (m' := m.afterRow st.id store es)
+            (funext (Machine.afterRow_counts _ _ _ _)) (HostCalls.supplied_at reach.1 run hc res)
+          refine .inr ⟨st, f, store, es, ctl, run, res, fun o hd p eq i held => ?_, ?_⟩
+          · rw [eq] at step
+            exact StackOrder.noted_recorded (StackOrder.begun_recorded step held)
+          · rcases control_records (m := m.afterRow st.id store es) (controlMatches_realizable acts.2) vals step
+              with silent | ⟨_, args, passes, _, _, _, records⟩
+            · exact .inl ((silent r).symm.trans last)
+            · refine (records r i ts b last).imp id fun passed => ⟨args, ?_, passed⟩
+              rcases passes with ⟨e, d, p, eq, _⟩ | ⟨e, d, p, w, eq, _⟩ | ⟨e, rel, eq, _⟩
+              · exact .inl ⟨e, d, p, eq⟩
+              · exact .inr (.inl ⟨e, d, p, w, eq⟩)
+              · exact .inr (.inr ⟨e, rel, eq⟩)
+    · exact .inl ((join_silent hend hs hc hex hp mode (StackOrder.result_plain reach) step r).symm.trans last)
+    · exact .inl ((atomic_silent hend hs hc hex hp mode step r).symm.trans last)
+    · obtain ⟨vals, given⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode
+      exact .inl ((resume_silent hend hs hc hex hp mode vals given step r).symm.trans last)
+
+/-- Nor does any other step change a last binding. -/
+theorem other_binds (reach : R.ReachedWith K m) {src : StepSource} (step : stepAt R.code R.env m src = some n)
+    (other : ∀ id, src ≠ .strand id) : Silent m.trace n.trace := by
+  cases src with
+  | host sid =>
+    exact production_silent step fun x k d w n hx mode =>
+      (HostCalls.supplied_waiting reach.1 reach.2.2.1 (List.mem_of_find?_eq_some hx) mode).1
+  | terminate =>
+    obtain ⟨_, _, _, _, _, _, _, trace⟩ := stepAt_terminate step
+    rw [trace reach.2.2.1.inv.record]
+    exact fun r => last_push ..
+  | strand id => exact (other id rfl).elim
+
 /-- A step records bindings only of an activation it begins, which are those
-of the arguments its row passes, or of the one whose row it executes. -/
-theorem step_quiet_running (reach : R.ReachedWith K m) (step : stepStrand R.code R.env m s = .next n e) (a : ActId) :
+of the arguments its row passes, or of one a frame runs. -/
+theorem step_records (reach : R.ReachedWith K m) (step : stepStrand R.code R.env m s = .next n e) (a : ActId) :
     Quiet a m.trace n.trace ∨
-      (a ∈ n.store.acts ∧ ∃ st f u es ctl args, RunningFrame R.code R.env m s st f ∧
+      (a ∈ n.store.acts ∧ ∃ st f u es ctl args, R.Running m s st f ∧
         R.result m st f = .ok u es ctl ∧ PassesTo m.counts f.origin ctl a args ∧
         (Unrecorded m.trace a → Passed n.trace a args)) ∨
-      (FrameStep.Allocated m a ∧ ∃ st f, RunningFrame R.code R.env m s st f ∧ st.completed = false ∧ f.act = a) := by
+      ∃ st f u es ctl, R.Running m s st f ∧ R.result m st f = .ok u es ctl ∧
+        a = f.act ∧ Quiet a (m.afterRow st.id u es).trace n.trace := by
   obtain ⟨hend, ⟨st, hs, hc⟩, hex⟩ := stepStrand_next_shape step
   have mem : st ∈ m.strands := List.mem_of_find?_eq_some hs
   have shape := (reached_strands reach.1 reach.2.2.1).2.2 st mem
@@ -1498,48 +1611,66 @@ theorem step_quiet_running (reach : R.ReachedWith K m) (step : stepStrand R.code
       cases hfr : st.frames with
       | nil => simp [hfr] at step
       | cons f callers =>
-        have run : RunningFrame R.code R.env m s st f :=
-          ⟨reach.2.2.1, hend, hs, hp, mode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at step
         | ok store es ctl =>
+          have run : R.Running m s st f :=
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
-          by_cases same : a = f.act
-          · have hf : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
-            have inv := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
-            rw [same]
-            refine .inr (.inr ⟨⟨StackOrder.counted reach mem hf, ?_⟩, st, f, run, hc, rfl⟩)
-            rw [← StackOrder.frameOrigin reach mem f hf]
-            exact inv.frames st mem f hf
-          · obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
-            rw [res] at hz
-            obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
-            simp only [stepActs, Bool.and_eq_true] at acts
-            have vals := HostCalls.supplied_counts (m' := m.afterRow st.id store es)
-              (funext (Machine.afterRow_counts _ _ _ _)) (HostCalls.supplied_at reach.1 run hc res)
-            rcases control_quiet (m := m.afterRow st.id store es) (controlMatches_realizable acts.2) vals step a
-              with quiet | ⟨begun, args, begins, passed⟩
+          obtain ⟨_, _, _, hz⟩ := realizes_at reach.1 run
+          rw [res] at hz
+          obtain ⟨_, _, _, _, acts, _⟩ := stepRealizes_ok hz
+          simp only [stepActs, Bool.and_eq_true] at acts
+          have vals := HostCalls.supplied_counts (m' := m.afterRow st.id store es)
+            (funext (Machine.afterRow_counts _ _ _ _)) (HostCalls.supplied_at reach.1 run hc res)
+          rcases control_quiet (m := m.afterRow st.id store es) (controlMatches_realizable acts.2) vals step a
+            with quiet | ⟨begun, args, begins, passed⟩
+          · by_cases same : a = f.act
+            · exact .inr (.inr ⟨st, f, store, es, ctl, run, res, same, quiet⟩)
             · exact .inl ((row_quiet reach run res st.id same).trans quiet)
-            · have count : (m.afterRow st.id store es).counts = m.counts := funext (Machine.afterRow_counts _ _ _ _)
-              rw [count] at begins
-              exact .inr (.inl ⟨begun, st, f, store, es, ctl, args, run, res, begins, fun new =>
-                passed fun name => (row_quiet reach run res st.id same name).trans (new name)⟩)
+          · have count : (m.afterRow st.id store es).counts = m.counts := funext (Machine.afterRow_counts _ _ _ _)
+            rw [count] at begins
+            have same : a ≠ f.act := by
+              intro equal
+              have frame : f ∈ st.frames := by rw [hfr]; exact List.mem_cons_self
+              exact begins.fresh (equal.symm ▸ reach.2.2.1.allocated mem frame)
+            exact .inr (.inl ⟨begun, st, f, store, es, ctl, args, run, res, begins, fun new =>
+              passed fun name => (row_quiet reach run res st.id same name).trans (new name)⟩)
     · exact .inl ((join_silent hend hs hc hex hp mode (StackOrder.result_plain reach) step).quiet a)
     · exact .inl ((atomic_silent hend hs hc hex hp mode step).quiet a)
     · obtain ⟨vals, given⟩ := HostCalls.supplied_waiting reach.1 reach.2.2.1 mem mode
       exact .inl ((resume_silent hend hs hc hex hp mode vals given step).quiet a)
 
+/-- The same, naming of the activation whose row runs only that it is numbered. -/
+theorem step_quiet_running (reach : R.ReachedWith K m) (step : stepStrand R.code R.env m s = .next n e) (a : ActId) :
+    Quiet a m.trace n.trace ∨
+      (a ∈ n.store.acts ∧ ∃ st f u es ctl args, R.Running m s st f ∧
+        R.result m st f = .ok u es ctl ∧ PassesTo m.counts f.origin ctl a args ∧
+        (Unrecorded m.trace a → Passed n.trace a args)) ∨
+      (FrameStep.Allocated m a ∧ ∃ st f, R.Running m s st f ∧ st.completed = false ∧ f.act = a) := by
+  rcases step_records reach step a with quiet | begun | ⟨st, f, _, _, _, run, _, same, _⟩
+  · exact .inl quiet
+  · exact .inr (.inl begun)
+  · obtain ⟨_, _, found, _, _, _, stack⟩ := id run
+    obtain ⟨_, ⟨st', found', hc⟩, _⟩ := stepStrand_next_shape step
+    obtain rfl := Option.some.inj (found.symm.trans found')
+    have mem : st ∈ m.strands := List.mem_of_find?_eq_some found
+    have hf : f ∈ st.frames := by rw [stack]; exact List.mem_cons_self
+    rw [same]
+    exact .inr (.inr ⟨reach.2.2.1.allocated mem hf, st, f, run, hc, rfl⟩)
+
+/-- An activation with a new record is begun by the step or already has a frame. -/
 theorem step_quiet (reach : R.ReachedWith K m) (step : stepStrand R.code R.env m s = .next n e) (a : ActId) :
     Quiet a m.trace n.trace ∨
-      (a ∈ n.store.acts ∧ ∃ st f u es ctl args, RunningFrame R.code R.env m s st f ∧
+      (a ∈ n.store.acts ∧ ∃ st f u es ctl args, R.Running m s st f ∧
         R.result m st f = .ok u es ctl ∧ PassesTo m.counts f.origin ctl a args ∧
         (Unrecorded m.trace a → Passed n.trace a args)) ∨
       ∃ y ∈ m.strands, ∃ g ∈ y.frames, a = g.act := by
-  rcases step_quiet_running reach step a with quiet | begun | ⟨_, st, f, run, _, eq⟩
+  rcases step_records reach step a with quiet | begun | ⟨st, f, _, _, _, run, _, same, _⟩
   · exact .inl quiet
   · exact .inr (.inl begun)
-  · obtain ⟨_, _, found, _, _, rest, frames⟩ := run
-    exact .inr (.inr ⟨st, List.mem_of_find?_eq_some found, f, by rw [frames]; exact List.mem_cons_self, eq.symm⟩)
+  · obtain ⟨_, _, found, _, _, _, stack⟩ := run
+    exact .inr (.inr ⟨st, List.mem_of_find?_eq_some found, f, by rw [stack]; exact List.mem_cons_self, same⟩)
 
 /-- An activation the counts have not numbered has no record. -/
 theorem unrecorded {now : Prop} (reach : R.ReachedOver now K m) : ∀ a, ¬ FrameStep.Allocated m a → Unrecorded m.trace a := by
@@ -1549,12 +1680,24 @@ theorem unrecorded {now : Prop} (reach : R.ReachedOver now K m) : ∀ a, ¬ Fram
     exact (FrameStep.inv_start R.code).acts _ (EntryStart.act_mem _)
   intro x y src hr _ k step a no name
   have path := hr.2.2.1
-  have inv := FrameStep.inv_reaches path (FrameStep.inv_start R.code)
-  have rel := FrameStep.stepAt_rel inv step
+  have inv := path.inv
+  have rel := (path.steps step).rel inv
   have older : ¬ FrameStep.Allocated x a := fun h =>
     no ⟨Nat.lt_of_lt_of_le h.1 (rel.grow a.1).1, FrameStep.reservedGrow h.2 fun z => (rel.grow z).2⟩
   have before := k a older name
   have absent : a ∉ y.store.acts := fun h => no (rel.now.acts a h)
+  cases path.steps step with
+  | @shift sid _ sh =>
+    rcases sh.begun with ⟨_, trace⟩ | ⟨args, _, _, _, _, _, store, trace⟩ | ⟨_, _, _, _, trace⟩
+    · rw [trace]
+      exact before
+    · rw [trace]
+      refine (bind_quiet (by rfl) sid sh.next args [] (by simp) (fun eq => absent ?_) name).trans before
+      rw [store, PlaceFrame.bind_acts, eq]
+      exact List.mem_cons_self
+    · rw [trace]
+      exact ((drop_silent x sid sh.last).quiet a name).trans before
+  | honest step => ?_
   cases src with
   | host sid =>
     exact (production_silent step (fun x k d w n hx mode =>
@@ -1594,11 +1737,23 @@ theorem caller_unrecorded {now : Prop} (reach : R.ReachedOver now K m) {a : ActI
   intro x y src hr _ k step
   obtain ⟨old, k⟩ := k
   have path := hr.2.2.1
-  have inv := FrameStep.inv_reaches path (FrameStep.inv_start R.code)
-  have rel := FrameStep.stepAt_rel inv step
+  have inv := path.inv
+  have rel := (path.steps step).rel inv
   refine ⟨⟨Nat.lt_of_lt_of_le old.1 (rel.grow a.1).1, FrameStep.reservedGrow old.2 fun z => (rel.grow z).2⟩,
     fun name => ?_⟩
   have before := k name
+  cases path.steps step with
+  | @shift sid _ sh =>
+    rcases sh.begun with ⟨_, trace⟩ | ⟨args, _, _, _, _, _, _, trace⟩ | ⟨_, _, _, _, trace⟩
+    · rw [trace]
+      exact before
+    · rw [trace]
+      exact (bind_quiet (by rfl) sid sh.next args [] (by simp) (fun eq =>
+        List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _) (congrArg Prod.fst (eq.symm.trans caller.1)))
+        name).trans before
+    · rw [trace]
+      exact ((drop_silent x sid sh.last).quiet a name).trans before
+  | honest step => ?_
   cases src with
   | host sid =>
     exact (production_silent step (fun x k d w n hx mode =>
@@ -1637,7 +1792,7 @@ theorem caller_owned {now : Prop} (reach : R.ReachedOver now K m) {a : ActId} (c
 where the activation's own row is executed. -/
 theorem source_quiet (reach : R.ReachedWith K m) {src : StepSource} {m' : Machine P}
     (step : stepAt R.code R.env m src = some m') {a : ActId} (old : FrameStep.Allocated m a)
-    (away : ∀ t st f, src = .strand t → RunningFrame R.code R.env m t st f → st.completed = false → f.act ≠ a) :
+    (away : ∀ t st f, src = .strand t → R.Running m t st f → st.completed = false → f.act ≠ a) :
     Quiet a m.trace m'.trace := by
   have path := reach.2.2.1
   cases src with
@@ -1647,7 +1802,7 @@ theorem source_quiet (reach : R.ReachedWith K m) {src : StepSource} {m' : Machin
   | terminate =>
     obtain ⟨_, _, _, _, _, _, _, trace⟩ := stepAt_terminate step
     intro name
-    rw [trace (FrameStep.inv_reaches path (FrameStep.inv_start R.code)).record, last_push]
+    rw [trace path.inv.record, last_push]
   | strand id =>
     change stepBy R.code R.env m id = some m' at step
     obtain ⟨z, eff, hs⟩ := stepBy_next step
@@ -1665,7 +1820,7 @@ theorem source_quiet (reach : R.ReachedWith K m) {src : StepSource} {m' : Machin
 /-- What a step does after its row's events records no binding of an activation
 the counts have numbered. -/
 theorem control_after {es : List RowEvent} {ctl : Control P} {m' : Machine P} (reach : R.ReachedWith K m)
-    (run : RunningFrame R.code R.env m s st f) (res : R.result m st f = .ok u es ctl)
+    (run : R.Running m s st f) (res : R.result m st f = .ok u es ctl)
     (step : stepBy R.code R.env m s = some m') {a : ActId} (old : FrameStep.Allocated m a) :
     Quiet a (m.afterRow s u es).trace m'.trace := by
   obtain ⟨z, eff, hs⟩ := stepBy_next step
@@ -1710,7 +1865,7 @@ theorem row_unbound {es : List RowEvent} (reach : R.ReachedWith K m) (id : Stran
   | refBind r' ts' b' => exact (none_ _ _ _ hx).elim
 
 private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} {eff : List Effect}
-    (k : All T m.store m.trace m.strands) (reach : R.ReachedWith K m) (run : RunningFrame R.code R.env m s st f)
+    (k : All T m.store m.trace m.strands) (reach : R.ReachedWith K m) (run : R.Running m s st f)
     (stack : st.frames = f :: fs) (done : st.completed = false) (res : R.result m st f = .ok u es ctl)
     (hc : applyControl R.env (m.afterRow st.id u es) { st with steps := st.steps + 1, frames := f :: fs }
       f fs ctl accs eff = .next n e)
@@ -1732,11 +1887,11 @@ private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} 
     apply tail.keep
     intro g hg _
     have lt := ((List.pairwise_cons.mp order).1 g hg).2
-    exact row_holds reach run res st.id (fun eq => Nat.ne_of_lt lt (congrArg Prod.snd eq))
+    exact row_holds reach run res st.id (fun eq => Nat.ne_of_lt lt (congrArg R.order.rank eq))
   have old : Others T u (m.afterRow st.id u es).trace m.strands st.id := by
     intro y hy ne
     refine (k.others st.id y hy ne).keep fun a ha _ => ?_
-    exact row_holds reach run res st.id (fun eq => ne (ha.symm.trans ((congrArg Prod.fst eq).trans id)))
+    exact row_holds reach run res st.id (fun eq => ne (ha.symm.trans ((congrArg (R.order.home ·.1) eq).trans id)))
   have idle : ∀ o hd p, ctl = .atomicBegin o hd p → st.holding = [] := by
     intro o hd p eq
     rw [eq] at hc
@@ -1761,7 +1916,7 @@ private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} 
   · intro z hz eq
     rw [Machine.afterRow_strands] at hz
     rw [count] at eq
-    have inv := FrameStep.inv_reaches reach.2.2.1 (FrameStep.inv_start R.code)
+    have inv := reach.2.2.1.inv
     have reserved := inv.ids z hz
     rw [eq] at reserved
     exact Nat.lt_irrefl _ (reserved f.origin (m.counts f.origin).started (List.prefix_refl _))
@@ -1777,7 +1932,9 @@ private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} 
       Nat.lt_irrefl _ (h.2 f.origin _ (List.prefix_refl _))
     refine fun name => (row_quiet reach run res st.id ?_ name).trans (old name)
     intro eq
-    exact origin_ne_child f.origin _ (origin.trans (id.symm.trans (congrArg Prod.fst eq).symm))
+    have reserved := (reach.2.2.1.allocated mem (show f ∈ st.frames by rw [stack]; exact List.mem_cons_self)).2
+    rw [← eq] at reserved
+    exact Nat.lt_irrefl _ (reserved f.origin (m.counts f.origin).started (List.prefix_refl _))
   · intro entry args dests p N eq reachN hN passed quiet
     subst eq
     rw [count]
@@ -1790,7 +1947,7 @@ private theorem row {es : List RowEvent} {ctl : Control P} {accs : List Access} 
     refine ⟨T.replaced (st := st) reach run stack res input, fun N reachN hN passed kept =>
       T.tail (st := st) reach run stack res input reachN hN passed fun g hg => ?_⟩
     have lt := ((List.pairwise_cons.mp order).1 g hg).2
-    have first := row_holds reach run res st.id (fun eq => Nat.ne_of_lt lt (congrArg Prod.snd eq))
+    have first := row_holds reach run res st.id (fun eq => Nat.ne_of_lt lt (congrArg R.order.rank eq))
     exact ⟨fun name r p => first.1 name r ((kept g hg).1 name r p), first.2.trans (kept g hg).2⟩
   · intro entry args dest p walk N eq reachN hN passed
     subst eq
@@ -1827,11 +1984,11 @@ private theorem strand (k : All T m.store m.trace m.strands) (reach : R.ReachedW
       cases hfr : st.frames with
       | nil => simp [hfr] at step
       | cons f callers =>
-        have run : RunningFrame R.code R.env m s st f :=
-          ⟨reach.2.2.1, hend, hs, hp, mode, callers, hfr⟩
         cases res : execRow st.reach (Code.rowAt R.code f.point f.act) m.store [] with
         | stuck why => simp [hfr, res] at step
         | ok store es ctl =>
+          have run : R.Running m s st f :=
+            ⟨⟨reach.2.2.1, reach.2.2.1.busy_row res, reach.2.2.1.calm hex⟩, hend, hs, hp, mode, callers, hfr⟩
           simp only [hfr, res] at step
           exact row k reach run hfr hc res step after live
     · have steps := StackOrder.joining_filled hend hs hc hex hp mode
@@ -1868,11 +2025,47 @@ private theorem reached {now : Prop} (reach : R.ReachedOver now K m) :
     m.ended = none → All T m.store m.trace m.strands := by
   refine reach.invariant (fun x => x.ended = none → All T x.store x.trace x.strands) ?_ ?_
   · intro _ x hx
+    have own := reach.2.2.1.start.home hx
     simp only [Machine.start, Machine.startAt, List.mem_singleton] at hx
     subst hx
-    exact ⟨Ready.run rfl ⟨⟨rfl, rfl, T.initial (reach.earlier (.refl _) reach.2.2.1).landed⟩, trivial⟩, .empty rfl⟩
+    exact ⟨Ready.run rfl ⟨⟨own, own, T.initial (reach.earlier reach.2.2.1.start reach.2.2.1.2).landed⟩, trivial⟩, .empty rfl⟩
   intro x y src hr after k step live
   have path := hr.2.2.1
+  cases path.steps step with
+  | @shift sid _ sh =>
+    have before := k sh.live
+    have mem := List.mem_of_find?_eq_some sh.found
+    have same : sh.st.id = sid := StepWalk.found_id sh.found
+    have mine := (before sh.st mem).1.running sh.mode
+    rw [sh.frames] at mine
+    simp only [Stack] at mine
+    obtain ⟨⟨id, origin, top⟩, below⟩ := mine
+    obtain ⟨fn, j, _, at_, _⟩ := path.idles.node sh.f.point sh.waits
+    have moved := T.move sh.pt sh.origin at_ (sh.node.trans at_) top
+    have home := sh.home (origin.trans same)
+    have stack : Stack T x.store x.trace sh.st.holding sh.st.id
+        ({ sh.f with point := sh.pt, origin := sh.origin } :: sh.rest) := ⟨⟨id, home.trans same.symm, moved⟩, below⟩
+    rw [sh.strands, setStrand_strands]
+    rcases sh.begun with ⟨store, trace⟩ | ⟨args, _, _, own, above, _, store, trace⟩ | ⟨_, _, _, store, trace⟩
+    · rw [store, trace]
+      exact (before.others sh.st.id).set rfl ⟨Ready.run sh.mode stack, .empty rfl⟩
+    · have hk : ∀ a, a ≠ sh.next → Holds x.store x.trace y.store y.trace a := by
+        intro a ne
+        rw [store, trace]
+        exact ⟨Keeps.bind a ne, bind_quiet (by rfl) sid sh.next args [] (by simp) ne⟩
+      refine ((before.others sh.st.id).keep fun z _ ne a ha _ => hk a fun eq =>
+        ne (ha.symm.trans ((congrArg (R.order.home ·.1) eq).trans (own.trans same.symm)))).set rfl
+          ⟨Ready.run sh.mode (stack.keep fun z hz _ => hk z.act fun eq => ?_), .empty rfl⟩
+      have lt : R.order.rank z.act < R.order.rank sh.next := by
+        rcases List.mem_cons.mp hz with rfl | hz
+        · exact above sh.f List.mem_cons_self
+        · exact above z (List.mem_cons_of_mem _ hz)
+      exact Nat.ne_of_lt lt (congrArg R.order.rank eq)
+    · rw [store, trace]
+      have hk := kept_of (u := x.store) (over := [sh.last]) (.drop .refl List.mem_cons_self) (drop_silent x sid sh.last)
+      exact ((before.others sh.st.id).keep fun _ _ _ a _ _ => hk a).set rfl
+        ⟨Ready.run sh.mode (stack.keep fun z _ _ => hk z.act), .empty rfl⟩
+  | honest step => ?_
   cases src with
   | host sid =>
     have vals := fun z k d w n (hz : x.strand? sid = some z) mode =>

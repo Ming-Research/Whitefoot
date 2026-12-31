@@ -14,23 +14,20 @@ open DescribeProof
 variable {σ : StateSetting} {f : SourceFn} {rd : ActReads σ} {sp : SourceStateParams σ}
   {fuel : Nat} {tag : Nat → String → String}
 
-theorem handle_sources (source : EvaluationSources f rd) :
-    ∀ l : List (Tree × Nat), ∀ as_, handleReads rd fuel tag l = some as_ → PathSources f as_
+theorem handle_sources {inner : List (String × String)} (source : EvaluationSources f rd) :
+    ∀ l : List (Tree × Nat), ∀ as_, handleReads inner rd fuel tag l = some as_ → PathSources f as_
   | [], _, h => by rw [handleReads] at h; cases h; exact .nil
   | (t, i) :: rest, _, h => by
     rw [handleReads] at h
     obtain ⟨⟨acts, q⟩, made, h⟩ := Option.bind_eq_some_iff.1 h
     dsimp only at h
     split at h
-    · next root hr _ =>
-      obtain ⟨more, tail, h⟩ := Option.bind_eq_some_iff.1 h
-      cases h
-      rw [← List.singleton_append, ← List.append_assoc]
-      refine PathSources.append (((evaluated source fuel).place _ _ _ made).1.snoc ?_)
-        (handle_sources source rest _ tail)
-      intro _ _ eq
+    · obtain ⟨_, hr, restRead⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨_, tail, eq⟩ := Option.bind_eq_some_iff.mp restRead
       cases eq
-      exact source.direct made hr
+      rw [← List.singleton_append, ← List.append_assoc]
+      exact PathSources.append (((evaluated source fuel).place _ _ _ made).1.snoc
+        (reading_source source made _ _ hr)) (handle_sources source rest _ tail)
     · cases h
 
 theorem state_sources :

@@ -20,7 +20,7 @@ namespace Kernel
 
 section
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop}
+  {den : Denotes Q} {T : CellDomain}
 
 open Classical in
 /-- The launches after one step: the old pairs keep theirs, and each pair

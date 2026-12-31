@@ -358,7 +358,23 @@ private theorem ends_operands (prm : RowParams) (src : Source) (act : ActId) (sc
             · split
               · exact place _ _ fun _ => .read _ _ (ends_entries fun q ks => hk (.ref q ks))
               · exact .outside _ (by decide +kernel)
-            · exact place _ _ fun q => hk q.borrowed
+            · split
+              · refine place _ _ fun q => ?_
+                split
+                · refine atom _ _ fun _ => ?_
+                  unfold withDescriptor
+                  repeat' first
+                    | exact .outside _ (by decide +kernel)
+                    | exact ends_run hk
+                    | refine RowEnds.read _ _ fun _ => ?_
+                    | split
+                · unfold withDescriptor
+                  repeat' first
+                    | exact .outside _ (by decide +kernel)
+                    | exact ends_run hk
+                    | refine RowEnds.read _ _ fun _ => ?_
+                    | split
+              · exact place _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ hk
       · repeat' first
           | exact .outside _ (by decide +kernel)
@@ -797,7 +813,7 @@ private theorem stmtRow_ends (texts : ReaderTexts prm src) (good : ∀ q ps, q.c
     (info : PosLookup) {pt : SourcePt} (plain : pt.caller = none) (f : SourceFn) (pi : PosInfo)
     (stand : RowStands prm src f pt pi.stmt) :
     RowEnds (Control.Settled G) RowFine (stmtRow mk prm src info pt act f pi) := by
-  simp only [stmtRow]
+  simp only [stmtRow, routeReturn]
   refine ends_ite (ends_edge good) ?_
   -- Each alternative first matches the row's head without unfolding, so that
   -- one that does not apply fails at once.

@@ -8,15 +8,9 @@ by case after `stmtRow`, `listRow` and `holdRow`, and takes every edge from the
 functions the rows take it from (`throughCompletion`, `leavingRootsBy`,
 `testTarget`, `stmtContinuation`).
 
-Chapter 7 states some rows by more than one node, since an event binds what
-every successor of its node has, or stands alone in its node. The point then
-stands at the first of them:
-
-- a match that consumes its scrutinee or binds a payload, and a propagation,
-  test the value in the point's node and take or bind it in a node for each arm
-  or outcome [OWN-13, ERR-3];
-- a return in a function that starts a call as a whole statement keeps its
-  values in one node and joins in the next [WAIT-3].
+A match that consumes its scrutinee or binds a payload, and a propagation,
+test the value in the point's node and take or bind it in a node for each arm
+or outcome [OWN-13, ERR-3]. The point stands at the first of these nodes.
 -/
 
 namespace Kernel.ReadBodies
@@ -82,10 +76,35 @@ def declared (x : String) : Rd Ty Ty := do
 
 /-! ## Calls -/
 
+/-- A reference variable is bound to what an operand names [REF-1, REF-4]. -/
+def form (r : String) (p : RPlace Ty) : Rd Ty Unit := do
+  match p.steps.getLast? with
+  | some (.range _ lo hi) => emit (.formRange r { p with steps := p.steps.dropLast } lo hi)
+  | some (.keys i) =>
+    let ks ← need ((← get).selections.find? (·.1 == i)) (.form "a selection of no key set")
+    emit (.formEntries r { p with steps := p.steps.dropLast } ks.2 i)
+  | _ => emit (.formRef r p)
+
 /-- An argument of a call. -/
 def argOf : Operand Ty → Arg Ty
   | .val l => .own l
   | .ref p => .ref p
+
+/-- A direct entries borrow has the same selector as one first bound
+to a variable. Only formEntries introduces a resolved keys step. Give
+each such argument its own reference at this point, so the transfer
+and the substituted writes both use the captured selection. -/
+def callArguments (at_ : At Ty) (as : List Tree) : Rd Ty (List (Arg Ty)) := do
+  as.zipIdx.mapM fun (a, index) => do
+    let op ← atomOf at_ (fuelOf a) a
+    if let .ref p := op then
+      if let some (.keys _) := p.steps.getLast? then
+        let (t, _) ← need (at_.types.atom at_.pos (at_.source a)) (.untyped "an entries argument")
+        let x := hiddenName s!"entries{at_.phase}.{index}" at_.pos
+        declare x t .ref
+        form x p
+        return .ref ⟨.binding x, [.deref]⟩
+    return argOf op
 
 /-- The written paths of a call are its callee's row's, with the arguments'
 places for its parameters (`Ev.calledRow`); an update's target is no argument
@@ -125,7 +144,7 @@ def ready (at_ : At Ty) (t : Ty) (s : Src Ty) : Rd Ty (Src Ty) := do
 /-- A call at the end of the node, its results written to `dests`. -/
 def call (at_ : At Ty) (name : String) (as : List Tree) (dests : List String) (tail : Bool := false) : Rd Ty Unit := do
   let (i, cb) ← calleeOf at_ name
-  let args := (← atomsOf at_ as).map argOf
+  let args ← callArguments at_ as
   emit (.call i args (writesOf cb args 0) dests tail)
   if at_.inp.windowRow name then modify fun m => { m with rowCall := true }
 
@@ -193,15 +212,6 @@ def resumed (at_ : At Ty) : Rd Ty (Leaf Ty × Ty) := do
   return (takeWhole at_ at_.result t, t)
 
 /-! ## References and stores -/
-
-/-- A reference variable is bound to what an operand names [REF-1, REF-4]. -/
-def form (r : String) (p : RPlace Ty) : Rd Ty Unit := do
-  match p.steps.getLast? with
-  | some (.range _ lo hi) => emit (.formRange r { p with steps := p.steps.dropLast } lo hi)
-  | some (.keys i) =>
-    let ks ← need ((← get).selections.find? (·.1 == i)) (.form "a selection of no key set")
-    emit (.formEntries r { p with steps := p.steps.dropLast } ks.2 i)
-  | _ => emit (.formRef r p)
 
 /-- The name of a reference written where a value stands. -/
 def refName (p : RPlace Ty) : String :=
@@ -371,13 +381,10 @@ def returnWith (at_ : At Ty) (values : List (Src Ty)) (established : List String
   for ((x, t), s) in (at_.kept.zip ts).zip written do
     declare x t .own
     emit (.init x s)
-  if (atomicAround at_.f.body at_.pos).isSome then go at_ (some ((at_.pos, 12), [])) established
-  else if startsWhole at_.f.body then
-    let n := (← get).done.length
-    if !values.isEmpty then finish [.part (n + 1)]
-    emit .join
-    goAt at_.pos 9
-  else leave at_ (before ++ [.ret values none])
+  routeReturn at_.f.body at_.pos
+    (fun ph => go at_ (some ((at_.pos, ph), [])) established)
+    (fun ph => goAt at_.pos ph)
+    (leave at_ (before ++ [.ret values none]))
 
 /-- The value of an expression that a return gives. -/
 def returned (at_ : At Ty) (v : Value Ty) : Rd Ty (Option (Src Ty)) :=
@@ -456,7 +463,7 @@ def update (at_ : At Ty) (name : String) (place : Tree) (moves : Bool) (rest : L
   let sp ← if moves then at_.moveOf place p else pure .bare
   checkUse at_ p t sp
   access
-  let args := (← atomsOf at_ rest).map argOf
+  let args ← callArguments at_ rest
   emit (.update p i args (writesOf cb args 1))
   if at_.inp.windowRow name then modify fun m => { m with rowCall := true }
   resume at_ at_.next

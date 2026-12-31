@@ -36,6 +36,8 @@ structure Returned (prm : RowParams) (sp : SourceStateParams σ) (src : Source) 
   listed : (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true → ∀ dc,
     ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src caller (.node "expr" [c])) = some dc →
     ∀ t, dc.way = .target t → valueTy st (takenName pos) = some dc.decl.resultTy
+  named : (testKind? s).getD s.prod = "let_stmt" → (formOf s).any (·.2 == "tuple") = true →
+    ((s.kids.find? (·.prod == "call")).bind fun c => declaredCall? prm sp src caller (.node "expr" [c])).isSome = true
 
 /-- What the row of a statement's tree `s` works from, at a state with the
 types `W` allows: `B` gives the types of the names it reads where it evaluates
@@ -48,7 +50,6 @@ structure RowAt (prm : RowParams) (sp : SourceStateParams σ) (src : Source) (f 
   rooted : P → ∀ t, WF t → Typed W t → Rooted rd B t
   wf : WF st
   typed : Typed W st
-  sub : ∀ r ty, Clean prm sp src f r ty → W r ty
   self : s.stmt = s
   returned : pt.phase = 1 → Returned prm sp src f.name s pt.pos st
 
@@ -137,7 +138,7 @@ theorem result_arm (types : RowTypes prm sp src f pt.pos P rd B s)
     (found : (matched s).kids.find? (·.prod == "expr") = some c) {dc : DeclaredCall σ}
     (called : declaredCall? prm sp src f.name c = some dc) {v : String} {t : State σ} (w : WF t)
     (val : valueTy t v = some dc.decl.resultTy) {steps : List (Act σ)}
-    (made : ArmStep s pt.pos v [] (some (.value (binderName "%scrutinee" pt.pos) v)) steps) {p : Prop} :
+    (made : ArmStep s pt.pos v (some (.value (binderName "%scrutinee" pt.pos) v)) [] steps) {p : Prop} :
     Good p (Clean prm sp src f) t steps := by
   refine held_steps (acts := []) laws w rootless_nil rootless_nil (machine_clean reads hf (by decide) _) made
     fun _ k a hk b hb tk rest kids => ?_
@@ -165,7 +166,7 @@ theorem evaluated_arm (X : RowAt prm sp src f pt P rd B W s st) (now : P)
     (found : (matched s).kids.find? (·.prod == "expr") = some c) {fuel : Nat} {name v : String} {acts after : List (Act σ)}
     (h : exprActs prm sp src rd σ.truth fuel name (dispatchedExpr c) = some (acts, v))
     (last : after = (acts.drop (acts.length - 1)).filter writesRoot) {steps : List (Act σ)}
-    (made : ArmStep s pt.pos v after (matchedOf rd sp.refOf fuel (binderName "%scrutinee" pt.pos) v c) steps) {p : Prop} :
+    (made : ArmStep s pt.pos v (matchedOf rd sp.refOf fuel (binderName "%scrutinee" pt.pos) v c) after steps) {p : Prop} :
     Good p (Clean prm sp src f) st (acts.take (acts.length - after.length) ++ steps) := by
   have quiet := expr_rootless h
   have rooted := X.rooted now st X.wf X.typed

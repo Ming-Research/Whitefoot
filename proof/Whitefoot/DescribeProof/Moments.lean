@@ -53,8 +53,8 @@ theorem left_by {w : Witness R} {permits : HostPermits} {m : Machine SourcePt} (
   by_cases same : from_ = .strand s
   · subst same
     exact step
-  · have away := not_supplied (R := w.realized src env start received) row.running (ready_away row.ready row.running) step
-    exact absurd (record_kept (R := w.realized src env start received) (h.earlier ex row.before).source row.running same away step live1)
+  · have away := not_supplied (R := (w.realized src env start received).run) row.running (ready_away row.ready row.running) step
+    exact absurd (record_kept (R := (w.realized src env start received).run) (h.earlier ex row.before).source row.running same away step live1)
       changed
 
 /-- From the machine right after a row that joins every context the activation
@@ -71,8 +71,8 @@ theorem joined_between {w : Witness R} {permits : HostPermits} {m : Machine Sour
     (suby : (y :: before) <:+ (m :: prior)) (after : (n1 :: n :: earlier) <:+ (y :: before)) :
     ∃ st1 z, n1.strand? s = some st1 ∧ y.strand? s = some z ∧ z.holding = st1.holding ∧
       (¬ z.mode = .run ∨ Ready y s { g with children := [], point := next }) ∧
-      SameOn (Readable s st1.holding) n1.store y.store ∧
-      ∃ new : List Event, y.trace = n1.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st1.holding) e := by
+      SameOn (Readable ActOrder.machine.home s st1.holding) n1.store y.store ∧
+      ∃ new : List Event, y.trace = n1.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable ActOrder.machine.home s st1.holding) e := by
   obtain ⟨n1', sub', step, _, _⟩ := left_by h ex ready arrives row
   have whole : n1 :: n :: earlier = n1' :: n :: earlier :=
     (List.suffix_of_suffix_length_le sub sub' (by simp)).eq_of_length (by simp)
@@ -107,8 +107,8 @@ theorem joined_since {w : Witness R} {permits : HostPermits} {m : Machine Source
     (row : CallRow R src prior s f.readAct n earlier g strand store events (.join next)) {n1 : Machine SourcePt}
     (sub : (n1 :: n :: earlier) <:+ (m :: prior)) :
     ∃ st1 z, n1.strand? s = some st1 ∧ m.strand? s = some z ∧ z.holding = st1.holding ∧
-      f = { g with children := [], point := next } ∧ SameOn (Readable s st1.holding) n1.store m.store ∧
-      ∃ new : List Event, m.trace = n1.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable s st1.holding) e := by
+      f = { g with children := [], point := next } ∧ SameOn (Readable ActOrder.machine.home s st1.holding) n1.store m.store ∧
+      ∃ new : List Event, m.trace = n1.trace ++ new.toArray ∧ ∀ e ∈ new, EvApart (Readable ActOrder.machine.home s st1.holding) e := by
   obtain ⟨st1, z, found1, found, holds, which, rest⟩ :=
     joined_between h ex ready arrives row sub (List.suffix_refl _) sub
   refine ⟨st1, z, found1, found, holds, which.elim (fun no => ?_) fun there => ready_frame ready there, rest⟩

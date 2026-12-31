@@ -77,6 +77,16 @@ theorem run (rel : OperandRelation R) (sub? : Option Subscript) (base lo hi : He
     | (apply rel.read; intro)
     | split
 
+theorem descriptor (rel : OperandRelation R) (d : DescriptorBorrow) (q : KeyedPlace) (i : Held)
+    (k : Held → Row P) (l : Held → Row P') (hk : ∀ h, R (k h) (l h)) :
+    R (withDescriptor d q i k) (withDescriptor d q i l) := by
+  unfold withDescriptor
+  repeat' first
+    | exact rel.outside _
+    | exact rel.run _ _ _ _ _ _ hk
+    | (apply rel.read; intro)
+    | split
+
 theorem count (rel : OperandRelation R) (k : Held → Row P) (l : Held → Row P')
     (hk : ∀ h, R (k h) (l h)) (h : Held) : R (withCount k h) (withCount l h) := by
   simp only [withCount]
@@ -154,7 +164,12 @@ theorem operands (rel : OperandRelation R) (prm : RowParams) (src : Source) (act
             · split
               · exact place _ _ _ fun q => rel.read _ (rel.entriesLength _ _ fun q ks => hk (.ref q ks))
               · exact rel.outside _
-            · exact place _ _ _ fun q => hk q.borrowed
+            · split
+              · refine place _ _ _ fun q => ?_
+                split
+                · exact atom _ _ _ fun i => rel.descriptor _ q i _ _ hk
+                · exact rel.descriptor _ q _ _ _ hk
+              · exact place _ _ _ fun q => hk q.borrowed
         | some r => exact runOf _ _ _ hk
       · repeat' first
           | exact rel.outside _
@@ -600,7 +615,7 @@ private theorem stmtRow_origin_and_joins (mk : SourcePt → List Passed → P) (
     (info : PosLookup) (pt : SourcePt) (act : ActId) (f : SourceFn) (pi : PosInfo) :
     RowFinishes (fun c => Control.FromStmt mk prm src pt act f pi c ∧ Control.StmtJoins mk prm src info pt f pi c)
       (stmtRow mk prm src info pt act f pi) := by
-  simp only [stmtRow, callRow, updateRow, takeUpdated, ObjectOp.apply]
+  simp only [stmtRow, routeReturn, callRow, updateRow, takeUpdated, ObjectOp.apply]
   refine RowFinishes.of_ite (fun _ => ?_) (fun _ => ?_)
   -- Follow the row constructors. At a start, splitting the ownedAll
   -- test gives its success equation. Reduce a value initializer's
