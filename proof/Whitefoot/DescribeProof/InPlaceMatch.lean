@@ -628,7 +628,7 @@ theorem arm_receives {R : Reader} {source : SourceProgram}
       have eq := add.steps
       dsimp only at eq
       rw [eq, noHold, noDrop, bare] <;> rfl
-    refine ⟨first, [], steps, fun _ no => nomatch no, ?_⟩
+    refine ⟨first, [], steps, (fun _ no => nomatch no), ?_⟩
     have within_ : Formed.Within first := (show Formed.Rootless first from Formed.rootless_one rfl).within
     obtain ⟨taken, late, split, _⟩ := split_call_leaves (e := ed) within_ saved
     have full : c.after = first ++ saved.map Act.leave := by rw [suffix, steps, List.map_nil, List.append_nil]

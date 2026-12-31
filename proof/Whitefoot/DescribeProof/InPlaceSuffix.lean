@@ -503,7 +503,7 @@ theorem second_binding_receives {x ver : String} {dest : SPos} {expr : Tree} {fu
   have acts : c.after = [.declare x (binderName x dest) actual.info.result ver] := by rw [same, bind]
   rw [acts] at atWrite within_ ⊢
   have closed := Opening.closed_cons (Opening.opening_binder (σ := R.setting src) x x dest actual.info.result ver) Opening.closed_nil
-  refine ⟨off, _, [], within_, closed, fun _ no => nomatch no, ?_⟩
+  refine ⟨off, _, [], within_, closed, (fun _ no => nomatch no), ?_⟩
   obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_ read item shape called
   have ran := row.row
   rw [exec] at ran
@@ -556,7 +556,7 @@ theorem second_discard_receives {expr : Tree} {fuel : Nat} {scope : List (String
   intro ev value ts called b S vs origin result typed held _
   have off := spent.after_operation here.at_ row.row here.fn_ read item shape operation
     (quiet_discard _ _ _ _)
-  refine ⟨off, [], [], Formed.within_nil, Opening.closed_nil, fun _ no => nomatch no, ?_⟩
+  refine ⟨off, [], [], Formed.within_nil, Opening.closed_nil, (fun _ no => nomatch no), ?_⟩
   obtain ⟨exec, stood⟩ := stood_after_call (a := a) (st := S) h.validity here.at_ here.fn_
     read item shape called
   have ran := row.row
@@ -884,7 +884,7 @@ theorem second_assignment_receives {p expr original : Tree} {dc : DeclaredCall (
   refine second_receives h free known ex ready arrives row here kept writes mem lift live call at_ empty ?_
   intro ev value ts called b S vs origin result typed held admits
   have rootless := Formed.target_rootless write
-  refine ⟨off, after, [], rootless.within, Opening.closed_rootless rootless, fun _ no => nomatch no, ?_⟩
+  refine ⟨off, after, [], rootless.within, Opening.closed_rootless rootless, (fun _ no => nomatch no), ?_⟩
   obtain ⟨same, taken, atWrite⟩ := second_arguments mem lift call at_ rootless.within
   have acts : e.acts = before := by
     obtain ⟨_, localCall, _⟩ := resumed_edge mem

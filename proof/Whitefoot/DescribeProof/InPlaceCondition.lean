@@ -61,7 +61,7 @@ theorem second_test_receives {truth : Bool} {site : String} {k : Nat} {q : Arriv
   have shape : c.after = first := by unfold first; rw [same, branch]
   rw [shape] at within_ ⊢
   refine ⟨?_, first, [], within_, Opening.closed_cons rfl Opening.closed_nil,
-    fun _ no => nomatch no, ?_⟩
+    (fun _ no => nomatch no), ?_⟩
   · intro name member
     simpa only [List.append_nil] using spent name member [] (fun _ h => nomatch h)
   obtain ⟨_, _, wf, _⟩ := call_continues_of_reads h.accepts h.reads h.laws at_.into at_.state
