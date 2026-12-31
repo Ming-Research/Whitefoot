@@ -37,6 +37,14 @@ theorem concreteLawful (g : ReadProgram.Given) (src : SourceProgram) (prm : RowP
 namespace Input
 variable {R : Reader} (i : Input R) (d : Reading R)
 
+/-- Where the reading marks a running frame's point as a member's end, the
+code ends a member of the same function there. The reading chooses its marks
+freely and `MembersRealized` fixes only the shape of the row at one. Only
+this direction is asked. -/
+def EndsAreCodeEnds : Prop :=
+  ∀ m s st f name, RunningFrame i.code i.env m s st f →
+    d.memberEnd f.point = some name → i.code.code.memberEnd f.point = some name
+
 structure Static : Prop where
   views : letI := R.bodyTypes i.src;
           ViewPremises (R.cells i.src) (R.answers i.src) (R.bodies i.src) (R.functions i.src)
@@ -44,6 +52,7 @@ structure Static : Prop where
   nodes : CallNodesRealized i.code (R.functions i.src) (i.calls d)
   structural : ControlCellsStructural i.code (R.functions i.src) (i.calls d)
   members : MembersRealized i.code (R.functions i.src) (i.calls d)
+  ends : i.EndsAreCodeEnds d
   cells : letI := R.bodyTypes i.src;
           CellsMatchTypes (R.cells i.src) d.variant d.okTag d.errTag
   paths : letI := R.bodyTypes i.src;
@@ -86,6 +95,13 @@ theorem Static.siteInputs (s : i.Static d)
       ⟨i.accepts.contexts, s.sites, texts, s.permitted.membersStayInRegion, s.callsWait⟩ s.tellsWaits) s.words
   exact ⟨permittedLaunches_started i.base.choice, s.sites, s.membersAt, s.launchCells, waits,
     s.places, s.names, typed.callerPlain⟩
+
+/-- The same premise at one turn of an execution, on the realization that
+the handback evidence reads. -/
+theorem Static.endsAt (s : i.Static d) (ms : Nat → Event) (t : Nat) :
+    ∀ u st fr name, RunningFrame i.code i.env (ms t) u st fr →
+      (i.calls d).memberEnd fr.point = some name → i.code.code.memberEnd fr.point = some name :=
+  fun u st fr name run marked => s.ends (ms t) u st fr name run marked
 
 /-- Keep the exact prior list for source arrivals. The incoming race
 evidence also excludes a member wait before any next turn is chosen. -/
