@@ -950,11 +950,12 @@ theorem placeBack_elems {lay : Layouts} (hh : Layouts.HeadsFollowShapes lay) (hr
   obtain ⟨layout, old⟩ := viewOf_some view
   obtain ⟨_, cap, _⟩ := view_wf old
   have lt : v.elems.length < v.cap := room
+  have hz := head_zero hh layout old
   have next : L.view after = some { v with elems := v.elems ++ [placed] } :=
     stored_view hh hrb layout old (by
       show (v.elems ++ [placed]).length ≤ v.cap
       rw [List.length_append]
-      exact lt) cap (head_zero hh layout old) store
+      exact lt) cap hz store
   have now : viewOf lay t after = some (L, { v with elems := v.elems ++ [placed] }) := by
     simp only [viewOf, layout, next, Option.map_some]
   rw [viewElems, viewElems, view, now]
@@ -973,11 +974,12 @@ theorem takeBack_elems {lay : Layouts} (hh : Layouts.HeadsFollowShapes lay) (hrb
   obtain ⟨layout, old⟩ := viewOf_some view
   obtain ⟨fits, cap, _⟩ := view_wf old
   have le : v.elems.length ≤ v.cap := fits
+  have hz := head_zero hh layout old
   have next : L.view after = some { v with elems := v.elems.dropLast } :=
     stored_view hh hrb layout old (by
       show v.elems.dropLast.length ≤ v.cap
       rw [List.length_dropLast]
-      omega) cap (head_zero hh layout old) store
+      omega) cap hz store
   have now : viewOf lay t after = some (L, { v with elems := v.elems.dropLast }) := by
     simp only [viewOf, layout, next, Option.map_some]
   rw [viewElems, viewElems, view, now, result]
