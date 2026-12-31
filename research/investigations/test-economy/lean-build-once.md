@@ -52,13 +52,17 @@ three machines, so that nearly every import comes from another machine:
   four missing modules themselves, and passed after 308 and 317 s. Each warned
   `This machine compiled 4 modules of machine 1 itself: machine 1 was not heard
   of for 300 s.`
-  GitHub still listed the lost job as running 18 minutes after it was switched
-  off. The last job waits for every part to end, so the check ends only once
-  GitHub gives the lost job up, or at that job's limit of 100 minutes. It was so
+  The last job waits for every part to end. GitHub gave the lost job up 46
+  minutes after it began, the last job then built its modules and passed, and the
+  check failed after 53 minutes for the lost part. The last job waited so
   before this change too.
+- [A run started again](https://github.com/Ming-Research/Whitefoot/actions/runs/52919740247).
+  With all jobs again, the machines listed no artifact of the first attempt and
+  exchanged anew. With one part again, it listed the 19 artifacts of the attempt
+  before, took the others' seven pieces within 2 s and built its own modules.
 
-The package lists at most 1,000 artifacts of a run, over all its attempts. This
-bounds how often a machine may upload (`.github/actions/proof-share/exchange.mjs`).
+The package lists at most 1,000 artifacts of a run, which bounds how often a
+machine may upload (`.github/actions/proof-share/exchange.mjs`).
 
 A complete large rebuild was not run for this. The first check that needs one
 gives the measured time:

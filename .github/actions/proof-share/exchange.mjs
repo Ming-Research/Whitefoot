@@ -11,12 +11,13 @@
 // was made by its own plan. What an earlier attempt made by the same plan is
 // taken too, as the sources of a run stay the same.
 //
-// The package lists at most 1000 artifacts of a run, those of all its attempts
-// together. So each machine counts at its start what the run has, and an equal
+// The package lists at most 1000 artifacts of a run. An attempt that runs only the
+// failed jobs again lists those of the attempts before it too, and one that runs
+// all jobs again starts with none. So each machine counts at its start what the run has, and an equal
 // share of what is left is its room. It leaves 10 s between two pieces until 28
 // of its room are left, and then 200 s, which lasts the 95 minutes a part may
 // take. That is at most about 115 for each of eight machines in a first attempt.
-// A later attempt has less room and exchanges less often. An artifact past the
+// With less room it exchanges less often. An artifact past the
 // 1000 may not be listed: its machine is then given up, as below.
 //
 // An upload that fails leaves its products in `out/`, and they go out with the
