@@ -1,3 +1,4 @@
+import Whitefoot.FirstCase
 import Whitefoot.ReadProgram.Released
 import Whitefoot.SafetyProof.SourceFirst
 import Fixtures.MemberLaunch
@@ -30,8 +31,8 @@ example {R : Reader} {src : SourceProgram} {child : Strand SourcePt} {f : Frame 
     intro eq
     cases eq
 
-/-- The host condition can use any lookup with the right host name,
-    independently of its caller, offset, waits flag or end flag. -/
+/-- After resolving the executed site, the passed values and slots
+    transfer to another declaration of the same host name. -/
 theorem anyLookup {R : Reader} {src : SourceProgram} {start : EntryStart} {received : start.Formed}
     {env : Env} {m b : Machine SourcePt} {y : StrandId} {k : MemberKey} {w : Witness R}
     (decls : DeclarationsAgree R src)
@@ -46,12 +47,63 @@ theorem anyLookup {R : Reader} {src : SourceProgram} {start : EntryStart} {recei
     (agrees : DeclarationAgrees R src target sig ty written d) :
     ∃ params targets, HostPassed (R.setting src) sig args ps params targets ∧
       HostSlots (R.setting src) c.child (c.child.reached dest) ty targets c.t := by
-  obtain ⟨u,i,t,wr,ed,look,h,pass⟩ := host _ _ _ _ _ c
-  obtain ⟨s,v,z,d',a,b',ok⟩ := decls u i t look
-  have same := (ok.host fn wr ed h).1.symm.trans (agrees.host fn writes ends kind).1
+  obtain ⟨i,t,wr,look,h,_,pass⟩ := host _ _ _ _ _ c
+  obtain ⟨s,v,z,d',a,b',ok⟩ := decls c.f.point.fn i t look.lookup
+  have same := (ok.host fn wr false h).1.symm.trans (agrees.host fn writes ends kind).1
   have res := pass s v z d' a b' ok
   rw [same] at a
   cases Option.some.inj (a.symm.trans declared)
   exact res
+
+end Probe.Review2358Reader
+
+namespace Probe.Review2358Reader
+open Kernel Kernel.MemberEntry
+
+/-- A second occurrence of the same name at another offset cannot
+supply the callback's lookup, even if the targets are identical. -/
+theorem uniqueSite {prm src pt i j x y} (a : HostSite prm src pt i x)
+    (b : HostSite prm src pt j y) : i = j ∧ x = y := by
+  obtain ⟨f,p,e,k,args,t,fn,pos,expr,kids,inst,tok,rfl⟩ := a
+  obtain ⟨g,q,u,l,bs,v,gn,loc,other,children,second,token,rfl⟩ := b
+  cases Option.some.inj (fn.symm.trans gn)
+  cases Option.some.inj (pos.symm.trans loc)
+  cases Option.some.inj (expr.symm.trans other)
+  cases kids.symm.trans children
+  cases Option.some.inj (inst.symm.trans second)
+  cases Option.some.inj (tok.symm.trans token)
+  exact ⟨rfl,rfl⟩
+
+end Probe.Review2358Reader
+
+namespace Probe.Review2358Reader
+open Kernel Kernel.MemberEntry
+
+def target : CallTarget :=
+  {name := "tell", params := [], copy := true, kind := .host "tell" [] false}
+
+def params : RowParams := { firstCaseParams with
+  callee := fun _ _ => .external "tell"
+  target := fun _ _ => some target }
+
+def token (i : Nat) : Tok := ⟨.lower,"tell",i,i+4⟩
+def call (i : Nat) : Tree := .node "call" [.node "callee" [.leaf (token i)]]
+def caller : SourceFn := {
+  name := "caller", params := [], results := [],
+  body := [.node "return_stmt" [.node "expr" [call 7], .node "expr" [call 19]]]}
+def calls : Source := {aliases := [], fns := [caller]}
+def point (phase : Nat) : SourcePt := {fn := "caller",pos := [0],phase}
+
+/-- Both lookups succeed for the same declaration. Only the callee
+at the selected stage is the site of this host control. -/
+theorem stages :
+    HostSite params calls (point 0) 7 target ∧ HostSite params calls (point 22) 19 target ∧
+    ¬ HostSite params calls (point 0) 19 target ∧ ¬ HostSite params calls (point 22) 7 target := by
+  have first : HostSite params calls (point 0) 7 target :=
+    ⟨caller,_,.node "expr" [call 7],_,[],token 7,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
+  have second : HostSite params calls (point 22) 19 target :=
+    ⟨caller,_,.node "expr" [call 19],_,[],token 19,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩
+  exact ⟨first,second,fun bad => absurd (uniqueSite first bad).1 (by decide),
+    fun bad => absurd (uniqueSite second bad).1 (by decide)⟩
 
 end Probe.Review2358Reader

@@ -1880,6 +1880,9 @@ public import Whitefoot.SafetyProof.LaunchCapture
 public import Whitefoot.SafetyProof.FirstCopies
 public import Whitefoot.SafetyProof.FirstDestination
 public import Whitefoot.SafetyProof.SourceFirst
+public import Whitefoot.SafetyProof.FirstJudgments
+public import Whitefoot.SafetyProof.FirstHistory
+public import Whitefoot.SafetyProof.FirstPhysical
 public import Whitefoot.SafetyProof.FirstReturn
 public import Whitefoot.SafetyProof.FirstScope
 public import Whitefoot.SafetyProof.FirstShare

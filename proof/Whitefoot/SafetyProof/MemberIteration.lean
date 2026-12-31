@@ -260,8 +260,7 @@ theorem siteCounts {prm : RowParams} {src : Source} {fn : SourceFn} {y e : SPt}
 
 #print axioms siteCounts
 
-/-- The site reader selects the scalar checker by the signature table.
-Both branches admit the launch counter throughout the unsigned range. -/
+/-- The chapter's scalar checker admits the entire unsigned counter range. -/
 private theorem siteCounterTyped (src : Source) (z : Int) (lo : 0 ≤ z) (hi : z < 2^64) :
     typedHeld (siteStateSetting src) (.owned (.int 64 false z))
       ((siteStateSetting src).int 64 false) = true := by
@@ -269,19 +268,13 @@ private theorem siteCounterTyped (src : Source) (z : Int) (lo : 0 ≤ z) (hi : z
   · change (decide (0 ≤ z) && decide (z ≤ (2 : Int)^64 - 1)) = true
     simp only [Bool.and_eq_true, decide_eq_true_eq]
     omega
-  · let d := SiteTypes.read src
-    change (if d.signatures.isEmpty then secondCaseTyped else d.cellsOf.typed)
-      (.int 64 false z) (.owned (.int 64 false)) = true
-    split
-    · change mtTyped (.int 64 false z) (.owned (.int 64 false)) = true
-      simp [mtTyped, MT.range] <;> omega
-    · let I := d.cellsOf
-      have scalar : I.cells.scalar (.int 64 false) (.int 64 false z) = true := by
-        change Owned.isInt 64 false (.int 64 false z) = true
-        simp [Owned.isInt, inRange] <;> omega
-      have prim : I.cells.primitive (.int 64 false) = true := rfl
-      change fitsTy I.cells (.int 64 false) (.int 64 false z) = true
-      simp [fitsTy, fitsF, prim, scalar]
+  · let I := siteInput src
+    have scalar : I.cells.scalar (.int 64 false) (.int 64 false z) = true := by
+      change Owned.isInt 64 false (.int 64 false z) = true
+      simp [Owned.isInt, inRange] <;> omega
+    have prim : I.cells.primitive (.int 64 false) = true := rfl
+    change fitsTy I.cells (.int 64 false) (.int 64 false z) = true
+    simp [fitsTy, fitsF, prim, scalar]
 
 /-- The independent header has no writes, summaries or invariant batch.
 Read both endpoints in the entering model, then supply the indexed argument

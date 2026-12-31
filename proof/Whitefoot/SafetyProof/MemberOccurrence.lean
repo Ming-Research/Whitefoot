@@ -1,6 +1,7 @@
 module
 
 public import Whitefoot.SafetyProof.MemberControl
+public import Whitefoot.ConcurrencyProof.JoinLaunch
 public import Whitefoot.SafetyProof.MemberControlOrder
 public import Whitefoot.ConcurrencyProof.StepEvents
 
@@ -168,10 +169,8 @@ theorem ordered {s : Store} {evs : List RowEvent} {start : Row P} {r : StrandRea
     exact .inr ⟨le, p, x, u, v, hit, raw, loc, rfl, pre, live, put, post⟩
 
 
-def tick (st : Strand P) : Strand P := { st with steps := st.steps + 1 }
-
-def rowEffects (evs : List RowEvent) : List Effect :=
-  ((RowEvent.accesses evs).filter Access.shared).map fun _ => Effect.shared
+abbrev tick (st : Strand P) := Launch.tick st
+abbrev rowEffects := Launch.effects
 
 structure Prepared (c : C) [Code C P] (env : Env) (m : Machine P) (y : StrandId)
     (st : Strand P) (f : Frame P) : Prop where
@@ -226,7 +225,7 @@ theorem firstRun (h : Prepared c env m y st f) : ∃ n, FirstRun c env m n y st 
     exact control
   have next : stepStrand c env.solo m y = .next raw effects := by
     simpa only [stepStrand, h.running, h.lookup, h.active, ReplayControl.soloRoom, h.free,
-      h.mode, Bool.false_eq_true, ↓reduceIte, tick] using rawStep
+      h.mode, Bool.false_eq_true, ↓reduceIte, tick, Launch.tick] using rawStep
   have step : stepBy c env.solo m y = some n := by
     simp only [stepBy, next, ReplayControl.soloTurn, ↓reduceIte, n]
   have run : Executed c env m n st f t evs ctl raw effects := ⟨path, row, control, rfl⟩

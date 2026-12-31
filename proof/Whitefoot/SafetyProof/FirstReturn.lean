@@ -183,11 +183,10 @@ private theorem singleRedirects {code : Started SiteCode} {m : Machine SourcePt}
 
 /-- Unlike a general machine redirect, a source redirect never adds a
 family payload path to a whole binding. -/
-theorem Edge.wholeBinding
-    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+theorem reachedWholeBinding {code : Started SiteCode}
+    (reach : Reaches code env (Machine.start code) b)
     (lookup : b.strand? y = some child) (a : ActId) (x : String) :
     ∃ act name, child.reached (Place.binding a x) = Place.binding act name := by
-  have reach := edge.reached.tail (s := .strand s) edge.step
   have mem := List.mem_of_find?_eq_some lookup
   unfold Strand.reached Place.redirectBy
   rw [Strand.reach_redirect]
@@ -208,6 +207,12 @@ theorem Edge.wholeBinding
       ([] ++ (cell.below (Place.binding a x)).getD []) = _
     exact congrArg (fun path => Place.mk (.binding (z.id, 0) (copyName i)) path)
       ((List.nil_append _).trans suffix)
+
+theorem Edge.wholeBinding
+    (edge : Edge (R.started src start received) env (R.judges src) (R.views src) m u b s y k)
+    (lookup : b.strand? y = some child) (a : ActId) (x : String) :
+    ∃ act name, child.reached (Place.binding a x) = Place.binding act name := by
+  exact reachedWholeBinding (edge.reached.tail (s := .strand s) edge.step) lookup a x
 
 /-- A write back to this activation either targets a copy, which the
 join owns, or puts back the value read from the very same binding. -/

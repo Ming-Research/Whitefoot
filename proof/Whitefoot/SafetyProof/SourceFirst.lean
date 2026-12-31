@@ -1,5 +1,9 @@
 module
 
+public import Whitefoot.ReadProgram.Released
+public import Whitefoot.SafetyProof.MemberIteration
+public import Whitefoot.SafetyProof.FirstJudgments
+public import Whitefoot.SafetyProof.FirstPhysical
 public import Whitefoot.SuppliedConditions
 public import Whitefoot.SafetyProof.FirstCopies
 public import Whitefoot.SafetyProof.FirstDestination
@@ -285,7 +289,8 @@ private theorem bindingSlot {act : ActId} (live : act ∈ t.acts) (hs : List Obj
     (x : String) (v : Owned) : Writable t hs (Place.binding act x) (.owned v) :=
   ⟨FirstAccess.binding_there live x, rfl, rfl⟩
 
-/-- Installing the object preserves the activation for the subsequent handle write. -/
+/-- A destination in the child needs no external home. The separate
+activeChild proof supplies its activation when checking the write. -/
 theorem createBinding {kind : ObjKind} {walk : Owned → List ObjId} {value : Owned}
     (L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k)
     (batch : SourceBatch (R.started src start received) (ms j) (ms (j+1)) st g es cs q)
@@ -397,12 +402,44 @@ def EnclosingHomes (w : Witness R) (src : SourceProgram) (start : EntryStart)
       ∀ outer, c.g.point.inside = some outer → ∀ name,
         outer.home c.g.act name ∈ (c.ms c.j).store.acts
 
+/-- A staged return selects just one expression of the result list. -/
+def hostExpression (prm : RowParams) (src : Source) (pt : SourcePt) (pi : PosInfo) : Option Tree :=
+  match listStage? prm src pt.fn pi.stmt pt.sourcePhase with
+  | some (es,i,_) => es[i]?
+  | none => (rowExprs pi.stmt).head?
+
+/-- The first token of the callee in the expression at the executing
+statement selects this instance in the enclosing function. -/
+def HostSite (prm : RowParams) (src : Source) (pt : SourcePt) (offset : Nat)
+    (target : CallTarget) : Prop :=
+  ∃ fn pi e ck args tok, src.fn? pt.fn = some fn ∧ posInfo fn pt.pos = some pi ∧
+    hostExpression prm src pt pi = some e ∧ e.kids = [.node "call" ck] ∧
+    instanceOf? prm src pt.fn none e = some (target, args) ∧
+    ((ck.find? (·.prod == "callee")).bind fun c => c.tokens.head?) = some tok ∧
+    tok.start = offset
+
+theorem HostSite.lookup {prm src pt offset target}
+    (h : HostSite prm src pt offset target) : prm.target pt.fn offset = some target := by
+  obtain ⟨_,_,e,ck,args,tok,_,_,_,kids,inst,token,rfl⟩ := h
+  unfold instanceOf? at inst
+  simp only [kids] at inst
+  repeat' split at inst
+  all_goals first
+    | (cases inst; done)
+    | (obtain ⟨t, found, eq⟩ := Option.map_eq_some_iff.mp inst
+       cases eq
+       unfold instanceAt at found
+       change ((ck.find? (·.prod == "callee")).bind fun c => c.tokens.head?).bind _ = _ at found
+       rw [token] at found
+       exact found)
+
 def HostAtFinish (w : Witness R) (src : SourceProgram) (start : EntryStart)
     (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
   ∀ fn args dest ps q, ∀ c : FirstCut w src start received env m b y k
         (.finish (.host fn args false dest ps q)),
-      ∃ caller offset target writes ends,
-        (R.params src).target caller offset = some target ∧ target.kind = .host fn writes ends ∧
+      ∃ offset target writes,
+        HostSite (R.params src) (R.source src) c.f.point offset target ∧
+        target.kind = .host fn writes false ∧ target.waits = false ∧
         ∀ sig ty written d, R.declaration src target.name = some (sig, ty, written) →
           (R.stateParams src).declared target.name = some d →
           DeclarationAgrees R src target sig ty written d →
@@ -433,25 +470,307 @@ theorem firstInputsOfCuts (w : Witness R)
     case share => exact homes _ cut trivial
     case host fn args waits dest ps next =>
       cases waits
-      · obtain ⟨_, _, _, _, _, found, kind, passed⟩ := host _ _ _ _ _ cut
-        exact cut.edge.hostOperands cut.lookup cut.frames cut.path decls agree found kind passed
+      · obtain ⟨_, _, _, found, kind, _, passed⟩ := host _ _ _ _ _ cut
+        exact cut.edge.hostOperands cut.lookup cut.frames cut.path decls agree found.lookup kind passed
       · trivial
+
+/-- The historical inputs apply before the installed child takes a turn. -/
+def BeforeLaunch (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
+  ∀ ms p j, RunTo (R.started src start received) env ms p →
+    ms p = m → ms (j+1) = b → ∀ st g es cs q,
+    ∀ L : MemberLaunch (R.started src start received) env ms p j st g es cs q y k,
+    SourceBatch (R.started src start received) (ms j) b st g es cs q →
+    Layers (R.started src start received) env (R.judges src) (R.views src) ms p j y →
+    (g.point.refs ≠ [] ∨ ∃ s, (R.code src).siteAt g.point = some s ∧ s.form ≠ .run) →
+    StarterHistory w src start received L
+
+theorem prepareLaunch {w : Witness R} (history : BeforeLaunch w src start received env m b y k) :
+    LaunchPreparation w src start received env m b y k := by
+  intro ms p j run last post st g es cs q L batch layers
+  have need := history ms p j run last post st g es cs q L batch layers
+  obtain ⟨site, here, _⟩ := sourceLaunchRow L
+  by_cases refs : g.point.refs = []
+  · by_cases form : site.form = .run
+    · exact (directHistory w L here form refs).inputs run
+    · exact (need (.inr ⟨site, here, form⟩)).inputs run
+  · exact (need (.inl refs)).inputs run
+
+variable {w : Witness R} {row : Row SourcePt}
+
+/-- On a miss only, ownership supplies the starter's authority.
+A hit always selects a private copy. -/
+def FirstCut.Inherited (c : FirstCut w src start received env m b y k row) (a : Access) : Prop :=
+  (newCopies c.cs (y,0)).find? (fun (cell, _) => cell.covers a.place) = none →
+    ({a with place := c.st.reached a.place} : Access).admitted
+      (if a.kind == .read then c.st.reach.holding else c.st.writes) = true
+
+theorem FirstCut.admission (c : FirstCut w src start received env m b y k row)
+    (a : Access) (h : c.Inherited a) :
+    ({a with place := c.child.reached a.place} : Access).admitted
+      (if a.kind == .read then c.child.reach.holding else c.child.writes) = true := by
+  have found := (congrArg (fun m => Machine.strand? m y) c.post).trans c.lookup
+  exact firstAdmission c.launch found a h
+
+abbrev FirstCut.initial (c : FirstCut w src start received env m b y k row) : Row SourcePt :=
+  Code.rowAt (R.started src start received) c.f.point c.f.act
+
+/-- The static member and the executable statement selected for this
+non-final cut. Iterations share a single table slot. -/
+structure FirstCut.Judged (c : FirstCut w src start received env m b y k row)
+    (s : SourceSite) (fn : SourceFn) (member : SoloMember) : Prop where
+  index : Indexed (R.code src) c.g.point s k.index fn member
+  proved : (context (R.code src) s fn member).proved = true
+  act : c.f.act = (y,0)
+  selected :
+    (∃ pos, s.form = .run ∧ member = .statement s.first pos ∧
+      s.positions[k.index]? = some pos ∧
+      siteMember (R.params src) (R.source src) s fn c.g.point.inside c.g.act
+        c.g.point.refs pos = .ok (c.f.point, (c.es[k.index]'c.launch.index).2)) ∨
+    (s.form ≠ .run ∧ member = .iteration s.first ∧
+      ∃ body idx, blockAt fn.body (s.first ++ [0]) = some body ∧
+        firstRunnable body 0 = some idx ∧ c.f.point.pos = s.first ++ [0,idx] ∧ c.f.point.phase = 0)
+
+theorem FirstCut.judged (c : FirstCut w src start received env m b y k row)
+    {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : ReadProgram.readParallel given src = .ok r) (complete : r.unread = [])
+    (same : R.code src = r.code)
+    (permission : (R.views src c.g.point).permits (R.judges src) = true →
+      (r.views c.g.point).permits r.judges = true)
+    (formed : SitesFormed (R.code src)) (more : ∀ ctl, row ≠ .finish ctl) :
+    ∃ s fn member, c.Judged s fn member := by
+  obtain ⟨s,fn,member,idx,_,ready,branch⟩ :=
+    ReadProgram.atLaunch read complete same c.launch (permission c.values.permitted)
+  have proved : (context r.code s fn member).proved = true := by
+    simp only [MemberCtx.proved, Bool.and_eq_true, Bool.or_eq_true]
+    exact ⟨ready, branch⟩
+  rw [← same] at idx proved
+  have lookup := (congrArg (fun m => Machine.strand? m y) c.post).trans c.lookup
+  have batch : SourceBatch (R.started src start received) (c.ms c.j) (c.ms (c.j+1))
+      c.st c.g c.es c.cs c.q := by rw [c.post]; exact c.batch
+  obtain ⟨f,m',found,atMember,act,shape⟩ :=
+    indexedEntry c.launch batch lookup c.frames idx.here
+  cases Option.some.inj (idx.fn.symm.trans found)
+  cases Option.some.inj (idx.path.symm.trans atMember)
+  refine ⟨s,fn,member,idx,proved,act,?_⟩
+  rcases shape with run | ⟨loop,eq,_⟩
+  · exact .inl run
+  have path : RowPrefix c.child.reach c.initial (c.ms (c.j+1)).store row c.t c.events := by
+    rw [c.post]; exact c.path
+  obtain ⟨_,found,_,runnable⟩ :=
+    formedIterationCut c.launch batch lookup c.frames idx.here loop formed path
+  cases Option.some.inj (idx.fn.symm.trans found)
+  exact .inr ⟨loop,eq,runnable.resolve_right (fun empty => more _ empty.1)⟩
+
+/-- A kept whole input is determined just by its name and the
+launch index, without an additional value premise. -/
+def FirstCut.inputName (c : FirstCut w src start received env m b y k row) (p : Place) : Prop :=
+  ∃ x, c.child.reached p = Place.binding (y,0) x ∧
+    x ∈ ((c.es[k.index]'c.launch.index).2 ++ Launch.copies c.cs).map Prod.fst ∧
+    ∀ a ∈ RowEvent.accesses c.events, a.writes = true → a.place.overlaps (c.child.reached p) = false
+
+theorem FirstCut.inputValue (c : FirstCut w src start received env m b y k row)
+    {p} (input : c.inputName p) : ∃ h, c.t.get? (c.child.reached p) = some h := by
+  obtain ⟨x,eq,mem,kept⟩ := input
+  obtain ⟨v,got⟩ := namedArgument (y,0) _ x mem
+  have before := keptSince .entry c.path (Nat.zero_le _) _ kept
+  rw [before, eq]
+  refine ⟨v, FromBatch.get c.batch.batch (.inr ⟨k.index,_,x,List.getElem?_eq_getElem c.launch.index,?_,?_⟩)⟩
+  · dsimp only; rw [← c.launch.id]; rfl
+  · dsimp only; rw [← c.launch.id]; exact got
+
+/-- A source observation names either birth data or an earlier edit.
+Authority is checked separately and is independent of the value. -/
+def ReadOrigins (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
+  ∀ row, ∀ c : FirstCut w src start received env m b y k row, ∀ p,
+    ((∃ next, row = .read p next) ∨ (∃ next mark, row = .consume p next mark)) →
+    ¬ c.inputName p →
+    ∃ h, Observation (FromBatch (c.ms c.j) c.g c.es c.cs) c.child.reach c.initial b.store c.events (c.child.reached p) h
+
+theorem FirstCut.value (c : FirstCut w src start received env m b y k row)
+    (sources : ReadOrigins w src start received env m b y k) (p : Place)
+    (act : (∃ next, row = .read p next) ∨ (∃ next mark, row = .consume p next mark)) :
+    ∃ h, c.t.get? (c.child.reached p) = some h := by
+  by_cases input : c.inputName p
+  · exact c.inputValue input
+  obtain ⟨h, obs⟩ := sources _ c p act input
+  exact ⟨h, obs.get (fun _ _ => FromBatch.get c.batch.batch) c.path⟩
+
+/-- Only state access depends on the holding stack. A write needs
+the top object and a writable frame. -/
+def StarterRight (st : Strand SourcePt) (a : Access) : Prop :=
+  match (st.reached a.place).root with
+  | .binding .. => True
+  | .state o => if a.kind == .read then o ∈ st.reach.holding
+                else st.reach.readOnly = false ∧ ∃ rest, st.reach.holding = o :: rest
+  | .constant .. | .frozen .. | .word .. => a.kind = .read
+
+theorem StarterRight.admits {st : Strand SourcePt} {a : Access} (h : StarterRight st a) :
+    ({a with place := st.reached a.place} : Access).admitted
+      (if a.kind == .read then st.reach.holding else st.writes) = true := by
+  unfold StarterRight at h
+  unfold Access.admitted
+  cases eq : (st.reached a.place).root <;> rw [eq] at h <;> simp only at h ⊢
+  · split at h
+    · rename_i read
+      simpa [read, List.contains_iff_mem] using h
+    · rename_i write
+      obtain ⟨mode, rest, holds⟩ := h
+      simp [write, Strand.writes, StrandReach.writeHolding, mode, holds]
+  all_goals simp [h]
+
+def MissAuthority (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
+  ∀ row, ∀ c : FirstCut w src start received env m b y k row, ∀ a value,
+    row.attempt {} = .access a value → a.claim = false →
+    (newCopies c.cs (y,0)).find? (fun (cell, _) => cell.covers a.place) = none →
+    StarterRight c.st a
+
+def WriteShapes (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
+  ∀ p v next, ∀ c : FirstCut w src start received env m b y k (.write p v next),
+    let dest := c.child.reached p
+    (∀ a x, dest.root = .binding a x →
+      (∀ i, i < c.es.length → a ≠ (c.g.origin ++ [((c.ms c.j).counts c.g.origin).started + i], 0)) →
+      a ∈ (c.ms c.j).store.acts) ∧
+    Slot (FromBatch (c.ms c.j) c.g c.es c.cs) c.child.reach c.initial b.store c.events dest v
+
+def ClaimHandles (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) : Prop :=
+  ∀ p update next, ∀ c : FirstCut w src start received env m b y k (.claim p update next),
+    let u := c.ms c.j
+    WordsThere (R.cells src) (R.bodies src) w.nodeOf u ∧
+    ∃ o place ty, p = ⟨.word o, []⟩ ∧ u.store.get? place = some (.owned (.handle o)) ∧
+      RowEdit.addressTy (R.cells src) u.store
+        (stackRootTy (R.bodies src) w.nodeOf (readFrames w.nodeOf c.st.frames) u.store) place = some ty ∧
+      (R.cells src).namesWord ty = true
+
+abbrev CutValuation (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey) :=
+  ∀ row, FirstCut w src start received env m b y k row → SPt → SValuation
+
+/-- An evaluated argument list at the selected statement. The prefix
+leading to the expression and the prefix evaluating its operands
+account for all the events at this cut. No domain test is used. -/
+def FirstCut.argumentsAt (c : FirstCut w src start received env m b y k row)
+    (val : CutValuation w src start received env m b y k) {ctx : MemberCtx} (d : OperationInput ctx) : Prop :=
+  (∀ u x, (u, x) ∈ d.args.zip d.ws →
+    OperandHolds (siteStateSetting ctx.src) d.here (val _ c d.point) u (.owned x)) ∧
+  d.point.fn = c.f.point.fn ∧ d.point.pos = c.f.point.pos ∧
+  ∃ member act scope fuel exprs cont s pre rest hs,
+    let apply := fun hs => DescribeProof.operated ctx.prm (rowKeyParts d.r).1 (rowKeyParts d.r).2 hs cont
+    c.events = pre ++ rest ∧
+    RowPrefix c.child.reach c.initial b.store
+      (MemberAt.row member c.f.act (withAtoms ctx.prm ctx.src act scope fuel exprs apply)) s pre ∧
+    RowPrefix c.child.reach (argumentHomes member c.f.act
+      (withAtoms ctx.prm ctx.src act scope fuel exprs (fun xs => Row.finish (.goto xs))))
+      s (.finish (.goto hs)) c.t rest ∧ ownedAll hs = some d.ws
+
+/-- Inversion of an outside instruction. This requires correspondence
+with the operation table, independently of symbolic interpretation. -/
+def ExpressionReading (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey)
+    (val : CutValuation w src start received env m b y k) : Prop :=
+  ∀ why, ∀ c : FirstCut w src start received env m b y k (.outside why),
+    ∀ s fn member, c.Judged s fn member →
+      ∃ d : OperationInput (context (R.code src) s fn member), c.argumentsAt val d ∧
+        (R.params src).operation (rowKeyParts d.r).1 (rowKeyParts d.r).2 d.ws = .error why ∧
+        stuckOwner why = some .operations
+
+/-- Interpret actual operand lists whether or not the operation failed. -/
+def OperandModels (w : Witness R) (src : SourceProgram) (start : EntryStart)
+    (received : start.Formed) (env : Env) (m b : Machine SourcePt) (y : StrandId) (k : MemberKey)
+    (val : CutValuation w src start received env m b y k) : Prop :=
+  ∀ row, ∀ c : FirstCut w src start received env m b y k row,
+    ∀ s fn member, c.Judged s fn member →
+      ∀ d : OperationInput (context (R.code src) s fn member), c.argumentsAt val d →
+        (context (R.code src) s fn member).owesNothing = false → d.Interpreted (val _ c d.point)
+
+theorem prefixOfJudgments
+    {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : ReadProgram.readParallel given src = .ok r) (complete : r.unread = [])
+    (same : R.code src = r.code)
+    (formed : SitesFormed (R.code src))
+    (permission : ∀ row, ∀ c : FirstCut w src start received env m b y k row,
+      (R.views src c.g.point).permits (R.judges src) = true →
+      (r.views c.g.point).permits r.judges = true)
+    {val : CutValuation w src start received env m b y k} (expressions : ExpressionReading w src start received env m b y k val)
+    (models : OperandModels w src start received env m b y k val)
+    (sources : ReadOrigins w src start received env m b y k)
+    (authority : MissAuthority w src start received env m b y k)
+    (writes : WriteShapes w src start received env m b y k)
+    (claims : ClaimHandles w src start received env m b y k) :
+    PrefixEvaluation w src start received env m b y k := by
+  intro row c more
+  obtain ⟨s,fn,member,judged⟩ := c.judged read complete same (permission _ c) formed more
+  cases row with
+  | finish ctl => exact (more ctl rfl).elim
+  | outside why =>
+    obtain ⟨d, atArgs, failed, owner⟩ := expressions why c s fn member judged
+    have table : (R.params src).operation = tableOperation := by
+      letI : DecidableEq Ty := Ty.decEq
+      obtain ⟨tc,eq⟩ := ReadProgram.Laws.releases read
+      change (R.code src).base.params.operation = _
+      rw [same,eq]
+      rfl
+    rw [table] at failed
+    obtain ⟨spelled,types,_⟩ := readOccurrence_spec d.read
+    exact d.domain (models _ c s fn member judged d atArgs) atArgs.1 judged.proved
+      (DescribeProof.table_undefined failed owner _ _ spelled types)
+  | read p next =>
+    have got := c.value sources p (.inl ⟨next,rfl⟩)
+    let a : Access := {kind := .read, place := p}
+    exact ⟨got, c.admission a (fun miss => (authority _ c a none rfl rfl miss).admits)⟩
+  | consume p next mark =>
+    have got := c.value sources p (.inr ⟨next,mark,rfl⟩)
+    let a : Access := {kind := .consume, place := p, updateTarget := mark}
+    exact ⟨got, c.admission a (fun miss => (authority _ c a none rfl rfl miss).admits)⟩
+  | write p v next =>
+    obtain ⟨external, slot⟩ := writes p v next c
+    have live := c.batch.batch.liveRoot (c.child.reached p).root external
+    obtain ⟨existsHere, fit⟩ := slot.writable (fun _ _ => FromBatch.get c.batch.batch) c.path live
+    let a : Access := {kind := .write, place := p}
+    have adm := c.admission a (fun miss => (authority _ c a (some v) rfl rfl miss).admits)
+    exact ⟨Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨existsHere, rfl⟩, adm⟩, fit⟩
+  | claim p update next =>
+    obtain ⟨words, o, place, ty, rfl, handle, address, names⟩ := claims p update next c
+    have lookup := (congrArg (fun m => Machine.strand? m y) c.post).trans c.lookup
+    have batch : SourceBatch (R.started src start received) (c.ms c.j) (c.ms (c.j+1))
+        c.st c.g c.es c.cs c.q := by rw [c.post]; exact c.batch
+    have path : RowPrefix c.child.reach c.initial (c.ms (c.j+1)).store
+        (.claim ⟨.word o, []⟩ update next) c.t c.events := by rw [c.post]; exact c.path
+    obtain ⟨allowed, old, get, fit⟩ :=
+      launchedClaim (f := c.f) w c.launch batch words handle address names lookup c.frames path
+    refine ⟨allowed, old, get, ?_⟩
+    intro v hu
+    cases v <;> exact fit _ hu
+
+#print axioms prefixOfJudgments
 
 /-- Apply the reader equations and the separate cut proofs to the
 source birth. Acceptance supplies the rejection check for waits. -/
 theorem sourceFirstFromCuts (w : Witness R)
     (decls : DeclarationsAgree R src) (agree : HostArgumentsAgree R src env start)
-    (prepare : LaunchPreparation w src start received env m b y k)
-    (evaluate : PrefixEvaluation w src start received env m b y k)
+    (history : BeforeLaunch w src start received env m b y k)
+    {given : ReadProgram.Given} {r : ReadProgram.Parallel}
+    (read : ReadProgram.readParallel given src = .ok r) (complete : r.unread = [])
+    (same : R.code src = r.code)
+    (permission : ∀ row, ∀ c : FirstCut w src start received env m b y k row,
+      (R.views src c.g.point).permits (R.judges src) = true →
+      (r.views c.g.point).permits r.judges = true)
+    {val : CutValuation w src start received env m b y k} (expressions : ExpressionReading w src start received env m b y k val)
+    (models : OperandModels w src start received env m b y k val)
+    (sources : ReadOrigins w src start received env m b y k)
+    (authority : MissAuthority w src start received env m b y k)
+    (writes : WriteShapes w src start received env m b y k)
+    (claims : ClaimHandles w src start received env m b y k)
     (homes : EnclosingHomes w src start received env m b y k)
     (host : HostAtFinish w src start received env m b y k)
     (accepted : R.Accepts src) (base : R.TrustedBase permits src env start)
     (names : ReaderNames (R.code src).base.params (R.code src).base.source)
     (past : PrefixInduction.Before (R.started src start received) env (fun u => ¬ Race u.trace ∧ Prior u) m)
     (birth : MemberStart (R.started src start received) env m y k b)
-    (bodies : ReadBodies.ReadBodies R.BodyTy)
-    (release : (R.params src).release = releaseParam (R.cells src) bodies.edge)
-    (remaining : (R.params src).remaining = fun pt act _ => bodies.remaining (R.cells src) pt act)
     (texts : ReaderTexts (R.code src).base.params (R.code src).base.source)
     (stay : MembersStayInRegion (R.code src))
     (calls : CallsDeclareWaits (R.code src).base.params (R.code src).base.source = true)
@@ -468,7 +787,13 @@ theorem sourceFirstFromCuts (w : Witness R)
         BirthValues w src start received run L ∧
         ∃ child f n, b.strand? y = some child ∧ child.frames = [f] ∧ f.act = (y,0) ∧
           es[k.index]?.map Prod.fst = some f.point ∧ FirstRun (R.started src start received) env b n y child f := by
-  have roots := bodyReleases (prm := R.params src) bodies (R.cells src) release remaining
+  have prepare := prepareLaunch history
+  have evaluate := prefixOfJudgments read complete same formed permission expressions models sources authority writes claims
+  have roots : ReleaseRoots (R.code src).base.params := by
+    letI : DecidableEq Ty := Ty.decEq
+    obtain ⟨tc,eq⟩ := ReadProgram.Laws.releases read
+    rw [same, eq]
+    exact bodyReleases r.calls.points.bodies tc rfl rfl
   have checks : WaitPoints.Checks (R.code src) (R.typing src) :=
     ⟨(sourceBirth w accepted base names past birth).1, formed, texts, stay, calls⟩
   exact sourceFirst w accepted base names past birth roots checks tells formed members proved

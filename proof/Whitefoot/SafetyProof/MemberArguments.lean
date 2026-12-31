@@ -1,5 +1,6 @@
 module
 
+import all Init.Data.String.Defs
 public import Whitefoot.DescribeProof.RootTypes.Backed
 public import Whitefoot.DescribeProof.RootTypes.Names
 public import Whitefoot.DescribeProof.LoopRows
@@ -316,7 +317,7 @@ theorem borrowedArgument {c : MemberCtx} {p : SPos} {r : StrandReach} {own : Act
       withAtom c.prm c.src own (scopeAt c.f p) (fuel+3) a f = f v := by
     intro f
     rw [DescribeProof.withAtom_borrow (prm := c.prm) (source := c.src) (fuel := fuel+2)
-      borrow rfl rfl (by intro b; exact fun h => nomatch h)]
+      borrow rfl rfl rfl (by intro b; exact fun h => nomatch h)]
     simp only [withPlace, Tree.kids, scope, withSteps, KeyedPlace.borrowed, v]
   have all := atArgument (Q := Q) (k := fun values => .finish (.goto values))
     selected pureArg (fun _ got => .finish _ got)

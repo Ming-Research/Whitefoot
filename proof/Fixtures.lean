@@ -384,6 +384,11 @@ import Fixtures.MemberEntry
 import Fixtures.MemberFirst
 import Fixtures.FirstWrite
 import Fixtures.FirstLaunch
+import Fixtures.Review2358Cuts
+import Fixtures.Review2358Evaluation
+import Fixtures.Review2358Mixed
+import Fixtures.Review2358Reader
+import Fixtures.MemberReading
 import Fixtures.MemberFirstRow
 import Fixtures.MemberOperands
 import Fixtures.MemberArguments

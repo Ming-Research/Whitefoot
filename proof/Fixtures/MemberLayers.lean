@@ -67,8 +67,8 @@ example (formed : SitesFormed code.code) (read : ViewsHaveTheirMembers code.code
 
 open Kernel.ReadProgram in
 include run outer inner earlier below in
-example {given : Kernel.ReadProgram.Given} {src : SourceProgram} {r : Parallel}
-    (read : readParallel given src = .ok r) (complete : r.unread = [])
+example {input : Kernel.ReadProgram.Given} {src : SourceProgram} {r : Parallel}
+    (read : readParallel input src = .ok r) (complete : r.unread = [])
     (same : code.code = r.code) (layers : Layers code env r.judges r.views ms p j y) :
     (∃ site fn m, Indexed r.code f.point site l.index fn m ∧
       (context r.code site fn m).proved = true) ∧
