@@ -68,15 +68,17 @@ private theorem operand_read {d : RowPart C P Ty} {pre post : List (Ev Ty)} {p q
   exact ⟨(U.itself (I.under mem) matched held (by simp)).2.1,
     access_chosen I entry (reads_roots I eq count reads) named ready.1 held⟩
 
-/-- Where a row stands at an exchange of `a` and `b`, both hold owned values,
-and `a` is not strictly above `b`. -/
-theorem exchange_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
+/-- Keep the same exchange event for the history and both reads. -/
+theorem exchange_boundary (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
     (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
     (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) (listed : ∀ l r more,
       RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store (Row.exchange l r more) d.store d.events →
       exchangeNext d.widths d.context d.made 0 0 d.input d.node.evs = true)
     (plain : d.st.reach.redirect = []) {a b : Place} {next : Row P} (row : d.row = Row.exchange a b next) :
-    ∃ x y, d.store.get? a = some (.owned x) ∧ d.store.get? b = some (.owned y) ∧ (a.covers b = true → a = b) := by
+    ∃ pre post p q, Nonempty (Inside d pre post (.swap p q)) ∧
+      d.made = (nodeAccesses d.widths d.context d.input pre).length + (lead d pre p q).length ∧
+      ∃ x y, d.store.get? a = some (.owned x) ∧ d.store.get? b = some (.owned y) ∧
+        (a.covers b = true → a = b) := by
   have path := d.path
   rw [row] at path
   obtain ⟨pre, p, q, post, split, size⟩ := exchange_event _ _ _ _ _ _ _
@@ -131,11 +133,23 @@ theorem exchange_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStat
       rcases List.mem_append.mp hs with hs | hs
       · exact lead_reads s hs
       · rw [List.mem_singleton.mp hs]) readyq partsq namedq entry starts₁
-  refine ⟨x, y, gx, gy, fun cover => ?_⟩
+  refine ⟨pre, post, p, q, ⟨I⟩, count, x, y, gx, gy, fun cover => ?_⟩
   have hY : Chosen I G q Y := hY
   rcases exchange_chosen I hX hY a hP b hQ with eq | apart
   · exact eq
   · simp [Place.overlaps, cover] at apart
+
+/-- Where a row stands at an exchange of `a` and `b`, both hold owned values,
+and `a` is not strictly above `b`. -/
+theorem exchange_apart (d : RowPart C P Ty) (headers : d.R.HeadersMatchTheirStatements)
+    (named : programPlacesNamed d.R.tc d.R.pr d.R.prog = true)
+    (states : readOnlyStatesKept d.R.tc d.R.pr d.R.prog = true) (listed : ∀ l r more,
+      RowPrefix d.st.reach (Code.rowAt d.R.code d.f.point d.f.act) d.m.store (Row.exchange l r more) d.store d.events →
+      exchangeNext d.widths d.context d.made 0 0 d.input d.node.evs = true)
+    (plain : d.st.reach.redirect = []) {a b : Place} {next : Row P} (row : d.row = Row.exchange a b next) :
+    ∃ x y, d.store.get? a = some (.owned x) ∧ d.store.get? b = some (.owned y) ∧ (a.covers b = true → a = b) := by
+  obtain ⟨_,_,_,_,_,_,both⟩ := exchange_boundary d headers named states listed plain row
+  exact both
 
 end EventCut
 

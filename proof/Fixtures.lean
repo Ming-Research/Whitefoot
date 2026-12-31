@@ -283,6 +283,7 @@ import Fixtures.OwnershipTesting
 import Fixtures.OwnershipHeaderTesting
 import Fixtures.OwnershipTargets
 import Fixtures.ExchangeEvents
+import Fixtures.ExchangeDescriptor
 import Fixtures.ExchangeRuns
 import Fixtures.ExchangeTargets
 import Fixtures.OwnershipPayloadWrites
@@ -533,7 +534,6 @@ import Fixtures.ExchangeSlots
 import Fixtures.ExchangePrefix
 import Fixtures.ExchangeProjection
 import Fixtures.ExchangeOffsets
-import Fixtures.ExchangeWalks
 import Fixtures.SelectionPlacesTesting
 import Fixtures.SelectionTaken
 import Fixtures.ClauseReadCounterexamples

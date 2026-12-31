@@ -44,8 +44,7 @@ private theorem ordinary_root {S : State σ} {v : SValuation} {r : String} {base
   dsimp only at named
   split at named
   · cases named; rfl
-  · dsimp only at named
-    split at named
+  · split at named
     · obtain ⟨⟨_, _⟩, _, last⟩ := Option.bind_eq_some_iff.1 named
       dsimp only at last
       split at last <;> cases last
@@ -143,7 +142,7 @@ theorem exchange_in_use (laws : StateLaws σ) {st : State σ} (wf : st.WellForme
       exact tyOf_of_mem (wf_parts wf).1 mem
     exact placesKnown_before laws wf formed type known
 
-private theorem exchange_writable (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
+theorem exchange_writable (laws : StateLaws σ) {st : State σ} (well : st.WellFormed = true)
     {q : PlaceAt} {x ver ref : String} {act : Act σ} (writes : q.writing x ver = some act)
     {before : List (Act σ)} (formed : st.actsFormed before = true)
     (write : act.formedIn (st.applyAll before) = true) (through : q.through = some ref)
@@ -286,16 +285,19 @@ theorem exchange_across {act : ActId} {S T : State σ} {a b : ArrivalAt σ} {v w
   obtain ⟨⟨u, only, at_⟩, kept⟩ := src
   have eq : u = t := List.singleton_inj.mp (only.symm.trans one)
   subst u
-  refine ⟨exchange_reference_after after one place content type at_ (ordinary t one) there,
+  refine ⟨⟨t, exchange_reference_after after one place content type at_ (ordinary t one) there⟩,
     cuts.valid w hw cover ref through, ?_⟩
   intro empty h r el value ht he
   have known := known_of_content content
   have has_ := has_of_tyOf typed
   rw [after.carried.names ref known, after.carried.content has_, content] at value
   rw [after.carried.names ref known, after.carried.type has_, typed] at ht
-  obtain rfl : h = g := Option.some.inj value.symm
-  obtain rfl : r = tr := Option.some.inj ht.symm
-  obtain rfl : el = ty := Option.some.inj (he.symm.trans refers)
+  have eq_ : h = g := Option.some.inj value.symm
+  subst h
+  have eq_ : r = tr := Option.some.inj ht.symm
+  subst r
+  have eq_ : el = ty := Option.some.inj (he.symm.trans refers)
+  subst el
   obtain ⟨e, shape, over⟩ := selected_below (selected_through content type place)
   have mem : e ∈ heldPlaces g := by
     rcases shape with ⟨_, rfl⟩ | ⟨_, _, _, rfl, inside⟩

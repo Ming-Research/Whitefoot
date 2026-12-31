@@ -324,7 +324,7 @@ owners read their conclusions, and they take these.
 | #1910 | `AcceptedCodeFormed`, proved with the order of `srcCode`'s points (`SymCode.Ordered`), and `accepted_states` | none |
 | #1911 | `RowTakesActs` and `ClauseReadsAvailable` from their parts ([its record](LEAN-L8/1911.md)); the statement of `AcceptedOperationsDefined` | #1998 to #2001: the parts; #2002: `AcceptedOperationsDefined`; #2021: what they take of other sources |
 | #1998 | `ExpressionsTakeActs`, which gives `RowsTake.calls` | #1999, #2021 |
-| [#2416](S5-PREMISES/2416.md#results-on-the-module-checkout) | Exchange after its first write. The intermediate history, holder test and address lemmas are proved. `EveryDescribed RowExchanges` remains open | #2224 for the typed exchange site and write composition, #2257 for local map offsets, #2259 for the common cuts. The application and the remaining cases belong to #2416 |
+| [#2224](S5-PREMISES/2224.md#joined-status), [#2416](S5-PREMISES/2416.md#joined-results) | `exchange_second_of_sources` and `exchanges_of_prefixes` connect the cuts and both writes conditionally. `ExchangeSecondTarget` remains open | #2080 event alignment, #2203 paths, #2257 selectors, #2259 prefix facts, #2263 parameter histories, descriptor operands and the holder and projection cases listed in the joined record |
 | #1999 | `ReferencesSelect`, `WritesTakeActs` | #2021 |
 | #2000 | `FormsTakeActs` | #1998, #1999, #2021 |
 | #2001 | `SelectedReadsAvailable` | #1999: `ReferencesSelect` |

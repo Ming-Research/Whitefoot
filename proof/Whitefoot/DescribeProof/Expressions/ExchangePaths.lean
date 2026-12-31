@@ -19,7 +19,7 @@ variable {σ : StateSetting}
 
 /-- The parent of a slot remains an aggregate even if the slot itself
 was just replaced. -/
-private theorem exchange_part {A B : Owned} {p q : Path} {x : Option Owned}
+theorem exchange_part {A B : Owned} {p q : Path} {x : Option Owned}
     (edit : A.setAt p x = some B) (safe : p <+: q → p = q) (ne : q ≠ [])
     (part : A.partAt q = true) : B.partAt q = true := by
   have off : ¬ p <+: q.dropLast := by

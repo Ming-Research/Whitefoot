@@ -114,7 +114,9 @@ theorem exchange_held_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPar
       t.selected v (evalAll σ v S) = false ∧ (t.root,k) ∈ S.holdersOf ref ∧
       (let T := S.perform op
        T.temporaryReference (T.canon ref) = true ∨ T.holdersOf ref ≠ [] →
-         ∃ rv ∈ S.holdersOf ref, rv ∈ T.holdersOf ref ∧ rv.1 ≠ t.root)) ∨
+         ∃ rv ∈ S.holdersOf ref, rv ∈ T.holdersOf ref ∧ (∀ target ∈ S.targetsOf S.nodes.length name, rv.1 ≠ target.root) ∧
+           ∀ u ∈ S.holdersOf ref, u ∈ T.holdersOf ref → ∀ h, a.place u.1 = some h →
+             σ.refValid a.history h.root = true → a.store.get? h ≠ contentIn (evalAll σ v S) (S.canon ref))) ∨
     (let T := S.perform op
      ∃ tg h tr ty, (T.targetsOf T.nodes.length ref).filter (RefTarget.selected w (evalAll σ w T)) = [tg] ∧
        contentIn (evalAll σ w T) (T.canon ref) = some h ∧ T.tyOf (T.canon ref) = some tr ∧
@@ -150,13 +152,14 @@ theorem exchange_held_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPar
     have refers : g.targets.isNone = false := by
       obtain ⟨_,shape,_⟩ := selected_below sel
       rcases shape with ⟨_,rfl⟩ | ⟨_,_,_,rfl,_⟩ <;> rfl
-    by_cases indirect : ∀ name, l.through = some name →
-        ∀ t ∈ S.targetsOf S.nodes.length name, holder ≠ t.root
+    by_cases survivor : ∃ rv ∈ S.holdersOf ref, rv ∈ (S.perform op).holdersOf ref ∧
+        ∃ pos, a.place rv.1 = some pos ∧ σ.refValid a.history pos.root = true ∧ a.store.get? pos = some g
     · right
-      have stable := exchange_other_version (S := S) (r := holder) made (fun _ at_ =>
-        exchange_direct_misses cv own (dest.1 holder at_).1 first loc stored refers) indirect
-      obtain ⟨later,value⟩ := exchange_holder_version wf once write memo mem typed content stable
-      obtain ⟨pos,got,test⟩ := exchange_history_at made taken given cv dest saved first listed loc ok stored sel slots safe
+      obtain ⟨⟨r',k'⟩,oldMem,later,pos',placed,still,found⟩ := survivor
+      have value : contentIn (evalAll σ w (S.perform op)) ((S.perform op).canon ref) = some g := by
+        rw [write.rooted.canon,write.same.content _ (has_of_tyOf typed),memo,content]
+      obtain ⟨pos,got,test⟩ := exchange_history_at made taken given cv dest saved first
+        (holder_kind oldMem).1 placed still found sel slots safe
       have held := PassedLive.holder_valid later pos (test.2 keys) got value
       obtain ⟨_,only,settled⟩ := tracked_name canon (tracked_ref laws wf cv alive live holders)
         content typed refer known
@@ -200,6 +203,13 @@ theorem exchange_held_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPar
       exact through_plain laws write.wf.wellFormed after target capture chosen'.2 now
         (by rw [type]; exact refer) source.at_ selected there (fun _ _ f => by rw [ordinary] at f; cases f)
     · left
+      have indirect : ¬ ∀ name, l.through = some name →
+          ∀ t ∈ S.targetsOf S.nodes.length name, holder ≠ t.root := by
+        intro misses
+        have stable := exchange_other_version (S := S) (r := holder) made (fun _ at_ =>
+          exchange_direct_misses cv own (dest.1 holder at_).1 first loc stored refers) misses
+        have later := (exchange_holder_version wf once write memo mem typed content stable).1
+        exact survivor ⟨(holder,k),mem,later,h,loc,ok,stored⟩
       simp only [Classical.not_forall, ne_eq, Classical.not_not] at indirect
       obtain ⟨name,through,t,among,rfl⟩ := indirect
       refine ⟨name,t,k,through,among,Bool.eq_false_iff.2 fun hit => ?_,mem,?_⟩
@@ -214,7 +224,9 @@ theorem exchange_held_at {C P Ty : Type} [Code C P] [DecidableEq Ty] {d : RowPar
       subst op
       obtain ⟨rv,before,after_,away⟩ := exchange_listed_holder wf form rfl write.wf.wellFormed
         write.rooted (has_of_tyOf typed) holders listing
-      exact ⟨rv,before,after_,away t among⟩
+      refine ⟨rv,before,after_,away,?_⟩
+      intro u hu later pos placed still eq
+      exact survivor ⟨u,hu,later,pos,placed,still,eq.trans content⟩
   · left
     simp only [Classical.not_forall] at keys
     obtain ⟨key,inside,hit⟩ := keys

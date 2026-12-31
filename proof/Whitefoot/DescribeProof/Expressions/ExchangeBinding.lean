@@ -45,7 +45,7 @@ theorem exchange_index_not_holder {s : Store} {p q : Place} {z : Int} {g : Held}
 /-- The target and its backing selectors are spared for different
 reasons. The former still has a root at the read. The latter are
 either outside this activation or backed by sets in its store. -/
-theorem exchange_binding_after (laws : StateLaws σ)
+theorem exchange_spared_binding (laws : StateLaws σ)
     {rd : ActReads σ} {name : String} {fuel : Nat} {operand : Tree} {right : PlaceAt}
     (made : placeActs rd name fuel operand = some (bs, right))
     (once : RootsMade.OneEach S) (formed : S.actsFormed bs = true)
@@ -56,7 +56,7 @@ theorem exchange_binding_after (laws : StateLaws σ)
     (content : contentIn (evalAll σ v S) (S.canon ref) = some g)
     (typed : S.tyOf (S.canon ref) = some tr)
     (selected : selectedPlace σ a.store idx ty g path = some q)
-    (slots : ∀ base es ks, g = .range base es ks → ExchangeSlots base.toPlace es)
+    (spare : PassedLive.Spared g a bs)
     (moves : ∀ root ver p, Act.write root [] .consumed ver ∈ bs → a.place root = some p →
       q.root ≠ p.root ∧ (∃ z, a.store.root? p.root = some (.owned (.int 64 false z))) ∧
       ∀ x ∈ g.selectors, x.root ≠ p.root) :
@@ -68,10 +68,6 @@ theorem exchange_binding_after (laws : StateLaws σ)
     rcases shape with ⟨_, rfl⟩ | ⟨_, _, _, rfl, _⟩ <;> rfl
   have carry := after.carried
   have root := once.listed_ver (List.mem_filter.1 holder).1
-  have spare : PassedLive.Spared g a bs := by
-    intro x k y mem at_
-    obtain ⟨away, _, keys⟩ := moves x k y mem at_
-    exact exchange_consume_spares selected slots away keys
   have evals : Formed.ArgumentActs bs := (Formed.argument_walks rd fuel).place _ _ _ made
   obtain ⟨place, got, still, version⟩ := PassedLive.holder_kept laws (r := r)
     (wellFormed_iff.1 carry.before) formed evals taken ⟨w, given⟩ (by rw [root]; rfl)
@@ -90,6 +86,29 @@ theorem exchange_binding_after (laws : StateLaws σ)
   · intro empty
     rw [empty] at kept
     cases kept
+
+/-- The physical slots suffice to protect a run during a consumption. -/
+theorem exchange_binding_after (laws : StateLaws σ)
+    {rd : ActReads σ} {name : String} {fuel : Nat} {operand : Tree} {right : PlaceAt}
+    (made : placeActs rd name fuel operand = some (bs, right))
+    (once : RootsMade.OneEach S) (formed : S.actsFormed bs = true)
+    (taken : ActsTaken σ S bs a b prior out) (given : out w)
+    (after : AfterTaken act S (S.applyAll bs) a.store b.store v w)
+    {ref : String} {g : Held} {tr ty : σ.Ty} {q : Place} {idx : String → Option Int} {path : SPath}
+    (held : S.holdersOf ref ≠ []) (valid : heldReferenceValid S a v ref = true)
+    (content : contentIn (evalAll σ v S) (S.canon ref) = some g)
+    (typed : S.tyOf (S.canon ref) = some tr)
+    (selected : selectedPlace σ a.store idx ty g path = some q)
+    (slots : ∀ base es ks, g = .range base es ks → ExchangeSlots base.toPlace es)
+    (moves : ∀ root ver p, Act.write root [] .consumed ver ∈ bs → a.place root = some p →
+      q.root ≠ p.root ∧ (∃ z, a.store.root? p.root = some (.owned (.int 64 false z))) ∧
+      ∀ x ∈ g.selectors, x.root ≠ p.root) :
+    heldReferenceValid (S.applyAll bs) b w ref = true ∧ (S.applyAll bs).holdersOf ref ≠ [] := by
+  have spare : PassedLive.Spared g a bs := by
+    intro x k y mem at_
+    obtain ⟨away, _, keys⟩ := moves x k y mem at_
+    exact exchange_consume_spares selected slots away keys
+  exact exchange_spared_binding laws made once formed taken given after held valid content typed selected spare moves
 
 /-- A direct write versions its named root. An indirect one versions
 every candidate root, even those the valuation did not select. -/

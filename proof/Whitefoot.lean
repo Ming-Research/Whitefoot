@@ -2761,6 +2761,7 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeLocated
 public import Whitefoot.DescribeProof.Expressions.ExchangeMiddle
 public import Whitefoot.DescribeProof.Expressions.ExchangeOperands
 public import Whitefoot.DescribeProof.Expressions.ExchangePaths
+public import Whitefoot.DescribeProof.Expressions.ExchangeRange
 public import Whitefoot.DescribeProof.Expressions.ExchangeProved
 public import Whitefoot.DescribeProof.Expressions.ExchangeReads
 public import Whitefoot.DescribeProof.Expressions.ExchangeRecords
@@ -2796,10 +2797,16 @@ public import Whitefoot.DescribeProof.Expressions.ExchangeConsumed
 public import Whitefoot.DescribeProof.Expressions.ExchangeBinding
 public import Whitefoot.DescribeProof.Expressions.ExchangeHistory
 public import Whitefoot.DescribeProof.Expressions.ExchangeDestination
-public import Whitefoot.DescribeProof.Expressions.ExchangeMiddle
 public import Whitefoot.DescribeProof.Expressions.ExchangeOther
 public import Whitefoot.DescribeProof.Expressions.ExchangeListing
 public import Whitefoot.DescribeProof.Expressions.ExchangeHeld
+public import Whitefoot.DescribeProof.Expressions.ExchangeSite
+public import Whitefoot.DescribeProof.Expressions.ExchangeSiteHeld
+public import Whitefoot.DescribeProof.Expressions.ExchangeSecond
+public import Whitefoot.DescribeProof.Expressions.ExchangeOrdinary
+public import Whitefoot.DescribeProof.Expressions.ExchangeBefore
+public import Whitefoot.DescribeProof.Expressions.ExchangeComposition
+public import Whitefoot.DescribeProof.Expressions.ExchangeTemporaryRoot
 public import Whitefoot.DescribeProof.Expressions.ExchangeUnbound
 public import Whitefoot.DescribeProof.Expressions.ExchangeMoves
 public import Whitefoot.DescribeProof.Expressions.ExchangeSteps

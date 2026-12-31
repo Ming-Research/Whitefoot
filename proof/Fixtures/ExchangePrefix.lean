@@ -41,3 +41,36 @@ private def observe (i j k l : Int) : Option (Place × Held × Bool) := do
 #guard observe 0 2 1 2 == some (slot 2, .owned (u 8), false)
 
 end StateCounter.ExchangePrefix
+
+namespace StateCounter.ExchangePrefix
+
+open Kernel RelProbe StateProbe CallPremises
+
+-- Reuse the value read from p in a second binding. The list of
+-- holders is independent of which bindings the history keeps live.
+private def aliases (history : List Root) (input := false) : Option (Nat × Bool × Bool) := do
+  let (initial,a,v) := exchanging 0 2
+  let read := initial.perform (.read "saved" "p" [])
+  let st := read.perform (.declare "alias" "alias" "saved" "bound")
+  let s ← a.store.put (pl "alias") (some (.ref (pl "xs")))
+  let arrival := { a with store := s, history := history }
+  guard (WriteGaps.coveredBy st arrival v)
+  if input then return ((st.holdersOf "saved").length,referenceValid st arrival v "saved",
+    formalValid st arrival "p^")
+  let acts := exchange true
+  let (mid,b,w) ← (acts.take (acts.length - 2)).foldlM taken (st,arrival,v)
+  let .through ref _ _ _ ← acts[acts.length - 2]? | none
+  let final := (acts.drop (acts.length - 2)).foldlM taken (mid,b,w)
+  return ((mid.holdersOf ref).length, referenceValid mid b w ref,
+    (final.bind fun y => y.2.1.store.get? (pl "xs")) == exchanged 0 2)
+
+#guard aliases [rootOf "p",rootOf "alias"] == some (2,true,true)
+#guard aliases [rootOf "p"] == some (2,true,true)
+-- A live alias alone passes the holder test but cannot replace
+-- the formal parameter in the attribution of a write.
+#guard aliases [rootOf "alias"] true == some (2,true,false)
+#guard (aliases [rootOf "alias"]).isNone
+#guard aliases [] true == some (2,false,false)
+#guard (aliases []).isNone
+
+end StateCounter.ExchangePrefix

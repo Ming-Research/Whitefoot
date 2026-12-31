@@ -1,5 +1,8 @@
 module
 
+import all Init.Data.String.Defs
+public import Whitefoot.DescribeProof.Expressions.ExchangeBorrow
+public import Whitefoot.DescribeProof.Expressions.ExchangeSite
 public import Whitefoot.DescribeProof.Expressions.ExchangeCuts
 public import Whitefoot.DescribeProof.Expressions.ExchangeStops
 public import Whitefoot.DescribeProof.Expressions.Taken
@@ -20,11 +23,6 @@ stops.
 namespace Kernel.DescribeProof
 
 open StateProof RootTypes
-
-/-- What the acts say of an operand's value where it is a reference. -/
-def Refers {σ : StateSetting} (q : PlaceAt) (later : List (Act σ)) : Says σ Held := fun st c v h =>
-  ∀ p ks, h = .ref p ks →
-    (c.store.placeExists p = true → q.InUse st later → q.Reads st c v ⟨p, ks⟩) ∧ q.Keys st v ks
 
 section Bare
 
@@ -127,112 +125,44 @@ private theorem bare_evaluated {Q : Type} {E : Prop} {K : Walking (R.setting src
   | gives events y z c out ends taken left _ alike stands =>
     exact .gives events y z c out ends taken left (fun _ _ _ => trivial) alike stands
 
-/-- A step translated as an ordinary offset was not a key-set selection. -/
-private theorem ordinary_steps {σ : StateSetting} {rd : ActReads σ} {name : String}
-    {s : Tree} {o c : Tok} {a : List Tree}
-    (kids : s.kids = [.leaf o, .node "atom" a, .leaf c]) (key : rd.key s = some .set) :
-    ∀ (fuel j : Nat) (steps : List Tree) (as : List (Act σ)) (path : SPath),
-      stepsActs rd name fuel j steps = some (as, path) → s ∉ steps
-  | 0, _, _, _, _, h => by unfold stepsActs at h; cases h
-  | _ + 1, _, [], _, _, _ => by simp
-  | fuel + 1, j, t :: rest, _, _, h => by
-    unfold stepsActs at h
-    split at h
-    · split at h
-      · split at h
-        · cases h
-        · next noKey =>
-          split at h
-          · next xs i ys path _ tail =>
-            intro mem
-            rcases List.mem_cons.mp mem with eq | later
-            · subst t
-              rw [key] at noKey
-              cases noKey
-            · exact ordinary_steps kids key fuel (j + 1) rest ys path tail later
-          · cases h
-      · split at h
-        · cases h
-        · cases h
-        · next st notIndex wild =>
-          obtain ⟨⟨ys, path⟩, tail, _⟩ := Option.map_eq_some_iff.1 h
-          intro mem
-          rcases List.mem_cons.mp mem with eq | later
-          · subst t
-            unfold wildStep at wild
-            rw [kids] at wild
-            dsimp only at wild
-            split at wild
-            · cases wild
-              exact notIndex _ rfl
-            · cases wild
-          · exact ordinary_steps kids key fuel (j + 1) rest ys path tail later
-    · cases h
+/-- A descriptor question arises only for an argument of the typed
+exchange at this occurrence in the row. -/
+def ExchangeArgument (R : Reader) (src : SourceProgram) (f : Frame SourcePt) (fn : SourceFn)
+    (rd : ActReads (R.setting src)) (q : SPos) (written : Tree → Tree) (a : Tree) : Prop :=
+  ∃ e ck n n' l r, (q, written e) ∈ typedExprs fn ∧ RowOrigin R src f fn rd q written e ∧
+    e.kids = [.node "call" ck] ∧ resolveCall (R.params src) (R.source src) (.node "call" ck) = .exchange ∧
+    callArgs ck = [(n,l),(n',r)] ∧ (a = l ∨ a = r)
 
-/-- A located operand cannot end at the selection of a whole set of
-entries. In the range case the last offset is after the range step. -/
-private theorem ordinary_operand {σ : StateSetting} {rd : ActReads σ} {name : String} {fuel : Nat}
-    {p : Tree} {acts : List (Act σ)} {z : PlaceAt} (made : placeActs rd name fuel p = some (acts, z)) :
-    entriesBorrow? rd.key p = none := by
-  cases picked : entriesBorrow? rd.key p with
-  | none => rfl
-  | some pair =>
-  exfalso
-  obtain ⟨s, o, a, c, last, kids, key⟩ := entriesBorrow?_last picked
-  cases fuel with
-  | zero => unfold placeActs at made; cases made
-  | succ fuel =>
-  unfold placeActs at made
-  split at made
-  · next x steps hk =>
-    rw [hk] at last
-    obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
-    dsimp only at made
-    split at made
-    · next sub rest hd =>
-      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
-      obtain ⟨_, _, made⟩ := Option.bind_eq_some_iff.1 made
-      obtain ⟨⟨bs, path⟩, tail, _⟩ := Option.bind_eq_some_iff.1 made
-      obtain ⟨cut, ranged⟩ := cut_first _ _ hd
-      rw [cut] at last
-      cases rest with
-      | nil =>
-        rw [← List.cons_append, List.getLast?_concat] at last
-        have eq : sub = s := Option.some.inj last
-        subst sub
-        rw [kids] at ranged
-        cases ranged
-      | cons t ts =>
-        rw [last_after] at last
-        exact ordinary_steps kids key _ _ _ _ _ tail (List.mem_of_getLast? last)
-    · cases steps with
-      | nil =>
-        have eq : Tree.node "pbase" [.leaf x] = s := Option.some.inj last
-        rw [← eq] at kids
-        cases kids
-      | cons t rest =>
-        dsimp only at made
-        split at made
-        · next ref =>
-          obtain ⟨⟨bs, path⟩, tail, _⟩ := Option.map_eq_some_iff.1 made
-          cases rest with
-          | nil =>
-            have eq : t = s := Option.some.inj last
-            subst t
-            unfold isReferentStep at ref
-            rw [kids] at ref
-            cases ref
-          | cons u us =>
-            have fin : (u :: us).getLast? = some s := by simpa using last
-            exact ordinary_steps kids key _ _ _ _ _ tail (List.mem_of_getLast? fin)
-        · obtain ⟨⟨bs, path⟩, tail, _⟩ := Option.map_eq_some_iff.1 made
-          have fin : (t :: rest).getLast? = some s := by simpa using last
-          exact ordinary_steps kids key _ _ _ _ _ tail (List.mem_of_getLast? fin)
-  · cases made
+/-- A storage selector is evaluated by the descriptor row. At an
+exchange the acts preceding the read contain only the place walk.
+This case needs a separate account of a stop at the selector. -/
+def ExchangeDescriptorWalk : Prop :=
+  ∀ {R : Reader} {src : SourceProgram} {env : Env} {start : EntryStart} {received : start.Formed}
+    {m : Machine SourcePt} {prior : List (Machine SourcePt)} {s : StrandId} {f : Frame SourcePt}
+    {fn : SourceFn} {rd : ActReads (R.setting src)} {q : SPos} {written : Tree → Tree}
+    {w : Witness R} {permits : HostPermits} {strand : Strand SourcePt}
+    (h : DescribePremises w permits src env start received) (free : RaceFreeRuns (R.started src start received) env)
+    (reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m)
+    (ready : Ready m s f) (found : m.strand? s = some strand) (plain : strand.reach.redirect = [])
+    (writes : WritesTake R src env start m prior),
+    let K := cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False)
+    OperandPremises env start received m prior s f K fn rd q written →
+    ∀ o p d, runBorrow? p = none → entriesBorrow? ((R.params src).key (R.source src)) p = none →
+    measured? (R.params src) (R.source src) p = none →
+    descriptorBorrow? ((R.params src).storage (R.source src)) p = some d →
+    (q, written (atomExpr (.node "atom" [.node "borrow_expr" [o,p]]))) ∈ typedExprs fn →
+    RowOrigin R src f fn rd q written p →
+    ExchangeArgument R src f fn rd q written (.node "atom" [.node "borrow_expr" [o,p]]) →
+    ∀ fuel fuel' name acts z, placeActs rd name fuel' p = some (acts,z) →
+    ∀ later st b held acc k, EdgeOf R src m prior s f (acts ++ later) st b held →
+    NamesPlaced rd.names f.readAct st b held →
+    K.Stands (descriptorRow (R.params src) (R.source src) f.readAct rd.names fuel d k) acc st b →
+    Evaluated K (descriptorRow (R.params src) (R.source src) f.readAct rd.names fuel d) k acts
+      (Refers z later) (Alike False) z.paths acc st b held
 
 /-- Either form of an operand is taken, and its value refers to the place
 the acts name. -/
-theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
+theorem referred_evaluated (descriptors : ExchangeDescriptorWalk) (places : PlacesStep) (forms : ReferencesForm) (entries : EntriesForm)
     (selections : SelectionForm)
     {h : DescribePremises w permits src env start received} {free : RaceFreeRuns (R.started src start received) env}
     {reach : Reaches (R.started src start received) env (Machine.start (R.started src start received)) m}
@@ -242,6 +172,7 @@ theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm) (entri
       (cutting (rowWalking (h.runsAt free reach) (h.tries free) ready found plain writes False)) fn rd q written)
     {a p : Tree} (atom : a.prod = "atom") (typed : (q, written (atomExpr a)) ∈ typedExprs fn)
     (origin : RowOrigin R src f fn rd q written a)
+    (argument : ExchangeArgument R src f fn rd q written a)
     (refers : referredPlace? a = some p)
     (ordinary : runBorrow? p = none ∧ ∀ o, a = .node "atom" [.node "borrow_expr" [o, p]] →
       measured? (R.params src) (R.source src) p = none)
@@ -282,18 +213,28 @@ theorem referred_evaluated (places : PlacesStep) (forms : ReferencesForm) (entri
     rw [← back] at typedPlace
     have one : entriesBorrow? ((R.params src).key (R.source src)) p = none := by
       rw [← reading_key listed]
-      exact ordinary_operand made
+      exact exchange_no_set_borrow made
     have measure : ∀ e, measured? (R.params src) (R.source src) p ≠ some (e, .entries) := by
       intro e is
       rw [ordinary.2 o rfl] at is
       cases is
+    have fromRow : RowOrigin R src f fn rd q written p :=
+      (origin.kid (u := .node "borrow_expr" [o, p]) List.mem_cons_self).kid (List.mem_cons_of_mem _ List.mem_cons_self)
+    cases single : descriptorBorrow? ((R.params src).storage (R.source src)) p with
+    | some d =>
+      have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
+          (.node "atom" [.node "borrow_expr" [o, p]]) : (Held → Row SourcePt) → Row SourcePt) =
+          descriptorRow (R.params src) (R.source src) f.readAct rd.names fuel d :=
+        funext fun k => withAtom_descriptor (n := .node "atom" [.node "borrow_expr" [o, p]]) rfl ordinary.1 one single measure k
+      rw [walk] at row ⊢
+      exact descriptors h free reach ready found plain writes given o p d ordinary.1 one (ordinary.2 o rfl) single typed fromRow argument
+        fuel fuel' name acts z made later st b held acc k edge placed row
+    | none =>
     have walk : (withAtom (R.params src) (R.source src) f.readAct rd.names (fuel + 1)
         (.node "atom" [.node "borrow_expr" [o, p]]) : (Held → Row SourcePt) → Row SourcePt) =
         fun k => withPlace (R.params src) (R.source src) f.readAct rd.names fuel p fun y => k y.borrowed :=
-      funext fun k => withAtom_borrow (n := .node "atom" [.node "borrow_expr" [o, p]]) rfl ordinary.1 one measure k
+      funext fun k => withAtom_borrow (n := .node "atom" [.node "borrow_expr" [o, p]]) rfl ordinary.1 one single measure k
     rw [walk] at row ⊢
-    have fromRow : RowOrigin R src f fn rd q written p :=
-      (origin.kid (u := .node "borrow_expr" [o, p]) List.mem_cons_self).kid (List.mem_cons_of_mem _ List.mem_cons_self)
     have first := (operands_taken places forms entries selections given fuel).1.places fuel (Nat.le_refl _) p isPlace (.inl typedPlace) fromRow
       fuel' name acts z made later st b held acc _ edge placed row
     exact Evaluated.map (g := KeyedPlace.borrowed) (g' := KeyedPlace.borrowed) first

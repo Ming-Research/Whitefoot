@@ -36,4 +36,20 @@ private def lookup (write offset : Nat) (xs : List Place) : Option (Place × Pat
 #guard (lookup 1 1 [slot 0, (pl "other").below (Layout.slotPath 1)]).isNone
 #guard lookup 1 1 child.reverse == some (slot 0, [1])
 
+-- For a captured whole list the index is a suffix. A slot edit
+-- preserves it even at the same slot. Editing the length instead
+-- shows why mere disjointness of machine paths is insufficient.
+private def suffixAfter (edit : Path) (x : Owned) : Option (Place × Path) := do
+  let version ← (CallValues.slots [7,8,9] 4).setAt edit (some x)
+  let base := pl "xs"
+  let src : RangeSource := ⟨"xs", "saved", none, []⟩
+  let pair ← src.address (elements true) (fun _ => some 1) (some base) none
+    (some (.ref base [])) (some (T.ref list)) (some version) [.index "j"]
+  guard (version.partAt pair.2)
+  return pair
+
+#guard suffixAfter (Layout.slotPath 0) (u 8) == some (slot 1, Layout.slotPath 1)
+#guard suffixAfter (Layout.slotPath 1) (u 7) == some (slot 1, Layout.slotPath 1)
+#guard (suffixAfter [Layout.len] (u 1)).isNone
+
 end StateCounter.ExchangeProjection

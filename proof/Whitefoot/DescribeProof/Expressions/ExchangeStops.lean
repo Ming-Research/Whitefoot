@@ -65,21 +65,22 @@ private theorem past_names {names : List String} (past : PastRun σ st v act nam
 
 private theorem reading_path {q : PlaceAt} {x : String} (read : q.reading x = some act) :
     (∃ p ∈ q.paths, act.place? = some p) ∧ ¬ SiteUndefined σ st v act := by
-  have simple : ∀ a : Act σ, a.interval? = none → (∀ n r args ty, a ≠ .row n r args ty) →
+  have simple : ∀ a : Act σ, a.interval? = none → ¬ PastDescriptor σ st v a → (∀ n r args ty, a ≠ .row n r args ty) →
       ¬ SiteUndefined σ st v a := by
-    rintro a none_ other (⟨n, r, args, ty, _, eq, _⟩ | ⟨_, _, _, _, _, interval, _⟩)
+    rintro a none_ descriptor other (⟨n, r, args, ty, _, eq, _⟩ | past | ⟨_, _, _, _, _, interval, _⟩)
     · exact other n r args ty eq
+    · exact descriptor past
     · rw [none_] at interval
       cases interval
   unfold PlaceAt.reading at read
   split at read
   · next r hr =>
     cases read
-    exact ⟨⟨⟨.root r, q.path⟩, by simp [PlaceAt.paths, hr], rfl⟩, simple _ rfl (fun _ _ _ _ eq => nomatch eq)⟩
+    exact ⟨⟨⟨.root r, q.path⟩, by simp [PlaceAt.paths, hr], rfl⟩, simple _ rfl (fun h => h) (fun _ _ _ _ eq => nomatch eq)⟩
   · next hr =>
     obtain ⟨ref, through, rfl⟩ := Option.map_eq_some_iff.mp read
     exact ⟨⟨⟨.through ref, q.path⟩, by simp [PlaceAt.paths, hr, through], rfl⟩,
-      simple _ rfl (fun _ _ _ _ eq => nomatch eq)⟩
+      simple _ rfl (fun h => h) (fun _ _ _ _ eq => nomatch eq)⟩
 
 /-- Discharge either place's delayed failure at its own read. -/
 theorem exchange_stopped (hl : StateLaws σ) {xs between post : List (Act σ)} {q : PlaceAt} {x why : String}
