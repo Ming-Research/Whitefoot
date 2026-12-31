@@ -520,20 +520,8 @@ theorem shares {x : Found} {lower upper : Int} (h : ok x lower upper = true) (ru
               CoversUnder (siteStateSetting source) s₁ a₁ v₁ ∧ CoversUnder (siteStateSetting source) s₂ a₂ v₂ ∧
               ∀ n ∈ enter.nodes, contentIn (evalAll _ v₁ s₁) n.name = contentIn (evalAll _ v₂ s₂) n.name := by
   obtain ⟨e, acts, info, st, a, b, prior, out, loops, n, l⟩ := launched h (fun _ => True) ([], 0)
-  obtain ⟨v, start, look, wf, _, each⟩ := iteration_entries rules ordered sound l.listed l.into l.look l.run l.edge l.range
-  refine ⟨siteActs st acts, b, n.root, l.store, ?_⟩
-  intro y₁ y₂ z₁ z₂ fresh₁ fresh₂ low₁ high₁ zero₁ bound₁ low₂ high₂ zero₂ bound₂
-  obtain ⟨w₁, _, _, from₁, enters₁, in₁⟩ := each y₁ z₁ fresh₁ low₁ high₁ zero₁ bound₁
-  obtain ⟨w₂, _, _, from₂, enters₂, in₂⟩ := each y₂ z₂ fresh₂ low₂ high₂ zero₂ bound₂
-  refine ⟨⟨x.loop, start, launchedAt b y₁ n.root z₁, FromLaunch (siteActs st acts) b out, w₁⟩,
-    ⟨x.loop, start, launchedAt b y₂ n.root z₂, FromLaunch (siteActs st acts) b out, w₂⟩,
-    rfl, rfl, rfl, rfl, ?_⟩
-  intro p₁ p₂ a₁ a₂ prior₁ prior₂ loops₁ loops₂ run₁ run₂
-  obtain ⟨s₁, v₁, found₁, point₁, sub₁, kept₁⟩ := member_covered rules ordered sound look enters₁ run₁
-  obtain ⟨s₂, v₂, found₂, point₂, sub₂, kept₂⟩ := member_covered rules ordered sound look enters₂ run₂
-  exact ⟨s₁, s₂, v₁, v₂, found₁, found₂, point₁.measured.covered, point₂.measured.covered,
-    members_share wf enters₁.measured.wf.wellFormed enters₂.measured.wf.wellFormed point₁.measured.wf.wellFormed
-      point₂.measured.wf.wellFormed in₁ in₂ from₁ from₂ sub₁ sub₂ kept₁ kept₂⟩
+  exact ⟨siteActs st acts, b, n.root, l.store,
+    iterations_share rules ordered sound l.listed l.into l.look l.run l.edge l.range⟩
 
 def declares {σ : StateSetting} : Act σ → Bool
   | .declare .. => true
