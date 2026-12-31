@@ -44,35 +44,36 @@ def PlainCut (tc : TypeCells T) (v : Valuation) (s : Store) (x : Sel) (front : L
 
 private theorem under_cut (sub : front <+: ts) (nd : .deref ∉ ts)
     (plain : PlainCut tc v s x front) (walk : StandsFrom tc v s x ts y)
-    {p : Place} (mem : p ∈ y.places) (cov : p.covers z = true) :
-    LiesOn tc v s x front support z := by
+    {p : Place} (mem : p ∈ y.places) (cov : p.covers z = true)
+    (nf : z.root.isFrozen = false) : LiesOn tc v s x front support z := by
   obtain ⟨tail, rfl⟩ := sub
   obtain ⟨u, before, after⟩ := from_append (ViewsProof.stepsFrom_of_held walk.1 walk.2)
   have stands : StandsFrom tc v s x front u := ⟨held_steps before, fold_steps before⟩
   have enc := RowComparison.encloses_steps (fun h => nd (List.mem_append.mpr (.inr h))) after
     (RowComparison.encloses_self u)
-  obtain ⟨q, cell, above⟩ := enc.1 p mem
+  obtain ⟨q, cell, above⟩ := (enc.1 p mem).under ((ov_frozen_covers cov).symm.trans nf)
   rcases cell with place | ⟨b, es, _, eq, keyed, _⟩
   · exact .inr ⟨u, .inl stands, q, place, ov_covers_trans above cov⟩
   · cases eq
     exact absurd keyed (by simp [plain b es stands])
 
 /-- Support before the cut remains support. A deeper observation
-falls under the terminal selection of the shorter path. -/
+falls under the terminal selection of the shorter path, unless it is in a
+frozen value, which the path enters by a handle. -/
 theorem liesOn_cut (sub : front <+: ts) (nd : .deref ∉ ts)
-    (plain : front ≠ ts → PlainCut tc v s x front) (lies : LiesOn tc v s x ts support z) :
-    LiesOn tc v s x front support z := by
+    (plain : front ≠ ts → PlainCut tc v s x front) (lies : LiesOn tc v s x ts support z)
+    (nf : z.root.isFrozen = false) : LiesOn tc v s x front support z := by
   by_cases same : front = ts
   · exact same.symm ▸ lies
   have ok := plain same
   rcases lies with ⟨supp, n, walk⟩ | ⟨y, walk, p, mem, cov⟩
   · rcases List.prefix_or_prefix_of_prefix sub (List.take_prefix n ts) with shorter | longer
-    · exact under_cut shorter (fun h => nd (List.mem_of_mem_take h)) ok walk List.mem_cons_self (ov_covers_refl z)
+    · exact under_cut shorter (fun h => nd (List.mem_of_mem_take h)) ok walk List.mem_cons_self (ov_covers_refl z) nf
     · refine .inl ⟨supp, (ts.take n).length, ?_⟩
       rw [← List.prefix_iff_eq_take.mp longer]
       exact walk
   · rcases walk with full | ⟨pre, t, lo, hi, u, rfl, walk, cut⟩
-    · exact under_cut sub nd ok full mem cov
+    · exact under_cut sub nd ok full mem cov nf
     · have len : front.length ≤ pre.length := by
         have le := sub.length_le
         have ne : front.length ≠ (pre ++ [StepR.range t lo hi]).length := by
@@ -83,7 +84,7 @@ theorem liesOn_cut (sub : front <+: ts) (nd : .deref ∉ ts)
         omega
       obtain ⟨q, hq, above⟩ := clipped_under cut mem
       exact under_cut (List.prefix_of_prefix_length_le sub (List.prefix_append _ _) len)
-        (fun h => nd (List.mem_append.mpr (.inl h))) ok walk hq (ov_covers_trans above cov)
+        (fun h => nd (List.mem_append.mpr (.inl h))) ok walk hq (ov_covers_trans above cov) nf
 
 variable [PointReading P] [TypeSys T] [ContractReads K] {actual formal : Boundary T K} {site : CallSite}
   {r : Realization T P} {m : Machine P} {fr : Frame P} {fn : String} {i : Nat}
@@ -109,7 +110,7 @@ def CoverPaths (r : Realization T P) (m : Machine P) (fn : String) (i : Nat)
 theorem bound_selection (paths : DirectPaths r m fr fn i site actual o v ch targets)
     (cuts : CoverPaths r m fn i site actual formal o v ch targets fr)
     {a : ComparedPart} (origin : EntryApart.ArgumentOrigin actual o v m.store targets a)
-    (nd : a.descriptor = false) :
+    (nd : a.descriptor = false) (nf : a.place.root.isFrozen = false) :
     ∃ e, SuppliedComparison.Origin actual site.args a e ∧ Selection r m fr fn i a e ∧
       ∀ f, FromEffect actual formal site.args a e f → Selection r m fr fn i a f := by
   obtain ⟨e, src, l, x, y, ts, us, target, hl, held, pre, plain, shapes, vals, res, steps, write, lies⟩ :=
@@ -128,7 +129,7 @@ theorem bound_selection (paths : DirectPaths r m fr fn i site actual o v ch targ
     hf.cover hl shapes vals res
   refine selection_of_path paths.cells held pre (fun h => plain (List.mem_of_mem_take h))
     (from_take shapes k) (positions_take vals k) resolve parts (fun w => ⟨(write w).1, ?_⟩)
-    (liesOn_cut (List.take_prefix k ts) plain unkeyed lies)
+    (liesOn_cut (List.take_prefix k ts) plain unkeyed lies nf)
   have cover := hf.cover
   simp only [covers, Bool.and_eq_true, (write w).2, Bool.not_true, Bool.false_or] at cover
   exact cover.1.1.2
@@ -160,6 +161,8 @@ theorem bound_installed {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ
     (paths : DirectPaths r m fr fn i site actual o v ch (targetOf (σ := σ) params))
     (cuts : CoverPaths r m fn i site actual formal o v ch (targetOf (σ := σ) params) fr)
     (inside : InternalPairs actual formal site sig m.store params)
+    (written : ∀ parts, comparisonParts σ sig m.store params = some parts →
+      ∀ a ∈ parts, a.writes = true → a.place.root.isFrozen = false)
     (same : arrival.entry = arrival.store)
     (order : sig.params = params.map fun e => (e.name, e.ty, (σ.referent e.ty).isSome))
     (placed : ∀ e ∈ params, ∃ p, arrival.place e.name = some p ∧ arrival.store.get? p = some e.held)
@@ -174,6 +177,6 @@ theorem bound_installed {σ : StateSetting} {sig : EntrySig σ} {tyOf : T → σ
   show ComparedPart.separated (parts ++ []) = true
   rw [List.append_nil]
   exact SuppliedComparison.transfer (parts := parts) judged agree (fun a ha => bound_selection paths cuts (origins a ha))
-    (inside parts eq)
+    (written parts eq) (inside parts eq)
 
 end Kernel.DescribeProof.EntryArguments

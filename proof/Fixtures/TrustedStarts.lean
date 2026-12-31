@@ -873,7 +873,7 @@ theorem no_call {K : Type} [TypeSys Ty] [ContractReads K] {b : Boundary Ty K}
   have lawful : LawfulCells o.tc := cells.symm ▸ actualCells_lawful (Inventory.of []) L3.segmentsLengths
   have apart := CallProof.entry_apart made lawful made.selects (fun _ _ => trivial)
   have outside := (apart.removed false true "v" "w" [] [] window .last read write
-    (by decide) trivial trivial rfl rfl a ⟨rfl, rfl⟩).1 0 (.one first)
+    (by decide) trivial trivial rfl rfl a rfl ⟨rfl, rfl⟩).1 0 (.one first)
     (by simp [PlainSteps]) ⟨rfl, rfl⟩
   have same : first = a := outside.1 rfl
   exact (by decide : first ≠ a) same

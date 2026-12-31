@@ -232,6 +232,38 @@ example (twice : Bool) : CallProof.PathsKept prog (code twice) real {} entryCall
     CallProof.PathsKept prog (code twice) real {} entryCall (ms twice) 5 :=
   ⟨(turns twice 0 (by decide)).paths, (turns twice 5 (by decide)).paths⟩
 
+/-- A check that every path passes holds of a call whose places resolve to paths. -/
+private theorem path_checks {view : OverlapAt FTy} (same : view.resolve = exact) {test : Loc FTy → Bool}
+    (paths : ∀ p, test (.path p) = true) (site : CallSite) (callee : Boundary FTy Clause) :
+    writtenCallChecks view test site callee = true := by
+  have each : ∀ a, (view.resolve a).all test = true := by
+    intro a
+    cases found : view.resolve a with
+    | none => rfl
+    | some l =>
+      rw [same] at found
+      rw [(exact_some found).2]
+      exact paths _
+  refine Bool.and_eq_true_iff.mpr ⟨List.all_eq_true.mpr fun e _ => ?_, List.all_eq_true.mpr fun e _ => ?_⟩
+  · exact Bool.or_eq_true_iff.mpr (.inr (each _))
+  · refine Bool.or_eq_true_iff.mpr (.inr ?_)
+    split
+    · exact List.all_eq_true.mpr fun a _ => each a
+    · rfl
+
+theorem routes (twice : Bool) : CallProof.CheckedRoutes prog (code twice) real {} entryCall (ms twice) 1 where
+  entry := by
+    intro fn f b at_
+    have here : real.site (Code.entry (code twice) : Pt) = some ("main", 0) := by cases twice <;> decide +kernel
+    obtain ⟨rfl, _⟩ := Prod.mk.inj (Option.some.inj (here.symm.trans at_.site))
+    obtain rfl := Option.some.inj (main_fn.symm.trans at_.fn)
+    decide +kernel
+  call := by
+    intro j _ s st g gn k gf gb site callee _ at_ node resolved
+    have agree : writtenRoutesAgree prog real.states = true := by decide +kernel
+    exact Bool.and_eq_true_iff.mpr ⟨CallProof.static_routes agree at_.fn at_.body node resolved,
+      path_checks rfl (fun _ => rfl) site callee⟩
+
 /-- The arguments of the call are apart in the store the call is made in. -/
 theorem call_apart (twice : Bool) : ArgumentsApart real (ms twice 1) (head (ms twice 1)) "main" 1 callsDirect
     fFn.boundary (args ([], 0)) := by
@@ -242,7 +274,7 @@ theorem call_apart (twice : Bool) : ArgumentsApart real (ms twice 1) (head (ms t
       (ms twice 1).store [] = .ok (ms twice 1).store [] (.call (1, 0) (args ([], 0)) [] (0, 2)) := by
     rw [head_call, head_act]
     rfl
-  exact (turns twice 1 (by decide)).argumentsApart (basis twice) ((realizes twice).2.2 _)
+  exact (turns twice 1 (by decide)).argumentsApart (basis twice) (routes twice) ((realizes twice).2.2 _)
     (fun _ _ _ _ _ _ _ _ l _ _ _ _ _ res => by
       rw [(exact_some res).2]
       rfl) run at_ rfl f_boundary ran rfl

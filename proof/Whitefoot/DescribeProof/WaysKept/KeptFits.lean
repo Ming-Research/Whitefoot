@@ -132,6 +132,7 @@ theorem kept_present {w : Ongoing R.run} {m₁ n : Machine P} {st : Strand P} {f
     exact ⟨c, hc, over⟩
   exact ⟨holds, wrote, under⟩
 
+omit [DecidableEq Ty] in
 /-- What there was before a call is of no frozen value. -/
 theorem _root_.Kernel.CallWrites.Ongoing.old_unfrozen {w : Ongoing R.run} {r : Root} (older : w.Old r) :
     r.isFrozen = false := by

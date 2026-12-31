@@ -307,7 +307,7 @@ theorem pointed_owned {now : Prop} {K : Machine P → Prop} (reach : R.run.Reach
         have user := Creation.declared_name names body decl
         rw [Store.get?_root] at get
         rcases WaitingWrites.reference_name reach run (g := k) (rest := below) ⟨f :: above, by simp [stack, frames]⟩ point
-            body get targets with ⟨t', ref⟩ | ⟨y, rfl⟩
+            body get targets with ⟨t', ref⟩ | ⟨y, _, rfl⟩
         · rw [decl] at ref
           cases ref
         · rw [Creation.entry_machine] at user
@@ -398,7 +398,7 @@ theorem argument_typed (reach : R.run.Reached m) (agreed : R.run.AgreedRun m) (r
   have user := Creation.declared_name formed body decl
   obtain ⟨rest, frames⟩ := run'.2.2.2.2.2
   rcases WaitingWrites.reference_name after run' (g := g) (rest := rest) (by rw [frames]; exact List.suffix_refl _)
-      (by rw [point]; exact enter) body bound targets with ⟨t', ref⟩ | ⟨y, rfl⟩
+      (by rw [point]; exact enter) body bound targets with ⟨t', ref⟩ | ⟨y, _, rfl⟩
   · rw [decl] at ref
     cases ref
   · rw [Creation.entry_machine] at user
@@ -499,7 +499,16 @@ theorem start_pointed {now : Prop} {K : Machine P → Prop} (reach : R.run.Reach
         · rw [eq, EntryStart.lookup_of_mem nd two] at found
           exact (Option.some.inj found).symm
       obtain ⟨z, sel, typed⟩ := args.selections y t param v one
-      obtain ⟨T, ty⟩ := SharesKept.selects_typed targets sel (SharesKept.arg_placed typed) (points_selects place)
+      have outside : z.storage.root.isFrozen = false := by
+        cases v with
+        | owned => cases targets
+        | ref q ks =>
+          cases sel
+          exact plain _ _ bound q (ref_places.mpr (.inl rfl))
+        | range b es ks =>
+          cases sel
+          exact plain _ _ bound _ (range_places.mpr (.inr (.inl rfl)))
+      obtain ⟨T, ty⟩ := SharesKept.selects_typed targets sel (SharesKept.arg_placed outside typed) (points_selects place)
       rw [root] at ty
       exact ⟨_, T, ty⟩
   exact ⟨pointed, fun v get => pointed_owned reach (StartState.running reach.2.2.1) rfl pointed get⟩

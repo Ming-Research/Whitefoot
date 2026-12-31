@@ -152,13 +152,13 @@ step reads the environment, the machine records its trace, every running
 frame's step realizes its node (`realizedAt`) under the valuation that gives a
 symbol its own number, every object a strand's atomic statement holds or
 has begun on lives (`statementObjectsLiveB`), the word of each cell a stored
-handle names is there (`wordsThereB`), and no stored handle is of a frozen
-object (`handlesOrdinary`). Begins are checked against the
+handle names is there (`wordsThereB`), and each stored handle of a frozen
+object finds a value of its type (`handlesFit`). Begins are checked against the
 creations on the walked path, which the walk carries (`createdAlong`). -/
 def realizedTest (L : Lowered) (m : Machine Pt) : Bool :=
   envFree L m && m.record && realizedAt L cells L.prog L.pr { node := fun p => some p } Sym.own L.insOf m &&
     statementObjectsLiveB m && HandleTypes.wordsThereB cells L.prog { node := fun p => some p } m &&
-    Probe.InOrderRuns.handlesOrdinary L cells L.prog { node := fun p => some p } m
+    Probe.InOrderRuns.handlesFit L cells L.prog { node := fun p => some p } m
 
 /-- The test at each machine where no strand has a step: the trace has no
 race by events. -/
@@ -196,12 +196,11 @@ theorem realizedTest_words (L : Lowered) (env : Env) (m : Machine Pt) (h : reali
   simp only [realizedTest, Bool.and_eq_true] at h
   exact HandleTypes.words_tested reach h.1.2
 
-/-- The test at each machine of the walk gives the fit of frozen values: no
-stored handle is of one. -/
+/-- The test at each machine of the walk gives the fit of frozen values. -/
 theorem realizedTest_frozen (L : Lowered) (env : Env) (m : Machine Pt) (h : realizedTest L m = true) :
     FrozenContentsFit L env cells L.prog { node := fun p => some p } m := by
   simp only [realizedTest, Bool.and_eq_true] at h
-  exact Probe.InOrderRuns.fit_of_ordinary h.2
+  exact Probe.InOrderRuns.fit_of_handles h.2
 
 /-- The test at each end gives that the begins were typed. -/
 theorem typedEnd_ok (a : Created T) (m : Machine Pt) (h : typedEnd a m = true) : a.ok = true :=

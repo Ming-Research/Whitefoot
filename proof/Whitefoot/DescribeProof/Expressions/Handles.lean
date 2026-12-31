@@ -150,7 +150,7 @@ theorem waiting_resolution {C P Ty : Type} [Code C P] [DecidableEq Ty] {R : SeqR
       root := fun z own => root_good rfl fun u ty =>
         ⟨(there z (ready.2 z own)).1, live_fit fits (ready.2 z own) (typed z u ty)⟩
       constant := fun z _ => root_good rfl fun u ty =>
-        ⟨rfl, constantsHeld_fit (constantsHeld_reached reach.2.2.2.1 reach.2.2.1) ty⟩
+        ⟨rfl, constantsHeld_fit (reach.2.2.1.constantsHeld reach.2.2.2.1) ty⟩
       held := fun z through => by
         obtain ⟨holder, found, valid⟩ := ready.1 z through
         exact readable z (by simp [AState.readable, found, valid])

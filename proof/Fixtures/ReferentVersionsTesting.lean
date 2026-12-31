@@ -194,7 +194,7 @@ private def fieldsOf (i : Nat) : Body String :=
     row := [rowWrites "p", rowWrites "q" [.field i]] }
 
 example : ParameterWritesApart saved (fieldsOf 1) savedAt :=
-  parameterWritesApart (by decide)
+  parameterWritesApart (s := saved) (b := fieldsOf 1) (act := savedAt) (by decide) (by decide)
 
 example : ¬ ParameterWritesApart saved (fieldsOf 0) savedAt := by
   intro apart

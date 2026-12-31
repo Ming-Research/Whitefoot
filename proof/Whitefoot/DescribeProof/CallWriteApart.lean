@@ -158,7 +158,7 @@ theorem call_written (K : RowFacts R w permits src env entryStart received m pri
   letI := R.bodyTypes src
   have laws := K.premises.laws
   have rooted := formed_roots (call_formed K.premises.accepts K.premises.reads into state).1
-  obtain ⟨ver, _, mem, hver, _, _⟩ := place_root laws cover hz
+  obtain ⟨ver, _, mem, hver, hp0, root⟩ := place_root laws cover hz
   obtain ⟨y, hy, writes, param, steps, l, x, res, sel, reaches, found⟩ :=
     K.reach.called start before info after st0 a held into state on v hv cover z hz d hd
   obtain ⟨ty, t', _, h, x', hty, F, _, _, member⟩ := formal_at K on cover rooted mem hd (t := a.store) fun _ _ => rfl
@@ -170,7 +170,8 @@ theorem call_written (K : RowFacts R w permits src env entryStart received m pri
   obtain ⟨X, stands, q, hq, under⟩ := reaches.stands
   refine ⟨reaches.writable, CallAttributed.call_attributed (k := k) F.listed F.read
     (K.reach.evaluated [] _ a held on z.1 d hd).1 entry res' sh vals hd F.held hver hty F.mode F.sel stands reaches.variants
-    reaches.fits (CallProof.deref_of.1 direct) reaches.measures hq under reaches.around
+    reaches.fits (CallProof.deref_of.1 direct) reaches.measures hq under
+    (by rw [root]; exact formal_ordinary K on cover rooted mem hd hp0) reaches.around
     (fun row mem => found ver ty t' h k hver hty member F.held row mem us sh vals)⟩
 
 /-- A place a call writes is attributed to the caller's row, and is apart from what every
@@ -246,7 +247,7 @@ theorem call_apart (K : RowFacts R w permits src env entryStart received m prior
       obtain ⟨ty0, _, _, _, _, hty0, F0, content0, _⟩ := formal_at K on cover rooted mem0 hd0 (T.at_ mem0 hd0)
       have source : UnderRow.Placed fn.boundary o (w.callVal m f) m.store f.act d0.parameter z.2 := by
         refine placed_of_attributed (step := false) K.node.lawful K.node.cells T.wrote F0 K.node.whole K.node.below T.since
-          hd0 hver0 hty0 ?_
+          hd0 hver0 hty0 (by rw [root]; exact formal_ordinary K on cover rooted mem0 hd0 hp0) ?_
         rw [attributed_at (a := a) (b := { a with store := t }) hd0 F0.held F0.held rfl rfl content0]
         exact attributed
       obtain ⟨ty, _, _, h, _, hty, F, content, _⟩ := formal_at K on cover rooted mem hd (T.at_ mem hd)
