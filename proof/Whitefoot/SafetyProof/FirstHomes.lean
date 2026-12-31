@@ -348,11 +348,9 @@ private theorem initialHost {prm : RowParams} {src : Source} {pt : SourcePt} {w 
     obtain ⟨es,i,second⟩ := item
     have first : second = false := by
       unfold listStage? at stage
-      rw [phase] at stage
-      split at stage <;> try contradiction
-      split at stage <;> try contradiction
-      simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at stage
-      exact stage.2.2.symm
+      simp only [phase, ↓reduceIte] at stage
+      repeat' split at stage
+      all_goals cases stage <;> rfl
     subst second
     simp only [stage] at path
     obtain ⟨_,_,_,called,_⟩ := hostBeforeRelocation listRow_called path
