@@ -40,7 +40,7 @@ package «whitefoot-proof» where
 lean_lib Whitefoot where
   roots := #[`Whitefoot, `Fixtures]
   globs := #[.one `Whitefoot, .andSubmodules `Fixtures]
-  precompileModules := true
+  precompileModules := false
 
 -- Building `StandardAxioms` fails when any declaration of the model
 -- or of `Fixtures` depends on an axiom beyond Lean's standard three.
