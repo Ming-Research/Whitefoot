@@ -319,7 +319,8 @@ theorem site {s : SourceSite} (ok : ReferenceRun c.code)
             · obtain ⟨stage, group⟩ := Bool.and_eq_true_iff.mp leave
               exact .inr ⟨eq_of_beq stage, group⟩
           · intro j e actual _ _ _
-            refine ⟨Homes.entry ok checked before.1 mem found form made actual _ (by simp), ?_⟩
+            refine ⟨Homes.entry ok checked before.1 mem found form made actual _
+              (List.append_ne_nil_of_right_ne_nil _ (List.cons_ne_nil _ _)), ?_⟩
             obtain ⟨p, _, created⟩ :=
               (ReferenceChecks.runEntries (c := c.code) (pt := f.point) form made).2 j e actual
             obtain ⟨_, _, ⟨_, _, called⟩ | own⟩ := RowReasons.siteMember_entry created

@@ -98,10 +98,11 @@ theorem writeOwned {v : Owned} {next : Row SourcePt} (rest : Keeps code inside a
     · cases row
 
 /-- A read of a binding that may be handed back yields the value stored for it. -/
-theorem readCarried {r : String} (away : inside.isSome = true → a.1 ≠ []) (out : Output code r)
+theorem readCarried {r : String} (out : Output code r)
     (rest : ∀ h, External (match inside with
       | none => h
-      | some v => v.held a h) → Keeps code inside a (k h)) :
+      | some v => v.held a h) → Keeps code inside a (k h))
+    (away : inside.isSome = true → a.1 ≠ []) :
     Keeps code inside a (.read (.binding a r) k) := by
   intro reach s t acc evs ctl direct before row
   have moved : relocated inside a (.read (.binding a r) k) =
@@ -111,7 +112,7 @@ theorem readCarried {r : String} (away : inside.isSome = true → a.1 ≠ []) (o
   have here : (Place.binding (homeIn inside a r) r).redirectBy reach.redirect =
       .binding (homeIn inside a r) r := by rw [direct]; rfl
   obtain ⟨_, h, got, ran⟩ := Varied.of_read here row
-  exact rest h (External.relocated away (before _ r out h got)) direct before ran
+  exact rest h (External.relocated (before _ r out h got) away) direct before ran
 
 private theorem operands : OperandRelation (fun (row _ : Row SourcePt) => Keeps code inside a row) where
   outside := fun why => outside why
@@ -457,11 +458,12 @@ theorem owned (ok : ownedExpr prm src e = true) (rest : ∀ v, Keeps code inside
   · cases ok
 
 /-- A bare name is read whole from the activation it stands for. -/
-theorem copy {r : String} (away : inside.isSome = true → a.1 ≠ [])
+theorem copy {r : String}
     (resolved : aliased prm src scope e = some r) (out : Output code r)
     (rest : ∀ h, External (match inside with
       | none => h
-      | some v => v.held a h) → Keeps code inside a (k h)) :
+      | some v => v.held a h) → Keeps code inside a (k h))
+    (away : inside.isSome = true → a.1 ≠ []) :
     Keeps code inside a (withExpr prm src a scope fuel e k) := by
   unfold aliased at resolved
   split at resolved
@@ -486,7 +488,7 @@ theorem copy {r : String} (away : inside.isSome = true → a.1 ≠ [])
           rw [bare]
           have name : wholeName scope (.node "place" [.node "pbase" [.leaf x]]) = some r := by
             simpa only [wholeName, Tree.kids] using resolved
-          exact whole name (readCarried away out rest)
+          exact whole name (readCarried out rest away)
         · grind
     · cases resolved
   · cases resolved
@@ -505,7 +507,7 @@ theorem value (homes : Homes roots a pt)
     · obtain ⟨r, resolved, mem⟩ := (Option.any_eq_true _ _).mp ok
       exact borrow resolved fun path => rest _ fun _ => homes.borrow (by simpa using mem) path
     · obtain ⟨r, resolved, mem⟩ := (Option.any_eq_true _ _).mp ok
-      exact copy homes.2 resolved (List.contains_iff_mem.mp mem) fun h outer => rest h fun _ => outer
+      exact copy resolved (List.contains_iff_mem.mp mem) (fun h outer => rest h fun _ => outer) homes.2
 
 #print axioms expression
 #print axioms owned

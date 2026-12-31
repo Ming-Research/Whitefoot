@@ -9,9 +9,9 @@ kept (`LastBound.whole`) must select the slots stored there. [PAR-1] gives the
 end: that of the source run in order (`MemberProbe.wrongWithSkipped`), with the
 slots written here.
 
-No rule of the source checks is taken for granted. The programs with loops,
-exchanges and calls lie outside what `CheckedRoots` accepts, and the ledger must
-follow them all the same. -/
+No rule of the source checks is taken for granted. The programs with loops
+and calls lie outside what `CheckedRoots` accepts, and the ledger must follow
+them all the same. -/
 
 namespace ReferenceHandBackTesting
 
@@ -199,7 +199,6 @@ def outside : List Case := [
   { program := relaunched, returns := 6, launches := 5 },
   { program := headerLaunch, returns := 5, launches := 2 },
   { program := laterSkip, returns := 2, launches := 3 },
-  { program := exchange, returns := 2, launches := 2 },
   { program := called, returns := 1, launches := 1 }]
 
 /-! ## Groups that the source checks accept -/
@@ -257,6 +256,7 @@ def endingAlone : Program :=
     sites := some [run [5, 0, 0] 2, run [7] 2] }
 
 def within : List Case := [
+  { program := exchange, returns := 2, launches := 2 },
   { program := threeLayers, returns := 3, launches := 1 },
   { program := bothArms, skipped := [([3, 0, 0], 2, .run)], returns := 2, launches := 1 },
   { program := lastWriter, returns := 2, launches := 1 },
@@ -366,8 +366,8 @@ def refusals (c : SiteCode) (roots : List String) : List String :=
     if got == expected then none else some s!"{p.name}: refused by {got}, expected {expected}"
   unless problems.isEmpty do throw <| IO.userError ("\n".intercalate problems)
 
--- The proof does not follow loops, the exchange or calls, so the source
--- checks must refuse the programs above that have them.
+-- The proof does not follow loops or calls, so the source checks must refuse
+-- the programs above that have them.
 #guard outside.all fun x => !accepted x.program.code roots &&
   !accepted x.program.code [binderName "a" [0]] && !accepted x.program.code []
 

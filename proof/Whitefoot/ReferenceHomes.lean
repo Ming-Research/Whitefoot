@@ -137,10 +137,11 @@ theorem sameInside (ok : ReferenceRun c.code) (past : Followed c env m L)
 
 /-- Relocation into a member moves only places of the member's own activation. -/
 theorem _root_.Kernel.ReferenceRoots.External.relocated {inside : Option MemberAt} {a : ActId} {h : Held}
-    (away : inside.isSome = true → a.1 ≠ []) (outer : External h) :
+    (outer : External h) : (inside.isSome = true → a.1 ≠ []) →
     External (match inside with
       | none => h
       | some v => v.held a h) := by
+  intro away
   cases inside with
   | none => exact outer
   | some v =>
