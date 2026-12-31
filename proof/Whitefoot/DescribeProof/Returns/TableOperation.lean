@@ -32,7 +32,10 @@ theorem instance_outside {id : String} {i : Modules.Inst}
   cases found : windowRows.find? (·.op.spelling == id) with
   | none => rfl
   | some row =>
-    have same : row.op.spelling = id := beq_iff_eq.mp (List.find?_some found)
+    have hit : (row.op.spelling == id) = true := by
+      have h := List.find?_some found
+      exact h
+    have same : row.op.spelling = id := beq_iff_eq.mp hit
     exact (distinct row.op same.symm).elim
 
 /-- Invert the two branches of the reader's operationOf. The
