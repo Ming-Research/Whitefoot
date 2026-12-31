@@ -405,8 +405,9 @@ theorem ranged_same (places : PlacesStep) (forms : ReferencesForm) (entries : En
       rw [same]
       exact range_reach (base := .ref kp.place kp.keys) (fuel := n) keys ends gives two
     obtain ⟨b2, out2, v2, taken2, store, holds2, covers2, reads2⟩ :=
-      base_found (h := h) (free := free) (reach := reach) places forms entries selections given baseProd baseTyped baseOrigin parts.base edgeB placed stands cut one used
-      (exists_above (reached_over reachK) (emptied.exists_before live there)) some_
+      base_found (h := h) (free := free) (reach := reach) places forms entries selections given baseProd baseTyped
+        baseOrigin parts.base edgeB placed stands cut one used
+        (exists_above (reached_over reachK) (emptied.exists_before live there)) some_
     exact ⟨b2, out2, v2, kp, taken2, holds2, covers2, reads2, by rw [store]; exact emptied, used, reachK⟩
   have rootlessB : Formed.Rootless bs := (Formed.walks_rootless rd depth).place _ _ _ parts.base
   have goodB : st.actsFormed bs = true := by
