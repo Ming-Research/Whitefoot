@@ -47,3 +47,23 @@ established.
 
 The temporary workflow that ran both scripts is in commits 36cf3908e8 and
 d49e8074dd.
+
+## A larger sample, with attribution
+
+`attribute.py` repeats the witnesses on ten hosted runners, five a sanitizer,
+beside the sanitized corpus programs (25 minutes), alone (15) and beside 12
+busy loops (5). It records waits for a processor, long sleeps and timer gaps
+of the virtual processors. `under-load.py` counted a preempted thread as
+waiting only when the kernel gave its state as 0; kernels that mark
+preemption with 0x100 were missed, so its records of waits are incomplete.
+
+A late run is the host's when the waits for a processor and the processor
+gaps on its threads, overlaps counted once, make up the time over 44 ms. It is
+the runtime's when they do not. If late runs occur beside the corpus and are
+the host's, none may occur alone: otherwise competition from the corpus is not
+their only cause.
+
+`broken.py` runs the witnesses on a runtime that never hands a role over, one
+that also never asks for a yield, and one that serves nothing after a yield.
+A witness, as it is or changed, is kept only if it notices the faults it
+covers; `ready-meeting.wf` is the variant that places every run.

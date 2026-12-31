@@ -1,0 +1,61 @@
+name: tmp-timing-flakes
+on:
+  push:
+    branches: ['wf-try/**']
+jobs:
+  broken:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v7
+      - name: Run the witnesses on runtimes broken on purpose
+        env:
+          WHITEFOOT_CHECK_TIMEOUT: 4000
+        run: |
+          export WHITEFOOT_SCRATCH_ROOT="$RUNNER_TEMP/whitefoot" CARGO_TARGET_DIR="$RUNNER_TEMP/target"
+          sh .github/host-toolchain.sh start sanitizers
+          sh .github/host-toolchain.sh wait sanitizers
+          perl .github/run-check.pl tmp-broken python3 -u research/investigations/timing-test-flakes/broken.py "$RUNNER_TEMP/broken"
+  attribute:
+    name: attribute ${{ matrix.sanitizer }} ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address, thread]
+        n: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up
+        run: |
+          echo "WHITEFOOT_SCRATCH_ROOT=$RUNNER_TEMP/whitefoot" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/target" >> "$GITHUB_ENV"
+          echo "WHITEFOOT_CHECK_TIMEOUT=2400" >> "$GITHUB_ENV"
+          sh .github/host-toolchain.sh start sanitizers
+          sudo sysctl -w kernel.core_pattern=core
+          nproc
+          grep -m 1 'model name' /proc/cpuinfo
+      - name: Build the compiler and the corpus
+        run: |
+          perl .github/run-check.pl tmp-build cargo build --manifest-path compiler/Cargo.toml --profile gate --bin whitefootc --locked
+          make -C compiler test-build-sanitized-corpus
+      - name: Wait for the toolchain and install the tracer
+        run: |
+          sh .github/host-toolchain.sh wait sanitizers
+          sudo apt-get install -y --no-install-recommends bpftrace > /dev/null
+      - name: Beside the corpus
+        run: perl .github/run-check.pl tmp-corpus python3 -u research/investigations/timing-test-flakes/attribute.py "$CARGO_TARGET_DIR/gate/whitefootc" "$RUNNER_TEMP/corpus" ${{ matrix.sanitizer }} corpus 1500
+      - name: Alone
+        if: ${{ !cancelled() }}
+        run: perl .github/run-check.pl tmp-alone python3 -u research/investigations/timing-test-flakes/attribute.py "$CARGO_TARGET_DIR/gate/whitefootc" "$RUNNER_TEMP/alone" ${{ matrix.sanitizer }} alone 900
+      - name: Beside 12 busy loops
+        if: ${{ !cancelled() }}
+        run: perl .github/run-check.pl tmp-loops python3 -u research/investigations/timing-test-flakes/attribute.py "$CARGO_TARGET_DIR/gate/whitefootc" "$RUNNER_TEMP/loops" ${{ matrix.sanitizer }} 12 300
+      - name: How long the timing tests take one at a time
+        if: ${{ !cancelled() && matrix.n == 1 }}
+        run: |
+          part=${{ matrix.sanitizer == 'address' && 'asan' || 'tsan' }}
+          began=$(date +%s)
+          make -C compiler test-corpus-$part SANITIZER_FILTER="--test-threads=1 programs::busy_driver:: programs::contexts::a_periodic_sleeping" 2>&1 | tail -30
+          echo "$part one at a time: $(($(date +%s) - began)) s"
