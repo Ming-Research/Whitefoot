@@ -1,5 +1,6 @@
 module
 
+public import Whitefoot.RegionSteps
 public import Whitefoot.StateProof.Writes.Observations
 public import Whitefoot.StateProof.Extend.Acts
 public import Whitefoot.StateProof.Header.Iterations

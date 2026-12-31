@@ -182,7 +182,7 @@ theorem flat_congr {α β : Type} {f g : α → List β} : ∀ (l : List α), (�
   | [], _ => rfl
   | a :: l, h => by
     rw [List.flatMap_cons, List.flatMap_cons, h a List.mem_cons_self,
-      flat_congr l.1 fun x hx => h x (List.mem_cons_of_mem _ hx)]
+      flat_congr l fun x hx => h x (List.mem_cons_of_mem _ hx)]
 
 /-- **Contents alike at each part one observes** are observed alike. -/
 theorem observe_alike (laws : StateLaws σ) (i : String → Option Int) : ∀ (o : ObservationPath) (base : Path)
