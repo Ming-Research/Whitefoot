@@ -58,7 +58,7 @@ private theorem same_length_subscripts {p q : SPath} {here there : String → Op
 
 /-- An index of a location whose root the incoming target does not have is
 given no value. -/
-theorem indexValues_other (hr : (r, ls) ∈ h.summaries) (one : incomingTargets I v r = [t])
+theorem indexValues_other (one : incomingTargets I v r = [t])
     (off : l.root ≠ t.root) {x : String} (hx : x ∈ (h.indexPath r l.root l.path).subscripts) :
     h.indexValues I v x = none := by
   cases found : h.indexValues I v x with

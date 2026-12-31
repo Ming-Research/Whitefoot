@@ -123,7 +123,7 @@ theorem OriginStep.withVal {m n : Machine P} {src : StepSource} {act : ActId} {o
     {prior origin : Holder Ty → Loc Ty → Prop} (h : OriginStep Q m n src act old next prior origin)
     (val : Machine P → Frame P → Valuation) : OriginStep (Q.withVal val) m n src act old next prior origin := by
   cases h with
-  | kept => exact .kept
+  | kept value => exact .kept value
   | entry fresh found top same point decl => exact .entry fresh found top same point decl
   | edge d k G program source turn step same read goes =>
     exact .edge d k G program source turn step same read goes
@@ -417,7 +417,7 @@ theorem Cut.delivered (h : Cut Q ms ss b reads n tracks vs) (a : ActId) :
     cases turn with
     | ordinary source =>
       cases source with
-      | kept =>
+      | kept _ =>
         obtain ⟨j, hj, same, delivered⟩ := ih (Nat.le_of_succ_le le)
         exact ⟨j, Nat.le_succ_of_le hj, same, delivered⟩
       | entry fresh found top same point decl =>

@@ -86,7 +86,7 @@ theorem host_landings {past future : ActId → List (Nat × Nat)} {old : ActId �
     have both := Paths.account (R := R) (m := m) (old := old h.act) current free after found mem
       point body settled (accounts h.act).operands (.inl rfl)
     have kept : Landing R.toRealized m n src h.act (old h.act) (origins h.act) (past h.act)
-        (old h.act) (origins h.act) := ⟨both.1, both.2, fun _ _ => rfl, .kept⟩
+        (old h.act) (origins h.act) := ⟨both.1, both.2, fun _ _ => rfl, .kept (.inl rfl)⟩
     by_cases empty : future h.act = []
     · rw [empty]
       exact ⟨_, _, ⟨by simp, kept.account.paths⟩, kept.update, kept.waiting, kept.history⟩

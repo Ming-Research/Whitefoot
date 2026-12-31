@@ -117,14 +117,16 @@ structure RowStates (d : RowDone C P T) (at_ : Nat → State σ) (reads : Nat �
 /-- Each path of the row's history is the path of the state's one target. -/
 theorem RowStates.follows {d : RowDone C P T} {at_ : Nat → State σ} {reads : Nat → SValuation} {val : Valuation}
     (row : RowStates d at_ reads val) {tracks : Holder T → Loc T → Prop}
-    (start : ∀ g ∈ d.input.holders, g.invalid = none → ∀ L, tracks g L → Aligned (at_ 0) (reads 0) val g.name L) :
+    (start : ∀ g ∈ d.input.holders, g.invalid = none →
+      ∀ L ∈ g.targets, tracks g L → Aligned (at_ 0) (reads 0) val g.name L) :
     ∀ (rev post : List (Ev T)), d.node.evs = rev.reverse ++ post →
-      ∀ g ∈ (d.captures rev.reverse).input.holders, g.invalid = none → ∀ L, CaptureArrival.history d tracks rev g L →
+      ∀ g ∈ (d.captures rev.reverse).input.holders, g.invalid = none →
+        ∀ L ∈ g.targets, CaptureArrival.history d tracks rev g L →
         Aligned (at_ rev.length) (reads rev.length) val g.name L
-  | [], _, _, g, mem, valid, L, track => by
+  | [], _, _, g, mem, valid, L, hL, track => by
     have input : (d.captures []).input = d.input := (d.capturePositions []).2.2.1
-    exact start g (input ▸ mem) valid L track
-  | e :: rev, post, split, g, mem, valid, L, track => by
+    exact start g (input ▸ mem) valid L hL track
+  | e :: rev, post, split, g, mem, valid, L, hL, track => by
     have split' : d.node.evs = rev.reverse ++ e :: post := by
       rw [split, List.reverse_cons, List.append_assoc]
       rfl
@@ -134,7 +136,7 @@ theorem RowStates.follows {d : RowDone C P T} {at_ : Nat → State σ} {reads : 
     show Aligned (at_ (rev.length + 1)) (reads (rev.length + 1)) val g.name L
     cases track with
     | kept before unbound unopened prior =>
-      have here := earlier g before valid L prior
+      have here := earlier g before valid L hL prior
       obtain ⟨t, ⟨ver, root, _⟩, _⟩ := id here
       have facts := row.kept _ e post split' g before unbound unopened ver (len ▸ root)
       rw [len] at facts
@@ -159,7 +161,7 @@ theorem RowStates.follows {d : RowDone C P T} {at_ : Nat → State σ} {reads : 
       | @through src steps parent l holder found usable member prior =>
         have before := List.mem_of_find?_eq_some found
         have named : parent.name = src := by simpa using List.find?_some found
-        have here := earlier parent before usable l prior
+        have here := earlier parent before usable l member prior
         rw [named] at here
         have forms := row.projected _ e post split' g.name src steps written parent before named usable
         rw [len] at forms
@@ -168,8 +170,10 @@ theorem RowStates.follows {d : RowDone C P T} {at_ : Nat → State σ} {reads : 
 /-- What a completed row leaves for the edge out of it. -/
 theorem RowStates.finished {d : RowDone C P T} {at_ : Nat → State σ} {reads : Nat → SValuation} {val : Valuation}
     (row : RowStates d at_ reads val) {tracks : Holder T → Loc T → Prop}
-    (start : ∀ g ∈ d.input.holders, g.invalid = none → ∀ L, tracks g L → Aligned (at_ 0) (reads 0) val g.name L) :
-    ∀ g ∈ d.output.holders, g.invalid = none → ∀ L, CaptureArrival.history d tracks d.node.evs.reverse g L →
+    (start : ∀ g ∈ d.input.holders, g.invalid = none →
+      ∀ L ∈ g.targets, tracks g L → Aligned (at_ 0) (reads 0) val g.name L) :
+    ∀ g ∈ d.output.holders, g.invalid = none →
+      ∀ L ∈ g.targets, CaptureArrival.history d tracks d.node.evs.reverse g L →
       Aligned (at_ d.node.evs.length) (reads d.node.evs.length) val g.name L := by
   have all := row.follows start d.node.evs.reverse [] (by simp)
   rw [List.reverse_reverse, List.length_reverse, (d.capturePositions d.node.evs).2.2.1, ← d.output_after] at all
@@ -178,14 +182,14 @@ theorem RowStates.finished {d : RowDone C P T} {at_ : Nat → State σ} {reads :
 /-- An edge keeps the paths of the references its destination does not rename. -/
 theorem carried_over {d : RowDone C P T} {j : Nat} {G : TargetMap} {tracks : Holder T → Loc T → Prop}
     {next : Valuation} {I S : State σ} {v u : SValuation} (formal : ∀ x, S.formal? x = I.formal? x)
-    (done : ∀ g ∈ d.output.holders, g.invalid = none → ∀ L,
+    (done : ∀ g ∈ d.output.holders, g.invalid = none → ∀ L ∈ g.targets,
       CaptureArrival.history d tracks d.node.evs.reverse g L → Aligned I v (d.R.val d.m d.f) g.name L)
     {x : Holder T} {L : Loc T} (track : Arrived d j G tracks next x L) (off : x.name ∉ reboundAt d.b j)
     (usable : ∀ g ∈ d.output.holders, g.name = x.name → g.invalid = none) (follows : Follows I S v u x.name) :
     Aligned S u next x.name L := by
   obtain ⟨g, mem, same, w, tr, root, _, keep⟩ := track
   obtain ⟨steps, values⟩ := keep off
-  have here := done g mem (usable g mem same) w.loc tr.2.1
+  have here := done g mem (usable g mem same) w.loc tr.1.member tr.2.1
   rw [same] at here
   exact here.moved follows formal root steps fun i hi => values i (Loc.mem_syms_of_known hi)
 
@@ -199,7 +203,7 @@ theorem edge_selects {d : RowDone C P T} {j : Nat} {G : TargetMap} {tracks : Hol
     (A : HeaderArrived.Arrived E I h nexts a0 a v0 v (h.atArrival E I a v (h.indexValues I v)))
     (path : Corresponds tc own rt b j heads input E I h a act v (h.atArrival E I a v (h.indexValues I v))
       (h.atArrival E I a v (h.indexValues I v)))
-    (done : ∀ g ∈ d.output.holders, g.invalid = none → ∀ L,
+    (done : ∀ g ∈ d.output.holders, g.invalid = none → ∀ L ∈ g.targets,
       CaptureArrival.history d tracks d.node.evs.reverse g L → Aligned I v (d.R.val d.m d.f) g.name L)
     {x : Holder T} (mem : x ∈ input.holders) (req : required (reboundAt b j) x = true)
     (placed : a.place x.name = some (Place.binding act x.name))
@@ -210,7 +214,7 @@ theorem edge_selects {d : RowDone C P T} {j : Nat} {G : TargetMap} {tracks : Hol
     Selects tc own j E I h v (h.atArrival E I a v (h.indexValues I v)) next x L := by
   obtain ⟨g, out, same, w, tr, root, turn, _⟩ := track
   obtain ⟨agree, retained⟩ := turn renamed
-  have here := done g out (usable g out same) w.loc tr.2.1
+  have here := done g out (usable g out same) w.loc tr.1.member tr.2.1
   rw [same] at here
   obtain ⟨t, picked, rooted, reads⟩ := here
   exact delivered_selects read A path mem req placed live facts picked rooted reads root agree retained

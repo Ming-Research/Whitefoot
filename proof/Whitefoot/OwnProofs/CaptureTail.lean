@@ -197,6 +197,6 @@ theorem tail_frames [PointReading P] {y : Strand P}
     rw [silent _ waits]
     have both := Paths.account (R := d.R) (m := d.m) (old := old g.act) (reads := []) kept free after
       found dest site.waits.point site.waits.body site.waits.state (by simp) (.inl rfl)
-    exact ⟨_, _, both.1, both.2, fun _ _ => rfl, .kept⟩
+    exact ⟨_, _, both.1, both.2, fun _ _ => rfl, .kept (.inl rfl)⟩
 
 end Kernel.CaptureArrival

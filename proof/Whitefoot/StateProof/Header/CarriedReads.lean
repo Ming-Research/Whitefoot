@@ -180,7 +180,7 @@ identity of the visits still in force, and the references saved there. -/
 structure Carried (heads : Nat → Option String) (S : State σ) (u : SValuation) (val : Valuation)
     (hs : List (Holder T)) (tracks : Holder T → Loc T → Prop) (Known : Sym → Prop)
     (saved : Nat → String → Option Held) : Prop where
-  paths : ∀ g ∈ hs, g.invalid = none → ∀ L, tracks g L → Aligned S u val g.name L
+  paths : ∀ g ∈ hs, g.invalid = none → ∀ L ∈ g.targets, tracks g L → Aligned S u val g.name L
   named : ∀ i, Known i → ∃ l g root tags e head, i = .header l g root tags e ∧ heads l = some head ∧
     S.has (headSummary head g) = true
   reads : ∀ i, Known i → ∀ x, identityIn heads S i = some x →
@@ -209,7 +209,7 @@ theorem Carried.grown {hs hs' : List (Holder T)} {tracks tracks' : Holder T → 
     (c : Carried heads I v val hs tracks Known saved) (B : Between I I S v u)
     (fewer : ∀ i, Known' i → Known i) (less : ∀ l g y, saved' l g = some y → saved l g = some y)
     (same : ∀ i, Known' i → next i = val i)
-    (paths : ∀ g ∈ hs', g.invalid = none → ∀ L, tracks' g L → Aligned S u next g.name L) :
+    (paths : ∀ g ∈ hs', g.invalid = none → ∀ L ∈ g.targets, tracks' g L → Aligned S u next g.name L) :
     Carried heads S u next hs' tracks' Known' saved' := by
   refine ⟨paths, ?_, ?_, ?_⟩
   · intro i known
@@ -262,10 +262,10 @@ theorem Carried.visited {act : ActId} {hs : List (Holder T)} {before tracks : Ho
     (one : Distinct (headerSummaries E h) b j input)
     (nodes : ∀ n ∈ E.nodes, n ∈ I.nodes)
     (chosen : ∀ g ∈ input.holders, g.invalid = none → ∃ L ∈ g.targets, tracks g L)
-    (selects : ∀ g ∈ input.holders, required (reboundAt b j) g = true → ∀ L, tracks g L →
+    (selects : ∀ g ∈ input.holders, required (reboundAt b j) g = true → ∀ L ∈ g.targets, tracks g L →
       Selects tc own j E I h v (h.atArrival E I a v (h.indexValues I v)) next g L)
     (others : ∀ u, HeaderInputs σ E h a v u → Between E I (headerSummaries E h) v u →
-      ∀ g ∈ input.holders, g.invalid = none → g.name ∉ reboundAt b j → ∀ L, tracks g L →
+      ∀ g ∈ input.holders, g.invalid = none → g.name ∉ reboundAt b j → ∀ L ∈ g.targets, tracks g L →
         Aligned (headerSummaries E h) u next g.name L)
     (placed : ∀ g ∈ input.holders, required (reboundAt b j) g = true → a.place g.name = some (Place.binding act g.name))
     (fits : ∀ i, HeaderSyms b j input i →
@@ -279,7 +279,7 @@ theorem Carried.visited {act : ActId} {hs : List (Holder T)} {before tracks : Ho
       have valid : g.invalid = none := by
         simpa using (Bool.and_eq_true_iff.1 req).1
       obtain ⟨L, hL, track⟩ := chosen g mem valid
-      exact ⟨L, hL, selects g mem req L track⟩) fits
+      exact ⟨L, hL, selects g mem req L hL track⟩) fits
   obtain ⟨cover, inputs, summary⟩ := free_covered A ix keeps ha from_
   have B : Between E I (headerSummaries E h) v (h.atArrival E I a v ix) :=
     ⟨A.wf, A.shares.wf, A.wfS, nodes, A.sub, formal_known A.wf A.shares.wf A.shares.known,
@@ -291,12 +291,12 @@ theorem Carried.visited {act : ActId} {hs : List (Holder T)} {before tracks : Ho
     obtain ⟨_, _, D⟩ := (summariesShape A.ok).done _ _ hr
     exact has_of_node? (x := h.summaryName g.name) D.value
   refine ⟨h.atArrival E I a v ix, cover, inputs, summary, ?_, ?_, ?_, ?_⟩
-  · intro g mem valid L track
+  · intro g mem valid L hL track
     by_cases bound : g.name ∈ reboundAt b j
     · have req : required (reboundAt b j) g = true := by
         simp [required, valid, List.contains_iff_mem.2 bound]
-      exact selects_picks A keeps (selects g mem req L track)
-    · exact others _ inputs B g mem valid bound L track
+      exact selects_picks A keeps (selects g mem req L hL track)
+    · exact others _ inputs B g mem valid bound L hL track
   · intro i known
     rcases known with syms | ⟨known, outer⟩
     · obtain ⟨g, mem, req, l, hl, inL⟩ := syms

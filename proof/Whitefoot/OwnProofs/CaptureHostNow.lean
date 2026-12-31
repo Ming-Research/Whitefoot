@@ -170,7 +170,7 @@ theorem edited_frames [PointReading P] {children : List StrandId} {p : P} {y : S
     rw [silent _ waits]
     have both := Paths.account (R := d.R) (m := d.m) (old := old g.act) (reads := []) held free after
       found was site.waits.point site.waits.body site.waits.state (by simp) (.inl rfl)
-    exact ⟨_, _, both.1, both.2, fun _ _ => rfl, .kept⟩
+    exact ⟨_, _, both.1, both.2, fun _ _ => rfl, .kept (.inl rfl)⟩
 
 theorem host_frames [PointReading P] {p : P} {y : Strand P}
     {past future : ActId → List (Nat × Nat)} {old : ActId → Valuation}

@@ -110,7 +110,8 @@ theorem Account.after_return {m1 : Machine P} {g h : Frame P} {rest : List (Fram
     (silent : h.act ∈ waitingActs (commit m1 e) → reads = []) :
     ∃ next, Account R.toRealized (commit m1 e) h.act tracks reads next ∧
       Advances R.toRealized m (commit m1 e) h.act (R.val m h) next ∧
-      (h.act ∈ waitingActs m → h.act ∈ waitingActs (commit m1 e) → next = R.val m h) := by
+      (h.act ∈ waitingActs m → h.act ∈ waitingActs (commit m1 e) → next = R.val m h) ∧
+      Resumes R.toRealized (commit m1 e) h.act (R.val m h) next := by
   obtain ⟨G, paths⟩ := account.at_frame (R := R) free before run.2.2.1
     (by rw [stack]; exact List.mem_cons_of_mem _ mem) point body state
   have returned := Paths.return_step reach prior run stack res step mem point body state paths
@@ -119,10 +120,11 @@ theorem Account.after_return {m1 : Machine P} {g h : Frame P} {rest : List (Fram
   · have no := silent waits
     have both := Paths.account (R := R) (m := m) (reads := reads) (old := R.val m h)
       returned free after found mem point body state (by simp [no]) (.inl rfl)
-    exact ⟨_, both.1, both.2, fun _ _ => rfl⟩
+    exact ⟨_, both.1, both.2, fun _ _ => rfl, .inl rfl⟩
   · obtain ⟨frame, operands, renewed⟩ := returned.resume (Realized.ins_of_stateAt body state) shape fresh same
     have both := Paths.account (R := R) (m := m) renewed free after found mem point body state operands frame.update
-    exact ⟨_, both.1, both.2, fun _ w => (waits w).elim⟩
+    exact ⟨_, both.1, both.2, fun _ w => (waits w).elim, .inr ⟨s, dest, h, fn, j, b, reads, found, mem, rfl,
+      point, body, shape, CaptureFresh.compatible_of_reads fresh same, rfl⟩⟩
 
 
 omit [DecidableEq Ty] in

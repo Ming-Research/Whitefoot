@@ -86,7 +86,7 @@ theorem WaitingOn.keep_caller {g : Frame P} {rest : List (Frame P)} (wait : Wait
   have both := Paths.account (R := d.R) (m := ms i) (old := vs i g.act) (reads := []) arrived
     free after look member site.waits.point site.waits.body site.waits.state (by simp) (.inl rfl)
   rw [silent]
-  exact ⟨both.1, both.2, fun _ _ => rfl, .ordinary .kept⟩
+  exact ⟨both.1, both.2, fun _ _ => rfl, .ordinary (.kept (.inl rfl))⟩
 
 /-- At entry the two indices coincide. At every intervening turn this
 returns the same equations for the following cut, including guard resets.
@@ -110,7 +110,7 @@ theorem WaitingOn.keep (wait : WaitingOn d p ms ss start (i+1) y)
   have current := (wait.accounts initial free before after past).2
   rw [source, sameValue] at current
   rw [silent]
-  refine ⟨current, ?_, fun _ _ => rfl, .ordinary .kept⟩
+  refine ⟨current, ?_, fun _ _ => rfl, .ordinary (.kept (.inl rfl))⟩
   intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
   exact .inl rfl
 
@@ -197,7 +197,7 @@ theorem ResumeStore.lower {f g : Frame P} {rest : List (Frame P)}
     exact same r acc held
   have both := Paths.account (R := d.R) (m := ms i) (old := v) (reads := []) result free
     (now.tail step) found dest pos body state (by simp) (.inl rfl)
-  exact ⟨both.1, both.2, fun _ _ => rfl, .ordinary .kept⟩
+  exact ⟨both.1, both.2, fun _ _ => rfl, .ordinary (.kept (.inl rfl))⟩
 
 theorem WaitingOn.resume_stack (wait : WaitingOn d p ms ss start i y)
     (prefixRun : Chosen d.R.toRealized ms ss tracks reads i vs)

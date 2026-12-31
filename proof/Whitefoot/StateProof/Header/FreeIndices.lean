@@ -339,7 +339,8 @@ theorem free_summary
       exact List.all_eq_true.1 counted y hy
     have leads' : targetAt σ (headerSummaries E h) (h.atArrival E I a v ix) a.store
         (h.target (headerBases E h) r l) g ty = true := by
-      refine (target_moves (w := h.atArrival E I a v (h.indexValues I v)) ?_ rfl ?_ ?_).trans leads
+      refine (target_moves (w := h.atArrival E I a v (h.indexValues I v)) (w' := h.atArrival E I a v ix) ?_ rfl ?_ ?_).trans
+        leads
       · by_cases shape : l.plain = true
         · exact .inl (by simp [HeaderInfo.target, shape])
         · exact .inr ⟨l, by simp [HeaderInfo.target, shape]⟩

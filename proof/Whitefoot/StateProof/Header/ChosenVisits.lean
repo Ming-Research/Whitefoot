@@ -46,7 +46,7 @@ theorem VisitPoint.started {heads : Nat → Option String} {p : VisitPoint σ T}
     p.Holds heads val tracks := by
   obtain ⟨u, ok, params⟩ := admitted
   refine ⟨u, ok, ?_, fun i known => (new i known).elim, fun i known => (new i known).elim, ?_⟩
-  · intro g mem valid L track
+  · intro g mem valid L _ track
     rw [origin] at track
     obtain ⟨_, _, _, _, _, root, steps⟩ := track
     obtain ⟨t, picked, rooted⟩ := params g mem valid
@@ -94,7 +94,8 @@ def RowFrom {C P : Type} [Code C P] (d : RowDone C P T) (p : VisitPoint σ T) (u
 inductive VisitStep (C P : Type) [Code C P] (heads : Nat → Option String) (p q : VisitPoint σ T)
     (old next : Valuation) (before after : Holder T → Loc T → Prop) : Prop where
   /-- Another activation ran, or this one waits. -/
-  | stays (value : next = old) (origin : after = before) (state : q.state = p.state)
+  | stays (headers : ∀ k g root tags e, next (.header k g root tags e) = old (.header k g root tags e))
+      (value : ∀ g ∈ p.holders, ∀ L ∈ g.targets, ∀ i ∈ L.syms, next i = old i) (origin : after = before) (state : q.state = p.state)
       (holders : q.holders = p.holders) (known : q.known = p.known) (saved : q.saved = p.saved)
       (moves : ∀ u, p.admits u → ∃ w, q.admits w ∧ Between p.state p.state p.state u w ∧
         ∀ g ∈ p.holders, g.invalid = none → Follows p.state p.state u w g.name)
@@ -139,6 +140,22 @@ theorem update_other {b : Body T} {l : Nat} {old next : Valuation} (renewed : Up
     rw [eq]
     simp [CaptureFresh.renew, CaptureFresh.combine, ne]
 
+/-- Installing the operands of the node an activation resumes at leaves its
+header symbols and the paths of its references. -/
+theorem resumes_same {C P : Type} [Code C P] {R : Realized C P T} {n : Machine P} {act : ActId}
+    {old next : Valuation} (value : Resumes R n act old next) :
+    (∀ k g root tags e, next (.header k g root tags e) = old (.header k g root tags e)) ∧
+      ∀ {x : AState T}, (∀ s st g fn k c, n.strand? s = some st → g ∈ st.frames → g.act = act →
+        R.nodeOf g.point = some (fn, k) → R.prog[fn]? = some c →
+          (analyzeBody R.tc (R.pr fn) c).pass.ins[k]? = some (some x)) →
+        ∀ g ∈ x.holders, ∀ L ∈ g.targets, ∀ i ∈ L.syms, next i = old i := by
+  rcases value with rfl | ⟨s, st, g, fn, k, c, reads, found, mem, same, point, body, shape, comp, rfl⟩
+  · exact ⟨fun _ _ _ _ _ => rfl, fun _ _ _ _ _ _ _ => rfl⟩
+  · refine ⟨fun l g root tags e => ?_, fun settled x mem' L hL i hi => ?_⟩
+    · exact CaptureFresh.unchanged k (fun _ => (none : Option (Loc T))) old (.header l g root tags e)
+        (fun _ _ hit => by cases hit)
+    · exact CaptureFresh.resumed shape (settled s st g fn k c found mem same point body) comp old mem' hL i hi
+
 /-- What a known symbol is, for a visit still in force. -/
 theorem Carried.header {heads : Nat → Option String} {S : State σ} {u : SValuation} {val : Valuation}
     {hs : List (Holder T)} {tracks : Holder T → Loc T → Prop} {Known : Sym → Prop}
@@ -169,21 +186,24 @@ theorem VisitStep.holds (step : VisitStep C P heads p q old next before after) (
     q.Holds heads next after := by
   obtain ⟨u, admitted, c⟩ := here
   cases step with
-  | stays value origin state holders known saved moves =>
+  | stays headers value origin state holders known saved moves =>
     obtain ⟨w, ok, B, follows⟩ := moves u admitted
     refine ⟨w, ok, ?_⟩
-    rw [value, origin, state, holders, known, saved]
-    refine c.grown B (fun _ known => known) (fun _ _ _ stored => stored) (fun _ _ => rfl) ?_
-    intro g mem valid L track
-    exact (c.paths g mem valid L track).moved (follows g mem valid) (fun _ => rfl) rfl (List.prefix_refl _)
-      fun _ _ => rfl
+    rw [origin, state, holders, known, saved]
+    refine c.grown B (fun _ known => known) (fun _ _ _ stored => stored) ?_ ?_
+    · intro i now
+      obtain ⟨k, g, root, tags, e, rfl⟩ := c.header now
+      exact headers k g root tags e
+    · intro g mem valid L hL track
+      exact (c.paths g mem valid L hL track).moved (follows g mem valid) (fun _ => rfl) rfl (List.prefix_refl _)
+        fun i hi => value g mem L hL i (Loc.mem_syms_of_known hi)
   | passes d l G value origin renewed input usable quiet known saved row =>
     obtain ⟨I, v, w, from_, ok, B, follows⟩ := row u admitted
     have done := from_.carries value input c
     refine ⟨w, ok, done.grown B (fun i now => (known i now).1) saved ?_ ?_⟩
     · intro i now
       exact update_other renewed (c.header (known i now).1) (known i now).2
-    · intro x mem valid L track
+    · intro x mem valid L _ track
       rw [origin] at track
       exact carried_over B.formalAfter (by rw [value]; exact done.paths) track (quiet x mem valid)
         (usable x mem valid) (follows x mem valid)
@@ -197,13 +217,13 @@ theorem VisitStep.holds (step : VisitStep C P heads p q old next before after) (
       edge.selecting cover summary
     obtain ⟨w, now, inputs, origins, result⟩ := done.visited (act := act) (tracks := after) (next := next) edge.read A
       edge.arrives summary edge.distinct edge.nodes chosen
-      (fun g mem req L track => by
+      (fun g mem req L _ track => by
         have parts := Bool.and_eq_true_iff.1 req
         have valid : g.invalid = none := by simpa using parts.1
         rw [origin] at track
         exact edge_selects edge.read A paths (by rw [value]; exact done.paths) mem req (edge.bound g mem req)
           (edge.live g mem req) (edge.facts g mem req) track (List.contains_iff_mem.1 parts.2) (usable g mem valid))
-      (fun w inputs B g mem valid off L track => by
+      (fun w inputs B g mem valid off L _ track => by
         rw [origin] at track
         exact carried_over (fun x => (B.formalAfter x).trans (B.formalBefore x).symm) (by rw [value]; exact done.paths)
           track off (usable g mem valid) (edge.kept w inputs g mem valid off))

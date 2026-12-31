@@ -58,7 +58,7 @@ theorem Landing.pending (account : Account R.toRealized m g.act prior rs v)
         point, body, state, h, hx, valid, rfl⟩)
     have both := Paths.account (R := R) (m := m) (old := v) kept free after found mem point body state
       account.operands (.inl rfl)
-    exact ⟨both.1, both.2, fun _ _ => rfl, .kept⟩
+    exact ⟨both.1, both.2, fun _ _ => rfl, .kept (.inl rfl)⟩
   cases hp : st.pending with
   | nil => exact (due hp).elim
   | cons head tail =>
@@ -240,7 +240,7 @@ theorem Landing.delivery {o : ObjId} {d : Place} {tail : List Pending}
       exact same r (named_at reach live look was named).1
   have both := Paths.account (R := R) (m := m) (old := v) result free (before.tail (s := .strand s) step)
     found mem site code state account.operands (.inl rfl)
-  exact ⟨both.1, both.2, fun _ _ => rfl, .kept⟩
+  exact ⟨both.1, both.2, fun _ _ => rfl, .kept (.inl rfl)⟩
 
 omit [PointReading P] in
 /-- A pending step updates a strand record in place. In particular it

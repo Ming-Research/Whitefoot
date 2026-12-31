@@ -48,6 +48,14 @@ def Advances (own : Realized C P Ty) (m n : Machine P) (act : ActId) (old next :
     ∀ fn j b, own.nodeOf.stateNode g'.point = some (fn, j) → own.prog[fn]? = some b →
       Update b j old next
 
+/-- An activation that no row of its own moved has its earlier assignment, or
+the one with the ordinary operands of the node it stands at installed. -/
+def Resumes (own : Realized C P Ty) (n : Machine P) (act : ActId) (old next : Valuation) : Prop :=
+  next = old ∨ ∃ s st g fn k c reads, n.strand? s = some st ∧ g ∈ st.frames ∧ g.act = act ∧
+    own.nodeOf g.point = some (fn, k) ∧ own.prog[fn]? = some c ∧ CaptureFresh.sourceShape c = true ∧
+    CaptureFresh.compatible c k reads = true ∧
+    next = CaptureFresh.renew k (fun _ => (none : Option (Loc Ty))) reads old
+
 variable {own : Realized C P Ty} {ms : Nat → Machine P} {ss : Nat → StepSource}
     {tracks : Nat → ActId → Holder Ty → Loc Ty → Prop}
     {reads : Nat → ActId → List (Nat × Nat)}

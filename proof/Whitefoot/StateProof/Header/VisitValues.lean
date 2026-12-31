@@ -255,7 +255,7 @@ theorem visit_values (read : Reading tc own b pr j heads E I h input)
       rw [has] at value
       rw [now]
       exact value
-  · have none_ := indexValues_other hr incoming chosen inside
+  · have none_ := indexValues_other incoming chosen inside
     have named : Named x := ⟨i, syms, key⟩
     have given : ix x = some (.owned (.int 64 false (Int.ofNat (val i)))) := by
       show (match h.indexValues I v x with

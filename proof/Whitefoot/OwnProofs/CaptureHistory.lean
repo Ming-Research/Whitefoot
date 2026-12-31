@@ -22,7 +22,7 @@ operands are read. Only a new activation starts from arguments. -/
 inductive OriginStep (own : Realized C P Ty) (m n : Machine P) (src : StepSource)
     (act : ActId) (old next : Valuation) (prior : Holder Ty → Loc Ty → Prop) :
     (Holder Ty → Loc Ty → Prop) → Prop where
-  | kept : OriginStep own m n src act old next prior prior
+  | kept (value : Resumes own n act old next) : OriginStep own m n src act old next prior prior
   | entry {s : StrandId} {st : Strand P} {f : Frame P} {fn : Nat} {body : Body Ty}
       (fresh : ∀ y ∈ m.strands, ∀ g ∈ y.frames, g.act ≠ act)
       (found : n.strand? s = some st) (top : st.frames.head? = some f) (same : f.act = act)
@@ -113,7 +113,7 @@ theorem Continued.land {d : RowDone C P Ty} {n : Machine P} {dest : Strand P}
     have both := older g mem
     rw [values g (by rw [stack]; exact List.mem_cons_of_mem _ mem)] at both
     rw [silent _ wait]
-    exact ⟨_, _, both.1, both.2, fun _ _ => rfl, .kept⟩
+    exact ⟨_, _, both.1, both.2, fun _ _ => rfl, .kept (.inl rfl)⟩
   intro g mem
   have id := plain g mem
   cases move with
@@ -175,10 +175,10 @@ theorem return_landings {R : SeqRun C P Ty} {m : Machine P} {s : StrandId}
   obtain ⟨fn, j, b, a, _, point, body, state, _⟩ := prior.share live s st run.2.2.1 h was
   have account := accounts h.act
   rw [← values h was] at account ⊢
-  obtain ⟨next, kept, update, wait⟩ := Account.after_return (R := R) account free before
+  obtain ⟨next, kept, update, wait, value⟩ := Account.after_return (R := R) account free before
     reach prior run stack res step after found remaining tail point body state (shape fn b body)
     (fresh h mem fn j b point body) (same h.act) (silent h.act)
-  exact ⟨next, kept, update, wait, .kept⟩
+  exact ⟨next, kept, update, wait, .kept value⟩
 
 end Frames
 
@@ -193,7 +193,7 @@ theorem Landing.terminate {m n : Machine P} {act : ActId} {v : Valuation}
     simp only [stepAt, terminateStep] at step
     repeat' split at step
     all_goals first | contradiction | (cases step; exact ⟨rfl, rfl⟩)
-  refine ⟨⟨by simp, ?_⟩, ?_, fun _ _ => rfl, .kept⟩
+  refine ⟨⟨by simp, ?_⟩, ?_, fun _ _ => rfl, .kept (.inl rfl)⟩
   · intro s st f found member same fn j c a point body state
     unfold Machine.strand? at found
     rw [kept.1] at found
@@ -208,7 +208,7 @@ theorem Landing.absent {m n : Machine P} {act : ActId} {v : Valuation}
     {prior : Holder Ty → Loc Ty → Prop} {src : StepSource}
     (absent : ∀ st ∈ n.strands, ∀ f ∈ speakers st.frames, f.readAct ≠ act) :
     Landing own m n src act v prior [] v prior := by
-  refine ⟨⟨by simp, ?_⟩, ?_, fun _ _ => rfl, .kept⟩
+  refine ⟨⟨by simp, ?_⟩, ?_, fun _ _ => rfl, .kept (.inl rfl)⟩
   · intro _ st f found mem eq
     exact (absent st (List.mem_of_find?_eq_some found) f mem eq).elim
   · intro _ _ _ _ _ _ _ st f found mem eq

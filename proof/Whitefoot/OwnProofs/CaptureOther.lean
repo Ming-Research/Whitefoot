@@ -121,7 +121,7 @@ theorem Landing.other (account : Account R.toRealized m g.act prior rs v)
     exact same r (StrandLocal.readable_of_accessible (names g mem) r accessible owned)
   have both := Paths.account (R := R) (m := m) (old := v) held free (before.tail step)
     found mem point body state account.operands (.inl rfl)
-  exact ⟨both.1, both.2, fun _ _ => rfl, .kept⟩
+  exact ⟨both.1, both.2, fun _ _ => rfl, .kept (.inl rfl)⟩
 
 /-- When a previously idle frame can run its row, install the
 ordinary operands of that row. All identities inherited from its
@@ -141,7 +141,9 @@ theorem Landing.resume {rest : List (Frame P)} {nextReads : List (Nat × Nat)}
   obtain ⟨frame, operands, updated⟩ := paths.resume (Realized.ins_of_stateAt body state) shape fresh same
   have both := Paths.account (R := R) (m := m) updated free after found member point body state operands frame.update
   have active := running_active (R := R) free after found running frames
-  exact ⟨_, both.1, both.2, fun _ wait => (active wait).elim, .kept⟩
+  exact ⟨_, both.1, both.2, fun _ wait => (active wait).elim,
+    .kept (.inr ⟨y.id, y, g, fn, j, b, nextReads, found, member, rfl, point, body, shape,
+      CaptureFresh.compatible_of_reads fresh same, rfl⟩)⟩
 
 open CapturePrefix
 
