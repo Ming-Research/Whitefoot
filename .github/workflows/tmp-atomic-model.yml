@@ -1,0 +1,12 @@
+# Run the shared-object and map clients on the trial branch.
+name: Atomic runtime model
+on:
+  push:
+    branches: ['wf-try/**']
+
+permissions:
+  contents: read
+
+jobs:
+  model:
+    uses: ./.github/workflows/runtime-model.yml
