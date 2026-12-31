@@ -65,16 +65,16 @@ theorem savedFailureWritten {C : Type} [Code C SourcePt] {code : C} {env : Env}
   obtain ⟨_, _, here, pending, mode, fs, frames⟩ := run
   have eval : execRow st.reach (Code.rowAt code f.point f.act) m.store [] = .ok out (events ++ added) ctl :=
     (runsAtCut cut).trans (write.runs events)
-  obtain ⟨raw, _, control, done⟩ := ReplaySteps.rowNextOf step here pending mode frames eval
+  obtain ⟨stamp, windows, raw, _, control, done⟩ := ReplaySteps.rowNextOfWith step here pending mode frames eval
   have same : raw.store = out := by
     rcases leaves with ⟨next, rfl⟩ | ⟨ends, rel, next, rfl⟩ | ⟨next, rfl⟩
     · simp only [applyControl] at control
       cases control
-      exact ReplaySteps.rowMachine_store _ _ _ _
-    · exact (scopeExit_store control).trans (ReplaySteps.rowMachine_store _ _ _ _)
+      exact ReplaySteps.stamped_store _ _ _ _ _
+    · exact (scopeExit_store control).trans (ReplaySteps.stamped_store _ _ _ _ _)
     · simp only [applyControl] at control
       cases control
-      exact ReplaySteps.rowMachine_store _ _ _ _
+      exact ReplaySteps.stamped_store _ _ _ _ _
   rw [done]
   change raw.store.get? _ = _
   rw [same]
@@ -106,18 +106,19 @@ theorem savedFailureSaveExitState {C : Type} [Code C SourcePt] {code : C} {env :
   obtain ⟨_, _, here, pending, mode, fs, frames⟩ := run
   have eval : execRow st.reach (Code.rowAt code f.point f.act) m.store [] =
       .ok out (events ++ added) ctl := (runsAtCut cut).trans (write.runs events)
-  obtain ⟨raw, _, control, done⟩ := ReplaySteps.rowNextOf step here pending mode frames eval
+  obtain ⟨stamp, windows, raw, _, control, done⟩ := ReplaySteps.rowNextOfWith step here pending mode frames eval
   let y : Strand SourcePt := { st with
     steps := st.steps + 1
+    windows := windows
     frames := { f with point := next } :: fs
     pending := rel.map fun r => Pending.release (st.reached r.1) r.2 }
   have strands : raw.strands = Strands.setL m.strands y := by
     rcases leaves with ⟨rfl, releases⟩ | ⟨ends, rfl⟩
     · have eq := Strands.goto_strands control
-      rw [ReplaySteps.rowMachine_strands] at eq
+      rw [ReplaySteps.stamped_strands] at eq
       simpa only [y, releases, pending, List.map_nil] using eq
     · have eq := ReplaySteps.scopeExit_exact control
-      rw [ReplaySteps.rowMachine_strands, pending, List.nil_append, List.map_map] at eq
+      rw [ReplaySteps.stamped_strands, pending, List.nil_append, List.map_map] at eq
       exact eq
   have sid := ReplaySteps.foundId here
   have found : n.strand? s = some y := by

@@ -83,7 +83,8 @@ theorem first_run (run : RunTo c env ms p) {j : Nat} (lt : j + 1 < p) {s : Stran
         · exact (gone h (below h hh) rfl).elim
       | called g pt new dests none_ is =>
         obtain ⟨entry, args, dests', resume, rfl⟩ := is
-        obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf begins.step look owes mode ran.frames ran.row
+        obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOfPlain begins.step look owes mode ran.frames
+          ran.row rfl
         have strands := Strands.call_strands control
         rw [ReplaySteps.rowMachine_strands] at strands
         have here : y ∈ m₂.strands := by

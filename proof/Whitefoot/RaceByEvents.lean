@@ -311,6 +311,17 @@ theorem race_of_push {t : Array Event} {e : Event} (h : Race (t.push e))
     conflict_congr (getElem?_of_prefix pre (by omega)) (getElem?_of_prefix pre hjt)
   exact races_intro hij hjt (ec.symm.trans hc) fun htg => hnot (transGen_of_extension pre htg)
 
+/-- A trace with more events that are no accesses has a race only where the
+trace has one. -/
+theorem race_of_append : ∀ {es : List Event} {t t' : Array Event}, Race t' → t'.toList = t.toList ++ es →
+    (∀ e ∈ es, ∀ x, e.kind ≠ .access x) → Race t
+  | [], t, t', h, eq, _ => by
+    have same : t' = t := by simpa using congrArg List.toArray eq
+    exact same ▸ h
+  | e :: es, t, t', h, eq, quiet =>
+    race_of_push (race_of_append (t := t.push e) h (by rw [eq, Array.toList_push, List.append_assoc]; rfl)
+      fun x hx => quiet x (List.mem_cons_of_mem _ hx)) (quiet e List.mem_cons_self)
+
 /-- The start of an execution has no race: it makes no access. -/
 theorem start_raceFree {C P : Type} [Code C P] (c : C) : ¬ Race (Machine.start c : Machine P).trace := by
   intro race

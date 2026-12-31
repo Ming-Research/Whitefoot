@@ -33,8 +33,8 @@ theorem transferred (look : m.strand? s = some st) (frames : st.frames = f :: ca
         frames := { point := e, act, dests := f.dests, origin := f.origin } :: callers
         pending := st.pending ++ (rel.map fun x => (st.reached x.1, x.2)).map (fun x => Pending.release x.1 x.2) ++
           [Pending.drop f.act] } := by
-  obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOf (store := m.store) (evs := []) (ctl := .tail e args rel)
-    step look owes mode frames (by rw [row]; rfl)
+  obtain ⟨m₂, es, control, done⟩ := ReplaySteps.rowNextOfPlain (store := m.store) (evs := [])
+    (ctl := .tail e args rel) step look owes mode frames (by rw [row]; rfl) rfl
   have strands := Strands.tail_strands control
   rw [ReplaySteps.rowMachine_strands] at strands
   refine ⟨(f.origin, ((ReplaySteps.rowMachine m st.id m.store []).counts f.origin).acts), ?_, ?_⟩

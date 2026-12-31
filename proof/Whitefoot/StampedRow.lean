@@ -54,6 +54,23 @@ theorem windowStrand_plain (st : Strand P) (fs : List (Frame P)) {ctl : Control 
     windowStrand st fs ctl boundary = st := by
   cases ctl <;> first | rfl | cases plain
 
+/-- A strand's only frame has no caller to make a record for. -/
+theorem windowBoundary_sole {C : Type} [Code C P] (c : C) (before after : Store) (st : Strand P)
+    (f : Frame P) (ctl : Control P) : windowBoundary c before after st f [] ctl = none := by
+  cases ctl <;> rfl
+
+theorem rowStamp_sole {C : Type} [Code C P] (c : C) (m : Machine P) (store : Store) (st : Strand P)
+    (f : Frame P) (ctl : Control P) : rowStamp c m store st f [] ctl = ⟨none, [], none⟩ := by
+  unfold rowStamp
+  rw [windowBoundary_sole]
+  unfold publishedWindow
+  dsimp only
+  split <;> rfl
+
+theorem windowStrand_sole (st : Strand P) (ctl : Control P) (boundary : Option WindowBoundary) :
+    windowStrand st [] ctl boundary = st := by
+  cases ctl <;> rfl
+
 /-- The control receives the row's physical claims and its attributed events.
 For a row without a boundary this reduces to the ordinary row machine. -/
 def Machine.afterStampedRow (m : Machine P) (s : StrandId) (store : Store)

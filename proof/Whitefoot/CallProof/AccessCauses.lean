@@ -649,6 +649,15 @@ theorem stamped_lists (recs : m.record = true) (y : StrandId) (store : Store)
     (StepUses.Lists.emit _ y _ recs) rfl) ?_
   exact PlaceFrame.trace_note _ _
 
+theorem accesses_plain (evs : List RowEvent) :
+    (evs.map RowEvent.toEvKind).filterMap access? = RowEvent.accesses evs := by
+  induction evs with
+  | nil => rfl
+  | cons e es ih =>
+    cases e with
+    | access a _ => exact congrArg (List.cons a) ih
+    | refBind => exact ih
+
 /-- The accesses of the events a step appends are those of the step. -/
 theorem step_accesses {es : List Event} (tr : n.trace.toList = m.trace.toList ++ es) :
     accessesOf es = (stepAccesses m n).map Prod.snd := by
@@ -843,6 +852,7 @@ theorem row_batch (reach : Reaches c env (Machine.start c) m) (step : stepBy c e
   rw [done]
   change m₂.trace.toList.drop m.trace.size = _
   rw [tr, List.drop_left' (by simp)]
+  rfl
 
 /-- Recover the event and its boundary from one recorded execution. A caller
 must still check the operation field to distinguish a forwarded summary. -/

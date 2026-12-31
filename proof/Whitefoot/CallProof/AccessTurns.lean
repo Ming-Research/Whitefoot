@@ -29,17 +29,21 @@ theorem Cut.beforeFree (X : Cut c env last i e u v a) (I : Inputs c env)
       free (race_of_prefix h (prefix_of_reaches on.before (.step _ _ _ _ on.step on.after)))
     have ref : Cut c env last i e x y t :=
       ⟨on.before, on.step, on.after.tail step, low, found⟩
-    rwa [(X.alignWith I ref kind prior).2.1]
+    exact sameFree (prefix_of_reaches X.reach (.step _ _ _ _ X.step X.rest))
+      (prefix_of_reaches ref.reach (.step _ _ _ _ ref.step ref.rest)) (X.alignWith I ref kind prior).2.1 prior
   · have ref : Cut c env last i e m last s :=
       ⟨reach, step, .refl _, Nat.le_of_not_gt old, seen⟩
-    rwa [(X.alignWith I ref kind free).2.1]
+    exact sameFree (prefix_of_reaches X.reach (.step _ _ _ _ X.step X.rest))
+      (prefix_of_reaches ref.reach (.step _ _ _ _ ref.step ref.rest)) (X.alignWith I ref kind free).2.1 free
 
 /-- The root is the physical root of the access, including a redirected
-copy. An absent binding and the end of its activation remain distinct. -/
+copy. An absent binding and the end of its activation remain distinct. The
+two traces are compared with their window records left out; a trace without
+one is unchanged by that (`unrecorded_of_plain`). -/
 structure Agreement (c : C) (env : Env) (u v w z : Machine P) (i : Nat) (placeRoot : Root) : Prop where
   source : ∃ s, stepAt c env u s = some v ∧ stepAt c env w s = some z
-  before : u.trace = w.trace
-  after : v.trace = z.trace
+  before : unrecorded u.trace.toList = unrecorded w.trace.toList
+  after : unrecorded v.trace.toList = unrecorded z.trace.toList
   free : ¬ Race u.trace
   root : u.store.root? placeRoot = w.store.root? placeRoot
   active : ∀ act name, placeRoot = .binding act name → (act ∈ u.store.acts ↔ act ∈ w.store.acts)
@@ -61,7 +65,9 @@ theorem compareCuts (I : Inputs c env) (X : Cut c env last i e u v a)
     (Array.getElem?_eq_some_iff.mp X.seen).1
   have flag' := ChildEvents.releaseAt_reaches (Y.reach.tail Y.step) Y.rest
     (Array.getElem?_eq_some_iff.mp Y.seen).1
-  exact ⟨rfl, ⟨_, X.step, Y.step⟩, before, after, by rwa [before],
+  exact ⟨rfl, ⟨_, X.step, Y.step⟩, before, after,
+    sameFree (prefix_of_reaches X.reach (.step _ _ _ _ X.step X.rest))
+      (prefix_of_reaches Y.reach (.step _ _ _ _ Y.step Y.rest)) before prior,
     transport (rootRead c env _), fun _ _ h => Iff.of_eq (transport (actRead c env h)),
     fun o => transport (objectRead c env _ o), flag.trans flag'.symm, eq, transport⟩
 

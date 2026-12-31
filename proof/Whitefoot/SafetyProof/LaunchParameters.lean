@@ -80,6 +80,9 @@ private theorem transferArgument {ctl : Control SourcePt} (step : stepBy code en
   have same : ({ st with steps := st.steps + 1 } : Strand SourcePt).reach = st.reach := rfl
   rw [same] at raw
   simp only [row.frames, row.ran] at raw
+  have plain : ctl.endsWindow = false := by
+    rcases kind with ⟨_, _, _, rfl⟩ | ⟨_, _, rfl⟩ <;> rfl
+  rw [rowStamp_plain _ _ _ _ _ _ plain, WindowStamp.kinds_none, windowStrand_plain _ _ _ plain] at raw
   let u := m.afterRow st.id store events
   obtain ⟨accs, eff, control⟩ : ∃ (accs : List Access) (eff : List Effect),
       applyControl env u { st with steps := st.steps + 1, frames := fr :: fs } fr fs

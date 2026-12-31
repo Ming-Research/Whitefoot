@@ -254,14 +254,15 @@ theorem failure_at_sink {T : Type} {copy : T → Bool} {ty : T} {s : StrandId} {
         (fun _ _ _ inv step alone => ⟨inv.1.tail step, (place_kept inv.1 step alone).trans inv.2⟩) path alone
         ⟨reach, held⟩).2
     refine ⟨kept, fun after owes step => ?_⟩
-    obtain ⟨store, evs, ctl, n', e, ran, control, done⟩ := ReplaySteps.rowNext step here owes run frames
+    obtain ⟨store, evs, ctl, _, windows, n', e, ran, control, done⟩ := ReplaySteps.rowNextWith step here owes run frames
     have value : n.store.get? (q.redirectBy t.reach.redirect) = some (.owned v) := by
       rw [same]
       exact kept
     obtain rfl := takes_one takes value ran
     refine ⟨⟨store, evs, ran⟩, ?_⟩
     rw [done]
-    exact return_receives (env := env) (accs := RowEvent.accesses evs) (t := { t with steps := t.steps + 1 }) same rfl control
+    exact return_receives (env := env) (accs := RowEvent.accesses evs) (t := { t with steps := t.steps + 1, windows })
+      same rfl control
 
 /-- ERR-3, FN-1, STOR-3: `ForwardedFailureReturned`. -/
 theorem forwardedFailureReturned : ForwardedFailureReturned := by
@@ -275,7 +276,7 @@ theorem forwardedFailureReturned : ForwardedFailureReturned := by
     rw [node] at ok
     exact forwards_one ok
   have tail : st.frames.tail = rest := by rw [frames]; rfl
-  obtain ⟨store, evs, ctl, n, e, ran, control, done⟩ := ReplaySteps.rowNext step here owes run frames
+  obtain ⟨store, evs, ctl, stamp, windows, n, e, ran, control, done⟩ := ReplaySteps.rowNextWith step here owes run frames
   have there : Reaches c env (Machine.start c) m₁ := reach.tail step
   have dispatch : propagateCont (forwardOutcome r.okTag r.errTag) onOk onErr (.owned w) = ret [.owned v] := by
     simp only [propagateCont, outcome]
@@ -290,7 +291,7 @@ theorem forwardedFailureReturned : ForwardedFailureReturned := by
     cases ran'
     refine .inl ⟨rfl, ?_⟩
     rw [done]
-    exact return_receives (env := env) (accs := _) (t := { st with steps := st.steps + 1 }) rfl rfl (by rw [tail]; exact control)
+    exact return_receives (env := env) (accs := _) (t := { st with steps := st.steps + 1, windows }) rfl rfl (by rw [tail]; exact control)
   · match qs, writes, takes with
     | [], writes, _ => exact writes.elim
     | _ :: _ :: _, writes, _ =>
@@ -307,9 +308,10 @@ theorem forwardedFailureReturned : ForwardedFailureReturned := by
         cases ran'
         obtain ⟨res, results⟩ := List.length_eq_one_iff.mp one
         have strands := ReplaySteps.scopeExit_exact control
-        rw [ReplaySteps.rowMachine_strands] at strands
+        rw [ReplaySteps.stamped_strands] at strands
         let next : Strand P := { st with
           steps := st.steps + 1
+          windows := windows
           frames := { fr with point := sink } :: rest
           pending := st.pending ++ (rel.map fun x => (st.reached x.1, x.2)).map
             (fun x => Pending.release x.1 x.2) }
@@ -320,7 +322,7 @@ theorem forwardedFailureReturned : ForwardedFailureReturned := by
         have value : m₁.store.get? (st.reached q) = some (.owned v) := by
           rw [done]
           show n.store.get? _ = _
-          rw [scopeExit_store control, ReplaySteps.rowMachine_store]
+          rw [scopeExit_store control, ReplaySteps.stamped_store]
           exact StateProof.get?_put_self put
         have queue : next.pending = rel.map (fun x => Pending.release (st.reached x.1) x.2) := by
           show st.pending ++ (rel.map fun x => (st.reached x.1, x.2)).map (fun x => Pending.release x.1 x.2) = _

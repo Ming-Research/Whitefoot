@@ -222,7 +222,8 @@ theorem acceptedPropagationExecution {R : Reader} {program : SourceProgram}
   obtain ⟨mid, events, cut⟩ := deliveredCut (operandEnds p src f.point f.act pi e st.reach) passed k
   rw [← shape, dispatch] at cut
   obtain ⟨reach, _, here, pending, mode, rest, frames⟩ := And.intro run.1 run.2
-  obtain ⟨out, more, result, raw, _, ran, control, done⟩ := ReplaySteps.rowNext step here pending mode frames
+  obtain ⟨out, more, result, _, windows, raw, _, ran, control, done⟩ :=
+    ReplaySteps.rowNextWith step here pending mode frames
   have ok := (runsAtCut cut).symm.trans ran
   have one : fn.results.length = 1 := by
     apply Classical.byContradiction
@@ -264,7 +265,7 @@ theorem acceptedPropagationExecution {R : Reader} {program : SourceProgram}
     refine .inl ⟨⟨_, _, ran⟩, ?_⟩
     rw [done]
     have tail : st.frames.tail = rest := by rw [frames]; rfl
-    exact return_receives (env := env) (accs := _) (t := { st with steps := st.steps + 1 })
+    exact return_receives (env := env) (accs := _) (t := { st with steps := st.steps + 1, windows })
       rfl rfl (by rw [tail]; exact control)
   rw [ite_eq_right empty] at cut ok
   obtain ⟨a, added, write⟩ := writeAdvance ok

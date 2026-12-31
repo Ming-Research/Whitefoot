@@ -45,10 +45,10 @@ theorem keepsActs (step : stepAt c env m src = some n) (running : m.ended = none
         · cases step
       · cases step
     · cases step
-  · obtain ⟨m₂, e, control, eq⟩ :=
-      ReplaySteps.rowNextOf (show stepBy c env m s = some n from step) look pending mode frames exec
-    have row : (ReplaySteps.rowMachine m st.id store evs).store.acts = m.store.acts := by
-      rw [ReplaySteps.rowMachine_store]
+  · obtain ⟨stamp, windows, m₂, e, control, eq⟩ :=
+      ReplaySteps.rowNextOfWith (show stepBy c env m s = some n from step) look pending mode frames exec
+    have row : (m.afterStampedRow st.id store evs stamp).store.acts = m.store.acts := by
+      rw [ReplaySteps.stamped_store]
       exact RowFormedStep.row_acts exec
     rw [eq]
     show m₂.store.acts = m.store.acts
