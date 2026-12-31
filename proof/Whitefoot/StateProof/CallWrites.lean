@@ -963,6 +963,22 @@ theorem takes_written (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
   · obtain ⟨e', x, hx, hpath⟩ := places_path R.one hz
     exact ⟨x, hx, K.path e' z x hpath⟩
 
+/-- The versions the row writes under any valuation recording the returned inputs. -/
+theorem reached_written (laws : StateLaws σ) {st : State σ} {info : CallInfo σ}
+    {a a' : ArrivalAt σ} {u : SValuation} (w : WF st) (cf : CallFormed info st)
+    (hcu : CoversUnder σ st a u) (hr : st.formalsRooted = true) (R : Returned st info u a a')
+    (hinputs : CallInputs st info a' u) :
+    Reached st u (rootContent st a') (PathAt st info u a.store) (PathAt st info u a.store)
+      (callWritten σ st info) := by
+  have hfold := callWritten_eq st info
+  rw [hfold]
+  refine (fold_reached laws w cf (s := a.store) _ 0 st (fun _ _ => False) (Wrote.refl w.wellFormed) (Reached.start w u _ _)
+      (fun e hm => ?_) ?_).congr fun r x => ⟨fun h => h.elim False.elim id, Or.inr⟩
+  · obtain ⟨t, ps, h1, h2⟩ := R.one e hm
+    exact ⟨hm, t, ps, h1, h2, fun x hx p hp z hz => takes_written laws hcu hr R hm h1 h2 hx hp hz⟩
+  · rw [← hfold]
+    exact hinputs
+
 theorem call_rooted {st : State σ} {info : CallInfo σ} (hf : info.formedIn st = true) :
     st.formalsRooted = true := by
   unfold CallInfo.formedIn at hf

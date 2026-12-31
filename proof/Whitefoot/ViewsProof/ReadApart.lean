@@ -11,7 +11,7 @@ proved (`coarseCallsOk`) it does so with the row cut to what chapter 7 states,
 and with a whole read of each range whose captured length the contract names
 (`Boundary.cutRead`). `readApart_of_views` states what that gives of the
 argument in chapter 7's terms (`CallWrites.ReadApart`): the path compared is
-the argument's with the contract's steps appended, which place resolution
+the argument's with the contract's or cut row's steps appended, which place resolution
 appends to the argument's location (`PathsResolveByStep.appended`).
 -/
 
@@ -160,11 +160,9 @@ theorem body_view (va : ViewsAgree tc pr bodies prog states vm) {fa : Nat} {cb :
   simp only [Bool.and_eq_true, decide_eq_true_eq] at sig
   exact ⟨g.boundary, by simp [boundaryOf, hg], sig.1.2, sig.1.1⟩
 
-/-- **The place a contract reads through an argument is apart from what the
-call writes through the others**, in chapter 7's terms: at a call whose
-callee's contract reads through its parameter at `j₀ + callOffset e`, EFF-5's
-judgment gives `CallWrites.ReadApart` of the argument there, each reference
-argument of the call having a target. -/
+/-- EFF-5 compares an argument named by a row entry or a contract read
+with writes through other arguments. The compared path extends the
+argument by the static steps of the row or the steps of the read. -/
 theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit : coarseCallsOk prog states = true)
     {fn j : Nat} {b cb : Body T} {node : Node T} (hb : bodies[fn]? = some b) (hn : b.nodes[j]? = some node)
     {st : AState T} {e : Ev T} (arg : argumentsAt tc bodies prog states vm fn (ctxAt tc (pr fn) b j) st e = true)
@@ -177,8 +175,9 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
       ∃ l' ts, o.resolve a = some l' ∧ l = l'.extend ts ∧ ts.length = ss.length)
     (written : callee.NamesNoSummary)
     (located : ∀ (i : Nat) (p : RPlace T), (callActuals e)[i]? = some (.ref p) → ∃ r, r ∈ resolve st p)
-    {rd : ContractRead} (hrd : rd ∈ callee.contractReads)
-    {j₀ : Nat} (at_ : callee.params.findIdx? (·.name == rd.read.param) = some (j₀ + callOffset e)) :
+    {root : String} (named : (∃ entry ∈ callee.row, entry.root = root) ∨
+      ∃ rd ∈ callee.contractReads, rd.read.param = root)
+    {j₀ : Nat} (at_ : callee.params.findIdx? (·.name == root) = some (j₀ + callOffset e)) :
     CallWrites.ReadApart (ctxAt tc (pr fn) b j) st cb (callActuals e) (callOffset e) j₀ := by
   obtain ⟨args, hm, listed, later⟩ := made_args called (ctxAt tc (pr fn) b j)
   obtain ⟨f', v', n', o', site', callee', ca⟩ := call_at arg hm
@@ -220,6 +219,27 @@ theorem readApart_of_views (va : ViewsAgree tc pr bodies prog states vm) (limit 
     rw [cells] at judged
     rw [proves]
     exact ⟨m, res, judged⟩
+  rcases named with ⟨entry, he, rfl⟩ | ⟨rd, hrd, rfl⟩
+  · let steps := staticSteps entry.steps
+    let access : CallEffect := {
+      arg := j₀ + callOffset e
+      declared := some steps
+      access := { write := entry.cat == .writes, path := { q with steps := q.steps ++ steps } } }
+    have effect : access ∈ callee.cut.substRow site.args := by
+      refine mem_substRow.mpr ⟨{ entry with steps := steps }, List.mem_map.mpr ⟨entry, he, rfl⟩,
+        _, at_, paths, hy, q, hq, ?_⟩
+      dsimp only [access, steps]
+      rw [substStep_static]
+    have compared := cutRead_accesses (row_accesses (substRow_sparing (v.written n) effect))
+    obtain ⟨m, res, judged⟩ := apart (effects_apart cut compared inRow
+      (by rw [argx]; dsimp only [access]; omega) (by rw [write, Bool.or_true])
+      (plain _ (row_path effect)) (plain _ (row_path hx)))
+    have no : steps.any RStep.isBelow = false :=
+      List.any_eq_false.mpr fun step hs => List.any_eq_false.mp (written.1 entry he) step
+        ((List.takeWhile_sublist _).subset hs)
+    obtain ⟨r', ts, named, rfl, _⟩ := appends q steps m no res
+    obtain rfl := Option.some.inj (resq.symm.trans named)
+    exact ⟨ts, judged⟩
   have paths_ : ∀ y ps, callee.cutRead.argument (site.args.map (CallArg.sparing (v.written n))) y = some (.ref ps) →
       ∃ p, p ∈ ps := by
     intro y ps supplied

@@ -139,7 +139,7 @@ theorem measure_facts (given : OperandPremises env start received m prior s f K 
 theorem places_next (given : OperandPremises env start received m prior s f K fn rd q written)
     (P : PlacesPremises R src m prior s f fn rd q written) {n : Nat} (atoms : AtomsTo K fn rd q written n) :
     PlacesTo K fn rd q written (n + 1) :=
-  places_of_facts given (cut_facts given P) (measure_facts given P) atoms
+  places_of_facts given (cut_facts given P) (measure_facts given P) (P.descriptors given atoms) atoms
 
 /-- The step holds wherever its premises do. -/
 theorem placesStep_of

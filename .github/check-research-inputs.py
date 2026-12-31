@@ -168,7 +168,7 @@ DECLARATION = Path("wf-agents.toml")
 
 def selected(path):
     parts = path.parts
-    if parts[0] == MEASURE:
+    if parts[0] == MEASURE or path == Path(".github/direct-check"):
         return True
     return path != DECLARATION and (path.name == "Makefile" or path.suffix in SUFFIXES) and (
         len(parts) == 1 or parts[0] in {"compiler", "tests", "lib", ".github"})
@@ -282,6 +282,14 @@ class ReferenceTests(unittest.TestCase):
         self.assertTrue(references(root / "tests/performance/run.sh", root, MANUAL + "\n" + call))
         # A comment cites; it reads nothing.
         self.assertFalse(references(script, root, "# see " + FORBIDDEN + "/investigations/x.md\n"))
+
+    def test_direct_command_is_an_input(self):
+        root = Path("/tmp/reference-check-fixture")
+        script = Path(".github/direct-check")
+        self.assertTrue(selected(script))
+        path = FORBIDDEN + "/experiment/run.sh"
+        self.assertTrue(references(root / script, root, f'run("{path}")'))
+        self.assertFalse(references(root / script, root, f"# see {path}"))
 
     def test_mixed_make_and_manual_target_call(self):
         root = Path("/tmp/reference-check-fixture")

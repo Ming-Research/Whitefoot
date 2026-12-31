@@ -1,3 +1,4 @@
+import Whitefoot.OperandIntervals
 import Whitefoot.SiteTypes
 import Whitefoot.Prelude.Boundary
 import Whitefoot.StateReading
@@ -89,48 +90,14 @@ def declaredRegions (src : Source) (writes : Bool) (fn x : String) : List RowReg
   | some d => if (rowEntries d).any fun e => e.writes == writes && e.mayName x then [{ path := [] }] else []
   | none => []
 
-/-- The clauses the actual types carry, including parts of runs [INV-2]. -/
-def siteRelSetting (src : Source) : RelSetting :=
+/-- Read the relation and the state from the same inventory, including
+prelude payloads when the function has no explicit type signature table. -/
+def siteInput (src : Source) : ChapterInput :=
   let d := SiteTypes.read src
-  { d.base with Carried := Lifted MT, carries := d.byInstance }
-
-/-- The cells by which a run of the elements of an array or of another run is
-formed [REF-4]: the elements in the order of their offsets, one slot each. -/
-def siteRunCells : TypeCells MT where
-  copy _ := false
-  dropStatus _ := .unavailable
-  fields _ := []
-  variants _ := []
-  elem t := (elementOf? t).map MT.owned
-  window _ := false
-  subscript _ := directSubscript
-  rangeKind t := (elementOf? t).map fun _ => if isPagedRun t then .run else .contiguous
-  pageSize _ := 0
-  segmentExtent _ _ _ := none
-  segmented _ := false
-  handle _ := false
-  primitive t := (elementOf? t).isNone
-  scalar
-    | .owned (.int bits signed), v => v.isInt bits signed
-    | _, _ => false
-  releaseAction _ := false
-  word := .owned (.int 64 false)
-  size t := (arrayOf? t).map Prod.snd
-  noValue t := (runOf? t).isSome
-
-/-- What chapter 11 reads of a source: the second case's types, the runs of
-their elements, and the effect rows the source's functions declare. -/
-def siteStateSetting (src : Source) : StateSetting :=
-  let d := SiteTypes.read src
-  let σ := siteRelSetting src
-  { secondCaseStateSetting with
-    toRelSetting := σ
-    theoryContra := ObligationProblem.contra σ
-    theorySup := ObligationProblem.sup σ
-    carriedClause := Lifted.clause
-    typed := if d.signatures.isEmpty then secondCaseTyped else d.cellsOf.typed
-    partSteps := if d.signatures.isEmpty then fun _ => [] else d.cellsOf.partSteps
+  { d.cellsOf with
+    carries := d.byInstance
     partDepth := src.decls.foldl (fun n t => n + t.tokens.length) 0
+<<<<<<< fface613d2fd3c6731e2b50db4a1f2b34503e7e6
     rangeCells := some siteRunCells
     measureFacts := d.cellsOf.chapterSetting.measureFacts
     measurePath := d.cellsOf.chapterSetting.measurePath
@@ -139,6 +106,8 @@ def siteStateSetting (src : Source) : StateSetting :=
     lookupReads := d.cellsOf.chapterSetting.lookupReads
     backAdmits := if d.signatures.isEmpty then fun _ _ => false else d.cellsOf.backAdmits
     rowStored := d.cellsOf.rowStored
+=======
+>>>>>>> de7dcff8b2
     rowOp := fun fn => (src.linked.lookup fn).bind (·.operation)
     rowRefs := fun fn => ((src.linked.lookup fn).map fun decl =>
       decl.params.zipIdx.filterMap fun ((x, mode, _), i) => if mode == .owned then none else some (x, i)).getD []
@@ -152,32 +121,9 @@ def siteStateSetting (src : Source) : StateSetting :=
       | none => ((src.fn? fn).map (·.refParams)).getD [] |>.flatMap fun x =>
         (declaredRegions src true fn x).map (x, ·) }
 
-/-- The interval of an integer value of a state [OP-18], from the greatest
-integer its facts leave the value and the least: `StateSetting.theorySup` is the
-least bound above which the theory step finds a contradiction with no case tried
-(`ObligationProblem.sup_least`), so each end is the one [OP-18]'s search
-(`intervalOf`) looks for. -/
-def basisInterval {σ : StateSetting} (st : State σ) (x : String) (ty : IntTy) : Option Itv :=
-  if basisContradictory σ st then none
-  else
-    let v := st.canon x
-    let most := fun (t : Term) => σ.theorySup (st.plainRels ++ rangeRels σ st [v]) t
-    some ⟨((most (.sub (tK 0) (.name v))).map (- ·)).getD ty.lo, (most (.name v)).getD ty.hi⟩
+def siteRelSetting (src : Source) : RelSetting := (siteInput src).relSetting
 
-/-- An occurrence with the intervals of its operands: a constant's is its value,
-and every other integer's is read of the state. -/
-def allIntervals {σ : StateSetting} (st : State σ) (args : List String) (occ : Occurrence) : Occurrence :=
-  let itvs := ((args.zip occ.tys).zip occ.ctx.itvs).map fun ((x, t), known) =>
-    match known, t with
-    | some i, _ => some i
-    | none, .int bits signed => (IntTy.ofShape? bits signed).bind (basisInterval st x)
-    | none, _ => none
-  { occ with ctx := { occ.ctx with itvs } }
-
-/-- The intervals of the operands of an exact multiplication, whose Domain
-reads them [OP-17]. -/
-def withIntervals {σ : StateSetting} (st : State σ) (args : List String) (occ : Occurrence) : Occurrence :=
-  if occ.op != .mul then occ else allIntervals st args occ
+def siteStateSetting (src : Source) : StateSetting := (siteInput src).chapterSetting
 
 /-- What the operation table says of a row's act, as `secondCaseRowReading`
 says it, but that an exact multiplication of two values that are no constants
@@ -263,7 +209,7 @@ def siteStateParams (src : Source) (prm : RowParams := secondCaseParams) : Sourc
   litTy := firstCaseLitTy
   exprTy := (SiteTypes.read src).exprAt prm src
   refOf := firstCaseRefOf
-  stateOf := fun _ => none
+  stateOf := (SiteTypes.read src).stateOf
   headerInvariants f q := (siteHeaderInvariants prm src f q).filterMap id
   localInvariant := localRead prm src
   separation _ _ := none

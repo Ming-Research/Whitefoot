@@ -95,6 +95,48 @@ private def observed (program : String) (n : Nat) (known : Bool) : Option (Bool 
 #eval OwnFixture.expectEq "second borrow of an Entries length (row, entry, projection, read, acts)"
   ([true, false].map (observed second 1)) (List.replicate 2 (some (true, true, true, true, true)))
 
+/-- The source counterpart of the call in SelectedLength. The entry
+parameter supplies the selection. The borrow precedes the call and the
+read follows it. -/
+private def paused : Option (Bool × Bool × Bool) := do
+  let program := "fn pause() -> result: u64 pure {\n  return 0_u64;\n}\n\n" ++
+    "fn walk(before: &Entries<u8>) -> result: u64 reads(before.len) {\n" ++
+    "  let length = &before^.len;\n  pause();\n  return length^;\n}\n"
+  let .derived tree _ := judgeRecord .source (bytesOf program) | none
+  let src := readSource tree
+  let f ← src.fn? "walk"
+  let _ ← src.fn? "pause"
+  let (_, e) ← (typedExprs f).find? fun x => x.1 == [0] && (borrowedOutright x.2).isSome
+  let [atom] := e.kids | none
+  let names := scopeAt f [0]
+  let r ← names.lookup "before"
+  let prm : RowParams := { Fixture.params with measure := fun _ _ => some .entries }
+  let rd : ActReads setting :=
+    { names, referent := referentAt f [0], place := referentPlaceAt f [0],
+      litTy := fun _ => none, exprTy := fun _ => some scalar, measure := measured? prm src }
+  let (acts, _) ← atomActs rd "length" 60 atom
+  let sig : EntrySig setting :=
+    { fn := "walk", params := [(r, entriesTy, true)], ranges := [(r, .run)],
+      contract := { params := [r], result := "result", requires := [], ensures := [] }, ctx := {} }
+  let holder ← (scopeAt f [2]).lookup "length"
+  let (_, use_) ← (typedExprs f).find? fun x => x.1 == [2] && x.2.tokens.map (·.text) == ["length", "^"]
+  let [read] := use_.kids | none
+  let (uses, _) ← atomActs { rd with
+    names := scopeAt f [2], referent := referentAt f [2],
+    place := referentPlaceAt f [2], exprTy := fun _ => some (.owned Ty.u64) } "count" 60 read
+  let pre := acts ++ [.declare holder holder "length" "bound length"]
+  let st := stateAtEntry setting sig
+  let info : CallInfo setting :=
+    { callee := "pause", refs := [], values := [], result := "answer", resultTy := .owned Ty.u64,
+      site := "pause", ctx := {},
+      contract := { params := [], result := "result", requires := [], ensures := [] } }
+  let atCall := st.applyAll pre
+  return (st.actsFormed pre && info.formedIn atCall && (callContinuation setting atCall info).actsFormed uses,
+    (pre ++ uses).any Act.selectsEntries, st.formsNoLength pre)
+
+#eval OwnFixture.expectEq "call with live count (formed, selects entries, excludes length)"
+  paused (some (true, false, false))
+
 /-- What a borrow of the first statement gives by the row and by the acts, where the
 rows read its last step as `how`. -/
 private def shaped (program : String) (how : Option MeasureRead) (known : Bool) : Option (String × String) := do
