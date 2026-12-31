@@ -263,7 +263,7 @@ theorem borrowAccess_told (entry : Bool) (t : Tree) : Told N r (c.bare.borrowAcc
     exact Told.nil
 
 omit one through in
-theorem dependencyReads_told (entry : Bool) (g : SourceFn) (args : List (String × Tree)) :
+theorem dependencyReads_told (entry : Bool) (g : List String) (args : List (String × Tree)) :
     Told N r (c.bare.dependencyReads p entry g args) (c.dependencyReads p entry g args) := by
   have equal : c.bare.dependencyReads p entry g args = c.dependencyReads p entry g args := by
     unfold MemberCtx.dependencyReads
@@ -272,6 +272,23 @@ theorem dependencyReads_told (entry : Bool) (g : SourceFn) (args : List (String 
   refine Told.same fun a ha => ?_
   obtain ⟨_, _, rfl⟩ := List.mem_map.mp ha
   rfl
+
+theorem linkedRow_told (entry : Bool) (n : Tree) :
+    Told N r (c.bare.linkedRow p entry n) (c.linkedRow p entry n) := by
+  unfold MemberCtx.linkedRow
+  rw [show c.bare.linkedAt? n = c.linkedAt? n from rfl]
+  cases c.linkedAt? n with
+  | none => exact Told.unresolved
+  | some d =>
+    dsimp only
+    refine Told.append ?_ (dependencyReads_told p entry _ _)
+    have refers : c.bare.referredPlaces p entry = c.referredPlaces p entry := rfl
+    have select : c.bare.selectedRegion = c.selectedRegion := rfl
+    rw [refers, select]
+    refine Told.flatMap fun e _ => Told.map fun target => ?_
+    cases target with
+    | none => exact Told.unplaced rfl rfl
+    | some q => exact access_told one through p _ _ q false false
 
 theorem calleeRow_told (entry : Bool) (name : String) (args : List (String × Tree)) :
     Told N r (c.bare.calleeRow p entry name args) (c.calleeRow p entry name args) := by
@@ -446,7 +463,8 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (entry : Bool) (t : Tree),
           dsimp only
           cases c.src.fn? name with
           | none => exact Told.unresolved
-          | some g => exact (calleeRow_told one through p entry name _).append (dependencyReads_told p entry g _)
+          | some g => exact (calleeRow_told one through p entry name _).append (dependencyReads_told p entry g.refParams _)
+        | external _ => exact linkedRow_told one through p entry _
         | _ => exact Told.nil
       · cases resolveCall c.prm c.src (.node prod kids) with
         | function name =>
@@ -468,6 +486,20 @@ theorem treeAccesses_told : ∀ (fuel : Nat) (entry : Bool) (t : Tree),
     · rw [ite_eq_left rhs, ite_eq_left rhs]
       exact Told.append (Told.kindsAt fun u => declares_told p u) (visit entry kids fun k hk => .inl hk)
     rw [ite_eq_right rhs, ite_eq_right rhs]
+    by_cases branch : (prod == "value_match" || prod == "match_stmt") = true
+    · rw [ite_eq_left branch, ite_eq_left branch]
+      refine Told.append (Told.append (Told.append ?_ ?_) ?_) (visit entry kids fun k hk => .inl hk)
+      · split
+        · exact declares_told p _
+        · exact Told.nil
+      · unfold MemberCtx.armWrites
+        refine Told.flatMap fun a _ => Told.map fun b => ?_
+        exact binding_off (c := c) p _ .write (binderName b.2 (p ++ [a.2])) _ false
+      · unfold MemberCtx.dispatchTag
+        split
+        · exact placeAccess_told one through p _ _ _
+        · exact Told.nil
+    rw [ite_eq_right branch, ite_eq_right branch]
     by_cases value : (prod == "value_if") = true
     · rw [ite_eq_left value, ite_eq_left value]
       exact Told.append (declares_told p _) (visit entry kids fun k hk => .inl hk)

@@ -15,7 +15,7 @@ namespace Kernel
 namespace JoinStart
 
 variable {C P Q : Type} [Code C P] {c : C} {env : Env} {J : Judges Q} {V : Views Q}
-  {den : Denotes Q} {T : Place → Owned → Prop} {m n start : Machine P} {y : StrandId}
+  {den : Denotes Q} {T : CellDomain} {m n start : Machine P} {y : StrandId}
   {k : MemberKey} {st : Strand P} {b : MemberSite P} {ids : List StrandId}
 
 /-- The chosen pause supplies the birth from which to protect the target,

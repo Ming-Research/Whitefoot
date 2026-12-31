@@ -49,6 +49,7 @@ structure Witness (R : Reader) where
   views : ViewMap
   inMember : SourcePt → Option String
   memberEnd : SourcePt → Option String
+  keyOrigins : KeyOrigins
   ownVal : Machine SourcePt → Frame SourcePt → Valuation
   callVal : Machine SourcePt → Frame SourcePt → Valuation
   targets : Machine SourcePt → Frame SourcePt → Nat × String → Option Sel
