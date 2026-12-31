@@ -50,7 +50,7 @@ jobs:
             let names := env.header.moduleNames
             let ours := fun (n : Name) => (`Whitefoot).isPrefixOf n || (`Fixtures).isPrefixOf n
             let line (n : Name) : Elab.Command.CommandElabM (Option Nat) := do
-              return (← liftCoreM (findDeclarationRanges? n)).map (·.range.pos.line)
+              return (← Elab.Command.liftCoreM (findDeclarationRanges? n)).map (fun r => r.range.pos.line)
             let out ← IO.FS.Handle.mk "../decls.txt" .write
             for i in [0:names.size] do
               unless ours names[i]! do continue
@@ -77,28 +77,32 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           cd proof
-          for m in Whitefoot/RowReasons Whitefoot/SourceRowsProof Whitefoot/ConcurrencyProof/OwedRows Whitefoot/FormedRows/Branches Whitefoot/ReadProgram/Parallel Fixtures/DescriptorPrograms Fixtures/SiteCertificates Fixtures/Review2427Fourth Fixtures/ReadingProbe; do
+          for m in Whitefoot/ConcurrencyProof/FlowRows Whitefoot/RowsAlong Whitefoot/DescribeProof/Forms/SetTargets Whitefoot/DescribeProof/RowCalls Whitefoot/DescribeProof/MovedRows Whitefoot/DescribeProof/CallEdges Whitefoot/FormedRows/Let Whitefoot/OwnProofs/CutRow Fixtures/NestedSites Fixtures/MemberProbe Fixtures/Review2427 Fixtures/ReadingAdmission; do
             echo "MODULE $m"
             /usr/bin/time -f "MODULE $m %e s %M KB" lake env lean --setup=.lake/build/ir/$m.setup.json -j1 -Dprofiler=true -Dprofiler.threshold=700 $m.lean 2>&1 | grep -E "took|MODULE|^\s+[a-z ]+ [0-9.]+m?s|cumulative|error" | cut -c1-240 || true
           done
-      - name: Time the two roots
+      - name: Time what each compiled module computes as it loads
         if: ${{ !cancelled() }}
         run: |
           cd proof
-          sudo apt-get update -qq; sudo apt-get install -qq -y gdb linux-tools-$(uname -r) > /dev/null 2>&1 || true
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 kernel.yama.ptrace_scope=0
-          python3 - <<'P'
-          import json
-          s = json.load(open('.lake/build/ir/Fixtures.setup.json'))
-          print({k: (len(v) if hasattr(v, '__len__') else v) for k, v in s.items()})
-          bare = dict(s, plugins=[], dynlibs=[])
-          json.dump(bare, open('/tmp/bare.json', 'w'))
-          P
-          for s in .lake/build/ir/Fixtures.setup.json /tmp/bare.json; do
-            echo "ROOT $s"; /usr/bin/time -f "%e s %U user %M KB" lake env lean --setup=$s -j1 Fixtures.lean
-          done
-          echo "ROOT StandardAxioms"; /usr/bin/time -f "%e s %U user %M KB" lake env lean --setup=.lake/build/ir/StandardAxioms.setup.json -j1 StandardAxioms.lean
-          perf record -F 49 -g -o /tmp/perf.data lake env lean --setup=.lake/build/ir/Fixtures.setup.json -j1 Fixtures.lean 2>&1 | tail -2 || true
-          perf report -i /tmp/perf.data --no-children -g none --percent-limit 0.4 --stdio 2>/dev/null | head -50 || true
-          echo "INITIALIZERS"
-          perf report -i /tmp/perf.data --children -g none --percent-limit 0.3 --stdio 2>/dev/null | grep -iE "init|dlopen|fixture" | head -90 || true
+          cat > ../load.lean <<'L'
+          import Lean
+          open Lean
+          def main : IO Unit := do
+            let j ← IO.ofExcept (Json.parse (← IO.FS.readFile ".lake/build/ir/Fixtures.setup.json"))
+            let ps ← IO.ofExcept (j.getObjVal? "plugins" >>= Json.getArr?)
+            let mut all := 0
+            for p in ps do
+              let path := match p with | .str s => s | o => ((o.getObjVal? "path").toOption.bind (·.getStr?.toOption)).getD o.compress
+              let a ← IO.monoMsNow
+              loadPlugin path
+              let b ← IO.monoMsNow
+              all := all + (b - a)
+              if b - a > 60 then IO.println s!"LOAD {b - a} ms {path}"
+            IO.println s!"LOAD {all} ms in all, {ps.size} plugins"
+          L
+          lake env lean --run ../load.lean
+          sudo apt-get update -qq; sudo apt-get install -qq -y linux-tools-$(uname -r) > /dev/null 2>&1 || true
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf record -F 25 --call-graph dwarf,24000 -o /tmp/perf.data lake env lean --setup=.lake/build/ir/Fixtures.setup.json -j1 Fixtures.lean 2>&1 | tail -2 || true
+          perf script -i /tmp/perf.data --no-inline -F ip,sym 2>/dev/null | awk 'NF==0 { if (hit != "") n[hit]++; else other++; hit=""; next } $2 ~ /^_?init(ialize)?_/ && hit == "" { hit=$2 } END { for (k in n) print n[k], k; print other, "none" }' | sort -rn | head -80
