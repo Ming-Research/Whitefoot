@@ -2,6 +2,7 @@ module
 
 public import Whitefoot.CoverCheck
 public import Whitefoot.StateProof.Selections
+public import Whitefoot.StateProof.EntriesWord
 
 /-!
 # What a formation captures lies where its target says
@@ -962,9 +963,31 @@ theorem targetAt_fits (hl : StateLaws σ) {st : State σ} {v : SValuation} {S : 
             rw [empty] at found check
             have eq : p = x := Option.some.inj found
             subst x
-            obtain ⟨w, hw, _⟩ := (Option.any_eq_true _ _).1 (Bool.and_eq_true_iff.1 check).2
-            change EntriesWord.saved σ (some p) (some parent) (some baseTy) (.ref q ks) = some w at hw
-            simp [hpar, hw]
+            rcases Bool.or_eq_true_iff.1 (Bool.and_eq_true_iff.1 check).2 with own | below
+            · obtain ⟨w, hw, _⟩ := (Option.any_eq_true _ _).1 own
+              change EntriesWord.saved σ (some p) (some parent) (some baseTy) (.ref q ks) = some w at hw
+              simp [hpar, hw]
+            have lead := led (fun _ _ => by
+              cases parent with
+              | owned _ => cases below
+              | ref _ _ => cases below
+              | range b es keys =>
+                refine ⟨b, es, keys, rfl, ?_⟩
+                obtain ⟨⟨r, x, el⟩, _, hit⟩ := List.any_eq_true.1 below
+                obtain ⟨u, saved, _⟩ := (Option.any_eq_true _ _).1 hit
+                obtain ⟨i, e, r, rfl, slot, at_⟩ := WaysKept.MapPaths.part_below saved
+                rw [at_] at saved
+                obtain ⟨map, same, _⟩ := WaysKept.MapPaths.saved_at saved
+                obtain ⟨rfl, _⟩ := Held.ref.inj same
+                refine List.any_eq_true.2 ⟨e, List.mem_of_getElem? slot, ?_⟩
+                have over := covers_append e (r ++ [Layout.lengths, u.count])
+                rw [← List.append_assoc] at over
+                change e.covers (u.map.below [Layout.lengths, u.count]) = true
+                rw [map]
+                exact over)
+            rw [proj] at lead
+            simp only [Option.bind_some, hpar] at lead
+            simp [hpar, lead]
           | false =>
             rw [emp] at check
             have lead := led (fun _ _ => Held.holds_range (numberAt_inside check))

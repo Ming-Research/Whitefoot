@@ -17,38 +17,6 @@ variable {σ : StateSetting} {s t : Store} {h : Held} {w : EntriesWord}
   {src : RangeSource} {p : Place} {parent : Option Held} {cap : Held}
   {ty : Option σ.Ty} {root : σ.Ty} {path pre : SPath}
 
-/-- The suffix of a saved scalar fixes its map even without the original view. -/
-theorem saved_at (found : EntriesWord.saved σ (some p) parent ty h = some w) :
-    w.map = p ∧ w.held = h ∧ (∀ a, parent = some a → ∃ b es ks, a = .range b es ks) := by
-  unfold EntriesWord.saved at found
-  obtain ⟨_, he, found⟩ := Option.bind_eq_some_iff.1 found
-  cases he
-  obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
-  cases h with
-  | owned _ | range _ _ _ => cases found
-  | ref q ks =>
-    cases parent with
-    | some a =>
-      obtain ⟨u, view, found⟩ := Option.bind_eq_some_iff.1 found
-      obtain ⟨_, same, found⟩ := Option.bind_eq_some_iff.1 found
-      cases Option.some.inj found
-      have both := Bool.and_eq_true_iff.1 (of_guard_some same)
-      refine ⟨eq_of_beq both.1, eq_of_beq both.2, ?_⟩
-      intro a' eq
-      cases Option.some.inj eq
-      cases a with
-      | range b es keys => exact ⟨b, es, keys, rfl⟩
-      | _ => simp [EntriesWord.ofView] at view
-    | none =>
-      obtain ⟨_, _, found⟩ := Option.bind_eq_some_iff.1 found
-      try dsimp only at found
-      split at found
-      · obtain ⟨_, same, found⟩ := Option.bind_eq_some_iff.1 found
-        cases Option.some.inj found
-        have eq := eq_of_beq (Bool.and_eq_true_iff.1 (of_guard_some same)).2
-        exact ⟨rfl, congrArg (fun d => Held.ref d ks) eq.symm, by simp⟩
-      · cases found
-
 private theorem guard_exists (P : Prop) [Decidable P] :
     (∃ x, (guard P : Option Unit) = some x) ↔ P := by
   by_cases ok : P <;> simp [guard, ok]
@@ -180,18 +148,6 @@ private theorem stored (tables : TablesKept s t h) (ok : holds s h w = true) : h
   rw [ownedAt_suffix] at fixed
   obtain ⟨y, there, table⟩ := Option.bind_eq_some_iff.mp fixed
   exact Bool.and_eq_true_iff.mpr ⟨same, (Option.any_eq_true _ _).mpr ⟨y, there, inMap_iff.mpr table⟩⟩
-
-/-- A word saved at a part of a run lies at or below one of its elements. -/
-theorem part_below {es ks : List Place} {b : RunBase} {r : Path} {el : Option σ.Ty}
-    (saved : EntriesWord.saved σ (partPlace (some p) (some (.range b es ks)) r) none el h = some w) :
-    ∃ i e r', r = i :: r' ∧ es[i]? = some e ∧
-      partPlace (some p) (some (.range b es ks)) r = some (e.below r') := by
-  cases r with
-  | nil => simp [partPlace, EntriesWord.saved] at saved
-  | cons i r =>
-    cases slot : es[i]? with
-    | none => simp [partPlace, slot, EntriesWord.saved] at saved
-    | some e => exact ⟨i, e, r, rfl, slot, by simp [partPlace, slot]⟩
 
 /-- The physical test also identifies a projected parent as a range. -/
 theorem physical (laws : StateLaws σ) (heads : HeadsKept s t h) (tables : TablesKept s t h)

@@ -356,7 +356,7 @@ the checks that fail are given. -/
 private def elementUses (i : Nat) (ks : Prelude.KeySet) : List String :=
   let map := m.below [i]
   let q := map.below [Layout.lengths, ks.keys.length]
-  let word := Held.ref q [first]
+  let word := Held.ref q [first, other]
   let run := Held.range m.run [m.below [0], m.below [1]] [first]
   let s : Store := { acts := [([], 0)], roots := [(m.root, .owned stateValue)] }
   let sig : EntrySig setting :=
@@ -366,11 +366,13 @@ private def elementUses (i : Nat) (ks : Prelude.KeySet) : List String :=
     { place := fun _ => some m, took := fun _ => none
       base := fun x => if x == entryVerName "ms^" then captureContents s run else none
       own := fun x => if x == "&ms" then some run
-        else if x == "view" then some ((Sel.entries map ks).capture [first]) else none }
+        else if x == "set" then some (.ref other [])
+        else if x == "view" then some ((Sel.entries map ks).capture [first, other]) else none }
   let st := (stateAtEntry setting sig).applyAll
     [.lit "i" (u64V i) (.owned Ty.u64), .read "run" "ms" [], .refPart "map" "run" [.index "i"] (.ref (.one table))]
   let selected := (st.targetsOf st.nodes.length "map").filterMap (st.entriesTarget "map" "set")
-  let st := (st.addNode "view" (.val (.ref selected)) (.ref (.one view))).perform
+  let st := ((st.addNode "set" (.val .own) (.ref (.one Ty.u64))).addNode
+    "view" (.val (.ref selected)) (.ref (.one view))).perform
     (.refPart "length" "view" [.field "len"] (.ref (.one Ty.u64)))
   let check := fun (ok : Bool) (what : String) => if ok then [] else [what]
   match st.targetsOf st.nodes.length "length" with
@@ -384,7 +386,7 @@ private def elementUses (i : Nat) (ks : Prelude.KeySet) : List String :=
       (some (.keyed (.cell 3 .nil (.nil true))))).any fun broken =>
         !targetAt setting st v { s with roots := [(m.root, .owned broken)] } t word (.owned Ty.u64)) "damaged table" ++
     check (!targetAt setting st v s t
-      (.ref ((m.below [1 - i]).below [Layout.lengths, ks.keys.length]) [first]) (.owned Ty.u64)) "other element"
+      (.ref ((m.below [1 - i]).below [Layout.lengths, ks.keys.length]) [first, other]) (.owned Ty.u64)) "other element"
   | _ => ["targets"]
 
 #eval OwnFixture.expectEq "length of a map in an element of a run parameter"
