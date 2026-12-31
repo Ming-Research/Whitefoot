@@ -108,10 +108,12 @@ private def decls : String :=
   "fn range(s: Row, n: &[u64]) -> result: u64 pure { return 0_u64; } " ++
   "fn keep(old: Row, seen: u64) -> result: Row pure { return move old; } " ++
   "fn keeps(old: Row, seen: &u64) -> result: Row pure { return move old; } " ++
-  "fn kept(old: Row, seen: &[u64]) -> result: Row pure { return move old; } "
+  "fn kept(old: Row, seen: &[u64]) -> result: Row pure { return move old; } " ++
+  "fn over(old: Row, seen: &[Row]) -> result: Row pure { return move old; } " ++
+  "fn hold(old: Box<Array<u64, 2>>, seen: &[u64]) -> result: Box<Array<u64, 2>> pure { return move old; } "
 
 private def body (text : String) : String :=
-  "fn f(v: Array<Row, 2>, s: Row, t: Row, a: Array<u64, 3>, i: u64, j: u64) -> result: unit pure { " ++
+  "fn f(v: Array<Row, 2>, w: Array<Box<Array<u64, 2>>, 2>, s: Row, t: Row, a: Array<u64, 3>, i: u64, j: u64) -> result: unit pure { " ++
     text ++ " return unit; }"
 
 /-- What a program shows, its body, and its rules where i and j are unrelated
@@ -166,6 +168,23 @@ stays valid. The last program has no composite offset. -/
   -- `length` of the same accepted case
   ("the range's length as an endpoint", "let p = &v[0_u64..2_u64]; set v[0_u64] = kept(old: move v[0_u64], seen: &codes[0_u64..p^.len]);", [], []),
   ("the range's length as a value", "let p = &v[0_u64..2_u64]; set v[0_u64] = keep(old: move v[0_u64], seen: p^.len);", [], [])])
+
+/- [REF-2, OP-12] A reference a later argument forms names a place that exists
+only where it is told from the taken slot [OWN-7], though the callee's empty
+row compares nothing. A place known to be the taken slot's is OWN-17's. -/
+#eval expectNone "a later borrow whose verdict is not the specification's" (wrong [
+  -- ref2-neg-update-forms-a-later-reference-through-a-range-over-its-slot
+  ("a borrow through a range over the slot", "let part = &w[0_u64..2_u64]; set w[0_u64] = hold(old: move w[0_u64], seen: &part^[0_u64].inner[0_u64..2_u64]);", ["REF-2"], ["REF-2"]),
+  -- ref2-pos-update-beside-references-through-a-range-past-its-slot
+  ("a borrow through a range past the slot", "let part = &w[1_u64..2_u64]; set w[0_u64] = hold(old: move w[0_u64], seen: &part^[0_u64].inner[0_u64..2_u64]);", [], []),
+  ("an update and a borrow through one range", "let part = &w[0_u64..2_u64]; set part^[i] = hold(old: move part^[i], seen: &part^[j].inner[0_u64..2_u64]);", ["REF-2"], []),
+  -- ref2-neg-update-forms-a-later-reference-to-an-unproved-slot
+  ("a direct borrow of a slot", "set w[i] = hold(old: move w[i], seen: &w[j].inner[0_u64..2_u64]);", ["REF-2"], []),
+  -- own1-neg-update-forms-a-later-reference-in-its-taken-field
+  ("a direct borrow in the taken slot", "set w[0_u64] = hold(old: move w[0_u64], seen: &w[0_u64].inner[0_u64..2_u64]);", ["OWN-17"], ["OWN-17"]),
+  -- The taken slot is neither the range nor a prefix of it.
+  ("the range itself, bound before", "let part = &v[0_u64..2_u64]; set v[0_u64] = over(old: move v[0_u64], seen: part);", [], []),
+  ("the range itself, formed in the argument", "set v[0_u64] = over(old: move v[0_u64], seen: &v[0_u64..2_u64]);", [], [])])
 
 /- [OWN-17] Two equal literals select one slot, so the value read is in the
 taken target whatever the argument's mode. The compiler agrees:
