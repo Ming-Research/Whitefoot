@@ -71,8 +71,18 @@ notation are not seen by this reading, so a removed import still has to compile.
 | RowReasons | 1,454 | 1,226 | 9 of 1,451 |
 
 So most of each file is needed, through other files, by most of what imports it.
-Dividing pays where many lines are not: Interface, where 398 of the 890 lines
-changed since 2026-12-24 lie in that part, and StateCode, with 260 of 1,389.
+Lines of low reach are not all movable: of StateCode's 364, all but 36 of the
+larger runs are fields of the structure `StateLaws`, which 617 modules name. One
+subject stands apart, `OwnProofs/Interface` 3227-3835, the obligations for each
+kind of step and their induction. 25 modules name it, nothing left in the file
+does, and its own reach is 1,191 modules or 4,923 s against 12,820 s. 198 of the
+890 lines changed in the file since 2026-12-24 lie there.
+
+What such a division saves over many merges is small. The replay of 117 merges
+in [lean-split-estimate.md](lean-split-estimate.md) gives at most 1.1% of the
+rebuilt seconds for two files in place of `OwnProofs/Interface` and at most 5.0%
+for dropping every import that nothing uses, since most merges also change
+another widely imported file.
 
 Two imports carry much of the difference (the three root files are left out of
 these two counts). `OwnStatements` imports
@@ -115,5 +125,16 @@ between 2,383 and 3,030 for the other five. The 726 ordinary files, the fixtures
 among them, still follow whatever they import. The kinds of use were read from
 the built library in the same run.
 
-Dropping every unused import in the model besides dividing the four slow files
-would shorten the modeled chain by 3 s more, from 570 s to 567 s.
+Dropping every unused import in the model besides dividing the slow files would
+shorten the modeled chain by 3 s more, from 570 s to 567 s.
+
+## A model of the divided chain
+
+The parts' weights are assumed, not measured: 94 s for the proofs of
+`ReadProgram/Parallel`, 133 s for that of `DescriptorPrograms`, and 170 s in three
+files in series for the operand, row and last site lemmas of `RowReasons`. The
+other site lemmas of `RowReasons` need none of those. With them in the same file
+as the last site lemmas the chain is 570 s, and with a file of their own, of 10 to
+20 s, 544 s, since `SourceGuards` then does not wait for the rest. With
+`RowReasons` left whole it is 620 s. Dividing `Fixtures/MemberProbe` too changes
+none of these: it is 544 s with and without.
