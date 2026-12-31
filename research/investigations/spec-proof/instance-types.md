@@ -365,18 +365,104 @@ the library that has no list of its own the check asks what the library supplies
   are all the project's is left out, and so are classes of propositions and
   `Decidable`.
 - With every such instance erased, the library is asked for the same target, with
-  the declaration's own instance parameters at hand. Where it has an instance, the
-  declaration must be definitionally equal to it. A parameter that answers by
-  itself is not the library's instance, and the search goes on without it:
+  the declaration's own instance parameters at hand and the outputs of the class
+  left open, as Lean leaves them. Where it has an instance, the declaration must
+  have the same outputs and be definitionally equal to it. A parameter that answers
+  by itself is not the library's instance, and the search goes on without it:
   `[Hashable N]` with `abbrev N := Nat` would otherwise hide the one for `Nat`.
-- For a conversion the library is asked for the pair in all its conversion classes,
-  and the two must give the same value.
+- Some classes take part in a search over several. For a conversion the library is
+  asked for the pair in all its conversion classes. For `MonadLift`,
+  `MonadFunctor`, `MonadControl` and `MonadEval` it is also asked in the class
+  that joins several, as `MonadLiftT`. The two must give the same value. For
+  `MonadStateOf`, `MonadReaderOf` and `MonadWithReaderOf` it is asked whether the
+  monad has a state or an environment at all, since a second one takes over `get`
+  or `read`.
 - Where the library has no instance for the target as it stands, it may have one at
   some value of its type parameters: `Hashable α`, `Hashable (α × β)` without a
   premise, or `ForIn m (List α) α` with `Pure m` where the library asks for
-  `Monad m`. The declaration is refused where its target unifies with a library
-  instance whose premises can hold, each asked in the same way to a depth of four.
-  `CoeTail Int R` asks for a cast from `Int` to `R`, so it does not refuse
+  `Monad m`. The declaration is refused where its unfolded target unifies with a
+  library instance whose premises can hold. Premises are followed to a depth of
+  four. `CoeTail Int R` asks for a cast from `Int` to `R`, so it does not refuse
+  `Coe α (List α)`.
+- Anything else is a meaning the library lacks, and is allowed.
+
+`proof/test-standard-instances.sh` holds 34 replaced instances, those of the table
+and the conversions among them, and 27 that must pass.
+`.github/test-proof-cache.sh` holds 9 more, each with a false statement that then
+holds by `rfl`, and 3 that must pass. The check of main refuses none of these 43.
+
+The rule can refuse more than a replacement in two ways:
+
+- Premises that name only parameters, as `Monad m` and `Pure m`, are asked one by
+  one, so two that never hold for the same type count as possible.
+- A class of the project that extends a class of the library, or has a field of one,
+  is refused at its projection. `class Named (α : Type) extends ToString α` gives
+  every type with a `Named` a `ToString`, and a `Named Nat` could carry another one
+  than the library's. This is so for `BEq` and the operators too.
+
+Four gaps are left:
+
+- All candidates are erased together, so an instance the library could build only
+  from another one of the project's on library types finds no reference and is
+  allowed.
+- Two instances that each add a meaning can replace one together. With a project
+  type `M`, `MonadLift Option M` and `MonadLift M (StateT Nat Option)` give a new
+  way from `Option` to `StateT Nat Option`, which Lean may take before the
+  library's. Neither is wrong alone, and the check looks at single declarations.
+- A library instance whose premises need a chain of more than four instances is not
+  seen where the target has type parameters.
+- A dictionary written inline has no declaration, as before.
+
+## Loops and state
+
+On 2026-12-31 each of these compiled with the pinned Lean, in a file of its own,
+and `#print axioms` reported none. The check of that day examined none of the
+classes.
+
+| Replacement | What it proves by `rfl` |
+| --- | --- |
+| `ForIn m (List Nat) Nat` that returns its start | a `for` loop that adds `[1,2,3]` gives 0 |
+| `ForIn' m (List Nat) Nat` that does so | the same, with and without `h :`, as `ForIn` of a list comes from it |
+| `MonadStateOf Nat (StateM Nat)` whose `get` gives 7 | `get` run at 1 gives 7 |
+| `MonadState Nat (StateM Nat)` whose `get` gives 9 | `get` run at 1 gives 9 |
+| `MonadLift Option (StateT Nat Option)` that gives `none` | a lifted `some 1` gives `none` |
+| `MonadReaderOf Nat (ReaderT Nat Id)` that gives 7 | `read` run at 1 gives 7 |
+| `ToString Nat`, `Hashable Nat` and `Hashable α` that are constant | `toString 1` and `hash 1` are the constant |
+| `MonadStateOf S (StateM S)` for a project type `S` | `get` run at `⟨1⟩` gives `⟨7⟩` |
+| `ForIn m (List R) R` for a project type `R`, that returns its start | a sum over `[⟨1⟩]` is 0 |
+
+The last two matter most: the model's state and list elements are project types.
+A rule that leaves an instance out as soon as one operand is a project type
+would miss them.
+
+## The rule for every other class
+
+A list of names would leave the same gap in the next class. So for each class of
+the library that has no list of its own the check asks what the library supplies:
+
+- An instance counts if a type that chooses it (no `outParam`) is a library type or
+  can become one. An alias counts as what it unfolds to. An instance whose types
+  are all the project's is left out, and so are classes of propositions and
+  `Decidable`.
+- With every such instance erased, the library is asked for the same target, with
+  the declaration's own instance parameters at hand and the outputs of the class
+  left open, as Lean leaves them. Where it has an instance, the declaration must
+  have the same outputs and be definitionally equal to it. A parameter that answers
+  by itself is not the library's instance, and the search goes on without it:
+  `[Hashable N]` with `abbrev N := Nat` would otherwise hide the one for `Nat`.
+- Some classes take part in a search over several. For a conversion the library is
+  asked for the pair in all its conversion classes. For `MonadLift`,
+  `MonadFunctor`, `MonadControl` and `MonadEval` it is also asked in the class
+  that joins several, as `MonadLiftT`. The two must give the same value. For
+  `MonadStateOf`, `MonadReaderOf` and `MonadWithReaderOf` it is asked whether the
+  monad has a state or an environment at all, since a second one takes over `get`
+  or `read`.
+- Where the library has no instance for the target as it stands, it may have one at
+  some value of its type parameters: `Hashable α`, `Hashable (α × β)` without a
+  premise, or `ForIn m (List α) α` with `Pure m` where the library asks for
+  `Monad m`. The declaration is refused where its unfolded target unifies with a
+  library instance whose premises can hold. Premises are followed to a depth of
+  four. `CoeTail Int R` asks for a cast from `Int` to `R`, so it does not refuse
   `Coe α (List α)`.
 - Anything else is a meaning the library lacks, and is allowed.
 

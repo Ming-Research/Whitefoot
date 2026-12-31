@@ -208,8 +208,9 @@ gives a commit that no branch holds by its id was not seen: none was left to try
 
 After a divided check, whose machines keep a build together, a job still deletes the
 builds it supersedes. For the others the workflow of each push to main looks through
-the whole cache (`proof-sources.pl sweep`). An entry whose commit no branch holds
-stays until a later sweep finds it. Run
+the whole cache (`proof-sources.pl sweep`). It takes the newest commit of a work with
+the sources of an entry, since a newer trial merge can have them too. An entry whose
+commit no branch holds stays until a later sweep finds it. Run
 [53049925545](https://github.com/Ming-Research/Whitefoot/actions/runs/53049925545)
 swept the real cache with a token that only reads, in 2.5 s: of 45 entries 1 had
 sources of main and 9 no commit on a branch, and it asked to delete one.

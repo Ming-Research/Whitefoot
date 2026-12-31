@@ -1671,6 +1671,10 @@ start_case expect_sweep 'beside the older builds of others, those of the build j
 start_case expect_sweep "another work's check deletes them too" c1 c1 'fast:a1'
 held w1=tree/a3 w3=tree/c1 trial=tree/trial
 start_case expect_sweep 'every entry whose commit a branch holds' '' '' 'fast:a1 fast:a2'
+# A newer trial has the sources of a work's own commit and names no work.
+held w1=tree/a3 trial="$(git commit-tree 'tree/a3^{tree}' -p tree/a3 -m trial)"
+entries fast:a1 fast:a3
+start_case expect_sweep "a trial with the sources of a work's own commit" '' '' 'fast:a1'
 entries fast:a3:12 fast:a3:5 fast:a3:9
 start_case expect_sweep 'the most complete of the stopped builds of the same sources stays' '' '' 'fast:a3-partial-12 fast:a3-partial-9'
 entries fast:a3:12 fast:a3 fast:a3:5

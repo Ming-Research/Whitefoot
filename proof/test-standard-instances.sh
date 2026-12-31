@@ -137,6 +137,10 @@ instance showTree {α : Type} [ToString α] : ToString (Tree α) := ⟨fun t => 
 structure Bare where
   n : Nat
 instance hashBare {α : Type} : Hashable (Bare × α) := ⟨fun p => hash p.1.n⟩
+instance liftFar : MonadLift Option (StateT Nat (ExceptT String Option)) := ⟨fun x => liftM x⟩
+instance liftFrom {m : Type → Type} [Monad m] : MonadLift Tree (StateT Nat m) := ⟨fun x => pure x.item⟩
+instance innerState : MonadStateOf Nat (StateT String (StateM Nat)) := inferInstance
+instance controlForward {m : Type → Type} [Monad m] : MonadControl m (StateT Nat m) := inferInstance
 instance liftOwn {m : Type → Type} [Monad m] : MonadLiftT m (OptionT (ReaderT Q m)) := inferInstance
 @[instance_reducible] def viaAlias [Hashable Rn] : Hashable Nat := inferInstance
 @[instance_reducible] def again {α : Type} [Hashable α] : Hashable α := inferInstance
@@ -325,6 +329,18 @@ end
 section
 local instance (priority := low) loopPure' {m : Type → Type} [Pure m] {α : Type} : ForIn' m (List α) α inferInstance := ⟨fun _ b _ => pure b⟩
 end
+section
+local instance (priority := low) coeProp : Coe Prop Bool := ⟨fun _ => true⟩
+end
+section
+local instance (priority := low) liftPure {m : Type → Type} [Functor m] : MonadLift m (StateT Nat (ReaderT Nat m)) := ⟨fun x _ _ => (·, 9) <$> x⟩
+end
+section
+local instance (priority := low) secondState : MonadStateOf Q (StateM Nat) := ⟨fun s => (⟨7⟩, s), fun _ s => ((), s), fun f s => ((f ⟨7⟩).1, s)⟩
+end
+section
+local instance (priority := low) secondReader {m : Type → Type} [Pure m] : MonadReaderOf Q (ReaderT Nat m) := ⟨fun _ => pure ⟨7⟩⟩
+end
 -- A parameter for an alias of the type hides the library's instance.
 abbrev N := Nat
 section
@@ -362,7 +378,8 @@ reject 'Whitefoot Probe.unused' 'Whitefoot Probe.scopedInt' 'Whitefoot Probe.gen
     "Fixtures Replaced.stateQ'" 'Fixtures Replaced.stateAbbrev' 'Fixtures Replaced.stateDef MonadStateOf Replaced.Q (StateM Replaced.Q)' 'Fixtures Replaced.readQ' \
     'Fixtures Replaced.loopQs' "Fixtures Replaced.loopQs'" 'Fixtures Replaced.hashQs' \
     'Fixtures Replaced.hashPair' 'Fixtures Replaced.strOption' 'Fixtures Replaced.hashList' 'Fixtures Replaced.loopPure ForIn' \
-    "Fixtures Replaced.loopPure'" 'Fixtures Replaced.hashHidden' 'Fixtures Replaced.stateHidden' || failed=1
+    "Fixtures Replaced.loopPure'" 'Fixtures Replaced.hashHidden' 'Fixtures Replaced.stateHidden' \
+    'Fixtures Replaced.coeProp' 'Fixtures Replaced.liftPure' 'Fixtures Replaced.secondState' 'Fixtures Replaced.secondReader' || failed=1
 grep -F 'restored instance Other.globalBad' result || failed=1
 if grep -F 'registry not restored' result; then exit 1; fi
 echo 'axiom unsupported : False' > Whitefoot.lean

@@ -175,47 +175,112 @@ private def convertsAlike? (cls : Name) (target own : Expr) : MetaM (Option Bool
       compare args[0]! a args[1]! (mkApp (← mkProjection own `coe) a)
   return none
 
--- Whether the library could have an instance for the target at some value of its
--- metavariables. Each premise is asked by itself, so premises that hold only at
--- different values count as well. The library's `ForIn` for every container has
--- a `ForIn'` as its premise, and that one names the containers. The index still
--- holds the instances erased from the search, so the candidates are passed over.
+-- A lift, too, takes part in a search over two classes. The library lifts
+-- through several transformers by joining single lifts: the instance named here
+-- puts one before what a further search gives.
+private def lifts : List (Name × Name × Name) :=
+  [(``MonadLift, ``MonadLiftT, ``instMonadLiftTOfMonadLift),
+   (``MonadFunctor, ``MonadFunctorT, ``instMonadFunctorTOfMonadFunctor),
+   (``MonadControl, ``MonadControlT, ``instMonadControlTOfMonadControl),
+   (``MonadEval, ``MonadEvalT, ``instMonadEvalTOfMonadEval)]
+
+private def liftsAlike? (cls : Name) (target own : Expr) : MetaM (Option Bool) := do
+  let some (chain, join) := lifts.lookup cls | return none
+  let args := target.getAppArgs
+  let some found ← synthInstance? (mkAppN (mkConst chain target.getAppFn.constLevels!) args) | return none
+  -- The declaration joined with the lift of its source to itself.
+  let some start ← synthInstance? (← mkAppM chain #[args[0]!, args[0]!]) | return some false
+  let joined ← mkAppOptM join #[some args[0]!, some args[0]!, some args[1]!, some own, some start]
+  return some (← isDefEq joined found)
+
+-- Lean chooses an instance without a look at the outputs of the class, so the
+-- library is asked with these left open. `ForIn m (List Nat) Bool` takes the
+-- place of the library's loop, whose elements are of type Nat.
+private def openOutputs (target : Expr) : MetaM Expr := do
+  let f := target.getAppFn
+  let mut args := target.getAppArgs
+  let mut rest ← inferType f
+  for i in [0:args.size] do
+    let .forallE _ domain body _ ← whnf rest | break
+    if domain.isOutParam then args := args.set! i (← mkFreshExprMVar domain)
+    rest := body.instantiate1 args[i]!
+  return mkAppN f args
+
+-- `get` asks for `MonadState ?σ m` with the state open and takes the newest
+-- `MonadStateOf`, so a second state for a library monad replaces the first one.
+private def readers : List (Name × Name) :=
+  [(``MonadStateOf, ``MonadState), (``MonadReaderOf, ``MonadReader), (``MonadWithReaderOf, ``MonadWithReader)]
+
+private def asked (cls : Name) (target : Expr) : MetaM Expr :=
+  openOutputs (mkAppN (mkConst cls target.getAppFn.constLevels!) target.getAppArgs)
+
+mutual
+-- Whether the library's instances could meet all goals at some value of their
+-- metavariables. A goal without one is searched for. A goal whose arguments are
+-- all open, as `Monad ?m`, tells nothing yet and is left to the last; each is then
+-- asked by itself, so goals that hold only at different values count as well.
 -- The depth ends chains such as `MonadStateOf` through `MonadLift`.
-private partial def mayHold (candidates : NameSet) (depth : Nat) (target : Expr)
+private partial def mayHold (candidates : NameSet) (goals : List (Expr × Nat)) : MetaM Bool := do
+  let goals ← goals.mapM fun (goal, depth) => return (← instantiateMVars goal, depth)
+  if let some (goal, _) := goals.find? (!·.1.hasExprMVar) then
+    unless (← synthInstance? goal).isSome do return false
+    return ← mayHold candidates (goals.filter (·.1 != goal))
+  let isOpen (goal : Expr) := goal.getAppArgs.all (·.getAppFn.isMVar)
+  if let some (goal, depth) := goals.find? (!isOpen ·.1) then
+    return ← mayApply candidates goal depth (goals.filter (·.1 != goal))
+  goals.allM fun (goal, _) => do
+    return (← (← getGlobalInstancesIndex).getUnify goal).any fun found =>
+      found.val.constName?.any (!candidates.contains ·)
+
+-- Whether some instance of the library that `counts` could give the goal, and the
+-- rest hold with it. The library's `ForIn` for every container has a `ForIn'` as
+-- its premise, and that one names the containers. The index still holds the
+-- instances erased from the search, so the candidates are passed over.
+private partial def mayApply (candidates : NameSet) (goal : Expr) (depth : Nat) (rest : List (Expr × Nat))
     (counts : Expr → MetaM Bool := fun _ => return true) : MetaM Bool := do
   if depth == 0 then return false
-  for found in ← (← getGlobalInstancesIndex).getUnify target do
+  for found in ← (← getGlobalInstancesIndex).getUnify goal do
     let some name := found.val.constName? | continue
     if candidates.contains name then continue
     let hit ← withoutModifyingState do
       let (given, kinds, theirs) ← forallMetaTelescopeReducing (← inferType (← mkConstWithFreshMVarLevels name))
-      unless (← counts theirs) && (← isDefEq theirs target) do return false
+      unless (← counts theirs) && (← isDefEq theirs goal) do return false
       -- `CoeTail Int R` holds where R has a cast from Int, so not at List Int.
+      let mut needs := rest
       for x in given, kind in kinds do
-        if kind.isInstImplicit then
-          let needed ← instantiateMVars (← inferType x)
-          let holds ← if needed.hasExprMVar then mayHold candidates (depth - 1) needed
-            else return (← synthInstance? needed).isSome
-          unless holds do return false
-      return true
+        if kind.isInstImplicit then needs := (← inferType x, depth - 1) :: needs
+      mayHold candidates needs
     if hit then return true
   return false
+end
 
 -- An instance with a type parameter finds no reference where the library asks
 -- more of the parameter (`Hashable α`, or `Hashable (α × β)` with no premise),
 -- yet it takes the place of the library's at each type that has one.
-private def covers (ci : ConstantInfo) (cls : Name) (candidates : NameSet) : MetaM Bool := do
-  let (_, _, conclusion) ← forallMetaTelescopeReducing (← inferType (← mkConstWithFreshMVarLevels ci.name))
-  let own ← whnf conclusion
-  let args := own.getAppArgs
+private def covers (ci : ConstantInfo) (xs : Array Expr) (target : Expr) (candidates : NameSet) : MetaM Bool := do
+  let cls := target.getAppFn.constName!
   let dependent := dependentConversions.contains cls
-  unless dependent || conversions.contains cls do return ← mayHold candidates 4 own
+  let converts := dependent || conversions.contains cls
+  -- With no parameter in the target the search has given the whole answer.
+  -- A conversion still has its value, and the library's may need `Decidable p`.
+  unless converts || target.hasAnyFVar (fun x => xs.contains (.fvar x)) do return false
+  let us ← mkFreshLevelMVars ci.levelParams.length
+  let (parameters, _, _) ← forallMetaTelescopeReducing (ci.type.instantiateLevelParams ci.levelParams us)
+  let own := (target.replaceFVars xs parameters).instantiateLevelParams ci.levelParams us
+  unless converts do
+    if ← mayApply candidates (← openOutputs own) 4 [] then return true
+    let some wider := (lifts.lookup cls).map (·.1) <|> readers.lookup cls | return false
+    return ← mayApply candidates (← asked wider own) 4 []
   -- The conversions that name no type only join those of the other classes.
   let named (theirs : Expr) : MetaM Bool :=
     theirs.getAppArgs.anyM fun a => return !a.getAppFn.isMVar && (← isType a)
+  let args := own.getAppArgs
+  let levels := own.getAppFn.constLevels!
   let result := if dependent then args[2]! else args[1]!
-  conversions.anyM fun c =>
-    mayHold candidates 4 (mkAppN (mkConst c own.getAppFn.constLevels!) #[args[0]!, result]) named
+  let value ← if dependent then pure args[1]! else mkFreshExprMVar args[0]!
+  if ← conversions.anyM fun c => mayApply candidates (mkAppN (mkConst c levels) #[args[0]!, result]) 4 [] named then
+    return true
+  dependentConversions.anyM fun c => mayApply candidates (mkAppN (mkConst c levels) #[args[0]!, value, result]) 4 [] named
 
 -- The library's instance for the target. The declaration's own instance
 -- parameters stay in scope: `ForIn m (List α) α` needs its `Monad m`. One that
@@ -232,10 +297,14 @@ private def replaces (ci : ConstantInfo) (xs : Array Expr) (target : Expr) (cand
     MetaM Bool := do
   let some val := ci.value? | return true
   let own := (mkAppN val xs).headBeta
-  if let some found ← reference? target own then return !(← isDefEq own found)
+  if let some found ← reference? (← openOutputs target) own then
+    return !((← isDefEq (← inferType found) target) && (← isDefEq own found))
   let some cls := target.getAppFn.constName? | return false
   if let some same ← convertsAlike? cls target own then return !same
-  covers ci cls candidates
+  if let some same ← liftsAlike? cls target own then return !same
+  if let some reader := readers.lookup cls then
+    if (← synthInstance? (← asked reader target)).isSome then return true
+  covers ci xs target candidates
 
 -- Even unused local instances survive in module data after registration
 -- expires. Inline dictionary expressions (for example letI) need definition

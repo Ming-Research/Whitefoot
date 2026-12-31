@@ -124,8 +124,8 @@
 #                       a passed build stays, and so does a failed one that
 #                       finished more. KEY is the build fast.yml just saved from
 #                       a check of COMMIT. The commit of any other entry is the
-#                       newest off main on a remote branch that has its sources;
-#                       without one it supersedes nothing yet, since the branch
+#                       newest of a work off main on a remote branch that has its
+#                       sources; without one it supersedes nothing yet, since the branch
 #                       of a request is deleted once its run is read and the
 #                       work's next request brings the commit back. A failure to
 #                       read or delete is said and is no failure of the check.
@@ -1294,8 +1294,9 @@ sub sweep {
         push @entries, $entry;
     }
     my (undef, $in_main) = history('refs/remotes/origin/main');
-    # The commits off main that remote branches hold, by their sources.
-    my (undef, $commit, $place) = history('--date-order', '--remotes', '--not', 'refs/remotes/origin/main');
+    # The works' commits off main that remote branches hold, by their sources. A
+    # trial merge names no work, and may have the sources of a work's own commit.
+    my (undef, $commit, $place) = history('--date-order', '--grep=^Work: ', '--remotes', '--not', 'refs/remotes/origin/main');
     my @kept = map { { %$_, commit => $commit->{ $_->{tree} } } }
         sort { $place->{ $a->{tree} } <=> $place->{ $b->{tree} } || $a->{key} cmp $b->{key} }
         grep { !$in_main->{ $_->{tree} } && $commit->{ $_->{tree} } && $_->{key} ne ($saved // '') } @entries;
@@ -1303,7 +1304,7 @@ sub sweep {
         my $entry = parse_fast_key($saved) or die "not the key of a fast build: $saved\n";
         unshift @kept, { %$entry, commit => $revision };
     }
-    printf "%d kept builds, %d of sources main has, %d of a commit that no branch holds now.\n", scalar @entries,
+    printf "%d kept builds, %d of sources main has, %d of no work's commit on a branch now.\n", scalar @entries,
         scalar(grep { $in_main->{ $_->{tree} } } @entries),
         scalar(grep { !$in_main->{ $_->{tree} } && !$commit->{ $_->{tree} } && $_->{key} ne ($saved // '') } @entries);
     # Newest first, and an entry that is deleted supersedes nothing after that,
