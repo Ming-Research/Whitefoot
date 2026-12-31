@@ -76,10 +76,10 @@ theorem kind_same {p : String} (is : s.prod = p) (ne : p ≠ "let_stmt" ∧ p �
     rw [is]
     simp only [beq_iff_eq, ne.1, ↓reduceIte, Option.getD_none, is]
     split
-    · exact absurd (by assumption) ne.2.1
-    · exact absurd (by assumption) ne.2.2.2.1
-    · exact absurd (by assumption) ne.2.2.1
-    · exact absurd (by assumption) ne.2.2.2.2
+    · exact absurd rfl ne.2.1
+    · exact absurd rfl ne.2.2.2.1
+    · exact absurd rfl ne.2.2.1
+    · exact absurd rfl ne.2.2.2.2
     · rfl
   rw [none_]
   exact is
@@ -448,10 +448,9 @@ theorem stmtEdges_brings (stands : stmtAt f.body pt.pos = some t) (self : s.stmt
           have each : ∀ y ∈ bs, Fair f pt [] y.1 ∧ Fair f pt [] y.2 := by
             refine gives_mapM (P := fun y => Fair f pt [] y.1 ∧ Fair f pt [] y.2) _ (fun ⟨_, _⟩ _ => ?_) bs binds
             dsimp only
-            refine gives_bind (Q := fun a => Fair f pt [] a) ?_ fun _ ha => gives_some ⟨ha, own _ _ _ _ _⟩
             split
-            · exact gives_some trivial
-            · exact gives_some trivial
+            · exact gives_some ⟨trivial, own _ _ _ _ _⟩
+            · exact gives_some ⟨trivial, own _ _ _ _ _⟩
             · exact gives_none
           have ended : Named f pt [] ends := by
             refine Opening.gives_use (Q := Named f pt []) over ?_
@@ -501,7 +500,7 @@ theorem stmtEdges_brings (stands : stmtAt f.body pt.pos = some t) (self : s.stmt
       exact ⟨by rw [spawn]; rfl, block, rfl⟩
     · cases h
   have hChain : ∀ x ck chain key ss, site = some (x, ck, chain, key, ss) → ∀ y j rest,
-      chain.dropWhile (· != pt.pos.getLast?.getD 0) = y :: j :: rest →
+      chain.dropWhile (· != i) = y :: j :: rest →
         Aims f pt (some ((pt.pos.dropLast ++ [j], 5), [])) := by
     intro x ck chain key ss h y j rest dropped a e
     cases e
@@ -565,7 +564,6 @@ theorem stmtEdges_brings (stands : stmtAt f.body pt.pos = some t) (self : s.stmt
       | with_reducible exact named_rootless (expr_rootless (by assumption))
       | with_reducible exact named_rootless (target_rootless (by assumption))
       | with_reducible exact named_rootless (atom_rootless (by assumption))
-      | with_reducible exact hParts (by assumption) fun _ _ _ made => expr_rootless made
       | with_reducible exact hNext
       | with_reducible exact hResume
       | with_reducible exact hAgain
@@ -575,13 +573,13 @@ theorem stmtEdges_brings (stands : stmtAt f.body pt.pos = some t) (self : s.stmt
       | with_reducible exact aims_follow quiet _
       | with_reducible exact aims_enter quiet _ _
       | with_reducible exact aims_join quiet _ _ _
-      | exact hChain _ _ _ _ _ (by assumption) _ _ _ (by assumption)
+      | exact hChain _ _ _ _ _ rfl _ _ _ (by assumption)
       | exact aims_own quiet _ (by decide)
       | exact aims_loop quiet (by assumption)
       | exact aims_resume quiet (aims_follow quiet _)
       | exact fun _ e => by
           cases e
-          exact named_cons (hJoin at_ _ _ _ _ _ (by assumption) _ _ _ _) named_nil
+          exact named_cons (hJoin at_ _ _ _ _ _ rfl _ _ _ _) named_nil
       | (intro a e
          obtain ⟨⟨_, _⟩, _, e⟩ := Option.bind_eq_some_iff.mp e
          exact aims_follow quiet _ a e)
@@ -608,7 +606,10 @@ theorem stmtEdges_brings (stands : stmtAt f.body pt.pos = some t) (self : s.stmt
       | exact named_map fun _ _ => trivial
       | with_reducible refine named_append ?_ ?_
       | exact named_cons trivial named_nil
-      | with_reducible refine named_cons trivial ?_
+      | refine named_cons trivial ?_
+      | (refine hParts (by assumption) ?_
+         rintro ⟨_, _⟩ _ _ made
+         exact expr_rootless made)
       | split
       | (dsimp only)
 
@@ -673,8 +674,8 @@ theorem stmtEdges_finish (stands : stmtAt f.body pt.pos = some t) (prod : s.prod
        · exact hTwelve _
        · exact bring_nil)
     | exact bring_nil
-    | exact absurd fin (by rw [at_]; simp [Finishing])
     | exact absurd tests (by decide)
+    | exact absurd fin (by rw [at_]; simp [Finishing])
 
 end Source
 
