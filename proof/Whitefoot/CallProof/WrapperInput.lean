@@ -278,7 +278,7 @@ theorem noFormals (L : MemberLaunch c env ms p j st g entries cells next y k)
 /-- At a direct read, recover the caller from the value installed by
 this launch. The empty path selects the binding in the launch store.
 The launch reading must independently list this same operand. -/
-theorem direct {T Q : Type} [DecidableEq T] {view : LaunchReading SourcePt Q T}
+theorem direct {T Q : Type} [DecidableEq T] {t : Nat} {view : LaunchReading SourcePt Q T}
     {r : Realization T SourcePt} {fn : String} {i : Nat}
     (L : MemberLaunch c env ms p j st g entries cells next y k)
     (ok : checks (entries[k.index]'L.index).1 (entries[k.index]'L.index).2
